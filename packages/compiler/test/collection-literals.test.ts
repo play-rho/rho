@@ -392,7 +392,7 @@ describe("brace literals vs blocks: the statement law", () => {
 });
 
 describe("constructor sugar: Type.new()", () => {
-  it("Array.new() under an annotation behaves like array_new()", async () => {
+  it("Array.new() under an annotation behaves like Array.new()", async () => {
     await runMain(
       `
       fn main() -> i32 {
@@ -440,9 +440,9 @@ describe("constructor sugar: Type.new()", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
-        let mut m: Map[string, i32] = map_new();
-        let mut s: Set[i32] = set_new();
+        let mut a: Array[i32] = Array.new();
+        let mut m: Map[string, i32] = Map.new();
+        let mut s: Set[i32] = Set.new();
         a.push(1);
         m.set("x", 1);
         s.add(1);

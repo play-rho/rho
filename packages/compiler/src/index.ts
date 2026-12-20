@@ -126,14 +126,11 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     // in-memory host that enumerates the std units gets the
     // forgotten-import diagnostic without a resolver.
     const moduleHints = unitImportHints(opts?.dependencyUnits);
-    const checked = checkModule(parsed.module, parsed.diagnostics, {
-      simdDisabled: !simdSurfaceEnabled(opts?.build),
-      ...(moduleHints !== undefined ? { moduleHints } : {}),
-    });
-    // The lint voice rides the single-file check the way the project driver
-    // runs it: a caller that asked for lints, or a root that is itself a
-    // std unit, gets the doc lints (and the lint-voice caller the style
-    // lints) over this file. A compile that already failed stays as it is.
+    // The std-only law's reach on the single-file path: a root whose path
+    // sits under a `std` dependency root (a std unit checked directly, an
+    // editor buffer inside the toolchain's library) is a std file, and its
+    // snake_case runtime primitives resolve; every other single file is
+    // user code and the primitives refuse with the camelCase surface named.
     const stdRoots: string[] = [...(opts?.lints?.stdRoots ?? [])];
     for (const scope of opts?.scopes ?? []) {
       for (const dep of scope.dependencies) {
@@ -142,6 +139,15 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     }
     const path = opts?.path ?? "<root>";
     const rootIsStd = isUnderAny(path, stdRoots);
+    const checked = checkModule(parsed.module, parsed.diagnostics, {
+      simdDisabled: !simdSurfaceEnabled(opts?.build),
+      ...(moduleHints !== undefined ? { moduleHints } : {}),
+      ...(rootIsStd ? { stdRanges: [{ start: 0, end: source.length }] } : {}),
+    });
+    // The lint voice rides the single-file check the way the project driver
+    // runs it: a caller that asked for lints, or a root that is itself a
+    // std unit, gets the doc lints (and the lint-voice caller the style
+    // lints) over this file. A compile that already failed stays as it is.
     if (
       (opts?.lints !== undefined || rootIsStd) &&
       !checked.diagnostics.some((d) => d.severity === "error")

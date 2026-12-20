@@ -91,7 +91,7 @@ describe("borrow: IR shape of the selection", () => {
   it("a.push(x) on a still-owned local emits the borrowed call with no dup", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(10);
         a.push(20);
         return a.len();
@@ -123,12 +123,12 @@ describe("borrow: IR shape of the selection", () => {
     // reference the callee drops, exactly the temp case the old spelling
     // pinned.
     const source = `fn mkA() -> Array[i32] {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(7);
         return a;
       }
       fn main() -> i32 {
-        let mut grid: Array[Array[i32]] = array_new();
+        let mut grid: Array[Array[i32]] = Array.new();
         grid.push(mkA());
         grid[0].push(5);
         let g = mkA();
@@ -157,7 +157,7 @@ describe("borrow: IR shape of the selection", () => {
 
   it("a mutable-capture cell receiver keeps the owned path", async () => {
     const source = `fn main() -> i32 {
-      let mut m: Map[i32, i32] = map_new();
+      let mut m: Map[i32, i32] = Map.new();
       let put = fn() -> unit {
         m.set(1, 2);
       };
@@ -191,14 +191,14 @@ describe("borrow: IR shape of the selection", () => {
   it("wide-slot receivers pick the composed borrowed names (`8`/`8f` + `_b` last)", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         a.push(4294967297i64);
         a.set(0, 5i64);
         let x = a.get(0);
-        let mut f: Array[f64] = array_new();
+        let mut f: Array[f64] = Array.new();
         f.push(0.5);
         let y = f.get(0);
-        let mut m: Map[i32, i64] = map_new();
+        let mut m: Map[i32, i64] = Map.new();
         m.set(1, 2i64);
         let g = match m.get(1) { Some(v) => v, None => 0i64 };
         return (x + g) as i32 + y as i32;
@@ -228,7 +228,7 @@ describe("borrow: IR shape of the selection", () => {
   it("for-loop sequence receivers borrow (len + get + snapshots)", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.push(2);
         let mut s = 0;
@@ -243,7 +243,7 @@ describe("borrow: IR shape of the selection", () => {
           a.push(v);
           w += v;
         }
-        let mut m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = Map.new();
         m.set(3, 4);
         for k in m.keys() {
           s += k;
@@ -251,12 +251,12 @@ describe("borrow: IR shape of the selection", () => {
         for v in m.values() {
           s += v;
         }
-        let mut st: Set[i32] = set_new();
+        let mut st: Set[i32] = Set.new();
         st.add(5);
         for q in st {
           s += q;
         }
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(6);
         for r in b {
           s += r as i32;
@@ -423,7 +423,7 @@ describe("borrow: string length", () => {
 
   it("a 10k-iteration string-length loop runs clean with zero leaks", async () => {
     const source = `fn main() -> i32 {
-      let mut a: Array[string] = array_new();
+      let mut a: Array[string] = Array.new();
       let mut i = 0;
       while i < 10000 {
         let s = "item " + "x";
@@ -594,7 +594,7 @@ describe("borrow: string equality (two-operand borrow)", () => {
 
   it("a 10k-iteration compare loop runs clean with zero leaks", async () => {
     const source = `fn main() -> i32 {
-      let mut a: Array[string] = array_new();
+      let mut a: Array[string] = Array.new();
       let mut i = 0;
       while i < 10000 {
         let s = "line " + "x";
@@ -626,7 +626,7 @@ describe("borrow: string equality (two-operand borrow)", () => {
 describe("borrow: last-use move into a consuming call", () => {
   it("a build loop's per-iteration local moves into push with no dup and no frame-end drop", async () => {
     const source = `fn main() -> i32 {
-      let mut a: Array[string] = array_new();
+      let mut a: Array[string] = Array.new();
       let mut i = 0;
       while i < 10000 {
         let s = "line " + "x";
@@ -662,7 +662,7 @@ describe("borrow: last-use move into a consuming call", () => {
     // would hand null to the second iteration. The loop-carried veto (the
     // slot's home frame sits outside the loop frame) must keep the dup.
     const source = `fn main() -> i32 {
-      let mut a: Array[string] = array_new();
+      let mut a: Array[string] = Array.new();
       let s = "carried";
       let mut i = 0;
       while i < 3 {
@@ -682,7 +682,7 @@ describe("borrow: last-use move into a consuming call", () => {
     // The condition re-runs every iteration; its frame is marked `cond` and
     // the move guard vetoes the rewrite there outright.
     const source = `fn main() -> i32 {
-      let mut m: Map[string, i32] = map_new();
+      let mut m: Map[string, i32] = Map.new();
       m.set("k", 1);
       let k = "k";
       let mut runs = 0;
@@ -702,17 +702,17 @@ describe("borrow: last-use move into a consuming call", () => {
   });
 
   it("a module that can observe RC timing keeps every local copy", async () => {
-    // `weak_upgrade` answers None once the last strong reference is gone, so
+    // `upgrade()` answers None once the last strong reference is gone, so
     // any module naming the weak builtins disables the move outright: `f`'s
-    // copy must survive its `weak_new` until scope end, and `s` keeps its
+    // copy must survive its `Weak.new` until scope end, and `s` keeps its
     // push-site dup like any other local.
     const source = `fn main() -> i32 {
-      let mut a: Array[string] = array_new();
+      let mut a: Array[string] = Array.new();
       let s = "moved?";
       let f = fn() -> i32 { return 9; };
-      let w = weak_new(f);
+      let w = Weak.new(f);
       a.push(s);
-      match weak_upgrade(w) {
+      match w.upgrade() {
         Some(g) => { return a.len() * 10 + g(); }
         None => { return -1; }
       }
@@ -723,7 +723,7 @@ describe("borrow: last-use move into a consuming call", () => {
     // Both f and s must keep their copies (the weak handle and the closure
     // value g add more dups of their own, so only a floor is pinned); the
     // returned value is the load-bearing half — without the gate the move
-    // lets f die inside weak_new, weak_upgrade answers None, and main
+    // lets f die inside Weak.new, upgrade() answers None, and main
     // returns -1 instead of 19.
     assert.ok(dupCount(result.ir!) >= 2, "both f and s keep their copies");
     await runMain(source, 19);
@@ -735,18 +735,18 @@ describe("borrow: runtime behavior per call shape", () => {
   it("reused local receiver: values correct, no leaks, RC balanced", async () => {
     await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.push(2);
         a.set(1, 3);
         let mut s = a.get(0) + a.get(1);
         s += a.len();
         s += a.pop();
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(250);
         s += b.get(0) as i32;
         s += b.len();
-        let mut m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = Map.new();
         m.set(4, 40);
         let g = match m.get(4) { Some(v) => v, None => 0 };
         s += g;
@@ -757,7 +757,7 @@ describe("borrow: runtime behavior per call shape", () => {
         if m.remove(4) {
           s += 200;
         }
-        let mut st: Set[i32] = set_new();
+        let mut st: Set[i32] = Set.new();
         st.add(5);
         if st.has(5) {
           s += 1000;
@@ -787,30 +787,30 @@ describe("borrow: runtime behavior per call shape", () => {
   it("element-read receiver: values correct, no leaks", async () => {
     await runMain(
       `fn mkA() -> Array[i32] {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(30);
         return a;
       }
       fn mkB() -> Bytes {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(7);
         return b;
       }
       fn mkM() -> Map[i32, i32] {
-        let mut m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = Map.new();
         m.set(1, 10);
         return m;
       }
       fn mkS() -> Set[i32] {
-        let mut s: Set[i32] = set_new();
+        let mut s: Set[i32] = Set.new();
         s.add(2);
         return s;
       }
       fn main() -> i32 {
-        let mut grids: Array[Array[i32]] = array_new();
-        let mut bufs: Array[Bytes] = array_new();
-        let mut maps: Array[Map[i32, i32]] = array_new();
-        let mut sets: Array[Set[i32]] = array_new();
+        let mut grids: Array[Array[i32]] = Array.new();
+        let mut bufs: Array[Bytes] = Array.new();
+        let mut maps: Array[Map[i32, i32]] = Array.new();
+        let mut sets: Array[Set[i32]] = Array.new();
         grids.push(mkA());
         bufs.push(mkB());
         maps.push(mkM());
@@ -856,10 +856,10 @@ describe("borrow: runtime behavior per call shape", () => {
   it("receivers inside a loop: values correct across iterations, no leaks", async () => {
     await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
-        let mut b = bytes_new();
-        let mut m: Map[i32, i32] = map_new();
-        let mut st: Set[i32] = set_new();
+        let mut a: Array[i32] = Array.new();
+        let mut b = Bytes.new();
+        let mut m: Map[i32, i32] = Map.new();
+        let mut st: Set[i32] = Set.new();
         let mut i = 0;
         while i < 5 {
           a.push(i);
@@ -904,7 +904,7 @@ describe("borrow: runtime behavior per call shape", () => {
   it("boxed cell receiver mixed with borrowed reads stays leak-free", async () => {
     await runMain(
       `fn main() -> i32 {
-        let mut m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = Map.new();
         let put = fn() -> unit {
           m.set(1, 10);
           m.set(2, 20);
@@ -930,7 +930,7 @@ describe("borrow: runtime behavior per call shape", () => {
   it("wide-slot receivers: values exact, no leaks", async () => {
     await runMain(
       `fn main() -> i64 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         a.push(4294967297i64);
         a.push(6i64);
         a.set(1, 7i64);
@@ -939,7 +939,7 @@ describe("borrow: runtime behavior per call shape", () => {
         s += a.get(1);
         s += a.pop();
         s += a.len() as i64;
-        let mut f: Array[f64] = array_new();
+        let mut f: Array[f64] = Array.new();
         f.push(0.25);
         f.set(0, 1.5);
         let ok = f.get(0) == 1.5;
@@ -947,7 +947,7 @@ describe("borrow: runtime behavior per call shape", () => {
         if f.len() == 0 && ok {
           s += 1i64;
         }
-        let mut m: Map[i32, i64] = map_new();
+        let mut m: Map[i32, i64] = Map.new();
         m.set(3, 5000000000i64);
         let g = match m.get(3) { Some(v) => v, None => 0i64 };
         s += g;
@@ -958,7 +958,7 @@ describe("borrow: runtime behavior per call shape", () => {
           s += 100i64;
         }
         m.set(8, 9i64);
-        let mut mf: Map[string, f64] = map_new();
+        let mut mf: Map[string, f64] = Map.new();
         mf.set("k", 2.5);
         let gf = match mf.get("k") { Some(v) => v, None => 0.0 };
         if gf == 2.5 {
@@ -982,7 +982,7 @@ describe("borrow: runtime behavior per call shape", () => {
   it("method chain on one receiver borrows twice and keeps the receiver owned", async () => {
     await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(40);
         a.push(2);
         let first = a.get(0);
@@ -1006,7 +1006,7 @@ describe("borrow: runtime behavior per call shape", () => {
         return s;
       }
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(20);
         a.push(22);
         return total(a);
@@ -1019,7 +1019,7 @@ describe("borrow: runtime behavior per call shape", () => {
   it("borrowed calls inside branches stay balanced on every path", async () => {
     await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(5);
         let mut s = 0;
         if a.len() == 1 {
@@ -1047,7 +1047,7 @@ describe("borrow: runtime behavior per call shape", () => {
       return n * 2;
     }
     fn main() -> i32 {
-      let mut m: Map[i32, i32] = map_new();
+      let mut m: Map[i32, i32] = Map.new();
       let mut i = 0;
       while i < 4 {
         m.set(i + 0, mkVal(i));
@@ -1057,7 +1057,7 @@ describe("borrow: runtime behavior per call shape", () => {
       for k in m.keys() {
         s += 1;
       }
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       a.push(mkVal(21));
       s += a.get(0);
       return s;
@@ -1088,7 +1088,7 @@ describe("borrow: runtime behavior per call shape", () => {
     // call 63 instructions after the read.
     const key = Array(27).fill("1").join("+");
     const source = `fn main() -> i32 {
-      let mut m: Map[i32, i32] = map_new();
+      let mut m: Map[i32, i32] = Map.new();
       let b = m.len();
       m.set(b + ${key}, 2);
       return match m.get(27) { Some(v) => v, None => 0 };
@@ -1106,7 +1106,7 @@ describe("borrow: runtime behavior per call shape", () => {
     // exactly 64 instructions after the read.
     const elem = Array(31).fill("1").join("+");
     const source = `fn main() -> i32 {
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       let b = a.len();
       a.push(b + ${elem});
       return a.len();
@@ -1126,7 +1126,7 @@ describe("borrow: runtime behavior per call shape", () => {
     // the 63 case; N = 29 puts the call 65 instructions after the read.
     const key = Array(29).fill("1").join("+");
     const source = `fn main() -> i32 {
-      let mut m: Map[i32, i32] = map_new();
+      let mut m: Map[i32, i32] = Map.new();
       let b = m.len();
       m.set(b + ${key}, 2);
       return match m.get(29) { Some(v) => v, None => 0 };
@@ -1146,7 +1146,7 @@ describe("borrow: runtime behavior per call shape", () => {
     // keeps the dup. (The consuming call itself is far past the window.)
     const key = Array(30).fill("1").join("+");
     const source = `fn main() -> i32 {
-      let mut m: Map[i32, i32] = map_new();
+      let mut m: Map[i32, i32] = Map.new();
       let c = 1;
       m.set(${key} + (if c > 0 { 1 } else { 2 }), 2);
       return match m.get(31) { Some(v) => v, None => 0 };

@@ -87,7 +87,7 @@ fn main() -> i32 {
   println(parseLineA);
   let mut docA = "";
   if gotA {
-    if let Option.Some(doc) = string.from_bytes(ini.writeJson(tA.src, planA)) {
+    if let Option.Some(doc) = string.fromBytes(ini.writeJson(tA.src, planA)) {
       docA = doc;
     }
   }
@@ -161,10 +161,10 @@ fn main() -> i32 {
   let mut docC = "";
   let mut iniC = "";
   if gotC {
-    if let Option.Some(doc) = string.from_bytes(ini.writeJson(tC.src, planC)) {
+    if let Option.Some(doc) = string.fromBytes(ini.writeJson(tC.src, planC)) {
       docC = doc;
     }
-    if let Option.Some(doc) = string.from_bytes(ini.writeIni(tC.src, planC)) {
+    if let Option.Some(doc) = string.fromBytes(ini.writeIni(tC.src, planC)) {
       iniC = doc;
     }
   }

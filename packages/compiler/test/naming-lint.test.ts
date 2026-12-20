@@ -1,7 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { check, compile, compileProject } from "../src/index.js";
-import { RHO_BUILTIN_FUNCTIONS } from "../src/builtins-doc.js";
+import {
+  RHO_BUILTIN_FUNCTIONS,
+  RHO_PRIMITIVE_FUNCTIONS,
+} from "../src/builtins-doc.js";
 
 /**
  * The naming lint (W0201): the checker's warning voice for spec/style.md's
@@ -335,9 +338,9 @@ describe("naming lint W0201: clean code stays silent", () => {
   it("a program shadowing an accepted bare builtin keeps its spelling", () => {
     const source = `
       fn array_new(cap: i32) -> i32 { return cap; }
-      fn str_len(s: string) -> i32 { return s.len(); }
+      fn s: string.len() -> i32 { return s.len(); }
       fn main() -> i32 {
-        return array_new(3) + str_len("ab");
+        return Array.new(3) + "ab".len();
       }
     `;
     const result = check(source);
@@ -348,7 +351,7 @@ describe("naming lint W0201: clean code stays silent", () => {
     // The bare builtins remain accepted aliases (spec/style.md): calling
     // them is not a declaration, so the naming lint has nothing to say.
     const result = check(
-      'fn main() -> i32 {\n  let s = "ab";\n  return str_len(s) + str_chars_count(s);\n}',
+      'fn main() -> i32 {\n  let s = "ab";\n  return s.len() + s.charsCount();\n}',
     );
     assert.deepEqual(namingWarnings(result.diagnostics), []);
     assert.deepEqual(result.diagnostics, [], JSON.stringify(result.diagnostics));
@@ -369,7 +372,7 @@ describe("naming lint W0201: clean code stays silent", () => {
   });
 
   it("every documented bare builtin with an underscore is exempt (the tables cannot drift)", () => {
-    for (const fn of RHO_BUILTIN_FUNCTIONS) {
+    for (const fn of [...RHO_BUILTIN_FUNCTIONS, ...RHO_PRIMITIVE_FUNCTIONS]) {
       if (!fn.name.includes("_")) continue;
       const result = check(`fn ${fn.name}() -> i32 { 0 }`);
       assert.deepEqual(

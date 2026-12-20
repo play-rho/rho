@@ -85,6 +85,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   site test's safety sentinels pin the spec page alone, the roadmap's
   stage-11 line and the cycle diagnostic's cause text point at the new
   homes (`docs/errors.md` regenerated).
+- **builtin primitives are std-only; the surface is camelCase** — the
+  snake_case runtime primitives (`array_new`, `str_from_bytes`, `weak_new`,
+  `f64_from_bits` and their kin) resolve only inside the files the project
+  loader resolved under the `std` dependency; everywhere else the name is
+  undefined (E0205) with the camelCase spelling named in the message, since
+  every primitive has a user twin. Before hiding them the missing camelCase
+  twins landed: `Weak.new(v)`, `w.upgrade()` (the `Weak[T]` method surface),
+  `f64.fromBits(b)`, `f32.fromBits(b)`, `string.fromBytes(b)` and
+  `string.fromBytesLossy(b)` join the existing statics and constructor
+  sugar, `Weak[T]` is the weak-reference type's only spelling (the lowercase
+  `weak[T]` form refuses with the pointed error naming `Weak[T]`), and
+  `rho doc --builtins` lists exactly `print`, `println`, `eprint`,
+  `eprintln`, `readLine`, `assert`, `debug_assert` and `unreachable` under
+  Functions — the primitives moved to a separate runtime registry documented
+  in the new spec/internals/primitives.md. The naming law goes into
+  spec/style.md (user-visible names are camelCase or PascalCase; snake_case
+  belongs to the runtime primitives and is never user-visible), the tree's
+  user-code call sites migrated to the surface (examples, tests/syntax,
+  lab kernels, the claimcheck registry's probes — which gain the
+  std-only refusal pins and a camelCase surface run), and the std tree's
+  own calls moved onto the surface spellings too.
 - **a trait impl now carries exactly its trait's requirements — an extra
   method is refused at the impl (E0222), and the generic-impl crash it
   used to crash the checker with is gone** — `impl Trait for Type` (and

@@ -19,8 +19,8 @@ struct SensorEx05 {
   reading: i32,
 }
 
-fn readEx05(observer: weak[SensorEx05]) -> i32 {
-  if let Some(sensor) = weak_upgrade(observer) {
+fn readEx05(observer: Weak[SensorEx05]) -> i32 {
+  if let Some(sensor) = observer.upgrade() {
     sensor.reading
   } else {
     -1
@@ -29,7 +29,7 @@ fn readEx05(observer: weak[SensorEx05]) -> i32 {
 
 fn weakEx05() -> i32 {
   let mut sensor = SensorEx05 { reading: 21 };
-  let observer = weak_new(sensor);
+  let observer = Weak.new(sensor);
   let before = readEx05(observer);
   sensor = SensorEx05 { reading: 99 };
   let after = readEx05(observer);

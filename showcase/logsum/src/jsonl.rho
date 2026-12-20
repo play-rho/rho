@@ -78,7 +78,7 @@ fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   // is epoch seconds, anything else refuses.
   let tsv = json.get(v, "ts");
   let ts: (i64, i32) = match tsv.unwrapOr(json.Json.Null) {
-    json.Json.Str(b) => match string.from_bytes(b) {
+    json.Json.Str(b) => match string.fromBytes(b) {
       Option.Some(s) => match model.tsParse(s) {
         Result.Ok(t) => t,
         Result.Err(e) => return bad(no, "bad ts '${e.text}': ${e.msg}"),
@@ -92,7 +92,7 @@ fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   // level: required; the ladder, case-insensitive.
   let lv = json.get(v, "level");
   let lvlText: Option[string] = match lv.unwrapOr(json.Json.Null) {
-    json.Json.Str(b) => string.from_bytes(b),
+    json.Json.Str(b) => string.fromBytes(b),
     _ => Option.None,
   };
   let level = match lvlText {
@@ -106,7 +106,7 @@ fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   // msg: required.
   let mv = json.get(v, "msg");
   let msg: Option[string] = match mv.unwrapOr(json.Json.Null) {
-    json.Json.Str(b) => string.from_bytes(b),
+    json.Json.Str(b) => string.fromBytes(b),
     _ => Option.None,
   };
   let msg = match msg {
@@ -117,7 +117,7 @@ fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   // service: optional; "-" when the input named none.
   let sv = json.get(v, "service");
   let svc = match sv.unwrapOr(json.Json.Null) {
-    json.Json.Str(b) => match string.from_bytes(b) {
+    json.Json.Str(b) => match string.fromBytes(b) {
       Option.Some(s) => s,
       Option.None => return bad(no, "service must be a string"),
     },

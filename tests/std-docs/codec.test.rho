@@ -27,7 +27,7 @@ fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite 
 // The doc examples' Bytes display: the UTF-8 text, or "?" when the bytes
 // are not valid UTF-8.
 fn showBytes(b: Bytes) -> string {
-  if let Option.Some(s) = string.from_bytes(b) {
+  if let Option.Some(s) = string.fromBytes(b) {
     s
   } else {
     "?"
@@ -622,7 +622,7 @@ fn exCodecHeader() -> string {
     out += "seq ${v}\n";
   }
   if let Result.Ok(s) = d.bytesField(2) {
-    if let Option.Some(text) = string.from_bytes(s) {
+    if let Option.Some(text) = string.fromBytes(s) {
       out += "label ${text}\n";
     }
   }

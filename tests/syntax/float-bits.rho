@@ -1,4 +1,4 @@
-// title: float bit reinterps — toBits() and the from-bits constructors
+// title: float bit reinterps — toBits() and the fromBits constructors
 
 import "std/test";
 
@@ -7,7 +7,7 @@ fn main() -> i32 {
 
   let bits = 3.5.toBits();
   let s = test.eqI64(s, "toBits answers the i64 bit pattern", 4615063718147915776i64, bits);
-  let rebuilt = f64_from_bits(bits);
+  let rebuilt = f64.fromBits(bits);
   let s = test.eqF64(s, "from bits rebuilds the float exactly", 3.5, rebuilt);
 
   let nan = 0.0 / 0.0;
@@ -16,7 +16,7 @@ fn main() -> i32 {
     s,
     "a NaN payload round-trips bit-exactly",
     true,
-    f64_from_bits(nanBits) != f64_from_bits(nanBits),
+    f64.fromBits(nanBits) != f64.fromBits(nanBits),
   );
 
   let f32Bits = 0.5f32.toBits();
@@ -25,14 +25,14 @@ fn main() -> i32 {
     s,
     "the f32 constructor answers the same half",
     0.5,
-    f32_from_bits(f32Bits) as f64,
+    f32.fromBits(f32Bits) as f64,
   );
 
   let s = test.eqF64(
     s,
     "i64's minimum crosses through bits unchanged",
     -1.5,
-    f64_from_bits((-1.5).toBits()),
+    f64.fromBits((-1.5).toBits()),
   );
 
   println(test.report(s));

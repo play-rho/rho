@@ -213,7 +213,7 @@ fn headerOfEx63(stream: Bytes) -> string {
     head.push(stream[i]);
     i += 1;
   }
-  match string.from_bytes(head) {
+  match string.fromBytes(head) {
     Some(s) => s,
     None => "?",
   }

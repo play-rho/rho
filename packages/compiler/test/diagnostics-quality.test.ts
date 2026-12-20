@@ -73,7 +73,7 @@ describe("corpus: names and calls", () => {
     expectExact("fn main() -> i32 { let x: Foo = 1; 0 }", "unknown type 'Foo'", "E0200");
     expectExact("fn main() -> i32 { let p = Point { x: 1 }; 0 }", "unknown struct 'Point'", "E0200");
     expectExact(
-      "fn main() -> i32 { let a: Array[i32] = array_new(); a.smooth(); 0 }",
+      "fn main() -> i32 { let a: Array[i32] = Array.new(); a.smooth(); 0 }",
       "type 'Array[i32]' has no method 'smooth'",
       "E0206",
     );
@@ -235,7 +235,7 @@ describe("corpus: assignment and control flow", () => {
 describe("corpus: indexing, turbofish, casts and '?'", () => {
   it("indexing a Map offers the .get spelling with the Option answer", () => {
     expectExact(
-      'fn main() -> i32 { let m: Map[string, i32] = map_new(); m["a"]; 0 }',
+      'fn main() -> i32 { let m: Map[string, i32] = Map.new(); m["a"]; 0 }',
       "cannot index a value of type 'Map[string, i32]'; use m.get(k), which answers Option[V]",
       "E0200",
     );
@@ -374,7 +374,7 @@ describe("corpus: did-you-mean", () => {
 
   it("a typo'd method names the method the type carries", () => {
     expectExact(
-      "fn main() -> i32 {\n  let xs = Array.new();\n  xs.pushh(1);\n  0\n}",
+      "fn main() -> i32 {\n  let mut xs = Array.new();\n  xs.pushh(1);\n  0\n}",
       "type 'Array[i32]' has no method 'pushh' — did you mean 'push'?",
       "E0206",
     );

@@ -91,7 +91,7 @@
             <li>
               <strong>确定性的内存管理。</strong> 引用计数（Perceus/ARC 风格），由一个专门的 IR
               pass 插入并验证。堆对象携带 8 字节头（<code>strong_rc: u32</code>、
-              <code>weak_rc: u32</code>），因此 <code>weak[T]</code> 不需要自己的布局。
+              <code>weak_rc: u32</code>），因此 <code>Weak[T]</code> 不需要自己的布局。
               <ul>
                 <li>
                   被释放的内存会被回收，而不是被抛弃：strong 与 weak 计数双双归零的块回到按尺寸
@@ -307,8 +307,8 @@ fn main() -> i32 {
               固有 impl：<code>impl Name { ... }</code>，包括泛型 <code>impl Name[T] { ... }</code>。
             </li>
             <li>
-              弱引用：<code>weak[T]</code>，用 <code>weak_new</code> 创建，用
-              <code>weak_upgrade</code> 转成 <code>Option[T]</code>。
+              弱引用：<code>Weak[T]</code>，用 <code>Weak.new</code> 创建，用
+              <code>w.upgrade()</code> 转成 <code>Option[T]</code>。
             </li>
             <li>
               函数类型 <code>(A, B) -&gt; R</code> 与 <code>() -&gt; R</code>，以及闭包（第 3 节）。
@@ -501,7 +501,7 @@ fn main() -> i32 {
             各自带有指明载体与出路的 E0214 诊断：闭包捕获及其方法值孪生、
             <code>dyn Trait</code> 装箱、
             <code>Array</code>/<code>Map</code>/<code>Set</code> 元素与键、枚举载荷
-            （<code>Option[P]</code> 与 <code>Result[_, P]</code> 也在内）、<code>weak[T]</code>，
+            （<code>Option[P]</code> 与 <code>Result[_, P]</code> 也在内）、<code>Weak[T]</code>，
             以及 <code>pub fn</code> 导出 / <code>extern</code> 边界（返回值结构体的
             <code>pub fn</code> 导出保持其指明宿主 ABI 的拒绝）。切片保持自己的返回
             拒绝（E0216——第二阶段的生命期法则）。0.1.x 的范围之外，
@@ -543,7 +543,7 @@ fn main() -> i32 {
             参数，以及——多值返回 ABI 落地之后——函数、方法与闭包的返回：每个元素一个
             摊平的 wasm 结果）；被拒绝的以 E0214 拒绝：闭包捕获、<code>dyn Trait</code> 装箱、
             <code>Array</code>/<code>Map</code>/<code>Set</code> 元素与键（消息点名
-            <code>toArray()</code>）、枚举载荷、<code>weak[T]</code>，以及导出边界。零堆
+            <code>toArray()</code>）、枚举载荷、<code>Weak[T]</code>，以及导出边界。零堆
             分配由 IR 扫描钉住；堆类型元素与 <code>[T; 0]</code> 在整个 0.1.x 线中都保持
             拒绝。
           </p>
@@ -607,7 +607,7 @@ fn main() -> i32 {
             经由切片之前建立的另一别名所做的变异是可见的。拒绝集，族 E0216：切片作为返回
             类型（闭包、方法与 trait 要求包括在内）、闭包捕获或方法值接收者、
             <code>dyn Trait</code> 装箱、<code>Array</code>/<code>Map</code>/<code>Set</code>
-            的元素或键、枚举载荷（Option/Result 包含在内）、<code>weak[T]</code> 的内层、
+            的元素或键、枚举载荷（Option/Result 包含在内）、<code>Weak[T]</code> 的内层、
             结构体或元组字段、<code>Slice[T]</code> 本身作为切片的元素、<code>pub fn</code>
             导出 / <code>extern</code> 边界、字面量构造——以及上文的源法则、循环法则与
             outlives 拒绝。范围分析与区间分析也以切片接收者为键，因此被证明的循环对视图
@@ -2144,7 +2144,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0214</code></th>
                   <td>类型检查器</td>
                   <td>值类型位置</td>
-                  <td><code>value struct</code>——或固定数组，同一内联组族——被用在内联 wasm 局部组无法前往的地方——闭包捕获、<code>dyn Trait</code> 盒、<code>Array</code>/<code>Map</code>/<code>Set</code> 元素或键、枚举载荷（含 Option/Result）、<code>weak[T]</code>、<code>pub fn</code> 导出或 <code>extern</code> 边界（自多值返回 ABI 落地起，函数、方法与闭包的返回合法——组摊平为每成员一个 wasm 结果）——或声明违反资格法则（堆类型字段或元素、自包含、以堆实参的泛型实例化、<code>[T; 0]</code>）；每条诊断点名其载体与出路</td>
+                  <td><code>value struct</code>——或固定数组，同一内联组族——被用在内联 wasm 局部组无法前往的地方——闭包捕获、<code>dyn Trait</code> 盒、<code>Array</code>/<code>Map</code>/<code>Set</code> 元素或键、枚举载荷（含 Option/Result）、<code>Weak[T]</code>、<code>pub fn</code> 导出或 <code>extern</code> 边界（自多值返回 ABI 落地起，函数、方法与闭包的返回合法——组摊平为每成员一个 wasm 结果）——或声明违反资格法则（堆类型字段或元素、自包含、以堆实参的泛型实例化、<code>[T; 0]</code>）；每条诊断点名其载体与出路</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0215</code></th>
@@ -2156,7 +2156,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0216</code></th>
                   <td>类型检查器</td>
                   <td>切片法则</td>
-                  <td>切片视图被用在其借用式三 <code>i32</code> 表示无法抵达的位置——函数的返回类型、闭包捕获或方法值、<code>dyn Trait</code> 盒、<code>Array</code>/<code>Map</code>/<code>Set</code> 的元素或键、枚举载荷（含 Option/Result）、<code>weak[T]</code> 的内层、结构体或元组字段、作为切片元素的 <code>Slice[T]</code>（没有创造者）、<code>pub fn</code> 导出或 <code>extern</code> 边界、字面量——或视图的所有者无法保护它：从 <code>Array[T]</code>/<code>Bytes</code> 绑定或另一切片之外的东西切片（消息点名拥有快照的变通）、在循环体内对声明于其外的绑定创建视图（下一次迭代会读到已移动的绑定）、或把视图赋进作用域比所有者更浅的绑定（outlives 法则——视图会在所有者释放后悬垂）</td>
+                  <td>切片视图被用在其借用式三 <code>i32</code> 表示无法抵达的位置——函数的返回类型、闭包捕获或方法值、<code>dyn Trait</code> 盒、<code>Array</code>/<code>Map</code>/<code>Set</code> 的元素或键、枚举载荷（含 Option/Result）、<code>Weak[T]</code> 的内层、结构体或元组字段、作为切片元素的 <code>Slice[T]</code>（没有创造者）、<code>pub fn</code> 导出或 <code>extern</code> 边界、字面量——或视图的所有者无法保护它：从 <code>Array[T]</code>/<code>Bytes</code> 绑定或另一切片之外的东西切片（消息点名拥有快照的变通）、在循环体内对声明于其外的绑定创建视图（下一次迭代会读到已移动的绑定）、或把视图赋进作用域比所有者更浅的绑定（outlives 法则——视图会在所有者释放后悬垂）</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0217</code></th>

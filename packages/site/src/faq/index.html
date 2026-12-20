@@ -233,9 +233,9 @@ fn main() -> i32 {
             Objects free the moment their last strong reference drops — so two objects holding
             each other strongly never reach zero, and the cycle survives to the exit
             (<code>rho run --leak-report</code> prints exactly that: a per-type histogram with
-            the allocation sites). The fix is one <code>weak[T]</code> edge: the field rides
-            <code>Option[weak[T]]</code>, stores <code>Some(weak_new(x))</code>, reads back
-            through <code>weak_upgrade</code> as an <code>Option</code>. The compile-time
+            the allocation sites). The fix is one <code>Weak[T]</code> edge: the field rides
+            <code>Option[Weak[T]]</code>, stores <code>Some(Weak.new(x))</code>, reads back
+            through <code>w.upgrade()</code> as an <code>Option</code>. The compile-time
             voice is the W0207 lint: two structs whose every connecting field is strong get
             named, with the weak spelling as the fix.
           </p>
@@ -250,23 +250,23 @@ fn main() -> i32 {
             </figcaption>
             <pre class="code"><code><!-- @rho
 // The fix spelling for a reference cycle: one direction observes instead
-// of owning. The field rides Option[weak[T]] — None until linked,
-// Some(weak_new(x)) when linked, read back through weak_upgrade.
+// of owning. The field rides Option[Weak[T]] — None until linked,
+// Some(Weak.new(x)) when linked, read back through .upgrade().
 struct Node {
   links: i32,
-  twin: Option[weak[Node]],
+  twin: Option[Weak[Node]],
 }
 
 fn main() -> i32 {
   let mut a = Node { links: 1, twin: None };
   let mut b = Node { links: 2, twin: None };
-  let observer = weak_new(b);
-  a.twin = Some(weak_new(b));
-  b.twin = Some(weak_new(a));
+  let observer = Weak.new(b);
+  a.twin = Some(Weak.new(b));
+  b.twin = Some(Weak.new(a));
 
   // While both strong bindings live, the weak edges upgrade.
   let seen = match a.twin {
-    Some(w) => match weak_upgrade(w) {
+    Some(w) => match w.upgrade() {
       Some(n) => n.links,
       None => 0,
     },
@@ -281,7 +281,7 @@ fn main() -> i32 {
   // leak the W0207 lint names at compile time).
   a = Node { links: 0, twin: None };
   b = Node { links: 0, twin: None };
-  let after = match weak_upgrade(observer) {
+  let after = match observer.upgrade() {
     Some(_) => 1,
     None => 0,
   };

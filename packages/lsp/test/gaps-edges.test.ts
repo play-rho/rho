@@ -98,13 +98,13 @@ describe("signature help over collection receivers (hole: only prim receivers we
   const h = createHarness();
   const SOURCE = [
     "fn main() -> i32 {",
-    "  let a: Array[i32] = Array.new();",
+    "  let mut a: Array[i32] = Array.new();",
     "  a.push(1);",
-    '  let m: Map[string, i32] = map_new();',
+    '  let mut m: Map[string, i32] = Map.new();',
     '  m.set("k", 1);',
-    "  let s: Set[i32] = set_new();",
+    "  let mut s: Set[i32] = Set.new();",
     "  s.add(2);",
-    "  let b: Bytes = Bytes.new();",
+    "  let mut b: Bytes = Bytes.new();",
     "  b.push(9);",
     "  return a.len() + m.len() as i32 + s.len() as i32 + b.len() as i32;",
     "}",
@@ -140,8 +140,8 @@ describe("signature help over the constructor sugar (the capacity/count paramete
   const h = createHarness();
   const SOURCE = [
     "fn main() -> i32 {",
-    "  let a: Array[i32] = Array.new(4, 0);",
-    "  let b: Bytes = Bytes.new(8);",
+    "  let mut a: Array[i32] = Array.new(4, 0);",
+    "  let mut b: Bytes = Bytes.new(8);",
     "  return a.len() + b.len();",
     "}",
   ].join("\n");
@@ -191,7 +191,7 @@ describe("signature help over the constructor sugar (the capacity/count paramete
   });
 
   it("a local binding shadowing the type name keeps its meaning — no sugar help", () => {
-    const src = "fn main() -> i32 {\n  let Array = 7;\n  let x = Array.new();\n  return x;\n}";
+    const src = "fn main() -> i32 {\n  let Array = 7;\n  let mut x = Array.new();\n  return x;\n}";
     const uri2 = "file:///workspace/gaps-shadowed-sugar.rho";
     h.open(uri2, src);
     const help = h.request("textDocument/signatureHelp", {
@@ -339,11 +339,11 @@ describe("documentHighlight across collection literals and control flow (hole: t
     "fn main() -> i32 {",
     "  let mut n = 0;",
     "  let t = (n, n + 1);",
-    "  let m: Map[i32, i32] = map_new();",
+    "  let mut m: Map[i32, i32] = Map.new();",
     "  m.set(n, n);",
-    "  let s: Set[i32] = set_new();",
+    "  let mut s: Set[i32] = Set.new();",
     "  s.add(n);",
-    "  let a: Array[i32] = Array.new();",
+    "  let mut a: Array[i32] = Array.new();",
     "  a.push(n);",
     "  if n > 0 { n = n + 1; }",
     "  let r = match n { 0 => n, _ => 0 - n };",

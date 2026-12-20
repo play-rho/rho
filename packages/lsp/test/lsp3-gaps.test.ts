@@ -558,10 +558,12 @@ describe("auto-import completions", () => {
       assert.ok(keyword !== undefined && keyword.sortText !== undefined,
         "a keyword matching the prefix is in the list");
       assert.ok(auto.sortText! < keyword.sortText!, "above the keywords");
-      const std = items.find((item) => item.label.startsWith("map_"));
+      // The std-only law: the primitive `map_new` matches the prefix but is
+      // never user surface, so the std tier above the auto-import carries no
+      // `ma` entry here — the rank digit (3~) still spells the tier law.
       assert.ok(
-        std !== undefined && std.sortText !== undefined && std.sortText < auto.sortText!,
-        "the standard library's matches stay above the auto-import",
+        items.every((item) => !item.label.startsWith("map_")),
+        "a std-only primitive is never offered",
       );
       assert.ok(
         items.every((item) => item.label !== "Cell"),

@@ -172,9 +172,9 @@ describe("Bytes.new capacity forms", () => {
 });
 
 describe("functional bytes_set", () => {
-  it("bytes_set(b, i, v) writes and reads back (positive)", async () => {
+  it("b.set( i, v) writes and reads back (positive)", async () => {
     const { value } = await runMain(
-      "fn main() -> i32 { let mut b: Bytes = Bytes.new(4); b.push(0); bytes_set(b, 0, 65); return b.get(0) as i32; }",
+      "fn main() -> i32 { let mut b: Bytes = Bytes.new(4); b.push(0); b.set( 0, 65); return b.get(0) as i32; }",
     );
     assert.equal(value, 65);
   });
@@ -183,7 +183,7 @@ describe("functional bytes_set", () => {
 describe("Map.has receiver laws materialize both runtime helpers", () => {
   it("a call-result receiver keeps the owned rho_map_has body", async () => {
     const source =
-      "fn mk() -> Map[i32, i32] { let mut m: Map[i32, i32] = map_new(); m.set(1, 2); return m; }\n" +
+      "fn mk() -> Map[i32, i32] { let mut m: Map[i32, i32] = Map.new(); m.set(1, 2); return m; }\n" +
       "fn main() -> i32 { if mk().has(1) { return 1; } return 0; }";
     const result = compile(source);
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
@@ -194,7 +194,7 @@ describe("Map.has receiver laws materialize both runtime helpers", () => {
 
   it("a local receiver keeps the borrowed rho_map_has_b body", async () => {
     const source =
-      "fn main() -> i32 { let mut m: Map[i32, i32] = map_new(); m.set(1, 2); if m.has(1) { return 1; } return 0; }";
+      "fn main() -> i32 { let mut m: Map[i32, i32] = Map.new(); m.set(1, 2); if m.has(1) { return 1; } return 0; }";
     const result = compile(source);
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
     assert.ok(funcNames(result.wasm!).includes("rho_map_has_b"), "borrowed rho_map_has_b demanded");
@@ -254,7 +254,7 @@ describe("range analysis: the loop's start chases through a local", () => {
         }
         return s;
       }
-      fn main() -> i32 { let mut a: Array[i32] = array_new(); a.push(10); a.push(20); return sum(a); }`,
+      fn main() -> i32 { let mut a: Array[i32] = Array.new(); a.push(10); a.push(20); return sum(a); }`,
     );
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
     const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "sum")!);
@@ -272,7 +272,7 @@ describe("range analysis: the loop's start chases through a local", () => {
         }
         return s;
       }
-      fn main() -> i32 { let mut a: Array[i32] = array_new(); a.push(10); a.push(20); a.push(30); return sum(a); }`,
+      fn main() -> i32 { let mut a: Array[i32] = Array.new(); a.push(10); a.push(20); a.push(30); return sum(a); }`,
     );
     assert.equal(value, 60);
   });

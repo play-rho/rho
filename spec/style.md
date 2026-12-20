@@ -31,19 +31,29 @@ through `rho build --web`.
   what `vector.Item` qualifies through.
 - Two names the language writes for you stay as they are: `self` and
   the builtin constructor spellings (`Array.new()`, `Map.new()`,
-  `Set.new()`, `Bytes.new()` — prefer these over the legacy bare
-  `array_new`-family builtins, which remain accepted but warn).
-- The camelCase rename is complete: the eight legacy spellings
-  (`char_at`, `chars_count`, `is_nan`, `is_infinite`, `is_finite`,
-  `is_normal`, `into_bytes`, `read_line`) no longer answer — code writes
-  `charAt`, `charsCount`, `isNaN`, `isInfinite`, `isFinite`, `isNormal`,
-  `intoBytes`, `readLine`. Nothing remains on the schedule. The bare
-  snake builtins (`str_len`, `array_new`, …) stay as accepted aliases.
-  The four constructor aliases (`array_new`, `map_new`, `set_new`,
-  `bytes_new`) additionally warn — the checker's deprecation lint
-  (W0202) names their `Type.new()` spelling, the one this section
-  prefers. The checker's naming lint (W0201) warns on the underscore
-  shapes this section outlaws.
+  `Set.new()`, `Bytes.new()`).
+- **The naming law: user-visible names are camelCase or PascalCase;
+  snake_case belongs to the runtime primitives and is never
+  user-visible.** The snake_case functions the emitter's vocabulary is
+  written in (`array_new`, `str_from_bytes`, `weak_new`,
+  `f64_from_bits` and their kin) resolve only inside the files the
+  project loader resolved under the `std` dependency; elsewhere the
+  name is undefined (E0205) with the camelCase surface named, because
+  every primitive has a user twin — the constructor sugar
+  (`Array.new()`, `Weak.new(v)`), a method or static spelling
+  (`a.push(v)`, `s.len()`, `f64.fromBits(b)`, `w.upgrade()`), or the
+  qualified namespace form (`string.fromBytes(b)`). The eight visible
+  builtins (`print`, `println`, `eprint`, `eprintln`, `readLine`,
+  `assert`, `debug_assert`, `unreachable`) are the language's own
+  vocabulary and resolve everywhere; the primitives themselves are
+  documented in spec/internals/primitives.md, never in the user-facing
+  builtin pages. `Weak[T]` is the weak-reference type's only spelling —
+  the type names are PascalCase like every other type, and the lowercase
+  `weak[T]` form refuses with the pointed error naming `Weak[T]`.
+  Inside the standard library's own files the bare spellings stay
+  accepted (the deprecation lint W0202 still prefers the `Type.new()`
+  sugar there), and the checker's naming lint (W0201) warns on the
+  underscore shapes this section outlaws.
 
 ## Files and imports
 
@@ -225,8 +235,12 @@ through `rho build --web`.
 - The legacy bare constructor builtins are checked by the deprecation
   lint, warning `W0202`: one warning per call site still spelling
   `array_new`/`map_new`/`set_new`/`bytes_new`, suggesting the `Type.new()`
-  spelling this file prefers. Like the naming lint it never fails a
-  compile — the aliases keep working, reported rather than rejected.
+  spelling this file prefers. Since the std-only law the lint's audience
+  is the standard library's own files — the one place the aliases still
+  resolve (everywhere else the name refuses, E0205, with the camelCase
+  spelling in the message). Like the naming lint it never fails a
+  compile — the aliases keep working where they resolve, reported rather
+  than rejected.
 - The camelCase spelling of functions, methods, parameters and local
   bindings is checked by the language server's lint, warning `W0203`: a
   declared name that starts uppercase (`fn Double(...)`, `let Total = ...`)
@@ -266,11 +280,12 @@ through `rho build --web`.
   (`a.next = Option.Some(a);`, `a.kids.push(a);`) — a reference cycle the
   reference counter cannot free, since the object is reachable from itself
   and its strong count never reaches zero. The warning names the remedy
-  for back-references: keep one side `weak` (`weak_new` to store,
-  `weak_upgrade` to read), or remove the self-reference.
+  for back-references: keep one side weak (`Weak.new(v)` to store,
+  `w.upgrade()` to read over a `Weak[T]` field), or remove the
+  self-reference.
 - The lint's edges: a chain step stays quiet (`a.next = Option.Some(b)`
   stores another object), as do a field write-back that only reads the
-  receiver (`r.acc = r.acc | bit`), the `weak` spelling, a self-referential
+  receiver (`r.acc = r.acc | bit`), the `Weak[T]` spelling, a self-referential
   type definition (a `Tree` enum with `Fork(Tree[T], Tree[T])`, a
   `Json.Arr(Array[Json])` payload — a value tree cannot tie a knot
   without one of the mutating stores), and the two-step mutual cycle

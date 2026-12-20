@@ -47,11 +47,11 @@ describe("highlightToHtml", () => {
     assert.match(html, /<span class="tok-s">"fn \/\/ not a keyword"<\/span>/);
     // Variant and type names are capitalized, so they read as types; `self` is a keyword.
     assert.deepEqual(
-      classesOf(highlightToHtml(api, "Some(1) Result.Ok(x) weak[Node] self.x true")),
+      classesOf(highlightToHtml(api, "Some(1) Result.Ok(x) Weak[Node] self.x true")),
       ["t", "n", "t", "t", "t", "t", "k", "b"],
     );
     // A lowercase name right before a call's parenthesis is the function.
-    assert.deepEqual(classesOf(highlightToHtml(api, "fib(n - 1) + array_new()")), ["f", "n", "f"]);
+    assert.deepEqual(classesOf(highlightToHtml(api, "fib(n - 1) + make()")), ["f", "n", "f"]);
   });
 
   it("never colors text inside string and character literals", () => {

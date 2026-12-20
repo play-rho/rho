@@ -147,7 +147,7 @@ describe("feature tiers: the fallback path", () => {
   it("features = [] refuses every SIMD surface at its call site (E0213)", () => {
     for (const source of [
       `fn main() -> i32 { let v = 1.0f32.f32x4Splat(); 0 }`,
-      `fn main() -> i32 { let a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }`,
+      `fn main() -> i32 { let mut a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }`,
     ]) {
       const result = compile(source, { build: { features: [] } });
       assert.equal(result.ok, false, "the baseline build must refuse SIMD calls");

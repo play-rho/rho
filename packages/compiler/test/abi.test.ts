@@ -230,7 +230,7 @@ describe("abi: readRhoAbi over a real module", () => {
     "",
     "pub fn take(b: Bytes) -> i32 { b.len() }",
     "",
-    "pub fn give() -> Bytes { bytes_new() }",
+    "pub fn give() -> Bytes { Bytes.new() }",
     "",
     "pub fn count(a: Array[byte]) -> i32 { a.len() }",
     "",
@@ -411,7 +411,7 @@ describe("abi: absent and synthetic sections", () => {
         'extern "env" fn grab(b: Bytes) -> string;',
         "fn main() -> i32 {",
         "  m.noop();",
-        '  if grab(bytes_new()) != "" { return 1; }',
+        '  if grab(Bytes.new()) != "" { return 1; }',
         "  0",
         "}",
         "",
@@ -419,7 +419,7 @@ describe("abi: absent and synthetic sections", () => {
       {
         resolve: (path) =>
           path === "m.rho"
-            ? 'extern "env" fn drop_one(a: Array[byte]);\nfn noop() { drop_one(array_new()); }\n'
+            ? 'extern "env" fn drop_one(a: Array[byte]);\nfn noop() { drop_one(Array.new()); }\n'
             : null,
       },
     );

@@ -61,7 +61,7 @@ fn main() -> i32 {
   line += " " + readL(r.readI64LE());
   match r.readAll() {
     Result.Ok(x) => {
-      line += " " + string.from_bytes(x).unwrapOr("?");
+      line += " " + string.fromBytes(x).unwrapOr("?");
     },
     Result.Err(e) => {
       line += " ERR(${io.errMsg(e)})";

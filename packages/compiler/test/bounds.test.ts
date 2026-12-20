@@ -122,7 +122,7 @@ describe("bounds: checked access", () => {
   it("index == length traps with the record naming both", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.push(2);
         a.get(2)
@@ -137,7 +137,7 @@ describe("bounds: checked access", () => {
   it("a negative index wraps to a huge unsigned value and traps", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         let i = 0 - 1;
         a.get(i)
@@ -151,7 +151,7 @@ describe("bounds: checked access", () => {
   it("a huge index traps", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let a: Array[i32] = Array.new();
         a.get(2000000000)
       }`,
     );
@@ -163,7 +163,7 @@ describe("bounds: checked access", () => {
   it("an out-of-bounds set traps with the record filled", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.set(7, 2);
         0
@@ -177,7 +177,7 @@ describe("bounds: checked access", () => {
   it("bytes.get out of bounds traps", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(9);
         b.get(1)
       }`,
@@ -190,7 +190,7 @@ describe("bounds: checked access", () => {
   it("popping an empty array is out of bounds (len - 1 wraps)", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.pop();
         0
       }`,
@@ -204,7 +204,7 @@ describe("bounds: checked access", () => {
     // Offset 0-based into the exact source string compile() received; the host
     // converts it with offsetToLineCol, the same way `rho run` reports it.
     const source = `fn main() -> i32 {
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   a.push(1);
   a.get(5)
 }`;
@@ -221,7 +221,7 @@ describe("bounds: checked access", () => {
     // call site staged in the g_trap_offset global.
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut a: Array[string] = array_new();
+        let mut a: Array[string] = Array.new();
         a.push("x");
         a.get(9);
         0
@@ -236,7 +236,7 @@ describe("bounds: checked access", () => {
   it("a fresh main entry clears a record a previous trapped call left pending", async () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.get(5)
       }`,
@@ -263,7 +263,7 @@ describe("bounds: checked access", () => {
   it("the module carries the entry source path at the documented address", async () => {
     const result = compile(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let a: Array[i32] = Array.new();
         a.get(1)
       }`,
       { path: "src/demo.rho" },
@@ -292,7 +292,7 @@ describe("bounds: range-analysis elision", () => {
         return s;
       }
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.push(2);
         a.push(3);
@@ -312,7 +312,7 @@ describe("bounds: range-analysis elision", () => {
   it("a user while loop over a snapshotted length elides too", () => {
     const result = compile(
       `fn sum(n: i32) -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(5);
         a.push(6);
         let len = a.len();
@@ -342,7 +342,7 @@ describe("bounds: range-analysis elision", () => {
         return s;
       }
       fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(1);
         b.push(2);
         total(b)
@@ -360,7 +360,7 @@ describe("bounds: range-analysis elision", () => {
     // law.
     const result = compile(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(0);
         b.push(0);
         let mut t = 0;
@@ -382,7 +382,7 @@ describe("bounds: range-analysis elision", () => {
     // second get, whose observed value reaches the bound itself. The
     // pre-step first get still renames.
     const src = `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut k = 0;
         while k < 3 { a.push(k * 10); k += 1; }
         let n = a.len();
@@ -410,7 +410,7 @@ describe("bounds: range-analysis elision", () => {
     // loop's proof. The whole loop keeps its checks, and the fourth visit
     // (i = 3, length 3) must trap through the live checked helper.
     const src = `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut k = 0;
         while k < 3 { a.push(k * 10); k += 1; }
         let n = a.len();
@@ -445,7 +445,7 @@ describe("bounds: range-analysis elision", () => {
         return (s * 100.0) as f64 as i64;
       }
       fn main() -> i32 {
-        let mut f: Array[f32] = array_new();
+        let mut f: Array[f32] = Array.new();
         f.push(0.25f32);
         f.push(0.5f32);
         f.push(0.75f32);
@@ -458,7 +458,7 @@ describe("bounds: range-analysis elision", () => {
   it("elided loops still compute the right values", async () => {
     const value = await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 10 {
           a.push(i * i);
@@ -482,7 +482,7 @@ describe("bounds: range-analysis elision", () => {
   it("a push inside the body keeps the checks", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         let mut s = 0;
         for i in 0..a.len() {
@@ -501,7 +501,7 @@ describe("bounds: range-analysis elision", () => {
   it("a pop inside the body keeps the checks", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.push(2);
         let mut s = 0;
@@ -519,12 +519,12 @@ describe("bounds: range-analysis elision", () => {
   it("reassigning the receiver inside the body keeps the checks", () => {
     const result = compile(
       `fn fresh() -> Array[i32] {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a
       }
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         let mut s = 0;
         for i in 0..a.len() {
@@ -547,7 +547,7 @@ describe("bounds: range-analysis elision", () => {
         0
       }
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         let mut s = 0;
         for i in 0..a.len() {
@@ -564,7 +564,7 @@ describe("bounds: range-analysis elision", () => {
   it("a closure capturing the receiver in the body keeps the checks", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         let mut s = 0;
         for i in 0..a.len() {
@@ -581,7 +581,7 @@ describe("bounds: range-analysis elision", () => {
   it("an index that is not the bare counter keeps its check", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.push(2);
         let mut s = 0;
@@ -598,7 +598,7 @@ describe("bounds: range-analysis elision", () => {
   it("a bound that is not a length call keeps its checks", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.push(2);
         let n = 2;
@@ -618,7 +618,7 @@ describe("bounds: range-analysis elision", () => {
   it("an inclusive range keeps its checks (the last index equals the length)", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         let mut s = 0;
         for i in 0..=a.len() {
@@ -636,7 +636,7 @@ describe("bounds: range-analysis elision", () => {
   it("a mutation between the length call and the loop keeps the checks", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.push(2);
         let n = a.len();
@@ -657,7 +657,7 @@ describe("bounds: range-analysis elision", () => {
   it("a boxed (mutably captured) receiver keeps its checks", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         let mut s = 0;
         let f = fn() -> unit {
@@ -682,7 +682,7 @@ describe("bounds: interval analysis (proven shapes)", () => {
     const result = compile(
       `fn main() -> i32 {
         let n = 8;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i * 2);
@@ -713,7 +713,7 @@ describe("bounds: interval analysis (proven shapes)", () => {
     const result = compile(
       `fn main() -> i32 {
         let n = 8;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i * 2);
@@ -741,7 +741,7 @@ describe("bounds: interval analysis (proven shapes)", () => {
     const result = compile(
       `fn main() -> i32 {
         let taps = 4;
-        let mut cs: Array[i32] = array_new();
+        let mut cs: Array[i32] = Array.new();
         let mut k = 0;
         while k < taps {
           cs.push(k);
@@ -768,13 +768,13 @@ describe("bounds: interval analysis (proven shapes)", () => {
       `fn main() -> i32 {
         let taps = 3;
         let total = 6;
-        let mut xs: Array[i32] = array_new();
+        let mut xs: Array[i32] = Array.new();
         let mut i = 0;
         while i < total {
           xs.push(i);
           i += 1;
         }
-        let mut cs: Array[i32] = array_new();
+        let mut cs: Array[i32] = Array.new();
         let mut k = 0;
         while k < taps {
           cs.push(k * 2);
@@ -803,7 +803,7 @@ describe("bounds: interval analysis (proven shapes)", () => {
       `fn main() -> i32 {
         let pixels = 4;
         let len = pixels * 4;
-        let mut buf: Array[i32] = array_new();
+        let mut buf: Array[i32] = Array.new();
         let mut i = 0;
         while i < len {
           buf.push(i);
@@ -832,7 +832,7 @@ describe("bounds: interval analysis (proven shapes)", () => {
     const value = await runMain(
       `fn main() -> i32 {
         let n = 6;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -858,7 +858,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     // checked.
     const result = compile(
       `fn f(n: i32, m: i32) -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -885,7 +885,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     const result = compile(
       `fn main() -> i32 {
         let n = 8;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -911,7 +911,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     const result = compile(
       `fn main() -> i32 {
         let n = 8;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -934,7 +934,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     const result = compile(
       `fn main() -> i32 {
         let n = 8;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -963,7 +963,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     const result = compile(
       `fn main() -> i32 {
         let n = 8;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -988,7 +988,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     // combination outright (bounds.ts, wrap-safety clause).
     const result = compile(
       `fn f(n: i32) -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -1015,7 +1015,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     const result = compile(
       `fn main() -> i32 {
         let n = 6;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -1039,7 +1039,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     const result = compile(
       `fn main() -> i32 {
         let n = 8;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -1071,7 +1071,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }
       fn main() -> i32 {
         let n = 8;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -1100,7 +1100,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     const result = compile(
       `fn main() -> i32 {
         let n = 8;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -1136,7 +1136,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }
       fn main() -> i32 {
         let n = 8;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -1174,7 +1174,7 @@ describe("bounds: interval analysis (condition length reads)", () => {
   it("a length read in the condition elides (while k < a.len())", async () => {
     const value = await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i * 10); i += 1; }
         let mut s = 0;
@@ -1189,7 +1189,7 @@ describe("bounds: interval analysis (condition length reads)", () => {
   it("the same shape elides structurally (no checked access left)", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let mut s = 0;
@@ -1219,7 +1219,7 @@ describe("bounds: interval analysis (condition length reads)", () => {
         s
       }
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         sum(a)
@@ -1234,7 +1234,7 @@ describe("bounds: interval analysis (condition length reads)", () => {
   it("a computed condition length (k < a.len() - 1) elides", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let mut s = 0;
@@ -1250,7 +1250,7 @@ describe("bounds: interval analysis (condition length reads)", () => {
   it("a condition length read over Bytes elides", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut b: Bytes = bytes_new();
+        let mut b: Bytes = Bytes.new();
         let mut i = 0;
         while i < 4 { b.push(i); i += 1; }
         let mut s = 0;
@@ -1269,7 +1269,7 @@ describe("bounds: interval analysis (condition length reads)", () => {
     // refused.
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let mut s = 0;
@@ -1291,7 +1291,7 @@ describe("bounds: interval analysis (condition length reads)", () => {
     // receiver through the alias, so the snapshot is not stable.
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let mut b = a;
@@ -1316,10 +1316,10 @@ describe("bounds: interval analysis (condition length reads)", () => {
     // rebinding of a tracked receiver).
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
-        let mut other: Array[i32] = array_new();
+        let mut other: Array[i32] = Array.new();
         other.push(0);
         let mut s = 0;
         let mut k = 0;
@@ -1338,10 +1338,10 @@ describe("bounds: interval analysis (condition length reads)", () => {
   it("a foreign safe read inside a condition-length loop refuses the loop", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
-        let mut b: Array[i32] = array_new();
+        let mut b: Array[i32] = Array.new();
         b.push(7);
         b.push(8);
         let mut s = 0;
@@ -1366,8 +1366,8 @@ describe("bounds: interval analysis (condition length reads)", () => {
     // twin in the traps block pins the post-step refusal).
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
-        let mut b: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
+        let mut b: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); b.push(i); i += 1; }
         let mut s = 0;
@@ -1384,8 +1384,8 @@ describe("bounds: interval analysis (condition length reads)", () => {
   it("a zip conjunction computes exactly", async () => {
     const value = await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
-        let mut b: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
+        let mut b: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i * 10); b.push(i + 1); i += 1; }
         let mut s = 0;
@@ -1404,7 +1404,7 @@ describe("bounds: interval analysis (condition length reads)", () => {
     // fold the gate does not have — refused.
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let mut s = 0;
@@ -1422,8 +1422,8 @@ describe("bounds: interval analysis (condition length reads)", () => {
     // the condition snapshots must hold at every body site.
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
-        let mut b: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
+        let mut b: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); b.push(i); i += 1; }
         let mut s = 0;
@@ -1441,8 +1441,8 @@ describe("bounds: interval analysis (condition length reads)", () => {
     // law does not cover it, so the whole shape refuses.
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
-        let mut b: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
+        let mut b: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); b.push(i); i += 1; }
         let mut s = 0;
@@ -1473,7 +1473,7 @@ describe("bounds: interval analysis (descending walks)", () => {
   it("a reversed walk (j from len - 1 down to 0) elides", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i * 3); i += 1; }
         let mut s = 0;
@@ -1489,7 +1489,7 @@ describe("bounds: interval analysis (descending walks)", () => {
   it("a reversed walk computes the right sum at runtime", async () => {
     const value = await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 5 { a.push(i + 1); i += 1; }
         let mut s = 0;
@@ -1505,7 +1505,7 @@ describe("bounds: interval analysis (descending walks)", () => {
   it("the mirrored spelling (0 <= j) elides", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let mut s = 0;
@@ -1521,7 +1521,7 @@ describe("bounds: interval analysis (descending walks)", () => {
   it("a strict descending bound (j > 0) elides its reads", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let mut s = 0;
@@ -1539,7 +1539,7 @@ describe("bounds: interval analysis (descending walks)", () => {
     // the step; the elided loop must agree with the checked one exactly.
     const value = await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 7 { a.push(i * i); i += 1; }
         let mut s = 0;
@@ -1555,7 +1555,7 @@ describe("bounds: interval analysis (descending walks)", () => {
   it("a snapshot-initialized reversed walk (n = a.len()) elides", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let n = a.len();
@@ -1574,7 +1574,7 @@ describe("bounds: interval analysis (descending walks)", () => {
     // endpoint dips below the condition bound, so the proof must fail.
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let mut s = 0;
@@ -1597,8 +1597,8 @@ describe("bounds: interval analysis (descending walks)", () => {
     // symbolic lows are refused (they could hide a negative runtime value).
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
-        let mut b: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
+        let mut b: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); b.push(i); i += 1; }
         let mut s = 0;
@@ -1616,7 +1616,7 @@ describe("bounds: interval analysis (descending walks)", () => {
     // past 2^30, so nothing this law renames can come near a wrap.
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         let mut s = 0;
         let mut j = 2147483647;
@@ -1633,7 +1633,7 @@ describe("bounds: interval analysis (descending walks)", () => {
     // never runs, and the elided code must not touch memory.
     const value = await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let a: Array[i32] = Array.new();
         let mut s = 0;
         let mut j = a.len() - 1;
         while j >= 0 { s += a.get(j); j -= 1; }
@@ -1653,7 +1653,7 @@ describe("bounds: interval analysis (the traps must survive the proofs)", () => 
     const rec = await trapRecord(
       `fn main() -> i32 {
         let n = 3;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -1680,7 +1680,7 @@ describe("bounds: interval analysis (the traps must survive the proofs)", () => 
     const rec = await trapRecord(
       `fn main() -> i32 {
         let n = 3;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -1704,7 +1704,7 @@ describe("bounds: interval analysis (the traps must survive the proofs)", () => 
     const rec = await trapRecord(
       `fn main() -> i32 {
         let n = 8;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -1732,7 +1732,7 @@ describe("bounds: interval analysis (the traps must survive the proofs)", () => 
     const rec = await trapRecord(
       `fn main() -> i32 {
         let n = 6;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n - 1 {
           a.push(i);
@@ -1758,7 +1758,7 @@ describe("bounds: interval analysis (the traps must survive the proofs)", () => 
     // and fire, because the loop really does run one iteration too many.
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let mut s = 0;
@@ -1779,8 +1779,8 @@ describe("bounds: interval analysis (the traps must survive the proofs)", () => 
     // the check fires one past the end.
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
-        let mut b: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
+        let mut b: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); b.push(i); i += 1; }
         let mut s = 0;
@@ -1804,7 +1804,7 @@ describe("bounds: interval analysis (the traps must survive the proofs)", () => 
     // must fire (a negative index wraps to a huge unsigned one).
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let mut s = 0;
@@ -1840,7 +1840,7 @@ describe("bounds: for-loop counter spellings", () => {
   it("a for-range loop over a const bound elides against a build-law length", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 6 { a.push(i * 10); i += 1; }
         let mut s = 0;
@@ -1858,7 +1858,7 @@ describe("bounds: for-loop counter spellings", () => {
   it("the same loop computes exactly", async () => {
     const value = await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i * 10); i += 1; }
         let mut s = 0;
@@ -1875,7 +1875,7 @@ describe("bounds: for-loop counter spellings", () => {
   it("a for-in loop elides its reads and writes", () => {
     const result = compile(
       `fn main() -> i32 {
-        let mut b: Bytes = bytes_new();
+        let mut b: Bytes = Bytes.new();
         let mut i = 0;
         while i < 8 { b.push(i * 3); i += 1; }
         let mut k = 0;
@@ -1892,7 +1892,7 @@ describe("bounds: for-loop counter spellings", () => {
   it("a for-in loop over bytes computes exactly", async () => {
     const value = await runMain(
       `fn main() -> i32 {
-        let mut b: Bytes = bytes_new();
+        let mut b: Bytes = Bytes.new();
         let mut i = 0;
         while i < 4 { b.push(i + 1); i += 1; }
         let mut s = 0;
@@ -1909,7 +1909,7 @@ describe("bounds: for-loop counter spellings", () => {
     // index, and the record names both.
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
         let mut s = 0;
@@ -1934,7 +1934,7 @@ describe("bounds: for-loop counter spellings", () => {
         s
       }
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 8 { a.push(i); i += 1; }
         sum_from(a, a.len() - 3)
@@ -2062,12 +2062,12 @@ describe("bounds: unchecked builtins", () => {
   it("getUnchecked/setUnchecked read and write like get/set in range", async () => {
     const value = await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(10);
         a.push(20);
         a.setUnchecked(1, 30);
         let s = a.getUnchecked(0) + a.getUnchecked(1);
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(7);
         s + b.getUnchecked(0)
       }`,
@@ -2078,10 +2078,10 @@ describe("bounds: unchecked builtins", () => {
   it("wide-slot unchecked access works for i64 and f64 arrays", async () => {
     const value = await runMain(
       `fn main() -> i64 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         a.push(42i64);
         a.setUnchecked(0, 43i64);
-        let mut f: Array[f64] = array_new();
+        let mut f: Array[f64] = Array.new();
         f.push(2.5);
         a.getUnchecked(0) + f.getUnchecked(0) as i64
       }`,
@@ -2095,7 +2095,7 @@ describe("bounds: unchecked builtins", () => {
     // unchecked one does not — visible in both the IR and the code size.
     const checked = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.push(2);
         a.get(1) + a.get(0)
@@ -2103,7 +2103,7 @@ describe("bounds: unchecked builtins", () => {
     );
     const unchecked = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.push(2);
         a.getUnchecked(1) + a.getUnchecked(0)
@@ -2119,7 +2119,7 @@ describe("bounds: unchecked builtins", () => {
     // This pins that the site produces no trap record of its own.
     const result = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.getUnchecked(3)
       }`,
@@ -2139,7 +2139,7 @@ describe("bounds: unchecked builtins", () => {
   it("unchecked helpers stay out of modules that never use them", () => {
     const wasm = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.get(0) + a.len()
       }`,
@@ -2149,7 +2149,7 @@ describe("bounds: unchecked builtins", () => {
     // (the wasm has no name section; the IR is the observable here).
     const ir = compile(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.get(0) + a.len()
       }`,
@@ -2165,7 +2165,7 @@ describe("bounds: unchecked builtins", () => {
     // as the already-masked word.
     const value = await runMain(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(1);
         b.push(2);
         b.setUnchecked(1, 30);
@@ -2184,7 +2184,7 @@ describe("bounds: unchecked builtins", () => {
     // unchecked one does not — visible in both the IR and the code size.
     const checked = compile(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(1);
         b.push(2);
         b.set(1, 2);
@@ -2193,7 +2193,7 @@ describe("bounds: unchecked builtins", () => {
     );
     const unchecked = compile(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(1);
         b.push(2);
         b.setUnchecked(1, 2);
@@ -2214,7 +2214,7 @@ describe("bounds: unchecked builtins", () => {
     // checked path ran.
     const result = compile(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(1);
         b.setUnchecked(3, 7);
         0
@@ -2243,7 +2243,7 @@ describe("bounds: refusal edges (shapes the pass must never prove)", () => {
   }
 
   const build =
-    "  let mut xs: Array[i32] = array_new();\n" +
+    "  let mut xs: Array[i32] = Array.new();\n" +
     "  let mut i = 0;\n" +
     "  while i < 10 { xs.push(i); i += 1; }\n" +
     "  let mut s = 0;\n" +
@@ -2280,7 +2280,7 @@ describe("bounds: refusal edges (shapes the pass must never prove)", () => {
       readsStayChecked(
         build
           .replace("IDX", "j * k")
-          .replace("let mut s = 0;", "let k = array_len(xs);\n  let mut s = 0;"),
+          .replace("let mut s = 0;", "let k = xs.len();\n  let mut s = 0;"),
       ),
       true,
     );
@@ -2292,7 +2292,7 @@ describe("bounds: refusal edges (shapes the pass must never prove)", () => {
     const result = compile(`fn apply(f: (i32) -> i32, x: i32) -> i32 { f(x) }
 fn id0(x: i32) -> i32 { x }
 fn main() -> i32 {
-  let mut xs: Array[i32] = array_new();
+  let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
   let mut s = 0;
@@ -2310,7 +2310,7 @@ fn main() -> i32 {
   it("allocating a struct inside the body keeps the checks", () => {
     const result = compile(`struct P { x: i32, y: i32 }
 fn main() -> i32 {
-  let mut xs: Array[i32] = array_new();
+  let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
   let mut s = 0;
@@ -2328,7 +2328,7 @@ fn main() -> i32 {
 
   it("string concatenation inside the body keeps the checks", () => {
     const result = compile(`fn main() -> i32 {
-  let mut xs: Array[i32] = array_new();
+  let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
   let mut s = "x";
@@ -2352,14 +2352,14 @@ fn main() -> i32 {
     // construction is a group write, not an allocation, so it does not
     // refuse; the value laws are unchanged either way.)
     const result = compile(`fn main() -> i32 {
-  let mut xs: Array[i32] = array_new();
+  let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
   let mut s = 0;
   let mut j = 0;
   while j < 10 {
     let o = if j > 2 { Some("x") } else { None };
-    s += match o { Some(t) => str_len(t), None => xs.get(j) };
+    s += match o { Some(t) => t.len(), None => xs.get(j) };
     j += 1;
   }
   s
@@ -2374,10 +2374,10 @@ fn main() -> i32 {
     // stay checked — its bound is a plain local, so no new law can rescue
     // it) while xs's law survives (the first loop's reads elide).
     const result = compile(`fn main() -> i32 {
-  let mut xs: Array[i32] = array_new();
+  let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
-  let mut ys: Array[i32] = array_new();
+  let mut ys: Array[i32] = Array.new();
   ys.push(1);
   let mut s = 0;
   let mut j = 0;
@@ -2408,10 +2408,10 @@ fn main() -> i32 {
     // (This is exactly the shape the previous test's second loop used to
     // keep checked, before the condition snapshot existed.)
     const result = compile(`fn main() -> i32 {
-  let mut xs: Array[i32] = array_new();
+  let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
-  let mut ys: Array[i32] = array_new();
+  let mut ys: Array[i32] = Array.new();
   ys.push(1);
   let mut s = 0;
   let mut j = 0;
@@ -2438,7 +2438,7 @@ fn main() -> i32 {
   it("a field store to a tracked root inside the body keeps the checks", () => {
     const result = compile(`struct Hold { a: Array[i32], n: i32 }
 fn main() -> i32 {
-  let mut xs: Array[i32] = array_new();
+  let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
   let mut h = Hold { a: xs, n: 0 };
@@ -2460,10 +2460,10 @@ fn main() -> i32 {
     // inside the tracked loop is a safe read of a foreign list: the interval
     // analysis refuses the loop and every read in it keeps its check.
     const result = compile(`fn main() -> i32 {
-  let mut xs: Array[i32] = array_new();
+  let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
-  let mut ys: Array[i32] = array_new();
+  let mut ys: Array[i32] = Array.new();
   ys.push(1);
   ys.push(2);
   let mut s = 0;
@@ -2484,7 +2484,7 @@ fn main() -> i32 {
     // A refused loop must not just stay checked but stay correct: the
     // fn-value call keeps the checks AND runs the reads for real.
     const result = compile(`fn main() -> i32 {
-  let mut xs: Array[i32] = array_new();
+  let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
   let mut s = 0;

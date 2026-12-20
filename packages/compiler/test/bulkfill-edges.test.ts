@@ -75,7 +75,7 @@ const fillOf = (t: string, v: string, opts?: { step?: string; want?: number }): 
   const want = opts?.want ?? 0;
   return (
     `fn fill(n: i32) -> i64 {\n` +
-    `  let mut a: Array[${t}] = array_new();\n` +
+    `  let mut a: Array[${t}] = Array.new();\n` +
     `  let mut i = 0;\n` +
     `  while i < n {\n` +
     `    a.push(${v});\n` +
@@ -166,7 +166,7 @@ describe("bulkfill: the step and init-chain shapes", () => {
   });
 
   it("the counter's zero rides a write-once copy chain and still fires", async () => {
-    const source = `fn fill(n: i32) -> i32 {\n  let z = 0;\n  let mut a: Array[i32] = array_new();\n  let mut i = z;\n  while i < n {\n    a.push(0);\n    i += 1;\n  }\n  return a.len();\n}\nfn main() -> i32 {\n  let x = fill(5);\n  if x == 5 {\n    return 0;\n  }\n  return 1;\n}\n`;
+    const source = `fn fill(n: i32) -> i32 {\n  let z = 0;\n  let mut a: Array[i32] = Array.new();\n  let mut i = z;\n  while i < n {\n    a.push(0);\n    i += 1;\n  }\n  return a.len();\n}\nfn main() -> i32 {\n  let x = fill(5);\n  if x == 5 {\n    return 0;\n  }\n  return 1;\n}\n`;
     assert.equal(fired(source), "__rho_array_fill_new", "the zero chases through the copy to a const");
     const { value, live } = await runMain(source);
     assert.equal(value, 0);
@@ -205,9 +205,9 @@ describe("bulkfill: the dead-counter walk covers every instruction kind", () => 
       "  };",
       "  let v = f(1);",
       '  let s = "a" + "b" + "c";',
-      "  let mut shapes: Array[dyn Area] = array_new();",
+      "  let mut shapes: Array[dyn Area] = Array.new();",
       "  shapes.push(q);",
-      "  let mut a: Array[i32] = array_new();",
+      "  let mut a: Array[i32] = Array.new();",
       "  let mut i = 0;",
       "  while i < n {",
       "    a.push(0);",

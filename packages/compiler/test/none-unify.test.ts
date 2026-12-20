@@ -65,7 +65,7 @@ describe("bare empty-variant literals unify with sibling branches", () => {
       fn main() -> i32 {
         let v = Json.Num(7);
         let t = match v {
-          Json.Str(b) => string.from_bytes(b.intoBytes()),
+          Json.Str(b) => string.fromBytes(b.intoBytes()),
           _ => Option.None,
         };
         if t.isNone() { return 7; }
@@ -153,7 +153,7 @@ describe("bare empty-variant literals unify with sibling branches", () => {
         while i < 100 {
           let v = if i % 2 == 0 { Json.Str("abc") } else { Json.Null };
           let t = match v {
-            Json.Str(s) => string.from_bytes(s.intoBytes()),
+            Json.Str(s) => string.fromBytes(s.intoBytes()),
             _ => Option.None,
           };
           acc += t.unwrapOr("zz").len();

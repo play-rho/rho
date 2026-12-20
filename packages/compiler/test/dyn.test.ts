@@ -56,9 +56,9 @@ describe("dyn trait objects: construction and dispatch", () => {
     const { value, live } = await runMain(`
       ${TWO_IMPLS}
       fn main() -> i32 {
-        let shapes: Array[dyn Shape] = array_new();
-        array_push(shapes, Circle { r: 2 } as dyn Shape);
-        array_push(shapes, Square { w: 5 });
+        let mut shapes: Array[dyn Shape] = Array.new();
+        shapes.push( Circle { r: 2 } as dyn Shape);
+        shapes.push( Square { w: 5 });
         let mut total = 0;
         for s in shapes {
           total = total + s.area();
@@ -165,9 +165,9 @@ describe("dyn trait objects: construction and dispatch", () => {
         fn apply(self, k: i32, label: string) -> i32 { return self.base * k + label.len(); }
       }
       fn main() -> i32 {
-        let ops: Array[dyn Op] = array_new();
-        array_push(ops, Adder { base: 100 });
-        array_push(ops, Muler { base: 100 });
+        let mut ops: Array[dyn Op] = Array.new();
+        ops.push( Adder { base: 100 });
+        ops.push( Muler { base: 100 });
         let mut total = 0;
         for op in ops {
           total = total + op.apply(2, "abc");
@@ -253,15 +253,15 @@ describe("dyn trait objects: RC, drop and weak references", () => {
   it("drops the payload only when its last strong reference dies", async () => {
     const { value, live } = await runMain(`
       ${TWO_IMPLS}
-      fn upgraded(w: weak[Circle]) -> bool {
-        match weak_upgrade(w) {
+      fn upgraded(w: Weak[Circle]) -> bool {
+        match w.upgrade() {
           Option.Some(_) => { return true; }
           Option.None => { return false; }
         }
       }
       fn main() -> i32 {
         let c = Circle { r: 2 };
-        let w = weak_new(c);
+        let w = Weak.new(c);
         {
           let d: dyn Shape = c;   // second strong reference via the box
           let e = d;              // third
@@ -280,13 +280,13 @@ describe("dyn trait objects: RC, drop and weak references", () => {
     assert.equal(live, 0);
   });
 
-  it("keeps a weak[dyn Shape] itself and upgrades through it", async () => {
+  it("keeps a Weak[dyn Shape] itself and upgrades through it", async () => {
     const { value, live } = await runMain(`
       ${TWO_IMPLS}
       fn main() -> i32 {
         let d: dyn Shape = Square { w: 4 };
-        let w = weak_new(d);
-        match weak_upgrade(w) {
+        let w = Weak.new(d);
+        match w.upgrade() {
           Option.Some(s) => { return s.area(); }
           Option.None => { return -1; }
         }
@@ -469,7 +469,7 @@ describe("dyn trait objects: errors", () => {
 
 describe("dyn trait objects: formatter", () => {
   it("round-trips dyn types and explicit upcasts canonically", () => {
-    const source = `struct Circle {\n  r: i32,\n}\n\ntrait Shape {\n  fn area(self) -> i32;\n}\n\nimpl Shape for Circle {\n  fn area(self) -> i32 {\n    return 3 * self.r;\n  }\n}\n\nfn pick(flag: bool) -> dyn Shape {\n  if flag {\n    return Circle { r: 1 } as dyn Shape;\n  }\n  let d: Array[dyn Shape] = array_new();\n  let h: Option[dyn Shape] = Option.None;\n  let _ = h;\n  let _ = d;\n  return Circle { r: 2 };\n}\n`;
+    const source = `struct Circle {\n  r: i32,\n}\n\ntrait Shape {\n  fn area(self) -> i32;\n}\n\nimpl Shape for Circle {\n  fn area(self) -> i32 {\n    return 3 * self.r;\n  }\n}\n\nfn pick(flag: bool) -> dyn Shape {\n  if flag {\n    return Circle { r: 1 } as dyn Shape;\n  }\n  let d: Array[dyn Shape] = Array.new();\n  let h: Option[dyn Shape] = Option.None;\n  let _ = h;\n  let _ = d;\n  return Circle { r: 2 };\n}\n`;
     const once = formattedText(source);
     assert.ok(once.includes("dyn Shape"), "formatted text should keep dyn types");
     const twice = formattedText(once);
@@ -502,12 +502,12 @@ describe("dyn trait objects: compile pipeline invariants", () => {
         return s.area();
       }
       fn main() -> i32 {
-        let arr: Array[dyn Shape] = array_new();
+        let mut arr: Array[dyn Shape] = Array.new();
         for i in 0..6 {
           if i % 2 == 0 {
-            array_push(arr, Circle { r: i + 1 } as dyn Shape);
+            arr.push( Circle { r: i + 1 } as dyn Shape);
           } else {
-            array_push(arr, Square { w: i + 1 });
+            arr.push( Square { w: i + 1 });
           }
         }
         let mut acc = 0;
@@ -552,7 +552,7 @@ describe("a trait's bare name is not a type", () => {
       `${TWO_IMPLS} fn area(s: Shape) -> i32 { return 0; }`,
       `${TWO_IMPLS} fn make() -> Shape { return Circle { r: 1 }; }`,
       `${TWO_IMPLS} fn main() -> i32 { let s: Shape = Circle { r: 1 }; return 0; }`,
-      `${TWO_IMPLS} fn main() -> i32 { let shapes: Array[Shape] = array_new(); return 0; }`,
+      `${TWO_IMPLS} fn main() -> i32 { let shapes: Array[Shape] = Array.new(); return 0; }`,
       `${TWO_IMPLS} fn main() -> i32 { let pair: (i32, Shape) = (1, Circle { r: 1 }); return 0; }`,
       `struct Holder { inner: Shape }\n${TWO_IMPLS}`,
     ]) {

@@ -16,7 +16,7 @@
    gates (the charter, `spec/charter.md`).
 2. **Deterministic memory management.** Reference counting (Perceus/ARC style), inserted
    and verified in a dedicated IR pass. Heap objects carry an 8-byte header
-   (`strong_rc: u32`, `weak_rc: u32`), so `weak[T]` needs no layout of its own.
+   (`strong_rc: u32`, `weak_rc: u32`), so `Weak[T]` needs no layout of its own.
    Freed memory is recycled, not abandoned: a block whose strong and weak counts
    both reach zero goes back to a size-class free list — power-of-two classes
    from 16 B to 2 GiB, one LIFO list per class, exact-class pops with no
@@ -63,7 +63,7 @@
   NaN the result is NaN (the left side's payload wins), and zeros order by sign
   (`0.0.min(-0.0)` is `-0.0`, `0.0.max(-0.0)` is `0.0`). Bit reinterps move values
   between the float and integer worlds without touching a bit: `x.toBits()` returns
-  `i64` (from `f64`) or `i32` (from `f32`), and `f64_from_bits(b)` / `f32_from_bits(b)`
+  `i64` (from `f64`) or `i32` (from `f32`), and `f64.fromBits(b)` / `f32.fromBits(b)`
   build a float from those bits — `i64`'s minimum and every NaN payload round-trip
   exactly.
 - Other primitives: `bool`, `char` (a Unicode scalar), `string` (immutable UTF-8), `unit`,
@@ -106,7 +106,7 @@ riding a reference, invisible to the reference counter. The checker refuses
 every placement that would put one in memory or behind a pointer, loudly and by
 name — `Array[V128]` and array literals, `Map`/`Set` keys and values, struct fields,
 enum payloads (so no `match` pattern can ever bind one), tuple elements, closure
-captures (boxed or by value), `weak[V128]` — and the host boundary refuses it in
+captures (boxed or by value), `Weak[V128]` — and the host boundary refuses it in
 both directions: no `extern` parameter or result, no `pub fn` export signature, no
 print and no string interpolation (`f32x4ExtractLane` is how a lane reaches text).
 What remains — locals, rho function parameters and returns, and the operand stack
@@ -207,11 +207,11 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   nullable, a payload-less enum variant is the string of its name, a payload variant is
   a `{"tag": Name, "values": [...]}` object, tuples and arrays are arrays, and
   serialize∘decode∘serialize is a fixed point; a member with no tree form (a `Map`/`Set`
-  — a table's member order is its history, not a document law — a `weak`, a function
+  — a table's member order is its history, not a document law — a `Weak`, a function
   value, a fixed array) leaves the type without impls and refuses at the call site.
 - Inherent impls: `impl Name { ... }`, including generic `impl Name[T] { ... }`.
-- Weak references: `weak[T]`, created with `weak_new` and turned into an `Option[T]` with
-  `weak_upgrade`.
+- Weak references: `Weak[T]`, created with `Weak.new(v)` and turned into an `Option[T]`
+  with `w.upgrade()`.
 - Function types `(A, B) -> R` and `() -> R`, and closures (section 3). A bare function
   name used as a value is a reference to that function.
 
@@ -320,13 +320,13 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   otherwise from the first element; every remaining element must have that same type
   (there is no heterogeneous fallback, and a mismatching element is reported against
   its own position). An empty `[]` with no expectation rides the same default
-  `array_new()` has (`Array[i32]`), so the two spellings stay interchangeable.
+  `Array.new()` has (`Array[i32]`), so the two spellings stay interchangeable.
 - A map literal `{k: v, ...}` builds a `Map[K, V]` — the key type follows the same
   rule (context first, first key otherwise, key types only — the same law `Map`'s annotation has), the value type
   likewise. Entries insert in written order through the same operation `m.set(k, v)`
   performs, so a repeated key leaves the last write in the map. The empty `{}` is the
   empty map: under an expectation it takes that `Map[K, V]`, without one it rides
-  `map_new()`'s default (`Map[i32, i32]`).
+  `Map.new()`'s default (`Map[i32, i32]`).
 - A set literal `{a, b, ...}` builds a `Set[T]` — element type by the array rule —
   inserting through the same operation `s.add(v)` performs, so duplicates dedup the way
   repeated adds would. A one-element set keeps a trailing comma, `{ x, }`: without it
@@ -338,15 +338,17 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   meaning: statements, labels and a tail — a map or set literal rides through a `let`,
   an argument or a return. A match arm body's braces stay a block for the same reason
   (an empty arm `None => {}` is the long-standing "do nothing").
-- Lowering is exactly the builtin sequence: `[a, b]` is `array_new()` plus one `push`
-  per element in written order, `{k: v}` is `map_new()` plus one `set` per entry,
-  `{a, b}` is `set_new()` plus one `add` per element — same runtime calls, same
+- Lowering is exactly the builtin sequence: `[a, b]` is `Array.new()` plus one `push`
+  per element in written order, `{k: v}` is `Map.new()` plus one `set` per entry,
+  `{a, b}` is `Set.new()` plus one `add` per element — same runtime calls, same
   reference-counting discipline, same traps, so the two spellings are interchangeable
   (the compiled insert logic is byte-identical; see the `lit/*` probes).
-- Constructor sugar: `Array.new()`, `Map.new()`, `Set.new()` and `Bytes.new()` are
-  static-call spellings on the builtin type names resolving to the same zero-arg
-  builtins the bare spellings (`array_new()`, `map_new()`, `set_new()`, `bytes_new()`)
-  name; both spellings remain valid and interchangeable. The element/key/value types
+- Constructor sugar: `Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()` and
+  `Weak.new(v)` are static-call spellings on the builtin type names. The bare
+  snake_case spellings they replace (`array_new()`, `map_new()`, `set_new()`,
+  `bytes_new()`, `weak_new()`) are runtime primitives: they resolve only inside the
+  standard library's own files (spec/internals/primitives.md), so the sugar IS the
+  user surface. The element/key/value types
   come from the context's expected type (`let m: Map[string, i32] = Map.new();`), with
   the same `i32` defaults the bare builtins fall back to — or the site pins them with
   an explicit type-argument list (`Map.new[string, i32]()`, `Array.new[T](n)`;
@@ -533,7 +535,7 @@ same law, `dyn Trait` boxing (a dyn box stores one reference),
 `Array` elements and `Map`/`Set` values (slots are reference-sized words — a
 `value struct` still keys a table: the key law boxes the group member-wise),
 enum payloads (payload slots live inside a heap object's tagged layout —
-`Option[P]` and `Result[_, P]` included), `weak[T]` (a weak reference needs
+`Option[P]` and `Result[_, P]` included), `Weak[T]` (a weak reference needs
 a heap object to point at), and the `pub fn` export / `extern` boundary
 (the host ABI carries single values and heap pointers; a `pub fn` export
 returning a value struct keeps its pointed host-ABI refusal). E0214 is the
@@ -632,7 +634,9 @@ closure captures, `dyn Trait` boxing (the printed
 `[T; N]` spelling reaches no impl header, so a composite carrying one is
 the refusable route), `Array` elements and `Map`/`Set` values (the message
 names `toArray()` — as a key the group is fine, riding the same member-wise
-boxing a `value struct` key does), enum payloads, `weak[T]`, and the `pub fn` export /
+boxing a `value struct` key does), enum payloads, `Weak[T]`, and the `pub fn` export /
+the refusable route), `Array`/`Map`/`Set` elements and keys (the message
+names `toArray()`), enum payloads, `Weak[T]`, and the `pub fn` export /
 `extern` boundary. Lowering adds no new IR shapes and no new runtime
 functions: the value-struct group shapes (`groupInit` for the literal,
 `groupGet`/`groupSet` for element and member traffic, the emitter's slot
@@ -787,7 +791,9 @@ callee's owner dies at return); as a closure capture or method-value
 receiver (the env object may outlive the owner's scope); a `dyn Trait`
 box; an `Array`/`Map`/`Set` element (a key is refused by the key law instead,
 E0207, naming the view's own reason); an enum payload
-(Option/Result included); a `weak[T]` inner; a struct or tuple field (a
+(Option/Result included); a `Weak[T]` inner; a struct or tuple field (a
+box; an `Array`/`Map`/`Set` element or key; an enum payload
+(Option/Result included); a `Weak[T]` inner; a struct or tuple field (a
 field lives as long as its containing object, which no one scope
 protects); `Slice[T]` itself as a slice element (an `Array[Slice[T]]` is
 already refused, so the type has no creator); the `pub fn` export /
@@ -2246,8 +2252,8 @@ The **cycle lint** (W0207) catches the shape at the declaration. The checker
 builds the struct field-type graph — an edge from struct `S` to struct `T` when
 `S` declares a field whose type is the heap struct `T` — and a strongly connected
 component of size > 1 whose every edge is a strong field is a possible leak: the
-diagnostic names the back edge and the `weak[T]` spelling that breaks it. The
-exempt shapes stay quiet: a `weak[T]` back edge (the fix itself), enum payload
+diagnostic names the back edge and the `Weak[T]` spelling that breaks it. The
+exempt shapes stay quiet: a `Weak[T]` back edge (the fix itself), enum payload
 references (the payload spine is the data shape — the standard `List` enum
 self-references), a struct whose field is its own type (a size-1 component can
 still build acyclic chains, and the write-site lint W0206 catches the actual
@@ -2590,9 +2596,9 @@ The allocation policy:
 | `E0211` | project driver | unresolved imports | an import cannot be resolved to a file: the candidate law answered nothing |
 | `E0212` | project driver | ambiguous imports | an import resolves to more than one candidate file (several locations or spellings answered) |
 | `E0213` | type checker | build feature gates | a call into a surface this build disabled: `simd = false` (a profile, the `[build]` section or the host's options) rejects every SIMD builtin call at its site |
-| `E0214` | type checker | value-type placements | a `value struct` — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `weak[T]`, the `pub fn` export or `extern` boundary (function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, `[T; 0]`) — or the fill constructors' sharing law (`Array.new(count, fill)`'s fill and the `[v; N]` repeat literal's value refuse a mutable reference type: every slot would alias one object; the diagnostic names the tabulate spelling as the fix); each diagnostic names its carrier and the workaround |
+| `E0214` | type checker | value-type placements | a `value struct` — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `Weak[T]`, the `pub fn` export or `extern` boundary (function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, `[T; 0]`) — or the fill constructors' sharing law (`Array.new(count, fill)`'s fill and the `[v; N]` repeat literal's value refuse a mutable reference type: every slot would alias one object; the diagnostic names the tabulate spelling as the fix); each diagnostic names its carrier and the workaround |
 | `E0215` | type checker | fixed-array indexing | a fixed array indexed by anything but a compile-time integer literal in `0..N`: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names `for v in arr` and `arr.toArray()` as the carriers for iteration and computed positions) — on reads and element writes alike |
-| `E0216` | type checker | slice laws | a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `weak[T]` inner, a struct or tuple field, `Slice[T]` as a slice element (no creator), the `pub fn` export or `extern` boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an `Array[T]`/`Bytes` binding (directly or over a field path rooted at one) or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would take a second root view of a moved binding), a second live view over the same field path (one field path yields one root view), or assigned into a binding whose scope is shallower than the owner's (the outlives law — a binding view would dangle after the owner's drop, a field-path view outlives its creating scope) |
+| `E0216` | type checker | slice laws | a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `Weak[T]` inner, a struct or tuple field, `Slice[T]` as a slice element (no creator), the `pub fn` export or `extern` boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an `Array[T]`/`Bytes` binding (directly or over a field path rooted at one) or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would take a second root view of a moved binding), a second live view over the same field path (one field path yields one root view), or assigned into a binding whose scope is shallower than the owner's (the outlives law — a binding view would dangle after the owner's drop, a field-path view outlives its creating scope) |
 | `E0217` | type checker | top-level constants | a `const` declaration breaks the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading `-` on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved `rho_` name |
 | `E0218` | type checker | mutating methods (`mut self`) | the mut-self refusal family: `mut self` on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of `self` in a mut body; an assignment to `self` inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround |
 | `E0219` | type checker | From conversion impls | an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (`From[E]`), the target after `for` must be a concrete user struct or enum, the block must carry exactly one method `fn from(e: E) -> F` with no `self`, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user `trait From` declaration is refused — the name is the compiler's |
@@ -2603,7 +2609,7 @@ The allocation policy:
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
-| `W0202` | type checker | deprecation | a deprecated builtin alias: the legacy bare constructor spellings `array_new`/`map_new`/`set_new`/`bytes_new`, which the `Type.new()` sugar (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) replaces |
+| `W0202` | type checker | deprecation | a deprecated builtin alias: the legacy bare constructor spellings `array_new`/`map_new`/`set_new`/`bytes_new`, which the `Type.new()` sugar (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) replaces — the aliases resolve only inside the standard library's own files (elsewhere the name refuses, E0205, with the sugar named), so the lint's voice is the std tree's |
 | `W0203` | language server | camelCase law | a value or function name that starts uppercase — the camelCase law of the style guide, served by the language server's lint voice over the open buffer |
 | `W0204` | language server | discarded statement values | an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's `if`-without-else warning over the other statement shapes |
 | `W0205` | language server | float equality | exact `==`/`!=` between two computed float operands, where rounding makes equality almost never hold |

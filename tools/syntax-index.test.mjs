@@ -62,6 +62,7 @@ if (inventoryErrors.length > 0) {
   throw new Error(`the syntax inventory is malformed:\n${inventoryErrors.join("\n")}`);
 }
 
+
 /** §4 headings the example-project and doc tests own, not the syntax index. */
 const EXEMPT_SECTIONS = new Map([
   ["Path dependencies", "covered by the example projects' manifests (tools/examples.test.mjs projects leg)"],

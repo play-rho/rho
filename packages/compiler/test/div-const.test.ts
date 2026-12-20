@@ -81,7 +81,7 @@ function i32Program(dLit: string, d: bigint): string {
   const boundarySrc = I32_BOUNDARIES.map((v) => `  cases.push(${w32(v)});`).join("\n");
   return `fn main() -> i32 {
   let d = ${dLit};
-  let mut arr: Array[i32] = array_new();
+  let mut arr: Array[i32] = Array.new();
   arr.push(d);
   let mut s = 12345;
   let mut acc = 0;
@@ -95,7 +95,7 @@ function i32Program(dLit: string, d: bigint): string {
     s = s * 1103515245 + 12345;
     i += 1;
   }
-  let mut cases: Array[i32] = array_new();
+  let mut cases: Array[i32] = Array.new();
 ${boundarySrc}
   let mut j = 0;
   while j < cases.len() {
@@ -161,7 +161,7 @@ function i64Program(dLit: string, d: bigint): string {
   const boundarySrc = I64_BOUNDARIES.map(push).join("\n");
   return `fn main() -> i64 {
   let d = ${dLit};
-  let mut arr: Array[i64] = array_new();
+  let mut arr: Array[i64] = Array.new();
   arr.push(d);
   let mut s: i64 = 12345;
   let mut acc: i64 = 0;
@@ -175,7 +175,7 @@ function i64Program(dLit: string, d: bigint): string {
     s = s * 6364136223846793005i64 + 1442695040888963407i64;
     i += 1;
   }
-  let mut cases: Array[i64] = array_new();
+  let mut cases: Array[i64] = Array.new();
 ${boundarySrc}
   let mut j = 0;
   while j < cases.len() {
@@ -445,7 +445,7 @@ describe("div by constant: spellings and scoping", () => {
   it("non-literal divisors keep the runtime div and still agree", async () => {
     const got = await compileRun32(
       `fn main() -> i32 {
-  let mut arr: Array[i32] = array_new();
+  let mut arr: Array[i32] = Array.new();
   arr.push(7);
   let mut acc = 0;
   let mut i = 0;

@@ -22,7 +22,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "02-structs-and-traits.rho": { en: "Structs and traits", zh: "结构体与 trait" },
   "03-result.rho": { en: "Result and the ? operator", zh: "Result 与 ? 运算符" },
   "04-collections.rho": { en: "Collections", zh: "集合" },
-  "05-weak.rho": { en: "Deterministic lifetimes with weak[T]", zh: "weak[T] 与确定的生命周期" },
+  "05-weak.rho": { en: "Deterministic lifetimes with Weak[T]", zh: "Weak[T] 与确定的生命周期" },
   "06-loops.rho": { en: "Loops", zh: "循环" },
   "07-numbers.rho": { en: "Numbers, characters and strings", zh: "数字、字符与字符串" },
   "08-for-and-patterns.rho": { en: "For loops and match patterns", zh: "for 循环与 match 模式" },

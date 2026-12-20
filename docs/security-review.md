@@ -273,7 +273,7 @@ via a closure capture (capturing the view variable itself —
 the root in a closure body, which was already pinned); via a return
 (a slice is never a function or closure return type — the signature law
 refuses before any body runs); via a struct field, tuple, enum payload
-(spelled types), `Array`/`Map`/`Set` element, `weak[T]` inner, `dyn` box,
+(spelled types), `Array`/`Map`/`Set` element, `Weak[T]` inner, `dyn` box,
 or a call result's field path (each names E0216's own voice); a second
 root view over the same path while one is live, sibling fields
 simultaneously legal. The conservative refusals hold too: an element

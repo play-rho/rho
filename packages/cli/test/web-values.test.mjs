@@ -409,7 +409,7 @@ describe("web glue: the composite mappings through load()", () => {
         '  if a >= 0 { Result.Ok(a * 3) } else { Result.Err("negative") }',
         "}",
         "pub fn wideResParam(r: Result[i64, string]) -> i64 {",
-        "  match r { Result.Ok(v) => v, Result.Err(e) => str_len(e) as i64 * -1 }",
+        "  match r { Result.Ok(v) => v, Result.Err(e) => e.len() as i64 * -1 }",
         "}",
         "pub fn wideEcho(w: Wide) -> Wide {",
         "  match w {",

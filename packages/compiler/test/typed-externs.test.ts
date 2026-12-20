@@ -86,10 +86,10 @@ describe("typedImports: byte buffers both ways", () => {
       `
       extern "env" fn take(b: Bytes, a: Array[byte]) -> i32;
       fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(250);
         b.push(9);
-        let mut a: Array[byte] = array_new();
+        let mut a: Array[byte] = Array.new();
         a.push(7);
         let r = take(b, a);
         if b.get(0) != 250 { return -1; }

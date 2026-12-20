@@ -153,8 +153,8 @@ describe("Bytes ordering", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let e1 = Bytes.new();
-        let e2 = Bytes.new();
+        let mut e1 = Bytes.new();
+        let mut e2 = Bytes.new();
         let mut one = Bytes.new();
         one.push(0);
         let mut acc = 0;
@@ -294,7 +294,7 @@ describe("Bytes ordering", () => {
       fn main() -> i32 {
         let mut hi = Bytes.new();
         hi.push(0x02);
-        let empty = Bytes.new();
+        let mut empty = Bytes.new();
         let mut ff = Bytes.new();
         ff.push(0x01);
         ff.push(0xff);

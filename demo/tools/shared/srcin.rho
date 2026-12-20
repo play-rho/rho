@@ -12,7 +12,7 @@
 // each line's UTF-8 bytes (string's intoBytes), one line at a time.
 //
 // Printing is the callers' business; when a tool needs a document as a
-// string it converts the serializer's Bytes with string.from_bytes.
+// string it converts the serializer's Bytes with string.fromBytes.
 
 // How many consecutive empty readLine() results the reader tolerates
 // while deciding whether the empties were blank lines or end of input.

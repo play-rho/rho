@@ -89,7 +89,7 @@ fn main() -> Result[i32, string] {
   while r < count {
     let lp = buf.readU16BE(pos).mapErr(bioMap)?;
     let bp = buf.readBytes(lp.1, lp.0).mapErr(bioMap)?;
-    let payload = string.from_bytes(bp.0);
+    let payload = string.fromBytes(bp.0);
     if let Option.Some(s) = payload {
       if r > 0 {
         records += ", ";

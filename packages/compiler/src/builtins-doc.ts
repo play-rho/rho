@@ -18,11 +18,11 @@
  *   copy — so documentation and editor agree by construction.
  *
  * The tables must stay in step with the checker's builtin lists (the method
- * sets and the `Type.new()` sugar arities of
+ * sets, the static-call forms and the `Type.new()` sugar arities of
  * `packages/compiler/src/checker.ts` — the float math/class ops, the checked
  * arithmetic ops, the collection/string methods it resolves, and the
- * constructor sugar it lowers). The lsp tests pin the completeness of both
- * directions.
+ * constructor sugar and statics it lowers). The lsp tests pin the
+ * completeness of both directions.
  */
 
 /** A primitive or builtin type the checker resolves without a declaration. */
@@ -141,10 +141,10 @@ export const RHO_BUILTIN_TYPES: readonly BuiltinTypeInfo[] = [
       "Mutable or immutable byte buffer. Two buffers compare equal with `==` exactly when their lengths match and every byte pair matches — bytewise, the hash tables' own key comparator. The ordering operators (`<`, `<=`, `>`, `>=`) carry the same law as a total order: lexicographic by unsigned byte, the first differing byte deciding and a prefix tie ordering the shorter buffer first — the standard byte-string order. A mixed-type operand refuses at compile time; Array and tuple ordering does not exist.",
   },
   {
-    name: "weak",
+    name: "Weak",
     category: "builtin",
     detail: "builtin type",
-    documentation: "Non-owning weak reference `weak[T]` for breaking reference cycles.",
+    documentation: "Non-owning weak reference `Weak[T]` for breaking reference cycles.",
   },
 ];
 
@@ -164,10 +164,14 @@ export interface BuiltinFunctionInfo {
 }
 
 /**
- * Every built-in function of the current language, kept in step with the
- * checker's builtin list: `print` family, string/array/bytes/map/set/weak
- * helpers, the stdin reader, and the f32/f64 bit-reinterpretation
- * constructors.
+ * The user-visible built-in functions of the language, kept in step with the
+ * checker's builtin list: the `print` family, the stdin reader and the
+ * checking trio (`assert`, `debug_assert`, `unreachable`). These are the
+ * names every program may write, and the only function names
+ * `rho doc --builtins` lists — the snake_case runtime primitives live in
+ * `RHO_PRIMITIVE_FUNCTIONS` below: they resolve only inside the standard
+ * library's own files, and their user surface is the camelCase methods,
+ * statics and constructor sugar documented under the types.
  */
 export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
   {
@@ -197,45 +201,78 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
       "Read one line from standard input without the trailing newline; returns an empty string at end of input.",
   },
   {
+    name: "assert",
+    detail: "fn assert(condition: bool, message: string) -> unit",
+    documentation:
+      "End the run with the assertion trap record when `condition` is false; the message must be a string literal or template (`\"x was ${x}\"`) the trap record can carry. The check runs in every build — the check is the contract, not a diagnostic.",
+  },
+  {
+    name: "debug_assert",
+    detail: "fn debug_assert(condition: bool, message: string) -> unit",
+    documentation:
+      "assert, compiled in only when the build carries `debug = true`; a release build drops the call entirely, so the condition is never evaluated.",
+  },
+  {
+    name: "unreachable",
+    detail: "fn unreachable(message: string) -> unit",
+    documentation:
+      "Mark a branch no input can reach; the run ends with the assertion trap record carrying the message if it ever executes.",
+  },
+];
+
+/**
+ * The runtime primitives behind the user surface: the snake_case functions
+ * the emitter's vocabulary is written in. The std-only law hides them from
+ * user code — the checker resolves these names only inside the files the
+ * project loader resolved under the `std` dependency (see the checker's
+ * STD_ONLY_PRIMITIVES) — and every entry's documentation names the
+ * camelCase twin that replaces it for user code: the constructor sugar
+ * (`Array.new()`), the method or static spelling (`s.len()`,
+ * `f64.fromBits(b)`, `Weak.new(v)`, `w.upgrade()`), or the qualified
+ * namespace form (`string.fromBytes(b)`). Documented in
+ * spec/internals/primitives.md, never in the user-facing builtin pages.
+ */
+export const RHO_PRIMITIVE_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
+  {
     name: "str_len",
     detail: "fn str_len(s: string) -> i32",
-    documentation: "Return the length of a string in bytes.",
+    documentation: "Return the length of a string in bytes. User surface: `s.len()`.",
   },
   {
     name: "str_chars",
     detail: "fn str_chars(s: string) -> Array[char]",
     documentation:
-      "Return the string's characters as a snapshot array; each invalid UTF-8 byte yields U+FFFD.",
+      "Return the string's characters as a snapshot array; each invalid UTF-8 byte yields U+FFFD. User surface: `s.chars()`.",
   },
   {
     name: "str_char_at",
     detail: "fn str_char_at(s: string, index: i32) -> Option[char]",
     documentation:
-      "Return the character at a character index (the positions chars() yields), or None when the index is out of range.",
+      "Return the character at a character index (the positions chars() yields), or None when the index is out of range. User surface: `s.charAt(i)`.",
   },
   {
     name: "str_chars_count",
     detail: "fn str_chars_count(s: string) -> i32",
     documentation:
-      "Return the number of characters (Unicode scalar values) in a string; invalid UTF-8 bytes count as U+FFFD each.",
+      "Return the number of characters (Unicode scalar values) in a string; invalid UTF-8 bytes count as U+FFFD each. User surface: `s.charsCount()`.",
   },
   {
     name: "str_from_bytes",
-    detail: "fn string.from_bytes(b: Bytes) -> Option[string]",
+    detail: "fn string.fromBytes(b: Bytes) -> Option[string]",
     documentation:
-      "Decode a Bytes buffer as UTF-8: Some of the string when the buffer is well-formed RFC 3629 (no overlong forms, no surrogate halves, nothing above U+10FFFF, no truncated sequence), None otherwise. Consumes the buffer. See also string.from_bytes_lossy.",
+      "Decode a Bytes buffer as UTF-8: Some of the string when the buffer is well-formed RFC 3629 (no overlong forms, no surrogate halves, nothing above U+10FFFF, no truncated sequence), None otherwise. Consumes the buffer. See also string.fromBytesLossy. User surface: `string.fromBytes(b)`.",
   },
   {
     name: "str_from_bytes_lossy",
-    detail: "fn string.from_bytes_lossy(b: Bytes) -> string",
+    detail: "fn string.fromBytesLossy(b: Bytes) -> string",
     documentation:
-      "Decode a Bytes buffer as UTF-8 with replacement: one U+FFFD per maximal ill-formed subsequence (WHATWG / Unicode recommended practice) — C0 80 yields two, ED A0 80 three, a truncated well-formed prefix at the end one. The result is always well-formed text. Consumes the buffer.",
+      "Decode a Bytes buffer as UTF-8 with replacement: one U+FFFD per maximal ill-formed subsequence (WHATWG / Unicode recommended practice) — C0 80 yields two, ED A0 80 three, a truncated well-formed prefix at the end one. The result is always well-formed text. Consumes the buffer. User surface: `string.fromBytesLossy(b)`.",
   },
   {
     name: "str_into_bytes",
     detail: "fn string.intoBytes(s: string) -> Bytes",
     documentation:
-      "Move the string's UTF-8 bytes into a fresh Bytes buffer of the exact byte length and consume the string. The bytes were always well-formed UTF-8, so the move is the whole story; string.from_bytes accepts them back.",
+      "Move the string's UTF-8 bytes into a fresh Bytes buffer of the exact byte length and consume the string. The bytes were always well-formed UTF-8, so the move is the whole story; string.fromBytes accepts them back. User surface: `string.intoBytes(s)` or `s.intoBytes()`.",
   },
   {
     name: "array_new",
@@ -246,27 +283,27 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
   {
     name: "array_push",
     detail: "fn array_push(a: Array[T], value: T) -> unit",
-    documentation: "Append a value to the end of an array.",
+    documentation: "Append a value to the end of an array. User surface: `a.push(v)`.",
   },
   {
     name: "array_pop",
     detail: "fn array_pop(a: Array[T]) -> T",
-    documentation: "Remove and return the last element of an array.",
+    documentation: "Remove and return the last element of an array. User surface: `a.pop()`.",
   },
   {
     name: "array_get",
     detail: "fn array_get(a: Array[T], index: i32) -> T",
-    documentation: "Return the element of an array at `index`.",
+    documentation: "Return the element of an array at `index`. User surface: `a.get(i)` (or `a[i]`).",
   },
   {
     name: "array_set",
     detail: "fn array_set(a: Array[T], index: i32, value: T) -> unit",
-    documentation: "Overwrite the element of an array at `index`.",
+    documentation: "Overwrite the element of an array at `index`. User surface: `a.set(i, v)` (or `a[i] = v`).",
   },
   {
     name: "array_len",
     detail: "fn array_len(a: Array[T]) -> i32",
-    documentation: "Return the number of elements of an array.",
+    documentation: "Return the number of elements of an array. User surface: `a.len()`.",
   },
   {
     name: "bytes_new",
@@ -277,23 +314,23 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
   {
     name: "bytes_push",
     detail: "fn bytes_push(b: Bytes, value: i32) -> unit",
-    documentation: "Append a byte value to the end of a byte buffer.",
+    documentation: "Append a byte value to the end of a byte buffer. User surface: `b.push(v)`.",
   },
   {
     name: "bytes_get",
     detail: "fn bytes_get(b: Bytes, index: i32) -> i32",
-    documentation: "Return the byte of a buffer at `index` as an i32.",
+    documentation: "Return the byte of a buffer at `index` as an i32. User surface: `b.get(i)` (or `b[i]`).",
   },
   {
     name: "bytes_set",
     detail: "fn bytes_set(b: Bytes, index: i32, value: i32) -> unit",
     documentation:
-      "Overwrite the byte at `index` with `value`'s low 8 bits (bounds-checked; b.set does the same).",
+      "Overwrite the byte at `index` with `value`'s low 8 bits (bounds-checked). User surface: `b.set(i, v)` (or `b[i] = v`).",
   },
   {
     name: "bytes_len",
     detail: "fn bytes_len(b: Bytes) -> i32",
-    documentation: "Return the number of bytes in a buffer.",
+    documentation: "Return the number of bytes in a buffer. User surface: `b.len()`.",
   },
   {
     name: "map_new",
@@ -304,45 +341,46 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
   {
     name: "map_set",
     detail: "fn map_set(m: Map[K, V], key: K, value: V) -> unit",
-    documentation: "Insert or overwrite `key` with `value` in a map.",
+    documentation: "Insert or overwrite `key` with `value` in a map. User surface: `m.set(k, v)`.",
   },
   {
     name: "map_get",
     detail: "fn map_get(m: Map[K, V], key: K) -> Option[V]",
-    documentation: "Return `Some(value)` when `key` is present, `None` otherwise.",
+    documentation:
+      "Return `Some(value)` when `key` is present, `None` otherwise. User surface: `m.get(k)`.",
   },
   {
     name: "map_get_or",
     detail: "fn map_get_or(m: Map[K, V], key: K, fallback: V) -> V",
     documentation:
-      "Return the value stored at `key` when present, `fallback` when it is not — the hand-rolled `map_get(..).unwrapOr(..)` shape in one call. The fallback is checked against V, so a mismatch is a type error at the argument, and it is an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments). The map keeps its value — the lookup is map_get's own.",
+      "Return the value stored at `key` when present, `fallback` when it is not — the hand-rolled `m.get(k).unwrapOr(fb)` shape in one call. The fallback is checked against V, so a mismatch is a type error at the argument, and it is an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments). The map keeps its value — the lookup is get's own. User surface: `m.getOr(k, d)`.",
   },
   {
     name: "map_has",
     detail: "fn map_has(m: Map[K, V], key: K) -> bool",
-    documentation: "Return whether `key` is present in a map.",
+    documentation: "Return whether `key` is present in a map. User surface: `m.has(k)`.",
   },
   {
     name: "map_len",
     detail: "fn map_len(m: Map[K, V]) -> i32",
-    documentation: "Return the number of entries of a map.",
+    documentation: "Return the number of entries of a map. User surface: `m.len()`.",
   },
   {
     name: "map_remove",
     detail: "fn map_remove(m: Map[K, V], key: K) -> bool",
-    documentation: "Remove `key` from a map; returns whether it was present.",
+    documentation: "Remove `key` from a map; returns whether it was present. User surface: `m.remove(k)`.",
   },
   {
     name: "map_keys",
     detail: "fn map_keys(m: Map[K, V]) -> Array[K]",
     documentation:
-      "Return the map's keys as a snapshot array (later changes to the map are not reflected).",
+      "Return the map's keys as a snapshot array (later changes to the map are not reflected). User surface: `m.keys()`.",
   },
   {
     name: "map_values",
     detail: "fn map_values(m: Map[K, V]) -> Array[V]",
     documentation:
-      "Return the map's values as a snapshot array (later changes to the map are not reflected).",
+      "Return the map's values as a snapshot array (later changes to the map are not reflected). User surface: `m.values()`.",
   },
   {
     name: "set_new",
@@ -353,49 +391,56 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
   {
     name: "set_add",
     detail: "fn set_add(s: Set[T], value: T) -> unit",
-    documentation: "Add a value to a set; duplicates are ignored.",
+    documentation: "Add a value to a set; duplicates are ignored. User surface: `s.add(v)`.",
   },
   {
     name: "set_has",
     detail: "fn set_has(s: Set[T], value: T) -> bool",
-    documentation: "Return whether `value` is a member of a set.",
+    documentation: "Return whether `value` is a member of a set. User surface: `s.has(v)`.",
   },
   {
     name: "set_len",
     detail: "fn set_len(s: Set[T]) -> i32",
-    documentation: "Return the number of elements of a set.",
+    documentation: "Return the number of elements of a set. User surface: `s.len()`.",
   },
   {
     name: "set_remove",
     detail: "fn set_remove(s: Set[T], value: T) -> bool",
-    documentation: "Remove `value` from a set; returns whether it was present.",
+    documentation: "Remove `value` from a set; returns whether it was present. User surface: `s.remove(v)`.",
   },
   {
     name: "weak_new",
-    detail: "fn weak_new(value: T) -> weak[T]",
-    documentation: "Create a non-owning weak reference to a heap value.",
+    detail: "fn weak_new(value: T) -> Weak[T]",
+    documentation:
+      "Create a non-owning weak reference to a heap value. User surface: `Weak.new(v)`.",
   },
   {
     name: "weak_upgrade",
-    detail: "fn weak_upgrade(w: weak[T]) -> Option[T]",
-    documentation: "Return `Some(value)` when the weak reference is still alive, `None` otherwise.",
+    detail: "fn weak_upgrade(w: Weak[T]) -> Option[T]",
+    documentation:
+      "Return `Some(value)` when the weak reference is still alive, `None` otherwise. User surface: `w.upgrade()`.",
   },
   // The bit-reinterpretation constructors of the f32/f64 `toBits()` methods:
-  // no numeric conversion happens, so `f64_from_bits(x.toBits())` is
+  // no numeric conversion happens, so `f64.fromBits(x.toBits())` is
   // bit-for-bit `x` and every NaN payload survives the round trip.
   {
     name: "f64_from_bits",
-    detail: "fn f64_from_bits(b: i64) -> f64",
+    detail: "fn f64.fromBits(b: i64) -> f64",
     documentation:
-      "Reinterpret the bits of an i64 as an f64 without any numeric conversion: `f64_from_bits(x.toBits())` is bit-for-bit `x`, NaN payloads included.",
+      "Reinterpret the bits of an i64 as an f64 without any numeric conversion: `f64.fromBits(x.toBits())` is bit-for-bit `x`, NaN payloads included. User surface: `f64.fromBits(b)`.",
   },
   {
     name: "f32_from_bits",
-    detail: "fn f32_from_bits(b: i32) -> f32",
+    detail: "fn f32.fromBits(b: i32) -> f32",
     documentation:
-      "Reinterpret the bits of an i32 as an f32 without any numeric conversion: `f32_from_bits(x.toBits())` is bit-for-bit `x`, NaN payloads included.",
+      "Reinterpret the bits of an i32 as an f32 without any numeric conversion: `f32.fromBits(x.toBits())` is bit-for-bit `x`, NaN payloads included. User surface: `f32.fromBits(b)`.",
   },
 ];
+
+/** The primitive entry called `name`, from the std-only runtime registry. */
+export function primitiveFunctionNamed(name: string): BuiltinFunctionInfo | undefined {
+  return RHO_PRIMITIVE_FUNCTIONS.find((fn) => fn.name === name);
+}
 
 /**
  * One builtin method of a builtin type's surface: `x.push(v)` on an
@@ -655,7 +700,7 @@ export const F64_METHODS: readonly BuiltinMethodSpec[] = [
     name: "toBits",
     signature: "fn toBits() -> i64",
     documentation:
-      "Reinterprets the receiver's bits as an i64 without conversion: `f64_from_bits(x.toBits())` is bit-for-bit `x`.",
+      "Reinterprets the receiver's bits as an i64 without conversion: `f64.fromBits(x.toBits())` is bit-for-bit `x`.",
   },
 ];
 
@@ -735,8 +780,18 @@ export const F32_METHODS: readonly BuiltinMethodSpec[] = [
     name: "toBits",
     signature: "fn toBits() -> i32",
     documentation:
-      "Reinterprets the receiver's bits as an i32 without conversion: `f32_from_bits(x.toBits())` is bit-for-bit `x`.",
+      "Reinterprets the receiver's bits as an i32 without conversion: `f32.fromBits(x.toBits())` is bit-for-bit `x`.",
   },
+];
+
+/**
+ * The `Weak[T]` method surface: the one call a non-owning observer makes.
+ * `upgrade()` answers Option[T] — Some of the object while its strong count
+ * is positive, None after the last strong reference dropped — and keeps the
+ * receiver, so an observer can ask repeatedly.
+ */
+export const WEAK_METHODS: readonly BuiltinMethodSpec[] = [
+  { name: "upgrade", signature: "fn upgrade() -> Option[T]", builtin: "weak_upgrade" },
 ];
 
 /**
@@ -1089,7 +1144,9 @@ export function resolveMethodDocumentation(spec: BuiltinMethodSpec): string {
   const documentation =
     spec.documentation ??
     (spec.builtin !== undefined
-      ? RHO_BUILTIN_FUNCTIONS.find((fn) => fn.name === spec.builtin)?.documentation
+      ? (RHO_BUILTIN_FUNCTIONS.find((fn) => fn.name === spec.builtin) ??
+          RHO_PRIMITIVE_FUNCTIONS.find((fn) => fn.name === spec.builtin)
+        )?.documentation
       : undefined);
   if (documentation === undefined) {
     throw new Error(
@@ -1122,6 +1179,7 @@ export const RHO_BUILTIN_METHODS: readonly BuiltinTypeDoc[] = [
   { type: "Bytes", typeParams: [], methods: BYTES_METHODS.map(resolveMethodDocs) },
   { type: "Map[K, V]", typeParams: ["K", "V"], methods: MAP_METHODS.map(resolveMethodDocs) },
   { type: "Set[T]", typeParams: ["T"], methods: SET_METHODS.map(resolveMethodDocs) },
+  { type: "Weak[T]", typeParams: ["T"], methods: WEAK_METHODS.map(resolveMethodDocs) },
   { type: "Option[T]", typeParams: ["T"], methods: OPTION_METHODS.map(resolveMethodDocs) },
   { type: "Result[T, E]", typeParams: ["T", "E"], methods: RESULT_METHODS.map(resolveMethodDocs) },
   { type: "i32", typeParams: [], methods: I32_METHODS.map(resolveMethodDocs) },
@@ -1145,11 +1203,13 @@ export function builtinMethodsOf(type: string): BuiltinTypeDoc | undefined {
 // -------------------------------------------------------------------------
 
 /**
- * One raw `Type.new()` constructor-sugar form: the static-call spelling on
- * the builtin collection type names that resolves to the same builtin the
- * bare spelling (`array_new()`, …) names. The bare spellings stay valid but
- * warn (W0202, the checker's deprecation lint), so they keep their usual
- * completions and these ride beside them as the spellings to prefer.
+ * One static-call form on a builtin type name: the constructor sugar
+ * (`Type.new()`) and the primitive types' static functions
+ * (`f64.fromBits(b)`, `string.fromBytes(b)`, …). Each resolves to the same
+ * builtin the bare spelling (`array_new()`, …) names; since the std-only
+ * law those bare names resolve only inside the standard library's own
+ * files, so outside std these are the only completions a typed `Type.`
+ * offers.
  */
 export interface BuiltinConstructorSpec {
   /** The type name the sugar is written on (`Map.new` — `Map`). */
@@ -1267,6 +1327,57 @@ const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
     snippet: "new(${1:capacity})$0",
   },
   {
+    // The weak-reference constructor: the user surface of the weak_new
+    // primitive. The element type follows the argument — there is no
+    // type-argument list to pin it.
+    type: "Weak",
+    builtin: "weak_new",
+    label: "new(value)",
+    detail: "Weak.new(value: T) -> Weak[T] — a non-owning observer of a heap value",
+    snippet: "new(${1:value})$0",
+  },
+  {
+    // The float bit-reinterpretation statics: the user surface of the
+    // f64_from_bits / f32_from_bits primitives. No numeric conversion
+    // happens, so `f64.fromBits(x.toBits())` is bit-for-bit `x`.
+    type: "f64",
+    builtin: "f64_from_bits",
+    label: "fromBits(b)",
+    detail: "f64.fromBits(b: i64) -> f64 — reinterpret an i64's bits as an f64, no conversion",
+    snippet: "fromBits(${1:b})$0",
+  },
+  {
+    type: "f32",
+    builtin: "f32_from_bits",
+    label: "fromBits(b)",
+    detail: "f32.fromBits(b: i32) -> f32 — reinterpret an i32's bits as an f32, no conversion",
+    snippet: "fromBits(${1:b})$0",
+  },
+  {
+    // The string namespace's conversions. fromBytes validates UTF-8 and
+    // answers an Option; fromBytesLossy replaces every ill-formed byte run
+    // with U+FFFD; intoBytes moves the text's bytes into a fresh buffer.
+    type: "string",
+    builtin: "str_from_bytes",
+    label: "fromBytes(b)",
+    detail: "string.fromBytes(b: Bytes) -> Option[string] — decode UTF-8, None when ill-formed",
+    snippet: "fromBytes(${1:b})$0",
+  },
+  {
+    type: "string",
+    builtin: "str_from_bytes_lossy",
+    label: "fromBytesLossy(b)",
+    detail: "string.fromBytesLossy(b: Bytes) -> string — decode UTF-8 with U+FFFD replacement",
+    snippet: "fromBytesLossy(${1:b})$0",
+  },
+  {
+    type: "string",
+    builtin: "str_into_bytes",
+    label: "intoBytes(s)",
+    detail: "string.intoBytes(s: string) -> Bytes — move the text's UTF-8 bytes into a fresh buffer",
+    snippet: "intoBytes(${1:s})$0",
+  },
+  {
     type: "Bytes",
     builtin: "bytes_new",
     label: "new()",
@@ -1323,10 +1434,11 @@ function resolveConstructorDocs(spec: BuiltinConstructorSpec): ResolvedBuiltinCo
       documentation: spec.documentation,
     };
   }
-  const bare = RHO_BUILTIN_FUNCTIONS.find((fn) => fn.name === spec.builtin);
+  const bare = RHO_BUILTIN_FUNCTIONS.find((fn) => fn.name === spec.builtin) ??
+    RHO_PRIMITIVE_FUNCTIONS.find((fn) => fn.name === spec.builtin);
   if (bare === undefined) {
     throw new Error(
-      `constructor sugar '${spec.type}.${spec.label}' links to '${spec.builtin}', which is not a RHO_BUILTIN_FUNCTIONS entry`,
+      `constructor sugar '${spec.type}.${spec.label}' links to '${spec.builtin}', which is neither a RHO_BUILTIN_FUNCTIONS nor a RHO_PRIMITIVE_FUNCTIONS entry`,
     );
   }
   return {

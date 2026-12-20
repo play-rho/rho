@@ -101,7 +101,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.memory.title": "Memory without a collector",
     "guide.memory.body":
-      "Objects are reference-counted and freed the moment their last owner goes away — no tracing, no pauses. <code>weak[T]</code> observes without keeping alive: when the last strong reference drops, the object dies right there and <code>upgrade()</code> sees <code>None</code>. A finished program owns zero live objects, which every card on this site asserts when it runs.",
+      "Objects are reference-counted and freed the moment their last owner goes away — no tracing, no pauses. <code>Weak[T]</code> observes without keeping alive: when the last strong reference drops, the object dies right there and <code>upgrade()</code> sees <code>None</code>. A finished program owns zero live objects, which every card on this site asserts when it runs.",
     "guide.memory.body2":
       "Access is checked: every index is compared against the length before it touches memory, and a loop the compiler proves in range loses its checks on its own. <code>getUnchecked</code> is the explicit escape hatch, and the bounds example shows both worlds.",
 
@@ -281,7 +281,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.memory.title": "没有回收器的内存管理",
     "guide.memory.body":
-      "对象按引用计数管理，最后一个所有者离开的那一刻立即释放——没有追踪，没有停顿。<code>weak[T]</code> 能观察而不延长寿命：最后一个强引用消失时，对象就地销毁，<code>upgrade()</code> 看到的便是 <code>None</code>。运行结束的程序不留任何存活对象——本站每张卡片运行时都会验证这一点。",
+      "对象按引用计数管理，最后一个所有者离开的那一刻立即释放——没有追踪，没有停顿。<code>Weak[T]</code> 能观察而不延长寿命：最后一个强引用消失时，对象就地销毁，<code>upgrade()</code> 看到的便是 <code>None</code>。运行结束的程序不留任何存活对象——本站每张卡片运行时都会验证这一点。",
     "guide.memory.body2":
       "访问是受检查的：每个索引在触碰内存之前都与长度比较，而编译器能证明在范围内的循环会自行去掉这些检查。<code>getUnchecked</code> 是显式的逃生门，边界检查那个示例把两个世界都演了一遍。",
 

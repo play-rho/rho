@@ -168,7 +168,7 @@ describe("bounds elision: deep match trees", () => {
   /** A match with `arms` literal arms, every 100th reading the loop counter. */
   function loopMatchSource(arms: number): string {
     let src = `fn main() -> i32 {
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   a.push(7);
   let mut t = 0;
   let x = 0;
@@ -222,7 +222,7 @@ describe("bounds elision: deep match trees", () => {
     const arms = 20000;
     let src = `fn main() -> i32 {
   let n = 100;
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i2 = 0;
   while i2 < n {
     a.push(i2);
@@ -274,7 +274,7 @@ describe("bounds elision: deep match trees", () => {
     const { value, liveObjects } = await runMain(
       `${deep}
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(7);
         a.get(0)
       }

@@ -75,7 +75,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // push + get ride the 8-byte f64 slot (the 8f variants)
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         a.push(1.5);
         if a.get(0) == 1.5 { 1 } else { 0 }
       }
@@ -83,7 +83,7 @@ describe("f64 values in collections", () => {
 
     expectMain(`
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         a.push(1.0);
         a.set(0, 2.75);
         a.push(4.5);
@@ -95,7 +95,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // exact-bit law: 0.1 round-trips only unchanged
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         a.push(0.1);
         a.set(0, a.get(0) + 0.0);
         if a.get(0) == 0.1 { 1 } else { 0 }
@@ -105,7 +105,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // magnitudes that a 4-byte slot could never hold
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         a.push(1e300);
         a.push(-1e300);
         let s = a.get(0) + a.get(1);
@@ -116,7 +116,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // the smallest subnormal (5e-324) survives unchanged; halving it flushes to 0
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         a.push(5e-324);
         let x = a.get(0);
         if x == 5e-324 && x > 0.0 && x / 2.0 == 0.0 { 1 } else { 0 }
@@ -126,7 +126,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // -0.0 keeps its sign through the slot: only 1.0 / x tells it from 0.0
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         a.push(-0.0);
         a.push(0.0);
         let nz = 1.0 / a.get(0);
@@ -139,7 +139,7 @@ describe("f64 values in collections", () => {
       // NaN law: a stored NaN reads back as a NaN — self-inequality holds and
       // every comparison is false; arithmetic on it stays NaN
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         a.push(0.0 / 0.0);
         let x = a.get(0);
         let y = x + 1.0;
@@ -151,7 +151,7 @@ describe("f64 values in collections", () => {
       // growth past the initial capacity takes the bulk memory.copy path and
       // must not disturb any bit pattern
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         let mut i = 0;
         while i < 100 {
           a.push(0.1 + i as f64);
@@ -170,7 +170,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // for over Array[f64]: the loop var carries the wide slot
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         a.push(1.5);
         a.push(-0.25);
         let mut s = 0.0;
@@ -187,7 +187,7 @@ describe("f64 values in collections", () => {
         s
       }
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         a.push(4294967296.5);
         a.push(-4294967296.5);
         if sum(a) == 0.0 && a.len() == 2 { 1 } else { 0 }
@@ -197,7 +197,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // set() overwrites without disturbing the neighbors
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         a.push(1.0);
         a.push(2.0);
         a.set(1, 5e-324);
@@ -209,7 +209,7 @@ describe("f64 values in collections", () => {
   describe("Map[string, f64]", () => {
     expectMain(`
       fn main() -> i32 {
-        let mut m: Map[string, f64] = map_new();
+        let mut m: Map[string, f64] = Map.new();
         m.set("a", 1.5);
         if match m.get("a") { Some(v) => v == 1.5, None => false } { 1 } else { 0 }
       }
@@ -218,7 +218,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // missing key: the Option's f64 payload stays out of the Some path
       fn main() -> i32 {
-        let mut m: Map[string, f64] = map_new();
+        let mut m: Map[string, f64] = Map.new();
         m.set("a", 1.5);
         if match m.get("zz") { Some(v) => v == v, None => true } { 1 } else { 0 }
       }
@@ -227,7 +227,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // overwrite updates the wide value in place
       fn main() -> i32 {
-        let mut m: Map[string, f64] = map_new();
+        let mut m: Map[string, f64] = Map.new();
         m.set("a", 1.0);
         m.set("a", 9.9e99);
         if match m.get("a") { Some(v) => v == 9.9e99, None => false } { 1 } else { 0 }
@@ -236,7 +236,7 @@ describe("f64 values in collections", () => {
 
     expectMain(`
       fn main() -> i32 {
-        let mut m: Map[string, f64] = map_new();
+        let mut m: Map[string, f64] = Map.new();
         m.set("a", 5.5);
         m.set("b", 6.5);
         let r1 = m.remove("a");
@@ -249,7 +249,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // keys() snapshot of a wide-valued map: narrow keys off the 24-byte stride
       fn main() -> i32 {
-        let mut m: Map[string, f64] = map_new();
+        let mut m: Map[string, f64] = Map.new();
         m.set("a", 1.5);
         m.set("b", 2.5);
         let ks = m.keys();
@@ -263,7 +263,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // values() snapshot carries the f64 entries; NaN stays NaN in the copy
       fn main() -> i32 {
-        let mut m: Map[string, f64] = map_new();
+        let mut m: Map[string, f64] = Map.new();
         m.set("a", 0.0 / 0.0);
         let vs = m.values();
         let mut nan = false;
@@ -275,7 +275,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // growth past the initial 8 slots rehashes the wide-value table
       fn main() -> i32 {
-        let mut m: Map[string, f64] = map_new();
+        let mut m: Map[string, f64] = Map.new();
         let mut i = 0;
         while i < 40 {
           m.set("key-\${i}", 0.5 + i as f64);
@@ -292,7 +292,7 @@ describe("f64 values in collections", () => {
   describe("Map[K, f64] with non-string keys", () => {
     expectMain(`
       fn main() -> i32 {
-        let mut m: Map[i32, f64] = map_new();
+        let mut m: Map[i32, f64] = Map.new();
         m.set(3, 7.5);
         let had = m.has(3);
         let gone = m.remove(3);
@@ -304,7 +304,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // -0.0 keeps its sign through a map value slot
       fn main() -> i32 {
-        let mut m: Map[i32, f64] = map_new();
+        let mut m: Map[i32, f64] = Map.new();
         m.set(1, -0.0);
         let nz = 1.0 / match m.get(1) { Some(v) => v, None => 1.0 };
         if nz < 0.0 { 1 } else { 0 }
@@ -315,7 +315,7 @@ describe("f64 values in collections", () => {
       // i64 keys over an f64-valued table: the 8-byte key halves and the
       // 24-byte value stride compose (keys8 + _v8 snapshot path)
       fn main() -> i32 {
-        let mut m: Map[i64, f64] = map_new();
+        let mut m: Map[i64, f64] = Map.new();
         m.set(4294967297i64, 1.5);
         m.set(-1i64, 2.5);
         let mut hitBig = false;
@@ -332,7 +332,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // bool keys with f64 values: the narrow-key, wide-value layout again
       fn main() -> i32 {
-        let mut m: Map[bool, f64] = map_new();
+        let mut m: Map[bool, f64] = Map.new();
         m.set(true, 0.1);
         m.set(false, -0.1);
         let t = match m.get(true) { Some(v) => v, None => 0.0 };
@@ -351,7 +351,7 @@ describe("f64 values in collections", () => {
         Tagged(string),
       }
       fn main() -> i32 {
-        let mut a: Array[Hold] = array_new();
+        let mut a: Array[Hold] = Array.new();
         a.push(Hold.Wide(1.5));
         a.push(Hold.Tagged("7"));
         let mut ok = true;
@@ -359,7 +359,7 @@ describe("f64 values in collections", () => {
         for h in a {
           match h {
             Wide(v) => { if v != 1.5 { ok = false; } }
-            Tagged(t) => { if str_len(t) != 1 { ok = false; } }
+            Tagged(t) => { if t.len() != 1 { ok = false; } }
           }
           n += 1;
         }
@@ -377,7 +377,7 @@ describe("f64 values in collections", () => {
         match o { Some(v) => v, None => 0.0 }
       }
       fn main() -> i32 {
-        let mut a: Array[WideOpt] = array_new();
+        let mut a: Array[WideOpt] = Array.new();
         a.push(WideOpt { v: Some(0.1) });
         a.push(WideOpt { v: None });
         if pick(a.get(0).v) == 0.1 && pick(a.get(1).v) == 0.0 { 1 } else { 0 }
@@ -387,7 +387,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // Option[f64] from map_get: the payload store goes through the f64 slot
       fn main() -> i32 {
-        let mut m: Map[string, f64] = map_new();
+        let mut m: Map[string, f64] = Map.new();
         m.set("k", 0.1);
         if match m.get("k") { Some(v) => v == 0.1, None => false } { 1 } else { 0 }
       }
@@ -396,11 +396,11 @@ describe("f64 values in collections", () => {
 
   describe("f64 stays out of the hashable positions", () => {
     expectCheckError(
-      `fn main() -> i32 { let s: Set[f64] = set_new(); 1 }`,
+      `fn main() -> i32 { let s: Set[f64] = Set.new(); 1 }`,
       "Set elements: 'f64' cannot be hashed — a float's bit pattern is not its value (0.0 and -0.0 compare equal, NaN is not even equal to itself)",
     );
     expectCheckError(
-      `fn main() -> i32 { let m: Map[f64, i32] = map_new(); 1 }`,
+      `fn main() -> i32 { let m: Map[f64, i32] = Map.new(); 1 }`,
       "Map keys: 'f64' cannot be hashed — a float's bit pattern is not its value (0.0 and -0.0 compare equal, NaN is not even equal to itself)",
     );
   });

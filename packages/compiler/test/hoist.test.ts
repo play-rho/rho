@@ -74,7 +74,7 @@ describe("loop-invariant access hoisting", () => {
     // so both sites annotate.
     const body = mainBody(`fn main() -> i32 {
   let n = 100;
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);
@@ -98,7 +98,7 @@ describe("loop-invariant access hoisting", () => {
     // set in the loop refuses the hoist for every site in that loop.
     const body = mainBody(`fn main() -> i32 {
   let n = 100;
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);
@@ -124,7 +124,7 @@ describe("loop-invariant access hoisting", () => {
     // — and refuses the loop the same way.
     const body = mainBody(`fn main() -> i32 {
   let n = 100;
-  let mut b = bytes_new();
+  let mut b = Bytes.new();
   let mut i = 0;
   while i < n {
     b.push(i);
@@ -170,7 +170,7 @@ describe("loop-invariant access hoisting", () => {
 }
 fn main() -> i32 {
   let n = 100;
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);
@@ -197,7 +197,7 @@ fn main() -> i32 {
     // local (the next loop) still hoists.
     const body = mainBody(`fn main() -> i32 {
   let n = 100;
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);
@@ -234,7 +234,7 @@ fn main() -> i32 {
     assert.equal(
       String(
         await run(`fn main() -> i64 {
-  let mut a: Array[i64] = array_new();
+  let mut a: Array[i64] = Array.new();
   a.push(5);
   a.push(6);
   let mut i = 0;
@@ -251,7 +251,7 @@ fn main() -> i32 {
     assert.equal(
       String(
         await run(`fn main() -> i32 {
-  let mut v: Array[i32] = array_new();
+  let mut v: Array[i32] = Array.new();
   v.push(90);
   v.push(7);
   v[1] -= 2;
@@ -270,7 +270,7 @@ fn main() -> i32 {
     assert.equal(
       String(
         await run(`fn main() -> i32 {
-  let mut b = bytes_new();
+  let mut b = Bytes.new();
   b.push(250);
   b.push(10);
   let mut i = 0;
@@ -322,7 +322,7 @@ fn main() -> i32 {
   s
 }
 fn main() -> i32 {
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 {
     a.push(i);
@@ -408,7 +408,7 @@ fn main() -> i32 {
     // re-reading the live header every iteration (the guarded push keeps
     // the program terminating so the run below is real).
     const result = compile(`fn grow(n: i32) -> i32 {
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(7);
@@ -444,8 +444,8 @@ fn main() -> i32 {
     // the OLD object's length after the rebind, so the loop is refused and
     // the call keeps reading the live header.
     const result = compile(`fn pick(n: i32) -> i32 {
-  let mut a: Array[i32] = array_new();
-  let b: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
+  let b: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(7);
@@ -478,7 +478,7 @@ fn main() -> i32 {
     // push: the OUTER loop is refused wholesale (a header could change), so
     // its condition's len call stays per-iteration.
     const result = compile(`fn nest(n: i32) -> i32 {
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(7);

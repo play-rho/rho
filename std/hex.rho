@@ -268,7 +268,7 @@ pub fn encodeI64(v: i64, digits: i32 = 16, upper: bool = false) -> string {
 ///   // at its index — and either case is accepted per digit, mixed
 ///   // freely ("Ff" is 0xFF).
 ///   match hex.decode("666F") {
-///     Result.Ok(b) => println(string.from_bytes(b).unwrapOr("")),
+///     Result.Ok(b) => println(string.fromBytes(b).unwrapOr("")),
 ///     Result.Err(e) => println("err: ${e.msg}"),
 ///   }
 ///   let bad = ["abc", "6z"];

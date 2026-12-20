@@ -18,6 +18,37 @@ interface Expected {
   end?: number;
 }
 
+/** The std-rooted compile the primitive-contract pins run through. */
+function expectDiagInStd(source: string, expected: Expected): Diagnostic[] {
+  const result = check(source, {
+    path: "/toolchain/std/unit.rho",
+    scopes: [
+      {
+        dir: "/toolchain",
+        dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+      },
+    ],
+  });
+  const hit = result.diagnostics.find((d) => d.message === expected.message);
+  assert.ok(
+    hit !== undefined,
+    `expected diagnostic '${expected.message}' in: ${JSON.stringify(
+      result.diagnostics.map((d) => `[${d.code}] ${d.message}`),
+    )}`,
+  );
+  assert.equal(hit.code, expected.code, `wrong code for '${expected.message}'`);
+  if (expected.severity !== undefined) {
+    assert.equal(hit.severity, expected.severity, `wrong severity for '${expected.message}'`);
+  }
+  if (expected.start !== undefined) {
+    assert.equal(hit.start, expected.start, `wrong span start for '${expected.message}'`);
+  }
+  if (expected.end !== undefined) {
+    assert.equal(hit.end, expected.end, `wrong span end for '${expected.message}'`);
+  }
+  return result.diagnostics;
+}
+
 function expectDiag(source: string, expected: Expected): Diagnostic[] {
   const result = check(source);
   const hit = result.diagnostics.find((d) => d.message === expected.message);
@@ -81,7 +112,10 @@ describe("never-fired refusal diagnostics", () => {
   });
 
   it("array_pop refuses a non-array argument", () => {
-    expectDiag("fn main() -> i32 { array_pop(1) }", {
+    // The bare primitive's receiver contract, pinned under the std-rooted
+    // compile (the surface's voice for a wrong receiver is the no-method
+    // error, pinned in the surface tests).
+    expectDiagInStd("fn main() -> i32 { array_pop(1) }", {
       message: "array_pop expects Array[T], found 'i32'",
       code: "E0205",
       start: 29,
@@ -90,7 +124,9 @@ describe("never-fired refusal diagnostics", () => {
   });
 
   it("bytes_set refuses the wrong argument count", () => {
-    expectDiag("fn main() -> i32 { let b: Bytes = Bytes.new(); bytes_set(b, 0); return 0; }", {
+    // The bare primitive's arity contract, under the std-rooted compile;
+    // the surface voice for `b.set(0)` is the plain no-method error.
+    expectDiagInStd("fn main() -> i32 { let b: Bytes = Bytes.new(); bytes_set(b, 0); return 0; }", {
       message: "bytes_set expects 3 arguments, found 2",
       code: "E0205",
     });

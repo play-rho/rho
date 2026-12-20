@@ -39,7 +39,7 @@ async function runMain(source: string): Promise<{ printed: string; live: number 
  * that mixes the byte sum with the EXIT state (final s and counter), so a
  * desynchronized rewrite cannot agree with the model. */
 const fillProg = (a: number, c: number, start: number, n: number): string => `fn run(n: i32) -> i64 {
-  let mut buf: Array[byte] = array_new();
+  let mut buf: Array[byte] = Array.new();
   let mut i = 0;
   while i < n { buf.push(0); i += 1; }
   let mut state: i32 = ${start};
@@ -123,7 +123,7 @@ describe("lcg: the shape and the refusals", () => {
   // starting at 4 drives it; the exactness law holds the same way — the run
   // must match the ring model, and the shape must still group.
   const counterStartProg = (a: number, c: number, cstart: number, n: number): string => `fn run(n: i32) -> i64 {
-  let mut buf: Array[byte] = array_new();
+  let mut buf: Array[byte] = Array.new();
   let mut i = 0;
   while i < n { buf.push(0); i += 1; }
   let mut state: i32 = 1;
@@ -183,7 +183,7 @@ fn main() -> i32 {
     // by the group (the group replaces the step's producer chain), so the
     // chain-membership law refuses the whole shape.
     const src = `fn run(n: i32) -> i64 {
-  let mut buf: Array[byte] = array_new();
+  let mut buf: Array[byte] = Array.new();
   let mut i = 0;
   while i < n { buf.push(0); i += 1; }
   let mut state: i32 = 123456789;
@@ -210,7 +210,7 @@ fn main() -> i32 {
 
   it("a second store refuses", () => {
     const src = `fn run(n: i32) -> i64 {
-  let mut buf: Array[byte] = array_new();
+  let mut buf: Array[byte] = Array.new();
   let mut i = 0;
   while i < n { buf.push(0); i += 1; }
   let mut state: i32 = 123456789;
@@ -237,7 +237,7 @@ fn main() -> i32 {
 
   it("a push in the loop refuses", () => {
     const src = `fn run(n: i32) -> i64 {
-  let mut buf: Array[byte] = array_new();
+  let mut buf: Array[byte] = Array.new();
   let mut i = 0;
   while i < n { buf.push(0); i += 1; }
   let mut state: i32 = 123456789;
@@ -264,7 +264,7 @@ fn main() -> i32 {
 
   it("a continue in the loop refuses", () => {
     const src = `fn run(n: i32) -> i64 {
-  let mut buf: Array[byte] = array_new();
+  let mut buf: Array[byte] = Array.new();
   let mut i = 0;
   while i < n { buf.push(0); i += 1; }
   let mut state: i32 = 123456789;
@@ -293,10 +293,10 @@ fn main() -> i32 {
     // The multiplier comes from an array element: not an exact constant, so
     // the a^k/c^k derivation cannot be constants — refused.
     const src = `fn run(n: i32) -> i64 {
-  let mut buf: Array[byte] = array_new();
+  let mut buf: Array[byte] = Array.new();
   let mut i = 0;
   while i < n { buf.push(0); i += 1; }
-  let mut factors: Array[i32] = array_new();
+  let mut factors: Array[i32] = Array.new();
   factors.push(1664525);
   let mut state: i32 = 123456789;
   let mut i2 = 0;
@@ -327,7 +327,7 @@ fn main() -> i32 {
     // 2106776099 model before the region law). Both halves pinned: the shape
     // refuses, and the value is the model's.
     const src = `fn run(n: i32) -> i64 {
-  let mut buf: Array[byte] = array_new();
+  let mut buf: Array[byte] = Array.new();
   let mut i = 0;
   while i < n { buf.push(0); i += 1; }
   let mut state: i32 = 123456789;
@@ -372,7 +372,7 @@ fn main() -> i32 {
     // while the temps around it are per-clone. Every clone must see its own
     // element's u.
     const src = `fn run(n: i32) -> i64 {
-  let mut buf: Array[byte] = array_new();
+  let mut buf: Array[byte] = Array.new();
   let mut i = 0;
   while i < n { buf.push(0); i += 1; }
   let mut state: i32 = 123456789;

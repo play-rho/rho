@@ -257,7 +257,7 @@ describe("deferred init: match and try paths", () => {
       }
       fn main() -> i32 {
         let ok = match load(true) { Ok(v) => v, Err(_) => 0 - 1 };
-        let errLen = match load(false) { Ok(_) => 0, Err(e) => str_len(e) as i32 };
+        let errLen = match load(false) { Ok(_) => 0, Err(e) => e.len() as i32 };
         return ok * 10 + errLen;
       }`,
       53,

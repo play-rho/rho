@@ -72,7 +72,7 @@ describe("devirt: IR shape", () => {
   it("keeps a call through an escaped closure (stored in an array) indirect", async () => {
     const source = `
       fn main() -> i32 {
-        let mut a: Array[(i32) -> i32] = array_new();
+        let mut a: Array[(i32) -> i32] = Array.new();
         a.push(fn(x: i32) -> i32 { return x + 1; });
         return a.get(0)(1);
       }
@@ -188,7 +188,7 @@ describe("devirt: behavior", () => {
   it("a closure stored into an array and called through it stays correct and leak-free", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
-        let mut a: Array[(i32) -> i32] = array_new();
+        let mut a: Array[(i32) -> i32] = Array.new();
         a.push(fn(x: i32) -> i32 { return x + 1; });
         a.push(fn(x: i32) -> i32 { return x * 3; });
         return a.get(0)(1) + a.get(1)(2);
@@ -429,7 +429,7 @@ describe("devirt: post-inline pass", () => {
   it("a callee read out of an array stays indirect through the full pipeline", async () => {
     const source = `
       fn main() -> i32 {
-        let mut a: Array[(i32) -> i32] = array_new();
+        let mut a: Array[(i32) -> i32] = Array.new();
         a.push(fn(x: i32) -> i32 { return x * 3; });
         return a.get(0)(7);
       }

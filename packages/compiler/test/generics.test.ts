@@ -83,7 +83,7 @@ describe("user-defined generics: structs", () => {
       struct Entry[K, V] { key: K, val: V }
 
       fn main() -> i32 {
-        let mut log: Log[string, i32] = Log { items: array_new(), index: map_new() };
+        let mut log: Log[string, i32] = Log { items: Array.new(), index: Map.new() };
         for i in 0..10 {
           let e: Entry[string, i32] = Entry { key: "e\${i}", val: i };
           log.items.push(e);
@@ -254,7 +254,7 @@ describe("user-defined generics: enums", () => {
       }
 
       fn main() -> i32 {
-        let mut forest: Array[Tree[i32]] = array_new();
+        let mut forest: Array[Tree[i32]] = Array.new();
         for i in 0..200 {
           if i % 2 == 0 {
             forest.push(Tree.Leaf(i));
@@ -320,11 +320,11 @@ describe("user-defined generics: functions and inference", () => {
       }
 
       fn main() -> i32 {
-        let mut words: Array[string] = array_new();
+        let mut words: Array[string] = Array.new();
         words.push("a");
         words.push("b");
         words.push("c");
-        let mut nums: Array[i32] = array_new();
+        let mut nums: Array[i32] = Array.new();
         nums.push(10);
         nums.push(20);
         return total(words, 7) + total(nums, 1);
@@ -451,7 +451,7 @@ describe("user-defined generics: functions and inference", () => {
       }
 
       fn main() -> i32 {
-        let mut words: Array[string] = array_new();
+        let mut words: Array[string] = Array.new();
         words.push("first");
         words.push("second");
         let mut acc = 0;
@@ -463,7 +463,7 @@ describe("user-defined generics: functions and inference", () => {
           Option.Some(w) => { acc = acc + 1000; }
           Option.None => { acc = acc + 3; }
         }
-        let mut hits: Array[i32] = array_new();
+        let mut hits: Array[i32] = Array.new();
         hits.push(30);
         match find(hits, 0) {
           Option.Some(v) => { acc = acc + v; }
@@ -763,18 +763,18 @@ describe("user-defined generics: nesting and built-ins", () => {
           Result.Err(_) => { acc = acc + 100; }
         }
         let held: Box[i32] = Box { v: 7 };
-        let w: weak[Box[i32]] = weak_new(held);
-        match weak_upgrade(w) {
+        let w: Weak[Box[i32]] = Weak.new(held);
+        match w.upgrade() {
           Option.Some(strong) => { acc = acc + strong.v; }
           Option.None => { acc = acc + 100; }
         }
-        let mut m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("k", 4);
         match m.get("k") {
           Option.Some(v) => { acc = acc + v; }
           Option.None => { acc = acc + 100; }
         }
-        let mut st: Set[i32] = set_new();
+        let mut st: Set[i32] = Set.new();
         st.add(2);
         if st.has(2) { acc = acc + 2; }
         return acc;
@@ -789,12 +789,12 @@ describe("user-defined generics: nesting and built-ins", () => {
       struct Pair[A, B] { a: A, b: B }
 
       fn main() -> i32 {
-        let mut stack: Array[Pair[i32, Array[string]]] = array_new();
-        let mut words: Array[string] = array_new();
+        let mut stack: Array[Pair[i32, Array[string]]] = Array.new();
+        let mut words: Array[string] = Array.new();
         words.push("x");
         words.push("yz");
         stack.push(Pair { a: 1, b: words });
-        stack.push(Pair { a: 2, b: array_new() });
+        stack.push(Pair { a: 2, b: Array.new() });
         let mut acc = 0;
         for item in stack {
           acc = acc + item.a * 100;
@@ -802,7 +802,7 @@ describe("user-defined generics: nesting and built-ins", () => {
             acc = acc + w.len();
           }
         }
-        let mut lookup: Map[i32, Pair[i32, i32]] = map_new();
+        let mut lookup: Map[i32, Pair[i32, i32]] = Map.new();
         lookup.set(9, Pair { a: 3, b: 4 });
         match lookup.get(9) {
           Option.Some(p) => { acc = acc + p.a + p.b; }
@@ -1069,7 +1069,7 @@ describe("explicit type arguments at call sites", () => {
   it("refuses Bytes.new with type arguments", () => {
     expectError(
       `
-      fn main() -> i32 { let b = Bytes.new[i32](); return 0; }
+      fn main() -> i32 { let mut b = Bytes.new[i32](); return 0; }
       `,
       "type 'Bytes' takes no type arguments",
     );

@@ -22,6 +22,46 @@ interface Expected {
   end?: number;
 }
 
+/**
+ * The std-rooted compile the primitive-contract pins run through: the
+ * std-only law resolves the snake_case primitives only inside the files the
+ * project loader resolved under the `std` dependency, so a pin on a bare
+ * primitive's own diagnostic compiles against a std path.
+ */
+function checkInStd(source: string): Diagnostic[] {
+  return check(source, {
+    path: "/toolchain/std/unit.rho",
+    scopes: [
+      {
+        dir: "/toolchain",
+        dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+      },
+    ],
+  }).diagnostics;
+}
+
+function expectDiagInStd(source: string, expected: Expected): Diagnostic[] {
+  const diagnostics = checkInStd(source);
+  const hit = diagnostics.find((d) => d.message === expected.message);
+  assert.ok(
+    hit !== undefined,
+    `expected diagnostic '${expected.message}' in: ${JSON.stringify(
+      diagnostics.map((d) => `[${d.code}] ${d.message}`),
+    )}`,
+  );
+  assert.equal(hit.code, expected.code, `wrong code for '${expected.message}'`);
+  if (expected.severity !== undefined) {
+    assert.equal(hit.severity, expected.severity, `wrong severity for '${expected.message}'`);
+  }
+  if (expected.start !== undefined) {
+    assert.equal(hit.start, expected.start, `wrong span start for '${expected.message}'`);
+  }
+  if (expected.end !== undefined) {
+    assert.equal(hit.end, expected.end, `wrong span end for '${expected.message}'`);
+  }
+  return diagnostics;
+}
+
 function expectDiag(source: string, expected: Expected): Diagnostic[] {
   const result = check(source);
   const hit = result.diagnostics.find((d) => d.message === expected.message);
@@ -299,75 +339,78 @@ describe("never-fired expression diagnostics", () => {
 });
 
 describe("never-fired builtin free-call diagnostics", () => {
+  // The runtime primitives' own arity, receiver and argument contracts,
+  // pinned under the std-rooted compile (the user surface's corresponding
+  // voices are pinned over the camelCase spellings elsewhere).
   it("array builtins: arity, receiver and argument types", () => {
-    expectDiag("fn main() -> i32 { let a: Array[i32] = array_new(); array_pop(a, a) }", {
+    expectDiagInStd("fn main() -> i32 { let a: Array[i32] = Array.new(); array_pop(a, a) }", {
       message: "array_pop expects 1 argument, found 2",
       code: "E0205",
     });
-    expectDiag("fn main() -> i32 { let a: Array[i32] = array_new(); array_set(a, 0) }", {
+    expectDiagInStd("fn main() -> i32 { let a: Array[i32] = Array.new(); array_set(a, 0) }", {
       message: "array_set expects 3 arguments, found 2",
       code: "E0205",
     });
-    expectDiag('fn main() -> i32 { let mut a: Array[i32] = array_new(); a.push(1); array_set(a, "s", 1); 0 }', {
+    expectDiagInStd('fn main() -> i32 { let mut a: Array[i32] = Array.new(); a.push(1); array_set(a, "s", 1); 0 }', {
       message: "array_set index: expected 'i32', found 'string'",
       code: "E0200",
     });
-    expectDiag('fn main() -> i32 { let mut a: Array[i32] = array_new(); a.push(1); array_set(a, 0, "s"); 0 }', {
+    expectDiagInStd('fn main() -> i32 { let mut a: Array[i32] = Array.new(); a.push(1); array_set(a, 0, "s"); 0 }', {
       message: "array_set value: expected 'i32', found 'string'",
       code: "E0200",
     });
-    expectDiag("fn main() -> i32 { array_len(5) }", {
+    expectDiagInStd("fn main() -> i32 { array_len(5) }", {
       message: "array_len expects Array[T], found 'i32'",
       code: "E0205",
     });
   });
 
   it("map builtins: arity, receiver and key types", () => {
-    expectDiag("fn main() -> i32 { let m: Map[i32, i32] = map_new(); map_has(m) }", {
+    expectDiagInStd("fn main() -> i32 { let m: Map[i32, i32] = Map.new(); map_has(m) }", {
       message: "map_has expects 2 arguments, found 1",
       code: "E0205",
     });
-    expectDiag("fn main() -> i32 { map_has(5, 1) }", {
+    expectDiagInStd("fn main() -> i32 { map_has(5, 1) }", {
       message: "map_has expects Map[K, V], found 'i32'",
       code: "E0205",
     });
-    expectDiag('fn main() -> i32 { let m: Map[i32, i32] = map_new(); map_has(m, "s") }', {
+    expectDiagInStd('fn main() -> i32 { let m: Map[i32, i32] = Map.new(); map_has(m, "s") }', {
       message: "map_has key: expected 'i32', found 'string'",
       code: "E0200",
     });
-    expectDiag('fn main() -> i32 { let m: Map[i32, i32] = map_new(); map_remove(m, "s") }', {
+    expectDiagInStd('fn main() -> i32 { let m: Map[i32, i32] = Map.new(); map_remove(m, "s") }', {
       message: "map_remove key: expected 'i32', found 'string'",
       code: "E0200",
     });
   });
 
   it("set builtins: arity, receiver and value types", () => {
-    expectDiag("fn main() -> i32 { let s: Set[i32] = set_new(); set_has(s) }", {
+    expectDiagInStd("fn main() -> i32 { let s: Set[i32] = Set.new(); set_has(s) }", {
       message: "set_has expects 2 arguments, found 1",
       code: "E0205",
     });
-    expectDiag('fn main() -> i32 { let s: Set[i32] = set_new(); set_has(s, "x") }', {
+    expectDiagInStd('fn main() -> i32 { let s: Set[i32] = Set.new(); set_has(s, "x") }', {
       message: "set_has value: expected 'i32', found 'string'",
       code: "E0200",
     });
-    expectDiag('fn main() -> i32 { set_remove("s", 1) }', {
+    expectDiagInStd('fn main() -> i32 { set_remove("s", 1) }', {
       message: "set_remove expects Set[T], found 'string'",
       code: "E0205",
     });
   });
 
   it("string-scan builtins: arity errors, spanned on the whole call", () => {
-    expectDiag('fn main() -> i32 { str_chars("ab", 1) }', {
+    expectDiagInStd('fn main() -> i32 { str_chars("ab", 1) }', {
       message: "str_chars expects 1 argument, found 2",
       code: "E0205",
       start: 19,
       end: 37,
     });
-    expectDiag('fn main() -> i32 { str_char_at("ab") }', {
+    expectDiagInStd('fn main() -> i32 { str_char_at("ab") }', {
       message: "str_char_at expects 2 arguments, found 1",
       code: "E0205",
     });
-    expectDiag('fn main() -> i32 { str_chars_count("ab", 1) }', {
+    expectDiagInStd('fn main() -> i32 { str_chars_count("ab", 1) }', {
       message: "str_chars_count expects 1 argument, found 2",
       code: "E0205",
     });
@@ -509,7 +552,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
   });
 
   it("rejects array_pop on a non-array", () => {
-    expectDiag("fn main() -> i32 { array_pop(5) }", {
+    expectDiagInStd("fn main() -> i32 { array_pop(5) }", {
       message: "array_pop expects Array[T], found 'i32'",
       code: "E0205",
     });
@@ -600,7 +643,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
 // the integer-operand law (the suite only ever fed '&'), the while-let twin
 // of the irrefutable-scrutinee law, the "only bound by" twin of the
 // or-pattern law, all three slice-borrowing refusals (loop, shared closure,
-// outliving region), the weak_new arity arm, a label before a non-loop, and
+// outliving region), the Weak.new arity arm, a label before a non-loop, and
 // the zero-length fixed array.
 describe("never-pinned diagnostic edges (2026-12 audit)", () => {
   it("the '%' arm of the integer-operand law fires inside a closure body", () => {
@@ -683,11 +726,12 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
     );
   });
 
-  it("weak_new keeps its single-argument arity at zero arguments", () => {
+  it("Weak.new keeps its single-argument arity at zero arguments", () => {
     // The collection constructors' arity arms are pinned
-    // (collection-literals.test.ts); the weak surface's arm is not.
-    expectDiag("fn main() -> i32 { let w = weak_new(); let _ = w; 0 }", {
-      message: "weak_new expects 1 argument, found 0",
+    // (collection-literals.test.ts); the weak surface's arm is not. The
+    // span is the call's own spelling (`Weak.new()`, 10 characters).
+    expectDiag("fn main() -> i32 { let w = Weak.new(); let _ = w; 0 }", {
+      message: "Weak.new expects 1 argument, found 0",
       code: "E0205",
       start: 27,
       end: 37,

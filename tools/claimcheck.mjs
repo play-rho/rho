@@ -1308,9 +1308,21 @@ for (const [name, src, wantOut, wantRet] of P) {
       continue;
     }
   }
-  if (wantOut === "COMPILE-REJECT") {
-    if (!c.ok) { green++; console.log("OK  " + name + " (rejected: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 60) : "?") + ")"); }
-    else { red++; reds.push(name); console.log("RED " + name + " — expected rejection, compiled fine"); }
+  // COMPILE-REJECT, bare or with a needle ("COMPILE-REJECT <fragment>"):
+  // the probe must fail to compile, and with a needle one diagnostic's
+  // message must contain the fragment — the std-only law's refusals pin the
+  // exact pointer text this way (the STDDEP pass carries the same law).
+  if (wantOut === "COMPILE-REJECT" || (typeof wantOut === "string" && wantOut.startsWith("COMPILE-REJECT "))) {
+    const needle = wantOut === "COMPILE-REJECT" ? "" : wantOut.slice("COMPILE-REJECT ".length);
+    if (!c.ok && (needle === "" || c.diagnostics.some((d) => d.message.includes(needle)))) {
+      green++;
+      console.log("OK  " + name + " (rejected: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 60) : "?") + ")");
+    } else if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rejected, but no diagnostic names the needle: " + JSON.stringify(needle));
+    } else {
+      red++; reds.push(name); console.log("RED " + name + " — expected rejection, compiled fine");
+    }
     continue;
   }
   // TRAP: the probe must compile and then trap when main is called (an
@@ -3113,12 +3125,12 @@ for (const [name, src, wantOut, wantRet] of P) {
     "",
     "fn main() -> i64 {",
     "  let mut m = Meter { stats: Stats { n: 0, hits: 0 } };",
-    "  let w = weak_new(m);",
+    "  let w = Weak.new(m);",
     "  let alias = m;",
     "  m.bump();",
     "  m.stats.add(5);",
     "  m.bumpTwice();",
-    "  let up = weak_upgrade(w);",
+    "  let up = w.upgrade();",
     "  let alive = if up.isSome() { 100i64 } else { 0i64 };",
     "  if alias.stats.n != 35 || alias.stats.hits != 4 { return -1; }",
     "  return m.stats.n + alive;",
@@ -3526,7 +3538,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  let mut items: Array[Item] = Array.new();",
     "  items.push(Item { n: 1, inner: Inner { v: 2 } });",
     "  items.push(Item { n: 3, inner: Inner { v: 4 } });",
-    "  let w = weak_new(items[1].inner);",
+    "  let w = Weak.new(items[1].inner);",
     "  // single index over the mut Array binding",
     "  items[0].n = 7;",
     "  // index step, then a heap-struct field step; compound on top",
@@ -3535,7 +3547,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  // the whole heap field overwrite through the place: the old Inner's",
     "  // last strong reference releases exactly once (the weak proves it)",
     "  items[1].inner = Inner { v: 41 };",
-    "  let up = weak_upgrade(w);",
+    "  let up = w.upgrade();",
     "  let oldGone = if up.isNone() { 1 } else { 0 };",
     "  // field step over the mut root, then the index step",
     "  let mut grid = Grid { rows: items };",

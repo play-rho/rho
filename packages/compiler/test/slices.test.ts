@@ -336,7 +336,7 @@ describe("slices: the borrowing view surface", () => {
   it("a deferred slice binding takes its view inside the owner's scope", async () => {
     const src = `
       fn main() -> i32 {
-        let t: Slice[i32];
+        let mut t: Slice[i32];
         let mut xs: Array[i32] = Array.new();
         xs.push(5); xs.push(6);
         t = xs[0..2];
@@ -452,7 +452,7 @@ describe("slices: the move law", () => {
 describe("slices: the outlives law", () => {
   it("a view bound into a shallower scope refuses", () => {
     expectE0216(
-      "fn main() -> i32 {\n  let t: Slice[i32];\n  if true {\n    let xs: Array[i32] = Array.new();\n    t = xs[0..1];\n  }\n  return 0;\n}",
+      "fn main() -> i32 {\n  let mut t: Slice[i32];\n  if true {\n    let xs: Array[i32] = Array.new();\n    t = xs[0..1];\n  }\n  return 0;\n}",
       "outlive the region it views",
     );
   });
@@ -461,7 +461,7 @@ describe("slices: the outlives law", () => {
     // The chain t <- s <- xs: assigning a re-slice of s into an outer t
     // compares against xs's scope, not s's.
     expectE0216(
-      "fn main() -> i32 {\n  let t: Slice[i32];\n  if true {\n    let mut xs: Array[i32] = Array.new();\n    xs.push(1);\n    let s = xs[0..1];\n    t = s[0..1];\n  }\n  return 0;\n}",
+      "fn main() -> i32 {\n  let mut t: Slice[i32];\n  if true {\n    let mut xs: Array[i32] = Array.new();\n    xs.push(1);\n    let s = xs[0..1];\n    t = s[0..1];\n  }\n  return 0;\n}",
       "outlive the region it views",
     );
   });
@@ -492,7 +492,7 @@ describe("slices: the outlives law", () => {
 describe("slices: the source law", () => {
   it("only a named binding of Array/Bytes/slice can be sliced", () => {
     expectE0216(
-      "fn make() -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  return a;\n}\nfn main() -> i32 {\n  let s = make()[0..1];\n  return 0;\n}",
+      "fn make() -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  a.push(1);\n  return a;\n}\nfn main() -> i32 {\n  let s = make()[0..1];\n  return 0;\n}",
       "a call result dies at the end of the statement",
     );
     // A field path still needs a named binding at its ROOT: a call result's
@@ -506,7 +506,7 @@ describe("slices: the source law", () => {
       "cannot slice a value of type 'string'",
     );
     expectE0216(
-      "fn main() -> i32 {\n  let m = Map.new();\n  let s = m[0..1];\n  return 0;\n}",
+      "fn main() -> i32 {\n  let mut m = Map.new();\n  let s = m[0..1];\n  return 0;\n}",
       "cannot slice a value of type",
     );
     // A literal has no owner either.
@@ -590,8 +590,8 @@ describe("slices: the placement refusals (E0216)", () => {
       "enum variants cannot carry 'Slice[i32]'",
     );
     expectE0216(
-      sliceSrc("  let w: weak[Slice[i32]] = weak(s);\n  return 0;\n"),
-      "weak[Slice[i32]] is refused",
+      sliceSrc("  let w: Weak[Slice[i32]] = weak(s);\n  return 0;\n"),
+      "Weak[Slice[i32]] is refused",
     );
     expectE0216(
       "trait Wrap { fn wrap(self) -> i32 }\n" +
@@ -1110,7 +1110,7 @@ describe("slices: the field-path law's edges", () => {
     // dies at the statement's end, so a view would dangle. The refusal names
     // the shape ("a call result or indexed value") and the cure.
     expectE0216(
-      "struct Row { data: Array[i32] }\nfn main() -> i32 {\n  let rows: Array[Row] = Array.new();\n  rows.push(Row { data: [1, 2, 3] });\n  let v = rows[0].data[0..2];\n  return v.len();\n}",
+      "struct Row { data: Array[i32] }\nfn main() -> i32 {\n  let mut rows: Array[Row] = Array.new();\n  rows.push(Row { data: [1, 2, 3] });\n  let v = rows[0].data[0..2];\n  return v.len();\n}",
       "a call result or indexed value has no owner this scope protects",
     );
     // A call result root refuses with the same pointed message.

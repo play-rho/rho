@@ -77,7 +77,7 @@ describe("overload resolution", () => {
     await runMain(
       `
       fn shape(a: i32) -> i32 { a + 100 }
-      fn shape(a: string) -> i32 { str_len(a) as i32 + 200 }
+      fn shape(a: string) -> i32 { a.len() as i32 + 200 }
       fn shape(a: f64) -> i32 { 300 }
       fn main() -> i32 {
         return shape(1i32) + shape("ab") + shape(2.0);
@@ -172,7 +172,7 @@ describe("overload resolution", () => {
         for v in a { s += v; }
         return s;
       }
-      fn weigh(a: string) -> i64 { str_len(a) as i64 }
+      fn weigh(a: string) -> i64 { a.len() as i64 }
       fn main() -> i64 {
         return weigh([3000000000, 1]);
       }
@@ -217,7 +217,7 @@ describe("overload resolution", () => {
       {
         resolve: files({
           "lib.rho":
-            "pub fn mix(a: i32) -> i32 { a + 1000 }\npub fn mix(a: string) -> i32 { str_len(a) as i32 + 2000 }\n",
+            "pub fn mix(a: i32) -> i32 { a + 1000 }\npub fn mix(a: string) -> i32 { a.len() as i32 + 2000 }\n",
         }),
       },
     );
@@ -343,7 +343,7 @@ describe("overload resolution", () => {
       "}",
       "",
       "fn f(a: string) -> i32 {",
-      "  str_len(a) as i32",
+      "  a.len() as i32",
       "}",
       "",
       "fn main() -> i32 {",
@@ -401,7 +401,7 @@ describe("overloads and the ABI tools", () => {
       "}",
       "",
       "fn inner(v: string) -> i32 {",
-      "  str_len(v) as i32",
+      "  v.len() as i32",
       "}",
       "",
       "fn main() -> i32 {",

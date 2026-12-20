@@ -89,9 +89,9 @@ describe("runProgram", () => {
       api,
       [
         "fn main() -> i32 {",
-        "  let mut names: Array[string] = array_new();",
+        "  let mut names: Array[string] = Array.new();",
         "  names.push(\"rho\");",
-        "  let mut scores: Map[string, i32] = map_new();",
+        "  let mut scores: Map[string, i32] = Map.new();",
         "  scores.set(\"rho\", 4);",
         "  names.len() + scores.len()",
         "}",

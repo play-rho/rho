@@ -2839,7 +2839,7 @@ pub fn f16BitsToF32(h: i32) -> f32 {
   if exp == 0 {
     if man == 0 {
       // +-0
-      return f32_from_bits(sign);
+      return f32.fromBits(sign);
     }
     // Subnormal: value = man * 2^-24; normalize onto the f32 grid.
     let mut m = man;
@@ -2849,11 +2849,11 @@ pub fn f16BitsToF32(h: i32) -> f32 {
       e -= 1;
     }
     m &= 0x3FF;
-    return f32_from_bits(sign | e << 23 | m << 13);
+    return f32.fromBits(sign | e << 23 | m << 13);
   }
   if exp == 31 {
     // Infinity, or NaN through the canonical quiet half.
-    return f32_from_bits(sign | 0x7F800000 | man << 13);
+    return f32.fromBits(sign | 0x7F800000 | man << 13);
   }
-  f32_from_bits(sign | exp + 112 << 23 | man << 13)
+  f32.fromBits(sign | exp + 112 << 23 | man << 13)
 }

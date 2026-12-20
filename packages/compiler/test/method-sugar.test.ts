@@ -697,7 +697,9 @@ describe("method sugar when the receiver call's closure carries only a warning",
   });
 
   it("a deprecation lint inside the closure body sugars the same way", async () => {
-    const result = diagnosticsOf(
+    // The bare spelling that fires W0202 resolves only under a std path now,
+    // so this compile is std-rooted; the replay-silence law is unchanged.
+    const result = compileProject(
       `
       import "std/iter";
       fn main() -> i32 {
@@ -705,8 +707,17 @@ describe("method sugar when the receiver call's closure carries only a warning",
         return iter.map(xs, fn(x) => array_new().len() + x).sum();
       }
       `,
-      { "std/iter": STD_ITER },
-    );
+      {
+        resolve: files({ "std/iter": STD_ITER }),
+        path: "/toolchain/std/unit.rho",
+        scopes: [
+          {
+            dir: "/toolchain",
+            dependencies: [{ name: "std", root: "/toolchain/std" }],
+          },
+        ],
+      },
+    ).result;
     assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
     const warnings = result.diagnostics.filter((d) => d.code === "W0202");
     assert.equal(warnings.length, 1, `exactly one W0202, got ${JSON.stringify(warnings)}`);

@@ -10,7 +10,7 @@ import { compileProject } from "../src/index.js";
  *   keeping its value (a second ask on the same binding stays valid);
  * - the fallback is an ORDINARY argument: always evaluated, on a hit
  *   included (rho has no lazy arguments — the doc says so honestly);
- * - the same answer through the bare `map_get_or(m, k, fb)` spelling;
+ * - the same answer through the bare `m.getOr( k, fb)` spelling;
  * - every slot width (word, i64, f64, heap strings, user structs) and the
  *   moved-temp receiver shape in a loop, each ending leak-free with RC
  *   balance statically verified;
@@ -70,14 +70,32 @@ describe("Map.getOr: the checker's resolution law", () => {
     );
   });
 
-  it("resolves the bare spelling and pins its shape like the other map builtins", () => {
-    assert.equal(
-      check("fn main() -> i32 { let m: Map[string, i32] = Map.new(); return map_get_or(m, \"a\", 0); }").ok,
-      true,
+  it("the bare primitive pins its shape under the std-rooted compile", () => {
+    // The std-only law: the snake spelling resolves only under a std path,
+    // and its arity, receiver and fallback contracts carry the primitive's
+    // own voice there.
+    const errorsInStd = (source: string): string[] =>
+      check(source, {
+        path: "/toolchain/std/unit.rho",
+        scopes: [
+          {
+            dir: "/toolchain",
+            dependencies: [{ name: "std", root: "/toolchain/std" }],
+          },
+        ],
+      }).diagnostics.map((d) => d.message);
+    assert.match(
+      errorsInStd('fn main() { let m: Map[string, i32] = Map.new(); let _ = map_get_or(m, "a"); }')[0]!,
+      /map_get_or expects 3 arguments, found 2/,
     );
-    assert.match(errorsOf("fn main() { let m: Map[string, i32] = Map.new(); let _ = map_get_or(m, \"a\"); }")[0]!, /map_get_or expects 3 arguments, found 2/);
-    assert.match(errorsOf("fn main() { let _ = map_get_or(5, 1, 0); }")[0]!, /map_get_or expects Map\[K, V\], found 'i32'/);
-    assert.match(errorsOf("fn main() { let m: Map[string, i32] = Map.new(); let _ = map_get_or(m, \"a\", \"x\"); }")[0]!, /map_get_or fallback: expected 'i32', found 'string'/);
+    assert.match(
+      errorsInStd("fn main() { let _ = map_get_or(5, 1, 0); }")[0]!,
+      /map_get_or expects Map\[K, V\], found 'i32'/,
+    );
+    assert.match(
+      errorsInStd('fn main() { let m: Map[string, i32] = Map.new(); let _ = map_get_or(m, "a", "x"); }')[0]!,
+      /map_get_or fallback: expected 'i32', found 'string'/,
+    );
   });
 
   it("has no method value: getOr must be called, not referenced", () => {
@@ -177,7 +195,7 @@ describe("Map.getOr: the runtime laws", () => {
       fn main() -> i32 {
         let mut m: Map[string, i32] = Map.new();
         m.set("a", 7);
-        map_get_or(m, "a", 0) * 10 + map_get_or(m, "z", 3)
+        m.getOr( "a", 0) * 10 + m.getOr( "z", 3)
       }
     `;
     const { ret, liveObjects } = await run(src);

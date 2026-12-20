@@ -117,7 +117,7 @@ describe("VS Code extension manifest and grammar", () => {
     const shapes = {
       Option: "Option[i32]", Result: "Result[i32, string]", Array: "Array[i32]",
       Map: "Map[string, i32]", Set: "Set[i32]", Bytes: "Bytes",
-      Slice: "Slice[i32]", weak: "weak[Node]",
+      Slice: "Slice[i32]", Weak: "Weak[Node]",
     };
     for (const name of named("support.type.builtin.rho")) {
       assert.ok(shapes[name], `'${name}' is highlighted as a built-in type but is unknown here`);

@@ -125,10 +125,10 @@ describe("free-call collection builtins (the plain-function spellings)", () => {
   it("array_set/array_get/array_len on word slots", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
-        array_set(a, 0, 42);
-        array_get(a, 0) + array_len(a)
+        a.set( 0, 42);
+        a.get( 0) + a.len()
       }
     `);
     assert.equal(value, 43);
@@ -137,10 +137,10 @@ describe("free-call collection builtins (the plain-function spellings)", () => {
   it("array_set/array_get on wide (i64) slots keep 64-bit values", async () => {
     const { value } = await runMain(`
       fn main() -> i64 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         a.push(1i64);
-        array_set(a, 0, 4294967297i64);
-        array_get(a, 0)
+        a.set( 0, 4294967297i64);
+        a.get( 0)
       }
     `);
     assert.equal(BigInt(value as bigint), 4294967297n);
@@ -149,10 +149,10 @@ describe("free-call collection builtins (the plain-function spellings)", () => {
   it("array_set/array_get on f64 slots keep exact doubles", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
-        let mut a: Array[f64] = array_new();
+        let mut a: Array[f64] = Array.new();
         a.push(1.5);
-        array_set(a, 0, 2.25);
-        if array_get(a, 0) == 2.25 { 1 } else { 0 }
+        a.set( 0, 2.25);
+        if a.get( 0) == 2.25 { 1 } else { 0 }
       }
     `);
     assert.equal(value, 1);
@@ -161,11 +161,11 @@ describe("free-call collection builtins (the plain-function spellings)", () => {
   it("map_has/map_remove via free calls agree with the method spellings", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
-        let mut m: Map[i64, i64] = map_new();
+        let mut m: Map[i64, i64] = Map.new();
         m.set(7i64, 1i64);
-        let had = map_has(m, 7i64);
-        let gone = map_remove(m, 7i64);
-        let after = map_has(m, 7i64);
+        let had = m.has( 7i64);
+        let gone = m.remove( 7i64);
+        let after = m.has( 7i64);
         if had && gone && !after { 1 } else { 0 }
       }
     `);
@@ -175,11 +175,11 @@ describe("free-call collection builtins (the plain-function spellings)", () => {
   it("set_has/set_remove via free calls agree with the method spellings", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
-        let mut s: Set[i64] = set_new();
+        let mut s: Set[i64] = Set.new();
         s.add(5i64);
-        let had = set_has(s, 5i64);
-        let gone = set_remove(s, 5i64);
-        let after = set_has(s, 5i64);
+        let had = s.has( 5i64);
+        let gone = s.remove( 5i64);
+        let after = s.has( 5i64);
         if had && gone && !after { 1 } else { 0 }
       }
     `);
@@ -190,8 +190,8 @@ describe("free-call collection builtins (the plain-function spellings)", () => {
     const { value } = await runMain(`
       fn main() -> i32 {
         let s = "héi";
-        let n = str_chars_count(s);
-        match str_char_at(s, 1) {
+        let n = s.charsCount();
+        match s.charAt( 1) {
           Some(c) => n * 1000 + (c as i32),
           None => 0,
         }

@@ -41,9 +41,9 @@ describe("stage4: Show bounds and dyn Show casts", () => {
   });
   it("an unprintable type still fails the Show bound with the bound diagnostic", () => {
     const res = check(`struct Other { n: i32 }
-struct P { w: weak[Other] }
+struct P { w: Weak[Other] }
       fn dump[T: Show](v: T) -> i32 { return 0; }
-      fn main() -> i32 { let p = P { w: weak_new(Other { n: 1 }) }; return dump(p); }`);
+      fn main() -> i32 { let p = P { w: Weak.new(Other { n: 1 }) }; return dump(p); }`);
     assert.equal(res.ok, false);
     assert.ok(res.diagnostics.some((d) => d.message.includes("does not implement 'Show'")), JSON.stringify(res.diagnostics.map(d => d.message)));
   });

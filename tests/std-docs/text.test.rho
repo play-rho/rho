@@ -135,7 +135,7 @@ fn exHexDecode() -> string {
   let mut out = "";
   match hex.decode("666F") {
     Result.Ok(b) => {
-      if let Option.Some(s) = string.from_bytes(b) {
+      if let Option.Some(s) = string.fromBytes(b) {
         out += "${s}\n";
       }
     },

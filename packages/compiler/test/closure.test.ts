@@ -111,13 +111,13 @@ describe("closures: captures", () => {
     // iteration keeps the value from its creation, proving capture by value.
     const { value } = await runMain(`
       fn main() -> i32 {
-        let fns: Array[(i32) -> i32] = array_new();
+        let mut fns: Array[(i32) -> i32] = Array.new();
         for i in 0..3 {
-          array_push(fns, fn(x: i32) -> i32 { return x + i * 10; });
+          fns.push( fn(x: i32) -> i32 { return x + i * 10; });
         }
         let mut sum = 0;
         for i in 0..3 {
-          sum += array_get(fns, i)(1);
+          sum += fns.get( i)(1);
         }
         return sum;
       }
@@ -169,7 +169,7 @@ describe("closures: captures", () => {
   });
 
   it("captures a weak handle in the env: upgrade sees the value, then None once the strong dies", async () => {
-    // The env field for `w` is a `weak[S]`: the closure's first call upgrades
+    // The env field for `w` is a `Weak[S]`: the closure's first call upgrades
     // while main's `s` still holds the only strong reference; after the
     // reassignment drops that object, the same closure must observe None. The
     // env drop at function exit runs the weak dropField path (leak-free).
@@ -180,9 +180,9 @@ describe("closures: captures", () => {
 
       fn main() -> i32 {
         let mut s = S { x: 41 };
-        let w = weak_new(s);
+        let w = Weak.new(s);
         let f = fn() -> i32 {
-          match weak_upgrade(w) {
+          match w.upgrade() {
             Some(v) => { return v.x; }
             None => { return -1; }
           }
@@ -335,12 +335,12 @@ describe("closures: method values", () => {
         fn scaled(self, k: i32) -> i32 { return self * k; }
       }
       fn main() -> i32 {
-        let a: Array[(i32) -> i32] = array_new();
+        let mut a: Array[(i32) -> i32] = Array.new();
         let x = 2;
         let y = 3;
-        array_push(a, x.scaled);
-        array_push(a, y.scaled);
-        array_get(a, 0)(10) + array_get(a, 1)(10)
+        a.push( x.scaled);
+        a.push( y.scaled);
+        a.get( 0)(10) + a.get( 1)(10)
       }
     `);
     assert.equal(value, 50);
@@ -483,12 +483,12 @@ describe("closures: mutable captures", () => {
   it("allocates a fresh cell per loop iteration", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
-        let fns: Array[() -> i32] = array_new();
+        let mut fns: Array[() -> i32] = Array.new();
         for i in 0..3 {
           let mut x = i * 10;
-          array_push(fns, fn() -> i32 { x += 1; return x; });
+          fns.push( fn() -> i32 { x += 1; return x; });
         }
-        array_get(fns, 0)() + array_get(fns, 1)() + array_get(fns, 2)() + array_get(fns, 1)()
+        fns.get( 0)() + fns.get( 1)() + fns.get( 2)() + fns.get( 1)()
       }
     `);
     assert.equal(value, 45); // 1 + 11 + 21 + 12: fresh cell per iteration, its own cell per closure
@@ -501,12 +501,12 @@ describe("closures: mutable captures", () => {
         return fn() -> i32 { n += 1; return n; };
       }
       fn main() -> i32 {
-        let fns: Array[() -> i32] = array_new();
-        array_push(fns, makeCounter());
-        array_push(fns, makeCounter());
-        let a = array_get(fns, 0)();
-        let b = array_get(fns, 0)();
-        let c = array_get(fns, 1)();
+        let mut fns: Array[() -> i32] = Array.new();
+        fns.push( makeCounter());
+        fns.push( makeCounter());
+        let a = fns.get( 0)();
+        let b = fns.get( 0)();
+        let c = fns.get( 1)();
         a * 100 + b * 10 + c
       }
     `);
@@ -627,10 +627,10 @@ describe("closures: function types in every type position", () => {
   it("drops an Array[(i32) -> i32] holding two closures (leak-free)", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
-        let fns: Array[(i32) -> i32] = array_new();
-        array_push(fns, fn(x: i32) -> i32 { return x + 1; });
-        array_push(fns, fn(x: i32) -> i32 { return x + 2; });
-        array_get(fns, 0)(0) + array_get(fns, 1)(0)
+        let mut fns: Array[(i32) -> i32] = Array.new();
+        fns.push( fn(x: i32) -> i32 { return x + 1; });
+        fns.push( fn(x: i32) -> i32 { return x + 2; });
+        fns.get( 0)(0) + fns.get( 1)(0)
       }
     `);
     assert.equal(value, 3);
@@ -659,15 +659,15 @@ describe("closures: function types in every type position", () => {
   it("holds closures as Map values (leak-free)", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
-        let m: Map[i32, () -> i32] = map_new();
-        map_set(m, 1, fn() -> i32 { return 7; });
-        map_set(m, 2, fn() -> i32 { return 8; });
+        let mut m: Map[i32, () -> i32] = Map.new();
+        m.set( 1, fn() -> i32 { return 7; });
+        m.set( 2, fn() -> i32 { return 8; });
         let mut s = 0;
-        match map_get(m, 1) {
+        match m.get( 1) {
           Some(g) => { s += g(); }
           None => { s += 1; }
         }
-        match map_get(m, 2) {
+        match m.get( 2) {
           Some(g) => { s += g(); }
           None => { s += 2; }
         }
@@ -693,7 +693,7 @@ describe("closures: function types in every type position", () => {
     expectError(
       `
       fn main() -> i32 {
-        let m: Map[(i32) -> i32, i32] = map_new();
+        let m: Map[(i32) -> i32, i32] = Map.new();
         return 0;
       }
       `,
@@ -849,7 +849,7 @@ describe("closures: checker diagnostics", () => {
     expectError(
       `
       fn main() -> i32 {
-        let a = array_new();
+        let mut a = Array.new();
         let f = a.push;
         return 0;
       }
@@ -1003,9 +1003,9 @@ describe("closures: function types", () => {
     const { value } = await runMain(`
       fn main() -> i32 {
         let f = fn() -> i32 { return 9; };
-        let w = weak_new(f);
+        let w = Weak.new(f);
         let mut got = 0;
-        match weak_upgrade(w) {
+        match w.upgrade() {
           Some(g) => { got = g(); }
           None => { got = -1; }
         }
@@ -1097,7 +1097,7 @@ describe("closures: parser", () => {
   it("parses fn types in parameter, return, let and array positions", () => {
     const parsed = parse(`
       fn a(f: (i32, string) -> bool) -> () -> i32 { fn() -> i32 { return 1; } }
-      fn b() -> Array[(i32) -> i32] { array_new() }
+      fn b() -> Array[(i32) -> i32] { Array.new() }
       fn c() -> bool {
         let f: (i32) -> (i32) -> i32 = fn(x: i32) -> (i32) -> i32 { fn(y: i32) -> i32 { return y; } };
         f(1)(2) == 2
@@ -1203,7 +1203,7 @@ describe("closures meet generics", () => {
       fn double(x: i32) -> i32 { return x * 2; }
 
       fn main() -> i32 {
-        let mut m: Map[string, (i32) -> i32] = map_new();
+        let mut m: Map[string, (i32) -> i32] = Map.new();
         m.set("d", double);
         match m.get("d") {
           Option.Some(f) => { return f(21); }

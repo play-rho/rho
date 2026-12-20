@@ -17,7 +17,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RHO_BUILTIN_FUNCTIONS, RHO_BUILTIN_METHODS, RHO_BUILTIN_TRAITS, RHO_BUILTIN_TYPES } from "@play-rho/compiler/builtins-doc";
+import {
+  RHO_BUILTIN_FUNCTIONS,
+  RHO_BUILTIN_METHODS,
+  RHO_BUILTIN_TRAITS,
+  RHO_BUILTIN_TYPES,
+  RHO_PRIMITIVE_FUNCTIONS,
+} from "@play-rho/compiler/builtins-doc";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -238,7 +244,7 @@ describe("rho doc: a single file", () => {
           "}",
           "",
           "fn inner(v: string) -> i32 {",
-          "  str_len(v) as i32",
+          "  v.len() as i32",
           "}",
           "",
         ].join("\n"),
@@ -595,28 +601,22 @@ describe("rho doc --builtins", () => {
     const run = rho("doc", "--builtins");
     assert.equal(run.status, 0, run.stderr);
     const out = run.stdout;
-    // Every builtin function: name, signature, documentation.
+    // The Functions section lists exactly the visible builtins — the
+    // std-only law keeps the runtime primitives off the page — and names
+    // none of them.
+    const fnSection = out.slice(out.indexOf("## Functions"), out.indexOf("## Types"));
     for (const fn of RHO_BUILTIN_FUNCTIONS) {
-      assert.ok(out.includes(`### \`${fn.name}\``), `missing function ${fn.name}`);
-      assert.ok(out.includes(fn.detail), `missing signature of ${fn.name}: ${fn.detail}`);
-      assert.ok(out.includes(fn.documentation), `missing documentation of ${fn.name}`);
-      // The deprecated bare constructor aliases (array_new and friends) must
-      // be marked in the render: the note names the Type.new() spelling that
-      // replaces them and the W0202 warning the checker emits.
-      if (fn.deprecated !== undefined) {
-        assert.ok(
-          out.includes(`Deprecated: write \`${fn.deprecated}\` — the bare alias still compiles but warns (W0202).`),
-          `missing deprecation note for ${fn.name}`,
-        );
-      }
+      assert.ok(fnSection.includes(`### \`${fn.name}\``), `missing function ${fn.name}`);
+      assert.ok(fnSection.includes(fn.detail), `missing signature of ${fn.name}: ${fn.detail}`);
+      assert.ok(fnSection.includes(fn.documentation), `missing documentation of ${fn.name}`);
     }
-    // At least one alias is deprecated, so the loop above really exercises
-    // the note branch.
-    assert.ok(
-      RHO_BUILTIN_FUNCTIONS.some((fn) => fn.deprecated !== undefined),
-      "the constructor aliases (array_new and friends) must carry the deprecated mark",
-    );
-    assert.ok(out.includes("W0202"), "the builtins document must name the W0202 warning");
+    assert.equal(RHO_BUILTIN_FUNCTIONS.length, 8, "the visible builtin surface is the eight-name law");
+    for (const prim of RHO_PRIMITIVE_FUNCTIONS) {
+      assert.ok(!out.includes(`### \`${prim.name}\``), `primitive ${prim.name} must not render on the page`);
+    }
+    // The runtime primitives are pointed at their internals home, never
+    // listed.
+    assert.ok(out.includes("spec/internals/primitives.md"), "the page names the primitives' documentation home");
     // Every builtin type's documentation; method groups per spelled receiver.
     for (const type of RHO_BUILTIN_TYPES) {
       assert.ok(out.includes(type.documentation), `missing type documentation of ${type.name}`);

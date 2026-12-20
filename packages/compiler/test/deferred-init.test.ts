@@ -66,7 +66,7 @@ describe("deferred init: straight-line paths", () => {
         m = {"k": 3};
         let s: Set[string];
         s = {"e",};
-        let b: Bytes;
+        let mut b: Bytes;
         b = Bytes.new(8);
         let t: (i32, i32);
         t = (5, 6);
@@ -364,7 +364,7 @@ describe("deferred init: the definite-assignment matrix", () => {
       }
       fn main() -> i32 {
         let p: P;
-        p.a = array_new();
+        p.a = Array.new();
         return 0;
       }`,
       "not assigned yet",

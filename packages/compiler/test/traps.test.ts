@@ -296,7 +296,7 @@ fn main() -> i32 {
 
   it("a division inside a loop keeps checking every iteration", async () => {
     const value = await runMain(`fn main() -> i32 {
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   a.push(4);
   a.push(2);
   let mut s = 0;
@@ -785,7 +785,7 @@ fn main() -> i32 {
     // boom() would itself trap (out-of-bounds read) if evaluated. With debug
     // off the call compiles to nothing, so main returns normally.
     const value = await runMain(`fn boom() -> bool {
-  let a: Array[i32] = array_new();
+  let a: Array[i32] = Array.new();
   a.get(9) == 0
 }
 fn main() -> i32 {

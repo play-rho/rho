@@ -321,7 +321,7 @@ describe("operator overloading: Eq", () => {
         return false;
       }
       fn main() -> i32 {
-        let mut items: Array[Money] = array_new();
+        let mut items: Array[Money] = Array.new();
         items.push(Money { cents: 1 });
         items.push(Money { cents: 5 });
         if contains(Money { cents: 5 }, items) {

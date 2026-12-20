@@ -62,7 +62,7 @@ fn main() -> i32 {
   println(parseLine);
   let mut docA = "";
   if gotA {
-    if let Option.Some(doc) = string.from_bytes(csv.writeJson(tA.src, planA)) {
+    if let Option.Some(doc) = string.fromBytes(csv.writeJson(tA.src, planA)) {
       docA = doc;
     }
   }

@@ -51,7 +51,7 @@ async function runMain(source: string): Promise<unknown> {
 }
 
 function buildList(n: number): string {
-  const lines = ["  let mut a: Array[i32] = array_new();"];
+  const lines = ["  let mut a: Array[i32] = Array.new();"];
   for (let i = 0; i < n; i++) lines.push(`  a.push(${i * 2});`);
   return lines.join("\n");
 }

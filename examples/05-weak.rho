@@ -1,4 +1,4 @@
-// title: Deterministic lifetimes with weak[T]
+// title: Deterministic lifetimes with Weak[T]
 
 struct Sensor {
   reading: i32,
@@ -7,8 +7,8 @@ struct Sensor {
 // A weak reference observes without keeping alive. The upgrade answers an
 // Option, so the unwrap is `if let`: the alive path binds and produces the
 // reading, the else produces the dead-observer value.
-fn read(observer: weak[Sensor]) -> i32 {
-  if let Some(sensor) = weak_upgrade(observer) {
+fn read(observer: Weak[Sensor]) -> i32 {
+  if let Some(sensor) = observer.upgrade() {
     sensor.reading
   } else {
     -1
@@ -17,7 +17,7 @@ fn read(observer: weak[Sensor]) -> i32 {
 
 fn main() -> i32 {
   let mut sensor = Sensor { reading: 21 };
-  let observer = weak_new(sensor);
+  let observer = Weak.new(sensor);
   let before = read(observer);
 
   // The first Sensor dies with its last strong reference.

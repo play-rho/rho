@@ -64,14 +64,16 @@ fn main() -> Result[i32, AppErr] {
   let mut rows: Array[Record] = Array.new();
   let mut r = 1;
   while r < count {
-    let text = string.from_bytes(csv.fieldBytes(src, plan, r, 2)).unwrapOr("?");
+    let text = string.fromBytes(csv.fieldBytes(src, plan, r, 2)).unwrapOr("?");
+    let f = parse.parseF64(text)?;
+    let text = string.fromBytes(csv.fieldBytes(src, plan, r, 2)).unwrapOr("?");
     let f = parse.parseF64(text)?;
     let row = Record {
       time: csv.fieldBytes(src, plan, r, 0),
       station: csv.fieldBytes(src, plan, r, 1),
       temp_c: ((f - 32.0) * 5.0 / 9.0 * 10.0 + 0.5) as i32 as f64 / 10.0,
     };
-    if let Some(name) = string.from_bytes(row.station) {
+    if let Some(name) = string.fromBytes(row.station) {
       stations.add(name);
     }
     rows.push(row);

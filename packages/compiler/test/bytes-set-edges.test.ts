@@ -78,7 +78,7 @@ describe("bytes write: the wrap law at the byte edge", () => {
   it("the plain sugar form stores the low eight bits: 256, 300 and -1", async () => {
     await runMain(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(0);
         b[0] = 256;
         let at256 = b[0];
@@ -94,7 +94,7 @@ describe("bytes write: the wrap law at the byte edge", () => {
   it("a compound add wraps: 255 + 1 lands on 0, 200 + 100 on 44", async () => {
     await runMain(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(255);
         b[0] += 1;
         let at = b[0];
@@ -109,7 +109,7 @@ describe("bytes write: the wrap law at the byte edge", () => {
   it("a compound subtract wraps from below: 0 - 1 is 255", async () => {
     await runMain(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(0);
         b[0] -= 1;
         return b[0];
@@ -122,7 +122,7 @@ describe("bytes write: the wrap law at the byte edge", () => {
     // mul: 6*5=30; div: 7/2=3; shl: 200<<1=400 -> low byte 144; shr: 200>>1=100.
     await runMain(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(6);   b[0] *= 5;
         b.push(7);   b[1] /= 2;
         b.push(200); b[2] <<= 1;
@@ -138,7 +138,7 @@ describe("bytes write: the wrap law at the byte edge", () => {
     // xor: 15 ^ 3 = 12.
     await runMain(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(255); b[0] &= 0x1FF;
         b.push(1);   b[1] |= 0x100;
         b.push(15);  b[2] ^= 3;
@@ -151,11 +151,11 @@ describe("bytes write: the wrap law at the byte edge", () => {
   it("the free function and the method keep the same wrap law", async () => {
     await runMain(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(0);
         b.set(0, 257);
         let viaMethod = b[0];
-        bytes_set(b, 0, 256);
+        b.set( 0, 256);
         return viaMethod * 100 + b[0];
       }`,
       1 * 100 + 0,
@@ -169,7 +169,7 @@ describe("bytes write: the wrap law at the byte edge", () => {
     // pinned by indexing.test.ts — only the compound operator is stricter.)
     const result = check(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(200);
         let v: byte = 100;
         b[0] += v;
@@ -188,7 +188,7 @@ describe("bytes write: compound traps and sites", () => {
   it("a compound write past the end traps with kind 1 on the read half", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(1);
         b[1] += 2;
         return b[0];
@@ -202,7 +202,7 @@ describe("bytes write: compound traps and sites", () => {
 
   it("the compound trap's offset names the whole b[i] site", async () => {
     const source = `fn main() -> i32 {
-  let mut b = bytes_new();
+  let mut b = Bytes.new();
   b.push(1);
   b[4] += 2;
   b[0]
@@ -217,7 +217,7 @@ describe("bytes write: compound traps and sites", () => {
     // The index fails before any wrap arithmetic matters.
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(255);
         let i = 0 - 1;
         b[i] += 1;
@@ -236,10 +236,10 @@ describe("bytes write: index and value expressions evaluate once", () => {
     // element. A second evaluation would land on element 0.
     await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(0);
         a.push(1);
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(0);
         b.push(0);
         b[a.pop()] = 7;
@@ -254,10 +254,10 @@ describe("bytes write: index and value expressions evaluate once", () => {
     // the popped array keeps one element.
     await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(0);
         a.push(1);
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(10);
         b.push(10);
         b[a.pop()] += 1;
@@ -270,9 +270,9 @@ describe("bytes write: index and value expressions evaluate once", () => {
   it("a side-effecting value expression in a plain write runs once", async () => {
     await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(5);
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(0);
         b[0] = a.pop() * 2;
         return b[0] * 10 + a.len();
@@ -284,9 +284,9 @@ describe("bytes write: index and value expressions evaluate once", () => {
   it("a side-effecting value expression in a compound write runs once", async () => {
     await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(5);
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(10);
         b[0] += a.pop();
         return b[0] * 10 + a.len();
@@ -301,10 +301,10 @@ describe("bytes write: index and value expressions evaluate once", () => {
     // array is empty.
     await runMain(
       `fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(2);
         a.push(1);
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(10);
         b.push(10);
         b[a.pop()] += a.pop();

@@ -68,6 +68,24 @@ async function runWithStdin(
   return value;
 }
 
+/** The std-rooted compile the bare primitive contracts run through. */
+function rejectInStd(source: string, messagePart: string): void {
+  const result = check(source, {
+    path: "/toolchain/std/unit.rho",
+    scopes: [
+      {
+        dir: "/toolchain",
+        dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+      },
+    ],
+  });
+  assert.equal(result.ok, false, "expected the program to be rejected");
+  assert.ok(
+    result.diagnostics.some((d) => d.message.includes(messagePart)),
+    JSON.stringify(result.diagnostics),
+  );
+}
+
 function reject(source: string, messagePart: string): void {
   const result = check(source);
   assert.equal(result.ok, false, "expected the program to be rejected");
@@ -288,7 +306,7 @@ describe("strings: chars()", () => {
     await runMain(
       `
       fn main() -> i32 {
-        return str_chars("hé").len();
+        return "hé".chars().len();
       }
     `,
       2,
@@ -369,7 +387,7 @@ describe("strings: charAt()", () => {
     await runMain(
       `
       fn main() -> i32 {
-        match str_char_at("é", 0) {
+        match "é".charAt( 0) {
           Some(c) => {
             return c as i32;
           }
@@ -429,7 +447,7 @@ describe("strings: charsCount()", () => {
   });
 
   it("has a free-function form", async () => {
-    await runMain(`fn main() -> i32 { return str_chars_count("😀a"); }`, 2);
+    await runMain(`fn main() -> i32 { return "😀a".charsCount(); }`, 2);
   });
 });
 
@@ -452,9 +470,11 @@ describe("strings: type checking", () => {
   });
 
   it("rejects str_chars on a non-string", () => {
-    reject(
+    // The bare primitive's argument contract, under the std-rooted compile;
+    // the surface voice for `a.chars()` on an Array is the no-method error.
+    rejectInStd(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let a: Array[i32] = Array.new();
         return str_chars(a).len();
       }`,
       "str_chars argument",
@@ -576,12 +596,12 @@ describe("strings: string <-> bytes conversions", () => {
   // The strict law: None unless the buffer is well-formed RFC 3629 UTF-8 —
   // no overlong forms, no surrogate halves, nothing above U+10FFFF, no
   // truncated sequence at the end. The empty buffer is Some("").
-  it("string.from_bytes accepts ASCII, all multibyte widths and the empty buffer", async () => {
+  it("string.fromBytes accepts ASCII, all multibyte widths and the empty buffer", async () => {
     await runMain(
       `
       fn main() -> i32 {
-        let mut a = bytes_new();
-        match string.from_bytes(a) {
+        let mut a = Bytes.new();
+        match string.fromBytes(a) {
           Some(s) => {
             if s != "" || s.len() != 0 {
               return 1;
@@ -591,10 +611,10 @@ describe("strings: string <-> bytes conversions", () => {
             return 2;
           }
         }
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(72);
         b.push(105);
-        match string.from_bytes(b) {
+        match string.fromBytes(b) {
           Some(s) => {
             if s != "Hi" {
               return 3;
@@ -604,7 +624,7 @@ describe("strings: string <-> bytes conversions", () => {
             return 4;
           }
         }
-        let mut c = bytes_new();
+        let mut c = Bytes.new();
         c.push(0xc3);
         c.push(0xa9);
         c.push(0xe2);
@@ -614,7 +634,7 @@ describe("strings: string <-> bytes conversions", () => {
         c.push(0x9f);
         c.push(0x98);
         c.push(0x80);
-        match string.from_bytes(c) {
+        match string.fromBytes(c) {
           Some(s) => {
             if s != "é€😀" {
               return 5;
@@ -630,11 +650,11 @@ describe("strings: string <-> bytes conversions", () => {
     );
   });
 
-  it("string.from_bytes rejects overlong forms, surrogates, out-of-range and truncation", async () => {
+  it("string.fromBytes rejects overlong forms, surrogates, out-of-range and truncation", async () => {
     await runMain(
       `
       fn check(b: Bytes) -> i32 {
-        match string.from_bytes(b) {
+        match string.fromBytes(b) {
           Some(_) => {
             return 0;
           }
@@ -644,31 +664,31 @@ describe("strings: string <-> bytes conversions", () => {
         }
       }
       fn one(v: i32) -> Bytes {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(v);
         return b;
       }
       fn main() -> i32 {
-        let mut overlong2 = bytes_new();
+        let mut overlong2 = Bytes.new();
         overlong2.push(0xc0);
         overlong2.push(0xaf);
-        let mut overlong3 = bytes_new();
+        let mut overlong3 = Bytes.new();
         overlong3.push(0xe0);
         overlong3.push(0x80);
         overlong3.push(0x80);
-        let mut surrogate = bytes_new();
+        let mut surrogate = Bytes.new();
         surrogate.push(0xed);
         surrogate.push(0xa0);
         surrogate.push(0x80);
-        let mut above = bytes_new();
+        let mut above = Bytes.new();
         above.push(0xf4);
         above.push(0x90);
         above.push(0x80);
         above.push(0x80);
-        let mut truncated = bytes_new();
+        let mut truncated = Bytes.new();
         truncated.push(0xe2);
         truncated.push(0x82);
-        let mut bare = bytes_new();
+        let mut bare = Bytes.new();
         bare.push(0x80);
         let n = check(one(0xc1)) + check(one(0xf5)) + check(one(0x80)) + check(one(0xff));
         return n * 10 + check(overlong2) * 1000 + check(overlong3) * 100 + check(surrogate) + check(above) * 10000 + check(truncated);
@@ -682,42 +702,42 @@ describe("strings: string <-> bytes conversions", () => {
   // (C0 80 -> two), a byte that breaks a pending sequence reprocesses as a
   // fresh lead (ED A0 80 -> three), and a truncated-but-well-formed prefix
   // at the end is one replacement for the whole pending sequence.
-  it("string.from_bytes_lossy replaces per the maximal-subsequence rule", async () => {
+  it("string.fromBytesLossy replaces per the maximal-subsequence rule", async () => {
     await runMain(
       `
       fn lossyLen(b: Bytes) -> i32 {
-        return string.from_bytes_lossy(b).len();
+        return string.fromBytesLossy(b).len();
       }
       fn main() -> i32 {
-        let mut c080 = bytes_new();
+        let mut c080 = Bytes.new();
         c080.push(0xc0);
         c080.push(0x80);
-        let mut eda080 = bytes_new();
+        let mut eda080 = Bytes.new();
         eda080.push(0xed);
         eda080.push(0xa0);
         eda080.push(0x80);
-        let mut truncated = bytes_new();
+        let mut truncated = Bytes.new();
         truncated.push(0xf0);
         truncated.push(0x9f);
         truncated.push(0x98);
-        let mut mixed = bytes_new();
+        let mut mixed = Bytes.new();
         mixed.push(97);
         mixed.push(0xc0);
         mixed.push(0x80);
         mixed.push(98);
-        let clean = lossyLen(mixed) * 100 + string.from_bytes_lossy(bytes_new()).len();
+        let clean = lossyLen(mixed) * 100 + string.fromBytesLossy(Bytes.new()).len();
         return lossyLen(c080) * 1000 + lossyLen(eda080) * 100 + lossyLen(truncated) * 10 + clean;
       }`,
       7730,
     );
   });
 
-  it("string.from_bytes_lossy passes well-formed text through byte-for-byte", async () => {
+  it("string.fromBytesLossy passes well-formed text through byte-for-byte", async () => {
     await runMain(
       `
       fn main() -> i32 {
         let s = "héllo 😀";
-        let t = string.from_bytes_lossy(s.intoBytes());
+        let t = string.fromBytesLossy(s.intoBytes());
         if t != s {
           return 1;
         }
@@ -728,7 +748,7 @@ describe("strings: string <-> bytes conversions", () => {
   });
 
   // intoBytes: the string's bytes move into a fresh Bytes of the exact
-  // length, the string is consumed, and from_bytes accepts them back.
+  // length, the string is consumed, and fromBytes accepts them back.
   it("intoBytes moves the bytes and from_bytes round-trips them", async () => {
     await runMain(
       `
@@ -741,7 +761,7 @@ describe("strings: string <-> bytes conversions", () => {
         if b.get(1) != 0xc3 {
           return 2;
         }
-        match string.from_bytes(b) {
+        match string.fromBytes(b) {
           Some(t) => {
             if t != "héllo 😀" {
               return 3;
@@ -806,7 +826,7 @@ describe("strings: string <-> bytes conversions", () => {
     );
     reject(
       `fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(65);
         return string.intoBytes(b).len();
       }`,
@@ -814,11 +834,11 @@ describe("strings: string <-> bytes conversions", () => {
     );
   });
 
-  it("rejects string.from_bytes on a string argument and from_bytes with wrong arity", () => {
+  it("rejects string.fromBytes on a string argument and fromBytes with wrong arity", () => {
     reject(
       `fn main() -> i32 {
         let s = "x";
-        match string.from_bytes(s) {
+        match string.fromBytes(s) {
           Some(_) => {
             return 1;
           }
@@ -827,11 +847,11 @@ describe("strings: string <-> bytes conversions", () => {
           }
         }
       }`,
-      "string.from_bytes bytes",
+      "string.fromBytes bytes",
     );
     reject(
       `fn main() -> i32 {
-        match string.from_bytes() {
+        match string.fromBytes() {
           Some(_) => {
             return 1;
           }
@@ -840,7 +860,7 @@ describe("strings: string <-> bytes conversions", () => {
           }
         }
       }`,
-      "string.from_bytes expects 1 argument",
+      "string.fromBytes expects 1 argument",
     );
     reject(
       `fn main() -> i32 {
@@ -857,16 +877,16 @@ describe("collections: Bytes as map keys and set elements", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let mut m: Map[Bytes, i32] = map_new();
-        let mut k1 = bytes_new();
+        let mut m: Map[Bytes, i32] = Map.new();
+        let mut k1 = Bytes.new();
         k1.push(104);
         k1.push(105);
-        let mut k2 = bytes_new();
+        let mut k2 = Bytes.new();
         k2.push(104);
         k2.push(105);
         m.set(k1, 1);
         m.set(k2, 2);
-        let mut probe = bytes_new();
+        let mut probe = Bytes.new();
         probe.push(104);
         probe.push(105);
         match m.get(probe) {
@@ -887,11 +907,11 @@ describe("collections: Bytes as map keys and set elements", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let mut m: Map[Bytes, i32] = map_new();
-        let mut k = bytes_new();
+        let mut m: Map[Bytes, i32] = Map.new();
+        let mut k = Bytes.new();
         k.push(1);
         m.set(k, 7);
-        let mut other = bytes_new();
+        let mut other = Bytes.new();
         other.push(2);
         match m.get(other) {
           Some(_) => {
@@ -911,12 +931,12 @@ describe("collections: Bytes as map keys and set elements", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let mut s: Set[Bytes] = set_new();
-        let mut a = bytes_new();
+        let mut s: Set[Bytes] = Set.new();
+        let mut a = Bytes.new();
         a.push(9);
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(9);
-        let mut c = bytes_new();
+        let mut c = Bytes.new();
         c.push(10);
         s.add(a);
         s.add(b);
@@ -932,12 +952,12 @@ describe("collections: Bytes as map keys and set elements", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let mut m: Map[Bytes, i32] = map_new();
-        let mut k = bytes_new();
+        let mut m: Map[Bytes, i32] = Map.new();
+        let mut k = Bytes.new();
         k.push(5);
         k.push(6);
         m.set(k, 3);
-        let mut probe = bytes_new();
+        let mut probe = Bytes.new();
         probe.push(5);
         probe.push(6);
         let removed = m.remove(probe);
@@ -956,8 +976,8 @@ describe("collections: Bytes as map keys and set elements", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let mut m: Map[Bytes, i32] = map_new();
-        let mut k = bytes_new();
+        let mut m: Map[Bytes, i32] = Map.new();
+        let mut k = Bytes.new();
         k.push(1);
         m.set(k, 5);
         let mut n = 0;

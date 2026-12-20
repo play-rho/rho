@@ -96,8 +96,8 @@ describe("structural keys: the key-type law", () => {
       "'P' cannot be hashed",
     );
     refuse(
-      "struct N { w: weak[N] }\nfn main() -> i32 { let m: Map[N, i32] = Map.new(); return 0; }",
-      "'weak[N]' cannot be hashed — a weak reference can die while the entry lives",
+      "struct N { w: Weak[N] }\nfn main() -> i32 { let m: Map[N, i32] = Map.new(); return 0; }",
+      "'Weak[N]' cannot be hashed — a weak reference can die while the entry lives",
     );
     refuse(
       "fn main() -> i32 { let m: Map[Slice[i32], i32] = Map.new(); return 0; }",

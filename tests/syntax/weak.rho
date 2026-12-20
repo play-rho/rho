@@ -6,23 +6,23 @@ struct Sensor {
   reading: i32,
 }
 
-fn read(observer: weak[Sensor]) -> i32 {
-  if let Some(sensor) = weak_upgrade(observer) {
+fn read(observer: Weak[Sensor]) -> i32 {
+  if let Some(sensor) = observer.upgrade() {
     sensor.reading
   } else {
     -1
   }
 }
 
-fn stillAlive(observer: weak[Sensor]) -> bool {
-  weak_upgrade(observer).isSome()
+fn stillAlive(observer: Weak[Sensor]) -> bool {
+  observer.upgrade().isSome()
 }
 
 fn main() -> i32 {
   let s = test.suiteNew();
 
   let mut sensor = Sensor { reading: 21 };
-  let observer = weak_new(sensor);
+  let observer = Weak.new(sensor);
   let s = test.eqI32(s, "an upgrade answers the live object", 21, read(observer));
 
   let s = test.eqBool(

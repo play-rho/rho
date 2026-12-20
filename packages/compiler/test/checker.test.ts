@@ -222,7 +222,7 @@ describe("type checker", () => {
 
     const arrayStr = `
       fn main() -> i32 {
-        let words: Array[string] = array_new();
+        let words: Array[string] = Array.new();
         let mut total = 0;
         for w in words {
           total += w.len();
@@ -485,7 +485,7 @@ describe("cast checking (`as`)", () => {
     expectCastError("fn main() -> i32 { let c = 'a'; let b = c as i64; 0 }", "cannot cast 'char' to 'i64'");
     expectCastError("fn main() -> i32 { let c = 'a'; let f = c as f32; 0 }", "cannot cast 'char' to 'f32': cast to i32 first");
     expectCastError(
-      "fn main() -> i32 { let a: Array[i32] = array_new(); let n = a as i32; 0 }",
+      "fn main() -> i32 { let a: Array[i32] = Array.new(); let n = a as i32; 0 }",
       "cannot cast 'Array[i32]' to 'i32': casts are only defined between numeric types and char/byte",
     );
   });
@@ -624,7 +624,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
     // lib.rho declares array_new under `lib.array_new`; the root's bare
     // call consults only the root's own names, so the builtin answers.
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 {\n  let mut a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
+      'import "lib.rho";\nfn main() -> i32 {\n  let mut a = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
       { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
@@ -646,7 +646,9 @@ describe("a user declaration shadows the builtin of the same name", () => {
     // Impl methods register under mangled names, so the bare call keeps
     // reaching the builtin while the receiver-shaped call hits the trait.
     // The bare constructor spelling warns (W0202) — the deprecation lint
-    // fires on the real builtin dispatch, which is the point here.
+    // fires on the real builtin dispatch, which is the point here; the
+    // std-rooted compile is where the std-only law lets that dispatch
+    // happen.
     const res = check(`
       trait Op {
         fn array_new(self) -> i32;
@@ -657,10 +659,19 @@ describe("a user declaration shadows the builtin of the same name", () => {
       }
       fn main() -> i32 {
         let u = Unit { n: 7 };
-        let a = array_new();
+        let mut a = array_new();
+        array_push(a, 1);
         return u.array_new() + a.len();
       }
-    `);
+    `, {
+      path: "/toolchain/std/unit.rho",
+      scopes: [
+        {
+          dir: "/toolchain",
+          dependencies: [{ name: "std", root: "/toolchain/std" }],
+        },
+      ],
+    });
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
     const warns = res.diagnostics.filter((d) => d.code === "W0202");
     assert.equal(warns.length, 1, JSON.stringify(res.diagnostics));
@@ -669,15 +680,24 @@ describe("a user declaration shadows the builtin of the same name", () => {
 
   it("a parameter named like a builtin does not break builtin dispatch elsewhere", () => {
     // A parameter named `array_new` lives in probe's scope only, so main's
-    // bare call still dispatches to the builtin — and still warns W0202.
+    // bare call still dispatches to the builtin — and still warns W0202
+    // (the std-rooted compile is where the dispatch resolves).
     const res = check(`
       fn probe(array_new: i32) -> i32 { return array_new; }
       fn main() -> i32 {
         let mut a = array_new();
-        a.push(probe(5));
+        array_push(a, probe(5));
         return a[0] + probe(3);
       }
-    `);
+    `, {
+      path: "/toolchain/std/unit.rho",
+      scopes: [
+        {
+          dir: "/toolchain",
+          dependencies: [{ name: "std", root: "/toolchain/std" }],
+        },
+      ],
+    });
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
     const warns = res.diagnostics.filter((d) => d.code === "W0202");
     assert.equal(warns.length, 1, JSON.stringify(res.diagnostics));
@@ -685,7 +705,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
   });
 
   it("a same-name user declaration in one file does not shadow the qualified string builtins", () => {
-    // `string.from_bytes` shadows through its full path only: a bare
+    // The qualified builtin shadows through its full path only: a bare
     // `fn str_from_bytes` in the checking module leaves it alone.
     const res = check(`
       fn str_from_bytes(b: Bytes) -> i32 { return b.len(); }
@@ -693,7 +713,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
         let mut raw = Bytes.new();
         raw.push(104);
         raw.push(105);
-        let decoded = match string.from_bytes(raw) {
+        let decoded = match string.fromBytes(raw) {
           Some(s) => s.len(),
           None => 0,
         };
@@ -746,9 +766,9 @@ describe("operator/type mismatch matrix", () => {
     // The binary form and the compound form ask the same question and get
     // the same answer; a non-Bytes right operand names the mismatch too.
     for (const [expr, msg] of [
-      ["let a = Bytes.new();\nlet b = Bytes.new();\na + b", "cannot concatenate two 'Bytes' values with '+'; append into one buffer with std/bytesio's extendFrom instead"],
+      ["let mut a = Bytes.new();\nlet b = Bytes.new();\na + b", "cannot concatenate two 'Bytes' values with '+'; append into one buffer with std/bytesio's extendFrom instead"],
       ["let mut a = Bytes.new();\nlet b = Bytes.new();\na += b", "cannot concatenate two 'Bytes' values with '+'; append into one buffer with std/bytesio's extendFrom instead"],
-      ["let a = Bytes.new();\na + 1", "cannot use '+' on 'Bytes' and 'i32'; extend a buffer with std/bytesio's extendFrom, append one byte with push"],
+      ["let mut a = Bytes.new();\na + 1", "cannot use '+' on 'Bytes' and 'i32'; extend a buffer with std/bytesio's extendFrom, append one byte with push"],
     ] as const) {
       const res = probe(expr);
       assert.equal(res.ok, false, expr);
@@ -810,7 +830,7 @@ describe("operator/type mismatch matrix", () => {
     `;
     for (const expr of [
       "let s = S { x: 1 }; let t = S { x: 1 }; let _q = s == t",
-      "let m: Map[i32, i32] = map_new(); let n: Map[i32, i32] = map_new(); let _q = m == n",
+      "let m: Map[i32, i32] = Map.new(); let n: Map[i32, i32] = Map.new(); let _q = m == n",
       "let o = Some(1); let _q = o == None",
     ]) {
       const res = check(src(expr));
@@ -939,7 +959,7 @@ describe("fn main signature law", () => {
     'fn main() -> string { "s" }',
     "fn main() -> f64 { 1.0 }",
     "fn main() -> char { 'a' }",
-    "fn main() -> Array[i32] { array_new() }",
+    "fn main() -> Array[i32] { Array.new() }",
     "fn main(x: i32) -> i32 { x }",
   ];
   for (const src of ok) {
@@ -1081,7 +1101,23 @@ function expectCheckerError(source: string, message: string, code = "E0200"): vo
 }
 
 describe("checker: builtin call signatures are pinned", () => {
-  // [builtin, argCount, expectedArgs, receiverTypeName, receiverSnippet]
+  // The runtime primitives' own arity contract, checked where the std-only
+  // law lets them resolve: the block compiles each probe against a
+  // std-rooted path, the one place the snake_case spellings resolve. The
+  // user surface's arity laws are pinned separately over the camelCase
+  // spellings (Array.new's overload family in collection-literals.test.ts,
+  // the Weak surface in primitive-surface.test.ts).
+  const stdCompile = (source: string) =>
+    check(source, {
+      path: "/toolchain/std/unit.rho",
+      scopes: [
+        {
+          dir: "/toolchain",
+          dependencies: [{ name: "std", root: "/toolchain/std", builtin: true }],
+        },
+      ],
+    });
+  // [builtin, argCount, snippet]
   const argCounts: [string, number, string][] = [
     ["array_new", 0, "array_new(1);"],
     ["array_push", 2, "array_push(a);"],
@@ -1115,17 +1151,20 @@ describe("checker: builtin call signatures are pinned", () => {
     const argWord = arity === 1 ? "argument" : "arguments";
     const found = arity === 0 ? 1 : arity - 1;
     const decl =
-      name.startsWith("array") ? "let a = array_new();"
-        : name.startsWith("bytes") ? "let b = bytes_new();"
-          : name.startsWith("map") ? "let m = map_new();"
-            : name.startsWith("set") ? "let s = set_new();"
+      name.startsWith("array") ? "let mut a = Array.new();"
+        : name.startsWith("bytes") ? "let mut b = Bytes.new();"
+          : name.startsWith("map") ? "let mut m = Map.new();"
+            : name.startsWith("set") ? "let mut s = Set.new();"
               : "";
     it(`${name} reports its signature when called with the wrong number of arguments`, () => {
-      expectCheckerError(
-        `fn main() {\n${decl}${snippet}\n}`,
-        `${name} expects ${arity} ${argWord}, found ${found}`,
-        "E0205",
+      const result = stdCompile(`fn main() {\n${decl}${snippet}\n}`);
+      const message = `${name} expects ${arity} ${argWord}, found ${found}`;
+      const hit = result.diagnostics.find((d) => d.message === message);
+      assert.ok(
+        hit !== undefined,
+        `expected '${message}' in: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
       );
+      assert.equal(hit.code, "E0205", `unexpected code for '${message}'`);
     });
   }
 
@@ -1149,7 +1188,14 @@ describe("checker: builtin call signatures are pinned", () => {
   ];
   for (const [name, snippet, shape] of receivers) {
     it(`${name} reports the receiver type it needs`, () => {
-      expectCheckerError(`fn main() {\n${snippet}\n}`, `${name} expects ${shape}, found 'i32'`, "E0205");
+      const result = stdCompile(`fn main() {\n${snippet}\n}`);
+      const message = `${name} expects ${shape}, found 'i32'`;
+      const hit = result.diagnostics.find((d) => d.message === message);
+      assert.ok(
+        hit !== undefined,
+        `expected '${message}' in: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
+      );
+      assert.equal(hit.code, "E0205", `unexpected code for '${message}'`);
     });
   }
 
@@ -1157,9 +1203,10 @@ describe("checker: builtin call signatures are pinned", () => {
     expectCheckerError("fn main() {\nprintln(1, 2);\n}", "println takes at most 1 argument, found 2", "E0205");
   });
 
-  it("weak_new and weak_upgrade require heap values and weak values", () => {
-    expectCheckerError("fn main() {\nlet w = weak_new(5);\n}", "weak_new requires a heap-allocated value, found 'i32'", "E0205");
-    expectCheckerError("fn main() {\nlet w = weak_upgrade(5);\n}", "weak_upgrade requires a weak[T] value, found 'i32'", "E0205");
+  it("Weak.new requires a heap value; upgrade names its receiver type", () => {
+    expectCheckerError("fn main() {\nlet w = Weak.new(5);\n}", "Weak.new requires a heap-allocated value, found 'i32'", "E0205");
+    expectCheckerError("fn main() {\nlet w = Weak.new(5, 6);\n}", "Weak.new expects 1 argument, found 2", "E0205");
+    expectCheckerError("fn main() {\nlet x = 5.upgrade();\n}", "type 'i32' has no method 'upgrade'", "E0206");
   });
 });
 
@@ -1186,12 +1233,12 @@ describe("checker: type-constructor arity messages are pinned", () => {
       "type 'Set' expects 1 type argument(s), found 2", "E0207",
     );
     expectCheckerError(
-      "fn f(a: weak[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'weak' expects 1 type argument(s), found 2", "E0207",
+      "fn f(a: Weak[i32, i32]) -> i32 { 0 } fn main() {}",
+      "type 'Weak' expects 1 type argument(s), found 2", "E0207",
     );
     expectCheckerError(
-      "fn f(a: weak[i32]) -> i32 { 0 } fn main() {}",
-      "weak[T] requires a heap-allocated type, found 'i32'", "E0207",
+      "fn f(a: Weak[i32]) -> i32 { 0 } fn main() {}",
+      "Weak[T] requires a heap-allocated type, found 'i32'", "E0207",
     );
   });
 
@@ -1310,8 +1357,8 @@ describe("checker: expression diagnostics are pinned", () => {
 
   it("a builtin generic inside a generic declaration names its arity", () => {
     expectCheckerError(
-      "fn f[T](x: weak[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'weak' expects 1 type argument(s), found 2", "E0207",
+      "fn f[T](x: Weak[i32, i32]) -> i32 { 0 } fn main() {}",
+      "type 'Weak' expects 1 type argument(s), found 2", "E0207",
     );
   });
 
@@ -1378,14 +1425,14 @@ describe("checker: expression diagnostics are pinned", () => {
       "method 'S.set' expects 1 argument(s), found 2", "E0206",
     );
     expectCheckerError(
-      "fn main() {\nlet a = array_new();\nlet f = a.len;\n}",
+      "fn main() {\nlet a = Array.new();\nlet f = a.len;\n}",
       "method values are not supported for built-in methods: 'len' must be called, not referenced; wrap it in a closure if you need a function value", "E0206",
     );
   });
 
   it("generic inference failures carry the argument position", () => {
     expectCheckerError(
-      "fn first[T](xs: Array[T]) -> T { array_get(xs, 0) } fn main() { let x = first(5); }",
+      "fn first[T](xs: Array[T]) -> T { xs.get( 0) } fn main() { let x = first(5); }",
       "argument 1 of 'first': expected 'Array[...]', found 'i32'", "E0207",
     );
     expectCheckerError(
@@ -1645,20 +1692,20 @@ describe("checker: generic argument inference from container shapes", () => {
   it("binds T from Set, Map and weak arguments structurally", async () => {
     await runInfer(
       `
-      fn setLen[S](s: Set[S]) -> i32 { return set_len(s); }
-      fn mapLen[K, V](m: Map[K, V]) -> i32 { return map_len(m); }
-      fn peekLen[T](w: weak[T]) -> i32 {
-        let o = weak_upgrade(w);
+      fn setLen[S](s: Set[S]) -> i32 { return s.len(); }
+      fn mapLen[K, V](m: Map[K, V]) -> i32 { return m.len(); }
+      fn peekLen[T](w: Weak[T]) -> i32 {
+        let o = w.upgrade();
         return match o { Some(s) => s.len(), None => 0 };
       }
       fn main() -> i32 {
-        let st: Set[string] = set_new();
-        set_add(st, "a");
-        set_add(st, "b");
-        let m: Map[string, i32] = map_new();
-        map_set(m, "k", 5);
+        let mut st: Set[string] = Set.new();
+        st.add( "a");
+        st.add( "b");
+        let mut m: Map[string, i32] = Map.new();
+        m.set( "k", 5);
         let s = "held";
-        let w = weak_new(s);
+        let w = Weak.new(s);
         return setLen(st) + mapLen(m) + peekLen(w);
       }
       `,

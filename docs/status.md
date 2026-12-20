@@ -314,9 +314,17 @@ registry disagree, so the page cannot drift from the probes.
 - `tco/count-1e6`
 - `tco/match-heap-param`
 
+## keys
+
+- `keys/value-struct-key-runs`
+- `keys/struct-key-law`
+- `keys/tuple-enum-option-keys`
+- `keys/bytes-member-deep-copy`
+- `keys/value-struct-key`
+- `keys/composite-literals`
+
 ## legacy
 
-- `legacy/map-key-reject`
 - `legacy/import-reject`
 
 ## lex
@@ -359,7 +367,6 @@ registry disagree, so the page cannot drift from the probes.
 ## lint
 
 - `lint/enum-spine-silent`
-- `lint/deprecated-bare-warns`
 - `lint/missing-doc-warns`
 - `lint/manual-index-loop-warns`
 
@@ -860,7 +867,7 @@ registry disagree, so the page cannot drift from the probes.
 
 - `sugar/map-new-inferred`
 - `sugar/all-four-zero-arg`
-- `sugar/rename-byte-identical`
+- `sugar/constructor-surface-run`
 - `sugar/set-literal-eq-add-chain`
 - `sugar/generic-result-closure`
 - `sugar/generic-result-warning-closure`
@@ -874,6 +881,14 @@ registry disagree, so the page cannot drift from the probes.
 - `array/new-fill-struct-reject`
 - `array/new-negative-count-record`
 - `array/new-fill-count-zero-and-clamp`
+
+## primitives
+
+- `primitives/bare-weak-refuse`
+- `primitives/bare-array-refuse`
+- `primitives/qualified-snake-refuse`
+- `primitives/weak-type-refuse`
+- `primitives/camelcase-surface-run`
 
 ## mem
 
@@ -1083,14 +1098,6 @@ registry disagree, so the page cannot drift from the probes.
 - `linalg/inverse-identity-bits`
 - `linalg/quat-sandwich-exact`
 - `linalg/ray-hit-table`
-
-## keys
-
-- `keys/struct-key-law`
-- `keys/tuple-enum-option-keys`
-- `keys/bytes-member-deep-copy`
-- `keys/value-struct-key`
-- `keys/composite-literals`
 
 ## lru
 

@@ -121,7 +121,7 @@ fn main() -> i32 {
                                   return 1;
                                 },
                                 Result.Ok(pad) => {
-                                  println("seq=${seq} flags=${flags} label=${string.from_bytes(label).unwrapOr("?")} mv=${mv} us=${us} pad=${pad.len()}");
+                                  println("seq=${seq} flags=${flags} label=${string.fromBytes(label).unwrapOr("?")} mv=${mv} us=${us} pad=${pad.len()}");
                                   println(
                                     "payload=${payload.len()} wire=${wire.len()} at=${r.position()}",
                                   );

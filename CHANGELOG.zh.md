@@ -68,6 +68,23 @@
   （spec 关键字继续钉住每个构造），网站测试的安全哨兵只钉 spec 页，
   路线图阶段 11 一行与循环诊断的原因文案指向新家（`docs/errors.md`
   已重新生成）。
+- **内建原语仅限 std 使用；对外表面一律驼峰**——蛇形命名的运行时原语
+  （`array_new`、`str_from_bytes`、`weak_new`、`f64_from_bits` 及其同族）
+  现在只在项目加载器按 `std` 依赖解析出的文件内可解析；在其它任何地方
+  该名字都按未定义拒绝（E0205），并在消息里给出驼峰拼法，因为每个原语
+  都有用户表面的孪生形式。在隐藏它们之前，缺失的驼峰孪生先行落地：
+  `Weak.new(v)`、`w.upgrade()`（`Weak[T]` 的方法表面）、`f64.fromBits(b)`、
+  `f32.fromBits(b)`、`string.fromBytes(b)` 与 `string.fromBytesLossy(b)`
+  加入了既有的静态形式与构造糖；`Weak[T]` 成为弱引用类型的唯一拼法
+  （小写的 `weak[T]` 形式以点名 `Weak[T]` 的针对性错误拒绝）；
+  `rho doc --builtins` 的 Functions 一节恰好只列出 `print`、`println`、
+  `eprint`、`eprintln`、`readLine`、`assert`、`debug_assert` 与
+  `unreachable`——原语移入独立的运行时注册表，记录在新建的
+  spec/internals/primitives.md。命名法则写入 spec/style.md（用户可见的
+  名字是驼峰或大驼峰；蛇形命名属于运行时原语，永不对用户可见），
+  代码树中用户代码的原始调用点已迁移到新表面（examples、tests/syntax、
+  lab kernels、claimcheck 注册表的探针——新增仅限 std 的拒绝钉与一次
+  驼峰表面的端到端运行），std 自身的调用也移到了表面拼法上。
 - **trait impl 现在恰好只携带 trait 的要求——多余的方法在 impl 处被
   拒绝（E0222），它曾让检查器崩溃的泛型 impl 崩溃也随之消失**——
   `impl Trait for Type`（以及泛型模板 `impl Trait for Type[T]`）声明

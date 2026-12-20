@@ -17,7 +17,7 @@ fn bytes() -> i32 {
 }
 
 fn fnv_checksum(n_bytes: i32) -> i64 {
-  let mut buf: Bytes = bytes_new();
+  let mut buf: Bytes = Bytes.new();
   let mut state: i32 = 123456790;
   let mut i = 0;
   while i < n_bytes {

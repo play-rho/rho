@@ -90,7 +90,7 @@ describe("createLanguageService completions", () => {
       assert.ok(ranks[i]! >= ranks[i - 1]!, `rank dips at ${i}: ${ranks.join(",")}`);
     }
     // The member list a `.` answers for has one receiver and no tiers.
-    const dotItems = service.completions("fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.\n}\n", 3, 5);
+    const dotItems = service.completions("fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.\n}\n", 3, 5);
     assert.ok(dotItems.length > 0);
     assert.ok(dotItems.every((item) => item.rank === undefined), "member lists carry no rank");
   });
@@ -110,11 +110,11 @@ describe("createLanguageService completions", () => {
   });
 
   it("a builtin call shadows a sibling's auto-import of the same name", () => {
-    const source = "fn main() -> i32 {\n  let n = map\n}\n";
-    const items = service.completions(source, 2, 14, [
-      { path: "m.rho", source: "pub fn map_get(m: Map[i32, i32], k: i32) -> i32 {\n  0\n}\n" },
+    const source = "fn main() -> i32 {\n  let n = prin\n}\n";
+    const items = service.completions(source, 2, 15, [
+      { path: "m.rho", source: "pub fn println(m: Map[i32, i32], k: i32) -> i32 {\n  0\n}\n" },
     ]);
-    const gets = items.filter((item) => item.label === "map_get");
+    const gets = items.filter((item) => item.label === "println");
     assert.equal(gets.length, 1);
     assert.equal(gets[0]!.apply, undefined, "the builtin's own name inserts — no qualified spelling");
     assert.equal(gets[0]!.additionalEdits, undefined);
@@ -256,7 +256,7 @@ describe("createLanguageService completions", () => {
       "fn main() -> i32 {",
       "  let c = Counter { n: 1 };",
       "  let d = c.bump();",
-      "  let mut a: Array[i32] = array_new();",
+      "  let mut a: Array[i32] = Array.new();",
       "  a.push(1);",
       "  0",
       "}",
@@ -411,7 +411,7 @@ describe("createLanguageService hover", () => {
       "fn main() -> i32 {",
       "  let x: f64 = 2.0;",
       "  let r = x.sqrt();",
-      "  let b = f64_from_bits(x.toBits());",
+      "  let b = f64.fromBits(x.toBits());",
       "  0",
       "}",
     ].join("\n");
@@ -423,10 +423,11 @@ describe("createLanguageService hover", () => {
     assert.match(method.contents, /correctly rounded/);
     assert.equal(source.slice(method.range!.start, method.range!.end), "sqrt");
 
-    // The free builtin hovers like every builtin function.
-    const builtin = service.hover(source, 4, 12);
+    // The static hovers like every builtin function: the member carries
+    // the signature the runtime registry spells.
+    const builtin = service.hover(source, 4, 16);
     assert.ok(builtin !== undefined);
-    assert.equal(builtin.contents.split("\n")[0], "fn f64_from_bits(b: i64) -> f64");
+    assert.equal(builtin.contents.split("\n")[0], "fn f64.fromBits(b: i64) -> f64");
     assert.match(builtin.contents, /bit-for-bit/);
   });
 
@@ -435,7 +436,7 @@ describe("createLanguageService hover", () => {
     assert.ok(primitive !== undefined);
     assert.match(primitive.contents, /\(primitive type\) i32/);
     const builtin = service.hover(
-      "fn main() -> i32 {\n  let m: Map[string, i32] = map_new();\n  0\n}\n",
+      "fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  0\n}\n",
       2,
       10,
     );
@@ -878,7 +879,7 @@ describe("createLanguageService receiver methods", () => {
     "  let m = col.mix(col);",
     "  let s = \"abc\";",
     "  let sl = s.len();",
-    "  let mut a: Array[i32] = array_new();",
+    "  let mut a: Array[i32] = Array.new();",
     "  a.push(1);",
     "  0",
     "}",

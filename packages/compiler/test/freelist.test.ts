@@ -83,7 +83,7 @@ describe("freelist: churn keeps peak memory at the live set", () => {
     // strings alone); with the free list, peak tracks one build.
     const { value, peakBytes } = await runMain(`
       fn cycle(n: i32) -> i64 {
-        let mut m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = Map.new();
         let mut i = 0;
         while i < n {
           m.set("key_\${i}", i);
@@ -125,7 +125,7 @@ describe("freelist: churn keeps peak memory at the live set", () => {
     // 100k-entry map repeatedly in fresh maps reuses the big tables.
     const { value, peakBytes } = await runMain(`
       fn build(n: i32) -> i32 {
-        let mut m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = Map.new();
         let mut i = 0;
         while i < n {
           m.set(i, i * 3);
@@ -179,13 +179,13 @@ describe("freelist: correctness across reuse", () => {
           big += "0123456789";
           k += 1;
         }
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         k = 0;
         while k < 30 {
           a.push(i + k);
           k += 1;
         }
-        let mut m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = Map.new();
         m.set(small, 1);
         m.set(mid, 2);
         m.set(big, 3);
@@ -230,9 +230,9 @@ describe("freelist: correctness across reuse", () => {
   });
 
   it("keeps weak-only blocks out of the free list until the weak count drops", async () => {
-    // After `weak_new` drops the last strong reference, the block is dead
+    // After `Weak.new` drops the last strong reference, the block is dead
     // but still weak-addressable: it must NOT be recycled while the weak
-    // count is up. The observable: `weak_upgrade` stays None — a recycled
+    // count is up. The observable: `upgrade()` stays None — a recycled
     // block would come back with strong_rc reset to 1 and upgrade would
     // return Some of a foreign string. While the weak reference lives, heavy
     // string churn runs past it; the count stays 200 only if every block
@@ -243,14 +243,14 @@ describe("freelist: correctness across reuse", () => {
         let mut ok = 0;
         let mut i = 0;
         while i < 200 {
-          let w = weak_new("keeper_\${i}");
+          let w = Weak.new("keeper_\${i}");
           let mut junk = "y";
           let mut k = 0;
           while k < 20 {
             junk += "zzzzzzzzzz";
             k += 1;
           }
-          match weak_upgrade(w) {
+          match w.upgrade() {
             Option.Some(_) => {}
             Option.None => {
               ok += 1;
@@ -273,7 +273,7 @@ describe("freelist: determinism", () => {
         y: string,
       }
       fn main() -> i32 {
-        let mut m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = Map.new();
         let mut i = 0;
         while i < 3000 {
           let p = Pair { x: i, y: "p\${i}" };

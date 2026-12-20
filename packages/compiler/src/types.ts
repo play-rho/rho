@@ -702,7 +702,7 @@ export function typeName(type: RhoType): string {
     case "enum":
       return displayTypeName(type.def.name);
     case "weak":
-      return `weak[${typeName(type.inner)}]`;
+      return `Weak[${typeName(type.inner)}]`;
     case "array":
       return `Array[${typeName(type.elem)}]`;
     case "bytes":

@@ -117,7 +117,7 @@ describe("match: multi-payload variants", () => {
       fn label(s: Shape) -> i32 {
         match s {
           Shape.Dot => 1,
-          Shape.Bar(text, n) => n + str_len(text) * 10,
+          Shape.Bar(text, n) => n + text.len() * 10,
           Shape.Wide(v) => if v > 7_000_000_000i64 { 300 } else { 301 },
           Shape.Nest(o) => if o.isSome() { 400 + o.unwrapOr(-7) } else { 499 },
         }
@@ -162,7 +162,7 @@ describe("match: multi-payload variants", () => {
 
       fn pick(p: Pair) -> i32 {
         match p {
-          Pair.Two(s, n) => n + str_len(s),
+          Pair.Two(s, n) => n + s.len(),
           Pair.None => 0,
         }
       }
@@ -184,7 +184,7 @@ describe("match: multi-payload variants", () => {
 
       fn joined_len(n: Names) -> i32 {
         match n {
-          Names.Both(a, b) => str_len(a) + str_len(b),
+          Names.Both(a, b) => a.len() + b.len(),
           Names.Neither => 0,
         }
       }
@@ -199,7 +199,7 @@ describe("match: multi-payload variants", () => {
       fn main() -> i32 {
         let n = Names.Both("alpha", "beta!");
         let f = first(n);
-        joined_len(n) * 100 + str_len(f)
+        joined_len(n) * 100 + f.len()
       }
     `);
     // ("alpha" + "beta!") = 10 chars, first = "alpha" => 10 * 100 + 5 = 1005
@@ -328,7 +328,7 @@ describe("match: literal scrutinees", () => {
       fn len2(s: string) -> i32 {
         match s {
           "ab" => 100,
-          other => str_len(other),
+          other => other.len(),
         }
       }
 
@@ -619,7 +619,7 @@ describe("match: nested patterns", () => {
 
       fn depth(t: Top) -> i32 {
         match t {
-          Top.Hold(Mid.Wrap(Leaf.V(s))) => str_len(s) + 100,
+          Top.Hold(Mid.Wrap(Leaf.V(s))) => s.len() + 100,
           Top.Hold(_) => 250,
           Top.Nothing => 400,
         }
@@ -654,7 +654,7 @@ describe("match: nested patterns", () => {
         let a = unwrapped(Top.Hold(Mid.Wrap(Leaf.V("hello"))));
         let b = unwrapped(Top.Hold(Mid.Slot));
         let c = unwrapped(Top.Nothing);
-        str_len(a) * 100 + str_len(b) * 10 + str_len(c)
+        a.len() * 100 + b.len() * 10 + c.len()
       }
     `);
     // 5 * 100 + 8 * 10 + 7 = 587
@@ -693,7 +693,7 @@ describe("match: nested patterns", () => {
       fn f(o: Option[string]) -> i32 {
         match o {
           Option.Some("x") => 1,
-          Option.Some(s) => str_len(s),
+          Option.Some(s) => s.len(),
           Option.None => 0,
         }
       }
@@ -741,18 +741,18 @@ describe("match: nested patterns", () => {
       enum Ev { Add(string, i32), Skip, End }
 
       fn main() -> i32 {
-        let events: Array[Ev] = array_new();
-        array_push(events, Ev.Add("a", 1));
-        array_push(events, Ev.Add("bb", 2));
-        array_push(events, Ev.Skip);
-        array_push(events, Ev.Add("ccc", 3));
-        array_push(events, Ev.End);
+        let mut events: Array[Ev] = Array.new();
+        events.push( Ev.Add("a", 1));
+        events.push( Ev.Add("bb", 2));
+        events.push( Ev.Skip);
+        events.push( Ev.Add("ccc", 3));
+        events.push( Ev.End);
         let mut total = 0;
         let mut i = 0;
         while i < 5 {
-          let e = array_get(events, i);
+          let e = events.get( i);
           total += match e {
-            Ev.Add(name, n) => str_len(name) * n,
+            Ev.Add(name, n) => name.len() * n,
             Ev.Skip => { i += 1; continue; }
             Ev.End => { break; }
           };
@@ -773,8 +773,8 @@ describe("match: nested patterns", () => {
       fn find_text(f: File, needle: i32) -> i32 {
         match f {
           File.Text(s) => {
-            if str_len(s) > needle {
-              return str_len(s);
+            if s.len() > needle {
+              return s.len();
             }
             0
           }
@@ -801,7 +801,7 @@ describe("match: nested patterns", () => {
       fn score(r: Rec) -> i32 {
         match r {
           Rec.Row(inner, tag, n) => match inner {
-            Inner.Val(v) => v + str_len(tag) + n,
+            Inner.Val(v) => v + tag.len() + n,
             Inner.Zero => 0,
           },
           Rec.Nil => -1,
@@ -952,7 +952,7 @@ describe("match: or-patterns", () => {
         let a = pick(E.A("ab"));
         let b = pick(E.B("cdef"));
         let c = pick(E.C);
-        str_len(a) * 100 + str_len(b) * 10 + str_len(c) - 2
+        a.len() * 100 + b.len() * 10 + c.len() - 2
       }
     `);
     // 2 * 100 + 4 * 10 + 2 - 2 = 240
@@ -966,7 +966,7 @@ describe("match: or-patterns", () => {
 
       fn f(e: E) -> i32 {
         match e {
-          E.Pair(s, 1) | E.Pair(s, 2) => str_len(s) * 10,
+          E.Pair(s, 1) | E.Pair(s, 2) => s.len() * 10,
           E.Pair(_, _) => 7,
           E.None2 => 0,
         }
@@ -1142,8 +1142,8 @@ describe("match: guards", () => {
 
       fn f(e: E) -> i32 {
         match e {
-          E.S(s) if str_len(s) > 3 => 100,
-          E.S(s) => str_len(s),
+          E.S(s) if s.len() > 3 => 100,
+          E.S(s) => s.len(),
           E.N => 0,
         }
       }
@@ -1331,7 +1331,7 @@ describe("match: struct patterns", () => {
       fn main() -> i32 {
         let a = take(Named { name: "alpha", score: 1 });
         let b = take(Named { name: "bet", score: 2 });
-        str_len(a) * 10 + str_len(b)
+        a.len() * 10 + b.len()
       }
     `);
     // 5 * 10 + 3 = 53
@@ -1970,7 +1970,7 @@ describe("match: formatter", () => {
       fn describe(r: Result[i32, string]) -> i32 {
         match r {
           Result.Ok(n) => n,
-          Result.Err(msg) => str_len(msg),
+          Result.Err(msg) => msg.len(),
         }
       }
 
@@ -1983,12 +1983,12 @@ describe("match: formatter", () => {
     assert.equal(liveObjects, 0);
   });
 
-  it("matches Option payloads from weak_upgrade with zero leaks", async () => {
+  it("matches Option payloads from upgrade() with zero leaks", async () => {
     const { value, liveObjects } = await runMain(`
       struct Node { val: i32 }
 
-      fn upgrade_val(w: weak[Node]) -> i32 {
-        match weak_upgrade(w) {
+      fn upgrade_val(w: Weak[Node]) -> i32 {
+        match w.upgrade() {
           Option.Some(n) => n.val,
           Option.None => -1,
         }
@@ -1996,7 +1996,7 @@ describe("match: formatter", () => {
 
       fn main() -> i32 {
         let mut n = Node { val: 42 };
-        let w = weak_new(n);
+        let w = Weak.new(n);
         let alive = upgrade_val(w);
         n = Node { val: 99 };
         let dead = upgrade_val(w);
@@ -2011,13 +2011,13 @@ describe("match: formatter", () => {
   it("matches the Option returned by Map.get", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut m: Map[string, i32] = map_new();
-        map_set(m, "k", 7);
-        let hit = match map_get(m, "k") {
+        let mut m: Map[string, i32] = Map.new();
+        m.set( "k", 7);
+        let hit = match m.get( "k") {
           Option.Some(v) => v,
           Option.None => 0,
         };
-        let miss = match map_get(m, "nope") {
+        let miss = match m.get( "nope") {
           Option.Some(v) => v,
           Option.None => 30,
         };
@@ -2180,7 +2180,7 @@ describe("match: pattern diagnostic messages are pinned", () => {
       "match guard must be a bool expression, found 'i32'",
     );
     expectPatternError(
-      "fn main() { match array_new() { _ => () } }",
+      "fn main() { match Array.new() { _ => () } }",
       "match scrutinee must be an enum, a struct or a matchable primitive type, found 'Array[i32]'",
     );
   });

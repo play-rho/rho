@@ -71,7 +71,7 @@
 /// import "std/ini";
 ///
 /// fn show(b: Bytes) -> string {
-///   string.from_bytes(b).unwrapOr("?")
+///   string.fromBytes(b).unwrapOr("?")
 /// }
 ///
 /// fn main() -> i32 {
@@ -594,7 +594,7 @@ pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
 /// import "std/ini";
 ///
 /// fn show(b: Bytes) -> string {
-///   string.from_bytes(b).unwrapOr("?")
+///   string.fromBytes(b).unwrapOr("?")
 /// }
 ///
 /// fn main() -> i32 {
@@ -747,7 +747,7 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
 ///   match ini.parse(doc) {
 ///     Result.Ok(p) => {
 ///       let out = ini.writeJson(doc, p);
-///       print(string.from_bytes(out).unwrapOr(""));
+///       print(string.fromBytes(out).unwrapOr(""));
 ///     },
 ///     Result.Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }
@@ -946,7 +946,7 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
 ///   match ini.parse(doc) {
 ///     Result.Ok(p) => {
 ///       let out = ini.writeIni(doc, p);
-///       print(string.from_bytes(out).unwrapOr(""));
+///       print(string.fromBytes(out).unwrapOr(""));
 ///     },
 ///     Result.Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }

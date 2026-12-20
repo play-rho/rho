@@ -1425,8 +1425,8 @@ fn printToken(t: srcin.SrcText, tok: Tok) {
   );
   members.push(json.Member { key: "lexeme".intoBytes(), val: json.Json.Str(lex) });
   members.push(json.Member { key: "line".intoBytes(), val: json.Json.Int(tok.line as i64) });
-  // The serializer's bytes are valid UTF-8, so from_bytes cannot fail.
-  match string.from_bytes(json.serialize(json.Json.Obj(members))) {
+  // The serializer's bytes are valid UTF-8, so fromBytes cannot fail.
+  match string.fromBytes(json.serialize(json.Json.Obj(members))) {
     Option.Some(line) => {
       print(line);
       print("\n");

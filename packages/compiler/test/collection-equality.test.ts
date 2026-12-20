@@ -258,8 +258,8 @@ describe("builtin equality: Bytes", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let a = Bytes.new();
-        let b = Bytes.new();
+        let mut a = Bytes.new();
+        let mut b = Bytes.new();
         let mut c = Bytes.new();
         c.push(1);
         if !(a == b) { return 1; }
@@ -452,7 +452,7 @@ describe("builtin equality: refusals", () => {
     reject(
       `
       fn main() -> i32 {
-        let a = Bytes.new();
+        let mut a = Bytes.new();
         let b = [1];
         let _q = a == b;
         return 0;
@@ -466,11 +466,11 @@ describe("builtin equality: refusals", () => {
     reject(
       `
       struct Node {
-        next: weak[Node],
+        next: Weak[Node],
       }
       fn main() -> i32 {
-        let a: Array[weak[Node]] = Array.new();
-        let b: Array[weak[Node]] = Array.new();
+        let a: Array[Weak[Node]] = Array.new();
+        let b: Array[Weak[Node]] = Array.new();
         let _q = a == b;
         return 0;
       }

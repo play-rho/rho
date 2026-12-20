@@ -551,10 +551,10 @@ describe("extern: out-of-memory interaction", () => {
       [
         'extern "env" fn n() -> i32;',
         "fn main() {",
-        "  let mut keep: Array[i32] = array_new();",
+        "  let mut keep: Array[i32] = Array.new();",
         "  let mut i = 0;",
         "  while i < 400000 {",
-        "    array_push(keep, i);",
+        "    keep.push( i);",
         "    i = i + 1;",
         "  }",
         "  n();",
@@ -576,7 +576,7 @@ describe("extern: out-of-memory interaction", () => {
   });
 
   it("a hook-built extern module binds rho.oom next to its externs (when it allocates)", async () => {
-    const source = 'extern "env" fn n() -> i32;\nfn main() { let a: Array[i32] = array_new(); array_push(a, n()); }';
+    const source = 'extern "env" fn n() -> i32;\nfn main() { let mut a: Array[i32] = Array.new(); a.push( n()); }';
     const run = await runWithEnv(source, { n: () => 5 }, { oomHook: true });
     assert.equal(run.liveObjects, 0);
     const result = compile(source, { build: { oom: "hook" } });
@@ -717,10 +717,10 @@ describe("extern: rich parameters are borrowed, not consumed", () => {
       [
         'extern "env" fn take(b: Bytes, a: Array[byte]) -> i32;',
         "fn main() -> i32 {",
-        "  let mut b = bytes_new();",
+        "  let mut b = Bytes.new();",
         "  b.push(250);",
         "  b.push(9);",
-        "  let mut a: Array[byte] = array_new();",
+        "  let mut a: Array[byte] = Array.new();",
         "  a.push(7);",
         "  a.push(8);",
         "  a.push(9);",
@@ -774,7 +774,7 @@ describe("extern: rich results are host-allocated, module-owned", () => {
       [
         'extern "env" fn fetch(b: Bytes) -> Bytes;',
         "fn main() -> i32 {",
-        "  let got = fetch(bytes_new());",
+        "  let got = fetch(Bytes.new());",
         "  let mut total = 0;",
         "  let mut i = 0;",
         "  while i < got.len() {",
@@ -1072,7 +1072,7 @@ describe("extern: rich signatures shape the module, not just the calls", () => {
     const source = [
       'extern "env" fn fetch(b: Bytes) -> Bytes;',
       'extern "env" fn shout(s: string) -> i32;',
-      "fn main() -> i32 { shout(\"x\") + fetch(bytes_new()).len() }",
+      "fn main() -> i32 { shout(\"x\") + fetch(Bytes.new()).len() }",
       "",
     ].join("\n");
     const one = compile(source);

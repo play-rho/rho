@@ -230,7 +230,7 @@ describe("parser", () => {
     const cases: [string, string][] = [
       ["unclosed paren at EOF", "fn main() -> i32 { (1 + 2"],
       ["unclosed brace at EOF", "fn main() -> i32 { let x = 1;"],
-      ["unclosed bracket", "fn main() -> i32 { let a: Array[i32] = array_new(); a[0 }"],
+      ["unclosed bracket", "fn main() -> i32 { let a: Array[i32] = Array.new(); a[0 }"],
       ["missing comma between args", "fn f(a: i32, b: i32) -> i32 { a + b } fn main() -> i32 { f(1 2) }"],
       ["missing comma in struct literal", "struct P { x: i32, y: i32 } fn main() -> i32 { let p = P { x: 1 y: 2 }; p.x }"],
       ["trailing operator", "fn main() -> i32 { 1 + }"],

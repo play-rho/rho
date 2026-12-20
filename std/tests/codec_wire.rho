@@ -68,7 +68,7 @@ fn main() -> i32 {
   println("f1=${showL(d3.uvarintField(1))}");
   println("f2=${showL(d3.svarintField(2))}");
   match d3.bytesField(3) {
-    Result.Ok(b) => println("f3=${string.from_bytes(b).unwrapOr("?")}"),
+    Result.Ok(b) => println("f3=${string.fromBytes(b).unwrapOr("?")}"),
     Result.Err(err) => println("f3=ERR ${codec.errMsg(err)}"),
   }
   println("f4=${showI(d3.fixed32Field(4))}");

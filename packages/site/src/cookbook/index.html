@@ -226,11 +226,11 @@ fn main() -> i32 {
 
   let records = csv.recordCount(plan);
   let out = csv.writeJson(doc, plan);
-  print(string.from_bytes(out).unwrapOr(""));
+  print(string.fromBytes(out).unwrapOr(""));
 
   // The CSV text and the JSON document agree as data: parse the JSON
   // back and the row count matches the CSV records minus the header.
-  let text = string.from_bytes(out).unwrapOr("");
+  let text = string.fromBytes(out).unwrapOr("");
   let back = json.parse(text.intoBytes()).unwrapOr(json.Json.Null);
   let rows = back.getOr("rows", json.Json.Null);
   if json.arrLen(rows) == records - 1 {

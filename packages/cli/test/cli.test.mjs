@@ -279,7 +279,7 @@ describe("rho CLI", () => {
       const file = join(dir, "echo.rho");
       writeFileSync(
         file,
-        'fn main() -> i32 {\n  let line = readLine();\n  print(line);\n  print("\\n");\n  str_len(line)\n}\n',
+        'fn main() -> i32 {\n  let line = readLine();\n  print(line);\n  print("\\n");\n  line.len()\n}\n',
       );
       const result = rhoWithStdin("hello rho\n", "run", file);
       assert.equal(result.status, 9, `stdout: ${JSON.stringify(result.stdout)} stderr: ${result.stderr}`);
@@ -1397,7 +1397,7 @@ describe("rho CLI", () => {
       const file = join(dir, "echo.rho");
       writeFileSync(
         file,
-        'fn main() -> i32 {\n  let line = readLine();\n  print(line);\n  print("\\n");\n  str_len(line)\n}\n',
+        'fn main() -> i32 {\n  let line = readLine();\n  print(line);\n  print("\\n");\n  line.len()\n}\n',
       );
       const child = spawn(process.execPath, [CLI, "run", file], {
         stdio: ["pipe", "pipe", "pipe"],

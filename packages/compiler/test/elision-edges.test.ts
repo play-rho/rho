@@ -44,7 +44,7 @@ describe("bounds-check elision edges", () => {
   it("a proven loop with a nested scalar while still elides, through the while arm", async () => {
     const src = `
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(10);
         a.push(20);
         a.push(30);
@@ -73,7 +73,7 @@ describe("bounds-check elision edges", () => {
   it("a length local written twice never carries the proof", async () => {
     const src = `
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(7);
         a.push(8);
         let mut n = a.len();
@@ -99,7 +99,7 @@ describe("bounds-check elision edges", () => {
   it("a length local written once before the loop still carries the proof", async () => {
     const src = `
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(7);
         a.push(8);
         let n = a.len();

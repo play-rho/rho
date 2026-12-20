@@ -435,12 +435,17 @@ describe("hover and definition on never-covered declaration kinds", () => {
 });
 
 describe("completion corners", () => {
-  it("defaultStaticCompletions offers every built-in type and function", () => {
+  it("defaultStaticCompletions offers the types, the eight built-in functions and the keywords — never a std-only primitive", () => {
     const items: CompletionItem[] = defaultStaticCompletions();
     assert.ok(items.length >= 20);
     const labels = new Set(items.map((i) => i.label));
-    for (const expected of ["Array", "Map", "Set", "bytes_new", "str_chars"]) {
+    for (const expected of ["Array", "Map", "Set", "print", "println", "readLine", "assert"]) {
       assert.ok(labels.has(expected), `default completions should offer '${expected}'`);
+    }
+    // The std-only law: the snake_case primitives resolve only inside std,
+    // so the user-facing completion surface never offers one.
+    for (const hidden of ["bytes_new", "str_chars", "array_new", "weak_new"]) {
+      assert.ok(!labels.has(hidden), `default completions must not offer the primitive '${hidden}'`);
     }
     for (const item of items) {
       assert.ok(

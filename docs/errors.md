@@ -885,7 +885,7 @@ main.rho:1:78: error[E0213]: SIMD method 'loadF32x4' is disabled by this build (
 
 `E0214` · type checker · value-type placements
 
-a `value struct` is used where an inline group of wasm locals cannot travel: as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array` element or a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law boxes the group member-wise), as an enum variant payload (slots live inside a heap object's tagged layout), inside `weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers). Function and closure returns are not carriers — the multi-value wasm ABI flattens a group result into one wasm value per member. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument
+a `value struct` is used where an inline group of wasm locals cannot travel: as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array` element or a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law boxes the group member-wise), as an enum variant payload (slots live inside a heap object's tagged layout), inside `Weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers). Function and closure returns are not carriers — the multi-value wasm ABI flattens a group result into one wasm value per member. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument
 
 **Cause.** a `value struct` is placed where its inline group of wasm locals cannot travel — the carrier (a capture, a dyn box, a collection slot, an enum payload, a weak inner, a boundary) holds one reference-sized word or a heap pointer, not the group
 
@@ -946,7 +946,7 @@ main.rho:1:51: error[E0215]: fixed-array index 3 is out of range for '[i32; 3]':
 
 `E0216` · type checker · slice laws
 
-a slice view `Slice[T]` used where its borrowing three-i32 representation cannot travel, or a view whose owner cannot protect it: as a function's return type (a callee's owner dies at return — the view would dangle), as a closure capture or method value (the env object may outlive the owner's scope), as a `dyn Trait` box, an `Array`/`Map`/`Set` element (a key is refused by the key law instead, E0207, naming the view's own reason), an enum payload (Option/Result included), a `weak[T]` inner, a struct field, the `pub fn` export or `extern` boundary, or `Slice[T]` itself as a slice element (no creator); also a view taken of anything but an `Array[T]`/`Bytes` binding or another slice (a call result or field path has no binding whose scope the view can live inside), a view created inside a loop over a binding declared outside it (the next iteration reads a moved binding), an assignment of a view into a binding whose scope is shallower than the owner's (the outlives law), and literal construction (`Slice[i32] { ... }` — a slice is built by slicing)
+a slice view `Slice[T]` used where its borrowing three-i32 representation cannot travel, or a view whose owner cannot protect it: as a function's return type (a callee's owner dies at return — the view would dangle), as a closure capture or method value (the env object may outlive the owner's scope), as a `dyn Trait` box, an `Array`/`Map`/`Set` element (a key is refused by the key law instead, E0207, naming the view's own reason), an enum payload (Option/Result included), a `Weak[T]` inner, a struct field, the `pub fn` export or `extern` boundary, or `Slice[T]` itself as a slice element (no creator); also a view taken of anything but an `Array[T]`/`Bytes` binding or another slice (a call result or field path has no binding whose scope the view can live inside), a view created inside a loop over a binding declared outside it (the next iteration reads a moved binding), an assignment of a view into a binding whose scope is shallower than the owner's (the outlives law), and literal construction (`Slice[i32] { ... }` — a slice is built by slicing)
 
 **Cause.** a slice view is placed where its borrowing three-i32 representation cannot travel, or created where no owner's scope can protect it for the view's whole life — returns, captures, boxes, collection slots, payloads, fields and boundaries all outlive or misplace the borrow
 
@@ -1272,9 +1272,9 @@ main.rho:1:24: warning[W0201]: 'text_sub' carries an underscore — locals are c
 
 `W0202` · type checker · deprecation
 
-a deprecated builtin alias: the legacy bare constructor spellings array_new/map_new/set_new/bytes_new, which the Type.new() sugar (Array.new(), Map.new(), Set.new(), Bytes.new()) replaces
+a deprecated builtin alias: the legacy bare constructor spellings array_new/map_new/set_new/bytes_new, which the Type.new() sugar (Array.new(), Map.new(), Set.new(), Bytes.new()) replaces — the aliases resolve only inside the standard library's own files (elsewhere the name refuses, E0205, with the sugar named), so the lint's voice is the std tree's
 
-**Cause.** the program calls a legacy bare constructor builtin — `array_new`, `map_new`, `set_new` or `bytes_new` — whose `Type.new()` spelling replaces
+**Cause.** the program calls a legacy bare constructor builtin — `array_new`, `map_new`, `set_new` or `bytes_new` — whose `Type.new()` spelling replaces; the alias resolves only where the std-only law lets the snake_case primitives answer
 
 **Fix.** write the constructor sugar: `Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`
 
@@ -1382,14 +1382,14 @@ this assignment stores 'a' inside itself — a reference cycle: reference counti
 
 two or more structs whose strong fields reference one another in a cycle — the type graph's shape for a leak reference counting cannot free
 
-**Cause.** the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field (a field whose declared type is a heap struct) — instances linked through those fields can form a cycle, and reference counting frees only when a cycle's counts reach zero, which they cannot. The exempt shapes stay quiet: a weak back edge (the fix), enum payload references (an enum's payload spine is the data shape — rho's own List enum self-references), struct self-reference (a lone struct whose field is its own type can still build acyclic chains, and the write-site lint W0206 catches the actual self-store), collections (an `Array[T]` field's element type is not a field edge), tuples and fixed arrays (not user struct declarations), and generic instantiations (the graph walks the program's concrete struct declarations; a monomorphized instance's fields are outside it)
+**Cause.** the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field (a field whose declared type is a heap struct) — instances linked through those fields can form a cycle, and reference counting frees only when a cycle's counts reach zero, which they cannot. The exempt shapes stay quiet: a `Weak[T]` back edge (the fix), enum payload references (an enum's payload spine is the data shape — rho's own List enum self-references), struct self-reference (a lone struct whose field is its own type can still build acyclic chains, and the write-site lint W0206 catches the actual self-store), collections (an `Array[T]` field's element type is not a field edge), tuples and fixed arrays (not user struct declarations), and generic instantiations (the graph walks the program's concrete struct declarations; a monomorphized instance's fields are outside it)
 
-**Fix.** make one direction of the cycle weak: declare that field `weak[T]`, store it with `weak_new(value)` and read it back with `weak_upgrade` — or restructure so one struct no longer names the other
+**Fix.** make one direction of the cycle weak: declare that field `Weak[T]`, store it with `Weak.new(value)` and read it back with `.upgrade()` — or restructure so one struct no longer names the other
 
 **Example message.**
 
 ```text
-structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'weak[B]' in struct 'A' (store it with 'weak_new', read it back with 'weak_upgrade')
+structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'Weak[B]' in struct 'A' (store it with 'Weak.new', read it back with '.upgrade()')
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1401,7 +1401,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:12: warning[W0207]: structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'weak[B]' in struct 'A' (store it with 'weak_new', read it back with 'weak_upgrade')
+main.rho:1:12: warning[W0207]: structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'Weak[B]' in struct 'A' (store it with 'Weak.new', read it back with '.upgrade()')
 ```
 
 <a id="W0208"></a>

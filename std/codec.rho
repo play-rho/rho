@@ -86,7 +86,7 @@
 ///     println("seq ${v}");
 ///   }
 ///   if let Result.Ok(s) = d.bytesField(2) {
-///     if let Option.Some(text) = string.from_bytes(s) {
+///     if let Option.Some(text) = string.fromBytes(s) {
 ///       println("label ${text}");
 ///     }
 ///   }

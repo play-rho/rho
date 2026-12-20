@@ -374,7 +374,7 @@ describe("the reference-cycle lint (W0206)", () => {
     assert.equal(hits[0]!.startChar, 2, "the span starts at the statement");
     assert.match(hits[0]!.message, /stores 'a' inside itself/);
     assert.match(hits[0]!.message, /reference counting cannot free it/);
-    assert.match(hits[0]!.message, /weak_new\(a\)/, "the message names the weak remedy");
+    assert.match(hits[0]!.message, /Weak\.new\(a\)/, "the message names the weak remedy");
   });
 
   it("warns on a push that stores an object into its own array field", () => {
@@ -502,7 +502,7 @@ describe("the reference-cycle lint (W0206)", () => {
       "fn main() -> i32 {",
       "  let mut a = Node { obs: Option.None, crew: Array.new() };",
       "  let b = Node { obs: Option.None, crew: Array.new() };",
-      "  a.obs = Option.Some(weak_new(a));",
+      "  a.obs = Option.Some(Weak.new(a));",
       "  a.crew.push(b);",
       "  0",
       "}",

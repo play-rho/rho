@@ -5221,7 +5221,7 @@ describe("website in a real browser", () => {
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
       await page.evaluate(
-        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let line = readLine();\\n  print(line);\\n  print(\"\\\\n\");\\n  str_len(line)\\n}\\n')",
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let line = readLine();\\n  print(line);\\n  print(\"\\\\n\");\\n  line.len()\\n}\\n')",
       );
       await page.type("#stdin", "typed input\nand a second line\n");
       await page.click("#run");

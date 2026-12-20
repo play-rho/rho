@@ -543,14 +543,14 @@ describe("value structs: the E0214 refusal set", () => {
     assert.equal(opt.ok, true, JSON.stringify(opt.diagnostics));
   });
 
-  it("refuses weak[T] over a value struct", () => {
+  it("refuses Weak[T] over a value struct", () => {
     expectE0214(
-      "value struct P { x: i32 }\nfn read(observer: weak[P]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
-      "weak[P] is refused",
+      "value struct P { x: i32 }\nfn read(observer: Weak[P]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
+      "Weak[P] is refused",
     );
     expectE0214(
-      "value struct P { x: i32 }\nfn main() -> i32 { let u: weak[P] = 0; 0 }",
-      "weak[P] is refused",
+      "value struct P { x: i32 }\nfn main() -> i32 { let u: Weak[P] = 0; 0 }",
+      "Weak[P] is refused",
     );
   });
 

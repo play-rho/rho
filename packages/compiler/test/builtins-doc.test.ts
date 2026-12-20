@@ -35,10 +35,12 @@ import {
   RESULT_METHODS,
   RHO_BUILTIN_CONSTRUCTORS,
   RHO_BUILTIN_FUNCTIONS,
+  RHO_PRIMITIVE_FUNCTIONS,
   RHO_BUILTIN_METHODS,
   RHO_BUILTIN_TRAITS,
   RHO_BUILTIN_TYPES,
   SET_METHODS,
+  WEAK_METHODS,
   SLICE_METHODS,
   STRING_METHODS,
   resolveMethodDocumentation,
@@ -54,6 +56,7 @@ const TABLES: readonly (readonly [string, readonly BuiltinMethodSpec[]])[] = [
   ["bytes", BYTES_METHODS],
   ["map", MAP_METHODS],
   ["set", SET_METHODS],
+  ["weak", WEAK_METHODS],
   ["option", OPTION_METHODS],
   ["result", RESULT_METHODS],
   ["i32", I32_METHODS],
@@ -75,6 +78,11 @@ const RECEIVER_DECLS: Record<string, { decl: string; recv: string; subs: Record<
   bytes: { decl: "let mut b = Bytes.new();\n  b.push(7);", recv: "b", subs: {} },
   map: { decl: 'let mut m = Map.new[string, i32]();\n  m.set("k", 7);', recv: "m", subs: { K: "string", V: "i32" } },
   set: { decl: "let mut st = Set.new[i32]();\n  st.add(7);", recv: "st", subs: { T: "i32" } },
+  weak: {
+    decl: "let mut ws = Array.new[i32]();\n  ws.push(1);\n  let w = Weak.new(ws);",
+    recv: "w",
+    subs: { T: "Array[i32]" },
+  },
   option: { decl: "let o = Some(1);", recv: "o", subs: { T: "i32" } },
   result: { decl: "let r: Result[i32, string] = Ok(1);", recv: "r", subs: { T: "i32", E: "string" } },
   i32: { decl: "let n = 1;", recv: "n", subs: {} },
@@ -155,7 +163,7 @@ function fixtureCall(spec: BuiltinMethodSpec, recv: string, subs: Record<string,
 
 describe("builtins-doc documentation completeness", () => {
   it("every builtin function entry carries its documentation text", () => {
-    for (const fn of RHO_BUILTIN_FUNCTIONS) {
+    for (const fn of [...RHO_BUILTIN_FUNCTIONS, ...RHO_PRIMITIVE_FUNCTIONS]) {
       assert.ok(fn.detail.length > 0, `empty detail for builtin function ${fn.name}`);
       assert.ok(
         typeof fn.documentation === "string" && fn.documentation.trim().length > 0,
@@ -231,6 +239,7 @@ describe("builtins-doc documentation completeness", () => {
       bytes: "Bytes",
       map: "Map[K, V]",
       set: "Set[T]",
+      weak: "Weak[T]",
       option: "Option[T]",
       result: "Result[T, E]",
       i32: "i32",

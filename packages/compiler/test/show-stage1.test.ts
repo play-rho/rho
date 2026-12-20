@@ -61,7 +61,7 @@ describe("stage1: Show trait over user impls", () => {
     // Stage 2 gives every printable struct a default printer, so the
     // refusal's home is a shape whose default cannot exist: a weak member.
     const res = check(`struct Other { n: i32 }
-struct P { w: weak[Other] }\nfn main() -> i32 { let p = P { w: weak_new(Other { n: 1 }) }; println(p); return 0; }`);
+struct P { w: Weak[Other] }\nfn main() -> i32 { let p = P { w: Weak.new(Other { n: 1 }) }; println(p); return 0; }`);
     assert.equal(res.ok, false);
     assert.ok(res.diagnostics.some((d) =>
       d.message === "cannot write a value of type 'P' with 'println'; implement 'Show' (fn show(self) -> string) to print it"),
@@ -69,7 +69,7 @@ struct P { w: weak[Other] }\nfn main() -> i32 { let p = P { w: weak_new(Other { 
   });
   it("the exact diagnostic when a type has no Show (interpolation)", () => {
     const res = check(`struct Other { n: i32 }
-struct P { w: weak[Other] }\nfn main() -> i32 { let p = P { w: weak_new(Other { n: 1 }) }; let s = "x\${p}"; return 0; }`);
+struct P { w: Weak[Other] }\nfn main() -> i32 { let p = P { w: Weak.new(Other { n: 1 }) }; let s = "x\${p}"; return 0; }`);
     assert.equal(res.ok, false);
     assert.ok(res.diagnostics.some((d) =>
       d.message === "cannot put a value of type 'P' in a string; implement 'Show' (fn show(self) -> string) to print it"),
@@ -80,7 +80,7 @@ struct P { w: weak[Other] }\nfn main() -> i32 { let p = P { w: weak_new(Other { 
     // an inherent method of the same name is not an impl, and on a shape
     // whose default cannot exist (a weak member) the gate refuses.
     const res = check(`struct Other { n: i32 }
-struct P { w: weak[Other] }\nimpl P { fn show(self) -> string { return "x"; } }\nfn main() -> i32 { let p = P { w: weak_new(Other { n: 1 }) }; println(p); return 0; }`);
+struct P { w: Weak[Other] }\nimpl P { fn show(self) -> string { return "x"; } }\nfn main() -> i32 { let p = P { w: Weak.new(Other { n: 1 }) }; println(p); return 0; }`);
     assert.equal(res.ok, false);
     assert.ok(res.diagnostics.some((d) => d.message.includes("implement 'Show'")), JSON.stringify(res.diagnostics));
   });

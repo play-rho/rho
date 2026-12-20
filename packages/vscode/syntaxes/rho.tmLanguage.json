@@ -419,7 +419,7 @@
         },
         {
           "name": "support.type.builtin.rho",
-          "match": "\\b(Option|Result|Array|Map|Set|Bytes|Slice|weak)\\b"
+          "match": "\\b(Option|Result|Array|Map|Set|Bytes|Slice|Weak)\\b"
         },
         {
           "name": "constant.language.variant.rho",

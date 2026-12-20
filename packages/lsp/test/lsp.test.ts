@@ -863,7 +863,7 @@ describe("LSP completion", () => {
       "Map",
       "Set",
       "Bytes",
-      "weak",
+      "Weak",
       "Slice",
     ];
     for (const builtin of requiredBuiltins) {
@@ -1101,7 +1101,7 @@ const NEW_SYNTAX_SOURCE = [
   "    0 => 1,",
   "    _ => 2,",
   "  };",
-  "  total + half + p.a + p.b + area + lit + str_len(line) + (if gone { 1 } else { 0 })",
+  "  total + half + p.a + p.b + area + lit + line.len() + (if gone { 1 } else { 0 })",
   "}",
 ].join("\n");
 
@@ -1336,8 +1336,10 @@ describe("LSP completion on the current language", () => {
       assert.equal(item.detail, builtin.detail);
     }
     assert.match(byLabel.get("readLine")?.detail ?? "", /-> string/);
-    assert.match(byLabel.get("map_remove")?.detail ?? "", /-> bool/);
-    assert.match(byLabel.get("set_remove")?.detail ?? "", /-> bool/);
+    // The std-only law: the runtime primitives are not user surface, so the
+    // completion list never offers one.
+    assert.equal(byLabel.get("map_remove"), undefined);
+    assert.equal(byLabel.get("set_remove"), undefined);
   });
 
   it("completes the loop variable and closure parameters in their scopes", () => {
@@ -2034,7 +2036,7 @@ describe("LSP multi-file projects", () => {
       "fn main() -> i32 {",
       "  let n = vec.pick(true, 1, 2);",
       '  let s = vec.pick(false, "ab", "cd");',
-      "  n + str_len(s)",
+      "  n + s.len()",
       "}",
     ]);
     try {
@@ -3488,7 +3490,7 @@ describe("LSP completion: receiver methods", () => {
       "  let mut xs: Array[string] = Array.new();",
       "  xs.push(\"ab\");",
       "  let s = xs[0..1];",
-      "  let b = Bytes.new();",
+      "  let mut b = Bytes.new();",
       "  let v = b[0..1];",
       "  return s.len() + v.len();",
       "}",
@@ -3631,7 +3633,7 @@ describe("LSP completion: receiver methods", () => {
         uri: "file:///workspace/broken-receiver.rho",
         languageId: "rho",
         version: 1,
-        text: "fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let k = m.\n  0\n}\n",
+        text: "fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  let k = m.\n  0\n}\n",
       },
     });
     const items = h.request("textDocument/completion", {
@@ -3933,11 +3935,11 @@ describe("LSP float surface: completions and hover", () => {
     "  let r = x.sqrt();",
     "  let m = x.min(1.0);",
     "  let bits = x.toBits();",
-    "  let back = f64_from_bits(bits);",
+    "  let back = f64.fromBits(bits);",
     "  let y: f32 = 1.5;",
     "  let s = y.abs();",
     "  let b32 = y.toBits();",
-    "  let back32 = f32_from_bits(b32);",
+    "  let back32 = f32.fromBits(b32);",
     "  0",
     "}",
   ].join("\n");
@@ -4055,19 +4057,32 @@ describe("LSP float surface: completions and hover", () => {
     assert.equal(items[13]!.detail, "fn toBits() -> i32");
   });
 
-  it("completes both from_bits builtins with signatures and documentation", () => {
-    const h = createHarness();
+  /** Open the float source and complete right after the `.` of `needle`. */
+  const completeFloatAfterDot = (h: TestHarness, needle: string): CompletionItem[] => {
     openFloats(h);
+    const idx = FLOAT_SOURCE.indexOf(needle);
+    assert.ok(idx >= 0, `fixture must contain '${needle}'`);
+    const after = idx + needle.length;
+    const lines = FLOAT_SOURCE.slice(0, after).split("\n");
+    return h.request("textDocument/completion", {
+      textDocument: { uri: FLOAT_URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as CompletionItem[];
+  };
 
-    const items = completionsAt(h, positionOf(FLOAT_SOURCE, "f64_from_bits"));
-    const f64bits = items.find((item) => item.label === "f64_from_bits");
-    const f32bits = items.find((item) => item.label === "f32_from_bits");
-    assert.ok(f64bits !== undefined, "missing f64_from_bits completion");
-    assert.ok(f32bits !== undefined, "missing f32_from_bits completion");
-    assert.equal(f64bits.kind, CompletionItemKind.Function);
-    assert.equal(f64bits.detail, "fn f64_from_bits(b: i64) -> f64");
-    assert.equal(f32bits.detail, "fn f32_from_bits(b: i32) -> f32");
+  it("completes both fromBits statics on their type heads with signatures and documentation", () => {
+    const h = createHarness();
+
+    const f64Items = completeFloatAfterDot(h, "let back = f64.");
+    const f64bits = f64Items.find((item) => item.label === "fromBits(b)");
+    assert.ok(f64bits !== undefined, "missing f64.fromBits completion");
+    assert.equal(f64bits.detail, "f64.fromBits(b: i64) -> f64 — reinterpret an i64's bits as an f64, no conversion");
     assert.match(docText(f64bits), /without any numeric conversion/);
+
+    const h2 = createHarness();
+    const f32Items = completeFloatAfterDot(h2, "let back32 = f32.");
+    const f32bits = f32Items.find((item) => item.label === "fromBits(b)");
+    assert.ok(f32bits !== undefined, "missing f32.fromBits completion");
     assert.match(docText(f32bits), /bit-for-bit/);
   });
 
@@ -4171,18 +4186,18 @@ describe("LSP float surface: completions and hover", () => {
 
     const f64Hover = h.request("textDocument/hover", {
       textDocument: { uri: FLOAT_URI },
-      position: positionOf(FLOAT_SOURCE, "f64_from_bits"),
+      position: positionOf(FLOAT_SOURCE, "fromBits", "f64.fromBits"),
     }).result as Hover | null;
-    assert.ok(f64Hover !== null, "expected a hover on f64_from_bits");
-    assert.equal(hoverSignature(f64Hover), "fn f64_from_bits(b: i64) -> f64");
+    assert.ok(f64Hover !== null, "expected a hover on f64.fromBits");
+    assert.equal(hoverSignature(f64Hover), "fn f64.fromBits(b: i64) -> f64");
     assert.match(f64Hover.contents.value, /bit-for-bit/);
 
     const f32Hover = h.request("textDocument/hover", {
       textDocument: { uri: FLOAT_URI },
-      position: positionOf(FLOAT_SOURCE, "f32_from_bits"),
+      position: positionOf(FLOAT_SOURCE, "fromBits", "f32.fromBits"),
     }).result as Hover | null;
-    assert.ok(f32Hover !== null, "expected a hover on f32_from_bits");
-    assert.equal(hoverSignature(f32Hover), "fn f32_from_bits(b: i32) -> f32");
+    assert.ok(f32Hover !== null, "expected a hover on f32.fromBits");
+    assert.equal(hoverSignature(f32Hover), "fn f32.fromBits(b: i32) -> f32");
   });
 });
 
@@ -4397,7 +4412,7 @@ describe("LSP completion by position", () => {
     // Brackets after a type are its arguments, also where a value follows them.
     typePosition(labelsAt("fn main() {\n  let p = Pair[|] { first: 1 };\n  0\n}"));
     // Brackets after anything else are an index.
-    const index = labelsAt("fn main() {\n  let a = Array.new();\n  let x = a[|];\n  0\n}");
+    const index = labelsAt("fn main() {\n  let mut a = Array.new();\n  let x = a[|];\n  0\n}");
     assert.ok(index.includes("fn"), "an index is a value position");
     assert.ok(!index.includes("Payable") && !index.includes("dyn Payable"));
   });
@@ -4719,7 +4734,7 @@ describe("LSP completion relevance", () => {
     for (let i = 1; i < ranks.length; i++) {
       assert.ok(ranks[i]! >= ranks[i - 1]!, `rank dips at ${i}: ${ranks.join("")}`);
     }
-    assert.equal(items[ranks.length - 1]!.label, "weak", "a builtin type sits at the very end");
+    assert.equal(items[ranks.length - 1]!.label, "Weak", "a builtin type sits at the very end");
   });
 
   it("matching is a case-insensitive prefix, and `ma` never offers Array", () => {
@@ -4728,7 +4743,9 @@ describe("LSP completion relevance", () => {
     assert.ok(labels.includes("magnitude"), "the local matching `ma`");
     assert.ok(labels.includes("maintain"), "the fn matching `ma`");
     assert.ok(labels.indexOf("magnitude") < labels.indexOf("maintain"), "the local ranks above the fn");
-    assert.ok(labels.includes("map_new"), "std helpers matching `ma`");
+    // The std-only law: the primitive `map_new` matches the prefix but is
+    // never user surface, so it stays out of the list.
+    assert.ok(!labels.includes("map_new"), "the primitive must not be offered for `ma`");
     assert.ok(labels.includes("Map"), "Map matches `ma`");
     assert.ok(!labels.includes("Array"), "Array must not appear for `ma`");
     // The builtin type sorts last among the `ma` matches.
@@ -5005,7 +5022,7 @@ describe("LSP constructor sugar completions", () => {
   });
 
   it("hovering the sugar's `new` shows the full spelling and the builtin it lowers to", () => {
-    const source = "fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  0\n}";
+    const source = "fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  0\n}";
     const offset = source.indexOf(".new") + 1;
     h.notify("textDocument/didOpen", {
       textDocument: { uri: URI, languageId: "rho", version: 1, text: source },
@@ -5022,40 +5039,55 @@ describe("LSP constructor sugar completions", () => {
 
   it("every form the builtins-doc table spells compiles through the real checker, arities included", () => {
     // The table lives in the compiler's builtins-doc module; this pin keeps
-    // it in step with the checker's constructor-sugar rules from both sides:
+    // it in step with the checker's static-call rules from both sides:
     // every form the table spells compiles at exactly its arity, and one
-    // argument past each type's last spelled arity is rejected — so a spec
-    // added on either side without the other fails here.
+    // argument past each head's last spelled arity is rejected — so a spec
+    // added on either side without the other fails here. The `new` labels
+    // ride the typed constructor annotations; the static labels
+    // (`f64.fromBits(b)`, `string.fromBytes(b)`, ...) ride literals of the
+    // parameter their label names.
     const annotations: Record<string, string> = {
       Array: "Array[i32]",
       Map: "Map[string, i32]",
       Set: "Set[i32]",
       Bytes: "Bytes",
+      Weak: "Weak[string]",
     };
-    const compiles = (annotation: string, call: string): boolean =>
-      check(`fn main() -> i32 {\n  let v: ${annotation} = ${call};\n  0\n}`).diagnostics.length === 0;
-    const arityOf = (label: string): number => {
-      const m = /^new\((.*)\)$/.exec(label);
-      assert.ok(m !== null, `constructor label '${label}' must have the shape new(...)`);
+    const literalOf = (specType: string, param: string): string => {
+      if (specType === "string") return param === "s" ? '"x"' : '"x".intoBytes()';
+      if (specType === "Weak") return '"x"';
+      if (specType === "f64") return "1i64";
+      return "1";
+    };
+    const compiles = (lhs: string, call: string): boolean =>
+      check(`fn main() -> i32 {\n  ${lhs} = ${call};\n  0\n}`).diagnostics.length === 0;
+    const paramsOf = (label: string): string[] => {
+      const m = /^\w+\((.*)\)$/.exec(label);
+      assert.ok(m !== null, `label '${label}' must have the shape name(...)`);
       const inner = m[1] ?? "";
-      return inner === "" ? 0 : inner.split(",").length;
+      return inner === "" ? [] : inner.split(",").map((p) => p.trim());
     };
     const maxArity = new Map<string, number>();
     for (const spec of RHO_BUILTIN_CONSTRUCTORS) {
-      const annotation = annotations[spec.type];
-      assert.ok(annotation !== undefined, `no test annotation spelled for sugar type ${spec.type}`);
-      const arity = arityOf(spec.label);
-      const args = Array.from({ length: arity }, (_, i) => String(i + 1)).join(", ");
+      const params = paramsOf(spec.label);
+      const args = params.map((param) => literalOf(spec.type, param)).join(", ");
+      const call = `${spec.type}.${spec.label.replace(/\(.*\)$/, `(${args})`)}`;
+      const isNew = spec.label.startsWith("new(");
+      const lhs = isNew ? `  let v: ${annotations[spec.type]}` : "  let v";
       assert.ok(
-        compiles(annotation, `${spec.type}.new(${args})`),
-        `${spec.type}.new(${args}) (the table's ${spec.label}) must compile`,
+        compiles(lhs, call),
+        `${call} (the table's ${spec.label}) must compile`,
       );
-      maxArity.set(spec.type, Math.max(maxArity.get(spec.type) ?? 0, arity));
+      maxArity.set(spec.type, Math.max(maxArity.get(spec.type) ?? 0, params.length));
     }
+    // One argument past the last spelled arity refuses — for the `new`
+    // sugar heads (the statics have no arity family to overshoot; their
+    // one spelled form is the whole surface).
     for (const [type, arity] of maxArity) {
+      if (annotations[type] === undefined) continue;
       const args = Array.from({ length: arity + 1 }, (_, i) => String(i + 1)).join(", ");
       assert.ok(
-        !compiles(annotations[type]!, `${type}.new(${args})`),
+        !compiles(`  let v: ${annotations[type]}`, `${type}.new(${args})`),
         `${type}.new(${args}) is past every arity the table spells and must not compile`,
       );
     }
@@ -5089,7 +5121,7 @@ describe("LSP deferred initialization awareness", () => {
     const source = [
       "fn main() -> i32 {",
       "  let x: Map[string, i32];",
-      "  print(str_len(\"\"));",
+      "  print(\"\".len());",
       "  x",
       "}",
     ].join("\n");
@@ -5246,7 +5278,7 @@ describe("LSP deferred initialization awareness", () => {
   });
 
   it("the checker's use-before-assignment error reaches the editor's diagnostics", () => {
-    const source = "fn main() -> i32 {\n  let x: Map[string, i32];\n  print(str_len(\"\"));\n  x\n}";
+    const source = "fn main() -> i32 {\n  let x: Map[string, i32];\n  print(\"\".len());\n  x\n}";
     open(source);
     const diagnostics = h.lastDiagnostics(URI)!.diagnostics;
     const unassigned = diagnostics.find((d) => d.message.includes("it is not assigned yet"));
@@ -5315,7 +5347,7 @@ describe("LSP overload awareness", () => {
       "  x + y",
       "}",
       "fn show(s: string) -> i32 {",
-      "  str_len(s)",
+      "  s.len()",
       "}",
       "fn main() -> i32 {",
       "  show(1) + show(2, 3) + show(\"a\")",

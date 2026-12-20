@@ -1463,7 +1463,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
         // The indexed expression is an imported module's call result.
         let first = lib.make()[0];
         // The path sits inside the brackets.
-        let mut xs: Array[i32] = array_new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(10);
         xs.push(20);
         let picked = xs[lib.pick(1)];
@@ -1476,7 +1476,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
       {
         "lib.rho": `
         fn make() -> Array[i32] {
-          let mut out: Array[i32] = array_new();
+          let mut out: Array[i32] = Array.new();
           out.push(7);
           return out;
         }
@@ -1498,7 +1498,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
         "lib.rho": `
         fn i() -> i32 { return 1000; }
         fn sum() -> i32 {
-          let mut xs: Array[i32] = array_new();
+          let mut xs: Array[i32] = Array.new();
           xs.push(3);
           xs.push(4);
           let mut acc = 0;
@@ -1554,7 +1554,7 @@ describe("module-file rewrite edges (2026 audit)", () => {
     const { value, live } = await runProject(
       `import "aux.rho";
        fn main() -> i32 {
-         let mut xs: Array[i32] = array_new();
+         let mut xs: Array[i32] = Array.new();
          xs.push(3);
          xs.push(4);
          let t = aux.open(Result.Ok(5));

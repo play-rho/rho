@@ -283,16 +283,16 @@ describe("the synthesized ToJson/FromJson impls", () => {
         n: i32,
       }
       struct Holder {
-        w: weak[Other],
+        w: Weak[Other],
       }
 
       fn main() -> i32 {
-        let h = Holder { w: weak_new(Other { n: 1 }) };
+        let h = Holder { w: Weak.new(Other { n: 1 }) };
         let t = h.toJson();
         return t.len();
       }
     `,
-      "type 'Holder' has no compiler-provided ToJson impl: a 'weak[Other]' member has no tree form — write 'impl json.ToJson for Holder' to spell the tree yourself",
+      "type 'Holder' has no compiler-provided ToJson impl: a 'Weak[Other]' member has no tree form — write 'impl json.ToJson for Holder' to spell the tree yourself",
     );
   });
 

@@ -20,10 +20,10 @@ import "rholex.rho";
 // off. The quotes are cut by character position (substring counts
 // characters, not bytes), so an escaped body holding a multi-byte
 // character keeps its closing quote out. The fixture reads the escape
-// back through string.from_bytes, which cannot fail on the
+// back through string.fromBytes, which cannot fail on the
 // serializer's output.
 fn jsonEscapeStr(s: string) -> string {
-  match string.from_bytes(json.serialize(json.Json.Str(s.intoBytes()))) {
+  match string.fromBytes(json.serialize(json.Json.Str(s.intoBytes()))) {
     Option.Some(full) => full.substring(1, full.chars().len() - 1),
     Option.None => "",
   }

@@ -62,7 +62,7 @@ describe("export restrictions (E0201)", () => {
       [
         'pub fn echo(s: string) -> string { s }',
         "pub fn take(b: Bytes) -> i32 { b.len() }",
-        "pub fn give() -> Bytes { bytes_new() }",
+        "pub fn give() -> Bytes { Bytes.new() }",
         "pub fn count(a: Array[byte]) -> i32 { a.len() }",
         "pub fn code(c: char) -> i32 { c as i32 }",
         "pub fn mark(c: char) {}",
@@ -183,13 +183,13 @@ describe("export restrictions (E0201)", () => {
 
   it("rejects a result outside the boundary value set, spanning the function name", () => {
     expectExportError(
-      "pub fn g() -> Array[string] { array_new() }",
+      "pub fn g() -> Array[string] { Array.new() }",
       "exported function 'g' returns 'Array[string]' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
       7,
       8,
     );
     expectExportError(
-      "struct S { items: Array[string] }\npub fn h() -> S { S { items: array_new() } }",
+      "struct S { items: Array[string] }\npub fn h() -> S { S { items: Array.new() } }",
       "exported function 'h' returns 'S' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
       41,
       42,

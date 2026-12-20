@@ -135,7 +135,7 @@ fn secNameEx58(src: Bytes, plan: ini.IniPlan, s: i32) -> string {
   for b in view {
     name.push(b);
   }
-  string.from_bytes(name).unwrapOr("?")
+  string.fromBytes(name).unwrapOr("?")
 }
 
 fn lookupEx58(src: Bytes, plan: ini.IniPlan, s: i32, want: Bytes) -> Bytes {
@@ -165,7 +165,7 @@ fn iniLinesEx58() -> (i32, string) {
     s += 1;
   }
   let mut out = "sections: ${names}";
-  match string.from_bytes(lookupEx58(src, plan, 1, "timeout".intoBytes())) {
+  match string.fromBytes(lookupEx58(src, plan, 1, "timeout".intoBytes())) {
     Some(t) => {
       out += "\nserver.timeout = ${t}";
     },
@@ -173,14 +173,14 @@ fn iniLinesEx58() -> (i32, string) {
   }
   // The JSON document ends with its own newline (the example rides it with
   // a plain `print`), so the normalized line adds no separator of its own.
-  match string.from_bytes(ini.writeJson(src, plan)) {
+  match string.fromBytes(ini.writeJson(src, plan)) {
     Some(t) => {
       out += "\njson: ${t}";
     },
     None => return (-1, out),
   }
   let normalized = ini.writeIni(src, plan);
-  match string.from_bytes(normalized) {
+  match string.fromBytes(normalized) {
     Some(t) => {
       out += "normalized: ${t.substring(0, t.len() - 1).replaceAll("\n", " / ")}";
     },

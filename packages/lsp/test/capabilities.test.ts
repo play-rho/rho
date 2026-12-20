@@ -295,7 +295,7 @@ describe("semantic tokens", () => {
       "}",
       "",
       "fn pick[T](flag: bool, a: T, b: T) -> T {",
-      "  let xs: Array[T] = Array.new();",
+      "  let mut xs: Array[T] = Array.new();",
       "  xs.push(a)",
       "}",
       "",
@@ -326,7 +326,7 @@ describe("semantic tokens", () => {
     assert.equal(at(14, 23)?.type, "parameter", "`a` is a parameter");
     assert.equal(at(14, 26)?.type, "typeParameter", "`a: T`'s type");
     assert.equal(at(14, 32)?.type, "typeParameter", "`b: T`'s type");
-    assert.equal(at(15, 16)?.type, "typeParameter", "`Array[T]`'s argument");
+    assert.equal(at(15, 20)?.type, "typeParameter", "`Array[T]`'s argument");
     // A call after a dot is a method.
     assert.equal(at(16, 5)?.type, "method", "`xs.push(a)`");
   });

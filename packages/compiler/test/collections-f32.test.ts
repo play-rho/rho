@@ -43,7 +43,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
   it("Array[f32] push, get, set, pop round-trip bits exactly", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut a: Array[f32] = array_new();
+        let mut a: Array[f32] = Array.new();
         a.push(1.5);
         a.push(2.25);
         a.set(0, 0.5);
@@ -59,7 +59,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
   it("Array[f32] iteration reads each element as f32", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut a: Array[f32] = array_new();
+        let mut a: Array[f32] = Array.new();
         a.push(1.5);
         a.push(2.0);
         let mut s: f32 = 0.0;
@@ -75,7 +75,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
     const { value, liveObjects } = await runMain(`
       struct H { v: f32 }
       fn main() -> i32 {
-        let mut a: Array[f32] = array_new();
+        let mut a: Array[f32] = Array.new();
         a.push(0.25);
         let h = H { v: a.get(0) };
         return (h.v * 400.0) as i32;
@@ -88,7 +88,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
   it("Map[string, f32] set and get round-trip through the Option payload", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut m: Map[string, f32] = map_new();
+        let mut m: Map[string, f32] = Map.new();
         m.set("a", 2.5);
         m.set("b", 0.25);
         match m.get("a") {
@@ -105,7 +105,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
   it("Map[string, f32] values() snapshot reads as f32", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut m: Map[string, f32] = map_new();
+        let mut m: Map[string, f32] = Map.new();
         m.set("x", 3.5);
         let vs = m.values();
         return (vs.get(0) * 10.0) as i32;
@@ -118,7 +118,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
   it("for (k, v) in Map[string, f32] hands out f32 pair values", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut m: Map[string, f32] = map_new();
+        let mut m: Map[string, f32] = Map.new();
         m.set("x", 3.5);
         let mut acc: f32 = 0.0;
         for (k, v) in m {
@@ -134,7 +134,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
   it("for kv in Map[string, f32] reads kv.1 as f32", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut m: Map[string, f32] = map_new();
+        let mut m: Map[string, f32] = Map.new();
         m.set("k", 1.25);
         let mut acc: f32 = 0.0;
         for kv in m { acc += kv.1 * 4.0; }
@@ -163,7 +163,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
   it("interpolation and println print the f32 value the collection returned", async () => {
     const { printed, liveObjects } = await runMainPrint(`
       fn main() -> i32 {
-        let mut a: Array[f32] = array_new();
+        let mut a: Array[f32] = Array.new();
         a.push(1.5);
         println(a.get(0));
         println("\${a.get(0)}");
@@ -177,7 +177,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
   it("Set[f32] and Map[f32, _] keys stay rejected (floats are not hashable)", () => {
     const set = check(`
       fn main() -> i32 {
-        let s: Set[f32] = set_new();
+        let s: Set[f32] = Set.new();
         return 0;
       }
     `);
@@ -188,7 +188,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
     );
     const map = check(`
       fn main() -> i32 {
-        let m: Map[f32, i32] = map_new();
+        let m: Map[f32, i32] = Map.new();
         return 0;
       }
     `);
@@ -202,7 +202,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
   it("f32 literals keep f32 precision through a Map round-trip", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut m: Map[i32, f32] = map_new();
+        let mut m: Map[i32, f32] = Map.new();
         m.set(1, 0.1);
         match m.get(1) {
           Some(v) => {

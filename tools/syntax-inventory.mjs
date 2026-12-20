@@ -224,7 +224,7 @@ export const SYNTAX_INVENTORY = [
     file: "float-bits.rho",
     group: "types",
     spellings: ["x.toBits()", "f64.fromBits(b)"],
-    spec: ["toBits()", "f64_from_bits(b)"],
+    spec: ["toBits()", "f64.fromBits(b)"],
     readme: [],
     sections: ["Primitive types"],
   },
@@ -509,9 +509,9 @@ export const SYNTAX_INVENTORY = [
   {
     file: "weak.rho",
     group: "memory",
-    spellings: ["weak[T]", "weak_new(x)", "weak_upgrade(w)"],
-    spec: ["weak", "weak[T]", "weak_upgrade"],
-    readme: ["weak[T]"],
+    spellings: ["Weak[T]", "weak_new(x)", "weak_upgrade(w)"],
+    spec: ["Weak", "Weak[T]", "upgrade"],
+    readme: ["Weak[T]"],
     sections: ["Composite types"],
   },
   {

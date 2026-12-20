@@ -137,7 +137,7 @@ describe("interop: the rich boundary over the real pipeline", () => {
     "pub fn shout(s: string) -> string { s + \"!\" }",
     "pub fn byte_len(s: string) -> i32 { s.len() }",
     "pub fn take(b: Bytes) -> i32 { b.len() }",
-    "pub fn make() -> Bytes { bytes_new() }",
+    "pub fn make() -> Bytes { Bytes.new() }",
     "pub fn count(a: Array[byte]) -> i32 { a.len() }",
     "pub fn widen(v: i32) -> i64 { v as i64 }",
     "pub fn narrow(v: i64) -> i32 { v as i32 }",
@@ -266,7 +266,7 @@ describe("interop: the rich boundary over the real pipeline", () => {
     {
       const out = readBuffer(ex, view, bytes, ex.make());
       assert.ok(out instanceof Uint8Array);
-      assert.equal(out.length, 0, "bytes_new() is empty");
+      assert.equal(out.length, 0, "Bytes.new() is empty");
     }
     assert.equal(ex.__rho_live_objects(), 0);
   });

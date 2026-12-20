@@ -186,7 +186,7 @@ fn headerOf(b: Bytes) -> string {
   while nl < b.len() && b[nl] != 10 {
     nl += 1;
   }
-  match string.from_bytes(prefix(b, nl)) {
+  match string.fromBytes(prefix(b, nl)) {
     Some(s) => s,
     None => "?",
   }

@@ -81,7 +81,7 @@ async function trapRecord(source: string): Promise<TrapView> {
 describe("indexing: reads", () => {
   expectMain(`
     fn main() -> i32 {
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       a.push(41);
       a.push(7);
       a[1]
@@ -90,7 +90,7 @@ describe("indexing: reads", () => {
 
   expectMain(`
     fn main() -> i64 {
-      let mut a: Array[i64] = array_new();
+      let mut a: Array[i64] = Array.new();
       a.push(4294967297i64);
       a[0]
     }
@@ -99,7 +99,7 @@ describe("indexing: reads", () => {
   expectMain(`
     fn main() -> i32 {
       // Byte elements read unboxed: the sugar answers the byte's value.
-      let mut a: Array[byte] = array_new();
+      let mut a: Array[byte] = Array.new();
       a.push(250);
       a[0] as i32
     }
@@ -108,7 +108,7 @@ describe("indexing: reads", () => {
   expectMain(`
     fn main() -> i32 {
       // Bytes index like an array of bytes (bounds-checked, i32 answer).
-      let mut b = bytes_new();
+      let mut b = Bytes.new();
       b.push(77);
       b[0]
     }
@@ -117,8 +117,8 @@ describe("indexing: reads", () => {
   expectMain(`
     fn main() -> i32 {
       // Indexing chains and composes with calls and fields.
-      let mut grid: Array[Array[i32]] = array_new();
-      let mut row: Array[i32] = array_new();
+      let mut grid: Array[Array[i32]] = Array.new();
+      let mut row: Array[i32] = Array.new();
       row.push(5);
       grid.push(row);
       grid[0][0]
@@ -128,7 +128,7 @@ describe("indexing: reads", () => {
   expectMain(`
     struct P { x: i32, y: i32 }
     fn main() -> i32 {
-      let mut a: Array[P] = array_new();
+      let mut a: Array[P] = Array.new();
       a.push(P { x: 3, y: 4 });
       a[0].y
     }
@@ -138,7 +138,7 @@ describe("indexing: reads", () => {
 describe("indexing: writes", () => {
   expectMain(`
     fn main() -> i32 {
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       a.push(1);
       a.push(2);
       a[1] = 9;
@@ -149,7 +149,7 @@ describe("indexing: writes", () => {
   expectMain(`
     fn main() -> i32 {
       // Compound writes read the element, apply the operator, write it back.
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       a.push(10);
       a[0] += 5;
       a[0] *= 2;
@@ -160,7 +160,7 @@ describe("indexing: writes", () => {
 
   expectMain(`
     fn main() -> i64 {
-      let mut a: Array[i64] = array_new();
+      let mut a: Array[i64] = Array.new();
       a.push(1000000000000i64);
       a[0] += 1i64;
       a[0]
@@ -171,8 +171,8 @@ describe("indexing: writes", () => {
     fn main() -> i32 {
       // Writing through a temporary sub-object is the set method's own law:
       // b.get(i).set(j, v) mutates the inner array, and so does the sugar.
-      let mut grid: Array[Array[i32]] = array_new();
-      let mut row: Array[i32] = array_new();
+      let mut grid: Array[Array[i32]] = Array.new();
+      let mut row: Array[i32] = Array.new();
       row.push(1);
       grid.push(row);
       grid[0][0] = 8;
@@ -184,7 +184,7 @@ describe("indexing: writes", () => {
     fn main() -> i32 {
       // A copy of the array value shares storage (the documented collection
       // aliasing law), so writes through one name are visible through both.
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       a.push(1);
       let mut b = a;
       b[0] = 42;
@@ -195,7 +195,7 @@ describe("indexing: writes", () => {
   expectMain(`
     fn main() -> i32 {
       // The index can be any expression, evaluated once.
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       a.push(3);
       a.push(4);
       let i = 0;
@@ -208,7 +208,7 @@ describe("indexing: writes", () => {
     fn main() -> i32 {
       // Bytes write back through the same sugar: the store keeps the value's
       // low eight bits, so the 0 and 255 edges read back exactly.
-      let mut b = bytes_new();
+      let mut b = Bytes.new();
       b.push(0);
       b.push(0);
       b[0] = 255;
@@ -220,7 +220,7 @@ describe("indexing: writes", () => {
   expectMain(`
     fn main() -> i32 {
       // A byte value rides the write as the already-masked word.
-      let mut b = bytes_new();
+      let mut b = Bytes.new();
       b.push(0);
       let v: byte = 200;
       b[0] = v;
@@ -230,13 +230,13 @@ describe("indexing: writes", () => {
 
   expectMain(`
     fn main() -> i32 {
-      // b.set(i, v) is the write the sugar lowers to; bytes_set(b, i, v) is
+      // b.set(i, v) is the write the sugar lowers to; b.set( i, v) is
       // its free-function spelling.
-      let mut b = bytes_new();
+      let mut b = Bytes.new();
       b.push(1);
       b.push(2);
       b.set(0, 10);
-      bytes_set(b, 1, 20);
+      b.set( 1, 20);
       b[0] + b[1]
     }
   `, 30);
@@ -246,7 +246,7 @@ describe("indexing: writes", () => {
       // Compound writes read the byte's i32 value, apply the operator and
       // store the low eight bits back: 250 + 5 stores 255, then 255 + 5
       // stores 260's low byte, 4 — the same answer masking gives.
-      let mut b = bytes_new();
+      let mut b = Bytes.new();
       b.push(250);
       b[0] += 5;
       let at0 = b[0];
@@ -259,7 +259,7 @@ describe("indexing: writes", () => {
     fn main() -> i32 {
       // The other compound spellings follow the plain i32 operator rule
       // before the store truncates: 15 - 7 = 8, 8 << 1 = 16, 16 ^ 3 = 19.
-      let mut b = bytes_new();
+      let mut b = Bytes.new();
       b.push(15);
       b[0] -= 7;
       b[0] <<= 1;
@@ -272,7 +272,7 @@ describe("indexing: writes", () => {
     fn main() -> i32 {
       // The index write needs no mut on the binding either (the Bytes object
       // itself is what mutates), and an alias sees the write.
-      let mut b = bytes_new();
+      let mut b = Bytes.new();
       b.push(9);
       let alias = b;
       b[0] = 40;
@@ -285,7 +285,7 @@ describe("indexing: writes", () => {
       // The compound form in a loop — the shape the hoist fix guards: the
       // receiver temp is re-duped per iteration, the read borrows it, the
       // write-back consumes it, and the answer stays exact.
-      let mut b = bytes_new();
+      let mut b = Bytes.new();
       b.push(100);
       b.push(200);
       let mut k = 0;
@@ -302,7 +302,7 @@ describe("indexing: bounds traps and locations", () => {
   it("a[i] out of bounds traps with the .get record shape", async () => {
     const rec = await trapRecord(`
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a[2]
       }
@@ -316,7 +316,7 @@ describe("indexing: bounds traps and locations", () => {
   it("a negative index wraps unsigned and traps", async () => {
     const rec = await trapRecord(`
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         let i = 0 - 1;
         a[i]
@@ -328,7 +328,7 @@ describe("indexing: bounds traps and locations", () => {
 
   it("the trap record's offset names the whole a[i] site", async () => {
     const source = `fn main() -> i32 {
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   a.push(1);
   a[5]
 }`;
@@ -341,7 +341,7 @@ describe("indexing: bounds traps and locations", () => {
   it("a[i] = v past the end traps on the write", async () => {
     const rec = await trapRecord(`
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a[1] = 2;
         a[0]
@@ -355,7 +355,7 @@ describe("indexing: bounds traps and locations", () => {
   it("bytes[i] out of bounds traps", async () => {
     const rec = await trapRecord(`
       fn main() -> i32 {
-        let b = bytes_new();
+        let mut b = Bytes.new();
         b[0]
       }
     `);
@@ -367,7 +367,7 @@ describe("indexing: bounds traps and locations", () => {
   it("b[i] = v past the end traps on the write", async () => {
     const rec = await trapRecord(`
       fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(1);
         b[1] = 2;
         b[0]
@@ -381,7 +381,7 @@ describe("indexing: bounds traps and locations", () => {
   it("a negative Bytes write index wraps unsigned and traps", async () => {
     const rec = await trapRecord(`
       fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(1);
         let i = 0 - 3;
         b[i] = 9;
@@ -395,7 +395,7 @@ describe("indexing: bounds traps and locations", () => {
 
   it("the Bytes write trap record's offset names the whole b[i] site", async () => {
     const source = `fn main() -> i32 {
-  let mut b = bytes_new();
+  let mut b = Bytes.new();
   b.push(1);
   b[4] = 2;
   b[0]
@@ -409,7 +409,7 @@ describe("indexing: bounds traps and locations", () => {
   it("a Bytes compound form past the end traps on the read", async () => {
     const rec = await trapRecord(`
       fn main() -> i32 {
-        let mut b = bytes_new();
+        let mut b = Bytes.new();
         b.push(1);
         b[1] += 2;
         b[0]
@@ -433,8 +433,8 @@ describe("indexing: rejected shapes", () => {
   };
 
   it("maps, sets and strings are not indexable, with the accessor named", () => {
-    mustFail("fn main() { let m = map_new(); let _ = m[0]; }", "use m.get(k)");
-    mustFail("fn main() { let s = set_new(); let _ = s[0]; }", "sets have no positions");
+    mustFail("fn main() { let mut m = Map.new(); let _ = m[0]; }", "use m.get(k)");
+    mustFail("fn main() { let mut s = Set.new(); let _ = s[0]; }", "sets have no positions");
     mustFail(
       "fn main() { let _ = \"abc\"[0]; }",
       "use for..in to walk characters or s.charAt(i) for one",
@@ -443,47 +443,47 @@ describe("indexing: rejected shapes", () => {
 
   it("a wrong-typed index names the place", () => {
     mustFail(
-      "fn main() { let a: Array[i32] = array_new(); let _ = a[\"x\"]; }",
+      "fn main() { let a: Array[i32] = Array.new(); let _ = a[\"x\"]; }",
       "Array index",
     );
   });
 
   it("index assignment on a non-array, non-bytes value names the write to use", () => {
     mustFail(
-      "fn main() { let mut m = map_new(); m[0] = 1; }",
+      "fn main() { let mut m = Map.new(); m[0] = 1; }",
       "use m.set(k, v) to write a map entry",
     );
     mustFail(
-      "fn main() { let mut s = set_new(); s[0] = 1; }",
+      "fn main() { let mut s = Set.new(); s[0] = 1; }",
       "only Array[T] and Bytes values support index assignment",
     );
   });
 
   it("a Bytes write accepts i32 and byte values, nothing else", () => {
     mustFail(
-      'fn main() { let mut b = bytes_new(); b[0] = "x"; }',
+      'fn main() { let mut b = Bytes.new(); b[0] = "x"; }',
       "assigning to a Bytes element: expected 'i32', found 'string'",
     );
     mustFail(
-      "fn main() { let mut b = bytes_new(); b[0] = 1.5; }",
+      "fn main() { let mut b = Bytes.new(); b[0] = 1.5; }",
       "assigning to a Bytes element: expected 'i32', found 'f64'",
     );
     mustFail(
-      "fn main() { let mut b = bytes_new(); b[0] = true; }",
+      "fn main() { let mut b = Bytes.new(); b[0] = true; }",
       "assigning to a Bytes element: expected 'i32', found 'bool'",
     );
   });
 
   it("a field write through an indexed element over an immutable binding names the root", () => {
     mustFail(
-      "struct P { x: i32 } fn main() { let a: Array[P] = array_new(); a[0].x = 1; }",
+      "struct P { x: i32 } fn main() { let a: Array[P] = Array.new(); a[0].x = 1; }",
       "cannot assign to field of immutable variable 'a'; change its declaration to 'let mut a'",
     );
   });
 
   it("a field write through a call result names the call and the dying temporary", () => {
     mustFail(
-      "struct P { x: i32 } fn make() -> Array[P] { let a: Array[P] = Array.new(); a.push(P { x: 1 }); a } fn main() { make()[0].x = 1; }",
+      "struct P { x: i32 } fn make() -> Array[P] { let mut a: Array[P] = Array.new(); a.push(P { x: 1 }); a } fn main() { make()[0].x = 1; }",
       "'make()' is a call result — the value dies at the end of this statement, so the write would be lost",
     );
   });
@@ -497,14 +497,14 @@ describe("indexing: rejected shapes", () => {
 
   it("a field write through a slice view's element names the view's value read", () => {
     mustFail(
-      "struct P { x: i32 } fn main() { let xs: Array[P] = Array.new(); xs.push(P { x: 1 }); let s = xs[0..1]; s[0].x = 1; }",
+      "struct P { x: i32 } fn main() { let mut xs: Array[P] = Array.new(); xs.push(P { x: 1 }); let s = xs[0..1]; s[0].x = 1; }",
       "a slice view's element read comes back by value — the view borrows its owner and hands out no place to write through",
     );
   });
 
   it("a field write through a scalar element read names the value, not a place", () => {
     mustFail(
-      "fn main() { let a: Array[i32] = Array.new(); a.push(1); a[0].x = 1; }",
+      "fn main() { let mut a: Array[i32] = Array.new(); a.push(1); a[0].x = 1; }",
       "the element read comes back by value, not as a place",
     );
   });
@@ -513,7 +513,7 @@ describe("indexing: rejected shapes", () => {
     // The one mutability law: an index write goes through the binding, so
     // the root must be mutable, exactly like `a.set(0, v)` does now.
     const refused = check(
-      "fn main() -> i32 { let a: Array[i32] = array_new(); a[0] = 1; return a[0]; }",
+      "fn main() -> i32 { let a: Array[i32] = Array.new(); a[0] = 1; return a[0]; }",
     );
     assert.equal(refused.ok, false, "a let root must refuse");
     assert.deepEqual(
@@ -521,11 +521,11 @@ describe("indexing: rejected shapes", () => {
       ["E0218"],
     );
     const ok = check(
-      "fn main() -> i32 { let mut a: Array[i32] = array_new(); a[0] = 1; return a[0]; }",
+      "fn main() -> i32 { let mut a: Array[i32] = Array.new(); a[0] = 1; return a[0]; }",
     );
     assert.equal(ok.ok, true, ok.diagnostics.map((d) => d.message).join("; "));
     const bytesOk = check(
-      "fn main() -> i32 { let mut b = bytes_new(); b.push(0); b[0] = 1; return b[0]; }",
+      "fn main() -> i32 { let mut b = Bytes.new(); b.push(0); b[0] = 1; return b[0]; }",
     );
     assert.equal(bytesOk.ok, true, bytesOk.diagnostics.map((d) => d.message).join("; "));
   });
@@ -554,19 +554,19 @@ describe("indexing: rejected shapes", () => {
 
   it("a wrong-width index is rejected on reads and writes, Array and Bytes alike", () => {
     mustFail(
-      "fn main() { let a: Array[i32] = array_new(); let _ = a[0i64]; }",
+      "fn main() { let a: Array[i32] = Array.new(); let _ = a[0i64]; }",
       "Array index: expected 'i32', found 'i64'",
     );
     mustFail(
-      "fn main() { let a: Array[i32] = array_new(); let _ = a[true]; }",
+      "fn main() { let a: Array[i32] = Array.new(); let _ = a[true]; }",
       "Array index: expected 'i32', found 'bool'",
     );
     mustFail(
-      "fn main() { let mut a: Array[i32] = array_new(); a[0i64] = 1; }",
+      "fn main() { let mut a: Array[i32] = Array.new(); a[0i64] = 1; }",
       "Array index: expected 'i32', found 'i64'",
     );
     mustFail(
-      "fn main() { let b = bytes_new(); let _ = b[0i64]; }",
+      "fn main() { let mut b = Bytes.new(); let _ = b[0i64]; }",
       "Bytes index: expected 'i32', found 'i64'",
     );
   });
@@ -806,7 +806,7 @@ describe("indexing: field writes through indexed places", () => {
 describe("indexing: formatter", () => {
   it("a[i] and a[i] = v print as written and round-trip", () => {
     const src = `fn main() -> i32 {
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   a.push(1);
   a[0] += 2;
   a[a[0] - 3] = 7;
@@ -822,7 +822,7 @@ describe("indexing: formatter", () => {
 
   it("the Bytes write sugar prints as written and round-trip", () => {
     const src = `fn main() -> i32 {
-  let mut b = bytes_new();
+  let mut b = Bytes.new();
   b.push(1);
   b[0] += 2;
   b[1] = b[0] + 3;
@@ -839,7 +839,7 @@ describe("indexing: formatter", () => {
 
   it("comments around indexing survive formatting", () => {
     const src = `fn main() -> i32 {
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   a.push(1);
   // read the first slot
   let v = a[0];

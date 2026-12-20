@@ -18,7 +18,7 @@ fn secName(src: Bytes, plan: ini.IniPlan, s: i32) -> string {
   for b in view {
     name.push(b);
   }
-  string.from_bytes(name).unwrapOr("?")
+  string.fromBytes(name).unwrapOr("?")
 }
 
 // The value of one key in section s: a document-order walk over the
@@ -47,7 +47,7 @@ fn show(src: Bytes, plan: ini.IniPlan) -> i32 {
   println("sections: ${names}");
 
   // The lookup every config reader wants, spelled over the plan.
-  match string.from_bytes(lookup(src, plan, 1, "timeout".intoBytes())) {
+  match string.fromBytes(lookup(src, plan, 1, "timeout".intoBytes())) {
     Some(t) => println("server.timeout = ${t}"),
     None => {
       println("timeout is not text");
@@ -58,7 +58,7 @@ fn show(src: Bytes, plan: ini.IniPlan) -> i32 {
   // The two writers. The JSON document is one line; the normalized INI
   // re-quotes the banner (its value carries a comma and a space) and
   // drops the comment, and parsing it again writes back identical bytes.
-  match string.from_bytes(ini.writeJson(src, plan)) {
+  match string.fromBytes(ini.writeJson(src, plan)) {
     Some(t) => print("json: ${t}"),
     None => {
       println("json is not text");
@@ -66,7 +66,7 @@ fn show(src: Bytes, plan: ini.IniPlan) -> i32 {
     },
   }
   let normalized = ini.writeIni(src, plan);
-  match string.from_bytes(normalized) {
+  match string.fromBytes(normalized) {
     // The document ends with one newline; the print joins the lines with
     // " / " instead.
     Some(t) => println("normalized: ${t.substring(0, t.len() - 1).replaceAll("\n", " / ")}"),

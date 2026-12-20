@@ -77,7 +77,7 @@ describe("emit: demand-driven runtime", () => {
   it("a map program leaves out the float formatter, array, bytes and weak runtime", () => {
     const wasm = compileOk(
       `fn main() -> i32 {` +
-        ` let mut m: Map[i32, i32] = map_new(); m.set(1, 2);` +
+        ` let mut m: Map[i32, i32] = Map.new(); m.set(1, 2);` +
         ` let v = match m.get(1) { Some(x) => x, None => 0 };` +
         ` return v; }`,
     );
@@ -127,10 +127,10 @@ describe("emit: demand-driven runtime", () => {
     // Without the module-dependent weak edge out of rho_drop, the disposal
     // walk would call an excluded helper (the emitter's validation throws).
     const wasm = compileOk(
-      `struct N { s: Option[weak[N]] }` +
+      `struct N { s: Option[Weak[N]] }` +
         ` fn main() -> i32 {` +
         ` let mut n = N { s: None };` +
-        ` n.s = Some(weak_new(n));` +
+        ` n.s = Some(Weak.new(n));` +
         ` n = N { s: None };` +
         ` return 0; }`,
     );

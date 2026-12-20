@@ -107,6 +107,7 @@ import {
   layoutStructFields,
   structFieldIndex,
   typeName,
+  typeName as displayTypeNameOf,
   typesEqual,
   groupTypeMembers,
 } from "./types.js";
@@ -1566,14 +1567,72 @@ const NAMING_LINT_CODE = "W0201";
  * the builtin constructor surface. spec/style.md names the `Type.new()`
  * spellings (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) the
  * constructor forms of the language, so the legacy bare spellings warn here.
- * The aliases stay accepted — every call still compiles and lowers exactly
- * as before — so the answer is a WARNING, never an error, like the naming
- * lint: modernization is convention in 0.1.x, reported rather than
- * rejected. Not reported here: a program shadowing one of the names (the
- * call resolves to the user's function, which is no alias at all), and the
- * sugar spellings themselves (they never pass through the bare dispatch).
+ * Since the std-only law the bare names resolve only inside the standard
+ * library's own files (STD_ONLY_PRIMITIVES below refuses them everywhere
+ * else), so the lint's audience is the std tree itself — the one place the
+ * aliases still compile. There the answer stays a WARNING, never an error:
+ * modernization is convention in 0.1.x, reported rather than rejected.
+ * Not reported here: a program shadowing one of the names (the call
+ * resolves to the user's function, which is no alias at all), and the sugar
+ * spellings themselves (they never pass through the bare dispatch).
  */
 const DEPRECATION_LINT_CODE = "W0202";
+
+/**
+ * The std-only law: the snake_case runtime primitives and the user surface
+ * that replaces each. `array_new`, `str_from_bytes`, `weak_new`,
+ * `f64_from_bits` and their kin are the emitter's own vocabulary — the
+ * runtime layer's function names, not the language's — so the checker
+ * resolves them only inside the files the project loader resolved under the
+ * `std` dependency (see `stdRanges`). Everywhere else the name is undefined
+ * (E0205) with the camelCase spelling named, because every primitive has a
+ * user-surface twin: the constructor sugar (`Array.new()`), the method or
+ * static spelling (`s.len()`, `f64.fromBits(b)`, `Weak.new(v)`), or the
+ * qualified namespace form (`string.fromBytes(b)`). The eight visible
+ * builtins (`print`, `println`, `eprint`, `eprintln`, `readLine`, `assert`,
+ * `debug_assert`, `unreachable`) are the language's own I/O and checking
+ * vocabulary and stay resolvable everywhere — they are camelCase or law
+ * words, never snake_case. The runtime primitives themselves are documented
+ * in spec/internals/primitives.md, never in the user-facing builtin pages.
+ */
+const STD_ONLY_PRIMITIVES: ReadonlyMap<string, string> = new Map([
+  ["str_len", "s.len()"],
+  ["str_chars", "s.chars()"],
+  ["str_char_at", "s.charAt(i)"],
+  ["str_chars_count", "s.charsCount()"],
+  ["str_from_bytes", "string.fromBytes(b)"],
+  ["str_from_bytes_lossy", "string.fromBytesLossy(b)"],
+  ["str_into_bytes", "string.intoBytes(s)"],
+  ["array_new", "Array.new()"],
+  ["array_push", "a.push(v)"],
+  ["array_pop", "a.pop()"],
+  ["array_get", "a.get(i)"],
+  ["array_set", "a.set(i, v)"],
+  ["array_len", "a.len()"],
+  ["bytes_new", "Bytes.new()"],
+  ["bytes_push", "b.push(v)"],
+  ["bytes_get", "b.get(i)"],
+  ["bytes_set", "b.set(i, v)"],
+  ["bytes_len", "b.len()"],
+  ["map_new", "Map.new()"],
+  ["map_set", "m.set(k, v)"],
+  ["map_get", "m.get(k)"],
+  ["map_get_or", "m.getOr(k, d)"],
+  ["map_has", "m.has(k)"],
+  ["map_len", "m.len()"],
+  ["map_remove", "m.remove(k)"],
+  ["map_keys", "m.keys()"],
+  ["map_values", "m.values()"],
+  ["set_new", "Set.new()"],
+  ["set_add", "s.add(v)"],
+  ["set_has", "s.has(v)"],
+  ["set_len", "s.len()"],
+  ["set_remove", "s.remove(v)"],
+  ["weak_new", "Weak.new(v)"],
+  ["weak_upgrade", "w.upgrade()"],
+  ["f64_from_bits", "f64.fromBits(b)"],
+  ["f32_from_bits", "f32.fromBits(b)"],
+]);
 
 /**
  * The struct-reference-cycle lint (W0207), the checker's voice for the type
@@ -1584,14 +1643,14 @@ const DEPRECATION_LINT_CODE = "W0202";
  * — the leak `rho run --leak-report` names at exit, caught here at the
  * declaration. The law (see the W0207 registry row for the full exemptions):
  * edges run from struct S to struct T when S declares a field whose type is
- * the heap struct T; `weak[T]` fields are the fix and never edges; enum
+ * the heap struct T; `Weak[T]` fields are the fix and never edges; enum
  * payload references are the data shape (rho's List enum self-references) and
  * never edges; a struct field of its own type is a size-1 component — still
  * able to build acyclic chains, and the write-site lint W0206 catches the
  * actual self-store — so it stays silent; collections, tuples, fixed arrays
  * and generic instantiations are not graph nodes. The diagnostic names the
  * back edge — the first-declared member's first field pointing inside the
- * component — and the `weak[T]` spelling that breaks the cycle. A WARNING,
+ * component — and the `Weak[T]` spelling that breaks the cycle. A WARNING,
  * like every checker lint: the shape permits leaks, it does not force them
  * (a null field breaks any instance graph at runtime).
  */
@@ -1611,14 +1670,16 @@ const DEPRECATED_BARE_BUILTINS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
- * The bare builtins the style guide keeps as accepted aliases: a user
- * declaration shadowing one of these names may keep the builtin's own
- * spelling (the snake shapes below predate the camelCase rename — new
- * surface names arrive camelCase, like `readLine`, and never warn).
- * Kept in step with `RHO_BUILTIN_FUNCTIONS` in builtins-doc.ts (the names
- * are duplicated here rather than imported so the checker's bundle does not
- * grow by the whole documentation table); the builtins-doc census asserts
- * the two sets agree.
+ * The bare builtins the naming lint (W0201) exempts: a user declaration
+ * shadowing one of these names may keep the builtin's own spelling (the
+ * snake shapes below predate the camelCase rename — new surface names
+ * arrive camelCase, like `readLine`, and never warn; `debug_assert` is the
+ * one visible builtin whose own spelling carries an underscore, the law
+ * word the exemption covers). Kept in step with `RHO_BUILTIN_FUNCTIONS` +
+ * `RHO_PRIMITIVE_FUNCTIONS` in builtins-doc.ts (the names are duplicated
+ * here rather than imported so the checker's bundle does not grow by the
+ * whole documentation table); the builtins-doc census asserts the three
+ * sets agree.
  */
 const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   "print",
@@ -1626,6 +1687,9 @@ const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   "eprint",
   "eprintln",
   "readLine",
+  "assert",
+  "debug_assert",
+  "unreachable",
   "str_len",
   "str_chars",
   "str_char_at",
@@ -1889,6 +1953,9 @@ const BUILTIN_METHOD_NAMES = new Set([
   "add",
   // The string -> bytes move consumes its receiver, so it has no method value.
   "intoBytes",
+  // The weak observer's upgrade: it answers a fresh Option[T] and keeps the
+  // receiver, so there is no closure object to capture either.
+  "upgrade",
   // The f32/f64 math intrinsics: each compiles to exactly one wasm
   // instruction on the receiver, so there is no closure object to capture.
   "sqrt",
@@ -2940,7 +3007,7 @@ class Checker {
   /** Names a type parameter may not take: primitives and built-in generics. */
   private static readonly RESERVED_TYPE_NAMES: ReadonlySet<string> = new Set([
     "i32", "i64", "f32", "f64", "bool", "byte", "char", "string", "unit",
-    "Bytes", "Array", "Map", "Set", "weak", "Option", "Result", "Self",
+    "Bytes", "Array", "Map", "Set", "Weak", "Option", "Result", "Self",
   ]);
 
   /** The limit after which recursive generic instantiation is reported as runaway. */
@@ -3022,6 +3089,18 @@ class Checker {
   readonly moduleHints: ReadonlyMap<string, string> | undefined;
 
   /**
+   * The composite-source ranges (start, end offsets) of the files the project
+   * loader resolved under the `std` dependency — the standard library's own
+   * units. The std-only law (STD_ONLY_PRIMITIVES) consults this: a
+   * snake_case runtime primitive resolves only at a site inside one of these
+   * ranges; everywhere else the name is refused with its camelCase surface
+   * named. Undefined or empty: the compile names no std file (a single user
+   * file, a project that ships no std), and no primitive resolves. The
+   * ranges ride composite coordinates, the same space call spans live in.
+   */
+  readonly stdRanges: readonly { start: number; end: number }[] | undefined;
+
+  /**
    * The open-expectation carrier: the frame of the call currently checking
    * its arguments, recording the diagnostics list position and the error
    * count at the call's entry. A light closure argument reads the frame to
@@ -3085,9 +3164,30 @@ class Checker {
   /** Which emitted diagnostics are closure walls, for the root-cause keying. */
   private closureWallDiagnostics = new Set<number>();
 
-  constructor(opts?: { simdDisabled?: boolean; moduleHints?: ReadonlyMap<string, string> }) {
+  constructor(opts?: {
+    simdDisabled?: boolean;
+    moduleHints?: ReadonlyMap<string, string>;
+    stdRanges?: readonly { start: number; end: number }[];
+  }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
+    this.stdRanges = opts?.stdRanges;
+  }
+
+  /**
+   * Whether a call site sits inside a file the project loader resolved under
+   * the `std` dependency — the only place the snake_case runtime primitives
+   * resolve (STD_ONLY_PRIMITIVES). The ranges are few (one per std unit) and
+   * queried once per builtin call, so a linear walk over them is cheap; a
+   * project build carries exactly the units it imported.
+   */
+  private isStdSite(span: Span): boolean {
+    const ranges = this.stdRanges;
+    if (ranges === undefined) return false;
+    for (const r of ranges) {
+      if (span.start >= r.start && span.start < r.end) return true;
+    }
+    return false;
   }
 
   error(message: string, span: Span, code = "E0200"): Diagnostic | undefined {
@@ -3224,7 +3324,7 @@ class Checker {
    * generic instantiation's fields have no declaration to walk. Components of
    * size > 1 whose every edge is strong warn once, naming the back edge (the
    * first-declared member's first field into the component) with the
-   * `weak[T]` spelling that breaks the cycle; a struct whose field is its own
+   * `Weak[T]` spelling that breaks the cycle; a struct whose field is its own
    * type is a size-1 component and stays silent (see CYCLE_LINT_CODE).
    * Runs after every body check (the resolved layouts are final) and costs
    * one pass over the declarations plus Tarjan's SCC — nothing a program
@@ -3333,7 +3433,7 @@ class Checker {
       // The field's own declaration span, from the AST the layout came from.
       const fieldDecl = decls[source]!.fields.find((f) => f.name === edge.field);
       this.warning(
-        `structs ${joined} reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare '${edge.field}' as 'weak[${targetName}]' in struct '${decls[source]!.name}' (store it with 'weak_new', read it back with 'weak_upgrade')`,
+        `structs ${joined} reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare '${edge.field}' as 'Weak[${targetName}]' in struct '${decls[source]!.name}' (store it with 'Weak.new', read it back with '.upgrade()')`,
         fieldDecl?.span ?? decls[source]!.nameSpan,
         CYCLE_LINT_CODE,
       );
@@ -4064,7 +4164,7 @@ class Checker {
       return;
     }
     const builtinArity: Record<string, number> = {
-      Option: 1, Result: 2, weak: 1, Array: 1, Slice: 1, Map: 2, Set: 1,
+      Option: 1, Result: 2, Weak: 1, Array: 1, Slice: 1, Map: 2, Set: 1,
     };
     if (te.typeArgs.length > 0) {
       // hasOwn guard: `te.name` is user source text, and a bare member
@@ -4369,9 +4469,9 @@ class Checker {
         }
         return this.ctx.getOrCreateResult(okT, errT);
       }
-      if (typeExpr.name === "weak") {
+      if (typeExpr.name === "Weak") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'weak' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          this.error(`type 'Weak' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
           return { kind: "error" };
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -4382,10 +4482,24 @@ class Checker {
           return { kind: "error" };
         }
         if (!isHeap(inner)) {
-          this.error(`weak[T] requires a heap-allocated type, found '${typeName(inner)}'`, typeExpr.span, "E0207");
+          this.error(`Weak[T] requires a heap-allocated type, found '${typeName(inner)}'`, typeExpr.span, "E0207");
           return { kind: "error" };
         }
         return { kind: "weak", inner };
+      }
+      // The lowercase `weak[T]` spelling is retired: the weak-reference type
+      // is the one builtin type that read lower-case, and the naming law
+      // (spec/style.md) spells every type PascalCase. The error names the
+      // one spelling that exists so a stale source fixes itself in one step.
+      if (typeExpr.name === "weak") {
+        const inner = typeExpr.typeArgs[0];
+        const innerName = inner !== undefined && inner.kind === "NamedType" ? inner.name : "T";
+        this.error(
+          `unknown type 'weak' — the weak-reference type is spelled 'Weak[T]'; write 'Weak[${innerName}]'`,
+          typeExpr.span,
+          "E0207",
+        );
+        return { kind: "error" };
       }
       if (typeExpr.name === "Array") {
         if (typeExpr.typeArgs.length !== 1) {
@@ -4765,7 +4879,7 @@ class Checker {
         : `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — use a plain struct, or store the fields separately`,
       "enum payload":
         `enum variants cannot carry '${name}': ${inline} and payload slots live inside a heap object's tagged layout — give the variant a plain-struct payload instead`,
-      weak: `weak[${name}] is refused: a weak reference points at a heap object and ${inline} — there is nothing to point at; weak[T] takes heap-typed T`,
+      weak: `Weak[${name}] is refused: a weak reference points at a heap object and ${inline} — there is nothing to point at; Weak[T] takes heap-typed T`,
       "export boundary":
         `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct, or flatten the ${forArray ? "elements" : "fields"} into scalar parameters`,
       "extern boundary":
@@ -4867,7 +4981,7 @@ class Checker {
         `collections cannot hold '${name}': ${view} and collection slots are reference-sized words that outlive one scope — store the owner array and slice it where it is used`,
       "enum payload":
         `enum variants cannot carry '${name}': ${view} and payload slots live inside a heap object's tagged layout that outlives one scope — give the variant a plain-struct payload instead`,
-      weak: `weak[${name}] is refused: a weak reference points at a heap object and ${view} — there is nothing to point at; weak[T] takes heap-typed T`,
+      weak: `Weak[${name}] is refused: a weak reference points at a heap object and ${view} — there is nothing to point at; Weak[T] takes heap-typed T`,
       "struct field":
         `struct fields cannot hold '${name}': ${view} and a field lives as long as its containing object, which no one scope protects — store the owner array in the field and slice it where it is used`,
       "slice element":
@@ -5947,7 +6061,7 @@ class Checker {
       this.inferFromArg(te.typeArgs[0]!, actual.elem, bindings, span, what);
       return;
     }
-    if (te.name === "weak" && te.typeArgs.length === 1) {
+    if (te.name === "Weak" && te.typeArgs.length === 1) {
       if (actual.kind !== "weak") return mismatch();
       this.inferFromArg(te.typeArgs[0]!, actual.inner, bindings, span, what);
       return;
@@ -8098,7 +8212,9 @@ class Checker {
 
   /**
    * The builtin static-call heads: the constructor sugar's type names
-   * (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`). With `.` the
+   * (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`, `Weak.new(v)`)
+   * and the primitive types that carry static functions (`f64.fromBits(b)`,
+   * `f32.fromBits(b)`, the string namespace's conversions). With `.` the
    * one separator these spell like any other dot chain, so the fixed
    * resolution order routes them to the same FieldExpr shape the postfix
    * parser always built for the sugar — after locals, before/after the enum
@@ -8106,7 +8222,10 @@ class Checker {
    * (typeNameTaken rejects them), so a plain name check is sound.
    */
   private isStaticSugarHead(head: string): boolean {
-    return head === "Array" || head === "Map" || head === "Set" || head === "Bytes";
+    return (
+      head === "Array" || head === "Map" || head === "Set" || head === "Bytes" ||
+      head === "Weak" || head === "f64" || head === "f32" || head === "string"
+    );
   }
 
   /**
@@ -8835,7 +8954,7 @@ class Checker {
    * or undefined when implementing `Show` for it is not a thing. The
    * eligible set: every named or container type (struct, enum, tuple,
    * Array, Map, Set, Bytes — an Option/Result instance is an enum).
-   * `unit`, `V128`, `weak[...]`, function types and trait objects keep
+   * `unit`, `V128`, `Weak[...]`, function types and trait objects keep
    * their own wording: a weak reference has no object to print, V128 is the
    * SIMD primitive, and a trait object of another trait carries that
    * trait's contract, not Show's.
@@ -9101,7 +9220,7 @@ class Checker {
       case "set":
         return { kind: "NamedType", name: "Set", typeArgs: [this.typeExprFor(type.elem)], span: z };
       case "weak":
-        return { kind: "NamedType", name: "weak", typeArgs: [this.typeExprFor(type.inner)], span: z };
+        return { kind: "NamedType", name: "Weak", typeArgs: [this.typeExprFor(type.inner)], span: z };
       case "dyn":
         return { kind: "DynTypeExpr", name: type.traitName, span: z };
       default:
@@ -11630,29 +11749,6 @@ class Checker {
         if (enumName === "Result" && (variantName === "Ok" || variantName === "Err")) {
           return this.checkBuiltinResultCtor(expr, variantName, expected);
         }
-        // The string <-> bytes conversions live under the `string` namespace:
-        // `string.from_bytes(b)` validates UTF-8 into Option[string],
-        // `string.from_bytes_lossy(b)` decodes with one U+FFFD per maximal
-        // ill-formed subsequence, and `string.intoBytes(s)` moves the text's
-        // UTF-8 bytes into a fresh buffer (the same move the `s.intoBytes()`
-        // method spelling performs; the builtins doc prints this qualified
-        // form). A function the program defines under the same path (a module
-        // literally named `string`) wins, like every bare builtin gives user
-        // code precedence — the full path is the shadow key the builtin
-        // switch consults for this spelling.
-        if (
-          enumName === "string" &&
-          (variantName === "from_bytes" || variantName === "from_bytes_lossy" || variantName === "intoBytes")
-        ) {
-          const builtinName =
-            variantName === "from_bytes"
-              ? "str_from_bytes"
-              : variantName === "from_bytes_lossy"
-                ? "str_from_bytes_lossy"
-                : "str_into_bytes";
-          const builtin = this.tryCheckBuiltinFn(expr, builtinName, expected, `${enumName}.${variantName}`);
-          if (builtin !== undefined) return builtin;
-        }
         const info = this.resolveEnumCtor(enumName, variantName, expr.callee.span, expected);
         if (info === undefined) return { kind: "error" };
         return this.checkEnumCtorCallWithInfo(expr, info);      }
@@ -12821,26 +12917,34 @@ class Checker {
     callee: FieldExpr,
     expected: RhoType | undefined,
   ): RhoType {
-    // Constructor sugar on the builtin collection type names: `Array.new()`,
-    // Map.new()`, `Set.new()`, `Bytes.new()`. It resolves to the same
+    // Static builtins on the builtin type names: the constructor sugar
+    // (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`, `Weak.new(v)`)
+    // and the primitive types' static functions (`f64.fromBits(b)`,
+    // `f32.fromBits(b)`, `string.fromBytes(b)`, `string.fromBytesLossy(b)`,
+    // `string.intoBytes(s)`). The constructor sugar resolves to the same
     // zero-arg builtins the bare spellings (`array_new()`, `map_new()`, ...)
-    // name; the bare names stay valid but warn (W0202, the deprecation
-    // lint). A local binding shadowing the type
-    // name keeps its meaning — the sugar applies only when the receiver
-    // names no variable (parameters first, like every identifier). User
-    // declarations cannot shadow these names (typeNameTaken rejects them),
-    // so no user-type guard is needed. The element/key/value types come from
-    // the context's expected type, with the same i32 defaults the bare
-    // builtins fall back to — or the site pins them with an explicit
-    // type-argument list (`Map.new[K, V]()`, handled at the top of the body;
-    // the zero-sample spelling when no expectation exists).
+    // name; those bare names resolve only inside std now (the std-only law,
+    // E0205 elsewhere), so the sugar IS the user surface. A local binding
+    // shadowing the type name keeps its meaning — the static route applies
+    // only when the receiver names no variable (parameters first, like every
+    // identifier). User declarations cannot shadow these type names
+    // (typeNameTaken rejects them), so no user-type guard is needed. The
+    // element/key/value types come from the context's expected type, with
+    // the same i32 defaults the bare builtins fall back to — or the site
+    // pins them with an explicit type-argument list (`Map.new[K, V]()`,
+    // handled inside the sugar; the zero-sample spelling when no expectation
+    // exists).
     if (
       callee.object.kind === "IdentExpr" &&
-      callee.field === "new" &&
       this.lookupLocal((callee.object as IdentExpr).name) === undefined
     ) {
-      const sugar = this.tryCheckConstructorSugar(expr, (callee.object as IdentExpr).name, expected);
-      if (sugar !== undefined) return sugar;
+      const head = (callee.object as IdentExpr).name;
+      if (callee.field === "new") {
+        const sugar = this.tryCheckConstructorSugar(expr, head, expected);
+        if (sugar !== undefined) return sugar;
+      }
+      const stat = this.tryCheckBuiltinStatic(expr, head, callee.field, expected);
+      if (stat !== undefined) return stat;
     }
 
     // A method call never takes explicit type arguments (`d.pushBack[T](x)`):
@@ -13326,6 +13430,22 @@ class Checker {
       if (methodName === "len" && expr.args.length === 0) {
         this.builtinCalls.set(expr, { kind: "set_len", isMethod: true, typeArgs: [recvType.elem] });
         return this.ctx.i32;
+      }
+    }
+    if (recvType.kind === "weak") {
+      // The weak observer's whole method surface: upgrade() answers
+      // Option[T] — Some of the object while its strong count is positive,
+      // None once the last strong reference dropped (the observer itself
+      // keeps its value: the read consumes nothing).
+      if (methodName === "upgrade" && expr.args.length === 0) {
+        const optType = this.ctx.getOrCreateOption(recvType.inner);
+        this.builtinCalls.set(expr, {
+          kind: "weak_upgrade",
+          isMethod: true,
+          typeArgs: [recvType.inner],
+          optionType: optType,
+        });
+        return optType;
       }
     }
     if (recvType.kind === "prim" && recvType.name === "string") {
@@ -14572,10 +14692,11 @@ class Checker {
   }
 
   /**
-   * The `Type.new()` constructor sugar on the four builtin collection type
-   * names. Returns the checked type and registers the lowering exactly as
-   * the bare builtin spelling does, or undefined when the receiver is not a
-   * builtin type name (the ordinary method-call path reports it).
+   * The `Type.new()` constructor sugar on the builtin collection type names
+   * and the weak-reference constructor `Weak.new(v)`. Returns the checked
+   * type and registers the lowering exactly as the bare builtin spelling
+   * does, or undefined when the receiver is not a builtin type name (the
+   * ordinary method-call path reports it).
    */
   private tryCheckConstructorSugar(
     expr: CallExpr,
@@ -14587,13 +14708,14 @@ class Checker {
     // arbitrates and the i32 defaults never apply. The list resolves through
     // the ordinary type resolver (a synthesized `Map[K, V]` type expression),
     // so every placement law and voice it carries — heap-value slots,
-    // hashable keys, value-struct elements — applies unchanged. `Bytes` takes
-    // no type arguments; any other receiver is no sugar at all and falls
+    // hashable keys, value-struct elements — applies unchanged. `Bytes` and
+    // `Weak` take no type arguments (Bytes is not generic; Weak's T follows
+    // the argument's type); any other receiver is no sugar at all and falls
     // through to the method path.
     if (expr.typeArgs !== undefined) {
       const argsSpan = this.typeArgsSpan(expr);
-      if (typeName === "Bytes") {
-        this.error(`type 'Bytes' takes no type arguments`, argsSpan, "E0220");
+      if (typeName === "Bytes" || typeName === "Weak") {
+        this.error(`type '${typeName}' takes no type arguments`, argsSpan, "E0220");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -14744,6 +14866,31 @@ class Checker {
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
+      case "Weak": {
+        // The user surface of the weak_new primitive: `Weak.new(v)` takes the
+        // one heap value and answers the non-owning Weak[T] observer. The
+        // element type is the argument's own — there is nothing to infer from
+        // an expected type that a wrong argument could not say better. The
+        // same heap law the bare primitive carried: a weak reference points
+        // at a heap object, so a scalar argument refuses (E0205).
+        if (expr.args.length !== 1) {
+          this.error(`Weak.new expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        const argType = this.checkExpr(expr.args[0]!, undefined);
+        if (argType.kind === "error") return argType;
+        if (!isHeap(argType)) {
+          this.error(
+            `Weak.new requires a heap-allocated value, found '${displayTypeNameOf(argType)}'`,
+            expr.args[0]!.span,
+            "E0205",
+          );
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "weak_new", isMethod: false, typeArgs: [argType] });
+        return { kind: "weak", inner: argType };
+      }
       case "Bytes": {
         // The zero-arg form is the bare bytes_new(); the one-arg form
         // preallocates capacity for `n` appends before the next growth (the
@@ -14780,6 +14927,55 @@ class Checker {
     }
   }
 
+  /**
+   * The static builtins a primitive type name carries: the float
+   * bit-reinterpretation constructors (`f64.fromBits(b)`, `f32.fromBits(b)`
+   * — the user surface of the f64_from_bits/f32_from_bits primitives) and
+   * the string namespace's conversions (`string.fromBytes(b)`,
+   * `string.fromBytesLossy(b)`, `string.intoBytes(s)`). Each routes to the
+   * same builtin dispatch the qualified snake spelling used, under the
+   * camelCase path as the shadow key. Called from the method-call path
+   * before the receiver is checked (a type name names no local) and from
+   * the two-segment path-call route; `undefined` here means "not a builtin
+   * static" and the ordinary voices answer.
+   */
+  private tryCheckBuiltinStatic(
+    expr: CallExpr,
+    head: string,
+    member: string,
+    expected: RhoType | undefined,
+  ): RhoType | undefined {
+    if (head === "f64" && member === "fromBits") {
+      return this.tryCheckBuiltinFn(expr, "f64_from_bits", expected, "f64.fromBits");
+    }
+    if (head === "f32" && member === "fromBits") {
+      return this.tryCheckBuiltinFn(expr, "f32_from_bits", expected, "f32.fromBits");
+    }
+    if (head === "string") {
+      if (member === "fromBytes") {
+        return this.tryCheckBuiltinFn(expr, "str_from_bytes", expected, "string.fromBytes");
+      }
+      if (member === "fromBytesLossy") {
+        return this.tryCheckBuiltinFn(expr, "str_from_bytes_lossy", expected, "string.fromBytesLossy");
+      }
+      if (member === "intoBytes") {
+        return this.tryCheckBuiltinFn(expr, "str_into_bytes", expected, "string.intoBytes");
+      }
+      // The snake spellings of the two decode primitives route through the
+      // same dispatch, so the std-only law answers them exactly as it answers
+      // the bare names: refused outside std with the camelCase spelling in
+      // the message, resolved inside std where the runtime's own vocabulary
+      // stays legal.
+      if (member === "from_bytes") {
+        return this.tryCheckBuiltinFn(expr, "str_from_bytes", expected, "string.from_bytes");
+      }
+      if (member === "from_bytes_lossy") {
+        return this.tryCheckBuiltinFn(expr, "str_from_bytes_lossy", expected, "string.from_bytes_lossy");
+      }
+    }
+    return undefined;
+  }
+
   private tryCheckBuiltinFn(
     expr: CallExpr,
     name: string,
@@ -14799,6 +14995,29 @@ class Checker {
     // The qualified `string.from_bytes` spelling checks its full path
     // instead: the caller passes it as `shadowKey`.
     if (this.functions.has(shadowKey) || this.genericFns.has(shadowKey)) return undefined;
+    // The std-only law: the snake_case runtime primitives resolve only inside
+    // the files the project loader resolved under the `std` dependency.
+    // Everywhere else the name is undefined (E0205) with the camelCase
+    // surface named — every primitive has a user-surface twin (the
+    // constructor sugar, a method or static spelling, or the qualified
+    // namespace form), so the refusal is also the migration pointer. The
+    // gate keys on the spelling the site wrote: the bare names (shadowKey
+    // === name) and the snake spellings of the two string decoders refuse,
+    // while the camelCase statics (`f64.fromBits`, `string.fromBytes`, …)
+    // reach this dispatch AS the twins and never gate. A user declaration
+    // shadowing the name answered above and keeps the spelling.
+    const primitiveTwin = STD_ONLY_PRIMITIVES.get(name);
+    const writtenSnake =
+      shadowKey === name || shadowKey === "string.from_bytes" || shadowKey === "string.from_bytes_lossy";
+    if (primitiveTwin !== undefined && writtenSnake && !this.isStdSite(expr.span)) {
+      this.error(
+        `unknown function '${shadowKey}' — the runtime primitives resolve only inside std; write '${primitiveTwin}'`,
+        expr.callee.span,
+        "E0205",
+      );
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return { kind: "error" };
+    }
     // A builtin function is never generic: an explicit type-argument list on
     // it (`parse[i32]("…")`) refuses instead of being silently ignored, and
     // an undefined name that reaches here keeps its own voice below.
@@ -15246,12 +15465,23 @@ class Checker {
       // checked at the call site.)
       case "str_from_bytes":
       case "str_from_bytes_lossy": {
+        // The diagnostics carry the spelling the site wrote (shadowKey holds
+        // the qualified path — `string.fromBytes(b)` or, inside std, the
+        // retired snake form), so a refusal names its own callee.
+        const written =
+          name === "str_from_bytes"
+            ? shadowKey === "string.from_bytes" || shadowKey === name
+              ? "string.fromBytes"
+              : shadowKey
+            : shadowKey === "string.from_bytes_lossy" || shadowKey === name
+              ? "string.fromBytesLossy"
+              : shadowKey;
         if (expr.args.length !== 1) {
-          this.error(`${name === "str_from_bytes" ? "string.from_bytes" : "string.from_bytes_lossy"} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          this.error(`${written} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
-        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, `${name === "str_from_bytes" ? "string.from_bytes" : "string.from_bytes_lossy"} bytes`);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, `${written} bytes`);
         if (name === "str_from_bytes") {
           const optType = this.ctx.getOrCreateOption(this.ctx.string);
           this.builtinCalls.set(expr, { kind: "str_from_bytes", isMethod: false, optionType: optType });

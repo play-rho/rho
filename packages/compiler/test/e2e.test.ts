@@ -515,7 +515,7 @@ describe("end-to-end wasm execution", () => {
   it("iterates an Array[i32] with a for loop", async () => {
     const { value, liveObjects, rcOk } = await runMain(`
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(7);
         a.push(8);
         a.push(9);
@@ -534,7 +534,7 @@ describe("end-to-end wasm execution", () => {
   it("iterates an Array[string] with a for loop and drops every element binding", async () => {
     const { value, liveObjects, rcOk } = await runMain(`
       fn main() -> i32 {
-        let mut words: Array[string] = array_new();
+        let mut words: Array[string] = Array.new();
         words.push("alpha");
         words.push("beta");
         words.push("gamma");
@@ -556,7 +556,7 @@ describe("end-to-end wasm execution", () => {
       struct P { x: i32, y: i32 }
 
       fn main() -> i32 {
-        let mut ps: Array[P] = array_new();
+        let mut ps: Array[P] = Array.new();
         ps.push(P { x: 1, y: 2 });
         ps.push(P { x: 10, y: 20 });
         let mut acc = 0;
@@ -610,7 +610,7 @@ describe("end-to-end wasm execution", () => {
   it("executes break and continue inside an array for loop", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut words: Array[string] = array_new();
+        let mut words: Array[string] = Array.new();
         words.push("aa");
         words.push("skip");
         words.push("bb");
@@ -663,7 +663,7 @@ describe("end-to-end wasm execution", () => {
       }
 
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(3);
         a.push(10);
         a.push(40);
@@ -684,7 +684,7 @@ describe("end-to-end wasm execution", () => {
       }
 
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(1);
         a.push(2);
         a.push(3);
@@ -1207,20 +1207,20 @@ describe("end-to-end closures and function values", () => {
         sum += calc.f(2);
         calc = Calc { f: fn(x: i32) -> i32 { return x * 4; }, label: "x4" };
         sum += calc.f(2);
-        let fns: Array[(i32) -> i32] = array_new();
-        array_push(fns, fn(x: i32) -> i32 { return x * 5; });
-        sum += array_get(fns, 0)(2);
+        let mut fns: Array[(i32) -> i32] = Array.new();
+        fns.push( fn(x: i32) -> i32 { return x * 5; });
+        sum += fns.get( 0)(2);
 
         // closure in an enum payload
         sum += runOp(Op.Map(fn(x: i32) -> i32 { return x * 6; }), 2);
 
         // closures created per iteration capture that iteration's value
-        let loopFns: Array[(i32) -> i32] = array_new();
+        let mut loopFns: Array[(i32) -> i32] = Array.new();
         for i in 0..3 {
-          array_push(loopFns, fn(x: i32) -> i32 { return x + i * 100; });
+          loopFns.push( fn(x: i32) -> i32 { return x + i * 100; });
         }
         for i in 0..3 {
-          sum += array_get(loopFns, i)(1);
+          sum += loopFns.get( i)(1);
         }
 
         // chained captures through nested closures
@@ -1239,10 +1239,10 @@ describe("end-to-end closures and function values", () => {
   it("runs a closure stored in a Map value and reports no leaks", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let m: Map[i32, () -> i32] = map_new();
-        map_set(m, 1, fn() -> i32 { return 7; });
+        let mut m: Map[i32, () -> i32] = Map.new();
+        m.set( 1, fn() -> i32 { return 7; });
         let mut s = 0;
-        match map_get(m, 1) {
+        match m.get( 1) {
           Some(g) => { s += g(); }
           None => { s += 1; }
         }
@@ -1284,7 +1284,7 @@ describe("a user declaration shadows the builtin of the same name (runs)", () =>
     // call keeps reaching the builtin while lib's own qualified call runs
     // lib's body.
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 {\n  let mut a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
+      'import "lib.rho";\nfn main() -> i32 {\n  let mut a = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
       { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
@@ -1308,7 +1308,7 @@ describe("a user declaration shadows the builtin of the same name (runs)", () =>
       fn probe(array_new: i32) -> i32 { return array_new; }
       fn main() -> i32 {
         let u = Unit { n: 7 };
-        let a = array_new();
+        let mut a = Array.new();
         return u.array_new() * 10 + probe(0) + a.len();
       }
     `);
@@ -1389,7 +1389,7 @@ describe("readLine (stdin)", () => {
         let b = readLine();
         let c = readLine();
         let d = readLine();
-        if a == "end" && str_len(b) == 0 && str_len(c) == 0 && str_len(d) == 0 { 1 } else { 0 }
+        if a == "end" && b.len() == 0 && c.len() == 0 && d.len() == 0 { 1 } else { 0 }
       }
     `,
     );
@@ -1403,7 +1403,7 @@ describe("readLine (stdin)", () => {
       `fn main() -> i32 {
         let line = readLine();
         let tail = readLine();
-        if str_len(line) == 3000 && tail == "tail" { 1 } else { 0 }
+        if line.len() == 3000 && tail == "tail" { 1 } else { 0 }
       }
     `,
     );
@@ -1419,7 +1419,7 @@ describe("readLine (stdin)", () => {
       `fn main() -> i32 {
         let a = readLine();
         let b = readLine();
-        if str_len(a) == 1023 && b == "b" { 1 } else { 0 }
+        if a.len() == 1023 && b == "b" { 1 } else { 0 }
       }
     `,
     );
@@ -1462,7 +1462,7 @@ describe("readLine (stdin)", () => {
     const quiet = compile("fn main() -> i32 { 0 }");
     const printing = compile(`fn main() -> i32 { print("x"); 0 }`);
     const reading = compile("fn main() -> i32 { readLine(); 0 }");
-    const both = compile(`fn main() -> i32 { let line = readLine(); print(line); str_len(line) }`);
+    const both = compile(`fn main() -> i32 { let line = readLine(); print(line); line.len() }`);
     assert.deepEqual(
       WebAssembly.Module.imports(new WebAssembly.Module(quiet.wasm!.slice())).map((i) => i.name),
       ["proc_exit"],
@@ -1491,7 +1491,7 @@ describe("readLine (stdin)", () => {
       ["wasi_snapshot_preview1.proc_exit"],
     );
     const hookAlloc = compile(
-      "fn main() -> i32 { let mut a: Array[i32] = array_new(); a.push(1); a.len() }",
+      "fn main() -> i32 { let mut a: Array[i32] = Array.new(); a.push(1); a.len() }",
       { build: { oom: "hook" } },
     );
     assert.deepEqual(
@@ -1852,22 +1852,22 @@ describe("reference counting at scale and shape", () => {
     assert.equal(liveObjects, 4);
   });
 
-  it("drops a weak reference's temporary target: weak_upgrade is None immediately", async () => {
+  it("drops a weak reference's temporary target: upgrade() is None immediately", async () => {
     const { value, liveObjects } = await runMain(`
       struct S {
         x: i32,
       }
 
       fn main() -> i32 {
-        let w: weak[S] = weak_new(S { x: 5 });
-        match weak_upgrade(w) {
+        let w: Weak[S] = Weak.new(S { x: 5 });
+        match w.upgrade() {
           Some(s) => s.x,
           None => 100,
         }
       }
     `);
     // The only strong reference to S { x: 5 } dies at the end of the
-    // weak_new statement, so the upgrade must find nothing.
+    // Weak.new statement, so the upgrade must find nothing.
     assert.equal(value, 100);
     assert.equal(liveObjects, 0);
   });
@@ -1875,7 +1875,7 @@ describe("reference counting at scale and shape", () => {
   it("grows an Array[i32] to one million elements and sums it with no leaks", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 1000000 {
           a.push(i);
@@ -1896,7 +1896,7 @@ describe("reference counting at scale and shape", () => {
   it("holds a Map of 100k string keys and answers lookups without leaking", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = Map.new();
         let mut i = 0;
         while i < 100000 {
           m.set("key-\${i}", i);
@@ -1949,10 +1949,10 @@ describe("reference counting at scale and shape", () => {
   it("frees nested Array[Array[i32]] rows cleanly", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut outer: Array[Array[i32]] = array_new();
+        let mut outer: Array[Array[i32]] = Array.new();
         let mut i = 0;
         while i < 10 {
-          let mut inner: Array[i32] = array_new();
+          let mut inner: Array[i32] = Array.new();
           let mut j = 0;
           while j < 10 {
             inner.push(i * 10 + j);
@@ -2224,9 +2224,9 @@ describe("deep disposal walk (iterative rho_drop)", () => {
         for i in 0..10000 {
           list = List.Cons(i, list);
         }
-        let w = weak_new(list);
+        let w = Weak.new(list);
         list = List.Nil;
-        let alive = match weak_upgrade(w) {
+        let alive = match w.upgrade() {
           Some(_) => 1,
           None => 0,
         };
@@ -2247,7 +2247,7 @@ describe("deep disposal walk (iterative rho_drop)", () => {
     const { value, liveObjects } = await runMain(`
       struct Node {
         next: Option[Node],
-        watch: Option[weak[Node]],
+        watch: Option[Weak[Node]],
       }
 
       enum List {
@@ -2261,7 +2261,7 @@ describe("deep disposal walk (iterative rho_drop)", () => {
           let mut n = Node { next: acc, watch: None };
           match n.next {
             Some(child) => {
-              n.watch = Some(weak_new(child));
+              n.watch = Some(Weak.new(child));
             }
             None => {}
           }
@@ -2331,7 +2331,7 @@ describe("out-of-memory handling", () => {
     compile(
       `
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         let mut i = 0;
         while i < 100000 {
           a.push(i);
@@ -2553,15 +2553,15 @@ describe("string interpolation folds into one allocation", () => {
 describe("runtime audit: cycles, ranges, wrapping, growth, exit status", () => {
   it("collects a weak self-cycle: an object weak to itself leaves nothing live", async () => {
     // A strong self-cycle leaks (the documented cycle law above); routing the
-    // back-edge through weak[] must collect cleanly.
+    // back-edge through Weak[] must collect cleanly.
     const { value, liveObjects } = await runMain(`
       struct N {
-        s: Option[weak[N]],
+        s: Option[Weak[N]],
       }
 
       fn main() -> i32 {
         let mut n = N { s: None };
-        n.s = Some(weak_new(n));
+        n.s = Some(Weak.new(n));
         n = N { s: None };
         return 0;
       }
@@ -2573,25 +2573,25 @@ describe("runtime audit: cycles, ranges, wrapping, growth, exit status", () => {
   it("collects a mutual weak cycle and upgrades to None once the strongs drop", async () => {
     const { value, liveObjects } = await runMain(`
       struct A {
-        b: Option[weak[B]],
+        b: Option[Weak[B]],
       }
 
       struct B {
-        a: Option[weak[A]],
+        a: Option[Weak[A]],
       }
 
       fn main() -> i32 {
         let mut a = A { b: None };
-        let mut b = B { a: Some(weak_new(a)) };
-        a.b = Some(weak_new(b));
+        let mut b = B { a: Some(Weak.new(a)) };
+        a.b = Some(Weak.new(b));
         let whileAlive = match b.a {
-          Some(w) => match weak_upgrade(w) { Some(x) => 1, None => 0 },
+          Some(w) => match w.upgrade() { Some(x) => 1, None => 0 },
           None => 0,
         };
-        let w = match b.a { Some(w) => w, None => weak_new(A { b: None }) };
+        let w = match b.a { Some(w) => w, None => Weak.new(A { b: None }) };
         a = A { b: None };
         b = B { a: None };
-        let after = match weak_upgrade(w) { Some(x) => 1, None => 0 };
+        let after = match w.upgrade() { Some(x) => 1, None => 0 };
         return whileAlive * 10 + after;
       }
     `);
@@ -2699,10 +2699,10 @@ describe("runtime audit: cycles, ranges, wrapping, growth, exit status", () => {
   it("closures escaping a loop with a mutable cell per iteration leak nothing", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let fns: Array[() -> i32] = array_new();
+        let mut fns: Array[() -> i32] = Array.new();
         for i in 0..50 {
           let mut cell = i;
-          array_push(fns, fn() -> i32 { cell += 1; return cell; });
+          fns.push( fn() -> i32 { cell += 1; return cell; });
         }
         let mut sum = 0;
         for f in fns {
@@ -2724,10 +2724,10 @@ describe("runtime audit: cycles, ranges, wrapping, growth, exit status", () => {
       struct S { x: i32 }
       fn main() -> i32 {
         let mut s = S { x: 5 };
-        let w = weak_new(s);
+        let w = Weak.new(s);
         let r = s.x + 1;
         s = S { x: 6 };
-        let upgraded = match weak_upgrade(w) { Some(v) => v.x, None => 0 };
+        let upgraded = match w.upgrade() { Some(v) => v.x, None => 0 };
         return upgraded * 100 + r;
       }
     `);
@@ -2922,16 +2922,16 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
     // else is rejected at the declaration site.
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut mb: Map[bool, i32] = map_new();
+        let mut mb: Map[bool, i32] = Map.new();
         mb.set(true, 1);
         mb.set(false, 2);
-        let mut mbyte: Map[byte, i32] = map_new();
+        let mut mbyte: Map[byte, i32] = Map.new();
         mbyte.set(200, 3);
-        let mut mc: Map[char, i32] = map_new();
+        let mut mc: Map[char, i32] = Map.new();
         mc.set('é', 4);
-        let mut ms: Map[string, i32] = map_new();
+        let mut ms: Map[string, i32] = Map.new();
         ms.set("k", 5);
-        let mut m64: Map[i64, i32] = map_new();
+        let mut m64: Map[i64, i32] = Map.new();
         m64.set(4294967297i64, 6);
         return pick(mb.get(true)) + pick(mb.get(false)) + pick(mbyte.get(200))
           + pick(mc.get('é')) + pick(ms.get("k")) + pick(m64.get(4294967297i64));
@@ -2954,7 +2954,7 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
       ["Array[i32]", "'Array[i32]'"],
       ["(i32) -> i32", undefined],
     ] as const) {
-      const map = compile(`fn main() -> i32 { let m: Map[${key}, i32] = map_new(); return 0; }`);
+      const map = compile(`fn main() -> i32 { let m: Map[${key}, i32] = Map.new(); return 0; }`);
       assert.equal(map.ok, false, `Map[${key}, i32] must not compile`);
       assert.ok(
         map.diagnostics.some(
@@ -2970,7 +2970,7 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
           `the message must name '${key}': ${JSON.stringify(map.diagnostics)}`,
         );
       }
-      const set = compile(`fn main() -> i32 { let s: Set[${key}] = set_new(); return 0; }`);
+      const set = compile(`fn main() -> i32 { let s: Set[${key}] = Set.new(); return 0; }`);
       assert.equal(set.ok, false, `Set[${key}] must not compile`);
       assert.ok(
         set.diagnostics.some((d) => d.message.startsWith("Set elements: ")),
@@ -2981,11 +2981,11 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
     // synthesizes the member walks. A struct with a user `impl Eq` stays
     // refused, with the reason spelled.
     const struct = compile(
-      "struct P { x: i32 }\nfn main() -> i32 { let m: Map[P, i32] = map_new(); return 0; }",
+      "struct P { x: i32 }\nfn main() -> i32 { let m: Map[P, i32] = Map.new(); return 0; }",
     );
     assert.equal(struct.ok, true, JSON.stringify(struct.diagnostics));
     const enumKey = compile(
-      "enum E { A, B }\nfn main() -> i32 { let m: Map[E, i32] = map_new(); return 0; }",
+      "enum E { A, B }\nfn main() -> i32 { let m: Map[E, i32] = Map.new(); return 0; }",
     );
     assert.equal(enumKey.ok, true, JSON.stringify(enumKey.diagnostics));
     const eq = compile(
@@ -3166,9 +3166,9 @@ describe("misc lowering paths", () => {
       fn main() -> i32 {
         let x: i64 = 1;
         let big = x << 2;
-        let mut nums: Array[i32] = array_new();
+        let mut nums: Array[i32] = Array.new();
         nums.push(40);
-        let mut words: Array[string] = array_new();
+        let mut words: Array[string] = Array.new();
         words.push("w");
         let b: byte = 200;
         return big as i32 + nums.get(0) + words.get(0).len() + (b << 1) as i32;

@@ -50,7 +50,7 @@ describe("i64 values in collections", () => {
   describe("Array[i64]", () => {
     expectMain(`
       fn main() -> i64 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         a.push(4294967297i64);
         a.get(0)
       }
@@ -58,7 +58,7 @@ describe("i64 values in collections", () => {
 
     expectMain(`
       fn main() -> i64 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         a.push(1i64);
         a.set(0, 5000000000i64);
         a.get(0)
@@ -67,7 +67,7 @@ describe("i64 values in collections", () => {
 
     expectMain(`
       fn main() -> i64 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         a.push(9223372036854775807i64);
         a.pop()
       }
@@ -76,7 +76,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // min and max i64 ride the wide slots unchanged
       fn main() -> i64 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         a.push(9223372036854775807i64);
         a.push(-9223372036854775807i64);
         a.get(0) + a.get(1)
@@ -86,7 +86,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // len and element arithmetic across the 2^32 boundary
       fn main() -> i32 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         a.push(4294967297i64);
         a.push(-1i64);
         let cur = a.get(0);
@@ -99,7 +99,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // growth past the initial capacity takes the bulk memory.copy path
       fn main() -> i64 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         let mut i: i64 = 1;
         while i <= 100 {
           a.push(i * 1000000000i64);
@@ -115,7 +115,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // for over Array[i64]: the loop var carries the full width
       fn main() -> i64 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         a.push(4000000000i64);
         a.push(5000000000i64);
         let mut sum: i64 = 0;
@@ -132,7 +132,7 @@ describe("i64 values in collections", () => {
         s
       }
       fn main() -> i64 {
-        let mut a: Array[i64] = array_new();
+        let mut a: Array[i64] = Array.new();
         a.push(4294967297i64);
         a.push(-4294967297i64);
         sum(a)
@@ -143,7 +143,7 @@ describe("i64 values in collections", () => {
   describe("Map[string, i64]", () => {
     expectMain(`
       fn main() -> i64 {
-        let mut m: Map[string, i64] = map_new();
+        let mut m: Map[string, i64] = Map.new();
         m.set("a", 4294967297i64);
         match m.get("a") { Some(v) => v, None => 0i64 }
       }
@@ -151,7 +151,7 @@ describe("i64 values in collections", () => {
 
     expectMain(`
       fn main() -> i64 {
-        let mut m: Map[string, i64] = map_new();
+        let mut m: Map[string, i64] = Map.new();
         m.set("a", 4294967297i64);
         let had = m.has("a");
         let gone = m.remove("a");
@@ -162,7 +162,7 @@ describe("i64 values in collections", () => {
 
     expectMain(`
       fn main() -> i64 {
-        let mut m: Map[string, i64] = map_new();
+        let mut m: Map[string, i64] = Map.new();
         m.set("a", 1i64);
         m.set("b", 4294967297i64);
         let ks = m.keys();
@@ -174,7 +174,7 @@ describe("i64 values in collections", () => {
 
     expectMain(`
       fn main() -> i64 {
-        let mut m: Map[string, i64] = map_new();
+        let mut m: Map[string, i64] = Map.new();
         m.set("a", 4294967297i64);
         let vs = m.values();
         let mut s: i64 = 0;
@@ -186,7 +186,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // missing key: the Option's i64 payload stays out of the Some path
       fn main() -> i64 {
-        let mut m: Map[string, i64] = map_new();
+        let mut m: Map[string, i64] = Map.new();
         m.set("a", 4294967297i64);
         match m.get("zz") { Some(v) => v, None => 7i64 }
       }
@@ -195,7 +195,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // overwrite updates the wide value in place
       fn main() -> i64 {
-        let mut m: Map[string, i64] = map_new();
+        let mut m: Map[string, i64] = Map.new();
         m.set("a", 1i64);
         m.set("a", 9223372036854775807i64);
         match m.get("a") { Some(v) => v, None => 0i64 }
@@ -205,7 +205,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // growth past the initial 8 slots rehashes the wide-value table
       fn main() -> i64 {
-        let mut m: Map[string, i64] = map_new();
+        let mut m: Map[string, i64] = Map.new();
         let mut i = 0;
         while i < 40 {
           m.set("key-\${i}", 1000000000000i64 + i as i64);
@@ -223,7 +223,7 @@ describe("i64 values in collections", () => {
       // hash correctness: keys equal mod 2^32 must not collide — the FNV
       // hash stages the full 8 bytes and lookups compare both halves
       fn main() -> i64 {
-        let mut m: Map[i64, i64] = map_new();
+        let mut m: Map[i64, i64] = Map.new();
         m.set(1i64, 10i64);
         m.set(4294967297i64, 20i64);
         let a = match m.get(1i64) { Some(v) => v, None => 0i64 };
@@ -234,7 +234,7 @@ describe("i64 values in collections", () => {
 
     expectMain(`
       fn main() -> i64 {
-        let mut m: Map[i64, string] = map_new();
+        let mut m: Map[i64, string] = Map.new();
         m.set(4294967297i64, "big");
         m.set(-9223372036854775807i64, "min");
         let a = match m.get(4294967297i64) { Some(s) => s.len(), None => 0 };
@@ -247,7 +247,7 @@ describe("i64 values in collections", () => {
       // keys equal mod 2^32 (-1 and 4294967295 share the low half) stay
       // distinct through remove too: only the hi half tells them apart
       fn main() -> i64 {
-        let mut m: Map[i64, i64] = map_new();
+        let mut m: Map[i64, i64] = Map.new();
         m.set(-1i64, 10i64);
         m.set(4294967295i64, 20i64);
         let a = match m.get(-1i64) { Some(v) => v, None => 0i64 };
@@ -261,7 +261,7 @@ describe("i64 values in collections", () => {
 
     expectMain(`
       fn main() -> i32 {
-        let mut m: Map[i64, i32] = map_new();
+        let mut m: Map[i64, i32] = Map.new();
         m.set(4294967297i64, 7);
         let h1 = m.has(4294967297i64);
         let h2 = m.has(1i64);
@@ -275,7 +275,7 @@ describe("i64 values in collections", () => {
       // for over Map[i64, i64].keys(): i64 keys snapshot through the wide
       // key path and the wide-value table stride
       fn main() -> i64 {
-        let mut m: Map[i64, i64] = map_new();
+        let mut m: Map[i64, i64] = Map.new();
         m.set(4000000000i64, 1i64);
         m.set(5000000000i64, 2i64);
         let ks = m.keys();
@@ -288,7 +288,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // 40 i64-keyed entries drive rehash growth on the wide table
       fn main() -> i64 {
-        let mut m: Map[i64, i64] = map_new();
+        let mut m: Map[i64, i64] = Map.new();
         let mut i: i64 = 0;
         while i < 40 {
           m.set(4000000000i64 + i, i * 2i64);
@@ -304,7 +304,7 @@ describe("i64 values in collections", () => {
   describe("Set[i64]", () => {
     expectMain(`
       fn main() -> i64 {
-        let mut s: Set[i64] = set_new();
+        let mut s: Set[i64] = Set.new();
         s.add(4294967297i64);
         s.add(4294967297i64);
         if s.has(4294967297i64) && s.len() == 1 { 4294967297i64 } else { 0i64 }
@@ -313,7 +313,7 @@ describe("i64 values in collections", () => {
 
     expectMain(`
       fn main() -> i64 {
-        let mut s: Set[i64] = set_new();
+        let mut s: Set[i64] = Set.new();
         s.add(4294967297i64);
         s.add(1i64);
         let r = s.remove(1i64);
@@ -324,7 +324,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // for over Set[i64]: the snapshot rides the 8-byte key field
       fn main() -> i64 {
-        let mut s: Set[i64] = set_new();
+        let mut s: Set[i64] = Set.new();
         s.add(4000000000i64);
         s.add(5000000000i64);
         let mut sum: i64 = 0;
@@ -335,7 +335,7 @@ describe("i64 values in collections", () => {
 
     expectMain(`
       fn main() -> i64 {
-        let mut s: Set[i64] = set_new();
+        let mut s: Set[i64] = Set.new();
         s.add(1i64);
         s.add(4294967297i64);
         let mut n: i64 = 0;
@@ -355,14 +355,14 @@ describe("i64 values in collections", () => {
         Tagged(string),
       }
       fn main() -> i64 {
-        let mut a: Array[Hold] = array_new();
+        let mut a: Array[Hold] = Array.new();
         a.push(Hold.Big(4294967297i64));
         a.push(Hold.Tagged("7"));
         let mut s: i64 = 0;
         for h in a {
           match h {
             Big(v) => { s += v; }
-            Tagged(t) => { s += str_len(t) as i64; }
+            Tagged(t) => { s += t.len() as i64; }
           }
         }
         s
@@ -375,7 +375,7 @@ describe("i64 values in collections", () => {
         match m.get("k") { Some(v) => v, None => 0i64 }
       }
       fn main() -> i64 {
-        let mut m: Map[string, i64] = map_new();
+        let mut m: Map[string, i64] = Map.new();
         m.set("k", 4294967297i64);
         pick(m) * 2 + pick(m)
       }

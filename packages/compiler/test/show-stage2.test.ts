@@ -151,7 +151,7 @@ describe("stage2: default Show printers for user shapes", () => {
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
   });
   it("a struct with a weak field has no printer and the diagnostic names Show", () => {
-    const res = check(`struct Holder { w: weak[Holder] }\nfn main() -> i32 { println(Holder { w: weak(undefined_holder) }); return 0; }`);
+    const res = check(`struct Holder { w: Weak[Holder] }\nfn main() -> i32 { println(Holder { w: weak(undefined_holder) }); return 0; }`);
     assert.equal(res.ok, false);
     assert.ok(res.diagnostics.some((d) => d.message.includes("implement 'Show' (fn show(self) -> string) to print it")), JSON.stringify(res.diagnostics.map(d => d.message)));
   });

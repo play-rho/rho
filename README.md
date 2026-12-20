@@ -20,7 +20,7 @@ spec, style and interop under one roof · [Language overview](spec/overview.md) 
 
 - **Deterministic memory.** Objects are reference-counted and freed the moment
   their last owner goes away. No collector runs by default and no pause
-  interrupts the program, and `weak[T]` observes a value without keeping it
+  interrupts the program, and `Weak[T]` observes a value without keeping it
   alive.
 - **No null, no exceptions.** Absence is `Option[T]`, failure is `Result[T, E]`,
   and `?` hands an error straight back to the caller.

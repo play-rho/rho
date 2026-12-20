@@ -130,8 +130,8 @@ describe("stage3: default Show printers for containers", () => {
   });
   it("an Array of unprintable elements is refused with the Show voice", () => {
     const res = check(`struct Other { n: i32 }
-struct P { w: weak[Other] }
-      fn main() -> i32 { let p = P { w: weak_new(Other { n: 1 }) }; let a = [p]; println(a); return 0; }`);
+struct P { w: Weak[Other] }
+      fn main() -> i32 { let p = P { w: Weak.new(Other { n: 1 }) }; let a = [p]; println(a); return 0; }`);
     assert.equal(res.ok, false);
     assert.ok(res.diagnostics.some((d) => d.message.includes("implement 'Show' (fn show(self) -> string) to print it")), JSON.stringify(res.diagnostics.map(d => d.message)));
   });

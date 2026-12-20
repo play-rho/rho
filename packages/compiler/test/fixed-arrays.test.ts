@@ -588,7 +588,7 @@ describe("fixed arrays: the E0214 refusal set", () => {
 
   it("refuses collection elements and keys, naming the toArray workaround", () => {
     expectE0214(
-      "fn main() -> i32 { let mut a: Array[[i32; 2]] = Array.new(); a.len() as i32 }",
+      "fn main() -> i32 { let a: Array[[i32; 2]] = Array.new(); a.len() as i32 }",
       "collections cannot hold '[i32; 2]'",
     );
     // A fixed array KEYS a table now - it is an anonymous value struct whose
@@ -620,10 +620,10 @@ describe("fixed arrays: the E0214 refusal set", () => {
     assert.equal(o.ok, true, JSON.stringify(o.diagnostics));
   });
 
-  it("refuses weak[T] over a fixed array", () => {
+  it("refuses Weak[T] over a fixed array", () => {
     expectE0214(
-      "fn main() -> i32 { let w: weak[[i32; 2]] = weak(nil); if w.isNil() { 1 } else { 0 } }",
-      "weak[[i32; 2]] is refused",
+      "fn main() -> i32 { let w: Weak[[i32; 2]] = weak(nil); if w.isNil() { 1 } else { 0 } }",
+      "Weak[[i32; 2]] is refused",
     );
   });
 

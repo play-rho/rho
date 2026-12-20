@@ -385,7 +385,7 @@ describe("float intrinsics: f32 unary math", () => {
     for (const pattern of F32_BIT_PATTERNS) {
       it(`${op} of f32 bits 0x${pattern.toString(16)} is bit-exact`, async () => {
         const got = await runI32(
-          `fn main() -> i32 { let x = f32_from_bits(${i32Lit(pattern)}); return x.${op}().toBits(); }`,
+          `fn main() -> i32 { let x = f32.fromBits(${i32Lit(pattern)}); return x.${op}().toBits(); }`,
         );
         assert.equal(got, refUnop32(op, pattern), `${op}(0x${pattern.toString(16)}) bits`);
       });
@@ -450,7 +450,7 @@ describe("float intrinsics: bit casts round-trip", () => {
   for (const pattern of F64_PATTERNS) {
     it(`f64 bits 0x${pattern.toString(16)} round-trip through f64_from_bits/toBits`, async () => {
       const got = await runI64(
-        `fn main() -> i64 { return f64_from_bits(${i64Lit(pattern)}).toBits(); }`,
+        `fn main() -> i64 { return f64.fromBits(${i64Lit(pattern)}).toBits(); }`,
       );
       assert.equal(got, BigInt.asIntN(64, pattern));
     });
@@ -458,11 +458,11 @@ describe("float intrinsics: bit casts round-trip", () => {
 
   it("f64 MIN and MAX i64 patterns survive the round trip", async () => {
     const gotMin = await runI64(
-      `fn main() -> i64 { let x = f64_from_bits(-9223372036854775807i64 - 1); return x.toBits(); }`,
+      `fn main() -> i64 { let x = f64.fromBits(-9223372036854775807i64 - 1); return x.toBits(); }`,
     );
     assert.equal(gotMin, -9223372036854775808n);
     const gotMax = await runI64(
-      `fn main() -> i64 { let x = f64_from_bits(9223372036854775807i64); return x.toBits(); }`,
+      `fn main() -> i64 { let x = f64.fromBits(9223372036854775807i64); return x.toBits(); }`,
     );
     assert.equal(gotMax, 9223372036854775807n);
   });
@@ -482,7 +482,7 @@ describe("float intrinsics: bit casts round-trip", () => {
   it("f32_from_bits/toBits round-trip every i32 extreme", async () => {
     for (const pattern of [0, -2147483648, 2147483647, 0x3fc00000, 0x7fc00001]) {
       const got = await runI32(
-        `fn main() -> i32 { return f32_from_bits(${pattern}i32).toBits(); }`,
+        `fn main() -> i32 { return f32.fromBits(${pattern}i32).toBits(); }`,
       );
       assert.equal(got, pattern | 0);
     }
@@ -490,18 +490,18 @@ describe("float intrinsics: bit casts round-trip", () => {
 
   it("f32 MIN/MAX i32 patterns round-trip through the narrower path", async () => {
     const gotMin = await runI32(
-      `fn main() -> i32 { let x = f32_from_bits(-2147483648i32); return x.toBits(); }`,
+      `fn main() -> i32 { let x = f32.fromBits(-2147483648i32); return x.toBits(); }`,
     );
     assert.equal(gotMin, -2147483648);
     const gotMax = await runI32(
-      `fn main() -> i32 { let x = f32_from_bits(2147483647i32); return x.toBits(); }`,
+      `fn main() -> i32 { let x = f32.fromBits(2147483647i32); return x.toBits(); }`,
     );
     assert.equal(gotMax, 2147483647);
   });
 
   it("from_bits builds the float its bits name (0x4000000000000000 = 2.0)", async () => {
     const got = await runI64(
-      `fn main() -> i64 { let two = f64_from_bits(0x4000000000000000i64); let four = f32_from_bits(0x40800000i32); if two == 2.0 && four == 4.0f32 { return 1; } return 0; }`,
+      `fn main() -> i64 { let two = f64.fromBits(0x4000000000000000i64); let four = f32.fromBits(0x40800000i32); if two == 2.0 && four == 4.0f32 { return 1; } return 0; }`,
     );
     assert.equal(got, 1n);
   });
@@ -551,7 +551,7 @@ describe("float intrinsics: call shapes", () => {
     const absZero = await runI64(`fn main() -> i64 { return (-0.0).abs().toBits(); }`);
     assert.equal(absZero, 0n);
     const absNan = await runI64(
-      `fn main() -> i64 { return f64_from_bits(${i64Lit(0xfff8000000000001n)}).abs().toBits(); }`,
+      `fn main() -> i64 { return f64.fromBits(${i64Lit(0xfff8000000000001n)}).abs().toBits(); }`,
     );
     assert.equal(absNan, BigInt.asIntN(64, 0x7ff8000000000001n));
   });
@@ -591,8 +591,8 @@ describe("float intrinsics: checker rejections", () => {
   });
 
   it("rejects f64_from_bits with a non-i64 argument", () => {
-    rejects(`fn pick() -> f64 { let f = 1.5; return f64_from_bits(f); }`, "f64_from_bits");
-    rejects(`fn pick() -> f32 { let b = true; return f32_from_bits(b); }`, "f32_from_bits");
+    rejects(`fn pick() -> f64 { let f = 1.5; return f64.fromBits(f); }`, "f64_from_bits");
+    rejects(`fn pick() -> f32 { let b = true; return f32.fromBits(b); }`, "f32_from_bits");
   });
 
   it("rejects float method values (built-in methods are not first-class)", () => {
@@ -600,8 +600,8 @@ describe("float intrinsics: checker rejections", () => {
   });
 
   it("rejects wrong arity on from_bits", () => {
-    rejects(`fn main() -> f64 { return f64_from_bits(); }`, "expects 1 argument");
-    rejects(`fn main() -> f64 { return f64_from_bits(1i64, 2i64); }`, "expects 1 argument");
+    rejects(`fn main() -> f64 { return f64.fromBits(); }`, "expects 1 argument");
+    rejects(`fn main() -> f64 { return f64.fromBits(1i64, 2i64); }`, "expects 1 argument");
   });
 });
 
@@ -647,7 +647,7 @@ describe("float classification: isNaN / isInfinite / isFinite / isNormal", () =>
   ];
   for (const [bits, name] of f64Cases) {
     it(`f64 ${name} (0x${bits.toString(16)}) classifies bit-exact`, async () => {
-      const lit = `f64_from_bits(${i64Lit(bits)})`;
+      const lit = `f64.fromBits(${i64Lit(bits)})`;
       const got = await runI64(
         `fn main() -> i64 { let x = ${lit}; return (if x.isNaN() { 1i64 } else { 0i64 }) + (if x.isInfinite() { 10i64 } else { 0i64 }) + (if x.isFinite() { 100i64 } else { 0i64 }) + (if x.isNormal() { 1000i64 } else { 0i64 }); }`,
       );
@@ -674,7 +674,7 @@ describe("float classification: isNaN / isInfinite / isFinite / isNormal", () =>
   ];
   for (const [bits, name] of f32Cases) {
     it(`f32 ${name} (0x${bits.toString(16)}) classifies bit-exact`, async () => {
-      const lit = `f32_from_bits(${i32Lit(bits)})`;
+      const lit = `f32.fromBits(${i32Lit(bits)})`;
       const got = await runI32(
         `fn main() -> i32 { let x = ${lit}; return (if x.isNaN() { 1 } else { 0 }) + (if x.isInfinite() { 10 } else { 0 }) + (if x.isFinite() { 100 } else { 0 }) + (if x.isNormal() { 1000 } else { 0 }); }`,
       );

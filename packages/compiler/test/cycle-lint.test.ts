@@ -7,9 +7,9 @@ import { registryEntry } from "../src/diagnostics.js";
  * The struct-reference-cycle lint (W0207): the struct field-type graph's
  * SCC check, run over the program's concrete struct declarations. Edges are
  * strong fields whose declared type is a heap struct; the pinned laws:
- * - a two-struct cycle warns once, naming both structs and the `weak[T]`
+ * - a two-struct cycle warns once, naming both structs and the `Weak[T]`
  *   back-edge fix at the field's own span;
- * - the exempt shapes stay silent: a `weak[T]` back edge, the enum payload
+ * - the exempt shapes stay silent: a `Weak[T]` back edge, the enum payload
  *   spine (a self-referential enum, Option fields included), a struct whose
  *   field is its own type (size-1 component; the write-site lint W0206 owns
  *   the actual self-store), collection fields, and non-struct graphs;
@@ -41,10 +41,10 @@ describe("cycle lint W0207: struct field-type graph SCCs", () => {
     const message = messages[0]!;
     assert.ok(message.includes("'A' and 'B'"), message);
     assert.ok(message.includes("reference cycle"), message);
-    assert.ok(message.includes("'b' as 'weak[B]'"), message);
+    assert.ok(message.includes("'b' as 'Weak[B]'"), message);
     assert.ok(message.includes("struct 'A'"), message);
-    assert.ok(message.includes("weak_new"), message);
-    assert.ok(message.includes("weak_upgrade"), message);
+    assert.ok(message.includes("Weak.new"), message);
+    assert.ok(message.includes(".upgrade()"), message);
   });
 
   it("the warning points at the back edge's field declaration", () => {
@@ -56,7 +56,7 @@ describe("cycle lint W0207: struct field-type graph SCCs", () => {
   });
 
   it("a weak back edge stays silent", () => {
-    assert.equal(warningsFor("struct A { b: weak[B] }\nstruct B { a: A }\nfn main() -> i32 { 0 }").count, 0);
+    assert.equal(warningsFor("struct A { b: Weak[B] }\nstruct B { a: A }\nfn main() -> i32 { 0 }").count, 0);
   });
 
   it("the enum payload spine stays silent (the List enum self-references)", () => {
@@ -89,7 +89,7 @@ describe("cycle lint W0207: struct field-type graph SCCs", () => {
     assert.equal(count, 1);
     assert.ok(messages[0]!.includes("'A', 'B' and 'C'"), messages[0]);
     // The named back edge is one of the component's own strong fields.
-    assert.ok(/declare '[abc]' as 'weak\[[ABC]\]'/.test(messages[0]!), messages[0]);
+    assert.ok(/declare '[abc]' as 'Weak\[[ABC]\]'/.test(messages[0]!), messages[0]);
     assert.ok(source.slice(spans[0]!.start, spans[0]!.end).length > 0);
   });
 

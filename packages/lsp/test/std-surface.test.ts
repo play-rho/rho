@@ -817,7 +817,7 @@ describe("dot completion offers the imported units' callable fns", () => {
         'import "std/iter";',
         "",
         "fn main() -> i32 {",
-        "  let xs = Array.new[string]();",
+        "  let mut xs = Array.new[string]();",
         "  let n = xs.",
         "  println(n);",
         "  0",

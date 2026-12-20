@@ -46,7 +46,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.memory": "Memory",
     "examples.group.memory.lede":
-      "Deterministic lifetimes with weak[T], and the bounds story: checks everywhere, elided where the compiler can prove them.",
+      "Deterministic lifetimes with Weak[T], and the bounds story: checks everywhere, elided where the compiler can prove them.",
 
     "examples.group.stdlib": "The standard library",
     "examples.group.stdlib.lede":
@@ -96,7 +96,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.memory": "内存",
     "examples.group.memory.lede":
-      "weak[T] 带来的确定生命周期，还有边界检查的完整故事：处处检查，能证明的地方自动省去。",
+      "Weak[T] 带来的确定生命周期，还有边界检查的完整故事：处处检查，能证明的地方自动省去。",
 
     "examples.group.stdlib": "标准库",
     "examples.group.stdlib.lede":

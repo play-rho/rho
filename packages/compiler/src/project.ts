@@ -1656,14 +1656,12 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
   // The unit hints ride with them: the checker's forgotten-import diagnostic
   // ("std/text exists but is not imported") reads the table built below.
   const moduleHints = unitImportHints(options.dependencyUnits);
-  const checked = checkModule(module, state.diagnostics, {
-    simdDisabled: !simdSurfaceEnabled(options.build),
-    ...(moduleHints !== undefined ? { moduleHints } : {}),
-  });
-  // The lint voice: the documentation and style lints over the modules the
-  // caller asked for (rho lint's per-file targets, the whole-compile voice,
-  // or a root that is itself a std unit). A compile that already failed
-  // stays as it is — a broken file's recovered AST is no lint target.
+  // The std-only law's reach: every dependency named `std` (the toolchain's
+  // builtin route or a project-declared replacement) marks the files the
+  // loader resolved under it, and the checker resolves the snake_case
+  // runtime primitives only inside those files. The ranges ride composite
+  // coordinates — each module's base and source length — so a call span
+  // reads its own file's std-ness directly.
   const stdRoots: string[] = [...(options.lints?.stdRoots ?? [])];
   const depRoots: string[] = [];
   for (const scope of state.projectScopes) {
@@ -1672,6 +1670,23 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
       if (dep.name === "std" && !stdRoots.includes(dep.root)) stdRoots.push(dep.root);
     }
   }
+  const stdRanges: { start: number; end: number }[] = [];
+  if (stdRoots.length > 0) {
+    for (const info of state.order) {
+      if (isUnderAny(info.path, stdRoots)) {
+        stdRanges.push({ start: info.base, end: info.base + info.source.length });
+      }
+    }
+  }
+  const checked = checkModule(module, state.diagnostics, {
+    simdDisabled: !simdSurfaceEnabled(options.build),
+    ...(moduleHints !== undefined ? { moduleHints } : {}),
+    ...(stdRanges.length > 0 ? { stdRanges } : {}),
+  });
+  // The lint voice: the documentation and style lints over the modules the
+  // caller asked for (rho lint's per-file targets, the whole-compile voice,
+  // or a root that is itself a std unit). A compile that already failed
+  // stays as it is — a broken file's recovered AST is no lint target.
   const rootIsStd = isUnderAny(state.order[0]!.path, stdRoots);
   if ((options.lints !== undefined || rootIsStd) && !checked.diagnostics.some((d) => d.severity === "error")) {
     for (let i = 0; i < state.order.length; i++) {

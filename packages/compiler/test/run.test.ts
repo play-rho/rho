@@ -199,7 +199,7 @@ describe("run: the failure law", () => {
     const ran = await run(
       `
       fn main() -> i32 {
-        let xs: Array[i32] = array_new();
+        let xs: Array[i32] = Array.new();
         xs.get(3)
       }
     `,
@@ -274,7 +274,7 @@ describe("run: the failure law", () => {
         path: "main.rho",
         resolve(path) {
           return path === "lib.rho"
-            ? "pub fn boom() -> i32 { let xs: Array[i32] = array_new(); xs.get(9) }\n"
+            ? "pub fn boom() -> i32 { let xs: Array[i32] = Array.new(); xs.get(9) }\n"
             : null;
         },
       },

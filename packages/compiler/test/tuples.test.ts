@@ -117,7 +117,7 @@ describe("tuples: literals, field access, types", () => {
       }
       fn main() -> i32 {
         let h = Holder { pair: (4, "xy") };
-        let mut s: Array[(i32, i32)] = array_new();
+        let mut s: Array[(i32, i32)] = Array.new();
         s.push((1, 2));
         s.push((3, 4));
         let p: Pair[(i32, string)] = Pair { a: (1, "a"), b: (2, "bb") };
@@ -141,7 +141,7 @@ describe("tuples: literals, field access, types", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let mut m: Map[i32, (i32, i32)] = map_new();
+        let mut m: Map[i32, (i32, i32)] = Map.new();
         m.set(1, (10, 2));
         match m.get(1) {
           Some((a, b)) => { return a * b; }
@@ -311,7 +311,7 @@ describe("tuples: formatter", () => {
   let (a, (b, c)) = t;
   let ann: (i32, (i32, string)) = t;
   let mut n = a + b + c.len();
-  let mut pairs: Array[(i32, (i32, i32))] = array_new();
+  let mut pairs: Array[(i32, (i32, i32))] = Array.new();
   pairs.push((1, (2, 0)));
   pairs.push((3, (4, 0)));
   for (k, v) in pairs {

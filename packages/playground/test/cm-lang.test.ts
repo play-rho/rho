@@ -19,7 +19,7 @@ describe("cm completion mapping", () => {
   it("the service's context tiers become popup boosts, types at zero", () => {
     assert.equal(boostOf({ label: "arr", kind: "variable", rank: 1 }), 8000);
     assert.equal(boostOf({ label: "maintain", kind: "function", rank: 2 }), 6000);
-    assert.equal(boostOf({ label: "array_push", kind: "function", rank: 3 }), 4000);
+    assert.equal(boostOf({ label: "push", kind: "function", rank: 3 }), 4000);
     assert.equal(boostOf({ label: "make", kind: "function", rank: 3.5 }), 3000);
     assert.equal(boostOf({ label: "match", kind: "keyword", rank: 4 }), 2000);
     assert.equal(boostOf({ label: "Array", kind: "type", rank: 5 }), 0);

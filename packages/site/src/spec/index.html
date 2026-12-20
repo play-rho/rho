@@ -113,7 +113,7 @@
               <strong>Deterministic memory management.</strong> Reference counting (Perceus/ARC
               style), inserted and verified in a dedicated IR pass. Heap objects carry an 8-byte
               header (<code>strong_rc: u32</code>, <code>weak_rc: u32</code>), so
-              <code>weak[T]</code> needs no layout of its own.
+              <code>Weak[T]</code> needs no layout of its own.
               <ul>
                 <li>
                   Freed memory is recycled, not abandoned: a block whose strong and weak counts
@@ -355,8 +355,8 @@ fn main() -> i32 {
               <code>impl Name[T] { ... }</code>.
             </li>
             <li>
-              Weak references: <code>weak[T]</code>, created with <code>weak_new</code> and turned
-              into an <code>Option[T]</code> with <code>weak_upgrade</code>.
+              Weak references: <code>Weak[T]</code>, created with <code>Weak.new</code> and turned
+              into an <code>Option[T]</code> with <code>w.upgrade()</code>.
             </li>
             <li>
               Function types <code>(A, B) -&gt; R</code> and <code>() -&gt; R</code>, and closures
@@ -578,7 +578,7 @@ fn main() -> i32 {
             E0214 diagnostic naming the carrier and the workaround: closure captures and their
             method-value twin, <code>dyn Trait</code> boxing,
             <code>Array</code>/<code>Map</code>/<code>Set</code> elements and keys, enum payloads
-            (<code>Option[P]</code> and <code>Result[_, P]</code> included), <code>weak[T]</code>,
+            (<code>Option[P]</code> and <code>Result[_, P]</code> included), <code>Weak[T]</code>,
             and the <code>pub fn</code> export / <code>extern</code> boundary (a
             <code>pub fn</code> export returning a value struct keeps its pointed host-ABI
             refusal). Slices keep their own return refusal (E0216 — the phase-2 lifetime law).
@@ -629,7 +629,7 @@ fn main() -> i32 {
             closure captures,
             <code>dyn Trait</code> boxing, <code>Array</code>/<code>Map</code>/<code>Set</code>
             elements and keys (the message names <code>toArray()</code>), enum payloads,
-            <code>weak[T]</code>, and the export boundary. Zero heap allocations are pinned by
+            <code>Weak[T]</code>, and the export boundary. Zero heap allocations are pinned by
             an IR scan; heap-typed elements and <code>[T; 0]</code> stay refused for the whole
             0.1.x line.
           </p>
@@ -704,7 +704,7 @@ fn main() -> i32 {
             E0216: a slice as a return type (closures, methods and trait requirements
             included), a closure capture or method-value receiver, a <code>dyn Trait</code> box,
             an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum
-            payload (Option/Result included), a <code>weak[T]</code> inner, a struct or tuple
+            payload (Option/Result included), a <code>Weak[T]</code> inner, a struct or tuple
             field, <code>Slice[T]</code> itself as a slice element, the
             <code>pub fn</code> export / <code>extern</code> boundary, literal construction —
             and the source-law, loop-rule and outlives refusals above. Range analysis and the
@@ -2417,7 +2417,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0214</code></th>
                   <td>type checker</td>
                   <td>value-type placements</td>
-                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a closure capture, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), <code>weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary (function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
+                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a closure capture, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), <code>Weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary (function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0215</code></th>
@@ -2429,7 +2429,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0216</code></th>
                   <td>type checker</td>
                   <td>slice laws</td>
-                  <td>a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), a <code>weak[T]</code> inner, a struct or tuple field, <code>Slice[T]</code> as a slice element (no creator), the <code>pub fn</code> export or <code>extern</code> boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an <code>Array[T]</code>/<code>Bytes</code> binding (directly or over a field path rooted at one) or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would take a second root view of a moved binding), a second live view over the same field path (one field path yields one root view), or assigned into a binding whose scope is shallower than the owner's (the outlives law — a binding view would dangle after the owner's drop, a field-path view outlives its creating scope)</td>
+                  <td>a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), a <code>Weak[T]</code> inner, a struct or tuple field, <code>Slice[T]</code> as a slice element (no creator), the <code>pub fn</code> export or <code>extern</code> boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an <code>Array[T]</code>/<code>Bytes</code> binding (directly or over a field path rooted at one) or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would take a second root view of a moved binding), a second live view over the same field path (one field path yields one root view), or assigned into a binding whose scope is shallower than the owner's (the outlives law — a binding view would dangle after the owner's drop, a field-path view outlives its creating scope)</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0217</code></th>

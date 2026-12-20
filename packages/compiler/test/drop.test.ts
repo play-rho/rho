@@ -233,9 +233,9 @@ describe("drop hooks: the release law", () => {
       }
       fn main() -> i32 {
         let mut s = S { n: 1 };
-        let w = weak_new(s);
+        let w = Weak.new(s);
         s = S { n: 2 };
-        if weak_upgrade(w).isSome() {
+        if w.upgrade().isSome() {
           println("upgraded a dead object");
           return 1;
         }
@@ -498,8 +498,8 @@ fn main() -> i32 {
       source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
-  let w = weak_new(s);
-  if weak_upgrade(w).isSome() {
+  let w = Weak.new(s);
+  if w.upgrade().isSome() {
     return 1;
   }
   0

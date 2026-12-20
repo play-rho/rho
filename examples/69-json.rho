@@ -13,7 +13,7 @@ import "std/json";
 // Bytes to text — the document's strings are Bytes (rho strings are
 // opaque), and these payloads are valid UTF-8 by construction.
 fn text(b: Bytes) -> string {
-  if let Option.Some(s) = string.from_bytes(b) {
+  if let Option.Some(s) = string.fromBytes(b) {
     s
   } else {
     "?"

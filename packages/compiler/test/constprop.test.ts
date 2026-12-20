@@ -308,7 +308,7 @@ describe("constprop: casts mirror the emitter's convert table", () => {
   let w = 1000 as byte;
   let u = 255 as byte as f64;
   let bits = 1.5.toBits();
-  let back = f64_from_bits(bits);
+  let back = f64.fromBits(bits);
   if w == 232 && u == 255.0 && back == 1.5 { 12 } else { 0 }
 }`);
     assert.equal(value, 12);
@@ -439,7 +439,7 @@ describe("constprop: block-local GVN", () => {
     // deep, and the counting loop below must keep its elided reads.
     const result = compile(`fn main() -> i32 {
   let n = 8;
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i * 2);
@@ -461,7 +461,7 @@ describe("constprop: block-local GVN", () => {
     assert.ok(!names.includes("rho_array_get_b") && !names.includes("rho_array_get"), "the loop's checks still elide");
     assert.equal(await runMain(`fn main() -> i32 {
   let n = 8;
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i * 2);

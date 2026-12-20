@@ -76,7 +76,7 @@ fn value() -> Option<i32> { return Some(2); }
   return c;
 }
 fn pair() -> (i32, i32) { return (1, 2); }
-fn entries() -> Map<i32, i32> { let m = Map.new(); return m; }
+fn entries() -> Map<i32, i32> { let mut m = Map.new(); return m; }
 `,
   closures: `fn main() -> i32 {
   let a = 1;

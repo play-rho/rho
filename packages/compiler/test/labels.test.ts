@@ -128,7 +128,7 @@ describe("labeled break", () => {
       // A labeled break from inside an if inside a for inside a while.
       let mut found = -1;
       outer: while true {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(5);
         a.push(7);
         for v in a {
@@ -198,7 +198,7 @@ describe("labeled continue", () => {
       // cursor (a stuck cursor would spin forever; the run terminates, and
       // the picked value proves the third element was reached).
       let mut picked = 0;
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       a.push(1);
       a.push(2);
       a.push(3);
@@ -237,7 +237,7 @@ describe("labeled continue", () => {
       let mut oi = 0;
       outer: while oi < 3 {
         oi += 1;
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(10);
         a.push(20);
         for v in a {
@@ -299,7 +299,7 @@ describe("mixed labels and nested loops", () => {
 describe("for with index", () => {
   expectMain(`
     fn main() -> i32 {
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       a.push(7);
       a.push(8);
       a.push(9);
@@ -315,7 +315,7 @@ describe("for with index", () => {
     fn main() -> i32 {
       // The index works for every iterable: Bytes and strings included.
       let mut total = 0;
-      let mut b = bytes_new();
+      let mut b = Bytes.new();
       b.push(5);
       b.push(6);
       for i, v in b {
@@ -331,7 +331,7 @@ describe("for with index", () => {
   expectMain(`
     fn main() -> i32 {
       // The index form composes with tuple destructuring over a map.
-      let mut m = map_new();
+      let mut m = Map.new();
       m.set(1, 10);
       m.set(2, 20);
       let mut sum = 0;
@@ -347,7 +347,7 @@ describe("for with index", () => {
   expectMain(`
     fn main() -> i32 {
       // continue steps both the cursor and the index together.
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       a.push(1);
       a.push(2);
       a.push(3);
@@ -366,7 +366,7 @@ describe("for with index", () => {
     fn main() -> i32 {
       // The index and the element both stay immutable; writing either is
       // rejected, reading both is free.
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       a.push(4);
       let mut pair = 0;
       for i, v in a {
@@ -382,9 +382,9 @@ describe("for with index", () => {
       // for-index of its own) without touching either: the inner steps add
       // 0*10+2 then +1 (acc = 3), and after the loops 'i' is the outer let.
       let i = 100;
-      let mut a: Array[i32] = array_new();
+      let mut a: Array[i32] = Array.new();
       a.push(1);
-      let mut b: Array[i32] = array_new();
+      let mut b: Array[i32] = Array.new();
       b.push(2);
       let mut acc = 0;
       for i, v in a {
@@ -461,11 +461,11 @@ describe("labels: rejected shapes", () => {
 
   it("writing the for-index binding or the element is the ordinary immutable-assignment error", () => {
     mustFail(
-      "fn main() { let a: Array[i32] = array_new(); for i, v in a { i = 3; } }",
+      "fn main() { let a: Array[i32] = Array.new(); for i, v in a { i = 3; } }",
       "cannot assign to immutable variable 'i'",
     );
     mustFail(
-      "fn main() { let a: Array[i32] = array_new(); for i, v in a { v = 3; } }",
+      "fn main() { let a: Array[i32] = Array.new(); for i, v in a { v = 3; } }",
       "cannot assign to immutable variable 'v'",
     );
   });
@@ -495,7 +495,7 @@ describe("labels: ranges and match arms under a label", () => {
   it("a labeled for-index loop keeps the index, the element and heap values straight across jumps", async () => {
     const run = await runMainPrints(`
       fn main() -> i32 {
-        let mut a: Array[i32] = array_new();
+        let mut a: Array[i32] = Array.new();
         a.push(4);
         a.push(5);
         a.push(6);
@@ -521,7 +521,7 @@ describe("labels: ranges and match arms under a label", () => {
       fn main() -> i32 {
         let mut hit = 0;
         outer: while true {
-          let mut m = map_new();
+          let mut m = Map.new();
           m.set(1, 11);
           for k, kv in m {
             match kv {
@@ -542,7 +542,7 @@ describe("labels: formatter", () => {
   it("labels, labeled jumps and for-index print as written and round-trip", () => {
     const src = `fn main() -> i32 {
   let mut sum = 0;
-  outer: for i, v in array_new() {
+  outer: for i, v in Array.new() {
     let mut j = 0;
     while j < 3 {
       j += 1;

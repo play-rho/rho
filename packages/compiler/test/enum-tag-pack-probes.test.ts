@@ -131,15 +131,15 @@ describe("enum tag packing: the audit's consumer probes", () => {
         m.set("miss", Option.None);
         let mut acc = 0;
         match m.get("hit") {
-          Some(inner) => match inner { Some(v) => { acc += str_len(v); } None => { acc += 1000; } },
+          Some(inner) => match inner { Some(v) => { acc += v.len(); } None => { acc += 1000; } },
           None => { acc += 2000; }
         }
         match m.get("miss") {
-          Some(inner) => match inner { Some(v) => { acc += 5000 + str_len(v); } None => { acc += 2; } },
+          Some(inner) => match inner { Some(v) => { acc += 5000 + v.len(); } None => { acc += 2; } },
           None => { acc += 4000; }
         }
         match m.get("absent") {
-          Some(inner) => match inner { Some(v) => { acc += 90000 + str_len(v); } None => { acc += 3; } },
+          Some(inner) => match inner { Some(v) => { acc += 90000 + v.len(); } None => { acc += 3; } },
           None => { acc += 7; }
         }
         acc + m.len()
@@ -165,11 +165,11 @@ describe("enum tag packing: the audit's consumer probes", () => {
       fn main() -> i32 {
         // Alive: the strong stays owned, upgrade sees Some, the wide slot reads.
         let s = Shape.Wide(8_500_000_000i64);
-        let w = weak_new(s);
-        let mut acc = match weak_upgrade(w) {
+        let w = Weak.new(s);
+        let mut acc = match w.upgrade() {
           Some(shape) => match shape {
             Shape.Dot => 1,
-            Shape.Bar(t, n) => n + str_len(t) * 10,
+            Shape.Bar(t, n) => n + t.len() * 10,
             Shape.Wide(v) => if v > 8_000_000_000i64 { 3 + 10 } else { 3 + 20 },
           },
           None => 99,
@@ -178,11 +178,11 @@ describe("enum tag packing: the audit's consumer probes", () => {
         // both shapes (the upgrade law: Some needs strong_rc > 0) and each
         // rho_weak_drop retires a 24-byte block recovered THROUGH THE MASKED
         // TAG — Big's wide slot and Bar's string slot dispose lawfully.
-        acc += match weak_upgrade(weak_new(makeBig())) {
+        acc += match Weak.new(makeBig()).upgrade() {
           Some(_) => 9000,
           None => 2,
         };
-        acc += match weak_upgrade(weak_new(makeDead())) {
+        acc += match Weak.new(makeDead()).upgrade() {
           Some(_) => 9000,
           None => 2,
         };
@@ -232,11 +232,11 @@ describe("enum tag packing: the audit's consumer probes", () => {
         acc += chain(81).unwrapOr(-1i64) as i32;         // -1 (None ride)
         match rchain(100, 4) {
           Result.Ok(v) => { acc += v as i32; }           // 12
-          Result.Err(e) => { acc += str_len(e); }
+          Result.Err(e) => { acc += e.len(); }
         }
         match rchain(100, 0) {
           Result.Ok(v) => { acc += v as i32; }
-          Result.Err(e) => { acc += str_len(e) * 100; }  // 400
+          Result.Err(e) => { acc += e.len() * 100; }  // 400
         }
         acc
       }
@@ -260,7 +260,7 @@ describe("enum tag packing: the audit's consumer probes", () => {
         match m {
           Mixed.M0(n) => n as i64,
           Mixed.M256(v) => v,
-          Mixed.M257(x, s) => x as i64 * 1000 + str_len(s) as i64,
+          Mixed.M257(x, s) => x as i64 * 1000 + s.len() as i64,
           _ => -1,
         }
       }

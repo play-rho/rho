@@ -473,6 +473,7 @@ import {
   RESULT_METHODS,
   SET_METHODS,
   STRING_METHODS,
+  WEAK_METHODS,
   builtinConstructorsOf,
   hasConstructorSugar,
   resolveMethodDocumentation,
@@ -499,7 +500,7 @@ function builtinFunctionOf(name: string): BuiltinFunctionInfo | undefined {
 /**
  * The type-parameter names of the generic builtin types, in declaration
  * order — the same spellings the documentation's receiver forms use
- * (`Array[T]`, `Map[K, V]`, `weak[T]`). The builtins-doc table spells the
+ * (`Array[T]`, `Map[K, V]`, `Weak[T]`). The builtins-doc table spells the
  * parameters only inside its receiver strings, so this map is where the type
  * completions read the arity from; a type not listed here takes no arguments
  * (`i32`, `Bytes`, …) and completes bare. Kept in step with the receiver
@@ -513,7 +514,7 @@ const GENERIC_TYPE_PARAMS: Readonly<Record<string, readonly string[]>> = {
   Slice: ["T"],
   Map: ["K", "V"],
   Set: ["T"],
-  weak: ["T"],
+  Weak: ["T"],
 };
 
 /**
@@ -855,7 +856,7 @@ export function formatRhoType(type: RhoType): string {
     case "enum":
       return type.def.name;
     case "weak":
-      return `weak[${formatRhoType(type.inner)}]`;
+      return `Weak[${formatRhoType(type.inner)}]`;
     case "array":
       return `Array[${formatRhoType(type.elem)}]`;
     case "bytes":
@@ -6217,7 +6218,7 @@ function hoverForConstructorSugar(
   offset: number,
   range: LspRange,
 ): Hover | null {
-  if (word !== "new" || !hasConstructorSugar(objectName)) return null;
+  if (!hasConstructorSugar(objectName)) return null;
   const enclosingFn = findEnclosingFn(doc.module, offset);
   if (
     enclosingFn !== undefined &&
@@ -6226,8 +6227,19 @@ function hoverForConstructorSugar(
     return null;
   }
   const specs = builtinConstructorsOf(objectName);
-  const lines = specs.map((spec) => spec.detail);
-  const note = `Resolves to \`${specs[0]!.builtinDetail}\` — the same lowering the bare spelling performs.`;
+  // A member past the sugar head (`fromBits`, `fromBytes`, …): the static's
+  // own hover, rendered from the registry entry the spec resolves to — the
+  // same signature-plus-documentation shape every builtin function's hover
+  // shows.
+  if (word !== "new") {
+    const spec = specs.find((candidate) => candidate.label.split("(")[0] === word);
+    if (spec === undefined) return null;
+    return { contents: rhoMarkdown(spec.builtinDetail, spec.documentation), range };
+  }
+  const newSpecs = specs.filter((spec) => spec.label.startsWith("new"));
+  if (newSpecs.length === 0) return null;
+  const lines = newSpecs.map((spec) => spec.detail);
+  const note = `Resolves to \`${newSpecs[0]!.builtinDetail}\` — the same lowering the bare spelling performs.`;
   return { contents: rhoMarkdown(lines.join("\n"), note), range };
 }
 
@@ -6668,6 +6680,9 @@ export function builtinMethodsOfTypeName(name: string): readonly BuiltinMethodSp
     case "Result":
     case "result":
       return RESULT_METHODS;
+    case "Weak":
+    case "weak":
+      return WEAK_METHODS;
     case "f64":
       return F64_METHODS;
     case "f32":
@@ -10340,7 +10355,7 @@ export const FLOAT_EQUALITY_LINT_CODE = "W0205";
  * legitimate shapes stay quiet, each for a stated reason: a chain step
  * (`a.next = Option.Some(b)`) stores another object and frees normally; a
  * field write-back (`r.acc = r.acc | bit`) only reads the receiver; the
- * weak spelling (`a.next = Option.Some(weak_new(a))`) observes without
+ * weak spelling (`a.next = Option.Some(Weak.new(a))`) observes without
  * keeping alive; and a self-referential TYPE definition (a `Tree` enum with
  * `Fork(Tree[T], Tree[T])`, a `Json.Arr(Array[Json])` payload) cannot tie
  * a knot without one of these mutating stores, so the type shape itself is
@@ -10349,7 +10364,9 @@ export const FLOAT_EQUALITY_LINT_CODE = "W0205";
  * transform its argument, and a lint that guesses would cry wolf. The
  * two-step mutual cycle (`a.next = Some(b); b.next = Some(a);`) needs
  * cross-statement flow the lint does not attempt — the host's exit-time
- * leak check remains its detector. The warning names `weak_new`/`weak_upgrade`
+ * leak check remains its detector. The warning names `Weak.new`/`.upgrade()`
+ * cross-statement flow the lint does not attempt — README's exit-time leak
+ * check remains its detector. The warning names `Weak.new`/`.upgrade()`
  * because breaking the cycle with a weak reference is the documented
  * remedy, and offers no quick fix — which side turns weak is the
  * program's own decision.
@@ -10645,7 +10662,7 @@ function rootIdent(expr: Expr): IdentExpr | null {
  * True when `t`'s shape can hold a reference to a value of struct `def`:
  * the struct itself, or an aggregate wrapping it (an enum payload, an array
  * element, a map key or value, a set element, a fn capture). A `weak` slot
- * breaks the chain — it observes without keeping alive — so `weak[...]`
+ * breaks the chain — it observes without keeping alive — so `Weak[...]`
  * contains nothing, and the plain primitives, `Bytes` and `dyn` never do.
  *
  * The walk's `seen` set holds the type objects already being walked above:
@@ -10720,8 +10737,8 @@ function cycleMessage(what: string, name: string): string {
   return (
     `this ${what} stores '${name}' inside itself — a reference cycle: ` +
     "reference counting cannot free it, so the objects stay live forever " +
-    `(break the cycle: store 'weak_new(${name})' instead and read it back ` +
-    "with 'weak_upgrade', or remove the self-reference)"
+    `(break the cycle: store 'Weak.new(${name})' instead and read it back ` +
+    "with '.upgrade()', or remove the self-reference)"
   );
 }
 

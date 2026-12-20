@@ -17,7 +17,7 @@ import { executeProgram, compileProgram } from "../src/core.js";
 describe("executeProgram: trap records render the panel's messages", () => {
   it("an out-of-bounds index names the index, the length and the site", async () => {
     const source = `fn main() -> i32 {
-  let v: Array[i32] = array_new();
+  let v: Array[i32] = Array.new();
   let x = v.get(3);
   return x;
 }
@@ -65,7 +65,7 @@ fn main() -> i64 {
     // refuses, the record says kind 2, and the wasm trap unwinds. Output the
     // program printed before the refusal is DROPPED — see the pin below.
     const source = `fn main() -> i32 {
-  let mut keep: Array[i32] = array_new();
+  let mut keep: Array[i32] = Array.new();
   let mut i = 0;
   while i < 400000 {
     keep.push(i);
@@ -96,7 +96,7 @@ fn main() -> i64 {
     const source = `fn main() -> i32 {
   print("progress");
   println("more");
-  let v: Array[i32] = array_new();
+  let v: Array[i32] = Array.new();
   let x = v.get(3);
   return x;
 }

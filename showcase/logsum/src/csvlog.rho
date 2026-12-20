@@ -147,7 +147,7 @@ fn headerOf(plan: csv.CsvPlan, src: Bytes) -> Result[ColMap, CsvLogErr] {
 // parser's byte ranges can cut anywhere, so a torn character is a
 // refusal, not a replacement).
 fn cellText(src: Bytes, plan: csv.CsvPlan, r: i32, f: i32) -> Option[string] {
-  string.from_bytes(csv.fieldBytes(src, plan, r, f))
+  string.fromBytes(csv.fieldBytes(src, plan, r, f))
 }
 
 // One record to one event; the cell refusals carry the row's start line.

@@ -11,7 +11,7 @@
 // carries the showcase itself (a file that is imported cannot define
 // `main`, E0210). The demo document is one string literal taken to bytes
 // with intoBytes (the `\"` spelling keeps every byte of the JSON text
-// visible), and the canonical bytes render through string.from_bytes.
+// visible), and the canonical bytes render through string.fromBytes.
 
 import "../../../std/json.rho";
 
@@ -36,9 +36,9 @@ fn runDemo() -> i32 {
   }
   let canon = json.serialize(v);
   print("canonical: ");
-  // The serializer's bytes are valid UTF-8 by construction, so from_bytes
+  // The serializer's bytes are valid UTF-8 by construction, so fromBytes
   // cannot fail here — the unwrap is `if let`, no empty `None` arm.
-  if let Option.Some(text) = string.from_bytes(canon) {
+  if let Option.Some(text) = string.fromBytes(canon) {
     print(text);
   }
   println("");

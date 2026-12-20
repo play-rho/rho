@@ -170,7 +170,7 @@ describe("overloads: arguments checked exactly once", () => {
     // corruption shows up as a wrong checksum or a nonzero live count, both
     // asserted here.
     await runMain(
-      `fn f(a: string) -> i32 { str_len(a) }
+      `fn f(a: string) -> i32 { a.len() }
       fn f(a: Array[i32]) -> i32 { a.len() }
       fn main() -> i32 {
         let mut total = 0;
@@ -192,7 +192,7 @@ describe("overloads: arguments checked exactly once", () => {
     // The freshly-built string's ONLY use is the argument: the planner may
     // move it into the callee. The checksum proves the move read real bytes.
     await runMain(
-      `fn f(a: string) -> i32 { str_len(a) }
+      `fn f(a: string) -> i32 { a.len() }
       fn f(a: bool) -> i32 { 1000 }
       fn main() -> i32 {
         let mut total = 0;
@@ -233,7 +233,7 @@ describe("overloads: boundaries on imported and project surfaces", () => {
       'import "lib.rho";\nfn main() -> i32 { return lib.mix(1i32) + lib.mix("ab") * 10; }',
       {
         resolve: files({
-          "lib.rho": "pub fn mix(a: i32) -> i32 { a + 1 }\npub fn mix(a: string) -> i32 { str_len(a) }\n",
+          "lib.rho": "pub fn mix(a: i32) -> i32 { a + 1 }\npub fn mix(a: string) -> i32 { a.len() }\n",
         }),
       },
     );

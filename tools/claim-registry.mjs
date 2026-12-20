@@ -1121,7 +1121,7 @@ fn main() -> i32 {
   g.push(104);
   g.push(105);
   g.push(33);
-  let a = match string.from_bytes(g) {
+  let a = match string.fromBytes(g) {
     Some(s) => probe(s),
     None => -2,
   };
@@ -1131,7 +1131,7 @@ fn main() -> i32 {
   let mut e = Bytes.new();
   e.push(0xc3);
   e.push(0xa9);
-  let b = match string.from_bytes(e) {
+  let b = match string.fromBytes(e) {
     Some(s) => probe(s),
     None => -2,
   };
@@ -1141,7 +1141,7 @@ fn main() -> i32 {
   let mut bad = Bytes.new();
   bad.push(0xc0);
   bad.push(0x80);
-  let c = probe(string.from_bytes_lossy(bad));
+  let c = probe(string.fromBytesLossy(bad));
   if c != 2 {
     return 3;
   }
@@ -1196,14 +1196,14 @@ fn main() -> i32 {
   // one U+FFFD per MAXIMAL ill-formed subsequence (C0 80 -> two, ED A0 80 ->
   // three, truncated F0 9F 98 at end -> one); intoBytes moves the bytes and
   // the strict form round-trips them.
-  ["str/from-bytes-strict", 'fn main() -> i32 {\n  let mut g = Bytes.new();\n  g.push(104);\n  g.push(105);\n  let mut bad = Bytes.new();\n  bad.push(0xc0);\n  bad.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xe2);\n  trunc.push(0x82);\n  let ok = match string.from_bytes(g) {\n    Some(s) => {\n      if s == "hi" {\n        1\n      } else {\n        0\n      }\n    }\n    None => 0,\n  };\n  let no1 = match string.from_bytes(bad) {\n    Some(_) => 1,\n    None => 0,\n  };\n  let no2 = match string.from_bytes(trunc) {\n    Some(_) => 1,\n    None => 0,\n  };\n  return ok * 100 + no1 * 10 + no2;\n}\n', "", 100],
-  ["str/from-bytes-lossy", 'fn main() -> i32 {\n  let mut c080 = Bytes.new();\n  c080.push(0xc0);\n  c080.push(0x80);\n  let mut eda080 = Bytes.new();\n  eda080.push(0xed);\n  eda080.push(0xa0);\n  eda080.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xf0);\n  trunc.push(0x9f);\n  trunc.push(0x98);\n  let a = string.from_bytes_lossy(c080).len();\n  let b = string.from_bytes_lossy(eda080).len();\n  let c = string.from_bytes_lossy(trunc).len();\n  return a * 100 + b * 10 + c;\n}\n', "", 693],
-  ["str/into-bytes-roundtrip", 'fn main() -> i32 {\n  let s = "héllo 😀";\n  let b = s.intoBytes();\n  if b.len() != 11 {\n    return 1;\n  }\n  match string.from_bytes(b) {\n    Some(t) => {\n      if t == s {\n        return 7;\n      }\n      return 2;\n    }\n    None => {\n      return 3;\n    }\n  }\n}\n', "", 7],
+  ["str/from-bytes-strict", 'fn main() -> i32 {\n  let mut g = Bytes.new();\n  g.push(104);\n  g.push(105);\n  let mut bad = Bytes.new();\n  bad.push(0xc0);\n  bad.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xe2);\n  trunc.push(0x82);\n  let ok = match string.fromBytes(g) {\n    Some(s) => {\n      if s == "hi" {\n        1\n      } else {\n        0\n      }\n    }\n    None => 0,\n  };\n  let no1 = match string.fromBytes(bad) {\n    Some(_) => 1,\n    None => 0,\n  };\n  let no2 = match string.fromBytes(trunc) {\n    Some(_) => 1,\n    None => 0,\n  };\n  return ok * 100 + no1 * 10 + no2;\n}\n', "", 100],
+  ["str/from-bytes-lossy", 'fn main() -> i32 {\n  let mut c080 = Bytes.new();\n  c080.push(0xc0);\n  c080.push(0x80);\n  let mut eda080 = Bytes.new();\n  eda080.push(0xed);\n  eda080.push(0xa0);\n  eda080.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xf0);\n  trunc.push(0x9f);\n  trunc.push(0x98);\n  let a = string.fromBytesLossy(c080).len();\n  let b = string.fromBytesLossy(eda080).len();\n  let c = string.fromBytesLossy(trunc).len();\n  return a * 100 + b * 10 + c;\n}\n', "", 693],
+  ["str/into-bytes-roundtrip", 'fn main() -> i32 {\n  let s = "héllo 😀";\n  let b = s.intoBytes();\n  if b.len() != 11 {\n    return 1;\n  }\n  match string.fromBytes(b) {\n    Some(t) => {\n      if t == s {\n        return 7;\n      }\n      return 2;\n    }\n    None => {\n      return 3;\n    }\n  }\n}\n', "", 7],
   ["bytes/map-key-content-eq", 'fn main() -> i32 {\n  let mut m: Map[Bytes, i32] = Map.new();\n  let mut k1 = Bytes.new();\n  k1.push(104);\n  let mut k2 = Bytes.new();\n  k2.push(104);\n  m.set(k1, 5);\n  m.set(k2, 7);\n  let mut probe = Bytes.new();\n  probe.push(104);\n  match m.get(probe) {\n    Some(v) => {\n      return m.len() * 10 + v;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 17],
   // Bytes index write: `b[i] = v` overwrites one byte in place (the store
   // keeps the value's low eight bits, push's law), the 0/255 edges read back
   // exactly, and the buffer ends leak-free.
-  ["bytes/index-write-edges", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(0);\n  b.push(255);\n  b[0] = 255;\n  b[1] = 0;\n  b.set(0, 0);\n  bytes_set(b, 1, 255);\n  return b[0] + b[1];\n}\n', "", 255],
+  ["bytes/index-write-edges", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(0);\n  b.push(255);\n  b[0] = 255;\n  b[1] = 0;\n  b.set(0, 0);\n  b.set(1, 255);\n  return b[0] + b[1];\n}\n', "", 255],
   // The compound form reads the byte as i32, applies the operator and stores
   // the low eight bits: 250 + 8 wraps to 2 inside a loop (the shape the hoist
   // guards), and the loop ends at zero live objects.
@@ -1430,7 +1430,7 @@ fn main() -> i32 {
   // The hand-rolled `m.get(k).unwrapOr(fb)` shape in one call: the value on
   // a present key, the fallback on an absent one, the receiver keeping its
   // value (both spellings — method and bare builtin — answer the same law).
-  ["map/get-or-hit-miss", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  let hit = m.getOr("a", 99);\n  let miss = m.getOr("z", 42);\n  let again = m.getOr("a", -1);\n  let bare = map_get_or(m, "z", 7);\n  if hit != 1 || again != 1 || bare != 7 {\n    return 0 - 1;\n  }\n  return hit + miss + again;\n}\n', "", 44],
+  ["map/get-or-hit-miss", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  let hit = m.getOr("a", 99);\n  let miss = m.getOr("z", 42);\n  let again = m.getOr("a", -1);\n  let bare = m.getOr("z", 7);\n  if hit != 1 || again != 1 || bare != 7 {\n    return 0 - 1;\n  }\n  return hit + miss + again;\n}\n', "", 44],
   // The fallback is an ORDINARY argument — always evaluated, on a hit
   // included: rho has no lazy arguments. The bump closure runs twice (once
   // for the hit, once for the miss); 122 = hit(1)*100 + miss(2)*10 + count(2).
@@ -1441,14 +1441,14 @@ fn main() -> i32 {
   // The miss is a READ, never a write: the fallback is not inserted (no
   // setdefault), the zero-length map stays at zero entries, and the same
   // absent key misses again to the new fallback. 41*100 + 0*10 + 7.
-  ["map/get-or-miss-no-insert", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let f1 = m.getOr("gone", 41);\n  let size = m.len();\n  let f2 = m.getOr("gone", 7);\n  return f1 * 100 + size * 10 + f2;\n}\n', "", 4107],
+  ["map/get-or-miss-no-insert", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  let f1 = m.getOr("gone", 41);\n  let size = m.len();\n  let f2 = m.getOr("gone", 7);\n  return f1 * 100 + size * 10 + f2;\n}\n', "", 4107],
   // Map[Bytes, V] keys read by content, and getOr rides the same lookup
   // get does: a fresh Bytes carrying equal bytes HITS the entry, a
   // different content (the empty buffer) misses. 9*10 + 3.
   ["map/get-or-bytes-key-law", 'fn main() -> i32 {\n  let mut m: Map[Bytes, i32] = Map.new();\n  let mut k = Bytes.new();\n  k.push(1);\n  k.push(2);\n  m.set(k, 9);\n  let mut probe = Bytes.new();\n  probe.push(1);\n  probe.push(2);\n  let hit = m.getOr(probe, 0);\n  let miss = m.getOr(Bytes.new(), 3);\n  return hit * 10 + miss;\n}\n', "", 93],
   // The surface boundary: Set gains no getOr — `has` is its presence test
   // and a set holds no values to default — so the dot call refuses.
-  ["map/set-getor-reject", 'fn main() -> i32 {\n  let s: Set[i32] = Set.new();\n  let x = s.getOr(1, 0);\n  return x;\n}\n', "COMPILE-REJECT", 0],
+  ["map/set-getor-reject", 'fn main() -> i32 {\n  let mut s: Set[i32] = Set.new();\n  let x = s.getOr(1, 0);\n  return x;\n}\n', "COMPILE-REJECT", 0],
 
   // ---- free-list reuse (size-class recycling under the RC heap) ----
   // 200k struct alloc/drop cycles: every drop recycles the block, so the
@@ -1581,10 +1581,11 @@ fn main() -> i32 {
 
   // ---- legacy guards ----
   // The legacy map-key refusal became item 8's composite-key law: a struct
-  // whose members are key types keys the table (boxed, walked, deep-copied).
-  // The refusal space lives in the keys/* probes (float members, user impl
-  // Eq, self-referential shapes).
-  ["legacy/map-key-reject", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let mut m: Map[P, i32] = Map.new();\n  m.set(P { x: 3 }, 9);\n  return m.getOr(P { x: 3 }, 0);\n}\n', "", 9],
+  // whose members are key types keys the table (boxed, walked, deep-copied),
+  // so the positive run below proves the composite key works end to end and
+  // the stale COMPILE-REJECT row is gone. The refusal space lives in the
+  // keys/* probes (float members, user impl Eq, self-referential shapes).
+  ["keys/value-struct-key-runs", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let mut m: Map[P, i32] = Map.new();\n  m.set(P { x: 3 }, 9);\n  return m.getOr(P { x: 3 }, 0);\n}\n', "", 9],
   ["legacy/import-reject", 'import std.io;\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
 
   // ---- adversarial audit: lexer & literal laws ----
@@ -1602,9 +1603,9 @@ fn main() -> i32 {
   ["byte/edge-wrap", 'fn main() -> i32 {\n  let mut b: byte = 255;\n  b += 1;\n  let up = b as i32;\n  b = 0;\n  b -= 1;\n  let down = b as i32;\n  return up * 1000 + down;\n}\n', "", 255],
 
   // ---- adversarial audit: weak cycles & drop timing ----
-  ["weak/self-cycle-collected", 'struct N {\n  s: Option[weak[N]]\n}\nfn main() -> i32 {\n  let mut n = N { s: None };\n  n.s = Some(weak_new(n));\n  n = N { s: None };\n  return 0;\n}\n', "", 0],
-  ["weak/mutual-cycle-none", 'struct A {\n  b: Option[weak[B]]\n}\nstruct B {\n  a: Option[weak[A]]\n}\nfn main() -> i32 {\n  let mut a = A { b: None };\n  let mut b = B { a: Some(weak_new(a)) };\n  a.b = Some(weak_new(b));\n  let w = match b.a { Some(w2) => w2, None => weak_new(A { b: None }) };\n  a = A { b: None };\n  b = B { a: None };\n  return match weak_upgrade(w) { Some(v) => 1, None => 0 };\n}\n', "", 0],
-  ["weak/read-then-reassign-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let w = weak_new(s);\n  let r = s.x + 1;\n  s = S { x: 6 };\n  let up = match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n  return up * 100 + r;\n}\n', "", 6],
+  ["weak/self-cycle-collected", 'struct N {\n  s: Option[Weak[N]]\n}\nfn main() -> i32 {\n  let mut n = N { s: None };\n  n.s = Some(Weak.new(n));\n  n = N { s: None };\n  return 0;\n}\n', "", 0],
+  ["weak/mutual-cycle-none", 'struct A {\n  b: Option[Weak[B]]\n}\nstruct B {\n  a: Option[Weak[A]]\n}\nfn main() -> i32 {\n  let mut a = A { b: None };\n  let mut b = B { a: Some(Weak.new(a)) };\n  a.b = Some(Weak.new(b));\n  let w = match b.a { Some(w2) => w2, None => Weak.new(A { b: None }) };\n  a = A { b: None };\n  b = B { a: None };\n  return match w.upgrade() { Some(v) => 1, None => 0 };\n}\n', "", 0],
+  ["weak/read-then-reassign-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let w = Weak.new(s);\n  let r = s.x + 1;\n  s = S { x: 6 };\n  let up = match w.upgrade() { Some(v) => v.x, None => 0 };\n  return up * 100 + r;\n}\n', "", 6],
   // The cycle lint's exemption holds at runtime: a self-referential ENUM
   // (the standard cons spine) is the data shape — the struct-graph lint
   // (W0207) stays silent, the program compiles warning-free, and the list
@@ -1621,13 +1622,13 @@ fn main() -> i32 {
   // A weak carried inside an Option inside an enum payload, moved out through
   // a match: the move must keep the weak count honest, and the upgrade must
   // fail once the pointee's last strong is gone.
-  ["weak/enum-payload-move", 'struct S {\n  x: i32\n}\nenum Box {\n  Held(Option[weak[S]])\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let b = Box.Held(Some(weak_new(s)));\n  let w = match b { Box.Held(o) => match o { Some(x) => x, None => weak_new(S { x: 0 }) } };\n  s = S { x: 6 };\n  return match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n}\n', "", 0],
-  // A closure env holding a `weak[S]`: each loop iteration allocates a struct,
+  ["weak/enum-payload-move", 'struct S {\n  x: i32\n}\nenum Box {\n  Held(Option[Weak[S]])\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let b = Box.Held(Some(Weak.new(s)));\n  let w = match b { Box.Held(o) => match o { Some(x) => x, None => Weak.new(S { x: 0 }) } };\n  s = S { x: 6 };\n  return match w.upgrade() { Some(v) => v.x, None => 0 };\n}\n', "", 0],
+  // A closure env holding a `Weak[S]`: each loop iteration allocates a struct,
   // takes the weak, and captures it; the strong dies with the iteration. The
   // second loop calls every closure — every upgrade must answer None (the
   // weak-aware last-use veto keeps `s`'s copy honest, the env drop runs the
   // weak dropField path) — and the program ends leak-free.
-  ["weak/closure-env-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut fns: Array[() -> i32] = Array.new();\n  let mut i = 0;\n  while i < 10 {\n    let s = S { x: i + 1 };\n    let w = weak_new(s);\n    fns.push(fn() -> i32 {\n      match weak_upgrade(w) { Some(v) => v.x, None => -1 }\n    });\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < 10 {\n    total += fns.get(j)();\n    j += 1;\n  }\n  return total;\n}\n', "", -10],
+  ["weak/closure-env-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut fns: Array[() -> i32] = Array.new();\n  let mut i = 0;\n  while i < 10 {\n    let s = S { x: i + 1 };\n    let w = Weak.new(s);\n    fns.push(fn() -> i32 {\n      match w.upgrade() { Some(v) => v.x, None => -1 }\n    });\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < 10 {\n    total += fns.get(j)();\n    j += 1;\n  }\n  return total;\n}\n', "", -10],
 
   // ---- dyn trait objects: runtime dispatch through vtables ----
   // One Array[dyn Shape] holds two different impls; the loop must pick per
@@ -1652,9 +1653,9 @@ impl Shape for Square {
   }
 }
 fn main() -> i32 {
-  let shapes: Array[dyn Shape] = Array.new();
-  array_push(shapes, Circle { r: 3 } as dyn Shape);
-  array_push(shapes, Square { w: 4 });
+  let mut shapes: Array[dyn Shape] = Array.new();
+  shapes.push(Circle { r: 3 } as dyn Shape);
+  shapes.push(Square { w: 4 });
   let mut total = 0;
   for s in shapes {
     total += s.area();
@@ -1676,8 +1677,8 @@ impl T for P {
     return self.a;
   }
 }
-fn alive(w: weak[P]) -> i32 {
-  match weak_upgrade(w) {
+fn alive(w: Weak[P]) -> i32 {
+  match w.upgrade() {
     Some(_) => {
       return 1;
     }
@@ -1687,15 +1688,15 @@ fn alive(w: weak[P]) -> i32 {
   }
 }
 fn box_holds_payload(p: P) -> i32 {
-  let w = weak_new(p);
+  let w = Weak.new(p);
   let d: dyn T = p;
   let mut checks = alive(w);
   checks += d.v();
   return checks;
 }
-fn make_dying_witness() -> weak[P] {
+fn make_dying_witness() -> Weak[P] {
   let p = P { a: 9 };
-  let w = weak_new(p);
+  let w = Weak.new(p);
   let d: dyn T = p;
   return w;
 }
@@ -1824,7 +1825,7 @@ fn main() -> i32 {
   return acc;
 }
 `, "", 69],
-  // A weak[dyn Shape] upgrades to Option[dyn Shape] and dispatches.
+  // A Weak[dyn Shape] upgrades to Option[dyn Shape] and dispatches.
   ["dyn/weak-of-dyn", `trait Shape {
   fn area(self) -> i32;
 }
@@ -1838,8 +1839,8 @@ impl Shape for Square {
 }
 fn main() -> i32 {
   let d: dyn Shape = Square { w: 6 };
-  let w = weak_new(d);
-  match weak_upgrade(w) {
+  let w = Weak.new(d);
+  match w.upgrade() {
     Some(s) => {
       return s.area();
     }
@@ -2014,7 +2015,7 @@ fn main() -> i32 {
   ["formap/removal-trap", 'fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  for i in 0..20 {\n    m.set(i, i * 2);\n  }\n  let mut seen = 0;\n  for (k, v) in m {\n    seen += 1;\n    m.remove(k);\n  }\n  return seen;\n}\n',
     "TRAP-KIND", { kind: 11, index: 20, length: 21, msg: "map changed during iteration" }],
   ["formap/drain-via-keys-array", 'fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  for i in 0..20 {\n    m.set(i, i * 2);\n  }\n  let mut seen = 0;\n  for k in m.keys() {\n    seen += 1;\n    m.remove(k);\n  }\n  return seen * 100 + m.len();\n}\n', "", 2000],
-  ["formap/empty", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let mut n = 7;\n  for (k, v) in m {\n    n = 99;\n  }\n  for kv in m {\n    n = 99;\n  }\n  return n;\n}\n', "", 7],
+  ["formap/empty", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  let mut n = 7;\n  for (k, v) in m {\n    n = 99;\n  }\n  for kv in m {\n    n = 99;\n  }\n  return n;\n}\n', "", 7],
   // The whole-pair form checks the same counter the flat form does.
   ["formap/kv-mutation-trap", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  for kv in m {\n    m.set("b", kv.1);\n  }\n  return 0;\n}\n',
     "TRAP-KIND", { kind: 11, index: 1, length: 2, msg: "map changed during iteration" }],
@@ -2045,7 +2046,7 @@ fn main() -> i32 {
   ["iter/string-decode-matches-chars", 'fn main() -> i32 {\n  let s = "h\u00e9llo w\u00f6rld! \u00fcn\u00efcode";\n  let mut a = 0;\n  let mut i = 0;\n  for c in s {\n    a += c as i32 * (i + 1);\n    i += 1;\n  }\n  let mut b = 0;\n  let mut j = 0;\n  for c in s.chars() {\n    b += c as i32 * (j + 1);\n    j += 1;\n  }\n  let mut k = 0;\n  for cc in s {\n    k += 1;\n  }\n  if a != b || i != j || k != j {\n    return 0 - 1;\n  }\n  return i * 10 + j;\n}\n', "", 220],
   ["formap/nested-destructure", 'fn main() -> i32 {\n  let mut m: Map[i32, (i32, i32)] = Map.new();\n  m.set(1, (10, 2));\n  m.set(2, (20, 3));\n  let mut acc = 0;\n  for (k, (a, _)) in m {\n    acc += k * a;\n  }\n  return acc;\n}\n', "", 50],
   ["formap/10k-no-leak", 'fn main() -> i64 {\n  let mut m: Map[i32, i32] = Map.new();\n  for i in 0..10000 {\n    m.set(i, 1);\n  }\n  let mut count: i64 = 0;\n  for (k, v) in m {\n    count += v as i64;\n  }\n  return count;\n}\n', "", 10000n],
-  ["formap/map-type-reject", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  for (k, v, extra) in m {\n    0;\n  }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  ["formap/map-type-reject", 'fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  for (k, v, extra) in m {\n    0;\n  }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
 
   // ---- Show: the one printing contract over user types ----
   // println over every compiler-provided default printer, each probe
@@ -2085,8 +2086,8 @@ fn main() -> i32 {
   ["show/self-referential-enum", 'enum List {\n  Nil,\n  Cons(i32, List)\n}\nfn main() -> i32 {\n  let l = List.Cons(1, List.Cons(2, List.Nil));\n  println(l);\n  return 0;\n}\n', "Cons(1, Cons(2, Nil))\n", 0],
   // The refusals: a shape whose default cannot exist (a weak member has no
   // object to print) is refused with the Show voice at both sites.
-  ["show/weak-member-reject", 'struct Other {\n  n: i32\n}\nstruct Holder {\n  w: weak[Other]\n}\nfn main() -> i32 {\n  let o = Other { n: 1 };\n  let h = Holder { w: weak_new(o) };\n  println(h);\n  return 0;\n}\n', "COMPILE-REJECT", 0],
-  ["show/no-show-interp-reject", 'struct Other {\n  n: i32\n}\nstruct Holder {\n  w: weak[Other]\n}\nfn main() -> i32 {\n  let o = Other { n: 1 };\n  let h = Holder { w: weak_new(o) };\n  let s = "${h}";\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  ["show/weak-member-reject", 'struct Other {\n  n: i32\n}\nstruct Holder {\n  w: Weak[Other]\n}\nfn main() -> i32 {\n  let o = Other { n: 1 };\n  let h = Holder { w: Weak.new(o) };\n  println(h);\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  ["show/no-show-interp-reject", 'struct Other {\n  n: i32\n}\nstruct Holder {\n  w: Weak[Other]\n}\nfn main() -> i32 {\n  let o = Other { n: 1 };\n  let h = Holder { w: Weak.new(o) };\n  let s = "${h}";\n  return 0;\n}\n', "COMPILE-REJECT", 0],
 
   // ---- std library load-bearing laws ----
   // std/hash and std/math's whole bit layer rebuilds logical shifts from
@@ -2268,7 +2269,7 @@ fn main() -> i32 {
   // sqrt is correctly rounded (sqrt(2.25) = 1.5, bits 0x3FF8...); sqrt of a
   // negative is the CANONICAL NaN (payload bits 0x7FF8_0000_0000_0000, read
   // back through toBits); the bits round-trip never touches a bit.
-  ["fmath/sqrt-and-canonical-nan", 'fn main() -> i64 {\n  let a = 2.25.sqrt().toBits();\n  let nan = (-1.0).sqrt().toBits();\n  if a != 4609434218613702656i64 {\n    return 1i64;\n  }\n  if nan != 9221120237041090560i64 {\n    return 2i64;\n  }\n  if f64_from_bits(9223372036854775807i64).toBits() != 9223372036854775807i64 {\n    return 3i64;\n  }\n  0i64\n}\n', "", 0n],
+  ["fmath/sqrt-and-canonical-nan", 'fn main() -> i64 {\n  let a = 2.25.sqrt().toBits();\n  let nan = (-1.0).sqrt().toBits();\n  if a != 4609434218613702656i64 {\n    return 1i64;\n  }\n  if nan != 9221120237041090560i64 {\n    return 2i64;\n  }\n  if f64.fromBits(9223372036854775807i64).toBits() != 9223372036854775807i64 {\n    return 3i64;\n  }\n  0i64\n}\n', "", 0n],
   // min/max NaN propagation (either side) and the wasm zero law:
   // min(+0,-0) = -0 (bits 0x8000... = i64 MIN), max(+0,-0) = +0.
   ["fmath/min-max-zero-nan-law", 'fn main() -> i32 {\n  let pz = 0.0;\n  let nz = -0.0;\n  if pz.min(nz).toBits() != -9223372036854775807i64 - 1 {\n    return 1;\n  }\n  if pz.max(nz).toBits() != 0i64 {\n    return 2;\n  }\n  let nan = 0.0 / 0.0;\n  let m = nan.min(2.5);\n  let mx = 2.5.max(nan);\n  if m == m || mx == mx {\n    return 3;\n  }\n  0\n}\n', "", 0],
@@ -2281,8 +2282,8 @@ fn main() -> i32 {
   // Classification: the IEEE categories via the four bool methods. NaN fails
   // every comparison; the infinities are their own category (isNormal false);
   // \u00b10 and subnormals fail isNormal; every other finite value passes.
-  ["fclass/f64-edges", 'fn main() -> i64 {\n  let nan = 0.0 / 0.0;\n  let inf = 1.0 / 0.0;\n  let ninf = -1.0 / 0.0;\n  let nz = -0.0;\n  let sub = f64_from_bits(1i64);\n  let one = 1.0;\n  return (if nan.isNaN() { 1i64 } else { 0i64 })\n    + (if nan.isFinite() { 10i64 } else { 0i64 })\n    + (if inf.isInfinite() { 100i64 } else { 0i64 })\n    + (if ninf.isInfinite() { 1000i64 } else { 0i64 })\n    + (if ninf.isNormal() { 10000i64 } else { 0i64 })\n    + (if sub.isNormal() { 100000i64 } else { 0i64 })\n    + (if sub.isFinite() { 1000000i64 } else { 0i64 })\n    + (if nz.isNormal() { 10000000i64 } else { 0i64 })\n    + (if nz.isFinite() { 100000000i64 } else { 0i64 })\n    + (if one.isNormal() { 1000000000i64 } else { 0i64 });\n}\n', "", 1101001101],
-  ["fclass/f32-edges", 'fn main() -> i32 {\n  let nan = 0.0f32 / 0.0f32;\n  let inf = 1.0f32 / 0.0f32;\n  let sub = f32_from_bits(1i32);\n  let big = f32_from_bits(2139095039i32);\n  return (if nan.isNaN() { 1 } else { 0 })\n    + (if nan.isInfinite() { 10 } else { 0 })\n    + (if inf.isInfinite() { 100 } else { 0 })\n    + (if inf.isFinite() { 1000 } else { 0 })\n    + (if sub.isNormal() { 10000 } else { 0 })\n    + (if sub.isFinite() { 100000 } else { 0 })\n    + (if big.isNormal() { 1000000 } else { 0 });\n}\n', "", 1100101],
+  ["fclass/f64-edges", 'fn main() -> i64 {\n  let nan = 0.0 / 0.0;\n  let inf = 1.0 / 0.0;\n  let ninf = -1.0 / 0.0;\n  let nz = -0.0;\n  let sub = f64.fromBits(1i64);\n  let one = 1.0;\n  return (if nan.isNaN() { 1i64 } else { 0i64 })\n    + (if nan.isFinite() { 10i64 } else { 0i64 })\n    + (if inf.isInfinite() { 100i64 } else { 0i64 })\n    + (if ninf.isInfinite() { 1000i64 } else { 0i64 })\n    + (if ninf.isNormal() { 10000i64 } else { 0i64 })\n    + (if sub.isNormal() { 100000i64 } else { 0i64 })\n    + (if sub.isFinite() { 1000000i64 } else { 0i64 })\n    + (if nz.isNormal() { 10000000i64 } else { 0i64 })\n    + (if nz.isFinite() { 100000000i64 } else { 0i64 })\n    + (if one.isNormal() { 1000000000i64 } else { 0i64 });\n}\n', "", 1101001101],
+  ["fclass/f32-edges", 'fn main() -> i32 {\n  let nan = 0.0f32 / 0.0f32;\n  let inf = 1.0f32 / 0.0f32;\n  let sub = f32.fromBits(1i32);\n  let big = f32.fromBits(2139095039i32);\n  return (if nan.isNaN() { 1 } else { 0 })\n    + (if nan.isInfinite() { 10 } else { 0 })\n    + (if inf.isInfinite() { 100 } else { 0 })\n    + (if inf.isFinite() { 1000 } else { 0 })\n    + (if sub.isNormal() { 10000 } else { 0 })\n    + (if sub.isFinite() { 100000 } else { 0 })\n    + (if big.isNormal() { 1000000 } else { 0 });\n}\n', "", 1100101],
   // Checked arithmetic (the std/checked unit, compiled as a real multi-file
   // project through compileProject + the on-disk import resolver): the
   // driver sums 22 boundary flags — 1 = every call answered the documented
@@ -3841,7 +3842,7 @@ fn main() -> i32 {
   // call site (the exact blocker, pinned by needle).
   ["json/synth-map-member-reject", "STDDEP " + 'import "std/json";\nstruct Holder {\n  bag: Map[string, i32],\n}\nfn main() -> i32 {\n  let h = Holder { bag: Map.new() };\n  return h.toJson().len();\n}\n',
     "COMPILE-REJECT a 'Map[string, i32]' member has no document order", 0],
-    ["fmath/f32-subnormal-bits", 'fn main() -> i32 {\n  let sub = f32_from_bits(1i32);\n  if sub.toBits() != 1 {\n    return 1;\n  }\n  if f32_from_bits(2147483647i32).toBits() != 2147483647 {\n    return 2;\n  }\n  if 7.5f32.min(2.5f32).toBits() != 1075838976 {\n    return 3;\n  }\n  0\n}\n', "", 0],
+    ["fmath/f32-subnormal-bits", 'fn main() -> i32 {\n  let sub = f32.fromBits(1i32);\n  if sub.toBits() != 1 {\n    return 1;\n  }\n  if f32.fromBits(2147483647i32).toBits() != 2147483647 {\n    return 2;\n  }\n  if 7.5f32.min(2.5f32).toBits() != 1075838976 {\n    return 3;\n  }\n  0\n}\n', "", 0],
 
   // ---- division/remainder by a constant: bit-identical to the runtime div ----
   // 500 seeded operands drive BOTH forms in the same program: the reduced
@@ -3889,7 +3890,7 @@ fn main() -> i32 {
     "TRAP-KIND", { kind: 5, msg: "x must be greater than 10" }],
   // debug_assert is silent by default — and its condition is NOT evaluated
   // (boom() would itself trap out-of-bounds if it ran).
-  ["trap/debug-assert-off", 'fn boom() -> bool {\n  let a: Array[i32] = Array.new();\n  a.get(9) == 0\n}\nfn main() -> i32 {\n  debug_assert(boom(), "never checked");\n  7\n}\n',
+  ["trap/debug-assert-off", 'fn boom() -> bool {\n  let mut a: Array[i32] = Array.new();\n  a.get(9) == 0\n}\nfn main() -> i32 {\n  debug_assert(boom(), "never checked");\n  7\n}\n',
     "", 7],
   // With debug: true the same call checks and traps with its message.
   ["trap/debug-assert-on", 'fn main() -> i32 {\n  debug_assert(1 == 2, "debug only");\n  0\n}\n',
@@ -4513,7 +4514,7 @@ fn main() -> i32 {
   // parameter types match (the i32 member and the string member return
   // unmistakably different values), and the whole run stays leak-free.
   ["ovl/two-members-dispatch",
-    'fn f(a: i32) -> i32 { a + 100 }\nfn f(a: string) -> i32 { str_len(a) as i32 + 200 }\nfn main() -> i32 {\n  let mut n = 0;\n  while n < 50 {\n    n += 1;\n  }\n  return f(1) + f("zz") + n;\n}\n',
+    'fn f(a: i32) -> i32 { a + 100 }\nfn f(a: string) -> i32 { a.len() as i32 + 200 }\nfn main() -> i32 {\n  let mut n = 0;\n  while n < 50 {\n    n += 1;\n  }\n  return f(1) + f("zz") + n;\n}\n',
     "", 353],
   // Arity decides first: three members over one name, all three called.
   ["ovl/arity-dispatch",
@@ -4579,25 +4580,39 @@ fn main() -> i32 {
   ["map/new-cap-hint-identity",
     'fn fold(hint: bool) -> i32 {\n  let mut m: Map[string, i32] = if hint { Map.new(256) } else { Map.new() };\n  let mut i = 0;\n  while i < 300 {\n    m.set("k${i}", i * 3);\n    i += 1;\n  }\n  let mut s = 0;\n  for k in m.keys() {\n    match m.get(k) {\n      Some(v) => { s += k.len() + v; }\n      None => { s += 1000000; }\n    }\n  }\n  return s;\n}\nfn main() -> i32 {\n  let p = fold(false);\n  let h = fold(true);\n  if p != h { return 1; }\n  return p;\n}\n',
     "", 135640],
-  // The std migration's byte law: the `Type.new()` sugar and the bare
-  // `*_new()` spellings it names compile to EXACTLY the same module — same
-  // length, not one differing byte (both spellings are 11/9/9/10 chars, so
-  // even the embedded source offsets stay put; maxDiffBytes 0 pins that).
-  // A red here means the sugar stopped being a pure rename in the lowerer,
-  // which would break every byte-identical pin the std migration made.
-  ["sugar/rename-byte-identical",
+  // The std-only law: the snake_case runtime primitives refuse outside the
+  // standard library's own files, each refusal naming the camelCase surface
+  // that replaces it (E0205, the call-mismatch family's undefined-function
+  // voice). A red here means a primitive leaked back into user code's
+  // reachable surface, or the pointer lost its spelling.
+  ["primitives/bare-weak-refuse",
+    'struct S { x: i32 }\nfn main() -> i32 { let w = weak_new(S { x: 1 }); 0 }\n',
+    "COMPILE-REJECT unknown function 'weak_new' — the runtime primitives resolve only inside std; write 'Weak.new(v)'", 0],
+  ["primitives/bare-array-refuse",
+    'fn main() -> i32 { let a = array_new(); 0 }\n',
+    "COMPILE-REJECT unknown function 'array_new' — the runtime primitives resolve only inside std; write 'Array.new()'", 0],
+  ["primitives/qualified-snake-refuse",
+    'fn main() -> i32 { let o = string.from_bytes("hi".into_bytes()); 0 }\n',
+    "COMPILE-REJECT unknown function 'string.from_bytes' — the runtime primitives resolve only inside std; write 'string.fromBytes(b)'", 0],
+  // The lowercase weak type: Weak[T] is the only spelling, and the pointed
+  // error names it.
+  ["primitives/weak-type-refuse",
+    'struct S { x: i32 }\nfn read(o: weak[S]) -> i32 { 0 }\nfn main() -> i32 { 0 }\n',
+    "COMPILE-REJECT unknown type 'weak' — the weak-reference type is spelled 'Weak[T]'", 0],
+  // The camelCase surface runs end to end: Weak.new/upgrade over a dying
+  // strong value, the f32/f64 bit casts round-tripping exactly, and the
+  // string decodes (Some when well-formed; one U+FFFD per maximal
+  // ill-formed run lossy). Compile, run, exact result, leak-free.
+  ["primitives/camelcase-surface-run",
+    'struct S { x: i32 }\nfn read(observer: Weak[S]) -> i32 {\n  if let Some(sensor) = observer.upgrade() { sensor.x } else { -1 }\n}\nfn main() -> i32 {\n  let mut s = S { x: 21 };\n  let w = Weak.new(s);\n  let before = read(w);\n  s = S { x: 99 };\n  let after = read(w);\n  let f = f64.fromBits(3.5.toBits());\n  let g = f32.fromBits(0.5f32.toBits());\n  let ok = string.fromBytes("hi".intoBytes());\n  let lossy = string.fromBytesLossy("ab".intoBytes());\n  let score = before * 100 + after;\n  if f != 3.5 { return 1; }\n  if g != 0.5f32 { return 2; }\n  if ok.unwrapOr("?") != "hi" { return 3; }\n  if lossy != "ab" { return 4; }\n  score\n}\n',
+    "", 2099],
+  // The constructor sugar's value law: Array.new()/Map.new()/Set.new()/
+  // Bytes.new() build exactly the collections the methods serve — the same
+  // lengths the bare spellings answered when they were user surface. A red
+  // here means the sugar stopped being a pure rename in the lowerer.
+  ["sugar/constructor-surface-run",
     'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut m: Map[string, i32] = Map.new();\n  let mut s: Set[string] = Set.new();\n  let mut b: Bytes = Bytes.new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
-    "CODE-EQ",
-    { twin: 'fn main() -> i32 {\n  let mut a: Array[i32] = array_new();\n  let mut m: Map[string, i32] = map_new();\n  let mut s: Set[string] = set_new();\n  let mut b: Bytes = bytes_new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
-      maxDiffBytes: 0 }],
-  // The deprecation lint (W0202): the bare constructor spellings still
-  // compile and run — the answer is ONE warning naming the Type.new()
-  // spelling the style guide prefers, never an error. A red here means the
-  // lint started failing compiles, went silent, or its message drifted.
-  ["lint/deprecated-bare-warns",
-    'fn main() -> i32 {\n  let mut a: Array[i32] = array_new();\n  a.push(6);\n  return a.len() + a[0];\n}\n',
-    "WARN-RUN",
-    { code: "W0202", message: "'array_new' is deprecated — write 'Array.new()'", want: 7 }],
+    "", 4],
   // The set-literal twin of lit/map-literal-eq-builtin, on the shape the
   // showcase migration used (a fixed add-chain becoming one literal): same
   // length, insert call sequence identical, residual bytes are the staging
@@ -4711,7 +4726,7 @@ fn main() -> i32 {
   // wrong arm, a missed child drop (a leak or a wild pointer), or a re-entry
   // that stopped recycling.
   ["mem/enum-tag-pack",
-    'fn parse(n: i32) -> Result[i32, string] {\n  if n < 0 {\n    return Result.Err("negative");\n  }\n  Result.Ok(n * 2)\n}\nfn none() -> Option[string] {\n  Option.None\n}\nfn churn(n: i32) -> i32 {\n  let mut m: Map[i32, Option[string]] = Map.new();\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    let r = parse(i & 63);\n    acc += match r {\n      Ok(v) => v,\n      Err(msg) => str_len(msg),\n    };\n    if (i & 3) == 0 {\n      m.set(i & 255, Some("${i}"));\n    } else {\n      m.set(i & 255, none());\n    }\n    let slot = m.get(i & 255);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    let cell = Some(i);\n    acc += if cell.isSome() { 1 } else { 2 };\n    i += 1;\n  }\n  let mut k = 0;\n  while k < 256 {\n    let slot = m.get(k);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    k += 1;\n  }\n  acc + m.len()\n}\nfn main() -> i32 {\n  churn(8000) + churn(8000)\n}\n',
+    'fn parse(n: i32) -> Result[i32, string] {\n  if n < 0 {\n    return Result.Err("negative");\n  }\n  Result.Ok(n * 2)\n}\nfn none() -> Option[string] {\n  Option.None\n}\nfn churn(n: i32) -> i32 {\n  let mut m: Map[i32, Option[string]] = Map.new();\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    let r = parse(i & 63);\n    acc += match r {\n      Ok(v) => v,\n      Err(msg) => msg.len(),\n    };\n    if (i & 3) == 0 {\n      m.set(i & 255, Some("${i}"));\n    } else {\n      m.set(i & 255, none());\n    }\n    let slot = m.get(i & 255);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => s.len(),\n        None => 1,\n      },\n      None => 3,\n    };\n    let cell = Some(i);\n    acc += if cell.isSome() { 1 } else { 2 };\n    i += 1;\n  }\n  let mut k = 0;\n  while k < 256 {\n    let slot = m.get(k);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => s.len(),\n        None => 1,\n      },\n      None => 3,\n    };\n    k += 1;\n  }\n  acc + m.len()\n}\nfn main() -> i32 {\n  churn(8000) + churn(8000)\n}\n',
     "TWICE",
     { }],
   // The packed tag's WEAK-RETIRE law (packaudit): a weak handle over a
@@ -4722,10 +4737,10 @@ fn main() -> i32 {
   // free list then hands an undersized one to a bigger alloc). The program
   // alternates the upgrade law's two answers at n=4000 scale: values held
   // alive upgrade to Some and read the wide slot back, values whose strong
-  // died inside weak_new answer None and retire every churn iteration, and
+  // died inside Weak.new answer None and retire every churn iteration, and
   // TWICE re-entry recycles the retired 16/24-byte classes across runs.
   ["mem/enum-tag-weak-retire",
-    'enum Frame { Empty, Node(string, i32), Big(i64) }\nfn pick(i: i32) -> Frame {\n  if (i & 3) == 0 { Frame.Big(9000000000i64 + i as i64) }\n  else if (i & 3) == 1 { Frame.Node("node", i) }\n  else { Frame.Empty }\n}\nfn churn(n: i32) -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    if (i & 1) == 0 {\n      let f = pick(i);\n      let w = weak_new(f);\n      acc += match weak_upgrade(w) {\n        Some(frame) => match frame {\n          Frame.Empty => 1,\n          Frame.Node(s, v) => str_len(s) + v,\n          Frame.Big(v) => if v > 8000000000i64 { 7 } else { 70 },\n        },\n        None => 900,\n      };\n    } else {\n      let w = weak_new(pick(i));\n      acc += match weak_upgrade(w) {\n        Some(_) => 9000,\n        None => 2,\n      };\n    }\n    i += 1;\n  }\n  acc\n}\nfn main() -> i32 { churn(4000) + churn(4000) }\n',
+    'enum Frame { Empty, Node(string, i32), Big(i64) }\nfn pick(i: i32) -> Frame {\n  if (i & 3) == 0 { Frame.Big(9000000000i64 + i as i64) }\n  else if (i & 3) == 1 { Frame.Node("node", i) }\n  else { Frame.Empty }\n}\nfn churn(n: i32) -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    if (i & 1) == 0 {\n      let f = pick(i);\n      let w = Weak.new(f);\n      acc += match w.upgrade() {\n        Some(frame) => match frame {\n          Frame.Empty => 1,\n          Frame.Node(s, v) => s.len() + v,\n          Frame.Big(v) => if v > 8000000000i64 { 7 } else { 70 },\n        },\n        None => 900,\n      };\n    } else {\n      let w = Weak.new(pick(i));\n      acc += match w.upgrade() {\n        Some(_) => 9000,\n        None => 2,\n      };\n    }\n    i += 1;\n  }\n  acc\n}\nfn main() -> i32 { churn(4000) + churn(4000) }\n',
     "TWICE",
     { }],
   // Deferred initialization: reads before the initializing assignment are
@@ -4758,7 +4773,7 @@ fn main() -> i32 {
     'fn main() -> i32 {\n  let x: i32;\n  if 2 > 1 {\n    return 9;\n  }\n  x = 3;\n  return x;\n}\n',
     "", 9],
   ["defer/heap-aggregates-leak-clean",
-    'fn main() -> i32 {\n  let mut n = 0;\n  while n < 200 {\n    let a: Array[i32];\n    a = [1, 2, 3];\n    let m: Map[string, i32];\n    m = {"x": n};\n    let b: Bytes;\n    b = Bytes.new(16);\n    n += a.len() + m.len() + b.len();\n  }\n  return n;\n}\n',
+    'fn main() -> i32 {\n  let mut n = 0;\n  while n < 200 {\n    let a: Array[i32];\n    a = [1, 2, 3];\n    let m: Map[string, i32];\n    m = {"x": n};\n    let mut b: Bytes;\n    b = Bytes.new(16);\n    n += a.len() + m.len() + b.len();\n  }\n  return n;\n}\n',
     "", 200],
   ["defer/one-assignment-non-mut",
     'fn main() -> i32 {\n  let x: i32;\n  x = 41;\n  return x + 1;\n}\n',
@@ -4790,7 +4805,7 @@ fn main() -> i32 {
   // The map key law: only hashable keys are legal, and an unhashable
   // annotation names the rule.
   ["cov/lit/map-key-hash-law",
-    'fn main() -> i32 {\n  let m: Map[f64, i32] = Map.new();\n  return 0;\n}\n',
+    'fn main() -> i32 {\n  let mut m: Map[f64, i32] = Map.new();\n  return 0;\n}\n',
     "DIAG",
     { message: "'f64' cannot be hashed" }],
   // An array literal is not a matchable scrutinee: the pointed type error.
@@ -4818,7 +4833,7 @@ fn main() -> i32 {
     'fn main() -> i32 {\n  let a: Array[i32];\n  let s: Set[string];\n  let m: Map[string, i32];\n  let b: Bytes;\n  let t: (i32, i32);\n  return 0;\n}\n',
     "", 0],
   ["cov/defer/question-assign-runs",
-    'fn inner(ok: bool) -> Result[i32, string] {\n  if ok {\n    return Ok(5);\n  }\n  return Err("bad");\n}\nfn load(ok: bool) -> Result[i32, string] {\n  let x: i32;\n  x = inner(ok)?;\n  Ok(x)\n}\nfn main() -> i32 {\n  let ok = match load(true) { Ok(v) => v, Err(_) => 0 - 1 };\n  let errLen = match load(false) { Ok(_) => 0, Err(e) => str_len(e) as i32 };\n  return ok * 10 + errLen;\n}\n',
+    'fn inner(ok: bool) -> Result[i32, string] {\n  if ok {\n    return Ok(5);\n  }\n  return Err("bad");\n}\nfn load(ok: bool) -> Result[i32, string] {\n  let x: i32;\n  x = inner(ok)?;\n  Ok(x)\n}\nfn main() -> i32 {\n  let ok = match load(true) { Ok(v) => v, Err(_) => 0 - 1 };\n  let errLen = match load(false) { Ok(_) => 0, Err(e) => e.len() as i32 };\n  return ok * 10 + errLen;\n}\n',
     "", 53],
   ["cov/defer/read-through-question",
     'fn inner() -> Result[i32, string] {\n  Ok(1)\n}\nfn load() -> Result[i32, string] {\n  let r: Result[i32, string];\n  let v = r?;\n  Ok(v)\n}\n',
@@ -4835,7 +4850,7 @@ fn main() -> i32 {
     'fn f(a: i32, b: i32) -> i32 {\n  10\n}\nfn f(a: i64) -> i32 {\n  20\n}\nfn main() -> i32 {\n  return f(1);\n}\n',
     "", 20],
   ["cov/overload/args-once-rc-churn",
-    'fn f(a: string) -> i32 {\n  str_len(a)\n}\nfn f(a: Array[i32]) -> i32 {\n  a.len()\n}\nfn main() -> i32 {\n  let mut total = 0;\n  let mut i = 0;\n  while i < 500 {\n    let s = "iter " + "x";\n    total += f(s);\n    let arr: Array[i32] = [i, i + 1];\n    total += f(arr);\n    i += 1;\n  }\n  return total;\n}\n',
+    'fn f(a: string) -> i32 {\n  a.len()\n}\nfn f(a: Array[i32]) -> i32 {\n  a.len()\n}\nfn main() -> i32 {\n  let mut total = 0;\n  let mut i = 0;\n  while i < 500 {\n    let s = "iter " + "x";\n    total += f(s);\n    let arr: Array[i32] = [i, i + 1];\n    total += f(arr);\n    i += 1;\n  }\n  return total;\n}\n',
     "", 4000],
 
   // ---- The ambiguity and label boundaries as pins ----
@@ -5487,7 +5502,7 @@ fn main() -> i32 {
         expect(writersOnly, [], "no writer-only f64 consts (the orphan cleanup ran), got " + JSON.stringify(writersOnly));
       } }],
   ["opt/walker-share-irshape",
-    'fn sum(n: i32) -> i64 {\n  let mut a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    'fn sum(n: i32) -> i64 {\n  let mut a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "IRSHAPE",
     { run: (ir, expect) => {
         // The perf12 computed-fill pre-sizing pass rewrites the fill loop's
@@ -6571,7 +6586,7 @@ fn isEven(x: i32) -> bool {
 fn main() -> i32 {
   let xs: Array[i32] = [3, 1, 4, 1, 5, 2, 8];
   let names: Array[string] = ["a", "b", "c", "d"];
-  let none: Array[i32] = Array.new();
+  let mut none: Array[i32] = Array.new();
   let rows: Array[Array[i32]] = [[1, 2], [3], none, [4]];
   let tail: Array[i32] = [9, 7];
   // enumerate: the SURVIVOR indices — 0:4 1:2 2:8, not the raw slots.
@@ -6659,14 +6674,14 @@ fn doc(s: string) -> Bytes {
 }
 
 fn field(src: Bytes, p: csv.CsvPlan, r: i32, f: i32) -> string {
-  match string.from_bytes(csv.fieldBytes(src, p, r, f)) {
+  match string.fromBytes(csv.fieldBytes(src, p, r, f)) {
     Some(s) => s,
     None => "?",
   }
 }
 
 fn show(b: Bytes) -> string {
-  match string.from_bytes(b) {
+  match string.fromBytes(b) {
     Some(s) => s,
     None => "?",
   }
@@ -6789,7 +6804,7 @@ fn cat(mut b: Bytes, s: string) {
 }
 
 fn show(mut b: Bytes) -> string {
-  match string.from_bytes(b) {
+  match string.fromBytes(b) {
     Some(s) => s,
     None => "?",
   }
@@ -8399,33 +8414,33 @@ fn main() -> i32 {
   // The fill law: a length-count array whose every slot holds ONE value
   // evaluated once — zero, a non-uniform 32-bit pattern, a wide slot.
   ["array/new-fill-law",
-    'fn main() -> i32 {\n  let a: Array[i32] = Array.new(10, 0);\n  let mut s = 0;\n  for v in a { s += v; }\n  let b: Array[i32] = Array.new(4, 16909060);\n  let mut ok = 0;\n  for v in b { if v == 16909060 { ok += 1; } }\n  let c: Array[i64] = Array.new(3, 7);\n  let mut w: i32 = 0;\n  for v in c { w += v as i32; }\n  return a.len() * 1000000 + ok * 10000 + w * 100 + s;\n}\n',
+    'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new(10, 0);\n  let mut s = 0;\n  for v in a { s += v; }\n  let mut b: Array[i32] = Array.new(4, 16909060);\n  let mut ok = 0;\n  for v in b { if v == 16909060 { ok += 1; } }\n  let mut c: Array[i64] = Array.new(3, 7);\n  let mut w: i32 = 0;\n  for v in c { w += v as i32; }\n  return a.len() * 1000000 + ok * 10000 + w * 100 + s;\n}\n',
     "", 10042100],
   // The tabulate overload: the closure called per index (the capture counter
   // proves 4 calls), each slot a FRESH object — writing through one element
   // leaves its neighbors exactly as tabulated.
   ["array/new-tabulate-distinct",
-    'struct P { x: i32 }\nfn main() -> i32 {\n  let mut c = 0;\n  let a: Array[P] = Array.new(4, fn(i: i32) -> P { c += 1; return P { x: i * 2 }; });\n  let mut p1 = a.get(1);\n  p1.x = 100;\n  let p0 = a.get(0);\n  let p2 = a.get(2);\n  let p1again = a.get(1);\n  let mut s = 0;\n  for p in a { s += p.x; }\n  if c != 4 { return 1; }\n  if p0.x != 0 { return 2; }\n  if p2.x != 4 { return 3; }\n  if p1again.x != 100 { return 4; }\n  if s != 110 { return 5; }\n  return a.len() * 100 + c;\n}\n',
+    'struct P { x: i32 }\nfn main() -> i32 {\n  let mut c = 0;\n  let mut a: Array[P] = Array.new(4, fn(i: i32) -> P { c += 1; return P { x: i * 2 }; });\n  let mut p1 = a.get(1);\n  p1.x = 100;\n  let p0 = a.get(0);\n  let p2 = a.get(2);\n  let p1again = a.get(1);\n  let mut s = 0;\n  for p in a { s += p.x; }\n  if c != 4 { return 1; }\n  if p0.x != 0 { return 2; }\n  if p2.x != 4 { return 3; }\n  if p1again.x != 100 { return 4; }\n  if s != 110 { return 5; }\n  return a.len() * 100 + c;\n}\n',
     "", 404],
   // The sharing law: a mutable reference fill refuses with the type named
   // and the tabulate spelling as the fix (the exact wording the docs and
   // the LSP carry).
   ["array/new-fill-struct-reject",
-    'struct Point { x: i32 }\nfn main() -> i32 {\n  let p = Point { x: 1 };\n  let a: Array[Point] = Array.new(3, p);\n  return 0;\n}\n',
+    'struct Point { x: i32 }\nfn main() -> i32 {\n  let p = Point { x: 1 };\n  let mut a: Array[Point] = Array.new(3, p);\n  return 0;\n}\n',
     "DIAG",
     { message: "'Point' is a mutable reference type: every slot would alias one object; build the elements with Array.new(n, fn(i) => …)" }],
   // A negative count traps: the located record carries the count as the
   // program computed it and the call site's offset (kind 9).
   ["array/new-negative-count-record",
-    'fn main() -> i32 {\n  let a: Array[i32] = Array.new(0 - 3, 9);\n  return 0;\n}\n',
+    'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new(0 - 3, 9);\n  return 0;\n}\n',
     "TRAP-KIND", { kind: 10, index: -3 }],
   ["bytes/new-negative-count-record",
-    'fn main() -> i32 {\n  let b = Bytes.new(0 - 7, 255);\n  return 0;\n}\n',
+    'fn main() -> i32 {\n  let mut b = Bytes.new(0 - 7, 255);\n  return 0;\n}\n',
     "TRAP-KIND", { kind: 10, index: -7 }],
   // Bytes.new(count, fill): the same law at a byte — one bulk fill over the
   // exact allocation; a zero count is empty.
   ["bytes/new-fill-law",
-    'fn main() -> i32 {\n  let b = Bytes.new(4, 255);\n  let mut s: i32 = 0;\n  for v in b { s += v as i32; }\n  let empty = Bytes.new(0, 7);\n  return b.len() * 1000 + s + empty.len();\n}\n',
+    'fn main() -> i32 {\n  let mut b = Bytes.new(4, 255);\n  let mut s: i32 = 0;\n  for v in b { s += v as i32; }\n  let mut empty = Bytes.new(0, 7);\n  return b.len() * 1000 + s + empty.len();\n}\n',
     "", 5020],
   // The fixed-array repeat literal: `[0.0; 16]` is a [f64; 16] whose value
   // copies are independent members of one inline group.
@@ -8435,7 +8450,7 @@ fn main() -> i32 {
   // A zero COUNT is empty; the one-argument CAPACITY forms keep their clamp
   // (a hint clamps, a length traps) — both laws side by side.
   ["array/new-fill-count-zero-and-clamp",
-    'fn main() -> i32 {\n  let empty: Array[i32] = Array.new(0, 5);\n  let mut hinted: Array[i32] = Array.new(0 - 5);\n  hinted.push(3);\n  let bempty = Bytes.new(0, 7);\n  let mut bhinted = Bytes.new(0 - 5);\n  bhinted.push(3);\n  return (empty.len() + bempty.len()) * 10 + hinted.len() + bhinted.len();\n}\n',
+    'fn main() -> i32 {\n  let mut empty: Array[i32] = Array.new(0, 5);\n  let mut hinted: Array[i32] = Array.new(0 - 5);\n  hinted.push(3);\n  let mut bempty = Bytes.new(0, 7);\n  let mut bhinted = Bytes.new(0 - 5);\n  bhinted.push(3);\n  return (empty.len() + bempty.len()) * 10 + hinted.len() + bhinted.len();\n}\n',
     "", 2],
 
   // std/io's driver law table: the exact stdout the io probe pins (the

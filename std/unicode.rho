@@ -435,7 +435,7 @@ fn stringOf(cps: Array[i32]) -> string {
     text.utf8Push(b, cps[i]);
     i += 1;
   }
-  match string.from_bytes(b) {
+  match string.fromBytes(b) {
     Option.Some(s) => s,
     Option.None => "",
   }
@@ -732,7 +732,7 @@ fn stringOfChars(cs: Array[char]) -> string {
     text.utf8Push(b, cs[i] as i32);
     i += 1;
   }
-  match string.from_bytes(b) {
+  match string.fromBytes(b) {
     Option.Some(s) => s,
     Option.None => "",
   }

@@ -191,15 +191,15 @@ describe("mut methods: the borrowed-receiver law", () => {
     assert.equal(liveObjects, 0);
   });
 
-  it("the borrowed-receiver RC law is observable: weak_upgrade during the call sees the object, and nothing drops twice", async () => {
+  it("the borrowed-receiver RC law is observable: upgrade() during the call sees the object, and nothing drops twice", async () => {
     const { ret, liveObjects } = await run(`
       struct C { n: i32 }
       impl C { fn bump(mut self) -> i32 { self.n = self.n + 1; return self.n; } }
       fn main() -> i32 {
         let mut c = C { n: 0 };
-        let w = weak_new(c);
+        let w = Weak.new(c);
         let r = c.bump();
-        let up = weak_upgrade(w);
+        let up = w.upgrade();
         if up.isSome() { return r + 10; }
         return r;
       }

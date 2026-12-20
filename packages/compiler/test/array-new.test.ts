@@ -276,10 +276,10 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
   it("the explicit type-argument spelling pins the element: Array.new[T](count, fill)", async () => {
     await runMain(
       `fn main() -> i32 {
-        let a = Array.new[byte](3, 9);
+        let mut a = Array.new[byte](3, 9);
         let mut ok = 0;
         for v in a { if v == 9 { ok += 1; } }
-        let b = Array.new[i32](2, fn(i) => i * 5);
+        let mut b = Array.new[i32](2, fn(i) => i * 5);
         let mut s = 0;
         for v in b { s += v; }
         return ok * 100 + s;
@@ -313,15 +313,15 @@ describe("Bytes.new(count, fill)", () => {
   it("a length-count buffer painted with the byte, in one bulk fill", async () => {
     await runMain(
       `fn main() -> i32 {
-        let b = Bytes.new(4, 255);
+        let mut b = Bytes.new(4, 255);
         let mut s: i32 = 0;
         for v in b { s += v as i32; }
-        let empty = Bytes.new(0, 7);
+        let mut empty = Bytes.new(0, 7);
         return b.len() * 1000 + s + empty.len();
       }`,
       5020,
     );
-    const result = compile(`fn main() -> i32 { let b = Bytes.new(16, 255); return b.len(); }`);
+    const result = compile(`fn main() -> i32 { let mut b = Bytes.new(16, 255); return b.len(); }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(result.wasm, "expected wasm output");
     const names = Buffer.from(result.wasm).toString("latin1");
@@ -330,7 +330,7 @@ describe("Bytes.new(count, fill)", () => {
 
   it("the fill must be a byte", () => {
     reject(
-      `fn main() -> i32 { let b = Bytes.new(4, "x"); return 0; }`,
+      `fn main() -> i32 { let mut b = Bytes.new(4, "x"); return 0; }`,
       "Bytes.new fill",
     );
   });
@@ -509,7 +509,7 @@ describe("the negative-count trap: a length is data, not a hint", () => {
   it("Bytes.new(count, fill) traps with the same record", async () => {
     const record = await trapRecord(
       `fn main() -> i32 {
-        let b = Bytes.new(0 - 7, 0xFF);
+        let mut b = Bytes.new(0 - 7, 0xFF);
         return 0;
       }`,
     );
