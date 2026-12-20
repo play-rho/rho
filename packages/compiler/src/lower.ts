@@ -124,6 +124,7 @@ import {
   TRAP_KIND_MAP_MUTATED,
   MAP_MUTATED_TRAP_MESSAGE,
   IrUnOp,
+  NarrowLaw,
 } from "./ir.js";
 import {
   ARRAY_HEAP_TYPE_TAG,
@@ -207,12 +208,60 @@ const BINARY_IR_OP: Record<BinaryOp, IrBinOp> = {
 };
 
 /**
- * IR operator for a right shift on `left`'s type: `byte` holds unsigned 8-bit
- * values, so `>>` shifts in zeros (`shr_u`); i32 and i64 are signed, so `>>`
- * propagates the sign bit (`shr_s`).
+ * True for the primitives whose wasm word reads as an UNSIGNED bit pattern
+ * in the operations where signedness is observable: `u32` (an i32 local)
+ * and `u64` (an i64 local) — the div/rem/compare/shift instructions read
+ * their words unsigned. The narrow unsigned types are NOT rows here —
+ * `byte` (0..255) and `u16` (0..65535) never go negative in their canonical
+ * form, so the signed instructions order and divide them identically to
+ * the unsigned ones and the signed opcodes stay.
+ */
+function isUnsignedWord(type: RhoType): boolean {
+  return type.kind === "prim" && (type.name === "u32" || type.name === "u64");
+}
+
+/**
+ * IR operator for a right shift on `left`'s type: an unsigned word (`byte`,
+ * `u32`, `u64`) shifts zeros in (`shr_u`); the signed widths propagate the
+ * sign bit (`shr_s`).
  */
 function irOpForRightShift(left: RhoType): IrBinOp {
-  return left.kind === "prim" && left.name === "byte" ? "shr_u" : "shr_s";
+  return left.kind === "prim" && (left.name === "byte" || left.name === "u32" || left.name === "u64")
+    ? "shr_u"
+    : "shr_s";
+}
+
+/**
+ * IR operator for an ordering comparison on the operand type: an unsigned
+ * word (`u32`, `u64`) orders its bit pattern unsigned (`lt_u`/`le_u`/
+ * `gt_u`/`ge_u` — 4294967295 and 2^64-1 are the largest values, not -1 the
+ * smallest); every other scalar keeps the signed instruction.
+ */
+function irOpForCompare(op: "lt" | "le" | "gt" | "ge", type: RhoType): IrBinOp {
+  if (!isUnsignedWord(type)) return op;
+  switch (op) {
+    case "lt":
+      return "lt_u";
+    case "le":
+      return "le_u";
+    case "gt":
+      return "gt_u";
+    case "ge":
+      return "ge_u";
+  }
+}
+
+/**
+ * IR operators for `/` and `%` on the operand type: an unsigned word
+ * (`u32`, `u64`) divides and takes its remainder unsigned (`udiv`/`urem` —
+ * the quotient of an all-ones word by 2 is 2147483647, not -1073741824).
+ * Both keep the div-trap span law: the zero divisor traps, and the signed
+ * `MIN / -1` corner the emitter checks for on `div` does not exist unsigned
+ * (the emitter already keys that check to the signed `div` op).
+ */
+function irOpForDivRem(op: "/" | "%", type: RhoType): IrBinOp {
+  if (!isUnsignedWord(type)) return op === "/" ? "div" : "rem";
+  return op === "/" ? "udiv" : "urem";
 }
 
 /** The IR operator each compound assignment lowers to (except `=` and string `+=`). */
@@ -225,9 +274,9 @@ function irOpForCompoundAssign(op: AssignOp, targetType: RhoType): IrBinOp | und
     case "*=":
       return "mul";
     case "/=":
-      return "div";
+      return irOpForDivRem("/", targetType);
     case "%=":
-      return "rem";
+      return irOpForDivRem("%", targetType);
     case "&=":
       return "and";
     case "|=":
@@ -284,7 +333,28 @@ function signedDivMagic(ad: bigint, w: number): DivMagic | undefined {
   return undefined;
 }
 
-/** True for the operators whose result on a `byte` left operand must be masked to 8 bits. */
+/**
+ * The narrow-result law of a primitive: byte masks to 8 bits, u16 to 16,
+ * i8/i16 sign-extend to 8/16 — the byte masking law generalized. u32 and
+ * u64 answer undefined (an i32/i64 word already holds their value).
+ */
+function narrowLawOf(type: RhoType): NarrowLaw | undefined {
+  if (type.kind !== "prim") return undefined;
+  switch (type.name) {
+    case "byte":
+      return { bits: 8, signed: false };
+    case "u16":
+      return { bits: 16, signed: false };
+    case "i8":
+      return { bits: 8, signed: true };
+    case "i16":
+      return { bits: 16, signed: true };
+    default:
+      return undefined;
+  }
+}
+
+/** True for the operators whose result on a narrow left operand must be reduced to its width. */
 function masksByteResult(op: BinaryOp): boolean {
   switch (op) {
     case "+":
@@ -515,6 +585,8 @@ const FORMATTER_FOR_KIND: Record<InterpPieceKind, string> = {
   str: "",
   i32: "rho_fmt_i32",
   byte: "rho_fmt_byte",
+  u32: "rho_fmt_u32",
+  u64: "rho_fmt_u64",
   i64: "rho_fmt_i64",
   char: "rho_fmt_char",
 };
@@ -523,9 +595,21 @@ function textFormatter(type: RhoType): string | undefined {
   if (type.kind !== "prim") return undefined;
   switch (type.name) {
     case "i32":
+    case "u16":
+    case "i8":
+    case "i16":
+      // The narrow words format as their canonical i32 decimal.
       return "rho_fmt_i32";
     case "byte":
       return "rho_fmt_byte";
+    case "u32":
+      // The unsigned decimal of the bit pattern: `${u}` on an all-ones word
+      // prints 4294967295, never the signed -1.
+      return "rho_fmt_u32";
+    case "u64":
+      // The same unsigned law over the 64-bit pattern: all ones prints
+      // 18446744073709551615.
+      return "rho_fmt_u64";
     case "i64":
       return "rho_fmt_i64";
     case "char":
@@ -546,9 +630,16 @@ function printDirectHelper(type: RhoType): string | undefined {
   if (type.kind !== "prim") return undefined;
   switch (type.name) {
     case "i32":
+    case "u16":
+    case "i8":
+    case "i16":
       return "rho_print_i32";
     case "byte":
       return "rho_print_byte";
+    case "u32":
+      return "rho_print_u32";
+    case "u64":
+      return "rho_print_u64";
     case "i64":
       return "rho_print_i64";
     case "char":
@@ -2733,7 +2824,7 @@ class Lowerer {
           lhs: cur.index,
           rhs: rhsOperand.index,
           // Byte masking law: a compound assignment on a byte target masks.
-          ...(isByteType(local.type) ? { mask: true } : {}),
+          ...(narrowLawOf(local.type) !== undefined ? { mask: narrowLawOf(local.type)! } : {}),
           // A plain division keeps its site's span (trap record kind 3).
           ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
           // Debug builds stamp += -= *= on i32/i64 bindings with the
@@ -2801,7 +2892,7 @@ class Lowerer {
               wasm: m.wasm,
               lhs: cur.index,
               rhs: rhsOperand.index,
-              ...(m.type.kind === "prim" && m.type.name === "byte" ? { mask: true } : {}),
+              ...(narrowLawOf(m.type) !== undefined ? { mask: narrowLawOf(m.type)! } : {}),
               ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
               ...(stmt.op === "+=" || stmt.op === "-=" || stmt.op === "*=" ? this.debugArithSpan(m.type, stmt.span) : {}),
             });
@@ -2923,7 +3014,7 @@ class Lowerer {
         lhs: cur.index,
         rhs: rhsOperand.index,
         // Byte masking law: a compound assignment on a byte field masks.
-        ...(isByteType(field.type) ? { mask: true } : {}),
+        ...(narrowLawOf(field.type) !== undefined ? { mask: narrowLawOf(field.type)! } : {}),
         // A plain division keeps its site's span (trap record kind 3).
         ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
         // Debug builds stamp += -= *= on i32/i64 fields with the
@@ -3069,7 +3160,7 @@ class Lowerer {
       lhs: cur.index,
       rhs: rhsOperand.index,
       // Byte masking law: a compound assignment on a byte target masks.
-      ...(isByteType(valueType) ? { mask: true } : {}),
+      ...(narrowLawOf(valueType) !== undefined ? { mask: narrowLawOf(valueType)! } : {}),
       // A plain division keeps its site's span (trap record kind 3).
       ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
       // Debug builds stamp += -= *= on captured i32/i64 cells with the
@@ -4820,7 +4911,15 @@ class Lowerer {
     if (widening !== undefined) {
       const srcTemp = this.newTemp(widening.from, "widenSrc");
       this.widenDepth++;
+      // The recorded type of a widened node is the WIDER type (the checker's
+      // post-hoc flip), but the node lowers at its OWN type here: a written
+      // cast under the widening (`narrow as byte` feeding an i32 slot) is a
+      // wrap the slot's direct widening would skip — the same flip-back the
+      // dyn upcast's evaluation applies.
+      const saved = this.check.typeOf.get(expr);
+      this.check.typeOf.set(expr, widening.from);
       this.evalExpr(expr, srcTemp, completedReturns);
+      if (saved !== undefined) this.check.typeOf.set(expr, saved);
       this.widenDepth--;
       this.emit({ k: "convert", dst: dst!.index, src: srcTemp.index, from: widening.from, to: widening.to });
       return;
@@ -4984,15 +5083,16 @@ class Lowerer {
         const operandTemp = this.evalToTemp(expr.operand, "unop");
         const wasm = wasmOf(this.typeOf(expr));
         if (operandTemp === undefined || wasm === "none") return;
-        // Byte masking law: negating a byte masks the result to 8 bits.
-        const mask = expr.op === "-" && isByteType(this.typeOf(expr.operand));
+        // The narrow law: negating a narrow value reduces the result to its
+        // width (byte masks to 8 bits; i8 sign-extends; u16 masks to 16).
+        const mask = expr.op === "-" ? narrowLawOf(this.typeOf(expr.operand)) : undefined;
         this.emit({
           k: "unop",
           dst: dst.index,
           op: expr.op === "-" ? "neg" : "not",
           wasm,
           src: operandTemp.index,
-          ...(mask ? { mask: true } : {}),
+          ...(mask ? { mask } : {}),
         });
         return;
       }
@@ -5514,10 +5614,20 @@ class Lowerer {
     if (expr.op === "<<" || expr.op === ">>") {
       rhsOperand = this.convertShiftCount(rhsTemp, leftType);
     }
-    // Byte masking law: every arithmetic result on byte operands is reduced to
-    // its low 8 bits where the result is produced.
-    const mask = isByteType(leftType) && masksByteResult(expr.op);
-    const op = expr.op === ">>" ? irOpForRightShift(leftType) : BINARY_IR_OP[expr.op];
+    // The narrow law: every arithmetic result on narrow operands (byte,
+    // u16, i8, i16) is reduced to its width where the result is produced.
+    const mask = narrowLawOf(leftType) !== undefined && masksByteResult(expr.op) ? narrowLawOf(leftType) : undefined;
+    // The unsigned word picks its own instructions: u32 divides, orders and
+    // shifts its bit pattern unsigned (udiv/urem, lt_u and twins, shr_u);
+    // every other type keeps the signed table entry.
+    const op =
+      expr.op === ">>"
+        ? irOpForRightShift(leftType)
+        : expr.op === "/" || expr.op === "%"
+          ? irOpForDivRem(expr.op, leftType)
+          : expr.op === "<" || expr.op === "<=" || expr.op === ">" || expr.op === ">="
+            ? irOpForCompare(BINARY_IR_OP[expr.op] as "lt" | "le" | "gt" | "ge", leftType)
+            : BINARY_IR_OP[expr.op];
     const operandWasm = wasmOf(leftType);
     this.emit({
       k: "binop",
@@ -5526,7 +5636,7 @@ class Lowerer {
       wasm: operandWasm === "none" ? "i32" : operandWasm,
       lhs: lhsTemp.index,
       rhs: rhsOperand.index,
-      ...(mask ? { mask: true } : {}),
+      ...(mask ? { mask } : {}),
       // A plain division keeps its site's span: the emitter puts it in the
       // trap record when the div would fault (kind 3), so a host can report
       // file:line:col. Reduced sites (constant divisor) never reach here.
@@ -6546,6 +6656,11 @@ class Lowerer {
     switch (name) {
       case "i32":
       case "byte":
+      case "u32":
+      case "u64":
+      case "u16":
+      case "i8":
+      case "i16":
       case "i64": {
         const value = this.evalToTemp(expr, "spec.value");
         if (value === undefined) return undefined;
@@ -6553,7 +6668,18 @@ class Lowerer {
         this.emit({
           k: "call",
           dst: text.index,
-          func: name === "i64" ? "rho_fmt_i64_spec" : name === "byte" ? "rho_fmt_byte_spec" : "rho_fmt_i32_spec",
+          func:
+            name === "i64"
+              ? "rho_fmt_i64_spec"
+              : name === "u64"
+                ? "rho_fmt_u64_spec"
+                : name === "byte"
+                  ? "rho_fmt_byte_spec"
+                  : name === "u32"
+                    ? "rho_fmt_u32_spec"
+                    // The narrow words ride the i32 spec printer: their
+                    // canonical value is the decimal (u16's is non-negative).
+                    : "rho_fmt_i32_spec",
           args: [
             value.index,
             widthTemp("spec.width").index,
@@ -6793,9 +6919,18 @@ class Lowerer {
     if (type.kind !== "prim") return undefined;
     switch (type.name) {
       case "i32":
+      case "u16":
+      case "i8":
+      case "i16":
+        // The narrow words ride the i32 piece: their canonical i32 value IS
+        // their decimal (u16's is non-negative, i8/i16 carry the sign).
         return "i32";
       case "byte":
         return "byte";
+      case "u32":
+        return "u32";
+      case "u64":
+        return "u64";
       case "i64":
         return "i64";
       case "char":
@@ -6843,7 +6978,11 @@ class Lowerer {
               ? "rho_str_concat_i32"
               : kind === "byte"
                 ? "rho_str_concat_byte"
-                : "rho_str_concat_i64";
+                : kind === "u32"
+                  ? "rho_str_concat_u32"
+                  : kind === "u64"
+                    ? "rho_str_concat_u64"
+                    : "rho_str_concat_i64";
         scalar = { func, expr: part.expr };
       }
     }
@@ -8869,32 +9008,21 @@ class Lowerer {
         this.emit({ k: "if", cond: carrying.index, then: carryingList, else: absentList });
         return;
       }
-      // The integer bit intrinsics and unsigned views (INT_BIT_METHODS in
-      // checker.ts pins the law each name carries). Every member is ONE IR
-      // instruction over the receiver's own width — which emits exactly one
-      // wasm instruction — except `byteswap`, which NO wasm instruction
-      // computes: its expansion is the standard rotate-and-mask pair (six
-      // instructions, five constants, no branches, no traps), built from the
-      // same IR ops the ordinary operators use, so the RC and balance passes
-      // see nothing new. udiv/urem carry the call's span: a zero divisor
-      // reports file:line:col exactly like the signed `/` and `%` (and their
-      // MIN / -1 corner does not exist unsigned, so no overflow guard).
+      // The integer bit intrinsics (INT_BIT_METHODS in checker.ts pins the
+      // law each name carries). Every member is ONE IR instruction over the
+      // receiver's own width — which emits exactly one wasm instruction —
+      // except `byteswap`, which NO wasm instruction computes: its expansion
+      // is the standard rotate-and-mask pair (six instructions, five
+      // constants, no branches, no traps), built from the same IR ops the
+      // ordinary operators use, so the RC and balance passes see nothing new.
+      // The unsigned views (udiv/urem/shr_u and the ordering family) retired
+      // with the unsigned types: their spellings are the operators on u32/u64.
       case "int_bits": {
         const bitOp = info.intOp!;
         const args = evalArgs();
         if (dst === undefined || dst.wasm === "none") return;
         const wasm = wasmOf(info.argType ?? I32_TYPE) as WasmVal;
-        if (
-          bitOp === "rotl" ||
-          bitOp === "rotr" ||
-          bitOp === "udiv" ||
-          bitOp === "urem" ||
-          bitOp === "shr_u"
-        ) {
-          // Only the faulting members carry the span: the emitter writes it
-          // into the trap record for div-family operations, and the IR span
-          // contract names exactly those sites.
-          const withSpan = bitOp === "udiv" || bitOp === "urem" ? { span: expr.span } : {};
+        if (bitOp === "rotl" || bitOp === "rotr") {
           this.emit({
             k: "binop",
             dst: dst.index,
@@ -8902,7 +9030,6 @@ class Lowerer {
             wasm,
             lhs: args[0]!.index,
             rhs: args[1]!.index,
-            ...withSpan,
           });
           return;
         }
@@ -8969,36 +9096,6 @@ class Lowerer {
           op: bitOp === "popcount" ? "popcnt" : (bitOp as "clz" | "ctz"),
           wasm,
           src: args[0]!.index,
-        });
-        return;
-      }
-      // The unsigned ordering views (INT_CMP_METHODS in checker.ts pins the
-      // law each name carries). The four comparisons are ONE IR binop each —
-      // the wasm unsigned-comparison instruction over the receiver's own
-      // width, the 0/1 answer landing in the bool dst — and `ucmp` is the
-      // branchless three-instruction expansion `ugt - ult` (1 / 0 / -1, the
-      // Cmp sign convention). No member traps, no runtime call, no RC
-      // traffic: the RC and balance passes see only scalar temps.
-      case "int_cmp": {
-        const cmpOp = info.cmpOp!;
-        const args = evalArgs();
-        if (dst === undefined || dst.wasm === "none") return;
-        const wasm = wasmOf(info.argType ?? I32_TYPE) as WasmVal;
-        if (cmpOp === "ucmp") {
-          const gt = this.newTemp(I32_TYPE, "ucmpGt");
-          this.emit({ k: "binop", dst: gt.index, op: "gt_u", wasm, lhs: args[0]!.index, rhs: args[1]!.index });
-          const lt = this.newTemp(I32_TYPE, "ucmpLt");
-          this.emit({ k: "binop", dst: lt.index, op: "lt_u", wasm, lhs: args[0]!.index, rhs: args[1]!.index });
-          this.emit({ k: "binop", dst: dst.index, op: "sub", wasm: "i32", lhs: gt.index, rhs: lt.index });
-          return;
-        }
-        this.emit({
-          k: "binop",
-          dst: dst.index,
-          op: cmpOp,
-          wasm,
-          lhs: args[0]!.index,
-          rhs: args[1]!.index,
         });
         return;
       }
@@ -9430,7 +9527,7 @@ class Lowerer {
         wasm: elemWasm as WasmVal,
         lhs: cur.index,
         rhs: rhsOperand.index,
-        ...(isByteType(elem) ? { mask: true } : {}),
+        ...(narrowLawOf(elem) !== undefined ? { mask: narrowLawOf(elem)! } : {}),
       });
     }
     write(result, false);
@@ -9568,7 +9665,7 @@ class Lowerer {
         lhs: cur.index,
         rhs: rhsOperand.index,
         // Byte masking law: a compound assignment on a byte element masks.
-        ...(isByteType(elem) ? { mask: true } : {}),
+        ...(narrowLawOf(elem) !== undefined ? { mask: narrowLawOf(elem)! } : {}),
       });
     }
     this.emit({
@@ -11232,14 +11329,17 @@ class Lowerer {
         this.emit({
           k: "binop",
           dst: geTemp.index,
-          op: "ge",
+          // The unsigned word orders its range unsigned (a u32 pattern's
+          // high half reads negative signed — the signed `ge` would admit
+          // only bit patterns below 2^31).
+          op: irOpForCompare("ge", info.type),
           wasm,
           lhs: lhs.index,
           rhs: loTemp.index,
         });
         const hiTemp = this.newTemp(info.type, "rngHi");
         this.emit({ k: "const", dst: hiTemp.index, wasm, value: info.hi });
-        const cmpOp: IrBinOp = info.inclusive ? "le" : "lt";
+        const cmpOp: IrBinOp = irOpForCompare(info.inclusive ? "le" : "lt", info.type);
         const leTemp = this.newTemp(BOOL_TYPE, "rngLe");
         this.emit({
           k: "binop",

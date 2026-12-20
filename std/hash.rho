@@ -17,7 +17,8 @@
 /// modulo 2^32 — exactly the unsigned machine semantics the specifications
 /// describe. The same holds for FNV-1a 64 and XXH64 over i64, so no
 /// unsigned type is needed anywhere. Logical (zero-filling) right shifts
-/// are the compiler's `x.shr_u(k)` intrinsic and left rotations are
+/// the unsigned word's own `>>` (`x as u64 >> k` or the u32 register's
+/// `x >> k`) and left rotations are
 /// `x.rotl(k)` — every shift amount in this file is a literal in 1..63, so
 /// the one-instruction forms are exact everywhere. Hex output (`u32Hex`,
 /// `u64Hex`) prints the unsigned value, since rho's decimal printing is
@@ -215,20 +216,20 @@ pub fn fnv1a64Bytes(b: Bytes) -> i64 {
 // in that program's wasm. (The baseline observation about string literals
 // of dropped functions does not apply: there are no literals here to keep
 // alive.) Verify with the wasm sizes in tools/std.test.mjs.
-fn crcTable() -> Array[i32] {
-  let mut table: Array[i32] = Array.new();
+fn crcTable() -> Array[u32] {
+  let mut table: Array[u32] = Array.new();
   let mut n = 0;
   while n < 256 {
-    let mut c = n;
+    let mut c = n as u32;
     let mut k = 0;
     while k < 8 {
-      if c & 1 == 1 {
-        // Logical shift right by 1 — the shr_u intrinsic, so the sign bit
-        // cannot pollute the XOR even once `c` goes negative (the moment
-        // the polynomial's top bit enters).
-        c = c.shr_u(1) ^ -306674912;
+      if c & 1u32 == 1u32 {
+        // The register rides u32, so `>>` IS the logical shift: the sign
+        // bit cannot pollute the XOR even once the polynomial's top bit
+        // enters.
+        c = c >> 1 ^ 0xEDB88320u32;
       } else {
-        c = c.shr_u(1);
+        c = c >> 1;
       }
       k += 1;
     }
@@ -263,26 +264,26 @@ pub fn crc32(s: string) -> i32 {
   let b = stringBytes(s);
   // The spec's init -1 is -1's 32-bit pattern (rho's signed i32 has
   // no hex bit-pattern spelling until the unsigned types land).
-  let mut crc = -1;
+  let mut crc: u32 = 0xFFFFFFFFu32;
   let mut i = 0;
   while i < b.len() {
-    // shr_u(8) is the logical shift right by 8 the register update needs.
-    crc = table[(crc ^ b[i] as i32) & 0xFF] ^ crc.shr_u(8);
+    // The u32 register's `>>` IS the logical shift by 8 the update needs.
+    crc = table[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
     i += 1;
   }
-  crc ^ -1
+  (crc ^ 0xFFFFFFFFu32) as i32
 }
 
 /// CRC-32 over the raw bytes of `b`.
 pub fn crc32Bytes(b: Bytes) -> i32 {
   let table = crcTable();
-  let mut crc = -1;
+  let mut crc: u32 = 0xFFFFFFFFu32;
   let mut i = 0;
   while i < b.len() {
-    crc = table[(crc ^ b[i] as i32) & 0xFF] ^ crc.shr_u(8);
+    crc = table[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
     i += 1;
   }
-  crc ^ -1
+  (crc ^ 0xFFFFFFFFu32) as i32
 }
 
 // ------------------------------------------------------------- Adler-32 --
@@ -433,13 +434,13 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
     i += 1;
   }
   // Avalanche: shift, multiply, shift, multiply, shift. Each right shift
-  // is the shr_u intrinsic (module header): 64-33 = 31 significant bits
-  // after the first, 35 after the second, 32 after the third.
-  h ^= h.shr_u(33);
+  // is the u64 word's logical `>>` (module header): 64-33 = 31 significant
+  // bits after the first, 35 after the second, 32 after the third.
+  h ^= (h as u64 >> 33) as i64;
   h *= xxhP2();
-  h ^= h.shr_u(29);
+  h ^= (h as u64 >> 29) as i64;
   h *= xxhP3();
-  h ^= h.shr_u(32);
+  h ^= (h as u64 >> 32) as i64;
   h
 }
 
@@ -516,7 +517,7 @@ pub fn crc64(b: Bytes) -> i64 {
   let mut crc = -1i64;
   let mut i = 0;
   while i < b.len() {
-    let idx = crc.shr_u(56) ^ b[i] as i64;
+    let idx = (crc as u64 >> 56) as i64 ^ b[i] as i64;
     crc = table[idx as i32] ^ crc << 8;
     i += 1;
   }

@@ -310,7 +310,7 @@ describe("corpus: literals and parser recovery", () => {
   it("an unknown numeric suffix lists the valid suffixes", () => {
     expectExact(
       "fn main() -> i32 { let x = 12q; 0 }",
-      "unknown numeric literal suffix 'q'; numeric suffixes are i32, i64, f32, f64 and byte",
+      "unknown numeric literal suffix 'q'; numeric suffixes are i32, i64, u32, u64, u16, i8, i16, f32, f64 and byte",
       "E0004",
     );
   });

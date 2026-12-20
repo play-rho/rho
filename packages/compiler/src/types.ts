@@ -15,6 +15,11 @@ export type PrimName =
   | "f64"
   | "bool"
   | "byte"
+  | "u32"
+  | "u16"
+  | "u64"
+  | "i8"
+  | "i16"
   | "char"
   | "string"
   | "unit"
@@ -629,14 +634,26 @@ export function isNumeric(type: RhoType): boolean {
       type.name === "i64" ||
       type.name === "f32" ||
       type.name === "f64" ||
-      type.name === "byte")
+      type.name === "byte" ||
+      type.name === "u32" ||
+      type.name === "u16" ||
+      type.name === "u64" ||
+      type.name === "i8" ||
+      type.name === "i16")
   );
 }
 
 export function isIntLike(type: RhoType): boolean {
   return (
     type.kind === "prim" &&
-    (type.name === "i32" || type.name === "i64" || type.name === "byte")
+    (type.name === "i32" ||
+      type.name === "i64" ||
+      type.name === "byte" ||
+      type.name === "u32" ||
+      type.name === "u16" ||
+      type.name === "u64" ||
+      type.name === "i8" ||
+      type.name === "i16")
   );
 }
 
@@ -645,21 +662,49 @@ export function isFloatLike(type: RhoType): boolean {
 }
 
 /**
- * The implicit widening lattice, one edge per lossless crossing:
- * `byte -> i32 -> i64`, `byte -> i64`, and `f32 -> f64`. An integer never
- * widens into a float and `char` never joins the lattice — those crossings
- * lose or reinterpret information, so they stay explicit under `as`.
- * Returns the target primitive when the edge exists, so callers can widen
- * through it; every other pair answers undefined.
+ * The implicit widening lattice, one edge per lossless crossing. Two chains
+ * over the integer widths — signed `i8 -> i16 -> i32 -> i64` and unsigned
+ * `byte -> u16 -> u32 -> u64` — plus the lossless crossings between them:
+ * `byte -> i16` (an unsigned 8-bit value fits a signed 16-bit slot),
+ * `u16 -> i32`, and `u32 -> i64` — the same unsigned-N -> signed-2N law,
+ * with `byte -> i32/i64` and `u16 -> i32/i64` reachable both ways. `f32 ->
+ * f64` is the float chain. A crossing that could reinterpret bits has NO
+ * edge: signed and unsigned of the SAME width (`i32` with `u32`) meet only
+ * under `as`, and a narrower unsigned value (`i32`) flowing into a wider
+ * unsigned slot (`u64`) stays explicit too — the sign would have to be
+ * reinterpreted. `char` never joins the lattice. Every edge listed here
+ * answers the wider primitive, so callers widen through it; every other
+ * pair answers undefined.
  */
 export function wideningTarget(from: RhoType, to: RhoType): PrimType | undefined {
   if (from.kind !== "prim" || to.kind !== "prim") return undefined;
   switch (from.name) {
-    case "byte":
+    case "i8":
+      if (to.name === "i16" || to.name === "i32" || to.name === "i64") return to;
+      return undefined;
+    case "i16":
       if (to.name === "i32" || to.name === "i64") return to;
       return undefined;
     case "i32":
       if (to.name === "i64") return to;
+      return undefined;
+    case "byte":
+      if (
+        to.name === "i16" ||
+        to.name === "i32" ||
+        to.name === "i64" ||
+        to.name === "u16" ||
+        to.name === "u32" ||
+        to.name === "u64"
+      ) {
+        return to;
+      }
+      return undefined;
+    case "u16":
+      if (to.name === "i32" || to.name === "u32" || to.name === "i64" || to.name === "u64") return to;
+      return undefined;
+    case "u32":
+      if (to.name === "i64" || to.name === "u64") return to;
       return undefined;
     case "f32":
       if (to.name === "f64") return to;
@@ -1149,6 +1194,11 @@ export class TypeContext {
       ["f64", "f64", false],
       ["bool", "i32", false],
       ["byte", "i32", false],
+      ["u32", "i32", false],
+      ["u16", "i32", false],
+      ["u64", "i64", false],
+      ["i8", "i32", false],
+      ["i16", "i32", false],
       ["char", "i32", false],
       ["string", "i32", true],
       ["unit", "none", false],
@@ -1193,6 +1243,26 @@ export class TypeContext {
   }
   get byte(): PrimType {
     return this.prim("byte");
+  }
+  /** The 32-bit unsigned primitive: an i32 local read as a bit pattern. */
+  get u32(): PrimType {
+    return this.prim("u32");
+  }
+  /** The 16-bit unsigned primitive: an i32 local, masked to 0..65535. */
+  get u16(): PrimType {
+    return this.prim("u16");
+  }
+  /** The 64-bit unsigned primitive: an i64 local read as a bit pattern. */
+  get u64(): PrimType {
+    return this.prim("u64");
+  }
+  /** The 8-bit signed primitive: an i32 local, sign-extended after every op. */
+  get i8(): PrimType {
+    return this.prim("i8");
+  }
+  /** The 16-bit signed primitive: an i32 local, sign-extended after every op. */
+  get i16(): PrimType {
+    return this.prim("i16");
   }
   get char(): PrimType {
     return this.prim("char");

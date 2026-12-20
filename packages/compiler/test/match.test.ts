@@ -1833,7 +1833,7 @@ describe("match: range patterns", () => {
       }
       fn main() -> i32 { 0 }
     `);
-    assert.ok(msgs.some((m) => m.includes("range patterns support i32, i64, byte and char scrutinees, found 'string'")));
+    assert.ok(msgs.some((m) => m.includes("range patterns support i32, i64, byte, u32, u64, u16, i8, i16 and char scrutinees, found 'string'")));
   });
 
   it("rejects a string-literal range at parse time", () => {

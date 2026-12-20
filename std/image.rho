@@ -671,9 +671,9 @@ fn be32At(b: Bytes, i: i32) -> i32 {
 }
 
 fn pushBe32(mut out: Bytes, v: i32) {
-  out.push(v.shr_u(24));
-  out.push(v.shr_u(16));
-  out.push(v.shr_u(8));
+  out.push((v as u32 >> 24) as i32);
+  out.push((v as u32 >> 16) as i32);
+  out.push((v as u32 >> 8) as i32);
   out.push(v & 0xFF);
 }
 

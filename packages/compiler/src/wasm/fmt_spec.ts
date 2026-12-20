@@ -708,12 +708,19 @@ function intSpecBody(indexOf: IndexOf, wide: boolean, unsigned: boolean): Uint8A
       b.block((done) =>
         b.loop((again) => {
           // d = rest % radix; the signed remainder keeps rest's sign, and the
-          // digit is its magnitude. The digit fits an i32 either way.
+          // digit is its magnitude. The unsigned widths read the word
+          // unsigned in both the remainder and the division (an all-ones u64
+          // digit walk is unsigned to the last quotient). The digit fits an
+          // i32 either way.
           b.get("rest");
           b.get("r");
           if (wide) {
             b.i64ExtendI32U();
-            b.i64RemS();
+            if (unsigned) {
+              b.i64RemU();
+            } else {
+              b.i64RemS();
+            }
             b.i32WrapI64().set("dv");
           } else if (unsigned) {
             b.i32RemU().set("dv");
@@ -2232,11 +2239,29 @@ export function specHelpers(): {
       body: (indexOf) => intSpecBody(indexOf, false, true),
     },
     {
+      name: "rho_fmt_u32_spec",
+      params: [I, I, I, I],
+      results: [I],
+      calls: ["rho_alloc"],
+      // The u32 row of the same body: the digits of the UNSIGNED 32-bit
+      // pattern (4294967295 prints itself, never a sign).
+      body: (indexOf) => intSpecBody(indexOf, false, true),
+    },
+    {
       name: "rho_fmt_i64_spec",
       params: [J, I, I, I],
       results: [I],
       calls: ["rho_alloc"],
       body: (indexOf) => intSpecBody(indexOf, true, false),
+    },
+    {
+      name: "rho_fmt_u64_spec",
+      params: [J, I, I, I],
+      results: [I],
+      calls: ["rho_alloc"],
+      // The u64 row of the same body: the digits of the UNSIGNED 64-bit
+      // pattern (all ones prints 18446744073709551615, never a sign).
+      body: (indexOf) => intSpecBody(indexOf, true, true),
     },
     {
       name: "rho_fmt_pad",

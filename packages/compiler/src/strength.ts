@@ -187,7 +187,7 @@ function reduceFunc(fn: IrFunc): void {
           out = instr.init !== undefined && reachesInd(instr.init, ind, depth + 1);
           break;
         case "binop":
-          if (instr.wasm === "i32" && instr.mask !== true && (instr.op === "add" || instr.op === "sub" || instr.op === "mul")) {
+          if (instr.wasm === "i32" && instr.mask === undefined && (instr.op === "add" || instr.op === "sub" || instr.op === "mul")) {
             out = reachesInd(instr.lhs, ind, depth + 1) || reachesInd(instr.rhs, ind, depth + 1);
           }
           break;
@@ -240,7 +240,7 @@ function reduceFunc(fn: IrFunc): void {
       return resolve(instr.init, ind, depth + 1, ctx);
     }
     if (instr?.k === "storeLocal") return resolve(instr.src, ind, depth + 1, ctx);
-    if (instr?.k === "binop" && instr.wasm === "i32" && instr.mask !== true) {
+    if (instr?.k === "binop" && instr.wasm === "i32" && instr.mask === undefined) {
       if (instr.op === "add" || instr.op === "sub") {
         const a = resolve(instr.lhs, ind, depth + 1, ctx);
         const b = resolve(instr.rhs, ind, depth + 1, ctx);
@@ -392,7 +392,7 @@ function reduceFunc(fn: IrFunc): void {
       return (
         instr.k === "binop" &&
         instr.wasm === "i32" &&
-        instr.mask !== true &&
+        instr.mask === undefined &&
         instr.span === undefined &&
         (instr.op === "add" || instr.op === "sub" || instr.op === "mul")
       );

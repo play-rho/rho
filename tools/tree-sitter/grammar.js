@@ -927,9 +927,9 @@ module.exports = grammar({
     integer_literal: ($) =>
       token(
         choice(
-          /0[xX][0-9a-fA-F_]+(byte|f32|f64|i32|i64)?/,
-          /0[bB][01_]+(byte|f32|f64|i32|i64)?/,
-          /[0-9][0-9_]*(byte|f32|f64|i32|i64)?/,
+          /0[xX][0-9a-fA-F_]+(byte|f32|f64|i32|i64|u32|u64|u16|i8|i16)?/,
+          /0[bB][01_]+(byte|f32|f64|i32|i64|u32|u64|u16|i8|i16)?/,
+          /[0-9][0-9_]*(byte|f32|f64|i32|i64|u32|u64|u16|i8|i16)?/,
         ),
       ),
 

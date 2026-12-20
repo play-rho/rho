@@ -180,13 +180,13 @@ function isWhitespace(ch: number): boolean {
 }
 
 /** Every numeric literal suffix of the language; none is a prefix of another. */
-const NUMERIC_SUFFIXES: readonly string[] = ["byte", "f32", "f64", "i32", "i64"];
+const NUMERIC_SUFFIXES: readonly string[] = ["byte", "f32", "f64", "i32", "i64", "u32", "u64", "u16", "i8", "i16"];
 
 /**
- * The numeric suffix (`byte`, `f32`, `f64`, `i32`, `i64`) beginning at `pos`
- * as a whole word, or null. "Whole word": the character after the suffix is
- * not an identifier-continue character, so `byte` matches in `0xFFbyte` but
- * not in `0xFFbytes` or `0xFFbyte2`.
+ * The numeric suffix (`byte`, `f32`, `f64`, `i32`, `i64`, `u32`) beginning at
+ * `pos` as a whole word, or null. "Whole word": the character after the
+ * suffix is not an identifier-continue character, so `byte` matches in
+ * `0xFFbyte` but not in `0xFFbytes` or `0xFFbyte2`.
  */
 function numericSuffixAt(text: string, pos: number): string | null {
   for (const suffix of NUMERIC_SUFFIXES) {
@@ -584,7 +584,7 @@ export function tokenize(
       }
     }
 
-    // Optional numeric type suffix (e.g., i32, i64, f32, f64, byte)
+    // Optional numeric type suffix (e.g., i32, i64, u32, f32, f64, byte)
     if (isIdentStart(peek())) {
       const suffixStart = pos;
       while (pos < len && isIdentContinue(peek())) {
@@ -593,7 +593,11 @@ export function tokenize(
       const suffix = source.slice(suffixStart, pos);
       if (suffix === "f32" || suffix === "f64") {
         isFloat = true;
-      } else if (suffix !== "i32" && suffix !== "i64" && suffix !== "byte") {
+      } else if (
+        suffix !== "i32" && suffix !== "i64" && suffix !== "u32" &&
+        suffix !== "u64" && suffix !== "u16" && suffix !== "i8" &&
+        suffix !== "i16" && suffix !== "byte"
+      ) {
         // A radix prefix with no digits (`0x;`, `0xg`, `0b;`, either letter
         // case) reaches the suffix scan wearing the prefix letter as a
         // "suffix": the truth is the missing digits, so the radix voice
@@ -616,7 +620,7 @@ export function tokenize(
         } else {
           pushDiag(
             makeError(
-              `unknown numeric literal suffix '${suffix}'; numeric suffixes are i32, i64, f32, f64 and byte`,
+              `unknown numeric literal suffix '${suffix}'; numeric suffixes are i32, i64, u32, u64, u16, i8, i16, f32, f64 and byte`,
               makeSpan(suffixStart, pos),
               "E0004",
             ),

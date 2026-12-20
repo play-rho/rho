@@ -185,9 +185,11 @@ export class ByteWriter {
     return this;
   }
 
-  /** Signed LEB128 (s64 range, via BigInt). */
+  /** Signed LEB128 (s64 range, via BigInt). The value wraps to its signed
+   * 64-bit reading first — the same law s32's `| 0` spells: a u64 word
+   * (all ones) carries its two's-complement i64 const. */
   s64(value: bigint): this {
-    let v = value;
+    let v = BigInt.asIntN(64, value);
     this.ensure(10);
     let more = true;
     while (more) {

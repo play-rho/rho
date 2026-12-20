@@ -37,20 +37,18 @@
 /// (n = 0 writes nothing and reads 0). Reads of n = 32 return the full
 /// 32-bit pattern as a two's-complement i32; readBits64 handles 33..64.
 ///
-/// UNSIGNED VIEWS. The compiler's integer surface grew the unsigned bit
-/// views (methods on i32/i64: `udiv`/`urem`, `shr_u`, and the bit intrinsics
-/// rotl/rotr/clz/ctz/popcount/byteswap) and, with them, the unsigned
-/// ORDERING surface: `ult`/`ule`/`ugt`/`uge` answer bool through the wasm
-/// unsigned-comparison instructions (one instruction each) and `ucmp` is
-/// the three-way -1/0/1 form — the `Cmp` trait's sign convention. A value
-/// read as a bit pattern (a CRC, a hash, a length word) orders through
-/// those, never through the signed operators: `(0 - 1).ucmp(0)` is 1 where
-/// the bare `<` says -1 < 0 (spec/roadmap.md, stage 5). This module keeps
-/// the unsigned decimal spellings (`u32Decimal`/`u64Decimal`) that print a
-/// bit pattern as its 2^32/2^64 complement value — the pair std/hash's
+/// UNSIGNED VIEWS. The unsigned word types carry the bit-pattern readings
+/// themselves now: `u32` is an i32 word the `/ % >> < <= > >=` instructions
+/// read unsigned, `u64` the i64 twin. A value read as a bit pattern (a CRC,
+/// a hash, a length word) orders and divides through the unsigned types —
+/// cast with `as` and use the plain operators: `(0 - 1i32) as u32 > 0` is
+/// true where the bare signed `<` says -1 < 0. This module keeps the
+/// unsigned decimal spellings (`u32Decimal`/`u64Decimal`) that print a bit
+/// pattern as its 2^32/2^64 complement value — the pair std/hash's
 /// preamble describes as missing when every emulation was inlined by hand.
-/// The XOR-bias emulation this module used to bless as the ordering
-/// spelling (`cmpU32`/`cmpU64`) died with the builtins it anticipated.
+/// (The old emulations died twice over: first with the `udiv`-family
+/// builtins they anticipated, then with those builtins themselves when the
+/// unsigned types landed.)
 ///
 /// STYLE NOTE (same as std/bytesio): tuple literals in an imported module
 /// must not contain direct calls to module-level functions — the import
@@ -403,12 +401,13 @@ fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr
 
 // ----------------------------------------------------- unsigned views --
 //
-// Ordering is a language builtin now (the `ult`/`ule`/`ugt`/`uge`/`ucmp`
-// methods on i32/i64) — the unsigned views this module used to emulate by
-// hand (`cmpU32`/`cmpU64`, the XOR-bias trick) died with the builtins they
-// anticipated. What remains here is the PRINTING half: the unsigned decimal
-// spellings below, the one thing the language's signed interpolation still
-// cannot give.
+// Ordering is the unsigned word types' own law now (`u32`/`u64` order with
+// the plain `< <= > >=` operators, their words read unsigned) — the views
+// this module used to emulate by hand (`cmpU32`/`cmpU64`, the XOR-bias
+// trick) and the `u`-prefix method family that replaced them both retired.
+// What remains here is the PRINTING half: the unsigned decimal spellings
+// below, the one thing the language's signed interpolation still cannot
+// give.
 
 /// `v`'s bit pattern as UNSIGNED decimal text: the value 2^32 would print,
 /// not the signed one — u32Decimal(0 - 1) is "4294967295". The one line
@@ -426,8 +425,8 @@ fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr
 /// fn main() -> i32 {
 ///   // The same bits, printed as the unsigned values they hold: the
 ///   // signed interpolation cannot see 2^32 - 1 in -1. Ordering rides
-///   // the language's unsigned views now — (0 - 1).ucmp(0) is 1, where
-///   // the bare `<` says -1 < 0.
+///   // the unsigned word types now — (0 - 1i32) as u32 > 0 is true,
+///   // where the bare `<` says -1 < 0.
 ///   println(bits.u32Decimal(0 - 1));
 ///   println(bits.u64Decimal(0 - 1i64));
 ///   0
@@ -436,58 +435,14 @@ fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr
 ///
 /// Prints `4294967295` and `18446744073709551615` — the unsigned views of all ones.
 pub fn u32Decimal(v: i32) -> string {
-  if v >= 0 {
-    "${v}"
-  } else {
-    let hi = v.udiv(1000000000);
-    let lo = v.urem(1000000000);
-    if hi == 0 {
-      "${lo}"
-    } else {
-      "${hi}${digits9(lo)}"
-    }
-  }
+  let u = v as u32;
+  "${u}"
 }
 
 /// `u32Decimal` over the full 64-bit pattern: u64Decimal(0 - 1i64) is
-/// "18446744073709551615". The negative split rides 10^18: the high part
-/// (0..18) prints directly, the low part (< 10^18) is zero-padded to
-/// eighteen digits.
+/// "18446744073709551615". The same cast-and-interpolate law: the u64 word
+/// formats as its unsigned decimal.
 pub fn u64Decimal(v: i64) -> string {
-  if v >= 0 {
-    "${v}"
-  } else {
-    let hi = v.udiv(1000000000000000000i64);
-    let lo = v.urem(1000000000000000000i64);
-    if hi == 0 {
-      "${lo}"
-    } else {
-      "${hi}${digits18(lo)}"
-    }
-  }
-}
-
-// Nine zero-padded decimal digits of a value known to lie in 0..10^9 - 1
-// (the low half of a u32Decimal split): digit k is `(v / 10^k) % 10`, all
-// operands non-negative so the signed `/` and `%` ARE the unsigned ones.
-fn digits9(v: i32) -> string {
-  let mut out = "";
-  let mut k = 100000000;
-  while k >= 1 {
-    out += "${v / k % 10}";
-    k /= 10;
-  }
-  out
-}
-
-// Eighteen zero-padded decimal digits of a value in 0..10^18 - 1 (the low
-// half of a u64Decimal split).
-fn digits18(v: i64) -> string {
-  let mut out = "";
-  let mut k = 100000000000000000i64;
-  while k >= 1 {
-    out += "${v / k % 10}";
-    k /= 10;
-  }
-  out
+  let u = v as u64;
+  "${u}"
 }

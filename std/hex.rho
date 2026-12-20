@@ -140,11 +140,11 @@ pub fn encodeStr(s: string, upper: bool) -> string {
 // The number of significant hex digits of `v`'s unsigned 32-bit pattern:
 // 1..8, where 1 covers zero (zero encodes as one digit, "0", never "").
 fn width32(v: i32) -> i32 {
-  let mut w = v.shr_u(4);
+  let mut w = v as u32 >> 4;
   let mut n = 1;
   while w != 0 {
     n += 1;
-    w = w.shr_u(4);
+    w = w >> 4;
   }
   n
 }
@@ -195,7 +195,7 @@ pub fn encodeI32(v: i32, digits: i32 = 8, upper: bool = false) -> string {
   };
   let mut out = "";
   while k > 0 {
-    out += "${digitChar(v.shr_u(k * 4 - 4) & 0xF, upper) as byte as char}";
+    out += "${digitChar((v as u32 >> (k * 4 - 4)) as i32 & 0xF, upper) as byte as char}";
     k -= 1;
   }
   out
@@ -204,11 +204,11 @@ pub fn encodeI32(v: i32, digits: i32 = 8, upper: bool = false) -> string {
 // The i64 twin of width32: 1..16 significant digits of the unsigned
 // 64-bit pattern.
 fn width64(v: i64) -> i32 {
-  let mut w = v.shr_u(4);
+  let mut w = v as u64 >> 4;
   let mut n = 1;
   while w != 0 {
     n += 1;
-    w = w.shr_u(4);
+    w = w >> 4;
   }
   n
 }
@@ -245,7 +245,7 @@ pub fn encodeI64(v: i64, digits: i32 = 16, upper: bool = false) -> string {
   };
   let mut out = "";
   while k > 0 {
-    out += "${digitChar((v.shr_u((k * 4 - 4) as i64) & 0xF) as i32, upper) as byte as char}";
+    out += "${digitChar((v as u64 >> ((k * 4 - 4) as i64)) as i32 & 0xF, upper) as byte as char}";
     k -= 1;
   }
   out

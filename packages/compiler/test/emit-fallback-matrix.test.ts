@@ -71,11 +71,11 @@ const INT_OPS: Op[] = [
   ["a ^ b", "4"],
   ["a << c", "28"],
   ["na >> c", "-2"],
-  ["na.shr_u(30)", "3"],
+  ["(na as u32 >> 30) as i32", "3"],
   ["a.rotl(2)", "28"],
   ["a.rotr(1)", "-2147483645"],
-  ["a.udiv(b)", "2"],
-  ["a.urem(b)", "1"],
+  ["(na as u32 / b as u32) as i32", "1431655762"],
+  ["(na as u32 % b as u32) as i32", "2"],
   ["one.clz()", "31"],
   ["eight.ctz()", "3"],
   ["bits.popcount()", "8"],
@@ -100,11 +100,11 @@ const INT64_OPS: Op[] = [
   ["a ^ b", "4"],
   ["a << c", "28"],
   ["na >> c", "-2"],
-  ["na.shr_u(62)", "3"],
+  ["(na as u64 >> 62) as i64", "3"],
   ["a.rotl(2)", "28"],
   ["a.rotr(1)", "-9223372036854775805"],
-  ["a.udiv(b)", "2"],
-  ["a.urem(b)", "1"],
+  ["(na as u64 / b as u64) as i64", "6148914691236517202"],
+  ["(na as u64 % b as u64) as i64", "2"],
   ["one.clz()", "63"],
   ["eight.ctz()", "3"],
   ["bits.popcount()", "8"],
@@ -195,7 +195,7 @@ ${lines.join("\n")}
     );
   });
 
-  it("the int bit methods have no float shape — the only route udiv/urem/shr_u could reach a float encoding (hole: rotl's refusal was pinned, these names of the same gate were not; class b)", () => {
+  it("the retired unsigned method names have no float shape — the pointed refusal names the unsigned word, not a bare no-method (class b)", () => {
     compileRejected(
       "fn main() -> f32 { return 1.5f32.udiv(2.0f32); }",
       "type 'f32' has no method 'udiv'",

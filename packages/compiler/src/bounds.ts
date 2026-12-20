@@ -1822,7 +1822,7 @@ function recognizeInduction(
     const stepIns = step.instr;
     if (stepIns.k !== "storeLocal") return undefined;
     const bin = step.map.get(stepIns.src)?.instr;
-    if (bin?.k !== "binop" || (bin.op !== "add" && bin.op !== "sub") || bin.wasm !== "i32" || bin.mask === true) {
+    if (bin?.k !== "binop" || (bin.op !== "add" && bin.op !== "sub") || bin.wasm !== "i32" || bin.mask !== undefined) {
       return undefined;
     }
     const stepCtx: TraceCtx = { counts, top: step.traceTop };
@@ -2080,7 +2080,7 @@ function recognizeZip(
   const stepIns = step.instr;
   if (stepIns.k !== "storeLocal") return undefined;
   const bin = step.map.get(stepIns.src)?.instr;
-  if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32" || bin.mask === true) {
+  if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32" || bin.mask !== undefined) {
     return undefined;
   }
   const stepCtx: TraceCtx = { counts, top: step.traceTop };

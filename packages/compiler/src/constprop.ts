@@ -134,7 +134,7 @@
  * ~6500 of them), so same input, same module, every run.
  */
 
-import { IrFunc, IrInstr, IrModule, isOverflowCheckedBinop } from "./ir.js";
+import { IrFunc, IrInstr, IrModule, isOverflowCheckedBinop, NarrowLaw } from "./ir.js";
 import { collectWrites, walkInstrs, writerOf } from "./irwalk.js";
 import { WasmVal } from "./types.js";
 
@@ -205,11 +205,75 @@ function isFiniteNum(v: number | bigint): boolean {
  * Truncating saturation of a finite double into [-2^31, 2^31-1] — the
  * emitter's trunc_sat twin for a finite operand (NaN never reaches here).
  */
+/**
+ * The narrow-result reduction over a folded i32 value — the exact mirror of
+ * emitNarrowReduction: an unsigned narrow masks its low bits, a signed one
+ * sign-extends from its width.
+ */
+/** The memo key of a narrow law: `0` when absent, else `8u`/`16u`/`8s`/`16s`. */
+function maskKey(law: NarrowLaw | undefined): string {
+  if (law === undefined) return "0";
+  return `${law.bits}${law.signed ? "s" : "u"}`;
+}
+
+function narrowReduce(r: number, law: NarrowLaw): number {
+  if (!law.signed) return law.bits === 8 ? r & 255 : r & 65535;
+  const shift = 32 - law.bits;
+  return (r << shift) >> shift;
+}
+
 function truncSatI32(v: number): number {
   const t = Math.trunc(v);
   if (t > I32_MAX) return I32_MAX;
   if (t < I32_MIN) return I32_MIN;
   return t;
+}
+
+/**
+ * The float->u32 saturating truncation, stored as the word's signed i32
+ * reading (the canonical u32 local value): NaN -> 0, everything below zero
+ * clamps at 0, everything at or above 2^32 clamps at 4294967295 (stored as
+ * the negative half its bit pattern reads). The exact double integers in
+ * 0..2^32 land unchanged — the law wasm's `i32.trunc_sat_*_u` gives.
+ */
+function truncSatU32(v: number): number {
+  const t = Math.trunc(v);
+  const c = t < 0 ? 0 : t > 4294967295 ? 4294967295 : t;
+  return c > I32_MAX ? c - 4294967296 : c;
+}
+
+/** The float->narrow saturations, one row per narrow domain (the byte clamp
+ * law generalized): NaN never reaches here (the caller refuses it). */
+function truncSatI8(v: number): number {
+  const t = Math.trunc(v);
+  return t < -128 ? -128 : t > 127 ? 127 : t;
+}
+
+function truncSatI16(v: number): number {
+  const t = Math.trunc(v);
+  return t < -32768 ? -32768 : t > 32767 ? 32767 : t;
+}
+
+function truncSatU16(v: number): number {
+  const t = Math.trunc(v);
+  return t < 0 ? 0 : t > 65535 ? 65535 : t;
+}
+
+/** The float->u64 saturation: 0..2^64-1 stored as the word's signed i64
+ * reading (the fold's i64 convention), NaN never reaches here. The upper
+ * bound compares against 2^64 itself (the double above every u64): every
+ * finite double below it is an exact integer, so BigInt is exact. */
+function truncSatU64(v: number): bigint {
+  const t = Math.trunc(v);
+  const c = t < 0 ? 0n : t >= 18446744073709551616.0 ? 18446744073709551615n : BigInt(t);
+  return BigInt.asIntN(64, c);
+}
+
+/** The signed narrow reduction of a folded i32 word (the emitter's
+ * shl/shr_s pair): the low bits' pattern, sign-extended. */
+function reduceSignedNarrow(r: number, bits: 8 | 16): number {
+  const shift = 32 - bits;
+  return (r << shift) >> shift;
 }
 
 /** The same into the i64 range, on exact integer-valued doubles via BigInt. */
@@ -268,7 +332,7 @@ function rotr64(a: bigint, b: bigint): bigint {
  * know. Every answered value is bit-exact against the emitted wasm
  * instruction (see the pass header's laws).
  */
-function foldBinop(op: string, wasm: WasmVal, mask: boolean, a: ConstVal, b: ConstVal): ConstVal | undefined {
+function foldBinop(op: string, wasm: WasmVal, mask: NarrowLaw | undefined, a: ConstVal, b: ConstVal): ConstVal | undefined {
   if (wasm === "i32") {
     // i32 covers i32, bool, byte and char arithmetic; `mask` marks a byte
     // result, which folds to its masked value.
@@ -323,7 +387,7 @@ function foldBinop(op: string, wasm: WasmVal, mask: boolean, a: ConstVal, b: Con
       // fmin/fmax/copysign are float-only; never emitted on i32.
       default: return undefined;
     }
-    if (mask) r = r & 255;
+    if (mask) r = narrowReduce(r, mask);
     return { wasm: "i32", v: r };
   }
   if (wasm === "i64") {
@@ -416,7 +480,7 @@ function foldBinop(op: string, wasm: WasmVal, mask: boolean, a: ConstVal, b: Con
  * The exact fold of one scalar unop over a known constant, or undefined
  * when the instruction must stay (the same laws as foldBinop).
  */
-function foldUnop(op: string, wasm: WasmVal, mask: boolean, a: ConstVal): ConstVal | undefined {
+function foldUnop(op: string, wasm: WasmVal, mask: NarrowLaw | undefined, a: ConstVal): ConstVal | undefined {
   if (wasm === "i32") {
     const x = a.v as number;
     let r: number;
@@ -439,7 +503,7 @@ function foldUnop(op: string, wasm: WasmVal, mask: boolean, a: ConstVal): ConstV
       }
       default: return undefined; // the float intrinsics never ride i32
     }
-    if (mask) r = r & 255;
+    if (mask) r = narrowReduce(r, mask);
     return { wasm: "i32", v: r };
   }
   if (wasm === "i64") {
@@ -506,6 +570,12 @@ function foldConvert(fromName: string, toName: string, a: ConstVal): ConstVal | 
         case "f32": return { wasm: "f32", v: Math.fround(x) };
         case "f64": return { wasm: "f64", v: x };
         case "byte": return { wasm: "i32", v: x & 255 };
+        // i32 -> u32 is the bit-pattern wrap: the word is the value.
+        case "u32": return { wasm: "i32", v: x };
+        case "u64": return { wasm: "i64", v: BigInt(x) }; // the sign-extended pattern
+        case "u16": return { wasm: "i32", v: x & 65535 };
+        case "i8": return { wasm: "i32", v: reduceSignedNarrow(x, 8) };
+        case "i16": return { wasm: "i32", v: reduceSignedNarrow(x, 16) };
         default: return undefined;
       }
     }
@@ -516,6 +586,11 @@ function foldConvert(fromName: string, toName: string, a: ConstVal): ConstVal | 
         case "f32": return { wasm: "f32", v: Math.fround(Number(x)) };
         case "f64": return { wasm: "f64", v: Number(x) };
         case "byte": return { wasm: "i32", v: Number(BigInt.asIntN(32, x)) & 255 };
+        case "u32": return { wasm: "i32", v: Number(BigInt.asIntN(32, x)) }; // the low 32 bits
+        case "u64": return { wasm: "i64", v: x }; // the same bits, read unsigned
+        case "u16": return { wasm: "i32", v: Number(BigInt.asIntN(32, x)) & 65535 };
+        case "i8": return { wasm: "i32", v: reduceSignedNarrow(Number(BigInt.asIntN(32, x)), 8) };
+        case "i16": return { wasm: "i32", v: reduceSignedNarrow(Number(BigInt.asIntN(32, x)), 16) };
         default: return undefined;
       }
     }
@@ -528,6 +603,11 @@ function foldConvert(fromName: string, toName: string, a: ConstVal): ConstVal | 
         case "f32": return fromName === "f32" ? undefined : { wasm: "f32", v: Math.fround(x) };
         case "i32": return { wasm: "i32", v: truncSatI32(x) };
         case "i64": return { wasm: "i64", v: truncSatI64(x) };
+        case "u32": return { wasm: "i32", v: truncSatU32(x) };
+        case "u64": return { wasm: "i64", v: truncSatU64(x) };
+        case "u16": return { wasm: "i32", v: truncSatU16(x) };
+        case "i8": return { wasm: "i32", v: truncSatI8(x) };
+        case "i16": return { wasm: "i32", v: truncSatI16(x) };
         case "byte": {
           const t = truncSatI32(x);
           return { wasm: "i32", v: t < 0 ? 0 : t > 255 ? 255 : t };
@@ -539,9 +619,73 @@ function foldConvert(fromName: string, toName: string, a: ConstVal): ConstVal | 
       const x = a.v as number; // already 0..255
       switch (toName) {
         case "i64": return { wasm: "i64", v: BigInt(x) }; // zero-extend
+        case "u64": return { wasm: "i64", v: BigInt(x) }; // the same zero-extend
         case "f32": return { wasm: "f32", v: Math.fround(x) }; // unsigned
         case "f64": return { wasm: "f64", v: x }; // unsigned
+        case "u32": return { wasm: "i32", v: x }; // zero-extend: already the value
+        case "u16": return { wasm: "i32", v: x }; // the same identity
+        case "i16": return { wasm: "i32", v: x }; // the same identity
+        case "i8": return { wasm: "i32", v: reduceSignedNarrow(x, 8) }; // byte 255 wraps to i8 -1
         default: return undefined;
+      }
+    }
+    case "u32": {
+      const x = a.v as number; // the word's signed i32 reading
+      switch (toName) {
+        case "i64": return { wasm: "i64", v: BigInt(x >>> 0) }; // ZERO-extend: 4294967295 stays itself
+        case "u64": return { wasm: "i64", v: BigInt(x >>> 0) }; // the same zero-extend
+        case "f32": return { wasm: "f32", v: Math.fround(x >>> 0) }; // unsigned read
+        case "f64": return { wasm: "f64", v: x >>> 0 }; // unsigned read
+        case "byte": return { wasm: "i32", v: x & 255 };
+        case "u16": return { wasm: "i32", v: x & 65535 };
+        case "i8": return { wasm: "i32", v: reduceSignedNarrow(x, 8) };
+        case "i16": return { wasm: "i32", v: reduceSignedNarrow(x, 16) };
+        default: return undefined; // u32 -> i32 is the identity
+      }
+    }
+    case "u16": {
+      const x = a.v as number; // 0..65535
+      switch (toName) {
+        case "i64": return { wasm: "i64", v: BigInt(x) }; // zero-extend
+        case "u64": return { wasm: "i64", v: BigInt(x) }; // the same zero-extend
+        case "f32": return { wasm: "f32", v: Math.fround(x) }; // the unsigned read
+        case "f64": return { wasm: "f64", v: x };
+        case "byte": return { wasm: "i32", v: x & 255 };
+        case "i8": return { wasm: "i32", v: reduceSignedNarrow(x, 8) }; // 65535 wraps to i8 -1
+        case "i16": return { wasm: "i32", v: reduceSignedNarrow(x, 16) }; // 40000 wraps to i16 -25536
+        default: return undefined; // u16 -> i32/u32 are the identities
+      }
+    }
+    case "u64": {
+      const x = BigInt.asIntN(64, a.v as bigint); // the word's signed i64 reading
+      switch (toName) {
+        case "i64": return { wasm: "i64", v: x }; // the identity: same bits, read signed
+        case "i32": return { wasm: "i32", v: Number(BigInt.asIntN(32, x)) }; // the wrap
+        case "u32": return { wasm: "i32", v: Number(BigInt.asIntN(32, x)) }; // the low 32 bits
+        case "f32": return { wasm: "f32", v: Math.fround(Number(BigInt.asUintN(64, x))) }; // the UNSIGNED read
+        case "f64": return { wasm: "f64", v: Number(BigInt.asUintN(64, x)) };
+        case "byte": return { wasm: "i32", v: Number(BigInt.asIntN(32, x)) & 255 };
+        case "u16": return { wasm: "i32", v: Number(BigInt.asIntN(32, x)) & 65535 };
+        case "i8": return { wasm: "i32", v: reduceSignedNarrow(Number(BigInt.asIntN(32, x)), 8) };
+        case "i16": return { wasm: "i32", v: reduceSignedNarrow(Number(BigInt.asIntN(32, x)), 16) };
+        default: return undefined;
+      }
+    }
+    case "i8":
+    case "i16": {
+      const x = a.v as number; // the canonical sign-extended reading
+      const bits: 8 | 16 = fromName === "i8" ? 8 : 16;
+      switch (toName) {
+        case "i64": return { wasm: "i64", v: BigInt(x) }; // the SIGN-extended value
+        case "u64": return { wasm: "i64", v: BigInt(x) }; // the sign-extended word, read unsigned
+        case "f32": return { wasm: "f32", v: Math.fround(x) }; // the signed read
+        case "f64": return { wasm: "f64", v: x };
+        case "byte": return { wasm: "i32", v: x & 255 }; // i8 -1 wraps to byte 255
+        case "u16": return { wasm: "i32", v: bits === 8 ? x & 65535 : x & 65535 }; // i8 -1 -> 65535; i16 -1 -> 65535
+        case "u32": return { wasm: "i32", v: x }; // the two's-complement pattern IS the u32 value
+        case "i8": return bits === 16 ? { wasm: "i32", v: reduceSignedNarrow(x, 8) } : undefined;
+        case "i16": return bits === 8 ? { wasm: "i32", v: reduceSignedNarrow(x, 16) } : undefined;
+        default: return undefined; // i8 -> i16/i32 and i16 -> i32 are the identities
       }
     }
     case "char": {
@@ -782,12 +926,12 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
       case "binop": {
         if (instr.wasm === "v128") return undefined;
         if (instr.dst === instr.lhs || instr.dst === instr.rhs) return undefined; // never produced; defensive
-        return `b:${instr.op}|${instr.wasm}|${instr.mask === true ? 1 : 0}|${vnumOf(tables, instr.lhs)}|${vnumOf(tables, instr.rhs)}`;
+        return `b:${instr.op}|${instr.wasm}|${maskKey(instr.mask)}|${vnumOf(tables, instr.lhs)}|${vnumOf(tables, instr.rhs)}`;
       }
       case "unop": {
         if (instr.wasm === "v128") return undefined;
         if (instr.dst === instr.src) return undefined;
-        return `u:${instr.op}|${instr.wasm}|${instr.mask === true ? 1 : 0}|${vnumOf(tables, instr.src)}`;
+        return `u:${instr.op}|${instr.wasm}|${maskKey(instr.mask)}|${vnumOf(tables, instr.src)}`;
       }
       case "convert": {
         if (instr.from.kind !== "prim" || instr.to.kind !== "prim") return undefined;
@@ -831,7 +975,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
       const a = constValueOf(fr, instr.lhs);
       const b = constValueOf(fr, instr.rhs);
       if (a !== undefined && b !== undefined) {
-        const folded = foldBinop(instr.op, instr.wasm, instr.mask === true, a, b);
+        const folded = foldBinop(instr.op, instr.wasm, instr.mask, a, b);
         if (folded !== undefined) {
           fr.instrs.splice(pos, 1, { k: "const", dst: instr.dst, wasm: folded.wasm, value: folded.v });
           result.folded += 1;
@@ -843,7 +987,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     } else {
       const a = constValueOf(fr, instr.src);
       if (a !== undefined) {
-        const folded = foldUnop(instr.op, instr.wasm, instr.mask === true, a);
+        const folded = foldUnop(instr.op, instr.wasm, instr.mask, a);
         if (folded !== undefined) {
           fr.instrs.splice(pos, 1, { k: "const", dst: instr.dst, wasm: folded.wasm, value: folded.v });
           result.folded += 1;

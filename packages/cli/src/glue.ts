@@ -68,9 +68,13 @@
  *
  *   rho                        JavaScript                        declaration
  *   -------------------------  -------------------------------   ------------------------------
- *   i32, byte                  number (range-checked)            number
+ *   i32, byte, u32, u16,       number (range-checked)            number
+ *   i8, i16
  *   i64                        bigint, or a safe integer         bigint | number (param);
  *                              number on a parameter             bigint (result)
+ *   u64                        bigint (0..2^64-1, unsigned       bigint | number (param);
+ *                              reading), or a safe integer       bigint (result)
+ *                              number on a parameter
  *   f32, f64                   number (NaN/±Infinity pass)       number
  *   bool                       boolean                           boolean
  *   char                       code point number, or a           number | string ([web.chars])
@@ -242,6 +246,18 @@ const SCALAR_CHECKS: Record<string, (arg: string) => string> = {
   f32: (a) => `typeof ${a} === "number"`,
   f64: (a) => `typeof ${a} === "number"`,
   byte: (a) => `Number.isSafeInteger(${a}) && ${a} >= 0 && ${a} <= 255`,
+  // A u32 takes the value's UNSIGNED reading: 0..4294967295. The wasm call
+  // carries the same 32-bit word either way, but the validation refuses the
+  // signed spelling (-1 is not a u32 value) so the boundary law is exact.
+  u32: (a) => `Number.isSafeInteger(${a}) && ${a} >= 0 && ${a} <= 4294967295`,
+  u16: (a) => `Number.isSafeInteger(${a}) && ${a} >= 0 && ${a} <= 65535`,
+  // A u64 takes a bigint in 0..2^64-1 or a safe integer number (inside the
+  // range by construction, like the i64 row) — the value's UNSIGNED decimal
+  // is the only reading the boundary accepts; -1 is not a u64 value.
+  u64: (a) =>
+    `(typeof ${a} === "bigint" && ${a} >= 0n && ${a} <= 18446744073709551615n) || (typeof ${a} === "number" && Number.isSafeInteger(${a}) && ${a} >= 0)`,
+  i8: (a) => `Number.isSafeInteger(${a}) && ${a} >= -128 && ${a} <= 127`,
+  i16: (a) => `Number.isSafeInteger(${a}) && ${a} >= -32768 && ${a} <= 32767`,
   char: (a) =>
     `typeof ${a} === "number" && Number.isSafeInteger(${a}) && ${a} >= 0 && ${a} <= 0x10ffff && !(${a} >= 0xd800 && ${a} <= 0xdfff)`,
   bool: (a) => `typeof ${a} === "boolean"`,
@@ -260,6 +276,16 @@ function expectedOf(value: RhoAbiValueType): string {
         return "a number (NaN and ±Infinity pass through exactly)";
       case "byte":
         return "a byte (integer in [0, 255])";
+      case "u32":
+        return "a u32 (integer in [0, 4294967295])";
+      case "u64":
+        return "a u64 (bigint in [0, 18446744073709551615], or a safe integer number)";
+      case "u16":
+        return "a u16 (integer in [0, 65535])";
+      case "i8":
+        return "an i8 (integer in [-128, 127])";
+      case "i16":
+        return "an i16 (integer in [-32768, 32767])";
       case "char":
         return "a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)";
       case "bool":
@@ -777,7 +803,7 @@ class CompositeTsTypes {
    */
   type(value: RhoAbiValueType, side: "param" | "result" = "param"): string {
     if (value.kind === "scalar") {
-      if (value.name === "i64" && side === "param") return "bigint | number";
+      if ((value.name === "i64" || value.name === "u64") && side === "param") return "bigint | number";
       return RHO_SCALAR_TS_TYPES[value.name ?? ""] ?? "number";
     }
     if (value.kind === "string") return "string";
@@ -2186,7 +2212,7 @@ export function generateGlue(
       } else if (param.kind === "scalar") {
         if (param.name === "char" && charString) {
           callArgs.push(`arg${i}.codePointAt(0)`);
-        } else if (param.name === "i64") {
+        } else if (param.name === "i64" || param.name === "u64") {
           // The validated safe-integer number converts here, at the last
           // step before the call; a bigint passes through untouched.
           callArgs.push(`typeof arg${i} === "number" ? BigInt(arg${i}) : arg${i}`);

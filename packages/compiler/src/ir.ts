@@ -27,7 +27,7 @@ import { Span } from "./span.js";
 export type IrWasmType = WasmVal;
 
 /** A scalar piece of an interpolation: formatted straight into the concat result buffer. */
-export type InterpPieceKind = "str" | "i32" | "byte" | "i64" | "char";
+export type InterpPieceKind = "str" | "i32" | "byte" | "u32" | "u64" | "i64" | "char";
 
 export interface IrLocal {
   index: number;
@@ -136,6 +136,19 @@ export type IrBinOp =
   | "gt_u"
   | "ge_u"
   | SimdBinOp;
+
+/**
+ * The narrow-result law one arithmetic result carries — the byte masking law
+ * generalized over the narrow primitives. `bits` is the width the result is
+ * reduced to at production; `signed` says whether the reduction SIGN-extends
+ * (i8/i16 keep their two's-complement reading) or zero-masks (byte/u16).
+ * u32 and u64 carry no law: an i32/i64 word already holds their value, and
+ * the unsigned instructions do the rest.
+ */
+export interface NarrowLaw {
+  bits: 8 | 16;
+  signed: boolean;
+}
 
 /**
  * `not` is boolean complement (i32). `neg` is numeric negation. The remaining
@@ -374,8 +387,9 @@ export type IrInstr =
   /** Declare a user local; consumes `init` when present. */
   | { k: "declareLocal"; local: number; init?: number }
   /**
-   * Arithmetic or bitwise operation. `mask` marks a `byte` result: the byte
-   * masking law requires every arithmetic result on byte operands to be
+   * Arithmetic or bitwise operation. `mask` marks a narrow result (byte,
+   * u16, i8, i16 — see `NarrowLaw`): the byte masking law requires every
+   * arithmetic result on narrow operands to be
    * reduced to its low 8 bits at the point the result is produced, so the
    * emitter follows the operation with `i32.const 255; i32.and`.
    *
@@ -398,10 +412,10 @@ export type IrInstr =
       wasm: IrWasmType;
       lhs: number;
       rhs: number;
-      mask?: boolean;
+      mask?: NarrowLaw;
       span?: Span;
     }
-  | { k: "unop"; dst: number; op: IrUnOp; wasm: IrWasmType; src: number; mask?: boolean }
+  | { k: "unop"; dst: number; op: IrUnOp; wasm: IrWasmType; src: number; mask?: NarrowLaw }
   /**
    * Broadcast one scalar (f32 or i32) into all four lanes of a fresh v128 —
    * the only scalar-to-vector constructor of the SIMD surface (there are no
@@ -1051,7 +1065,7 @@ export function isOverflowCheckedBinop(instr: IrInstr): boolean {
     instr.k === "binop" &&
     (instr.op === "add" || instr.op === "sub" || instr.op === "mul") &&
     (instr.wasm === "i32" || instr.wasm === "i64") &&
-    instr.mask !== true &&
+    instr.mask === undefined &&
     instr.span !== undefined
   );
 }

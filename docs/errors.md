@@ -129,24 +129,24 @@ main.rho:1:28: error[E0003]: expected exponent digits in float literal
 
 unknown numeric literal suffix
 
-**Cause.** a numeric literal carries a suffix the compiler does not allocate — the numeric suffixes are i32, i64, f32, f64 and byte
+**Cause.** a numeric literal carries a suffix the compiler does not allocate — the numeric suffixes are i32, i64, u32, u64, u16, i8, i16, f32, f64 and byte
 
-**Fix.** use one of the allocated suffixes (`5i64`, `1.5f32`, `255byte`) or drop the suffix
+**Fix.** use one of the allocated suffixes (`5i64`, `1.5f32`, `255byte`, `5u32`) or drop the suffix
 
 **Example message.**
 
 ```text
-unknown numeric literal suffix 'u32'; numeric suffixes are i32, i64, f32, f64 and byte
+unknown numeric literal suffix 'u128'; numeric suffixes are i32, i64, u32, u64, u16, i8, i16, f32, f64 and byte
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { let x = 5u32; 0 }
+fn main() -> i32 { let x = 5u128; 0 }
 ```
 
 ```text
-main.rho:1:29: error[E0004]: unknown numeric literal suffix 'u32'; numeric suffixes are i32, i64, f32, f64 and byte
+main.rho:1:29: error[E0004]: unknown numeric literal suffix 'u128'; numeric suffixes are i32, i64, u32, u64, u16, i8, i16, f32, f64 and byte
 ```
 
 <a id="E0005"></a>

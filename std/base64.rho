@@ -242,8 +242,8 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
     // Reassemble bytes from however many data characters survived.
     if nData == 4 {
       let v = vals[0] << 18 | vals[1] << 12 | vals[2] << 6 | vals[3];
-      out.push(v.shr_u(16));
-      out.push(v.shr_u(8));
+      out.push((v as u32 >> 16) as i32);
+      out.push((v as u32 >> 8) as i32);
       out.push(v & 0xFF);
     } else {
       if nData == 3 {
@@ -256,8 +256,8 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
           return Result.Err(Base64Err { msg: "non-canonical trailing bits", pos: base + 2 });
         }
         let v = vals[0] << 18 | vals[1] << 12 | vals[2] << 6;
-        out.push(v.shr_u(16));
-        out.push(v.shr_u(8));
+        out.push((v as u32 >> 16) as i32);
+        out.push((v as u32 >> 8) as i32);
       } else {
         if nData == 2 {
           // Same law, 12 bits carried / 8 consumed: the low 4 bits of the
@@ -267,7 +267,7 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
             return Result.Err(Base64Err { msg: "non-canonical trailing bits", pos: base + 1 });
           }
           let v = vals[0] << 18 | vals[1] << 12;
-          out.push(v.shr_u(16));
+          out.push((v as u32 >> 16) as i32);
         } else {
           // Unreachable under the padding law above (kept for totality).
           return Result.Err(Base64Err { msg: "invalid base64 length", pos: n });
