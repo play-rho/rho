@@ -170,6 +170,7 @@ describe("tree-sitter rho lockstep", () => {
       ["closures both spellings", 'fn f() -> i32 {\n  let g = fn(x) => x + 1;\n  let h = fn(x: i32) -> i32 {\n    x * 2\n  };\n  g(1) + h(2)\n}\n'],
       ["map set and bytes literals", 'fn f() -> i32 {\n  let m: Map[string, i32] = { "k": 1 };\n  let one: Set[i32] = { 5, };\n  let xs: Bytes = b"\\x00\\n";\n  m.get("k").unwrapOr(0) + one.len() + xs.len()\n}\n'],
       ["extern and const", 'extern "rho_clock" fn monotonicMs() -> f64;\nconst MAX_RETRY: i32 = 3;\nfn f() -> i32 {\n  MAX_RETRY\n}\n'],
+      ["aliased import", 'import "std/hex" as hx;\nfn f() -> i32 {\n  hx.encode(Bytes.new(), false).len()\n}\n'],
       ["or and range patterns with guards", 'fn f(n: i32) -> string {\n  match n {\n    1 | 2 => "low",\n    3..=9 => "mid",\n    _ if n > 100 => "big",\n    _ => "other",\n  }\n}\n'],
       ["slices and for with index", 'fn f(v: Slice[i32]) -> i32 {\n  let s = v[1..3];\n  for i, x in s {\n    if x < 0 {\n      return i;\n    }\n  }\n  -1\n}\n'],
       ["mut self receiver and default parameter", 'struct C {\n  n: i32,\n}\nimpl C {\n  pub fn bump(mut self, by: i32 = 1) -> C {\n    C { n: self.n + by }\n  }\n}\n'],
