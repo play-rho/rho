@@ -1324,6 +1324,67 @@ function collectPatternBindings(
       }
       return;
     }
+    case "AtPat": {
+      // The at-binding's name binds the whole matched value (the resolved
+      // info carries its type); the sub-pattern's own bindings recurse
+      // beside it, exactly the checker's declare order.
+      const infoAt = info !== undefined && info.kind === "at" ? info : undefined;
+      const binding: LocalBinding = {
+        kind: "pattern",
+        name: pattern.name,
+        nameSpan: pattern.nameSpan,
+        isMut: false,
+        typeText: infoAt !== undefined ? formatRhoType(infoAt.type) : "unknown",
+      };
+      if (infoAt !== undefined) {
+        binding.resolvedType = infoAt.type;
+      }
+      out.set(pattern.name, binding);
+      collectPatternBindings(pattern.pattern, analysis, out);
+      return;
+    }
+    case "SlicePat": {
+      // Prefix elements resolve per element column; the `..rest` name binds
+      // a Slice[T] view over the remainder (the checker's rest type).
+      const sliceInfos = info !== undefined && info.kind === "slice" ? info.prefix : [];
+      const restInfo =
+        info !== undefined && info.kind === "slice" && info.rest !== undefined ? info.rest : undefined;
+      for (let i = 0; i < pattern.prefix.length; i++) {
+        const elemPat = pattern.prefix[i]!;
+        if (elemPat.kind === "IdentPat") {
+          const slotInfo = sliceInfos[i];
+          const slotType =
+            slotInfo !== undefined && slotInfo.kind === "bind" ? slotInfo.type : undefined;
+          const binding: LocalBinding = {
+            kind: "pattern",
+            name: elemPat.name,
+            nameSpan: elemPat.span,
+            isMut: false,
+            typeText: slotType !== undefined ? formatRhoType(slotType) : "unknown",
+          };
+          if (slotType !== undefined) {
+            binding.resolvedType = slotType;
+          }
+          out.set(elemPat.name, binding);
+        } else {
+          collectPatternBindings(elemPat, analysis, out);
+        }
+      }
+      if (pattern.rest?.name !== undefined && pattern.rest.nameSpan !== undefined) {
+        const binding: LocalBinding = {
+          kind: "pattern",
+          name: pattern.rest.name,
+          nameSpan: pattern.rest.nameSpan,
+          isMut: false,
+          typeText: restInfo?.type !== undefined ? formatRhoType(restInfo.type) : "unknown",
+        };
+        if (restInfo?.type !== undefined) {
+          binding.resolvedType = restInfo.type;
+        }
+        out.set(pattern.rest.name, binding);
+      }
+      return;
+    }
     case "TuplePat": {
       // The checker resolves a tuple pattern to the `struct` info shape (a
       // tuple IS a struct to the passes), so element bindings resolve like
@@ -8095,6 +8156,14 @@ function collectIdentSpansInPattern(pattern: Pattern, out: Span[]): void {
     case "OrPat":
       for (const alt of pattern.alts) collectIdentSpansInPattern(alt, out);
       return;
+    case "AtPat":
+      out.push(pattern.nameSpan);
+      collectIdentSpansInPattern(pattern.pattern, out);
+      return;
+    case "SlicePat":
+      for (const elem of pattern.prefix) collectIdentSpansInPattern(elem, out);
+      if (pattern.rest?.nameSpan !== undefined) out.push(pattern.rest.nameSpan);
+      return;
     default:
       return;
   }
@@ -9050,6 +9119,14 @@ function collectKindsInPattern(pattern: Pattern, kinds: OccurrenceKinds): void {
     case "OrPat":
       for (const alt of pattern.alts) collectKindsInPattern(alt, kinds);
       return;
+    case "AtPat":
+      kinds.plainBindings.add(pattern.nameSpan.start);
+      collectKindsInPattern(pattern.pattern, kinds);
+      return;
+    case "SlicePat":
+      for (const elem of pattern.prefix) collectKindsInPattern(elem, kinds);
+      if (pattern.rest?.nameSpan !== undefined) kinds.plainBindings.add(pattern.rest.nameSpan.start);
+      return;
     default:
       return;
   }
@@ -9282,7 +9359,7 @@ const OPERATOR_TOKEN_KINDS: ReadonlySet<string> = new Set([
   "EqEq", "BangEq", "Lt", "LtEq", "Gt", "GtEq", "AmpAmp", "PipePipe", "Amp",
   "Pipe", "Caret", "Shl", "Shr", "AmpEq", "PipeEq", "CaretEq", "ShlEq",
   "ShrEq", "Bang", "Eq", "PlusEq", "MinusEq", "Arrow", "FatArrow", "Question",
-  "DotDot", "DotDotEq",
+  "DotDot", "DotDotEq", "At",
 ]);
 
 /** One classified token: absolute offsets and legend indices. */
@@ -10132,6 +10209,16 @@ function lintBindingsInPattern(pattern: Pattern, out: LintBinding[]): void {
       return;
     case "OrPat":
       for (const alt of pattern.alts) lintBindingsInPattern(alt, out);
+      return;
+    case "AtPat":
+      out.push({ name: pattern.name, nameSpan: pattern.nameSpan, kind: "local" });
+      lintBindingsInPattern(pattern.pattern, out);
+      return;
+    case "SlicePat":
+      for (const elem of pattern.prefix) lintBindingsInPattern(elem, out);
+      if (pattern.rest?.name !== undefined && pattern.rest.nameSpan !== undefined) {
+        out.push({ name: pattern.rest.name, nameSpan: pattern.rest.nameSpan, kind: "local" });
+      }
       return;
     default:
       return; // wildcards, literals, ranges and error patterns bind nothing

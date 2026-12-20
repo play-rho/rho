@@ -337,7 +337,10 @@ describe("lexer", () => {
   });
 
   it("collects diagnostics for lexical errors without aborting", () => {
-    const src = `let a = @;\nlet b = "unterminated\nlet c = /* unclosed`;
+    // '@' lexes as the at-binding's token and '#' as the attribute token,
+    // so the invalid-character slot is the backtick — a character no rho
+    // token can start with.
+    const src = "let a = `;\nlet b = \"unterminated\nlet c = /* unclosed";
     const { tokens, diagnostics } = tokenize(src);
     assert.ok(diagnostics.length >= 3, `expected >= 3 diagnostics, got ${diagnostics.length}`);
     assert.ok(tokens.some((t) => t.kind === "Ident" && t.text === "b"));

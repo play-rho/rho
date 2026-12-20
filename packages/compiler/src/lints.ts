@@ -606,6 +606,14 @@ function patternBinds(pattern: Pattern, into: Set<string>): void {
     case "OrPat":
       for (const alt of pattern.alts) patternBinds(alt, into);
       return;
+    case "AtPat":
+      into.add(pattern.name);
+      patternBinds(pattern.pattern, into);
+      return;
+    case "SlicePat":
+      for (const elem of pattern.prefix) patternBinds(elem, into);
+      if (pattern.rest?.name !== undefined) into.add(pattern.rest.name);
+      return;
     default:
       return; // wildcard, literal, range and error patterns bind nothing
   }

@@ -37,6 +37,7 @@ import {
   IdentExpr,
   IfExpr,
   ImplDecl,
+  AtPat,
   IdentPat,
   IndexExpr,
   SliceExpr,
@@ -54,6 +55,8 @@ import {
   Pattern,
   RangePat,
   ReturnStmt,
+  SlicePat,
+  SliceRest,
   Stmt,
   StringLitExpr,
   StructDecl,
@@ -760,6 +763,33 @@ export type PatternInfo =
       key: string;
     }
   | { kind: "or"; alts: PatternInfo[] }
+  /**
+   * An at-binding `name @ sub`: the name binds the whole matched value of
+   * `type` while `inner` tests it. Coverage is the inner pattern's alone (a
+   * binding never constrains), and the binding joins the arm's name set —
+   * or-pattern consistency and scope rules see it exactly like a `bind`
+   * sitting beside the inner pattern's own bindings.
+   */
+  | { kind: "at"; name: string; type: RhoType; inner: PatternInfo }
+  /**
+   * A slice pattern over an `Array[T]`, `Slice[T]` or fixed-array scrutinee:
+   * `prefix` holds one sub-pattern per element position and `rest` the
+   * `..rest` tail (name undefined for a bare `..`). The length is a run-time
+   * question over the dynamic shapes — at least the prefix's length with a
+   * rest, exactly the prefix's length without — so a slice pattern never
+   * proves coverage over them; over a fixed array (`fix` defined) the length
+   * is static: a wrong total length is a compile error and an exact-length
+   * prefix pattern covers like a struct pattern's field column.
+   */
+  | {
+      kind: "slice";
+      elem: RhoType;
+      prefix: PatternInfo[];
+      /** The `..rest` tail: `type` carries the bound view's `Slice[elem]`. */
+      rest?: { name?: string; type?: RhoType };
+      /** The scrutinee is the fixed array `[elem; n]`: the length is static. */
+      fix?: { n: number };
+    }
   | { kind: "guarded"; inner: PatternInfo };
 
 interface LocalVar {
@@ -17615,10 +17645,7 @@ class Checker {
       }
       return expected ?? { kind: "error" };
     }
-    const matchable =
-      scrutineeType.kind === "enum" ||
-      scrutineeType.kind === "struct" ||
-      scrutineeType.kind === "prim";
+    const matchable = isMatchableScrutinee(scrutineeType);
     if (!matchable) {
       this.error(
         `match scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
@@ -17938,6 +17965,14 @@ class Checker {
       case "OrPat":
         for (const alt of pattern.alts) this.rawPatternNames(alt, into);
         return;
+      case "AtPat":
+        into.add(pattern.name);
+        this.rawPatternNames(pattern.pattern, into);
+        return;
+      case "SlicePat":
+        for (const elem of pattern.prefix) this.rawPatternNames(elem, into);
+        if (pattern.rest?.name !== undefined) into.add(pattern.rest.name);
+        return;
       default:
         return; // wildcards, literals, ranges and error patterns bind nothing
     }
@@ -17975,6 +18010,16 @@ class Checker {
         return;
       case "or":
         for (const alt of info.alts) this.declarePatternBindings(alt, span);
+        return;
+      case "at":
+        this.declareLocal(info.name, info.type, false, span);
+        this.declarePatternBindings(info.inner, span);
+        return;
+      case "slice":
+        for (const elemInfo of info.prefix) this.declarePatternBindings(elemInfo, span);
+        if (info.rest?.name !== undefined && info.rest.type !== undefined) {
+          this.declareLocal(info.rest.name, info.rest.type, false, span);
+        }
         return;
       case "guarded":
         this.declarePatternBindings(info.inner, span);
@@ -18014,6 +18059,12 @@ class Checker {
 
       case "OrPat":
         return this.resolveOrPattern(pattern, expected, nested);
+
+      case "AtPat":
+        return this.resolveAtPattern(pattern, expected, nested);
+
+      case "SlicePat":
+        return this.resolveSlicePattern(pattern, expected);
     }
   }
 
@@ -18056,6 +18107,85 @@ class Checker {
     }
 
     return { kind: "or", alts };
+  }
+
+  private resolveAtPattern(pattern: AtPat, expected: RhoType, nested: boolean): PatternInfo {
+    if (expected.kind === "error") return { kind: "wildcard" };
+    // The name binds the whole value at this position while the sub-pattern
+    // tests it; the sub-pattern resolves against the same type, so
+    // `Some(v @ 1..=9)` checks the payload twice — once against the range,
+    // once bound whole. A plain binding on the right (`x @ y`) is two
+    // bindings of the same type, not an error.
+    const inner = this.resolvePattern(pattern.pattern, expected, nested);
+    this.patternInfo.set(pattern.pattern, inner);
+    return { kind: "at", name: pattern.name, type: expected, inner };
+  }
+
+  private resolveSlicePattern(pattern: SlicePat, expected: RhoType): PatternInfo {
+    if (expected.kind === "error") return { kind: "wildcard" };
+
+    const reject = (why: string): PatternInfo => {
+      this.error(why, pattern.span, "E0204");
+      return { kind: "wildcard", recovery: true };
+    };
+
+    let elem: RhoType;
+    let fix: { n: number } | undefined;
+    if (expected.kind === "array") {
+      elem = expected.elem;
+    } else if (isSlice(expected)) {
+      elem = expected.def.slice.elem;
+    } else if (isFixArray(expected)) {
+      elem = expected.def.fixArray.elem;
+      fix = { n: expected.def.fixArray.n };
+    } else {
+      return reject(
+        `slice patterns match Array[T], Slice[T] and fixed arrays, found '${typeName(expected)}'`,
+      );
+    }
+
+    // The fixed-array length is static, so the written shape must account
+    // for every element at compile time: no bound rest (the elements are
+    // value members with no heap region to view), and the prefix plus the
+    // rest law must sum to N.
+    if (fix !== undefined) {
+      if (pattern.rest?.name !== undefined) {
+        return reject(
+          `a slice pattern's '..' rest over the fixed array '${typeName(expected)}' can only absorb (write '..'); the elements are value members with no heap region to view`,
+        );
+      }
+      if (pattern.prefix.length > fix.n) {
+        return reject(
+          `slice pattern has ${pattern.prefix.length} element(s), but the fixed array '${typeName(expected)}' holds ${fix.n}`,
+        );
+      }
+      if (pattern.rest === undefined && pattern.prefix.length < fix.n) {
+        return reject(
+          `slice pattern covers ${pattern.prefix.length} of the ${fix.n} element(s) of '${typeName(expected)}'; list every element, or absorb the rest with '..'`,
+        );
+      }
+    }
+
+    const prefix = pattern.prefix.map((sub) => {
+      const info = this.resolvePattern(sub, elem, true);
+      this.patternInfo.set(sub, info);
+      return info;
+    });
+    const rest =
+      pattern.rest !== undefined
+        ? {
+            ...(pattern.rest.name !== undefined && pattern.rest.nameSpan !== undefined
+              ? { name: pattern.rest.name, type: this.ctx.sliceType(elem) as RhoType }
+              : {}),
+          }
+        : undefined;
+    return {
+      kind: "slice",
+      elem,
+      prefix,
+      ...(rest !== undefined ? { rest } : {}),
+      ...(fix !== undefined ? { fix } : {}),
+    };
   }
 
   private resolveStructPattern(pattern: StructPat, expected: RhoType, nested: boolean): PatternInfo {
@@ -19974,6 +20104,17 @@ function foldCoverer(info: PatternInfo, type: RhoType, st: UnreachableState, top
       if (topLevel && fieldFullyCovers(info, type)) st.sawColumnTotal = true;
       for (const alt of info.alts) foldCoverer(alt, type, st, false);
       return;
+    case "at":
+      // The binding never constrains: the at-pattern covers exactly what its
+      // sub-pattern covers, so the fold rides the inner shape (a top-level
+      // `x @ _` is the total coverer its inner wildcard is).
+      foldCoverer(info.inner, type, st, topLevel);
+      return;
+    case "slice":
+      // A slice pattern never folds: over the dynamic shapes its length is a
+      // run-time question, and the fixed-array case stays conservative (no
+      // two slice arms are ever compared pairwise).
+      return;
     case "guarded":
       // Guarded arms never fold: they are skipped before this call, and no
       // nested pattern is ever guarded.
@@ -20019,6 +20160,12 @@ function unreachableByEarlier(info: PatternInfo, type: RhoType, st: UnreachableS
       // Only a wildcard coverer can take an or-target, and wildcards are
       // exactly `sawTopTotal`/`sawAltTotal`, checked before this point.
       return false;
+    case "at":
+      // The at-target matches what its sub-pattern matches, so the earlier
+      // arms answer the inner shape's question (a literal after `x @ 5`).
+      return unreachableByEarlier(info.inner, type, st);
+    case "slice":
+      return false; // conservative: no two slice arms are ever compared
     case "guarded":
       return false; // unreachable: guarded arms are skipped as targets
   }
@@ -20041,12 +20188,19 @@ function patternCovers(coverer: PatternInfo, target: PatternInfo, type: RhoType)
   if (target.kind === "wildcard" || target.kind === "bind") {
     return fieldFullyCovers(coverer, type);
   }
+  // An at-target matches what its sub-pattern matches.
+  if (target.kind === "at") return patternCovers(coverer, target.inner, type);
   switch (coverer.kind) {
     case "wildcard":
     case "bind":
       return true;
     case "or":
       return coverer.alts.some((alt) => patternCovers(alt, target, type));
+    case "at":
+      return patternCovers(coverer.inner, target, type);
+    case "slice":
+      // Conservative: a slice coverer re-covers no other arm.
+      return false;
     case "lit":
       return target.kind === "lit" && coverer.key === target.key;
     case "range":
@@ -20089,6 +20243,8 @@ function armCoversVariant(info: PatternInfo, index: number, def: EnumDef): boole
       return true;
     case "or":
       return info.alts.some((alt) => armCoversVariant(alt, index, def));
+    case "at":
+      return armCoversVariant(info.inner, index, def);
     case "variant":
       if (info.def !== def || info.variantIndex !== index) return false;
       return def.variants[index]!.payloads.every((payload, slot) =>
@@ -20117,6 +20273,8 @@ function fieldFullyCovers(info: PatternInfo, type: RhoType): boolean {
     case "wildcard":
     case "bind":
       return true;
+    case "at":
+      return fieldFullyCovers(info.inner, type);
     case "or":
       if (type.kind === "enum") {
         return type.def.variants.every((_variant, index) =>
@@ -20167,6 +20325,8 @@ function coversWholeType(info: PatternInfo, type: RhoType): boolean {
       return true;
     case "or":
       return info.alts.some((alt) => coversWholeType(alt, type));
+    case "at":
+      return coversWholeType(info.inner, type);
     case "struct":
       return fieldFullyCovers(info, type);
     default:
@@ -20174,9 +20334,16 @@ function coversWholeType(info: PatternInfo, type: RhoType): boolean {
   }
 }
 
-/** The scrutinee types the match machinery (and `if let` / `while let`) accepts. */
+/**
+ * The scrutinee types the match machinery (and `if let` / `while let`)
+ * accepts: the enum/struct/primitive shapes every pattern form reads, plus
+ * `Array[T]` — the slice patterns' dynamic array shape (a `Slice[T]` or a
+ * fixed array IS a struct, already inside the `struct` arm).
+ */
 function isMatchableScrutinee(type: RhoType): boolean {
-  return type.kind === "enum" || type.kind === "struct" || type.kind === "prim";
+  return (
+    type.kind === "enum" || type.kind === "struct" || type.kind === "prim" || type.kind === "array"
+  );
 }
 
 /**
@@ -20268,12 +20435,15 @@ function columnsCover(
     );
   }
   if (type.kind === "struct") {
+    // Each arm contributes its field-`slot` patterns — a list, because an
+    // or-pattern arm contributes every alternative separately (the arm
+    // matches when any one does, so `[x @ 1, y] | [x, y]` over a fixed array
+    // answers its first column jointly: the literal beside the total bind).
+    // Expanding the alternatives here — rather than handing the joint check
+    // a column-level or — is what lets a total alternative cover a primitive
+    // column, where no or-fold exists.
     return type.def.fields.every((field, slot) =>
-      columnsCover(
-        present.map((p) => structSlotPattern(p, slot)),
-        field.type,
-        budget,
-      ),
+      columnsCover(present.flatMap((p) => fieldPatterns(p, slot)), field.type, budget),
     );
   }
   return false;
@@ -20306,8 +20476,18 @@ function variantJointlyCovered(
       case "or":
         info.alts.forEach(collect);
         return;
+      case "at":
+        // The at-pattern targets what its sub-pattern targets.
+        collect(info.inner);
+        return;
       case "variant":
         if (info.def === def && info.variantIndex === index) targeting.push(info.fields);
+        return;
+      case "slice":
+        // A fixed-array payload's columns are static, so the prefix imposes
+        // real constraints (a `..` rest leaves the absorbed slots wildcard —
+        // the `?? wildcard` below fills them).
+        if (info.fix !== undefined) targeting.push(info.prefix);
         return;
       default:
         return; // guarded, literal, range, struct: no contribution
@@ -20325,26 +20505,30 @@ function variantJointlyCovered(
 }
 
 /**
- * The pattern a struct-pattern arm imposes on field `slot`, or undefined when
- * the arm constrains this column in no usable way: a total arm (`_`/binding,
- * any struct slot) imposes nothing, a struct-pattern arm carries its field
- * pattern (a `..` rest already filled the unlisted slots with wildcards), an
- * or-pattern imposes the alternatives that target the struct — and an arm of
- * another shape (a variant or literal over a struct) matches no struct value
- * at all, so it constrains nothing here and the column stays uncovered
- * unless something else covers it.
+ * The patterns a struct-scrutinee arm imposes on field `slot` — a list
+ * because or-patterns contribute each alternative separately (nested ones
+ * included: an alternative of a slice element or a struct field expands
+ * just the same). A total shape (`_`, a binding) contributes a wildcard the
+ * joint check answers outright; a struct-pattern arm carries its field
+ * pattern (a `..` rest already filled the unlisted slots with wildcards);
+ * over a fixed array the slice pattern's length is static, so its prefix
+ * imposes real per-element columns (a `..` rest fills the absorbed slots
+ * with wildcards) and over the dynamic shapes it constrains nothing here.
+ * An arm of another shape (a variant or literal over a struct) matches no
+ * struct value at all, so it contributes nothing and the column stays
+ * uncovered unless something else covers it.
  */
-function structSlotPattern(info: PatternInfo, slot: number): PatternInfo | undefined {
-  if (info.kind === "wildcard" || info.kind === "bind") return { kind: "wildcard" };
-  if (info.kind === "struct") return info.fields[slot] ?? { kind: "wildcard" };
-  if (info.kind === "or") {
-    const alts = info.alts
-      .map((alt) => structSlotPattern(alt, slot))
-      .filter((alt) => alt !== undefined);
-    if (alts.length === 1) return alts[0]!;
-    if (alts.length > 1) return { kind: "or", alts: alts as PatternInfo[] };
+function fieldPatterns(info: PatternInfo, slot: number): PatternInfo[] {
+  if (info.kind === "wildcard" || info.kind === "bind") return [{ kind: "wildcard" }];
+  if (info.kind === "at") return fieldPatterns(info.inner, slot);
+  if (info.kind === "or") return info.alts.flatMap((alt) => fieldPatterns(alt, slot));
+  if (info.kind === "struct") return [info.fields[slot] ?? { kind: "wildcard" }];
+  if (info.kind === "slice") {
+    if (info.fix === undefined) return [];
+    if (info.rest === undefined && info.prefix.length !== info.fix.n) return [];
+    return [info.prefix[slot] ?? { kind: "wildcard" }];
   }
-  return undefined;
+  return [];
 }
 
 /**
@@ -20357,6 +20541,8 @@ function matchesBoolValue(info: PatternInfo, v: boolean): boolean {
     case "wildcard":
     case "bind":
       return true;
+    case "at":
+      return matchesBoolValue(info.inner, v);
     case "or":
       return info.alts.some((alt) => matchesBoolValue(alt, v));
     case "lit":
@@ -20389,6 +20575,16 @@ function collectBindings(info: PatternInfo, out: Map<string, RhoType>): void {
       return;
     case "or":
       for (const alt of info.alts) collectBindings(alt, out);
+      return;
+    case "at":
+      out.set(info.name, info.type);
+      collectBindings(info.inner, out);
+      return;
+    case "slice":
+      for (const elemInfo of info.prefix) collectBindings(elemInfo, out);
+      if (info.rest?.name !== undefined && info.rest.type !== undefined) {
+        out.set(info.rest.name, info.rest.type);
+      }
       return;
     case "guarded":
       collectBindings(info.inner, out);

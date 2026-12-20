@@ -33,7 +33,9 @@ describe("parser limits and edges", () => {
   });
 
   it("more than 100 diagnostics end with the truncation note (negative)", () => {
-    const source = Array.from({ length: 120 }, () => "@").join("\n");
+    // One invalid character per line; '@' lexes as the at-binding's token
+    // now, so the flood comes from '#'.
+    const source = Array.from({ length: 120 }, () => "#").join("\n");
     const result = check(source);
     assert.ok(result.diagnostics.length > 100, "the parse hit the diagnostic cap");
     const last = result.diagnostics[result.diagnostics.length - 1]!;

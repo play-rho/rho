@@ -2179,9 +2179,15 @@ describe("match: pattern diagnostic messages are pinned", () => {
       "fn main() { match 1 { 1 if 5 => (), _ => () } }",
       "match guard must be a bool expression, found 'i32'",
     );
+    // Array[T] joined the matchable scrutinees with the slice patterns; the
+    // refusal's negative now names a type that stayed out, Bytes.
     expectPatternError(
-      "fn main() { match Array.new() { _ => () } }",
-      "match scrutinee must be an enum, a struct or a matchable primitive type, found 'Array[i32]'",
+      "fn main() { match Bytes.new() { _ => () } }",
+      "match scrutinee must be an enum, a struct or a matchable primitive type, found 'Bytes'",
+    );
+    expectPatternError(
+      "fn main() { match Weak.new(Array.new()) { _ => () } }",
+      "match scrutinee must be an enum, a struct or a matchable primitive type, found 'Weak[Array[i32]]'",
     );
   });
 
