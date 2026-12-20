@@ -475,6 +475,76 @@ describe("slice patterns: [a, b, ..rest]", () => {
     assert.deepEqual(warnings, [], JSON.stringify(warnings));
   });
 
+  // The fixed-array twin of the struct bool hole: each element column is
+  // jointly covered by some arm, yet `[true, true]` matches neither. The
+  // matrix check specializes per element WITH the rest of each row and
+  // refuses, naming the uncovered element vector.
+  it("refuses the fixed-array bool pair whose element columns are jointly covered", () => {
+    const res = check(`
+      fn pick(g: [bool; 2]) -> i32 {
+        match g {
+          [true, false] => 1,
+          [false, true] => 2,
+        }
+      }
+      fn main() -> i32 { 0 }
+    `);
+    assert.equal(res.ok, false, JSON.stringify(res.diagnostics));
+    const hit = res.diagnostics.find((d) => d.message.includes("not exhaustive"));
+    assert.ok(hit !== undefined, JSON.stringify(res.diagnostics));
+    assert.equal(hit.code, "E0204");
+    assert.match(hit.message, /match on \[bool; 2\] is not exhaustive/);
+    assert.match(hit.message, /no arm covers \[true, true\]/);
+  });
+
+  it("refuses an int-literal fixed-array element pair, neither arm total", () => {
+    const res = check(`
+      fn pick(g: [i32; 2]) -> i32 {
+        match g {
+          [1, true] => 1,
+          [2, false] => 2,
+        }
+      }
+      fn main() -> i32 { 0 }
+    `);
+    assert.equal(res.ok, false, JSON.stringify(res.diagnostics));
+    const hit = res.diagnostics.find((d) => d.message.includes("not exhaustive"));
+    assert.ok(hit !== undefined, JSON.stringify(res.diagnostics));
+    // The uncovered vector rides an open (i32) column: no witness, standard
+    // message.
+    assert.match(hit.message, /match on \[i32; 2\] is not exhaustive; add a total struct pattern/);
+  });
+
+  it("keeps the per-element-consistent bool rows exhaustive over a fixed array", async () => {
+    const source = `
+      fn pick(g: [bool; 2]) -> i32 {
+        match g {
+          [true, _] => 10,
+          [false, _] => 20,
+        }
+      }
+      fn main() -> i32 { pick([true, false]) + pick([false, true]) }
+    `;
+    const { value, liveObjects } = await runMain(source);
+    assert.equal(value, 30);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("keeps a literal beside a total row exhaustive over a fixed array", async () => {
+    const source = `
+      fn pick(g: [i32; 2]) -> i32 {
+        match g {
+          [1, _] => g[0],
+          [_, _] => g[1],
+        }
+      }
+      fn main() -> i32 { pick([3, 4]) }
+    `;
+    const { value, liveObjects } = await runMain(source);
+    assert.equal(value, 4);
+    assert.equal(liveObjects, 0);
+  });
+
   it("rejects a wrong fixed-array length and a bound rest over a fixed array", () => {
     const short = errorsOf(`
       fn main() -> i32 {

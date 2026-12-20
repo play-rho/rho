@@ -18338,10 +18338,24 @@ class Checker {
       }
     } else if (scrutineeType.kind === "struct") {
       const budget: ExhaustBudget = { left: 20000 };
-      if (!columnsCover(covering, scrutineeType, budget)) {
+      const answer = matrixCovers(
+        covering.map((info) => [info]),
+        [scrutineeType],
+        budget,
+      );
+      if (answer !== true) {
+        // A witness names the uncovered shape when the missing vector is
+        // made only of enumerable constructors; the top entry is the
+        // scrutinee's shape (a plain wildcard means no arm at all — nothing
+        // to name beyond the standard message).
+        const witness = Array.isArray(answer) ? answer[0] : undefined;
+        const shape =
+          witness !== undefined && witness.kind !== "wildcard" ? witnessText(witness) : undefined;
         this.error(
           this.exhaustiveMessage(
-            `match on ${typeName(scrutineeType)} is not exhaustive; add a total struct pattern or a catch-all '_ =>'`,
+            shape !== undefined
+              ? `match on ${typeName(scrutineeType)} is not exhaustive: no arm covers ${shape}; add a total struct pattern or a catch-all '_ =>'`
+              : `match on ${typeName(scrutineeType)} is not exhaustive; add a total struct pattern or a catch-all '_ =>'`,
             covering,
           ),
           expr.span,
@@ -20933,82 +20947,303 @@ export function resultMainShape(type: RhoType): [RhoType, RhoType] | undefined {
  * Whether ONE pattern matches every value of its type — the refutability
  * question `if let` and `while let` ask. This is exactly the match
  * exhaustiveness question with a single arm, so it goes through the same
- * joint-coverage machinery (`columnsCover`): a wildcard, a binding, an
+ * joint-coverage machinery (`matrixCovers`): a wildcard, a binding, an
  * or-pattern with a total alternative, a struct pattern whose every field
  * covers, `true | false` over a bool, and an or-pattern whose alternatives
  * jointly cover an enum's variants are all irrefutable.
  */
 function patternIsIrrefutable(info: PatternInfo, type: RhoType): boolean {
-  return columnsCover([info], type, { left: 20000 });
+  return matrixCovers([[info]], [type], { left: 20000 }) === true;
 }
 
 // ---------------------------------------------------------------------------
-// Joint (column-wise) exhaustiveness.
+// Joint exhaustiveness over the pattern matrix.
 //
 // The single-arm tests above answer "does ONE pattern cover the whole type";
-// they cannot see that two arms of one variant jointly cover its payload
-// column (`Outer.W(Inner.A)` + `Outer.W(Inner.B)` alongside
-// `Outer.Z`). Exhaustiveness is the joint question, decided per column the
-// way a decision tree does: a variant is covered when some arm targets it
-// and every payload column is jointly covered; a column is jointly covered
-// when one pattern in it is total, or — over an enum — every variant is
-// jointly covered, or — over bool — both values are matched, or — over a
-// struct — every field column is. Literals, ranges and guards never
-// contribute a full column (the same law the single-arm tests apply), so
-// this only ever PROVES more coverage than the per-arm form, never less,
-// and it can only accept a match whose every value provably finds an arm.
+// they cannot see that several arms of one shape jointly cover it
+// (`Outer.W(Inner.A)` + `Outer.W(Inner.B)` alongside `Outer.Z`). The decision
+// procedure is Maranget's: run the arms as the rows of a matrix over the
+// scrutinee's columns, and specialize column by column — a constructor
+// column (an enum, bool, struct, tuple or fixed array) splits the rows per
+// constructor and recurses on the sub-columns WITH the rest of each row, so
+// the cross-column correlations survive; an open column (integer, string,
+// float and char literals, ranges, the collection and reference types) has
+// no enumerable constructors, so coverage stands only when the
+// wildcard-headed rows alone cover the remaining columns — literal, range
+// and guarded heads never contribute, the same law the single-arm tests
+// apply.
+//
+// The struct path this replaces expanded each field column independently,
+// asking per column "is it jointly covered by some arm?" — which accepted
+// matches like `P { a: true, b: false } | P { a: false, b: true }` over
+// `struct P { a: bool, b: bool }`: every column jointly covered, yet no
+// value covered, because the arm covering `a: true` is not the arm covering
+// `b: true`. The matrix form is exact for the enumerable columns, so it
+// accepts strictly less: every match it accepts finds an arm for each of
+// its values, and every match the per-column form PROVED (a total arm, or
+// columns covered by one and the same arm) it still proves.
 //
 // `budget` bounds the recursion on adversarial shapes (deep nesting over
 // wide enums); exhausting it answers "not proven", which is exactly the
 // pre-joint behavior for the shapes it protects against.
+//
+// A refusal carries a WITNESS when the uncovered value's shape is made only
+// of enumerable constructors: the failing specialization threads the
+// missing vector back up, wrapping each constructor around its
+// sub-witness. An open column never names its head — the law gives it no
+// finite enumeration, and the wildcard-headed rows were dropped exactly
+// where the named value would have to avoid them — so a witness that
+// reaches one is dropped and the message falls back to the standard shape.
+// An empty matrix names the missing vector with wildcards: no row matches
+// anything there, so any values work.
 // ---------------------------------------------------------------------------
 
 interface ExhaustBudget {
   left: number;
 }
 
-function columnsCover(
-  patterns: (PatternInfo | undefined)[],
-  type: RhoType,
+/** One row of the pattern matrix: one pattern per column, aligned to `types`. */
+type MatrixRow = PatternInfo[];
+
+/**
+ * The shape one matrix column takes in the uncovered value a refusal names.
+ * Built only from enumerable constructors — bool literals, enum variants,
+ * struct/tuple/fixed-array products — with wildcards for the columns no
+ * surviving row constrains (an empty matrix matches nothing, so any value
+ * works there).
+ */
+type WitnessEntry =
+  | { kind: "wildcard" }
+  | { kind: "bool"; value: boolean }
+  | { kind: "variant"; def: EnumDef; variantIndex: number; payloads: WitnessEntry[] }
+  | { kind: "product"; def: StructDef; fields: WitnessEntry[] };
+
+/** `n` unconstrained column entries, the shape a wildcard row expands to. */
+function wildcards(n: number): PatternInfo[] {
+  return Array.from({ length: n }, () => ({ kind: "wildcard" }) as PatternInfo);
+}
+
+/**
+ * Whether some matrix row matches every value vector of `types`: the
+ * exhaustiveness question for the arms' rows. Returns `true` when covered,
+ * `false` when not proven (the budget ran out, or an open column aborts the
+ * witness), or the uncovered value's witness vector — one entry per column
+ * of `types` — when the refusal names a shape.
+ */
+function matrixCovers(
+  rows: MatrixRow[],
+  types: RhoType[],
   budget: ExhaustBudget,
-): boolean {
-  if (patterns.some((p) => p !== undefined && (p.kind === "wildcard" || p.kind === "bind"))) {
+): boolean | WitnessEntry[] {
+  // A row of nothing but wildcards matches every value vector.
+  if (
+    rows.some((row) =>
+      row.every((p) => p === undefined || p.kind === "wildcard" || p.kind === "bind"),
+    )
+  ) {
     return true;
   }
-  const present = patterns.filter((p) => p !== undefined) as PatternInfo[];
+  // No rows at all: no arm matches anything, so the missing vector is free.
+  if (rows.length === 0) {
+    return types.map(() => ({ kind: "wildcard" }) as WitnessEntry);
+  }
   if (budget.left <= 0) return false;
   budget.left -= 1;
-  if (type.kind === "enum") {
-    return type.def.variants.every((_variant, index) =>
-      variantJointlyCovered(present, index, type.def, budget),
-    );
+  const head = types[0]!;
+  const rest = types.slice(1);
+  if (head.kind === "enum") {
+    const def = head.def;
+    for (let index = 0; index < def.variants.length; index++) {
+      const variant = def.variants[index]!;
+      const spec = rows.flatMap((row) => specializeVariant(row[0], index, def, row.slice(1)));
+      const sub = matrixCovers(spec, [...variant.payloads, ...rest], budget);
+      if (sub !== true) {
+        if (Array.isArray(sub)) {
+          return [
+            {
+              kind: "variant",
+              def,
+              variantIndex: index,
+              payloads: sub.slice(0, variant.payloads.length),
+            },
+            ...sub.slice(variant.payloads.length),
+          ];
+        }
+        return false;
+      }
+    }
+    return true;
   }
-  if (type.kind === "prim" && type.name === "bool") {
-    return (
-      present.some((p) => matchesBoolValue(p, true)) &&
-      present.some((p) => matchesBoolValue(p, false))
-    );
+  if (head.kind === "prim" && head.name === "bool") {
+    for (const v of [true, false]) {
+      const spec = rows.flatMap((row) => specializeBool(row[0], v, row.slice(1)));
+      const sub = matrixCovers(spec, rest, budget);
+      if (sub !== true) {
+        if (Array.isArray(sub)) return [{ kind: "bool", value: v }, ...sub];
+        return false;
+      }
+    }
+    return true;
   }
-  if (type.kind === "struct") {
-    // Each arm contributes its field-`slot` patterns — a list, because an
-    // or-pattern arm contributes every alternative separately (the arm
-    // matches when any one does, so `[x @ 1, y] | [x, y]` over a fixed array
-    // answers its first column jointly: the literal beside the total bind).
-    // Expanding the alternatives here — rather than handing the joint check
-    // a column-level or — is what lets a total alternative cover a primitive
-    // column, where no or-fold exists.
-    return type.def.fields.every((field, slot) =>
-      columnsCover(present.flatMap((p) => fieldPatterns(p, slot)), field.type, budget),
-    );
+  if (head.kind === "struct") {
+    // A struct, a tuple and a fixed array are one single-constructor product:
+    // the specialization expands the column into its field columns.
+    const def = head.def;
+    const fieldTypes = def.fields.map((field) => field.type);
+    const spec = rows.flatMap((row) => specializeProduct(row[0], def, row.slice(1)));
+    const sub = matrixCovers(spec, [...fieldTypes, ...rest], budget);
+    if (sub !== true) {
+      if (Array.isArray(sub)) {
+        return [
+          { kind: "product", def, fields: sub.slice(0, fieldTypes.length) },
+          ...sub.slice(fieldTypes.length),
+        ];
+      }
+      return false;
+    }
+    return true;
   }
-  return false;
+  // An open column: the default matrix keeps the wildcard-headed rows alone.
+  // Its failure names no head value (see the section comment), so no witness
+  // survives this case.
+  const spec = rows.flatMap((row) => specializeDefault(row[0], row.slice(1)));
+  return matrixCovers(spec, rest, budget) === true;
+}
+
+/**
+ * The rows a head pattern contributes when the column is an enum and the
+ * specialization targets variant `index`: a wildcard row expands to
+ * wildcards over the payload columns, a matching variant row hands its
+ * payload patterns down, an or row expands per alternative, an at row rides
+ * its inner shape, and every other head matches no value of this variant
+ * and contributes none (a guarded arm may fall through; a literal, a struct
+ * or a slice cannot match an enum value). `tail` is the rest of the row —
+ * the columns after this one — carried through unchanged, which is what
+ * keeps the cross-column correlations alive.
+ */
+function specializeVariant(
+  head: PatternInfo | undefined,
+  index: number,
+  def: EnumDef,
+  tail: PatternInfo[],
+): MatrixRow[] {
+  if (head === undefined || head.kind === "wildcard" || head.kind === "bind") {
+    return [wildcards(def.variants[index]!.payloads.length).concat(tail)];
+  }
+  switch (head.kind) {
+    case "at":
+      return specializeVariant(head.inner, index, def, tail);
+    case "or":
+      return head.alts.flatMap((alt) => specializeVariant(alt, index, def, tail));
+    case "variant":
+      if (head.def !== def || head.variantIndex !== index) return [];
+      return [
+        def.variants[index]!.payloads
+          .map((_payload, slot) => head.fields[slot] ?? ({ kind: "wildcard" }) as PatternInfo)
+          .concat(tail),
+      ];
+    default:
+      return [];
+  }
+}
+
+/**
+ * The rows a head pattern contributes when the column is bool and the
+ * specialization targets value `v`: a wildcard row rides through, a bool
+ * literal matches or not, ors expand per alternative, ats ride their inner
+ * shape, and every other head matches no bool and contributes none.
+ */
+function specializeBool(
+  head: PatternInfo | undefined,
+  v: boolean,
+  tail: PatternInfo[],
+): MatrixRow[] {
+  if (head === undefined || head.kind === "wildcard" || head.kind === "bind") return [tail];
+  switch (head.kind) {
+    case "at":
+      return specializeBool(head.inner, v, tail);
+    case "or":
+      return head.alts.flatMap((alt) => specializeBool(alt, v, tail));
+    case "lit":
+      return head.lit.kind === "BoolLitExpr" && head.lit.value === v ? [tail] : [];
+    default:
+      return [];
+  }
+}
+
+/**
+ * The rows a head pattern contributes when the column is a struct, a tuple
+ * or a fixed array — one single-constructor product, so the specialization
+ * is unconditional: a wildcard row expands to wildcards over the field
+ * columns, a struct-pattern row hands its field patterns down (a `..` rest
+ * already filled the unlisted slots with wildcards), a slice row IS the
+ * fixed array's constructor spelling (its prefix hands the element patterns
+ * down; a `..` rest leaves the absorbed slots unconstrained; without the
+ * fixed length — or at a length the checker already refused — it matches no
+ * value of this column and contributes none), ors expand per alternative,
+ * ats ride their inner shape, and every other head matches no value of this
+ * struct and contributes none.
+ */
+function specializeProduct(
+  head: PatternInfo | undefined,
+  def: StructDef,
+  tail: PatternInfo[],
+): MatrixRow[] {
+  if (head === undefined || head.kind === "wildcard" || head.kind === "bind") {
+    return [wildcards(def.fields.length).concat(tail)];
+  }
+  switch (head.kind) {
+    case "at":
+      return specializeProduct(head.inner, def, tail);
+    case "or":
+      return head.alts.flatMap((alt) => specializeProduct(alt, def, tail));
+    case "struct":
+      if (head.def !== def) return [];
+      return [
+        def.fields
+          .map((_field, slot) => head.fields[slot] ?? ({ kind: "wildcard" }) as PatternInfo)
+          .concat(tail),
+      ];
+    case "slice":
+      if (head.fix === undefined || head.fix.n !== def.fields.length) return [];
+      if (head.rest === undefined && head.prefix.length !== head.fix.n) return [];
+      return [
+        def.fields
+          .map((_field, slot) => head.prefix[slot] ?? ({ kind: "wildcard" }) as PatternInfo)
+          .concat(tail),
+      ];
+    default:
+      return [];
+  }
+}
+
+/**
+ * The rows a head pattern contributes when the column is an open type: only
+ * the unconstrained heads ride through (wildcards and bindings, ats riding
+ * their inner shape, or-expansions included) — a literal, a range or any
+ * constrained shape heads a row that covers part of the domain only, and
+ * the open column has no enumerable constructors to specialize on, so the
+ * row contributes nothing and coverage stands only if what remains covers
+ * the rest.
+ */
+function specializeDefault(head: PatternInfo | undefined, tail: PatternInfo[]): MatrixRow[] {
+  if (head === undefined || head.kind === "wildcard" || head.kind === "bind") return [tail];
+  switch (head.kind) {
+    case "at":
+      return specializeDefault(head.inner, tail);
+    case "or":
+      return head.alts.flatMap((alt) => specializeDefault(alt, tail));
+    default:
+      return [];
+  }
 }
 
 /**
  * Whether the enum variant `index` is covered by the column `patterns`
- * jointly: some unguarded pattern targets it (a wildcard covers every
- * variant), or-patterns contribute each alternative that targets it, and
- * every payload column of those targeting patterns must be jointly covered.
+ * jointly: the specialization on that variant (wildcard rows and the
+ * variant's own rows, or-expansions included) must cover the payload
+ * columns with the rest of each row intact — the same question the match
+ * on the variant's payload tuple would ask.
  */
 function variantJointlyCovered(
   patterns: PatternInfo[],
@@ -21016,74 +21251,37 @@ function variantJointlyCovered(
   def: EnumDef,
   budget: ExhaustBudget,
 ): boolean {
-  if (patterns.some((p) => p.kind === "wildcard" || p.kind === "bind")) return true;
-  // The slot patterns of every unguarded pattern that targets this variant;
-  // an or-pattern contributes each targeting alternative separately, since
-  // `Outer.W(Inner.A) | Outer.Z` constrains W's payload exactly like the
-  // standalone arm does.
-  const targeting: PatternInfo[][] = [];
-  const collect = (info: PatternInfo): void => {
-    switch (info.kind) {
-      case "wildcard":
-      case "bind":
-        targeting.push([]); // total: no payload constraints
-        return;
-      case "or":
-        info.alts.forEach(collect);
-        return;
-      case "at":
-        // The at-pattern targets what its sub-pattern targets.
-        collect(info.inner);
-        return;
-      case "variant":
-        if (info.def === def && info.variantIndex === index) targeting.push(info.fields);
-        return;
-      case "slice":
-        // A fixed-array payload's columns are static, so the prefix imposes
-        // real constraints (a `..` rest leaves the absorbed slots wildcard —
-        // the `?? wildcard` below fills them).
-        if (info.fix !== undefined) targeting.push(info.prefix);
-        return;
-      default:
-        return; // guarded, literal, range, struct: no contribution
-    }
-  };
-  patterns.forEach(collect);
-  if (targeting.length === 0) return false;
-  return def.variants[index]!.payloads.every((payload, slot) =>
-    columnsCover(
-      targeting.map((fields) => fields[slot] ?? { kind: "wildcard" }),
-      payload,
-      budget,
-    ),
-  );
+  const spec = patterns.flatMap((p) => specializeVariant(p, index, def, []));
+  return matrixCovers(spec, [...def.variants[index]!.payloads], budget) === true;
 }
 
 /**
- * The patterns a struct-scrutinee arm imposes on field `slot` — a list
- * because or-patterns contribute each alternative separately (nested ones
- * included: an alternative of a slice element or a struct field expands
- * just the same). A total shape (`_`, a binding) contributes a wildcard the
- * joint check answers outright; a struct-pattern arm carries its field
- * pattern (a `..` rest already filled the unlisted slots with wildcards);
- * over a fixed array the slice pattern's length is static, so its prefix
- * imposes real per-element columns (a `..` rest fills the absorbed slots
- * with wildcards) and over the dynamic shapes it constrains nothing here.
- * An arm of another shape (a variant or literal over a struct) matches no
- * struct value at all, so it contributes nothing and the column stays
- * uncovered unless something else covers it.
+ * The printed shape of a witness entry: `_`, a bool literal, a variant with
+ * its payload shapes, a tuple's parenthesized elements, a fixed array's
+ * bracketed elements, or a struct with its field shapes. Names only what
+ * the witness law proves (see the section comment): every named position is
+ * an enumerable constructor or a column no surviving row constrains.
  */
-function fieldPatterns(info: PatternInfo, slot: number): PatternInfo[] {
-  if (info.kind === "wildcard" || info.kind === "bind") return [{ kind: "wildcard" }];
-  if (info.kind === "at") return fieldPatterns(info.inner, slot);
-  if (info.kind === "or") return info.alts.flatMap((alt) => fieldPatterns(alt, slot));
-  if (info.kind === "struct") return [info.fields[slot] ?? { kind: "wildcard" }];
-  if (info.kind === "slice") {
-    if (info.fix === undefined) return [];
-    if (info.rest === undefined && info.prefix.length !== info.fix.n) return [];
-    return [info.prefix[slot] ?? { kind: "wildcard" }];
+function witnessText(entry: WitnessEntry): string {
+  switch (entry.kind) {
+    case "wildcard":
+      return "_";
+    case "bool":
+      return entry.value ? "true" : "false";
+    case "variant": {
+      const variant = entry.def.variants[entry.variantIndex]!;
+      if (variant.payloads.length === 0) return variant.name;
+      return `${variant.name}(${entry.payloads.map(witnessText).join(", ")})`;
+    }
+    case "product": {
+      const texts = entry.fields.map(witnessText);
+      if (entry.def.fixArray !== undefined) return `[${texts.join(", ")}]`;
+      if (entry.def.isTuple === true) return `(${texts.join(", ")})`;
+      return `${entry.def.name} { ${entry.def.fields
+        .map((field, slot) => `${field.name}: ${texts[slot]}`)
+        .join(", ")} }`;
+    }
   }
-  return [];
 }
 
 /**

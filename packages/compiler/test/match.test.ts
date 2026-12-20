@@ -2521,7 +2521,7 @@ describe("match: statement match with diverging arms in a non-i32 fn", () => {
   });
 });
 
-describe("match: joint (column-wise) exhaustiveness", () => {
+describe("match: joint exhaustiveness over the pattern matrix", () => {
   // Nested constructor patterns cover a variant jointly: two arms of
   // `Outer.W` with complementary `Inner` payloads cover W's payload column
   // exactly like `Outer.W(_)` would, and struct patterns cover their field
@@ -2616,5 +2616,158 @@ describe("match: joint (column-wise) exhaustiveness", () => {
     const hit = result.diagnostics.find((d) => d.message.includes("match is not exhaustive"));
     assert.ok(hit !== undefined, "a guard cannot complete the coverage");
     assert.match(hit.message, /guarded arms do not count toward exhaustiveness/);
+  });
+
+  // The joint check must never accept a set of arms whose columns are each
+  // jointly covered while no single value is: the per-column shortcut used
+  // to read the two bool columns independently and accept the pair below,
+  // though `P { a: true, b: true }` matches neither arm. The matrix form
+  // specializes per constructor WITH the rest of each row, so the columns
+  // stay correlated, and the refusal names the uncovered shape.
+  it("refuses the struct bool pair whose columns are jointly covered but no value is", () => {
+    const result = check(`
+      struct P { a: bool, b: bool }
+      fn main() -> i32 {
+        let p = P { a: true, b: false };
+        match p {
+          P { a: true, b: false } => 1,
+          P { a: false, b: true } => 2,
+        }
+      }
+    `);
+    assert.equal(result.ok, false, JSON.stringify(result.diagnostics));
+    const hit = result.diagnostics.find((d) => d.message.includes("not exhaustive"));
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+    assert.equal(hit.code, "E0204");
+    assert.match(hit.message, /match on P is not exhaustive/);
+    assert.match(hit.message, /no arm covers P \{ a: true, b: true \}/);
+  });
+
+  it("refuses an int-literal struct column pair, neither arm total", () => {
+    const result = check(`
+      struct S { n: i32, f: bool }
+      fn main() -> i32 {
+        let s = S { n: 1, f: true };
+        match s {
+          S { n: 1, f: true } => 1,
+          S { n: 2, f: false } => 2,
+        }
+      }
+    `);
+    assert.equal(result.ok, false, JSON.stringify(result.diagnostics));
+    const hit = result.diagnostics.find((d) => d.message.includes("not exhaustive"));
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+    // The uncovered vector rides an open (i32) column, so the witness is
+    // dropped and the message keeps its standard shape — an int column has
+    // no enumerable constructors to name a value with.
+    assert.match(hit.message, /match on S is not exhaustive; add a total struct pattern/);
+  });
+
+  it("refuses a struct bool pair inside an enum payload, missing the variant", () => {
+    const result = check(`
+      struct P { a: bool, b: bool }
+      enum Outer { W(P), Z }
+      fn main() -> i32 {
+        let o = Outer.Z;
+        match o {
+          Outer.W(P { a: true, b: false }) => 1,
+          Outer.W(P { a: false, b: true }) => 2,
+          Outer.Z => 3,
+        }
+      }
+    `);
+    assert.equal(result.ok, false, JSON.stringify(result.diagnostics));
+    const hit = result.diagnostics.find((d) => d.message.includes("match is not exhaustive"));
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+    assert.match(hit.message, /missing variant\(s\) 'W'/);
+  });
+
+  it("refuses a multi-payload variant whose payload columns are jointly covered", () => {
+    const result = check(`
+      enum E { W(bool, bool), Z }
+      fn main() -> i32 {
+        let e = E.Z;
+        match e {
+          E.W(true, false) => 1,
+          E.W(false, true) => 2,
+          E.Z => 3,
+        }
+      }
+    `);
+    assert.equal(result.ok, false, JSON.stringify(result.diagnostics));
+    const hit = result.diagnostics.find((d) => d.message.includes("match is not exhaustive"));
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+    assert.match(hit.message, /missing variant\(s\) 'W'/);
+  });
+
+  // The sound side of the same law: the matrix form keeps every match the
+  // per-column form PROVED — a total arm anywhere, and rows whose columns
+  // are covered by one and the same arm.
+  it("keeps the per-column-consistent bool rows exhaustive, running each arm", async () => {
+    const source = `
+      struct P { a: bool, b: bool }
+      fn pick(p: P) -> i32 {
+        match p {
+          P { a: true, b: _ } => 10,
+          P { a: false, b: _ } => 20,
+        }
+      }
+      fn main() -> i32 { pick(P { a: true, b: false }) + pick(P { a: false, b: true }) }
+    `;
+    const { value, liveObjects } = await runMain(source);
+    assert.equal(value, 30);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("keeps a literal beside a total row exhaustive over a struct", async () => {
+    const source = `
+      struct Q { n: i32, m: i32 }
+      fn pick(q: Q) -> i32 {
+        match q {
+          Q { n: 1, m: _ } => q.n,
+          Q { n: _, m: _ } => q.m,
+        }
+      }
+      fn main() -> i32 { pick(Q { n: 3, m: 4 }) }
+    `;
+    const { value, liveObjects } = await runMain(source);
+    assert.equal(value, 4);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("keeps a total or-alternative inside a struct field exhaustive", async () => {
+    const source = `
+      struct P { a: bool, b: bool }
+      fn pick(p: P) -> i32 {
+        match p {
+          P { a: true | false, b: false } => 1,
+          P { a: _, b: _ } => 2,
+        }
+      }
+      fn main() -> i32 { pick(P { a: false, b: true }) }
+    `;
+    const { value, liveObjects } = await runMain(source);
+    assert.equal(value, 2);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("keeps the struct bool pair's sound twin exhaustive, running each arm", async () => {
+    const source = `
+      struct P { a: bool, b: bool }
+      fn pick(p: P) -> i32 {
+        match p {
+          P { a: true, b: false } => 1,
+          P { a: false, b: true } => 2,
+          P { a: true, b: true } => 3,
+          P { a: false, b: false } => 4,
+        }
+      }
+      fn main() -> i32 {
+        pick(P { a: true, b: true }) + pick(P { a: false, b: false })
+      }
+    `;
+    const { value, liveObjects } = await runMain(source);
+    assert.equal(value, 7);
+    assert.equal(liveObjects, 0);
   });
 });

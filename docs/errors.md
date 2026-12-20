@@ -588,26 +588,26 @@ main.rho:1:40: error[E0203]: cannot use 'x': it is not assigned yet — a 'let x
 
 match scrutinee/guard/arm errors, non-exhaustive matches, unreachable or malformed patterns, destructuring
 
-**Cause.** a `match` breaks the pattern law — no arm covers a scrutinee variant (the match is not exhaustive), an arm can never fire, a pattern misfits its scrutinee's shape, or a destructuring targets a non-tuple
+**Cause.** a `match` breaks the pattern law — no arm covers a scrutinee variant (the match is not exhaustive), the arms' columns are each jointly covered while no value is (every arm covers part of the cross product, no arm covers the value the message names), an arm can never fire, a pattern misfits its scrutinee's shape, or a destructuring targets a non-tuple
 
 **Fix.** add arms for the missing variants the message names (or a catch-all `_ =>`), and make each pattern's shape and bindings match the scrutinee
 
 **Example message.**
 
 ```text
-match is not exhaustive: missing variant(s) 'None'; add arms for them, or a catch-all '_ =>'
+match on P is not exhaustive: no arm covers P { a: true, b: true }; add a total struct pattern or a catch-all '_ =>'
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-enum E { A, B }
-fn f(e: E) -> i32 { match e { A => 1 } }
+struct P { a: bool, b: bool }
+fn f(p: P) -> i32 { match p { P { a: true, b: false } => 1, P { a: false, b: true } => 2 } }
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:2:21: error[E0204]: match is not exhaustive: missing variant(s) 'B'; add arms for them, or a catch-all '_ =>'
+main.rho:2:21: error[E0204]: match on P is not exhaustive: no arm covers P { a: true, b: true }; add a total struct pattern or a catch-all '_ =>'
 ```
 
 <a id="E0205"></a>
