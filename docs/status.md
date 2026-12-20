@@ -1062,6 +1062,12 @@ registry disagree, so the page cannot drift from the probes.
 - `alias/two-same-stem-run`
 - `alias/collision-reject`
 
+## debug
+
+- `debug/step-hook-presence`
+- `debug/step-noop-run`
+- `debug/step-absent-plain-debug`
+
 ## fixarr
 
 - `fixarr/repeat-literal`

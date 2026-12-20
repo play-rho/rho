@@ -149,6 +149,24 @@ function instrCount(list: IrInstr[]): number {
   return n;
 }
 
+/** Whether the body carries any `debugStep`-stamped call — the instrumented
+ * build's step-hook sites. A stamped call inlined into a caller would
+ * execute under the CALLER's name and emit the caller's frame id, so the
+ * stop would misattribute the statement and a breakpoint armed on the
+ * callee's site (the pair the `rho_debug` section spells) would never hit.
+ * The instrumented build therefore keeps every stamped callee a call: the
+ * sites stay in the frame the section spells. */
+function carriesStepSites(list: IrInstr[]): boolean {
+  const stack: IrInstr[][] = [list];
+  while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      if (instr.k === "call" && instr.debugStep !== undefined) return true;
+      stack.push(...kids(instr));
+    }
+  }
+  return false;
+}
+
 interface CalleeShape {
   /** Total `return` instructions anywhere in the body. */
   returns: number;
@@ -548,6 +566,14 @@ interface RewriteCtx {
   budget: { remaining: number };
   /** Sites applied during this iteration. */
   sites: { count: number };
+  /**
+   * The functions whose body carries `debugStep` stamps (the instrumented
+   * build's step-hook sites), computed ONCE at pass entry: inlining never
+   * adds stamps — a stamped callee is refused, so no stamped body is ever
+   * copied — and no pass between the lowering and here introduces one, so
+   * the set is exact for the whole fixpoint.
+   */
+  stepStamped: Set<string>;
 }
 
 /**
@@ -789,6 +815,11 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     // see IrFunc.noInline).
     if (fn.noInline === true) continue;
     if (cyclic.has(fn.name) || instrCount(fn.body) > INLINE_BODY_BUDGET) continue;
+    // The instrumented build's step sites stay in their own frames (the
+    // misattribution law on carriesStepSites); an unstamped body — every
+    // plain debug and release build — is unaffected, and the walk is the
+    // pass-entry set lookup, never a per-iteration body scan.
+    if (ctx.stepStamped.has(fn.name)) continue;
     const shape = analyzeCalleeShape(fn.body);
     if (shape.strayControl) continue;
     if (fn.wasmRet !== "none") {
@@ -848,6 +879,7 @@ export function inlineFunctions(module: IrModule): InlineResult {
     currentSizes,
     budget: { remaining: GLOBAL_INSTR_BUDGET },
     sites: { count: 0 },
+    stepStamped: new Set(module.funcs.filter((fn) => carriesStepSites(fn.body)).map((fn) => fn.name)),
   };
   let iterations = 0;
   while (iterations < MAX_ITERATIONS) {

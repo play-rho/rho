@@ -1,7 +1,7 @@
 {
   "name": "@play-rho/lsp",
   "version": "0.1.0",
-  "description": "The rho language server (rho-lsp): diagnostics, hover, completions, go to definition, references, rename and formatting over JSON-RPC stdio, plus the Node-free analysis the browser playground shares.",
+  "description": "The rho language server (rho-lsp): diagnostics, hover, completions, go to definition, references, rename and formatting over JSON-RPC stdio, the rho-dap Debug Adapter Protocol adapter, plus the Node-free analysis and debug sections the browser playground shares.",
   "keywords": [
     "rho",
     "lsp",
@@ -33,10 +33,23 @@
     "./analysis": {
       "types": "./dist/src/analysis.d.ts",
       "import": "./dist/src/analysis.js"
+    },
+    "./debug": {
+      "types": "./dist/src/debug/section.d.ts",
+      "import": "./dist/src/debug/section.js"
+    },
+    "./debug-session": {
+      "types": "./dist/src/debug/session.d.ts",
+      "import": "./dist/src/debug/session.js"
+    },
+    "./debug-dap": {
+      "types": "./dist/src/debug/dap.d.ts",
+      "import": "./dist/src/debug/dap.js"
     }
   },
   "bin": {
-    "rho-lsp": "./dist/src/server.js"
+    "rho-lsp": "./dist/src/server.js",
+    "rho-dap": "./dist/src/debug/main.js"
   },
   "files": [
     "dist/src",

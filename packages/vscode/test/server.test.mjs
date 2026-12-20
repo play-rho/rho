@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 
 const HERE = fileURLToPath(new URL("../", import.meta.url));
 const SERVER = join(HERE, "..", "lsp", "dist", "src", "server.js");
+const DAP = join(HERE, "..", "lsp", "dist", "src", "debug", "main.js");
 const require = createRequire(import.meta.url);
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -203,6 +204,53 @@ describe("server command resolution", () => {
 });
 
 // ---------------------------------------------------------------------------
+// resolveDapCommand — the debug adapter's executable (the rho.rhoDapCommand
+// adapter-executable command answers it), the same two layouts as the
+// language server's.
+// ---------------------------------------------------------------------------
+
+describe("dap command resolution", () => {
+  const { resolveDapCommand } = require("../dist/serverCommand.js");
+
+  it("runs the sibling rho-dap build with the host's Node in a workspace checkout", () => {
+    assert.ok(existsSync(DAP), "the sibling rho-dap build is missing");
+    const launch = resolveDapCommand(HERE, "rho-dap", []);
+    assert.equal(launch.command, process.execPath);
+    assert.deepEqual(launch.args, [DAP]);
+    assert.equal(launch.runWithNode, true, "Electron needs ELECTRON_RUN_AS_NODE to run a script");
+  });
+
+  it("falls back to the configured command when there is no sibling lsp build", () => {
+    const fakeExtensionDir = mkdtempSync(join(tmpdir(), "rho-vscode-resolver-"));
+    try {
+      const launch = resolveDapCommand(fakeExtensionDir, "rho-dap", []);
+      assert.equal(launch.command, "rho-dap", "a global rho-dap on PATH should be used verbatim");
+      assert.deepEqual(launch.args, []);
+      assert.equal(launch.runWithNode, false, "a PATH command must not carry the Electron env");
+    } finally {
+      rmSync(fakeExtensionDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a custom rho.dap.path and its arguments even when a sibling exists", () => {
+    const launch = resolveDapCommand(HERE, "/opt/tools/rho-dap", ["--flag"]);
+    assert.equal(launch.command, "/opt/tools/rho-dap");
+    assert.deepEqual(launch.args, ["--flag"]);
+    assert.equal(launch.runWithNode, false);
+  });
+
+  it("only treats the default command name as sibling-eligible", () => {
+    const fakeExtensionDir = mkdtempSync(join(tmpdir(), "rho-vscode-resolver-"));
+    try {
+      const launch = resolveDapCommand(fakeExtensionDir, "rho-dap.cmd", []);
+      assert.equal(launch.command, "rho-dap.cmd");
+    } finally {
+      rmSync(fakeExtensionDir, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Real stdio handshake with the spawned language server
 // ---------------------------------------------------------------------------
 
@@ -337,6 +385,119 @@ describe("rho-lsp stdio handshake", () => {
       assert.ok(result !== null && JSON.stringify(result.contents).includes("fn main"));
     } finally {
       server.child.kill();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Real stdio debug session with the spawned rho-dap adapter: the launch
+// shape the extension's debuggers contribution advertises, driven the way
+// VS Code's client drives it — Content-Length framed DAP over stdio, the
+// debuggee in its worker. The full wire law (breakpoints, the three step
+// flavors, locals, evaluate) is the lsp suite's client-stub test's job;
+// this file pins the PROCESS: the adapter spawns, resolves the launch by
+// program path, stops at a breakpoint, and disconnects cleanly.
+// ---------------------------------------------------------------------------
+
+const DAP_PROGRAM = `fn main() -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < 3 {
+    total += i * 10;
+    i += 1;
+  }
+  total
+}`;
+
+describe("rho-dap stdio debug session", () => {
+  it("launches by program path, stops at a breakpoint, and disconnects cleanly", async () => {
+    assert.ok(existsSync(DAP), "the debug adapter is not built: run `pnpm build` first");
+    const dir = mkdtempSync(join(tmpdir(), "rho-vscode-dap-"));
+    const program = join(dir, "app.rho");
+    writeFileSync(program, DAP_PROGRAM);
+    const child = spawn(process.execPath, [DAP], { stdio: ["pipe", "pipe", "pipe"] });
+    const exit = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
+    const reader = new LspReader(child.stdout);
+    let nextSeq = 1;
+    let childError = "";
+    child.stderr.on("data", (chunk) => {
+      childError += chunk.toString("utf8");
+    });
+
+    const send = (message) => {
+      const body = Buffer.from(JSON.stringify(message), "utf8");
+      child.stdin.write(
+        Buffer.concat([Buffer.from(`Content-Length: ${body.byteLength}\r\n\r\n`, "ascii"), body]),
+      );
+    };
+    const request = (command, args) => {
+      const request = { seq: nextSeq++, type: "request", command, arguments: args };
+      send(request);
+      return (async () => {
+        for (;;) {
+          const message = await reader.read(`the '${command}' response`);
+          if (message === null) throw new Error("rho-dap closed its output before responding");
+          if (message.type === "response" && message.request_seq === request.seq) {
+            if (!message.success) throw new Error(`rho-dap refused '${command}': ${message.message}`);
+            return message.body ?? {};
+          }
+          // An event or another response: drop it and keep reading.
+        }
+      })();
+    };
+    const event = (name, timeoutMs = 20000) => {
+      const deadline = Date.now() + timeoutMs;
+      return (async () => {
+        while (Date.now() < deadline) {
+          const message = await reader.read(`the '${name}' event`, Math.max(deadline - Date.now(), 1));
+          if (message === null) throw new Error(`rho-dap closed its output before '${name}' arrived`);
+          if (message.type === "event" && message.event === name) return message;
+        }
+        throw new Error(`timed out waiting for the '${name}' event from rho-dap`);
+      })();
+    };
+
+    try {
+      const init = await request("initialize", { adapterID: "rho" });
+      assert.equal(init.supportsConfigurationDoneRequest, true);
+      await event("initialized");
+
+      const launched = await request("launch", { program, stopOnEntry: false });
+      assert.ok(launched !== undefined);
+
+      // The loop body's add: line 5, `total += i * 10;`.
+      const bps = await request("setBreakpoints", {
+        source: { path: program },
+        lines: [5],
+        breakpoints: [{ line: 5 }],
+      });
+      assert.equal(bps.breakpoints.length, 1);
+      assert.equal(bps.breakpoints[0].verified, true);
+      assert.equal(bps.breakpoints[0].line, 5);
+
+      await request("configurationDone", {});
+      const stopped = await event("stopped");
+      assert.equal(stopped.body.reason, "breakpoint");
+
+      // The stack frame names main at the breakpoint's own line — the stop
+      // the locals panel and the editor gutter both read.
+      const stack = await request("stackTrace", { threadId: 1 });
+      assert.equal(stack.totalFrames, 1);
+      assert.equal(stack.stackFrames[0].name, "main");
+      assert.equal(stack.stackFrames[0].line, 5);
+
+      await request("disconnect", {});
+      // The adapter serves until its stdin closes — VS Code closes the pipe
+      // when the session ends — so the test ends the stream the same way.
+      child.stdin.end();
+      const code = await Promise.race([
+        exit,
+        delay(20000).then(() => "timeout"),
+      ]);
+      assert.equal(code, 0, `rho-dap should exit cleanly on disconnect${childError ? `; stderr: ${childError}` : ""}`);
+    } finally {
+      child.kill();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

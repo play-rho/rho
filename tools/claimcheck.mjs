@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, readRhoAbi, readTraceStack, rhoClockGroupFor } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, readRhoAbi, readTraceStack, rhoClockGroupFor, run } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { P, stdImportSrc } from "./claim-registry.mjs";
@@ -10,6 +10,36 @@ const claimDir = fileURLToPath(new URL(".", import.meta.url));
 function typeEq(a, b) {
   if (typeof a === "bigint" || typeof b === "bigint") return BigInt(a) === BigInt(b);
   return a === b;
+}
+
+/** Whether the module bytes carry a custom section named `rho_debug` — the
+ * instrumented build's step-hook map (`build.debug "full"`). The DEBUG-RUN
+ * pass reads presence only; the layout decode lives in the DAP adapter. */
+function debugSectionBytes(wasm) {
+  const dv = new DataView(wasm.buffer, wasm.byteOffset, wasm.byteLength);
+  const readU32 = () => {
+    let r = 0;
+    let s = 0;
+    for (;;) {
+      const b = dv.getUint8(i++);
+      r |= (b & 0x7f) << s;
+      s += 7;
+      if (!(b & 0x80)) return r;
+    }
+  };
+  let i = 8; // past the magic and version
+  while (i < wasm.length) {
+    const id = dv.getUint8(i++);
+    const size = readU32();
+    const end = i + size;
+    if (id === 0) {
+      const nameLen = readU32();
+      const name = new TextDecoder().decode(wasm.subarray(i, i + nameLen));
+      if (name === "rho_debug") return wasm.subarray(i + nameLen, end);
+    }
+    i = end;
+  }
+  return undefined;
 }
 
 /** The rich-boundary helper set over one instance's exports: the protocol
@@ -1386,6 +1416,94 @@ for (const [name, src, wantOut, wantRet] of P) {
     } else {
       red++; reds.push(name);
       console.log("RED " + name + " — " + why.join("; "));
+    }
+    continue;
+  }
+  // DEBUG-RUN: the instrumented build's step hook (`build: { debug: "full" }`,
+  // todo 42's phases 2-3) and its absence on the plain builds. The probe
+  // compiles with its own build options (a debug spelling, "full" by
+  // default), and the pass pins, through the real pipeline:
+  //   - `expectHook`        — whether the module's import section names
+  //     `rho_debug.step`; `expectSection` — whether the `rho_debug` custom
+  //     section rides (true under "full", false under true);
+  //   - `stepEvents`        — the exact (frame, stmt) event sequence an
+  //     observer sees, run through `run()` (the binding law: the import
+  //     binds whenever the module carries step sites);
+  //   - otherwise           — the no-op law: `run()` with NO observer runs
+  //     the instrumented module to completion like any other.
+  // Every flavor checks main()'s return (`want`), the stdout (`out`) and the
+  // leak law on the run's own instance, the same checks the default pass
+  // carries. Anything beyond the debug builds belongs to the default or
+  // TRAP-KIND passes.
+  if (wantOut === "DEBUG-RUN") {
+    const debugBuild = wantRet.build ?? { debug: "full" };
+    if (debugBuild.debug !== "full" && debugBuild.debug !== true) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — DEBUG-RUN exists for the debug builds (true and \"full\")");
+      continue;
+    }
+    const dc = compile(src, { ...(wantRet.path !== undefined ? { path: wantRet.path } : {}), build: debugBuild });
+    if (!dc.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (dc.diagnostics[0] ? dc.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    const why = [];
+    const events = [];
+    const hookPairs = WebAssembly.Module.imports(new WebAssembly.Module(dc.wasm))
+      .filter((imp) => imp.kind === "function" && imp.module === "rho_debug")
+      .map((imp) => imp.module + "." + imp.name);
+    if (wantRet.expectHook === true && !hookPairs.includes("rho_debug.step")) {
+      why.push("the import section does not name rho_debug.step (" + hookPairs.join(", ") + ")");
+    }
+    if (wantRet.expectSection !== undefined) {
+      const hasSection = debugSectionBytes(dc.wasm) !== undefined;
+      if (hasSection !== wantRet.expectSection) {
+        why.push("the rho_debug section " + (hasSection ? "rides" : "does not ride") + " the module, want " + wantRet.expectSection);
+      }
+    }
+    if (why.length === 0) {
+      try {
+        const ran = await run(src, {
+          ...(wantRet.path !== undefined ? { path: wantRet.path } : {}),
+          build: debugBuild,
+          ...(wantRet.stepEvents !== undefined
+            ? { debug: { step: (ev) => events.push([ev.frame, ev.stmt]) } }
+            : {}),
+        });
+        if (!ran.ok) {
+          why.push("the run failed: " + (ran.error ?? "exit " + ran.exit));
+        } else {
+          if (wantRet.want !== undefined && ran.value !== wantRet.want) {
+            why.push("main()=" + ran.value + ", want " + wantRet.want);
+          }
+          if ((ran.stdout ?? "") !== (wantRet.out ?? "")) {
+            why.push("stdout=" + JSON.stringify(ran.stdout) + ", want " + JSON.stringify(wantRet.out ?? ""));
+          }
+          const live = ran.instance !== undefined && typeof ran.instance.exports.__rho_live_objects === "function"
+            ? ran.instance.exports.__rho_live_objects()
+            : -1;
+          if (live !== 0) why.push("leaked " + live + " objects");
+          if (wantRet.stepEvents !== undefined && JSON.stringify(events) !== JSON.stringify(wantRet.stepEvents)) {
+            why.push("events=" + JSON.stringify(events) + ", want " + JSON.stringify(wantRet.stepEvents));
+          }
+        }
+      } catch (err) {
+        why.push("run threw: " + (err && err.message ? err.message.split("\n")[0] : String(err).slice(0, 90)));
+      }
+    }
+    if (why.length > 0) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + why.join("; "));
+    } else {
+      green++;
+      console.log("OK  " + name + " — " +
+        (wantRet.stepEvents !== undefined
+          ? events.length + " step events"
+          : wantRet.expectHook === true
+            ? "hook import present"
+            : "no-op run") +
+        (wantRet.expectSection !== undefined ? ", rho_debug section " + (wantRet.expectSection ? "present" : "absent") : ""));
     }
     continue;
   }

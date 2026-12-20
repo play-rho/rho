@@ -155,6 +155,15 @@ export interface HostImports {
 export const RHO_CLOCK_NAMESPACE = "rho_clock";
 
 /**
+ * The debugger step hook's import namespace: the instrumented build
+ * (`debug = "full"`) binds exactly one function here — `step(frame, stmt)`,
+ * the statement-boundary call the lowering inserts — and `rho run` treats
+ * the namespace as its own (bound as a no-op unless a debugger drives it),
+ * the same law the clock's namespace keeps.
+ */
+export const RHO_DEBUG_NAMESPACE = "rho_debug";
+
+/**
  * The default host clock's function table — the pair std/clock wraps:
  *
  * - `monotonicMs() -> f64` — `performance.now()`: milliseconds on a

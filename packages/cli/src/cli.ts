@@ -42,6 +42,7 @@ import {
   RHO_ABI_VERSION,
   RHO_CANVAS_NAMESPACE,
   RHO_CLOCK_NAMESPACE,
+  RHO_DEBUG_NAMESPACE,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
   rhoClockImports,
@@ -159,7 +160,7 @@ const HELP_DOC =
   "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, pub constants with their types, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented. The run closes with one coverage metric on stderr — how many of the module's pub fns carry a fenced rho example in their own doc run, `doc: 12/30 pub fns with an example (40%)` — a report, never a diagnostic ('rho lint' is where the diagnostics live).";
 /** The build-options paragraph. */
 const HELP_BUILD_OPTIONS =
-  "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --stack-budget N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, alloc-log; the bare simd key is a deprecated alias for features), which shapes the module\'s linear memory, how out of memory reports, and the stack-budget check in bytes (default 524288; 0 disables it). debug = true implies alloc-log. An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
+  "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --stack-budget N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, alloc-log; the bare simd key is a deprecated alias for features), which shapes the module\'s linear memory, how out of memory reports, and the stack-budget check in bytes (default 524288; 0 disables it). debug = true implies alloc-log; debug = \"full\" is the instrumented build — the debugger\'s step hook (a rho_debug.step call at every statement boundary, the locals spilled to a frame shadow block, the rho_debug section) on top of every debug = true instrument — which the DAP adapter (rho-dap) drives; it also implies alloc-log, and --wasmtime refuses it (the hook needs the in-process engine). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
 /** The leak report paragraph. */
 const HELP_LEAK_REPORT =
   "--leak-report (rho run): after main() returns with heap objects still live, print the leak histogram to stderr — one line per leaked type, `2 × Node (allocated at main.rho:6, main.rho:7)` — from the allocation log the module kept: every heap allocation records its type tag and source line, the disposal walk removes them, and the report buckets what is left. A row whose type carries an `impl Drop` hook is marked `[Drop]` — the hook never ran for those objects, the cycle shape that keeps every count above zero. A run that ends clean prints nothing. The log rides the build: `[build] alloc-log = true` (or debug = true, which implies it) builds it in, and --leak-report turns it on for the runs it compiles itself; a prebuilt module without the log reports the live count and names the flags. Types resolve by name for the modules this run compiled; a prebuilt module's entries name their builtin kinds or bare type tags. --wasmtime cannot read the log, so the pair refuses.";
@@ -1016,7 +1017,7 @@ function resolveBuildOptions(
     process.exit(1);
   }
   const rawStackBudget = overrides.stackBudget ?? base.stackBudget;
-  const allocLog = base.debug === true || base.allocLog === true;
+  const allocLog = base.debug === true || base.debug === "full" || base.allocLog === true;
   return {
     oom: overrides.oomHook === true ? "hook" : base.oom,
     ...(initialPages !== undefined ? { initialPages } : {}),
@@ -1353,10 +1354,12 @@ function refuseWasmtimeOomHook(): never {
  * A clean exit-1 refusal for `--wasmtime` with a module that reads a
  * built-in host group: the module's import section names `rho_clock`
  * functions (the pair std/clock wraps, or a sibling extern a program
- * declared in the same namespace) or `rho_canvas` functions (the surface
- * std/canvas wraps), and wasmtime is a plain WASI engine that links no
- * host functions. The refused pairs are named, and so is the way out — the
- * in-process engine carries the built-in groups by default.
+ * declared in the same namespace), `rho_canvas` functions (the surface
+ * std/canvas wraps), or the `rho_debug.step` hook (the instrumented
+ * `debug = "full"` build's debugger leg), and wasmtime is a plain WASI
+ * engine that links no host functions. The refused pairs are named, and so
+ * is the way out — the in-process engine carries the built-in groups by
+ * default.
  */
 function refuseWasmtimeClock(label: string, wasm: Uint8Array<ArrayBuffer>): void {
   let mod: WebAssembly.Module;
@@ -1369,13 +1372,17 @@ function refuseWasmtimeClock(label: string, wasm: Uint8Array<ArrayBuffer>): void
     .filter(
       (imp) =>
         imp.kind === "function" &&
-        (imp.module === RHO_CLOCK_NAMESPACE || imp.module === RHO_CANVAS_NAMESPACE),
+        (imp.module === RHO_CLOCK_NAMESPACE ||
+          imp.module === RHO_CANVAS_NAMESPACE ||
+          imp.module === RHO_DEBUG_NAMESPACE),
     )
     .map((imp) => `${imp.module}.${imp.name}`);
   if (wanted.length === 0) return;
   const clockWanted = wanted.some((name) => name.startsWith(`${RHO_CLOCK_NAMESPACE}.`));
+  const stepWanted = wanted.some((name) => name.startsWith(`${RHO_DEBUG_NAMESPACE}.`));
+  const what = clockWanted ? "clock" : stepWanted ? "step hook" : "canvas";
   console.error(
-    `error: module '${label}' imports the host ${clockWanted ? "clock" : "canvas"} (${wanted.join(", ")}) — wasmtime runs plain WASI commands and cannot link host functions; drop --wasmtime to run with the built-in ${clockWanted ? "clock" : "canvas"}`,
+    `error: module '${label}' imports the host ${what} (${wanted.join(", ")}) — wasmtime runs plain WASI commands and cannot link host functions; drop --wasmtime to run with the built-in ${what === "step hook" ? "engine (the hook binds as a no-op unless a debugger drives it)" : what}`,
   );
   process.exit(1);
 }
@@ -1994,6 +2001,21 @@ function resultErrWhat(instance: WebAssembly.Instance, trap: TrapRecord): string
 }
 
 /**
+ * Whether the module's import section names a `rho_debug` function — the
+ * instrumented build's step hook (or a program's own extern in the
+ * reserved namespace). The built-in no-op binding keys off this.
+ */
+function importsStepHook(wasm: Uint8Array<ArrayBuffer>): boolean {
+  try {
+    return WebAssembly.Module.imports(new WebAssembly.Module(wasm)).some(
+      (imp) => imp.kind === "function" && imp.module === RHO_DEBUG_NAMESPACE,
+    );
+  } catch {
+    return false; // let the engine report an unreadable module
+  }
+}
+
+/**
  * Instantiate a compiled module with the compiler's text host and call its
  * `main()` in-process — the engine `rho test` runs on: whatever the module
  * writes is decoded UTF-8 handed to `write` (fd 1 counts as program stdout),
@@ -2020,13 +2042,17 @@ async function runMainText(
   // line.
   const clock = rhoClockGroupFor(wasm);
   const canvas = rhoCanvasGroupFor(wasm);
+  // The step hook binds as a no-op here too: a suite compiled with
+  // `debug = "full"` runs like any other, the debugger absent.
+  const stepImports = importsStepHook(wasm) ? { rho_debug: { step: () => {} } } : undefined;
   const host = {
     ...(oomHook ? { oomHook: true as const } : {}),
-    ...(clock !== undefined || canvas !== undefined
+    ...(clock !== undefined || canvas !== undefined || stepImports !== undefined
       ? {
           imports: {
             ...(clock ?? {}),
             ...(canvas?.imports ?? {}),
+            ...(stepImports ?? {}),
           },
         }
       : {}),
@@ -2087,6 +2113,15 @@ async function runMainBytes(
   const userProvidesCanvas = externs?.[RHO_CANVAS_NAMESPACE] !== undefined;
   const canvasAttach =
     canvasBinding !== undefined && !userProvidesCanvas ? canvasBinding.attach : undefined;
+  // The instrumented build's step hook binds as a no-op for a plain run —
+  // `rho run` executes an instrumented module at full speed unless a
+  // debugger drives it — under the same replace law (a caller's own
+  // rho_debug table wins).
+  const userProvidesStep = externs?.[RHO_DEBUG_NAMESPACE] !== undefined;
+  const stepGroup =
+    !userProvidesStep && importsStepHook(wasm)
+      ? { [RHO_DEBUG_NAMESPACE]: { step: () => {} } }
+      : undefined;
   const effectiveExterns =
     canvasAttach === undefined ? externs : { ...canvasBinding!.imports, ...externs };
   // The extern groups bind BEFORE instantiating, so a missing extern is
@@ -2113,6 +2148,7 @@ async function runMainBytes(
   let instance: WebAssembly.Instance;
   try {
     const bound = await WebAssembly.instantiate(wasm, {
+      ...stepGroup,
       ...externGroups?.groups,
       ...host.imports,
     });
@@ -2137,8 +2173,9 @@ async function runMainBytes(
  * instantiation in `externShortfall` and only reaches this as a fall-back) —
  * or undefined when `err` is something else. The names come from the
  * module's own import section, minus the namespaces the CLI's host supplies
- * (`wasi_snapshot_preview1`, and `rho` when the hook is bound), so the
- * message names exactly what an embedder's import object must carry.
+ * (`wasi_snapshot_preview1`; `rho` when the hook is bound; `rho_debug` when
+ * an instrumented module's step hook is), so the message names exactly what
+ * an embedder's import object must carry.
  */
 function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): string | undefined {
   const text = err instanceof Error ? err.message : String(err);
@@ -2149,7 +2186,7 @@ function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): stri
   } catch {
     return undefined;
   }
-  const provided = new Set(["wasi_snapshot_preview1", "rho"]);
+  const provided = new Set(["wasi_snapshot_preview1", "rho", RHO_DEBUG_NAMESPACE]);
   const needs = WebAssembly.Module.imports(mod)
     .filter((imp) => imp.kind === "function" && !provided.has(imp.module))
     .map((imp) => `${imp.module}.${imp.name}`);
@@ -2158,7 +2195,7 @@ function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): stri
 }
 
 /** The namespaces `rho run` itself provides; `--extern` cannot name them. */
-const HOST_PROVIDED_NAMESPACES = new Set(["wasi_snapshot_preview1", "rho"]);
+const HOST_PROVIDED_NAMESPACES = new Set(["wasi_snapshot_preview1", "rho", RHO_DEBUG_NAMESPACE]);
 
 /** One parsed `--extern` value: a wasm import namespace and a module path. */
 interface ExternSpec {
@@ -2173,8 +2210,9 @@ interface ExternSpec {
  * namespace before the first `=`; without one it is `env`, the conventional
  * namespace rho's extern declarations use. An empty namespace, an empty
  * path, a reserved host namespace (`wasi_snapshot_preview1` — the WASI
- * shims; `rho` — the oom hook; the built-in `rho_clock` clock is NOT
- * reserved: naming it replaces the default group), or the same namespace
+ * shims; `rho` — the oom hook; `rho_debug` — the instrumented build's step
+ * hook; the built-in `rho_clock` clock and `rho_canvas` canvas are NOT
+ * reserved: naming either replaces the default group), or the same namespace
  * named twice across the command's specs is a clean exit-1 error: the
  * mapping law stays one shim module per namespace.
  */
@@ -2308,7 +2346,8 @@ function externGroupsFor(
 /**
  * Why the module cannot instantiate yet, as one message: every
  * `namespace.name` function import the module declares that neither the
- * host's own namespaces (`wasi_snapshot_preview1`, `rho`), the built-in
+ * host's own namespaces (`wasi_snapshot_preview1`, `rho`, and the
+ * `rho_debug` step hook an instrumented module binds), the built-in
  * `rho_clock` clock, the built-in `rho_canvas` canvas, nor a loaded
  * `--extern` group provides. Undefined when everything wanted is at hand.
  * Without `--extern`, the message names the built-in groups as the only

@@ -1398,6 +1398,55 @@ simd = false</code></pre>
         </div>
       </section>
 
+      <section class="guide-stop" id="debugging">
+        <div>
+          <h2 data-i18n="guide.debugging.title">Debugging</h2>
+          <p data-i18n-html="guide.debugging.body">
+            A build with <code>debug = true</code> in the <code>[build]</code> section is the
+            checked build: <code>debug_assert</code> runs, integer overflow traps with the line
+            named, and a trap prints a rho backtrace under its own line — <code>at sum
+            (list.rho:5:5) ← main (list.rho:10:3)</code>, innermost first — from a shadow call
+            stack the frames keep in linear memory, so it reads the same under every engine.
+            Release builds carry none of it and stay byte-identical to the unchecked shape.
+          </p>
+          <p data-i18n-html="guide.debugging.body2">
+            <code>debug = "full"</code> is the instrumented build: everything the checked build
+            carries plus the debugger's leg — a <code>rho_debug.step</code> call at every
+            statement boundary, the visible locals spilled to a per-frame shadow block, and a
+            <code>rho_debug</code> section spelling the layout (frames, locals with their slots
+            and types, statement sites with their source spans). <code>rho run</code> executes
+            an instrumented module at full speed — the hook binds as a no-op unless a debugger
+            drives it — and it implies the allocation log; <code>--wasmtime</code> refuses it by
+            name, the hook needs the in-process engine.
+          </p>
+          <p data-i18n-html="guide.debugging.body3">
+            <code>rho-dap</code> (in <code>@play-rho/lsp</code>) is the Debug Adapter Protocol
+            adapter over that surface: breakpoints by source line (verified against the
+            statement sites), step in/over/out, a locals panel reading the spilled slots,
+            evaluate for the frame's visible locals, and the module's stdout streamed as
+            output. A stopped debuggee parks in a worker (<code>Atomics.wait</code>), so the
+            editor stays live while the module freezes. VS Code launches it with the shape
+            below — <code>rho-dap</code> on the PATH or the extension's bundled binary as
+            <code>debugServer</code>.
+          </p>
+        </div>
+        <div>
+          <pre class="code"><code>// .vscode/launch.json — the rho debug adapter
+{
+  "type": "rho",
+  "request": "launch",
+  "name": "Debug rho program",
+  "program": "${workspaceFolder}/app.rho",
+  "stopOnEntry": false
+}</code></pre>
+          <p class="muted" data-i18n-html="guide.debugging.readme">
+            The playground's own debugger panel (gutter breakpoints over the same protocol,
+            phase 4 of the debugging item) is the next leg; the CLI help
+            (<code>rho help build</code>) spells the <code>debug</code> key's three spellings.
+          </p>
+        </div>
+      </section>
+
       <section class="guide-stop" id="tooling">
         <div>
           <h2 data-i18n="tooling.title">Tooling built on the same compiler</h2>

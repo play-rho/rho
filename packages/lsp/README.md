@@ -72,6 +72,21 @@ the reverse importers, and `outgoingCalls` through the checker's call
 records), and `textDocument/implementation`: the impl blocks a trait name, a
 `dyn Trait` type position or a trait-typed binding answers with.
 
+## The debugger: rho-dap
+
+The package also ships `rho-dap` — the Debug Adapter Protocol adapter over
+the instrumented build (`debug = "full"` in rho.toml): breakpoints by source
+line (verified against the statement sites the `rho_debug` section spells),
+step in/over/out, the locals panel reading the frame shadow block, evaluate
+for the frame's visible locals, and the module's stdout streamed as output.
+The debuggee runs in a worker thread (the step hook parks in
+`Atomics.wait`); VS Code launches it through the
+[rho extension](https://github.com/play-rho/rho/tree/master/packages/vscode)
+(`"type": "rho"` launch) or any DAP client. The session core and the
+protocol layer are Node-free modules (`@play-rho/lsp/debug-session`,
+`@play-rho/lsp/debug-dap`, `@play-rho/lsp/debug` for the section decoder) —
+the seam the playground's debugger panel shares.
+
 ## Library use
 
 The server entry (`@play-rho/lsp`) speaks JSON-RPC over stdio; its runtime

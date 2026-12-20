@@ -8406,6 +8406,27 @@ fn main() -> i32 {
   ['trap/trace-reentry-fresh-debug', 'fn sum(list: Array[i32], i: i32) -> i32 {\n  if i >= list.len() {\n    2147483647\n  } else {\n    sum(list, i + 1) + list.get(i)\n  }\n}\nfn main() -> i32 {\n  let mut list: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 2 {\n    list.push(5);\n    k += 1;\n  }\n  sum(list, 0)\n}\n',
     "TRAP-KIND", { kind: 9, build: { debug: true }, reentry: true, traceCount: 2 }],
 
+  // ---- The instrumented build's step hook (`debug = "full"`, todo 42's
+  // phases 2-3): the import rides every instrumented module, the rho_debug
+  // section spells the layout, an observer sees exactly one event per
+  // statement boundary (about-to-execute: the while head fires once at
+  // loop entry, the two body sites once per iteration), and the no-op run
+  // completes like any other. DEBUG-RUN checks main()'s value, stdout AND
+  // the leak law on every probe below. ----
+  // Hook presence: the import section names rho_debug.step, the section
+  // rides, and the observer's event sequence is the statement walk.
+  ['debug/step-hook-presence', 'fn main() -> i32 {\n  let mut total = 0;\n  let mut i = 0;\n  while i < 3 {\n    total += i * 10;\n    i += 1;\n  }\n  total\n}\n',
+    "DEBUG-RUN", { build: { debug: "full" }, expectHook: true, expectSection: true, stepEvents: [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [0, 3], [0, 4], [0, 3], [0, 4]], want: 30 }],
+  // The no-op law: the same instrumented module through `run()` with NO
+  // observer runs to completion like any other — same value, clean leaks —
+  // with the hook import and the section on board.
+  ['debug/step-noop-run', 'fn main() -> i32 {\n  let mut total = 0;\n  let mut i = 0;\n  while i < 3 {\n    total += i * 10;\n    i += 1;\n  }\n  total\n}\n',
+    "DEBUG-RUN", { build: { debug: "full" }, expectHook: true, expectSection: true, want: 30 }],
+  // A plain debug build carries no hook: no rho_debug import, no section —
+  // the surface exists only under "full".
+  ['debug/step-absent-plain-debug', 'fn main() -> i32 {\n  let mut total = 0;\n  let mut i = 0;\n  while i < 3 {\n    total += i * 10;\n    i += 1;\n  }\n  total\n}\n',
+    "DEBUG-RUN", { build: { debug: true }, expectHook: false, expectSection: false, want: 30 }],
+
   // ---- Array.new(count, fill), the tabulate overload, Bytes.new(count, fill),
   // the [v; N] repeat literal: the fill family. The count is a LENGTH here
   // (a negative traps with the kind-9 located record); only the one-argument

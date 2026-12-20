@@ -200,11 +200,66 @@
         "command": "rho.showInstallHelp",
         "title": "Troubleshoot Toolchain",
         "category": "rho"
+      },
+      {
+        "command": "rho.rhoDapCommand",
+        "title": "Resolve Debug Adapter",
+        "category": "rho"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "rho",
+        "label": "rho",
+        "languages": ["rho"],
+        "adapterExecutableCommand": "rho.rhoDapCommand",
+        "configurationAttributes": {
+          "launch": {
+            "required": ["program"],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Path of the .rho program to debug; it compiles with the instrumented build (debug = \"full\") for the session."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false,
+                "description": "Pause at the program's first statement."
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "rho: Debug a program",
+            "description": "Debug a .rho program with rho-dap (the instrumented build).",
+            "body": {
+              "type": "rho",
+              "request": "launch",
+              "name": "Debug rho program",
+              "program": "^\"\\${workspaceFolder}/app.rho\"",
+              "stopOnEntry": false
+            }
+          }
+        ]
       }
     ],
     "configuration": {
       "title": "rho",
       "properties": {
+        "rho.dap.path": {
+          "type": "string",
+          "default": "rho-dap",
+          "description": "Path or command name for the rho-dap debug adapter executable (the bin @play-rho/lsp ships)."
+        },
+        "rho.dap.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Additional command-line arguments passed to rho-dap."
+        },
         "rho.lsp.enabled": {
           "type": "boolean",
           "default": true,

@@ -81,7 +81,29 @@ import {
  * against these pins the IEEE category (see FLOAT_CLASS_OPS in checker.ts). */
 const F32_MIN_NORMAL = 1.1754943508222875e-38;
 const F64_MIN_NORMAL = 2.2250738585072014e-308;
+
+/**
+ * The instrumented build's step hook: the IR name of the synthetic extern
+ * the lowering adds and the (module, field) wasm import pair it binds. The
+ * name uses the module-qualified extern spelling, so a source-level
+ * `extern "rho_debug" fn step` declaration would collide with it — the
+ * module reserves the `rho_debug` import namespace for the runtime (see
+ * lowerModule, which reuses an existing stub only when its signature is
+ * exactly `() -> ()`).
+ */
+const DEBUG_STEP_FUNC = "rho_debug.step";
+const DEBUG_STEP_MODULE = "rho_debug";
+const DEBUG_STEP_FIELD = "step";
+
+/** The wasm widths a step-site spill can carry in one 8-byte slot: the
+ * scalars plus the heap pointers (themselves i32). v128 and the "none"
+ * placeholder never spill. */
+function isStepSpillableWasm(w: WasmVal | "none"): w is WasmVal {
+  return w === "i32" || w === "i64" || w === "f32" || w === "f64";
+}
 import {
+  DebugFrameInfo,
+  DebugStepLocal,
   IrArgConv,
   IrBinOp,
   IrClosureCapture,
@@ -528,6 +550,28 @@ class Lowerer {
    */
   private readonly debugEnabled: boolean;
   /**
+   * The instrumented build's step-hook mode (`EmitOptions.debug ===
+   * "full"`, the debug section's phase): every statement boundary of every
+   * lowered body emits one zero-argument `rho_debug.step` extern call and
+   * records its site — the statement's span and the locals visible there —
+   * for the emitter's shadow-block spills and the module's `rho_debug`
+   * section. Implies `debugEnabled`. The hook rides the ORDINARY extern
+   * call machinery, so every IR pass between here and the emitter treats
+   * it like any other void extern call; a build without step sites (no
+   * statements anywhere) records no sites, no extern and no debug info at
+   * all, which keeps it byte-identical to the plain debug build.
+   */
+  private readonly debugFull: boolean;
+  /**
+   * The frame shadow blocks of the instrumented build, in creation order
+   * (a frame is minted lazily at its function's first step site). Module
+   * level: `lowerModule` turns the list into `IrModule.debugInfo`.
+   */
+  /** Module-private: `lowerModule` reads the collected frames. */
+  readonly stepFrames: DebugFrameInfo[] = [];
+  /** The shadow frame of the function currently being lowered. */
+  private curStepFrame: DebugFrameInfo | undefined;
+  /**
    * The root module's source text and display path, when the caller handed
    * them over: the Result-main Err diagnostic bakes `file:line:col` of the
    * producing site into its static suffix, spelled the way the compile
@@ -627,9 +671,15 @@ class Lowerer {
     check: CheckResult,
     debugEnabled = false,
     source?: { text?: string; path?: string },
+    /**
+     * The instrumented build's step-hook mode (`EmitOptions.debug ===
+     * "full"`). Implies `debugEnabled`.
+     */
+    debugFull = false,
   ) {
     this.check = check;
-    this.debugEnabled = debugEnabled;
+    this.debugEnabled = debugEnabled || debugFull;
+    this.debugFull = debugFull;
     this.sourceText = source?.text;
     this.displayPath = source?.path;
   }
@@ -813,6 +863,9 @@ class Lowerer {
     this.devirtFacts.clear();
     this.labelFlags.clear();
     this.closureProvenance.clear();
+    // The instrumented build's shadow frame is per function: minted lazily
+    // at this function's first step site, never carried across functions.
+    this.curStepFrame = undefined;
 
     // A `main` returning `Result[T, E]` lowers to the SCALAR entry point the
     // runtime expects: the wasm signature is `T`'s, and every return path goes
@@ -1312,6 +1365,7 @@ class Lowerer {
     this.scopes = [new Map()];
     this.tempCount = 0;
     this.loopStack = [];
+    this.curStepFrame = undefined;
     this.currentSig = {
       name: pending.name,
       nameSpan: { start: 0, end: 0 },
@@ -1593,6 +1647,7 @@ class Lowerer {
     let i = 0;
     for (; i < stmts.length; i++) {
       const stmt = stmts[i]!;
+      if (this.debugFull) this.emitStepSite(stmt);
       this.lowerStmt(stmt);
       const escapes = this.escapeFlagsOf(stmt, ownerLoop);
       if (escapes.length === 0) continue;
@@ -1607,6 +1662,101 @@ class Lowerer {
       return;
     }
     if (tail !== undefined) lowerTail(tail);
+  }
+
+  // ------------------------------------------------------------------
+  // Instrumented builds: the rho_debug.step hook sites
+  // ------------------------------------------------------------------
+
+  /**
+   * The instrumented build's statement-boundary hook (`debugFull`), called
+   * from `lowerStmtList` immediately before each user statement lowers.
+   * Mints the enclosing function's shadow frame lazily (a frame exists
+   * exactly while that function carries at least one site), snapshots the
+   * locals visible at the boundary (innermost scope first, shadowed names
+   * resolved to their innermost binding), records the site — the
+   * statement's span, the visible locals, the site's id — and emits one
+   * zero-argument call to the synthetic `rho_debug.step` extern stamped
+   * with the id. The emitter turns each stamped call into the frame's
+   * shadow-block spill (the site's visible locals, then the frame and
+   * statement ids into the block's header words) followed by the import
+   * call; the host import reads the block to render the stopped frame.
+   *
+   * The frame is keyed to the function being lowered: the synthesized
+   * thunk builders save and restore the surrounding function's lowering
+   * state but emit no statements, so they never mint frames of their own
+   * and the enclosing function's frame survives their save/restore.
+   */
+  private emitStepSite(stmt: Stmt): void {
+    let frame = this.curStepFrame;
+    if (frame === undefined) {
+      frame = {
+        id: this.stepFrames.length,
+        name: this.currentSig?.name ?? "$fn",
+        base: 0, // assigned once every frame's slot count is final (lowerModule)
+        locals: [],
+        steps: [],
+      };
+      this.curStepFrame = frame;
+      this.stepFrames.push(frame);
+    }
+    // The visible locals, innermost scope first; a shadowed name resolves
+    // to its innermost binding. A local keeps one 8-byte slot for the
+    // frame's whole lifetime (the union of its sites' lists), so every
+    // site's spill of the same binding reads and writes the same slot.
+    const seenNames = new Set<string>();
+    const locals: DebugStepLocal[] = [];
+    for (let s = this.scopes.length - 1; s >= 0; s--) {
+      for (const [name, entry] of this.scopes[s]!) {
+        if (seenNames.has(name)) continue;
+        if ("capture" in entry) continue; // a closure capture rides the env object, not this frame
+        if ("cell" in entry) {
+          // A boxed `let mut`: the value rides the cell's single field, so
+          // the spill loads that field out of the cell pointer. Only a
+          // scalar-cell value has a single slot to spill into.
+          const valueWasm = wasmOf(entry.valueType);
+          if (!isStepSpillableWasm(valueWasm) || isGroupType(entry.valueType)) continue;
+          seenNames.add(name);
+          locals.push(
+            this.stepSlotFor(frame, {
+              name,
+              local: entry.local,
+              wasm: valueWasm,
+              type: typeName(entry.valueType),
+              cellOffset: entry.cellDef.fields[0]?.offset ?? 0,
+            }),
+          );
+          continue;
+        }
+        const wasm = entry.wasm;
+        // Spillable: a scalar width or a heap pointer, but never a GROUP
+        // (whose "i32" is the placeholder — the value is several slots) and
+        // never a temporary.
+        if (entry.isTemp || !isStepSpillableWasm(wasm) || isGroupType(entry.type)) continue;
+        seenNames.add(name);
+        locals.push(
+          this.stepSlotFor(frame, {
+            name,
+            local: entry.index,
+            wasm,
+            type: typeName(entry.type),
+          }),
+        );
+      }
+    }
+    const stmtId = frame.steps.length;
+    frame.steps.push({ stmt: stmtId, start: stmt.span.start, end: stmt.span.end, locals });
+    this.emit({ k: "call", func: DEBUG_STEP_FUNC, args: [], debugStep: stmtId });
+  }
+
+  /** The frame-local slot entry for one spilled local: the first site that
+   * names the IR local assigns the slot, every later site reuses it. */
+  private stepSlotFor(frame: DebugFrameInfo, info: Omit<DebugStepLocal, "slot">): DebugStepLocal {
+    const found = frame.locals.find((l) => l.local === info.local);
+    if (found !== undefined) return found;
+    const entry: DebugStepLocal = { ...info, slot: frame.locals.length * 8 };
+    frame.locals.push(entry);
+    return entry;
   }
 
   // ------------------------------------------------------------------
@@ -11270,14 +11420,17 @@ function externStub(sig: FnSignature): IrFunc {
  */
 export function lowerModule(
   check: CheckResult,
-  opts?: { debug?: boolean; source?: string; path?: string },
+  opts?: { debug?: boolean | "full"; source?: string; path?: string },
 ): IrModule {
+  const debugFull = opts?.debug === "full";
+  const debugOn = opts?.debug === true || debugFull;
   const lowerer = new Lowerer(
     check,
-    opts?.debug === true,
+    debugOn,
     opts?.source !== undefined || opts?.path !== undefined
       ? { ...(opts?.source !== undefined ? { text: opts.source } : {}), ...(opts?.path !== undefined ? { path: opts.path } : {}) }
       : undefined,
+    debugFull,
   );
   const funcs: IrFunc[] = [];
 
@@ -11308,7 +11461,7 @@ export function lowerModule(
   // where the bytes live. The emitter reads the map when the trace
   // instrumentation is on; a release build interns nothing and pushes no
   // entries, keeping the module byte-identical to the unchecked shape.
-  const traceNames = opts?.debug === true ? new Map<string, { ptr: number; len: number }>() : undefined;
+  const traceNames = debugOn ? new Map<string, { ptr: number; len: number }>() : undefined;
   if (traceNames !== undefined) {
     for (const fn of funcs) {
       if (traceNames.has(fn.name)) continue;
@@ -11318,6 +11471,68 @@ export function lowerModule(
       // bytes the trace entry names.
       traceNames.set(fn.name, { ptr: STRING_POOL_BASE + entry.offset + 20, len: entry.len });
     }
+  }
+
+  // The instrumented build's step hook (debugFull): the shadow frames that
+  // collected sites, laid out into one contiguous region of 8-byte slots
+  // per spillable local, block per frame. A program with no statement
+  // boundaries collects no frames, records no stub and no debug info — the
+  // build stays byte-identical to the plain debug build (the invariant
+  // todo 42 pins).
+  let debugInfo: IrModule["debugInfo"] = undefined;
+  if (debugFull && lowerer.stepFrames.length > 0) {
+    // The step extern: the synthetic stub joins the funcs and the emitter
+    // imports it like any reachable extern declaration. The (frame, stmt)
+    // ids cross as the import's two i32 parameters — the host names a stop
+    // from the call alone, no section decode needed — so the hook's
+    // signature is fixed: `rho_debug.step(i32, i32) -> ()`.
+    const stepStub = (): IrFunc => {
+      const i32Type: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
+      const frameParam: IrLocal = {
+        index: 0,
+        name: "frame",
+        type: i32Type,
+        wasm: "i32",
+        heap: false,
+        isParam: true,
+        isTemp: false,
+      };
+      const stmtParam: IrLocal = {
+        index: 1,
+        name: "stmt",
+        type: i32Type,
+        wasm: "i32",
+        heap: false,
+        isParam: true,
+        isTemp: false,
+      };
+      return {
+        name: DEBUG_STEP_FUNC,
+        params: [frameParam, stmtParam],
+        locals: [frameParam, stmtParam],
+        retType: check.ctx.unit,
+        wasmRet: "none",
+        body: [],
+        extern: { module: DEBUG_STEP_MODULE, name: DEBUG_STEP_FIELD },
+      };
+    };
+    const existing = funcs.find((fn) => fn.name === DEBUG_STEP_FUNC);
+    if (existing === undefined) {
+      funcs.push(stepStub());
+    } else if (
+      existing.extern === undefined ||
+      existing.extern.module !== DEBUG_STEP_MODULE ||
+      existing.extern.name !== DEBUG_STEP_FIELD ||
+      existing.params.length !== 0
+    ) {
+      throw new Error("internal: 'rho_debug.step' is reserved for the runtime's step hook");
+    }
+    let cursor = 0;
+    for (const frame of lowerer.stepFrames) {
+      frame.base = cursor;
+      cursor += frame.locals.length * 8;
+    }
+    debugInfo = { shadowBytes: cursor, frames: lowerer.stepFrames };
   }
 
   return {
@@ -11338,6 +11553,7 @@ export function lowerModule(
     },
     heapStart: align16(STRING_POOL_BASE + lowerer.poolBytes.length),
     ...(traceNames !== undefined ? { traceNames } : {}),
+    ...(debugInfo !== undefined ? { debugInfo } : {}),
   };
 }
 

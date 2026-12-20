@@ -479,6 +479,19 @@ export type IrInstr =
    */
   | { k: "call"; dst?: number; func: string; args: number[]; argConv?: (IrArgConv | undefined)[]; resultConv?: IrArgConv | undefined; borrowRecv?: boolean; borrowArgs?: boolean;
   /**
+   * The step-site marker of the instrumented build's debug hook
+   * (`EmitOptions.debug === "full"`): the lowering inserts one zero-argument
+   * call to the synthetic `rho_debug.step` extern at every statement
+   * boundary and stamps it with the statement's id. The emitter spills the
+   * site's visible locals into the frame shadow block and writes the frame
+   * and statement ids into the block header before the call — the host
+   * import reads the block to render the stopped frame. Every other field
+   * rides the ordinary call machinery (reachability keeps the extern,
+   * every IR pass treats the call like any other void extern call), so
+   * non-instrumented builds carry no marker and no extern at all.
+   */
+      debugStep?: number;
+  /**
    * A borrowed-RESULT element get: the indexed-place read the field-assignment
    * law writes through (`items[0].n = v` over a `let mut` Array binding). The
    * slot's reference belongs to the collection — the call is `rho_array_get`
@@ -691,6 +704,64 @@ export interface StringPoolEntry {
   bytes: number[];
 }
 
+/**
+ * One spillable local of an instrumented build's frame shadow block: the
+ * user variable's name, the IR local whose slot carries its current value
+ * (a boxed `let mut` capture carries the CELL pointer — `cellOffset` names
+ * the field the value rides), the value's wasm width and the rho type
+ * spelling the host decodes with, and the local's 8-byte slot offset inside
+ * the frame's shadow block. Group-typed locals (value structs, inline
+ * enums) and v128 locals are not spillable and never carry an entry.
+ */
+export interface DebugStepLocal {
+  name: string;
+  local: number;
+  wasm: WasmVal;
+  type: string;
+  cellOffset?: number;
+  slot: number;
+}
+
+/** One statement boundary of an instrumented build: the statement's id (the
+ * `debugStep` stamp on its `rho_debug.step` call), its source span, and the
+ * locals visible at the boundary — the list the emitter spills. */
+export interface DebugStepSite {
+  stmt: number;
+  start: number;
+  end: number;
+  locals: DebugStepLocal[];
+}
+
+/** One instrumented function's frame shadow block: the frame's id (the
+ * value the step calls write into the block header), the function's IR
+ * name, the block's byte offset from the shadow region's base, the union of
+ * the frame's spillable locals (every site's list is a subset), and the
+ * statement boundaries in body order. */
+export interface DebugFrameInfo {
+  id: number;
+  name: string;
+  base: number;
+  locals: DebugStepLocal[];
+  steps: DebugStepSite[];
+}
+
+/**
+ * The instrumented build's debug layout (`EmitOptions.debug === "full"`,
+ * the lowering's `debugFull` mode): the frame shadow blocks of every
+ * function that carries at least one step site, in id order. `shadowBytes`
+ * is the whole region's size; the emitter places the region after the
+ * static data (bumping the effective heap start past it) and records the
+ * absolute base in the module's `rho_debug` custom section, which spells
+ * the same frames with absolute bases for the host. Absent on every
+ * non-instrumented build — and on an instrumented build whose program has
+ * no statement boundaries at all, which is why such a build stays
+ * byte-identical to the plain debug build.
+ */
+export interface DebugModuleInfo {
+  shadowBytes: number;
+  frames: DebugFrameInfo[];
+}
+
 export interface IrModule {
   structs: StructDef[];
   enums: EnumDef[];
@@ -718,6 +789,14 @@ export interface IrModule {
   };
   /** Absolute linear-memory offset where the bump allocator starts. */
   heapStart: number;
+  /**
+   * The instrumented build's step-hook layout (DebugModuleInfo above).
+   * Present only when the lowering ran in `debugFull` mode AND the program
+   * carries at least one statement boundary to hook; absent otherwise, so
+   * an instrumented build without the step hook stays byte-identical to
+   * the plain debug build.
+   */
+  debugInfo?: DebugModuleInfo;
   /**
    * Display path of the entry source, when the caller gave one (`rho run
    * file.rho`, `rho build`). Emitted into the fixed source-name region
