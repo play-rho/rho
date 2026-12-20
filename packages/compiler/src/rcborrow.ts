@@ -1,0 +1,385 @@
+/**
+ * `borrow-sandwich` pass: paired increment/decrement elision for the RC
+ * traffic rc-insert leaves around borrow-only reads of heap locals.
+ *
+ * rc-insert's read discipline turns every read of a heap local into
+ * `dup t, x` plus a release of `t` — the dup exists so the CONSUMER of the
+ * read can consume a reference of its own without touching `x`'s. But many
+ * consumers only read: a scalar field load (`p.x`), a field/payload base, a
+ * tagged-enum tag read, an overwriting `storeField`'s container base, a
+ * `dropField`'s base, a borrowed runtime call's receiver or arguments. For
+ * those, the sandwich
+ *
+ *   dup t, x;  ...borrow-only reads of t...;  drop t
+ *
+ * is pure overhead — one `rho_dup` call and one `rho_drop` call that move
+ * the object's strong count up and back down with nothing ever observing
+ * the copy. This pass deletes the pair and points the borrow reads at `x`
+ * directly. The object's count never rises during the window (so nothing
+ * can observe the difference: `rho_dup`/`rho_drop` are not allocation
+ * events, and the count never reaches 0 — `x` holds its own reference
+ * throughout, which the law below enforces), so the rewrite is
+ * behavior-identical, including for modules that observe RC timing through
+ * the weak builtins (`weak_upgrade` answers from the strong count, which
+ * stays at its old value the whole way — the last-use move's "the object
+ * dies inside the callee" hazard has no analogue here).
+ *
+ * The sandwich law, clause by clause (all in ONE flat instruction list):
+ *
+ * - The window opens at `dup t, x` (both heap-typed) and closes at the
+ *   first `drop t`. `t` is a write-once compiler temp (rc-insert mints one
+ *   per read), so a second mention in a non-borrow role ends the scan —
+ *   the dup's reference is genuinely transferred there and the pair is
+ *   real traffic.
+ * - Borrow positions where `t` (and `x`) may appear inside the window:
+ *   `loadField` / `loadPayload` / `enumTag` / `dropField` bases, `storeField`
+ *   bases (its `src` is a consumption and may NOT be either), a
+ *   `borrowRecv` call's receiver, a `borrowArgs` call's arguments. Any other
+ *   mention — a consuming call argument, a `storeLocal` / allocation /
+ *   `concatN` source, a `return`, a write of the slot — refuses the
+ *   sandwich. `x` additionally may appear as a `dup`
+ *   source (an independent read that keeps its own pairing) but must never
+ *   be written (`storeLocal` / `declareLocal` destination) or consumed:
+ *   the window's reads must see `x`'s unchanged slot value, and a consumed
+ *   slot is zeroed by the emitter after its consuming instruction.
+ * - No control instruction may sit inside the window: `if`, `while`,
+ *   `blockScope`, `return`, `brk`, `continue`, `leaveBlock`, `unreachable`.
+ *   Expression evaluation lowers contiguously, so the real sandwiches are
+ *   straight-line stretches; a control instruction could re-run or skip the
+ *   window's reads and the flat law does not price that. Conservative
+ *   refusals only leave RC traffic behind.
+ * - The `drop t` must be the FIRST drop of `t` after the dup and the
+ *   window's only release of `t`; nothing else may drop the temp (a second
+ *   drop would be a verifier error anyway — this pass never creates one,
+ *   it deletes a balanced pair).
+ *
+ * Nested sandwiches (a `storeField` base temp spanning inner read
+ * sandwiches) rewrite outer-first: after the outer pair is deleted the
+ * inner pairs surface to the continued scan, and every rewrite only
+ * shrinks the list.
+ *
+ * Runs after `coalesceTempLocals` (its non-heap read renaming does not
+ * interact: the sandwich's temps are heap-typed) and before the balance
+ * verifier, which re-checks the module — the elision's output is ordinary
+ * post-insert IR with fewer `dup` / `drop` instructions, so the verifier
+ * needs no new rule.
+ */
+
+import { IrFunc, IrInstr, IrModule } from "./ir.js";
+
+/** The sub-lists of one control instruction, in execution order. */
+function subListsOf(instr: IrInstr): IrInstr[][] {
+  if (instr.k === "if") return [instr.then, instr.else];
+  if (instr.k === "while") return [instr.condInstrs, instr.body];
+  if (instr.k === "blockScope") return [instr.body];
+  return [];
+}
+
+/**
+ * Every list in the function's body, parents before their sub-lists. The
+ * explicit frame stack keeps the walk off the JS call stack: lowered match
+ * arms nest one `if` per arm, so the recursive form overflows on very
+ * large matches (the same law rc-insert and the verifier walk under).
+ */
+function allLists(fn: IrFunc): IrInstr[][] {
+  const lists: IrInstr[][] = [fn.body];
+  const frames: IrInstr[][] = [fn.body];
+  while (frames.length > 0) {
+    const list = frames.pop()!;
+    for (const instr of list) {
+      for (const sub of subListsOf(instr)) {
+        lists.push(sub);
+        frames.push(sub);
+      }
+    }
+  }
+  return lists;
+}
+
+/**
+ * Whether EVERY mention of `local` in `instr` rides a BORROW position — a
+ * position that only reads through the reference without consuming or
+ * releasing it. The enumeration mirrors rc-insert's (and the verifier's)
+ * use roles exactly; a missing kind here refuses a valid sandwich (cheap),
+ * while a wrong one would mis-elide a real transfer (fatal). A single
+ * instruction can name a temp twice (`f(t, t)`, `t.f = t`), so the answer
+ * is per-instruction, not per-position.
+ */
+function allMentionsAreBorrow(instr: IrInstr, local: number): boolean {
+  switch (instr.k) {
+    case "loadField":
+    case "loadPayload":
+    case "enumTag":
+    case "dropField":
+      return instr.local === local;
+    case "storeField":
+      // The base borrows; the stored value is a consumption and may not be
+      // the window's temp.
+      return instr.local === local && instr.src !== local;
+    case "call":
+      // A borrowed receiver call: position 0 borrows, every later argument
+      // consumes. A fully borrowed call borrows every heap argument. Either
+      // way a result write of the temp is not a borrow.
+      if (instr.dst === local) return false;
+      if (instr.borrowRecv === true) {
+        return instr.args[0] === local && !instr.args.slice(1).includes(local);
+      }
+      if (instr.borrowArgs === true) return instr.args.includes(local);
+      return false;
+    default:
+      // `dupReg` deliberately absent: its in-place bump is released by the
+      // slot's own later drop, so a window temp bumped that way cannot move
+      // to the source slot. The shape never occurs for a `dup` temp (the
+      // bump only follows heap field/payload loads), and refusing it costs
+      // nothing.
+      return false;
+  }
+}
+
+/**
+ * Whether `instr` CONSUMES `local` — takes or releases the reference the
+ * slot holds. Mirrors rc-insert's consumption sites (and the emitter's
+ * slot zeroing that follows them).
+ */
+function consumesLocal(instr: IrInstr, local: number): boolean {
+  switch (instr.k) {
+    case "storeLocal":
+      return instr.src === local;
+    case "declareLocal":
+      return instr.init === local;
+    case "storeField":
+      return instr.src === local;
+    case "drop":
+      return instr.local === local;
+    case "dup":
+      return false; // a bump read, not a consumption
+    case "binop":
+      return instr.lhs === local || instr.rhs === local;
+    case "unop":
+    case "convert":
+    case "reinterpret":
+      return instr.src === local;
+    case "simdSplat":
+    case "simdExtractLane":
+      return instr.src === local;
+    case "simdReplaceLane":
+      return instr.src === local || instr.value === local;
+    case "concatN":
+      return instr.pieces.includes(local);
+    case "allocStruct":
+      return instr.fields.some((f) => f.src === local);
+    case "allocEnum":
+    case "enumInit":
+      return instr.payloads.some((p) => p.src === local);
+    case "allocClosure":
+      return instr.captures.some((c) => c.src === local);
+    case "allocDyn":
+      return instr.payload === local;
+    case "groupGet":
+    case "groupSet":
+      return instr.src === local;
+    case "groupInit":
+      return instr.fields.some((f) => f.src === local);
+    case "call":
+      if (instr.borrowArgs === true) return false;
+      for (let a = instr.borrowRecv === true ? 1 : 0; a < instr.args.length; a++) {
+        if (instr.args[a] === local) return true;
+      }
+      return false;
+    case "callIndirect":
+      return instr.callee === local || instr.args.includes(local);
+    case "return":
+      return instr.src === local;
+    default:
+      return false;
+  }
+}
+
+/** Whether `instr` WRITES `local` (the slot's value changes). */
+function writesLocal(instr: IrInstr, local: number): boolean {
+  switch (instr.k) {
+    case "storeLocal":
+      return instr.dst === local;
+    case "declareLocal":
+      return instr.local === local;
+    case "loadField":
+    case "loadPayload":
+    case "loadLocal":
+    case "dup":
+    case "binop":
+    case "unop":
+    case "convert":
+    case "reinterpret":
+    case "convertInt":
+    case "concatN":
+    case "allocStruct":
+    case "allocEnum":
+    case "allocClosure":
+    case "allocDyn":
+    case "groupInit":
+    case "groupGet":
+    case "groupSet":
+      return instr.dst === local;
+    case "call":
+    case "callIndirect":
+      return instr.dst === local;
+    default:
+      return false;
+  }
+}
+
+/** Whether the instruction is one the flat-window law refuses outright. */
+function isControl(instr: IrInstr): boolean {
+  return (
+    instr.k === "if" ||
+    instr.k === "while" ||
+    instr.k === "blockScope" ||
+    instr.k === "return" ||
+    instr.k === "brk" ||
+    instr.k === "continue" ||
+    instr.k === "leaveBlock" ||
+    instr.k === "unreachable"
+  );
+}
+
+/**
+ * One rewrite of a window: every borrow mention of `t` in `list[i+1..j-1]`
+ * reads `x` instead, and the `dup`/`drop` pair at the ends is deleted. The
+ * scan's law guarantees only the borrow kinds can name `t` inside the
+ * window, so the kinds without a rewrite case pass through untouched (they
+ * are the window's argument evaluation — loads, constants, allocations,
+ * independent dups).
+ */
+function rewriteWindow(list: IrInstr[], i: number, j: number, t: number, x: number): void {
+  for (let k = i + 1; k < j; k++) {
+    const instr = list[k]!;
+    switch (instr.k) {
+      case "loadField":
+      case "loadPayload":
+      case "enumTag":
+      case "dropField":
+      case "storeField":
+        if (instr.local === t) list[k] = { ...instr, local: x };
+        break;
+      case "call": {
+        const args = instr.args.map((a) => (a === t ? x : a));
+        list[k] = { ...instr, args };
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  list.splice(j, 1);
+  list.splice(i, 1);
+}
+
+function elideFunc(fn: IrFunc): void {
+  for (const list of allLists(fn)) {
+    for (let i = 0; i < list.length; i++) {
+      const dup = list[i]!;
+      if (dup.k !== "dup") continue;
+      const t = dup.dst;
+      const x = dup.src;
+      if (t === x) continue;
+      const tl = fn.locals[t];
+      const xl = fn.locals[x];
+      if (tl === undefined || xl === undefined) continue;
+      if (!tl.heap || !xl.heap) continue;
+      // Scan forward for the window's terminator under the sandwich law.
+      let j = -1;
+      for (let k = i + 1; k < list.length; k++) {
+        const instr = list[k]!;
+        if (instr.k === "drop" && instr.local === t) {
+          j = k;
+          break;
+        }
+        if (isControl(instr)) break;
+        // `t` must ride a borrow position (or not appear at all); `x` must
+        // keep its slot value for the whole window (never written, never
+        // consumed — a consumed slot is zeroed by the emitter and the
+        // window's reads would see null).
+        if (mentionsLocal(instr, t) && !allMentionsAreBorrow(instr, t)) break;
+        if (writesLocal(instr, x) || consumesLocal(instr, x)) break;
+      }
+      if (j === -1) continue;
+      rewriteWindow(list, i, j, t, x);
+      // The list shrank by two; the same index may now open a sandwich the
+      // outer window was hiding (nested base/read sandwiches).
+      i -= 1;
+    }
+  }
+}
+
+/** Whether any operand of the instruction names `local` (borrow or not). */
+function mentionsLocal(instr: IrInstr, local: number): boolean {
+  switch (instr.k) {
+    case "loadField":
+    case "loadPayload":
+    case "enumTag":
+      return instr.local === local || instr.dst === local;
+    case "dropField":
+      return instr.local === local;
+    case "storeField":
+      return instr.local === local || instr.src === local;
+    case "loadLocal":
+    case "storeLocal":
+    case "dup":
+    case "unop":
+    case "convert":
+    case "reinterpret":
+    case "convertInt":
+    case "simdSplat":
+    case "simdExtractLane":
+      return instr.src === local || instr.dst === local;
+    case "declareLocal":
+      return instr.local === local || instr.init === local;
+    case "binop":
+      return instr.lhs === local || instr.rhs === local || instr.dst === local;
+    case "simdReplaceLane":
+      return instr.src === local || instr.value === local || instr.dst === local;
+    case "dupReg":
+      return instr.reg === local;
+    case "drop":
+      return instr.local === local;
+    case "call":
+      return instr.args.includes(local) || instr.dst === local;
+    case "callIndirect":
+      return instr.callee === local || instr.args.includes(local) || instr.slot === local || instr.dst === local;
+    case "concatN":
+      return instr.pieces.includes(local) || instr.dst === local;
+    case "allocStruct":
+      return instr.dst === local || instr.fields.some((f) => f.src === local);
+    case "allocEnum":
+    case "enumInit":
+      return instr.dst === local || instr.payloads.some((p) => p.src === local);
+    case "allocClosure":
+      return instr.dst === local || instr.captures.some((c) => c.src === local);
+    case "allocDyn":
+      return instr.dst === local || instr.payload === local;
+    case "groupInit":
+      return instr.dst === local || instr.fields.some((f) => f.src === local);
+    case "groupGet":
+    case "groupSet":
+      return instr.src === local || instr.dst === local;
+    case "if":
+    case "while":
+      return instr.cond === local;
+    case "return":
+      return instr.src === local;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Elide every borrow sandwich in the module: delete the `dup`/`drop` pair
+ * around provably borrow-only windows and point the reads at the source
+ * slot. Mutates function bodies in place.
+ */
+export function elideBorrowSandwiches(module: IrModule): void {
+  for (const fn of module.funcs) {
+    if (fn.extern !== undefined) continue; // no body to walk
+    elideFunc(fn);
+  }
+}

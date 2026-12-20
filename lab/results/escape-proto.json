@@ -1,0 +1,467 @@
+{
+  "date": "2026-12-20",
+  "lever": "item 20's Allocation and RC row — paired increment/decrement elision (borrow-sandwich pass), prototype phase",
+  "pass": "elideBorrowSandwiches (packages/compiler/src/rcborrow.ts), wired between coalesceTempLocals and verifyRcBalance",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro (darwin arm64)",
+    "load_note": "10 parallel agent lanes ran on this machine during measurement. Each leg is a fresh process; legs were interleaved per round (with-build, without-build, rebuild between) so both sides sample the same load. The min-of-mins across rounds is the honest floor; every timed run is recorded beside it."
+  },
+  "method": "House timing per leg: 3 warm-ups, min of 9 wall-clock runs (performance.now) inside one process, 3-run churn re-check within 1.5x (the churn verdicts ride in the per-round files; under this load the re-check flips on the busy rounds and the settled last round is the clean A/B). Sizes dialed up from the committed defaults so RC traffic is a visible fraction of the wall (json 1 MiB -> 8 MiB, particles 2x100k -> 2x2M, structChurn 50k -> 2M). Output/checksum and leak-zero verified every run.",
+  "kernels": {
+    "particles@2M": {
+      "shape": "18-particles-struct-100k: array of heap structs, push-built, then the get/mutate/set integration loop — 6 dup + 6 drop per iteration, ALL borrow-only (base temp of the two storeFields + four field reads)",
+      "rc_traffic_final_ir": {
+        "dup": [
+          10,
+          0
+        ],
+        "drop": [
+          13,
+          3
+        ],
+        "dupReg": [
+          0,
+          0
+        ]
+      },
+      "wall": {
+        "with_round_min_ms": [
+          127.46,
+          180.86,
+          54.2,
+          81.63,
+          32.34
+        ],
+        "without_round_min_ms": [
+          342.86,
+          170.83,
+          242.32,
+          226.08,
+          64.43
+        ],
+        "with_min_of_mins_ms": 32.34,
+        "without_min_of_mins_ms": 64.43,
+        "delta_pct": -49.8,
+        "with_module_bytes": 4322,
+        "without_module_bytes": 4494,
+        "with_all_runs_ms": [
+          285.9,
+          314.8,
+          358.8,
+          162.9,
+          282.4,
+          288.7,
+          127.5,
+          174.9,
+          136.9,
+          241.6,
+          267.2,
+          192.7,
+          332.4,
+          270.8,
+          180.9,
+          288.9,
+          324.1,
+          342.3,
+          230.7,
+          160.1,
+          86.9,
+          87.1,
+          110.3,
+          140.5,
+          98.6,
+          181.1,
+          54.2,
+          87.6,
+          125.6,
+          286.2,
+          198.1,
+          263.5,
+          81.6,
+          317.6,
+          115.5,
+          281.3,
+          32.3,
+          32.6,
+          33,
+          32.9,
+          33.1,
+          32.7,
+          32.9,
+          33.4,
+          32.9
+        ],
+        "without_all_runs_ms": [
+          342.9,
+          448.8,
+          522.8,
+          406.9,
+          412.9,
+          392.9,
+          450.6,
+          527.7,
+          550.2,
+          216.2,
+          182.6,
+          196,
+          187.1,
+          170.8,
+          183.8,
+          197.9,
+          234.3,
+          208.9,
+          269.8,
+          327.3,
+          307.1,
+          242.3,
+          306,
+          288.3,
+          376.2,
+          387,
+          327.1,
+          299.4,
+          330.6,
+          247.3,
+          300.5,
+          282.2,
+          226.1,
+          260,
+          287.7,
+          277.1,
+          64.4,
+          66.3,
+          67.3,
+          65.4,
+          66.6,
+          65.1,
+          66.2,
+          65.2,
+          65.9
+        ]
+      },
+      "verdict": "with is ~2x faster in EVERY round (round-5 floor 32.3 vs 64.4 ms, -49.8%). The loop's RC calls were its dominant cost."
+    },
+    "json@8MiB": {
+      "shape": "lab/kernels/json.rho through std/json: parse + tree walk; most read traffic already rides borrowed runtime calls",
+      "rc_traffic_final_ir": {
+        "dup": [
+          514,
+          452
+        ],
+        "drop": [
+          1087,
+          1025
+        ],
+        "dupReg": [
+          83,
+          83
+        ]
+      },
+      "wall": {
+        "with_round_min_ms": [
+          371.2,
+          1165.15,
+          622.76,
+          653.11,
+          213.77
+        ],
+        "without_round_min_ms": [
+          621.24,
+          743.97,
+          707.66,
+          724.83,
+          215.82
+        ],
+        "with_min_of_mins_ms": 213.77,
+        "without_min_of_mins_ms": 215.82,
+        "delta_pct": -0.9,
+        "with_module_bytes": 54479,
+        "without_module_bytes": 54647,
+        "with_all_runs_ms": [
+          371.2,
+          659.5,
+          992.3,
+          1171.8,
+          1372.2,
+          1050.2,
+          1125.1,
+          1397,
+          1683.5,
+          1165.1,
+          1337.9,
+          1335,
+          1251.1,
+          1321.6,
+          1528.2,
+          1366.6,
+          1279.4,
+          1199.2,
+          814.8,
+          710.9,
+          687.1,
+          818.4,
+          714.6,
+          622.8,
+          707.9,
+          784.6,
+          727,
+          936.8,
+          653.1,
+          800.6,
+          794.5,
+          1454.9,
+          1617.4,
+          1669.4,
+          1117.2,
+          1263.4,
+          234.5,
+          232.3,
+          221.9,
+          215.3,
+          219.8,
+          217.8,
+          213.8,
+          218.7,
+          216.1
+        ],
+        "without_all_runs_ms": [
+          1030.3,
+          1336.3,
+          1024.8,
+          621.2,
+          701.4,
+          734.1,
+          1243.9,
+          1230.7,
+          985.7,
+          813.2,
+          744,
+          855.4,
+          807.6,
+          1299.3,
+          1355.5,
+          1227.7,
+          1062.3,
+          887.3,
+          962.8,
+          1001.9,
+          921,
+          806.6,
+          1143.5,
+          901.4,
+          841.9,
+          864.5,
+          707.7,
+          1099.5,
+          807.5,
+          847,
+          734,
+          1008.1,
+          766,
+          772.1,
+          724.8,
+          1343.5,
+          348.1,
+          241.6,
+          221.7,
+          218.5,
+          217.9,
+          219.4,
+          216,
+          217.3,
+          215.8
+        ]
+      },
+      "verdict": "-0.9% at the settled floor (213.8 vs 215.8 ms) — within the noise floor; the parser's remaining dup/drop sit off the hot path (scanning/decoding dominates)."
+    },
+    "struct-churn@2M": {
+      "shape": "allocate-then-read: Node { id, weight } built and read back every iteration; the read sandwich (dup + loadField + drop) is the only elision in the loop",
+      "rc_traffic_final_ir": {
+        "dup": [
+          4,
+          0
+        ],
+        "drop": [
+          8,
+          4
+        ],
+        "dupReg": [
+          0,
+          0
+        ]
+      },
+      "wall": {
+        "with_round_min_ms": [
+          19.4,
+          18.89,
+          19.89,
+          18.9,
+          18.63
+        ],
+        "without_round_min_ms": [
+          83.83,
+          17.35,
+          17.51,
+          17.89,
+          17.04
+        ],
+        "with_min_of_mins_ms": 18.63,
+        "without_min_of_mins_ms": 17.04,
+        "delta_pct": 9.3,
+        "with_module_bytes": 3285,
+        "without_module_bytes": 3357,
+        "with_all_runs_ms": [
+          76,
+          53.8,
+          197.6,
+          54.4,
+          244.1,
+          72.7,
+          19.4,
+          59.6,
+          160.7,
+          176,
+          157.2,
+          60.2,
+          195.3,
+          18.9,
+          232.6,
+          19.4,
+          19.4,
+          283.6,
+          95.6,
+          19.9,
+          61.5,
+          66.4,
+          101.9,
+          40.9,
+          20.7,
+          19.9,
+          19.9,
+          51.9,
+          137.6,
+          170,
+          121.1,
+          118.3,
+          95.2,
+          18.9,
+          155.1,
+          85.8,
+          19,
+          19,
+          19.2,
+          19.2,
+          19.1,
+          18.8,
+          18.6,
+          19.2,
+          19.1
+        ],
+        "without_all_runs_ms": [
+          188.5,
+          102.9,
+          169.4,
+          103.3,
+          241.7,
+          195.6,
+          195.2,
+          83.8,
+          171.6,
+          17.3,
+          17.3,
+          101.7,
+          24.5,
+          138.1,
+          26.3,
+          57.6,
+          49.2,
+          17.9,
+          18.7,
+          99.8,
+          77.9,
+          37.4,
+          45.2,
+          17.5,
+          35,
+          140.4,
+          17.9,
+          105.8,
+          57.7,
+          17.9,
+          17.9,
+          268.4,
+          194.2,
+          17.9,
+          18,
+          269.1,
+          17.1,
+          17.3,
+          17.7,
+          17,
+          17.4,
+          18.1,
+          18.8,
+          18.3,
+          17.7
+        ]
+      },
+      "verdict": "+9.3% (18.6 vs 17.0 ms) — stable across 7 dedicated process pairs and both engines (Liftoff +14%, TurboFan +37%).",
+      "mechanism_note": "Strictly fewer instructions and strictly less memory traffic, so the regression is an engine scheduling artifact: the removed rho_dup/rho_drop calls ran between the iteration's field STORES (the new node's id/weight) and the field LOAD (current.id — the same just-written block, LIFO-reused), and their independent work hid the store-to-load exposure that the tightened loop now pays. Discriminating experiments on the elided module: (a) +2/+4 nop bytes before the loop: no change (18.88/18.90/19.02) — not loop-start alignment; (b) re-adding ONLY rho_dup's header RMW inline (no call): no change (18.88) — not header traffic; (c) re-routing the loaded value through a temp slot + zeroing, mimicking the old dataflow without calls: no change (18.65) — not local-register shape. The calls themselves are the difference. Documented, not tuned around: an IR-level rule that skips this shape would be chasing one engine's codegen luck."
+    },
+    "static-traffic-only (no wall; mains run 0.4-1.2 ms)": {
+      "40-image-pipeline": {
+        "dup": [
+          1057,
+          486
+        ],
+        "drop": [
+          1805,
+          1234
+        ],
+        "dupReg": [
+          288,
+          288
+        ]
+      },
+      "48-compress": {
+        "dup": [
+          557,
+          389
+        ],
+        "drop": [
+          944,
+          776
+        ],
+        "dupReg": [
+          79,
+          79
+        ]
+      },
+      "17-churn-mixed": {
+        "dup": [
+          2,
+          2
+        ],
+        "drop": [
+          4,
+          4
+        ],
+        "dupReg": [
+          0,
+          0
+        ]
+      },
+      "note": "17-churn-mixed is unchanged by design: its loop dups feed consuming rho_str_concat calls — real transfers, not sandwiches."
+    }
+  },
+  "compile_speed": {
+    "shape": "manyInstances(8000) (~24k monomorphized instances), min-of-5 interleaved A/B/A/B three times",
+    "result": "with 1483/1453/1418 ms vs without 1520/1393/1444 ms — within the +-3% noise band; the pass's per-function window scan costs ~nothing at this scale"
+  },
+  "correctness": {
+    "balance_verifier": "verifyRcBalance re-checks the module after the pass (the pipeline's gate); the elision's output is ordinary post-insert IR with fewer dup/drop",
+    "claimcheck": "unfiltered run after wiring: GREEN=802 RED=0, every __rho_live_objects leak probe at 0",
+    "tests": "packages/compiler/test/rcborrow.test.ts pins the shapes (zero dup in read-only loops, the kept call-arg transfer, dupReg survival on heap field copies) and runs each shape leak-free"
+  }
+}

@@ -470,7 +470,11 @@ describe("drop hooks: the byte-identity law", () => {
   // codegen moved for programs that carry no Drop impl — re-record only
   // after verifying the move is intended and hook-free shapes stay honest.
   // ABI v6's capability list moved every pin +1 (an empty list is one count
-  // byte) and re-hashed them; the code sections are untouched.
+  // byte) and re-hashed them; the code sections are untouched. The
+  // borrow-sandwich pass later moved ONLY the structs pin (−60 B: the
+  // `dup`/`drop` pair around the `b.label`/`b.items.len()` reads and the
+  // `a.n` read is gone, and `rho_dup`'s body drops out of demand); the
+  // weak/strings/trivial shapes already rode borrowed paths and stayed.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 455, sha256: "8ceb35857a7910b0baa7f2acd5b0eb01c4585ad053de99d07772c88e5fe3796c" },
     {
@@ -492,8 +496,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5464,
-      sha256: "160dd0c118c02e9e18c561f5082bdfe81553fe808df40b6eee26496e3dbb974f",
+      bytes: 5404,
+      sha256: "19f36fdefb4a390e1786e9e8fa1d61811eed150c05b4cc9e51eff2e0dd521685",
     },
     {
       name: "weak",
