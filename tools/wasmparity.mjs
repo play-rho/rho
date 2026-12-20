@@ -209,9 +209,11 @@ function head(buf, at = 0) {
  *                     status outside its accepted [0..126) window); the
  *                     value, stdout and stderr agree, the status channel
  *                     is the engine's documented refusal
- *   host-clock      — excluded: the module imports the host clock
- *   oom-hook        — excluded: the module imports the oom hook
- *   extern          — excluded: the module declares other host externs
+   *   host-clock      — excluded: the module imports the host clock
+   *   oom-hook        — excluded: the module imports the oom hook
+   *   extern          — excluded: the module declares other host externs
+   *   lib-unit        — excluded: the unit defines no main (a library;
+   *                     compile parity only)
  *   nondeterministic — the Node leg disagreed with itself; no wasmtime verdict
  *   compile-error   — the program did not compile (a sweep or corpus problem)
  *   divergence      — an engine parity failure; `kind` names the drift
@@ -235,6 +237,19 @@ export async function parityEntry(entry, bin) {
   // The determinism guard: the Node leg twice, bytes and status. A program
   // that disagrees with ITSELF has no parity verdict to give.
   const n1 = await nodeLeg(wasm);
+  if (n1.ended === "no-main") {
+    // A library unit: no `main` export, so there is no program to run under
+    // either engine (in-process refuses, wasmtime's _start-less module is a
+    // no-op exit 0). The unit still paid its compile leg above — compile
+    // parity is the reason it is in the corpus at all — but a run verdict
+    // would compare a refusal to a no-op, so it is excluded like the host
+    // groups the engines cannot share.
+    return {
+      label: entry.label,
+      class: "lib-unit",
+      detail: "excluded — the unit defines no main; it is a library (compile parity only)",
+    };
+  }
   const n2 = await nodeLeg(wasm);
   const selfDiff =
     firstDiff(n1.stdout, n2.stdout) >= 0 ||
@@ -551,7 +566,7 @@ export function collectCorpus() {
 // The full sweep.
 // ---------------------------------------------------------------------------
 
-const EXCLUDED = new Set(["host-clock", "oom-hook", "extern"]);
+const EXCLUDED = new Set(["host-clock", "oom-hook", "extern", "lib-unit"]);
 
 /**
  * Run the sweep over `programs`, calling `onResult` per program. Returns the

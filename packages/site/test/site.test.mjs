@@ -2749,15 +2749,11 @@ describe("built website", () => {
     // label, a prose snippet — code blocks excluded), read back from the
     // prerendered pages at build time, every documented std item included
     // (measured 74.61 before the cookbook and the FAQ joined the docs
-    // section — their page entries and 14 recipe/trap sections measured
-    // 82.37 — then decimal and linalg's documented items joined at
-    // 90.17). Raise when pages, sections or documented items grow.
-    const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 94, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // section; their page entries and 14 recipe/trap sections measured
-    // 82.37; the migration guides and the cheat sheet joined after, with
-    // their 8 sections, and the index now measures 90.4). Raise when
-    // pages, sections or documented items grow.
+    // 82.37; decimal and linalg's documented items joined at 90.17; the
+    // migration guides and the cheat sheet joined after, with their 8
+    // sections, and the index now measures 90.4). Raise when pages,
+    // sections or documented items grow.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
     assert.ok(searchIndex < 95, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page — the design system's token
