@@ -1,0 +1,921 @@
+/**
+ * Tree-sitter grammar for the rho programming language.
+ *
+ * The grammar tracks the compiler's surface (`packages/compiler/src/lexer.ts`
+ * and `parser.ts`) closely enough that every `examples/*.rho`, `std/*.rho`
+ * and `tests/syntax/*.rho` file parses with zero ERROR/MISSING nodes. The
+ * lockstep test (`lockstep.test.mjs`) holds that promise.
+ *
+ * Notes on fidelity:
+ * - Paths: expression-level `.` access is the field-expression tower
+ *   (`json.parse(...)`), and type/pattern positions continue a name on `::`
+ *   (the legacy spelling the tree still carries). When the `.`-migration
+ *   lands in the compiler's parser, `_path_type` grows the dotted form and
+ *   the lockstep test holds both sides honest.
+ * - String interpolations `"${expr}"` are real structure: the body parses as
+ *   an expression (braces inside ride the block rules) and the compile-time
+ *   format spec `"${x:.2}"` is a separate token so highlight queries can
+ *   style it. The external scanner supplies string/bytes content runs and
+ *   nested block comments; everything else is table-driven.
+ * - Control-flow keywords that rho spells contextually (`value`, `in`,
+ *   `self`) are anonymous tokens valid only in their positions; everywhere
+ *   else they are ordinary identifiers, exactly like rho's lexer.
+ */
+
+const PREC = {
+  OR: 1,
+  AND: 2,
+  EQUALITY: 3,
+  COMPARISON: 4,
+  BIT_OR: 5,
+  BIT_XOR: 6,
+  BIT_AND: 7,
+  SHIFT: 8,
+  ADD: 9,
+  MUL: 10,
+  CAST: 11,
+  UNARY: 12,
+  CALL: 13,
+  INDEX: 14,
+  FIELD: 15,
+  POSTFIX: 16,
+};
+
+/**
+ * `rule (, rule)* (,)?` — a comma-separated list with an optional trailing
+ * comma, the shape every braced rho body uses.
+ */
+function commaSepTrailing1(rule) {
+  return seq(rule, repeat(seq(",", rule)), optional(","));
+}
+
+/** `rule (, rule)*` — a comma-separated list without a trailing comma. */
+function commaSep1(rule) {
+  return seq(rule, repeat(seq(",", rule)));
+}
+
+/** One comma-separated element or nothing at all (the empty `{}` bodies). */
+function optionalCommaSepTrailing1(rule) {
+  return optional(commaSepTrailing1(rule));
+}
+
+module.exports = grammar({
+  name: "rho",
+
+  externals: ($) => [$._string_content, $._bytes_content, $._block_comment],
+
+  extras: ($) => [/\s/, $.line_comment, $.doc_comment, $._block_comment],
+
+  word: ($) => $.identifier,
+
+  supertypes: ($) => [$._expression, $._type_expression, $._pattern, $._statement],
+
+  conflicts: ($) => [
+    // `Pair[i32] { ... }` — a generic struct literal's bracketed type
+    // arguments vs. an index on the same name. GLR keeps both alive and the
+    // following token (`{` vs. anything else) decides.
+    [$._simple_expression, $.struct_literal],
+    // `x: while ...` names a loop label; `x: 1` is a map entry or struct
+    // field. The compiler looks two tokens ahead; here GLR keeps both alive
+    // and the token after the colon decides.
+    [$.for_statement, $.while_statement, $.loop_statement, $._simple_expression],
+    // `(A, B)` vs. `(A, B) -> R` — a tuple type and a function type share
+    // their whole prefix; the arrow decides.
+    [$.function_type_expression, $.tuple_type_expression],
+    // A named type can stop at its name or keep consuming `[T]` arguments;
+    // GLR holds both until the tokens decide.
+    [$.named_type_expression],
+    // Inside brackets the same family forks again: `identifier [` is a type
+    // argument list, an index, or a generic struct literal's head.
+    [$._path_type, $._simple_expression, $.struct_literal],
+    // A single name inside brackets is a type argument or an index operand.
+    [$._path_type, $._simple_expression],
+    // `()` is both the unit type (in a type argument) and the unit
+    // expression (an index); context resolves once the tokens move on.
+    [$.unit_type_expression, $.unit_expression],
+    // `xs[mod::Item[i32]]` — a `::` path inside brackets is a type argument
+    // or a qualified expression.
+    [$._path_type, $.qualified_path],
+    // `pat => return` — the identifier after `return` is its value, or the
+    // next arm's pattern; the comma or `=>` decides.
+    [$.return_arm_body],
+  ],
+
+  rules: {
+    source_file: ($) => repeat($._item),
+
+    // rho identifiers are ASCII: a letter or underscore, then letters,
+    // digits and underscores. This is also the grammar's `word`, from which
+    // the keyword lexing derives its tokens.
+    identifier: ($) => /[A-Za-z_][A-Za-z0-9_]*/,
+
+    // ---- Items ------------------------------------------------------------
+
+    _item: ($) =>
+      choice(
+        $.import_declaration,
+        $.constant_declaration,
+        $.extern_declaration,
+        $.function_declaration,
+        $.struct_declaration,
+        $.enum_declaration,
+        $.trait_declaration,
+        $.impl_declaration,
+      ),
+
+    import_declaration: ($) =>
+      seq(
+        "import",
+        field("path", $.string_literal),
+        optional(seq("as", field("alias", $.identifier))),
+        ";",
+      ),
+
+    constant_declaration: ($) =>
+      seq(
+        optional("pub"),
+        "const",
+        field("name", $.identifier),
+        ":",
+        field("type", $._type_expression),
+        "=",
+        field("value", $._const_literal),
+        ";",
+      ),
+
+    _const_literal: ($) =>
+      choice(
+        seq(optional("-"), $.integer_literal),
+        seq(optional("-"), $.float_literal),
+        $.string_literal,
+        $.bytes_literal,
+        $.char_literal,
+        $.boolean_literal,
+      ),
+
+    extern_declaration: ($) =>
+      seq(
+        optional("pub"),
+        "extern",
+        field("module", $.string_literal),
+        "fn",
+        field("name", $.identifier),
+        optional($.type_parameters),
+        $.parameter_list,
+        optional(seq("->", field("return_type", $._type_expression))),
+        ";",
+      ),
+
+    function_declaration: ($) =>
+      seq(
+        optional("pub"),
+        "fn",
+        field("name", $.identifier),
+        optional($.type_parameters),
+        $.parameter_list,
+        optional(seq("->", field("return_type", $._type_expression))),
+        field("body", $.block),
+      ),
+
+    struct_declaration: ($) =>
+      seq(
+        optional("pub"),
+        // The contextual `value` modifier (`value struct Name { ... }`).
+        optional("value"),
+        "struct",
+        field("name", $.identifier),
+        optional($.type_parameters),
+        "{",
+        optionalCommaSepTrailing1($.field_declaration),
+        "}",
+      ),
+
+    field_declaration: ($) =>
+      seq(field("name", $.identifier), ":", field("type", $._type_expression)),
+
+    enum_declaration: ($) =>
+      seq(
+        optional("pub"),
+        "enum",
+        field("name", $.identifier),
+        optional($.type_parameters),
+        "{",
+        optionalCommaSepTrailing1($.enum_variant),
+        "}",
+      ),
+
+    enum_variant: ($) =>
+      seq(
+        field("name", $.identifier),
+        optional(
+          seq(
+            "(",
+            optional(commaSep1(field("payload", $._type_expression))),
+            ")",
+          ),
+        ),
+      ),
+
+    trait_declaration: ($) =>
+      seq(
+        optional("pub"),
+        "trait",
+        field("name", $.identifier),
+        optional($.type_parameters),
+        "{",
+        repeat($.trait_method_signature),
+        "}",
+      ),
+
+    trait_method_signature: ($) =>
+      seq(
+        "fn",
+        field("name", $.identifier),
+        $.parameter_list,
+        optional(seq("->", field("return_type", $._type_expression))),
+        ";",
+      ),
+
+    // `impl Type { ... }` is an inherent impl; `impl Trait for Type { ... }`
+    // implements a trait, and either side may carry type arguments
+    // (`impl From[InnerErr] for OuterErr`, `impl Draw for Tag[T]`).
+    impl_declaration: ($) =>
+      seq(
+        "impl",
+        choice(
+          field("type", $._type_expression),
+          seq(
+            field("trait", $._type_expression),
+            "for",
+            field("type", $._type_expression),
+          ),
+        ),
+        "{",
+        repeat($.function_declaration),
+        "}",
+      ),
+
+    // ---- Types ------------------------------------------------------------
+
+    _type_expression: ($) =>
+      choice(
+        $.named_type_expression,
+        $.dyn_type_expression,
+        $.function_type_expression,
+        $.tuple_type_expression,
+        $.unit_type_expression,
+        $.fixed_array_type_expression,
+        $.parenthesized_type_expression,
+      ),
+
+    // The type-arguments shape carries dynamic precedence, so a cast like
+    // `x as Foo[i32]` reads `Foo[i32]` as the target (rho's type parser is
+    // greedy); indexing the cast result needs parentheses.
+    named_type_expression: ($) =>
+      choice(
+        prec.dynamic(
+          1,
+          seq(field("path", $._path_type), field("type_arguments", $.type_arguments)),
+        ),
+        field("path", $._path_type),
+      ),
+
+    dyn_type_expression: ($) =>
+      seq("dyn", field("path", $._path_type)),
+
+    // `(T1, T2) -> R`. The empty parameter list rides the `()` token: the
+    // unit type lexes as one token and maximal munch would otherwise starve
+    // the two-token spelling.
+    function_type_expression: ($) =>
+      seq(
+        field(
+          "parameters",
+          choice(
+            $.unit_type_expression,
+            seq("(", optional(commaSep1(field("parameter", $._type_expression))), ")"),
+          ),
+        ),
+        "->",
+        field("return_type", $._type_expression),
+      ),
+
+    tuple_type_expression: ($) =>
+      seq(
+        "(",
+        field("element", $._type_expression),
+        repeat1(seq(",", field("element", $._type_expression))),
+        ")",
+      ),
+
+    unit_type_expression: ($) => "()",
+
+    fixed_array_type_expression: ($) =>
+      seq(
+        "[",
+        field("element", $._type_expression),
+        ";",
+        field("length", $.integer_literal),
+        "]",
+      ),
+
+    parenthesized_type_expression: ($) =>
+      seq("(", field("type", $._type_expression), ")"),
+
+    type_arguments: ($) =>
+      seq("[", commaSep1(field("argument", $._type_expression)), "]"),
+
+    type_parameters: ($) =>
+      seq("[", commaSep1($.type_parameter), "]"),
+
+    type_parameter: ($) =>
+      seq(
+        field("name", $.identifier),
+        optional(seq(":", field("bounds", $.trait_bounds))),
+      ),
+
+    trait_bounds: ($) =>
+      seq($._path_type, repeat(seq("+", $._path_type))),
+
+    /**
+     * A named path in a type, trait bound, impl head or variant pattern.
+     * rho's type positions continue a name only on `::` today (the legacy
+     * separator the tree still carries); the current `.` spelling lives in
+     * expression field chains. One flat rule with an optional continuation,
+     * so a single name never forks against a path that starts with it — the
+     * decision happens at the separator token.
+     */
+    _path_type: ($) =>
+      seq($.identifier, repeat(seq("::", $.identifier))),
+
+    // ---- Parameter lists ---------------------------------------------------
+
+    parameter_list: ($) =>
+      seq("(", optionalCommaSepTrailing1($.parameter), ")"),
+
+    parameter: ($) =>
+      seq(
+        // `mut` rides the bare `self` receiver; the grammar admits it on any
+        // parameter the way rho's parser does (the checker owns the law).
+        optional("mut"),
+        field("name", choice("self", $.identifier)),
+        optional(seq(":", field("type", $._type_expression))),
+        optional(seq("=", field("default", $._expression))),
+      ),
+
+    // ---- Blocks and statements ----------------------------------------------
+
+    block: ($) =>
+      seq(
+        "{",
+        repeat(choice($._statement, $._block_like_statement)),
+        optional(field("tail", $._expression)),
+        "}",
+      ),
+
+    _statement: ($) =>
+      choice(
+        $.let_statement,
+        $.assignment_statement,
+        $.for_statement,
+        $.while_statement,
+        $.loop_statement,
+        $.return_statement,
+        $.break_statement,
+        $.continue_statement,
+        $.expression_statement,
+      ),
+
+    // `target = value;` and every compound spelling. The target is a
+    // variable, a field path or an index — the same shapes rho's
+    // exprToAssignTarget accepts.
+    assignment_statement: ($) =>
+      seq(
+        field("target", choice($.identifier, $.field_expression, $.index_expression)),
+        field(
+          "operator",
+          choice(
+            "=",
+            "+=",
+            "-=",
+            "*=",
+            "/=",
+            "%=",
+            "&=",
+            "|=",
+            "^=",
+            "<<=",
+            ">>=",
+          ),
+        ),
+        field("value", $._expression),
+        ";",
+      ),
+
+    // A block-like expression (`if`, `match`, `{...}`) in statement position.
+    // The optional semicolon mirrors rho's ExprStmt; the lower static
+    // precedence (vs. a tail expression's default) resolves the two
+    // readings where both live — at a block's end the tail wins.
+    _block_like_statement: ($) =>
+      prec(
+        -1,
+        seq(
+          choice($.if_expression, $.match_expression, $.block),
+          optional(";"),
+        ),
+      ),
+
+    // `let x = e;`, `let x: T = e;`, the destructuring spellings, and the
+    // deferred-init shape `let x: T;` whose write comes later.
+    let_statement: ($) =>
+      seq(
+        "let",
+        optional("mut"),
+        field("pattern", choice($.identifier, $.tuple_pattern)),
+        optional(seq(":", field("type", $._type_expression))),
+        optional(seq("=", field("value", $._expression))),
+        ";",
+      ),
+
+    // The optional loop label: `name: while/loop/for ...` — an identifier
+    // and a colon, inlined in each loop statement so the field is queryable.
+    for_statement: ($) =>
+      seq(
+        optional(seq(field("label", $.identifier), ":")),
+        "for",
+        field("binding", choice($.identifier, $.tuple_pattern, $.for_binding_pair)),
+        "in",
+        field("iterable", choice($._expression, $.range_expression)),
+        field("body", $.block),
+      ),
+
+    // `for i, v in xs` — the index rides before the element — and the
+    // destructuring pair `for i, (k, v) in pairs`.
+    for_binding_pair: ($) =>
+      seq(
+        field("index", $.identifier),
+        ",",
+        field("element", choice($.identifier, $.tuple_pattern)),
+      ),
+
+    range_expression: ($) =>
+      seq(
+        field("start", $._expression),
+        choice("..", "..="),
+        field("end", $._expression),
+      ),
+
+    while_statement: ($) =>
+      seq(
+        optional(seq(field("label", $.identifier), ":")),
+        "while",
+        optional(
+          seq("let", field("pattern", $._pattern), "="),
+        ),
+        field("condition", $._expression),
+        field("body", $.block),
+      ),
+
+    loop_statement: ($) =>
+      seq(
+        optional(seq(field("label", $.identifier), ":")),
+        "loop",
+        field("body", $.block),
+      ),
+
+    return_statement: ($) =>
+      seq("return", optional(field("value", $._expression)), ";"),
+
+    break_statement: ($) =>
+      seq("break", optional(field("label", $.identifier)), ";"),
+
+    continue_statement: ($) =>
+      seq("continue", optional(field("label", $.identifier)), ";"),
+
+    expression_statement: ($) =>
+      seq(field("expression", $._chained_expression), ";"),
+
+    // ---- Expressions ---------------------------------------------------------
+
+    _expression: ($) =>
+      choice($._block_like_expression, $._simple_expression, $.unary_expression, $.binary_expression),
+
+    _block_like_expression: ($) =>
+      choice($.if_expression, $.match_expression, $.block),
+
+    // Every expression that can chain through the postfix tower. Block-like
+    // expressions join through `parenthesized_expression` (rho refuses a
+    // postfix directly on an `if`/`match`/block value).
+    _simple_expression: ($) =>
+      choice(
+        $.identifier,
+        $.path_expression,
+        $.parenthesized_expression,
+        $.tuple_expression,
+        $.unit_expression,
+        $.integer_literal,
+        $.float_literal,
+        $.string_literal,
+        $.bytes_literal,
+        $.char_literal,
+        $.boolean_literal,
+        $.array_literal,
+        $.map_literal,
+        $.set_literal,
+        $.struct_literal,
+        $.closure_expression,
+        $.call_expression,
+        $.typed_call_expression,
+        $.field_expression,
+        $.index_expression,
+        $.slice_expression,
+        $.try_expression,
+        $.cast_expression,
+      ),
+
+    // Expressions legal in statement position (block-likes reach statement
+    // position through `_block_like_statement` instead, so the two never
+    // produce the same token run under different node names).
+    _chained_expression: ($) =>
+      choice($._simple_expression, $.unary_expression, $.binary_expression),
+
+    if_expression: ($) =>
+      seq(
+        "if",
+        optional(seq("let", field("pattern", $._pattern), "=")),
+        field("condition", $._expression),
+        field("consequence", $.block),
+        optional(
+          seq(
+            "else",
+            field("alternative", choice($.if_expression, $.block)),
+          ),
+        ),
+      ),
+
+    match_expression: ($) =>
+      seq(
+        "match",
+        field("scrutinee", $._expression),
+        "{",
+        repeat1(seq($.match_arm, optional(","))),
+        "}",
+      ),
+
+    match_arm: ($) =>
+      seq(
+        field("pattern", $._pattern),
+        optional(seq("if", field("guard", $._expression))),
+        "=>",
+        // A block-bodied arm arrives through `_expression` (block-like
+        // expressions are one of its alternatives); `return` is the arm-only
+        // early-exit shorthand, and anything else is an expression body.
+        field("body", choice($.return_arm_body, $._expression)),
+      ),
+
+    // `pat => return EXPR,` — the early-exit shorthand.
+    return_arm_body: ($) =>
+      seq("return", optional(field("value", $._expression))),
+
+    unary_expression: ($) =>
+      prec.right(
+        PREC.UNARY,
+        seq(
+          field("operator", choice("!", "-")),
+          field("operand", $._expression),
+        ),
+      ),
+
+    binary_expression: ($) =>
+      choice(
+        ...[
+          ["||", PREC.OR],
+          ["&&", PREC.AND],
+          ["==", PREC.EQUALITY],
+          ["!=", PREC.EQUALITY],
+          ["<", PREC.COMPARISON],
+          ["<=", PREC.COMPARISON],
+          [">", PREC.COMPARISON],
+          [">=", PREC.COMPARISON],
+          ["|", PREC.BIT_OR],
+          ["^", PREC.BIT_XOR],
+          ["&", PREC.BIT_AND],
+          ["<<", PREC.SHIFT],
+          [">>", PREC.SHIFT],
+          ["+", PREC.ADD],
+          ["-", PREC.ADD],
+          ["*", PREC.MUL],
+          ["/", PREC.MUL],
+          ["%", PREC.MUL],
+        ].map(([operator, precedence]) =>
+          prec.left(
+            precedence,
+            seq(
+              field("left", $._expression),
+              field("operator", operator),
+              field("right", $._expression),
+            ),
+          ),
+        ),
+      ),
+
+    call_expression: ($) =>
+      prec.left(
+        PREC.CALL,
+        seq(field("function", $._simple_expression), field("arguments", $.arguments)),
+      ),
+
+    // Explicit type arguments on a call head: `id[i32](5)`, `Map.new[K, V]()`.
+    typed_call_expression: ($) =>
+      prec(
+        PREC.INDEX,
+        seq(
+          field("function", $._simple_expression),
+          field("type_arguments", $.type_arguments),
+          field("arguments", $.arguments),
+        ),
+      ),
+
+    field_expression: ($) =>
+      prec.left(
+        PREC.FIELD,
+        seq(
+          field("object", $._simple_expression),
+          ".",
+          field("property", choice($.identifier, $.integer_literal, $.float_literal)),
+        ),
+      ),
+
+    index_expression: ($) =>
+      prec.left(
+        PREC.INDEX,
+        seq(
+          field("object", $._simple_expression),
+          "[",
+          field("index", $._expression),
+          "]",
+        ),
+      ),
+
+    slice_expression: ($) =>
+      prec.left(
+        PREC.INDEX,
+        seq(
+          field("object", $._simple_expression),
+          "[",
+          field("start", $._expression),
+          choice("..", "..="),
+          field("end", $._expression),
+          "]",
+        ),
+      ),
+
+    try_expression: ($) =>
+      prec.left(PREC.POSTFIX, seq(field("expression", $._simple_expression), "?")),
+
+    cast_expression: ($) =>
+      prec.left(
+        PREC.CAST,
+        seq(
+          field("value", choice($._simple_expression, $._block_like_expression)),
+          "as",
+          field("type", $._type_expression),
+        ),
+      ),
+
+    parenthesized_expression: ($) =>
+      seq("(", field("expression", $._expression), ")"),
+
+    tuple_expression: ($) =>
+      seq(
+        "(",
+        field("element", $._expression),
+        repeat1(seq(",", field("element", $._expression))),
+        optional(","),
+        ")",
+      ),
+
+    unit_expression: ($) => "()",
+
+    arguments: ($) =>
+      seq("(", optionalCommaSepTrailing1(field("argument", $._expression)), ")"),
+
+    array_literal: ($) =>
+      seq("[", optionalCommaSepTrailing1(field("element", $._expression)), "]"),
+
+    // `{}` in expression position reads as the empty map (higher precedence
+    // than the block), exactly like the compiler's collection-literal look.
+    map_literal: ($) =>
+      prec(
+        2,
+        seq(
+          "{",
+          optionalCommaSepTrailing1(
+            seq(field("key", $._expression), ":", field("value", $._expression)),
+          ),
+          "}",
+        ),
+      ),
+
+    set_literal: ($) =>
+      prec(1, seq("{", optionalCommaSepTrailing1(field("element", $._expression)), "}")),
+
+    struct_literal: ($) =>
+      seq(
+        field("name", choice($.identifier, $.path_expression)),
+        optional($.type_arguments),
+        "{",
+        optionalCommaSepTrailing1($.struct_field),
+        "}",
+      ),
+
+    struct_field: ($) =>
+      choice(
+        seq(field("name", $.identifier), ":", field("value", $._expression)),
+        // The punned field: a bare identifier stands for the same-named value.
+        field("name", $.identifier),
+        seq("..", field("base", $._expression)),
+      ),
+
+    closure_expression: ($) =>
+      seq(
+        "fn",
+        field("parameters", $.closure_parameter_list),
+        choice(
+          seq("=>", field("body", $._expression)),
+          seq("->", field("return_type", $._type_expression), field("body", $.block)),
+        ),
+      ),
+
+    closure_parameter_list: ($) =>
+      seq(
+        "(",
+        optionalCommaSepTrailing1($.closure_parameter),
+        ")",
+      ),
+
+    closure_parameter: ($) =>
+      choice(
+        field("name", $.identifier),
+        seq(field("name", $.identifier), ":", field("type", $._type_expression)),
+      ),
+
+    // The legacy `::` path in expression position. The current `.` spelling
+    // is the field-expression tower (`json.parse(...)`), so the two readers
+    // never collide.
+    path_expression: ($) => $.qualified_path,
+
+    qualified_path: ($) =>
+      seq($.identifier, repeat1(seq("::", $.identifier))),
+
+    // ---- Patterns ---------------------------------------------------------
+
+    _pattern: ($) => choice($._pattern_atom, $.or_pattern),
+
+    or_pattern: ($) =>
+      prec.left(
+        seq($._pattern_atom, repeat1(seq("|", $._pattern_atom))),
+      ),
+
+    _pattern_atom: ($) =>
+      choice(
+        $.wildcard_pattern,
+        $.literal_pattern,
+        $.variant_pattern,
+        $.struct_pattern,
+        $.tuple_pattern,
+        // The bare qualified spelling: `Tree::Tip` with no payload parens.
+        $.qualified_path,
+        $.identifier,
+      ),
+
+    wildcard_pattern: ($) => "_",
+
+    literal_pattern: ($) =>
+      seq($._literal, optional(seq(choice("..", "..="), $._literal))),
+
+    _literal: ($) =>
+      choice(
+        $.integer_literal,
+        $.float_literal,
+        $.char_literal,
+        $.string_literal,
+        $.boolean_literal,
+        seq("-", choice($.integer_literal, $.float_literal)),
+      ),
+
+    variant_pattern: ($) =>
+      seq(
+        field("path", $._path_type),
+        "(",
+        optionalCommaSepTrailing1(field("field", $._pattern)),
+        ")",
+      ),
+
+    struct_pattern: ($) =>
+      seq(
+        field("name", $.identifier),
+        "{",
+        optionalCommaSepTrailing1(choice($.struct_pattern_field, "..")),
+        "}",
+      ),
+
+    struct_pattern_field: ($) =>
+      choice(
+        seq(field("name", $.identifier), ":", field("pattern", $._pattern)),
+        field("name", $.identifier),
+      ),
+
+    // Destructuring (`let (a, b) = t`) and match tuples share one shape.
+    // At least two elements: `(x)` is a parenthesized expression, not a tuple.
+    tuple_pattern: ($) =>
+      seq(
+        "(",
+        field("element", $._pattern),
+        repeat1(seq(",", field("element", $._pattern))),
+        optional(","),
+        ")",
+      ),
+
+    // ---- Literals -----------------------------------------------------------
+
+    integer_literal: ($) =>
+      token(
+        choice(
+          /0[xX][0-9a-fA-F_]+(byte|f32|f64|i32|i64)?/,
+          /0[bB][01_]+(byte|f32|f64|i32|i64)?/,
+          /[0-9][0-9_]*(byte|f32|f64|i32|i64)?/,
+        ),
+      ),
+
+    float_literal: ($) =>
+      token(
+        choice(
+          /[0-9][0-9_]*\.[0-9_]+([eE][+-]?[0-9_]+)?(f32|f64)?/,
+          /[0-9][0-9_]*[eE][+-]?[0-9_]+(f32|f64)?/,
+        ),
+      ),
+
+    boolean_literal: ($) => choice("true", "false"),
+
+    char_literal: ($) =>
+      seq("'", choice($.escape_sequence, $.character), "'"),
+
+    character: ($) => token(/[^\n'\\]/),
+
+    escape_sequence: ($) =>
+      token(
+        choice(
+          "\\n",
+          "\\r",
+          "\\t",
+          "\\\\",
+          '\\"',
+          "\\'",
+          "\\0",
+          "\\$",
+          /\\x[0-9a-fA-F]{2}/,
+          /\\u[0-9a-fA-F]{4}/,
+          /\\u\{[0-9a-fA-F]{1,6}\}/,
+        ),
+      ),
+
+    bytes_escape_sequence: ($) =>
+      token(choice("\\n", "\\r", "\\t", "\\\\", '\\"', "\\0", /\\x[0-9a-fA-F]{2}/)),
+
+    bytes_literal: ($) =>
+      seq('b"', repeat(choice($._bytes_content, $.bytes_escape_sequence)), '"'),
+
+    string_literal: ($) =>
+      seq('"', repeat(choice($._string_content, $.escape_sequence, $.interpolation)), '"'),
+
+    interpolation: ($) =>
+      seq(
+        "${",
+        field("expression", $._expression),
+        optional($.format_spec),
+        "}",
+      ),
+
+    // The compile-time checked knobs after the colon: `<`, `+`, `0`, width,
+    // `.prec`, radix — at least one knob must be present, so a bare `:`
+    // (struct-literal field syntax inside the interpolation) never matches.
+    format_spec: ($) =>
+      token(
+        choice(
+          /:[<+]{0,2}(0|[0-9]+)(\.[0-9]+)?[xXobd]?/,
+          /:[<+]{0,2}\.[0-9]+[xXobd]?/,
+          /:[<+]{0,2}[xXobd]/,
+          /:[<+]{1,2}/,
+        ),
+      ),
+
+    // ---- Comments ------------------------------------------------------------
+
+    line_comment: ($) => token(seq("//", /[^\n]*/)),
+
+    // Doc comments are separate nodes on purpose: highlight queries style
+    // them apart from plain line comments.
+    doc_comment: ($) => token(seq("///", /[^\n]*/)),
+
+  },
+});
