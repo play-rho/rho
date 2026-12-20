@@ -27,12 +27,14 @@ import {
   attachCodeMirrorEditor,
   attachExportsPanel,
   attachFixStrip,
+  attachPlaygroundDebugger,
   autocompletion,
   checkProjectProgram,
   compileProgram,
   compilerUrl,
   compileProjectProgram,
   createLanguageService,
+  debugGutter,
   downloadWasm,
   invalidFileNameReason,
   keymap,
@@ -51,10 +53,14 @@ import {
   withExecution,
   type CompilerApi,
   type CompileOutcome,
+  type DebugCompileOutcome,
+  type DebuggerStrings,
   type Editor,
   type LanguageService,
   type LocatedDiagnostic,
+  type PlaygroundDebugger,
   type ProjectCheckOutcome,
+  type ResumeMode,
   type RunResult,
   type ServiceTextEdit,
 } from "@play-rho/playground";
@@ -367,6 +373,75 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
 
   const editor: Editor = attachCodeMirrorEditor(editorBox, { ariaLabel: t("pg.file.source") });
 
+  // ---- The debugger ----
+
+  /**
+   * The playground debugger over the same editor: gutter breakpoints (the
+   * debug tables' statement ranges decide what arms), a stopped-line wash,
+   * and the Debugger tab's controls/call-stack/locals — driven by the shared
+   * `DebugSession` the rho-dap adapter drives, over the page's own debuggee
+   * worker (debug-worker.ts, bundled next to this module like run-worker
+   * is). The debuggee parks in `Atomics.wait`, which browsers only offer a
+   * cross-origin-isolated page (COOP/COEP response headers): without
+   * `SharedArrayBuffer` the toggle refuses honestly and the page runs
+   * exactly as before. The toggle gates the instrumented build — off, Run
+   * compiles today's plain module, byte for byte.
+   */
+  const debugPanel = byId("debug-panel");
+  const debugToggle = byId<HTMLInputElement>("debug-toggle");
+  const debugStrings = (): DebuggerStrings => ({
+    pausedAt: (fn, line, col) => tf("pg.debug.pausedAt", { fn, line, col }),
+    running: t("pg.debug.running"),
+    finished: (exit) => tf("pg.debug.finished", { exit }),
+    failed: (error) => tf("pg.debug.failed", { error }),
+    stoppedByVisitor: t("pg.debug.stoppedByVisitor"),
+    timedOut: (seconds) => tf("pg.debug.timedOut", { seconds }),
+    stackHeading: t("pg.debug.stackHeading"),
+    localsHeading: t("pg.debug.localsHeading"),
+    continue: t("pg.debug.continue"),
+    stepOver: t("pg.debug.stepOver"),
+    stepIn: t("pg.debug.stepIn"),
+    stepOut: t("pg.debug.stepOut"),
+    stop: t("pg.debug.stop"),
+    unverifiedNote: (count) => tf("pg.debug.unverified", { count }),
+  });
+  /** The debuggee worker, where the environment can park one at all. */
+  const debugWorker = (): Worker => new Worker(new URL("./debug-worker.ts", import.meta.url), { type: "module" });
+  const debugAvailable =
+    typeof Worker !== "undefined" && typeof SharedArrayBuffer !== "undefined";
+
+  const debugGutters = debugGutter(editor.view);
+  debugGutters.onToggle((line) => debug.toggleLine(line));
+
+  const debug: PlaygroundDebugger = attachPlaygroundDebugger({
+    editor,
+    gutter: debugGutters,
+    panel: debugPanel,
+    makeWorker: debugAvailable ? debugWorker : undefined,
+    limitMs: DEFAULT_LIMIT_MS,
+    compileDebug: compileForDebug,
+    stdin: () => stdinBytes(),
+    showFile: (file, line) => {
+      if (files.has(file)) switchToFile(file);
+      const source = files.get(file) ?? editor.getText();
+      const lineStart = source
+        .split("\n")
+        .slice(0, Math.max(0, line - 1))
+        .reduce((sum, row) => sum + row.length + 1, 0);
+      editor.setSelection(lineStart, lineStart, { focus: false });
+    },
+    onStop: () => {
+      // A park is the debugger's moment: show its tab (an open panel keeps
+      // the visitor's tab otherwise).
+      shell.openPanel("debug");
+    },
+    onFinished: onDebugFinished,
+    activeFile: () => activeFile,
+    flash: flashStatus,
+    strings: debugStrings(),
+  });
+
+
   // ---- The editor's status strip (the rewrite plan's editor deltas) ----
 
   // The quiet line above the result panel: where the caret is, the indent
@@ -601,12 +676,18 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     renderTabs();
   }
 
-  /** Show `name`'s source in the editor; the old text is already in the map. */
+  /** Show `name`'s source in the editor; the old text is already in the map.
+   * The debugger's breakpoints follow the tab: the old file's gutter lines
+   * are stashed while they are still true of the doc, the new file's load
+   * once the doc swap has landed. */
   function switchToFile(name: string): void {
     if (!files.has(name) || name === activeFile) return;
     syncActiveFile();
+    const previousFile = activeFile;
     activeFile = name;
+    debug?.stashTab(previousFile);
     editor.setText(files.get(name) ?? "");
+    debug?.enterTab(name);
     renderTabs();
     renderFileName();
     renderDiagnosticsForActiveFile();
@@ -1105,8 +1186,17 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
   let latestRun = 0;
   let checkTimer: number | undefined;
   let lastWasm: Uint8Array | undefined;
-  /** The source `lastWasm` was compiled from: an export trap's offset resolves against it. */
+  /** The source `lastWasm` was compiled from: an export trap's record offset resolves against it. */
   let lastWasmSource: string | undefined;
+  /**
+   * The debugger's instrumented compile facts: the wasm, its composite
+   * source, and its compile time. The Output tab's result for a debugged
+   * run reads them (a debug run ends through onDebugFinished, not through
+   * the plain run's path).
+   */
+  let lastDebugWasm: Uint8Array | undefined;
+  let lastDebugComposite: string | undefined;
+  let lastDebugCompileMs = 0;
   /** The latest run result and diagnostics, for re-rendering after a language switch. */
   let lastResult: RunResult | undefined;
   let lastDiagnostics: LocatedDiagnostic[] = [];
@@ -1751,11 +1841,118 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     shell.growPanelToContent();
   }
 
-  /** Compile the active project and run it in a worker. */
+  /**
+   * The instrumented compile the debugger runs against: the whole project
+   * (or the single file) with `build: { debug: "full" }`, so the statement
+   * tables and the step hook exist. The plain Run path never touches this —
+   * its compile stays byte-identical.
+   */
+  async function compileForDebug(): Promise<DebugCompileOutcome> {
+    const loadedApi = await compiler();
+    syncActiveFile();
+    lastStdFailures = await ensureProjectStd();
+    const source = editor.getText();
+    const debugBuild = { build: { debug: "full" as const } };
+    if (files.size > 1 || hasImportDecl(source)) {
+      const project = compileProjectProgram(loadedApi, { files, main: mainFile, std: stdLayer }, debugBuild);
+      lastProject = project;
+      showDiagnostics(viewOf(project));
+      lastDebugWasm = project.outcome.ok ? project.outcome.wasm : undefined;
+      lastDebugComposite = project.composite;
+      lastDebugCompileMs = project.outcome.compileMs;
+      return {
+        ok: project.outcome.ok,
+        ...(project.outcome.ok ? { wasm: project.outcome.wasm } : {}),
+        composite: project.composite,
+        modules: project.infos.map((info) => ({ path: info.path, base: info.base, source: info.source })),
+      };
+    }
+    lastProject = undefined;
+    const outcome = compileProgram(loadedApi, source, debugBuild);
+    showDiagnostics(outcome.diagnostics);
+    lastDebugWasm = outcome.ok ? outcome.wasm : undefined;
+    lastDebugComposite = source;
+    lastDebugCompileMs = outcome.compileMs;
+    return {
+      ok: outcome.ok,
+      ...(outcome.ok ? { wasm: outcome.wasm } : {}),
+      composite: source,
+      modules: [{ path: activeFile, base: 0, source }],
+    };
+  }
+
+  /**
+   * A debugged run ended (exit, the visitor's Stop, the watchdog, or a
+   * failed launch): the Output tab answers, built from the honest result —
+   * `runMs` is the RUNNING time only, parks excluded, exactly what the
+   * suspended budget measured.
+   */
+  function onDebugFinished(result: {
+    ok: boolean;
+    value?: string;
+    printed?: string;
+    runtimeError?: string;
+    timedOut?: boolean;
+    liveObjects?: number;
+    runMs?: number;
+  }): void {
+    const loadedResult: RunResult = {
+      ok: result.ok,
+      diagnostics: [],
+      compileMs: lastDebugCompileMs ?? 0,
+      ...(lastDebugWasm !== undefined ? { wasm: lastDebugWasm, wasmBytes: lastDebugWasm.length } : {}),
+      ...(result.value !== undefined ? { value: result.value } : {}),
+      ...(result.printed !== undefined ? { printed: result.printed } : {}),
+      ...(result.runtimeError !== undefined ? { runtimeError: result.runtimeError } : {}),
+      ...(result.timedOut === true ? { timedOut: true } : {}),
+      ...(result.liveObjects !== undefined ? { liveObjects: result.liveObjects } : {}),
+      ...(result.runMs !== undefined ? { runMs: result.runMs } : {}),
+    };
+    lastResult = loadedResult;
+    lastWasm = loadedResult.wasm;
+    // The wasm is the product of exactly this composite: an export trap's
+    // record offset resolves against it.
+    lastWasmSource = loadedResult.wasm !== undefined ? lastDebugComposite : undefined;
+    setDownloadReady(lastWasm !== undefined);
+    if (loadedResult.runMs !== undefined) {
+      lastRunTime = ms(loadedResult.runMs);
+      renderEditorStatus();
+    }
+    exportsUi.setModule(lastWasm !== undefined && api !== undefined ? api.readRhoAbi(lastWasm) : undefined);
+    renderModule();
+    show(loadedResult, []);
+    if (!shell.panelOpen()) {
+      shell.openPanel(loadedResult.ok ? "output" : "problems", { fit: true });
+    }
+    setBusy(false);
+    setShareFromMain();
+  }
+
+  /** Compile the active project and run it in a worker — plain, or under
+   * the debugger when the toggle is on (the debug path parks instead of
+   * finishing, so the Run button stays busy until the run truly ends). */
   async function run(): Promise<void> {
     syncActiveFile();
     const id = ++latestRun;
     setBusy(true);
+    try {
+      if (debug.isOn() && debug.available()) {
+        const outcome = await debug.run();
+        // The debug run's lifecycle ends in onDebugFinished (which clears
+        // the busy state) — unless it refused: no statements to stop at, so
+        // the plain run answers instead.
+        if (outcome === "started") return;
+        await runPlain(id);
+        return;
+      }
+      await runPlain(id);
+    } finally {
+      if (id === latestRun && !debug.busy()) setBusy(false);
+    }
+  }
+
+  /** The plain run — today's path, byte-identical while the debugger is off. */
+  async function runPlain(id: number): Promise<void> {
     try {
       const loadedApi = await compiler();
       // The std units the project's own imports name resolve first — the
@@ -1825,8 +2022,6 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       setDynamic(output, tf("pg.result.compilerError", { error: problem(error) }));
       shell.openPanel("output");
       shell.growPanelToContent();
-    } finally {
-      if (id === latestRun) setBusy(false);
     }
   }
 
@@ -2059,6 +2254,46 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     saveWrap(wrapToggle.checked);
   });
 
+  /**
+   * The debugger's switch, persisted like the wrap setting. On: Run compiles
+   * the instrumented build and the gutter arms breakpoints (its tab opens on
+   * the first park). Off: the session tears down and Run is the plain build
+   * again. A page that cannot park a debuggee (no SharedArrayBuffer — the
+   * COOP/COEP isolation is a response-header law) refuses the toggle with
+   * the reason, and nothing else on the page changes.
+   */
+  const DEBUG_KEY = "rho.playground.debug";
+  function loadDebug(): boolean {
+    try {
+      return window.localStorage.getItem(DEBUG_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  function saveDebug(value: boolean): void {
+    try {
+      window.localStorage.setItem(DEBUG_KEY, value ? "1" : "0");
+    } catch {
+      // Without storage the choice holds for this page view only.
+    }
+  }
+  function applyDebugToggle(checked: boolean): void {
+    if (checked && !debug.available()) {
+      debugToggle.checked = false;
+      flashStatus(t("pg.debug.unavailable"));
+      return;
+    }
+    debugToggle.checked = checked;
+    debug.setOn(checked);
+    saveDebug(checked);
+    if (checked) shell.openPanel("debug");
+  }
+  debugToggle.checked = loadDebug() && debug.available();
+  debug.setOn(debugToggle.checked);
+  debugToggle.addEventListener("change", () => {
+    applyDebugToggle(debugToggle.checked);
+  });
+
   copyButton.addEventListener("click", async () => {
     shareLink.select();
     let label = t("pg.share.manual");
@@ -2087,6 +2322,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     exportsUi.setStrings(exportsStrings());
     renderModule();
     renderTests();
+    debug.setStrings(debugStrings());
     if (lastResult !== undefined) show(lastResult, lastDiagnostics);
     else showDiagnostics(lastDiagnostics);
     if (busyNow) setBusy(true);
@@ -2161,6 +2397,10 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
         rhoSignatureHelp(service),
         rhoOccurrences(service),
         lintGutter(),
+        // The debugger's gutter and stopped-line field join the same batch
+        // (addExtensions replaces, never appends): with no breakpoints set
+        // the gutter is an empty column — the ordinary editor.
+        debugGutters.extension,
       ]);
       editor.setHighlighter((source) => tokenSpansOf(loaded, source));
       // The status strip's version segment joins once the compiler is in.
@@ -2359,6 +2599,24 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
         })),
       /** Run one suite by name (the row button's own flow). */
       run: (name: string): Promise<void> => runTestSuite(name),
+    },
+    debug: {
+      /** The Tools toggle's flow (availability checked there). */
+      toggle: (onFlag: boolean): void => applyDebugToggle(onFlag),
+      on: (): boolean => debug.isOn(),
+      available: (): boolean => debug.available(),
+      phase: (): string => debug.phase(),
+      /** The panel's state: breakpoints, stop, stack, locals, prints. */
+      state: () => debug.state(),
+      /** Toggle a breakpoint line (the gutter click's own path). */
+      breakpoint: (line: number): void => debug.toggleLine(line),
+      /** Run (compiles instrumented while the toggle is on). */
+      run: (): Promise<void> => run(),
+      /** Resume: "run" | "stepOver" | "stepIn" | "stepOut". */
+      resume: (mode: string): void => debug.resume(mode as ResumeMode),
+      stop: (): void => debug.stop(),
+      /** The gutter's marked lines in the active tab (the field's truth). */
+      gutterLines: (): number[] => debugGutters.lines(),
     },
   };
   (window as unknown as { rhoPlayground: typeof rhoPlayground }).rhoPlayground = rhoPlayground;

@@ -3500,6 +3500,153 @@ body:has(.pg-app) .pg-panel-view.pg-stdin:focus-within {
   background-size: 9px 9px;
 }
 
+/* ---------- The debugger: gutter breakpoints and the stopped line ---------- */
+
+/* The breakpoint gutter: an empty column while no breakpoint is set (the
+   ordinary editor), a filled dot per armed line once one is. The click
+   target is the whole gutter cell. */
+.editor .cm-debug-gutter .cm-gutterElement {
+  padding: 0 6px 0 8px;
+  cursor: pointer;
+}
+
+.editor .cm-debug-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--err, #e25548);
+  box-shadow: 0 0 0 1px var(--panel);
+}
+
+/* The stopped statement's line wash: the row the debuggee sits on, kept
+   while the park lasts (the editor's active-line wash stays beneath it). */
+.editor .rho-debug-stop-line {
+  background: var(--accent-soft, rgba(228, 155, 15, 0.16));
+}
+
+/* ---------- The Debugger tab: controls, call stack, locals ---------- */
+
+.pg-debug-panel {
+  overflow: auto;
+}
+
+.pg-debug-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pg-debug-bar .btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pg-debug-status {
+  margin-left: 8px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pg-debug-status.is-error {
+  color: var(--err, #e25548);
+}
+
+.pg-debug-body {
+  display: flex;
+  gap: 20px;
+  padding: 10px 12px 14px;
+  align-items: flex-start;
+}
+
+.pg-debug-body > div {
+  min-width: 0;
+}
+
+.pg-debug-stack {
+  flex: 1 1 46%;
+}
+
+.pg-debug-locals {
+  flex: 1 1 54%;
+}
+
+.pg-debug-stack.is-empty,
+.pg-debug-locals.is-empty {
+  flex-basis: 0;
+  flex-grow: 0;
+}
+
+.pg-debug-body h3 {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+
+.pg-debug-stack ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
+.pg-debug-stack li {
+  padding: 2px 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-debug-locals-list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(80px, max-content) 1fr;
+  gap: 2px 12px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
+.pg-debug-locals-list dt {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-debug-locals-list dd {
+  margin: 0;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* On the phone drawer's width the two halves stack. */
+@media (max-width: 720px) {
+  .pg-debug-body {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .pg-debug-stack.is-empty,
+  .pg-debug-locals.is-empty {
+    display: none;
+  }
+}
+
 /* ---------- 15. Tooltips: hover, completion popup, rename, note ---------- */
 
 .editor .cm-tooltip {

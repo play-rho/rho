@@ -24,7 +24,7 @@ import {
   type LocatedDiagnostic,
   type RunResult,
 } from "./core.js";
-import type { Diagnostic, ProjectModuleInfo, ProjectOptions } from "@play-rho/compiler";
+import type { Diagnostic, EmitOptions, ProjectModuleInfo, ProjectOptions } from "@play-rho/compiler";
 
 /** One multi-file playground project: tab name → source, and the root. */
 export interface PlaygroundProject {
@@ -205,10 +205,14 @@ export interface ProjectCompileOutcome extends ProjectCheckOutcome {
   composite: string;
 }
 
-/** Compile the whole project into one module (the wasm the Run button runs). */
+/** Compile the whole project into one module (the wasm the Run button runs).
+ * `opts.build`, when given, rides the compile (`build: { debug: "full" }` is
+ * the debugger's instrumented build); without it the compile is
+ * byte-identical to the plain path. */
 export function compileProjectProgram(
   api: CompilerApi,
   project: PlaygroundProject,
+  opts?: { build?: EmitOptions },
 ): ProjectCompileOutcome {
   const mainSource = project.files.get(project.main) ?? "";
   const compileStart = performance.now();
@@ -217,6 +221,7 @@ export function compileProjectProgram(
     path: project.main,
     resolve: projectResolver(project.files, project.std),
     ...(units !== undefined ? { dependencyUnits: units } : {}),
+    ...(opts?.build !== undefined ? { build: opts.build } : {}),
   });
   const compileMs = performance.now() - compileStart;
   const result = compiled.result;

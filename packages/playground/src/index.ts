@@ -66,6 +66,28 @@ export {
   type ExportCall,
   type ExportRunner,
 } from "./exports-panel.js";
+export {
+  attachPlaygroundDebugger,
+  BrowserDebugRunner,
+  compositeMapper,
+  debugGutter,
+  type BrowserDebugRunnerOptions,
+  type BrowserExitEvent,
+  type BrowserStopEvent,
+  type CompositeMapper,
+  type CompositeModuleInfo,
+  type DebugCompileOutcome,
+  type DebuggerEditor,
+  type DebuggerStrings,
+  type DebugFinishedResult,
+  type DebugGutter,
+  type DebugPanelState,
+  type DebugPhase,
+  type DebugWorkerFactory,
+  type PlaygroundDebugger,
+  type PlaygroundDebuggerOptions,
+  type ResumeMode,
+} from "./debug.js";
 export { highlightToHtml, tokenSpansOf, escapeHtml, type TokenSpan } from "./highlight.js";
 export {
   encodeProgram,

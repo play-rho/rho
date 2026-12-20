@@ -106,6 +106,27 @@ export const PG_COPY: Copy = {
     // The Tools section's editor setting: soft line wrapping, off the way a
     // code editor starts.
     "pg.wrap": "Wrap long lines",
+    // The debugger: the Tools toggle (Run compiles the instrumented build
+    // only while it is on), the panel's tab, controls, status lines, and
+    // the stopped run's call stack and locals. A parked run suspends the
+    // run-time limit; Continue, the three steps or Stop end the park.
+    "pg.debug.toggle": "Debugger (gutter breakpoints)",
+    "pg.debug.unavailable": "The debugger needs cross-origin isolation: this page was not served with COOP/COEP headers, so the debuggee cannot park.",
+    "pg.panel.debug": "Debugger",
+    "pg.debug.continue": "Continue",
+    "pg.debug.stepOver": "Step over",
+    "pg.debug.stepIn": "Step in",
+    "pg.debug.stepOut": "Step out",
+    "pg.debug.stop": "Stop",
+    "pg.debug.pausedAt": "Paused at {fn} ({line}:{col})",
+    "pg.debug.running": "running…",
+    "pg.debug.finished": "finished (exit {exit})",
+    "pg.debug.failed": "{error}",
+    "pg.debug.stoppedByVisitor": "The debugged run was stopped.",
+    "pg.debug.timedOut": "Stopped: the debugged run did not finish within {seconds} seconds (a park suspends the limit; running time does not).",
+    "pg.debug.stackHeading": "Call stack",
+    "pg.debug.localsHeading": "Locals",
+    "pg.debug.unverified": "{count} breakpoint(s) sit on lines where no statement starts and will not arm.",
     // The Tools section's keyboard block: the chords the page answers to,
     // listed where the settings live — the ones no control of their own
     // names (the run and save chords from outside the editor, F8's
@@ -261,6 +282,26 @@ export const PG_COPY: Copy = {
     "pg.tests.exit": "退出码 {code}",
     // 与英文侧一致：Tools 分区里的编辑器设置——长行软换行，默认关闭。
     "pg.wrap": "自动换行",
+    // 与英文侧一致：调试器——Tools 开关（仅开启时 Run 编译插装构建）、
+    // 面板页签、控件、状态行，以及暂停时的调用栈与局部变量。
+    // 暂停中的运行挂起运行时限；继续、三种单步或停止都会结束暂停。
+    "pg.debug.toggle": "调试器（行槽断点）",
+    "pg.debug.unavailable": "调试器需要跨源隔离：本页面未以 COOP/COEP 响应头提供，被调试程序无法暂停。",
+    "pg.panel.debug": "调试器",
+    "pg.debug.continue": "继续",
+    "pg.debug.stepOver": "逐过程",
+    "pg.debug.stepIn": "逐语句",
+    "pg.debug.stepOut": "跳出",
+    "pg.debug.stop": "停止",
+    "pg.debug.pausedAt": "已暂停于 {fn}（{line}:{col}）",
+    "pg.debug.running": "运行中…",
+    "pg.debug.finished": "已结束（退出码 {exit}）",
+    "pg.debug.failed": "{error}",
+    "pg.debug.stoppedByVisitor": "被调试的运行已停止。",
+    "pg.debug.timedOut": "已停止：被调试的运行未能在 {seconds} 秒内结束（暂停会挂起时限；运行时间照常计入）。",
+    "pg.debug.stackHeading": "调用栈",
+    "pg.debug.localsHeading": "局部变量",
+    "pg.debug.unverified": "{count} 个断点所在行没有语句起点，不会生效。",
     // 与英文侧一致：Tools 分区的快捷键块——页面响应的快捷键列在设置所在处，
     // 收录那些没有自己控件可标明的键（编辑器外的运行/保存键、F8 的问题遍历、
     // Esc 的两条出路）。编辑器的悬停提示与右键菜单在使用处标明各自的键。

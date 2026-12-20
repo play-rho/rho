@@ -4605,8 +4605,8 @@ describe("website in a real browser", () => {
       assert.equal(shape.wrapSetting, true, "the Tools section must carry the wrap setting");
       assert.deepEqual(
         shape.panelTabs,
-        ["output", "problems", "input", "exports", "module", "tests"],
-        "the panel must carry exactly the six tool tabs",
+        ["output", "problems", "input", "exports", "module", "tests", "debug"],
+        "the panel must carry exactly the seven tool tabs",
       );
       assert.deepEqual(shape.panelViews, shape.panelTabs, "every panel tab must have a view");
       assert.equal(shape.testsView, true, "the Tests tab must carry the suite list and its Run-all control");
@@ -5247,6 +5247,115 @@ describe("website in a real browser", () => {
       assert.match(
         await page.evaluate("document.querySelector('#output .value').textContent"),
         /main\(\) → 0/,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: the debugger parks at a gutter breakpoint, shows the locals, steps, and continues", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("window.rhoPlayground?.debug !== undefined", 60000);
+      // The debuggee parks a worker in Atomics.wait, which needs the
+      // cross-origin isolation the server headers carry on this route.
+      await page.waitFor("window.crossOriginIsolated === true", 30000);
+      await page.waitFor("window.rhoPlayground.debug.available() === true", 30000);
+      // The first example's plain run (the page's auto-run) settles before
+      // the debugged run replaces the Output tab's content.
+      await page.waitFor("document.querySelector('#output .value') !== null", 60000);
+      // A callee the inliner keeps (the body budget rules a long accumulator
+      // chain a call): stepping in needs a callee frame to enter.
+      const program =
+        "fn main() -> i32 {\n  let mut total = 0;\n  let mut i = 0;\n  while i < 3 {\n    total += bump(total, i);\n    i += 1;\n  }\n  total\n}\n\nfn bump(t: i32, k: i32) -> i32 {\n  let mut acc = t;\n" +
+        "  acc += k;\n  acc += k;\n  acc += k;\n  acc += k;\n  acc += k;\n  acc += k;\n  acc += k;\n  acc += k;\n  acc += k;\n  acc += k;\n  acc += k;\n  acc += k;\n  acc += k;\n  acc += k;\n  acc\n}\n";
+      await page.evaluate(`window.rhoPlayground.debug.toggle(true)`);
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      // A gutter breakpoint on the loop's call line (the gutter click's own
+      // toggle path); the marker renders.
+      const bpLine = program.split("\n").findIndex((l) => l.includes("total += bump(total, i);")) + 1;
+      const bumpBodyLine = program.split("\n").findIndex((l) => l.includes("let mut acc = t;")) + 1;
+      await page.evaluate(`window.rhoPlayground.debug.breakpoint(${bpLine})`);
+      await page.waitFor("document.querySelectorAll('.cm-debug-dot').length === 1");
+      const bpState = await page.evaluate("window.rhoPlayground.debug.state().breakpoints['main.rho']");
+      assert.deepEqual(bpState, [bpLine]);
+
+      // Run: the instrumented compile parks the debuggee at the breakpoint.
+      await page.evaluate("window.rhoPlayground.debug.run()");
+      await page.waitFor("window.rhoPlayground.debug.phase() === 'stopped'", 60000);
+      await page.waitFor("window.rhoPlayground.debug.state().locals.length > 0", 30000);
+      const stop = await page.evaluate("window.rhoPlayground.debug.state().stop");
+      assert.equal(stop.line, bpLine, `the stop must sit on the breakpoint line, got ${JSON.stringify(stop)}`);
+      assert.equal(stop.functionName, "main");
+      assert.equal(stop.file, "main.rho");
+      // The stopped line wears the wash in the editor.
+      await page.waitFor("document.querySelector('.rho-debug-stop-line') !== null");
+      // The locals read the parked frame's shadow block BEFORE the stopped
+      // statement runs: i = 0, total = 0.
+      const locals = await page.evaluate("window.rhoPlayground.debug.state().locals");
+      const byName = Object.fromEntries(locals.map((l) => [l.name, l.display]));
+      assert.equal(byName["i"], "0");
+      assert.equal(byName["total"], "0");
+
+      // Step in: the call enters bump's body, and the shadow call stack
+      // carries the caller's frame (innermost first, mapped to its file).
+      await page.evaluate("window.rhoPlayground.debug.resume('stepIn')");
+      await page.waitFor("window.rhoPlayground.debug.phase() === 'stopped'", 30000);
+      await page.waitFor("window.rhoPlayground.debug.state().locals.length > 0", 30000);
+      const steppedStop = await page.evaluate("window.rhoPlayground.debug.state().stop");
+      assert.equal(steppedStop.functionName, "bump", `the step must enter bump, got ${JSON.stringify(steppedStop)}`);
+      assert.ok(steppedStop.line >= bumpBodyLine, `the step must land in bump's body, got ${JSON.stringify(steppedStop)}`);
+      const stack = await page.evaluate("window.rhoPlayground.debug.state().stack");
+      assert.ok(stack.length >= 1, "the in-flight call carries the shadow frame");
+      assert.equal(stack[0].name, "main");
+      const steppedLocals = await page.evaluate("window.rhoPlayground.debug.state().locals");
+      const steppedByName = Object.fromEntries(steppedLocals.map((l) => [l.name, l.display]));
+      assert.equal(steppedByName["t"], "0");
+      assert.equal(steppedByName["k"], "0");
+
+      // Continue: the run goes to the breakpoint's next hit, where a
+      // variable's value has moved under the park.
+      await page.evaluate("window.rhoPlayground.debug.resume('run')");
+      await page.waitFor("window.rhoPlayground.debug.phase() === 'stopped'", 30000);
+      await page.waitFor("window.rhoPlayground.debug.state().locals.length > 0", 30000);
+      const secondStop = await page.evaluate("window.rhoPlayground.debug.state().stop");
+      assert.equal(secondStop.line, bpLine, `the second hit must sit on the breakpoint line, got ${JSON.stringify(secondStop)}`);
+      const secondLocals = await page.evaluate("window.rhoPlayground.debug.state().locals");
+      const secondByName = Object.fromEntries(secondLocals.map((l) => [l.name, l.display]));
+      assert.equal(secondByName["i"], "1", `i must have advanced to 1, got ${JSON.stringify(secondByName)}`);
+      assert.equal(secondByName["total"], "0");
+
+      // The loop's remaining iterations hit the same breakpoint once more
+      // before the run can finish.
+      await page.evaluate("window.rhoPlayground.debug.resume('run')");
+      await page.waitFor("window.rhoPlayground.debug.phase() === 'stopped'", 30000);
+      // The time-limit law: a park suspends the run budget, so the stop
+      // outlives the plain run's 5-second limit (a plain run would have
+      // been stopped by now), and resuming spends only the remainder.
+      await new Promise((resolve) => setTimeout(resolve, 5600));
+      assert.equal(
+        await page.evaluate("window.rhoPlayground.debug.phase()"),
+        "stopped",
+        "a parked run must survive past the plain run's time limit",
+      );
+      await page.evaluate("window.rhoPlayground.debug.resume('run')");
+
+      // Continue: the loop runs to the end and the Output tab answers.
+      await page.evaluate("window.rhoPlayground.debug.resume('run')");
+      await page.waitFor("window.rhoPlayground.debug.phase() === 'exited'", 30000);
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      assert.match(
+        await page.evaluate("document.querySelector('#output .value').textContent"),
+        // total = 2*total + 14*i per iteration (bump returns t + 14*k): 0,
+        // then 0, then 14, then 2*14 + 28 = 56.
+        /main\(\) → 56/,
+      );
+      // The debugged run's cost line reports the RUNNING time (parks
+      // excluded) and the heap balanced.
+      assert.match(
+        await page.evaluate("document.querySelector('#output .detail').textContent"),
+        /ran in \d+\.\d{2} ms · 0 objects alive/,
       );
       assert.deepEqual(page.problems, []);
     } finally {

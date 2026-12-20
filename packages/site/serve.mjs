@@ -47,7 +47,14 @@ function resolveFile(root, urlPath) {
 
 /**
  * Serve `root` on 127.0.0.1. `port` 0 picks a free port.
- * Resolves to `{ origin, close }`.
+ *
+ * The playground route rides cross-origin-isolation headers (COOP/COEP):
+ * the debugger's debuggee parks a web worker in `Atomics.wait`, and
+ * browsers hand `SharedArrayBuffer` only to an isolated page — a law of
+ * response headers (meta tags do not count in Chromium), so the local
+ * preview and the tests carry them exactly as an isolating host would.
+ * Every subresource of the page is same-origin, so `require-corp` costs
+ * the page nothing. Other routes are untouched.
  */
 export async function startStaticServer(root, port = 0) {
   const notFoundPage = join(root, "404.html");
@@ -66,10 +73,24 @@ export async function startStaticServer(root, port = 0) {
       response.end("Not found");
       return;
     }
-    response.writeHead(200, {
+    const headers = {
       "Content-Type": TYPES[extname(file)] ?? "application/octet-stream",
       "Cache-Control": "no-store",
-    });
+    };
+    if (extname(file) === ".html" && (request.url === "/playground" || request.url === "/playground/")) {
+      headers["Cross-Origin-Opener-Policy"] = "same-origin";
+      headers["Cross-Origin-Embedder-Policy"] = "require-corp";
+    }
+    // A worker script is itself a frame-like document under cross-origin
+    // isolation: a COEP page's workers refuse to start unless the worker
+    // script's own response carries a COEP header (`coep-frame-resource-
+    // needs-coep-header`). Every worker this site spawns is same-origin, so
+    // `credentialless` on the worker's own response is the precise fix —
+    // keyed off the fetch's destination, exactly the requests that need it.
+    if ((request.headers["sec-fetch-dest"] ?? "") === "worker") {
+      headers["Cross-Origin-Embedder-Policy"] = "credentialless";
+    }
+    response.writeHead(200, headers);
     createReadStream(file).pipe(response);
   });
   await new Promise((resolve, reject) => {

@@ -44,7 +44,7 @@ export class WorkerRunner implements DebuggeeRunner {
     this.cells = new Int32Array(this.sab);
   }
 
-  start(opts: { wasm: Uint8Array; breakpoints: ArmedBreakpoint[]; stopOnEntry: boolean }): void {
+  start(opts: { wasm: Uint8Array; breakpoints: ArmedBreakpoint[]; stopOnEntry: boolean; input?: Uint8Array }): void {
     // The worker file sits beside this module after the build.
     const workerUrl = new URL("./debugWorker.js", import.meta.url);
     this.worker = new Worker(fileURLToPath(workerUrl), {
@@ -68,12 +68,14 @@ export class WorkerRunner implements DebuggeeRunner {
       }
     });
     // The initial breakpoint set rides the start message; the worker arms
-    // it before running main.
+    // it before running main. `input`, when given, is the program's whole
+    // stdin — the worker serves it as one chunk, then end of input.
     this.worker.postMessage({
       type: "start",
       wasm: opts.wasm,
       breakpoints: opts.breakpoints,
       stopOnEntry: opts.stopOnEntry,
+      ...(opts.input !== undefined ? { input: opts.input } : {}),
     });
   }
 

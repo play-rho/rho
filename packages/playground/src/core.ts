@@ -21,7 +21,7 @@ import {
   TRAP_KIND_NEG_LEN,
   TraceStackFrame,
 } from "@play-rho/compiler";
-import type { Diagnostic } from "@play-rho/compiler";
+import type { Diagnostic, EmitOptions } from "@play-rho/compiler";
 import { browserCanvasSurfaceMaker } from "./canvas.js";
 
 /** A diagnostic with a 1-based line and column for display. */
@@ -113,10 +113,21 @@ export function formatValue(value: unknown): string {
   return String(value);
 }
 
-/** Type-check and compile `source`, without running it. */
-export function compileProgram(api: CompilerApi, source: string): CompileOutcome {
+/**
+ * Type-check and compile `source`, without running it. `opts.build`, when
+ * given, rides the compile (`build: { debug: "full" }` is the debugger's
+ * instrumented build); without it the compile is byte-identical to the
+ * plain path — the debug options exist only for the caller that asks.
+ */
+export function compileProgram(
+  api: CompilerApi,
+  source: string,
+  opts?: { build?: EmitOptions },
+): CompileOutcome {
   const compileStart = performance.now();
-  const compiled = api.compile(source);
+  const compiled = api.compile(source, {
+    ...(opts?.build !== undefined ? { build: opts.build } : {}),
+  });
   const compileMs = performance.now() - compileStart;
   const diagnostics = locateDiagnostics(api, source, compiled.diagnostics);
   return compiled.ok && compiled.wasm !== undefined
