@@ -2742,6 +2742,7 @@ The allocation policy:
 | `W0210` | style lint | manual index loops | a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling; `rho lint --fix` rewrites the provably safe shapes |
 | `W0211` | project driver | module shadowing | a local binding named like an imported module — the fixed resolution order answers the binding first, so the file's later `mod.` chains read the binding; the diagnostic names the import-alias fix |
 | `W0212` | type checker | redundant widening casts | a scalar cast the implicit widening absorbs — the value already widens to (or already carries) the cast's target where it flows (a slot, a binary operand, a comparison); the lint rides `rho lint` and the language server, and the fix deletes the `as T` text |
+| `W0213` | style lint | manual unwrap-or matches | a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v, Err(_) => d`) spelling the builtin `unwrapOr` method by hand; the checker records only matches it resolved over the builtin Option/Result, `rho lint --fix` rewrites the plain-value fallbacks, and a computed fallback (whose eager evaluation the method would change) never reports |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded

@@ -184,7 +184,7 @@ pub fn spec() -> Spec {
 ///
 /// Prints `-00007`, `FF`, then `-ff`.
 pub fn i32(v: i32, s: Spec) -> string {
-  i64(v as i64, s)
+  i64(v, s)
 }
 
 /// The i64 twin of i32; the workhorse the other integer form delegates to.
@@ -454,7 +454,7 @@ pub fn f64Exp(v: f64, s: Spec) -> string {
   } else {
     out += "+";
   }
-  out += digitsRadix(g as i64, 10, false);
+  out += digitsRadix(g, 10, false);
   pad(out, s, true)
 }
 
@@ -896,10 +896,8 @@ fn digitsToI64(dd: Array[byte]) -> i64 {
     return 0;
   }
   let mut n: i64 = 0;
-  let mut i = 0;
-  while i < dd.len() {
-    n = n * 10 + dd[i] as i64;
-    i += 1;
+  for i in 0..dd.len() {
+    n = n * 10 + dd[i];
   }
   if n >= 9007199254740992i64 {
     return 0;
@@ -956,10 +954,7 @@ fn assemble(m: i64, e2: i32, neg: bool) -> f64 {
 
 fn exactSlow(dec: string, exp: i32, neg: bool) -> f64 {
   let none = bigint.fromI64(0);
-  let num = match bigint.fromDecimalString(dec) {
-    Some(v) => v,
-    None => none,
-  };
+  let num = bigint.fromDecimalString(dec).unwrapOr(none);
   if exp >= 0 {
     if exp >= 310 {
       return makeInf(neg); // N >= 1, so the value passes 2^1024
@@ -1099,10 +1094,7 @@ fn bigBitLen(a: Array[i64]) -> i32 {
 
 // The number as an i64 (the callers only ask when it fits); a miss is 0.
 fn bigToI64(a: Array[i64]) -> i64 {
-  match bigint.toI64(a) {
-    Some(v) => v,
-    None => 0,
-  }
+  bigint.toI64(a).unwrapOr(0)
 }
 
 // Whether the bignum's lowest bit is set: the trimmed limbs make limb
@@ -1158,12 +1150,10 @@ fn bigDivmod(a: Array[i64], b: Array[i64]) -> (Array[i64], Array[i64]) {
     n -= 1;
     // quo *= 2 in place (the long division's quotient shift), 30-bit limbs.
     let mut carry = 0i64;
-    let mut i = 0;
-    while i < quo.len() {
+    for i in 0..quo.len() {
       let v = quo[i] * 2 + carry;
       quo[i] = v & 0x3FFFFFFF;
       carry = v >> 30;
-      i += 1;
     }
     if carry > 0 {
       quo.push(carry & 0x3FFFFFFF);

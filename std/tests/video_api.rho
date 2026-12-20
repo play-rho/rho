@@ -178,10 +178,7 @@ fn headerOf(b: Bytes) -> string {
   while nl < b.len() && b[nl] != 10 {
     nl += 1;
   }
-  match string.fromBytes(prefix(b, nl)) {
-    Some(s) => s,
-    None => "?",
-  }
+  string.fromBytes(prefix(b, nl)).unwrapOr("?")
 }
 
 fn showW(r: Result[Bytes, video.Y4mErr], label: string) -> string {

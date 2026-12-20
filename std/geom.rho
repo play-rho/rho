@@ -241,12 +241,10 @@ fn isFin(v: f64) -> bool {
 
 // True when every f64 in `xs` is finite (`isFin` over the run).
 fn allFinite(xs: Array[f64]) -> bool {
-  let mut i = 0;
-  while i < xs.len() {
+  for i in 0..xs.len() {
     if !isFin(xs[i]) {
       return false;
     }
-    i += 1;
   }
   true
 }

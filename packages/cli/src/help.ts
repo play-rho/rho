@@ -264,6 +264,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       "Every finding is a warning carrying its code and its errors-page anchor; 'rho lint --list' enumerates the lints and 'rho --explain <CODE>' explains one.",
       "The exit status is 1 while any finding stands, so a CI gates on it; a file the compiler refuses is reported in full and counts as failed.",
       "A file with a finding that has no mechanical fix is left untouched, never half-edited; a fully fixed run exits 0.",
+      "A finding a tree's authors judged and chose to leave is a deliberate keep: a lint-keeps.toml beside the linted tree (the nearest one walking up names it) lists one [keep.<label>] table per keep — code, path, line, and the reason — and the run suppresses exactly those findings. A keep whose finding moved or was fixed is stale: the run names it and exits 1, so the list stays every keep's honest home.",
       "A file lints as the module it ships as; a *.test.rho file or a file declaring fn main lints as the root it is.",
       "Under the compile's own std dependency — or a linted directory named 'std' — a unit also owes its module example, so 'rho lint std' is the std tree's own gate.",
     ],
@@ -273,7 +274,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho lint --fix src", comment: "apply the mechanical fixes in place" },
       { line: "rho lint --list", comment: "every lint, its rule and its fix" },
     ],
-    exit: "Exit status: 0 no finding stands (an all-fixed --fix run included); 1 findings stand or a file failed to compile.",
+    exit: "Exit status: 0 no finding stands (an all-fixed --fix run included); 1 findings stand, a stale keep, or a file failed to compile.",
   },
   {
     name: "doc",

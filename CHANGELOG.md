@@ -8,6 +8,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the `unwrapOr` match has its own lint (W0213 manual-unwrap-or), and
+  `rho lint std` gates at exit 0 over a named keep list** — the checker
+  records every two-arm `match o { Some(x) => x, None => d }` it resolved
+  over the builtin Option/Result (the Result twin included, either arm
+  order, qualified or bare spellings), and `rho lint` renders the
+  suggestion with a mechanical fix that spells the match as
+  `scrutinee.unwrapOr(fallback)`. The fix fires only where it is
+  behavior-identical: the method evaluates its fallback eagerly (the match
+  evaluates it only on the absent arm), so a computed fallback — a call, an
+  index, arithmetic, a block with a `return` — never reports, a loose
+  scrutinee's fix takes the grouping, and the fix refuses a comment outside
+  the two regions whose text survives (the scrutinee's and the fallback's).
+  The type truth is the checker's own, so a user enum with `Some`-spelled
+  variants never records. The census ran over std and the whole tree:
+  every hit was a true positive, std's sixteen became `.unwrapOr(...)`
+  through `rho lint --fix`, and the tree carries none. The manual-index-loop
+  backlog the fixer refuses is now named, not open: `std/lint-keeps.toml`
+  carries one `[keep.<label>]` table per deliberate keep (code, path, line,
+  reason — the diagnostic's own refusal clause plus what the loop is);
+  `rho lint` honors the nearest `lint-keeps.toml` walking up from each
+  linted file, suppresses exactly those findings, and refuses a stale entry
+  (one whose finding moved or was fixed) and a malformed one, so the gate
+  stays honest — `rho lint std` exits 0 while every keep is named, 27 of
+  them, and the W0212 singles the lintfix3 landing left standing behind the
+  all-or-nothing-per-file law are applied now. The W0210 diagnostic's
+  fixless wording names its refusal facts, so a keep's reason quotes the
+  diagnostic.
 - **`rho lint --fix` is sound, and it leaves canonical text** — the std sweep
   of 2026-12-20 found the fixer buggy three ways and worked around each by
   hand; all three are fixed in the tool. A parenthesized operand's fix

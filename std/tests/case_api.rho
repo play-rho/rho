@@ -59,10 +59,8 @@ fn scaleCorpus(n: i32) -> string {
 fn checksum(s: string) -> i64 {
   let cs = s.chars();
   let mut sum: i64 = 0;
-  let mut i = 0;
-  while i < cs.len() {
-    sum += cs[i] as i32 as i64;
-    i += 1;
+  for i in 0..cs.len() {
+    sum += cs[i] as i32;
   }
   sum + cs.len() as i64 * 4294967296
 }

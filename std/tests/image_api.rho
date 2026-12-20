@@ -48,7 +48,7 @@ fn sumOf(img: image.Image) -> i64 {
   let mut sum: i64 = 0;
   let mut i = 0;
   while i < img.pixels.len() {
-    sum += img.pixels[i] as i64;
+    sum += img.pixels[i];
     i += 1;
   }
   sum
@@ -128,7 +128,7 @@ fn sumOfRgba(img: image.Rgba) -> i64 {
   let mut sum: i64 = 0;
   let mut i = 0;
   while i < img.pixels.len() {
-    sum += img.pixels[i] as i64;
+    sum += img.pixels[i];
     i += 1;
   }
   sum
@@ -230,7 +230,7 @@ fn boxDirect(img: image.Image, radius: i32) -> image.Image {
                 x + dx
               }
             };
-            sum += img.pixels[(ny * img.width + nx) * 3 + c] as i64;
+            sum += img.pixels[(ny * img.width + nx) * 3 + c];
             dx += 1;
           }
           dy += 1;
@@ -279,10 +279,8 @@ fn pushBe32(mut out: Bytes, v: i32) {
 
 fn pushAscii(mut out: Bytes, s: string) {
   let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     out.push(cs[i] as i32);
-    i += 1;
   }
 }
 
@@ -290,17 +288,13 @@ fn pushAscii(mut out: Bytes, s: string) {
 fn chunkD(tag: string, body: Bytes) -> Bytes {
   let mut cd: Bytes = Bytes.new(4 + body.len());
   pushAscii(cd, tag);
-  let mut i = 0;
-  while i < body.len() {
+  for i in 0..body.len() {
     cd.push(body[i]);
-    i += 1;
   }
   let mut out: Bytes = Bytes.new(12 + body.len());
   pushBe32(out, body.len());
-  let mut j = 0;
-  while j < cd.len() {
+  for j in 0..cd.len() {
     out.push(cd[j]);
-    j += 1;
   }
   pushBe32(out, hash.crc32Bytes(cd));
   out
@@ -349,14 +343,12 @@ fn assemble(parts: Array[Bytes]) -> Bytes {
 
 fn withByte(data: Bytes, at: i32, v: i32) -> Bytes {
   let mut out = Bytes.new();
-  let mut i = 0;
-  while i < data.len() {
+  for i in 0..data.len() {
     if i == at {
       out.push(v & 0xFF);
     } else {
       out.push(data[i]);
     }
-    i += 1;
   }
   out
 }
@@ -376,10 +368,8 @@ fn dropEnd(data: Bytes, n: i32) -> Bytes {
 // One extra byte after the end.
 fn withTail(data: Bytes) -> Bytes {
   let mut out = Bytes.new();
-  let mut i = 0;
-  while i < data.len() {
+  for i in 0..data.len() {
     out.push(data[i]);
-    i += 1;
   }
   out.push(0);
   out
@@ -561,10 +551,8 @@ fn xSumImage(w: i32, h: i32) -> image.Image {
 
 fn copyBytes(data: Bytes) -> Bytes {
   let mut out = Bytes.new();
-  let mut i = 0;
-  while i < data.len() {
+  for i in 0..data.len() {
     out.push(data[i]);
-    i += 1;
   }
   out
 }

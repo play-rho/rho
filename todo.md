@@ -2,7 +2,7 @@
 
 Status: pre-0.1.0. Nothing is published, so every item here may break syntax
 and semantics until the 0.1.0 freeze (item 17). This file lists gaps only:
-an item leaves it the day its acceptance is met. Of the first 51 items, 41
+an item leaves it the day its acceptance is met. Of the first 51 items, 42
 have landed and 33 was folded into 55; their text is in this file's history
 (`git log -p -- todo.md`). Numbers are never reused.
 
@@ -57,30 +57,6 @@ cycles) and the guide's Memory chapter.
 live objects after `rho_gc_collect()` and the off build is byte-identical to
 today's; `rho_abi_reset()` returns the leak count to zero; a cycle of `Drop`
 structs shows in the leak report.
-
-## 13. Style lints — what remains — in flight (lane-lang13)
-
-**Stands.** W0210 manual-index-loop (with its `for`-loop quick fix), W0212
-redundant-widening-cast, W0206 and W0207. The std sweep of 2026-12-20 closed
-279 findings by hand-verified rewrites.
-
-**Change.**
-
-- The two language gaps: `loop { break value }` (a loop that hands a result
-  out) and the two-sequence `for a, b in xs, ys` zip form (lane-lang13).
-- The `match o { Some(x) => x, None => d }` shape (and its `Result` twin)
-  → `o.unwrapOr(d)`, as the next free `W02xx` code — landed only if a run
-  over std shows real hits and zero false positives, else a `rho lint`
-  suggestion.
-- The 129 W0210 findings that stand in 24 std files: the fixer refuses
-  their shapes and the fix law is all-or-nothing per file, so
-  `rho lint std` exits 1. Either teach the lint those shapes or record them
-  as deliberate keeps, named, so the std gate is green again.
-- The fixer's own bugs are item 43.
-
-**Acceptance.** `break value` and the zip form each have a pinned match;
-the unwrapOr lint's hit count over std is recorded in its test and a
-false-positive fixture stays silent; `rho lint std` exits 0.
 
 ## 16. Documentation — what remains
 
@@ -714,13 +690,13 @@ imports as its own module; the site loads `std-sources` per package.
 ```
 In flight
   34 M2 inferred requirements + rho doc --capabilities (caps34m2)
-  12 collector + reset (collect12)      13 break value + zip (lang13)
+  12 collector + reset (collect12)
   43 the fixer's three bugs (lintfix3)      20 string hash (strhash20), JSON perf (jsonperf)
 
 Next, before more lanes pile in
   54 split the monoliths (pure moves)      16 rho help + the reference split
   42 rho_debug encoding      17 Node 26 leg
-  13 the unwrapOr lint and the 129 W0210      34 std's cfg(simd) paths and the site page
+  34 std's cfg(simd) paths and the site page
 
 Then
   51 packages/modules/units + #[export] ──► 55 the packages ──► 52 ABI (phases 1–3 after 51, 4–6 after 55)

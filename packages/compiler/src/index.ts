@@ -48,7 +48,7 @@ import {
   TRACE_STACK_MAX_FRAMES,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
-import { lintModule, redundantCastLints, lintVoiceFor } from "./lints.js";
+import { lintModule, redundantCastLints, lintVoiceFor, unwrapOrLints } from "./lints.js";
 import { typedExternImports } from "./typedexterns.js";
 import {
   buildProject,
@@ -270,6 +270,9 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       );
       if (voice.indexLoop) {
         checked.diagnostics.push(...redundantCastLints(checked.redundantCasts, { source, base: 0 }));
+      }
+      if (voice.unwrapOr) {
+        checked.diagnostics.push(...unwrapOrLints(checked.unwrapOrMatches, { source, base: 0 }));
       }
     }
     return checked;
@@ -1083,7 +1086,7 @@ export type { ParseResult };
 export { format, formatResult, formatConstDefault } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
-export type { CheckResult, ConstDef, EnumCtorInfo, PatternInfo } from "./checker.js";
+export type { CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
 export { lowerModule } from "./lower.js";
 export { eliminateTailRecursion } from "./tailrec.js";
 export type { TailRecResult } from "./tailrec.js";
@@ -1132,6 +1135,7 @@ export {
   MISSING_MODULE_EXAMPLE_LINT_CODE,
   MANUAL_INDEX_LOOP_LINT_CODE,
   REDUNDANT_CAST_LINT_CODE,
+  UNWRAP_OR_LINT_CODE,
   lintModule,
   lintVoiceFor,
   missingDocSkeleton,
