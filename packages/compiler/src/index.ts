@@ -232,6 +232,7 @@ function compileChecked(
   // adds the step hook (the lowering inserts the rho_debug.step sites).
   const ir = lowerModule(checked, {
     ...(opts?.build?.debug !== undefined ? { debug: opts.build.debug } : {}),
+    ...(opts?.build?.coverage !== undefined ? { coverage: opts.build.coverage } : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
   });
@@ -1101,6 +1102,6 @@ export {
   TRACE_ENTRY_BYTES,
   TRACE_STACK_MAX_FRAMES,
 } from "./ir.js";
-export type { IrModule, IrFunc, IrInstr, IrLocal } from "./ir.js";
+export type { IrModule, IrFunc, IrInstr, IrLocal, CoverageInfo, CoverageSite } from "./ir.js";
 // builtins-doc.ts is deliberately NOT re-exported into this barrel: the barrel rides every browser bundle of the compiler, and the builtin doc tables are pure data — consumers (lsp analysis, `rho doc`, the api page) import the zero-dependency subpath `@play-rho/compiler/builtins-doc` directly.
 // The barrel carries only re-exports with a consumer outside their defining module: `checkModule`, `AssignmentFlow`, `elideBoundsChecks`, `hoistInvariantAccess`, `FORMAT_WIDTH`, `DEFAULT_STACK_BUDGET` and `TRAP_RECORD_SIZE` keep no barrel line — each symbol stays exported from its own module for internal cross-file use, and consumers import it there. The pass-level exports that remain (`lowerModule`, `eliminateTailRecursion`, `inlineFunctions`, `insertRc`, `verifyRcBalance`, `emitWasm`, `emitMinimalModule`, the encoder encodings) are alive: single-pass tests drive them through this public surface.

@@ -362,8 +362,9 @@ describe("rho build options", () => {
         ],
         [
           "[build]\nbogus = 1\n",
-          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log`,
+          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, coverage`,
         ],
+        ["[build]\ncoverage = 1\n", `'coverage' must be true or false, found integer`],
         [
           '[build]\nfeatures = "simd"\n',
           `'features' must be an array of quoted feature names, found string`,

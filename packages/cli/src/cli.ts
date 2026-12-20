@@ -36,6 +36,7 @@ import {
   generateDeclarations,
   instantiateRho,
   locateDiagnostic,
+  moduleAtOffset,
   offsetToLineCol,
   RhoAbiMismatch,
   RhoOOM,
@@ -112,7 +113,7 @@ const USAGE_LINES: string[] = [
   "  rho check [<file.rho>|<dir>] [--diagnostics json]  Type-check without emitting Wasm",
   "  rho run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs] [--report]  Run main() — a source, a project directory, or a compiled module",
   "  rho watch [<file.rho>|<dir>] [--run]        Recompile on every save; with --run, run again on each",
-  "  rho test [paths...] [--list] [--filter S] [--timeout S] [-q] [--wasmtime]  Run *.test.rho files",
+  "  rho test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--wasmtime]  Run *.test.rho files",
   "  rho fmt [paths...] [--check] [--diff]      Format *.rho files in place",
   "  rho lint [paths...] [--fix] [--list]       Lint *.rho files — the W02xx lints, with mechanical fixes",
   "  rho doc [<file.rho>|<dir>] [--builtins] [--out <file>]  Emit the API reference as markdown",
@@ -147,7 +148,7 @@ const HELP_DIAGNOSTICS =
   "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed. One additive field: a diagnostic the compiler proved derivative of an earlier error also carries \"downstream\": true (absent on every other entry, and the list is never filtered). A failed rho check also closes with a per-file error tally on stderr — its header splits the count when followers exist, `2 errors in 2 files (1 root, 1 downstream)` — and --diagnostics json leaves the tally out.";
 /** The `rho test` paragraph. */
 const HELP_TEST =
-  "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. The files run in parallel — each on its own worker thread (one per file, a pool as wide as the machine's cores), the same compile-and-run engines as ever — and every verdict line prints in the discovery order (sorted paths) the moment every earlier file's verdict has printed, so the output reads exactly like a serial run. A test's verdict is its run's exit status: the file must compile, run without trapping, and main() must return 0 — a test states its expectations in code, as checks (std/test's Suite, whose exitCode(s) is main's return, is the conventional shape), never in comment headers, which stay prose; the optional // title: comment only names the test in the results and in --filter. A failed test's result line is followed by the stdout the run itself printed — the suite's failure report — on stderr. --timeout S bounds each file's whole run (compile included): a file still going when its time is up fails naming it — `✘ <file> — timed out after Ss` — with whatever it printed under the line; the default is 60 seconds, and --timeout 0 disables the limit. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. --coverage is reserved for the per-statement line coverage the debug section will instrument — the compiler does not carry the counters yet, so the flag refuses with that named, and the suite runs without it. -q/--quiet drops the passing lines; failing tests and the summary always print. A directory argument compiles its tests with the project the directory sits in — the manifest's [build] options and [dependencies] graph — so 'rho test examples/app' tests a project from anywhere; a test file named directly stays single-file.";
+  "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. The files run in parallel — each on its own worker thread (one per file, a pool as wide as the machine's cores), the same compile-and-run engines as ever — and every verdict line prints in the discovery order (sorted paths) the moment every earlier file's verdict has printed, so the output reads exactly like a serial run. A test's verdict is its run's exit status: the file must compile, run without trapping, and main() must return 0 — a test states its expectations in code, as checks (std/test's Suite, whose exitCode(s) is main's return, is the conventional shape), never in comment headers, which stay prose; the optional // title: comment only names the test in the results and in --filter. A failed test's result line is followed by the stdout the run itself printed — the suite's failure report — on stderr. --timeout S bounds each file's whole run (compile included): a file still going when its time is up fails naming it — `✘ <file> — timed out after Ss` — with whatever it printed under the line; the default is 60 seconds, and --timeout 0 disables the limit. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. --coverage compiles every file as the coverage build — one i32 counter per statement, bumped by the statement's slot at the top of its range, the map riding the rho_debug section's cov payload — and each file's summary prints after its result line: per source file, the statements its run covered over the file's total and the covered line ranges. The counters read out of the run's own memory (a trap's partial run reports what it reached), the lines resolve through the same offset law the diagnostics use, and the suite's merged total prints after the summary; --lcov <file> writes the same numbers as an LCOV tracefile (SF per source, DA per line, LF/LH sums, end_of_record; '-' means stdout). Both need the in-process engine's counter table, so they refuse beside --wasmtime. -q/--quiet drops the passing lines; failing tests and the summary always print. A directory argument compiles its tests with the project the directory sits in — the manifest's [build] options and [dependencies] graph — so 'rho test examples/app' tests a project from anywhere; a test file named directly stays single-file.";
 /** The `rho check` paragraph. */
 const HELP_CHECK =
   "rho check <file>: the file is checked the way its project uses it. Outside a project the file IS the program — the root law applies: its pub fns are the compiled module's exports and must keep the ABI-safe shapes ('pub' on a struct, enum, trait or const is accepted everywhere and carries no export rule). Inside a project (a rho.toml at or above the file) the project decides: the entry and a *.test.rho check as the programs they are — the same root rules, the manifest's [dependencies] routing their imports — and any other file checks as a module of the project, exactly the way an import of it compiles: 'pub' stays the module's public-surface notation, the export rules don't apply, imports route through the manifest's dependency graph — so a library module checks cleanly mid-development, before anything imports it. A directory (or rho.toml) argument — or no argument inside a project — checks the entry's import closure: a module the entry never reaches is not in it, and naming the file is how it gets checked.";
@@ -165,7 +166,7 @@ const HELP_DOC =
   "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, pub constants with their types, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented. The run closes with one coverage metric on stderr — how many of the module's pub fns carry a fenced rho example in their own doc run, `doc: 12/30 pub fns with an example (40%)` — a report, never a diagnostic ('rho lint' is where the diagnostics live).";
 /** The build-options paragraph. */
 const HELP_BUILD_OPTIONS =
-  "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --stack-budget N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, alloc-log; the bare simd key is a deprecated alias for features), which shapes the module\'s linear memory, how out of memory reports, and the stack-budget check in bytes (default 524288; 0 disables it). debug = true implies alloc-log; debug = \"full\" is the instrumented build — the debugger\'s step hook (a rho_debug.step call at every statement boundary, the locals spilled to a frame shadow block, the rho_debug section) on top of every debug = true instrument — which the DAP adapter (rho-dap) drives; it also implies alloc-log, and --wasmtime refuses it (the hook needs the in-process engine). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
+  "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --stack-budget N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, alloc-log, coverage; the bare simd key is a deprecated alias for features), which shapes the module\'s linear memory, how out of memory reports, and the stack-budget check in bytes (default 524288; 0 disables it). debug = true implies alloc-log; debug = \"full\" is the instrumented build — the debugger\'s step hook (a rho_debug.step call at every statement boundary, the locals spilled to a frame shadow block, the rho_debug section) on top of every debug = true instrument — which the DAP adapter (rho-dap) drives; it also implies alloc-log, and --wasmtime refuses it (the hook needs the in-process engine). coverage = true builds the per-statement counters in (rho test --coverage turns it on per run without a manifest). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
 /** The leak report paragraph. */
 const HELP_LEAK_REPORT =
   "--leak-report (rho run): after main() returns with heap objects still live, print the leak histogram to stderr — one line per leaked type, `2 × Node (allocated at main.rho:6, main.rho:7)` — from the allocation log the module kept: every heap allocation records its type tag and source line, the disposal walk removes them, and the report buckets what is left. A row whose type carries an `impl Drop` hook is marked `[Drop]` — the hook never ran for those objects, the cycle shape that keeps every count above zero. A run that ends clean prints nothing. The log rides the build: `[build] alloc-log = true` (or debug = true, which implies it) builds it in, and --leak-report turns it on for the runs it compiles itself; a prebuilt module without the log reports the live count and names the flags. Types resolve by name for the modules this run compiled; a prebuilt module's entries name their builtin kinds or bare type tags. --wasmtime cannot read the log, so the pair refuses.";
@@ -285,7 +286,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "test",
-    usage: "test [paths...] [--list] [--filter S] [--timeout S] [-q] [--wasmtime]",
+    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--wasmtime]",
     summary: "Run *.test.rho files — a test passes when its run exits 0",
     details: [HELP_TEST, HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_PROJECTS, HELP_EXIT],
   },
@@ -1034,6 +1035,7 @@ function resolveBuildOptions(
     ...(base.moduleName !== undefined ? { moduleName: base.moduleName } : {}),
     ...(base.features !== undefined ? { features: base.features } : {}),
     ...(base.debug !== undefined ? { debug: base.debug } : {}),
+    ...(base.coverage === true ? { coverage: true } : {}),
     ...(allocLog ? { allocLog: true } : {}),
   };
 }
@@ -2531,6 +2533,25 @@ function discoverTests(root: string): string[] {
   return discoverRhoFiles(root, ".test.rho");
 }
 
+/**
+ * One source file's statement coverage as one test run measured it
+ * (`rho test --coverage`): the file's display path, its statement sites as
+ * covered/total counts, and the per-line merged execution counts — ascending
+ * by line, one entry per line that carries at least one statement site, the
+ * exact records the LCOV tracefile's `DA:` lines spell. Plain objects all the
+ * way down: the outcome crosses the worker boundary structured-cloned.
+ */
+export interface TestCoverageFile {
+  /** The source file's display path (relative to cwd) the report names. */
+  file: string;
+  /** Statement sites the file carries in the compiled module. */
+  total: number;
+  /** Sites the run executed at least once. */
+  covered: number;
+  /** Per-line execution counts, ascending by line (LCOV's DA records). */
+  lines: { line: number; count: number }[];
+}
+
 /** What one test file did under `rho test`. */
 export interface TestOutcome {
   /** The result line's name: the file's `// title:`, else its path from cwd. */
@@ -2542,6 +2563,15 @@ export interface TestOutcome {
   diagnostic?: string;
   /** The run's own stdout, shown under a failure: the suite's report lines. */
   stdout?: string;
+  /**
+   * The run's per-source-file statement coverage (`--coverage`): one entry
+   * per source file that contributed statement sites to the compiled module
+   * (the test file itself, its imported project files, the std units it
+   * pulled in), sorted by display path. Present only when the flag asked for
+   * the instrumented build and the run left an instance to read — a
+   * `--wasmtime` run reports none, and a file that never compiled neither.
+   */
+  coverage?: TestCoverageFile[];
 }
 
 /** The optional observers a host hangs on one test file's run. */
@@ -2550,6 +2580,62 @@ export interface TestRunHooks {
   onStart?: (name: string) => void;
   /** Every chunk the test's own run writes to stdout, as it is written. */
   onStdout?: (text: string) => void;
+}
+
+/**
+ * Read one run's coverage counters out of the instance's exported memory and
+ * map every statement slot onto its source file and line: the slot's span is
+ * a composite-source offset, so the module it lands in answers through
+ * `moduleAtOffset` — the exact resolution the compile diagnostics use — the
+ * line through `offsetToLineCol` over that module's own source, and the file
+ * label through the diagnostic law (the root module reports under the test
+ * file's own relative path, an imported module under its display path).
+ * Lines carrying statement sites merge their slots' counts additively (two
+ * sites on one line are one DA record); `total`/`covered` stay per STATEMENT,
+ * the honest pair the summary prints. `[]` when the run left no readable
+ * memory or the counter region does not fit it — a host that cannot read the
+ * table reports no coverage, never a wrong number.
+ */
+function readTestCoverage(
+  project: ProjectCompileResult,
+  cov: NonNullable<EmitReport["coverage"]>,
+  instance: WebAssembly.Instance | undefined,
+  rootLabel: string,
+): TestCoverageFile[] {
+  if (instance === undefined) return [];
+  const memory = instance.exports["memory"];
+  if (!(memory instanceof WebAssembly.Memory)) return [];
+  const span = cov.base + 4 * cov.stmts.length;
+  if (span > memory.buffer.byteLength) return [];
+  const view = new DataView(memory.buffer);
+  const files = new Map<string, { total: number; covered: number; lines: Map<number, number> }>();
+  for (let i = 0; i < cov.stmts.length; i++) {
+    const site = cov.stmts[i]!;
+    const mod = moduleAtOffset(project.modules, site.start);
+    const local = site.start - mod.base;
+    if (local < 0 || local >= mod.source.length) continue;
+    const line = offsetToLineCol(mod.source, local).line;
+    const label = mod.base === 0 ? rootLabel : displayPath(mod.path);
+    let entry = files.get(label);
+    if (entry === undefined) {
+      entry = { total: 0, covered: 0, lines: new Map() };
+      files.set(label, entry);
+    }
+    entry.total += 1;
+    const count = view.getInt32(cov.base + 4 * i, true);
+    if (count > 0) entry.covered += 1;
+    entry.lines.set(line, (entry.lines.get(line) ?? 0) + count);
+  }
+  return [...files.entries()]
+    .map(([file, entry]) => ({
+      file,
+      total: entry.total,
+      covered: entry.covered,
+      lines: [...entry.lines.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([line, count]) => ({ line, count })),
+    }))
+    .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
 
 /**
@@ -2571,7 +2657,11 @@ export interface TestRunHooks {
  * worker thread the parallel runner gives each file, whose terminate is the
  * only interrupt a wasm loop cannot outwait); the wasmtime spawn kills
  * itself at the same deadline, so a `--wasmtime` test cannot hang past its
- * limit either. `hooks` stream the run's progress to that host.
+ * limit either. `hooks` stream the run's progress to that host. A build with
+ * `coverage: true` (the `--coverage` flag) compiles the instrumented build
+ * and, when the run leaves an instance to read, attaches the per-source-file
+ * statement counts to the outcome — a failed test reports the coverage its
+ * partial run reached, exactly what its counters hold.
  */
 export async function runOneTest(
   file: string,
@@ -2596,10 +2686,28 @@ export async function runOneTest(
   hooks?.onStart?.(name);
   const testScopes = scopes ?? singleFileScopes(file);
 
+  // The coverage build (`--coverage`): the counters are this run's own
+  // instrumentation — the run owns its shape, the same law `rho run
+  // --report` keeps — so the flag layers `coverage: true` over the resolved
+  // options here, with the report sink the compile fills (the counter
+  // region's base and the statement map). A build without the flag compiles
+  // byte-identical to the plain shape.
+  const covSink: { report?: EmitReport } = {};
+  const covOn = build.coverage === true;
   const project = compileProject(source, {
     path: file,
     resolve: diskResolver(),
-    build,
+    ...(covOn
+      ? {
+          build: {
+            ...build,
+            coverage: true,
+            onReport: (r: EmitReport) => {
+              covSink.report = r;
+            },
+          },
+        }
+      : { build }),
     // The project's dependency graph when the run is project-rooted; a
     // single-file test still gets the builtin `std` dependency.
     scopes: testScopes,
@@ -2684,28 +2792,44 @@ export async function runOneTest(
     // A trapped run is a failed test carrying the trap's message.
     return { name, passed: false, reason: err instanceof Error ? err.message : String(err) };
   }
+  // The coverage read, over the instance right after the run — the counters
+  // live in the exported memory and survive a trap the way the leak report's
+  // table does, so a failed test reports the coverage its partial run
+  // reached. A run that left no instance (or a memory too small for the
+  // table) reports none.
+  const cov =
+    covOn && covSink.report?.coverage !== undefined
+      ? readTestCoverage(
+          project,
+          covSink.report.coverage,
+          "instance" in run ? run.instance : undefined,
+          path,
+        )
+      : undefined;
+  const withCov = (outcome: TestOutcome): TestOutcome =>
+    cov !== undefined && cov.length > 0 ? { ...outcome, coverage: cov } : outcome;
   if (!run.ok) {
     // A checked runtime failure reports the record's message with the same
     // file:line:col resolution the compile diagnostics use.
     if (run.kind === "trap" && run.trap !== undefined) {
-      return { name, passed: false, reason: trapMessage(run.trap, project, path), stdout };
+      return withCov({ name, passed: false, reason: trapMessage(run.trap, project, path), stdout });
     }
     if (run.kind === "result-err") {
-      return {
+      return withCov({
         name,
         passed: false,
         reason: trapMessage(run.trap, project, path, run.reason),
         stdout,
-      };
+      });
     }
-    return { name, passed: false, reason: run.reason, stdout };
+    return withCov({ name, passed: false, reason: run.reason, stdout });
   }
   if (run.ret !== 0) {
     // Nonzero is the one verdict a test program itself can produce: a
     // failing check makes main() return the suite's nonzero exit code.
-    return { name, passed: false, reason: `main() returned ${String(run.ret)}`, stdout };
+    return withCov({ name, passed: false, reason: `main() returned ${String(run.ret)}`, stdout });
   }
-  return { name, passed: true };
+  return withCov({ name, passed: true });
 }
 
 /**
@@ -2716,6 +2840,87 @@ export async function runOneTest(
  * a serial run computed, on the worker's own thread.
  */
 const TEST_WORKER_URL = new URL("./test-worker.js", import.meta.url);
+
+/** A covered-percentage word: whole percents plain, otherwise one decimal. */
+function coveragePercent(covered: number, total: number): string {
+  if (total === 0) return "100%";
+  const p = Math.round((covered / total) * 1000) / 10;
+  return `${Number.isInteger(p) ? String(p) : p.toFixed(1)}%`;
+}
+
+/** The covered lines compressed into ascending ranges (`2-4, 7`). */
+function coveredLineRanges(lines: { line: number; count: number }[]): string {
+  const hits = lines.filter((l) => l.count > 0).map((l) => l.line);
+  const parts: string[] = [];
+  let start = 0;
+  let prev = 0;
+  for (const line of hits) {
+    if (start !== 0 && line === prev + 1) {
+      prev = line;
+      continue;
+    }
+    if (start !== 0) parts.push(start === prev ? `${start}` : `${start}-${prev}`);
+    start = line;
+    prev = line;
+  }
+  if (start !== 0) parts.push(start === prev ? `${start}` : `${start}-${prev}`);
+  return parts.join(", ");
+}
+
+/**
+ * Merge every outcome's per-source coverage into one map keyed by source
+ * label: counts add (a statement two test files reach counts both runs'
+ * executions), `covered` recomputes off the merged counts, and the per-file
+ * totals agree because the same source lowers to the same statement sites
+ * under every root. Insertion order follows the outcomes' discovery order,
+ * so the LCOV records and the total come out in the run's own order.
+ */
+function mergeCoverage(outcomes: TestOutcome[]): Map<string, TestCoverageFile> {
+  const merged = new Map<string, { total: number; counts: Map<number, number> }>();
+  for (const outcome of outcomes) {
+    for (const file of outcome.coverage ?? []) {
+      let entry = merged.get(file.file);
+      if (entry === undefined) {
+        entry = { total: file.total, counts: new Map() };
+        merged.set(file.file, entry);
+      }
+      for (const { line, count } of file.lines) {
+        entry.counts.set(line, (entry.counts.get(line) ?? 0) + count);
+      }
+    }
+  }
+  return new Map(
+    [...merged.entries()].map(([file, entry]) => {
+      const lines = [...entry.counts.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([line, count]) => ({ line, count }));
+      return [
+        file,
+        {
+          file,
+          total: entry.total,
+          covered: lines.filter((l) => l.count > 0).length,
+          lines,
+        },
+      ];
+    }),
+  );
+}
+
+/** One LCOV record per source file: SF, the DA records ascending, LF, LH. */
+function renderLcov(merged: Map<string, TestCoverageFile>): string {
+  const out: string[] = [];
+  for (const file of merged.values()) {
+    out.push(`SF:${file.file}`);
+    for (const { line, count } of file.lines) {
+      out.push(`DA:${line},${count}`);
+    }
+    out.push(`LF:${file.lines.length}`);
+    out.push(`LH:${file.lines.filter((l) => l.count > 0).length}`);
+    out.push("end_of_record");
+  }
+  return out.join("\n") + (out.length > 0 ? "\n" : "");
+}
 
 /** One test file queued for the parallel runner, with its run's inputs. */
 interface TestTask {
@@ -3720,9 +3925,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "-q", "--quiet", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, -q/--quiet, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--profile", ...BUILD_VALUE_FLAGS],
       true,
       false,
       ["--filter"],
@@ -3736,15 +3941,29 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     const timeoutSec = timeoutFlagValue(values) ?? DEFAULT_TEST_TIMEOUT_SEC;
-    if (flags.has("--coverage")) {
-      // The flag's surface is real, the counters are not: coverage reads the
-      // per-statement counts the debug section instruments, and the debug
-      // section does not carry them yet — refusing says so and names the
-      // dependency, never silently running as if the flag were spelled.
+    // Coverage (`--coverage`): every file compiles as the coverage build and
+    // its run's statement counts report under the verdict line. The counters
+    // are read out of the in-process instance's memory, so the external
+    // engine cannot serve them — the same law `rho run --report` keeps.
+    const wantCoverage = flags.has("--coverage");
+    if (wantCoverage && useWasmtime) {
       console.error(
-        "error: --coverage is not available yet — it reports the lines a run reached, counted by the debug section, and the debug section does not carry per-statement counters yet; the suite runs without it once that lands",
+        "error: --coverage reads the in-process engine's counter table after each run — --wasmtime runs the files externally and cannot provide it",
       );
       process.exit(1);
+    }
+    const lcovPath = values.get("--lcov");
+    if (lcovPath !== undefined) {
+      // The trace needs the counters, so it rides the coverage build: a bare
+      // --lcov without --coverage would write a file nobody instrumented for.
+      if (!wantCoverage) {
+        console.error("error: --lcov writes the coverage counters' LCOV tracefile — pass --coverage beside it");
+        process.exit(1);
+      }
+      if (lcovPath.length === 0) {
+        console.error("error: --lcov needs a file path");
+        process.exit(1);
+      }
     }
     const overrides = buildFlagOverrides(flags, values);
 
@@ -3893,7 +4112,10 @@ async function runCommand(): Promise<void> {
         tasks.push({
           file,
           wasmtime: useWasmtime,
-          build: group.buildOpts,
+          // --coverage turns every file's compile into the coverage build —
+          // the flag layers over the group's manifest shape the way a build
+          // flag would.
+          build: wantCoverage ? { ...group.buildOpts, coverage: true } : group.buildOpts,
           ...(scopes !== undefined ? { scopes } : {}),
           timeoutSec,
         });
@@ -3902,12 +4124,16 @@ async function runCommand(): Promise<void> {
 
     let passed = 0;
     let failed = 0;
+    // Every outcome, in the order its verdict printed — the coverage merge
+    // and the LCOV trace read the same run order the output shows.
+    const outcomes: TestOutcome[] = [];
     // The pool: files run on worker lanes — one thread per lane, as many
     // lanes as the machine has cores — while the verdicts still print in the
     // queue's order, the serial run's output, streamed. A file that runs
     // past its `--timeout` dies with its worker and fails naming it (the
     // deadline is the lane's timer; the test's own thread is gone).
     await runTestPool(tasks, (outcome) => {
+      outcomes.push(outcome);
       if (outcome.passed) {
         passed += 1;
         // Quiet keeps the verdict to the summary: a passing test says nothing.
@@ -3915,6 +4141,20 @@ async function runCommand(): Promise<void> {
       } else {
         failed += 1;
         console.log(`✘ ${outcome.name} — ${outcome.reason}`);
+      }
+      // The file's coverage summary prints after its result line — a passing
+      // file's under the verdict, a failing file's under the failure (its
+      // counters are the partial run's, the same honesty the leak report
+      // keeps for a trapped run). Quiet drops a passing file's line with its
+      // verdict; failing files always speak.
+      if (outcome.coverage !== undefined && (outcome.passed ? !quiet : true)) {
+        for (const file of outcome.coverage) {
+          console.log(
+            `  coverage ${file.file}: ${file.covered}/${file.total} statements (${coveragePercent(file.covered, file.total)}) — lines ${coveredLineRanges(file.lines)}`,
+          );
+        }
+      }
+      if (!outcome.passed) {
         // A failed run's own stdout — the suite's failure report, the lines
         // that say which check broke and what arrived instead — prints
         // indented under the result line, and a compile failure carries its
@@ -3935,6 +4175,31 @@ async function runCommand(): Promise<void> {
     let summary = `${passed} passed, ${failed} failed`;
     if (filters.length > 0) summary += `, ${filteredOut} filtered out`;
     console.log(summary);
+    // The coverage total, after the suite's summary: the sources merged
+    // across every file's run (counts additive, exactly what geninfo-style
+    // merging does), then the LCOV tracefile when --lcov named one.
+    if (wantCoverage) {
+      const merged = mergeCoverage(outcomes);
+      const total = [...merged.values()].reduce((sum, f) => sum + f.total, 0);
+      const covered = [...merged.values()].reduce((sum, f) => sum + f.covered, 0);
+      console.log(
+        `coverage total: ${covered}/${total} statements (${coveragePercent(covered, total)}) across ${merged.size} source file${merged.size === 1 ? "" : "s"}`,
+      );
+      if (lcovPath !== undefined) {
+        const text = renderLcov(merged);
+        try {
+          if (lcovPath === "-") {
+            process.stdout.write(text);
+          } else {
+            writeFileSync(lcovPath, text);
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.error(`error: failed to write '${displayPath(lcovPath)}': ${msg}`);
+          process.exit(1);
+        }
+      }
+    }
     process.exit(failed > 0 ? 1 : 0);
   }
 

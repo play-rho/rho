@@ -506,6 +506,25 @@ export type IrInstr =
    */
       debugStep?: number;
   /**
+   * The coverage-site marker (`EmitOptions.coverage`): the lowering inserts
+   * one zero-argument call stamped with the statement's slot — its ordinal
+   * in `IrModule.coverage.stmts` — at every statement boundary of a coverage
+   * build, and the emitter expands the stamp into one balanced i32
+   * load-add-store against the slot's word in the module-global counter
+   * region. The stamp rides the SAME synthetic `rho_debug.step` call shape
+   * the step hook uses (every IR pass between here and the emitter treats
+   * it like any other void extern call), but a coverage-only build declares
+   * no extern for it: the emitter answers the stamp before any callee
+   * lookup, so no import exists, no host hook runs, and the per-statement
+   * cost is the three instruction increment — the standard counter cost,
+   * with no call out of the module. Loop unrolling may copy a stamped site
+   * (both copies are the same source statement, so both bump the same
+   * counter — the execution count stays exact); inlining may carry a stamped
+   * site into a caller for the same reason (the slot, unlike the step
+   * frame, is absolute and misattribution-proof).
+   */
+      covSlot?: number;
+  /**
    * A borrowed-RESULT element get: the indexed-place read the field-assignment
    * law writes through (`items[0].n = v` over a `let mut` Array binding). The
    * slot's reference belongs to the collection — the call is `rho_array_get`
@@ -787,6 +806,21 @@ export interface DebugModuleInfo {
   frames: DebugFrameInfo[];
 }
 
+/** One statement site of a coverage build: its source span (composite
+ * coordinates, the same offsets the `debugInfo` steps and the diagnostics
+ * carry). Slot i of the counter region counts executions of the statement
+ * whose site is `coverage.stmts[i]`. */
+export interface CoverageSite {
+  start: number;
+  end: number;
+}
+
+/** The coverage build's statement map: one site per stamped boundary, in
+ * stamp order (site i answers counter word i). */
+export interface CoverageInfo {
+  stmts: CoverageSite[];
+}
+
 export interface IrModule {
   structs: StructDef[];
   enums: EnumDef[];
@@ -822,6 +856,19 @@ export interface IrModule {
    * the plain debug build.
    */
   debugInfo?: DebugModuleInfo;
+  /**
+   * The coverage build's statement map (`EmitOptions.coverage`): one entry
+   * per statement boundary the lowering stamped, in stamp order — entry i is
+   * the statement whose `covSlot` stamp is i, with its source span (composite
+   * coordinates, exactly the `debugInfo` steps' spans). The emitter reserves
+   * one i32 word per entry in the counter region it places below the bump
+   * heap, records the region's absolute base in the `rho_debug` section's
+   * `cov` payload and in `EmitReport.coverage`, and expands each stamp into
+   * the word's increment. Absent on every non-coverage build — and on a
+   * coverage build whose program carries no statement boundaries at all,
+   * which keeps such a build byte-identical to the plain release shape.
+   */
+  coverage?: CoverageInfo;
   /**
    * Display path of the entry source, when the caller gave one (`rho run
    * file.rho`, `rho build`). Emitted into the fixed source-name region

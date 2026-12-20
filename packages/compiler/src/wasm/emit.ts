@@ -301,6 +301,24 @@ export interface EmitOptions {
    * bytes and adds per-site work; a release build never sets it.
    */
   counters?: boolean;
+  /**
+   * Emit the per-statement coverage counters (default false): a counter
+   * region in linear memory — one i32 word per statement boundary, placed
+   * just below the bump heap — and one balanced increment at the top of
+   * every statement's range, keyed by the statement's slot (its ordinal in
+   * `IrModule.coverage`). The lowering stamps the sites (the same boundary
+   * shape the step hook stamps); the emitter expands each stamp into the
+   * plain i32 load-add-store — no import, no host callback, no shadow
+   * blocks — so the per-statement cost is exactly the counter increment,
+   * the standard instrumentation cost. The statement map rides the
+   * `rho_debug` custom section's `cov` payload (base address plus every
+   * slot's source span) and `EmitReport.coverage` for in-process hosts, so
+   * a run's counters map back to lines per file. The instrumentation
+   * changes the module's bytes; every other build carries none of it, and a
+   * coverage build whose program has no statement boundaries emits no
+   * region and no section — byte-identical to the plain release shape.
+   */
+  coverage?: boolean;
 }
 
 /** One code-section function's line of the build report (see `EmitReport`). */
@@ -369,6 +387,16 @@ export interface EmitReport {
    * (allocations, dups, drops, each one i32 little-endian).
    */
   counters?: { base: number; funcs: string[] };
+  /**
+   * The coverage counter region when `EmitOptions.coverage` is on: its base
+   * address in linear memory and the statement map — statement slot i owns
+   * the word `base + 4*i` (one i32 little-endian execution count) and
+   * carries the source span `stmts[i]`, composite coordinates exactly as
+   * the `rho_debug` section's `cov` payload spells them. A host maps the
+   * spans onto per-file lines (the same offset law the diagnostics use) and
+   * reports covered/total statements and an LCOV trace.
+   */
+  coverage?: { base: number; stmts: { start: number; end: number }[] };
 }
 
 // RHO_ABI_VERSION lives in host.ts: it is the host-side contract
@@ -810,6 +838,15 @@ let traceNamesEmit: Map<string, { ptr: number; len: number }> | undefined;
  * which keeps their call path (and bytes) exactly as before.
  */
 let debugStepEmit: { base: number; frames: Map<string, DebugFrameInfo> } | undefined;
+/**
+ * The coverage build's counter region base (`EmitOptions.coverage`): the
+ * absolute linear-memory address of word 0, one i32 per statement slot.
+ * FuncEmitter meets a `covSlot`-stamped call and expands it into that
+ * slot's increment — three instructions, no import, no host callback.
+ * Negative on every other build, which keeps their call path (and bytes)
+ * exactly as before.
+ */
+let covEmitBase = -1;
 
 /**
  * Free-list head table: `FREE_LIST_CLASSES` words in the reserved runtime
@@ -10992,6 +11029,28 @@ class FuncEmitter {
   }
 
   /**
+   * One coverage counter increment (`EmitOptions.coverage`, the `covSlot`
+   * stamp the lowering left at a statement boundary): the same balanced
+   * load-add-store `bumpCounters` uses, against the statement slot's word
+   * in the counter region — leaving the operand stack exactly as it found
+   * it, so the bump sits directly at the boundary whatever the statement's
+   * own code does around it. No import and no host callback ride the bump:
+   * the whole per-statement cost is these three instructions. No-op in a
+   * build without the instrumentation.
+   */
+  private bumpCoverage(slot: number): void {
+    if (covEmitBase < 0) return;
+    const w = this.w;
+    const addr = covEmitBase + slot * 4;
+    w.byte(OP_I32_CONST).s32(addr);
+    w.byte(OP_I32_CONST).s32(addr);
+    w.byte(OP_I32_LOAD).u32(2).u32(0);
+    w.byte(OP_I32_CONST).s32(1);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
+
+  /**
    * The scalar members of a value-struct IR local (its group): wasm width
    * plus the group-relative byte offset each member occupies when the group
    * is embedded in a heap object. Undefined for anything that is not a
@@ -12364,6 +12423,17 @@ class FuncEmitter {
           this.emitElementAccess(instr, inline);
           return;
         }
+        // The coverage build's statement boundary (`covSlot` stamp): the
+        // slot's counter increment, emitted BEFORE any callee resolution —
+        // a coverage-only build declares no `rho_debug.step` extern at all,
+        // so the stamped call's name has no index to find and the stamp is
+        // the whole instruction. When the step hook rides the same build
+        // (`debugStep` stamp too), the increment lands first and the
+        // spill-and-call expansion below follows it.
+        if (instr.covSlot !== undefined && covEmitBase >= 0) {
+          this.bumpCoverage(instr.covSlot);
+          if (instr.debugStep === undefined || debugStepEmit === undefined) return;
+        }
         const calleeIdx = this.funcIndices.get(instr.func);
         if (calleeIdx === undefined) {
           // Every user function the reachability walk kept and every runtime
@@ -13438,11 +13508,31 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // slot` and the `rho_debug` section records the absolute base.
   const debugInfo = module.debugInfo;
   const debugStepBase = debugInfo !== undefined ? (countersOn ? counterBase + 12 * module.funcs.length : module.heapStart) : -1;
-  const heapStart = debugInfo !== undefined
-    ? debugStepBase + debugInfo.shadowBytes
-    : countersOn
-      ? counterBase + 12 * module.funcs.length
-      : module.heapStart;
+  // The coverage build's counter region (`EmitOptions.coverage`) rides
+  // after the shadow blocks: one i32 word per statement slot, zero-initialized
+  // memory like the shadows (no data segment — reserving it here is the
+  // whole placement). The stamps bump `covBase + 4*slot`; the `rho_debug`
+  // section's `cov` payload and `EmitReport.coverage` record the absolute
+  // base and the statement spans. A build without the instrumentation (or
+  // without statement boundaries — the lowering records no map for one)
+  // leaves `covBase` negative and every byte below the heap exactly as it
+  // was.
+  const covStmts = module.coverage?.stmts;
+  const covBase =
+    opts?.coverage === true && covStmts !== undefined && covStmts.length > 0
+      ? debugInfo !== undefined
+        ? debugStepBase + debugInfo.shadowBytes
+        : countersOn
+          ? counterBase + 12 * module.funcs.length
+          : module.heapStart
+      : -1;
+  const heapStart = covBase >= 0
+    ? covBase + 4 * covStmts!.length
+    : debugInfo !== undefined
+      ? debugStepBase + debugInfo.shadowBytes
+      : countersOn
+        ? counterBase + 12 * module.funcs.length
+        : module.heapStart;
   const dataPages = Math.ceil(heapStart / 65536);
   let initialPages: number;
   if (requestedPages === undefined) {
@@ -13498,6 +13588,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           frames: new Map(debugInfo.frames.map((f) => [f.name, f])),
         }
       : undefined;
+  covEmitBase = covBase;
   // The leak report's allocation log (`EmitOptions.allocLog`): a release
   // build emits none of it — the table helpers stay out, and the module
   // stays byte-identical to the unchecked shape.
@@ -15578,7 +15669,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // span, the locals visible there). The DAP adapter reads the section to
   // turn a stopped (frame, stmt) pair into locations and variable values;
   // a section-absent module simply carries no hook.
-  if (debugInfo !== undefined) {
+  // The coverage build's `cov` payload: the counter region's absolute base
+  // and every statement slot's source span (slot i owns the word
+  // `base + 4*i`), so a host that holds only the module bytes can map the
+  // counters back to lines per file. In-process hosts read the same map off
+  // `EmitReport.coverage`.
+  const covPayload =
+    opts?.coverage === true && module.coverage !== undefined && covBase >= 0
+      ? { base: covBase, stmts: module.coverage.stmts.map((s) => [s.start, s.end]) }
+      : undefined;
+  if (debugInfo !== undefined || covPayload !== undefined) {
     const localsJson = (locals: DebugStepLocal[]): unknown =>
       locals.map((l) => ({
         name: l.name,
@@ -15590,7 +15690,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     const payload = JSON.stringify({
       v: 1,
       base: debugStepBase,
-      frames: debugInfo.frames.map((f) => ({
+      frames: (debugInfo?.frames ?? []).map((f) => ({
         id: f.id,
         name: f.name,
         base: debugStepBase + f.base,
@@ -15602,6 +15702,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           locals: localsJson(s.locals),
         })),
       })),
+      ...(covPayload !== undefined ? { cov: covPayload } : {}),
     });
     const section = new ByteWriter();
     section.name("rho_debug").raw(new TextEncoder().encode(payload));
@@ -15751,6 +15852,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
         .map((fn) => fn.name)
         .sort(),
       ...(countersOn ? { counters: { base: counterBase, funcs: keptFuncs.map((fn) => fn.name) } } : {}),
+      ...(covBase >= 0 && module.coverage !== undefined
+        ? { coverage: { base: covBase, stmts: module.coverage.stmts.map((s) => ({ start: s.start, end: s.end })) } }
+        : {}),
     });
   }
 
