@@ -389,7 +389,7 @@ const VEC_SOURCE = [
 ].join("\n");
 
 const MAIN_LINES = [
-  'import "vec.rho";',
+  'import "vec";',
   "",
   "fn main() -> i32 {",
   "  let e = vec.Color.Green(7);",

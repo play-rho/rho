@@ -8,6 +8,7 @@
 // carries over from the tier design), and the generated page's freshness
 // (the engine cross included: the committed engine grid is the probes' own
 // answers).
+import { resolverTarget } from "./import-resolver.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -39,7 +40,7 @@ const stdDir = join(root, "std");
 /** The std-resolving compile the CLI and tools/std.test.mjs both spell. */
 const resolveStd = (path, importingFile) => {
   try {
-    return readFileSync(join(dirname(importingFile), path), "utf8");
+    return readFileSync(resolverTarget(path, importingFile), "utf8");
   } catch {
     return null;
   }

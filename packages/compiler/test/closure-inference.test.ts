@@ -42,7 +42,7 @@ const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 /**
  * Serve the toolchain's real std units under the `std` dependency root. The
  * driver hands the import as written (to resolve against the importing file's
- * directory — the std units' own bare imports like `import "sort.rho";` ride
+ * directory — the std units' own bare imports like `import "sort";` ride
  * this form) plus the rooted dependency candidates; both join to the same
  * rooted path, and only paths under the root answer, so a same-named file
  * under the project never becomes a second resolution.

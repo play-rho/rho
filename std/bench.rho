@@ -66,8 +66,8 @@
 /// }
 /// ```
 
-import "clock.rho";
-import "sort.rho";
+import "clock";
+import "sort";
 
 /// One finished benchmark: the counts as requested, and the batch spans the
 /// monotonic clock measured.

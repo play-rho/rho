@@ -2,7 +2,7 @@
  * @play-rho/esbuild-plugin — import .rho files directly in an esbuild build.
  *
  * Every `.rho` import is compiled with @play-rho/compiler during the build
- * (multi-file projects included: `import "lib.rho";` resolves through the
+ * (multi-file projects included: `import "lib";` resolves through the
  * filesystem exactly as the CLI resolves it) and the import resolves to
  * generated ES-module glue that instantiates the module once at import time
  * (top-level await) and exports one function per `pub fn` plus `main`,

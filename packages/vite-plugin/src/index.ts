@@ -2,7 +2,7 @@
  * @play-rho/vite-plugin — import .rho files directly in a vite app.
  *
  * Every `.rho` import is compiled with @play-rho/compiler during the build
- * (multi-file projects included: `import "lib.rho";` resolves through the
+ * (multi-file projects included: `import "lib";` resolves through the
  * filesystem exactly as the CLI resolves it), the wasm binary is emitted as
  * a build asset, and the import resolves to generated ES-module glue that
  * instantiates the module once at import time (top-level await) and exports
@@ -723,7 +723,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       const source = readFileSync(file, "utf8");
       const moduleName = path.basename(file, ".rho");
 
-      // The project driver: `import "lib.rho";` resolves against the
+      // The project driver: `import "lib";` resolves against the
       // importing file's directory, exactly as the CLI resolves it, and
       // `import "std/json";` routes into the builtin std dependency's root.
       // Every imported file joins the watch graph; the flattening (qualify,

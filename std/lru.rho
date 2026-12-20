@@ -86,7 +86,7 @@
 /// }
 /// ```
 
-import "sort.rho";
+import "sort";
 
 /// One cache entry: the value, the recency stamp, and the LFU hit count.
 /// Fields are module-private by convention — build caches with

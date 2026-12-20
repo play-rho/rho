@@ -105,6 +105,7 @@ import { installedStdRoot } from "@play-rho/compiler/node";
 import { ProfileError, resolveActiveBuild } from "./profiles.js";
 import { createZip } from "./zip.js";
 import { runWatch } from "./watch.js";
+import { rhoDiskResolver } from "./embed.js";
 import { commandManual, commandNames, renderCommandList, renderCommandManual, HELP_EXPLAIN } from "./help.js";
 
 /** The edit distance between two short tokens (command and flag names). */
@@ -286,19 +287,14 @@ function diagnosticsMode(cmd: string, values: Map<string, string>): "json" | und
 }
 
 /**
- * The disk resolver the CLI compiles with: an import path as written,
- * resolved against the importing file's directory; returns the file's source
- * or null when it cannot be read.
+ * The disk resolver the CLI compiles with: an import candidate — always a
+ * file path — resolved against the importing file's directory; the file's
+ * source, a directory module's files (ResolvedModule) for an entry probe,
+ * or null when nothing answers. The loaders' shared resolver spells the
+ * whole law (see embed.ts).
  */
 function diskResolver(): NonNullable<ProjectOptions["resolve"]> {
-  return (path, importingFile) => {
-    const baseDir = dirname(resolve(importingFile === "<root>" ? process.cwd() : importingFile));
-    try {
-      return readFileSync(resolve(baseDir, path), "utf8");
-    } catch {
-      return null;
-    }
-  };
+  return rhoDiskResolver();
 }
 
 function readSource(input: string): string {

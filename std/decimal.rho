@@ -85,7 +85,7 @@
 // import is priced: fmt's retained message literals ride this edge even
 // for a program that never calls toF64 (tools/std.test.mjs documents the
 // measured bound on decimal's unused-import row).
-import "fmt.rho";
+import "fmt";
 
 // ------------------------------------------------------------- the type --
 

@@ -19,7 +19,7 @@ import {
  */
 
 const VEC = "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n";
-const MAIN = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec.triple(14)\n}\n';
+const MAIN = 'import "vec";\n\nfn main() -> i32 {\n  vec.triple(14)\n}\n';
 
 function project(files: Record<string, string>, main = "main.rho"): PlaygroundProject {
   return { files: new Map(Object.entries(files)), main };
@@ -61,7 +61,7 @@ describe("invalidFileNameReason", () => {
     );
     const std = new Map([["std/test.rho", unit]]);
     const suiteOf = (want: number) =>
-      `import "comb.rho";\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqI32(s, "triple", ${want}, comb.triple(2));\n  println(test.report(s));\n  test.exitCode(s)\n}\n`;
+      `import "comb";\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqI32(s, "triple", ${want}, comb.triple(2));\n  println(test.report(s));\n  test.exitCode(s)\n}\n`;
     const filesOf = (suite: string) =>
       new Map([
         ["comb.rho", VEC],
@@ -113,18 +113,18 @@ describe("checkProjectProgram", () => {
   });
 
   it("reports an unresolvable import on its line in the root file", () => {
-    const main = 'import "ghost.rho";\n\nfn main() -> i32 {\n  0\n}\n';
+    const main = 'import "ghost";\n\nfn main() -> i32 {\n  0\n}\n';
     const outcome = checkProjectProgram(api, project({ "main.rho": main, "vec.rho": VEC }));
     assert.equal(outcome.ok, false);
     assert.equal(outcome.main.length, 1);
     assert.equal(outcome.main[0]!.line, 1);
-    assert.match(outcome.main[0]!.message, /cannot resolve import 'ghost\.rho'/);
+    assert.match(outcome.main[0]!.message, /cannot resolve import 'ghost'/);
     // The untouched tab is no part of the project and owns no view.
     assert.equal(outcome.modules.has("vec.rho"), false);
   });
 
   it("keeps a module's main out of the program and says so on the import line", () => {
-    const main = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec.triple(1)\n}\n';
+    const main = 'import "vec";\n\nfn main() -> i32 {\n  vec.triple(1)\n}\n';
     const withMain = 'pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n\nfn main() -> i32 {\n  0\n}\n';
     const outcome = checkProjectProgram(api, project({ "main.rho": main, "vec.rho": withMain }));
     assert.equal(outcome.main.length, 1);
@@ -132,7 +132,7 @@ describe("checkProjectProgram", () => {
   });
 
   it("checks a single-file project exactly like the single-file path", () => {
-    const outcome = checkProjectProgram(api, project({ "main.rho": MAIN.replace('import "vec.rho";\n\n', "").replaceAll("vec.", "") }));
+    const outcome = checkProjectProgram(api, project({ "main.rho": MAIN.replace('import "vec";\n\n', "").replaceAll("vec.", "") }));
     // The import is gone, but vec.triple became triple, which is undefined.
     assert.equal(outcome.ok, false);
     assert.match(outcome.main[0]!.message, /undefined function 'triple'/);
@@ -152,7 +152,7 @@ describe("compileProjectProgram", () => {
   });
 
   it("a compile error in the root file compiles nothing and reports locally", () => {
-    const broken = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec.triple("fourteen")\n}\n';
+    const broken = 'import "vec";\n\nfn main() -> i32 {\n  vec.triple("fourteen")\n}\n';
     const outcome = compileProjectProgram(api, project({ "main.rho": broken, "vec.rho": VEC }));
     assert.equal(outcome.ok, false);
     assert.equal(outcome.outcome.ok, false);
@@ -172,9 +172,9 @@ describe("runProjectProgram", () => {
   });
 
   it("runs a three-file chain where the root imports through an import", async () => {
-    const mid = 'import "leaf.rho";\n\npub fn twice(n: i32) -> i32 {\n  leaf.one() + n\n}\n';
+    const mid = 'import "leaf";\n\npub fn twice(n: i32) -> i32 {\n  leaf.one() + n\n}\n';
     const leaf = "pub fn one() -> i32 {\n  1\n}\n";
-    const main = 'import "mid.rho";\n\nfn main() -> i32 {\n  mid.twice(41)\n}\n';
+    const main = 'import "mid";\n\nfn main() -> i32 {\n  mid.twice(41)\n}\n';
     const result = await runProjectProgram(
       api,
       project({ "main.rho": main, "mid.rho": mid, "leaf.rho": leaf }),
@@ -184,7 +184,7 @@ describe("runProjectProgram", () => {
   });
 
   it("locates a trap in the root program against the composite source", async () => {
-    const main = 'import "vec.rho";\n\nfn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n';
+    const main = 'import "vec";\n\nfn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n';
     const result = await runProjectProgram(api, project({ "main.rho": main, "vec.rho": VEC }));
     assert.equal(result.ok, false);
     // The root is the composite's first file, so its line numbers are its own.
@@ -194,7 +194,7 @@ describe("runProjectProgram", () => {
   it("does not run when the project does not compile", async () => {
     const result = await runProjectProgram(
       api,
-      project({ "main.rho": 'import "ghost.rho";\n\nfn main() -> i32 {\n  0\n}\n' }),
+      project({ "main.rho": 'import "ghost";\n\nfn main() -> i32 {\n  0\n}\n' }),
     );
     assert.equal(result.ok, false);
     assert.equal(result.wasmBytes, undefined);
@@ -206,17 +206,16 @@ describe("runProjectProgram", () => {
  * The std layer: the toolchain's units resolve UNDER the project's files, so
  * an `import "std/<name>";` compiles without the unit being an open tab. The
  * law mirrors the site's stdLayerOf (src/assets/playground.ts): every unit
- * sits under the path spellings an import probes — the first-class
- * `std/<stem>.rho`, the legacy `../std/<stem>.rho`, and a unit's bare
- * sibling `<stem>.rho` — and a project file of the same name keeps
- * precedence.
+ * sits under its one canonical key, the first-class `std/<stem>.rho` (a
+ * unit's own sibling imports probe bare spellings, which the resolver joins
+ * against the importing unit's directory onto the same key), and a project
+ * file of the same name keeps precedence.
  */
 function stdLayer(units: Record<string, string>): Map<string, string> {
   const layer = new Map<string, string>();
   for (const [stem, source] of Object.entries(units)) {
-    for (const key of [`std/${stem}.rho`, `../std/${stem}.rho`, `${stem}.rho`]) {
-      if (!layer.has(key)) layer.set(key, source);
-    }
+    const key = `std/${stem}.rho`;
+    if (!layer.has(key)) layer.set(key, source);
   }
   return layer;
 }
@@ -239,19 +238,8 @@ describe("the std layer", () => {
     assert.equal([...outcome.infos.filter((info) => info.path !== "main.rho")].length, 1);
   });
 
-  it("answers the legacy and sibling spellings through the same layer", () => {
-    for (const spelling of ['import "../std/unit.rho";', 'import "std/unit.rho";']) {
-      const outcome = checkProjectProgram(api, {
-        files: new Map([["main.rho", `${spelling}\n\nfn main() -> i32 {\n  unit.answer()\n}\n`]]),
-        main: "main.rho",
-        std: stdLayer({ unit: UNIT }),
-      });
-      assert.equal(outcome.ok, true, `${spelling}: ${JSON.stringify(outcome.main)}`);
-    }
-  });
-
   it("walks a unit's own sibling imports through the layer", async () => {
-    const outer = 'import "inner.rho";\n\npub fn answer() -> i32 {\n  inner.one() + 41\n}\n';
+    const outer = 'import "inner";\n\npub fn answer() -> i32 {\n  inner.one() + 41\n}\n';
     const inner = 'pub fn one() -> i32 {\n  1\n}\n';
     const result = await runProjectProgram(api, {
       files: new Map([["main.rho", 'import "std/outer";\n\nfn main() -> i32 {\n  outer.answer()\n}\n']]),

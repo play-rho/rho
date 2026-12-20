@@ -35,11 +35,11 @@
 // Deterministic behavior: a pure function of the event array; the same
 // events always yield the same Stats, byte for byte.
 
-import "../../../std/hash.rho";
-import "../../../std/regex.rho";
-import "../../../std/sort.rho";
-import "../../../std/text.rho";
-import "model.rho";
+import "model";
+import "std/hash";
+import "std/regex";
+import "std/sort";
+import "std/text";
 
 // The error-rate budget, in percent of all events; the verdict and both
 // renderers quote it from here so they cannot drift.

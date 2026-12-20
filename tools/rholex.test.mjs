@@ -35,6 +35,7 @@
  */
 
 import { describe, it } from "node:test";
+import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -52,15 +53,6 @@ const demoDir = join(rootDir, "demo");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 const mainPath = join(demoDir, "tools", "rholex", "main.rho");
 
-function diskResolver() {
-  return (path, importingFile) => {
-    try {
-      return readFileSync(join(dirname(importingFile), path), "utf8");
-    } catch {
-      return null;
-    }
-  };
-}
 
 /** Run the compiled tool binary over stdin bytes; returns what it printed.
  * The host hands the write callback decoded text, so stdout is a string. */
@@ -95,7 +87,7 @@ async function runLexer(wasm, stdinBytes) {
 async function compileTool() {
   const project = compileProject(readFileSync(mainPath, "utf8"), {
     path: mainPath,
-    resolve: diskResolver(),
+    resolve: diskResolver(), scopes: stdScopes(),
   });
   const result = project.result;
   assert.equal(
@@ -193,7 +185,7 @@ describe("rholex programs", () => {
     const source = readFileSync(join(demoDir, "tools", "rholex", "rholex.test.rho"), "utf8");
     const project = compileProject(source, {
       path: join(demoDir, "tools", "rholex", "rholex.test.rho"),
-      resolve: diskResolver(),
+      resolve: diskResolver(), scopes: stdScopes(),
     });
     assert.equal(project.result.ok, true);
     const run = await runLexer(project.result.wasm, Buffer.alloc(0));

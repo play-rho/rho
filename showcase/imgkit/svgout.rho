@@ -34,8 +34,8 @@
 // leak-free.
 // version: 1.0.0
 
-import "color.rho";
-import "shapes.rho";
+import "color";
+import "shapes";
 import "std/geom";
 import "std/svg";
 

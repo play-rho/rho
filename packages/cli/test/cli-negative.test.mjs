@@ -114,7 +114,7 @@ describe("CLI refusal paths", () => {
       const project = join(dir, "proj");
       mkdirSync(project, { recursive: true });
       writeFileSync(join(project, "rho.toml"), '[package]\nname = "proj"\nversion = "0.1.0"\nentry = "main.rho"\n');
-      writeFileSync(join(project, "main.rho"), 'import "../lib.rho";\nfn main() -> i32 { lib.lib() }\n');
+      writeFileSync(join(project, "main.rho"), 'import "../lib";\nfn main() -> i32 { lib.lib() }\n');
       writeFileSync(join(dir, "lib.rho"), "pub fn lib() -> i32 { 1 }\n");
       const result = rhoIn(project, "package");
       assert.equal(result.status, 1);
@@ -133,7 +133,7 @@ describe("CLI refusal paths", () => {
       // The module stem stays a valid identifier; only the directory makes
       // the archive entry name non-ASCII, which is what the zip writer pins.
       mkdirSync(join(project, "dép"), { recursive: true });
-      writeFileSync(join(project, "main.rho"), 'import "dép/ok.rho";\nfn main() -> i32 { ok.lib() }\n');
+      writeFileSync(join(project, "main.rho"), 'import "dép/ok";\nfn main() -> i32 { ok.lib() }\n');
       writeFileSync(join(project, "dép", "ok.rho"), "pub fn lib() -> i32 { 1 }\n");
       const result = rhoIn(project, "package");
       assert.equal(result.status, 1);

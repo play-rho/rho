@@ -5,7 +5,7 @@
 // it owns `main`) and hold them to the exact values the program answers
 // and prints.
 
-import "comb.rho";
+import "comb";
 import "std/bigint";
 import "std/test";
 

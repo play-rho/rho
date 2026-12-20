@@ -5,7 +5,7 @@
 // match, and the alpha pair's Rgba faces — every number
 // recomputed on the JS side (tools/std.test.mjs), one line per case.
 // Zero live objects on exit.
-import "../color.rho";
+import "../color";
 
 // The seed the corpus walks run on; the JS twin advances the same LCG.
 fn lcg(seed: i32) -> i32 {

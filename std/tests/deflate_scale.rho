@@ -5,7 +5,7 @@
 // regenerates both corpora draw for draw and asserts every printed size,
 // so the pins are independent of this driver's arithmetic.
 // One line per corpus.
-import "../inflate.rho";
+import "../inflate";
 
 // -- small helpers --------------------------------------------------------
 

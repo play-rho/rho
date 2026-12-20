@@ -2,7 +2,7 @@
 // line-exactly by tools/std.test.mjs. The JS side re-derives every pin
 // from the module header's laws: the victim choices, the pair orders and
 // the degenerate cap law included.
-import "../lru.rho";
+import "../lru";
 
 fn main() -> i32 {
   // law1 — the LRU eviction: a get re-stamps, so the third put evicts the

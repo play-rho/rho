@@ -169,19 +169,18 @@ function setDynamic(container: HTMLElement, text: string): void {
 
 /**
  * The std layer the project resolve reads under the tabs: every unit under
- * the path spellings an import probes — the first-class `std/<stem>.rho`,
- * the repo's historical `../std/<stem>.rho`, and a unit's bare sibling
- * `<stem>.rho` (a unit's own imports are sibling-spelled). The candidate
- * law wants one answer per probe, so every key is `.rho`-formed and a
- * project tab of the same name keeps precedence (`files` is consulted
- * first by the resolver).
+ * its one canonical key, `std/<stem>.rho` — the candidate the law probes
+ * for a first-class `import "std/<stem>";` (a unit's own sibling imports
+ * probe bare spellings, which the resolver joins against the importing
+ * unit's directory onto the same key). The candidate law wants one answer
+ * per probe, so every key is `.rho`-formed and a project tab of the same
+ * name keeps precedence (`files` is consulted first by the resolver).
  */
 function stdLayerOf(sources: Record<string, string>): Map<string, string> {
   const layer = new Map<string, string>();
   for (const [stem, source] of Object.entries(sources)) {
-    for (const key of [`std/${stem}.rho`, `../std/${stem}.rho`, `${stem}.rho`]) {
-      if (!layer.has(key)) layer.set(key, source);
-    }
+    const key = `std/${stem}.rho`;
+    if (!layer.has(key)) layer.set(key, source);
   }
   return layer;
 }
@@ -1149,7 +1148,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       if (source === undefined) return false;
       stdSources = sources;
       stdLayer = stdLayerOf(sources);
-      resetProject(`import "std/${unit}.rho";\n\nfn main() -> i32 {\n  0\n}\n`);
+      resetProject(`import "std/${unit}";\n\nfn main() -> i32 {\n  0\n}\n`);
       const unitPath = `std/${unit}.rho`;
       files.set(unitPath, source);
       renderTabs();

@@ -150,8 +150,8 @@
 // Only the fixed-point float path below reaches it, so an integer-only
 // formatting program pulls none of it in. The string forms cut and pad
 // through std/text's substring, the one substring law the tree carries.
-import "bigint.rho";
-import "text.rho";
+import "bigint";
+import "text";
 
 // ------------------------------------------------------------- spec --
 

@@ -208,8 +208,8 @@
 /// }
 /// ```
 
-import "image.rho";
-import "math.rho";
+import "image";
+import "math";
 
 // ------------------------------------------------------------- errors --
 

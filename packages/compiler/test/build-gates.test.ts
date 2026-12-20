@@ -66,7 +66,7 @@ describe("build gates: the SIMD tier off", () => {
 
   it("the project path gates too: an importer of a SIMD-using unit fails at the unit's call sites", () => {
     const lib = `pub fn dot(a: Array[f32], b: Array[f32]) -> f32 {\n  let mut acc = 0.0f32;\n  let v = a.loadF32x4Unchecked(0);\n  let w = b.loadF32x4Unchecked(0);\n  acc += v.f32x4ExtractLane(0);\n  acc += w.f32x4ExtractLane(0);\n  acc\n}\n`;
-    const main = `import "lib.rho";\nfn main() -> i32 { 0 }\n`;
+    const main = `import "lib";\nfn main() -> i32 { 0 }\n`;
     const off = compileProject(main, {
       resolve(path) {
         return path === "lib.rho" ? lib : null;

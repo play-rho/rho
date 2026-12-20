@@ -809,11 +809,11 @@ describe("reliability: reproducible builds", () => {
 
   it("a multi-file project compiles byte-identically twice", () => {
     const build = () =>
-      compileProjectOk('import "util.rho";\n\nfn main() -> i32 {\n  util.twice(21) + util.half(util.ten())\n}\n', {
+      compileProjectOk('import "util";\n\nfn main() -> i32 {\n  util.twice(21) + util.half(util.ten())\n}\n', {
         path: "/virtual/main.rho",
         resolve: (p) =>
           p === "util.rho"
-            ? 'import "depth.rho";\n\npub fn twice(x: i32) -> i32 {\n  x * 2\n}\n\npub fn half(x: i32) -> i32 {\n  depth.halve(x)\n}\n\npub fn ten() -> i32 {\n  10\n}\n'
+            ? 'import "depth";\n\npub fn twice(x: i32) -> i32 {\n  x * 2\n}\n\npub fn half(x: i32) -> i32 {\n  depth.halve(x)\n}\n\npub fn ten() -> i32 {\n  10\n}\n'
             : p === "depth.rho"
               ? "pub fn halve(x: i32) -> i32 {\n  x / 2\n}\n"
               : null,

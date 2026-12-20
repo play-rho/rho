@@ -84,7 +84,7 @@ describe("createLanguageService quickFixes", () => {
     assert.ok(unknown !== undefined);
     const siblings: SiblingSource[] = [{ path: "vec.rho", source: "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n" }];
     const fixes = service.quickFixes(source, unknown.start, unknown.end, siblings);
-    const fix = fixes.find((candidate) => candidate.title === 'Import "vec.rho"')!;
+    const fix = fixes.find((candidate) => candidate.title === 'Import "vec"')!;
     assert.ok(fix !== undefined, JSON.stringify(fixes.map((f) => f.title)));
     // Two edits, ascending: the import line at the top, then the use spelled
     // through the module — the import alone leaves the name unreachable.
@@ -93,7 +93,7 @@ describe("createLanguageService quickFixes", () => {
     for (const { start, end, text } of [...fix.edits].sort((a, b) => b.start - a.start)) {
       fixed = fixed.slice(0, start) + text + fixed.slice(end);
     }
-    assert.equal(fixed, 'import "vec.rho";\nfn main() -> i32 {\n  let n = vec.triple(3);\n  n\n}\n');
+    assert.equal(fixed, 'import "vec";\nfn main() -> i32 {\n  let n = vec.triple(3);\n  n\n}\n');
     // The repaired project compiles: the single-file check rejects imports by
     // design, so the proof goes through the project check the tabs drive.
     const outcome = checkProjectProgram(api, {
@@ -123,7 +123,7 @@ describe("createLanguageService quickFixes", () => {
       { path: "vec.rho", source: "pub fn weigh(m: Map[string, i32]) -> i32 {\n  m.len()\n}\n" },
     ];
     const fixes = service.quickFixes(source, unknown.start, unknown.end, siblings);
-    const fix = fixes.find((candidate) => candidate.title === 'Import "vec.rho"')!;
+    const fix = fixes.find((candidate) => candidate.title === 'Import "vec"')!;
     assert.ok(fix !== undefined, JSON.stringify(fixes.map((f) => f.title)));
     let fixed = source;
     for (const { start, end, text } of [...fix.edits].sort((a, b) => b.start - a.start)) {
@@ -131,7 +131,7 @@ describe("createLanguageService quickFixes", () => {
     }
     assert.equal(
       fixed,
-      'import "vec.rho";\nfn main() -> i32 {\n  let total = vec.weigh({"a": 1, "b": 2});\n  total\n}\n',
+      'import "vec";\nfn main() -> i32 {\n  let total = vec.weigh({"a": 1, "b": 2});\n  total\n}\n',
     );
     const outcome = checkProjectProgram(api, {
       files: new Map([["main.rho", fixed], ["vec.rho", siblings[0]!.source]]),

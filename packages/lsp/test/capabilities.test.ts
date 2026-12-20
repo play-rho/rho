@@ -338,7 +338,7 @@ describe("semantic tokens", () => {
       writeFileSync(vecPath, "pub struct Cell { value: i32 }\n");
       const mainPath = join(dir, "main.rho");
       const mainSource = [
-        'import "vec.rho";',
+        'import "vec";',
         "",
         "fn main() -> i32 {",
         "  let c = vec.Cell { value: 3 };",
@@ -749,14 +749,14 @@ describe("code actions", () => {
       const h = createHarness();
       h.open(uri, withoutImport);
       let actions = actionsOver(h, uri, withoutImport, "make");
-      let fix = actions.find((action) => action.title === 'Import "vec.rho"');
+      let fix = actions.find((action) => action.title === 'Import "vec"');
       assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
       let edits = fix!.edit.changes[uri]!;
       // Two edits: the import line, and the use qualified through the
       // imported module — the import alone leaves the name unreachable.
       assert.equal(edits.length, 2);
       assert.deepEqual(applyEdits(withoutImport, edits), [
-        'import "vec.rho";',
+        'import "vec";',
         "fn main() -> i32 {",
         "  vec.make(1, 2)",
         "}",
@@ -764,18 +764,18 @@ describe("code actions", () => {
       ].join("\n"));
 
       // With an import already present, the new one lands after it.
-      const withImport = ['import "side.rho";', "", "fn main() -> i32 {", "  make(1, 2)", "}", ""].join("\n");
+      const withImport = ['import "side";', "", "fn main() -> i32 {", "  make(1, 2)", "}", ""].join("\n");
       writeFileSync(join(dir, "side.rho"), "fn side() -> i32 { 0 }\n");
       h.notify("textDocument/didChange", {
         textDocument: { uri, version: 2 },
         contentChanges: [{ text: withImport }],
       });
       actions = actionsOver(h, uri, withImport, "make");
-      fix = actions.find((action) => action.title === 'Import "vec.rho"');
+      fix = actions.find((action) => action.title === 'Import "vec"');
       assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
       edits = fix!.edit.changes[uri]!;
       const spliced = applyEdits(withImport, edits);
-      assert.match(spliced, /^import "side\.rho";\nimport "vec\.rho";\n\nfn main/, "inserted after the last import");
+      assert.match(spliced, /^import "side";\nimport "vec";\n\nfn main/, "inserted after the last import");
       assert.match(spliced, /vec.make\(1, 2\)/, "the use is qualified through the imported module");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -804,7 +804,7 @@ describe("code actions", () => {
       // Exactly one exporter left, but the document already imports it: the
       // name resolves qualified, so a bare use must not grow a second import.
       rmSync(join(dir, "b.rho"));
-      const imported = ['import "a.rho";', "", "fn main() -> i32 {", "  helper()", "}", ""].join("\n");
+      const imported = ['import "a";', "", "fn main() -> i32 {", "  helper()", "}", ""].join("\n");
       writeFileSync(mainPath, imported);
       h.notify("textDocument/didChange", {
         textDocument: { uri, version: 2 },
@@ -859,9 +859,9 @@ describe("watched files", () => {
     const cPath = join(dir, "c.rho");
     writeFileSync(cPath, "pub fn deep() -> i32 { 7 }\n");
     const vecPath = join(dir, "vec.rho");
-    writeFileSync(vecPath, 'import "c.rho";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + c.deep()\n}\n');
+    writeFileSync(vecPath, 'import "c";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + c.deep()\n}\n');
     const mainPath = join(dir, "main.rho");
-    const main = ['import "vec.rho";', "", "fn main() -> i32 {", "  vec.make(1, 2)", "}", ""].join("\n");
+    const main = ['import "vec";', "", "fn main() -> i32 {", "  vec.make(1, 2)", "}", ""].join("\n");
     writeFileSync(mainPath, main);
     return {
       dir,
@@ -883,7 +883,7 @@ describe("watched files", () => {
       assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics, []);
 
       // The direct dependency breaks on disk (it stays closed in the editor).
-      writeFileSync(vecPath, 'import "c.rho";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + ghost\n}\n');
+      writeFileSync(vecPath, 'import "c";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + ghost\n}\n');
       h.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: vecUri, type: 2 }] });
       assert.equal(h.publishCount(uri), 2, "the importer republished once");
       const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
@@ -903,7 +903,7 @@ describe("watched files", () => {
       );
 
       // The direct dependency heals: the importer clears.
-      const healthyVec = 'import "c.rho";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + c.deep()\n}\n';
+      const healthyVec = 'import "c";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + c.deep()\n}\n';
       writeFileSync(vecPath, healthyVec);
       h.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: vecUri, type: 2 }] });
       assert.equal(h.publishCount(uri), 4);
@@ -925,7 +925,7 @@ describe("watched files", () => {
       assert.equal(h.publishCount(uri), before + 1);
       const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
       assert.ok(
-        published.some((d) => d.message.includes("cannot resolve import 'vec.rho'")),
+        published.some((d) => d.message.includes("cannot resolve import 'vec'")),
         `the deletion is a diagnostic on the import line: ${JSON.stringify(published)}`,
       );
 
@@ -951,7 +951,7 @@ describe("watched files", () => {
       h.notify("workspace/didChangeWatchedFiles", { changes: [{ uri, type: 2 }] });
       assert.equal(h.publishCount(uri), before);
       // Sanity: the dependency still republishes.
-      writeFileSync(vecPath, 'import "c.rho";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + ghost\n}\n');
+      writeFileSync(vecPath, 'import "c";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + ghost\n}\n');
       h.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: vecUri, type: 2 }] });
       assert.equal(h.publishCount(uri), before + 1);
     } finally {
@@ -1199,7 +1199,7 @@ describe("workspace symbols", () => {
     );
     const mainPath = join(dir, "main.rho");
     const main = [
-      'import "vec.rho";',
+      'import "vec";',
       "",
       "struct Order {",
       "  id: i32,",
@@ -1266,7 +1266,7 @@ describe("workspace symbols", () => {
       // A second open document importing the same module: the module's
       // symbols must not appear twice.
       const secondPath = join(dir, "second.rho");
-      const second = ['import "vec.rho";', "", "fn second() -> i32 {", "  vec.make(1)", "}", ""].join("\n");
+      const second = ['import "vec";', "", "fn second() -> i32 {", "  vec.make(1)", "}", ""].join("\n");
       writeFileSync(secondPath, second);
       h.open(pathToFileURL(secondPath).href, second);
 

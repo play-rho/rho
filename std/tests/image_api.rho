@@ -6,11 +6,11 @@
 // predictors and the b-before-c tie), round-trip laws through the encoder,
 // PPM parse/write laws, every operation's exact output, and the positioned
 // error class for each failure path. One line per case.
-import "../base64.rho";
-import "../bytesio.rho";
-import "../hash.rho";
-import "../image.rho";
-import "../inflate.rho";
+import "../base64";
+import "../bytesio";
+import "../hash";
+import "../image";
+import "../inflate";
 
 // -- small helpers --------------------------------------------------------
 

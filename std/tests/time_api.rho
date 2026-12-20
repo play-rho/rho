@@ -3,7 +3,7 @@
 // Duration checked arithmetic (carry, borrow, overflow, the mul bound),
 // the RFC 3339 format vectors, the strict parse rejections at their exact
 // offsets, and the format->parse round-trip over a dense sample.
-import "../time.rho";
+import "../time";
 
 fn showT(r: Result[(i64, i32), time.TimeErr]) -> string {
   match r {

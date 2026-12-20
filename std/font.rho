@@ -107,8 +107,8 @@
 /// }
 /// ```
 
-import "bytesio.rho";
-import "geom.rho";
+import "bytesio";
+import "geom";
 
 // ------------------------------------------------------------- errors --
 

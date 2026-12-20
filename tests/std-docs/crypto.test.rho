@@ -10,10 +10,10 @@
 // emptiness — a doc driver that drew would refuse to instantiate here,
 // which is the unit's own refusal law).
 
-import "../../std/crypto.rho";
-import "../../std/hex.rho";
-import "../../std/securerandom.rho";
-import "../../std/test.rho";
+import "std/crypto";
+import "std/hex";
+import "std/securerandom";
+import "std/test";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {

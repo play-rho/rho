@@ -6,8 +6,8 @@
 // pinned word-for-word from crafted inputs, and the deep-nesting law
 // (10,000 nested tags, 10,000 stray '<') rides the same flat loop.
 // tools/std.test.mjs asserts the exact count lines.
-import "../text.rho";
-import "../xml.rho";
+import "../text";
+import "../xml";
 
 fn drainCount(src: string) -> (i32, i32, bool) {
   let mut t = xml.overStr(src);

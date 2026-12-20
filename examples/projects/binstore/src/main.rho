@@ -11,7 +11,7 @@
 // whole-buffer walk answers the same total the report sums, and the
 // project's suite (`rho test` here) holds both to the exact bytes.
 
-import "binlib/record.rho";
+import "binlib/record";
 import "std/fmt";
 
 // One id lookup over the ledger view: the row's fields, or "absent".

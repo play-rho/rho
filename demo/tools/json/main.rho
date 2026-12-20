@@ -13,7 +13,7 @@
 // with intoBytes (the `\"` spelling keeps every byte of the JSON text
 // visible), and the canonical bytes render through string.fromBytes.
 
-import "../../../std/json.rho";
+import "std/json";
 
 fn main() -> i32 {
   runDemo()

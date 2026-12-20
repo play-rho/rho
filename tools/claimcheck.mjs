@@ -4,6 +4,7 @@
 import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, readRhoAbi, readTraceStack, rhoClockGroupFor, run } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolverTarget } from "./import-resolver.mjs";
 import { P, stdImportSrc } from "./claim-registry.mjs";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
 
@@ -354,7 +355,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     const pc = compileProject(readFileSync(driver, "utf8"), {
       path: driver,
       resolve: (p, importingFile) => {
-        try { return readFileSync(join(dirname(importingFile), p), "utf8"); } catch { return null; }
+        try { return readFileSync(resolverTarget(p, importingFile), "utf8"); } catch { return null; }
       },
     });
     if (!pc.result.ok) {
@@ -2477,7 +2478,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 {
   const name = "math/pi-e-constants";
   const src = [
-    'import "../std/math.rho";',
+    'import "std/math";',
     "",
     "fn main() -> i32 {",
     "  let samePi = if math.pi() == math.acos(-1.0) { 1 } else { 0 };",
@@ -3328,8 +3329,8 @@ for (const [name, src, wantOut, wantRet] of P) {
 {
   const name = "mutself/std-wrapper-push-pop";
   const src = [
-    'import "../std/pqueue.rho";',
-    'import "../std/deque.rho";',
+    'import "std/pqueue";',
+    'import "std/deque";',
     "",
     "fn lessInt(a: i32, b: i32) -> bool {",
     "  a < b",

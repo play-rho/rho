@@ -5,8 +5,8 @@
 // [0, 1) doubles, and a small-range tally. tools/std.test.mjs recomputes
 // every line from independent BigInt references and checks the 10,000-value
 // streams bit-for-bit in tools' generated driver.
-import "../hash.rho";
-import "../random.rho";
+import "../hash";
+import "../random";
 
 fn main() -> i32 {
   // splitmix64: the published vector for counter 0 and two more, then the

@@ -66,7 +66,7 @@ const DEMOS: DemoEntry[] = [
 ];
 
 /** The std units shipped beside the app: the import closure of the demos and the probes. */
-const STD_STEMS = ["bytesio", "hash", "hex", "image", "inflate", "simd", "text", "iter"] as const;
+const STD_STEMS = ["bytesio", "hash", "hex", "image", "inflate", "math", "simd", "text", "iter"] as const;
 
 /** How long a run may hold its worker before the renderer stops it (the site's 5 s). */
 const LIMIT_MS = 5000;
@@ -121,28 +121,39 @@ interface Picture {
 /* ------------------------------------------------------------------ */
 
 /**
- * The std sources fetched once at boot, keyed under every path spelling an
- * import probes — the site's stdLayerOf law: the first-class
- * `std/<stem>.rho`, the repo's historical `../std/<stem>.rho`, and a unit's
- * bare sibling `<stem>.rho` (a unit's own imports are sibling-spelled).
+ * The std sources fetched once at boot, each keyed under its one canonical
+ * path — the site's stdLayerOf law: the candidate the resolver probes for a
+ * first-class `import "std/<stem>";` is `std/<stem>.rho`, and a unit's own
+ * sibling import (`import "text";` from `std/text.rho`) probes `text.rho`
+ * as written, which the resolver below joins against the importing file's
+ * directory onto the same key.
  */
 const stdLayer = new Map<string, string>();
+
+/** The vendored copies beside the app (the repo's std/, refreshed per the
+ * README's law): a fetch detail, not a path spelling an import could name. */
+const VENDORED_STD_DIR = "../std";
 
 async function loadStdLayer(): Promise<void> {
   await Promise.all(
     STD_STEMS.map(async (stem) => {
-      const response = await fetch(`../std/${stem}.rho`);
+      const response = await fetch(`${VENDORED_STD_DIR}/${stem}.rho`);
       if (!response.ok) throw new Error(`std/${stem}.rho failed to load: ${response.status}`);
       const source = await response.text();
-      for (const key of [`std/${stem}.rho`, `../std/${stem}.rho`, `${stem}.rho`]) {
-        if (!stdLayer.has(key)) stdLayer.set(key, source);
-      }
+      const key = `std/${stem}.rho`;
+      if (!stdLayer.has(key)) stdLayer.set(key, source);
     }),
   );
 }
 
-function resolveImport(path: string): string | null {
-  return stdLayer.get(path) ?? null;
+function resolveImport(path: string, importingFile: string): string | null {
+  // A candidate under the importing file's directory arrives as written and
+  // the host joins it; a rooted candidate arrives pre-joined. A dir-less
+  // spelling (`text.rho` probed from `std/text.rho`) joins onto the
+  // canonical `std/<stem>.rho` key.
+  const cut = importingFile.lastIndexOf("/");
+  const joined = path.includes("/") || cut === -1 ? path : `${importingFile.slice(0, cut)}/${path}`;
+  return stdLayer.get(joined) ?? null;
 }
 
 /* ------------------------------------------------------------------ */

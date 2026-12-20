@@ -91,7 +91,7 @@ point number), a `string` as a JS string over UTF-8,
 `Bytes` and `Array[byte]` as `Uint8Array` copies. See the
 [interop page](https://play-rho.github.io/rho/docs/interop/) for the whole mapping.
 
-Multi-file projects work like the CLI's: `import "lib.rho";` resolves against
+Multi-file projects work like the CLI's: `import "lib";` resolves against
 the importing file's directory, the modules are flattened and checked together,
 and every imported file joins the watch graph. First-class std imports work
 too — `import "std/json";` compiles exactly as it does under `rho run`, into

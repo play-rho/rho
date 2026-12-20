@@ -8,6 +8,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **An import names a module, never a file — the module law lands (todo 51,
+  phase a)** — the project grammar's three nouns are the law now: a
+  **unit** is a `.rho` file or a directory of them; a **module** is what
+  an import names and what compiles as one — the file `x.rho`, or a
+  directory `x/` holding the entry `mod.rho` beside its sibling units,
+  `pub` its boundary; a **package** is an npm-distributed directory
+  holding a `rho.toml`, a `package.json` and its modules. An import is
+  extension-less (`import "json";`, `import "std/json";`) and the `.rho`
+  spelling is refused outright with the pointed fix — "an import names a
+  module, not a file: write 'json'" (E0224; nothing is published, so
+  there is no compatibility window). The candidates for `x` are, in law
+  order, the file module `x.rho` and the directory module `x/mod.rho`,
+  searched at the importing file's directory, then the enclosing package's
+  root, then the named dependency's root; several answering is E0212
+  naming both shapes (`util.rho` and `util/mod.rho`), and a path inside a
+  module is refused with E0211 — "the files of 'json' are not modules;
+  import 'json'" — while the cannot-resolve message lists the module
+  shapes it tried; the self segment never spells (`import "./json";` is
+  refused with the fix `import "json";` — the file's own directory is
+  where unqualified names resolve). A directory without `mod.rho` stays a plain folder of
+  file modules (`src/geom/vec.rho` stays `import "geom/vec"`); a
+  directory module's files share ONE namespace — a split is cut and
+  paste, no import edits, call sites unchanged — and a duplicate
+  top-level name across two of its files is E0200 naming both files,
+  diagnostics keeping per-file positions. The repository's own trees move
+  with it: the kept codemod (`tools/codemod-import-ext.mjs`) stripped the
+  extension from every import literal (std's sibling imports spell
+  `import "text";` now, resolving beside the importing unit), the legacy
+  `../std/<stem>.rho` keys left the site's `std-units.ts`, the
+  playground's `project.ts` and the electron demo's `app.ts` together
+  with the tests pinning them — every host registers one canonical key
+  per unit (`std/<stem>.rho`) and its resolver joins a candidate spelled
+  without a directory against the importing file's directory, the vendored
+  demo std copies are refreshed verbatim from the repo's `std/` (image's
+  sibling `math` joins the closure), and the LSP offers only module paths
+  — the auto-import completions, the missing-import quick fixes, organize
+  imports, the import-path completions and the document links all spell
+  `vec` and `geom/vec`, never a file name.
 - **std's accelerated/baseline pairs land for the linear-algebra and image
   hot paths (todo 34)** — every accelerated kernel in `std/nn` (the
   `matmul` and `matmulBlocked` products, the `add`/`sub`/`hadamard`/`scale`

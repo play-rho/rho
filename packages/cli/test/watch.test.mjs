@@ -152,7 +152,7 @@ const SPINNER = (marker) =>
 function writeClosureProject(proj) {
   mkdirSync(join(proj, "src"), { recursive: true });
   writeFileSync(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.1.0"\n');
-  writeFileSync(join(proj, "src", "main.rho"), 'import "util.rho";\n\nfn main() -> i32 {\n  util.answer()\n}\n');
+  writeFileSync(join(proj, "src", "main.rho"), 'import "util";\n\nfn main() -> i32 {\n  util.answer()\n}\n');
   writeFileSync(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  42\n}\n");
 }
 
@@ -241,7 +241,7 @@ describe("rho watch — the dev loop", () => {
         await session.waitFor(OK_LINE);
 
         // The storm: three participating files written back to back.
-        save(join(proj, "src", "main.rho"), 'import "util.rho";\n\nfn main() -> i32 {\n  util.answer() + 1\n}\n');
+        save(join(proj, "src", "main.rho"), 'import "util";\n\nfn main() -> i32 {\n  util.answer() + 1\n}\n');
         save(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  43\n}\n");
         save(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.1.1"\n');
         await session.waitFor(OK_LINE, 2);
@@ -471,7 +471,7 @@ describe("rho watch — the dev loop", () => {
         // exit counts four watched files.
         save(
           join(proj, "src", "main.rho"),
-          'import "util.rho";\nimport "extra.rho";\n\nfn main() -> i32 {\n  util.answer() + extra.bonus()\n}\n',
+          'import "util";\nimport "extra";\n\nfn main() -> i32 {\n  util.answer() + extra.bonus()\n}\n',
         );
         await session.waitFor(OK_LINE, 2);
 

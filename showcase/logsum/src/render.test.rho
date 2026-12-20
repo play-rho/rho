@@ -10,13 +10,13 @@
 // healthy verdict have their own exact pins. main returns the suite's
 // exit code.
 
-import "../../../std/json.rho";
-import "../../../std/test.rho";
-import "analyze.rho";
-import "jsonl.rho";
-import "model.rho";
-import "report.rho";
-import "summary.rho";
+import "analyze";
+import "jsonl";
+import "model";
+import "report";
+import "std/json";
+import "std/test";
+import "summary";
 
 // The golden run: three events over two minutes, one repeated pattern
 // with a code in it, unhealthy at 66.7%.

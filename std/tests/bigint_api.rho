@@ -5,7 +5,7 @@
 // shift round-trip. Every line is mirrored and recomputed with JS BigInt
 // in tools/std.test.mjs; a seeded grid of magnitudes past 2^64 runs there
 // too.
-import "../bigint.rho";
+import "../bigint";
 
 // Unwrap a valid decimal literal (the drivers only feed digits).
 fn bigOf(s: string) -> Array[i64] {

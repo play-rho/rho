@@ -89,8 +89,8 @@
 /// }
 /// ```
 
-import "hex.rho";
-import "text.rho";
+import "hex";
+import "text";
 
 // ------------------------------------------------------------- helpers --
 

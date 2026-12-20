@@ -312,7 +312,7 @@ describe("struct-literal field completions on a qualified head (the fmt.Spec cor
     try {
       const mainPath = join(dir, "main.rho");
       const MAIN = [
-        'import "spec.rho";',
+        'import "spec";',
         "",
         "fn main() -> i32 {",
         "  let lenCol = spec.Spec { width: 9, left: true, ..spec.defaults() };",

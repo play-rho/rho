@@ -22,7 +22,7 @@ import {
 /** The fake `assets/std/` directory the stubbed fetch serves from. */
 const UNITS = new Map([
   // A unit whose own import names a bare sibling (the in-std spelling).
-  ["json.rho", 'import "parse.rho";\n\npub fn peek() -> i32 {\n  1\n}\n'],
+  ["json.rho", 'import "parse";\n\npub fn peek() -> i32 {\n  1\n}\n'],
   ["parse.rho", "pub fn read() -> i32 {\n  2\n}\n"],
   // A unit whose own import names a sibling through the first-class spelling.
   ["text.rho", 'import "std/bits";\n\npub fn shout() -> i32 {\n  3\n}\n'],
@@ -51,15 +51,15 @@ describe("stdImportsOf", () => {
     assert.deepEqual(stdImportsOf(""), []);
   });
 
-  it("answers the std imports in order, under every accepted spelling", () => {
+  it("answers the std imports in order, under the one std spelling", () => {
     const source = [
       'import "std/json";',
-      'import "../std/hex.rho";',
-      'import "std/sort.rho";',
+      'import "std/hex";',
+      'import "std/sort";',
       "",
       "fn main() -> i32 {\n  0\n}",
     ].join("\n");
-    assert.deepEqual(stdImportsOf(source), ["std/json", "../std/hex.rho", "std/sort.rho"]);
+    assert.deepEqual(stdImportsOf(source), ["std/json", "std/hex", "std/sort"]);
   });
 
   it("ignores an import named in a comment or a string literal", () => {
@@ -75,8 +75,8 @@ describe("stdImportsOf", () => {
 
   it("ignores project-relative and bare sibling imports", () => {
     const source = [
-      'import "vec.rho";',
-      'import "geometry.rho";',
+      'import "vec";',
+      'import "geometry";',
       'import "std/json";',
       "",
       "fn main() -> i32 {\n  0\n}",
@@ -86,11 +86,11 @@ describe("stdImportsOf", () => {
 });
 
 describe("ensureStdImports", () => {
-  it("fetches the named unit and registers it under the .rho-formed keys", async () => {
+  it("fetches the named unit and registers it under its canonical key", async () => {
     const files = new Map([["main.rho", "fn main() -> i32 {\n  0\n}\n"]]);
     const failures = await ensureStdImports('import "std/hex";\n\nfn main() -> i32 {\n  0\n}\n', files);
     assert.deepEqual(failures, []);
-    assert.deepEqual([...files.keys()].sort(), ["../std/hex.rho", "hex.rho", "main.rho", "std/hex.rho"]);
+    assert.deepEqual([...files.keys()].sort(), ["main.rho", "std/hex.rho"]);
     assert.deepEqual(requested, ["hex.rho"]);
   });
 
@@ -100,9 +100,7 @@ describe("ensureStdImports", () => {
     assert.deepEqual(failures, []);
     for (const unit of ["json.rho", "parse.rho"]) {
       assert.ok(files.has(`std/${unit}`), `std/${unit} must be registered`);
-      assert.ok(files.has(`../std/${unit}`), `../std/${unit} must be registered`);
     }
-    assert.ok(files.has("parse.rho"), "the bare sibling key answers the unit's own import");
     assert.deepEqual(requested, ["json.rho", "parse.rho"]);
   });
 
@@ -147,9 +145,9 @@ describe("ensureStdImports", () => {
 
   it("reports an import that is neither std nor a project path as a failure", async () => {
     const files = new Map([["main.rho", ""]]);
-    const failures = await ensureStdImports('import "std/../../escape.rho";\n', files);
+    const failures = await ensureStdImports('import "std/../../escape";\n', files);
     assert.equal(failures.length, 1);
-    assert.equal(failures[0].unit, "std/../../escape.rho");
+    assert.equal(failures[0].unit, "std/../../escape");
     assert.match(failures[0].message, /neither a std unit nor a project file/);
     assert.equal(failures[0].kind, "notStd", "the refusal carries its structure too");
     assert.equal(requested.length, 0, "the hostile path must not reach fetch");
@@ -165,7 +163,7 @@ describe("ensureStdImports", () => {
 
   it("ignores a project-relative import in the active source", async () => {
     const files = new Map([
-      ["main.rho", 'import "vec.rho";\nimport "std/hex";\n'],
+      ["main.rho", 'import "vec";\nimport "std/hex";\n'],
       ["vec.rho", "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n"],
     ]);
     const failures = await ensureStdImports(files.get("main.rho"), files);
@@ -194,7 +192,7 @@ describe("ensureStdImports", () => {
  * planStdImports.
  */
 const EMBEDDED = {
-  json: 'import "parse.rho";\n\npub fn peek() -> i32 {\n  1\n}\n',
+  json: 'import "parse";\n\npub fn peek() -> i32 {\n  1\n}\n',
   parse: "pub fn read() -> i32 {\n  2\n}\n",
   bits: "pub fn flip() -> i32 {\n  4\n}\n",
   text: 'import "std/bits";\n\npub fn shout() -> i32 {\n  3\n}\n',
@@ -202,11 +200,11 @@ const EMBEDDED = {
 };
 
 describe("declaredImports", () => {
-  it("answers every import path as written, any spelling", () => {
-    assert.deepEqual(declaredImports('import "a.rho";\nimport "std/b";\nimport "../std/c.rho";\n'), [
-      "a.rho",
+  it("answers every import path as written, in order", () => {
+    assert.deepEqual(declaredImports('import "a";\nimport "std/b";\nimport "std/c";\n'), [
+      "a",
       "std/b",
-      "../std/c.rho",
+      "std/c",
     ]);
     assert.deepEqual(declaredImports("fn main() -> i32 {\n  0\n}\n"), []);
     assert.deepEqual(declaredImports('// import "std/json";\n'), []);
@@ -285,9 +283,9 @@ describe("closeStdUnits", () => {
     assert.deepEqual(closeStdUnits("std/qqqqqqqq"), []);
   });
 
-  it("accepts the bare stem and the legacy spelling too", () => {
+  it("accepts the bare stem, and the retired climb suggests nothing", () => {
     assert.deepEqual(closeStdUnits("jsn"), ["std/json"]);
-    assert.deepEqual(closeStdUnits("../std/jsn.rho"), ["std/json"]);
+    assert.deepEqual(closeStdUnits("../std/jsn.rho"), []);
   });
 });
 
@@ -313,7 +311,7 @@ describe("stdUnitFileName", () => {
   it("normalizes the std spellings and answers undefined for project files", () => {
     assert.equal(stdUnitFileName("std/json"), "json.rho");
     assert.equal(stdUnitFileName("std/json.rho"), "json.rho");
-    assert.equal(stdUnitFileName("../std/json.rho"), "json.rho");
+    assert.equal(stdUnitFileName("../std/json.rho"), undefined, "the retired climb names nothing");
     assert.equal(stdUnitFileName("vec.rho"), "vec.rho");
     assert.equal(stdUnitFileName("vec"), undefined);
     assert.equal(stdUnitFileName("std/../../escape.rho"), undefined);

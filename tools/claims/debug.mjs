@@ -164,10 +164,10 @@ fn main() -> i32 {
   // spells: dot(3,4)=25 -> 250, unit()=7, variant B -> 200. The bare stem
   // would be the collision (alias/collision-reject pins that); the aliases
   // make the pair legal.
-  ["alias/two-same-stem-run", 'ALIAS import "a/util.rho" as ua;\nimport "b/util.rho" as ub;\nfn main() -> i32 {\n  let p = ua.Point { x: 3, y: 4 };\n  return ua.dot(p, p) * 10 + ub.unit() + match ua.Kind.B { ua.Kind.A => 1, ua.Kind.B => 2 } * 100;\n}\n', "", 457],
+  ["alias/two-same-stem-run", 'ALIAS import "a/util" as ua;\nimport "b/util" as ub;\nfn main() -> i32 {\n  let p = ua.Point { x: 3, y: 4 };\n  return ua.dot(p, p) * 10 + ub.unit() + match ua.Kind.B { ua.Kind.A => 1, ua.Kind.B => 2 } * 100;\n}\n', "", 457],
   // The same two units imported by their bare stems in one file: one error,
   // naming both lines and the `as` fix — the per-file collision law.
-  ["alias/collision-reject", 'ALIAS-COLLIDE both bind the module name \'util\'|import "a/util.rho";\nimport "b/util.rho";\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  ["alias/collision-reject", 'ALIAS-COLLIDE both bind the module name \'util\'|import "a/util";\nimport "b/util";\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
   // ---- debug builds trap on integer overflow (kind 9); release wraps ----
   // The raw `+`/`-`/`*` is the wasm contract in a release build: the same
   // arithmetic a debug build traps on runs to the wrapped value there (the

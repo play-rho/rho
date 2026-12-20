@@ -4,7 +4,7 @@
 // laws, empty and whitespace-only inputs, trailing-space trimming, and
 // determinism. One line per case; tools/std.test.mjs recomputes every
 // answer in JS from the documented rule set.
-import "../text.rho";
+import "../text";
 
 fn showArr(a: Array[string]) -> string {
   let mut out = "[";

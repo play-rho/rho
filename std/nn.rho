@@ -121,8 +121,8 @@
 /// }
 /// ```
 
-import "math.rho";
-import "random.rho";
+import "math";
+import "random";
 
 // The unit's capability, selected: under a build whose features list omits
 // `simd` the import never loads (the unit compiles pure — every accelerated
@@ -131,7 +131,7 @@ import "random.rho";
 // pinned in tools/capabilities.test.mjs, which runs the unit's api driver
 // under both builds and holds the output byte for byte.
 #[cfg(simd)]
-import "simd.rho";
+import "simd";
 
 // ------------------------------------------------------------- errors --
 

@@ -8,7 +8,7 @@
 // scale each) whose every line tools/std.test.mjs recomputes with a
 // JS BigInt twin — scale composition, the overflow law's strip and
 // saturate paths, and both rounding modes included.
-import "../decimal.rho";
+import "../decimal";
 
 // The driver's LCG (the color_api shape): every derived draw reads the
 // high half ((draw >> 16) & 32767) so the picks are non-negative in the

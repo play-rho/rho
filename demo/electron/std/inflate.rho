@@ -121,8 +121,8 @@
 /// }
 /// ```
 
-import "bytesio.rho";
-import "hash.rho";
+import "bytesio";
+import "hash";
 
 // ---------------------------------------------------------------- errors --
 
@@ -974,9 +974,9 @@ pub fn zlibCompressStored(data: Bytes) -> Bytes {
   out.push(0x01);
   bytesio.extendFrom(out, body);
   let a = hash.adler32(data);
-  out.push(a.shr_u(24));
-  out.push(a.shr_u(16));
-  out.push(a.shr_u(8));
+  out.push((a as u32 >> 24) as i32);
+  out.push((a as u32 >> 16) as i32);
+  out.push((a as u32 >> 8) as i32);
   out.push(a & 0xFF);
   out
 }
@@ -1000,14 +1000,14 @@ pub fn gzipCompressStored(data: Bytes) -> Bytes {
   bytesio.extendFrom(out, body);
   let c = hash.crc32Bytes(data);
   out.push(c & 0xFF);
-  out.push(c.shr_u(8));
-  out.push(c.shr_u(16));
-  out.push(c.shr_u(24));
+  out.push((c as u32 >> 8) as i32);
+  out.push((c as u32 >> 16) as i32);
+  out.push((c as u32 >> 24) as i32);
   let n = data.len();
   out.push(n & 0xFF);
-  out.push(n.shr_u(8));
-  out.push(n.shr_u(16));
-  out.push(n.shr_u(24));
+  out.push((n as u32 >> 8) as i32);
+  out.push((n as u32 >> 16) as i32);
+  out.push((n as u32 >> 24) as i32);
   out
 }
 
@@ -1039,10 +1039,10 @@ pub fn deflateStoreRaw(data: Bytes) -> Bytes {
     };
     out.push(bfinal);
     out.push(chunk & 0xFF);
-    out.push(chunk.shr_u(8));
+    out.push((chunk as u32 >> 8) as i32);
     let nl = chunk ^ 0xFFFF;
     out.push(nl & 0xFF);
-    out.push(nl.shr_u(8));
+    out.push((nl as u32 >> 8) as i32);
     let mut i = 0;
     while i < chunk {
       out.push(data[off + i]);
@@ -1405,8 +1405,7 @@ fn huffLengths(freqs: Array[i32], n: i32, limit: i32) -> Array[i32] {
         while remaining > 1 {
           let mut a = -1;
           let mut b = -1;
-          let mut j = 0;
-          while j < w.len() {
+          for j in 0..w.len() {
             if !used[j] {
               if a < 0 || w[j] < w[a] {
                 b = a;
@@ -1417,7 +1416,6 @@ fn huffLengths(freqs: Array[i32], n: i32, limit: i32) -> Array[i32] {
                 }
               }
             }
-            j += 1;
           }
           let p = w.len();
           w.push(w[a] + w[b]);
@@ -1820,9 +1818,9 @@ pub fn zlibCompress(data: Bytes) -> Bytes {
   out.push(0x01);
   bytesio.extendFrom(out, body);
   let a = hash.adler32(data);
-  out.push(a.shr_u(24));
-  out.push(a.shr_u(16));
-  out.push(a.shr_u(8));
+  out.push((a as u32 >> 24) as i32);
+  out.push((a as u32 >> 16) as i32);
+  out.push((a as u32 >> 8) as i32);
   out.push(a & 0xFF);
   out
 }
@@ -1846,13 +1844,13 @@ pub fn gzipCompress(data: Bytes) -> Bytes {
   bytesio.extendFrom(out, body);
   let c = hash.crc32Bytes(data);
   out.push(c & 0xFF);
-  out.push(c.shr_u(8));
-  out.push(c.shr_u(16));
-  out.push(c.shr_u(24));
+  out.push((c as u32 >> 8) as i32);
+  out.push((c as u32 >> 16) as i32);
+  out.push((c as u32 >> 24) as i32);
   let n = data.len();
   out.push(n & 0xFF);
-  out.push(n.shr_u(8));
-  out.push(n.shr_u(16));
-  out.push(n.shr_u(24));
+  out.push((n as u32 >> 8) as i32);
+  out.push((n as u32 >> 16) as i32);
+  out.push((n as u32 >> 24) as i32);
   out
 }

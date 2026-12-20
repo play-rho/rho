@@ -311,7 +311,7 @@ describe("Bytes ordering", () => {
         0
       }
       `,
-      { resolve: files({ "std/sort": STD_SORT }) },
+      { resolve: files({ "std/sort.rho": STD_SORT }) },
     );
     assert.equal(
       project.result.ok,
@@ -425,7 +425,7 @@ describe("Bytes ordering", () => {
         0
       }
       `,
-      { resolve: files({ "std/sort": STD_SORT }) },
+      { resolve: files({ "std/sort.rho": STD_SORT }) },
     );
     assert.equal(
       project.result.ok,

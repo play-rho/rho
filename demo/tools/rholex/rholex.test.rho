@@ -9,11 +9,11 @@
 // tool's output format parses back through the real JSON library and
 // round-trips byte-exactly.
 
-import "../../../std/json.rho";
-import "../../../std/test.rho";
-import "../../../std/text.rho";
-import "../shared/srcin.rho";
-import "rholex.rho";
+import "../shared/srcin";
+import "rholex";
+import "std/json";
+import "std/test";
+import "std/text";
 
 // The JSON-escaped body of `s` (no quotes), per the std serializer's own
 // law: serialize a one-string document and cut the two quote characters

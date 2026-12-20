@@ -5,7 +5,7 @@
 // file itself cannot be imported, it owns `main`) and hold them to the
 // exact values the program answers and prints.
 
-import "binlib/record.rho";
+import "binlib/record";
 import "std/fmt";
 import "std/test";
 

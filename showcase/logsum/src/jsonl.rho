@@ -25,8 +25,8 @@
 // Deterministic behavior: a pure function of the line array; no input
 // traps; the same input always yields the same Result.
 
-import "../../../std/json.rho";
-import "model.rho";
+import "model";
+import "std/json";
 
 // One JSONL refusal: the 1-based line and a short reason quoting the
 // offending text where there is one.

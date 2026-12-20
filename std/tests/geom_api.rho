@@ -4,8 +4,8 @@
 // point-in-polygon sampling law, the Liang-Barsky clip table, and the
 // scanline fill's coverage counts — every number recomputed on the JS side
 // (tools/std.test.mjs), one line per case. Zero live objects on exit.
-import "../geom.rho";
-import "../image.rho";
+import "../geom";
+import "../image";
 
 // The (x, y) of a matApply, as text.
 fn at(m: geom.Mat2d, x: f64, y: f64) -> string {

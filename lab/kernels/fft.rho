@@ -50,7 +50,7 @@ fn fft(mut re: Array[f64], mut im: Array[f64], mut wRe: Array[f64], mut wIm: Arr
   let mut i = 1;
   while i < n {
     let mut bit = n >> 1;
-    while (j & bit) != 0 {
+    while j & bit != 0 {
       j = j ^ bit;
       bit = bit >> 1;
     }
@@ -129,7 +129,7 @@ fn fillTwiddles(n: i32, mut wRe: Array[f64], mut wIm: Array[f64]) {
   wIm.push(0.0);
   let mut k = 1;
   while k < n / 2 {
-    if (k & 1) == 0 {
+    if k & 1 == 0 {
       // w[k] = w[k/2]^2 (angle doubling: cos^2 - sin^2, 2*cos*sin).
       let a = wRe.get(k / 2);
       let b = wIm.get(k / 2);
@@ -211,7 +211,7 @@ fn fft_self_check() {
     while j < n {
       // The table holds n/2 entries; e^(-2*pi*i*(m + n/2)/n) = -w[m] folds
       // the upper half onto a sign flip.
-      let idx = (j * k) & 7;
+      let idx = j * k & 7;
       let sgn: f64 = if idx < halfN {
         one
       } else {

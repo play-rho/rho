@@ -878,7 +878,7 @@ describe("std/simd wrappers", () => {
     const unit = readFileSync(new URL("../../../../std/simd.rho", import.meta.url), "utf8");
     assert.equal(format(unit), unit, "std/simd.rho must be formatter-clean");
     const driver = [
-      'import "simd.rho";',
+      'import "simd";',
       "",
       "fn main() -> i32 {",
       "  let a = simd.f32x4Splat(3.0);",
@@ -917,7 +917,7 @@ describe("std/simd wrappers", () => {
     const { readFileSync } = await import("node:fs");
     const unit = readFileSync(new URL("../../../../std/simd.rho", import.meta.url), "utf8");
     const driver = [
-      'import "simd.rho";',
+      'import "simd";',
       "",
       "fn fir(coeffs: Array[f32], samples: Array[f32]) -> f32 {",
       "  let mut acc = 0.0f32;",

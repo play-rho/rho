@@ -56,7 +56,7 @@ const GEOM_VEC = [
 ].join("\n");
 
 const MAIN_GEOM = [
-  'import "geom/vec.rho";',
+  'import "geom/vec";',
   "",
   "fn main() -> i32 {",
   "  let p = vec.Point { x: 20, y: 22 };",
@@ -151,7 +151,7 @@ describe("rho path dependencies", () => {
         dir,
         "src/vec.test.rho",
         [
-          'import "geom/vec.rho";',
+          'import "geom/vec";',
           "",
           "fn main() -> i32 {",
           "  let p = vec.Point { x: 1, y: 2 };",
@@ -181,13 +181,13 @@ describe("rho path dependencies", () => {
       put(
         dir,
         "vendor/a/lib.rho",
-        ['import "b/util.rho";', "", "pub fn answer() -> i32 {", "  return util.answer();", "}", ""].join("\n"),
+        ['import "b/util";', "", "pub fn answer() -> i32 {", "  return util.answer();", "}", ""].join("\n"),
       );
       put(dir, "vendor/a/vendor/b/util.rho", "pub fn answer() -> i32 { return 99; }\n");
       put(
         dir,
         "src/main.rho",
-        ['import "a/lib.rho";', "", "fn main() -> i32 {", "  println(lib.answer());", "  0", "}", ""].join("\n"),
+        ['import "a/lib";', "", "fn main() -> i32 {", "  println(lib.answer());", "  0", "}", ""].join("\n"),
       );
 
       const run = rhoIn(dir, "run");
@@ -213,7 +213,7 @@ describe("rho path dependencies", () => {
         "vendor/a/own.test.rho",
         [
           '// title: a uses its own dependency',
-          'import "b/util.rho";',
+          'import "b/util";',
           "",
           "fn main() -> i32 {",
           '  assert(util.answer() == 99, "answer");',
@@ -244,17 +244,17 @@ describe("rho path dependencies", () => {
       put(
         dir,
         "vendor/a/x.rho",
-        ['import "b/y.rho";', "", "pub fn pick() -> i32 {", "  return y.f();", "}", ""].join("\n"),
+        ['import "b/y";', "", "pub fn pick() -> i32 {", "  return y.f();", "}", ""].join("\n"),
       );
       put(
         dir,
         "vendor/a/vendor/b/y.rho",
-        ['import "y.rho";', "", "pub fn f() -> i32 {", "  return 1;", "}", ""].join("\n"),
+        ['import "y";', "", "pub fn f() -> i32 {", "  return 1;", "}", ""].join("\n"),
       );
       put(
         dir,
         "src/main.rho",
-        ['import "a/x.rho";', "", "fn main() -> i32 {", "  return x.pick();", "}", ""].join("\n"),
+        ['import "a/x";', "", "fn main() -> i32 {", "  return x.pick();", "}", ""].join("\n"),
       );
 
       const run = rhoIn(dir, "run");
@@ -518,7 +518,7 @@ describe("rho path dependencies", () => {
       put(
         dir,
         "src/main.rho",
-        ['import "a/lib.rho";', "", "fn main() -> i32 {", "  println(lib.answer());", "  0", "}", ""].join("\n"),
+        ['import "a/lib";', "", "fn main() -> i32 {", "  println(lib.answer());", "  0", "}", ""].join("\n"),
       );
       const run = rhoIn(dir, "run");
       assert.equal(run.status, 0, run.stderr);

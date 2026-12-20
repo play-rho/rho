@@ -7,7 +7,7 @@
 // this file and pins the printed lines in code; the verdict is the exit
 // status (0).
 
-import "../../../std/wav.rho";
+import "std/wav";
 
 fn main() -> i32 {
   let samples: Array[i32] = [-3500, -2500, -1000, 0, 1000, 2000, 3000, 3500];

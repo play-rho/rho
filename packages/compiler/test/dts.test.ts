@@ -158,7 +158,7 @@ describe("dts: generateDeclarations", () => {
       'extern "env" fn rows() -> Array[byte];',
       'extern "env" fn note(n: i32);',
       'extern "env" fn flip(t: bool) -> bool;',
-      'import "m.rho";',
+      'import "m";',
       "fn main() -> i32 {",
       '  if shout("x") != 1 { return 1; }',
       "  if !flip(true) { return 2; }",
@@ -205,7 +205,7 @@ describe("dts: generateDeclarations", () => {
       [
         'extern "my.host" fn note(ch: char);',
         'extern "my.host" fn question() -> char;',
-        'import "m.rho";',
+        'import "m";',
         "fn main() -> i32 {",
         "  note(question());",
         "  m.noop(question());",

@@ -4,10 +4,10 @@
 // artifact. The formula is E = mc^2, the pinned shape of the pipeline:
 // identifiers (italic), a relation (thick spaces), superscript (the
 // script scale/shift law), digits (roman).
-import "../glyphs.rho";
-import "../layout.rho";
-import "../parse.rho";
-import "../render.rho";
+import "../glyphs";
+import "../layout";
+import "../parse";
+import "../render";
 
 fn main() -> i32 {
   let f = glyphs.fontNew();

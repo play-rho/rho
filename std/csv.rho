@@ -74,8 +74,8 @@
 /// }
 /// ```
 
-import "bytesio.rho";
-import "hex.rho";
+import "bytesio";
+import "hex";
 
 /// One parse failure: message plus the 1-based line and byte column of
 /// the byte that caused it.

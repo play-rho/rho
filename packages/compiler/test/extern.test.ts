@@ -511,7 +511,7 @@ describe("extern: import-section tree-shaking", () => {
 
 describe("extern: modules and imports of imported files", () => {
   it("binds a module's extern under the qualified field name", async () => {
-    const root = 'import "math.rho";\nfn main() -> i32 { math.twice(5) }';
+    const root = 'import "math";\nfn main() -> i32 { math.twice(5) }';
     const files: Record<string, string> = {
       "math.rho": 'extern "env" fn scale() -> i32;\nfn twice(x: i32) -> i32 { x * scale() }',
     };
@@ -538,7 +538,7 @@ describe("extern: modules and imports of imported files", () => {
     assert.equal(rootCheck.ok, false);
     // In an imported module the flattener qualifies the name, and `m.main`
     // is an ordinary import field — distinct from the program's `main`.
-    const root = 'import "m.rho";\nfn main() -> i32 { m.entry() }';
+    const root = 'import "m";\nfn main() -> i32 { m.entry() }';
     const files: Record<string, string> = { "m.rho": 'extern "env" fn main() -> i32;\nfn entry() -> i32 { main() }' };
     const project = compileProject(root, { resolve: (path) => files[path] ?? null });
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));

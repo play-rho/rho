@@ -1,5 +1,5 @@
 /**
- * Multi-file programs: `import "vector.rho";` with qualified access
+ * Multi-file programs: `import "vector";` with qualified access
  * (`vector.Item`, `vector.fn(...)`), compiled through the real pipeline
  * with an in-memory resolver.
  *
@@ -38,11 +38,41 @@ import {
 
 /**
  * An in-memory resolver over a map of file name -> source. Like a disk
- * resolver, it normalizes spellings: the compiler hands the path as written,
- * and `./x.rho` and `x.rho` name the same file.
+ * resolver, it normalizes spellings: the compiler hands the path as written
+ * (always a file path — `x.rho`, or a directory module's entry `x/mod.rho`),
+ * and `./x.rho` and `x.rho` name the same file. A directory-entry probe
+ * answers the whole directory module: the entry plus the map's other keys
+ * directly under its directory (sorted, `*.test.rho` drivers excluded),
+ * exactly what a disk host enumerates.
  */
 function files(map: Record<string, string>): NonNullable<ProjectOptions["resolve"]> {
-  return (path) => map[path.replace(/^\.\//, "")] ?? null;
+  return (path) => {
+    const name = path.replace(/^\.\//, "");
+    const cut = name.lastIndexOf("/");
+    if (cut === -1 || !name.endsWith("mod.rho")) return map[name] ?? null;
+    // A directory-entry probe answers the whole module when the map carries
+    // siblings — the string answer would hide them from the namespace merge.
+    const dir = name.slice(0, cut + 1);
+    const entry = map[`${dir}mod.rho`];
+    if (entry === undefined) return map[name] ?? null;
+    const siblingNames = Object.keys(map)
+      .filter(
+        (key) =>
+          key.startsWith(dir) &&
+          key !== `${dir}mod.rho` &&
+          !key.slice(dir.length).includes("/") &&
+          key.endsWith(".rho") &&
+          !key.endsWith(".test.rho"),
+      )
+      .sort();
+    return {
+      entry: `${dir}mod.rho`,
+      files: [
+        { path: `${dir}mod.rho`, source: entry },
+        ...siblingNames.map((key) => ({ path: key, source: map[key]! })),
+      ],
+    };
+  };
 }
 
 /** Compile+run a project, asserting `main`'s result and a clean leak check. */
@@ -87,7 +117,7 @@ describe("multi-file: qualified access", () => {
   it("uses a module's structs, functions and enum variants qualified", async () => {
     const { value, live } = await runProject(
       `
-      import "vector.rho";
+      import "vector";
       fn main() -> i32 {
         let p = vector.Point { x: 20, y: 22 };
         let s = vector.Shape.Square(4);
@@ -122,7 +152,7 @@ describe("multi-file: qualified access", () => {
   it("passes module functions as first-class values", async () => {
     const { value } = await runProject(
       `
-      import "num.rho";
+      import "num";
       fn main() -> i32 {
         let f = num.twice;
         return f(21);
@@ -140,7 +170,7 @@ describe("multi-file: qualified access", () => {
   it("uses imported structs in local type annotations and impls", async () => {
     const { value } = await runProject(
       `
-      import "geo.rho";
+      import "geo";
       fn main() -> i32 {
         let p: geo.Point = geo.make(3, 4);
         return p.len();
@@ -175,7 +205,7 @@ describe("multi-file: pub marks the module's surface", () => {
   it("a non-root file's pub struct, enum, trait and const are all usable through the import", async () => {
     const { value, live } = await runProject(
       `
-      import "lib.rho";
+      import "lib";
       fn main() -> i32 {
         let m = lib.Meter { v: 7 };
         let u = lib.Unit.M;
@@ -212,7 +242,7 @@ describe("multi-file: pub marks the module's surface", () => {
     // root, exactly as for a non-pub one.
     const result = checkProject(
       [
-        'import "lib.rho";',
+        'import "lib";',
         "fn main() -> i32 {",
         "  let m = Meter { v: 1 };",
         "  return m.v;",
@@ -265,7 +295,7 @@ describe("multi-file: generics across modules", () => {
   it("monomorphizes a module's generic per use site", async () => {
     const { value } = await runProject(
       `
-      import "boxes.rho";
+      import "boxes";
       fn main() -> i64 {
         let a = boxes.pick(41, 0);
         let b = boxes.pick(21i64, 0i64);
@@ -287,14 +317,14 @@ describe("multi-file: generics across modules", () => {
   it("instantiates a module generic from inside another module", async () => {
     const { value } = await runProject(
       `
-      import "outer.rho";
+      import "outer";
       fn main() -> i32 {
         return outer.wrap(42);
       }
       `,
       {
         "outer.rho": `
-        import "inner.rho";
+        import "inner";
         fn wrap(x: i32) -> i32 {
           return inner.id(x) + inner.id(1);
         }
@@ -312,8 +342,8 @@ describe("multi-file: module scoping", () => {
   it("keeps same-name helpers in two modules distinct", async () => {
     const { value } = await runProject(
       `
-      import "a.rho";
-      import "b.rho";
+      import "a";
+      import "b";
       fn helper() -> i32 { return 100; }
       fn main() -> i32 {
         return a.helper() + b.helper() + helper();
@@ -343,7 +373,7 @@ describe("multi-file: module scoping", () => {
     // written qualified — the bare form is not re-exported.
     expectProjectError(
       `
-      import "a.rho";
+      import "a";
       fn main() -> i32 {
         match a.which2() {
           Apple => 1,
@@ -364,7 +394,7 @@ describe("multi-file: module scoping", () => {
   it("matches an imported enum only through qualified patterns", async () => {
     const { value } = await runProject(
       `
-      import "a.rho";
+      import "a";
       fn main() -> i32 {
         match a.which2() {
           a.Fruit.Apple => 1,
@@ -385,14 +415,14 @@ describe("multi-file: module scoping", () => {
   it("does not re-export transitive imports", () => {
     expectProjectError(
       `
-      import "vector.rho";
+      import "vector";
       fn main() -> i32 {
         return math.add(1, 2);
       }
       `,
       {
         "vector.rho": `
-        import "math.rho";
+        import "math";
         fn len() -> i32 { return math.add(0, 0); }
         `,
         "math.rho": `
@@ -406,7 +436,7 @@ describe("multi-file: module scoping", () => {
   it("does not leak a module's items into the root namespace", () => {
     expectProjectError(
       `
-      import "lib.rho";
+      import "lib";
       fn main() -> i32 {
         return frob(3);
       }
@@ -422,32 +452,27 @@ describe("multi-file: module scoping", () => {
 });
 
 describe("multi-file: resolution", () => {
-  it("normalizes one file imported twice via different spellings", async () => {
-    const { value } = await runProject(
-      `
-      import "vector.rho";
-      import "./vector.rho";
-      fn main() -> i32 {
-        return vector.value();
-      }
-      `,
-      {
-        "vector.rho": `
-        fn value() -> i32 { return 42; }
-        `,
-      },
+  it("an import never spells the self segment: './vector' is refused with the pointed fix", () => {
+    const project = compileProject('import "./vector";\nfn main() -> i32 { 0 }\n', {
+      resolve: files({ "vector.rho": "fn f() -> i32 { 0 }" }),
+    });
+    assert.equal(project.result.ok, false);
+    const refusal = project.result.diagnostics.find((d) => d.severity === "error");
+    assert.ok(refusal !== undefined, JSON.stringify(project.result.diagnostics));
+    assert.match(
+      refusal.message,
+      /import '\.\/vector' spells the self segment '\.': write 'vector', not '\.\/vector'/,
     );
-    assert.equal(value, 42);
   });
 
   it("diagnoses a missing import on the import line", () => {
     const project = compileProject(
-      'import "vector.rho";\nfn main() -> i32 { return 0; }\n',
+      'import "vector";\nfn main() -> i32 { return 0; }\n',
       { resolve: files({}) },
     );
     assert.equal(project.result.ok, false);
     const diag = project.result.diagnostics.find((d) =>
-      d.message.includes("cannot resolve import 'vector.rho'"),
+      d.message.includes("cannot resolve import 'vector'; tried 'vector.rho', 'vector/mod.rho'"),
     );
     assert.ok(diag, "expected the cannot-resolve diagnostic");
     const { module, local } = locateDiagnostic(diag!, project.modules);
@@ -459,10 +484,10 @@ describe("multi-file: resolution", () => {
 
   it("reports a cycle naming the chain", () => {
     expectProjectError(
-      'import "a.rho";\nfn main() -> i32 { return 0; }\n',
+      'import "a";\nfn main() -> i32 { return 0; }\n',
       {
-        "a.rho": 'import "b.rho";\nfn af() -> i32 { return 1; }\n',
-        "b.rho": 'import "a.rho";\nfn bf() -> i32 { return 2; }\n',
+        "a.rho": 'import "b";\nfn af() -> i32 { return 1; }\n',
+        "b.rho": 'import "a";\nfn bf() -> i32 { return 2; }\n',
       },
       "circular import: a -> b -> a",
     );
@@ -471,18 +496,18 @@ describe("multi-file: resolution", () => {
   it("walks a deep chain a -> b -> c", async () => {
     const { value } = await runProject(
       `
-      import "a.rho";
+      import "a";
       fn main() -> i32 {
         return a.deep();
       }
       `,
       {
         "a.rho": `
-        import "b.rho";
+        import "b";
         fn deep() -> i32 { return b.deeper() + 1; }
         `,
         "b.rho": `
-        import "c.rho";
+        import "c";
         fn deeper() -> i32 { return c.deepest() + 10; }
         `,
         "c.rho": `
@@ -495,7 +520,7 @@ describe("multi-file: resolution", () => {
 
   it("diagnoses an invalid module name from the file stem", () => {
     expectProjectError(
-      'import "my-lib.rho";\nfn main() -> i32 { return 0; }\n',
+      'import "my-lib";\nfn main() -> i32 { return 0; }\n',
       { "my-lib.rho": "fn f() -> i32 { return 0; }\n" },
       "not a valid identifier",
     );
@@ -505,11 +530,11 @@ describe("multi-file: resolution", () => {
     expectProjectError(
       'import "vector.txt";\nfn main() -> i32 { return 0; }\n',
       { "vector.txt": "fn f() -> i32 { return 0; }\n" },
-      "module names come from the file's stem, and 'vector.txt' is not a valid identifier",
+      "module names come from the path's last segment, and 'vector.txt' is not a valid identifier",
     );
   });
 
-  it("resolves an import without the .rho extension to the .rho file", async () => {
+  it("resolves an extension-less import to the file module", async () => {
     const { value, live } = await runProject(
       `
       import "vector";
@@ -527,10 +552,10 @@ describe("multi-file: resolution", () => {
     assert.equal(live, 0);
   });
 
-  it("normalizes the extension-less and .rho spellings to one module", async () => {
+  it("normalizes two imports of one module to one load", async () => {
     const { value } = await runProject(
       `
-      import "vector.rho";
+      import "vector";
       import "vector";
       fn main() -> i32 {
         return vector.value();
@@ -545,20 +570,20 @@ describe("multi-file: resolution", () => {
     assert.equal(value, 42);
   });
 
-  it("reports an ambiguity across candidate spellings, naming every answer", () => {
+  it("reports an ambiguity across module shapes, naming every answer", () => {
     expectProjectError(
       'import "vector";\nfn main() -> i32 { return 0; }\n',
       {
-        "vector": "fn f() -> i32 { return 1; }\n",
-        "vector.rho": "fn f() -> i32 { return 2; }\n",
+        "vector.rho": "fn f() -> i32 { return 1; }\n",
+        "vector/mod.rho": "fn f() -> i32 { return 2; }\n",
       },
-      "import 'vector' is ambiguous: it resolves to both 'vector' and 'vector.rho'; an import must resolve to exactly one file",
+      "import 'vector' is ambiguous: it resolves to both 'vector.rho' and 'vector/mod.rho'; an import must resolve to exactly one module",
     );
   });
 
   it("reports a module's diagnostics prefixed with its path", () => {
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 { return lib.f(); }\n',
+      'import "lib";\nfn main() -> i32 { return lib.f(); }\n',
       { resolve: files({ "lib.rho": "fn f() -> string { return 1; }\n" }) },
     );
     assert.equal(project.result.ok, false);
@@ -589,7 +614,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
 
   it("compiles one unit's bare Some/None over Option[Array[byte]] next to another unit's Option over a struct", async () => {
     const mainSource = `
-      import "helper.rho";
+      import "helper";
       fn first(xs: Array[byte]) -> Option[Array[byte]] {
         if xs.len() > 0 { Some(xs) } else { None }
       }
@@ -641,8 +666,8 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
   it("resolves each unit's bare constructors per its own payload type", async () => {
     const { value, live } = await runProject(
       `
-      import "u.rho";
-      import "m.rho";
+      import "u";
+      import "m";
       fn main() -> i32 {
         let mut xs: Array[byte] = Array.new();
         xs.push(3 as byte);
@@ -690,8 +715,8 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
     // cached instantiation — the value crosses units nominally, and the
     // checker records exactly one ctor def for the payload.
     const main = `
-      import "shared.rho";
-      import "extra.rho";
+      import "shared";
+      import "extra";
       fn main() -> i32 {
         let o = shared.make(3, 4);
         return extra.getX(o) + match o {
@@ -708,7 +733,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
       }
       `,
       "extra.rho": `
-      import "shared.rho";
+      import "shared";
       pub fn getX(o: Option[shared.Pt]) -> i32 {
         match o {
           Some(p) => p.x,
@@ -738,7 +763,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
     // qualified.
     const { value, live } = await runProject(
       `
-      import "other.rho";
+      import "other";
       fn main() -> i32 {
         let o: Option[i64] = Some(12i64);
         let a = match o {
@@ -801,7 +826,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
     // expected type's terms and must not mention the foreign one.
     const project = compileProject(
       `
-      import "helper.rho";
+      import "helper";
       fn main() -> i32 {
         let o: Option[Array[byte]] = Some(7);
         return 0;
@@ -838,7 +863,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
     // refusal that replaces the leak.)
     expectProjectError(
       `
-      import "other.rho";
+      import "other";
       fn main() -> i32 {
         let bad: other.Answer = Some(9);
         return 0;
@@ -900,7 +925,7 @@ describe("multi-file: main ownership", () => {
   it("errors on a module-defined main and keeps the module usable", () => {
     const project = compileProject(
       `
-      import "lib.rho";
+      import "lib";
       fn main() -> i32 { return lib.f(); }
       `,
       {
@@ -926,7 +951,7 @@ describe("multi-file: main ownership", () => {
     // The root's main is the entry point; modules contribute no main.
     const { value } = await runProject(
       `
-      import "pure.rho";
+      import "pure";
       fn main() -> i32 { return pure.answer(); }
       `,
       {
@@ -939,7 +964,7 @@ describe("multi-file: main ownership", () => {
   it("accepts a library module without main", async () => {
     const { value, live } = await runProject(
       `
-      import "pure.rho";
+      import "pure";
       fn main() -> i64 {
         let s = pure.sum_to(10);
         return s;
@@ -963,17 +988,20 @@ describe("multi-file: main ownership", () => {
 });
 
 describe("multi-file: the resolver seam", () => {
-  it("calls resolve with the path as written and the importing file", () => {
+  it("calls resolve with the candidate path and the importing file", () => {
     const seen: Array<[string, string]> = [];
     compileProject(
-      'import "sub/one.rho";\nfn main() -> i32 { return 0; }\n',
+      'import "sub/one";\nfn main() -> i32 { return 0; }\n',
       {
         path: "prog/main.rho",
         resolve: (path, importingFile) => {
           seen.push([path, importingFile]);
-          return path.includes("one")
-            ? 'import "../two.rho";\nfn f() -> i32 { return 0; }\n'
-            : "fn g() -> i32 { return 0; }\n";
+          // The candidate law probes both module shapes: the file module's
+          // answer carries the nested import, the directory-entry probes
+          // answer nothing.
+          if (path === "sub/one.rho") return 'import "../two";\nfn f() -> i32 { return 0; }\n';
+          if (path === "../two.rho") return "fn g() -> i32 { return 0; }\n";
+          return null;
         },
         onPath: (importingFile, path) => {
           seen.push([`onPath:${importingFile}`, path]);
@@ -981,22 +1009,25 @@ describe("multi-file: the resolver seam", () => {
       },
     );
     assert.deepEqual(seen, [
-      ["onPath:prog/main.rho", "sub/one.rho"],
+      ["onPath:prog/main.rho", "sub/one"],
+      ["sub/mod.rho", "prog/main.rho"],
       ["sub/one.rho", "prog/main.rho"],
-      ["onPath:prog/sub/one.rho", "../two.rho"],
+      ["sub/one/mod.rho", "prog/main.rho"],
+      ["onPath:prog/sub/one.rho", "../two"],
       ["../two.rho", "prog/sub/one.rho"],
+      ["../two/mod.rho", "prog/sub/one.rho"],
     ]);
   });
 
   it("keeps single-file compile(source) rejecting imports, naming the project path", () => {
-    const result = compile('import "vector.rho";\nfn main() -> i32 { return 0; }\n');
+    const result = compile('import "vector";\nfn main() -> i32 { return 0; }\n');
     assert.equal(result.ok, false);
     assert.deepEqual(
       result.diagnostics.filter((d) => d.severity === "error").map((d) => d.message),
       ["imports resolve in a multi-file project (a rho.toml naming the files) — a single-file program cannot resolve them; move the sources into a project or drop the import"],
     );
     // check() behaves the same.
-    const checked = check('import "vector.rho";\nfn main() -> i32 { return 0; }\n');
+    const checked = check('import "vector";\nfn main() -> i32 { return 0; }\n');
     assert.equal(checked.ok, false);
     assert.ok(
       checked.diagnostics.some((d) =>
@@ -1007,7 +1038,7 @@ describe("multi-file: the resolver seam", () => {
 
   it("names a module file that fails to parse", () => {
     expectProjectError(
-      'import "broken.rho";\nfn main() -> i32 { return 0; }\n',
+      'import "broken";\nfn main() -> i32 { return 0; }\n',
       { "broken.rho": "fn f( { return 0; }\n" },
       "expected",
     );
@@ -1019,25 +1050,31 @@ describe("multi-file: import diagnostics are pinned", () => {
   it("the import path laws each carry their own message", () => {
     expectProjectError('import "";', {}, "import path is empty");
     expectProjectError(
-      'import "/abs/vector.rho";',
+      'import "./vector";',
       {},
-      "import '/abs/vector.rho' must be a relative path (imports resolve against the importing file's directory)",
+      "import './vector' spells the self segment '.': write 'vector', not './vector'",
+    );
+    expectProjectError('import ".";', {}, "import '.' spells the self segment '.'");
+    expectProjectError(
+      'import "/abs/vector";',
+      {},
+      "import '/abs/vector' must be a relative path (imports resolve against the importing file's directory)",
     );
     expectProjectError(
       'import "vector.txt";',
       {},
-      "module names come from the file's stem, and 'vector.txt' is not a valid identifier",
+      "module names come from the path's last segment, and 'vector.txt' is not a valid identifier",
     );
     expectProjectError(
-      'import "Option.rho";',
+      'import "Option";',
       { "Option.rho": "fn f() -> i32 { 0 }" },
-      "import 'Option.rho': module name 'Option' is reserved; rename the file",
+      "import 'Option': module name 'Option' is reserved; rename the module",
     );
     // Two imports of ONE file binding the same name to two different
     // modules: the per-file collision, one error naming both lines and the
     // `as` fix. The project-wide stem-uniqueness rule is gone — two files
     // with the same stem import side by side under aliases (pinned below).
-    const collision = compileProject('import "a/vector.rho";\nimport "b/vector.rho";', {
+    const collision = compileProject('import "a/vector";\nimport "b/vector";', {
       resolve: files({
         "a/vector.rho": "fn f() -> i32 { 0 }",
         "b/vector.rho": "fn g() -> i32 { 0 }",
@@ -1053,17 +1090,17 @@ describe("multi-file: import diagnostics are pinned", () => {
     assert.ok(collisionErrors[0]!.message.includes("(line 1 and line 2)"), collisionErrors[0]!.message);
     assert.ok(collisionErrors[0]!.message.includes("rename one with 'as'"), collisionErrors[0]!.message);
     expectProjectError(
-      'import "a/util.rho" as helper;\nfn helper() -> i32 { return 0; }\nfn main() -> i32 { return helper(); }',
+      'import "a/util" as helper;\nfn helper() -> i32 { return 0; }\nfn main() -> i32 { return helper(); }',
       { "a/util.rho": "pub fn one() -> i32 { return 1; }" },
-      "import 'a/util.rho': alias 'helper' collides with a top-level fn of this file; choose another name",
+      "import 'a/util': alias 'helper' collides with a top-level fn of this file; choose another name",
     );
     expectProjectError(
-      'import "a/util.rho" as Option;\nfn main() -> i32 { return 0; }',
+      'import "a/util" as Option;\nfn main() -> i32 { return 0; }',
       { "a/util.rho": "pub fn one() -> i32 { return 1; }" },
-      "import 'a/util.rho': module alias 'Option' is reserved; choose another name",
+      "import 'a/util': module alias 'Option' is reserved; choose another name",
     );
     expectProjectError(
-      'import "a/util.rho" as fn;\nfn main() -> i32 { return 0; }',
+      'import "a/util" as fn;\nfn main() -> i32 { return 0; }',
       { "a/util.rho": "pub fn one() -> i32 { return 1; }" },
       "an identifier after 'as'",
     );
@@ -1071,7 +1108,7 @@ describe("multi-file: import diagnostics are pinned", () => {
 
   it("module paths are bounded at module.Type.Variant", () => {
     expectProjectError(
-      'import "vector.rho";\nfn main() -> i32 { vector.one.two.three; }',
+      'import "vector";\nfn main() -> i32 { vector.one.two.three; }',
       { "vector.rho": "pub fn one() -> i32 { 1 }" },
       "path 'vector.one.two.three' has too many segments; at most module.Type.Variant is supported",
     );
@@ -1093,8 +1130,8 @@ describe("multi-file: import aliases", () => {
   it("imports two same-stem modules under two aliases and runs qualified uses", async () => {
     const { value, live } = await runProject(
       `
-      import "a/vec.rho" as va;
-      import "b/vec.rho" as vb;
+      import "a/vec" as va;
+      import "b/vec" as vb;
       fn main() -> i32 {
         let p = va.Point { x: 20, y: 22 };
         let q = vb.Point { x: 3, y: 4 };
@@ -1127,13 +1164,13 @@ describe("multi-file: import aliases", () => {
   it("binds the same name to different modules in different files", async () => {
     const { value, live } = await runProject(
       `
-      import "mid.rho";
+      import "mid";
       fn main() -> i32 { return mid.pick(); }
       `,
       {
         "mid.rho": `
-        import "a/util.rho" as util;
-        import "b/util.rho" as other;
+        import "a/util" as util;
+        import "b/util" as other;
         pub fn pick() -> i32 { return util.one() * 10 + other.two(); }
         `,
         "a/util.rho": "pub fn one() -> i32 { return 1; }",
@@ -1147,8 +1184,8 @@ describe("multi-file: import aliases", () => {
   it("binds one resolved file under two names when imported twice", async () => {
     const { value, live } = await runProject(
       `
-      import "a/util.rho";
-      import "a/util.rho" as again;
+      import "a/util";
+      import "a/util" as again;
       fn main() -> i32 { return util.one() + again.one(); }
       `,
       { "a/util.rho": "pub fn one() -> i32 { return 1; }" },
@@ -1160,7 +1197,7 @@ describe("multi-file: import aliases", () => {
   it("an alias replaces the stem, so an unidentifiable stem becomes importable", async () => {
     const { value, live } = await runProject(
       `
-      import "my-tools.rho" as tools;
+      import "my-tools" as tools;
       fn main() -> i32 { return tools.answer(); }
       `,
       { "my-tools.rho": "pub fn answer() -> i32 { return 42; }" },
@@ -1179,7 +1216,7 @@ describe("multi-file: import aliases", () => {
 describe("multi-file: cascade attribution", () => {
   it("a module's signature failure names itself on the importing file's lost binding", () => {
     const checked = checkProject(
-      'import "events.rho";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => evs,\n    events.Empty => 0,\n  }\n}\n',
+      'import "events";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => evs,\n    events.Empty => 0,\n  }\n}\n',
       {
         path: "main.rho",
         resolve: files({
@@ -1208,7 +1245,7 @@ describe("multi-file: cascade attribution", () => {
     // never sees a tuple, declares nothing, and its later uses are attributed
     // to the module's own error — still nothing suppressed.
     const checked = checkProject(
-      'import "events.rho";\n\nfn main() -> i32 {\n  let (a, b) = events.load();\n  a + b\n}\n',
+      'import "events";\n\nfn main() -> i32 {\n  let (a, b) = events.load();\n  a + b\n}\n',
       {
         path: "main.rho",
         resolve: files({
@@ -1238,7 +1275,7 @@ describe("multi-file: cascade attribution", () => {
     // The write-side shape across files: the assignment target walk — not
     // just the read side — answers to the module's error.
     const checked = checkProject(
-      'import "events.rho";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => { evs = 1; 0 },\n    events.Empty => 0,\n  }\n}\n',
+      'import "events";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => { evs = 1; 0 },\n    events.Empty => 0,\n  }\n}\n',
       {
         path: "main.rho",
         resolve: files({
@@ -1270,12 +1307,16 @@ describe("multi-file: cascade attribution", () => {
 describe("multi-file: the builtin std dependency", () => {
   /**
    * A disk-like resolver over a map of display path -> source: a rooted
-   * candidate answers directly, a relative one resolves against the
+   * candidate — absolute, or `./`-prefixed when the root spelled itself
+   * relative — answers directly, a relative one resolves against the
    * importing file's directory first, exactly what the CLI's resolver does.
    */
   function diskLikeFiles(map: Record<string, string>): NonNullable<ProjectOptions["resolve"]> {
     return (path, importingFile) => {
-      if (map[path] !== undefined) return map[path];
+      const rooted = path.startsWith("/") || path.startsWith("./");
+      const name = rooted ? path.replace(/^\.\//, "") : path;
+      if (map[name] !== undefined) return map[name];
+      if (rooted) return null;
       const cut = Math.max(importingFile.lastIndexOf("/"), importingFile.lastIndexOf("\\"));
       if (cut === -1) return null;
       return map[`${importingFile.slice(0, cut)}/${path}`] ?? null;
@@ -1312,7 +1353,7 @@ describe("multi-file: the builtin std dependency", () => {
           // units do: it must resolve under the dependency's root, not the
           // importing file's directory.
           "stdlib/json.rho": `
-          import "bytesio.rho";
+          import "bytesio";
           pub fn parse(text: Bytes) -> i32 { return text.len() + sibling(); }
           fn sibling() -> i32 { return 1; }
           `,
@@ -1328,10 +1369,10 @@ describe("multi-file: the builtin std dependency", () => {
     );
   });
 
-  it("accepts the .rho spelling against the same dependency root", async () => {
+  it("the dependency root answers when the importing file's directory has nothing", async () => {
     const project = compileProject(
       `
-      import "std/json.rho";
+      import "std/json";
       fn main() -> i32 {
         return json.parse("[]".intoBytes());
       }
@@ -1361,22 +1402,22 @@ describe("multi-file: the builtin std dependency", () => {
     );
   });
 
-  it("ambiguity across spellings inside one location names both", () => {
+  it("ambiguity across module shapes inside one location names both", () => {
     expectAmbiguous(
-      'import "std/vec";\nfn main() -> i32 { return 0; }\n',
+      'import "stdlib/vec";\nfn main() -> i32 { return 0; }\n',
       {
-        "stdlib/vec": "fn f() -> i32 { return 1; }\n",
-        "stdlib/vec.rho": "fn f() -> i32 { return 2; }\n",
+        "stdlib/vec.rho": "fn f() -> i32 { return 1; }\n",
+        "stdlib/vec/mod.rho": "fn f() -> i32 { return 2; }\n",
       },
-      "it resolves to both 'stdlib/vec' and 'stdlib/vec.rho'",
+      "it resolves to both 'stdlib/vec.rho' and 'stdlib/vec/mod.rho'",
     );
   });
 
-  it("the cannot-resolve hint lists the candidate spellings", () => {
+  it("the cannot-resolve hint lists the module shapes", () => {
     expectAmbiguous(
       'import "std/jso";\nfn main() -> i32 { return 0; }\n',
       {},
-      "cannot resolve import 'std/jso'; tried 'std/jso', 'std/jso.rho': imports resolve against the importing file's directory, then under dependency 'std' at 'stdlib'",
+      "cannot resolve import 'std/jso'; tried 'std/jso.rho', 'std/jso/mod.rho': imports resolve against the importing file's directory, then under dependency 'std' at 'stdlib'",
     );
   });
 
@@ -1384,7 +1425,7 @@ describe("multi-file: the builtin std dependency", () => {
     expectAmbiguous(
       'import "json";\nfn main() -> i32 { return 0; }\n',
       { "stdlib/json.rho": "fn f() -> i32 { return 1; }\n" },
-      "cannot resolve import 'json'; tried 'json', 'json.rho': imports resolve against the importing file's directory",
+      "cannot resolve import 'json'; tried 'json.rho', 'json/mod.rho': imports resolve against the importing file's directory",
     );
   });
 });
@@ -1395,7 +1436,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
   it("a trait and its impls rewrite across modules (qualified and own-module impl)", async () => {
     const { value } = await runProject(
       `
-      import "shapes.rho";
+      import "shapes";
       struct Square { s: i32 }
       impl shapes.Describe for Square {
         fn describe(self) -> i32 { return self.s * 2; }
@@ -1421,7 +1462,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
 
   it("closures, while loops, if/else, unary and field reads rewrite inside a module", async () => {
     const { value } = await runProject(
-      'import "lib.rho";\nfn main() -> i32 { return lib.run(5); }\n',
+      'import "lib";\nfn main() -> i32 { return lib.run(5); }\n',
       {
         "lib.rho": `
         fn run(n: i32) -> i32 {
@@ -1447,7 +1488,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
 
   it("a function type annotation rewrites inside a module", async () => {
     const { value } = await runProject(
-      'import "apply.rho";\nfn main() -> i32 { return apply.run(fn(x: i32) -> i32 { return x + 1; }, 5); }\n',
+      'import "apply";\nfn main() -> i32 { return apply.run(fn(x: i32) -> i32 { return x + 1; }, 5); }\n',
       {
         "apply.rho": `fn run(f: (i32) -> i32, v: i32) -> i32 { return f(v); }\n`,
       },
@@ -1458,7 +1499,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
   it("indexing sugar rewrites across modules: indexed call result, path in the index, path in an index write", async () => {
     const { value } = await runProject(
       `
-      import "lib.rho";
+      import "lib";
       fn main() -> i32 {
         // The indexed expression is an imported module's call result.
         let first = lib.make()[0];
@@ -1490,7 +1531,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
 
   it("a for loop's index binding shadows this module's fns inside its body", async () => {
     const { value } = await runProject(
-      'import "lib.rho";\nfn main() -> i32 { return lib.sum(); }\n',
+      'import "lib";\nfn main() -> i32 { return lib.sum(); }\n',
       {
         // Inside sum's body the `for i, v in ...` loop binds `i`; the bare
         // `i` references below must read the loop index, NOT the module's
@@ -1516,22 +1557,22 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
 
   it("a module-qualified variant pattern from a module this file did not import is an error", () => {
     expectProjectError(
-      'import "mid.rho";\nimport "leaf.rho";\nfn main() -> i32 { return mid.go(); }\n',
+      'import "mid";\nimport "leaf";\nfn main() -> i32 { return mid.go(); }\n',
       {
         // mid sees leaf loaded in the project but does not import it itself.
         "mid.rho": `fn go() -> i32 { let e = leaf.E.A; return match e { leaf.E.A => 1 }; }\n`,
         "leaf.rho": "enum E { A }\n",
       },
-      'module \'leaf\' is not imported here; imports are not re-exported, add import "leaf.rho" to this file',
+      'module \'leaf\' is not imported here; imports are not re-exported, add import "leaf" to this file',
     );
   });
 
   it("a nested ../ import joins into a display path and resolves against the parent dir", async () => {
     // The resolver receives the path as written ("../lib.rho"), like a disk
     // reader would; display paths are joined lexically for diagnostics.
-    const project = compileProject('import "sub/x.rho";\nfn main() -> i32 { return x.go(); }\n', {
+    const project = compileProject('import "sub/x";\nfn main() -> i32 { return x.go(); }\n', {
       resolve: (path) => {
-        if (path === "sub/x.rho") return 'import "../lib.rho";\nfn go() -> i32 { return lib.go() + 1; }\n';
+        if (path === "sub/x.rho") return 'import "../lib";\nfn go() -> i32 { return lib.go() + 1; }\n';
         if (path === "../lib.rho" || path === "lib.rho") return "fn go() -> i32 { return 2; }\n";
         return null;
       },
@@ -1552,7 +1593,7 @@ describe("module-file rewrite edges (2026 audit)", () => {
     // Every construct here gains the module prefix during flattening when it
     // names one of this module's own items; each one used to have a hole.
     const { value, live } = await runProject(
-      `import "aux.rho";
+      `import "aux";
        fn main() -> i32 {
          let mut xs: Array[i32] = Array.new();
          xs.push(3);
@@ -1589,7 +1630,7 @@ pub fn lit() -> i32 {
 
   it("rewrites a tuple literal naming a module function, like any value position", async () => {
     const { value } = await runProject(
-      `import "aux.rho";
+      `import "aux";
        fn main() -> i32 {
          let pair = (aux.five, aux.six);
          pair.0() + pair.1()
@@ -1616,8 +1657,8 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
     // two-at-once shape).
     const { value, live } = await runProject(
       `
-      import "a.rho";
-      import "b.rho";
+      import "a";
+      import "b";
       fn main() -> i32 {
         let r: Result[i32, string] = Ok(5);
         let o: Option[char] = Some('z');
@@ -1730,7 +1771,7 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
     // struct field instead.)
     const { value, live } = await runProject(
       `
-      import "h.rho";
+      import "h";
       fn take(o: Option[i32]) -> i32 { return o.unwrapOr(0); }
       fn main() -> i32 {
         let mut acc = take(Some(1)) + take(None) + take(Some(3));
@@ -1759,7 +1800,7 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
     // the foreign unit's own Option[Point] instantiation.
     const { value, live } = await runProject(
       `
-      import "h.rho";
+      import "h";
       fn flatten(r: Option[Result[i32, string]]) -> i32 {
         match r { Some(Ok(v)) => v, Some(Err(_)) => -1, None => -2 }
       }
@@ -1789,7 +1830,7 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
     // compile time, so the absence of errors is the pin.
     const checked = checkProject(
       `
-      import "h.rho";
+      import "h";
       fn flatten(r: Option[Result[i32, string]]) -> i32 {
         match r { Some(Ok(v)) => v, Some(Err(_)) => -1, None => -2 }
       }
@@ -1814,7 +1855,7 @@ describe("multi-file: the fixed resolution order around module names", () => {
   it("warns when a binding shadows an imported module the file uses later, naming the alias fix", () => {
     const checked = checkProject(
       `
-      import "lib.rho";
+      import "lib";
       fn main() -> i32 {
         let lib = lib.make();
         let _ = lib.used();
@@ -1834,7 +1875,7 @@ describe("multi-file: the fixed resolution order around module names", () => {
     assert.ok(lint !== undefined, JSON.stringify(checked.check.diagnostics));
     assert.equal(lint.severity, "warning");
     assert.match(lint.message, /'lib' shadows the imported module 'lib'/);
-    assert.match(lint.message, /import "lib\.rho" as libMod/);
+    assert.match(lint.message, /import "lib" as libMod/);
     // The initializer's own `lib.make` is not a shadowed use: the warning
     // counts the later use, not the initializer.
     assert.match(lint.message, /one later use/);
@@ -1843,7 +1884,7 @@ describe("multi-file: the fixed resolution order around module names", () => {
   it("a name that is both a module and a type in one file is an error at the import", () => {
     const checked = checkProject(
       `
-      import "json.rho";
+      import "json";
       struct json { x: i32 }
       fn main() -> i32 {
         let _ = json.go();
@@ -1855,13 +1896,13 @@ describe("multi-file: the fixed resolution order around module names", () => {
     assert.equal(checked.check.ok, false);
     const hit = checked.check.diagnostics.find((d) => d.message.includes("collides with a top-level type"));
     assert.ok(hit !== undefined, JSON.stringify(checked.check.diagnostics));
-    assert.match(hit.message, /import "json\.rho" as jsonMod/);
+    assert.match(hit.message, /import "json" as jsonMod/);
   });
 
   it("a local binding wins the fixed order: the shadowed chain reads the binding's fields", () => {
     const checked = checkProject(
       `
-      import "lib.rho";
+      import "lib";
       fn main() -> i32 {
         let lib = lib.make();
         let _ = lib.used();
@@ -1886,7 +1927,7 @@ describe("multi-file: the fixed resolution order around module names", () => {
   it("module items ride dot chains in every position: calls, types, patterns", () => {
     const checked = checkProject(
       `
-      import "vec.rho";
+      import "vec";
       fn main() -> i32 {
         let v = vec.make(1, 2);
         let p: vec.Point = v;
@@ -1912,4 +1953,189 @@ describe("multi-file: the fixed resolution order around module names", () => {
   });
 });
 
+// The module law (todo item 51, phase a): a module is a file `x.rho` or a
+// directory `x/` holding the entry `mod.rho` beside its sibling units; the
+// files of a directory module share ONE namespace — a split is cut and
+// paste, no import edits, call sites unchanged — and the refusals pin the
+// boundary: the file spelling in an import, a path that names a file inside
+// a module, and the ambiguity of both module shapes answering.
+describe("multi-file: directory modules", () => {
+  const geo = {
+    "geo/mod.rho": `
+    /// The geo module: the entry file holds code like any unit.
+    const GRID: i32 = 10;
+    pub fn origin() -> Point { return Point { x: 0, y: 0 }; }
+    `,
+    "geo/point.rho": `
+    pub struct Point { x: i32, y: i32 }
+    pub fn sum(p: Point) -> i32 { return p.x + p.y; }
+    `,
+    "geo/shape.rho": `
+    pub enum Shape { Circle(i32), Square(i32) }
+    pub fn area(s: Shape) -> i32 {
+      return match s {
+        Shape.Circle(r) => 3 * r * r,
+        Shape.Square(side) => side * side,
+      };
+    }
+    `,
+  };
+
+  it("compiles a split-over-three-files module, runs it and leaks nothing", async () => {
+    const { value, live } = await runProject(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let p = geo.origin();
+        let s = geo.Shape.Square(4);
+        return geo.sum(p) + geo.area(s) + geo.GRID;
+      }
+      `,
+      geo,
+    );
+    assert.equal(value, 26);
+    assert.equal(live, 0);
+  });
+
+  it("shares one namespace: a sibling file's items are bare inside the module", async () => {
+    // The entry calls Point and sum WITHOUT an import: the files of a
+    // directory module are one namespace, so the split below is cut and
+    // paste with no import edits.
+    const { value, live } = await runProject(
+      `
+      import "geo";
+      fn main() -> i32 {
+        let p = geo.Point { x: 2, y: 3 };
+        return geo.sum(p) + geo.distance(p);
+      }
+      `,
+      {
+        ...geo,
+        "geo/dist.rho": `
+        pub fn distance(p: Point) -> i32 { return sum(p) * 10; }
+        `,
+      },
+    );
+    assert.equal(value, 55);
+    assert.equal(live, 0);
+  });
+
+  it("nests a plain folder of file modules under a module directory", async () => {
+    // geo/ is a module (it holds mod.rho); geo/deep/ has none, so deep/util
+    // stays an importable file module and util.rho is not geo's sibling.
+    const { value } = await runProject(
+      `
+      import "geo";
+      import "geo/deep/util";
+      fn main() -> i32 { return geo.GRID + util.depth(); }
+      `,
+      {
+        "geo/mod.rho": "const GRID: i32 = 10;\n",
+        "geo/deep/util.rho": "pub fn depth() -> i32 { return 7; }\n",
+      },
+    );
+    assert.equal(value, 17);
+  });
+
+  it("a directory without mod.rho stays a folder of file modules", async () => {
+    const { value, live } = await runProject(
+      `
+      import "geom/vec";
+      fn main() -> i32 {
+        let v = vec.Vec3 { x: 1, y: 2, z: 3 };
+        return vec.dot(v, v);
+      }
+      `,
+      {
+        "geom/vec.rho": `
+        pub struct Vec3 { x: i32, y: i32, z: i32 }
+        pub fn dot(a: Vec3, b: Vec3) -> i32 { return a.x * b.x + a.y * b.y + a.z * b.z; }
+        `,
+      },
+    );
+    assert.equal(value, 14);
+    assert.equal(live, 0);
+  });
+
+  it("refuses a duplicate name across two files of one module, naming both files", () => {
+    const project = checkProject('import "geo";\nfn main() -> i32 { 0 }', {
+      resolve: files({
+        "geo/mod.rho": "pub fn helper() -> i32 { return 1; }\n",
+        "geo/other.rho": "pub fn helper() -> i32 { return 2; }\n",
+      }),
+    });
+    assert.equal(project.ok, false);
+    const dup = project.diagnostics.find((d) => d.code === "E0200");
+    assert.ok(dup, `expected the E0200 duplicate: ${JSON.stringify(project.diagnostics.map((d) => d.message))}`);
+    assert.ok(dup.message.includes("duplicate name 'helper' in module 'geo'"), dup.message);
+    assert.ok(dup.message.includes("geo/other.rho:1:8"), dup.message);
+    assert.ok(dup.message.includes("geo/mod.rho:1:8"), dup.message);
+    assert.ok(dup.message.includes("share one namespace"), dup.message);
+    // Exactly one error: the later declaration dropped, so no checker-level
+    // duplicate-definition error cascades.
+    assert.equal(
+      project.diagnostics.filter((d) => d.severity === "error").length,
+      1,
+      JSON.stringify(project.diagnostics.map((d) => d.message)),
+    );
+  });
+
+  it("per-file positions survive the merge: a sibling's error names its file and line", () => {
+    const project = checkProject('import "geo";\nfn main() -> i32 { 0 }', {
+      resolve: files({
+        "geo/mod.rho": "const OK: i32 = 1;\n",
+        "geo/broken.rho": "const BAD: i32 = \"no\";\n",
+      }),
+    });
+    assert.equal(project.ok, false);
+    const bad = project.diagnostics.find((d) => d.severity === "error");
+    assert.ok(bad !== undefined);
+    assert.equal(bad.file, "geo/broken.rho");
+  });
 });
+
+// The refusal trio of the module law, each with its pointed fix.
+describe("multi-file: the module refusals", () => {
+  it("refuses the .rho spelling outright with the module spelling as the fix", () => {
+    const project = checkProject('import "json.rho";\nfn main() -> i32 { 0 }', {
+      resolve: files({ "json.rho": "pub fn parse() -> i32 { return 0; }\n" }),
+    });
+    assert.equal(project.ok, false);
+    const refusal = project.diagnostics.find((d) => d.code === "E0224");
+    assert.ok(refusal, `expected E0224: ${JSON.stringify(project.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
+    assert.equal(
+      refusal.message,
+      "an import names a module, not a file: write 'json'",
+      refusal.message,
+    );
+  });
+
+  it("refuses a file inside a module with the module import as the fix", () => {
+    const project = checkProject('import "json/parser";\nfn main() -> i32 { 0 }', {
+      resolve: files({
+        "json/mod.rho": "pub fn parse() -> i32 { return 0; }\n",
+        "json/parser.rho": "pub fn tokens() -> i32 { return 0; }\n",
+      }),
+    });
+    assert.equal(project.ok, false);
+    const refusal = project.diagnostics.find((d) => d.code === "E0211");
+    assert.ok(refusal, `expected E0211: ${JSON.stringify(project.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
+    assert.equal(
+      refusal.message,
+      "the files of 'json' are not modules; import 'json'",
+      refusal.message,
+    );
+  });
+
+  it("a files-inside-module path under a plain folder still resolves", async () => {
+    // json/ has no mod.rho: json/parser is the ordinary file-module shape.
+    const { value, live } = await runProject(
+      'import "json/parser";\nfn main() -> i32 { return parser.tokens(); }',
+      {
+        "json/parser.rho": "pub fn tokens() -> i32 { return 5; }\n",
+      },
+    );
+    assert.equal(value, 5);
+    assert.equal(live, 0);
+  });
+});});

@@ -28,8 +28,8 @@
 // every run is leak-free.
 // version: 1.0.0
 
-import "glyphs.rho";
-import "layout.rho";
+import "glyphs";
+import "layout";
 import "std/fmt";
 
 // SVG user units per em.

@@ -8,8 +8,8 @@
 // (tools/std.test.mjs), one line per case. The 100 000-vertex transform
 // loop closes the driver: its IR allocates nothing (the JS side scans the
 // compiled IR) and the run ends with zero live objects.
-import "../linalg.rho";
-import "../math.rho";
+import "../linalg";
+import "../math";
 
 // The i32 bit pattern of an f32 — the exact pins (signed zeros, exact
 // halves) compare through this, never through ==.

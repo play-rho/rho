@@ -139,8 +139,8 @@ function aliasProject(): AliasProject {
     "",
   ].join("\n");
   const main = [
-    'import "a/tools.rho" as ta;',
-    'import "b/tools.rho" as tb;',
+    'import "a/tools" as ta;',
+    'import "b/tools" as tb;',
     "",
     "fn main() -> i32 {",
     "  let p = ta.Point { x: 3 };",
@@ -149,7 +149,7 @@ function aliasProject(): AliasProject {
     "",
   ].join("\n");
   const other = [
-    'import "a/tools.rho" as helper;',
+    'import "a/tools" as helper;',
     "",
     "fn other() -> i32 {",
     "  helper.Point { x: 1 }.x",
@@ -244,7 +244,7 @@ describe("rename of an import alias", () => {
       // untouched (its items never carried the alias).
       const renamed = applyEdits(p.main, changes[0]!.edits);
       assert.equal(renamed.split("kit").length - 1, 2, `two occurrences renamed: ${renamed}`);
-      assert.ok(renamed.includes('import "b/tools.rho" as kit;'), renamed);
+      assert.ok(renamed.includes('import "b/tools" as kit;'), renamed);
       assert.ok(renamed.includes("kit.unit()"), renamed);
       assert.ok(!renamed.includes("tb"), renamed);
       // The proof: the renamed project compiles with the real compiler.
@@ -279,7 +279,7 @@ describe("rename of an import alias", () => {
       assert.equal(changes.length, 1);
       assert.equal(changes[0]!.edits.length, 2, "the declaration and the one use");
       const renamed = applyEdits(p.main, changes[0]!.edits);
-      assert.ok(renamed.includes('import "b/tools.rho" as units;'), renamed);
+      assert.ok(renamed.includes('import "b/tools" as units;'), renamed);
       assert.ok(renamed.includes("units.unit()"), renamed);
     } finally {
       rmSync(p.dir, { recursive: true, force: true });
@@ -321,8 +321,8 @@ describe("auto-import quick fixes under aliases", () => {
       // already carries the module — but main.rho does not bind it, and the
       // fix must offer the plain import spelling.
       const unit = "pub fn probe() -> i32 {\n  5\n}\n";
-      const main = 'import "a/tools.rho" as ta;\n\nfn main() -> i32 {\n  helper.probe()\n}\n';
-      const other = 'import "helper.rho" as helper;\n\nfn other() -> i32 {\n  helper.probe()\n}\n';
+      const main = 'import "a/tools" as ta;\n\nfn main() -> i32 {\n  helper.probe()\n}\n';
+      const other = 'import "helper" as helper;\n\nfn other() -> i32 {\n  helper.probe()\n}\n';
       mkdirSync(join(dir, "a"), { recursive: true });
       writeFileSync(join(dir, "a", "tools.rho"), "pub fn a() -> i32 { 1 }\n");
       writeFileSync(join(dir, "helper.rho"), unit);
@@ -354,11 +354,11 @@ describe("auto-import quick fixes under aliases", () => {
           ],
         },
       }) as Array<{ title: string; kind: string; edit?: LspTextEdit }>;
-      const fix = codeActions.find((action) => action.kind === "quickfix" && action.title.includes("helper.rho"));
+      const fix = codeActions.find((action) => action.kind === "quickfix" && action.title.includes('Import "helper"'));
       assert.ok(fix !== undefined, `expected an import fix, got: ${JSON.stringify(codeActions.map((a) => a.title))}`);
       assert.equal(
         fix!.title,
-        'Import "helper.rho"',
+        'Import "helper"',
         "the plain form — never an aliased spelling",
       );
     } finally {

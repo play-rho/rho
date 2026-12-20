@@ -11,6 +11,7 @@
 //   - ini duplicate keys keep the last value, json's keep the first
 //     position with the last value.
 import { describe, it } from "node:test";
+import { resolverTarget, diskResolver, stdScopes } from "./import-resolver.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -28,7 +29,7 @@ async function runDriver(source, entryPath) {
     path: entryPath,
     resolve: (p, importingFile) => {
       try {
-        return readFileSync(join(dirname(importingFile), p), "utf8");
+        return readFileSync(resolverTarget(p, importingFile), "utf8");
       } catch {
         return null;
       }
@@ -395,7 +396,7 @@ function tableOff(bytes, tag) {
 // 'C' (the last glyph), each line spelling its own refusal.
 function fontHostileDriver(b64) {
   return (
-    'import "../font.rho";\nimport "../base64.rho";\n\nfn main() -> i32 {\n' +
+    'import "../font";\nimport "../base64";\n\nfn main() -> i32 {\n' +
     '  match base64.decode("' + b64 + '") {\n' +
     "    Result.Err(_) => {\n      return 1;\n    },\n" +
     "    Result.Ok(data) => {\n" +
@@ -610,7 +611,7 @@ it("a seeded mutation sweep of the fixture never traps and leaks nothing", async
     }
   }
   let src =
-    'import "../font.rho";\nimport "../base64.rho";\nimport "../geom.rho";\nimport "../image.rho";\n\nfn main() -> i32 {\n';
+    'import "../font";\nimport "../base64";\nimport "../geom";\nimport "../image";\n\nfn main() -> i32 {\n';
   variants.forEach((v, i) => {
     src += `  sweep(base64.decode("${toBase64(v)}"), ${i});\n`;
   });

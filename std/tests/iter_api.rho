@@ -4,8 +4,8 @@
 // chained pipeline (map of filter of map) through the real compiler.
 // std/arrays rides along only as flatMap's expansion vocabulary
 // (range/repeat building each element's run).
-import "../arrays.rho";
-import "../iter.rho";
+import "../arrays";
+import "../iter";
 
 fn line(label: string, v: string) {
   println(label + "=" + v);
