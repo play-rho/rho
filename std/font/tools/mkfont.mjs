@@ -6,7 +6,7 @@
 // plus a cmap (format 4, format 12, or both), format 0 pair kerning, and
 // corruption switches the negative pins use (a self-referencing composite,
 // a non-zero kern subtable format, truncation). The std/font driver embeds
-// the base64 of the default build; tools/std.test.mjs recomputes the bytes
+// the base64 of the default build; tools/std-tests-tex.test.mjs recomputes the bytes
 // and pins the two against each other, so the fixture can never drift from
 // the builder that produced it.
 //

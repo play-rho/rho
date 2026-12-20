@@ -1,5 +1,5 @@
 // std/random stream driver: 10,000 raw xoshiro256** outputs followed by
-// 10,000 splitmix64 outputs, all from fixed seeds. tools/std.test.mjs
+// 10,000 splitmix64 outputs, all from fixed seeds. tools/std-tests-crypto.test.mjs
 // recomputes both streams with independent BigInt implementations and
 // compares line by line — the bit-exactness law of the module.
 import "../random.rho";

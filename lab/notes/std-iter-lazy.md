@@ -187,7 +187,7 @@ reachable from std.
 - `std/iter.rho` — the `Lazy[T, U]` struct, `lazy`, `lazyMap`, the eleven
   methods; the unit header's EAGER OR LAZY and THE VIEW'S OWN LAW sections.
 - `std/tests/iter_api.rho` — the lazy section, every answer beside an eager
-  twin (`tools/std.test.mjs` and claimcheck's `std-law/iter-unit-surface` pin
+  twin (`tools/std-tests-core.test.mjs` and claimcheck's `std-law/iter-unit-surface` pin
   the lines).
 - `lab/iterlazy/{eager,lazy,loop}.rho` — the trio; `lab/iterlazy/run.mjs` —
   the runner (writes `lab/results/iter-lazy-trio.json`).

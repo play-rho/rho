@@ -27,9 +27,11 @@ innermost-loop extraction; instruction lines counted including the loop's own
 `lab/results/chain-ride-widened-ops.json`'s numbers exactly, so the two records are
 comparable). Header traffic is `i32.load offset=12/20` and `i32.store
 offset=12`; **f32 loads at those offsets are element loads** (fir's unrolled
-tap loop is full of them), not header loads. Counting script:
-`lab/scratch/receiver-length/count-ops.mjs` (tracked under
-`lab/scratch/receiver-length/`).
+tap loop is full of them), not header loads. The counting script was session
+tooling under the retired `lab/scratch/` tree — never committed, so it is
+gone (the `backup/lab-scratch-2026-12` branch predates it and does not carry
+it); its counts are the table below, byte-reproduced in
+`lab/results/chain-ride-widened-ops.json`.
 
 | kernel | loop (per-iteration shape) | ops/iter | header loads/iter | served by |
 | --- | --- | ---: | ---: | --- |
@@ -70,7 +72,8 @@ their hot code still appears monomorphized inside the compiled examples) —
 through the real pipeline, then walk the **final** IR (post rc-insert, post
 hoist). A call site on a heap receiver inside some `while` carrying neither
 `hoistedLen` nor `hoistedPtr` nor `addrLocal` re-loads its header word(s) on
-every call. Script: `lab/scratch/receiver-length/survey-ir.mjs`. Raw data:
+every call. The survey script was session tooling under the retired
+`lab/scratch/` tree (never committed, so it is gone); raw data:
 `lab/results/receiver-length-ops.json`.
 
 Totals: **1643 access sites already hoisted** in loops; **7670 un-hoisted
@@ -145,11 +148,10 @@ goldens stand — no kernel changed, so there is no honest wall A/B to record.
 
 ## 5. Artifacts
 
-- `lab/scratch/receiver-length/count-ops.mjs` — the wasm2wat counting script
-  (established-convention ops; header-traffic census at any loop depth).
-- `lab/scratch/receiver-length/survey-ir.mjs` — the IR survey (taxonomy + stage
-  simulation).
-- `lab/scratch/receiver-length/dump-fn.mjs` — single-function IR dumper used to pin
-  the dup-temp shape by hand.
+- the session scripts (`count-ops.mjs`, `survey-ir.mjs`, `dump-fn.mjs` in
+  their day, under the since-retired `lab/scratch/receiver-length/`) — never
+  committed, so they are gone (the `backup/lab-scratch-2026-12` branch
+  predates them and does not carry them); the tables above and the json
+  records below carry what they printed.
 - `lab/results/receiver-length-ops.json` — the machine-readable record: per-loop
   kernel tables, the census, the taxonomy, the stage simulations.

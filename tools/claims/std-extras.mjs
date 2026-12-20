@@ -18,7 +18,7 @@ export const stdExtras = [
   // fraction digits paying toward zero before the bound), the two
   // rounding modes at the exact ties, and the strict parse's positioned
   // refusals. Each probe compiles through the real pipeline and ends
-  // leak-free; the exact-answer grids live in tools/std.test.mjs's
+  // leak-free; the exact-answer grids live in tools/std-tests-fmt-parse.test.mjs's
   // JS BigInt twin.
   ["decimal/money-laws-leakfree", "STDDEP " + `import "std/decimal";
 

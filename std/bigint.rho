@@ -30,7 +30,7 @@
 ///
 /// DETERMINISM. Pure integer arithmetic, exact by construction: add, sub,
 /// mul, compare, shifts and the decimal conversions are bit-exact at any
-/// size, and the seeded grid in tools/std.test.mjs checks them against
+/// size, and the seeded grid in tools/std-tests-fmt-parse.test.mjs checks them against
 /// JS BigInt on magnitudes far past 2^64.
 ///
 /// The tree-shaking note: std/fmt reaches only some of these functions,

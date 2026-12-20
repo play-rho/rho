@@ -1,7 +1,7 @@
 // std/inflate test driver: the remaining dynamic-Huffman and zlib-wrapper
 // error branches, every stream synthesized bit by bit right here (the
 // video suite's synthesize-every-byte pattern — no opaque fixture). One
-// line of hex per stream (tools/std.test.mjs rebuilds the same bytes and
+// line of hex per stream (tools/std-tests-io.test.mjs rebuilds the same bytes and
 // requires Node's zlib to reject each one too), then the exact positioned
 // error the unit must answer:
 //   too many length or distance symbols  (HLIT = 31 -> 288 > 286)

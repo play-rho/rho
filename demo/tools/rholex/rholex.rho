@@ -11,9 +11,11 @@
 // LAWS
 // - The token set mirrors packages/compiler/src/lexer.ts: the same
 //   keyword list, the same numeric literal rules (hex/binary prefixes,
-//   `_` separators, maximal munch at suffix boundaries, the five
-//   suffixes), the same operator table with maximal munch, the same
-//   string law (interpolation `${...}` is one StringLit token whose body
+//   `_` separators, maximal munch at suffix boundaries, the ten
+//   suffixes: i32, i64, u32, u64, u16, i8, i16, f32, f64 and byte), the
+//   same operator table with maximal munch, the same attribute marker
+//   (`#` is one Hash token; the parser reads the attribute form), the
+//   same string law (interpolation `${...}` is one StringLit token whose body
 //   may itself carry strings, character literals and comments), and the
 //   same comment law (// to end of line, /* */ nesting).
 // - A string literal never spans a raw newline; an interpolation body
@@ -127,6 +129,7 @@ pub enum Kind {
   LBracket,
   RBracket,
   Question,
+  Hash,
   Error,
   Eof,
 }
@@ -505,23 +508,38 @@ fn keywordKind(src: Bytes, start: i32, end: i32) -> Kind {
 
 // -------------------------------------------------------------- numbers --
 
-// The five numeric suffixes, matched whole-word. Returns the suffix's
+// The ten numeric suffixes, matched whole-word. Returns the suffix's
 // length at `pos`, or 0. Maximal munch at suffix boundaries in hex
 // literals leans on this: `0xFFbyte` cuts the hex run at `byte`.
 fn numericSuffixAt(src: Bytes, pos: i32) -> i32 {
   if suffixLen(src, pos, "byte") > 0 {
     return 4;
   }
-  if suffixLen(src, pos, "f32") > 0 {
-    return 3;
+  if suffixLen(src, pos, "i8") > 0 {
+    return 2;
   }
-  if suffixLen(src, pos, "f64") > 0 {
+  if suffixLen(src, pos, "i16") > 0 {
     return 3;
   }
   if suffixLen(src, pos, "i32") > 0 {
     return 3;
   }
   if suffixLen(src, pos, "i64") > 0 {
+    return 3;
+  }
+  if suffixLen(src, pos, "u16") > 0 {
+    return 3;
+  }
+  if suffixLen(src, pos, "u32") > 0 {
+    return 3;
+  }
+  if suffixLen(src, pos, "u64") > 0 {
+    return 3;
+  }
+  if suffixLen(src, pos, "f32") > 0 {
+    return 3;
+  }
+  if suffixLen(src, pos, "f64") > 0 {
     return 3;
   }
   0
@@ -643,8 +661,13 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
     if isF {
       isFloat = true;
     } else {
-      let ok = sl == 3 &&
-        (wordAt(src, suffixStart, pos, "i32") || wordAt(src, suffixStart, pos, "i64")) ||
+      let ok = sl == 2 && wordAt(src, suffixStart, pos, "i8") ||
+        sl == 3 &&
+          (wordAt(src, suffixStart, pos, "i16") || wordAt(src, suffixStart, pos, "i32") ||
+            wordAt(src, suffixStart, pos, "i64") ||
+            wordAt(src, suffixStart, pos, "u16") ||
+            wordAt(src, suffixStart, pos, "u32") ||
+            wordAt(src, suffixStart, pos, "u64")) ||
         sl == 4 && wordAt(src, suffixStart, pos, "byte");
       if !ok {
         msg = noteMsg(
@@ -1272,6 +1295,11 @@ fn scanOpTable(src: Bytes, start: i32) -> Raw {
   if c == 0x5D {
     return Raw { kind: Kind.RBracket, end: start + 1, msg: "" };
   }
+  if c == 0x23 {
+    // The attribute marker: `#[...]` on an item, `#![...]` at the top of
+    // a module. The parser reads the form; the lexer only tokenizes.
+    return Raw { kind: Kind.Hash, end: start + 1, msg: "" };
+  }
   // Not an operator after all: signal the caller with a zero-width raw,
   // which nextToken turns into the 1-byte Error token.
   Raw { kind: Kind.Error, end: start, msg: "" }
@@ -1354,6 +1382,7 @@ pub fn kindName(k: Kind) -> string {
     Kind.LBracket => "LBracket",
     Kind.RBracket => "RBracket",
     Kind.Question => "Question",
+    Kind.Hash => "Hash",
     Kind.Error => "Error",
     Kind.Eof => "Eof",
   }

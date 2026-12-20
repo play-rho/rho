@@ -4,7 +4,7 @@
 // the mkfont fixture (advance + kern positioning, tol both huge and
 // working), the writer's byte-exact layout with the xref self-check walked
 // inside rho, and every hostile argument's pointed refusal. One line per
-// case; tools/std.test.mjs recomputes every expectation through
+// case; tools/std-tests-tex.test.mjs recomputes every expectation through
 // tools/pdf-oracle.mjs's twin.
 import "../base64.rho";
 import "../color.rho";
@@ -439,7 +439,7 @@ fn main() -> i32 {
           // THE ORACLE DOCUMENT: a two-page document whose FULL bytes the
           // driver prints — page 0 draws a stroked frame, a filled curve
           // and two quick-text lines, page 1 draws the fixture's glyphs as
-          // honest outlines plus one quick-text line. tools/std.test.mjs
+          // honest outlines plus one quick-text line. tools/std-tests-tex.test.mjs
           // byte-compares the print against the JS twin, parses the bytes
           // back through the oracle's parser, and hands them to qpdf and
           // pdftotext when the machine carries them (the quick text must
