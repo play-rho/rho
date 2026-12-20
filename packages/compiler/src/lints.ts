@@ -163,19 +163,37 @@ export function redundantCastLints(
   const comments = scanComments(info.source);
   const moduleEnd = info.base + info.source.length;
   for (const { cast, from, to } of casts) {
-    // The removable region: from the operand's end (where ` as` begins) to
-    // the cast's end, in composite offsets; the diagnostic reports there.
-    const start = cast.expr.span.end;
+    // The removable region: the ` as T` text between the operand and the
+    // cast's end, in composite offsets; the diagnostic reports there. The
+    // region does NOT simply start at the operand's recorded span end — a
+    // parenthesized operand spans like its inner expression (the parser
+    // returns the grouping's content, `(x)` spans like `x`), so its closing
+    // parens sit after the span and are the operand's own text the fix must
+    // keep. castRegionStart walks them in the source.
     const end = cast.span.end;
-    if (start < info.base || start >= moduleEnd) continue;
+    const operandEnd = cast.expr.span.end;
+    if (operandEnd < info.base || operandEnd >= moduleEnd) continue;
     const verb = from === to ? "already carries that type" : `widens to '${to}' implicitly`;
     const message =
       `cast to '${to}' is redundant: '${from}' ${verb}` +
       ` (remove ' as ${to}'; the language inserts the widening where the value flows)`;
+    const localStart = castRegionStart(
+      info.source,
+      operandEnd - info.base,
+      cast.targetType.span.start - info.base,
+    );
+    // A region the source does not spell (a synthetic span, an exotic
+    // operand) keeps the warning but drops the fix, like any other shape
+    // the mechanical edit cannot prove.
+    if (localStart === undefined) {
+      out.push(makeWarning(message, { start: operandEnd, end }, REDUNDANT_CAST_LINT_CODE));
+      continue;
+    }
+    const start = localStart + info.base;
     const diagnostic = makeWarning(message, { start, end }, REDUNDANT_CAST_LINT_CODE);
     // The fix deletes the region only when no comment sits inside it —
-    // a comment there would be lost text.
-    const localStart = start - info.base;
+    // a comment there would be lost text. A comment between the operand's
+    // parens is kept text and does not refuse the fix.
     const localEnd = end - info.base;
     const commentInside = comments.some((c) => c.start < localEnd && c.end > localStart);
     if (!commentInside) {
@@ -184,6 +202,48 @@ export function redundantCastLints(
     out.push(diagnostic);
   }
   return out;
+}
+
+/**
+ * The file offset a cast's removable ` as T` region starts at: the operand's
+ * true textual end. A parenthesized operand's recorded span stops INSIDE the
+ * grouping, so the walk consumes the closing parens between the span end and
+ * the target type — the last one ends the kept text — and any comment inside
+ * the kept parens is walked over too (it survives the fix). Undefined when
+ * the text does not spell the paren-tail-plus-`as` shape the deletion
+ * assumes: the diagnostic then reports without a fix.
+ */
+function castRegionStart(source: string, operandEnd: number, typeStart: number): number | undefined {
+  let i = operandEnd;
+  let tailEnd: number | undefined = undefined;
+  while (i < typeStart) {
+    const ch = source[i]!;
+    if (ch === ")") {
+      i += 1;
+      tailEnd = i;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (source.startsWith("//", i)) {
+      const nl = source.indexOf("\n", i);
+      if (nl === -1) return undefined;
+      i = nl + 1;
+      continue;
+    }
+    if (source.startsWith("/*", i)) {
+      const close = source.indexOf("*/", i + 2);
+      if (close === -1) return undefined;
+      i = close + 2;
+      continue;
+    }
+    break; // the walk reached the `as` keyword (validated below) or junk
+  }
+  const start = tailEnd ?? operandEnd;
+  if (!/^\s*as\b/.test(source.slice(start, typeStart))) return undefined;
+  return start;
 }
 
 // ---------------------------------------------------------------------------

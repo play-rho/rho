@@ -8360,6 +8360,202 @@ class Checker {
     });
   }
 
+  /**
+   * True when the recording law would flag `expr` at `slot` — the exact
+   * guard `noteRedundantWideningCast` records under, asked without
+   * recording. The binary-operand sites consult it so a pair of casts can
+   * be judged together before either note lands.
+   */
+  private castWouldBeFlagged(expr: Expr | undefined, slot: RhoType): boolean {
+    if (expr === undefined || expr.kind !== "CastExpr" || slot.kind !== "prim") return false;
+    const inner = this.typeOf.get(expr.expr);
+    if (inner === undefined || inner.kind !== "prim") return false;
+    return typesEqual(inner, slot) || wideningTarget(inner, slot) !== undefined;
+  }
+
+  /** A cast operand's own primitive type, when `expr` is a cast carrying one. */
+  private castInnerPrim(expr: Expr | undefined): PrimType | undefined {
+    if (expr === undefined || expr.kind !== "CastExpr") return undefined;
+    const inner = this.typeOf.get(expr.expr);
+    return inner !== undefined && inner.kind === "prim" ? inner : undefined;
+  }
+
+  /**
+   * The exact unification of two primitive widths: the wider of the pair
+   * when one widens losslessly to the other, undefined when no edge joins
+   * them (the bare pair would not even compile — the written casts are the
+   * operator's only route to one representation).
+   */
+  private static exactWideningUnify(a: PrimType, b: PrimType): PrimType | undefined {
+    if (typesEqual(a, b)) return a;
+    if (wideningTarget(a, b) !== undefined) return b;
+    if (wideningTarget(b, a) !== undefined) return a;
+    return undefined;
+  }
+
+  /**
+   * True when a bare unsuffixed numeric literal sits here — directly, or as
+   * a negated literal. Such a literal has no width of its own: it adapts to
+   * whatever width the surrounding operator's other side sets, so a
+   * sibling's slot width may be the flagged cast's doing alone.
+   */
+  private static isAdaptingNumericLiteral(expr: Expr): boolean {
+    if (expr.kind === "IntLitExpr" || expr.kind === "FloatLitExpr") {
+      return expr.suffix === undefined;
+    }
+    if (expr.kind === "UnaryExpr" && expr.op === "-") {
+      const inner = expr.operand;
+      if (inner.kind === "IntLitExpr" || inner.kind === "FloatLitExpr") {
+        return inner.suffix === undefined;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * True when the expression's checked width is its OWN — no unsuffixed
+   * numeric literal inside it adapts to the width the surrounding operator
+   * sets, so removing a flagged cast on the operator's other side cannot
+   * move it. A name, a call, a field or index read, a `try`, and a cast
+   * (its result is its own written target) qualify; a binary or unary shape
+   * is judged by its left spine, where the adaptation chain starts (the
+   * right operand only adapts DOWN to the left's width, never up); blocks,
+   * ifs, matches and collection literals stay unproven.
+   */
+  private exprWidthIsOwn(expr: Expr): boolean {
+    switch (expr.kind) {
+      case "IdentExpr":
+      case "PathExpr":
+      case "CallExpr":
+      case "FieldExpr":
+      case "IndexExpr":
+      case "TryExpr":
+      case "CastExpr":
+        return true;
+      case "IntLitExpr":
+      case "FloatLitExpr":
+        return expr.suffix !== undefined; // a suffixed literal owns its width
+      case "UnaryExpr":
+        return !Checker.isAdaptingNumericLiteral(expr.operand) && this.exprWidthIsOwn(expr.operand);
+      case "BinaryExpr":
+        return !Checker.isAdaptingNumericLiteral(expr.left) && this.exprWidthIsOwn(expr.left);
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * The W0212 notes for a binary operator's two operands, both carried at
+   * `slot`. The recording's premise — the operand widens to the slot, so
+   * removing the cast leaves the operator typed identically — holds on its
+   * own only when the operator's width is not the cast's doing alone. A
+   * PAIR of flagged casts is jointly load-bearing exactly when removing
+   * BOTH moves the operator off `slot` (`a as i64 + b as i64` over i32
+   * operands runs in i64 only because both casts are written:
+   * checked.rho's overflow forms, font.rho's bounds sum, image.rho's blur
+   * differences) — such a pair is not flagged at all: the narrower form
+   * the fixes would compile into still type-checks, so the
+   * revert-if-not-compiling law would bless a silent semantic change. The
+   * same holds for a single left-hand cast whose sibling borrowed the
+   * width (`len as i64 * 8`: the literal adapted to i64 only because the
+   * cast set the multiply's width) — the left note stands only when the
+   * cast's operand owns its width, and the cast is a width identity or the
+   * sibling owns its width too. The operator's own law says when the width
+   * moves:
+   * arithmetic and bitwise run at the exact unification of the bare
+   * operand types (a bitwise pair also needs them EQUAL — one
+   * representation), a shift runs at its LEFT operand's width (the count
+   * never widens it, so the left cast is sound only when the shift still
+   * runs at `slot` with every flagged cast here removed), and a comparison
+   * is exact at any common width — widening is lossless, so there a pair
+   * stands unless the bare pair cannot compile at all.
+   */
+  private noteBinaryOperandCasts(
+    op: BinaryOp,
+    leftExpr: Expr | undefined,
+    rightExpr: Expr | undefined,
+    slot: RhoType,
+    rightType: RhoType,
+  ): void {
+    let noteLeft = this.castWouldBeFlagged(leftExpr, slot);
+    let noteRight = this.castWouldBeFlagged(rightExpr, slot);
+    if (noteLeft || noteRight) {
+      const leftInner = this.castInnerPrim(leftExpr);
+      const rightInner = this.castInnerPrim(rightExpr);
+      const leftCast = leftExpr !== undefined && leftExpr.kind === "CastExpr" ? leftExpr : undefined;
+      if (op === "<<" || op === ">>") {
+        if (noteLeft && leftCast !== undefined && leftInner !== undefined) {
+          // The shift runs at its left operand's width; the count converts
+          // and never widens it (its own expected width is pinned, so it
+          // cannot borrow). The left cast survives only when its operand
+          // owns its width and the shift still runs at `slot` with every
+          // flagged cast here removed.
+          const countAfter = noteRight && rightInner !== undefined ? rightInner : rightType;
+          const widthAfter = typesEqual(leftInner, slot)
+            ? slot
+            : wideningTarget(leftInner, countAfter);
+          if (
+            !this.exprWidthIsOwn(leftCast.expr) ||
+            widthAfter === undefined ||
+            !typesEqual(widthAfter, slot)
+          ) {
+            noteLeft = false;
+          }
+        }
+        // The count's own removal never moves the shift's width: a right
+        // note stands on its own.
+      } else if (
+        op === "==" ||
+        op === "!=" ||
+        op === "<" ||
+        op === "<=" ||
+        op === ">" ||
+        op === ">="
+      ) {
+        if (noteLeft && noteRight && leftInner !== undefined && rightInner !== undefined) {
+          if (Checker.exactWideningUnify(leftInner, rightInner) === undefined) {
+            noteLeft = false;
+            noteRight = false;
+          }
+        }
+      } else {
+        // Arithmetic and bitwise.
+        if (noteLeft && noteRight && leftInner !== undefined && rightInner !== undefined) {
+          // The pair: the operator runs at a width the two bare operand
+          // types must reach exactly; a bitwise pair additionally needs
+          // them equal (bitwise never widens — one representation).
+          const bare =
+            op === "&" || op === "|" || op === "^"
+              ? typesEqual(leftInner, rightInner)
+                ? leftInner
+                : undefined
+              : Checker.exactWideningUnify(leftInner, rightInner);
+          if (bare === undefined || !typesEqual(bare, slot)) {
+            noteLeft = false;
+            noteRight = false;
+          }
+        }
+        if (noteLeft && !noteRight && leftInner !== undefined && leftExpr !== undefined) {
+          // The single left cast: the width survives only when the cast's
+          // operand owns its width (an unsuffixed literal would re-adapt to
+          // whatever expected the operator is checked under, so the recorded
+          // width could be the cast's doing alone), and the cast is a width
+          // identity — the sibling then re-derives under the same expected
+          // it already had — or the sibling owns its width too, so the
+          // operator re-unifies at the same width without the cast.
+          const survives =
+            leftCast !== undefined &&
+            this.exprWidthIsOwn(leftCast.expr) &&
+            (typesEqual(leftInner, slot) ||
+              (rightExpr !== undefined && this.exprWidthIsOwn(rightExpr)));
+          if (!survives) noteLeft = false;
+        }
+      }
+    }
+    if (noteLeft) this.noteRedundantWideningCast(leftExpr!, slot);
+    if (noteRight) this.noteRedundantWideningCast(rightExpr!, slot);
+  }
+
   checkExpr(expr: Expr, expected: RhoType | undefined): RhoType {
     const type = this.checkExprInner(expr, expected);
     const result = this.maybeRecordDynUpcast(expr, type, expected);
@@ -11838,8 +12034,7 @@ class Checker {
           return up;
         }
       }
-      if (leftExpr !== undefined) this.noteRedundantWideningCast(leftExpr, leftType);
-      if (rightExpr !== undefined) this.noteRedundantWideningCast(rightExpr, leftType);
+      this.noteBinaryOperandCasts(op, leftExpr, rightExpr, leftType, rightType);
       return leftType;
     }
 
@@ -11914,8 +12109,7 @@ class Checker {
       );
       return { kind: "error" };
     }
-    if (leftExpr !== undefined) this.noteRedundantWideningCast(leftExpr, leftType);
-    if (rightExpr !== undefined) this.noteRedundantWideningCast(rightExpr, leftType);
+    this.noteBinaryOperandCasts(op, leftExpr, rightExpr, leftType, rightType);
     return leftType;
   }
 
@@ -12176,8 +12370,7 @@ class Checker {
         );
         return { kind: "error" };
       }
-      this.noteRedundantWideningCast(expr.left, leftType);
-      this.noteRedundantWideningCast(expr.right, rightType);
+      this.noteBinaryOperandCasts(op, expr.left, expr.right, leftType, rightType);
       if (!(isNumeric(leftType) || leftType.kind === "prim")) {
         this.error(
           `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
@@ -12272,8 +12465,7 @@ class Checker {
         );
         return { kind: "error" };
       }
-      this.noteRedundantWideningCast(expr.left, leftType);
-      this.noteRedundantWideningCast(expr.right, rightType);
+      this.noteBinaryOperandCasts(op, expr.left, expr.right, leftType, rightType);
       return this.ctx.bool;
     }
 

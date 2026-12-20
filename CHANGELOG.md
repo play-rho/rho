@@ -8,6 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`rho lint --fix` is sound, and it leaves canonical text** — the std sweep
+  of 2026-12-20 found the fixer buggy three ways and worked around each by
+  hand; all three are fixed in the tool. A parenthesized operand's fix
+  deletes exactly the ` as T` text after the closing paren (the parser spans
+  `(x)` like its inner expression, so the operand's recorded span stops
+  inside the grouping — the old region ate the paren and left loud E0100s).
+  The revert law compiles the file AS WRITTEN: a program-shaped file (a
+  `*.test` file, a file declaring `fn main`) is its own root, and the old
+  recheck compiled the pre-fix in-memory source, blessing a rewrite that
+  broke the bytes on disk while reporting the file fixed. And the checker's
+  redundant-cast recording no longer flags a cast whose removal re-types
+  the operator: a pair of casts each redundant only while the other holds
+  the width (`checked.rho`'s `a as i64 + b as i64` overflow forms,
+  `font.rho`'s bounds sum, `image.rho`'s blur differences), a shift's
+  width-bearing left cast, and a cast the sibling literal's adaptation
+  leaned on (`len as i64 * 8`) all stand unflagged — the narrower form the
+  fixes would compile into still type-checks, so only the revert law stood
+  between a mechanical fix and a silent semantic change. `--fix` also
+  writes the fixed file in the formatter's canonical form (an unplaceable
+  comment leaves the raw fixed text; a comment is never lost), so the trees
+  the repo pins formatter-clean come out of `--fix` gate-green. `std` is
+  re-fixed through the repaired tool: 69 unsound W0212s stop reporting and
+  14 sound singles the sweep's hand-workaround had kept are now applied;
+  `rho lint std` names 105 deliberate keeps (86 W0210, 19 W0212) where it
+  named 188.
 - **the first principle reads "WebAssembly first."** — the "WebAssembly is the
   target, not the first of several … no native backend is planned" wording
   leaves the overview, the README, the spec page and the charter, and

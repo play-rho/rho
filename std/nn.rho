@@ -234,7 +234,7 @@ fn built(rows: i32, cols: i32) -> Matrix {
 /// argument is an `NnErr` and the array is untouched.
 pub fn ofShape(rows: i32, cols: i32, data: Array[f32]) -> Result[Matrix, NnErr] {
   checkDims(rows, cols)?;
-  if data.len() as i64 != rows * cols as i64 {
+  if data.len() != rows * cols as i64 {
     return shapeM("data length does not fill the shape");
   }
   Result.Ok(Matrix { rows: rows, cols: cols, data: data })

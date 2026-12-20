@@ -910,7 +910,7 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
                     d += t.finalHyphDem;
                   }
                 }
-                if i64abs((fit - r.fit) as i64) > 1 {
+                if i64abs(fit - r.fit) > 1 {
                   d += t.adjDem;
                 }
                 let total = r.dem + d;
