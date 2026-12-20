@@ -1,6 +1,6 @@
 // FuncEmitter's inlined element access as a mixin fragment over funcemitter.ts's core, moved verbatim from wasm/emit.ts.
 
-import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_PREFIX_0FD, SUB_V128_LOAD, SUB_V128_STORE } from "./ops.js";
+import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_I64_CONST, OP_LOCAL_GET, OP_LOCAL_SET, OP_PREFIX_0FD, OP_PREFIX_0FE, SUB_ATOMIC_I32_LOAD, SUB_ATOMIC_I32_RMW_ADD, SUB_ATOMIC_I32_RMW_CMPXCHG, SUB_ATOMIC_I32_STORE, SUB_ATOMIC_I64_LOAD, SUB_ATOMIC_I64_RMW_ADD, SUB_ATOMIC_I64_RMW_CMPXCHG, SUB_ATOMIC_I64_STORE, SUB_ATOMIC_NOTIFY, SUB_ATOMIC_WAIT32, SUB_V128_LOAD, SUB_V128_STORE } from "./ops.js";
 import { FN_RHO_DROP, FN_RHO_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { InlineAccess, SIMD_WINDOW_OF, SLOT_OF } from "./plan.js";
@@ -10,13 +10,120 @@ import { concatShapeKey, concatShapeKinds } from "./reach.js";
 import { emitBoundsCheck, emitWindowBoundsCheck } from "./traps.js";
 import { emitSlotLoad, emitSlotStore } from "./collections.js";
 import { flattenWasmResults } from "../../types.js";
-import { rt } from "./state.js";
+import { rt, sharedRegionEmit } from "./state.js";
 
 export function WithAccess<TBase extends FuncEmitterCtor>(Base: TBase) {
 return class extends Base {
   /** `local.get` — every inline sequence leans on it. */
   g(i: number): void {
     this.w.byte(OP_LOCAL_GET).u32(i);
+  }
+
+  /**
+   * The threads tier's atomic inline (std/atomic's primitives): the call
+   * becomes its one 0xFE instruction — or, for the region base, the
+   * reserved region's address as an `i32.const`. Operands push in argument
+   * order (the plan's folds and const-at-use apply to each exactly as they
+   * do to a call's arguments), the memarg carries the natural alignment
+   * (2 for i32 forms, 3 for i64), and a result local stores or defers
+   * exactly like a call's. Nothing else exists at the site: no bounds
+   * check (the address is the program's discipline), no RC traffic (the
+   * operands are raw scalars — the threads design law), no trap path (an
+   * atomic instruction cannot trap inside the shared region's model).
+   */
+  emitAtomicInline(
+    instr: Extract<IrInstr, { k: "call" }>,
+    inline: InlineAccess,
+    fail: (what: string) => never,
+  ): void {
+    const w = this.w;
+    const shape = inline.shape;
+    const dst = instr.dst === undefined ? undefined : this.wIdx(instr.dst) ?? fail("result");
+    const defer = instr.dst !== undefined && this.plan.deferSet.has(instr);
+    // One argument push: a planned fold's slot is already on the operand
+    // stack (the value rides — skip), a const-at-use emits its constant's
+    // bytes, anything else is the plain local.get.
+    const pushArg = (i: number): void => {
+      const idx = this.wIdx(instr.args[i]!) ?? fail("argument");
+      if (this.folds(instr)[i === 0 ? "first" : "second"] === idx) return;
+      const use = this.constAt(instr, instr.args[i]!);
+      if (use !== undefined) {
+        this.emitConstBytes(use.constInstr);
+        return;
+      }
+      this.g(idx);
+    };
+    const deferOrSet = (): void => {
+      if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
+    };
+    const memarg = (width: "i32" | "i64"): void => {
+      w.u32(width === "i64" ? 3 : 2).u32(0);
+    };
+    switch (shape.kind) {
+      case "atomicRegionBase": {
+        if (sharedRegionEmit < 0) {
+          throw new Error("internal: atomic region-base inline in a build with no shared region");
+        }
+        w.byte(OP_I32_CONST).s32(sharedRegionEmit);
+        deferOrSet();
+        return;
+      }
+      case "atomicLoad": {
+        pushArg(0);
+        w.byte(OP_PREFIX_0FE).u32(shape.width === "i64" ? SUB_ATOMIC_I64_LOAD : SUB_ATOMIC_I32_LOAD);
+        memarg(shape.width);
+        deferOrSet();
+        return;
+      }
+      case "atomicStore": {
+        pushArg(0);
+        pushArg(1);
+        w.byte(OP_PREFIX_0FE).u32(shape.width === "i64" ? SUB_ATOMIC_I64_STORE : SUB_ATOMIC_I32_STORE);
+        memarg(shape.width);
+        return;
+      }
+      case "atomicRmwAdd": {
+        pushArg(0);
+        pushArg(1);
+        w.byte(OP_PREFIX_0FE).u32(shape.width === "i64" ? SUB_ATOMIC_I64_RMW_ADD : SUB_ATOMIC_I32_RMW_ADD);
+        memarg(shape.width);
+        deferOrSet();
+        return;
+      }
+      case "atomicCas": {
+        pushArg(0);
+        pushArg(1);
+        pushArg(2);
+        w.byte(OP_PREFIX_0FE).u32(shape.width === "i64" ? SUB_ATOMIC_I64_RMW_CMPXCHG : SUB_ATOMIC_I32_RMW_CMPXCHG);
+        memarg(shape.width);
+        deferOrSet();
+        return;
+      }
+      case "atomicWait": {
+        // memory.atomic.wait32 with the infinite timeout: the wait answers
+        // 0 (woken by a notify) or 1 (the value already differed — the
+        // cell's plain loads since never pause, so a satisfied poll is the
+        // caller's fast path); the timed-out answer is unreachable.
+        pushArg(0);
+        pushArg(1);
+        w.byte(OP_I64_CONST).s64(-1n);
+        w.byte(OP_PREFIX_0FE).u32(SUB_ATOMIC_WAIT32);
+        memarg("i32");
+        deferOrSet();
+        return;
+      }
+      case "atomicNotify": {
+        // Operand order is (address bottom, count top).
+        pushArg(0);
+        pushArg(1);
+        w.byte(OP_PREFIX_0FE).u32(SUB_ATOMIC_NOTIFY);
+        memarg("i32");
+        deferOrSet();
+        return;
+      }
+      default:
+        throw new Error(`internal: emitAtomicInline met the non-atomic shape '${(shape as { kind: string }).kind}'`);
+    }
   }
 
   /**
@@ -39,6 +146,21 @@ return class extends Base {
     const fail = (what: string): never => {
       throw new Error(`internal: element-access call '${instr.func}' has no wasm ${what} local`);
     };
+    // The threads tier's atomic shapes go their own way before the scalar
+    // prologue: no receiver, no bounds check, no RC tail — raw scalar
+    // operands and one 0xFE instruction (or the region base's i32.const).
+    if (
+      shape.kind === "atomicRegionBase" ||
+      shape.kind === "atomicLoad" ||
+      shape.kind === "atomicStore" ||
+      shape.kind === "atomicRmwAdd" ||
+      shape.kind === "atomicCas" ||
+      shape.kind === "atomicWait" ||
+      shape.kind === "atomicNotify"
+    ) {
+      this.emitAtomicInline(instr, inline, fail);
+      return;
+    }
     const recv = this.wIdx(instr.args[0]!) ?? fail("receiver");
     const idx = shape.kind === "len" ? 0 : this.wIdx(instr.args[1]!) ?? fail("index");
     // Hoisted loop-invariant operands when the enclosing loop qualified: the

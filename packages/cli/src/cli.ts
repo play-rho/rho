@@ -56,6 +56,7 @@ import {
   replayDeviceMaker,
   type SerialTranscript,
   readRhoAbiVersion,
+  readSharedMemoryImport,
   rhoTsNames,
   TRAP_KIND_ASSERT,
   TRAP_KIND_DIV_FAULT,
@@ -1598,6 +1599,7 @@ type MainRun =
   | { ok: true; ret: unknown; printed: boolean; instance: WebAssembly.Instance }
   | { ok: false; kind: "no-main" | "oom"; reason: string; instance: WebAssembly.Instance }
   | { ok: false; kind: "imports"; reason: string }
+  | { ok: false; kind: "workers"; reason: string; instance?: WebAssembly.Instance }
   | {
       ok: false;
       kind: "trap";
@@ -2120,6 +2122,7 @@ async function runMainBytes(
   externed = false,
   afterMain?: (instance: WebAssembly.Instance) => void,
   serial?: SerialTranscript[],
+  workers = 0,
 ): Promise<MainRun> {
   // The built-in canvas, audio and serial groups bind for exactly the
   // modules that declare them; a caller's own rho_canvas, rho_webaudio or
@@ -2181,13 +2184,31 @@ async function runMainBytes(
     oomHook ? { oomHook: true } : undefined,
   );
   let instance: WebAssembly.Instance;
+  // The threads tier's shared memory: the module imports it (`rho.memory`,
+  // shared limits — the emitting side of this contract is
+  // `[build].features = ["threads"]`), so THIS host creates the one
+  // `WebAssembly.Memory({ initial, maximum, shared: true })` every
+  // instance shares. The `rho` namespace merge keeps the oom hook when a
+  // module asks for both; a plain module imports nothing here and never
+  // notices.
+  const sharedLimits = readSharedMemoryImport(wasm);
+  const sharedMemory =
+    sharedLimits !== undefined
+      ? new WebAssembly.Memory({ initial: sharedLimits.initial, maximum: sharedLimits.maximum, shared: true })
+      : undefined;
+  const hostImports: WebAssembly.Imports =
+    sharedMemory === undefined
+      ? host.imports
+      : { ...host.imports, rho: { ...host.imports.rho, memory: sharedMemory } };
+  let compiled: WebAssembly.Module;
   try {
     const bound = await WebAssembly.instantiate(wasm, {
       ...stepGroup,
       ...externGroups?.groups,
-      ...host.imports,
+      ...hostImports,
     });
     instance = bound.instance;
+    compiled = bound.module;
   } catch (err) {
     const needs = missingExternImports(err, wasm);
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
@@ -2202,6 +2223,80 @@ async function runMainBytes(
   audioAttach?.(instance);
   serialAttach?.(instance);
   return callModuleMain(instance, () => printed, afterMain);
+  // The threads tier's worker pool (the host glue — never rho source):
+  // N worker threads, each instantiating the SAME module against the SAME
+  // shared memory and running the designated `workerMain(workerId: i32)`
+  // entry with its id, while the main thread's own main() runs the
+  // program's coordinating half. Spawned BEFORE main so a protocol that
+  // starts polling immediately meets a pool already instantiating. A
+  // successful main JOINS the pool (every worker's verdict lands before
+  // the process exits); a failed or thrown main TERMINATED it — a main
+  // that never reached its end leaves parked workers nobody will notify,
+  // and waiting for them would hang the run past its own failure.
+  if (workers > 0) {
+    if (sharedMemory === undefined) {
+      return {
+        ok: false,
+        kind: "workers",
+        reason:
+          "was built without the threads feature — 'rho run --workers N' needs a module whose [build].features list includes \"threads\" (a shared memory to run the pool against)",
+      };
+    }
+    const exportNames = WebAssembly.Module.exports(compiled).map((e) => e.name);
+    if (!exportNames.includes(WORKER_ENTRY)) {
+      return {
+        ok: false,
+        kind: "workers",
+        reason: `exports no '${WORKER_ENTRY}(workerId: i32)' entry for the pool to run — add a #[cfg(threads)] pub fn ${WORKER_ENTRY}(workerId: i32) -> i32 to the program's root file`,
+        instance,
+      };
+    }
+  }
+  if (workers === 0) {
+    return callModuleMain(instance, () => printed, afterMain);
+  }
+  const pool: Worker[] = [];
+  const workerUrl = new URL("./run-worker.js", import.meta.url);
+  for (let id = 0; id < workers; id++) {
+    pool.push(
+      new Worker(workerUrl, {
+        workerData: { wasm: Buffer.from(wasm), memory: sharedMemory, entry: WORKER_ENTRY, id },
+      }),
+    );
+  }
+  let mainRun: MainRun;
+  try {
+    mainRun = callModuleMain(instance, () => printed, afterMain);
+  } catch (err) {
+    for (const w of pool) void w.terminate();
+    throw err;
+  }
+  if (!mainRun.ok) {
+    for (const w of pool) void w.terminate();
+    return mainRun;
+  }
+  const verdicts = await Promise.all(
+    pool.map(
+      (w) =>
+        new Promise<{ ok: boolean; message?: string }>((resolve) => {
+          w.on("message", (m) => resolve(m));
+          w.on("error", (e) => resolve({ ok: false, message: String(e) }));
+          w.on("exit", (code) =>
+            resolve(code === 0 ? { ok: true } : { ok: false, message: `worker exited with status ${code}` }),
+          );
+        }),
+    ),
+  );
+  const failed = verdicts.filter((v) => !v.ok);
+  if (failed.length > 0) {
+    return {
+      ok: false,
+      kind: "workers",
+      reason: failed.map((v) => v.message ?? "worker failed").join("; "),
+      instance,
+    };
+  }
+  return mainRun;
 }
 
 /**
@@ -2234,6 +2329,15 @@ function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): stri
 
 /** The namespaces `rho run` itself provides; `--extern` cannot name them. */
 const HOST_PROVIDED_NAMESPACES = new Set(["wasi_snapshot_preview1", "rho", RHO_DEBUG_NAMESPACE]);
+
+/**
+ * The designated worker entry `rho run --workers N` runs on every pool
+ * member: the exported `pub fn workerMain(workerId: i32) -> i32` in the
+ * program's root file (the threads tier's naming law — one convention the
+ * glue and the std/atomic docs both spell, so a program needs no flag to
+ * name its own entry).
+ */
+const WORKER_ENTRY = "workerMain";
 
 /** One parsed `--extern` value: a wasm import namespace and a module path. */
 interface ExternSpec {
@@ -3725,9 +3829,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--serial-transcripts", "--profile", "--debug", "--report", "--leak-report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--extern", "--serial-transcripts", "--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--profile", "--debug", "--report", "--leak-report", "--workers", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --workers <N>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--extern", "--serial-transcripts", "--profile", "--workers", ...BUILD_VALUE_FLAGS],
       false,
       true,
       ["--extern"],
@@ -3739,6 +3843,24 @@ async function runCommand(): Promise<void> {
         "error: --report reads the in-process engine's counter table after the run — --wasmtime runs the module externally and cannot provide it",
       );
       process.exit(1);
+    }
+    // The threads tier's worker pool size: 1..64 workers, each one thread
+    // running the module's workerMain entry against the shared memory.
+    const workersSpec = values.get("--workers");
+    let workers = 0;
+    if (workersSpec !== undefined) {
+      const parsed = Number(workersSpec);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 64) {
+        console.error(`error: --workers expects an integer in 1..64, found '${workersSpec}'`);
+        process.exit(1);
+      }
+      workers = parsed;
+      if (useWasmtime) {
+        console.error(
+          "error: --workers runs the pool on this process's worker threads — --wasmtime runs the module externally and cannot provide them (a plain wasmtime refuses a shared memory besides; see docs/engine-matrix.md's threads row)",
+        );
+        process.exit(1);
+      }
     }
     const leakReport = flags.has("--leak-report");
     const externSpecs = parseExternSpecs(multiValues.get("--extern") ?? []);
@@ -3987,6 +4109,7 @@ async function runCommand(): Promise<void> {
       externSpecs.length > 0,
       afterMain,
       serialTranscripts,
+      workers,
     );
     if (!run.ok) {
       if (run.kind === "result-err") {
@@ -4012,6 +4135,13 @@ async function runCommand(): Promise<void> {
         // The hook path: the module's allocator called rho.oom and the shim
         // threw RhoOOM — no record, no size, just the failure.
         console.error(`error: ${run.reason}`);
+        if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
+      } else if (run.kind === "workers") {
+        // The threads pool refused or a worker failed: the reason names the
+        // missing feature, the missing workerMain entry, or the worker's own
+        // trap text. Nothing else prints — the pool's stdout discipline is
+        // the main thread's, and a failed main already said its part.
+        console.error(`error: module '${label}' ${run.reason}`);
         if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
       } else {
         // The imports shortfall and the no-main case: no module ran, so no

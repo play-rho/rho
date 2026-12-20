@@ -799,6 +799,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the counter, so re-entry after a trap stays clean.
 
 ### Added
+- **the threads tier: shared memory, atomics and the two-worker pool
+  (todo item 20's Parallelism lever, phase 1)** — `threads` joins
+  `[build].features` as the one opt-in tier with codegen: a build that
+  declares it imports its linear memory (`rho.memory`, shared limits —
+  the emitting shape the hosts answer: the compiler's `instantiateRho`
+  and the CLI's byte host read the limits back out of the import section
+  via `readSharedMemoryImport` and create the ONE
+  `WebAssembly.Memory({ initial, maximum, shared: true })` every instance
+  shares, exporting it under the usual `memory` name), reserves a
+  4 KiB shared region between the static data and the heap start
+  (immortal, zero-initialized, never allocated over — `atomic.regionBase()`
+  answers its address), and gains std/atomic: the typed atomic surface
+  (`AtomicI32`/`AtomicI64` handles plus the raw free functions — load,
+  store, rmw-add answering the old value, cas, the infinite-timeout
+  `pollI32` futex wait and `notifyI32`), every item `#[cfg(threads)]`-gated
+  so the off build compiles the unit to nothing and stays byte-identical
+  (same module size, no import, no recorded tier — pinned). The
+  primitives are std-only (`STD_ONLY_PRIMITIVES`; user code cannot spell
+  the snake names), lower to plain calls, and expand AT EMISSION through
+  the element-access inline machinery to one 0xFE atomic instruction per
+  site — no runtime helper body, no call at run time, no IR kind added;
+  scan.ts's two body walkers learned the 0xFE vocabulary under the same
+  unknown-sub-opcode-throws checksum law the SIMD space keeps (the
+  encodings were pinned against V8 by an opcode scan: notify at 0x00,
+  the waits at 0x01/0x02, the fence at 0x03 with its reserved byte,
+  cmpxchg at 0x48 — constants in emit/ops.ts now). The probe verdicts
+  that decided the shape (lab/notes/threads.md): Node 26 / V8 answers
+  everything natively — including `memory.atomic.wait`/`notify` called
+  from inside wasm and two `worker_threads` sharing ONE Memory object —
+  while plain wasmtime 40 validates the tier and then refuses — a module
+  defining the shared memory fails at instantiate ("shared memory
+  support is disabled for this engine"; `-W threads=y -W shared-memory=y`
+  accepts it) and a rho threads module fails one wall earlier under a
+  plain `wasmtime run` ("unknown import: `rho::memory` has not been
+  defined" — a plain command provides no host glue), so the opt-in
+  declaration keeps the default build engine-portable, exactly the
+  engines law requires. The host glue: `rho run --workers N` (1..64) spawns N
+  worker_threads (packages/cli/src/run-worker.ts), each instantiating the
+  same module against the same shared memory and calling the designated
+  `#[cfg(threads)] pub fn workerMain(workerId: i32) -> i32` with its id
+  while main runs — a successful main joins the pool, a failed or thrown
+  one terminates it; `--wasmtime` and non-threads modules refuse by name.
+  The proofs ride the suite (tools/threads.test.mjs, 13 checks): two
+  workers × 1000 atomic adds on one cell total exactly 2000, and two
+  workers cas-claiming ranges of 0..999 off one shared cursor sum to
+  exactly 499500 whatever the claim order — deterministic by protocol,
+  three rounds each — beside the byte-shape pins, the cfg-gate pins, the
+  E0213 contract pin, and the std/atomic API driver (every primitive and
+  handle at its documented boundary, leak-free, RC-verified). The
+  engine matrix's threads row now says what phase 1 answers per engine,
+  and docs/capabilities.md renders the new unit (pure as loaded — the
+  threads requirement is the build's selection law). Phase 2+ (the
+  data-parallel loops with the deterministic reduction order, the futex
+  patterns, the playground's worker story) build on this note's laws:
+  RC values never cross a thread, worker pools come from the glue, and
+  what crosses is raw memory only.
 - **the cycle collector and the whole-heap reset (todo 12's two opt-in
   builds)** — `[build] cycle-collector = true` links every heap object into
   an intrusive registry (an eight-byte trailer per object, riding the

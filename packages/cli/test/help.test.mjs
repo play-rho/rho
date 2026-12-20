@@ -96,6 +96,7 @@ const FLAGS = [
   "--extern",
   "--serial-transcripts",
   "--leak-report",
+  "--workers",
   "--run",
   "--list",
   "--filter",
