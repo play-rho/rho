@@ -372,7 +372,7 @@ return class extends Base {
    * near-misses stay out of the recording, so the lint never suggests a
    * rewrite the type checker would refuse.
    */
-  private noteUnwrapOrShape(
+  noteUnwrapOrShape(
     expr: MatchExpr,
     scrutineeType: RhoType,
     infos: PatternInfo[],

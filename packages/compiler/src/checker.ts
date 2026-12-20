@@ -55,6 +55,7 @@ export type {
   KeyHelperSet,
   CheckResult,
   RedundantCast,
+  UnwrapOrMatch,
   WideningInfo,
   EnumCtorInfo,
   PatternInfo,
