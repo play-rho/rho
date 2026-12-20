@@ -281,7 +281,7 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   snapshot of the live entries; `for (k, v) in map` iterates the live table (section 3) —
   the fail-fast rule: a `set`, an `add` of a new element or a removal of a present key
   on the same table while a loop iterates it is a
-  kind-9 trap ("map changed during iteration") naming the loop. Keys are restricted to `string`, `i32`, `i64`, `byte`,
+  kind-11 trap ("map changed during iteration") naming the loop. Keys are restricted to `string`, `i32`, `i64`, `byte`,
   `char`, `bool` and `Bytes`. A `Bytes` key hashes and compares by content, like a string
   key; `Bytes` are mutable, so pushing to a key already in a table leaves the entry
   reachable only under its old content.
@@ -375,7 +375,7 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   and no slot aliases another. `Bytes.new(count, fill)` is the same law at a
   byte: a length-`count` buffer painted with `fill` in one bulk fill. A
   count here is a LENGTH, not the one-argument forms' capacity hint:
-  `count < 0` traps with the kind-9 record (the count as computed, the call
+  `count < 0` traps with the kind-10 record (the count as computed, the call
   site as the reported position), `count == 0` is empty, and the lowering
   allocates exactly the buffer the count names — the fill form is one
   allocation, no per-element growth (the `array/new-fill-law`,
@@ -1051,7 +1051,7 @@ the declaration line.
     no snapshot array — and binds each live element once. The table may not be
     mutated while a loop iterates it: every `add` of a new element and every removal
     of a present one bumps the table's modification counter, and the loop's
-    per-iteration check traps with the kind-9 record ("map changed during
+    per-iteration check traps with the kind-11 record ("map changed during
     iteration", the fail-fast rule Java's iterators follow) naming the loop, not
     guessing at a half-updated table. A no-op `add` (the element is already held),
     a removal of an absent element and every read change nothing and never trip
@@ -1069,7 +1069,7 @@ the declaration line.
     pair objects, so the flat form allocates nothing. The modification rule above
     applies: any `set` (an overwrite included), an `add` of a new element or a
     removal of a present key on the same table trips the loop's check and traps
-    (kind 9); `keys()`/`values()` remain snapshots, so a loop over them can mutate
+    (kind 11); `keys()`/`values()` remain snapshots, so a loop over them can mutate
     the map like any array loop. The visit order is the hash table's slot order and
     therefore unspecified — the same order `keys()` and `values()` have.
     Without destructuring, `for kv in map` binds the whole pair — a heap tuple, so
@@ -1739,7 +1739,7 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   while a string **nested** inside a struct, tuple or container prints quoted with
   the lexer's escapes (`["a", "b"]`, control bytes as `\xNN`), so the two spellings
   cannot collide; and a `Map`/`Set` prints in its **loop order** — the hash-table
-  snapshot order `keys()` iterates — stated rather than sorted.
+  slot order `keys()` iterates — stated rather than sorted.
 - A default printer is the compiler's work on demand: it is synthesized the first
   time the program needs it (a print or interpolation site, a `T: Show` bound, a
   `dyn Show` cast, a `.show()` call), one function per printed type, and a type

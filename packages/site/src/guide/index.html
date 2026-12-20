@@ -603,7 +603,11 @@ fn main() -> i32 {
             and <code>m.getOr(k, fallback)</code> spells the one-call read with the fallback
             named; interpolation <code>"${expr}"</code> builds text without a builder API. Sets and maps
             are hash-based: iteration order is unspecified, and <code>for</code> (like
-            <code>keys()</code> and <code>values()</code>) walks one snapshot taken at loop entry.
+            <code>keys()</code> and <code>values()</code>) walks the table's own slot order —
+            a loop over a set or a map allocates nothing, and a table that changes
+            underneath a running loop (a <code>set</code>, a new <code>add</code>, a removal
+            of a present key) trips the loop's fail-fast check and traps ("map changed
+            during iteration"), the Java rule.
           </p>
           <p data-i18n-html="guide.collections.body2">
             Arrays and Bytes index: <code>a[i]</code> reads, <code>a[i] = v</code> writes —

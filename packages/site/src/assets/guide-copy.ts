@@ -71,7 +71,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.collections.title": "Collections",
     "guide.collections.body":
-      "<code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and <code>Bytes</code> are built in and reference-counted like every other value. <code>Map.get</code> returns an <code>Option</code>, because a key can be missing — and <code>m.getOr(k, fallback)</code> spells the one-call read with the fallback named; interpolation <code>\"${expr}\"</code> builds text without a builder API. Sets and maps are hash-based: iteration order is unspecified, and <code>for</code> (like <code>keys()</code> and <code>values()</code>) walks one snapshot taken at loop entry.",
+      "<code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and <code>Bytes</code> are built in and reference-counted like every other value. <code>Map.get</code> returns an <code>Option</code>, because a key can be missing — and <code>m.getOr(k, fallback)</code> spells the one-call read with the fallback named; interpolation <code>\"${expr}\"</code> builds text without a builder API. Sets and maps are hash-based: iteration order is unspecified, and <code>for</code> (like <code>keys()</code> and <code>values()</code>) walks the table's own slot order — a loop over a set or a map allocates nothing, and a table that changes underneath a running loop (a <code>set</code>, a new <code>add</code>, a removal of a present key) trips the loop's fail-fast check and traps (\"map changed during iteration\"), the Java rule.",
     "guide.collections.body2":
       "Arrays and Bytes index: <code>a[i]</code> reads, <code>a[i] = v</code> writes — the same bounds check <code>.get(i) / .set(i, v)</code> carry, the same trap record. A Bytes write stores the value's low 8 bits, so compound forms wrap at the byte edge. No <code>mut</code> needed.",
     "guide.collections.body3":
@@ -251,7 +251,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.collections.title": "集合",
     "guide.collections.body":
-      "<code>Array[T]</code>、<code>Map[K, V]</code>、<code>Set[T]</code> 和 <code>Bytes</code> 都是内建类型，与其他值一样按引用计数管理。<code>Map.get</code> 返回 <code>Option</code>，因为键可能不存在——而 <code>m.getOr(k, fallback)</code> 把带回退的读取拼成一次调用；插值 <code>\"${expr}\"</code> 让拼接文本不必借助 builder API。Set 和 Map 基于哈希：迭代顺序未指定，<code>for</code>（与 <code>keys()</code>、<code>values()</code> 一样）走的是循环入口那一刻拍下的一份快照。",
+      "<code>Array[T]</code>、<code>Map[K, V]</code>、<code>Set[T]</code> 和 <code>Bytes</code> 都是内建类型，与其他值一样按引用计数管理。<code>Map.get</code> 返回 <code>Option</code>，因为键可能不存在——而 <code>m.getOr(k, fallback)</code> 把带回退的读取拼成一次调用；插值 <code>\"${expr}\"</code> 让拼接文本不必借助 builder API。Set 和 Map 基于哈希：迭代顺序未指定，<code>for</code>（与 <code>keys()</code>、<code>values()</code> 一样）走表自己的槽位顺序——对 Set 或 Map 的循环不分配任何东西，而一张在循环运行期间被修改的表（<code>set</code>、新元素的 <code>add</code>、删除现存键）会触发循环的快速失败检查并陷阱（\"map changed during iteration\"），即 Java 法则。",
     "guide.collections.body2":
       "数组和 Bytes 用下标读写：<code>a[i]</code> 读，<code>a[i] = v</code> 写——与 <code>.get(i) / .set(i, v)</code> 走同一次边界检查，带同一份陷阱记录。Bytes 写入存值的低 8 位，复合写法在字节边缘回绕。无需 <code>mut</code>。",
     "guide.collections.body3":

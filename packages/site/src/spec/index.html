@@ -395,8 +395,11 @@ fn main() -> i32 {
                 <li>
                   <code>keys()</code> returns an <code>Array[K]</code> and <code>values()</code> an
                   <code>Array[V]</code>, each a snapshot of the live entries;
-                  <code>for (k, v) in map</code> iterates one snapshot of fresh
-                  <code>(K, V)</code> pair values (section 3).
+                  <code>for (k, v) in map</code> iterates the live table (section 3) —
+                  the fail-fast rule: a <code>set</code>, an <code>add</code> of a new
+                  element or a removal of a present key on the same table while a loop
+                  iterates it is a kind-11 trap ("map changed during iteration") naming
+                  the loop.
                 </li>
                 <li>
                   Keys are restricted to <code>string</code>, <code>i32</code>,
@@ -410,7 +413,8 @@ fn main() -> i32 {
             <li>
               <code>Set[T]</code>: the same hash table under the same key restriction, with
               <code>add</code>, <code>has</code>, <code>remove</code> and <code>len</code>. A
-              <code>for</code> loop iterates its live elements.
+              <code>for</code> loop iterates its live elements under the same fail-fast
+              rule as a map loop.
             </li>
             <li>
               <code>Bytes</code>: a growable byte buffer (<code>push</code>, <code>get</code>,
@@ -520,11 +524,12 @@ fn main() -> i32 {
           </p>
           <p>
             Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
-            order is unspecified and may change between releases. A <code>set</code> on a key the
+            order is unspecified and may change between releases — <code>keys()</code>/<code>values()</code>
+            and a <code>for</code> loop walk the same order. A <code>set</code> on a key the
             table already holds updates that entry in place — the entry keeps its slot, so its
             position in this order survives value-only updates — and releases the replaced value
-            exactly once; a key or value taken out beforehand (a snapshot pair) holds its own
-            reference and is untouched.
+            exactly once; a key or value taken out beforehand (a <code>get</code>'s
+            <code>Some</code>, a snapshot-array element) holds its own reference and is untouched.
           </p>
 
           <h3 id="types-value-structs">Value types: <code>value struct</code></h3>
@@ -749,16 +754,24 @@ fn main() -> i32 {
                 </li>
                 <li><code>for x in array</code> iterates an <code>Array[T]</code>.</li>
                 <li>
-                  <code>for x in set</code> iterates a <code>Set[T]</code>. The set is snapshotted
-                  into an array of its live elements once at loop entry, so adding or removing
-                  elements inside the body cannot change what the running loop visits; the visit
-                  order is the hash table's slot order and therefore unspecified.
+                  <code>for x in set</code> iterates a <code>Set[T]</code> live: the loop walks the
+                  table's own slots — no snapshot array — and binds each live element once. The
+                  table may not be mutated while a loop iterates it: every <code>add</code> of a
+                  new element and every removal of a present one bumps the table's modification
+                  counter, and the loop's per-iteration check traps with the kind-11 record ("map
+                  changed during iteration", the fail-fast rule Java's iterators follow) naming
+                  the loop, not guessing at a half-updated table. A no-op <code>add</code> (the
+                  element is already held), a removal of an absent element and every read change
+                  nothing and never trip the walk; the visit order is the hash table's slot order
+                  and therefore unspecified.
                 </li>
                 <li>
-                  <code>for c in string</code> iterates a snapshot <code>Array[char]</code> of the
-                  string's Unicode scalar values, materialized once at loop entry. Each byte that
-                  cannot join a well-formed UTF-8 sequence yields one U+FFFD and consumes exactly
-                  one byte.
+                  <code>for c in string</code> iterates the string's Unicode scalar values, decoded
+                  IN PLACE: one cursor rides the byte offsets and each iteration decodes one scalar
+                  under the same law <code>chars()</code> applies — a byte that cannot join a
+                  well-formed UTF-8 sequence yields one U+FFFD and consumes exactly one byte.
+                  Nothing is materialized: a string loop allocates nothing, however long the
+                  string.
                 </li>
                 <li>
                   <code>for b in bytes</code> iterates <code>Bytes</code>, yielding a
@@ -766,25 +779,30 @@ fn main() -> i32 {
                   for arrays; the loop variable is a fresh <code>byte</code>.
                 </li>
                 <li>
-                  <code>for (k, v) in map</code> iterates a <code>Map[K, V]</code>: one snapshot
-                  pass over the table's live entries builds an array of fresh <code>(K, V)</code>
-                  pair values at loop entry (each pair owning its own reference to a heap key or
-                  value), and the loop iterates that array. Adding, removing or overwriting entries
-                  inside the body therefore cannot change what the running loop visits; the visit
-                  order is the hash table's slot order and therefore unspecified — the same order
-                  <code>keys()</code> and <code>values()</code> have.
+                  <code>for (k, v) in map</code> iterates a <code>Map[K, V]</code> live: the loop
+                  walks the table's own slots and binds <code>k</code> and <code>v</code> straight
+                  from the entry — no snapshot array, no fresh pair objects, so the flat form
+                  allocates nothing. The modification rule above applies: any <code>set</code> (an
+                  overwrite included), an <code>add</code> of a new element or a removal of a
+                  present key on the same table trips the loop's check and traps (kind 11);
+                  <code>keys()</code>/<code>values()</code> remain snapshots, so a loop over them
+                  can mutate the map like any array loop. The visit order is the hash table's slot
+                  order and therefore unspecified — the same order <code>keys()</code> and
+                  <code>values()</code> have.
                 </li>
                 <li>
-                  Without destructuring, <code>for kv in map</code> binds the whole pair, and
+                  Without destructuring, <code>for kv in map</code> binds the whole pair — a heap
+                  tuple, so each iteration allocates exactly the one pair the binding owns — and
                   <code>kv.0</code> / <code>kv.1</code> read the key and value. The pattern may
-                  nest and use <code>_</code>: <code>for (k, (a, _)) in m</code>.
+                  nest and use <code>_</code>: <code>for (k, (a, _)) in m</code> (the nested form
+                  binds the pair per iteration too).
                 </li>
                 <li>
                   <code>for i, v in items</code> binds the element's position alongside the
                   element: <code>i</code> is a fresh immutable <code>i32</code>, counting
-                  iterations from 0 — the snapshot positions for a <code>Map</code> or a
-                  <code>Set</code>, character positions for a <code>string</code>, byte positions
-                  for <code>Bytes</code> (a <code>continue</code> moves to the next position with
+                  iterations from 0 — the yielded-element ordinal for a <code>Map</code>, a
+                  <code>Set</code> or a <code>string</code>, byte positions for
+                  <code>Bytes</code> (a <code>continue</code> moves to the next position with
                   the index).
                 </li>
                 <li>
@@ -1685,7 +1703,7 @@ fn main() -> i32 {
               tuple or container prints quoted with the lexer's escapes
               (<code>["a", "b"]</code>, control bytes as <code>\xNN</code>), so the two spellings
               cannot collide; and a <code>Map</code>/<code>Set</code> prints in its
-              <strong>loop order</strong> — the hash-table snapshot order <code>keys()</code>
+              <strong>loop order</strong> — the hash-table slot order <code>keys()</code>
               iterates — stated rather than sorted.
             </li>
             <li>
@@ -1873,7 +1891,10 @@ geom = "vendor/geom"</code></pre>
             </li>
           </ul>
           <p>
-            Runtime failures have fixed shapes. A division or modulo by zero traps at run time, and
+            Runtime failures have fixed shapes. A division or modulo by zero traps at run time, a
+            <code>for</code> over a <code>Map</code>/<code>Set</code> whose table changed
+            underneath it traps with the kind-11 record (the fixed "map changed during iteration"
+            message, the loop as the reported position, both generation words in the record), and
             unbounded recursion traps with the kind-4 record once a frame would take the charged
             stack past the build's budget — <code>stack budget exceeded (used N of B bytes) at
             file:line:col</code>, naming the recursive function; the default budget is 512 KiB

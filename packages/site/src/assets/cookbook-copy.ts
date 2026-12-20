@@ -39,7 +39,7 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.words.title": "Count word frequencies",
     "cookbook.words.body":
-      "The task <code>Map[string, i32]</code> exists for: split the corpus into words, count each one, report. <code>std/text</code>'s <code>splitWhitespace</code> tokenizes in one call, the map counts through the fallback a lookup spells, and the ranking reads the map over the snapshot <code>for</code> takes at loop entry — never the map's own iteration order, which is not a contract (the FAQ has the order trap in full). The repository's word-frequency example takes the same count further: a <code>Cmp</code> impl ranks by count for a printed podium.",
+      "The task <code>Map[string, i32]</code> exists for: split the corpus into words, count each one, report. <code>std/text</code>'s <code>splitWhitespace</code> tokenizes in one call, the map counts through the fallback a lookup spells, and the ranking walks the map's live table — the loop allocates nothing and touches no order contract (the FAQ has the order trap in full). The repository's word-frequency example takes the same count further: a <code>Cmp</code> impl ranks by count for a printed podium.",
   },
 
   zh: {
@@ -73,6 +73,6 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.words.title": "统计词频",
     "cookbook.words.body":
-      "这正是 <code>Map[string, i32]</code> 存在的任务：把语料切成词，数每一个，给出答案。<code>std/text</code> 的 <code>splitWhitespace</code> 一次调用完成分词，映射经查找写明的兜底计数，排名则在 <code>for</code> 在循环入口拍下的快照之上读取——绝不按 Map 自己的迭代顺序来，那不是契约（顺序陷阱在 FAQ 里有完整一问）。仓库的词频示例把同一个计数再推进一步：<code>Cmp</code> impl 按次数定序，打印领奖台。",
+      "这正是 <code>Map[string, i32]</code> 存在的任务：把语料切成词，数每一个，给出答案。<code>std/text</code> 的 <code>splitWhitespace</code> 一次调用完成分词，映射经查找写明的兜底计数，排名则直接走映射的活表——循环不分配任何东西，也不依赖任何顺序契约（顺序陷阱在 FAQ 里有完整一问）。仓库的词频示例把同一个计数再推进一步：<code>Cmp</code> impl 按次数定序，打印领奖台。",
   },
 };

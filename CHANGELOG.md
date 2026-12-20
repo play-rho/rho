@@ -921,7 +921,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   first-class fn value), so each slot is a fresh object. `Bytes.new(count,
   fill)` is the same law at a byte, one bulk fill over the exact
   allocation. A count here is a LENGTH, not the one-argument forms'
-  capacity hint: a negative count traps with the new kind-9 record (the
+  capacity hint: a negative count traps with the new kind-10 record (the
   count as computed, the call site as the reported position) while
   `Array.new(n)` / `Bytes.new(n)` keep their clamp, `count == 0` is empty,
   and the fill form is one allocation — no per-element pushes (the
@@ -2864,7 +2864,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `set`, an overwrite included, an `add` of a NEW element, a removal of a
   PRESENT key; a no-op add, an absent remove and every read bump nothing),
   a loop records the generation at entry and its per-iteration check
-  compares before any slot read, trapping with the new kind-9 record
+  compares before any slot read, trapping with the new kind-11 record
   (`map changed during iteration`, the message pinned in the pool words;
   `index`/`length` carry the recorded generation and the counter read;
   `offset` names the loop — the check that discovered the change, the same

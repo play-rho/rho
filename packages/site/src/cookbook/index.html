@@ -372,10 +372,10 @@ fn main() -> i32 {
             The task <code>Map[string, i32]</code> exists for: split the corpus into words,
             count each one, report. <code>std/text</code>'s <code>splitWhitespace</code>
             tokenizes in one call, the map counts through the fallback a lookup spells, and
-            the ranking reads the map over the snapshot <code>for</code> takes at loop entry
-            — never the map's own iteration order, which is not a contract (the FAQ has the
-            order trap in full). The repository's word-frequency example takes the same count
-            further: a <code>Cmp</code> impl ranks by count for a printed podium.
+            the ranking walks the map's live table — the loop allocates nothing and touches
+            no order contract (the FAQ has the order trap in full). The repository's
+            word-frequency example takes the same count further: a <code>Cmp</code> impl
+            ranks by count for a printed podium.
           </p>
         </div>
         <div class="guide-cards">
@@ -401,8 +401,8 @@ fn main() -> i32 {
   }
 
   // The ranking never prints the map's own order (that is not a
-  // contract — the FAQ has the trap in full): the max walk answers the
-  // word, and its count rides out of the same snapshot.
+  // contract — the FAQ has the trap in full): the max walk reads the
+  // live table and answers the word whose count is highest.
   let mut top = "";
   let mut topCount = 0;
   for (word, count) in counts {

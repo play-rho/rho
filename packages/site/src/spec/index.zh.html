@@ -338,7 +338,9 @@ fn main() -> i32 {
                 <li>
                   <code>keys()</code> 返回 <code>Array[K]</code>，<code>values()</code> 返回
                   <code>Array[V]</code>，各自是存活条目的快照；<code>for (k, v) in map</code>
-                  迭代一整个由新鲜 <code>(K, V)</code> 对值组成的快照（第 3 节）。
+                  活着迭代这张表（第 3 节）——快速失败法则：在被循环迭代期间对同一张表
+                  <code>set</code>、<code>add</code> 新元素或删除现存键，都是以 kind-11
+                  陷阱收场（"map changed during iteration"），点名循环。
                 </li>
                 <li>
                   键限定为 <code>string</code>、<code>i32</code>、<code>i64</code>、
@@ -352,7 +354,7 @@ fn main() -> i32 {
             <li>
               <code>Set[T]</code>：同一张哈希表、同样的键限定，操作为 <code>add</code>、
               <code>has</code>、<code>remove</code> 与 <code>len</code>。<code>for</code> 循环
-              迭代它的存活元素。
+              在与映射循环相同的快速失败法则下迭代它的存活元素。
             </li>
             <li>
               <code>Bytes</code>：可增长字节缓冲（<code>push</code>、<code>get</code>、
@@ -452,10 +454,12 @@ fn main() -> i32 {
             索引都会被直接拒绝。
           </p>
           <p>
-            迭代哈希表按槽位顺序访问条目，即哈希表顺序：该顺序未指定，并且可能随版本改变。
+            迭代哈希表按槽位顺序访问条目，即哈希表顺序：该顺序未指定，并且可能随版本改变——
+            <code>keys()</code>/<code>values()</code> 与 <code>for</code> 循环走的是同一顺序。
             对表已持有的键 <code>set</code> 会原位更新该条目——条目保留自己的槽位，因此它在
             这个顺序中的位置在仅更新值的更新中得以保留——并且恰好释放一次被替换的值；事先
-            取出的键或值（快照对）持有自己的引用，不受影响。
+            取出的键或值（<code>get</code> 的 <code>Some</code>、快照数组的元素）持有自己的
+            引用，不受影响。
           </p>
 
           <h3 id="types-value-structs">值类型：<code>value struct</code></h3>
@@ -646,14 +650,20 @@ fn main() -> i32 {
                 </li>
                 <li><code>for x in array</code> 迭代一个 <code>Array[T]</code>。</li>
                 <li>
-                  <code>for x in set</code> 迭代一个 <code>Set[T]</code>。集合在进入循环时
-                  一次性快照成其存活元素的数组，因此在体内增删元素无法改变正在运行的循环所
-                  访问的内容；访问顺序是哈希表的槽位顺序，因此未指定。
+                  <code>for x in set</code> 活着迭代一个 <code>Set[T]</code>：循环直接走表
+                  自己的槽位——不再物化快照数组——并把每个存活元素恰好绑定一次。表在被循环
+                  迭代期间不得被修改：每向表中 <code>add</code> 一个新元素、每删除一个现存
+                  元素都会使表的修改计数器加一，循环的逐迭代检查会以 kind-11 记录陷阱
+                  （"map changed during iteration"，即 Java 迭代器遵循的快速失败法则），
+                  点名循环，而不去猜测一张改到一半的表。无效果的 <code>add</code>（元素已在
+                  表中）、删除不存在的元素以及一切读操作都不改变任何东西，也不会绊倒这次
+                  遍历；访问顺序是哈希表的槽位顺序，因此未指定。
                 </li>
                 <li>
-                  <code>for c in string</code> 迭代字符串 Unicode 标量值的快照
-                  <code>Array[char]</code>，在进入循环时一次性物化。每个无法加入良构 UTF-8
-                  序列的字节产生一个 U+FFFD，并恰好消耗一个字节。
+                  <code>for c in string</code> 就地解码并迭代字符串的 Unicode 标量值：一个
+                  游标沿字节偏移前进，每次迭代按 <code>chars()</code> 适用的同一条法则解码
+                  一个标量——无法加入良构 UTF-8 序列的字节产生一个 U+FFFD，并恰好消耗一个
+                  字节。什么都不物化：字符串循环不分配任何东西，无论字符串多长。
                 </li>
                 <li>
                   <code>for b in bytes</code> 迭代 <code>Bytes</code>，每个元素给出一个
@@ -661,22 +671,25 @@ fn main() -> i32 {
                   <code>byte</code>。
                 </li>
                 <li>
-                  <code>for (k, v) in map</code> 迭代一个 <code>Map[K, V]</code>：进入循环时对
-                  表的存活条目做一次快照遍历，构建一个由新鲜 <code>(K, V)</code> 对值组成的
-                  数组（每个对拥有自己的对堆上键或值的引用），循环迭代该数组。因此在体内
-                  增、删或覆盖条目都无法改变正在运行的循环所访问的内容；访问顺序是哈希表的
-                  槽位顺序，因此未指定——与 <code>keys()</code> 和 <code>values()</code> 的
-                  顺序相同。
+                  <code>for (k, v) in map</code> 活着迭代一个 <code>Map[K, V]</code>：循环直接
+                  走表自己的槽位，把 <code>k</code> 和 <code>v</code> 直接从条目绑定出来——
+                  没有快照数组，没有新鲜的对对象，因此扁平形式不分配任何东西。上文的重入法则
+                  同样适用：对同一张表的任何 <code>set</code>（覆盖也包括）、<code>add</code>
+                  一个新元素或删除一个现存键都会触发循环的检查并陷阱（kind 11）；
+                  <code>keys()</code>/<code>values()</code> 仍是快照，因此对它们返回数组的循环
+                  可以像任意数组循环那样修改映射。访问顺序是哈希表的槽位顺序，因此未指定——
+                  与 <code>keys()</code> 和 <code>values()</code> 的顺序相同。
                 </li>
                 <li>
-                  不解构时，<code>for kv in map</code> 绑定整个对，<code>kv.0</code> /
-                  <code>kv.1</code> 读取键与值。模式可以嵌套并使用 <code>_</code>：
-                  <code>for (k, (a, _)) in m</code>。
+                  不解构时，<code>for kv in map</code> 绑定整个对——对是堆元组，因此每次迭代
+                  恰好分配该绑定所拥有的那一个对——<code>kv.0</code> / <code>kv.1</code> 读取
+                  键与值。模式可以嵌套并使用 <code>_</code>：<code>for (k, (a, _)) in m</code>
+                  （嵌套形式同样按迭代绑定对）。
                 </li>
                 <li>
                   <code>for i, v in items</code> 在元素之外同时绑定元素的位置：<code>i</code>
-                  是新鲜的不可变 <code>i32</code>，从 0 开始计数——对 <code>Map</code> 或
-                  <code>Set</code> 是快照位置，对 <code>string</code> 是字符位置，对
+                  是新鲜的不可变 <code>i32</code>，从 0 开始计数——对 <code>Map</code>、
+                  <code>Set</code> 或 <code>string</code> 是产出元素的序数，对
                   <code>Bytes</code> 是字节位置（<code>continue</code> 会带着下标前往下一个
                   位置）。
                 </li>
@@ -1489,7 +1502,7 @@ fn main() -> i32 {
               不变——而嵌在结构体、元组或容器里的字符串按嵌套处理，带词法器的转义加引号打印
               （<code>["a", "b"]</code>，控制字节写作 <code>\xNN</code>），两种拼法无法相撞；
               <code>Map</code>/<code>Set</code> 按<strong>循环顺序</strong>打印——即
-              <code>keys()</code> 迭代的那份哈希表快照顺序——如实呈现，不做排序。
+              <code>keys()</code> 迭代的那份哈希表槽位顺序——如实呈现，不做排序。
             </li>
             <li>
               默认打印机是编译器按需合成的活：程序第一次需要它时就地合成（一个打印或插值
@@ -1652,7 +1665,10 @@ geom = "vendor/geom"</code></pre>
             </li>
           </ul>
           <p>
-            运行期失败有固定的形状。除零或对零取模在运行时陷入陷阱；无界递归在某帧将计入的
+            运行期失败有固定的形状。除零或对零取模在运行时陷入陷阱；一张在 <code>for</code>
+            循环底下被修改的 <code>Map</code>/<code>Set</code> 以 kind-11 记录陷入陷阱
+            （固定消息 "map changed during iteration"，循环作为报告位置，记录携带两个代数
+            字）；无界递归在某帧将计入的
             栈推过构建预算时，以 kind-4 记录陷入陷阱——<code>stack budget exceeded (used N of
             B bytes) at file:line:col</code>，指名递归函数；默认预算 512 KiB
             （<code>stack-budget = 0</code> 关闭检查）。
