@@ -128,6 +128,7 @@ export const STD_COPY: Copy = {
     "std.unit.unicode": "Unicode text forms and measures, written in rho.",
     "std.unit.video": "the y4m raw-video container, read and written in rho.",
     "std.unit.wav": "PCM WAVE (RIFF) reading and writing, written in rho.",
+    "std.unit.webaudio": "the host's offline audio graph: open a context, wire oscillators, noise and gains into it, and render the destination mix out as plain f32 samples in `Bytes`.",
   },
 
   zh: {
@@ -242,5 +243,6 @@ export const STD_COPY: Copy = {
     "std.unit.unicode": "Unicode 文本形式与度量，用 rho 写成。",
     "std.unit.video": "用 rho 读写的 y4m 原始视频容器。",
     "std.unit.wav": "PCM WAVE（RIFF）的读取与写出，用 rho 写成。",
+    "std.unit.webaudio": "宿主的离线音频图——源、增益与渲染出的目标混音，用 rho 包成。",
   },
 };
