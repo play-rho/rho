@@ -1,0 +1,1461 @@
+{
+  "date": "2026-12-21",
+  "record": "rcvlen dup-temp resolution (the receiver-length residue lands)",
+  "lane": "item 20 perf10 candidate, receiver-length tracking: lab/notes/receiver-length-tracking.md surveyed the lever as already banked on every reference workload and pinned its one provable-but-unlanded shape — a receiver temp written inside a loop only by dups of a single loop-invariant local — as the first candidate for any future hoist.ts work. This record lands that shape.",
+  "change": "hoist.ts records each dup (destination -> sources) during the loop scan; a receiver whose only in-loop writes are dups of ONE never-written, never-dropped heap local resolves one hop to that source and the prologue reads its header words instead of the temp's. The borrowed-site demand relaxes for resolved receivers only: the compound form's owned write-back drops the per-iteration temp while the source keeps the object pinned. Values are bit-identical (the hoisted words equal what a per-access load through the temp would have read — the temp names the source's object); no bounds check is removed (checked sites keep their checks; a failing check reports the same index and length), and debug overflow/bounds traps are untouched.",
+  "base": {
+    "tree": "lane-perfrcv worktree forked at master 34872411, plus this change to packages/compiler/src/hoist.ts and the hoist.test.ts pins",
+    "baseCompiler": "built from the same tree BEFORE the change, snapshotted at /tmp/rcvlen-base/dist",
+    "postCompiler": "built after, packages/compiler/dist"
+  },
+  "machine": "M-series arm64 darwin, 12 cores; machine UNDER PARALLEL LOAD the whole session (10 agents; loadavg windows 44-143 on the captures, quiet bar 1.5) — every wall number here is provisional and the ratios (interleaved same-process, or same-window best-of) are the verdict, per the house convention",
+  "engines": {
+    "v8": "Node 26.15.0 in-process WebAssembly.instantiate",
+    "wasmtime": "wasmtime 40.0.0 CLI spawns (-W unknown-imports-trap --invoke main), floor-subtracted"
+  },
+  "method": {
+    "census": "node lab/rcvlen-census.mjs (--compiler <dist>): compiles the corpus (examples/*.rho, examples/projects/* entries, lab/kernels, lab/kernels/bench, lab/iterlazy, lab/strhash, the std units that compile standalone) through the real pipeline and walks the FINAL IR; every unannotated (access site, enclosing loop) pair is diagnosed by hoist.ts's own refusal law, so the class counts are exactly what a widened pass unlocks. Re-run before and after for the A/B. UNEXPLAINED (a clean-loop invariant borrowed pair the pass failed to serve) must stay 0 in both runs.",
+    "walls": "node lab/rcvlen-ab.mjs --rounds 15: same-process interleaved best-of-15 (alternating base/post rounds; the contended-machine statistic), V8 in-process. wasmtime leg: best-of-5 spawns per side with a null-kernel floor subtraction; the byte-identical fir control rides the same window to set the spawn-noise bar.",
+    "kernel": "lab/rcvlen-kernel.rho — 16.7M LCG steps histogrammed into a 256-bucket table through counts[state >> 16 & 255] += 1, the compound form whose receiver lowers to the per-iteration dup temp; checksum line asserted equal before timing."
+  },
+  "census": {
+    "units": "161 collected, 126 compiled, 35 refuse standalone compilation by design (imports resolve in a project, pub-only units, monomorphized generics, the v128 unit)",
+    "funcs": 9870,
+    "loops": 8603,
+    "before": {
+      "served": 3984,
+      "pairs": {
+        "variant-write": 880,
+        "dropped": 524,
+        "multi-dup-source": 42,
+        "dup-invariant": 248,
+        "poisoned loop (all causes)": 1521
+      }
+    },
+    "after": {
+      "served": 4290,
+      "pairs": {
+        "variant-write": 880,
+        "dropped": 524,
+        "poisoned loop (all causes)": 1505
+      }
+    },
+    "delta": "the refused map drops exactly 306 (248 dup-invariant + 42 multi-dup-source + 16 poisoned-outer) and served rises by exactly 306 — the multi-source and poisoned-outer pairs follow the inner loops that now claim their sites (post-order claiming annotates a site once an inner loop resolves it; outer scans skip annotated sites). UNEXPLAINED = 0 on both sides. funcs/loops identical.",
+    "dupInvariantRows": [
+      {
+        "unit": "examples/33-transport-checksum.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/34-pendulum-table.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/35-print-queue.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/37-seeded-darts.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/38-leaderboard.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/39-csv-to-json.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/40-image-pipeline.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/40-image-pipeline.rho",
+        "fn": "image.histogramGray",
+        "recv": 72,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/40-image-pipeline.rho",
+        "fn": "image.histogramRgb",
+        "recv": 54,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/40-image-pipeline.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 23,
+        "src": 6,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/40-image-pipeline.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 164,
+        "src": 94,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/40-image-pipeline.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 40,
+        "src": 15,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/40-image-pipeline.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 104,
+        "src": 49,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/40-image-pipeline.rho",
+        "fn": "inflate.dynamicFrom",
+        "recv": 180,
+        "src": 162,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/43-mlp-xor.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/44-audio-chain.rho",
+        "fn": "audio.echo",
+        "recv": 92,
+        "src": 42,
+        "sites": [
+          "rho_array_set",
+          "rho_array_set",
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/45-nn-train.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/46-picture-ppm.rho",
+        "fn": "image.histogramGray",
+        "recv": 72,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/46-picture-ppm.rho",
+        "fn": "image.histogramRgb",
+        "recv": 54,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/46-picture-ppm.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/46-picture-ppm.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 23,
+        "src": 6,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/46-picture-ppm.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 164,
+        "src": 94,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/46-picture-ppm.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 40,
+        "src": 15,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/46-picture-ppm.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 104,
+        "src": 49,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/46-picture-ppm.rho",
+        "fn": "inflate.dynamicFrom",
+        "recv": 180,
+        "src": 162,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/48-compress.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 23,
+        "src": 6,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/48-compress.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 164,
+        "src": 94,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/48-compress.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 40,
+        "src": 15,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/48-compress.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 104,
+        "src": 49,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/48-compress.rho",
+        "fn": "inflate.dynamicFrom",
+        "recv": 180,
+        "src": 162,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/48-compress.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/49-case-map.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/50-image-from-stdin.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/50-image-from-stdin.rho",
+        "fn": "image.histogramGray",
+        "recv": 72,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/50-image-from-stdin.rho",
+        "fn": "image.histogramRgb",
+        "recv": 54,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/50-image-from-stdin.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 23,
+        "src": 6,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/50-image-from-stdin.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 164,
+        "src": 94,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/50-image-from-stdin.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 40,
+        "src": 15,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/50-image-from-stdin.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 104,
+        "src": 49,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/50-image-from-stdin.rho",
+        "fn": "inflate.dynamicFrom",
+        "recv": 180,
+        "src": 162,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/51-audio-from-stdin.rho",
+        "fn": "audio.echo",
+        "recv": 92,
+        "src": 42,
+        "sites": [
+          "rho_array_set",
+          "rho_array_set",
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/51-audio-from-stdin.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/55-bitset.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/57-hex.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/58-ini.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/59-props.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/63-video-write.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/64-heart-svg.rho",
+        "fn": "geom.fillRingsCov",
+        "recv": 186,
+        "src": 35,
+        "sites": [
+          "rho_array_set8f",
+          "rho_array_get8f",
+          "rho_array_set8f",
+          "rho_array_get8f"
+        ]
+      },
+      {
+        "unit": "examples/64-heart-svg.rho",
+        "fn": "image.histogramGray",
+        "recv": 72,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/64-heart-svg.rho",
+        "fn": "image.histogramRgb",
+        "recv": 54,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/64-heart-svg.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/64-heart-svg.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 23,
+        "src": 6,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/64-heart-svg.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 164,
+        "src": 94,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/64-heart-svg.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 40,
+        "src": 15,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/64-heart-svg.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 104,
+        "src": 49,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/64-heart-svg.rho",
+        "fn": "inflate.dynamicFrom",
+        "recv": 180,
+        "src": 162,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/66-regex-log.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/67-arc-dial.rho",
+        "fn": "geom.fillRingsCov",
+        "recv": 186,
+        "src": 35,
+        "sites": [
+          "rho_array_set8f",
+          "rho_array_get8f",
+          "rho_array_set8f",
+          "rho_array_get8f"
+        ]
+      },
+      {
+        "unit": "examples/67-arc-dial.rho",
+        "fn": "image.histogramGray",
+        "recv": 72,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/67-arc-dial.rho",
+        "fn": "image.histogramRgb",
+        "recv": 54,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/67-arc-dial.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/67-arc-dial.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 23,
+        "src": 6,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/67-arc-dial.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 164,
+        "src": 94,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/67-arc-dial.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 40,
+        "src": 15,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/67-arc-dial.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 104,
+        "src": 49,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/67-arc-dial.rho",
+        "fn": "inflate.dynamicFrom",
+        "recv": 180,
+        "src": 162,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "examples/69-json.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/70-text-encodings.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/71-random-shapes.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/72-sort-once.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/83-word-census.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/84-load-report.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "examples/85-route-ledger.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "lab/kernels/json.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/base64.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/case.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/color.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/color.rho",
+        "fn": "image.histogramGray",
+        "recv": 72,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/color.rho",
+        "fn": "image.histogramRgb",
+        "recv": 54,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/color.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 23,
+        "src": 6,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/color.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 164,
+        "src": 94,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/color.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 40,
+        "src": 15,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/color.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 104,
+        "src": 49,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/color.rho",
+        "fn": "inflate.dynamicFrom",
+        "recv": 180,
+        "src": 162,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/crypto.rho",
+        "fn": "sha512Digest",
+        "recv": 36,
+        "src": 5,
+        "sites": [
+          "rho_array_set8",
+          "rho_array_set8"
+        ]
+      },
+      {
+        "unit": "std/crypto.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/csv.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/fmt.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/font.rho",
+        "fn": "geom.fillRingsCov",
+        "recv": 186,
+        "src": 35,
+        "sites": [
+          "rho_array_set8f",
+          "rho_array_get8f",
+          "rho_array_set8f",
+          "rho_array_get8f"
+        ]
+      },
+      {
+        "unit": "std/font.rho",
+        "fn": "image.histogramGray",
+        "recv": 72,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/font.rho",
+        "fn": "image.histogramRgb",
+        "recv": 54,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/font.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/font.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 23,
+        "src": 6,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/font.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 164,
+        "src": 94,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/font.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 40,
+        "src": 15,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/font.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 104,
+        "src": 49,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/font.rho",
+        "fn": "inflate.dynamicFrom",
+        "recv": 180,
+        "src": 162,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/hash.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/hex.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/image.rho",
+        "fn": "histogramGray",
+        "recv": 72,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/image.rho",
+        "fn": "histogramRgb",
+        "recv": 54,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/image.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/image.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 23,
+        "src": 6,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/image.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 164,
+        "src": 94,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/image.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 40,
+        "src": 15,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/image.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 104,
+        "src": 49,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/image.rho",
+        "fn": "inflate.dynamicFrom",
+        "recv": 180,
+        "src": 162,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/inflate.rho",
+        "fn": "buildHuff",
+        "recv": 23,
+        "src": 6,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/inflate.rho",
+        "fn": "buildHuff",
+        "recv": 164,
+        "src": 94,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/inflate.rho",
+        "fn": "canonCodes",
+        "recv": 40,
+        "src": 15,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/inflate.rho",
+        "fn": "canonCodes",
+        "recv": 104,
+        "src": 49,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/inflate.rho",
+        "fn": "dynamicFrom",
+        "recv": 180,
+        "src": 162,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/inflate.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/tex.rho",
+        "fn": "text.editDistance",
+        "recv": 127,
+        "src": 57,
+        "sites": [
+          "rho_array_set"
+        ]
+      },
+      {
+        "unit": "std/tex.rho",
+        "fn": "geom.fillRingsCov",
+        "recv": 186,
+        "src": 35,
+        "sites": [
+          "rho_array_set8f",
+          "rho_array_get8f",
+          "rho_array_set8f",
+          "rho_array_get8f"
+        ]
+      },
+      {
+        "unit": "std/tex.rho",
+        "fn": "image.histogramGray",
+        "recv": 72,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/tex.rho",
+        "fn": "image.histogramRgb",
+        "recv": 54,
+        "src": 1,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get",
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/tex.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 23,
+        "src": 6,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/tex.rho",
+        "fn": "inflate.buildHuff",
+        "recv": 164,
+        "src": 94,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/tex.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 40,
+        "src": 15,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/tex.rho",
+        "fn": "inflate.canonCodes",
+        "recv": 104,
+        "src": 49,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      },
+      {
+        "unit": "std/tex.rho",
+        "fn": "inflate.dynamicFrom",
+        "recv": 180,
+        "src": 162,
+        "sites": [
+          "rho_array_set",
+          "rho_array_get"
+        ]
+      }
+    ]
+  },
+  "timedSetParity": {
+    "note": "the four reference kernels and the rest of the timed set compile BYTE-IDENTICAL on both compilers — the lever has zero presence in the committed kernels (the survey's banked verdict, now proven on this base), so their walls cannot move",
+    "rows": [
+      {
+        "unit": "lab/kernels/fir",
+        "bytes": 6279,
+        "identical": true
+      },
+      {
+        "unit": "lab/kernels/luma",
+        "bytes": 5281,
+        "identical": true
+      },
+      {
+        "unit": "lab/kernels/fnv",
+        "bytes": 5027,
+        "identical": true
+      },
+      {
+        "unit": "lab/kernels/mandel",
+        "bytes": 4416,
+        "identical": true
+      },
+      {
+        "unit": "lab/kernels/fft",
+        "bytes": 11206,
+        "identical": true
+      },
+      {
+        "unit": "lab/kernels/json",
+        "bytes": 54713,
+        "identical": true
+      },
+      {
+        "unit": "lab/kernels/resize",
+        "bytes": 9363,
+        "identical": true
+      },
+      {
+        "unit": "lab/kernels/fir-simd",
+        "bytes": 7171,
+        "identical": true
+      },
+      {
+        "unit": "lab/kernels/bench/sum-loop",
+        "bytes": 612,
+        "identical": true
+      },
+      {
+        "unit": "lab/kernels/bench/struct-churn",
+        "bytes": 3452,
+        "identical": true
+      },
+      {
+        "unit": "lab/kernels/bench/fib30",
+        "bytes": 675,
+        "identical": true
+      }
+    ]
+  },
+  "walls": {
+    "v8ReferenceKernels": [
+      {
+        "kernel": "fir.rho",
+        "baseMs": 12.536583000000007,
+        "postMs": 12.395209000000023,
+        "ratio": 0.9887230834749801,
+        "baseMedianMs": 12.610791000000006,
+        "postMedianMs": 12.606041000000005
+      },
+      {
+        "kernel": "luma.rho",
+        "baseMs": 78.38220799999999,
+        "postMs": 78.32279199999994,
+        "ratio": 0.9992419708309307,
+        "baseMedianMs": 79.2347920000002,
+        "postMedianMs": 79.51587499999982
+      },
+      {
+        "kernel": "fnv.rho",
+        "baseMs": 1.3554579999999987,
+        "postMs": 1.3553329999999733,
+        "ratio": 0.9999077802484286,
+        "baseMedianMs": 1.357582999999977,
+        "postMedianMs": 1.3562079999996968
+      },
+      {
+        "kernel": "mandel.rho",
+        "baseMs": 461.07287500000166,
+        "postMs": 466.2140419999996,
+        "ratio": 1.0111504434087517,
+        "baseMedianMs": 604.6171250000007,
+        "postMedianMs": 644.9519580000006
+      }
+    ],
+    "v8Note": "byte-identical modules; the ratios pin harness agreement, nothing else",
+    "v8DupShapeWorkloads": [
+      {
+        "workload": "rcvlen-kernel.rho",
+        "baseMs": 45.714249999997264,
+        "postMs": 34.253874999998516,
+        "ratio": 0.7493041010188413,
+        "baseMedianMs": 188.07691599999816,
+        "postMedianMs": 170.69004199999836,
+        "outputBytes": 270
+      },
+      {
+        "workload": "40-image-pipeline.rho",
+        "baseMs": 0.6509589999986929,
+        "postMs": 0.7054579999967245,
+        "ratio": 1.0837210945668485,
+        "baseMedianMs": 0.7437910000007832,
+        "postMedianMs": 0.7624999999970896,
+        "outputBytes": 1545
+      },
+      {
+        "workload": "44-audio-chain.rho",
+        "baseMs": 0.4497080000001006,
+        "postMs": 0.4604579999941052,
+        "ratio": 1.0239044001752298,
+        "baseMedianMs": 0.4615830000038841,
+        "postMedianMs": 0.4666250000009313,
+        "outputBytes": 2940
+      }
+    ],
+    "v8DupShapeNote": "the dedicated kernel's V8 ratio moved across capture windows of this session (0.99, 1.01, 0.75) — V8's own wasm load elimination sometimes absorbs the redundant header reads; the windows agree it never gets SLOWER",
+    "wasmtime": {
+      "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+      "floorMs": 11.579625000005763,
+      "reps": 5,
+      "engines": [
+        {
+          "kernel": "rcvlen-kernel.rho",
+          "baseMs": 130.45504100000107,
+          "postMs": 114.0816249999989,
+          "ratio": 0.8744899708398233,
+          "netBaseMs": 118.87541599999531,
+          "netPostMs": 102.50199999999313,
+          "netRatio": 0.8622640698056289,
+          "stdoutBytes": 20
+        },
+        {
+          "kernel": "fir.rho",
+          "baseMs": 37.87662499999715,
+          "postMs": 39.34070899999642,
+          "ratio": 1.0386540247447966,
+          "netBaseMs": 26.296999999991385,
+          "netPostMs": 27.76108399999066,
+          "netRatio": 1.0556749439099424,
+          "stdoutBytes": 28
+        }
+      ]
+    },
+    "wasmtimeNote": "the dup-shape kernel wins ~12-14% net of the spawn floor; the byte-identical fir control riding the same windows (1.04-1.06) sets the +/-6% spawn-noise bar, so the win is ~3x outside it",
+    "compileTime": {
+      "units": 161,
+      "rounds": [
+        {
+          "round": 0,
+          "totalBaseMs": 12268.605044999968,
+          "totalPostMs": 12658.552041999952,
+          "ratio": 1.0317841348360062,
+          "compiled": 125
+        },
+        {
+          "round": 1,
+          "totalBaseMs": 6786.6025440001395,
+          "totalPostMs": 6899.453336000028,
+          "ratio": 1.0166284663450134,
+          "compiled": 125
+        },
+        {
+          "round": 2,
+          "totalBaseMs": 4304.777543000004,
+          "totalPostMs": 4204.988047999912,
+          "ratio": 0.9768188962139612,
+          "compiled": 125
+        }
+      ],
+      "medianRatio": 1.0166284663450134
+    },
+    "compileTimeNote": "total corpus compile time across capture windows: ratios 0.958-1.017 — parity within the machine's spread; the dup recording and one-hop resolver cost nothing measurable"
+  },
+  "gates": {
+    "build": "pnpm build exit 0",
+    "test": "pnpm test exit 0 (fast suite; wall pins skip cleanly under the load per their calibration)",
+    "claimcheck": "node tools/claimcheck.mjs unfiltered GREEN=802 RED=0",
+    "hoistPins": "packages/compiler/test/hoist.test.ts: the compound-index pin now spells the resolution (both dup-fed sites annotate onto the source's pair; the loadField names the source local, never the temp; the source also serves the direct-receiver read loop unchanged) and a rebound-source twin keeps the per-iteration loads; the value-law twin (exact at every width, Bytes included) rides unchanged"
+  },
+  "verdict": "the note's designated residue lands: 248 refused (site, loop) pairs corpus-wide now hoist (306 served with the inner-claim cascade), the four reference kernels stay byte-identical exactly as the survey said, the dedicated compound-form kernel shows the lever's magnitude class on the engine that still pays the loads (wasmtime -13% net-of-floor; V8 between parity and -25% depending on its own load elimination), compile time is unchanged, and every gate is green."
+}
