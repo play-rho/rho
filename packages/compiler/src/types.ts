@@ -1669,6 +1669,24 @@ export interface FnSignature {
    */
   mutSelf?: boolean;
   /**
+   * True for a method declared inside an impl block (inherent, trait, Drop,
+   * From, FromJson, and their generic-instantiation twins). The body pass
+   * checks impl-method bodies BEFORE free-function bodies for exactly one
+   * reason: the slice-return caller law. `collectFnSignatures` registers
+   * every free function before any impl block, so under the textual order a
+   * method body would always check after every free body — and every method
+   * call from a free function would read `sliceReturnOwnerParams` absent and
+   * fall back to the owner-CAPABLE over-approximation, freezing the receiver
+   * even when the returned view roots at a different parameter (the false
+   * E0200 that silenced a scalar field read or a second call on another
+   * array). With impl bodies first, those call sites read the exact owner
+   * set and freeze exactly the owner arguments. The residual fallback (an
+   * impl body calling a not-yet-checked free function, or an instance calling
+   * an instance materialized later in the drain) keeps the same
+   * over-approximation — sound, it only refuses more.
+   */
+  isImplMethod?: boolean;
+  /**
    * Present for an `extern` declaration: the wasm import the compiled module
    * binds (module and field name as declared), plus the extern's declaration
    * ordinal — the extern's index among the module's externs, which makes the
@@ -1685,9 +1703,12 @@ export interface FnSignature {
    * reads this to compute the result view's owner scope from the
    * corresponding arguments' scopes and to freeze the owner bindings
    * against mutation while the view lives. Absent while the body is still
-   * unchecked (a call site that textually precedes the callee's body check);
-   * such sites fall back to every owner-capable parameter (heap- or
-   * slice-typed), the sound over-approximation.
+   * unchecked (the body pass checks impl-method bodies before free-function
+   * bodies, so a method call from a free body reads the exact set; the
+   * residual fallback is an impl body calling a not-yet-checked free
+   * function, or an instance calling one drained later); such sites fall
+   * back to every owner-capable parameter (heap- or slice-typed), the sound
+   * over-approximation.
    */
   sliceReturnOwnerParams?: Set<number>;
 }

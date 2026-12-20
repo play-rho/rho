@@ -1416,10 +1416,16 @@ export type ValueStructCarrier =
  * list plus three slice-only rows: struct fields (a value struct embeds
  * inline, a slice must not outlive one scope), slice elements (a slice of
  * slices has no creator) and construction (no literal, no `Slice.new()`).
- * Function parameters are absent — they are the one allowed crossing.
+ * Function parameters are absent — they are the one allowed crossing. The
+ * return splits in two: "function return" for the ordinary fn and inherent
+ * methods (the phase-2 parameter law, enforced by the body), "trait method"
+ * for the trait surface — a trait requirement and its impls have no body
+ * law of their own, and a view returned across the dyn vtable would need
+ * the borrow marks the indirect call ABI does not carry.
  */
 export type SliceCarrier =
   | "function return"
+  | "trait method"
   | "closure capture"
   | "dyn box"
   | "collection element"
@@ -5112,6 +5118,8 @@ class Checker {
     const messages: Record<SliceCarrier, string> = {
       "function return":
         `cannot return '${name}': ${view} and a function result outlives the callee's frame — ${law}; return the array and slice at the call site, or take the region as a parameter and return a view of it`,
+      "trait method":
+        `cannot return '${name}' from a trait method: ${view} and a view returned across a trait boundary dispatches through the dyn vtable, whose indirect call carries no borrow marks — the dispatch could not tell the caller which argument's region the view borrows, so the caller's move/drop law could not be derived (a value-struct or owning return crosses the vtable fine; a borrowing view cannot); dispatch statically through a generic bound ('fn f[T: Trait](...) -> ${name}', whose monomorphized call sites the slice-return law checks), or return the owning array and slice at the call site`,
       "closure capture":
         `cannot capture a '${name}' value in a closure: ${view} and the closure object may outlive the owner's scope, so the captured view would dangle; slice inside the closure, or pass the view as a closure parameter`,
       "dyn box":
@@ -5142,10 +5150,14 @@ class Checker {
    * methods. The phase-2 law opened the ordinary fn and inherent-method
    * signatures (their bodies enforce the parameter law at every `return`
    * and the body tail); these positions never run that law, so they refuse
-   * at the signature with the parameter-law message.
+   * at the signature. A `traitName` names the trait-method surface, whose
+   * voice states the dispatch law: the dyn vtable's indirect call carries no
+   * borrow marks, so a returned view's caller-side move/drop law could not
+   * be derived — the honest refusal until an ABI ever carries the marks
+   * through the table (the owning and flat value returns cross it fine).
    */
-  private refuseSliceReturnType(t: RhoType, span: Span): void {
-    if (isSlice(t)) this.refuseSlicePlacement(t, span, "function return");
+  private refuseSliceReturnType(t: RhoType, span: Span, traitName?: string): void {
+    if (isSlice(t)) this.refuseSlicePlacement(t, span, traitName !== undefined ? "trait method" : "function return");
   }
 
   /**
@@ -5252,9 +5264,14 @@ class Checker {
    * The caller's half of the phase-2 slice-return law, at one call whose
    * result is a slice value. The returned view roots at the callee's
    * owner parameters (`sig.sliceReturnOwnerParams`; a body still unchecked
-   * — the call textually precedes the body check — falls back to every
-   * owner-CAPABLE parameter: heap- or slice-typed, the only shapes a view
-   * can root at). For each owner argument the law:
+   * — an impl body calling a free function the body pass has not reached, or
+   * an instance calling one drained later; impl-method bodies check before
+   * free-function bodies precisely so the common method call from a free
+   * body reads the exact set — falls back to every owner-CAPABLE parameter:
+   * heap- or slice-typed, the only shapes a view can root at. The fallback
+   * is the sound over-approximation — it freezes strictly more bindings
+   * than the exact set, so it only refuses more). For each owner argument
+   * the law:
    *
    * - reads its owner scope — a named `Array`/`Bytes`/struct binding gives
    *   its binding scope, a slice-typed binding or view expression gives its
@@ -5851,6 +5868,7 @@ class Checker {
         params,
         returnType,
         declSpan: method.span,
+        isImplMethod: true,
       };
       if (method.params[0]?.mutSelf === true) {
         // Per-instantiation carriers: a generic enum impl and a generic value
@@ -5989,20 +6007,21 @@ class Checker {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
-      this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
+      this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan, traitName);
       sig = {
         name: mangled,
         nameSpan: method.nameSpan,
         params,
         returnType,
         declSpan: method.span,
+        isImplMethod: true,
       };
       sig.traitName = traitName;
       // The trait's requirement signatures are concrete (traits have no type
       // parameters of their own), so they resolve against this instance and
       // must agree with the impl's concrete signature.
       reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
-      this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan);
+      this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan, traitName);
       clone = deepCloneAst(method);
     } finally {
       this.currentSelfType = prevSelf;
@@ -7757,10 +7776,11 @@ class Checker {
         : this.ctx.unit;
       // A slice return is legal on an INHERENT method since the phase-2 law
       // (the body enforces the parameter rule); a trait impl's method keeps
-      // the refusal — a trait requirement never spells one (E0216), and an
-      // impl cannot return what its requirement forbids.
+      // the refusal — a trait requirement never spells one (E0216), because
+      // the view would cross the dyn vtable, whose indirect call carries no
+      // borrow marks, and an impl cannot return what its requirement forbids.
       if (traitDecl !== undefined) {
-        this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
+        this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan, traitDecl.name);
       }
 
       const sig: FnSignature = {
@@ -7769,6 +7789,7 @@ class Checker {
         params,
         returnType,
         declSpan: method.span,
+        isImplMethod: true,
       };
       if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
       if (traitDecl !== undefined) sig.traitName = traitDecl.name;
@@ -7806,7 +7827,7 @@ class Checker {
             );
           }
           const reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
-          this.refuseSliceReturnType(reqRet, req.returnType?.span ?? implSig.nameSpan);
+          this.refuseSliceReturnType(reqRet, req.returnType?.span ?? implSig.nameSpan, traitDecl.name);
           if (!typesEqual(implSig.returnType, reqRet)) {
             this.error(
               `method '${req.name}' returns '${typeName(implSig.returnType)}', but trait '${traitDecl.name}' expects '${typeName(reqRet)}'`,
@@ -7915,6 +7936,7 @@ class Checker {
       declSpan: method.span,
       mutSelf: true,
       traitName: "Drop",
+      isImplMethod: true,
     };
     this.functions.set(mangled, sig);
     this.fnDecls.set(mangled, method);
@@ -8015,6 +8037,7 @@ class Checker {
       params: [{ name: method.params[0]!.name, type: srcType, nameSpan: method.params[0]!.nameSpan }],
       returnType: targetType,
       declSpan: method.span,
+      isImplMethod: true,
     };
     this.functions.set(mangled, sig);
     this.fnDecls.set(mangled, method);
@@ -8143,6 +8166,7 @@ class Checker {
       params: [{ name: method.params[0]!.name, type: paramType, nameSpan: method.params[0]!.nameSpan }],
       returnType,
       declSpan: method.span,
+      isImplMethod: true,
     };
     sig.traitName = prop.name;
     this.functions.set(mangled, sig);
@@ -21404,10 +21428,24 @@ export function checkModule(
   // reads the declaration's validated shape).
   checker.checkParamDefaults(module);
 
-  // Top-level bodies. The list is snapshotted: checking a body may register
-  // monomorphized instances, whose bodies are checked afterwards from the
-  // queue (to a fixpoint) instead of re-entering the checker mid-body.
-  for (const name of [...checker.fnOrder]) {
+  // Top-level bodies, in the slice-return law's TWO-PHASE order. Registration
+  // puts every free function before every impl block (the textual loops in
+  // `collectFnSignatures`), but the body pass checks each impl-method body
+  // FIRST (`isImplMethod`), each free-function body after: a method call from
+  // a free-function body then reads the callee's exact
+  // `sliceReturnOwnerParams` — recorded when its body ended — and the
+  // caller-half freeze names exactly the owner arguments. Under the textual
+  // order every such call hit the fallback, which freezes every owner-capable
+  // parameter including the receiver, falsely refusing a post-call field read
+  // or a second call when the view actually rooted at another parameter. The
+  // snapshot keeps monomorphized instances on the queue afterwards; the
+  // residual fallback (an impl body calling a not-yet-checked free function,
+  // or an instance calling a later-drained instance) keeps the sound
+  // over-approximation — it only ever refuses more, never less.
+  const bodyOrder = [...checker.fnOrder];
+  const implBodies = bodyOrder.filter((n) => checker.functions.get(n)?.isImplMethod === true);
+  const freeBodies = bodyOrder.filter((n) => checker.functions.get(n)?.isImplMethod !== true);
+  for (const name of [...implBodies, ...freeBodies]) {
     const sig = checker.functions.get(name)!;
     const decl = checker.fnDecls.get(name);
     if (decl !== undefined) {
