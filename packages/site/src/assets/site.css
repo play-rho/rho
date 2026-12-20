@@ -2307,6 +2307,20 @@ footer a:hover {
   font-size: 0.8rem;
 }
 
+/* The capability marking on a std row: a quiet badge after the stem naming
+   the capability a run here lacks (a wasm tier or an unbound host group,
+   the generated index's own names). */
+.pg-std-needs {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 0.68rem;
+  color: var(--muted);
+  background: var(--ide-chrome);
+}
+
 /* The std group's filter: a slim, quiet input between the head and the
    list. */
 .pg-std-filter {

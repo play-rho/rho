@@ -45,6 +45,14 @@ export const PG_COPY: Copy = {
     "pg.std.filter": "Filter units…",
     "pg.std.filter.aria": "Filter the std units",
     "pg.std.open.title": "Open std/{unit} in the playground",
+    // The capability marking: the std picker badges every unit the browser
+    // playground cannot run with the capability it needs — a wasm tier the
+    // engine refuses, or a host group the page's run path cannot bind. The
+    // names come from the generated index (the capability page's own
+    // inference), the wording lives here so the language switch rewrites
+    // the badge like every other string.
+    "pg.std.needs": "needs {caps}",
+    "pg.std.needs.title": "std/{unit} needs {caps} to run here",
     // The editor's own actions (the hover toolbar and the right-click
     // context menu): the labels and the tooltips that name the chords at
     // the point of use — the page carries no separate help block.
@@ -227,6 +235,12 @@ export const PG_COPY: Copy = {
     "pg.std.filter": "筛选单元…",
     "pg.std.filter.aria": "筛选标准库单元",
     "pg.std.open.title": "在演练场中打开 std/{unit}",
+    // 与英文侧一致：能力标记——std 列表为浏览器演练场无法运行的单元加上
+    // 徽标，标明它缺少的能力（引擎拒绝的 wasm 层级，或运行路径无法绑定的
+    // 宿主组）。名字来自生成的索引（能力页的同一套推断），措辞放在这层，
+    // 语言切换时徽标与其他文案一起改写。
+    "pg.std.needs": "需要 {caps}",
+    "pg.std.needs.title": "std/{unit} 需要 {caps} 才能在此运行",
     // 与英文侧一致：编辑器自己的操作（悬停工具栏、右键菜单），标签和
     // 悬停提示在使用处标明快捷键——页面不再另设帮助块。
     "pg.format": "格式化",
