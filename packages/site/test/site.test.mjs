@@ -23,6 +23,8 @@ import { BENCH_COPY } from "../src/assets/bench-copy.ts";
 import { PG_COPY } from "../src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "../src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "../src/assets/guide-copy.ts";
+import { COOKBOOK_COPY } from "../src/assets/cookbook-copy.ts";
+import { FAQ_COPY } from "../src/assets/faq-copy.ts";
 import { EXAMPLES_COPY } from "../src/assets/examples-copy.ts";
 import { STD_COPY } from "../src/assets/std-copy.ts";
 import { STD_UNIT_COPY } from "../src/assets/std-unit-copy.ts";
@@ -77,6 +79,8 @@ const PAGES = [
   { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
   { path: "playground/index.html", layers: [SHARED_COPY, PG_COPY] },
   { path: "docs/guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
+  { path: "docs/cookbook/index.html", layers: [SHARED_COPY, COOKBOOK_COPY] },
+  { path: "docs/faq/index.html", layers: [SHARED_COPY, FAQ_COPY] },
   { path: "docs/spec/index.html", layers: [SHARED_COPY, SPEC_COPY] },
   { path: "docs/spec/style/index.html", layers: [SHARED_COPY, STYLE_COPY] },
   { path: "docs/interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
@@ -278,6 +282,8 @@ describe("built website", () => {
     const pagesWithCards = [
       "index.html",
       "docs/guide/index.html",
+      "docs/cookbook/index.html",
+      "docs/faq/index.html",
       "docs/spec/index.html",
       "std/index.html",
       "docs/examples/index.html",
@@ -314,6 +320,11 @@ describe("built website", () => {
       // links the playground, inline cards and project cards alike. Raise
       // when the guide teaches a new card.
       "docs/guide/index.html": 43,
+      // One linked card per recipe card: five inline programs, two example
+      // files. Raise when the cookbook teaches a new recipe.
+      "docs/cookbook/index.html": 7,
+      // One linked card per trap. Raise when the FAQ answers a new trap.
+      "docs/faq/index.html": 8,
       // The spec page's formatter card (rho fmt — before and after) links
       // too: its `data-open-after` marker opens the AFTER program, the
       // deterministic form the tool produces; the card shows both halves,
@@ -774,7 +785,7 @@ describe("built website", () => {
   it("renders every data-i18n key from the page's copy layers, in both languages", () => {
     // Parity and non-emptiness inside each layer, and no shadowing across
     // layers (a colliding key would silently replace its predecessor).
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, STYLE_COPY, CHANGELOG_COPY, API_COPY, BENCH_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, COOKBOOK_COPY, FAQ_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, STYLE_COPY, CHANGELOG_COPY, API_COPY, BENCH_COPY]) {
       assert.deepEqual(
         Object.keys(layer.zh).sort(),
         Object.keys(layer.en).sort(),
@@ -787,7 +798,7 @@ describe("built website", () => {
       }
     }
     const owners = new Map();
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, STYLE_COPY, CHANGELOG_COPY, API_COPY, BENCH_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, COOKBOOK_COPY, FAQ_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, STYLE_COPY, CHANGELOG_COPY, API_COPY, BENCH_COPY]) {
       for (const key of Object.keys(layer.en)) {
         assert.ok(!owners.has(key), `key '${key}' is declared by two layers`);
         owners.set(key, layer);
@@ -1310,6 +1321,8 @@ describe("built website", () => {
       ["playground/", "Playground"],
       ["docs/", "Docs"],
       ["docs/guide/", "Guide"],
+      ["docs/cookbook/", "Cookbook"],
+      ["docs/faq/", "FAQ"],
       ["docs/spec/", "Spec"],
       ["docs/spec/style/", "Style"],
       ["docs/interop/", "Interop"],
@@ -1485,15 +1498,15 @@ describe("built website", () => {
   });
 
   it("the pages share one navigation: the same groups, the same members, the same order", () => {
-    // NAV2, re-pinned once for the rewrite plan's five destinations: the nav
+    // NAV2, re-pinned once for the rewrite plan's destinations: the nav
     // is one chrome-level structure (topbar.tsx's NAV_ITEMS) — two
-    // disclosure groups (Docs: the hub section's five pages; Lib: the
+    // disclosure groups (Docs: the hub section's seven pages; Lib: the
     // reference's three) and three direct links (Playground, Changelog,
     // Repo), identical on every page. The pins below read the prerendered
     // markup, so a per-page divergence cannot come back. The playground is
     // a full-app page with no nav.
     const GROUPS = [
-      ["docs", ["nav.guide", "nav.spec", "nav.style", "nav.interop", "nav.examples"]],
+      ["docs", ["nav.guide", "nav.cookbook", "nav.faq", "nav.spec", "nav.style", "nav.interop", "nav.examples"]],
       ["lib", ["nav.std", "nav.api", "nav.bench"]],
     ];
     const LINKS = ["nav.playground", "nav.changelog", "nav.github"];
@@ -1501,6 +1514,8 @@ describe("built website", () => {
     const CURRENT = {
       "docs/": undefined, // the hub is a section root: no page mark
       "docs/guide/": "nav.guide",
+      "docs/cookbook/": "nav.cookbook",
+      "docs/faq/": "nav.faq",
       "docs/spec/": "nav.spec",
       "docs/spec/style/": "nav.style", // the style guide is the docs hub's own page now
       "docs/interop/": "nav.interop",
@@ -1528,6 +1543,8 @@ describe("built website", () => {
         [
           "nav.group.docs",
           "nav.guide",
+          "nav.cookbook",
+          "nav.faq",
           "nav.spec",
           "nav.style",
           "nav.interop",
@@ -1568,7 +1585,7 @@ describe("built website", () => {
     }
   });
 
-  it("the docs hub is a real destination: the section's five pages as cards, bilingual", () => {
+  it("the docs hub is a real destination: the section's seven pages as cards, bilingual", () => {
     // The docs hub is the section's root: /docs/ is a short landing with
     // one card per docs page (the std index's card grid), so it is never a
     // bare redirect target. The cards ride the shared nav
@@ -1578,8 +1595,8 @@ describe("built website", () => {
     const cards = [...hub.matchAll(/<a class="std-unit-card" href="([^"]+)">([\s\S]*?)<\/a>/g)];
     assert.deepEqual(
       cards.map(([, href]) => href),
-      ["guide/", "spec/", "spec/style/", "interop/", "examples/"],
-      "the hub's cards are the five docs pages in the section's reading order",
+      ["guide/", "cookbook/", "faq/", "spec/", "spec/style/", "interop/", "examples/"],
+      "the hub's cards are the seven docs pages in the section's reading order",
     );
     for (const [, href, card] of cards) {
       assert.ok(
@@ -1597,7 +1614,15 @@ describe("built website", () => {
     // The bilingual body parity: the hub copy layer's keys all render
     // (covered with every page by the copy tests) — here the pitch keys
     // pin the card grid's completeness against DOCS_COPY itself.
-    for (const key of ["docs.card.guide", "docs.card.spec", "docs.card.style", "docs.card.interop", "docs.card.examples"]) {
+    for (const key of [
+      "docs.card.guide",
+      "docs.card.cookbook",
+      "docs.card.faq",
+      "docs.card.spec",
+      "docs.card.style",
+      "docs.card.interop",
+      "docs.card.examples",
+    ]) {
       assert.ok(hub.includes(`data-i18n="${key}"`), `the hub does not render '${key}'`);
     }
   });
@@ -1609,8 +1634,24 @@ describe("built website", () => {
     // and the prev/next pager in the section's reading order. The spec
     // page keeps its hand-authored outline instead of a generated TOC.
     const ORDER = [
-      ["docs/guide/index.html", "docs/guide/", "../", "nav.guide", undefined, ["nav.spec", "../spec/"]],
-      ["docs/spec/index.html", "docs/spec/", "../", "nav.spec", ["nav.guide", "../guide/"], ["nav.style", "style/"]],
+      ["docs/guide/index.html", "docs/guide/", "../", "nav.guide", undefined, ["nav.cookbook", "../cookbook/"]],
+      [
+        "docs/cookbook/index.html",
+        "docs/cookbook/",
+        "../",
+        "nav.cookbook",
+        ["nav.guide", "../guide/"],
+        ["nav.faq", "../faq/"],
+      ],
+      [
+        "docs/faq/index.html",
+        "docs/faq/",
+        "../",
+        "nav.faq",
+        ["nav.cookbook", "../cookbook/"],
+        ["nav.spec", "../spec/"],
+      ],
+      ["docs/spec/index.html", "docs/spec/", "../", "nav.spec", ["nav.faq", "../faq/"], ["nav.style", "style/"]],
       [
         "docs/spec/style/index.html",
         "docs/spec/style/",
@@ -2603,9 +2644,11 @@ describe("built website", () => {
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
     // prerendered pages at build time, every documented std item included
-    // (measures 74.61). Raise when pages, sections or documented items grow.
+    // (measured 74.61 before the cookbook and the FAQ joined the docs
+    // section; their page entries and 14 recipe/trap sections now measure
+    // 82.37). Raise when pages, sections or documented items grow.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 76, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 86, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page — the design system's token
     // layer (the type and spacing scales, the semantic aliases, the light
     // palette as --lw-* primitives), the chrome (grouped nav, search
@@ -3696,7 +3739,7 @@ describe("website in a real browser", () => {
         "the drawer's groups must be collapsible rows with the current one open",
       );
       // Expanding the rest puts every link the wide nav carries in reach —
-      // the same ten links, five destinations plus their panels.
+      // the same links, seven destinations plus their panels.
       for (const id of ["lib"]) {
         await page.click(`.nav-group[data-nav-group='${id}'] > .nav-group-btn`);
         await page.waitFor(
@@ -3706,9 +3749,9 @@ describe("website in a real browser", () => {
       const links = await page.evaluate(
         "[...document.querySelectorAll('#site-nav a')].map((a) => [a.textContent.trim(), a.getBoundingClientRect().height > 0])",
       );
-      // The full nav: Docs' five-page panel, Lib's three, and the three
+      // The full nav: Docs' seven-page panel, Lib's three, and the three
       // direct links — one row each.
-      assert.equal(links.length, 11, "the drawer carries the full nav");
+      assert.equal(links.length, 13, "the drawer carries the full nav");
       assert.ok(
         links.every(([, visible]) => visible),
         `every nav link is a visible row: ${JSON.stringify(links)}`,
@@ -6959,7 +7002,7 @@ describe("website in a real browser", () => {
           await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
           assert.equal(
             await page.evaluate(
-              "document.activeElement === document.querySelector(\".nav-group[data-nav-group='docs'] .nav-panel a[data-i18n='nav.spec']\")",
+              "document.activeElement === document.querySelector(\".nav-group[data-nav-group='docs'] .nav-panel a[data-i18n='nav.cookbook']\")",
             ),
             true,
             "tab walks the panel's links in their order",

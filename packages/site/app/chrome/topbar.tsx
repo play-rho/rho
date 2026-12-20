@@ -38,6 +38,8 @@ export type PageId =
   | "playground"
   | "docs"
   | "docs-guide"
+  | "docs-cookbook"
+  | "docs-faq"
   | "docs-spec"
   | "docs-spec-style"
   | "docs-interop"
@@ -79,10 +81,10 @@ type NavItem = NavGroup | NavLink;
 /**
  * The site's one navigation, chrome-level, in the rewrite plan's five
  * destinations + repo form: Docs opens the hub section's dropdown (guide,
- * spec, style, interop, examples), Playground and Changelog are direct
- * links, Lib opens the reference dropdown (std, api, bench), Repo is the
- * external GitHub link. Members and order are identical on every page
- * (the site tests pin both).
+ * cookbook, faq, spec, style, interop, examples), Playground and Changelog
+ * are direct links, Lib opens the reference dropdown (std, api, bench),
+ * Repo is the external GitHub link. Members and order are identical on
+ * every page (the site tests pin both).
  */
 const NAV_ITEMS: NavItem[] = [
   {
@@ -91,6 +93,8 @@ const NAV_ITEMS: NavItem[] = [
     labelKey: "nav.group.docs",
     entries: [
       { key: "nav.guide", path: "docs/guide/" },
+      { key: "nav.cookbook", path: "docs/cookbook/" },
+      { key: "nav.faq", path: "docs/faq/" },
       { key: "nav.spec", path: "docs/spec/" },
       { key: "nav.style", path: "docs/spec/style/" },
       { key: "nav.interop", path: "docs/interop/" },
@@ -127,6 +131,8 @@ const CURRENT_KEY: Record<PageId, string | undefined> = {
   playground: undefined,
   docs: undefined,
   "docs-guide": "nav.guide",
+  "docs-cookbook": "nav.cookbook",
+  "docs-faq": "nav.faq",
   "docs-spec": "nav.spec",
   "docs-spec-style": "nav.style",
   "docs-interop": "nav.interop",

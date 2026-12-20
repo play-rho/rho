@@ -3,7 +3,7 @@ import { STD_UNIT_ROUTES } from "./data/generated/std-routes";
 
 /**
  * The site's route table, in the rewrite plan's IA: the landing, the
- * changelog, the Docs section (the hub plus its five pages under /docs/),
+ * changelog, the Docs section (the hub plus its seven pages under /docs/),
  * the /spec alias (the plan's URL map keeps /spec/ prerendered as an alias
  * of the canonical /docs/spec/, from the same source fragment), the std
  * reference (the index plus one generated route per unit, both entries
@@ -19,6 +19,8 @@ export default [
   route("changelog", "pages/changelog.tsx"),
   route("docs", "pages/docs.tsx"),
   route("docs/guide", "pages/guide.tsx"),
+  route("docs/cookbook", "pages/cookbook.tsx"),
+  route("docs/faq", "pages/faq.tsx"),
   route("docs/spec", "pages/spec.tsx"),
   route("docs/spec/style", "pages/spec-style.tsx"),
   route("docs/interop", "pages/interop.tsx"),

@@ -1,0 +1,434 @@
+<!--
+  the cookbook page: the <main> content only — the page chrome (doctype,
+  head, topbar, footer) is rendered by the React app in app/; the build
+  (prepare.mjs) reads this fragment, decorates its code cards and hands it
+  to the page route. The English text ships with data-i18n attributes so
+  the language switch can translate it, exactly as on the guide page.
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="cookbook.eyebrow">The cookbook</p>
+        <h1 data-i18n-html="cookbook.head">Recipes for <em>jobs that come up</em></h1>
+        <p class="lede" data-i18n-html="cookbook.lede">
+          Each recipe is one task, stated in a sentence, done in a program small enough to
+          read whole — and every card compiles and runs right here, its result pinned the way
+          the guide's cards are.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../guide/" data-i18n="nav.guide">Guide</a>
+          <a class="btn" href="../faq/" data-i18n="nav.faq">FAQ</a>
+          <a class="btn" href="../../std/" data-i18n="nav.std">Std</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:cookbook -->
+      </nav>
+      <div class="docs-body">
+      <section class="guide-stop" id="json">
+        <div>
+          <h2 data-i18n="cookbook.json.title">Parse JSON into a tree and walk it</h2>
+          <p data-i18n-html="cookbook.json.body">
+            <code>std/json</code> parses bytes into the <code>Json</code> enum —
+            <code>Null</code>, <code>Bool</code>, <code>Int</code>, <code>Float</code>,
+            <code>Str</code>, <code>Arr</code>, <code>Obj</code> — never a trap: a malformed
+            document answers a positioned error. A field reads through <code>get</code>
+            (an <code>Option</code>, because a key can be missing) or
+            <code>getOr</code> with the fallback spelled; the walk below sums every
+            <code>Int</code> with an explicit stack, so a deep document is bounded by memory,
+            not by the wasm stack. The canonical serialization round-trips:
+            <code>serialize(parse(text))</code> is a fixed point, and object members come back
+            sorted by key bytes.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-needs="std/json std/bytesio std/text" data-expect="28" data-name="json-walk.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">json-walk.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+import "std/json";
+
+// Sum every Int in the document, deepest first — the walk every schema
+// reader starts from. Arr and Obj are the two recursive shapes; the
+// explicit stack keeps the depth bounded by memory, not by the wasm stack.
+fn sumInts(v: json::Json) -> i64 {
+  let mut total = 0i64;
+  let mut stack: Array[json::Json] = Array.new();
+  stack.push(v);
+  while stack.len() > 0 {
+    let cur = stack[stack.len() - 1];
+    stack.pop();
+    match cur {
+      json::Json::Int(n) => {
+        total += n;
+      },
+      json::Json::Arr(xs) => {
+        for x in xs {
+          stack.push(x);
+        }
+      },
+      json::Json::Obj(members) => {
+        for m in members {
+          stack.push(m.val);
+        }
+      },
+      _ => {},
+    }
+  }
+  total
+}
+
+fn main() -> i32 {
+  // The document arrives as bytes — a file read, an HTTP body, a string.
+  let doc = "{\"sku\": \"axe-7\", \"lots\": [2, 7, 4], \"meta\": {\"weight\": 12}}";
+  let parsed = json::parse(doc.intoBytes());
+  let tree = match parsed {
+    Result::Ok(v) => v,
+    Result::Err(e) => {
+      eprintln("bad json: ${json::errMsg(e)} at ${json::errPos(e)}");
+      return 1;
+    },
+  };
+
+  // A named field reads through get -> Option; a missing key is not an error.
+  let sku = match tree.get("sku") {
+    Some(v) => json::asText(v).unwrapOr("?"),
+    None => "?",
+  };
+  let lots = tree.getOr("lots", json::Json::Null);
+  println("sku ${sku}, lots ${json::arrLen(lots)}, sum ${sumInts(tree)}");
+
+  // Canonical serialization: serialize(parse(text)) is a fixed point.
+  println(json::serializeText(tree));
+  sumInts(tree) as i32 + json::depth(tree)
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="csv">
+        <div>
+          <h2 data-i18n="cookbook.csv.title">Turn CSV rows into JSON</h2>
+          <p data-i18n-html="cookbook.csv.body">
+            <code>std/csv</code> parses a whole dialect (quotes, embedded newlines and
+            separators) into a <code>CsvPlan</code> — byte ranges into the source, no field
+            copies — and <code>writeJson</code> emits the document the csvjson tool prints:
+            the first record as <code>"header"</code>, every following record under
+            <code>"rows"</code>. The round trip closes with <code>std/json</code>: parse the
+            emitted document back and the row count is the CSV's records minus the header.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-needs="std/csv std/json std/bytesio std/hex std/text" data-expect="22" data-name="csv-json.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">csv-json.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+import "std/csv";
+import "std/json";
+
+// Three CSV records in, one csvjson document out: the plan indexes the
+// records in place (no field copies), writeJson spells the shape the
+// csvjson tool prints — the first record as "header", the rest as rows.
+fn main() -> i32 {
+  let doc = "sku,qty\naxe-7,2\nsaw,1\n".intoBytes();
+  let parsed = csv::parse(doc);
+  let plan = match parsed {
+    Result::Ok(p) => p,
+    Result::Err(e) => {
+      eprintln("bad csv: ${e.msg} at line ${e.line}");
+      return 1;
+    },
+  };
+
+  let records = csv::recordCount(plan);
+  let out = csv::writeJson(doc, plan);
+  print(string::from_bytes(out).unwrapOr(""));
+
+  // The CSV text and the JSON document agree as data: parse the JSON
+  // back and the row count matches the CSV records minus the header.
+  let text = string::from_bytes(out).unwrapOr("");
+  let back = json::parse(text.intoBytes()).unwrapOr(json::Json::Null);
+  let rows = back.getOr("rows", json::Json::Null);
+  if json::arrLen(rows) == records - 1 {
+    println("${records} records -> header + ${json::arrLen(rows)} rows");
+  }
+  json::arrLen(rows) * 10 + csv::fieldCount(plan, 0)
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="png">
+        <div>
+          <h2 data-i18n="cookbook.png.title">Build and transform a PNG from code</h2>
+          <p data-i18n-html="cookbook.png.body">
+            <code>std/image</code> writes and reads real PNGs: <code>encodePng</code> stores
+            a pixel buffer as a valid file's bytes (the stored-block encoder),
+            <code>decodePng</code> walks the chunks, verifies every CRC, undoes the zlib
+            stream and the five row filters, and answers RGB8 — or refuses with a positioned
+            error. The transforms are the analysis front end's classics: a bilinear resize and
+            a BT.601 gray conversion, then a CRC-32 over the result the way a test fixture
+            pins it. The pixel layout is one law everywhere:
+            <code>pixels[(y * width + x) * 3]</code> is the red byte.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-example="40-image-pipeline.rho" data-needs="std/hash std/image std/hex std/text std/bytesio std/inflate std/math std/simd" data-badge data-expect="128">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">40-image-pipeline.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="hash">
+        <div>
+          <h2 data-i18n="cookbook.hash.title">Hash a file's bytes and verify a checksum</h2>
+          <p data-i18n-html="cookbook.hash.body">
+            The check a build manifest, a test fixture or a download's checksum line makes:
+            digest the bytes, compare against the recorded value, refuse on any drift.
+            <code>std/hash</code> carries CRC-32 for the quick check and xxHash-64 when the
+            volume is large; both are plain functions over <code>Bytes</code>. The card holds
+            both digests against values recorded before the run, then shows the refusal arm —
+            one byte moved in the text, and the recorded checksum no longer matches.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-needs="std/hash std/hex std/text" data-expect="1" data-name="hash-verify.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">hash-verify.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+import "std/hash";
+
+// Hash a file's bytes and hold the digest against the recorded one —
+// the check a build manifest, a test fixture or a download's checksum
+// line makes. The bytes below stand in for the file read.
+fn main() -> i32 {
+  let contents = "the quick brown fox jumps over the lazy dog\n".intoBytes();
+
+  // Two digests over the same bytes: CRC-32 for the quick check, xxHash-64
+  // when the volume is large and the collision odds matter.
+  let crc = hash::crc32Bytes(contents);
+  let xx = hash::xxh64(contents);
+  let recordedCrc = 0x28c3debf;
+  let recordedXx = 0x4d32a62b7b695236i64;
+
+  // Verify: the digests must match exactly — a changed file fails the
+  // comparison, never silently passes.
+  let crcOk = crc == recordedCrc;
+  let xxOk = xx == recordedXx;
+  println("crc32 = ${hash::u32Hex(crc)} (recorded ${crcOk})");
+  println("xxh64 = ${hash::u64Hex(xx)} (recorded ${xxOk})");
+
+  // One byte moved in the file, one digest moves: the same check over
+  // the edited text refuses it.
+  let modified = "the trick brown fox jumps over the lazy dog\n".intoBytes();
+  let modifiedOk = hash::crc32Bytes(modified) == recordedCrc;
+  println("modified still matches: ${modifiedOk}");
+  if crcOk && xxOk && !modifiedOk {
+    1
+  } else {
+    0
+  }
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="frame">
+        <div>
+          <h2 data-i18n="cookbook.frame.title">Decode a varint frame off the wire</h2>
+          <p data-i18n-html="cookbook.frame.body">
+            <code>std/codec</code> is the wire-format kit: LEB128 varints, protobuf-shaped
+            tagged fields, COBS byte stuffing over a 0x00 delimiter, and CRC-32 checksum
+            framing where the checksum rides the raw payload. The sender frames with
+            <code>frameCrc32</code>; the receiver's <code>unframeCrc32</code> undoes the
+            stuffing and verifies the checksum <em>before</em> it answers, then the tagged
+            walk reads field by field — every failure a positioned error, nothing traps.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-needs="std/codec std/hex std/io std/bytesio std/hash std/text" data-expect="1" data-name="varint-frame.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">varint-frame.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+import "std/codec";
+import "std/hex";
+import "std/io";
+
+// A sensor frame on a noisy serial line: the payload is two varints (a
+// field key, then the value), COBS-stuffed with a CRC-32 trailer over the
+// raw bytes, riding the 0x00 delimiter. The sender frames; the receiver
+// unframes, checks the checksum, and reads the varints back.
+fn main() -> i32 {
+  // Encode: key 0x08 (field 1, wire type 0), then 1337 as LEB128.
+  let mut e = codec::encoder();
+  let keyed = e.varint(1, 1337);
+  let payload = match keyed {
+    Result::Ok(_) => e.intoBytes(),
+    Result::Err(err) => {
+      eprintln("encode failed: ${codec::errMsg(err)}");
+      return 1;
+    },
+  };
+  let frame = codec::frameCrc32(payload);
+  println("frame: ${hex::encode(frame, false)}");
+
+  // Decode: unframe undoes the stuffing and verifies the checksum before
+  // it answers; the payload then walks back through the Decoder, one
+  // tagged field at a time.
+  let back = match codec::unframeCrc32(frame) {
+    Result::Ok(p) => p,
+    Result::Err(err) => {
+      eprintln("frame refused: ${codec::errMsg(err)} at ${codec::errPos(err)}");
+      return 1;
+    },
+  };
+  let mut d = codec::decoder(io::overBytes(back));
+  let mut key = 0i64;
+  let mut value = 0i64;
+  let mut failed = false;
+  while !d.exhausted() {
+    match d.tag() {
+      Result::Ok(Some(t)) => {
+        if t.wire == 0 {
+          match d.uvarint() {
+            Result::Ok(v) => {
+              key = t.id as i64;
+              value = v;
+            },
+            Result::Err(err) => {
+              eprintln("varint refused: ${codec::errMsg(err)}");
+              failed = true;
+            },
+          }
+        } else {
+          let skipped = d.skipField(t.wire);
+          if skipped.isErr() {
+            failed = true;
+          }
+        }
+      },
+      Result::Ok(None) => {
+        failed = true;
+      },
+      Result::Err(err) => {
+        eprintln("tag refused: ${codec::errMsg(err)}");
+        failed = true;
+      },
+    }
+    if failed {
+      return 1;
+    }
+  }
+  println("field ${key} carries ${value}");
+  if key == 1 && value == 1337 {
+    1
+  } else {
+    0
+  }
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="words">
+        <div>
+          <h2 data-i18n="cookbook.words.title">Count word frequencies</h2>
+          <p data-i18n-html="cookbook.words.body">
+            The task <code>Map[string, i32]</code> exists for: split the corpus into words,
+            count each one, report. <code>std/text</code>'s <code>splitWhitespace</code>
+            tokenizes in one call, the map counts through the fallback a lookup spells, and
+            the ranking reads the map over the snapshot <code>for</code> takes at loop entry
+            — never the map's own iteration order, which is not a contract (the FAQ has the
+            order trap in full). The repository's word-frequency example takes the same count
+            further: a <code>Cmp</code> impl ranks by count for a printed podium.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-needs="std/text" data-expect="34" data-name="word-count.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">word-count.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+import "std/text";
+
+fn main() -> i32 {
+  let corpus = "the quick brown fox jumps over the lazy dog the end the fox";
+  let mut counts: Map[string, i32] = Map.new();
+
+  // std/text splits the corpus into words in one call — splitWhitespace
+  // treats runs of non-space as the tokens; the map counts through the
+  // fallback a lookup spells.
+  for word in text::splitWhitespace(corpus) {
+    counts.set(word, counts.getOr(word, 0) + 1);
+  }
+
+  // The ranking never prints the map's own order (that is not a
+  // contract — the FAQ has the trap in full): the max walk answers the
+  // word, and its count rides out of the same snapshot.
+  let mut top = "";
+  let mut topCount = 0;
+  for (word, count) in counts {
+    if count > topCount {
+      top = word;
+      topCount = count;
+    }
+  }
+  println("distinct words ${counts.len()}, top \"${top}\" x ${topCount}");
+  top.len() * 10 + topCount
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-example="25-word-frequency.rho" data-needs="std/iter" data-badge data-expect="1">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">25-word-frequency.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+      </div>
+    </div>
+  </main>
