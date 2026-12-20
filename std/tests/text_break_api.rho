@@ -2,7 +2,7 @@
 // breakPoints per script and per no-break guard, lineBreaks' greedy
 // first-fit with caller-supplied measurers, the termination/overflow
 // laws, empty and whitespace-only inputs, trailing-space trimming, and
-// determinism. One line per case; tools/std.test.mjs recomputes every
+// determinism. One line per case; tools/std-tests-text.test.mjs recomputes every
 // answer in JS from the documented rule set.
 import "../text.rho";
 
@@ -30,7 +30,7 @@ fn showPts(a: Array[i32]) -> string {
 }
 
 // "1"/"0" spelling of a bool, so the predicate table prints one compact
-// digit per case; tools/std.test.mjs pins the digits.
+// digit per case; tools/std-tests-text.test.mjs pins the digits.
 fn flag01(v: bool) -> string {
   if v {
     "1"

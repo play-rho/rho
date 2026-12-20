@@ -17,8 +17,7 @@ import "../hex.rho";
 fn bytesOf(s: string) -> Bytes {
   let mut out: Bytes = Bytes.new();
   let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     let c = cs[i] as i32;
     if c < 0x80 {
       out.push(c);
@@ -39,7 +38,6 @@ fn bytesOf(s: string) -> Bytes {
         }
       }
     }
-    i += 1;
   }
   out
 }

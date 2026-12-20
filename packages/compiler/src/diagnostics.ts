@@ -40,17 +40,21 @@
  *   float-equality and reference-cycle lints, rows in this table like any
  *   other code — `W0207` returns to the checker's voice for the
  *   struct-reference-cycle lint, whose struct field-type graph the
-  *   compiler sees whole. `W0208`-`W0210` are the lint command's voice
-  *   (`rho lint`): the documentation-coverage lints (W0208 missing pub-item
-  *   paragraphs, W0209 a std unit's missing module example) and the
-  *   manual-index-loop style lint (W0210). `W0211` stays in the driver's
-  *   voice for the module-shadowing lint (the file's imports and bindings
-  *   are what the driver sees whole). Lint families take the next
-  *   unallocated number in the warning block under the same rules. `W0212`
+ *   compiler sees whole. `W0208`-`W0210` are the lint command's voice
+ *   (`rho lint`): the documentation-coverage lints (W0208 missing pub-item
+ *   paragraphs, W0209 a std unit's missing module example) and the
+ *   manual-index-loop style lint (W0210). `W0211` stays in the driver's
+ *   voice for the module-shadowing lint (the file's imports and bindings
+ *   are what the driver sees whole). Lint families take the next
+ *   unallocated number in the warning block under the same rules. `W0212`
  *   returns to the checker's voice for the redundant-widening-cast lint —
  *   the checker is what proves a written cast redundant (the consumption
  *   where its removal is absorbed is the checker's own decision), and the
  *   lint rides `rho lint` and the language server, never a plain compile.
+ *   `W0213` is the manual-unwrap-or style lint, the same hybrid voice:
+ *   the checker resolves the match over the builtin Option/Result and
+ *   records the exact two-arm shape, and the lint command's pass renders
+ *   the diagnostic and the mechanical rewrite.
  *
  * Rule for extension: a new rule takes a new family code (the next free
  * number of its phase's block); a code is never reused; a message joins an
@@ -906,6 +910,25 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       lint: true,
     },
   },
+  {
+    code: "W0213",
+    name: "manual-unwrap-or",
+    phase: "style lint",
+    family: "manual unwrap-or matches",
+    summary:
+      "a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v, Err(_) => d`) spelling the builtin `unwrapOr` method by hand",
+    cause:
+      "the checker resolved the match over the builtin Option or Result with exactly two unguarded arms — the carrying variant (`Some`/`Ok`, qualified or bare) binding its payload and answering that binding bare, the absent variant (`None`, or `Err` with a `_` payload) answering a plain-value fallback (a literal, a name read, a field read, a tuple or array of those). The method form spells the same law in one call, and the type truth is the checker's own: a user enum with `Some`-spelled variants never records, because there `unwrapOr` does not exist. A computed fallback never reports: the method evaluates its argument on every call while the match evaluates it only on the absent arm, so a call, an index, arithmetic or an early-returning block would change behavior. Guards, third arms, and an `Err(e)` payload the fallback names are not the shape and stay silent. The lint rides `rho lint` and the language server, never a plain compile",
+    fix:
+      "write `o.unwrapOr(d)` — the method answers the payload on the carrying variant and the fallback otherwise; `rho lint --fix` rewrites the match when the fallback is a plain value (the receiver is grouped when its own top level binds looser than the method call, and a fix whose deleted region carries a comment is reported without one). A shape the fix cannot rewrite honestly is recorded as a deliberate keep in a `lint-keeps.toml` beside the linted tree — `rho lint` honors the file, refuses stale entries, and every keep is named there",
+    example:
+      "'match o { Some(x) => x, None => d }' spells the builtin 'unwrapOr' by hand (write 'o.unwrapOr(d)' instead; 'rho lint --fix' rewrites it)",
+    repro: {
+      source:
+        "fn take(v: i32) -> Option[i32] {\n  if v > 0 { Option.Some(v) } else { Option.None }\n}\n\nfn main() -> i32 {\n  let v = match take(3) {\n    Option.Some(x) => x,\n    Option.None => 0,\n  };\n  v\n}",
+      lint: true,
+    },
+  },
 ];
 
 /**
@@ -981,8 +1004,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "W02",
     phase: "type checker, language server, lint command",
     purpose:
-      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0208-W0210 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0211 the driver's module-shadowing lint, and W0212 the checker's redundant-widening-cast lint; append-only, so the next lint family takes the table's next code",
-    next: "W0213",
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0208-W0210 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0211 the driver's module-shadowing lint, and W0212 the checker's redundant-widening-cast lint, W0213 the manual-unwrap-or style lint; append-only, so the next lint family takes the table's next code",
+    next: "W0214",
   },
 ];
 

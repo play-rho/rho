@@ -1,0 +1,1122 @@
+// The type checker, builtin calls: constructor sugar, builtin statics and the builtin function table — Checker members moved verbatim from checker.ts.
+
+import { CallExpr, ClosureExpr, Expr, IdentExpr, InterpStringExpr } from "../ast.js";
+import { Span } from "../span.js";
+import {
+  RhoType,
+  isFormattable,
+  isHeap,
+  typeName,
+  typeName as displayTypeNameOf,
+  typesEqual,
+} from "../types.js";
+import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
+import type { CheckerCtor } from "./core.js";
+import { staticStringLiteral } from "./diverges.js";
+import { STD_ONLY_PRIMITIVES } from "./naming-lints.js";
+import { BuiltinCallInfo } from "./records.js";
+
+export function WithBuiltinCalls<TBase extends CheckerCtor>(Base: TBase) {
+return class extends Base {
+  /**
+   * The sharing law behind `Array.new(count, fill)` and the `[v; N]` repeat
+   * literal: `fill` evaluates ONCE and every slot holds THAT value, so its
+   * type must be value-semantic or immutable. Scalars, `byte`, `char`,
+   * `bool`, `string`, tuples and enums pass (a string, an enum object or a
+   * tuple is shared, and none exposes a way to mutate it in place — tuple
+   * fields are immutable, "bind a new tuple instead"). Mutable reference
+   * types — struct, `Array`, `Map`, `Set`, `Bytes`, `dyn` — are refused with
+   * the tabulate spelling named as the fix: every slot would alias one
+   * object. A fn value never reaches this law: a fn-typed second argument IS
+   * the tabulate overload (called per index), so there is no fn fill to
+   * refuse.
+   */
+  refuseMutableFillValue(t: RhoType, span: Span): boolean {
+    const mutableRef =
+      (t.kind === "struct" && t.def.value !== true && t.def.isTuple !== true) ||
+      t.kind === "array" ||
+      t.kind === "map" ||
+      t.kind === "set" ||
+      t.kind === "bytes" ||
+      t.kind === "dyn";
+    if (!mutableRef) return true;
+    this.error(
+      `'${typeName(t)}' is a mutable reference type: every slot would alias one object; build the elements with Array.new(n, fn(i) => …)`,
+      span,
+      "E0214",
+    );
+    return false;
+  }
+
+  /**
+   * The element laws a derived element type must pass before an array of it
+   * can exist — the ordinary collection-element family (V128's heap-value
+   * refusal, then the value-struct E0214 carrier). Returns the element type
+   * unchanged when legal, the error type when refused (the diagnostic is
+   * already on the tape).
+   */
+  checkArrayElemLaws(elem: RhoType, span: Span): RhoType {
+    if (!this.refuseHeapValue(elem, span, `array of '${typeName(elem)}' elements`)) {
+      return { kind: "error" };
+    }
+    if (!this.refuseGroupArrayElem(elem, span, `array of '${typeName(elem)}' elements`)) {
+      return { kind: "error" };
+    }
+    return elem;
+  }
+
+  /**
+   * The two-argument constructor forms `Array.new(count, fill)` and
+   * `Array.new(count, fn(i) => …)`. `count` unifies with i32 in both. The
+   * second argument's shape picks the overload: a closure expression (either
+   * spelling) or any fn-typed value is the TABULATE overload — the function
+   * is called once per index `0..count`, so each slot is a fresh value and
+   * the element type is the function's return; anything else is the FILL
+   * overload — the value evaluates once and every slot holds it, so the
+   * value's type must pass `refuseMutableFillValue` and the ordinary
+   * collection-element laws. With an expected element type (the context's
+   * `Array[T]`) the fill checks against it; without one the fill's own type
+   * decides (the same inference the array literal's first element carries).
+   * The answer names the overload so the lowerer emits the matching shape.
+   */
+  checkArrayNewFilled(
+    expr: CallExpr,
+    countArg: Expr,
+    fillArg: Expr,
+    elemExpected: RhoType | undefined,
+  ): { elem: RhoType; tabulate: boolean } | undefined {
+    const countType = this.checkExpr(countArg, this.ctx.i32);
+    this.unify(countType, this.ctx.i32, countArg.span, "Array.new count", countArg);
+    // A closure argument is the tabulate spelling by shape; a fn-typed value
+    // (a local holding a closure or a first-class fn) tabulates the same way,
+    // so both overloads share the "call it per index" reading and no fill of
+    // function values exists to alias.
+    if (fillArg.kind === "ClosureExpr") {
+      const expected =
+        fillArg.light !== undefined
+          ? this.lightClosureFnExpected(fillArg, [this.ctx.i32])
+          : undefined;
+      const ft = this.checkExpr(fillArg, expected);
+      if (ft.kind === "error") return undefined;
+      if (ft.kind !== "fn") {
+        this.error(
+          `Array.new's closure form takes a one-parameter function '(i32) -> T', found '${typeName(ft)}'`,
+          fillArg.span,
+          "E0205",
+        );
+        return undefined;
+      }
+      if (ft.params.length !== 1) {
+        this.error(
+          `Array.new's tabulate form takes a one-parameter function '(i32) -> T', found ${ft.params.length} parameter(s)`,
+          fillArg.span,
+          "E0205",
+        );
+        return undefined;
+      }
+      this.unify(ft.params[0]!, this.ctx.i32, fillArg.span, "Array.new closure index");
+      if (ft.ret.kind === "error") return undefined;
+      const elem = this.checkArrayElemLaws(ft.ret, fillArg.span);
+      if (elem.kind === "error") return undefined;
+      this.builtinCalls.set(expr, { kind: "array_new_tabulate", isMethod: false, typeArgs: [elem] });
+      return { elem, tabulate: true };
+    }
+    const fillType = this.checkExpr(fillArg, elemExpected);
+    if (fillType.kind === "error") return undefined;
+    if (fillType.kind === "fn") {
+      // A fn-typed non-closure (a local, a parameter) tabulates like the
+      // closure spelling: the expected element, when written, pins the
+      // return; otherwise the fn's own return decides.
+      if (fillType.params.length !== 1) {
+        this.error(
+          `Array.new's tabulate form takes a one-parameter function '(i32) -> T', found ${fillType.params.length} parameter(s)`,
+          fillArg.span,
+          "E0205",
+        );
+        return undefined;
+      }
+      this.unify(fillType.params[0]!, this.ctx.i32, fillArg.span, "Array.new closure index");
+      if (elemExpected !== undefined) {
+        this.unify(fillType.ret, elemExpected, fillArg.span, "Array.new tabulate element");
+      }
+      if (fillType.ret.kind === "error") return undefined;
+      const elem = this.checkArrayElemLaws(fillType.ret, fillArg.span);
+      if (elem.kind === "error") return undefined;
+      this.builtinCalls.set(expr, { kind: "array_new_tabulate", isMethod: false, typeArgs: [elem] });
+      return { elem, tabulate: true };
+    }
+    const elem = elemExpected ?? fillType;
+    if (elemExpected !== undefined) {
+      this.unify(fillType, elemExpected, fillArg.span, "Array.new fill");
+    }
+    const lawful = this.checkArrayElemLaws(elem, fillArg.span);
+    if (lawful.kind === "error") return undefined;
+    if (!this.refuseMutableFillValue(fillType, fillArg.span)) return undefined;
+    this.builtinCalls.set(expr, { kind: "array_new_fill", isMethod: false, typeArgs: [lawful] });
+    return { elem: lawful, tabulate: false };
+  }
+
+  /**
+   * The `Type.new()` constructor sugar on the builtin collection type names
+   * and the weak-reference constructor `Weak.new(v)`. Returns the checked
+   * type and registers the lowering exactly as the bare builtin spelling
+   * does, or undefined when the receiver is not a builtin type name (the
+   * ordinary method-call path reports it).
+   */
+  tryCheckConstructorSugar(
+    expr: CallExpr,
+    typeName: string,
+    expected: RhoType | undefined,
+  ): RhoType | undefined {
+    // Explicit type arguments pin the instantiation: `Map.new[K, V]()` names
+    // its key and value types at the site, so the expected type no longer
+    // arbitrates and the i32 defaults never apply. The list resolves through
+    // the ordinary type resolver (a synthesized `Map[K, V]` type expression),
+    // so every placement law and voice it carries — heap-value slots,
+    // hashable keys, value-struct elements — applies unchanged. `Bytes` and
+    // `Weak` take no type arguments (Bytes is not generic; Weak's T follows
+    // the argument's type); any other receiver is no sugar at all and falls
+    // through to the method path.
+    if (expr.typeArgs !== undefined) {
+      const argsSpan = this.typeArgsSpan(expr);
+      if (typeName === "Bytes" || typeName === "Weak") {
+        this.error(`type '${typeName}' takes no type arguments`, argsSpan, "E0220");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+      if (typeName !== "Array" && typeName !== "Map" && typeName !== "Set") {
+        return undefined;
+      }
+      const pinned = this.resolveTypeExpr({
+        kind: "NamedType",
+        name: typeName,
+        typeArgs: expr.typeArgs,
+        span: argsSpan,
+      });
+      if (pinned.kind === "error") {
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return pinned;
+      }
+      // Array's two-argument forms ride the explicit-type-args spelling too:
+      // `Array.new[T](count, fill)` / `Array.new[T](count, fn(i) => …)` — the
+      // pinned element replaces the inference the annotation would carry.
+      // Map and Set keep the 0-or-1 capacity-hint surface.
+      if (pinned.kind === "array" && expr.args.length === 2) {
+        const filled = this.checkArrayNewFilled(expr, expr.args[0]!, expr.args[1]!, pinned.elem);
+        if (filled === undefined) return { kind: "error" };
+        this.unify(filled.elem, pinned.elem, expr.span, `${typeName}.new element`);
+        return pinned;
+      }
+      if (expr.args.length > 1) {
+        this.error(`${typeName}.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0205");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+      const capArg = expr.args.length === 1 ? expr.args[0]! : undefined;
+      if (capArg !== undefined) {
+        const nt = this.checkExpr(capArg, this.ctx.i32);
+        this.unify(nt, this.ctx.i32, capArg.span, `${typeName}.new capacity`);
+      }
+      switch (pinned.kind) {
+        case "array": {
+          if (capArg !== undefined) {
+            this.builtinCalls.set(expr, { kind: "array_new_cap", isMethod: false, typeArgs: [pinned.elem] });
+          } else {
+            this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [pinned.elem] });
+          }
+          return pinned;
+        }
+        case "map": {
+          if (capArg !== undefined) {
+            this.builtinCalls.set(expr, {
+              kind: "map_new_cap",
+              isMethod: false,
+              typeArgs: [pinned.key, pinned.val],
+            });
+          } else {
+            this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [pinned.key, pinned.val] });
+          }
+          return pinned;
+        }
+        case "set": {
+          if (capArg !== undefined) {
+            this.builtinCalls.set(expr, { kind: "set_new_cap", isMethod: false, typeArgs: [pinned.elem] });
+          } else {
+            this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [pinned.elem] });
+          }
+          return pinned;
+        }
+        default:
+          // The resolver guarantees Array/Map/Set resolve to their own kinds;
+          // anything else is an internal inconsistency and poisons the site.
+          return { kind: "error" };
+      }
+    }
+    switch (typeName) {
+      case "Array": {
+        // The zero-arg form is the bare array_new(); the one-arg form is the
+        // preallocating constructor — a fresh, EMPTY array (rho has no default
+        // value for a generic T to fill it with) whose buffer is sized for `n`
+        // appends before the next growth, exactly the `Bytes.new(n)` law. The
+        // runtime clamps small and negative counts to the same 4-slot starter
+        // buffer the plain form allocates (a capacity HINT clamps; the
+        // two-argument forms below take a LENGTH, which traps on a negative).
+        if (expr.args.length === 0) {
+          const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
+          this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
+          return { kind: "array", elem };
+        }
+        if (expr.args.length === 1) {
+          const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
+          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Array.new capacity", expr.args[0]!);
+          this.builtinCalls.set(expr, { kind: "array_new_cap", isMethod: false, typeArgs: [elem] });
+          return { kind: "array", elem };
+        }
+        if (expr.args.length === 2) {
+          // The fill / tabulate overloads: `Array.new(count, fill)` paints
+          // every slot with one value evaluated once; `Array.new(count,
+          // fn(i) => …)` calls the closure per index so each slot is fresh.
+          const elem = expected !== undefined && expected.kind === "array" ? expected.elem : undefined;
+          const filled = this.checkArrayNewFilled(expr, expr.args[0]!, expr.args[1]!, elem);
+          if (filled === undefined) return { kind: "error" };
+          return { kind: "array", elem: filled.elem };
+        }
+        this.error(`Array.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0205");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+      case "Map": {
+        // The zero-arg form is the bare map_new(); the one-arg form passes a
+        // capacity HINT: the hash table pre-sizes to at least `n` slots
+        // before its first growth, so building a known-size map skips the
+        // doubling chain. Behavior with fewer or more entries is exactly
+        // the plain form's (the growth law is untouched), and the hint itself
+        // is not observable from rho code.
+        if (expr.args.length === 0) {
+          const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
+          const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
+          this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
+          return { kind: "map", key, val };
+        }
+        if (expr.args.length === 1) {
+          const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
+          const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
+          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Map.new capacity", expr.args[0]!);
+          this.builtinCalls.set(expr, { kind: "map_new_cap", isMethod: false, typeArgs: [key, val] });
+          return { kind: "map", key, val };
+        }
+        this.error(`Map.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+      case "Set": {
+        // The zero-arg form is the bare set_new(); the one-arg form carries
+        // the same capacity hint as `Map.new(n)` — the table pre-sizes, the
+        // growth and dedup laws stay the plain form's own.
+        if (expr.args.length === 0) {
+          const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
+          this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
+          return { kind: "set", elem };
+        }
+        if (expr.args.length === 1) {
+          const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
+          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Set.new capacity", expr.args[0]!);
+          this.builtinCalls.set(expr, { kind: "set_new_cap", isMethod: false, typeArgs: [elem] });
+          return { kind: "set", elem };
+        }
+        this.error(`Set.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+      case "Weak": {
+        // The user surface of the weak_new primitive: `Weak.new(v)` takes the
+        // one heap value and answers the non-owning Weak[T] observer. The
+        // element type is the argument's own — there is nothing to infer from
+        // an expected type that a wrong argument could not say better. The
+        // same heap law the bare primitive carried: a weak reference points
+        // at a heap object, so a scalar argument refuses (E0205).
+        if (expr.args.length !== 1) {
+          this.error(`Weak.new expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        const argType = this.checkExpr(expr.args[0]!, undefined);
+        if (argType.kind === "error") return argType;
+        if (!isHeap(argType)) {
+          this.error(
+            `Weak.new requires a heap-allocated value, found '${displayTypeNameOf(argType)}'`,
+            expr.args[0]!.span,
+            "E0205",
+          );
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "weak_new", isMethod: false, typeArgs: [argType] });
+        return { kind: "weak", inner: argType };
+      }
+      case "Bytes": {
+        // The zero-arg form is the bare bytes_new(); the one-arg form
+        // preallocates capacity for `n` appends before the next growth (the
+        // runtime clamps small and negative values to the same 8-byte
+        // starter buffer the plain form allocates). The two-argument form is
+        // the fill constructor: a length-`count` buffer whose every byte is
+        // `fill` — a LENGTH, not the one-arg form's capacity hint, so a
+        // negative count traps instead of clamping (the same law
+        // `Array.new(count, fill)` carries).
+        if (expr.args.length === 0) {
+          this.builtinCalls.set(expr, { kind: "bytes_new", isMethod: false });
+          return this.ctx.bytes;
+        }
+        if (expr.args.length === 1) {
+          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Bytes.new capacity", expr.args[0]!);
+          this.builtinCalls.set(expr, { kind: "bytes_new_cap", isMethod: false });
+          return this.ctx.bytes;
+        }
+        if (expr.args.length === 2) {
+          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Bytes.new count", expr.args[0]!);
+          const ft = this.checkExpr(expr.args[1]!, this.ctx.byte);
+          this.unify(ft, this.ctx.byte, expr.args[1]!.span, "Bytes.new fill");
+          this.builtinCalls.set(expr, { kind: "bytes_new_fill", isMethod: false });
+          return this.ctx.bytes;
+        }
+        this.error(`Bytes.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0205");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  /**
+   * The static builtins a primitive type name carries: the float
+   * bit-reinterpretation constructors (`f64.fromBits(b)`, `f32.fromBits(b)`
+   * — the user surface of the f64_from_bits/f32_from_bits primitives) and
+   * the string namespace's conversions (`string.fromBytes(b)`,
+   * `string.fromBytesLossy(b)`, `string.intoBytes(s)`). Each routes to the
+   * same builtin dispatch the qualified snake spelling used, under the
+   * camelCase path as the shadow key. Called from the method-call path
+   * before the receiver is checked (a type name names no local) and from
+   * the two-segment path-call route; `undefined` here means "not a builtin
+   * static" and the ordinary voices answer.
+   */
+  tryCheckBuiltinStatic(
+    expr: CallExpr,
+    head: string,
+    member: string,
+    expected: RhoType | undefined,
+  ): RhoType | undefined {
+    if (head === "f64" && member === "fromBits") {
+      return this.tryCheckBuiltinFn(expr, "f64_from_bits", expected, "f64.fromBits");
+    }
+    if (head === "f32" && member === "fromBits") {
+      return this.tryCheckBuiltinFn(expr, "f32_from_bits", expected, "f32.fromBits");
+    }
+    if (head === "string") {
+      if (member === "fromBytes") {
+        return this.tryCheckBuiltinFn(expr, "str_from_bytes", expected, "string.fromBytes");
+      }
+      if (member === "fromBytesLossy") {
+        return this.tryCheckBuiltinFn(expr, "str_from_bytes_lossy", expected, "string.fromBytesLossy");
+      }
+      if (member === "intoBytes") {
+        return this.tryCheckBuiltinFn(expr, "str_into_bytes", expected, "string.intoBytes");
+      }
+      // The snake spellings of the two decode primitives route through the
+      // same dispatch, so the std-only law answers them exactly as it answers
+      // the bare names: refused outside std with the camelCase spelling in
+      // the message, resolved inside std where the runtime's own vocabulary
+      // stays legal.
+      if (member === "from_bytes") {
+        return this.tryCheckBuiltinFn(expr, "str_from_bytes", expected, "string.from_bytes");
+      }
+      if (member === "from_bytes_lossy") {
+        return this.tryCheckBuiltinFn(expr, "str_from_bytes_lossy", expected, "string.from_bytes_lossy");
+      }
+    }
+    return undefined;
+  }
+
+  tryCheckBuiltinFn(
+    expr: CallExpr,
+    name: string,
+    expected: RhoType | undefined,
+    shadowKey: string = name,
+  ): RhoType | undefined {
+    // A declaration in the file being checked with the same name takes
+    // precedence: the builtin answers only where no user function shadows
+    // it (the opt-out `f64_from_bits` pioneered, now the switch's front
+    // door). Generic templates live in `genericFns` rather than `functions`
+    // (they are never `pub`, so the table holds current-module names only)
+    // and shadow the builtin the same way. Imported files register their
+    // functions under `mod.name` keys, so a bare call consults only its
+    // own module's declarations — a module that never declares the name
+    // still reaches the builtin — and trait methods or parameters named
+    // alike live in other tables, so they never break builtin dispatch.
+    // The qualified `string.from_bytes` spelling checks its full path
+    // instead: the caller passes it as `shadowKey`.
+    if (this.functions.has(shadowKey) || this.genericFns.has(shadowKey)) return undefined;
+    // The std-only law: the snake_case runtime primitives resolve only inside
+    // the files the project loader resolved under the `std` dependency.
+    // Everywhere else the name is undefined (E0205) with the camelCase
+    // surface named — every primitive has a user-surface twin (the
+    // constructor sugar, a method or static spelling, or the qualified
+    // namespace form), so the refusal is also the migration pointer. The
+    // gate keys on the spelling the site wrote: the bare names (shadowKey
+    // === name) and the snake spellings of the two string decoders refuse,
+    // while the camelCase statics (`f64.fromBits`, `string.fromBytes`, …)
+    // reach this dispatch AS the twins and never gate. A user declaration
+    // shadowing the name answered above and keeps the spelling.
+    const primitiveTwin = STD_ONLY_PRIMITIVES.get(name);
+    const writtenSnake =
+      shadowKey === name || shadowKey === "string.from_bytes" || shadowKey === "string.from_bytes_lossy";
+    if (primitiveTwin !== undefined && writtenSnake && !this.isStdSite(expr.span)) {
+      this.error(
+        `unknown function '${shadowKey}' — the runtime primitives resolve only inside std; write '${primitiveTwin}'`,
+        expr.callee.span,
+        "E0205",
+      );
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return { kind: "error" };
+    }
+    // A builtin function is never generic: an explicit type-argument list on
+    // it (`parse[i32]("…")`) refuses instead of being silently ignored, and
+    // an undefined name that reaches here keeps its own voice below.
+    if (expr.typeArgs !== undefined) {
+      this.error(
+        `'${name}' is not generic and takes no explicit type arguments; write the call as '${name}(...)'`,
+        this.typeArgsSpan(expr),
+        "E0220",
+      );
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return { kind: "error" };
+    }
+    switch (name) {
+      case "weak_new": {
+        if (expr.args.length !== 1) {
+          this.error(`weak_new expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const argType = this.checkExpr(expr.args[0]!, undefined);
+        if (argType.kind === "error") return argType;
+        if (!isHeap(argType)) {
+          this.error(`weak_new requires a heap-allocated value, found '${typeName(argType)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "weak_new", isMethod: false, typeArgs: [argType] });
+        return { kind: "weak", inner: argType };
+      }
+      case "weak_upgrade": {
+        if (expr.args.length !== 1) {
+          this.error(`weak_upgrade expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const argType = this.checkExpr(expr.args[0]!, undefined);
+        if (argType.kind === "error") return argType;
+        if (argType.kind !== "weak") {
+          this.error(`weak_upgrade requires a weak[T] value, found '${typeName(argType)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const optType = this.ctx.getOrCreateOption(argType.inner);
+        this.builtinCalls.set(expr, {
+          kind: "weak_upgrade",
+          isMethod: false,
+          typeArgs: [argType.inner],
+          optionType: optType,
+        });
+        return optType;
+      }
+      case "array_new": {
+        if (expr.args.length !== 0) {
+          this.error(`array_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
+        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
+        this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
+        return { kind: "array", elem };
+      }
+      case "array_push": {
+        if (expr.args.length !== 2) {
+          this.error(`array_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, undefined);
+        if (at.kind !== "array") {
+          this.error(`array_push expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const vt = this.checkExpr(expr.args[1]!, at.elem);
+        this.unify(vt, at.elem, expr.args[1]!.span, "array_push value");
+        this.builtinCalls.set(expr, { kind: "array_push", isMethod: false, typeArgs: [at.elem] });
+        return this.ctx.unit;
+      }
+      case "array_pop": {
+        if (expr.args.length !== 1) {
+          this.error(`array_pop expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, undefined);
+        if (at.kind !== "array") {
+          this.error(`array_pop expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "array_pop", isMethod: false, typeArgs: [at.elem] });
+        return at.elem;
+      }
+      case "array_get": {
+        if (expr.args.length !== 2) {
+          this.error(`array_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, undefined);
+        if (at.kind !== "array") {
+          this.error(`array_get expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "array_get index", expr.args[1]!);
+        this.builtinCalls.set(expr, { kind: "array_get", isMethod: false, typeArgs: [at.elem] });
+        return at.elem;
+      }
+      case "array_set": {
+        if (expr.args.length !== 3) {
+          this.error(`array_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, undefined);
+        if (at.kind !== "array") {
+          this.error(`array_set expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "array_set index", expr.args[1]!);
+        const vt = this.checkExpr(expr.args[2]!, at.elem);
+        this.unify(vt, at.elem, expr.args[2]!.span, "array_set value");
+        this.builtinCalls.set(expr, { kind: "array_set", isMethod: false, typeArgs: [at.elem] });
+        return this.ctx.unit;
+      }
+      case "array_len": {
+        if (expr.args.length !== 1) {
+          this.error(`array_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, undefined);
+        if (at.kind !== "array") {
+          this.error(`array_len expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "array_len", isMethod: false, typeArgs: [at.elem] });
+        return this.ctx.i32;
+      }
+      case "bytes_new": {
+        if (expr.args.length !== 0) {
+          this.error(`bytes_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
+        this.builtinCalls.set(expr, { kind: "bytes_new", isMethod: false });
+        return this.ctx.bytes;
+      }
+      case "bytes_push": {
+        if (expr.args.length !== 2) {
+          this.error(`bytes_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_push receiver");
+        const vt = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+          this.unify(vt, this.ctx.i32, expr.args[1]!.span, "bytes_push value", expr.args[1]!);
+        }
+        this.builtinCalls.set(expr, { kind: "bytes_push", isMethod: false });
+        return this.ctx.unit;
+      }
+      case "bytes_get": {
+        if (expr.args.length !== 2) {
+          this.error(`bytes_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_get receiver");
+        const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "bytes_get index", expr.args[1]!);
+        this.builtinCalls.set(expr, { kind: "bytes_get", isMethod: false });
+        // The primitive answers `byte` like the method surface (element law).
+        return this.ctx.byte;
+      }
+      case "bytes_set": {
+        if (expr.args.length !== 3) {
+          this.error(`bytes_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_set receiver");
+        const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "bytes_set index", expr.args[1]!);
+        // push's value law: i32 stores its low eight bits, byte rides masked.
+        const vt = this.checkExpr(expr.args[2]!, this.ctx.i32);
+        if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+          this.unify(vt, this.ctx.i32, expr.args[2]!.span, "bytes_set value", expr.args[2]!);
+        }
+        this.builtinCalls.set(expr, { kind: "bytes_set", isMethod: false });
+        return this.ctx.unit;
+      }
+      case "bytes_len": {
+        if (expr.args.length !== 1) {
+          this.error(`bytes_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_len receiver");
+        this.builtinCalls.set(expr, { kind: "bytes_len", isMethod: false });
+        return this.ctx.i32;
+      }
+      case "map_new": {
+        if (expr.args.length !== 0) {
+          this.error(`map_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
+        const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
+        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
+        this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
+        return { kind: "map", key, val };
+      }
+      case "map_set": {
+        if (expr.args.length !== 3) {
+          this.error(`map_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_set expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const kt = this.checkExpr(expr.args[1]!, mt.key);
+        this.unify(kt, mt.key, expr.args[1]!.span, "map_set key");
+        const vt = this.checkExpr(expr.args[2]!, mt.val);
+        this.unify(vt, mt.val, expr.args[2]!.span, "map_set value");
+        this.builtinCalls.set(expr, { kind: "map_set", isMethod: false, typeArgs: [mt.key, mt.val] });
+        return this.ctx.unit;
+      }
+      case "map_get": {
+        if (expr.args.length !== 2) {
+          this.error(`map_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_get expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const kt = this.checkExpr(expr.args[1]!, mt.key);
+        this.unify(kt, mt.key, expr.args[1]!.span, "map_get key");
+        const optType = this.ctx.getOrCreateOption(mt.val);
+        this.builtinCalls.set(expr, {
+          kind: "map_get",
+          isMethod: false,
+          typeArgs: [mt.key, mt.val],
+          optionType: optType,
+        });
+        return optType;
+      }
+      case "map_get_or": {
+        if (expr.args.length !== 3) {
+          this.error(`map_get_or expects 3 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_get_or expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const kt = this.checkExpr(expr.args[1]!, mt.key);
+        this.unify(kt, mt.key, expr.args[1]!.span, "map_get_or key");
+        const ft = this.checkExpr(expr.args[2]!, mt.val);
+        this.unify(ft, mt.val, expr.args[2]!.span, "map_get_or fallback");
+        const optType = this.ctx.getOrCreateOption(mt.val);
+        this.builtinCalls.set(expr, {
+          kind: "map_get_or",
+          isMethod: false,
+          typeArgs: [mt.key, mt.val],
+          optionType: optType,
+        });
+        return mt.val;
+      }
+      case "map_has": {
+        if (expr.args.length !== 2) {
+          this.error(`map_has expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_has expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const kt = this.checkExpr(expr.args[1]!, mt.key);
+        this.unify(kt, mt.key, expr.args[1]!.span, "map_has key");
+        this.builtinCalls.set(expr, { kind: "map_has", isMethod: false, typeArgs: [mt.key, mt.val] });
+        return this.ctx.bool;
+      }
+      case "map_len": {
+        if (expr.args.length !== 1) {
+          this.error(`map_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_len expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "map_len", isMethod: false, typeArgs: [mt.key, mt.val] });
+        return this.ctx.i32;
+      }
+      case "map_remove": {
+        if (expr.args.length !== 2) {
+          this.error(`map_remove expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_remove expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const kt = this.checkExpr(expr.args[1]!, mt.key);
+        this.unify(kt, mt.key, expr.args[1]!.span, "map_remove key");
+        this.builtinCalls.set(expr, { kind: "map_remove", isMethod: false, typeArgs: [mt.key, mt.val] });
+        return this.ctx.bool;
+      }
+      case "set_new": {
+        if (expr.args.length !== 0) {
+          this.error(`set_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
+        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
+        this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
+        return { kind: "set", elem };
+      }
+      case "set_add": {
+        if (expr.args.length !== 2) {
+          this.error(`set_add expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, undefined);
+        if (st.kind !== "set") {
+          this.error(`set_add expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const vt = this.checkExpr(expr.args[1]!, st.elem);
+        this.unify(vt, st.elem, expr.args[1]!.span, "set_add value");
+        this.builtinCalls.set(expr, { kind: "set_add", isMethod: false, typeArgs: [st.elem] });
+        return this.ctx.unit;
+      }
+      case "set_has": {
+        if (expr.args.length !== 2) {
+          this.error(`set_has expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, undefined);
+        if (st.kind !== "set") {
+          this.error(`set_has expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const vt = this.checkExpr(expr.args[1]!, st.elem);
+        this.unify(vt, st.elem, expr.args[1]!.span, "set_has value");
+        this.builtinCalls.set(expr, { kind: "set_has", isMethod: false, typeArgs: [st.elem] });
+        return this.ctx.bool;
+      }
+      case "set_len": {
+        if (expr.args.length !== 1) {
+          this.error(`set_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, undefined);
+        if (st.kind !== "set") {
+          this.error(`set_len expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "set_len", isMethod: false, typeArgs: [st.elem] });
+        return this.ctx.i32;
+      }
+      case "set_remove": {
+        if (expr.args.length !== 2) {
+          this.error(`set_remove expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, undefined);
+        if (st.kind !== "set") {
+          this.error(`set_remove expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const vt = this.checkExpr(expr.args[1]!, st.elem);
+        this.unify(vt, st.elem, expr.args[1]!.span, "set_remove value");
+        this.builtinCalls.set(expr, { kind: "set_remove", isMethod: false, typeArgs: [st.elem] });
+        return this.ctx.bool;
+      }
+      case "map_keys":
+      case "map_values": {
+        // keys()/values() return a snapshot Array[K] / Array[V] of the live
+        // entries in slot order (hash-table order, deliberately unspecified).
+        const wantKeys = name === "map_keys";
+        if (expr.args.length !== 1) {
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`${name} expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: wantKeys ? "map_keys" : "map_values", isMethod: false, typeArgs: [mt.key, mt.val] });
+        return { kind: "array", elem: wantKeys ? mt.key : mt.val };
+      }
+      case "str_len": {
+        if (expr.args.length !== 1) {
+          this.error(`str_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, this.ctx.string);
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "str_len argument");
+        this.builtinCalls.set(expr, { kind: "str_len", isMethod: false });
+        return this.ctx.i32;
+      }
+      case "str_chars": {
+        if (expr.args.length !== 1) {
+          this.error(`str_chars expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, this.ctx.string);
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "str_chars argument");
+        this.builtinCalls.set(expr, { kind: "str_chars", isMethod: false });
+        return { kind: "array", elem: this.ctx.char };
+      }
+      case "str_char_at": {
+        if (expr.args.length !== 2) {
+          this.error(`str_char_at expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, this.ctx.string);
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "str_char_at argument");
+        const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "str_char_at index", expr.args[1]!);
+        const optType = this.ctx.getOrCreateOption(this.ctx.char);
+        this.builtinCalls.set(expr, { kind: "str_char_at", isMethod: false, optionType: optType });
+        return optType;
+      }
+      case "str_chars_count": {
+        if (expr.args.length !== 1) {
+          this.error(`str_chars_count expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, this.ctx.string);
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "str_chars_count argument");
+        this.builtinCalls.set(expr, { kind: "str_chars_count", isMethod: false });
+        return this.ctx.i32;
+      }
+      // string.from_bytes / string.from_bytes_lossy: a Bytes buffer comes
+      // back as a string or None. The strict law: None unless the buffer is
+      // well-formed RFC 3629 UTF-8 (no overlong forms, no surrogate halves,
+      // nothing above U+10FFFF, no truncated sequence at the end); the empty
+      // buffer is Some(""). The lossy law (WHATWG / Unicode-recommended): one
+      // U+FFFD per MAXIMAL ill-formed subsequence — C0 80 is two, ED A0 80 is
+      // three, a truncated-but-well-formed prefix at the end is one — and the
+      // result is always well-formed text. Both consume the buffer. The
+      // lowerer reads strict from optionType's presence. (User precedence was
+      // checked at the call site.)
+      case "str_from_bytes":
+      case "str_from_bytes_lossy": {
+        // The diagnostics carry the spelling the site wrote (shadowKey holds
+        // the qualified path — `string.fromBytes(b)` or, inside std, the
+        // retired snake form), so a refusal names its own callee.
+        const written =
+          name === "str_from_bytes"
+            ? shadowKey === "string.from_bytes" || shadowKey === name
+              ? "string.fromBytes"
+              : shadowKey
+            : shadowKey === "string.from_bytes_lossy" || shadowKey === name
+              ? "string.fromBytesLossy"
+              : shadowKey;
+        if (expr.args.length !== 1) {
+          this.error(`${written} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, `${written} bytes`);
+        if (name === "str_from_bytes") {
+          const optType = this.ctx.getOrCreateOption(this.ctx.string);
+          this.builtinCalls.set(expr, { kind: "str_from_bytes", isMethod: false, optionType: optType });
+          return optType;
+        }
+        this.builtinCalls.set(expr, { kind: "str_from_bytes", isMethod: false });
+        return this.ctx.string;
+      }
+      // string.intoBytes(s): the qualified spelling of the s.intoBytes()
+      // method — the string's UTF-8 bytes move into a fresh exact-length
+      // Bytes buffer and the string is consumed. Same one-argument shape as
+      // the method form's lowering (the receiver rides in as the argument);
+      // user precedence was checked at the call site.
+      case "str_into_bytes": {
+        if (expr.args.length !== 1) {
+          this.error(`string.intoBytes expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, this.ctx.string);
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "string.intoBytes string");
+        this.builtinCalls.set(expr, { kind: "str_into_bytes", isMethod: false });
+        return this.ctx.bytes;
+      }
+      // Bit reinterpretation constructors for the f32/f64 toBits() methods:
+      // the i64/i32 argument's bits come back as the float of the same width,
+      // unchanged (f64_from_bits(f64.MAX.toBits()) == f64.MAX, and every
+      // NaN payload survives the round trip).
+      case "f64_from_bits":
+      case "f32_from_bits": {
+        const toF64 = name === "f64_from_bits";
+        const intType = toF64 ? this.ctx.i64 : this.ctx.i32;
+        const floatType = toF64 ? this.ctx.f64 : this.ctx.f32;
+        if (expr.args.length !== 1) {
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, intType);
+        this.unify(bt, intType, expr.args[0]!.span, `${name} bits`);
+        this.builtinCalls.set(expr, { kind: "float_from_bits", isMethod: false, argType: floatType });
+        return floatType;
+      }
+      case "print":
+      case "println":
+      case "eprint":
+      case "eprintln": {
+        if (expr.args.length > 1) {
+          this.error(`${name} takes at most 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        let argType: RhoType | undefined;
+        if (expr.args.length === 1) {
+          argType = this.checkExpr(expr.args[0]!, undefined);
+          if (argType.kind === "error") {
+            argType = undefined;
+          } else if (!isFormattable(argType)) {
+            // Not a scalar: the value renders through the Show trait when
+            // the type carries it (a user impl, or a default printer a site
+            // materializes); the refusal names Show for every type that
+            // could implement it, and keeps the plain wording where
+            // implementing it is not a thing (`unit`, `V128`, `weak`,
+            // function values, a foreign trait object) so the pins stay put.
+            const show = this.resolveShow(argType, expr.args[0]!.span);
+            if (show !== undefined) {
+              this.showCalls.set(expr.args[0]!, show);
+            } else if (this.showableTypeName(argType) !== undefined) {
+              this.error(
+                `cannot write a value of type '${typeName(argType)}' with '${name}'; implement 'Show' (fn show(self) -> string) to print it`,
+                expr.args[0]!.span,
+                "E0205",
+              );
+            } else {
+              this.error(
+                `cannot write a value of type '${typeName(argType)}' with '${name}'; only numbers, bool, char and string can be written`,
+                expr.args[0]!.span,
+                "E0205",
+              );
+            }
+          }
+        }
+        const info: BuiltinCallInfo = { kind: "print", isMethod: false };
+        if (argType !== undefined) info.argType = argType;
+        this.builtinCalls.set(expr, info);
+        return this.ctx.unit;
+      }
+      case "readLine": {
+        if (expr.args.length !== 0) {
+          this.error(`readLine expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "read_line", isMethod: false });
+        return this.ctx.string;
+      }
+      // The assertion builtins. `assert(cond, msg)` and `unreachable(msg)`
+      // check unconditionally; `debug_assert` lowers to nothing unless the
+      // build sets EmitOptions.debug — but its arguments are type-checked
+      // here regardless, so a debug-only condition stays honest about its
+      // types in every build. The message law: the message must be a string
+      // TEMPLATE expression — a literal, or a literal with `${...}`
+      // interpolations. A plain literal's bytes go to the static string pool
+      // and the trap record carries the pool address and byte length. A
+      // template's static parts go to the pool the same way and its values
+      // are formatted at trap time into the message bytes the record points
+      // at (see the lowering), so the host still reads one message after the
+      // trap. A computed (runtime) string is refused: a message that only
+      // exists as a value has no compile-time parts to place, and the trap
+      // path keeps to record-shaped data the host can read without a
+      // formatter on its side. Interpolations type-check like any template's
+      // (the check above ran the ordinary InterpStringExpr law: every piece's
+      // type, Show dispatch and format spec), so an unknown spec or an
+      // unprintable piece is refused at the message's own span.
+      case "assert":
+      case "debug_assert":
+      case "unreachable": {
+        const isUnreachable = name === "unreachable";
+        const wantArgs = isUnreachable ? 1 : 2;
+        if (expr.args.length !== wantArgs) {
+          this.error(`${name} expects ${wantArgs} argument${wantArgs === 1 ? "" : "s"}, found ${expr.args.length}`, expr.span, "E0205");
+          for (const arg of expr.args) this.checkExpr(arg, undefined);
+          return { kind: "error" };
+        }
+        if (!isUnreachable) {
+          // The condition is bool in every build (evaluated or not).
+          const condArg = expr.args[0]!;
+          const condType = this.checkExpr(condArg, this.ctx.bool);
+          this.unify(condType, this.ctx.bool, condArg.span, `${name} condition`);
+        }
+        const msgArg = expr.args[isUnreachable ? 0 : 1]!;
+        const msgType = this.checkExpr(msgArg, this.ctx.string);
+        this.unify(msgType, this.ctx.string, msgArg.span, `${name} message`);
+        const literal = staticStringLiteral(msgArg);
+        if (literal !== undefined) {
+          this.builtinCalls.set(expr, {
+            kind: isUnreachable ? "unreachable" : (name as "assert" | "debug_assert"),
+            isMethod: false,
+            msg: literal,
+          });
+        } else if (msgArg.kind === "InterpStringExpr") {
+          // A template message: its interpolations were type-checked above by
+          // the ordinary InterpStringExpr law; the lowering formats the pieces
+          // on the trap path.
+          this.builtinCalls.set(expr, {
+            kind: isUnreachable ? "unreachable" : (name as "assert" | "debug_assert"),
+            isMethod: false,
+            msgTemplate: true,
+          });
+        } else {
+          const fix =
+            isUnreachable
+              ? `write \`unreachable("n was \${n}")\``
+              : `write \`${name}(cond, "\${x} out of range")\``;
+          this.error(
+            `${name} messages must be string templates — a literal, or a literal with \${...} interpolations whose values the trap formats into the message (${fix}); a computed string has no compile-time parts to place in the pool, so it cannot ride the trap record`,
+            msgArg.span,
+            "E0200",
+          );
+          return { kind: "error" };
+        }
+        // `unreachable` marks impossibility in any position: it takes the
+        // expected type when one is known (a match arm of i32, an initialized
+        // let), unit otherwise. The call never returns, so the lowering fills
+        // the value slot with a dead zero; no other value can be observed.
+        return isUnreachable ? (expected ?? this.ctx.unit) : this.ctx.unit;
+      }
+      default:
+        return undefined;
+    }
+  }
+
+};
+}

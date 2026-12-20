@@ -8,7 +8,7 @@ existed in code — the compiler's `VERSION` as the single source of truth
 (`packages/compiler/src/index.ts`, pinned across packages by
 `tools/versions.test.mjs`), the `rho_abi` format version
 (`RHO_ABI_VERSION`, enforced by the reader and the mismatch tests), the
-per-unit `// version:` lines of std (pinned by `tools/std.test.mjs`) and
+per-unit `// version:` lines of std (pinned by `tools/std-tests-core.test.mjs`) and
 the diagnostics code allocation (spec/overview.md §5, "Diagnostics") —
 into one written policy.
 
@@ -218,7 +218,7 @@ only):
 ## The standard library's units
 
 Every std unit carries a `// version: x.y.z` line in its leading comment
-(all 50 units; `tools/std.test.mjs` pins the line's presence, placement
+(all 50 units; `tools/std-tests-core.test.mjs` pins the line's presence, placement
 and shape, and `tools/versions.test.mjs` pins each unit's exact number).
 Unit versions are the unit's own semver, independent of the
 package version:

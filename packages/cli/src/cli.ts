@@ -103,6 +103,7 @@ import {
 } from "./manifest.js";
 import { builtinStdRoot, resolvedStdDependency, withBuiltinStd, dependencyUnitsFor } from "./std.js";
 import { installedStdRoot } from "@play-rho/compiler/node";
+import { parseToml } from "./toml.js";
 import { ProfileError, resolveActiveBuild } from "./profiles.js";
 import { formatHostLine, resolveHostBuild } from "./hostmode.js";
 import type { HostLogLine } from "./hostmode.js";
@@ -562,6 +563,181 @@ function isTestSource(path: string): boolean {
 function importableImport(path: string): string | undefined {
   const base = basename(path);
   return base.includes('"') || base.includes("\\") ? undefined : base;
+}
+
+/**
+ * One deliberate lint keep: a finding the tree's authors judged and chose to
+ * leave, named in a `lint-keeps.toml` beside the linted tree. `code` is the
+ * W02xx registry code, `path` names the file relative to the keep file's
+ * directory, `line` (and the optional `col`) pin the finding's reported
+ * position, and `reason` is the audit note. The lint command honors a keep by
+ * suppressing exactly that finding — and a keep whose finding no longer sits
+ * at its recorded position is STALE: the run refuses, because a keep list
+ * that outlives its findings stops naming anything true.
+ */
+interface LintKeepEntry {
+  /** The registry code the keep silences (`W0210`, `W0212`, ...). */
+  code: string;
+  /** The file, relative to the keep file's directory, forward slashes. */
+  path: string;
+  /** The finding's reported line (1-based). */
+  line: number;
+  /** The finding's reported column (1-based); absent matches any column. */
+  col?: number;
+  /** The audit note. */
+  reason?: string;
+  /** The keep file the entry was read from (absolute), for the messages. */
+  fromFile: string;
+  /** Absolute path of the kept file (resolved against the keep file's dir). */
+  absPath: string;
+}
+
+/** A parsed `lint-keeps.toml`: its directory and its keep entries, in order. */
+interface LoadedLintKeeps {
+  /** The keep file's directory (absolute, forward slashes). */
+  dir: string;
+  /** The keep file's absolute path. */
+  filePath: string;
+  /** The entries, in file order; each carries its absolute kept path. */
+  entries: LintKeepEntry[];
+}
+
+/** The keep files read this run, keyed by the keep file's own absolute path. */
+const lintKeepsByFile = new Map<string, LoadedLintKeeps>();
+/** The walk's answers, keyed by the directory it started at (null = none). */
+const lintKeepsCache = new Map<string, LoadedLintKeeps | null>();
+
+/**
+ * The nearest `lint-keeps.toml` walking up from `from` — the same walk
+ * `findManifest` does, for the keep file the lint command reads. The result
+ * is cached per keep file (one shared object, however many starting
+ * directories reach it — the entry identities must be stable across the run
+ * for the consumed-keep bookkeeping) and per starting directory; a walk that
+ * never finds a keep file caches null. Load errors print the clean
+ * `error: …` line and exit.
+ */
+function findLintKeeps(from: string): LoadedLintKeeps | null {
+  const start = resolve(from);
+  const cached = lintKeepsCache.get(start);
+  if (cached !== undefined) return cached;
+  let dir = start;
+  for (;;) {
+    const candidate = join(dir, "lint-keeps.toml");
+    let isFile = false;
+    try {
+      isFile = statSync(candidate).isFile();
+    } catch {
+      isFile = false;
+    }
+    if (isFile) {
+      const fileKey = resolve(candidate).split(sep).join("/");
+      let loaded = lintKeepsByFile.get(fileKey);
+      if (loaded === undefined) {
+        try {
+          loaded = loadLintKeepsFile(candidate);
+        } catch (err) {
+          console.error(err instanceof Error ? err.message : String(err));
+          process.exit(1);
+        }
+        lintKeepsByFile.set(fileKey, loaded);
+      }
+      lintKeepsCache.set(start, loaded);
+      return loaded;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) {
+      lintKeepsCache.set(start, null);
+      return null;
+    }
+    dir = parent;
+  }
+}
+
+/**
+ * Parse and validate one `lint-keeps.toml`. The file's whole law: the only
+ * table is `[keep]`, holding one `[keep.<label>]` table per keep (the label
+ * is the entry's name in the file, documentation only), each spelling
+ * `code` (a W02xx registry code), `path` (relative to this file's directory,
+ * never climbing out of it), `line` (a positive integer) and the optional
+ * `col` and `reason`. Every mistake is a positioned `error: …` line naming
+ * the keep file — a keep list that cannot be read must stop the gate, never
+ * silence it.
+ */
+function loadLintKeepsFile(filePath: string): LoadedLintKeeps {
+  const abs = resolve(filePath);
+  const dir = dirname(abs);
+  const disp = displayPath(abs);
+  let text: string;
+  try {
+    text = readFileSync(abs, "utf8");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`error: failed to read '${disp}': ${msg}`);
+  }
+  const parsed = parseToml(text);
+  if (!parsed.ok) {
+    const { line, column, message } = parsed.error;
+    throw new Error(`error: ${disp}:${line}:${column}: ${message}`);
+  }
+  const root = parsed.root;
+  for (const key of Object.keys(root)) {
+    if (key !== "keep") {
+      throw new Error(`error: ${disp}: unknown table '[${key}]' — lint-keeps.toml only has '[keep.<label>]' tables`);
+    }
+  }
+  const keep = root["keep"];
+  const entries: LintKeepEntry[] = [];
+  if (keep !== undefined) {
+    if (typeof keep !== "object" || Array.isArray(keep) || typeof keep === "string") {
+      throw new Error(`error: ${disp}: '[keep]' must be a table of '[keep.<label>]' tables`);
+    }
+    for (const label of Object.keys(keep)) {
+      const table = (keep as Record<string, unknown>)[label];
+      if (typeof table !== "object" || table === null || Array.isArray(table)) {
+        throw new Error(`error: ${disp}: '[keep.${label}]' must be a table with code, path and line`);
+      }
+      const record = table as Record<string, unknown>;
+      const unknown = Object.keys(record).filter((k) => k !== "code" && k !== "path" && k !== "line" && k !== "col" && k !== "reason");
+      if (unknown.length > 0) {
+        throw new Error(
+          `error: ${disp}: unknown '[keep.${label}]' key '${unknown[0]}' — known keys: code, path, line, col, reason`,
+        );
+      }
+      const code = record["code"];
+      if (typeof code !== "string" || !/^W02[0-9][0-9]$/.test(code)) {
+        throw new Error(`error: ${disp}: '[keep.${label}]': 'code' must be a W02xx lint code, found ${JSON.stringify(code ?? null)}`);
+      }
+      const pathValue = record["path"];
+      if (typeof pathValue !== "string" || pathValue.length === 0) {
+        throw new Error(`error: ${disp}: '[keep.${label}]': 'path' must be a quoted path relative to lint-keeps.toml`);
+      }
+      if (pathValue.split(/[\\/]/).includes("..") || resolve(dir, pathValue) === dir) {
+        throw new Error(`error: ${disp}: '[keep.${label}]' path '${pathValue}' must name a file inside the keep file's directory`);
+      }
+      const line = record["line"];
+      if (typeof line !== "number" || !Number.isInteger(line) || line < 1) {
+        throw new Error(`error: ${disp}: '[keep.${label}]': 'line' must be a positive integer, found ${JSON.stringify(line ?? null)}`);
+      }
+      const col = record["col"];
+      if (col !== undefined && (typeof col !== "number" || !Number.isInteger(col) || col < 1)) {
+        throw new Error(`error: ${disp}: '[keep.${label}]': 'col' must be a positive integer, found ${JSON.stringify(col ?? null)}`);
+      }
+      const reason = record["reason"];
+      if (reason !== undefined && typeof reason !== "string") {
+        throw new Error(`error: ${disp}: '[keep.${label}]': 'reason' must be a quoted string`);
+      }
+      entries.push({
+        code,
+        path: pathValue.split(sep).join("/"),
+        line,
+        ...(typeof col === "number" ? { col } : {}),
+        ...(typeof reason === "string" ? { reason } : {}),
+        fromFile: abs,
+        absPath: resolve(dir, pathValue).split(sep).join("/"),
+      });
+    }
+  }
+  return { dir: dir.split(sep).join("/"), filePath: abs.split(sep).join("/"), entries };
 }
 
 /**
@@ -4408,6 +4584,9 @@ async function runCommand(): Promise<void> {
     let leftFiles = 0;
     let firstLeft: string | undefined;
     let failedFiles = 0;
+    let keptFindings = 0;
+    const keepFilesSeen = new Map<string, LoadedLintKeeps>();
+    const consumedKeeps = new Set<LintKeepEntry>();
     const notedCodes = new Set<string>();
     for (const file of ordered) {
       const label = relative(process.cwd(), file);
@@ -4493,15 +4672,40 @@ async function runCommand(): Promise<void> {
         continue;
       }
       if (lintFindings.length === 0) continue;
-      findings += lintFindings.length;
+      // The tree's deliberate keeps: the nearest lint-keeps.toml walking up
+      // from the file names the findings its authors judged and chose to
+      // leave (each with its reason). A keep suppresses exactly the finding
+      // at its recorded position and is consumed by the match; an entry
+      // nothing consumes is STALE — the run reports it and exits 1, because
+      // a keep list that outlives its findings stops naming anything true.
+      const keeps = findLintKeeps(dirname(abs));
+      if (keeps !== null) keepFilesSeen.set(keeps.filePath, keeps);
+      const unkeptFindings = keeps === null
+        ? lintFindings
+        : lintFindings.filter(({ d, module }) => {
+          if (d.code === undefined) return true;
+          const at = offsetToLineCol(module.source, d.start - module.base);
+          const entry = keeps.entries.find(
+            (e) =>
+              e.code === d.code &&
+              e.absPath === absDisplay &&
+              e.line === at.line &&
+              (e.col === undefined || e.col === at.col),
+          );
+          if (entry !== undefined) consumedKeeps.add(entry);
+          return entry === undefined;
+        });
+      keptFindings += lintFindings.length - unkeptFindings.length;
+      if (unkeptFindings.length === 0) continue;
+      findings += unkeptFindings.length;
       findingFiles += 1;
-      const allFixable = lintFindings.every(({ d }) => d.fix !== undefined);
+      const allFixable = unkeptFindings.every(({ d }) => d.fix !== undefined);
       if (fixMode && allFixable) {
         // Apply right-to-left over the target file's own source, then
         // re-check the rewritten file the same way: a rewrite that does not
         // compile reverts byte-for-byte, and the file counts as failed.
         const target = project.modules.find((m) => m.path === absDisplay)!;
-        const edits = lintFindings
+        const edits = unkeptFindings
           .flatMap(({ d }) => d.fix!.edits)
           .map((edit) => ({ ...edit, start: edit.start - target.base, end: edit.end - target.base }))
           .sort((a, b) => b.start - a.start);
@@ -4512,7 +4716,7 @@ async function runCommand(): Promise<void> {
         if (overlap) {
           // The lint pass refuses overlapping fixes; this guard is honesty,
           // not reachability.
-          for (const entry of lintFindings) printDiagnostic(entry);
+          for (const entry of unkeptFindings) printDiagnostic(entry);
           console.error(`${label}: left unchanged, the fixes overlap`);
           leftFiles += 1;
           if (firstLeft === undefined) firstLeft = label;
@@ -4571,19 +4775,36 @@ async function runCommand(): Promise<void> {
           failedFiles += 1;
           continue;
         }
-        console.log(`fixed ${label} (${lintFindings.length} finding${lintFindings.length === 1 ? "" : "s"})`);
+        console.log(`fixed ${label} (${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"})`);
         fixedFiles += 1;
       } else {
-        for (const entry of lintFindings) printDiagnostic(entry);
+        for (const entry of unkeptFindings) printDiagnostic(entry);
         if (fixMode) {
           console.error(
-            `${label}: left unchanged, ${lintFindings.length} finding${lintFindings.length === 1 ? "" : "s"} with no mechanical fix`,
+            `${label}: left unchanged, ${unkeptFindings.length} finding${unkeptFindings.length === 1 ? "" : "s"} with no mechanical fix`,
           );
           leftFiles += 1;
           if (firstLeft === undefined) firstLeft = label;
         }
       }
     }
+
+    // The stale-keep law: every entry a keep file named must have consumed a
+    // finding this run. An entry whose finding moved or was fixed is named
+    // with its file and its recorded position, and the run fails — the keep
+    // list stays a list of real, audited findings or the gate stays red.
+    let staleKeeps = 0;
+    for (const keepFile of keepFilesSeen.values()) {
+      for (const entry of keepFile.entries) {
+        if (consumedKeeps.has(entry)) continue;
+        staleKeeps += 1;
+        const at = `${entry.path}:${entry.line}${entry.col !== undefined ? `:${entry.col}` : ""}`;
+        console.error(
+          `error: stale keep in ${relative(process.cwd(), entry.fromFile)}: ${entry.code} ${at} — no finding sits there anymore; drop the entry or update its position`,
+        );
+      }
+    }
+    if (staleKeeps > 0) failedFiles += staleKeeps;
 
     const failed = failedFiles > 0;
     const dirty = fixMode ? leftFiles > 0 : findings > 0;
@@ -4598,6 +4819,10 @@ async function runCommand(): Promise<void> {
       if (leftFiles > 0) parts.push(`${leftFiles} file${leftFiles === 1 ? "" : "s"} left${firstLeft !== undefined ? ` (first: ${firstLeft})` : ""}`);
     } else if (findings > 0) {
       parts.push(`${findings} finding${findings === 1 ? "" : "s"} in ${findingFiles} file${findingFiles === 1 ? "" : "s"}`);
+    }
+    if (keptFindings > 0) {
+      const files = [...keepFilesSeen.values()].map((k) => relative(process.cwd(), k.filePath));
+      parts.push(`${keptFindings} keep${keptFindings === 1 ? "" : "s"} honored (${files.join(", ")})`);
     }
     if (failedFiles > 0) parts.push(`${failedFiles} failed`);
     if (parts.length === 0) parts.push(`clean (${ordered.length} file${ordered.length === 1 ? "" : "s"})`);

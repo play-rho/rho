@@ -491,10 +491,8 @@ fn escText(s: string) -> Result[string, PdfErr] {
     },
     Result.Ok(bytes) => {
       let mut out = "";
-      let mut i = 0;
-      while i < bytes.len() {
+      for i in 0..bytes.len() {
         out = escByte(out, bytes[i]);
-        i += 1;
       }
       Result.Ok(out)
     },

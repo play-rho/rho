@@ -258,7 +258,7 @@ fn parsePairs(blob: string) -> PairTable {
     let (a, i1) = hexAt(cs, i, 6);
     let (b, i2) = hexAt(cs, i1 + 1, 6);
     let (c, i3) = hexAt(cs, i2 + 1, 6);
-    t.keys.push(a as i64 * 1114112i64 + b as i64);
+    t.keys.push(a * 1114112i64 + b);
     t.vals.push(c);
     i = i3 + 1;
   }
@@ -294,7 +294,7 @@ fn composePair(t: PairTable, a: i32, b: i32) -> i32 {
   if a >= 0xAC00 && a <= 0xD7A3 && (a - 0xAC00) % 28 == 0 && b >= 0x11A8 && b <= 0x11C2 {
     return a + (b - 0x11A8) + 1;
   }
-  let key = a as i64 * 1114112i64 + b as i64;
+  let key = a * 1114112i64 + b;
   let mut lo = 0;
   let mut hi = t.keys.len();
   while lo < hi {
@@ -319,8 +319,7 @@ fn composePair(t: PairTable, a: i32, b: i32) -> i32 {
 // sorted keys answers the stored sequence), then the identity.
 fn decomposeAll(dec: DecompTable, cs: Array[char]) -> Array[i32] {
   let mut cps: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     let cp = cs[i] as i32;
     if cp >= 0xAC00 && cp <= 0xD7A3 {
       let si = cp - 0xAC00;
@@ -352,7 +351,6 @@ fn decomposeAll(dec: DecompTable, cs: Array[char]) -> Array[i32] {
         cps.push(cp);
       }
     }
-    i += 1;
   }
   cps
 }
@@ -364,10 +362,8 @@ fn decomposeAll(dec: DecompTable, cs: Array[char]) -> Array[i32] {
 // functions chain it straight into the next pass.
 fn canonicalOrder(cc: Ranges, cps: Array[i32]) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
-  let mut w = 0;
-  while w < cps.len() {
+  for w in 0..cps.len() {
     out.push(cps[w]);
-    w += 1;
   }
   let mut i = 1;
   while i < out.len() {
@@ -430,15 +426,10 @@ fn compose(cps: Array[i32], pt: PairTable, cc: Ranges) -> Array[i32] {
 // (the module header's DELEGATION paragraph carries the pricing).
 fn stringOf(cps: Array[i32]) -> string {
   let b = Bytes.new();
-  let mut i = 0;
-  while i < cps.len() {
+  for i in 0..cps.len() {
     text.utf8Push(b, cps[i]);
-    i += 1;
   }
-  match string.fromBytes(b) {
-    Option.Some(s) => s,
-    Option.None => "",
-  }
+  string.fromBytes(b).unwrapOr("")
 }
 
 /// The canonical decomposition form (UAX #15's NFD): every character expands
@@ -727,15 +718,10 @@ pub fn graphemeCount(s: string) -> i32 {
 // string (the grapheme cutter's piece assembler).
 fn stringOfChars(cs: Array[char]) -> string {
   let b = Bytes.new();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     text.utf8Push(b, cs[i] as i32);
-    i += 1;
   }
-  match string.fromBytes(b) {
-    Option.Some(s) => s,
-    Option.None => "",
-  }
+  string.fromBytes(b).unwrapOr("")
 }
 
 // -------------------------------------------------------- East Asian width --
@@ -791,14 +777,12 @@ pub fn columnWidth(s: string) -> i32 {
   let wide = parseRanges(wideBlob());
   let cs = s.chars();
   let mut n = 0;
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     n += if rangesAt(wide, cs[i] as i32) == 1 {
       2
     } else {
       1
     };
-    i += 1;
   }
   n
 }

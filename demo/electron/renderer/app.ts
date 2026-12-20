@@ -66,7 +66,7 @@ const DEMOS: DemoEntry[] = [
 ];
 
 /** The std units shipped beside the app: the import closure of the demos and the probes. */
-const STD_STEMS = ["bytesio", "hash", "hex", "image", "inflate", "simd", "text", "iter"] as const;
+const STD_STEMS = ["bytesio", "hash", "hex", "image", "inflate", "math", "simd", "text", "iter"] as const;
 
 /** How long a run may hold its worker before the renderer stops it (the site's 5 s). */
 const LIMIT_MS = 5000;

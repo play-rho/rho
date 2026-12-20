@@ -1668,10 +1668,7 @@ pub fn svgOf(t: Typeset, laid: Laid, page: i32, margin: f64) -> string {
       let end = laid.lineStart[k];
       let mut gi = start;
       while gi < end {
-        let d = match glyphD(t, laid.cp[gi], margin + laid.x[gi], laid.lineY[k]) {
-          Result.Err(_) => "",
-          Result.Ok(d) => d,
-        };
+        let d = glyphD(t, laid.cp[gi], margin + laid.x[gi], laid.lineY[k]).unwrapOr("");
         if d.len() > 0 {
           out += "<path d=\"" + d + "\"/>";
         }

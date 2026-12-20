@@ -2,7 +2,7 @@
 // std/ini and std/wav (truncated documents, BOM handling, raw CRLF,
 // duplicate keys, huge fields, hand-corrupted binary) driven through the
 // REAL compiler and wasm, with every stdout line pinned exactly from the
-// Node side. Complements tools/std.test.mjs's happy-path drivers; the
+// Node side. Complements the std tests' happy-path drivers (tools/std-tests-*.test.mjs); the
 // contracts pinned here are the module headers' laws:
 //   - every unit reports a positioned Result.Err instead of trapping,
 //   - csv/ini skip a UTF-8 BOM (json does NOT — the BOM byte is a syntax
@@ -350,7 +350,7 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
 
 // The sfnt directory helpers: find a table's entry, patch its length or
 // its tag, and the fixture's known offsets (the builder's layout is
-// deterministic and pinned by the fixture-sync test in std.test.mjs).
+// deterministic and pinned by the fixture-sync test in tools/std-tests-tex.test.mjs).
 function fontTableEntry(bytes, tag) {
   const num = (bytes[4] << 8) | bytes[5];
   for (let i = 0; i < num; i++) {

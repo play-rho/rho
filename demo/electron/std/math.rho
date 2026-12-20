@@ -1,0 +1,1769 @@
+// version: 1.4.0
+/// math — floating-point functions, written in rho with NO wasm
+/// intrinsics: only f64 +, -, *, /, comparisons, and the integer/float
+/// casts.
+///
+/// THE TWO HALVES. The float functions below are the classic msun/fdlibm
+/// ports (the bulk of this file). Alongside them, since 1.3, the unit
+/// carries the SCALAR-INTEGER family the tree kept re-spelling by hand —
+/// `abs` / `min` / `max` / `clamp` over i32 and i64, plus the f64 clamp —
+/// each a two-line exact walk with its law stated at the fn (the survey
+/// that landed them counted private copies in std/color, std/design,
+/// std/image, std/geom and std/audio before the one home existed); 1.4
+/// added `round`, the ties-AWAY-FROM-ZERO integer rounding the builtin
+/// `nearest` (ties to EVEN) deliberately does not carry. THE
+/// METHOD SEAM: f64 and f32 receivers keep the language's own methods for
+/// these shapes (`x.abs()`, `a.min(b)`, the builtin float vocabulary);
+/// this unit is the home for the INTEGER receivers the builtins do not
+/// cover and for the free spellings — `x.abs()` on an i32 and `v.clamp(0,
+/// 255)` resolve here through the method-call sugar over imported std.
+///
+/// METHOD
+/// - rho exposes no bit access on f64, so the module rebuilds the IEEE 754
+///   bits it needs from arithmetic alone: `ilogbAbs` finds a value's binary
+///   exponent by binary search against exactly-constructed powers of two,
+///   and `hiBits`/`loBits`/`fromBits` convert between a double and its
+///   (hi-word, lo-word) pair. Every step is exact, so the classic fdlibm
+///   algorithms (the same family BSD msun and most libms ship) port VALUE
+///   for VALUE: their bit thresholds become exact decimal comparisons.
+/// - exp, ln, log10, log2, sin, cos, tan, asin, acos, atan, atan2 are
+///   faithful ports of the msun/fdlibm implementations, special cases
+///   included (NaN, ±inf, signed zeros, subnormal inputs). The argument
+///   reduction for sin/cos/tan uses a two-part Cody-Waite split of pi/2
+///   whose two chunks add back EXACTLY to the pi/2 double, with a tail
+///   correction passed to the kernels.
+/// - sqrt is Newton's iteration to a fixed point plus one Markstein
+///   correction with an EXACT residual (Dekker two-product), which is the
+///   correctly rounded result; inputs near the overflow boundary are
+///   scaled, and the correction is skipped where r*r would be subnormal
+///   (both cases are handled explicitly and tested).
+/// - pow(x, y) follows IEEE 754's special-case table, then uses exact
+///   binary exponentiation for integer y, and exp(y * ln(x)) otherwise —
+///   the composite path is a few ulps off correctly rounded, documented and
+///   measured by the test suite.
+///
+/// VALIDATED DOMAIN (stated honestly, enforced by the test suite, which
+/// compiles drivers over seeded grids and compares every point against the
+/// host libm in JS with an ulp metric):
+/// - sqrt: correctly rounded. Newton + Markstein is proven correctly rounded
+///   with an exact residual, and the grid confirms it (63 of 64 grid points
+///   bit-identical to the host, one 1-ulp case), across subnormals through
+///   1.7976931348623157e308 (scaled internally near the overflow boundary).
+/// - exp, ln, log2: BIT-IDENTICAL to the host libm on the tested grids
+///   (60/60 points each) - the classic algorithms and the host's agree here.
+/// - log10: within 1 ulp everywhere on the tested grid (45/60 bit-exact;
+///   the 1-ulp cases come from the final coarse-to-fine sum).
+/// - sin, cos: within 1 ulp everywhere on [-32pi, 32pi] and a dense grid in
+///   [-8, 8] (137/144 and 59/60 bit-exact).
+/// - tan: within 1 ulp on the same grids (79/84 bit-exact); NEAR THE
+///   ASYMPTOTES of pi/2 the reduction residual is amplified by
+///   1 + tan^2, so the ulp count grows with tan's magnitude - the absolute
+///   error stays below ~3e-12 in the validated range.
+/// - asin, acos, atan, atan2: bit-identical to the host on the tested grids.
+/// - pow: integer exponents within 3 ulp (binary exponentiation, one
+///   rounding per multiply); the exp(y*ln x) composite path likewise.
+///   Bit-exactness with the host pow is NOT claimed (its algorithm differs).
+/// - The reduction n = round(x * 2/pi) is exact for |n| <= 8191 and the
+///   three-chunk Cody-Waite constant carries the true pi/2 to ~1e-32, so
+///   accuracy degrades ONLY through the n-rounding: arguments whose
+///   x*2/pi lies within ~1e-12 of a half-integer can reduce with n off by
+///   one. Beyond ~12874 the claim is unchanged formula, degraded accuracy.
+///
+/// Every function is deterministic and pure; no global state exists (rho
+/// has none). NaN results follow IEEE 754: ln(-x) is NaN, sqrt(-x) is NaN,
+/// asin/acos of |x| > 1 are NaN, log(0) is -inf, 0^negative is +inf
+/// (with the signed-zero laws of the IEEE pow special-cases table).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // Newton's iteration to a fixed point plus one Markstein correction
+///   // with an EXACT residual: correctly rounded — the host's own bit
+///   // pattern, the grid pins it across subnormals through
+///   // 1.7976931348623157e308.
+///   println(math.sqrt(2.0));
+///   0
+/// }
+/// ```
+
+// ------------------------------------------------------- bit plumbing --
+
+// An exact power of two, -1074 <= k <= 1023: every intermediate product
+// below is a representable power of two, so every step is exact.
+fn pow2(k: i32) -> f64 {
+  let mut out = 1.0;
+  let mut left = k;
+  while left > 0 {
+    out = out * 2.0;
+    left -= 1;
+  }
+  while left < 0 {
+    out = out / 2.0;
+    left += 1;
+  }
+  out
+}
+
+// Binary exponent of a POSITIVE finite x (not NaN, not inf, not 0):
+// the unique e with 2^e <= x < 2^(e+1). Exact by construction.
+fn ilogbAbs(ax: f64) -> i32 {
+  let mut lo = -1075;
+  let mut hi = 1024;
+  while hi - lo > 1 {
+    let mid = lo + (hi - lo) / 2;
+    if ax >= pow2(mid) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  lo
+}
+
+// True when x is a negative zero (the one zero case `<` cannot see).
+fn isNegZero(x: f64) -> bool {
+  x == 0.0 && 1.0 / x < 0.0
+}
+
+// The IEEE hi word of x (finite, nonzero): sign, exponent, top 20 fraction
+// bits. Rebuilt exactly: the significand is an integer below 2^53.
+fn hiBits(x: f64) -> i32 {
+  let ax = if x < 0.0 {
+    -x
+  } else {
+    x
+  };
+  let e = ilogbAbs(ax);
+  let m = ax / pow2(e);
+  let m53 = m * 4.503599627370496e15; // 2^52, exact scaling of m in [1,2)
+  let n = m53 as i64;
+  // n >> 32 is the top 20 fraction bits — mask to 20, or the implicit bit
+  // (always set, bit 20 of n >> 32) would leak into the exponent field.
+  let hi = e + 1023 << 20 | (n >> 32 & 0xFFFFF) as i32;
+  if x < 0.0 || isNegZero(x) {
+    return hi | -2147483648;
+  }
+  hi
+}
+
+// The IEEE lo word of x (finite, nonzero): the low 32 fraction bits.
+fn loBits(x: f64) -> i32 {
+  let ax = if x < 0.0 {
+    -x
+  } else {
+    x
+  };
+  let e = ilogbAbs(ax);
+  let m = ax / pow2(e);
+  let m53 = m * 4.503599627370496e15;
+  let n = m53 as i64;
+  (n & 0xFFFFFFFF) as i32
+}
+
+// The double with the given IEEE bit pattern: sign from hi's top bit,
+// exponent in the 11 bits above it, fraction from both words. Subnormals
+// and zeros included; the caller must not pass an infinity pattern.
+fn fromBits(hi: i32, lo: i32) -> f64 {
+  let neg = hi < 0;
+  // Clear ONLY the sign bit: negating the whole word would corrupt the
+  // exponent field of negative inputs.
+  let ax = fromBitsAbs(hi & 0x7FFFFFFF, lo);
+  if neg {
+    -ax
+  } else {
+    ax
+  }
+}
+
+fn fromBitsAbs(hi: i32, lo: i32) -> f64 {
+  let eField = hi >> 20 & 0x7FF;
+  let frac = (hi & 0xFFFFF) as i64 << 32 | lo as i64 & 0xFFFFFFFF;
+  if eField == 0 {
+    if frac == 0 {
+      return 0.0;
+    }
+    // Subnormal: value = frac * 2^-1074, two exact scalings.
+    return frac as f64 / 4.503599627370496e15 * pow2(-1022);
+  }
+  let m53 = frac | 4503599627370496; // set the implicit bit
+  return m53 as f64 * pow2(eField - 1023 - 52);
+}
+
+// The low 32 fraction bits cleared (msun's SET_LOW_WORD(z, 0)).
+fn truncLow(z: f64) -> f64 {
+  fromBits(hiBits(z), 0)
+}
+
+// |x| for finite x (negating -0.0 gives 0.0, as wanted).
+fn absF(x: f64) -> f64 {
+  if x < 0.0 || isNegZero(x) {
+    -x
+  } else {
+    x
+  }
+}
+
+// floor(x): exact. Inside 2^52 the i64 cast truncates toward zero, so one
+// correction recovers the floor; at or beyond 2^52 every double IS an
+// integer already, and NaN/inf pass through.
+fn floorF(x: f64) -> f64 {
+  if x != x {
+    return x;
+  }
+  if x >= 4.503599627370496e+15 || x <= -4.503599627370496e+15 {
+    return x;
+  }
+  let t = x as i64;
+  let ft = t as f64;
+  if ft > x {
+    ft - 1.0
+  } else {
+    ft
+  }
+}
+
+// ----------------------------------------------------------- constants --
+
+// The named constants ride the zero-arg fn spelling (`pi()`/`e()`, pinned by
+// the unit's own drivers), so callers read them as the module's other math
+// functions. A `pub const` with a literal initializer would serve new code
+// the same way: `pi` is acos(-1.0) — the correctly rounded double — and `e`
+// is its own exact decimal literal; both are what the host libm's constants
+// print as.
+
+/// The circle constant, pi: the correctly rounded IEEE 754 double,
+/// 3.141592653589793 (what `acos(-1.0)` answers).
+pub fn pi() -> f64 {
+  3.141592653589793
+}
+
+/// Euler's number, e: the base of the natural logarithm, the correctly
+/// rounded IEEE 754 double, 2.718281828459045.
+pub fn e() -> f64 {
+  2.718281828459045
+}
+
+// ---------------------------------------------------------------- sqrt --
+
+// Dekker two-product: p + err == a*b exactly (err may be 0).
+fn twoProduct(a: f64, b: f64) -> (f64, f64) {
+  let split = 134217729.0;
+  let ca = split * a;
+  let ahi = ca - (ca - a);
+  let alo = a - ahi;
+  let cb = split * b;
+  let bhi = cb - (cb - b);
+  let blo = b - bhi;
+  let p = a * b;
+  let err = ahi * bhi - p + ahi * blo + alo * bhi + alo * blo;
+  (p, err)
+}
+
+/// sqrt(x) with IEEE special cases. Newton's iteration is run to a fixed
+/// point (each pass halves the relative error; a fixed point is within one
+/// ulp), then ONE Markstein correction with the exact residual r*r - x
+/// (from twoProduct) divided by 2r yields the correctly rounded result.
+///
+/// # Example
+///
+/// Prints `1.4142135623730951` — correctly rounded.
+pub fn sqrt(x: f64) -> f64 {
+  if x != x {
+    return x;
+  }
+  if x < 0.0 {
+    return 0.0 / 0.0;
+  }
+  if x == 0.0 {
+    // Preserve the sign of zero: sqrt(-0.0) is -0.0.
+    if isNegZero(x) {
+      return -0.0;
+    }
+    return 0.0;
+  }
+  if x == 1.0 {
+    return 1.0;
+  }
+  // Near the top of the range the Markstein residual r*r - x would
+  // overflow (r*r rounds to inf at r > ~1.3e154): scale x down by 4
+  // (exact) and scale the answer back up by 2 (exact).
+  if x > 4.494232837157965e307 {
+    return sqrt(x * 0.25) * 2.0;
+  }
+  let e = ilogbAbs(x);
+  let mut r = pow2(e / 2);
+  // Newton to a fixed point (at most 8 passes; converges in ~6). prev
+  // starts at 0.0 so the first comparison always enters the loop (r - 1.0
+  // would equal r for huge r and skip the iteration entirely).
+  let mut passes = 0;
+  let mut prev = 0.0;
+  while r != prev && passes < 8 {
+    prev = r;
+    r = (r + x / r) * 0.5;
+    passes += 1;
+  }
+  // Markstein correction with the exact residual — EXACT only while r*r
+  // is a normal number: a subnormal product is quantized to 2^-1074, the
+  // two-product can no longer recover the lost bits, and the "correction"
+  // would move r by hundreds of ulps. Below ~2^-484 the Newton fixed point
+  // is already correctly rounded (verified on the subnormal grid), so the
+  // correction is simply skipped there.
+  if r > 1.3999999999999999e-146 {
+    let sq = twoProduct(r, r);
+    let resid = sq.0 - x + sq.1;
+    return r - resid / (2.0 * r);
+  }
+  r
+}
+
+// ----------------------------------------------------------------- exp --
+
+/// exp(x), the msun e_exp.c algorithm value-for-value.
+/// Overflow at x > 709.78... gives +inf, underflow at x < -745.13 gives 0
+/// (with the subnormal gradual range in between), exp(+/-inf) = +inf / 0.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The msun/fdlibm algorithm ported value for value: bit-identical
+///   // to the host libm on the tested grids.
+///   println(math.exp(1.0));
+///   0
+/// }
+/// ```
+///
+/// Prints `2.7182818284590455`.
+pub fn exp(x: f64) -> f64 {
+  let mut v = x;
+  if v != v {
+    return v;
+  }
+  let ax = absF(v);
+  if ax >= 7.097822265625e2 {
+    if v > 7.09782712893383973096e2 {
+      return 1.0 / 0.0;
+    }
+    if v < -7.45133219101941108420e2 {
+      return 0.0;
+    }
+    if v == 1.0 / 0.0 {
+      return v;
+    }
+    if v == -1.0 / 0.0 {
+      return 0.0;
+    }
+  }
+  let mut k = 0;
+  let mut hi = 0.0;
+  let mut lo = 0.0;
+  let xsb = if v < 0.0 || isNegZero(v) {
+    1
+  } else {
+    0
+  };
+  if ax > 3.46573591232299749176e-1 {
+    // |x| > 0.5*ln2
+    if ax < 1.03972053527832031250 {
+      // |x| < 1.5*ln2: the common small case, k = +/-1.
+      hi = v - 6.93147180369123816490e-1;
+      lo = 1.90821492927058770002e-10;
+      k = 1 - xsb - xsb;
+      if xsb == 1 {
+        hi = v + 6.93147180369123816490e-1;
+        lo = -1.90821492927058770002e-10;
+      }
+    } else {
+      k = (1.44269504088896338700 * v + (0.5 - 1.0 * xsb as f64)) as i32;
+      let t = k as f64;
+      hi = v - t * 6.93147180369123816490e-1;
+      lo = t * 1.90821492927058770002e-10;
+    }
+    v = hi - lo;
+  } else {
+    if ax < 3.72529029846191406250e-9 {
+      // |x| < 2^-28: exp(v) is 1 + v to full precision.
+      return 1.0 + v;
+    }
+  }
+  // x is now in the primary range.
+  let t = v * v;
+  let c = v -
+    t *
+      (1.66666666666666019037e-1 +
+        t *
+          (-2.77777777770155933842e-3 +
+            t *
+              (6.61375632143793436117e-5 +
+                t * (-1.65339022054652515390e-6 + t * 4.13813679705723846039e-8))));
+  if k == 0 {
+    // msun's k == 0 form: one - ((x*c)/(c - 2.0) - x).
+    return 1.0 - (v * c / (c - 2.0) - v);
+  }
+  let y = 1.0 - (lo - v * c / (2.0 - c) - hi);
+  if k >= -1021 {
+    if k == 1024 {
+      return y * 2.0 * pow2(1023);
+    }
+    return y * pow2(k);
+  }
+  // Gradual underflow: scale in two exact steps through 2^-1000.
+  return y * pow2(k + 1000) * 9.33263618503218878990e-302;
+}
+
+// ----------------------------------------------------------------- log --
+
+// The shared Lg coefficients (msun's k_log1p), used by ln, log2, log10.
+fn kLog1p(f: f64) -> f64 {
+  let s = f / (2.0 + f);
+  let z = s * s;
+  let w = z * z;
+  let t1 = w *
+    (3.999999999940941908e-1 + w * (2.222219843214978396e-1 + w * 1.531383769920937332e-1));
+  let t2 = z *
+    (6.666666666666735130e-1 +
+      w * (2.857142874366239149e-1 + w * (1.818357216161805012e-1 + w * 1.479819860511658591e-1)));
+  return s * (2.0 + t2 + t1);
+}
+
+// Shared normalization of ln/log2/log10: k = the binary exponent, f in
+// [~0.41, ~0.41] after the msun sqrt(2) normalization step.
+// Returns (k, f). x must be a positive finite normal.
+fn logReduce(x: f64) -> (i32, f64) {
+  let mut k = 0;
+  let mut m = x;
+  if m < 2.2250738585072014e-308 {
+    // Subnormal: scale up by 2^54 (exact) and fold into k.
+    k -= 54;
+    m = m * 1.80143985094819840000e16;
+  }
+  let e = ilogbAbs(m);
+  k += e;
+  m = m / pow2(e);
+  // msun: i = (hx + 0x95f64) & 0x100000 — normalize m or m/2 at the
+  // 20-bit fraction threshold 1 + 434332*2^-20.
+  if m >= 1.41423225402832031250 {
+    m = m / 2.0;
+    k += 1;
+  }
+  let f = m - 1.0;
+  (k, f)
+}
+
+/// ln(x): natural log. ln(0) = -inf, ln(-x) = NaN, ln(inf) = inf.
+pub fn ln(x: f64) -> f64 {
+  if x != x {
+    return x;
+  }
+  if x < 0.0 {
+    return 0.0 / 0.0;
+  }
+  if x == 0.0 {
+    return -1.0 / 0.0;
+  }
+  if x == 1.0 / 0.0 {
+    return x;
+  }
+  let parts = logReduce(x);
+  let k = parts.0;
+  let f = parts.1;
+  let dk = k as f64;
+  // Small |f| (< 2^-20, or within 2 ulps on the far side): short series.
+  // The msun test looks at the top 20 fraction bits of m-1: hx = 0 means
+  // f < 2^-20, hx in {2^20-2, 2^20-1} means m within 2^-20 of 2, i.e.
+  // f >= -9.5367431640625e-7 (after the m/2 normalization f is near 0
+  // from below only for that band).
+  if f >= 0.0 {
+    if f < 9.5367431640625e-7 {
+      if f == 0.0 {
+        if k == 0 {
+          return 0.0;
+        }
+        return dk * 6.93147180369123816490e-1 + dk * 1.90821492927058770002e-10;
+      }
+      let r = f * f * (0.5 - 0.33333333333333333 * f);
+      if k == 0 {
+        return f - r;
+      }
+      return dk * 6.93147180369123816490e-1 - (r - dk * 1.90821492927058770002e-10 - f);
+    }
+  } else {
+    if f >= -9.5367431640625e-7 {
+      let r = f * f * (0.5 - 0.33333333333333333 * f);
+      if k == 0 {
+        return f - r;
+      }
+      return dk * 6.93147180369123816490e-1 - (r - dk * 1.90821492927058770002e-10 - f);
+    }
+  }
+  // General case: atanh form s = f / (2 + f).
+  let s = f / (2.0 + f);
+  let z = s * s;
+  let w = z * z;
+  let t1 = w *
+    (3.999999999940941908e-1 + w * (2.222219843214978396e-1 + w * 1.531383769920937332e-1));
+  let t2 = z *
+    (6.666666666666735130e-1 +
+      w * (2.857142874366239149e-1 + w * (1.818357216161805012e-1 + w * 1.479819860511658591e-1)));
+  let bigR = t2 + t1;
+  // msun picks the hfsq form when f is in [0x6147a, 0x6b851] * 2^-20.
+  if f >= 0.38051414489746093750 && f <= 0.42005157470703125 {
+    let hfsq = 0.5 * f * f;
+    if k == 0 {
+      return f - (hfsq - s * (hfsq + bigR));
+    }
+    return dk * 6.93147180369123816490e-1 -
+      (hfsq - (s * (hfsq + bigR) + dk * 1.90821492927058770002e-10) - f);
+  }
+  if k == 0 {
+    return f - s * (f - bigR);
+  }
+  return dk * 6.93147180369123816490e-1 - (s * (f - bigR) - dk * 1.90821492927058770002e-10 - f);
+}
+
+/// log2(x): log base 2. Same specials as ln. The msun e_log2.c hi/lo split
+/// was corrupted in the reference copy this module was written against, so
+/// the assembly here is the straightforward correct one: k plus log1p(f)
+/// scaled by 1/ln2, each product one rounding.
+pub fn log2(x: f64) -> f64 {
+  if x != x {
+    return x;
+  }
+  if x < 0.0 {
+    return 0.0 / 0.0;
+  }
+  if x == 0.0 {
+    return -1.0 / 0.0;
+  }
+  if x == 1.0 / 0.0 {
+    return x;
+  }
+  let parts = logReduce(x);
+  let k = parts.0;
+  let f = parts.1;
+  let y = k as f64;
+  let r = kLog1p(f);
+  return y + r * 1.44269504088896338700;
+}
+
+/// log10(x): log base 10. Same specials as ln. As with log2, the sum is
+/// assembled from the correctly-rounded pieces: k*log10(2) in hi/lo parts
+/// (the two-constant split of log10(2)) plus log1p(f)*1/ln(10) in hi/lo
+/// parts, summed coarse-to-fine.
+pub fn log10(x: f64) -> f64 {
+  if x != x {
+    return x;
+  }
+  if x < 0.0 {
+    return 0.0 / 0.0;
+  }
+  if x == 0.0 {
+    return -1.0 / 0.0;
+  }
+  if x == 1.0 / 0.0 {
+    return x;
+  }
+  let parts = logReduce(x);
+  let k = parts.0;
+  let f = parts.1;
+  let y = k as f64;
+  let r = kLog1p(f);
+  let big = y * 3.01029995663611771306e-1;
+  let t = r * 4.34294481878168880939e-1;
+  let small = y * 3.69423907715893078616e-13 + r * 2.50829467116452752298e-11;
+  let mid = big + t;
+  return mid + small;
+}
+
+// ----------------------------------------------------------------- pow --
+
+// pow(x, y) = x^y with the IEEE 754 special-case laws:
+// pow(+/-0, -odd) = +/-inf, pow(0, y>0) = 0, pow(1, y) = 1, pow(x, 0) = 1,
+// pow(negative x, non-integer y) = NaN, infinities per the table. Integer
+// exponents go through exact binary exponentiation; everything else
+// through exp(y * ln x) — the composite path carries a few ulp of
+// rounding, unlike the host libm's pow.
+/// x^y with the IEEE 754 special-case laws (zeros, ones, negatives, the
+/// infinity table). Integer exponents go through exact binary
+/// exponentiation; the composite path carries a few ulp of rounding.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // Integer exponents go through exact binary exponentiation, one
+///   // rounding per multiply; a negative y rides the reciprocal.
+///   println(math.pow(2.0, 10.0));
+///   println(math.pow(2.0, -8.0));
+///   0
+/// }
+/// ```
+///
+/// Prints `1024` and `0.00390625`.
+pub fn pow(x: f64, y: f64) -> f64 {
+  if x != x || y != y {
+    return 0.0 / 0.0;
+  }
+  if y == 0.0 || isNegZero(y) {
+    return 1.0;
+  }
+  let xNegZero = isNegZero(x);
+  if x == 0.0 || xNegZero {
+    // Signed-zero laws; a non-integer negative y counts as even.
+    let odd = y == floorF(y) && y / 2.0 != floorF(y / 2.0);
+    if y > 0.0 {
+      if xNegZero && odd {
+        return -0.0;
+      }
+      return 0.0;
+    }
+    // y < 0: the quotient 1/(±0 * odd) — the sign follows the zero base
+    // (IEEE 754 pow(+0, negative odd) is +inf, pow(-0, negative odd) -inf).
+    if odd {
+      if xNegZero {
+        return -1.0 / 0.0;
+      }
+      return 1.0 / 0.0;
+    }
+    return 1.0 / 0.0;
+  }
+  let xInf = x == 1.0 / 0.0 || x == -1.0 / 0.0;
+  let yInf = y == 1.0 / 0.0 || y == -1.0 / 0.0;
+  if xInf {
+    let odd = y == floorF(y) && y / 2.0 != floorF(y / 2.0);
+    if x > 0.0 {
+      if y > 0.0 {
+        return 1.0 / 0.0;
+      }
+      return 0.0;
+    }
+    // x = -inf: parity decides the sign, non-integer counts as even.
+    if y > 0.0 {
+      if odd {
+        return -1.0 / 0.0;
+      }
+      return 1.0 / 0.0;
+    }
+    if odd {
+      return -0.0;
+    }
+    return 0.0;
+  }
+  if yInf {
+    if x == 1.0 || x == -1.0 {
+      return 1.0;
+    }
+    let big = absF(x) > 1.0;
+    if y > 0.0 {
+      if big {
+        return 1.0 / 0.0;
+      }
+      return 0.0;
+    }
+    if big {
+      return 0.0;
+    }
+    return 1.0 / 0.0;
+  }
+  if x == 1.0 {
+    return 1.0;
+  }
+  if y == 1.0 {
+    return x;
+  }
+  if x < 0.0 {
+    // Negative base: only integer y is defined.
+    if y != floorF(y) {
+      return 0.0 / 0.0;
+    }
+  }
+  // Integer-exponent path (also used for negative x).
+  if y == floorF(y) && absF(y) <= 2.147483647e9 {
+    let n = absF(y) as i64;
+    let mut r = 1.0;
+    let mut b = x;
+    let mut m = n;
+    while m > 0 {
+      if m & 1 == 1 {
+        r = r * b;
+      }
+      b = b * b;
+      m = m >> 1;
+    }
+    if y < 0.0 {
+      return 1.0 / r;
+    }
+    return r;
+  }
+  // Composite path for positive base, non-integer or huge exponent.
+  let base = absF(x);
+  return exp(y * ln(base));
+}
+
+// -------------------------------------------------------- trig kernels --
+
+// sin on a reduced argument (msun k_sin.c). y is the reduction tail; iy = 1
+// applies the tail correction.
+fn sinKernel(x: f64, y: f64, iy: i32) -> f64 {
+  let z = x * x;
+  let w = z * z;
+  let r = 8.33333333332248946124e-3 +
+    z * (-1.98412698298579493134e-4 + z * 2.75573137070700676789e-6) +
+    z * w * (-2.50507602534068634195e-8 + z * 1.58969099521155010221e-10);
+  let v = z * x;
+  if iy == 0 {
+    return x + v * (-1.66666666666666324348e-1 + z * r);
+  }
+  return x - (z * (0.5 * y - v * r) - y - v * -1.66666666666666324348e-1);
+}
+
+// cos on a reduced argument (msun k_cos.c). y is the reduction tail.
+fn cosKernel(x: f64, y: f64) -> f64 {
+  let z = x * x;
+  let w = z * z;
+  let r = z *
+    (4.16666666666666019037e-2 + z * (-1.38888888888741095749e-3 + z * 2.48015872894767294178e-5)) +
+    w * w *
+      (-2.75573143513906633035e-7 +
+        z * (2.08757232129817482790e-9 + z * -1.13596475577881948265e-11));
+  let hz = 0.5 * z;
+  let w1 = 1.0 - hz;
+  return w1 + (1.0 - w1 - hz + (z * r - x * y));
+}
+
+// tan on a reduced argument (msun k_tan.c). iy = 1 asks for tan, iy = -1
+// for -1/tan (tan(x) = -1/tan(pi/2 + x) is how odd reduction steps return
+// the value). big inputs (|x| >= 0.674...) are first folded to the pi/4
+// interval via the identity tan(pi/4 - y).
+fn tanKernel(x0: f64, y0: f64, iy: i32) -> f64 {
+  let mut x = x0;
+  let mut y = y0;
+  let big = absF(x) >= 6.74335479736328125000e-1;
+  if big {
+    if x < 0.0 {
+      x = -x;
+      y = -y;
+    }
+    let z = 7.85398163397448278999e-1 - x;
+    let w = 3.06161699786838301793e-17 - y;
+    x = z + w;
+    y = 0.0;
+  }
+  let z = x * x;
+  let w = z * z;
+  // T[1], T[3], T[5], T[7], T[9], T[11].
+  let mut r = 1.33333333333201242699e-1 +
+    w *
+      (2.18694882948595424599e-2 +
+        w *
+          (3.59207910759131235356e-3 +
+            w *
+              (5.88041240820264096874e-4 +
+                w * (7.81794442939557092300e-5 + w * -1.85586374855275456654e-5))));
+  // T[2], T[4], T[6], T[8], T[10], T[12].
+  let v = z *
+    (5.39682539762260521377e-2 +
+      w *
+        (8.86323982359930005737e-3 +
+          w *
+            (1.45620945432529025516e-3 +
+              w *
+                (2.46463134818469906812e-4 +
+                  w * (7.14072491382608190305e-5 + w * 2.59073051863633712884e-5)))));
+  let s = z * x;
+  r = y + z * (s * (r + v) + y);
+  r += 3.33333333333334091986e-1 * s;
+  let w1 = x + r;
+  if big {
+    let vs = iy as f64;
+    let sign = if x0 < 0.0 {
+      -1.0
+    } else {
+      1.0
+    };
+    return sign * (vs - 2.0 * (x - (w1 * w1 / (w1 + vs) - r)));
+  }
+  if iy == 1 {
+    return w1;
+  }
+  // -1/tan, computed accurately: -1/w split by truncating the leading
+  // form (msun's SET_LOW_WORD trick), then one Newton-shaped correction.
+  let a = -1.0 / w1;
+  let z2 = truncLow(w1);
+  let v2 = r - (z2 - x);
+  let t = truncLow(a);
+  let s2 = 1.0 + t * z2;
+  return t + a * (s2 + t * v2);
+}
+
+// Reduce x to r + tail in [-pi/4, pi/4] times 2, with n = round(x*2/pi):
+// x = n*pi/2 + (r + tail). C1 + C2 reconstruct the pi/2 double EXACTLY,
+// and the third chunk PIO2LO (pi/2's real distance below its double form)
+// is folded in too, so the reduced argument carries the TRUE pi/2 to
+// ~1e-32: n*C1 is exact (13 trailing zero bits, |n| <= 8191), n*C2 is
+// exact (11-bit mantissa), and both subtractions are exact by Sterbenz.
+// Returns (n, r, tail).
+// Validated domain: |x| <= 32pi (see the module header) — beyond it the
+// error grows only through the n = round(x*2/pi) multiply, which can pick
+// a neighbor when x*2/pi sits within ~1e-12 of a half-integer.
+fn reduce(x: f64) -> (i32, f64, f64) {
+  let ax = absF(x);
+  if ax <= 7.85398483276367076478e-1 {
+    return (0, x, 0.0);
+  }
+  let y = x * 0.6366197723675814;
+  let nf: f64;
+  if x >= 0.0 {
+    nf = floorF(y + 0.5);
+  } else {
+    nf = -floorF(-y + 0.5);
+  }
+  let n = nf as i32;
+  let r1 = x - nf * 1.57079632679415226448;
+  let r2 = r1 - nf * 7.44293515708704944700e-13;
+  let r = r2 - nf * 6.12323399573676603587e-17;
+  let tail = r2 - r - nf * 6.12323399573676603587e-17;
+  (n, r, tail)
+}
+
+// ----------------------------------------------------------------- sin --
+
+/// sin(x): verified bit-comparable with the host libm on [-32pi, 32pi]
+/// (see module header). sin(inf) = NaN, sin(NaN) = NaN, sin(-0) = -0.
+pub fn sin(x: f64) -> f64 {
+  let ax = absF(x);
+  if ax <= 7.85398483276367076478e-1 {
+    if ax < 1.49011611938476562500e-8 {
+      return x;
+    }
+    return sinKernel(x, 0.0, 0);
+  }
+  if x != x || ax == 1.0 / 0.0 {
+    return x - x;
+  }
+  let parts = reduce(x);
+  let n = parts.0;
+  let r = parts.1;
+  let tail = parts.2;
+  if n & 1 == 0 {
+    if n & 2 == 0 {
+      return sinKernel(r, tail, 1);
+    }
+    return -sinKernel(r, tail, 1);
+  }
+  if n & 2 == 0 {
+    return cosKernel(r, tail);
+  }
+  return -cosKernel(r, tail);
+}
+
+// ----------------------------------------------------------------- cos --
+
+/// cos(x): same validated domain as sin.
+pub fn cos(x: f64) -> f64 {
+  let ax = absF(x);
+  if ax <= 7.85398483276367076478e-1 {
+    if ax < 7.45058059692382812500e-9 {
+      return 1.0;
+    }
+    return cosKernel(x, 0.0);
+  }
+  if x != x || ax == 1.0 / 0.0 {
+    return x - x;
+  }
+  let parts = reduce(x);
+  let n = parts.0;
+  let r = parts.1;
+  let tail = parts.2;
+  if n & 1 == 0 {
+    if n & 2 == 0 {
+      return cosKernel(r, tail);
+    }
+    return -cosKernel(r, tail);
+  }
+  if n & 2 == 0 {
+    return -sinKernel(r, tail, 1);
+  }
+  return sinKernel(r, tail, 1);
+}
+
+// ----------------------------------------------------------------- tan --
+
+/// tan(x): same validated domain as sin. tan(0) = 0 with sign.
+pub fn tan(x: f64) -> f64 {
+  let ax = absF(x);
+  if ax <= 7.85398483276367076478e-1 {
+    if ax < 7.45058059692382812500e-9 {
+      return x;
+    }
+    return tanKernel(x, 0.0, 1);
+  }
+  if x != x || ax == 1.0 / 0.0 {
+    return x - x;
+  }
+  let parts = reduce(x);
+  let n = parts.0;
+  let r = parts.1;
+  let tail = parts.2;
+  let iy = 1 - ((n & 1) << 1);
+  return tanKernel(r, tail, iy);
+}
+
+// ---------------------------------------------------------------- atan --
+
+/// atan(x): the msun s_atan.c reduction into four atanhi/atanlo segments.
+/// atan(±0) = ±0, atan(±inf) = ±pi/2, NaN propagates.
+pub fn atan(x: f64) -> f64 {
+  let ax = absF(x);
+  if x != x {
+    return x;
+  }
+  if ax >= 7.37869762948382064640e19 {
+    // |x| >= 2^66: atan is pi/2 to within half an ulp (the msun branch
+    // returns atanhi[3] + atanlo[3] for every finite value up here).
+    if x > 0.0 {
+      return 1.57079632679489655800 + 6.12323399573676603587e-17;
+    }
+    return -1.57079632679489655800 - 6.12323399573676603587e-17;
+  }
+  if ax < 0.4375 {
+    if ax < 7.45058059692382812500e-9 {
+      return x;
+    }
+    return atanPoly(x, -1);
+  }
+  // Reduce into one of the four segments (on |x|, like msun).
+  let id: i32;
+  let v: f64;
+  if ax < 1.1875 {
+    if ax < 0.6875 {
+      id = 0;
+      v = (2.0 * ax - 1.0) / (2.0 + ax);
+    } else {
+      id = 1;
+      v = (ax - 1.0) / (ax + 1.0);
+    }
+  } else {
+    if ax < 2.4375 {
+      id = 2;
+      v = (ax - 1.5) / (1.0 + 1.5 * ax);
+    } else {
+      id = 3;
+      v = -1.0 / ax;
+    }
+  }
+  let z = atanPoly(v, id);
+  if x < 0.0 {
+    return -z;
+  }
+  z
+}
+
+// The shared atan tail: polynomial plus the segment's hi/lo correction.
+// id < 0 means the tiny-x form (|x| < 0.4375).
+fn atanPoly(v: f64, id: i32) -> f64 {
+  let z = v * v;
+  let w = z * z;
+  let s1 = z *
+    (3.33333333333329318027e-1 +
+      w *
+        (1.42857142725034663711e-1 +
+          w *
+            (9.09088713343650656196e-2 +
+              w *
+                (6.66107313738753120669e-2 +
+                  w * (4.97687799461593236017e-2 + w * 1.62858201153657823623e-2)))));
+  let s2 = w *
+    (-1.99999999998764832476e-1 +
+      w *
+        (-1.11111104054623557880e-1 +
+          w *
+            (-7.69187620504482999495e-2 +
+              w * (-5.83357013379057348645e-2 + w * -3.65315727442169155270e-2))));
+  if id < 0 {
+    return v - v * (s1 + s2);
+  }
+  // atanhi/atanlo[id], the four segment constants.
+  let hi = if id == 0 {
+    4.63647609000806093515e-1
+  } else {
+    if id == 1 {
+      7.85398163397448278999e-1
+    } else {
+      if id == 2 {
+        9.82793723247329054082e-1
+      } else {
+        1.57079632679489655800
+      }
+    }
+  };
+  let lo = if id == 0 {
+    2.26987774529616870924e-17
+  } else {
+    if id == 1 {
+      3.06161699786838301793e-17
+    } else {
+      if id == 2 {
+        1.39033110312309984516e-17
+      } else {
+        6.12323399573676603587e-17
+      }
+    }
+  };
+  return hi - (v * (s1 + s2) - lo - v);
+}
+
+// --------------------------------------------------------------- asin --
+
+/// asin(x): |x| > 1 is NaN, asin(±1) = ±pi/2, asin(±0) = ±0.
+pub fn asin(x: f64) -> f64 {
+  let ax = absF(x);
+  if x != x {
+    return x;
+  }
+  if ax >= 1.0 {
+    if ax == 1.0 {
+      return x * 1.57079632679489655800 + x * 6.12323399573676603587e-17;
+    }
+    return 0.0 / 0.0;
+  }
+  if ax < 0.5 {
+    if ax < 1.49011611938476562500e-8 {
+      return x;
+    }
+    let t = x * x;
+    let p = t * asinPS(t);
+    let q = 1.0 + t * asinQS(t);
+    return x + x * (p / q);
+  }
+  // 0.5 <= |x| < 1
+  let w = 1.0 - ax;
+  let t = w * 0.5;
+  let p = t * asinPS(t);
+  let q = 1.0 + t * asinQS(t);
+  let s = sqrt(t);
+  let bigT: f64;
+  if ax >= 9.74999904632568359375e-1 {
+    let ww = p / q;
+    bigT = 1.57079632679489655800 - (2.0 * (s + s * ww) - 6.12323399573676603587e-17);
+  } else {
+    let wt = truncLow(s);
+    let c = (t - wt * wt) / (s + wt);
+    let r = p / q;
+    let p2 = 2.0 * s * r - (6.12323399573676603587e-17 - 2.0 * c);
+    let q2 = 7.85398163397448278999e-1 - 2.0 * wt;
+    bigT = 7.85398163397448278999e-1 - (p2 - q2);
+  }
+  if x < 0.0 {
+    return -bigT;
+  }
+  bigT
+}
+
+// The pS polynomial shared by asin and acos (argument t = x*x or z).
+fn asinPS(t: f64) -> f64 {
+  1.66666666666666657415e-1 +
+    t *
+      (-3.25565818622400915405e-1 +
+        t *
+          (2.01212532134862925881e-1 +
+            t *
+              (-4.00555345006794114027e-2 +
+                t * (7.91534994289814532176e-4 + t * 3.47933107596021167570e-5))))
+}
+
+// The qS polynomial shared by asin and acos.
+fn asinQS(t: f64) -> f64 {
+  -2.40339491173441421878 +
+    t * (2.02094576023350569471 + t * (-6.88283971605453293030e-1 + t * 7.70381505559019352791e-2))
+}
+
+// ---------------------------------------------------------------- acos --
+
+/// acos(x): |x| > 1 is NaN, acos(1) = 0, acos(-1) = pi, acos(0) = pi/2.
+pub fn acos(x: f64) -> f64 {
+  let ax = absF(x);
+  if x != x {
+    return x;
+  }
+  if ax >= 1.0 {
+    if ax == 1.0 {
+      if x > 0.0 {
+        return 0.0;
+      }
+      return 3.14159265358979311600 + 2.0 * 6.12323399573676603587e-17;
+    }
+    return 0.0 / 0.0;
+  }
+  if ax < 0.5 {
+    if ax <= 6.93890052135212726113e-18 {
+      return 1.57079632679489655800 + 6.12323399573676603587e-17;
+    }
+    let z = x * x;
+    let p = z * asinPS(z);
+    let q = 1.0 + z * asinQS(z);
+    let r = p / q;
+    return 1.57079632679489655800 - (x - (6.12323399573676603587e-17 - x * r));
+  }
+  if x < 0.0 {
+    // x < -0.5
+    let z = (1.0 + x) * 0.5;
+    let p = z * asinPS(z);
+    let q = 1.0 + z * asinQS(z);
+    let s = sqrt(z);
+    let r = p / q;
+    let w = r * s - 6.12323399573676603587e-17;
+    return 3.14159265358979311600 - 2.0 * (s + w);
+  }
+  // x > 0.5
+  let z = (1.0 - x) * 0.5;
+  let s = sqrt(z);
+  let df = truncLow(s);
+  let c = (z - df * df) / (s + df);
+  let p = z * asinPS(z);
+  let q = 1.0 + z * asinQS(z);
+  let r = p / q;
+  let w = r * s + c;
+  return 2.0 * (df + w);
+}
+
+// --------------------------------------------------------------- atan2 --
+
+/// atan2(y, x): the angle of (x, y), all four quadrants, with the full
+/// IEEE zero/infinity table. atan2(±0, -0) = ±pi, atan2(±0, +0) = ±0,
+/// either argument infinite picks the quadrant constants.
+pub fn atan2(y: f64, x: f64) -> f64 {
+  if x != x || y != y {
+    return 0.0 / 0.0;
+  }
+  if x == 1.0 {
+    return atan(y);
+  }
+  // m = 2*sign(x) + sign(y) on the IEEE sign bits (zeros included).
+  let xSign = x < 0.0 || isNegZero(x);
+  let ySign = y < 0.0 || isNegZero(y);
+  let m = if xSign {
+    2
+  } else {
+    0
+  } + if ySign {
+    1
+  } else {
+    0
+  };
+  if y == 0.0 {
+    if m == 0 || m == 1 {
+      return y;
+    }
+    if m == 2 {
+      return 3.14159265358979311600;
+    }
+    return -3.14159265358979311600;
+  }
+  if x == 0.0 {
+    if y < 0.0 || isNegZero(y) {
+      return -1.57079632679489655800;
+    }
+    return 1.57079632679489655800;
+  }
+  let xInf = x == 1.0 / 0.0 || x == -1.0 / 0.0;
+  let yInf = y == 1.0 / 0.0 || y == -1.0 / 0.0;
+  if xInf {
+    if yInf {
+      if m == 0 {
+        return 7.85398163397448278999e-1;
+      }
+      if m == 1 {
+        return -7.85398163397448278999e-1;
+      }
+      if m == 2 {
+        return 3.0 * 7.85398163397448278999e-1;
+      }
+      return -3.0 * 7.85398163397448278999e-1;
+    }
+    if m == 0 {
+      return 0.0;
+    }
+    if m == 1 {
+      return -0.0;
+    }
+    if m == 2 {
+      return 3.14159265358979311600;
+    }
+    return -3.14159265358979311600;
+  }
+  if yInf {
+    if y < 0.0 || isNegZero(y) {
+      return -1.57079632679489655800;
+    }
+    return 1.57079632679489655800;
+  }
+  // Ratio bucket via the IEEE hi words (reconstructed exactly).
+  let iy = hiBits(absF(y));
+  let ix = hiBits(absF(x));
+  let k = iy - ix >> 20;
+  let z: f64;
+  if k > 60 {
+    // |y|/|x| > 2^60: the answer is pi/2 to within one rounding, so the
+    // quadrant folds away (msun folds m with &= 1 here).
+    z = 1.57079632679489655800 + 0.5 * 1.2246467991473531772e-16;
+    if m == 0 || m == 2 {
+      return z;
+    }
+    return -z;
+  }
+  if xSign && k < -60 {
+    z = 0.0;
+  } else {
+    z = atan(absF(y / x));
+  }
+  if m == 0 {
+    return z;
+  }
+  if m == 1 {
+    return -z;
+  }
+  if m == 2 {
+    return 3.14159265358979311600 - (z - 1.22464679914735320717e-16);
+  }
+  return z - 1.22464679914735320717e-16 - 3.14159265358979311600;
+}
+
+// ------------------------------------------------- hyperbolic family --
+
+// e^x - 1, to double accuracy where exp(x) - 1 would cancel: for |x| below
+// 0.35 the Taylor sum x + x^2/2! + ... + x^13/13! is evaluated by Horner
+// (the truncation there is below 10^-18 of the answer), and for larger
+// arguments exp itself is exact enough that the subtraction costs only the
+// last bit or two. Signed zero law: expm1(±0) = ±0; expm1(-inf) = -1.
+/// e^x - 1, to double accuracy where exp(x) - 1 would cancel: a Horner
+/// Taylor sum for |x| < 0.35, exp itself above it. expm1(+/-0) = +/-0,
+/// expm1(-inf) = -1.
+pub fn expm1(x: f64) -> f64 {
+  if x.isNaN() {
+    return x;
+  }
+  if x == 0.0 {
+    return x;
+  }
+  if x.isInfinite() {
+    if x > 0.0 {
+      return x;
+    }
+    return -1.0;
+  }
+  let ax = if x < 0.0 {
+    -x
+  } else {
+    x
+  };
+  if ax < 0.35 {
+    // x * (1 + x/2! + x^2/3! + ... + x^12/13!), innermost term first.
+    let mut acc = x / 6227020800.0;
+    acc = x * (1.0 / 479001600.0 + acc);
+    acc = x * (1.0 / 39916800.0 + acc);
+    acc = x * (1.0 / 3628800.0 + acc);
+    acc = x * (1.0 / 362880.0 + acc);
+    acc = x * (1.0 / 40320.0 + acc);
+    acc = x * (1.0 / 5040.0 + acc);
+    acc = x * (1.0 / 720.0 + acc);
+    acc = x * (1.0 / 120.0 + acc);
+    acc = x * (1.0 / 24.0 + acc);
+    acc = x * (1.0 / 6.0 + acc);
+    acc = x * (1.0 / 2.0 + acc);
+    return x * (1.0 + acc);
+  }
+  exp(x) - 1.0
+}
+
+// Hyperbolic sine. For |x| past 22 the e^-x term is below one ulp of the
+// answer, so sinh(|x|) = e^|x| / 2, computed through the half exponent
+// (0.5*x is an exact halving, so no bits of the argument are lost and the
+// result overflows only when the true sinh does). Signed zero and infinity
+// pass through with their sign.
+/// Hyperbolic sine, through the half exponent (0.5*x is an exact halving,
+/// so the result overflows only when the true sinh does). Signed zero and
+/// infinity pass through with their sign.
+pub fn sinh(x: f64) -> f64 {
+  if x.isNaN() {
+    return x;
+  }
+  if x == 0.0 {
+    return x;
+  }
+  if x.isInfinite() {
+    return x;
+  }
+  // sinh is odd: compute on |x| and put the sign back. The combination
+  // 0.5*t + 0.5*t/(t+1) (t = expm1(|x|), the exact identity
+  // sinh = ((t+1) - 1/(t+1))/2) must never see a negative t: there t sits
+  // in (-1, 0) and t/(t+1) divides by e^|x| - 1, amplifying expm1's last
+  // bit into hundreds of ulps of the answer.
+  let ax = if x < 0.0 {
+    -x
+  } else {
+    x
+  };
+  let mag = if ax > 22.0 {
+    // e^-x is below one ulp of the answer here: sinh(|x|) = e^|x| / 2,
+    // through the half exponent (0.5*x is an exact halving, so no bits of
+    // the argument are lost and the result overflows only when the true
+    // sinh does).
+    let t = exp(0.5 * ax);
+    0.5 * t * t
+  } else {
+    let t = expm1(ax);
+    0.5 * t + 0.5 * t / (t + 1.0)
+  };
+  if x < 0.0 {
+    return -mag;
+  }
+  mag
+}
+
+// Hyperbolic cosine, always positive: 1 at ±0, +inf at ±inf. Inside the
+// finite range the answer is 0.5*e^x + 0.5/e^x (the host's own shape, so
+// with a bit-exact exp the two agree bit for bit); past it the half
+// exponent computes e^x / 2 without losing argument bits or overflowing
+// early.
+/// Hyperbolic cosine, always positive: 1 at +/-0, +inf at +/-inf, and
+/// 0.5*e^x + 0.5/e^x in the finite range (bit-for-bit the host's own
+/// shape when exp is bit-exact).
+pub fn cosh(x: f64) -> f64 {
+  if x.isNaN() {
+    return x;
+  }
+  if x == 0.0 {
+    return 1.0;
+  }
+  if x.isInfinite() {
+    if x < 0.0 {
+      return -x;
+    }
+    return x;
+  }
+  let ax = if x < 0.0 {
+    -x
+  } else {
+    x
+  };
+  if ax <= 709.0 {
+    let t = exp(ax);
+    return 0.5 * t + 0.5 / t;
+  }
+  let t = exp(0.5 * ax);
+  0.5 * t * t
+}
+
+/// Hyperbolic tangent: ±0 at ±0, ±1 at ±inf and past 22 (1 - tanh(22) is
+/// below half an ulp of 1); otherwise t/(t+2) with t = expm1(2x), the
+/// (e^2x - 1)/(e^2x + 1) quotient written so the small-argument accuracy
+/// rides entirely on expm1.
+pub fn tanh(x: f64) -> f64 {
+  if x.isNaN() {
+    return x;
+  }
+  if x == 0.0 {
+    return x;
+  }
+  if x.isInfinite() {
+    if x > 0.0 {
+      return 1.0;
+    }
+    return -1.0;
+  }
+  let ax = if x < 0.0 {
+    -x
+  } else {
+    x
+  };
+  if ax >= 22.0 {
+    if x < 0.0 {
+      return -1.0;
+    }
+    return 1.0;
+  }
+  let t = expm1(2.0 * x);
+  t / (t + 2.0)
+}
+
+// ------------------------------------------------------- float remainder --
+
+// The IEEE remainder x - n*y with n = trunc(x/y): |result| < |y|, the sign
+// of the result is the sign of x, and the result is EXACT — computed
+// entirely on integer significands, with no rounding anywhere. Specials,
+// following IEEE 754 fmod: NaN operands, an infinite x, or a zero y answer
+// NaN; a finite x over an infinite y answers x; a zero x answers ±0.
+//
+// The reduction works on (significand, scale) pairs: x = mx*2^ex, y =
+// my*2^ey, exactly as the bit patterns say. When ex >= ey the loop doubles
+// the remainder significand once per exponent step and subtracts my while
+// it fits (r stays below 2*my, so three subtractions always suffice), which
+// lands on (mx*2^(ex-ey)) mod my — the true remainder's significand at
+// y's scale. When ex < ey, x is smaller than y unless the significands say
+// otherwise; in that one case an integer mod at the common scale finishes
+// the job. Every double is a multiple of 2^-1074, so the result is always
+// exactly representable.
+/// The IEEE remainder x - n*y with n = trunc(x/y): |result| < |y|, the
+/// result's sign is x's sign, and the result is EXACT — computed on
+/// integer significands, no rounding anywhere. Specials per IEEE 754.
+pub fn fmod(x: f64, y: f64) -> f64 {
+  if x.isNaN() || y.isNaN() || x.isInfinite() || y == 0.0 {
+    // Quiet NaN. A float division cannot trap, and 0/0 is the canonical
+    // quiet-NaN spelling the runtime itself produces.
+    return 0.0 / 0.0;
+  }
+  if y.isInfinite() {
+    return x;
+  }
+  if x == 0.0 {
+    return x;
+  }
+
+  // Significand and scale of each operand. hiBits is built for normals
+  // (its exponent field is garbage below 2^-1022), so a subnormal is
+  // detected by magnitude and its significand read off directly: the value
+  // divided by 2^-1074 is an exact integer there.
+  let axAbs = absF(x);
+  let ayAbs = absF(y);
+  let smallestNormal = 2.2250738585072014e-308;
+  let mx: i64;
+  let my: i64;
+  let ex: i32;
+  let ey: i32;
+  if axAbs < smallestNormal {
+    mx = (axAbs / pow2(-1074)) as i64;
+    ex = -1074;
+  } else {
+    let hx = hiBits(x);
+    let lx = loBits(x);
+    mx = (hx & 0xFFFFF) as i64 << 32 | lx as i64 & 0xFFFFFFFF | 4503599627370496;
+    ex = (hx >> 20 & 0x7FF) - 1075;
+  }
+  if ayAbs < smallestNormal {
+    my = (ayAbs / pow2(-1074)) as i64;
+    ey = -1074;
+  } else {
+    let hy = hiBits(y);
+    let ly = loBits(y);
+    my = (hy & 0xFFFFF) as i64 << 32 | ly as i64 & 0xFFFFFFFF | 4503599627370496;
+    ey = (hy >> 20 & 0x7FF) - 1075;
+  }
+
+  let mut r: i64 = 0;
+  let scale: i32;
+  if ex >= ey {
+    // Reduce mx*2^(ex-ey) modulo my. The integer mod starts the remainder
+    // below my (and covers ex == ey outright), then one doubling per
+    // exponent step with at most one subtraction each keeps it exact and
+    // cheap for any width of y, subnormal included.
+    r = mx % my;
+    let mut d = ex - ey;
+    while d > 0 {
+      r = r + r;
+      if r >= my {
+        r = r - my;
+      }
+      d -= 1;
+    }
+    scale = ey;
+  } else {
+    // x's exponent is below y's: x < y unless mx reaches my*2^(ey-ex).
+    let s = ey - ex;
+    if s > 54 {
+      return x;
+    }
+    // my*2^s may overflow i64 for large s; anything past 2^62 is certainly
+    // above mx, and mx itself is below 2^53, so saturate the comparison.
+    let top = mx >> s;
+    if my > top {
+      return x;
+    }
+    // Same scale: one integer mod finishes it.
+    r = mx % (my << s);
+    if r == 0 {
+      return zeroLike(x);
+    }
+    scale = ex;
+  }
+  if r == 0 {
+    return zeroLike(x);
+  }
+
+  // Assemble r*2^scale with x's sign: normalize the significand, then lay
+  // the biased exponent and fraction back over the bit pattern.
+  let t = msbOf(r);
+  let eBiased = t + scale + 1023;
+  let neg = x < 0.0 || isNegZero(x);
+  if eBiased >= 1 {
+    let frac = r << 52 - t & 4503599627370495;
+    let hi = eBiased << 20 | (frac >> 32) as i32;
+    let lo = (frac & 0xFFFFFFFF) as i32;
+    return withSign(hi, lo, neg);
+  }
+  // Subnormal remainder: the value is k * 2^-1074 exactly.
+  let k = r << scale + 1074;
+  let hi = (k >> 32) as i32;
+  let lo = (k & 0xFFFFFFFF) as i32;
+  withSign(hi, lo, neg)
+}
+
+// Zero with the sign of x (the fmod law "return 0*x").
+fn zeroLike(x: f64) -> f64 {
+  if x < 0.0 || isNegZero(x) {
+    return -0.0;
+  }
+  0.0
+}
+
+// Position of the highest set bit of v (v in [1, 2^54)).
+fn msbOf(v: i64) -> i32 {
+  let mut t = 0;
+  let mut v2 = v;
+  while v2 > 1 {
+    v2 = v2 >> 1;
+    t += 1;
+  }
+  t
+}
+
+// Sign-bit applied to an exponent/fraction pair (non-negative pattern in).
+fn withSign(hi: i32, lo: i32, neg: bool) -> f64 {
+  if neg {
+    return fromBits(hi | -2147483648, lo);
+  }
+  fromBits(hi, lo)
+}
+
+// ------------------------------------------------- the scalar family --
+
+// The integer-scalar half named in the header: abs / min / max / clamp
+// over i32 and i64, plus the f64 clamp. Every function is a pure,
+// exact, never-trapping walk of one or two comparisons; the wrap law is
+// the language's own (see abs's negative corner).
+
+/// The magnitude of `v`: negatives lose the sign, non-negatives pass
+/// through. THE NEGATIVE CORNER, stated exactly: `abs(i32 MIN)` is still
+/// MIN, because the language's `-` wraps silently and `0 - MIN` has no
+/// i32 answer above zero — the same law i64's spelling carries at ITS
+/// MIN. No traps, no Option; callers who need the overflow answered
+/// spell `checked::` arithmetic around it.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The magnitude, and the negative corner pinned: MIN has no
+///   // positive i32 twin, the wrap answers MIN back.
+///   println(math.abs(0 - 7));
+///   println(math.abs(-2147483648));
+///   0
+/// }
+/// ```
+///
+/// Prints `7`, then `-2147483648` — the negative corner wraps, MIN has no positive twin.
+pub fn abs(v: i32) -> i32 {
+  if v < 0 {
+    0 - v
+  } else {
+    v
+  }
+}
+
+/// The magnitude of `v`, the i64 spelling — the i32 walk's exact wide
+/// twin, MIN wrapping to itself at the same corner (`absI64(i64 MIN)` is
+/// i64 MIN).
+pub fn absI64(v: i64) -> i64 {
+  if v < 0 {
+    0 - v
+  } else {
+    v
+  }
+}
+
+/// The smaller of `a` and `b`, the i32 spelling. Ties answer `a` — the
+/// first argument wins (the walk is one `a <= b` test). The builtin
+/// `a.min(b)` on f64/f32 receivers is the float spelling (its NaN law is
+/// the builtin's); this is the integer home.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // One comparison each; ties answer the first argument.
+///   println("${math.min(3, 9)} ${math.max(3, 9)} ${math.max(5, 5)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `3 9 5`.
+pub fn min(a: i32, b: i32) -> i32 {
+  if a <= b {
+    a
+  } else {
+    b
+  }
+}
+
+/// The larger of `a` and `b`, the i32 spelling — `min`'s twin with the
+/// mirrored test; ties answer `a`.
+pub fn max(a: i32, b: i32) -> i32 {
+  if a >= b {
+    a
+  } else {
+    b
+  }
+}
+
+/// The smaller of `a` and `b`, the i64 spelling — the tie law and the
+/// method seam `min` states, one width up.
+pub fn minI64(a: i64, b: i64) -> i64 {
+  if a <= b {
+    a
+  } else {
+    b
+  }
+}
+
+/// The larger of `a` and `b`, the i64 spelling — `minI64`'s twin with
+/// the mirrored test.
+pub fn maxI64(a: i64, b: i64) -> i64 {
+  if a >= b {
+    a
+  } else {
+    b
+  }
+}
+
+/// `v` held inside `[lo, hi]`: below `lo` answers `lo`, above `hi`
+/// answers `hi`, otherwise `v` passes through — the low test FIRST, the
+/// order every hand-rolled channel clamp in the tree spells. An INVERTED
+/// range (lo > hi) never traps and still answers by the same two tests
+/// in order: `lo` exactly when `v < lo`, `hi` otherwise (the interval is
+/// empty, so some bound always fires). The i32 spelling; the bounds are
+/// inclusive by construction.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The channel-clamp shape the paint laws use: under, inside,
+///   // over, and the inverted range answering by the same two tests
+///   // (7 is above hi=2, so hi fires).
+///   println("${math.clamp(-4, 0, 255)} ${math.clamp(200, 0, 255)} ${math.clamp(300, 0, 255)} ${math.clamp(7, 5, 2)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0 200 255 2`.
+pub fn clamp(v: i32, lo: i32, hi: i32) -> i32 {
+  if v < lo {
+    lo
+  } else {
+    if v > hi {
+      hi
+    } else {
+      v
+    }
+  }
+}
+
+/// `v` held inside `[lo, hi]`, the i64 spelling — `clamp`'s law one
+/// width up: below `lo` answers `lo` (first), above `hi` answers `hi`,
+/// otherwise `v`.
+pub fn clampI64(v: i64, lo: i64, hi: i64) -> i64 {
+  if v < lo {
+    lo
+  } else {
+    if v > hi {
+      hi
+    } else {
+      v
+    }
+  }
+}
+
+/// `v` held inside `[lo, hi]`, the f64 spelling — `clamp`'s law over the
+/// floats, with the two float corners pinned: NaN compares false against
+/// BOTH bounds, so a NaN input passes through unchanged; signed zeros
+/// pass through too (`clamp(-0.0, -1.0, 1.0)` is `-0.0`). Infinities
+/// clamp like any out-of-range value. The builtin float methods
+/// (`a.min(b).max(lo)` spellings) stay the f64 receiver's own surface;
+/// this is the free-spelling home with the if-chain law, not the
+/// min/max composition — the same two tests in the same order, an
+/// inverted range answering by them exactly as `clamp` states.
+pub fn clampF64(v: f64, lo: f64, hi: f64) -> f64 {
+  if v < lo {
+    lo
+  } else {
+    if v > hi {
+      hi
+    } else {
+      v
+    }
+  }
+}
+
+/// `x` rounded to the nearest whole number as an f64, EXACT HALVES GOING
+/// AWAY FROM ZERO: 2.5 rounds to 3.0, -2.5 to -3.0, 0.5 to 1.0, -0.5 to
+/// -1.0 — the tie law std/fmt's fixed form states at every decimal cut,
+/// here at the integer one. The builtin `x.nearest()` is the OTHER tie
+/// law (ties to even: 2.5 to 2.0); this is the free spelling for the
+/// rounding humans and emitters mean. Below one half the value rounds
+/// toward zero (0.49999999999999994 — the largest double below 0.5 —
+/// rounds to 0.0, which the `floor(x + 0.5)` reflex gets wrong through
+/// the addition's rounding). NaN passes through; infinities and every
+/// magnitude at or beyond 2^52 are already whole numbers and pass
+/// through unchanged. THE ZERO SIGN is not observed: a rounded-to-zero
+/// answer is the positive zero (rho's `<` and `==` cannot tell the two
+/// zeros apart). Exact by construction: the fractional part `x - trunc(x)`
+/// is an exact subtraction (both doubles share the scale below one), so
+/// the half decision is exact for every input.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The tie law is away from zero, both signs; below one half
+///   // rounds toward zero even at the 0.49999999999999994 corner.
+///   println("${math.round(2.5)} ${math.round(-2.5)} ${math.round(0.5)}");
+///   println("${math.round(2.4)} ${math.round(0.49999999999999994)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `3 -3 1`, then `2 0` — halves away from zero, the sub-half corner exact.
+pub fn round(x: f64) -> f64 {
+  if x != x {
+    return x;
+  }
+  if x >= 4.503599627370496e+15 || x <= -4.503599627370496e+15 {
+    return x;
+  }
+  let t = x as i64 as f64;
+  let d = x - t;
+  if d >= 0.5 {
+    t + 1.0
+  } else {
+    if d <= -0.5 {
+      t - 1.0
+    } else {
+      t
+    }
+  }
+}

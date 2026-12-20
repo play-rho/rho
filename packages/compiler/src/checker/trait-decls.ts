@@ -1,0 +1,222 @@
+// Synthesized trait declarations and operator tables the checker registers on demand — moved verbatim from checker.ts.
+
+import {
+  AssignOp,
+  BinaryOp,
+  Param,
+  TraitDecl,
+  TraitMethodSig,
+  TypeExpr,
+} from "../ast.js";
+import { Span } from "../span.js";
+import { typeExprMentionsAny } from "./mono-helpers.js";
+
+/**
+ * The binary operator whose operand rule each compound assignment follows.
+ * `=` is not a compound operator and is handled before this table is consulted.
+ */
+export const COMPOUND_BINARY_OP: Record<Exclude<AssignOp, "=">, BinaryOp> = {
+  "+=": "+",
+  "-=": "-",
+  "*=": "*",
+  "/=": "/",
+  "%=": "%",
+  "&=": "&",
+  "|=": "|",
+  "^=": "^",
+  "<<=": "<<",
+  ">>=": ">>",
+};
+
+/**
+ * The predefined operator traits. Each is a compiler-provided `trait`
+ * declaration (a user `trait Add` is rejected as a duplicate), so an
+ * `impl Add for Vec2 { fn add(self, other: Vec2) -> Vec2 { ... } }` needs no
+ * trait declaration of its own. Dispatch is compile-time: `a + b` where `a`
+ * is a user struct/enum resolves to the impl's mangled method exactly like a
+ * trait-method call, and primitives keep their built-in operators (an impl
+ * targeting a primitive is rejected, so nothing can shadow them).
+ */
+export const OPERATOR_TRAIT_SPECS: { trait: string; method: string; ret: "Self" | "bool" | "i32" }[] = [
+  { trait: "Add", method: "add", ret: "Self" },
+  { trait: "Sub", method: "sub", ret: "Self" },
+  { trait: "Mul", method: "mul", ret: "Self" },
+  { trait: "Div", method: "div", ret: "Self" },
+  { trait: "Rem", method: "rem", ret: "Self" },
+  { trait: "Neg", method: "neg", ret: "Self" },
+  { trait: "BitAnd", method: "bitand", ret: "Self" },
+  { trait: "BitOr", method: "bitor", ret: "Self" },
+  { trait: "BitXor", method: "bxor", ret: "Self" },
+  { trait: "Shl", method: "shl", ret: "Self" },
+  { trait: "Shr", method: "shr", ret: "Self" },
+  // `Eq` provides both `==` and `!=`: the lowerer negates the impl result for `!=`.
+  { trait: "Eq", method: "eq", ret: "bool" },
+  // `Cmp` provides all four ordering operators: the lowerer compares the
+  // impl's i32 result against zero (negative / zero / positive).
+  { trait: "Cmp", method: "cmp", ret: "i32" },
+];
+
+export const OPERATOR_TRAIT_NAMES: ReadonlySet<string> = new Set(OPERATOR_TRAIT_SPECS.map((s) => s.trait));
+
+/** Binary operator -> the operator trait and its method that provide it. */
+export const BINARY_OPERATOR_TRAITS: Partial<Record<BinaryOp, { trait: string; method: string }>> = {
+  "+": { trait: "Add", method: "add" },
+  "-": { trait: "Sub", method: "sub" },
+  "*": { trait: "Mul", method: "mul" },
+  "/": { trait: "Div", method: "div" },
+  "%": { trait: "Rem", method: "rem" },
+  "&": { trait: "BitAnd", method: "bitand" },
+  "|": { trait: "BitOr", method: "bitor" },
+  "^": { trait: "BitXor", method: "bxor" },
+  "<<": { trait: "Shl", method: "shl" },
+  ">>": { trait: "Shr", method: "shr" },
+  "==": { trait: "Eq", method: "eq" },
+  "!=": { trait: "Eq", method: "eq" },
+  // All four ordering operators share the one `cmp` method; the lowerer
+  // compares its i32 result against zero per operator.
+  "<": { trait: "Cmp", method: "cmp" },
+  "<=": { trait: "Cmp", method: "cmp" },
+  ">": { trait: "Cmp", method: "cmp" },
+  ">=": { trait: "Cmp", method: "cmp" },
+};
+
+/** Build the synthetic `trait` declaration for one operator trait. */
+export function makeOperatorTraitDecl(spec: { trait: string; method: string; ret: "Self" | "bool" | "i32" }): TraitDecl {
+  const zero: Span = { start: 0, end: 0 };
+  const selfParam = (name: string): Param => ({
+    name,
+    nameSpan: zero,
+    type: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+    isSelf: true,
+    span: zero,
+  });
+  const params = spec.method === "neg" ? [selfParam("self")] : [selfParam("self"), selfParam("other")];
+  const returnType: TypeExpr =
+    spec.ret === "Self"
+      ? { kind: "NamedType", name: "Self", typeArgs: [], span: zero }
+      : { kind: "NamedType", name: spec.ret, typeArgs: [], span: zero };
+  const method: TraitMethodSig = {
+    name: spec.method,
+    nameSpan: zero,
+    params,
+    returnType,
+    span: zero,
+  };
+  return {
+    kind: "TraitDecl",
+    isPub: true,
+    name: spec.trait,
+    nameSpan: zero,
+    methods: [method],
+    span: zero,
+  };
+}
+
+/**
+ * The Show trait, the one printing contract: `println`/`print`/`eprint`/
+ * `eprintln` and the `${...}` interpolation dispatch through it for every
+ * type the scalars' formatters do not already cover. One trait, not Rust's
+ * two (`Debug` + `Display`): rho has no streaming writer and no derive, the
+ * two-trait split buys nothing, and the one thing it would price in — quoted
+ * nested strings — is a rendering law of the compiler-provided printers, not
+ * a second trait (§14's decision row). Like the operator traits it is a
+ * compiler-provided declaration (a user `trait Show` is rejected as a
+ * duplicate), an `impl Show for P` needs no declaration of its own, and a
+ * user impl always wins over the compiler-provided default printer.
+ *
+ * The signature names `Self` only in the receiver, so `dyn Show` falls out
+ * of the object-safety rule: a trait object's flat vtable can resolve
+ * `show`, and any Show-carrying value upcasts into it.
+ */
+export function makeShowTraitDecl(): TraitDecl {
+  const zero: Span = { start: 0, end: 0 };
+  const method: TraitMethodSig = {
+    name: "show",
+    nameSpan: zero,
+    params: [
+      {
+        name: "self",
+        nameSpan: zero,
+        type: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+        isSelf: true,
+        span: zero,
+      },
+    ],
+    returnType: { kind: "NamedType", name: "string", typeArgs: [], span: zero },
+    span: zero,
+  };
+  return {
+    kind: "TraitDecl",
+    isPub: true,
+    name: "Show",
+    nameSpan: zero,
+    methods: [method],
+    span: zero,
+  };
+}
+
+/**
+ * The Drop trait, the one destructor hook: `impl Drop for S { fn drop(mut
+ * self) { ... } }` runs when a value of `S` dies — the moment its strong
+ * reference count reaches zero, BEFORE the heap fields are disposed and the
+ * memory returns to the free list, so the body can still read its own
+ * fields. Like the operator traits and Show it is a compiler-provided
+ * declaration (a user `trait Drop` is rejected as a duplicate); unlike them
+ * its one requirement spells `mut self` — the hook receives the dying object
+ * as a borrowed view the way every mut method does, and the runtime's
+ * disposal walk owns the release, so there is no `self` to drop at the
+ * method's frame end. `mut self` is exactly why `dyn Drop` has no
+ * trait-object form (the vtable forwards the payload by value); a bound
+ * `[T: Drop]` names the impl for the bounds law but cannot dispatch the hook
+ * (mut methods are never bound-reachable). The hook is the compiler's to
+ * call: it fires through the iterative disposal walk, in reverse
+ * declaration order at scope end and through `?` early returns and `break`,
+ * and a reference cycle keeps every count above zero — the hooks never run
+ * and the leak report marks the stranded type.
+ */
+export function makeDropTraitDecl(): TraitDecl {
+  const zero: Span = { start: 0, end: 0 };
+  const method: TraitMethodSig = {
+    name: "drop",
+    nameSpan: zero,
+    params: [
+      {
+        name: "self",
+        nameSpan: zero,
+        type: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+        isSelf: true,
+        mutSelf: true,
+        span: zero,
+      },
+    ],
+    span: zero,
+  };
+  return {
+    kind: "TraitDecl",
+    isPub: true,
+    name: "Drop",
+    nameSpan: zero,
+    methods: [method],
+    span: zero,
+  };
+}
+
+/** The one name a trait object's flat vtable cannot resolve for a trait. */
+export const SELF_ONLY: readonly string[] = ["Self"];
+
+/**
+ * Whether `dyn Trait` can be written for this trait. A trait object's flat
+ * vtable needs every method signature concrete, and one that names `Self`
+ * (the predefined operator traits all do) is only known per implementing
+ * type.
+ */
+export function canBeTraitObject(trait: TraitDecl): boolean {
+  return trait.methods.every(
+    (method) =>
+      method.params.every(
+        (param) => param.isSelf === true || !typeExprMentionsAny(param.type, SELF_ONLY),
+      ) &&
+      (method.returnType === undefined || !typeExprMentionsAny(method.returnType, SELF_ONLY)),
+  );
+}
+

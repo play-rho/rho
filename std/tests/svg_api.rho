@@ -11,7 +11,7 @@
 // the cap forms, a stroked arc, closed versus open subpaths), and the
 // full round trip: path -> filled Image -> encodePng -> decodePng -> same
 // pixels. Every coverage count and byte sum is recomputed on the JS side
-// (tools/std.test.mjs) from an independent twin of the documented
+// (tools/std-tests-gfx.test.mjs) from an independent twin of the documented
 // pipeline; the arc runs compare within std/math's 1-ulp trig and
 // bit-exactly where no trig sits; the IDAT line hands Node's zlib the
 // compressed bytes to inflate against that twin. Zero live objects on

@@ -1,7 +1,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as api from "@play-rho/compiler";
-import { compileProgram, executeProgram, formatValue, runProgram } from "../src/core.js";
+import {
+  BOUND_HOST_GROUPS,
+  compileProgram,
+  executeProgram,
+  formatValue,
+  runProgram,
+} from "../src/core.js";
 
 describe("runProgram", () => {
   it("runs a program and reports its value, module size and heap state", async () => {
@@ -146,5 +155,62 @@ fn main() -> i32 {
     const result = await executeProgram(compiled.wasm!, undefined, source);
     assert.equal(result.ok, false);
     assert.match(result.runtimeError!, /rho_clock/);
+  });
+});
+
+describe("the std picker's capability marking law (BOUND_HOST_GROUPS)", () => {
+  // The std picker badges every unit the browser playground cannot run,
+  // against this constant (core.ts's BOUND_HOST_GROUPS — the set
+  // hostRunOptions binds). The set's shape is pinned in the capabilities
+  // tool's fast suite; these pins hold the RUN behavior to it over the real
+  // std units: a bound group's unit runs through the page's own execute
+  // path, an unbound group's unit refuses at instantiate naming the group —
+  // exactly the failure the badge warns about before the click.
+  const stdDir = fileURLToPath(new URL("../../../../std/", import.meta.url));
+  const stdScopes = [
+    {
+      dir: dirname(stdDir),
+      dependencies: [{ name: "std", root: stdDir, builtin: true }],
+    },
+  ];
+  const stdProjectWasm = (source: string): Uint8Array => {
+    const project = api.compileProject(source, {
+      path: join(dirname(stdDir), "pg-binding-probe.rho"),
+      resolve: (p, importingFile) => {
+        try {
+          return readFileSync(join(dirname(importingFile), p), "utf8");
+        } catch {
+          return null;
+        }
+      },
+      scopes: stdScopes,
+    });
+    if (!project.result.ok || project.result.wasm === undefined) {
+      throw new Error(`the probe does not compile: ${project.result.diagnostics.map((d) => d.message).join("; ")}`);
+    }
+    return project.result.wasm;
+  };
+
+  it("names exactly the groups a page-side run binds", () => {
+    assert.deepEqual([...BOUND_HOST_GROUPS].sort(), ["rho_canvas", "rho_clock", "rho_webaudio"]);
+  });
+
+  it("a clock unit's run goes through: the group is bound", async () => {
+    const wasm = stdProjectWasm(
+      `import "std/clock";\nfn main() -> i32 {\n  let _ = clock.now();\n  0\n}\n`,
+    );
+    const result = await executeProgram(new Uint8Array(wasm));
+    assert.equal(result.ok, true, result.runtimeError);
+    assert.equal(result.value, "0");
+    assert.equal(result.liveObjects, 0);
+  });
+
+  it("a securerandom unit's run refuses at instantiate, naming the unbound group", async () => {
+    const wasm = stdProjectWasm(
+      `import "std/securerandom";\nfn main() -> i32 {\n  let _ = securerandom.secureBytes(4);\n  0\n}\n`,
+    );
+    const result = await executeProgram(new Uint8Array(wasm));
+    assert.equal(result.ok, false, "the unbound group must refuse, not run");
+    assert.match(result.runtimeError!, /rho_securerandom/);
   });
 });

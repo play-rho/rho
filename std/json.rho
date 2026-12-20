@@ -1941,10 +1941,7 @@ pub fn serialize(v: Json) -> Bytes {
 ///
 /// Prints `{"n":2,"tag":"attic"}` — canonical bytes, as text in one call.
 pub fn serializeText(v: Json) -> string {
-  match string.fromBytes(serialize(v)) {
-    Option.Some(s) => s,
-    Option.None => "",
-  }
+  string.fromBytes(serialize(v)).unwrapOr("")
 }
 
 fn pushChar(mut out: Bytes, c: char) {
@@ -2638,10 +2635,7 @@ pub fn get(v: Json, key: string) -> Option[Json] {
 /// Prints `3`, then `-1` (the miss read the fallback Null), then `dflt`
 /// (a miss whose fallback is a usable Str).
 pub fn getOr(v: Json, key: string, fallback: Json) -> Json {
-  match findMember(v, key.intoBytes()) {
-    Option.Some(x) => x,
-    Option.None => fallback,
-  }
+  findMember(v, key.intoBytes()).unwrapOr(fallback)
 }
 
 /// The element of `Json.Arr` at `i`, or `fallback` when the read misses
@@ -2671,10 +2665,7 @@ pub fn getOr(v: Json, key: string, fallback: Json) -> Json {
 /// Prints `22`, then `-1` (the out-of-range read took the fallback Null),
 /// then `true` (21.5 is a Float, so asInt answers None).
 pub fn atOr(v: Json, i: i32, fallback: Json) -> Json {
-  match at(v, i) {
-    Option.Some(x) => x,
-    Option.None => fallback,
-  }
+  at(v, i).unwrapOr(fallback)
 }
 
 /// One object member built from a string key — the builder twin of `get`.

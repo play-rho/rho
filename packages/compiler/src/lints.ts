@@ -31,7 +31,7 @@
  */
 
 import type { BlockExpr, CastExpr, DestructurePattern, Expr, Item, Module, Pattern, Stmt } from "./ast.js";
-import type { RedundantCast } from "./checker.js";
+import type { RedundantCast, UnwrapOrMatch } from "./checker.js";
 import { scanComments, type CommentToken } from "./lexer.js";
 import { docExampleBlocks, isRhoDocBlock, parseDocSections } from "./doc-text.js";
 import { makeWarning, type Diagnostic } from "./span.js";
@@ -47,6 +47,9 @@ export const MANUAL_INDEX_LOOP_LINT_CODE = "W0210";
 
 /** The redundant-widening-cast lint: a scalar cast the implicit widening absorbs. */
 export const REDUNDANT_CAST_LINT_CODE = "W0212";
+
+/** The manual-unwrap-or lint: the `match o { Some(x) => x, None => d }` shape. */
+export const UNWRAP_OR_LINT_CODE = "W0213";
 
 /** The lint options a compile carries: which modules the lint voice runs over. */
 export interface LintOptions {
@@ -85,6 +88,8 @@ export interface LintVoice {
   doc: boolean;
   /** The style lints (W0210) — strictly the lint voice, never a plain compile. */
   indexLoop: boolean;
+  /** The manual-unwrap-or style lint (W0213) — the same lint-only voice. */
+  unwrapOr: boolean;
 }
 
 /**
@@ -106,7 +111,7 @@ export function lintVoiceFor(
   }
   const doc = isStdUnit ? mod.isRoot || !mod.isDependency || inEye : inEye;
   const indexLoop = options !== undefined && inEye;
-  return { doc, indexLoop };
+  return { doc, indexLoop, unwrapOr: indexLoop };
 }
 
 /** One module the lint pass runs over: its own source, AST and context. */
@@ -244,6 +249,146 @@ function castRegionStart(source: string, operandEnd: number, typeStart: number):
   const start = tailEnd ?? operandEnd;
   if (!/^\s*as\b/.test(source.slice(start, typeStart))) return undefined;
   return start;
+}
+
+// ---------------------------------------------------------------------------
+// The manual-unwrap-or lint (W0213)
+// ---------------------------------------------------------------------------
+
+/**
+ * The W0213 diagnostics for one module: the checker recorded the matches it
+ * resolved over the builtin Option/Result in the exact `unwrapOr` shape (see
+ * `CheckResult.unwrapOrMatches`); this pass attaches the file's coordinates,
+ * the message, and — where the rewrite is provably behavior-identical — the
+ * mechanical fix that spells the match as `scrutinee.unwrapOr(fallback)`.
+ *
+ * The rewrite's one semantic law: the method evaluates the fallback EAGERLY
+ * (the argument evaluates on every call, then dies unused when the carrying
+ * variant wins), while the match evaluates it only on the absent arm. The
+ * lint therefore speaks only when the fallback is a plain value — a literal,
+ * a bare name read, a field read, a tuple or array of those — whose eager
+ * evaluation cannot trap, call, return early or allocate observably; a
+ * computed fallback (a call, an index, arithmetic, a block with a `return`)
+ * is not the shape and stays silent. The fix also refuses a comment outside
+ * the two kept regions (the scrutinee's and the fallback's text survive
+ * verbatim; any other comment inside the match would be deleted text), the
+ * same never-lose-a-comment law every mechanical edit obeys.
+ *
+ * Casts outside this module's span are not its business; records outside the
+ * module's span are skipped the same way.
+ */
+export function unwrapOrLints(
+  matches: ReadonlyArray<UnwrapOrMatch>,
+  info: { source: string; base: number },
+): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  if (matches.length === 0) return out;
+  const comments = scanComments(info.source);
+  const moduleEnd = info.base + info.source.length;
+  for (const { match, scrutinee, binding, fallback, base } of matches) {
+    if (match.span.start < info.base || match.span.start >= moduleEnd) continue;
+    if (!fallbackIsPlainValue(fallback)) continue;
+    const carrying = base === "Option" ? "Some" : "Ok";
+    const absent = base === "Option" ? "None" : "Err(_)";
+    const shape =
+      `match o { ${carrying}(${binding}) => ${binding}, ${absent} => d }` +
+      ` spells the builtin 'unwrapOr' by hand`;
+    // The receiver's spelling: the scrutinee's own text, parenthesized when
+    // its top level binds looser than the method call (`a + b.unwrapOr(d)`
+    // would read the method off `b`). The parens are additive, so any
+    // scrutinee shape can still take the fix.
+    const scrutStart = scrutinee.span.start - info.base;
+    const scrutEnd = scrutinee.span.end - info.base;
+    const fallbackStart = fallback.span.start - info.base;
+    const fallbackEnd = fallback.span.end - info.base;
+    const scrutText = info.source.slice(scrutStart, scrutEnd);
+    const receiver = needsGrouping(scrutinee) ? `(${scrutText})` : scrutText;
+    const replacement = `${receiver}.unwrapOr(${info.source.slice(fallbackStart, fallbackEnd)})`;
+    // The fix replaces the whole match. Every comment inside the match must
+    // sit inside one of the two regions whose text survives verbatim — the
+    // scrutinee's and the fallback's — or the rewrite would lose words.
+    const matchStart = match.span.start - info.base;
+    const matchEnd = match.span.end - info.base;
+    const kept = (c: CommentToken): boolean =>
+      (c.start >= scrutStart && c.end <= scrutEnd) ||
+      (c.start >= fallbackStart && c.end <= fallbackEnd);
+    const lostComment = comments.some(
+      (c) => c.start < matchEnd && c.end > matchStart && !kept(c),
+    );
+    const message =
+      `${shape} (write '${receiver}.unwrapOr(d)' instead` +
+      (lostComment
+        ? "; this match's text keeps the mechanical rewrite off, so the change is by hand)"
+        : "; 'rho lint --fix' rewrites it)");
+    const diagnostic = makeWarning(message, match.span, UNWRAP_OR_LINT_CODE);
+    if (!lostComment) {
+      diagnostic.fix = { edits: [{ start: match.span.start, end: match.span.end, text: replacement }] };
+    }
+    out.push(diagnostic);
+  }
+  return out;
+}
+
+/**
+ * True when the expression's eager evaluation is observation-free: the
+ * literals, a bare name read, a variant or constant path, a field read
+ * through those, and tuples/arrays of plain values. Anything computed — a
+ * call (impure or trapping), an index (bounds-checked, can trap), arithmetic
+ * (the debug build's overflow traps) — refuses, because the method evaluates
+ * its fallback on every call while the match did not.
+ */
+function fallbackIsPlainValue(expr: Expr): boolean {
+  switch (expr.kind) {
+    case "IntLitExpr":
+    case "FloatLitExpr":
+    case "BoolLitExpr":
+    case "CharLitExpr":
+    case "StringLitExpr":
+    case "IdentExpr":
+    case "PathExpr":
+      return true;
+    case "FieldExpr":
+      return fallbackIsPlainValue(expr.object);
+    case "TupleExpr":
+    case "ArrayLitExpr":
+    case "SetLitExpr":
+      return expr.elems.every(fallbackIsPlainValue);
+    case "MapLitExpr":
+      return expr.entries.every(
+        (entry) => fallbackIsPlainValue(entry.key) && fallbackIsPlainValue(entry.value),
+      );
+    default:
+      return false;
+  }
+}
+
+/**
+ * True when the receiver text needs grouping before `.unwrapOr(...)`: every
+ * kind whose grammar binds looser than the postfix method call, or whose
+ * span cannot be trusted to cover its own text. The postfix chain (names,
+ * calls, field and index reads) and the literals bind tighter than `.`, so
+ * they carry the method directly.
+ */
+function needsGrouping(expr: Expr): boolean {
+  switch (expr.kind) {
+    case "IdentExpr":
+    case "PathExpr":
+    case "IntLitExpr":
+    case "FloatLitExpr":
+    case "StringLitExpr":
+    case "BoolLitExpr":
+    case "CharLitExpr":
+    case "FieldExpr":
+    case "IndexExpr":
+      return false;
+    case "CallExpr":
+      // A call's callee is itself postfix (`a.b(c)`), so the whole chain
+      // binds tighter than the method call; anything exotic under the
+      // callee groups anyway at the outer level.
+      return false;
+    default:
+      return true;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1108,23 +1253,20 @@ function matchIndexLoop(
   }
   if (body.tail !== undefined) walkFactsExpr(body.tail, counter, seq, facts, false);
   if (!facts.indexesSequence) return undefined; // no `seq[counter]` in the body: a bare counting loop is not the shape
-  const refusesFix =
-    facts.counterRebound ||
-    facts.counterWritten ||
-    facts.continueTargetsLoop ||
-    facts.sequenceMemberTouched ||
-    facts.sequenceWritten ||
-    increment === undefined ||
-    counterUsedAfter(block, loopAt + 1, counter);
 
   const shape = `'let mut ${counter} = 0; while ${counter} < ${seq}.len() { ... ${seq}[${counter}] ...; ${counter} += 1 }'`;
-  const message =
-    `'${counter}' paces the loop by hand — ${shape} is the manual index loop` +
-    (refusesFix
-      ? ` (write 'for ${counter} in 0..${seq}.len()' instead; this loop's shape keeps the mechanical rewrite off, so the change is by hand)`
-      : ` (write 'for ${counter} in 0..${seq}.len()' instead; 'rho lint --fix' rewrites it)`);
-  const diagnostic = makeWarning(message, letStmt.span, MANUAL_INDEX_LOOP_LINT_CODE);
-  if (refusesFix) return diagnostic;
+  // Every refusal, named: the message says WHY the mechanical rewrite is
+  // off, so the reader (and a recorded keep) can quote the reason without
+  // re-deriving it. The message is built once, after the text-level checks
+  // below, so it never promises a rewrite the fix does not carry.
+  const reasons: string[] = [];
+  if (facts.counterRebound) reasons.push("the body binds the counter again");
+  if (facts.counterWritten) reasons.push("the body writes the counter elsewhere");
+  if (facts.continueTargetsLoop) reasons.push("a `continue` targets the loop");
+  if (facts.sequenceMemberTouched) reasons.push("the body touches the sequence by name");
+  if (facts.sequenceWritten) reasons.push("the body assigns the sequence");
+  if (increment === undefined) reasons.push("the trailing step is not `+= 1`");
+  if (counterUsedAfter(block, loopAt + 1, counter)) reasons.push("the counter is read after the loop");
 
   // The fix's three edits, computed in file coordinates and carried in
   // composite offsets. Every region a nonzero edit touches is checked
@@ -1132,43 +1274,62 @@ function matchIndexLoop(
   const letStart = letStmt.span.start - base;
   const whileStart = loop.span.start - base;
   const bodyStart = body.span.start - base;
-  const incrStart = increment.span.start - base;
-  const incrEnd = increment.span.end - base;
   const letLineStart = source.lastIndexOf("\n", Math.max(0, letStart - 1)) + 1;
-  const incrLineStart = source.lastIndexOf("\n", Math.max(0, incrStart - 1)) + 1;
   // Nothing but whitespace may sit between the counter's statement and the
   // `while` keyword — a stray statement there would be deleted text (the
   // region the first edit removes runs from the counter's line start, so
   // the let itself is expected inside; comments are refused separately).
   if (!/^[ \t\r\n]*$/.test(source.slice(letStmt.span.end - base, whileStart))) {
-    return diagnostic;
+    reasons.push("text sits between the counter's declaration and the loop");
   }
   // The header slice must spell the keyword at its start and open the body
   // with `{` at its end, exactly the shape the replacement spells over.
-  if (source.slice(whileStart, whileStart + 5) !== "while") return diagnostic;
-  if (source.slice(bodyStart, bodyStart + 1) !== "{") return diagnostic;
-  // The increment's line is deleted whole, so it must end right after its
-  // semicolon: a trailing comment there would be lost.
-  const newlineAfterIncrement = /^[ \t]*\n/.exec(source.slice(incrEnd, incrEnd + 16));
-  if (newlineAfterIncrement === null) return diagnostic;
-  const incrRegionEnd = incrEnd + newlineAfterIncrement[0].length;
-  for (const comment of comments) {
-    const overlaps = (start: number, end: number): boolean =>
-      comment.start < end && comment.end > start;
-    if (
-      overlaps(letLineStart, whileStart) ||
-      overlaps(whileStart, bodyStart) ||
-      overlaps(incrLineStart, incrRegionEnd)
-    ) {
-      return diagnostic;
+  if (source.slice(whileStart, whileStart + 5) !== "while" || source.slice(bodyStart, bodyStart + 1) !== "{") {
+    reasons.push("the loop's header text does not spell the shape");
+  }
+  let incrRegionEnd: number | undefined;
+  if (increment !== undefined) {
+    const incrStart = increment.span.start - base;
+    const incrEnd = increment.span.end - base;
+    const incrLineStart = source.lastIndexOf("\n", Math.max(0, incrStart - 1)) + 1;
+    // The increment's line is deleted whole, so it must end right after its
+    // semicolon: a trailing comment there would be lost.
+    const newlineAfterIncrement = /^[ \t]*\n/.exec(source.slice(incrEnd, incrEnd + 16));
+    if (newlineAfterIncrement === null) {
+      reasons.push("the step's line carries trailing text a deletion would lose");
+    } else {
+      incrRegionEnd = incrEnd + newlineAfterIncrement[0].length;
+      for (const comment of comments) {
+        const overlaps = (start: number, end: number): boolean =>
+          comment.start < end && comment.end > start;
+        if (
+          overlaps(letLineStart, whileStart) ||
+          overlaps(whileStart, bodyStart) ||
+          overlaps(incrLineStart, incrRegionEnd)
+        ) {
+          reasons.push("a comment sits in the rewritten region");
+          break;
+        }
+      }
     }
   }
+
+  const fixBlocked = reasons.length > 0;
+  const message =
+    `'${counter}' paces the loop by hand — ${shape} is the manual index loop` +
+    (fixBlocked
+      ? ` (write 'for ${counter} in 0..${seq}.len()' instead; this loop's shape keeps the mechanical rewrite off: ${reasons.join("; ")}, so the change is by hand)`
+      : ` (write 'for ${counter} in 0..${seq}.len()' instead; 'rho lint --fix' rewrites it)`);
+  const diagnostic = makeWarning(message, letStmt.span, MANUAL_INDEX_LOOP_LINT_CODE);
+  if (fixBlocked || increment === undefined || incrRegionEnd === undefined) return diagnostic;
+
   const headerText = source.slice(whileStart, bodyStart);
   const trailingSpace = /[\t ]$/.test(headerText) ? " " : "";
   // The first edit deletes the counter's whole line; it stops at the
   // `while` line's own start so the loop's indentation survives (the
   // replacement spells the header from there).
   const whileLineStart = source.lastIndexOf("\n", Math.max(0, whileStart - 1)) + 1;
+  const incrLineStart = source.lastIndexOf("\n", Math.max(0, increment.span.start - base - 1)) + 1;
   diagnostic.fix = {
     edits: [
       { start: letLineStart + base, end: whileLineStart + base, text: "" },

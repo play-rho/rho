@@ -278,7 +278,7 @@ fn main() -> i32 {
 
   // std/io's driver law table: the exact stdout the io probe pins (the
   // endian byte spellings are recomputed by the JS oracle in
-  // tools/std.test.mjs, DataView against the driver's hex line).
+  // tools/std-tests-io.test.mjs, DataView against the driver's hex line).
   ["std-law/io-unit-surface", "PROJECT io", [
     "w=53 01ff34121234fefffffe98badcfefedcba98efbeaddedeadbeefffffffffffffffffffffffffffffffffffffffffffffffff72686f",
     "r= 1 -1 4660 4660 -2 -2 -19088744 -19088744 -559038737 -559038737 -1 -1 -1 rho",
@@ -464,7 +464,7 @@ fn main() -> i32 {
   // position and one byte is corrupted: every refusal is positioned,
   // nothing traps, and the whole walk ends leak-free. The recording is
   // the JS oracle's own rebuild (jsFrameCrc32(jsSerialPayload()) in
-  // tools/std.test.mjs), so the pinned bytes are independent of the rho
+  // tools/std-tests-io.test.mjs), so the pinned bytes are independent of the rho
   // implementation.
   ["std-law/io-codec-serial-frame", "STDDEP " + `import "std/codec";
 import "std/io";

@@ -41,6 +41,88 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   console on page unload, and `debug = "full"` stays a debugger's request
   (the DAP adapter), never a mode's.
 
+- **the playground's std picker marks the units it can run** — the
+  capability matrix's inference now answers the browser playground's unit
+  list. The site's build step renders the std tree through the capability
+  page's own walk (`tools/capabilities-page.mjs`'s rows — the compiler's
+  `inferSourceCapabilities`, the same inference `rho doc --capabilities`
+  and the generated page read) into a per-unit index
+  (`app/data/generated/std-capabilities.ts`), crossed with the engine
+  grid's Chrome row and the playground run path's host-group binding set —
+  named for the first time as `BOUND_HOST_GROUPS` beside the run path that
+  binds them (`rho_clock`, `rho_canvas`, `rho_webaudio` in
+  `@play-rho/playground/core`). The std view renders the index: every
+  unit's row is marked per its capability row — bare when the unit runs
+  here (the pure rows, the simd rows under the browser's yes, the bound
+  clock, canvas and audio rows), and with a badge naming the missing
+  capability when it does not: std/io (the `stream` group),
+  std/log (`console`) and std/securerandom (`crypto`) today, and any
+  wasm tier a refusing engine row names. The badge and the row's tooltip
+  read the page's copy layer, so the language switch re-renders them;
+  the list now renders at mount (it used to wait for a filter keystroke),
+  and a gated row stays clickable — opening the unit is the honest way to
+  meet the named refusal at instantiate. The index is generated, never
+  hand-maintained: `tools/capabilities.test.mjs` pins its content law
+  (per-unit answers recomputed from the rows) and the file's freshness,
+  the playground package's core test pins the binding set's run behavior
+  over the real std units (a bound group's unit runs through the page's
+  own execute path, an unbound group's unit refuses naming the group),
+  and the site's fast leg pins the marking copy both languages render the
+  badges with.
+- **the `unwrapOr` match has its own lint (W0213 manual-unwrap-or), and
+  `rho lint std` gates at exit 0 over a named keep list** — the checker
+  records every two-arm `match o { Some(x) => x, None => d }` it resolved
+  over the builtin Option/Result (the Result twin included, either arm
+  order, qualified or bare spellings), and `rho lint` renders the
+  suggestion with a mechanical fix that spells the match as
+  `scrutinee.unwrapOr(fallback)`. The fix fires only where it is
+  behavior-identical: the method evaluates its fallback eagerly (the match
+  evaluates it only on the absent arm), so a computed fallback — a call, an
+  index, arithmetic, a block with a `return` — never reports, a loose
+  scrutinee's fix takes the grouping, and the fix refuses a comment outside
+  the two regions whose text survives (the scrutinee's and the fallback's).
+  The type truth is the checker's own, so a user enum with `Some`-spelled
+  variants never records. The census ran over std and the whole tree:
+  every hit was a true positive, std's sixteen became `.unwrapOr(...)`
+  through `rho lint --fix`, and the tree carries none. The manual-index-loop
+  backlog the fixer refuses is now named, not open: `std/lint-keeps.toml`
+  carries one `[keep.<label>]` table per deliberate keep (code, path, line,
+  reason — the diagnostic's own refusal clause plus what the loop is);
+  `rho lint` honors the nearest `lint-keeps.toml` walking up from each
+  linted file, suppresses exactly those findings, and refuses a stale entry
+  (one whose finding moved or was fixed) and a malformed one, so the gate
+  stays honest — `rho lint std` exits 0 while every keep is named, 27 of
+  them, and the W0212 singles the lintfix3 landing left standing behind the
+  all-or-nothing-per-file law are applied now. The W0210 diagnostic's
+  fixless wording names its refusal facts, so a keep's reason quotes the
+  diagnostic.
+- **the `rho_debug` section is binary, and it spells only what the build
+  kept** — the instrumented build's step-hook map and the coverage build's
+  statement map (todo 42's encoding law) leave UTF-8 JSON behind. Three
+  laws: a tree-shaken body's frame is dropped — its code never reached the
+  module, so no stop can ever name its id (the text-and-json probe of the
+  todo's measurement carried 137 frames for 23 kept bodies; the section now
+  spells the kept 3, and the frame ids stay the lowering's, so a stop's
+  (frame, stmt) pair reads the same); a spillable local is recorded ONCE
+  per frame with the live range(s) naming it — the run(s) of the frame's
+  step list whose spill lists the local — instead of every step repeating
+  the full locals list; and the payload is LEB128 integers over ONE shared
+  string table (function names, local names and the rho type spellings
+  intern once and ride as indices), version 2, with the region base as the
+  one signed word and the `cov` payload (base + every slot's source span)
+  spelled in the same integers. The readers move together: the DAP adapter
+  and the playground debugger decode through the shared `readDebugSection`,
+  whose decoded shape (and each stop's visible-locals set) is exactly what
+  the JSON spelled, so `rho-dap`'s and the playground's suites pass
+  unchanged, and `rho test --coverage`'s report is byte-for-byte the same
+  values (it reads the counters through `EmitReport.coverage`, untouched).
+  `rho build --report` prints the section's size against the code section —
+  `rho_debug section N bytes (F frames, L locals, S steps) against code
+  section X bytes` — as a measurement, not a gate: the text-and-json
+  fixture's section fell from 623,929 bytes (the JSON era's shape at
+  today's std tree; 541 KB on 2026-12-20) to 534, and the kept-heavy
+  examples fell ~50x (69-json 642,254 -> 12,346; 39-csv-to-json
+  1,051,189 -> 18,680).
 - **std's accelerated/baseline pairs land for the linear-algebra and image
   hot paths (todo 34)** — every accelerated kernel in `std/nn` (the
   `matmul` and `matmulBlocked` products, the `add`/`sub`/`hadamard`/`scale`

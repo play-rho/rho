@@ -2233,7 +2233,7 @@ describe("built website", () => {
   });
 
   it("the bench page's engine record renders the exercised engines and the feature surface", () => {
-    // The published engine matrix (spec/roadmap.md, stage 7), in its honest
+    // The published engine matrix (docs/engine-matrix.md), in its honest
     // form: the engines the committed measurement actually ran on (versions
     // verbatim from the machine record), and the wasm feature surface rho's
     // output requires — with the unmeasured legs reported as unmeasured,
@@ -2443,8 +2443,9 @@ describe("built website", () => {
       // highlighted source; raise when the unit's docs or source grow).
       // geom: the drawing surface's source with its coverage/stroking docs.
       ["geom", 34],
-      // nn: the training half's source and docs.
-      ["nn", 29],
+      // nn: the training half's source and docs; the cfg(simd) pairs landing
+      // grew the highlighted source the chunk carries (measures 31.32).
+      ["nn", 33],
       // text: the string library's source, its law paragraphs and
       // boilerplate fns; the lint landing moved its examples into the
       // header run, growing the rendered body (measures 45.97).

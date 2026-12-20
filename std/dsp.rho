@@ -225,10 +225,8 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
     return failF("re and im lengths differ");
   }
   let mut out: Array[f64] = Array.new();
-  let mut i = 0;
-  while i < re.len() {
+  for i in 0..re.len() {
     out.push(math.sqrt(re[i] * re[i] + im[i] * im[i]));
-    i += 1;
   }
   Result.Ok(out)
 }
@@ -341,8 +339,7 @@ pub fn biquadApply(f: Biquad, x: Array[f64]) -> Array[f64] {
   let mut x2 = 0.0;
   let mut y1 = 0.0;
   let mut y2 = 0.0;
-  let mut i = 0;
-  while i < x.len() {
+  for i in 0..x.len() {
     let x0 = x[i];
     let y0 = f.b0 * x0 + f.b1 * x1 + f.b2 * x2 - f.a1 * y1 - f.a2 * y2;
     out.push(y0);
@@ -350,7 +347,6 @@ pub fn biquadApply(f: Biquad, x: Array[f64]) -> Array[f64] {
     x1 = x0;
     y2 = y1;
     y1 = y0;
-    i += 1;
   }
   out
 }

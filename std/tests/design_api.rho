@@ -9,7 +9,7 @@
 // counts, the cap choice, the geometry refusals), the text (the
 // fixture face's painted counts, the kerned width, the unmapped
 // codepoints), and the mask/region shader paints — every number
-// recomputed on the JS side (tools/std.test.mjs and
+// recomputed on the JS side (tools/std-tests-gfx.test.mjs and
 // tools/claimcheck.mjs), one line per case. Zero live objects on exit.
 import "../base64.rho";
 import "../color.rho";

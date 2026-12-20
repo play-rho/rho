@@ -1,0 +1,156 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/**
+ * The split packages' layout law. The checker monolith lives as
+ * `src/checker/` (23 mixin fragments over a state core plus the prelude and
+ * postlude successors, assembled by `src/checker.ts`), the lowerer as
+ * `src/lower/` (the passes over the mixin core, assembled by `src/lower.ts`
+ * into `Lowerer`). The split's stated laws, pinned here against the files
+ * themselves so a successor that breaks the shape fails fast instead of
+ * surfacing as a bundling or cycle surprise:
+ *
+ * - the successors' internal import graph is ACYCLIC — the layering runs
+ *   records/prelude -> core -> fragments -> entry; a cycle would make the
+ *   mixin chain's initialization order load-bearing and the browser bundle's
+ *   module evaluation order fragile;
+ * - every successor is REACHABLE from the assembling entry's import chain —
+ *   a successor the entry stopped importing is dead weight the tree would
+ *   carry silently;
+ * - no successor passes the 2,000-line ceiling the split landed with — the
+ *   point of the split was the monolith's size, so a successor growing past
+ *   the ceiling is the monolith reforming under a new name.
+ */
+
+// The compiled test lives at packages/compiler/dist/test; ../../src is the
+// package's source tree it pins.
+const srcDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../src");
+
+/** The relative-import targets of one file, resolved to file names inside
+ * `dir` — the split's internal edges only. */
+function importsWithin(fromFile: string, dir: string): string[] {
+  const text = readFileSync(fromFile, "utf8");
+  const hits = text.matchAll(/from\s+"(\.\.?\/[^"]+)"/g);
+  const out: string[] = [];
+  for (const hit of hits) {
+    const target = hit[1]!;
+    if (!target.endsWith(".js")) continue;
+    const resolved = join(dirname(fromFile), target.slice(0, -3)); // drop .js
+    if (!resolved.startsWith(dir + "/")) continue;
+    out.push(resolved.slice(dir.length + 1) + ".ts");
+  }
+  return out;
+}
+
+const successors = (dir: string): string[] =>
+  readdirSync(dir)
+    .filter((f) => f.endsWith(".ts"))
+    .sort();
+
+/** The successor files the assembling entry imports directly. */
+function entrySeeds(entry: string, dir: string): string[] {
+  const files = successors(dir);
+  const seeds = importsWithin(entry, dir);
+  assert.ok(seeds.length > 0, `the entry ${entry} imports the split`);
+  for (const seed of seeds) {
+    assert.ok(files.includes(seed), `the entry names a real successor: ${seed}`);
+  }
+  return seeds;
+}
+
+/** The reachability set over the split's files, walking internal imports
+ * from the seeds. */
+function reachableFrom(dir: string, seeds: string[]): Set<string> {
+  const files = successors(dir);
+  const seen = new Set<string>();
+  const walk = (file: string): void => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const next of importsWithin(join(dir, file), dir)) {
+      if (files.includes(next)) walk(next);
+    }
+  };
+  for (const seed of seeds) walk(seed);
+  return seen;
+}
+
+/** Find a cycle over the successors' internal import graph, or undefined. */
+function findCycle(dir: string): string[] | undefined {
+  const files = successors(dir);
+  const WHITE = 0;
+  const GREY = 1;
+  const BLACK = 2;
+  const color = new Map<string, number>(files.map((f) => [f, WHITE]));
+  let cycle: string[] | undefined;
+  const visit = (file: string, stack: string[]): void => {
+    if (cycle) return;
+    color.set(file, GREY);
+    stack.push(file);
+    for (const next of importsWithin(join(dir, file), dir)) {
+      if (!files.includes(next)) continue;
+      if (color.get(next) === GREY) {
+        const at = stack.indexOf(next);
+        cycle = [...stack.slice(at), next];
+        return;
+      }
+      if (color.get(next) === WHITE) visit(next, stack);
+      if (cycle) return;
+    }
+    stack.pop();
+    color.set(file, BLACK);
+  };
+  for (const f of files) {
+    if (color.get(f) === WHITE) visit(f, []);
+    if (cycle) return cycle;
+  }
+  return cycle;
+}
+
+describe("the split packages' layout law", () => {
+  const checkerDir = join(srcDir, "checker");
+  const lowerDir = join(srcDir, "lower");
+  const checkerEntry = join(srcDir, "checker.ts");
+  const lowerEntry = join(srcDir, "lower.ts");
+
+  it("the checker successors' import graph is acyclic", () => {
+    const cycle = findCycle(checkerDir);
+    assert.equal(cycle, undefined, `the checker successors must not cycle: ${cycle?.join(" -> ")}`);
+  });
+
+  it("the lower successors' import graph is acyclic", () => {
+    const cycle = findCycle(lowerDir);
+    assert.equal(cycle, undefined, `the lower successors must not cycle: ${cycle?.join(" -> ")}`);
+  });
+
+  it("every checker successor is reachable from the assembling entry", () => {
+    const seen = reachableFrom(checkerDir, entrySeeds(checkerEntry, checkerDir));
+    const orphans = successors(checkerDir).filter((f) => !seen.has(f));
+    assert.deepEqual(orphans, [], "a successor the entry stopped importing is dead weight");
+  });
+
+  it("every lower successor is reachable from the assembling entry", () => {
+    const seen = reachableFrom(lowerDir, entrySeeds(lowerEntry, lowerDir));
+    const orphans = successors(lowerDir).filter((f) => !seen.has(f));
+    assert.deepEqual(orphans, [], "a successor the entry stopped importing is dead weight");
+  });
+
+  it("no successor passes the 2,000-line ceiling", () => {
+    for (const dir of [checkerDir, lowerDir]) {
+      for (const f of successors(dir)) {
+        const lines = readFileSync(join(dir, f), "utf8").split("\n").length;
+        assert.ok(
+          lines <= 2000,
+          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2000; the monolith is reforming`,
+        );
+      }
+    }
+  });
+
+  it("the split directories really exist beside the assembling entries", () => {
+    assert.ok(successors(checkerDir).length >= 30, "the checker split carries its successors");
+    assert.ok(successors(lowerDir).length >= 15, "the lower split carries its successors");
+  });
+});

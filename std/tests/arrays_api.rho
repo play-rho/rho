@@ -11,13 +11,11 @@ fn line(label: string, v: string) {
 
 fn show(a: Array[i32]) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if i > 0 {
       out += " ";
     }
     out += "${a[i]}";
-    i += 1;
   }
   out
 }

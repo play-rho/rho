@@ -36,6 +36,9 @@ registerHooks({
 const { LANG_STORAGE_KEY, initialLang, registerCopy, t, tf, registerPageTitle, registeredPageTitle } =
   await import("../src/assets/i18n.ts");
 const { exampleTitle, EXAMPLE_TITLES } = await import("../src/assets/example-titles.ts");
+// The playground page's copy layer: a pure data module (its only import is
+// a type), read directly the way the other layers are.
+import { PG_COPY } from "../src/assets/pg-copy.ts";
 
 /** A storage stub that remembers exactly one saved language value. */
 const storageWith = (value) => ({ getItem: (key) => (key === LANG_STORAGE_KEY ? value : null) });
@@ -187,5 +190,42 @@ describe("exampleTitle", () => {
   it("the default language is the module's current one, English in a fresh process", () => {
     const entry = EXAMPLE_TITLES["01-fibonacci.rho"];
     assert.equal(exampleTitle("01-fibonacci.rho", "header title"), entry.en);
+  });
+});
+
+describe("the playground's capability-marking copy", () => {
+  // The std picker's badge and tooltip (the capability marking, todo 34's
+  // last bullet) are copy like any other string: the generated index (the
+  // capability page's own inference) supplies the capability names, and the
+  // wording lives in pg-copy.ts so the language switch rewrites it. The
+  // whole layer's key parity is prepare's build lint; these pins hold the
+  // marking's own strings — both languages, placeholders intact, and the
+  // exact forms a gated unit's row renders.
+  registerCopy(PG_COPY);
+
+  it("both languages carry the two keys, with the placeholders intact", () => {
+    for (const lang of ["en", "zh"]) {
+      for (const key of ["pg.std.needs", "pg.std.needs.title"]) {
+        assert.ok(PG_COPY[lang][key]?.trim(), `PG_COPY.${lang} lacks '${key}'`);
+      }
+    }
+    for (const lang of ["en", "zh"]) {
+      assert.match(PG_COPY[lang]["pg.std.needs"], /\{caps\}/);
+      assert.match(PG_COPY[lang]["pg.std.needs.title"], /\{caps\}/);
+      assert.match(PG_COPY[lang]["pg.std.needs.title"], /\{unit\}/);
+    }
+  });
+
+  it("tf renders the badge and the tooltip a gated unit's row carries", () => {
+    assert.equal(tf("pg.std.needs", { caps: "crypto" }, "en"), "needs crypto");
+    assert.equal(tf("pg.std.needs", { caps: "crypto" }, "zh"), "需要 crypto");
+    assert.equal(
+      tf("pg.std.needs.title", { unit: "securerandom", caps: "crypto" }, "en"),
+      "std/securerandom needs crypto to run here",
+    );
+    assert.equal(
+      tf("pg.std.needs.title", { unit: "securerandom", caps: "crypto" }, "zh"),
+      "std/securerandom 需要 crypto 才能在此运行",
+    );
   });
 });

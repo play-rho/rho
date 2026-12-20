@@ -1721,8 +1721,7 @@ pub struct Latin1Err {
 pub fn utf16Units(s: string) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
   let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     let v = cs[i] as i32;
     if v < 0x10000 {
       out.push(v);
@@ -1731,7 +1730,6 @@ pub fn utf16Units(s: string) -> Array[i32] {
       out.push(0xD800 + (off >> 10));
       out.push(0xDC00 + (off & 0x3FF));
     }
-    i += 1;
   }
   out
 }
@@ -1788,14 +1786,12 @@ pub fn utf16Self(s: string) -> Result[Array[i32], Utf16Err] {
 pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
   let mut out = Bytes.new();
   let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     let v = cs[i] as i32;
     if v > 0xFF {
       return Result.Err(Latin1Err { msg: "code point above U+00FF", pos: i });
     }
     out.push(v);
-    i += 1;
   }
   Result.Ok(out)
 }
@@ -1811,11 +1807,9 @@ pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
 /// inverse of latin1Encode on accepted input.
 pub fn latin1Decode(b: Bytes) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     let c = b[i] as byte as char;
     out += "${c}";
-    i += 1;
   }
   out
 }
@@ -1975,8 +1969,7 @@ pub fn lineBreaks(text: string, maxWidth: i32, measure: (string) -> i32) -> Arra
   let n = text.charsCount();
   let mut start = 0;
   let mut cur = "";
-  let mut k = 0;
-  while k < pts.len() {
+  for k in 0..pts.len() {
     let chunk = substring(text, start, pts[k]);
     let cand = cur + chunk;
     if measure(cand) <= maxWidth {
@@ -1991,7 +1984,6 @@ pub fn lineBreaks(text: string, maxWidth: i32, measure: (string) -> i32) -> Arra
       cur = chunk;
     }
     start = pts[k];
-    k += 1;
   }
   let tail = substring(text, start, n);
   let cand = cur + tail;

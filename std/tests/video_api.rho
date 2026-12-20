@@ -178,10 +178,7 @@ fn headerOf(b: Bytes) -> string {
   while nl < b.len() && b[nl] != 10 {
     nl += 1;
   }
-  match string.fromBytes(prefix(b, nl)) {
-    Some(s) => s,
-    None => "?",
-  }
+  string.fromBytes(prefix(b, nl)).unwrapOr("?")
 }
 
 fn showW(r: Result[Bytes, video.Y4mErr], label: string) -> string {
@@ -519,7 +516,7 @@ fn main() -> i32 {
   // byte law — W H F Ip C in that order, C420mpeg2 or Cmono, one bare
   // FRAME line per frame — is ffmpeg's own (verified against
   // ffmpeg-generated y4m files; see the suite note in
-  // tools/std.test.mjs), and the JS side recomputes every byte below.
+  // tools/std-tests-media.test.mjs), and the JS side recomputes every byte below.
   let spec = video.Y4mSpec {
     width: 4,
     height: 3,
