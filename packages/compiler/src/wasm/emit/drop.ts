@@ -1,0 +1,493 @@
+// The disposal walk: rho_drop's iterative type-tag-driven drop and its child walker, moved verbatim from wasm/emit.ts.
+
+import { ARRAY_BYTE_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
+import { ByteWriter, ValType } from "../encoder.js";
+import { DROP_STACK_BASE, DROP_STACK_TOP, GC_REG_BYTES, GC_STATE_DEAD, GLOBAL_LIVE_OBJECTS } from "./layout.js";
+import { FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_DROP_CHILD, FN_RHO_DROP_PUSH, FN_RHO_WEAK_DROP } from "./ordinals.js";
+import { IrModule } from "../../ir.js";
+import { dropHookIndices, gcEmit, rt } from "./state.js";
+import { emitAllocLogRemoveCall, emitDropBufferPush, emitDropCtrlPush, emitDropHashTableSlots, emitFreeListPush, emitNotHeapObject } from "./alloc.js";
+import { emitBuiltinObjSize } from "./objects.js";
+import { encodeLocals } from "./typetable.js";
+
+export function emitRhoDropChildBody(hasDropHooks: boolean): Uint8Array {
+  // param: 0 = ptr; local: 1 = rc
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+
+  emitNotHeapObject(w, 0);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // rc = *(ptr + 0) - 1; *(ptr + 0) = rc
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_TEE).u32(1);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // entry = ptr | (*(ptr + 4) != 0): the flag snapshots weak_rc at death,
+  // before any disposal — the same point where rho_drop records it.
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_NE);
+  w.byte(OP_I32_OR);
+  w.byte(OP_CALL).u32(rt(FN_RHO_DROP_PUSH));
+  // The dying marker (hook modules only): strong reads -1 while pending.
+  if (hasDropHooks) {
+    w.byte(OP_LOCAL_GET).u32(0);
+    w.byte(OP_I32_CONST).s32(-1);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
+  w.byte(OP_END);
+
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_drop(ptr: i32)`: null-safe decrement of `strong_rc`. When the
+ * count hits 0, the block is pushed onto the disposal walk's stack and the
+ * walk runs: pop a dying block, dispatch on its `type_tag` to dispose every
+ * heap-typed slot (array elements, hash slots and struct/enum/closure fields
+ * go through `__rho_drop_child`; weak fields through `rho_weak_drop`), push
+ * a collection's raw buffer back to its size-class free list, then recycle
+ * the block itself — but only when it was NOT weakly reachable at death: the
+ * push-time `weak_rc` snapshot rides the entry's bit 0, and a flagged block
+ * stays addressable until some `rho_weak_drop` retires it.
+ *
+ * The snapshot law (why the flag is read at push, before any disposal): the
+ * walk may drop a weak reference the object holds to ITSELF (a self- or
+ * mutual weak cycle), and that nested `rho_weak_drop` retires the block the
+ * moment its weak count hits 0 — potentially while the block still sits on
+ * the stack or mid-disposal. The flag tells the walk whether a nested drop
+ * can own the retirement, so a recycled block is never recycled a second
+ * time and no pending block's memory is observed after its retirement (no
+ * allocation runs inside the walk, so retired blocks keep their bytes until
+ * the walk finishes).
+ *
+ * The walk is iterative: `__rho_drop_child` and `__rho_drop_push` never call
+ * back into `rho_drop`, so freeing depth is bounded by linear memory (the
+ * drop stack grows on demand), not by the Wasm call stack. Every block is
+ * disposed exactly once and its block/buffers are recycled exactly once.
+ *
+ * Drop hooks (a struct with an `impl Drop`): the walk's struct branch calls
+ * the user's `fn drop(mut self)` with the dying block as a borrowed view
+ * BEFORE that branch's field disposal and free-list push — the hook reads
+ * live fields and cannot be handed its own memory. The calls name kept user
+ * functions (the only user targets a runtime body may carry; the validator
+ * excepts exactly them), so a hook that itself drops objects re-enters
+ * `rho_drop` — safe by the stack's own accounting: entries are pushed at
+ * death and popped once, and the dying marker (strong == -1 while pending)
+ * keeps a nested `rho_weak_drop` from retiring a block the walk still holds.
+ * A module without hooks emits none of this, byte-identical to the plain
+ * walk.
+ */
+export function emitRhoDropBody(module: IrModule): Uint8Array {
+  // param: 0 = ptr
+  // locals: 1 = rc, 2 = typeTag, 3 = variantTag, 4 = i / push / class idx,
+  //         5 = cap, 6 = dataPtr, 7 = slotAddr / slotSize, 8 = objSize,
+  //         9 = mayRetire flag, 10 = cur (block being disposed),
+  //         11 = walk top, 12 = walk entry
+  const w = new ByteWriter();
+  w.raw(encodeLocals([
+    ValType.I32, ValType.I32, ValType.I32, ValType.I32,
+    ValType.I32, ValType.I32, ValType.I32, ValType.I32,
+    ValType.I32, ValType.I32, ValType.I32, ValType.I32,
+  ]));
+
+  // The module's drop hooks (a struct with an `impl Drop`): their presence
+  // switches two laws of the walk. (1) The dying marker — a pending block's
+  // strong count reads -1, not 0, from the moment it is pushed until the
+  // walk finishes disposing it — so a `rho_weak_drop` landing mid-walk (the
+  // hook's own code, or another dying block's weak field) answers the
+  // strong==0 test FALSE and cannot retire a block whose disposal is still
+  // pending; the hook body may allocate, and without the marker that
+  // allocation could reuse a retired-but-pending block the walk is still
+  // reading and writing. A module without hooks keeps the plain 0 write and
+  // compiles byte-identical to the pre-hook shape. (2) The hook call itself,
+  // per struct branch below. `emitWasm` filled `dropHookIndices` (tag ->
+  // kept hook's absolute index) before any body generated.
+  const dropHooks = dropHookIndices;
+  const hasDropHooks = dropHooks.size > 0;
+
+  // Static immortals (and null) hold nothing to release.
+  emitNotHeapObject(w, 0);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // rc = *(ptr + 0) - 1; *(ptr + 0) = rc
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_TEE).u32(1);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+
+  // if rc == 0
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+
+  // Death: push (ptr | weak_rc != 0) and run the walk. The flag snapshots
+  // weak_rc here, before any disposal (see the snapshot law above).
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_NE);
+  w.byte(OP_I32_OR);
+  w.byte(OP_CALL).u32(rt(FN_RHO_DROP_PUSH));
+
+  // The dying marker (hook modules only): strong_rc reads -1 while the block
+  // is pending, so no mid-walk rho_weak_drop can retire it (see above). The
+  // walk restores 0 (or recycles) at the block's own disposal step.
+  if (hasDropHooks) {
+    w.byte(OP_LOCAL_GET).u32(0);
+    w.byte(OP_I32_CONST).s32(-1);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
+
+  // The disposal walk: until the stack drains, pop one entry, dispose it.
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  // break when the stack is empty
+  w.byte(OP_I32_CONST).s32(DROP_STACK_TOP).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(1);
+  // top -= 1 (persisted); entry = stack[top]
+  w.byte(OP_I32_CONST).s32(DROP_STACK_TOP);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_TOP).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_TEE).u32(11);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(11).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL).byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_SET).u32(12);
+  // cur = entry & -4 (pointers are 8-aligned; bit 0 carries the flag);
+  // mayRetire = entry & 1
+  w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_CONST).s32(-4).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(10);
+  w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_CONST).s32(1).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(9);
+
+  // alloc-log: the block is dying — its side-table entry goes with it (the
+  // strong count hit zero, which is exactly the liveness the leak report
+  // tracks; a weak-reachable block leaves the table here too, and only its
+  // bytes wait for a later rho_weak_drop retirement).
+  emitAllocLogRemoveCall(w, 10);
+
+  // Load typeTag = *(cur + TYPE_TAG_OFFSET) & 0xffff — enums pack their
+  // variant into the word's high half (ENUM_VARIANT_SHIFT, types.ts), and
+  // every dispatch compare below matches the plain type tag.
+  w.byte(OP_LOCAL_GET).u32(10);
+  w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+  w.byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK);
+  w.byte(OP_I32_AND);
+  w.byte(OP_LOCAL_SET).u32(2);
+
+  // Recover the object block's byte size (its free-list class at recycle
+  // time) before disposal mutates anything. Strings are 20 + cap, 8-aligned:
+  // cap is fixed at allocation (in-place concat only grows len), so this is
+  // the original request exactly. Arrays and bytes objects are 24 bytes, maps
+  // and sets 32; struct/enum/closure tags get their layout size in their
+  // disposal branch below. Unknown tags leave 0, which suppresses the recycle
+  // push — the block is abandoned, never misclassified.
+  emitBuiltinObjSize(w, 10, 2, 8);
+
+  // Built-in collection element disposal:
+  // Array[heap]: loop i = 0..len-1, drop *(dataPtr + i*4)
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(ARRAY_HEAP_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(5); // len
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // dataPtr
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(4).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  // Recycle the element buffer (cap * 4 bytes; heap slots are always words).
+  emitDropBufferPush(w, 10, 4, 4, 1, 5);
+  w.byte(OP_END);
+
+  // Scalar arrays (1) carry no children, but their element buffer recycles
+  // too. Wide-slot arrays (i64/f64 elements) carry no width tag, so the size
+  // is understated at cap * 4 — safe: a block is only ever listed at or below
+  // its true capacity (see the free-list law).
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(ARRAY_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitDropBufferPush(w, 10, 4, 4, 1, 5);
+  w.byte(OP_END);
+
+  // Byte-packed scalar arrays (10): the element buffer is cap BYTES — the
+  // shared scalar-array push would state cap * 4, a class above the block's
+  // true capacity, so they carry their own tag and recycle at cap * 1.
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(ARRAY_BYTE_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitDropBufferPush(w, 10, 1, 4, 1, 5);
+  w.byte(OP_END);
+
+  // Bytes (3): no children; recycle the byte buffer (cap bytes, a power of
+  // two). The initial 8-byte buffer is below the 16-byte minimum class and is
+  // abandoned — a block may never be listed at a class above its capacity.
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(BYTES_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(5); // cap
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // data
+  // cap >= 16: push; the tiny initial buffer is abandoned.
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_ELSE);
+  emitFreeListPush(w, 6, 5, 1, 4, true); // a raw Bytes buffer (a gc build: the raw table)
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  // Set[heap]: the hash table stores its element in each live slot's key field;
+  // walk every slot (cap, not len: tombstones and empties sit between entries).
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(SET_HEAP_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitDropHashTableSlots(w, 10, /* dropKey */ true, /* dropValue */ false);
+  emitDropBufferPush(w, 10, null, 4, 1, 5);
+  emitDropCtrlPush(w, 10, 1, 5);
+  w.byte(OP_END);
+
+  // Set (8) / Map (4) with scalar key and value: no children, buffers recycle.
+  for (const tag of [MAP_TYPE_TAG, SET_TYPE_TAG]) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(tag);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    emitDropBufferPush(w, 10, null, 4, 1, 5);
+    emitDropCtrlPush(w, 10, 1, 5);
+    w.byte(OP_END);
+  }
+
+  // Map[K, V] with heap K and/or V
+  for (const [tag, dropK, dropV] of [
+    [MAP_KHEAP_TYPE_TAG, true, false],
+    [MAP_VHEAP_TYPE_TAG, false, true],
+    [MAP_KVHEAP_TYPE_TAG, true, true],
+  ] as const) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(tag);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    emitDropHashTableSlots(w, 10, dropK, dropV);
+    emitDropBufferPush(w, 10, null, 4, 1, 5);
+    emitDropCtrlPush(w, 10, 1, 5);
+    w.byte(OP_END);
+  }
+
+  // Structs with heap fields — including the one-field cells that mutably
+  // captured variables live in (same layout shape, same drop law). Children
+  // are disposed before the block itself is pushed to its free list at the
+  // end of the walk iteration. A struct with an `impl Drop` runs its hook
+  // FIRST — the user's `fn drop(mut self)` receives the dying block as a
+  // borrowed view while every field still holds its value (the body can read
+  // them, call their methods, print them), and the memory is still the
+  // object's own: the block reaches its free list only at the end of this
+  // iteration, after the fields are disposed, so nothing the hook allocated
+  // can ever be handed the dying block. The call is ordinary Wasm call depth
+  // (the hook returns before the walk continues), so a chain of dying Drop
+  // structs stays as flat as the walk itself — depth is bounded by the drop
+  // stack, never by recursion. A hook whose struct is only ever constructed
+  // in dead code was not kept: its branch carries no call.
+  for (const s of [...module.structs, ...(module.cells ?? [])]) {
+    const heapFields = s.fields.filter((f) => f.heap);
+    const hookIdx = dropHooks.get(s.typeId);
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(s.typeId);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(s.size).byte(OP_LOCAL_SET).u32(8);
+    if (hookIdx !== undefined) {
+      w.byte(OP_LOCAL_GET).u32(10);
+      w.byte(OP_CALL).u32(hookIdx);
+    }
+    for (const f of heapFields) {
+      w.byte(OP_LOCAL_GET).u32(10);
+      w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
+      w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+    }
+    w.byte(OP_END);
+  }
+
+  // Enums with payload slots: every enum branch records its layout size for
+  // the recycle push (scalar-only enums like Option[i32] cells recycle too);
+  // only variants with heap slots walk children.
+  for (const e of module.enums) {
+    const heapVariants = e.variants
+      .map((v, idx) => ({ v, idx }))
+      .filter((item) => item.v.slots.some((s) => s.heap));
+
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(e.typeId);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(e.size).byte(OP_LOCAL_SET).u32(8);
+
+    // variantTag = *(cur + TYPE_TAG_OFFSET) >> 16 — the packed variant
+    // (allocEnum wrote it into the tag word's high half).
+    w.byte(OP_LOCAL_GET).u32(10);
+    w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+    w.byte(OP_I32_CONST).s32(16);
+    w.byte(OP_I32_SHR_U);
+    w.byte(OP_LOCAL_SET).u32(3);
+
+    for (const { v, idx } of heapVariants) {
+      w.byte(OP_LOCAL_GET).u32(3);
+      w.byte(OP_I32_CONST).s32(idx);
+      w.byte(OP_I32_EQ);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      for (const slot of v.slots) {
+        if (!slot.heap) continue;
+        w.byte(OP_LOCAL_GET).u32(10);
+        w.byte(OP_I32_LOAD).u32(2).u32(slot.offset);
+        w.byte(OP_CALL).u32(rt(slot.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+      }
+      w.byte(OP_END);
+    }
+
+    w.byte(OP_END);
+  }
+
+  // Closure objects with heap captures: their type tag is the capture
+  // layout's id (see ClosureDef), and the capture slots are packed like
+  // struct fields, so the same load-and-drop scheme applies.
+  for (const c of module.closures ?? []) {
+    const heapCaptures = c.captures.filter((f) => f.heap);
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(c.typeId);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(c.size).byte(OP_LOCAL_SET).u32(8);
+    for (const f of heapCaptures) {
+      w.byte(OP_LOCAL_GET).u32(10);
+      w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
+      w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+    }
+    w.byte(OP_END);
+  }
+
+  // Recycle the block only when it was NOT weakly reachable at death (flag
+  // 0): decrement g_live_objects and push it to its size-class free list.
+  // A flagged block keeps its memory addressable until some rho_weak_drop
+  // retires it — and if that retirement already happened during this walk
+  // (another dying block dropped the last weak reference), the nested
+  // weak_drop pushed the block to the free list itself, so the flag makes
+  // the walk skip a second recycle. objSize == 0 means an unknown tag —
+  // abandon, never misclassify.
+  //
+  // A gc build marks the registry entry DEAD here — the block has left the
+  // strong graph forever, whatever the weak flag says (a weak-retained
+  // block's later retirement needs no registry write). The trailer rides the
+  // CLASS END — the capacity the allocator reserved for this block, computed
+  // through the same ladder `rho_alloc` used — so the write lands on the
+  // same two words every life of the block used (see the registry section's
+  // class-end law). The store is skipped for an unknown tag (size 0), whose
+  // entry the collector then treats as stale by the same marker it cannot
+  // write — impossible for a well-formed heap, defensively abandoned either
+  // way. The free-list push size ends up the exact class size, which
+  // classifies back into the block's own class.
+  if (gcEmit) {
+    // size = (objSize + 7) & -8: the aligned logical size...
+    w.byte(OP_LOCAL_GET).u32(8);
+    w.byte(OP_I32_CONST).s32(7);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_CONST).s32(-8);
+    w.byte(OP_I32_AND);
+    w.byte(OP_LOCAL_SET).u32(8);
+    // if size != 0 (an unknown tag abandons): size += GC_REG_BYTES — the
+    // allocation request the class ladder saw — then the class end.
+    w.byte(OP_LOCAL_GET).u32(8);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(8);
+    w.byte(OP_I32_CONST).s32(GC_REG_BYTES);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_INDEX));
+    w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_SIZE));
+    w.byte(OP_LOCAL_SET).u32(8);
+    w.byte(OP_LOCAL_GET).u32(10);
+    w.byte(OP_LOCAL_GET).u32(8);
+    w.byte(OP_I32_CONST).s32(4);
+    w.byte(OP_I32_SUB);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_CONST).s32(GC_STATE_DEAD);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+    w.byte(OP_END);
+  }
+  // Hook modules restore the block's strong count to 0 first: the block was
+  // parked at -1 while pending (the dying marker), and a later rho_weak_drop
+  // retires it only against a true 0. With the marker law, a nested
+  // weak_drop could not retire it mid-walk — so the flagged branch now also
+  // answers "did the last weak die while the block sat pending?": weak == 0
+  // means nobody is coming to retire it later, and the walk recycles here
+  // (the same live-- and free-list push rho_weak_drop would have done).
+  // A module without hooks keeps the exact plain shape.
+  w.byte(OP_LOCAL_GET).u32(9);
+  if (hasDropHooks) {
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    // *(cur + 0) = 0 — the pending period is over; weak owns retirement now.
+    w.byte(OP_LOCAL_GET).u32(10);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+    // weak == 0: the last weak reference died while the block was pending —
+    // retire it here.
+    w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(4);
+    w.byte(OP_I32_EQZ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+    w.byte(OP_I32_CONST).s32(1);
+    w.byte(OP_I32_SUB);
+    w.byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
+    w.byte(OP_LOCAL_GET).u32(8);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    emitFreeListPush(w, 10, 8, 1, 4);
+    w.byte(OP_END);
+    w.byte(OP_END);
+    w.byte(OP_ELSE);
+  } else {
+    w.byte(OP_I32_EQZ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+  }
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_LOCAL_GET).u32(8);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitFreeListPush(w, 10, 8, 1, 4);
+  w.byte(OP_END);
+  w.byte(OP_END);
+
+  w.byte(OP_BR).u32(0); // next walk iteration
+  w.byte(OP_END).byte(OP_END); // end loop, end block
+  w.byte(OP_END); // end if rc == 0
+  w.byte(OP_END); // end fn
+  return w.bytes;
+}
