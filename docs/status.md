@@ -358,6 +358,17 @@ registry disagree, so the page cannot drift from the probes.
 ## drop
 
 - `drop/deep-10k-cons-no-trap`
+- `drop/scope-once-order`
+- `drop/reads-own-fields`
+- `drop/question-early-return`
+- `drop/break-loop`
+- `drop/deep-20k-hook-chain`
+- `drop/cycle-stranded`
+- `drop/value-struct-refused`
+- `drop/enum-refused`
+- `drop/plain-self-refused`
+- `drop/redeclare-refused`
+- `drop/dyn-drop-refused`
 
 ## range
 

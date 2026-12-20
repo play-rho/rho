@@ -597,6 +597,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0221",
+    name: "drop-impl-law",
+    phase: "type checker",
+    family: "the drop hook (`impl Drop`)",
+    summary:
+      "an `impl Drop for S` — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — violates its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled `fn drop(mut self)` with no other parameters and no return value (the plain-`self` spelling would hand the hook an owned reference and release the object the walk still owns); a generic-parameter impl form is refused (each instantiation names its own impl), and `dyn Drop` has no trait-object form (the vtable forwards the payload by value; E0206)",
+    cause:
+      "an `impl Drop` breaks its header law — the target is not a concrete heap struct, the block carries a method other than the one `drop` hook, the receiver is not `mut self`, the hook declares a return value, or the impl targets the generic parameter form",
+    fix:
+      "target a concrete heap struct and carry exactly one `fn drop(mut self)` with no return value — the body's effect is the point; per-instantiation hooks need one impl each",
+    example:
+      "cannot impl 'Drop' for value struct 'Point': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run; make 'Point' a plain (heap) struct, or move the cleanup into a method the code calls explicitly",
+    repro: {
+      source:
+        "value struct Point { x: i32 }\nimpl Drop for Point {\n  fn drop(mut self) {\n    println(\"gone\");\n  }\n}\nfn main() -> i32 { 0 }",
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -763,8 +781,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0220 and the next checker family takes the table's next code",
-    next: "E0221",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0221 and the next checker family takes the table's next code",
+    next: "E0222",
   },
   {
     prefix: "E03",

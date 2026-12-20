@@ -152,7 +152,7 @@ const HELP_BUILD_OPTIONS =
   "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --stack-budget N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, alloc-log; the bare simd key is a deprecated alias for features), which shapes the module\'s linear memory, how out of memory reports, and the stack-budget check in bytes (default 524288; 0 disables it). debug = true implies alloc-log. An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
 /** The leak report paragraph. */
 const HELP_LEAK_REPORT =
-  "--leak-report (rho run): after main() returns with heap objects still live, print the leak histogram to stderr — one line per leaked type, `2 × Node (allocated at main.rho:6, main.rho:7)` — from the allocation log the module kept: every heap allocation records its type tag and source line, the disposal walk removes them, and the report buckets what is left. A run that ends clean prints nothing. The log rides the build: `[build] alloc-log = true` (or debug = true, which implies it) builds it in, and --leak-report turns it on for the runs it compiles itself; a prebuilt module without the log reports the live count and names the flags. Types resolve by name for the modules this run compiled; a prebuilt module's entries name their builtin kinds or bare type tags. --wasmtime cannot read the log, so the pair refuses.";
+  "--leak-report (rho run): after main() returns with heap objects still live, print the leak histogram to stderr — one line per leaked type, `2 × Node (allocated at main.rho:6, main.rho:7)` — from the allocation log the module kept: every heap allocation records its type tag and source line, the disposal walk removes them, and the report buckets what is left. A row whose type carries an `impl Drop` hook is marked `[Drop]` — the hook never ran for those objects, the cycle shape that keeps every count above zero. A run that ends clean prints nothing. The log rides the build: `[build] alloc-log = true` (or debug = true, which implies it) builds it in, and --leak-report turns it on for the runs it compiles itself; a prebuilt module without the log reports the live count and names the flags. Types resolve by name for the modules this run compiled; a prebuilt module's entries name their builtin kinds or bare type tags. --wasmtime cannot read the log, so the pair refuses.";
 /** The profiles paragraph. */
 const HELP_PROFILES =
   "Profiles (rho build, rho run, rho test, rho package): --profile <name> selects a named [profiles.<name>] table in rho.toml, which carries the same keys as [build] (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug; the bare simd key is a deprecated alias for features), and layers over [build] — the keys it spells win, the rest keep [build]\'s values. The precedence law is one chain: compiler defaults < [build] < the selected profile < the command\'s flags. Without --profile the [build] section applies as is. The compatibility matrix rejects the unsafe combinations: fixed-memory with an explicit max-pages (in one table, or across [build] and a profile), oom = \"hook\" under --wasmtime, and a features list without \"simd\" against a program that calls a SIMD builtin (each call site fails with E0213). \"simd\" spelled in the list — the default — needs a wasm-SIMD engine (Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4, Deno 1.9): a browser build targeting older engines maps the project\'s browserslist onto the feature gates (see @play-rho/vite-plugin). A reserved tier spelled in the list (\"relaxed-simd\", \"threads\", \"tail-call\", \"memory64\", \"js-promise-integration\") declares the run target: the module records it, and every host probes for it before instantiating, refusing an engine that lacks it by name.";
@@ -1757,15 +1757,33 @@ function typeNameFor(
 }
 
 /**
+ * Whether the type a leaked tag resolves to carries a drop hook (`impl Drop`
+ * — the struct's def names the hook the disposal walk would have called).
+ * The leak report marks those rows `[Drop]`: a leaked object of such a type
+ * is a hook that never ran, and the one shape that strands them is a
+ * reference cycle (a count that never reaches zero). Enums and closures
+ * never carry hooks; builtin collections answer false.
+ */
+function leakedTypeHasDrop(
+  tag: number,
+  project: ProjectCompileResult | undefined,
+): boolean {
+  const ir = project?.result.ir;
+  if (ir === undefined) return false;
+  return ir.structs.some((d) => d.typeId === tag && d.dropFunc !== undefined);
+}
+
+/**
  * The leak report `rho run --leak-report` prints after `main` returns: one
  * line per leaked type — `2 × Node (allocated at main.rho:6, main.rho:7)` —
  * bucketed from the alloc-log side table the module kept (built with
  * `debug = true` or `[build] alloc-log = true`; `--leak-report` also turns
- * the log on for the runs it compiles itself). A program that ends clean
- * prints nothing; a module without the log names the build flags that add
- * it. Sites resolve against the composite source exactly like a trap
- * record's; allocations inside shared runtime helpers record no site and
- * report as `(allocated in runtime helpers)`.
+ * the log on for the runs it compiles itself). A row whose type carries a
+ * drop hook is marked `[Drop]` — those objects are hooks that never ran. A
+ * program that ends clean prints nothing; a module without the log names the
+ * build flags that add it. Sites resolve against the composite source
+ * exactly like a trap record's; allocations inside shared runtime helpers
+ * record no site and report as `(allocated in runtime helpers)`.
  */
 function printLeakReport(
   instance: WebAssembly.Instance,
@@ -1836,8 +1854,11 @@ function printLeakReport(
       const loc = offsetToLineCol(module.source, local.start);
       return `${fileLabel}:${loc.line}`;
     });
+    // A `[Drop]` row names a type with a drop hook — the hook never ran for
+    // these objects (a count that never reached zero: the cycle shape).
+    const dropMark = leakedTypeHasDrop(tag, project) ? " [Drop]" : "";
     console.error(
-      `  ${entry.total} × ${typeNameFor(tag, project)} (allocated at ${parts.join(", ")})`,
+      `  ${entry.total} × ${typeNameFor(tag, project)}${dropMark} (allocated at ${parts.join(", ")})`,
     );
   }
 }

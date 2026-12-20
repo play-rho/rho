@@ -1,0 +1,141 @@
+// title: the drop hook — impl Drop for S runs fn drop(mut self) when the strong count reaches zero
+
+import "std/test";
+import "std/text";
+
+// The hook's effects are observable through a shared log every dying object
+// still holds a strong reference to: the hook runs while its own fields are
+// alive, so recording there pins both the order and the field reads.
+struct Log {
+  lines: Array[string],
+}
+
+impl Log {
+  fn record(mut self, line: string) {
+    self.lines.push(line);
+  }
+
+  fn text(self) -> string {
+    text::join(self.lines, ";")
+  }
+}
+
+struct Gate {
+  name: string,
+  value: i32,
+  log: Log,
+}
+
+impl Drop for Gate {
+  fn drop(mut self) {
+    self.log.record("drop ${self.name}=${self.value}");
+  }
+}
+
+// The hooks fire at the function's frame end, in reverse declaration order.
+fn scoped(log: Log) {
+  let a = Gate { name: "a", value: 1, log: log };
+  let b = Gate { name: "b", value: 2, log: log };
+}
+
+// Each object's hook fires exactly once — two objects, two lines.
+fn solo(log: Log) {
+  let g = Gate { name: "solo", value: 7, log: log };
+}
+
+// An early return through `?` crosses frame by frame: the inner frame's hook
+// fires when the `?` bubbles the failure out of it, then the outer frame's.
+fn inner(log: Log) -> Result[i32, string] {
+  let t = Gate { name: "t", value: 4, log: log };
+  let boom: Result[i32, string] = Err("boom");
+  let _ = boom?;
+  Ok(t.value)
+}
+
+fn failing(log: Log) -> Result[i32, string] {
+  let outer = Gate { name: "outer", value: 3, log: log };
+  let v = inner(log)?;
+  Ok(v)
+}
+
+// `return` inside a loop releases the live frame's hooks.
+fn firstOdd(log: Log) -> i32 {
+  let mut i = 0;
+  while i < 9 {
+    let step = Gate { name: "s${i}", value: i, log: log };
+    if i % 2 == 1 {
+      return step.value;
+    }
+    i += 1;
+  }
+  -1
+}
+
+// `break` exits the loop frame: the iteration's hooks fire, reverse order.
+fn breakAtTwo(log: Log) -> i32 {
+  let mut i = 0;
+  while i < 9 {
+    let step = Gate { name: "t${i}", value: i, log: log };
+    if i >= 2 {
+      break;
+    }
+    i += 1;
+  }
+  0
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let mut log = Log { lines: Array.new() };
+  scoped(log);
+  let s = test::eqStr(
+    s,
+    "the hooks fire at scope end in reverse declaration order",
+    "drop b=2;drop a=1",
+    log.text(),
+  );
+
+  log.lines.clear();
+  solo(log);
+  let s = test::eqStr(s, "one object's hook fires exactly once", "drop solo=7", log.text());
+
+  log.lines.clear();
+  let mut crossed = 0;
+  match failing(log) {
+    Ok(_) => {
+      crossed = 1;
+    },
+    Err(e) => {
+      crossed = if e == "boom" { -1 } else { -2 };
+    },
+  }
+  let s = test::eqI32(s, "the `?` chain bubbles the failure out", -1, crossed);
+  let s = test::eqStr(
+    s,
+    "an early return through `?` releases frame by frame, innermost first",
+    "drop t=4;drop outer=3",
+    log.text(),
+  );
+
+  log.lines.clear();
+  let s = test::eqI32(s, "the return answers the live value", 1, firstOdd(log));
+  let s = test::eqStr(
+    s,
+    "the return releases the live frame's hooks in order",
+    "drop s0=0;drop s1=1",
+    log.text(),
+  );
+
+  log.lines.clear();
+  let s = test::eqI32(s, "the break exits the loop", 0, breakAtTwo(log));
+  let s = test::eqStr(
+    s,
+    "break releases the dying iteration's hooks",
+    "drop t0=0;drop t1=1;drop t2=2",
+    log.text(),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

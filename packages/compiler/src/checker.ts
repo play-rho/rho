@@ -979,6 +979,52 @@ function makeShowTraitDecl(): TraitDecl {
   };
 }
 
+/**
+ * The Drop trait, the one destructor hook: `impl Drop for S { fn drop(mut
+ * self) { ... } }` runs when a value of `S` dies — the moment its strong
+ * reference count reaches zero, BEFORE the heap fields are disposed and the
+ * memory returns to the free list, so the body can still read its own
+ * fields. Like the operator traits and Show it is a compiler-provided
+ * declaration (a user `trait Drop` is rejected as a duplicate); unlike them
+ * its one requirement spells `mut self` — the hook receives the dying object
+ * as a borrowed view the way every mut method does, and the runtime's
+ * disposal walk owns the release, so there is no `self` to drop at the
+ * method's frame end. `mut self` is exactly why `dyn Drop` has no
+ * trait-object form (the vtable forwards the payload by value); a bound
+ * `[T: Drop]` names the impl for the bounds law but cannot dispatch the hook
+ * (mut methods are never bound-reachable). The hook is the compiler's to
+ * call: it fires through the iterative disposal walk, in reverse
+ * declaration order at scope end and through `?` early returns and `break`,
+ * and a reference cycle keeps every count above zero — the hooks never run
+ * and the leak report marks the stranded type.
+ */
+function makeDropTraitDecl(): TraitDecl {
+  const zero: Span = { start: 0, end: 0 };
+  const method: TraitMethodSig = {
+    name: "drop",
+    nameSpan: zero,
+    params: [
+      {
+        name: "self",
+        nameSpan: zero,
+        type: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+        isSelf: true,
+        mutSelf: true,
+        span: zero,
+      },
+    ],
+    span: zero,
+  };
+  return {
+    kind: "TraitDecl",
+    isPub: true,
+    name: "Drop",
+    nameSpan: zero,
+    methods: [method],
+    span: zero,
+  };
+}
+
 /** The one name a trait object's flat vtable cannot resolve for a trait. */
 const SELF_ONLY: readonly string[] = ["Self"];
 
@@ -3433,6 +3479,7 @@ class Checker {
       this.traits.set(spec.trait, makeOperatorTraitDecl(spec));
     }
     this.traits.set("Show", makeShowTraitDecl());
+    this.traits.set("Drop", makeDropTraitDecl());
 
     // Pass 0: register every trait name, so a type parameter bound may
     // reference a trait declared later in the file.
@@ -3444,6 +3491,17 @@ class Checker {
       if (item.name === "From") {
         this.error(
           `trait 'From' is the compiler's conversion trait — the '?' operator consults 'impl From[E] for F' headers; it cannot be re-declared`,
+          item.nameSpan,
+          "E0206",
+        );
+        continue;
+      }
+      // `Drop` is the compiler's destructor trait: the disposal walk calls
+      // `impl Drop for S` hooks when a value's strong count reaches zero,
+      // and the name must keep meaning exactly that.
+      if (item.name === "Drop") {
+        this.error(
+          `trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared`,
           item.nameSpan,
           "E0206",
         );
@@ -4226,6 +4284,25 @@ class Checker {
         : `a method signature names 'Self', which only the implementing type resolves`;
       this.error(
         `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,
+        typeExpr.span,
+        "E0206",
+      );
+      return { kind: "error" };
+    }
+    // A trait with a `mut self` requirement has no trait-object form either:
+    // the dyn vtable forwards the payload by value, so there is no borrowed
+    // slot for a mutating dispatch to honor — the same carrier law the impl
+    // surface refuses (E0218). Drop is the one such trait today, and its
+    // hook needs no dispatch anyway: it runs when the payload's reference
+    // count reaches zero, boxed or not.
+    const mutReq = traitDecl.methods.find((m) => m.params[0]?.mutSelf === true);
+    if (mutReq !== undefined) {
+      this.error(
+        `'dyn ${typeExpr.name}' has no trait-object form: the '${mutReq.name}' requirement spells 'mut self', and the dyn vtable forwards the payload by value — no borrowed slot exists for the dispatch to honor${
+          typeExpr.name === "Drop"
+            ? "; the drop hook needs no dispatch anyway: it runs when a value's reference count reaches zero, boxed or not"
+            : ""
+        }`,
         typeExpr.span,
         "E0206",
       );
@@ -6344,6 +6421,18 @@ class Checker {
       );
       return;
     }
+    // A Drop impl cannot be generic: the hook is recorded per concrete struct
+    // def (the disposal walk dispatches on the layout's type tag), so the
+    // parameterized form has no def to record it on — each instantiation
+    // names its own `impl Drop for Pair[i32, i32]`.
+    if (decl.traitName === "Drop") {
+      this.error(
+        `a Drop impl cannot target a generic type's parameter form — the hook is recorded per concrete struct, so write 'impl Drop for ${baseName}[<concrete types>]' (one impl per instantiation you need released)`,
+        decl.targetType.span,
+        "E0221",
+      );
+      return;
+    }
     // A generic impl over the slice view (`impl[T] Slice[T]`) is refused like
     // the concrete form (E0216): the view's surface is the compiler's own
     // spellings, with no user-method dispatch to extend.
@@ -6498,6 +6587,14 @@ class Checker {
         decl.traitNameSpan ?? decl.span,
         "E0206",
       );
+      return;
+    }
+    // `impl Drop for S`: the destructor hook's own header law (E0221). The
+    // runtime's disposal walk calls the hook — no user call site dispatches
+    // it — so the whole impl is one shape: a concrete heap struct carrying
+    // exactly one method `fn drop(mut self)` with no return value.
+    if (decl.traitName === "Drop") {
+      this.collectDropImpl(decl);
       return;
     }
     const targetType = this.resolveTypeExpr(decl.targetType);
@@ -6687,6 +6784,118 @@ class Checker {
     }
 
     this.currentSelfType = prevSelf;
+  }
+
+  /**
+   * `impl Drop for S { fn drop(mut self) { ... } }`: the destructor hook's
+   * header law (E0221). The impl must target a concrete HEAP struct — a
+   * value struct has no heap identity, so no release moment exists to hook
+   * (E0221), an enum is refused the same way its other `mut self` methods
+   * are (variants rebuild, they do not mutate in place), and a primitive or
+   * a slice never had a hook surface. The block carries exactly one method
+   * spelled `fn drop(mut self)` — the plain-`self` spelling is refused with
+   * the fix-it (an owned receiver would release the object the walk still
+   * owns), as are extra parameters and a return value. Registration rides
+   * the ordinary method machinery (`S__drop`, `mutSelf`, trait `Drop`), so
+   * the body checks and lowers like any mut method — the receiver enters as
+   * a borrowed view the disposal walk owns — and the struct's def records
+   * the mangled hook name for the emit stage's disposal walk and dead-code
+   * walk. A second `impl Drop for S` collides with the first at the method
+   * registry (E0206, "already defined"), one hook per struct.
+   */
+  private collectDropImpl(decl: ImplDecl): void {
+    const traitSpan = decl.traitNameSpan ?? decl.span;
+    const targetType = this.resolveTypeExpr(decl.targetType);
+    if (targetType.kind === "error") return;
+    if (targetType.kind !== "struct") {
+      this.error(
+        `cannot impl 'Drop' for '${typeName(targetType)}': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and '${typeName(targetType)}' has no such death to hook`,
+        decl.targetType.span,
+        "E0221",
+      );
+      return;
+    }
+    const def = targetType.def;
+    if (isValueStruct(targetType)) {
+      this.error(
+        `cannot impl 'Drop' for value struct '${typeName(targetType)}': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run; make '${typeName(targetType)}' a plain (heap) struct, or move the cleanup into a method the code calls explicitly`,
+        decl.targetType.span,
+        "E0221",
+      );
+      return;
+    }
+    const tName = typeName(targetType);
+    const method = decl.methods.length === 1 ? decl.methods[0]! : undefined;
+    if (method === undefined || method.name !== "drop") {
+      this.error(
+        `an impl 'Drop' for '${tName}' carries exactly one method 'fn drop(mut self)' — the runtime's disposal walk calls it when a '${tName}' value's strong count reaches zero`,
+        decl.methods.length > 0 ? decl.methods[0]!.nameSpan : decl.span,
+        "E0221",
+      );
+      return;
+    }
+    const selfParam = method.params[0];
+    if (selfParam === undefined || !selfParam.isSelf || method.params.length !== 1) {
+      this.error(
+        `the drop hook takes exactly the receiver: write 'fn drop(mut self)' — no other parameters, and no return value`,
+        method.params.length > 0 ? method.params[0]!.nameSpan : method.nameSpan,
+        "E0221",
+      );
+      return;
+    }
+    if (selfParam.mutSelf !== true) {
+      this.error(
+        `the drop hook's receiver must be mutable: write 'fn drop(mut self)' — the plain 'self' spelling would hand the hook an owned reference and release the object the disposal walk still owns`,
+        selfParam.nameSpan,
+        "E0221",
+      );
+      return;
+    }
+    if (method.returnType !== undefined) {
+      this.error(
+        `the drop hook returns nothing: write 'fn drop(mut self)' without a '-> T' — the walk calls it for its effect, and its value has no reader`,
+        method.returnType.span,
+        "E0221",
+      );
+      return;
+    }
+
+    const mangled = `${tName}__drop`;
+    if (this.functions.has(mangled)) {
+      this.error(
+        `method 'drop' is already defined on '${tName}'; impl methods are not overloadable — a method name is unique per type, and one struct carries one drop hook`,
+        method.nameSpan,
+        "E0206",
+      );
+      return;
+    }
+
+    const prevSelf = this.currentSelfType;
+    this.currentSelfType = targetType;
+    const sig: FnSignature = {
+      name: mangled,
+      nameSpan: method.nameSpan,
+      params: [{ name: selfParam.name, type: targetType, nameSpan: selfParam.nameSpan }],
+      returnType: this.ctx.unit,
+      declSpan: method.span,
+      mutSelf: true,
+      traitName: "Drop",
+    };
+    this.functions.set(mangled, sig);
+    this.fnDecls.set(mangled, method);
+    this.fnOrder.push(mangled);
+    const typeMethods = this.methods.get(tName) ?? new Map<string, FnSignature>();
+    typeMethods.set("drop", sig);
+    this.methods.set(tName, typeMethods);
+    this.currentSelfType = prevSelf;
+
+    // Register the impl for the bounds law (`T: Drop` is satisfied by an
+    // `impl Drop for T`), and record the hook on the struct's def — the emit
+    // stage's disposal walk and dead-code walk both read it.
+    const byType = this.traitImpls.get("Drop") ?? new Map<string, Span>();
+    if (!byType.has(tName)) byType.set(tName, decl.span);
+    this.traitImpls.set("Drop", byType);
+    def.dropFunc = mangled;
   }
 
   /**

@@ -69,8 +69,21 @@ export interface StructDef {
    */
   value?: boolean;
   /**
+   * The mangled name of the struct's `Drop` hook (`Node__drop`), present only
+   * when a concrete `impl Drop for Node { fn drop(mut self) { ... } }` was
+   * checked. The emit stage reads it two ways: the disposal walk inside
+   * `rho_drop` calls the hook with the dying block's pointer the moment the
+   * strong count reaches zero — BEFORE the heap fields are disposed and the
+   * block returns to its free list, so the body can still read its own
+   * fields — and the dead-code walk roots the hook at every reachable
+   * `allocStruct` of the struct (the hook is dispatched by the runtime, so
+   * no IR call edge can vouch for it). Value structs, enums and the
+   * compiler's cells never carry one (E0221 refuses the impls).
+   */
+  dropFunc?: string;
+  /**
    * Present only on a fixed-array type `[T; N]`. A fixed array IS an inline
-   * group of N same-typed members: the def is an anonymous VALUE struct
+   * group of N same-typed members: the def is an anonymous VALUE struct  
    * (see `value`) whose positional fields "0".."N-1" all carry the element
    * type — so every group mechanism (`valueStructMembers`' flat member list,
    * the byte offsets when the array is a field of a containing object,

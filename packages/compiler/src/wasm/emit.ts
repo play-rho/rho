@@ -1058,6 +1058,18 @@ let overflowChecksEmit = false;
 let allocLogEmit = false;
 
 /**
+ * The module's drop hooks, keyed by struct type tag: the absolute Wasm
+ * function index of each kept `impl Drop` hook (`StructDef.dropFunc`). The
+ * disposal walk inside `rho_drop` dispatches on the tag and calls the hook
+ * with the dying block before its fields are disposed — the one place a
+ * runtime body names a user function. Empty for a module without drop
+ * hooks, whose walk emits byte-identical to the pre-hook shape. `emitWasm`
+ * sets this before any body generates; it runs to completion before another
+ * emit starts.
+ */
+let dropHookIndices = new Map<number, number>();
+
+/**
  * The OOM abort the allocator's grow path takes when linear memory cannot
  * satisfy an allocation. Hook mode calls the imported `rho.oom` (the host
  * throws `RhoOOM`); the trailing `unreachable` keeps the module valid for
@@ -2459,9 +2471,12 @@ function emitRhoTracePushBody(): Uint8Array {
  * recursing into disposal. Every owned slot of a dying object — array
  * element, hash slot, struct/enum/closure field — drops through this helper,
  * which is what keeps the walk at constant Wasm-call depth: neither this
- * helper nor `__rho_drop_push` ever calls back into `rho_drop`.
+ * helper nor `__rho_drop_push` ever calls back into `rho_drop`. In a module
+ * with drop hooks, the death also writes the pending marker (-1) into the
+ * strong count, the same law `rho_drop`'s own death path applies, so a
+ * pending block is never retired mid-walk while a hook's allocations run.
  */
-function emitRhoDropChildBody(): Uint8Array {
+function emitRhoDropChildBody(hasDropHooks: boolean): Uint8Array {
   // param: 0 = ptr; local: 1 = rc
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
@@ -2491,6 +2506,12 @@ function emitRhoDropChildBody(): Uint8Array {
   w.byte(OP_I32_NE);
   w.byte(OP_I32_OR);
   w.byte(OP_CALL).u32(rt(FN_RHO_DROP_PUSH));
+  // The dying marker (hook modules only): strong reads -1 while pending.
+  if (hasDropHooks) {
+    w.byte(OP_LOCAL_GET).u32(0);
+    w.byte(OP_I32_CONST).s32(-1);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
   w.byte(OP_END);
 
   w.byte(OP_END);
@@ -2522,6 +2543,18 @@ function emitRhoDropChildBody(): Uint8Array {
  * back into `rho_drop`, so freeing depth is bounded by linear memory (the
  * drop stack grows on demand), not by the Wasm call stack. Every block is
  * disposed exactly once and its block/buffers are recycled exactly once.
+ *
+ * Drop hooks (a struct with an `impl Drop`): the walk's struct branch calls
+ * the user's `fn drop(mut self)` with the dying block as a borrowed view
+ * BEFORE that branch's field disposal and free-list push — the hook reads
+ * live fields and cannot be handed its own memory. The calls name kept user
+ * functions (the only user targets a runtime body may carry; the validator
+ * excepts exactly them), so a hook that itself drops objects re-enters
+ * `rho_drop` — safe by the stack's own accounting: entries are pushed at
+ * death and popped once, and the dying marker (strong == -1 while pending)
+ * keeps a nested `rho_weak_drop` from retiring a block the walk still holds.
+ * A module without hooks emits none of this, byte-identical to the plain
+ * walk.
  */
 function emitRhoDropBody(module: IrModule): Uint8Array {
   // param: 0 = ptr
@@ -2535,6 +2568,21 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
     ValType.I32, ValType.I32, ValType.I32, ValType.I32,
     ValType.I32, ValType.I32, ValType.I32, ValType.I32,
   ]));
+
+  // The module's drop hooks (a struct with an `impl Drop`): their presence
+  // switches two laws of the walk. (1) The dying marker — a pending block's
+  // strong count reads -1, not 0, from the moment it is pushed until the
+  // walk finishes disposing it — so a `rho_weak_drop` landing mid-walk (the
+  // hook's own code, or another dying block's weak field) answers the
+  // strong==0 test FALSE and cannot retire a block whose disposal is still
+  // pending; the hook body may allocate, and without the marker that
+  // allocation could reuse a retired-but-pending block the walk is still
+  // reading and writing. A module without hooks keeps the plain 0 write and
+  // compiles byte-identical to the pre-hook shape. (2) The hook call itself,
+  // per struct branch below. `emitWasm` filled `dropHookIndices` (tag ->
+  // kept hook's absolute index) before any body generated.
+  const dropHooks = dropHookIndices;
+  const hasDropHooks = dropHooks.size > 0;
 
   // Static immortals (and null) hold nothing to release.
   emitNotHeapObject(w, 0);
@@ -2564,6 +2612,15 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
   w.byte(OP_I32_NE);
   w.byte(OP_I32_OR);
   w.byte(OP_CALL).u32(rt(FN_RHO_DROP_PUSH));
+
+  // The dying marker (hook modules only): strong_rc reads -1 while the block
+  // is pending, so no mid-walk rho_weak_drop can retire it (see above). The
+  // walk restores 0 (or recycles) at the block's own disposal step.
+  if (hasDropHooks) {
+    w.byte(OP_LOCAL_GET).u32(0);
+    w.byte(OP_I32_CONST).s32(-1);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
 
   // The disposal walk: until the stack drains, pop one entry, dispose it.
   w.byte(OP_BLOCK).byte(BLOCK_VOID);
@@ -2711,14 +2768,29 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
   // Structs with heap fields — including the one-field cells that mutably
   // captured variables live in (same layout shape, same drop law). Children
   // are disposed before the block itself is pushed to its free list at the
-  // end of the walk iteration.
+  // end of the walk iteration. A struct with an `impl Drop` runs its hook
+  // FIRST — the user's `fn drop(mut self)` receives the dying block as a
+  // borrowed view while every field still holds its value (the body can read
+  // them, call their methods, print them), and the memory is still the
+  // object's own: the block reaches its free list only at the end of this
+  // iteration, after the fields are disposed, so nothing the hook allocated
+  // can ever be handed the dying block. The call is ordinary Wasm call depth
+  // (the hook returns before the walk continues), so a chain of dying Drop
+  // structs stays as flat as the walk itself — depth is bounded by the drop
+  // stack, never by recursion. A hook whose struct is only ever constructed
+  // in dead code was not kept: its branch carries no call.
   for (const s of [...module.structs, ...(module.cells ?? [])]) {
     const heapFields = s.fields.filter((f) => f.heap);
+    const hookIdx = dropHooks.get(s.typeId);
     w.byte(OP_LOCAL_GET).u32(2);
     w.byte(OP_I32_CONST).s32(s.typeId);
     w.byte(OP_I32_EQ);
     w.byte(OP_IF).byte(BLOCK_VOID);
     w.byte(OP_I32_CONST).s32(s.size).byte(OP_LOCAL_SET).u32(8);
+    if (hookIdx !== undefined) {
+      w.byte(OP_LOCAL_GET).u32(10);
+      w.byte(OP_CALL).u32(hookIdx);
+    }
     for (const f of heapFields) {
       w.byte(OP_LOCAL_GET).u32(10);
       w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
@@ -2792,9 +2864,41 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
   // weak_drop pushed the block to the free list itself, so the flag makes
   // the walk skip a second recycle. objSize == 0 means an unknown tag —
   // abandon, never misclassify.
+  //
+  // Hook modules restore the block's strong count to 0 first: the block was
+  // parked at -1 while pending (the dying marker), and a later rho_weak_drop
+  // retires it only against a true 0. With the marker law, a nested
+  // weak_drop could not retire it mid-walk — so the flagged branch now also
+  // answers "did the last weak die while the block sat pending?": weak == 0
+  // means nobody is coming to retire it later, and the walk recycles here
+  // (the same live-- and free-list push rho_weak_drop would have done).
+  // A module without hooks keeps the exact plain shape.
   w.byte(OP_LOCAL_GET).u32(9);
-  w.byte(OP_I32_EQZ);
-  w.byte(OP_IF).byte(BLOCK_VOID);
+  if (hasDropHooks) {
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    // *(cur + 0) = 0 — the pending period is over; weak owns retirement now.
+    w.byte(OP_LOCAL_GET).u32(10);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+    // weak == 0: the last weak reference died while the block was pending —
+    // retire it here.
+    w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(4);
+    w.byte(OP_I32_EQZ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+    w.byte(OP_I32_CONST).s32(1);
+    w.byte(OP_I32_SUB);
+    w.byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
+    w.byte(OP_LOCAL_GET).u32(8);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    emitFreeListPush(w, 10, 8, 1, 4);
+    w.byte(OP_END);
+    w.byte(OP_END);
+    w.byte(OP_ELSE);
+  } else {
+    w.byte(OP_I32_EQZ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+  }
   w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
   w.byte(OP_I32_CONST).s32(1);
   w.byte(OP_I32_SUB);
@@ -11740,7 +11844,7 @@ class FuncEmitter {
 const RUNTIME_DEPS: number[][] = [
   /* 0 rho_alloc */ [48], // + __rho_class_size: the bump path's class size
   /* 1 rho_dup */ [],
-  /* 2 rho_drop */ [35, 36, 49], // + rho_weak_drop (7) when the module has weak slots
+  /* 2 rho_drop */ [35, 36, 49], // + rho_weak_drop (7) when the module has weak slots; the walk's struct branches also call kept user drop hooks (`impl Drop`) — outside this fixed-helper model, validated against the kept-hook set after assembly
   /* 3 rho_alloc_string */ [0],
   /* 4 __rho_live_objects */ [],
   /* 5 rho_raw_alloc */ [48],
@@ -11822,6 +11926,18 @@ function moduleHasWeakSlots(module: IrModule): boolean {
     if (c.captures.some(fieldWeak)) return true;
   }
   return false;
+}
+
+/**
+ * Whether any struct in the module carries an `impl Drop` hook (`StructDef
+ * .dropFunc`). Hook modules switch two laws of the disposal walk (the dying
+ * marker on the death paths, and the hook call in the struct branches); a
+ * module without hooks emits the walk byte-identical to the pre-hook shape.
+ * Only user structs can carry one — value structs, enums, closures and the
+ * compiler's cells never do (E0221 refuses the impls).
+ */
+function moduleHasDropHooks(module: IrModule): boolean {
+  return module.structs.some((s) => s.dropFunc !== undefined);
 }
 
 /**
@@ -12648,7 +12764,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // kind. The chain follows parents to a root. First-discovery makes the
   // chain deterministic (the walk's worklist order is deterministic), even
   // where several callers could vouch for one function.
-  const keptVia = new Map<string, { parent: string | undefined; how: "program entry" | "export" | "call" | "closure" | "vtable" }>();
+  const keptVia = new Map<string, { parent: string | undefined; how: "program entry" | "export" | "call" | "closure" | "vtable" | "drop hook" }>();
   const mainRoot = libraryBuild ? undefined : allFuncs.get("main");
   if (mainRoot !== undefined) {
     reachable.add("main");
@@ -12705,6 +12821,55 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   while (reachWorklist.length > 0) {
     const next = reachWorklist.pop()!;
     scanReachability(next.body, next.name);
+  }
+  // Drop hooks: a struct carrying an `impl Drop` has its `drop` method
+  // dispatched by the runtime disposal walk — `rho_drop` calls it the moment
+  // the struct's strong count reaches zero — never by an IR `call`, so the
+  // ordinary edges above cannot vouch for it. Any reachable function that can
+  // construct the struct (an `allocStruct` of its type tag) can bring an
+  // object to that death, so the construction sites root the hook exactly
+  // like a call edge, and the walk resumes: the hook body's own calls join
+  // the reachable set, and its runtime-helper calls join `called` below with
+  // every other kept function's. A struct built only in dead code keeps its
+  // hook out of the module, like any other dead function.
+  const dropHookByTag = new Map<number, IrFunc>();
+  for (const s of module.structs) {
+    if (s.dropFunc === undefined) continue;
+    const hook = allFuncs.get(s.dropFunc);
+    if (hook !== undefined) dropHookByTag.set(s.typeId, hook);
+  }
+  if (dropHookByTag.size > 0) {
+    const constructed = new Set<number>();
+    const scanConstructs = (instrs: IrInstr[]): void => {
+      const stack: IrInstr[][] = [instrs];
+      while (stack.length > 0) {
+        for (const instr of stack.pop()!) {
+          if (instr.k === "allocStruct") {
+            constructed.add(instr.typeId);
+          } else if (instr.k === "if") {
+            stack.push(instr.else, instr.then);
+          } else if (instr.k === "while") {
+            stack.push(instr.body, instr.condInstrs);
+          } else if (instr.k === "blockScope") {
+            stack.push(instr.body);
+          }
+        }
+      }
+    };
+    for (const fn of module.funcs) {
+      if (fn.extern === undefined && reachable.has(fn.name)) scanConstructs(fn.body);
+    }
+    for (const [tag, hook] of dropHookByTag) {
+      if (constructed.has(tag) && !reachable.has(hook.name)) {
+        reachable.add(hook.name);
+        keptVia.set(hook.name, { parent: undefined, how: "drop hook" });
+        reachWorklist.push(hook);
+      }
+    }
+    while (reachWorklist.length > 0) {
+      const next = reachWorklist.pop()!;
+      scanReachability(next.body, next.name);
+    }
   }
   /**
    * The keep chain of one kept function, root first, ending at the
@@ -13112,7 +13277,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     () => emitHashTableSnapshotBody(true, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH)), // rho_map_keys
     () => emitHashTableSnapshotBody(false, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH)), // rho_map_values
     emitRhoDropPushBody,
-    emitRhoDropChildBody,
+    () => emitRhoDropChildBody(moduleHasDropHooks(module)),
     emitRhoBytesEqBorrowBody,
     emitRhoTrapBody,
     () => emitRhoBytesGetBody(true, false),
@@ -13302,20 +13467,28 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     if (helper.results.length > 0) runtimeWithResult.add(helper.name);
   });
 
-  // Fixed runtime helper bodies, in the included order, now that `rtMap`
-  // carries the final dense indices.
+  // The runtime bodies are GENERATED after the user function indices below
+  // are assigned: the disposal walk inside `rho_drop` calls user drop hooks
+  // (a struct's `impl Drop` method) by absolute index, and those indices
+  // only exist once `keptFuncs` is numbered. Deferring the generation keeps
+  // both orders the bytes depend on — the type section interns in its
+  // original sequence (fixed, wide, borrowed, text, concat, then user), and
+  // the code section receives the runtime bodies before the user bodies
+  // exactly as before — so a module without drop hooks assembles to the
+  // same bytes the direct generation produced.
+  const runtimeBodyEmitters: (() => Uint8Array)[] = [];
   for (const ord of usedFixed) {
-    bodies.push(fixedBodyEmitters[ord]!());
+    runtimeBodyEmitters.push(fixedBodyEmitters[ord]!);
   }
 
-  // Wide-slot variant bodies, in registration order.
+  // Wide-slot variants, in registration order.
   usedWide.forEach((helper) => {
-    bodies.push(helper.body((name) => funcIndices.get(name)!));
+    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
   });
 
-  // Borrowed-receiver variant bodies, in registration order.
+  // Borrowed-receiver variants, in registration order.
   usedBorrow.forEach((helper) => {
-    bodies.push(helper.body((name) => funcIndices.get(name)!));
+    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
   });
 
   // Text helpers the program uses
@@ -13323,7 +13496,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     funcTypeIndices.push(types.intern(helper.params, helper.results));
     funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + usedBorrow.length + n));
     if (helper.results.length > 0) runtimeWithResult.add(helper.name);
-    bodies.push(helper.body((name) => funcIndices.get(name)!));
+    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
   });
 
   // N-ary concat: one body per piece count the module actually uses, each
@@ -13342,15 +13515,62 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     funcIndices.set(`rho_str_concat_n/${key}`, fidx(concatNBase + n));
     runtimeWithResult.add(`rho_str_concat_n/${key}`);
     concatNArities.set(key, fidx(concatNBase + n));
-    bodies.push(emitRhoStrConcatNBody(kinds));
+    runtimeBodyEmitters.push(() => emitRhoStrConcatNBody(kinds));
   });
+
+  const runtimeCount = runtimeBodyEmitters.length;
+
+  // User function indices and signatures. Defined functions come after every
+  // lazily included runtime group: the included fixed helpers, the wide-slot
+  // variants, the borrowed-receiver variants, the text helpers, then the
+  // per-arity concat bodies. Only the reachable functions take indices; the
+  // dropped ones leave the index space to the functions that remain. The
+  // assignment runs BEFORE the runtime bodies generate (see above): the
+  // drop hooks' absolute indices are what `rho_drop`'s walk names.
+  const userFnBase = runtimeCount;
+  keptFuncs.forEach((fn, idx) => {
+    funcIndices.set(fn.name, fidx(userFnBase + idx));
+    // The parameter ABI: value-struct parameters FLATTEN into their member
+    // list (flattenWasmParams — field-declaration order, depth-first), the
+    // same order FuncEmitter assigns the group's consecutive wasm locals and
+    // call sites push the group's operands. Scalars map as before. The
+    // result half is the same mirror (flattenWasmResults): a value-struct
+    // result flattens to one wasm result per member — the multi-value ABI —
+    // while every other type answers its single width (or none), so a heap
+    // struct's signature stays single-result.
+    const params = flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w));
+    const results = flattenWasmResults(fn.retType).map((w) => valTypeByte(w));
+    funcTypeIndices.push(types.intern(params, results));
+  });
+
+  // The drop hooks the runtime may call: `rho_drop`'s disposal walk names one
+  // kept user function per Drop struct (guarded per struct — a hook whose
+  // struct is only ever built in dead code was not kept and is not called).
+  // These are the ONLY user-function targets a runtime body may name; the
+  // validation below refuses every other.
+  const dropHookTargets = new Set<number>();
+  dropHookIndices = new Map<number, number>();
+  for (const s of module.structs) {
+    if (s.dropFunc === undefined) continue;
+    const idx = funcIndices.get(s.dropFunc);
+    if (idx !== undefined) {
+      dropHookTargets.add(idx);
+      dropHookIndices.set(s.typeId, idx);
+    }
+  }
+
+  // Generate the runtime bodies, in registration order (fixed, wide,
+  // borrowed, text, concat), now that every index they can name exists.
+  for (const emit of runtimeBodyEmitters) {
+    bodies.push(emit());
+  }
 
   // Validation: every call in every included runtime body (fixed helpers,
   // wide/borrowed/text variants, concat bodies — exactly the bodies pushed so
-  // far) must land inside the runtime's index span or on an import. A target
-  // past the span would name a user function, which the runtime never does —
-  // so it means an inclusion edge was missed and the module would be broken.
-  const runtimeCount = bodies.length;
+  // far) must land inside the runtime's index span, on an import, or — from
+  // the disposal walk — on a drop hook. Any other target past the span names
+  // a user function the runtime has no business calling, so it means an
+  // inclusion edge was missed and the module would be broken.
   const runtimeNames: string[] = [
     ...usedFixed.map((ord) => runtimeDefs[ord]![0]),
     ...usedWide.map((h) => h.name),
@@ -13361,7 +13581,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   for (let i = 0; i < runtimeCount; i++) {
     for (const target of scanBodyCalls(bodies[i]!)) {
       const ord = target - importedFuncs;
-      if (ord >= runtimeCount) {
+      if (ord >= runtimeCount && !dropHookTargets.has(target)) {
         throw new Error(
           `internal: runtime helper '${runtimeNames[i]}' calls '${ord >= 0 && ord < runtimeDefs.length ? runtimeDefs[ord]![0] : `#${target}`}', which is not included`,
         );
@@ -13409,27 +13629,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
   }
 
-  // User function indices and signatures. Defined functions come after every
-  // lazily included runtime group: the included fixed helpers, the wide-slot
-  // variants, the borrowed-receiver variants, the text helpers, then the
-  // per-arity concat bodies. Only the reachable functions take indices; the
-  // dropped ones leave the index space to the functions that remain.
-  const userFnBase = runtimeCount;
-  keptFuncs.forEach((fn, idx) => {
-    funcIndices.set(fn.name, fidx(userFnBase + idx));
-    // The parameter ABI: value-struct parameters FLATTEN into their member
-    // list (flattenWasmParams — field-declaration order, depth-first), the
-    // same order FuncEmitter assigns the group's consecutive wasm locals and
-    // call sites push the group's operands. Scalars map as before. The
-    // result half is the same mirror (flattenWasmResults): a value-struct
-    // result flattens to one wasm result per member — the multi-value ABI —
-    // while every other type answers its single width (or none), so a heap
-    // struct's signature stays single-result.
-    const params = flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w));
-    const results = flattenWasmResults(fn.retType).map((w) => valTypeByte(w));
-    funcTypeIndices.push(types.intern(params, results));
-  });
-
+  // User function indices and signatures were assigned above, before the
+  // runtime bodies generated (the disposal walk's drop-hook calls name them);
+  // `userFnBase` and the keptFuncs numbering live there.
   // The `_start` WASI-command wrapper, the last defined function when the
   // module has a main (the checker guarantees no parameters and an i32, i64
   // or unit return). It is never called from IR, so registering it in

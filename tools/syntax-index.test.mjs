@@ -277,6 +277,12 @@ const INDEX = [
     sections: ["The one mutability law"],
   },
   {
+    file: "drop.rho",
+    spec: ["impl Drop for S", "fn drop(mut self)", "strong count reaches zero", "before the memory returns to the free list", "reverse declaration order"],
+    readme: [],
+    sections: ["The drop hook: `impl Drop`"],
+  },
+  {
     file: "strings.rho",
     spec: ["strings", "charsCount()", "charAt(i)"],
     sections: ["Strings"],
