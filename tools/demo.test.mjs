@@ -29,7 +29,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import {
@@ -204,19 +204,26 @@ describe("demo programs", () => {
     };
     walk(demoDir);
     assert.ok(files.length > 40, `expected the whole demo tree, got ${files.length} files`);
+    // node --test runs the tools suites in parallel, and the initool,
+    // csvjson and rholex negative controls park their *-corrupted.test.rho
+    // scratch copy beside the original for the length of one `rho test` run
+    // before deleting it, so this walk can name a copy the delete has
+    // already claimed. Scratch names are never committed tree content — a
+    // vanished file carrying one is skipped; a vanished file by any other
+    // name is a real drift and rethrows.
     for (const file of files) {
-      // The negative-control legs of sibling suites running in parallel
-      // (tools/initool.test.mjs writes and removes a corrupted fixture
-      // copy inside demo/tools/initool/) can make a name the walk saw
-      // vanish before this read. A vanished transient is not formatter
-      // drift — skip exactly that race (ENOENT), and let every other
-      // read failure and every content mismatch fail as before.
       let source;
       try {
         source = readFileSync(file, "utf8");
-      } catch (e) {
-        if (e.code !== "ENOENT") throw e;
-        continue;
+      } catch (error) {
+        if (
+          error?.code === "ENOENT" &&
+          file.startsWith(demoDir + sep) &&
+          basename(file).endsWith("-corrupted.test.rho")
+        ) {
+          continue;
+        }
+        throw error;
       }
       const result = formatResult(source);
       assert.equal(

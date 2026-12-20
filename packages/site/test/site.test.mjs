@@ -547,11 +547,16 @@ describe("built website", () => {
     // above checked payloads; here the base and the count). The pin tracks
     // the generated api page's doc-fence count — one figure per documented
     // example fence in the std reference (each fenced by
-    // tools/doc-examples.test.mjs); 131 measured on the current reference.
-    // Raise the pin when std doc examples grow.
+    // tools/doc-examples.test.mjs); 149 measured on the current reference.
+    // The count first went DOWN from 131 — the lint landing (rho lint as a
+    // first-class command) moved 43 units' examples into their header runs,
+    // whose module-intro fences render on the unit pages, not the api
+    // page's per-item tables (115 at 50 units) — then back UP past the
+    // original: the decimal and linalg landings carried 34 per-item doc
+    // fences. Raise or lower the pin when std doc examples move.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 131, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 149, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -724,9 +729,17 @@ describe("built website", () => {
     // 373 card programs (the landing, the guide's and spec's cards, the
     // gallery, the api fences, the bench kernels, the std fences) + one
     // arrival per shipped std unit. Raise with the populations they count.
-    assert.equal(stdPayloads, 45, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 433, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 47, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // The totals catch up with the content landings: 52 units now ship (the
+    // five arrivals codec/crypto/io/securerandom/unicode, then decimal and
+    // linalg, whose ?std= arrivals are the multi-file moves), the api
+    // page's doc-fence links thinned when the lint landing moved 43 units'
+    // examples into their header runs and regrew with decimal/linalg's
+    // fences (the two units' own pages add theirs), and the unit pages'
+    // own fences and the new guide/cookbook/FAQ sections moved the unique
+    // set (433 -> 465 -> 537).
+    assert.equal(stdPayloads, 52, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 537, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 54, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -823,7 +836,12 @@ describe("built website", () => {
     // element's text (data-i18n / data-i18n-html) or attribute (the pairs of
     // data-i18n-attr) must BE the copy layer's English value — never a
     // placeholder, a stale paraphrase, or an empty shell. Whitespace is the
-    // one allowed difference (source lines wrap; dictionary strings do not).
+    // one allowed difference (source lines wrap; dictionary strings do not),
+    // and so is HTML escaping: both sides go through the same unescape, since
+    // a literal `<` in the copy is spelled `&lt;` in the dictionary (the
+    // runtime injects the values as markup) and the serializer re-escapes
+    // them on the way out. Unescaping only one side would fail the copy that
+    // legitimately carries an angle bracket.
     const normalize = (text) => text.replace(/\s+/g, " ").trim();
     const unescape = (text) =>
       text
@@ -853,7 +871,7 @@ describe("built website", () => {
         assert.ok(key in merged, `${path}: key '${key}' is missing from the page's copy`);
         assert.equal(
           unescape(normalize(inner)),
-          normalize(merged[key]),
+          unescape(normalize(merged[key])),
           `${path}: the shipped fallback for '${key}' drifted from the dictionary's English`,
         );
       }
@@ -874,7 +892,7 @@ describe("built website", () => {
           assert.ok(shipped !== undefined, `${path}: '${attribute}' is not on the element carrying '${key}'`);
           assert.equal(
             unescape(normalize(shipped)),
-            normalize(merged[key]),
+            unescape(normalize(merged[key])),
             `${path}: the shipped ${attribute} for '${key}' drifted from the dictionary's English`,
           );
         }
@@ -992,6 +1010,9 @@ describe("built website", () => {
     const style = readFileSync(join(DIST, "docs/spec/style/index.html"), "utf8");
     const styleGuide = readFileSync(join(SITE, "../../spec/style.md"), "utf8");
     assert.ok(styleGuide.includes("## Naming"), "spec/style.md's naming section is the source of truth");
+    // The errors-convention landing reworded style.md's second Errors bullet:
+    // "Error members name the failure" became "Variant members name the
+    // failure, not the place it was found" — the sentinel follows the source.
     for (const sentinel of ["Acronyms do not shout", "Variant members name the failure", "one argument per line when a call breaks"]) {
       assert.ok(style.includes(sentinel), `the style page drifted from spec/style.md: '${sentinel}'`);
     }
@@ -1973,10 +1994,13 @@ describe("built website", () => {
       assert.ok(stdAt !== -1 && apiAt === stdAt + 1, `${path}: the api entry must follow std`);
     }
     // One section per std unit plus the builtins section, and a toc chip each.
+    // codec/crypto/io/securerandom/unicode joined after the pin's last
+    // recording (this leg rides the Chrome suite, so the fast loop never
+    // saw them land); decimal and linalg joined on master since.
     const units = [
-      "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "color", "csv",
-      "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
-      "parse", "pdf", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "tex", "test", "text", "time", "video", "wav",
+      "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "codec", "color", "csv", "crypto",
+      "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "math", "nn", "omap",
+      "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2484,19 +2508,25 @@ describe("built website", () => {
     assert.ok(gzipKb("docs") < 4, "docs hub grew past its budget");
     // The alias pages' overview body (the data-layout trio, the slices
     // field-path law, the format-specs knob table, the Show-trait and
-    // Result-main laws, the builtin slice `==` and the escapes list) on
-    // both faces (spec-alias measures 46.49, spec-zh-alias 47.83).
-    assert.ok(gzipKb("spec-alias") < 48, "spec-alias grew past its budget");
-    assert.ok(gzipKb("spec-zh-alias") < 50, "spec-zh-alias grew past its budget");
+    // Result-main laws, the builtin slice `==` and the escapes list, the
+    // diagnostics-registry blocks, the mutability and drop-hook sections,
+    // the lint rows) on both faces (spec-alias measures 50.78,
+    // spec-zh-alias 51.91 — the spec fragment grew ~220 lines since the
+    // previous 46.49/47.83 recording, across the diagnostics-registry,
+    // bytes-not-text, stack-budget, value-structs, leak-report,
+    // string-templates, drop-hook and lint landings).
+    assert.ok(gzipKb("spec-alias") < 54, "spec-alias grew past its budget");
+    assert.ok(gzipKb("spec-zh-alias") < 56, "spec-zh-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
     // grows.
     assert.ok(gzipKb("std") < 56, "std grew past its budget");
     // The std units' shared copy layer (STD_UNIT_PAGES_COPY, generated):
-    // every /std/<unit> page registers it beside STD_UNIT_COPY. Raise when
-    // a new unit's keys join the generated copy.
-    assert.ok(gzipKb("std-unit-copy") < 8, "std-unit-copy grew past its budget");
+    // every /std/<unit> page registers it beside STD_UNIT_COPY. codec,
+    // crypto, io, securerandom and unicode joined since the < 8 recording,
+    // then decimal and linalg (measures 8.60 at 52 units).
+    assert.ok(gzipKb("std-unit-copy") < 10, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
     // signatures and `///` doc comments, law docs included) plus the
@@ -2518,10 +2548,14 @@ describe("built website", () => {
     for (const unit of STD_UNITS) {
       assert.ok(unitChunks.has(unit), `no route chunk for the std/${unit} unit`);
     }
-    // The 45-unit reference total with every unit's documented members
-    // (measures 682.84).
+    // The 52-unit reference total with every unit's documented members
+    // (measures 874.60). Five units joined since the 45-unit recording
+    // (codec, crypto, io, securerandom, unicode), then decimal and linalg,
+    // and the lint landing moved 43 units' examples into their header runs
+    // — the header fences render on the unit pages, so the unit chunks
+    // gained what the api page's per-item tables dropped.
     assert.ok(
-      unitChunkTotal < 696,
+      unitChunkTotal < 910,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2533,13 +2567,21 @@ describe("built website", () => {
       // nn: the training half's source and docs.
       ["nn", 29],
       // text: the string library's source, its law paragraphs and
-      // boilerplate fns.
-      ["text", 40],
+      // boilerplate fns; the lint landing moved its examples into the
+      // header run, growing the rendered body (measures 45.97).
+      ["text", 48],
+      // unicode: the property/escape tables and the header-run examples of
+      // the lint landing (measures 41.01).
+      ["unicode", 44],
+      // linalg: the vector/matrix/quaternion surface's source, its header
+      // laws and the WebGL upload-order docs (measures 40.46).
+      ["linalg", 44],
       // inflate: the decompressor's source and docs.
       ["inflate", 22],
       // json: the parser/writer surface with its law docs, serializeText
-      // and obj included (measures 32.22).
-      ["json", 34],
+      // and obj included; the ToJson/FromJson landing added the
+      // synthesized-machinery docs (measures 35.48).
+      ["json", 38],
       // regex: the pattern engine's source and docs.
       ["regex", 23],
       // math: the integer-scalar family with its clamp/abs/round law docs
@@ -2555,8 +2597,10 @@ describe("built website", () => {
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk
     // carries) — the payload the page renders, every documented member
-    // included (measures 138.25). Raise when the documented surface grows.
-    assert.ok(gzipKb("api") < 142, "api grew past its budget");
+    // included; decimal and linalg's reference tables and fences joined
+    // since the < 142 recording (measures 154.56). Raise when the
+    // documented surface grows.
+    assert.ok(gzipKb("api") < 160, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text) and
@@ -2615,15 +2659,20 @@ describe("built website", () => {
     // on the first std import a program declares, never on a std-free
     // visit, and kept strictly out of compiler.js (the sources are data the
     // compiler parses in the browser, not compiler code). It grows with the
-    // library.
-    assert.ok(gzipKb("std-sources") < 380, "std-sources grew past its budget");
+    // library: codec, crypto, io, securerandom and unicode joined since the
+    // < 380 recording, then decimal and linalg, and the lint landing moved
+    // 43 units' examples into their header runs (measures 465.69 at 52
+    // units).
+    assert.ok(gzipKb("std-sources") < 500, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
     // calls), terminated at the page's time limit; the SIMD feature detect
     // rides the host shim it imports (the validate probe, the named
-    // RhoSimdUnsupported error, the validate-before-instantiate gate).
-    assert.ok(gzipKb("run-worker") < 5, "run-worker grew past its budget");
+    // RhoSimdUnsupported error, the validate-before-instantiate gate), and
+    // the clock landing added the rho_clock extern group the site's run
+    // paths merge (measures 5.35).
+    assert.ok(gzipKb("run-worker") < 6, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 5, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
@@ -2643,10 +2692,11 @@ describe("built website", () => {
     // label, a prose snippet — code blocks excluded), read back from the
     // prerendered pages at build time, every documented std item included
     // (measured 74.61 before the cookbook and the FAQ joined the docs
-    // section; their page entries and 14 recipe/trap sections now measure
-    // 82.37). Raise when pages, sections or documented items grow.
+    // section — their page entries and 14 recipe/trap sections measured
+    // 82.37 — then decimal and linalg's documented items joined at
+    // 90.17). Raise when pages, sections or documented items grow.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 86, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 94, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page — the design system's token
     // layer (the type and spacing scales, the semantic aliases, the light
     // palette as --lw-* primitives), the chrome (grouped nav, search
@@ -3076,7 +3126,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 45, "one card per std unit");
+      assert.equal(cards.length, 52, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3090,7 +3140,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 45, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 52, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3204,7 +3254,8 @@ describe("website in a real browser", () => {
       );
       // The back link reaches the index relatively, and the sibling row
       // carries the manifest-order neighbors (json's prev is iter since the
-      // iter unit joined between ini and json, next is math).
+      // iter unit joined between ini and json; next is linalg since the
+      // linalg unit joined between json and math).
       assert.equal(
         await page.evaluate(
           "document.querySelector('.actions a[data-i18n=\"std-unit.back\"]').getAttribute('href')",
@@ -3216,7 +3267,7 @@ describe("website in a real browser", () => {
         await page.evaluate(
           "[...document.querySelectorAll('.actions a')].filter((a) => a.getAttribute('href') !== '../' && !a.getAttribute('href').startsWith('#')).map((a) => a.getAttribute('href'))",
         ),
-        ["../iter/", "../math/"],
+        ["../iter/", "../linalg/"],
         "the sibling links must be json's manifest-order neighbors",
       );
       await page.click(".lang-btn[data-lang-choice='en']");
@@ -3236,7 +3287,7 @@ describe("website in a real browser", () => {
       // tables.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        46,
+        53,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3283,7 +3334,7 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      assert.equal(sourceLinks.length, 45, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 52, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -3436,11 +3487,15 @@ describe("website in a real browser", () => {
         releases.map(([id]) => `#${id}`),
       );
       assert.equal(toc[1][1], "0.1.0 · 2026-12-11", "the TOC chips name the version and date");
-      // Kind headers and entries rendered from the markdown source.
+      // Kind headers and entries rendered from the markdown source. The
+      // Unreleased head leads with its own `### Changed` section now (the
+      // lint and json landings put their changed-entries above the added
+      // ones), so the list opens on Changed before Added.
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
       );
       assert.deepEqual(kinds, [
+        "Changed",
         "Added",
         "Changed",
         "Deprecated",
@@ -5198,7 +5253,7 @@ describe("website in a real browser", () => {
         'import "std/wav";',
         "",
         "fn main() -> i32 {",
-        "  let samples: Array[i32] = Array.new();",
+        "  let mut samples: Array[i32] = Array.new();",
         "  let mut i = 0;",
         "  while i < 90 {",
         "    let mut s = 9000;",
@@ -6099,10 +6154,12 @@ describe("website in a real browser", () => {
       // A hole in the initializer: `= ;` with the caret before the semicolon.
       // Typing `Map.` there re-queries the popup after the dot, and the
       // constructor sugar is what it offers — the new spelling, discoverable
-      // exactly where a visitor reaches for it.
+      // exactly where a visitor reaches for it. The binding is `mut`: the
+      // mutability law requires it for the `set` the program runs after the
+      // completion.
       const program = [
         "fn main() -> i32 {",
-        "  let m: Map[string, i32] = ;",
+        "  let mut m: Map[string, i32] = ;",
         '  m.set("k", 1);',
         "  m.len()",
         "}",

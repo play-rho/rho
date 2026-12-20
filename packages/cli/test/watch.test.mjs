@@ -1,7 +1,7 @@
 /**
  * Black-box tests of `rho watch` — the dev loop. Each test starts the built
  * CLI as a new process watching a scratch project, exactly the way a user
- * does, pokes files with ordinary writes, and reads the one-line reports
+ * does, pokes watched files with atomic saves, and reads the one-line reports
  * back: the opening build, the rebuild lines, the diagnostic line, the
  * --run child's streamed output, and the Ctrl-C summary. The debounce runs
  * at RHO_WATCH_DEBOUNCE_MS so the waits are short and deterministic, and a
@@ -12,7 +12,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +24,20 @@ function rho(...args) {
   const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
   if (proc.error) throw proc.error;
   return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/**
+ * A save a watching session can never see half-written: the text lands in a
+ * sibling temp file and rename(2) swaps it in, so the watcher's polled read
+ * sees either the old bytes or the new ones — never a truncated middle. A
+ * plain writeFileSync holds a torn state for as long as the write takes, and
+ * a poll landing inside that window counts an extra error build plus an
+ * extra ok build that the exact build-count pins below refuse.
+ */
+function save(file, text) {
+  const tmp = `${file}.watchtest-tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, file);
 }
 
 /** Run `body` with a scratch directory, removed afterwards. */
@@ -154,15 +168,15 @@ describe("rho watch — the dev loop", () => {
         assert.equal(session.stderr, "");
 
         // A clean save: one more ok line, nothing else.
-        writeFileSync(file, "fn main() -> i32 {\n  8\n}\n");
+        save(file, "fn main() -> i32 {\n  8\n}\n");
         await session.waitFor(OK_LINE, 2);
 
         // A broken save: the first diagnostic, one line, in the CLI's voice.
-        writeFileSync(file, 'fn main() -> i32 {\n  let x: i32 = "s";\n  0\n}\n');
+        save(file, 'fn main() -> i32 {\n  let x: i32 = "s";\n  0\n}\n');
         await session.waitFor(/^\d\d:\d\d:\d\d error — app\.rho:2:16: \[E0200\] /m);
 
         // The fix: back to ok.
-        writeFileSync(file, "fn main() -> i32 {\n  9\n}\n");
+        save(file, "fn main() -> i32 {\n  9\n}\n");
         await session.waitFor(OK_LINE, 3);
 
         session.stop();
@@ -199,15 +213,15 @@ describe("rho watch — the dev loop", () => {
         await session.waitFor(OK_LINE);
 
         // An imported file's save rebuilds.
-        writeFileSync(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  43\n}\n");
+        save(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  43\n}\n");
         await session.waitFor(OK_LINE, 2);
 
         // The manifest's save rebuilds ([build] and [dependencies] ride it).
-        writeFileSync(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.2.0"\n');
+        save(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.2.0"\n');
         await session.waitFor(OK_LINE, 3);
 
         // A file the build never loads is outside the set: no rebuild.
-        writeFileSync(join(proj, "src", "stranger.rho"), "pub fn unused() -> i32 {\n  0\n}\n");
+        save(join(proj, "src", "stranger.rho"), "pub fn unused() -> i32 {\n  0\n}\n");
         await session.assertQuiet(OK_LINE, 700);
 
         session.stop();
@@ -227,9 +241,9 @@ describe("rho watch — the dev loop", () => {
         await session.waitFor(OK_LINE);
 
         // The storm: three participating files written back to back.
-        writeFileSync(join(proj, "src", "main.rho"), 'import "util.rho";\n\nfn main() -> i32 {\n  util.answer() + 1\n}\n');
-        writeFileSync(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  43\n}\n");
-        writeFileSync(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.1.1"\n');
+        save(join(proj, "src", "main.rho"), 'import "util.rho";\n\nfn main() -> i32 {\n  util.answer() + 1\n}\n');
+        save(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  43\n}\n");
+        save(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.1.1"\n');
         await session.waitFor(OK_LINE, 2);
 
         // Past the window: nothing else may have fired, however the OS
@@ -256,7 +270,7 @@ describe("rho watch — the dev loop", () => {
         await session.waitFor(/v1\n/);
 
         // The save re-executes: v2 streams from the replacement run.
-        writeFileSync(join(proj, "src", "main.rho"), 'fn main() -> i32 {\n  println("v2");\n  0\n}\n');
+        save(join(proj, "src", "main.rho"), 'fn main() -> i32 {\n  println("v2");\n  0\n}\n');
         await session.waitFor(OK_LINE, 2);
         await session.waitFor(/v2\n/);
 
@@ -287,7 +301,7 @@ describe("rho watch — the dev loop", () => {
         assert.equal(holding.length, 1, "exactly one run holds:\n" + holding.join("\n"));
 
         // The save kills that group and starts the replacement.
-        writeFileSync(join(proj, "src", "main.rho"), SPINNER("spin v2"));
+        save(join(proj, "src", "main.rho"), SPINNER("spin v2"));
         await session.waitFor(OK_LINE, 2);
         await session.waitFor(/spin v2\n/);
         await new Promise((resolve) => setTimeout(resolve, 400));
@@ -351,11 +365,11 @@ describe("rho watch — the dev loop", () => {
         await session.waitFor(OK_LINE);
 
         // The manifest save that cannot parse: the error names the spot.
-        writeFileSync(join(proj, "rho.toml"), '[package\nname = "broken"\n');
+        save(join(proj, "rho.toml"), '[package\nname = "broken"\n');
         await session.waitFor(/^\d\d:\d\d:\d\d error — .*rho\.toml:1:9: /m);
 
         // The fix: back to a clean build — the session never died.
-        writeFileSync(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.1.0"\n');
+        save(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.1.0"\n');
         await session.waitFor(OK_LINE, 2);
 
         session.stop();
@@ -382,7 +396,7 @@ describe("rho watch — the dev loop", () => {
         // The recreation: the file the failed build shed nothing of — the
         // errored build keeps the old set joined to what it loaded — so the
         // recreation itself is seen and rebuilds.
-        writeFileSync(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  42\n}\n");
+        save(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  42\n}\n");
         await session.waitFor(OK_LINE, 2);
 
         session.stop();
@@ -401,7 +415,7 @@ describe("rho watch — the dev loop", () => {
         await session.waitFor(/watching 1 file from app\.rho \(Ctrl-C to stop\)\n/);
         await session.waitFor(OK_LINE);
 
-        writeFileSync(file, "fn main() -> i32 {\n  2\n}\n");
+        save(file, "fn main() -> i32 {\n  2\n}\n");
         await session.waitFor(OK_LINE, 2);
 
         // The zero window arms the rebuild on the next tick; the build's own
@@ -425,8 +439,8 @@ describe("rho watch — the dev loop", () => {
       await withSession(dir, ["watch", "app.rho"], async (session) => {
         await session.waitFor(OK_LINE);
 
-        writeFileSync(file, "fn main() -> i32 {\n  2\n}\n");
-        writeFileSync(file, "fn main() -> i32 {\n  3\n}\n");
+        save(file, "fn main() -> i32 {\n  2\n}\n");
+        save(file, "fn main() -> i32 {\n  3\n}\n");
         await session.waitFor(OK_LINE, 2);
 
         // Past the window: the second save's events were that same save's
@@ -450,12 +464,12 @@ describe("rho watch — the dev loop", () => {
         await session.waitFor(OK_LINE);
 
         // The stranger arrives first: outside the set, so nothing rebuilds.
-        writeFileSync(join(proj, "src", "extra.rho"), "pub fn bonus() -> i32 {\n  1\n}\n");
+        save(join(proj, "src", "extra.rho"), "pub fn bonus() -> i32 {\n  1\n}\n");
         await session.assertQuiet(OK_LINE, 400);
 
         // The import lands: the rebuild adopts extra.rho — the summary at
         // exit counts four watched files.
-        writeFileSync(
+        save(
           join(proj, "src", "main.rho"),
           'import "util.rho";\nimport "extra.rho";\n\nfn main() -> i32 {\n  util.answer() + extra.bonus()\n}\n',
         );
