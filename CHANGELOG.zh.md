@@ -86,6 +86,34 @@
   重置计数器，陷阱后的重入依旧干净。
 
 ### 新增
+- **`std/linalg`** —— 一个新单元，收拢每个 WebGL/WebGPU 场景都要说的
+  三维数学词汇，用 rho 写在一组泛型值结构体之上：精度在实例化处书写
+  （渲染循环的顶点用 `Vec3[f32]`，其外的世界坐标用 `Vec3[f64]`），每个
+  运算都单态化成直线式的 wasm 算术——值结构体就是一组局部变量，因此
+  在扁平 `Array[f32]` 之上的十万顶点变换循环每帧零分配（由编译产物的
+  IR 扫描与泄漏检查钉住，claimcheck 注册表中的
+  `linalg/transform-loop-zeroalloc`）。表面：`Vec2/Vec3/Vec4` 带分量
+  运算符与 dot/cross/length/normalize/lerp（`(1-t)` 形式——t = 0 与
+  t = 1 按位精确回答）/distance/reflection；列主序 `Mat3/Mat4`
+  （字段 `mRC` 按第 0 列在前的顺序声明，向量从矩阵右侧相乘，正是
+  `uniformMatrix4fv` 无需重排直接读取的版式）；`Quat` 带哈密顿 `*`、
+  按位精确的三明治 `rotate`，以及 `slerp`（经双覆盖翻转取最短路径，
+  端点按位精确，f32 三角函数加宽到 f64 计算后一次性舍回）；构造器——
+  平移、缩放、轴角与欧拉旋转、右手 `lookAt`（退化标架回答单位阵，
+  绝不制造 NaN）、OpenGL 约定的 `perspective` 与 `ortho`；精确的伴随
+  矩阵逆（`inverseOr`，回退值在调用处书写，零行列式不经阈值直接回答
+  回退值），并以 `(m.inverseOr(z)) * m == identity` 在精确矩阵上按位
+  钉住；带射线求交的包围盒与球（`Option[T]` 的 t 值，平板法与二次
+  方程表全部钉住）；以及半浮点转换（`f32ToF16Bits` 就近偶舍入，含把
+  65520 送往半精度无穷的 RNE 溢出法则；`f16BitsToF32` 是精确展开）。
+  运算符特质钉死 `Self x Self -> Self`，因此 `*` 表示复合（`m1 * m2`、
+  `q1 * q2`），改变形状的乘积写成具名方法（`m.mulVec4(v)`、
+  `q.rotate(p)`）——单元头写明了这条法则。每个值结构体方法与构造器
+  都文档化其存储法则，每个文档示例都能编译、运行，并在
+  tests/std-docs/numeric.test.rho 里按字符精确钉住；驱动程序
+  （std/tests/linalg.rho）对着独立的 JS 孪生逐行钉住（同一公式跑在
+  Float32Array/Float64Array 数学上，运算精确处按位比较，rho 自带的
+  sin/cos/tan/acos 核遇上宿主 libm 处给 4 ulp）。
 - **json 树如今可以双向承载 rho 值：std/json 1.5 声明
   `ToJson`/`FromJson`，编译器按 Show 打印器的方式合成 impl** ——
   没有 derive，没有属性语法（第 32 条的答案，用于第 37 条）。两个

@@ -1047,3 +1047,10 @@ registry disagree, so the page cannot drift from the probes.
 - `mut/bytes-push-let-refused`
 - `mut/mut-param-caller-let-ok`
 - `mut/for-mut-and-readers-let-ok`
+
+## linalg
+
+- `linalg/transform-loop-zeroalloc`
+- `linalg/inverse-identity-bits`
+- `linalg/quat-sandwich-exact`
+- `linalg/ray-hit-table`

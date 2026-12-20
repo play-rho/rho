@@ -31,7 +31,7 @@ const STD_BASE = new URL("./std/", import.meta.url);
  */
 export const STD_UNITS: ReadonlyArray<string> = [
   "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "codec", "case", "color", "csv", "crypto",
-  "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "math", "nn", "omap",
+  "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "math", "nn", "omap",
   "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav",
 ];
 
