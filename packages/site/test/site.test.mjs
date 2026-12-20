@@ -1026,15 +1026,14 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 2775297761a5f068 is the 52-heading pin. The drop-hook landing adds
-      // "The drop hook: `impl Drop`" before "The leak report and the cycle
-      // lint" in §4, and the zh twin mirrors it 1:1 (parity 52=52). The pin
-      // also catches up here: the previous 47-heading value (875ee4cd)
-      // had gone stale through the leak-report and defaults landings —
-      // this leg rides the Chrome suite, so the fast loop never saw it.
-      // When the English headings change, this fails with the full list
-      // below — update spec/zh/overview.md to match, then re-pin the hash.
-      "2775297761a5f068",
+      // 1e0df2a16eb37c7c is the 53-heading pin. The mutability-law landing
+      // adds "The one mutability law" to §5, and the zh twin mirrors it 1:1
+      // (parity 53=53). The pin keeps catching up here: the previous
+      // 52-heading value (2775297761a5f068) had gone stale because this leg
+      // rides the Chrome suite, so the fast loop never saw it. When the
+      // English headings change, this fails with the full list below —
+      // update spec/zh/overview.md to match, then re-pin the hash.
+      "1e0df2a16eb37c7c",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 

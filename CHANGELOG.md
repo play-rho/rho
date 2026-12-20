@@ -660,7 +660,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   diagnostic in the message, and no stack frames anywhere in the report).
   The interop page gains a "Node, no bundler" section whose three cards are
   pinned by the site-docs suite to real runs of the documented commands.
-  webpack's plugin waits for the same surface.
+  `@play-rho/webpack-plugin` completes the set on the same surface (its own
+  entry above).
 - **debug builds keep a shadow call stack — a trapped run prints its rho
   stack with locations** — the third instrument behind `debug = true`
   (beside `debug_assert` and the overflow checks): every call whose callee
