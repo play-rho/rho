@@ -1885,4 +1885,187 @@ describe("slices: returns through the phase-2 parameter law", () => {
       assert.ok(!call.args.some((a) => a === 0), "the owner binding's own local must not ride the call");
     }
   });
+
+  it("a trait method cannot return a slice: the dyn vtable carries no borrow marks (E0216)", () => {
+    // The census's #1 shape, refused at the law's source: a slice returned
+    // across a trait boundary would dispatch through the dyn vtable, whose
+    // call_indirect carries no borrow marks — the dispatch could not tell the
+    // caller which argument's region the view roots at, so the caller's
+    // move/drop law could not be derived. The refusal fires at BOTH spellings
+    // that would feed the vtable — the impl method's own signature and the
+    // trait's requirement — and nowhere else: no cascade reaches the dyn call
+    // site, because there is no lowering to protect once the signature is
+    // refused. The fix the message names is the static one: a generic bound,
+    // whose monomorphized call sites the slice-return law checks.
+    const errs = errorsOf(`
+      trait Row {
+        fn row(self, i: i32) -> Slice[i32];
+      }
+      struct Grid { w: i32, data: Array[i32] }
+      impl Row for Grid {
+        fn row(self, i: i32) -> Slice[i32] {
+          return self.data[i * self.w..i * self.w + self.w];
+        }
+      }
+      fn main() -> i32 {
+        let g = Grid { w: 2, data: [1, 2, 3, 4, 5, 6] };
+        let d: dyn Row = g;
+        let r = d.row(1);
+        return r.len() * 100 + r[0] * 10 + r[1];
+      }
+    `);
+    const hits = errs.filter((e) => e.code === "E0216");
+    assert.equal(hits.length, 2, `the impl signature and the requirement refuse, nothing else: ${JSON.stringify(errs)}`);
+    for (const hit of hits) {
+      assert.ok(
+        hit.message.includes("from a trait method"),
+        `the voice names the trait surface: ${hit.message}`,
+      );
+      assert.ok(
+        hit.message.includes("no borrow marks"),
+        `the law names the vtable's missing marks: ${hit.message}`,
+      );
+      assert.ok(
+        hit.message.includes("generic bound"),
+        `the fix names the static-dispatch spelling: ${hit.message}`,
+      );
+    }
+    assert.ok(
+      !errs.some((e) => e.code !== "E0216"),
+      `no cascade beyond the two signature refusals: ${JSON.stringify(errs)}`,
+    );
+  });
+
+  it("a trait may declare a slice return: the refusal lives where an impl would feed the vtable", () => {
+    // Declaring is legal — a trait nobody impls dispatches nothing. The law
+    // refuses the first spelling that would actually put a view-returning
+    // method behind a vtable: the impl (both its method signature and, at the
+    // requirement's own span, the trait's).
+    const src = `
+      trait Row {
+        fn row(self, i: i32) -> Slice[i32];
+      }
+      fn main() -> i32 { 0 }
+    `;
+    const errs = errorsOf(src);
+    assert.equal(errs.length, 0, `the declaration alone checks clean: ${JSON.stringify(errs)}`);
+  });
+
+  it("a dyn dispatch may answer a value-struct group: flat results cross the vtable", async () => {
+    // The sibling contrast that makes the trait refusal exactly shaped: a
+    // value struct's return is one flattened word per member — no region, no
+    // borrow, nothing for the indirect call to mark. It dispatches freely;
+    // only the borrowing view cannot cross.
+    const { ret, liveObjects } = await run(`
+      value struct P { a: i32, b: i32 }
+      trait Pair {
+        fn pick(self, i: i32) -> P;
+      }
+      struct H { k: i32 }
+      impl Pair for H {
+        fn pick(self, i: i32) -> P {
+          return P { a: self.k + i, b: self.k - i };
+        }
+      }
+      fn main() -> i32 {
+        let h = H { k: 10 };
+        let d: dyn Pair = h;
+        let r = d.pick(3);
+        return r.a * 100 + r.b * 10;
+      }
+    `);
+    assert.equal(ret, 1370);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a dyn dispatch may answer an owning Array: ownership transfers, no marks needed", async () => {
+    // The second half of the contrast: an owning return hands the caller a
+    // fresh strong reference — rc-insert treats the indirect call's result as
+    // owned like any call's. A view is the one return whose safety needs the
+    // caller to know which argument keeps the region alive, which is the law
+    // the trait surface refuses.
+    const { ret, liveObjects } = await run(`
+      trait Gen {
+        fn gen(self, n: i32) -> Array[i32];
+      }
+      struct M { k: i32 }
+      impl Gen for M {
+        fn gen(self, n: i32) -> Array[i32] {
+          let mut xs: Array[i32] = Array.new();
+          let mut i = 0;
+          while i < n {
+            xs.push(self.k + i);
+            i += 1;
+          }
+          return xs;
+        }
+      }
+      fn main() -> i32 {
+        let m = M { k: 5 };
+        let d: dyn Gen = m;
+        let xs = d.gen(3);
+        return xs.len() * 100 + xs[0] * 10 + xs[2];
+      }
+    `);
+    assert.equal(ret, 357);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a method rooting at a second parameter freezes only that parameter: the receiver stays usable", async () => {
+    // The false-refusal twin (the census's companion): impl bodies check
+    // before free-function bodies, so this call site reads the exact owner
+    // set — {xs}, not the fallback's every-owner-capable-parameter — and the
+    // receiver binding is never frozen. After the call, a scalar field read
+    // of the receiver and a second call rooting at a DIFFERENT array both
+    // compile and run; the owner array itself stays frozen (its own twin
+    // below). The checked answer: v = a[0..2] (len 2), t = win.w = 2,
+    // w2 = b[1..3] (len 2, head 8).
+    const { ret, liveObjects } = await run(`
+      struct Win { w: i32 }
+      impl Win {
+        fn win(self, xs: Array[i32], i: i32) -> Slice[i32] {
+          return xs[i..i + self.w];
+        }
+      }
+      fn main() -> i32 {
+        let win = Win { w: 2 };
+        let a = [1, 2, 3, 4];
+        let v = win.win(a, 0);
+        let t = win.w;
+        let mut b: Array[i32] = Array.new();
+        b.push(7);
+        b.push(8);
+        b.push(9);
+        b.push(10);
+        let w2 = win.win(b, 1);
+        return v.len() * 1000 + t * 100 + w2.len() * 10 + w2[0] / 7;
+      }
+    `);
+    assert.equal(ret, 2221);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a second call over the owner array still refuses: the exact freeze did not overcorrect", () => {
+    // The twin's law-mate: the receiver is usable again, but the parameter
+    // the view ACTUALLY roots at keeps the whole-binding freeze — a second
+    // call rooting at the same array is one binding yielding two root views.
+    expectError(
+      "struct Win { w: i32 }\nimpl Win {\n  fn win(self, xs: Array[i32], i: i32) -> Slice[i32] {\n    return xs[i..i + self.w];\n  }\n}\nfn main() -> i32 {\n  let win = Win { w: 2 };\n  let mut a: Array[i32] = Array.new();\n  a.push(1);\n  a.push(2);\n  let v = win.win(a, 0);\n  let t = win.w;\n  let w2 = win.win(a, 1);\n  return v.len() + t + w2.len();\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+  });
+
+  it("a method rooting at the receiver freezes the receiver: a second mut call refuses", () => {
+    // The exact-set freeze on the receiver itself: the view roots at
+    // self.data, so the owner set is {self} and the receiver binding is the
+    // one that freezes — a mutating call through it would grow or replace the
+    // region under the live view. Reads of the viewed surface observe; the
+    // mut call refuses.
+    expectError(
+      "struct Img { w: i32, data: Array[i32] }\nimpl Img {\n  fn cap(self) -> Slice[i32] {\n    return self.data[0..2];\n  }\n  fn resize(mut self, n: i32) -> i32 {\n    self.w = n;\n    return self.w;\n  }\n}\nfn main() -> i32 {\n  let mut g = Img { w: 2, data: [1, 2, 3, 4] };\n  let v = g.cap();\n  let n = g.resize(5);\n  return v.len() + n;\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+  });
 });
