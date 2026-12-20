@@ -1306,8 +1306,18 @@ const HT_SLOT_SIZE_FIELD = 28;
  * absent key and every read leave it alone, so they never trip a loop.
  */
 const HT_MOD = 32;
-/** Byte size of a Map/Set object (header + type tag + six payload words). */
-const HT_OBJ_SIZE = 36;
+/**
+ * Pointer to the control-BYTE array, one byte per slot beside the slot
+ * array: 0x00 = empty (a fresh array is zero-filled, so initialization is
+ * free), HT_CTRL_TOMB (0x01) = tombstone, occupied = `HT_CTRL_OCC |
+ * (hash >>> 25)` — the hash's top seven bits with the top bit forced set.
+ * An occupied byte is then always 0x80..0xff, so it is never 0x00 and never
+ * the tombstone's 0x01, and every probe step classifies its slot with one
+ * byte load before any slot-array access.
+ */
+const HT_CTRLS = 36;
+/** Byte size of a Map/Set object (header + type tag + seven payload words). */
+const HT_OBJ_SIZE = 40;
 /** Initial slot count and its byte size (16 bytes per slot). */
 const HT_INIT_CAP = 8;
 /** Slot layout. */
@@ -1319,6 +1329,20 @@ const HT_SLOT_VAL = 12;
 const HT_SLOT_SIZE8 = 24;
 /** Control values below this are the empty/tombstone sentinels. */
 const HT_CTRL_LIVE = 2;
+/** The control-byte marks: occupied bytes carry HT_CTRL_OCC | (hash >>> 25). */
+const HT_CTRL_OCC = 0x80;
+const HT_CTRL_TOMB = 0x01;
+/** The free-list's minimum class: blocks below 16 bytes cannot be recycled. */
+const HT_GROUP = 16;
+/**
+ * Control-array length for a table of `cap` slots: `max(cap, 16)`. The
+ * starter 8-slot table's array is 16 bytes so its stated class exists (an
+ * 8-byte block could never be free-listed back); the pad bytes stay 0x00
+ * (empty) forever and the walk never reads past `cap`.
+ */
+function htCtrlBytes(cap: number): number {
+  return cap < HT_GROUP ? HT_GROUP : cap;
+}
 /** Grow when (used + 1) * 4 > cap * HT_LOAD_NUM... i.e. used >= 0.75 * cap. */
 const HT_LOAD_FACTOR_NUM = 3;
 const HT_LOAD_FACTOR_DEN = 4;
@@ -2073,6 +2097,19 @@ function emitDropBufferPush(w: ByteWriter, ptrL: number, stride: number | null, 
     w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(mulL);
   }
   emitFreeListPush(w, 6, mulL, idxL, headL);
+}
+
+/**
+ * The hash-table disposal's second push: the control-byte array at HT_CTRLS,
+ * stated at its exact allocation length `htCtrlBytes(cap)` so the block lands
+ * back on the class it came from (locals 5 = cap, 6 = data, 7 = length
+ * scratch — all dead after the slot-array push at every call site).
+ */
+function emitDropCtrlPush(w: ByteWriter, ptrL: number, idxL: number, headL: number): void {
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_I32_LOAD).u32(2).u32(HT_CAP).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_I32_LOAD).u32(2).u32(HT_CTRLS).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(HT_GROUP).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(HT_GROUP).byte(OP_I32_GE_U).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(7);
+  emitFreeListPush(w, 6, 7, idxL, headL);
 }
 
 /**
@@ -2839,15 +2876,17 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
   w.byte(OP_IF).byte(BLOCK_VOID);
   emitDropHashTableSlots(w, 10, /* dropKey */ true, /* dropValue */ false);
   emitDropBufferPush(w, 10, null, 4, 1, 5);
+  emitDropCtrlPush(w, 10, 1, 5);
   w.byte(OP_END);
 
-  // Set (8) / Map (4) with scalar key and value: no children, buffer recycles.
+  // Set (8) / Map (4) with scalar key and value: no children, buffers recycle.
   for (const tag of [MAP_TYPE_TAG, SET_TYPE_TAG]) {
     w.byte(OP_LOCAL_GET).u32(2);
     w.byte(OP_I32_CONST).s32(tag);
     w.byte(OP_I32_EQ);
     w.byte(OP_IF).byte(BLOCK_VOID);
     emitDropBufferPush(w, 10, null, 4, 1, 5);
+    emitDropCtrlPush(w, 10, 1, 5);
     w.byte(OP_END);
   }
 
@@ -2863,6 +2902,7 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
     w.byte(OP_IF).byte(BLOCK_VOID);
     emitDropHashTableSlots(w, 10, dropK, dropV);
     emitDropBufferPush(w, 10, null, 4, 1, 5);
+    emitDropCtrlPush(w, 10, 1, 5);
     w.byte(OP_END);
   }
 
@@ -7471,14 +7511,25 @@ function emitRhoBytesSetBody(dropReceiver = true, checked = true): Uint8Array {
 }
 
 // ---------------------------------------------------------------------------
-// Hash-table runtime (Maps and Sets): open addressing with linear probing.
+// Hash-table runtime (Maps and Sets): open addressing with linear probing
+// over a per-slot control-byte array, probed through two start-slot fast
+// paths and a displaced byte walk.
 //
-// `rho_hash(data, len)` is FNV-1a over `len` bytes at `data`. String keys hash
-// their bytes (`rho_hash(ptr + 20, *(ptr + 12))`); every other key is staged
-// as an 8-byte (lo, hi) pair in scratch memory and hashed there. The stored
-// control word is the cached hash, forced to >= 2 so 0 and 1 stay reserved as
-// the empty and tombstone sentinels. Lookups compare full keys, never just
-// hashes: string keys via `rho_str_eq_borrow`, others by both 32-bit halves.
+// `rho_hash(data, len)` mixes `len` bytes at `data` eight at a time: one
+// 64-bit accumulator per 8-byte little-endian load (wasm linear-memory loads
+// are little-endian by spec, so the byte order is engine-independent), one
+// xxhash64 round `acc = rotl(acc + chunk * P1, 31) * P2` per chunk, two
+// overlapping in-bounds u32 tail rounds (a byte-at-a-time tail only below
+// four bytes), and the xxhash64 avalanche finalizer over `acc ^ (len * P3)`
+// before the fold to i32. Integer wasm ops are exactly
+// defined (no floating point), so every engine answers the same value; the
+// slot ORDER that depends on it is deterministic within a toolchain version
+// and unspecified across ones (the documented law). The stored control word
+// is the cached hash, forced to >= 2 so 0 and 1 stay reserved as the empty
+// and tombstone sentinels; its top seven bits also live in the per-slot
+// control byte (see HT_CTRLS) the probe reads. Lookups compare
+// full keys, never just hashes: string keys via `rho_str_eq_borrow`, others
+// by both 32-bit halves.
 //
 // Calling convention: every key-taking runtime function receives the key as
 // two i32 params (lo, hi). Values narrower than 64 bits ride the low half with
@@ -7487,94 +7538,127 @@ function emitRhoBytesSetBody(dropReceiver = true, checked = true): Uint8Array {
 // `8` variants, f64 for the `8f` ones — and live in the value slot at +12.
 // ---------------------------------------------------------------------------
 
-/** Emit `rho_hash(data: i32, len: i32) -> i32`: word-at-a-time FNV-1a. */
-function emitRhoHashBody(): Uint8Array {
-  // params: 0 = data, 1 = len; locals: 2 = hash, 3 = i
-  const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32]));
-  w.byte(OP_I32_CONST).s32(2166136261).byte(OP_LOCAL_SET).u32(2);
-  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(3);
-  // 8-byte chunks: the low and high u32 lanes, each xored into the hash,
-  // multiplied by the FNV prime, and rotated so high bits feed back down.
-  // The loads use 1-byte alignment, so no address pairing is assumed.
-  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(8).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GT_U).byte(OP_BR_IF).u32(1);
-  hashLane(w, 0);
-  hashLane(w, 4);
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(8).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
-  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
-  // 4-byte chunks.
-  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(4).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GT_U).byte(OP_BR_IF).u32(1);
-  hashLane(w, 0);
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(4).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
-  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
-  // 1-3 tail bytes.
-  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
-  hashLane(w, -1);
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
-  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
-  // murmur3's fmix32 finalizer: word lanes leave the key's low bits barely
-  // spread into the hash's low bits, and slot selection masks those, so the
-  // finalizer does the avalanche work that per-byte FNV did for free.
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(16);
-  w.byte(OP_I32_SHR_U);
-  w.byte(OP_I32_XOR);
-  w.byte(OP_LOCAL_SET).u32(2);
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(-2057256344); // 0x85ebca6b
-  w.byte(OP_I32_MUL);
-  w.byte(OP_LOCAL_SET).u32(2);
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(13);
-  w.byte(OP_I32_SHR_U);
-  w.byte(OP_I32_XOR);
-  w.byte(OP_LOCAL_SET).u32(2);
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(-1028477379); // 0xc2b2ae35
-  w.byte(OP_I32_MUL);
-  w.byte(OP_LOCAL_SET).u32(2);
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_I32_CONST).s32(16);
-  w.byte(OP_I32_SHR_U);
-  w.byte(OP_I32_XOR);
-  w.byte(OP_LOCAL_SET).u32(2);
-  w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
-  return w.bytes;
-}
+// The xxhash64 primes, spelled as their signed i64 readings for s64().
+const HT_HASH_P1 = BigInt.asIntN(64, 0x9e3779b185ebca87n);
+const HT_HASH_P2 = BigInt.asIntN(64, 0xc2b2ae3d27d4eb4fn);
+const HT_HASH_P3 = BigInt.asIntN(64, 0x165667b19e3779f9n);
+const HT_HASH_P5 = BigInt.asIntN(64, 0x27d4eb2f165667c5n);
+const HT_HASH_AVAL2 = BigInt.asIntN(64, 0xc2b2ae3d27d4eb4fn);
+const HT_HASH_AVAL3 = BigInt.asIntN(64, 0x165667b19e3779f9n);
 
 /**
- * One hash lane: `hash = rotl((hash ^ word(data + i + off)) * 16777619, 13)`,
- * or the byte lane when `off` is negative. The lane value changes the hash
- * compared to the historical byte-at-a-time FNV-1a — safe, because a table
- * caches its hashes only within one module instance and every table in it
- * hashes through this one function.
+ * One xxhash64 round on the accumulator in local `h`: `h = rotl(h + chunk * P1, 31) * P2`.
+ * The chunk (i64) sits on the operand stack when this runs.
  */
-function hashLane(w: ByteWriter, off: number): void {
-  w.byte(OP_LOCAL_GET).u32(2);
-  w.byte(OP_LOCAL_GET).u32(0);
-  w.byte(OP_LOCAL_GET).u32(3);
-  w.byte(OP_I32_ADD);
-  if (off > 0) {
-    w.byte(OP_I32_CONST).s32(off);
-    w.byte(OP_I32_ADD);
-  }
-  if (off < 0) {
-    w.byte(OP_I32_LOAD8_U).u32(0).u32(0);
-  } else {
-    w.byte(OP_I32_LOAD).u32(0).u32(0);
-  }
-  w.byte(OP_I32_XOR);
-  w.byte(OP_I32_CONST).s32(16777619);
-  w.byte(OP_I32_MUL);
-  w.byte(OP_I32_CONST).s32(13);
-  w.byte(OP_I32_ROTL);
+function emitHashRound(w: ByteWriter, h: number): void {
+  w.byte(OP_I64_CONST).s64(HT_HASH_P1);
+  w.byte(OP_I64_MUL);
+  w.byte(OP_LOCAL_GET).u32(h);
+  w.byte(OP_I64_ADD);
+  w.byte(OP_I64_CONST).s64(31n);
+  w.byte(OP_I64_ROTL);
+  w.byte(OP_I64_CONST).s64(HT_HASH_P2);
+  w.byte(OP_I64_MUL);
+  w.byte(OP_LOCAL_SET).u32(h);
+}
+
+/** Emit `rho_hash(data: i32, len: i32) -> i32`: eight bytes a step, xxhash64-style. */
+function emitRhoHashBody(): Uint8Array {
+  // params: 0 = data, 1 = len; locals: 2 = h (i64), 3 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I64, ValType.I32]));
+  // h = seed ^ (len * P3): the length joins the state up front, so the final
+  // fold cannot blur two lengths' tails into the same value.
+  w.byte(OP_I64_CONST).s64(BigInt.asIntN(64, 0x9e3779b185ebca87n));
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I64_EXTEND_I32_U);
+  w.byte(OP_I64_CONST).s64(HT_HASH_P3);
+  w.byte(OP_I64_MUL);
+  w.byte(OP_I64_XOR);
   w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(3);
+  // 8-byte chunks, little-endian loads at 1-byte alignment (no address
+  // pairing assumed): five ops per eight bytes.
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(8).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GT_U).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_ADD).byte(OP_I64_LOAD).u32(0).u32(0);
+  emitHashRound(w, 2);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(8).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  // The tail, two overlapping in-bounds u32 rounds instead of a byte walk:
+  // one at the cursor when four bytes remain, then one at `data + len - 4`
+  // (both loads lie fully inside the buffer, and the overlap is just more
+  // mixing) — every length past three bytes rides the same short critical
+  // path. `h = rotl(h ^ (word * P1), 23) * P2 + P3` per round.
+  w.byte(OP_BLOCK).byte(BLOCK_VOID); // B_T4
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_SUB).byte(OP_I32_CONST).s32(4).byte(OP_I32_LT_U).byte(OP_BR_IF).u32(0);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_ADD).byte(OP_I32_LOAD).u32(0).u32(0).byte(OP_I64_EXTEND_I32_U);
+  w.byte(OP_I64_CONST).s64(HT_HASH_P1);
+  w.byte(OP_I64_MUL);
+  w.byte(OP_I64_XOR);
+  w.byte(OP_I64_CONST).s64(23n);
+  w.byte(OP_I64_ROTL);
+  w.byte(OP_I64_CONST).s64(HT_HASH_P2);
+  w.byte(OP_I64_MUL);
+  w.byte(OP_I64_CONST).s64(HT_HASH_P3);
+  w.byte(OP_I64_ADD);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(4).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_END); // B_T4
+  w.byte(OP_BLOCK).byte(BLOCK_VOID); // B_TL
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(4).byte(OP_I32_LT_S).byte(OP_BR_IF).u32(0);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(0);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_ADD).byte(OP_I32_CONST).s32(4).byte(OP_I32_SUB).byte(OP_I32_LOAD).u32(0).u32(0).byte(OP_I64_EXTEND_I32_U);
+  w.byte(OP_I64_CONST).s64(HT_HASH_P1);
+  w.byte(OP_I64_MUL);
+  w.byte(OP_I64_XOR);
+  w.byte(OP_I64_CONST).s64(23n);
+  w.byte(OP_I64_ROTL);
+  w.byte(OP_I64_CONST).s64(HT_HASH_P2);
+  w.byte(OP_I64_MUL);
+  w.byte(OP_I64_CONST).s64(HT_HASH_P3);
+  w.byte(OP_I64_ADD);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_END); // B_TL
+  // 1-3 tail bytes (only a length below four reaches here).
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0).byte(OP_I64_EXTEND_I32_U);
+  w.byte(OP_I64_CONST).s64(HT_HASH_P5);
+  w.byte(OP_I64_MUL);
+  w.byte(OP_I64_XOR);
+  w.byte(OP_I64_CONST).s64(11n);
+  w.byte(OP_I64_ROTL);
+  w.byte(OP_I64_CONST).s64(HT_HASH_P1);
+  w.byte(OP_I64_MUL);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  // The xxhash64 avalanche over `h ^ len`: three xor-shift/multiply rounds
+  // spread the folded lanes across both 32-bit halves, so the slot mask's low
+  // bits and the control byte's high seven both read well-mixed state.
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I64_EXTEND_I32_U).byte(OP_LOCAL_GET).u32(2).byte(OP_I64_XOR).byte(OP_LOCAL_SET).u32(2);
+  for (const [shift, prime] of [[33n, HT_HASH_AVAL2], [29n, HT_HASH_AVAL3], [32n, null]] as const) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I64_CONST).s64(shift);
+    w.byte(OP_I64_SHR_U);
+    w.byte(OP_I64_XOR);
+    if (prime !== null) {
+      w.byte(OP_I64_CONST).s64(prime);
+      w.byte(OP_I64_MUL);
+    }
+    w.byte(OP_LOCAL_SET).u32(2);
+  }
+  // Fold to i32: the two well-mixed halves xor together.
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_WRAP_I64);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I64_CONST).s64(32n).byte(OP_I64_SHR_U).byte(OP_I32_WRAP_I64);
+  w.byte(OP_I32_XOR);
+  w.byte(OP_END);
+  return w.bytes;
 }
 
 /** Local slots the shared hash-table probe emitter reads and writes. */
@@ -7582,12 +7666,30 @@ interface HtProbeLocals {
   h: number;
   cap: number;
   data: number;
+  /** The control-byte array pointer (the object's HT_CTRLS word). */
+  ctrls: number;
   idx: number;
   slot: number;
   ctrl: number;
   tomb: number;
   found: number;
   eq: number;
+  // The walk's scratch words. The bodies declare one slot per name; the
+  // byte-walk probe uses ctrls, mask (the slot's control byte), won,
+  // stopFrom and — on insert paths — newCtrl, and leaves the rest unwritten
+  // (slots of the group-scan design this walk replaced; kept so the bodies'
+  // local layouts stay put).
+  /** The walked slot's control byte (empty/tombstone test). */
+  mask: number;
+  spill: number;
+  cand: number;
+  /** The walk's stop: the first empty slot's index (-1 until found). */
+  won: number;
+  /** The key's own slot index (the fast paths' address). */
+  stopFrom: number;
+  first: number;
+  /** Shares newCtrl's slot, see htScratch. */
+  word: number;
 }
 
 /** Local slots the shared insert path needs beyond the probe. */
@@ -7597,12 +7699,35 @@ interface HtInsertLocals extends HtProbeLocals {
   used: number;
   newCap: number;
   newData: number;
+  /** The grown table's control-byte array. */
+  newCtrl: number;
   i: number;
   live: number;
   j: number;
   rslot: number;
   rctrl: number;
   dslot: number;
+}
+
+/**
+ * The eight extra locals every probing body allocates for the control-byte
+ * scan, at consecutive indices from `first`. `word` (the scan's word cursor)
+ * and `newCtrl` (the grown table's control-byte array) are ONE slot: the
+ * probe completes before the grow step runs in every body, so the cursor is
+ * dead exactly when the fresh array's pointer moves in.
+ */
+function htScratch(first: number): Pick<HtInsertLocals, "ctrls" | "mask" | "spill" | "cand" | "won" | "stopFrom" | "first" | "newCtrl" | "word"> {
+  return {
+    ctrls: first,
+    mask: first + 1,
+    spill: first + 2,
+    cand: first + 3,
+    won: first + 4,
+    stopFrom: first + 5,
+    first: first + 6,
+    newCtrl: first + 7,
+    word: first + 7,
+  };
 }
 
 /**
@@ -7686,21 +7811,34 @@ function emitKeyEq64(
   w.byte(OP_END);
 }
 
-/** Load cap, data and used from the collection object's payload. */
+/** Load cap, data, the control-byte array and used from the collection object. */
 function emitHtLoadHeader(w: ByteWriter, L: HtInsertLocals): void {
   w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_I32_LOAD).u32(2).u32(HT_CAP).byte(OP_LOCAL_SET).u32(L.cap);
   w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_I32_LOAD).u32(2).u32(HT_DATA).byte(OP_LOCAL_SET).u32(L.data);
+  w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_I32_LOAD).u32(2).u32(HT_CTRLS).byte(OP_LOCAL_SET).u32(L.ctrls);
   w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_I32_LOAD).u32(2).u32(HT_USED).byte(OP_LOCAL_SET).u32(L.used);
 }
 
+
 /**
- * Linear probe for the (kLo, kHi) key with cached hash `h`. Afterwards either
- * `found` = 1 and `slot` addresses the matching slot, or `slot` addresses the
- * empty slot where the scan stopped and `tomb` holds the first tombstone
- * passed (-1 when none). An occupied slot is always followed by an empty one
- * (used <= 0.75 * cap), so the scan terminates. `wideTable` selects the
- * 24-byte wide-value slot stride (maps whose value is i64 or f64); the probe itself
- * only reads ctrl and the key, whose offsets are the same in both layouts.
+ * Linear probe for the (kLo, kHi) key with cached hash `h`. Two start-slot
+ * fast paths settle the common probe without walking: the start slot's
+ * cached-hash word matching h is a candidate hit (the key check decides; a
+ * false word match falls through), and the start slot's empty byte answers
+ * a miss — nothing on the probe sequence sits past it — and hands an insert
+ * its write slot (no tombstone can precede the sequence's first slot). The
+ * displaced walk reads the control-BYTE array one slot a step — the compact
+ * array is the walk's only resident, so empty and tombstone tests never
+ * touch the slot array; the slot's cached-hash word loads only when the
+ * byte says occupied.
+ *
+ * Afterwards either `found` = 1 and `slot`/`idx` address the matching slot,
+ * or `slot`/`idx` address the empty slot where the walk stopped, and `tomb`
+ * holds the first tombstone on the sequence (-1 when none) — the contract
+ * the insert paths' tombstone-reuse law keeps (idx is the resolved slot's
+ * index on every exit path: the remove paths tombstone the control BYTE at
+ * `ctrls + idx`). An occupied run is always followed by an empty slot
+ * (used <= 0.75 * cap), so the walk terminates.
  *
  * `composite` switches the probe to the structural-key law: the incoming key
  * is a heap object pointer, the slot's key field holds the stored copy's
@@ -7716,18 +7854,79 @@ function emitHtProbe(
   isStr: number,
   wideTable: boolean,
   composite?: { eqClo: number; stored: number; fnIdx: number; eqType: () => number },
+  trackTomb = false,
 ): void {
   const slotSize = wideTable ? HT_SLOT_SIZE8 : HT_SLOT_SIZE;
-  w.byte(OP_LOCAL_GET).u32(L.h).byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.idx);
+  // The walk starts at the start slot; the first empty byte per the cyclic
+  // sequence is the stop, so an empty byte between the group base and the
+  // start slot must never gate it (the displaced probe walks from the key's
+  // own slot, not the group).
+  w.byte(OP_LOCAL_GET).u32(L.h).byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.stopFrom);
+  w.byte(OP_LOCAL_GET).u32(L.stopFrom).byte(OP_LOCAL_SET).u32(L.idx);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L.found);
   w.byte(OP_I32_CONST).s32(-1).byte(OP_LOCAL_SET).u32(L.tomb);
-  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(-1).byte(OP_LOCAL_SET).u32(L.won);
+  // The start slot settles the common probe without walking, the two laws
+  // the old per-slot probe's first iteration carried:
+  //  - the start slot holds this exact hash word: the key check decides (a
+  //    hit answers before the scan runs; a false byte-word match falls in),
+  //  - the start slot is empty: nothing on the probe sequence sits past it,
+  //    so this is the whole answer for a miss and the write slot for an
+  //    insert (no tombstone can precede the sequence's first slot).
+  // Only a displaced key — an occupied start slot that is not the key —
+  // pays the walk. B_PROBE wraps everything: the fast paths branch out of
+  // it (depths 2 and 1), and the walk's two exits — the found break and the
+  // empty stop — land after it unchanged.
+  w.byte(OP_BLOCK).byte(BLOCK_VOID); // B_PROBE
+  w.byte(OP_LOCAL_GET).u32(L.data).byte(OP_LOCAL_GET).u32(L.stopFrom).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.slot);
+  // Fast path 1: the start slot's cached hash word matches.
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL).byte(OP_LOCAL_GET).u32(L.h).byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  if (composite !== undefined) {
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY).byte(OP_LOCAL_SET).u32(composite.stored);
+    w.byte(OP_LOCAL_GET).u32(composite.eqClo).byte(OP_I32_LOAD).u32(2).u32(CLOSURE_FN_SLOT_OFFSET).byte(OP_LOCAL_SET).u32(composite.fnIdx);
+    w.byte(OP_LOCAL_GET).u32(composite.eqClo).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    w.byte(OP_LOCAL_GET).u32(composite.stored).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    w.byte(OP_LOCAL_GET).u32(kLo).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    w.byte(OP_LOCAL_GET).u32(composite.eqClo);
+    w.byte(OP_LOCAL_GET).u32(composite.stored);
+    w.byte(OP_LOCAL_GET).u32(kLo);
+    w.byte(OP_LOCAL_GET).u32(composite.fnIdx);
+    w.byte(OP_CALL_INDIRECT).u32(composite.eqType()).byte(0x00); // table 0
+  } else {
+    emitKeyEq64(w, { slot: L.slot }, kLo, kHi, isStr);
+  }
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(L.found);
+  w.byte(OP_LOCAL_GET).u32(L.stopFrom).byte(OP_LOCAL_SET).u32(L.idx);
+  w.byte(OP_BR).u32(2); // eq-if < hash-if < B_PROBE
+  w.byte(OP_END);
+  w.byte(OP_END);
+  // Fast path 2: the start slot's control byte is empty.
+  w.byte(OP_LOCAL_GET).u32(L.ctrls).byte(OP_LOCAL_GET).u32(L.stopFrom).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0).byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L.stopFrom).byte(OP_LOCAL_SET).u32(L.won);
+  w.byte(OP_LOCAL_GET).u32(L.stopFrom).byte(OP_LOCAL_SET).u32(L.idx);
+  w.byte(OP_BR).u32(1); // empty-if < B_PROBE
+  w.byte(OP_END);
+  // The displaced probe walks the control-BYTE array one slot a step — the
+  // compact array is the walk's only resident (empty and tombstone tests
+  // never touch the slot array; the cached-hash word loads only when the
+  // byte says the slot may hold the key). The stop is the first empty byte,
+  // the tombstone pick the first 0x01 byte before it, exactly the old
+  // per-slot walk's laws.
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID); // B_SCAN > L_SCAN
+  // byte = ctrls[idx]: 0 = empty (the stop), 1 = tombstone, else occupied.
+  w.byte(OP_LOCAL_GET).u32(L.ctrls).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0).byte(OP_LOCAL_TEE).u32(L.mask).byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // Empty: nothing on the probe sequence sits past it — the whole answer.
+  w.byte(OP_LOCAL_GET).u32(L.idx).byte(OP_LOCAL_SET).u32(L.won);
   w.byte(OP_LOCAL_GET).u32(L.data).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.slot);
-  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL).byte(OP_LOCAL_SET).u32(L.ctrl);
-  // Empty slot: the key is not in the table.
-  w.byte(OP_LOCAL_GET).u32(L.ctrl).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
-  // Cached hash match: compare the full keys before believing it.
-  w.byte(OP_LOCAL_GET).u32(L.ctrl).byte(OP_LOCAL_GET).u32(L.h).byte(OP_I32_EQ);
+  w.byte(OP_BR).u32(2); // empty-if < L_SCAN < B_SCAN
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(L.data).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.slot);
+  // Occupied: the cached-hash word filters before any key equality runs.
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL).byte(OP_LOCAL_GET).u32(L.h).byte(OP_I32_EQ);
   w.byte(OP_IF).byte(BLOCK_VOID);
   if (composite !== undefined) {
     // Structural-key equality: the stored key is a heap object pointer (the
@@ -7752,28 +7951,36 @@ function emitHtProbe(
   }
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(L.found);
-  w.byte(OP_BR).u32(3); // break: if(eq) < if(hash) < loop < block
+  // idx already addresses the walked slot — the remove paths tombstone the
+  // control BYTE at ctrls + idx (the old per-slot probe's contract: idx is
+  // the resolved slot's index on every exit path).
+  w.byte(OP_BR).u32(3); // eq-if < hash-if < L_SCAN < B_SCAN
   w.byte(OP_END);
   w.byte(OP_END);
-  // Remember the first tombstone on the way.
-  w.byte(OP_LOCAL_GET).u32(L.ctrl).byte(OP_I32_CONST).s32(1).byte(OP_I32_EQ);
-  w.byte(OP_LOCAL_GET).u32(L.tomb).byte(OP_I32_CONST).s32(0).byte(OP_I32_LT_S);
-  w.byte(OP_I32_AND);
-  w.byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(L.idx).byte(OP_LOCAL_SET).u32(L.tomb);
-  w.byte(OP_END);
+  // First tombstone on the sequence (insert paths only).
+  if (trackTomb) {
+    w.byte(OP_LOCAL_GET).u32(L.tomb).byte(OP_I32_CONST).s32(0).byte(OP_I32_LT_S);
+    w.byte(OP_LOCAL_GET).u32(L.mask).byte(OP_I32_CONST).s32(HT_CTRL_TOMB).byte(OP_I32_EQ);
+    w.byte(OP_I32_AND);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(L.idx).byte(OP_LOCAL_SET).u32(L.tomb);
+    w.byte(OP_END);
+  }
+  // Advance one slot along the probe sequence.
   w.byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.idx);
-  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  w.byte(OP_BR).u32(0); // again L_SCAN
+  w.byte(OP_END).byte(OP_END).byte(OP_END); // L_SCAN, B_SCAN, B_PROBE
 }
 
 /**
  * The insert path's growth step, for a probe that found no tombstone: when
  * (used + 1) would pass the 0.75 load factor, double the table, rehash every
  * live slot (tombstones are dropped, `used` becomes the live count) and
- * re-probe so `idx` addresses a free slot for `h`. `cap`/`data`/`used` and the
- * object header are updated in place. `valueSlot` selects the 24-byte wide
- * slot layout (8-byte value at +16, word or wide load/store by its Wasm type)
- * over the 16-byte word-slot one.
+ * re-probe so `idx` addresses a free slot for `h`. `cap`/`data`/`ctrls`/
+ * `used` and the object header are updated in place; the fresh slot array is
+ * zero-filled (all empty) and the fresh control-byte array rides beside it.
+ * `valueSlot` selects the 24-byte wide slot layout (8-byte value at +16,
+ * word or wide load/store by its Wasm type) over the 16-byte word-slot one.
  */
 function emitHtGrow(w: ByteWriter, L: HtInsertLocals, valueSlot: SlotWidth): void {
   const vWide = valueSlot.size === 8;
@@ -7784,9 +7991,13 @@ function emitHtGrow(w: ByteWriter, L: HtInsertLocals, valueSlot: SlotWidth): voi
   w.byte(OP_I32_GT_S);
   w.byte(OP_IF).byte(BLOCK_VOID);
 
-  // newCap = cap * 2; newData = raw_alloc(newCap * slotSize) — zero-filled.
+  // newCap = cap * 2; newData = raw_alloc(newCap * slotSize) — zero-filled;
+  // newCtrl = raw_alloc(ctrlBytes(newCap)) — zero-filled, all empty bytes.
   w.byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(2).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(L.newCap);
   w.byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(L.newData);
+  // newCtrl = raw_alloc(newCap >= HT_GROUP ? newCap : HT_GROUP)
+  w.byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_I32_CONST).s32(HT_GROUP).byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_I32_CONST).s32(HT_GROUP).byte(OP_I32_GE_U).byte(OP_SELECT);
+  w.byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(L.newCtrl);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L.live);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L.i);
 
@@ -7798,15 +8009,18 @@ function emitHtGrow(w: ByteWriter, L: HtInsertLocals, valueSlot: SlotWidth): voi
   // Live slot (ctrl > 1 unsigned; 0 and 1 are the sentinels)?
   w.byte(OP_LOCAL_GET).u32(L.rctrl).byte(OP_I32_CONST).s32(HT_CTRL_LIVE - 1).byte(OP_I32_GT_U);
   w.byte(OP_IF).byte(BLOCK_VOID);
-  // Find an empty slot in the new table from the cached hash.
+  // Find an empty slot in the new table from the cached hash, walking the
+  // fresh control bytes.
   w.byte(OP_LOCAL_GET).u32(L.rctrl).byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.j);
   w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(L.newData).byte(OP_LOCAL_GET).u32(L.j).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.dslot);
-  w.byte(OP_LOCAL_GET).u32(L.dslot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  // Exit at the first EMPTY control byte (0); occupied and tombstone bytes advance.
+  w.byte(OP_LOCAL_GET).u32(L.newCtrl).byte(OP_LOCAL_GET).u32(L.j).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
   w.byte(OP_LOCAL_GET).u32(L.j).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.j);
   w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
-  // Copy the slot: ctrl word, then the 8-byte key, then the value.
+  w.byte(OP_LOCAL_GET).u32(L.newData).byte(OP_LOCAL_GET).u32(L.j).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.dslot);
+  // Copy the slot: ctrl word, the control byte, the 8-byte key, the value.
   w.byte(OP_LOCAL_GET).u32(L.dslot).byte(OP_LOCAL_GET).u32(L.rctrl).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_LOCAL_GET).u32(L.newCtrl).byte(OP_LOCAL_GET).u32(L.j).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(L.rctrl).byte(OP_I32_CONST).s32(25).byte(OP_I32_SHR_U).byte(OP_I32_CONST).s32(HT_CTRL_OCC).byte(OP_I32_OR).byte(OP_I32_STORE8).u32(0).u32(0);
   w.byte(OP_LOCAL_GET).u32(L.dslot).byte(OP_LOCAL_GET).u32(L.rslot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_KEY);
   w.byte(OP_LOCAL_GET).u32(L.dslot).byte(OP_LOCAL_GET).u32(L.rslot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY + 4).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_KEY + 4);
   if (vWide) {
@@ -7821,23 +8035,33 @@ function emitHtGrow(w: ByteWriter, L: HtInsertLocals, valueSlot: SlotWidth): voi
   w.byte(OP_LOCAL_GET).u32(L.i).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.i);
   w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
 
-  // The old slot array (cap * slotSize bytes) goes back to its free list.
+  // The old slot array and its control-byte array go back to the free list.
+  // Both pushes take their head-address scratch through dead locals — the
+  // first push would otherwise clobber L.cap (the old cap this second size
+  // still reads), the aliasing the allocator-corruption bug came from.
+  w.byte(OP_LOCAL_GET).u32(L.cap).byte(OP_LOCAL_SET).u32(L.rslot); // save old cap
   w.byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(L.i);
-  emitFreeListPush(w, L.data, L.i, L.j, L.cap);
+  emitFreeListPush(w, L.data, L.i, L.j, L.dslot);
+  // ctrlBytes(oldCap) = oldCap >= HT_GROUP ? oldCap : HT_GROUP
+  w.byte(OP_LOCAL_GET).u32(L.rslot).byte(OP_I32_CONST).s32(HT_GROUP).byte(OP_LOCAL_GET).u32(L.rslot).byte(OP_I32_CONST).s32(HT_GROUP).byte(OP_I32_GE_U).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(L.i);
+  emitFreeListPush(w, L.ctrls, L.i, L.j, L.rctrl);
 
   // Install the new table; tombstones are gone, so used = live.
   w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_I32_STORE).u32(2).u32(HT_CAP);
   w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_LOCAL_GET).u32(L.newData).byte(OP_I32_STORE).u32(2).u32(HT_DATA);
+  w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_LOCAL_GET).u32(L.newCtrl).byte(OP_I32_STORE).u32(2).u32(HT_CTRLS);
   w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_LOCAL_GET).u32(L.live).byte(OP_I32_STORE).u32(2).u32(HT_USED);
   w.byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_LOCAL_SET).u32(L.cap);
   w.byte(OP_LOCAL_GET).u32(L.newData).byte(OP_LOCAL_SET).u32(L.data);
+  w.byte(OP_LOCAL_GET).u32(L.newCtrl).byte(OP_LOCAL_SET).u32(L.ctrls);
   w.byte(OP_LOCAL_GET).u32(L.live).byte(OP_LOCAL_SET).u32(L.used);
 
-  // Re-probe: the fresh table has no tombstones, so find the first empty slot.
+  // Re-probe: the fresh table has no tombstones, so walk the control bytes
+  // from the cached hash to the first empty slot (0), advancing on every
+  // occupied or tombstone byte.
   w.byte(OP_LOCAL_GET).u32(L.h).byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.idx);
   w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(L.data).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.slot);
-  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L.ctrls).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
   w.byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.idx);
   w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
 
@@ -7847,9 +8071,11 @@ function emitHtGrow(w: ByteWriter, L: HtInsertLocals, valueSlot: SlotWidth): voi
 /**
  * Write the new entry: at the first tombstone when one was passed (the slot
  * count `used` is unchanged), else at the empty slot the probe stopped at
- * (`used` + 1). `len` counts live entries and grows either way. A wide
- * `valueSlot` stores the value at its full width (same +12 offset, 24-byte
- * slot stride).
+ * (`used` + 1). `len` counts live entries and grows either way. The slot's
+ * control byte is written beside the control word, mirroring the occupied
+ * state (the tombstone byte the slot may have carried is overwritten). A
+ * wide `valueSlot` stores the value at its full width (same +12 offset,
+ * 24-byte slot stride).
  */
 function emitHtWriteEntry(w: ByteWriter, L: HtInsertLocals, kLo: number, kHi: number, val: number | null, valueSlot: SlotWidth): void {
   const vWide = valueSlot.size === 8;
@@ -7860,6 +8086,7 @@ function emitHtWriteEntry(w: ByteWriter, L: HtInsertLocals, kLo: number, kHi: nu
   w.byte(OP_END);
   w.byte(OP_LOCAL_GET).u32(L.data).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_CONST).s32(vWide ? HT_SLOT_SIZE8 : HT_SLOT_SIZE).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L.slot);
   w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_LOCAL_GET).u32(L.h).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_LOCAL_GET).u32(L.ctrls).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(L.h).byte(OP_I32_CONST).s32(25).byte(OP_I32_SHR_U).byte(OP_I32_CONST).s32(HT_CTRL_OCC).byte(OP_I32_OR).byte(OP_I32_STORE8).u32(0).u32(0);
   w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_LOCAL_GET).u32(kLo).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_KEY);
   w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_LOCAL_GET).u32(kHi).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_KEY + 4);
   if (val !== null) {
@@ -7902,6 +8129,9 @@ function emitHashTableNewBody(wideTable: boolean): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(HT_INIT_CAP).byte(OP_I32_STORE).u32(2).u32(HT_CAP);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(HT_INIT_CAP * slotSize).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(HT_DATA);
+  // The control-byte array: one whole group at minimum, zero-filled — free
+  // initialization, every byte an empty marker.
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(htCtrlBytes(HT_INIT_CAP)).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(HT_CTRLS);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_USED);
   // Record the slot size for every walker: the drop disposal reads it, since
   // the type tag says which of key/value are heap but not the slot width.
@@ -7964,6 +8194,9 @@ function emitHashTableNewCapBody(wideTable: boolean): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(HT_CAP);
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(HT_DATA);
+  // The control-byte array, zero-filled (all empty): a whole group at the
+  // starter 8-slot table, exactly cap slots above it.
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(HT_GROUP).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(HT_GROUP).byte(OP_I32_GE_U).byte(OP_SELECT).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(HT_CTRLS);
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_USED);
   // Record the slot size for every walker: the drop disposal reads it, since
   // the type tag says which of key/value are heap but not the slot width.
@@ -8135,17 +8368,20 @@ function emitRhoMapSetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Arra
   const vWide = valueSlot.size === 8;
   // params: 0=m, 1=kLo, 2=kHi, 3=v (i32 | i64 | f64), 4=kStr, 5=kHeap, 6=vHeap
   // locals: 7=h, 8=cap, 9=data, 10=idx, 11=slot, 12=ctrl, 13=tomb, 14=found, 15=eq,
-  //         16=newCap, 17=newData, 18=i, 19=used, 20=live, 21=j, 22=rslot, 23=rctrl, 24=dslot
+  //         16=newCap, 17=newData, 18=i, 19=used, 20=live, 21=j, 22=rslot, 23=rctrl,
+  //         24=dslot, then the probe's scratch (htScratch): 25=ctrls, 26=mask,
+  //         27=spill, 28=cand, 29=won, 30=stopFrom, 31=first, 32=newCtrl
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(18).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(26).fill(ValType.I32)));
   const L: HtInsertLocals = {
     obj: 0, h: 7, cap: 8, data: 9, idx: 10, slot: 11, ctrl: 12, tomb: 13, found: 14, eq: 15,
     newCap: 16, newData: 17, i: 18, used: 19, live: 20, j: 21, rslot: 22, rctrl: 23, dslot: 24,
+    ...htScratch(25),
   };
 
   emitComputeKeyHash(w, 1, 2, 4, L.h);
   emitHtLoadHeader(w, L);
-  emitHtProbe(w, L, 1, 2, 4, vWide);
+  emitHtProbe(w, L, 1, 2, 4, vWide, undefined, true);
 
   // Found — the in-place update law: an existing key's entry is OVERWRITTEN,
   // never removed and reinserted. The slot keeps its control word, its key
@@ -8210,17 +8446,18 @@ function emitRhoMapGetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Arra
   const vWide = valueSlot.size === 8;
   // params: 0=m, 1=kLo, 2=kHi, 3=kStr, 4=kHeap, 5=vHeap, 6=optTypeId, 7=optSize
   // locals: 8=h, 9=cap, 10=data, 11=idx, 12=slot, 13=ctrl, 14=tomb, 15=found, 16=eq,
-  //         17=opt, 18=val (slot width), 19=used
+  //         17=opt, 18=val (slot width), 19=used, then htScratch: 20..27
   const w = new ByteWriter();
   // Locals 8..19: nine probe words (h..eq), opt, val (slot width), used.
   w.raw(encodeLocals(
     vWide
-      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32]
-      : new Array(12).fill(ValType.I32),
+      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32, ...new Array(8).fill(ValType.I32)]
+      : [...new Array(12).fill(ValType.I32), ...new Array(8).fill(ValType.I32)],
   ));
   const L: HtInsertLocals = {
     obj: 0, h: 8, cap: 9, data: 10, idx: 11, slot: 12, ctrl: 13, tomb: 14, found: 15, eq: 16,
     used: 19, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+    ...htScratch(20),
   };
 
   // The Option is allocated up front under the None packing (variant 1 in
@@ -8287,18 +8524,20 @@ function emitRhoMapGetInlineBody(valueSlot: SlotWidth, dropReceiver = true): Uin
   // params: 0=m, 1=kLo, 2=kHi, 3=kStr, 4=kHeap (no vHeap: an inline payload
   // is a scalar — the lookup never dups it)
   // locals: 5=h, 6=cap, 7=data, 8=idx, 9=slot, 10=ctrl, 11=tomb, 12=found,
-  //         13=eq, 14=used, 15=val (the value slot width), 16=tag
+  //         13=eq, 14=used, 15=val (the value slot width), 16=tag, then
+  //         htScratch: 17..24
   const valLocal = 15;
   const tagLocal = 16;
   const w = new ByteWriter();
   w.raw(encodeLocals(
     vWide
-      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32]
-      : new Array(12).fill(ValType.I32),
+      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32, ...new Array(8).fill(ValType.I32)]
+      : [...new Array(12).fill(ValType.I32), ...new Array(8).fill(ValType.I32)],
   ));
   const L: HtInsertLocals = {
     obj: 0, h: 5, cap: 6, data: 7, idx: 8, slot: 9, ctrl: 10, tomb: 11, found: 12, eq: 13,
     used: 14, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+    ...htScratch(17),
   };
 
   emitComputeKeyHash(w, 1, 2, 3, L.h);
@@ -8342,12 +8581,14 @@ function emitRhoMapGetInlineBody(valueSlot: SlotWidth, dropReceiver = true): Uin
  */
 function emitRhoMapHasBody(wideTable: boolean, dropReceiver = true): Uint8Array {
   // params: 0=m, 1=kLo, 2=kHi, 3=kStr, 4=kHeap
-  // locals: 5=h, 6=cap, 7=data, 8=idx, 9=slot, 10=ctrl, 11=tomb, 12=found, 13=eq, 14=used
+  // locals: 5=h, 6=cap, 7=data, 8=idx, 9=slot, 10=ctrl, 11=tomb, 12=found, 13=eq,
+  //         14=used, then htScratch: 15..22
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(10).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(18).fill(ValType.I32)));
   const L: HtInsertLocals = {
     obj: 0, h: 5, cap: 6, data: 7, idx: 8, slot: 9, ctrl: 10, tomb: 11, found: 12, eq: 13,
     used: 14, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+    ...htScratch(15),
   };
 
   emitComputeKeyHash(w, 1, 2, 3, L.h);
@@ -8368,12 +8609,14 @@ function emitRhoMapHasBody(wideTable: boolean, dropReceiver = true): Uint8Array 
 /** Emit `rho_map_remove(m, kLo, kHi, kStr, kHeap, vHeap) -> i32` (bool). */
 function emitRhoMapRemoveBody(wideTable: boolean, dropReceiver = true): Uint8Array {
   // params: 0=m, 1=kLo, 2=kHi, 3=kStr, 4=kHeap, 5=vHeap
-  // locals: 6=h, 7=cap, 8=data, 9=idx, 10=slot, 11=ctrl, 12=tomb, 13=found, 14=eq, 15=used
+  // locals: 6=h, 7=cap, 8=data, 9=idx, 10=slot, 11=ctrl, 12=tomb, 13=found, 14=eq,
+  //         15=used, then htScratch: 16..23
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(10).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(18).fill(ValType.I32)));
   const L: HtInsertLocals = {
     obj: 0, h: 6, cap: 7, data: 8, idx: 9, slot: 10, ctrl: 11, tomb: 12, found: 13, eq: 14,
     used: 15, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+    ...htScratch(16),
   };
 
   emitComputeKeyHash(w, 1, 2, 3, L.h);
@@ -8384,9 +8627,9 @@ function emitRhoMapRemoveBody(wideTable: boolean, dropReceiver = true): Uint8Arr
   // Only a PRESENT key's removal is a counted mutation: removing an absent
   // key changes nothing, so it never trips a running loop.
   emitHtBumpMod(w, 0);
-  // Release the entry's heap parts, tombstone the slot, count it out of len.
-  // (A wide value is always scalar: the vHeap drop only exists in the narrow
-  // body, where the value word sits at +12.)
+  // Release the entry's heap parts, tombstone the slot (control word and
+  // byte), count it out of len. (A wide value is always scalar: the vHeap
+  // drop only exists in the narrow body, where the value word sits at +12.)
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_END);
@@ -8396,6 +8639,7 @@ function emitRhoMapRemoveBody(wideTable: boolean, dropReceiver = true): Uint8Arr
     w.byte(OP_END);
   }
   w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_LOCAL_GET).u32(L.ctrls).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_ADD).byte(OP_I32_CONST).s32(HT_CTRL_TOMB).byte(OP_I32_STORE8).u32(0).u32(0);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
   w.byte(OP_END);
   // The incoming key was handed over on every path: always release it.
@@ -8414,17 +8658,19 @@ function emitRhoMapRemoveBody(wideTable: boolean, dropReceiver = true): Uint8Arr
 function emitRhoSetAddBody(dropReceiver = true): Uint8Array {
   // params: 0=s, 1=eLo, 2=eHi, 3=eStr, 4=eHeap
   // locals: 5=h, 6=cap, 7=data, 8=idx, 9=slot, 10=ctrl, 11=tomb, 12=found, 13=eq,
-  //         14=newCap, 15=newData, 16=i, 17=used, 18=live, 19=j, 20=rslot, 21=rctrl, 22=dslot
+  //         14=newCap, 15=newData, 16=i, 17=used, 18=live, 19=j, 20=rslot, 21=rctrl,
+  //         22=dslot, then htScratch: 23..30
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(18).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(26).fill(ValType.I32)));
   const L: HtInsertLocals = {
     obj: 0, h: 5, cap: 6, data: 7, idx: 8, slot: 9, ctrl: 10, tomb: 11, found: 12, eq: 13,
     newCap: 14, newData: 15, i: 16, used: 17, live: 18, j: 19, rslot: 20, rctrl: 21, dslot: 22,
+    ...htScratch(23),
   };
 
   emitComputeKeyHash(w, 1, 2, 3, L.h);
   emitHtLoadHeader(w, L);
-  emitHtProbe(w, L, 1, 2, 3, false);
+  emitHtProbe(w, L, 1, 2, 3, false, undefined, true);
 
   // Already present: the incoming element dies, the receiver is consumed.
   w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
@@ -8461,12 +8707,14 @@ function emitRhoSetHasBody(dropReceiver = true): Uint8Array {
 /** Emit `rho_set_remove(s, eLo, eHi, eStr, eHeap) -> i32` (bool). */
 function emitRhoSetRemoveBody(dropReceiver = true): Uint8Array {
   // params: 0=s, 1=eLo, 2=eHi, 3=eStr, 4=eHeap
-  // locals: 5=h, 6=cap, 7=data, 8=idx, 9=slot, 10=ctrl, 11=tomb, 12=found, 13=eq, 14=used
+  // locals: 5=h, 6=cap, 7=data, 8=idx, 9=slot, 10=ctrl, 11=tomb, 12=found, 13=eq,
+  //         14=used, then htScratch: 15..22
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(10).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(18).fill(ValType.I32)));
   const L: HtInsertLocals = {
     obj: 0, h: 5, cap: 6, data: 7, idx: 8, slot: 9, ctrl: 10, tomb: 11, found: 12, eq: 13,
     used: 14, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+    ...htScratch(15),
   };
 
   emitComputeKeyHash(w, 1, 2, 3, L.h);
@@ -8480,6 +8728,7 @@ function emitRhoSetRemoveBody(dropReceiver = true): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_END);
   w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_LOCAL_GET).u32(L.ctrls).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_ADD).byte(OP_I32_CONST).s32(HT_CTRL_TOMB).byte(OP_I32_STORE8).u32(0).u32(0);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
   w.byte(OP_END);
   // The incoming element was handed over on every path: always release it.
@@ -8553,18 +8802,19 @@ function emitCompositeMapSetBody(valueSlot: SlotWidth, eqType: () => number): Ui
   // params: 0=m, 1=k, 2=h, 3=eq, 4=v (i32 | i64 | f64), 5=vHeap
   // locals: 6=h, 7=cap, 8=data, 9=idx, 10=slot, 11=ctrl, 12=tomb, 13=found,
   //         14=stored, 15=fnIdx, 16=newCap, 17=newData, 18=i, 19=used, 20=live,
-  //         21=j, 22=rslot, 23=rctrl, 24=dslot, 25=zero
+  //         21=j, 22=rslot, 23=rctrl, 24=dslot, 25=zero, then htScratch: 26..33
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(20).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(28).fill(ValType.I32)));
   const L: HtInsertLocals = {
     obj: 0, h: 6, cap: 7, data: 8, idx: 9, slot: 10, ctrl: 11, tomb: 12, found: 13, eq: -1,
     newCap: 16, newData: 17, i: 18, used: 19, live: 20, j: 21, rslot: 22, rctrl: 23, dslot: 24,
+    ...htScratch(26),
   };
   const probeLocals: CompositeProbeLocals = { stored: 14, fnIdx: 15 };
 
   emitCompositeKeyHash(w, 2, L.h);
   emitHtLoadHeader(w, L);
-  emitHtProbe(w, L, 1, L.h, L.h, vWide, { eqClo: 3, ...probeLocals, eqType });
+  emitHtProbe(w, L, 1, L.h, L.h, vWide, { eqClo: 3, ...probeLocals, eqType }, true);
 
   // Found — the in-place update law: the slot keeps its control word, its
   // STORED key (the copy the insert staged — the incoming deep copy dies)
@@ -8602,16 +8852,18 @@ function emitCompositeMapGetBody(valueSlot: SlotWidth, eqType: () => number): Ui
   const vWide = valueSlot.size === 8;
   // params: 0=m, 1=k, 2=h, 3=eq, 4=vHeap, 5=optTypeId, 6=optSize
   // locals: 7=h, 8=cap, 9=data, 10=idx, 11=slot, 12=ctrl, 13=tomb, 14=found,
-  //         15=stored, 16=fnIdx, 17=opt, 18=val (slot width), 19=used
+  //         15=stored, 16=fnIdx, 17=opt, 18=val (slot width), 19=used, then
+  //         htScratch: 20..27
   const w = new ByteWriter();
   w.raw(encodeLocals(
     vWide
-      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32]
-      : new Array(13).fill(ValType.I32),
+      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32, ...new Array(8).fill(ValType.I32)]
+      : [...new Array(13).fill(ValType.I32), ...new Array(8).fill(ValType.I32)],
   ));
   const L: HtInsertLocals = {
     obj: 0, h: 7, cap: 8, data: 9, idx: 10, slot: 11, ctrl: 12, tomb: 13, found: 14, eq: -1,
     used: 19, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+    ...htScratch(20),
   };
   const probeLocals: CompositeProbeLocals = { stored: 15, fnIdx: 16 };
 
@@ -8675,18 +8927,20 @@ function emitCompositeMapGetInlineBody(valueSlot: SlotWidth, eqType: () => numbe
   const vWide = valueSlot.size === 8;
   // params: 0=m, 1=k, 2=h, 3=eq
   // locals: 4=h, 5=cap, 6=data, 7=idx, 8=slot, 9=ctrl, 10=tomb, 11=found,
-  //         12=stored, 13=fnIdx, 14=val (slot width), 15=used, 16=tag
+  //         12=stored, 13=fnIdx, 14=val (slot width), 15=used, 16=tag, then
+  //         htScratch: 17..24
   const valLocal = 14;
   const tagLocal = 16;
   const w = new ByteWriter();
   w.raw(encodeLocals(
     vWide
-      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32, ValType.I32]
-      : new Array(13).fill(ValType.I32),
+      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32, ValType.I32, ...new Array(8).fill(ValType.I32)]
+      : [...new Array(13).fill(ValType.I32), ...new Array(8).fill(ValType.I32)],
   ));
   const L: HtInsertLocals = {
     obj: 0, h: 4, cap: 5, data: 6, idx: 7, slot: 8, ctrl: 9, tomb: 10, found: 11, eq: -1,
     used: 15, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+    ...htScratch(17),
   };
   const probeLocals: CompositeProbeLocals = { stored: 12, fnIdx: 13 };
 
@@ -8718,12 +8972,13 @@ function emitCompositeMapGetInlineBody(valueSlot: SlotWidth, eqType: () => numbe
 function emitCompositeMapHasBody(wideTable: boolean, eqType: () => number): Uint8Array {
   // params: 0=m, 1=k, 2=h, 3=eq
   // locals: 4=h, 5=cap, 6=data, 7=idx, 8=slot, 9=ctrl, 10=tomb, 11=found,
-  //         12=stored, 13=fnIdx, 14=used
+  //         12=stored, 13=fnIdx, 14=used, then htScratch: 15..22
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(11).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(19).fill(ValType.I32)));
   const L: HtInsertLocals = {
     obj: 0, h: 4, cap: 5, data: 6, idx: 7, slot: 8, ctrl: 9, tomb: 10, found: 11, eq: -1,
     used: 14, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+    ...htScratch(15),
   };
   const probeLocals: CompositeProbeLocals = { stored: 12, fnIdx: 13 };
 
@@ -8746,14 +9001,15 @@ function emitCompositeMapHasBody(wideTable: boolean, eqType: () => number): Uint
 function emitCompositeRemoveBody(wideTable: boolean, eqType: () => number, vHeap: number | null): Uint8Array {
   // params: 0=m, 1=k, 2=h, 3=eq, (4=vHeap for the map form)
   // locals from 4 (set) or 5 (map): h, cap, data, idx, slot, ctrl, tomb,
-  // found, stored, fnIdx, used
+  // found, stored, fnIdx, used, then htScratch at base + 11..base + 18
   const base = vHeap === null ? 4 : 5;
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(11).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(19).fill(ValType.I32)));
   const L: HtInsertLocals = {
     obj: 0, h: base, cap: base + 1, data: base + 2, idx: base + 3, slot: base + 4, ctrl: base + 5,
     tomb: base + 6, found: base + 7, eq: -1,
     used: base + 10, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+    ...htScratch(base + 11),
   };
   const probeLocals: CompositeProbeLocals = { stored: base + 8, fnIdx: base + 9 };
 
@@ -8773,6 +9029,7 @@ function emitCompositeRemoveBody(wideTable: boolean, eqType: () => number, vHeap
     w.byte(OP_END);
   }
   w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_LOCAL_GET).u32(L.ctrls).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_ADD).byte(OP_I32_CONST).s32(HT_CTRL_TOMB).byte(OP_I32_STORE8).u32(0).u32(0);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
   w.byte(OP_END);
   // The incoming key copy was handed over on every path: always release it.
@@ -8787,18 +9044,19 @@ function emitCompositeSetAddBody(eqType: () => number): Uint8Array {
   // params: 0=s, 1=e, 2=h, 3=eq
   // locals: 4=h, 5=cap, 6=data, 7=idx, 8=slot, 9=ctrl, 10=tomb, 11=found,
   //         12=stored, 13=fnIdx, 14=newCap, 15=newData, 16=i, 17=used, 18=live,
-  //         19=j, 20=rslot, 21=rctrl, 22=dslot, 23=zero
+  //         19=j, 20=rslot, 21=rctrl, 22=dslot, 23=zero, then htScratch: 24..31
   const w = new ByteWriter();
-  w.raw(encodeLocals(new Array(20).fill(ValType.I32)));
+  w.raw(encodeLocals(new Array(28).fill(ValType.I32)));
   const L: HtInsertLocals = {
     obj: 0, h: 4, cap: 5, data: 6, idx: 7, slot: 8, ctrl: 9, tomb: 10, found: 11, eq: -1,
     newCap: 14, newData: 15, i: 16, used: 17, live: 18, j: 19, rslot: 20, rctrl: 21, dslot: 22,
+    ...htScratch(24),
   };
   const probeLocals: CompositeProbeLocals = { stored: 12, fnIdx: 13 };
 
   emitCompositeKeyHash(w, 2, L.h);
   emitHtLoadHeader(w, L);
-  emitHtProbe(w, L, 1, L.h, L.h, false, { eqClo: 3, ...probeLocals, eqType });
+  emitHtProbe(w, L, 1, L.h, L.h, false, { eqClo: 3, ...probeLocals, eqType }, true);
 
   // Already present: the incoming copy dies, the table keeps its own.
   w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);

@@ -120,12 +120,20 @@ is a later decision.
 
 **Acceptance.** Both workflows run the suite on Node 24 and Node 26.
 
-## 20. Performance program — the levers not yet in the repo — in flight (lane-strhash20, lane-jsonperf)
+## 20. Performance program — the levers not yet in the repo — in flight (lane-jsonperf)
 
 **Stands.** No-snapshot iteration, inline arrays of value structs, the
 tail-recursion loop rewrite, `rho build --report` and `rho run --report`,
-and the Measurement row's three kernels (FFT, image resize, JSON) with
-their committed record `lab/results/compute-baseline.json`.
+the Measurement row's three kernels (FFT, image resize, JSON) with their
+committed record `lab/results/compute-baseline.json`, and the Layout row's
+string hash and `Map[string]` probing: the slot hash mixes eight bytes a
+step (xxhash64-style rounds, two overlapping u32 tail rounds, avalanche
+folded to i32) and the probe walks a per-slot control-byte array beside the
+slots (empty/tombstone/occupied-`hash>>>25`) with the start-slot fast paths
+kept — A/B-recorded in `lab/results/strhash.json` (rho 0.97x on the
+composite strmap unit, fill 0.96x, 40-char keys 0.91x, warm gets 1.00x; the
+group-scan Swiss variant measured 1.2-1.3x slower at these loads and was
+replaced by the byte walk, see `lab/notes/strhash-map.md`).
 
 **Change.** By lever, largest first:
 
@@ -134,7 +142,7 @@ their committed record `lab/results/compute-baseline.json`.
 | Parallelism | threads over SharedArrayBuffer with atomics; data-parallel loops with a deterministic reduction order; RC values never cross a thread; worker pools from the glue |
 | Allocation and RC | paired increment/decrement elision and a local-value (borrow) analysis; escape analysis that stack-allocates non-escaping structs, tuples and enums; non-capturing closures as plain function references |
 | Codegen | an auto-vectorizer for alias-free element-wise loops over `Array[f32]`/`Array[i32]`/`Bytes`; the relaxed-SIMD tier; `return_call` where the engine has tail calls (the emitter emits none today); typed function references instead of integer table indices; an optional offline `wasm-opt`; per-engine function-size budgets for tier-up; loop unswitching |
-| Layout | packed layout for file and wire formats; strided views (rows, planes, pitch); a faster string hash (eight bytes a step instead of FNV-1a byte-by-byte — lane-strhash20) and control-byte probing for `Map[string]`; arena scopes that reset per frame |
+| Layout | packed layout for file and wire formats; strided views (rows, planes, pitch); arena scopes that reset per frame — the string hash and `Map[string]` control-byte probing have landed (the hash is eight bytes a step; the byte walk replaced FNV's word walk) |
 | Strings | an ASCII flag in the string header so `charAt`/`chars` skip decoding on ASCII strings |
 | Measurement | JavaScriptCore start-up split, SpiderMonkey; per-commit regression flags |
 

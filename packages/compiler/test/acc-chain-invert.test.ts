@@ -331,7 +331,7 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // +1 when the ABI v5 feature-set byte joined the rho_abi section, an
     // empty set being one count byte): a regression that re-materializes
     // the round-trips grows it by ~4 bytes per boundary.
-    assert.equal(wasm.length, 3642);
+    assert.equal(wasm.length, 4050);
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {

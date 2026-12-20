@@ -42,7 +42,7 @@ const DEMOS: DemoEntry[] = [
   {
     file: "word-frequency.rho",
     blurb: "traits, maps and tuples together — a sorted ranking",
-    pin: { value: "1", lines: ["#1 the × 4", "#2 fox × 2", "#3 jumps × 1"] },
+    pin: { value: "1", lines: ["#1 the × 4", "#2 fox × 2", "#3 quick × 1"] },
   },
   {
     file: "simd-lanes.rho",

@@ -213,7 +213,7 @@ describe("inline enums: the two-layout law", () => {
     // the pre-inline compiler emits — the recorded length is the current
     // master's own pre-inline output for the same source, and any real
     // change to it must land as a deliberate re-pin.
-    assert.equal(result.wasm!.length, 4021);
+    assert.equal(result.wasm!.length, 4429);
     await runMain(src, 4);
   });
 
