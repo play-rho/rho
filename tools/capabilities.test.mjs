@@ -36,7 +36,7 @@ import {
 const root = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(root, "std");
 
-/** The std-resolving compile the CLI and tools/std.test.mjs both spell. */
+/** The std-resolving compile the CLI and the std tests both spell. */
 const resolveStd = (path, importingFile) => {
   try {
     return readFileSync(join(dirname(importingFile), path), "utf8");

@@ -54,7 +54,7 @@
 /// "123456789", belongs to the BARE conditioning (init 0, xorout 0); under
 /// THIS module's ~0/~0 conditioning the same table and polynomial give
 /// 0x62EC59E3F1A4F00A, which is the value the suite pins, and the JS
-/// reference in tools/std.test.mjs computes both conditionings from the
+/// reference in tools/std-tests-crypto.test.mjs computes both conditionings from the
 /// same table to prove the constant split is exactly the init/xorout. The
 /// table is 256 entries rebuilt per call, the exact trade crc32 makes
 /// (rho 0.1 has no module-level constants; the table is computed, never a
@@ -214,7 +214,7 @@ pub fn fnv1a64Bytes(b: Bytes) -> i64 {
 // dead-code walk drops it whole — no table data, not even the builder, is
 // in that program's wasm. (The baseline observation about string literals
 // of dropped functions does not apply: there are no literals here to keep
-// alive.) Verify with the wasm sizes in tools/std.test.mjs.
+// alive.) Verify with the wasm sizes in tools/std-tests-crypto.test.mjs.
 fn crcTable() -> Array[i32] {
   let mut table: Array[i32] = Array.new();
   let mut n = 0;

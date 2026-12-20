@@ -1,7 +1,7 @@
 // fontoracle — the std/font tests' JS twin: an independent mini sfnt
 // parser written straight from the OpenType spec, deliberately separate
 // code from std/font.rho, so agreement between the two is real evidence.
-// The real-font leg of tools/std.test.mjs recomputes every pinned line
+// The real-font leg of tools/std-tests-tex.test.mjs recomputes every pinned line
 // through this oracle (parseFace, glyphIndex, advance, the outline walk,
 // kern) and compares against the rho driver's stdout bit-exactly, using
 // the same rho-compatible float text (shortest digits, never an

@@ -5,7 +5,7 @@
 // the compare law, fmtParts' currency pieces, toF64's exact conversion,
 // every fromString refusal with its byte, the saturation corners of the
 // overflow law, and a seeded grid of 40 random cases (two decimals and a
-// scale each) whose every line tools/std.test.mjs recomputes with a
+// scale each) whose every line tools/std-tests-fmt-parse.test.mjs recomputes with a
 // JS BigInt twin — scale composition, the overflow law's strip and
 // saturate paths, and both rounding modes included.
 import "../decimal.rho";
