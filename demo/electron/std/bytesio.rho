@@ -352,12 +352,12 @@ pub fn writeI8(mut buf: Bytes, v: i32) {
 /// Append two bytes, low byte first.
 pub fn writeU16LE(mut buf: Bytes, v: i32) {
   buf.push(v & 0xFF);
-  buf.push(v.shr_u(8));
+  buf.push((v as u32 >> 8) as i32);
 }
 
 /// Append two bytes, high byte first.
 pub fn writeU16BE(mut buf: Bytes, v: i32) {
-  buf.push(v.shr_u(8));
+  buf.push((v as u32 >> 8) as i32);
   buf.push(v & 0xFF);
 }
 
@@ -375,16 +375,16 @@ pub fn writeI16BE(mut buf: Bytes, v: i32) {
 /// Append four bytes, least significant first.
 pub fn writeU32LE(mut buf: Bytes, v: i32) {
   buf.push(v & 0xFF);
-  buf.push(v.shr_u(8));
-  buf.push(v.shr_u(16));
-  buf.push(v.shr_u(24));
+  buf.push((v as u32 >> 8) as i32);
+  buf.push((v as u32 >> 16) as i32);
+  buf.push((v as u32 >> 24) as i32);
 }
 
 /// Append four bytes, most significant first.
 pub fn writeU32BE(mut buf: Bytes, v: i32) {
-  buf.push(v.shr_u(24));
-  buf.push(v.shr_u(16));
-  buf.push(v.shr_u(8));
+  buf.push((v as u32 >> 24) as i32);
+  buf.push((v as u32 >> 16) as i32);
+  buf.push((v as u32 >> 8) as i32);
   buf.push(v & 0xFF);
 }
 
@@ -402,24 +402,24 @@ pub fn writeI32BE(mut buf: Bytes, v: i32) {
 /// Append eight bytes, least significant first.
 pub fn writeU64LE(mut buf: Bytes, v: i64) {
   buf.push((v & 0xFFi64) as i32);
-  buf.push(v.shr_u(8) as i32);
-  buf.push(v.shr_u(16) as i32);
-  buf.push(v.shr_u(24) as i32);
-  buf.push(v.shr_u(32) as i32);
-  buf.push(v.shr_u(40) as i32);
-  buf.push(v.shr_u(48) as i32);
-  buf.push(v.shr_u(56) as i32);
+  buf.push((v as u64 >> 8) as i32);
+  buf.push((v as u64 >> 16) as i32);
+  buf.push((v as u64 >> 24) as i32);
+  buf.push((v as u64 >> 32) as i32);
+  buf.push((v as u64 >> 40) as i32);
+  buf.push((v as u64 >> 48) as i32);
+  buf.push((v as u64 >> 56) as i32);
 }
 
 /// Append eight bytes, most significant first.
 pub fn writeU64BE(mut buf: Bytes, v: i64) {
-  buf.push(v.shr_u(56) as i32);
-  buf.push(v.shr_u(48) as i32);
-  buf.push(v.shr_u(40) as i32);
-  buf.push(v.shr_u(32) as i32);
-  buf.push(v.shr_u(24) as i32);
-  buf.push(v.shr_u(16) as i32);
-  buf.push(v.shr_u(8) as i32);
+  buf.push((v as u64 >> 56) as i32);
+  buf.push((v as u64 >> 48) as i32);
+  buf.push((v as u64 >> 40) as i32);
+  buf.push((v as u64 >> 32) as i32);
+  buf.push((v as u64 >> 24) as i32);
+  buf.push((v as u64 >> 16) as i32);
+  buf.push((v as u64 >> 8) as i32);
   buf.push((v & 0xFFi64) as i32);
 }
 
@@ -537,7 +537,7 @@ pub fn bomSkip(src: Bytes) -> i32 {
 /// EOF spelled -1, no Result to unpack. Never traps, for any i32.
 pub fn peek(b: Bytes, i: i32) -> i32 {
   if i >= 0 && i < b.len() {
-    b[i] as i32
+    b[i]
   } else {
     -1
   }

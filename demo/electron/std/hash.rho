@@ -17,7 +17,8 @@
 /// modulo 2^32 — exactly the unsigned machine semantics the specifications
 /// describe. The same holds for FNV-1a 64 and XXH64 over i64, so no
 /// unsigned type is needed anywhere. Logical (zero-filling) right shifts
-/// are the compiler's `x.shr_u(k)` intrinsic and left rotations are
+/// the unsigned word's own `>>` (`x as u64 >> k` or the u32 register's
+/// `x >> k`) and left rotations are
 /// `x.rotl(k)` — every shift amount in this file is a literal in 1..63, so
 /// the one-instruction forms are exact everywhere. Hex output (`u32Hex`,
 /// `u64Hex`) prints the unsigned value, since rho's decimal printing is
@@ -117,10 +118,8 @@ pub fn u64Hex(mut v: i64) -> string {
 fn stringBytes(s: string) -> Bytes {
   let out: Bytes = Bytes.new(s.chars().len());
   let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     text.utf8Push(out, cs[i] as i32);
-    i += 1;
   }
   out
 }
@@ -148,10 +147,8 @@ fn fnv32Prime() -> i32 {
 pub fn fnv1a32(s: string) -> i32 {
   let b = stringBytes(s);
   let mut hash = fnv32Basis();
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     hash = (hash ^ b[i] as i32) * fnv32Prime();
-    i += 1;
   }
   hash
 }
@@ -159,10 +156,8 @@ pub fn fnv1a32(s: string) -> i32 {
 /// FNV-1a 32 over the raw bytes of `b`.
 pub fn fnv1a32Bytes(b: Bytes) -> i32 {
   let mut hash = fnv32Basis();
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     hash = (hash ^ b[i] as i32) * fnv32Prime();
-    i += 1;
   }
   hash
 }
@@ -184,10 +179,8 @@ fn fnv64Prime() -> i64 {
 pub fn fnv1a64(s: string) -> i64 {
   let b = stringBytes(s);
   let mut hash = fnv64Basis();
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     hash = (hash ^ b[i] as i64) * fnv64Prime();
-    i += 1;
   }
   hash
 }
@@ -195,10 +188,8 @@ pub fn fnv1a64(s: string) -> i64 {
 /// FNV-1a 64 over the raw bytes of `b`.
 pub fn fnv1a64Bytes(b: Bytes) -> i64 {
   let mut hash = fnv64Basis();
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     hash = (hash ^ b[i] as i64) * fnv64Prime();
-    i += 1;
   }
   hash
 }
@@ -215,20 +206,20 @@ pub fn fnv1a64Bytes(b: Bytes) -> i64 {
 // in that program's wasm. (The baseline observation about string literals
 // of dropped functions does not apply: there are no literals here to keep
 // alive.) Verify with the wasm sizes in tools/std-tests-crypto.test.mjs.
-fn crcTable() -> Array[i32] {
-  let mut table: Array[i32] = Array.new();
+fn crcTable() -> Array[u32] {
+  let mut table: Array[u32] = Array.new();
   let mut n = 0;
   while n < 256 {
-    let mut c = n;
+    let mut c = n as u32;
     let mut k = 0;
     while k < 8 {
-      if c & 1 == 1 {
-        // Logical shift right by 1 — the shr_u intrinsic, so the sign bit
-        // cannot pollute the XOR even once `c` goes negative (the moment
-        // the polynomial's top bit enters).
-        c = c.shr_u(1) ^ -306674912;
+      if c & 1u32 == 1u32 {
+        // The register rides u32, so `>>` IS the logical shift: the sign
+        // bit cannot pollute the XOR even once the polynomial's top bit
+        // enters.
+        c = c >> 1 ^ 0xEDB88320u32;
       } else {
-        c = c.shr_u(1);
+        c = c >> 1;
       }
       k += 1;
     }
@@ -263,26 +254,22 @@ pub fn crc32(s: string) -> i32 {
   let b = stringBytes(s);
   // The spec's init -1 is -1's 32-bit pattern (rho's signed i32 has
   // no hex bit-pattern spelling until the unsigned types land).
-  let mut crc = -1;
-  let mut i = 0;
-  while i < b.len() {
-    // shr_u(8) is the logical shift right by 8 the register update needs.
-    crc = table[(crc ^ b[i] as i32) & 0xFF] ^ crc.shr_u(8);
-    i += 1;
+  let mut crc: u32 = 0xFFFFFFFFu32;
+  for i in 0..b.len() {
+    // The u32 register's `>>` IS the logical shift by 8 the update needs.
+    crc = table[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
   }
-  crc ^ -1
+  (crc ^ 0xFFFFFFFFu32) as i32
 }
 
 /// CRC-32 over the raw bytes of `b`.
 pub fn crc32Bytes(b: Bytes) -> i32 {
   let table = crcTable();
-  let mut crc = -1;
-  let mut i = 0;
-  while i < b.len() {
-    crc = table[(crc ^ b[i] as i32) & 0xFF] ^ crc.shr_u(8);
-    i += 1;
+  let mut crc: u32 = 0xFFFFFFFFu32;
+  for i in 0..b.len() {
+    crc = table[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
   }
-  crc ^ -1
+  (crc ^ 0xFFFFFFFFu32) as i32
 }
 
 // ------------------------------------------------------------- Adler-32 --
@@ -310,7 +297,7 @@ pub fn adler32(b: Bytes) -> i32 {
     }
     let end = i + batch;
     while i < end {
-      a = a + b[i] as i64;
+      a = a + b[i];
       bSum = bSum + a;
       i += 1;
     }
@@ -416,7 +403,7 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
   //   8-byte: h' = rotl(h ^ round(0, lane), 27) * P1 + P4
   //   4-byte: h' = rotl(h ^ lane32 * P1, 23) * P2 + P3
   //   byte:   h' = rotl(h ^ byte * P5, 11) * P1
-  h = h + len as i64;
+  h = h + len;
   while i + 8 <= len {
     h = h ^ xxhRound(0i64, xxhLane64(b, i));
     h = h.rotl(27) * xxhP1() + xxhP4();
@@ -428,18 +415,18 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
     i += 4;
   }
   while i < len {
-    h = h ^ b[i] as i64 * xxhP5();
+    h = h ^ b[i] * xxhP5();
     h = h.rotl(11) * xxhP1();
     i += 1;
   }
   // Avalanche: shift, multiply, shift, multiply, shift. Each right shift
-  // is the shr_u intrinsic (module header): 64-33 = 31 significant bits
-  // after the first, 35 after the second, 32 after the third.
-  h ^= h.shr_u(33);
+  // is the u64 word's logical `>>` (module header): 64-33 = 31 significant
+  // bits after the first, 35 after the second, 32 after the third.
+  h ^= (h as u64 >> 33) as i64;
   h *= xxhP2();
-  h ^= h.shr_u(29);
+  h ^= (h as u64 >> 29) as i64;
   h *= xxhP3();
-  h ^= h.shr_u(32);
+  h ^= (h as u64 >> 32) as i64;
   h
 }
 
@@ -514,11 +501,9 @@ fn crc64Table() -> Array[i64] {
 pub fn crc64(b: Bytes) -> i64 {
   let table = crc64Table();
   let mut crc = -1i64;
-  let mut i = 0;
-  while i < b.len() {
-    let idx = crc.shr_u(56) ^ b[i] as i64;
+  for i in 0..b.len() {
+    let idx = (crc as u64 >> 56) as i64 ^ b[i] as i64;
     crc = table[idx as i32] ^ crc << 8;
-    i += 1;
   }
   crc ^ -1
 }
