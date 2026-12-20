@@ -48,7 +48,7 @@
 ///
 /// DEPTH. Parsing, serialization, equality and depth walk explicit stacks,
 /// so document depth is bounded by memory, not by the wasm call stack
-/// (a recursive shape overflowed near 400 levels; these parse 600-deep
+/// (a recursive shape overflowed near 400 levels; these parse 10,000-deep
 /// documents).
 ///
 /// THE TREE ↔ TYPES LAW (since 1.5). The unit declares the two contracts
@@ -200,9 +200,10 @@ struct Parsed {
   pos: i32,
 }
 
-/// Parser helpers all return `Parsed`: the value (or a placeholder when the
-/// value was already consumed, as with object members) plus the position
-/// just past it. One shared result type keeps the recursive frame slim.
+/// Only the top-level call still answers `Parsed` — the tree builder's one
+/// heap wrapper per parse. Every token-level helper below answers a `value
+/// struct` cursor (plain i32/i64 words riding wasm locals, no heap, no RC),
+/// so a token costs allocations only when it becomes tree.
 pub fn errMsg(e: JErr) -> string {
   e.msg
 }
@@ -215,17 +216,18 @@ pub fn errPos(e: JErr) -> i32 {
 
 // ------------------------------------------------------------ primitives --
 
-// The one-byte look-ahead is std/bytesio.peek (byte at i, -1 out of
-// range); the digit/whitespace tests are std/text's char predicates, and
-// this scanner walks BYTES, so every predicate call converts its peeked
-// byte with `as byte as char` — the Latin-1 law puts each byte on its own
-// code point and EOF (-1) lands on U+00FF, which no accepted set contains.
-// hexVal stays
-// local ON PURPOSE: its contract differs from std/hex.digitVal — every
-// caller has already passed an isAsciiHex check, so hexVal has no
-// not-a-digit answer (a non-digit would fall into the last arm and
-// compute garbage) — and importing the strict helper would either lie
-// about that precondition or duplicate the check.
+// The scanner walks BYTES: the read is the cached-length form below (an
+// unchecked load behind the loop's own range proof, EOF spelled as the
+// position), and the digit/whitespace tests are std/text's char
+// predicates, so every predicate call converts its read byte with
+// `as byte as char` — the Latin-1 law puts each byte on its own code
+// point and any stray -1 (peekAt's out-of-range answer) lands on U+00FF,
+// which no accepted set contains. hexVal stays local ON PURPOSE: its
+// contract differs from std/hex.digitVal — every caller has already
+// passed an isAsciiHex check, so hexVal has no not-a-digit answer (a
+// non-digit would fall into the last arm and compute garbage) — and
+// importing the strict helper would either lie about that precondition
+// or duplicate the check.
 fn hexVal(c: i32) -> i32 {
   if c >= 0x30 && c <= 0x39 {
     c - 0x30
@@ -238,18 +240,46 @@ fn hexVal(c: i32) -> i32 {
   }
 }
 
-fn skipWs(b: Bytes, pos: i32) -> i32 {
+// Read four hex digits at `i`; -1 if any is missing or not hex. A run
+// past the end answers -1 like a non-digit does, so the \u error sites
+// cannot tell the two apart — the historical behavior.
+fn hex4(b: Bytes, i: i32, n: i32) -> i32 {
+  let mut v = 0;
+  let mut k = 0;
+  while k < 4 {
+    if i + k >= n {
+      return -1;
+    }
+    let c = b.getUnchecked(i + k);
+    if !text.isAsciiHex(c as byte as char) {
+      return -1;
+    }
+    v = v * 16 + hexVal(c);
+    k += 1;
+  }
+  v
+}
+
+// The scanners read the document through a length taken ONCE per parse
+// (`n`): the loop bounds carry the range proof, so the per-byte reads are
+// unchecked loads, and EOF is the position itself (`i == n`) — the same
+// answers bytesio.peek's -1 produced, without the per-byte bounds work.
+fn skipWs(b: Bytes, pos: i32, n: i32) -> i32 {
   let mut p = pos;
-  let mut c = bytesio.peek(b, p);
-  while text.isAsciiWhitespace(c as byte as char) {
+  while p < n && text.isAsciiWhitespace(b.getUnchecked(p) as byte as char) {
     p += 1;
-    c = bytesio.peek(b, p);
   }
   p
 }
 
-fn fail(msg: string, pos: i32) -> Result[Parsed, JErr] {
-  Result.Err(JErr { msg, pos })
+// The one true look-ahead (an index that may pass the end): the -1 answer
+// bytesio.peek gave, off the cached length.
+fn peekAt(b: Bytes, i: i32, n: i32) -> i32 {
+  if i < n {
+    b.getUnchecked(i)
+  } else {
+    -1
+  }
 }
 
 // UTF-8 encode one scalar into `out`.
@@ -313,17 +343,50 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() {
     return false;
   }
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if a[i] != b[i] {
       return false;
     }
-    i += 1;
   }
   true
 }
 
 // ---------------------------------------------------------------- parser --
+//
+// The parse reads the document through ONE pass of cursor scanners. Every
+// token-level helper takes a position and answers a `value struct` — plain
+// i32/i64 words riding wasm locals (the multi-value return ABI), no heap
+// allocation, no RC — so a token costs allocations only when it becomes
+// tree: the Json enum, the Member, the string's Bytes, the container's
+// array. The tree build itself runs on two shared arena arrays (pending
+// array elements, pending object members) with the open containers as
+// parallel i32 stacks (the frames' fields are scalars, so the frames ride
+// the stacks inline; a heap Frame would be four allocations per container).
+// When a container closes, its slice of the arena is copied into the fresh
+// tree array and the arena truncates back to the frame's mark.
+//
+// Errors ride the cursor as a code + the position the code names; errJErr
+// maps them to the JErr the pub surface answers. The codes and positions
+// mirror the scanner's historical behavior exactly (the driver pins every
+// message and offset). The scanner layer:
+//
+//   StrTok — one scanned string: position past the closing quote, the raw
+//            content span, and the DECODED byte length (escapes folded
+//            in), so materializeStr presizes its buffer exactly.
+//   KeyTok — one `"key" :` head: the key's span plus the position just
+//            past the colon and following whitespace.
+//   NumTok — one scanned number: the shape (isFloat, sign), the digit run
+//            accumulated NEGATED into an i64 with its fit flag (the int
+//            path's own guard constants), and the scale pieces
+//            (sigCount, trailZeros, fracCount, expVal) the float fast
+//            path gates on.
+//
+// Laws this shape keeps byte for byte: the key-sorted member array with
+// duplicates collapsed (first position, last value — the close-time stable
+// insertion sort plus run-dedup lands where the incremental binary-search
+// insert did), escape normalization and surrogate pairing, the number law
+// (exact i64 ints, correctly-rounded doubles through the same
+// exactDecimalToDouble the serializer shares), and the positioned errors.
 
 /// Parse a complete JSON document: one value plus optional whitespace.
 ///
@@ -331,9 +394,10 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
 ///
 /// Prints `{"a":1,"b":2,"n":2}` — sorted by key bytes, `2.0` riding as `2`.
 pub fn parse(doc: Bytes) -> Result[Json, JErr] {
-  let start = skipWs(doc, 0);
-  let p = parseValue(doc, start)?;
-  let tail = skipWs(doc, p.pos);
+  let n = doc.len();
+  let start = skipWs(doc, 0, n);
+  let p = parseValue(doc, start, n)?;
+  let tail = skipWs(doc, p.pos, n);
   if tail != doc.len() {
     return Result.Err(JErr { msg: "trailing characters after value", pos: tail });
   }
@@ -372,124 +436,488 @@ pub fn parseAs[T: FromJson](doc: Bytes) -> Result[T, JErr] {
   T.fromJson(tree)
 }
 
-// One pending container on the parser's explicit stack. The container
-// recursion of the grammar is driven by this stack instead of call
-// recursion: the wasm call stack holds only a few hundred rho frames
-// (measured: a 10-local recursive function overflows near 400), which a
-// hostile document could exceed, so parsing must not recurse.
-struct Frame {
-  isObj: bool,
-  arr: Array[Json],
-  mem: Array[Member],
-  key: Bytes,
-}
-
-fn newFrame(isObj: bool) -> Frame {
-  Frame { isObj: isObj, arr: Array.new(), mem: Array.new(), key: Bytes.new() }
-}
-
-// The key bytes of a parsed `Json.Str` (parseString's payload shape).
-fn strOf(v: Json) -> Bytes {
-  match v {
-    Json.Str(s) => s,
-    _ => Bytes.new(),
+// The JErr a scanner error code names. One arm per code, the message and
+// offset semantics the driver pins (code 9 carries the surrogate law's two
+// positions from its call sites; 21 is the array comma arm's default).
+fn errJErr(code: i32, pos: i32) -> JErr {
+  match code {
+    1 => JErr { msg: "unexpected end of input", pos: pos },
+    2 => JErr { msg: "unexpected character", pos: pos },
+    4 => JErr { msg: "expected object key string", pos: pos },
+    5 => JErr { msg: "expected ':' after object key", pos: pos },
+    6 => JErr { msg: "unescaped control character in string", pos: pos },
+    7 => JErr { msg: "invalid escape sequence", pos: pos },
+    8 => JErr { msg: "bad \\u escape", pos: pos },
+    9 => JErr { msg: "high surrogate not followed by low surrogate", pos: pos },
+    11 => JErr { msg: "lone low surrogate escape", pos: pos },
+    12 => JErr { msg: "unterminated string", pos: pos },
+    13 => JErr { msg: "invalid literal", pos: pos },
+    14 => JErr { msg: "expected a digit in number", pos: pos },
+    15 => JErr { msg: "leading zero in number", pos: pos },
+    16 => JErr { msg: "expected a digit after '.'", pos: pos },
+    17 => JErr { msg: "expected a digit in exponent", pos: pos },
+    18 => JErr { msg: "unterminated object", pos: pos },
+    19 => JErr { msg: "expected ',' or '}' in object", pos: pos },
+    20 => JErr { msg: "unterminated array", pos: pos },
+    _ => JErr { msg: "expected ',' or ']' in array", pos: pos },
   }
 }
 
-// One `"key" :` pair head: the key's bytes and the position just past the
-// colon and following whitespace. Leading whitespace is part of the head,
-// so `{ "a" : 1 , "b" : 2 }` parses like its compact spelling.
-struct Keyed {
-  key: Bytes,
+// ---------------------------------------------------- scanner primitives --
+
+// One scanned string body: the cursor (position past the closing quote,
+// or the error), the raw content span [a, bEnd) and the decoded byte
+// length (escapes folded in).
+value struct StrTok {
+  i: i32,
+  err: i32,
+  errPos: i32,
+  a: i32,
+  bEnd: i32,
+  decLen: i32,
+}
+
+fn strErr(i: i32, code: i32, errPos: i32) -> StrTok {
+  StrTok { i: i, err: code, errPos: errPos, a: 0, bEnd: 0, decLen: 0 }
+}
+
+// UTF-8 length of one scalar.
+fn utf8Len(cp: i32) -> i32 {
+  if cp < 0x80 {
+    1
+  } else {
+    if cp < 0x800 {
+      2
+    } else {
+      if cp < 0x10000 {
+        3
+      } else {
+        4
+      }
+    }
+  }
+}
+
+// Scan one string body; the opening quote is at `pos`. This pass walks the
+// content once, validating exactly what the historical decode walk checked
+// (control bytes, the escape dispatch, surrogate pairing) and folding each
+// escape's UTF-8 length into decLen — it materializes nothing. Escapes are
+// decoded by materializeStr; \uXXXX surrogate pairs combine to one astral
+// scalar (four UTF-8 bytes); lone surrogates are rejected (strict UTF-8
+// law). Raw bytes >= 0x20 pass through unvalidated: the document is
+// expected to be valid UTF-8 already.
+fn scanStr(b: Bytes, pos: i32, n: i32) -> StrTok {
+  let mut i = pos + 1;
+  let mut decLen = 0;
+  while i < n {
+    let c = b.getUnchecked(i);
+    if c == 0x22 {
+      return StrTok { i: i + 1, err: 0, errPos: 0, a: pos + 1, bEnd: i, decLen: decLen };
+    }
+    if c < 0x20 {
+      return strErr(i, 6, i);
+    }
+    if c == 0x5C {
+      let e = peekAt(b, i + 1, n);
+      if e == 0x75 {
+        // \uXXXX: four hex digits, then the surrogate law.
+        let cp = hex4(b, i + 2, n);
+        if cp < 0 {
+          return strErr(i, 8, i + 2);
+        }
+        if cp >= 0xD800 && cp <= 0xDBFF {
+          let isPair = peekAt(b, i + 6, n) == 0x5C && peekAt(b, i + 7, n) == 0x75;
+          if !isPair {
+            return strErr(i, 9, i);
+          }
+          let lo = hex4(b, i + 8, n);
+          if lo < 0xDC00 || lo > 0xDFFF {
+            return strErr(i, 9, i + 6);
+          }
+          let scalar = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
+          decLen += utf8Len(scalar);
+          i += 12;
+        } else {
+          if cp >= 0xDC00 && cp <= 0xDFFF {
+            return strErr(i, 11, i);
+          }
+          decLen += utf8Len(cp);
+          i += 6;
+        }
+      } else {
+        // The one-byte escapes: " \ / b f n r t.
+        match e {
+          0x22 => {},
+          0x5C => {},
+          0x2F => {},
+          0x62 => {},
+          0x66 => {},
+          0x6E => {},
+          0x72 => {},
+          0x74 => {},
+          _ => return strErr(i, 7, i),
+        }
+        decLen += 1;
+        i += 2;
+      }
+    } else {
+      decLen += 1;
+      i += 1;
+    }
+  }
+  // The end of the document came first: unterminated.
+  strErr(i, 12, i)
+}
+
+// Decode one escape sequence whose backslash is at `i`, appending its bytes
+// to `out`; returns the position just past the escape. The scan phase has
+// already validated the sequence and measured its length — this walk only
+// writes, and the two agree because they read the same grammar.
+fn decodeEscapeInto(b: Bytes, i: i32, mut out: Bytes, n: i32) -> i32 {
+  match bytesio.peek(b, i + 1) {
+    0x22 => {
+      out.push(0x22);
+      i + 2
+    },
+    0x5C => {
+      out.push(0x5C);
+      i + 2
+    },
+    0x2F => {
+      out.push(0x2F);
+      i + 2
+    },
+    0x62 => {
+      out.push(0x08);
+      i + 2
+    },
+    0x66 => {
+      out.push(0x0C);
+      i + 2
+    },
+    0x6E => {
+      out.push(0x0A);
+      i + 2
+    },
+    0x72 => {
+      out.push(0x0D);
+      i + 2
+    },
+    0x74 => {
+      out.push(0x09);
+      i + 2
+    },
+    _ => decodeUnicodeInto(b, i, out, n),
+  }
+}
+
+// Decode \uXXXX at backslash `i`, combining surrogate pairs (validated —
+// a high surrogate here is always followed by a low one). Astral code
+// points encode as four UTF-8 bytes.
+fn decodeUnicodeInto(b: Bytes, i: i32, out: Bytes, n: i32) -> i32 {
+  let cp = hex4(b, i + 2, n);
+  if cp >= 0xD800 && cp <= 0xDBFF {
+    let lo = hex4(b, i + 8, n);
+    let scalar = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
+    utf8Encode(out, scalar);
+    i + 12
+  } else {
+    utf8Encode(out, cp);
+    i + 6
+  }
+}
+
+// Materialize one scanned string's value: a fresh Bytes holding the
+// decoded content. Escape-free content (the common body and nearly every
+// key) is a raw copy of the span — the scan proved every index inside the
+// document, so the reads are unchecked; the buffer is presized to the
+// decoded length, so no push ever grows it.
+fn materializeStr(b: Bytes, a: i32, bEnd: i32, decLen: i32, n: i32) -> Bytes {
+  let mut out = Bytes.new(decLen);
+  if decLen == bEnd - a {
+    let mut j = a;
+    while j < bEnd {
+      out.push(b.getUnchecked(j));
+      j += 1;
+    }
+  } else {
+    let mut j = a;
+    while j < bEnd {
+      let c = b.getUnchecked(j);
+      if c == 0x5C {
+        j = decodeEscapeInto(b, j, out, n);
+      } else {
+        out.push(c);
+        j += 1;
+      }
+    }
+  }
+  out
+}
+
+// One `"key" :` pair head: the key's raw span (materialize on demand), the
+// position just past the colon and following whitespace, and the cursor.
+// Leading whitespace is part of the head, so `{ "a" : 1 , "b" : 2 }`
+// parses like its compact spelling.
+value struct KeyTok {
+  i: i32,
+  err: i32,
+  errPos: i32,
+  a: i32,
+  bEnd: i32,
+  decLen: i32,
   pos: i32,
 }
 
-fn parseKeyColon(b: Bytes, pos: i32) -> Result[Keyed, JErr] {
-  let start = skipWs(b, pos);
-  if bytesio.peek(b, start) != 0x22 {
-    return Result.Err(JErr { msg: "expected object key string", pos: start });
+fn keyErr(i: i32, code: i32, errPos: i32) -> KeyTok {
+  KeyTok { i: i, err: code, errPos: errPos, a: 0, bEnd: 0, decLen: 0, pos: 0 }
+}
+
+fn scanKeyColon(b: Bytes, pos: i32, n: i32) -> KeyTok {
+  let start = skipWs(b, pos, n);
+  if start >= n || b.getUnchecked(start) != 0x22 {
+    return keyErr(start, 4, start);
   }
-  let p = parseString(b, start)?;
-  let i = skipWs(b, p.pos);
-  if bytesio.peek(b, i) != 0x3A {
-    return Result.Err(JErr { msg: "expected ':' after object key", pos: i });
+  let t = scanStr(b, start, n);
+  if t.err != 0 {
+    return KeyTok { i: t.i, err: t.err, errPos: t.errPos, a: 0, bEnd: 0, decLen: 0, pos: 0 };
   }
-  Result.Ok(Keyed { key: strOf(p.val), pos: skipWs(b, i + 1) })
+  let ci = skipWs(b, t.i, n);
+  if ci >= n || b.getUnchecked(ci) != 0x3A {
+    return keyErr(ci, 5, ci);
+  }
+  KeyTok {
+    i: ci,
+    err: 0,
+    errPos: 0,
+    a: t.a,
+    bEnd: t.bEnd,
+    decLen: t.decLen,
+    pos: skipWs(b, ci + 1, n),
+  }
+}
+
+// Match a four-character literal word ("true", "null"): the position past
+// it, or -1 on a mismatch.
+fn lit4(b: Bytes, pos: i32, n: i32, a: char, c: char, d: char, e: char) -> i32 {
+  let ok = pos + 4 <= n && b.getUnchecked(pos) == a as i32 && b.getUnchecked(pos + 1) == c as i32 &&
+    b.getUnchecked(pos + 2) == d as i32 &&
+    b.getUnchecked(pos + 3) == e as i32;
+  if ok {
+    pos + 4
+  } else {
+    -1
+  }
+}
+
+// The five-character literal "false" — the same name, one argument longer:
+// arity picks the member.
+fn lit5(b: Bytes, pos: i32, n: i32, a: char, c: char, d: char, e: char, f: char) -> i32 {
+  let ok = pos + 5 <= n && b.getUnchecked(pos) == a as i32 && b.getUnchecked(pos + 1) == c as i32 &&
+    b.getUnchecked(pos + 2) == d as i32 &&
+    b.getUnchecked(pos + 3) == e as i32 &&
+    b.getUnchecked(pos + 4) == f as i32;
+  if ok {
+    pos + 5
+  } else {
+    -1
+  }
+}
+
+// ------------------------------------------------------------ the tree --
+//
+// The container recursion of the grammar is driven by an explicit stack of
+// open containers, so document depth is bounded by memory, not by the wasm
+// call stack (a recursive-descent shape overflowed near 400 levels; this
+// one parses 10,000-deep documents). A frame's fields are all scalars, so
+// the frames ride parallel i32 stacks — one word each per open container —
+// and the pending key (a Bytes) rides its own stack; none of it allocates.
+// Completed values park in two arena arrays: array elements as Json,
+// object members as Member (the key materialized when the member completes).
+// Closing a container copies its arena slice into the fresh tree array and
+// truncates the arena back to the frame's mark.
+
+// Close one array: the elements parked since `top` move into their own
+// tree array (presized, so the pushes never grow it) and the arena
+// truncates back — each element's arena ref drops as the tree array's own
+// takes over.
+fn closeValues(mut arena: Array[Json], top: i32) -> Array[Json] {
+  let n = arena.len() - top;
+  let mut out: Array[Json] = Array.new(n);
+  let mut j = 0;
+  while j < n {
+    out.push(arena[top + j]);
+    j += 1;
+  }
+  arena.truncate(top);
+  out
+}
+
+// Close one object: the members parked since `top` move into their own
+// tree array, which sorts in place by key bytes (a stable insertion sort —
+// the incremental binary-search insert's answer, reached in one pass over
+// the finished member list) and collapses duplicate keys (first position,
+// last value — the parsed tree's law).
+fn closeMembers(mut arena: Array[Member], top: i32) -> Array[Member] {
+  let n = arena.len() - top;
+  let mut out: Array[Member] = Array.new(n);
+  let mut j = 0;
+  while j < n {
+    out.push(arena[top + j]);
+    j += 1;
+  }
+  arena.truncate(top);
+  sortMembersInPlace(out);
+  dedupMembersInPlace(out);
+  out
+}
+
+// Stable insertion sort by key bytes, in place: equal keys keep their
+// document order, which is what the duplicate law reads.
+fn sortMembersInPlace(mut mems: Array[Member]) {
+  let n = mems.len();
+  let mut i = 1;
+  while i < n {
+    let m = mems[i];
+    let mut slot = i;
+    let mut moving = true;
+    while moving && slot > 0 {
+      let before = mems[slot - 1];
+      if before.key > m.key {
+        mems[slot] = before;
+        slot -= 1;
+      } else {
+        moving = false;
+      }
+    }
+    mems[slot] = m;
+    i += 1;
+  }
+}
+
+// Collapse equal-key runs of the sorted list: the run's first slot keeps
+// its position, the run's last value wins. Where the incremental insert
+// replaced in place as each duplicate arrived, this reads the same final
+// array off the sorted run.
+fn dedupMembersInPlace(mut mems: Array[Member]) {
+  let n = mems.len();
+  if n <= 1 {
+    return;
+  }
+  let mut w = 0;
+  let mut r = 1;
+  while r < n {
+    if mems[w].key == mems[r].key {
+      mems[w] = Member { key: mems[w].key, val: mems[r].val };
+    } else {
+      w += 1;
+      if w != r {
+        mems[w] = mems[r];
+      }
+    }
+    r += 1;
+  }
+  mems.truncate(w + 1);
 }
 
 // Parse one complete document body: one value plus optional whitespace,
-// which `parse` checks. The container recursion of the grammar is driven
-// by the explicit Frame stack, so document depth is bounded by memory,
-// not by the wasm call stack (a recursive-descent shape overflowed near
-// 400 levels; this one parses 5000-deep documents).
-fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
-  let mut stack: Array[Frame] = Array.new();
-  let mut i = skipWs(b, pos);
+// which `parse` checks.
+fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
+  // The arenas and the frame stacks (all parallel: isObj, the array
+  // arena's mark, the member arena's mark, the pending key).
+  let mut vArena: Array[Json] = Array.new();
+  let mut mArena: Array[Member] = Array.new();
+  let mut fObj: Array[i32] = Array.new();
+  let mut fVTop: Array[i32] = Array.new();
+  let mut fMTop: Array[i32] = Array.new();
+  let mut fKey: Array[Bytes] = Array.new();
+  let mut i = skipWs(b, pos, n);
   let mut v: Json = Json.Null;
   // wantValue: the next token must start a value; otherwise v holds a
-  // completed value that attaches to the container on top of the stack.
+  // completed value that attaches to the container on top of the stacks.
   let mut wantValue = true;
   let mut running = true;
   while running {
     if wantValue {
-      i = skipWs(b, i);
-      let c = bytesio.peek(b, i);
+      i = skipWs(b, i, n);
+      let c = peekAt(b, i, n);
       if c == 0x5B {
-        stack.push(newFrame(false));
-        i = skipWs(b, i + 1);
-        if bytesio.peek(b, i) == 0x5D {
-          let f = stack.pop();
-          v = Json.Arr(f.arr);
+        fObj.push(0);
+        fVTop.push(vArena.len());
+        fMTop.push(mArena.len());
+        i = skipWs(b, i + 1, n);
+        if peekAt(b, i, n) == 0x5D {
+          let vTop = fVTop.pop();
+          fMTop.pop();
+          fObj.pop();
+          v = Json.Arr(closeValues(vArena, vTop));
           i += 1;
           wantValue = false;
         }
       } else {
         if c == 0x7B {
-          stack.push(newFrame(true));
-          i = skipWs(b, i + 1);
-          let c2 = bytesio.peek(b, i);
+          fObj.push(1);
+          fVTop.push(vArena.len());
+          fMTop.push(mArena.len());
+          i = skipWs(b, i + 1, n);
+          let c2 = peekAt(b, i, n);
           if c2 == 0x7D {
-            let f = stack.pop();
-            v = Json.Obj(f.mem);
+            let mTop = fMTop.pop();
+            fVTop.pop();
+            fObj.pop();
+            v = Json.Obj(closeMembers(mArena, mTop));
             i += 1;
             wantValue = false;
           } else {
-            let kh = parseKeyColon(b, i)?;
-            let mut f = stack.pop();
-            f.key = kh.key;
-            stack.push(f);
+            let kh = scanKeyColon(b, i, n);
+            if kh.err != 0 {
+              return Result.Err(errJErr(kh.err, kh.errPos));
+            }
+            fKey.push(materializeStr(b, kh.a, kh.bEnd, kh.decLen, n));
             i = kh.pos;
           }
         } else if c == 0x22 {
-          let p = parseString(b, i)?;
-          v = p.val;
-          i = p.pos;
+          let t = scanStr(b, i, n);
+          if t.err != 0 {
+            return Result.Err(errJErr(t.err, t.errPos));
+          }
+          v = Json.Str(materializeStr(b, t.a, t.bEnd, t.decLen, n));
+          i = t.i;
           wantValue = false;
         } else if c == 0x74 {
-          let p = parseLit(b, i, 't', 'r', 'u', 'e', Json.Bool(true))?;
-          v = p.val;
-          i = p.pos;
+          if lit4(b, i, n, 't', 'r', 'u', 'e') < 0 {
+            return Result.Err(errJErr(13, i));
+          }
+          v = Json.Bool(true);
+          i += 4;
           wantValue = false;
         } else if c == 0x66 {
-          let p = parseLit(b, i, 'f', 'a', 'l', 's', 'e', Json.Bool(false))?;
-          v = p.val;
-          i = p.pos;
+          if lit5(b, i, n, 'f', 'a', 'l', 's', 'e') < 0 {
+            return Result.Err(errJErr(13, i));
+          }
+          v = Json.Bool(false);
+          i += 5;
           wantValue = false;
         } else if c == 0x6E {
-          let p = parseLit(b, i, 'n', 'u', 'l', 'l', Json.Null)?;
-          v = p.val;
-          i = p.pos;
+          if lit4(b, i, n, 'n', 'u', 'l', 'l') < 0 {
+            return Result.Err(errJErr(13, i));
+          }
+          v = Json.Null;
+          i += 4;
           wantValue = false;
         } else if c == 0x2D || text.isAsciiDigit(c as byte as char) {
-          let p = parseNumber(b, i)?;
-          v = p.val;
-          i = p.pos;
+          let t = scanNum(b, i, n);
+          if t.err != 0 {
+            return Result.Err(errJErr(t.err, t.errPos));
+          }
+          v = numValue(b, t, i);
+          i = t.i;
           wantValue = false;
         } else {
           if c == -1 {
-            return fail("unexpected end of input", i);
+            return Result.Err(errJErr(1, i));
           }
-          return fail("unexpected character", i);
+          return Result.Err(errJErr(2, i));
         }
       }
     } else {
@@ -498,293 +926,206 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
       // one or the document ends.
       let mut attaching = true;
       while attaching {
-        if stack.len() == 0 {
+        if fObj.len() == 0 {
           return Result.Ok(Parsed { val: v, pos: i });
         }
-        i = skipWs(b, i);
-        let c = bytesio.peek(b, i);
-        let mut f = stack.pop();
-        if f.isObj {
-          insertMember(f.mem, f.key, v);
+        i = skipWs(b, i, n);
+        let c = peekAt(b, i, n);
+        let isObj = fObj.pop();
+        let vTop = fVTop.pop();
+        let mTop = fMTop.pop();
+        if isObj == 1 {
+          let key = fKey.pop();
+          mArena.push(Member { key: key, val: v });
           if c == 0x2C {
-            let kh = parseKeyColon(b, i + 1)?;
-            f.key = kh.key;
-            stack.push(f);
+            let kh = scanKeyColon(b, i + 1, n);
+            if kh.err != 0 {
+              return Result.Err(errJErr(kh.err, kh.errPos));
+            }
+            fObj.push(1);
+            fVTop.push(vTop);
+            fMTop.push(mTop);
+            fKey.push(materializeStr(b, kh.a, kh.bEnd, kh.decLen, n));
             i = kh.pos;
             attaching = false;
             wantValue = true;
           } else {
             if c == 0x7D {
-              v = Json.Obj(f.mem);
+              v = Json.Obj(closeMembers(mArena, mTop));
               i += 1;
             } else {
               if c == -1 {
-                return fail("unterminated object", i);
+                return Result.Err(errJErr(18, i));
               }
-              return fail("expected ',' or '}' in object", i);
+              return Result.Err(errJErr(19, i));
             }
           }
         } else {
-          f.arr.push(v);
+          vArena.push(v);
           if c == 0x2C {
-            stack.push(f);
-            i = skipWs(b, i + 1);
+            fObj.push(0);
+            fVTop.push(vTop);
+            fMTop.push(mTop);
+            i = skipWs(b, i + 1, n);
             attaching = false;
             wantValue = true;
           } else {
             if c == 0x5D {
-              v = Json.Arr(f.arr);
+              v = Json.Arr(closeValues(vArena, vTop));
               i += 1;
             } else {
               if c == -1 {
-                return fail("unterminated array", i);
+                return Result.Err(errJErr(20, i));
               }
-              return fail("expected ',' or ']' in array", i);
+              return Result.Err(errJErr(21, i));
             }
           }
         }
       }
     }
   }
-  fail("unreachable", pos)
-}
-
-// Match a four-character literal word ("true", "null").
-fn parseLit(
-  b: Bytes,
-  pos: i32,
-  a: char,
-  c: char,
-  d: char,
-  e: char,
-  v: Json,
-) -> Result[Parsed, JErr] {
-  let ok = bytesio.peek(b, pos) == a as i32 && bytesio.peek(b, pos + 1) == c as i32 &&
-    bytesio.peek(b, pos + 2) == d as i32 &&
-    bytesio.peek(b, pos + 3) == e as i32;
-  if ok {
-    Result.Ok(Parsed { val: v, pos: pos + 4 })
-  } else {
-    fail("invalid literal", pos)
-  }
-}
-
-// Match the five-character literal "false" — the same name, one argument
-// longer: arity picks the member.
-fn parseLit(
-  b: Bytes,
-  pos: i32,
-  a: char,
-  c: char,
-  d: char,
-  e: char,
-  f: char,
-  v: Json,
-) -> Result[Parsed, JErr] {
-  let ok = bytesio.peek(b, pos) == a as i32 && bytesio.peek(b, pos + 1) == c as i32 &&
-    bytesio.peek(b, pos + 2) == d as i32 &&
-    bytesio.peek(b, pos + 3) == e as i32 &&
-    bytesio.peek(b, pos + 4) == f as i32;
-  if ok {
-    Result.Ok(Parsed { val: v, pos: pos + 5 })
-  } else {
-    fail("invalid literal", pos)
-  }
-}
-
-// Parse one string body; the opening quote is at `pos`. Escapes are
-// decoded; \uXXXX surrogate pairs combine to one astral scalar and encode
-// as four UTF-8 bytes; lone surrogate escapes are rejected (strict UTF-8
-// law). Raw bytes >= 0x20 pass through unvalidated: the document is
-// expected to be valid UTF-8 already.
-fn parseString(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
-  let mut out = Bytes.new();
-  let mut i = pos + 1;
-  let mut c = bytesio.peek(b, i);
-  while c != 0x22 && c != -1 {
-    if c < 0x20 {
-      return Result.Err(JErr { msg: "unescaped control character in string", pos: i });
-    }
-    if c == 0x5C {
-      i = parseEscape(b, i, out)?;
-    } else {
-      out.push(c);
-      i += 1;
-    }
-    c = bytesio.peek(b, i);
-  }
-  if c == -1 {
-    return Result.Err(JErr { msg: "unterminated string", pos: i });
-  }
-  Result.Ok(Parsed { val: Json.Str(out), pos: i + 1 })
-}
-
-// Decode one escape sequence whose backslash is at `i`, appending its bytes
-// to `out`; returns the position just past the escape. The escape byte
-// dispatches through a match: one arm per legal escape (`"` `\` `/` and the
-// five short controls), the `\u` arm deferring to its own function.
-fn parseEscape(b: Bytes, i: i32, mut out: Bytes) -> Result[i32, JErr] {
-  match bytesio.peek(b, i + 1) {
-    0x22 => {
-      out.push(0x22);
-      Result.Ok(i + 2)
-    },
-    0x5C => {
-      out.push(0x5C);
-      Result.Ok(i + 2)
-    },
-    0x2F => {
-      out.push(0x2F);
-      Result.Ok(i + 2)
-    },
-    0x62 => {
-      out.push(0x08);
-      Result.Ok(i + 2)
-    },
-    0x66 => {
-      out.push(0x0C);
-      Result.Ok(i + 2)
-    },
-    0x6E => {
-      out.push(0x0A);
-      Result.Ok(i + 2)
-    },
-    0x72 => {
-      out.push(0x0D);
-      Result.Ok(i + 2)
-    },
-    0x74 => {
-      out.push(0x09);
-      Result.Ok(i + 2)
-    },
-    0x75 => parseUnicodeEscape(b, i, out),
-    _ => Result.Err(JErr { msg: "invalid escape sequence", pos: i }),
-  }
-}
-
-// Decode \uXXXX at backslash `i`, combining surrogate pairs. Astral code
-// points encode as four UTF-8 bytes. rho has no \u escape in source
-// literals, so pairs are assembled arithmetically here.
-fn parseUnicodeEscape(b: Bytes, i: i32, out: Bytes) -> Result[i32, JErr] {
-  let cp = hex4(b, i + 2);
-  if cp < 0 {
-    return Result.Err(JErr { msg: "bad \\u escape", pos: i + 2 });
-  }
-  if cp >= 0xD800 && cp <= 0xDBFF {
-    let isPair = bytesio.peek(b, i + 6) == 0x5C && bytesio.peek(b, i + 7) == 0x75;
-    if !isPair {
-      return Result.Err(JErr { msg: "high surrogate not followed by low surrogate", pos: i });
-    }
-    let lo = hex4(b, i + 8);
-    if lo < 0xDC00 || lo > 0xDFFF {
-      return Result.Err(JErr { msg: "high surrogate not followed by low surrogate", pos: i + 6 });
-    }
-    let scalar = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
-    utf8Encode(out, scalar);
-    return Result.Ok(i + 12);
-  }
-  if cp >= 0xDC00 && cp <= 0xDFFF {
-    return Result.Err(JErr { msg: "lone low surrogate escape", pos: i });
-  }
-  utf8Encode(out, cp);
-  Result.Ok(i + 6)
-}
-
-// Read four hex digits at `i`; -1 if any is not hex.
-fn hex4(b: Bytes, i: i32) -> i32 {
-  let mut v = 0;
-  let mut k = 0;
-  while k < 4 {
-    let c = bytesio.peek(b, i + k);
-    if !text.isAsciiHex(c as byte as char) {
-      return -1;
-    }
-    v = v * 16 + hexVal(c);
-    k += 1;
-  }
-  v
-}
-
-// The first slot of the key-sorted `members` whose key does not order
-// before `key` — the slot an equal key already occupies, or the slot `key`
-// would insert at (binary search, O(log n) compares).
-fn keySlot(mut members: Array[Member], key: Bytes) -> i32 {
-  let mut lo = 0;
-  let mut hi = members.len();
-  while lo < hi {
-    let mid = lo + (hi - lo) / 2;
-    if members[mid].key < key {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  lo
-}
-
-// Insert keeping members sorted by key bytes. An existing equal key keeps
-// its position and takes the new value (last value wins). The insertion
-// point is a binary search; the array shift itself stays O(n), which is
-// what an Array-backed member list costs per fresh key.
-fn insertMember(mut members: Array[Member], key: Bytes, val: Json) {
-  let idx = keySlot(members, key);
-  if idx < members.len() && members[idx].key == key {
-    members[idx] = Member { key: key, val: val };
-    return;
-  }
-  members.push(Member { key: key, val: val });
-  let mut j = members.len() - 1;
-  while j > idx {
-    members[j] = members[j - 1];
-    j -= 1;
-  }
-  members[idx] = Member { key: key, val: val };
+  Result.Err(JErr { msg: "unreachable", pos: pos })
 }
 
 // -------------------------------------------------------------- numbers --
 
 // Grammar: -? ( 0 | [1-9][0-9]* ) ( . [0-9]+ )? ( [eE] [+-]? [0-9]+ )?
 // Integers that fit i64 stay exact; everything else becomes the nearest
-// f64 through the exact decimal conversion.
-fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
-  let start = pos;
+// f64 through the exact decimal conversion. The scanner walks the digit
+// run ONCE, accumulating as it goes (no digit array, no string round
+// trip): the negated i64 mantissa the int path needs, and — for the float
+// path — the significant-digit count and trailing-zero count that give
+// the stripped digit string's value and scale arithmetically.
+
+// One scanned number: the cursor, the shape, and the accumulation.
+value struct NumTok {
+  i: i32,
+  err: i32,
+  errPos: i32,
+  isFloat: i32,
+  neg: i32,
+  mantOvf: i32,
+  mantN: i64,
+  sigCount: i32,
+  trailZeros: i32,
+  fracCount: i32,
+  expVal: i32,
+}
+
+fn numErr(i: i32, code: i32, errPos: i32) -> NumTok {
+  NumTok {
+    i: i,
+    err: code,
+    errPos: errPos,
+    isFloat: 0,
+    neg: 0,
+    mantOvf: 0,
+    mantN: 0,
+    sigCount: 0,
+    trailZeros: 0,
+    fracCount: 0,
+    expVal: 0,
+  }
+}
+
+// The negated digit accumulator and its fit flag, as one value struct so
+// mantStep can answer both words. The guard constants are parseIntExact's
+// own: the accumulator negated so i64.MIN fits; the step past it flags.
+value struct MantAcc {
+  n: i64,
+  ovf: i32,
+}
+
+fn mantStep(acc: MantAcc, d: i32) -> MantAcc {
+  if acc.ovf != 0 {
+    return acc;
+  }
+  if acc.n < -922337203685477580i64 {
+    return MantAcc { n: acc.n, ovf: 1 };
+  }
+  if acc.n == -922337203685477580i64 && d > 8 {
+    return MantAcc { n: acc.n, ovf: 1 };
+  }
+  MantAcc { n: acc.n * 10 - d, ovf: 0 }
+}
+
+fn scanNum(b: Bytes, pos: i32, n: i32) -> NumTok {
   let mut i = pos;
-  let neg = bytesio.peek(b, i) == 0x2D;
+  let neg = peekAt(b, i, n) == 0x2D;
+  let negI = if neg {
+    1
+  } else {
+    0
+  };
   if neg {
     i += 1;
   }
-  let c0 = bytesio.peek(b, i);
+  let c0 = peekAt(b, i, n);
   if !text.isAsciiDigit(c0 as byte as char) {
-    return Result.Err(JErr { msg: "expected a digit in number", pos: i });
+    return numErr(i, 14, i);
   }
+  // The digit accumulator: negated so i64.MIN fits; mantOvf marks the
+  // step the guards reject. sigCount counts digits since the first
+  // nonzero; trailZeros counts the run's trailing zeros — together they
+  // give the stripped digit string's value and scale without
+  // materializing it. Zeros BEFORE the first nonzero are the number's own
+  // leading-zero grammar ("0.00…"), not scale.
+  let mut acc = MantAcc { n: 0, ovf: 0 };
+  let mut sigCount = 0;
+  let mut trailZeros = 0;
+  let mut seenNonZero = false;
   if c0 == 0x30 {
-    let n1 = bytesio.peek(b, i + 1);
+    let n1 = peekAt(b, i + 1, n);
     if text.isAsciiDigit(n1 as byte as char) {
-      return Result.Err(JErr { msg: "leading zero in number", pos: i + 1 });
+      return numErr(i + 1, 15, i + 1);
     }
     i += 1;
   } else {
-    while text.isAsciiDigit(bytesio.peek(b, i) as byte as char) {
+    while i < n && text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+      let d = b.getUnchecked(i) - 0x30;
+      seenNonZero = true;
+      if d == 0 {
+        trailZeros += 1;
+      } else {
+        trailZeros = 0;
+      }
+      sigCount += 1;
+      acc = mantStep(acc, d);
       i += 1;
     }
   }
-  let mut isFloat = false;
-  if bytesio.peek(b, i) == 0x2E {
-    isFloat = true;
+  let mut isFloat = 0;
+  let mut fracCount = 0;
+  if peekAt(b, i, n) == 0x2E {
+    isFloat = 1;
     i += 1;
-    if !text.isAsciiDigit(bytesio.peek(b, i) as byte as char) {
-      return Result.Err(JErr { msg: "expected a digit after '.'", pos: i });
+    if i >= n || !text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+      return numErr(i, 16, i);
     }
-    while text.isAsciiDigit(bytesio.peek(b, i) as byte as char) {
+    while i < n && text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+      let d = b.getUnchecked(i) - 0x30;
+      if d != 0 {
+        seenNonZero = true;
+      }
+      if seenNonZero {
+        if d == 0 {
+          trailZeros += 1;
+        } else {
+          trailZeros = 0;
+        }
+        sigCount += 1;
+        acc = mantStep(acc, d);
+      }
+      fracCount += 1;
       i += 1;
     }
   }
-  let ec = bytesio.peek(b, i);
-  let mut expVal: i64 = 0;
+  let ec = peekAt(b, i, n);
+  let mut expVal = 0;
   if ec == 0x65 || ec == 0x45 {
-    isFloat = true;
+    isFloat = 1;
     i += 1;
-    let sc = bytesio.peek(b, i);
+    let sc = peekAt(b, i, n);
     let mut eneg = false;
     if sc == 0x2B {
       i += 1;
@@ -794,84 +1135,117 @@ fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
         i += 1;
       }
     }
-    if !text.isAsciiDigit(bytesio.peek(b, i) as byte as char) {
-      return Result.Err(JErr { msg: "expected a digit in exponent", pos: i });
+    if i >= n || !text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+      return numErr(i, 17, i);
     }
     let mut e: i64 = 0;
-    while text.isAsciiDigit(bytesio.peek(b, i) as byte as char) {
-      e = e * 10 + (bytesio.peek(b, i) - 0x30) as i64;
+    while i < n && text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+      e = e * 10 + (b.getUnchecked(i) - 0x30);
       if e > 1000000 {
         e = 1000000; // saturate: beyond every exponent this format keeps
       }
       i += 1;
     }
     expVal = if eneg {
-      -e
+      -e as i32
     } else {
-      e
+      e as i32
     };
   }
-
-  if !isFloat {
-    let intOut = parseIntExact(b, start, i, neg);
-    match intOut {
-      Result.Ok(n) => {
-        if neg && n == 0 {
-          // "-0" is float negative zero, so serialization is a fixed
-          // point ("-0" -> -0.0 -> "-0"); unsigned zero stays an Int.
-          return Result.Ok(Parsed { val: Json.Float(-0.0), pos: i });
-        }
-        return Result.Ok(Parsed { val: Json.Int(n), pos: i });
-      },
-      Result.Err(_) => {}, // overflow: fall through to the exact float path
-    }
+  NumTok {
+    i: i,
+    err: 0,
+    errPos: 0,
+    isFloat: isFloat,
+    neg: negI,
+    mantOvf: acc.ovf,
+    mantN: acc.n,
+    sigCount: sigCount,
+    trailZeros: trailZeros,
+    fracCount: fracCount,
+    expVal: expVal,
   }
-  let num = numberFloat(b, start, i, neg, expVal);
-  Result.Ok(Parsed { val: Json.Float(num), pos: i })
 }
 
-// Accumulate the integer in [start, end) (with sign) into i64, accumulating
-// negated so i64.MIN fits. Err means "does not fit".
-fn parseIntExact(b: Bytes, start: i32, end: i32, neg: bool) -> Result[i64, unit] {
-  let mut n: i64 = 0;
-  let mut j = start;
-  if neg {
-    j += 1;
-  }
-  while j < end {
-    let d = (bytesio.peek(b, j) - 0x30) as i64;
-    if n < -922337203685477580i64 {
-      return Result.Err(());
+// The Json for one scanned number: the int law when the spelling is an
+// integer and the digits fit i64 (a negated "-0" riding as float negative
+// zero, the serialization fixed point), the fast correctly-rounded float
+// when the stripped digit run fits Clinger's bound, the exact slow
+// conversion otherwise.
+fn numValue(b: Bytes, t: NumTok, start: i32) -> Json {
+  if t.isFloat == 0 && t.mantOvf == 0 {
+    if t.neg == 1 {
+      if t.mantN == 0 {
+        return Json.Float(-0.0);
+      }
+      return Json.Int(t.mantN);
     }
-    if n == -922337203685477580i64 && d > 8 {
-      return Result.Err(());
+    if t.mantN < -9223372036854775807i64 {
+      // The negated accumulator can only be i64.MIN itself here;
+      // -(-2^63) does not fit a positive i64 (the literal 2^63 is out
+      // of range), so the exact float path takes it.
+      return floatFromTok(b, t, start);
     }
-    n = n * 10 - d;
-    j += 1;
+    return Json.Int(-t.mantN);
   }
-  if !neg {
-    // The negated accumulator can only be i64.MIN itself here; -(-2^63)
-    // does not fit a positive i64 (the literal 2^63 is out of range).
-    if n < -9223372036854775807i64 {
-      return Result.Err(());
-    }
-    n = -n;
-  }
-  Result.Ok(n)
+  floatFromTok(b, t, start)
 }
 
-// Every number that is not an exact i64 goes through here.
-fn numberFloat(b: Bytes, start: i32, end: i32, neg: bool, expVal: i64) -> f64 {
-  // Collect significant digits and the decimal exponent of their scale.
+// The float value of one scanned number. Fast path: the stripped digit run
+// as an i64 mantissa (trailing zeros folded into the exponent, exactly the
+// strip exactDecimalToDouble draws) against one exact power of ten —
+// mantissa below 2^53 and |exp| <= 22 is a single correctly-rounded
+// multiply or divide (Clinger's bound). Anything else — a mantissa the
+// i64 guards rejected, more than 18 significant digits, an exponent
+// beyond the bound — re-walks the span into the digit array the exact
+// converter consumes.
+fn floatFromTok(b: Bytes, t: NumTok, start: i32) -> Json {
+  if t.sigCount == 0 {
+    // Every digit zero ("0.0", "0e3"): ±zero, the sign riding.
+    let zero = 0.0;
+    return Json.Float(if t.neg == 1 {
+      -zero
+    } else {
+      zero
+    });
+  }
+  let nSig = t.sigCount - t.trailZeros;
+  if t.mantOvf == 0 && nSig <= 18 {
+    let exp2 = t.expVal - t.fracCount + t.trailZeros;
+    if exp2 >= -22 && exp2 <= 22 {
+      let m = -(t.mantN / pow10i(t.trailZeros));
+      if m > 0 && m < 9007199254740992i64 {
+        let mf = m as f64;
+        let x = if exp2 >= 0 {
+          mf * pow10(exp2)
+        } else {
+          mf / pow10(-exp2)
+        };
+        return Json.Float(if t.neg == 1 {
+          -x
+        } else {
+          x
+        });
+      }
+    }
+  }
+  slowFloat(b, t, start)
+}
+
+// Every number whose fast path missed goes through here: collect the
+// significant digits from the span and hand them to the exact decimal
+// converter — the same walk numberFloat drew, feeding the same function
+// the serializer's shortest-decimal search shares.
+fn slowFloat(b: Bytes, t: NumTok, start: i32) -> Json {
+  let end = t.i;
   let mut d: Array[byte] = Array.new();
   let mut j = start;
-  if neg {
+  if t.neg == 1 {
     j += 1;
   }
-  let mut fracCount = 0;
   let mut inFrac = false;
   while j < end {
-    let c = bytesio.peek(b, j);
+    let c = b.getUnchecked(j);
     if c == 0x2E {
       inFrac = true;
     } else {
@@ -879,15 +1253,12 @@ fn numberFloat(b: Bytes, start: i32, end: i32, neg: bool, expVal: i64) -> f64 {
         j = end;
       } else {
         d.push((c - 0x30) as byte);
-        if inFrac {
-          fracCount += 1;
-        }
       }
     }
     j += 1;
   }
-  let e10 = expVal as i32 - fracCount;
-  exactDecimalToDouble(d, e10, neg)
+  let e10 = t.expVal - t.fracCount;
+  Json.Float(exactDecimalToDouble(d, e10, t.neg == 1))
 }
 
 // Convert D * 10^e10 (D a digit string, sign `neg`) to the nearest f64,
@@ -897,7 +1268,7 @@ fn numberFloat(b: Bytes, start: i32, end: i32, neg: bool, expVal: i64) -> f64 {
 fn exactDecimalToDouble(d: Array[byte], e10: i32, neg: bool) -> f64 {
   // Strip leading zeros.
   let mut s = 0;
-  while s < d.len() && d[s] as i32 == 0 {
+  while s < d.len() && d[s] == 0 {
     s += 1;
   }
   if s == d.len() {
@@ -911,7 +1282,7 @@ fn exactDecimalToDouble(d: Array[byte], e10: i32, neg: bool) -> f64 {
   // Strip trailing zeros, folding them into the exponent.
   let mut e = d.len();
   let mut exp = e10;
-  while e > s && d[e - 1] as i32 == 0 {
+  while e > s && d[e - 1] == 0 {
     e -= 1;
     exp += 1;
   }
@@ -955,10 +1326,8 @@ fn digitsToI64(dd: Array[byte]) -> i64 {
     return 0;
   }
   let mut n: i64 = 0;
-  let mut i = 0;
-  while i < dd.len() {
-    n = n * 10 + dd[i] as i64;
-    i += 1;
+  for i in 0..dd.len() {
+    n = n * 10 + dd[i];
   }
   if n >= 9007199254740992i64 {
     return 0;
@@ -1158,12 +1527,10 @@ fn bigIsOdd(a: Array[i64]) -> bool {
 fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) -> Array[i64] {
   let mut out: Array[i64] = Array.new();
   let mut carry = add;
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let acc = a[i] * mul + carry;
     out.push(acc & limbMask());
     carry = acc >> limbBits();
-    i += 1;
   }
   while carry > 0 {
     out.push(carry & limbMask());
@@ -1181,7 +1548,7 @@ fn bigFromDigits(dd: Array[byte]) -> Array[i64] {
     let mut v: i64 = 0;
     let mut cnt = 0;
     while i < dd.len() && cnt < 9 {
-      v = v * 10 + dd[i] as i64;
+      v = v * 10 + dd[i];
       i += 1;
       cnt += 1;
     }
@@ -1263,17 +1630,14 @@ fn bigMul(a: Array[i64], b: Array[i64]) -> Array[i64] {
     out.push(0);
     k += 1;
   }
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let av = a[i];
     if av != 0 {
       let mut carry: i64 = 0;
-      let mut j = 0;
-      while j < b.len() {
+      for j in 0..b.len() {
         let acc = out[i + j] + av * b[j] + carry;
         out[i + j] = acc & limbMask();
         carry = acc >> limbBits();
-        j += 1;
       }
       let mut slot = i + b.len();
       while carry > 0 {
@@ -1283,7 +1647,6 @@ fn bigMul(a: Array[i64], b: Array[i64]) -> Array[i64] {
         slot += 1;
       }
     }
-    i += 1;
   }
   bigTrim(out);
   out
@@ -1393,8 +1756,7 @@ fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
 fn bigSub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   let mut out: Array[i64] = Array.new();
   let mut borrow: i64 = 0;
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let bv: i64 = if i < b.len() {
       b[i]
     } else {
@@ -1408,7 +1770,6 @@ fn bigSub(a: Array[i64], b: Array[i64]) -> Array[i64] {
       out.push(acc);
       borrow = 0;
     }
-    i += 1;
   }
   bigTrim(out);
   out
@@ -1495,7 +1856,7 @@ fn bigToDecimal(a: Array[i64]) -> Array[byte] {
   }
   // Drop the highest limb's padding zeros, then reverse.
   let mut n = digits.len();
-  while n > 1 && digits[n - 1] as i32 == 0 {
+  while n > 1 && digits[n - 1] == 0 {
     n -= 1;
   }
   let mut out: Array[byte] = Array.new();
@@ -1721,7 +2082,7 @@ fn writeInt(n: i64, out: Bytes) {
   }
   let mut i = rev.len();
   while i > 0 {
-    pushChar(out, (rev[i - 1] as i32 + 0x30) as byte as char);
+    pushChar(out, (rev[i - 1] + 0x30) as byte as char);
     i -= 1;
   }
 }
@@ -1834,11 +2195,9 @@ fn writeDecimal(d: Array[byte], e10: i32, out: Bytes) {
   let intCount = d.len() + e10;
   if intCount > 0 {
     // Point inside the digits: 1.5, 12.345, ...
-    let mut i = 0;
-    while i < d.len() {
-      pushChar(out, (d[i] as i32 + 0x30) as byte as char);
-      i += 1;
-      if i == intCount {
+    for i in 0..d.len() {
+      pushChar(out, (d[i] + 0x30) as byte as char);
+      if i + 1 == intCount {
         pushChar(out, '.');
       }
     }
@@ -1856,17 +2215,14 @@ fn writeDecimal(d: Array[byte], e10: i32, out: Bytes) {
 }
 
 fn pushDigitRun(d: Array[byte], out: Bytes) {
-  let mut i = 0;
-  while i < d.len() {
-    pushChar(out, (d[i] as i32 + 0x30) as byte as char);
-    i += 1;
+  for i in 0..d.len() {
+    pushChar(out, (d[i] + 0x30) as byte as char);
   }
 }
 
 fn writeString(s: Bytes, out: Bytes) {
   pushChar(out, '"');
-  let mut i = 0;
-  while i < s.len() {
+  for i in 0..s.len() {
     let c = s[i];
     if c == 0x22 {
       pushChar(out, '\\');
@@ -1915,7 +2271,6 @@ fn writeString(s: Bytes, out: Bytes) {
         }
       }
     }
-    i += 1;
   }
   pushChar(out, '"');
 }
@@ -2053,10 +2408,8 @@ pub fn equal(a: Json, b: Json) -> bool {
             if items.len() != other.len() {
               ok = false;
             } else {
-              let mut i = 0;
-              while i < items.len() {
+              for i in 0..items.len() {
                 work.push(EqTask { x: items[i], y: other[i] });
-                i += 1;
               }
             }
           },
@@ -2072,8 +2425,7 @@ pub fn equal(a: Json, b: Json) -> bool {
               ok = false;
             } else {
               // Both member lists are sorted by key bytes: positional.
-              let mut i = 0;
-              while i < members.len() {
+              for i in 0..members.len() {
                 let m = members[i];
                 let o = other[i];
                 if m.key != o.key {
@@ -2081,7 +2433,6 @@ pub fn equal(a: Json, b: Json) -> bool {
                 } else {
                   work.push(EqTask { x: m.val, y: o.val });
                 }
-                i += 1;
               }
             }
           },
@@ -2114,17 +2465,13 @@ pub fn depth(v: Json) -> i32 {
     }
     match t.v {
       Json.Arr(items) => {
-        let mut i = 0;
-        while i < items.len() {
+        for i in 0..items.len() {
           work.push(DepthTask { v: items[i], d: t.d + 1 });
-          i += 1;
         }
       },
       Json.Obj(members) => {
-        let mut i = 0;
-        while i < members.len() {
+        for i in 0..members.len() {
           work.push(DepthTask { v: members[i].val, d: t.d + 1 });
-          i += 1;
         }
       },
       _ => {},
@@ -2186,6 +2533,23 @@ pub fn memberAt(v: Json, i: i32) -> Option[Member] {
     },
     _ => Option.None,
   }
+}
+
+// The first slot of the key-sorted `members` whose key does not order
+// before `key` — the slot an equal key already occupies, or the slot `key`
+// would insert at (binary search, O(log n) compares).
+fn keySlot(mut members: Array[Member], key: Bytes) -> i32 {
+  let mut lo = 0;
+  let mut hi = members.len();
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2;
+    if members[mid].key < key {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  lo
 }
 
 /// The value stored under `key` in `Json.Obj`, None when v is not an
