@@ -1,4 +1,4 @@
-// title: std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json
+// title: std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json, serial
 //
 // The std doc-comment examples' real checks for the serialization and
 // container units. Each `ex*` function rebuilds one doc example's exact
@@ -15,6 +15,7 @@ import "../../std/inflate.rho";
 import "../../std/ini.rho";
 import "../../std/io.rho";
 import "../../std/json.rho";
+import "../../std/serial";
 import "../../std/test.rho";
 
 // Run one doc example: check the exact output it must print, then print it.
@@ -608,6 +609,95 @@ fn exIoIntoBytes() -> string {
   out
 }
 
+// ---- serial: the recorded-port fences ----
+
+// The module header's round-trip fence: the framed request out, the
+// recorded answer in, decoded through the field walker. The exact code
+// the fence shows, rebuilding its stdout.
+fn exSerialRoundtrip() -> string {
+  let mut out = "";
+  let p = match serial.open("/dev/tty.replay-sensor", serial.settings(9600)) {
+    Result.Err(e) => {
+      out += "open refused: ${serial.errMsg(e)}\n";
+      return out;
+    },
+    Result.Ok(port) => port,
+  };
+  let mut e = codec.encoder();
+  let _ = e.varint(1, 4);
+  let sent = match p.write(codec.frameCrc32(e.intoBytes())) {
+    Result.Err(we) => {
+      out += "write refused: ${serial.errMsg(we)}\n";
+      return out;
+    },
+    Result.Ok(n) => n,
+  };
+  let frame = match p.readAll(64) {
+    Result.Err(re) => {
+      out += "read refused: ${serial.errMsg(re)}\n";
+      return out;
+    },
+    Result.Ok(f) => f,
+  };
+  let payload = match codec.unframeCrc32(frame) {
+    Result.Err(_) => {
+      out += "frame bad\n";
+      return out;
+    },
+    Result.Ok(pl) => pl,
+  };
+  let mut r = io.overBytes(payload);
+  let mut d = codec.decoder(r);
+  let status = match d.uvarintField(1) {
+    Result.Ok(v) => v,
+    Result.Err(_) => 0i64,
+  };
+  let mv = match d.fixed32Field(2) {
+    Result.Ok(v) => v,
+    Result.Err(_) => 0 - 1,
+  };
+  out += "sent ${sent} read ${frame.len()} status ${status} mv ${mv}\n";
+  out
+}
+
+// The refused-open fence: a path no port set carries, the OS condition
+// named at position 0.
+fn exSerialAbsent() -> string {
+  let mut out = "";
+  match serial.open("/dev/tty.absent", serial.settings(9600)) {
+    Result.Err(e) => {
+      out += "refused: ${serial.errMsg(e)} at ${serial.errPos(e)}\n";
+    },
+    Result.Ok(_) => {
+      out += "opened\n";
+    },
+  }
+  out
+}
+
+// The settings helper's fence.
+fn exSerialSettings() -> string {
+  let s = serial.settings(9600);
+  "${s.baud} ${s.dataBits} ${s.stopBits}\n"
+}
+
+// The open fence: the GPS's hardware-flow settings, then the open that
+// answers them.
+fn exSerialOpen() -> string {
+  let mut out = "";
+  let mut s = serial.settings(115200);
+  s.flow = serial.Flow.Hardware;
+  match serial.open("/dev/tty.replay-gps", s) {
+    Result.Err(e) => {
+      out += "refused: ${serial.errMsg(e)}\n";
+    },
+    Result.Ok(p) => {
+      out += "open ${p.isOpen()} bits ${s.dataBits}\n";
+    },
+  }
+  out
+}
+
 // ---- codec: the varint, tag and framing fences ----
 
 fn exCodecHeader() -> string {
@@ -782,6 +872,10 @@ fn main() -> i32 {
   let s = check(s, "io.skip", "2 1\n", exIoSkip());
   let s = check(s, "io.writer", "0201ff\n", exIoWriter());
   let s = check(s, "io.intoBytes", "5 5\n", exIoIntoBytes());
+  let s = check(s, "serial.roundtrip", "sent 8 read 20 status 0 mv 3300\n", exSerialRoundtrip());
+  let s = check(s, "serial.absent", "refused: no such device at 0\n", exSerialAbsent());
+  let s = check(s, "serial.settings", "9600 8 1\n", exSerialSettings());
+  let s = check(s, "serial.open", "open true bits 8\n", exSerialOpen());
   let s = check(s, "json.serialize", "{\"a\":1,\"b\":2,\"n\":2}\n", exJsonCanonical());
   let s = check(s, "json.serializeText", "{\"n\":2,\"tag\":\"attic\"}\n", exJsonSerializeText());
   let s = check(s, "json.obj", "{\"alpha\":2,\"mid\":3,\"zeta\":1}\n2\n", exJsonObj());

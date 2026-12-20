@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **std/serial — the host's serial ports, the recorded-transcript host binding
+  (todo 35)** — the smallest of the remaining host bindings, chosen to establish
+  the recorded-data pattern: eight externs under the new `rho_serial` group
+  (open with line settings, close, write/read, the DTR/RTS/break signal lines,
+  the positioned error's exchange counter, liveness) wrapped by a pure-rho unit
+  whose error surface names the OS condition — `no such device`, `device or
+  resource busy`, `port not open` (closing twice included), `invalid argument`,
+  `input/output error`, `would block` — each positioned at the port's exchange
+  counter (bytes written plus read; tombstoned at close, so a read after an
+  explicit close is still positioned). The `Port` value carries the lifetime
+  law: copies share the one port, the drop hook releases the host port and its
+  buffers mid-exchange, an explicit close answers once and every later call
+  refuses named. The built-in group is the deterministic replay engine over
+  recorded transcripts — JSON fixtures (path, line settings, hex
+  request/response exchanges, per-exchange signal-line requirements; the
+  format spelled in the group's header and the unit's doc), parsed by the
+  compiler's `parseSerialTranscript`, replayed timing-independently by prefix
+  matching (a completed request queues its recorded response; a write matching
+  no exchange is `input/output error` and commits nothing; a line-gated
+  exchange answers only under its recorded DTR/RTS/break). `rho run` and
+  `rho test` bind the group on every run — the empty recorded farm by default
+  (every open refuses with `no such device`, the module still instantiates),
+  `--serial-transcripts <dir>` names the fixture directory (the repository's
+  live under `std/tests/fixtures/serial`, recorded through the real codec),
+  `--extern rho_serial=<shim>` replaces wholesale, `--wasmtime` refuses a
+  serial module by name, and the capability page lists the unit under the new
+  `serial` column (the playground's badge picks it up as unbound there). The
+  round trip composes std/codec's CRC framing and std/io's reader; the tests:
+  the std/tests driver's law table plus the host-side lifetime count
+  (`tools/std-tests-serial.test.mjs`), the CLI legs (`packages/cli/test/
+  serial.test.mjs`), the doc fences compiled and pinned in
+  `tests/std-docs/codec.test.rho`, and two claimcheck probes
+  (`serial/round-trip-law`, `serial/lifetime-law`).
+
 ### Changed
 
 - **The host's mode decides debug — and the plugin's options shrink

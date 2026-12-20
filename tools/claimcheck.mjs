@@ -1,7 +1,8 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, readRhoAbi, readTraceStack, rhoClockGroupFor, run } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, readRhoAbi, readTraceStack, replayDeviceMaker, rhoClockGroupFor, rhoSerialGroupFor, run } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { P, stdImportSrc } from "./claim-registry.mjs";
@@ -561,13 +562,34 @@ for (const [name, src, wantOut, wantRet] of P) {
           };
         }
       }
+      // A module whose externs name the rho_serial namespace (only
+      // std/serial's) gets the probe host's replay ports over the claims
+      // file's recorded transcript — the same device farm std/tests'
+      // fixtures carry, parsed through the compiler's transcript parser.
+      // A module that never opens a port declares no such import and gets
+      // no group — the same dead-extern law every host applies.
+      const probeDevices = serialProbeTranscripts
+        .map((text) => parseSerialTranscript(text))
+        .map((parsed) => {
+          if (!parsed.ok) throw new Error("the serial probe transcript is broken: " + parsed.error);
+          return parsed.transcript;
+        });
+      const serialGroup = rhoSerialGroupFor(pc.result.wasm.slice(), replayDeviceMaker(probeDevices));
+      const builtinImports = {
+        ...(clockGroup ?? {}),
+        ...(serialGroup === undefined ? {} : serialGroup.imports),
+      };
       const opts = {
-        ...(clockGroup === undefined ? {} : { imports: clockGroup }),
+        ...(Object.keys(builtinImports).length > 0 ? { imports: builtinImports } : {}),
         ...(secureImports === undefined ? {} : secureImports),
         ...(logImports === undefined ? {} : logImports),
       };
       const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; }, () => null,
         Object.keys(opts).length > 0 ? opts : undefined);
+      // The serial group's functions read and write module memory during
+      // each exchange call — handed the instance here, after instantiate
+      // succeeded and before main runs (the clock needs no attach).
+      serialGroup?.attach(pinst);
       const pret = pinst.exports.main();
       const plive = pinst.exports.__rho_live_objects();
       if (!typeEq(pret, wantRet)) {

@@ -154,11 +154,15 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--leak-report",
         text: "the leak histogram when main() leaves heap objects live (needs the alloc log: [build] alloc-log, or a module built with it)",
       },
+      {
+        flag: "--serial-transcripts",
+        text: "the directory of recorded JSON transcripts the rho_serial group replays; without it the recorded farm is empty (every open refuses with no-such-device)",
+      },
       ...BUILD_OVERRIDES,
     ],
     notes: [
       "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input.",
-      "Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap — an --extern of the same name replaces one wholesale.",
+      "Built in: rho_clock, rho_canvas, rho_webaudio and rho_serial carry exactly the host groups std/clock, std/canvas, std/webaudio and std/serial wrap — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports std/serial's group replays.",
       "An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
       "'rho help build' owns the [build] keys the override flags spell; a .wasm argument refuses them — build first, then run.",
       "run defaults to the dev profile when the manifest defines [profiles.dev] (the mode and the selection log one INFO line); a file argument honors the manifest found walking up from the file, or compiles standalone when there is none.",

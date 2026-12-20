@@ -1180,3 +1180,8 @@ registry disagree, so the page cannot drift from the probes.
 - `xml/happy-path-leakfree`
 - `xml/hostile-never-traps-leakfree`
 - `xml/deep-nesting-leakfree`
+
+## serial
+
+- `serial/round-trip-law`
+- `serial/lifetime-law`
