@@ -1,0 +1,2854 @@
+// version: 1.5.0
+/// json — a JSON parser, serializer and structural equality, written in rho.
+///
+/// VALUES. A document parses into `Json`: Null, Bool, Int, Float, Str,
+/// Arr or Obj. Object keys are raw UTF-8 held as `Bytes`. THE MEMBER
+/// ORDER is the parsed tree's own law: the parser inserts members sorted
+/// by key bytes (a duplicate key keeps the first position with the last
+/// value), so a PARSED document serializes canonically and
+/// serialize(parse(text)) is a fixed point. A HAND-BUILT `Json.Obj`
+/// literal serializes in its array's own order — the array IS the object,
+/// and this unit never re-sorts it. `obj` below is the construction
+/// spelling that carries the law: it sorts a copy by key bytes, so an
+/// object built through it holds the parsed tree's laws exactly — the
+/// ordered getters (`findMember`'s binary search, `memberAt`, the
+/// positional `equal`) and the canonical serialization. An out-of-order
+/// literal still parses, serializes and prints, but the getters' answers
+/// are only guaranteed for members already in key order.
+///
+/// NUMBER LAW. Numbers without '.' or 'e' that fit i64 parse exactly as
+/// `Json.Int`; every other number parses as `Json.Float`, the nearest f64,
+/// computed by an exact decimal-to-binary conversion (a small bignum on
+/// 30-bit limbs), so 0.1, 1e300 and 1e-323 all parse bit-exactly — the same
+/// correctly-rounded result JavaScript's JSON.parse produces. Integers
+/// beyond i64 become floats, and exponents beyond f64's range round the way
+/// IEEE rounding would: 1e400 parses to infinity, 1e-400 to zero.
+///
+/// SERIALIZATION LAW. The output is compact canonical JSON. Floats are
+/// printed as the shortest decimal (no exponent notation) that parses back
+/// to the identical double; the form is a fixed point:
+/// serialize(parse(text)) reparses to an equal value, and
+/// serialize(parse(serialize(v))) == serialize(v). Non-finite floats
+/// serialize as 1e999 / -1e999 so they too round-trip.
+///
+/// EQUALITY. `equal` is structural. `Json.Int(n)` and `Json.Float(x)`
+/// compare numerically (x == n as f64), which is what the round-trip law
+/// needs when an integral float serializes without a decimal point.
+///
+/// GRAMMAR. Whitespace is allowed between every pair of tokens, exactly
+/// where RFC 8259 allows it: `{ "a" : [ 1 , 2 ] , "b" : { "c" : null } }`
+/// parses like its compact spelling. String escapes decode \uXXXX surrogate
+/// pairs to one astral scalar (UTF-8, four bytes); lone surrogates are
+/// rejected; raw bytes >= 0x20 pass through unvalidated (the document is
+/// expected to be valid UTF-8 already).
+///
+/// ERRORS. Malformed input never traps: `parse` returns
+/// `Result[Json, JErr]` with a message and the byte offset of the
+/// offending byte.
+///
+/// DEPTH. Parsing, serialization, equality and depth walk explicit stacks,
+/// so document depth is bounded by memory, not by the wasm call stack
+/// (a recursive shape overflowed near 400 levels; these parse 10,000-deep
+/// documents).
+///
+/// THE TREE ↔ TYPES LAW (since 1.5). The unit declares the two contracts
+/// that carry rho values across the tree: `ToJson { fn toJson(self) ->
+/// Json }` and `FromJson { fn fromJson(v: Json) -> Result[Self, JErr] }`.
+/// The compiler provides the impls wherever the shape can ride the tree —
+/// the Show printer's law, no attribute syntax — and a user `impl` wins
+/// per type. THE SHAPE: a struct's field names are the keys, written in
+/// key order so the object holds the parsed tree's laws (the ordered
+/// getters, the positional `equal`, the canonical serialization); a
+/// tuple's elements are an array; `Option` is nullable (None is null,
+/// Some rides its payload's own form); `Result` is `{"ok": t}` or
+/// `{"err": e}`; `Array` is an array; `Bytes` and `string` are JSON
+/// strings (Bytes keep their raw bytes — valid UTF-8 is the caller's
+/// contract, the same one `asText` states); i32/i64/byte are numbers
+/// (exact through i64), f32/f64 follow the number law, `char` is a
+/// one-character string; a payload-less enum variant is the string of its
+/// name, and a payload variant is `{"tag": Name, "values": [...]}` — the
+/// payloads in declaration order; the `Json` type itself rides through
+/// unchanged. Reading inverts writing: a missing or ill-shaped member is
+/// the trait's `JErr` naming the failing member (`field 'x': expected a
+/// number`), one path step per level (`field 'p': field 'x': missing`),
+/// and `pos` answers -1 because a tree carries no document offsets — only
+/// `parse`'s own failures do. A member the type does not name is ignored
+/// (decoding is a read, not a validation of the whole document), and an
+/// integral field reads a `Json.Int` — a float spelling (2.0) is refused
+/// where the field is integral, the exactness law; the tree's own writer
+/// never produces one. `json.parseAs[Point](text)` is the reading entry
+/// point: parse, then the synthesized decode. Members the tree cannot
+/// carry — a Map or Set (a table's member order is its history, not a
+/// document law), a `weak`, a function value, a fixed array — leave the
+/// type without impls, and the call site refuses naming the contract.
+///
+/// LANGUAGE-DRIVEN CHOICES. rho strings are opaque (no char access, no
+/// constructor from bytes), so documents and string values are `Bytes`, not
+/// `string`; Bytes cannot be Map keys and strings cannot be ordered, so
+/// objects are a key-sorted `Array[Member]` rather than a `Map[string, Json]`.
+/// The Bytes law is the storage law, not the call-site law: since 1.1 the
+/// string-key spellings carry the conversion at the boundary — `get` and
+/// `member` for looking up and building members with `string` keys,
+/// `asText` for reading a `Json.Str` back as a `string` — while the
+/// Bytes-taking forms stay for callers already holding bytes. Since 1.2
+/// the boundary carried two more: `obj`, the sorted-construction spelling
+/// that gives a hand-built object the parsed tree's member order, and
+/// `serializeText`, the canonical bytes as a `string` (the display path
+/// the drivers kept spelling serialize-plus-decode for). Since 1.3 the
+/// reads carry the fallback spellings `getOr` and `atOr` — the builtin
+/// Map's `getOr` law over the tree: one call per lookup, a miss answering
+/// the caller's value (the `Json.Null` stand-in keeps every later shape
+/// question total without a match per site). Since 1.4 the byte helpers
+/// `bytesEqual`/`bytesCompare` are DEPRECATED — the language's own `Bytes`
+/// `==` and ordering operators carry both laws as builtins — and the
+/// unit's own member walks read the operators directly; both fns keep
+/// working for the callers that import them (spec/versions.md's
+/// deprecation law; removable no earlier than 1.5.0).
+///
+/// Deterministic behavior: every function is a pure function of its input;
+/// the same bytes always yield the same value, error, or output; no input
+/// traps, and every run is leak-free (the test drivers end at zero live
+/// objects).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+/// import "std/text";
+///
+/// fn text(b: Bytes) -> string {
+///   string.fromBytes(b).unwrapOr("?")
+/// }
+///
+/// fn main() -> Result[i32, string] {
+///   // The members went in b, a, n; they come out sorted by key bytes,
+///   // so serialization is canonical — and n's 2.0 prints as 2, an
+///   // integral float needs no decimal point to round-trip.
+///   let doc: json.Json = json.parse("{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes())
+///     .mapErr(fn(e) => e.msg)?;
+///   println(text(json.serialize(doc)));
+///   Result.Ok(0)
+/// }
+/// ```
+
+import "bytesio.rho";
+import "text.rho";
+
+// ---------------------------------------------------------------- values --
+
+/// One parsed JSON value: Null, Bool, Int, Float, Str, Arr or Obj. Numbers
+/// without '.' or 'e' that fit i64 parse exactly as Int; every other
+/// number is the nearest f64 (the header's number law). Object members
+/// are kept sorted by key bytes, so serialization is canonical.
+pub enum Json {
+  Null,
+  Bool(bool),
+  Int(i64),
+  Float(f64),
+  Str(Bytes),
+  Arr(Array[Json]),
+  Obj(Array[Member]),
+}
+
+/// One object member: the raw UTF-8 key held as `Bytes` and its value.
+/// A duplicate key keeps the first position with the last value.
+pub struct Member {
+  key: Bytes,
+  val: Json,
+}
+
+/// One parse failure: `msg` is a short reason and `pos` the byte offset
+/// of the offending byte in the input document.
+pub struct JErr {
+  msg: string,
+  pos: i32,
+}
+
+// ----------------------------------------------------------- the traits --
+//
+// The two contracts that carry rho values across the tree (the module
+// header has the full shape law). Both are declared HERE, beside the Json
+// type they name, and both are satisfied by compiler-provided impls the
+// same way Show's printer is: written the first time a call site needs
+// one, per type, with a user `impl` always winning. Cross-module impls
+// spell the trait qualified, like every imported trait:
+// `impl json.ToJson for T { fn toJson(self) -> Json { ... } }` and
+// `impl json.FromJson for T { fn fromJson(v: Json) -> Result[T, JErr] {...} }`.
+
+/// The tree-writing contract: a value carries its own JSON form. Provided
+/// by the compiler for every struct, tuple, enum, Array, Bytes and
+/// Option/Result whose members can ride the tree; a user impl overrides it
+/// per type (the Show precedent — no attribute syntax).
+pub trait ToJson {
+  fn toJson(self) -> Json;
+}
+
+/// The tree-reading contract: the impl decodes the type out of a Json
+/// value, or answers the unit's `JErr` naming the member that failed.
+/// `fromJson` is a conversion function, not a method call — the impl
+/// header names the type (the `From` impl's law), so the method takes no
+/// `self`, and the compiler provides it wherever ToJson's shape can ride
+/// back. Read it through `parseAs[T]`, the one call spelling the
+/// conversion takes.
+pub trait FromJson {
+  fn fromJson(v: Json) -> Result[Self, JErr];
+}
+
+// A parsed value plus the position just past it.
+struct Parsed {
+  val: Json,
+  pos: i32,
+}
+
+/// Only the top-level call still answers `Parsed` — the tree builder's one
+/// heap wrapper per parse. Every token-level helper below answers a `value
+/// struct` cursor (plain i32/i64 words riding wasm locals, no heap, no RC),
+/// so a token costs allocations only when it becomes tree.
+pub fn errMsg(e: JErr) -> string {
+  e.msg
+}
+
+/// The BYTE offset into the source where the parse failed, alongside
+/// errMsg's tag.
+pub fn errPos(e: JErr) -> i32 {
+  e.pos
+}
+
+// ------------------------------------------------------------ primitives --
+
+// The scanner walks BYTES: the read is the cached-length form below (an
+// unchecked load behind the loop's own range proof, EOF spelled as the
+// position), and the digit/whitespace tests are std/text's char
+// predicates, so every predicate call converts its read byte with
+// `as byte as char` — the Latin-1 law puts each byte on its own code
+// point and any stray -1 (peekAt's out-of-range answer) lands on U+00FF,
+// which no accepted set contains. hexVal stays local ON PURPOSE: its
+// contract differs from std/hex.digitVal — every caller has already
+// passed an isAsciiHex check, so hexVal has no not-a-digit answer (a
+// non-digit would fall into the last arm and compute garbage) — and
+// importing the strict helper would either lie about that precondition
+// or duplicate the check.
+fn hexVal(c: i32) -> i32 {
+  if c >= 0x30 && c <= 0x39 {
+    c - 0x30
+  } else {
+    if c >= 0x41 && c <= 0x46 {
+      c - 0x41 + 10
+    } else {
+      c - 0x61 + 10
+    }
+  }
+}
+
+// Read four hex digits at `i`; -1 if any is missing or not hex. A run
+// past the end answers -1 like a non-digit does, so the \u error sites
+// cannot tell the two apart — the historical behavior.
+fn hex4(b: Bytes, i: i32, n: i32) -> i32 {
+  let mut v = 0;
+  let mut k = 0;
+  while k < 4 {
+    if i + k >= n {
+      return -1;
+    }
+    let c = b.getUnchecked(i + k);
+    if !text.isAsciiHex(c as byte as char) {
+      return -1;
+    }
+    v = v * 16 + hexVal(c);
+    k += 1;
+  }
+  v
+}
+
+// The scanners read the document through a length taken ONCE per parse
+// (`n`): the loop bounds carry the range proof, so the per-byte reads are
+// unchecked loads, and EOF is the position itself (`i == n`) — the same
+// answers bytesio.peek's -1 produced, without the per-byte bounds work.
+fn skipWs(b: Bytes, pos: i32, n: i32) -> i32 {
+  let mut p = pos;
+  while p < n && text.isAsciiWhitespace(b.getUnchecked(p) as byte as char) {
+    p += 1;
+  }
+  p
+}
+
+// The one true look-ahead (an index that may pass the end): the -1 answer
+// bytesio.peek gave, off the cached length.
+fn peekAt(b: Bytes, i: i32, n: i32) -> i32 {
+  if i < n {
+    b.getUnchecked(i)
+  } else {
+    -1
+  }
+}
+
+// UTF-8 encode one scalar into `out`.
+fn utf8Encode(mut out: Bytes, cp: i32) {
+  if cp < 0x80 {
+    out.push(cp);
+  } else {
+    if cp < 0x800 {
+      out.push(0xC0 | cp >> 6);
+      out.push(0x80 | cp & 0x3F);
+    } else {
+      if cp < 0x10000 {
+        out.push(0xE0 | cp >> 12);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      } else {
+        out.push(0xF0 | cp >> 18);
+        out.push(0x80 | cp >> 12 & 0x3F);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      }
+    }
+  }
+}
+
+/// Byte-wise lexicographic compare; -1, 0 or 1.
+///
+/// # Deprecated
+///
+/// The language's own `Bytes` ordering carries this law as a builtin —
+/// `<`, `<=`, `>`, `>=` and `==` compare lexicographically by unsigned
+/// byte, the shorter buffer ordering first on a prefix tie — so the
+/// three-way answer reads straight off the operators and this fn adds
+/// nothing but a name. Deprecated in json 1.4.0; kept working for the
+/// callers that import it, removable no earlier than 1.5.0
+/// (spec/versions.md's deprecation law). The unit's own member walks
+/// read the operators directly.
+pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
+  if a < b {
+    return -1;
+  }
+  if a == b {
+    return 0;
+  }
+  1
+}
+
+/// Byte-for-byte equality of two buffers.
+///
+/// # Deprecated
+///
+/// The language's own `==`/`!=` on `Bytes` carry the same law as a
+/// builtin — structural equality, length gate then bytewise walk,
+/// capacity and construction history not compared — so an operator call
+/// site needs neither this fn nor an import. Deprecated in json 1.4.0;
+/// kept working for the boundary code that reads
+/// `bytesEqual(want, got)` as a claim, removable no earlier than 1.5.0
+/// (spec/versions.md's deprecation law). The unit's own key checks read
+/// the operators directly.
+pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  for i in 0..a.len() {
+    if a[i] != b[i] {
+      return false;
+    }
+  }
+  true
+}
+
+// ---------------------------------------------------------------- parser --
+//
+// The parse reads the document through ONE pass of cursor scanners. Every
+// token-level helper takes a position and answers a `value struct` — plain
+// i32/i64 words riding wasm locals (the multi-value return ABI), no heap
+// allocation, no RC — so a token costs allocations only when it becomes
+// tree: the Json enum, the Member, the string's Bytes, the container's
+// array. The tree build itself runs on two shared arena arrays (pending
+// array elements, pending object members) with the open containers as
+// parallel i32 stacks (the frames' fields are scalars, so the frames ride
+// the stacks inline; a heap Frame would be four allocations per container).
+// When a container closes, its slice of the arena is copied into the fresh
+// tree array and the arena truncates back to the frame's mark.
+//
+// Errors ride the cursor as a code + the position the code names; errJErr
+// maps them to the JErr the pub surface answers. The codes and positions
+// mirror the scanner's historical behavior exactly (the driver pins every
+// message and offset). The scanner layer:
+//
+//   StrTok — one scanned string: position past the closing quote, the raw
+//            content span, and the DECODED byte length (escapes folded
+//            in), so materializeStr presizes its buffer exactly.
+//   KeyTok — one `"key" :` head: the key's span plus the position just
+//            past the colon and following whitespace.
+//   NumTok — one scanned number: the shape (isFloat, sign), the digit run
+//            accumulated NEGATED into an i64 with its fit flag (the int
+//            path's own guard constants), and the scale pieces
+//            (sigCount, trailZeros, fracCount, expVal) the float fast
+//            path gates on.
+//
+// Laws this shape keeps byte for byte: the key-sorted member array with
+// duplicates collapsed (first position, last value — the close-time stable
+// insertion sort plus run-dedup lands where the incremental binary-search
+// insert did), escape normalization and surrogate pairing, the number law
+// (exact i64 ints, correctly-rounded doubles through the same
+// exactDecimalToDouble the serializer shares), and the positioned errors.
+
+/// Parse a complete JSON document: one value plus optional whitespace.
+///
+/// # Example
+///
+/// Prints `{"a":1,"b":2,"n":2}` — sorted by key bytes, `2.0` riding as `2`.
+pub fn parse(doc: Bytes) -> Result[Json, JErr] {
+  let n = doc.len();
+  let start = skipWs(doc, 0, n);
+  let p = parseValue(doc, start, n)?;
+  let tail = skipWs(doc, p.pos, n);
+  if tail != doc.len() {
+    return Result.Err(JErr { msg: "trailing characters after value", pos: tail });
+  }
+  Result.Ok(p.val)
+}
+
+/// Parse a document and decode it straight into `T` — the reading entry
+/// point the synthesized FromJson impls are reached through.
+/// `json.parseAs[Point](text)` is `parse` plus the conversion, one call:
+/// the parse's own positioned error rides through unchanged, and the
+/// decode's member-named error answers `pos` -1 (the tree carries no
+/// document offsets — the header's tree ↔ types law).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// struct Point {
+///   x: i64,
+///   y: i64,
+/// }
+///
+/// fn main() -> Result[i32, string] {
+///   let p: Point = json.parseAs[Point]("{\"x\":3,\"y\":4}".intoBytes())
+///     .mapErr(fn(e) => "${e.msg} at ${e.pos}")?;
+///   println("${p.x},${p.y}");
+///   Result.Ok(0)
+/// }
+/// ```
+///
+/// Prints `3,4` — parsed and decoded in one call, the impl the compiler
+/// wrote.
+pub fn parseAs[T: FromJson](doc: Bytes) -> Result[T, JErr] {
+  let tree = parse(doc)?;
+  T.fromJson(tree)
+}
+
+// The JErr a scanner error code names. One arm per code, the message and
+// offset semantics the driver pins (code 9 carries the surrogate law's two
+// positions from its call sites; 21 is the array comma arm's default).
+fn errJErr(code: i32, pos: i32) -> JErr {
+  match code {
+    1 => JErr { msg: "unexpected end of input", pos: pos },
+    2 => JErr { msg: "unexpected character", pos: pos },
+    4 => JErr { msg: "expected object key string", pos: pos },
+    5 => JErr { msg: "expected ':' after object key", pos: pos },
+    6 => JErr { msg: "unescaped control character in string", pos: pos },
+    7 => JErr { msg: "invalid escape sequence", pos: pos },
+    8 => JErr { msg: "bad \\u escape", pos: pos },
+    9 => JErr { msg: "high surrogate not followed by low surrogate", pos: pos },
+    11 => JErr { msg: "lone low surrogate escape", pos: pos },
+    12 => JErr { msg: "unterminated string", pos: pos },
+    13 => JErr { msg: "invalid literal", pos: pos },
+    14 => JErr { msg: "expected a digit in number", pos: pos },
+    15 => JErr { msg: "leading zero in number", pos: pos },
+    16 => JErr { msg: "expected a digit after '.'", pos: pos },
+    17 => JErr { msg: "expected a digit in exponent", pos: pos },
+    18 => JErr { msg: "unterminated object", pos: pos },
+    19 => JErr { msg: "expected ',' or '}' in object", pos: pos },
+    20 => JErr { msg: "unterminated array", pos: pos },
+    _ => JErr { msg: "expected ',' or ']' in array", pos: pos },
+  }
+}
+
+// ---------------------------------------------------- scanner primitives --
+
+// One scanned string body: the cursor (position past the closing quote,
+// or the error), the raw content span [a, bEnd) and the decoded byte
+// length (escapes folded in).
+value struct StrTok {
+  i: i32,
+  err: i32,
+  errPos: i32,
+  a: i32,
+  bEnd: i32,
+  decLen: i32,
+}
+
+fn strErr(i: i32, code: i32, errPos: i32) -> StrTok {
+  StrTok { i: i, err: code, errPos: errPos, a: 0, bEnd: 0, decLen: 0 }
+}
+
+// UTF-8 length of one scalar.
+fn utf8Len(cp: i32) -> i32 {
+  if cp < 0x80 {
+    1
+  } else {
+    if cp < 0x800 {
+      2
+    } else {
+      if cp < 0x10000 {
+        3
+      } else {
+        4
+      }
+    }
+  }
+}
+
+// Scan one string body; the opening quote is at `pos`. This pass walks the
+// content once, validating exactly what the historical decode walk checked
+// (control bytes, the escape dispatch, surrogate pairing) and folding each
+// escape's UTF-8 length into decLen — it materializes nothing. Escapes are
+// decoded by materializeStr; \uXXXX surrogate pairs combine to one astral
+// scalar (four UTF-8 bytes); lone surrogates are rejected (strict UTF-8
+// law). Raw bytes >= 0x20 pass through unvalidated: the document is
+// expected to be valid UTF-8 already.
+fn scanStr(b: Bytes, pos: i32, n: i32) -> StrTok {
+  let mut i = pos + 1;
+  let mut decLen = 0;
+  while i < n {
+    let c = b.getUnchecked(i);
+    if c == 0x22 {
+      return StrTok { i: i + 1, err: 0, errPos: 0, a: pos + 1, bEnd: i, decLen: decLen };
+    }
+    if c < 0x20 {
+      return strErr(i, 6, i);
+    }
+    if c == 0x5C {
+      let e = peekAt(b, i + 1, n);
+      if e == 0x75 {
+        // \uXXXX: four hex digits, then the surrogate law.
+        let cp = hex4(b, i + 2, n);
+        if cp < 0 {
+          return strErr(i, 8, i + 2);
+        }
+        if cp >= 0xD800 && cp <= 0xDBFF {
+          let isPair = peekAt(b, i + 6, n) == 0x5C && peekAt(b, i + 7, n) == 0x75;
+          if !isPair {
+            return strErr(i, 9, i);
+          }
+          let lo = hex4(b, i + 8, n);
+          if lo < 0xDC00 || lo > 0xDFFF {
+            return strErr(i, 9, i + 6);
+          }
+          let scalar = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
+          decLen += utf8Len(scalar);
+          i += 12;
+        } else {
+          if cp >= 0xDC00 && cp <= 0xDFFF {
+            return strErr(i, 11, i);
+          }
+          decLen += utf8Len(cp);
+          i += 6;
+        }
+      } else {
+        // The one-byte escapes: " \ / b f n r t.
+        match e {
+          0x22 => {},
+          0x5C => {},
+          0x2F => {},
+          0x62 => {},
+          0x66 => {},
+          0x6E => {},
+          0x72 => {},
+          0x74 => {},
+          _ => return strErr(i, 7, i),
+        }
+        decLen += 1;
+        i += 2;
+      }
+    } else {
+      decLen += 1;
+      i += 1;
+    }
+  }
+  // The end of the document came first: unterminated.
+  strErr(i, 12, i)
+}
+
+// Decode one escape sequence whose backslash is at `i`, appending its bytes
+// to `out`; returns the position just past the escape. The scan phase has
+// already validated the sequence and measured its length — this walk only
+// writes, and the two agree because they read the same grammar.
+fn decodeEscapeInto(b: Bytes, i: i32, mut out: Bytes, n: i32) -> i32 {
+  match bytesio.peek(b, i + 1) {
+    0x22 => {
+      out.push(0x22);
+      i + 2
+    },
+    0x5C => {
+      out.push(0x5C);
+      i + 2
+    },
+    0x2F => {
+      out.push(0x2F);
+      i + 2
+    },
+    0x62 => {
+      out.push(0x08);
+      i + 2
+    },
+    0x66 => {
+      out.push(0x0C);
+      i + 2
+    },
+    0x6E => {
+      out.push(0x0A);
+      i + 2
+    },
+    0x72 => {
+      out.push(0x0D);
+      i + 2
+    },
+    0x74 => {
+      out.push(0x09);
+      i + 2
+    },
+    _ => decodeUnicodeInto(b, i, out, n),
+  }
+}
+
+// Decode \uXXXX at backslash `i`, combining surrogate pairs (validated —
+// a high surrogate here is always followed by a low one). Astral code
+// points encode as four UTF-8 bytes.
+fn decodeUnicodeInto(b: Bytes, i: i32, out: Bytes, n: i32) -> i32 {
+  let cp = hex4(b, i + 2, n);
+  if cp >= 0xD800 && cp <= 0xDBFF {
+    let lo = hex4(b, i + 8, n);
+    let scalar = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
+    utf8Encode(out, scalar);
+    i + 12
+  } else {
+    utf8Encode(out, cp);
+    i + 6
+  }
+}
+
+// Materialize one scanned string's value: a fresh Bytes holding the
+// decoded content. Escape-free content (the common body and nearly every
+// key) is a raw copy of the span — the scan proved every index inside the
+// document, so the reads are unchecked; the buffer is presized to the
+// decoded length, so no push ever grows it.
+fn materializeStr(b: Bytes, a: i32, bEnd: i32, decLen: i32, n: i32) -> Bytes {
+  let mut out = Bytes.new(decLen);
+  if decLen == bEnd - a {
+    let mut j = a;
+    while j < bEnd {
+      out.push(b.getUnchecked(j));
+      j += 1;
+    }
+  } else {
+    let mut j = a;
+    while j < bEnd {
+      let c = b.getUnchecked(j);
+      if c == 0x5C {
+        j = decodeEscapeInto(b, j, out, n);
+      } else {
+        out.push(c);
+        j += 1;
+      }
+    }
+  }
+  out
+}
+
+// One `"key" :` pair head: the key's raw span (materialize on demand), the
+// position just past the colon and following whitespace, and the cursor.
+// Leading whitespace is part of the head, so `{ "a" : 1 , "b" : 2 }`
+// parses like its compact spelling.
+value struct KeyTok {
+  i: i32,
+  err: i32,
+  errPos: i32,
+  a: i32,
+  bEnd: i32,
+  decLen: i32,
+  pos: i32,
+}
+
+fn keyErr(i: i32, code: i32, errPos: i32) -> KeyTok {
+  KeyTok { i: i, err: code, errPos: errPos, a: 0, bEnd: 0, decLen: 0, pos: 0 }
+}
+
+fn scanKeyColon(b: Bytes, pos: i32, n: i32) -> KeyTok {
+  let start = skipWs(b, pos, n);
+  if start >= n || b.getUnchecked(start) != 0x22 {
+    return keyErr(start, 4, start);
+  }
+  let t = scanStr(b, start, n);
+  if t.err != 0 {
+    return KeyTok { i: t.i, err: t.err, errPos: t.errPos, a: 0, bEnd: 0, decLen: 0, pos: 0 };
+  }
+  let ci = skipWs(b, t.i, n);
+  if ci >= n || b.getUnchecked(ci) != 0x3A {
+    return keyErr(ci, 5, ci);
+  }
+  KeyTok {
+    i: ci,
+    err: 0,
+    errPos: 0,
+    a: t.a,
+    bEnd: t.bEnd,
+    decLen: t.decLen,
+    pos: skipWs(b, ci + 1, n),
+  }
+}
+
+// Match a four-character literal word ("true", "null"): the position past
+// it, or -1 on a mismatch.
+fn lit4(b: Bytes, pos: i32, n: i32, a: char, c: char, d: char, e: char) -> i32 {
+  let ok = pos + 4 <= n && b.getUnchecked(pos) == a as i32 && b.getUnchecked(pos + 1) == c as i32 &&
+    b.getUnchecked(pos + 2) == d as i32 &&
+    b.getUnchecked(pos + 3) == e as i32;
+  if ok {
+    pos + 4
+  } else {
+    -1
+  }
+}
+
+// The five-character literal "false" — the same name, one argument longer:
+// arity picks the member.
+fn lit5(b: Bytes, pos: i32, n: i32, a: char, c: char, d: char, e: char, f: char) -> i32 {
+  let ok = pos + 5 <= n && b.getUnchecked(pos) == a as i32 && b.getUnchecked(pos + 1) == c as i32 &&
+    b.getUnchecked(pos + 2) == d as i32 &&
+    b.getUnchecked(pos + 3) == e as i32 &&
+    b.getUnchecked(pos + 4) == f as i32;
+  if ok {
+    pos + 5
+  } else {
+    -1
+  }
+}
+
+// ------------------------------------------------------------ the tree --
+//
+// The container recursion of the grammar is driven by an explicit stack of
+// open containers, so document depth is bounded by memory, not by the wasm
+// call stack (a recursive-descent shape overflowed near 400 levels; this
+// one parses 10,000-deep documents). A frame's fields are all scalars, so
+// the frames ride parallel i32 stacks — one word each per open container —
+// and the pending key (a Bytes) rides its own stack; none of it allocates.
+// Completed values park in two arena arrays: array elements as Json,
+// object members as Member (the key materialized when the member completes).
+// Closing a container copies its arena slice into the fresh tree array and
+// truncates the arena back to the frame's mark.
+
+// Close one array: the elements parked since `top` move into their own
+// tree array (presized, so the pushes never grow it) and the arena
+// truncates back — each element's arena ref drops as the tree array's own
+// takes over.
+fn closeValues(mut arena: Array[Json], top: i32) -> Array[Json] {
+  let n = arena.len() - top;
+  let mut out: Array[Json] = Array.new(n);
+  let mut j = 0;
+  while j < n {
+    out.push(arena[top + j]);
+    j += 1;
+  }
+  arena.truncate(top);
+  out
+}
+
+// Close one object: the members parked since `top` move into their own
+// tree array, which sorts in place by key bytes (a stable insertion sort —
+// the incremental binary-search insert's answer, reached in one pass over
+// the finished member list) and collapses duplicate keys (first position,
+// last value — the parsed tree's law).
+fn closeMembers(mut arena: Array[Member], top: i32) -> Array[Member] {
+  let n = arena.len() - top;
+  let mut out: Array[Member] = Array.new(n);
+  let mut j = 0;
+  while j < n {
+    out.push(arena[top + j]);
+    j += 1;
+  }
+  arena.truncate(top);
+  sortMembersInPlace(out);
+  dedupMembersInPlace(out);
+  out
+}
+
+// Stable insertion sort by key bytes, in place: equal keys keep their
+// document order, which is what the duplicate law reads.
+fn sortMembersInPlace(mut mems: Array[Member]) {
+  let n = mems.len();
+  let mut i = 1;
+  while i < n {
+    let m = mems[i];
+    let mut slot = i;
+    let mut moving = true;
+    while moving && slot > 0 {
+      let before = mems[slot - 1];
+      if before.key > m.key {
+        mems[slot] = before;
+        slot -= 1;
+      } else {
+        moving = false;
+      }
+    }
+    mems[slot] = m;
+    i += 1;
+  }
+}
+
+// Collapse equal-key runs of the sorted list: the run's first slot keeps
+// its position, the run's last value wins. Where the incremental insert
+// replaced in place as each duplicate arrived, this reads the same final
+// array off the sorted run.
+fn dedupMembersInPlace(mut mems: Array[Member]) {
+  let n = mems.len();
+  if n <= 1 {
+    return;
+  }
+  let mut w = 0;
+  let mut r = 1;
+  while r < n {
+    if mems[w].key == mems[r].key {
+      mems[w] = Member { key: mems[w].key, val: mems[r].val };
+    } else {
+      w += 1;
+      if w != r {
+        mems[w] = mems[r];
+      }
+    }
+    r += 1;
+  }
+  mems.truncate(w + 1);
+}
+
+// Parse one complete document body: one value plus optional whitespace,
+// which `parse` checks.
+fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
+  // The arenas and the frame stacks (all parallel: isObj, the array
+  // arena's mark, the member arena's mark, the pending key).
+  let mut vArena: Array[Json] = Array.new();
+  let mut mArena: Array[Member] = Array.new();
+  let mut fObj: Array[i32] = Array.new();
+  let mut fVTop: Array[i32] = Array.new();
+  let mut fMTop: Array[i32] = Array.new();
+  let mut fKey: Array[Bytes] = Array.new();
+  let mut i = skipWs(b, pos, n);
+  let mut v: Json = Json.Null;
+  // wantValue: the next token must start a value; otherwise v holds a
+  // completed value that attaches to the container on top of the stacks.
+  let mut wantValue = true;
+  let mut running = true;
+  while running {
+    if wantValue {
+      i = skipWs(b, i, n);
+      let c = peekAt(b, i, n);
+      if c == 0x5B {
+        fObj.push(0);
+        fVTop.push(vArena.len());
+        fMTop.push(mArena.len());
+        i = skipWs(b, i + 1, n);
+        if peekAt(b, i, n) == 0x5D {
+          let vTop = fVTop.pop();
+          fMTop.pop();
+          fObj.pop();
+          v = Json.Arr(closeValues(vArena, vTop));
+          i += 1;
+          wantValue = false;
+        }
+      } else {
+        if c == 0x7B {
+          fObj.push(1);
+          fVTop.push(vArena.len());
+          fMTop.push(mArena.len());
+          i = skipWs(b, i + 1, n);
+          let c2 = peekAt(b, i, n);
+          if c2 == 0x7D {
+            let mTop = fMTop.pop();
+            fVTop.pop();
+            fObj.pop();
+            v = Json.Obj(closeMembers(mArena, mTop));
+            i += 1;
+            wantValue = false;
+          } else {
+            let kh = scanKeyColon(b, i, n);
+            if kh.err != 0 {
+              return Result.Err(errJErr(kh.err, kh.errPos));
+            }
+            fKey.push(materializeStr(b, kh.a, kh.bEnd, kh.decLen, n));
+            i = kh.pos;
+          }
+        } else if c == 0x22 {
+          let t = scanStr(b, i, n);
+          if t.err != 0 {
+            return Result.Err(errJErr(t.err, t.errPos));
+          }
+          v = Json.Str(materializeStr(b, t.a, t.bEnd, t.decLen, n));
+          i = t.i;
+          wantValue = false;
+        } else if c == 0x74 {
+          if lit4(b, i, n, 't', 'r', 'u', 'e') < 0 {
+            return Result.Err(errJErr(13, i));
+          }
+          v = Json.Bool(true);
+          i += 4;
+          wantValue = false;
+        } else if c == 0x66 {
+          if lit5(b, i, n, 'f', 'a', 'l', 's', 'e') < 0 {
+            return Result.Err(errJErr(13, i));
+          }
+          v = Json.Bool(false);
+          i += 5;
+          wantValue = false;
+        } else if c == 0x6E {
+          if lit4(b, i, n, 'n', 'u', 'l', 'l') < 0 {
+            return Result.Err(errJErr(13, i));
+          }
+          v = Json.Null;
+          i += 4;
+          wantValue = false;
+        } else if c == 0x2D || text.isAsciiDigit(c as byte as char) {
+          let t = scanNum(b, i, n);
+          if t.err != 0 {
+            return Result.Err(errJErr(t.err, t.errPos));
+          }
+          v = numValue(b, t, i);
+          i = t.i;
+          wantValue = false;
+        } else {
+          if c == -1 {
+            return Result.Err(errJErr(1, i));
+          }
+          return Result.Err(errJErr(2, i));
+        }
+      }
+    } else {
+      // v is complete: attach it to the innermost open container, closing
+      // containers (and bubbling their value up) until a comma continues
+      // one or the document ends.
+      let mut attaching = true;
+      while attaching {
+        if fObj.len() == 0 {
+          return Result.Ok(Parsed { val: v, pos: i });
+        }
+        i = skipWs(b, i, n);
+        let c = peekAt(b, i, n);
+        let isObj = fObj.pop();
+        let vTop = fVTop.pop();
+        let mTop = fMTop.pop();
+        if isObj == 1 {
+          let key = fKey.pop();
+          mArena.push(Member { key: key, val: v });
+          if c == 0x2C {
+            let kh = scanKeyColon(b, i + 1, n);
+            if kh.err != 0 {
+              return Result.Err(errJErr(kh.err, kh.errPos));
+            }
+            fObj.push(1);
+            fVTop.push(vTop);
+            fMTop.push(mTop);
+            fKey.push(materializeStr(b, kh.a, kh.bEnd, kh.decLen, n));
+            i = kh.pos;
+            attaching = false;
+            wantValue = true;
+          } else {
+            if c == 0x7D {
+              v = Json.Obj(closeMembers(mArena, mTop));
+              i += 1;
+            } else {
+              if c == -1 {
+                return Result.Err(errJErr(18, i));
+              }
+              return Result.Err(errJErr(19, i));
+            }
+          }
+        } else {
+          vArena.push(v);
+          if c == 0x2C {
+            fObj.push(0);
+            fVTop.push(vTop);
+            fMTop.push(mTop);
+            i = skipWs(b, i + 1, n);
+            attaching = false;
+            wantValue = true;
+          } else {
+            if c == 0x5D {
+              v = Json.Arr(closeValues(vArena, vTop));
+              i += 1;
+            } else {
+              if c == -1 {
+                return Result.Err(errJErr(20, i));
+              }
+              return Result.Err(errJErr(21, i));
+            }
+          }
+        }
+      }
+    }
+  }
+  Result.Err(JErr { msg: "unreachable", pos: pos })
+}
+
+// -------------------------------------------------------------- numbers --
+
+// Grammar: -? ( 0 | [1-9][0-9]* ) ( . [0-9]+ )? ( [eE] [+-]? [0-9]+ )?
+// Integers that fit i64 stay exact; everything else becomes the nearest
+// f64 through the exact decimal conversion. The scanner walks the digit
+// run ONCE, accumulating as it goes (no digit array, no string round
+// trip): the negated i64 mantissa the int path needs, and — for the float
+// path — the significant-digit count and trailing-zero count that give
+// the stripped digit string's value and scale arithmetically.
+
+// One scanned number: the cursor, the shape, and the accumulation.
+value struct NumTok {
+  i: i32,
+  err: i32,
+  errPos: i32,
+  isFloat: i32,
+  neg: i32,
+  mantOvf: i32,
+  mantN: i64,
+  sigCount: i32,
+  trailZeros: i32,
+  fracCount: i32,
+  expVal: i32,
+}
+
+fn numErr(i: i32, code: i32, errPos: i32) -> NumTok {
+  NumTok {
+    i: i,
+    err: code,
+    errPos: errPos,
+    isFloat: 0,
+    neg: 0,
+    mantOvf: 0,
+    mantN: 0,
+    sigCount: 0,
+    trailZeros: 0,
+    fracCount: 0,
+    expVal: 0,
+  }
+}
+
+// The negated digit accumulator and its fit flag, as one value struct so
+// mantStep can answer both words. The guard constants are parseIntExact's
+// own: the accumulator negated so i64.MIN fits; the step past it flags.
+value struct MantAcc {
+  n: i64,
+  ovf: i32,
+}
+
+fn mantStep(acc: MantAcc, d: i32) -> MantAcc {
+  if acc.ovf != 0 {
+    return acc;
+  }
+  if acc.n < -922337203685477580i64 {
+    return MantAcc { n: acc.n, ovf: 1 };
+  }
+  if acc.n == -922337203685477580i64 && d > 8 {
+    return MantAcc { n: acc.n, ovf: 1 };
+  }
+  MantAcc { n: acc.n * 10 - d, ovf: 0 }
+}
+
+fn scanNum(b: Bytes, pos: i32, n: i32) -> NumTok {
+  let mut i = pos;
+  let neg = peekAt(b, i, n) == 0x2D;
+  let negI = if neg {
+    1
+  } else {
+    0
+  };
+  if neg {
+    i += 1;
+  }
+  let c0 = peekAt(b, i, n);
+  if !text.isAsciiDigit(c0 as byte as char) {
+    return numErr(i, 14, i);
+  }
+  // The digit accumulator: negated so i64.MIN fits; mantOvf marks the
+  // step the guards reject. sigCount counts digits since the first
+  // nonzero; trailZeros counts the run's trailing zeros — together they
+  // give the stripped digit string's value and scale without
+  // materializing it. Zeros BEFORE the first nonzero are the number's own
+  // leading-zero grammar ("0.00…"), not scale.
+  let mut acc = MantAcc { n: 0, ovf: 0 };
+  let mut sigCount = 0;
+  let mut trailZeros = 0;
+  let mut seenNonZero = false;
+  if c0 == 0x30 {
+    let n1 = peekAt(b, i + 1, n);
+    if text.isAsciiDigit(n1 as byte as char) {
+      return numErr(i + 1, 15, i + 1);
+    }
+    i += 1;
+  } else {
+    while i < n && text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+      let d = b.getUnchecked(i) - 0x30;
+      seenNonZero = true;
+      if d == 0 {
+        trailZeros += 1;
+      } else {
+        trailZeros = 0;
+      }
+      sigCount += 1;
+      acc = mantStep(acc, d);
+      i += 1;
+    }
+  }
+  let mut isFloat = 0;
+  let mut fracCount = 0;
+  if peekAt(b, i, n) == 0x2E {
+    isFloat = 1;
+    i += 1;
+    if i >= n || !text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+      return numErr(i, 16, i);
+    }
+    while i < n && text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+      let d = b.getUnchecked(i) - 0x30;
+      if d != 0 {
+        seenNonZero = true;
+      }
+      if seenNonZero {
+        if d == 0 {
+          trailZeros += 1;
+        } else {
+          trailZeros = 0;
+        }
+        sigCount += 1;
+        acc = mantStep(acc, d);
+      }
+      fracCount += 1;
+      i += 1;
+    }
+  }
+  let ec = peekAt(b, i, n);
+  let mut expVal = 0;
+  if ec == 0x65 || ec == 0x45 {
+    isFloat = 1;
+    i += 1;
+    let sc = peekAt(b, i, n);
+    let mut eneg = false;
+    if sc == 0x2B {
+      i += 1;
+    } else {
+      if sc == 0x2D {
+        eneg = true;
+        i += 1;
+      }
+    }
+    if i >= n || !text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+      return numErr(i, 17, i);
+    }
+    let mut e: i64 = 0;
+    while i < n && text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+      e = e * 10 + (b.getUnchecked(i) - 0x30);
+      if e > 1000000 {
+        e = 1000000; // saturate: beyond every exponent this format keeps
+      }
+      i += 1;
+    }
+    expVal = if eneg {
+      -e as i32
+    } else {
+      e as i32
+    };
+  }
+  NumTok {
+    i: i,
+    err: 0,
+    errPos: 0,
+    isFloat: isFloat,
+    neg: negI,
+    mantOvf: acc.ovf,
+    mantN: acc.n,
+    sigCount: sigCount,
+    trailZeros: trailZeros,
+    fracCount: fracCount,
+    expVal: expVal,
+  }
+}
+
+// The Json for one scanned number: the int law when the spelling is an
+// integer and the digits fit i64 (a negated "-0" riding as float negative
+// zero, the serialization fixed point), the fast correctly-rounded float
+// when the stripped digit run fits Clinger's bound, the exact slow
+// conversion otherwise.
+fn numValue(b: Bytes, t: NumTok, start: i32) -> Json {
+  if t.isFloat == 0 && t.mantOvf == 0 {
+    if t.neg == 1 {
+      if t.mantN == 0 {
+        return Json.Float(-0.0);
+      }
+      return Json.Int(t.mantN);
+    }
+    if t.mantN < -9223372036854775807i64 {
+      // The negated accumulator can only be i64.MIN itself here;
+      // -(-2^63) does not fit a positive i64 (the literal 2^63 is out
+      // of range), so the exact float path takes it.
+      return floatFromTok(b, t, start);
+    }
+    return Json.Int(-t.mantN);
+  }
+  floatFromTok(b, t, start)
+}
+
+// The float value of one scanned number. Fast path: the stripped digit run
+// as an i64 mantissa (trailing zeros folded into the exponent, exactly the
+// strip exactDecimalToDouble draws) against one exact power of ten —
+// mantissa below 2^53 and |exp| <= 22 is a single correctly-rounded
+// multiply or divide (Clinger's bound). Anything else — a mantissa the
+// i64 guards rejected, more than 18 significant digits, an exponent
+// beyond the bound — re-walks the span into the digit array the exact
+// converter consumes.
+fn floatFromTok(b: Bytes, t: NumTok, start: i32) -> Json {
+  if t.sigCount == 0 {
+    // Every digit zero ("0.0", "0e3"): ±zero, the sign riding.
+    let zero = 0.0;
+    return Json.Float(if t.neg == 1 {
+      -zero
+    } else {
+      zero
+    });
+  }
+  let nSig = t.sigCount - t.trailZeros;
+  if t.mantOvf == 0 && nSig <= 18 {
+    let exp2 = t.expVal - t.fracCount + t.trailZeros;
+    if exp2 >= -22 && exp2 <= 22 {
+      let m = -(t.mantN / pow10i(t.trailZeros));
+      if m > 0 && m < 9007199254740992i64 {
+        let mf = m as f64;
+        let x = if exp2 >= 0 {
+          mf * pow10(exp2)
+        } else {
+          mf / pow10(-exp2)
+        };
+        return Json.Float(if t.neg == 1 {
+          -x
+        } else {
+          x
+        });
+      }
+    }
+  }
+  slowFloat(b, t, start)
+}
+
+// Every number whose fast path missed goes through here: collect the
+// significant digits from the span and hand them to the exact decimal
+// converter — the same walk numberFloat drew, feeding the same function
+// the serializer's shortest-decimal search shares.
+fn slowFloat(b: Bytes, t: NumTok, start: i32) -> Json {
+  let end = t.i;
+  let mut d: Array[byte] = Array.new();
+  let mut j = start;
+  if t.neg == 1 {
+    j += 1;
+  }
+  let mut inFrac = false;
+  while j < end {
+    let c = b.getUnchecked(j);
+    if c == 0x2E {
+      inFrac = true;
+    } else {
+      if c == 0x65 || c == 0x45 {
+        j = end;
+      } else {
+        d.push((c - 0x30) as byte);
+      }
+    }
+    j += 1;
+  }
+  let e10 = t.expVal - t.fracCount;
+  Json.Float(exactDecimalToDouble(d, e10, t.neg == 1))
+}
+
+// Convert D * 10^e10 (D a digit string, sign `neg`) to the nearest f64,
+// exactly. Fast path: mantissa below 2^53 and |e10| <= 22 is a single
+// correctly-rounded multiply/divide against an exact power of ten
+// (Clinger's bound). Slow path: bignum.
+fn exactDecimalToDouble(d: Array[byte], e10: i32, neg: bool) -> f64 {
+  // Strip leading zeros.
+  let mut s = 0;
+  while s < d.len() && d[s] == 0 {
+    s += 1;
+  }
+  if s == d.len() {
+    let zero = 0.0;
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  // Strip trailing zeros, folding them into the exponent.
+  let mut e = d.len();
+  let mut exp = e10;
+  while e > s && d[e - 1] == 0 {
+    e -= 1;
+    exp += 1;
+  }
+  // Cap at 800 significant digits: more than doubles can distinguish.
+  if e - s > 800 {
+    e = s + 800;
+  }
+  let mut dd: Array[byte] = Array.new();
+  let mut idx = s;
+  while idx < e {
+    dd.push(d[idx]);
+    idx += 1;
+  }
+
+  // Fast path.
+  if exp >= -22 && exp <= 22 {
+    let m = digitsToI64(dd);
+    if m > 0 {
+      let mf = m as f64;
+      let x = if exp >= 0 {
+        mf * pow10(exp)
+      } else {
+        mf / pow10(-exp)
+      };
+      return if neg {
+        -x
+      } else {
+        x
+      };
+    }
+  }
+
+  exactSlow(dd, exp, neg)
+}
+
+// The digit string as an i64; 0 when it would overflow, so the caller
+// falls back to the exact path. 18 digits never wrap i64, and the 2^53
+// bound keeps the f64 cast exact (no double rounding in the fast path).
+fn digitsToI64(dd: Array[byte]) -> i64 {
+  if dd.len() > 18 {
+    return 0;
+  }
+  let mut n: i64 = 0;
+  for i in 0..dd.len() {
+    n = n * 10 + dd[i];
+  }
+  if n >= 9007199254740992i64 {
+    return 0;
+  }
+  n
+}
+
+// Exact power of ten for 0 <= k <= 22 (all exactly representable).
+fn pow10(k: i32) -> f64 {
+  let mut x = 1.0;
+  let mut i = 0;
+  while i < k {
+    x = x * 10.0;
+    i += 1;
+  }
+  x
+}
+
+fn makeInf(neg: bool) -> f64 {
+  let x = 1e308 * 10.0;
+  if neg {
+    -x
+  } else {
+    x
+  }
+}
+
+// Bignum slow path. Value = D * 10^exp, |exp| in (22, ~1200].
+fn exactSlow(dd: Array[byte], exp: i32, neg: bool) -> f64 {
+  let n = bigFromDigits(dd);
+  if exp >= 0 {
+    if exp >= 310 {
+      return makeInf(neg); // D >= 1, so value >= 10^310 > 2^1024
+    }
+    let prod = bigMul(n, bigPow5(exp));
+    let bl = bigBitLen(prod);
+    let exp2 = bl + exp - 1;
+    if exp2 >= 1024 {
+      return makeInf(neg);
+    }
+    // M = round_even(prod / 2^(bl - 53)); the 10^exp factor cancels.
+    let m = roundRatio(prod, bigOne(), bl - 53);
+    let mut mm = bigToI64(m);
+    let mut expF = exp2;
+    if mm == 9007199254740992i64 {
+      mm = 4503599627370496i64;
+      expF += 1;
+      if expF >= 1024 {
+        return makeInf(neg);
+      }
+    }
+    return assemble(mm, expF, neg);
+  }
+  let k = -exp;
+  if k > 1200 {
+    let zero = 0.0; // value < 10^800 / 10^1200 < 2^-1075: rounds to zero
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  let bl5 = k * 23219 / 10000 + 1; // upper bound on bitlen(5^k)
+  let guess = bigBitLen(n) - bl5 - k - 1;
+  if guess + 1 <= -1076 {
+    let zero = 0.0;
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  if guess >= 1024 {
+    return makeInf(neg);
+  }
+  let den = bigPow5(k);
+  // Exact binary exponent: value in [2^e2, 2^(e2+1)).
+  let mut e2 = guess;
+  let shift = k + guess + 1;
+  if shift >= 0 {
+    if bigCompare(n, bigShiftLeft(den, shift)) >= 0 {
+      e2 = guess + 1;
+    }
+  } else {
+    if bigCompare(bigShiftLeft(n, -shift), den) >= 0 {
+      e2 = guess + 1;
+    }
+  }
+  let mut prec = 53;
+  if e2 < -1022 {
+    prec = e2 + 1075; // subnormal target precision
+  }
+  if prec <= 0 {
+    // Below the smallest subnormal: 0 or exactly the min subnormal.
+    let mut q = bigToI64(roundRatio(n, den, k - 1074));
+    let mut x = q as f64;
+    let mut steps = 1074;
+    while steps > 0 {
+      x = x / 2.0;
+      steps -= 1;
+    }
+    return if neg {
+      -x
+    } else {
+      x
+    };
+  }
+  // M = round_even(value / 2^(e2 + 1 - prec)) = round_even(n / (den * 2^t)).
+  let t = k + e2 + 1 - prec;
+  let m = roundRatio(n, den, t);
+  if prec == 53 {
+    let mut mm = bigToI64(m);
+    let mut expF = e2;
+    if mm == 9007199254740992i64 {
+      mm = 4503599627370496i64;
+      expF += 1;
+      if expF >= 1024 {
+        return makeInf(neg);
+      }
+    }
+    assemble(mm, expF, neg)
+  } else {
+    // Subnormal: value = m * 2^-1074 on the grid; m < 2^52. Scaling by
+    // two is exact because every intermediate is a grid multiple.
+    let mut x = bigToI64(m) as f64;
+    let mut steps = 1074;
+    while steps > 0 {
+      x = x / 2.0;
+      steps -= 1;
+    }
+    if neg {
+      -x
+    } else {
+      x
+    }
+  }
+}
+
+// Build the f64 for +/-m * 2^(exp2-52) with m in [2^52, 2^53]. Scaling by
+// two is exact: every intermediate has at most 53 significant bits and
+// stays on the representable grid.
+fn assemble(m: i64, exp2: i32, neg: bool) -> f64 {
+  let mut x = m as f64;
+  let mut n = exp2 - 52;
+  while n > 0 {
+    x = x * 2.0;
+    n -= 1;
+  }
+  while n < 0 {
+    x = x / 2.0;
+    n += 1;
+  }
+  if neg {
+    -x
+  } else {
+    x
+  }
+}
+
+// -------------------------------------------------------------- bignum --
+// Little-endian limbs of 30 bits in an Array[i64]; an empty array is zero.
+// 30-bit limbs keep every intermediate product inside i64.
+
+fn limbBits() -> i32 {
+  30
+}
+
+fn limbMask() -> i64 {
+  0x3FFFFFFFi64
+}
+
+fn bigOne() -> Array[i64] {
+  let mut a: Array[i64] = Array.new();
+  a.push(1);
+  a
+}
+
+fn bigTrim(mut a: Array[i64]) {
+  let mut n = a.len();
+  while n > 0 && a[n - 1] == 0 {
+    n -= 1;
+  }
+  while a.len() > n {
+    a.pop();
+  }
+}
+
+fn bigIsZero(a: Array[i64]) -> bool {
+  a.len() == 0
+}
+
+fn bigIsOdd(a: Array[i64]) -> bool {
+  a.len() > 0 && a[0] % 2 == 1
+}
+
+// Multiply by a small scalar (<= 10^9) and add a small value.
+fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) -> Array[i64] {
+  let mut out: Array[i64] = Array.new();
+  let mut carry = add;
+  for i in 0..a.len() {
+    let acc = a[i] * mul + carry;
+    out.push(acc & limbMask());
+    carry = acc >> limbBits();
+  }
+  while carry > 0 {
+    out.push(carry & limbMask());
+    carry = carry >> limbBits();
+  }
+  bigTrim(out);
+  out
+}
+
+fn bigFromDigits(dd: Array[byte]) -> Array[i64] {
+  let mut n: Array[i64] = Array.new();
+  let mut i = 0;
+  while i < dd.len() {
+    // Up to 9 digits per step: 10^9 < 2^30.
+    let mut v: i64 = 0;
+    let mut cnt = 0;
+    while i < dd.len() && cnt < 9 {
+      v = v * 10 + dd[i];
+      i += 1;
+      cnt += 1;
+    }
+    n = bigMulSmallAdd(n, pow10i(cnt), v);
+  }
+  n
+}
+
+fn pow10i(cnt: i32) -> i64 {
+  let mut x: i64 = 1;
+  let mut i = 0;
+  while i < cnt {
+    x = x * 10;
+    i += 1;
+  }
+  x
+}
+
+fn bigFromI64(v: i64) -> Array[i64] {
+  let mut out: Array[i64] = Array.new();
+  let mut x = v;
+  while x > 0 {
+    out.push(x & limbMask());
+    x = x >> limbBits();
+  }
+  out
+}
+
+// Reverse of bigFromI64; safe when the value fits two limbs.
+fn bigToI64(a: Array[i64]) -> i64 {
+  if a.len() == 0 {
+    return 0;
+  }
+  if a.len() == 1 {
+    return a[0];
+  }
+  a[0] | a[1] << limbBits()
+}
+
+fn bigCompare(a: Array[i64], b: Array[i64]) -> i32 {
+  let mut i = a.len();
+  while i > b.len() {
+    if a[i - 1] != 0 {
+      return 1;
+    }
+    i -= 1;
+  }
+  let mut j = b.len();
+  while j > a.len() {
+    if b[j - 1] != 0 {
+      return -1;
+    }
+    j -= 1;
+  }
+  let mut k = a.len();
+  while k > 0 {
+    let x = a[k - 1];
+    let y = b[k - 1];
+    if x > y {
+      return 1;
+    }
+    if x < y {
+      return -1;
+    }
+    k -= 1;
+  }
+  0
+}
+
+// Schoolbook multiply.
+fn bigMul(a: Array[i64], b: Array[i64]) -> Array[i64] {
+  if bigIsZero(a) || bigIsZero(b) {
+    return [];
+  }
+  let mut out: Array[i64] = Array.new();
+  let total = a.len() + b.len();
+  let mut k = 0;
+  while k < total {
+    out.push(0);
+    k += 1;
+  }
+  for i in 0..a.len() {
+    let av = a[i];
+    if av != 0 {
+      let mut carry: i64 = 0;
+      for j in 0..b.len() {
+        let acc = out[i + j] + av * b[j] + carry;
+        out[i + j] = acc & limbMask();
+        carry = acc >> limbBits();
+      }
+      let mut slot = i + b.len();
+      while carry > 0 {
+        let acc = out[slot] + carry;
+        out[slot] = acc & limbMask();
+        carry = acc >> limbBits();
+        slot += 1;
+      }
+    }
+  }
+  bigTrim(out);
+  out
+}
+
+// 5^k by binary exponentiation.
+fn bigPow5(k: i32) -> Array[i64] {
+  let mut result = bigOne();
+  let mut base = bigFromI64(5);
+  let mut e = k;
+  while e > 0 {
+    if e % 2 == 1 {
+      result = bigMul(result, base);
+    }
+    e = e / 2;
+    if e > 0 {
+      base = bigMul(base, base);
+    }
+  }
+  result
+}
+
+fn bigBitLen(a: Array[i64]) -> i32 {
+  let n = a.len();
+  if n == 0 {
+    return 0;
+  }
+  let top = a[n - 1];
+  let mut bits = 0;
+  let mut v = top;
+  while v > 0 {
+    bits += 1;
+    v = v >> 1;
+  }
+  (n - 1) * limbBits() + bits
+}
+
+// Shift left by n >= 0 bits.
+fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
+  if bigIsZero(a) {
+    return [];
+  }
+  if n == 0 {
+    return a;
+  }
+  let limbs = n / limbBits();
+  let bits = n % limbBits();
+  let mut out: Array[i64] = Array.new();
+  let alen = a.len();
+  let mut i = 0;
+  while i < alen + limbs + 1 {
+    let loIdx = i - limbs;
+    let mut lo: i64 = 0;
+    let mut hi: i64 = 0;
+    if loIdx >= 0 && loIdx < alen {
+      lo = a[loIdx];
+    }
+    if bits > 0 && loIdx >= 1 && loIdx - 1 < alen {
+      hi = a[loIdx - 1];
+    }
+    let combined = if bits > 0 {
+      lo << bits | hi >> limbBits() - bits
+    } else {
+      lo
+    };
+    out.push(combined & limbMask());
+    i += 1;
+  }
+  bigTrim(out);
+  out
+}
+
+fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
+  let mut out: Array[i64] = Array.new();
+  let mut carry: i64 = 0;
+  let mut i = 0;
+  let n = if a.len() > b.len() {
+    a.len()
+  } else {
+    b.len()
+  };
+  while i < n {
+    let av: i64 = if i < a.len() {
+      a[i]
+    } else {
+      0
+    };
+    let bv: i64 = if i < b.len() {
+      b[i]
+    } else {
+      0
+    };
+    let acc = av + bv + carry;
+    out.push(acc & limbMask());
+    carry = acc >> limbBits();
+    i += 1;
+  }
+  while carry > 0 {
+    out.push(carry & limbMask());
+    carry = carry >> limbBits();
+  }
+  bigTrim(out);
+  out
+}
+
+// a - b; requires a >= b.
+fn bigSub(a: Array[i64], b: Array[i64]) -> Array[i64] {
+  let mut out: Array[i64] = Array.new();
+  let mut borrow: i64 = 0;
+  for i in 0..a.len() {
+    let bv: i64 = if i < b.len() {
+      b[i]
+    } else {
+      0
+    };
+    let acc = a[i] - bv - borrow;
+    if acc < 0 {
+      out.push(acc + (1 << limbBits()));
+      borrow = 1;
+    } else {
+      out.push(acc);
+      borrow = 0;
+    }
+  }
+  bigTrim(out);
+  out
+}
+
+struct DivMod {
+  q: Array[i64],
+  r: Array[i64],
+}
+
+// floor(a / b) as a bignum quotient plus the remainder. Binary long
+// division over a's bits.
+fn bigDivmod(a: Array[i64], b: Array[i64]) -> DivMod {
+  let mut q: Array[i64] = Array.new();
+  let mut r: Array[i64] = Array.new(); // zero
+  let bits = bigBitLen(a);
+  let mut k = bits - 1;
+  while k >= 0 {
+    let limb = k / limbBits();
+    let bit = a[limb] >> k % limbBits() & 1;
+    r = bigShiftLeft(r, 1);
+    if bit == 1 {
+      if r.len() == 0 {
+        r.push(1);
+      } else {
+        r[0] |= 1;
+      }
+    }
+    if bigCompare(r, b) >= 0 {
+      r = bigSub(r, b);
+      q = bigAdd(bigShiftLeft(q, 1), bigOne());
+    } else {
+      q = bigShiftLeft(q, 1);
+    }
+    k -= 1;
+  }
+  DivMod { q, r }
+}
+
+// round_even(a / (b * 2^t)) as a bignum. Callers position t so the result
+// fits their use: a two-limb i64 in the parser, any width in the writer.
+fn roundRatio(a: Array[i64], b: Array[i64], t: i32) -> Array[i64] {
+  let mut num = a;
+  let mut den = b;
+  if t < 0 {
+    num = bigShiftLeft(a, -t);
+  } else {
+    if t > 0 {
+      den = bigShiftLeft(b, t);
+    }
+  }
+  let dm = bigDivmod(num, den);
+  // Fraction = dm.r / den; 2*r against den is the rounding bit.
+  let twice = bigAdd(dm.r, dm.r);
+  let c = bigCompare(twice, den);
+  if c > 0 {
+    return bigAdd(dm.q, bigOne());
+  }
+  if c == 0 && bigIsOdd(dm.q) {
+    // Exact tie: round to even.
+    return bigAdd(dm.q, bigOne());
+  }
+  dm.q
+}
+
+// Decimal digits of a non-negative bignum, most significant first.
+fn bigToDecimal(a: Array[i64]) -> Array[byte] {
+  let mut digits: Array[byte] = Array.new(); // least significant first
+  let mut cur = a;
+  while !bigIsZero(cur) {
+    let dm = bigDivmodSmall(cur, 1000000000);
+    let mut r = dm.r;
+    let mut k = 0;
+    while k < 9 {
+      digits.push((r % 10) as byte);
+      r = r / 10;
+      k += 1;
+    }
+    cur = dm.q;
+  }
+  if digits.len() == 0 {
+    digits.push(0);
+    return digits;
+  }
+  // Drop the highest limb's padding zeros, then reverse.
+  let mut n = digits.len();
+  while n > 1 && digits[n - 1] == 0 {
+    n -= 1;
+  }
+  let mut out: Array[byte] = Array.new();
+  let mut i = n;
+  while i > 0 {
+    out.push(digits[i - 1]);
+    i -= 1;
+  }
+  out
+}
+
+struct DivModSmall {
+  q: Array[i64],
+  r: i64,
+}
+
+// Divide by a small scalar (<= 10^9), limb by limb from the top.
+fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
+  let mut q: Array[i64] = Array.new();
+  let mut rem: i64 = 0;
+  let mut i = a.len();
+  while i > 0 {
+    // rem < 10^9, limb < 2^30: the accumulator fits i64.
+    let acc = rem << limbBits() | a[i - 1];
+    q.push(acc / d);
+    rem = acc % d;
+    i -= 1;
+  }
+  // q limbs were pushed most significant first; reverse in place.
+  let mut lo = 0;
+  let mut hi = q.len() - 1;
+  while lo < hi {
+    let tmp = q[lo];
+    q[lo] = q[hi];
+    q[hi] = tmp;
+    lo += 1;
+    hi -= 1;
+  }
+  bigTrim(q);
+  DivModSmall { q: q, r: rem }
+}
+
+// ----------------------------------------------------------- serializer --
+
+/// The serialization: minimal number spelling, and members in the
+/// object's own array order — which for a PARSED document is key-sorted
+/// order (the insertion law), so `serialize(parse(text))` reparses to an
+/// equal value and serialize∘parse is a fixed point. A hand-built
+/// `Json.Obj` literal rides its array's own order; `obj` below builds
+/// the sorted spelling. `serializeText` is the bytes as a `string`.
+pub fn serialize(v: Json) -> Bytes {
+  let mut out = Bytes.new();
+  writeJson(v, out);
+  out
+}
+
+/// `serialize`'s bytes as a rho string — the display spelling the tree's
+/// drivers kept hand-rolling (serialize, the builtin UTF-8 decode of bytes
+/// to string, then an `if let` around a failure that cannot happen for a
+/// parsed document). The decode law is `asText`'s own, one None answer and
+/// one why: the serializer's output is valid UTF-8 for every value the
+/// parser can produce (its string escapes decode to well-formed
+/// sequences), so the empty-string arm is the guard around hand-built
+/// trees whose Str payloads are not valid UTF-8 — not a live parse path.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> i32 {
+///   // One call from value to display text; the member order is the
+///   // parsed tree's key-sorted law, `2.0` riding as `2` (the minimal
+///   // number spelling).
+///   let doc = json.parse("{\"n\":2.0,\"tag\":\"attic\"}".intoBytes());
+///   if let Result.Ok(v) = doc {
+///     println(json.serializeText(v));
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `{"n":2,"tag":"attic"}` — canonical bytes, as text in one call.
+pub fn serializeText(v: Json) -> string {
+  string.fromBytes(serialize(v)).unwrapOr("")
+}
+
+fn pushChar(mut out: Bytes, c: char) {
+  out.push(c as i32);
+}
+
+// One open container being written: the value and how many children have
+// been emitted so far.
+struct WFrame {
+  v: Json,
+  idx: i32,
+}
+
+// Write v in compact canonical form. Like the parser, this walks an
+// explicit stack of containers, so document depth cannot overflow the
+// wasm call stack.
+fn writeJson(v: Json, out: Bytes) {
+  let mut stack: Array[WFrame] = Array.new();
+  stack.push(WFrame { v: v, idx: 0 });
+  let mut child: Json = Json.Null;
+  while stack.len() > 0 {
+    let mut f = stack.pop();
+    match f.v {
+      Json.Arr(items) => {
+        if f.idx == 0 {
+          pushChar(out, '[');
+        }
+        if f.idx == items.len() {
+          pushChar(out, ']');
+        } else {
+          if f.idx > 0 {
+            pushChar(out, ',');
+          }
+          child = items[f.idx];
+          f.idx += 1;
+          stack.push(f);
+          writeTask(child, out, stack);
+        }
+      },
+      Json.Obj(members) => {
+        if f.idx == 0 {
+          pushChar(out, '{');
+        }
+        if f.idx == members.len() {
+          pushChar(out, '}');
+        } else {
+          if f.idx > 0 {
+            pushChar(out, ',');
+          }
+          let m = members[f.idx];
+          writeString(m.key, out);
+          pushChar(out, ':');
+          child = m.val;
+          f.idx += 1;
+          stack.push(f);
+          writeTask(child, out, stack);
+        }
+      },
+      _ => {
+        writeScalar(f.v, out);
+      },
+    }
+  }
+}
+
+// Emit one child: containers go back on the stack, scalars write now.
+fn writeTask(v: Json, out: Bytes, mut stack: Array[WFrame]) {
+  match v {
+    Json.Arr(_) => {
+      stack.push(WFrame { v: v, idx: 0 });
+    },
+    Json.Obj(_) => {
+      stack.push(WFrame { v: v, idx: 0 });
+    },
+    _ => {
+      writeScalar(v, out);
+    },
+  }
+}
+
+fn writeScalar(v: Json, out: Bytes) {
+  match v {
+    Json.Null => {
+      pushChar(out, 'n');
+      pushChar(out, 'u');
+      pushChar(out, 'l');
+      pushChar(out, 'l');
+    },
+    Json.Bool(x) => {
+      if x {
+        pushChar(out, 't');
+        pushChar(out, 'r');
+        pushChar(out, 'u');
+        pushChar(out, 'e');
+      } else {
+        pushChar(out, 'f');
+        pushChar(out, 'a');
+        pushChar(out, 'l');
+        pushChar(out, 's');
+        pushChar(out, 'e');
+      }
+    },
+    Json.Int(n) => {
+      writeInt(n, out);
+    },
+    Json.Float(x) => {
+      writeFloat(x, out);
+    },
+    Json.Str(s) => {
+      writeString(s, out);
+    },
+    _ => {},
+  }
+}
+
+fn writeInt(n: i64, out: Bytes) {
+  if n == 0 {
+    pushChar(out, '0');
+    return;
+  }
+  let neg = n < 0;
+  if neg {
+    pushChar(out, '-');
+  }
+  // Magnitude via negated arithmetic, safe for i64.MIN.
+  let mut m = if neg {
+    n
+  } else {
+    -n
+  };
+  let mut rev: Array[byte] = Array.new();
+  while m != 0 {
+    rev.push((-(m % 10)) as byte);
+    m = m / 10;
+  }
+  let mut i = rev.len();
+  while i > 0 {
+    pushChar(out, (rev[i - 1] + 0x30) as byte as char);
+    i -= 1;
+  }
+}
+
+fn writeFloat(x: f64, out: Bytes) {
+  let neg = x < 0.0;
+  let ax = if neg {
+    -x
+  } else {
+    x
+  };
+  if ax != 0.0 && ax / 2.0 == ax {
+    // Infinity (NaN cannot reach the serializer: parsing never makes one).
+    if neg {
+      pushChar(out, '-');
+    }
+    pushChar(out, '1');
+    pushChar(out, 'e');
+    pushChar(out, '9');
+    pushChar(out, '9');
+    pushChar(out, '9');
+    return;
+  }
+  if ax == 0.0 {
+    if 1.0 / x < 0.0 {
+      pushChar(out, '-');
+    }
+    pushChar(out, '0');
+    return;
+  }
+  // Exact binary decomposition without bit casts: scale into [2^52, 2^53).
+  let mut y = ax;
+  let mut e2: i32 = 0;
+  while y >= 9007199254740992.0 {
+    y = y / 2.0;
+    e2 += 1;
+  }
+  while y < 4503599627370496.0 {
+    y = y * 2.0;
+    e2 -= 1;
+  }
+  let m = y as i64; // exact: y is an integer below 2^53
+  // Shortest decimal (no exponent notation) that parses back to ax.
+  let mut p = 0;
+  let mut d: Array[byte] = Array.new();
+  let mut e10: i32 = 0;
+  let mut found = false;
+  while !found && p <= 400 {
+    // candidate = round_even(ax * 10^p) = round_even(m * 5^p * 2^(e2 + p))
+    let scaled = bigMul(bigFromI64(m), bigPow5(p));
+    let nBig = roundRatio(scaled, bigOne(), -(e2 + p));
+    let cand = stripDecimal(nBig, p);
+    let check = exactDecimalToDouble(cand.digits, cand.e10, false);
+    if check == ax {
+      d = cand.digits;
+      e10 = cand.e10;
+      found = true;
+    } else {
+      p += 1;
+    }
+  }
+  if !found {
+    // Unreachable: some p <= 400 always round-trips; keep total coverage.
+    d = bigToDecimal(bigFromI64(m));
+    e10 = e2;
+  }
+  if neg {
+    pushChar(out, '-');
+  }
+  writeDecimal(d, e10, out);
+}
+
+struct DecimalForm {
+  digits: Array[byte],
+  e10: i32,
+}
+
+// Value = digits * 10^e10 with no trailing-zero padding: N * 10^-p with
+// factors of ten folded away.
+fn stripDecimal(nBig: Array[i64], p: i32) -> DecimalForm {
+  if bigIsZero(nBig) {
+    let mut z: Array[byte] = Array.new();
+    z.push(0);
+    return DecimalForm { digits: z, e10: 0 };
+  }
+  let mut cur = nBig;
+  let mut exp = p;
+  let mut dm = bigDivmodSmall(cur, 10);
+  while dm.r == 0 && !bigIsZero(dm.q) {
+    cur = dm.q;
+    exp -= 1;
+    dm = bigDivmodSmall(cur, 10);
+  }
+  DecimalForm { digits: bigToDecimal(cur), e10: -exp }
+}
+
+// Emit digits (most significant first) with exponent e10, no exponent
+// notation: e10 >= 0 appends zeros; e10 < 0 places the point inside or
+// prefixes "0.0...". digits has no leading zero.
+fn writeDecimal(d: Array[byte], e10: i32, out: Bytes) {
+  if e10 >= 0 {
+    pushDigitRun(d, out);
+    let mut z = 0;
+    while z < e10 {
+      pushChar(out, '0');
+      z += 1;
+    }
+    return;
+  }
+  let intCount = d.len() + e10;
+  if intCount > 0 {
+    // Point inside the digits: 1.5, 12.345, ...
+    for i in 0..d.len() {
+      pushChar(out, (d[i] + 0x30) as byte as char);
+      if i + 1 == intCount {
+        pushChar(out, '.');
+      }
+    }
+    return;
+  }
+  // Pure fraction: 0.5, 0.000..., 0.1
+  pushChar(out, '0');
+  pushChar(out, '.');
+  let mut z = 0;
+  while z < -e10 - d.len() {
+    pushChar(out, '0');
+    z += 1;
+  }
+  pushDigitRun(d, out);
+}
+
+fn pushDigitRun(d: Array[byte], out: Bytes) {
+  for i in 0..d.len() {
+    pushChar(out, (d[i] + 0x30) as byte as char);
+  }
+}
+
+fn writeString(s: Bytes, out: Bytes) {
+  pushChar(out, '"');
+  for i in 0..s.len() {
+    let c = s[i];
+    if c == 0x22 {
+      pushChar(out, '\\');
+      pushChar(out, '"');
+    } else {
+      if c == 0x5C {
+        pushChar(out, '\\');
+        pushChar(out, '\\');
+      } else {
+        if c == 0x08 {
+          pushChar(out, '\\');
+          pushChar(out, 'b');
+        } else {
+          if c == 0x0C {
+            pushChar(out, '\\');
+            pushChar(out, 'f');
+          } else {
+            if c == 0x0A {
+              pushChar(out, '\\');
+              pushChar(out, 'n');
+            } else {
+              if c == 0x0D {
+                pushChar(out, '\\');
+                pushChar(out, 'r');
+              } else {
+                if c == 0x09 {
+                  pushChar(out, '\\');
+                  pushChar(out, 't');
+                } else {
+                  if c < 0x20 {
+                    // Other control bytes as \u00xx.
+                    pushChar(out, '\\');
+                    pushChar(out, 'u');
+                    pushChar(out, '0');
+                    pushChar(out, '0');
+                    pushChar(out, hexChar(c >> 4 & 0xF));
+                    pushChar(out, hexChar(c as i32 & 0xF));
+                  } else {
+                    // Bytes >= 0x20 (including UTF-8 multibyte) pass through.
+                    pushChar(out, c as byte as char);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  pushChar(out, '"');
+}
+
+fn hexChar(v: i32) -> char {
+  match v {
+    0 => '0',
+    1 => '1',
+    2 => '2',
+    3 => '3',
+    4 => '4',
+    5 => '5',
+    6 => '6',
+    7 => '7',
+    8 => '8',
+    9 => '9',
+    10 => 'a',
+    11 => 'b',
+    12 => 'c',
+    13 => 'd',
+    14 => 'e',
+    _ => 'f',
+  }
+}
+
+// ------------------------------------------------------------- equality --
+
+// A pair of values left to compare.
+struct EqTask {
+  x: Json,
+  y: Json,
+}
+
+// Structural equality, driven by an explicit worklist so document depth
+// cannot overflow the wasm call stack (the recursive shape it replaces
+// ran out of stack near 600 levels). Int and Float compare numerically
+// (x == n as f64), which the round-trip law needs when an integral float
+// serializes without a decimal point.
+/// Structural equality, driven by an explicit worklist so document depth
+/// cannot overflow the call stack. Int and Float compare numerically,
+/// which the round-trip law needs.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> i32 {
+///   // Equality is structural, and the Int/Float case compares
+///   // numerically: the two spellings of three are one value — what the
+///   // round-trip law needs when an integral float serializes without a
+///   // decimal point.
+///   println(json.equal(json.Json.Int(3), json.Json.Float(3.0)));
+///   0
+/// }
+/// ```
+///
+/// Prints `true` — the two spellings of three are one value.
+pub fn equal(a: Json, b: Json) -> bool {
+  let mut work: Array[EqTask] = Array.new();
+  work.push(EqTask { x: a, y: b });
+  let mut ok = true;
+  while ok && work.len() > 0 {
+    let p = work.pop();
+    match p.x {
+      Json.Null => {
+        match p.y {
+          Json.Null => {},
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json.Bool(x) => {
+        match p.y {
+          Json.Bool(y) => {
+            if x != y {
+              ok = false;
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json.Int(n) => {
+        match p.y {
+          Json.Int(m) => {
+            if n != m {
+              ok = false;
+            }
+          },
+          Json.Float(x) => {
+            if !(x == n as f64) {
+              ok = false;
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json.Float(x) => {
+        match p.y {
+          Json.Float(y) => {
+            if !(x == y) {
+              ok = false;
+            }
+          },
+          Json.Int(n) => {
+            if !(x == n as f64) {
+              ok = false;
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json.Str(sa) => {
+        match p.y {
+          Json.Str(sb) => {
+            if sa != sb {
+              ok = false;
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json.Arr(items) => {
+        match p.y {
+          Json.Arr(other) => {
+            if items.len() != other.len() {
+              ok = false;
+            } else {
+              for i in 0..items.len() {
+                work.push(EqTask { x: items[i], y: other[i] });
+              }
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+      Json.Obj(members) => {
+        match p.y {
+          Json.Obj(other) => {
+            if members.len() != other.len() {
+              ok = false;
+            } else {
+              // Both member lists are sorted by key bytes: positional.
+              for i in 0..members.len() {
+                let m = members[i];
+                let o = other[i];
+                if m.key != o.key {
+                  ok = false;
+                } else {
+                  work.push(EqTask { x: m.val, y: o.val });
+                }
+              }
+            }
+          },
+          _ => {
+            ok = false;
+          },
+        }
+      },
+    }
+  }
+  ok
+}
+
+// A value together with its depth from the root.
+struct DepthTask {
+  v: Json,
+  d: i32,
+}
+
+/// Nesting depth: arrays and objects count; scalars are leaves. Worklist
+/// driven, like the parser and equality, so depth is not stack-bound.
+pub fn depth(v: Json) -> i32 {
+  let mut work: Array[DepthTask] = Array.new();
+  work.push(DepthTask { v: v, d: 1 });
+  let mut best = 1;
+  while work.len() > 0 {
+    let t = work.pop();
+    if t.d > best {
+      best = t.d;
+    }
+    match t.v {
+      Json.Arr(items) => {
+        for i in 0..items.len() {
+          work.push(DepthTask { v: items[i], d: t.d + 1 });
+        }
+      },
+      Json.Obj(members) => {
+        for i in 0..members.len() {
+          work.push(DepthTask { v: members[i].val, d: t.d + 1 });
+        }
+      },
+      _ => {},
+    }
+  }
+  best
+}
+
+// ------------------------------------------------------------ access --
+//
+// Value access without pattern matching at the call site. Every getter is
+// total: a question the value cannot answer gets `None` (or 0 for the
+// count forms), never a trap. Objects are key-sorted, so `memberAt`
+// yields members in key order and `findMember` binary-searches the keys
+// (O(log n) compares); parsing collapsed duplicate keys to one member
+// (last value, first position), so the slot it lands on is the only one.
+
+/// Element count of `Json.Arr`, 0 for every other shape.
+pub fn arrLen(v: Json) -> i32 {
+  match v {
+    Json.Arr(items) => items.len(),
+    _ => 0,
+  }
+}
+
+/// Member count of `Json.Obj`, 0 for every other shape.
+pub fn memberCount(v: Json) -> i32 {
+  match v {
+    Json.Obj(members) => members.len(),
+    _ => 0,
+  }
+}
+
+/// The element of `Json.Arr` at `i`, None when v is not an array or i is
+/// out of range.
+pub fn at(v: Json, i: i32) -> Option[Json] {
+  match v {
+    Json.Arr(items) => {
+      if i >= 0 && i < items.len() {
+        Option.Some(items[i])
+      } else {
+        Option.None
+      }
+    },
+    _ => Option.None,
+  }
+}
+
+/// The member of `Json.Obj` at position `i` (key order), None when v is
+/// not an object or i is out of range.
+pub fn memberAt(v: Json, i: i32) -> Option[Member] {
+  match v {
+    Json.Obj(members) => {
+      if i >= 0 && i < members.len() {
+        Option.Some(members[i])
+      } else {
+        Option.None
+      }
+    },
+    _ => Option.None,
+  }
+}
+
+// The first slot of the key-sorted `members` whose key does not order
+// before `key` — the slot an equal key already occupies, or the slot `key`
+// would insert at (binary search, O(log n) compares).
+fn keySlot(mut members: Array[Member], key: Bytes) -> i32 {
+  let mut lo = 0;
+  let mut hi = members.len();
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2;
+    if members[mid].key < key {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  lo
+}
+
+/// The value stored under `key` in `Json.Obj`, None when v is not an
+/// object or the key is absent. Duplicate keys cannot be observed: parsing
+/// collapsed them to one member. The lookup is a binary search over the
+/// member array's key order — guaranteed for a parsed tree and for
+/// anything `obj` built; a hand-built literal whose members are not in
+/// key order is outside the guarantee (the module header has the split).
+pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
+  match v {
+    Json.Obj(members) => {
+      let idx = keySlot(members, key);
+      if idx < members.len() && members[idx].key == key {
+        return Option.Some(members[idx].val);
+      }
+      Option.None
+    },
+    _ => Option.None,
+  }
+}
+
+/// The value under `key`, spelled as a `string` — findMember's everyday
+/// twin. THE WHY: the tree stores keys as raw UTF-8 `Bytes` while callers
+/// hold literals as `string`, so every lookup site paid the same
+/// `.intoBytes()` tax on a literal the compiler already holds;
+/// `get(doc, "name")` carries that conversion once, here, and the Bytes
+/// spelling stays for callers whose keys arrive as bytes. Same answer,
+/// same None law: v not an object or key absent is None, and duplicate
+/// keys cannot be observed.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> Result[i32, string] {
+///   let doc: json.Json = json.parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
+///     .mapErr(fn(e) => e.msg)?;
+///   if let Option.Some(v) = json.get(doc, "zone") {
+///     if let Option.Some(s) = json.asText(v) {
+///       println(s);
+///     }
+///   }
+///   match json.get(doc, "absent") {
+///     Option.Some(_) => println("some"),
+///     Option.None => println("none"),
+///   }
+///   Result.Ok(0)
+/// }
+/// ```
+///
+/// Prints `attic`, then `none`.
+pub fn get(v: Json, key: string) -> Option[Json] {
+  findMember(v, key.intoBytes())
+}
+
+/// The value under `key`, or `fallback` when the read misses — `get`'s
+/// ...Or twin, the builtin Map's `getOr` law carried over the tree. THE
+/// WHY: the walks kept spelling the same shape per lookup — take the
+/// value or stand in a `Json.Null` whose every shape question answers
+/// None, so the rest of the walk stays total without a match per site
+/// (the doc walks and their pins carried that helper by hand). Present
+/// exactly when `get` answers Some (same lookup, same duplicate-keys
+/// law); the fallback is an ordinary argument — always evaluated, on a
+/// hit discarded — rho has no lazy arguments, and the doc says so.
+/// `getOr(doc, "absent", json.Json.Null)` is the spelling that makes a
+/// path read a value, never a None dance.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> Result[i32, string] {
+///   let doc: json.Json = json.parse("{\"n\":3}".intoBytes())
+///     .mapErr(fn(e) => e.msg)?;
+///   // The fallback read: present and absent keys answer values either
+///   // way, and Null's shape questions answer None — no trap, no match.
+///   println("${json.asInt(json.getOr(doc, "n", json.Json.Null)).unwrapOr(0 - 1)}");
+///   println("${json.asInt(json.getOr(doc, "absent", json.Json.Null)).unwrapOr(0 - 1)}");
+///   println(json.asText(json.getOr(doc, "absent", json.Json.Str("dflt".intoBytes()))).unwrapOr("?"));
+///   Result.Ok(0)
+/// }
+/// ```
+///
+/// Prints `3`, then `-1` (the miss read the fallback Null), then `dflt`
+/// (a miss whose fallback is a usable Str).
+pub fn getOr(v: Json, key: string, fallback: Json) -> Json {
+  findMember(v, key.intoBytes()).unwrapOr(fallback)
+}
+
+/// The element of `Json.Arr` at `i`, or `fallback` when the read misses
+/// — `at`'s ...Or twin, the same law `getOr` states over objects: one
+/// call per positional read, a miss answering the caller's value (the
+/// Null stand-in keeps the walk's shape questions total). Present exactly
+/// when `at` answers Some (v an array and i inside it); the fallback is
+/// an ordinary argument — always evaluated, on a hit discarded.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> Result[i32, string] {
+///   let doc: json.Json = json.parse("[21.5,22]".intoBytes())
+///     .mapErr(fn(e) => e.msg)?;
+///   // The positional read: inside and outside the array answer values
+///   // either way.
+///   println("${json.asInt(json.atOr(doc, 1, json.Json.Null)).unwrapOr(0 - 1)}");
+///   println("${json.asInt(json.atOr(doc, 9, json.Json.Null)).unwrapOr(0 - 1)}");
+///   println("${json.asInt(json.atOr(doc, 0, json.Json.Null)).isNone()}");
+///   Result.Ok(0)
+/// }
+/// ```
+///
+/// Prints `22`, then `-1` (the out-of-range read took the fallback Null),
+/// then `true` (21.5 is a Float, so asInt answers None).
+pub fn atOr(v: Json, i: i32, fallback: Json) -> Json {
+  at(v, i).unwrapOr(fallback)
+}
+
+/// One object member built from a string key — the builder twin of `get`.
+/// THE WHY: a `Member` literal made every construction site spell
+/// `intoBytes()` on the key for the same compiler-held literal;
+/// `member("time", Json.Int(t))` carries the conversion once. The value
+/// stays the caller's `Json` — a text value is still spelled
+/// `Json.Str(s.intoBytes())`, because the variant holds raw bytes by
+/// the serialization law.
+pub fn member(key: string, val: Json) -> Member {
+  Member { key: key.intoBytes(), val }
+}
+
+/// The `Json.Obj` spelling that carries the member-order law: the
+/// members sorted by key bytes into a NEW array (the input is never
+/// touched), duplicates keeping their array order — `obj` never merges,
+/// the last-value-wins law is the parser's own. An object built through
+/// `obj` holds every law the parsed tree holds: the ordered getters
+/// (`findMember`'s binary search, `memberAt`), the positional `equal`,
+/// and the canonical serialization. The bare `Json.Obj(members)`
+/// literal stays legal and rides the array's own order (the module
+/// header has the split); building in key order by hand is the
+/// literal's contract, `obj` is the spelling that does not need one.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> i32 {
+///   // The members go in z, a, m; the object comes out key-sorted, so
+///   // the serialization is the parsed tree's canonical form and the
+///   // lookup finds what the array order would hide.
+///   let v = json.obj([
+///     json.member("zeta", json.Json.Int(1)),
+///     json.member("alpha", json.Json.Int(2)),
+///     json.member("mid", json.Json.Int(3)),
+///   ]);
+///   println(json.serializeText(v));
+///   if let Option.Some(x) = json.get(v, "alpha") {
+///     println(json.asInt(x).unwrapOr(0 - 1));
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `{"alpha":2,"mid":3,"zeta":1}`, then `2` — built out of order,
+/// carried sorted.
+pub fn obj(members: Array[Member]) -> Json {
+  Json.Obj(sortMembers(members))
+}
+
+// The stable insertion sort for obj: a NEW array, equal keys keeping their
+// array order (obj never merges — the fn's doc has the law). Hand-built
+// member lists are small, so the O(n^2) walk is the honest cost, and the
+// unit stays free of a std/sort dependency — the parser's own keySlot
+// binary search is the same story.
+fn sortMembers(members: Array[Member]) -> Array[Member] {
+  let mut out: Array[Member] = Array.new();
+  let n = members.len();
+  let mut i = 0;
+  while i < n {
+    let m = members[i];
+    let mut slot = out.len();
+    out.push(m);
+    while slot > 0 {
+      let before = out[slot - 1];
+      if before.key > m.key {
+        out[slot] = before;
+        out[slot - 1] = m;
+        slot -= 1;
+      } else {
+        slot = 0;
+      }
+    }
+    i += 1;
+  }
+  out
+}
+
+/// Is v the Null variant? (String interpolation cannot embed an enum,
+/// so the driver tests ask this instead of printing the value.)
+pub fn isNull(v: Json) -> bool {
+  match v {
+    Json.Null => true,
+    _ => false,
+  }
+}
+
+/// The payload of `Json.Bool`, None for every other variant.
+pub fn asBool(v: Json) -> Option[bool] {
+  match v {
+    Json.Bool(x) => Option.Some(x),
+    _ => Option.None,
+  }
+}
+
+/// The payload of `Json.Int`, None for every other variant.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> Result[i32, string] {
+///   let doc: json.Json = json.parse("[22, 21.5]".intoBytes())
+///     .mapErr(fn(e) => e.msg)?;
+///   let mut exact = false;
+///   let mut nearest = false;
+///   if let Option.Some(v) = json.at(doc, 0) {
+///     exact = json.asInt(v).isSome();
+///   }
+///   if let Option.Some(v) = json.at(doc, 1) {
+///     nearest = json.asInt(v).isSome();
+///   }
+///   // 22 carries no '.' or 'e' and fits an i64: an exact Int, asInt
+///   // answers Some. 21.5 is the nearest f64; asInt answers None.
+///   println("exact: ${exact}, nearest: ${nearest}");
+///   Result.Ok(0)
+/// }
+/// ```
+///
+/// Prints `exact: true, nearest: false`.
+pub fn asInt(v: Json) -> Option[i64] {
+  match v {
+    Json.Int(n) => Option.Some(n),
+    _ => Option.None,
+  }
+}
+
+/// The payload of `Json.Float`, None for every other variant.
+pub fn asFloat(v: Json) -> Option[f64] {
+  match v {
+    Json.Float(x) => Option.Some(x),
+    _ => Option.None,
+  }
+}
+
+/// The bytes of `Json.Str`, None for every other variant.
+pub fn asStr(v: Json) -> Option[Bytes] {
+  match v {
+    Json.Str(s) => Option.Some(s),
+    _ => Option.None,
+  }
+}
+
+/// The TEXT of `Json.Str` as a rho string — asStr and the builtin UTF-8
+/// decode of bytes to string answered in one call. THE WHY: the tree
+/// stores strings as raw bytes (the serialization law), so carrying a
+/// value back into string-shaped code cost two Option unwraps at every
+/// site; asText folds them. The None law stays honest and single: not a
+/// Str, or bytes that are not valid UTF-8, both answer None. (The parser
+/// only ever stores well-formed UTF-8, so the second arm is the guard
+/// around hand-built trees, not a live parse path.)
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> Result[i32, string] {
+///   let doc: json.Json = json.parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
+///     .mapErr(fn(e) => e.msg)?;
+///   // The string member reads back in one call. An Int member and a
+///   // missing key both answer None through the same andThen chain
+///   // (not a Str / absent) — the one None law, two ways.
+///   if let Option.Some(v) = json.get(doc, "zone") {
+///     println(json.asText(v).unwrapOr("?"));
+///   }
+///   let n = json.get(doc, "n").andThen(json.asText);
+///   let absent = json.get(doc, "nope").andThen(json.asText);
+///   println("${n.isNone()} ${absent.isNone()}");
+///   Result.Ok(0)
+/// }
+/// ```
+///
+/// Prints `attic`, then `true true` — the one None law, two ways.
+pub fn asText(v: Json) -> Option[string] {
+  match asStr(v) {
+    Option.Some(b) => match string.fromBytes(b) {
+      Option.Some(s) => Option.Some(s),
+      Option.None => Option.None,
+    },
+    Option.None => Option.None,
+  }
+}
