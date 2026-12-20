@@ -32,6 +32,55 @@ describe("parser limits and edges", () => {
     assert.equal(hits[0]!.code, "E0100");
   });
 
+  it("700 nested block statements report the depth overflow once (edge: deeply nested)", () => {
+    const source = `fn main() -> i32 { ${"{".repeat(700)} return 1; ${"}".repeat(700)} }`;
+    const result = check(source);
+    const hits = result.diagnostics.filter((d) => d.message === DEPTH_MESSAGE);
+    assert.equal(hits.length, 1, `exactly one depth diagnostic: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
+    assert.equal(hits[0]!.code, "E0100");
+  });
+
+  it("700-deep Array[Array[i32]] type nesting reports the depth overflow once (edge: deeply nested)", () => {
+    // The type-expression entry is guarded like the expression entries: the
+    // element type nests by direct recursion (`Array[Array[i32]]`), and the
+    // overflow lands as the one depth diagnostic on an otherwise clean parse.
+    const source = `fn main() -> i32 { let x: ${"Array[".repeat(700)}i32${"]".repeat(700)} = Array.new(); return 0; }`;
+    const result = check(source);
+    const hits = result.diagnostics.filter((d) => d.message === DEPTH_MESSAGE);
+    assert.equal(hits.length, 1, `exactly one depth diagnostic: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
+    assert.equal(hits[0]!.code, "E0100");
+  });
+
+  it("700-deep nested tuple patterns report the depth overflow once (edge: deeply nested)", () => {
+    // The match arm's pattern rides the guarded pattern entry: each nesting
+    // level is one guarded recursion step, so the overflow reports once and
+    // the recovery consumes its way out — never a crash.
+    let pat = "a";
+    for (let i = 0; i < 700; i++) pat = `(${pat}, _)`;
+    const source = `fn main() -> i32 { match t { ${pat} => 1, _ => 0 } }`;
+    const result = check(source);
+    const hits = result.diagnostics.filter((d) => d.message === DEPTH_MESSAGE);
+    assert.equal(hits.length, 1, `exactly one depth diagnostic: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
+    assert.equal(hits[0]!.code, "E0100");
+  });
+
+  it("700-deep destructuring lets report the depth overflow once, and far deeper never crashes", () => {
+    // The `let (a, (b, (c, _)))` destructuring spelling recursed without the
+    // depth guard: the parse walked until the JS stack ran out and died with
+    // a bare RangeError — no diagnostics, just the crash. The guard turns
+    // every depth into the once-per-parse report; the pin runs at 700 (just
+    // past the limit) and far past the old crash depth.
+    for (const depth of [700, 50000, 200000]) {
+      let pat = "a";
+      for (let i = 0; i < depth; i++) pat = `(${pat}, _)`;
+      const source = `fn main() -> i32 { let ${pat} = t; return 0; }`;
+      const result = check(source);
+      const hits = result.diagnostics.filter((d) => d.message === DEPTH_MESSAGE);
+      assert.equal(hits.length, 1, `exactly one depth diagnostic at depth ${depth}: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
+      assert.equal(hits[0]!.code, "E0100");
+    }
+  });
+
   it("more than 100 diagnostics end with the truncation note (negative)", () => {
     // One invalid character per line; '@' lexes as the at-binding's token
     // now, so the flood comes from '#'.

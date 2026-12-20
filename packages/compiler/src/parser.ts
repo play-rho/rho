@@ -2034,6 +2034,22 @@ class Parser {
    * `x` and not a pattern.
    */
   private parseDestructureNames(): DestructurePattern {
+    // Destructuring nests by direct recursion (`(a, (b, (c, _)))`), so the
+    // entry is guarded like every other recursion entry: an unguarded walk
+    // here crashed the parser with a bare RangeError once the nesting passed
+    // the JS stack — no diagnostics, just the crash — the exact failure this
+    // guard family exists to turn into the once-per-parse depth report.
+    if (!this.enterNesting(this.peek().span)) {
+      return { kind: "DestructurePattern", elems: [], span: this.peek().span };
+    }
+    try {
+      return this.parseDestructureNamesInner();
+    } finally {
+      this.leaveNesting();
+    }
+  }
+
+  private parseDestructureNamesInner(): DestructurePattern {
     const start = this.expect("LParen", "'('")!.span;
     const elems: DestructureElem[] = [];
     while (!this.at("RParen") && !this.atEof()) {
