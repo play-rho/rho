@@ -151,4 +151,69 @@ import "a.rho";
     const again = formatResult(out.text);
     assert.equal(again.text, out.text, "format is idempotent");
   });
+
+  it("stacked attributes on struct, enum and impl items print one per line, idempotently", () => {
+    // The breadth the attribute grammar allows: `#[cfg]` stacked with
+    // `#[requires]` on the three item kinds, scrambled onto one line with
+    // the item — the canonical form is one attribute per line above what it
+    // marks, and the run never grows or shrinks.
+    const src =
+      "#[cfg(simd)] #[requires(simd)] struct Wide { n: i32 }\n\n#[cfg(not(threads))] #[requires(simd)] enum Shade { Pale, Deep(i32) }\n";
+    const out = formatResult(src);
+    assert.equal(out.unplacedComments, 0);
+    assert.equal(out.diagnostics.length, 0);
+    assert.equal(
+      out.text,
+      "#[cfg(simd)]\n#[requires(simd)]\nstruct Wide {\n  n: i32,\n}\n\n#[cfg(not(threads))]\n#[requires(simd)]\nenum Shade {\n  Pale,\n  Deep(i32),\n}\n",
+    );
+    const again = formatResult(out.text);
+    assert.equal(again.text, out.text, "format is idempotent");
+  });
+
+  it("a method's stacked attributes print above it inside the impl block", () => {
+    // Regression: the impl printer skipped the method's own attributes, so
+    // `rho fmt` silently rewrote the gated program — a dropped `#[cfg]`
+    // compiles the method out of the simd build, a dropped `#[requires]`
+    // loosens the contract, and no comment was reported lost. The printer
+    // now spells them like a top-level item's: one per line at the method's
+    // own indent, below any lead comments.
+    const src = "impl Wide {\n  #[cfg(simd)] #[requires(simd)] pub fn n(self: Wide) -> i32 { self.n }\n}\n";
+    const out = formatResult(src);
+    assert.equal(out.unplacedComments, 0);
+    assert.equal(out.diagnostics.length, 0);
+    assert.equal(
+      out.text,
+      "impl Wide {\n  #[cfg(simd)]\n  #[requires(simd)]\n  pub fn n(self: Wide) -> i32 {\n    self.n\n  }\n}\n",
+    );
+    const again = formatResult(out.text);
+    assert.equal(again.text, out.text, "format is idempotent");
+    // The canonical form is already in place: the formatter leaves it alone.
+    const canonical = "impl W {\n  #[cfg(simd)]\n  #[requires(simd)]\n  fn n(self: W) -> i32 {\n    self.n\n  }\n}\n";
+    const kept = formatResult(canonical);
+    assert.equal(kept.text, canonical, "already-canonical source must not move");
+    assert.equal(kept.changed, false);
+  });
+
+  it("a comment above a method's attribute run stays attached; an unplaceable comment refuses untouched", () => {
+    // The comment describes the attribute run: it stays directly above the
+    // run, the formatter losing nothing (unplaced 0). A comment BETWEEN two
+    // attributes has no line of the canonical layout to print on — the
+    // untouched-source law answers: the file comes back exactly as written,
+    // comment included, with unplacedComments naming the one it could not
+    // place.
+    const src = "impl W {\n  // gated behind simd\n  #[cfg(simd)]\n  #[requires(simd)]\n  fn n(self: W) -> i32 { self.n }\n}\n";
+    const out = formatResult(src);
+    assert.equal(out.unplacedComments, 0);
+    assert.equal(
+      out.text,
+      "impl W {\n  // gated behind simd\n  #[cfg(simd)]\n  #[requires(simd)]\n  fn n(self: W) -> i32 {\n    self.n\n  }\n}\n",
+    );
+    const again = formatResult(out.text);
+    assert.equal(again.text, out.text, "format is idempotent");
+    const between = "#[cfg(simd)]\n// the simd-only contract\n#[requires(simd)]\nfn f() -> i32 { 1 }\n";
+    const refused = formatResult(between);
+    assert.equal(refused.changed, false, "the formatter refuses the run it cannot place");
+    assert.equal(refused.unplacedComments, 1);
+    assert.equal(refused.text, between, "the source comes back exactly as written, comment included");
+  });
 });

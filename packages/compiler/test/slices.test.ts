@@ -1624,4 +1624,265 @@ describe("slices: returns through the phase-2 parameter law", () => {
     );
     assert.ok(!calls[0]!.args.some((a) => a === 0), "the owner binding's own local must not ride the call");
   });
+
+  /** Every `call` to `func`, plus every instr defining a temp, through nesting. */
+  function callsWithDefs(
+    ir: IrModule,
+    func: string,
+  ): { calls: Extract<IrInstr, { k: "call" }>[]; defs: IrInstr[] } {
+    const calls: Extract<IrInstr, { k: "call" }>[] = [];
+    const defs: IrInstr[] = [];
+    const walk = (instrs: IrInstr[]): void => {
+      for (const instr of instrs) {
+        if (instr.k === "call" && instr.func === func) calls.push(instr);
+        if ("dst" in instr && instr.dst !== undefined) defs.push(instr);
+        if (instr.k === "if") {
+          walk(instr.then);
+          walk(instr.else);
+        } else if (instr.k === "while") {
+          walk(instr.condInstrs);
+          walk(instr.body);
+        } else if (instr.k === "blockScope") {
+          walk(instr.body);
+        }
+      }
+    };
+    for (const f of ir.funcs) walk(f.body);
+    return { calls, defs };
+  }
+
+  /** A compact shape summary of one call, for failure messages (BigInt-safe). */
+  function callShape(call: Extract<IrInstr, { k: "call" }>): string {
+    return JSON.stringify({
+      func: call.func,
+      args: call.args,
+      resultBorrowsArg: call.resultBorrowsArg,
+      borrowRecv: call.borrowRecv,
+    });
+  }
+
+  /** A compact shape summary of the defining instrs (BigInt-safe: const values are dropped). */
+  function defsShape(defs: IrInstr[]): string {
+    return JSON.stringify(
+      defs.map((d) => ({
+        k: d.k,
+        dst: "dst" in d && d.dst !== undefined ? d.dst : undefined,
+        src: d.k === "dup" || d.k === "loadLocal" ? d.src : undefined,
+        borrow: d.k === "loadLocal" ? d.borrow : undefined,
+      })),
+    );
+  }
+
+  it("a mut-self method returns a view over its array parameter: the receiver answers the write", async () => {
+    // The dedicated mut-self lowering path (the borrowed receiver ABI plus
+    // the borrow marks on the ordinary parameters): the view roots at the
+    // ARRAY parameter, so the parameter law reads it exactly like a free
+    // function's, while the receiver rides the call as a borrow and never a
+    // move. The write through `mut self` must land on the caller's own
+    // object — the returned window's length reads the mutated `w`, which a
+    // receiver copy could never produce.
+    const { ret, liveObjects } = await run(`
+      struct Row { w: i32 }
+      impl Row {
+        fn win(mut self, xs: Array[i32], i: i32) -> Slice[i32] {
+          self.w = self.w + 1;
+          return xs[i..i + self.w];
+        }
+      }
+      fn main() -> i32 {
+        let mut r = Row { w: 1 };
+        let a = [1, 2, 3, 4];
+        let v = r.win(a, 1);
+        return v.len() * 100 + v[0] * 10 + v[1];
+      }
+    `);
+    // self.w went 1 -> 2 through the borrowed receiver, so the window is
+    // a[1..3]: len 2, elements 2 and 3. A by-value receiver would answer
+    // len 1 (the write lost), a receiver move a compile refusal.
+    assert.equal(ret, 223);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("the mut-self call keeps the receiver on the borrow path and marks the array parameter", () => {
+    // The dedicated lowering's IR shape: the call carries `borrowRecv` (the
+    // receiver is read as a borrowed place — one plain load, zero RC
+    // operations at the site) and its `resultBorrowsArg` names ONLY the
+    // array parameter the returned view roots at — parameter 0 is the
+    // borrowed receiver and is never a move, so it carries no mark. The
+    // argument temps pin the carrier law: the receiver's temp is fed by a
+    // borrow-marked loadLocal (never a dup, never the move rewrite), the
+    // owner parameter's by a dup off the binding, and the receiver binding's
+    // own local never rides the call's argument list. The fat body escapes
+    // the inliner, so the direct call survives to rc-insert with its marks.
+    const src = `
+      struct Row { w: i32 }
+      impl Row {
+        fn win(mut self, xs: Array[i32], i: i32) -> Slice[i32] {
+          self.w = self.w + 1;
+          let base = xs[i..i + self.w];
+          let a = xs.len();
+          let b = self.w * 8 + a;
+          let c = b - a * 2;
+          let d = c + self.w * 3;
+          let e = d - i;
+          let f = e + a - b;
+          let g = f + c - d;
+          let h = g + i * 2;
+          let j = h - f + e;
+          let k = j + g - h;
+          let m = k + j - i;
+          if m > 100000 {
+            return base[0..0];
+          }
+          return base;
+        }
+      }
+      fn main() -> i32 {
+        let mut r = Row { w: 1 };
+        let a = [1, 2, 3, 4];
+        let v = r.win(a, 1);
+        return v.len() + v[0] + v[1];
+      }
+    `;
+    const compiled = compile(src, { path: "t-slice-return-mut.rho" });
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("\n"));
+    assert.equal(compiled.rcVerify?.ok, true, JSON.stringify(compiled.rcVerify?.diagnostics));
+    const { calls, defs } = callsWithDefs(compiled.ir!, "Row__win");
+    assert.equal(calls.length, 1, `one surviving call to Row__win: ${calls.map(callShape).join("; ")}`);
+    assert.equal(calls[0]!.borrowRecv, true, "the mut-self call must carry the borrowed-receiver flag");
+    assert.deepEqual(calls[0]!.resultBorrowsArg, [1], "only the array parameter carries the borrow mark");
+    const recvTemp = calls[0]!.args[0]!;
+    const ownerTemp = calls[0]!.args[1]!;
+    const recvDef = defs.find((d) => "dst" in d && d.dst === recvTemp);
+    assert.ok(recvDef !== undefined, `the receiver temp must be defined in main: ${defsShape(defs)}`);
+    assert.equal(recvDef.k, "loadLocal", `the receiver rides a plain load: ${defsShape([recvDef])}`);
+    assert.equal(
+      (recvDef as Extract<IrInstr, { k: "loadLocal" }>).borrow,
+      true,
+      `the receiver's load is borrow-marked: ${defsShape([recvDef])}`,
+    );
+    assert.ok(
+      !defs.some((d) => d.k === "dup" && d.dst === recvTemp),
+      `the receiver must never be dup'd (it is not an owner argument): ${defsShape(defs)}`,
+    );
+    const ownerDef = defs.find((d) => "dst" in d && d.dst === ownerTemp);
+    assert.ok(ownerDef !== undefined, `the owner parameter's temp must be defined in main: ${defsShape(defs)}`);
+    assert.equal(
+      ownerDef.k,
+      "dup",
+      `the owner parameter's temp is a dup (the binding keeps its own reference): ${defsShape([ownerDef])}`,
+    );
+    assert.ok(
+      !calls[0]!.args.some((a) => a === 0),
+      "the receiver binding's own local must not ride the call",
+    );
+  });
+
+  it("the owning-receiver call marks the receiver argument like any owner argument", () => {
+    // The plain method path's slice-return shape: the view roots at the
+    // receiver parameter (self.data), so `resultBorrowsArg` names parameter
+    // 0 and the call carries no borrowRecv flag — the receiver is an
+    // ordinary owner argument whose temp the RC pass dups (the caller keeps
+    // its own reference across the callee's frame-end drop), never the move
+    // rewrite.
+    const src = `
+      struct Img { w: i32, data: Array[i32] }
+      impl Img {
+        fn win(self, i: i32) -> Slice[i32] {
+          let base = self.data[i..i + self.w];
+          let a = self.data.len();
+          let b = self.w * 8 + a;
+          let c = b - a * 2;
+          let d = c + self.w * 3;
+          let e = d - i;
+          let f = e + a - b;
+          let g = f + c - d;
+          let h = g + i * 2;
+          let j = h - f + e;
+          let k = j + g - h;
+          let m = k + j - i;
+          if m > 100000 {
+            return base[0..0];
+          }
+          return base;
+        }
+      }
+      fn main() -> i32 {
+        let g = Img { w: 2, data: [1, 2, 3, 4, 5, 6] };
+        let v = g.win(1);
+        return v.len() + v[0] + v[1];
+      }
+    `;
+    const compiled = compile(src, { path: "t-slice-return-owning.rho" });
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("\n"));
+    assert.equal(compiled.rcVerify?.ok, true, JSON.stringify(compiled.rcVerify?.diagnostics));
+    const { calls, defs } = callsWithDefs(compiled.ir!, "Img__win");
+    assert.equal(calls.length, 1, `one surviving call to Img__win: ${calls.map(callShape).join("; ")}`);
+    assert.equal(calls[0]!.borrowRecv, undefined, "an owning-receiver call is not a borrowed-receiver call");
+    assert.deepEqual(calls[0]!.resultBorrowsArg, [0], "the receiver parameter carries the borrow mark");
+    const recvTemp = calls[0]!.args[0]!;
+    assert.ok(
+      defs.some((d) => d.k === "dup" && d.dst === recvTemp),
+      `the receiver temp is a dup'd owner argument: ${defsShape(defs)}`,
+    );
+    assert.ok(!calls[0]!.args.some((a) => a === 0), "the receiver binding's own local must not ride the call");
+  });
+
+  it("a generic-instance call with a defaulted argument carries the mark and the fill", async () => {
+    // The generic call path's slice-return shape, with a trailing default
+    // participating: the omitted `from` fills at the call site like a
+    // written argument, and the marks ride regardless — the instance's array
+    // parameter carries `resultBorrowsArg` and its temp is dup'd, at the
+    // omitting call and the explicit one alike.
+    const src = `
+      fn mid[T](xs: Array[T], from: i32 = 1) -> Slice[T] {
+        let base = xs[from..xs.len()];
+        let a = xs.len();
+        let b = a * 2 + from;
+        let c = b - a * 3;
+        let d = c + from * 4;
+        let e = d - a;
+        let f = e + from - b;
+        let g = f + c - d;
+        let h = g + a * 2;
+        let j = h - f + e;
+        let k = j + g - h;
+        let m = k + j - from;
+        if m > 100000 {
+          return base[0..0];
+        }
+        return base;
+      }
+      fn main() -> i32 {
+        let a = [1, 2, 3, 4];
+        let b = [10, 20, 30, 40, 50, 60];
+        let ma = mid(a);
+        let mb = mid(b, 2);
+        return ma.len() * 100 + ma[0] + mb.len() * 10 + mb[0] / 10;
+      }
+    `;
+    // The default fill answers first: ma = a[1..4] (len 3, head 2), the
+    // explicit mb = b[2..6] (len 4, head 30) -> 300 + 2 + 40 + 3.
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 345);
+    assert.equal(liveObjects, 0);
+    const compiled = compile(src, { path: "t-slice-return-generic-default.rho" });
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("\n"));
+    assert.equal(compiled.rcVerify?.ok, true, JSON.stringify(compiled.rcVerify?.diagnostics));
+    const { calls, defs } = callsWithDefs(compiled.ir!, "mid__i32");
+    assert.equal(calls.length, 2, `both call sites survive to rc-insert: ${calls.map(callShape).join("; ")}`);
+    for (const call of calls) {
+      assert.deepEqual(
+        call.resultBorrowsArg,
+        [0],
+        `the instance's array parameter carries the mark: ${callShape(call)}`,
+      );
+      assert.equal(call.args.length, 2, `the omitted default filled at the site: ${callShape(call)}`);
+      assert.ok(
+        defs.some((d) => d.k === "dup" && d.dst === call.args[0]),
+        `the owner argument's temp is a dup: ${callShape(call)} defs ${defsShape(defs)}`,
+      );
+      assert.ok(!call.args.some((a) => a === 0), "the owner binding's own local must not ride the call");
+    }
+  });
 });
