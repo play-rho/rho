@@ -1,0 +1,238 @@
+// Lab kernel: separable box-then-bilinear downscale of a synthetic RGBA
+// buffer, 1024x1024 -> 256x256.
+//
+// The pipeline is the classic two-stage image downscale: a separable box
+// pass (factor 2, (a + b + 1) >> 1 per byte pair, horizontal then vertical)
+// halves the buffer to 512x512, then a bilinear pass takes it to 256x256.
+// The bilinear stage is std/image's `resizeBilinear` shape spelled in plain
+// loops over RGBA (four channels instead of three, std is not imported):
+// the sample mapping src = (dst + 0.5) * srcSize / dstSize - 0.5, clamped at
+// the edges, per-destination-column tables precomputed once, the four
+// weights (1-gx)(1-fy), gx(1-fy), (1-gx)fy, gxfy, and the byte rounding
+// half up ((v + 0.5) as byte, clampByte's law).
+//
+// All box arithmetic is non-negative integers; all bilinear arithmetic is
+// f64 in a fixed statement order, so rho's wasm and a plain JavaScript twin
+// agree bit for bit (the mandel kernel's exactness argument).
+//
+// SELF-CHECK INSIDE THE TIMED UNIT. Before the big run, the same two
+// functions downscale a fixed hand-checkable 4x4 to 1x1, and the result is
+// asserted against the expectation spelled out channel by channel from the
+// input formula (box rounding by hand, then the exact 0.25-weight average
+// the 2x2 -> 1x1 mapping reads). The check costs microseconds and both
+// implementations carry it, so a wrong kernel can never print a checksum
+// here.
+//
+// Checksum: the sum of the final 256x256 RGBA bytes (exact integer).
+//
+// `lab/compute-run.mjs` times the DEFAULT sizes below; `tools/lab.test.mjs`
+// rewrites them to the small set and checks the golden checksum — keep the
+// exact three-line shape of each size function.
+
+fn width() -> i32 {
+  1024
+}
+
+fn height() -> i32 {
+  1024
+}
+
+// Separable box, factor 2: sw x sh -> sw/2 x sh/2, four channels, each byte
+// pair rounded ((a + b + 1) >> 1) — horizontal pass first, then vertical.
+fn boxDown2(mut src: Array[byte], sw: i32, sh: i32) -> Array[byte] {
+  let hw = sw / 2;
+  let mut mid: Array[byte] = Array.new();
+  let mut y = 0;
+  while y < sh {
+    let row = y * sw;
+    let mut x2 = 0;
+    while x2 < hw {
+      let base = (row + x2 * 2) * 4;
+      let mut c = 0;
+      while c < 4 {
+        let v = (src.get(base + c) as i32 + src.get(base + 4 + c) as i32 + 1) >> 1;
+        mid.push(v as byte);
+        c += 1;
+      }
+      x2 += 1;
+    }
+    y += 1;
+  }
+  let hh = sh / 2;
+  let mut out: Array[byte] = Array.new();
+  let mut y2 = 0;
+  while y2 < hh {
+    let rowA = y2 * 2 * hw;
+    let rowB = (y2 * 2 + 1) * hw;
+    let mut x = 0;
+    while x < hw {
+      let baseA = (rowA + x) * 4;
+      let baseB = (rowB + x) * 4;
+      let mut c = 0;
+      while c < 4 {
+        let v = (mid.get(baseA + c) as i32 + mid.get(baseB + c) as i32 + 1) >> 1;
+        out.push(v as byte);
+        c += 1;
+      }
+      x += 1;
+    }
+    y2 += 1;
+  }
+  out
+}
+
+// Bilinear resize of an RGBA buffer to w2 x h2 (both at least 1), the
+// sample mapping and the byte rounding std/image's resizeBilinear uses.
+// Column coordinates are precomputed once; nothing is allocated per pixel.
+fn bilinearResize(mut src: Array[byte], sw: i32, sh: i32, w2: i32, h2: i32) -> Array[byte] {
+  let mut out: Array[byte] = Array.new();
+  let mut xs0: Array[i32] = Array.new(w2);
+  let mut xs1: Array[i32] = Array.new(w2);
+  let mut fx: Array[f64] = Array.new(w2);
+  let lastX = (sw - 1) as f64;
+  let mut x = 0;
+  while x < w2 {
+    let s = (x as f64 + 0.5) * sw as f64 / w2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastX {
+        lastX
+      } else {
+        s
+      }
+    };
+    let x0 = sc as i32;
+    xs0.push(x0);
+    xs1.push(if x0 + 1 > sw - 1 {
+      sw - 1
+    } else {
+      x0 + 1
+    });
+    fx.push(sc - x0 as f64);
+    x += 1;
+  }
+  let lastY = (sh - 1) as f64;
+  let mut y = 0;
+  while y < h2 {
+    let s = (y as f64 + 0.5) * sh as f64 / h2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastY {
+        lastY
+      } else {
+        s
+      }
+    };
+    let y0 = sc as i32;
+    let y1 = if y0 + 1 > sh - 1 {
+      sh - 1
+    } else {
+      y0 + 1
+    };
+    let fy = sc - y0 as f64;
+    let row0 = y0 * sw * 4;
+    let row1 = y1 * sw * 4;
+    let mut x2 = 0;
+    while x2 < w2 {
+      let col0 = xs0.get(x2) * 4;
+      let col1 = xs1.get(x2) * 4;
+      let gx = fx.get(x2);
+      let w00 = (1.0 - gx) * (1.0 - fy);
+      let w01 = gx * (1.0 - fy);
+      let w10 = (1.0 - gx) * fy;
+      let w11 = gx * fy;
+      let p00 = row0 + col0;
+      let p01 = row0 + col1;
+      let p10 = row1 + col0;
+      let p11 = row1 + col1;
+      let mut c = 0;
+      while c < 4 {
+        let v = w00 * src.get(p00 + c) as f64 +
+          w01 * src.get(p01 + c) as f64 +
+          w10 * src.get(p10 + c) as f64 +
+          w11 * src.get(p11 + c) as f64;
+        out.push((v + 0.5) as byte);
+        c += 1;
+      }
+      x2 += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+// The kernel: LCG source, the 4x4 self-check, box, bilinear, checksum.
+fn resize_checksum(width: i32, height: i32) -> i64 {
+  let len = width * height * 4;
+  let mut src: Array[byte] = Array.new();
+  let mut state: i32 = 987654321;
+  let mut i = 0;
+  while i < len {
+    state = state * 1664525 + 1013904223;
+    src.push((state >> 16 & 255) as byte);
+    i += 1;
+  }
+  resize_self_check();
+  let half = boxDown2(src, width, height);
+  let out = bilinearResize(half, width / 2, height / 2, width / 4, height / 4);
+  let mut sum: i64 = 0;
+  let mut i2 = 0;
+  while i2 < out.len() {
+    sum += out.get(i2) as i64;
+    i2 += 1;
+  }
+  sum
+}
+
+// The machinery check: the same two functions take a fixed 4x4 down to 1x1
+// and the result must equal the expectation spelled out from the input
+// formula — box rounding by hand, then the exact quarter-weight average the
+// 2x2 -> 1x1 mapping reads (s = 0.5 on both axes: all four weights 0.25,
+// the sum exact, the byte rounding half up).
+fn resize_self_check() {
+  // pixel (x, y), channel c holds (y * 4 + x) * 8 + c * 40 + 11 (max 251,
+  // no mask needed).
+  let mut src: Array[byte] = Array.new();
+  let mut y = 0;
+  while y < 4 {
+    let mut x = 0;
+    while x < 4 {
+      let mut c = 0;
+      while c < 4 {
+        src.push(((y * 4 + x) * 8 + c * 40 + 11) as byte);
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  let half = boxDown2(src, 4, 4);
+  let out = bilinearResize(half, 2, 2, 1, 1);
+  let mut c = 0;
+  while c < 4 {
+    let a0 = ((c * 40 + 11) + (8 + c * 40 + 11) + 1) >> 1;
+    let a1 = ((16 + c * 40 + 11) + (24 + c * 40 + 11) + 1) >> 1;
+    let a2 = ((32 + c * 40 + 11) + (40 + c * 40 + 11) + 1) >> 1;
+    let a3 = ((48 + c * 40 + 11) + (56 + c * 40 + 11) + 1) >> 1;
+    let b0 = ((64 + c * 40 + 11) + (72 + c * 40 + 11) + 1) >> 1;
+    let b1 = ((80 + c * 40 + 11) + (88 + c * 40 + 11) + 1) >> 1;
+    let b2 = ((96 + c * 40 + 11) + (104 + c * 40 + 11) + 1) >> 1;
+    let b3 = ((112 + c * 40 + 11) + (120 + c * 40 + 11) + 1) >> 1;
+    let expBox00 = (a0 + a2 + 1) >> 1;
+    let expBox01 = (a1 + a3 + 1) >> 1;
+    let expBox10 = (b0 + b2 + 1) >> 1;
+    let expBox11 = (b1 + b3 + 1) >> 1;
+    let sum4 = expBox00 + expBox01 + expBox10 + expBox11;
+    let expected = ((sum4 as f64 * 0.25 + 0.5) as byte) as i32;
+    let got = out.get(c) as i32;
+    assert(got == expected, "resize kernel: the 4x4 -> 1x1 self-check disagrees with the hand computation");
+    c += 1;
+  }
+}
+
+fn main() -> i32 {
+  println("checksum ${resize_checksum(width(), height())}");
+  0
+}

@@ -1,0 +1,159 @@
+{
+  "date": "2026-12-20",
+  "machine": {
+    "node": "v26.15.0",
+    "v8": "14.6.202.34-node.58",
+    "cpu": "Apple M4 Pro",
+    "os": "darwin arm64 25.2.0",
+    "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "load_1m": "8.46",
+    "load_15m": "34.63"
+  },
+  "method": "min-of-9 timed runs (performance.now) after 3 warm-ups per implementation, churn-guarded (see churn_guard); the timed unit is deterministic input generation + the kernel's in-code self-checks + exact checksum (rho prints the checksum line inside the timed main, js returns it to the host). rho modules are compiled by @play-rho/compiler (json through the builtin std dependency route) and run in Node via WebAssembly.instantiate with rho's WASI host shim; startup (compile, instantiate, first call) is recorded separately. wasmtime numbers are CLI process spawns (one warm-up, min of 9) and include process start and engine compile. memory_growth_pages is the linear-memory growth in 64 KiB pages observed over one default rho run.",
+  "load_note": "min-of-9 timed runs per column after 3 warm-ups, then a churn re-check (3 further runs, min within 1.5x of the batch min); recorded per kernel for the rho column and globally per column kind; the machine may carry parallel lanes — medians lie, the min with a re-check does not",
+  "kernels": {
+    "fft": {
+      "description": "iterative radix-2 Cooley-Tukey FFT, f64 re/im",
+      "params": "65536 points, forward transform in place",
+      "small_params": "1024 points, forward transform in place",
+      "checksum_definition": "sum of the raw f64 bit patterns of the outputs (exact integer, 64-bit wrap)",
+      "checksums": {
+        "default": "850971698150341554",
+        "small": "2022379300470857277",
+        "js_default": "850971698150341554",
+        "js_small": "2022379300470857277"
+      },
+      "rho_ms": 2.83,
+      "js_ms": 2.68,
+      "wasmtime_ms": 8.34,
+      "ratio_js": 1.06,
+      "bytes": 10718,
+      "churn_guard": {
+        "min": 2.8310420000000107,
+        "reMin": 2.8377089999999896,
+        "ok": true,
+        "max": 3.2632090000000034
+      },
+      "startup": {
+        "compile_ms": 11.56,
+        "instantiate_ms": 0.36,
+        "first_call_ms": 2.93
+      },
+      "memory_growth_pages": 34
+    },
+    "resize": {
+      "description": "separable box-then-bilinear downscale of an RGBA8 buffer",
+      "params": "1024x1024 -> 256x256 (box by 2, then bilinear)",
+      "small_params": "256x256 -> 64x64 (box by 2, then bilinear)",
+      "checksum_definition": "sum of the final RGBA bytes (exact integer)",
+      "checksums": {
+        "default": "33577664",
+        "small": "2101268",
+        "js_default": "33577664",
+        "js_small": "2101268"
+      },
+      "rho_ms": 12.53,
+      "js_ms": 7.65,
+      "wasmtime_ms": 16.54,
+      "ratio_js": 1.64,
+      "bytes": 8873,
+      "churn_guard": {
+        "min": 12.529957999999965,
+        "reMin": 16.440708000000086,
+        "ok": true,
+        "max": 20.74395800000002
+      },
+      "startup": {
+        "compile_ms": 8.42,
+        "instantiate_ms": 0.36,
+        "first_call_ms": 18.6
+      },
+      "memory_growth_pages": 179
+    },
+    "json": {
+      "description": "JSON parsing through std/json plus a tree walk",
+      "params": "~1 MiB generated document (objects, arrays, strings, numbers, nesting)",
+      "small_params": "~64 KiB generated document (objects, arrays, strings, numbers, nesting)",
+      "checksum_definition": "the walk total: int values, float bit patterns, string and key byte lengths, node count, true-count (exact integer, 64-bit wrap)",
+      "checksums": {
+        "default": "-3649055892341508324",
+        "small": "3323133157674442225",
+        "js_default": "-3649055892341508324",
+        "js_small": "3323133157674442225"
+      },
+      "rho_ms": 66.44,
+      "js_ms": 18.55,
+      "wasmtime_ms": 129.83,
+      "ratio_js": 3.58,
+      "bytes": 54863,
+      "churn_guard": {
+        "min": 66.43712499999992,
+        "reMin": 66.70812500000011,
+        "ok": true,
+        "max": 68.90045799999962
+      },
+      "startup": {
+        "compile_ms": 104.2,
+        "instantiate_ms": 0.26,
+        "first_call_ms": 69.2
+      },
+      "memory_growth_pages": 379
+    }
+  },
+  "churn_guard": {
+    "fft:rho": {
+      "min": 2.8310420000000107,
+      "reMin": 2.8377089999999896,
+      "ok": true,
+      "max": 3.2632090000000034
+    },
+    "fft:js": {
+      "min": 2.675459000000046,
+      "reMin": 2.6477919999999813,
+      "ok": true,
+      "max": 2.988291000000004
+    },
+    "fft:wasmtime": {
+      "min": 8.33729200000002,
+      "reMin": 8.302999999999997,
+      "ok": true,
+      "max": 9.080667000000005
+    },
+    "resize:rho": {
+      "min": 12.529957999999965,
+      "reMin": 16.440708000000086,
+      "ok": true,
+      "max": 20.74395800000002
+    },
+    "resize:js": {
+      "min": 7.6522919999999885,
+      "reMin": 7.43708300000003,
+      "ok": true,
+      "max": 37.80983299999991
+    },
+    "resize:wasmtime": {
+      "min": 16.536292000000003,
+      "reMin": 19.969791999999984,
+      "ok": true,
+      "max": 27.92324999999994
+    },
+    "json:rho": {
+      "min": 66.43712499999992,
+      "reMin": 66.70812500000011,
+      "ok": true,
+      "max": 68.90045799999962
+    },
+    "json:js": {
+      "min": 18.554791000000478,
+      "reMin": 19.2327920000007,
+      "ok": true,
+      "max": 24.801000000000386
+    },
+    "json:wasmtime": {
+      "min": 129.8296250000003,
+      "reMin": 132.1146249999997,
+      "ok": true,
+      "max": 132.93141700000024
+    }
+  }
+}

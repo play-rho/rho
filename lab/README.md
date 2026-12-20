@@ -4,7 +4,10 @@ The kernel suite the roadmap measures itself against (spec/roadmap.md): four
 numeric kernels, each written three times over the same
 algorithm, the same deterministic input generation, and the same exact
 checksum definition. Every later optimization pass measures itself against
-the committed numbers in `results/baseline.json`.
+the committed numbers in `results/baseline.json`. A second lane, the
+compute kernels (todo 20's Measurement row), adds the browser-compute
+shapes — FFT, image resize, JSON parsing — with their own committed record
+in `results/compute-baseline.json`.
 
 ## Layout
 
@@ -15,10 +18,12 @@ the committed numbers in `results/baseline.json`.
 | `kernels/fir-simd.rho` | The fir kernel's four-lane SIMD companion — outside the registry (the lab does not time it); the website's live bench embeds and gates it |
 | `kernels/bench/` | The benchmark-suite trio (fib30, sum-loop, struct-churn) that `bench-run.mjs` compiles, runs and times — outside the registry (the lab times only the four kernels above); the landing page's benchmark table embeds the same three sources |
 | `rust/` | One cargo workspace (std only, zero crates, builds `--offline`) exporting a `*_checksum` function per kernel |
-| `common.mjs` | The kernel registry: DEFAULT and SMALL parameter sets, the rho size rewriting, shared helpers |
-| `run.mjs` | The measurement runner; writes `results/baseline.json` and prints the table |
+| `common.mjs` | The kernel registries (the four-kernel `KERNELS`, the compute lane's `COMPUTE_KERNELS`): DEFAULT and SMALL parameter sets, the rho size rewriting, the builtin-std compile route, shared helpers |
+| `run.mjs` | The four-kernel measurement runner; writes `results/baseline.json` and prints the table |
+| `compute-run.mjs` | The compute-lane runner (rho and JavaScript; wasmtime when on PATH); writes `results/compute-baseline.json` and prints the table |
 | `bench-run.mjs` | The benchmark-suite runner: compiles every `kernels/bench/*.rho` with the built compiler, runs each module in Node and, with `wasmtime` on PATH, there too, checking each result and the leak count |
 | `results/baseline.json` | The committed baseline: date, machine line, method, per-kernel timings, startup, module bytes, goldens |
+| `results/compute-baseline.json` | The compute lane's committed record, same shape minus the Rust column |
 | `rust/prebuilt/lab-kernels.wasm` | The built Rust module, refreshed by `run.mjs`; the regression test rebuilds from source when cargo is available and falls back to this copy when it is not |
 
 The four kernels:
@@ -35,6 +40,94 @@ wrapping; bytes `(state >> 16) & 0xFF`, samples a power-of-two scaling of the
 same word) so all three implementations see identical data. All arithmetic in
 the checksum paths is integer or exact, so any divergence between the three
 implementations is a real semantic difference and fails the test.
+
+## The compute kernels (todo 20's Measurement row)
+
+The three browser-compute shapes the four numeric kernels don't cover. Each
+exists twice over the same algorithm (`kernels/<name>.rho` and `.mjs`; no
+Rust column), is verified by an in-code self-check that runs inside the
+timed unit on both sides, and is recorded in `results/compute-baseline.json`
+by `compute-run.mjs` — same method as `run.mjs` (3 warm-ups, min of 9,
+churn-guarded), same timed unit (input generation + self-checks + kernel +
+checksum), but the record lives beside `baseline.json`, which stays the
+four-kernel artifact the site renders.
+
+| Kernel | Work | Self-check (inside the timed unit) | Checksum (exact everywhere) |
+| --- | --- | --- | --- |
+| `fft` | iterative radix-2 Cooley-Tukey over f64 re/im arrays, 65536 points | the same fft at N=8 against a direct O(n²) DFT of the same input, sum of squared deviations < 1e-18 | sum of the raw f64 bit patterns of the outputs (64-bit wrap) |
+| `resize` | separable box-then-bilinear downscale of a synthetic RGBA8 buffer, 1024×1024 → 256×256 (box by 2, then std/image's `resizeBilinear` shape spelled in plain loops) | a fixed hand-checkable 4×4 through the same two functions to 1×1, held to the channel-by-channel hand computation | sum of the final RGBA bytes |
+| `json` | parse a generated ~1 MiB document through std/json (objects, arrays, strings, int and float spellings, booleans, null, nesting, whitespace), then walk the parsed tree | the walk's tallies against the generator's own (ints, float bit patterns, string/key byte lengths, node count, true-count) | the walk total (64-bit wrap) |
+
+Notes the record's numbers rest on:
+
+- The fft's twiddle table is built without trig — wasm has no
+  transcendentals and a software sin/cos is not bit-identical across hosts —
+  by sqrt half-angle bisection from the exact quarter turn plus the
+  angle-doubling identities (validated against a trig DFT to ~1e-12
+  relative). Every operation is one correctly-rounded IEEE instruction, so
+  rho's wasm and the JavaScript twin agree bit for bit (the mandel kernel's
+  exactness argument).
+- The json kernel's float spellings denote exactly representable dyadic
+  values (k/2^d as `q.fff`, `MMMe-d` or `n.0`); the expected f64 comes from
+  an exact power-of-two multiply, so neither implementation trusts the
+  other's decimal converter — the parse must land on the same
+  correctly-rounded double on both sides. Keys are distinct per object
+  (`m0`..`m5`): std/json collapses a duplicate key to one member, which
+  would make the parsed tree smaller than the generator's tally.
+- The json kernel compiles through the builtin `std` dependency route
+  (`stdCompileOptions` in `common.mjs` — the CLI's own registration), so
+  `import "std/json"` resolves into the toolchain's std directory.
+- JavaScript has no i64 wrap: the fft and json checksums accumulate exact
+  32-bit halves and reassemble a BigInt (rho sums a wrapping i64) — the
+  same modular value. The document buffers grow like rho's `Bytes`; a
+  fixed `Uint8Array` would silently drop the tail past the target size.
+
+Re-running the lane: `pnpm build && node lab/compute-run.mjs` (quiet machine,
+same recipe as below). `--out results/<pass>.json` records without touching
+the committed record. `tools/lab.test.mjs` checks the lane's checksum
+goldens (small sizes) and module size budgets — never a wall time.
+
+## Compute-lane record (2026-12-20, Apple M4 Pro)
+
+Min of 9 after 3 warm-ups, churn-guarded — every column of every kernel
+passed (see `results/compute-baseline.json`'s `churn_guard`). Load caveat:
+this box carried parallel lanes all session; no window reached the recipe's
+quiet bar (1-minute load < 1.5). The record was taken after the other
+lanes' builds and tests had stopped (`ps` clean, load_1m 8.46), the lowest
+window observed; across four guarded sessions the fft and json ratios held
+to a few percent while resize's rho column swung widest (see below), so the
+resize ratio carries the largest error bar of the three. rho ÷ js is rho's
+time divided by the JavaScript twin's; wasmtime is the CLI spawn column
+(process start and engine compile included).
+
+| Kernel | DEFAULT params | rho (V8) | JavaScript | wasmtime | rho ÷ JS | rho bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| fft | 65536 points, forward in place | 2.83 ms | 2.68 ms | 8.34 ms | 1.06 | 10,718 |
+| resize | 1024×1024 → 256×256 | 12.53 ms | 7.65 ms | 16.54 ms | 1.64 | 8,873 |
+| json | ~1 MiB document through std/json | 66.44 ms | 18.55 ms | 129.83 ms | 3.58 | 54,863 |
+
+Startup on V8 (compile / instantiate / first call): fft 11.56 / 0.36 /
+2.93 ms, resize 8.42 / 0.36 / 18.60 ms, json 104.20 / 0.26 / 69.20 ms.
+Memory growth over one default run: fft 34 pages, resize 179, json 379.
+
+Checksums (default / small), identical in rho and JavaScript:
+
+| Kernel | Default | Small |
+| --- | --- | --- |
+| fft | 850971698150341554 | 2022379300470857277 |
+| resize | 33577664 | 2101268 |
+| json | -3649055892341508324 | 3323133157674442225 |
+
+Reading the numbers honestly: resize's rho column moved 12.5–17.7 ms across
+the session's guarded runs (its JavaScript column held 7.5–7.9 ms
+throughout; one other guarded run recorded 2.31 and this record's own batch
+spread is 1.66x), so its rho ÷ JS carries the widest error bar — the
+committed 1.64 is the quietest window's min. fft's 1.04–1.06 and json's
+3.47–3.58 held across every guarded run. The json kernel's rho time is
+std/json's parse (the unit parses a fresh ~1 MiB tree each run) plus the
+walk; the JavaScript twin is a plain recursive-descent parser over the same
+bytes, so the 3.58 is rho's std/json against hand-rolled JS, not against
+the engines' built-in JSON.parse.
 
 Sizes are configurable. Every kernel has DEFAULT parameters (what `run.mjs`
 records) and SMALL parameters (what `tools/lab.test.mjs` runs, with their own
