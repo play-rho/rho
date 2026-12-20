@@ -512,11 +512,14 @@ describe("fixed arrays: toArray", () => {
     assert.equal(ret, 42);
   });
 
-  it("refuses the conversion when the element itself cannot ride an Array slot", () => {
-    expectE0214(
-      "value struct P { x: i32 }\nfn main() -> i32 {\n  let a: [P; 2] = [P { x: 1 }, P { x: 2 }];\n  let h = a.toArray();\n  h.len() as i32 + a[0].x\n}",
-      "collections cannot hold",
-    );
+  it("toArray rides the inline-array law: a value-struct element converts", async () => {
+    // The inline-array landing (todo 22) lets an Array slot hold the group,
+    // so the heap-struct-only refusal is gone and the conversion runs —
+    // fixarr_toArray copies member-wise into the inline layout.
+    const src =
+      "value struct P { x: i32 }\nfn main() -> i32 {\n  let a: [P; 2] = [P { x: 1 }, P { x: 2 }];\n  let h = a.toArray();\n  h.len() as i32 * 10 + h.get(1).x\n}";
+    const { ret } = await run(src);
+    assert.equal(ret, 22);
   });
 });
 
@@ -587,11 +590,15 @@ describe("fixed arrays: the E0214 refusal set", () => {
     );
   });
 
-  it("refuses collection elements and keys, naming the toArray workaround", () => {
-    expectE0214(
+  it("an Array of fixed arrays rides the inline-array law; tables keep the refusal", () => {
+    // The inline-array landing (todo 22): an Array slot holds the group, so
+    // Array[[i32; 2]] is a legal inline layout — the collection refusal
+    // stays on the table sides, which deep-copy keys and refuse group
+    // values (the E0214 law's remaining home).
+    const arrElem = check(
       "fn main() -> i32 { let a: Array[[i32; 2]] = Array.new(); a.len() as i32 }",
-      "collections cannot hold '[i32; 2]'",
     );
+    assert.equal(arrElem.ok, true, JSON.stringify(arrElem.diagnostics));
     // A fixed array KEYS a table now - it is an anonymous value struct whose
     // members are the key walk's members (structural-keys.test.ts runs it).
     const mapKey = check(
@@ -602,9 +609,6 @@ describe("fixed arrays: the E0214 refusal set", () => {
       "fn main() -> i32 { let mut s: Set[[i32; 2]] = Set.new(); s.len() as i32 }",
     );
     assert.equal(setElem.ok, true, JSON.stringify(setElem.diagnostics));
-    // The ELEMENT side keeps the E0214 law: an Array slot cannot hold the
-    // inline group, and without a '[T; N]' expectation a literal infers the
-    // heap Array, so the type position is the only route in - refused above.
   });
 
   it("carries fixed-array payloads in enums, boxed slots included", () => {

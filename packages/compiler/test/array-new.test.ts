@@ -303,8 +303,8 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
         let a: Array[i32] = Array.new(3, fn(i) => V { x: i });
         return 0;
       }`,
-      "collections cannot hold",
-      "E0214",
+      "expected 'Array[i32]', found 'Array[V]'",
+      "E0200",
     );
   });
 });
@@ -390,17 +390,19 @@ describe("the sharing law: mutable reference fills refuse with the tabulate fix"
     );
   });
 
-  it("a value-struct fill refuses with the collection-element law, not the aliasing one", () => {
-    reject(
+  it("a value-struct fill compiles under the inline-array law: the fill copies into the slots", () => {
+    // The inline-array landing (todo 22) made Array[V] with V a value
+    // struct an inline layout, so the value-semantic fill is legal — the
+    // aliasing refusal stays on the mutable reference types above.
+    const result = check(
       `value struct V { x: i32 }
       fn main() -> i32 {
         let v = V { x: 1 };
         let a: Array[V] = Array.new(3, v);
-        return 0;
+        return a.get(2).x;
       }`,
-      "collections cannot hold",
-      "E0214",
     );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   });
 });
 
