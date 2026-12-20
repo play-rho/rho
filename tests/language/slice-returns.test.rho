@@ -1,0 +1,162 @@
+// title: language — slice returns: a view leaves a function only over a parameter
+//
+// In-code pins for the phase-2 slice-return law, in the std/test form whose
+// exit status is the verdict: `fn row(xs: Array[i32], w, i) -> Slice[i32]`
+// returns a view over an ARRAY parameter and the caller consumes it (len,
+// index reads, for..in, re-slices through a slice-taking window function);
+// an inherent method returns a field-path view rooted at the receiver
+// parameter (`self.data[i*w..]`); a function over a `Slice[T]` parameter
+// returns a re-slice of it; a generic function instantiates per call site
+// with the same law; the caller-scope law binds the returned view at the
+// call site and reads the owner's observing surface afterwards; the one
+// root view per binding law holds across a call-rooted view (a second call
+// over the same array refuses at compile time, so the probe's second window
+// composes through re-slices instead). The shapes the law refuses — a view
+// over a local, a temporary owner argument, a second call over the same
+// binding, a mutation under a live call-rooted view — are compile-time
+// refusals pinned in the compiler's own suite. The live-object law rides
+// the harness: every array here dies before main returns and the run is
+// leak-free, which is what the harness checks beside the exit status.
+
+import "std/test";
+
+fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {
+  return xs[i * w..i * w + w];
+}
+
+fn window(s: Slice[i32], a: i32, b: i32) -> Slice[i32] {
+  return s[a..b];
+}
+
+fn half(s: Slice[i32]) -> Slice[i32] {
+  return s[0..s.len() / 2];
+}
+
+fn mid[T](xs: Array[T]) -> Slice[T] {
+  let n = xs.len();
+  return xs[n / 2..n];
+}
+
+fn sum(v: Slice[i32]) -> i32 {
+  let mut acc = 0;
+  for x in v {
+    acc += x;
+  }
+  acc
+}
+
+struct Grid {
+  w: i32,
+  h: i32,
+  data: Array[i32],
+}
+
+impl Grid {
+  fn row(self, i: i32) -> Slice[i32] {
+    return self.data[i * self.w..i * self.w + self.w];
+  }
+}
+
+fn filled(n: i32) -> Array[i32] {
+  let mut xs: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < n {
+    xs.push(k * k);
+    k += 1;
+  }
+  return xs;
+}
+
+fn ramp(n: i32) -> Array[i32] {
+  let mut xs: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < n {
+    xs.push(k + 10);
+    k += 1;
+  }
+  return xs;
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  // The fn row law: the view over the ARRAY parameter survives the return,
+  // and the caller reads it (len, element reads, sum over for..in).
+  // xs = [10..21], row 1 of width 4 = [14, 15, 16, 17].
+  let xs = ramp(12);
+  let r1 = row(xs, 4, 1);
+  let s = test.eqI32(s, "the returned view's len is the callee's window", 4, r1.len());
+  let s = test.eqI32(
+    s,
+    "the returned view reads the owner's live storage",
+    1567,
+    r1[0] * 100 + r1[1] * 10 + r1[3],
+  );
+  let s = test.eqI32(s, "the returned view iterates like any view", 62, sum(r1));
+
+  // The caller-scope law: the view binds at the call site, re-slices
+  // compose through slice-taking functions (slice values are three scalar
+  // words, freely copied), and the owner's observing reads stay legal.
+  let half1 = half(r1);
+  let s = test.eqI32(
+    s,
+    "a re-slice through a slice-taking function keeps the window",
+    2,
+    half1.len(),
+  );
+  let s = test.eqI32(s, "the composed window reads the same region", 29, half1[0] + half1[1]);
+  let s = test.eqI32(
+    s,
+    "the owner's len still observes after the view left the callee",
+    12,
+    xs.len(),
+  );
+
+  // The method law: the field-path view roots at the receiver parameter,
+  // and the caller's binding holds it against the owner object.
+  // data = [0, 1, 4, 9, 16, 25, 36, 49], row 1 of width 4 = [16, 25, 36, 49].
+  let grid = Grid { w: 4, h: 2, data: filled(8) };
+  let gr = grid.row(1);
+  let s = test.eqI32(s, "the method's returned view roots at the receiver's field", 4, gr.len());
+  let s = test.eqI32(
+    s,
+    "the field-path view reads the receiver's live storage",
+    126,
+    gr[0] + gr[1] + gr[2] + gr[3],
+  );
+
+  // The generic law: one body, per-call-site instances, the same view law
+  // (its own array — the one-root-view law gives each array one root view,
+  // and `row` already took xs's; the owner is a BINDING, because a
+  // temporary owner argument refuses at compile time). buf's upper half
+  // from [0, 1, 4, 9, 16, 25, 36, 49, 64, 81, 100, 121] is [36, 49, ...].
+  let buf = filled(12);
+  let m = mid(buf);
+  let s = test.eqI32(s, "the generic fn returns the upper half", 6, m.len());
+  let s = test.eqI32(s, "the generic fn's view reads the right window", 85, m[0] + m[1]);
+  let s = test.eqI32(s, "the generic view's owner still observes", 12, buf.len());
+
+  // The one-root-view law across a call-rooted view: the second window
+  // composes through re-slices of the first view, not a second call.
+  // r1[1..3] = [15, 16].
+  let w2 = window(r1, 1, 3);
+  let s = test.eqI32(
+    s,
+    "the composed second window reads rows of the same call",
+    166,
+    w2[0] * 10 + w2[1],
+  );
+
+  // The statement shapes of the caller-scope law: the view passes onward
+  // into a slice-taking call within the same statement, and a for..in over
+  // a call-returned view rides the owner's scope.
+  let s = test.eqI32(
+    s,
+    "a returned view passes onward as a slice argument",
+    41,
+    sum(window(r1, 2, 4)) + r1.len() * 2,
+  );
+
+  println(test.report(s));
+  test.exitCode(s)
+}

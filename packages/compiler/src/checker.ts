@@ -2872,13 +2872,16 @@ class Checker {
    */
   readonly sliceRootOwners = new Map<SliceExpr, LocalVar>();
   /**
-   * The owner scope of a slice-valued CALL result — the most restrictive of
+   * The owner facts of a slice-valued CALL result: the most restrictive of
    * the owner arguments' scopes (the caller-scope law: the returned view's
-   * owner lives as long as that argument's scope back at the call site).
+   * owner lives as long as that argument's scope back at the call site),
+   * plus the ROOT OWNER bindings the view chain roots at — each owner
+   * argument's own root, so a return site handing a call result onward
+   * (`return row(xs, w, i)`) resolves the same parameter law one frame up.
    * Set by the call paths when the callee's return type is a slice; read by
    * the same resolver the slice expressions answer.
    */
-  readonly sliceCallInfos = new Map<CallExpr, { scope: number }>();
+  readonly sliceCallInfos = new Map<CallExpr, { scope: number; roots: LocalVar[] }>();
   /**
    * Depth of the observing-read guard: while positive, a use of a binding
    * that was moved into a slice view may pass `noteLocalUse` as a READ —
@@ -5194,7 +5197,7 @@ class Checker {
     if (expr.kind === "CallExpr") {
       const info = this.sliceCallInfos.get(expr);
       if (info === undefined) return undefined;
-      return { scope: info.scope, roots: [] };
+      return { scope: info.scope, roots: info.roots };
     }
     if (expr.kind === "IfExpr" && expr.letPattern === undefined) {
       const thenTail = expr.thenBranch.tail;
@@ -5298,14 +5301,19 @@ class Checker {
    * The combined owner scope — the MOST restrictive of the owner arguments'
    * scopes — lands on the call expression, so the outlives law's one
    * comparison governs every later binding of the result exactly as it
-   * governs a direct view.
+   * governs a direct view. The owner arguments' own roots ride along on the
+   * call expression, so a return site handing the call result onward
+   * (`return row(xs, w, i)`) resolves the same parameter law one frame up.
+   * `displayName` lets a generic call site spell the written name instead
+   * of the mangled instance the diagnostic would otherwise quote.
    */
-  private recordSliceCallResult(expr: CallExpr, sig: FnSignature, allArgs: Expr[]): void {
+  private recordSliceCallResult(expr: CallExpr, sig: FnSignature, allArgs: Expr[], displayName?: string): void {
     if (!isSlice(sig.returnType)) return;
     const ownerIdxs = sig.sliceReturnOwnerParams;
     const fallback = ownerIdxs === undefined;
     let scope = 0;
     let sawOwner = false;
+    const roots: LocalVar[] = [];
     for (let i = 0; i < sig.params.length && i < allArgs.length; i++) {
       if (!fallback && !ownerIdxs!.has(i)) continue;
       const paramType = sig.params[i]!.type;
@@ -5313,45 +5321,59 @@ class Checker {
       // index cannot root a view and contributes nothing.
       if (!isHeap(paramType) && !isSlice(paramType)) continue;
       const arg = allArgs[i]!;
+      let argRoots: LocalVar[] = [];
       const info = this.sliceViewInfo(arg);
       if (info !== undefined) {
         // A slice-typed argument (a view handed onward): its root scope is
-        // inherited, no freeze (the root was frozen at the root view).
+        // inherited, no freeze (the root was frozen at the root view). The
+        // chain's known roots ride along; when the argument names a binding
+        // whose own root is unknown (a slice parameter — its caller
+        // guarantees life through the call), the binding itself is the
+        // root the return law one frame up reads.
         scope = Math.max(scope, info.scope);
+        if (info.roots.length > 0) {
+          argRoots = info.roots;
+        } else {
+          const carrier = this.ownerRootBinding(arg);
+          if (carrier !== undefined) argRoots = [carrier];
+        }
         sawOwner = true;
-        continue;
+      } else {
+        const root = this.ownerRootBinding(arg);
+        if (root === undefined) {
+          // A temporary argument: the region dies at this call (the RC pass
+          // releases a temp at its last mention), so the returned view would
+          // dangle at once. Refuse with the owning-snapshot cure.
+          this.error(
+            `cannot pass a temporary as parameter ${i + 1} of '${displayName ?? sig.name}': the returned view borrows this argument's region, and a temporary's region is dropped when the call returns — the view would dangle at once. Bind the region to a name first ('let xs = ...;') and pass the binding`,
+            arg.span,
+            "E0216",
+          );
+          sawOwner = true;
+        } else if (isSlice(root.type)) {
+          scope = Math.max(scope, root.sliceOwnerScope ?? root.scopeIndex);
+          argRoots = [root.sliceRootOwner ?? root];
+          sawOwner = true;
+        } else {
+          scope = Math.max(scope, root.scopeIndex);
+          argRoots = [root];
+          sawOwner = true;
+          // The freeze: the whole binding is silenced while the view lives —
+          // the moved-binding law a direct view's root lives under, so the
+          // returned view cannot watch its region be reallocated or replaced.
+          if (!root.moved) {
+            root.moved = true;
+            root.movedKind = "slice";
+            root.movedBy = expr;
+          }
+        }
       }
-      const root = this.ownerRootBinding(arg);
-      if (root === undefined) {
-        // A temporary argument: the region dies at this call (the RC pass
-        // releases a temp at its last mention), so the returned view would
-        // dangle at once. Refuse with the owning-snapshot cure.
-        this.error(
-          `cannot pass a temporary as parameter ${i + 1} of '${sig.name}': the returned view borrows this argument's region, and a temporary's region is dropped when the call returns — the view would dangle at once. Bind the region to a name first ('let xs = ...;') and pass the binding`,
-          arg.span,
-          "E0216",
-        );
-        sawOwner = true;
-        continue;
-      }
-      if (isSlice(root.type)) {
-        scope = Math.max(scope, root.sliceOwnerScope ?? root.scopeIndex);
-        sawOwner = true;
-        continue;
-      }
-      scope = Math.max(scope, root.scopeIndex);
-      sawOwner = true;
-      // The freeze: the whole binding is silenced while the view lives —
-      // the moved-binding law a direct view's root lives under, so the
-      // returned view cannot watch its region be reallocated or replaced.
-      if (!root.moved) {
-        root.moved = true;
-        root.movedKind = "slice";
-        root.movedBy = expr;
+      for (const r of argRoots) {
+        if (!roots.some((seen) => seen.id === r.id)) roots.push(r);
       }
     }
     if (!sawOwner) return;
-    this.sliceCallInfos.set(expr, { scope });
+    this.sliceCallInfos.set(expr, { scope, roots });
   }
 
   /**
@@ -6316,6 +6338,14 @@ class Checker {
 
     const sig = this.instantiateGenericFn(decl, bindings as Map<string, RhoType>, this.instanceDepth + 1);
     this.genericCalls.set(expr, sig.name);
+    // The caller's half of the phase-2 slice-return law reads the instance's
+    // signature exactly like a plain call's: the instance body is still
+    // queued (it checks after every module body), so the law falls back to
+    // the owner-CAPABLE parameters — heap- or slice-typed, the only shapes a
+    // view can root at — and the temporary-owner refusal fires here too. The
+    // diagnostic spells the WRITTEN name (`decl.name`), never the mangled
+    // instance the call resolved to.
+    this.recordSliceCallResult(expr, sig, allArgs, decl.name);
     // Inference-only release: the caller's expectation does not pick instances.
     return sig.returnType;
   }
