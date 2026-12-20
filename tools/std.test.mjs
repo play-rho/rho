@@ -6579,6 +6579,193 @@ const jsAlphaOf = (op) => Math.trunc(op * 255 + 0.5);
 const jsCombineAlpha = (a, b) => Math.floor((a * b + 127) / 255);
 const jsBlendChannel = (s, d, ea) => Math.floor((s * ea + d * (255 - ea) + 127) / 255);
 
+// -- the media fill-ins' oracles (1.2.0) ----------------------------------
+// Each spelled from its documented law, never from the rho source: the
+// direct 2D box sum (the separability law's independent leg), the
+// clamped-window 3x3 min/max, the fixed-bin histograms, the BT.601
+// full-range fixed point, and the Catmull-Rom resampler (whose float op
+// order mirrors the unit's, so the bytes match bit for bit).
+
+const jsClampI = (v, hi) => Math.min(Math.max(v, 0), hi);
+
+// The driver's fillSeed twin: the same LCG wrap (Math.imul), the byte v
+// spreading as r = v, g = v * gm % 256, b = v * bm % 256.
+function jsSeedImage(w, h, seed0, gm, bm) {
+  const pixels = new Array(w * h * 3);
+  let seed = seed0;
+  for (let i = 0; i < w * h; i++) {
+    seed = (Math.imul(seed, 1103515245) + 12345) | 0;
+    const v = (seed >> 16) & 255;
+    pixels[i * 3] = v;
+    pixels[i * 3 + 1] = (v * gm) % 256;
+    pixels[i * 3 + 2] = (v * bm) % 256;
+  }
+  return { width: w, height: h, pixels };
+}
+
+// The DIRECT 2D box average: the whole clamped window per pixel, one
+// round-half-up division at the end — the integer spelling
+// (2*s + c) / (2*c) of the unit's clampByte law.
+function jsBlurBox(img, radius) {
+  const count = (2 * radius + 1) ** 2;
+  const out = new Array(img.width * img.height * 3);
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      for (let c = 0; c < 3; c++) {
+        let s = 0;
+        for (let dy = -radius; dy <= radius; dy++) {
+          const ny = jsClampI(y + dy, img.height - 1);
+          for (let dx = -radius; dx <= radius; dx++) {
+            const nx = jsClampI(x + dx, img.width - 1);
+            s += img.pixels[(ny * img.width + nx) * 3 + c];
+          }
+        }
+        out[(y * img.width + x) * 3 + c] = Math.floor((2 * s + count) / (2 * count));
+      }
+    }
+  }
+  return { width: img.width, height: img.height, pixels: out };
+}
+
+// The clamped 3x3 min/max, per channel.
+function jsMorph3x3(img, dilate) {
+  const out = new Array(img.width * img.height * 3);
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      for (let c = 0; c < 3; c++) {
+        let best = dilate ? 0 : 255;
+        for (let ky = 0; ky < 3; ky++) {
+          const ny = jsClampI(y + ky - 1, img.height - 1);
+          for (let kx = 0; kx < 3; kx++) {
+            const nx = jsClampI(x + kx - 1, img.width - 1);
+            const v = img.pixels[(ny * img.width + nx) * 3 + c];
+            if (dilate ? v > best : v < best) best = v;
+          }
+        }
+        out[(y * img.width + x) * 3 + c] = best;
+      }
+    }
+  }
+  return { width: img.width, height: img.height, pixels: out };
+}
+
+function jsHistogramGray(img) {
+  const h = new Array(256).fill(0);
+  for (let i = 0; i < img.width * img.height; i++) {
+    const y = Math.floor(
+      (img.pixels[i * 3] * 299 + img.pixels[i * 3 + 1] * 587 + img.pixels[i * 3 + 2] * 114) / 1000,
+    );
+    h[y]++;
+  }
+  return h;
+}
+
+function jsHistogramRgb(img) {
+  const h = new Array(768).fill(0);
+  for (let i = 0; i < img.width * img.height; i++) {
+    h[img.pixels[i * 3]]++;
+    h[256 + img.pixels[i * 3 + 1]]++;
+    h[512 + img.pixels[i * 3 + 2]]++;
+  }
+  return h;
+}
+
+// BT.601 FULL-RANGE, 16-bit fixed point, round-half-up, the byte swing
+// with clamped chroma — the documented constants.
+const jsYuvFromRgb = (r, g, b) => {
+  const rr = jsClampI(r, 255), gg = jsClampI(g, 255), bb = jsClampI(b, 255);
+  const y = (19595 * rr + 38470 * gg + 7471 * bb + 32768) >> 16;
+  const cb = (-11058 * rr - 21710 * gg + 32768 * bb + 32768) >> 16;
+  const cr = (32768 * rr - 27440 * gg - 5329 * bb + 32768) >> 16;
+  return [jsClampI(y, 255), jsClampI(cb + 128, 255), jsClampI(cr + 128, 255)];
+};
+const jsRgbFromYuv = (y, u, v) => {
+  const yy = jsClampI(y, 255);
+  const cb = jsClampI(u, 255) - 128;
+  const cr = jsClampI(v, 255) - 128;
+  const r = (yy * 65536 + 91881 * cr + 32768) >> 16;
+  const g = (yy * 65536 - 22554 * cb - 46802 * cr + 32768) >> 16;
+  const b = (yy * 65536 + 116130 * cb + 32768) >> 16;
+  return [jsClampI(r, 255), jsClampI(g, 255), jsClampI(b, 255)];
+};
+
+// The Catmull-Rom kernel (a = -0.5). The expression order IS the float
+// law: the unit spells it identically, so identical doubles come out.
+function jsCubicWeight(t) {
+  const a = t < 0 ? -t : t;
+  if (a <= 1) return 1.5 * a * a * a - 2.5 * a * a + 1;
+  return -0.5 * a * a * a + 2.5 * a * a - 4 * a + 2;
+}
+
+// The bicubic resampler: the bilinear sample mapping, the 4x4 clamped
+// window, the weights per destination column precomputed like the unit's,
+// the 16 taps accumulated in the same row-major f64 order.
+function jsResizeBicubic(img, w2, h2) {
+  const out = new Array(w2 * h2 * 3);
+  const lastX = img.width - 1;
+  const lastY = img.height - 1;
+  const xb = new Array(w2);
+  const wx = new Array(w2 * 4);
+  for (let x = 0; x < w2; x++) {
+    let s = (x + 0.5) * img.width / w2 - 0.5;
+    s = s < 0 ? 0 : s > lastX ? lastX : s;
+    const x0 = Math.floor(s);
+    const dx = s - x0;
+    xb[x] = x0;
+    wx[x * 4] = jsCubicWeight(-1 - dx);
+    wx[x * 4 + 1] = jsCubicWeight(-dx);
+    wx[x * 4 + 2] = jsCubicWeight(1 - dx);
+    wx[x * 4 + 3] = jsCubicWeight(2 - dx);
+  }
+  let o = 0;
+  for (let y = 0; y < h2; y++) {
+    let s = (y + 0.5) * img.height / h2 - 0.5;
+    s = s < 0 ? 0 : s > lastY ? lastY : s;
+    const y0 = Math.floor(s);
+    const dy = s - y0;
+    const wy0 = jsCubicWeight(-1 - dy);
+    const wy1 = jsCubicWeight(-dy);
+    const wy2 = jsCubicWeight(1 - dy);
+    const wy3 = jsCubicWeight(2 - dy);
+    const r0 = jsClampI(y0 - 1, lastY) * img.width * 3;
+    const r1 = jsClampI(y0, lastY) * img.width * 3;
+    const r2 = jsClampI(y0 + 1, lastY) * img.width * 3;
+    const r3 = jsClampI(y0 + 2, lastY) * img.width * 3;
+    for (let x = 0; x < w2; x++) {
+      const x0 = xb[x];
+      const c0 = jsClampI(x0 - 1, lastX) * 3;
+      const c1 = jsClampI(x0, lastX) * 3;
+      const c2 = jsClampI(x0 + 1, lastX) * 3;
+      const c3 = jsClampI(x0 + 2, lastX) * 3;
+      const wx0 = wx[x * 4];
+      const wx1 = wx[x * 4 + 1];
+      const wx2 = wx[x * 4 + 2];
+      const wx3 = wx[x * 4 + 3];
+      for (let c = 0; c < 3; c++) {
+        let acc = 0;
+        acc += wy0 * wx0 * img.pixels[r0 + c0 + c];
+        acc += wy0 * wx1 * img.pixels[r0 + c1 + c];
+        acc += wy0 * wx2 * img.pixels[r0 + c2 + c];
+        acc += wy0 * wx3 * img.pixels[r0 + c3 + c];
+        acc += wy1 * wx0 * img.pixels[r1 + c0 + c];
+        acc += wy1 * wx1 * img.pixels[r1 + c1 + c];
+        acc += wy1 * wx2 * img.pixels[r1 + c2 + c];
+        acc += wy1 * wx3 * img.pixels[r1 + c3 + c];
+        acc += wy2 * wx0 * img.pixels[r2 + c0 + c];
+        acc += wy2 * wx1 * img.pixels[r2 + c1 + c];
+        acc += wy2 * wx2 * img.pixels[r2 + c2 + c];
+        acc += wy2 * wx3 * img.pixels[r2 + c3 + c];
+        acc += wy3 * wx0 * img.pixels[r3 + c0 + c];
+        acc += wy3 * wx1 * img.pixels[r3 + c1 + c];
+        acc += wy3 * wx2 * img.pixels[r3 + c2 + c];
+        acc += wy3 * wx3 * img.pixels[r3 + c3 + c];
+        out[o++] = jsClampI(Math.floor(acc + 0.5), 255);
+      }
+    }
+  }
+  return { width: w2, height: h2, pixels: out };
+}
+
 describe("std/image", () => {
   it("decodes every fixture exactly, round-trips byte-exactly, and rejects every malformed input", async () => {
     const out = await driverLines("image_api.rho");
@@ -6787,6 +6974,40 @@ describe("std/image", () => {
       // rgbaidat line's bytes are cross-checked below through Node's zlib.
       "rgbapng len=131 crc=9dc98b60",
       rgbaIdatLine,
+      // -- the media fill-ins (1.2.0): every line below is recomputed by
+      //    the JS oracles after the array; blursep is the separability
+      //    law's own in-driver byte equality against boxDirect, the
+      //    driver's naive direct 2D box walk --
+      "blurid=true", // radius 0: the fresh-copy identity
+      "blursep=true,true", // two passes == the direct box sum, bit for bit
+      "blur1 sum=19468 head=181,145,158,172,119,154,142,142,141,112,166,131",
+      "blur2 sum=19351",
+      "blurneg args blur radius must sit in 0..23169@0",
+      // The 5x5 field with the 200-square center: the boundary laws by
+      // hand — erode keeps the center pixel only, dilate floods the field,
+      // open restores the square exactly, closing keeps the flood.
+      "erode5 c=200,0 sum=600",
+      "dilate5 c=200,200 sum=15000",
+      "open5 c=200,0 sum=5400",
+      "close5 c=200,200 sum=15000",
+      "morphconst=true,true,true,true", // constants ride all four unchanged
+      "speck openzero=true closefull=true", // opening kills the speck, closing fills the hole
+      "erode6 sum=3535 head=58,28,23,58,28,23,75,28,12,43,51,12",
+      "dilate6 sum=19709 head=165,119,164,235,151,164,235,197,164,237,215,217",
+      // The crafted 4x3 pattern (four red, three green, three blue, two
+      // white): the luma bins at 76/149/29/255, each run's total the
+      // pixel count.
+      "histg len=256 b76=4 b149=3 b29=3 b255=2 total=12",
+      "histr len=768 rt=12 gt=12 bt=12 r255=6 g0=7 b255=5",
+      "yuv red=76,85,255 green=150,44,21 blue=29,255,107 white=255,128,128 gray=128,128,128",
+      "yuvinv 254,0,0 0,255,1 0,0,254 255,255,255",
+      "yuvsweep max=1,1,1 grayexact=true", // the stated +-1 round-trip law over the step-17 sweep
+      "bicid=true", // the grid law: the identity resize reproduces the input
+      "bicconst=true", // the tone law: constants pass through upscales
+      "bic4 sum=5128 head=0,0,255,18,9,237,72,36,183,90,45,165 corners=true",
+      "bicup sum=47508",
+      "bicdown sum=2604",
+      "biczero args resize needs a positive size@0",
       "",
     ]);
     // The resize line's every byte, recomputed from the documented mapping
@@ -6840,6 +7061,117 @@ describe("std/image", () => {
     // 220 + 220 + 270 + 280 (the four entries' channel sums).
     assert.equal(220 * 2 + 220 * 2 + 270 * 2 + 280 * 2, 1980, "the RGB twin's tRNS-free sum");
     assert.equal(paltrnsRgb, `paltrns-rgb ok 4x2 sum=1980`, "decodePng stays alpha-blind on the tRNS file");
+    // -- the media fill-ins: every seeded line above recomputed here ----
+    const pxSum = (px) => px.reduce((a, v) => a + v, 0);
+    const pxHead = (px, n) => px.slice(0, n).join(",");
+    // The box blur: the seeded 8x6 recurrence through the direct oracle.
+    const seedImg = jsSeedImage(8, 6, 8675309, 3, 7);
+    const blur1 = jsBlurBox(seedImg, 1);
+    const blur2 = jsBlurBox(seedImg, 2);
+    assert.equal(lawLine("blurid="), "blurid=true", "radius 0 is the fresh-copy identity");
+    assert.equal(lawLine("blursep="), "blursep=true,true", "the two-pass blur equals the direct box walk bit for bit");
+    assert.equal(
+      lawLine("blur1 "),
+      `blur1 sum=${pxSum(blur1.pixels)} head=${pxHead(blur1.pixels, 12)}`,
+      "blur radius 1 against the direct 2D box sum",
+    );
+    assert.equal(lawLine("blur2 "), `blur2 sum=${pxSum(blur2.pixels)}`, "blur radius 2 sum");
+    // The identity, pinned here too: radius 0 answers the input's bytes.
+    assert.deepEqual(jsBlurBox(seedImg, 0).pixels, [...seedImg.pixels], "radius 0 identity, oracle side");
+    // The morphology: the seeded 6x5 field against the min/max oracle,
+    // and the hand-pinned square's boundary laws (600 = the one surviving
+    // pixel's three 200 bytes; 15000 = the flooded 25; 5400 = the square
+    // opening restores).
+    const morphImg = jsSeedImage(6, 5, 4242424, 5, 11);
+    const e6 = jsMorph3x3(morphImg, false);
+    const d6 = jsMorph3x3(morphImg, true);
+    assert.equal(lawLine("erode6 "), `erode6 sum=${pxSum(e6.pixels)} head=${pxHead(e6.pixels, 12)}`, "erode bytes");
+    assert.equal(lawLine("dilate6 "), `dilate6 sum=${pxSum(d6.pixels)} head=${pxHead(d6.pixels, 12)}`, "dilate bytes");
+    assert.equal(lawLine("erode5 "), "erode5 c=200,0 sum=600", "the square erodes to its center pixel");
+    assert.equal(lawLine("dilate5 "), "dilate5 c=200,200 sum=15000", "the square dilates over the whole field");
+    assert.equal(lawLine("open5 "), "open5 c=200,0 sum=5400", "opening restores the 3x3 square exactly");
+    assert.equal(lawLine("close5 "), "close5 c=200,200 sum=15000", "closing keeps the flood");
+    // The histograms: the crafted pattern's bins and the totals law.
+    const pat = { width: 4, height: 3, pixels: [] };
+    for (let i = 0; i < 12; i++) {
+      if (i < 4) pat.pixels.push(255, 0, 0);
+      else if (i < 7) pat.pixels.push(0, 255, 0);
+      else if (i < 10) pat.pixels.push(0, 0, 255);
+      else pat.pixels.push(255, 255, 255);
+    }
+    const hg = jsHistogramGray(pat);
+    const hr = jsHistogramRgb(pat);
+    assert.equal(
+      lawLine("histg "),
+      `histg len=256 b76=${hg[76]} b149=${hg[149]} b29=${hg[29]} b255=${hg[255]} total=${pxSum(hg)}`,
+      "the luma bins sit where toGray's weights put them",
+    );
+    const runSum = (h, off) => h.slice(off, off + 256).reduce((a, v) => a + v, 0);
+    assert.equal(
+      lawLine("histr "),
+      `histr len=768 rt=${runSum(hr, 0)} gt=${runSum(hr, 256)} bt=${runSum(hr, 512)} r255=${hr[255]} g0=${hr[256]} b255=${hr[512 + 255]}`,
+      "each channel run totals the pixel count",
+    );
+    // The YUV pair: the pinned vectors and the sweep's stated +-1 law,
+    // recomputed over the same step-17 grid (the gray sweep rides too).
+    const yuvVec = (r, g, b) => jsYuvFromRgb(r, g, b).join(",");
+    assert.equal(
+      lawLine("yuv "),
+      `yuv red=${yuvVec(255, 0, 0)} green=${yuvVec(0, 255, 0)} blue=${yuvVec(0, 0, 255)} white=${yuvVec(255, 255, 255)} gray=${yuvVec(128, 128, 128)}`,
+      "the primaries ride the swing's edges, gray exact",
+    );
+    const invVec = (y, u, v) => jsRgbFromYuv(y, u, v).join(",");
+    assert.equal(
+      lawLine("yuvinv "),
+      `yuvinv ${invVec(76, 85, 255)} ${invVec(150, 44, 21)} ${invVec(29, 255, 107)} ${invVec(255, 128, 128)}`,
+      "the inverse's own vectors",
+    );
+    let mR = 0, mG = 0, mB = 0;
+    let grayOk = true;
+    for (let r = 0; r <= 255; r += 17) {
+      for (let g = 0; g <= 255; g += 17) {
+        for (let b = 0; b <= 255; b += 17) {
+          const [y, u, v] = jsYuvFromRgb(r, g, b);
+          const [r2, g2, b2] = jsRgbFromYuv(y, u, v);
+          mR = Math.max(mR, Math.abs(r2 - r));
+          mG = Math.max(mG, Math.abs(g2 - g));
+          mB = Math.max(mB, Math.abs(b2 - b));
+        }
+      }
+    }
+    for (let v = 0; v <= 255; v += 7) {
+      const f = jsYuvFromRgb(v, v, v);
+      const b = jsRgbFromYuv(v, 128, 128);
+      if (f[0] !== v || f[1] !== 128 || f[2] !== 128 || b[0] !== v || b[1] !== v || b[2] !== v) grayOk = false;
+    }
+    assert.equal(lawLine("yuvsweep "), `yuvsweep max=${mR},${mG},${mB} grayexact=${grayOk}`, "the round trip within one");
+    // The bicubic resampler: the identity, the constant's tone law, the
+    // hand-built 2x2's exact upscale (corners riding the clamped-sample
+    // exactness), and the seeded up- and downscale sums.
+    assert.equal(lawLine("bicid="), "bicid=true", "the grid points pass through exactly");
+    const bic4in = { width: 2, height: 2, pixels: [] };
+    for (const v of [0, 90, 180, 255]) bic4in.pixels.push(v, Math.floor(v / 2), 255 - v);
+    const bic4 = jsResizeBicubic(bic4in, 4, 4);
+    // The output corners' input offsets: dst (0,0) reads in bytes 0..2,
+    // dst (3,0) reads 3..5, dst (0,3) reads 6..8, dst (3,3) reads 9..11.
+    const corner4 = (o, s) => bic4.pixels[o] === bic4in.pixels[s] &&
+      bic4.pixels[o + 1] === bic4in.pixels[s + 1] && bic4.pixels[o + 2] === bic4in.pixels[s + 2];
+    assert.equal(
+      lawLine("bic4 "),
+      `bic4 sum=${pxSum(bic4.pixels)} head=${pxHead(bic4.pixels, 12)} corners=${
+        corner4(0, 0) && corner4(9, 3) && corner4(36, 6) && corner4(45, 9)
+      }`,
+      "the 2x2 upscale against the Catmull-Rom oracle",
+    );
+    assert.deepEqual(jsResizeBicubic(seedImg, 8, 6).pixels, [...seedImg.pixels], "identity resize, oracle side");
+    assert.equal(lawLine("bicup "), `bicup sum=${pxSum(jsResizeBicubic(seedImg, 13, 9).pixels)}`, "the seeded upscale sum");
+    assert.equal(lawLine("bicdown "), `bicdown sum=${pxSum(jsResizeBicubic(seedImg, 3, 2).pixels)}`, "the seeded downscale sum");
+    // The constant's tone law, oracle side: every byte of the 9x12
+    // upscale keeps its input channel value (the partition of unity).
+    const konst = { width: 5, height: 7, pixels: [] };
+    for (let i = 0; i < 5 * 7; i++) konst.pixels.push(13, 200, 251);
+    const kUp = jsResizeBicubic(konst, 9, 12);
+    assert.equal(pxSum(kUp.pixels), 9 * 12 * (13 + 200 + 251), "the constant survives the upscale");
   });
 });
 

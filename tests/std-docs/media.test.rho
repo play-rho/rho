@@ -214,6 +214,127 @@ fn exImageGray() -> string {
   out
 }
 
+fn exImageBlur() -> string {
+  let mut out = "";
+  let mut img = image.newImage(1, 1);
+  img.pixels[0] = 200;
+  img.pixels[1] = 200;
+  img.pixels[2] = 200;
+  match image.blurBox(img, 1) {
+    Result.Ok(b) => {
+      out += "${b.pixels[0]} ${b.pixels[1]} ${b.pixels[2]}\n";
+    },
+    Result.Err(e) => {
+      out += image.errMsg(e) + "\n";
+    },
+  }
+  out
+}
+
+fn exImageErode() -> string {
+  let mut out = "";
+  let mut img = image.newImage(3, 3);
+  img.pixels[12] = 255;
+  img.pixels[13] = 255;
+  img.pixels[14] = 255;
+  let er = image.erode3x3(img);
+  out += "${er.pixels[4]} ${er.pixels[13]}\n";
+  out
+}
+
+fn exImageDilate() -> string {
+  let mut out = "";
+  let mut img = image.newImage(3, 3);
+  img.pixels[12] = 255;
+  img.pixels[13] = 255;
+  img.pixels[14] = 255;
+  let di = image.dilate3x3(img);
+  out += "${di.pixels[0]} ${di.pixels[13]}\n";
+  out
+}
+
+fn exImageOpen() -> string {
+  let mut out = "";
+  let mut img = image.newImage(3, 3);
+  img.pixels[12] = 255;
+  img.pixels[13] = 255;
+  img.pixels[14] = 255;
+  let op = image.open3x3(img);
+  out += "${op.pixels[4]}\n";
+  out
+}
+
+fn exImageClose() -> string {
+  let mut out = "";
+  let mut img = image.newImage(3, 3);
+  let mut i = 0;
+  while i < 27 {
+    img.pixels[i] = 255;
+    i += 1;
+  }
+  img.pixels[12] = 0;
+  img.pixels[13] = 0;
+  img.pixels[14] = 0;
+  let cl = image.close3x3(img);
+  out += "${cl.pixels[4]}\n";
+  out
+}
+
+fn exImageHistGray() -> string {
+  let mut out = "";
+  let mut img = image.newImage(2, 1);
+  img.pixels[0] = 255;
+  img.pixels[3] = 255;
+  img.pixels[4] = 255;
+  img.pixels[5] = 255;
+  let h = image.histogramGray(img);
+  out += "h[76]=${h[76]} h[255]=${h[255]} total=${h[76] + h[255]}\n";
+  out
+}
+
+fn exImageHistRgb() -> string {
+  let mut out = "";
+  let mut img = image.newImage(1, 1);
+  img.pixels[0] = 255;
+  let h = image.histogramRgb(img);
+  out += "r255=${h[255]} g0=${h[256]} b0=${h[512]}\n";
+  out
+}
+
+fn exImageYuv() -> string {
+  let mut out = "";
+  let yuv = image.yuvFromRgb(255, 0, 0);
+  out += "red ${yuv.0},${yuv.1},${yuv.2}\n";
+  let gray = image.yuvFromRgb(128, 128, 128);
+  out += "gray ${gray.0},${gray.1},${gray.2}\n";
+  out
+}
+
+fn exImageYuvInv() -> string {
+  let mut out = "";
+  let rgb = image.rgbFromYuv(76, 85, 255);
+  out += "${rgb.0},${rgb.1},${rgb.2}\n";
+  let gray = image.rgbFromYuv(128, 128, 128);
+  out += "${gray.0},${gray.1},${gray.2}\n";
+  out
+}
+
+fn exImageBicubic() -> string {
+  let mut out = "";
+  let mut img = image.newImage(3, 2);
+  img.pixels[0] = 200;
+  let same = image.resizeBicubic(img, 3, 2);
+  match same {
+    Result.Ok(b) => {
+      out += "id=${image.pixelsEqual(img, b)} at=${b.pixels[0]}\n";
+    },
+    Result.Err(e) => {
+      out += image.errMsg(e) + "\n";
+    },
+  }
+  out
+}
+
 fn exSvgFill() -> string {
   let mut out = "";
   let img = image.newImage(4, 4);
@@ -312,6 +433,16 @@ fn main() -> i32 {
   let s = check(s, "image.alphaOf", "128\n190\n", exImageAlpha());
   let s = check(s, "image.encodePng", "true\n", exImageRoundTrip());
   let s = check(s, "image.toGray", "42 42 42\n", exImageGray());
+  let s = check(s, "image.blurBox", "200 200 200\n", exImageBlur());
+  let s = check(s, "image.erode3x3", "0 0\n", exImageErode());
+  let s = check(s, "image.dilate3x3", "255 255\n", exImageDilate());
+  let s = check(s, "image.open3x3", "0\n", exImageOpen());
+  let s = check(s, "image.close3x3", "255\n", exImageClose());
+  let s = check(s, "image.histogramGray", "h[76]=1 h[255]=1 total=2\n", exImageHistGray());
+  let s = check(s, "image.histogramRgb", "r255=1 g0=1 b0=1\n", exImageHistRgb());
+  let s = check(s, "image.yuvFromRgb", "red 76,85,255\ngray 128,128,128\n", exImageYuv());
+  let s = check(s, "image.rgbFromYuv", "254,0,0\n128,128,128\n", exImageYuvInv());
+  let s = check(s, "image.resizeBicubic", "id=true at=200\n", exImageBicubic());
   let s = check(s, "svg.fillPath", "3\n255 0 0\n", exSvgFill());
   let s = check(s, "video.write/read", "2\n255.0\n255.0\n", exVideoY4m());
   let s = check(s, "wav.write/read", "1\n536870912 -536870912\n8192 -8192\n", exWavRoundTrip());

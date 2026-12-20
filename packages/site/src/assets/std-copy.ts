@@ -94,7 +94,7 @@ export const STD_COPY: Copy = {
     "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
     "std.unit.hex": "hexadecimal encoding and decoding for `Bytes`, written in rho.",
     "std.unit.image":
-      "PNG (decode + encode, opaque and alpha-preserving) and PPM (P6) reading, the RGB8 pixel operations, and the RGBA + coverage-mask compositing surface, written in rho.",
+      "PNG (decode + encode, opaque and alpha-preserving), PPM (P6) reading, the RGB8 pixel operations, the RGBA + coverage-mask compositing surface, and the media fill-ins (blur, morphology, histograms, YUV, bicubic).",
     "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/tools/initool pinned, promoted unchanged.",
@@ -210,7 +210,7 @@ export const STD_COPY: Copy = {
     "std.unit.svg": "SVG 路径数据的填充与描边两半：`d` 属性子集走进 std/geom 的环与轮廓，再光栅化到 std/image 图像上，用 rho 写成。",
     "std.unit.hash": "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
     "std.unit.hex": "面向 `Bytes` 的十六进制编码与解码，用 rho 写成。",
-    "std.unit.image": "PNG（解码+编码，含不透明与保留 alpha）与 PPM（P6）读取、RGB8 像素运算，以及 RGBA + 覆盖掩码的合成表面，用 rho 写成。",
+    "std.unit.image": "PNG（解码+编码，含不透明与保留 alpha）、PPM（P6）读取、RGB8 像素运算、RGBA + 覆盖掩码的合成表面，以及媒体内核补全（模糊、形态学、直方图、YUV、双三次重采样）。",
     "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/tools/initool 钉住后原样晋升。",

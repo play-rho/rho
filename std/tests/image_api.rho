@@ -172,6 +172,88 @@ fn errOfRgba(r: Result[image.Rgba, image.ImageErr]) -> image.ImageErr {
   }
 }
 
+// -- the media fill-ins' helpers ------------------------------------------
+// The seeded recurrence the JS oracles recompute: one LCG step per pixel
+// (the same i32 wrap the JS Math.imul twins spell), the byte v spreading
+// over the channels as r = v, g = v * gm % 256, b = v * bm % 256.
+fn fillSeed(mut img: image.Image, seed0: i32, gm: i32, bm: i32) -> image.Image {
+  let mut seed = seed0;
+  let n = img.width * img.height;
+  let mut i = 0;
+  while i < n {
+    seed = seed * 1103515245 + 12345;
+    let v = seed >> 16 & 255;
+    img.pixels[i * 3] = v;
+    img.pixels[i * 3 + 1] = v * gm % 256;
+    img.pixels[i * 3 + 2] = v * bm % 256;
+    i += 1;
+  }
+  img
+}
+
+// The DIRECT 2D box sum — the naive oracle the separability law compares
+// `blurBox` against: every pixel reads its whole clamped window, the sum
+// stays exact i64, and ONE round-half-up division happens at the very end
+// (the same `(2 * sum + count) / (2 * count)` the unit spells). The JS
+// oracle pins the same bytes independently; this twin makes the
+// two-passes-equal-direct claim an in-driver byte equality.
+fn boxDirect(img: image.Image, radius: i32) -> image.Image {
+  let mut out = image.newImage(img.width, img.height);
+  let k = 2 * radius + 1;
+  let count: i64 = k as i64 * k as i64;
+  let mut y = 0;
+  while y < img.height {
+    let mut x = 0;
+    while x < img.width {
+      let mut c = 0;
+      while c < 3 {
+        let mut sum: i64 = 0;
+        let mut dy = 0 - radius;
+        while dy <= radius {
+          let ny = if y + dy < 0 {
+            0
+          } else {
+            if y + dy >= img.height {
+              img.height - 1
+            } else {
+              y + dy
+            }
+          };
+          let mut dx = 0 - radius;
+          while dx <= radius {
+            let nx = if x + dx < 0 {
+              0
+            } else {
+              if x + dx >= img.width {
+                img.width - 1
+              } else {
+                x + dx
+              }
+            };
+            sum += img.pixels[(ny * img.width + nx) * 3 + c] as i64;
+            dx += 1;
+          }
+          dy += 1;
+        }
+        out.pixels[(y * img.width + x) * 3 + c] = ((sum * 2 + count) / (count * 2)) as i32;
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+// The absolute value of an i32 (the sweep's error law).
+fn absI(v: i32) -> i32 {
+  if v < 0 {
+    0 - v
+  } else {
+    v
+  }
+}
+
 // A mask's coverage run, comma-separated (the maskOnto pins read it back).
 fn covLine(m: image.Mask) -> string {
   let mut out = "";
@@ -932,5 +1014,293 @@ fn main() -> i32 {
   // inflates this IDAT with Node's zlib to the byte.
   println("rgbapng len=${er.len()} crc=${hash.u32Hex(hash.crc32Bytes(er))}");
   println("rgbaidat=${base64.encode(pngIdat(er))}");
+
+  // -- the media fill-ins (1.2.0): blur, morphology, histograms, YUV,
+  //    bicubic — every seeded line recomputed by the JS oracles in
+  //    tools/std.test.mjs ----------------------------------------------
+  // THE BOX BLUR. The seeded 8x6 recurrence rides radii 0 (the fresh-copy
+  // identity), 1 and 2 (the sums and head the direct-convolution oracle
+  // predicts), the separability law IN the driver (the naive direct box
+  // walk must answer blurBox's bytes for both radii), and the radius
+  // refusal.
+  let blurImg = fillSeed(image.newImage(8, 6), 8675309, 3, 7);
+  match image.blurBox(blurImg, 0) {
+    Result.Ok(b0) => {
+      println("blurid=${image.pixelsEqual(blurImg, b0)}");
+    },
+    Result.Err(_) => {
+      println("blurid=err");
+    },
+  }
+  match image.blurBox(blurImg, 1) {
+    Result.Err(_) => {
+      println("blursep=err");
+    },
+    Result.Ok(b1) => {
+      match image.blurBox(blurImg, 2) {
+        Result.Err(_) => {
+          println("blursep=err");
+        },
+        Result.Ok(b2) => {
+          println("blursep=${image.pixelsEqual(b1, boxDirect(blurImg, 1))},${image.pixelsEqual(b2, boxDirect(blurImg, 2))}");
+          println("blur1 sum=${sumOf(b1)} head=${headOf(b1, 12)}");
+          println("blur2 sum=${sumOf(b2)}");
+        },
+      }
+    },
+  }
+  println("blurneg ${showErr(errOf(image.blurBox(blurImg, 0 - 1)))}");
+  // THE MORPHOLOGY. The 5x5 field whose center 3x3 square is 200 and
+  // whose border is 0 — the boundary law by hand: erosion shrinks the
+  // square to its center pixel, dilation floods every pixel, opening
+  // (erode, then dilate) restores the square exactly, closing (dilate,
+  // then erode) keeps the flood. A constant image rides all four
+  // unchanged, and the isolated speck opens away while closing fills the
+  // dark speck in a bright field.
+  let mut sq5 = image.newImage(5, 5);
+  let mut qy = 1;
+  while qy <= 3 {
+    let mut qx = 1;
+    while qx <= 3 {
+      sq5.pixels[(qy * 5 + qx) * 3] = 200;
+      sq5.pixels[(qy * 5 + qx) * 3 + 1] = 200;
+      sq5.pixels[(qy * 5 + qx) * 3 + 2] = 200;
+      qx += 1;
+    }
+    qy += 1;
+  }
+  let e5 = image.erode3x3(sq5);
+  let d5 = image.dilate3x3(sq5);
+  let o5 = image.open3x3(sq5);
+  let c5 = image.close3x3(sq5);
+  println("erode5 c=${e5.pixels[36]},${e5.pixels[0]} sum=${sumOf(e5)}");
+  println("dilate5 c=${d5.pixels[36]},${d5.pixels[0]} sum=${sumOf(d5)}");
+  println("open5 c=${o5.pixels[36]},${o5.pixels[0]} sum=${sumOf(o5)}");
+  println("close5 c=${c5.pixels[36]},${c5.pixels[0]} sum=${sumOf(c5)}");
+  let mut konst = image.newImage(7, 4);
+  let mut ki = 0;
+  while ki < 7 * 4 * 3 {
+    konst.pixels[ki] = 77;
+    ki += 1;
+  }
+  println("morphconst=${image.pixelsEqual(image.erode3x3(konst), konst)},${image.pixelsEqual(image.dilate3x3(konst), konst)},${image.pixelsEqual(image.open3x3(konst), konst)},${image.pixelsEqual(image.close3x3(konst), konst)}");
+  let mut speck = image.newImage(3, 3);
+  speck.pixels[12] = 255;
+  speck.pixels[13] = 255;
+  speck.pixels[14] = 255;
+  let spOpen = image.open3x3(speck);
+  let mut dark = image.newImage(3, 3);
+  let mut di2 = 0;
+  while di2 < 27 {
+    dark.pixels[di2] = 255;
+    di2 += 1;
+  }
+  dark.pixels[12] = 0;
+  dark.pixels[13] = 0;
+  dark.pixels[14] = 0;
+  let darkClose = image.close3x3(dark);
+  let mut spOpenZero = true;
+  let mut spCloseFull = true;
+  let mut si = 0;
+  while si < 27 {
+    if spOpen.pixels[si] != 0 {
+      spOpenZero = false;
+    }
+    if darkClose.pixels[si] != 255 {
+      spCloseFull = false;
+    }
+    si += 1;
+  }
+  println("speck openzero=${spOpenZero} closefull=${spCloseFull}");
+  // The seeded 6x5 field's erode/dilate bytes, the JS min/max oracle's own
+  // answer.
+  let morphImg = fillSeed(image.newImage(6, 5), 4242424, 5, 11);
+  let e6 = image.erode3x3(morphImg);
+  let d6 = image.dilate3x3(morphImg);
+  println("erode6 sum=${sumOf(e6)} head=${headOf(e6, 12)}");
+  println("dilate6 sum=${sumOf(d6)} head=${headOf(d6, 12)}");
+  // THE HISTOGRAMS. The crafted 4x3 pattern — four red, three green,
+  // three blue, two white — whose luma bins sit at 76/149/29/255 and
+  // whose per-channel runs each total the pixel count.
+  let mut pat = image.newImage(4, 3);
+  let mut pi = 0;
+  while pi < 12 {
+    if pi < 4 {
+      pat.pixels[pi * 3] = 255;
+    } else {
+      if pi < 7 {
+        pat.pixels[pi * 3 + 1] = 255;
+      } else {
+        if pi < 10 {
+          pat.pixels[pi * 3 + 2] = 255;
+        } else {
+          pat.pixels[pi * 3] = 255;
+          pat.pixels[pi * 3 + 1] = 255;
+          pat.pixels[pi * 3 + 2] = 255;
+        }
+      }
+    }
+    pi += 1;
+  }
+  let hg = image.histogramGray(pat);
+  let hr = image.histogramRgb(pat);
+  let mut hgTotal = 0;
+  let mut hi = 0;
+  while hi < hg.len() {
+    hgTotal += hg[hi];
+    hi += 1;
+  }
+  let mut hrR = 0;
+  let mut hrG = 0;
+  let mut hrB = 0;
+  hi = 0;
+  while hi < 256 {
+    hrR += hr[hi];
+    hrG += hr[256 + hi];
+    hrB += hr[512 + hi];
+    hi += 1;
+  }
+  println("histg len=${hg.len()} b76=${hg[76]} b149=${hg[149]} b29=${hg[29]} b255=${hg[255]} total=${hgTotal}");
+  println("histr len=${hr.len()} rt=${hrR} gt=${hrG} bt=${hrB} r255=${hr[255]} g0=${hr[256]} b255=${hr[512 + 255]}");
+  // THE YUV CONVERSION. The pinned primaries and gray, the inverse's own
+  // vectors, the whole-sweep round trip (step 17 over the cube — the
+  // stated +-1 law), and the gray-exactness law at both ends.
+  let yuvR = image.yuvFromRgb(255, 0, 0);
+  let yuvG = image.yuvFromRgb(0, 255, 0);
+  let yuvB = image.yuvFromRgb(0, 0, 255);
+  let yuvW = image.yuvFromRgb(255, 255, 255);
+  let yuvK = image.yuvFromRgb(128, 128, 128);
+  println("yuv red=${yuvR.0},${yuvR.1},${yuvR.2} green=${yuvG.0},${yuvG.1},${yuvG.2} blue=${yuvB.0},${yuvB.1},${yuvB.2} white=${yuvW.0},${yuvW.1},${yuvW.2} gray=${yuvK.0},${yuvK.1},${yuvK.2}");
+  let inv1 = image.rgbFromYuv(76, 85, 255);
+  let inv2 = image.rgbFromYuv(150, 44, 21);
+  let inv3 = image.rgbFromYuv(29, 255, 107);
+  let inv4 = image.rgbFromYuv(255, 128, 128);
+  println("yuvinv ${inv1.0},${inv1.1},${inv1.2} ${inv2.0},${inv2.1},${inv2.2} ${inv3.0},${inv3.1},${inv3.2} ${inv4.0},${inv4.1},${inv4.2}");
+  let mut mR = 0;
+  let mut mG = 0;
+  let mut mB = 0;
+  let mut grayOk = true;
+  let mut sr = 0;
+  while sr <= 255 {
+    let mut sg = 0;
+    while sg <= 255 {
+      let mut sb = 0;
+      while sb <= 255 {
+        let t = image.yuvFromRgb(sr, sg, sb);
+        let bk = image.rgbFromYuv(t.0, t.1, t.2);
+        let dr = absI(bk.0 - sr);
+        let dg = absI(bk.1 - sg);
+        let db = absI(bk.2 - sb);
+        if dr > mR {
+          mR = dr;
+        }
+        if dg > mG {
+          mG = dg;
+        }
+        if db > mB {
+          mB = db;
+        }
+        sb += 17;
+      }
+      sg += 17;
+    }
+    sr += 17;
+  }
+  let mut gv = 0;
+  while gv <= 255 {
+    let f = image.yuvFromRgb(gv, gv, gv);
+    let b = image.rgbFromYuv(gv, 128, 128);
+    if f.0 != gv || f.1 != 128 || f.2 != 128 || b.0 != gv || b.1 != gv || b.2 != gv {
+      grayOk = false;
+    }
+    gv += 7;
+  }
+  println("yuvsweep max=${mR},${mG},${mB} grayexact=${grayOk}");
+  // THE BICUBIC RESAMPLER. The identity (the grid law), the constant's
+  // tone law, the hand-built 2x2's exact upscale bytes (corners riding
+  // the clamped-sample exactness), the seeded up- and downscale sums, and
+  // the size refusal.
+  match image.resizeBicubic(blurImg, 8, 6) {
+    Result.Err(_) => {
+      println("bicid=err");
+    },
+    Result.Ok(bid) => {
+      println("bicid=${image.pixelsEqual(blurImg, bid)}");
+    },
+  }
+  let mut kc = image.newImage(5, 7);
+  let mut ki2 = 0;
+  while ki2 < 5 * 7 {
+    kc.pixels[ki2 * 3] = 13;
+    kc.pixels[ki2 * 3 + 1] = 200;
+    kc.pixels[ki2 * 3 + 2] = 251;
+    ki2 += 1;
+  }
+  match image.resizeBicubic(kc, 9, 12) {
+    Result.Err(_) => {
+      println("bicconst=err");
+    },
+    Result.Ok(kr) => {
+      let mut kOk = true;
+      let mut ki3 = 0;
+      while ki3 < 9 * 12 {
+        if kr.pixels[ki3 * 3] != 13 || kr.pixels[ki3 * 3 + 1] != 200 ||
+          kr.pixels[ki3 * 3 + 2] != 251 {
+          kOk = false;
+        }
+        ki3 += 1;
+      }
+      println("bicconst=${kOk}");
+    },
+  }
+  let mut b4 = image.newImage(2, 2);
+  b4.pixels[0] = 0;
+  b4.pixels[1] = 0;
+  b4.pixels[2] = 255;
+  b4.pixels[3] = 90;
+  b4.pixels[4] = 45;
+  b4.pixels[5] = 165;
+  b4.pixels[6] = 180;
+  b4.pixels[7] = 90;
+  b4.pixels[8] = 75;
+  b4.pixels[9] = 255;
+  b4.pixels[10] = 127;
+  b4.pixels[11] = 0;
+  match image.resizeBicubic(b4, 4, 4) {
+    Result.Err(_) => {
+      println("bic4=err");
+    },
+    Result.Ok(r4) => {
+      let corners = r4.pixels[0] == b4.pixels[0] && r4.pixels[1] == b4.pixels[1] &&
+        r4.pixels[2] == b4.pixels[2] &&
+        r4.pixels[9] == b4.pixels[3] &&
+        r4.pixels[10] == b4.pixels[4] &&
+        r4.pixels[11] == b4.pixels[5] &&
+        r4.pixels[36] == b4.pixels[6] &&
+        r4.pixels[37] == b4.pixels[7] &&
+        r4.pixels[38] == b4.pixels[8] &&
+        r4.pixels[45] == b4.pixels[9] &&
+        r4.pixels[46] == b4.pixels[10] &&
+        r4.pixels[47] == b4.pixels[11];
+      println("bic4 sum=${sumOf(r4)} head=${headOf(r4, 12)} corners=${corners}");
+    },
+  }
+  match image.resizeBicubic(blurImg, 13, 9) {
+    Result.Err(_) => {
+      println("bicup=err");
+    },
+    Result.Ok(bu) => {
+      println("bicup sum=${sumOf(bu)}");
+    },
+  }
+  match image.resizeBicubic(blurImg, 3, 2) {
+    Result.Err(_) => {
+      println("bicdown=err");
+    },
+    Result.Ok(bd) => {
+      println("bicdown sum=${sumOf(bd)}");
+    },
+  }
+  println("biczero ${showErr(errOf(image.resizeBicubic(blurImg, 0, 5)))}");
   0
 }
