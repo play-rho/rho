@@ -745,13 +745,13 @@ describe("built website", () => {
     // the pin was last recorded (the five arrivals
     // codec/crypto/io/securerandom/unicode, then decimal and linalg, whose
     // ?std= arrivals are the multi-file moves), then canvas and fill40b's
-    // log, lru and xml joined — 56 ?std= arrivals now, each its own
-    // multi-file project — and the docs50 landing's migration/cheatsheet
-    // cards joined the unique set (537 -> 567). Every payload still
-    // compiles on arrival.
-    assert.equal(stdPayloads, 56, "one ?std= arrival per shipped std unit");
+    // log, lru and xml, then webaudio35's audio graph — 57 ?std= arrivals
+    // now, each its own multi-file project — and the docs50 landing's
+    // migration/cheatsheet cards joined the unique set (537 -> 567). Every
+    // payload still compiles on arrival.
+    assert.equal(stdPayloads, 57, "one ?std= arrival per shipped std unit");
     assert.equal(whereOf.size, 567, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 58, "the multi-file arrivals (the project cards + the ?std= projects)");
+    assert.equal(multiFilePayloads, 59, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -3201,7 +3201,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 56, "one card per std unit");
+      assert.equal(cards.length, 57, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3215,7 +3215,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 56, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 57, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3359,11 +3359,11 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. 56 units ship now (canvas plus fill40b's log, lru and xml
-      // joined after the 53-recording).
+      // tables. 57 units ship now (webaudio35's audio graph joined the
+      // canvas-plus-fill40b set the 56-recording pinned).
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        57,
+        58,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3410,10 +3410,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // 56 unit sections, each with its own unit-page link (canvas plus
-      // fill40b's log, lru and xml joined after the 52-recording); builtins
-      // ships none.
-      assert.equal(sourceLinks.length, 56, "one unit-page link per unit section (builtins ships none)");
+      // 57 unit sections, each with its own unit-page link (canvas plus
+      // fill40b's log, lru and xml, then webaudio35's audio graph, joined
+      // after the 52-recording); builtins ships none.
+      assert.equal(sourceLinks.length, 57, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
