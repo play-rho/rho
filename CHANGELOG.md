@@ -108,6 +108,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the counter, so re-entry after a trap stays clean.
 
 ### Added
+- **the json tree now carries rho values both ways: std/json 1.5 declares
+  `ToJson`/`FromJson`, and the compiler synthesizes the impls the Show
+  printer's way** — no derive, no attribute syntax (todo 32's answer, used
+  for todo 37). The two traits live beside the `Json` type:
+  `trait ToJson { fn toJson(self) -> Json; }` and `trait FromJson`, whose
+  one method is a conversion like `From`'s — the impl header names the
+  type (`impl json::FromJson for P`) and `fn fromJson(v: Json) ->
+  Result[P, JErr]` takes no `self`. A `.toJson()` call, a qualified bound
+  (`T: json::ToJson` / `T: json::FromJson` — type-parameter bounds now
+  parse module-qualified trait names, the law every imported type
+  follows), a `dyn json::ToJson` cast, or the new reading entry point
+  `json.parseAs[T](text)` — parse plus the decode in one call —
+  materializes the compiler-provided impl for the concrete type the first
+  time the program needs it, one function per type, a never-needed type
+  costing nothing. A user impl (either trait) always wins. THE SHAPE is a
+  law: a struct's field names are the keys written in key order (so a
+  synthesized object holds the parsed tree's laws — the ordered getters,
+  the positional `equal`, the canonical serialization), a tuple or
+  `Array` is an array, `Option` is nullable (`None` is null), `Result` is
+  `{"ok": t}` or `{"err": e}`, `Bytes` and `string` are JSON strings
+  (Bytes keep their raw bytes, valid UTF-8 being the caller's contract),
+  i32/i64/byte are exact numbers, f32/f64 follow the number law, `char`
+  is a one-character string, a payload-less enum variant is the string of
+  its name, and a payload variant is `{"tag": Name, "values": [...]}` —
+  the payloads in declaration order. Reading inverts writing: every
+  decode failure is the unit's `JErr` naming the failing member
+  (`field 'x': expected a number`), one path step per level, at `pos` -1
+  (a tree carries no document offsets; only `parse`'s own failures do,
+  and they ride through `parseAs` unchanged); a member the type does not
+  name is ignored; an integral field refuses the float spelling. A member
+  with no tree form — a `Map`/`Set` (a table's member order is its
+  history, not a document law), a `weak`, a function value, a fixed
+  array — leaves the type without impls and refuses at the call site,
+  naming the blocker and the impl that would spell the tree by hand.
+  Recursive shapes terminate (the conversion's signature registers before
+  its body checks, so a `Chain` through `Option` resolves its nested need
+  by name). Example 39's pipeline becomes the round trip: a CSV table in,
+  a canonical JSON array out, the document read back into the records it
+  came from, fixed-point-checked — the hand-built `Json::Obj` members are
+  gone. Pinned in `tests/language/json-synthesis.test.rho`, the compiler
+  suite's `json-synthesis.test.ts`, and seven new `json/*` claimcheck
+  probes (docs/status.md's `## json` section); spec/overview's
+  traits/modules section states the law in both languages.
+
 
 - **The drop hook: `impl Drop for S { fn drop(mut self) { ... } }`** — a
   struct can run code at its own release: the hook's body runs the moment a

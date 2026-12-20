@@ -86,6 +86,41 @@
   重置计数器，陷阱后的重入依旧干净。
 
 ### 新增
+- **json 树如今可以双向承载 rho 值：std/json 1.5 声明
+  `ToJson`/`FromJson`，编译器按 Show 打印器的方式合成 impl** ——
+  没有 derive，没有属性语法（第 32 条的答案，用于第 37 条）。两个
+  trait 就住在 `Json` 类型旁边：`trait ToJson { fn toJson(self) -> Json; }`
+  与 `trait FromJson`，后者唯一的方法是一个像 `From` 那样的转换函数——
+  impl 头命名类型（`impl json::FromJson for P`），`fn fromJson(v: Json) ->
+  Result[P, JErr]` 不收 `self`。一次 `.toJson()` 调用、一个限定名界限
+  （`T: json::ToJson` / `T: json::FromJson`——类型参数界限现在可以解析
+  带模块限定的 trait 名，沿用每个导入类型的法律）、一次 `dyn json::ToJson`
+  转换、或新的读取入口 `json.parseAs[T](text)`——parse 加解码，一次
+  调用——都会在程序第一次需要它时为具体类型就地合成编译器提供的 impl，
+  每个类型一个函数，从不需要的类型分文不付。用户的 impl（两个 trait
+  皆可）总是胜出。**形状是法律**：结构体的字段名就是按键序写出的键
+  （合成出来的对象因此持有解析树自己的法律——有序 getter、按位的
+  `equal`、规范化序列化），元组与 `Array` 是数组，`Option` 可空
+  （`None` 是 null），`Result` 是 `{"ok": t}` 或 `{"err": e}`，`Bytes` 与
+  `string` 是 JSON 字符串（Bytes 保持自己的原始字节，合法 UTF-8 是调用方
+  的契约），i32/i64/byte 是精确数字，f32/f64 走数字法律，`char` 是单字符
+  字符串，无载荷的枚举变体是其名字的字符串，带载荷的变体是
+  `{"tag": Name, "values": [...]}`——载荷按声明顺序。读取是写入的逆：
+  每个解码失败都是本单元点名出错成员的 `JErr`（`field 'x': expected a
+  number`），每层一个路径步，`pos` 答复 -1（树不携带文档偏移；只有
+  `parse` 自己的失败携带，并经 `parseAs` 原样穿过）；类型没有点名的成员
+  被忽略；整数字段拒绝浮点拼法。树上无法承载的成员——`Map`/`Set`（表
+  的成员顺序是它的历史，不是文档法律）、`weak`、函数值、定长数组——让
+  类型没有 impl，并在调用点拒绝，点名障碍物与能手写这棵树的 impl。
+  递归形状会终止（转换的签名先于其体检查注册，于是穿过 `Option` 的
+  `Chain` 按名字解析自己的嵌套需求）。例 39 的管线变成了这次往返：
+  CSV 表进来，规范化 JSON 数组出去，文档读回它来自的记录并做不动点
+  校验——手写的 `Json::Obj` 成员消失了。由
+  `tests/language/json-synthesis.test.rho`、编译器套件的
+  `json-synthesis.test.ts` 与七个新的 `json/*` claimcheck 探针
+  （docs/status.md 的 `## json` 节）钉住；spec/overview 的
+  trait/模块节以双语陈述这条法律。
+
 
 - **`std/unicode`** —— 新单元，承载 Unicode 文本形式与度量，用 rho 架在
   真实的 UCD 数据之上（快照 18.0.0，由 tools/unicode-tables.mjs 生成；

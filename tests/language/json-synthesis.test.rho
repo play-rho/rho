@@ -1,0 +1,263 @@
+// title: language — the json tree ↔ types laws through the real pipeline
+//
+// In-code pins for the synthesized ToJson/FromJson impls (todo 32 + 37), in
+// the std/test form whose exit status is the verdict: every shape the
+// compiler writes rides the tree and lands on its own bytes again (the
+// toJson → fromJson → toJson fixed point), Option is nullable, payload-less
+// variants are strings, payload variants are {"tag": …, "values": […]}
+// objects, tuples and arrays are arrays, i64/f64/string/Bytes fields carry
+// exactly, a user impl wins over the synthesized one in both directions,
+// and every decode failure names the member that failed at pos -1 while
+// parse's own failures keep the document offset.
+
+import "std/json";
+import "std/test";
+
+// The record under the fixed-point pins: one field of every scalar kind
+// the tree carries, plus the composite kinds.
+struct Sensor {
+  label: string,
+  reading: i64,
+  ratio: f64,
+  raw: Bytes,
+  active: bool,
+}
+
+// A recursive shape: the chain terminates because Option breaks every link.
+struct Chain {
+  val: i32,
+  next: Option[Chain],
+}
+
+enum Event {
+  Boot,
+  Key(string),
+  Move(i32, i32),
+}
+
+struct Overridden {
+  n: i32,
+}
+
+// A user impl wins over the synthesized form — the Show printer's law — in
+// both directions, here fused into one reversible private spelling.
+impl json::ToJson for Overridden {
+  fn toJson(self) -> json::Json {
+    json::Json::Str("custom".intoBytes())
+  }
+}
+
+impl json::FromJson for Overridden {
+  fn fromJson(v: json::Json) -> Result[Overridden, json::JErr] {
+    match json::asText(v) {
+      Option::Some(t) => {
+        if t == "custom" {
+          Result::Ok(Overridden { n: 99 })
+        } else {
+          Result::Err(json::JErr { msg: "not the custom spelling", pos: 0 - 1 })
+        }
+      },
+      Option::None => Result::Err(json::JErr { msg: "expected the custom spelling", pos: 0 - 1 }),
+    }
+  }
+}
+
+// serialize∘toJson of the decode: the fixed point the round-trip law asks
+// for, spelled once.
+fn roundTrips[T: json::FromJson + json::ToJson](first: string) -> Result[string, string] {
+  let back: T = json::parseAs[T](first.intoBytes()).mapErr(fn(e) => "${e.msg} at ${e.pos}")?;
+  Result::Ok(json::serializeText(back.toJson()))
+}
+
+fn decodeErr[T: json::FromJson](text: string) -> string {
+  match json::parseAs[T](text.intoBytes()) {
+    Result::Ok(_) => "no error",
+    Result::Err(e) => "${e.msg} @ ${e.pos}",
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  // The fixed point: serialize(decode(serialize(v))) == serialize(v), for
+  // every shape the compiler writes an impl for.
+  let sensor = Sensor {
+    label: "attic",
+    reading: 42,
+    ratio: 2.5,
+    raw: "bytes!".intoBytes(),
+    active: true,
+  };
+  let sensorJson = json::serializeText(sensor.toJson());
+  let s = test::eqStr(
+    s,
+    "a struct writes its fields as keys in key order",
+    "{\"active\":true,\"label\":\"attic\",\"ratio\":2.5,\"raw\":\"bytes!\",\"reading\":42}",
+    sensorJson,
+  );
+  let s = test::eqStr(
+    s,
+    "a struct round trip is a fixed point",
+    sensorJson,
+    roundTrips[Sensor](sensorJson).unwrapOr("?"),
+  );
+
+  let chain = Chain { val: 1, next: Option::Some(Chain { val: 2, next: Option::None }) };
+  let chainJson = json::serializeText(chain.toJson());
+  let s = test::eqStr(
+    s,
+    "Option is nullable and a recursive chain terminates",
+    "{\"next\":{\"next\":null,\"val\":2},\"val\":1}",
+    chainJson,
+  );
+  let s = test::eqStr(
+    s,
+    "the chain round trip is a fixed point",
+    chainJson,
+    roundTrips[Chain](chainJson).unwrapOr("?"),
+  );
+
+  let s = test::eqStr(
+    s,
+    "a payload-less variant is the string of its name",
+    "\"Boot\"",
+    json::serializeText(Event::Boot.toJson()),
+  );
+  let moveJson = json::serializeText(Event::Move(3, 4).toJson());
+  let s = test::eqStr(
+    s,
+    "a payload variant is a tag plus its values",
+    "{\"tag\":\"Move\",\"values\":[3,4]}",
+    moveJson,
+  );
+  let s = test::eqStr(
+    s,
+    "the bare variant round trip is a fixed point",
+    "\"Boot\"",
+    roundTrips[Event]("\"Boot\"").unwrapOr("?"),
+  );
+  let s = test::eqStr(
+    s,
+    "the payload variant round trip is a fixed point",
+    moveJson,
+    roundTrips[Event](moveJson).unwrapOr("?"),
+  );
+
+  // dyn ToJson: the synthesized impl registers like a user impl, so the
+  // upcast and the vtable dispatch carry it (Show's dyn law).
+  let boxed: dyn json::ToJson = Event::Key("esc");
+  let s = test::eqStr(
+    s,
+    "dyn ToJson dispatches the synthesized impl",
+    "{\"tag\":\"Key\",\"values\":[\"esc\"]}",
+    json::serializeText(boxed.toJson()),
+  );
+
+  let s = test::eqStr(s, "None writes null", "null", json::serializeText(Option::None.toJson()));
+  let s = test::eqStr(
+    s,
+    "Some writes the payload's own form",
+    "7",
+    json::serializeText(Option::Some(7).toJson()),
+  );
+  let s = test::eqStr(
+    s,
+    "Ok writes the ok member",
+    "{\"ok\":1}",
+    json::serializeText(Result::Ok(1).toJson()),
+  );
+  let s = test::eqStr(
+    s,
+    "Err writes the err member",
+    "{\"err\":\"bad\"}",
+    json::serializeText(Result::Err("bad").toJson()),
+  );
+  let s = test::eqStr(
+    s,
+    "a tuple writes an array",
+    "[1,\"two\"]",
+    json::serializeText((1, "two").toJson()),
+  );
+  let s = test::eqStr(s, "an array writes an array", "[2,3]", json::serializeText([2, 3].toJson()));
+
+  // The user impl wins in both directions (the synthesized forms never run).
+  let overridden = Overridden { n: 1 };
+  let s = test::eqStr(
+    s,
+    "a user toJson wins",
+    "\"custom\"",
+    json::serializeText(overridden.toJson()),
+  );
+  let overriddenBack: Overridden = json::parseAs[Overridden]("\"custom\"".intoBytes()).mapErr(fn(e) => e.msg).unwrapOr(
+    Overridden { n: 0 - 1 },
+  );
+  let s = test::eqI32(s, "a user fromJson wins", 99, overriddenBack.n);
+
+  // Every decode failure names the member that failed, at the tree law's
+  // pos -1; a syntax error keeps the parse's own document offset.
+  let s = test::eqStr(
+    s,
+    "a missing member is named",
+    "field 'reading': missing @ -1",
+    decodeErr[Sensor]("{\"label\":\"a\"}"),
+  );
+  let s = test::eqStr(
+    s,
+    "an ill-shaped member is named",
+    "field 'reading': expected an integer @ -1",
+    decodeErr[Sensor]("{\"label\":\"a\",\"reading\":\"x\"}"),
+  );
+  let s = test::eqStr(
+    s,
+    "an out-of-range i32 is refused, at the tree's own Int spelling",
+    "field 'val': value out of range for i32 @ -1",
+    decodeErr[Chain]("{\"val\":99999999999,\"next\":null}"),
+  );
+  let s = test::eqStr(
+    s,
+    "a non-object document is refused for a struct",
+    "expected an object for 'Sensor' @ -1",
+    decodeErr[Sensor]("[]"),
+  );
+  let s = test::eqStr(
+    s,
+    "a member the type does not name is ignored",
+    "{\"active\":true,\"label\":\"a\",\"ratio\":1,\"raw\":\"\",\"reading\":9}",
+    json::serializeText(
+      json::parseAs[Sensor]("{\"label\":\"a\",\"reading\":9,\"ratio\":1,\"raw\":\"\",\"active\":true,\"extra\":0}".intoBytes()).unwrapOr(sensor).toJson(
+      ),
+    ),
+  );
+  let s = test::eqStr(
+    s,
+    "an unknown variant tag is refused",
+    "unknown variant of 'Event' @ -1",
+    decodeErr[Event]("\"Sleep\""),
+  );
+  let s = test::eqStr(
+    s,
+    "a wrong-shape variant tree is refused",
+    "expected a string or object for 'Event' @ -1",
+    decodeErr[Event]("7"),
+  );
+  let s = test::eqStr(
+    s,
+    "a nested failure carries one path step per level",
+    "field 'next': field 'val': missing @ -1",
+    decodeErr[Chain]("{\"val\":1,\"next\":{\"next\":null}}"),
+  );
+  let syntax = json::parseAs[Sensor]("{\"label\" \"a\"}".intoBytes());
+  let s = test::isTrue(s, "a syntax error keeps the parse's own document offset", match syntax {
+    Result::Err(e) => e.pos == 9,
+    Result::Ok(_) => false,
+  });
+  let s = test::isTrue(
+    s,
+    "an integral field refuses the float spelling (the exactness law)",
+    json::parseAs[Sensor]("{\"label\":\"a\",\"reading\":9.5,\"ratio\":1,\"raw\":\"\",\"active\":true}".intoBytes()).isErr(
+    ),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

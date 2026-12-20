@@ -445,6 +445,23 @@ for (const [name, src, wantOut, wantRet] of P) {
       },
       scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: stdRoot }] }],
     });
+    // "STDDEP <source>" with "COMPILE-REJECT <needle>": the probe must fail
+    // to compile and the failure must name the needle — the refusal voices
+    // of the std-side contracts (the json traits' tree law) pin exactly.
+    if (wantOut === "COMPILE-REJECT" || (typeof wantOut === "string" && wantOut.startsWith("COMPILE-REJECT "))) {
+      const needle = wantOut === "COMPILE-REJECT" ? "" : wantOut.slice("COMPILE-REJECT ".length);
+      if (!pc.result.ok && (needle === "" || pc.result.diagnostics.some((d) => d.message.includes(needle)))) {
+        green++;
+        console.log("OK  " + name + " (rejected: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?") + ")");
+      } else if (!pc.result.ok) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — rejected, but no diagnostic names the needle: " + JSON.stringify(pc.result.diagnostics.map((d) => d.message)).slice(0, 160));
+      } else {
+        red++; reds.push(name);
+        console.log("RED " + name + " — expected rejection, compiled fine");
+      }
+      continue;
+    }
     if (!pc.result.ok) {
       red++; reds.push(name);
       console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));

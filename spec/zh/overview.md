@@ -165,7 +165,21 @@ instantiate 之前失败：`simdSupported()`（编译器的宿主助手）用一
   类型实参必须拥有每个有界 trait 的 `impl`——在每个调用点重新检查，
   因此递归和泛型调泛型会按实例化重新检查界限。在函数体内，对以裸类型
   参数声明的参数做方法调用，该方法必须由该参数的某个界限提供，并且
-  静态分发到该参数被实例化成的具体类型的 impl。
+  静态分发到该参数被实例化成的具体类型的 impl。界限可以像任何导入的类型一样
+  写成限定名：`T: json::ToJson`。
+- 合成 impl：编译器像写 Show 打印器那样写 impl——没有 derive，没有属性语法
+  （第 32 条的答案）。json 树的两个契约就住在 std/json 的 `Json` 类型旁边，
+  是普通的 trait：`trait ToJson { fn toJson(self) -> Json; }`，以及唯一方法是
+  转换函数的 `trait FromJson`——impl 头命名类型，`fn fromJson(v: Json) ->
+  Result[T, JErr]` 不收 `self`。一次 `.toJson()` 调用、一个 `T: json::ToJson` /
+  `T: json::FromJson` 界限、或一次 `json.parseAs[T](text)`，都会在程序第一次需要
+  它时为具体类型就地合成编译器提供的 impl——每个类型一个函数，从不需要就不付钱；
+  用户的 `impl`（两个 trait 皆可，写在任何已声明的类型上）总是胜出，泛型类型的
+  impl 按实例化逐个合成。形状是法律，不是选择：结构体的字段名就是按键序写出的键，
+  `Option` 可空，无载荷的枚举变体是其名字的字符串，带载荷的变体是
+  `{"tag": Name, "values": [...]}` 对象，元组与数组都是数组，serialize∘decode∘serialize
+  是不动点；树上无法承载的成员（`Map`/`Set`——表的成员顺序是它的历史，不是文档
+  法律——`weak`、函数值、定长数组）让类型没有 impl，并在调用点拒绝。
 - 固有 impl：`impl Name { ... }`，包括泛型 `impl Name[T] { ... }`。
 - 弱引用：`weak[T]`，用 `weak_new` 创建，用 `weak_upgrade` 转成
   `Option[T]`。

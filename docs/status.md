@@ -709,6 +709,16 @@ registry disagree, so the page cannot drift from the probes.
 - `nn/sgd-step-vector-bits`
 - `nn/densebackward-db-vector-bits`
 
+## json
+
+- `json/synth-struct-roundtrip`
+- `json/synth-enum-shapes`
+- `json/synth-recursive-chain`
+- `json/synth-user-impl-wins`
+- `json/synth-bound-generic`
+- `json/synth-decode-errors`
+- `json/synth-map-member-reject`
+
 ## div
 
 - `div/const-i32-magic7-differential`
