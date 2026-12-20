@@ -197,10 +197,11 @@ node packages/cli/dist/cli.js check examples/03-result.rho
 `rho help` is the manual. Bare `rho --help` lists every command with one line
 — `build`, `check`, `run`, `watch`, `test`, `fmt`, `lint`, `doc`, `init` /
 `new`, `package` — and `rho help <command>` (or `rho <command> --help`)
-prints that command's paragraphs: its flags, the exit-status law, the project
-rules and the diagnostics options. `rho --explain E0200` explains any
-diagnostic code, and [docs/errors.md](docs/errors.md) is the generated index
-of every code.
+prints that command's page: its usage line, its flags as an options list, at
+least one worked example, and the command's exit status. The pages never
+enumerate what another surface owns — `rho lint --list` prints the lint
+registry, and `rho --explain E0200` explains any diagnostic code, whose
+generated index lives at [docs/errors.md](docs/errors.md).
 
 ## Packages
 

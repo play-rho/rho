@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the CLI help surface is rebuilt** — `rho help <command>` (and
+  `rho <command> --help`) prints a one-screen page per command: a usage
+  line, a one-line summary, the flags as an options list, at least one
+  worked example, and the command's own exit-status line (`rho run`'s
+  seven-paragraph wall is gone), and `rho help` with no command prints the
+  command list with one-line summaries — the same lines the pages carry,
+  so the list cannot drift from them. The stale-list law lands with the
+  pages: no page hardcodes a count or enumerates a list another surface
+  owns — the lint page names no lint code (it points at `rho lint --list`
+  and `rho --explain`), the reserved feature tiers are read out of the
+  compiler's own table at run time, and the [build] key list lives on the
+  build page alone with the other override pages pointing back at it. The
+  manuals live in one per-command table (`packages/cli/src/help.ts`); the
+  parser↔manual cross-check keeps its directions and gains the shape laws
+  (usage, summary, options, an example, the exit status, the 44-line
+  screen ceiling) in `packages/cli/test/help.test.mjs`.
 - **`std/json`'s parse is restructured onto a byte cursor** — the ~1 MiB
   json kernel runs at 1.40x its hand-rolled JavaScript twin, down from
   3.58x: the parse caches the document length once and reads bytes

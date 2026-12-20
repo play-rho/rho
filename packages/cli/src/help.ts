@@ -1,0 +1,482 @@
+/**
+ * The rho CLI's help surface: one page per command plus the command list,
+ * every spelling rendered from the tables in this file — `rho help`,
+ * `rho help <command>`, `rho <command> --help` and the unknown-command dump
+ * all read the same source.
+ *
+ * Shape laws (pinned in packages/cli/test/help.test.mjs):
+ * - every command has a page: a usage line, a one-line summary, an options
+ *   list, at least one example, and its own exit-status line;
+ * - a page fits one screen (the test pins the line ceiling);
+ * - a page never hardcodes a count or enumerates a list another surface
+ *   owns. The lint page names no lint code and no lint count — `rho lint
+ *   --list` owns the registry and the page points there. The build page
+ *   owns the [build] key list; the pages that take the same overrides
+ *   point back at it. The reserved feature tiers are read out of the
+ *   compiler's own table, never spelled here.
+ */
+
+import { VERSION, WASM_FEATURES, wasmFeatureTier } from "@play-rho/compiler";
+
+/** One row of a page's Options list: the flag (or argument) and what it does. */
+interface HelpOption {
+  flag: string;
+  text: string;
+}
+
+/** One line of a page's Examples list. */
+interface HelpExample {
+  line: string;
+  comment?: string;
+}
+
+/** One command's manual — the page `rho help <command>` prints. */
+export interface CommandManual {
+  name: string;
+  /** The usage line, without the leading `rho `. Arms split on ` | `. */
+  usage: string;
+  /** The one-line summary under the usage; also the command list's line. */
+  summary: string;
+  /** The flags and arguments, one row each. */
+  options: HelpOption[];
+  /** The behavior laws that did not fit the options rows. */
+  notes: string[];
+  /** At least one real invocation per page. */
+  examples: HelpExample[];
+  /** The command's own exit-status line. */
+  exit: string;
+}
+
+/** The [build] override flags rho build, rho run, rho test and rho package share. */
+const BUILD_OVERRIDES: HelpOption[] = [
+  { flag: "--profile <name>", text: "layer a [profiles.<name>] table over [build]; flags win last" },
+  { flag: "--initial-pages <N>", text: "override [build] initial-pages (wasm pages)" },
+  { flag: "--max-pages <N>", text: "override [build] max-pages" },
+  { flag: "--stack-budget <N>", text: "override [build] stack-budget (bytes; 0 disables)" },
+  { flag: "--fixed-memory", text: "override [build] fixed-memory (memory never grows)" },
+  { flag: "--oom-hook", text: "override [build] oom hook (in-process engines only)" },
+];
+
+/**
+ * The reserved feature tiers, read from the compiler's table at run time —
+ * never spelled here, so a tier the compiler gains needs no help edit.
+ */
+const RESERVED_TIERS = WASM_FEATURES.filter((f) => wasmFeatureTier(f) === "reserved").join(", ");
+
+const COMMAND_MANUALS: CommandManual[] = [
+  {
+    name: "build",
+    usage:
+      "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--report[=file]] [--compare <prev>] [--diagnostics json] | build --lib [--out dist/]",
+    summary: "Compile to a WebAssembly binary — a file, a project, or the --lib library set",
+    options: [
+      {
+        flag: "[<file.rho>|<dir>]",
+        text: "a file builds alone; a directory (or rho.toml, or nothing) builds the project at or above it",
+      },
+      { flag: "-o <out.wasm>", text: "where the module lands (in a project: target/<name>/<name>.wasm)" },
+      {
+        flag: "--lib",
+        text: "build the publishable library set into --out <dir> (default dist/): <name>.wasm, the glue, .d.ts, a package.json skeleton; refuses -o, --web, --dts, --report, --compare",
+      },
+      { flag: "--out <dir>", text: "the --lib output directory" },
+      { flag: "--dts", text: "write TypeScript declarations beside the module" },
+      { flag: "--web", text: "write the browser ES-module glue (out.js) and its declarations" },
+      {
+        flag: "--report[=file]",
+        text: "print the per-function size report ('-' or no value: stdout); --compare <prev> diffs it against a previous report",
+      },
+      { flag: "--diagnostics json", text: "on failure print the diagnostics as a JSON array on stdout" },
+      ...BUILD_OVERRIDES,
+    ],
+    notes: [
+      "[build] owns the keys — oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, alloc-log, coverage (a bare simd key is a deprecated alias for features); the flags above override it, a selected profile layers over it, flags win last.",
+      'debug: false (the default), true (implies alloc-log), "full" (adds the debugger\'s step hook — rho-dap drives it — and refuses --wasmtime); coverage = true builds the per-statement counters in; oom = "hook" runs only in-process.',
+      `features lists the wasm features the build uses: "simd" is the default, and a program calling a SIMD builtin without it fails E0213; a reserved tier (${RESERVED_TIERS}) records a run target every host probes for.`,
+      "The project can be named, not just cd-ed into: a directory (or a rho.toml path) — 'rho build examples/app' — names the project the manifest at or above it describes; a directory with no manifest at or above it is refused, naming 'rho init' as the cure.",
+    ],
+    examples: [
+      { line: "rho build", comment: "build the enclosing project" },
+      { line: "rho build src/main.rho -o app.wasm", comment: "one file, explicit output" },
+      { line: "rho build --lib --out dist", comment: "the library artifact set" },
+      { line: "rho build --report --compare prev.txt", comment: "per-function byte deltas over a previous report" },
+    ],
+    exit: "Exit status: 0 the module emitted; 1 on every refusal — an unknown flag, an unreadable file, a compile failure.",
+  },
+  {
+    name: "check",
+    usage: "check [<file.rho>|<dir>] [--diagnostics json]",
+    summary: "Type-check without emitting a module",
+    options: [
+      {
+        flag: "[<file.rho>|<dir>]",
+        text: "a file is checked the way its project uses it; a directory (or rho.toml, or nothing) checks the entry's import closure",
+      },
+      {
+        flag: "--diagnostics json",
+        text: "on failure print the diagnostics as a JSON array on stdout (the usual per-file error tally on stderr is left out)",
+      },
+    ],
+    notes: [
+      "Outside a project the file IS the program: its pub fns are the compiled module's exports and must keep ABI-safe shapes.",
+      "Inside a project the entry and a *.test.rho check as the programs they are; any other file checks as a module — exactly the way an import of it compiles — so a library file checks cleanly before anything imports it.",
+      "A failed check prints each distinct code's errors-page anchor under the report; 'rho --explain <CODE>' reads the same text offline.",
+    ],
+    examples: [
+      { line: "rho check", comment: "check the enclosing project's entry" },
+      { line: "rho check src/geom/vec.rho", comment: "check one file the way an import of it compiles" },
+      { line: "rho check --diagnostics json", comment: "machine-readable diagnostics" },
+    ],
+    exit: "Exit status: 0 clean; 1 any error, or a refusal (an unknown flag, an unreadable file).",
+  },
+  {
+    name: "run",
+    usage: "run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs] [--report]",
+    summary: "Compile and run main() — a source, a project, or a prebuilt module",
+    options: [
+      {
+        flag: "[<file.rho>|<dir>|<module.wasm>]",
+        text: "nothing means the enclosing project; a .wasm runs as it stands — no compile, its rho_abi checked first",
+      },
+      {
+        flag: "--extern [<ns>=]<mod.mjs>",
+        text: "bind a shim ES module to the extern declarations of one namespace (repeatable; a bare name means 'env'; rho's own namespaces refuse the flag)",
+      },
+      {
+        flag: "--wasmtime",
+        text: "run under the external wasmtime instead of the in-process engine; no --extern, --report or --leak-report",
+      },
+      { flag: "--report", text: "per-function alloc/dup/drop counters on stderr after the run" },
+      {
+        flag: "--leak-report",
+        text: "the leak histogram when main() leaves heap objects live (needs the alloc log: [build] alloc-log, or a module built with it)",
+      },
+      ...BUILD_OVERRIDES,
+    ],
+    notes: [
+      "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input.",
+      "Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap — an --extern of the same name replaces one wholesale.",
+      "An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
+      "'rho help build' owns the [build] keys the override flags spell; a .wasm argument refuses them — build first, then run.",
+    ],
+    examples: [
+      { line: "rho run", comment: "build and run the enclosing project" },
+      { line: "rho run examples/app", comment: "run a project from anywhere" },
+      { line: "rho run app.wasm", comment: "run a prebuilt module" },
+      { line: "rho run --extern env=shim.mjs main.rho", comment: "bind host functions" },
+    ],
+    exit: "Exit status: main()'s return truncated to the low byte (0 for a unit main); 1 on refusal; --wasmtime hands wasmtime's status through.",
+  },
+  {
+    name: "watch",
+    usage: "watch [<file.rho>|<dir>] [--run]",
+    summary: "Recompile on every save; with --run, run again on each",
+    options: [
+      { flag: "[<file.rho>|<dir>]", text: "the entry to watch; nothing means the enclosing project" },
+      { flag: "--run", text: "re-run the program after every good build; the next save kills the previous run first" },
+    ],
+    notes: [
+      "The watched set is the import closure the compiler loaded — the sources, the reached dependency files, the governing rho.tomls — never a directory glob; the builtin std stays out.",
+      "One line per build: '10:32:05 ok — 3.1 ms', or the first diagnostic's file:line:col. A compile failure is a line, not an exit: watch stays up.",
+      "Events coalesce in a 50 ms debounce window; RHO_WATCH_DEBOUNCE_MS overrides it.",
+      "Ctrl-C closes with a summary — 'watched 12 files, 34 builds, 2 errors' — and exit status 0.",
+    ],
+    examples: [
+      { line: "rho watch", comment: "rebuild the enclosing project on every save" },
+      { line: "rho watch --run", comment: "re-run after each good build" },
+      { line: "RHO_WATCH_DEBOUNCE_MS=200 rho watch", comment: "widen the debounce window" },
+    ],
+    exit: "Exit status: 0 on Ctrl-C (with the summary); 1 the target does not resolve at start, or the watch cannot observe.",
+  },
+  {
+    name: "test",
+    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--wasmtime]",
+    summary: "Run *.test.rho files — a test passes when its run exits 0",
+    options: [
+      {
+        flag: "[paths...]",
+        text: "default: every *.test.rho under the working directory (the enclosing project when inside one); --list only names them",
+      },
+      { flag: "--list", text: "name the test files and exit" },
+      {
+        flag: "--filter S",
+        text: "keep tests whose title (the // title:) or path contains S, case-insensitively; repeatable; matching nothing is an error",
+      },
+      { flag: "--timeout S", text: "per-file limit in seconds, compile included (default 60; 0 disables)" },
+      { flag: "--coverage", text: "per-statement counters; each file's covered ranges print after its result" },
+      { flag: "--lcov <file>", text: "write the same numbers as an LCOV tracefile ('-' means stdout)" },
+      { flag: "-q, --quiet", text: "drop the passing lines; failures and the summary always print" },
+      { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage and --lcov)" },
+      ...BUILD_OVERRIDES,
+    ],
+    notes: [
+      "Files run in parallel, one worker per file, verdict lines in discovery order; a failed test's own stdout — the failure report — prints under its verdict.",
+      "Expectations live in code (std/test's Suite; main returns test.exitCode(s)), never in comment headers.",
+      "A directory argument compiles with the project the directory sits in — 'rho test examples/app' tests a project from anywhere; a file named directly stays single-file.",
+      "'rho help build' owns the [build] keys the override flags spell.",
+    ],
+    examples: [
+      { line: "rho test", comment: "run every test under the working directory" },
+      { line: "rho test --filter json", comment: "only tests matching 'json'" },
+      { line: "rho test --coverage --lcov lcov.info", comment: "coverage on the console and as LCOV" },
+    ],
+    exit: "Exit status: 0 every file passed; 1 a file failed or timed out, or a refusal (a filter matching nothing, an unknown flag).",
+  },
+  {
+    name: "fmt",
+    usage: "fmt [paths...] [--check] [--diff]",
+    summary: "Format *.rho files in place",
+    options: [
+      {
+        flag: "[paths...]",
+        text: "default: every *.rho under the working directory; a directory is searched the way rho test searches one",
+      },
+      { flag: "--check", text: "verify the files are formatted; writes nothing, exits 1 when one would change" },
+      { flag: "--diff", text: "print the unified diff of what would change; writes nothing, fails like --check" },
+    ],
+    notes: [
+      "--check --diff together is the CI shape: the check summary stays on stdout, the diff rides stderr.",
+      "A file whose comments the formatter cannot place is left unchanged and fails the run — a comment is never dropped.",
+    ],
+    examples: [
+      { line: "rho fmt", comment: "format everything under the working directory" },
+      { line: "rho fmt --check --diff", comment: "verify, and show what would change" },
+      { line: "rho fmt src/geom", comment: "format one directory" },
+    ],
+    exit: "Exit status: 0 nothing to change; 1 a file would change (--check, --diff) or its comments cannot be placed (in place too).",
+  },
+  {
+    name: "lint",
+    usage: "lint [paths...] [--fix] [--list]",
+    summary: "Lint *.rho files — the compiler's style and documentation warnings, with mechanical fixes",
+    options: [
+      {
+        flag: "[paths...]",
+        text: "default: every *.rho under the working directory; a directory is searched the way rho test searches one",
+      },
+      {
+        flag: "--fix",
+        text: "apply every mechanical fix in place; a rewrite that does not compile reverts the file byte-for-byte",
+      },
+      { flag: "--list", text: "print the lint registry — every code, its rule and its fix — and exit 0" },
+    ],
+    notes: [
+      "Every finding is a warning carrying its code and its errors-page anchor; 'rho lint --list' enumerates the lints and 'rho --explain <CODE>' explains one.",
+      "The exit status is 1 while any finding stands, so a CI gates on it; a file the compiler refuses is reported in full and counts as failed.",
+      "A file with a finding that has no mechanical fix is left untouched, never half-edited; a fully fixed run exits 0.",
+      "A file lints as the module it ships as; a *.test.rho file or a file declaring fn main lints as the root it is.",
+      "Under the compile's own std dependency — or a linted directory named 'std' — a unit also owes its module example, so 'rho lint std' is the std tree's own gate.",
+    ],
+    examples: [
+      { line: "rho lint", comment: "lint everything under the working directory" },
+      { line: "rho lint std", comment: "gate the std tree" },
+      { line: "rho lint --fix src", comment: "apply the mechanical fixes in place" },
+      { line: "rho lint --list", comment: "every lint, its rule and its fix" },
+    ],
+    exit: "Exit status: 0 no finding stands (an all-fixed --fix run included); 1 findings stand or a file failed to compile.",
+  },
+  {
+    name: "doc",
+    usage: "doc [<file.rho>|<dir>] [--builtins] [--capabilities] [--out <file>]",
+    summary: "Emit the API reference as markdown",
+    options: [
+      {
+        flag: "[<file.rho>|<dir>]",
+        text: "one file, or the entry of the enclosing (or named) project; nothing means the enclosing project",
+      },
+      { flag: "--builtins", text: "document the builtin types, their methods and the builtin functions instead; no file argument" },
+      {
+        flag: "--capabilities",
+        text: "list what each unit needs instead — its #[requires] tiers, its simd use, its host groups",
+      },
+      { flag: "--out <file>", text: "write the markdown there instead of stdout" },
+    ],
+    notes: [
+      "pub fns, structs, enums, traits and constants, each described by its /// doc run (a blank line or another comment ends a run; non-pub items are not listed).",
+      "A /// run at the top of the file is the module description; inside a run, '# ' opens a named section and a fenced rho block is a code example.",
+      "Only a clean parse is required — the source is not type-checked; --builtins and --capabilities gate the same way and refuse each other.",
+      "The run closes with one coverage line on stderr — how many pub fns carry a fenced example ('doc: N/M pub fns with an example (P%)').",
+    ],
+    examples: [
+      { line: "rho doc", comment: "document the enclosing project's entry" },
+      { line: "rho doc --builtins", comment: "the builtin types and functions" },
+      { line: "rho doc --capabilities std", comment: "what each std unit needs" },
+      { line: "rho doc --out api.md src/json.rho", comment: "write one module's reference" },
+    ],
+    exit: "Exit status: 0 the markdown printed; 1 the source did not parse (or the flags conflict).",
+  },
+  {
+    name: "init",
+    usage: "init [<dir>] [--force]",
+    summary: "Scaffold a hello-world project",
+    options: [
+      { flag: "[<dir>]", text: "where to scaffold (default .)" },
+      {
+        flag: "--force",
+        text: "into a non-empty directory: add only the missing scaffold files; an existing file is never rewritten",
+      },
+    ],
+    notes: [
+      "Writes rho.toml (every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore.",
+      "A non-empty directory refuses without --force. 'rho new' is an alias.",
+      "'rho run' inside the directory builds and runs the program.",
+    ],
+    examples: [
+      { line: "rho init hello", comment: "scaffold into ./hello" },
+      { line: "rho init --force", comment: "fill in the missing files of a non-empty directory" },
+    ],
+    exit: "Exit status: 0 scaffolded; 1 a non-empty target without --force.",
+  },
+  {
+    name: "new",
+    usage: "new [<dir>] [--force]",
+    summary: "Alias for rho init",
+    options: [
+      { flag: "[<dir>]", text: "where to scaffold (default .)" },
+      {
+        flag: "--force",
+        text: "into a non-empty directory: add only the missing scaffold files; an existing file is never rewritten",
+      },
+    ],
+    notes: [
+      "Writes the same scaffold 'rho init' writes; see 'rho help init'.",
+      "A non-empty directory refuses without --force.",
+    ],
+    examples: [
+      { line: "rho new hello", comment: "scaffold into ./hello" },
+      { line: "rho new --force", comment: "fill in the missing files of a non-empty directory" },
+    ],
+    exit: "Exit status: 0 scaffolded; 1 a non-empty target without --force.",
+  },
+  {
+    name: "package",
+    usage: "package [<dir>]",
+    summary: "Zip a project for distribution",
+    options: [
+      {
+        flag: "[<dir>]",
+        text: "the enclosing project, or the one a directory (or rho.toml) names; there is no single-file shape",
+      },
+      ...BUILD_OVERRIDES,
+    ],
+    notes: [
+      "Writes target/package/<name>-<version>.zip: the module, the sources, the manifest, and the used [dependencies] sources at their project-relative paths — unused dependency files stay out.",
+      "There is no registry, no git resolution and no lockfile: a [dependencies] entry maps a name to a vendored directory (or an npm tarball), and an import names the dependency.",
+      "Ship the declarations too when [build] dts = true.",
+      "'rho help build' owns the [build] keys the override flags spell.",
+      "Unpack it anywhere and 'rho run' the project it becomes — or run the shipped module as it stands.",
+    ],
+    examples: [
+      { line: "rho package", comment: "zip the enclosing project" },
+      { line: "rho package examples/app", comment: "zip a project from anywhere" },
+    ],
+    exit: "Exit status: 0 the archive written; 1 any refusal (a directory with no rho.toml at or above it among them).",
+  },
+  {
+    name: "help",
+    usage: "help [<command>]",
+    summary: "Print the command list, or one command's manual",
+    options: [{ flag: "[<command>]", text: "the command whose manual to print; nothing prints the command list" }],
+    notes: [
+      "'rho <command> --help' prints the same manual — one source, two spellings.",
+      "A '--' ends the flags first, so a path named '--help' still reaches the command.",
+      "'rho --explain <CODE>' explains a diagnostic code; 'rho --version' prints the version.",
+    ],
+    examples: [
+      { line: "rho help", comment: "the command list" },
+      { line: "rho help run", comment: "one command's manual" },
+      { line: "rho run --help", comment: "the same manual at the flag" },
+    ],
+    exit: "Exit status: 0.",
+  },
+];
+
+/** The manual for a command name, or undefined when no such command. */
+export function commandManual(cmd: string): CommandManual | undefined {
+  return COMMAND_MANUALS.find((manual) => manual.name === cmd);
+}
+
+/** Every command name, in help order. */
+export function commandNames(): string[] {
+  return COMMAND_MANUALS.map((manual) => manual.name);
+}
+
+/** The banner line every help output starts with. */
+function banner(): string {
+  return `rho ${VERSION} — WebAssembly-first programming language`;
+}
+
+/**
+ * Render one command's page: the banner, the usage line, the summary, the
+ * options in a compact list, the notes, the examples, and the command's own
+ * exit-status line. One screen — the test pins the ceiling.
+ */
+export function renderCommandManual(manual: CommandManual): string {
+  const lines: string[] = [];
+  lines.push(banner());
+  lines.push("");
+  lines.push(`Usage: rho ${manual.usage}`);
+  lines.push("");
+  lines.push(`  ${manual.summary}`);
+  lines.push("");
+  lines.push("Options:");
+  const flagWidth = Math.max(...manual.options.map((option) => option.flag.length)) + 2;
+  for (const option of manual.options) {
+    lines.push(`  ${option.flag.padEnd(flagWidth)}${option.text}`);
+  }
+  if (manual.notes.length > 0) {
+    lines.push("");
+    lines.push("Notes:");
+    for (const note of manual.notes) lines.push(`  ${note}`);
+  }
+  lines.push("");
+  lines.push("Examples:");
+  const exampleWidth = Math.max(...manual.examples.map((example) => example.line.length)) + 2;
+  for (const example of manual.examples) {
+    const comment = example.comment !== undefined ? `# ${example.comment}` : "";
+    lines.push(`  ${example.line.padEnd(exampleWidth)}${comment}`);
+  }
+  lines.push("");
+  lines.push(manual.exit);
+  lines.push("See 'rho --help' for the command list.");
+  return lines.join("\n");
+}
+
+/**
+ * Render the command list — `rho help` with no command, `rho --help`, bare
+ * `rho`: every command with its one-line summary (the same summary the
+ * command's own page carries, so the list cannot drift from the pages),
+ * then the dispatcher verbs that are not commands.
+ */
+export function renderCommandList(): string {
+  const lines: string[] = [];
+  lines.push(banner());
+  lines.push("");
+  lines.push("Usage: rho <command> [options]");
+  lines.push("");
+  lines.push("Commands:");
+  const nameWidth = Math.max(...COMMAND_MANUALS.map((manual) => `rho ${manual.name}`.length)) + 2;
+  for (const manual of COMMAND_MANUALS) {
+    lines.push(`  ${`rho ${manual.name}`.padEnd(nameWidth)}${manual.summary}`);
+  }
+  lines.push("");
+  lines.push("Also:");
+  const alsoRows: [string, string][] = [
+    ["rho --explain <CODE>", "Explain a diagnostic code ('rho --explain E0200')"],
+    ["rho --version", "Print the version (also 'rho version', 'rho -v', 'rho -V')"],
+  ];
+  const alsoWidth = Math.max(...alsoRows.map(([label]) => label.length)) + 2;
+  for (const [label, text] of alsoRows) {
+    lines.push(`  ${label.padEnd(alsoWidth)}${text}`);
+  }
+  lines.push("");
+  lines.push("Run 'rho help <command>' for a command's manual — usage, options, examples, exit status.");
+  return lines.join("\n");
+}
+
+/**
+ * The `--explain` topic paragraph: what a diagnostic code's registry entry
+ * says and where the generated page lives. `rho --explain --help` prints it.
+ */
+export const HELP_EXPLAIN =
+  "rho --explain <CODE>: prints one diagnostic code's registry entry — the short name, the phase and family, what the family covers, the rule behind the code (its cause), the repair (its fix), a representative message and a minimal reproducer — plus the link to the generated errors page (docs/errors.md), where every code has the same text under its own anchor. 'rho check' prints that link under every report; the LSP attaches it to each diagnostic as the code's 'more information' URL. The registry lives in the compiler (@play-rho/compiler/diagnostics), and a raise site without a registry entry fails the census test, so the page, the explain text and the compiler's codes can never drift apart.";

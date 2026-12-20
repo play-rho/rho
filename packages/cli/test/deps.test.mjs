@@ -115,8 +115,8 @@ function readZip(bytes) {
 
 describe("rho path dependencies", () => {
   it("help documents the [dependencies] table", () => {
-    const help = rhoIn(process.cwd(), "--help");
-    assert.match(help.stdout, /\[dependencies\] table in rho\.toml maps a name to a directory/);
+    const help = rhoIn(process.cwd(), "help", "package");
+    assert.match(help.stdout, /a \[dependencies\] entry maps a name to a vendored directory/);
     assert.match(help.stdout, /no registry, no git resolution and no lockfile/);
   });
 

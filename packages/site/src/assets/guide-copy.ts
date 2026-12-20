@@ -123,7 +123,7 @@ export const GUIDE_COPY: Copy = {
     "guide.projects.body2":
       "Named a directory, <code>rho test</code> searches the whole project for <code>*.test.rho</code> files — rooted at the manifest — and compiles them with the project's <code>[build]</code> options and <code>[dependencies]</code> graph, so a test sees what the program sees; a test file named directly stays single-file. <code>rho doc</code> prints the project's public API as markdown, and <code>rho package</code> zips the built module with exactly the sources that produced it — the archive unpacks into a project that runs again (<code>rho run</code>), and the shipped module runs as it stands (<code>rho run hello.wasm</code>). The boundary points both ways: a compiled module named to a source-only command (<code>rho build</code>, <code>rho check</code>, <code>rho doc</code>, <code>rho fmt</code>, <code>rho watch</code>) is refused with the pointed cure — <code>rho run app.wasm</code> — instead of a wall of binary-noise parse errors.",
     "guide.projects.readme":
-      "The full project reference — the manifest's tables, the dependencies law — is the CLI's own manual: <code>rho help</code> prints every topic paragraph, and <code>rho help build</code>, <code>rho help package</code>, <code>rho help test</code> spell each command's law on the command line.",
+      "The full project reference — the manifest's tables, the dependencies law — is the CLI's own manual: <code>rho help</code> lists the commands, and <code>rho help build</code>, <code>rho help package</code>, <code>rho help test</code> spell each command's manual — usage, options, examples — on the command line.",
 
     "guide.testing.title": "Tests",
     "guide.testing.body":
@@ -317,7 +317,7 @@ export const GUIDE_COPY: Copy = {
     "guide.projects.body2":
       "给 <code>rho test</code> 命名一个目录，它就以清单为根搜遍整个项目的 <code>*.test.rho</code> 文件，并用项目的 <code>[build]</code> 选项与 <code>[dependencies]</code> 图编译它们——测试看见的与程序看见的一样；直接点名测试文件仍是单文件命令。<code>rho doc</code> 把项目的公开 API 打印成 markdown，<code>rho package</code> 把编出的模块连同恰好产出它的那些源码打进 zip——压缩包解开就是一个能再运行的项目（<code>rho run</code>），随包的模块也能原样运行（<code>rho run hello.wasm</code>）。边界双向把关：把编译好的模块交给只吃源码的命令（<code>rho build</code>、<code>rho check</code>、<code>rho doc</code>、<code>rho fmt</code>、<code>rho watch</code>）会得到对症的拒绝——<code>rho run app.wasm</code>——而不是满屏的二进制噪音解析错误。",
     "guide.projects.readme":
-      "完整的项目参考——清单的各张表、依赖法则——是 CLI 自己的手册：<code>rho help</code> 打印每一段主题，<code>rho help build</code>、<code>rho help package</code>、<code>rho help test</code> 在命令行上写明每条命令的法则。",
+      "完整的项目参考——清单的各张表、依赖法则——是 CLI 自己的手册：<code>rho help</code> 列出全部命令，<code>rho help build</code>、<code>rho help package</code>、<code>rho help test</code> 在命令行上写明每条命令的手册——用法、选项、示例。",
 
     "guide.testing.title": "测试",
     "guide.testing.body":

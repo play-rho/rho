@@ -208,15 +208,13 @@ describe("source-first: pointed refusals, never a wasm-path demand", () => {
     }));
 
   it("the manuals describe the source-first interface", () => {
-    const help = rho("--help");
-    assert.equal(help.status, 0);
-    assert.match(help.stdout, /rho run \[<file\.rho>\|<dir>\|<module\.wasm>\]/);
-    assert.match(help.stdout, /rho build \[<file\.rho>\|<dir>\]/);
-    assert.match(help.stdout, /rho package \[<dir>\]/);
-    // The projects paragraph names the directory-argument law.
-    assert.match(help.stdout, /a directory argument \(or a rho\.toml path\)/);
+    assert.match(rho("help", "run").stdout, /rho run \[<file\.rho>\|<dir>\|<module\.wasm>\]/);
+    assert.match(rho("help", "build").stdout, /rho build \[<file\.rho>\|<dir>\]/);
+    assert.match(rho("help", "package").stdout, /rho package \[<dir>\]/);
+    // The build page names the directory-argument law.
+    assert.match(rho("help", "build").stdout, /a directory \(or a rho\.toml path\)/);
     for (const [cmd, pattern] of [
-      ["run", /a source, a project directory, or a compiled module/],
+      ["run", /a source, a project, or a prebuilt module/],
       ["package", /Usage: rho package \[<dir>\]/],
       ["test", /'rho test examples\/app' tests a project from anywhere/],
     ]) {
