@@ -6,7 +6,7 @@ import {
   type PublishDiagnosticsParams,
   type SignatureHelp,
 } from "../src/handlers.js";
-import { formatFnSignature } from "../src/analysis.js";
+import { formatFnSignature } from "../src/analysis/index.js";
 
 /**
  * Default parameter values on the editor surfaces: signature help names the

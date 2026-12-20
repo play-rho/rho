@@ -31,7 +31,7 @@ import {
   type LspPosition,
   type SignatureHelp,
   type SignatureInformation,
-} from "./analysis.js";
+} from "./analysis/index.js";
 import { formatConstDefault } from "@play-rho/compiler";
 import type { Expr, Module, Span } from "@play-rho/compiler";
 

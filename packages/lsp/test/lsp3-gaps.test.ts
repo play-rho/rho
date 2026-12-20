@@ -17,7 +17,7 @@ import {
   type WorkspaceEdit,
   type WorkspaceSymbolInfo,
 } from "../src/handlers.js";
-import { symbolQueryMatches } from "../src/analysis.js";
+import { symbolQueryMatches } from "../src/analysis/index.js";
 
 /**
  * The gaps this server round closes, each driven through the real handlers:

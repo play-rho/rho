@@ -16,7 +16,7 @@ import {
   type LspDiagnostic,
   type PublishDiagnosticsParams,
 } from "../src/handlers.js";
-import { INLAY_HINT_KIND_TYPE } from "../src/analysis.js";
+import { INLAY_HINT_KIND_TYPE } from "../src/analysis/index.js";
 
 /**
  * The language server's own style lints — W0204 (discarded results), W0205

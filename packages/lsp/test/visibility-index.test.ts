@@ -10,7 +10,7 @@ import {
   findEnclosingFn,
   findEnclosingFnWalk,
   visibleLocalAt,
-} from "../src/analysis.js";
+} from "../src/analysis/index.js";
 
 /**
  * The visibility-interval index must answer exactly what the reference walks

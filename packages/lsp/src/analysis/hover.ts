@@ -1,0 +1,1157 @@
+/**
+ * Hover: `hoverAt` and the context-driven hover resolution it dispatches to,
+ * plus the doc-comment and struct-field helpers hover, completion and
+ * rename share.
+ */
+
+import type * as Compiler from "@play-rho/compiler";
+import { resolveMethodDocumentation } from "@play-rho/compiler/builtins-doc";
+import type { CallExpr, CheckResult, EnumDecl, EnumDef, Expr, FnDecl, ForStmt, IdentExpr, IfExpr, ImplDecl, PathExpr, ProjectModuleInfo, RhoType, Span, StructDecl, StructDef, Token, TraitDecl, TypeExpr, VariantLayout } from "./compiler-types.js";
+import {
+  builtinFunctionOf,
+  builtinTypeOf,
+  CompletionItemKind,
+  docMarkdown,
+  formatEnumDecl,
+  formatExternSignature,
+  formatFnSignature,
+  formatRhoType,
+  formatStructDecl,
+  formatTypeExpr,
+  formatVariantSignature,
+  positionToOffset,
+  rhoMarkdown,
+  spanContainsInclusive,
+  spanToRange,
+  type AnalysisDoc,
+  type CompletionItem,
+  type Hover,
+  type LspPosition,
+  type LspRange,
+} from "./doc.js";
+import {
+  constDeclSignature,
+  deferredAssignmentSeen,
+  findConstDecl,
+  findEnumDecl,
+  findExternDecl,
+  findFnDecl,
+  findStructDecl,
+  findTokenAtOffset,
+  findTraitDecl,
+  formatTraitDecl,
+  signatureForFnDecl,
+  type AstContext,
+} from "./locals.js";
+import {
+  findAstContext,
+  findEnclosingFn,
+  innermostAstNode,
+  lookupType,
+  resolveEnumDefByName,
+  resolveStructDefByName,
+  visibleLocalAt,
+} from "./visibility-index.js";
+import { closeAfter, openBrackets, tokenCountBefore } from "./completion.js";
+import {
+  baseTypeName,
+  hoverForConstructorSugar,
+  hoverForFloatMethod,
+  receiverOfRhoType,
+  showDefaultHover,
+} from "./dot-completions.js";
+import { builtinMethodsOfTypeName } from "./signature-help.js";
+import {
+  interpIdentSpanAt,
+  onModuleHead,
+  plainPathSegments,
+  writtenHeadOfSpan,
+} from "./rename.js";
+import { identBeforeBracketGroup, isStructLiteralBrace } from "./semantic-tokens.js";
+
+/**
+ * The contiguous `//` comment run on the lines directly above a declaration
+ * (the way `///` headers are written over std's items), as one string.
+ * Undefined when no readable comment sits directly above: every comment of
+ * the run stands on its own line (a trailing note on a code line documents
+ * nothing that follows it), a blank line ends the run — `rho doc`'s law, so
+ * a unit's header comment never joins the first declaration's own run — and
+ * between the run and the declaration's own line there may be nothing but
+ * whitespace and the declaration's keywords. Block comments stay out — they
+ * annotate nothing by position the way a line above a name does.
+ */
+export function docCommentAbove(doc: AnalysisDoc, nameSpan: Span): string | undefined {
+  const declLineStart = doc.text.lastIndexOf("\n", Math.max(0, nameSpan.start - 1)) + 1;
+  const parts: string[] = [];
+  let boundary = declLineStart;
+  for (let i = doc.comments.length - 1; i >= 0; i--) {
+    const comment = doc.comments[i]!;
+    // Scanned nearest-first: a comment at or below the boundary is not a
+    // candidate — look higher.
+    if (comment.end > boundary) continue;
+    // Code between this comment and the boundary ends the block.
+    if (doc.text.slice(comment.end, boundary).trim() !== "") break;
+    // A blank line ends the run, the way `rho doc` reads one: the unit
+    // header a declaration follows stays the module's description and never
+    // rides the declaration's hover too.
+    if (/\n[^\S\n]*\n/.test(doc.text.slice(comment.end, boundary))) break;
+    const ownLineStart = doc.text.lastIndexOf("\n", Math.max(0, comment.start - 1)) + 1;
+    if (doc.text.slice(ownLineStart, comment.start).trim() !== "") break;
+    const text = comment.text.replace(/\s+$/, "");
+    if (!text.startsWith("//")) break;
+    parts.unshift(text.replace(/^\/\/+/, "").trimStart());
+    boundary = comment.start;
+  }
+  return parts.length > 0 ? parts.join("\n") : undefined;
+}
+
+/**
+ * The doc comment above a declaration in an imported module's own source:
+ * the same contiguous-own-line law `docCommentAbove` walks the open
+ * document's scanned comments with, run as a plain line scan over the
+ * module's text (its comments were never scanned into `doc.comments`, and
+ * the declaration's span addresses the composite source).
+ */
+function moduleDocCommentAbove(module: Compiler.ProjectModuleInfo, nameSpan: Span): string | undefined {
+  const local = nameSpan.start - module.base;
+  const source = module.source;
+  const declLineStart = source.lastIndexOf("\n", Math.max(0, local - 1)) + 1;
+  // Slice off the final newline first: its split artifact is the empty
+  // string, not a blank line above the declaration.
+  const head = source.slice(0, declLineStart);
+  const lines = head.endsWith("\n") ? head.slice(0, -1).split("\n") : head.split("\n");
+  const parts: string[] = [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const trimmed = lines[i]!.trim();
+    // A blank line ends the run — `rho doc`'s law, and what keeps a unit's
+    // header (a /// block above a blank line) off its first declaration's
+    // hover. Code ends it too.
+    if (trimmed === "") break;
+    if (!trimmed.startsWith("//")) break;
+    parts.unshift(trimmed.replace(/^\/\/+/, "").trimStart());
+  }
+  return parts.length > 0 ? parts.join("\n") : undefined;
+}
+
+/**
+ * The doc comment above the declaration `nameSpan` names: the open
+ * document's own comment scan for a root-file span, the owning imported
+ * module's source scan for a composite one (a resolved analysis's merged
+ * module carries imported declarations past the root text's end).
+ */
+function declDocComment(doc: AnalysisDoc, nameSpan: Span): string | undefined {
+  if (nameSpan.start < doc.text.length && nameSpan.end <= doc.text.length) {
+    return docCommentAbove(doc, nameSpan);
+  }
+  const modules = doc.project?.modules;
+  if (modules === undefined) return undefined;
+  // The owning module: the last one whose base is at or before the span
+  // (the same rule the compiler's locateDiagnostic applies to diagnostics;
+  // inlined here — this file imports the compiler's types only).
+  let owner: ProjectModuleInfo | undefined;
+  for (const info of modules) {
+    if (nameSpan.start >= info.base) owner = info;
+    else break;
+  }
+  if (owner === undefined || owner.base === 0) return undefined;
+  return moduleDocCommentAbove(owner, nameSpan);
+}
+
+/** The enum's display name in a variant hover or signature: the builtin Option/Result spellings stay unparameterized (`Option.Some`), a user enum's resolved name stands (a module-qualified one included). */
+function variantEnumLabel(def: EnumDef): string {
+  return def.genericBase ?? def.name;
+}
+
+/**
+ * Whether `node` — the innermost call or path at the hover position — spells
+ * an enum constructor's name at `word`: a call whose callee is the plain
+ * identifier or a path ending in it (`Option.Some`), or a bare path value
+ * (`Option.None`). A method call's callee (a `recv.name` field access) is
+ * not a constructor.
+ */
+function isEnumCtorName(node: Record<string, unknown>, word: string): boolean {
+  if (node.kind === "CallExpr") {
+    const callee = node.callee as Record<string, unknown> | undefined;
+    if (callee === undefined) return false;
+    if (callee.kind === "IdentExpr") return callee.name === word;
+    if (callee.kind === "PathExpr") return pathEndsWith(callee, word);
+    return false;
+  }
+  if (node.kind === "PathExpr") return pathEndsWith(node, word);
+  return false;
+}
+
+/** Whether a PathExpr's last segment is `word` (`Option.Some` ends in `Some`). */
+function pathEndsWith(node: Record<string, unknown>, word: string): boolean {
+  const segments = node.segments as string[] | undefined;
+  if (segments === undefined || segments.length === 0) return false;
+  return segments[segments.length - 1] === word;
+}
+
+/**
+ * The signature line of one resolved enum variant, from the checker's
+ * layout: payloads printed when the variant carries them
+ * (`Option.Some(i32)`), the bare `Enum.Variant` spelling otherwise.
+ */
+function variantLayoutSignature(enumLabel: string, layout: VariantLayout): string {
+  return layout.payloads.length > 0
+    ? `${enumLabel}.${layout.name}(${layout.payloads.map(formatRhoType).join(", ")})`
+    : `${enumLabel}.${layout.name}`;
+}
+
+/**
+ * The signature line of one checker-resolved enum variant (`enumCtors`'s
+ * answer, a pattern resolution's answer).
+ */
+function resolvedVariantSignature(info: {
+  def: EnumDef;
+  variantIndex: number;
+}): string {
+  const layout = info.def.variants[info.variantIndex];
+  if (layout === undefined) return variantEnumLabel(info.def);
+  return variantLayoutSignature(variantEnumLabel(info.def), layout);
+}
+
+/** The fields of one struct, ready for a completion list: the checker's resolved field types when the instance is known, the authored declaration's otherwise, with the field's doc comment when the declaration is this file's. */
+function structFieldItems(
+  doc: AnalysisDoc,
+  name: string,
+  skip: ReadonlySet<string>,
+): CompletionItem[] {
+  const ownDecl = findStructDecl(doc.module, baseTypeName(name));
+  let def: StructDef | undefined;
+  let decl: StructDecl | undefined;
+  if (name.includes(".")) {
+    // An imported struct (`fmt.Spec`, aliased as `f.Spec`): the merged
+    // tables resolve the qualified name; the declaration lives in the
+    // module's own AST. The head may spell either the import's local name
+    // (the written text) or the module's internal name (the merged AST's
+    // rewritten node) — `importedModule` answers both, and the scan keys on
+    // the internal spelling either way.
+    const looked = lookupType(doc, name);
+    if (looked !== undefined && looked.kind === "struct") def = looked.def;
+    const cut = name.indexOf(".");
+    const module = importedModule(doc, name.slice(0, cut));
+    const scanKey =
+      module !== undefined ? `${module.name}${name.slice(cut)}` : name;
+    decl = module?.ast.items.find(
+      (item): item is StructDecl => item.kind === "StructDecl" && item.name === scanKey,
+    );
+  } else {
+    const looked = lookupType(doc, name);
+    if (looked !== undefined && looked.kind === "struct") def = looked.def;
+    decl = ownDecl;
+  }
+  if (def === undefined && decl === undefined) return [];
+  // The declaration drives the order and carries the doc comments; the
+  // checker's layout, when it resolved the instance, drives the types.
+  const authoredFields = decl?.fields ?? [];
+  const defFields = def?.fields ?? [];
+  const names = authoredFields.length > 0
+    ? authoredFields.map((f) => f.name)
+    : defFields.map((f) => f.name);
+  const items: CompletionItem[] = [];
+  for (const fieldName of names) {
+    if (skip.has(fieldName)) continue;
+    const defField = defFields.find((f) => f.name === fieldName);
+    const authoredField = authoredFields.find((f) => f.name === fieldName);
+    const detail =
+      defField !== undefined
+        ? formatRhoType(defField.type)
+        : authoredField !== undefined
+          ? formatTypeExpr(authoredField.type)
+          : "";
+    const docComment =
+      decl === ownDecl && authoredField !== undefined
+        ? docCommentAbove(doc, authoredField.nameSpan)
+        : undefined;
+    const fieldDoc = docMarkdown(docComment);
+    items.push({
+      label: fieldName,
+      kind: CompletionItemKind.Field,
+      detail,
+      ...(fieldDoc !== undefined ? { documentation: { kind: "markdown" as const, value: fieldDoc } } : {}),
+    });
+  }
+  return items;
+}
+
+/**
+ * The struct-literal field completions at a field-name slot: `P { ` and
+ * `P { a: 1, ` offer exactly the struct's not-yet-provided fields, each
+ * with its type and doc comment. The slot is read off the tokens, so it
+ * answers while the literal is unfinished (`P { w` mid-word included);
+ * what the parse already produced, when it did, supplies the qualified
+ * name and the explicit type arguments. Every other position answers
+ * undefined: the value slot after `field:` takes an expression, the `..`
+ * slot takes the base expression, another kind of brace (an array, map or
+ * set literal, a block) takes no fields, and a struct PATTERN's braces
+ * (`match` arm, destructuring) are not a literal.
+ */
+export function structLiteralFieldCompletionsAt(
+  doc: AnalysisDoc,
+  prefixStart: number,
+  cursorOffset: number,
+): CompletionItem[] | undefined {
+  const tokens = doc.tokens;
+  const open = openBrackets(tokens, tokenCountBefore(tokens, prefixStart));
+  const inner = open[open.length - 1];
+  if (inner === undefined || tokens[inner]!.kind !== "LBrace") return undefined;
+  if (!isStructLiteralBrace(doc, tokens, inner)) return undefined;
+
+  // The parse's verdict when it produced structure here: a declaration's
+  // or a control construct's braces are not a literal even when the tokens
+  // look like one (`struct Point {`, `impl Draw for Point {`,
+  // `enum Color {`). An impl's claim defers when the position sits inside
+  // one of its methods — those are function bodies, where a literal head
+  // is the ordinary shape. The claim wins only as the tighter span — a
+  // literal nested inside it keeps its surface.
+  const claim = innermostAstNode(doc.module, cursorOffset, BRACE_BODY_OWNERS) as
+    | { kind: string; span: Span }
+    | undefined;
+  const insideImplMethod =
+    claim !== undefined &&
+    claim.kind === "ImplDecl" &&
+    findEnclosingFn(doc.module, cursorOffset) !== undefined;
+  if (claim !== undefined && !insideImplMethod) {
+    const lit = innermostAstNode(doc.module, cursorOffset, new Set(["StructLitExpr"]));
+    if (lit === undefined) return undefined;
+    const claimSpan = claim.span as Span;
+    const litSpan = lit.span as Span;
+    if (claimSpan.end - claimSpan.start <= litSpan.end - litSpan.start) return undefined;
+  }
+
+  // A struct pattern's braces close before `=>` (match arm) or `=` (let
+  // destructuring); a literal never does. Mid-edit, with the close not yet
+  // written, the parse's own StructPat decides.
+  const close = closeAfter(tokens, inner);
+  if (close !== -1) {
+    const after = tokens[close + 1];
+    if (after !== undefined && (after.kind === "FatArrow" || after.kind === "Eq")) {
+      return undefined;
+    }
+  } else {
+    const pat = innermostAstNode(doc.module, cursorOffset, new Set(["StructPat"]));
+    if (pat !== undefined) return undefined;
+  }
+
+  // The slot walk: top-level tokens only (nested brackets skipped). A `..`
+  // anywhere at the literal's own depth means the base expression's slot;
+  // otherwise only the opening `{` or a `,` directly before the caret is a
+  // field name. Every `name :` pair already written at this depth is a
+  // provided field, and so is every punned one: a bare name that OPENS a
+  // field slot (after the brace or a comma) and ends it (before a comma or
+  // the brace) — `P { x, y }` provides both. A bare name after a `:` is a
+  // longhand value (`P { x: y }`) and stays out.
+  const count = tokenCountBefore(tokens, prefixStart);
+  const provided = new Set<string>();
+  let fieldSlot = true;
+  // The literal's own brace opens the first field slot; every token since
+  // updates the previous kind (a `,` IS a slot opener), so a bare name
+  // reads as punned only when a slot opener directly precedes it.
+  let prevKind: string = "LBrace";
+  for (let i = inner + 1; i < count; i++) {
+    const kind = tokens[i]!.kind;
+    if (kind === "LBrace" || kind === "LParen" || kind === "LBracket") continue;
+    if (kind === "RBrace" || kind === "RParen" || kind === "RBracket") continue;
+    if (kind === "DotDot") return undefined;
+    const nextKind = tokens[i + 1]?.kind;
+    if (kind === "Ident" && nextKind === "Colon") {
+      provided.add(tokens[i]!.text);
+    } else if (
+      kind === "Ident" &&
+      (nextKind === "Comma" || nextKind === "RBrace") &&
+      (prevKind === "LBrace" || prevKind === "Comma")
+    ) {
+      provided.add(tokens[i]!.text);
+    }
+    prevKind = kind;
+    fieldSlot = kind === "Comma";
+  }
+  if (!fieldSlot) return undefined;
+
+  // The parse's literal node, when it exists, is the truth about the head:
+  // its name carries the qualifier and its type arguments the explicit list.
+  const lit = innermostAstNode(doc.module, cursorOffset, new Set(["StructLitExpr"])) as
+    | { name: string; typeArgs?: TypeExpr[] }
+    | undefined;
+  let name: string;
+  if (lit !== undefined) {
+    name = lit.typeArgs !== undefined && lit.typeArgs.length > 0
+      ? `${lit.name}[${lit.typeArgs.map(formatTypeExpr).join(", ")}]`
+      : lit.name;
+  } else {
+    // Mid-edit: the identifier before the brace (type arguments skipped).
+    // A qualified head resolves below through the project tables.
+    const nameToken = identBeforeBracketGroup(tokens, inner);
+    if (nameToken === undefined) return undefined;
+    const qualifier = qualifierBeforeStructBrace(tokens, inner);
+    name = qualifier !== undefined ? `${qualifier}.${nameToken.text}` : nameToken.text;
+  }
+  return structFieldItems(doc, name, provided);
+}
+
+/** The `mod.` qualifier before a struct literal's `{` (tokens already checked to be an `Ident .` pair), or undefined for a bare head. */
+function qualifierBeforeStructBrace(tokens: Token[], braceIdx: number): string | undefined {
+  if (braceIdx >= 3 && tokens[braceIdx - 1]!.kind === "Ident" && tokens[braceIdx - 2]!.kind === "Dot" && tokens[braceIdx - 3]!.kind === "Ident") {
+    return tokens[braceIdx - 3]!.text;
+  }
+  return undefined;
+}
+
+/**
+ * The parse nodes whose braces a struct-literal head must never claim: the
+ * declarations (whose field lists look exactly like literal heads in the
+ * tokens) and the control constructs whose block can follow an identifier.
+ * A `match` is left out — its arms carry no braces of their own, and a
+ * literal scrutinee (`match Point { }`) really is a literal, the way the
+ * parser reads it.
+ */
+const BRACE_BODY_OWNERS = new Set([
+  "StructDecl",
+  "EnumDecl",
+  "TraitDecl",
+  "ImplDecl",
+  "IfExpr",
+  "WhileStmt",
+  "ForStmt",
+  "StructPat",
+]);
+
+// ---------------------------------------------------------------------------
+// Hover
+// ---------------------------------------------------------------------------
+
+/**
+ * The signature lines a function name's hover shows: one line per overload
+ * member when the name is an overload set, else the single signature. A
+ * later member's own signature carries the mangled internal name, so every
+ * line spells the set's plain name (`decl` is any member's declaration — it
+ * supplies the `pub` prefix and the AST fallback spelling).
+ */
+export function fnHoverLines(
+  name: string,
+  decl: FnDecl,
+  analysis: CheckResult | undefined,
+): string {
+  const set = analysis?.overloads.get(name);
+  if (set !== undefined && set.length > 0) {
+    return set.map((sig) => formatFnSignature(decl, { ...sig, name })).join("\n");
+  }
+  // The span pass finds impl methods, whose table key is the mangled name:
+  // the hover always spells the plain name the source wrote.
+  const sig = signatureForFnDecl(analysis, decl);
+  return formatFnSignature(decl, sig !== undefined ? { ...sig, name } : undefined);
+}
+
+/**
+ * The hover of the symbol at `position`, or null when the position is not on
+ * a symbol (whitespace, a comment, an unknown name). Pure: works on the
+ * analysis tables of `doc` only.
+ */
+export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
+  const offset = positionToOffset(doc.text, position);
+  const token = findTokenAtOffset(doc.tokens, doc.text, offset);
+  if (token === undefined || token.kind === "Eof") return null;
+
+  // An identifier use inside an interpolation `${...}` part has no token of
+  // its own (the whole literal lexes as one StringLit); the part's AST names
+  // it, and hover shows exactly what the same use outside a string shows.
+  const interp =
+    token.kind === "Ident" ? undefined : interpIdentSpanAt(doc.module, doc.text, offset);
+  const word = interp !== undefined ? doc.text.slice(interp.start, interp.end) : token.text;
+  const range = spanToRange(doc.text, interp ?? token.span);
+  const ctx = findAstContext(doc.module, offset);
+
+  // A variant-as-fn-value path (`E2.A` where the expected type is the fn
+  // type `(P) -> E2`): hover spells the constructor's fn type — the value the
+  // site compiles to, not the enum it came from. Checked before the ordinary
+  // qualified-item hover, which would answer with the variant's call shape.
+  if (doc.analysis !== undefined) {
+    const path = innermostAstNode(doc.module, offset, new Set(["PathExpr"]));
+    const ctorValue =
+      path !== undefined
+        ? doc.analysis.variantCtorValues.get(path as unknown as Compiler.PathExpr)
+        : undefined;
+    if (ctorValue !== undefined) {
+      return {
+        contents: rhoMarkdown(`(constructor) ${formatRhoType(ctorValue.fnType)}`),
+        range,
+      };
+    }
+  }
+
+  if (ctx !== undefined) {
+    const contextHover = hoverFromContext(doc, ctx, word, range);
+    if (contextHover !== null) return contextHover;
+  }
+
+  // An enum constructor's name (`Some(5)`, `Option.Some`, `Option.None`,
+  // a bare user variant): the checker resolved the site, so its tables name
+  // the variant, its payload types and the owning enum — hover spells
+  // exactly that, for the builtin constructors as for a file's own. The
+  // resolution keys the call (`Some(5)`) or the bare path value
+  // (`Option.None`); a qualified call's own callee path has no entry of
+  // its own, so the call is asked first. A name the checker did not resolve
+  // as a constructor (a shadowing fn, a local) never reaches here and
+  // hovers as what it is.
+  if (doc.analysis !== undefined) {
+    const call = innermostAstNode(doc.module, offset, new Set(["CallExpr"]));
+    const path = innermostAstNode(doc.module, offset, new Set(["PathExpr"]));
+    const site =
+      call !== undefined && isEnumCtorName(call, word) && doc.analysis.enumCtors.has(call as unknown as Expr)
+        ? call
+        : path !== undefined && isEnumCtorName(path, word)
+          ? path
+          : undefined;
+    if (site !== undefined) {
+      const info = doc.analysis.enumCtors.get(site as unknown as Expr);
+      if (info !== undefined) {
+        return { contents: rhoMarkdown(resolvedVariantSignature(info)), range };
+      }
+    }
+  }
+
+  // A closure expression's `fn` keyword: hover spells the closure's function
+  // type — the written annotation for the typed form, the inference result
+  // for the light `fn(a, b) => expr` form (where the checker's expected-type
+  // flow is the only place the parameter types exist at all). A single-
+  // payload variant used as a fn value hovers like the fn value it compiles
+  // to, through the same typeOf entry.
+  if (token.kind === "Fn" && doc.analysis !== undefined) {
+    const closure = innermostAstNode(doc.module, offset, new Set(["ClosureExpr"])) as unknown as
+      | (Compiler.ClosureExpr & { span: Span })
+      | undefined;
+    const closureType = doc.analysis.typeOf.get(closure as unknown as Expr);
+    if (
+      closure !== undefined &&
+      closure.span.start === token.span.start &&
+      closureType !== undefined &&
+      closureType.kind === "fn"
+    ) {
+      const note =
+        closure.light !== undefined
+          ? "a '=>' closure takes its parameter types from the expected fn type at this site — hover spells the inference result"
+          : undefined;
+      return {
+        contents: rhoMarkdown(`(closure) ${formatRhoType(closureType)}`, note),
+        range,
+      };
+    }
+  }
+
+  // Check lexical scope inside enclosing function for params, locals, and patterns.
+  const enclosingFn = findEnclosingFn(doc.module, offset);
+  if (enclosingFn !== undefined) {
+    const local = visibleLocalAt(enclosingFn, offset, word, doc.analysis);
+    if (local !== undefined) {
+      const code =
+        local.kind === "param"
+          ? `(parameter) ${local.name}: ${local.typeText}`
+          : local.kind === "for"
+            ? `(loop variable) ${local.name}: ${local.typeText}`
+            : `let ${local.isMut ? "mut " : ""}${local.name}: ${local.typeText}`;
+      // A deferred binding's state: the checker's exported flow query answers
+      // exactly at the positions it walked (every read, the declaration, the
+      // initializing assignment's target). Where nothing was recorded — the
+      // checker failed early, or the position sits in a straddled construct —
+      // the syntactic hedge below keeps a sound statement.
+      if (local.deferred === true) {
+        // The flow records at each occurrence's own start offset; the hovered
+        // occurrence's start is the canonical position even when the cursor
+        // sits mid-identifier or inside an interpolation.
+        const state = doc.analysis?.flow.stateAt((interp ?? token.span).start);
+        const note =
+          state === true
+            ? "deferred initialization — assigned here: the checker's flow proves the initializing assignment ran on every path reaching this position"
+            : state === false
+              ? spanContainsInclusive(local.nameSpan, offset)
+                ? "deferred initialization — starts unassigned: the first `x = …` initializes it, and reads before that are compile errors"
+                : "deferred initialization — not assigned here: no path reaching this position carries the initializing assignment, so a read here is the checker's use-before-assignment error"
+              : deferredAssignmentSeen(enclosingFn, local.name, offset)
+                ? "deferred initialization — an `x = …` assignment stands earlier in the source; whether the binding is assigned here is the checker's flow question (branches, loops), and its diagnostics report every read it rejects"
+                : "deferred initialization — not yet assigned: the first `x = …` initializes it, and reads before that are compile errors";
+        return { contents: rhoMarkdown(code, note), range };
+      }
+      return { contents: rhoMarkdown(code), range };
+    }
+  }
+
+  // Fallback to top-level declarations, enum variants, and primitive/builtin types.
+  const fnDecl = findFnDecl(doc.module, word);
+  if (fnDecl !== undefined) {
+    return {
+      contents: rhoMarkdown(fnHoverLines(fnDecl.name, fnDecl, doc.analysis), docMarkdown(docCommentAbove(doc, fnDecl.nameSpan))),
+      range,
+    };
+  }
+
+  // An extern declaration hovers like the function it is: the signature plus
+  // the import module it names, and the host-provided marker saying where
+  // the function comes from and how a run binds it.
+  const externDecl = findExternDecl(doc.module, word);
+  if (externDecl !== undefined) {
+    const sig = doc.analysis?.functions.get(externDecl.name);
+    return {
+      contents: rhoMarkdown(
+        formatExternSignature(externDecl, sig),
+        `extern (host-provided): the compiled module imports \`${externDecl.module}.${externDecl.name}\` and the host supplies the function at instantiation — \`rho run app.rho --extern ${externDecl.module}=shim.mjs\`.`,
+      ),
+      range,
+    };
+  }
+
+  // A top-level constant: the signature with the initializer as written,
+  // plus the inlining note — a constant is a named literal, not a runtime
+  // binding, so nothing about it exists at run time.
+  const constDecl = findConstDecl(doc.module, word);
+  if (constDecl !== undefined) {
+    return {
+      contents: rhoMarkdown(
+        constDeclSignature(constDecl, doc.text),
+        "top-level constant — inlined at every use site, exactly like the literal it names",
+      ),
+      range,
+    };
+  }
+
+  // Built-in functions: declared names always win (the checker lets a user
+  // function of the same name shadow them).
+  const builtinFn = builtinFunctionOf(word);
+  if (builtinFn !== undefined) {
+    return {
+      contents: rhoMarkdown(builtinFn.detail, builtinFn.documentation),
+      range,
+    };
+  }
+
+  const structDecl = findStructDecl(doc.module, word);
+  if (structDecl !== undefined) {
+    const def = resolveStructDefByName(doc, structDecl.name);
+    return { contents: rhoMarkdown(formatStructDecl(structDecl, def)), range };
+  }
+
+  const enumDecl = findEnumDecl(doc.module, word);
+  if (enumDecl !== undefined) {
+    const def = resolveEnumDefByName(doc, enumDecl.name);
+    return { contents: rhoMarkdown(formatEnumDecl(enumDecl, def)), range };
+  }
+
+  for (const item of doc.module.items) {
+    if (item.kind === "EnumDecl") {
+      const variant = item.variants.find((v) => v.name === word);
+      if (variant !== undefined) {
+        // A merged module's imported enums qualify their variants' owners; a
+        // bare variant name stays a root-file answer (the qualified spelling
+        // resolves through the imported-module path above).
+        if (item.span.start >= doc.text.length) continue;
+        const def = resolveEnumDefByName(doc, item.name);
+        return {
+          contents: rhoMarkdown(formatVariantSignature(item.name, variant, def)),
+          range,
+        };
+      }
+    }
+  }
+
+  // Traits: named in bounds, impl headers and `dyn Trait` type positions.
+  const traitDecl = findTraitDecl(doc.module, word);
+  if (traitDecl !== undefined) {
+    return { contents: rhoMarkdown(formatTraitDecl(traitDecl)), range };
+  }
+
+  return hoverForBuiltinType(word, range);
+}
+
+function hoverFromContext(
+  doc: AnalysisDoc,
+  ctx: AstContext,
+  word: string,
+  range: LspRange,
+): Hover | null {
+  switch (ctx.kind) {
+    case "type": {
+      // Qualified type (`vector.Point`, `j.Point`): the module segment and
+      // the item resolve through the merged project tables; both spell the
+      // head the document writes (an alias included).
+      if (ctx.name.includes(".")) {
+        const parts = ctx.name.split(".");
+        if (parts.length === 2) {
+          const displayHead = writtenHeadOfSpan(doc, ctx.span) ?? parts[0]!;
+          if (onModuleHead(doc, word, parts[0]!, parts[1])) {
+            const moduleHover = hoverForImportedModule(doc, displayHead, range);
+            if (moduleHover !== null) return moduleHover;
+          }
+          const itemHover = hoverForQualifiedItem(
+            doc,
+            displayHead,
+            parts[1]!,
+            undefined,
+            range,
+          );
+          if (itemHover !== null) return itemHover;
+        }
+      }
+      const structDecl = findStructDecl(doc.module, word);
+      if (structDecl !== undefined) {
+        const def = resolveStructDefByName(doc, structDecl.name);
+        return { contents: rhoMarkdown(formatStructDecl(structDecl, def)), range };
+      }
+      const enumDecl = findEnumDecl(doc.module, word);
+      if (enumDecl !== undefined) {
+        const def = resolveEnumDefByName(doc, enumDecl.name);
+        return { contents: rhoMarkdown(formatEnumDecl(enumDecl, def)), range };
+      }
+      const ctxTraitDecl = findTraitDecl(doc.module, word);
+      if (ctxTraitDecl !== undefined) {
+        return { contents: rhoMarkdown(formatTraitDecl(ctxTraitDecl)), range };
+      }
+      return hoverForBuiltinType(word, range);
+    }
+    case "fnDecl": {
+      // The declaration's own doc comment joins the signature, the same
+      // hover a use site's fallback answers with — a declaration is where
+      // the contract is written and where the panel should show it.
+      return {
+        contents: rhoMarkdown(
+          fnHoverLines(ctx.decl.name, ctx.decl, doc.analysis),
+          docMarkdown(docCommentAbove(doc, ctx.decl.nameSpan)),
+        ),
+        range,
+      };
+    }
+    case "structDecl": {
+      const def = resolveStructDefByName(doc, ctx.decl.name);
+      return { contents: rhoMarkdown(formatStructDecl(ctx.decl, def)), range };
+    }
+    case "structFieldDecl": {
+      const def = resolveStructDefByName(doc, ctx.structDecl.name);
+      const layout = def?.fields.find((f) => f.name === ctx.field.name);
+      const fieldType =
+        layout !== undefined
+          ? formatRhoType(layout.type)
+          : formatTypeExpr(ctx.field.type);
+      return {
+        contents: rhoMarkdown(
+          `(field) ${ctx.structDecl.name}.${ctx.field.name}: ${fieldType}`,
+        ),
+        range,
+      };
+    }
+    case "enumDecl": {
+      const def = resolveEnumDefByName(doc, ctx.decl.name);
+      return { contents: rhoMarkdown(formatEnumDecl(ctx.decl, def)), range };
+    }
+    case "enumVariantDecl": {
+      const def = resolveEnumDefByName(doc, ctx.enumDecl.name);
+      return {
+        contents: rhoMarkdown(
+          formatVariantSignature(ctx.enumDecl.name, ctx.variant, def),
+        ),
+        range,
+      };
+    }
+    case "fieldAccess": {
+      const objType = doc.analysis?.typeOf.get(ctx.object);
+      if (objType !== undefined && objType.kind === "struct") {
+        const field = objType.def.fields.find((f) => f.name === ctx.field);
+        if (field !== undefined) {
+          return {
+            contents: rhoMarkdown(
+              `(field) ${objType.def.name}.${field.name}: ${formatRhoType(field.type)}`,
+            ),
+            range,
+          };
+        }
+      }
+      // The constructor sugar's `new` (`Map.new`): the checker short-circuits
+      // the call and never types the object expression, so the object's name
+      // is what decides — with the same local-shadow guard the completions use.
+      if (objType === undefined && ctx.object.kind === "IdentExpr") {
+        const sugarHover = hoverForConstructorSugar(
+          doc,
+          ctx.object.name,
+          ctx.field,
+          ctx.object.span.start,
+          range,
+        );
+        if (sugarHover !== null) return sugarHover;
+      }
+      const floatHover = hoverForFloatMethod(objType, ctx.field, range);
+      if (floatHover !== null) return floatHover;
+      const methodHover = methodHoverOf(doc, objType, ctx.field, range);
+      if (methodHover !== null) return methodHover;
+      return null;
+    }
+    case "structLitName": {
+      // Qualified struct literal (`vec.Vec3 { ... }`, `j.Vec3 { ... }`):
+      // the module segment and the type resolve through the merged project
+      // tables; both spell the head the document writes.
+      if (ctx.structName.includes(".")) {
+        const parts = ctx.structName.split(".");
+        if (parts.length === 2) {
+          const displayHead = writtenHeadOfSpan(doc, ctx.span) ?? parts[0]!;
+          if (onModuleHead(doc, word, parts[0]!, parts[1])) {
+            const moduleHover = hoverForImportedModule(doc, displayHead, range);
+            if (moduleHover !== null) return moduleHover;
+          }
+          const itemHover = hoverForQualifiedItem(
+            doc,
+            displayHead,
+            parts[1]!,
+            undefined,
+            range,
+          );
+          if (itemHover !== null) return itemHover;
+        }
+        return null;
+      }
+      const structDecl = findStructDecl(doc.module, ctx.structName);
+      if (structDecl !== undefined) {
+        const def = resolveStructDefByName(doc, structDecl.name);
+        return { contents: rhoMarkdown(formatStructDecl(structDecl, def)), range };
+      }
+      return null;
+    }
+    case "structLitField": {
+      const structDecl = findStructDecl(doc.module, ctx.structName);
+      const def = resolveStructDefByName(doc, ctx.structName);
+      const layout = def?.fields.find((f) => f.name === ctx.field);
+      if (layout !== undefined) {
+        return {
+          contents: rhoMarkdown(
+            `(field) ${ctx.structName}.${layout.name}: ${formatRhoType(layout.type)}`,
+          ),
+          range,
+        };
+      }
+      const astField = structDecl?.fields.find((f) => f.name === ctx.field);
+      if (astField !== undefined) {
+        return {
+          contents: rhoMarkdown(
+            `(field) ${ctx.structName}.${astField.name}: ${formatTypeExpr(astField.type)}`,
+          ),
+          range,
+        };
+      }
+      return null;
+    }
+    case "path": {
+      // Module-qualified references: `vector.helper`, `vector.Point`,
+      // `vector.Color.Red`, `j.parse` — the module segment, the item, or
+      // the variant. The head hovers as the name the document writes (an
+      // alias included), the item through the merged tables.
+      const qualifiedSegs = plainPathSegments(ctx.expr);
+      const qualifiedHead = qualifiedSegs[0];
+      if (
+        qualifiedHead !== undefined &&
+        qualifiedSegs.length >= 2 &&
+        qualifiedSegs.length <= 3 &&
+        importedModule(doc, qualifiedHead) !== undefined
+      ) {
+        if (onModuleHead(doc, word, qualifiedHead, qualifiedSegs.length === 3 ? qualifiedSegs[1] : undefined)) {
+          return hoverForImportedModule(doc, writtenHeadOfSpan(doc, ctx.expr.span) ?? word, range);
+        }
+        const itemHover = hoverForQualifiedItem(
+          doc,
+          writtenHeadOfSpan(doc, ctx.expr.span) ?? qualifiedHead,
+          qualifiedSegs[1]!,
+          qualifiedSegs.length === 3 ? qualifiedSegs[2] : undefined,
+          range,
+        );
+        if (itemHover !== null) return itemHover;
+        return null;
+      }
+      const plainSegs = plainPathSegments(ctx.expr);
+      const seg0 = plainSegs[0];
+      const seg1 = plainSegs[1];
+      if (seg0 !== undefined && word === seg0) {
+        const enumDecl = findEnumDecl(doc.module, seg0);
+        if (enumDecl !== undefined) {
+          const def = resolveEnumDefByName(doc, enumDecl.name);
+          return { contents: rhoMarkdown(formatEnumDecl(enumDecl, def)), range };
+        }
+      }
+      if (seg0 !== undefined && seg1 !== undefined && word === seg1) {
+        const enumDecl = findEnumDecl(doc.module, seg0);
+        const variant = enumDecl?.variants.find((v) => v.name === seg1);
+        if (enumDecl !== undefined && variant !== undefined) {
+          const def = resolveEnumDefByName(doc, enumDecl.name);
+          return {
+            contents: rhoMarkdown(
+              formatVariantSignature(enumDecl.name, variant, def),
+            ),
+            range,
+          };
+        }
+      }
+      return null;
+    }
+    case "variantPat": {
+      // Qualified pattern (`vector.Color.Red`, `j.Color.Red`): the
+      // enumName arrives pre-joined; hover names the module, the enum, or
+      // the variant, spelling the head the document writes.
+      if (ctx.pat.enumName !== undefined && ctx.pat.enumName.includes(".")) {
+        const parts = ctx.pat.enumName.split(".");
+        if (parts.length === 2) {
+          const displayHead = writtenHeadOfSpan(doc, ctx.pat.span) ?? parts[0]!;
+          if (onModuleHead(doc, word, parts[0]!, parts[1])) {
+            return hoverForImportedModule(doc, displayHead, range);
+          }
+          const itemHover = hoverForQualifiedItem(
+            doc,
+            displayHead,
+            parts[1]!,
+            ctx.pat.variantName,
+            range,
+          );
+          if (itemHover !== null) return itemHover;
+        }
+        return null;
+      }
+      if (ctx.pat.enumName !== undefined && word === ctx.pat.enumName) {
+        const enumDecl = findEnumDecl(doc.module, ctx.pat.enumName);
+        if (enumDecl !== undefined) {
+          const def = resolveEnumDefByName(doc, enumDecl.name);
+          return { contents: rhoMarkdown(formatEnumDecl(enumDecl, def)), range };
+        }
+      }
+      if (word === ctx.pat.variantName) {
+        if (ctx.pat.enumName !== undefined) {
+          const enumDecl = findEnumDecl(doc.module, ctx.pat.enumName);
+          const variant = enumDecl?.variants.find(
+            (v) => v.name === ctx.pat.variantName,
+          );
+          if (enumDecl !== undefined && variant !== undefined) {
+            const def = resolveEnumDefByName(doc, enumDecl.name);
+            return {
+              contents: rhoMarkdown(
+                formatVariantSignature(enumDecl.name, variant, def),
+              ),
+              range,
+            };
+          }
+        }
+      }
+      // No file table named it — the builtin Option/Result variants the
+      // checker resolved (`Some(x) => ...`): its pattern resolution is the
+      // same truth the ctor-call hover reads.
+      const patInfo = doc.analysis?.patternInfo.get(ctx.pat);
+      if (patInfo !== undefined && patInfo.kind === "variant") {
+        return {
+          contents: rhoMarkdown(resolvedVariantSignature(patInfo)),
+          range,
+        };
+      }
+      return null;
+    }
+  }
+}
+
+/**
+ * The hover of a method name at a member access (`r.area`, `hit.unwrapOr`):
+ * an impl block's method shows the checker's signature — the same lines the
+ * method's own declaration hovers with — plus its doc comment; a builtin
+ * method shows the table's signature and documentation; a `show` call on a
+ * type whose Show impl is the compiler-provided default printer shows the
+ * trait's law signature off the checker's materialized set. Null when the
+ * receiver type names no such method.
+ */
+function methodHoverOf(
+  doc: AnalysisDoc,
+  objType: RhoType | undefined,
+  methodName: string,
+  range: LspRange,
+): Hover | null {
+  if (objType === undefined) return null;
+  const receiver = receiverOfRhoType(objType);
+  if (receiver === undefined) return null;
+  if (receiver.kind === "struct" || receiver.kind === "enum") {
+    // An impl block's method: the checker's signature — the same lines the
+    // method's own declaration hovers with — plus its doc comment.
+    const targetName = baseTypeName(receiver.name);
+    for (const item of doc.module.items) {
+      if (item.kind !== "ImplDecl") continue;
+      if (item.targetType.kind !== "NamedType" || baseTypeName(item.targetType.name) !== targetName) {
+        continue;
+      }
+      const method = item.methods.find((candidate) => candidate.name === methodName);
+      if (method === undefined) continue;
+      return {
+        contents: rhoMarkdown(fnHoverLines(method.name, method, doc.analysis), docMarkdown(declDocComment(doc, method.nameSpan))),
+        range,
+      };
+    }
+    // No source impl answered: the printer the checker materialized for
+    // this type (a print site, a `T: Show` bound, a dyn cast) is the impl
+    // the editor shows — the same truth the `show` completion reads.
+    return showDefaultHover(doc, receiver, range);
+  }
+  if (receiver.kind === "tupleShape") return null;
+  // A builtin receiver: the method tables are the surface (`unwrapOr` on an
+  // Option, `push` on an Array, `abs` on an f64). The receiver kind itself
+  // names the table — `builtinMethodsOfTypeName` accepts the kind spellings
+  // (`slice`, `fixarray` included), so the view's three methods and the
+  // fixed array's `toArray` hover like every other builtin method. The doc
+  // text resolves through the compiler's one law: a linked entry (`charAt`,
+  // `getOr`) shows the linked builtin's contract.
+  const spec = builtinMethodsOfTypeName(receiver.kind)?.find((candidate) => candidate.name === methodName);
+  if (spec === undefined) return showDefaultHover(doc, receiver, range);
+  return { contents: rhoMarkdown(spec.signature, resolveMethodDocumentation(spec)), range };
+}
+
+function hoverForBuiltinType(name: string, range: LspRange): Hover | null {
+  const info = builtinTypeOf(name);
+  if (info === undefined) return null;
+  const prefix = info.category === "primitive" ? "(primitive type)" : "(builtin type)";
+  return {
+    contents: rhoMarkdown(`${prefix} ${info.name}`, info.documentation),
+    range,
+  };
+}
+
+/**
+ * The import of module `name` in the open document, when resolved. `name` is
+ * matched in BOTH spellings a caller can hold: the name the document WRITES
+ * (the import's alias or stem — the head of a qualified reference), and the
+ * loaded module's internal name (the merged AST's rewritten nodes carry it).
+ * Only an import of this document makes a module nameable either way.
+ */
+export function importedModule(doc: AnalysisDoc, name: string): ProjectModuleInfo | undefined {
+  const project = doc.project;
+  if (project === undefined) return undefined;
+  const root = project.modules[0];
+  if (root === undefined) return undefined;
+  const bound = root.imports.find((imp) => imp.name === name);
+  if (bound !== undefined) {
+    return bound.module === undefined
+      ? undefined
+      : project.modules.find((m) => m.name === bound.module);
+  }
+  return root.imports.some((imp) => imp.module === name)
+    ? project.modules.find((m) => m.name === name)
+    : undefined;
+}
+
+/** Hover for the module segment of a qualified reference (`vector.helper`). */
+function hoverForImportedModule(
+  doc: AnalysisDoc,
+  name: string,
+  range: LspRange,
+): Hover | null {
+  const module = importedModule(doc, name);
+  if (module === undefined) return null;
+  return {
+    contents: rhoMarkdown(`(module) ${name}`, `imported from "${module.path}"`),
+    range,
+  };
+}
+
+/**
+ * Hover for a module-qualified item through the merged project tables:
+ * `vector.helper` (a function), `vector.Point` (a type),
+ * `vector.Color.Red` (a variant). Returns null outside project mode.
+ */
+function hoverForQualifiedItem(
+  doc: AnalysisDoc,
+  moduleName: string,
+  itemName: string,
+  variantName: string | undefined,
+  range: LspRange,
+): Hover | null {
+  const project = doc.project;
+  if (project === undefined) return null;
+  const owner = importedModule(doc, moduleName);
+  if (owner === undefined) return null;
+  // The merged tables key the item under the module's INTERNAL name; the
+  // hover TEXT spells the name as the document writes it (alias included).
+  const qualified = `${owner.name}.${itemName}`;
+  const display = `${moduleName}.${itemName}`;
+
+  if (variantName === undefined) {
+    // A module constant: the checker's table answers by the merged name.
+    const cnst = project.consts?.get(qualified);
+    if (cnst !== undefined) {
+      // The declaration lives in the MODULE's source, not the importing
+      // file's: the module AST's spans are composite offsets, so the
+      // initializer slices from the module's own text minus its base.
+      const decl = findConstDecl(owner.ast, qualified);
+      const head =
+        decl !== undefined
+          ? constDeclSignature(decl, owner.source, owner.base)
+          : `(constant) ${display}: ${formatRhoType(cnst.type)}`;
+      return {
+        contents: rhoMarkdown(
+          head,
+          "top-level constant — inlined at every use site, exactly like the literal it names",
+        ),
+        range,
+      };
+    }
+    const sig = project.functions.get(qualified);
+    if (sig !== undefined) {
+      // An overload set lists every member, one line each, the qualified
+      // plain name spelled on every line (a later member's own signature
+      // carries the mangled internal name).
+      const set = project.overloads.get(qualified);
+      const lines =
+        set !== undefined && set.length > 0
+          ? set.map((member) => `(function) fn ${display}(${member.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(member.returnType)}`)
+          : [`(function) fn ${display}(${sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(sig.returnType)}`];
+      // The declaration's doc comment (a std unit's `///` block, a project
+      // module's `//` run): the same module-source scan the generic path
+      // answers with, read off the imported module's own AST.
+      const decl = findFnDecl(owner.ast, qualified);
+      const docText = decl !== undefined ? moduleDocCommentAbove(owner, decl.nameSpan) : undefined;
+      return { contents: rhoMarkdown(lines.join("\n"), docMarkdown(docText)), range };
+    }
+    // A generic's own signature: the checker's tables key monomorphized
+    // instances (`sort.byCmp__i32`), so the declaration answers from the
+    // merged module's AST — the type parameters spelled as written, the
+    // merged (qualified) name on the line.
+    const decl = findFnDecl(doc.module, qualified);
+    if (decl !== undefined) {
+      return {
+        contents: rhoMarkdown(
+          `(function) ${formatFnSignature(decl, undefined)}`,
+          declDocComment(doc, decl.nameSpan),
+        ),
+        range,
+      };
+    }
+  }
+
+  const type = project.ctx.lookup(qualified);
+  if (type?.kind === "struct") {
+    const fields = type.def.fields
+      .map((f) => `${f.name}: ${formatRhoType(f.type)}`)
+      .join(", ");
+    return { contents: rhoMarkdown(`(struct) ${display} { ${fields} }`), range };
+  }
+  if (type?.kind === "enum") {
+    const def = type.def;
+    if (variantName !== undefined) {
+      const variant = def.variants.find((v) => v.name === variantName);
+      if (variant !== undefined) {
+        const text =
+          variant.payloads.length > 0
+            ? `${display}.${variant.name}(${variant.payloads.map(formatRhoType).join(", ")})`
+            : `${display}.${variant.name}`;
+        return { contents: rhoMarkdown(`(variant) ${text}`), range };
+      }
+      return null;
+    }
+    const variants = def.variants.map((v) => v.name).join(", ");
+    return { contents: rhoMarkdown(`(enum) ${display} { ${variants} }`), range };
+  }
+
+  // A trait has no entry in the constructor tables: `dyn vec.Shape` answers
+  // from the imported module's own (shifted) AST, mangled name included.
+  if (variantName === undefined) {
+    const trait = findTraitDecl(owner.ast, qualified);
+    if (trait !== undefined) {
+      return { contents: rhoMarkdown(`(trait) ${formatTraitDecl(trait)}`), range };
+    }
+  }
+  return null;
+}

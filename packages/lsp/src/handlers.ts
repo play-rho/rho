@@ -123,7 +123,7 @@ import {
   type SelectionRangeEntry,
   type SignatureHelp,
   SymbolKind,
-} from "./analysis.js";
+} from "./analysis/index.js";
 import {
   JSON_RPC_ERROR_CODES,
   isJsonRpcNotification,
@@ -164,7 +164,7 @@ export {
   workspaceSymbolsOf,
   SEMANTIC_TOKEN_MODIFIERS,
   SEMANTIC_TOKEN_TYPES,
-} from "./analysis.js";
+} from "./analysis/index.js";
 export { signatureHelpAtWithMethods } from "./signature.js";
 export type {
   AnalysisCompiler,
@@ -205,7 +205,7 @@ export type {
   SignatureInformation,
   TraitImplSite,
   WorkspaceSymbolEntry,
-} from "./analysis.js";
+} from "./analysis/index.js";
 export {
   CompletionItemKind,
   DiagnosticSeverity,
@@ -215,7 +215,7 @@ export {
   RHO_BUILTIN_TYPES,
   RHO_KEYWORDS,
   SymbolKind,
-} from "./analysis.js";
+} from "./analysis/index.js";
 
 // ---------------------------------------------------------------------------
 // LSP Protocol Data Structures (server-owned)
