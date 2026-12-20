@@ -312,13 +312,11 @@ function playgroundHref(base, panes) {
  * key, so the language switch rewrites it like every other string). The
  * anchor ships in the prerendered HTML, so the affordance works without
  * JavaScript; the copy button beside it is the one part that needs the
- * page's engine (card-tools.ts). `zh` ships the label the way the parallel
- * zh fragments do — Chinese text under the same data-i18n key — so a swap
- * into the language region shows the right words immediately.
+ * page's engine (card-tools.ts).
  */
-function playgroundAnchorHtml(base, panes, zh = false) {
-  const label = zh ? "在演练场运行" : "Run in playground";
-  const title = zh ? "在演练场中打开这个程序" : "Open this program in the playground";
+function playgroundAnchorHtml(base, panes) {
+  const label = "Run in playground";
+  const title = "Open this program in the playground";
   return (
     `<a class="btn btn-small btn-card-pg" href="${playgroundHref(base, panes)}"` +
     ` data-i18n="card.playground" data-i18n-attr="title:card.playground.title"` +
@@ -333,9 +331,9 @@ function playgroundAnchorHtml(base, panes, zh = false) {
  * The anchor's shape and label follow playgroundAnchorHtml; the label is
  * the "open" wording (a unit is a library, not a runnable program).
  */
-function playgroundStdAnchorHtml(base, unit, zh = false) {
-  const label = zh ? "在演练场打开" : "Open in playground";
-  const title = zh ? "在演练场中打开这个单元的源码" : "Open this unit's source in the playground";
+function playgroundStdAnchorHtml(base, unit) {
+  const label = "Open in playground";
+  const title = "Open this unit's source in the playground";
   return (
     `<a class="btn btn-small btn-card-pg" href="${base}?std=${encodeURIComponent(unit)}"` +
     ` data-i18n="card.playground.open" data-i18n-attr="title:card.playground.open.title"` +
@@ -354,7 +352,7 @@ function playgroundStdAnchorHtml(base, unit, zh = false) {
  * and only the after half is a program. A marker no line matches fails the
  * build — a link that opens something the card does not show is a lie.
  */
-function addPlaygroundLinks(html, base, zh = false) {
+function addPlaygroundLinks(html, base) {
   return html.replace(/<figure class="code-card[^"]*"[\s\S]*?<\/figure>/g, (figure) => {
     if (!figure.includes("btn-run") && !figure.includes("data-open-after")) return figure;
     if (figure.includes("btn-card-pg")) return figure;
@@ -378,7 +376,7 @@ function addPlaygroundLinks(html, base, zh = false) {
       }
       panes[0].code = lines.slice(at + 1).join("\n").replace(/^\n+/, "");
     }
-    const anchor = playgroundAnchorHtml(base, panes, zh);
+    const anchor = playgroundAnchorHtml(base, panes);
     // A runnable card's anchor sits beside its Run button; a static-but-rho
     // card (no Run button) gets it at the end of the bar. The replacer
     // function keeps the anchor's payload literal — a replacement string
@@ -399,10 +397,9 @@ function addPlaygroundLinks(html, base, zh = false) {
  *   advertises, never a convention read out of the example's comments;
  * - `data-inline` cards: their own source, highlighted in place;
  * and give every runnable card its build-time playground link
- * (addPlaygroundLinks; `base` is the page's relative depth to /playground/,
- * `zh` ships the zh label into the parallel fragment's links).
+ * (addPlaygroundLinks; `base` is the page's relative depth to /playground/).
  */
-function decorate(html, inlineSources, base, zh = false) {
+function decorate(html, inlineSources, base) {
   html = html.replace(
     /data-example="([^"]+)"([^>]*)>([\s\S]*?)<!-- @code -->/g,
     (_match, file, attrs, between) => {
@@ -446,7 +443,7 @@ function decorate(html, inlineSources, base, zh = false) {
   if (html.includes("<!-- @rho")) {
     throw new Error("an inline rho source marker was not processed");
   }
-  return base === undefined ? html : addPlaygroundLinks(html, base, zh);
+  return base === undefined ? html : addPlaygroundLinks(html, base);
 }
 
 /**
@@ -525,8 +522,7 @@ function readMain(page) {
 
 /**
  * Render parsed releases (the shape renderChangelog's parser produces) to
- * the body and TOC HTML. Split from the parser so the Chinese variant can
- * go through the same HTML emission.
+ * the body and TOC HTML.
  */
 function renderReleases(releases) {
   const itemHtml = (entry, indent) => {
@@ -682,63 +678,19 @@ function parseChangelog(markdown) {
   };
 }
 
-/**
- * The Chinese variant of the changelog: CHANGELOG.zh.md parsed by the same
- * grammar, merged release by release over the English structure. A release
- * present in both languages takes its intro, section names, items and
- * paragraphs from the Chinese file (sections matched by order; the site
- * tests pin the per-section item counts, so a count mismatch cannot pass
- * unnoticed). A release the Chinese file does not carry falls back to its
- * English text wholesale — the page states that rule bilingually, and the
- * tests fail until the translation catches up.
- */
-function mergeChangelogZh(en, zh) {
-  const zhByVersion = new Map(zh.releases.map((release) => [release.version, release]));
-  const stale = zh.releases
-    .filter((release) => !en.releases.some((candidate) => candidate.version === release.version))
-    .map((release) => release.version);
-  if (stale.length > 0) {
-    throw new Error(
-      `CHANGELOG.zh.md names releases the English changelog does not have: ${stale.join(", ")}`,
-    );
-  }
-  const releases = en.releases.map((release) => {
-    const zhRelease = zhByVersion.get(release.version);
-    if (zhRelease === undefined) return release;
-    const intro = zhRelease.intro.length > 0 ? zhRelease.intro : release.intro;
-    const sectionsMatch = zhRelease.sections.length === release.sections.length;
-    const sections =
-      sectionsMatch === false
-        ? release.sections
-        : release.sections.map((section, index) => {
-            const zhSection = zhRelease.sections[index];
-            return {
-              name: zhSection.name,
-              items: zhSection.items,
-              paragraphs: zhSection.paragraphs,
-            };
-          });
-    return { version: release.version, date: release.date, intro, sections };
-  });
-  return renderReleases(releases);
-}
-
 /* ------------------------------------------------------------------ */
 /* The style guide renderer: spec/style.md, a strict markdown subset   */
 /* ------------------------------------------------------------------ */
 
 /**
- * Render the repository's style guide to the /spec/style page's body —
- * once per language: the English body renders spec/style.md, the Chinese
- * body (written into the page's swap region) renders spec/zh/style.md, the
- * parallel translation. The document is a fixed markdown subset — `##
+ * Render the repository's style guide to the /docs/spec/style page's body
+ * from spec/style.md. The document is a fixed markdown subset — `##
  * Section` headings, bullets and plain paragraphs, inline code and bold —
  * and the renderer fails the build on anything outside it rather than
  * guessing, exactly like the changelog renderer. A heading may carry an
- * explicit `{#slug}` anchor (the Chinese file pins the English slugs, so
- * anchors stay identical across languages); without one the slug comes
- * from the heading text. The `# ` document title is skipped: the page's
- * own head (the bilingual chrome) names the guide.
+ * explicit `{#slug}` anchor; without one the slug comes from the heading
+ * text. The `# ` document title is skipped: the page's own head (the
+ * bilingual chrome) names the guide.
  */
 function renderStyleMd(markdown) {
   const inlineMd = (text) =>
@@ -2567,9 +2519,7 @@ function benchEngineRows() {
 }
 
 /* The changelog page: the repository's CHANGELOG.md rendered into the
-   page's markers. The Chinese variant (CHANGELOG.zh.md, merged over the
-   English structure) rides its own lazily imported data module, so a page
-   chunk never carries both languages. */
+   page's markers. */
 {
   const data = pages.get("changelog");
   const en = parseChangelog(readFileSync(join(REPO, "CHANGELOG.md"), "utf8"));
@@ -2584,10 +2534,6 @@ function benchEngineRows() {
       .replace("<!-- @changelog-body -->", () => body)
       .replace("<!-- @changelog-toc -->", () => rendered.toc),
   });
-  const zh = parseChangelog(readFileSync(join(REPO, "CHANGELOG.zh.md"), "utf8"));
-  const zhRendered = mergeChangelogZh(en, zh);
-  const zhBody = [zh.introHtml, zhRendered.body].filter((part) => part !== "").join("\n");
-  writeFileSync(join(GENERATED, "changelog-zh.json"), `${JSON.stringify({ body: zhBody })}\n`);
 }
 
 /* The std pages' shared data: every unit's source once, through rho doc's
@@ -2650,23 +2596,17 @@ const docLinkTable = buildDocLinkTable([...unitDocs].map(([unit, info]) => [unit
 /* The style guide page (/docs/spec/style): spec/style.md rendered into the
    page's body, headed by the same page-head shape the other docs pages
    use. The head's copy (eyebrow, title, lede) is bilingual — the keys
-   live in STYLE_COPY — and the body is bilingual too: the Chinese variant
-   renders spec/zh/style.md (the parallel translation, whose headings pin
-   the English anchors with explicit `{#slug}` markers) into the page's
-   language-swap region. The docs section's chrome rides the page as
-   everywhere in the section: breadcrumb ahead of the head, prev/next
-   pager behind the body, and a sidebar TOC generated from the rendered
-   sections — inside the swap region, so each language's TOC is generated
-   from its own markdown and the swap replaces both together. */
+   live in STYLE_COPY; the body is English. The docs section's chrome
+   rides the page as everywhere in the section: breadcrumb ahead of the
+   head, prev/next pager behind the body, and a sidebar TOC generated from
+   the rendered sections. */
 const STYLE_LEDE_EN =
   'The project\'s one-voice conventions — naming, files and imports, errors, doc comments, tests and formatting — in one place, ported from the repository\'s <code>spec/style.md</code>. The formatter and the compiler carry much of it mechanically; the rest is the convention a review cites.';
 const styleOrder = DOCS_ORDER.find((entry) => entry.page === "spec/style");
 const styleRenderedEn = renderStyleMd(readFileSync(join(REPO, "spec", "style.md"), "utf8"));
-const styleRenderedZh = renderStyleMd(readFileSync(join(REPO, "spec", "zh", "style.md"), "utf8"));
 const styleTocEn = tocEntriesFromSections(styleRenderedEn, "spec-section", { keyed: false });
-const styleTocZh = tocEntriesFromSections(styleRenderedZh, "spec-section", { keyed: false });
 const styleRegionOf = (toc) =>
-  `    <div class="wrap docs-layout" data-lang-region="style">\n` +
+  `    <div class="wrap docs-layout">\n` +
   `      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">\n` +
   `          ${toc}\n` +
   `      </nav>\n` +
@@ -2698,12 +2638,6 @@ const styleBody =
 writeFileSync(
   join(GENERATED, "spec-style.json"),
   `${JSON.stringify({ mainClass: "", body: styleBody })}\n`,
-);
-writeFileSync(
-  join(GENERATED, "spec-style-zh.json"),
-  `${JSON.stringify({
-    body: styleRegionOf(styleTocZh) + styleRenderedZh + `\n      </div>`,
-  })}\n`,
 );
 
 /* The spec overview page: the canonical payload (/docs/spec/, the pages
@@ -2763,38 +2697,6 @@ const specAliasBody = applyDocsChrome(rewriteForSpecAlias(specRawBody), {
 writeFileSync(
   join(GENERATED, "spec-alias.json"),
   `${JSON.stringify({ mainClass: specData.mainClass, body: specAliasBody })}\n`,
-);
-
-/* The spec overview page's Chinese body: packages/site/src/spec/index.zh.html,
-   the parallel translation of the page's own English fragment — same
-   section ids, same outline anchors, and the two runnable code cards
-   verbatim (programs are never translated). It goes through the same
-   checkStdCards + decorate pass as the English fragment, so its cards
-   compile and run in the browser exactly like the English ones, and its
-   region inner HTML rides a lazily imported data module (spec-zh.json for
-   the canonical page, spec-zh-alias.json rewritten for the alias) the
-   language switch swaps into the page's [data-lang-region] wrapper. */
-const zhSpecFragment = readFileSync(join(SRC, "spec", "index.zh.html"), "utf8");
-checkStdCards(zhSpecFragment, "spec (zh)");
-// The zh region rides the spec page at /docs/spec/'s depth, so its cards'
-// playground links take the same relative base the English page's do —
-// bilingual parity covers the affordances, not only the prose — and they
-// ship the zh label the way the fragment's other card controls do.
-const zhSpecDecorated = decorate(zhSpecFragment, undefined, "../../playground/", true);
-const zhSpecOpen = /<div\b[^>]*data-lang-region="spec"[^>]*>/.exec(zhSpecDecorated);
-if (zhSpecOpen === null) {
-  throw new Error("spec/index.zh.html has no data-lang-region=\"spec\" wrapper");
-}
-const zhSpecStart = zhSpecOpen.index + zhSpecOpen[0].length;
-const zhSpecEnd = zhSpecDecorated.lastIndexOf("</div>");
-if (zhSpecEnd <= zhSpecStart) {
-  throw new Error("spec/index.zh.html's language region closes too early");
-}
-const zhSpecRegion = zhSpecDecorated.slice(zhSpecStart, zhSpecEnd);
-writeFileSync(join(GENERATED, "spec-zh.json"), `${JSON.stringify({ body: zhSpecRegion })}\n`);
-writeFileSync(
-  join(GENERATED, "spec-zh-alias.json"),
-  `${JSON.stringify({ body: rewriteForSpecAlias(zhSpecRegion) })}\n`,
 );
 
 /* The playground's example payload: the dropdown's entries, the same files

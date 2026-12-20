@@ -37,8 +37,6 @@ export function meta() {
 }
 
 export default function SpecAlias() {
-  usePageEngine(() =>
-    mountDocsPage(SPEC_COPY, "spec.title", () => import("../data/generated/spec-zh-alias.json")),
-  );
+  usePageEngine(() => mountDocsPage(SPEC_COPY, "spec.title"));
   return <PageFrame page="docs-spec" body={specAliasData} />;
 }

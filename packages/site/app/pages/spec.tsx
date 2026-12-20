@@ -1,9 +1,7 @@
 /**
  * The language overview: the repository's specification, ported rule by
- * rule, with its outline. The body is bilingual: the English fragment
- * ships as the page, and the language switch swaps the same region to the
- * Chinese body (spec/index.zh.html, decorated by the same build pass, so
- * its cards run too) — imported lazily on first use.
+ * rule, with its outline. The body is English; the language switch
+ * translates the chrome through SPEC_COPY.
  */
 
 import specData from "../data/generated/spec.json";
@@ -29,8 +27,6 @@ export function meta() {
 }
 
 export default function Spec() {
-  usePageEngine(() =>
-    mountDocsPage(SPEC_COPY, "spec.title", () => import("../data/generated/spec-zh.json")),
-  );
+  usePageEngine(() => mountDocsPage(SPEC_COPY, "spec.title"));
   return <PageFrame page="docs-spec" body={specData} />;
 }

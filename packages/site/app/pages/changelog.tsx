@@ -1,9 +1,8 @@
 /**
  * The changelog page: the repository's CHANGELOG.md, rendered to HTML by
  * prepare.mjs at build time (the body can never drift from the release
- * notes), with the release TOC chips. The body swaps to its Chinese
- * variant (CHANGELOG.zh.md, merged over the English structure by the same
- * build) on toggle — imported lazily on first use.
+ * notes), with the release TOC chips. The body is English; the language
+ * switch translates the chrome through CHANGELOG_COPY.
  */
 
 import changelogData from "../data/generated/changelog.json";
@@ -29,10 +28,6 @@ export function meta() {
 }
 
 export default function Changelog() {
-  usePageEngine(() =>
-    mountDocsPage(CHANGELOG_COPY, "changelog.title", () =>
-      import("../data/generated/changelog-zh.json"),
-    ),
-  );
+  usePageEngine(() => mountDocsPage(CHANGELOG_COPY, "changelog.title"));
   return <PageFrame page="changelog" body={changelogData} />;
 }

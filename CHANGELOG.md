@@ -4725,6 +4725,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   builtins, so for these functions the doc mark and this entry are the
   warning surface.
 
+### Removed
+
+- **the Chinese changelog and spec twins** — `CHANGELOG.zh.md`, the
+  `spec/zh/` directory and the site's Chinese bodies for `/changelog`,
+  `/docs/spec` and `/docs/spec/style` go away: the repository's documents
+  exist in English alone, and a parallel translation is a second copy that
+  drifts and re-measures with every landing. The site's language switch
+  keeps translating every page's chrome and copy layer; those three bodies
+  now stay English under either chrome, and the heading-hash, slug-parity
+  and bullet-count pins that held the twins together leave with them.
+
 ## [0.1.0] - 2026-12-11
 
 The first language release. rho was restarted from scratch — the two earlier lines of

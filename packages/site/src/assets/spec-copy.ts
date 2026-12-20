@@ -1,9 +1,7 @@
 /**
  * The spec page's own copy (English + Simplified Chinese): the page title,
  * meta, head and lede, and the chrome around the ported overview body. The
- * body itself is bilingual: the English fragment ships as the page, and the
- * language switch swaps in the Chinese body (spec/index.zh.html, rendered
- * by prepare.mjs through the same decorate pass) — so no note is needed.
+ * body itself is English.
  */
 
 import type { Copy } from "./i18n.js";

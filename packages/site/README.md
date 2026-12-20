@@ -195,35 +195,14 @@ and the suite also pins every shipped English fallback to its dictionary
 value, so a placeholder or a stale paraphrase fails the build instead of
 shipping.
 
-Three pages are bilingual beyond their chrome: the language overview
-(`/docs/spec/`, with `/spec/` as its prerendered alias), the style guide
-(`/docs/spec/style/`) and the changelog (`/changelog/`)
-swap their whole body region on toggle. Each page's source fragment carries
-one `[data-lang-region]` wrapper; the docs engine (`docs-cards.ts`) captures
-the shipped English markup at mount and, on the first switch, lazily imports
-the page's generated Chinese data module and swaps the region's content —
-the same move the cards' dynamic output strips use, at body scale. The
-Chinese bodies come from the same build pass as the English ones:
-
-- `/docs/spec/style` renders `spec/style.md` for English and the parallel
-  `spec/zh/style.md` for Chinese (the Chinese headings carry explicit
-  `{#slug}` anchors pinning the English slugs, so anchors are identical).
-- `/docs/spec` mirrors its hand-ported English fragment with a parallel
-  translated fragment (`src/spec/index.zh.html`) — same section ids, same
-  outline anchors, and the two runnable code cards verbatim, decorated by
-  the same `checkStdCards` + `decorate` pass, so the Chinese cards compile
-  and run exactly like the English ones.
-- `/changelog` renders `CHANGELOG.zh.md` — parsed by the same grammar and
-  merged release by release over the English structure: Unreleased and the
-  newest release translated in full; a release the translation has not
-  caught up with falls back to its English text, a rule the page states in
-  both languages.
-
-Each zh body rides its own lazily imported chunk, so the English page
-chunks carry one language only. The test suite holds the pairs together:
-heading counts and a pinned heading hash between `spec/overview.md` and
-`spec/zh/overview.md`, slug parity for the style guide, and release /
-section / bullet counts between `CHANGELOG.md` and `CHANGELOG.zh.md`.
+No page swaps its body on toggle. The language overview (`/docs/spec/`,
+with `/spec/` as its prerendered alias), the style guide
+(`/docs/spec/style/`) and the changelog (`/changelog/`) render their
+bodies in English — the ported overview fragment, `spec/style.md` and
+`CHANGELOG.md` — and the language switch translates their chrome and copy
+layer like every other page's. The repository's documents exist in English
+alone: there is no Chinese changelog or spec twin to keep in step, so no
+parity pins hang on them.
 
 ## The shared chrome (theme, mobile nav, search)
 
