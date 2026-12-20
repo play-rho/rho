@@ -94,13 +94,19 @@ export interface BuildConfig {
    * shape), and keeps the shadow call stack — every call records the
    * calling function and its call site on a linear-memory stack that
    * survives a trap, so `rho run` prints `at <fn> (<file>:<line>:<col>) ←
-   * ...` under the trap's own line; false (the compiler's default)
-   * compiles `debug_assert` to nothing — its condition stays type-checked
-   * but never runs — leaves the raw operators at the wasm wrap contract,
-   * pushes no shadow entries, and keeps release output byte-identical to
-   * the unchecked shape. Absent: the compiler's default applies.
+   * ...` under the trap's own line; `"full"` is the INSTRUMENTED build —
+   * everything true carries plus the debugger's step hook (a
+   * `rho_debug.step` call at every statement boundary, the visible locals
+   * spilled to a per-frame shadow block, and the `rho_debug` section the
+   * DAP adapter decodes; `rho run` binds the import — a no-op unless a
+   * debugger drives it — while `--wasmtime` refuses, the oom-hook law);
+   * false (the compiler's default) compiles `debug_assert` to nothing —
+   * its condition stays type-checked but never runs — leaves the raw
+   * operators at the wasm wrap contract, pushes no shadow entries, and
+   * keeps release output byte-identical to the unchecked shape. Absent:
+   * the compiler's default applies.
    */
-  debug?: boolean;
+  debug?: boolean | "full";
   /**
    * The allocation log behind `rho run --leak-report`: true builds the
    * module with the leak-report side table (every heap allocation records
@@ -627,9 +633,9 @@ function parseBuildTable(
       // the end of the table so a conflict below silences it.
       simdAlias = value;
     } else if (key === "debug") {
-      if (typeof value !== "boolean") {
+      if (typeof value !== "boolean" && value !== "full") {
         throw new ManifestError(
-          `${disp(filePath)}: 'debug' must be true or false, found ${typeName(value)}`,
+          `${disp(filePath)}: 'debug' must be true, false or "full", found ${typeName(value)}`,
         );
       }
       build.debug = value;
@@ -958,15 +964,21 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# refuses a module on an engine that lacks the recorded features.",
       '# features = ["simd"]',
       "# The debug build: compile the debug_assert checks and trap on",
-      "# integer overflow (+ - * on i32/i64) with a located record;",
-      "# the default (false) compiles debug_assert to nothing (its",
-      "# condition stays type-checked but never run) and keeps the",
-      "# raw operators at the silent wasm wrap.",
+      "# integer overflow (+ - * on i32/i64) with a located record, and",
+      "# keep the shadow call stack a trap's backtrace prints;",
+      '# debug = "full" is the instrumented build — everything true',
+      "# carries plus the debugger's step hook (a rho_debug.step call at",
+      "# every statement boundary, the locals spilled to a frame shadow",
+      "# block, the rho_debug section the rho-dap adapter decodes); it",
+      "# implies alloc-log, and --wasmtime refuses it (the hook needs the",
+      "# in-process engine). The default (false) compiles debug_assert to",
+      "# nothing (its condition stays type-checked but never run) and",
+      "# keeps the raw operators at the silent wasm wrap.",
       "# debug = false",
       "# The allocation log behind `rho run --leak-report`: every heap",
       "# allocation records its type and source line, and the report prints",
-      "# the live-set histogram at exit. debug = true implies it. The",
-      "# default (false) emits none of it.",
+      "# the live-set histogram at exit. debug = true and debug = \"full\"",
+      "# imply it. The default (false) emits none of it.",
       "# alloc-log = false",
       "",
       "# Named build profiles: each [profiles.<name>] table carries the same",

@@ -82,6 +82,82 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   FAQ's cycle card reads `.upgrade()`, the cheat sheet's method note
   drops a stray space inside `<code>?</code>`, and the examples gallery's
   memory lede and the weak example's static title carry `Weak[T]` too.
+- **the debugger lands: the instrumented `debug = "full"` build and the
+  `rho-dap` Debug Adapter Protocol adapter (todo 42's phases 2 and 3, on
+  top of phase 1's shadow-stack backtraces)** — `debug = "full"` in the
+  rho.toml `[build]` section is the instrumented build: everything
+  `debug = true` carries (the debug_assert checks, the overflow traps,
+  the shadow call stack) plus the debugger's leg, in three pieces. The
+  lowering inserts one zero-argument call to a synthetic
+  `rho_debug.step` extern at every statement boundary — before the
+  statement executes, so a stop reads the values the statement is about
+  to see, and a `let`'s own binding is not visible at its own boundary —
+  and records each site's span and the locals visible there (innermost
+  scope first, shadowed names resolved to their innermost binding;
+  scalars, heap pointers and the values of boxed `let mut` captures
+  spill, group-typed and v128 locals never do). The emitter spills each
+  site's visible locals into the function's frame shadow block — 8-byte
+  slots laid out after the counter region, a boxed cell's value loaded at
+  the value's own width — writes the (frame, stmt) header ids, and spells
+  the whole layout in a `rho_debug` custom section (JSON: the region's
+  absolute base, every frame with its id, function name, block base, the
+  spillable locals' names, slots, widths and rho types, and the statement
+  sites with their source spans). The step call rides the ordinary extern
+  call machinery — every IR pass treats it like any other void extern
+  call — with one refusal: the inliner keeps a stamped callee a call,
+  because a spliced copy would execute under the caller's name and emit
+  the caller's frame id, misattributing the stop and leaving every
+  breakpoint armed on the callee's site unhittable. `build.debug` widens
+  to `boolean | "full"` in the manifest, the parse accepts the spelling,
+  and `"full"` implies alloc-log exactly as `true` does. The hosts bind
+  the import under the clock's law: the compiler's `run()` takes
+  `debug: { step }` (one `DebugStepEvent` per boundary — frame, stmt and
+  the instance's memory — and a blocking callback pauses the module, the
+  breakpoint law) and binds a no-op whenever the module carries step
+  sites but no observer; `rho run`/`rho test` do the same, so an
+  instrumented module runs at full speed with no debugger attached, and
+  `--extern` cannot override the namespace (`rho_debug` joins
+  `wasi_snapshot_preview1` and `rho` as host-provided). `--wasmtime`
+  refuses the instrumented build by name — the hook needs the
+  in-process engine, the oom-hook law. The phase-2 acceptance lands as
+  the design did: the hook binds on every instrumented run, and an
+  instrumented module runs like the plain debug build — same result,
+  same stdout, same export surface — with the `rho_debug` section as the
+  only delta; a program with no statement boundaries collects no sites,
+  adds no extern and stays byte-identical to the plain debug build. The
+  adapter (`rho-dap`, in `@play-rho/lsp`) speaks the Debug Adapter
+  Protocol over stdio with Content-Length framing: initialize/launch,
+  breakpoints by source line (verified against the statement sites, an
+  unverified line named), configurationDone, threads/stackTrace/scopes/
+  variables (the locals decoded from the spilled slots — scalars by
+  value, strings by reading the heap object, collections and composites
+  summarized), evaluate (the frame's visible locals by name — no
+  pretending there is a runtime evaluator for a compiled language),
+  continue/next/stepIn/stepOut (the step flavors ride the debug build's
+  shadow-stack depth), and the disconnect/terminate pair; the module's
+  stdout streams as output events. The debuggee runs in a
+  `worker_threads` worker whose step import parks in `Atomics.wait` —
+  the main thread resumes it and reads its memory over a
+  SharedArrayBuffer control channel — so a stopped debuggee holds no
+  main-thread state; the session core (`DebugSession`) and the protocol
+  layer (`DapServer`) are browser-safe and transport-free, the seam the
+  playground's phase-4 panel will drive. VS Code integration ships as
+  the launch shape — `{"type": "rho", "request": "launch", "program":
+  "app.rho"}` (or `source`/`path` for a client that carries the text) —
+  documented on the adapter and beside the guide's debugging card; the
+  wire protocol itself is pinned by the lsp suite's DAP client-stub test
+  over the real adapter, session and worker debuggee (breakpoint stop,
+  locals, the three step flavors, evaluate, output streaming, exit — a
+  full VS Code debug-session test stays disproportionate against that,
+  and the extension's own editor tests keep their lane). Tests:
+  `tools/debug-step.test.mjs` pins the boundary semantics, the spill
+  (including a boxed i64 spilling whole — a pointer-width load would not
+  even validate), the section's shape, the inliner's frame law, the
+  no-op run and the section-only-under-"full" delta; the lsp suite's
+  `debug-dap.test.ts` pins the protocol wire behavior end to end; the
+  claimcheck probes (`debug/step-hook-presence`, `debug/step-noop-run`,
+  `debug/step-absent-plain-debug`) hold the import surface, the no-op
+  completion and the plain-debug absence through the real pipeline.
 - **std/test grows the `mut self` method form and a generic `eq[T]`** —
   the suite once threaded a value through every call (`let s =
   test.suiteNew(); let s = test.eqI32(s, "add", 3, 4);`), the spelling

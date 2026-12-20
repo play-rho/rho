@@ -139,6 +139,8 @@ extension starts and talks to over stdio)
 | `rho.lsp.args` | `[]` | Additional command-line arguments passed to `rho-lsp`. |
 | `rho.lsp.changeDebounceMs` | `200` | How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text. Read when the server starts — a restart applies a change, no reload needed. |
 | `rho.cli.path` | `"rho"` | Path or command name for the rho CLI, used by the build/check/test/fmt/run tasks and the status bar. |
+| `rho.dap.path` | `"rho-dap"` | Path or command name for the `rho-dap` debug adapter executable (the bin `@play-rho/lsp` ships). |
+| `rho.dap.args` | `[]` | Additional command-line arguments passed to `rho-dap`. |
 | `rho.format.onSave` | `true` | Format rho documents with the language server every time they are saved (the formatter refuses to drop comments). |
 | `rho.statusBar.enabled` | `true` | Show the rho toolchain version in the status bar. Changing this takes effect after a window reload. |
 
@@ -157,9 +159,37 @@ so a plain `"editor.formatOnSave": true` formats rho files out of the box.
 | `rho: Format Project` | Runs the best matching `rho fmt` task (the project-wide file search, or the active file where no manifest is reachable). |
 | `rho: Show Toolchain Menu` | Quick pick over build, check, test, run, format and language-server commands. |
 | `rho: Troubleshoot Toolchain` | Reports the CLI probe: healthy (with the version), or the failure with the install command and the `rho.cli.path` setting as fixes. |
+| `rho: Resolve Debug Adapter` | Answers the `rho-dap` executable a `rho`-type debug launch resolves (VS Code calls it when a debug session starts; running it from the palette has no visible effect). |
 
 The five task commands refuse to start a task the CLI cannot run: the
 troubleshooting dialog explains instead of a dead terminal.
+
+## Debugging
+
+The extension contributes the `rho` debug type: a launch configuration runs
+`rho-dap` (the Debug Adapter Protocol adapter `@play-rho/lsp` ships), which
+compiles the program with the instrumented build (`debug = "full"`), stops at
+breakpoints by source line, steps in/over/out, shows the spilled locals in
+the variables panel, and streams the program's stdout. The adapter is found
+the same two ways as `rho-lsp`: the sibling `@play-rho/lsp` build in a
+workspace checkout, or `rho-dap` on the PATH (`rho.dap.path` / `rho.dap.args`
+to point elsewhere).
+
+```json
+{
+  "type": "rho",
+  "request": "launch",
+  "name": "Debug rho program",
+  "program": "${workspaceFolder}/app.rho",
+  "stopOnEntry": false
+}
+```
+
+The debuggee runs in its own worker thread (the stop hook parks in
+`Atomics.wait`), so the editor stays live while the module is paused. The
+language guide's Debugging card carries the user-facing story, including the
+`--wasmtime` refusal that pins an instrumented build to the in-process
+engine.
 
 ## Tasks
 

@@ -162,6 +162,20 @@ export const GUIDE_COPY: Copy = {
         "</table>",
       ].join(""),
 
+    // DEBUG42 lane: the debugging surface — phase 1's backtraces, phase 2's
+    // instrumented build, phase 3's DAP adapter. The launch shape rides the
+    // guide fragment as a static code card (the adapter is a separate
+    // process, nothing here runs it in the page).
+    "guide.debugging.title": "Debugging",
+    "guide.debugging.body":
+      "A build with <code>debug = true</code> in the <code>[build]</code> section is the checked build: <code>debug_assert</code> runs, integer overflow traps with the line named, and a trap prints a rho backtrace under its own line — <code>at sum (list.rho:5:5) ← main (list.rho:10:3)</code>, innermost first — from a shadow call stack the frames keep in linear memory, so it reads the same under every engine. Release builds carry none of it and stay byte-identical to the unchecked shape.",
+    "guide.debugging.body2":
+      "<code>debug = \"full\"</code> is the instrumented build: everything the checked build carries plus the debugger's leg — a <code>rho_debug.step</code> call at every statement boundary, the visible locals spilled to a per-frame shadow block, and a <code>rho_debug</code> section spelling the layout (frames, locals with their slots and types, statement sites with their source spans). <code>rho run</code> executes an instrumented module at full speed — the hook binds as a no-op unless a debugger drives it — and it implies the allocation log; <code>--wasmtime</code> refuses it by name, the hook needs the in-process engine.",
+    "guide.debugging.body3":
+      "<code>rho-dap</code> (in <code>@play-rho/lsp</code>) is the Debug Adapter Protocol adapter over that surface: breakpoints by source line (verified against the statement sites), step in/over/out, a locals panel reading the spilled slots, evaluate for the frame's visible locals, and the module's stdout streamed as output. A stopped debuggee parks in a worker (<code>Atomics.wait</code>), so the editor stays live while the module freezes. VS Code launches it with the shape below — <code>rho-dap</code> on the PATH or the extension's bundled binary as <code>debugServer</code>.",
+    "guide.debugging.readme":
+      "The playground's own debugger panel (gutter breakpoints over the same protocol, phase 4 of the debugging item) is the next leg; the CLI help (<code>rho help build</code>) spells the <code>debug</code> key's three spellings.",
+
     // NAV2 lane: the tooling section relocated here from the landing page
     // (the landing keeps hero, tour, numbers and install). The std link's
     // href is the guide's own docs depth (../../std/), not the landing's.
@@ -340,6 +354,18 @@ export const GUIDE_COPY: Copy = {
         "</tbody>",
         "</table>",
       ].join(""),
+
+    // DEBUG42 lane: the debugging surface, zh mirror of the en keys above
+    // (same key set; the launch shape rides the guide fragment).
+    "guide.debugging.title": "调试",
+    "guide.debugging.body":
+      "<code>[build]</code> 节里 <code>debug = true</code> 的构建是检查构建：<code>debug_assert</code> 会运行，整数溢出以点名行号陷阱，陷阱在其所在行之下打印 rho 回溯——<code>at sum (list.rho:5:5) ← main (list.rho:10:3)</code>，最内层在前——它来自帧保存在线性内存里的影子调用栈，所以在任何引擎下读起来都一样。release 构建一概不带，并与未检查形态保持字节一致。",
+    "guide.debugging.body2":
+      "<code>debug = \"full\"</code> 是插桩构建：检查构建的一切，再加调试器这条腿——每个语句边界一次 <code>rho_debug.step</code> 调用，可见局部溢写进每帧的影子块，以及一份拼明布局的 <code>rho_debug</code> 节（帧、局部及其槽位与类型、语句站点及其源码跨度）。<code>rho run</code> 全速执行插桩模块——没有调试器驱动时钩子绑定为无操作——它还隐含分配日志；<code>--wasmtime</code> 按名拒绝它，钩子需要进程内引擎。",
+    "guide.debugging.body3":
+      "<code>rho-dap</code>（在 <code>@play-rho/lsp</code> 里）是这套面之上的 Debug Adapter Protocol 适配器：按源码行的断点（对语句站点验证）、步进 in/over/out、读取溢写槽的局部面板、对帧内可见局部的 evaluate，以及模块 stdout 的输出流。停住的被调试程序停在 worker 里（<code>Atomics.wait</code>），模块冻结时编辑器照常活动。VS Code 用下面的形状启动它——PATH 上的 <code>rho-dap</code> 或扩展自带的二进制作 <code>debugServer</code>。",
+    "guide.debugging.readme":
+      "playground 自己的调试面板（同一协议上的装订线断点，调试条目的第 4 阶段）是下一条腿；CLI 帮助（<code>rho help build</code>)写明 <code>debug</code> 键的三种写法。",
 
     // NAV2 lane: the tooling section relocated here from the landing page
     // (the landing keeps hero, tour, numbers and install). The std link's

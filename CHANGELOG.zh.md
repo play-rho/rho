@@ -64,6 +64,63 @@
   模块段落补上 `std/canvas` 的 extern 分句；FAQ 的循环卡片改为
   `.upgrade()`；速查表的方法注记去掉 `<code>?</code>` 里多余的
   空格；示例画廊的内存导语与 weak 示例的静态标题也改用 `Weak[T]`。
+- **调试器落地：插桩的 `debug = "full"` 构建与 `rho-dap` Debug Adapter
+  Protocol 适配器（todo 42 的第 2、3 阶段，叠在第 1 阶段的影子栈回溯
+  之上）** —— rho.toml 的 `[build]` 节里 `debug = "full"` 即插桩构建：
+  保留 `debug = true` 的一切（debug_assert 检查、溢出陷阱、影子调用
+  栈），再加调试器这一条腿，分三块。 lowering 在每个语句边界——语句
+  执行之前，于是停止时读到的是该语句即将看到的值，而 `let` 自己的绑
+  定在其自身边界上尚不可见——插入一次对合成 extern `rho_debug.step`
+  的零参调用，并记录每个站点的跨度与该处可见的局部（最内层作用域优
+  先，被遮蔽的名字解析到最内层绑定；标量、堆指针以及被装箱的
+  `let mut` 捕获的值参与溢出，组类型与 v128 局部从不参与）。emitter
+  把每个站点的可见局部溢写进函数的帧影子块——8 字节槽，排在计数区
+  之后，装箱单元的值按值自身的宽度读出——写入 (frame, stmt) 头部
+  id，并把整个布局拼写进 `rho_debug` 自定义节（JSON：区域的绝对基
+  址，每个帧的 id、函数名、块基址、可溢出局部的名字、槽位、宽度与
+  rho 类型，以及语句站点及其源码跨度）。step 调用搭乘普通 extern 调
+  用机器——每个 IR pass 都把它当作其他任何 void extern 调用——只有
+  一条拒绝：内联器让带戳的被调函数保持为调用，因为拼接进来的副本会
+  以调用者的名字执行并发出调用者的帧 id，停止点被错误归属，且所有武
+  装在被调站点上的断点永远打不中。manifest 的 `build.debug` 放宽为
+  `boolean | "full"`，解析接受该写法，且 `"full"` 与 `true` 一样隐含
+  alloc-log。宿主按 clock 的法则绑定该导入：编译器的 `run()` 收
+  `debug: { step }`（每边界一个 `DebugStepEvent`——frame、stmt 与实
+  例的内存——回调阻塞即暂停模块，断点法则），模块带 step 站点而无观
+  察者时绑定为无操作；`rho run`/`rho test` 同样如此，于是没有调试器
+  附着时插桩模块全速运行，且 `--extern` 不能覆盖该命名空间
+  （`rho_debug` 与 `wasi_snapshot_preview1`、`rho` 一同成为宿主自供
+  的命名空间）。`--wasmtime` 按名拒绝插桩构建——钩子需要进程内引
+  擎，oom-hook 法则。第 2 阶段的验收随设计落地：钩子在每次插桩运行
+  上绑定，且插桩模块像普通 debug 构建一样运行——同结果、同 stdout、
+  同导出面——`rho_debug` 节是唯一的增量；没有语句边界的程序不收集
+  站点、不加 extern，与普通 debug 构建保持字节一致。适配器
+  （`rho-dap`，在 `@play-rho/lsp`）以 Content-Length 分帧在 stdio 上
+  说 Debug Adapter Protocol：initialize/launch、按源码行的断点（对语
+  句站点验证，未验证的行点名缘由）、configurationDone、
+  threads/stackTrace/scopes/variables（局部从溢写槽解码——标量按
+  值，string 读堆对象，集合与复合按类型概要）、evaluate（按名求帧内
+  可见局部——不假装编译型语言有运行期求值器）、continue/next/
+  stepIn/stepOut（三种步进搭乘 debug 构建的影子栈深度），以及
+  disconnect/terminate 对；模块的 stdout 以输出事件流出。被调试程序
+  跑在 `worker_threads` 工作线程里，其 step 导入停在 `Atomics.wait`
+  ——主线程经由 SharedArrayBuffer 控制通道唤醒它并读它的内存——停
+  住的被调试程序不在主线程持有任何状态；会话核心（`DebugSession`）
+  与协议层（`DapServer`）浏览器安全且与传输无关，正是 playground 第
+  4 阶段面板要驱动的接缝。VS Code 集成以 launch 形态交付——
+  `{"type": "rho", "request": "launch", "program": "app.rho"}`（客户
+  端自带文本时用 `source`/`path`）——记录在适配器上，并在指南的调
+  试卡片旁；线上协议本身由 lsp 套件的 DAP 客户端桩测试钉住（真适
+  配器、真会话、真工作线程被调试程序：断点停止、局部、三种步进、
+  evaluate、输出流、退出——与之相比完整的 VS Code 调试会话测试不
+  成比例，扩展自己的编辑器测试仍守其车道）。测试：
+  `tools/debug-step.test.mjs` 钉住边界语义、溢写（含装箱 i64 按整宽
+  溢出——按指针宽读连校验都过不了）、节的形状、内联器的帧法则、无
+  操作运行与只在 "full" 下的节增量；lsp 套件的 `debug-dap.test.ts`
+  端到端钉住协议线上行为；claimcheck 探针
+  （`debug/step-hook-presence`、`debug/step-noop-run`、
+  `debug/step-absent-plain-debug`）经真实管线把关导入面、无操作完成
+  与普通 debug 之缺席。
 - **std/test 长出 `mut self` 方法形态与泛型 `eq[T]`** —— 套件过去把值
   逐调用穿线传递（`let s = test.suiteNew(); let s = test.eqI32(s,
   "add", 3, 4);`），那是语言还没有 `mut self` 时的写法。现在检查即方

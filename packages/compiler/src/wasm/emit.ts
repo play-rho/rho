@@ -234,8 +234,20 @@ export interface EmitOptions {
    * TRACE_ENTRY_BYTES extra per frame so the depth check accounts for the
    * shadow words. Like every debug instrument, release builds carry none of
    * it.
+   *
+   * `"full"` is the INSTRUMENTED build: everything `true` carries (the
+   * debug_assert checks, the overflow checks, the shadow call stack) plus
+   * the step hook — the lowering (which reads the same flag) inserts a
+   * `rho_debug.step` extern call at every statement boundary and records
+   * the sites in `IrModule.debugInfo`, and the emitter spills each site's
+   * visible locals into the frame shadow block around the import call and
+   * spells the layout in a `rho_debug` custom section (the DAP adapter's
+   * map). A build that asks for `"full"` but whose program carries no
+   * statement boundary records no sites, no section and no import — it
+   * stays byte-identical to the plain `true` build, the invariant the
+   * debug tests pin.
    */
-  debug?: boolean;
+  debug?: boolean | "full";
   /**
    * Record every heap allocation in a side table keyed by address, for the
    * host's leak report (default false). Every `rho_alloc` stores the block's
@@ -371,6 +383,8 @@ import { isWasmFeatureName, recordedWasmFeatures, WASM_FEATURES } from "../featu
 import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "./abiwrappers.js";
 
 import {
+  DebugFrameInfo,
+  DebugStepLocal,
   InterpPieceKind,
   IrBinOp,
   IrFunc,
@@ -773,6 +787,16 @@ let traceEmit = false;
  * own function's entry once per function.
  */
 let traceNamesEmit: Map<string, { ptr: number; len: number }> | undefined;
+/**
+ * The step hook's spill context (the instrumented `debug: "full"` build):
+ * the frame shadow region's ABSOLUTE base address and the lowering's frames
+ * by function name. FuncEmitter reads its own function's frame when it
+ * meets a `debugStep`-stamped call: it spills the site's visible locals
+ * into the frame's block, writes the (frame, stmt) header words and only
+ * then emits the import call. Undefined on every build without step sites,
+ * which keeps their call path (and bytes) exactly as before.
+ */
+let debugStepEmit: { base: number; frames: Map<string, DebugFrameInfo> } | undefined;
 
 /**
  * Free-list head table: `FREE_LIST_CLASSES` words in the reserved runtime
@@ -10835,6 +10859,62 @@ class FuncEmitter {
   }
 
   /**
+   * The instrumented build's step hook (debugStepEmit set): the
+   * `debugStep`-stamped call the lowering left at a statement boundary.
+   * Emits, in order:
+   *   1. one spill store per local the site names — the local's current
+   *      value (a boxed cell's value loads out of the cell pointer first)
+   *      into its 8-byte slot in the frame's shadow block;
+   *   2. the two id operands the import signature carries — this frame's
+   *      id, then the statement's id;
+   *   3. the import call itself, a plain `call` of the `rho_debug.step`
+   *      extern the reachability walk kept.
+   * The host import names the stop from the two ids alone and reads the
+   * slots (typed by the `rho_debug` section) to render the locals. A local
+   * whose wasm slot the emitter never assigned (its value provably dead)
+   * skips its store; the section still describes it, the slot reading as
+   * whatever an earlier site last wrote.
+   */
+  private emitDebugStep(instr: Extract<IrInstr, { k: "call" }>, calleeIdx: number): void {
+    const stmtId = instr.debugStep;
+    if (stmtId === undefined) return; // unreachable: the call path checks the stamp first
+    const ctx = debugStepEmit!;
+    const frame = ctx.frames.get(this.fn.name);
+    const site = frame?.steps.find((s) => s.stmt === stmtId);
+    if (frame !== undefined && site !== undefined) {
+      for (const local of site.locals) {
+        this.emitStepSpill(local, ctx.base + frame.base + local.slot);
+      }
+    }
+    // The ids the import signature carries, in order. A stamped call's
+    // function always has a frame (the sites mint it), so the fallback id
+    // below is defensive only.
+    this.w.byte(OP_I32_CONST).s32(frame?.id ?? 0);
+    this.w.byte(OP_I32_CONST).s32(stmtId);
+    this.w.byte(OP_CALL).u32(calleeIdx);
+  }
+
+  /** One shadow-slot spill: the value (directly from the local's slot, or
+   * loaded out of a boxed cell's field) stored to the absolute shadow
+   * address. The slot is 8 bytes wide; a 4-byte value fills its low half
+   * and the section's `wasm` width tells the host how many bytes to read.
+   * A boxed cell's value loads at the VALUE's own width — the pointer local
+   * feeds a `local.wasm` load at the cell's field offset, so an i64 or f64
+   * box spills whole, never truncated to the pointer's i32. */
+  private emitStepSpill(local: DebugStepLocal, addr: number): void {
+    const idx = this.wIdx(local.local);
+    if (idx === undefined) return;
+    this.w.byte(OP_I32_CONST).s32(addr);
+    this.w.byte(OP_LOCAL_GET).u32(idx);
+    if (local.cellOffset !== undefined) {
+      const ld = loadOp(local.wasm);
+      this.w.byte(ld.op).u32(ld.align).u32(local.cellOffset);
+    }
+    const st = storeOp(local.wasm);
+    this.w.byte(st.op).u32(st.align).u32(0);
+  }
+
+  /**
    * Patch every frameBytes placeholder this emitter wrote to `frameBytes` —
    * the code-section loop calls it after measuring the body's peak
    * operand-stack depth from the emitted bytes. The fixed-width placeholders
@@ -11752,6 +11832,15 @@ class FuncEmitter {
           // is an internal bug (a misnamed helper would emit nothing here and
           // corrupt the operand stack silently).
           throw new Error(`internal: call to '${instr.func}' has no function index`);
+        }
+        // The instrumented build's step hook (debugStepEmit set, the call
+        // stamped with its site id): spill the site's visible locals into
+        // the frame's shadow block, push the (frame, stmt) ids and make the
+        // import call. The step extern carries no rho frame, so it never
+        // rides the shadow-stack push below.
+        if (instr.debugStep !== undefined && debugStepEmit !== undefined) {
+          this.emitDebugStep(instr, calleeIdx);
+          return;
         }
         // The debug build's shadow entry goes on BEFORE the arguments, and
         // only when the callee has a rho frame to pop it: a user function or
@@ -12788,7 +12877,20 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // `module.heapStart` again.
   const countersOn = opts?.counters === true;
   const counterBase = countersOn ? (module.heapStart + 7) & ~7 : module.heapStart;
-  const heapStart = countersOn ? counterBase + 12 * module.funcs.length : module.heapStart;
+  // The instrumented build's frame shadow blocks (`debugInfo`, present only
+  // when the lowering recorded step sites) ride after the counter region:
+  // 8-byte slots back to back per frame under one shared (frame, stmt)
+  // header. The block is zero-initialized memory — no data segment — so
+  // reserving it here, before the auto-fit computes the page count, is the
+  // whole placement; the spills write at `debugStepBase + frame.base +
+  // slot` and the `rho_debug` section records the absolute base.
+  const debugInfo = module.debugInfo;
+  const debugStepBase = debugInfo !== undefined ? (countersOn ? counterBase + 12 * module.funcs.length : module.heapStart) : -1;
+  const heapStart = debugInfo !== undefined
+    ? debugStepBase + debugInfo.shadowBytes
+    : countersOn
+      ? counterBase + 12 * module.funcs.length
+      : module.heapStart;
   const dataPages = Math.ceil(heapStart / 65536);
   let initialPages: number;
   if (requestedPages === undefined) {
@@ -12824,13 +12926,26 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // The debug build's overflow checks (`EmitOptions.debug`): the sites the
   // lowering stamped carry their per-op test and the kind-9 record; a
   // release build stamps nothing, so the predicate can never fire and the
-  // module stays byte-identical to the unchecked shape.
-  overflowChecksEmit = opts?.debug === true;
+  // module stays byte-identical to the unchecked shape. The instrumented
+  // `"full"` build carries every plain-debug instrument too.
+  const debugOn = opts?.debug === true || opts?.debug === "full";
+  overflowChecksEmit = debugOn;
   // The same flag's shadow call stack: calls push (caller name, call site)
   // onto the linear-memory trace stack, returns pop. The name map comes from
   // the lowering (debug builds intern every function's name into the pool).
-  traceEmit = opts?.debug === true;
+  traceEmit = debugOn;
   traceNamesEmit = traceEmit ? module.traceNames : undefined;
+  // The step hook's spill context: the shadow region's absolute base and the
+  // frames by function name. Present only on an instrumented build whose
+  // lowering recorded step sites — a build without them (and every other
+  // build) leaves the emitter's call path untouched.
+  debugStepEmit =
+    debugInfo !== undefined
+      ? {
+          base: debugStepBase,
+          frames: new Map(debugInfo.frames.map((f) => [f.name, f])),
+        }
+      : undefined;
   // The leak report's allocation log (`EmitOptions.allocLog`): a release
   // build emits none of it — the table helpers stay out, and the module
   // stays byte-identical to the unchecked shape.
@@ -14867,6 +14982,45 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const nameSection = new ByteWriter();
   nameSection.name("name").raw(namePayload.bytes);
   out.section(SectionId.Custom, nameSection.bytes);
+
+  // Custom section `rho_debug` — the instrumented build's step-hook map
+  // (`EmitOptions.debug === "full"`, present only when the lowering
+  // recorded step sites): UTF-8 JSON describing the frame shadow blocks —
+  // the region's absolute base, then every frame with its id, function
+  // name, block offset from the base, the spillable locals (name, slot,
+  // wasm width, rho type spelling) and the statement sites (id, source
+  // span, the locals visible there). The DAP adapter reads the section to
+  // turn a stopped (frame, stmt) pair into locations and variable values;
+  // a section-absent module simply carries no hook.
+  if (debugInfo !== undefined) {
+    const localsJson = (locals: DebugStepLocal[]): unknown =>
+      locals.map((l) => ({
+        name: l.name,
+        slot: l.slot,
+        wasm: l.wasm,
+        type: l.type,
+        ...(l.cellOffset !== undefined ? { cell: l.cellOffset } : {}),
+      }));
+    const payload = JSON.stringify({
+      v: 1,
+      base: debugStepBase,
+      frames: debugInfo.frames.map((f) => ({
+        id: f.id,
+        name: f.name,
+        base: debugStepBase + f.base,
+        locals: localsJson(f.locals),
+        steps: f.steps.map((s) => ({
+          stmt: s.stmt,
+          start: s.start,
+          end: s.end,
+          locals: localsJson(s.locals),
+        })),
+      })),
+    });
+    const section = new ByteWriter();
+    section.name("rho_debug").raw(new TextEncoder().encode(payload));
+    out.section(SectionId.Custom, section.bytes);
+  }
 
   // Custom section `rho_abi` — rho's own metadata block, the glue's first
   // read after instantiation: format version (RHO_ABI_VERSION), compiler

@@ -227,9 +227,11 @@ function compileChecked(
   forcedRcVerify?: RcVerifyResult, // test-only
 ): CompileResult {
   // The build's debug flag decides whether debug_assert checks lower at all
-  // (off: the call compiles to nothing, its condition never evaluated).
+  // (off: the call compiles to nothing, its condition never evaluated). The
+  // instrumented `"full"` spelling implies the plain debug instruments and
+  // adds the step hook (the lowering inserts the rho_debug.step sites).
   const ir = lowerModule(checked, {
-    debug: opts?.build?.debug === true,
+    ...(opts?.build?.debug !== undefined ? { debug: opts.build.debug } : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
   });
@@ -465,6 +467,34 @@ export interface RhoRunOptions extends ProjectOptions {
    * UI rides this while `stdout`/`stderr` accumulate as usual.
    */
   write?: WasiWrite;
+  /**
+   * The instrumented build's step hook (`build: { debug: "full" }`): the
+   * host function each `rho_debug.step` call reaches — one event per
+   * statement boundary executed, carrying the frame and statement ids and
+   * the instance's memory. The callback may block (a debugger pausing on a
+   * breakpoint: `Atomics.wait` in a worker) — the module cannot run on
+   * until it returns. Without an observer the import still binds as a
+   * no-op, so an instrumented module runs like any other; a module whose
+   * import is NOT covered (a prebuilt one, or a source-declared extern of
+   * the same name) follows the ordinary missing-import law.
+   */
+  debug?: {
+    step?: (event: DebugStepEvent) => void;
+  };
+}
+
+/**
+ * One step-hook event the instrumented build (`build: { debug: "full" }`)
+ * hands the host: the executing frame's id and the statement boundary's id,
+ * as the module's `rho_debug` custom section spells them, plus the
+ * instance's exported memory so a debugger can read the frame's spilled
+ * locals out of the shadow block the layout describes. `memory` is
+ * undefined on the odd module that exports none.
+ */
+export interface DebugStepEvent {
+  frame: number;
+  stmt: number;
+  memory: WebAssembly.Memory | undefined;
 }
 
 /** What one `run` of a rho program did. See `run` for the field law. */
@@ -520,10 +550,11 @@ function runExitStatus(ret: unknown): number {
 }
 
 /** The namespaces `run` binds itself, for the missing-import message. */
-function runProvidedNamespaces(oomHook: boolean, clock: boolean): ReadonlySet<string> {
+function runProvidedNamespaces(oomHook: boolean, clock: boolean, stepHook = false): ReadonlySet<string> {
   const provided = new Set(["wasi_snapshot_preview1"]);
   if (oomHook) provided.add("rho");
   if (clock) provided.add("rho_clock");
+  if (stepHook) provided.add("rho_debug");
   return provided;
 }
 
@@ -821,13 +852,34 @@ export async function run(source: string, opts?: RhoRunOptions): Promise<RhoRunR
   };
   const oomHook = opts?.build?.oom === "hook";
   const clock = rhoClockGroupFor(compiled.wasm);
+  // The instrumented build's step hook: the import binds whenever the
+  // module carries step sites (an observer when one was given, a no-op
+  // otherwise), under the caller's own groups exactly like the clock's.
+  const stepNeeded = compiled.ir?.debugInfo !== undefined;
+  const stepObserver = opts?.debug?.step;
+  let stepBox: { instance?: WebAssembly.Instance } | undefined;
+  const stepGroup = stepNeeded
+    ? {
+        rho_debug: {
+          step: (frame: number, stmt: number): void => {
+            if (stepObserver === undefined) return;
+            const memoryExport = stepBox?.instance?.exports["memory"];
+            stepObserver({
+              frame,
+              stmt,
+              memory: memoryExport instanceof WebAssembly.Memory ? memoryExport : undefined,
+            });
+          },
+        },
+      }
+    : undefined;
   // The user's groups merge OVER the built-ins, per (module, field) — the
   // wasiImports spread order keeps the WASI shims themselves unoverridable.
   const imports =
-    clock === undefined && opts?.imports === undefined
+    clock === undefined && stepGroup === undefined && opts?.imports === undefined
       ? undefined
-      : { ...(clock ?? {}), ...opts?.imports };
-  const provided = runProvidedNamespaces(oomHook, clock !== undefined);
+      : { ...(clock ?? {}), ...(stepGroup ?? {}), ...opts?.imports };
+  const provided = runProvidedNamespaces(oomHook, clock !== undefined, stepGroup !== undefined);
   let instance: WebAssembly.Instance;
   try {
     instance = await instantiateRho(compiled.wasm, write, read, {
@@ -835,6 +887,7 @@ export async function run(source: string, opts?: RhoRunOptions): Promise<RhoRunR
       ...(imports !== undefined ? { imports } : {}),
       ...(opts?.typedImports !== undefined ? { typedImports: opts.typedImports } : {}),
     });
+    if (stepNeeded) stepBox = { instance };
   } catch (err) {
     return {
       ok: false,
@@ -941,7 +994,7 @@ export { insertRc, verifyRcBalance } from "./rc.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
-export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, simdSupported, readRhoAbiVersion, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
+export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, simdSupported, readRhoAbiVersion, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports } from "./host.js";
 export { RHO_CANVAS_NAMESPACE, CANVAS_MAX_SIDE, CANVAS_MAX_AREA, SoftwareCanvas, rhoCanvasGroupFor, softwareCanvasMaker, canvasRegionBytes } from "./canvas.js";
 export type { CanvasSurface, CanvasSurfaceMaker } from "./canvas.js";

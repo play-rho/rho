@@ -1,13 +1,13 @@
 import * as vscode from "vscode";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as path from "node:path";
-import { resolveServerCommand } from "./serverCommand.js";
+import { resolveServerCommand, resolveDapCommand } from "./serverCommand.js";
 import { RhoTaskProvider, cliPathOf, runRhoTask } from "./taskProvider.js";
 import { showToolchainMenu, startStatusBar } from "./statusBar.js";
 import { showInstallHelp } from "./cliHelp.js";
 import { probeVersionCached } from "./toolchain.js";
 
-export { resolveServerCommand } from "./serverCommand.js";
+export { resolveServerCommand, resolveDapCommand } from "./serverCommand.js";
 export type { ResolvedServerCommand } from "./serverCommand.js";
 export { asRhoDefinition, taskArgs, taskName, discoverTasksIn, manifestExistsAbove, TASK_TYPE, PROBLEM_MATCHER } from "./tasks.js";
 export { statusBarPresentation, showToolchainMenu } from "./statusBar.js";
@@ -1687,6 +1687,22 @@ export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
     appendLine: (line) => output.appendLine(line),
   });
 
+  // The debug adapter's executable, answered when VS Code resolves a
+  // `rho`-type launch (the `debuggers` contribution's
+  // adapterExecutableCommand): the same two layouts as rho-lsp — the
+  // sibling lsp build in the workspace checkout, else `rho.dap.path` on
+  // PATH. Returning the plain {command, args} shape is the
+  // DebugAdapterExecutable law.
+  const dapCommand = vscode.commands.registerCommand("rho.rhoDapCommand", () => {
+    const config = vscode.workspace.getConfiguration("rho.dap");
+    const launch = resolveDapCommand(
+      context.extensionPath,
+      config.get<string>("path", "rho-dap"),
+      config.get<string[]>("args", []),
+    );
+    return { command: launch.command, args: launch.args };
+  });
+
   context.subscriptions.push(
     output,
     client,
@@ -1698,6 +1714,7 @@ export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
     fmtCommand,
     toolchainMenuCommand,
     installHelpCommand,
+    dapCommand,
     taskProvider,
     {
       dispose: () => statusBar.dispose(),
