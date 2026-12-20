@@ -39,9 +39,12 @@
  */
 
 import {
+  inferSourceCapabilities,
   parse,
   pubOverloadMessage,
+  SIMD_SURFACE_METHOD_NAMES,
   tokenize,
+  WASM_FEATURES,
   type CommentToken,
   type ConstDecl,
   type Diagnostic,
@@ -731,4 +734,82 @@ export function renderBuiltinsMarkdown(builtins: ApiBuiltinsDoc): string {
     }
   }
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+}
+
+// ----------------------------------------------------------------------
+// `rho doc --capabilities`: the per-unit capability list
+// ----------------------------------------------------------------------
+
+/** One unit's source as the capabilities mode receives it. */
+export interface CapabilitiesUnit {
+  /** The unit's display name (the file's stem, or `src/main`'s stem). */
+  name: string;
+  /** The source text; parsed, never compiled. */
+  source: string;
+}
+
+/** One unit's inferred capability row: the wasm tiers and the host groups. */
+export interface UnitCapabilities {
+  name: string;
+  /** The stated-or-inferred wasm feature tiers, canonical order. */
+  features: string[];
+  /** The host import groups the unit's extern declarations name. */
+  hostGroups: string[];
+}
+
+/**
+ * Infer each unit's capability set from its parsed body: the stated
+ * `requires` contracts (wasm tiers only — the attribute grammar names the
+ * build's feature set), the `simd` tier when the body spells the V128 type
+ * or calls a SIMD builtin, and the built-in host groups among the `extern`
+ * declarations. The maximal reading of the source (a `#[cfg(not(simd))]`
+ * baseline body does not subtract); the emitted module's `rho_abi` section
+ * records the build-shaped union. Parse diagnostics surface through the
+ * same refusal law the API doc mode follows: the caller refuses to print
+ * over any.
+ */
+export function inferUnitsCapabilities(units: CapabilitiesUnit[]): {
+  rows: UnitCapabilities[];
+  diagnostics: Diagnostic[];
+} {
+  const diagnostics: Diagnostic[] = [];
+  const rows: UnitCapabilities[] = [];
+  for (const unit of units) {
+    const parsed = parse(unit.source);
+    for (const d of parsed.diagnostics) diagnostics.push(d);
+    const inferred = inferSourceCapabilities(parsed.module, SIMD_SURFACE_METHOD_NAMES);
+    const declared = new Set(inferred.features);
+    rows.push({
+      name: unit.name,
+      features: WASM_FEATURES.filter((f) => declared.has(f)),
+      hostGroups: inferred.hostGroups,
+    });
+  }
+  return { rows, diagnostics };
+}
+
+/**
+ * Render the capability list as markdown: one row per unit, `pure` spelled
+ * for the empty set, plus the vocabulary legend and the page cross-reference
+ * (docs/capabilities.md carries the whole std tree; the engine matrix says
+ * which engine answers each wasm tier).
+ */
+export function renderCapabilitiesMarkdown(rows: UnitCapabilities[]): string {
+  const out: string[] = [];
+  out.push("# Capabilities", "");
+  out.push(
+    "Each unit's needs, inferred from its parsed body: the wasm feature tiers it states (`#[requires(...)]`) or uses (the `V128` type, a SIMD builtin call), and the built-in host groups (`rho_*` namespaces) its `extern` declarations read. A unit with none is **pure** — it instantiates from the empty import object on any baseline engine. This is the maximal source reading; a build's own `[build].features` list decides which bodies compile, and the compiled module's `rho_abi` section records the build-shaped union.",
+  );
+  out.push("");
+  const render = (row: UnitCapabilities): string => {
+    const caps = [...row.features, ...row.hostGroups];
+    return caps.length === 0 ? "pure" : caps.map((c) => `\`${c}\``).join(", ");
+  };
+  out.push("| Unit | Capabilities |", "| --- | --- |");
+  for (const row of rows) out.push(`| ${row.name} | ${render(row)} |`);
+  out.push("");
+  out.push(
+    "The tiers are the build's feature vocabulary (`simd`, and the reserved `relaxed-simd`, `threads`, `tail-call`, `memory64`, `js-promise-integration` — [the engine matrix](engine-matrix.md) says which engine answers each). The host groups ride the import table: a host that cannot bind one refuses the module at instantiate, naming the group.",
+  );
+  return out.join("\n");
 }

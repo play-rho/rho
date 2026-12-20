@@ -1,0 +1,258 @@
+// The capability design's std-level pins (todo 34): the pilot migration's
+// identical-results law (std/image's copyRow16 — the accelerated arm under
+// #[cfg(simd)] through std/simd's window loads/stores, the baseline under
+// #[cfg(not(simd))] — decodes the same PNG byte-for-byte identically under
+// both builds), the empty-import-object instantiation law (every unit the
+// capability page marks pure compiles under `features = []` and
+// instantiates from `{}` — the acceptance item 34 carries over from the
+// tier design), and the generated page's freshness.
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  compileProject,
+  instantiateRho,
+  readRhoAbi,
+  readRhoAbiFeatures,
+  run,
+} from "../packages/compiler/dist/src/index.js";
+import { renderCapabilitiesPage } from "./capabilities-page.mjs";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const stdDir = join(root, "std");
+
+/** The std-resolving compile the CLI and tools/std.test.mjs both spell. */
+const resolveStd = (path, importingFile) => {
+  try {
+    return readFileSync(join(dirname(importingFile), path), "utf8");
+  } catch {
+    return null;
+  }
+};
+const STD_SCOPES = [{ dir: root, dependencies: [{ name: "std", root: stdDir, builtin: true }] }];
+
+function stdProject(source, build) {
+  return compileProject(source, {
+    path: join(root, "caps-probe.rho"),
+    resolve: resolveStd,
+    scopes: STD_SCOPES,
+    ...(build !== undefined ? { build } : {}),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The PNG fixture: grayscale 8-bit, 37 columns (two full 16-byte windows per
+// row plus a 5-byte tail, so both of copyRow16's loops move bytes), four
+// rows, filter type 1 (Sub) so the defilter reads the copied scanline back.
+// ---------------------------------------------------------------------------
+
+function crc32(buf) {
+  let c = ~0;
+  for (const byte of buf) {
+    c ^= byte;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return ~c >>> 0;
+}
+
+function chunk(type, data) {
+  const out = Buffer.alloc(12 + data.length);
+  out.writeUInt32BE(data.length, 0);
+  out.write(type, 4, "ascii");
+  data.copy(out, 8);
+  out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+  return out;
+}
+
+function grayPng(width, height, pixelOf) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 0; // grayscale
+  const raw = Buffer.alloc(height * (width + 1));
+  let at = 0;
+  for (let y = 0; y < height; y++) {
+    raw[at++] = 1; // filter Sub: the defilter reads prev bytes of `cur`
+    let decodedLeft = 0;
+    for (let x = 0; x < width; x++) {
+      const pixel = pixelOf(x, y);
+      raw[at++] = (pixel - decodedLeft) & 255; // Sub's delta: subtraction mod 256
+      decodedLeft = pixel;
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+// A deterministic spread over the byte domain: every value shows up, so a
+// mis-copied byte moves the checksum loudly.
+const WIDTH = 37;
+const HEIGHT = 4;
+function pixelOf(x, y) {
+  let v = (x * 73 + y * 151 + 11) & 255;
+  v = v ^ (v >> 5);
+  return v & 255;
+}
+const PNG = grayPng(WIDTH, HEIGHT, pixelOf);
+
+// The decode driver: one hex literal in, one checksum line out, the image
+// dropped before exit (the leak check rides run()).
+const DRIVER = `import "std/image";
+import "std/hex";
+
+fn main() -> i32 {
+  match hex.decode("${PNG.toString("hex")}") {
+    Result.Ok(bytes) => {
+      match image.decodePng(bytes) {
+        Result.Ok(img) => {
+          let mut sum: i64 = 0;
+          let n = img.width * img.height * 3;
+          let mut i = 0;
+          while i < n {
+            sum += img.pixels[i] as i64;
+            i += 1;
+          }
+          println("decoded \${img.width}x\${img.height} sum=\${sum}");
+          0
+        }
+        Result.Err(e) => {
+          println("err \${image.errMsg(e)} @\${image.errPos(e)}");
+          1
+        }
+      }
+    }
+    Result.Err(e) => {
+      println("hexerr");
+      1
+    }
+  }
+}
+`;
+
+describe("capabilities: the pilot's identical-results law (std/image copyRow16)", () => {
+  it("the accelerated arm (default build) and the baseline arm (features: []) decode identically", async () => {
+    const accelerated = await run(DRIVER, { path: join(root, "caps-probe.rho"), resolve: resolveStd, scopes: STD_SCOPES });
+    assert.equal(accelerated.ok, true, `accelerated run failed: ${accelerated.error}`);
+    assert.equal(accelerated.exit, 0, `accelerated main exited ${accelerated.exit}`);
+    const baseline = await run(DRIVER, {
+      path: join(root, "caps-probe.rho"),
+      resolve: resolveStd,
+      scopes: STD_SCOPES,
+      build: { features: [] },
+    });
+    assert.equal(baseline.ok, true, `baseline run failed: ${baseline.error}`);
+    assert.equal(baseline.exit, 0, `baseline main exited ${baseline.exit}`);
+    // The JS oracle answers the checksum from the fixture's own recurrence
+    // (the Sub defilter is the inverse of the encoded delta): the pin is
+    // not just that the arms agree, it is that they agree on the truth.
+    let expectedSum = 0;
+    for (let y = 0; y < HEIGHT; y++) {
+      for (let x = 0; x < WIDTH; x++) {
+        expectedSum += pixelOf(x, y);
+      }
+    }
+    // decodePng expands a grayscale fixture to RGB: each decoded byte
+    // lands three times in `img.pixels`.
+    assert.equal(accelerated.stdout.trim(), `decoded ${WIDTH}x${HEIGHT} sum=${expectedSum * 3}`);
+    assert.match(accelerated.stdout, /^decoded 37x4 sum=\d+\n$/);
+    assert.equal(
+      accelerated.stdout,
+      baseline.stdout,
+      "both arms must decode the same PNG byte-for-byte",
+    );
+    // The arms are genuinely different shapes: the default build carries
+    // v128 (the accelerated arm compiled), the no-features build records
+    // none and instantiates from the empty import object.
+    const accelProject = stdProject(DRIVER);
+    assert.equal(accelProject.result.ok, true);
+    assert.deepEqual(readRhoAbiFeatures(accelProject.result.wasm), ["simd"]);
+    const baseProject = stdProject(DRIVER, { features: [] });
+    assert.equal(baseProject.result.ok, true, baseProject.result.diagnostics.map((d) => d.message).join("; "));
+    assert.deepEqual(readRhoAbiFeatures(baseProject.result.wasm), []);
+    assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, []);
+    const instance = await instantiateRho(baseProject.result.wasm.slice(), () => {});
+    assert.ok(instance.exports.memory, "instantiated from the empty import object");
+  });
+});
+
+describe("capabilities: the empty-import-object instantiation law", () => {
+  // A representative set of the units the capability page marks pure, each
+  // exercised through one real call so DCE keeps the unit's code (and its
+  // import surface) reachable — the module must instantiate from `{}` on
+  // the bare host, no clock, no console, nothing bound. The page's own rows
+  // decide membership: a unit that gains a capability joins the non-pure
+  // side and this set's driver moves with it.
+  const DRIVERS = [
+    ["arrays", `import "std/arrays";\nfn main() -> i32 {\n  let xs = arrays.repeat(7, 4);\n  let mut sum = 0;\n  for v in xs { sum += v; }\n  println("\${sum}");\n  0\n}`],
+    ["hex", `import "std/hex";\nfn main() -> i32 {\n  println("\${hex.encodeStr("rust", true)}");\n  0\n}`],
+    ["json", `import "std/json";\nfn main() -> i32 {\n  match json.parse("[1, 2, 3]".intoBytes()) {\n    Result.Ok(v) => println("ok \${json.arrLen(v)}"),\n    Result.Err(e) => println("err \${json.errMsg(e)}"),\n  }\n  0\n}`],
+    ["math", `import "std/math";\nfn main() -> i32 {\n  println("\${math.abs(-4)} \${math.sqrt(4.0)}");\n  0\n}`],
+    ["geom", `import "std/geom";\nfn main() -> i32 {\n  let m = geom.matTranslate(3.0, 4.0);\n  println("\${m.e} \${m.f}");\n  0\n}`],
+    ["simd", `import "std/simd";\nfn main() -> i32 { 0 }`],
+  ];
+
+  for (const [unit, driver] of DRIVERS) {
+    it(`${unit} instantiates from the empty import object under a no-features build`, async () => {
+      const project = stdProject(driver, { features: [] });
+      assert.equal(
+        project.result.ok,
+        true,
+        `${unit} must compile under features = []: ${project.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`,
+      );
+      // The pure law: nothing recorded, nothing probed, nothing bound.
+      assert.deepEqual(readRhoAbiFeatures(project.result.wasm), []);
+      assert.deepEqual(readRhoAbi(project.result.wasm).capabilities, []);
+      assert.equal(project.result.diagnostics.length, 0);
+      let stdout = "";
+      const instance = await instantiateRho(project.result.wasm.slice(), (t) => {
+        stdout += t;
+      });
+      const main = instance.exports.main;
+      assert.ok(typeof main === "function", "main exported");
+      assert.equal(Number(main()), 0, `${unit}'s driver main returned non-zero`);
+      assert.ok(stdout.length > 0 || unit === "simd", `${unit}'s driver printed nothing`);
+    });
+  }
+
+  it("the page's pure rows all answer the drivers' law (membership cross-check)", () => {
+    // The generator's rows and this file's driver list must agree on the
+    // representative units: a unit that stops being pure makes the driver
+    // fail loudly above, and a driver left behind for a unit the page no
+    // longer calls pure fails HERE. One exception, by design: std/simd is
+    // the simd tier's home — its page row names the tier (the maximal
+    // source reading), while its no-features build is the EMPTY module (the
+    // wrappers are all #[cfg(simd)]), which the driver pins.
+    const page = renderCapabilitiesPage();
+    const pureUnits = new Set(
+      [...page.matchAll(/^\| `([a-z0-9]+)` \| \*\*pure\*\* \|/gm)].map((m) => m[1]),
+    );
+    const gatedToEmpty = new Set(["simd"]);
+    for (const [unit] of DRIVERS) {
+      assert.ok(
+        pureUnits.has(unit) || gatedToEmpty.has(unit),
+        `${unit} is no longer pure on the page — move its driver to the non-pure side`,
+      );
+    }
+    // And the pilot unit is NOT pure: its accelerated arm is the point.
+    assert.ok(!pureUnits.has("image"), "image carries the simd arm and must not read pure");
+  });
+});
+
+describe("capabilities: the generated page's freshness", () => {
+  it("docs/capabilities.md matches the std tree's render exactly", () => {
+    const onDisk = readFileSync(join(root, "docs", "capabilities.md"), "utf8");
+    assert.equal(
+      onDisk,
+      renderCapabilitiesPage(),
+      "docs/capabilities.md is stale — regenerate: node tools/capabilities-page.mjs",
+    );
+  });
+});

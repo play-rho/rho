@@ -5,11 +5,13 @@
  * reads back as the scalar `"i32"`, a string parameter as the rich
  * `"string"`, not the pair of wasm i32s it rides).
  *
- * The layout this implements (ABI v5 — as the emitter writes it in
+ * The layout this implements (ABI v6 — as the emitter writes it in
  * wasm/emit.ts and `tools/reliability.test.mjs` parses it by hand): a u32
  * format version, the compiler version string (u32 byte length + bytes),
- * the module's wasm feature set (v5: a u32 count and that many names), then
- * a u32 export count and, per export, the name, an export-kind byte
+ * the module's wasm feature set (v5: a u32 count and that many names), the
+ * module's capability set (v6: a u32 count and that many names — the tiers
+ * plus the built-in host groups, capabilities.ts carries the vocabulary),
+ * then a u32 export count and, per export, the name, an export-kind byte
  * (0 fn, 2 memory), a u32 parameter count with one VALUE per parameter
  * followed by the parameter's SOURCE NAME (a v2 addition — the rho source's
  * parameter identifier, empty when the producer has none, so generated
@@ -59,8 +61,12 @@
  * and that many names right after the compiler version string, before the
  * export table: the optional wasm tiers the module's code needs, so a host
  * probes each with `WebAssembly.validate` over a tiny probe module before
- * instantiating and refuses naming the missing ones (see features.ts); a
- * reader that only
+ * instantiating and refuses naming the missing ones (see features.ts);
+ * version 6 added the module's CAPABILITY set right after the feature list —
+ * a u32 count and that many names, the feature list's tiers plus the
+ * built-in host groups among the import table's namespaces, in canonical
+ * order (see capabilities.ts) — the self-describing "what runs where" list
+ * `rho doc --capabilities` and the capability page read; a reader that only
  * implements an earlier version refuses a later section loudly rather than
  * guessing, and this reader refuses a v1 section the same way.
  *
@@ -299,11 +305,23 @@ export interface RhoAbi {
   /**
    * The wasm feature tiers the module's code needs (v5), in the section's
    * order — the canonical tier order the emitter writes: `simd` when the
-   * code carries v128, plus every reserved tier the build declared. Empty
-   * for a baseline module (the default build of a program that never calls
-   * the SIMD surface). See features.ts for the tier law and the probes.
+   * code carries v128, plus every reserved tier the build declared or a
+   * `requires` contract stated. Empty for a baseline module (the default
+   * build of a program that never calls the SIMD surface). See features.ts
+   * for the tier law and the probes.
    */
   features: string[];
+  /**
+   * The module's capability set (v6): the `features` list's wasm tiers plus
+   * every built-in host group (`rho_clock`, `rho_canvas`, `rho_webaudio`,
+   * `rho_securerandom`, `rho_log`, `rho_stream`, `rho_debug`) among the
+   * import table's namespaces, in canonical order — tiers first, then host
+   * groups. The one list a consumer reads to answer "what does this module
+   * need": `rho doc --capabilities`, the capability page and the generated
+   * glue all read it instead of re-deriving groups from the import table.
+   * Empty for a pure module.
+   */
+  capabilities: string[];
   /** One entry per export, in the export section's order. */
   exports: RhoAbiExport[];
   /**
@@ -821,7 +839,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
   /** Decode the `rho_abi` payload spanning [p, end); `p` is the closure's cursor. */
   function parsePayload(end: number): RhoAbi {
     const version = readU32();
-    // The layout below is version 5's; a different version is not guessed at
+    // The layout below is version 6's; a different version is not guessed at
     // (a v1 module names no parameter sources, so its declarations cannot be
     // spelled — refuse, never approximate).
     if (version !== RHO_ABI_VERSION) throw new AbiOverrun();
@@ -833,6 +851,15 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     const features: string[] = [];
     for (let f = 0; f < featureCount; f++) {
       features.push(readName());
+    }
+    // v6's capability set: a u32 count, then that many names — the feature
+    // list's tiers plus the built-in host groups among the import table's
+    // namespaces, in canonical order (capabilities.ts carries the
+    // vocabulary; the capability page and `rho doc --capabilities` read it).
+    const capabilityCount = readU32();
+    const capabilities: string[] = [];
+    for (let c = 0; c < capabilityCount; c++) {
+      capabilities.push(readName());
     }
     const count = readU32();
     const exports: RhoAbiExport[] = [];
@@ -897,6 +924,6 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     // The emitter ends the payload at the last import; trailing bytes mean
     // the section is not the one this reader implements.
     if (p !== end) throw new AbiOverrun();
-    return { version, compilerVersion, features, exports, imports };
+    return { version, compilerVersion, features, capabilities, exports, imports };
   }
 }

@@ -857,16 +857,16 @@ main.rho:1:1: error[E0212]: import 'geom/vec.rho' is ambiguous: it resolves to b
 
 `E0213` · type checker · build feature gates
 
-a call into a compiler surface this build disabled: the SIMD builtin surface under a `[build].features` list that omits "simd" (the old bare `simd = false` key is a deprecated alias for that list) rejects every V128 method, splat and window load/store at its call site
+a use of a capability the build's `[build].features` list does not provide: the SIMD builtin surface (every V128 method, splat and window load/store) under a list that omits "simd" (the old bare `simd = false` key is a deprecated alias), and a stated `#[requires(...)]` contract at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's `#![requires(...)]` at the attribute; the message names the feature and the flag
 
-**Cause.** the program calls a SIMD builtin (a V128 method, a splat, a window load/store) but the build disabled the `simd` tier — the manifest's `[build].features` list (or a profile's, or the host's EmitOptions) omits "simd"
+**Cause.** the program uses a capability the build disabled: a SIMD builtin call under a features list omitting "simd", or an item whose `#[requires(...)]` contract names a tier the list omits — a stated contract pins a tier the body's own bytes may never show (a body can stay baseline under `#[requires(threads)]`), so the statement is what holds every build that reaches the use to it
 
-**Fix.** drop the SIMD call (write the scalar path) or add "simd" to the build's `features` list — in the manifest, the profile, or the host's EmitOptions
+**Fix.** add the feature to the build's `features` list — in the manifest, the profile, or the host's EmitOptions — or drop the use (write the scalar path); an item that is one variant of its name can spell `#[cfg(tier)]` / `#[cfg(not(tier))]` instead, which compiles the other variant and turns the refusal into the ordinary undefined-name error naming the variant
 
 **Example message.**
 
 ```text
-SIMD method 'f32x4Add' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features
+call 'fast' states #[requires(simd)] and this build does not provide 'simd' — add "simd" to the build's [build].features list, or drop the call
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:

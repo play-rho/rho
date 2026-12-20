@@ -408,6 +408,7 @@ export interface EmitReport {
 import { RHO_ABI_VERSION } from "../host.js";
 import { ABI_VALUE_KIND_CODES, boundaryAbiValue, RhoAbiValueType } from "../abi.js";
 import { isWasmFeatureName, recordedWasmFeatures, WASM_FEATURES } from "../features.js";
+import { recordedCapabilities } from "../capabilities.js";
 import { GroupArrayLayout, layoutFromWidths, parseGroupArrayHelper } from "../grouparray.js";
 import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "./abiwrappers.js";
 
@@ -15762,14 +15763,32 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // ABI v5's feature set, before the export table: the wasm feature tiers
   // the module NEEDS — `simd` when the emitted code carries v128 (any
   // spelling of the build's surface gate: the declared-but-unused tier
-  // records nothing), plus every reserved tier the build declared. A
-  // baseline module records none, and every host probes the recorded names
-  // (tiny per-feature modules under WebAssembly.validate) before
-  // instantiating, refusing by name.
-  const recordedFeatures = recordedWasmFeatures(usedV128, opts?.features);
+  // records nothing), plus every reserved tier the build declared, plus
+  // every tier the kept functions' `#[requires(...)]` contracts state (a
+  // stated requirement must hold at instantiate even when the body's own
+  // bytes stay baseline). A baseline module records none, and every host
+  // probes the recorded names (tiny per-feature modules under
+  // WebAssembly.validate) before instantiating, refusing by name.
+  const stated = new Set<string>();
+  for (const fn of keptFuncs) {
+    for (const feature of fn.requires ?? []) stated.add(feature);
+  }
+  const recordedFeatures = recordedWasmFeatures(usedV128, opts?.features, [...stated]);
   abiPayload.u32(recordedFeatures.length);
   for (const feature of recordedFeatures) {
     abiPayload.name(feature);
+  }
+  // ABI v6's capability set: the feature list's tiers plus the built-in
+  // host groups among the import table's namespaces, in canonical order —
+  // the self-describing "what does this module need" list the capability
+  // page and `rho doc --capabilities` read (capabilities.ts).
+  const capabilities = recordedCapabilities(
+    recordedFeatures,
+    keptExterns.map((fn) => fn.extern!.module),
+  );
+  abiPayload.u32(capabilities.length);
+  for (const capability of capabilities) {
+    abiPayload.name(capability);
   }
   abiPayload.u32(exports.length);
   const abiDefaultValue = (dflt: ParamDefault): void => {

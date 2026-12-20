@@ -1,0 +1,326 @@
+/**
+ * The capability vocabulary: what a module needs, stated and inferred, and
+ * the selection law the build's feature set applies to the conditional-
+ * compilation attributes.
+ *
+ * Three word-groups, one flat name space:
+ *
+ * - *The wasm feature tiers* (`features.ts`'s `WASM_FEATURES`): `simd` and
+ *   the reserved tiers (`relaxed-simd`, `threads`, `tail-call`, `memory64`,
+ *   `js-promise-integration`). These are the names the manifest's
+ *   `[build].features` list spells, the names `#[cfg(...)]` and
+ *   `#[requires(...)]` carry, and the names the `rho_abi` section records.
+ *   The body-inferred member today is `simd` (the emitted v128 bytes say
+ *   so); `threads` and `memory64` are inferred only when their codegen lands
+ *   (atomics and 64-bit memories) or when a `requires` contract states them —
+ *   the reserved-tier declare+probe law.
+ * - *The host groups*: the built-in `rho_*` import namespaces a host binds —
+ *   `rho_clock` (clock), `rho_canvas` (canvas), `rho_webaudio` (audio),
+ *   `rho_securerandom` (crypto), `rho_log` (console), `rho_stream` (stream
+ *   input) and `rho_debug` (the instrumented build's step hook). A module
+ *   never states one (the attribute grammar names wasm tiers only); the
+ *   compiler infers the group from the module's reachable `extern`
+ *   declarations — a module whose kept externs name `rho_clock` needs the
+ *   clock group at instantiate, exactly as the import section already says.
+ *   A user-chosen extern namespace (`extern "env" fn ...`) is a raw import
+ *   the import table carries; it joins neither list.
+ * - *Pure*: the empty set. A module with no recorded capability instantiates
+ *   from the empty import object on any baseline engine.
+ *
+ * The consumers: the project driver applies `attributeSelects` to drop the
+ * `#[cfg]` variants a build does not select before anything type-checks; the
+ * checker refuses a use whose stated `#[requires]` the build does not meet
+ * (E0213); the emitter records the union (used or declared or stated wasm
+ * tiers, inferred host groups) into the `rho_abi` section; `rho doc
+ * --capabilities` and the capability page read the same vocabulary over the
+ * std sources.
+ *
+ * Zero imports of the checker (the driver imports this, not the reverse) and
+ * zero Node-only dependencies for browser compatibility.
+ */
+
+import { WASM_FEATURES, isWasmFeatureName } from "./features.js";
+import type { Attribute } from "./ast.js";
+
+/**
+ * The built-in host import namespaces, in the order the `rho_abi` section's
+ * capability list and the capability page's columns record them.
+ */
+export const HOST_GROUP_NAMES = [
+  "rho_clock",
+  "rho_canvas",
+  "rho_webaudio",
+  "rho_securerandom",
+  "rho_log",
+  "rho_stream",
+  "rho_debug",
+] as const;
+
+/** One built-in host import namespace. */
+export type HostGroupName = (typeof HOST_GROUP_NAMES)[number];
+
+/** True for a namespace the vocabulary names as a host group. */
+export function isHostGroupName(name: string): name is HostGroupName {
+  return (HOST_GROUP_NAMES as readonly string[]).includes(name);
+}
+
+/**
+ * The host group's short column label on the capability page and in
+ * `rho doc --capabilities` output (`rho_clock` reads "clock"). The namespace
+ * itself for a name the table does not know — never reached for the
+ * canonical vocabulary, kept total for generated tables.
+ */
+export function hostGroupLabel(name: string): string {
+  switch (name) {
+    case "rho_clock":
+      return "clock";
+    case "rho_canvas":
+      return "canvas";
+    case "rho_webaudio":
+      return "audio";
+    case "rho_securerandom":
+      return "crypto";
+    case "rho_log":
+      return "console";
+    case "rho_stream":
+      return "stream";
+    case "rho_debug":
+      return "debug";
+    default:
+      return name;
+  }
+}
+
+/**
+ * The build's enabled feature set: the `[build].features` list spelled
+ * exactly, the deprecated `simd` alias folded onto it (`false` is the empty
+ * list, `true` the single-tier list), and the default surface (`simd` on,
+ * nothing else) when the build spells neither.
+ */
+export function enabledFeatures(build?: { features?: string[]; simd?: boolean }): readonly string[] {
+  if (build?.features !== undefined) return build.features;
+  if (build?.simd === false) return [];
+  if (build?.simd === true) return ["simd"];
+  return DEFAULT_FEATURES;
+}
+
+/**
+ * The default feature set a build that spells neither `features` nor the
+ * deprecated `simd` alias gets: today's default surface — the SIMD tier on,
+ * every reserved tier off.
+ */
+export const DEFAULT_FEATURES: readonly string[] = ["simd"];
+
+/**
+ * Whether one attribute SELECTS its item under `features` — the law the
+ * project driver applies per item before anything type-checks:
+ *
+ * - `cfg(name)` selects when the build's features include `name`;
+ *   `cfg(not(name))` selects when they do not;
+ * - a `requires` attribute never selects (it states a contract the checker
+ *   enforces at the uses) — it keeps its item under every build;
+ * - stacked attributes conjunct: an item is selected only when every `cfg`
+ *   attribute on it selects.
+ *
+ * `features` absent means the default surface (`DEFAULT_FEATURES`).
+ */
+export function attributeSelects(
+  attr: Pick<Attribute, "attr" | "negated" | "name">,
+  features: readonly string[] | undefined,
+): boolean {
+  if (attr.attr === "requires") return true;
+  const on = (features ?? DEFAULT_FEATURES).includes(attr.name);
+  return attr.negated ? !on : on;
+}
+
+/** True when every `cfg` attribute in the run selects under `features`. */
+export function attributesSelect(
+  attrs: readonly Pick<Attribute, "attr" | "negated" | "name">[] | undefined,
+  features: readonly string[] | undefined,
+): boolean {
+  if (attrs === undefined) return true;
+  return attrs.every((attr) => attributeSelects(attr, features));
+}
+
+/**
+ * The spelling of the FIRST `cfg` attribute in the run that fails under
+ * `features` (`cfg(simd)`, `cfg(not(threads))`), or undefined when every
+ * `cfg` selects — the variant a dropped item names in diagnostics.
+ */
+export function firstFailingCfg(
+  attrs: readonly Pick<Attribute, "attr" | "negated" | "name">[] | undefined,
+  features: readonly string[] | undefined,
+): string | undefined {
+  if (attrs === undefined) return undefined;
+  for (const attr of attrs) {
+    if (attr.attr === "cfg" && !attributeSelects(attr, features)) return cfgVariantSpelling(attr);
+  }
+  return undefined;
+}
+
+/**
+ * The wasm tier names an attribute run STATES: the `#[requires(...)]` /
+ * `#![requires(...)]` names, in spelling order, deduplicated. `cfg`
+ * attributes state nothing (they select). The names are the build's feature
+ * set — the parser refused anything else — so the checker's E0213 and the
+ * emitter's recorded set read them without revalidation.
+ */
+export function statedRequires(
+  attrs: readonly Pick<Attribute, "attr" | "name">[] | undefined,
+): string[] {
+  if (attrs === undefined) return [];
+  const out: string[] = [];
+  for (const attr of attrs) {
+    if (attr.attr === "requires" && !out.includes(attr.name)) out.push(attr.name);
+  }
+  return out;
+}
+
+/** The `#[cfg]`-variant spelling a dropped item names in diagnostics. */
+export function cfgVariantSpelling(attr: Pick<Attribute, "negated" | "name">): string {
+  return attr.negated ? `cfg(not(${attr.name}))` : `cfg(${attr.name})`;
+}
+
+/**
+ * The capability set a module's SOURCE declares, before any build gate:
+ * the stated wasm tiers (the `requires` contracts over the module and its
+ * items) — `features` — and the host groups the module's `extern`
+ * declarations name — `hostGroups`, canonical order, deduplicated. This is
+ * the maximal reading (a `#[cfg(not(simd))]` baseline body does not subtract
+ * from it); the build's own gate decides which bodies compile, and the
+ * emitted module's `rho_abi` section records the build-shaped union.
+ *
+ * `simdMethodNames` is the SIMD builtin surface's method-name set (the
+ * checker's own tables, passed in so this module stays independent of it):
+ * a call whose method name is in the set, or a type spelled `V128`, infers
+ * the `simd` tier exactly as the emitted v128 bytes later will.
+ */
+export function inferSourceCapabilities(
+  ast: {
+    attributes?: Attribute[];
+    items: Array<{
+      kind: string;
+      name?: string;
+      attributes?: Attribute[];
+      module?: string;
+      returnType?: unknown;
+      params?: Array<{ type: unknown }>;
+      methods?: Array<{ attributes?: Attribute[]; params?: Array<{ type: unknown }>; returnType?: unknown; body?: unknown }>;
+      body?: unknown;
+      fields?: Array<{ type: unknown }>;
+      variants?: Array<{ payload?: unknown[] }>;
+      init?: unknown;
+    }>;
+  },
+  simdMethodNames: ReadonlySet<string>,
+): { features: string[]; hostGroups: string[] } {
+  const features = new Set<string>(statedRequires(ast.attributes));
+  const hostGroups = new Set<string>();
+  const mentionV128 = (type: unknown): void => {
+    // TypeExpr nodes carry their written name; `V128` is the SIMD vector's
+    // spelling in every type position the parser accepts.
+    if (type !== null && typeof type === "object" && (type as { name?: unknown }).name === "V128") {
+      features.add("simd");
+    }
+  };
+  const walkExpr = (expr: unknown): void => {
+    if (expr === null || typeof expr !== "object") return;
+    const node = expr as Record<string, unknown>;
+    // A call whose METHOD name is on the SIMD surface infers the tier (the
+    // window loads/stores over Array/Bytes, the splats, the arithmetic).
+    // The parser spells a method call as a PathExpr callee (`recv.method`,
+    // two segments) — the checker's FieldExpr desugar has not run here — so
+    // the last segment is the name; a bare FieldExpr (`x.method` read as a
+    // value) carries it on `field`.
+    if (node.kind === "PathExpr" && Array.isArray(node.segments)) {
+      const segs = node.segments as unknown[];
+      const last = segs[segs.length - 1];
+      if (typeof last === "string" && simdMethodNames.has(last)) features.add("simd");
+    }
+    const method = node.method ?? node.field;
+    if (typeof method === "string" && simdMethodNames.has(method)) features.add("simd");
+    for (const key of Object.keys(node)) {
+      const value = node[key];
+      if (Array.isArray(value)) {
+        for (const item of value) walkExpr(item);
+      } else if (value !== null && typeof value === "object") {
+        walkExpr(value);
+      }
+    }
+  };
+  const walkFn = (fn: { attributes?: Attribute[]; params?: Array<{ type: unknown }>; returnType?: unknown; body?: unknown }): void => {
+    for (const name of statedRequires(fn.attributes)) features.add(name);
+    for (const param of fn.params ?? []) mentionV128(param.type);
+    mentionV128(fn.returnType);
+    walkExpr(fn.body);
+  };
+  for (const item of ast.items) {
+    for (const name of statedRequires(item.attributes)) features.add(name);
+    if (item.kind === "ExternDecl") {
+      if (typeof item.module === "string" && isHostGroupName(item.module)) {
+        hostGroups.add(item.module);
+      }
+      continue;
+    }
+    if (item.kind === "FnDecl") {
+      walkFn(item as never);
+      continue;
+    }
+    if (item.kind === "ImplDecl") {
+      for (const method of item.methods ?? []) walkFn(method);
+      continue;
+    }
+    if (item.kind === "TraitDecl") {
+      for (const method of item.methods ?? []) {
+        for (const name of statedRequires(method.attributes)) features.add(name);
+        for (const param of method.params ?? []) mentionV128(param.type);
+        mentionV128(method.returnType);
+      }
+      continue;
+    }
+    if (item.kind === "StructDecl") {
+      for (const field of item.fields ?? []) mentionV128(field.type);
+      continue;
+    }
+    if (item.kind === "EnumDecl") {
+      for (const variant of item.variants ?? []) {
+        for (const payload of variant.payload ?? []) mentionV128(payload);
+      }
+      continue;
+    }
+    if (item.kind === "ConstDecl") {
+      mentionV128((item as { type?: unknown }).type);
+      walkExpr(item.init);
+    }
+  }
+  return {
+    features: [...features],
+    hostGroups: HOST_GROUP_NAMES.filter((g) => hostGroups.has(g)),
+  };
+}
+
+/**
+ * The `rho_abi` section's capability list for a build: the wasm tiers the
+ * module needs (used, declared or stated — `features`, already canonical)
+ * unioned with the KNOWN host groups among the import table's namespaces,
+ * in canonical order (tiers first, then host groups). A baseline module
+ * with no externs records an empty list — pure. Unknown namespaces ride the
+ * import table, never this list: the list is the canonical vocabulary only.
+ */
+export function recordedCapabilities(
+  features: readonly string[],
+  externNamespaces: readonly string[],
+): string[] {
+  const set = new Set<string>(features);
+  for (const ns of externNamespaces) {
+    if (isHostGroupName(ns)) set.add(ns);
+  }
+  const tiers = WASM_FEATURES.filter((f) => set.has(f));
+  const groups = HOST_GROUP_NAMES.filter((g) => set.has(g));
+  return [...tiers, ...groups];
+}
+
+/** True for a name in the capability vocabulary (a wasm tier or a host group). */
+export function isCapabilityName(name: string): boolean {
+  return isWasmFeatureName(name) || isHostGroupName(name);
+}
