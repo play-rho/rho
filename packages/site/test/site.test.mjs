@@ -2439,9 +2439,10 @@ describe("built website", () => {
     // — the header fences render on the unit pages, so the unit chunks
     // gained what the api page's per-item tables dropped (874.60 at 52
     // units); canvas plus fill40b's log, lru and xml bring four more unit
-    // chunks (canvas 8.37, log 12.58, lru 9.10, xml 11.99).
+    // chunks (canvas 8.37, log 12.58, lru 9.10, xml 11.99); the json
+    // byte-cursor restructure re-measured the total at 951.22.
     assert.ok(
-      unitChunkTotal < 960,
+      unitChunkTotal < 1000,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2466,8 +2467,9 @@ describe("built website", () => {
       ["inflate", 22],
       // json: the parser/writer surface with its law docs, serializeText
       // and obj included; the ToJson/FromJson landing added the
-      // synthesized-machinery docs (measures 35.48).
-      ["json", 38],
+      // synthesized-machinery docs, then the byte-cursor restructure grew
+      // the highlighted source the chunk carries (measures 39.62).
+      ["json", 42],
       // regex: the pattern engine's source and docs; the inline-enums
       // landing moved its cells onto Slot/Cell, growing the highlighted
       // source the chunk carries (measures 23.01).

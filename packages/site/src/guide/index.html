@@ -199,11 +199,15 @@ fn main() -> i32 {
           <h2 data-i18n="guide.patterns.title">Pattern matching</h2>
           <p data-i18n-html="guide.patterns.body">
             <code>match</code> takes a value apart: enum variants, struct shapes, tuple positions,
-            ranges, literals and or-patterns, each arm possibly guarded by <code>if</code>. Matching
-            is exhaustive — a missing case is a compile error — and every arm produces the same
-            type. Bindings fall out of the patterns: a struct pattern names the fields it wants and
-            <code>..</code> absorbs the rest. The same shapes drive <code>if let</code> and
-            <code>while let</code> — see control flow above.
+            ranges, literals and or-patterns, each arm possibly guarded by <code>if</code>. An
+            at-binding <code>v @ subpattern</code> binds the whole value while the sub-pattern checks
+            it — <code>Some(v @ 1..=9)</code> arms the range in place — and a slice pattern
+            <code>[a, b, ..rest]</code> matches an array's prefix and binds the rest as a view, the
+            length checked at run time so a wrong length falls through to the next arm, never
+            trapping. Matching is exhaustive — a missing case is a compile error — and every arm
+            produces the same type. Bindings fall out of the patterns: a struct pattern names the
+            fields it wants and <code>..</code> absorbs the rest. The same shapes drive
+            <code>if let</code> and <code>while let</code> — see control flow above.
           </p>
         </div>
         <div class="guide-cards">
