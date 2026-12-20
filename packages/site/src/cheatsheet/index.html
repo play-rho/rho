@@ -1,0 +1,197 @@
+<!--
+  the cheat sheet page: the <main> content only — the page chrome (doctype,
+  head, topbar, footer) is rendered by the React app in app/; the build
+  (prepare.mjs) reads this fragment, expands the two @cheat markers (the
+  syntax table generated from the syntax index's inventory, the Option and
+  Result method tables generated from the compiler's own builtin tables),
+  decorates its code cards and hands it to the page route. The English text
+  ships with data-i18n attributes so the language switch can translate it,
+  exactly as on the guide page. The generated sections cannot omit a
+  construct: the syntax rows exist one per inventory entry, by construction.
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="cheat.eyebrow">The cheat sheet</p>
+        <h1 data-i18n-html="cheat.head">The whole surface, <em>one page</em></h1>
+        <p class="lede" data-i18n-html="cheat.lede">
+          Every construct's spelling, the types, the patterns, the Option and Result
+          methods, the format specs, the import forms and the build commands — nothing
+          but shapes, so the page stays one screen wide and the guide next door carries
+          the prose. The syntax table and the method tables are generated from the
+          compiler's own inventories at build time: a construct cannot be missing.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../guide/" data-i18n="nav.guide">Guide</a>
+          <a class="btn" href="../spec/" data-i18n="nav.spec">Spec</a>
+          <a class="btn" href="../../playground/" data-i18n="nav.playground">Playground</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:cheatsheet -->
+      </nav>
+      <div class="docs-body">
+      <section class="guide-stop" id="syntax">
+        <div>
+          <h2 data-i18n="cheat.syntax.title">Syntax — every construct</h2>
+          <p data-i18n-html="cheat.syntax.body">
+            One row per construct the language carries — the same inventory the syntax
+            index compiles and runs, grouped. The spelling is the contract: each shape
+            below is pinned by a real program in the repository's syntax suite.
+          </p>
+        </div>
+        <div class="table-scroll">
+          <table class="cheat-table">
+<!-- @cheat-syntax -->
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="types">
+        <div>
+          <h2 data-i18n="cheat.types.title">Types</h2>
+          <p data-i18n-html="cheat.types.body">
+            Nothing converts on its own — <code>as</code> is the only door between
+            numeric kinds, and widening only ever loses nothing. A collection's element
+            type must match exactly; a generic parameter never widens.
+          </p>
+        </div>
+        <div class="table-scroll">
+          <table class="cheat-table">
+            <tbody>
+              <tr class="cheat-group"><th colspan="2" data-i18n="cheat.group.types2">Primitives</th></tr>
+              <tr><td class="cheat-code"><code>i32</code> <code>i64</code> <code>f32</code> <code>f64</code></td><td data-i18n="cheat.types.nums">integers exact at their width; floats are IEEE doubles and singles</td></tr>
+              <tr><td class="cheat-code"><code>byte</code></td><td data-i18n="cheat.types.byte">8-bit unsigned; every operation masks to the low 8 bits</td></tr>
+              <tr><td class="cheat-code"><code>bool</code> <code>char</code></td><td data-i18n="cheat.types.boolchar">a bool is bool; a char is one Unicode scalar value</td></tr>
+              <tr><td class="cheat-code"><code>string</code></td><td data-i18n="cheat.types.string">UTF-8 bytes; len() counts bytes, charsCount() counts scalars</td></tr>
+              <tr><td class="cheat-code"><code>unit</code> <code>V128</code></td><td data-i18n="cheat.types.unitv128">the empty tuple's type; the SIMD vector</td></tr>
+              <tr class="cheat-group"><th colspan="2" data-i18n="cheat.group.compound">Compound</th></tr>
+              <tr><td class="cheat-code"><code>Array[T]</code> <code>[T; N]</code></td><td data-i18n="cheat.types.array">the growable list; the fixed-size array</td></tr>
+              <tr><td class="cheat-code"><code>Map[K, V]</code> <code>Set[T]</code></td><td data-i18n="cheat.types.mapset">hash-based; keys hash structurally; iteration order is not a contract</td></tr>
+              <tr><td class="cheat-code"><code>Bytes</code> <code>Slice[T]</code></td><td data-i18n="cheat.types.bytestslice">the growable byte buffer; a view over someone else's memory</td></tr>
+              <tr><td class="cheat-code"><code>(a, b)</code></td><td data-i18n="cheat.types.tuple">a tuple: immutable, compared by value, no single-element form</td></tr>
+              <tr><td class="cheat-code"><code>Option[T]</code> <code>Result[T, E]</code></td><td data-i18n="cheat.types.optionresult">no null, no exceptions: the two sum types carry absence and failure</td></tr>
+              <tr><td class="cheat-code"><code>struct</code> <code>value struct</code></td><td data-i18n="cheat.types.struct">the heap record; the value copy for pixel and vector work</td></tr>
+              <tr><td class="cheat-code"><code>enum</code> <code>dyn Trait</code></td><td data-i18n="cheat.types.enumdyn">the closed sum type; the trait object behind a vtable</td></tr>
+              <tr><td class="cheat-code"><code>weak[T]</code></td><td data-i18n="cheat.types.weak">the non-owning edge that breaks reference cycles</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="patterns">
+        <div>
+          <h2 data-i18n="cheat.patterns.title">Patterns</h2>
+          <p data-i18n-html="cheat.patterns.body">
+            <code>match</code> is exhaustive — the refused match names what is missing —
+            and every arm's shape is one of these. The same patterns run in
+            <code>if let</code> and <code>while let</code>.
+          </p>
+        </div>
+        <div class="table-scroll">
+          <table class="cheat-table">
+            <tbody>
+              <tr><td class="cheat-code"><code>0 =&gt;</code> <code>"exact" =&gt;</code> <code>true =&gt;</code></td><td data-i18n="cheat.patterns.literal">a literal compares the scrutinee once</td></tr>
+              <tr><td class="cheat-code"><code>1..=5 =&gt;</code></td><td data-i18n="cheat.patterns.range">an inclusive range, over integers or chars</td></tr>
+              <tr><td class="cheat-code"><code>6 | 8 | 10 =&gt;</code></td><td data-i18n="cheat.patterns.or">or-patterns try alternatives left to right</td></tr>
+              <tr><td class="cheat-code"><code>Tag.Id(x) =&gt;</code> <code>Tag.None2 =&gt;</code></td><td data-i18n="cheat.patterns.variant">an enum variant, its payload a nested pattern</td></tr>
+              <tr><td class="cheat-code"><code>Point { x, y: 0 } =&gt;</code> <code>Point { x: 0, .. } =&gt;</code></td><td data-i18n="cheat.patterns.struct">a struct pattern binds by name; .. covers the rest</td></tr>
+              <tr><td class="cheat-code"><code>(0, b) =&gt;</code></td><td data-i18n="cheat.patterns.tuple">a tuple pattern matches element-wise</td></tr>
+              <tr><td class="cheat-code"><code>n if n &gt; 10 =&gt;</code></td><td data-i18n="cheat.patterns.guard">a guard falls through to the next arm when false</td></tr>
+              <tr><td class="cheat-code"><code>_ =&gt;</code></td><td data-i18n="cheat.patterns.wildcard">the wildcard covers everything left</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="methods">
+        <div>
+          <h2 data-i18n="cheat.methods.title">Option and Result methods</h2>
+          <p data-i18n-html="cheat.methods.body">
+            Generated from the compiler's own builtin tables — the same surface the
+            LSP's completions serve, so the card and the editor agree by construction.
+            <code>unwrap</code> traps on the empty arm; prefer <code>? </code> or
+            <code>unwrapOr</code> with a real default.
+          </p>
+        </div>
+        <div class="table-scroll">
+          <table class="cheat-table">
+<!-- @cheat-methods -->
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="templates">
+        <div>
+          <h2 data-i18n="cheat.templates.title">String templates</h2>
+          <p data-i18n-html="cheat.templates.body">
+            <code>"${expr}"</code> interpolates; an optional spec after the
+            <code>:</code> is checked at compile time, so a bad spec never fails at
+            run time. <code>.N</code> rounds the binary value — the FAQ has that trap
+            in full.
+          </p>
+        </div>
+        <div class="table-scroll">
+          <table class="cheat-table">
+            <tbody>
+              <tr><td class="cheat-code"><code>"${name} has ${n} items"</code></td><td data-i18n="cheat.templates.interp">any expression interpolates; Show renders it</td></tr>
+              <tr><td class="cheat-code"><code>"${price:.2}"</code></td><td data-i18n="cheat.templates.prec">two decimals — of the binary value the f64 stores</td></tr>
+              <tr><td class="cheat-code"><code>"${x:08}"</code> <code>"${x:&gt;10}"</code> <code>"${x:^6}"</code></td><td data-i18n="cheat.templates.width">zero-filled width; right alignment; centering</td></tr>
+              <tr><td class="cheat-code"><code>"${x:+.2}"</code> <code>"${n:,}"</code></td><td data-i18n="cheat.templates.flags">a forced sign; digit grouping</td></tr>
+              <tr><td class="cheat-code"><code>"${255:x}"</code> <code>"${255:#x}"</code> <code>"${x:e}"</code></td><td data-i18n="cheat.templates.radix">hex, prefixed hex, binary and octal too; exponent form</td></tr>
+              <tr><td class="cheat-code"><code>"${x:.${p}}"</code></td><td data-i18n="cheat.templates.dynamic">a width or precision may come from an i32 expression</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="imports">
+        <div>
+          <h2 data-i18n="cheat.imports.title">Imports and modules</h2>
+          <p data-i18n-html="cheat.imports.body">
+            Aliases only — a module is its file's stem unless <code>as</code> names it,
+            uses go through the module name, and <code>.</code> is the one path
+            separator (<code>::</code> is refused at the lexer, E0010).
+          </p>
+        </div>
+        <div class="table-scroll">
+          <table class="cheat-table">
+            <tbody>
+              <tr><td class="cheat-code"><code>import "std/json";</code></td><td data-i18n="cheat.imports.std">the stem is the module name: json.parse(...)</td></tr>
+              <tr><td class="cheat-code"><code>import "std/json" as j;</code></td><td data-i18n="cheat.imports.alias">the alias names it: j.parse(...)</td></tr>
+              <tr><td class="cheat-code"><code>import "vector.rho";</code></td><td data-i18n="cheat.imports.file">a project file resolves from the importing file's directory</td></tr>
+              <tr><td class="cheat-code"><code>pub fn</code> <code>pub struct</code></td><td data-i18n="cheat.imports.pub">pub marks the module's surface: visible to importers, listed by rho doc</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="commands">
+        <div>
+          <h2 data-i18n="cheat.commands.title">Build commands</h2>
+          <p data-i18n-html="cheat.commands.body">
+            The CLI's everyday verbs. A <code>rho.toml</code> beside the sources makes
+            the directory a project — multi-file programs, dependencies, a named entry.
+          </p>
+        </div>
+        <div class="table-scroll">
+          <table class="cheat-table">
+            <tbody>
+              <tr><td class="cheat-code"><code>rho run app.rho</code></td><td data-i18n="cheat.commands.run">compile, instantiate, run main</td></tr>
+              <tr><td class="cheat-code"><code>rho build app.rho</code></td><td data-i18n="cheat.commands.build">write the .wasm</td></tr>
+              <tr><td class="cheat-code"><code>rho build --web app.rho</code></td><td data-i18n="cheat.commands.web">the wasm plus the JS glue and the .d.ts</td></tr>
+              <tr><td class="cheat-code"><code>rho test tests/</code></td><td data-i18n="cheat.commands.test">compile every suite; exit 0 only when every check passes</td></tr>
+              <tr><td class="cheat-code"><code>rho check app.rho</code></td><td data-i18n="cheat.commands.check">type-check and lint without emitting</td></tr>
+              <tr><td class="cheat-code"><code>rho fmt app.rho</code></td><td data-i18n="cheat.commands.fmt">format in place; never loses a comment</td></tr>
+              <tr><td class="cheat-code"><code>rho doc</code></td><td data-i18n="cheat.commands.doc">the pub surface, from the sources</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      </div>
+    </div>
+  </main>

@@ -317,6 +317,23 @@
   逐位置扫描截断与破坏——`tools/std.test.mjs` 中独立的 JS oracle
   重算恢复计数——并逐字钉住全部十一条恢复消息，claimcheck 注册表
   新增 `xml/` 探针。
+- **todo 50 的文档增补：迁移指南、由语法索引生成的速查表，以及两道
+  新的实战菜谱** —— /docs/migration/ 收录三份来源指南（TypeScript、
+  Rust、AssemblyScript），每份一张概念对照表（源概念、它的 rho 写法、
+  一句话的差异）、双向的陷阱，以及一个移植示例——rho 那一半在浏览器
+  里当场编译运行（前后的两节钉住每场移植都要回答的三个问题，以及为
+  它收尾的 std/test 套件形状）；/docs/cheatsheet/ 是那一张单页卡片
+  ——语法表在构建期从语法索引的清单生成，每个构造一行、按组排列
+  （tools/syntax-inventory.mjs 现在是索引测试与站点构建共读的同一份
+  清单，加入语言的构造不可能漏掉这一页），它的 Option/Result 方法表
+  则从编译器自己的内建表生成——与 LSP 补全服务的同一个表面；实战菜
+  谱新增两道：JSON 直接解码成结构体（`json.parseAs[T]` 与合成的
+  `toJson()` 往返），以及画布帧的像素滤镜（RGBA8 上的 BT.601 亮度循
+  环，字节之律全程在场）；文档枢纽、导航与区块的上一篇/下一篇翻页器
+  如今数出九个页面（guide、migration、cookbook、faq、cheatsheet、
+  spec、style、interop、examples——它们共享同一个阅读顺序）。每张新
+  卡片都在快套件的 site-docs 腿里干净地编译运行，那条腿还对照两份清
+  单钉住速查表的完备性，每条新字符串都在文案层里带着它的中文孪生。
 - **`@play-rho/webpack-plugin` —— webpack 构建加入打包器故事** ——
   `packages/webpack-plugin` 下的 loader + plugin 组合：插件注入一条
   `module.rules` 规则（`enforce: "pre"`）并承载项目级选项；loader 在构建

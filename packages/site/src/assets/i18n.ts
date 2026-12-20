@@ -53,6 +53,11 @@ export const SHARED_COPY: Copy = {
     // guide (the section's reading order is the nav's order).
     "nav.cookbook": "Cookbook",
     "nav.faq": "FAQ",
+    // DOCS50 lane: the migration guides and the cheat sheet complete the
+    // docs section (guide, migration, cookbook, faq, cheatsheet, spec,
+    // style, interop, examples — the section's reading order).
+    "nav.migration": "Migrating",
+    "nav.cheatsheet": "Cheat sheet",
     "nav.interop": "Interop",
     "nav.examples": "Examples",
     "nav.style": "Style",
@@ -134,6 +139,10 @@ export const SHARED_COPY: Copy = {
     // reading order is the nav's order).
     "nav.cookbook": "实战菜谱",
     "nav.faq": "常见问题",
+    // DOCS50 lane: appended to match the en keys above (the section's
+    // reading order is the nav's order).
+    "nav.migration": "迁移指南",
+    "nav.cheatsheet": "速查表",
     "nav.interop": "互通",
     "nav.examples": "示例",
     "nav.style": "风格指南",

@@ -1,0 +1,615 @@
+/**
+ * The syntax index's inventory — the one table of the language's constructs,
+ * read by two consumers:
+ *
+ * - `tools/syntax-index.test.mjs` compiles and runs every file and holds the
+ *   keywords against the prose that documents them (todo item 0's law);
+ * - the site build (`packages/site/prepare.mjs`) generates the cheat sheet's
+ *   syntax section from it — one row per entry, grouped — so a construct that
+ *   joins the language and the inventory cannot miss the cheat sheet's page:
+ *   the row exists by construction, and an entry without `spellings` fails
+ *   here.
+ *
+ * Every entry:
+ * - `file` — the tests/syntax program that compiles and runs the construct;
+ * - `group` — the cheat sheet section the row renders under (SYNTAX_GROUPS
+ *   below, in that order);
+ * - `spellings` — the code shapes the cheat sheet row shows, as written in
+ *   the construct's own tests (the cheat sheet's display column);
+ * - `spec` — keywords that must appear in spec/*.md (the first is primary:
+ *   it must appear in the file's `// title:` line);
+ * - `readme` — keywords that must appear in README.md (empty when the
+ *   construct is not showcased there);
+ * - `sections` — the overview `###` headings the file covers.
+ */
+export const SYNTAX_INVENTORY = [
+  // --- bindings -----------------------------------------------------------
+  {
+    file: "let-bindings.rho",
+    group: "bindings",
+    spellings: ["let x = v", "let mut x = v"],
+    spec: ["let mut", "shadows the earlier binding"],
+    sections: [],
+  },
+  {
+    file: "compound-assign.rho",
+    group: "bindings",
+    spellings: ["x += v", "x -= v", "x *= v", "x /= v", "x %= v"],
+    spec: ["compound assignment"],
+    readme: [],
+    sections: [],
+  },
+  {
+    file: "deferred-init.rho",
+    group: "bindings",
+    spellings: ["let x: T;", "x = v"],
+    spec: ["deferred initialization"],
+    sections: [],
+  },
+  {
+    file: "destructure-let.rho",
+    group: "bindings",
+    spellings: ["let (a, b) = t"],
+    spec: ["let (a, b) = t"],
+    sections: [],
+  },
+  {
+    file: "functions.rho",
+    group: "bindings",
+    spellings: ["fn f(x: T) -> R { }"],
+    spec: ["recursion", "mandatory type annotations"],
+    readme: [],
+    sections: [],
+  },
+  {
+    file: "overloads.rho",
+    group: "bindings",
+    spellings: ["fn widen(x: i32) -> i64", "fn widen(x: i64) -> i64"],
+    spec: ["overload", "overload set"],
+    sections: ["Function overloads"],
+  },
+  {
+    file: "defaults.rho",
+    group: "bindings",
+    spellings: ["fn pad(s: string, width: i32 = 0)"],
+    spec: ["default parameter values", "= expr"],
+    sections: ["Default parameter values"],
+  },
+  {
+    file: "closures.rho",
+    group: "bindings",
+    spellings: ["fn(x: i32) -> i32 { x + 1 }"],
+    spec: ["captures", "captures are by value", "shared cell"],
+    readme: [],
+    sections: ["Closures and function values"],
+  },
+  {
+    file: "closures-light.rho",
+    group: "bindings",
+    spellings: ["fn(a, b) => expr"],
+    spec: ["fn(a, b) => expr"],
+    sections: ["Closures and function values"],
+  },
+  {
+    file: "method-values.rho",
+    group: "bindings",
+    spellings: ["let step = c.bumped", "apply(Tag.Id, 8)"],
+    spec: ["method value", "bare function name"],
+    sections: ["Closures and function values"],
+  },
+  {
+    file: "const.rho",
+    group: "bindings",
+    spellings: ["const NAME: T = EXPR"],
+    spec: ["const NAME: T = EXPR"],
+    sections: ["Top-level constants"],
+  },
+
+  // --- flow ---------------------------------------------------------------
+  {
+    file: "if-else.rho",
+    group: "flow",
+    spellings: ["if c { } else if c2 { } else { }"],
+    spec: ["else if"],
+    readme: ["fib(n - 1) + fib(n - 2)"],
+    sections: [],
+  },
+  {
+    file: "while.rho",
+    group: "flow",
+    spellings: ["while c { }", "break", "continue"],
+    spec: ["break", "continue"],
+    sections: [],
+  },
+  {
+    file: "for-ranges.rho",
+    group: "flow",
+    spellings: ["for x in a..b", "for x in a..=b"],
+    spec: ["a..b", "for x in a..b", "exact at the top of `i64`"],
+    readme: ["for n in 1..5"],
+    sections: [],
+  },
+  {
+    file: "for-collections.rho",
+    group: "flow",
+    spellings: ["for x in xs", "for (k, v) in map"],
+    spec: ["map pairs", "for (k, v) in map", "walks the table's own slots", "decoded IN PLACE"],
+    readme: ["(key, value)"],
+    sections: [],
+  },
+  {
+    file: "for-index.rho",
+    group: "flow",
+    spellings: ["for i, v in items"],
+    spec: ["for i, v in items"],
+    sections: [],
+  },
+  {
+    file: "loop.rho",
+    group: "flow",
+    spellings: ["loop { break v }"],
+    spec: ["divergence typing", "break value"],
+    sections: ["`loop`"],
+  },
+  {
+    file: "loop-labels.rho",
+    group: "flow",
+    spellings: ["outer: for row in 0..4", "continue outer"],
+    spec: ["loop labels"],
+    sections: [],
+  },
+  {
+    file: "match.rho",
+    group: "flow",
+    spellings: ["match v { pat => body }", "pat if cond => body"],
+    spec: ["pattern", "pat if cond => body", "exhaustiveness"],
+    sections: ["`match`"],
+  },
+  {
+    file: "if-let.rho",
+    group: "flow",
+    spellings: ["if let pat = expr { }"],
+    spec: ["if let", "`if let` and `while let`"],
+    readme: ["if let"],
+    sections: ["`if let` and `while let`"],
+  },
+  {
+    file: "while-let.rho",
+    group: "flow",
+    spellings: ["while let pat = expr { }"],
+    spec: ["while let"],
+    readme: ["while let"],
+    sections: ["`if let` and `while let`"],
+  },
+  {
+    file: "operators.rho",
+    group: "flow",
+    spellings: ["a && b", "a || b", "!a", "-7 / 2"],
+    spec: ["short-circuit", "-7 / 2 is -3"],
+    sections: ["Operators and precedence"],
+  },
+
+  // --- types --------------------------------------------------------------
+  {
+    file: "int-literals.rho",
+    group: "types",
+    spellings: ["0xFF", "8_000_000", "-9223372036854775808i64"],
+    spec: ["wrap window", "0xFFbyte", "-9223372036854775807i64 - 1"],
+    readme: [],
+    sections: ["Primitive types"],
+  },
+  {
+    file: "primitive-types.rho",
+    group: "types",
+    spellings: ["i32", "i64", "f32", "f64", "bool", "char", "string", "unit"],
+    spec: ["unit"],
+    sections: ["Primitive types"],
+  },
+  {
+    file: "byte-type.rho",
+    group: "types",
+    spellings: ["byte", "b & 0xFF"],
+    spec: ["byte", "masked to the low"],
+    sections: ["Primitive types"],
+  },
+  {
+    file: "floats.rho",
+    group: "types",
+    spellings: ["x.nearest()", "x.copysign(y)"],
+    spec: ["nearest()", "copysign(y)", "zeros order by sign"],
+    readme: [],
+    sections: ["Primitive types"],
+  },
+  {
+    file: "float-bits.rho",
+    group: "types",
+    spellings: ["x.toBits()", "f64.fromBits(b)"],
+    spec: ["toBits()", "f64_from_bits(b)"],
+    readme: [],
+    sections: ["Primitive types"],
+  },
+  {
+    file: "casts.rho",
+    group: "types",
+    spellings: ["expr as Type"],
+    spec: ["expr as Type", "truncate, saturate"],
+    sections: ["Casts: `expr as Type`"],
+  },
+  {
+    file: "v128.rho",
+    group: "types",
+    spellings: ["V128", "f32x4Splat", "f32x4ExtractLane"],
+    spec: ["SIMD", "f32x4Splat", "f32x4ExtractLane"],
+    sections: ["SIMD vectors: `V128`"],
+  },
+  {
+    file: "tuples.rho",
+    group: "types",
+    spellings: ["(3, \"wasm\")", "t.0", "t.1.0"],
+    spec: ["tuples", "t.1.0", "no single-element tuples"],
+    readme: [],
+    sections: ["Composite types"],
+  },
+  {
+    file: "value-struct.rho",
+    group: "types",
+    spellings: ["value struct Vec2 { x: f64, y: f64 }"],
+    spec: ["value struct"],
+    readme: ["value struct"],
+    sections: ["Value types: `value struct`"],
+  },
+  {
+    file: "fixed-arrays.rho",
+    group: "types",
+    spellings: ["[f64; 16]", "[0.0; 16]"],
+    spec: ["[T; N]", "compile-time integer literal"],
+    readme: ["[T; N]"],
+    sections: ["Fixed-size arrays: `[T; N]`"],
+  },
+  {
+    file: "slices.rho",
+    group: "types",
+    spellings: ["xs[start..end]", "Slice[T]"],
+    spec: ["slice", "Slice[T]", "xs[start..end]"],
+    readme: ["Slice[T]"],
+    sections: ["Slices"],
+  },
+  {
+    file: "slice-field-paths.rho",
+    group: "types",
+    spellings: ["img.data[0..3]"],
+    spec: ["paths", "field-path", "freeze"],
+    sections: ["Slices"],
+  },
+
+  // --- composite ----------------------------------------------------------
+  {
+    file: "structs.rho",
+    group: "composite",
+    spellings: ["struct Name { field: T }", "Name { field: v }"],
+    spec: ["structs", "struct Name { field: T }", "struct Name[T]"],
+    readme: [],
+    sections: ["Composite types"],
+  },
+  {
+    file: "struct-update.rho",
+    group: "composite",
+    spellings: ["Point { x: 1, ..base }"],
+    spec: ["..base", "pun"],
+    readme: [],
+    sections: ["Composite types"],
+  },
+  {
+    file: "enums.rho",
+    group: "composite",
+    spellings: ["enum Tree[T]", "Tree.Fork(left, value, right)"],
+    spec: ["enums", "enum Tree[T]", "recursive"],
+    readme: [],
+    sections: ["Composite types"],
+  },
+  {
+    file: "traits.rho",
+    group: "composite",
+    spellings: ["trait Shape { fn area(self) -> f64; }", "impl Shape for Circle"],
+    spec: ["traits", "impl Name for Type", "devirtualizes"],
+    readme: [],
+    sections: ["Composite types"],
+  },
+  {
+    file: "trait-bounds.rho",
+    group: "composite",
+    spellings: ["fn draw[T: Shape](x: T)", "struct Box[T: Draw]"],
+    spec: ["trait bounds", "fn draw[T: Shape](x: T)", "struct Box[T: Draw]"],
+    readme: [],
+    sections: ["Composite types"],
+  },
+  {
+    file: "dyn-trait.rho",
+    group: "composite",
+    spellings: ["dyn Shape", "Array[dyn Shape]"],
+    spec: ["dyn Trait", "downcasting", "vtable"],
+    readme: [],
+    sections: ["Dynamic dispatch: `dyn Trait`"],
+  },
+  {
+    file: "operator-overload.rho",
+    group: "composite",
+    spellings: ["impl Add for Vec2", "fn cmp(self, other: T) -> i32"],
+    spec: ["operator overloading", "impl Add for Vec2", "cmp(self, other: T) -> i32"],
+    readme: [],
+    sections: ["Operator overloading"],
+  },
+  {
+    file: "generics.rho",
+    group: "composite",
+    spellings: ["fn id[T](x: T) -> T", "impl Name[T] { }"],
+    spec: ["generics", "fn id[T](x: T) -> T", "impl Name[T] { ... }", "monomorphic self-recursion"],
+    readme: ["generic types and functions"],
+    sections: ["Generics", "Composite types"],
+  },
+  {
+    file: "generics-call-type-args.rho",
+    group: "composite",
+    spellings: ["id[i32](5)", "Map.new[string, i32]()"],
+    spec: ["id[i32](5)", "Map.new[string, i32]()", "Result.Err[i32, string](e)"],
+    readme: [],
+    sections: ["Generics"],
+  },
+
+  // --- collections ----------------------------------------------------------
+  {
+    file: "arrays.rho",
+    group: "collections",
+    spellings: ["Array.new()", "xs.push(v)", "xs.insert(at, v)", "xs.removeAt(at)"],
+    spec: ["array", "insert(at, v)", "removeAt(at)", "first()/last()"],
+    readme: [],
+    sections: ["Built-in generic and collection types"],
+  },
+  {
+    file: "maps.rho",
+    group: "collections",
+    spellings: ["Map.new()", "m.getOr(key, fallback)", "m.set(k, v)"],
+    spec: ["map", "getOr(key, fallback)", "hash table (FNV-1a"],
+    readme: [],
+    sections: ["Built-in generic and collection types"],
+  },
+  {
+    file: "sets.rho",
+    group: "collections",
+    spellings: ["Set.new()", "s.add(v)", "s.contains(v)"],
+    spec: ["set", "Set[T]"],
+    sections: ["Built-in generic and collection types"],
+  },
+  {
+    file: "bytes.rho",
+    group: "collections",
+    spellings: ["Bytes.new()", "s.intoBytes()"],
+    spec: ["growable byte buffer"],
+    sections: ["Built-in generic and collection types"],
+  },
+  {
+    file: "collection-literals.rho",
+    group: "collections",
+    spellings: ["[1, 2, 3]", "{k: v}", "{}"],
+    spec: ["collection literals", "trailing comma", "The empty `{}` is the empty map"],
+    sections: ["Collection literals and constructor sugar"],
+  },
+  {
+    file: "constructor-sugar.rho",
+    group: "collections",
+    spellings: ["Array.new()", "Map.new[string, i32]()", "Bytes.new(n)"],
+    spec: ["constructor sugar", "Array.new()", "Bytes.new(n)"],
+    readme: [],
+    sections: ["Collection literals and constructor sugar"],
+  },
+  {
+    file: "indexing.rho",
+    group: "collections",
+    spellings: ["a[i]", "a[i] = v"],
+    spec: ["a[i] = v", "indexed place"],
+    sections: ["Indexing sugar"],
+  },
+  {
+    file: "get-unchecked.rho",
+    group: "collections",
+    spellings: ["xs.getUnchecked(i)"],
+    spec: ["getUnchecked"],
+    readme: [],
+    sections: ["Indexing sugar"],
+  },
+
+  // --- errors ----------------------------------------------------------
+  {
+    file: "option-result.rho",
+    group: "errors",
+    spellings: ["Option.Some(v)", "Option.None", "Result.Ok(v)", "Result.Err(e)"],
+    spec: ["option", "Some(T) or None", "Ok(T) or Err(E)"],
+    readme: ["Result.Err"],
+    sections: ["Built-in generic and collection types"],
+  },
+  {
+    file: "option-methods.rho",
+    group: "errors",
+    spellings: ["o.unwrapOr(fallback)", "o.andThen(f)", "r.mapErr(f)"],
+    spec: ["unwrapOr(fallback)", "andThen(f)", "mapErr(f)"],
+    readme: [],
+    sections: ["Built-in generic and collection types"],
+  },
+  {
+    file: "question-operator.rho",
+    group: "errors",
+    spellings: ["parse(x)?"],
+    spec: ["?", "to return the failure"],
+    readme: ["`?`"],
+    sections: ["Built-in generic and collection types"],
+  },
+  {
+    file: "from-conversion.rho",
+    group: "errors",
+    spellings: ["impl From[E] for F"],
+    spec: ["impl From", "impl From[E] for F"],
+    sections: ["Built-in generic and collection types"],
+  },
+
+  // --- strings ----------------------------------------------------------
+  {
+    file: "strings.rho",
+    group: "strings",
+    spellings: ["s.len()", "s.charsCount()", "s.charAt(i)"],
+    spec: ["strings", "charsCount()", "charAt(i)"],
+    sections: ["Strings"],
+  },
+  {
+    file: "string-escapes.rho",
+    group: "strings",
+    spellings: ["\"\\x41\"", "\"\\u{1F980}\""],
+    spec: ["string", "\\xNN", "\\u{...}"],
+    sections: ["Strings"],
+  },
+  {
+    file: "casts-char-string.rho",
+    group: "strings",
+    spellings: ["c as string", "s += c"],
+    spec: ["char -> string", "'x' as string", "s += c"],
+    sections: ["Casts: `expr as Type`"],
+  },
+  {
+    file: "interpolation.rho",
+    group: "strings",
+    spellings: ["\"${expr}\""],
+    spec: ["interpolation", "${expr}", "depth-counted"],
+    readme: ['println("refused: ${msg}")'],
+    sections: ["Strings"],
+  },
+  {
+    file: "format-specs.rho",
+    group: "strings",
+    spellings: ["\"${x:.2}\"", "\"${x:08}\"", "\"${n:,}\""],
+    spec: ["format specs", "${expr:spec}", "42:08 is 00000042"],
+    readme: ['"${x:.2}"'],
+    sections: ["Strings"],
+  },
+
+  // --- memory ----------------------------------------------------------
+  {
+    file: "mutability.rho",
+    group: "memory",
+    spellings: ["let mut xs", "for mut x in xs"],
+    spec: ["one mutability law", "for mut", "mut xs"],
+    sections: ["The one mutability law"],
+  },
+  {
+    file: "mut-self.rho",
+    group: "memory",
+    spellings: ["fn bump(mut self)"],
+    spec: ["mut self", "fn bump(mut self)"],
+    readme: ["mut self"],
+    sections: ["Mutating methods: `mut self`"],
+  },
+  {
+    file: "weak.rho",
+    group: "memory",
+    spellings: ["weak[T]", "weak_new(x)", "weak_upgrade(w)"],
+    spec: ["weak", "weak[T]", "weak_upgrade"],
+    readme: ["weak[T]"],
+    sections: ["Composite types"],
+  },
+  {
+    file: "drop.rho",
+    group: "memory",
+    spellings: ["impl Drop for S", "fn drop(mut self)"],
+    spec: ["impl Drop for S", "fn drop(mut self)", "strong count reaches zero", "before the memory returns to the free list", "reverse declaration order"],
+    readme: [],
+    sections: ["The drop hook: `impl Drop`"],
+  },
+  {
+    file: "inline-enums.rho",
+    group: "composite",
+    spellings: ["enum E { A, B(i32) }", "match e { E.A(v) => ... }"],
+    spec: ["inline enums", "two-layout law", "inline enum"],
+    readme: [],
+    sections: ["Inline enums: the two-layout law"],
+  },
+
+  // --- modules ----------------------------------------------------------
+  {
+    file: "imports.rho",
+    group: "modules",
+    spellings: ["import \"vector.rho\";", "import \"x\" as y;"],
+    spec: ["imports", "method-call sugar", "circular import"],
+    readme: [],
+    sections: ["Imports and multi-file programs"],
+  },
+  {
+    file: "imports-std.rho",
+    group: "modules",
+    spellings: ["import \"std/json\";"],
+    spec: ["std", "import \"std/json\";"],
+    readme: ["import \"std/json\";"],
+    sections: ["Imports and multi-file programs"],
+  },
+  {
+    file: "pub.rho",
+    group: "modules",
+    spellings: ["pub fn f()", "pub struct S"],
+    spec: ["pub", "pub fn"],
+    sections: [],
+  },
+
+  // --- printing ----------------------------------------------------------
+  {
+    file: "printing.rho",
+    group: "printing",
+    spellings: ["print(x)", "println(x)", "eprintln(x)"],
+    spec: ["eprintln"],
+    readme: ["fd_write"],
+    sections: ["Printing"],
+  },
+  {
+    file: "show-trait.rho",
+    group: "printing",
+    spellings: ["trait Show { fn show(self) -> string; }"],
+    spec: ["show", "trait Show { fn show(self) -> string; }"],
+    readme: ["Show"],
+    sections: ["Printing"],
+  },
+];
+
+/**
+ * The cheat sheet's syntax groups, in display order. `key` is the copy key
+ * the site's copy layer carries (English and Chinese), so the generated
+ * group headers switch languages with the page.
+ */
+export const SYNTAX_GROUPS = [
+  { id: "bindings", key: "cheat.group.bindings" },
+  { id: "flow", key: "cheat.group.flow" },
+  { id: "types", key: "cheat.group.types" },
+  { id: "composite", key: "cheat.group.composite" },
+  { id: "collections", key: "cheat.group.collections" },
+  { id: "errors", key: "cheat.group.errors" },
+  { id: "strings", key: "cheat.group.strings" },
+  { id: "memory", key: "cheat.group.memory" },
+  { id: "modules", key: "cheat.group.modules" },
+  { id: "printing", key: "cheat.group.printing" },
+];
+
+/** Every inventory entry's group is a registered group, and spellings exist. */
+export function validateInventory() {
+  const errors = [];
+  const groups = new Set(SYNTAX_GROUPS.map((group) => group.id));
+  const files = new Set();
+  for (const entry of SYNTAX_INVENTORY) {
+    if (!groups.has(entry.group)) {
+      errors.push(`${entry.file}: group '${entry.group}' is not a registered SYNTAX_GROUPS id`);
+    }
+    const spellings = entry.spellings ?? [];
+    if (spellings.length === 0 || spellings.some((s) => s.trim() === "")) {
+      errors.push(`${entry.file}: every inventory entry carries at least one non-empty spelling`);
+    }
+    if (files.has(entry.file)) {
+      errors.push(`${entry.file}: two inventory entries name the same file`);
+    }
+    files.add(entry.file);
+  }
+  return errors;
+}

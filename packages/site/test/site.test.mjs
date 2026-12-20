@@ -23,8 +23,10 @@ import { BENCH_COPY } from "../src/assets/bench-copy.ts";
 import { PG_COPY } from "../src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "../src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "../src/assets/guide-copy.ts";
+import { MIGRATION_COPY } from "../src/assets/migration-copy.ts";
 import { COOKBOOK_COPY } from "../src/assets/cookbook-copy.ts";
 import { FAQ_COPY } from "../src/assets/faq-copy.ts";
+import { CHEATSHEET_COPY } from "../src/assets/cheatsheet-copy.ts";
 import { EXAMPLES_COPY } from "../src/assets/examples-copy.ts";
 import { STD_COPY } from "../src/assets/std-copy.ts";
 import { STD_UNIT_COPY } from "../src/assets/std-unit-copy.ts";
@@ -79,8 +81,10 @@ const PAGES = [
   { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
   { path: "playground/index.html", layers: [SHARED_COPY, PG_COPY] },
   { path: "docs/guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
+  { path: "docs/migration/index.html", layers: [SHARED_COPY, MIGRATION_COPY] },
   { path: "docs/cookbook/index.html", layers: [SHARED_COPY, COOKBOOK_COPY] },
   { path: "docs/faq/index.html", layers: [SHARED_COPY, FAQ_COPY] },
+  { path: "docs/cheatsheet/index.html", layers: [SHARED_COPY, CHEATSHEET_COPY] },
   { path: "docs/spec/index.html", layers: [SHARED_COPY, SPEC_COPY] },
   { path: "docs/spec/style/index.html", layers: [SHARED_COPY, STYLE_COPY] },
   { path: "docs/interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
@@ -282,6 +286,7 @@ describe("built website", () => {
     const pagesWithCards = [
       "index.html",
       "docs/guide/index.html",
+      "docs/migration/index.html",
       "docs/cookbook/index.html",
       "docs/faq/index.html",
       "docs/spec/index.html",
@@ -320,9 +325,14 @@ describe("built website", () => {
       // links the playground, inline cards and project cards alike. Raise
       // when the guide teaches a new card.
       "docs/guide/index.html": 43,
-      // One linked card per recipe card: five inline programs, two example
+      // One linked card per ported rho card: the three origins' ports plus
+      // the after-the-port suite card. The source-language cards
+      // (TypeScript, Rust, AssemblyScript) carry no Run button and no link.
+      // Raise when the migration guides port another program.
+      "docs/migration/index.html": 4,
+      // One linked card per recipe card: seven inline programs, two example
       // files. Raise when the cookbook teaches a new recipe.
-      "docs/cookbook/index.html": 7,
+      "docs/cookbook/index.html": 9,
       // One linked card per trap. Raise when the FAQ answers a new trap.
       "docs/faq/index.html": 8,
       // The spec page's formatter card (rho fmt — before and after) links
@@ -1340,8 +1350,10 @@ describe("built website", () => {
       ["playground/", "Playground"],
       ["docs/", "Docs"],
       ["docs/guide/", "Guide"],
+      ["docs/migration/", "Migrating"],
       ["docs/cookbook/", "Cookbook"],
       ["docs/faq/", "FAQ"],
+      ["docs/cheatsheet/", "Cheat sheet"],
       ["docs/spec/", "Spec"],
       ["docs/spec/style/", "Style"],
       ["docs/interop/", "Interop"],
@@ -1519,13 +1531,26 @@ describe("built website", () => {
   it("the pages share one navigation: the same groups, the same members, the same order", () => {
     // NAV2, re-pinned once for the rewrite plan's destinations: the nav
     // is one chrome-level structure (topbar.tsx's NAV_ITEMS) — two
-    // disclosure groups (Docs: the hub section's seven pages; Lib: the
+    // disclosure groups (Docs: the hub section's nine pages; Lib: the
     // reference's three) and three direct links (Playground, Changelog,
     // Repo), identical on every page. The pins below read the prerendered
     // markup, so a per-page divergence cannot come back. The playground is
     // a full-app page with no nav.
     const GROUPS = [
-      ["docs", ["nav.guide", "nav.cookbook", "nav.faq", "nav.spec", "nav.style", "nav.interop", "nav.examples"]],
+      [
+        "docs",
+        [
+          "nav.guide",
+          "nav.migration",
+          "nav.cookbook",
+          "nav.faq",
+          "nav.cheatsheet",
+          "nav.spec",
+          "nav.style",
+          "nav.interop",
+          "nav.examples",
+        ],
+      ],
       ["lib", ["nav.std", "nav.api", "nav.bench"]],
     ];
     const LINKS = ["nav.playground", "nav.changelog", "nav.github"];
@@ -1533,8 +1558,10 @@ describe("built website", () => {
     const CURRENT = {
       "docs/": undefined, // the hub is a section root: no page mark
       "docs/guide/": "nav.guide",
+      "docs/migration/": "nav.migration",
       "docs/cookbook/": "nav.cookbook",
       "docs/faq/": "nav.faq",
+      "docs/cheatsheet/": "nav.cheatsheet",
       "docs/spec/": "nav.spec",
       "docs/spec/style/": "nav.style", // the style guide is the docs hub's own page now
       "docs/interop/": "nav.interop",
@@ -1562,8 +1589,10 @@ describe("built website", () => {
         [
           "nav.group.docs",
           "nav.guide",
+          "nav.migration",
           "nav.cookbook",
           "nav.faq",
+          "nav.cheatsheet",
           "nav.spec",
           "nav.style",
           "nav.interop",
@@ -1604,7 +1633,7 @@ describe("built website", () => {
     }
   });
 
-  it("the docs hub is a real destination: the section's seven pages as cards, bilingual", () => {
+  it("the docs hub is a real destination: the section's nine pages as cards, bilingual", () => {
     // The docs hub is the section's root: /docs/ is a short landing with
     // one card per docs page (the std index's card grid), so it is never a
     // bare redirect target. The cards ride the shared nav
@@ -1614,8 +1643,18 @@ describe("built website", () => {
     const cards = [...hub.matchAll(/<a class="std-unit-card" href="([^"]+)">([\s\S]*?)<\/a>/g)];
     assert.deepEqual(
       cards.map(([, href]) => href),
-      ["guide/", "cookbook/", "faq/", "spec/", "spec/style/", "interop/", "examples/"],
-      "the hub's cards are the seven docs pages in the section's reading order",
+      [
+        "guide/",
+        "migration/",
+        "cookbook/",
+        "faq/",
+        "cheatsheet/",
+        "spec/",
+        "spec/style/",
+        "interop/",
+        "examples/",
+      ],
+      "the hub's cards are the nine docs pages in the section's reading order",
     );
     for (const [, href, card] of cards) {
       assert.ok(
@@ -1635,8 +1674,10 @@ describe("built website", () => {
     // pin the card grid's completeness against DOCS_COPY itself.
     for (const key of [
       "docs.card.guide",
+      "docs.card.migration",
       "docs.card.cookbook",
       "docs.card.faq",
+      "docs.card.cheatsheet",
       "docs.card.spec",
       "docs.card.style",
       "docs.card.interop",
@@ -1653,13 +1694,21 @@ describe("built website", () => {
     // and the prev/next pager in the section's reading order. The spec
     // page keeps its hand-authored outline instead of a generated TOC.
     const ORDER = [
-      ["docs/guide/index.html", "docs/guide/", "../", "nav.guide", undefined, ["nav.cookbook", "../cookbook/"]],
+      ["docs/guide/index.html", "docs/guide/", "../", "nav.guide", undefined, ["nav.migration", "../migration/"]],
+      [
+        "docs/migration/index.html",
+        "docs/migration/",
+        "../",
+        "nav.migration",
+        ["nav.guide", "../guide/"],
+        ["nav.cookbook", "../cookbook/"],
+      ],
       [
         "docs/cookbook/index.html",
         "docs/cookbook/",
         "../",
         "nav.cookbook",
-        ["nav.guide", "../guide/"],
+        ["nav.migration", "../migration/"],
         ["nav.faq", "../faq/"],
       ],
       [
@@ -1668,9 +1717,17 @@ describe("built website", () => {
         "../",
         "nav.faq",
         ["nav.cookbook", "../cookbook/"],
+        ["nav.cheatsheet", "../cheatsheet/"],
+      ],
+      [
+        "docs/cheatsheet/index.html",
+        "docs/cheatsheet/",
+        "../",
+        "nav.cheatsheet",
+        ["nav.faq", "../faq/"],
         ["nav.spec", "../spec/"],
       ],
-      ["docs/spec/index.html", "docs/spec/", "../", "nav.spec", ["nav.faq", "../faq/"], ["nav.style", "style/"]],
+      ["docs/spec/index.html", "docs/spec/", "../", "nav.spec", ["nav.cheatsheet", "../cheatsheet/"], ["nav.style", "style/"]],
       [
         "docs/spec/style/index.html",
         "docs/spec/style/",
@@ -2697,6 +2754,12 @@ describe("built website", () => {
     // 90.17). Raise when pages, sections or documented items grow.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
     assert.ok(searchIndex < 94, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    // section; their page entries and 14 recipe/trap sections measured
+    // 82.37; the migration guides and the cheat sheet joined after, with
+    // their 8 sections, and the index now measures 90.4). Raise when
+    // pages, sections or documented items grow.
+    const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
+    assert.ok(searchIndex < 95, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page — the design system's token
     // layer (the type and spacing scales, the semantic aliases, the light
     // palette as --lw-* primitives), the chrome (grouped nav, search

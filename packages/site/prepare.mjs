@@ -73,7 +73,10 @@ import { LANDING_COPY } from "./src/assets/landing-copy.ts";
 import { PG_COPY } from "./src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "./src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "./src/assets/guide-copy.ts";
+import { MIGRATION_COPY } from "./src/assets/migration-copy.ts";
+import { CHEATSHEET_COPY } from "./src/assets/cheatsheet-copy.ts";
 import { EXAMPLES_COPY } from "./src/assets/examples-copy.ts";
+import { SYNTAX_GROUPS, SYNTAX_INVENTORY } from "../../tools/syntax-inventory.mjs";
 import { SPEC_COPY } from "./src/assets/spec-copy.ts";
 import { STYLE_COPY } from "./src/assets/style-copy.ts";
 import { CHANGELOG_COPY } from "./src/assets/changelog-copy.ts";
@@ -1604,23 +1607,35 @@ async function buildVitePluginProbe() {
  * own depth (see the alias rewrite table below).
  */
 const DOCS_ORDER = [
-  { page: "guide", key: "nav.guide", prev: undefined, next: { key: "nav.cookbook", href: "../cookbook/" } },
+  { page: "guide", key: "nav.guide", prev: undefined, next: { key: "nav.migration", href: "../migration/" } },
+  {
+    page: "migration",
+    key: "nav.migration",
+    prev: { key: "nav.guide", href: "../guide/" },
+    next: { key: "nav.cookbook", href: "../cookbook/" },
+  },
   {
     page: "cookbook",
     key: "nav.cookbook",
-    prev: { key: "nav.guide", href: "../guide/" },
+    prev: { key: "nav.migration", href: "../migration/" },
     next: { key: "nav.faq", href: "../faq/" },
   },
   {
     page: "faq",
     key: "nav.faq",
     prev: { key: "nav.cookbook", href: "../cookbook/" },
+    next: { key: "nav.cheatsheet", href: "../cheatsheet/" },
+  },
+  {
+    page: "cheatsheet",
+    key: "nav.cheatsheet",
+    prev: { key: "nav.faq", href: "../faq/" },
     next: { key: "nav.spec", href: "../spec/" },
   },
   {
     page: "spec",
     key: "nav.spec",
-    prev: { key: "nav.faq", href: "../faq/" },
+    prev: { key: "nav.cheatsheet", href: "../cheatsheet/" },
     next: { key: "nav.style", href: "style/" },
   },
   {
@@ -1752,6 +1767,90 @@ function applyDocsChrome(body, { crumbs, pager, toc } = {}) {
 }
 
 /* ------------------------------------------------------------------ */
+/* The cheat sheet's generated sections                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The cheat sheet's syntax table body, generated from the syntax index's
+ * inventory (tools/syntax-inventory.mjs — the same table the index test
+ * compiles and runs): one row per entry, grouped under the group headers
+ * the copy layer carries. A construct that joins the inventory renders
+ * here by construction, and an inventory entry without a registered group
+ * or a copy entry fails the build — the page cannot omit a construct.
+ */
+function cheatSyntaxTable() {
+  const byGroup = new Map();
+  for (const entry of SYNTAX_INVENTORY) {
+    if (!byGroup.has(entry.group)) byGroup.set(entry.group, []);
+    byGroup.get(entry.group).push(entry);
+  }
+  const bodies = [];
+  for (const group of SYNTAX_GROUPS) {
+    const entries = byGroup.get(group.id);
+    if (entries === undefined) {
+      throw new Error(`the cheat sheet's syntax table has no entries for group '${group.id}'`);
+    }
+    const labelEn = CHEATSHEET_COPY.en[group.key];
+    const labelZh = CHEATSHEET_COPY.zh[group.key];
+    if (labelEn === undefined || labelZh === undefined) {
+      throw new Error(`the cheat sheet's copy layer lacks the group key '${group.key}' (en and zh)`);
+    }
+    const rows = entries.map(
+      (entry) =>
+        `              <tr><td class="cheat-code">${entry.spellings
+          .map((spelling) => `<code>${esc(spelling)}</code>`)
+          .join(" ")}</td></tr>`,
+    );
+    bodies.push(
+      `            <tbody>\n` +
+        `              <tr class="cheat-group"><th colspan="2" data-i18n="${group.key}">${esc(labelEn)}</th></tr>\n` +
+        rows.join("\n") +
+        `\n            </tbody>`,
+    );
+    byGroup.delete(group.id);
+  }
+  if (byGroup.size > 0) {
+    throw new Error(
+      `the syntax inventory names groups the cheat sheet does not render: ${[...byGroup.keys()].join(", ")}`,
+    );
+  }
+  return bodies.join("\n");
+}
+
+/**
+ * The cheat sheet's Option/Result method tables, generated from the
+ * compiler's own builtin tables — the same surface `rho doc --builtins`
+ * and the LSP's completions serve, so the page and the editor agree by
+ * construction. Signature rows only (the cheat sheet is shapes); the
+ * group rows name the two types as written.
+ */
+function cheatMethodTables() {
+  const builtins = generateBuiltinsDoc();
+  const rows = [];
+  // The tables' names as the builtin tables spell them (bare) with the
+  // type parameters spelled beside them, the way the guide's prose does.
+  for (const [typeName, display] of [
+    ["Option", "Option[T]"],
+    ["Result", "Result[T, E]"],
+  ]) {
+    const type = builtins.types.find((candidate) => candidate.name === typeName);
+    if (type === undefined) {
+      throw new Error(`the builtin tables carry no '${typeName}' — the cheat sheet's method table lost its source`);
+    }
+    const methodRows = type.methods.map(
+      (method) => `              <tr><td class="cheat-code"><code>${esc(method.signature)}</code></td></tr>`,
+    );
+    rows.push(
+      `            <tbody>\n` +
+        `              <tr class="cheat-group"><th colspan="2">${esc(display)}</th></tr>\n` +
+        methodRows.join("\n") +
+        `\n            </tbody>`,
+    );
+  }
+  return rows.join("\n");
+}
+
+/* ------------------------------------------------------------------ */
 /* The page pipeline                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -1762,8 +1861,10 @@ const pages = new Map(
     "playground",
     "docs",
     "guide",
+    "migration",
     "cookbook",
     "faq",
+    "cheatsheet",
     "spec",
     "interop",
     "examples",
@@ -1775,11 +1876,24 @@ const pages = new Map(
 );
 
 const inlineSources = new Map();
+/* The cheat sheet's generated sections, expanded before decoration: the
+   syntax table from the syntax index's inventory and the Option/Result
+   method tables from the compiler's builtin tables. An unexpanded marker
+   fails the build, like every other @ marker. */
+{
+  const data = pages.get("cheatsheet");
+  let body = data.body.replace("<!-- @cheat-syntax -->", () => cheatSyntaxTable());
+  body = body.replace("<!-- @cheat-methods -->", () => cheatMethodTables());
+  if (body.includes("<!-- @cheat-")) {
+    throw new Error("the cheat sheet still carries an unexpanded @cheat marker");
+  }
+  pages.set("cheatsheet", { ...data, body });
+}
 // The docs section's pages: two directories under the site root
 // (/docs/<page>/), so their affordances reach the playground through
 // ../../. (The hub carries no cards; the depth is uniform across the
 // section, the way the std pages' pgBase is.)
-const DOCS_PAGES = new Set(["docs", "guide", "cookbook", "faq", "spec", "interop", "examples"]);
+const DOCS_PAGES = new Set(["docs", "guide", "migration", "cookbook", "faq", "cheatsheet", "spec", "interop", "examples"]);
 for (const [page, data] of pages) {
   checkStdCards(data.body, page);
   // The page's relative depth to /playground/: the landing lives at the
@@ -1803,8 +1917,10 @@ for (const [page, data] of pages) {
 const DOCS_CRUMBS_ROOT = { key: "nav.group.docs", href: "../" };
 for (const [page, sectionClass] of [
   ["guide", "guide-stop"],
+  ["migration", "guide-stop"],
   ["cookbook", "guide-stop"],
   ["faq", "guide-stop"],
+  ["cheatsheet", "guide-stop"],
   ["examples", "examples-group"],
   ["interop", "section"],
 ]) {

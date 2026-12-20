@@ -7,16 +7,20 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compile, compileProject, instantiateRho } from "../packages/compiler/dist/src/index.js";
 import { generateGlue } from "../packages/cli/dist/glue.js";
+import { generateBuiltinsDoc } from "../packages/cli/dist/doc.js";
 import { generateModuleDeclarations } from "../packages/vite-plugin/dist/index.js";
 import { listExamples } from "./examples.mjs";
+import { SYNTAX_GROUPS, SYNTAX_INVENTORY } from "./syntax-inventory.mjs";
 import { SHARED_COPY } from "../packages/site/src/assets/i18n.ts";
 import { LANDING_COPY } from "../packages/site/src/assets/landing-copy.ts";
 import { BENCH_COPY } from "../packages/site/src/assets/bench-copy.ts";
 import { PG_COPY } from "../packages/site/src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "../packages/site/src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "../packages/site/src/assets/guide-copy.ts";
+import { MIGRATION_COPY } from "../packages/site/src/assets/migration-copy.ts";
 import { COOKBOOK_COPY } from "../packages/site/src/assets/cookbook-copy.ts";
 import { FAQ_COPY } from "../packages/site/src/assets/faq-copy.ts";
+import { CHEATSHEET_COPY } from "../packages/site/src/assets/cheatsheet-copy.ts";
 import { EXAMPLES_COPY } from "../packages/site/src/assets/examples-copy.ts";
 import { STD_COPY } from "../packages/site/src/assets/std-copy.ts";
 import { STD_UNIT_COPY } from "../packages/site/src/assets/std-unit-copy.ts";
@@ -154,8 +158,10 @@ const PAGES = [
   { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
   { path: "playground/index.html", layers: [SHARED_COPY, PG_COPY] },
   { path: "docs/guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
+  { path: "docs/migration/index.html", layers: [SHARED_COPY, MIGRATION_COPY] },
   { path: "docs/cookbook/index.html", layers: [SHARED_COPY, COOKBOOK_COPY] },
   { path: "docs/faq/index.html", layers: [SHARED_COPY, FAQ_COPY] },
+  { path: "docs/cheatsheet/index.html", layers: [SHARED_COPY, CHEATSHEET_COPY] },
   { path: "docs/interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
   { path: "docs/examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
   { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
@@ -699,6 +705,57 @@ describe("site docs: the pages only show code that is real", () => {
       const name = stdUnitName(unit);
       assert.ok(name !== undefined, `a data-needs entry is not a std unit: '${unit}'`);
       assert.ok(existsSync(join(DIST, "assets", "std", `${name}.rho`)), `dist is missing the std unit '${unit}'`);
+    }
+  });
+
+  it("the cheat sheet renders every syntax-inventory construct and every Option/Result method", () => {
+    // The completeness law (todo item 50): the page's syntax table is
+    // generated one row per inventory entry and the method tables from the
+    // compiler's builtin tables — the build cannot omit a construct, and
+    // this pin holds the built page to both inventories independently.
+    const page = pages.get("docs/cheatsheet/index.html");
+    const syntaxSection = /<section class="guide-stop" id="syntax">([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
+    const rows = [...syntaxSection.matchAll(/<tr><td class="cheat-code">/g)];
+    assert.equal(
+      rows.length,
+      SYNTAX_INVENTORY.length,
+      `the syntax table carries ${rows.length} rows for ${SYNTAX_INVENTORY.length} inventory entries`,
+    );
+    for (const group of SYNTAX_GROUPS) {
+      assert.ok(
+        page.includes(`data-i18n="${group.key}"`),
+        `the syntax table lost the '${group.key}' group header`,
+      );
+    }
+    for (const entry of SYNTAX_INVENTORY) {
+      for (const spelling of entry.spellings) {
+        // The build's esc(): `&`, `<`, `>` only — quotes ship raw.
+        const shown = spelling
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;");
+        assert.ok(
+          page.includes(shown),
+          `the syntax table lost '${spelling}' (${entry.file})`,
+        );
+      }
+    }
+    // The Option/Result tables: the methods the compiler's own builtin
+    // tables carry, by name — the signatures' spellings ride the page as
+    // the tables render them.
+    const builtins = generateBuiltinsDoc();
+    for (const [typeName, display] of [
+      ["Option", "Option[T]"],
+      ["Result", "Result[T, E]"],
+    ]) {
+      const type = builtins.types.find((candidate) => candidate.name === typeName);
+      assert.ok(type !== undefined, `the builtin tables carry no '${typeName}'`);
+      for (const method of type.methods) {
+        assert.ok(
+          page.includes(method.signature.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")),
+          `the cheat sheet lost ${display}'s ${method.name}`,
+        );
+      }
     }
   });
 

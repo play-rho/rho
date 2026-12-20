@@ -116,6 +116,76 @@ fn main() -> i32 {
         </div>
       </section>
 
+      <section class="guide-stop" id="json-struct">
+        <div>
+          <h2 data-i18n="cookbook.jsonstruct.title">Decode JSON into a struct</h2>
+          <p data-i18n-html="cookbook.jsonstruct.body">
+            Where the tree walk above is the generic half, this is the typed half:
+            <code>json.parseAs[T]</code> is <code>parse</code> plus the decode, one call
+            — the <code>FromJson</code> impl the compiler synthesized from the struct's
+            fields (field names are the keys, <code>Option</code> is nullable, tuples are
+            arrays). The mirrored <code>toJson()</code> writes the struct back, so the
+            round trip is a fixed point; a user impl overrides the synthesized one per
+            type.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-needs="std/json std/bytesio std/text" data-expect="1" data-name="json-struct.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">json-struct.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+import "std/json";
+
+// The order lines, decoded straight into a struct: parseAs is parse plus
+// the decode, one call, the impl the compiler synthesized. toJson is the
+// synthesized writer; the round trip is a fixed point.
+struct Line {
+  sku: string,
+  qty: i64,
+  cents: i64,
+}
+
+fn total(l: Line) -> i64 {
+  l.cents * l.qty
+}
+
+fn main() -> i32 {
+  let doc = "[{\"sku\": \"axe-7\", \"qty\": 2, \"cents\": 4250}, {\"sku\": \"saw\", \"qty\": 1, \"cents\": 9900}]";
+  let lines = match json.parseAs[Array[Line]](doc.intoBytes()) {
+    Result.Ok(v) => v,
+    Result.Err(e) => {
+      eprintln("refused: ${e.msg} at ${e.pos}");
+      return 1;
+    },
+  };
+
+  let mut sum = 0i64;
+  for line in lines {
+    sum += total(line);
+  }
+  println("${lines.len()} lines, ${sum} cents");
+
+  // The synthesized writer sends the structs back: same field names, the
+  // round trip a fixed point (canonical serialization sorts keys).
+  let text = json.serializeText(lines.toJson());
+  println(text);
+  let back = json.parseAs[Array[Line]](text.intoBytes()).unwrapOr(Array.new());
+  if back.len() == lines.len() && total(back[0]) == 8500 && total(back[1]) == 9900 {
+    1
+  } else {
+    0
+  }
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
       <section class="guide-stop" id="csv">
         <div>
           <h2 data-i18n="cookbook.csv.title">Turn CSV rows into JSON</h2>
@@ -197,6 +267,71 @@ fn main() -> i32 {
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="canvas">
+        <div>
+          <h2 data-i18n="cookbook.canvas.title">Filter a canvas frame's pixels</h2>
+          <p data-i18n-html="cookbook.canvas.body">
+            The filter a canvas host runs a thousand times a frame: the host hands the
+            module the RGBA8 bytes (an <code>ImageData</code> buffer, one byte four lanes),
+            the filter is pure rho. BT.601 luma grayscales every pixel; alpha rides
+            through untouched. The card's array stands in for the host's buffer — the
+            same loop is what a <code>std/host</code> binding calls. The byte law is on
+            display: every lane reads through <code>as i32</code> for the luma math and
+            writes back masked into a <code>byte</code>.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-expect="92" data-name="canvas-filter.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">canvas-filter.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// The canvas filter's inner loop: the host hands the module an RGBA8
+// buffer (the ImageData bytes), the filter is pure rho. BT.601 luma
+// grayscales every pixel; alpha rides through untouched.
+fn grayscale(mut rgba: Array[byte]) -> i32 {
+  let pixels = rgba.len() / 4;
+  for p in 0..pixels {
+    let at = p * 4;
+    let y = (rgba[at] as i32 * 299 + rgba[at + 1] as i32 * 587 + rgba[at + 2] as i32 * 114) / 1000;
+    rgba[at] = y as byte;
+    rgba[at + 1] = y as byte;
+    rgba[at + 2] = y as byte;
+  }
+  pixels
+}
+
+fn main() -> i32 {
+  let mut frame: Array[byte] = Array.new();
+  // Red, opaque.
+  frame.push(255);
+  frame.push(0);
+  frame.push(0);
+  frame.push(255);
+  // Mid gray, half alpha.
+  frame.push(128);
+  frame.push(128);
+  frame.push(128);
+  frame.push(64);
+
+  let pixels = grayscale(frame);
+  println("pixels ${pixels}: r=${frame[0]} g=${frame[1]} b=${frame[2]} a=${frame[3]}");
+  println("gray keeps its luma: ${frame[4]} (alpha ${frame[7]})");
+  if frame[0] == 76 && frame[4] == 128 && frame[7] == 64 {
+    8 * pixels + (frame[0] as i32)
+  } else {
+    -1
+  }
+}
+--></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>

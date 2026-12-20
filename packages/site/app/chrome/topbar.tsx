@@ -38,8 +38,10 @@ export type PageId =
   | "playground"
   | "docs"
   | "docs-guide"
+  | "docs-migration"
   | "docs-cookbook"
   | "docs-faq"
+  | "docs-cheatsheet"
   | "docs-spec"
   | "docs-spec-style"
   | "docs-interop"
@@ -93,8 +95,10 @@ const NAV_ITEMS: NavItem[] = [
     labelKey: "nav.group.docs",
     entries: [
       { key: "nav.guide", path: "docs/guide/" },
+      { key: "nav.migration", path: "docs/migration/" },
       { key: "nav.cookbook", path: "docs/cookbook/" },
       { key: "nav.faq", path: "docs/faq/" },
+      { key: "nav.cheatsheet", path: "docs/cheatsheet/" },
       { key: "nav.spec", path: "docs/spec/" },
       { key: "nav.style", path: "docs/spec/style/" },
       { key: "nav.interop", path: "docs/interop/" },
@@ -131,8 +135,10 @@ const CURRENT_KEY: Record<PageId, string | undefined> = {
   playground: undefined,
   docs: undefined,
   "docs-guide": "nav.guide",
+  "docs-migration": "nav.migration",
   "docs-cookbook": "nav.cookbook",
   "docs-faq": "nav.faq",
+  "docs-cheatsheet": "nav.cheatsheet",
   "docs-spec": "nav.spec",
   "docs-spec-style": "nav.style",
   "docs-interop": "nav.interop",

@@ -1,0 +1,491 @@
+<!--
+  the migration page: the <main> content only — the page chrome (doctype,
+  head, topbar, footer) is rendered by the React app in app/; the build
+  (prepare.mjs) reads this fragment, decorates its code cards and hands it
+  to the page route. The English text ships with data-i18n attributes so
+  the language switch can translate it, exactly as on the guide page.
+  Each section is one origin language: a concept table (the source
+  concept, its rho spelling, the difference), the traps in both
+  directions, and one ported example — the source next to the rho
+  program, the rho card compiling and running right here.
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="migration.eyebrow">Migrating</p>
+        <h1 data-i18n-html="migration.head">Arriving from <em>another language</em></h1>
+        <p class="lede" data-i18n-html="migration.lede">
+          Three guides for the three origins rho meets most: TypeScript, Rust and
+          AssemblyScript. Each one carries a concept table — the source concept, its rho
+          spelling, the difference in one clause — the traps in both directions, and one
+          ported example whose rho half compiles and runs right here.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../guide/" data-i18n="nav.guide">Guide</a>
+          <a class="btn" href="../cheatsheet/" data-i18n="nav.cheatsheet">Cheat sheet</a>
+          <a class="btn" href="../interop/" data-i18n="nav.interop">Interop</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:migration -->
+      </nav>
+      <div class="docs-body">
+      <section class="guide-stop" id="start">
+        <div>
+          <h2 data-i18n="migration.start.title">Before you port</h2>
+          <p data-i18n-html="migration.start.body">
+            Every port answers the same three questions, whatever the origin: where the
+            memory lives, where the failures live, and where the boundary sits. rho's
+            answers are fixed — reference counting frees every object the moment its last
+            reference drops, <code>Option</code> and <code>Result</code> carry absence and
+            failure in the return type, and the boundary is the generated glue — so the
+            porting work is mostly finding the old answers in your code and naming them
+            rho's way.
+          </p>
+          <div class="table-scroll">
+            <table class="cheat-table">
+              <thead>
+                <tr><th data-i18n="migration.start.th.question">The question</th><th data-i18n="migration.start.th.rho">rho's answer</th></tr>
+              </thead>
+              <tbody>
+                <tr><td data-i18n="migration.start.q1">Where does memory live?</td><td data-i18n="migration.start.a1">in the object, freed by reference counting — no GC, no arena, no borrow checker</td></tr>
+                <tr><td data-i18n="migration.start.q2">Where do failures live?</td><td data-i18n="migration.start.a2">in the return type: Option[T] for absence, Result[T, E] for everything that can refuse</td></tr>
+                <tr><td data-i18n="migration.start.q3">Where does the boundary sit?</td><td data-i18n="migration.start.a3">at the generated glue — the root file's pub fns, typed, range-checked</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="typescript">
+        <div>
+          <h2 data-i18n="migration.ts.title">From TypeScript</h2>
+          <p data-i18n-html="migration.ts.body">
+            The big shift is that every maybe becomes a type: no <code>null</code>, no
+            <code>undefined</code>, no <code>throw</code> — an absence is
+            <code>Option[T]</code>, a failure is <code>Result[T, E]</code>, and the compiler
+            refuses both to be ignored. The second shift is that <code>number</code> is four
+            types, and integers are exact at their width.
+          </p>
+          <div class="table-scroll">
+            <table class="cheat-table">
+              <thead>
+                <tr><th>TypeScript</th><th>rho</th><th data-i18n="migration.th.difference">The difference</th></tr>
+              </thead>
+              <tbody>
+                <tr><td class="cheat-code"><code>number</code></td><td class="cheat-code"><code>i32</code> <code>i64</code> <code>f32</code> <code>f64</code></td><td data-i18n="migration.ts.row.number">one type becomes four; integer math is exact at its width</td></tr>
+                <tr><td class="cheat-code"><code>null</code> <code>undefined</code></td><td class="cheat-code"><code>Option[T]</code></td><td data-i18n="migration.ts.row.null">absence is a typed value, not a second truthiness</td></tr>
+                <tr><td class="cheat-code"><code>throw</code> <code>try</code> <code>catch</code></td><td class="cheat-code"><code>Result[T, E]</code> <code>?</code></td><td data-i18n="migration.ts.row.throw">failure is a return value the caller cannot skip</td></tr>
+                <tr><td class="cheat-code"><code>interface</code></td><td class="cheat-code"><code>trait</code> + <code>impl</code></td><td data-i18n="migration.ts.row.interface">nominal: nothing satisfies a shape silently</td></tr>
+                <tr><td class="cheat-code"><code>class</code></td><td class="cheat-code"><code>struct</code> + <code>impl</code></td><td data-i18n="migration.ts.row.class">fields in the struct, methods in the impl block</td></tr>
+                <tr><td class="cheat-code"><code>Array&lt;T&gt;</code> <code>Record&lt;K, V&gt;</code></td><td class="cheat-code"><code>Array[T]</code> <code>Map[K, V]</code></td><td data-i18n="migration.ts.row.collections">element types exact; keys hash structurally</td></tr>
+                <tr><td class="cheat-code"><code>string</code> (UTF-16)</td><td class="cheat-code"><code>string</code> (UTF-8)</td><td data-i18n="migration.ts.row.string">len() is bytes; positions are scalar values</td></tr>
+                <tr><td class="cheat-code"><code>A | B</code> unions</td><td class="cheat-code"><code>enum</code></td><td data-i18n="migration.ts.row.union">closed sums, exhaustively matched</td></tr>
+                <tr><td class="cheat-code"><code>&lt;T&gt;</code> generics</td><td class="cheat-code"><code>[T]</code> generics</td><td data-i18n="migration.ts.row.generics">square brackets; monomorphized into wasm, not erased at run time</td></tr>
+                <tr><td class="cheat-code"><code>async</code> / <code>await</code></td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.ts.row.async">the module is synchronous; the host schedules around it</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p data-i18n-html="migration.ts.traps-head">The traps, in both directions:</p>
+          <ul class="migration-traps">
+            <li data-i18n-html="migration.ts.trap1">Truthiness does not exist: <code>if (list)</code> compiles in TypeScript and is refused here — <code>if</code> takes a <code>bool</code>, and <code>list.len() &gt; 0</code> is the spelling.</li>
+            <li data-i18n-html="migration.ts.trap2"><code>+</code> never mixes types: <code>"1" + 1</code> is a compile error, <code>as</code> is the only conversion, and it widens only where nothing is lost.</li>
+            <li data-i18n-html="migration.ts.trap3">Every binding is single-assignment until <code>let mut</code> — including through methods; the write through a plain <code>let</code> is E0218 naming the declaration to change.</li>
+            <li data-i18n-html="migration.ts.trap4">Closures capture by value: two closures share nothing unless the program hands both the same object — no implicit shared state, no <code>this</code>.</li>
+            <li data-i18n-html="migration.ts.trap5">No <code>any</code>, no <code>as unknown</code>: the escape hatches are compile errors; generics and traits carry the abstraction instead.</li>
+            <li data-i18n-html="migration.ts.trap6">Calling rho from TypeScript: an <code>i64</code> result is a <code>bigint</code>, the glue validates every parameter's range and refuses with a <code>TypeError</code> naming it — the interop page runs the real boundary.</li>
+          </ul>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-static="TypeScript, for reading — the rho card below is the port">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name" data-i18n="migration.ts.src-name">order.ts — the shape being ported</span>
+            </figcaption>
+            <pre class="code"><code>// TypeScript: parseInt answers NaN, a missing sku is undefined, and the
+// caller gets `number | null` it must remember to check.
+interface Price {
+  sku: string;
+  cents: number;
+}
+
+function total(lines: string[], catalog: Map&lt;string, Price&gt;): number | null {
+  let sum = 0;
+  for (const line of lines) {
+    const [sku, qtyText] = line.split(",");
+    const qty = Number.parseInt(qtyText.trim(), 10);
+    if (!Number.isInteger(qty)) return null; // junk quantity
+    const price = catalog.get(sku);
+    if (price === undefined) return null; // missing sku
+    sum += price.cents * qty;
+  }
+  return sum;
+}</code></pre>
+          </figure>
+          <figure class="code-card" data-inline data-needs="std/parse std/text" data-expect="1" data-name="ts-port.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">ts-port.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+import "std/parse";
+import "std/text";
+
+// The same totaler: splitOnce answers Option, the parse answers Result,
+// the lookup answers Option — and the happy path reads like the loop it
+// is, because every early exit is a return of None.
+struct Price {
+  sku: string,
+  cents: i64,
+}
+
+fn total(lines: Array[string], catalog: Map[string, Price]) -> Option[i64] {
+  let mut sum = 0i64;
+  for line in lines {
+    let parts = match text.splitOnce(line, ",") {
+      Some(pair) => pair,
+      None => return None,
+    };
+    let qty = match parse.parseI64(text.trim(parts.1)) {
+      Result.Ok(v) => v,
+      Result.Err(_) => return None,
+    };
+    let price = match catalog.get(parts.0) {
+      Some(p) => p,
+      None => return None,
+    };
+    sum += price.cents * qty;
+  }
+  Some(sum)
+}
+
+fn main() -> i32 {
+  let mut catalog: Map[string, Price] = Map.new();
+  catalog.set("axe-7", Price { sku: "axe-7", cents: 4250 });
+  catalog.set("saw", Price { sku: "saw", cents: 9900 });
+
+  let good = total(["axe-7,2", "saw,1"], catalog);
+  let junk = total(["axe-7,2", "saw,xx"], catalog);
+  let missing = total(["axe-7,2", "nail,1"], catalog);
+  println("good: ${good.unwrapOr(0)} cents");
+  println("junk ok: ${junk.isSome()}, missing ok: ${missing.isSome()}");
+  if good.unwrapOr(0) == 18400 && junk.isNone() && missing.isNone() {
+    1
+  } else {
+    0
+  }
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="rust">
+        <div>
+          <h2 data-i18n="migration.rust.title">From Rust</h2>
+          <p data-i18n-html="migration.rust.body">
+            The vocabulary ports almost one to one — <code>Option</code>,
+            <code>Result</code>, <code>match</code> with guards, traits, generics,
+            <code>impl</code> blocks, even <code>?</code>. What changes is the memory
+            story: no borrow checker, no lifetimes, no <code>Rc</code> — every reference
+            owns its object, reference counting frees it, and aliasing is ordinary.
+          </p>
+          <div class="table-scroll">
+            <table class="cheat-table">
+              <thead>
+                <tr><th>Rust</th><th>rho</th><th data-i18n="migration.th.difference">The difference</th></tr>
+              </thead>
+              <tbody>
+                <tr><td class="cheat-code"><code>Option&lt;T&gt;</code> <code>Result&lt;T, E&gt;</code></td><td class="cheat-code"><code>Option[T]</code> <code>Result[T, E]</code></td><td data-i18n="migration.rust.row.option">the same names, the same shapes, the same exhaustive match</td></tr>
+                <tr><td class="cheat-code"><code>?</code> <code>From</code></td><td class="cheat-code"><code>?</code> <code>impl From[E] for F</code></td><td data-i18n="migration.rust.row.question">the bridge crosses the operator the same way</td></tr>
+                <tr><td class="cheat-code"><code>Vec&lt;T&gt;</code></td><td class="cheat-code"><code>Array[T]</code></td><td data-i18n="migration.rust.row.vec">growable, len(), push, pop</td></tr>
+                <tr><td class="cheat-code"><code>String</code> <code>&amp;str</code></td><td class="cheat-code"><code>string</code></td><td data-i18n="migration.rust.row.string">one owned UTF-8 type; a view is a Slice</td></tr>
+                <tr><td class="cheat-code"><code>HashMap</code> <code>HashSet</code></td><td class="cheat-code"><code>Map</code> <code>Set</code></td><td data-i18n="migration.rust.row.hashmap">structural keys; a composite key is deep-copied in</td></tr>
+                <tr><td class="cheat-code"><code>Rc</code> <code>Arc</code> <code>RefCell</code> <code>Box</code></td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.rust.row.smartptr">every reference owns; the count frees; a back edge is weak[T]</td></tr>
+                <tr><td class="cheat-code"><code>&lt;'a&gt;</code> lifetimes</td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.rust.row.lifetimes">no borrow checker, no annotations; slices have scope laws instead</td></tr>
+                <tr><td class="cheat-code"><code>&amp;self</code> <code>&amp;mut self</code></td><td class="cheat-code"><code>self</code> <code>mut self</code></td><td data-i18n="migration.rust.row.self">the receiver names its own mutability, checked at the binding</td></tr>
+                <tr><td class="cheat-code"><code>#[derive(...)]</code></td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.rust.row.derive">Show, Eq, Hash, ToJson, FromJson are synthesized when first used</td></tr>
+                <tr><td class="cheat-code"><code>panic!</code></td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.rust.row.panic">a located trap — file, line, column — no unwinding</td></tr>
+                <tr><td class="cheat-code"><code>Cargo.toml</code></td><td class="cheat-code"><code>rho.toml</code></td><td data-i18n="migration.rust.row.manifest">the manifest names the entry and the dependencies</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p data-i18n-html="migration.rust.traps-head">The traps, in both directions:</p>
+          <ul class="migration-traps">
+            <li data-i18n-html="migration.rust.trap1">There are no moves: passing a struct to a function leaves your binding alive and usable — aliasing is ordinary, and shared mutation is the owner's <code>let mut</code>, not a cell type.</li>
+            <li data-i18n-html="migration.rust.trap2">A graph with back edges takes one <code>weak[T]</code> on the reverse direction, not a smart-pointer kit — and a cycle both ends strong is a leak the tooling names (the FAQ has the card).</li>
+            <li data-i18n-html="migration.rust.trap3">for-in walks a snapshot (an <code>Array</code>) or the table's own slots (a <code>Map</code>); a map that changes under a live loop is a located trap — the runtime's rule, not a borrow error.</li>
+            <li data-i18n-html="migration.rust.trap4"><code>as</code> follows the wasm law: float→int saturates, int→float rounds, int→int truncates — worth reading before porting bit tricks or narrowing casts.</li>
+            <li data-i18n-html="migration.rust.trap5">No <code>Iterator</code> trait to implement: <code>for</code> walks collections natively, and <code>std/iter</code> carries <code>map</code>/<code>filter</code>/<code>take</code> for when a pipeline reads better.</li>
+            <li data-i18n-html="migration.rust.trap6"><code>.</code> replaces <code>::</code> everywhere — modules, enum variants, type statics (<code>Result.Ok(v)</code>, <code>f64.fromBits(b)</code>); the double colon is refused at the lexer, E0010.</li>
+          </ul>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-static="Rust, for reading — the rho card below is the port">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name" data-i18n="migration.rust.src-name">shapes.rs — the shape being ported</span>
+            </figcaption>
+            <pre class="code"><code>// Rust: &amp;self receivers, a trait object or a generic bound, and the
+// iterator pipeline — the parts that port almost unchanged.
+trait Area {
+    fn area(&amp;self) -&gt; f64;
+}
+
+struct Circle {
+    r: f64,
+}
+
+struct Rect {
+    w: f64,
+    h: f64,
+}
+
+impl Area for Circle {
+    fn area(&amp;self) -&gt; f64 {
+        std::f64::consts::PI * self.r * self.r
+    }
+}
+
+impl Area for Rect {
+    fn area(&amp;self) -&gt; f64 {
+        self.w * self.h
+    }
+}
+
+fn total&lt;T: Area&gt;(shapes: &amp;[T]) -&gt; f64 {
+    shapes.iter().map(|s| s.area()).sum()
+}</code></pre>
+          </figure>
+          <figure class="code-card" data-inline data-expect="27" data-name="rust-port.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">rust-port.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// The same totaler: the trait, the two impls and the generic bound
+// translate nearly one to one. Gone is the ceremony around them — no
+// &self, no lifetimes: a rho reference owns its object, and the count
+// frees it.
+trait Area {
+  fn area(self) -> f64;
+}
+
+struct Circle {
+  r: f64,
+}
+
+struct Rect {
+  w: f64,
+  h: f64,
+}
+
+impl Area for Circle {
+  fn area(self) -> f64 {
+    3.141592653589793 * self.r * self.r
+  }
+}
+
+impl Area for Rect {
+  fn area(self) -> f64 {
+    self.w * self.h
+  }
+}
+
+fn total[T: Area](shapes: Array[T]) -> f64 {
+  let mut sum = 0.0;
+  for shape in shapes {
+    sum += shape.area();
+  }
+  sum
+}
+
+fn main() -> i32 {
+  let circles = [Circle { r: 1.0 }, Circle { r: 2.0 }];
+  let rects = [Rect { w: 3.0, h: 4.0 }];
+  println("circles ${total(circles):.2}, rects ${total(rects):.2}");
+  let both = total(circles) + total(rects);
+  if "${total(circles):.2}" == "15.71" && "${total(rects):.2}" == "12.00" {
+    both as i32
+  } else {
+    -1
+  }
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="assemblyscript">
+        <div>
+          <h2 data-i18n="migration.as.title">From AssemblyScript</h2>
+          <p data-i18n-html="migration.as.body">
+            The closest origin — the wasm target, the i32/f64 flavor, the explicit
+            conversions. The differences are the runtime and the strings: rho's
+            reference counting is always on (no <code>--runtime</code> choice), every
+            free is deterministic, and a string is UTF-8 bytes, not UTF-16 units.
+          </p>
+          <div class="table-scroll">
+            <table class="cheat-table">
+              <thead>
+                <tr><th>AssemblyScript</th><th>rho</th><th data-i18n="migration.th.difference">The difference</th></tr>
+              </thead>
+              <tbody>
+                <tr><td class="cheat-code"><code>--runtime</code> stub/minimal/full</td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.as.row.runtime">RC always on; every free deterministic; every run leak-checked</td></tr>
+                <tr><td class="cheat-code"><code>T | null</code></td><td class="cheat-code"><code>Option[T]</code></td><td data-i18n="migration.as.row.null">the empty case lives in the type, with its methods</td></tr>
+                <tr><td class="cheat-code"><code>StaticArray&lt;T&gt;</code></td><td class="cheat-code"><code>[T; N]</code></td><td data-i18n="migration.as.row.staticarray">fixed length, stored inline, copied by value</td></tr>
+                <tr><td class="cheat-code"><code>Array&lt;T&gt;</code> (managed)</td><td class="cheat-code"><code>Array[T]</code></td><td data-i18n="migration.as.row.array">growable and reference-counted, not GC-aged</td></tr>
+                <tr><td class="cheat-code"><code>Uint8Array</code></td><td class="cheat-code"><code>Bytes</code></td><td data-i18n="migration.as.row.uint8array">the growable byte buffer; for b in bytes yields byte</td></tr>
+                <tr><td class="cheat-code"><code>@unmanaged</code></td><td class="cheat-code"><code>value struct</code></td><td data-i18n="migration.as.row.unmanaged">no RC traffic, copied field-wise, returnable by value</td></tr>
+                <tr><td class="cheat-code"><code>u8</code> <code>u32</code> <code>usize</code></td><td class="cheat-code"><code>byte</code> <code>i32</code></td><td data-i18n="migration.as.row.ints">byte masks to 8 bits; lengths are i32; every op masks byte</td></tr>
+                <tr><td class="cheat-code"><code>string</code> (UTF-16)</td><td class="cheat-code"><code>string</code> (UTF-8)</td><td data-i18n="migration.as.row.string">len() is bytes; a UTF-16 view is an explicit std/text conversion</td></tr>
+                <tr><td class="cheat-code"><code>export function</code></td><td class="cheat-code"><code>pub fn</code></td><td data-i18n="migration.as.row.export">the root file's pub fns export to the host</td></tr>
+                <tr><td class="cheat-code"><code>abort()</code> <code>unreachable()</code></td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.as.row.abort">a located trap record — file, line, column — not a message</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p data-i18n-html="migration.as.traps-head">The traps, in both directions:</p>
+          <ul class="migration-traps">
+            <li data-i18n-html="migration.as.trap1">Strings change width: AS's <code>.length</code> counts UTF-16 code units; rho's <code>len()</code> counts UTF-8 bytes and <code>charsCount()</code> counts scalars — every index expression needs re-deriving.</li>
+            <li data-i18n-html="migration.as.trap2">The runtime is not a flag: <code>@unmanaged</code> habits move to <code>value struct</code>, and two objects holding each other strongly leak — the back edge is <code>weak[T]</code>.</li>
+            <li data-i18n-html="migration.as.trap3">No raw pointers, no <code>memory.allocate</code>: bytes live in <code>Bytes</code>, windows over memory in <code>Slice[T]</code>; the host boundary is typed <code>pub fn</code>s and externs, not offsets.</li>
+            <li data-i18n-html="migration.as.trap4">Release builds wrap like wrapt; a debug build (<code>debug = true</code>) traps on <code>+</code>/<code>-</code>/<code>*</code> overflow with the line named — build with it on while porting numeric code.</li>
+            <li data-i18n-html="migration.as.trap5">AS's status codes (-1, 0) become typed returns: the caller's <code>if (r &lt; 0)</code> becomes a <code>match</code>, or <code>unwrapOr</code> when the fallback is real.</li>
+          </ul>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-static="AssemblyScript, for reading — the rho card below is the port">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name" data-i18n="migration.as.src-name">buffers.ts — the shape being ported</span>
+            </figcaption>
+            <pre class="code"><code>// AssemblyScript: StaticArray for a fixed buffer, manual index loops,
+// and -1 as the "not found" answer the caller must remember to check.
+export function firstOver(data: StaticArray&lt;i32&gt;, threshold: i32): i32 {
+  for (let i = 0; i &lt; data.length; i++) {
+    if (data[i] &gt; threshold) return data[i];
+  }
+  return -1; // the caller must remember: -1 means "none"
+}
+
+export function boundedMean(data: StaticArray&lt;u8&gt;): i32 {
+  if (data.length == 0) return 0;
+  let sum: i32 = 0;
+  for (let i = 0; i &lt; data.length; i++) sum += data[i];
+  return sum / data.length;
+}</code></pre>
+          </figure>
+          <figure class="code-card" data-inline data-expect="1" data-name="as-port.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">as-port.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// The same two functions: the "not found" answer is an Option the match
+// or unwrapOr must handle, the byte loop walks Bytes and yields byte,
+// and the index arithmetic is gone.
+fn firstOver(data: Array[i32], threshold: i32) -> Option[i32] {
+  for v in data {
+    if v > threshold {
+      return Some(v);
+    }
+  }
+  None
+}
+
+fn boundedMean(data: Bytes) -> i32 {
+  if data.len() == 0 {
+    return 0;
+  }
+  let mut sum = 0;
+  for b in data {
+    sum += b as i32;
+  }
+  sum / data.len()
+}
+
+fn main() -> i32 {
+  let samples = [4, 40, 400, 40];
+  let hot = firstOver(samples, 100);
+  let mean = boundedMean("[rho]".intoBytes());
+  println("first over 100: ${hot.unwrapOr(-1)}, mean byte: ${mean}");
+  if hot.unwrapOr(-1) == 400 && mean == 102 {
+    1
+  } else {
+    0
+  }
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="after">
+        <div>
+          <h2 data-i18n="migration.after.title">After the port</h2>
+          <p data-i18n-html="migration.after.body">
+            The same loop finishes every port: <code>rho fmt</code> puts the file in
+            canonical form, a <code>std/test</code> suite holds the ported logic to the
+            original's answers, the run ends at zero live objects (the leak check every
+            card on this site passes), and <code>rho build --web</code> hands the result
+            to the host — the interop page shows the glue, the declarations and the
+            boundary calls it generates.
+          </p>
+          <div class="guide-cards">
+            <figure class="code-card" data-inline data-needs="std/test" data-expect="0" data-name="after-port.rho">
+              <figcaption class="code-card-bar">
+                <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="name">after-port.rho</span>
+                <span class="card-expect" data-badge></span>
+                <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+              </figcaption>
+              <pre class="code"><code><!-- @rho
+import "std/test";
+
+// The port's own suite: the ported logic against the answers the
+// original gave — this shape is the whole std/test vocabulary.
+fn meanEven(xs: Array[i32]) -> i32 {
+  let mut sum = 0;
+  let mut n = 0;
+  for x in xs {
+    if x % 2 == 0 {
+      sum += x;
+      n += 1;
+    }
+  }
+  if n == 0 {
+    0
+  } else {
+    sum / n
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suiteNew();
+  s = test.eqI32(s, "evens average by integer division", 6, meanEven([2, 4, 14]));
+  s = test.eqI32(s, "no evens answers 0", 0, meanEven([1, 3, 5]));
+  println(test.report(s));
+  test.exitCode(s)
+}
+--></code></pre>
+              <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+            </figure>
+          </div>
+        </div>
+      </section>
+      </div>
+    </div>
+  </main>

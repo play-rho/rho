@@ -11,7 +11,7 @@ export const COOKBOOK_COPY: Copy = {
   en: {
     "cookbook.title": "rho — the cookbook",
     "cookbook.meta":
-      "The rho cookbook: task-shaped recipes with runnable cards — JSON parsing, CSV to JSON, a PNG pipeline, checksum verification, a varint frame decoder and a word-frequency count — every card compiles and runs in your browser.",
+      "The rho cookbook: task-shaped recipes with runnable cards — JSON into trees and structs, CSV to JSON, a PNG pipeline, a canvas pixel filter, checksum verification, a varint frame decoder and a word-frequency count — every card compiles and runs in your browser.",
     "cookbook.eyebrow": "The cookbook",
     "cookbook.head": "Recipes for <em>jobs that come up</em>",
     "cookbook.lede":
@@ -21,6 +21,10 @@ export const COOKBOOK_COPY: Copy = {
     "cookbook.json.body":
       "<code>std/json</code> parses bytes into the <code>Json</code> enum — <code>Null</code>, <code>Bool</code>, <code>Int</code>, <code>Float</code>, <code>Str</code>, <code>Arr</code>, <code>Obj</code> — never a trap: a malformed document answers a positioned error. A field reads through <code>get</code> (an <code>Option</code>, because a key can be missing) or <code>getOr</code> with the fallback spelled; the walk below sums every <code>Int</code> with an explicit stack, so a deep document is bounded by memory, not by the wasm stack. The canonical serialization round-trips: <code>serialize(parse(text))</code> is a fixed point, and object members come back sorted by key bytes.",
 
+    "cookbook.jsonstruct.title": "Decode JSON into a struct",
+    "cookbook.jsonstruct.body":
+      "Where the tree walk above is the generic half, this is the typed half: <code>json.parseAs[T]</code> is <code>parse</code> plus the decode, one call — the <code>FromJson</code> impl the compiler synthesized from the struct's fields (field names are the keys, <code>Option</code> is nullable, tuples are arrays). The mirrored <code>toJson()</code> writes the struct back, so the round trip is a fixed point; a user impl overrides the synthesized one per type.",
+
     "cookbook.csv.title": "Turn CSV rows into JSON",
     "cookbook.csv.body":
       "<code>std/csv</code> parses a whole dialect (quotes, embedded newlines and separators) into a <code>CsvPlan</code> — byte ranges into the source, no field copies — and <code>writeJson</code> emits the document the csvjson tool prints: the first record as <code>\"header\"</code>, every following record under <code>\"rows\"</code>. The round trip closes with <code>std/json</code>: parse the emitted document back and the row count is the CSV's records minus the header.",
@@ -28,6 +32,10 @@ export const COOKBOOK_COPY: Copy = {
     "cookbook.png.title": "Build and transform a PNG from code",
     "cookbook.png.body":
       "<code>std/image</code> writes and reads real PNGs: <code>encodePng</code> stores a pixel buffer as a valid file's bytes (the stored-block encoder), <code>decodePng</code> walks the chunks, verifies every CRC, undoes the zlib stream and the five row filters, and answers RGB8 — or refuses with a positioned error. The transforms are the analysis front end's classics: a bilinear resize and a BT.601 gray conversion, then a CRC-32 over the result the way a test fixture pins it. The pixel layout is one law everywhere: <code>pixels[(y * width + x) * 3]</code> is the red byte.",
+
+    "cookbook.canvas.title": "Filter a canvas frame's pixels",
+    "cookbook.canvas.body":
+      "The filter a canvas host runs a thousand times a frame: the host hands the module the RGBA8 bytes (an <code>ImageData</code> buffer, one byte four lanes), the filter is pure rho. BT.601 luma grayscales every pixel; alpha rides through untouched. The card's array stands in for the host's buffer — the same loop is what a <code>std/host</code> binding calls. The byte law is on display: every lane reads through <code>as i32</code> for the luma math and writes back masked into a <code>byte</code>.",
 
     "cookbook.hash.title": "Hash a file's bytes and verify a checksum",
     "cookbook.hash.body":
@@ -45,7 +53,7 @@ export const COOKBOOK_COPY: Copy = {
   zh: {
     "cookbook.title": "rho — 实战菜谱",
     "cookbook.meta":
-      "rho 实战菜谱：以任务为单位的配方，每道都带着可运行的卡片——JSON 解析、CSV 转 JSON、PNG 处理流水线、校验和验证、varint 帧解码与词频统计——每张卡片都在你的浏览器里编译并运行。",
+      "rho 实战菜谱：以任务为单位的配方，每道都带着可运行的卡片——JSON 解析成树与结构体、CSV 转 JSON、PNG 处理流水线、画布像素滤镜、校验和验证、varint 帧解码与词频统计——每张卡片都在你的浏览器里编译并运行。",
     "cookbook.eyebrow": "实战菜谱",
     "cookbook.head": "为<em>常遇到的活儿</em>准备的配方",
     "cookbook.lede":
@@ -55,6 +63,10 @@ export const COOKBOOK_COPY: Copy = {
     "cookbook.json.body":
       "<code>std/json</code> 把字节解析成 <code>Json</code> 枚举——<code>Null</code>、<code>Bool</code>、<code>Int</code>、<code>Float</code>、<code>Str</code>、<code>Arr</code>、<code>Obj</code>——绝不陷阱化：格式错误的文档回答一个带位置的错误。字段经 <code>get</code> 读取（回答 <code>Option</code>，因为键可能缺失），或用把兜底写明的 <code>getOr</code>；下面这道遍历用显式栈累加每个 <code>Int</code>，深文档的深度只受内存限制，不受 wasm 栈限制。规范化序列化可以往返：<code>serialize(parse(text))</code> 是不动点，对象成员按键字节排序后返回。",
 
+    "cookbook.jsonstruct.title": "把 JSON 解码成结构体",
+    "cookbook.jsonstruct.body":
+      "上面的树遍历是通用的一半，这里是有类型的一半：<code>json.parseAs[T]</code> 是 <code>parse</code> 加解码，一次调用——<code>FromJson</code> impl 由编译器按结构体的字段合成（字段名就是键，<code>Option</code> 表示可空，元组表示数组）。与之相对的 <code>toJson()</code> 把结构体写回去，往返因此是一个不动点；用户手写的 impl 按类型覆盖合成的那份。",
+
     "cookbook.csv.title": "把 CSV 行变成 JSON",
     "cookbook.csv.body":
       "<code>std/csv</code> 解析完整的方言（引号、内嵌换行与分隔符），得到一个 <code>CsvPlan</code>——指向源的字节区间，不复制任何字段——<code>writeJson</code> 则输出 csvjson 工具打印的那份文档：首条记录作为 <code>\"header\"</code>，其余记录放在 <code>\"rows\"</code> 之下。往返用 <code>std/json</code> 收尾：把输出的文档再解析回来，行数正好是 CSV 记录数减一。",
@@ -62,6 +74,10 @@ export const COOKBOOK_COPY: Copy = {
     "cookbook.png.title": "用代码构建并变换一张 PNG",
     "cookbook.png.body":
       "<code>std/image</code> 写真 PNG 也读真 PNG：<code>encodePng</code> 把像素缓冲存成合法文件的字节（stored-block 编码器），<code>decodePng</code> 逐块走查、校验每个 CRC、解开 zlib 流和五种行过滤器，回答 RGB8——否则以带位置的错误拒绝。变换都是分析前端的经典动作：双线性缩放、BT.601 灰度化，再对结果算一个测试夹具会钉住的 CRC-32。像素布局处处是同一条法律：<code>pixels[(y * width + x) * 3]</code> 是红色字节。",
+
+    "cookbook.canvas.title": "给画布帧的像素上滤镜",
+    "cookbook.canvas.body":
+      "画布宿主一帧跑上千次的那道滤镜：宿主把 RGBA8 字节递给模块（一个 <code>ImageData</code> 缓冲，一字节四条通道），滤镜本身是纯 rho。BT.601 亮度把每个像素灰度化；alpha 原样穿过。卡片里的数组替身就是宿主的缓冲——同一个循环正是 <code>std/host</code> 绑定要调用的东西。字节之律全程在场：每条通道经 <code>as i32</code> 读出参与亮度计算，再掩回 <code>byte</code> 写入。",
 
     "cookbook.hash.title": "哈希文件的字节并校验校验和",
     "cookbook.hash.body":

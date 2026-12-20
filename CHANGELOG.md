@@ -407,6 +407,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in `tools/std.test.mjs` recomputes the recovery counts — and pins all
   eleven recovery messages word-for-word, and the claimcheck registry
   gains the `xml/` probes.
+- **todo 50's docs additions: the migration guides, the cheat sheet
+  generated from the syntax index, and two more cookbook recipes** —
+  /docs/migration/ carries the three origin guides (TypeScript, Rust,
+  AssemblyScript), each a concept table (the source concept, its rho
+  spelling, the difference in one clause), the traps in both directions,
+  and one ported example whose rho half compiles and runs in the browser
+  (the before/after sections pin the three questions every port answers
+  and the std/test suite shape that finishes one); /docs/cheatsheet/ is
+  the one-page card — its syntax table is generated at build time from
+  the syntax index's inventory, one row per construct, grouped
+  (tools/syntax-inventory.mjs is now the shared table the index test and
+  the site build both read, so a construct that joins the language cannot
+  miss the page), and its Option/Result method tables are generated from
+  the compiler's own builtin tables — the same surface the LSP's
+  completions serve; the cookbook gains two recipes, JSON decoded into a
+  struct (`json.parseAs[T]` and the synthesized `toJson()` round trip)
+  and a canvas frame's pixel filter (the BT.601 luma loop over RGBA8,
+  the byte law on display); the docs hub, the nav and the section's
+  prev/next pager count nine pages now (guide, migration, cookbook, faq,
+  cheatsheet, spec, style, interop, examples — the one reading order
+  they all share). Every new card compiles and runs cleanly in the fast
+  suite's site-docs leg, which also pins the cheat sheet's completeness
+  against both inventories, and every new string carries its Chinese
+  twin in the copy layers.
 - **`@play-rho/webpack-plugin` — the webpack build joins the bundler
   story** — a loader + plugin pair under `packages/webpack-plugin`: the
   plugin wires one `module.rules` entry (`enforce: "pre"`) and carries the
