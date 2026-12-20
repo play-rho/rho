@@ -125,7 +125,7 @@ const INDEX = [
   {
     file: "enums.rho",
     spec: ["enums", "enum Tree[T]", "recursive"],
-    readme: ["Tree::Fork(left, value, right)"],
+    readme: ["Tree.Fork(left, value, right)"],
     sections: ["Composite types"],
   },
   {
@@ -161,7 +161,7 @@ const INDEX = [
   },
   {
     file: "generics-call-type-args.rho",
-    spec: ["id[i32](5)", "Map.new[string, i32]()", "Result::Err[i32, string](e)"],
+    spec: ["id[i32](5)", "Map.new[string, i32]()", "Result.Err[i32, string](e)"],
     readme: ["id[i32](5)"],
     sections: ["Generics"],
   },
@@ -186,7 +186,7 @@ const INDEX = [
   {
     file: "option-result.rho",
     spec: ["option", "Some(T) or None", "Ok(T) or Err(E)"],
-    readme: ["Result::Err"],
+    readme: ["Result.Err"],
     sections: ["Built-in generic and collection types"],
   },
   {
@@ -512,7 +512,7 @@ describe("syntax index (tests/syntax/*.rho)", () => {
   for (const entry of INDEX) {
     it(`${entry.file}: every check passes, leaks nothing, is formatter-clean`, async () => {
       const { source, result, live, exports } = await runFile(entry.file);
-      assert.equal(result, 0, `${entry.file}: test::exitCode must be 0 — a check failed`);
+      assert.equal(result, 0, `${entry.file}: test.exitCode must be 0 — a check failed`);
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
       assert.equal(format(source), source, `${entry.file}: index files must be in canonical format`);
       // The pub law's export half: a root file's `pub fn` is a host export.

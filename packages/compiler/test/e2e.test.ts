@@ -247,16 +247,16 @@ describe("end-to-end wasm execution", () => {
 
       fn safe_div(a: i32, b: i32) -> IntOption {
         if b == 0 {
-          IntOption::None
+          IntOption.None
         } else {
-          IntOption::Some(a / b)
+          IntOption.Some(a / b)
         }
       }
 
       fn unwrap_or(opt: IntOption, fallback: i32) -> i32 {
         match opt {
-          IntOption::Some(v) => v,
-          IntOption::None => fallback,
+          IntOption.Some(v) => v,
+          IntOption.None => fallback,
         }
       }
 
@@ -284,14 +284,14 @@ describe("end-to-end wasm execution", () => {
 
       fn read_or_zero(m: MaybeBox) -> i64 {
         match m {
-          MaybeBox::Just(b) => b.val,
-          MaybeBox::Empty => 0i64,
+          MaybeBox.Just(b) => b.val,
+          MaybeBox.Empty => 0i64,
         }
       }
 
       fn main() -> i64 {
-        let m1 = MaybeBox::Just(Boxed { val: 9999999999i64 });
-        let m2 = MaybeBox::Empty;
+        let m1 = MaybeBox.Just(Boxed { val: 9999999999i64 });
+        let m2 = MaybeBox.Empty;
         read_or_zero(m1) + read_or_zero(m2)
       }
     `);
@@ -412,7 +412,7 @@ describe("end-to-end wasm execution", () => {
         }
       }
       fn main() -> i32 {
-        get(Some(41)) + get(Opt::None)
+        get(Some(41)) + get(Opt.None)
       }
     `);
     assert.equal(value, 42);
@@ -1212,7 +1212,7 @@ describe("end-to-end closures and function values", () => {
         sum += array_get(fns, 0)(2);
 
         // closure in an enum payload
-        sum += runOp(Op::Map(fn(x: i32) -> i32 { return x * 6; }), 2);
+        sum += runOp(Op.Map(fn(x: i32) -> i32 { return x * 6; }), 2);
 
         // closures created per iteration capture that iteration's value
         let loopFns: Array[(i32) -> i32] = array_new();
@@ -1280,11 +1280,11 @@ describe("a user declaration shadows the builtin of the same name (runs)", () =>
   });
 
   it("a module that never declares the name still reaches the builtin", async () => {
-    // lib.rho's array_new lives under `lib::array_new`, so the root's bare
+    // lib.rho's array_new lives under `lib.array_new`, so the root's bare
     // call keeps reaching the builtin while lib's own qualified call runs
     // lib's body.
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 {\n  let mut a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib::array_new(1);\n}',
+      'import "lib.rho";\nfn main() -> i32 {\n  let mut a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
       { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
@@ -1842,9 +1842,9 @@ describe("reference counting at scale and shape", () => {
       }
 
       fn main() -> i32 {
-        let mut a = Node { peer: Slot::Empty };
-        let mut b = Node { peer: Slot::Held(a) };
-        a.peer = Slot::Held(b);
+        let mut a = Node { peer: Slot.Empty };
+        let mut b = Node { peer: Slot.Held(a) };
+        a.peer = Slot.Held(b);
         0
       }
     `);
@@ -1994,9 +1994,9 @@ describe("reference counting at scale and shape", () => {
     const arms: string[] = [];
     for (let i = 0; i < 100; i++) {
       variants.push(`V${i}(i32),`);
-      arms.push(`Big::V${i}(v) => { return v; }`);
+      arms.push(`Big.V${i}(v) => { return v; }`);
     }
-    const source = `enum Big {\n  ${variants.join("\n  ")}\n}\n\nfn pick(b: Big) -> i32 {\n  match b {\n    ${arms.join("\n    ")}\n  }\n}\n\nfn main() -> i32 {\n  pick(Big::V99(42))\n}\n`;
+    const source = `enum Big {\n  ${variants.join("\n  ")}\n}\n\nfn pick(b: Big) -> i32 {\n  match b {\n    ${arms.join("\n    ")}\n  }\n}\n\nfn main() -> i32 {\n  pick(Big.V99(42))\n}\n`;
     const { value, liveObjects } = await runMain(source);
     assert.equal(value, 42);
     assert.equal(liveObjects, 0);
@@ -2037,9 +2037,9 @@ describe("deep disposal walk (iterative rho_drop)", () => {
       }
 
       fn main() -> i32 {
-        let mut list: List = List::Nil;
+        let mut list: List = List.Nil;
         for i in 0..10000 {
-          list = List::Cons(i, list);
+          list = List.Cons(i, list);
         }
         0
       }
@@ -2056,9 +2056,9 @@ describe("deep disposal walk (iterative rho_drop)", () => {
       }
 
       fn main() -> i32 {
-        let mut list: List = List::Nil;
+        let mut list: List = List.Nil;
         for i in 0..100000 {
-          list = List::Cons(i, list);
+          list = List.Cons(i, list);
         }
         0
       }
@@ -2075,21 +2075,21 @@ describe("deep disposal walk (iterative rho_drop)", () => {
       }
 
       fn main() -> i32 {
-        let mut list: List = List::Nil;
+        let mut list: List = List.Nil;
         for i in 0..10000 {
-          list = List::Cons(i, list);
+          list = List.Cons(i, list);
         }
         let mut count = 0;
         let mut sum: i64 = 0;
         let mut cur: List = list;
         while true {
           match cur {
-            List::Cons(v, rest) => {
+            List.Cons(v, rest) => {
               count += 1;
               sum += v as i64;
               cur = rest;
             }
-            List::Nil => {
+            List.Nil => {
               break;
             }
           }
@@ -2114,9 +2114,9 @@ describe("deep disposal walk (iterative rho_drop)", () => {
       fn main() -> i32 {
         let mut checksum = 0;
         for r in 0..50 {
-          let mut list: List = List::Nil;
+          let mut list: List = List.Nil;
           for i in 0..5000 {
-            list = List::Cons(i, list);
+            list = List.Cons(i, list);
           }
           checksum += r;
         }
@@ -2139,20 +2139,20 @@ describe("deep disposal walk (iterative rho_drop)", () => {
       }
 
       fn main() -> i32 {
-        let mut a: StepA = StepA::Done;
+        let mut a: StepA = StepA.Done;
         for i in 0..5000 {
-          a = StepA::Go(StepB::Back(a));
+          a = StepA.Go(StepB.Back(a));
         }
         let mut depth = 0;
         let mut cur: StepA = a;
         while true {
           match cur {
-            StepA::Done => {
+            StepA.Done => {
               break;
             }
-            StepA::Go(inner) => {
+            StepA.Go(inner) => {
               match inner {
-                StepB::Back(next) => {
+                StepB.Back(next) => {
                   depth += 1;
                   cur = next;
                 }
@@ -2220,12 +2220,12 @@ describe("deep disposal walk (iterative rho_drop)", () => {
       }
 
       fn main() -> i32 {
-        let mut list: List = List::Nil;
+        let mut list: List = List.Nil;
         for i in 0..10000 {
-          list = List::Cons(i, list);
+          list = List.Cons(i, list);
         }
         let w = weak_new(list);
-        list = List::Nil;
+        list = List.Nil;
         let alive = match weak_upgrade(w) {
           Some(_) => 1,
           None => 0,
@@ -2267,19 +2267,19 @@ describe("deep disposal walk (iterative rho_drop)", () => {
           }
           acc = Some(n);
         }
-        let mut after: List = List::Nil;
+        let mut after: List = List.Nil;
         for i in 0..100 {
-          after = List::Cons(i, after);
+          after = List.Cons(i, after);
         }
         let mut sum = 0;
         let mut cur: List = after;
         while true {
           match cur {
-            List::Cons(v, rest) => {
+            List.Cons(v, rest) => {
               sum += v;
               cur = rest;
             }
-            List::Nil => {
+            List.Nil => {
               break;
             }
           }

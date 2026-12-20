@@ -17,24 +17,24 @@ fn main() -> i32 {
   for i in 0..120 {
     data.extendFrom("2026-12-16 12:00 INFO w${i % 8} batch ${i} done ok\n".intoBytes());
   }
-  let stored = inflate::deflateStoreRaw(data);
-  let fixed = inflate::deflateFixedRaw(data);
-  let dynamic = inflate::deflateDynamicRaw(data);
-  let best = inflate::deflateRaw(data);
+  let stored = inflate.deflateStoreRaw(data);
+  let fixed = inflate.deflateFixedRaw(data);
+  let dynamic = inflate.deflateDynamicRaw(data);
+  let best = inflate.deflateRaw(data);
   println("raw=${data.len()} stored=${stored.len()} fixed=${fixed.len()} dynamic=${dynamic.len()} best=${best.len()}");
   // The best body is never larger than any single encoding (the unit's
   // size law), and the zlib wrapper adds exactly its 6 envelope bytes.
   let lawOk = best.len() <= fixed.len() && best.len() <= dynamic.len() &&
-    inflate::zlibCompress(data).len() == best.len() + 6;
+    inflate.zlibCompress(data).len() == best.len() + 6;
   // Round-trip: rho's own decoder gives the input back, byte for byte.
-  let rt = match inflate::inflateZlib(inflate::zlibCompress(data)) {
-    Result::Ok(back) => back.len() == data.len(),
-    Result::Err(_) => false,
+  let rt = match inflate.inflateZlib(inflate.zlibCompress(data)) {
+    Result.Ok(back) => back.len() == data.len(),
+    Result.Err(_) => false,
   };
   // The gzip wrapper carries the CRC-32 the decoder verifies.
-  let gz = match inflate::inflateGzip(inflate::gzipCompress(data)) {
-    Result::Ok(back) => back.len() == data.len(),
-    Result::Err(_) => false,
+  let gz = match inflate.inflateGzip(inflate.gzipCompress(data)) {
+    Result.Ok(back) => back.len() == data.len(),
+    Result.Err(_) => false,
   };
   println("round-trip=${rt} law=${lawOk} gzip=${gz}");
   // The compression ratio, one decimal: how many times smaller the best

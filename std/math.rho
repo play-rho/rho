@@ -262,7 +262,7 @@ fn twoProduct(a: f64, b: f64) -> (f64, f64) {
 ///   // with an EXACT residual: correctly rounded — the host's own bit
 ///   // pattern, the grid pins it across subnormals through
 ///   // 1.7976931348623157e308.
-///   println(math::sqrt(2.0));
+///   println(math.sqrt(2.0));
 ///   0
 /// }
 /// ```
@@ -331,7 +331,7 @@ pub fn sqrt(x: f64) -> f64 {
 /// fn main() -> i32 {
 ///   // The msun/fdlibm algorithm ported value for value: bit-identical
 ///   // to the host libm on the tested grids.
-///   println(math::exp(1.0));
+///   println(math.exp(1.0));
 ///   0
 /// }
 /// ```
@@ -598,8 +598,8 @@ pub fn log10(x: f64) -> f64 {
 /// fn main() -> i32 {
 ///   // Integer exponents go through exact binary exponentiation, one
 ///   // rounding per multiply; a negative y rides the reciprocal.
-///   println(math::pow(2.0, 10.0));
-///   println(math::pow(2.0, -8.0));
+///   println(math.pow(2.0, 10.0));
+///   println(math.pow(2.0, -8.0));
 ///   0
 /// }
 /// ```
@@ -1552,7 +1552,7 @@ fn withSign(hi: i32, lo: i32, neg: bool) -> f64 {
 /// MIN, because the language's `-` wraps silently and `0 - MIN` has no
 /// i32 answer above zero — the same law i64's spelling carries at ITS
 /// MIN. No traps, no Option; callers who need the overflow answered
-/// spell `checked::` arithmetic around it.
+/// spell `checked.` arithmetic around it.
 ///
 /// # Example
 ///
@@ -1562,8 +1562,8 @@ fn withSign(hi: i32, lo: i32, neg: bool) -> f64 {
 /// fn main() -> i32 {
 ///   // The magnitude, and the negative corner pinned: MIN has no
 ///   // positive i32 twin, the wrap answers MIN back.
-///   println(math::abs(0 - 7));
-///   println(math::abs(-2147483648));
+///   println(math.abs(0 - 7));
+///   println(math.abs(-2147483648));
 ///   0
 /// }
 /// ```
@@ -1600,7 +1600,7 @@ pub fn absI64(v: i64) -> i64 {
 ///
 /// fn main() -> i32 {
 ///   // One comparison each; ties answer the first argument.
-///   println("${math::min(3, 9)} ${math::max(3, 9)} ${math::max(5, 5)}");
+///   println("${math.min(3, 9)} ${math.max(3, 9)} ${math.max(5, 5)}");
 ///   0
 /// }
 /// ```
@@ -1661,7 +1661,7 @@ pub fn maxI64(a: i64, b: i64) -> i64 {
 ///   // The channel-clamp shape the paint laws use: under, inside,
 ///   // over, and the inverted range answering by the same two tests
 ///   // (7 is above hi=2, so hi fires).
-///   println("${math::clamp(-4, 0, 255)} ${math::clamp(200, 0, 255)} ${math::clamp(300, 0, 255)} ${math::clamp(7, 5, 2)}");
+///   println("${math.clamp(-4, 0, 255)} ${math.clamp(200, 0, 255)} ${math.clamp(300, 0, 255)} ${math.clamp(7, 5, 2)}");
 ///   0
 /// }
 /// ```
@@ -1739,8 +1739,8 @@ pub fn clampF64(v: f64, lo: f64, hi: f64) -> f64 {
 /// fn main() -> i32 {
 ///   // The tie law is away from zero, both signs; below one half
 ///   // rounds toward zero even at the 0.49999999999999994 corner.
-///   println("${math::round(2.5)} ${math::round(-2.5)} ${math::round(0.5)}");
-///   println("${math::round(2.4)} ${math::round(0.49999999999999994)}");
+///   println("${math.round(2.5)} ${math.round(-2.5)} ${math.round(0.5)}");
+///   println("${math.round(2.4)} ${math.round(0.49999999999999994)}");
 ///   0
 /// }
 /// ```

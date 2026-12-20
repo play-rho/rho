@@ -92,10 +92,10 @@ describe("rhoCompletionSource", () => {
     }
   });
 
-  it("a `::` position after an enum name answers its variants as constants", async () => {
-    const doc = "enum Color { Red, Green }\nfn main(c: Color) -> i32 {\n  match c { Color::Red => 1, _ => 0 }\n}\n";
-    const result = await complete(doc, "Color::");
-    assert.ok(result !== null, "a `::` position answers");
+  it("a `.` position after an enum name answers its variants as constants", async () => {
+    const doc = "enum Color { Red, Green }\nfn main(c: Color) -> i32 {\n  match c { Color.Red => 1, _ => 0 }\n}\n";
+    const result = await complete(doc, "Color.");
+    assert.ok(result !== null, "a `.` position answers");
     assert.deepEqual(result.labels, ["Red", "Green"]);
     for (const option of result.options) {
       assert.equal(option.type, "constant", `an enum variant maps to the constant icon: ${option.label}`);
@@ -126,7 +126,7 @@ describe("rhoCompletionSource", () => {
     const validFor = result.validFor as RegExp;
     assert.equal(validFor.test("value_1"), true, "identifiers keep the answer");
     assert.equal(validFor.test("."), false, "a dot forces a re-answer");
-    assert.equal(validFor.test(":"), false, "a `::` forces a re-answer");
+    assert.equal(validFor.test(":"), false, "a colon forces a re-answer");
     assert.equal(validFor.test('"'), false, "entering a string forces a re-answer");
   });
 
@@ -155,7 +155,7 @@ describe("toCmCompletion: the apply-carrying shapes", () => {
   it("additional edits win over a plain apply string", () => {
     const completion = toCmCompletion({
       label: "make",
-      apply: "vec::make",
+      apply: "vec.make",
       additionalEdits: [{ start: 0, end: 0, text: 'import "vec.rho";\n' }],
     });
     assert.equal(typeof completion.apply, "function", "the import-riding pick is a function");

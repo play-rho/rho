@@ -196,7 +196,7 @@ export interface ImportDecl {
   /**
    * The module path exactly as written between the quotes (`"vector.rho"`).
    * It resolves relative to the importing file's directory. The module's
-   * name — the qualifier for its items (`vector::Item`) — is the file's
+   * name — the qualifier for its items (`vector.Item`) — is the file's
    * stem, or the alias when the import names one (`import "std/json" as j;`).
    */
   path: string;
@@ -262,7 +262,7 @@ export interface NamedType {
  */
 export interface DynTypeExpr {
   kind: "DynTypeExpr";
-  /** The trait's name as written, possibly module-qualified (`draw::Shape`). */
+  /** The trait's name as written, possibly module-qualified (`draw.Shape`). */
   name: string;
   span: Span;
 }
@@ -706,6 +706,15 @@ export interface IdentExpr {
 export interface PathExpr {
   kind: "PathExpr";
   segments: string[];
+  /**
+   * Each segment's own source span, parallel to `segments`. The parser fills
+   * it for the dot-separated paths it parses (`json.parse`, `Result.Ok`);
+   * synthesized paths (the driver's collapsed module forms) may omit it.
+   * The checker's local-head desugar uses the spans as the desugared field
+   * chain's `fieldSpan`s, so hover and go-to-definition stay pointed at the
+   * segment that was written.
+   */
+  segmentSpans?: Span[];
   span: Span;
 }
 
@@ -730,8 +739,8 @@ export interface CallExpr {
   args: Expr[];
   /**
    * Explicit type arguments at the call site, `f[T, U](...)` — parsed only
-   * when the bracketed list follows a named callee head (`f`, `mod::f`,
-   * `Enum::Variant`, or the `Type.new` constructor sugar) and is itself
+   * when the bracketed list follows a named callee head (`f`, `mod.f`,
+   * `Enum.Variant`, or the `Type.new` constructor sugar) and is itself
    * directly followed by `(`; anything else stays an index/slice postfix.
    * The checker unifies them against the callee's type parameters (a generic
    * function's, a generic enum's at a variant constructor, or the builtin
@@ -1027,8 +1036,8 @@ export interface VariantPat {
   variantName: string;
   fields: Pattern[];
   /**
-   * The qualified pattern was written with a paren list. `Opt::None` and
-   * `Opt::None()` parse to the same empty `fields` — the checker treats the
+   * The qualified pattern was written with a paren list. `Opt.None` and
+   * `Opt.None()` parse to the same empty `fields` — the checker treats the
    * two as the same zero-payload match — but the formatter prints the shape
    * that was written, so the flag carries the spelling. (The unqualified
    * pattern never sets it: `Some` there parses as an IdentPat, a different

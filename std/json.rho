@@ -6,7 +6,7 @@
 /// ORDER is the parsed tree's own law: the parser inserts members sorted
 /// by key bytes (a duplicate key keeps the first position with the last
 /// value), so a PARSED document serializes canonically and
-/// serialize(parse(text)) is a fixed point. A HAND-BUILT `Json::Obj`
+/// serialize(parse(text)) is a fixed point. A HAND-BUILT `Json.Obj`
 /// literal serializes in its array's own order — the array IS the object,
 /// and this unit never re-sorts it. `obj` below is the construction
 /// spelling that carries the law: it sorts a copy by key bytes, so an
@@ -17,7 +17,7 @@
 /// are only guaranteed for members already in key order.
 ///
 /// NUMBER LAW. Numbers without '.' or 'e' that fit i64 parse exactly as
-/// `Json::Int`; every other number parses as `Json::Float`, the nearest f64,
+/// `Json.Int`; every other number parses as `Json.Float`, the nearest f64,
 /// computed by an exact decimal-to-binary conversion (a small bignum on
 /// 30-bit limbs), so 0.1, 1e300 and 1e-323 all parse bit-exactly — the same
 /// correctly-rounded result JavaScript's JSON.parse produces. Integers
@@ -31,7 +31,7 @@
 /// serialize(parse(serialize(v))) == serialize(v). Non-finite floats
 /// serialize as 1e999 / -1e999 so they too round-trip.
 ///
-/// EQUALITY. `equal` is structural. `Json::Int(n)` and `Json::Float(x)`
+/// EQUALITY. `equal` is structural. `Json.Int(n)` and `Json.Float(x)`
 /// compare numerically (x == n as f64), which is what the round-trip law
 /// needs when an integral float serializes without a decimal point.
 ///
@@ -58,7 +58,7 @@
 /// The Bytes law is the storage law, not the call-site law: since 1.1 the
 /// string-key spellings carry the conversion at the boundary — `get` and
 /// `member` for looking up and building members with `string` keys,
-/// `asText` for reading a `Json::Str` back as a `string` — while the
+/// `asText` for reading a `Json.Str` back as a `string` — while the
 /// Bytes-taking forms stay for callers already holding bytes. Since 1.2
 /// the boundary carried two more: `obj`, the sorted-construction spelling
 /// that gives a hand-built object the parsed tree's member order, and
@@ -66,7 +66,7 @@
 /// the drivers kept spelling serialize-plus-decode for). Since 1.3 the
 /// reads carry the fallback spellings `getOr` and `atOr` — the builtin
 /// Map's `getOr` law over the tree: one call per lookup, a miss answering
-/// the caller's value (the `Json::Null` stand-in keeps every later shape
+/// the caller's value (the `Json.Null` stand-in keeps every later shape
 /// question total without a match per site). Since 1.4 the byte helpers
 /// `bytesEqual`/`bytesCompare` are DEPRECATED — the language's own `Bytes`
 /// `==` and ordering operators carry both laws as builtins — and the
@@ -133,13 +133,13 @@ pub fn errPos(e: JErr) -> i32 {
 
 // ------------------------------------------------------------ primitives --
 
-// The one-byte look-ahead is std/bytesio::peek (byte at i, -1 out of
+// The one-byte look-ahead is std/bytesio.peek (byte at i, -1 out of
 // range); the digit/whitespace tests are std/text's char predicates, and
 // this scanner walks BYTES, so every predicate call converts its peeked
 // byte with `as byte as char` — the Latin-1 law puts each byte on its own
 // code point and EOF (-1) lands on U+00FF, which no accepted set contains.
 // hexVal stays
-// local ON PURPOSE: its contract differs from std/hex::digitVal — every
+// local ON PURPOSE: its contract differs from std/hex.digitVal — every
 // caller has already passed an isAsciiHex check, so hexVal has no
 // not-a-digit answer (a non-digit would fall into the last arm and
 // compute garbage) — and importing the strict helper would either lie
@@ -158,16 +158,16 @@ fn hexVal(c: i32) -> i32 {
 
 fn skipWs(b: Bytes, pos: i32) -> i32 {
   let mut p = pos;
-  let mut c = bytesio::peek(b, p);
-  while text::isAsciiWhitespace(c as byte as char) {
+  let mut c = bytesio.peek(b, p);
+  while text.isAsciiWhitespace(c as byte as char) {
     p += 1;
-    c = bytesio::peek(b, p);
+    c = bytesio.peek(b, p);
   }
   p
 }
 
 fn fail(msg: string, pos: i32) -> Result[Parsed, JErr] {
-  Result::Err(JErr { msg, pos })
+  Result.Err(JErr { msg, pos })
 }
 
 // UTF-8 encode one scalar into `out`.
@@ -252,29 +252,29 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
 /// import "std/text";
 ///
 /// fn text(b: Bytes) -> string {
-///   string::from_bytes(b).unwrapOr("?")
+///   string.from_bytes(b).unwrapOr("?")
 /// }
 ///
 /// fn main() -> Result[i32, string] {
 ///   // The members went in b, a, n; they come out sorted by key bytes,
 ///   // so serialization is canonical — and n's 2.0 prints as 2, an
 ///   // integral float needs no decimal point to round-trip.
-///   let doc: json::Json = json::parse("{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes())
+///   let doc: json.Json = json.parse("{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes())
 ///     .mapErr(fn(e) => e.msg)?;
-///   println(text(json::serialize(doc)));
-///   Result::Ok(0)
+///   println(text(json.serialize(doc)));
+///   Result.Ok(0)
 /// }
 /// ```
 ///
 /// Prints `{"a":1,"b":2,"n":2}` — sorted by key bytes, `2.0` riding as `2`.
-pub fn parse(text: Bytes) -> Result[Json, JErr] {
-  let start = skipWs(text, 0);
-  let p = parseValue(text, start)?;
-  let tail = skipWs(text, p.pos);
-  if tail != text.len() {
-    return Result::Err(JErr { msg: "trailing characters after value", pos: tail });
+pub fn parse(src: Bytes) -> Result[Json, JErr] {
+  let start = skipWs(src, 0);
+  let p = parseValue(src, start)?;
+  let tail = skipWs(src, p.pos);
+  if tail != src.len() {
+    return Result.Err(JErr { msg: "trailing characters after value", pos: tail });
   }
-  Result::Ok(p.val)
+  Result.Ok(p.val)
 }
 
 // One pending container on the parser's explicit stack. The container
@@ -293,10 +293,10 @@ fn newFrame(isObj: bool) -> Frame {
   Frame { isObj: isObj, arr: Array.new(), mem: Array.new(), key: Bytes.new() }
 }
 
-// The key bytes of a parsed `Json::Str` (parseString's payload shape).
+// The key bytes of a parsed `Json.Str` (parseString's payload shape).
 fn strOf(v: Json) -> Bytes {
   match v {
-    Json::Str(s) => s,
+    Json.Str(s) => s,
     _ => Bytes.new(),
   }
 }
@@ -311,15 +311,15 @@ struct Keyed {
 
 fn parseKeyColon(b: Bytes, pos: i32) -> Result[Keyed, JErr] {
   let start = skipWs(b, pos);
-  if bytesio::peek(b, start) != 0x22 {
-    return Result::Err(JErr { msg: "expected object key string", pos: start });
+  if bytesio.peek(b, start) != 0x22 {
+    return Result.Err(JErr { msg: "expected object key string", pos: start });
   }
   let p = parseString(b, start)?;
   let i = skipWs(b, p.pos);
-  if bytesio::peek(b, i) != 0x3A {
-    return Result::Err(JErr { msg: "expected ':' after object key", pos: i });
+  if bytesio.peek(b, i) != 0x3A {
+    return Result.Err(JErr { msg: "expected ':' after object key", pos: i });
   }
-  Result::Ok(Keyed { key: strOf(p.val), pos: skipWs(b, i + 1) })
+  Result.Ok(Keyed { key: strOf(p.val), pos: skipWs(b, i + 1) })
 }
 
 // Parse one complete document body: one value plus optional whitespace,
@@ -330,7 +330,7 @@ fn parseKeyColon(b: Bytes, pos: i32) -> Result[Keyed, JErr] {
 fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
   let mut stack: Array[Frame] = Array.new();
   let mut i = skipWs(b, pos);
-  let mut v: Json = Json::Null;
+  let mut v: Json = Json.Null;
   // wantValue: the next token must start a value; otherwise v holds a
   // completed value that attaches to the container on top of the stack.
   let mut wantValue = true;
@@ -338,13 +338,13 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
   while running {
     if wantValue {
       i = skipWs(b, i);
-      let c = bytesio::peek(b, i);
+      let c = bytesio.peek(b, i);
       if c == 0x5B {
         stack.push(newFrame(false));
         i = skipWs(b, i + 1);
-        if bytesio::peek(b, i) == 0x5D {
+        if bytesio.peek(b, i) == 0x5D {
           let f = stack.pop();
-          v = Json::Arr(f.arr);
+          v = Json.Arr(f.arr);
           i += 1;
           wantValue = false;
         }
@@ -352,10 +352,10 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
         if c == 0x7B {
           stack.push(newFrame(true));
           i = skipWs(b, i + 1);
-          let c2 = bytesio::peek(b, i);
+          let c2 = bytesio.peek(b, i);
           if c2 == 0x7D {
             let f = stack.pop();
-            v = Json::Obj(f.mem);
+            v = Json.Obj(f.mem);
             i += 1;
             wantValue = false;
           } else {
@@ -371,21 +371,21 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
           i = p.pos;
           wantValue = false;
         } else if c == 0x74 {
-          let p = parseLit(b, i, 't', 'r', 'u', 'e', Json::Bool(true))?;
+          let p = parseLit(b, i, 't', 'r', 'u', 'e', Json.Bool(true))?;
           v = p.val;
           i = p.pos;
           wantValue = false;
         } else if c == 0x66 {
-          let p = parseLit(b, i, 'f', 'a', 'l', 's', 'e', Json::Bool(false))?;
+          let p = parseLit(b, i, 'f', 'a', 'l', 's', 'e', Json.Bool(false))?;
           v = p.val;
           i = p.pos;
           wantValue = false;
         } else if c == 0x6E {
-          let p = parseLit(b, i, 'n', 'u', 'l', 'l', Json::Null)?;
+          let p = parseLit(b, i, 'n', 'u', 'l', 'l', Json.Null)?;
           v = p.val;
           i = p.pos;
           wantValue = false;
-        } else if c == 0x2D || text::isAsciiDigit(c as byte as char) {
+        } else if c == 0x2D || text.isAsciiDigit(c as byte as char) {
           let p = parseNumber(b, i)?;
           v = p.val;
           i = p.pos;
@@ -404,10 +404,10 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
       let mut attaching = true;
       while attaching {
         if stack.len() == 0 {
-          return Result::Ok(Parsed { val: v, pos: i });
+          return Result.Ok(Parsed { val: v, pos: i });
         }
         i = skipWs(b, i);
-        let c = bytesio::peek(b, i);
+        let c = bytesio.peek(b, i);
         let mut f = stack.pop();
         if f.isObj {
           insertMember(f.mem, f.key, v);
@@ -420,7 +420,7 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
             wantValue = true;
           } else {
             if c == 0x7D {
-              v = Json::Obj(f.mem);
+              v = Json.Obj(f.mem);
               i += 1;
             } else {
               if c == -1 {
@@ -438,7 +438,7 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
             wantValue = true;
           } else {
             if c == 0x5D {
-              v = Json::Arr(f.arr);
+              v = Json.Arr(f.arr);
               i += 1;
             } else {
               if c == -1 {
@@ -464,11 +464,11 @@ fn parseLit(
   e: char,
   v: Json,
 ) -> Result[Parsed, JErr] {
-  let ok = bytesio::peek(b, pos) == a as i32 && bytesio::peek(b, pos + 1) == c as i32 &&
-    bytesio::peek(b, pos + 2) == d as i32 &&
-    bytesio::peek(b, pos + 3) == e as i32;
+  let ok = bytesio.peek(b, pos) == a as i32 && bytesio.peek(b, pos + 1) == c as i32 &&
+    bytesio.peek(b, pos + 2) == d as i32 &&
+    bytesio.peek(b, pos + 3) == e as i32;
   if ok {
-    Result::Ok(Parsed { val: v, pos: pos + 4 })
+    Result.Ok(Parsed { val: v, pos: pos + 4 })
   } else {
     fail("invalid literal", pos)
   }
@@ -486,12 +486,12 @@ fn parseLit(
   f: char,
   v: Json,
 ) -> Result[Parsed, JErr] {
-  let ok = bytesio::peek(b, pos) == a as i32 && bytesio::peek(b, pos + 1) == c as i32 &&
-    bytesio::peek(b, pos + 2) == d as i32 &&
-    bytesio::peek(b, pos + 3) == e as i32 &&
-    bytesio::peek(b, pos + 4) == f as i32;
+  let ok = bytesio.peek(b, pos) == a as i32 && bytesio.peek(b, pos + 1) == c as i32 &&
+    bytesio.peek(b, pos + 2) == d as i32 &&
+    bytesio.peek(b, pos + 3) == e as i32 &&
+    bytesio.peek(b, pos + 4) == f as i32;
   if ok {
-    Result::Ok(Parsed { val: v, pos: pos + 5 })
+    Result.Ok(Parsed { val: v, pos: pos + 5 })
   } else {
     fail("invalid literal", pos)
   }
@@ -505,10 +505,10 @@ fn parseLit(
 fn parseString(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
   let mut out = Bytes.new();
   let mut i = pos + 1;
-  let mut c = bytesio::peek(b, i);
+  let mut c = bytesio.peek(b, i);
   while c != 0x22 && c != -1 {
     if c < 0x20 {
-      return Result::Err(JErr { msg: "unescaped control character in string", pos: i });
+      return Result.Err(JErr { msg: "unescaped control character in string", pos: i });
     }
     if c == 0x5C {
       i = parseEscape(b, i, out)?;
@@ -516,12 +516,12 @@ fn parseString(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
       out.push(c);
       i += 1;
     }
-    c = bytesio::peek(b, i);
+    c = bytesio.peek(b, i);
   }
   if c == -1 {
-    return Result::Err(JErr { msg: "unterminated string", pos: i });
+    return Result.Err(JErr { msg: "unterminated string", pos: i });
   }
-  Result::Ok(Parsed { val: Json::Str(out), pos: i + 1 })
+  Result.Ok(Parsed { val: Json.Str(out), pos: i + 1 })
 }
 
 // Decode one escape sequence whose backslash is at `i`, appending its bytes
@@ -529,41 +529,41 @@ fn parseString(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
 // dispatches through a match: one arm per legal escape (`"` `\` `/` and the
 // five short controls), the `\u` arm deferring to its own function.
 fn parseEscape(b: Bytes, i: i32, mut out: Bytes) -> Result[i32, JErr] {
-  match bytesio::peek(b, i + 1) {
+  match bytesio.peek(b, i + 1) {
     0x22 => {
       out.push(0x22);
-      Result::Ok(i + 2)
+      Result.Ok(i + 2)
     },
     0x5C => {
       out.push(0x5C);
-      Result::Ok(i + 2)
+      Result.Ok(i + 2)
     },
     0x2F => {
       out.push(0x2F);
-      Result::Ok(i + 2)
+      Result.Ok(i + 2)
     },
     0x62 => {
       out.push(0x08);
-      Result::Ok(i + 2)
+      Result.Ok(i + 2)
     },
     0x66 => {
       out.push(0x0C);
-      Result::Ok(i + 2)
+      Result.Ok(i + 2)
     },
     0x6E => {
       out.push(0x0A);
-      Result::Ok(i + 2)
+      Result.Ok(i + 2)
     },
     0x72 => {
       out.push(0x0D);
-      Result::Ok(i + 2)
+      Result.Ok(i + 2)
     },
     0x74 => {
       out.push(0x09);
-      Result::Ok(i + 2)
+      Result.Ok(i + 2)
     },
     0x75 => parseUnicodeEscape(b, i, out),
-    _ => Result::Err(JErr { msg: "invalid escape sequence", pos: i }),
+    _ => Result.Err(JErr { msg: "invalid escape sequence", pos: i }),
   }
 }
 
@@ -573,26 +573,26 @@ fn parseEscape(b: Bytes, i: i32, mut out: Bytes) -> Result[i32, JErr] {
 fn parseUnicodeEscape(b: Bytes, i: i32, out: Bytes) -> Result[i32, JErr] {
   let cp = hex4(b, i + 2);
   if cp < 0 {
-    return Result::Err(JErr { msg: "bad \\u escape", pos: i + 2 });
+    return Result.Err(JErr { msg: "bad \\u escape", pos: i + 2 });
   }
   if cp >= 0xD800 && cp <= 0xDBFF {
-    let isPair = bytesio::peek(b, i + 6) == 0x5C && bytesio::peek(b, i + 7) == 0x75;
+    let isPair = bytesio.peek(b, i + 6) == 0x5C && bytesio.peek(b, i + 7) == 0x75;
     if !isPair {
-      return Result::Err(JErr { msg: "high surrogate not followed by low surrogate", pos: i });
+      return Result.Err(JErr { msg: "high surrogate not followed by low surrogate", pos: i });
     }
     let lo = hex4(b, i + 8);
     if lo < 0xDC00 || lo > 0xDFFF {
-      return Result::Err(JErr { msg: "high surrogate not followed by low surrogate", pos: i + 6 });
+      return Result.Err(JErr { msg: "high surrogate not followed by low surrogate", pos: i + 6 });
     }
     let scalar = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
     utf8Encode(out, scalar);
-    return Result::Ok(i + 12);
+    return Result.Ok(i + 12);
   }
   if cp >= 0xDC00 && cp <= 0xDFFF {
-    return Result::Err(JErr { msg: "lone low surrogate escape", pos: i });
+    return Result.Err(JErr { msg: "lone low surrogate escape", pos: i });
   }
   utf8Encode(out, cp);
-  Result::Ok(i + 6)
+  Result.Ok(i + 6)
 }
 
 // Read four hex digits at `i`; -1 if any is not hex.
@@ -600,8 +600,8 @@ fn hex4(b: Bytes, i: i32) -> i32 {
   let mut v = 0;
   let mut k = 0;
   while k < 4 {
-    let c = bytesio::peek(b, i + k);
-    if !text::isAsciiHex(c as byte as char) {
+    let c = bytesio.peek(b, i + k);
+    if !text.isAsciiHex(c as byte as char) {
       return -1;
     }
     v = v * 16 + hexVal(c);
@@ -654,42 +654,42 @@ fn insertMember(mut members: Array[Member], key: Bytes, val: Json) {
 fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
   let start = pos;
   let mut i = pos;
-  let neg = bytesio::peek(b, i) == 0x2D;
+  let neg = bytesio.peek(b, i) == 0x2D;
   if neg {
     i += 1;
   }
-  let c0 = bytesio::peek(b, i);
-  if !text::isAsciiDigit(c0 as byte as char) {
-    return Result::Err(JErr { msg: "expected a digit in number", pos: i });
+  let c0 = bytesio.peek(b, i);
+  if !text.isAsciiDigit(c0 as byte as char) {
+    return Result.Err(JErr { msg: "expected a digit in number", pos: i });
   }
   if c0 == 0x30 {
-    let n1 = bytesio::peek(b, i + 1);
-    if text::isAsciiDigit(n1 as byte as char) {
-      return Result::Err(JErr { msg: "leading zero in number", pos: i + 1 });
+    let n1 = bytesio.peek(b, i + 1);
+    if text.isAsciiDigit(n1 as byte as char) {
+      return Result.Err(JErr { msg: "leading zero in number", pos: i + 1 });
     }
     i += 1;
   } else {
-    while text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
+    while text.isAsciiDigit(bytesio.peek(b, i) as byte as char) {
       i += 1;
     }
   }
   let mut isFloat = false;
-  if bytesio::peek(b, i) == 0x2E {
+  if bytesio.peek(b, i) == 0x2E {
     isFloat = true;
     i += 1;
-    if !text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
-      return Result::Err(JErr { msg: "expected a digit after '.'", pos: i });
+    if !text.isAsciiDigit(bytesio.peek(b, i) as byte as char) {
+      return Result.Err(JErr { msg: "expected a digit after '.'", pos: i });
     }
-    while text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
+    while text.isAsciiDigit(bytesio.peek(b, i) as byte as char) {
       i += 1;
     }
   }
-  let ec = bytesio::peek(b, i);
+  let ec = bytesio.peek(b, i);
   let mut expVal: i64 = 0;
   if ec == 0x65 || ec == 0x45 {
     isFloat = true;
     i += 1;
-    let sc = bytesio::peek(b, i);
+    let sc = bytesio.peek(b, i);
     let mut eneg = false;
     if sc == 0x2B {
       i += 1;
@@ -699,12 +699,12 @@ fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
         i += 1;
       }
     }
-    if !text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
-      return Result::Err(JErr { msg: "expected a digit in exponent", pos: i });
+    if !text.isAsciiDigit(bytesio.peek(b, i) as byte as char) {
+      return Result.Err(JErr { msg: "expected a digit in exponent", pos: i });
     }
     let mut e: i64 = 0;
-    while text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
-      e = e * 10 + (bytesio::peek(b, i) - 0x30) as i64;
+    while text.isAsciiDigit(bytesio.peek(b, i) as byte as char) {
+      e = e * 10 + (bytesio.peek(b, i) - 0x30) as i64;
       if e > 1000000 {
         e = 1000000; // saturate: beyond every exponent this format keeps
       }
@@ -720,23 +720,23 @@ fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
   if !isFloat {
     let intOut = parseIntExact(b, start, i, neg);
     match intOut {
-      Result::Ok(n) => {
+      Result.Ok(n) => {
         if neg && n == 0 {
           // "-0" is float negative zero, so serialization is a fixed
           // point ("-0" -> -0.0 -> "-0"); unsigned zero stays an Int.
-          return Result::Ok(Parsed { val: Json::Float(-0.0), pos: i });
+          return Result.Ok(Parsed { val: Json.Float(-0.0), pos: i });
         }
-        return Result::Ok(Parsed { val: Json::Int(n), pos: i });
+        return Result.Ok(Parsed { val: Json.Int(n), pos: i });
       },
-      Result::Err(_) => {}, // overflow: fall through to the exact float path
+      Result.Err(_) => {}, // overflow: fall through to the exact float path
     }
   }
   let num = numberFloat(b, start, i, neg, expVal);
-  Result::Ok(Parsed { val: Json::Float(num), pos: i })
+  Result.Ok(Parsed { val: Json.Float(num), pos: i })
 }
 
 // Accumulate the integer in [start, end) (with sign) into i64, accumulating
-// negated so i64::MIN fits. Err means "does not fit".
+// negated so i64.MIN fits. Err means "does not fit".
 fn parseIntExact(b: Bytes, start: i32, end: i32, neg: bool) -> Result[i64, unit] {
   let mut n: i64 = 0;
   let mut j = start;
@@ -744,25 +744,25 @@ fn parseIntExact(b: Bytes, start: i32, end: i32, neg: bool) -> Result[i64, unit]
     j += 1;
   }
   while j < end {
-    let d = (bytesio::peek(b, j) - 0x30) as i64;
+    let d = (bytesio.peek(b, j) - 0x30) as i64;
     if n < -922337203685477580i64 {
-      return Result::Err(());
+      return Result.Err(());
     }
     if n == -922337203685477580i64 && d > 8 {
-      return Result::Err(());
+      return Result.Err(());
     }
     n = n * 10 - d;
     j += 1;
   }
   if !neg {
-    // The negated accumulator can only be i64::MIN itself here; -(-2^63)
+    // The negated accumulator can only be i64.MIN itself here; -(-2^63)
     // does not fit a positive i64 (the literal 2^63 is out of range).
     if n < -9223372036854775807i64 {
-      return Result::Err(());
+      return Result.Err(());
     }
     n = -n;
   }
-  Result::Ok(n)
+  Result.Ok(n)
 }
 
 // Every number that is not an exact i64 goes through here.
@@ -776,7 +776,7 @@ fn numberFloat(b: Bytes, start: i32, end: i32, neg: bool, expVal: i64) -> f64 {
   let mut fracCount = 0;
   let mut inFrac = false;
   while j < end {
-    let c = bytesio::peek(b, j);
+    let c = bytesio.peek(b, j);
     if c == 0x2E {
       inFrac = true;
     } else {
@@ -1449,7 +1449,7 @@ fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
 /// object's own array order — which for a PARSED document is key-sorted
 /// order (the insertion law), so `serialize(parse(text))` reparses to an
 /// equal value and serialize∘parse is a fixed point. A hand-built
-/// `Json::Obj` literal rides its array's own order; `obj` below builds
+/// `Json.Obj` literal rides its array's own order; `obj` below builds
 /// the sorted spelling. `serializeText` is the bytes as a `string`.
 pub fn serialize(v: Json) -> Bytes {
   let mut out = Bytes.new();
@@ -1475,9 +1475,9 @@ pub fn serialize(v: Json) -> Bytes {
 ///   // One call from value to display text; the member order is the
 ///   // parsed tree's key-sorted law, `2.0` riding as `2` (the minimal
 ///   // number spelling).
-///   let doc = json::parse("{\"n\":2.0,\"tag\":\"attic\"}".intoBytes());
-///   if let Result::Ok(v) = doc {
-///     println(json::serializeText(v));
+///   let doc = json.parse("{\"n\":2.0,\"tag\":\"attic\"}".intoBytes());
+///   if let Result.Ok(v) = doc {
+///     println(json.serializeText(v));
 ///   }
 ///   0
 /// }
@@ -1485,9 +1485,9 @@ pub fn serialize(v: Json) -> Bytes {
 ///
 /// Prints `{"n":2,"tag":"attic"}` — canonical bytes, as text in one call.
 pub fn serializeText(v: Json) -> string {
-  match string::from_bytes(serialize(v)) {
-    Option::Some(s) => s,
-    Option::None => "",
+  match string.from_bytes(serialize(v)) {
+    Option.Some(s) => s,
+    Option.None => "",
   }
 }
 
@@ -1508,11 +1508,11 @@ struct WFrame {
 fn writeJson(v: Json, out: Bytes) {
   let mut stack: Array[WFrame] = Array.new();
   stack.push(WFrame { v: v, idx: 0 });
-  let mut child: Json = Json::Null;
+  let mut child: Json = Json.Null;
   while stack.len() > 0 {
     let mut f = stack.pop();
     match f.v {
-      Json::Arr(items) => {
+      Json.Arr(items) => {
         if f.idx == 0 {
           pushChar(out, '[');
         }
@@ -1528,7 +1528,7 @@ fn writeJson(v: Json, out: Bytes) {
           writeTask(child, out, stack);
         }
       },
-      Json::Obj(members) => {
+      Json.Obj(members) => {
         if f.idx == 0 {
           pushChar(out, '{');
         }
@@ -1557,10 +1557,10 @@ fn writeJson(v: Json, out: Bytes) {
 // Emit one child: containers go back on the stack, scalars write now.
 fn writeTask(v: Json, out: Bytes, mut stack: Array[WFrame]) {
   match v {
-    Json::Arr(_) => {
+    Json.Arr(_) => {
       stack.push(WFrame { v: v, idx: 0 });
     },
-    Json::Obj(_) => {
+    Json.Obj(_) => {
       stack.push(WFrame { v: v, idx: 0 });
     },
     _ => {
@@ -1571,13 +1571,13 @@ fn writeTask(v: Json, out: Bytes, mut stack: Array[WFrame]) {
 
 fn writeScalar(v: Json, out: Bytes) {
   match v {
-    Json::Null => {
+    Json.Null => {
       pushChar(out, 'n');
       pushChar(out, 'u');
       pushChar(out, 'l');
       pushChar(out, 'l');
     },
-    Json::Bool(x) => {
+    Json.Bool(x) => {
       if x {
         pushChar(out, 't');
         pushChar(out, 'r');
@@ -1591,13 +1591,13 @@ fn writeScalar(v: Json, out: Bytes) {
         pushChar(out, 'e');
       }
     },
-    Json::Int(n) => {
+    Json.Int(n) => {
       writeInt(n, out);
     },
-    Json::Float(x) => {
+    Json.Float(x) => {
       writeFloat(x, out);
     },
-    Json::Str(s) => {
+    Json.Str(s) => {
       writeString(s, out);
     },
     _ => {},
@@ -1613,7 +1613,7 @@ fn writeInt(n: i64, out: Bytes) {
   if neg {
     pushChar(out, '-');
   }
-  // Magnitude via negated arithmetic, safe for i64::MIN.
+  // Magnitude via negated arithmetic, safe for i64.MIN.
   let mut m = if neg {
     n
   } else {
@@ -1873,7 +1873,7 @@ struct EqTask {
 ///   // numerically: the two spellings of three are one value — what the
 ///   // round-trip law needs when an integral float serializes without a
 ///   // decimal point.
-///   println(json::equal(json::Json::Int(3), json::Json::Float(3.0)));
+///   println(json.equal(json.Json.Int(3), json.Json.Float(3.0)));
 ///   0
 /// }
 /// ```
@@ -1886,17 +1886,17 @@ pub fn equal(a: Json, b: Json) -> bool {
   while ok && work.len() > 0 {
     let p = work.pop();
     match p.x {
-      Json::Null => {
+      Json.Null => {
         match p.y {
-          Json::Null => {},
+          Json.Null => {},
           _ => {
             ok = false;
           },
         }
       },
-      Json::Bool(x) => {
+      Json.Bool(x) => {
         match p.y {
-          Json::Bool(y) => {
+          Json.Bool(y) => {
             if x != y {
               ok = false;
             }
@@ -1906,14 +1906,14 @@ pub fn equal(a: Json, b: Json) -> bool {
           },
         }
       },
-      Json::Int(n) => {
+      Json.Int(n) => {
         match p.y {
-          Json::Int(m) => {
+          Json.Int(m) => {
             if n != m {
               ok = false;
             }
           },
-          Json::Float(x) => {
+          Json.Float(x) => {
             if !(x == n as f64) {
               ok = false;
             }
@@ -1923,14 +1923,14 @@ pub fn equal(a: Json, b: Json) -> bool {
           },
         }
       },
-      Json::Float(x) => {
+      Json.Float(x) => {
         match p.y {
-          Json::Float(y) => {
+          Json.Float(y) => {
             if !(x == y) {
               ok = false;
             }
           },
-          Json::Int(n) => {
+          Json.Int(n) => {
             if !(x == n as f64) {
               ok = false;
             }
@@ -1940,9 +1940,9 @@ pub fn equal(a: Json, b: Json) -> bool {
           },
         }
       },
-      Json::Str(sa) => {
+      Json.Str(sa) => {
         match p.y {
-          Json::Str(sb) => {
+          Json.Str(sb) => {
             if sa != sb {
               ok = false;
             }
@@ -1952,9 +1952,9 @@ pub fn equal(a: Json, b: Json) -> bool {
           },
         }
       },
-      Json::Arr(items) => {
+      Json.Arr(items) => {
         match p.y {
-          Json::Arr(other) => {
+          Json.Arr(other) => {
             if items.len() != other.len() {
               ok = false;
             } else {
@@ -1970,9 +1970,9 @@ pub fn equal(a: Json, b: Json) -> bool {
           },
         }
       },
-      Json::Obj(members) => {
+      Json.Obj(members) => {
         match p.y {
-          Json::Obj(other) => {
+          Json.Obj(other) => {
             if members.len() != other.len() {
               ok = false;
             } else {
@@ -2018,14 +2018,14 @@ pub fn depth(v: Json) -> i32 {
       best = t.d;
     }
     match t.v {
-      Json::Arr(items) => {
+      Json.Arr(items) => {
         let mut i = 0;
         while i < items.len() {
           work.push(DepthTask { v: items[i], d: t.d + 1 });
           i += 1;
         }
       },
-      Json::Obj(members) => {
+      Json.Obj(members) => {
         let mut i = 0;
         while i < members.len() {
           work.push(DepthTask { v: members[i].val, d: t.d + 1 });
@@ -2047,53 +2047,53 @@ pub fn depth(v: Json) -> i32 {
 // (O(log n) compares); parsing collapsed duplicate keys to one member
 // (last value, first position), so the slot it lands on is the only one.
 
-/// Element count of `Json::Arr`, 0 for every other shape.
+/// Element count of `Json.Arr`, 0 for every other shape.
 pub fn arrLen(v: Json) -> i32 {
   match v {
-    Json::Arr(items) => items.len(),
+    Json.Arr(items) => items.len(),
     _ => 0,
   }
 }
 
-/// Member count of `Json::Obj`, 0 for every other shape.
+/// Member count of `Json.Obj`, 0 for every other shape.
 pub fn memberCount(v: Json) -> i32 {
   match v {
-    Json::Obj(members) => members.len(),
+    Json.Obj(members) => members.len(),
     _ => 0,
   }
 }
 
-/// The element of `Json::Arr` at `i`, None when v is not an array or i is
+/// The element of `Json.Arr` at `i`, None when v is not an array or i is
 /// out of range.
 pub fn at(v: Json, i: i32) -> Option[Json] {
   match v {
-    Json::Arr(items) => {
+    Json.Arr(items) => {
       if i >= 0 && i < items.len() {
-        Option::Some(items[i])
+        Option.Some(items[i])
       } else {
-        Option::None
+        Option.None
       }
     },
-    _ => Option::None,
+    _ => Option.None,
   }
 }
 
-/// The member of `Json::Obj` at position `i` (key order), None when v is
+/// The member of `Json.Obj` at position `i` (key order), None when v is
 /// not an object or i is out of range.
 pub fn memberAt(v: Json, i: i32) -> Option[Member] {
   match v {
-    Json::Obj(members) => {
+    Json.Obj(members) => {
       if i >= 0 && i < members.len() {
-        Option::Some(members[i])
+        Option.Some(members[i])
       } else {
-        Option::None
+        Option.None
       }
     },
-    _ => Option::None,
+    _ => Option.None,
   }
 }
 
-/// The value stored under `key` in `Json::Obj`, None when v is not an
+/// The value stored under `key` in `Json.Obj`, None when v is not an
 /// object or the key is absent. Duplicate keys cannot be observed: parsing
 /// collapsed them to one member. The lookup is a binary search over the
 /// member array's key order — guaranteed for a parsed tree and for
@@ -2101,14 +2101,14 @@ pub fn memberAt(v: Json, i: i32) -> Option[Member] {
 /// key order is outside the guarantee (the module header has the split).
 pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
   match v {
-    Json::Obj(members) => {
+    Json.Obj(members) => {
       let idx = keySlot(members, key);
       if idx < members.len() && members[idx].key == key {
-        return Option::Some(members[idx].val);
+        return Option.Some(members[idx].val);
       }
-      Option::None
+      Option.None
     },
-    _ => Option::None,
+    _ => Option.None,
   }
 }
 
@@ -2127,18 +2127,18 @@ pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
 /// import "std/json";
 ///
 /// fn main() -> Result[i32, string] {
-///   let doc: json::Json = json::parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
+///   let doc: json.Json = json.parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
 ///     .mapErr(fn(e) => e.msg)?;
-///   if let Option::Some(v) = json::get(doc, "zone") {
-///     if let Option::Some(s) = json::asText(v) {
+///   if let Option.Some(v) = json.get(doc, "zone") {
+///     if let Option.Some(s) = json.asText(v) {
 ///       println(s);
 ///     }
 ///   }
-///   match json::get(doc, "absent") {
-///     Option::Some(_) => println("some"),
-///     Option::None => println("none"),
+///   match json.get(doc, "absent") {
+///     Option.Some(_) => println("some"),
+///     Option.None => println("none"),
 ///   }
-///   Result::Ok(0)
+///   Result.Ok(0)
 /// }
 /// ```
 ///
@@ -2150,13 +2150,13 @@ pub fn get(v: Json, key: string) -> Option[Json] {
 /// The value under `key`, or `fallback` when the read misses — `get`'s
 /// ...Or twin, the builtin Map's `getOr` law carried over the tree. THE
 /// WHY: the walks kept spelling the same shape per lookup — take the
-/// value or stand in a `Json::Null` whose every shape question answers
+/// value or stand in a `Json.Null` whose every shape question answers
 /// None, so the rest of the walk stays total without a match per site
 /// (the doc walks and their pins carried that helper by hand). Present
 /// exactly when `get` answers Some (same lookup, same duplicate-keys
 /// law); the fallback is an ordinary argument — always evaluated, on a
 /// hit discarded — rho has no lazy arguments, and the doc says so.
-/// `getOr(doc, "absent", json::Json::Null)` is the spelling that makes a
+/// `getOr(doc, "absent", json.Json.Null)` is the spelling that makes a
 /// path read a value, never a None dance.
 ///
 /// # Example
@@ -2165,14 +2165,14 @@ pub fn get(v: Json, key: string) -> Option[Json] {
 /// import "std/json";
 ///
 /// fn main() -> Result[i32, string] {
-///   let doc: json::Json = json::parse("{\"n\":3}".intoBytes())
+///   let doc: json.Json = json.parse("{\"n\":3}".intoBytes())
 ///     .mapErr(fn(e) => e.msg)?;
 ///   // The fallback read: present and absent keys answer values either
 ///   // way, and Null's shape questions answer None — no trap, no match.
-///   println("${json::asInt(json::getOr(doc, "n", json::Json::Null)).unwrapOr(0 - 1)}");
-///   println("${json::asInt(json::getOr(doc, "absent", json::Json::Null)).unwrapOr(0 - 1)}");
-///   println(json::asText(json::getOr(doc, "absent", json::Json::Str("dflt".intoBytes()))).unwrapOr("?"));
-///   Result::Ok(0)
+///   println("${json.asInt(json.getOr(doc, "n", json.Json.Null)).unwrapOr(0 - 1)}");
+///   println("${json.asInt(json.getOr(doc, "absent", json.Json.Null)).unwrapOr(0 - 1)}");
+///   println(json.asText(json.getOr(doc, "absent", json.Json.Str("dflt".intoBytes()))).unwrapOr("?"));
+///   Result.Ok(0)
 /// }
 /// ```
 ///
@@ -2180,12 +2180,12 @@ pub fn get(v: Json, key: string) -> Option[Json] {
 /// (a miss whose fallback is a usable Str).
 pub fn getOr(v: Json, key: string, fallback: Json) -> Json {
   match findMember(v, key.intoBytes()) {
-    Option::Some(x) => x,
-    Option::None => fallback,
+    Option.Some(x) => x,
+    Option.None => fallback,
   }
 }
 
-/// The element of `Json::Arr` at `i`, or `fallback` when the read misses
+/// The element of `Json.Arr` at `i`, or `fallback` when the read misses
 /// — `at`'s ...Or twin, the same law `getOr` states over objects: one
 /// call per positional read, a miss answering the caller's value (the
 /// Null stand-in keeps the walk's shape questions total). Present exactly
@@ -2198,14 +2198,14 @@ pub fn getOr(v: Json, key: string, fallback: Json) -> Json {
 /// import "std/json";
 ///
 /// fn main() -> Result[i32, string] {
-///   let doc: json::Json = json::parse("[21.5,22]".intoBytes())
+///   let doc: json.Json = json.parse("[21.5,22]".intoBytes())
 ///     .mapErr(fn(e) => e.msg)?;
 ///   // The positional read: inside and outside the array answer values
 ///   // either way.
-///   println("${json::asInt(json::atOr(doc, 1, json::Json::Null)).unwrapOr(0 - 1)}");
-///   println("${json::asInt(json::atOr(doc, 9, json::Json::Null)).unwrapOr(0 - 1)}");
-///   println("${json::asInt(json::atOr(doc, 0, json::Json::Null)).isNone()}");
-///   Result::Ok(0)
+///   println("${json.asInt(json.atOr(doc, 1, json.Json.Null)).unwrapOr(0 - 1)}");
+///   println("${json.asInt(json.atOr(doc, 9, json.Json.Null)).unwrapOr(0 - 1)}");
+///   println("${json.asInt(json.atOr(doc, 0, json.Json.Null)).isNone()}");
+///   Result.Ok(0)
 /// }
 /// ```
 ///
@@ -2213,29 +2213,29 @@ pub fn getOr(v: Json, key: string, fallback: Json) -> Json {
 /// then `true` (21.5 is a Float, so asInt answers None).
 pub fn atOr(v: Json, i: i32, fallback: Json) -> Json {
   match at(v, i) {
-    Option::Some(x) => x,
-    Option::None => fallback,
+    Option.Some(x) => x,
+    Option.None => fallback,
   }
 }
 
 /// One object member built from a string key — the builder twin of `get`.
 /// THE WHY: a `Member` literal made every construction site spell
-/// `key.intoBytes()` for the same compiler-held literal;
-/// `member("time", Json::Int(t))` carries the conversion once. The value
+/// `intoBytes` on the key for the same compiler-held literal;
+/// `member("time", Json.Int(t))` carries the conversion once. The value
 /// stays the caller's `Json` — a text value is still spelled
-/// `Json::Str(s.intoBytes())`, because the variant holds raw bytes by
+/// `Json.Str(s.intoBytes())`, because the variant holds raw bytes by
 /// the serialization law.
 pub fn member(key: string, val: Json) -> Member {
   Member { key: key.intoBytes(), val }
 }
 
-/// The `Json::Obj` spelling that carries the member-order law: the
+/// The `Json.Obj` spelling that carries the member-order law: the
 /// members sorted by key bytes into a NEW array (the input is never
 /// touched), duplicates keeping their array order — `obj` never merges,
 /// the last-value-wins law is the parser's own. An object built through
 /// `obj` holds every law the parsed tree holds: the ordered getters
 /// (`findMember`'s binary search, `memberAt`), the positional `equal`,
-/// and the canonical serialization. The bare `Json::Obj(members)`
+/// and the canonical serialization. The bare `Json.Obj(members)`
 /// literal stays legal and rides the array's own order (the module
 /// header has the split); building in key order by hand is the
 /// literal's contract, `obj` is the spelling that does not need one.
@@ -2249,14 +2249,14 @@ pub fn member(key: string, val: Json) -> Member {
 ///   // The members go in z, a, m; the object comes out key-sorted, so
 ///   // the serialization is the parsed tree's canonical form and the
 ///   // lookup finds what the array order would hide.
-///   let v = json::obj([
-///     json::member("zeta", json::Json::Int(1)),
-///     json::member("alpha", json::Json::Int(2)),
-///     json::member("mid", json::Json::Int(3)),
+///   let v = json.obj([
+///     json.member("zeta", json.Json.Int(1)),
+///     json.member("alpha", json.Json.Int(2)),
+///     json.member("mid", json.Json.Int(3)),
 ///   ]);
-///   println(json::serializeText(v));
-///   if let Option::Some(x) = json::get(v, "alpha") {
-///     println(json::asInt(x).unwrapOr(0 - 1));
+///   println(json.serializeText(v));
+///   if let Option.Some(x) = json.get(v, "alpha") {
+///     println(json.asInt(x).unwrapOr(0 - 1));
 ///   }
 ///   0
 /// }
@@ -2265,7 +2265,7 @@ pub fn member(key: string, val: Json) -> Member {
 /// Prints `{"alpha":2,"mid":3,"zeta":1}`, then `2` — built out of order,
 /// carried sorted.
 pub fn obj(members: Array[Member]) -> Json {
-  Json::Obj(sortMembers(members))
+  Json.Obj(sortMembers(members))
 }
 
 // The stable insertion sort for obj: a NEW array, equal keys keeping their
@@ -2300,20 +2300,20 @@ fn sortMembers(members: Array[Member]) -> Array[Member] {
 /// so the driver tests ask this instead of printing the value.)
 pub fn isNull(v: Json) -> bool {
   match v {
-    Json::Null => true,
+    Json.Null => true,
     _ => false,
   }
 }
 
-/// The payload of `Json::Bool`, None for every other variant.
+/// The payload of `Json.Bool`, None for every other variant.
 pub fn asBool(v: Json) -> Option[bool] {
   match v {
-    Json::Bool(x) => Option::Some(x),
-    _ => Option::None,
+    Json.Bool(x) => Option.Some(x),
+    _ => Option.None,
   }
 }
 
-/// The payload of `Json::Int`, None for every other variant.
+/// The payload of `Json.Int`, None for every other variant.
 ///
 /// # Example
 ///
@@ -2321,48 +2321,48 @@ pub fn asBool(v: Json) -> Option[bool] {
 /// import "std/json";
 ///
 /// fn main() -> Result[i32, string] {
-///   let doc: json::Json = json::parse("[22, 21.5]".intoBytes())
+///   let doc: json.Json = json.parse("[22, 21.5]".intoBytes())
 ///     .mapErr(fn(e) => e.msg)?;
 ///   let mut exact = false;
 ///   let mut nearest = false;
-///   if let Option::Some(v) = json::at(doc, 0) {
-///     exact = json::asInt(v).isSome();
+///   if let Option.Some(v) = json.at(doc, 0) {
+///     exact = json.asInt(v).isSome();
 ///   }
-///   if let Option::Some(v) = json::at(doc, 1) {
-///     nearest = json::asInt(v).isSome();
+///   if let Option.Some(v) = json.at(doc, 1) {
+///     nearest = json.asInt(v).isSome();
 ///   }
 ///   // 22 carries no '.' or 'e' and fits an i64: an exact Int, asInt
 ///   // answers Some. 21.5 is the nearest f64; asInt answers None.
 ///   println("exact: ${exact}, nearest: ${nearest}");
-///   Result::Ok(0)
+///   Result.Ok(0)
 /// }
 /// ```
 ///
 /// Prints `exact: true, nearest: false`.
 pub fn asInt(v: Json) -> Option[i64] {
   match v {
-    Json::Int(n) => Option::Some(n),
-    _ => Option::None,
+    Json.Int(n) => Option.Some(n),
+    _ => Option.None,
   }
 }
 
-/// The payload of `Json::Float`, None for every other variant.
+/// The payload of `Json.Float`, None for every other variant.
 pub fn asFloat(v: Json) -> Option[f64] {
   match v {
-    Json::Float(x) => Option::Some(x),
-    _ => Option::None,
+    Json.Float(x) => Option.Some(x),
+    _ => Option.None,
   }
 }
 
-/// The bytes of `Json::Str`, None for every other variant.
+/// The bytes of `Json.Str`, None for every other variant.
 pub fn asStr(v: Json) -> Option[Bytes] {
   match v {
-    Json::Str(s) => Option::Some(s),
-    _ => Option::None,
+    Json.Str(s) => Option.Some(s),
+    _ => Option.None,
   }
 }
 
-/// The TEXT of `Json::Str` as a rho string — asStr and the builtin UTF-8
+/// The TEXT of `Json.Str` as a rho string — asStr and the builtin UTF-8
 /// decode of bytes to string answered in one call. THE WHY: the tree
 /// stores strings as raw bytes (the serialization law), so carrying a
 /// value back into string-shaped code cost two Option unwraps at every
@@ -2377,28 +2377,28 @@ pub fn asStr(v: Json) -> Option[Bytes] {
 /// import "std/json";
 ///
 /// fn main() -> Result[i32, string] {
-///   let doc: json::Json = json::parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
+///   let doc: json.Json = json.parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
 ///     .mapErr(fn(e) => e.msg)?;
 ///   // The string member reads back in one call. An Int member and a
 ///   // missing key both answer None through the same andThen chain
 ///   // (not a Str / absent) — the one None law, two ways.
-///   if let Option::Some(v) = json::get(doc, "zone") {
-///     println(json::asText(v).unwrapOr("?"));
+///   if let Option.Some(v) = json.get(doc, "zone") {
+///     println(json.asText(v).unwrapOr("?"));
 ///   }
-///   let n = json::get(doc, "n").andThen(json::asText);
-///   let absent = json::get(doc, "nope").andThen(json::asText);
+///   let n = json.get(doc, "n").andThen(json.asText);
+///   let absent = json.get(doc, "nope").andThen(json.asText);
 ///   println("${n.isNone()} ${absent.isNone()}");
-///   Result::Ok(0)
+///   Result.Ok(0)
 /// }
 /// ```
 ///
 /// Prints `attic`, then `true true` — the one None law, two ways.
 pub fn asText(v: Json) -> Option[string] {
   match asStr(v) {
-    Option::Some(b) => match string::from_bytes(b) {
-      Option::Some(s) => Option::Some(s),
-      Option::None => Option::None,
+    Option.Some(b) => match string.from_bytes(b) {
+      Option.Some(s) => Option.Some(s),
+      Option.None => Option.None,
     },
-    Option::None => Option::None,
+    Option.None => Option.None,
   }
 }

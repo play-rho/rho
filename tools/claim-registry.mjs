@@ -198,17 +198,17 @@ const ITER_OUT = [
   "win-filter=4 2|2 8",
   "win-eager=3 1|1 4|4 1|1 5|5 2|2 8",
   "win-reuse=true 6", // stateless per run: the same view value answers twice
-  "lazychain=4 2 8 9 7", // arrays::concat's law at the exit
+  "lazychain=4 2 8 9 7", // arrays.concat's law at the exit
   "lazychain-eager=4 2 8 9 7",
   "lazychain-take=4 2 9 7", // the tail rides whole past the take bound
   "lazychain-empty=9 7",
   "lazyzip=4:a 2:b 8:c", // the k-th SURVIVOR takes ys[k], not the raw slot
-  "lazyzip-eager=4:a 2:b 8:c", // arrays::zip twin over materialized arrays
+  "lazyzip-eager=4:a 2:b 8:c", // arrays.zip twin over materialized arrays
   "lazyzip-short=4:x", // the shorter side ends the walk
   "lazyzip-empty=0",
   "lazyzip-take=4:a 2:b",
   "lazyflat=1 2 3 4", // the empty piece contributes nothing
-  "lazyflat-eager=1 2 3 4", // arrays::flatten twin
+  "lazyflat-eager=1 2 3 4", // arrays.flatten twin
   "lazyflat-take=1 2 3", // take bounds the PIECES, not the inner elements
   "lazyflat-empty=0",
   "lazyflat-filter=1 2", // a filter on the pieces selects whole rows
@@ -719,15 +719,15 @@ const scanSrc = (n) =>
 // leak-free; 3 + 14 + 159 pins that the parsed document is really read.
 export const stdImportSrc = `import "std/json";
 
-fn sumArr(v: json::Json) -> i32 {
+fn sumArr(v: json.Json) -> i32 {
   let mut total = 0;
   let mut i = 0;
-  while i < json::arrLen(v) {
-    let item = match json::at(v, i) {
+  while i < json.arrLen(v) {
+    let item = match json.at(v, i) {
       Some(x) => x,
-      None => json::Json::Null,
+      None => json.Json.Null,
     };
-    let n = match json::asInt(item) {
+    let n = match json.asInt(item) {
       Some(n) => n,
       None => 0i64,
     };
@@ -738,7 +738,7 @@ fn sumArr(v: json::Json) -> i32 {
 }
 
 fn main() -> i32 {
-  let parsed = json::parse("[3, 14, 159]".intoBytes());
+  let parsed = json.parse("[3, 14, 159]".intoBytes());
   match parsed {
     Ok(v) => {
       return sumArr(v);
@@ -766,11 +766,11 @@ export const P = [
   ["print/interp-all", 'fn main() -> i32 {\n  let i: i64 = 7;\n  let f: f64 = 2.5;\n  print("i" + "${i}" + " f" + "${f}" + " c" + "${\'q\'}" + " b" + "${true}");\n  return 0;\n}\n', "i7 f2.5 cq btrue", 0],
   ["interp/braces", 'fn main() -> i32 {\n  let s = "x=${ {5} }";\n  if s == "x=5" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   ["interp/struct-literal", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let s = "v=${ P { x: 9 }.x }";\n  if s == "v=9" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
-  // Format specs in interpolation: each knob against std/fmt::Spec's law —
+  // Format specs in interpolation: each knob against std/fmt.Spec's law —
   // exact fixed rounding with the snap, radix forms, zero-fill after the
   // sign, the plus law (+ on any value that prints no '-'), the string's
   // char-safe truncation and right padding, the left-to-right combined
-  // order, a `::` path inside an interpolation staying an expression, and a
+  // order, a qualified path inside an interpolation staying an expression, and a
   // text colon that is not a spec. Every result string flows through the
   // concat machinery, so the whole print path must end leak-free.
   ["interp/format-specs", 'fn main() -> i32 {\n  let v = 3.14159;\n  let s = "${v:.2}";\n  if s != "3.14" {\n    return 1;\n  }\n  let neg = -0.001;\n  if "${neg:.2}" != "0.00" {\n    return 2;\n  }\n  let x = 255;\n  if "${x:x} ${x:X} ${x:o} ${x:b}" != "ff FF 377 11111111" {\n    return 3;\n  }\n  if "${42:08}" != "00000042" {\n    return 4;\n  }\n  if "${-42:08}" != "-0000042" {\n    return 5;\n  }\n  let name = "hi";\n  if "${name:10}" != "hi        " {\n    return 6;\n  }\n  if "${name:.1}" != "h" {\n    return 7;\n  }\n  if "${v:+8.2}" != "   +3.14" {\n    return 8;\n  }\n  let wide: i64 = -255;\n  if "${wide:x}" != "-ff" {\n    return 9;\n  }\n  if "a:b ${x:d}" != "a:b 255" {\n    return 10;\n  }\n  println("specs ok ${x:X}");\n  return 0;\n}\n', "specs ok FF\n", 0],
@@ -894,17 +894,17 @@ export const P = [
   ["match/i32-lit", 'fn main() -> i32 {\n  let x = 2;\n  match x {\n    1 => {\n      return 10;\n    }\n    2 => {\n      return 20;\n    }\n    _ => {\n      return 30;\n    }\n  }\n}\n', "", 20],
   ["match/string-lit", 'fn main() -> i32 {\n  let s = "hi";\n  match s {\n    "hi" => {\n      return 1;\n    }\n    _ => {\n      return 2;\n    }\n  }\n}\n', "", 1],
   ["match/bool-both", 'fn main() -> i32 {\n  let b = false;\n  match b {\n    true => {\n      return 1;\n    }\n    false => {\n      return 2;\n    }\n  }\n}\n', "", 2],
-  ["match/nested", 'enum Inner {\n  A(i32),\n  B\n}\nenum Outer {\n  W(Inner),\n  Z\n}\nfn main() -> i32 {\n  let o = Outer::W(Inner::A(5));\n  match o {\n    Outer::W(Inner::A(n)) => {\n      return n;\n    }\n    Outer::W(Inner::B) => {\n      return 0;\n    }\n    Outer::Z => {\n      return 0;\n    }\n    _ => {\n      return 0;\n    }\n  }\n}\n', "", 5],
-  ["match/multi-payload", 'enum E {\n  Two(i32, i32),\n  One(i32)\n}\nfn main() -> i32 {\n  match E::Two(20, 22) {\n    E::Two(a, b) => {\n      return a + b;\n    }\n    E::One(v) => {\n      return v;\n    }\n  }\n}\n', "", 42],
-  ["match/multi-payload-heap-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let e = E::Pair("abc", 4);\n  match e {\n    E::Pair(s, n) => {\n      return s.len() + n;\n    }\n    E::None2 => {\n      return 0;\n    }\n  }\n}\n', "", 7],
+  ["match/nested", 'enum Inner {\n  A(i32),\n  B\n}\nenum Outer {\n  W(Inner),\n  Z\n}\nfn main() -> i32 {\n  let o = Outer.W(Inner.A(5));\n  match o {\n    Outer.W(Inner.A(n)) => {\n      return n;\n    }\n    Outer.W(Inner.B) => {\n      return 0;\n    }\n    Outer.Z => {\n      return 0;\n    }\n    _ => {\n      return 0;\n    }\n  }\n}\n', "", 5],
+  ["match/multi-payload", 'enum E {\n  Two(i32, i32),\n  One(i32)\n}\nfn main() -> i32 {\n  match E.Two(20, 22) {\n    E.Two(a, b) => {\n      return a + b;\n    }\n    E.One(v) => {\n      return v;\n    }\n  }\n}\n', "", 42],
+  ["match/multi-payload-heap-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let e = E.Pair("abc", 4);\n  match e {\n    E.Pair(s, n) => {\n      return s.len() + n;\n    }\n    E.None2 => {\n      return 0;\n    }\n  }\n}\n', "", 7],
   // A closure created INSIDE a match arm, capturing the arm's heap payload
   // (the string) and its value payload: the arm's locals flow into the
   // closure env and both die at the arm's exit, so the match join's state
   // merge (distinct from an if/else join) must keep the RC balanced. 50
   // rounds over a 4-element enum array; per round 5 + 2*100+3 + 7 +
   // 3*100+40 = 555.
-  ["match/arm-closure-captures-payload", 'enum E {\n  One(i32),\n  Two(string, i32),\n}\nfn main() -> i32 {\n  let es: Array[E] = Array.new();\n  es.push(E::One(5));\n  es.push(E::Two("ab", 3));\n  es.push(E::One(7));\n  es.push(E::Two("cde", 40));\n  let mut total = 0;\n  let mut round = 0;\n  while round < 50 {\n    let mut i = 0;\n    while i < es.len() {\n      total += match es.get(i) {\n        E::One(n) => n,\n        E::Two(s, n) => {\n          let f = fn() -> i32 { s.len() * 100 + n };\n          f()\n        },\n      };\n      i += 1;\n    }\n    round += 1;\n  }\n  return total;\n}\n', "", 27750],
-  ["match/nested-literal", 'enum I {\n  V(i32)\n}\nenum O {\n  W(I)\n}\nfn main() -> i32 {\n  let o = O::W(I::V(9));\n  match o {\n    O::W(I::V(9)) => {\n      return 1;\n    }\n    O::W(_) => {\n      return 2;\n    }\n  }\n}\n', "", 1],
+  ["match/arm-closure-captures-payload", 'enum E {\n  One(i32),\n  Two(string, i32),\n}\nfn main() -> i32 {\n  let es: Array[E] = Array.new();\n  es.push(E.One(5));\n  es.push(E.Two("ab", 3));\n  es.push(E.One(7));\n  es.push(E.Two("cde", 40));\n  let mut total = 0;\n  let mut round = 0;\n  while round < 50 {\n    let mut i = 0;\n    while i < es.len() {\n      total += match es.get(i) {\n        E.One(n) => n,\n        E.Two(s, n) => {\n          let f = fn() -> i32 { s.len() * 100 + n };\n          f()\n        },\n      };\n      i += 1;\n    }\n    round += 1;\n  }\n  return total;\n}\n', "", 27750],
+  ["match/nested-literal", 'enum I {\n  V(i32)\n}\nenum O {\n  W(I)\n}\nfn main() -> i32 {\n  let o = O.W(I.V(9));\n  match o {\n    O.W(I.V(9)) => {\n      return 1;\n    }\n    O.W(_) => {\n      return 2;\n    }\n  }\n}\n', "", 1],
   ["match/deep-2000-arms", deepMatchSrc, "", 2],
   // A statement match whose arm blocks end in `return` has no tail, so the
   // lowerer writes a default into the match's i64 carrier. That default must
@@ -932,7 +932,7 @@ export const P = [
   ["arm-return/guarded", 'fn gate(n: i32) -> i32 {\n  return match n {\n    9 if n > 5 => return 99,\n    _ => 1,\n  };\n}\nfn main() -> i32 {\n  return gate(9) + gate(2);\n}\n', "", 100],
   ["arm-return/block-spelling-too", 'fn f(n: i32) -> i32 {\n  let v = match n {\n    0 => { return 9; }\n    _ => 10,\n  };\n  return v;\n}\nfn main() -> i32 {\n  return f(1);\n}\n', "", 10],
   ["arm-return/disagreement-still-reject", 'fn f(n: i32) -> i32 {\n  let v = match n {\n    0 => 1,\n    _ => "two",\n  };\n  return v;\n}\n', "COMPILE-REJECT", 0],
-  ["arm-return/non-exhaustive-still-reject", 'enum E { A, B }\nfn f(e: E) -> i32 {\n  let v = match e {\n    E::A => return 1,\n  };\n  return v;\n}\n', "COMPILE-REJECT", 0],
+  ["arm-return/non-exhaustive-still-reject", 'enum E { A, B }\nfn f(e: E) -> i32 {\n  let v = match e {\n    E.A => return 1,\n  };\n  return v;\n}\n', "COMPILE-REJECT", 0],
 
   // Top-level constants: inlined at every use site like the literal they
   // replace; every scalar literal kind; module constants via import;
@@ -943,10 +943,10 @@ export const P = [
   ["const/fn-name-collision-reject", 'const X: i32 = 1;\nfn X() -> i32 { 0 }\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],
   ["const/not-callable-reject", 'const SCALE: i32 = 3;\nfn main() -> i32 { SCALE() }\n', "COMPILE-REJECT", 0],
   ["const/annotation-mismatch-reject", 'const X: i32 = 1.5;\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],
-  ["const/module-import", 'MODCONST import "lib";\n\nfn main() -> i32 {\n  lib::scale(lib::SCALE)\n}\n', "", 9],
+  ["const/module-import", 'MODCONST import "lib";\n\nfn main() -> i32 {\n  lib.scale(lib.SCALE)\n}\n', "", 9],
 
   // Enum-payload arms with early returns exercise the same carrier default.
-  ["match/enum-early-return-i64", 'enum Opt {\n  Some(i64),\n  None\n}\nfn unwrap(o: Opt) -> i64 {\n  match o {\n    Opt::Some(v) => {\n      return v;\n    }\n    Opt::None => {\n      return -1;\n    }\n  }\n}\nfn main() -> i64 {\n  return unwrap(Opt::Some(41)) + 1;\n}\n', "", 42n],
+  ["match/enum-early-return-i64", 'enum Opt {\n  Some(i64),\n  None\n}\nfn unwrap(o: Opt) -> i64 {\n  match o {\n    Opt.Some(v) => {\n      return v;\n    }\n    Opt.None => {\n      return -1;\n    }\n  }\n}\nfn main() -> i64 {\n  return unwrap(Opt.Some(41)) + 1;\n}\n', "", 42n],
 
   // String character access: iteration, char-indexed lookup, char vs byte
   // counts, the snapshot law, and Bytes keys hashing/comparing by content.
@@ -1060,7 +1060,7 @@ fn main() -> i32 {
   g.push(104);
   g.push(105);
   g.push(33);
-  let a = match string::from_bytes(g) {
+  let a = match string.from_bytes(g) {
     Some(s) => probe(s),
     None => -2,
   };
@@ -1070,7 +1070,7 @@ fn main() -> i32 {
   let mut e = Bytes.new();
   e.push(0xc3);
   e.push(0xa9);
-  let b = match string::from_bytes(e) {
+  let b = match string.from_bytes(e) {
     Some(s) => probe(s),
     None => -2,
   };
@@ -1080,7 +1080,7 @@ fn main() -> i32 {
   let mut bad = Bytes.new();
   bad.push(0xc0);
   bad.push(0x80);
-  let c = probe(string::from_bytes_lossy(bad));
+  let c = probe(string.from_bytes_lossy(bad));
   if c != 2 {
     return 3;
   }
@@ -1135,9 +1135,9 @@ fn main() -> i32 {
   // one U+FFFD per MAXIMAL ill-formed subsequence (C0 80 -> two, ED A0 80 ->
   // three, truncated F0 9F 98 at end -> one); intoBytes moves the bytes and
   // the strict form round-trips them.
-  ["str/from-bytes-strict", 'fn main() -> i32 {\n  let mut g = Bytes.new();\n  g.push(104);\n  g.push(105);\n  let mut bad = Bytes.new();\n  bad.push(0xc0);\n  bad.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xe2);\n  trunc.push(0x82);\n  let ok = match string::from_bytes(g) {\n    Some(s) => {\n      if s == "hi" {\n        1\n      } else {\n        0\n      }\n    }\n    None => 0,\n  };\n  let no1 = match string::from_bytes(bad) {\n    Some(_) => 1,\n    None => 0,\n  };\n  let no2 = match string::from_bytes(trunc) {\n    Some(_) => 1,\n    None => 0,\n  };\n  return ok * 100 + no1 * 10 + no2;\n}\n', "", 100],
-  ["str/from-bytes-lossy", 'fn main() -> i32 {\n  let mut c080 = Bytes.new();\n  c080.push(0xc0);\n  c080.push(0x80);\n  let mut eda080 = Bytes.new();\n  eda080.push(0xed);\n  eda080.push(0xa0);\n  eda080.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xf0);\n  trunc.push(0x9f);\n  trunc.push(0x98);\n  let a = string::from_bytes_lossy(c080).len();\n  let b = string::from_bytes_lossy(eda080).len();\n  let c = string::from_bytes_lossy(trunc).len();\n  return a * 100 + b * 10 + c;\n}\n', "", 693],
-  ["str/into-bytes-roundtrip", 'fn main() -> i32 {\n  let s = "héllo 😀";\n  let b = s.intoBytes();\n  if b.len() != 11 {\n    return 1;\n  }\n  match string::from_bytes(b) {\n    Some(t) => {\n      if t == s {\n        return 7;\n      }\n      return 2;\n    }\n    None => {\n      return 3;\n    }\n  }\n}\n', "", 7],
+  ["str/from-bytes-strict", 'fn main() -> i32 {\n  let mut g = Bytes.new();\n  g.push(104);\n  g.push(105);\n  let mut bad = Bytes.new();\n  bad.push(0xc0);\n  bad.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xe2);\n  trunc.push(0x82);\n  let ok = match string.from_bytes(g) {\n    Some(s) => {\n      if s == "hi" {\n        1\n      } else {\n        0\n      }\n    }\n    None => 0,\n  };\n  let no1 = match string.from_bytes(bad) {\n    Some(_) => 1,\n    None => 0,\n  };\n  let no2 = match string.from_bytes(trunc) {\n    Some(_) => 1,\n    None => 0,\n  };\n  return ok * 100 + no1 * 10 + no2;\n}\n', "", 100],
+  ["str/from-bytes-lossy", 'fn main() -> i32 {\n  let mut c080 = Bytes.new();\n  c080.push(0xc0);\n  c080.push(0x80);\n  let mut eda080 = Bytes.new();\n  eda080.push(0xed);\n  eda080.push(0xa0);\n  eda080.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xf0);\n  trunc.push(0x9f);\n  trunc.push(0x98);\n  let a = string.from_bytes_lossy(c080).len();\n  let b = string.from_bytes_lossy(eda080).len();\n  let c = string.from_bytes_lossy(trunc).len();\n  return a * 100 + b * 10 + c;\n}\n', "", 693],
+  ["str/into-bytes-roundtrip", 'fn main() -> i32 {\n  let s = "héllo 😀";\n  let b = s.intoBytes();\n  if b.len() != 11 {\n    return 1;\n  }\n  match string.from_bytes(b) {\n    Some(t) => {\n      if t == s {\n        return 7;\n      }\n      return 2;\n    }\n    None => {\n      return 3;\n    }\n  }\n}\n', "", 7],
   ["bytes/map-key-content-eq", 'fn main() -> i32 {\n  let mut m: Map[Bytes, i32] = Map.new();\n  let mut k1 = Bytes.new();\n  k1.push(104);\n  let mut k2 = Bytes.new();\n  k2.push(104);\n  m.set(k1, 5);\n  m.set(k2, 7);\n  let mut probe = Bytes.new();\n  probe.push(104);\n  match m.get(probe) {\n    Some(v) => {\n      return m.len() * 10 + v;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 17],
   // Bytes index write: `b[i] = v` overwrites one byte in place (the store
   // keeps the value's low eight bits, push's law), the 0/255 edges read back
@@ -1170,26 +1170,26 @@ fn main() -> i32 {
   ["generic/struct", 'struct Pair[T] {\n  a: T,\n  b: T\n}\nfn main() -> i32 {\n  let p: Pair[i32] = Pair {\n    a: 1,\n    b: 2\n  };\n  return p.a + p.b;\n}\n', "", 3],
   ["generic/struct-heap-no-leak", 'struct Pair[T] {\n  a: T,\n  b: T\n}\nfn main() -> i32 {\n  let p: Pair[string] = Pair {\n    a: "xx",\n    b: "yyy"\n  };\n  return p.a.len() + p.b.len();\n}\n', "", 5],
   ["generic/fn-infer", 'fn id[T](x: T) -> T {\n  return x;\n}\nfn main() -> i32 {\n  return id(5);\n}\n', "", 5],
-  ["generic/enum-tree", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn depth[T](t: Tree[T]) -> i32 {\n  match t {\n    Tree::Leaf(_) => {\n      return 1;\n    }\n    Tree::Node(left, _) => {\n      return 1 + depth(left);\n    }\n  }\n}\nfn main() -> i32 {\n  let t: Tree[i32] = Tree::Node(Tree::Leaf(1), 2);\n  return depth(t);\n}\n', "", 2],
-  ["generic/recursive-heap-no-leak", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn main() -> i32 {\n  let t: Tree[string] = Tree::Node(Tree::Leaf("a"), "b");\n  match t {\n    Tree::Node(l, s) => {\n      return l_depth(l) + s.len();\n    }\n    Tree::Leaf(_) => {\n      return 0;\n    }\n  }\n}\nfn l_depth[T](t: Tree[T]) -> i32 {\n  return 1;\n}\n', "", 2],
+  ["generic/enum-tree", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn depth[T](t: Tree[T]) -> i32 {\n  match t {\n    Tree.Leaf(_) => {\n      return 1;\n    }\n    Tree.Node(left, _) => {\n      return 1 + depth(left);\n    }\n  }\n}\nfn main() -> i32 {\n  let t: Tree[i32] = Tree.Node(Tree.Leaf(1), 2);\n  return depth(t);\n}\n', "", 2],
+  ["generic/recursive-heap-no-leak", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn main() -> i32 {\n  let t: Tree[string] = Tree.Node(Tree.Leaf("a"), "b");\n  match t {\n    Tree.Node(l, s) => {\n      return l_depth(l) + s.len();\n    }\n    Tree.Leaf(_) => {\n      return 0;\n    }\n  }\n}\nfn l_depth[T](t: Tree[T]) -> i32 {\n  return 1;\n}\n', "", 2],
   // Explicit type arguments at call sites: the typed generic call pins its
   // parameter, the zero-sample constructor (no argument carries T) runs only
   // through the list, and the typed constructor sugar and variant constructor
   // resolve nominally. Every probe's run ends leak-free by the runner's law.
   ["generic/typed-call-args", 'fn id[T](x: T) -> T {\n  return x;\n}\nfn main() -> i32 {\n  return id[i32](5);\n}\n', "", 5],
-  ["generic/typed-args-zero-sample", 'struct Stack[T] {\n  items: Array[T],\n}\nfn newStack[T]() -> Stack[T] {\n  return Stack { items: Array.new() };\n}\nfn main() -> i32 {\n  let s = newStack[i64]();\n  s.items.push(3i64);\n  let m = Map.new[string, i32]();\n  m.set("a", s.items.len());\n  let e = Result::Err[i32, string]("bad");\n  let mut total = 0;\n  match e {\n    Result::Ok(v) => {\n      total += v;\n    }\n    Result::Err(msg) => {\n      total += msg.len();\n    }\n  }\n  match m.get("a") {\n    Option::Some(v) => {\n      total += v;\n    }\n    Option::None => {\n      total += 1;\n    }\n  }\n  return total + s.items.get(0) as i32;\n}\n', "", 7],
+  ["generic/typed-args-zero-sample", 'struct Stack[T] {\n  items: Array[T],\n}\nfn newStack[T]() -> Stack[T] {\n  return Stack { items: Array.new() };\n}\nfn main() -> i32 {\n  let s = newStack[i64]();\n  s.items.push(3i64);\n  let m = Map.new[string, i32]();\n  m.set("a", s.items.len());\n  let e = Result.Err[i32, string]("bad");\n  let mut total = 0;\n  match e {\n    Result.Ok(v) => {\n      total += v;\n    }\n    Result.Err(msg) => {\n      total += msg.len();\n    }\n  }\n  match m.get("a") {\n    Option.Some(v) => {\n      total += v;\n    }\n    Option.None => {\n      total += 1;\n    }\n  }\n  return total + s.items.get(0) as i32;\n}\n', "", 7],
 
   // ---- input ----
   ["io/read-line", 'fn main() -> i32 {\n  let line = readLine();\n  return line.len();\n}\n', "", 0],
 
-  ["match/or-pattern", 'enum E {\n  A(string),\n  B(string),\n  N\n}\nfn pick(e: E) -> string {\n  match e {\n    E::A(s) | E::B(s) => {\n      return s;\n    }\n    E::N => {\n      return "zz";\n    }\n  }\n}\nfn main() -> i32 {\n  let a = pick(E::A("ab"));\n  let b = pick(E::B("cdef"));\n  return a.len() * 10 + b.len() + pick(E::N).len() - 2;\n}\n', "", 24],
-  ["match/or-shared-prefix-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let mut total = 0;\n  let e1 = E::Pair("abcd", 2);\n  match e1 {\n    E::Pair(s, 1) | E::Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E::Pair(_, _) => {\n      total += 7;\n    }\n    E::None2 => {}\n  }\n  let e2 = E::Pair("zz", 3);\n  match e2 {\n    E::Pair(s, 1) | E::Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E::Pair(_, _) => {\n      total += 7;\n    }\n    E::None2 => {}\n  }\n  return total;\n}\n', "", 47],
+  ["match/or-pattern", 'enum E {\n  A(string),\n  B(string),\n  N\n}\nfn pick(e: E) -> string {\n  match e {\n    E.A(s) | E.B(s) => {\n      return s;\n    }\n    E.N => {\n      return "zz";\n    }\n  }\n}\nfn main() -> i32 {\n  let a = pick(E.A("ab"));\n  let b = pick(E.B("cdef"));\n  return a.len() * 10 + b.len() + pick(E.N).len() - 2;\n}\n', "", 24],
+  ["match/or-shared-prefix-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let mut total = 0;\n  let e1 = E.Pair("abcd", 2);\n  match e1 {\n    E.Pair(s, 1) | E.Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E.Pair(_, _) => {\n      total += 7;\n    }\n    E.None2 => {}\n  }\n  let e2 = E.Pair("zz", 3);\n  match e2 {\n    E.Pair(s, 1) | E.Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E.Pair(_, _) => {\n      total += 7;\n    }\n    E.None2 => {}\n  }\n  return total;\n}\n', "", 47],
   ["match/guard-fallthrough", 'fn f(n: i32) -> i32 {\n  match n {\n    x if x > 100 => {\n      return 1;\n    }\n    x if x > 10 => {\n      return 2;\n    }\n    _ => {\n      return 3;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(500) * 100 + f(50) * 10 + f(5);\n}\n', "", 123],
-  ["match/guard-heap-binding", 'enum E {\n  S(string),\n  N\n}\nfn f(e: E) -> i32 {\n  match e {\n    E::S(s) if s.len() > 3 => {\n      return 100;\n    }\n    E::S(s) => {\n      return s.len();\n    }\n    E::N => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(E::S("abcdef")) * 10 + f(E::S("ab")) + f(E::N);\n}\n', "", 1002],
+  ["match/guard-heap-binding", 'enum E {\n  S(string),\n  N\n}\nfn f(e: E) -> i32 {\n  match e {\n    E.S(s) if s.len() > 3 => {\n      return 100;\n    }\n    E.S(s) => {\n      return s.len();\n    }\n    E.N => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(E.S("abcdef")) * 10 + f(E.S("ab")) + f(E.N);\n}\n', "", 1002],
   ["match/struct-pattern", 'struct Point {\n  x: i32,\n  y: i32\n}\nfn f(p: Point) -> i32 {\n  match p {\n    Point { x, y: yy } => {\n      return x * 10 + yy;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(Point { x: 3, y: 7 });\n}\n', "", 37],
   ["match/range-pattern", 'fn f(n: i32) -> i32 {\n  match n {\n    1..=5 => {\n      return 1;\n    }\n    6..9 => {\n      return 2;\n    }\n    _ => {\n      return 3;\n    }\n  }\n}\nfn g(c: char) -> i32 {\n  match c {\n    \'a\'..=\'m\' => {\n      return 1;\n    }\n    _ => {\n      return 2;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(3) * 1000 + f(5) * 100 + f(6) * 10 + f(9) + f(20) - 3 + g(\'b\') - 1;\n}\n', "", 1123],
   ["match/float-nan-wildcard", 'fn f(v: f64) -> i32 {\n  match v {\n    1.5 => {\n      return 1;\n    }\n    -2.25 => {\n      return 2;\n    }\n    _ => {\n      return 3;\n    }\n  }\n}\nfn main() -> i32 {\n  let nan = 0.0 / 0.0;\n  return f(1.5) * 1000 + f(-2.25) * 100 + f(nan) * 10 + f(0.1);\n}\n', "", 1233],
-  ["match/enum-struct-combo", 'struct Point {\n  x: i32,\n  y: i32\n}\nenum Shape {\n  Pt(Point),\n  Other\n}\nfn area(s: Shape) -> i32 {\n  match s {\n    Shape::Pt(Point { x, y }) => {\n      return x * y;\n    }\n    Shape::Other => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return area(Shape::Pt(Point { x: 4, y: 5 })) * 10 + area(Shape::Other);\n}\n', "", 200],
+  ["match/enum-struct-combo", 'struct Point {\n  x: i32,\n  y: i32\n}\nenum Shape {\n  Pt(Point),\n  Other\n}\nfn area(s: Shape) -> i32 {\n  match s {\n    Shape.Pt(Point { x, y }) => {\n      return x * y;\n    }\n    Shape.Other => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return area(Shape.Pt(Point { x: 4, y: 5 })) * 10 + area(Shape.Other);\n}\n', "", 200],
 
   ["trait/bound-static", `trait Shape {
   fn area(self) -> i32;
@@ -1240,20 +1240,20 @@ enum Tree[T] {
 }
 fn total[T: Shape](t: Tree[T]) -> i32 {
   match t {
-    Tree::Tip(x) => {
+    Tree.Tip(x) => {
       return x.area();
     }
-    Tree::Fork(a, b) => {
+    Tree.Fork(a, b) => {
       return total(a) + total(b);
     }
   }
 }
 fn main() -> i32 {
-  let t: Tree[Leaf] = Tree::Fork(Tree::Tip(Leaf {
+  let t: Tree[Leaf] = Tree.Fork(Tree.Tip(Leaf {
     n: 4,
-  }), Tree::Fork(Tree::Tip(Leaf {
+  }), Tree.Fork(Tree.Tip(Leaf {
     n: 5,
-  }), Tree::Tip(Leaf {
+  }), Tree.Tip(Leaf {
     n: 6,
   })));
   return total(t);
@@ -1465,7 +1465,7 @@ fn main() -> i32 {
   // (the recursive call became a loop back-edge; plain recursion overflows).
   ["tco/count-1e6", 'fn count(n: i64, acc: i64) -> i64 {\n  if n == 0i64 { acc } else { count(n - 1i64, acc + 1i64) }\n}\nfn main() -> i64 { count(1000000i64, 0i64) }\n', "", 1000000n],
   // Tail call through a match arm with a heap parameter, leak-free.
-  ["tco/match-heap-param", 'enum E {\n  Leaf(i32),\n  Node(i32, E)\n}\nfn walk(e: E, acc: i32) -> i32 {\n  match e {\n    E::Leaf(_) => {\n      return acc;\n    }\n    E::Node(v, rest) => {\n      return walk(rest, acc + v);\n    }\n  }\n}\nfn main() -> i32 {\n  let e = E::Node(1, E::Node(2, E::Node(3, E::Leaf(4))));\n  return walk(e, 0);\n}\n', "", 6],
+  ["tco/match-heap-param", 'enum E {\n  Leaf(i32),\n  Node(i32, E)\n}\nfn walk(e: E, acc: i32) -> i32 {\n  match e {\n    E.Leaf(_) => {\n      return acc;\n    }\n    E.Node(v, rest) => {\n      return walk(rest, acc + v);\n    }\n  }\n}\nfn main() -> i32 {\n  let e = E.Node(1, E.Node(2, E.Node(3, E.Leaf(4))));\n  return walk(e, 0);\n}\n', "", 6],
 
   // ---- legacy guards ----
   ["legacy/map-key-reject", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let m: Map[P, i32] = Map.new();\n  return 0;\n}\n', "COMPILE-REJECT", 0],
@@ -1487,7 +1487,7 @@ fn main() -> i32 {
   // (the standard cons spine) is the data shape — the struct-graph lint
   // (W0207) stays silent, the program compiles warning-free, and the list
   // builds and drops leak-free.
-  ["lint/enum-spine-silent", 'enum List { Cons(i32, List), Nil }\nfn sum(xs: List) -> i32 {\n  match xs {\n    Cons(v, rest) => v + sum(rest),\n    Nil => 0\n  }\n}\nfn main() -> i32 {\n  let l = List::Cons(1, List::Cons(2, List::Cons(3, List::Nil)));\n  return sum(l);\n}\n', "", 6],
+  ["lint/enum-spine-silent", 'enum List { Cons(i32, List), Nil }\nfn sum(xs: List) -> i32 {\n  match xs {\n    Cons(v, rest) => v + sum(rest),\n    Nil => 0\n  }\n}\nfn main() -> i32 {\n  let l = List.Cons(1, List.Cons(2, List.Cons(3, List.Nil)));\n  return sum(l);\n}\n', "", 6],
   // The alloc-log side table (the leak report's data): a leaking mutual
   // cycle's live entries carry exactly the allocation sites the struct
   // literals sit at — the offsets the report resolves to main.rho:lines.
@@ -1499,7 +1499,7 @@ fn main() -> i32 {
   // A weak carried inside an Option inside an enum payload, moved out through
   // a match: the move must keep the weak count honest, and the upgrade must
   // fail once the pointee's last strong is gone.
-  ["weak/enum-payload-move", 'struct S {\n  x: i32\n}\nenum Box {\n  Held(Option[weak[S]])\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let b = Box::Held(Some(weak_new(s)));\n  let w = match b { Box::Held(o) => match o { Some(x) => x, None => weak_new(S { x: 0 }) } };\n  s = S { x: 6 };\n  return match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n}\n', "", 0],
+  ["weak/enum-payload-move", 'struct S {\n  x: i32\n}\nenum Box {\n  Held(Option[weak[S]])\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let b = Box.Held(Some(weak_new(s)));\n  let w = match b { Box.Held(o) => match o { Some(x) => x, None => weak_new(S { x: 0 }) } };\n  s = S { x: 6 };\n  return match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n}\n', "", 0],
   // A closure env holding a `weak[S]`: each loop iteration allocates a struct,
   // takes the weak, and captures it; the strong dies with the iteration. The
   // second loop calls every closure — every upgrade must answer None (the
@@ -1750,7 +1750,7 @@ fn main() -> i32 {
   // A 10k-deep Cons chain built in a plain loop, dropped once at scope end:
   // the disposal walk is iterative, so depth is bounded by memory, not the
   // Wasm call stack (the recursive walk crashed near 7,800).
-  ["drop/deep-10k-cons-no-trap", 'enum List {\n  Nil,\n  Cons(i32, List),\n}\nfn main() -> i32 {\n  let mut list: List = List::Nil;\n  for i in 0..10000 {\n    list = List::Cons(i, list);\n  }\n  return 0;\n}\n', "", 0],
+  ["drop/deep-10k-cons-no-trap", 'enum List {\n  Nil,\n  Cons(i32, List),\n}\nfn main() -> i32 {\n  let mut list: List = List.Nil;\n  for i in 0..10000 {\n    list = List.Cons(i, list);\n  }\n  return 0;\n}\n', "", 0],
 
   // ---- adversarial audit: ranges ----
   ["range/i64-bottom-edge", 'fn main() -> i64 {\n  let min = -9223372036854775807i64 - 1;\n  let mut count: i64 = 0;\n  for i in min..=(min + 2) {\n    count += 1;\n  }\n  return count;\n}\n', "", 3n],
@@ -1764,7 +1764,7 @@ fn main() -> i32 {
   // leaks between instantiations, and the string instantiation's None path
   // moves no payload it never had (the churn stays leak-free). Per
   // iteration i: i + 1 + 2 + (3 on even i, 2 on odd) — i + 6 or i + 5.
-  ["bare-none/generic-body-per-instantiation", 'fn pick[T](o: Option[T], fb: T) -> T {\n  match o {\n    Option::Some(v) => v,\n    Option::None => fb,\n  }\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < 100 {\n    acc += pick(Option::Some(i), -1);\n    acc += pick(Option::None, 1);\n    let s: Option[string] = Option::None;\n    acc += pick(s, "ab").len();\n    acc += pick(if i % 2 == 0 { Option::Some("abc") } else { Option::None }, "zz").len();\n    i += 1;\n  }\n  return acc;\n}\n', "", 5500],
+  ["bare-none/generic-body-per-instantiation", 'fn pick[T](o: Option[T], fb: T) -> T {\n  match o {\n    Option.Some(v) => v,\n    Option.None => fb,\n  }\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < 100 {\n    acc += pick(Option.Some(i), -1);\n    acc += pick(Option.None, 1);\n    let s: Option[string] = Option.None;\n    acc += pick(s, "ab").len();\n    acc += pick(if i % 2 == 0 { Option.Some("abc") } else { Option.None }, "zz").len();\n    i += 1;\n  }\n  return acc;\n}\n', "", 5500],
 
   // ---- type laws: there is no usize ----
   // The integer types are i32, i64 and byte only; spec/overview.md once
@@ -1784,7 +1784,7 @@ fn main() -> i32 {
   ["tuple/destructure-nested", 'fn main() -> i32 {\n  let (a, (b, c)) = (1, (2, 3));\n  return a * 100 + b * 10 + c;\n}\n', "", 123],
   ["tuple/eq-and-neq", 'fn main() -> i32 {\n  let a = (1, "x", 3.0);\n  let b = (1, "x", 3.0);\n  let c = (1, "y", 3.0);\n  if a == b && a != c && !(a == c) {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   ["tuple/match-pattern", 'fn classify(t: (i32, string)) -> i32 {\n  match t {\n    (0, s) => {\n      return s.len();\n    }\n    (n, _) => {\n      return n;\n    }\n  }\n}\nfn main() -> i32 {\n  return classify((0, "abcd")) * 100 + classify((7, "y"));\n}\n', "", 407],
-  ["tuple/in-aggregates", 'struct Holder {\n  pair: (i32, string)\n}\nenum Shape {\n  Pt((i32, i32)),\n  Origin\n}\nfn main() -> i32 {\n  let h = Holder {\n    pair: (4, "xy")\n  };\n  let arr: Array[(i32, i32)] = Array.new();\n  arr.push((1, 2));\n  arr.push((3, 4));\n  let mut sum = 0;\n  for t in arr {\n    sum += t.0 + t.1;\n  }\n  match Shape::Pt((8, 9)) {\n    Shape::Pt(pt) => {\n      sum += pt.0 * pt.1;\n    }\n    Shape::Origin => {}\n  }\n  return h.pair.0 + h.pair.1.len() + sum;\n}\n', "", 88],
+  ["tuple/in-aggregates", 'struct Holder {\n  pair: (i32, string)\n}\nenum Shape {\n  Pt((i32, i32)),\n  Origin\n}\nfn main() -> i32 {\n  let h = Holder {\n    pair: (4, "xy")\n  };\n  let arr: Array[(i32, i32)] = Array.new();\n  arr.push((1, 2));\n  arr.push((3, 4));\n  let mut sum = 0;\n  for t in arr {\n    sum += t.0 + t.1;\n  }\n  match Shape.Pt((8, 9)) {\n    Shape.Pt(pt) => {\n      sum += pt.0 * pt.1;\n    }\n    Shape.Origin => {}\n  }\n  return h.pair.0 + h.pair.1.len() + sum;\n}\n', "", 88],
   ["tuple/loop-10k-no-leak", 'fn main() -> i64 {\n  let mut acc: i64 = 0;\n  for i in 0..10000 {\n    let (a, b) = (i, i as i64);\n    acc += a as i64 + b;\n  }\n  return acc;\n}\n', "", 99990000n],
   ["tuple/in-option-payload", 'fn main() -> i32 {\n  let m: Map[i32, (i32, i32)] = Map.new();\n  m.set(1, (10, 2));\n  match m.get(1) {\n    Some((a, b)) => {\n      return a * b;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 20],
   ["tuple/field-oob-reject", 'fn main() -> i32 {\n  let t = (1, 2);\n  return t.9;\n}\n', "COMPILE-REJECT", 0],
@@ -1797,7 +1797,7 @@ fn main() -> i32 {
   ["op/neg", 'struct Balance {\n  cents: i32\n}\nimpl Neg for Balance {\n  fn neg(self) -> Balance {\n    return Balance { cents: -self.cents };\n  }\n}\nfn main() -> i32 {\n  return -Balance { cents: 42 }.cents + 100;\n}\n', "", 58],
   ["op/bitwise-traits", 'struct Flags {\n  bits: i32\n}\nimpl BitAnd for Flags {\n  fn bitand(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits & other.bits };\n  }\n}\nimpl BitOr for Flags {\n  fn bitor(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits | other.bits };\n  }\n}\nimpl BitXor for Flags {\n  fn bxor(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits ^ other.bits };\n  }\n}\nimpl Shl for Flags {\n  fn shl(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits << other.bits };\n  }\n}\nimpl Shr for Flags {\n  fn shr(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits >> other.bits };\n  }\n}\nfn main() -> i32 {\n  let a = Flags { bits: 12 };\n  let b = Flags { bits: 10 };\n  return (a & b).bits * 10000 + (a | b).bits * 100 + (a ^ b).bits + (a >> b).bits * 0 + 1;\n}\n', "", 81407],
   ["op/eq-neq", 'struct Tag {\n  name: string\n}\nimpl Eq for Tag {\n  fn eq(self, other: Tag) -> bool {\n    return self.name == other.name;\n  }\n}\nfn main() -> i32 {\n  let a = Tag { name: "alpha" };\n  let b = Tag { name: "alpha" };\n  let c = Tag { name: "beta" };\n  let mut hits = 0;\n  if a == b {\n    hits += 1;\n  }\n  if a != c {\n    hits += 10;\n  }\n  if a == c {\n    hits = 99;\n  }\n  return hits;\n}\n', "", 11],
-  ["op/enum-receiver", 'enum Amount {\n  Val(i32),\n  Zero\n}\nimpl Add for Amount {\n  fn add(self, other: Amount) -> Amount {\n    match self {\n      Amount::Val(v) => {\n        match other {\n          Amount::Val(w) => {\n            return Amount::Val(v + w);\n          }\n          Amount::Zero => {\n            return Amount::Val(v);\n          }\n        }\n      }\n      Amount::Zero => {\n        return other;\n      }\n    }\n  }\n}\nfn total(a: Amount) -> i32 {\n  match a {\n    Amount::Val(v) => {\n      return v;\n    }\n    Amount::Zero => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return total(Amount::Val(4) + Amount::Zero) * 10 + total(Amount::Zero + Amount::Val(3));\n}\n', "", 43],
+  ["op/enum-receiver", 'enum Amount {\n  Val(i32),\n  Zero\n}\nimpl Add for Amount {\n  fn add(self, other: Amount) -> Amount {\n    match self {\n      Amount.Val(v) => {\n        match other {\n          Amount.Val(w) => {\n            return Amount.Val(v + w);\n          }\n          Amount.Zero => {\n            return Amount.Val(v);\n          }\n        }\n      }\n      Amount.Zero => {\n        return other;\n      }\n    }\n  }\n}\nfn total(a: Amount) -> i32 {\n  match a {\n    Amount.Val(v) => {\n      return v;\n    }\n    Amount.Zero => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return total(Amount.Val(4) + Amount.Zero) * 10 + total(Amount.Zero + Amount.Val(3));\n}\n', "", 43],
   ["op/generic-bound", 'struct Vec {\n  x: i32,\n  y: i32\n}\nimpl Add for Vec {\n  fn add(self, other: Vec) -> Vec {\n    return Vec {\n      x: self.x + other.x,\n      y: self.y + other.y\n    };\n  }\n}\nfn twice[T: Add](v: T) -> T {\n  return v + v;\n}\nfn main() -> i32 {\n  let w = twice(Vec { x: 3, y: 4 });\n  return w.x * 10 + w.y;\n}\n', "", 68],
   ["op/generic-trait-impl", 'struct Box[T] {\n  v: T\n}\nimpl Add for Box[T] {\n  fn add(self, other: Box[T]) -> Box[T] {\n    return Box { v: self.v + other.v };\n  }\n}\nfn main() -> i32 {\n  let a: Box[i32] = Box { v: 20 };\n  let b: Box[i32] = Box { v: 22 };\n  return (a + b).v;\n}\n', "", 42],
   ["op/string-result-no-leak", 'struct Name {\n  first: string,\n  last: string\n}\nimpl Add for Name {\n  fn add(self, other: Name) -> Name {\n    return Name {\n      first: self.first + other.first,\n      last: self.last + other.last\n    };\n  }\n}\nfn main() -> i32 {\n  let c = Name {\n    first: "ada",\n    last: "lovelace"\n  } + Name {\n    first: "grace",\n    last: "hopper"\n  };\n  return c.first.len() * 100 + c.last.len();\n}\n', "", 814],
@@ -1904,7 +1904,7 @@ fn main() -> i32 {
   // Struct in source shape, nested string quoted.
   ["show/struct-source-shape", 'struct P {\n  x: i32,\n  tag: string\n}\nfn main() -> i32 {\n  println(P { x: 1, tag: "two" });\n  return 0;\n}\n', 'P { x: 1, tag: "two" }\n', 0],
   // Enum variants: payloadless bare, payload ones parenthesized.
-  ["show/enum-source-shape", 'enum Tree {\n  Tip,\n  Fork(Tree, i32, Tree)\n}\nfn main() -> i32 {\n  println(Tree::Fork(Tree::Tip, 20, Tree::Tip));\n  println(Tree::Tip);\n  return 0;\n}\n', "Fork(Tip, 20, Tip)\nTip\n", 0],
+  ["show/enum-source-shape", 'enum Tree {\n  Tip,\n  Fork(Tree, i32, Tree)\n}\nfn main() -> i32 {\n  println(Tree.Fork(Tree.Tip, 20, Tree.Tip));\n  println(Tree.Tip);\n  return 0;\n}\n', "Fork(Tip, 20, Tip)\nTip\n", 0],
   // Tuples and Option/Result render in their constructor shapes.
   ["show/tuple-shape", 'fn main() -> i32 {\n  println((3, "wasm"));\n  return 0;\n}\n', '(3, "wasm")\n', 0],
   ["show/option-result", 'fn main() -> i32 {\n  println(Some(3));\n  println(None);\n  println(Ok(1));\n  println(Err("bad"));\n  return 0;\n}\n', 'Some(3)\nNone\nOk(1)\nErr("bad")\n', 0],
@@ -1933,7 +1933,7 @@ fn main() -> i32 {
   ["show/loop-no-leak", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let mut i = 0;\n  while i < 100 {\n    println(P { x: i });\n    i += 1;\n  }\n  return 0;\n}\n', SHOW_LOOP_OUT, 0],
   // A self-referential enum prints its spine; a true runtime cycle is the
   // stack-budget trap's business (the leak check stays the cycle detector).
-  ["show/self-referential-enum", 'enum List {\n  Nil,\n  Cons(i32, List)\n}\nfn main() -> i32 {\n  let l = List::Cons(1, List::Cons(2, List::Nil));\n  println(l);\n  return 0;\n}\n', "Cons(1, Cons(2, Nil))\n", 0],
+  ["show/self-referential-enum", 'enum List {\n  Nil,\n  Cons(i32, List)\n}\nfn main() -> i32 {\n  let l = List.Cons(1, List.Cons(2, List.Nil));\n  println(l);\n  return 0;\n}\n', "Cons(1, Cons(2, Nil))\n", 0],
   // The refusals: a shape whose default cannot exist (a weak member has no
   // object to print) is refused with the Show voice at both sites.
   ["show/weak-member-reject", 'struct Other {\n  n: i32\n}\nstruct Holder {\n  w: weak[Other]\n}\nfn main() -> i32 {\n  let o = Other { n: 1 };\n  let h = Holder { w: weak_new(o) };\n  println(h);\n  return 0;\n}\n', "COMPILE-REJECT", 0],
@@ -2210,43 +2210,43 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   // The quantize: round-half-up, the boundaries exact.
-  if image::alphaOf(0.0) != 0 || image::alphaOf(1.0) != 255 { return 1; }
-  if image::alphaOf(0.5) != 128 || image::alphaOf(0.1) != 26 || image::alphaOf(0.4) != 102 { return 2; }
+  if image.alphaOf(0.0) != 0 || image.alphaOf(1.0) != 255 { return 1; }
+  if image.alphaOf(0.5) != 128 || image.alphaOf(0.1) != 26 || image.alphaOf(0.4) != 102 { return 2; }
   // The compose: exact whenever either side is opaque.
-  if image::combineAlpha(255, 97) != 97 || image::combineAlpha(97, 255) != 97 { return 3; }
-  if image::combineAlpha(128, 128) != 64 || image::combineAlpha(200, 100) != 78 { return 4; }
+  if image.combineAlpha(255, 97) != 97 || image.combineAlpha(97, 255) != 97 { return 3; }
+  if image.combineAlpha(128, 128) != 64 || image.combineAlpha(200, 100) != 78 { return 4; }
   // The channel step: identity at ea 0 on dst and 255 on src, the pinned
   // blend in between.
-  if image::blendChannel(100, 50, 255) != 100 || image::blendChannel(100, 50, 0) != 50 { return 5; }
-  if image::blendChannel(200, 10, 128) != 105 || image::blendChannel(128, 0, 128) != 64 || image::blendChannel(128, 255, 128) != 191 { return 6; }
+  if image.blendChannel(100, 50, 255) != 100 || image.blendChannel(100, 50, 0) != 50 { return 5; }
+  if image.blendChannel(200, 10, 128) != 105 || image.blendChannel(128, 0, 128) != 64 || image.blendChannel(128, 255, 128) != 191 { return 6; }
   // The whole-surface over: half-alpha red over opaque white — the exact
   // composite bytes — then the flatten resolving onto black.
-  let dst = image::rgbaNew(1, 1);
+  let dst = image.rgbaNew(1, 1);
   dst.pixels[0] = 255;
   dst.pixels[1] = 255;
   dst.pixels[2] = 255;
   dst.pixels[3] = 255;
-  let src = image::rgbaNew(1, 1);
+  let src = image.rgbaNew(1, 1);
   src.pixels[0] = 200;
   src.pixels[3] = 128;
-  match image::over(src, dst) {
-    Result::Err(_) => {
+  match image.over(src, dst) {
+    Result.Err(_) => {
       return 7;
     },
-    Result::Ok(o) => {
+    Result.Ok(o) => {
       // r = blendChannel(200, 255, 128) = 227, g/b = blendChannel(0, 255,
       // 128) = 127, a = blendChannel(255, 255, 128) = 255.
       if o.pixels[0] != 227 || o.pixels[1] != 127 || o.pixels[2] != 127 || o.pixels[3] != 255 {
         return 8;
       }
-      let flat = image::imageFromRgba(o);
+      let flat = image.imageFromRgba(o);
       // The flatten: alpha 255 keeps the byte, the alpha byte dropped.
       if flat.width != 1 || flat.height != 1 || flat.pixels[0] != 227 || flat.pixels.len() != 3 { return 9; }
     },
   }
   // The RGBA codec round trip: encode color type 6, decode alpha kept,
   // byte for byte (transparent through opaque).
-  let img = image::rgbaNew(2, 2);
+  let img = image.rgbaNew(2, 2);
   let mut i = 0;
   while i < 4 {
     img.pixels[i * 4] = i * 61 % 256;
@@ -2255,12 +2255,12 @@ fn main() -> i32 {
     img.pixels[i * 4 + 3] = i * 85 % 256;
     i += 1;
   }
-  match image::decodeRgba(image::encodePngRgba(img)) {
-    Result::Err(_) => {
+  match image.decodeRgba(image.encodePngRgba(img)) {
+    Result.Err(_) => {
       return 10;
     },
-    Result::Ok(back) => {
-      if !image::rgbaPixelsEqual(back, img) { return 11; }
+    Result.Ok(back) => {
+      if !image.rgbaPixelsEqual(back, img) { return 11; }
     },
   }
   0
@@ -2292,62 +2292,62 @@ fn main() -> i32 {
   // The seam-law rectangle (0.5, 0.5)-(2.5, 2.5): the area square cuts
   // every pixel of the 3x3 block it touches — corners a quarter (64),
   // edges half (128), the center full (255).
-  let m = image::maskClear(4, 4);
-  match geom::fillRingsCov(m, geom::Poly { xy: [0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5], ringEnds: [4] }, geom::FillRule::Nonzero) {
-    Result::Err(_) => {
+  let m = image.maskClear(4, 4);
+  match geom.fillRingsCov(m, geom.Poly { xy: [0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5], ringEnds: [4] }, geom.FillRule.Nonzero) {
+    Result.Err(_) => {
       return 1;
     },
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       if n != 9 { return 2; }
     },
   }
   let want: Array[i32] = [64, 128, 64, 0, 128, 255, 128, 0, 64, 128, 64, 0, 0, 0, 0, 0];
   let mut i = 0;
   while i < 16 {
-    if image::maskGet(m, i % 4, i / 4) != want[i] { return 3; }
+    if image.maskGet(m, i % 4, i / 4) != want[i] { return 3; }
     i += 1;
   }
   // The hole through the coverage path: a whole-pixel-aligned outer
   // square with a reversed inner ring — the band 255, the hole unwritten.
-  let mh = image::maskClear(5, 5);
+  let mh = image.maskClear(5, 5);
   let outer: Array[f64] = [1.0, 1.0, 5.0, 1.0, 5.0, 5.0, 1.0, 5.0];
   let inner: Array[f64] = [2.0, 2.0, 2.0, 4.0, 4.0, 4.0, 4.0, 2.0];
-  let both = geom::Poly { xy: join(outer, inner), ringEnds: [4, 8] };
-  match geom::fillRingsCov(mh, both, geom::FillRule::Nonzero) {
-    Result::Err(_) => {
+  let both = geom.Poly { xy: join(outer, inner), ringEnds: [4, 8] };
+  match geom.fillRingsCov(mh, both, geom.FillRule.Nonzero) {
+    Result.Err(_) => {
       return 4;
     },
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       if n != 12 { return 5; }
     },
   }
-  if image::maskGet(mh, 1, 1) != 255 || image::maskGet(mh, 4, 4) != 255 { return 6; }
-  if image::maskGet(mh, 2, 2) != 0 || image::maskGet(mh, 3, 3) != 0 { return 7; }
+  if image.maskGet(mh, 1, 1) != 255 || image.maskGet(mh, 4, 4) != 255 { return 6; }
+  if image.maskGet(mh, 2, 2) != 0 || image.maskGet(mh, 3, 3) != 0 { return 7; }
   // The union: pixel-wise max, exact where either byte is exact — the
   // quarter bytes ride in from one side, the band's 255 from the other,
   // the hole stays the max of two zeros; the mismatched pair refuses.
-  let mo = image::maskClear(5, 5);
-  image::maskSet(mo, 0, 0, 64);
-  image::maskSet(mo, 2, 2, 128);
-  match image::maskOver(mh, mo) {
-    Result::Err(_) => {
+  let mo = image.maskClear(5, 5);
+  image.maskSet(mo, 0, 0, 64);
+  image.maskSet(mo, 2, 2, 128);
+  match image.maskOver(mh, mo) {
+    Result.Err(_) => {
       return 8;
     },
-    Result::Ok(u) => {
-      if image::maskGet(u, 0, 0) != 64 || image::maskGet(u, 2, 2) != 128 || image::maskGet(u, 1, 1) != 255 { return 9; }
+    Result.Ok(u) => {
+      if image.maskGet(u, 0, 0) != 64 || image.maskGet(u, 2, 2) != 128 || image.maskGet(u, 1, 1) != 255 { return 9; }
     },
   }
-  match image::maskOver(mh, image::maskClear(3, 3)) {
-    Result::Ok(_) => {
+  match image.maskOver(mh, image.maskClear(3, 3)) {
+    Result.Ok(_) => {
       return 10;
     },
-    Result::Err(_) => {},
+    Result.Err(_) => {},
   }
   // The anti-aliased paint chain end to end: the hole mask onto an
   // opaque slate surface, red at alpha 200 — full coverage composes to
   // exactly 200 and blends the exact bytes, the hole keeps the
   // background, the count answers the written pixels only.
-  let bg = image::rgbaNew(5, 5);
+  let bg = image.rgbaNew(5, 5);
   let mut p = 0;
   while p < 25 {
     bg.pixels[p * 4] = 30;
@@ -2356,7 +2356,7 @@ fn main() -> i32 {
     bg.pixels[p * 4 + 3] = 255;
     p += 1;
   }
-  let painted = image::maskOnto(bg, mh, 0, 0, 255, 0, 0, 200);
+  let painted = image.maskOnto(bg, mh, 0, 0, 255, 0, 0, 200);
   if painted != 12 { return 11; }
   // Band pixel (1, 1): ea = combineAlpha(255, 200) = 200 exactly;
   // r = blendChannel(255, 30, 200) = 206, g = blendChannel(0, 40, 200) = 9,
@@ -2412,38 +2412,38 @@ fn eq(a: Bytes, b: Bytes) -> bool {
 }
 
 fn rt(data: Bytes) -> bool {
-  let z = inflate::zlibCompress(data);
-  let g = inflate::gzipCompress(data);
-  let f = inflate::deflateFixedRaw(data);
-  let d = inflate::deflateDynamicRaw(data);
-  let b = inflate::deflateRaw(data);
-  match inflate::inflateZlib(z) {
-    Result::Ok(back) => {
+  let z = inflate.zlibCompress(data);
+  let g = inflate.gzipCompress(data);
+  let f = inflate.deflateFixedRaw(data);
+  let d = inflate.deflateDynamicRaw(data);
+  let b = inflate.deflateRaw(data);
+  match inflate.inflateZlib(z) {
+    Result.Ok(back) => {
       if !eq(back, data) { return false; }
-      match inflate::inflateGzip(g) {
-        Result::Ok(back2) => {
+      match inflate.inflateGzip(g) {
+        Result.Ok(back2) => {
           if !eq(back2, data) { return false; }
-          match inflate::inflateRaw(f) {
-            Result::Ok(back3) => {
+          match inflate.inflateRaw(f) {
+            Result.Ok(back3) => {
               if !eq(back3, data) { return false; }
-              match inflate::inflateRaw(d) {
-                Result::Ok(back4) => {
+              match inflate.inflateRaw(d) {
+                Result.Ok(back4) => {
                   if !eq(back4, data) { return false; }
-                  match inflate::inflateRaw(b) {
-                    Result::Ok(back5) => eq(back5, data),
-                    Result::Err(_) => false,
+                  match inflate.inflateRaw(b) {
+                    Result.Ok(back5) => eq(back5, data),
+                    Result.Err(_) => false,
                   }
                 }
-                Result::Err(_) => false,
+                Result.Err(_) => false,
               }
             }
-            Result::Err(_) => false,
+            Result.Err(_) => false,
           }
         }
-        Result::Err(_) => false,
+        Result.Err(_) => false,
       }
     }
-    Result::Err(_) => false,
+    Result.Err(_) => false,
   }
 }
 
@@ -2527,23 +2527,23 @@ fn main() -> i32 {
     whole.push(half[i % 32768]);
     i += 1;
   }
-  let b = inflate::deflateRaw(whole);
-  match inflate::inflateRaw(b) {
-    Result::Ok(back) => {
+  let b = inflate.deflateRaw(whole);
+  match inflate.inflateRaw(b) {
+    Result.Ok(back) => {
       if !eq(back, whole) { return 1; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 2;
     }
   }
   // And the same corpus through the wrapper law: zlib = body + 6.
-  let z = inflate::zlibCompress(whole);
+  let z = inflate.zlibCompress(whole);
   if z.len() != b.len() + 6 { return 3; }
-  match inflate::inflateZlib(z) {
-    Result::Ok(back) => {
+  match inflate.inflateZlib(z) {
+    Result.Ok(back) => {
       if !eq(back, whole) { return 4; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 5;
     }
   }
@@ -2575,24 +2575,24 @@ fn main() -> i32 {
     r.push((s >> 16 & 255) as i32);
     i += 1;
   }
-  let z = inflate::zlibCompress(r);
+  let z = inflate.zlibCompress(r);
   // 1000000 bytes + 5 per 65535-byte stored chunk (16 chunks) + 6 envelope.
   if z.len() != 1000086 { return 1; }
-  match inflate::inflateZlib(z) {
-    Result::Ok(back) => {
+  match inflate.inflateZlib(z) {
+    Result.Ok(back) => {
       if !eq(back, r) { return 2; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 3;
     }
   }
   // And a compressible megabyte through the Huffman paths.
-  let t = inflate::deflateDynamicRaw(runsLike());
-  match inflate::inflateRaw(t) {
-    Result::Ok(back) => {
+  let t = inflate.deflateDynamicRaw(runsLike());
+  match inflate.inflateRaw(t) {
+    Result.Ok(back) => {
       if back.len() != 1000000 { return 4; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 5;
     }
   }
@@ -2615,7 +2615,7 @@ fn main() -> i32 {
   // A 128x96 LCG gradient: encodePng now runs the real DEFLATE compressor,
   // decodePng must give the pixels back, and the compressed file must be
   // smaller than the stored form of the same raster (128 * (96*3+1) + 57).
-  let img = image::newImage(128, 96);
+  let img = image.newImage(128, 96);
   let mut s: i64 = 424242;
   let mut i = 0;
   while i < 128 * 96 {
@@ -2626,13 +2626,13 @@ fn main() -> i32 {
     img.pixels[i * 3 + 2] = v * 3 % 256;
     i += 1;
   }
-  let enc = image::encodePng(img);
+  let enc = image.encodePng(img);
   if enc.len() >= 128 * (96 * 3 + 1) + 57 { return 1; }
-  match image::decodePng(enc) {
-    Result::Ok(back) => {
-      if !image::pixelsEqual(back, img) { return 2; }
+  match image.decodePng(enc) {
+    Result.Ok(back) => {
+      if !image.pixelsEqual(back, img) { return 2; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 3;
     }
   }
@@ -2652,44 +2652,44 @@ import "std/svg";
 fn main() -> i32 {
   let w = 56;
   let h = 50;
-  let canvas = image::newImage(w, h);
-  match geom::fillPolygon(
+  let canvas = image.newImage(w, h);
+  match geom.fillPolygon(
     canvas,
     [0.0, 0.0, w as f64, 0.0, w as f64, h as f64, 0.0, h as f64],
-    geom::FillRule::Nonzero,
+    geom.FillRule.Nonzero,
     18,
     24,
     48,
   ) {
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       if n != w * h { return 1; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 2;
     }
   }
-  let pen = svg::SvgFill {
-    transform: geom::matCompose(geom::matTranslate(3.0, 4.0), geom::matScale(2.0, 2.0)),
-    rule: geom::FillRule::Nonzero,
+  let pen = svg.SvgFill {
+    transform: geom.matCompose(geom.matTranslate(3.0, 4.0), geom.matScale(2.0, 2.0)),
+    rule: geom.FillRule.Nonzero,
     tol: 0.25,
     r: 215,
     g: 25,
     b: 55,
   };
   let heart = "M 12 21 C 6 15.5 0 11.5 0 6.5 C 0 2.5 3 0 6 0 C 8.2 0 10.5 1.2 12 3.6 C 13.5 1.2 15.8 0 18 0 C 21 0 24 2.5 24 6.5 C 24 11.5 18 15.5 12 21 Z";
-  let painted = match svg::fillPath(canvas, heart, pen) {
-    Result::Ok(n) => n,
-    Result::Err(_) => 0,
+  let painted = match svg.fillPath(canvas, heart, pen) {
+    Result.Ok(n) => n,
+    Result.Err(_) => 0,
   };
   if painted == 0 {
     return 3;
   }
-  let png = image::encodePng(canvas);
-  match image::decodePng(png) {
-    Result::Ok(back) => {
-      if !image::pixelsEqual(back, canvas) { return 4; }
+  let png = image.encodePng(canvas);
+  match image.decodePng(png) {
+    Result.Ok(back) => {
+      if !image.pixelsEqual(back, canvas) { return 4; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 5;
     }
   }
@@ -2720,20 +2720,20 @@ import "std/svg";
 fn main() -> i32 {
   let w = 64;
   let h = 64;
-  let canvas = image::newImage(w, h);
+  let canvas = image.newImage(w, h);
   // The fill half: radii 12 cannot span the 48-wide chord, so F.6.6
   // scales them to 24 and the arc is the exact half disc over it.
-  let pen = svg::SvgFill {
-    transform: geom::matIdentity(),
-    rule: geom::FillRule::Nonzero,
+  let pen = svg.SvgFill {
+    transform: geom.matIdentity(),
+    rule: geom.FillRule.Nonzero,
     tol: 0.25,
     r: 40,
     g: 60,
     b: 80,
   };
-  let filled = match svg::fillPath(canvas, "M 8 40 A 12 12 0 0 1 56 40 L 56 56 L 8 56 Z", pen) {
-    Result::Ok(n) => n,
-    Result::Err(_) => -1,
+  let filled = match svg.fillPath(canvas, "M 8 40 A 12 12 0 0 1 56 40 L 56 56 L 8 56 Z", pen) {
+    Result.Ok(n) => n,
+    Result.Err(_) => -1,
   };
   if filled < 0 {
     return 1;
@@ -2752,20 +2752,20 @@ fn main() -> i32 {
   }
   // The stroke half: a mitred corner walked open with round caps, at
   // device width 3. The stroke counts too.
-  let recipe = svg::SvgStroke {
-    transform: geom::matIdentity(),
+  let recipe = svg.SvgStroke {
+    transform: geom.matIdentity(),
     tol: 0.25,
     width: 3.0,
-    cap: geom::LineCap::Round,
-    join: geom::LineJoin::Miter,
+    cap: geom.LineCap.Round,
+    join: geom.LineJoin.Miter,
     miterLimit: 4.0,
     r: 200,
     g: 30,
     b: 30,
   };
-  let stroked = match svg::strokePath(canvas, "M 4 12 L 30 12 L 30 26", recipe) {
-    Result::Ok(n) => n,
-    Result::Err(_) => -1,
+  let stroked = match svg.strokePath(canvas, "M 4 12 L 30 12 L 30 26", recipe) {
+    Result.Ok(n) => n,
+    Result.Err(_) => -1,
   };
   if stroked < 0 {
     return 3;
@@ -2784,7 +2784,7 @@ fn main() -> i32 {
   }
   // A refusal paints nothing: the bad arc flag refuses the whole path
   // and the canvas keeps every byte it had.
-  let refused = svg::strokePath(canvas, "M 8 8 A 4 4 0 2 9 20 20", recipe);
+  let refused = svg.strokePath(canvas, "M 8 8 A 4 4 0 2 9 20 20", recipe);
   if refused.isOk() {
     return 5;
   }
@@ -2826,46 +2826,46 @@ import "std/image";
 import "std/base64";
 
 fn main() -> i32 {
-  match base64::decode("${toBase64(buildFont())}") {
-    Result::Err(_) => {
+  match base64.decode("${toBase64(buildFont())}") {
+    Result.Err(_) => {
       return 1;
     },
-    Result::Ok(data) => {
-      match font::faceNew(data) {
-        Result::Err(_) => {
+    Result.Ok(data) => {
+      match font.faceNew(data) {
+        Result.Err(_) => {
           return 2;
         },
-        Result::Ok(face) => {
+        Result.Ok(face) => {
           if face.numGlyphs != 4 || face.unitsPerEm != 1000 {
             return 3;
           }
-          let m = font::metrics(face, 12.0);
+          let m = font.metrics(face, 12.0);
           if m.asc != 9.6 || m.desc != -2.4 {
             return 4;
           }
-          if font::advance(face, 66) != 800.0 || font::advance(face, 90) != 0.0 {
+          if font.advance(face, 66) != 800.0 || font.advance(face, 90) != 0.0 {
             return 5;
           }
-          if font::kern(face, 65, 66) != -100.0 || font::kern(face, 66, 65) != 0.0 {
+          if font.kern(face, 65, 66) != -100.0 || font.kern(face, 66, 65) != 0.0 {
             return 6;
           }
-          match font::glyphPath(face, 67) {
-            Result::Err(_) => {
+          match font.glyphPath(face, 67) {
+            Result.Err(_) => {
               return 7;
             },
-            Result::Ok(p) => {
-              let toCanvas = geom::matCompose(geom::matTranslate(0.0, 50.0), geom::matScale(0.1, -0.1));
-              match font::pathPolyT(p, toCanvas, 0.25) {
-                Result::Err(_) => {
+            Result.Ok(p) => {
+              let toCanvas = geom.matCompose(geom.matTranslate(0.0, 50.0), geom.matScale(0.1, -0.1));
+              match font.pathPolyT(p, toCanvas, 0.25) {
+                Result.Err(_) => {
                   return 8;
                 },
-                Result::Ok(poly) => {
-                  let canvas = image::newImage(60, 56);
-                  match geom::fillRings(canvas, poly, geom::FillRule::Nonzero, 255, 10, 10) {
-                    Result::Err(_) => {
+                Result.Ok(poly) => {
+                  let canvas = image.newImage(60, 56);
+                  match geom.fillRings(canvas, poly, geom.FillRule.Nonzero, 255, 10, 10) {
+                    Result.Err(_) => {
                       return 9;
                     },
-                    Result::Ok(painted) => {
+                    Result.Ok(painted) => {
                       if painted != 638 {
                         return 10;
                       }
@@ -2897,7 +2897,7 @@ fn main() -> i32 {
 }
 
 // One pixel painted? 1 or 0 — the hole-and-body probes.
-fn probe(img: image::Image, x: i32, y: i32) -> i32 {
+fn probe(img: image.Image, x: i32, y: i32) -> i32 {
   let at = (y * img.width + x) * 3;
   if img.pixels[at] == 255 && img.pixels[at + 1] == 10 && img.pixels[at + 2] == 10 {
     return 1;
@@ -2917,39 +2917,39 @@ import "std/color";
 import "std/hash";
 
 fn main() -> i32 {
-  let doc = pdf::pdfNew();
-  match pdf::addPage(doc, 200.0, 100.0) {
-    Result::Err(_) => {
+  let doc = pdf.pdfNew();
+  match pdf.addPage(doc, 200.0, 100.0) {
+    Result.Err(_) => {
       return 1;
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::setFillRgb(doc, 0, color::navy()) {
-    Result::Err(_) => {
+  match pdf.setFillRgb(doc, 0, color.navy()) {
+    Result.Err(_) => {
       return 2;
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::rect(doc, 0, 10.0, 10.0, 180.0, 80.0) {
-    Result::Err(_) => {
+  match pdf.rect(doc, 0, 10.0, 10.0, 180.0, 80.0) {
+    Result.Err(_) => {
       return 3;
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::fill(doc, 0) {
-    Result::Err(_) => {
+  match pdf.fill(doc, 0) {
+    Result.Err(_) => {
       return 4;
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::drawText(doc, 0, 20.0, 50.0, 12.0, "probe") {
-    Result::Err(_) => {
+  match pdf.drawText(doc, 0, 20.0, 50.0, 12.0, "probe") {
+    Result.Err(_) => {
       return 5;
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  let bytes = pdf::writePdf(doc);
-  let again = pdf::writePdf(doc);
+  let bytes = pdf.writePdf(doc);
+  let again = pdf.writePdf(doc);
   let mut det = bytes.len() == again.len();
   let mut i = 0;
   while det && i < bytes.len() {
@@ -2958,7 +2958,7 @@ fn main() -> i32 {
     }
     i += 1;
   }
-  println("pdf len=\${bytes.len()} crc=\${hash::crc32Bytes(bytes)} det=\${det}");
+  println("pdf len=\${bytes.len()} crc=\${hash.crc32Bytes(bytes)} det=\${det}");
   0
 }
 `, "pdf len=683 crc=-283127310 det=true\n", 0],
@@ -2966,56 +2966,59 @@ fn main() -> i32 {
 import "std/hyphen";
 import "std/font";
 import "std/base64";
-import "std/svg";
+// The local svg string shadows nothing now: the unit comes in under an
+// alias, and its free fn spells through the alias (the fixed resolution
+// order reads a dotted head as the local first).
+import "std/svg" as svgMod;
 import "std/geom";
 
 // The whole kernel on the committed fixture: assemble, break (the DP),
 // place, render, re-parse every path — leak-free.
 fn main() -> i32 {
-  match base64::decode("${texFontB64}") {
-    Result::Err(_) => {
+  match base64.decode("${texFontB64}") {
+    Result.Err(_) => {
       return 1;
     },
-    Result::Ok(data) => {
-      match font::faceNew(data) {
-        Result::Err(_) => {
+    Result.Ok(data) => {
+      match font.faceNew(data) {
+        Result.Err(_) => {
           return 2;
         },
-        Result::Ok(face) => {
-          match tex::fontNew(face, 10.0) {
-            Result::Err(_) => {
+        Result.Ok(face) => {
+          match tex.fontNew(face, 10.0) {
+            Result.Err(_) => {
               return 3;
             },
-            Result::Ok(f) => {
-              match tex::typesetNew(f, 300.0, 120.0) {
-                Result::Err(_) => {
+            Result.Ok(f) => {
+              match tex.typesetNew(f, 300.0, 120.0) {
+                Result.Err(_) => {
                   return 4;
                 },
-                Result::Ok(t) => {
-                  let nodes = tex::paraOf(t, "${texCorpus.golden}");
+                Result.Ok(t) => {
+                  let nodes = tex.paraOf(t, "${texCorpus.golden}");
                   if nodes.len() == 0 || nodes.len() % 7 != 0 {
                     return 5;
                   }
-                  match tex::breakPara(t, nodes) {
-                    Result::Err(_) => {
+                  match tex.breakPara(t, nodes) {
+                    Result.Err(_) => {
                       return 6;
                     },
-                    Result::Ok(b) => {
-                      if tex::overfullCount(b) != 0 || b.at.len() < 2 || b.total <= 0 {
+                    Result.Ok(b) => {
+                      if tex.overfullCount(b) != 0 || b.at.len() < 2 || b.total <= 0 {
                         return 7;
                       }
-                      match tex::layout(t, nodes, b) {
-                        Result::Err(_) => {
+                      match tex.layout(t, nodes, b) {
+                        Result.Err(_) => {
                           return 8;
                         },
-                        Result::Ok(laid) => {
+                        Result.Ok(laid) => {
                           if laid.cp.len() == 0 || laid.lineStart.len() != b.at.len() {
                             return 9;
                           }
                           if laid.totalDemerits != b.total {
                             return 10;
                           }
-                          let svg = tex::svgOf(t, laid, 0, 24.0);
+                          let svg = tex.svgOf(t, laid, 0, 24.0);
                           if svg.len() < 1000 {
                             return 11;
                           }
@@ -3052,11 +3055,11 @@ fn countPaths(svg: string, from: i32) -> i32 {
       dEnd += 1;
     }
     let d = sliceOf(svg, dStart, dEnd);
-    match svg::pathPoly(d, geom::matIdentity(), 0.25) {
-      Result::Err(_) => {
+    match svgMod.pathPoly(d, geom.matIdentity(), 0.25) {
+      Result.Err(_) => {
         return -1000000;
       },
-      Result::Ok(_) => {},
+      Result.Ok(_) => {},
     }
     count += 1;
     at = indexOfFrom(svg, "<path d=\\\"", dEnd);
@@ -3100,12 +3103,12 @@ fn sliceOf(s: string, from: i32, to: i32) -> string {
 import "std/text";
 
 fn one(s: string) -> i32 {
-  let cs = case::upper(s).chars();
+  let cs = case.upper(s).chars();
   cs.get(0) as i32
 }
 
 fn oneLow(s: string) -> i32 {
-  let cs = case::lower(s).chars();
+  let cs = case.lower(s).chars();
   cs.get(0) as i32
 }
 
@@ -3138,8 +3141,8 @@ fn main() -> i32 {
     s += "\u{e9}\u{3c9}\u{436}";
     i += 1;
   }
-  let up = case::upper(s);
-  let low = case::lower(up);
+  let up = case.upper(s);
+  let low = case.lower(up);
   if low != s { return 18; }
   0
 }
@@ -3156,16 +3159,16 @@ import "std/math";
 fn main() -> i32 {
   // The bernoulli edges hold for any seed: p <= 0 never fires, p >= 1
   // always fires, NaN never fires.
-  let mut cur = random::xoshiro256new(9);
+  let mut cur = random.xoshiro256new(9);
   let mut i = 0;
   while i < 100 {
-    let b0 = random::nextBernoulli(cur, 0.0);
+    let b0 = random.nextBernoulli(cur, 0.0);
     cur = b0.0;
     if b0.1 { return 1; }
-    let b1 = random::nextBernoulli(cur, 1.0);
+    let b1 = random.nextBernoulli(cur, 1.0);
     cur = b1.0;
     if !b1.1 { return 2; }
-    let bn = random::nextBernoulli(cur, 0.0 / 0.0);
+    let bn = random.nextBernoulli(cur, 0.0 / 0.0);
     cur = bn.0;
     if bn.1 { return 3; }
     i += 1;
@@ -3175,11 +3178,11 @@ fn main() -> i32 {
   let mut gsum: f64 = 0.0;
   i = 0;
   while i < 2000 {
-    let ep = random::nextExponential(cur);
+    let ep = random.nextExponential(cur);
     cur = ep.0;
     if ep.1 <= 0.0 { return 4; }
     if ep.1 < emin { emin = ep.1; }
-    let gp = random::nextGauss(cur);
+    let gp = random.nextGauss(cur);
     cur = gp.0;
     if gp.1 != gp.1 { return 5; }
     gsum += gp.1;
@@ -3190,7 +3193,7 @@ fn main() -> i32 {
   if gsum / 2000.0 > 0.1 || gsum / 2000.0 < -0.1 { return 7; }
   // The polar pair's components agree in law: |a| and |b| both sum to
   // the same order of magnitude.
-  let g2 = random::nextGaussPair(cur);
+  let g2 = random.nextGaussPair(cur);
   let absg = g2.a * g2.a + g2.b * g2.b;
   if absg <= 0.0 { return 8; }
   // The shuffle: 100000 elements, every value exactly once (the sum of
@@ -3202,7 +3205,7 @@ fn main() -> i32 {
     items.push(i);
     i += 1;
   }
-  let sh = random::shuffle(cur, items);
+  let sh = random.shuffle(cur, items);
   let mut total: i64 = 0;
   i = 0;
   while i < n {
@@ -3228,20 +3231,20 @@ fn main() -> i32 {
 import "std/hex";
 
 fn is(got: Bytes, want: string) -> bool {
-  hex::encode(got, false) == want
+  hex.encode(got, false) == want
 }
 
 fn main() -> i32 {
   // SHA-256: the published FIPS 180-4 vectors.
-  if !is(crypto::sha256(Bytes.new()), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") { return 1; }
-  if !is(crypto::sha256Str("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") { return 2; }
-  if !is(crypto::sha256Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1") { return 3; }
-  if !is(crypto::sha256Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1") { return 4; }
+  if !is(crypto.sha256(Bytes.new()), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") { return 1; }
+  if !is(crypto.sha256Str("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") { return 2; }
+  if !is(crypto.sha256Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1") { return 3; }
+  if !is(crypto.sha256Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1") { return 4; }
   // SHA-512: the same published shapes.
-  if !is(crypto::sha512(Bytes.new()), "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e") { return 5; }
-  if !is(crypto::sha512Str("abc"), "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f") { return 6; }
-  if !is(crypto::sha512Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "204a8fc6dda82f0a0ced7beb8e08a41657c16ef468b228a8279be331a703c33596fd15c13b1b07f9aa1d3bea57789ca031ad85c7a71dd70354ec631238ca3445") { return 7; }
-  if !is(crypto::sha512Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909") { return 8; }
+  if !is(crypto.sha512(Bytes.new()), "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e") { return 5; }
+  if !is(crypto.sha512Str("abc"), "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f") { return 6; }
+  if !is(crypto.sha512Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "204a8fc6dda82f0a0ced7beb8e08a41657c16ef468b228a8279be331a703c33596fd15c13b1b07f9aa1d3bea57789ca031ad85c7a71dd70354ec631238ca3445") { return 7; }
+  if !is(crypto.sha512Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909") { return 8; }
   // The block-boundary pair: 55 bytes of 0x61 pad to exactly one block,
   // 56 to two — the lengths the padding law turns on.
   let b55: Bytes = Bytes.new(55);
@@ -3256,8 +3259,8 @@ fn main() -> i32 {
     b56.push(97);
     i += 1;
   }
-  if !is(crypto::sha256(b55), "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318") { return 9; }
-  if !is(crypto::sha256(b56), "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a") { return 10; }
+  if !is(crypto.sha256(b55), "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318") { return 9; }
+  if !is(crypto.sha256(b56), "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a") { return 10; }
   0
 }
 `, "", 0],
@@ -3265,7 +3268,7 @@ fn main() -> i32 {
 import "std/hex";
 
 fn is(got: Bytes, want: string) -> bool {
-  hex::encode(got, false) == want
+  hex.encode(got, false) == want
 }
 
 fn fill(n: i32, v: i32) -> Bytes {
@@ -3289,9 +3292,9 @@ fn rangeKey() -> Bytes {
 }
 
 fn tc7Msg() -> Bytes {
-  match hex::decode("5468697320697320612074657374207573696e672061206c6172676572207468616e20626c6f636b2d73697a65206b657920616e642061206c6172676572207468616e20626c6f636b2d73697a6520646174612e20546865206b6579206e6565647320746f20626520686173686564206265666f7265206265696e6720757365642062792074686520484d414320616c676f726974686d2e") {
-    Result::Ok(b) => b,
-    Result::Err(_) => Bytes.new(),
+  match hex.decode("5468697320697320612074657374207573696e672061206c6172676572207468616e20626c6f636b2d73697a65206b657920616e642061206c6172676572207468616e20626c6f636b2d73697a6520646174612e20546865206b6579206e6565647320746f20626520686173686564206265666f7265206265696e6720757365642062792074686520484d414320616c676f726974686d2e") {
+    Result.Ok(b) => b,
+    Result.Err(_) => Bytes.new(),
   }
 }
 
@@ -3300,53 +3303,53 @@ fn main() -> i32 {
   // twin check below through the Str entry points; case 5's RFC value is
   // its 128-bit truncation, the first 16 bytes of the full tag checked
   // here).
-  match hex::decode("4869205468657265") {
-    Result::Ok(hiThere) => {
-      if !is(crypto::hmacSha256(fill(20, 0x0B), hiThere), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7") { return 1; }
+  match hex.decode("4869205468657265") {
+    Result.Ok(hiThere) => {
+      if !is(crypto.hmacSha256(fill(20, 0x0B), hiThere), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7") { return 1; }
     },
-    Result::Err(_) => { return 19; },
+    Result.Err(_) => { return 19; },
   }
-  if !is(crypto::hmacSha256(fill(20, 0xAA), fill(50, 0xDD)), "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe") { return 2; }
-  if !is(crypto::hmacSha256(rangeKey(), fill(50, 0xCD)), "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b") { return 3; }
-  match hex::decode("546573742057697468205472756e636174696f6e") {
-    Result::Ok(truncation) => {
-      if !is(crypto::hmacSha256(fill(20, 0x0C), truncation), "a3b6167473100ee06e0c796c2955552bfa6f7c0a6a8aef8b93f860aab0cd20c5") { return 4; }
+  if !is(crypto.hmacSha256(fill(20, 0xAA), fill(50, 0xDD)), "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe") { return 2; }
+  if !is(crypto.hmacSha256(rangeKey(), fill(50, 0xCD)), "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b") { return 3; }
+  match hex.decode("546573742057697468205472756e636174696f6e") {
+    Result.Ok(truncation) => {
+      if !is(crypto.hmacSha256(fill(20, 0x0C), truncation), "a3b6167473100ee06e0c796c2955552bfa6f7c0a6a8aef8b93f860aab0cd20c5") { return 4; }
     },
-    Result::Err(_) => { return 20; },
+    Result.Err(_) => { return 20; },
   }
-  match hex::decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
-    Result::Ok(largerKey) => {
-      if !is(crypto::hmacSha256(fill(131, 0xAA), largerKey), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54") { return 5; }
+  match hex.decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
+    Result.Ok(largerKey) => {
+      if !is(crypto.hmacSha256(fill(131, 0xAA), largerKey), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54") { return 5; }
     },
-    Result::Err(_) => { return 21; },
+    Result.Err(_) => { return 21; },
   }
-  if !is(crypto::hmacSha256(fill(131, 0xAA), tc7Msg()), "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2") { return 6; }
+  if !is(crypto.hmacSha256(fill(131, 0xAA), tc7Msg()), "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2") { return 6; }
   // HMAC-SHA-512: the same cases.
-  match hex::decode("4869205468657265") {
-    Result::Ok(hiThere) => {
-      if !is(crypto::hmacSha512(fill(20, 0x0B), hiThere), "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854") { return 11; }
+  match hex.decode("4869205468657265") {
+    Result.Ok(hiThere) => {
+      if !is(crypto.hmacSha512(fill(20, 0x0B), hiThere), "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854") { return 11; }
     },
-    Result::Err(_) => { return 22; },
+    Result.Err(_) => { return 22; },
   }
-  if !is(crypto::hmacSha512(fill(20, 0xAA), fill(50, 0xDD)), "fa73b0089d56a284efb0f0756c890be9b1b5dbdd8ee81a3655f83e33b2279d39bf3e848279a722c806b485a47e67c807b946a337bee8942674278859e13292fb") { return 12; }
-  if !is(crypto::hmacSha512(rangeKey(), fill(50, 0xCD)), "b0ba465637458c6990e5a8c5f61d4af7e576d97ff94b872de76f8050361ee3dba91ca5c11aa25eb4d679275cc5788063a5f19741120c4f2de2adebeb10a298dd") { return 13; }
-  match hex::decode("546573742057697468205472756e636174696f6e") {
-    Result::Ok(truncation) => {
-      if !is(crypto::hmacSha512(fill(20, 0x0C), truncation), "415fad6271580a531d4179bc891d87a650188707922a4fbb36663a1eb16da008711c5b50ddd0fc235084eb9d3364a1454fb2ef67cd1d29fe6773068ea266e96b") { return 14; }
+  if !is(crypto.hmacSha512(fill(20, 0xAA), fill(50, 0xDD)), "fa73b0089d56a284efb0f0756c890be9b1b5dbdd8ee81a3655f83e33b2279d39bf3e848279a722c806b485a47e67c807b946a337bee8942674278859e13292fb") { return 12; }
+  if !is(crypto.hmacSha512(rangeKey(), fill(50, 0xCD)), "b0ba465637458c6990e5a8c5f61d4af7e576d97ff94b872de76f8050361ee3dba91ca5c11aa25eb4d679275cc5788063a5f19741120c4f2de2adebeb10a298dd") { return 13; }
+  match hex.decode("546573742057697468205472756e636174696f6e") {
+    Result.Ok(truncation) => {
+      if !is(crypto.hmacSha512(fill(20, 0x0C), truncation), "415fad6271580a531d4179bc891d87a650188707922a4fbb36663a1eb16da008711c5b50ddd0fc235084eb9d3364a1454fb2ef67cd1d29fe6773068ea266e96b") { return 14; }
     },
-    Result::Err(_) => { return 23; },
+    Result.Err(_) => { return 23; },
   }
-  match hex::decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
-    Result::Ok(largerKey) => {
-      if !is(crypto::hmacSha512(fill(131, 0xAA), largerKey), "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598") { return 15; }
+  match hex.decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
+    Result.Ok(largerKey) => {
+      if !is(crypto.hmacSha512(fill(131, 0xAA), largerKey), "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598") { return 15; }
     },
-    Result::Err(_) => { return 24; },
+    Result.Err(_) => { return 24; },
   }
-  if !is(crypto::hmacSha512(fill(131, 0xAA), tc7Msg()), "e37b6a775dc87dbaa4dfa9f96e5e3ffddebd71f8867289865df5a32d20cdc944b6022cac3c4982b10d5eeb55c3e4de15134676fb6de0446065c97440fa8c6a58") { return 16; }
+  if !is(crypto.hmacSha512(fill(131, 0xAA), tc7Msg()), "e37b6a775dc87dbaa4dfa9f96e5e3ffddebd71f8867289865df5a32d20cdc944b6022cac3c4982b10d5eeb55c3e4de15134676fb6de0446065c97440fa8c6a58") { return 16; }
   // Test case 2 through the Str entry points, both widths (the twin
   // check: the string path digests the same UTF-8 bytes).
-  if !is(crypto::hmacSha256Str("Jefe", "what do ya want for nothing?"), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843") { return 17; }
-  if !is(crypto::hmacSha512Str("Jefe", "what do ya want for nothing?"), "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737") { return 18; }
+  if !is(crypto.hmacSha256Str("Jefe", "what do ya want for nothing?"), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843") { return 17; }
+  if !is(crypto.hmacSha512Str("Jefe", "what do ya want for nothing?"), "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737") { return 18; }
   0
 }
 `, "", 0],
@@ -3371,12 +3374,12 @@ fn main() -> i32 {
   // fold never short-circuits — both costs are the walk); a length
   // mismatch false up front (the documented boundary law); the empty pair
   // true.
-  let tag = crypto::sha256Str("abc");
-  if !crypto::ctEqual(tag, tag) { return 1; }
-  if crypto::ctEqual(tag, twisted(tag, 0)) { return 2; }
-  if crypto::ctEqual(tag, twisted(tag, tag.len() - 1)) { return 3; }
-  if crypto::ctEqual(tag, crypto::sha512Str("abc")) { return 4; }
-  if !crypto::ctEqual(Bytes.new(), Bytes.new()) { return 5; }
+  let tag = crypto.sha256Str("abc");
+  if !crypto.ctEqual(tag, tag) { return 1; }
+  if crypto.ctEqual(tag, twisted(tag, 0)) { return 2; }
+  if crypto.ctEqual(tag, twisted(tag, tag.len() - 1)) { return 3; }
+  if crypto.ctEqual(tag, crypto.sha512Str("abc")) { return 4; }
+  if !crypto.ctEqual(Bytes.new(), Bytes.new()) { return 5; }
   0
 }
 `, "", 0],
@@ -3389,16 +3392,16 @@ fn main() -> i32 {
   ["securerandom/host-bytes-through-abi", "STDDEP " + `import "std/securerandom";
 
 fn main() -> i32 {
-  if securerandom::secureBytes(0).len() != 0 { return 1; }
-  if securerandom::secureBytes(0 - 7).len() != 0 { return 2; }
-  let a = securerandom::secureBytes(5);
+  if securerandom.secureBytes(0).len() != 0 { return 1; }
+  if securerandom.secureBytes(0 - 7).len() != 0 { return 2; }
+  let a = securerandom.secureBytes(5);
   if a.len() != 5 { return 3; }
   let mut i = 0;
   while i < 5 {
     if a[i] != i { return 4; }
     i += 1;
   }
-  let b = securerandom::secureBytes(3);
+  let b = securerandom.secureBytes(3);
   if b.len() != 3 { return 5; }
   if b[0] != 1 || b[1] != 2 || b[2] != 3 { return 6; }
   0
@@ -3437,46 +3440,46 @@ fn main() -> i32 {
     hay += "2026-12-17T10:15:04Z INFO user=kim status=200 x\\n";
     i += 1;
   }
-  let mut re = regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex::compile("(\\\\w+)=(\\\\w+)") {
-    Result::Ok(r) => { re = r; }
-    Result::Err(_) => { return 1; }
+  let mut re = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
+  match regex.compile("(\\\\w+)=(\\\\w+)") {
+    Result.Ok(r) => { re = r; }
+    Result.Err(_) => { return 1; }
   }
-  if !regex::isMatch(re, hay) { return 2; }
-  match regex::find(re, hay) {
-    Option::Some(m) => {
-      match regex::group(m, 1) {
-        Option::Some(g) => {
+  if !regex.isMatch(re, hay) { return 2; }
+  match regex.find(re, hay) {
+    Option.Some(m) => {
+      match regex.group(m, 1) {
+        Option.Some(g) => {
           if g != "user" { return 3; }
         }
-        Option::None => { return 4; }
+        Option.None => { return 4; }
       }
     }
-    Option::None => { return 5; }
+    Option.None => { return 5; }
   }
-  let ms = regex::findAll(re, hay);
+  let ms = regex.findAll(re, hay);
   if ms.len() != 200 { return 6; }
-  let mut sep = regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex::compile("=") {
-    Result::Ok(r) => { sep = r; }
-    Result::Err(_) => { return 7; }
+  let mut sep = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
+  match regex.compile("=") {
+    Result.Ok(r) => { sep = r; }
+    Result.Err(_) => { return 7; }
   }
-  let parts = regex::split(sep, hay);
+  let parts = regex.split(sep, hay);
   if parts.len() != 201 { return 8; }
   let mut rep = "";
-  match regex::replaceAll(re, hay, "$2=$1") {
-    Result::Ok(r) => { rep = r; }
-    Result::Err(_) => { return 9; }
+  match regex.replaceAll(re, hay, "$2=$1") {
+    Result.Ok(r) => { rep = r; }
+    Result.Err(_) => { return 9; }
   }
-  if text::indexOf(rep, "kim=user").unwrapOr(-1) != 26 { return 10; }
+  if text.indexOf(rep, "kim=user").unwrapOr(-1) != 26 { return 10; }
   // The catastrophic-backtracking shape a backtracking engine dreads,
   // answered in the same linear pass (and correctly false).
-  let mut evil = regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex::compile("(a+)+$") {
-    Result::Ok(r) => { evil = r; }
-    Result::Err(_) => { return 11; }
+  let mut evil = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
+  match regex.compile("(a+)+$") {
+    Result.Ok(r) => { evil = r; }
+    Result.Err(_) => { return 11; }
   }
-  if regex::isMatch(evil, hay) { return 12; }
+  if regex.isMatch(evil, hay) { return 12; }
   0
 }
 `, "", 0],
@@ -3517,22 +3520,22 @@ fn monoStream() -> Bytes {
 
 fn main() -> i32 {
   let mut code = 0;
-  match video::read(monoStream()) {
-    Result::Ok(v) => {
+  match video.read(monoStream()) {
+    Result.Ok(v) => {
       // A mono stream: u answers None, the luma plane 24 bytes of 90.
-      match video::uPlane(v, 0) {
+      match video.uPlane(v, 0) {
         Some(_) => { code += 1; },
         None => {},
       }
-      match video::yPlane(v, 0) {
-        Result::Ok(y) => { if y.len() != 24 { code += 2; } },
-        Result::Err(_) => { code += 4; },
+      match video.yPlane(v, 0) {
+        Result.Ok(y) => { if y.len() != 24 { code += 2; } },
+        Result.Err(_) => { code += 4; },
       }
     },
-    Result::Err(_) => { code += 8; },
+    Result.Err(_) => { code += 8; },
   }
   // text's Option[i32], matched bare next door.
-  match text::indexOf("y4m frames here", "frames") {
+  match text.indexOf("y4m frames here", "frames") {
     Some(at) => { if at != 4 { code += 16; } },
     None => { code += 32; },
   }
@@ -3545,7 +3548,7 @@ fn main() -> i32 {
     Some(b) => { if (b[0] as i32) != 7 { code += 64; } },
     None => { code += 128; },
   }
-  if hash::fnv1a32Bytes(monoStream()) != -1754506098 { code += 256; }
+  if hash.fnv1a32Bytes(monoStream()) != -1754506098 { code += 256; }
   if code != 0 { return code; }
   0
 }
@@ -3601,7 +3604,7 @@ fn main() -> i32 {
   // Compound assignment forms reduce like the binary operators (local, i64).
   ["div/const-compound-forms", 'fn main() -> i32 {\n  let mut x = 1000000;\n  x /= 7;\n  let a = x;\n  x %= 7;\n  if a != 142857 || x != 1 {\n    return 1;\n  }\n  let mut y: i64 = 4294967297i64;\n  y /= 10i64;\n  y %= 1000i64;\n  if y != 729i64 {\n    return 2;\n  }\n  0\n}\n', "", 0],
   // The trap laws are preserved: constant divisor 0 keeps the trapping
-  // runtime div, and i32::MIN / -1 stays plain (the reduced form is used only
+  // runtime div, and i32.MIN / -1 stays plain (the reduced form is used only
   // where it cannot change a trap). The plain div now carries the check, so
   // each fills the trap record (kind 3) before the engine could see the raw
   // instruction.
@@ -3670,10 +3673,10 @@ fn main() -> i32 {
     "TRAP-KIND", { kind: 7, indexNonzero: true, payloadText: "disk full" }],
   // An enum payload — however the epilogue renders it, Show printer or the
   // bare variant name — records no address: index 0, offset nonzero.
-  ["errmain/enum-payload-record", 'enum IoErr { NotFound(i32) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::NotFound(3))\n}\n',
+  ["errmain/enum-payload-record", 'enum IoErr { NotFound(i32) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr.NotFound(3))\n}\n',
     "TRAP-KIND", { kind: 7, index: 0 }],
   // The `?` propagation path writes the same kind-7 record at the `?` site.
-  ["errmain/qmark-enum-payload-record", 'enum IoErr { Lost(string) }\nfn work() -> Result[i32, IoErr] {\n  Err(IoErr::Lost("gone"))\n}\nfn main() -> Result[i32, IoErr] {\n  work()?;\n  Ok(0)\n}\n',
+  ["errmain/qmark-enum-payload-record", 'enum IoErr { Lost(string) }\nfn work() -> Result[i32, IoErr] {\n  Err(IoErr.Lost("gone"))\n}\nfn main() -> Result[i32, IoErr] {\n  work()?;\n  Ok(0)\n}\n',
     "TRAP-KIND", { kind: 7, index: 0 }],
 
   // ---- extern: host functions declared in rho ----
@@ -4226,7 +4229,7 @@ fn main() -> i32 {
   // the trailing step may be omitted), and an enum-constructor default whose
   // payload allocates per omitting call.
   ["fn/defaults-generic-method-enum",
-    'enum Shade {\n  Pale,\n  Deep(i32),\n}\n\nfn id[T](x: T, pad: i32 = 0) -> T {\n  x\n}\n\nstruct Counter {\n  n: i32,\n}\n\nimpl Counter {\n  fn bump(self, step: i32 = 2) -> Counter {\n    Counter { n: self.n + step }\n  }\n}\n\nfn score(c: Shade = Shade::Deep(5)) -> i32 {\n  match c {\n    Shade::Pale => 1,\n    Shade::Deep(n) => n,\n  }\n}\n\nfn main() -> i32 {\n  if id(41) != 41 { return 1; }\n  if id[i64](41i64, 1) != 41 { return 2; }\n  let a = Counter { n: 5 }.bump();\n  let b = Counter { n: 5 }.bump(4);\n  if a.n != 7 { return 3; }\n  if b.n != 9 { return 4; }\n  if score() != 5 { return 5; }\n  if score(Shade::Deep(9)) != 9 { return 6; }\n  return 0;\n}\n',
+    'enum Shade {\n  Pale,\n  Deep(i32),\n}\n\nfn id[T](x: T, pad: i32 = 0) -> T {\n  x\n}\n\nstruct Counter {\n  n: i32,\n}\n\nimpl Counter {\n  fn bump(self, step: i32 = 2) -> Counter {\n    Counter { n: self.n + step }\n  }\n}\n\nfn score(c: Shade = Shade.Deep(5)) -> i32 {\n  match c {\n    Shade.Pale => 1,\n    Shade.Deep(n) => n,\n  }\n}\n\nfn main() -> i32 {\n  if id(41) != 41 { return 1; }\n  if id[i64](41i64, 1) != 41 { return 2; }\n  let a = Counter { n: 5 }.bump();\n  let b = Counter { n: 5 }.bump(4);\n  if a.n != 7 { return 3; }\n  if b.n != 9 { return 4; }\n  if score() != 5 { return 5; }\n  if score(Shade.Deep(9)) != 9 { return 6; }\n  return 0;\n}\n',
     "", 0],
   // ---- function overloads ----
   // Two candidates, two call sites: each call lands on the member whose exact
@@ -4338,7 +4341,7 @@ import "std/text";
 
 fn main() -> i32 {
   let xs: Array[string] = ["a", "b"];
-  let line = iter::map(xs, fn(s) => "\${s}!").join(" ");
+  let line = iter.map(xs, fn(s) => "\${s}!").join(" ");
   if line != "a! b!" { return 1; }
   return line.len() - 5;
 }
@@ -4354,7 +4357,7 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   let xs: Array[i32] = [1, 2, 3];
-  let total = iter::map(xs, fn(snake_x) => snake_x * 2).sum();
+  let total = iter.map(xs, fn(snake_x) => snake_x * 2).sum();
   if total != 12 { return 1; }
   return total - 12;
 }
@@ -4431,7 +4434,7 @@ fn main() -> i32 {
   // wrong arm, a missed child drop (a leak or a wild pointer), or a re-entry
   // that stopped recycling.
   ["mem/enum-tag-pack",
-    'fn parse(n: i32) -> Result[i32, string] {\n  if n < 0 {\n    return Result::Err("negative");\n  }\n  Result::Ok(n * 2)\n}\nfn none() -> Option[string] {\n  Option::None\n}\nfn churn(n: i32) -> i32 {\n  let mut m: Map[i32, Option[string]] = Map.new();\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    let r = parse(i & 63);\n    acc += match r {\n      Ok(v) => v,\n      Err(msg) => str_len(msg),\n    };\n    if (i & 3) == 0 {\n      m.set(i & 255, Some("${i}"));\n    } else {\n      m.set(i & 255, none());\n    }\n    let slot = m.get(i & 255);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    let cell = Some(i);\n    acc += if cell.isSome() { 1 } else { 2 };\n    i += 1;\n  }\n  let mut k = 0;\n  while k < 256 {\n    let slot = m.get(k);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    k += 1;\n  }\n  acc + m.len()\n}\nfn main() -> i32 {\n  churn(8000) + churn(8000)\n}\n',
+    'fn parse(n: i32) -> Result[i32, string] {\n  if n < 0 {\n    return Result.Err("negative");\n  }\n  Result.Ok(n * 2)\n}\nfn none() -> Option[string] {\n  Option.None\n}\nfn churn(n: i32) -> i32 {\n  let mut m: Map[i32, Option[string]] = Map.new();\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    let r = parse(i & 63);\n    acc += match r {\n      Ok(v) => v,\n      Err(msg) => str_len(msg),\n    };\n    if (i & 3) == 0 {\n      m.set(i & 255, Some("${i}"));\n    } else {\n      m.set(i & 255, none());\n    }\n    let slot = m.get(i & 255);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    let cell = Some(i);\n    acc += if cell.isSome() { 1 } else { 2 };\n    i += 1;\n  }\n  let mut k = 0;\n  while k < 256 {\n    let slot = m.get(k);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    k += 1;\n  }\n  acc + m.len()\n}\nfn main() -> i32 {\n  churn(8000) + churn(8000)\n}\n',
     "TWICE",
     { }],
   // The packed tag's WEAK-RETIRE law (packaudit): a weak handle over a
@@ -4445,7 +4448,7 @@ fn main() -> i32 {
   // died inside weak_new answer None and retire every churn iteration, and
   // TWICE re-entry recycles the retired 16/24-byte classes across runs.
   ["mem/enum-tag-weak-retire",
-    'enum Frame { Empty, Node(string, i32), Big(i64) }\nfn pick(i: i32) -> Frame {\n  if (i & 3) == 0 { Frame::Big(9000000000i64 + i as i64) }\n  else if (i & 3) == 1 { Frame::Node("node", i) }\n  else { Frame::Empty }\n}\nfn churn(n: i32) -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    if (i & 1) == 0 {\n      let f = pick(i);\n      let w = weak_new(f);\n      acc += match weak_upgrade(w) {\n        Some(frame) => match frame {\n          Frame::Empty => 1,\n          Frame::Node(s, v) => str_len(s) + v,\n          Frame::Big(v) => if v > 8000000000i64 { 7 } else { 70 },\n        },\n        None => 900,\n      };\n    } else {\n      let w = weak_new(pick(i));\n      acc += match weak_upgrade(w) {\n        Some(_) => 9000,\n        None => 2,\n      };\n    }\n    i += 1;\n  }\n  acc\n}\nfn main() -> i32 { churn(4000) + churn(4000) }\n',
+    'enum Frame { Empty, Node(string, i32), Big(i64) }\nfn pick(i: i32) -> Frame {\n  if (i & 3) == 0 { Frame.Big(9000000000i64 + i as i64) }\n  else if (i & 3) == 1 { Frame.Node("node", i) }\n  else { Frame.Empty }\n}\nfn churn(n: i32) -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    if (i & 1) == 0 {\n      let f = pick(i);\n      let w = weak_new(f);\n      acc += match weak_upgrade(w) {\n        Some(frame) => match frame {\n          Frame.Empty => 1,\n          Frame.Node(s, v) => str_len(s) + v,\n          Frame.Big(v) => if v > 8000000000i64 { 7 } else { 70 },\n        },\n        None => 900,\n      };\n    } else {\n      let w = weak_new(pick(i));\n      acc += match weak_upgrade(w) {\n        Some(_) => 9000,\n        None => 2,\n      };\n    }\n    i += 1;\n  }\n  acc\n}\nfn main() -> i32 { churn(4000) + churn(4000) }\n',
     "TWICE",
     { }],
   // Deferred initialization: reads before the initializing assignment are
@@ -5681,14 +5684,14 @@ fn mkArr(n: i32, seed: i32) -> Array[f32] {
   out
 }
 
-fn asMat(arr: Array[f32], n: i32) -> nn::Matrix {
-  match nn::ofShape(1, n, arr) {
-    Result::Ok(m) => m,
-    Result::Err(_) => nn::Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+fn asMat(arr: Array[f32], n: i32) -> nn.Matrix {
+  match nn.ofShape(1, n, arr) {
+    Result.Ok(m) => m,
+    Result.Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
   }
 }
 
-fn cellDev(m: nn::Matrix, a: Array[f32], b: Array[f32], which: i32) -> i32 {
+fn cellDev(m: nn.Matrix, a: Array[f32], b: Array[f32], which: i32) -> i32 {
   let mut dev = 0;
   let mut i = 0;
   let k: f32 = 0.7071067811865476;
@@ -5718,34 +5721,34 @@ fn main() -> i32 {
     let b = mkArr(n, 987654321);
     let ma = asMat(a, n);
     let mb = asMat(b, n);
-    match nn::add(ma, mb) {
-      Result::Ok(m) => { dev += cellDev(m, a, b, 0); }
-      Result::Err(_) => { dev += 1000; }
+    match nn.add(ma, mb) {
+      Result.Ok(m) => { dev += cellDev(m, a, b, 0); }
+      Result.Err(_) => { dev += 1000; }
     }
-    match nn::sub(ma, mb) {
-      Result::Ok(m) => { dev += cellDev(m, a, b, 1); }
-      Result::Err(_) => { dev += 1000; }
+    match nn.sub(ma, mb) {
+      Result.Ok(m) => { dev += cellDev(m, a, b, 1); }
+      Result.Err(_) => { dev += 1000; }
     }
-    match nn::hadamard(ma, mb) {
-      Result::Ok(m) => { dev += cellDev(m, a, b, 2); }
-      Result::Err(_) => { dev += 1000; }
+    match nn.hadamard(ma, mb) {
+      Result.Ok(m) => { dev += cellDev(m, a, b, 2); }
+      Result.Err(_) => { dev += 1000; }
     }
-    dev += cellDev(nn::scale(ma, 0.7071067811865476), a, b, 3);
+    dev += cellDev(nn.scale(ma, 0.7071067811865476), a, b, 3);
     n += 1;
   }
   let big = mkArr(1001, 424242424);
   let b2 = mkArr(1001, 987654321);
   let m = asMat(big, 1001);
   let mb = asMat(b2, 1001);
-  match nn::add(m, mb) {
-    Result::Ok(added) => {
+  match nn.add(m, mb) {
+    Result.Ok(added) => {
       let mut i = 0;
       while i < 1001 {
         if added.data[i].toBits() != (big[i] + b2[i]).toBits() { dev += 1; }
         i += 1;
       }
     }
-    Result::Err(_) => { dev += 1000; }
+    Result.Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -5787,10 +5790,10 @@ fn mkArr(n: i32, seed: i32) -> Array[f32] {
   out
 }
 
-fn asMat(arr: Array[f32], n: i32) -> nn::Matrix {
-  match nn::ofShape(1, n, arr) {
-    Result::Ok(m) => m,
-    Result::Err(_) => nn::Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+fn asMat(arr: Array[f32], n: i32) -> nn.Matrix {
+  match nn.ofShape(1, n, arr) {
+    Result.Ok(m) => m,
+    Result.Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
   }
 }
 
@@ -5804,18 +5807,18 @@ fn sgdDev(n: i32) -> i32 {
   let lr: f32 = 0.01;
   let mu: f32 = 0.9;
   let mut dev = 0;
-  match nn::sgdStep(p, pg, lr) {
-    Result::Ok(out) => {
+  match nn.sgdStep(p, pg, lr) {
+    Result.Ok(out) => {
       let mut i = 0;
       while i < n {
         if out.data[i].toBits() != (a[i] - lr * g[i]).toBits() { dev += 1; }
         i += 1;
       }
     }
-    Result::Err(_) => { dev += 1000; }
+    Result.Err(_) => { dev += 1000; }
   }
-  match nn::sgdMomentumStep(p, pg, pv, lr, mu) {
-    Result::Ok(pair) => {
+  match nn.sgdMomentumStep(p, pg, pv, lr, mu) {
+    Result.Ok(pair) => {
       let (nextP, nextV) = pair;
       let mut i = 0;
       while i < n {
@@ -5825,7 +5828,7 @@ fn sgdDev(n: i32) -> i32 {
         i += 1;
       }
     }
-    Result::Err(_) => { dev += 1000; }
+    Result.Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -5838,12 +5841,12 @@ fn main() -> i32 {
   let a = mkArr(1001, 123456789);
   let g = mkArr(1001, 987654321);
   let v = mkArr(1001, 555555555);
-  let first = nn::sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
-  let second = nn::sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
+  let first = nn.sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
+  let second = nn.sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
   match first {
-    Result::Ok(f) => {
+    Result.Ok(f) => {
       match second {
-        Result::Ok(s2) => {
+        Result.Ok(s2) => {
           let (fp, fv) = f;
           let (sp, sv) = s2;
           let mut i = 0;
@@ -5854,10 +5857,10 @@ fn main() -> i32 {
             i += 1;
           }
         }
-        Result::Err(_) => { dev += 1000; }
+        Result.Err(_) => { dev += 1000; }
       }
     }
-    Result::Err(_) => { dev += 1000; }
+    Result.Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -5900,10 +5903,10 @@ fn mkArr(n: i32, seed: i32) -> Array[f32] {
   out
 }
 
-fn asMat(arr: Array[f32], rows: i32, cols: i32) -> nn::Matrix {
-  match nn::ofShape(rows, cols, arr) {
-    Result::Ok(m) => m,
-    Result::Err(_) => nn::Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+fn asMat(arr: Array[f32], rows: i32, cols: i32) -> nn.Matrix {
+  match nn.ofShape(rows, cols, arr) {
+    Result.Ok(m) => m,
+    Result.Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
   }
 }
 
@@ -5912,8 +5915,8 @@ fn dbDev(inRows: i32, inCols: i32, outCols: i32, seedBase: i32) -> i32 {
   let weights = asMat(mkArr(inCols * outCols, seedBase + 1), inCols, outCols);
   let gradOut = asMat(mkArr(inRows * outCols, seedBase + 2), inRows, outCols);
   let mut dev = 0;
-  match nn::denseBackward(input, weights, gradOut) {
-    Result::Ok(triple) => {
+  match nn.denseBackward(input, weights, gradOut) {
+    Result.Ok(triple) => {
       let (dW, db, dX) = triple;
       if dW.rows != inCols || dW.cols != outCols { dev += 1000; }
       if dX.rows != inRows || dX.cols != inCols { dev += 1000; }
@@ -5931,7 +5934,7 @@ fn dbDev(inRows: i32, inCols: i32, outCols: i32, seedBase: i32) -> i32 {
         j += 1;
       }
     }
-    Result::Err(_) => { dev += 1000; }
+    Result.Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -5955,23 +5958,23 @@ fn main() -> i32 {
   ["std-law/fmt-fixed-snap-law", "STDDEP " + `import "std/fmt";
 
 fn main() -> i32 {
-  let mut f = fmt::spec();
+  let mut f = fmt.spec();
   f.prec = 2;
-  println(fmt::f64(0 - 0.001, f));
-  println(fmt::fixed(0 - 0.001, 2));
-  println(fmt::f64(0 - 1.5, f));
-  println(fmt::fixed(0 - 1.5, 2));
-  println(fmt::fixed(0 - 0.5, 0));
-  println(fmt::fixed(0 - 0.4, 0));
-  println(fmt::fixed(0.0, 2));
-  println(fmt::fixed(0.0 * -1.0, 2));
-  println(fmt::fixed(1234.5678, 2));
-  println(fmt::fixed(1e21, 2));
-  println(fmt::fixed(3.14159, 0));
-  println(fmt::fixed(0.5, 27));
-  println(fmt::fixed(0.0 / 0.0, 2));
-  println(fmt::fixed(1.0 / 0.0, 2));
-  println(fmt::fixed(-1.0 / 0.0, 2));
+  println(fmt.f64(0 - 0.001, f));
+  println(fmt.fixed(0 - 0.001, 2));
+  println(fmt.f64(0 - 1.5, f));
+  println(fmt.fixed(0 - 1.5, 2));
+  println(fmt.fixed(0 - 0.5, 0));
+  println(fmt.fixed(0 - 0.4, 0));
+  println(fmt.fixed(0.0, 2));
+  println(fmt.fixed(0.0 * -1.0, 2));
+  println(fmt.fixed(1234.5678, 2));
+  println(fmt.fixed(1e21, 2));
+  println(fmt.fixed(3.14159, 0));
+  println(fmt.fixed(0.5, 27));
+  println(fmt.fixed(0.0 / 0.0, 2));
+  println(fmt.fixed(1.0 / 0.0, 2));
+  println(fmt.fixed(-1.0 / 0.0, 2));
   0
 }
 `, "-0.00\n0.00\n-1.50\n-1.50\n-1\n0\n0.00\n0.00\n1234.57\n1000000000000000000000.00\n3\n0.500000000000000000000000000\nnan\ninf\n-inf\n", 0],
@@ -6019,11 +6022,11 @@ fn main() -> i32 {
   let mut ws = "";
   let mut i = 0;
   while i <= b.len() {
-    let c = bytesio::peek(b, i) as byte as char;
-    if text::isAsciiDigit(c) { dg += "1"; } else { dg += "0"; }
-    if text::isAsciiAlpha(c) { al += "1"; } else { al += "0"; }
-    if text::isAsciiHex(c) { hx += "1"; } else { hx += "0"; }
-    if text::isAsciiWhitespace(c) { ws += "1"; } else { ws += "0"; }
+    let c = bytesio.peek(b, i) as byte as char;
+    if text.isAsciiDigit(c) { dg += "1"; } else { dg += "0"; }
+    if text.isAsciiAlpha(c) { al += "1"; } else { al += "0"; }
+    if text.isAsciiHex(c) { hx += "1"; } else { hx += "0"; }
+    if text.isAsciiWhitespace(c) { ws += "1"; } else { ws += "0"; }
     i += 1;
   }
   println("dg=\${dg}");
@@ -6038,10 +6041,10 @@ fn main() -> i32 {
   let mut an = "";
   i = 0;
   while i <= b.len() {
-    let c = bytesio::peek(b, i) as byte as char;
-    if text::isAsciiUpper(c) { up += "1"; } else { up += "0"; }
-    if text::isAsciiLower(c) { lo += "1"; } else { lo += "0"; }
-    if text::isAsciiAlnum(c) { an += "1"; } else { an += "0"; }
+    let c = bytesio.peek(b, i) as byte as char;
+    if text.isAsciiUpper(c) { up += "1"; } else { up += "0"; }
+    if text.isAsciiLower(c) { lo += "1"; } else { lo += "0"; }
+    if text.isAsciiAlnum(c) { an += "1"; } else { an += "0"; }
     i += 1;
   }
   println("up=\${up}");
@@ -6052,8 +6055,8 @@ fn main() -> i32 {
   let mut sd = "";
   let mut sa = "";
   for c in "a9:Aé" {
-    if text::isAsciiDigit(c) { sd += "1"; } else { sd += "0"; }
-    if text::isAsciiAlpha(c) { sa += "1"; } else { sa += "0"; }
+    if text.isAsciiDigit(c) { sd += "1"; } else { sd += "0"; }
+    if text.isAsciiAlpha(c) { sa += "1"; } else { sa += "0"; }
   }
   println("cs dg=\${sd}");
   println("cs al=\${sa}");
@@ -6076,10 +6079,10 @@ fn main() -> i32 {
 fn main() -> i32 {
   let paragraph = "rho はコンパイラで wasm を出力する";
   // One column per character, the caller's measurer spelled inline.
-  println(text::join(text::lineBreaks(paragraph, 10, fn(s) => s.charsCount()), "|"));
+  println(text.join(text.lineBreaks(paragraph, 10, fn(s) => s.charsCount()), "|"));
   // The termination law: a width smaller than one CJK character answers
   // the characters, never an infinite loop, chunks may exceed maxWidth.
-  println(text::join(text::lineBreaks(paragraph, 3, fn(s) => s.charsCount()), "|"));
+  println(text.join(text.lineBreaks(paragraph, 3, fn(s) => s.charsCount()), "|"));
   0
 }
 `, "rho はコンパイラ|で wasm を出力|する\nrho|はコン|パイラ|で|wasm|を出力|する\n", 0],
@@ -6111,39 +6114,39 @@ fn show(a: Array[string]) -> string {
 
 fn main() -> i32 {
   // replaceFirst: one splice, then the scan stops there.
-  if text::replaceFirst("a,b,c", ",", ";") != "a;b,c" { return 1; }
-  if text::replaceFirst("aaa", "a", "ab") != "abaa" { return 2; }
-  if text::replaceFirst("aaa", "aaa", "aaa") != "aaa" { return 3; }
-  if text::replaceFirst("rho", "x", "y") != "rho" { return 4; }
-  if text::replaceFirst("rho", "", "-") != "rho" { return 5; }
-  if text::replaceFirst("héllo", "l", "L") != "héLlo" { return 6; }
+  if text.replaceFirst("a,b,c", ",", ";") != "a;b,c" { return 1; }
+  if text.replaceFirst("aaa", "a", "ab") != "abaa" { return 2; }
+  if text.replaceFirst("aaa", "aaa", "aaa") != "aaa" { return 3; }
+  if text.replaceFirst("rho", "x", "y") != "rho" { return 4; }
+  if text.replaceFirst("rho", "", "-") != "rho" { return 5; }
+  if text.replaceFirst("héllo", "l", "L") != "héLlo" { return 6; }
   // splitN: the budget caps the cuts, the remainder rides whole.
-  if show(text::splitN("a,b,c,d", ",", 3)) != "[a,b,c,d]" { return 7; }
-  if show(text::splitN("a,b,c", ",", 2)) != "[a,b,c]" { return 8; }
-  if show(text::splitN("a,b,c", ",", 1)) != "[a,b,c]" { return 9; }
-  if text::splitN("a,b,c", ",", 0).len() != 0 { return 10; }
-  if text::splitN("a,b,c", ",", 0 - 1).len() != 0 { return 11; }
-  if show(text::splitN("a,", ",", 2)) != "[a,]" { return 12; }
-  if show(text::splitN("abc", "", 2)) != "[abc]" { return 13; }
+  if show(text.splitN("a,b,c,d", ",", 3)) != "[a,b,c,d]" { return 7; }
+  if show(text.splitN("a,b,c", ",", 2)) != "[a,b,c]" { return 8; }
+  if show(text.splitN("a,b,c", ",", 1)) != "[a,b,c]" { return 9; }
+  if text.splitN("a,b,c", ",", 0).len() != 0 { return 10; }
+  if text.splitN("a,b,c", ",", 0 - 1).len() != 0 { return 11; }
+  if show(text.splitN("a,", ",", 2)) != "[a,]" { return 12; }
+  if show(text.splitN("abc", "", 2)) != "[abc]" { return 13; }
   // splitOnce: the first cut as a pair; the empty separator cuts at 0.
-  match text::splitOnce("k=v=w", "=") {
-    Option::Some((k, v)) => {
+  match text.splitOnce("k=v=w", "=") {
+    Option.Some((k, v)) => {
       if k != "k" || v != "v=w" { return 14; }
     },
-    Option::None => { return 14; },
+    Option.None => { return 14; },
   }
-  if text::splitOnce("a,", ",").isNone() { return 15; }
-  if text::splitOnce("plain", "").isNone() { return 16; }
-  if text::splitOnce("no-sep", "=").isSome() { return 17; }
-  if text::splitOnce("", ",").isSome() { return 18; }
+  if text.splitOnce("a,", ",").isNone() { return 15; }
+  if text.splitOnce("plain", "").isNone() { return 16; }
+  if text.splitOnce("no-sep", "=").isSome() { return 17; }
+  if text.splitOnce("", ",").isSome() { return 18; }
   // editDistance: the unit cost law — symmetric, char-indexed, the
   // transposition two operations, the empty side the other's count.
-  if text::editDistance("kitten", "sitting") != 3 { return 19; }
-  if text::editDistance("sitting", "kitten") != 3 { return 20; }
-  if text::editDistance("ab", "ba") != 2 { return 21; }
-  if text::editDistance("", "abc") != 3 { return 22; }
-  if text::editDistance("héllo", "héllo") != 0 { return 23; }
-  if text::editDistance("漢字テスト", "漢字トスト") != 1 { return 24; }
+  if text.editDistance("kitten", "sitting") != 3 { return 19; }
+  if text.editDistance("sitting", "kitten") != 3 { return 20; }
+  if text.editDistance("ab", "ba") != 2 { return 21; }
+  if text.editDistance("", "abc") != 3 { return 22; }
+  if text.editDistance("héllo", "héllo") != 0 { return 23; }
+  if text.editDistance("漢字テスト", "漢字トスト") != 1 { return 24; }
   0
 }
 `, "", 0],
@@ -6159,42 +6162,42 @@ fn main() -> i32 {
   // objects.
   ["std-law/parse-error-positions-leakfree", "STDDEP " + `import "std/parse";
 
-fn at(r: Result[i32, parse::ParseErr]) -> string {
+fn at(r: Result[i32, parse.ParseErr]) -> string {
   match r {
-    Result::Ok(v) => "ok \${v}",
-    Result::Err(e) => "\${e.msg}@\${e.pos}",
+    Result.Ok(v) => "ok \${v}",
+    Result.Err(e) => "\${e.msg}@\${e.pos}",
   }
 }
 
-fn at64(r: Result[i64, parse::ParseErr]) -> string {
+fn at64(r: Result[i64, parse.ParseErr]) -> string {
   match r {
-    Result::Ok(v) => "ok \${v}",
-    Result::Err(e) => "\${e.msg}@\${e.pos}",
+    Result.Ok(v) => "ok \${v}",
+    Result.Err(e) => "\${e.msg}@\${e.pos}",
   }
 }
 
 fn main() -> i32 {
   // Shape baseline: the offending character's index.
-  println(at(parse::parseI32("12x")));
+  println(at(parse.parseI32("12x")));
   // Range errors name the digit that crossed the limit.
-  println(at(parse::parseI32("2147483648")));
-  println(at(parse::parseI32("-2147483649")));
-  println(at(parse::parseI32In("-80000001", 16)));
-  println(at64(parse::parseI64("9223372036854775808")));
-  println(at64(parse::parseI64("-9223372036854775809")));
-  println(at64(parse::parseI64In("ffffffffffffffff", 16)));
+  println(at(parse.parseI32("2147483648")));
+  println(at(parse.parseI32("-2147483649")));
+  println(at(parse.parseI32In("-80000001", 16)));
+  println(at64(parse.parseI64("9223372036854775808")));
+  println(at64(parse.parseI64("-9223372036854775809")));
+  println(at64(parse.parseI64In("ffffffffffffffff", 16)));
   // Mid-run overflow: the scan stops at the crossing digit; the digits
   // after it, and any junk following them, are never examined.
-  println(at64(parse::parseI64("99999999999999999999")));
-  println(at64(parse::parseI64("99999999999999999999x")));
+  println(at64(parse.parseI64("99999999999999999999")));
+  println(at64(parse.parseI64("99999999999999999999x")));
   // Shape errors keep their positions.
-  println(at(parse::parseI32("")));
-  println(at(parse::parseI32("+")));
-  println(at(parse::parseI32In("ffg", 16)));
+  println(at(parse.parseI32("")));
+  println(at(parse.parseI32("+")));
+  println(at(parse.parseI32In("ffg", 16)));
   // Float overflow is a value, not an error: no pos exists.
-  match parse::parseF64("1e999") {
-    Result::Ok(v) => println("ok \${v}"),
-    Result::Err(e) => println("err \${e.msg}@\${e.pos}"),
+  match parse.parseF64("1e999") {
+    Result.Ok(v) => println("ok \${v}"),
+    Result.Err(e) => println("err \${e.msg}@\${e.pos}"),
   }
   // The leak-law churn: a corpus through the whole conversion surface.
   let corpus: Array[string] = Array.new();
@@ -6214,21 +6217,21 @@ fn main() -> i32 {
   while i < 300 {
     let mut k = 0;
     while k < corpus.len() {
-      if !parse::parseI32(corpus[k]).isOk() {
+      if !parse.parseI32(corpus[k]).isOk() {
         hits += 1;
       }
-      if !parse::parseI64(corpus[k]).isOk() {
+      if !parse.parseI64(corpus[k]).isOk() {
         hits += 1;
       }
-      hits += match parse::parseF64(corpus[k]) {
-        Result::Ok(v) => {
+      hits += match parse.parseF64(corpus[k]) {
+        Result.Ok(v) => {
           if v > 1e308 {
             1
           } else {
             0
           }
         },
-        Result::Err(_) => 0,
+        Result.Err(_) => 0,
       };
       k += 1;
     }
@@ -6257,7 +6260,7 @@ fn main() -> i32 {
   // and windows group what PASSES the filter, the take bound ends the
   // stream mid-run while chain's tail rides whole, zip pairs ys[k] with
   // the k-th survivor and stops at the shorter side, flatten bounds the
-  // pieces. The eager twins (arrays::zip/concat/flatten, filter-then-loop)
+  // pieces. The eager twins (arrays.zip/concat/flatten, filter-then-loop)
   // answer element for element the same, and the leak counter reads zero.
   ["std-law/iter-lazy-producers-leakfree", "STDDEP " + `import "std/iter";
 import "std/arrays";
@@ -6286,37 +6289,37 @@ fn main() -> i32 {
   let rows: Array[Array[i32]] = [[1, 2], [3], none, [4]];
   let tail: Array[i32] = [9, 7];
   // enumerate: the SURVIVOR indices — 0:4 1:2 2:8, not the raw slots.
-  let ps = iter::lazy(xs).filter(isEven).enumerate();
+  let ps = iter.lazy(xs).filter(isEven).enumerate();
   if ps.len() != 3 || ps[0].0 != 0 || ps[0].1 != 4 || ps[1].0 != 1 || ps[1].1 != 2 || ps[2].0 != 2 || ps[2].1 != 8 {
     return 1;
   }
-  if iter::lazy(xs).filter(isEven).take(2).enumerate().len() != 2 { return 2; }
+  if iter.lazy(xs).filter(isEven).take(2).enumerate().len() != 2 { return 2; }
   // chunks of the survivors; the take bound ends the stream mid-run.
-  let cs = iter::lazy(xs).filter(isEven).chunks(2);
+  let cs = iter.lazy(xs).filter(isEven).chunks(2);
   if cs.len() != 2 || show(cs[0]) != "4 2" || show(cs[1]) != "8" { return 3; }
-  if iter::lazy(xs).filter(isEven).take(2).chunks(2).len() != 1 { return 4; }
-  if iter::lazy(xs).chunks(0).len() != 0 { return 5; }
+  if iter.lazy(xs).filter(isEven).take(2).chunks(2).len() != 1 { return 4; }
+  if iter.lazy(xs).chunks(0).len() != 0 { return 5; }
   // windows: survivors - n + 1, none when the chain yields fewer than n.
-  if iter::lazy(xs).windows(2).len() != 6 { return 6; }
-  if iter::lazy(xs).windows(9).len() != 0 { return 7; }
-  if iter::lazy(xs).filter(isEven).windows(2).len() != 2 { return 8; }
+  if iter.lazy(xs).windows(2).len() != 6 { return 6; }
+  if iter.lazy(xs).windows(9).len() != 0 { return 7; }
+  if iter.lazy(xs).filter(isEven).windows(2).len() != 2 { return 8; }
   // chain: the tail rides whole past the take bound (concat's law).
-  if show(iter::lazy(xs).filter(isEven).take(2).chain(tail)) != "4 2 9 7" { return 9; }
-  if show(arrays::concat(iter::filter(xs, isEven), tail))
-    != show(iter::lazy(xs).filter(isEven).chain(tail)) { return 10; }
+  if show(iter.lazy(xs).filter(isEven).take(2).chain(tail)) != "4 2 9 7" { return 9; }
+  if show(arrays.concat(iter.filter(xs, isEven), tail))
+    != show(iter.lazy(xs).filter(isEven).chain(tail)) { return 10; }
   // zip: survivor-positional, the shorter side ends the walk.
-  let zp = iter::lazyZip(iter::lazy(xs).filter(isEven), names);
+  let zp = iter.lazyZip(iter.lazy(xs).filter(isEven), names);
   if zp.len() != 3 || zp[0].0 != 4 || zp[0].1 != "a" || zp[2].1 != "c" { return 11; }
-  if iter::lazyZip(iter::lazy(xs), Array.new()).len() != 0 { return 12; }
-  if iter::lazyZip(iter::lazy(xs).filter(isEven), ["x"]).len() != 1 { return 13; }
+  if iter.lazyZip(iter.lazy(xs), Array.new()).len() != 0 { return 12; }
+  if iter.lazyZip(iter.lazy(xs).filter(isEven), ["x"]).len() != 1 { return 13; }
   // flatten: the pieces whole, take bounds the PIECES, the empty piece
   // contributes nothing.
-  if show(iter::lazyFlatten(iter::lazy(rows))) != "1 2 3 4" { return 14; }
-  if show(iter::lazyFlatten(iter::lazy(rows).take(2))) != "1 2 3" { return 15; }
-  if show(arrays::flatten(rows)) != show(iter::lazyFlatten(iter::lazy(rows))) { return 16; }
+  if show(iter.lazyFlatten(iter.lazy(rows))) != "1 2 3 4" { return 14; }
+  if show(iter.lazyFlatten(iter.lazy(rows).take(2))) != "1 2 3" { return 15; }
+  if show(arrays.flatten(rows)) != show(iter.lazyFlatten(iter.lazy(rows))) { return 16; }
   // The same view value answers twice identically — the counter is the
   // walk's, never a closure cell.
-  let reused = iter::lazy(xs).windows(2);
+  let reused = iter.lazy(xs).windows(2);
   if reused.len() != reused.len() { return 17; }
   0
 }
@@ -6369,15 +6372,15 @@ fn doc(s: string) -> Bytes {
   b
 }
 
-fn field(src: Bytes, p: csv::CsvPlan, r: i32, f: i32) -> string {
-  match string::from_bytes(csv::fieldBytes(src, p, r, f)) {
+fn field(src: Bytes, p: csv.CsvPlan, r: i32, f: i32) -> string {
+  match string.from_bytes(csv.fieldBytes(src, p, r, f)) {
     Some(s) => s,
     None => "?",
   }
 }
 
 fn show(b: Bytes) -> string {
-  match string::from_bytes(b) {
+  match string.from_bytes(b) {
     Some(s) => s,
     None => "?",
   }
@@ -6387,41 +6390,41 @@ fn main() -> i32 {
   // A quoted field carries a comma, an escaped quote and a newline; the
   // record after it stays aligned.
   let quoted = doc("a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n");
-  match csv::parse(quoted) {
-    Result::Ok(p) => {
-      if csv::recordCount(p) != 2 { return 1; }
-      if csv::fieldCount(p, 0) != 3 { return 2; }
+  match csv.parse(quoted) {
+    Result.Ok(p) => {
+      if csv.recordCount(p) != 2 { return 1; }
+      if csv.fieldCount(p, 0) != 3 { return 2; }
       if field(quoted, p, 0, 0) != "a" { return 3; }
       if field(quoted, p, 0, 1) != "b,c\\"x\\nl" { return 4; }
       if field(quoted, p, 0, 2) != "d" { return 5; }
       if field(quoted, p, 1, 2) != "3" { return 6; }
       // The writer re-emits the canonical quoting of the same document.
-      if show(csv::writeCsv(quoted, p)) != "a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n" { return 7; }
+      if show(csv.writeCsv(quoted, p)) != "a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n" { return 7; }
     },
-    Result::Err(_) => { return 8; },
+    Result.Err(_) => { return 8; },
   }
   // A blank line between records is a record with one empty field.
   let blank = doc("a\\n\\n1\\n");
-  match csv::parse(blank) {
-    Result::Ok(p) => {
-      if csv::recordCount(p) != 3 || csv::fieldCount(p, 1) != 1 { return 9; }
+  match csv.parse(blank) {
+    Result.Ok(p) => {
+      if csv.recordCount(p) != 3 || csv.fieldCount(p, 1) != 1 { return 9; }
       if field(blank, p, 1, 0) != "" { return 10; }
     },
-    Result::Err(_) => { return 11; },
+    Result.Err(_) => { return 11; },
   }
   // A trailing comma ends the record with an empty final field; empty
   // input parses to zero records.
   let trail = doc("a,b\\n1,\\n");
-  match csv::parse(trail) {
-    Result::Ok(p) => {
-      if csv::recordCount(p) != 2 || csv::fieldCount(p, 1) != 2 { return 12; }
+  match csv.parse(trail) {
+    Result.Ok(p) => {
+      if csv.recordCount(p) != 2 || csv.fieldCount(p, 1) != 2 { return 12; }
       if field(trail, p, 1, 1) != "" { return 13; }
     },
-    Result::Err(_) => { return 14; },
+    Result.Err(_) => { return 14; },
   }
-  match csv::parse(doc("")) {
-    Result::Ok(p) => { if csv::recordCount(p) != 0 { return 15; } },
-    Result::Err(_) => { return 16; },
+  match csv.parse(doc("")) {
+    Result.Ok(p) => { if csv.recordCount(p) != 0 { return 15; } },
+    Result.Err(_) => { return 16; },
   }
   // The BOM is skipped and the byte offsets still count from the document
   // start — fieldBytes answers through the mark (the mark itself pushed
@@ -6433,50 +6436,50 @@ fn main() -> i32 {
   for c in "a,b\\n1,2\\n" {
     bom.push(c as i32);
   }
-  match csv::parse(bom) {
-    Result::Ok(p) => {
-      if csv::recordCount(p) != 2 { return 17; }
+  match csv.parse(bom) {
+    Result.Ok(p) => {
+      if csv.recordCount(p) != 2 { return 17; }
       if field(bom, p, 0, 0) != "a" || field(bom, p, 1, 1) != "2" { return 18; }
     },
-    Result::Err(_) => { return 19; },
+    Result.Err(_) => { return 19; },
   }
   // STRICTNESS: a quote inside an unquoted field, garbage after a closing
   // quote, an unterminated field — each a positioned error, never a trap.
-  match csv::parse(doc("a,b\\"c\\n")) {
-    Result::Ok(_) => { return 20; },
-    Result::Err(e) => {
+  match csv.parse(doc("a,b\\"c\\n")) {
+    Result.Ok(_) => { return 20; },
+    Result.Err(e) => {
       if e.msg != "unexpected '\\"' in unquoted field" || e.line != 1 || e.col != 4 { return 21; }
     },
   }
-  match csv::parse(doc("a,\\"x\\"y\\n")) {
-    Result::Ok(_) => { return 22; },
-    Result::Err(e) => {
+  match csv.parse(doc("a,\\"x\\"y\\n")) {
+    Result.Ok(_) => { return 22; },
+    Result.Err(e) => {
       if e.msg != "unexpected text after closing quote" || e.col != 6 { return 23; }
     },
   }
-  match csv::parse(doc("a,\\"x\\n")) {
-    Result::Ok(_) => { return 24; },
-    Result::Err(e) => {
+  match csv.parse(doc("a,\\"x\\n")) {
+    Result.Ok(_) => { return 24; },
+    Result.Err(e) => {
       if e.msg != "unterminated quoted field" || e.line != 1 || e.col != 3 { return 25; }
     },
   }
   // A record deviating from the header's field count is an error NAMING
   // ITS ROW (complete-document-or-nothing for a caller that prints on Ok).
-  match csv::parse(doc("a,b\\n1\\n")) {
-    Result::Ok(_) => { return 26; },
-    Result::Err(e) => {
+  match csv.parse(doc("a,b\\n1\\n")) {
+    Result.Ok(_) => { return 26; },
+    Result.Err(e) => {
       if e.msg != "row 2 has 1 fields, header has 2" || e.line != 2 || e.col != 1 { return 27; }
     },
   }
   // The churn law: 200 parse/field/writer rounds end leak-free.
   let mut i = 0;
   while i < 200 {
-    match csv::parse(quoted) {
-      Result::Ok(p) => {
+    match csv.parse(quoted) {
+      Result.Ok(p) => {
         if field(quoted, p, 0, 1) != "b,c\\"x\\nl" { return 28; }
-        if show(csv::writeCsv(quoted, p)) != "a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n" { return 29; }
+        if show(csv.writeCsv(quoted, p)) != "a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n" { return 29; }
       },
-      Result::Err(_) => { return 30; },
+      Result.Err(_) => { return 30; },
     }
     i += 1;
   }
@@ -6500,7 +6503,7 @@ fn cat(b: Bytes, s: string) {
 }
 
 fn show(b: Bytes) -> string {
-  match string::from_bytes(b) {
+  match string.from_bytes(b) {
     Some(s) => s,
     None => "?",
   }
@@ -6526,32 +6529,32 @@ fn iniDoc() -> Bytes {
 
 fn main() -> i32 {
   let src = iniDoc();
-  match ini::parse(src) {
-    Result::Ok(p) => {
+  match ini.parse(src) {
+    Result.Ok(p) => {
       // Three sections: "" (keys before any header land there, first),
       // then one, then two.
       if p.secNameStart.len() != 3 { return 1; }
       if p.secItems[0].len() != 1 { return 2; }
-      if show(ini::keyBytes(src, p, 0, 0)) != "top" { return 3; }
-      if show(ini::valueBytes(src, p, 0, 0)) != "before" { return 4; }
+      if show(ini.keyBytes(src, p, 0, 0)) != "top" { return 3; }
+      if show(ini.valueBytes(src, p, 0, 0)) != "before" { return 4; }
       // The reopened section merged into its first position; the
       // duplicate key kept its FIRST slot and took the LAST value.
       if p.secItems[1].len() != 3 { return 5; }
-      if show(ini::keyBytes(src, p, 1, 0)) != "k" { return 6; }
-      if show(ini::valueBytes(src, p, 1, 0)) != "last" { return 7; }
+      if show(ini.keyBytes(src, p, 1, 0)) != "k" { return 6; }
+      if show(ini.valueBytes(src, p, 1, 0)) != "last" { return 7; }
       // Single quotes: no escape processing, the backslash is data.
-      let raw = ini::valueBytes(src, p, 1, 1);
+      let raw = ini.valueBytes(src, p, 1, 1);
       if raw.len() != 6 || raw[2] != 0x5C { return 8; }
-      if show(ini::keyBytes(src, p, 1, 1)) != "path" { return 9; }
-      if show(ini::keyBytes(src, p, 1, 2)) != "cmd" { return 10; }
-      let semi = ini::valueBytes(src, p, 1, 2);
+      if show(ini.keyBytes(src, p, 1, 1)) != "path" { return 9; }
+      if show(ini.keyBytes(src, p, 1, 2)) != "cmd" { return 10; }
+      let semi = ini.valueBytes(src, p, 1, 2);
       if semi.len() != 2 || semi[0] != 0x3B { return 11; }
       // The double-quoted \\n unescaped to one real newline byte.
-      let msg = ini::valueBytes(src, p, 2, 0);
+      let msg = ini.valueBytes(src, p, 2, 0);
       if msg.len() != 3 || msg[1] != 0x0A { return 12; }
       // writeIni re-quotes what would not survive: the ';' value comes
       // back double-quoted, and the whole document round-trips.
-      let out = ini::writeIni(src, p);
+      let out = ini.writeIni(src, p);
       let mut sawQuotedSemi = false;
       let mut i = 0;
       while i + 1 < out.len() {
@@ -6561,46 +6564,46 @@ fn main() -> i32 {
         i += 1;
       }
       if !sawQuotedSemi { return 13; }
-      match ini::parse(out) {
-        Result::Ok(p2) => {
-          if show(ini::valueBytes(out, p2, 1, 0)) != "last" { return 14; }
-          if show(ini::valueBytes(out, p2, 1, 2)) != ";x" { return 15; }
-          let m2 = ini::valueBytes(out, p2, 2, 0);
+      match ini.parse(out) {
+        Result.Ok(p2) => {
+          if show(ini.valueBytes(out, p2, 1, 0)) != "last" { return 14; }
+          if show(ini.valueBytes(out, p2, 1, 2)) != ";x" { return 15; }
+          let m2 = ini.valueBytes(out, p2, 2, 0);
           if m2.len() != 3 || m2[1] != 0x0A { return 16; }
         },
-        Result::Err(_) => { return 17; },
+        Result.Err(_) => { return 17; },
       }
     },
-    Result::Err(_) => { return 18; },
+    Result.Err(_) => { return 18; },
   }
   // Malformed lines answer positioned errors: a line with no '=', text
   // after a closing quote, an empty section name.
-  match ini::parse("justkey\\n".intoBytes()) {
-    Result::Ok(_) => { return 19; },
-    Result::Err(e) => {
+  match ini.parse("justkey\\n".intoBytes()) {
+    Result.Ok(_) => { return 19; },
+    Result.Err(e) => {
       if e.msg != "expected '='" || e.line != 1 { return 20; }
     },
   }
-  match ini::parse("a = \\"x\\" y\\n".intoBytes()) {
-    Result::Ok(_) => { return 21; },
-    Result::Err(e) => {
+  match ini.parse("a = \\"x\\" y\\n".intoBytes()) {
+    Result.Ok(_) => { return 21; },
+    Result.Err(e) => {
       if e.msg != "unexpected text after value" { return 22; }
     },
   }
-  match ini::parse("[]\\n".intoBytes()) {
-    Result::Ok(_) => { return 23; },
-    Result::Err(e) => {
+  match ini.parse("[]\\n".intoBytes()) {
+    Result.Ok(_) => { return 23; },
+    Result.Err(e) => {
       if e.msg != "empty section name" { return 24; }
     },
   }
   // The churn law: 200 parse/access rounds end leak-free.
   let mut i = 0;
   while i < 200 {
-    match ini::parse(src) {
-      Result::Ok(p) => {
-        if show(ini::valueBytes(src, p, 1, 0)) != "last" { return 25; }
+    match ini.parse(src) {
+      Result.Ok(p) => {
+        if show(ini.valueBytes(src, p, 1, 0)) != "last" { return 25; }
       },
-      Result::Err(_) => { return 26; },
+      Result.Err(_) => { return 26; },
     }
     i += 1;
   }
@@ -6625,69 +6628,69 @@ fn pushAll(b: Bytes, vals: Array[i32]) {
 fn main() -> i32 {
   let mut b = Bytes.new();
   pushAll(b, [0x00, 0xDE, 0xAD, 0xBE, 0xEF, 0xFF]);
-  if hex::encode(b, false) != "00deadbeefff" { return 1; }
-  if hex::encode(b, true) != "00DEADBEEFFF" { return 2; }
+  if hex.encode(b, false) != "00deadbeefff" { return 1; }
+  if hex.encode(b, true) != "00DEADBEEFFF" { return 2; }
   // encodeStr hexes the UTF-8 bytes: same text, same answer either way.
-  if hex::encodeStr("héllo", false) != hex::encode("héllo".intoBytes(), false) { return 3; }
-  if hex::encodeStr("é", false) != "c3a9" { return 4; }
+  if hex.encodeStr("héllo", false) != hex.encode("héllo".intoBytes(), false) { return 3; }
+  if hex.encodeStr("é", false) != "c3a9" { return 4; }
   // Decoding accepts either case per digit, mixed freely.
-  match hex::decode("Ff0a") {
-    Result::Ok(d) => {
+  match hex.decode("Ff0a") {
+    Result.Ok(d) => {
       if d.len() != 2 || d[0] != 0xFF || d[1] != 0x0A { return 5; }
     },
-    Result::Err(_) => { return 6; },
+    Result.Err(_) => { return 6; },
   }
   // Odd length fails at charsCount — where the missing digit would sit.
-  match hex::decode("abc") {
-    Result::Ok(_) => { return 7; },
-    Result::Err(e) => {
+  match hex.decode("abc") {
+    Result.Ok(_) => { return 7; },
+    Result.Err(e) => {
       if e.msg != "odd length" || e.pos != 3 { return 8; }
     },
   }
   // A non-hex digit fails at its own character index.
-  match hex::decode("zz") {
-    Result::Ok(_) => { return 9; },
-    Result::Err(e) => {
+  match hex.decode("zz") {
+    Result.Ok(_) => { return 9; },
+    Result.Err(e) => {
       if e.msg != "invalid hex digit" || e.pos != 0 { return 10; }
     },
   }
   // The invalid digit needs an even length (odd length answers first,
   // at charsCount): the space at index 2 is the offender.
-  match hex::decode("aa z") {
-    Result::Ok(_) => { return 11; },
-    Result::Err(e) => {
+  match hex.decode("aa z") {
+    Result.Ok(_) => { return 11; },
+    Result.Err(e) => {
       if e.msg != "invalid hex digit" || e.pos != 2 { return 12; }
     },
   }
   // The digit table: both sides of every range, either case; the
   // characters just outside answer -1.
-  if hex::digitVal('0' as i32) != 0 || hex::digitVal('9' as i32) != 9 { return 13; }
-  if hex::digitVal('A' as i32) != 10 || hex::digitVal('F' as i32) != 15 { return 14; }
-  if hex::digitVal('a' as i32) != 10 || hex::digitVal('f' as i32) != 15 { return 15; }
-  if hex::digitVal('g' as i32) != -1 || hex::digitVal('/' as i32) != -1 || hex::digitVal(':' as i32) != -1 { return 16; }
+  if hex.digitVal('0' as i32) != 0 || hex.digitVal('9' as i32) != 9 { return 13; }
+  if hex.digitVal('A' as i32) != 10 || hex.digitVal('F' as i32) != 15 { return 14; }
+  if hex.digitVal('a' as i32) != 10 || hex.digitVal('f' as i32) != 15 { return 15; }
+  if hex.digitVal('g' as i32) != -1 || hex.digitVal('/' as i32) != -1 || hex.digitVal(':' as i32) != -1 { return 16; }
   // The whole literal only: "0x" prefixes fail like any bad digit.
-  match hex::decode("0xFF") {
-    Result::Ok(_) => { return 17; },
-    Result::Err(e) => {
+  match hex.decode("0xFF") {
+    Result.Ok(_) => { return 17; },
+    Result.Err(e) => {
       if e.pos != 1 { return 18; }
     },
   }
   // Round trips in both directions, empty included, under churn.
   let mut i = 0;
   while i < 200 {
-    let s = hex::encode(b, i % 2 == 0);
-    match hex::decode(s) {
-      Result::Ok(back) => {
+    let s = hex.encode(b, i % 2 == 0);
+    match hex.decode(s) {
+      Result.Ok(back) => {
         if back != b { return 19; }
       },
-      Result::Err(_) => { return 20; },
+      Result.Err(_) => { return 20; },
     }
     i += 1;
   }
-  if hex::encode(Bytes.new(), false) != "" { return 21; }
-  match hex::decode("") {
-    Result::Ok(d) => { if d.len() != 0 { return 22; } },
-    Result::Err(_) => { return 23; },
+  if hex.encode(Bytes.new(), false) != "" { return 21; }
+  match hex.decode("") {
+    Result.Ok(d) => { if d.len() != 0 { return 22; } },
+    Result.Err(_) => { return 23; },
   }
   0
 }
@@ -6704,54 +6707,54 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   // Zero is the empty array; a negative i64 yields the zero magnitude.
-  if bigint::fromI64(0).len() != 0 { return 1; }
-  if bigint::fromI64(-5).len() != 0 { return 2; }
+  if bigint.fromI64(0).len() != 0 { return 1; }
+  if bigint.fromI64(-5).len() != 0 { return 2; }
   // Value order over limb count: 1 < 2^100 even though 2^100 has the
   // longer array.
-  let one = bigint::fromI64(1);
-  let big = bigint::pow2(100);
-  if bigint::compare(one, big) != -1 { return 3; }
-  if bigint::compare(big, one) != 1 { return 4; }
-  if bigint::compare(big, big) != 0 { return 5; }
+  let one = bigint.fromI64(1);
+  let big = bigint.pow2(100);
+  if bigint.compare(one, big) != -1 { return 3; }
+  if bigint.compare(big, one) != 1 { return 4; }
+  if bigint.compare(big, big) != 0 { return 5; }
   // 2^100 exact — a value no i64 can hold.
-  if bigint::toDecimalString(big) != "1267650600228229401496703205376" { return 6; }
+  if bigint.toDecimalString(big) != "1267650600228229401496703205376" { return 6; }
   // add carries every bit: 2^100 + 2^100 IS 2^101.
-  if bigint::compare(bigint::add(big, big), bigint::pow2(101)) != 0 { return 7; }
+  if bigint.compare(bigint.add(big, big), bigint.pow2(101)) != 0 { return 7; }
   // sub below zero answers the ZERO magnitude; a - a trims to it too.
-  if bigint::sub(one, big).len() != 0 { return 8; }
-  if bigint::sub(big, big).len() != 0 { return 9; }
+  if bigint.sub(one, big).len() != 0 { return 8; }
+  if bigint.sub(big, big).len() != 0 { return 9; }
   // mul carries every bit: 20! exact through the loop.
   let mut f = one;
   let mut k = 2;
   while k <= 20 {
-    f = bigint::mul(f, bigint::fromI64(k as i64));
+    f = bigint.mul(f, bigint.fromI64(k as i64));
     k += 1;
   }
-  if bigint::toDecimalString(f) != "2432902008176640000" { return 10; }
+  if bigint.toDecimalString(f) != "2432902008176640000" { return 10; }
   // fromDecimalString round-trips and refuses non-decimal text.
-  match bigint::fromDecimalString("2432902008176640000") {
+  match bigint.fromDecimalString("2432902008176640000") {
     Some(v) => {
-      if bigint::toDecimalString(v) != "2432902008176640000" { return 11; }
+      if bigint.toDecimalString(v) != "2432902008176640000" { return 11; }
     },
     None => { return 12; },
   }
-  match bigint::fromDecimalString("12x3") {
+  match bigint.fromDecimalString("12x3") {
     Some(_) => { return 13; },
     None => {},
   }
   // divmodSmall: 2^100 / 10 floor with remainder 6, quotient exact.
-  let dm = bigint::divmodSmall(big, 10i64);
+  let dm = bigint.divmodSmall(big, 10i64);
   if dm.1 != 6 { return 14; }
-  if bigint::toDecimalString(dm.0) != "126765060022822940149670320537" { return 15; }
+  if bigint.toDecimalString(dm.0) != "126765060022822940149670320537" { return 15; }
   // Out of the divisor domain: (zero, 0), never a trap.
-  let bad = bigint::divmodSmall(big, 0i64);
+  let bad = bigint.divmodSmall(big, 0i64);
   if bad.0.len() != 0 || bad.1 != 0 { return 16; }
   // toI64 answers None past i64, Some inside it.
-  match bigint::toI64(big) {
+  match bigint.toI64(big) {
     Some(_) => { return 17; },
     None => {},
   }
-  match bigint::toI64(f) {
+  match bigint.toI64(f) {
     Some(v) => { if v != 2432902008176640000 { return 18; } },
     None => { return 19; },
   }
@@ -6760,10 +6763,10 @@ fn main() -> i32 {
   let mut acc = one;
   let mut i = 0;
   while i < 200 {
-    acc = bigint::mul(acc, bigint::fromI64(2));
+    acc = bigint.mul(acc, bigint.fromI64(2));
     i += 1;
   }
-  if bigint::compare(acc, bigint::pow2(200)) != 0 { return 20; }
+  if bigint.compare(acc, bigint.pow2(200)) != 0 { return 20; }
   0
 }
 `, "", 0],
@@ -6779,89 +6782,89 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   // MSB-first: 101 then 11111111 packs as A0 FF.
-  let w2 = bits::putBitsMSB(bits::putBitsMSB(bits::writerMSB(), 5, 3), 255, 8);
-  if bits::bitTell(w2) != 11 { return 1; }
-  let out = bits::flushBits(w2);
+  let w2 = bits.putBitsMSB(bits.putBitsMSB(bits.writerMSB(), 5, 3), 255, 8);
+  if bits.bitTell(w2) != 11 { return 1; }
+  let out = bits.flushBits(w2);
   if out.len() != 2 || out[0] != 0xBF || out[1] != 0xE0 { return 2; }
   // Reading walks the same order, cursor advancing with the value.
-  match bits::readBitsMSB(out, 0, 3) {
-    Result::Ok(t) => {
+  match bits.readBitsMSB(out, 0, 3) {
+    Result.Ok(t) => {
       if t.0 != 5 || t.1 != 3 { return 3; }
     },
-    Result::Err(_) => { return 4; },
+    Result.Err(_) => { return 4; },
   }
-  match bits::readBitsMSB(out, 3, 8) {
-    Result::Ok(t) => {
+  match bits.readBitsMSB(out, 3, 8) {
+    Result.Ok(t) => {
       if t.0 != 255 || t.1 != 11 { return 5; }
     },
-    Result::Err(_) => { return 6; },
+    Result.Err(_) => { return 6; },
   }
   // LSB-first: the same value lands mirrored, flush pads the HIGH bits.
-  let lout = bits::flushBits(bits::putBitsLSB(bits::writerLSB(), 5, 3));
+  let lout = bits.flushBits(bits.putBitsLSB(bits.writerLSB(), 5, 3));
   if lout.len() != 1 || lout[0] != 0x05 { return 7; }
-  match bits::readBitsLSB(lout, 0, 3) {
-    Result::Ok(t) => {
+  match bits.readBitsLSB(lout, 0, 3) {
+    Result.Ok(t) => {
       if t.0 != 5 { return 8; }
     },
-    Result::Err(_) => { return 9; },
+    Result.Err(_) => { return 9; },
   }
   // The mask law: only v's low 4 bits reach the buffer (0xDF -> F0).
-  let mout = bits::flushBits(bits::putBitsMSB(bits::writerMSB(), 0xDF, 4));
+  let mout = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), 0xDF, 4));
   if mout.len() != 1 || mout[0] != 0xF0 { return 10; }
   // n = 0 writes nothing at all.
-  let z = bits::putBitsMSB(bits::writerMSB(), 255, 0);
-  if bits::bitTell(z) != 0 || bits::flushBits(z).len() != 0 { return 11; }
+  let z = bits.putBitsMSB(bits.writerMSB(), 255, 0);
+  if bits.bitTell(z) != 0 || bits.flushBits(z).len() != 0 { return 11; }
   // A 12-bit put IS the one-bit-at-a-time sequence (the spill law).
-  let wout = bits::flushBits(bits::putBitsMSB(bits::writerMSB(), 0x9DE, 12));
+  let wout = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), 0x9DE, 12));
   if wout.len() != 2 || wout[0] != 0x9D || wout[1] != 0xE0 { return 12; }
-  let mut bitByBit = bits::writerMSB();
+  let mut bitByBit = bits.writerMSB();
   let mut k = 11;
   while k >= 0 {
-    bitByBit = bits::putBitsMSB(bitByBit, (0x9DE >> k) & 1, 1);
+    bitByBit = bits.putBitsMSB(bitByBit, (0x9DE >> k) & 1, 1);
     k -= 1;
   }
-  let bout = bits::flushBits(bitByBit);
+  let bout = bits.flushBits(bitByBit);
   if bout.len() != 2 || bout[0] != wout[0] || bout[1] != wout[1] { return 13; }
   // 33..64 bits ride the 64-bit spellings, masked to their width.
-  let qout = bits::flushBits(bits::putBits64MSB(bits::writerMSB(), 0x123456789Ai64, 36));
+  let qout = bits.flushBits(bits.putBits64MSB(bits.writerMSB(), 0x123456789Ai64, 36));
   if qout.len() != 5 { return 14; }
-  match bits::readBits64MSB(qout, 0, 36) {
-    Result::Ok(t) => {
+  match bits.readBits64MSB(qout, 0, 36) {
+    Result.Ok(t) => {
       if t.0 != 0x23456789Ai64 || t.1 != 36 { return 15; }
     },
-    Result::Err(_) => { return 16; },
+    Result.Err(_) => { return 16; },
   }
-  match bits::readBitsMSB(qout, 0, 32) {
-    Result::Ok(t) => {
+  match bits.readBitsMSB(qout, 0, 32) {
+    Result.Ok(t) => {
       if t.0 != 0x23456789 { return 17; }
     },
-    Result::Err(_) => { return 18; },
+    Result.Err(_) => { return 18; },
   }
   // No function traps: a read past the end — or at a negative cursor —
   // fails "exhausted" at the bitPos it was asked at.
-  match bits::readBitsMSB(out, 16, 1) {
-    Result::Ok(_) => { return 19; },
-    Result::Err(e) => {
+  match bits.readBitsMSB(out, 16, 1) {
+    Result.Ok(_) => { return 19; },
+    Result.Err(e) => {
       if e.msg != "exhausted" || e.pos != 16 { return 20; }
     },
   }
-  match bits::readBitsMSB(out, -1, 1) {
-    Result::Ok(_) => { return 21; },
-    Result::Err(e) => {
+  match bits.readBitsMSB(out, -1, 1) {
+    Result.Ok(_) => { return 21; },
+    Result.Err(e) => {
       if e.msg != "exhausted" { return 22; }
     },
   }
   // The helpers: remaining bits to the buffer end, next byte boundary.
-  if bits::bitRemaining(qout, 5) != 35 { return 23; }
-  if bits::bitsAlign(5) != 8 || bits::bitsAlign(8) != 8 { return 24; }
+  if bits.bitRemaining(qout, 5) != 35 { return 23; }
+  if bits.bitsAlign(5) != 8 || bits.bitsAlign(8) != 8 { return 24; }
   // Churn: 300 put/flush/read rounds of a 16-bit counter, leak-free.
   let mut i = 0;
   let mut sum = 0;
   while i < 300 {
-    let ob = bits::flushBits(bits::putBitsMSB(bits::writerMSB(), i, 16));
-    match bits::readBitsMSB(ob, 0, 16) {
-      Result::Ok(t) => { sum += t.0; },
-      Result::Err(_) => { return 25; },
+    let ob = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), i, 16));
+    match bits.readBitsMSB(ob, 0, 16) {
+      Result.Ok(t) => { sum += t.0; },
+      Result.Err(_) => { return 25; },
     }
     i += 1;
   }
@@ -6881,52 +6884,52 @@ fn main() -> i32 {
   ["std-law/bitset-trim-universe", "STDDEP " + `import "std/bitset";
 
 fn main() -> i32 {
-  let s0 = bitset::new();
-  if !bitset::isEmpty(s0) || bitset::count(s0) != 0 { return 1; }
+  let s0 = bitset.new();
+  if !bitset.isEmpty(s0) || bitset.count(s0) != 0 { return 1; }
   // Words grow by whole zero words: bits 0, 65, 130 span three words.
-  let s1 = bitset::set(bitset::set(bitset::set(s0, 0), 65), 130);
-  if bitset::count(s1) != 3 || bitset::allocatedWords(s1) != 3 { return 2; }
+  let s1 = bitset.set(bitset.set(bitset.set(s0, 0), 65), 130);
+  if bitset.count(s1) != 3 || bitset.allocatedWords(s1) != 3 { return 2; }
   // TRIMMED: clearing the high bits shrinks the allocation back to one.
-  let s2 = bitset::clear(bitset::clear(s1, 130), 65);
-  if bitset::count(s2) != 1 || bitset::allocatedWords(s2) != 1 { return 3; }
+  let s2 = bitset.clear(bitset.clear(s1, 130), 65);
+  if bitset.count(s2) != 1 || bitset.allocatedWords(s2) != 1 { return 3; }
   // Structural equality on the trimmed arrays.
-  let t1 = bitset::set(bitset::set(bitset::new(), 0), 65);
-  let t2 = bitset::set(bitset::set(bitset::new(), 0), 65);
+  let t1 = bitset.set(bitset.set(bitset.new(), 0), 65);
+  let t2 = bitset.set(bitset.set(bitset.new(), 0), 65);
   if t1 != t2 { return 4; }
   // THE UNIVERSE LAW: complement(empty) is empty; complement of
   // {0,1,2} flips exactly the allocated window (bits 3..63 = 61 bits).
-  if !bitset::isEmpty(bitset::complement(bitset::new())) { return 5; }
-  let three = bitset::set(bitset::set(bitset::set(bitset::new(), 0), 1), 2);
-  let c3 = bitset::complement(three);
-  if bitset::count(c3) != 61 { return 6; }
-  if !bitset::test(c3, 5) || bitset::test(c3, 0) { return 7; }
+  if !bitset.isEmpty(bitset.complement(bitset.new())) { return 5; }
+  let three = bitset.set(bitset.set(bitset.set(bitset.new(), 0), 1), 2);
+  let c3 = bitset.complement(three);
+  if bitset.count(c3) != 61 { return 6; }
+  if !bitset.test(c3, 5) || bitset.test(c3, 0) { return 7; }
   // NEGATIVE INDICES never trap: test is false, set/flip leave the
   // bitset unchanged, ranges clamp their low end.
-  if bitset::test(s1, -1) { return 8; }
-  let neg = bitset::flip(bitset::set(s0, 3), -7);
-  if neg != bitset::set(s0, 3) { return 9; }
-  let rng = bitset::setRange(bitset::new(), -3, 2);
-  if bitset::count(rng) != 2 || !bitset::test(rng, 0) || !bitset::test(rng, 1) { return 10; }
+  if bitset.test(s1, -1) { return 8; }
+  let neg = bitset.flip(bitset.set(s0, 3), -7);
+  if neg != bitset.set(s0, 3) { return 9; }
+  let rng = bitset.setRange(bitset.new(), -3, 2);
+  if bitset.count(rng) != 2 || !bitset.test(rng, 0) || !bitset.test(rng, 1) { return 10; }
   // setRange grows to cover hi - 1: bits 10..69 span two words.
-  let sr = bitset::setRange(bitset::new(), 10, 70);
-  if bitset::count(sr) != 60 || bitset::allocatedWords(sr) != 2 { return 11; }
+  let sr = bitset.setRange(bitset.new(), 10, 70);
+  if bitset.count(sr) != 60 || bitset.allocatedWords(sr) != 2 { return 11; }
   // Set operations return NEW bitsets; neither argument is modified.
-  let a = bitset::set(bitset::set(bitset::new(), 1), 2);
-  let b = bitset::set(bitset::set(bitset::new(), 2), 3);
-  let u = bitset::union(a, b);
-  let x = bitset::intersection(a, b);
-  let df = bitset::difference(a, b);
-  if bitset::count(u) != 3 || bitset::count(x) != 1 || bitset::count(df) != 1 { return 12; }
-  if a != bitset::set(bitset::set(bitset::new(), 1), 2) { return 13; }
-  if b != bitset::set(bitset::set(bitset::new(), 2), 3) { return 14; }
+  let a = bitset.set(bitset.set(bitset.new(), 1), 2);
+  let b = bitset.set(bitset.set(bitset.new(), 2), 3);
+  let u = bitset.union(a, b);
+  let x = bitset.intersection(a, b);
+  let df = bitset.difference(a, b);
+  if bitset.count(u) != 3 || bitset.count(x) != 1 || bitset.count(df) != 1 { return 12; }
+  if a != bitset.set(bitset.set(bitset.new(), 1), 2) { return 13; }
+  if b != bitset.set(bitset.set(bitset.new(), 2), 3) { return 14; }
   // bits() answers the indices ASCENDING — the iteration story.
-  let idx = bitset::bits(u);
+  let idx = bitset.bits(u);
   if idx.len() != 3 || idx[0] != 1 || idx[1] != 2 || idx[2] != 3 { return 15; }
   // Churn: complement ∩ the set itself is empty, 200 rounds, leak-free.
   let mut i = 0;
   while i < 200 {
-    let p = bitset::setRange(bitset::new(), i, i + 64);
-    if !bitset::isEmpty(bitset::intersection(bitset::complement(p), p)) { return 16; }
+    let p = bitset.setRange(bitset.new(), i, i + 64);
+    if !bitset.isEmpty(bitset.intersection(bitset.complement(p), p)) { return 16; }
     i += 1;
   }
   0
@@ -6959,7 +6962,7 @@ fn eqArr(a: Array[i32], b: Array[i32]) -> bool {
 }
 
 fn main() -> i32 {
-  let d0 = deque::from([1, 2, 3, 4]);
+  let d0 = deque.from([1, 2, 3, 4]);
   if d0.len() != 4 || d0.capacity() != 4 { return 1; }
   // The ring wraps: head moves to 2, the back walks off the end of the
   // four slots and lands at index 0.
@@ -6980,7 +6983,7 @@ fn main() -> i32 {
   if !eqArr(d.toFrontArray(), [0, 3, 4, 5, 6]) { return 7; }
   // Growth across the doublings keeps the front-to-back order; ten
   // pushes from capacity 4 land on 16 (amortized O(1), never shrinks).
-  let mut d2 = deque::new(0);
+  let mut d2 = deque.new(0);
   let mut i = 1;
   while i <= 10 {
     d2.pushBack(i);
@@ -6989,7 +6992,7 @@ fn main() -> i32 {
   if !eqArr(d2.toFrontArray(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) { return 8; }
   if d2.capacity() != 16 { return 9; }
   // The empty ends answer None and leave the deque unchanged.
-  let mut e = deque::new(0);
+  let mut e = deque.new(0);
   match e.popFront() {
     Some(_) => { return 10; },
     None => {},
@@ -7000,21 +7003,21 @@ fn main() -> i32 {
   }
   if !e.isEmpty() { return 12; }
   // One storage: the value copied before the push sees it too.
-  let mut h = deque::from([1, 2]);
+  let mut h = deque.from([1, 2]);
   let alias = h;
   h.pushBack(9);
   if !eqArr(alias.toFrontArray(), [1, 2, 9]) { return 13; }
   // The drain spells while-let over the Option pops, front to back.
-  let mut dd = deque::from([7, 8, 9]);
+  let mut dd = deque.from([7, 8, 9]);
   let mut sum = 0;
-  while let Option::Some(v) = dd.popFront() {
+  while let Option.Some(v) = dd.popFront() {
     sum += v;
   }
   if sum != 24 || !dd.isEmpty() { return 14; }
   // Churn: 300 rounds pushing and popping across the wrap, leak-free.
   let mut r = 0;
   while r < 300 {
-    let mut q = deque::new(0);
+    let mut q = deque.new(0);
     let mut k = 0;
     while k < 6 {
       q.pushBack(k);
@@ -7043,71 +7046,71 @@ fn lessInt(a: i32, b: i32) -> bool {
 }
 
 fn main() -> i32 {
-  let m0 = omap::omapNew(0, lessInt);
-  if omap::omapLen(m0) != 0 { return 1; }
+  let m0 = omap.omapNew(0, lessInt);
+  if omap.omapLen(m0) != 0 { return 1; }
   // Insertion order 5, 1, 4 — the keys iterate in KEY order.
-  let m1 = omap::omapInsert(omap::omapInsert(omap::omapInsert(m0, 5, 50), 1, 10), 4, 40);
-  let ks = omap::omapKeys(m1);
+  let m1 = omap.omapInsert(omap.omapInsert(omap.omapInsert(m0, 5, 50), 1, 10), 4, 40);
+  let ks = omap.omapKeys(m1);
   if ks.len() != 3 || ks[0] != 1 || ks[1] != 4 || ks[2] != 5 { return 2; }
-  let vs = omap::omapValues(m1);
+  let vs = omap.omapValues(m1);
   if vs.len() != 3 || vs[0] != 10 || vs[1] != 40 || vs[2] != 50 { return 3; }
-  match omap::omapGet(m1, 4) {
+  match omap.omapGet(m1, 4) {
     Some(v) => { if v != 40 { return 4; } },
     None => { return 5; },
   }
-  match omap::omapGet(m1, 99) {
+  match omap.omapGet(m1, 99) {
     Some(_) => { return 6; },
     None => {},
   }
   // THE STORAGE LAW, replace half: the insert of a present key replaces
   // IN PLACE — the old map value sees the replacement, no new entry.
-  let m2 = omap::omapInsert(m1, 4, 44);
-  match omap::omapGet(m1, 4) {
+  let m2 = omap.omapInsert(m1, 4, 44);
+  match omap.omapGet(m1, 4) {
     Some(v) => { if v != 44 { return 7; } },
     None => { return 8; },
   }
-  if omap::omapLen(m1) != 3 { return 9; }
+  if omap.omapLen(m1) != 3 { return 9; }
   // THE STORAGE LAW, snapshot half: a NEW key copies the arrays — the
   // old map value keeps its old content.
-  let m3 = omap::omapInsert(m2, 9, 90);
-  match omap::omapGet(m2, 9) {
+  let m3 = omap.omapInsert(m2, 9, 90);
+  match omap.omapGet(m2, 9) {
     Some(_) => { return 10; },
     None => {},
   }
-  if omap::omapLen(m2) != 3 || omap::omapLen(m3) != 4 { return 11; }
+  if omap.omapLen(m2) != 3 || omap.omapLen(m3) != 4 { return 11; }
   // Remove of an ABSENT key returns the map unchanged; remove of a
   // PRESENT key snapshots too.
-  let m4 = omap::omapRemove(m3, 77);
-  if omap::omapLen(m4) != 4 { return 12; }
-  let m5 = omap::omapRemove(m3, 4);
-  match omap::omapGet(m3, 4) {
+  let m4 = omap.omapRemove(m3, 77);
+  if omap.omapLen(m4) != 4 { return 12; }
+  let m5 = omap.omapRemove(m3, 4);
+  match omap.omapGet(m3, 4) {
     Some(v) => { if v != 44 { return 13; } },
     None => { return 14; },
   }
-  match omap::omapGet(m5, 4) {
+  match omap.omapGet(m5, 4) {
     Some(_) => { return 15; },
     None => {},
   }
   // min/max ride the ordering; the bounds land on the sorted slots.
-  match omap::omapMin(m5) {
+  match omap.omapMin(m5) {
     Some(p) => {
       if p.0 != 1 || p.1 != 10 { return 16; }
     },
     None => { return 17; },
   }
-  match omap::omapMax(m5) {
+  match omap.omapMax(m5) {
     Some(p) => {
       if p.0 != 9 || p.1 != 90 { return 18; }
     },
     None => { return 19; },
   }
-  if omap::omapLowerBound(m5, 5) != 1 || omap::omapUpperBound(m5, 5) != 2 { return 20; }
-  if omap::omapLowerBound(m5, 0) != 0 || omap::omapLowerBound(m5, 100) != 3 { return 21; }
+  if omap.omapLowerBound(m5, 5) != 1 || omap.omapUpperBound(m5, 5) != 2 { return 20; }
+  if omap.omapLowerBound(m5, 0) != 0 || omap.omapLowerBound(m5, 100) != 3 { return 21; }
   // A duplicate insert REPLACES the value and keeps the position.
-  let m6 = omap::omapInsert(m5, 9, 99);
-  let ks6 = omap::omapKeys(m6);
+  let m6 = omap.omapInsert(m5, 9, 99);
+  let ks6 = omap.omapKeys(m6);
   if ks6.len() != 3 || ks6[2] != 9 { return 22; }
-  match omap::omapGet(m6, 9) {
+  match omap.omapGet(m6, 9) {
     Some(v) => { if v != 99 { return 23; } },
     None => { return 24; },
   }
@@ -7115,10 +7118,10 @@ fn main() -> i32 {
   let mut m = m6;
   let mut i = 0;
   while i < 200 {
-    m = omap::omapInsert(m, i, i * 2);
+    m = omap.omapInsert(m, i, i * 2);
     i += 1;
   }
-  if omap::omapLen(m) != 200 { return 25; }
+  if omap.omapLen(m) != 200 { return 25; }
   0
 }
 `, "", 0],
@@ -7136,7 +7139,7 @@ fn lessInt(a: i32, b: i32) -> bool {
 }
 
 fn main() -> i32 {
-  let mut h = pqueue::new(lessInt);
+  let mut h = pqueue.new(lessInt);
   if !h.isEmpty() { return 1; }
   h.push(5);
   h.push(3);
@@ -7153,7 +7156,7 @@ fn main() -> i32 {
   // The drain pops ascending.
   let mut last = 0;
   let mut n = 0;
-  while let Option::Some(v) = h.pop() {
+  while let Option.Some(v) = h.pop() {
     if n > 0 && v <= last { return 5; }
     last = v;
     n += 1;
@@ -7166,7 +7169,7 @@ fn main() -> i32 {
   }
   if !h.isEmpty() { return 8; }
   // One storage: the value copied before the push sees it.
-  let mut h2 = pqueue::new(lessInt);
+  let mut h2 = pqueue.new(lessInt);
   h2.push(4);
   let alias = h2;
   h2.push(0);
@@ -7175,7 +7178,7 @@ fn main() -> i32 {
     None => { return 10; },
   }
   // Churn: 500 seeded pushes (duplicates included) drain non-decreasing.
-  let mut big = pqueue::new(lessInt);
+  let mut big = pqueue.new(lessInt);
   let mut i = 0;
   while i < 500 {
     big.push((i * 7919) % 503);
@@ -7183,7 +7186,7 @@ fn main() -> i32 {
   }
   let mut prev = -1;
   let mut count = 0;
-  while let Option::Some(v) = big.pop() {
+  while let Option.Some(v) = big.pop() {
     if count > 0 && v < prev { return 11; }
     prev = v;
     count += 1;
@@ -7207,7 +7210,7 @@ import "std/random";
 fn main() -> i32 {
   // A passing run: attempts == iterations, no failure recorded.
   let always = fn(v: i32) -> bool { v == v };
-  let r1 = props::check(always, props::genI32(), 20, 42);
+  let r1 = props.check(always, props.genI32(), 20, 42);
   if !r1.pass || r1.attempts != 20 { return 1; }
   match r1.failure {
     Some(_) => { return 2; },
@@ -7216,7 +7219,7 @@ fn main() -> i32 {
   // The failing run: prop v >= 0 fails on the first negative draw, and the
   // report carries the failing draw itself with attempts < iterations.
   let nonneg = fn(v: i32) -> bool { v >= 0 };
-  let f1 = props::check(nonneg, props::genI32(), 40, 7);
+  let f1 = props.check(nonneg, props.genI32(), 40, 7);
   if f1.pass || f1.attempts > 40 { return 3; }
   let failedV = match f1.failure {
     Some(v) => v,
@@ -7232,12 +7235,12 @@ fn main() -> i32 {
   }
   // Same seed, same values: replay the seeded stream by hand — the
   // first negative draw of xoshiro256new(7) IS the failure value.
-  let mut st = random::xoshiro256new(7);
+  let mut st = random.xoshiro256new(7);
   let mut replay = 0;
   let mut found = false;
   let mut i = 0;
   while i < 40 && !found {
-    let p = random::nextXo(st);
+    let p = random.nextXo(st);
     st = p.0;
     let v = p.1 as i32;
     if v < 0 {
@@ -7248,7 +7251,7 @@ fn main() -> i32 {
   }
   if !found || replay != failedV { return 8; }
   // The whole report is reproducible: run it again, same everything.
-  let f2 = props::check(nonneg, props::genI32(), 40, 7);
+  let f2 = props.check(nonneg, props.genI32(), 40, 7);
   if f2.pass || f2.attempts != f1.attempts { return 9; }
   match f2.failure {
     Some(v) => { if v != failedV { return 10; } },
@@ -7260,7 +7263,7 @@ fn main() -> i32 {
   }
   // A different seed answers a different stream; when it too fails, the
   // shrink law holds there as well.
-  let f3 = props::check(nonneg, props::genI32(), 40, 8);
+  let f3 = props.check(nonneg, props.genI32(), 40, 8);
   if !f3.pass {
     match f3.shrunk {
       Some(v) => { if v != -1 { return 14; } },
@@ -7270,7 +7273,7 @@ fn main() -> i32 {
   // Bytes shrink toward empty: a too-long buffer lands at exactly three
   // bytes (the shortest length the prop still refuses).
   let shortEnough = fn(b: Bytes) -> bool { b.len() <= 2 };
-  let fb = props::check(shortEnough, props::genBytes(), 30, 11);
+  let fb = props.check(shortEnough, props.genBytes(), 30, 11);
   if !fb.pass {
     match fb.shrunk {
       Some(b) => {
@@ -7318,7 +7321,7 @@ fn cmpDesc(a: i32, b: i32) -> i32 {
 fn main() -> i32 {
   // STABILITY: ties keep their input order.
   let pairs: Array[(i32, i32)] = [(1, 100), (0, 101), (1, 102), (0, 103), (1, 104)];
-  let sorted = sort::sortBy(pairs, lessKey);
+  let sorted = sort.sortBy(pairs, lessKey);
   if sorted.len() != 5 { return 1; }
   if sorted[0].1 != 101 || sorted[1].1 != 103 { return 2; }
   if sorted[2].1 != 100 || sorted[3].1 != 102 || sorted[4].1 != 104 { return 3; }
@@ -7326,43 +7329,43 @@ fn main() -> i32 {
   if pairs[0].1 != 100 || pairs[1].1 != 101 || pairs[4].1 != 104 { return 4; }
   // byCmp: the sign closure answers negative when a orders first —
   // descending here — through the same stable merge.
-  let desc = sort::byCmp([5, 1, 4, 2, 3], cmpDesc);
+  let desc = sort.byCmp([5, 1, 4, 2, 3], cmpDesc);
   if desc[0] != 5 || desc[1] != 4 || desc[2] != 3 || desc[3] != 2 || desc[4] != 1 { return 5; }
   // The searches: lowerBound the first equivalent slot, upperBound one
   // past the last; binarySearch hits the only slot of a dup-free array
   // and answers None for an absent key.
   let dup: Array[i32] = [1, 2, 2, 2, 3];
-  if sort::lowerBound(dup, 2, fn(a, b) => a < b) != 1 { return 6; }
-  if sort::upperBound(dup, 2, fn(a, b) => a < b) != 4 { return 7; }
+  if sort.lowerBound(dup, 2, fn(a, b) => a < b) != 1 { return 6; }
+  if sort.upperBound(dup, 2, fn(a, b) => a < b) != 4 { return 7; }
   let uni: Array[i32] = [1, 3, 5, 7];
-  match sort::binarySearch(uni, 5, fn(a, b) => a < b) {
+  match sort.binarySearch(uni, 5, fn(a, b) => a < b) {
     Some(ix) => { if ix != 2 { return 8; } },
     None => { return 9; },
   }
-  match sort::binarySearch(uni, 4, fn(a, b) => a < b) {
+  match sort.binarySearch(uni, 4, fn(a, b) => a < b) {
     Some(_) => { return 10; },
     None => {},
   }
   // Empty in, empty out; searches on empty never trap.
-  if sort::lowerBound([], 1, fn(a, b) => a < b) != 0 { return 11; }
-  if sort::upperBound([], 1, fn(a, b) => a < b) != 0 { return 12; }
-  match sort::binarySearch([], 1, fn(a, b) => a < b) {
+  if sort.lowerBound([], 1, fn(a, b) => a < b) != 0 { return 11; }
+  if sort.upperBound([], 1, fn(a, b) => a < b) != 0 { return 12; }
+  match sort.binarySearch([], 1, fn(a, b) => a < b) {
     Some(_) => { return 13; },
     None => {},
   }
   // dedupAdjacent compacts runs to one; reverse is the one permutation.
-  let d = sort::dedupAdjacent([1, 1, 2, 2, 2, 3], fn(a, b) => a == b);
+  let d = sort.dedupAdjacent([1, 1, 2, 2, 2, 3], fn(a, b) => a == b);
   if d.len() != 3 || d[0] != 1 || d[1] != 2 || d[2] != 3 { return 14; }
-  let rv = sort::reverse([1, 2, 3]);
+  let rv = sort.reverse([1, 2, 3]);
   if rv[0] != 3 || rv[1] != 2 || rv[2] != 1 { return 15; }
   // The TWO in-place exceptions answer the touched count and are seen
   // through a copied value (shared storage).
   let mut f: Array[i32] = [0, 0, 0, 0];
   let alias = f;
-  let touched = sort::fill(f, 9, 1, 3);
+  let touched = sort.fill(f, 9, 1, 3);
   if touched != 2 || alias[1] != 9 || alias[2] != 9 || alias[0] != 0 { return 16; }
   let mut g: Array[i32] = [1, 2, 3, 4, 5];
-  let kept = sort::retain(g, fn(v) => v % 2 == 1);
+  let kept = sort.retain(g, fn(v) => v % 2 == 1);
   if kept != 3 || g[0] != 1 || g[1] != 3 || g[2] != 5 { return 17; }
   // Churn: 40 fresh 200-element sorts, each exact and leak-free.
   let mut r = 0;
@@ -7373,7 +7376,7 @@ fn main() -> i32 {
       a.push((i * 977 + r * 13) % 503);
       i += 1;
     }
-    let s2 = sort::sortBy(a, fn(x, y) => x < y);
+    let s2 = sort.sortBy(a, fn(x, y) => x < y);
     if s2.len() != 200 { return 18; }
     let mut k = 1;
     while k < s2.len() {
@@ -7398,37 +7401,37 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   let nan = 0.0 / 0.0;
-  let s0 = test::suiteNew();
-  if test::failed(s0) || test::exitCode(s0) != 0 { return 1; }
+  let s0 = test.suiteNew();
+  if test.failed(s0) || test.exitCode(s0) != 0 { return 1; }
   // Checks thread the suite value; passing answers stay silent.
-  let s1 = test::eqI32(s0, "add", 4, 2 + 2);
-  let s2 = test::eqStr(s1, "text", "abc", "a" + "bc");
-  if test::failed(s2) || test::checked(s2) != 2 || test::report(s2) != "" { return 2; }
+  let s1 = test.eqI32(s0, "add", 4, 2 + 2);
+  let s2 = test.eqStr(s1, "text", "abc", "a" + "bc");
+  if test.failed(s2) || test.checked(s2) != 2 || test.report(s2) != "" { return 2; }
   // THE F64 LAWS: +0 == -0 as IEEE says; the two NaN spellings pass the
   // equality check; infinity equals itself.
-  let s3 = test::eqF64(s2, "zero signs", 0.0, -0.0);
-  let s4 = test::eqF64(s3, "nan==nan", nan, nan);
-  let s5 = test::eqF64(s4, "inf", 1.0 / 0.0, 1.0 / 0.0);
-  if test::failed(s5) || test::checked(s5) != 5 { return 3; }
+  let s3 = test.eqF64(s2, "zero signs", 0.0, -0.0);
+  let s4 = test.eqF64(s3, "nan==nan", nan, nan);
+  let s5 = test.eqF64(s4, "inf", 1.0 / 0.0, 1.0 / 0.0);
+  if test.failed(s5) || test.checked(s5) != 5 { return 3; }
   // THE ALIASING LAW: take a view BEFORE the failing check — it shares
   // the failures array, and the checks counter stays a per-view value.
   let early = s4;
-  let s6 = test::eqF64(s5, "off by two", 1.0, 2.0);
-  if !test::failed(s6) || test::exitCode(s6) != 1 { return 4; }
-  if test::checked(s6) != 6 { return 5; }
+  let s6 = test.eqF64(s5, "off by two", 1.0, 2.0);
+  if !test.failed(s6) || test.exitCode(s6) != 1 { return 4; }
+  if test.checked(s6) != 6 { return 5; }
   // The early view saw the failure (shared array) at its OWN count.
-  if !test::failed(early) { return 6; }
-  if test::checked(early) != 4 { return 7; }
+  if !test.failed(early) { return 6; }
+  if test.checked(early) != 4 { return 7; }
   // The failure line spells the label, want and got (shortest floats).
-  if test::report(s6) != "off by two: want 1, got 2" { return 8; }
+  if test.report(s6) != "off by two: want 1, got 2" { return 8; }
   // The suite composes: both failures sit in one run, newline-joined,
   // and the run never stopped.
-  let s7 = test::isTrue(test::eqI32(s6, "still counting", 2, 2), "cond", false);
-  if test::checked(s7) != 8 { return 9; }
-  if test::report(s7) != "off by two: want 1, got 2\\ncond: want true, got false" { return 10; }
+  let s7 = test.isTrue(test.eqI32(s6, "still counting", 2, 2), "cond", false);
+  if test.checked(s7) != 8 { return 9; }
+  if test.report(s7) != "off by two: want 1, got 2\\ncond: want true, got false" { return 10; }
   // eqF64 still refuses genuinely different values.
-  let s8 = test::eqF64(s7, "distinct", 1.5, 2.5);
-  if !test::failed(s8) { return 11; }
+  let s8 = test.eqF64(s7, "distinct", 1.5, 2.5);
+  if !test.failed(s8) { return 11; }
   0
 }
 `, "", 0],
@@ -7448,107 +7451,107 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   // THE LEAP RULE.
-  if !time::isLeapYear(2000) || !time::isLeapYear(2400) || !time::isLeapYear(2024) { return 1; }
-  if time::isLeapYear(1900) || time::isLeapYear(2100) || time::isLeapYear(2023) { return 2; }
-  if time::daysInMonth(2000, 2) != 29 || time::daysInMonth(1900, 2) != 28 { return 3; }
-  if time::daysInMonth(2026, 12) != 31 || time::daysInMonth(2023, 4) != 30 { return 4; }
+  if !time.isLeapYear(2000) || !time.isLeapYear(2400) || !time.isLeapYear(2024) { return 1; }
+  if time.isLeapYear(1900) || time.isLeapYear(2100) || time.isLeapYear(2023) { return 2; }
+  if time.daysInMonth(2000, 2) != 29 || time.daysInMonth(1900, 2) != 28 { return 3; }
+  if time.daysInMonth(2026, 12) != 31 || time.daysInMonth(2023, 4) != 30 { return 4; }
   // Hinnant's era-based conversions, exact both ways, negatives in.
-  if time::daysFromCivil(1970, 1, 1) != 0 { return 5; }
-  let c0 = time::civilFromDays(0);
+  if time.daysFromCivil(1970, 1, 1) != 0 { return 5; }
+  let c0 = time.civilFromDays(0);
   if c0.0 != 1970 || c0.1 != 1 || c0.2 != 1 { return 6; }
-  let cm = time::civilFromDays(-1);
+  let cm = time.civilFromDays(-1);
   if cm.0 != 1969 || cm.1 != 12 || cm.2 != 31 { return 7; }
-  if time::daysFromCivil(1969, 12, 31) != -1 { return 8; }
-  let c1 = time::civilFromDays(11017);
+  if time.daysFromCivil(1969, 12, 31) != -1 { return 8; }
+  let c1 = time.civilFromDays(11017);
   if c1.0 != 2000 || c1.1 != 3 || c1.2 != 1 { return 9; }
-  if time::daysFromCivil(2000, 3, 1) != 11017 { return 10; }
+  if time.daysFromCivil(2000, 3, 1) != 11017 { return 10; }
   // Far past the 1900..2100 window, both directions.
-  let far = time::daysFromCivil(2920, 5, 18);
-  let cb = time::civilFromDays(far);
+  let far = time.daysFromCivil(2920, 5, 18);
+  let cb = time.civilFromDays(far);
   if cb.0 != 2920 || cb.1 != 5 || cb.2 != 18 { return 11; }
   // dayAndWall floors: -1s is 1969-12-31T23:59:59.
-  let dw = time::dayAndWall(-1);
+  let dw = time.dayAndWall(-1);
   if dw.0 != -1 || dw.1 != 86399 { return 12; }
-  let dw2 = time::dayAndWall(86400);
+  let dw2 = time.dayAndWall(86400);
   if dw2.0 != 1 || dw2.1 != 0 { return 13; }
   // RFC 3339 out: the fraction only when nonzero, always three digits.
-  if time::formatRfc3339(0, 0) != "1970-01-01T00:00:00Z" { return 14; }
-  if time::formatRfc3339(1000000000, 0) != "2001-09-09T01:46:40Z" { return 15; }
-  if time::formatRfc3339(1000000000, 500) != "2001-09-09T01:46:40.500Z" { return 16; }
+  if time.formatRfc3339(0, 0) != "1970-01-01T00:00:00Z" { return 14; }
+  if time.formatRfc3339(1000000000, 0) != "2001-09-09T01:46:40Z" { return 15; }
+  if time.formatRfc3339(1000000000, 500) != "2001-09-09T01:46:40.500Z" { return 16; }
   // The offset form: local = instant + offset, whole minutes only.
-  if time::formatRfc3339Offset(0, 0, 7200) != "1970-01-01T02:00:00+02:00" { return 17; }
-  if time::formatRfc3339Offset(0, 0, -3600) != "1969-12-31T23:00:00-01:00" { return 18; }
-  if time::formatRfc3339Offset(0, 0, 7261) != "" { return 19; }
+  if time.formatRfc3339Offset(0, 0, 7200) != "1970-01-01T02:00:00+02:00" { return 17; }
+  if time.formatRfc3339Offset(0, 0, -3600) != "1969-12-31T23:00:00-01:00" { return 18; }
+  if time.formatRfc3339Offset(0, 0, 7261) != "" { return 19; }
   // Strict parse: one- and two-digit fractions pad to milliseconds,
   // comma or dot, T or t, Z or z; the offset rides along.
-  match time::parseRfc3339("2001-09-09T01:46:40.5Z") {
-    Result::Ok(t) => {
+  match time.parseRfc3339("2001-09-09T01:46:40.5Z") {
+    Result.Ok(t) => {
       if t.0 != 1000000000 || t.1 != 500 { return 20; }
     },
-    Result::Err(_) => { return 21; },
+    Result.Err(_) => { return 21; },
   }
-  match time::parseRfc3339("2001-09-09t01:46:40,25z") {
-    Result::Ok(t) => {
+  match time.parseRfc3339("2001-09-09t01:46:40,25z") {
+    Result.Ok(t) => {
       if t.0 != 1000000000 || t.1 != 250 { return 22; }
     },
-    Result::Err(_) => { return 23; },
+    Result.Err(_) => { return 23; },
   }
-  match time::parseRfc3339("1970-01-01T02:00:00+02:00") {
-    Result::Ok(t) => {
+  match time.parseRfc3339("1970-01-01T02:00:00+02:00") {
+    Result.Ok(t) => {
       if t.0 != 0 || t.1 != 0 { return 24; }
     },
-    Result::Err(_) => { return 25; },
+    Result.Err(_) => { return 25; },
   }
   // Real calendar validation: Feb 30 named, hour 24 refused, the leap
   // second refused.
-  match time::parseRfc3339("2021-02-30T00:00:00Z") {
-    Result::Ok(_) => { return 26; },
-    Result::Err(e) => {
+  match time.parseRfc3339("2021-02-30T00:00:00Z") {
+    Result.Ok(_) => { return 26; },
+    Result.Err(e) => {
       if e.msg != "bad day" { return 27; }
     },
   }
-  match time::parseRfc3339("2021-01-01T24:00:00Z") {
-    Result::Ok(_) => { return 28; },
-    Result::Err(_) => {},
+  match time.parseRfc3339("2021-01-01T24:00:00Z") {
+    Result.Ok(_) => { return 28; },
+    Result.Err(_) => {},
   }
-  match time::parseRfc3339("1990-12-31T23:59:60Z") {
-    Result::Ok(_) => { return 29; },
-    Result::Err(_) => {},
+  match time.parseRfc3339("1990-12-31T23:59:60Z") {
+    Result.Ok(_) => { return 29; },
+    Result.Err(_) => {},
   }
   // DURATION: checked arithmetic None at the i64 ends, saturating clamps.
-  let big = time::ofSeconds(9223372036854775807i64);
-  match time::addChecked(big, time::ofSeconds(1)) {
+  let big = time.ofSeconds(9223372036854775807i64);
+  match time.addChecked(big, time.ofSeconds(1)) {
     Some(_) => { return 30; },
     None => {},
   }
-  let sat = time::addSat(big, time::ofSeconds(1));
+  let sat = time.addSat(big, time.ofSeconds(1));
   if sat.seconds != 9223372036854775807i64 { return 31; }
   // mulChecked's documented bound: |k| <= 1e9 accepted, larger None.
-  match time::mulChecked(time::ofSeconds(1), 1000000000) {
+  match time.mulChecked(time.ofSeconds(1), 1000000000) {
     Some(_) => {},
     None => { return 32; },
   }
-  match time::mulChecked(time::ofSeconds(1), 1000000001) {
+  match time.mulChecked(time.ofSeconds(1), 1000000001) {
     Some(_) => { return 33; },
     None => {},
   }
   // divModBy floors: -90s by 60s units is -2 pieces plus 30s (the
   // remainder always in [0, unit)); unit 0 answers (0, d), never a trap.
-  let dm = time::divModBy(time::ofSeconds(-90), 60);
+  let dm = time.divModBy(time.ofSeconds(-90), 60);
   if dm.0 != -2 || dm.1.seconds != 30 { return 34; }
-  let dm0 = time::divModBy(time::ofSeconds(90), 0);
+  let dm0 = time.divModBy(time.ofSeconds(90), 0);
   if dm0.0 != 0 || dm0.1.seconds != 90 { return 35; }
   // Churn: 200 format/parse round trips (fraction and none), leak-free.
   let base: i64 = 1760000000;
   let mut i = 0;
   while i < 200 {
     let ms = if i % 2 == 0 { 123 } else { 0 };
-    let stamp = time::formatRfc3339(base + i as i64, ms);
-    match time::parseRfc3339(stamp) {
-      Result::Ok(t) => {
+    let stamp = time.formatRfc3339(base + i as i64, ms);
+    match time.parseRfc3339(stamp) {
+      Result.Ok(t) => {
         if t.0 != base + i as i64 || t.1 != ms { return 36; }
       },
-      Result::Err(_) => { return 37; },
+      Result.Err(_) => { return 37; },
     }
     i += 1;
   }
@@ -7570,27 +7573,27 @@ fn main() -> i32 {
   // with nonzero low bits (they must survive: 16-bit samples ARE the
   // top half), and zero.
   let samples: Array[i32] = [-2147483647 - 1, 0x7FFF0000, 0x12340000, 0];
-  let file = wav::write(8000, 2, 16, samples);
+  let file = wav.write(8000, 2, 16, samples);
   // The canonical writer: RIFF...WAVE, nothing else.
   if file[0] != 0x52 || file[1] != 0x49 || file[2] != 0x46 || file[3] != 0x46 { return 1; }
   if file[8] != 0x57 || file[9] != 0x41 || file[10] != 0x56 || file[11] != 0x45 { return 2; }
-  match wav::read(file) {
-    Result::Ok(d) => {
+  match wav.read(file) {
+    Result.Ok(d) => {
       if d.channels != 2 || d.sampleRate != 8000 || d.bits != 16 { return 3; }
-      if d.samples.len() != 4 || wav::frameCount(d) != 2 { return 4; }
+      if d.samples.len() != 4 || wav.frameCount(d) != 2 { return 4; }
       let mut i = 0;
       while i < 4 {
         if d.samples[i] != samples[i] { return 5; }
         i += 1;
       }
     },
-    Result::Err(_) => { return 6; },
+    Result.Err(_) => { return 6; },
   }
   // 8-bit rides the (b - 128) << 24 law: the left-aligned samples round
   // trip bit-exactly through the unsigned bytes.
   let s8: Array[i32] = [0, 127 << 24, -128 << 24];
-  match wav::read(wav::write(44100, 1, 8, s8)) {
-    Result::Ok(d) => {
+  match wav.read(wav.write(44100, 1, 8, s8)) {
+    Result.Ok(d) => {
       if d.bits != 8 || d.channels != 1 || d.sampleRate != 44100 { return 7; }
       let mut i = 0;
       while i < 3 {
@@ -7598,21 +7601,21 @@ fn main() -> i32 {
         i += 1;
       }
     },
-    Result::Err(_) => { return 9; },
+    Result.Err(_) => { return 9; },
   }
   // 24-bit: v << 8, round trip exact for low-24-zero samples.
   let s24: Array[i32] = [0x12345600, -2147483647 - 1];
-  match wav::read(wav::write(8000, 1, 24, s24)) {
-    Result::Ok(d) => {
+  match wav.read(wav.write(8000, 1, 24, s24)) {
+    Result.Ok(d) => {
       if d.bits != 24 || d.samples.len() != 2 { return 10; }
       if d.samples[0] != s24[0] || d.samples[1] != s24[1] { return 11; }
     },
-    Result::Err(_) => { return 12; },
+    Result.Err(_) => { return 12; },
   }
   // 32-bit: identity for every value.
   let s32: Array[i32] = [2147483647, -2147483647 - 1, 0x01020304, -1];
-  match wav::read(wav::write(8000, 1, 32, s32)) {
-    Result::Ok(d) => {
+  match wav.read(wav.write(8000, 1, 32, s32)) {
+    Result.Ok(d) => {
       if d.bits != 32 { return 13; }
       let mut i = 0;
       while i < 4 {
@@ -7620,13 +7623,13 @@ fn main() -> i32 {
         i += 1;
       }
     },
-    Result::Err(_) => { return 15; },
+    Result.Err(_) => { return 15; },
   }
   // STRICTNESS: not a riff, and too short to even carry the header —
   // each a positioned WavErr, never a trap.
-  match wav::read("nope".intoBytes()) {
-    Result::Ok(_) => { return 16; },
-    Result::Err(e) => {
+  match wav.read("nope".intoBytes()) {
+    Result.Ok(_) => { return 16; },
+    Result.Err(e) => {
       if e.msg != "not a riff file" || e.pos != 0 { return 17; }
     },
   }
@@ -7636,16 +7639,16 @@ fn main() -> i32 {
     short.push(0x52);
     i += 1;
   }
-  match wav::read(short) {
-    Result::Ok(_) => { return 18; },
-    Result::Err(_) => {},
+  match wav.read(short) {
+    Result.Ok(_) => { return 18; },
+    Result.Err(_) => {},
   }
   // Churn: 100 write/read rounds stay leak-free.
   let mut r = 0;
   while r < 100 {
-    match wav::read(wav::write(8000, 2, 16, samples)) {
-      Result::Ok(_) => {},
-      Result::Err(_) => { return 19; },
+    match wav.read(wav.write(8000, 2, 16, samples)) {
+      Result.Ok(_) => {},
+      Result.Err(_) => { return 19; },
     }
     r += 1;
   }
@@ -7666,48 +7669,48 @@ import "std/time";
 fn main() -> i32 {
   // THE INSTANT LAW: readings in hand from atMs, compared only through
   // the helpers; the difference is exact both ways.
-  let a = clock::atMs(1000.0);
-  let b = clock::atMs(2500.0);
-  if clock::betweenMs(a, b) != 1500.0 { return 1; }
-  if clock::betweenMs(b, a) != -1500.0 { return 2; }
-  if clock::betweenMs(a, b) + clock::betweenMs(b, a) != 0.0 { return 3; }
-  if clock::betweenMs(a, a) != 0.0 { return 4; }
+  let a = clock.atMs(1000.0);
+  let b = clock.atMs(2500.0);
+  if clock.betweenMs(a, b) != 1500.0 { return 1; }
+  if clock.betweenMs(b, a) != -1500.0 { return 2; }
+  if clock.betweenMs(a, b) + clock.betweenMs(b, a) != 0.0 { return 3; }
+  if clock.betweenMs(a, a) != 0.0 { return 4; }
   // The host's monotonic clock: a later reading is never earlier;
   // sinceMs reads the clock once and subtracts.
-  let t0 = clock::now();
-  let t1 = clock::now();
-  if clock::betweenMs(t0, t1) < 0.0 { return 5; }
-  if clock::sinceMs(t0) < 0.0 { return 6; }
+  let t0 = clock.now();
+  let t1 = clock.now();
+  if clock.betweenMs(t0, t1) < 0.0 { return 5; }
+  if clock.sinceMs(t0) < 0.0 { return 6; }
   // since answers a canonical Duration, never negative.
-  let d = clock::since(t0);
+  let d = clock.since(t0);
   if d.seconds < 0 { return 7; }
   // toDuration splits whole seconds from milliseconds.
-  let td = clock::toDuration(1500.0);
+  let td = clock.toDuration(1500.0);
   if td.seconds != 1 || td.nanos != 500000000 { return 8; }
   // THE WALL VIEW: whole milliseconds since the epoch; the stamp is the
   // std/time formatter's answer for that instant, fraction only when
   // nonzero — and it parses back to the same moment.
-  let now = clock::epochMs();
+  let now = clock.epochMs();
   if now < 1600000000000 { return 9; }
-  if clock::epochRfc3339(0) != "1970-01-01T00:00:00Z" { return 10; }
-  if clock::epochRfc3339(1600000000123) != "2020-09-13T12:26:40.123Z" { return 11; }
-  if clock::epochRfc3339(1600000000000) != "2020-09-13T12:26:40Z" { return 12; }
-  match time::parseRfc3339(clock::epochRfc3339(now)) {
-    Result::Ok(t) => {
+  if clock.epochRfc3339(0) != "1970-01-01T00:00:00Z" { return 10; }
+  if clock.epochRfc3339(1600000000123) != "2020-09-13T12:26:40.123Z" { return 11; }
+  if clock.epochRfc3339(1600000000000) != "2020-09-13T12:26:40Z" { return 12; }
+  match time.parseRfc3339(clock.epochRfc3339(now)) {
+    Result.Ok(t) => {
       let frac = now % 1000;
       if t.0 != now / 1000 || t.1 != frac as i32 { return 13; }
     },
-    Result::Err(_) => { return 14; },
+    Result.Err(_) => { return 14; },
   }
   // nowRfc3339 is the wall reading of now: parsing it back lands within
   // two seconds of the epoch reading taken beside it (a wall clock may
   // step; the margin only absorbs the read boundary).
-  match time::parseRfc3339(clock::nowRfc3339()) {
-    Result::Ok(t) => {
+  match time.parseRfc3339(clock.nowRfc3339()) {
+    Result.Ok(t) => {
       let diff = t.0 - now / 1000;
       if diff < -2 || diff > 2 { return 15; }
     },
-    Result::Err(_) => { return 16; },
+    Result.Err(_) => { return 16; },
   }
   0
 }
@@ -7727,7 +7730,7 @@ fn main() -> i32 {
   // THE CALL-COUNT LAW: five default batches, exactly iters calls each.
   let mut calls = 0;
   let body = fn() -> unit { calls += 1; };
-  let r = bench::bench("probe", 20, body);
+  let r = bench.bench("probe", 20, body);
   if calls != 100 { return 1; }
   if r.batches != 5 || r.iters != 20 || r.name != "probe" { return 2; }
   // THE SPAN LAWS: every span >= 0, the minimum never above the lower
@@ -7736,21 +7739,21 @@ fn main() -> i32 {
   if r.minMs > r.medianMs { return 4; }
   if r.totalMs < r.medianMs { return 5; }
   // nsPerOp: the documented scaling, recomputed bit-exactly.
-  if bench::nsPerOpMin(r) != r.minMs * 1000000.0 / 20.0 { return 6; }
-  if bench::nsPerOpMedian(r) != r.medianMs * 1000000.0 / 20.0 { return 7; }
+  if bench.nsPerOpMin(r) != r.minMs * 1000000.0 / 20.0 { return 6; }
+  if bench.nsPerOpMedian(r) != r.medianMs * 1000000.0 / 20.0 { return 7; }
   // benchBatches spells the batch count: 3 x 7 = 21 calls.
   let mut calls2 = 0;
   let body2 = fn() -> unit { calls2 += 1; };
-  let r2 = bench::benchBatches("batched", 3, 7, body2);
+  let r2 = bench.benchBatches("batched", 3, 7, body2);
   if calls2 != 21 || r2.batches != 3 || r2.iters != 7 { return 8; }
   // Counts below 1 run as 1 — one batch of one call.
   let mut calls3 = 0;
   let body3 = fn() -> unit { calls3 += 1; };
-  let r3 = bench::benchBatches("coerced", 0, 0, body3);
+  let r3 = bench.benchBatches("coerced", 0, 0, body3);
   if calls3 != 1 || r3.batches != 1 || r3.iters != 1 { return 9; }
   // summarize renders one plain line naming the counts (the spans are
   // the machine's; the prefix is not).
-  let line = bench::summarize(r);
+  let line = bench.summarize(r);
   let pre = "probe: batches=5 iters=20 min=";
   let cs = line.chars();
   let pcs = pre.chars();
@@ -7776,28 +7779,28 @@ fn main() -> i32 {
 fn main() -> i32 {
   // Splat is the only scalar-to-vector constructor; the lane reads are
   // the immediate-index methods.
-  let a = simd::i32x4Splat(10);
-  let b = simd::i32x4Splat(3);
-  let sum = simd::i32x4Add(a, b);
+  let a = simd.i32x4Splat(10);
+  let b = simd.i32x4Splat(3);
+  let sum = simd.i32x4Add(a, b);
   if sum.i32x4ExtractLane(0) != 13 || sum.i32x4ExtractLane(3) != 13 { return 1; }
-  let prod = simd::i32x4Mul(a, b);
+  let prod = simd.i32x4Mul(a, b);
   if prod.i32x4ExtractLane(1) != 30 { return 2; }
-  let dif = simd::i32x4Sub(a, b);
+  let dif = simd.i32x4Sub(a, b);
   if dif.i32x4ExtractLane(2) != 7 { return 3; }
   // Bitwise lanes.
-  let m = simd::i32x4Splat(0xF0F0);
-  let n = simd::i32x4Splat(0x0FF0);
-  if simd::i32x4And(m, n).i32x4ExtractLane(0) != 0x00F0 { return 4; }
-  if simd::i32x4Or(m, n).i32x4ExtractLane(0) != 0xFFF0 { return 5; }
-  if simd::i32x4Xor(m, n).i32x4ExtractLane(0) != 0xFF00 { return 6; }
+  let m = simd.i32x4Splat(0xF0F0);
+  let n = simd.i32x4Splat(0x0FF0);
+  if simd.i32x4And(m, n).i32x4ExtractLane(0) != 0x00F0 { return 4; }
+  if simd.i32x4Or(m, n).i32x4ExtractLane(0) != 0xFFF0 { return 5; }
+  if simd.i32x4Xor(m, n).i32x4ExtractLane(0) != 0xFF00 { return 6; }
   // f32 lanes: exact through toBits (no float equality in the check).
-  let x = simd::f32x4Splat(2.0);
-  let y = simd::f32x4Splat(0.5);
-  let q = simd::f32x4Div(x, y);
+  let x = simd.f32x4Splat(2.0);
+  let y = simd.f32x4Splat(0.5);
+  let q = simd.f32x4Div(x, y);
   if (q.f32x4ExtractLane(0) as i32) != 4 { return 7; }
-  let r = simd::f32x4Sqrt(simd::f32x4Splat(16.0));
+  let r = simd.f32x4Sqrt(simd.f32x4Splat(16.0));
   if (r.f32x4ExtractLane(1) as i32) != 4 { return 8; }
-  let neg = simd::f32x4Neg(simd::f32x4Splat(1.5));
+  let neg = simd.f32x4Neg(simd.f32x4Splat(1.5));
   if (neg.f32x4ExtractLane(2) as i32) != -1 { return 9; }
   // The window spellings over an Array[i32]: store, load back.
   let mut xs: Array[i32] = Array.new();
@@ -7806,8 +7809,8 @@ fn main() -> i32 {
     xs.push(i);
     i += 1;
   }
-  simd::storeI32x4(xs, 4, simd::i32x4Splat(99));
-  let back = simd::loadI32x4(xs, 4);
+  simd.storeI32x4(xs, 4, simd.i32x4Splat(99));
+  let back = simd.loadI32x4(xs, 4);
   if back.i32x4ExtractLane(0) != 99 || xs[4] != 99 || xs[7] != 99 { return 10; }
   if xs[3] != 3 || xs.get(3) != 3 { return 11; }
   // The Bytes windows at a byte index (unaligned lands fine).
@@ -7817,8 +7820,8 @@ fn main() -> i32 {
     bs.push(0);
     k += 1;
   }
-  simd::storeBytesI32x4(bs, 4, simd::i32x4Splat(7));
-  let bb = simd::loadBytesI32x4(bs, 4);
+  simd.storeBytesI32x4(bs, 4, simd.i32x4Splat(7));
+  let bb = simd.loadBytesI32x4(bs, 4);
   if bb.i32x4ExtractLane(1) != 7 { return 12; }
   if bs[4] != 7 || bs[5] != 0 || bs[8] != 7 || bs[12] != 7 || bs[16] != 7 || bs[20] != 0 { return 13; }
   0
@@ -7856,40 +7859,40 @@ fn main() -> i32 {
   // through the outer binding. got=5, both reads 5, one element -> 551.
   ["closure/immutable-capture-aliases-table", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let put = fn(k: string, v: i32) -> i32 { m.set(k, v); 0 };\n  put("a", 5);\n  let got = match m.get("a") {\n    Some(v) => v,\n    None => 0,\n  };\n  let xs: Array[i32] = Array.new();\n  let push1 = fn(v: i32) -> i32 { xs.push(v); 0 };\n  push1(7);\n  return got * 100 + m.get("a").unwrapOr(0) * 10 + xs.len();\n}\n', "", 551],
 
-["modsurf/pub-surface-import", 'MODSURF import "lib";\n\nfn main() -> i32 {\n  let m = lib::Meter { v: 7 };\n  let u = lib::Unit::M;\n  let rendered = match u { lib::Unit::M => m.labeled(), lib::Unit::Cm => 0 };\n  let scaled = lib::scaled(5);\n  println("${lib::SCALE} ${rendered} ${scaled}");\n  return lib::SCALE + rendered + scaled;\n}\n', "3 7 15\n", 25],
-["pub/root-surface-kinds", 'pub struct Pt {\n  x: i32\n}\npub enum Side {\n  L,\n  R(i32)\n}\npub trait Spot {\n  fn at(self) -> i32;\n}\npub const K: i32 = 4;\nimpl Spot for Pt {\n  fn at(self) -> i32 {\n    self.x\n  }\n}\nfn main() -> i32 {\n  let p = Pt { x: 6 };\n  let hit = match Side::R(2) {\n    Side::L => 0,\n    Side::R(n) => n,\n  };\n  return p.at() * K + hit;\n}\n', "", 26],
+["modsurf/pub-surface-import", 'MODSURF import "lib";\n\nfn main() -> i32 {\n  let m = lib.Meter { v: 7 };\n  let u = lib.Unit.M;\n  let rendered = match u { lib.Unit.M => m.labeled(), lib.Unit.Cm => 0 };\n  let scaled = lib.scaled(5);\n  println("${lib.SCALE} ${rendered} ${scaled}");\n  return lib.SCALE + rendered + scaled;\n}\n', "3 7 15\n", 25],
+["pub/root-surface-kinds", 'pub struct Pt {\n  x: i32\n}\npub enum Side {\n  L,\n  R(i32)\n}\npub trait Spot {\n  fn at(self) -> i32;\n}\npub const K: i32 = 4;\nimpl Spot for Pt {\n  fn at(self) -> i32 {\n    self.x\n  }\n}\nfn main() -> i32 {\n  let p = Pt { x: 6 };\n  let hit = match Side.R(2) {\n    Side.L => 0,\n    Side.R(n) => n,\n  };\n  return p.at() * K + hit;\n}\n', "", 26],
 ["err/from-bridge-std", "STDDEP " + `import "std/geom";
 import "std/image";
 import "std/svg";
 
 enum AppErr {
-  Svg(svg::SvgErr),
+  Svg(svg.SvgErr),
 }
 
-impl From[svg::SvgErr] for AppErr {
-  fn from(e: svg::SvgErr) -> AppErr {
-    return AppErr::Svg(e);
+impl From[svg.SvgErr] for AppErr {
+  fn from(e: svg.SvgErr) -> AppErr {
+    return AppErr.Svg(e);
   }
 }
 
 fn render() -> Result[i32, AppErr] {
-  let fill = svg::SvgFill {
-    transform: geom::matScale(1.0e308, 1.0e308),
-    rule: geom::FillRule::Nonzero,
+  let fill = svg.SvgFill {
+    transform: geom.matScale(1.0e308, 1.0e308),
+    rule: geom.FillRule.Nonzero,
     tol: 0.25,
     r: 200,
     g: 20,
     b: 60,
   };
-  let n = svg::fillPath(image::newImage(6, 6), "M 3 1 L 4 1 L 4 4 Z", fill)?;
-  return Result::Ok(n);
+  let n = svg.fillPath(image.newImage(6, 6), "M 3 1 L 4 1 L 4 4 Z", fill)?;
+  return Result.Ok(n);
 }
 
 fn main() -> i32 {
   match render() {
-    Result::Ok(n) => println("painted \${n}"),
-    Result::Err(AppErr::Svg(svg::SvgErr::BadArgs(m, p))) => println("refused \${m}@\${p}"),
-    Result::Err(_) => println("refused other"),
+    Result.Ok(n) => println("painted \${n}"),
+    Result.Err(AppErr.Svg(svg.SvgErr.BadArgs(m, p))) => println("refused \${m}@\${p}"),
+    Result.Err(_) => println("refused other"),
   }
   0
 }
@@ -7897,31 +7900,31 @@ fn main() -> i32 {
 ["random/rng-object-equivalence", "STDDEP " + `import "std/random";
 
 fn main() -> i32 {
-  let mut r = random::new(424242);
-  let mut x = random::xoshiro256new(424242);
+  let mut r = random.new(424242);
+  let mut x = random.xoshiro256new(424242);
   let mut i = 0;
   while i < 2000 {
     let a = r.nextInt(0, 1000000);
-    let p = random::nextIntIn(x, 0, 1000000);
+    let p = random.nextIntIn(x, 0, 1000000);
     x = p.0;
     if a != p.1 { return 1; }
     let b = r.nextF64();
-    let q = random::nextF64(x);
+    let q = random.nextF64(x);
     x = q.0;
     if b != q.1 { return 2; }
     let g = r.nextGauss();
-    let gp = random::nextGauss(x);
+    let gp = random.nextGauss(x);
     x = gp.0;
     if g != gp.1 { return 3; }
     i += 1;
   }
   let snap = r.save();
   let a = r.nextInt(0, 100);
-  let p4 = random::nextIntIn(x, 0, 100);
+  let p4 = random.nextIntIn(x, 0, 100);
   x = p4.0;
-  let mut r2 = random::restore(snap);
+  let mut r2 = random.restore(snap);
   let b = r2.nextInt(0, 100);
-  let p = random::nextIntIn(snap, 0, 100);
+  let p = random.nextIntIn(snap, 0, 100);
   if a != b || a != p.1 || a != p4.1 { return 4; }
   let n = 5000;
   let mut xs: Array[i32] = Array.new();
@@ -7932,16 +7935,16 @@ fn main() -> i32 {
     ys.push(i);
     i += 1;
   }
-  let obj = random::shuffle(r.save(), xs);
-  r = random::restore(obj.state);
-  let pure = random::shuffle(x, ys);
+  let obj = random.shuffle(r.save(), xs);
+  r = random.restore(obj.state);
+  let pure = random.shuffle(x, ys);
   i = 0;
   while i < n {
     if obj.items[i] != pure.items[i] { return 5; }
     i += 1;
   }
   let on = r.nextInt(0, 1000000000);
-  let pn = random::nextIntIn(pure.state, 0, 1000000000);
+  let pn = random.nextIntIn(pure.state, 0, 1000000000);
   if on != pn.1 { return 6; }
   0
 }
@@ -7975,7 +7978,7 @@ fn main() -> i32 {
   // spells: dot(3,4)=25 -> 250, unit()=7, variant B -> 200. The bare stem
   // would be the collision (alias/collision-reject pins that); the aliases
   // make the pair legal.
-  ["alias/two-same-stem-run", 'ALIAS import "a/util.rho" as ua;\nimport "b/util.rho" as ub;\nfn main() -> i32 {\n  let p = ua::Point { x: 3, y: 4 };\n  return ua::dot(p, p) * 10 + ub::unit() + match ua::Kind::B { ua::Kind::A => 1, ua::Kind::B => 2 } * 100;\n}\n', "", 457],
+  ["alias/two-same-stem-run", 'ALIAS import "a/util.rho" as ua;\nimport "b/util.rho" as ub;\nfn main() -> i32 {\n  let p = ua.Point { x: 3, y: 4 };\n  return ua.dot(p, p) * 10 + ub.unit() + match ua.Kind.B { ua.Kind.A => 1, ua.Kind.B => 2 } * 100;\n}\n', "", 457],
   // The same two units imported by their bare stems in one file: one error,
   // naming both lines and the `as` fix — the per-file collision law.
   ["alias/collision-reject", 'ALIAS-COLLIDE both bind the module name \'util\'|import "a/util.rho";\nimport "b/util.rho";\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
@@ -8104,26 +8107,26 @@ fn main() -> i32 {
 import "std/io";
 import "std/hex";
 
-fn checkL(v: Result[i64, codec::CdcErr], want: i64, code: i32) -> i32 {
+fn checkL(v: Result[i64, codec.CdcErr], want: i64, code: i32) -> i32 {
   match v {
-    Result::Ok(x) => {
+    Result.Ok(x) => {
       if x != want { return code; }
     },
-    Result::Err(_) => { return code; },
+    Result.Err(_) => { return code; },
   }
   0
 }
 
 fn main() -> i32 {
-  let mut e = codec::encoder();
+  let mut e = codec.encoder();
   e.rawUvarint(0);
   e.rawUvarint(127);
   e.rawUvarint(128);
   e.rawUvarint(16384);
   e.rawUvarint(0 - 1i64);
-  if hex::encode(e.intoBytes(), false) != "007f8001808001ffffffffffffffffff01" { return 1; }
-  let mut r = io::overBytes(e.intoBytes());
-  let mut d = codec::decoder(r);
+  if hex.encode(e.intoBytes(), false) != "007f8001808001ffffffffffffffffff01" { return 1; }
+  let mut r = io.overBytes(e.intoBytes());
+  let mut d = codec.decoder(r);
   let c = checkL(d.uvarint(), 0, 2);
   if c != 0 { return c; }
   let c = checkL(d.uvarint(), 127, 3);
@@ -8134,14 +8137,14 @@ fn main() -> i32 {
   if c != 0 { return c; }
   let c = checkL(d.uvarint(), 0 - 1i64, 6);
   if c != 0 { return c; }
-  let mut e2 = codec::encoder();
+  let mut e2 = codec.encoder();
   e2.rawSvarint(0);
   e2.rawSvarint(0 - 1i64);
   e2.rawSvarint(64);
   e2.rawSvarint(0 - 9223372036854775807i64 - 1);
-  if hex::encode(e2.intoBytes(), false) != "007fc0008080808080808080807f" { return 7; }
-  let mut r2 = io::overBytes(e2.intoBytes());
-  let mut d2 = codec::decoder(r2);
+  if hex.encode(e2.intoBytes(), false) != "007fc0008080808080808080807f" { return 7; }
+  let mut r2 = io.overBytes(e2.intoBytes());
+  let mut d2 = codec.decoder(r2);
   let c = checkL(d2.svarint(), 0, 8);
   if c != 0 { return c; }
   let c = checkL(d2.svarint(), 0 - 1i64, 9);
@@ -8151,46 +8154,46 @@ fn main() -> i32 {
   let c = checkL(d2.svarint(), 0 - 9223372036854775807i64 - 1, 11);
   if c != 0 { return c; }
   // The tagged round trip over every wire type.
-  let mut e3 = codec::encoder();
+  let mut e3 = codec.encoder();
   let _ = e3.varint(1, 1337);
   let _ = e3.svarint(2, 0 - 2);
   let _ = e3.text(3, "temp");
   let _ = e3.fixed32(4, 3300);
   let _ = e3.fixed64(5, 1234567890123i64);
-  let mut r3 = io::overBytes(e3.intoBytes());
-  let mut d3 = codec::decoder(r3);
+  let mut r3 = io.overBytes(e3.intoBytes());
+  let mut d3 = codec.decoder(r3);
   let c = checkL(d3.uvarintField(1), 1337, 12);
   if c != 0 { return c; }
   let c = checkL(d3.svarintField(2), 0 - 2, 13);
   if c != 0 { return c; }
   match d3.bytesField(3) {
-    Result::Ok(b) => {
+    Result.Ok(b) => {
       if b.len() != 4 { return 14; }
     },
-    Result::Err(_) => { return 14; },
+    Result.Err(_) => { return 14; },
   }
   match d3.fixed32Field(4) {
-    Result::Ok(v) => { if v != 3300 { return 15; } },
-    Result::Err(_) => { return 15; },
+    Result.Ok(v) => { if v != 3300 { return 15; } },
+    Result.Err(_) => { return 15; },
   }
   let c = checkL(d3.fixed64Field(5), 1234567890123i64, 16);
   if c != 0 { return c; }
   match d3.tag() {
-    Result::Ok(Option::None) => {},
+    Result.Ok(Option.None) => {},
     _ => { return 17; },
   }
   // The refusal ladder: every case positioned, nothing trapping.
-  let mut e4 = codec::encoder();
-  if let Result::Ok(_) = e4.writeTag(0, codec::WIRE_VARINT) { return 18; }
+  let mut e4 = codec.encoder();
+  if let Result.Ok(_) = e4.writeTag(0, codec.WIRE_VARINT) { return 18; }
   // The encoder writes the wire type it is told (the caller's law: the
   // WIRE_* constants); the DECODER refuses the ones the scheme does not
   // define.
-  let mut e5 = codec::encoder();
-  if let Result::Err(_) = e5.writeTag(1, 7) { return 19; }
-  let mut r8 = io::overBytes(e5.intoBytes());
-  let mut d8 = codec::decoder(r8);
+  let mut e5 = codec.encoder();
+  if let Result.Err(_) = e5.writeTag(1, 7) { return 19; }
+  let mut r8 = io.overBytes(e5.intoBytes());
+  let mut d8 = codec.decoder(r8);
   match d8.tag() {
-    Result::Err(codec::CdcErr::BadTag(_, 0)) => {},
+    Result.Err(codec.CdcErr.BadTag(_, 0)) => {},
     _ => { return 19; },
   }
   let mut raw = Bytes.new();
@@ -8199,10 +8202,10 @@ fn main() -> i32 {
     raw.push(0x80);
     i += 1;
   }
-  let mut r4 = io::overBytes(raw);
-  let mut d4 = codec::decoder(r4);
+  let mut r4 = io.overBytes(raw);
+  let mut d4 = codec.decoder(r4);
   match d4.uvarint() {
-    Result::Err(codec::CdcErr::Overlong(0)) => {},
+    Result.Err(codec.CdcErr.Overlong(0)) => {},
     _ => { return 20; },
   }
   let mut raw2 = Bytes.new();
@@ -8212,10 +8215,10 @@ fn main() -> i32 {
     i2 += 1;
   }
   raw2.push(0x7E);
-  let mut r5 = io::overBytes(raw2);
-  let mut d5 = codec::decoder(r5);
+  let mut r5 = io.overBytes(raw2);
+  let mut d5 = codec.decoder(r5);
   match d5.uvarint() {
-    Result::Err(codec::CdcErr::Overlong(0)) => {},
+    Result.Err(codec.CdcErr.Overlong(0)) => {},
     _ => { return 21; },
   }
   let mut raw3 = Bytes.new();
@@ -8225,21 +8228,21 @@ fn main() -> i32 {
     i3 += 1;
   }
   raw3.push(0x40);
-  let mut r6 = io::overBytes(raw3);
-  let mut d6 = codec::decoder(r6);
+  let mut r6 = io.overBytes(raw3);
+  let mut d6 = codec.decoder(r6);
   match d6.svarint() {
-    Result::Err(codec::CdcErr::Overlong(0)) => {},
+    Result.Err(codec.CdcErr.Overlong(0)) => {},
     _ => { return 22; },
   }
   // The hostile length: a length-delimited field whose varint claims
   // far more than the message holds, refused before anything is pulled.
-  let mut e6 = codec::encoder();
-  if let Result::Err(_) = e6.writeTag(2, codec::WIRE_LEN) { return 23; }
+  let mut e6 = codec.encoder();
+  if let Result.Err(_) = e6.writeTag(2, codec.WIRE_LEN) { return 23; }
   e6.rawUvarint(5000);
-  let mut r7 = io::overBytes(e6.intoBytes());
-  let mut d7 = codec::decoder(r7);
+  let mut r7 = io.overBytes(e6.intoBytes());
+  let mut d7 = codec.decoder(r7);
   match d7.bytesField(2) {
-    Result::Err(codec::CdcErr::Truncated(1)) => {},
+    Result.Err(codec.CdcErr.Truncated(1)) => {},
     _ => { return 24; },
   }
   0
@@ -8273,46 +8276,46 @@ fn main() -> i32 {
     wire.push(b);
   }
   if wire.len() != 36 { return 1; }
-  let mut r = io::overBytes(wire);
+  let mut r = io.overBytes(wire);
   let got = match r.readUntil(0) {
-    Result::Ok(f) => f,
-    Result::Err(_) => { return 2; },
+    Result.Ok(f) => f,
+    Result.Err(_) => { return 2; },
   };
-  let payload = match codec::unframeCrc32(got) {
-    Result::Ok(payload) => payload,
-    Result::Err(_) => { return 3; },
+  let payload = match codec.unframeCrc32(got) {
+    Result.Ok(payload) => payload,
+    Result.Err(_) => { return 3; },
   };
   if payload.len() != 30 { return 4; }
-  let mut pr = io::overBytes(payload);
-  let mut d = codec::decoder(pr);
+  let mut pr = io.overBytes(payload);
+  let mut d = codec.decoder(pr);
   let seq = match d.uvarintField(1) {
-    Result::Ok(v) => v,
-    Result::Err(_) => { return 5; },
+    Result.Ok(v) => v,
+    Result.Err(_) => { return 5; },
   };
   if seq != 1337 { return 6; }
   let flags = match d.uvarintField(2) {
-    Result::Ok(v) => v,
-    Result::Err(_) => { return 7; },
+    Result.Ok(v) => v,
+    Result.Err(_) => { return 7; },
   };
   if flags != 7 { return 8; }
   let label = match d.bytesField(3) {
-    Result::Ok(b) => b,
-    Result::Err(_) => { return 9; },
+    Result.Ok(b) => b,
+    Result.Err(_) => { return 9; },
   };
   if label.len() != 4 || label[0] != 116 { return 10; }
   let mv = match d.fixed32Field(4) {
-    Result::Ok(v) => v,
-    Result::Err(_) => { return 11; },
+    Result.Ok(v) => v,
+    Result.Err(_) => { return 11; },
   };
   if mv != 3300 { return 12; }
   let us = match d.fixed64Field(5) {
-    Result::Ok(v) => v,
-    Result::Err(_) => { return 13; },
+    Result.Ok(v) => v,
+    Result.Err(_) => { return 13; },
   };
   if us != 1234567890123i64 { return 14; }
   let pad = match d.bytesField(6) {
-    Result::Ok(b) => b,
-    Result::Err(_) => { return 15; },
+    Result.Ok(b) => b,
+    Result.Err(_) => { return 15; },
   };
   if pad.len() != 3 || pad[0] != 0 || pad[1] != 200 || pad[2] != 0 { return 16; }
   // The hostile half: every truncation refused, positioned, and the
@@ -8327,11 +8330,11 @@ fn main() -> i32 {
       k += 1;
     }
     match decodePrefix(prefix) {
-      Option::Some(p) => {
+      Option.Some(p) => {
         if p < 0 || p > t { return 17; }
         refused += 1;
       },
-      Option::None => { return 18; },
+      Option.None => { return 18; },
     }
     t += 1;
   }
@@ -8347,8 +8350,8 @@ fn main() -> i32 {
     k += 1;
   }
   match decodePrefix(bad) {
-    Option::Some(_) => {},
-    Option::None => { return 20; },
+    Option.Some(_) => {},
+    Option.None => { return 20; },
   }
   0
 }
@@ -8357,36 +8360,36 @@ fn main() -> i32 {
 // harness): the frame through readUntil, unframeCrc32 and the six typed
 // field reads, None only when everything decoded.
 fn decodePrefix(wire: Bytes) -> Option[i32] {
-  let mut r = io::overBytes(wire);
+  let mut r = io.overBytes(wire);
   let got = match r.readUntil(0) {
-    Result::Err(e) => { return Option::Some(io::errPos(e)); },
-    Result::Ok(f) => f,
+    Result.Err(e) => { return Option.Some(io.errPos(e)); },
+    Result.Ok(f) => f,
   };
-  let payload = match codec::unframeCrc32(got) {
-    Result::Ok(payload) => payload,
-    Result::Err(e) => { return Option::Some(codec::errPos(e)); },
+  let payload = match codec.unframeCrc32(got) {
+    Result.Ok(payload) => payload,
+    Result.Err(e) => { return Option.Some(codec.errPos(e)); },
   };
-  let mut pr = io::overBytes(payload);
-  let mut d = codec::decoder(pr);
-  if let Result::Err(e) = d.uvarintField(1) {
-    return Option::Some(codec::errPos(e));
+  let mut pr = io.overBytes(payload);
+  let mut d = codec.decoder(pr);
+  if let Result.Err(e) = d.uvarintField(1) {
+    return Option.Some(codec.errPos(e));
   }
-  if let Result::Err(e) = d.uvarintField(2) {
-    return Option::Some(codec::errPos(e));
+  if let Result.Err(e) = d.uvarintField(2) {
+    return Option.Some(codec.errPos(e));
   }
-  if let Result::Err(e) = d.bytesField(3) {
-    return Option::Some(codec::errPos(e));
+  if let Result.Err(e) = d.bytesField(3) {
+    return Option.Some(codec.errPos(e));
   }
-  if let Result::Err(e) = d.fixed32Field(4) {
-    return Option::Some(codec::errPos(e));
+  if let Result.Err(e) = d.fixed32Field(4) {
+    return Option.Some(codec.errPos(e));
   }
-  if let Result::Err(e) = d.fixed64Field(5) {
-    return Option::Some(codec::errPos(e));
+  if let Result.Err(e) = d.fixed64Field(5) {
+    return Option.Some(codec.errPos(e));
   }
-  if let Result::Err(e) = d.bytesField(6) {
-    return Option::Some(codec::errPos(e));
+  if let Result.Err(e) = d.bytesField(6) {
+    return Option.Some(codec.errPos(e));
   }
-  Option::None
+  Option.None
 }
 `, "", 0],
 

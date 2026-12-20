@@ -5,16 +5,16 @@ import "std/json";
 // std dependency every host registers — vite included, via this plugin —
 // sums its numbers and prints the total.
 fn main() -> i32 {
-  match json::parse("[3, 14, 159]".intoBytes()) {
-    Result::Ok(v) => {
+  match json.parse("[3, 14, 159]".intoBytes()) {
+    Result.Ok(v) => {
       let mut total = 0;
       let mut i = 0;
-      while i < json::arrLen(v) {
-        let item = match json::at(v, i) {
+      while i < json.arrLen(v) {
+        let item = match json.at(v, i) {
           Some(x) => x,
-          None => json::Json::Null,
+          None => json.Json.Null,
         };
-        let n = match json::asInt(item) {
+        let n = match json.asInt(item) {
           Some(n) => n,
           None => 0i64,
         };
@@ -22,9 +22,9 @@ fn main() -> i32 {
         i += 1;
       }
       println(total);
-      println(lib::tagged("rho"));
+      println(lib.tagged("rho"));
     },
-    Result::Err(_) => {
+    Result.Err(_) => {
       println("parse failed");
     },
   }

@@ -49,8 +49,8 @@ fn headOf(v: Array[f32], k: i32) -> string {
 }
 
 // A mono clip over `xs` at `rate`.
-fn clipOf(xs: Array[f32], rate: i32) -> audio::Clip {
-  audio::Clip { samples: xs, rate: rate, channels: 1 }
+fn clipOf(xs: Array[f32], rate: i32) -> audio.Clip {
+  audio.Clip { samples: xs, rate: rate, channels: 1 }
 }
 
 fn main() -> i32 {
@@ -69,14 +69,14 @@ fn main() -> i32 {
   println("gen n=${xs.len()} sum=${sumF(xs)} head=${headOf(xs, 8)}");
   // The 8000 -> 44100 resample: 44100 output frames, every value the f32
   // rounding of the f64 blend at its exact position.
-  let rs = audio::resample(c, 44100);
+  let rs = audio.resample(c, 44100);
   match rs {
-    Result::Ok(v) => {
+    Result.Ok(v) => {
       println(
         "rs rate=${v.rate} n=${v.samples.len()} sum=${sumF(v.samples)} head=${headOf(v.samples, 8)}",
       );
     },
-    Result::Err(_) => {
+    Result.Err(_) => {
       println("rs err");
     },
   }
@@ -92,13 +92,13 @@ fn main() -> i32 {
   }
   imp.set(0, 1.0);
   let big = clipOf(imp, 1048576);
-  let e = audio::echo(big, 0.25, 0.5);
+  let e = audio.echo(big, 0.25, 0.5);
   match e {
-    Result::Ok(v) => {
+    Result.Ok(v) => {
       let taps = "${v.samples[0]} ${v.samples[262144]} ${v.samples[524288]} ${v.samples[786432]} ${v.samples[1048576]}";
       println("echo n=${v.samples.len()} taps=${taps} last=${v.samples[2097151]} silent=${v.samples[1] == 0.0 && v.samples[1048575] == 0.0 && v.samples[1048577] == 0.0}");
     },
-    Result::Err(_) => {
+    Result.Err(_) => {
       println("echo err");
     },
   }
@@ -112,27 +112,27 @@ fn main() -> i32 {
     tone.push(1.0);
     s += 1;
   }
-  let shaped = audio::applyAdsr(clipOf(tone, 100000), 0.1, 0.1, 0.25, 0.2);
+  let shaped = audio.applyAdsr(clipOf(tone, 100000), 0.1, 0.1, 0.25, 0.2);
   match shaped {
-    Result::Ok(v) => {
+    Result.Ok(v) => {
       let pins = "${v.samples[0]} ${v.samples[1]} ${v.samples[9999]} ${v.samples[10000]} ${v.samples[19999]} ${v.samples[50000]} ${v.samples[80000]} ${v.samples[99999]}";
       println("adsr n=${v.samples.len()} pins=${pins}");
     },
-    Result::Err(_) => {
+    Result.Err(_) => {
       println("adsr err");
     },
   }
-  // The spectrum at 2^16: audio::sine makes a bin-centered tone (1024 Hz
-  // at 65536 Hz for exactly 65536 frames), audio::spectrum hands it to
+  // The spectrum at 2^16: audio.sine makes a bin-centered tone (1024 Hz
+  // at 65536 Hz for exactly 65536 frames), audio.spectrum hands it to
   // dsp's radix-2 FFT, and the peak sits on bin 1024 with its mirror at
   // 64512 — the JS twin rebuilds the f32 samples and re-runs its own
   // transform.
-  let toneClip = audio::sine(1024.0, 1.0, 65536);
+  let toneClip = audio.sine(1024.0, 1.0, 65536);
   match toneClip {
-    Result::Ok(t) => {
-      let spec = audio::spectrum(t);
+    Result.Ok(t) => {
+      let spec = audio.spectrum(t);
       match spec {
-        Result::Ok(m) => {
+        Result.Ok(m) => {
           let mut best = 0;
           let mut bestV = 0.0;
           let mut k2 = 0;
@@ -146,12 +146,12 @@ fn main() -> i32 {
           let mirror = m.len() - best;
           println("spec bins=${m.len()} peak=${best} mirror=${mirror} mag=${bestV}");
         },
-        Result::Err(_) => {
+        Result.Err(_) => {
           println("spec err");
         },
       }
     },
-    Result::Err(_) => {
+    Result.Err(_) => {
       println("sine err");
     },
   }

@@ -173,7 +173,7 @@ describe("demo programs", () => {
         join(demoDir, file),
       );
       // The verdict is the exit status: every root answers 0 — the showcase
-      // drivers by construction, the fixture suite through test::exitCode.
+      // drivers by construction, the fixture suite through test.exitCode.
       assert.equal(value, 0, "main() return value (the exit status)");
       if (stdout !== null) {
         assert.equal(
@@ -274,14 +274,14 @@ function pushCaseLines(cases) {
       .map((ch) => (ch === " " ? "' '" : `'${ch}'`))
       .join(", ");
     lines.push(`  c28(f, ${args});`);
-    lines.push("  let r = json::parse(f);");
+    lines.push("  let r = json.parse(f);");
     lines.push("  match r {");
-    lines.push("    Result::Ok(v) => {");
-    lines.push("      let text = json::serialize(v);");
+    lines.push("    Result.Ok(v) => {");
+    lines.push("      let text = json.serialize(v);");
     lines.push("      printAscii(text);");
     lines.push('      println("");');
     lines.push("    },");
-    lines.push("    Result::Err(_) => {");
+    lines.push("    Result.Err(_) => {");
     lines.push('      println("!");');
     lines.push("    },");
     lines.push("  }");
@@ -459,50 +459,50 @@ fn docOf(s: string) -> Bytes {
 fn main() -> i32 {
   let doc = docOf("[1, -2.5e3, null, false, {\\"k\\": \\"v\\", \\"n\\": 9223372036854775807}]");
   let mut n = 0;
-  match json::parse(doc) {
-    Result::Ok(v) => {
-      n += json::depth(v);
-      n += json::arrLen(v);
-      n += json::memberCount(v);
-      if json::isNull(v) { n += 1; }
-      match json::at(v, 0) {
-        Option::Some(x) => { n += json::depth(x); }
-        Option::None => {}
+  match json.parse(doc) {
+    Result.Ok(v) => {
+      n += json.depth(v);
+      n += json.arrLen(v);
+      n += json.memberCount(v);
+      if json.isNull(v) { n += 1; }
+      match json.at(v, 0) {
+        Option.Some(x) => { n += json.depth(x); }
+        Option.None => {}
       }
-      match json::memberAt(v, 1) {
-        Option::Some(m) => { n += m.key.len(); n += json::depth(m.val); }
-        Option::None => {}
+      match json.memberAt(v, 1) {
+        Option.Some(m) => { n += m.key.len(); n += json.depth(m.val); }
+        Option.None => {}
       }
-      match json::findMember(v, docOf("n")) {
-        Option::Some(x) => { n += json::depth(x); }
-        Option::None => {}
+      match json.findMember(v, docOf("n")) {
+        Option.Some(x) => { n += json.depth(x); }
+        Option.None => {}
       }
-      match json::asBool(v) {
-        Option::Some(b) => { if b { n += 1; } }
-        Option::None => {}
+      match json.asBool(v) {
+        Option.Some(b) => { if b { n += 1; } }
+        Option.None => {}
       }
-      match json::asInt(v) {
-        Option::Some(i) => { n += i as i32; }
-        Option::None => {}
+      match json.asInt(v) {
+        Option.Some(i) => { n += i as i32; }
+        Option.None => {}
       }
-      match json::asFloat(v) {
-        Option::Some(f) => { if f != 0.0 { n += 1; } }
-        Option::None => {}
+      match json.asFloat(v) {
+        Option.Some(f) => { if f != 0.0 { n += 1; } }
+        Option.None => {}
       }
-      match json::asStr(v) {
-        Option::Some(s) => { n += s.len(); }
-        Option::None => {}
+      match json.asStr(v) {
+        Option.Some(s) => { n += s.len(); }
+        Option.None => {}
       }
-      if json::equal(v, v) { n += 1; }
-      n += json::serialize(v).len();
+      if json.equal(v, v) { n += 1; }
+      n += json.serialize(v).len();
     }
-    Result::Err(e) => {
-      n += json::errMsg(e).len();
-      n += json::errPos(e);
+    Result.Err(e) => {
+      n += json.errMsg(e).len();
+      n += json.errPos(e);
     }
   }
-  n += json::bytesCompare(doc, doc);
-  if json::bytesEqual(doc, doc) { n += 1; }
+  n += json.bytesCompare(doc, doc);
+  if json.bytesEqual(doc, doc) { n += 1; }
   n
 }
 `;

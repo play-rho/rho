@@ -1,7 +1,7 @@
 import "std/iter";
 
 // LAZY ITER (round three): the fused filter+map+sum pipeline at 100k —
-// `iter::lazy(xs)` wrapped in `.filter(odd)` and `.map(v % 100)`, summed.
+// `iter.lazy(xs)` wrapped in `.filter(odd)` and `.map(v % 100)`, summed.
 // The law under measurement (the std-iter-lazy landing's claim, now
 // pinned in the audit): the pipeline's peak pages are IDENTICAL to the
 // hand loop's (28) — the view allocates one small struct per wrap plus
@@ -17,7 +17,7 @@ fn main() -> i32 {
     xs.push(i);
     i += 1;
   }
-  let total = iter::lazy(xs).filter(fn(v: i32) -> bool {
+  let total = iter.lazy(xs).filter(fn(v: i32) -> bool {
     v % 2 == 0
   }).map(fn(v: i32) -> i32 {
     v % 100

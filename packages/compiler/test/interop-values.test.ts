@@ -67,7 +67,7 @@ const SOURCE = [
   "}",
   "pub fn area(s: Shape) -> f64 {",
   "  match s {",
-  "    Shape::Circle(r) => 3.0 * r * r,",
+  "    Shape.Circle(r) => 3.0 * r * r,",
   "    _ => 0.0,",
   "  }",
   "}",
@@ -76,7 +76,7 @@ const SOURCE = [
   "  if v > 0 { Some(v) } else { None }",
   "}",
   "pub fn divide(a: i32, b: i32) -> Result[i32, string] {",
-  '  if b == 0 { Result::Err("div by zero") } else { Result::Ok(a / b) }',
+  '  if b == 0 { Result.Err("div by zero") } else { Result.Ok(a / b) }',
   "}",
   // The producer side: nested composites handed OVER the boundary.
   "pub fn wrap(p: Point) -> Outer {",
@@ -94,9 +94,9 @@ const SOURCE = [
   "}",
   "pub fn classify(v: i32) -> Result[Shape, Point] {",
   "  if v > 0 {",
-  "    Result::Ok(Shape::Circle(v as f64))",
+  "    Result.Ok(Shape.Circle(v as f64))",
   "  } else {",
-  '    Result::Err(Point { x: -1.0, y: -2.0, label: "miss" })',
+  '    Result.Err(Point { x: -1.0, y: -2.0, label: "miss" })',
   "  }",
   "}",
   "",
@@ -461,7 +461,7 @@ describe("interop values: the composite boundary over the real pipeline", () => 
       const ptr = ex.classify(3);
       assert.equal(view().getUint32(ptr + 8, true), res.tag, "Ok is variant 0: the tag word is the plain type id");
       const shapePtr = view().getUint32(ptr + res.okOffset, true);
-      assert.equal(view().getUint32(shapePtr + 8, true) >>> 16, 0, "the Ok payload is Shape::Circle (variant 0)");
+      assert.equal(view().getUint32(shapePtr + 8, true) >>> 16, 0, "the Ok payload is Shape.Circle (variant 0)");
       const slot = shape.variants[0]!.payloads[0]!;
       assert.equal(slot.offset, 16);
       assert.equal(view().getFloat64(shapePtr + slot.offset, true), 3.0, "the Circle radius rode through");

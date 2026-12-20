@@ -25,12 +25,12 @@ import "std/svg";
 import "svgout.rho";
 
 fn main() -> i32 {
-  let names = scenes::galleryNames();
-  let texts = scenes::galleryTexts();
+  let names = scenes.galleryNames();
+  let texts = scenes.galleryTexts();
   for k, name in names {
     match renderReport(name, texts[k]) {
-      Result::Ok(_) => {},
-      Result::Err(msg) => {
+      Result.Ok(_) => {},
+      Result.Err(msg) => {
         println("${name} FAILED: ${msg}");
         return 1;
       },
@@ -38,13 +38,13 @@ fn main() -> i32 {
   }
   // The determinism law, pinned live: same text, same bytes, twice.
   match replayCheck() {
-    Result::Ok(same) => {
+    Result.Ok(same) => {
       println("replay: render and encode byte-identical = ${same}");
       if !same {
         return 1;
       }
     },
-    Result::Err(msg) => {
+    Result.Err(msg) => {
       println("replay FAILED: ${msg}");
       return 1;
     },
@@ -55,36 +55,36 @@ fn main() -> i32 {
 // One design through the whole pipeline: parse, render, hash, thumb,
 // emit, round-trip.
 fn renderReport(name: string, text: string) -> Result[i32, string] {
-  let sc = scene::parseScene(text).mapErr(fn(e: scene::SceneErr) -> string {
-    "scene refused: ${scene::errMsg(e)} line ${scene::errLine(e)} @${scene::errPos(e)}"
+  let sc = scene.parseScene(text).mapErr(fn(e: scene.SceneErr) -> string {
+    "scene refused: ${scene.errMsg(e)} line ${scene.errLine(e)} @${scene.errPos(e)}"
   })?;
-  let img = paint::render(sc, 0.25).mapErr(fn(e: paint::RenderErr) -> string {
-    "render refused: ${paint::errMsg(e)} @${paint::errPos(e)}"
+  let img = paint.render(sc, 0.25).mapErr(fn(e: paint.RenderErr) -> string {
+    "render refused: ${paint.errMsg(e)} @${paint.errPos(e)}"
   })?;
-  let png = image::encodePng(img);
-  let crc = hash::u32Hex(hash::crc32Bytes(png));
-  let xxh = hash::u64Hex(hash::xxh64(png));
+  let png = image.encodePng(img);
+  let crc = hash.u32Hex(hash.crc32Bytes(png));
+  let xxh = hash.u64Hex(hash.xxh64(png));
   println("${name} ${sc.w}x${sc.h} png=${png.len()} crc=${crc} xxh=${xxh}");
   // The SVG twin: size, checksum, and the round-trip proof for every
   // path it carries.
-  let doc = svgout::svgDoc(sc, 0.25);
-  let docCrc = hash::u32Hex(hash::crc32(doc));
-  match svgout::crossPaths(sc, 0.25) {
-    Result::Err(e) => {
-      return Result::Err("cross paths refused: ${geom::errMsg(e)}");
+  let doc = svgout.svgDoc(sc, 0.25);
+  let docCrc = hash.u32Hex(hash.crc32(doc));
+  match svgout.crossPaths(sc, 0.25) {
+    Result.Err(e) => {
+      return Result.Err("cross paths refused: ${geom.errMsg(e)}");
     },
-    Result::Ok(paths) => {
+    Result.Ok(paths) => {
       let total = paths.len();
       let mut ok = 0;
       let mut i = 0;
       while i < total {
-        match svg::pathPoly(paths[i].d, geom::matIdentity(), 0.25) {
-          Result::Err(e) => {
-            return Result::Err(
-              "emitted path ${i} refused by std/svg: ${svg::errMsg(e)} @${svg::errPos(e)}",
+        match svg.pathPoly(paths[i].d, geom.matIdentity(), 0.25) {
+          Result.Err(e) => {
+            return Result.Err(
+              "emitted path ${i} refused by std/svg: ${svg.errMsg(e)} @${svg.errPos(e)}",
             );
           },
-          Result::Ok(poly) => {
+          Result.Ok(poly) => {
             if poly.xy == paths[i].flat {
               ok += 1;
             }
@@ -94,7 +94,7 @@ fn renderReport(name: string, text: string) -> Result[i32, string] {
       }
       println("  svg=${doc.chars().len()} chars crc=${docCrc} roundtrip=${ok}/${total}");
       if ok != total {
-        return Result::Err("only ${ok} of ${total} paths round-trip exactly");
+        return Result.Err("only ${ok} of ${total} paths round-trip exactly");
       }
     },
   }
@@ -116,11 +116,11 @@ fn renderReport(name: string, text: string) -> Result[i32, string] {
     println(line);
     y += 1;
   }
-  Result::Ok(0)
+  Result.Ok(0)
 }
 
 // One thumbnail cell's character: the pixel's brightness band.
-fn thumbChar(img: image::Image, x: i32, y: i32) -> char {
+fn thumbChar(img: image.Image, x: i32, y: i32) -> char {
   let at = (y * img.width + x) * 3;
   let lum = (img.pixels[at] * 299 + img.pixels[at + 1] * 587 + img.pixels[at + 2] * 114) / 1000;
   let ramp = " .:-=+*#%@";
@@ -131,17 +131,17 @@ fn thumbChar(img: image::Image, x: i32, y: i32) -> char {
 
 // Render + encode the dunes twice; every byte must agree.
 fn replayCheck() -> Result[bool, string] {
-  let text = scenes::dunes();
-  let sc = scene::parseScene(text).mapErr(fn(e: scene::SceneErr) -> string {
-    "scene refused: ${scene::errMsg(e)}"
+  let text = scenes.dunes();
+  let sc = scene.parseScene(text).mapErr(fn(e: scene.SceneErr) -> string {
+    "scene refused: ${scene.errMsg(e)}"
   })?;
-  let a = paint::render(sc, 0.25).mapErr(fn(e: paint::RenderErr) -> string {
-    "render refused: ${paint::errMsg(e)}"
+  let a = paint.render(sc, 0.25).mapErr(fn(e: paint.RenderErr) -> string {
+    "render refused: ${paint.errMsg(e)}"
   })?;
-  let b = paint::render(sc, 0.25).mapErr(fn(e: paint::RenderErr) -> string {
-    "render refused: ${paint::errMsg(e)}"
+  let b = paint.render(sc, 0.25).mapErr(fn(e: paint.RenderErr) -> string {
+    "render refused: ${paint.errMsg(e)}"
   })?;
-  let pngA = image::encodePng(a);
-  let pngB = image::encodePng(b);
-  Result::Ok(image::pixelsEqual(a, b) && pngA.len() == pngB.len() && pngA == pngB)
+  let pngA = image.encodePng(a);
+  let pngB = image.encodePng(b);
+  Result.Ok(image.pixelsEqual(a, b) && pngA.len() == pngB.len() && pngA == pngB)
 }

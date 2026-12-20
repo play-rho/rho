@@ -13,21 +13,21 @@ import "geom.rho";
 import "std/fmt";
 
 fn main() -> i32 {
-  println("area(r = 1) = ${format::fixed(geom::circleArea(1.0), 3)}");
-  println("column(42, 6) = |${format::column(42, 6)}|");
+  println("area(r = 1) = ${format.fixed(geom.circleArea(1.0), 3)}");
+  println("column(42, 6) = |${format.column(42, 6)}|");
   0
 }
 
 pub fn distance(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
-  geom::hypot(bx - ax, by - ay)
+  geom.hypot(bx - ax, by - ay)
 }
 
 pub fn areaReport(r: f64, digits: i32) -> string {
-  format::fixed(geom::circleArea(r), digits)
+  format.fixed(geom.circleArea(r), digits)
 }
 
 pub fn pad(text: string, width: i32) -> string {
-  fmt::str(text, fmt::Spec { width, ..fmt::spec() })
+  fmt.str(text, fmt.Spec { width, ..fmt.spec() })
 }
 
 // The struct cell of the value-mapping table: a rho struct crosses as a
@@ -50,17 +50,17 @@ pub fn scale(v: Vec2, k: f64) -> Vec2 {
 
 pub fn hueCode(h: Hue) -> i32 {
   match h {
-    Hue::Named(text) => text.len(),
-    Hue::Plain => 0,
+    Hue.Named(text) => text.len(),
+    Hue.Plain => 0,
   }
 }
 
 // The absence cell: Option[i32] is number | null to the caller.
 pub fn ratio(v: i32) -> Option[i32] {
   if v != 0 {
-    Option::Some(100 / v)
+    Option.Some(100 / v)
   } else {
-    Option::None
+    Option.None
   }
 }
 
@@ -68,8 +68,8 @@ pub fn ratio(v: i32) -> Option[i32] {
 // carrying the Err payload.
 pub fn safeHalf(v: f64) -> Result[f64, string] {
   if v < 0.0 {
-    Result::Err("negative input")
+    Result.Err("negative input")
   } else {
-    Result::Ok(v / 2.0)
+    Result.Ok(v / 2.0)
   }
 }

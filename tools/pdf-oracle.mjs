@@ -46,7 +46,7 @@ import { join } from "node:path";
 
 // ------------------------------------------------------------- numbers --
 
-/** std/fmt::fixed(v, 3): three decimals, ties away from zero (toFixed's
+/** std/fmt.fixed(v, 3): three decimals, ties away from zero (toFixed's
  * own law), the -0 snap dropping a minus whose rounded magnitude is zero. */
 export function fixed3(v) {
   let s = v.toFixed(3);
@@ -105,7 +105,7 @@ function chordDist(px, py, x0, y0, x1, y1) {
   return Math.abs(cross) / Math.sqrt(len2);
 }
 
-/** std/geom::flattenQuad: the de Casteljau stack walk, right half pushed
+/** std/geom.flattenQuad: the de Casteljau stack walk, right half pushed
  * first so the points come out in curve order; a segment whose control
  * sits within `tol` of its chord emits its endpoint. The identical
  * algorithm, order for order — the twin's flattening is bit-for-bit the
@@ -167,7 +167,7 @@ export function opText(kind, ...args) {
   }
 }
 
-/** std/pdf::drawText's block: BT /F1 size Tf x y Td (text) Tj ET. */
+/** std/pdf.drawText's block: BT /F1 size Tf x y Td (text) Tj ET. */
 export function drawTextOps(x, y, size, text) {
   return (
     `BT\n/F1 ${num3(size)} Tf\n${num3(x)} ${num3(y)} Td\n(${escapeText(text)}) Tj\nET\n`
@@ -192,13 +192,13 @@ export function escapeText(text) {
 }
 
 /**
- * std/pdf::drawTextGlyphs' content twin: per codepoint, the glyph's
+ * std/pdf.drawTextGlyphs' content twin: per codepoint, the glyph's
  * segments (six numbers each: p0, control, p1 — font units), flattened at
  * `tol` through flattenQuad, transformed by translate(x, y) then scale(s, s)
  * (s = size / unitsPerEm), spelled as m/l per point, h per ring, f per
  * glyph; the pen advances by advance + pair kern, scaled. `rings` carries
- * each contour's cumulative END segment index (std/font::Path's law). This
- * is the exact walk font::pathPolyT runs, so the emitted lines match the
+ * each contour's cumulative END segment index (std/font.Path's law). This
+ * is the exact walk font.pathPolyT runs, so the emitted lines match the
  * wasm run's bit for bit.
  */
 export function glyphOps({ x, y, size, tol, unitsPerEm, text, glyphs }) {
@@ -241,7 +241,7 @@ export function glyphOps({ x, y, size, tol, unitsPerEm, text, glyphs }) {
 // ------------------------------------------------------------ writer twin --
 
 /**
- * std/pdf::writePdf's byte-exact twin: `pages` is
+ * std/pdf.writePdf's byte-exact twin: `pages` is
  * [{ w, h, ops }] in page order; the layout is the unit's fixed one
  * (catalog 1, page tree 2, the /F1 Helvetica resource 3, each page as the
  * page object 4+2k and its content stream 5+2k), the xref with 10-digit

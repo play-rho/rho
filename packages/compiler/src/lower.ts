@@ -593,7 +593,7 @@ class Lowerer {
   private readonly methodValueSlots = new Map<string, { slot: number; name: string }>();
   /**
    * "(enum def, variant, payload type)" -> funcref slot/name of the shared
-   * variant-constructor thunk behind every `E::V` fn value of that shape.
+   * variant-constructor thunk behind every `E.V` fn value of that shape.
    */
   private readonly variantCtorSlots = new Map<string, { slot: number; name: string }>();
   /**
@@ -936,7 +936,7 @@ class Lowerer {
 
   /**
    * Funcref slot of the shared hoisted body behind every fn value of one
-   * variant constructor: `ctor$...(env, p) { return Enum::V(p); }` — the
+   * variant constructor: `ctor$...(env, p) { return Enum.V(p); }` — the
    * body allocates the variant around the payload argument and returns it.
    */
   private variantCtorSlot(info: VariantCtorValueInfo): { slot: number; name: string } {
@@ -1198,7 +1198,7 @@ class Lowerer {
     entries: DynVtableEntry[],
     dynType: DynType,
   ): { slot: number; count: number } {
-    const key = `${traitName}::${typeName(srcType)}`;
+    const key = `${traitName}.${typeName(srcType)}`;
     const existing = this.dynVtables.get(key);
     if (existing !== undefined) return existing;
     const slot = this.table.length;
@@ -1427,7 +1427,7 @@ class Lowerer {
     this.closureProvenance.set(target.index, name);
   }
 
-  /** The fn-value allocation behind a variant constructor (`E::V` as a value). */
+  /** The fn-value allocation behind a variant constructor (`E.V` as a value). */
   private emitVariantCtorAlloc(info: VariantCtorValueInfo, dst: IrLocal | undefined, site?: number): void {
     const target = dst ?? this.newTemp(info.fnType, "ctorval");
     const { slot, name } = this.variantCtorSlot(info);
@@ -5208,7 +5208,7 @@ class Lowerer {
     // Division / remainder by a constant divisor: the multiply-high + shift
     // strength reduction (Hacker's Delight 10-9). Only i32/i64 left operands;
     // divisor 0 keeps the trapping runtime div and ±1 stay plain, so the
-    // trap law (i32::MIN / -1 still traps) is preserved exactly.
+    // trap law (i32.MIN / -1 still traps) is preserved exactly.
     if ((expr.op === "/" || expr.op === "%") && dst !== undefined) {
       const lt = this.typeOf(expr.left);
       if (lt.kind === "prim" && (lt.name === "i32" || lt.name === "i64")) {
@@ -5965,7 +5965,7 @@ class Lowerer {
    * lowering would produce — the literal wraps in the divisor's width, the
    * same window `i32.const`/`i64.const` apply. Divisor 0 keeps the runtime
    * div (it traps) and ±1 keep plain div (conservative), so every trap law —
-   * including i32::MIN / -1 — is preserved unchanged.
+   * including i32.MIN / -1 — is preserved unchanged.
    */
   private constDivisorValue(e: Expr, lhsType: RhoType): bigint | undefined {
     if (lhsType.kind !== "prim" || (lhsType.name !== "i32" && lhsType.name !== "i64")) {
@@ -6220,7 +6220,7 @@ class Lowerer {
         if (value === undefined) return undefined;
         let text = this.newTemp(STRING_TYPE, "spec.text");
         if (spec.hasPrec) {
-          // The exact fixed digits with the snap — std/fmt::fixed's law.
+          // The exact fixed digits with the snap — std/fmt.fixed's law.
           this.emit({
             k: "call",
             dst: text.index,
@@ -6735,7 +6735,7 @@ class Lowerer {
         emitCall("rho_str_chars_count", args.map((a) => a.index));
         return;
       }
-      // string::from_bytes / string::from_bytes_lossy: one runtime decoder,
+      // string.from_bytes / string.from_bytes_lossy: one runtime decoder,
       // strict chosen by optionType's presence (the checker's convention).
       // The strict form carries the Option[string] type id and size for the
       // Some/None build; the lossy form passes zeros the helper never reads.
@@ -7901,7 +7901,7 @@ class Lowerer {
         this.emit({ k: "unop", dst: absTemp.index, op: "abs", wasm, src: args[0]!.index });
         // +inf as a float constant: the encoder writes the true infinity
         // pattern (f32 0x7f800000 / f64 0x7ff0...); a decimal spelling like
-        // 3.4e38 would round to f32::MAX, not infinity.
+        // 3.4e38 would round to f32.MAX, not infinity.
         const inf = Number.POSITIVE_INFINITY;
         if (classOp === "isInfinite") {
           const boundTemp = this.newTemp(info.argType ?? F64_TYPE, "classBound");
@@ -9206,7 +9206,7 @@ class Lowerer {
       return;
     }
 
-    // Enum constructor call: Some(x) / Option::Some(x) / E::Two(a, b)
+    // Enum constructor call: Some(x) / Option.Some(x) / E.Two(a, b)
     const ctor = this.check.enumCtors.get(expr);
     if (ctor !== undefined) {
       const payloads = ctor.def.variants[ctor.variantIndex]!.payloads;
@@ -10577,7 +10577,7 @@ class Lowerer {
    * the flag.
    *
    * Why the `!matched` wrappers matter for RC: when two alternatives share a
-   * test prefix (`E::Pair(s, 1) | E::Pair(s, 2)`), an alternative can bind a
+   * test prefix (`E.Pair(s, 1) | E.Pair(s, 2)`), an alternative can bind a
    * heap payload and then fail on a later slot. The next alternative's store
    * into the shared local sees the merged "maybe owned" state and the rc pass
    * inserts a defensive drop before the overwrite, so the abandoned partial

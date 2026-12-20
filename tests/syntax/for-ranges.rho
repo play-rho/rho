@@ -3,38 +3,38 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let mut sum = 0;
   for x in 0..5 {
     sum += x;
   }
-  let s = test::eqI32(s, "an exclusive range stops before the end", 10, sum);
+  let s = test.eqI32(s, "an exclusive range stops before the end", 10, sum);
 
   let mut inclusive = 0;
   for x in 1..=4 {
     inclusive += x;
   }
-  let s = test::eqI32(s, "an inclusive range includes its end", 10, inclusive);
+  let s = test.eqI32(s, "an inclusive range includes its end", 10, inclusive);
 
   let mut visits = 0;
   for x in 3..3 {
     visits += 1;
   }
-  let s = test::eqI32(s, "an empty range runs the body zero times", 0, visits);
+  let s = test.eqI32(s, "an empty range runs the body zero times", 0, visits);
 
   let mut visits: i64 = 0;
   for i in 9_223_372_036_854_775_805i64..=9_223_372_036_854_775_807i64 {
     visits += 1;
   }
-  let s = test::eqI64(s, "an inclusive i64 range is exact at the top of the type", 3, visits);
+  let s = test.eqI64(s, "an inclusive i64 range is exact at the top of the type", 3, visits);
 
   let mut down = 0;
   for i in 0..5 {
     down = i;
   }
-  let s = test::eqI32(s, "the loop variable is the range's counter", 4, down);
+  let s = test.eqI32(s, "the loop variable is the range's counter", 4, down);
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

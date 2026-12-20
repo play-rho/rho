@@ -14,11 +14,11 @@ import "geom/vec.rho";
 // `for i, p in points` binds each vertex's position alongside the
 // vertex, and `points[(i + 1) % n]` reads the next vertex around the
 // wrap — the same bounds-checked read `points.get(...)` is.
-pub fn twiceArea(points: Array[vec::Vec2]) -> i32 {
+pub fn twiceArea(points: Array[vec.Vec2]) -> i32 {
   let n = points.len();
   let mut total = 0;
   for i, p in points {
-    total += vec::cross(p, points[(i + 1) % n]);
+    total += vec.cross(p, points[(i + 1) % n]);
   }
   total
 }
@@ -26,7 +26,7 @@ pub fn twiceArea(points: Array[vec::Vec2]) -> i32 {
 // Translate every point by `v`, in place: `points[i] = ...` is the
 // element write `points.set(i, ...)` is, and it mutates the caller's
 // array because arrays are references.
-pub fn translate(mut points: Array[vec::Vec2], v: vec::Vec2) -> unit {
+pub fn translate(mut points: Array[vec.Vec2], v: vec.Vec2) -> unit {
   for i in 0..points.len() {
     points[i] = points[i] + v;
   }

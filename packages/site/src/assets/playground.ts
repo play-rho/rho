@@ -570,7 +570,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
    * path-keyed view of the same data the project resolve consults under the
    * tabs, and `stdImported` holds the stems the project actually reaches —
    * the units whose surfaces the language services offer (completions after
-   * `json::`, the auto-imports) without any of them becoming a tab.
+   * `json.`, the auto-imports) without any of them becoming a tab.
    */
   let stdSources: Record<string, string> | undefined;
   let stdLayer: Map<string, string> | undefined;
@@ -1508,7 +1508,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
 
   /**
    * A `*.test.rho` file is an ordinary project root whose `main` runs a
-   * std/test suite and returns `test::exitCode(s)` — so the existing run
+   * std/test suite and returns `test.exitCode(s)` — so the existing run
    * machinery executes it exactly as it executes the program: compile the
    * suite's import closure as the project (the dotted stem is the root's
    * own, never an import), run it in the same worker under the same time
@@ -1908,7 +1908,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
    * The project's other tabs, as the language services' sibling searches take
    * them: the auto-import completions and the missing-import fixes both walk
    * these. The std units the project imports join under their
-   * `std/<stem>.rho` names — their pub surfaces answer the `json::`
+   * `std/<stem>.rho` names — their pub surfaces answer the `json.`
    * completions and the import fixes the way a fetched tab's did, without
    * the unit being a tab. Only the reached units ride here (never the whole
    * library): the completion paths parse each sibling's source.
@@ -2395,7 +2395,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     // A std import the visitor typed themselves: the unit resolves against
     // the embedded sources — no tab joins the strip, no picker, no fetch —
     // and the program compiles and runs through the project path.
-    const stdProgram = 'import "std/hex";\n\nfn main() -> i32 {\n  hex::digitVal(51)\n}\n';
+    const stdProgram = 'import "std/hex";\n\nfn main() -> i32 {\n  hex.digitVal(51)\n}\n';
     const std = {
       ...(await typeAndRun(stdProgram)),
       tabs: rhoPlayground.project.files(),
@@ -2407,7 +2407,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     // a typed clock import answers with a real reading — monotonic time
     // only ever moves forward, so it is positive once the host has been up.
     const clockProgram =
-      'import "std/clock";\n\nfn main() -> i32 {\n  if clock::monotonicMs() > 0.0 {\n    1\n  } else {\n    0\n  }\n}\n';
+      'import "std/clock";\n\nfn main() -> i32 {\n  if clock.monotonicMs() > 0.0 {\n    1\n  } else {\n    0\n  }\n}\n';
     const clock = await typeAndRun(clockProgram);
 
     // Language services: squiggly underlines under the diagnostics, a popup

@@ -29,5 +29,5 @@ fn double(x: i32) -> i32 {
 
 fn main() -> i32 {
   let xs = fill(Array.new(), 100000);
-  iter::lazy(xs).filter(isEven).map(double).sum()
+  iter.lazy(xs).filter(isEven).map(double).sum()
 }

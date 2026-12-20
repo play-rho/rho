@@ -212,7 +212,7 @@ const MODULE_SOURCE = [
   "}",
   "pub fn area(s: Shape) -> f64 {",
   "  match s {",
-  "    Shape::Circle(r) => 3.0 * r * r,",
+  "    Shape.Circle(r) => 3.0 * r * r,",
   "    _ => 0.0,",
   "  }",
   "}",

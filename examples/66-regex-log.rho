@@ -26,9 +26,9 @@ fn main() -> i32 {
 
   // Compile once; the match's value is the program. A refused pattern is
   // a rejected run, never a silent zero.
-  let lineRe = match regex::compile("^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z) (\\w+) user=(\\w+) request=(\\S+) status=(\\d+) duration=(\\d+)$") {
-    Result::Ok(r) => r,
-    Result::Err(e) => {
+  let lineRe = match regex.compile("^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z) (\\w+) user=(\\w+) request=(\\S+) status=(\\d+) duration=(\\d+)$") {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
       println("the line pattern itself was refused: ${e.msg}");
       return -1;
     },
@@ -62,9 +62,9 @@ fn main() -> i32 {
         }
         let user = m.group(3).unwrapOr("?");
         let path = m.group(4).unwrapOr("?");
-        let duration = match parse::parseI32(m.group(6).unwrapOr("-1")) {
-          Result::Ok(n) => n,
-          Result::Err(_) => -1,
+        let duration = match parse.parseI32(m.group(6).unwrapOr("-1")) {
+          Result.Ok(n) => n,
+          Result.Err(_) => -1,
         };
         if duration > slowest {
           slowest = duration;
@@ -90,9 +90,9 @@ fn main() -> i32 {
   // findAll over the whole log in one call: three key=value pairs per
   // parsed line.
   let whole = lines.join("\n");
-  let pairRe = match regex::compile("(\\w+)=(\\w+)") {
-    Result::Ok(r) => r,
-    Result::Err(e) => {
+  let pairRe = match regex.compile("(\\w+)=(\\w+)") {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
       println("the pair pattern was refused: ${e.msg}");
       return -1;
     },
@@ -101,20 +101,20 @@ fn main() -> i32 {
 
   // The refusal wall, on display: group references that replay input
   // cannot exist in a linear-time engine.
-  match regex::compile("user=\\1") {
-    Result::Ok(_) => {
+  match regex.compile("user=\\1") {
+    Result.Ok(_) => {
       println("a backreference compiled?!");
       return -1;
     },
-    Result::Err(e) => println("a backreference is refused: ${e.msg}"),
+    Result.Err(e) => println("a backreference is refused: ${e.msg}"),
   }
 
   // The pathological shape for a backtracking engine, compiled and
   // answered in the same pass everything else takes: the linear-time
   // law on display.
-  let evil = match regex::compile("(a+)+$") {
-    Result::Ok(r) => r,
-    Result::Err(e) => {
+  let evil = match regex.compile("(a+)+$") {
+    Result.Ok(r) => r,
+    Result.Err(e) => {
       println("the evil pattern was refused: ${e.msg}");
       return -1;
     },

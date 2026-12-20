@@ -14,17 +14,17 @@ import "std/geom";
 import "std/image";
 
 fn main() -> i32 {
-  let names = scenes::galleryNames();
-  let texts = scenes::galleryTexts();
+  let names = scenes.galleryNames();
+  let texts = scenes.galleryTexts();
   for k, name in names {
     match artFor(texts[k]) {
-      Result::Err(msg) => {
+      Result.Err(msg) => {
         println("REFUSED ${name}: ${msg}");
         return 1;
       },
-      Result::Ok(png) => {
+      Result.Ok(png) => {
         println("@@${name} ${png.w}x${png.h}");
-        println(base64::encode(png.bytes));
+        println(base64.encode(png.bytes));
       },
     }
   }
@@ -40,11 +40,11 @@ struct Art {
 }
 
 fn artFor(text: string) -> Result[Art, string] {
-  let sc = scene::parseScene(text).mapErr(fn(e: scene::SceneErr) -> string {
-    "scene refused: ${scene::errMsg(e)} line ${scene::errLine(e)} @${scene::errPos(e)}"
+  let sc = scene.parseScene(text).mapErr(fn(e: scene.SceneErr) -> string {
+    "scene refused: ${scene.errMsg(e)} line ${scene.errLine(e)} @${scene.errPos(e)}"
   })?;
-  let img = paint::render(sc, 0.25).mapErr(fn(e: paint::RenderErr) -> string {
-    "render refused: ${paint::errMsg(e)} @${paint::errPos(e)}"
+  let img = paint.render(sc, 0.25).mapErr(fn(e: paint.RenderErr) -> string {
+    "render refused: ${paint.errMsg(e)} @${paint.errPos(e)}"
   })?;
-  Result::Ok(Art { w: sc.w, h: sc.h, bytes: image::encodePng(img) })
+  Result.Ok(Art { w: sc.w, h: sc.h, bytes: image.encodePng(img) })
 }

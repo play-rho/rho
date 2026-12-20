@@ -10,25 +10,25 @@ import "std/hash";
 fn main() -> i32 {
   let payload = "hello, playground!";
   let bytes = payload.intoBytes();
-  let tag = hash::u32Hex(hash::crc32Bytes(bytes));
+  let tag = hash.u32Hex(hash.crc32Bytes(bytes));
 
   // The send side: the wire text and the digest that guards it.
-  let wire = base64::encode(bytes);
+  let wire = base64.encode(bytes);
   println("payload : ${payload}");
   println("encoded : ${wire}");
   println("crc32   : ${tag}");
 
   // The receive side: decode strictly, then re-hash and compare.
-  match base64::decode(wire) {
-    Result::Ok(back) => {
-      if back == bytes && hash::u32Hex(hash::crc32Bytes(back)) == tag {
+  match base64.decode(wire) {
+    Result.Ok(back) => {
+      if back == bytes && hash.u32Hex(hash.crc32Bytes(back)) == tag {
         println("decoded : ${back.len()} bytes, checksum matches");
       } else {
         println("decoded : bytes differ from the payload");
         return -1;
       }
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("decoded : rejected (${e.msg} at ${e.pos})");
       return -1;
     },
@@ -42,15 +42,15 @@ fn main() -> i32 {
   for c in cs {
     tampered += "${c}";
   }
-  match base64::decode(tampered) {
-    Result::Ok(back) => {
-      if hash::u32Hex(hash::crc32Bytes(back)) == tag {
+  match base64.decode(tampered) {
+    Result.Ok(back) => {
+      if hash.u32Hex(hash.crc32Bytes(back)) == tag {
         println("tampered : checksum matches?!");
         return -1;
       }
       println("tampered : checksum mismatch - rejected");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("tampered : rejected (${e.msg} at ${e.pos})");
     },
   }

@@ -15,7 +15,7 @@ pub fn twice(n: i32) -> i32 {
 }
 
 pub fn greet(name: string) -> string {
-  tag(lib::decorate(name))
+  tag(lib.decorate(name))
 }
 
 pub fn total(n: i64) -> i64 {
@@ -36,5 +36,5 @@ pub fn half(n: f64) -> f64 {
 // run it and reads the status it returns.
 fn main() -> i32 {
   println("rho ready");
-  scale(lib::answer())
+  scale(lib.answer())
 }

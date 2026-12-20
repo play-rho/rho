@@ -11,7 +11,7 @@
 // THE COORDINATES. Layout answers em units on a y-up canvas; the emitter
 // scales them by UNITS (100 user units per em), flips y (SVG is y-down,
 // the box's ascent line becomes the top edge) and pads by a fixed
-// margin. Every coordinate prints through std/fmt::fixed at two
+// margin. Every coordinate prints through std/fmt.fixed at two
 // decimals — the exact round-half-away rounding at the hundredths digit
 // with the -0 snap, the emitter's law std/fmt 1.2 took over — so the
 // bytes are a pure function of the laid box: the same formula renders
@@ -50,28 +50,28 @@ fn strokeW() -> string {
 /// Render a laid formula as one standalone SVG snippet (see the module
 /// header). Unknown glyph keys contribute nothing rather than failing —
 /// the box arithmetic already gave them room.
-pub fn svgOf(font: glyphs::Font, l: layout::Laid) -> string {
+pub fn svgOf(font: glyphs.Font, l: layout.Laid) -> string {
   let u = units();
   let m = margin() * u;
   let w = l.wid * u + 2.0 * m;
   let h = (l.asc + l.desc) * u + 2.0 * m;
   let top = l.asc * u + m;
-  let mut out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${fmt::fixed(w, 2)} ${fmt::fixed(h, 2)}\" width=\"${fmt::fixed(w, 2)}\" height=\"${fmt::fixed(h, 2)}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"" + strokeW() + "\" stroke-linecap=\"round\" stroke-linejoin=\"round\">";
+  let mut out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${fmt.fixed(w, 2)} ${fmt.fixed(h, 2)}\" width=\"${fmt.fixed(w, 2)}\" height=\"${fmt.fixed(h, 2)}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"" + strokeW() + "\" stroke-linecap=\"round\" stroke-linejoin=\"round\">";
   for it in l.items {
     match it {
-      layout::LItem::G(g) => {
+      layout.LItem.G(g) => {
         out += "<g>";
         match font.g.get(g.key) {
-          Option::Some(glyph) => {
+          Option.Some(glyph) => {
             for st in glyph.strokes {
               out += pathOf(st, g, top, u);
             }
           },
-          Option::None => {},
+          Option.None => {},
         }
         out += "</g>";
       },
-      layout::LItem::P(pts) => {
+      layout.LItem.P(pts) => {
         // An absolute polyline (the radical hook): the same mapping as a
         // glyph stroke at scale 1.
         let mut t: Array[f64] = Array.new(pts.len());
@@ -83,14 +83,14 @@ pub fn svgOf(font: glyphs::Font, l: layout::Laid) -> string {
         }
         out += "<path d=\"" + polyD(t) + "\"/>";
       },
-      layout::LItem::R(x, y, w) => {
+      layout.LItem.R(x, y, w) => {
         // A rule: filled rectangle, exact law thickness, its own paint
         // (the global stroke style would fatten it).
         let x0 = x * u + m;
-        let y0 = top - (y + layout::ruleT()) * u;
+        let y0 = top - (y + layout.ruleT()) * u;
         let x1 = (x + w) * u + m;
         let y1 = top - y * u;
-        out += "<path d=\"M${fmt::fixed(x0, 2)} ${fmt::fixed(y0, 2)}L${fmt::fixed(x1, 2)} ${fmt::fixed(y0, 2)}L${fmt::fixed(x1, 2)} ${fmt::fixed(y1, 2)}L${fmt::fixed(x0, 2)} ${fmt::fixed(y1, 2)}Z\" fill=\"currentColor\" stroke=\"none\"/>";
+        out += "<path d=\"M${fmt.fixed(x0, 2)} ${fmt.fixed(y0, 2)}L${fmt.fixed(x1, 2)} ${fmt.fixed(y0, 2)}L${fmt.fixed(x1, 2)} ${fmt.fixed(y1, 2)}L${fmt.fixed(x0, 2)} ${fmt.fixed(y1, 2)}Z\" fill=\"currentColor\" stroke=\"none\"/>";
       },
     }
   }
@@ -100,7 +100,7 @@ pub fn svgOf(font: glyphs::Font, l: layout::Laid) -> string {
 
 // One stroke of one glyph instance as a `<path d>` polyline, scaled by
 // the instance and mapped into SVG space.
-fn pathOf(st: Array[f64], g: layout::GlyphInst, top: f64, u: f64) -> string {
+fn pathOf(st: Array[f64], g: layout.GlyphInst, top: f64, u: f64) -> string {
   let mut out: Array[f64] = Array.new(st.len());
   let mut i = 0;
   while i + 1 < st.len() {
@@ -122,7 +122,7 @@ fn polyD(pts: Array[f64]) -> string {
     } else {
       "L"
     };
-    d += "${cmd}${fmt::fixed(pts[i], 2)} ${fmt::fixed(pts[i + 1], 2)}";
+    d += "${cmd}${fmt.fixed(pts[i], 2)} ${fmt.fixed(pts[i + 1], 2)}";
     i += 2;
   }
   d

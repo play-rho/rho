@@ -14,32 +14,32 @@ enum Either[T, E] {
 impl Either[T, E] {
   fn goodSide(self) -> T {
     match self {
-      Either::Good(t) => t,
-      Either::Bad(_) => unreachable("no good side"),
+      Either.Good(t) => t,
+      Either.Bad(_) => unreachable("no good side"),
     }
   }
 
   fn badText(self) -> string {
     match self {
-      Either::Good(_) => "ok",
-      Either::Bad(e) => e,
+      Either.Good(_) => "ok",
+      Either.Bad(e) => e,
     }
   }
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqI32(s, "a written argument fixes the instantiation", 5, id[i32](5));
-  let s = test::eqStr(
+  let s = test.eqI32(s, "a written argument fixes the instantiation", 5, id[i32](5));
+  let s = test.eqStr(
     s,
     "the list maps positionally onto the callee's parameters",
     "s",
     id[string]("s"),
   );
 
-  let half = Either::Good[i32, string](4);
-  let s = test::eqI32(
+  let half = Either.Good[i32, string](4);
+  let s = test.eqI32(
     s,
     "the list maps positionally onto the variant's parameters",
     4,
@@ -48,16 +48,16 @@ fn main() -> i32 {
 
   let mut xs = Array.new[i32]();
   xs.push(7);
-  let s = test::eqI32(s, "the builtin sugar carries the list for a zero-sample call", 7, xs.get(0));
+  let s = test.eqI32(s, "the builtin sugar carries the list for a zero-sample call", 7, xs.get(0));
 
-  let err: Either[i32, string] = Either::Bad[i32, string]("gone");
-  let s = test::eqStr(
+  let err: Either[i32, string] = Either.Bad[i32, string]("gone");
+  let s = test.eqStr(
     s,
     "a constructor call spells its types where nothing infers",
     "gone",
     err.badText(),
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

@@ -15,7 +15,7 @@ const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
  * beside the example pins the `tests/examples/` leg carries. This leg is
  * their fast-suite wiring — the same files `rho test tests/language` runs —
  * compiled here with the builtin `std` dependency and held to three laws:
- * every check passes (a suite's `main` answers `test::exitCode`, 0 only
+ * every check passes (a suite's `main` answers `test.exitCode`, 0 only
  * when every check passed), the run leaks nothing, and the source is in
  * canonical format. Expectations live in the code, never in a comment.
  */
@@ -75,7 +75,7 @@ describe("language test suites (tests/language/*.test.rho)", () => {
   for (const file of files) {
     it(`${file}: every check passes, leaks nothing, is formatter-clean`, async () => {
       const { source, result, live } = await runSuite(file);
-      assert.equal(result, 0, `${file}: test::exitCode must be 0 — a check failed`);
+      assert.equal(result, 0, `${file}: test.exitCode must be 0 — a check failed`);
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
       assert.equal(
         format(source),

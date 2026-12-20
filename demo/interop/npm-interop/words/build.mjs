@@ -7,7 +7,7 @@
  * ES-module glue (build/app.js) plus its TypeScript declarations
  * (build/app.d.ts) beside it. The declarations are what make the npm ->
  * rho wiring safe to write: AppRhoImports spells the exact import keys
- * (`pluralize` / `leven` namespaces, `words::`-prefixed fields) and the
+ * (`pluralize` / `leven` namespaces, `words.`-prefixed fields) and the
  * value types (strings in and out, i32 back), so the consumer's imports
  * object either types or refuses.
  *

@@ -12,12 +12,12 @@
 // blank-line run longer than the bound would truncate there — no real
 // log does.
 //
-// THE BYTE IMAGE. The std parsers scan bytes, not lines: csv::parse
+// THE BYTE IMAGE. The std parsers scan bytes, not lines: csv.parse
 // takes the whole document. `imageOf` rebuilds that document from the
 // read lines — each line's UTF-8 bytes (`intoBytes`, the encoding
-// text::utf8Push spells per character) followed by one LF. A CRLF input
+// text.utf8Push spells per character) followed by one LF. A CRLF input
 // reconstructs exactly: readLine strips the LF and leaves the CR, the
-// image appends the LF back, and csv::parse treats the pair as the row
+// image appends the LF back, and csv.parse treats the pair as the row
 // end it is. Line i of the array is line i + 1 of the image, which is
 // the identity every diagnostic line number rides on.
 //

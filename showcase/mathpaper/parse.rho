@@ -93,18 +93,18 @@ pub enum MNode {
 /// size tag, and a cheap structural fingerprint of a parse.
 pub fn countNodes(n: MNode) -> i32 {
   match n {
-    MNode::Row(items) => {
+    MNode.Row(items) => {
       let mut c = 1;
       for it in items {
         c += countNodes(it);
       }
       c
     },
-    MNode::Frac(a, b) => 1 + countNodes(a) + countNodes(b),
-    MNode::Sup(a, b) => 1 + countNodes(a) + countNodes(b),
-    MNode::Sub(a, b) => 1 + countNodes(a) + countNodes(b),
-    MNode::SubSup(a, b, c) => 1 + countNodes(a) + countNodes(b) + countNodes(c),
-    MNode::Sqrt(a) => 1 + countNodes(a),
+    MNode.Frac(a, b) => 1 + countNodes(a) + countNodes(b),
+    MNode.Sup(a, b) => 1 + countNodes(a) + countNodes(b),
+    MNode.Sub(a, b) => 1 + countNodes(a) + countNodes(b),
+    MNode.SubSup(a, b, c) => 1 + countNodes(a) + countNodes(b) + countNodes(c),
+    MNode.Sqrt(a) => 1 + countNodes(a),
     _ => 1,
   }
 }
@@ -112,7 +112,7 @@ pub fn countNodes(n: MNode) -> i32 {
 /// The nesting depth of the tree (a bare atom is depth 1).
 pub fn depthOf(n: MNode) -> i32 {
   match n {
-    MNode::Row(items) => {
+    MNode.Row(items) => {
       let mut d = 1;
       for it in items {
         let dd = depthOf(it);
@@ -122,7 +122,7 @@ pub fn depthOf(n: MNode) -> i32 {
       }
       d
     },
-    MNode::Frac(a, b) => {
+    MNode.Frac(a, b) => {
       let da = depthOf(a);
       let db = depthOf(b);
       if da > db {
@@ -131,7 +131,7 @@ pub fn depthOf(n: MNode) -> i32 {
         db
       } + 1
     },
-    MNode::Sup(a, b) => {
+    MNode.Sup(a, b) => {
       let da = depthOf(a);
       let db = depthOf(b);
       if da > db {
@@ -140,7 +140,7 @@ pub fn depthOf(n: MNode) -> i32 {
         db
       } + 1
     },
-    MNode::Sub(a, b) => {
+    MNode.Sub(a, b) => {
       let da = depthOf(a);
       let db = depthOf(b);
       if da > db {
@@ -149,7 +149,7 @@ pub fn depthOf(n: MNode) -> i32 {
         db
       } + 1
     },
-    MNode::SubSup(a, b, c) => {
+    MNode.SubSup(a, b, c) => {
       let da = depthOf(a);
       let db = depthOf(b);
       let dc = depthOf(c);
@@ -164,7 +164,7 @@ pub fn depthOf(n: MNode) -> i32 {
         m
       } + 1
     },
-    MNode::Sqrt(a) => depthOf(a) + 1,
+    MNode.Sqrt(a) => depthOf(a) + 1,
     _ => 1,
   }
 }
@@ -216,9 +216,9 @@ struct Parsed {
   node: MNode,
 }
 
-/// A `Result::Err` at the current position.
+/// A `Result.Err` at the current position.
 fn failHere(st: St, msg: string) -> Result[Parsed, ParseErr] {
-  Result::Err(ParseErr { msg: msg, pos: st.i })
+  Result.Err(ParseErr { msg: msg, pos: st.i })
 }
 
 // ------------------------------------------------------------- entry --
@@ -229,15 +229,15 @@ fn failHere(st: St, msg: string) -> Result[Parsed, ParseErr] {
 pub fn parse(src: string) -> Result[MNode, ParseErr] {
   let st0 = St { cs: src.chars(), i: 0 };
   match rowBody(st0, 0) {
-    Result::Ok(p) => {
+    Result.Ok(p) => {
       let st = skipSpace(p.st);
       if !atEnd(st) {
         // rowBody stops only at '}' or end; leftover '}' has no opener.
-        return Result::Err(ParseErr { msg: "unexpected '}'", pos: st.i });
+        return Result.Err(ParseErr { msg: "unexpected '}'", pos: st.i });
       }
-      Result::Ok(p.node)
+      Result.Ok(p.node)
     },
-    Result::Err(e) => Result::Err(e),
+    Result.Err(e) => Result.Err(e),
   }
 }
 
@@ -262,7 +262,7 @@ fn rowBody(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
     items.push(p.node);
     st = p.st;
   }
-  Result::Ok(Parsed { st: st, node: MNode::Row(items) })
+  Result.Ok(Parsed { st: st, node: MNode.Row(items) })
 }
 
 /// One item: an atom plus its `^`/`_` suffixes (either order, one each —
@@ -282,11 +282,11 @@ fn suffixes(p0: Parsed, depth: i32) -> Result[Parsed, ParseErr] {
 fn suffixLoop(p0: Parsed, depth: i32, hasSup: bool, hasSub: bool) -> Result[Parsed, ParseErr] {
   let st2 = skipSpace(p0.st);
   if atEnd(st2) {
-    return Result::Ok(Parsed { st: st2, node: p0.node });
+    return Result.Ok(Parsed { st: st2, node: p0.node });
   }
   let c = peekCh(st2);
   if c != '^' && c != '_' {
-    return Result::Ok(Parsed { st: st2, node: p0.node });
+    return Result.Ok(Parsed { st: st2, node: p0.node });
   }
   if c == '^' && hasSup || c == '_' && hasSub {
     return failHere(st2, if c == '^' {
@@ -300,20 +300,20 @@ fn suffixLoop(p0: Parsed, depth: i32, hasSup: bool, hasSub: bool) -> Result[Pars
   let base = if c == '^' {
     if hasSub {
       match p0.node {
-        MNode::Sub(b, s) => MNode::SubSup(b, s, p.node),
-        _ => MNode::Sup(p0.node, p.node),
+        MNode.Sub(b, s) => MNode.SubSup(b, s, p.node),
+        _ => MNode.Sup(p0.node, p.node),
       }
     } else {
-      MNode::Sup(p0.node, p.node)
+      MNode.Sup(p0.node, p.node)
     }
   } else {
     if hasSup {
       match p0.node {
-        MNode::Sup(b, s) => MNode::SubSup(b, p.node, s),
-        _ => MNode::Sub(p0.node, p.node),
+        MNode.Sup(b, s) => MNode.SubSup(b, p.node, s),
+        _ => MNode.Sub(p0.node, p.node),
       }
     } else {
-      MNode::Sub(p0.node, p.node)
+      MNode.Sub(p0.node, p.node)
     }
   };
   suffixLoop(Parsed { st: p.st, node: base }, depth, hasSup || c == '^', hasSub || c == '_')
@@ -345,7 +345,7 @@ fn group(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
     // rowBody stopped at end of input inside the group.
     return failHere(st2, "expected '}'");
   }
-  Result::Ok(Parsed { st: St { i: st2.i + 1, ..st2 }, node: p.node })
+  Result.Ok(Parsed { st: St { i: st2.i + 1, ..st2 }, node: p.node })
 }
 
 // One atom.
@@ -360,12 +360,12 @@ fn atom(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
     return group(st, depth);
   }
   // Digits (an optional dot joins one decimal point).
-  if text::isAsciiDigit(c) {
+  if text.isAsciiDigit(c) {
     let mut s = st;
     let mut num = "";
     while !atEnd(s) {
       let d = peekCh(s);
-      if !text::isAsciiDigit(d) {
+      if !text.isAsciiDigit(d) {
         break;
       }
       num += "${d}";
@@ -373,12 +373,12 @@ fn atom(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
     }
     if !atEnd(s) && peekCh(s) == '.' && s.i + 1 < s.cs.len() {
       let d = peekAtCh(s, 1);
-      if text::isAsciiDigit(d) {
+      if text.isAsciiDigit(d) {
         num += ".";
         s = St { i: s.i + 1, ..s };
         while !atEnd(s) {
           let d2 = peekCh(s);
-          if !text::isAsciiDigit(d2) {
+          if !text.isAsciiDigit(d2) {
             break;
           }
           num += "${d2}";
@@ -386,20 +386,20 @@ fn atom(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
         }
       }
     }
-    return Result::Ok(Parsed { st: s, node: MNode::Num(num) });
+    return Result.Ok(Parsed { st: s, node: MNode.Num(num) });
   }
   // Latin identifiers (one letter each; juxtaposition does the rest).
-  if text::isAsciiAlpha(c) {
-    return Result::Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode::Ident(c) });
+  if text.isAsciiAlpha(c) {
+    return Result.Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode.Ident(c) });
   }
   // Brackets and punctuation.
   if c == '(' || c == ')' || c == '[' || c == ']' || c == ',' {
-    return Result::Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode::Sym("${c}") });
+    return Result.Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode.Sym("${c}") });
   }
   // A period only stands alone when the next char is not a digit (the
   // number reader owns decimal points).
   if c == '.' {
-    return Result::Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode::Sym(".") });
+    return Result.Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode.Sym(".") });
   }
   // Binary operators spelled literally.
   if c == '+' || c == '-' || c == '=' || c == '<' || c == '>' {
@@ -420,11 +420,11 @@ fn atom(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
         }
       }
     };
-    return Result::Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode::Sym(name) });
+    return Result.Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode.Sym(name) });
   }
   // `*` spells the cdot (the ASCII substitute the subset accepts).
   if c == '*' {
-    return Result::Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode::Sym("cdot") });
+    return Result.Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode.Sym("cdot") });
   }
   // Commands.
   if c == '\\' {
@@ -437,14 +437,14 @@ fn atom(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
 // arms below are the whole vocabulary of THE SUBSET.
 fn command(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
   let st = St { i: st0.i + 1, ..st0 };
-  if atEnd(st) || !text::isAsciiAlpha(peekCh(st)) {
+  if atEnd(st) || !text.isAsciiAlpha(peekCh(st)) {
     return failHere(st, "expected command name");
   }
   let mut s = st;
   let mut name = "";
   while !atEnd(s) {
     let c = peekCh(s);
-    if !text::isAsciiAlpha(c) {
+    if !text.isAsciiAlpha(c) {
       break;
     }
     name += "${c}";
@@ -454,25 +454,25 @@ fn command(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
   if name == "frac" {
     let p1 = group(s, depth).mapErr(fracFail)?;
     let p2 = group(p1.st, depth).mapErr(fracFail)?;
-    return Result::Ok(Parsed { st: p2.st, node: MNode::Frac(p1.node, p2.node) });
+    return Result.Ok(Parsed { st: p2.st, node: MNode.Frac(p1.node, p2.node) });
   }
   if name == "sqrt" {
     let p = scriptArg(s, depth).mapErr(sqrtFail)?;
-    return Result::Ok(Parsed { st: p.st, node: MNode::Sqrt(p.node) });
+    return Result.Ok(Parsed { st: p.st, node: MNode.Sqrt(p.node) });
   }
   // Greek letters.
   if isGreek(name) {
-    return Result::Ok(Parsed { st: s, node: MNode::Greek(name) });
+    return Result.Ok(Parsed { st: s, node: MNode.Greek(name) });
   }
   // Operators.
   if isOpName(name) {
-    return Result::Ok(Parsed { st: s, node: MNode::Sym(name) });
+    return Result.Ok(Parsed { st: s, node: MNode.Sym(name) });
   }
   // Function names (multi-letter roman atoms).
   if isFuncName(name) {
-    return Result::Ok(Parsed { st: s, node: MNode::Func(name) });
+    return Result.Ok(Parsed { st: s, node: MNode.Func(name) });
   }
-  Result::Err(ParseErr { msg: "unknown command '" + name + "'", pos: st.i })
+  Result.Err(ParseErr { msg: "unknown command '" + name + "'", pos: st.i })
 }
 
 // The two refusals that rename what went wrong under their command: a

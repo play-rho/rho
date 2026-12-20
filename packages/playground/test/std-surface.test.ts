@@ -6,7 +6,7 @@ import { createLanguageService } from "../src/lang.js";
 
 /**
  * The module-surface editor experience on the playground's side: the prose
- * guard at the service's completion request layer, `mod::` completions off
+ * guard at the service's completion request layer, `mod.` completions off
  * the sibling tabs (a project tab and a fetched std unit alike), and the
  * std-tier import fixes. Everything runs through `createLanguageService`
  * over the real compiler, exactly as the page builds it.
@@ -36,14 +36,14 @@ const VEC_SOURCE = [
 
 describe("the playground completion prose guard", () => {
   it("a position inside a comment completes to nothing", () => {
-    const source = ["fn main() -> i32 {", "  // json:: is great", "  0", "}", ""].join("\n");
+    const source = ["fn main() -> i32 {", "  // json. is great", "  0", "}", ""].join("\n");
     const at = after(source, "json");
     assert.deepEqual(service.completions(source, at.line, at.col), []);
   });
 
   it("a position inside a string's literal text completes to nothing", () => {
-    const source = 'fn main() -> i32 {\n  let tale = "once upon a json::parse";\n  0\n}\n';
-    const at = after(source, "json::parse");
+    const source = 'fn main() -> i32 {\n  let tale = "once upon a json.parse";\n  0\n}\n';
+    const at = after(source, "json.parse");
     assert.deepEqual(service.completions(source, at.line, at.col), []);
   });
 
@@ -59,9 +59,11 @@ describe("the playground completion prose guard", () => {
 });
 
 describe("module-surface completions from sibling tabs", () => {
-  it("a `vec::` position offers a project tab's pub exports with signatures", () => {
-    const source = ['import "vec.rho";', "", "fn main() -> i32 {", "  vec::", "}", ""].join("\n");
-    const at = after(source, "vec::");
+  it("a `vec.` position offers a project tab's pub exports with signatures", () => {
+    const source = ['import "vec.rho";', "", "fn main() -> i32 {", "  vec.", "}", ""].join("\n");
+    // The two-space prefix keeps the caret out of the import string's
+    // "vec.rho", which also contains the needle's first three characters.
+    const at = after(source, "  vec.");
     const items = service.completions(source, at.line, at.col, [
       { path: "vec.rho", source: VEC_SOURCE },
     ]);
@@ -85,8 +87,8 @@ describe("module-surface completions from sibling tabs", () => {
       new URL("../../../cli/std/json.rho", import.meta.url),
       "utf8",
     );
-    const source = ['import "std/json";', "", "fn main() -> i32 {", "  json::", "}", ""].join("\n");
-    const at = after(source, "json::");
+    const source = ['import "std/json";', "", "fn main() -> i32 {", "  json.", "}", ""].join("\n");
+    const at = after(source, "json.");
     const items = service.completions(source, at.line, at.col, [
       { path: "std/json.rho", source: real },
     ]);
@@ -96,20 +98,20 @@ describe("module-surface completions from sibling tabs", () => {
     assert.ok(labels.includes("Json"), "the unit's types surface");
     const parse = items.find((item) => item.label === "parse")!;
     assert.equal(parse.kind, "function");
-    assert.match(parse.detail ?? "", /fn parse\(text: Bytes\)/, `the real signature: ${parse.detail}`);
+    assert.match(parse.detail ?? "", /fn parse\(src: Bytes\)/, `the real signature: ${parse.detail}`);
   });
 
-  it("a qualified sibling enum completes its variants (`vec::Color::`)", () => {
+  it("a qualified sibling enum completes its variants (`vec.Color.`)", () => {
     const source = [
       'import "vec.rho";',
       "",
       "fn main() -> i32 {",
-      "  let c = vec::Color::",
+      "  let c = vec.Color.",
       "  0",
       "}",
       "",
     ].join("\n");
-    const at = after(source, "vec::Color::");
+    const at = after(source, "vec.Color.");
     // A single-file analysis has no project tables, so the qualified-enum
     // path answers nothing here — the general list is the honest answer, and
     // the project-module surface stays the tab-driven path above.
@@ -123,9 +125,9 @@ describe("module-surface completions from sibling tabs", () => {
     );
   });
 
-  it("no siblings: a `::` position answers the general list, unchanged", () => {
-    const source = ["fn main() -> i32 {", "  vec::", "}", ""].join("\n");
-    const at = after(source, "vec::");
+  it("no siblings: a `.` position answers the general list, unchanged", () => {
+    const source = ["fn main() -> i32 {", "  vec.", "}", ""].join("\n");
+    const at = after(source, "vec.");
     const items = service.completions(source, at.line, at.col);
     assert.deepEqual(
       items.filter((item) => item.label === "make"),
@@ -139,8 +141,8 @@ describe("module-surface completions from sibling tabs", () => {
 describe("the playground std-tier import fixes", () => {
   const STD_UNITS = ["json", "hex", "math"];
 
-  it("an unknown `json::` qualifier gets `import \"std/json\";` from the shipped units", () => {
-    const source = ["fn main() -> i32 {", "  let v = json::parse(Bytes.new());", "  0", "}", ""].join("\n");
+  it("an unknown `json.` qualifier gets `import \"std/json\";` from the shipped units", () => {
+    const source = ["fn main() -> i32 {", "  let v = json.parse(Bytes.new());", "  0", "}", ""].join("\n");
     const diagnostics = service.diagnostics(source);
     const unknown = diagnostics.find((d) => d.message.includes("unknown enum 'json'"))!;
     assert.ok(unknown !== undefined, JSON.stringify(diagnostics.map((d) => d.message)));
@@ -154,7 +156,7 @@ describe("the playground std-tier import fixes", () => {
   });
 
   it("a sibling tab whose stem is the name wins over the std unit", () => {
-    const source = ["fn main() -> i32 {", "  json::local()", "}", ""].join("\n");
+    const source = ["fn main() -> i32 {", "  json.local()", "}", ""].join("\n");
     const diagnostics = service.diagnostics(source);
     const unknown = diagnostics.find((d) => d.message.includes("unknown enum 'json'"))!;
     const fixes = service.quickFixes(
@@ -192,7 +194,7 @@ describe("the playground std-tier import fixes", () => {
     // (The already-imported-module refusal is the server's project tables'
     // law — `std-surface.test.ts` on the lsp package covers it; the
     // single-file analysis never resolves the import at all.)
-    const typo = ["enum Json { Red }", "fn main() -> i32 {", "  let x = Json::Redd;", "  0", "}", ""].join("\n");
+    const typo = ["enum Json { Red }", "fn main() -> i32 {", "  let x = Json.Redd;", "  0", "}", ""].join("\n");
     const typoDiagnostics = service.diagnostics(typo);
     const variant = typoDiagnostics.find((d) => d.message.includes("no variant"))!;
     assert.ok(variant !== undefined, JSON.stringify(typoDiagnostics.map((d) => d.message)));

@@ -146,7 +146,7 @@ describe("release metadata", () => {
  *                       since(t2) spans truncate to whole ms, so any span
  *                       in [1ms, 1s) hit it).
  *  - bytesio 1.3.0      break rides the minor — `BIOErr` renamed `BioErr`
- *                       (changelog: "bytesio::BIOErr is
+ *                       (changelog: "bytesio.BIOErr is
  *                       `BioErr`") after 1.2.0 set; extendFrom was 1.2.0.
  *  - checked 1.2.0      minor — the whole arithmetic surface (22 functions)
  *                       went `pub` ("all 22 functions of `std/checked.rho`
@@ -176,7 +176,7 @@ describe("release metadata", () => {
  *  - nn 1.1.0           minor — the training half (`mseGrad`,
  *                       `softmaxCrossEntropy[Grad]`, the three backward
  *                       passes, the three optimizers, `trainLoop`) and the
- *                       `NnErr::BadParams` variant added after 1.0.0 set.
+ *                       `NnErr.BadParams` variant added after 1.0.0 set.
  *  - props 1.1.0        break rides the minor — `genU32`/`genI64` removed
  *                       (same dogfood entry as ini; an idiom fix in the same
  *                       window is dominated by the break).
@@ -192,7 +192,7 @@ describe("release metadata", () => {
  * text 1.5.0 came out of showcase-survey row 7: the ASCII predicates
  * (isAsciiDigit/isAsciiHex/isAsciiWhitespace) take `char` where they took
  * i32 — a signature break, riding the minor pre-publication — with
- * isAsciiAlpha added in the same window (std/hex::digitVal keeps its i32
+ * isAsciiAlpha added in the same window (std/hex.digitVal keeps its i32
  * code spelling: a decimal-value lookup, not a predicate).
  * fmt 1.2.0 came out of survey row 8: `fixed(v, decimals)`, the
  * emitter's fixed-decimal form with the -0 snap, added over the exact
@@ -214,8 +214,8 @@ describe("release metadata", () => {
  * first minors when the arcs joined the svg subset and
  * the stroking surface joined both units; regex is fresh at 1.0.0.
  * sort 1.4.0, iter 1.1.0 and color 1.1.0 dropped the delegating compat
- * aliases (sort::concat/slice/copyOf, iter::reverse,
- * color::alphaOf/combineAlpha/blendChannel) — one home per
+ * aliases (sort.concat/slice/copyOf, iter.reverse,
+ * color.alphaOf/combineAlpha/blendChannel) — one home per
  * function (arrays/sort/image own the laws), a break riding the minor
  * pre-publication, the same clause ini/props/time rode.
  * design 1.0.0 is all new surface: the blend modes and the layer stack, the affine
@@ -253,9 +253,9 @@ const STD_UNIT_VERSIONS = {
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
   fmt: ["1.3.0", "minor: fixed() added at 1.2.0, the emitter's fixed-decimal form with the -0 snap; 1.3.0 added text(), the no-truncation string twin (width and alignment, prec ignored — the shared default spec's prec 6 is a cut under str's positive-prec law); str's own law and every existing pin unchanged"],
   font: ["1.0.0", "fresh unit; nothing after"],
-  iter: ["1.5.0", "minor: 1.4.0 was the lazy view (iter::lazy + the Lazy[T, U] struct, filter/map/take composing by wrap, the fused-loop terminals, the free lazyMap cross-type projection); 1.5.0 added the lazy producers — the exit-shaped terminals enumerate (survivor-indexed pairs), chunks/windows (runs and sliding windows of n survivors), chain (the survivors then a second array, the tail riding whole past the take bound) and the free lazyZip/lazyFlatten cross-type projections (the lazyMap clause: a method cannot carry its own type parameter); every walk the same fused loop with the product's own arrays the only allocation, the eager combinators and every existing pin unchanged"],
+  iter: ["1.5.0", "minor: 1.4.0 was the lazy view (iter.lazy + the Lazy[T, U] struct, filter/map/take composing by wrap, the fused-loop terminals, the free lazyMap cross-type projection); 1.5.0 added the lazy producers — the exit-shaped terminals enumerate (survivor-indexed pairs), chunks/windows (runs and sliding windows of n survivors), chain (the survivors then a second array, the tail riding whole past the take bound) and the free lazyZip/lazyFlatten cross-type projections (the lazyMap clause: a method cannot carry its own type parameter); every walk the same fused loop with the product's own arrays the only allocation, the eager combinators and every existing pin unchanged"],
   geom: ["1.2.0", "minor: fillRingsCov, the coverage twin of the fill, added after 1.1.0's strokeOutline/strokePath + LineCap/LineJoin (the hard fill's bytes pinned unchanged)"],
-  hash: ["1.2.0", "minor: 1.1.0 added crc64/siphash24 (79daf8bf); 1.2.0 re-expressed u32Hex/u64Hex as one-line wrappers over hex::encodeI32(v, 8, false)/encodeI64(v, 16, false) — one home for the fixed-width nibble loop (the clause sort 1.4.0/iter 1.1.0/color 1.1.0 rode, pre-publication), output byte-identical with the hash driver pinning both spellings agreeing on the corners, the pub doc runs stating the wrapper shape"],
+  hash: ["1.2.0", "minor: 1.1.0 added crc64/siphash24 (79daf8bf); 1.2.0 re-expressed u32Hex/u64Hex as one-line wrappers over hex.encodeI32(v, 8, false)/encodeI64(v, 16, false) — one home for the fixed-width nibble loop (the clause sort 1.4.0/iter 1.1.0/color 1.1.0 rode, pre-publication), output byte-identical with the hash driver pinning both spellings agreeing on the corners, the pub doc runs stating the wrapper shape"],
   hex: ["1.2.0", "1.1.0 was docs + lint wiring only since bc6a6a14; 1.2.0 added encodeI32/encodeI64 (one integer's unsigned bit pattern as hexadecimal, zero-padded to a requested minimum width — the byte/unit/code-point spellings the encodings and bytesio examples, their pins and the digest pair kept spelling by hand) — additive, every existing pin unchanged"],
   image: ["1.1.0", "minor: the RGBA surface + Mask + decodeRgba/encodePngRgba + the alpha laws added after 1.0.1 (the RGB8 API and its pins untouched)"],
   inflate: ["1.1.0", "set by the DEFLATE work (bfb40969); docs/exact spelling after"],
@@ -263,13 +263,13 @@ const STD_UNIT_VERSIONS = {
   io: ["1.0.0", "fresh unit: the Reader (over Bytes, Array[byte] or a host stream, the end an Option, every failure a positioned IoErr that consumes nothing) and the Writer over a growable Bytes carrying bytesio's endian writes; nothing after"],
   json: ["1.4.0", "minor: 1.1.0 added the string-key spellings get/member/asText — the .intoBytes() tax carried at the boundary, asStr + from_bytes folded into one Option; 1.2.0 added obj (the sorted-construction spelling: a copy sorted by key bytes, so a hand-built object holds the parsed tree's laws) and serializeText (the canonical bytes as a string); 1.3.0 added the fallback reads getOr/atOr (the builtin Map's getOr law over the tree, the Null-stand-in walk shape the doc walks and their pins carried by hand); 1.4.0 deprecated bytesEqual/bytesCompare (the Bytes == and ordering operators are the equality/ordering spelling — marked in a # Deprecated section per spec/versions.md, changelog states the replacement and the earliest removal, 1.5.0), the unit's own member walks reading the operators directly, both fns kept working; parser, serializer, equality and every existing pin unchanged"],
   math: ["1.4.0", "minor: 1.3.0 added the scalar-integer family — abs/absI64, min/max/minI64/maxI64, clamp/clampI64/clampF64 (the integer shapes the tree kept re-spelling by hand: private copies in std/color, std/design, std/image, std/geom, std/audio); 1.4.0 added round, the ties-AWAY-FROM-ZERO integer rounding the builtin nearest (ties to even) does not carry; f64/f32 receivers keep the builtin abs/min/max methods, every float pin unchanged"],
-  nn: ["1.1.0", "minor: training half + NnErr::BadParams after 1.0.0 (2cd5f7b5)"],
+  nn: ["1.1.0", "minor: training half + NnErr.BadParams after 1.0.0 (2cd5f7b5)"],
   omap: ["1.2.0", "minor: 1.1.0 added omapHas (the presence test, the builtin tables' has in the omap* voice) and omapAt (the entry at a slot, making the lowerBound/upperBound answers usable as range scans without a whole-map pairs copy) after 1.0.0's behavior-identical cleanups; 1.2.0 added omapGetOr (the builtin Map's getOr in the omap* voice — the counting read the showcases kept spelling omapGet(m, k).unwrapOr(fb) per line); the private slot test renamed slotHas, every existing pin unchanged"],
   parse: ["1.0.0", "idiom rewrites, output-identical"],
   pdf: ["1.0.0", "fresh unit; nothing after"],
   pqueue: ["1.1.0", "break->minor: the stateful surface became impl methods (push/pop, peek/len/isEmpty on the struct), the free spellings and the Popped carrier deleted after 1.0.0 (one home per operation, break rides the minor pre-publication; pop now answers Option[T], the survey's tryPop shape)"],
   props: ["1.1.0", "break->minor: genU32/genI64 removed (1201868f)"],
-  random: ["1.2.0", "minor: 1.1.0 was set by the distributions work (bfb40969); 1.2.0 added the Rng object beside the pure functions — random::new(seed) and random::restore(snap), the impl Rng mut-self surface (nextInt/nextF64/nextGauss advancing the four words in place, save answering the Xo snapshot), the object's stream identical to the pure path's from the same seed; shuffle keeps its free-function spelling (a method cannot carry its own type parameter), the pure functions stay, every existing pin unchanged"],
+  random: ["1.2.0", "minor: 1.1.0 was set by the distributions work (bfb40969); 1.2.0 added the Rng object beside the pure functions — random.new(seed) and random.restore(snap), the impl Rng mut-self surface (nextInt/nextF64/nextGauss advancing the four words in place, save answering the Xo snapshot), the object's stream identical to the pure path's from the same seed; shuffle keeps its free-function spelling (a method cannot carry its own type parameter), the pure functions stay, every existing pin unchanged"],
   regex: ["1.0.0", "added today; nothing after"],
   simd: ["1.0.0", "fresh unit (2ebf38d9); nothing after"],
   sort: ["1.5.0", "minor: byCmp added — the same stable merge sort over the Cmp SIGN closure (negative = a first), the survey's fix for the silent comparator-direction flip; sortBy's less convention and every existing pin unchanged"],

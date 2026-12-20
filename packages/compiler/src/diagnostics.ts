@@ -38,9 +38,11 @@
  *   language server's lint voice continues the block append-only —
  *   `W0203`-`W0206` are the server's camelCase, discarded-result,
  *   float-equality and reference-cycle lints, rows in this table like any
- *   other code — and `W0207` returns to the checker's voice for the
+ *   other code — `W0207` returns to the checker's voice for the
  *   struct-reference-cycle lint, whose struct field-type graph the
- *   compiler sees whole. Lint families take the next unallocated number
+ *   compiler sees whole, and `W0208` stays in the driver's voice for the
+ *   module-shadowing lint (the file's imports and bindings are what the
+ *   driver sees whole). Lint families take the next unallocated number
  *   in the warning block under the same rules.
  *
  * Rule for extension: a new rule takes a new family code (the next free
@@ -226,6 +228,18 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: { source: "fn main() -> i32 { # } 0" },
   },
   {
+    code: "E0010",
+    name: "double-colon-separator",
+    phase: "lexer",
+    family: "path separators",
+    summary: "a double colon spelled as a path separator — `.` is the one separator",
+    cause:
+      "the file spells a path with two colons where rho wants a dot; rho's one separator is `.`, and what `a.b` means is decided by what `a` is — a local binding, then a type name, then a module name",
+    fix: "write the path with a dot: `json.parse`, `Result.Ok`, `vector.Item`",
+    example: "a double colon is not a rho path separator — write '.' instead (json.parse, Result.Ok, f64.fromBits)",
+    repro: { source: 'fn main() -> i32 { let x = json::parse(""); 0 }' },
+  },
+  {
     code: "E0100",
     name: "syntax-error",
     phase: "parser",
@@ -385,13 +399,13 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     name: "module-path-error",
     phase: "type checker",
     family: "modules & paths",
-    summary: "checker-level module rules: unsupported imports, malformed `A::B::C` paths",
+    summary: "checker-level module rules: unsupported imports, malformed `A.B.C` paths",
     cause:
-      "a qualified path has more segments than the `module::Type::Variant` law allows, or an import form the checker does not support is used",
-    fix: "shorten the path to at most `module::Type::Variant` — reach methods and fields with `.` instead of deeper `::` chains",
-    example: "path 'a::b::c::d' has too many segments; at most module::Type::Variant is supported",
+      "a qualified path has more segments than the `module.Type.Variant` law allows, or an import form the checker does not support is used",
+    fix: "shorten the path to at most `module.Type.Variant` — reach methods and fields with `.` instead of deeper chains",
+    example: "path 'a.b.c.d' has too many segments; at most module.Type.Variant is supported",
     repro: {
-      source: "fn main() -> i32 { let x = a::b::c::d; 0 }",
+      source: "fn main() -> i32 { let x = a.b.c.d; 0 }",
     },
   },
   {
@@ -578,7 +592,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "explicit type arguments",
     summary:
-      "a call site's explicit type-argument list (`f[T](x)`, `mod::f[T](x)`, `Map.new[K, V]()`, `Result::Err[T, E](e)`) misfits its callee: the count does not match the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method, a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling)",
+      "a call site's explicit type-argument list (`f[T](x)`, `mod.f[T](x)`, `Map.new[K, V]()`, `Result.Err[T, E](e)`) misfits its callee: the count does not match the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method, a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling)",
     cause:
       "a call site writes explicit type arguments (`f[T](...)`) at a callee that takes none, or writes a count its type parameters do not have",
     fix: "drop the type-argument list at non-generic callees, or write exactly the parameter count the generic callee declares (rho infers at call sites; pass `[T]` only when inference fails)",
@@ -714,6 +728,28 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
         "struct A { b: B }\nstruct B { a: A }\nfn main() -> i32 { 0 }",
     },
   },
+  {
+    code: "W0208",
+    name: "module-shadowing",
+    phase: "project driver",
+    family: "module shadowing",
+    summary:
+      "a local binding named like an imported module — the fixed resolution order answers a local binding first, so the file's later `mod.` chains read the binding",
+    cause:
+      "a binding declares a name one of the file's imports binds (`let json = json.parse(s)` under `import \"json.rho\"`), and a later `json.` chain in the same file silently reads the binding, not the module — `.` resolves a local binding before any type or module, so the shadow changes the meaning of every later qualified use",
+    fix: "import the module under an alias and spell its uses through the alias ('import \"json.rho\" as jsonMod'), or rename the binding",
+    example:
+      "'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import \"json.rho\" as jsonMod') and spell its uses through the alias",
+    repro: {
+      source:
+        'import "lib.rho";\nfn main() -> i32 {\n  let lib = lib.make();\n  let _ = lib.used();\n  0\n}',
+      files: {
+        "lib.rho":
+          "pub struct Box { n: i32 }\npub fn make() -> Box { Box { n: 0 } }\npub fn used(self: Box) -> i32 { self.n }",
+      },
+      path: "main.rho",
+    },
+  },
 ];
 
 /**
@@ -742,8 +778,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E00",
     phase: "lexer",
     purpose:
-      "lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters; E0008 is the phase-wide truncation note",
-    next: "E0010",
+      "lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note",
+    next: "E0011",
   },
   {
     prefix: "E01",
@@ -782,8 +818,7 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "W02",
     phase: "type checker, language server",
     purpose:
-      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), append-only, so the next lint family takes the table's next code",
-    next: "W0208",
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint, W0208 the module-shadowing lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), append-only, so the next lint family takes the table's next code",    next: "W0209",
   },
 ];
 

@@ -156,13 +156,13 @@ describe("LSP documentHighlight across rich expressions", () => {
       "  B(i32)",
       "}",
       "fn main() -> i32 {",
-      "  let e = E::B(2);",
+      "  let e = E.B(2);",
       "  let mut total = 0;",
       "  match e {",
-      "    E::B(n) => {",
+      "    E.B(n) => {",
       "      total += n;",
       "    }",
-      "    E::A => {",
+      "    E.A => {",
       "      total += 1;",
       "    }",
       "  }",
@@ -185,7 +185,7 @@ describe("LSP documentHighlight across rich expressions", () => {
     assert.deepEqual(diags, [], "the fixture compiles");
     // The variant's payload binding: the pattern occurrence carries no kind,
     // its body use is a read.
-    assert.deepEqual(highlightsAt(h, source, "E::B(n)", "E::B(".length), ["n", "n:R"]);
+    assert.deepEqual(highlightsAt(h, source, "E.B(n)", "E.B(".length), ["n", "n:R"]);
     // The guard's binding: pattern, the guard's own read, the body's read.
     assert.deepEqual(highlightsAt(h, source, "v if v > 2"), ["v", "v:R", "v:R"]);
     // A closure's parameter: the parameter and its body read.
@@ -197,17 +197,17 @@ describe("LSP documentHighlight across rich expressions", () => {
   it("occurrences survive a `?` chain and a cast into a call argument", () => {
     const source = [
       "fn inner() -> Result[i32, string] {",
-      "  Result::Ok(1)",
+      "  Result.Ok(1)",
       "}",
       "fn load() -> Result[i32, string] {",
       "  let v = inner()?;",
       "  let w = v as i64;",
-      "  Result::Ok(w as i32)",
+      "  Result.Ok(w as i32)",
       "}",
       "fn main() -> i32 {",
       "  match load() {",
-      "    Result::Ok(v) => v,",
-      "    Result::Err(_) => 0,",
+      "    Result.Ok(v) => v,",
+      "    Result.Err(_) => 0,",
       "  }",
       "}",
     ].join("\n");

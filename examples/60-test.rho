@@ -10,22 +10,22 @@
 import "std/test";
 
 fn main() -> i32 {
-  let mut good = test::suiteNew();
-  good = test::eqI32(good, "floor of 7/2", 3, 7 / 2);
-  good = test::eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
-  good = test::approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
-  println("green: checked=${test::checked(good)} failed=${test::failed(good)} report empty=${test::report(good) == ""}");
+  let mut good = test.suiteNew();
+  good = test.eqI32(good, "floor of 7/2", 3, 7 / 2);
+  good = test.eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
+  good = test.approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
+  println("green: checked=${test.checked(good)} failed=${test.failed(good)} report empty=${test.report(good) == ""}");
 
   // The same checks, deliberately wrong: the suite keeps going and
   // keeps the lines, which is exactly what a failing run should hand
   // back — labels with the want/got pair.
-  let mut bad = test::suiteNew();
-  bad = test::eqI32(bad, "floor of 7/2", 4, 7 / 2);
-  bad = test::eqStr(bad, "greeting", "hello", "hullo");
+  let mut bad = test.suiteNew();
+  bad = test.eqI32(bad, "floor of 7/2", 4, 7 / 2);
+  bad = test.eqStr(bad, "greeting", "hello", "hullo");
   println("a failing suite records instead of stopping:");
-  println(test::report(bad));
-  println("so its exit code would be ${test::exitCode(bad)}");
+  println(test.report(bad));
+  println("so its exit code would be ${test.exitCode(bad)}");
 
   // A runner returns this: zero while everything holds.
-  test::exitCode(good)
+  test.exitCode(good)
 }

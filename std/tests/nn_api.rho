@@ -31,7 +31,7 @@ fn joinF32(v: Array[f32]) -> string {
 // (r * 7 + c * 13) % 21 - 10, a quarter-step grid in [-2.5, 2.5]. f32 holds
 // every value exactly, so the differential sums against the naive
 // references stay exact too.
-fn gridM(rows: i32, cols: i32) -> nn::Matrix {
+fn gridM(rows: i32, cols: i32) -> nn.Matrix {
   let mut data: Array[f32] = Array.new();
   let mut r = 0;
   while r < rows {
@@ -42,21 +42,21 @@ fn gridM(rows: i32, cols: i32) -> nn::Matrix {
     }
     r += 1;
   }
-  let out = nn::Matrix { rows: rows, cols: cols, data: data };
+  let out = nn.Matrix { rows: rows, cols: cols, data: data };
   out
 }
 
 // A 1 x n matrix over the given weights (the softmax and dense rows).
-fn rowM(v: Array[f32]) -> nn::Matrix {
-  let out = nn::Matrix { rows: 1, cols: v.len(), data: v };
+fn rowM(v: Array[f32]) -> nn.Matrix {
+  let out = nn.Matrix { rows: 1, cols: v.len(), data: v };
   out
 }
 
 // A 1 x 1 matrix over one weight.
-fn oneM(v: f32) -> nn::Matrix {
+fn oneM(v: f32) -> nn.Matrix {
   let mut data: Array[f32] = Array.new();
   data.push(v);
-  let out = nn::Matrix { rows: 1, cols: 1, data: data };
+  let out = nn.Matrix { rows: 1, cols: 1, data: data };
   out
 }
 
@@ -64,7 +64,7 @@ fn oneM(v: f32) -> nn::Matrix {
 // negated on every eleventh cell — 23-bit mantissas, NOT dyadic quarters,
 // so every product and add in the ops below rounds and any summation-order
 // slip moves bits. The JS twin regenerates the identical stream.
-fn lcgMatrix(rows: i32, cols: i32, seed: i32) -> nn::Matrix {
+fn lcgMatrix(rows: i32, cols: i32, seed: i32) -> nn.Matrix {
   let mut data: Array[f32] = Array.new();
   let mut state = seed;
   let zero: f32 = 0.0;
@@ -80,13 +80,13 @@ fn lcgMatrix(rows: i32, cols: i32, seed: i32) -> nn::Matrix {
     });
     i += 1;
   }
-  let out = nn::Matrix { rows: rows, cols: cols, data: data };
+  let out = nn.Matrix { rows: rows, cols: cols, data: data };
   out
 }
 
 // The raw f32 bit patterns of a matrix's cells, widened and summed (the
 // lab FIR checksum: exact everywhere, immune to printing).
-fn bitsSum(m: nn::Matrix) -> i64 {
+fn bitsSum(m: nn.Matrix) -> i64 {
   let mut bits: i64 = 0;
   let mut i = 0;
   while i < m.data.len() {
@@ -104,7 +104,7 @@ fn bitsSum(m: nn::Matrix) -> i64 {
 
 // The count of positions where two same-shaped matrices differ at all
 // (the differential law for the pure f32 ops is exact equality).
-fn diffCount(x: nn::Matrix, y: nn::Matrix) -> i32 {
+fn diffCount(x: nn.Matrix, y: nn.Matrix) -> i32 {
   let mut bad = 0;
   let n = x.rows * x.cols;
   let mut i = 0;
@@ -150,7 +150,7 @@ fn diffVec(x: Array[f32], y: Array[f32]) -> i32 {
 // The naive i-j-k matmul: per output cell one f32 accumulator over k in
 // ascending order — the order every product op in the unit keeps, so the
 // comparisons here are exact.
-fn naiveMatmul(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
+fn naiveMatmul(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
   let mut data: Array[f32] = Array.new();
   let n = a.rows * b.cols;
   let mut i = 0;
@@ -158,7 +158,7 @@ fn naiveMatmul(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
     data.push(0.0);
     i += 1;
   }
-  let mut out = nn::Matrix { rows: a.rows, cols: b.cols, data: data };
+  let mut out = nn.Matrix { rows: a.rows, cols: b.cols, data: data };
   let mut r = 0;
   while r < a.rows {
     let mut c = 0;
@@ -178,7 +178,7 @@ fn naiveMatmul(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
 }
 
 // The naive elementwise twin of an op: one visited weight per index.
-fn naiveMap(a: nn::Matrix, f: (f32) -> f32) -> nn::Matrix {
+fn naiveMap(a: nn.Matrix, f: (f32) -> f32) -> nn.Matrix {
   let mut data: Array[f32] = Array.new();
   let n = a.rows * a.cols;
   let mut i = 0;
@@ -186,24 +186,24 @@ fn naiveMap(a: nn::Matrix, f: (f32) -> f32) -> nn::Matrix {
     data.push(f(a.data[i]));
     i += 1;
   }
-  let out = nn::Matrix { rows: a.rows, cols: a.cols, data: data };
+  let out = nn.Matrix { rows: a.rows, cols: a.cols, data: data };
   out
 }
 
 // The sigmoid formula at one weight: f64 math, one f32 rounding — the
 // documented contract, restated outside the unit.
 fn sigOne(v: f32) -> f32 {
-  (1.0 / (1.0 + math::exp(0.0 - v as f64))) as f32
+  (1.0 / (1.0 + math.exp(0.0 - v as f64))) as f32
 }
 
 // The tanh formula at one weight.
 fn tanhOne(v: f32) -> f32 {
-  math::tanh(v as f64) as f32
+  math.tanh(v as f64) as f32
 }
 
 // The softmax formula over one row: the max subtracted, f64 exponentials
 // and sum, one f32 rounding per quotient.
-fn softmaxRef(m: nn::Matrix) -> nn::Matrix {
+fn softmaxRef(m: nn.Matrix) -> nn.Matrix {
   let mut data: Array[f32] = Array.new();
   let n = m.rows * m.cols;
   let mut i = 0;
@@ -211,7 +211,7 @@ fn softmaxRef(m: nn::Matrix) -> nn::Matrix {
     data.push(0.0);
     i += 1;
   }
-  let mut out = nn::Matrix { rows: m.rows, cols: m.cols, data: data };
+  let mut out = nn.Matrix { rows: m.rows, cols: m.cols, data: data };
   let mut r = 0;
   while r < m.rows {
     let base = r * m.cols;
@@ -226,12 +226,12 @@ fn softmaxRef(m: nn::Matrix) -> nn::Matrix {
     let mut sum = 0.0;
     c = 0;
     while c < m.cols {
-      sum += math::exp((m.data[base + c] - max) as f64);
+      sum += math.exp((m.data[base + c] - max) as f64);
       c += 1;
     }
     c = 0;
     while c < m.cols {
-      out.data[base + c] = (math::exp((m.data[base + c] - max) as f64) / sum) as f32;
+      out.data[base + c] = (math.exp((m.data[base + c] - max) as f64) / sum) as f32;
       c += 1;
     }
     r += 1;
@@ -241,7 +241,7 @@ fn softmaxRef(m: nn::Matrix) -> nn::Matrix {
 
 // The dense formula restated: per output cell the f32 sum over k ascending,
 // then the bias added on top of the finished sum.
-fn naiveDense(input: nn::Matrix, weights: nn::Matrix, bias: Array[f32]) -> nn::Matrix {
+fn naiveDense(input: nn.Matrix, weights: nn.Matrix, bias: Array[f32]) -> nn.Matrix {
   let mut data: Array[f32] = Array.new();
   let n = input.rows * weights.cols;
   let mut i = 0;
@@ -249,7 +249,7 @@ fn naiveDense(input: nn::Matrix, weights: nn::Matrix, bias: Array[f32]) -> nn::M
     data.push(0.0);
     i += 1;
   }
-  let mut out = nn::Matrix { rows: input.rows, cols: weights.cols, data: data };
+  let mut out = nn.Matrix { rows: input.rows, cols: weights.cols, data: data };
   let mut r = 0;
   while r < input.rows {
     let mut c = 0;
@@ -271,7 +271,7 @@ fn naiveDense(input: nn::Matrix, weights: nn::Matrix, bias: Array[f32]) -> nn::M
 
 // The input weight at (y, x), or 0 outside — the zero-padded read the
 // same-padding reference walks.
-fn at0(m: nn::Matrix, y: i32, x: i32) -> f32 {
+fn at0(m: nn.Matrix, y: i32, x: i32) -> f32 {
   if y < 0 || y >= m.rows || x < 0 || x >= m.cols {
     return 0.0;
   }
@@ -279,7 +279,7 @@ fn at0(m: nn::Matrix, y: i32, x: i32) -> f32 {
 }
 
 // The naive valid convolution: every output cell sums the full window.
-fn naiveConvValid(input: nn::Matrix, kernel: nn::Matrix) -> nn::Matrix {
+fn naiveConvValid(input: nn.Matrix, kernel: nn.Matrix) -> nn.Matrix {
   let k = kernel.rows;
   let h = input.rows - k + 1;
   let w = input.cols - k + 1;
@@ -290,7 +290,7 @@ fn naiveConvValid(input: nn::Matrix, kernel: nn::Matrix) -> nn::Matrix {
     data.push(0.0);
     i += 1;
   }
-  let mut out = nn::Matrix { rows: h, cols: w, data: data };
+  let mut out = nn.Matrix { rows: h, cols: w, data: data };
   let mut y = 0;
   while y < h {
     let mut x = 0;
@@ -314,7 +314,7 @@ fn naiveConvValid(input: nn::Matrix, kernel: nn::Matrix) -> nn::Matrix {
 }
 
 // The naive same convolution: the zero-padded read, square odd kernel.
-fn naiveConvSame(input: nn::Matrix, kernel: nn::Matrix) -> nn::Matrix {
+fn naiveConvSame(input: nn.Matrix, kernel: nn.Matrix) -> nn.Matrix {
   let k = kernel.rows;
   let pad = (k - 1) / 2;
   let h = input.rows;
@@ -326,7 +326,7 @@ fn naiveConvSame(input: nn::Matrix, kernel: nn::Matrix) -> nn::Matrix {
     data.push(0.0);
     i += 1;
   }
-  let mut out = nn::Matrix { rows: h, cols: w, data: data };
+  let mut out = nn.Matrix { rows: h, cols: w, data: data };
   let mut y = 0;
   while y < h {
     let mut x = 0;
@@ -355,66 +355,66 @@ fn naiveConvSame(input: nn::Matrix, kernel: nn::Matrix) -> nn::Matrix {
 // documented-success call; the error paths have their own line. Each
 // helper answers the value and would surface a wrong `Err` as the marker
 // matrix's shape (1 x 1 of 9), which no pinned line shows.
-fn mm(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
-  match nn::matmul(a, b) {
-    Result::Ok(m) => m,
-    Result::Err(_) => oneM(9.0),
+fn mm(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
+  match nn.matmul(a, b) {
+    Result.Ok(m) => m,
+    Result.Err(_) => oneM(9.0),
   }
 }
 
-fn mmb(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
-  match nn::matmulBlocked(a, b) {
-    Result::Ok(m) => m,
-    Result::Err(_) => oneM(9.0),
+fn mmb(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
+  match nn.matmulBlocked(a, b) {
+    Result.Ok(m) => m,
+    Result.Err(_) => oneM(9.0),
   }
 }
 
-fn ad(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
-  match nn::add(a, b) {
-    Result::Ok(m) => m,
-    Result::Err(_) => oneM(9.0),
+fn ad(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
+  match nn.add(a, b) {
+    Result.Ok(m) => m,
+    Result.Err(_) => oneM(9.0),
   }
 }
 
-fn sb(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
-  match nn::sub(a, b) {
-    Result::Ok(m) => m,
-    Result::Err(_) => oneM(9.0),
+fn sb(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
+  match nn.sub(a, b) {
+    Result.Ok(m) => m,
+    Result.Err(_) => oneM(9.0),
   }
 }
 
-fn hd(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
-  match nn::hadamard(a, b) {
-    Result::Ok(m) => m,
-    Result::Err(_) => oneM(9.0),
+fn hd(a: nn.Matrix, b: nn.Matrix) -> nn.Matrix {
+  match nn.hadamard(a, b) {
+    Result.Ok(m) => m,
+    Result.Err(_) => oneM(9.0),
   }
 }
 
-fn dn(input: nn::Matrix, weights: nn::Matrix, bias: Array[f32]) -> nn::Matrix {
-  match nn::dense(input, weights, bias) {
-    Result::Ok(m) => m,
-    Result::Err(_) => oneM(9.0),
+fn dn(input: nn.Matrix, weights: nn.Matrix, bias: Array[f32]) -> nn.Matrix {
+  match nn.dense(input, weights, bias) {
+    Result.Ok(m) => m,
+    Result.Err(_) => oneM(9.0),
   }
 }
 
-fn cv(input: nn::Matrix, kernel: nn::Matrix) -> nn::Matrix {
-  match nn::conv2dValid(input, kernel) {
-    Result::Ok(m) => m,
-    Result::Err(_) => oneM(9.0),
+fn cv(input: nn.Matrix, kernel: nn.Matrix) -> nn.Matrix {
+  match nn.conv2dValid(input, kernel) {
+    Result.Ok(m) => m,
+    Result.Err(_) => oneM(9.0),
   }
 }
 
-fn cs(input: nn::Matrix, kernel: nn::Matrix) -> nn::Matrix {
-  match nn::conv2dSame(input, kernel) {
-    Result::Ok(m) => m,
-    Result::Err(_) => oneM(9.0),
+fn cs(input: nn.Matrix, kernel: nn.Matrix) -> nn.Matrix {
+  match nn.conv2dSame(input, kernel) {
+    Result.Ok(m) => m,
+    Result.Err(_) => oneM(9.0),
   }
 }
 
-fn mp(input: nn::Matrix) -> nn::Matrix {
-  match nn::maxpool2d(input) {
-    Result::Ok(m) => m,
-    Result::Err(_) => oneM(9.0),
+fn mp(input: nn.Matrix) -> nn.Matrix {
+  match nn.maxpool2d(input) {
+    Result.Ok(m) => m,
+    Result.Err(_) => oneM(9.0),
   }
 }
 
@@ -430,7 +430,7 @@ fn matmulLine() -> string {
     diffCount(mm(gridM(3, 1), gridM(1, 2)), naiveMatmul(gridM(3, 1), gridM(1, 2)));
   let blocked = diffCount(mm(gridM(5, 7), gridM(7, 6)), mmb(gridM(5, 7), gridM(7, 6)));
   let idData: Array[f32] = [1.0, 0.0, 0.0, 1.0];
-  let id = nn::Matrix { rows: 2, cols: 2, data: idData };
+  let id = nn.Matrix { rows: 2, cols: 2, data: idData };
   let ident = diffCount(mm(gridM(2, 2), id), gridM(2, 2)) == 0;
   let out = "matmul sq=${sq} ns=${ns} one=${one} rowcol=${rowcol} blocked=${blocked} ident=${ident}";
   out
@@ -440,8 +440,8 @@ fn matmulLine() -> string {
 // the involution law.
 fn transposeLine() -> string {
   let m = gridM(2, 3);
-  let t = nn::transpose(m);
-  let twice = diffCount(nn::transpose(t), m) == 0;
+  let t = nn.transpose(m);
+  let twice = diffCount(nn.transpose(t), m) == 0;
   let out = "transpose ${joinF32(t.data)} shape=${t.rows}x${t.cols} twice=${twice}";
   out
 }
@@ -464,7 +464,7 @@ fn elemLine() -> string {
   let add = diffVec(ad(a, b).data, sum);
   let sub = diffVec(sb(a, b).data, dif);
   let hadamard = diffVec(hd(a, b).data, had);
-  let scaled = nn::scale(a, 2.0);
+  let scaled = nn.scale(a, 2.0);
   let mut two: Array[f32] = Array.new();
   let mut rel: Array[f32] = Array.new();
   i = 0;
@@ -478,7 +478,7 @@ fn elemLine() -> string {
     i += 1;
   }
   let scale = diffVec(scaled.data, two);
-  let relu = diffVec(nn::relu(a).data, rel);
+  let relu = diffVec(nn.relu(a).data, rel);
   let out = "elem add=${add} sub=${sub} had=${hadamard} scale=${scale} relu=${relu}";
   out
 }
@@ -487,10 +487,10 @@ fn elemLine() -> string {
 // pinned midpoints (sigmoid(0) = 0.5, tanh(0) = 0).
 fn actsLine() -> string {
   let g = gridM(3, 4);
-  let sig = diffCount(nn::sigmoid(g), naiveMap(g, sigOne));
-  let tanh = diffCount(nn::tanh(g), naiveMap(g, tanhOne));
-  let sig0 = nn::sigmoid(oneM(0.0)).data[0];
-  let tanh0 = nn::tanh(oneM(0.0)).data[0];
+  let sig = diffCount(nn.sigmoid(g), naiveMap(g, sigOne));
+  let tanh = diffCount(nn.tanh(g), naiveMap(g, tanhOne));
+  let sig0 = nn.sigmoid(oneM(0.0)).data[0];
+  let tanh0 = nn.tanh(oneM(0.0)).data[0];
   let out = "acts sig=${sig} tanh=${tanh} sig0=${sig0} tanh0=${tanh0}";
   out
 }
@@ -499,12 +499,12 @@ fn actsLine() -> string {
 // keeps every exponential at most 1), a uniform row at 0.25 each, and the
 // row-sum law.
 fn softmaxLine() -> string {
-  let big = nn::softmax(rowM([1000.0, 1000.0, -1000.0, 0.0]));
-  let half = nn::softmax(rowM([1000.0, -1000.0]));
-  let huge = nn::softmax(rowM([10000.0, -10000.0, 0.0]));
-  let uniform = nn::softmax(rowM([2.0, 2.0, 2.0, 2.0]));
+  let big = nn.softmax(rowM([1000.0, 1000.0, -1000.0, 0.0]));
+  let half = nn.softmax(rowM([1000.0, -1000.0]));
+  let huge = nn.softmax(rowM([10000.0, -10000.0, 0.0]));
+  let uniform = nn.softmax(rowM([2.0, 2.0, 2.0, 2.0]));
   let probs = joinF32(big.data);
-  let s = nn::sum(big.data);
+  let s = nn.sum(big.data);
   let rowsum = s > 0.999999 && s < 1.000001;
   let out = "softmax big=${probs} half=${joinF32(half.data)} huge=${joinF32(huge.data)} uniform=${joinF32(uniform.data)} rowsum=${rowsum}";
   out
@@ -513,21 +513,21 @@ fn softmaxLine() -> string {
 // argmax: the first-index tie law, an all-equal row, a picked maximum, and
 // the empty error.
 fn argmaxLine() -> string {
-  let tie = match nn::argmax([3.0, 7.0, 7.0, -2.0]) {
-    Result::Ok(i) => "${i}",
-    Result::Err(_) => "err",
+  let tie = match nn.argmax([3.0, 7.0, 7.0, -2.0]) {
+    Result.Ok(i) => "${i}",
+    Result.Err(_) => "err",
   };
-  let all = match nn::argmax([5.0, 5.0, 5.0]) {
-    Result::Ok(i) => "${i}",
-    Result::Err(_) => "err",
+  let all = match nn.argmax([5.0, 5.0, 5.0]) {
+    Result.Ok(i) => "${i}",
+    Result.Err(_) => "err",
   };
-  let pick = match nn::argmax([0.0, -2.0, -2.0, 5.0]) {
-    Result::Ok(i) => "${i}",
-    Result::Err(_) => "err",
+  let pick = match nn.argmax([0.0, -2.0, -2.0, 5.0]) {
+    Result.Ok(i) => "${i}",
+    Result.Err(_) => "err",
   };
-  let empty = match nn::argmax(Array.new()) {
-    Result::Ok(_) => "ok",
-    Result::Err(e) => "err: ${nn::errMsg(e)}",
+  let empty = match nn.argmax(Array.new()) {
+    Result.Ok(_) => "ok",
+    Result.Err(e) => "err: ${nn.errMsg(e)}",
   };
   let out = "argmax tie=${tie} all=${all} pick=${pick} empty=${empty}";
   out
@@ -537,22 +537,22 @@ fn argmaxLine() -> string {
 // the total empty sum.
 fn statsLine() -> string {
   let v: Array[f32] = [1.5, 2.5, 3.5];
-  let s = nn::sum(v);
-  let m = match nn::mean(v) {
-    Result::Ok(x) => "${x}",
-    Result::Err(_) => "err",
+  let s = nn.sum(v);
+  let m = match nn.mean(v) {
+    Result.Ok(x) => "${x}",
+    Result.Err(_) => "err",
   };
   let a: Array[f32] = [1.0, 2.0];
   let b: Array[f32] = [2.0, 4.0];
-  let self0 = match nn::mse(a, a) {
-    Result::Ok(x) => "${x}",
-    Result::Err(_) => "err",
+  let self0 = match nn.mse(a, a) {
+    Result.Ok(x) => "${x}",
+    Result.Err(_) => "err",
   };
-  let pair = match nn::mse(a, b) {
-    Result::Ok(x) => "${x}",
-    Result::Err(_) => "err",
+  let pair = match nn.mse(a, b) {
+    Result.Ok(x) => "${x}",
+    Result.Err(_) => "err",
   };
-  let emptySum = nn::sum(Array.new());
+  let emptySum = nn.sum(Array.new());
   let out = "stats sum=${s} mean=${m} mseSelf=${self0} mse=${pair} emptySum=${emptySum}";
   out
 }
@@ -562,7 +562,7 @@ fn statsLine() -> string {
 fn denseLine() -> string {
   let input = rowM([1.0, 2.0]);
   let wData: Array[f32] = [1.0, 0.0, 0.0, 1.0];
-  let weights = nn::Matrix { rows: 2, cols: 2, data: wData };
+  let weights = nn.Matrix { rows: 2, cols: 2, data: wData };
   let bias: Array[f32] = [0.5, -0.5];
   let got = dn(input, weights, bias);
   let want = naiveDense(input, weights, bias);
@@ -581,7 +581,7 @@ fn convLine() -> string {
   let valid = diffCount(cv(input, kernel), naiveConvValid(input, kernel));
   let same = diffCount(cs(gridM(4, 5), kernel), naiveConvSame(gridM(4, 5), kernel));
   let eyeData: Array[f32] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
-  let eye = nn::Matrix { rows: 3, cols: 3, data: eyeData };
+  let eye = nn.Matrix { rows: 3, cols: 3, data: eyeData };
   let same4 = cs(gridM(4, 4), eye);
   let pass = diffCount(same4, gridM(4, 4)) == 0;
   let out = "conv valid=${valid} same=${same} eye=${pass}";
@@ -625,7 +625,7 @@ fn poolLine() -> string {
     2.0,
     4.0,
   ];
-  let m = nn::Matrix { rows: 4, cols: 4, data: data };
+  let m = nn.Matrix { rows: 4, cols: 4, data: data };
   let pooled = mp(m);
   let twice = mp(pooled);
   let out = "pool ${joinF32(pooled.data)} twice=${joinF32(twice.data)}";
@@ -636,22 +636,22 @@ fn poolLine() -> string {
 // draws keep their documented bounds (xavier's limit, He's six-sigma),
 // He's sample mean sits near 0, and the state comes back advanced.
 fn initLine() -> string {
-  let seed = random::xoshiro256new(424242);
-  let first = nn::xavierInit(4, 3, seed);
-  let second = nn::xavierInit(4, 3, seed);
+  let seed = random.xoshiro256new(424242);
+  let first = nn.xavierInit(4, 3, seed);
+  let second = nn.xavierInit(4, 3, seed);
   let replay = match first {
-    Result::Ok(f) => {
+    Result.Ok(f) => {
       match second {
-        Result::Ok(s) => diffCount(f.0, s.0) == 0 && f.1.s0 == s.1.s0 && f.1.s1 == s.1.s1 && f.1.s2 == s.1.s2 && f.1.s3 == s.1.s3,
-        Result::Err(_) => false,
+        Result.Ok(s) => diffCount(f.0, s.0) == 0 && f.1.s0 == s.1.s0 && f.1.s1 == s.1.s1 && f.1.s2 == s.1.s2 && f.1.s3 == s.1.s3,
+        Result.Err(_) => false,
       }
     },
-    Result::Err(_) => false,
+    Result.Err(_) => false,
   };
   // Xavier's bound: |w| <= sqrt(6 / (rows + cols)) by construction.
-  let limit = math::sqrt(6.0 / 7.0);
+  let limit = math.sqrt(6.0 / 7.0);
   let xb = match first {
-    Result::Ok(f) => {
+    Result.Ok(f) => {
       let mut inBounds = true;
       let mut i = 0;
       while i < f.0.data.len() {
@@ -663,16 +663,16 @@ fn initLine() -> string {
       }
       inBounds
     },
-    Result::Err(_) => false,
+    Result.Err(_) => false,
   };
   // He's draw: |w| < 6 * sigma = 3.0 for 8x16 weights, and the sample mean
   // of that pinned stream sits near 0.
-  let he = nn::heInit(8, 16, random::xoshiro256new(777));
+  let he = nn.heInit(8, 16, random.xoshiro256new(777));
   let mut hb = false;
   let mut hm = false;
   let mut adv = false;
   match he {
-    Result::Ok(h) => {
+    Result.Ok(h) => {
       let mut inBounds = true;
       let mut acc = 0.0;
       let mut i = 0;
@@ -688,7 +688,7 @@ fn initLine() -> string {
       hm = acc / h.0.data.len() as f64 > -0.15 && acc / h.0.data.len() as f64 < 0.15;
       adv = h.1.s0 != seed.s0 || h.1.s1 != seed.s1;
     },
-    Result::Err(_) => {},
+    Result.Err(_) => {},
   }
   let out = "init replay=${replay} xb=${xb} hb=${hb} hm=${hm} adv=${adv}";
   out
@@ -696,38 +696,38 @@ fn initLine() -> string {
 
 // The error renderers: "ok" or "err: <message>", one per Result shape the
 // unit answers.
-fn errM(r: Result[nn::Matrix, nn::NnErr]) -> string {
+fn errM(r: Result[nn.Matrix, nn.NnErr]) -> string {
   match r {
-    Result::Ok(_) => "ok",
-    Result::Err(e) => "err: ${nn::errMsg(e)}",
+    Result.Ok(_) => "ok",
+    Result.Err(e) => "err: ${nn.errMsg(e)}",
   }
 }
 
-fn errF(r: Result[f32, nn::NnErr]) -> string {
+fn errF(r: Result[f32, nn.NnErr]) -> string {
   match r {
-    Result::Ok(_) => "ok",
-    Result::Err(e) => "err: ${nn::errMsg(e)}",
+    Result.Ok(_) => "ok",
+    Result.Err(e) => "err: ${nn.errMsg(e)}",
   }
 }
 
-fn errI(r: Result[i32, nn::NnErr]) -> string {
+fn errI(r: Result[i32, nn.NnErr]) -> string {
   match r {
-    Result::Ok(_) => "ok",
-    Result::Err(e) => "err: ${nn::errMsg(e)}",
+    Result.Ok(_) => "ok",
+    Result.Err(e) => "err: ${nn.errMsg(e)}",
   }
 }
 
-fn errA(r: Result[Array[f32], nn::NnErr]) -> string {
+fn errA(r: Result[Array[f32], nn.NnErr]) -> string {
   match r {
-    Result::Ok(_) => "ok",
-    Result::Err(e) => "err: ${nn::errMsg(e)}",
+    Result.Ok(_) => "ok",
+    Result.Err(e) => "err: ${nn.errMsg(e)}",
   }
 }
 
-fn errP(r: Result[(nn::Matrix, random::Xo), nn::NnErr]) -> string {
+fn errP(r: Result[(nn.Matrix, random.Xo), nn.NnErr]) -> string {
   match r {
-    Result::Ok(_) => "ok",
-    Result::Err(e) => "err: ${nn::errMsg(e)}",
+    Result.Ok(_) => "ok",
+    Result.Err(e) => "err: ${nn.errMsg(e)}",
   }
 }
 
@@ -736,43 +736,43 @@ fn errP(r: Result[(nn::Matrix, random::Xo), nn::NnErr]) -> string {
 // kernel laws, the pool's even law, the vector laws, and the untouched law
 // (a rejected call leaves the arguments exactly as they were).
 fn errorsLine() -> string {
-  let e1 = errM(nn::zeros(0, 3));
-  let e2 = errM(nn::zeros(-1, 2));
-  let e3 = errM(nn::ofShape(2, 2, [1.0, 2.0, 3.0]));
-  let e4 = errM(nn::zeros(65536, 65536));
+  let e1 = errM(nn.zeros(0, 3));
+  let e2 = errM(nn.zeros(-1, 2));
+  let e3 = errM(nn.ofShape(2, 2, [1.0, 2.0, 3.0]));
+  let e4 = errM(nn.zeros(65536, 65536));
   let m2 = gridM(2, 2);
-  let e5 = errF(nn::at(m2, 2, 0));
-  let e6 = errF(nn::at(m2, 0, 5));
-  let e7 = errA(nn::row(m2, -1));
-  let e8 = errA(nn::col(m2, 2));
-  let e9 = errM(nn::matmul(gridM(2, 3), gridM(2, 2)));
-  let e10 = errM(nn::add(gridM(2, 2), gridM(2, 3)));
+  let e5 = errF(nn.at(m2, 2, 0));
+  let e6 = errF(nn.at(m2, 0, 5));
+  let e7 = errA(nn.row(m2, -1));
+  let e8 = errA(nn.col(m2, 2));
+  let e9 = errM(nn.matmul(gridM(2, 3), gridM(2, 2)));
+  let e10 = errM(nn.add(gridM(2, 2), gridM(2, 3)));
   let input = rowM([1.0, 2.0]);
   let wData: Array[f32] = [1.0, 0.0, 0.0, 1.0];
-  let weights = nn::Matrix { rows: 2, cols: 2, data: wData };
-  let e11 = errM(nn::dense(gridM(2, 2), weights, [1.0]));
+  let weights = nn.Matrix { rows: 2, cols: 2, data: wData };
+  let e11 = errM(nn.dense(gridM(2, 2), weights, [1.0]));
   let w3Data: Array[f32] = [1.0, 0.0, 0.0, 1.0, 2.0, 0.0];
-  let weights3 = nn::Matrix { rows: 3, cols: 2, data: w3Data };
-  let e12 = errM(nn::dense(input, weights3, [1.0, 1.0]));
-  let e13 = errM(nn::conv2dValid(gridM(4, 4), gridM(2, 3)));
-  let e14 = errM(nn::conv2dSame(gridM(4, 4), gridM(2, 2)));
+  let weights3 = nn.Matrix { rows: 3, cols: 2, data: w3Data };
+  let e12 = errM(nn.dense(input, weights3, [1.0, 1.0]));
+  let e13 = errM(nn.conv2dValid(gridM(4, 4), gridM(2, 3)));
+  let e14 = errM(nn.conv2dSame(gridM(4, 4), gridM(2, 2)));
   let eyeData: Array[f32] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
-  let eye = nn::Matrix { rows: 3, cols: 3, data: eyeData };
-  let e15 = errM(nn::conv2dValid(gridM(2, 2), eye));
-  let even = nn::Matrix { rows: 3, cols: 3, data: gridM(3, 3).data };
-  let e16 = errM(nn::maxpool2d(even));
-  let e17 = errM(nn::maxpool2d(gridM(2, 3)));
-  let e18 = errF(nn::mse([1.0], [1.0, 2.0]));
-  let e19 = errF(nn::mse(Array.new(), Array.new()));
-  let e20 = errI(nn::argmax(Array.new()));
-  let e21 = errF(nn::mean(Array.new()));
-  let e22 = errP(nn::xavierInit(0, 3, random::xoshiro256new(1)));
+  let eye = nn.Matrix { rows: 3, cols: 3, data: eyeData };
+  let e15 = errM(nn.conv2dValid(gridM(2, 2), eye));
+  let even = nn.Matrix { rows: 3, cols: 3, data: gridM(3, 3).data };
+  let e16 = errM(nn.maxpool2d(even));
+  let e17 = errM(nn.maxpool2d(gridM(2, 3)));
+  let e18 = errF(nn.mse([1.0], [1.0, 2.0]));
+  let e19 = errF(nn.mse(Array.new(), Array.new()));
+  let e20 = errI(nn.argmax(Array.new()));
+  let e21 = errF(nn.mean(Array.new()));
+  let e22 = errP(nn.xavierInit(0, 3, random.xoshiro256new(1)));
   // The untouched law: the failed add above left both inputs as they were.
   let a = gridM(2, 2);
   let b = gridM(2, 2);
-  match nn::add(a, gridM(2, 3)) {
-    Result::Ok(_) => {},
-    Result::Err(_) => {},
+  match nn.add(a, gridM(2, 3)) {
+    Result.Ok(_) => {},
+    Result.Err(_) => {},
   }
   let untouched = diffCount(a, gridM(2, 2)) == 0 && diffCount(b, gridM(2, 2)) == 0;
   let out = "errors ${e1} ${e2} ${e3} ${e4} ${e5} ${e6} ${e7} ${e8} ${e9} ${e10} ${e11} ${e12} ${e13} ${e14} ${e15} ${e16} ${e17} ${e18} ${e19} ${e20} ${e21} ${e22} untouched=${untouched}";

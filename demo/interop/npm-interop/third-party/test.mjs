@@ -61,11 +61,11 @@ const RHO = rhoCliBin();
 /** The pinned stdout — the report, one line per pinned fact. */
 const PINNED = [
   "== rho-demo-cipher: a rho project importing an npm rho source package ==",
-  'caesar::encode("attack at dawn", 3) = dwwdfn dw gdzq',
-  "caesar::decode(that, 3) = attack at dawn",
+  'caesar.encode("attack at dawn", 3) = dwwdfn dw gdzq',
+  "caesar.decode(that, 3) = attack at dawn",
   "caesar round trip = rho to the rescue",
-  "roman::toRoman(2026) = MMXXVI",
-  'roman::fromRoman("XLII") = 42',
+  "roman.toRoman(2026) = MMXXVI",
+  'roman.fromRoman("XLII") = 42',
   "fromRoman(toRoman(41)) = 41",
   "",
 ].join("\n");

@@ -17,7 +17,7 @@ Working rules for every item:
 
 | Question | Decision | Rejected, and why |
 | --- | --- | --- |
-| Path separator | one `.` everywhere: modules, enum variants, type statics (item 1) | `::` — an extra keystroke, visual noise, and special cases against the single `:` of annotations, struct literals, loop labels and format specs |
+| Path separator | one `.` everywhere: modules, enum variants, type statics (item 1) | the double colon — an extra keystroke, visual noise, and special cases against the single `:` of annotations, struct literals, loop labels and format specs |
 | Import syntax | aliases only: `import "std/json" as j;` (item 4) | selective imports (`import { parse } from …`) — method-call sugar already drops most prefixes, and cross-module name ambiguity is not worth the complexity |
 | `pub` semantics | keep both roles; fix only the misleading diagnostic (item 5) | a separate `export` keyword — tree-shaking is reachability from `pub fn` roots and does not depend on the keyword; manifest-declared exports — more ceremony for the same law |
 | Integers | implicit lossless widening plus a type-definition audit (item 6); `u32` and the narrow types after (item 7) | staying strict — std carries 765 `as` casts for it; literal-only polymorphism — variables are where the casts live |
@@ -55,15 +55,15 @@ today" line; a claim without a probe is red.
 red; adding syntax without an index entry turns it red; the Status page lists
 exactly the claimcheck probes.
 
-## 1. One path separator: `.` replaces `::`
+## 1. One path separator: `.` replaces the double colon
 
-**Why.** `::` costs an extra keystroke and adds visual noise, and it sits
+**Why.** The double colon costs an extra keystroke and adds visual noise, and it sits
 next to rho's many single colons — annotations, struct literals, map
 literals, loop labels, format specs — which already forced a special case
-(`${hex::digitVal(10)}` must not read as a spec). The static-call sugar is
+(`${hex.digitVal(10)}` must not read as a spec). The static-call sugar is
 inconsistent today: `Array.new()` uses a dot, enum variants and module items
-use `::`, and the natural spelling of a float-from-bits constructor would be
-the odd `f64::fromBits`.
+use the double colon, and the natural spelling of a float-from-bits constructor would be
+the odd `f64.fromBits`.
 
 **Change.** `.` is the only separator. What `a.b` means is decided by what
 `a` is, resolved in a fixed order: a local binding (field or method), then a
@@ -71,10 +71,10 @@ type name (variant or static call — `Result.Ok(v)`, `f64.fromBits(b)`), then
 a module name (`json.parse`). A name that would be both a module and a type
 in one file is an error at the import or declaration. A binding that shadows
 a module the file uses later is a W lint whose fix is an import alias
-(item 4). Migration is lexical: `::` is one token today, so a token-level
+(item 4). Migration is lexical: the double colon is one token, so a token-level
 rewrite covers std, examples, README, the site and the LSP tests.
 
-**Acceptance.** Every `::` in the tree is gone; `${json.parse(s).len():08}`
+**Acceptance.** Every double-colon separator in the tree is gone; `${json.parse(s).len():08}`
 parses without a special case; the shadowing lint fires on
 `let json = json.parse(s)` followed by a later `json.` use; go-to-definition,
 completion and rename work across `.` paths into modules.

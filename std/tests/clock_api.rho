@@ -20,7 +20,7 @@
 //   negative Duration makes isNegative true) or is frozen (two equal reads
 //   still tie at 0 — ties are legal, every law here is NON-negative, never
 //   strictly increasing, so a quantized tick cannot false-fire them). The
-//   "since" line doubles as the std/time::isNegative tripwire: a loaded
+//   "since" line doubles as the std/time.isNegative tripwire: a loaded
 //   run's span from t2 lands in [1ms, 1s) on most runs — a positive
 //   sub-second Duration, the exact shape the sign bug once misread.
 // - "mono elapsed positive" catches a frozen clock: busy(50000) is real
@@ -94,46 +94,46 @@ fn rfcShapeOk(s: string) -> bool {
   true
 }
 
-fn showDuration(d: time::Duration) -> string {
+fn showDuration(d: time.Duration) -> string {
   "${d.seconds} ${d.nanos}"
 }
 
 fn main() -> i32 {
-  let t0 = clock::now();
-  let t1 = clock::now();
-  let ordered = clock::betweenMs(t0, t1) >= 0.0;
+  let t0 = clock.now();
+  let t1 = clock.now();
+  let ordered = clock.betweenMs(t0, t1) >= 0.0;
   println("mono ordered: ${ordered}");
-  let antisym = clock::betweenMs(t0, t1) + clock::betweenMs(t1, t0) == 0.0;
+  let antisym = clock.betweenMs(t0, t1) + clock.betweenMs(t1, t0) == 0.0;
   println("mono antisymmetric: ${antisym}");
-  let t2 = clock::now();
+  let t2 = clock.now();
   let acc = busy(50000);
-  let elapsed = clock::sinceMs(t2);
+  let elapsed = clock.sinceMs(t2);
   println("mono elapsed positive: ${elapsed > 0.0} sum=${acc}");
   let mut monotone = true;
-  let mut prev = clock::now();
+  let mut prev = clock.now();
   let mut k = 1;
   while k < 500 {
-    let cur = clock::now();
-    if clock::betweenMs(prev, cur) < 0.0 {
+    let cur = clock.now();
+    if clock.betweenMs(prev, cur) < 0.0 {
       monotone = false;
     }
     prev = cur;
     k += 1;
   }
   println("mono monotone 500: ${monotone}");
-  println("duration of 1500ms: ${showDuration(clock::toDuration(1500.0))}");
-  println("duration of -1500ms: ${showDuration(clock::toDuration(-1500.0))}");
-  println("duration of 0.5ms: ${showDuration(clock::toDuration(0.5))}");
-  let timeline = clock::betweenMs(clock::atMs(-1000000.0), clock::atMs(0.0)) == 1000000.0;
+  println("duration of 1500ms: ${showDuration(clock.toDuration(1500.0))}");
+  println("duration of -1500ms: ${showDuration(clock.toDuration(-1500.0))}");
+  println("duration of 0.5ms: ${showDuration(clock.toDuration(0.5))}");
+  let timeline = clock.betweenMs(clock.atMs(-1000000.0), clock.atMs(0.0)) == 1000000.0;
   println("instant timeline independent: ${timeline}");
-  let sinceNonNegative = time::isNegative(clock::since(t2)) == false;
+  let sinceNonNegative = time.isNegative(clock.since(t2)) == false;
   println("since nonnegative: ${sinceNonNegative}");
-  println("wall floor: ${clock::epochMs() > 1577836800000i64}");
-  println("wall seconds floor: ${clock::epochSeconds() > 1577836800i64}");
-  println("wall rfc shape: ${rfcShapeOk(clock::nowRfc3339())}");
-  println("wall rfc epoch: ${clock::epochRfc3339(0)}");
-  println("wall rfc negative: ${clock::epochRfc3339(-500)}");
-  let r = bench::bench("busy", 42, fn() -> unit {
+  println("wall floor: ${clock.epochMs() > 1577836800000i64}");
+  println("wall seconds floor: ${clock.epochSeconds() > 1577836800i64}");
+  println("wall rfc shape: ${rfcShapeOk(clock.nowRfc3339())}");
+  println("wall rfc epoch: ${clock.epochRfc3339(0)}");
+  println("wall rfc negative: ${clock.epochRfc3339(-500)}");
+  let r = bench.bench("busy", 42, fn() -> unit {
     busy(50000);
   });
   let nameKept = r.name == "busy";
@@ -141,11 +141,11 @@ fn main() -> i32 {
   println("bench name kept: ${nameKept}");
   let statsOrdered = r.minMs >= 0.0 && r.medianMs >= r.minMs && r.totalMs >= r.medianMs;
   println("bench stats ordered: ${statsOrdered}");
-  let nsop = bench::nsPerOpMin(r) >= 0.0 && bench::nsPerOpMedian(r) >= bench::nsPerOpMin(r);
+  let nsop = bench.nsPerOpMin(r) >= 0.0 && bench.nsPerOpMedian(r) >= bench.nsPerOpMin(r);
   println("bench nsop ordered: ${nsop}");
-  let clamped = bench::benchBatches("clamped", 0, 0, fn() -> unit {});
+  let clamped = bench.benchBatches("clamped", 0, 0, fn() -> unit {});
   println("bench clamp one: ${clamped.batches} ${clamped.iters}");
-  let pinned = bench::BenchResult {
+  let pinned = bench.BenchResult {
     name: "sum",
     batches: 5,
     iters: 40,
@@ -153,24 +153,24 @@ fn main() -> i32 {
     medianMs: 1.5,
     totalMs: 7.0,
   };
-  println("bench nsop exact: ${bench::nsPerOpMin(pinned)} ${bench::nsPerOpMedian(pinned)}");
-  println(bench::summarize(pinned));
+  println("bench nsop exact: ${bench.nsPerOpMin(pinned)} ${bench.nsPerOpMedian(pinned)}");
+  println(bench.summarize(pinned));
 
   // ------------------------------------ the duration's saturation law --
   // NaN and both infinities saturate the way the f64-to-i64 cast does:
   // zero, the i64 maximum split canonically, the i64 minimum. The small
   // negative fraction truncates toward zero, negative zero is the zero
   // Duration, and 1e18 ms is exact to the second.
-  println("sat nan=${showDuration(clock::toDuration(0.0 / 0.0))} inf=${showDuration(clock::toDuration(1.0 / 0.0))} neginf=${showDuration(clock::toDuration(-1.0 / 0.0))}");
-  println("sat negfrac=${showDuration(clock::toDuration(-0.5))} negzero=${showDuration(clock::toDuration(-0.0))} huge=${showDuration(clock::toDuration(1e18))}");
+  println("sat nan=${showDuration(clock.toDuration(0.0 / 0.0))} inf=${showDuration(clock.toDuration(1.0 / 0.0))} neginf=${showDuration(clock.toDuration(-1.0 / 0.0))}");
+  println("sat negfrac=${showDuration(clock.toDuration(-0.5))} negzero=${showDuration(clock.toDuration(-0.0))} huge=${showDuration(clock.toDuration(1e18))}");
   // --------------------------------------- the RFC 3339 stamp's edges --
   // Every stamp around the epoch seam: -1ms is the previous second's
   // .999, -1000 lands ON the second (no fraction), 999/1000 cross the
   // epoch forward, the y2k seam rolls the date at .999, and a leap day
   // renders its own date with its fraction.
-  println("rfc m1=${clock::epochRfc3339(-1)} m1000=${clock::epochRfc3339(-1000)} m1001=${clock::epochRfc3339(-1001)}");
-  println("rfc p999=${clock::epochRfc3339(999)} p1000=${clock::epochRfc3339(1000)}");
-  println("rfc y2k=${clock::epochRfc3339(946684799999)} y2k1=${clock::epochRfc3339(946684800000)}");
-  println("rfc leap=${clock::epochRfc3339(1709251199999)}");
+  println("rfc m1=${clock.epochRfc3339(-1)} m1000=${clock.epochRfc3339(-1000)} m1001=${clock.epochRfc3339(-1001)}");
+  println("rfc p999=${clock.epochRfc3339(999)} p1000=${clock.epochRfc3339(1000)}");
+  println("rfc y2k=${clock.epochRfc3339(946684799999)} y2k1=${clock.epochRfc3339(946684800000)}");
+  println("rfc leap=${clock.epochRfc3339(1709251199999)}");
   0
 }

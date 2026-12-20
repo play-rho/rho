@@ -5,13 +5,13 @@
 // bit-for-bit against parseFloat.
 import "../parse.rho";
 
-fn showF(r: Result[f64, parse::ParseErr]) -> string {
+fn showF(r: Result[f64, parse.ParseErr]) -> string {
   match r {
-    Result::Ok(v) => {
+    Result.Ok(v) => {
       let out = "${v}";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -19,7 +19,7 @@ fn showF(r: Result[f64, parse::ParseErr]) -> string {
 }
 
 fn p(s: string) {
-  println(showF(parse::parseF64(s)));
+  println(showF(parse.parseF64(s)));
 }
 
 fn main() -> i32 {

@@ -9,24 +9,24 @@ import "../layout.rho";
 import "../parse.rho";
 import "../render.rho";
 
-fn emit(f: glyphs::Font, src: string) -> i32 {
-  match parse::parse(src) {
-    Result::Ok(n) => {
-      let l = layout::lay(f, n, 1.0);
+fn emit(f: glyphs.Font, src: string) -> i32 {
+  match parse.parse(src) {
+    Result.Ok(n) => {
+      let l = layout.lay(f, n, 1.0);
       println("@@${src}");
-      println(render::svgOf(f, l));
+      println(render.svgOf(f, l));
       0
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("@@${src}");
-      println("ERR ${parse::errMsg(e)} @${parse::errPos(e)}");
+      println("ERR ${parse.errMsg(e)} @${parse.errPos(e)}");
       1
     },
   }
 }
 
 fn main() -> i32 {
-  let f = glyphs::fontNew();
+  let f = glyphs.fontNew();
   let r = 0;
   let acc = r + emit(f, "E = mc^2") + emit(f, "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}") +
     emit(f, "T = 2\\pi\\sqrt{\\frac{L}{g}}") +

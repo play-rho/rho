@@ -7,8 +7,8 @@
  * the real commands, format-on-save rewriting the file on disk, the `rho`
  * build task mapping the real CLI's stderr onto Problems through the
  * `$rho` matcher, the imported std units' real completion surfaces
- * (`sort::` with byCmp's generic signature, `iter::`) and the
- * `sort::byCmp` hover carrying the sign-law doc, the method-sugar dot
+ * (`sort.` with byCmp's generic signature, `iter.`) and the
+ * `sort.byCmp` hover carrying the sign-law doc, the method-sugar dot
  * completion with the receiver pre-filled and its doc-comment hover, an
  * imported-but-closed file's diagnostics publishing under their own URI and
  * clearing through the real file watcher, and the status bar naming
@@ -86,8 +86,8 @@ const CAMEL_SOURCE = 'fn Double(n: i32) -> i32 {\n  let Total = n * 2;\n  Total\
 /**
  * The std sort/iter leg: a compiling program importing both units and using
  * their real surface — member completion on the typed array value answers the
- * builtin Array methods, `sort::` answers the unit's fns with byCmp and its
- * generic signature, `iter::` answers map/fold/sum, and hover on `sort::byCmp`
+ * builtin Array methods, `sort.` answers the unit's fns with byCmp and its
+ * generic signature, `iter.` answers map/fold/sum, and hover on `sort.byCmp`
  * carries the generic signature plus the module's sign-law doc comment.
  */
 const SORT_SOURCE = [
@@ -98,8 +98,8 @@ const SORT_SOURCE = [
   "  let xs: Array[i32] = Array.new();",
   "  xs.push(5);",
   "  xs.push(3);",
-  "  let asc = sort::byCmp(xs, fn(a, b) => a - b);",
-  "  let total = iter::sum(xs);",
+  "  let asc = sort.byCmp(xs, fn(a, b) => a - b);",
+  "  let total = iter.sum(xs);",
   "  asc.get(0) + total",
   "}",
   "",
@@ -109,7 +109,7 @@ const SORT_SOURCE = [
  * The method-sugar leg: a compiling program over an imported std unit — a
  * string receiver calling the unit through the method-call spelling. Member
  * completion after `s.` offers the unit's fns as the qualified call with the
- * receiver pre-filled (`text::split(s, sep)`), and hover on the sugar call
+ * receiver pre-filled (`text.split(s, sep)`), and hover on the sugar call
  * carries the unit's doc comment. Like the sort/iter leg, this fixture stays
  * clean: the leg waits on nothing, because the completion request reaches
  * the server after the ordered didOpen.
@@ -132,7 +132,7 @@ const SUGAR_SOURCE = [
  * sibling's own coordinates under the sibling's own URI. Healing the sibling
  * on disk (the real file watcher) clears both.
  */
-const IMPORTER_SOURCE = 'import "sibling.rho";\n\nfn main() -> i32 {\n  sibling::broken()\n}\n';
+const IMPORTER_SOURCE = 'import "sibling.rho";\n\nfn main() -> i32 {\n  sibling.broken()\n}\n';
 const SIBLING_BROKEN = "pub fn broken() -> i32 {\n  return ghost;\n}\n";
 const SIBLING_HEALTHY = "pub fn broken() -> i32 {\n  return 1;\n}\n";
 
@@ -211,12 +211,12 @@ const TEST_SUITE_SOURCE = [
   'import "std/test";',
   "",
   "fn main() -> i32 {",
-  "  let s = test::suiteNew();",
-  '  let s = test::eqI32(s, "two", 1 + 1, 2);',
-  "  if test::failed(s) {",
-  "    println(test::report(s));",
+  "  let s = test.suiteNew();",
+  '  let s = test.eqI32(s, "two", 1 + 1, 2);',
+  "  if test.failed(s) {",
+  "    println(test.report(s));",
   "  }",
-  "  test::exitCode(s)",
+  "  test.exitCode(s)",
   "}",
 ].join("\n");
 
@@ -342,7 +342,7 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     // opens (the task/problem-matcher target), a fixable program whose quick
     // fixes (turbofish removal, missing import) the smoke applies for real,
     // the sibling file that export fix imports, an Enter-indent fixture, the
-    // std-unit pair (a `json::` surface, an unresolved `import "json";` for
+    // std-unit pair (a `json.` surface, an unresolved `import "json";` for
     // the std fix), and a settings file pointing rho.cli.path at a wrapper
     // that runs the real CLI build from this checkout — the shape a
     // `npm install -g @play-rho/cli` install takes.
@@ -373,8 +373,8 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     writeFileSync(unopenedFile, SMOKE_SOURCE, "utf8");
     writeFileSync(constructorsFile, CONSTRUCTORS_SOURCE, "utf8");
     writeFileSync(indentFile, "fn ready() -> bool {\n  true\n}\n\nfn run() -> unit {}\n\nfn main() -> i32 {}\n", "utf8");
-    writeFileSync(stdUseFile, 'import "std/json";\n\nfn main() -> i32 {\n  json::\n}\n', "utf8");
-    writeFileSync(stdSurfaceFile, "fn main() -> i32 {\n  json::\n}\n", "utf8");
+    writeFileSync(stdUseFile, 'import "std/json";\n\nfn main() -> i32 {\n  json.\n}\n', "utf8");
+    writeFileSync(stdSurfaceFile, "fn main() -> i32 {\n  json.\n}\n", "utf8");
     writeFileSync(stdFixFile, 'import "json";\n\nfn main() -> i32 {\n  0\n}\n', "utf8");
     writeFileSync(implFile, IMPL_SOURCE, "utf8");
     writeFileSync(camelFile, CAMEL_SOURCE, "utf8");

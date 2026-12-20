@@ -572,7 +572,7 @@ describe("the $rho problem matcher against real CLI output", () => {
     writeFileSync(join(workspace, "lib.rho"), "fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n");
     writeFileSync(
       join(workspace, "lib.test.rho"),
-      'import "lib.rho";\n\nfn main() -> i32 {\n  assert(lib::add(1, 2) == 4, "add broken");\n  0\n}\n',
+      'import "lib.rho";\n\nfn main() -> i32 {\n  assert(lib.add(1, 2) == 4, "add broken");\n  0\n}\n',
     );
     const { status, stdout } = runCli(["test", "lib.test.rho"], workspace);
     assert.equal(status, 1, "the test must actually fail for this test to mean anything");
@@ -608,7 +608,7 @@ describe("the $rho problem matcher against real CLI output", () => {
     writeFileSync(join(workspace, "quiet.rho"), "fn twice(n: i32) -> i32 {\n  n * 2\n}\n");
     writeFileSync(
       join(workspace, "quiet.test.rho"),
-      'import "quiet.rho";\n\nfn main() -> i32 {\n  assert(quiet::twice(3) == 6, "twice");\n  0\n}\n',
+      'import "quiet.rho";\n\nfn main() -> i32 {\n  assert(quiet.twice(3) == 6, "twice");\n  0\n}\n',
     );
     const build = runCli(["build", "main.rho"], workspace);
     assert.equal(build.status, 0, `the build must pass: ${build.stderr}`);

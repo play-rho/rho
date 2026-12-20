@@ -8,27 +8,27 @@
 
 import "../../../std/time.rho";
 
-fn civilStr(c: time::Civil) -> string {
+fn civilStr(c: time.Civil) -> string {
   "(${c.year},${c.month},${c.day} ${c.hour}:${c.minute}:${c.second})"
 }
 
-fn showDur(d: time::Duration) -> string {
+fn showDur(d: time.Duration) -> string {
   "${d.seconds}.${d.nanos}"
 }
 
-fn showAdd(r: Option[time::Duration]) -> string {
+fn showAdd(r: Option[time.Duration]) -> string {
   match r {
-    Option::Some(d) => "Some(${showDur(d)})",
-    Option::None => "None",
+    Option.Some(d) => "Some(${showDur(d)})",
+    Option.None => "None",
   }
 }
 
 fn main() -> i32 {
   let max = 9223372036854775807i64;
   let min = -9223372036854775807i64 - 1;
-  println("epoch = ${civilStr(time::civilUtc(0))}, 2026-12-18 -> day ${time::daysFromCivil(2026, 12, 18)}, back ${civilStr(time::civilUtc(time::daysFromCivil(2026, 12, 18) * 86400))}");
-  println("leap 1900=${time::isLeapYear(1900)} 2000=${time::isLeapYear(2000)} 2100=${time::isLeapYear(2100)}, Feb 2024 = ${time::daysInMonth(2024, 2)} days");
-  println("2 days = ${showDur(time::ofDays(2))}, rfc3339(0) = ${time::formatRfc3339(0, 0)}");
-  println("addChecked max+1s = ${showAdd(time::addChecked(time::ofSeconds(max), time::ofSeconds(1)))}, subChecked min-1s = ${showAdd(time::subChecked(time::ofSeconds(min), time::ofSeconds(1)))}");
+  println("epoch = ${civilStr(time.civilUtc(0))}, 2026-12-18 -> day ${time.daysFromCivil(2026, 12, 18)}, back ${civilStr(time.civilUtc(time.daysFromCivil(2026, 12, 18) * 86400))}");
+  println("leap 1900=${time.isLeapYear(1900)} 2000=${time.isLeapYear(2000)} 2100=${time.isLeapYear(2100)}, Feb 2024 = ${time.daysInMonth(2024, 2)} days");
+  println("2 days = ${showDur(time.ofDays(2))}, rfc3339(0) = ${time.formatRfc3339(0, 0)}");
+  println("addChecked max+1s = ${showAdd(time.addChecked(time.ofSeconds(max), time.ofSeconds(1)))}, subChecked min-1s = ${showAdd(time.subChecked(time.ofSeconds(min), time.ofSeconds(1)))}");
   0
 }

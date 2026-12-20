@@ -9,10 +9,10 @@ import "../inflate.rho";
 
 // -- small helpers --------------------------------------------------------
 
-fn unwrapEq(r: Result[Bytes, inflate::InflateErr], want: Bytes) -> bool {
+fn unwrapEq(r: Result[Bytes, inflate.InflateErr], want: Bytes) -> bool {
   match r {
-    Result::Ok(b) => b == want,
-    Result::Err(_) => false,
+    Result.Ok(b) => b == want,
+    Result.Err(_) => false,
   }
 }
 
@@ -67,13 +67,13 @@ fn lcgBytes(n: i32, seed0: i64) -> Bytes {
 fn main() -> i32 {
   // The compressible megabyte: real matches, real Huffman tables.
   let t = textBytes(1000000, 7);
-  let zt = inflate::zlibCompress(t);
-  let bt = inflate::deflateRaw(t);
-  println("text n=${t.len()} z=${zt.len()} b=${bt.len()} zrt=${unwrapEq(inflate::inflateZlib(zt), t)} brt=${unwrapEq(inflate::inflateRaw(bt), t)}");
+  let zt = inflate.zlibCompress(t);
+  let bt = inflate.deflateRaw(t);
+  println("text n=${t.len()} z=${zt.len()} b=${bt.len()} zrt=${unwrapEq(inflate.inflateZlib(zt), t)} brt=${unwrapEq(inflate.inflateRaw(bt), t)}");
   // The incompressible megabyte: stored blocks, the 16 stored-block
   // boundaries crossed inside deflateStoreRaw.
   let r = lcgBytes(1000000, 11);
-  let zr = inflate::zlibCompress(r);
-  println("rand n=${r.len()} z=${zr.len()} zrt=${unwrapEq(inflate::inflateZlib(zr), r)}");
+  let zr = inflate.zlibCompress(r);
+  println("rand n=${r.len()} z=${zr.len()} zrt=${unwrapEq(inflate.inflateZlib(zr), r)}");
   0
 }

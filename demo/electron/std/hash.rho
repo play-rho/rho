@@ -81,12 +81,12 @@ import "text.rho";
 /// `v` as unsigned 32-bit hexadecimal, 8 lower-case digits, most significant
 /// first (e.g. u32Hex(0xE40C292C) is "e40c292c"). The canonical spelling of
 /// a digest value; rho's decimal printing is signed and would not do. The
-/// digits are std/hex::digitChar's lower case.
+/// digits are std/hex.digitChar's lower case.
 pub fn u32Hex(v: i32) -> string {
   let mut out = "";
   let mut k = 28;
   while k >= 0 {
-    out += "${hex::digitChar((v >> k) & 0xF, false) as byte as char}";
+    out += "${hex.digitChar((v >> k) & 0xF, false) as byte as char}";
     k -= 4;
   }
   out
@@ -98,7 +98,7 @@ pub fn u64Hex(mut v: i64) -> string {
   let mut out = "";
   let mut k = 60;
   while k >= 0 {
-    out += "${hex::digitChar((v >> k & 0xF) as i32, false) as byte as char}";
+    out += "${hex.digitChar((v >> k & 0xF) as i32, false) as byte as char}";
     k -= 4;
   }
   out
@@ -110,7 +110,7 @@ fn stringBytes(s: string) -> Bytes {
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    text::utf8Push(out, cs[i] as i32);
+    text.utf8Push(out, cs[i] as i32);
     i += 1;
   }
   out
@@ -140,8 +140,8 @@ fn fnv32Prime() -> i32 {
 ///   // Empty input absorbs no bytes: the digest IS the offset basis.
 ///   // The string and Bytes entry points digest the same UTF-8 bytes,
 ///   // so the same text hashes identically through either one.
-///   println(hash::u32Hex(hash::fnv1a32("")));
-///   println(hash::u32Hex(hash::fnv1a32("hello")));
+///   println(hash.u32Hex(hash.fnv1a32("")));
+///   println(hash.u32Hex(hash.fnv1a32("hello")));
 ///   0
 /// }
 /// ```
@@ -253,8 +253,8 @@ fn crcTable() -> Array[i32] {
 ///   // The canonical specification to the bit: the standard published
 ///   // vector. Empty input's init is fully XOR-folded back out, so the
 ///   // empty digest is 0.
-///   println(hash::u32Hex(hash::crc32("123456789")));
-///   println(hash::u32Hex(hash::crc32("")));
+///   println(hash.u32Hex(hash.crc32("123456789")));
+///   println(hash.u32Hex(hash.crc32("")));
 ///   0
 /// }
 /// ```
@@ -453,7 +453,7 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
 /// fn main() -> i32 {
 ///   // The empty input with seed 0: seed + prime645, no bytes absorbed,
 ///   // avalanche — the spec's own constant.
-///   println(hash::u64Hex(hash::xxh64(Bytes.new())));
+///   println(hash.u64Hex(hash.xxh64(Bytes.new())));
 ///   0
 /// }
 /// ```

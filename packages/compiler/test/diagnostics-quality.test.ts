@@ -143,7 +143,7 @@ describe("corpus: types and operators", () => {
       "E0200",
     );
     expectExact(
-      "enum Color { Red }\nfn main() -> i32 { let c: Color[i32] = Color::Red; 0 }",
+      "enum Color { Red }\nfn main() -> i32 { let c: Color[i32] = Color.Red; 0 }",
       "enum 'Color' is not generic and takes no type arguments",
       "E0200",
     );
@@ -263,17 +263,17 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     );
   });
 
-  it("string ordering through '<' names text::compare as the way out", () => {
+  it("string ordering through '<' names text.compare as the way out", () => {
     expectExact(
       'fn main() -> i32 { if "a" < "b" { return 1; } 0 }',
-      "cannot compare values of type 'string' and 'string' with '<' — use 'text::compare(a, b)' (import \"std/text\") for string ordering",
+      "cannot compare values of type 'string' and 'string' with '<' — use 'text.compare(a, b)' (import \"std/text\") for string ordering",
       "E0200",
     );
   });
 
   it("the cross-kind '?' names both kinds and states the law", () => {
     expectExact(
-      "fn f() -> Result[i32, string] { let v = Some(5)?; Result::Ok(v) }\nfn main() -> i32 { 0 }",
+      "fn f() -> Result[i32, string] { let v = Some(5)?; Result.Ok(v) }\nfn main() -> i32 { 0 }",
       "operator '?' on 'Option[i32]' needs a function returning Option[R] — this function returns 'Result[i32, string]'; '?' does not convert between Option and Result",
       "E0200",
     );
@@ -281,25 +281,28 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
 
   it("a variant used without its payload says how to call it", () => {
     expectExact(
-      "enum E { V(i32) }\nfn main() -> i32 { let v = E::V; 0 }",
-      "variant 'E::V' has a payload; call it like a function",
+      "enum E { V(i32) }\nfn main() -> i32 { let v = E.V; 0 }",
+      "variant 'E.V' has a payload; call it like a function",
       "E0205",
     );
   });
 
-  it("'Name::Variant' on a function or variable says what the name is", () => {
+  it("'Name.Variant' on a function or variable says what the name is", () => {
     expectExact(
-      "fn id(x: i32) -> i32 { x }\nfn main() -> i32 { id::i32(1) }",
-      "'id' is a function, not an enum: '::' names an enum's variants, like 'Result::Ok'",
+      "fn id(x: i32) -> i32 { x }\nfn main() -> i32 { id.i32(1) }",
+      "'id' is a function, not an enum: '.' names an enum's variants, like 'Result.Ok'",
       "E0200",
     );
+    // A local head answers FIRST in the fixed resolution order, so `x.A`
+    // reads as a field access on the binding and the field voice names the
+    // type; the enum voice is for heads that name nothing local.
     expectExact(
-      "fn main() -> i32 { let x = 1; let e = x::A; 0 }",
-      "'x' is a variable, not an enum: '::' names an enum's variants, like 'Result::Ok'",
+      "fn main() -> i32 { let x = 1; let e = x.A; 0 }",
+      "cannot access field 'A' on non-struct type 'i32'",
       "E0200",
     );
     // A plain typo stays the plain unknown-enum message.
-    expectExact("fn main() -> i32 { let e = Widget::A; 0 }", "unknown enum 'Widget'", "E0200");
+    expectExact("fn main() -> i32 { let e = Widget.A; 0 }", "unknown enum 'Widget'", "E0200");
   });
 });
 
@@ -379,12 +382,12 @@ describe("corpus: did-you-mean", () => {
 
   it("an enum variant, its pattern, the type, the enum and the struct names each suggest", () => {
     expectExact(
-      "enum Color { Red, Green }\nfn main() -> i32 { let c = Color::Reed; 0 }",
+      "enum Color { Red, Green }\nfn main() -> i32 { let c = Color.Reed; 0 }",
       "enum 'Color' has no variant 'Reed' — did you mean 'Red'?",
       "E0200",
     );
     expectMessage("enum Color { Red, Green }\nfn f(c: Color) -> i32 { match c { Red => 1, Ree => 2 } }\nfn main() -> i32 { 0 }", [
-      "unknown variant 'Ree' in pattern; use 'Enum::Variant', 'Variant(binding)', or '_' — did you mean 'Red'?",
+      "unknown variant 'Ree' in pattern; use 'Enum.Variant', 'Variant(binding)', or '_' — did you mean 'Red'?",
     ]);
     expectExact(
       'fn main() -> i32 { let x: String = "s"; 0 }',
@@ -392,7 +395,7 @@ describe("corpus: did-you-mean", () => {
       "E0200",
     );
     expectExact(
-      "enum Color { Red }\nfn main() -> i32 { let c = Colorr::Red; 0 }",
+      "enum Color { Red }\nfn main() -> i32 { let c = Colorr.Red; 0 }",
       "unknown enum 'Colorr' — did you mean 'Color'?",
       "E0200",
     );
@@ -411,7 +414,7 @@ describe("corpus: did-you-mean", () => {
       "struct 'Point' has no field 'zed'",
       "E0200",
     );
-    expectExact("fn main() -> i32 { Widget::A }", "unknown enum 'Widget'", "E0200");
+    expectExact("fn main() -> i32 { Widget.A }", "unknown enum 'Widget'", "E0200");
   });
 
   it("a one- or two-letter typo suggests only a one-edit neighbor", () => {
@@ -440,9 +443,9 @@ describe("corpus: multi-file imports", () => {
 
   it("a use through a failed import stays quiet behind the import's own error", () => {
     // The E0211 named the import; every qualified use through its module
-    // name is derivative of that one failure, so 'vec::sum' reports once —
+    // name is derivative of that one failure, so 'vec.sum' reports once —
     // not again as `unknown enum 'vec'` at the call site.
-    const project = compileProject('import "vec.rho";\nfn main() -> i32 { vec::sum([1, 2]) }', {
+    const project = compileProject('import "vec.rho";\nfn main() -> i32 { vec.sum([1, 2]) }', {
       resolve: () => null,
     });
     assert.equal(project.result.ok, false);
@@ -484,10 +487,10 @@ describe("corpus: multi-file imports", () => {
   });
 
   it("an unknown item of a resolved module names the qualified path", () => {
-    const project = compileProject('import "vec.rho";\nfn main() -> i32 { vec::nope() }', {
+    const project = compileProject('import "vec.rho";\nfn main() -> i32 { vec.nope() }', {
       resolve: (p) => (p === "vec.rho" ? "pub fn sum(xs: Array[i32]) -> i32 { 0 }" : null),
     });
-    findDiag(project.result.diagnostics, ["undefined function 'vec::nope'"]);
+    findDiag(project.result.diagnostics, ["undefined function 'vec.nope'"]);
   });
 
   it("an extern called with the wrong arity reads like any function call", () => {
@@ -506,7 +509,7 @@ describe("corpus: the forgotten import", () => {
 
   it("a qualified call into an unimported std unit names the import as the fix", () => {
     const result = check(
-      'fn main() -> i32 {\n  let parts = text::split("a,b", ",");\n  parts.len()\n}',
+      'fn main() -> i32 {\n  let parts = text.split("a,b", ",");\n  parts.len()\n}',
       { dependencyUnits: units },
     );
     assert.equal(result.ok, false);
@@ -517,14 +520,14 @@ describe("corpus: the forgotten import", () => {
       "unknown name 'text' — std/text exists but is not imported; add 'import \"std/text\";'",
     );
     // The span underlines the segment the message names (`text`), not the
-    // whole `text::split` — the callee is not what the diagnostic blames.
-    const source = 'fn main() -> i32 {\n  let parts = text::split("a,b", ",");\n  parts.len()\n}';
-    const headAt = source.indexOf("text::");
+    // whole `text.split` — the callee is not what the diagnostic blames.
+    const source = 'fn main() -> i32 {\n  let parts = text.split("a,b", ",");\n  parts.len()\n}';
+    const headAt = source.indexOf("text.");
     assert.deepEqual([hit.start, hit.end], [headAt, headAt + "text".length]);
   });
 
   it("the same hint answers a type position and a pattern's enum path", () => {
-    const result = check("fn main() -> i32 { let e = text::Utf8Err::Bad; 0 }", {
+    const result = check("fn main() -> i32 { let e = text.Utf8Err.Bad; 0 }", {
       dependencyUnits: units,
     });
     assert.equal(result.ok, false);
@@ -534,18 +537,18 @@ describe("corpus: the forgotten import", () => {
   });
 
   it("a genuinely unknown segment keeps the plain wording — a typo earns no false hint", () => {
-    const source = 'fn main() -> i32 {\n  let parts = txet::split("a,b", ",");\n  parts.len()\n}';
+    const source = 'fn main() -> i32 {\n  let parts = txet.split("a,b", ",");\n  parts.len()\n}';
     const result = check(source, { dependencyUnits: units });
     assert.equal(result.ok, false);
     const hit = findDiag(result.diagnostics, ["unknown enum 'txet'"]);
     assert.ok(!hit.message.includes("not imported"), hit.message);
     // The typo'd message names the head too, so its span underlines the head.
-    const headAt = source.indexOf("txet::");
+    const headAt = source.indexOf("txet.");
     assert.deepEqual([hit.start, hit.end], [headAt, headAt + "txet".length]);
   });
 
   it("a unit two dependencies both offer hints at neither — no one-answer import", () => {
-    const result = check('fn main() -> i32 { let x = util::shake(); x }', {
+    const result = check('fn main() -> i32 { let x = util.shake(); x }', {
       dependencyUnits: new Map([
         ["std", ["text", "util"]],
         ["gear", ["util"]],
@@ -597,12 +600,12 @@ describe("corpus: one diagnostic per root cause", () => {
 
   it("a bare payload variant keeps the call-it voice instead of claiming the enum unknown", () => {
     expectExact(
-      "fn main() -> i32 {\n  let mk = Option::Some;\n  0\n}",
-      "variant 'Option::Some' has a payload; call it like a function",
+      "fn main() -> i32 {\n  let mk = Option.Some;\n  0\n}",
+      "variant 'Option.Some' has a payload; call it like a function",
       "E0205",
     );
     expectExact(
-      "fn main() -> i32 {\n  let mk = Option::Nope;\n  0\n}",
+      "fn main() -> i32 {\n  let mk = Option.Nope;\n  0\n}",
       "enum 'Option' has no variant 'Nope'",
       "E0200",
     );
@@ -874,8 +877,8 @@ describe("corpus: cascade attribution", () => {
   it("an error-scrutinee match names the cause on the pattern binding it lost", () => {
     const source =
       "enum E { Loaded(i32), Empty }\n" +
-      "fn load() -> Bogus {\n  return E::Empty;\n}\n" +
-      "fn main() -> i32 {\n  match load() {\n    E::Loaded(evs) => evs,\n    E::Empty => 0,\n  }\n}\n";
+      "fn load() -> Bogus {\n  return E.Empty;\n}\n" +
+      "fn main() -> i32 {\n  match load() {\n    E.Loaded(evs) => evs,\n    E.Empty => 0,\n  }\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
     const root = findDiag(result.diagnostics, ["unknown type 'Bogus'"]);
@@ -893,7 +896,7 @@ describe("corpus: cascade attribution", () => {
     const source =
       "enum E { Loaded(i32) }\n" +
       "fn load() -> Bogus {\n  0\n}\n" +
-      "fn main() -> i32 {\n  if let E::Loaded(evs) = load() {\n    return evs;\n  }\n  0\n}\n";
+      "fn main() -> i32 {\n  if let E.Loaded(evs) = load() {\n    return evs;\n  }\n  0\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
     const follow = findDiag(result.diagnostics, [
@@ -909,7 +912,7 @@ describe("corpus: cascade attribution", () => {
     // pattern's own error, one line above.
     const source =
       "enum E { A(i32) }\n" +
-      "fn main() -> i32 {\n  let e = E::A(1);\n  match e {\n    E::B(evs) => evs,\n    E::A(_) => 0,\n  }\n}\n";
+      "fn main() -> i32 {\n  let e = E.A(1);\n  match e {\n    E.B(evs) => evs,\n    E.A(_) => 0,\n  }\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
     const follow = findDiag(result.diagnostics, [
@@ -930,7 +933,7 @@ describe("corpus: cascade attribution", () => {
     // mistake in its own right. No note, no downstream mark.
     const source =
       "enum E { A(i32) }\n" +
-      "fn main() -> i32 {\n  let e = E::A(1);\n  match e {\n    E::B(evs) => bogus,\n    E::A(_) => 0,\n  }\n}\n";
+      "fn main() -> i32 {\n  let e = E.A(1);\n  match e {\n    E.B(evs) => bogus,\n    E.A(_) => 0,\n  }\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
     const typo = findDiag(result.diagnostics, ["undefined variable 'bogus'"]);
@@ -941,7 +944,7 @@ describe("corpus: cascade attribution", () => {
   it("a healthy match marks nothing downstream", () => {
     const source =
       "enum E { Loaded(i32), Empty }\n" +
-      "fn main() -> i32 {\n  let e = E::Loaded(1);\n  match e {\n    E::Loaded(evs) => evs,\n    E::Empty => 0,\n  }\n}\n";
+      "fn main() -> i32 {\n  let e = E.Loaded(1);\n  match e {\n    E.Loaded(evs) => evs,\n    E.Empty => 0,\n  }\n}\n";
     const result = compile(source);
     assert.equal(result.ok, true);
     assert.equal(result.diagnostics.length, 0);
@@ -962,7 +965,7 @@ describe("corpus: cascade attribution — the write side and the destructuring l
   it("an assignment target in a broken arm names the cause", () => {
     const source =
       "enum E { A(i32) }\n" +
-      "fn main() -> i32 {\n  let e = E::A(1);\n  match e {\n    E::B(evs) => { evs = 1; 0 },\n    E::A(_) => 0,\n  }\n}\n";
+      "fn main() -> i32 {\n  let e = E.A(1);\n  match e {\n    E.B(evs) => { evs = 1; 0 },\n    E.A(_) => 0,\n  }\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
     const root = findDiag(result.diagnostics, ["enum 'E' has no variant 'B'"]);
@@ -982,7 +985,7 @@ describe("corpus: cascade attribution — the write side and the destructuring l
     const source =
       "enum E { A(i32) }\n" +
       "struct P { n: i32 }\n" +
-      "fn main() -> i32 {\n  let e = E::A(1);\n  match e {\n    E::B(ev) => { ev.n = 1; 0 },\n    E::A(_) => 0,\n  }\n}\n";
+      "fn main() -> i32 {\n  let e = E.A(1);\n  match e {\n    E.B(ev) => { ev.n = 1; 0 },\n    E.A(_) => 0,\n  }\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
     const follow = findDiag(result.diagnostics, [
@@ -998,7 +1001,7 @@ describe("corpus: cascade attribution — the write side and the destructuring l
     // mistake in its own right, exactly like the read-side control.
     const source =
       "enum E { A(i32) }\n" +
-      "fn main() -> i32 {\n  let e = E::A(1);\n  match e {\n    E::B(evs) => { bogus = 1; 0 },\n    E::A(_) => 0,\n  }\n}\n";
+      "fn main() -> i32 {\n  let e = E.A(1);\n  match e {\n    E.B(evs) => { bogus = 1; 0 },\n    E.A(_) => 0,\n  }\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
     const typo = findDiag(result.diagnostics, ["undefined variable 'bogus'"]);
@@ -1009,7 +1012,7 @@ describe("corpus: cascade attribution — the write side and the destructuring l
   it("a destructuring let whose initializer failed names the cause on the uses it lost", () => {
     const source =
       "enum E { Loaded(i32), Empty }\n" +
-      "fn load() -> Bogus {\n  return E::Empty;\n}\n" +
+      "fn load() -> Bogus {\n  return E.Empty;\n}\n" +
       "fn main() -> i32 {\n  let (a, b) = load();\n  a + b\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
@@ -1066,7 +1069,7 @@ describe("corpus: cascade attribution — the write side and the destructuring l
     // written pattern would have bound.
     const source =
       "enum E { Loaded(i32), Empty }\n" +
-      "fn load() -> Bogus {\n  return E::Empty;\n}\n" +
+      "fn load() -> Bogus {\n  return E.Empty;\n}\n" +
       "fn main() -> i32 {\n  let (a, b) = load();\n  bogus + a\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
@@ -1086,7 +1089,7 @@ describe("corpus: cascade attribution — the write side and the destructuring l
     // use is a root in its own right and stays unattributed.
     const source =
       "enum E { Loaded(i32), Empty }\n" +
-      "fn load() -> Bogus {\n  return E::Empty;\n}\n" +
+      "fn load() -> Bogus {\n  return E.Empty;\n}\n" +
       "fn main() -> i32 {\n  {\n    let (a, b) = load();\n  }\n  a\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
@@ -1108,11 +1111,11 @@ describe("corpus: cascade attribution — the write side and the destructuring l
 });
 
 describe("corpus: a wrong tail on a real module", () => {
-  // The `::` receiver the build knows about is not the blame. A module head
+  // The qualified receiver the build knows about is not the blame. A module head
   // that answered for its prefix is real — the merged table only holds a
   // module's items once some file imported it — so the diagnostic names what
   // the module lacks (`module 'vec' has no type 'Point'`), what the tail is
-  // (`'vec::helper' is a function, not a type`), or what the head is
+  // (`'vec.helper' is a function, not a type`), or what the head is
   // (`'vec' is a module, not an enum`), never an unknown enum/type/struct
   // carrying the module's name. A head nothing answers for keeps the plain
   // wording: a typo earns no module story. The fixture is the two-scope
@@ -1154,60 +1157,60 @@ describe("corpus: a wrong tail on a real module", () => {
   }
 
   it("a type the module does not carry names the module and the missing tail", () => {
-    expectProjectExact("fn main() -> i32 { let x: vec::Point = 1; 0 }", "module 'vec' has no type 'Point'", "E0200");
+    expectProjectExact("fn main() -> i32 { let x: vec.Point = 1; 0 }", "module 'vec' has no type 'Point'", "E0200");
     // The did-you-mean runs on the module's own types and spells the full
     // path — the prefix was spelled right, the tail carries the typo.
     expectProjectExact(
-      "fn main() -> i32 { let x: vec::Iten = 1; 0 }",
-      "module 'vec' has no type 'Iten' — did you mean 'vec::Item'?",
+      "fn main() -> i32 { let x: vec.Iten = 1; 0 }",
+      "module 'vec' has no type 'Iten' — did you mean 'vec.Item'?",
       "E0200",
     );
   });
 
   it("a tail that exists but is not a type says what it is", () => {
     expectProjectExact(
-      "fn main() -> i32 { let x: vec::helper = 1; 0 }",
-      "'vec::helper' is a function, not a type",
+      "fn main() -> i32 { let x: vec.helper = 1; 0 }",
+      "'vec.helper' is a function, not a type",
       "E0200",
     );
     expectProjectExact("fn main() -> i32 { let x: vec = 1; 0 }", "'vec' is a module, not a type", "E0200");
   });
 
   it("a variant path through a missing enum blames the tail, not the module", () => {
-    expectProjectExact("fn main() -> i32 { let e = vec::Wrong::Red; 0 }", "module 'vec' has no enum 'Wrong'", "E0200");
+    expectProjectExact("fn main() -> i32 { let e = vec.Wrong.Red; 0 }", "module 'vec' has no enum 'Wrong'", "E0200");
     expectProjectExact(
-      "fn main() -> i32 { let e = vec::Colorr::Red; 0 }",
-      "module 'vec' has no enum 'Colorr' — did you mean 'vec::Color'?",
+      "fn main() -> i32 { let e = vec.Colorr.Red; 0 }",
+      "module 'vec' has no enum 'Colorr' — did you mean 'vec.Color'?",
       "E0200",
     );
   });
 
   it("a pattern that skipped the type level names the enum carrying the variant", () => {
     const hit = expectProjectExact(
-      "fn main() -> i32 {\n  let c = vec::Color::Red;\n  let n = match c {\n    vec::Red => 1,\n  };\n  0\n}",
-      "'vec' is a module, not an enum: the variant lives at 'vec::Color::Red'",
+      "fn main() -> i32 {\n  let c = vec.Color.Red;\n  let n = match c {\n    vec.Red => 1,\n  };\n  0\n}",
+      "'vec' is a module, not an enum: the variant lives at 'vec.Color.Red'",
       "E0204",
     );
     // The false-hint bar: the module IS imported here, so the message must
     // never claim the import is missing — the old wording did.
     assert.ok(!hit.message.includes("not imported"), hit.message);
     // The message names the head, so the span underlines `vec` alone.
-    const source = 'import "geom/vec.rho";\nfn main() -> i32 {\n  let c = vec::Color::Red;\n  let n = match c {\n    vec::Red => 1,\n  };\n  0\n}';
-    const headAt = source.indexOf("vec::Red");
+    const source = 'import "geom/vec.rho";\nfn main() -> i32 {\n  let c = vec.Color.Red;\n  let n = match c {\n    vec.Red => 1,\n  };\n  0\n}';
+    const headAt = source.indexOf("vec.Red");
     assert.deepEqual([hit.start, hit.end], [headAt, headAt + "vec".length]);
   });
 
   it("with no enum carrying the variant, the shape is the cure", () => {
     expectProjectExact(
-      "fn main() -> i32 {\n  let c = vec::Color::Red;\n  let n = match c {\n    vec::Purple => 1,\n  };\n  0\n}",
-      "'vec' is a module, not an enum: the path names the enum too — 'vec::Enum::Variant'",
+      "fn main() -> i32 {\n  let c = vec.Color.Red;\n  let n = match c {\n    vec.Purple => 1,\n  };\n  0\n}",
+      "'vec' is a module, not an enum: the path names the enum too — 'vec.Enum.Variant'",
       "E0204",
     );
   });
 
   it("a pattern naming a missing enum under the module names the module's lack", () => {
     expectProjectExact(
-      "fn main() -> i32 {\n  let c = vec::Color::Red;\n  let n = match c {\n    vec::Wrong::Red => 1,\n    _ => 0,\n  };\n  0\n}",
+      "fn main() -> i32 {\n  let c = vec.Color.Red;\n  let n = match c {\n    vec.Wrong.Red => 1,\n    _ => 0,\n  };\n  0\n}",
       "module 'vec' has no enum 'Wrong'",
       "E0204",
     );
@@ -1215,13 +1218,13 @@ describe("corpus: a wrong tail on a real module", () => {
 
   it("a struct literal through a module names the module and the missing struct", () => {
     expectProjectExact(
-      'fn main() -> i32 { let p = vec::Wrong { name: "n", qty: 1 }; 0 }',
+      'fn main() -> i32 { let p = vec.Wrong { name: "n", qty: 1 }; 0 }',
       "module 'vec' has no struct 'Wrong'",
       "E0200",
     );
     expectProjectExact(
-      'fn main() -> i32 { let p = vec::Itemm { name: "n", qty: 1 }; 0 }',
-      "module 'vec' has no struct 'Itemm' — did you mean 'vec::Item'?",
+      'fn main() -> i32 { let p = vec.Itemm { name: "n", qty: 1 }; 0 }',
+      "module 'vec' has no struct 'Itemm' — did you mean 'vec.Item'?",
       "E0200",
     );
     expectProjectExact('fn main() -> i32 { let p = vec { name: "n" }; 0 }', "'vec' is a module, not a struct", "E0200");
@@ -1231,27 +1234,27 @@ describe("corpus: a wrong tail on a real module", () => {
     // The make/main bar, through the module pool: 'make' is three edits from
     // the module's 'Main' and four from 'Item' — no one-edit neighbor, so the
     // message stays plain.
-    expectProjectExact("fn main() -> i32 { let p = vec::make { id: 1 }; 0 }", "module 'vec' has no struct 'make'", "E0200");
-    const hit = expectProjectExact("fn main() -> i32 { let p = vec::make { id: 1 }; 0 }", "module 'vec' has no struct 'make'", "E0200");
+    expectProjectExact("fn main() -> i32 { let p = vec.make { id: 1 }; 0 }", "module 'vec' has no struct 'make'", "E0200");
+    const hit = expectProjectExact("fn main() -> i32 { let p = vec.make { id: 1 }; 0 }", "module 'vec' has no struct 'make'", "E0200");
     assert.ok(!hit.message.includes("did you mean"), hit.message);
   });
 
   it("a head nothing answers for keeps the plain wording, in a project too", () => {
-    expectProjectExact("fn main() -> i32 { let x: nosuch::Point = 1; 0 }", "unknown type 'nosuch::Point'", "E0200");
-    expectProjectExact("fn main() -> i32 { let p = nosuch::Wrong { x: 1 }; 0 }", "unknown struct 'nosuch::Wrong'", "E0200");
+    expectProjectExact("fn main() -> i32 { let x: nosuch.Point = 1; 0 }", "unknown type 'nosuch.Point'", "E0200");
+    expectProjectExact("fn main() -> i32 { let p = nosuch.Wrong { x: 1 }; 0 }", "unknown struct 'nosuch.Wrong'", "E0200");
   });
 
   it("a head that is a declared value of another kind says what the name is", () => {
     // Single-file shapes: the qualifier is a struct, a trait or an enum —
     // each says so instead of carrying an unknown-kind name.
     expectExact(
-      "struct Point { x: i32 }\nfn main() -> i32 { let e = Point::A; 0 }",
-      "'Point' is a struct, not an enum: '::' names an enum's variants, like 'Result::Ok'",
+      "struct Point { x: i32 }\nfn main() -> i32 { let e = Point.A; 0 }",
+      "'Point' is a struct, not an enum: '.' names an enum's variants, like 'Result.Ok'",
       "E0200",
     );
     expectExact(
-      "trait Draw { fn draw(self); }\nfn main() -> i32 { let e = Draw::X; 0 }",
-      "'Draw' is a trait, not an enum: '::' names an enum's variants, like 'Result::Ok'",
+      "trait Draw { fn draw(self); }\nfn main() -> i32 { let e = Draw.X; 0 }",
+      "'Draw' is a trait, not an enum: '.' names an enum's variants, like 'Result.Ok'",
       "E0200",
     );
     expectExact(

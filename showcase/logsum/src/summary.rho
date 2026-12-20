@@ -14,7 +14,7 @@
 //
 // THE NUMBERS. Counts and milliseconds are integers exactly as the
 // analyzer carried them; the error rate and the duration mean round to
-// one decimal through fmt::f64's toFixed-exact law and reparse, so the
+// one decimal through fmt.f64's toFixed-exact law and reparse, so the
 // JSON carries a number whose decimal is the report's decimal — the two
 // renderers cannot disagree. An empty run serializes `events: 0`, nulls
 // for the window, and `"ok": true`.
@@ -30,27 +30,27 @@ import "analyze.rho";
 import "model.rho";
 
 // The whole summary as one JSON value.
-pub fn toJson(st: analyze::Stats) -> json::Json {
-  let mut members: Array[json::Member] = Array.new();
-  members.push(json::member("tool", jStr("logsum")));
-  members.push(json::member("events", json::Json::Int(st.total as i64)));
+pub fn toJson(st: analyze.Stats) -> json.Json {
+  let mut members: Array[json.Member] = Array.new();
+  members.push(json.member("tool", jStr("logsum")));
+  members.push(json.member("events", json.Json.Int(st.total as i64)));
   if st.total > 0 {
-    members.push(json::member("from", jStr(time::formatRfc3339(st.fromSecs, st.fromMillis))));
-    members.push(json::member("to", jStr(time::formatRfc3339(st.toSecs, st.toMillis))));
-    members.push(json::member("span_s", json::Json::Int(st.spanSecs)));
+    members.push(json.member("from", jStr(time.formatRfc3339(st.fromSecs, st.fromMillis))));
+    members.push(json.member("to", jStr(time.formatRfc3339(st.toSecs, st.toMillis))));
+    members.push(json.member("span_s", json.Json.Int(st.spanSecs)));
   } else {
-    members.push(json::member("from", json::Json::Null));
-    members.push(json::member("to", json::Json::Null));
-    members.push(json::member("span_s", json::Json::Null));
+    members.push(json.member("from", json.Json.Null));
+    members.push(json.member("to", json.Json.Null));
+    members.push(json.member("span_s", json.Json.Null));
   }
-  members.push(json::member("levels", levelsObj(st)));
-  members.push(json::member("services", servicesArr(st)));
-  members.push(json::member("durations", durationsObj(st)));
-  members.push(json::member("minutes", minutesArr(st)));
-  members.push(json::member("patterns", patternsArr(st)));
-  members.push(json::member("codes", codesArr(st)));
-  members.push(json::member("health", healthObj(st)));
-  json::Json::Obj(members)
+  members.push(json.member("levels", levelsObj(st)));
+  members.push(json.member("services", servicesArr(st)));
+  members.push(json.member("durations", durationsObj(st)));
+  members.push(json.member("minutes", minutesArr(st)));
+  members.push(json.member("patterns", patternsArr(st)));
+  members.push(json.member("codes", codesArr(st)));
+  members.push(json.member("health", healthObj(st)));
+  json.Json.Obj(members)
 }
 
 // The report and this summary share the `%%json%%` sentinel's meaning:
@@ -62,118 +62,116 @@ pub fn sentinel() -> string {
 
 // ------------------------------------------------------------ helpers --
 
-fn jStr(s: string) -> json::Json {
-  json::Json::Str(s.intoBytes())
+fn jStr(s: string) -> json.Json {
+  json.Json.Str(s.intoBytes())
 }
 
-fn levelsObj(st: analyze::Stats) -> json::Json {
-  let mut members: Array[json::Member] = Array.new();
+fn levelsObj(st: analyze.Stats) -> json.Json {
+  let mut members: Array[json.Member] = Array.new();
   let mut l = 0;
   while l < st.perLevel.len() {
-    members.push(
-      json::member(model::levelName(ladderAt(l)), json::Json::Int(st.perLevel[l] as i64)),
-    );
+    members.push(json.member(model.levelName(ladderAt(l)), json.Json.Int(st.perLevel[l] as i64)));
     l += 1;
   }
-  json::Json::Obj(members)
+  json.Json.Obj(members)
 }
 
-fn ladderAt(l: i32) -> model::Level {
+fn ladderAt(l: i32) -> model.Level {
   match l {
-    0 => model::Level::Trace,
-    1 => model::Level::Debug,
-    2 => model::Level::Info,
-    3 => model::Level::Warn,
-    4 => model::Level::Error,
-    _ => model::Level::Fatal,
+    0 => model.Level.Trace,
+    1 => model.Level.Debug,
+    2 => model.Level.Info,
+    3 => model.Level.Warn,
+    4 => model.Level.Error,
+    _ => model.Level.Fatal,
   }
 }
 
-fn servicesArr(st: analyze::Stats) -> json::Json {
-  let mut rows: Array[json::Json] = Array.new();
+fn servicesArr(st: analyze.Stats) -> json.Json {
+  let mut rows: Array[json.Json] = Array.new();
   for s in st.services {
-    let mut members: Array[json::Member] = Array.new();
-    members.push(json::member("name", jStr(s.name)));
-    members.push(json::member("total", json::Json::Int(s.total as i64)));
-    members.push(json::member("errors", json::Json::Int(s.errors as i64)));
-    rows.push(json::Json::Obj(members));
+    let mut members: Array[json.Member] = Array.new();
+    members.push(json.member("name", jStr(s.name)));
+    members.push(json.member("total", json.Json.Int(s.total as i64)));
+    members.push(json.member("errors", json.Json.Int(s.errors as i64)));
+    rows.push(json.Json.Obj(members));
   }
-  json::Json::Arr(rows)
+  json.Json.Arr(rows)
 }
 
-fn durationsObj(st: analyze::Stats) -> json::Json {
-  let mut members: Array[json::Member] = Array.new();
-  members.push(json::member("n", json::Json::Int(st.durs.n as i64)));
+fn durationsObj(st: analyze.Stats) -> json.Json {
+  let mut members: Array[json.Member] = Array.new();
+  members.push(json.member("n", json.Json.Int(st.durs.n as i64)));
   if st.durs.any {
-    members.push(json::member("min_ms", json::Json::Int(st.durs.min)));
-    members.push(json::member("p50_ms", json::Json::Int(st.durs.p50)));
-    members.push(json::member("p95_ms", json::Json::Int(st.durs.p95)));
-    members.push(json::member("p99_ms", json::Json::Int(st.durs.p99)));
-    members.push(json::member("max_ms", json::Json::Int(st.durs.max)));
-    members.push(json::member("mean_ms", json::Json::Float(one(st.durs.mean))));
+    members.push(json.member("min_ms", json.Json.Int(st.durs.min)));
+    members.push(json.member("p50_ms", json.Json.Int(st.durs.p50)));
+    members.push(json.member("p95_ms", json.Json.Int(st.durs.p95)));
+    members.push(json.member("p99_ms", json.Json.Int(st.durs.p99)));
+    members.push(json.member("max_ms", json.Json.Int(st.durs.max)));
+    members.push(json.member("mean_ms", json.Json.Float(one(st.durs.mean))));
   } else {
-    members.push(json::member("min_ms", json::Json::Null));
-    members.push(json::member("p50_ms", json::Json::Null));
-    members.push(json::member("p95_ms", json::Json::Null));
-    members.push(json::member("p99_ms", json::Json::Null));
-    members.push(json::member("max_ms", json::Json::Null));
-    members.push(json::member("mean_ms", json::Json::Null));
+    members.push(json.member("min_ms", json.Json.Null));
+    members.push(json.member("p50_ms", json.Json.Null));
+    members.push(json.member("p95_ms", json.Json.Null));
+    members.push(json.member("p99_ms", json.Json.Null));
+    members.push(json.member("max_ms", json.Json.Null));
+    members.push(json.member("mean_ms", json.Json.Null));
   }
-  json::Json::Obj(members)
+  json.Json.Obj(members)
 }
 
-fn minutesArr(st: analyze::Stats) -> json::Json {
-  let mut rows: Array[json::Json] = Array.new();
+fn minutesArr(st: analyze.Stats) -> json.Json {
+  let mut rows: Array[json.Json] = Array.new();
   for m in st.minutes {
-    let mut members: Array[json::Member] = Array.new();
-    members.push(json::member("minute", jStr(time::formatRfc3339(m.bucket, 0))));
-    members.push(json::member("count", json::Json::Int(m.count as i64)));
-    rows.push(json::Json::Obj(members));
+    let mut members: Array[json.Member] = Array.new();
+    members.push(json.member("minute", jStr(time.formatRfc3339(m.bucket, 0))));
+    members.push(json.member("count", json.Json.Int(m.count as i64)));
+    rows.push(json.Json.Obj(members));
   }
-  json::Json::Arr(rows)
+  json.Json.Arr(rows)
 }
 
-fn patternsArr(st: analyze::Stats) -> json::Json {
-  let mut rows: Array[json::Json] = Array.new();
+fn patternsArr(st: analyze.Stats) -> json.Json {
+  let mut rows: Array[json.Json] = Array.new();
   for p in st.patterns {
-    let mut members: Array[json::Member] = Array.new();
-    members.push(json::member("id", jStr(p.fp)));
-    members.push(json::member("count", json::Json::Int(p.count as i64)));
-    members.push(json::member("pattern", jStr(p.norm)));
-    members.push(json::member("sample", jStr(p.sample)));
-    rows.push(json::Json::Obj(members));
+    let mut members: Array[json.Member] = Array.new();
+    members.push(json.member("id", jStr(p.fp)));
+    members.push(json.member("count", json.Json.Int(p.count as i64)));
+    members.push(json.member("pattern", jStr(p.norm)));
+    members.push(json.member("sample", jStr(p.sample)));
+    rows.push(json.Json.Obj(members));
   }
-  json::Json::Arr(rows)
+  json.Json.Arr(rows)
 }
 
-fn codesArr(st: analyze::Stats) -> json::Json {
-  let mut rows: Array[json::Json] = Array.new();
+fn codesArr(st: analyze.Stats) -> json.Json {
+  let mut rows: Array[json.Json] = Array.new();
   for c in st.codes {
-    let mut members: Array[json::Member] = Array.new();
-    members.push(json::member("code", jStr(c.code)));
-    members.push(json::member("count", json::Json::Int(c.count as i64)));
-    rows.push(json::Json::Obj(members));
+    let mut members: Array[json.Member] = Array.new();
+    members.push(json.member("code", jStr(c.code)));
+    members.push(json.member("count", json.Json.Int(c.count as i64)));
+    rows.push(json.Json.Obj(members));
   }
-  json::Json::Arr(rows)
+  json.Json.Arr(rows)
 }
 
-fn healthObj(st: analyze::Stats) -> json::Json {
-  let mut members: Array[json::Member] = Array.new();
-  members.push(json::member("error_rate", json::Json::Float(one(st.errRate))));
-  members.push(json::member("budget_pct", json::Json::Float(one(analyze::budgetPct()))));
-  members.push(json::member("fatals", json::Json::Int(st.fatalCount as i64)));
-  members.push(json::member("ok", json::Json::Bool(st.healthy)));
-  json::Json::Obj(members)
+fn healthObj(st: analyze.Stats) -> json.Json {
+  let mut members: Array[json.Member] = Array.new();
+  members.push(json.member("error_rate", json.Json.Float(one(st.errRate))));
+  members.push(json.member("budget_pct", json.Json.Float(one(analyze.budgetPct()))));
+  members.push(json.member("fatals", json.Json.Int(st.fatalCount as i64)));
+  members.push(json.member("ok", json.Json.Bool(st.healthy)));
+  json.Json.Obj(members)
 }
 
 // One fixed decimal, then reparse: the decimal the report prints is the
-// decimal the JSON carries. The reparse cannot fail on fmt::f64's own
+// decimal the JSON carries. The reparse cannot fail on fmt.f64's own
 // digits, so the failure answer (0.0) is unreachable and documented
 // here rather than dressed as a Result.
 fn one(x: f64) -> f64 {
-  let s = fmt::f64(x, fmt::Spec { prec: 1, ..fmt::spec() });
-  match parse::parseF64(s) {
-    Result::Ok(v) => v,
-    Result::Err(_) => 0.0,
+  let s = fmt.f64(x, fmt.Spec { prec: 1, ..fmt.spec() });
+  match parse.parseF64(s) {
+    Result.Ok(v) => v,
+    Result.Err(_) => 0.0,
   }
 }

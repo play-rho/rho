@@ -3,8 +3,8 @@
 fn main() -> i32 {
   // One colon after the expression starts a format spec: `<` (left-align),
   // `+` (explicit plus), `0` (zero fill), width, `.prec`, then the radix
-  // letter x/X/o/b/d — read left to right, each knob std/fmt::Spec's own
-  // law. A `::` path call inside the braces is never a spec.
+  // letter x/X/o/b/d — read left to right, each knob std/fmt.Spec's own
+  // law. A path call inside the braces is never a spec.
   let pi = 3.14159;
   let mask = 255;
   let code = 42;

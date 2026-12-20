@@ -315,7 +315,7 @@ describe("typedImports: the raw law stays beside it", () => {
 describe("typedImports: qualified externs and the standalone wrapper", () => {
   it("an extern declared in an imported file binds by its plain name", async () => {
     const ran = await run(
-      'import "lib.rho";\nfn main() -> i32 { lib::shout("ab").len() as i32 }',
+      'import "lib.rho";\nfn main() -> i32 { lib.shout("ab").len() as i32 }',
       {
         path: "main.rho",
         resolve: (p: string) => (p === "lib.rho" ? 'extern "env" fn shout(s: string) -> string;' : null),
@@ -327,7 +327,7 @@ describe("typedImports: qualified externs and the standalone wrapper", () => {
       },
     );
     assert.equal(ran.ok, true, ran.error);
-    assert.equal(ran.value, 4, "the qualified env.lib::shout import marshaled through env.shout");
+    assert.equal(ran.value, 4, "the qualified env.lib.shout import marshaled through env.shout");
   });
 
   it("typedExternImports standalone: attach-less table for an extern-free module is empty", () => {

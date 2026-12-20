@@ -78,15 +78,15 @@ enum TreeEx08 {
 
 fn sumEx08(t: TreeEx08) -> i32 {
   match t {
-    TreeEx08::Tip => 0,
-    TreeEx08::Fork(left, value, right) => sumEx08(left) + value + sumEx08(right),
+    TreeEx08.Tip => 0,
+    TreeEx08.Fork(left, value, right) => sumEx08(left) + value + sumEx08(right),
   }
 }
 
 fn forAndPatternsEx08() -> i32 {
-  let left: TreeEx08 = TreeEx08::Fork(TreeEx08::Tip, 2, TreeEx08::Tip);
-  let right: TreeEx08 = TreeEx08::Fork(TreeEx08::Tip, 4, TreeEx08::Tip);
-  let tree: TreeEx08 = TreeEx08::Fork(left, 3, right);
+  let left: TreeEx08 = TreeEx08.Fork(TreeEx08.Tip, 2, TreeEx08.Tip);
+  let right: TreeEx08 = TreeEx08.Fork(TreeEx08.Tip, 4, TreeEx08.Tip);
+  let tree: TreeEx08 = TreeEx08.Fork(left, 3, right);
   let mut total = sumEx08(tree);
   for n in 1..5 {
     total += n;
@@ -275,54 +275,54 @@ fn counterEx77() -> i64 {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqI32(s, "01-fibonacci: fib(10)", 55, fibEx01(10));
+  let s = test.eqI32(s, "01-fibonacci: fib(10)", 55, fibEx01(10));
 
-  let s = test::eqI32(s, "06-loops: main() (evens to 10, n stops at 12)", 3012, loopsEx06());
+  let s = test.eqI32(s, "06-loops: main() (evens to 10, n stops at 12)", 3012, loopsEx06());
 
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "07-numbers: main() (geometry + grading + people + len)",
     1015,
     numbersEx07(),
   );
 
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "08-for-and-patterns: main() (tree 9 + range 10 + lens 6 + match 5 + rho 329)",
     359,
     forAndPatternsEx08(),
   );
 
-  let s = test::eqI64(
+  let s = test.eqI64(
     s,
     "19-tail-recursion: sumUpTo(1_000_000)",
     500000500000i64,
     sumUpToEx19(1_000_000i64, 0i64),
   );
 
-  let s = test::eqI32(s, "28-loop-labels: first cross match 15, evens 22", 37, loopLabelsEx28());
+  let s = test.eqI32(s, "28-loop-labels: first cross match 15, evens 22", 37, loopLabelsEx28());
 
-  let s = test::eqI32(s, "29-for-with-index: main() (chars 12 + pairs 4)", 16, forWithIndexEx29());
+  let s = test.eqI32(s, "29-for-with-index: main() (chars 12 + pairs 4)", 16, forWithIndexEx29());
 
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "31-deferred-init: greeting lens 9, answer +2, +branch",
     11,
     deferredInitEx31(),
   );
 
-  let s = test::eqStr(s, "76-loop-consts: printed lines", "digital root of 987654321 = 9\nclassify(0) = zero\nclassify(7) = prime-ish\nclassify(200) = round", loopConstsLinesEx76());
-  let s = test::eqI32(
+  let s = test.eqStr(s, "76-loop-consts: printed lines", "digital root of 987654321 = 9\nclassify(0) = zero\nclassify(7) = prime-ish\nclassify(200) = round", loopConstsLinesEx76());
+  let s = test.eqI32(
     s,
     "76-loop-consts: main() (root 9 -> 91)",
     91,
     (digitalRootEx76(BIG_EX76) * 10 + 1) as i32,
   );
 
-  let s = test::eqI64(s, "77-counter: alias 42 + observed 52 + samples 7", 101i64, counterEx77());
+  let s = test.eqI64(s, "77-counter: alias 42 + observed 52 + samples 7", 101i64, counterEx77());
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

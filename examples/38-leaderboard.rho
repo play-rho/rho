@@ -38,9 +38,9 @@ fn main() -> i32 {
     Row { id: 3, name: "Petr", pts: 0 },
     Row { id: 9, name: "Lena", pts: 0 },
   ];
-  let mut totals = omap::omapNew[i32, i32](0, fn(a, b) => a < b);
+  let mut totals = omap.omapNew[i32, i32](0, fn(a, b) => a < b);
   for r in roster {
-    totals = omap::omapInsert(totals, r.id, 0);
+    totals = omap.omapInsert(totals, r.id, 0);
   }
 
   // Three rounds of results, in the order they were reported.
@@ -65,14 +65,14 @@ fn main() -> i32 {
     (2, 6),
   ];
   for rp in results {
-    if let Some(cur) = omap::omapGet(totals, rp.0) {
-      totals = omap::omapInsert(totals, rp.0, cur + rp.1);
+    if let Some(cur) = omap.omapGet(totals, rp.0) {
+      totals = omap.omapInsert(totals, rp.0, cur + rp.1);
     }
   }
 
   // The map iterates in key order, whatever order the members joined.
   let mut labels: Array[string] = Array.new();
-  for (id, pts) in omap::omapPairs(totals) {
+  for (id, pts) in omap.omapPairs(totals) {
     labels.push("${id} ${nameOf(roster, id)}");
   }
   println("roster  : ${labels.join(", ")}");
@@ -81,7 +81,7 @@ fn main() -> i32 {
   // ordered-map lookup (log-time, the map stays in key order).
   let mut table: Array[Row] = Array.new();
   for r in roster {
-    if let Some(pts) = omap::omapGet(totals, r.id) {
+    if let Some(pts) = omap.omapGet(totals, r.id) {
       table.push(Row { id: r.id, name: r.name, pts: pts });
     }
   }
@@ -89,19 +89,19 @@ fn main() -> i32 {
   // One sort, biggest total first. The comparator ties on equal totals
   // (it answers false both ways), and stability keeps them in roster
   // order — Mara registered before Ansel, so she stays ahead of him.
-  let ranked = sort::sortBy(table, fn(a, b) => a.pts > b.pts);
+  let ranked = sort.sortBy(table, fn(a, b) => a.pts > b.pts);
 
-  // Each column is one immutable binding over `fmt::spec()`'s defaults.
-  let posCol = fmt::Spec { width: 3, left: true, ..fmt::spec() };
-  let ptsCol = fmt::Spec { width: 3, ..fmt::spec() };
-  let nameCol = fmt::Spec { width: 9, left: true, ..fmt::spec() };
+  // Each column is one immutable binding over `fmt.spec()`'s defaults.
+  let posCol = fmt.Spec { width: 3, left: true, ..fmt.spec() };
+  let ptsCol = fmt.Spec { width: 3, ..fmt.spec() };
+  let nameCol = fmt.Spec { width: 9, left: true, ..fmt.spec() };
 
   println("pos name       pts");
   let top = 4;
   let mut i = 0;
   while i < top {
     let r = ranked[i];
-    println("${fmt::i32(i + 1, posCol)} ${fmt::str(r.name, nameCol)} ${fmt::i32(r.pts, ptsCol)}");
+    println("${fmt.i32(i + 1, posCol)} ${fmt.str(r.name, nameCol)} ${fmt.i32(r.pts, ptsCol)}");
     i += 1;
   }
 

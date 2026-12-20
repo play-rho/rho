@@ -16,25 +16,25 @@ import "../../../std/test.rho";
 import "../shared/srcin.rho";
 
 // Run one CSV source, check the exact line it must produce, and print it.
-fn runCase(s: test::Suite, label: string, want: string, src: Bytes) -> test::Suite {
-  let r = csv::parse(src);
+fn runCase(s: test.Suite, label: string, want: string, src: Bytes) -> test.Suite {
+  let r = csv.parse(src);
   let mut out = "";
   match r {
-    Result::Ok(plan) => {
+    Result.Ok(plan) => {
       out = "ok";
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out = "err ${e.line}:${e.col}: ${e.msg}";
     },
   }
   let line = "${label}: ${out}";
-  let s = test::eqStr(s, label, want, line);
+  let s = test.eqStr(s, label, want, line);
   println(line);
   s
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   // A. The document: quoted commas, escaped quotes, an embedded
   // newline, and empty fields. Built as lines so the printer's SrcText
@@ -44,31 +44,31 @@ fn main() -> i32 {
   let linesA: Array[string] = [
     "id,note,extra\n1,\"has, comma\",\n2,\"has \"\"quotes\"\" and\nnewline\",x",
   ];
-  let tA = srcin::buildSrc(linesA);
-  let ra = csv::parse(tA.src);
-  let mut planA = csv::CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
+  let tA = srcin.buildSrc(linesA);
+  let ra = csv.parse(tA.src);
+  let mut planA = csv.CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
   let mut gotA = false;
   match ra {
-    Result::Ok(p) => {
+    Result.Ok(p) => {
       planA = p;
       gotA = true;
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("A err: ${e.line}:${e.col}: ${e.msg}");
     },
   }
   let parseLine = "A parses: ${gotA}";
-  let s = test::eqStr(s, "A parses", "A parses: true", parseLine);
+  let s = test.eqStr(s, "A parses", "A parses: true", parseLine);
   println(parseLine);
   let mut docA = "";
   if gotA {
-    if let Option::Some(doc) = string::from_bytes(csv::writeJson(tA.src, planA)) {
+    if let Option.Some(doc) = string.from_bytes(csv.writeJson(tA.src, planA)) {
       docA = doc;
     }
   }
   // The std writer's bytes are the document, trailing newline included;
   // the check pins them and print adds none.
-  let s = test::eqStr(s, "A document", "{\"header\":[\"id\",\"note\",\"extra\"],\"rows\":[[\"1\",\"has, comma\",\"\"],[\"2\",\"has \\\"quotes\\\" and\\nnewline\",\"x\"]]}\n", docA);
+  let s = test.eqStr(s, "A document", "{\"header\":[\"id\",\"note\",\"extra\"],\"rows\":[[\"1\",\"has, comma\",\"\"],[\"2\",\"has \\\"quotes\\\" and\\nnewline\",\"x\"]]}\n", docA);
   print(docA);
 
   // B. Error shapes, each with its position.
@@ -128,13 +128,13 @@ fn main() -> i32 {
   // document the printer writes for a two-field header re-parses and
   // round-trips byte-exactly.
   let doc = "{\"header\":[\"a\",\"b\"],\"rows\":[[\"1\",\"2\"]]}";
-  let rt = json::parse(doc.intoBytes());
+  let rt = json.parse(doc.intoBytes());
   let mut rtOk = false;
-  if let Result::Ok(v) = rt {
-    rtOk = json::bytesEqual(json::serialize(v), doc.intoBytes());
+  if let Result.Ok(v) = rt {
+    rtOk = json.bytesEqual(json.serialize(v), doc.intoBytes());
   }
   let rtLine = "format reparses and round-trips: ${rtOk}";
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "format reparses and round-trips",
     "format reparses and round-trips: true",
@@ -144,8 +144,8 @@ fn main() -> i32 {
 
   // The failure lines name the broken check and both sides of it; `rho
   // test` shows them under the failing result line.
-  if test::failed(s) {
-    println(test::report(s));
+  if test.failed(s) {
+    println(test.report(s));
   }
-  test::exitCode(s)
+  test.exitCode(s)
 }

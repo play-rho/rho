@@ -87,13 +87,13 @@ fn hexDigit(v: i32) -> string {
 
 // The "ok"/"err LINE:COL: msg" verdict for one parse.
 fn verdict(src: Bytes) -> string {
-  let r = csv::parse(src);
+  let r = csv.parse(src);
   match r {
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       let out = "ok";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "err ${e.line}:${e.col}: ${e.msg}";
       out
     },
@@ -102,13 +102,13 @@ fn verdict(src: Bytes) -> string {
 
 // writeJson of the parse (or ERR like verdict).
 fn jsonOf(src: Bytes) -> string {
-  let r = csv::parse(src);
+  let r = csv.parse(src);
   match r {
-    Result::Ok(p) => {
-      let out = show(csv::writeJson(src, p));
+    Result.Ok(p) => {
+      let out = show(csv.writeJson(src, p));
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "ERR ${e.msg}";
       out
     },
@@ -117,13 +117,13 @@ fn jsonOf(src: Bytes) -> string {
 
 // writeCsv of the parse (or ERR like verdict).
 fn csvOf(src: Bytes) -> string {
-  let r = csv::parse(src);
+  let r = csv.parse(src);
   match r {
-    Result::Ok(p) => {
-      let out = show(csv::writeCsv(src, p));
+    Result.Ok(p) => {
+      let out = show(csv.writeCsv(src, p));
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "ERR ${e.msg}";
       out
     },
@@ -181,19 +181,17 @@ fn main() -> i32 {
 
   // --- access: counts and field bytes ---
   let srcA = doc("id,note,extra\n1,\"has, comma\",\n2,\"q\"\"x\ny\",z\n");
-  match csv::parse(srcA) {
-    Result::Ok(p) => {
-      println("c1=${csv::recordCount(p)}");
-      println(
-        "c2=${csv::fieldCount(p, 0)} f1=${csv::fieldCount(p, 1)} f2=${csv::fieldCount(p, 2)}",
-      );
-      println("c3=${show(csv::fieldBytes(srcA, p, 0, 0))}");
-      println("c4=${show(csv::fieldBytes(srcA, p, 1, 1))}");
-      println("c5=${show(csv::fieldBytes(srcA, p, 2, 1))}");
-      println("c6=${show(csv::fieldBytes(srcA, p, 1, 2))}");
-      println("c7=${show(csv::fieldBytes(srcA, p, 9, 0))} f9=${csv::fieldCount(p, 9)}");
+  match csv.parse(srcA) {
+    Result.Ok(p) => {
+      println("c1=${csv.recordCount(p)}");
+      println("c2=${csv.fieldCount(p, 0)} f1=${csv.fieldCount(p, 1)} f2=${csv.fieldCount(p, 2)}");
+      println("c3=${show(csv.fieldBytes(srcA, p, 0, 0))}");
+      println("c4=${show(csv.fieldBytes(srcA, p, 1, 1))}");
+      println("c5=${show(csv.fieldBytes(srcA, p, 2, 1))}");
+      println("c6=${show(csv.fieldBytes(srcA, p, 1, 2))}");
+      println("c7=${show(csv.fieldBytes(srcA, p, 9, 0))} f9=${csv.fieldCount(p, 9)}");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("access ERR ${e.msg}");
     },
   }
@@ -210,21 +208,21 @@ fn main() -> i32 {
   // writeCsv output reparses to a plan whose writeJson is identical,
   // and writing that plan again is a fixed point.
   let srcW = doc("h1,h2\n1,\"a\nb\"\n2,\"q\"\"x\"\n");
-  match csv::parse(srcW) {
-    Result::Ok(p) => {
-      let once = csv::writeCsv(srcW, p);
-      match csv::parse(once) {
-        Result::Ok(p2) => {
-          println("w3=${json::bytesEqual(csv::writeJson(once, p2), csv::writeJson(srcW, p))}");
-          println("w4=${json::bytesEqual(csv::writeCsv(once, p2), once)}");
+  match csv.parse(srcW) {
+    Result.Ok(p) => {
+      let once = csv.writeCsv(srcW, p);
+      match csv.parse(once) {
+        Result.Ok(p2) => {
+          println("w3=${json.bytesEqual(csv.writeJson(once, p2), csv.writeJson(srcW, p))}");
+          println("w4=${json.bytesEqual(csv.writeCsv(once, p2), once)}");
         },
-        Result::Err(e) => {
+        Result.Err(e) => {
           println("w3=ERR ${e.msg}");
           println("w4=ERR");
         },
       }
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("w3=ERR ${e.msg}");
       println("w4=ERR");
     },

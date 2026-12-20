@@ -55,6 +55,7 @@ import {
 import { scanComments, tokenize, type CommentToken, type Token } from "./lexer.js";
 import { parse } from "./parser.js";
 import { Diagnostic, Span } from "./span.js";
+import { displayTypeName as displayName } from "./types.js";
 
 /** Mirrors BINARY_PRECEDENCE in the parser; higher binds tighter. */
 const PRECEDENCE: Record<BinaryOp, number> = {
@@ -390,15 +391,15 @@ function formatTypeExpr(t: TypeExpr): string {
       return "()";
     case "NamedType":
       if (t.typeArgs.length > 0) {
-        return `${t.name}[${t.typeArgs.map(formatTypeExpr).join(", ")}]`;
+        return `${displayName(t.name)}[${t.typeArgs.map(formatTypeExpr).join(", ")}]`;
       }
-      return t.name;
+      return displayName(t.name);
     case "FnTypeExpr":
       // The parameter parentheses are part of the syntax: `(i32) -> i32`
       // keeps them, an empty list prints `()`.
       return `(${t.params.map(formatTypeExpr).join(", ")}) -> ${formatTypeExpr(t.ret)}`;
     case "DynTypeExpr":
-      return `dyn ${t.name}`;
+      return `dyn ${displayName(t.name)}`;
     case "TupleTypeExpr":
       return `(${t.elems.map(formatTypeExpr).join(", ")})`;
     case "ArrayTypeExpr":
@@ -445,7 +446,7 @@ export function formatConstDefault(expr: Expr): string {
     case "IdentExpr":
       return expr.name;
     case "PathExpr":
-      return expr.segments.join("::");
+      return expr.segments.join(".");
     case "UnaryExpr":
       return `-${formatConstDefault(expr.operand)}`;
     case "CallExpr": {
@@ -502,7 +503,7 @@ function formatPattern(ctx: FormatContext, pat: Pattern): string {
     case "LitPat":
       return formatExpr(ctx, pat.value, 0);
     case "VariantPat": {
-      const prefix = pat.enumName !== undefined ? `${pat.enumName}::` : "";
+      const prefix = pat.enumName !== undefined ? `${displayName(pat.enumName)}.` : "";
       if (pat.fields.length > 0 || pat.hasParens === true) {
         return `${prefix}${pat.variantName}(${pat.fields.map((p) => formatPattern(ctx, p)).join(", ")})`;
       }
@@ -812,7 +813,7 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
     case "IdentExpr":
       return expr.name;
     case "PathExpr":
-      return expr.segments.join("::");
+      return expr.segments.join(".");
     case "UnaryExpr": {
       const inner =
         expr.operand.kind === "BinaryExpr"
@@ -1290,7 +1291,9 @@ function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
       ? `[${im.traitTypeArgs.map(formatTypeExpr).join(", ")}]`
       : "";
   const header =
-    im.traitName !== undefined ? `impl ${im.traitName}${traitArgs} for ${target} ` : `impl ${target} `;
+    im.traitName !== undefined
+      ? `impl ${displayName(im.traitName)}${traitArgs} for ${target} `
+      : `impl ${target} `;
   return printBraced(
     ctx,
     header,

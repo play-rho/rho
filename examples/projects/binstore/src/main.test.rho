@@ -13,12 +13,12 @@ import "std/test";
 // library's encoder.
 fn ledger() -> Bytes {
   let buf: Bytes = Bytes.new();
-  record::append(buf, 1001, 3, 550);
-  record::append(buf, 1002, 12, 40);
-  record::append(buf, 1003, 1, 2100);
-  record::append(buf, 1004, 7, 125);
-  record::append(buf, 1005, 2, 990);
-  record::append(buf, 1006, 30, 15);
+  record.append(buf, 1001, 3, 550);
+  record.append(buf, 1002, 12, 40);
+  record.append(buf, 1003, 1, 2100);
+  record.append(buf, 1004, 7, 125);
+  record.append(buf, 1005, 2, 990);
+  record.append(buf, 1006, 30, 15);
   buf
 }
 
@@ -28,8 +28,8 @@ fn lookup(all: Slice[byte], want: i32) -> string {
   let mut r = 0;
   while r < records {
     let rec = all[r * 8..r * 8 + 8];
-    if record::idAt(rec) == want {
-      return "qty ${record::qtyAt(rec)}, weight ${record::weightAt(rec)}";
+    if record.idAt(rec) == want {
+      return "qty ${record.qtyAt(rec)}, weight ${record.weightAt(rec)}";
     }
     r += 1;
   }
@@ -39,12 +39,12 @@ fn lookup(all: Slice[byte], want: i32) -> string {
 // The entry's exact printed lines, built the same way its main builds them.
 fn lines() -> string {
   let buf = ledger();
-  let records = record::count(buf);
-  let storeWeight = record::totalWeight(buf);
+  let records = record.count(buf);
+  let storeWeight = record.totalWeight(buf);
   let all = buf[0..buf.len()];
-  let idCol = fmt::Spec { width: 4, ..fmt::spec() };
-  let qtyCol = fmt::Spec { width: 2, ..fmt::spec() };
-  let weightCol = fmt::Spec { width: 4, ..fmt::spec() };
+  let idCol = fmt.Spec { width: 4, ..fmt.spec() };
+  let qtyCol = fmt.Spec { width: 2, ..fmt.spec() };
+  let weightCol = fmt.Spec { width: 4, ..fmt.spec() };
   let mut out = "ledger: ${records} records, ${all.len()} bytes";
   out += "\n   id qty  weight";
   let mut reportWeight = 0i64;
@@ -54,10 +54,10 @@ fn lines() -> string {
   let mut r = 0;
   while r < records {
     let rec = all[r * 8..r * 8 + 8];
-    let id = record::idAt(rec);
-    let qty = record::qtyAt(rec);
-    let weight = record::weightAt(rec);
-    out += "\n${fmt::i32(id, idCol)} ${fmt::i32(qty, qtyCol)} ${fmt::i32(weight, weightCol)}";
+    let id = record.idAt(rec);
+    let qty = record.qtyAt(rec);
+    let weight = record.weightAt(rec);
+    out += "\n${fmt.i32(id, idCol)} ${fmt.i32(qty, qtyCol)} ${fmt.i32(weight, weightCol)}";
     totalQty += qty;
     reportWeight += weight as i64;
     if weight > heavyWeight {
@@ -81,10 +81,10 @@ fn heaviestId() -> i32 {
   let mut heavyWeight = 0;
   let mut r = 0;
   while r < 6 {
-    let weight = record::weightAt(all[r * 8..r * 8 + 8]);
+    let weight = record.weightAt(all[r * 8..r * 8 + 8]);
     if weight > heavyWeight {
       heavyWeight = weight;
-      heaviest = record::idAt(all[r * 8..r * 8 + 8]);
+      heaviest = record.idAt(all[r * 8..r * 8 + 8]);
     }
     r += 1;
   }
@@ -92,56 +92,51 @@ fn heaviestId() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   // The layout holds: 48 bytes, 6 records, the first record's fields
   // decode big-endian from the borrowed view exactly as appended. The
   // move law shapes the reads: one root view, the record views re-sliced
   // from it.
   let buf = ledger();
-  let s = test::eqI32(s, "the append-only store holds six 8-byte records", 6, record::count(buf));
-  let s = test::eqI32(s, "the buffer carries the exact bytes", 48, buf.len());
+  let s = test.eqI32(s, "the append-only store holds six 8-byte records", 6, record.count(buf));
+  let s = test.eqI32(s, "the buffer carries the exact bytes", 48, buf.len());
   // The library's whole-buffer walk takes the buffer, so it runs before
   // the root view below takes the ownership.
-  let s = test::eqI64(s, "the store walk totals 3820", 3820, record::totalWeight(buf));
+  let s = test.eqI64(s, "the store walk totals 3820", 3820, record.totalWeight(buf));
   let all = buf[0..buf.len()];
   let first = all[0..8];
-  let s = test::eqI32(s, "record 0 decodes as appended (1001, 3, 550)", 1001, record::idAt(first));
-  let s = test::eqI32(s, "record 0's quantity", 3, record::qtyAt(first));
-  let s = test::eqI32(s, "record 0's weight", 550, record::weightAt(first));
+  let s = test.eqI32(s, "record 0 decodes as appended (1001, 3, 550)", 1001, record.idAt(first));
+  let s = test.eqI32(s, "record 0's quantity", 3, record.qtyAt(first));
+  let s = test.eqI32(s, "record 0's weight", 550, record.weightAt(first));
   let last = all[40..48];
-  let s = test::eqI32(s, "record 5 decodes as appended (1006, 30, 15)", 1006, record::idAt(last));
-  let s = test::eqI32(s, "record 5's quantity", 30, record::qtyAt(last));
-  let s = test::eqI32(s, "record 5's weight", 15, record::weightAt(last));
+  let s = test.eqI32(s, "record 5 decodes as appended (1006, 30, 15)", 1006, record.idAt(last));
+  let s = test.eqI32(s, "record 5's quantity", 30, record.qtyAt(last));
+  let s = test.eqI32(s, "record 5's weight", 15, record.weightAt(last));
 
   // The big-endian bytes themselves: 1001 is 0x000003E9, 550 is 0x0226.
-  let s = test::eqI32(s, "the id's most significant byte leads", 0, first[0] as i32);
-  let s = test::eqI32(s, "the id's low byte is 0xE9", 0xE9, first[3] as i32);
-  let s = test::eqI32(s, "the weight's high byte is 0x02", 2, first[6] as i32);
-  let s = test::eqI32(s, "the weight's low byte is 0x26", 0x26, first[7] as i32);
+  let s = test.eqI32(s, "the id's most significant byte leads", 0, first[0] as i32);
+  let s = test.eqI32(s, "the id's low byte is 0xE9", 0xE9, first[3] as i32);
+  let s = test.eqI32(s, "the weight's high byte is 0x02", 2, first[6] as i32);
+  let s = test.eqI32(s, "the weight's low byte is 0x26", 0x26, first[7] as i32);
 
   // The report's own walk — per-record views — answers the same total.
   let mut reportWeight = 0i64;
   let mut r = 0;
   while r < 6 {
-    reportWeight += record::weightAt(all[r * 8..r * 8 + 8]) as i64;
+    reportWeight += record.weightAt(all[r * 8..r * 8 + 8]) as i64;
     r += 1;
   }
-  let s = test::eqI64(s, "the per-record views total the same 3820", 3820, reportWeight);
+  let s = test.eqI64(s, "the per-record views total the same 3820", 3820, reportWeight);
 
   // The lookups, both sides of the boundary.
-  let s = test::eqStr(
-    s,
-    "the hit answers the row's fields",
-    "qty 7, weight 125",
-    lookup(all, 1004),
-  );
-  let s = test::eqStr(s, "the miss answers absent", "absent", lookup(all, 9999));
+  let s = test.eqStr(s, "the hit answers the row's fields", "qty 7, weight 125", lookup(all, 1004));
+  let s = test.eqStr(s, "the miss answers absent", "absent", lookup(all, 9999));
 
   // The entry's exact lines and answer.
-  let s = test::eqStr(s, "the report renders byte for byte", "ledger: 6 records, 48 bytes\n   id qty  weight\n1001  3  550\n1002 12   40\n1003  1 2100\n1004  7  125\n1005  2  990\n1006 30   15\ntotals: qty 55, weight 3820 (store walk 3820)\nheaviest: 1003 at 2100\nlookup 1004: qty 7, weight 125\nlookup 9999: absent", lines());
-  let s = test::eqI32(s, "main() answers the heaviest part's id", 1003, heaviestId());
+  let s = test.eqStr(s, "the report renders byte for byte", "ledger: 6 records, 48 bytes\n   id qty  weight\n1001  3  550\n1002 12   40\n1003  1 2100\n1004  7  125\n1005  2  990\n1006 30   15\ntotals: qty 55, weight 3820 (store walk 3820)\nheaviest: 1003 at 2100\nlookup 1004: qty 7, weight 125\nlookup 9999: absent", lines());
+  let s = test.eqI32(s, "main() answers the heaviest part's id", 1003, heaviestId());
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

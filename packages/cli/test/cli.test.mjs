@@ -463,7 +463,7 @@ describe("rho CLI", () => {
     inScratch((dir) => {
       writeFileSync(join(dir, "lib.rho"), "pub fn boom() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(1);\n  a.get(9)\n}\n");
       const main = join(dir, "main.rho");
-      writeFileSync(main, 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::boom()\n}\n');
+      writeFileSync(main, 'import "lib.rho";\n\nfn main() -> i32 {\n  lib.boom()\n}\n');
       const result = rho("run", main);
       assert.equal(result.status, 1);
       // The imported file's label is its resolved path, the same way compile
@@ -533,18 +533,18 @@ describe("rho CLI", () => {
       const cases = [
         // A string payload renders raw, like println: the error message reads
         // as text, not as a quoted literal.
-        ['str.rho', 'enum IoErr { Lost(string) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Lost("gone"))\n}\n', 'error: Lost("gone") at ', "3:3"],
+        ['str.rho', 'enum IoErr { Lost(string) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr.Lost("gone"))\n}\n', 'error: Lost("gone") at ', "3:3"],
         // A scalar payload renders through its formatter.
-        ["scalar.rho", "enum IoErr { Code(i32) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Code(3))\n}\n", "error: Code(3) at ", "3:3"],
+        ["scalar.rho", "enum IoErr { Code(i32) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr.Code(3))\n}\n", "error: Code(3) at ", "3:3"],
         // A multi-payload variant renders in the Show source shape.
-        ["multi.rho", 'enum IoErr { Bad(i32, string) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Bad(3, "x"))\n}\n', 'error: Bad(3, "x") at ', "3:3"],
+        ["multi.rho", 'enum IoErr { Bad(i32, string) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr.Bad(3, "x"))\n}\n', 'error: Bad(3, "x") at ', "3:3"],
         // A payloadless variant keeps the bare variant name.
-        ["none.rho", "enum IoErr { Lost }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Lost)\n}\n", "error: Lost at ", "3:3"],
+        ["none.rho", "enum IoErr { Lost }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr.Lost)\n}\n", "error: Lost at ", "3:3"],
         // A struct payload rides the default printer recursively.
-        ["struct.rho", "struct P { x: i32 }\nenum IoErr { Wrap(P) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Wrap(P { x: 1 }))\n}\n", "error: Wrap(P { x: 1 }) at ", "4:3"],
+        ["struct.rho", "struct P { x: i32 }\nenum IoErr { Wrap(P) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr.Wrap(P { x: 1 }))\n}\n", "error: Wrap(P { x: 1 }) at ", "4:3"],
         // A user impl Show for the error enum replaces the default, exactly
         // as it would at a print site.
-        ["userimpl.rho", 'enum IoErr { Lost }\nimpl Show for IoErr {\n  fn show(self) -> string {\n    "io refused"\n  }\n}\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Lost)\n}\n', "error: io refused at ", "8:3"],
+        ["userimpl.rho", 'enum IoErr { Lost }\nimpl Show for IoErr {\n  fn show(self) -> string {\n    "io refused"\n  }\n}\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr.Lost)\n}\n', "error: io refused at ", "8:3"],
         // A printable-scalar error type keeps its plain print rendering.
         ["i32err.rho", "fn main() -> Result[i32, i32] {\n  Err(42)\n}\n", "error: 42 at ", "2:3"],
       ];
@@ -1031,7 +1031,7 @@ describe("rho CLI", () => {
       // result line, on stderr so the result lines stay one per test.
       writeFileSync(
         join(dir, "suite.test.rho"),
-        'import "std/test";\n\nfn main() -> i32 {\n  let s = test::suiteNew();\n  let s = test::eqStr(s, "greet", "world", "whirled");\n  if test::failed(s) {\n    println(test::report(s));\n  }\n  test::exitCode(s)\n}\n',
+        'import "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqStr(s, "greet", "world", "whirled");\n  if test.failed(s) {\n    println(test.report(s));\n  }\n  test.exitCode(s)\n}\n',
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);
@@ -1223,9 +1223,9 @@ describe("rho CLI", () => {
           'import "vector.rho";',
           "",
           "fn main() -> i32 {",
-          "  let p = vector::make(20, 22);",
-          '  println("${vector::sum(p)}");',
-          "  return vector::sum(p);",
+          "  let p = vector.make(20, 22);",
+          '  println("${vector.sum(p)}");',
+          "  return vector.sum(p);",
           "}",
           "",
         ].join("\n"),
@@ -1252,15 +1252,15 @@ describe("rho CLI", () => {
       writeFileSync(join(dir, "c.rho"), "fn deepest() -> i32 { return 100; }\n");
       writeFileSync(
         join(dir, "b.rho"),
-        'import "c.rho";\nfn deeper() -> i32 { return c::deepest() + 10; }\n',
+        'import "c.rho";\nfn deeper() -> i32 { return c.deepest() + 10; }\n',
       );
       writeFileSync(
         join(dir, "a.rho"),
-        'import "b.rho";\nfn deep() -> i32 { return b::deeper() + 1; }\n',
+        'import "b.rho";\nfn deep() -> i32 { return b.deeper() + 1; }\n',
       );
       writeFileSync(
         join(dir, "main.rho"),
-        'import "a.rho";\nfn main() -> i32 { return a::deep(); }\n',
+        'import "a.rho";\nfn main() -> i32 { return a.deep(); }\n',
       );
       const result = rho("check", join(dir, "main.rho"));
       assert.equal(result.status, 0, result.stderr);
@@ -1272,7 +1272,7 @@ describe("rho CLI", () => {
       writeFileSync(join(dir, "bad.rho"), "fn f() -> i32 { return x; }\n");
       writeFileSync(
         join(dir, "main.rho"),
-        'import "bad.rho";\nfn main() -> i32 { return bad::f(); }\n',
+        'import "bad.rho";\nfn main() -> i32 { return bad.f(); }\n',
       );
       const result = rho("check", join(dir, "main.rho"));
       assert.equal(result.status, 1);
@@ -1308,7 +1308,7 @@ describe("rho CLI", () => {
       );
       writeFileSync(
         join(dir, "main.rho"),
-        'import "lib.rho";\nfn main() -> i32 { return lib::f(); }\n',
+        'import "lib.rho";\nfn main() -> i32 { return lib.f(); }\n',
       );
       const modMain = rho("check", join(dir, "main.rho"));
       assert.equal(modMain.status, 1);
@@ -1580,11 +1580,11 @@ describe("rho CLI", () => {
       // the exact six-field shape the stable schema pins above.
       writeFileSync(
         join(dir, "main.rho"),
-        'import "events.rho";\n\nfn main() -> i32 {\n  match events::load() {\n    events::Loaded(evs) => evs,\n    events::Empty => 0,\n  }\n}\n',
+        'import "events.rho";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => evs,\n    events.Empty => 0,\n  }\n}\n',
       );
       writeFileSync(
         join(dir, "events.rho"),
-        "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event::Empty;\n}\n",
+        "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event.Empty;\n}\n",
       );
       const result = rho("check", join(dir, "main.rho"), "--diagnostics", "json");
       assert.equal(result.status, 1);
@@ -1601,7 +1601,7 @@ describe("rho CLI", () => {
         {
           file: join(dir, "main.rho"),
           line: 5,
-          col: 28,
+          col: 27,
           severity: "error",
           code: "E0200",
           message:
@@ -1619,7 +1619,7 @@ describe("rho CLI", () => {
       // shape; each lost use gains only `downstream: true`.
       writeFileSync(
         join(dir, "main.rho"),
-        'enum E { Loaded(i32), Empty }\nfn load() -> Bogus {\n  return E::Empty;\n}\nfn main() -> i32 {\n  let (a, b) = load();\n  a + b\n}\n',
+        'enum E { Loaded(i32), Empty }\nfn load() -> Bogus {\n  return E.Empty;\n}\nfn main() -> i32 {\n  let (a, b) = load();\n  a + b\n}\n',
       );
       const result = rho("check", join(dir, "main.rho"), "--diagnostics", "json");
       assert.equal(result.status, 1);

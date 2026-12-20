@@ -7,10 +7,10 @@ value struct Row {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let arr: [i32; 3] = [1, 2, 3];
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "the literal spelling fills the fixed array under the expectation",
     2,
@@ -19,30 +19,30 @@ fn main() -> i32 {
 
   let mut copy = arr;
   copy[0] = 9;
-  let s = test::eqI32(s, "a copy is element-wise and independent", 9, copy[0]);
-  let s = test::eqI32(s, "the source keeps its elements", 1, arr[0]);
+  let s = test.eqI32(s, "a copy is element-wise and independent", 9, copy[0]);
+  let s = test.eqI32(s, "the source keeps its elements", 1, arr[0]);
 
-  let s = test::eqBool(
+  let s = test.eqBool(
     s,
     "two same-typed fixed arrays compare member-wise",
     true,
     [1, 2, 3] == [1, 2, 3],
   );
-  let s = test::eqBool(s, "a differing member decides", true, arr != [1, 2, 4]);
+  let s = test.eqBool(s, "a differing member decides", true, arr != [1, 2, 4]);
 
   let mut walked = 0;
   for v in arr {
     walked = walked * 10 + v;
   }
-  let s = test::eqI32(s, "for visits every element in order", 123, walked);
+  let s = test.eqI32(s, "for visits every element in order", 123, walked);
 
   let heap = arr.toArray();
-  let s = test::eqI32(s, "toArray is the copying escape to a heap array", 3, heap.len());
-  let s = test::eqI32(s, "the fixed array keeps its elements", 3, arr[2]);
+  let s = test.eqI32(s, "toArray is the copying escape to a heap array", 3, heap.len());
+  let s = test.eqI32(s, "the fixed array keeps its elements", 3, arr[2]);
 
   let row = Row { cells: [4, 5, 6] };
-  let s = test::eqI32(s, "a fixed-array field embeds its members inline", 5, row.cells[1]);
+  let s = test.eqI32(s, "a fixed-array field embeds its members inline", 5, row.cells[1]);
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

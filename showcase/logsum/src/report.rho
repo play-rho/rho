@@ -24,7 +24,7 @@
 // lines, so `tail -n 1` reads the JSON and nothing else.
 //
 // THE NUMBERS. Rates and means print with one decimal through
-// fmt::f64's toFixed-exact rounding law; counts and durations print
+// fmt.f64's toFixed-exact rounding law; counts and durations print
 // bare (no grouping — a log tool's numbers stay greppable). The
 // histogram bars scale to a 40-column maximum and never render empty
 // (a bucket with events draws at least one '#'), and the level line
@@ -46,7 +46,7 @@ pub fn barWidth() -> i32 {
 
 // The whole human block, newline-terminated (one trailing LF after the
 // verdict line), ready for one `print`.
-pub fn render(st: analyze::Stats) -> string {
+pub fn render(st: analyze.Stats) -> string {
   let mut lines: Array[string] = Array.new();
 
   // The count line: the window for a non-empty run, the honest "(empty
@@ -62,42 +62,44 @@ pub fn render(st: analyze::Stats) -> string {
     let mut parts: Array[string] = Array.new();
     let mut l = 0;
     while l < st.perLevel.len() {
-      parts.push("${levelNameAt(st.perLevel, l)} ${fmt::i32(st.perLevel[l], fmt::spec())}");
+      parts.push("${levelNameAt(st.perLevel, l)} ${fmt.i32(st.perLevel[l], fmt.spec())}");
       l += 1;
     }
-    lines.push("${label("levels")}${text::join(parts, "  ")}");
+    lines.push("${label("levels")}${text.join(parts, "  ")}");
   }
 
   // The service table, worst first.
   if st.services.len() > 0 {
     lines.push("${label("services")}worst first (errors of total)");
     for s in st.services {
-      lines.push("  ${fmt::str(s.name, left(svcWidth()))} ${fmt::i32(s.total, fmt::spec())} ${plural(s.total, "event")}, ${fmt::i32(s.errors, fmt::spec())} ${plural(s.errors, "error")}");
+      lines.push(
+        "  ${fmt.str(s.name, left(svcWidth()))} ${fmt.i32(s.total, fmt.spec())} ${plural(s.total, "event")}, ${fmt.i32(s.errors, fmt.spec())} ${plural(s.errors, "error")}",
+      );
     }
   }
 
   // The duration line, only when some event carried a duration.
   if st.durs.any {
-    lines.push("${label("durations")}n=${fmt::i32(st.durs.n, fmt::spec())} min=${fmt::i64(st.durs.min, fmt::spec())}ms p50=${fmt::i64(st.durs.p50, fmt::spec())}ms p95=${fmt::i64(st.durs.p95, fmt::spec())}ms p99=${fmt::i64(st.durs.p99, fmt::spec())}ms max=${fmt::i64(st.durs.max, fmt::spec())}ms mean=${one(st.durs.mean)}ms");
+    lines.push("${label("durations")}n=${fmt.i32(st.durs.n, fmt.spec())} min=${fmt.i64(st.durs.min, fmt.spec())}ms p50=${fmt.i64(st.durs.p50, fmt.spec())}ms p95=${fmt.i64(st.durs.p95, fmt.spec())}ms p99=${fmt.i64(st.durs.p99, fmt.spec())}ms max=${fmt.i64(st.durs.max, fmt.spec())}ms mean=${one(st.durs.mean)}ms");
   }
 
   // The histogram: the peak line, then one scaled bar per bucket.
   if st.minutes.len() > 0 {
     lines.push(
-      "${label("minutes")}${fmt::i32(st.minutes.len(), fmt::spec())} ${plural(st.minutes.len(), "bucket")}, peak ${fmt::i32(st.peakCount, fmt::spec())} at ${minute(st.peakBucket)}",
+      "${label("minutes")}${fmt.i32(st.minutes.len(), fmt.spec())} ${plural(st.minutes.len(), "bucket")}, peak ${fmt.i32(st.peakCount, fmt.spec())} at ${minute(st.peakBucket)}",
     );
     for m in st.minutes {
       lines.push(
-        "  ${minute(m.bucket)} |${bar(m.count, st.peakCount)} ${fmt::i32(m.count, fmt::spec())}",
+        "  ${minute(m.bucket)} |${bar(m.count, st.peakCount)} ${fmt.i32(m.count, fmt.spec())}",
       );
     }
   }
 
   // The pattern table: the repeats worth a look.
   if st.patterns.len() > 0 {
-    lines.push("${label("patterns")}repeats (top ${fmt::i32(analyze::topK(), fmt::spec())})");
+    lines.push("${label("patterns")}repeats (top ${fmt.i32(analyze.topK(), fmt.spec())})");
     for p in st.patterns {
-      lines.push("  ${p.fp} x${fmt::i32(p.count, fmt::spec())} \"${p.sample}\"");
+      lines.push("  ${p.fp} x${fmt.i32(p.count, fmt.spec())} \"${p.sample}\"");
     }
   }
 
@@ -105,7 +107,7 @@ pub fn render(st: analyze::Stats) -> string {
   if st.codes.len() > 0 {
     lines.push("${label("codes")}top error codes");
     for c in st.codes {
-      lines.push("  ${c.code} x${fmt::i32(c.count, fmt::spec())}");
+      lines.push("  ${c.code} x${fmt.i32(c.count, fmt.spec())}");
     }
   }
 
@@ -115,9 +117,9 @@ pub fn render(st: analyze::Stats) -> string {
   } else {
     "UNHEALTHY"
   };
-  lines.push("${label("verdict")}${v} (error rate ${one(st.errRate)}%, budget ${one(analyze::budgetPct())}%, fatals ${fmt::i32(st.fatalCount, fmt::spec())})");
+  lines.push("${label("verdict")}${v} (error rate ${one(st.errRate)}%, budget ${one(analyze.budgetPct())}%, fatals ${fmt.i32(st.fatalCount, fmt.spec())})");
 
-  "${text::join(lines, "\n")}\n"
+  "${text.join(lines, "\n")}\n"
 }
 
 // ------------------------------------------------------------ helpers --
@@ -125,7 +127,7 @@ pub fn render(st: analyze::Stats) -> string {
 // A section label: the name, a colon, padded to a fixed column so the
 // block's left edge is a straight line.
 fn label(name: string) -> string {
-  "${fmt::str("${name}:", left(labelWidth()))}"
+  "${fmt.str("${name}:", left(labelWidth()))}"
 }
 
 fn labelWidth() -> i32 {
@@ -140,25 +142,25 @@ fn svcWidth() -> i32 {
 // Left-align padding for text columns. prec: 0 matters — the default
 // spec's prec: 6 TRUNCATES strings (fmt's documented str/f64
 // divergence), and a section label is longer than six characters.
-fn left(w: i32) -> fmt::Spec {
-  fmt::Spec { width: w, prec: 0, left: true, ..fmt::spec() }
+fn left(w: i32) -> fmt.Spec {
+  fmt.Spec { width: w, prec: 0, left: true, ..fmt.spec() }
 }
 
-// One fixed decimal, the fmt::f64 toFixed-exact law.
+// One fixed decimal, the fmt.f64 toFixed-exact law.
 fn one(x: f64) -> string {
-  fmt::f64(x, fmt::Spec { prec: 1, ..fmt::spec() })
+  fmt.f64(x, fmt.Spec { prec: 1, ..fmt.spec() })
 }
 
 // The event stamp the count line prints: RFC 3339, millis rendered when
 // the event carried them.
 fn stamp(secs: i64, millis: i32) -> string {
-  time::formatRfc3339(secs, millis)
+  time.formatRfc3339(secs, millis)
 }
 
 // A bucket's label: the minute, truncated off the RFC 3339 seconds —
 // "2026-12-19T10:31" — day-inclusive because windows cross midnight.
 fn minute(bucket: i64) -> string {
-  text::substring(time::formatRfc3339(bucket, 0), 0, 16)
+  text.substring(time.formatRfc3339(bucket, 0), 0, 16)
 }
 
 // The English plural, the only inflection this report needs.
@@ -180,22 +182,22 @@ fn bar(count: i32, peak: i32) -> string {
   if w < 1 {
     w = 1;
   }
-  text::repeat("#", w)
+  text.repeat("#", w)
 }
 
 // The ladder name at bucket `l` (perLevel is ordered by Level's
 // declaration order); the report prints names, the analyzer counts.
 fn levelNameAt(perLevel: Array[i32], l: i32) -> string {
-  model::levelName(ladderAt(l))
+  model.levelName(ladderAt(l))
 }
 
-fn ladderAt(l: i32) -> model::Level {
+fn ladderAt(l: i32) -> model.Level {
   match l {
-    0 => model::Level::Trace,
-    1 => model::Level::Debug,
-    2 => model::Level::Info,
-    3 => model::Level::Warn,
-    4 => model::Level::Error,
-    _ => model::Level::Fatal,
+    0 => model.Level.Trace,
+    1 => model.Level.Debug,
+    2 => model.Level.Info,
+    3 => model.Level.Warn,
+    4 => model.Level.Error,
+    _ => model.Level.Fatal,
   }
 }

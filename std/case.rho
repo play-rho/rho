@@ -879,7 +879,7 @@ fn find(keys: Array[i32], cp: i32) -> i32 {
 }
 
 /// The simple case mapping of every character of `s` to its UPPER case:
-/// ASCII and Latin-1 ride the same delta paths text::toUpper uses, then
+/// ASCII and Latin-1 ride the same delta paths text.toUpper uses, then
 /// the tables answer Latin Extended-A/B, Greek and Coptic, and Cyrillic
 /// (394 pairs — µ to Greek Mu, ÿ to Ÿ, ω to Ω, ж to Ж). Characters with
 /// no one-to-one mapping (ß, the multi-character full mappings) and the
@@ -895,8 +895,8 @@ fn find(keys: Array[i32], cp: i32) -> i32 {
 ///   // The tables answer Greek and Cyrillic: ω to Ω, ж to Ж — the pairs
 ///   // no byte-cast can name. ß has no SIMPLE upper mapping (its full
 ///   // mapping is "SS", two characters), so it passes through untouched.
-///   println(case::upper("Ω ω Я ж"));
-///   println(case::upper("straße"));
+///   println(case.upper("Ω ω Я ж"));
+///   println(case.upper("straße"));
 ///   0
 /// }
 /// ```
@@ -936,7 +936,7 @@ pub fn upper(s: string) -> string {
 }
 
 /// The simple case mapping of every character of `s` to its lower case:
-/// ASCII and Latin-1 ride the same delta paths text::toLower uses, then
+/// ASCII and Latin-1 ride the same delta paths text.toLower uses, then
 /// the tables answer Latin Extended-A/B, Greek and Coptic, and Cyrillic
 /// (405 pairs — Ÿ to ÿ, Ω to ω, Ж to ж; İ lowers to i by its simple
 /// mapping while its full mapping adds a combining dot, and that
@@ -952,8 +952,8 @@ pub fn upper(s: string) -> string {
 ///   // The simple lower of Ÿ, Ω, Ж and Я; İ lowers to plain i — its
 ///   // simple mapping — while the full mapping's combining dot is out
 ///   // of scope by the module header's law.
-///   println(case::lower("Ÿ Ω Ж Я"));
-///   println(case::lower("İ"));
+///   println(case.lower("Ÿ Ω Ж Я"));
+///   println(case.lower("İ"));
 ///   0
 /// }
 /// ```

@@ -138,7 +138,7 @@ describe("@play-rho/register", () => {
     const f = fixture("multifile");
     try {
       f.write("lib/util.rho", `pub fn answer() -> i32 { 12 }\n`);
-      f.write("app.rho", `import "lib/util" as util;\n\npub fn twice() -> i32 { util::answer() * 2 }\n\nfn main() -> i32 { 0 }\n`);
+      f.write("app.rho", `import "lib/util" as util;\n\npub fn twice() -> i32 { util.answer() * 2 }\n\nfn main() -> i32 { 0 }\n`);
       f.write(
         "app.mjs",
         [
@@ -163,7 +163,7 @@ describe("@play-rho/register", () => {
       // `import "geom/len";` cannot resolve at all.
       f.write("rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"', ""].join("\n"));
       f.write("vendor/geom/len.rho", `pub fn len(x: i32, y: i32) -> i64 { ((x * x) + (y * y)) as f64.sqrt().ceil() as i64 }\n`);
-      f.write("src/lib.rho", `import "geom/len" as len;\n\npub fn hypotInt(x: i32, y: i32) -> i64 { len::len(x, y) }\n\nfn main() -> i32 { 0 }\n`);
+      f.write("src/lib.rho", `import "geom/len" as len;\n\npub fn hypotInt(x: i32, y: i32) -> i64 { len.len(x, y) }\n\nfn main() -> i32 { 0 }\n`);
       f.write(
         "app.mjs",
         [
@@ -185,7 +185,7 @@ describe("@play-rho/register", () => {
   it("no manifest: the builtin std dependency answers import \"std/hex\"", () => {
     const f = fixture("std");
     try {
-      f.write("hexy.rho", `import "std/hex" as hex;\n\npub fn byteHex(v: i32) -> string { hex::encodeI32(v, 8, false) }\n\nfn main() -> i32 { 0 }\n`);
+      f.write("hexy.rho", `import "std/hex" as hex;\n\npub fn byteHex(v: i32) -> string { hex.encodeI32(v, 8, false) }\n\nfn main() -> i32 { 0 }\n`);
       f.write(
         "app.mjs",
         [

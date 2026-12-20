@@ -33,15 +33,15 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
  */
 const STD_SMOKE_PROGRAM = `import "std/json";
 
-fn sumArr(v: json::Json) -> i32 {
+fn sumArr(v: json.Json) -> i32 {
   let mut total = 0;
   let mut i = 0;
-  while i < json::arrLen(v) {
-    let item = match json::at(v, i) {
+  while i < json.arrLen(v) {
+    let item = match json.at(v, i) {
       Some(x) => x,
-      None => json::Json::Null,
+      None => json.Json.Null,
     };
-    let n = match json::asInt(item) {
+    let n = match json.asInt(item) {
       Some(n) => n,
       None => 0i64,
     };
@@ -52,7 +52,7 @@ fn sumArr(v: json::Json) -> i32 {
 }
 
 fn main() -> i32 {
-  let parsed = json::parse("[3, 14, 159]".intoBytes());
+  let parsed = json.parse("[3, 14, 159]".intoBytes());
   match parsed {
     Ok(v) => {
       println(sumArr(v));

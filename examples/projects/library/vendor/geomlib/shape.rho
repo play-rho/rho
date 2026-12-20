@@ -1,7 +1,7 @@
 // shape — the whole source of the `geomlib` package: a tiny library whose
 // `pub fn`s are the wasm exports of its `rho build --lib` artifact set.
 // There is no `main` here — a library exports functions; it does not run —
-// and an import from outside reaches everything qualified (`shape::area`).
+// and an import from outside reaches everything qualified (`shape.area`).
 
 pub fn area(w: i32, h: i32) -> i32 {
   w * h

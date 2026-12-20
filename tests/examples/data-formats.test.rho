@@ -17,55 +17,55 @@ fn round1Ex39(x: f64) -> f64 {
 }
 
 fn bytesTextEx39(b: Bytes) -> Result[string, string] {
-  if let Some(t) = string::from_bytes(b) {
-    Result::Ok(t)
+  if let Some(t) = string.from_bytes(b) {
+    Result.Ok(t)
   } else {
-    Result::Err("the bytes are not utf-8")
+    Result.Err("the bytes are not utf-8")
   }
 }
 
 fn rowJsonEx39(
   src: Bytes,
-  plan: csv::CsvPlan,
+  plan: csv.CsvPlan,
   r: i32,
   mut stations: Set[string],
-) -> Result[json::Json, string] {
-  let timeB = csv::fieldBytes(src, plan, r, 0);
-  let stationB = csv::fieldBytes(src, plan, r, 1);
-  let tempB = csv::fieldBytes(src, plan, r, 2);
+) -> Result[json.Json, string] {
+  let timeB = csv.fieldBytes(src, plan, r, 0);
+  let stationB = csv.fieldBytes(src, plan, r, 1);
+  let tempB = csv.fieldBytes(src, plan, r, 2);
   let temp = bytesTextEx39(tempB)?;
-  let parsed: Result[f64, string] = parse::parseF64(temp).mapErr(
+  let parsed: Result[f64, string] = parse.parseF64(temp).mapErr(
     fn(e) => "'${temp}' at ${e.pos}: ${e.msg}",
   );
   let celsius = round1Ex39((parsed? - 32.0) * 5.0 / 9.0);
-  let members: Array[json::Member] = [
-    json::Member { key: "time".intoBytes(), val: json::Json::Str(timeB) },
-    json::Member { key: "station".intoBytes(), val: json::Json::Str(stationB) },
-    json::Member { key: "temp_c".intoBytes(), val: json::Json::Float(celsius) },
+  let members: Array[json.Member] = [
+    json.Member { key: "time".intoBytes(), val: json.Json.Str(timeB) },
+    json.Member { key: "station".intoBytes(), val: json.Json.Str(stationB) },
+    json.Member { key: "temp_c".intoBytes(), val: json.Json.Float(celsius) },
   ];
-  if let Some(name) = string::from_bytes(stationB) {
+  if let Some(name) = string.from_bytes(stationB) {
     stations.add(name);
   }
-  Result::Ok(json::Json::Obj(members))
+  Result.Ok(json.Json.Obj(members))
 }
 
 fn toDocEx39(src: Bytes) -> Result[(string, i32, i32), string] {
-  let plan: Result[csv::CsvPlan, string] = csv::parse(src).mapErr(
+  let plan: Result[csv.CsvPlan, string] = csv.parse(src).mapErr(
     fn(e) => "line ${e.line}, col ${e.col}: ${e.msg}",
   );
   let p = plan?;
-  let records = csv::recordCount(p);
+  let records = csv.recordCount(p);
   let stations: Set[string] = Set.new();
-  let mut rows: Array[json::Json] = Array.new();
+  let mut rows: Array[json.Json] = Array.new();
   let mut r = 1;
   while r < records {
     let row = rowJsonEx39(src, p, r, stations)?;
     rows.push(row);
     r += 1;
   }
-  let doc = json::serialize(json::Json::Arr(rows));
+  let doc = json.serialize(json.Json.Arr(rows));
   let text = bytesTextEx39(doc)?;
-  Result::Ok((text, records - 1, stations.len()))
+  Result.Ok((text, records - 1, stations.len()))
 }
 
 // The example's exact printed lines and main's Ok value, built the same way.
@@ -73,8 +73,8 @@ fn csvToJsonEx39() -> (i32, string) {
   let table = "time,station,temp_f\n0900,alpha,68.5\n0905,\"beta, east\",77.2\n0910,alpha,64.1";
   let src = table.intoBytes();
   let (text, rows, stationCount) = match toDocEx39(src) {
-    Result::Ok(t) => t,
-    Result::Err(msg) => return (-1, msg),
+    Result.Ok(t) => t,
+    Result.Err(msg) => return (-1, msg),
   };
   let mut out = "rows  : ${rows} records, ${stationCount} stations";
   out += "\njson  : ${text}";
@@ -84,23 +84,23 @@ fn csvToJsonEx39() -> (i32, string) {
 // --- 69-json.rho: parse a document, walk it typed, compare structurally ---
 
 fn textEx69(b: Bytes) -> string {
-  if let Option::Some(s) = string::from_bytes(b) {
+  if let Option.Some(s) = string.from_bytes(b) {
     s
   } else {
     "?"
   }
 }
 
-fn valueEx69(v: Option[json::Json]) -> json::Json {
-  if let Option::Some(x) = v {
+fn valueEx69(v: Option[json.Json]) -> json.Json {
+  if let Option.Some(x) = v {
     x
   } else {
-    json::Json::Null
+    json.Json.Null
   }
 }
 
-fn isIntEx69(v: json::Json) -> bool {
-  if let Option::Some(_) = json::asInt(v) {
+fn isIntEx69(v: json.Json) -> bool {
+  if let Option.Some(_) = json.asInt(v) {
     true
   } else {
     false
@@ -110,17 +110,15 @@ fn isIntEx69(v: json::Json) -> bool {
 // The example's exact printed lines and main's answer, built the same way.
 fn jsonWalkEx69() -> (i32, string) {
   let body = "{\"v\":2.0,\"retry\":3,\"zone\":\"attic\",\"readings\":[21.5,22,20]}".intoBytes();
-  let parsed: Result[json::Json, string] = json::parse(body).mapErr(
-    fn(e) => "${e.msg} at ${e.pos}",
-  );
+  let parsed: Result[json.Json, string] = json.parse(body).mapErr(fn(e) => "${e.msg} at ${e.pos}");
   let doc = match parsed {
-    Result::Ok(d) => d,
-    Result::Err(msg) => return (-1, msg),
+    Result.Ok(d) => d,
+    Result.Err(msg) => return (-1, msg),
   };
   let mut keys = "";
   let mut i = 0;
-  while i < json::memberCount(doc) {
-    if let Option::Some(m) = json::memberAt(doc, i) {
+  while i < json.memberCount(doc) {
+    if let Option.Some(m) = json.memberAt(doc, i) {
       if i > 0 {
         keys += ", ";
       }
@@ -129,30 +127,30 @@ fn jsonWalkEx69() -> (i32, string) {
     i += 1;
   }
   let mut out = "keys come back sorted: ${keys}";
-  let arr = valueEx69(json::findMember(doc, "readings".intoBytes()));
-  let r0 = valueEx69(json::at(arr, 0));
-  let r1 = valueEx69(json::at(arr, 1));
-  out += "\nreadings[1] = ${textEx69(json::serialize(r1))} (Int: ${isIntEx69(r1)}), readings[0] = ${textEx69(json::serialize(r0))} (Int: ${isIntEx69(r0)})";
-  let retry = valueEx69(json::findMember(doc, "retry".intoBytes()));
-  let vol = valueEx69(json::findMember(doc, "v".intoBytes()));
-  let miss = valueEx69(json::findMember(doc, "absent".intoBytes()));
-  let same3 = json::equal(json::Json::Int(3), json::Json::Float(3.0));
+  let arr = valueEx69(json.findMember(doc, "readings".intoBytes()));
+  let r0 = valueEx69(json.at(arr, 0));
+  let r1 = valueEx69(json.at(arr, 1));
+  out += "\nreadings[1] = ${textEx69(json.serialize(r1))} (Int: ${isIntEx69(r1)}), readings[0] = ${textEx69(json.serialize(r0))} (Int: ${isIntEx69(r0)})";
+  let retry = valueEx69(json.findMember(doc, "retry".intoBytes()));
+  let vol = valueEx69(json.findMember(doc, "v".intoBytes()));
+  let miss = valueEx69(json.findMember(doc, "absent".intoBytes()));
+  let same3 = json.equal(json.Json.Int(3), json.Json.Float(3.0));
   out += "\nretry=3 (Int: ${isIntEx69(retry)}), v=2.0 (Int: ${isIntEx69(vol)})";
   out += "\nInt(3) = Float(3.0): ${same3}";
   let mut zoneText = "";
-  if let Option::Some(b) = json::asStr(valueEx69(json::findMember(doc, "zone".intoBytes()))) {
+  if let Option.Some(b) = json.asStr(valueEx69(json.findMember(doc, "zone".intoBytes()))) {
     zoneText = textEx69(b);
   }
-  out += "\nzone = ${zoneText}, depth ${json::depth(doc)} (missing key is Int: ${isIntEx69(miss)})";
-  let canon = textEx69(json::serialize(doc));
+  out += "\nzone = ${zoneText}, depth ${json.depth(doc)} (missing key is Int: ${isIntEx69(miss)})";
+  let canon = textEx69(json.serialize(doc));
   out += "\ncanonical: ${canon}";
   let bad = "{\"zone\":}".intoBytes();
   let mut failLine = "none";
-  if let Result::Err(e) = json::parse(bad) {
+  if let Result.Err(e) = json.parse(bad) {
     failLine = "${e.msg} at ${e.pos}";
   }
   out += "\nbad doc: ${failLine}";
-  (json::depth(doc), out)
+  (json.depth(doc), out)
 }
 
 // --- 82-typed-args.rho: zero-sample constructors and pinned type lists ---
@@ -181,8 +179,8 @@ enum ShapeEx82 {
 
 fn labelEx82(s: ShapeEx82) -> string {
   match s {
-    ShapeEx82::Point(n) => "p${n}",
-    ShapeEx82::Named(name) => name,
+    ShapeEx82.Point(n) => "p${n}",
+    ShapeEx82.Named(name) => name,
   }
 }
 
@@ -199,17 +197,17 @@ fn typedArgsEx82() -> (i32, string) {
   let mut cache = Map.new[string, i32]();
   cache.set("depth", nums.items.len());
   cache.set("labelled", 1);
-  let shape = Result::Ok[string, ShapeEx82]("cache");
+  let shape = Result.Ok[string, ShapeEx82]("cache");
   let note = match shape {
-    Result::Ok(tag) => tag,
-    Result::Err(s) => labelEx82(s),
+    Result.Ok(tag) => tag,
+    Result.Err(s) => labelEx82(s),
   };
   let mut depth = 0;
   match cache.get("depth") {
-    Option::Some(n) => {
+    Option.Some(n) => {
       depth = n;
     },
-    Option::None => {
+    Option.None => {
       depth = -1;
     },
   }
@@ -219,20 +217,20 @@ fn typedArgsEx82() -> (i32, string) {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let (csvValue, csvLines) = csvToJsonEx39();
-  let s = test::eqI32(s, "39-csv-to-json: the JSON document is 150 bytes", 150, csvValue);
-  let s = test::eqStr(s, "39-csv-to-json: printed lines", "rows  : 3 records, 2 stations\njson  : [{\"time\":\"0900\",\"station\":\"alpha\",\"temp_c\":20.3},{\"time\":\"0905\",\"station\":\"beta, east\",\"temp_c\":25.1},{\"time\":\"0910\",\"station\":\"alpha\",\"temp_c\":17.8}]", csvLines);
+  let s = test.eqI32(s, "39-csv-to-json: the JSON document is 150 bytes", 150, csvValue);
+  let s = test.eqStr(s, "39-csv-to-json: printed lines", "rows  : 3 records, 2 stations\njson  : [{\"time\":\"0900\",\"station\":\"alpha\",\"temp_c\":20.3},{\"time\":\"0905\",\"station\":\"beta, east\",\"temp_c\":25.1},{\"time\":\"0910\",\"station\":\"alpha\",\"temp_c\":17.8}]", csvLines);
 
   let (jValue, jLines) = jsonWalkEx69();
-  let s = test::eqI32(s, "69-json: the object nests three levels deep", 3, jValue);
-  let s = test::eqStr(s, "69-json: printed lines", "keys come back sorted: readings, retry, v, zone\nreadings[1] = 22 (Int: true), readings[0] = 21.5 (Int: false)\nretry=3 (Int: true), v=2.0 (Int: false)\nInt(3) = Float(3.0): true\nzone = attic, depth 3 (missing key is Int: false)\ncanonical: {\"readings\":[21.5,22,20],\"retry\":3,\"v\":2,\"zone\":\"attic\"}\nbad doc: unexpected character at 8", jLines);
+  let s = test.eqI32(s, "69-json: the object nests three levels deep", 3, jValue);
+  let s = test.eqStr(s, "69-json: printed lines", "keys come back sorted: readings, retry, v, zone\nreadings[1] = 22 (Int: true), readings[0] = 21.5 (Int: false)\nretry=3 (Int: true), v=2.0 (Int: false)\nInt(3) = Float(3.0): true\nzone = attic, depth 3 (missing key is Int: false)\ncanonical: {\"readings\":[21.5,22,20],\"retry\":3,\"v\":2,\"zone\":\"attic\"}\nbad doc: unexpected character at 8", jLines);
 
   let (taValue, taLines) = typedArgsEx82();
-  let s = test::eqI32(s, "82-typed-args: two stack items x16 + the pinned u 12", 44, taValue);
-  let s = test::eqStr(s, "82-typed-args: printed lines", "[n=1, w=2]\ncache depth=2", taLines);
+  let s = test.eqI32(s, "82-typed-args: two stack items x16 + the pinned u 12", 44, taValue);
+  let s = test.eqStr(s, "82-typed-args: printed lines", "[n=1, w=2]\ncache depth=2", taLines);
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

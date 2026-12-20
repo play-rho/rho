@@ -21,8 +21,8 @@ fn main() -> i32 {
   // The one sort: a new array in `byTime` order; the arrival log keeps
   // its messy order for anyone still holding it. The row prints through
   // the combinators: map renders each timestamp, join spaces the line.
-  let sorted = sort::sortBy(pings, byTime);
-  let line = text::join(iter::map(sorted, fn(t) => "${t}"), " ");
+  let sorted = sort.sortBy(pings, byTime);
+  let line = text.join(iter.map(sorted, fn(t) => "${t}"), " ");
   println("sorted: ${line}");
 
   // Exact membership: binarySearch is lowerBound plus the ordering's own

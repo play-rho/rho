@@ -249,7 +249,7 @@ execution). Every probe below ran; the outcomes are the record.
 **Bounds on views and field paths — holds, with fresh records.** Creation
 and element access on field-path views trap with the kind-1 record at
 every extreme: a reversed range names the start (`img.data[3..1]` →
-index 3, length 4); `i32::MIN` as start, `i32::MAX` as end, and both at
+index 3, length 4); `i32.MIN` as start, `i32.MAX` as end, and both at
 once report the true signed value with no wrap (index -2147483648);
 element access past a field-path view's window names the WINDOW's length,
 not the owner's (`v[2]` over `img.data[1..3]` → length 2), and the write

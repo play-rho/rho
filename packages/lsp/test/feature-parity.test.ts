@@ -29,7 +29,7 @@ import {
  * - the Show trait: a user impl's `show` completes and hovers with its own
  *   signature; a compiler-printed type's `show` hovers with the default
  *   printer's law note.
- * - `sort::byCmp` and every generic std fn: the qualified item hovers with
+ * - `sort.byCmp` and every generic std fn: the qualified item hovers with
  *   the written (generic) signature and the module's own doc comment — the
  *   sign law included — although the checker's tables key only the
  *   monomorphized instances.
@@ -46,7 +46,7 @@ import {
  * - `?` on Option: the propagated binding hovers its Option type; a
  *   forgotten std import publishes the pointed hint with the fix as the
  *   message and the import quickfix repairs the program for real.
- * - `while let Option::Some(v)`: the pattern binding hovers the payload
+ * - `while let Option.Some(v)`: the pattern binding hovers the payload
  *   type.
  */
 
@@ -291,7 +291,7 @@ describe("the Show trait: the LSP surfaces", () => {
   });
 });
 
-describe("sort::byCmp and the generic std fns: hover through the merge", () => {
+describe("sort.byCmp and the generic std fns: hover through the merge", () => {
   it("hovers the qualified generic with its written signature and the sign-law doc", () => {
     if (!stdAvailable()) return;
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-bycmp-"));
@@ -303,8 +303,8 @@ describe("sort::byCmp and the generic std fns: hover through the merge", () => {
         "fn main() -> i32 {",
         "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(5);",
-        "  let asc = sort::byCmp(xs, fn(a, b) => a - b);",
-        "  let desc = sort::byCmp(xs, fn(a, b) => b - a);",
+        "  let asc = sort.byCmp(xs, fn(a, b) => a - b);",
+        "  let desc = sort.byCmp(xs, fn(a, b) => b - a);",
         "  asc.get(0) + desc.get(0)",
         "}",
         "",
@@ -314,15 +314,15 @@ describe("sort::byCmp and the generic std fns: hover through the merge", () => {
       const h = createHarness();
       h.open(uri, source);
       assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics.map((d) => d.message), []);
-      const shown = hoverAt(h, uri, source, "sort::byCmp(xs, fn(a, b) => a - b)", 25) ?? "";
+      const shown = hoverAt(h, uri, source, "sort.byCmp(xs, fn(a, b) => a - b)", 25) ?? "";
       // The generic's own signature — the checker's tables key only the
-      // monomorphized instance (`sort::byCmp__i32`), so the declaration
+      // monomorphized instance (`sort.byCmp__i32`), so the declaration
       // answers from the merged module's AST, type parameters spelled.
-      assert.match(shown, /\(function\) pub fn sort::byCmp\[T\]\(a: Array\[T\], cmp: \(T, T\) -> i32\) -> Array\[T\]/);
+      assert.match(shown, /\(function\) pub fn sort.byCmp\[T\]\(a: Array\[T\], cmp: \(T, T\) -> i32\) -> Array\[T\]/);
       // The module's own doc comment rides along: the sign law named.
       assert.match(shown, /Cmp SIGN convention|sign law/);
       // The module segment hovers as the module.
-      assert.match(hoverAt(h, uri, source, "sort::byCmp(xs, fn(a, b) => a - b)", 31) ?? "", /\(module\) sort/);
+      assert.match(hoverAt(h, uri, source, "sort.byCmp(xs, fn(a, b) => a - b)", 31) ?? "", /\(module\) sort/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -341,7 +341,7 @@ describe("closures with expected-type inference: the LSP surfaces", () => {
         "fn main() -> i32 {",
         "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(5);",
-        "  let asc = sort::byCmp(xs, fn(a, b) => a - b);",
+        "  let asc = sort.byCmp(xs, fn(a, b) => a - b);",
         "  asc.get(0)",
         "}",
         "",
@@ -372,11 +372,11 @@ describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
         'import "std/pqueue";',
         "",
         "fn main() -> i32 {",
-        "  let mut h = pqueue::new(fn(a: i32, b: i32) -> bool { return a < b; });",
+        "  let mut h = pqueue.new(fn(a: i32, b: i32) -> bool { return a < b; });",
         "  h.push(3);",
         "  h.push(7);",
         "  let mut acc = 0;",
-        "  while let Option::Some(v) = h.pop() {",
+        "  while let Option.Some(v) = h.pop() {",
         "    acc += v;",
         "  }",
         "  acc",
@@ -389,7 +389,7 @@ describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
       h.open(uri, source);
       assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics.map((d) => d.message), []);
       const pushHover = hoverAt(h, uri, source, "h.push(3)", 6) ?? "";
-      assert.match(pushHover, /fn push\(mut self: pqueue::Heap\[i32\], v: i32\) -> unit/);
+      assert.match(pushHover, /fn push\(mut self: pqueue.Heap\[i32\], v: i32\) -> unit/);
       assert.match(pushHover, /heap in place|Add `v` to the heap/);
       // The while-let pattern binding hovers the payload type.
       assert.equal(hoverAt(h, uri, source, "acc += v;", 2), "```rho\nlet v: i32\n```");
@@ -417,7 +417,7 @@ describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
         'import "std/pqueue";',
         "",
         "fn main() -> i32 {",
-        "  let h = pqueue::new(fn(a: i32, b: i32) -> bool { return a < b; });",
+        "  let h = pqueue.new(fn(a: i32, b: i32) -> bool { return a < b; });",
         "  h.push(3);",
         "  0",
         "}",
@@ -506,16 +506,16 @@ describe("? on Option and the forgotten std import: the LSP surfaces", () => {
         'import "std/iter";',
         "",
         "fn firstPos(xs: Array[i32]) -> Option[i32] {",
-        "  let at = iter::position(xs, fn(x) => x > 2)?;",
-        "  Option::Some(at)",
+        "  let at = iter.position(xs, fn(x) => x > 2)?;",
+        "  Option.Some(at)",
         "}",
         "",
         "fn main() -> i32 {",
         "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(3);",
         "  match firstPos(xs) {",
-        "    Option::Some(v) => v,",
-        "    Option::None => 0,",
+        "    Option.Some(v) => v,",
+        "    Option.None => 0,",
         "  }",
         "}",
         "",
@@ -540,7 +540,7 @@ describe("? on Option and the forgotten std import: the LSP surfaces", () => {
         "fn main() -> i32 {",
         "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(3);",
-        "  let asc = sort::byCmp(xs, fn(a, b) => a - b);",
+        "  let asc = sort.byCmp(xs, fn(a, b) => a - b);",
         "  asc.get(0)",
         "}",
         "",
@@ -602,7 +602,7 @@ describe("inlay hints over a resolved analysis", () => {
         "fn main() -> i32 {",
         "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(5);",
-        "  let asc = sort::byCmp(xs, fn(a, b) => a - b);",
+        "  let asc = sort.byCmp(xs, fn(a, b) => a - b);",
         "  asc.get(0)",
         "}",
         "",

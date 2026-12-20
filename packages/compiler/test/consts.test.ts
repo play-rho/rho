@@ -20,8 +20,8 @@ import { join } from "node:path";
 //   law evaluates;
 // - every use site inlines the initializer, exactly like the literal it
 //   names: no export, no ABI row, no `--dts` declaration;
-// - module constants mangle to `module::NAME` and resolve through the
-//   ordinary import law (`lib::SCALE` needs the import; nothing re-exports).
+// - module constants mangle to `module.NAME` and resolve through the
+//   ordinary import law (`lib.SCALE` needs the import; nothing re-exports).
 //
 // Every program compiles through the real pipeline, runs in-process, and
 // ends with zero live objects.
@@ -207,7 +207,7 @@ describe("consts: modules and the ABI", () => {
   const rootDir = join(import.meta.dirname, "../../../..");
 
   it("an imported module's pub const resolves qualified and inlines", () => {
-    const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::scale(lib::SCALE)\n}\n';
+    const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib.scale(lib.SCALE)\n}\n';
     const lib =
       "/// The scaling factor.\npub const SCALE: i32 = 3;\n\npub fn scale(n: i32) -> i32 {\n  n * SCALE\n}\n";
     const pc = compileProject(main, {
@@ -219,9 +219,9 @@ describe("consts: modules and the ABI", () => {
 
   it("the no-re-export law holds for constants", () => {
     // lib is loaded (mid imports it) but main does not import it itself:
-    // lib::SCALE stays undefined in main, the same law fn names follow.
-    const main = 'import "mid.rho";\n\nfn main() -> i32 {\n  lib::SCALE\n}\n';
-    const mid = 'import "lib.rho";\n\npub fn mid(v: i32) -> i32 {\n  v * lib::SCALE\n}\n';
+    // lib.SCALE stays undefined in main, the same law fn names follow.
+    const main = 'import "mid.rho";\n\nfn main() -> i32 {\n  lib.SCALE\n}\n';
+    const mid = 'import "lib.rho";\n\npub fn mid(v: i32) -> i32 {\n  v * lib.SCALE\n}\n';
     const lib = "pub const SCALE: i32 = 3;\n";
     const pc = compileProject(main, {
       path: "main.rho",
@@ -251,7 +251,7 @@ describe("consts: modules and the ABI", () => {
     const math = readFileSync(join(rootDir, "std/math.rho"), "utf8");
     const parsed = parse(math);
     assert.equal(parsed.diagnostics.length, 0, "std/math.rho parses");
-    assert.ok(math.includes("pub fn pi() -> f64 {"), "math::pi() keeps its fn shape");
+    assert.ok(math.includes("pub fn pi() -> f64 {"), "math.pi() keeps its fn shape");
   });
 });
 

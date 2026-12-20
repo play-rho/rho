@@ -143,8 +143,8 @@ function aliasProject(): AliasProject {
     'import "b/tools.rho" as tb;',
     "",
     "fn main() -> i32 {",
-    "  let p = ta::Point { x: 3 };",
-    "  return ta::scale(p, 2).x + tb::unit();",
+    "  let p = ta.Point { x: 3 };",
+    "  return ta.scale(p, 2).x + tb.unit();",
     "}",
     "",
   ].join("\n");
@@ -152,7 +152,7 @@ function aliasProject(): AliasProject {
     'import "a/tools.rho" as helper;',
     "",
     "fn other() -> i32 {",
-    "  helper::Point { x: 1 }.x",
+    "  helper.Point { x: 1 }.x",
     "}",
     "",
   ].join("\n");
@@ -200,19 +200,19 @@ describe("go-to-definition on an import alias", () => {
       h.open(p.mainUri, p.main);
       const headLoc = h.request("textDocument/definition", {
         textDocument: { uri: p.mainUri },
-        position: positionOf(p.main, "ta::scale(p, 2).x"),
+        position: positionOf(p.main, "ta.scale(p, 2).x"),
       }) as { uri: string; range: LspRange };
       assert.equal(headLoc.uri, p.unitUri, "the aliased head opens the target file");
       const itemLoc = h.request("textDocument/definition", {
         textDocument: { uri: p.mainUri },
-        position: positionOf(p.main, "ta::scale(p, 2).x", "ta::".length),
+        position: positionOf(p.main, "ta.scale(p, 2).x", "ta.".length),
       }) as { uri: string; range: LspRange };
       assert.equal(itemLoc.uri, p.unitUri, "the item resolves into its unit");
       assert.ok(itemLoc.range.start.line > 0, "the item lands past the unit's struct");
       // The struct-literal and its type ride the same alias law.
       const litLoc = h.request("textDocument/definition", {
         textDocument: { uri: p.mainUri },
-        position: positionOf(p.main, "ta::Point { x: 3 }"),
+        position: positionOf(p.main, "ta.Point { x: 3 }"),
       }) as { uri: string; range: LspRange };
       assert.equal(litLoc.uri, p.unitUri);
     } finally {
@@ -231,10 +231,10 @@ describe("rename of an import alias", () => {
     try {
       const h = createHarness();
       h.open(p.mainUri, p.main);
-      // From a use site: the caret on `tb` of `tb::unit()`.
+      // From a use site: the caret on `tb` of `tb.unit()`.
       const edit = h.request("textDocument/rename", {
         textDocument: { uri: p.mainUri },
-        position: positionOf(p.main, "tb::unit()"),
+        position: positionOf(p.main, "tb.unit()"),
         newName: "kit",
       }) as WorkspaceEdit;
       const changes = edit.documentChanges ?? [];
@@ -245,7 +245,7 @@ describe("rename of an import alias", () => {
       const renamed = applyEdits(p.main, changes[0]!.edits);
       assert.equal(renamed.split("kit").length - 1, 2, `two occurrences renamed: ${renamed}`);
       assert.ok(renamed.includes('import "b/tools.rho" as kit;'), renamed);
-      assert.ok(renamed.includes("kit::unit()"), renamed);
+      assert.ok(renamed.includes("kit.unit()"), renamed);
       assert.ok(!renamed.includes("tb"), renamed);
       // The proof: the renamed project compiles with the real compiler.
       writeFileSync(join(p.dir, "main.rho"), renamed);
@@ -280,7 +280,7 @@ describe("rename of an import alias", () => {
       assert.equal(changes[0]!.edits.length, 2, "the declaration and the one use");
       const renamed = applyEdits(p.main, changes[0]!.edits);
       assert.ok(renamed.includes('import "b/tools.rho" as units;'), renamed);
-      assert.ok(renamed.includes("units::unit()"), renamed);
+      assert.ok(renamed.includes("units.unit()"), renamed);
     } finally {
       rmSync(p.dir, { recursive: true, force: true });
     }
@@ -297,7 +297,7 @@ describe("rename of an import alias", () => {
         () =>
           h.request("textDocument/rename", {
             textDocument: { uri: p.mainUri },
-            position: positionOf(p.main, "tb::unit()"),
+            position: positionOf(p.main, "tb.unit()"),
             newName: "ta",
           }),
         (error: Error) => error.message.includes("already bound"),
@@ -321,8 +321,8 @@ describe("auto-import quick fixes under aliases", () => {
       // already carries the module — but main.rho does not bind it, and the
       // fix must offer the plain import spelling.
       const unit = "pub fn probe() -> i32 {\n  5\n}\n";
-      const main = 'import "a/tools.rho" as ta;\n\nfn main() -> i32 {\n  helper::probe()\n}\n';
-      const other = 'import "helper.rho" as helper;\n\nfn other() -> i32 {\n  helper::probe()\n}\n';
+      const main = 'import "a/tools.rho" as ta;\n\nfn main() -> i32 {\n  helper.probe()\n}\n';
+      const other = 'import "helper.rho" as helper;\n\nfn other() -> i32 {\n  helper.probe()\n}\n';
       mkdirSync(join(dir, "a"), { recursive: true });
       writeFileSync(join(dir, "a", "tools.rho"), "pub fn a() -> i32 { 1 }\n");
       writeFileSync(join(dir, "helper.rho"), unit);
@@ -337,15 +337,15 @@ describe("auto-import quick fixes under aliases", () => {
       const codeActions = h.request("textDocument/codeAction", {
         textDocument: { uri: mainUri },
         range: {
-          start: positionOf(main, "helper::probe()"),
-          end: positionOf(main, "helper::probe()", "helper".length),
+          start: positionOf(main, "helper.probe()"),
+          end: positionOf(main, "helper.probe()", "helper".length),
         },
         context: {
           diagnostics: [
             {
               range: {
-                start: positionOf(main, "helper::probe()"),
-                end: positionOf(main, "helper::probe()", "helper".length),
+                start: positionOf(main, "helper.probe()"),
+                end: positionOf(main, "helper.probe()", "helper".length),
               },
               severity: 1,
               message: "unknown enum 'helper'",

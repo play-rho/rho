@@ -49,11 +49,11 @@ pub enum CsvLogErr {
 
 // The refusal as the entry prints it. Rows number the way std/csv
 // numbers them: 1-based over every record, the header included, so a
-// row number here and a `row N` from csv::parse are the same row.
+// row number here and a `row N` from csv.parse are the same row.
 pub fn errText(e: CsvLogErr) -> string {
   match e {
-    CsvLogErr::Shape(msg, line, col) => "line ${line}:${col}: ${msg}",
-    CsvLogErr::Cell(line, row, col, msg) => "line ${line} (row ${row}) column '${col}': ${msg}",
+    CsvLogErr.Shape(msg, line, col) => "line ${line}:${col}: ${msg}",
+    CsvLogErr.Cell(line, row, col, msg) => "line ${line} (row ${row}) column '${col}': ${msg}",
   }
 }
 
@@ -69,65 +69,65 @@ struct ColMap {
 
 // Parse the whole line array as a CSV log; the first refusal answers
 // `Err`.
-pub fn parseCsvLog(lines: Array[string]) -> Result[Array[model::Event], CsvLogErr] {
-  let src = readin::imageOf(lines);
-  let plan = match csv::parse(src) {
-    Result::Ok(p) => p,
-    Result::Err(e) => return Result::Err(CsvLogErr::Shape(e.msg, e.line, e.col)),
+pub fn parseCsvLog(lines: Array[string]) -> Result[Array[model.Event], CsvLogErr] {
+  let src = readin.imageOf(lines);
+  let plan = match csv.parse(src) {
+    Result.Ok(p) => p,
+    Result.Err(e) => return Result.Err(CsvLogErr.Shape(e.msg, e.line, e.col)),
   };
 
-  // No records at all: csv::parse's own empty-input law — a document
+  // No records at all: csv.parse's own empty-input law — a document
   // with no header row has no events and refuses nothing.
-  if csv::recordCount(plan) == 0 {
-    let none: Array[model::Event] = Array.new();
-    return Result::Ok(none);
+  if csv.recordCount(plan) == 0 {
+    let none: Array[model.Event] = Array.new();
+    return Result.Ok(none);
   }
 
   let cols = match headerOf(plan, src) {
-    Result::Ok(c) => c,
-    Result::Err(e) => return Result::Err(e),
+    Result.Ok(c) => c,
+    Result.Err(e) => return Result.Err(e),
   };
   let starts = lineStarts(lines);
-  let mut events: Array[model::Event] = Array.new();
+  let mut events: Array[model.Event] = Array.new();
   let mut r = 1;
-  while r < csv::recordCount(plan) {
+  while r < csv.recordCount(plan) {
     match rowEvent(src, plan, cols, r, starts) {
-      Result::Ok(ev) => {
+      Result.Ok(ev) => {
         events.push(ev);
       },
-      Result::Err(e) => return Result::Err(e),
+      Result.Err(e) => return Result.Err(e),
     }
     r += 1;
   }
-  Result::Ok(events)
+  Result.Ok(events)
 }
 
 // Record 0 to the column layout; a required column missing refuses at
 // row 0.
-fn headerOf(plan: csv::CsvPlan, src: Bytes) -> Result[ColMap, CsvLogErr] {
-  let n = csv::fieldCount(plan, 0);
+fn headerOf(plan: csv.CsvPlan, src: Bytes) -> Result[ColMap, CsvLogErr] {
+  let n = csv.fieldCount(plan, 0);
   let mut ts = -1;
   let mut level = -1;
   let mut msg = -1;
-  let mut svc: Option[i32] = Option::None;
-  let mut dur: Option[i32] = Option::None;
+  let mut svc: Option[i32] = Option.None;
+  let mut dur: Option[i32] = Option.None;
   let mut f = 0;
   while f < n {
     let name = cellText(src, plan, 0, f);
     let name = match name {
-      Option::Some(s) => s,
-      Option::None => return headerErr("", "header cell is not valid UTF-8"),
+      Option.Some(s) => s,
+      Option.None => return headerErr("", "header cell is not valid UTF-8"),
     };
-    if text::eqIgnoreCase(name, "ts") {
+    if text.eqIgnoreCase(name, "ts") {
       ts = f;
-    } else if text::eqIgnoreCase(name, "level") {
+    } else if text.eqIgnoreCase(name, "level") {
       level = f;
-    } else if text::eqIgnoreCase(name, "msg") {
+    } else if text.eqIgnoreCase(name, "msg") {
       msg = f;
-    } else if text::eqIgnoreCase(name, "service") {
-      svc = Option::Some(f);
-    } else if text::eqIgnoreCase(name, "dur_ms") {
-      dur = Option::Some(f);
+    } else if text.eqIgnoreCase(name, "service") {
+      svc = Option.Some(f);
+    } else if text.eqIgnoreCase(name, "dur_ms") {
+      dur = Option.Some(f);
     }
     f += 1;
   }
@@ -140,104 +140,104 @@ fn headerOf(plan: csv::CsvPlan, src: Bytes) -> Result[ColMap, CsvLogErr] {
   if msg < 0 {
     return headerErr("msg", "the header names no 'msg' column");
   }
-  Result::Ok(ColMap { ts: ts, level: level, msg: msg, svc: svc, dur: dur })
+  Result.Ok(ColMap { ts: ts, level: level, msg: msg, svc: svc, dur: dur })
 }
 
 // The text of one cell, or None when the bytes are not UTF-8 (the
 // parser's byte ranges can cut anywhere, so a torn character is a
 // refusal, not a replacement).
-fn cellText(src: Bytes, plan: csv::CsvPlan, r: i32, f: i32) -> Option[string] {
-  string::from_bytes(csv::fieldBytes(src, plan, r, f))
+fn cellText(src: Bytes, plan: csv.CsvPlan, r: i32, f: i32) -> Option[string] {
+  string.from_bytes(csv.fieldBytes(src, plan, r, f))
 }
 
 // One record to one event; the cell refusals carry the row's start line.
 fn rowEvent(
   src: Bytes,
-  plan: csv::CsvPlan,
+  plan: csv.CsvPlan,
   cols: ColMap,
   r: i32,
   starts: Array[i32],
-) -> Result[model::Event, CsvLogErr] {
+) -> Result[model.Event, CsvLogErr] {
   let line = rowLine(plan, r, starts);
 
   let tsText = match cellText(src, plan, r, cols.ts) {
-    Option::Some(s) => s,
-    Option::None => return cellErr(line, r + 1, "ts", "cell is not valid UTF-8"),
+    Option.Some(s) => s,
+    Option.None => return cellErr(line, r + 1, "ts", "cell is not valid UTF-8"),
   };
-  let ts = match model::tsParse(tsText) {
-    Result::Ok(t) => t,
-    Result::Err(e) => return cellErr(line, r + 1, "ts", "bad ts '${e.text}': ${e.msg}"),
+  let ts = match model.tsParse(tsText) {
+    Result.Ok(t) => t,
+    Result.Err(e) => return cellErr(line, r + 1, "ts", "bad ts '${e.text}': ${e.msg}"),
   };
 
   let lvlText = match cellText(src, plan, r, cols.level) {
-    Option::Some(s) => s,
-    Option::None => return cellErr(line, r + 1, "level", "cell is not valid UTF-8"),
+    Option.Some(s) => s,
+    Option.None => return cellErr(line, r + 1, "level", "cell is not valid UTF-8"),
   };
-  let level = match model::levelParse(lvlText) {
-    Result::Ok(l) => l,
-    Result::Err(raw) => return cellErr(line, r + 1, "level", "unknown level '${raw}'"),
+  let level = match model.levelParse(lvlText) {
+    Result.Ok(l) => l,
+    Result.Err(raw) => return cellErr(line, r + 1, "level", "unknown level '${raw}'"),
   };
 
   let msgText = match cellText(src, plan, r, cols.msg) {
-    Option::Some(s) => s,
-    Option::None => return cellErr(line, r + 1, "msg", "cell is not valid UTF-8"),
+    Option.Some(s) => s,
+    Option.None => return cellErr(line, r + 1, "msg", "cell is not valid UTF-8"),
   };
 
   // service: an empty cell is "no service", the "-" the JSONL default
   // spells.
   let mut svc = "-";
   match cols.svc {
-    Option::Some(f) => {
+    Option.Some(f) => {
       let s = match cellText(src, plan, r, f) {
-        Option::Some(s) => s,
-        Option::None => return cellErr(line, r + 1, "service", "cell is not valid UTF-8"),
+        Option.Some(s) => s,
+        Option.None => return cellErr(line, r + 1, "service", "cell is not valid UTF-8"),
       };
       if s != "" {
         svc = s;
       }
     },
-    Option::None => {},
+    Option.None => {},
   }
 
   // dur_ms: an empty cell is "no duration"; otherwise an integer,
   // strictly, the same law the JSONL reader serves.
-  let mut durOpt: Option[i64] = Option::None;
+  let mut durOpt: Option[i64] = Option.None;
   match cols.dur {
-    Option::Some(f) => {
+    Option.Some(f) => {
       let s = match cellText(src, plan, r, f) {
-        Option::Some(s) => s,
-        Option::None => return cellErr(line, r + 1, "dur_ms", "cell is not valid UTF-8"),
+        Option.Some(s) => s,
+        Option.None => return cellErr(line, r + 1, "dur_ms", "cell is not valid UTF-8"),
       };
       if s != "" {
-        match parse::parseI64(s) {
-          Result::Ok(ms) => {
+        match parse.parseI64(s) {
+          Result.Ok(ms) => {
             if ms < 0 {
               return cellErr(line, r + 1, "dur_ms", "dur_ms must be a non-negative integer");
             }
-            durOpt = Option::Some(ms);
+            durOpt = Option.Some(ms);
           },
-          Result::Err(_) => {
+          Result.Err(_) => {
             return cellErr(line, r + 1, "dur_ms", "dur_ms must be a non-negative integer");
           },
         }
       }
     },
-    Option::None => {},
+    Option.None => {},
   }
 
-  Result::Ok(
-    model::Event { secs: ts.0, millis: ts.1, level: level, svc: svc, msg: msgText, dur: durOpt },
+  Result.Ok(
+    model.Event { secs: ts.0, millis: ts.1, level: level, svc: svc, msg: msgText, dur: durOpt },
   )
 }
 
 // The positioned-refusal shape, spelled once per answer type: the
 // header answers a ColMap, the rows answer Events.
 fn headerErr(col: string, msg: string) -> Result[ColMap, CsvLogErr] {
-  Result::Err(CsvLogErr::Cell(1, 1, col, msg))
+  Result.Err(CsvLogErr.Cell(1, 1, col, msg))
 }
 
-fn cellErr(line: i32, row: i32, col: string, msg: string) -> Result[model::Event, CsvLogErr] {
-  Result::Err(CsvLogErr::Cell(line, row, col, msg))
+fn cellErr(line: i32, row: i32, col: string, msg: string) -> Result[model.Event, CsvLogErr] {
+  Result.Err(CsvLogErr.Cell(line, row, col, msg))
 }
 
 // The byte offset where each image line starts (line i of the array
@@ -257,8 +257,8 @@ fn lineStarts(lines: Array[string]) -> Array[i32] {
 // no byte range (every field was empty), so the search falls to the next
 // record's first range, and past the last record to the image end — the
 // line an editor would land on walking from the top.
-fn rowLine(plan: csv::CsvPlan, r: i32, starts: Array[i32]) -> i32 {
-  let rows = csv::recordCount(plan);
+fn rowLine(plan: csv.CsvPlan, r: i32, starts: Array[i32]) -> i32 {
+  let rows = csv.recordCount(plan);
   let mut row = r;
   while row < rows {
     let off = firstSegOf(plan, row);
@@ -273,7 +273,7 @@ fn rowLine(plan: csv::CsvPlan, r: i32, starts: Array[i32]) -> i32 {
 // The first real (start >= 0) byte range of record `r`, or -1 when the
 // record has none. segs is flat in (start, end) pairs, fieldOff[i] is
 // where field i's pairs begin, rowField[r] is record r's first field.
-fn firstSegOf(plan: csv::CsvPlan, r: i32) -> i32 {
+fn firstSegOf(plan: csv.CsvPlan, r: i32) -> i32 {
   if r < 0 || r + 1 >= plan.rowField.len() {
     return -1;
   }
@@ -303,5 +303,5 @@ fn firstSegOf(plan: csv::CsvPlan, r: i32) -> i32 {
 // is exactly the containing line's 1-based number (line 1 starts the
 // table).
 fn lineOfByte(starts: Array[i32], off: i32) -> i32 {
-  sort::lowerBound(starts, off + 1, fn(a, b) => a < b)
+  sort.lowerBound(starts, off + 1, fn(a, b) => a < b)
 }

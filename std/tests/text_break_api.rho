@@ -75,8 +75,8 @@ fn makeScale(scale: i32) -> (string) -> i32 {
 }
 
 // The lines of the first fit, |-joined: the compact pinning shape.
-fn joined(text: string, maxWidth: i32, measure: (string) -> i32) -> string {
-  text::join(text::lineBreaks(text, maxWidth, measure), "|")
+fn joined(s: string, maxWidth: i32, measure: (string) -> i32) -> string {
+  text.join(text.lineBreaks(s, maxWidth, measure), "|")
 }
 
 fn main() -> i32 {
@@ -87,24 +87,24 @@ fn main() -> i32 {
   // (10-13); the close-then-resume law (14); CJK punctuation alone
   // creates no opportunities (15); the whole Katakana block is script
   // (16); apostrophes are ordinary (17); one long mixed run (18).
-  println("1=${showPts(text::breakPoints("aa bb cc"))}");
-  println("2=${showPts(text::breakPoints("aa   bb"))}");
-  println("3=${showPts(text::breakPoints("漢字テスト"))}");
-  println("4=${showPts(text::breakPoints("ひらがなカタカナ"))}");
-  println("5=${showPts(text::breakPoints("hello漢字world"))}");
-  println("6=${showPts(text::breakPoints("漢字 test"))}");
-  println("7=${showPts(text::breakPoints("漢字、 テスト"))}");
-  println("8=${showPts(text::breakPoints("（漢字）です"))}");
-  println("9=${showPts(text::breakPoints("x (y) z"))}");
-  println("10=${showPts(text::breakPoints("hello"))}");
-  println("11=${showPts(text::breakPoints("ab😀漢"))}");
-  println("12=${showPts(text::breakPoints(""))}");
-  println("13=${showPts(text::breakPoints("x"))}");
-  println("14=${showPts(text::breakPoints("漢。次"))}");
-  println("15=${showPts(text::breakPoints("x，y"))}");
-  println("16=${showPts(text::breakPoints("テー"))}");
-  println("17=${showPts(text::breakPoints("don't stop"))}");
-  println("18=${showPts(text::breakPoints("漢字テストは、言葉です。"))}");
+  println("1=${showPts(text.breakPoints("aa bb cc"))}");
+  println("2=${showPts(text.breakPoints("aa   bb"))}");
+  println("3=${showPts(text.breakPoints("漢字テスト"))}");
+  println("4=${showPts(text.breakPoints("ひらがなカタカナ"))}");
+  println("5=${showPts(text.breakPoints("hello漢字world"))}");
+  println("6=${showPts(text.breakPoints("漢字 test"))}");
+  println("7=${showPts(text.breakPoints("漢字、 テスト"))}");
+  println("8=${showPts(text.breakPoints("（漢字）です"))}");
+  println("9=${showPts(text.breakPoints("x (y) z"))}");
+  println("10=${showPts(text.breakPoints("hello"))}");
+  println("11=${showPts(text.breakPoints("ab😀漢"))}");
+  println("12=${showPts(text.breakPoints(""))}");
+  println("13=${showPts(text.breakPoints("x"))}");
+  println("14=${showPts(text.breakPoints("漢。次"))}");
+  println("15=${showPts(text.breakPoints("x，y"))}");
+  println("16=${showPts(text.breakPoints("テー"))}");
+  println("17=${showPts(text.breakPoints("don't stop"))}");
+  println("18=${showPts(text.breakPoints("漢字テストは、言葉です。"))}");
 
   // lineBreaks: the greedy first-fit (19-22); mid-CJK breaks forced by
   // the width while no Latin word ever splits (23, 26); the termination
@@ -123,8 +123,8 @@ fn main() -> i32 {
   println("25=${joined("漢字テスト", -3, widthChars)}");
   println("26=${joined("hello", 2, widthChars)}");
   println("27=${joined("aa bb ", 3, widthChars)}");
-  println("28=${showArr(text::lineBreaks("", 10, widthChars))}");
-  println("29=${showArr(text::lineBreaks("   ", 2, widthChars))}");
+  println("28=${showArr(text.lineBreaks("", 10, widthChars))}");
+  println("29=${showArr(text.lineBreaks("   ", 2, widthChars))}");
   println("30=${joined("  x y", 3, widthChars)}");
   println("31=${joined("  ab", 1, widthChars)}");
 
@@ -141,8 +141,8 @@ fn main() -> i32 {
   // points, run twice (34 pins the verdict, 35-36 the values).
   let once = joined("漢字 テスト です", 5, widthChars);
   let again = joined("漢字 テスト です", 5, widthChars);
-  let bpOnce = showPts(text::breakPoints("漢字 テスト です"));
-  let bpAgain = showPts(text::breakPoints("漢字 テスト です"));
+  let bpOnce = showPts(text.breakPoints("漢字 テスト です"));
+  let bpAgain = showPts(text.breakPoints("漢字 テスト です"));
   let same = if once == again && bpOnce == bpAgain {
     1
   } else {
@@ -155,12 +155,12 @@ fn main() -> i32 {
   // isCjkChar: the three blocks whole (Han, Hiragana, Katakana, the
   // prolonged mark ー included), CJK punctuation and everything else on
   // the ordinary side — 、 。 fullwidth Ａ, ASCII, é, Hangul, the emoji.
-  println("37=${flag01(text::isCjkChar('漢'))}${flag01(text::isCjkChar('ひ'))}${flag01(text::isCjkChar('テ'))}${flag01(text::isCjkChar('ー'))}${flag01(text::isCjkChar('、'))}${flag01(text::isCjkChar('。'))}${flag01(text::isCjkChar('Ａ'))}${flag01(text::isCjkChar('A'))}${flag01(text::isCjkChar('é'))}${flag01(text::isCjkChar('한'))}${flag01(text::isCjkChar('😀'))}");
+  println("37=${flag01(text.isCjkChar('漢'))}${flag01(text.isCjkChar('ひ'))}${flag01(text.isCjkChar('テ'))}${flag01(text.isCjkChar('ー'))}${flag01(text.isCjkChar('、'))}${flag01(text.isCjkChar('。'))}${flag01(text.isCjkChar('Ａ'))}${flag01(text.isCjkChar('A'))}${flag01(text.isCjkChar('é'))}${flag01(text.isCjkChar('한'))}${flag01(text.isCjkChar('😀'))}");
 
   // The whole pipeline on one mixed paragraph: the raw points, then the
   // lines at a width that forces mid-CJK breaks and keeps "rho" and
   // "wasm" whole (the driver's shape is the claimcheck probe's too).
   println("38=${joined("rho はコンパイラで wasm を出力する", 10, widthChars)}");
-  println("39=${showPts(text::breakPoints("rho はコンパイラで wasm を出力する"))}");
+  println("39=${showPts(text.breakPoints("rho はコンパイラで wasm を出力する"))}");
   0
 }

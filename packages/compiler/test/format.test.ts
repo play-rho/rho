@@ -19,7 +19,9 @@ function astShape(source: string): unknown {
     if (node === null || typeof node !== "object") return node;
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-      if (key === "span" || key.endsWith("Span")) continue;
+      // `segmentSpans` is the path chain's per-segment span list — layout,
+      // not shape, exactly like the single-span keys.
+      if (key === "span" || key.endsWith("Span") || key === "segmentSpans") continue;
       out[key] = strip(value);
     }
     return out;
@@ -1326,14 +1328,14 @@ fn main() -> i32 {
 
   it("wraps a fn declaration's parameter list with the closer back at the header", () => {
     assertWellFormatted(
-      `pub fn genPair_____[A, B](drawA_______: (random::Xo, i32) -> (random::Xo, A), shrinkA_____: (A) -> Array[A]) -> (random::Xo, (A, B)) {
+      `pub fn genPair_____[A, B](drawA_______: (random.Xo, i32) -> (random.Xo, A), shrinkA_____: (A) -> Array[A]) -> (random.Xo, (A, B)) {
   0
 }
 `,
       `pub fn genPair_____[A, B](
-  drawA_______: (random::Xo, i32) -> (random::Xo, A),
+  drawA_______: (random.Xo, i32) -> (random.Xo, A),
   shrinkA_____: (A) -> Array[A],
-) -> (random::Xo, (A, B)) {
+) -> (random.Xo, (A, B)) {
   0
 }
 `,

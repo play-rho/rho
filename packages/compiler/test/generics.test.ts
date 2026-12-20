@@ -94,8 +94,8 @@ describe("user-defined generics: structs", () => {
           sum = sum + e.val;
         }
         match log.index.get("e3") {
-          Option::Some(v) => { sum = sum + v * 100; }
-          Option::None => { sum = sum + 9999; }
+          Option.Some(v) => { sum = sum + v * 100; }
+          Option.None => { sum = sum + 9999; }
         }
         return sum + log.items.len();
       }
@@ -193,21 +193,21 @@ describe("user-defined generics: enums", () => {
 
       fn area(s: Shape[i32]) -> i32 {
         return match s {
-          Shape::Point(_) => 0,
-          Shape::Tagged(w, h) => w * h,
+          Shape.Point(_) => 0,
+          Shape.Tagged(w, h) => w * h,
         };
       }
 
       fn main() -> i32 {
-        let a: Shape[i32] = Shape::Tagged(3, 4);
-        let b: Shape[string] = Shape::Point("origin");
+        let a: Shape[i32] = Shape.Tagged(3, 4);
+        let b: Shape[string] = Shape.Point("origin");
         return area(a) + b_match(b);
       }
 
       fn b_match(s: Shape[string]) -> i32 {
         return match s {
-          Shape::Point(name) => name.len(),
-          Shape::Tagged(a, b) => a.len() + b.len(),
+          Shape.Point(name) => name.len(),
+          Shape.Tagged(a, b) => a.len() + b.len(),
         };
       }
     `);
@@ -224,13 +224,13 @@ describe("user-defined generics: enums", () => {
 
       fn count(t: Tree[string]) -> i32 {
         return match t {
-          Tree::Leaf(_) => 1,
-          Tree::Node(l, _, r) => 1 + count(l) + count(r),
+          Tree.Leaf(_) => 1,
+          Tree.Node(l, _, r) => 1 + count(l) + count(r),
         };
       }
 
       fn main() -> i32 {
-        let t: Tree[string] = Tree::Node(Tree::Leaf("l"), "m", Tree::Node(Tree::Leaf("x"), "y", Tree::Leaf("z")));
+        let t: Tree[string] = Tree.Node(Tree.Leaf("l"), "m", Tree.Node(Tree.Leaf("x"), "y", Tree.Leaf("z")));
         return count(t);
       }
     `);
@@ -248,8 +248,8 @@ describe("user-defined generics: enums", () => {
 
       fn pull(t: Tree[i32]) -> i32 {
         return match t {
-          Tree::Leaf(v) => v,
-          Tree::Node(sub, v) => pull(sub) + v,
+          Tree.Leaf(v) => v,
+          Tree.Node(sub, v) => pull(sub) + v,
         };
       }
 
@@ -257,9 +257,9 @@ describe("user-defined generics: enums", () => {
         let mut forest: Array[Tree[i32]] = array_new();
         for i in 0..200 {
           if i % 2 == 0 {
-            forest.push(Tree::Leaf(i));
+            forest.push(Tree.Leaf(i));
           } else {
-            forest.push(Tree::Node(Tree::Leaf(i - 1), i));
+            forest.push(Tree.Node(Tree.Leaf(i - 1), i));
           }
         }
         let mut sum = 0;
@@ -279,7 +279,7 @@ describe("user-defined generics: enums", () => {
       `
       enum Tree[T] { Leaf(T), Node(Tree[T], T) }
       fn main() -> i32 {
-        let t = Tree::Leaf(5);
+        let t = Tree.Leaf(5);
         return 0;
       }
       `,
@@ -445,9 +445,9 @@ describe("user-defined generics: functions and inference", () => {
     const { value, live } = await runMain(`
       fn find[T](xs: Array[T], at: i32) -> Option[T] {
         if at >= 0 && at < xs.len() {
-          return Option::Some(xs.get(at));
+          return Option.Some(xs.get(at));
         }
-        return Option::None;
+        return Option.None;
       }
 
       fn main() -> i32 {
@@ -456,18 +456,18 @@ describe("user-defined generics: functions and inference", () => {
         words.push("second");
         let mut acc = 0;
         match find(words, 1) {
-          Option::Some(w) => { acc = acc + w.len(); }
-          Option::None => { acc = acc + 1000; }
+          Option.Some(w) => { acc = acc + w.len(); }
+          Option.None => { acc = acc + 1000; }
         }
         match find(words, 9) {
-          Option::Some(w) => { acc = acc + 1000; }
-          Option::None => { acc = acc + 3; }
+          Option.Some(w) => { acc = acc + 1000; }
+          Option.None => { acc = acc + 3; }
         }
         let mut hits: Array[i32] = array_new();
         hits.push(30);
         match find(hits, 0) {
-          Option::Some(v) => { acc = acc + v; }
-          Option::None => { acc = acc + 1; }
+          Option.Some(v) => { acc = acc + v; }
+          Option.None => { acc = acc + 1; }
         }
         return acc;
       }
@@ -638,29 +638,29 @@ describe("user-defined generics: inherent impls and methods", () => {
       impl Tree[T] {
         fn size(self) -> i32 {
           return match self {
-            Tree::Leaf(_) => 1,
-            Tree::Node(l, _) => 1 + l.size(),
+            Tree.Leaf(_) => 1,
+            Tree.Node(l, _) => 1 + l.size(),
           };
         }
         fn deepest(self) -> Option[T] {
           return match self {
-            Tree::Leaf(v) => Option::Some(v),
-            Tree::Node(l, _) => l.deepest(),
+            Tree.Leaf(v) => Option.Some(v),
+            Tree.Node(l, _) => l.deepest(),
           };
         }
       }
 
       fn main() -> i32 {
-        let t: Tree[i32] = Tree::Node(Tree::Node(Tree::Leaf(9), 8), 7);
+        let t: Tree[i32] = Tree.Node(Tree.Node(Tree.Leaf(9), 8), 7);
         let mut acc = t.size() * 10;
         match t.deepest() {
-          Option::Some(v) => { acc = acc + v; }
-          Option::None => { acc = acc + 1000; }
+          Option.Some(v) => { acc = acc + v; }
+          Option.None => { acc = acc + 1000; }
         }
-        let leaf: Tree[string] = Tree::Leaf("done");
+        let leaf: Tree[string] = Tree.Leaf("done");
         match leaf.deepest() {
-          Option::Some(s) => { acc = acc + s.len(); }
-          Option::None => { acc = acc + 1000; }
+          Option.Some(s) => { acc = acc + s.len(); }
+          Option.None => { acc = acc + 1000; }
         }
         return acc;
       }
@@ -728,12 +728,12 @@ describe("user-defined generics: nesting and built-ins", () => {
 
       fn main() -> i32 {
         let inner: Pair[i32, string] = Pair { a: 5, b: "s" };
-        let tree: Tree[i32] = Tree::Leaf(9);
+        let tree: Tree[i32] = Tree.Leaf(9);
         let outer: Pair[Pair[i32, string], Tree[i32]] = Pair { a: inner, b: tree };
         let mut acc = outer.a.a;
         match outer.b {
-          Tree::Leaf(v) => { acc = acc + v; }
-          Tree::Node(sub, v) => { acc = acc + v; }
+          Tree.Leaf(v) => { acc = acc + v; }
+          Tree.Node(sub, v) => { acc = acc + v; }
         }
         return acc;
       }
@@ -747,32 +747,32 @@ describe("user-defined generics: nesting and built-ins", () => {
       struct Box[T] { v: T }
 
       fn parse(n: i32) -> Result[string, i32] {
-        if n >= 0 { return Result::Ok("ok"); }
-        return Result::Err(n);
+        if n >= 0 { return Result.Ok("ok"); }
+        return Result.Err(n);
       }
 
       fn main() -> i32 {
-        let o: Option[Box[i32]] = Option::Some(Box { v: 5 });
+        let o: Option[Box[i32]] = Option.Some(Box { v: 5 });
         let mut acc = 0;
         match o {
-          Option::Some(b) => { acc = acc + b.v; }
-          Option::None => { acc = acc + 100; }
+          Option.Some(b) => { acc = acc + b.v; }
+          Option.None => { acc = acc + 100; }
         }
         match parse(3) {
-          Result::Ok(s) => { acc = acc + s.len(); }
-          Result::Err(_) => { acc = acc + 100; }
+          Result.Ok(s) => { acc = acc + s.len(); }
+          Result.Err(_) => { acc = acc + 100; }
         }
         let held: Box[i32] = Box { v: 7 };
         let w: weak[Box[i32]] = weak_new(held);
         match weak_upgrade(w) {
-          Option::Some(strong) => { acc = acc + strong.v; }
-          Option::None => { acc = acc + 100; }
+          Option.Some(strong) => { acc = acc + strong.v; }
+          Option.None => { acc = acc + 100; }
         }
         let mut m: Map[string, i32] = map_new();
         m.set("k", 4);
         match m.get("k") {
-          Option::Some(v) => { acc = acc + v; }
-          Option::None => { acc = acc + 100; }
+          Option.Some(v) => { acc = acc + v; }
+          Option.None => { acc = acc + 100; }
         }
         let mut st: Set[i32] = set_new();
         st.add(2);
@@ -805,8 +805,8 @@ describe("user-defined generics: nesting and built-ins", () => {
         let mut lookup: Map[i32, Pair[i32, i32]] = map_new();
         lookup.set(9, Pair { a: 3, b: 4 });
         match lookup.get(9) {
-          Option::Some(p) => { acc = acc + p.a + p.b; }
-          Option::None => { acc = acc + 1000; }
+          Option.Some(p) => { acc = acc + p.a + p.b; }
+          Option.None => { acc = acc + 1000; }
         }
         return acc;
       }
@@ -872,8 +872,8 @@ describe("explicit type arguments at call sites", () => {
         'import "lib.rho";',
         "",
         "fn main() -> i32 {",
-        "  let a = lib::make[i32](2);",
-        "  let s = lib::make[string](\"hi\");",
+        "  let a = lib.make[i32](2);",
+        "  let s = lib.make[string](\"hi\");",
         "  return a + s.len() * 100;",
         "}",
         "",
@@ -909,8 +909,8 @@ describe("explicit type arguments at call sites", () => {
           total += v;
         }
         match m.get("a") {
-          Option::Some(v) => { total += v as i32; }
-          Option::None => { total += 1; }
+          Option.Some(v) => { total += v as i32; }
+          Option.None => { total += 1; }
         }
         return total;
       }
@@ -927,13 +927,13 @@ describe("explicit type arguments at call sites", () => {
       }
       fn depth[T](t: Tree[T]) -> i32 {
         return match t {
-          Tree::Leaf => 1,
-          Tree::Node(left, _) => 1 + depth(left),
+          Tree.Leaf => 1,
+          Tree.Node(left, _) => 1 + depth(left),
         };
       }
       fn main() -> i32 {
-        let leaf = Tree::Leaf[i32]();
-        let t = Tree::Node[i32](leaf, 5);
+        let leaf = Tree.Leaf[i32]();
+        let t = Tree.Node[i32](leaf, 5);
         return depth(t) * 10 + 2;
       }
     `);
@@ -1031,7 +1031,7 @@ describe("explicit type arguments at call sites", () => {
       `
       fn main() -> i32 { let s = Some[i32](5); return 0; }
       `,
-      "'Some' resolves by the expected type here; explicit type arguments go on the qualified spelling — write 'Option::Some[...](...)'",
+      "'Some' resolves by the expected type here; explicit type arguments go on the qualified spelling — write 'Option.Some[...](...)'",
     );
   });
 
@@ -1042,7 +1042,7 @@ describe("explicit type arguments at call sites", () => {
         Red,
         Green,
       }
-      fn main() -> i32 { let c = Color::Red[i32](); return 0; }
+      fn main() -> i32 { let c = Color.Red[i32](); return 0; }
       `,
       "enum 'Color' is not generic and takes no type arguments",
     );
@@ -1051,7 +1051,7 @@ describe("explicit type arguments at call sites", () => {
   it("refuses a variant list shorter than the enum's parameters, naming the counts", () => {
     expectError(
       `
-      fn main() -> i32 { let e = Result::Err[i32]("boom"); return 0; }
+      fn main() -> i32 { let e = Result.Err[i32]("boom"); return 0; }
       `,
       "type 'Result' expects 2 type argument(s), found 1",
     );

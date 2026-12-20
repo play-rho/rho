@@ -71,7 +71,6 @@ export type TokenKind =
   | "MinusEq"
   | "Arrow"
   | "FatArrow"
-  | "ColonColon"
   // Punctuation
   | "Dot"
   | "DotDot"
@@ -284,10 +283,11 @@ export interface InterpPiece {
  * own braces), and so do parentheses (a typed closure literal's parameter
  * colon — `fn(x: i32) -> i32 { x }` — sits inside its own parens), while
  * string and character literals and comments are skipped whole, so a colon
- * inside them never starts a spec. The FIRST colon at depth 0 that is not
- * part of a `::` path separator (as in `hex::digitVal`) is the spec start —
- * the expression grammar has no other top-level colon, so every earlier
- * spelling keeps working.
+ * inside them never starts a spec. The FIRST colon at depth 0 is the spec
+ * start — the expression grammar has no other top-level colon (`.` is the
+ * path separator, so `json.parse(s).len():08` reads the spec where it
+ * belongs), so every earlier spelling keeps working. The stray `.` pairs
+ * the lexer refuses (E0010) never start a spec either.
  */
 function specColon(text: string): number {
   const len = text.length;
@@ -1070,8 +1070,22 @@ export function tokenize(
         else pushOp("Caret", 1);
         break;
       case 58: // ':'
-        if (next === 58) pushOp("ColonColon", 2);
-        else pushOp("Colon", 1);
+        // `.` is the one path separator (`json.parse`, `Result.Ok`); a `.`
+        // pair names no token — the pointed E0010 names the fix and the pair
+        // rides one Invalid token so parsing resumes after it.
+        if (next === 58) {
+          pushDiag(
+            makeError(
+              "a double colon is not a rho path separator — write '.' instead (json.parse, Result.Ok, f64.fromBits)",
+              makeSpan(start, start + 2),
+              "E0010",
+            ),
+          );
+          tokens.push({ kind: "Invalid", text: source.slice(pos, pos + 2), span: makeSpan(start, start + 2) });
+          pos += 2;
+          break;
+        }
+        pushOp("Colon", 1);
         break;
       case 46: // '.'
         // '..=' and '..' before '.': maximal munch, so `1..5` lexes as

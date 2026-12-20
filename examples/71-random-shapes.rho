@@ -14,7 +14,7 @@ import "std/random";
 import "std/text";
 
 fn main() -> i32 {
-  let mut x = random::xoshiro256new(20261217);
+  let mut x = random.xoshiro256new(20261217);
 
   // The base shape: 53-bit uniform doubles in [0, 1). The state travels
   // as a plain value — every draw rebinds it (values scaled by 1000 to
@@ -64,7 +64,7 @@ fn main() -> i32 {
   x = sh.state;
   // The dealt hand prints through the combinators: map renders each
   // card, join spaces the line together.
-  let line = text::join(iter::map(sh.items, fn(c) => "${c}"), " ");
+  let line = text.join(iter.map(sh.items, fn(c) => "${c}"), " ");
   println("deck shuffled: ${line}");
 
   // The law only a value-state generator can give: save the state, draw

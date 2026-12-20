@@ -353,30 +353,19 @@
     "paths": {
       "patterns": [
         {
-          "match": "\\b([A-Z][a-zA-Z0-9_]*)(::)",
+          "match": "\\b([A-Z][a-zA-Z0-9_]*)(\\.)",
           "captures": {
             "1": {
               "name": "entity.name.type.rho"
             },
             "2": {
-              "name": "punctuation.accessor.double-colon.rho"
+              "name": "punctuation.accessor.dot.rho"
             }
           }
         },
         {
-          "match": "\\b([a-z_][a-zA-Z0-9_]*)(::)",
-          "captures": {
-            "1": {
-              "name": "entity.name.namespace.rho"
-            },
-            "2": {
-              "name": "punctuation.accessor.double-colon.rho"
-            }
-          }
-        },
-        {
-          "name": "punctuation.accessor.double-colon.rho",
-          "match": "::"
+          "name": "punctuation.accessor.dot.rho",
+          "match": "\\.(?!\\.)"
         }
       ]
     },

@@ -76,8 +76,8 @@ describe("type checker", () => {
       enum Color { Red, Green, Blue }
       fn code(c: Color) -> i32 {
         match c {
-          Color::Red => 1,
-          Color::Green => 2,
+          Color.Red => 1,
+          Color.Green => 2,
         }
       }
     `;
@@ -91,7 +91,7 @@ describe("type checker", () => {
       enum Color { Red, Green, Blue }
       fn code(c: Color) -> i32 {
         match c {
-          Color::Red => 1,
+          Color.Red => 1,
           _ => 0,
         }
       }
@@ -461,11 +461,11 @@ describe("cast checking (`as`)", () => {
       "cannot cast 'P' to 'P': casts are only defined between numeric types and char/byte",
     );
     expectCastError(
-      "enum E { A }  fn main() -> i32 { let e = E::A; let n = e as i32; 0 }",
+      "enum E { A }  fn main() -> i32 { let e = E.A; let n = e as i32; 0 }",
       "cannot cast 'E' to 'i32': casts are only defined between numeric types and char/byte",
     );
     expectCastError(
-      "fn main() -> i32 { let o = Option::Some(1); let n = o as i32; 0 }",
+      "fn main() -> i32 { let o = Option.Some(1); let n = o as i32; 0 }",
       "cannot cast 'Option[i32]' to 'i32': casts are only defined between numeric types and char/byte",
     );
     expectCastError(
@@ -621,10 +621,10 @@ describe("a user declaration shadows the builtin of the same name", () => {
   });
 
   it("a module that never declares the name still reaches the builtin", () => {
-    // lib.rho declares array_new under `lib::array_new`; the root's bare
+    // lib.rho declares array_new under `lib.array_new`; the root's bare
     // call consults only the root's own names, so the builtin answers.
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 {\n  let mut a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib::array_new(1);\n}',
+      'import "lib.rho";\nfn main() -> i32 {\n  let mut a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
       { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
@@ -685,7 +685,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
   });
 
   it("a same-name user declaration in one file does not shadow the qualified string builtins", () => {
-    // `string::from_bytes` shadows through its full path only: a bare
+    // `string.from_bytes` shadows through its full path only: a bare
     // `fn str_from_bytes` in the checking module leaves it alone.
     const res = check(`
       fn str_from_bytes(b: Bytes) -> i32 { return b.len(); }
@@ -693,7 +693,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
         let mut raw = Bytes.new();
         raw.push(104);
         raw.push(105);
-        let decoded = match string::from_bytes(raw) {
+        let decoded = match string.from_bytes(raw) {
           Some(s) => s.len(),
           None => 0,
         };
@@ -1001,11 +1001,11 @@ describe("match exhaustiveness holes", () => {
 
   it("guarded-only arms keep the match incomplete, with the dedicated message", () => {
     mustFail(
-      "enum E { A, B } fn f(e: E) -> i32 { match e { E::A if true => 1, E::B if true => 2 } } fn main() -> i32 { 0 }",
+      "enum E { A, B } fn f(e: E) -> i32 { match e { E.A if true => 1, E.B if true => 2 } } fn main() -> i32 { 0 }",
       "guarded arms do not count toward exhaustiveness",
     );
     // A catch-all satisfies the match even with guards present.
-    const res = check("enum E { A, B } fn f(e: E) -> i32 { match e { E::A if true => 1, _ => 2 } } fn main() -> i32 { 0 }");
+    const res = check("enum E { A, B } fn f(e: E) -> i32 { match e { E.A if true => 1, _ => 2 } } fn main() -> i32 { 0 }");
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
   });
 });
@@ -1042,7 +1042,7 @@ describe("unqualified None survives Option/Result field types (regression)", () 
     const res = check(`
       enum Maybe { Some(i32), None }
       fn main() -> i32 {
-        let m: Maybe = Maybe::None;
+        let m: Maybe = Maybe.None;
         let bad: Maybe = None;
         return 0;
       }
@@ -1056,7 +1056,7 @@ describe("unqualified None survives Option/Result field types (regression)", () 
     const ok = check(`
       enum Maybe { Some(i32), None }
       fn main() -> i32 {
-        let m: Maybe = Maybe::None;
+        let m: Maybe = Maybe.None;
         return match m { None => 1, Some(_) => 2 };
       }
     `);
@@ -1196,8 +1196,8 @@ describe("checker: type-constructor arity messages are pinned", () => {
   });
 
   it("enum variant constructors check their payloads", () => {
-    expectCheckerError("fn main() {\nlet x = Option::Some(1, 2);\n}", "Option::Some expects 1 argument, found 2", "E0205");
-    expectCheckerError("fn main() {\nlet x = Result::Ok();\n}", "Result::Ok expects 1 argument, found 0", "E0205");
+    expectCheckerError("fn main() {\nlet x = Option.Some(1, 2);\n}", "Option.Some expects 1 argument, found 2", "E0205");
+    expectCheckerError("fn main() {\nlet x = Result.Ok();\n}", "Result.Ok expects 1 argument, found 0", "E0205");
   });
 
   it("a user generic type names its parameter count", () => {
@@ -1263,12 +1263,12 @@ describe("checker: expression diagnostics are pinned", () => {
 
   it("the '?' operator demands a Result context", () => {
     expectCheckerError(
-      "fn may() -> Result[i32, string] { Result::Ok(1) } fn main() -> i32 { let x = may()?; 0 }",
+      "fn may() -> Result[i32, string] { Result.Ok(1) } fn main() -> i32 { let x = may()?; 0 }",
       "operator '?' can only be used in a function returning Result[_, E]",
     );
     expectCheckerError("fn main() {\nlet x = 5?;\n}", "operator '?' requires a Result[T, E] or Option[T] value, found 'i32'");
     expectCheckerError(
-      "fn f() -> Result[i32, string] { Result::Ok(1) } fn g() -> Result[i32, i32] { let v = f()?; Result::Ok(v) } fn main() {}",
+      "fn f() -> Result[i32, string] { Result.Ok(1) } fn g() -> Result[i32, i32] { let v = f()?; Result.Ok(v) } fn main() {}",
       "incompatible error type in '?': expected 'i32', found 'string' — no From[string] for i32; write 'impl From[string] for i32' with a 'from' method, or convert before the '?'",
     );
   });
@@ -1317,7 +1317,7 @@ describe("checker: expression diagnostics are pinned", () => {
 
   it("a bare unqualified variant pattern names the enum it belongs to", () => {
     expectCheckerError(
-      "enum E1 { W } enum E2 { V } fn main() { match E1::W { V => (), _ => () } }",
+      "enum E1 { W } enum E2 { V } fn main() { match E1.W { V => (), _ => () } }",
       "variant 'V' belongs to enum 'E2', not 'E1'", "E0204",
     );
   });
@@ -1331,7 +1331,7 @@ describe("checker: expression diagnostics are pinned", () => {
 
   it("calls through deep module paths are rejected with the supported shapes", () => {
     expectCheckerError(
-      "fn main() { let x = A::b::c(); }",
+      "fn main() { let x = A.b.c(); }",
       "only calls to named functions, methods, or function values are supported", "E0205",
     );
   });
@@ -1344,10 +1344,10 @@ describe("checker: expression diagnostics are pinned", () => {
   });
 
   it("variant construction errors name the variant and the shape", () => {
-    expectCheckerError("enum E { Has(i32), U } fn main() { let x = E::Has; }", "variant 'E::Has' has a payload; call it like a function", "E0205");
-    expectCheckerError("enum E { A, Has(i32) } fn main() { let x = E::A(5); }", "variant 'E::A' takes no payload", "E0205");
-    expectCheckerError("enum E { A } fn main() { let x = E::B; }", "enum 'E' has no variant 'B'");
-    expectCheckerError("fn main() { let x = Missing::V; }", "unknown enum 'Missing'");
+    expectCheckerError("enum E { Has(i32), U } fn main() { let x = E.Has; }", "variant 'E.Has' has a payload; call it like a function", "E0205");
+    expectCheckerError("enum E { A, Has(i32) } fn main() { let x = E.A(5); }", "variant 'E.A' takes no payload", "E0205");
+    expectCheckerError("enum E { A } fn main() { let x = E.B; }", "enum 'E' has no variant 'B'");
+    expectCheckerError("fn main() { let x = Missing.V; }", "unknown enum 'Missing'");
     expectCheckerError("enum E {} fn main() {}", "enum 'E' has no variants");
   });
 
@@ -1375,7 +1375,7 @@ describe("checker: expression diagnostics are pinned", () => {
   it("method calls name the receiver and the expected signature", () => {
     expectCheckerError(
       "struct S { n: i32 } impl S { fn set(self, v: i32) -> i32 { v } } fn main() { let s = S { n: 1 }; let x = s.set(1, 2); }",
-      "method 'S::set' expects 1 argument(s), found 2", "E0206",
+      "method 'S.set' expects 1 argument(s), found 2", "E0206",
     );
     expectCheckerError(
       "fn main() {\nlet a = array_new();\nlet f = a.len;\n}",
@@ -1494,10 +1494,10 @@ describe("checker: generic impl and runaway instantiation laws are pinned", () =
 });
 
 describe("checker: multi-segment value paths are bounded", () => {
-  it("a value path longer than module::Type::Variant is rejected", () => {
+  it("a value path longer than module.Type.Variant is rejected", () => {
     expectCheckerError(
-      "enum E { A } fn main() { let v = E::A::B::C; }",
-      "path 'E::A::B::C' has too many segments; at most module::Type::Variant is supported", "E0209",
+      "enum E { A } fn main() { let v = E.A.B.C; }",
+      "path 'E.A.B.C' has too many segments; at most module.Type.Variant is supported", "E0209",
     );
   });
 });
@@ -1816,10 +1816,10 @@ describe("checker: diagnostic spans are pinned", () => {
 
   it("a non-exhaustive match spans the match expression", () => {
     expectSpan(
-      `enum E { A, B }\nfn main() -> i32 {\n  let e = E::A;\n  match e {\n    E::A => 1,\n  }\n}`,
+      `enum E { A, B }\nfn main() -> i32 {\n  let e = E.A;\n  match e {\n    E.A => 1,\n  }\n}`,
       "match is not exhaustive: missing variant(s) 'B'; add arms for them, or a catch-all '_ =>'",
-      53,
-      81,
+      52,
+      79,
     );
   });
 

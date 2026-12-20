@@ -127,7 +127,7 @@ pub struct Stats {
 }
 
 // The run's one-pass aggregation.
-pub fn analyze(events: Array[model::Event]) -> Stats {
+pub fn analyze(events: Array[model.Event]) -> Stats {
   let mut perLevel: Array[i32] = [0, 0, 0, 0, 0, 0];
   let mut services: Map[string, SvcStat] = Map.new();
   let mut durs: Array[i64] = Array.new();
@@ -167,17 +167,17 @@ pub fn analyze(events: Array[model::Event]) -> Stats {
     // The service table: totals and error totals per name.
     let st = services.get(ev.svc).unwrapOr(SvcStat { total: 0, errors: 0 });
     let mut add = 0;
-    if levelRank(ev.level) >= levelRank(model::Level::Error) {
+    if levelRank(ev.level) >= levelRank(model.Level.Error) {
       add = 1;
     }
     services.set(ev.svc, SvcStat { total: st.total + 1, errors: st.errors + add });
 
     // The durations and the per-minute histogram.
     match ev.dur {
-      Option::Some(ms) => {
+      Option.Some(ms) => {
         durs.push(ms);
       },
-      Option::None => {},
+      Option.None => {},
     }
     let bucket = ev.secs - floorMod(ev.secs, 60);
     minutes.set(bucket, minutes.get(bucket).unwrapOr(0) + 1);
@@ -190,22 +190,22 @@ pub fn analyze(events: Array[model::Event]) -> Stats {
     }
 
     // The code table: only ERROR and FATAL messages are scanned.
-    if levelRank(ev.level) >= levelRank(model::Level::Error) {
+    if levelRank(ev.level) >= levelRank(model.Level.Error) {
       match codeRe {
-        Option::Some(re) => {
-          for m in regex::findAll(re, ev.msg) {
-            if let Option::Some(code) = regex::group(m, 0) {
+        Option.Some(re) => {
+          for m in regex.findAll(re, ev.msg) {
+            if let Option.Some(code) = regex.group(m, 0) {
               codes.set(code, codes.get(code).unwrapOr(0) + 1);
             }
           }
         },
-        Option::None => {},
+        Option.None => {},
       }
     }
   }
 
-  let errCount = perLevel[levelRank(model::Level::Error)];
-  let fatalCount = perLevel[levelRank(model::Level::Fatal)];
+  let errCount = perLevel[levelRank(model.Level.Error)];
+  let fatalCount = perLevel[levelRank(model.Level.Fatal)];
   let mut rate = 0.0;
   if total > 0 {
     rate = (errCount + fatalCount) as f64 * 100.0 / total as f64;
@@ -250,35 +250,35 @@ fn floorMod(a: i64, b: i64) -> i64 {
   }
 }
 
-fn levelRank(l: model::Level) -> i32 {
+fn levelRank(l: model.Level) -> i32 {
   match l {
-    model::Level::Trace => 0,
-    model::Level::Debug => 1,
-    model::Level::Info => 2,
-    model::Level::Warn => 3,
-    model::Level::Error => 4,
-    model::Level::Fatal => 5,
+    model.Level.Trace => 0,
+    model.Level.Debug => 1,
+    model.Level.Info => 2,
+    model.Level.Warn => 3,
+    model.Level.Error => 4,
+    model.Level.Fatal => 5,
   }
 }
 
 // A constant pattern compiled once; the Option keeps a (theoretical)
 // refusal from becoming a trap.
-fn compileOrNone(pat: string) -> Option[regex::Regex] {
-  match regex::compile(pat) {
-    Result::Ok(re) => Option::Some(re),
-    Result::Err(_) => Option::None,
+fn compileOrNone(pat: string) -> Option[regex.Regex] {
+  match regex.compile(pat) {
+    Result.Ok(re) => Option.Some(re),
+    Result.Err(_) => Option.None,
   }
 }
 
 // The pattern normalization: every digit run becomes one `#`; without a
 // compiled regex the message rides through unchanged.
-fn normalize(digs: Option[regex::Regex], msg: string) -> string {
+fn normalize(digs: Option[regex.Regex], msg: string) -> string {
   match digs {
-    Option::Some(re) => match regex::replaceAll(re, msg, "#") {
-      Result::Ok(s) => s,
-      Result::Err(_) => msg,
+    Option.Some(re) => match regex.replaceAll(re, msg, "#") {
+      Result.Ok(s) => s,
+      Result.Err(_) => msg,
     },
-    Option::None => msg,
+    Option.None => msg,
   }
 }
 
@@ -290,14 +290,14 @@ fn serviceRows(m: Map[string, SvcStat]) -> Array[ServiceRow] {
     let st = m.get(k).unwrapOr(SvcStat { total: 0, errors: 0 });
     rows.push(ServiceRow { name: k, total: st.total, errors: st.errors });
   }
-  sort::sortBy(rows, svcLess)
+  sort.sortBy(rows, svcLess)
 }
 
 fn svcLess(a: ServiceRow, b: ServiceRow) -> bool {
   if a.errors != b.errors {
     a.errors > b.errors
   } else {
-    text::compare(a.name, b.name) < 0
+    text.compare(a.name, b.name) < 0
   }
 }
 
@@ -322,7 +322,7 @@ fn durationStats(durs: Array[i64]) -> DurStats {
     sum += d;
   }
   ds.mean = sum as f64 / ds.n as f64;
-  let sorted = sort::sortBy(durs, fn(a, b) => a < b);
+  let sorted = sort.sortBy(durs, fn(a, b) => a < b);
   ds.min = sorted[0];
   ds.max = sorted[sorted.len() - 1];
   ds.p50 = atRank(sorted, 50);
@@ -342,7 +342,7 @@ fn atRank(sorted: Array[i64], p: i32) -> i64 {
 // The histogram rows, bucket-ascending, plus the peak (earliest bucket
 // wins a tie): the tuple keeps the Stats literal's shape flat.
 fn minuteRows(m: Map[i64, i32]) -> (Array[MinuteRow], i64, i32) {
-  let keys = sort::sortBy(m.keys(), fn(a, b) => a < b);
+  let keys = sort.sortBy(m.keys(), fn(a, b) => a < b);
   let mut rows: Array[MinuteRow] = Array.new();
   let mut peakBucket: i64 = 0;
   let mut peakCount = 0;
@@ -365,18 +365,18 @@ fn patternRows(counts: Map[string, i32], samples: Map[string, string]) -> Array[
   for k in counts.keys() {
     let c = counts.get(k).unwrapOr(0);
     if c >= 2 {
-      let fp = hash::u64Hex(hash::xxh64Str(k));
+      let fp = hash.u64Hex(hash.xxh64Str(k));
       rows.push(
         PatternRow {
           norm: k,
           count: c,
           sample: samples.get(k).unwrapOr(""),
-          fp: text::substring(fp, 0, 8),
+          fp: text.substring(fp, 0, 8),
         },
       );
     }
   }
-  let rows = sort::sortBy(rows, patLess);
+  let rows = sort.sortBy(rows, patLess);
   let mut top: Array[PatternRow] = Array.new();
   let mut i = 0;
   while i < rows.len() && i < topK() {
@@ -390,7 +390,7 @@ fn patLess(a: PatternRow, b: PatternRow) -> bool {
   if a.count != b.count {
     a.count > b.count
   } else {
-    text::compare(a.norm, b.norm) < 0
+    text.compare(a.norm, b.norm) < 0
   }
 }
 
@@ -400,7 +400,7 @@ fn codeRows(m: Map[string, i32]) -> Array[CodeRow] {
   for k in m.keys() {
     rows.push(CodeRow { code: k, count: m.get(k).unwrapOr(0) });
   }
-  let rows = sort::sortBy(rows, codeLess);
+  let rows = sort.sortBy(rows, codeLess);
   let mut top: Array[CodeRow] = Array.new();
   let mut i = 0;
   while i < rows.len() && i < topK() {
@@ -414,6 +414,6 @@ fn codeLess(a: CodeRow, b: CodeRow) -> bool {
   if a.count != b.count {
     a.count > b.count
   } else {
-    text::compare(a.code, b.code) < 0
+    text.compare(a.code, b.code) < 0
   }
 }

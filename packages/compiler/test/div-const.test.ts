@@ -9,8 +9,8 @@ import { compile } from "../src/index.js";
  * strength-reduced to multiply-high + shift sequences (Hacker's Delight 10-9
  * / Granlund-Montgomery). The reduced form must be BIT-IDENTICAL to the wasm
  * div/rem it replaces: signed division truncates toward zero, the remainder
- * carries the dividend's sign, division by zero traps, and i32::MIN / -1
- * (i64::MIN / -1) traps.
+ * carries the dividend's sign, division by zero traps, and i32.MIN / -1
+ * (i64.MIN / -1) traps.
  *
  * Every (divisor, operand) pair here drives BOTH paths in the same program —
  * the reduced form through a literal divisor, the runtime div through an
@@ -154,7 +154,7 @@ const I64_BOUNDARIES = [
 ];
 
 function i64Program(dLit: string, d: bigint): string {
-  // i64::MIN has no literal spelling (the i32 wrap window does not extend to
+  // i64.MIN has no literal spelling (the i32 wrap window does not extend to
   // i64), so the boundary list pushes it as the accepted subtraction idiom.
   const push = (v: bigint): string =>
     v === -9223372036854775808n ? "  cases.push(-9223372036854775807i64 - 1);" : `  cases.push(${BigInt.asIntN(64, v)}i64);`;
@@ -267,7 +267,7 @@ const I64_DIVISORS: [string, bigint][] = [
   ["-4294967296i64", -4294967296n],
   ["-9223372036854775807i64", -9223372036854775807n],
   // Note: -9223372036854775808 has no literal spelling (the checker rejects
-  // the magnitude before the divisor probe sees it), so the i64::MIN divisor
+  // the magnitude before the divisor probe sees it), so the i64.MIN divisor
   // is exercised through i32's `-2147483648` spelling above, which wraps.
 ];
 

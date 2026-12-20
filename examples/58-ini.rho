@@ -12,23 +12,23 @@ import "std/text";
 // A section's name, read straight out of the source by its offsets —
 // one slice over the plan's byte range, then the UTF-8 decode.
 // Section 0 is the unnamed one — the keys before any header.
-fn secName(src: Bytes, plan: ini::IniPlan, s: i32) -> string {
+fn secName(src: Bytes, plan: ini.IniPlan, s: i32) -> string {
   let view = src[plan.secNameStart[s]..plan.secNameEnd[s]];
   let mut name = "".intoBytes();
   for b in view {
     name.push(b);
   }
-  string::from_bytes(name).unwrapOr("?")
+  string.from_bytes(name).unwrapOr("?")
 }
 
 // The value of one key in section s: a document-order walk over the
 // section's items, comparing raw key bytes.
-fn lookup(src: Bytes, plan: ini::IniPlan, s: i32, want: Bytes) -> Bytes {
+fn lookup(src: Bytes, plan: ini.IniPlan, s: i32, want: Bytes) -> Bytes {
   let items = plan.secItems[s];
   let mut k = 0;
   while k < items.len() {
-    if ini::keyBytes(src, plan, s, k) == want {
-      return ini::valueBytes(src, plan, s, k);
+    if ini.keyBytes(src, plan, s, k) == want {
+      return ini.valueBytes(src, plan, s, k);
     }
     k += 1;
   }
@@ -37,7 +37,7 @@ fn lookup(src: Bytes, plan: ini::IniPlan, s: i32, want: Bytes) -> Bytes {
 
 // Everything after the parse: the fallible part is over, so plain
 // prints and a failure code carry the rest.
-fn show(src: Bytes, plan: ini::IniPlan) -> i32 {
+fn show(src: Bytes, plan: ini.IniPlan) -> i32 {
   let mut names = secName(src, plan, 0);
   let mut s = 1;
   while s < plan.secItems.len() {
@@ -47,7 +47,7 @@ fn show(src: Bytes, plan: ini::IniPlan) -> i32 {
   println("sections: ${names}");
 
   // The lookup every config reader wants, spelled over the plan.
-  match string::from_bytes(lookup(src, plan, 1, "timeout".intoBytes())) {
+  match string.from_bytes(lookup(src, plan, 1, "timeout".intoBytes())) {
     Some(t) => println("server.timeout = ${t}"),
     None => {
       println("timeout is not text");
@@ -58,15 +58,15 @@ fn show(src: Bytes, plan: ini::IniPlan) -> i32 {
   // The two writers. The JSON document is one line; the normalized INI
   // re-quotes the banner (its value carries a comma and a space) and
   // drops the comment, and parsing it again writes back identical bytes.
-  match string::from_bytes(ini::writeJson(src, plan)) {
+  match string.from_bytes(ini.writeJson(src, plan)) {
     Some(t) => print("json: ${t}"),
     None => {
       println("json is not text");
       return -1;
     },
   }
-  let normalized = ini::writeIni(src, plan);
-  match string::from_bytes(normalized) {
+  let normalized = ini.writeIni(src, plan);
+  match string.from_bytes(normalized) {
     // The document ends with one newline; the print joins the lines with
     // " / " instead.
     Some(t) => println("normalized: ${t.substring(0, t.len() - 1).replaceAll("\n", " / ")}"),
@@ -75,20 +75,20 @@ fn show(src: Bytes, plan: ini::IniPlan) -> i32 {
       return -1;
     },
   }
-  let fixed = match ini::parse(normalized) {
-    Result::Ok(p2) => ini::writeIni(normalized, p2) == normalized,
-    Result::Err(_) => false,
+  let fixed = match ini.parse(normalized) {
+    Result.Ok(p2) => ini.writeIni(normalized, p2) == normalized,
+    Result.Err(_) => false,
   };
   println("writeIni is a fixed point: ${fixed}");
 
   // Nothing traps on bad input: a bare key without its = fails with a
   // located error instead.
-  match ini::parse("[oops]\nkey".intoBytes()) {
-    Result::Ok(_) => {
+  match ini.parse("[oops]\nkey".intoBytes()) {
+    Result.Ok(_) => {
       println("a bare key parsed?!");
       return -1;
     },
-    Result::Err(e) => println("rejected \"[oops]\" + bare key: ${e.msg} at line ${e.line}, column ${e.col}"),
+    Result.Err(e) => println("rejected \"[oops]\" + bare key: ${e.msg} at line ${e.line}, column ${e.col}"),
   }
 
   // Three sections, six items, and the round trip held.
@@ -105,9 +105,9 @@ fn show(src: Bytes, plan: ini::IniPlan) -> i32 {
 
 fn main() -> i32 {
   let src = "; service config\nport = 8080\n\n[server]\nhost = 127.0.0.1\ntimeout = 30\n\n[cache]\nkind = lru\ncapacity = 1024\nbanner = \"hit, run\"".intoBytes();
-  match ini::parse(src) {
-    Result::Ok(plan) => show(src, plan),
-    Result::Err(e) => {
+  match ini.parse(src) {
+    Result.Ok(plan) => show(src, plan),
+    Result.Err(e) => {
       println("rejected at line ${e.line}, column ${e.col}: ${e.msg}");
       -1
     },

@@ -47,10 +47,10 @@ fn describe[T: Area + Labeled](x: T) -> string {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let c = Circle { r: 2 };
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "every bound trait's methods are callable on the parameter",
     "circle:12",
@@ -58,13 +58,13 @@ fn main() -> i32 {
   );
 
   let boxed = Boxed[Circle] { inner: Circle { r: 1 } };
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "an instantiation must carry an impl of every bound trait",
     "boxed:3",
     describe(boxed),
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

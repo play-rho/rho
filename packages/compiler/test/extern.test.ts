@@ -409,8 +409,8 @@ describe("extern: compile and run against a real host", () => {
         "enum E { Bad }",
         "fn id[T](x: T) -> T { x }",
         "fn checked() -> Result[i32, E] {",
-        "  let r: Result[i32, E] = Result::Ok(add(1, 2));",
-        "  Result::Ok(id(r?) + add(10, 10))",
+        "  let r: Result[i32, E] = Result.Ok(add(1, 2));",
+        "  Result.Ok(id(r?) + add(10, 10))",
         "}",
         "pub fn exported() -> i32 { add(100, 1) }",
         "fn main() -> i32 {",
@@ -508,7 +508,7 @@ describe("extern: import-section tree-shaking", () => {
 
 describe("extern: modules and imports of imported files", () => {
   it("binds a module's extern under the qualified field name", async () => {
-    const root = 'import "math.rho";\nfn main() -> i32 { math::twice(5) }';
+    const root = 'import "math.rho";\nfn main() -> i32 { math.twice(5) }';
     const files: Record<string, string> = {
       "math.rho": 'extern "env" fn scale() -> i32;\nfn twice(x: i32) -> i32 { x * scale() }',
     };
@@ -518,11 +518,11 @@ describe("extern: modules and imports of imported files", () => {
     // the same extern name bind two distinct imports. The status main adds
     // its proc_exit import next to it.
     assert.deepEqual(await importPairs(project.result.wasm!), [
-      "env.math::scale",
+      "env.math.scale",
       "wasi_snapshot_preview1.proc_exit",
     ]);
     const instance = await instantiateRho(project.result.wasm!.slice(), () => {}, () => null, {
-      imports: { env: { "math::scale": () => 3 } },
+      imports: { env: { "math.scale": () => 3 } },
     });
     assert.equal((instance.exports["main"] as () => number)(), 15);
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
@@ -533,9 +533,9 @@ describe("extern: modules and imports of imported files", () => {
     // unqualified `main` extern there is rejected.
     const rootCheck = check('extern "env" fn main();\nfn main() -> i32 { 0 }');
     assert.equal(rootCheck.ok, false);
-    // In an imported module the flattener qualifies the name, and `m::main`
+    // In an imported module the flattener qualifies the name, and `m.main`
     // is an ordinary import field — distinct from the program's `main`.
-    const root = 'import "m.rho";\nfn main() -> i32 { m::entry() }';
+    const root = 'import "m.rho";\nfn main() -> i32 { m.entry() }';
     const files: Record<string, string> = { "m.rho": 'extern "env" fn main() -> i32;\nfn entry() -> i32 { main() }' };
     const project = compileProject(root, { resolve: (path) => files[path] ?? null });
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));

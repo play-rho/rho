@@ -146,7 +146,7 @@ try {
   check("every export present (main/_start, pub fns, leak counter, boundary helpers)",
     wanted.every((name) => exports.includes(name)), `got ${exports.join(", ")}`);
   check("the dependency's pub fn is NOT an export (the root file is the module's public surface)",
-    !exports.includes("twice"), "ops::twice leaked into the export section");
+    !exports.includes("twice"), "ops.twice leaked into the export section");
 
   // Custom sections, hand-parsed: standard `name` section, rho's `rho_abi`.
   const custom = [];
@@ -427,16 +427,16 @@ try {
       'import "std/json";',
       "",
       "fn main() -> i32 {",
-      '  match json::parse("[3, 14, 159]".intoBytes()) {',
-      "    Result::Ok(v) => {",
+      '  match json.parse("[3, 14, 159]".intoBytes()) {',
+      "    Result.Ok(v) => {",
       "      let mut total = 0;",
       "      let mut i = 0;",
-      "      while i < json::arrLen(v) {",
-      "        let item = match json::at(v, i) {",
+      "      while i < json.arrLen(v) {",
+      "        let item = match json.at(v, i) {",
       "          Some(x) => x,",
-      "          None => json::Json::Null,",
+      "          None => json.Json.Null,",
       "        };",
-      "        let n = match json::asInt(item) {",
+      "        let n = match json.asInt(item) {",
       "          Some(n) => n,",
       "          None => 0i64,",
       "        };",
@@ -445,7 +445,7 @@ try {
       "      }",
       '      println("std ready: ${total}");',
       "    },",
-      '    Result::Err(_) => println("parse failed"),',
+      '    Result.Err(_) => println("parse failed"),',
       "  }",
       "  7",
       "}",
@@ -510,8 +510,8 @@ try {
   if (hasWasmtime) {
     const hookPlain = spawnSync("wasmtime", ["run", join(stdDir, "hook.wasm")], { encoding: "utf8" });
     if (hookPlain.error) throw hookPlain.error;
-    check("plain wasmtime refuses the hook build, naming rho::oom",
-      hookPlain.status !== 0 && hookPlain.stderr.includes("rho::oom"),
+    check("plain wasmtime refuses the hook build, naming rho.oom",
+      hookPlain.status !== 0 && hookPlain.stderr.includes("rho.oom"),
       `status ${hookPlain.status}, stderr: ${hookPlain.stderr.slice(0, 120)}`);
   }
 
@@ -577,7 +577,7 @@ try {
       "    i += 1;",
       "  }",
       "  let v = xs.loadF32x4(0);",
-      "  let w = simd::f32x4Splat(2.0);",
+      "  let w = simd.f32x4Splat(2.0);",
       "  let r = v.f32x4Mul(w);",
       "  let sum = r.f32x4ExtractLane(0) + r.f32x4ExtractLane(1) + r.f32x4ExtractLane(2) + r.f32x4ExtractLane(3);",
       '  println("simd sum: ${sum as i32}");',
@@ -638,33 +638,33 @@ try {
       "",
       "fn main() -> i32 {",
       "  // Pure clock facts: the same bytes answer the same lines on every host.",
-      "  println(\"span: ${clock::betweenMs(clock::atMs(1.0), clock::atMs(2.5))}\");",
-      "  println(\"stamp: ${clock::epochRfc3339(1765625472500i64)}\");",
-      "  println(\"wall sane: ${clock::epochMs() > 1577836800000i64}\");",
+      "  println(\"span: ${clock.betweenMs(clock.atMs(1.0), clock.atMs(2.5))}\");",
+      "  println(\"stamp: ${clock.epochRfc3339(1765625472500i64)}\");",
+      "  println(\"wall sane: ${clock.epochMs() > 1577836800000i64}\");",
       "  // The live host clock: only the ordering law is portable across hosts.",
-      "  let t0 = clock::now();",
-      "  let r = bench::bench(\"spin\", 100, fn() -> unit {",
+      "  let t0 = clock.now();",
+      "  let r = bench.bench(\"spin\", 100, fn() -> unit {",
       "    let mut i = 0;",
       "    while i < 50 {",
       "      i += 1;",
       "    }",
       "  });",
-      "  let t1 = clock::now();",
-      "  println(\"ordered: ${clock::betweenMs(t0, t1) >= 0.0 && r.minMs >= 0.0 && r.medianMs >= r.minMs && r.totalMs >= r.medianMs}\");",
+      "  let t1 = clock.now();",
+      "  println(\"ordered: ${clock.betweenMs(t0, t1) >= 0.0 && r.minMs >= 0.0 && r.medianMs >= r.minMs && r.totalMs >= r.medianMs}\");",
       "  println(\"counts: ${r.batches} ${r.iters}\");",
-      "  println(\"geom: ${geom::hypot(3.0, 4.0)}\");",
-      "  let v = match json::parse(\"[3, 14, 159]\".intoBytes()) {",
-      "    Result::Ok(a) => {",
-      "      let item = match json::at(a, 1) {",
+      "  println(\"geom: ${geom.hypot(3.0, 4.0)}\");",
+      "  let v = match json.parse(\"[3, 14, 159]\".intoBytes()) {",
+      "    Result.Ok(a) => {",
+      "      let item = match json.at(a, 1) {",
       "        Some(x) => x,",
-      "        None => json::Json::Null,",
+      "        None => json.Json.Null,",
       "      };",
-      "      match json::asInt(item) {",
+      "      match json.asInt(item) {",
       "        Some(n) => n,",
       "        None => 0i64,",
       "      }",
       "    },",
-      "    Result::Err(_) => 0i64,",
+      "    Result.Err(_) => 0i64,",
       "  };",
       "  println(\"json: ${v}\");",
       "  0",
@@ -673,7 +673,7 @@ try {
       "/// The exact span between two fixed monotonic points: the",
       "/// export-call worker path answers it with the same clock group.",
       "pub fn spanMs() -> f64 {",
-      "  clock::betweenMs(clock::atMs(1.0), clock::atMs(2.5))",
+      "  clock.betweenMs(clock.atMs(1.0), clock.atMs(2.5))",
       "}",
       "",
     ].join("\n"),
@@ -687,8 +687,8 @@ try {
     .map((i) => `${i.module}.${i.name}`)
     .sort();
   const PARITY_IMPORTS = [
-    "rho_clock.clock::monotonicMs",
-    "rho_clock.clock::wallEpochMs",
+    "rho_clock.clock.monotonicMs",
+    "rho_clock.clock.wallEpochMs",
     "wasi_snapshot_preview1.fd_write",
     "wasi_snapshot_preview1.proc_exit",
   ];
@@ -696,8 +696,8 @@ try {
     JSON.stringify(parityImports) === JSON.stringify(PARITY_IMPORTS), `got ${parityImports.join(", ")}`);
   const parityDts = readFileSync(join(parityDir, "target", "parity", "parity.d.ts"), "utf8");
   check("the .d.ts types the same clock surface (ParityRhoImports.rho_clock, qualified fields)",
-    parityDts.includes("ParityRhoImports") && parityDts.includes(`"clock::monotonicMs"(): number;`) &&
-      parityDts.includes(`"clock::wallEpochMs"(): number;`), parityDts);
+    parityDts.includes("ParityRhoImports") && parityDts.includes(`"clock.monotonicMs"(): number;`) &&
+      parityDts.includes(`"clock.wallEpochMs"(): number;`), parityDts);
 
   // The clock group a browser-side host binds, computed from the bytes by
   // the same function run-worker.ts's entries use: its field set must
@@ -705,7 +705,7 @@ try {
   const parityClock = rhoClockGroupFor(parityWasm);
   const clockFields = Object.keys(parityClock?.[RHO_CLOCK_NAMESPACE] ?? {}).sort();
   check("rhoClockGroupFor binds exactly the section's clock fields, name for name",
-    JSON.stringify(clockFields) === JSON.stringify(["clock::monotonicMs", "clock::wallEpochMs"]),
+    JSON.stringify(clockFields) === JSON.stringify(["clock.monotonicMs", "clock.wallEpochMs"]),
     `got ${clockFields.join(", ")}`);
   check("a module with no clock import gets no clock group (the plain units.wasm)",
     rhoClockGroupFor(wasm) === undefined);
@@ -783,7 +783,7 @@ try {
 
   // Host C: plain node:wasi with the clock group merged by hand — the
   // child binds each rho_clock field under the name the section spells
-  // (exact field first, then the plain name after `::`, the documented
+  // (exact field first, then the plain name after the qualification, the documented
   // mapping law), and the same table flows the same values through.
   const clockChild = join(work, "wasi-clock-host.mjs");
   writeFileSync(clockChild, `import { WASI } from "node:wasi";
@@ -797,7 +797,7 @@ const table = {
 const clock = {};
 for (const imp of WebAssembly.Module.imports(new WebAssembly.Module(wasm))) {
   if (imp.module !== "rho_clock" || imp.kind !== "function") continue;
-  const fn = table[imp.name] ?? table[imp.name.slice(imp.name.lastIndexOf("::") + 2)];
+  const fn = table[imp.name] ?? table[imp.name.slice(imp.name.lastIndexOf(".") + 1)];
   if (fn !== undefined) clock[imp.name] = fn;
 }
 const imports = { ...wasi.getImportObject(), rho_clock: clock };
@@ -832,8 +832,8 @@ try {
   const cliRefused = rho(parityDir, "run", "--wasmtime");
   check("rho run --wasmtime refuses up front, naming both clock pairs",
     cliRefused.status === 1 &&
-      cliRefused.stderr.includes("rho_clock.clock::monotonicMs") &&
-      cliRefused.stderr.includes("rho_clock.clock::wallEpochMs"),
+      cliRefused.stderr.includes("rho_clock.clock.monotonicMs") &&
+      cliRefused.stderr.includes("rho_clock.clock.wallEpochMs"),
     `status ${cliRefused.status}, stderr: ${cliRefused.stderr.slice(0, 200)}`);
 
   // Host E: the site's worker path — the playground core entries
@@ -951,16 +951,16 @@ try {
       "",
       "fn main() -> i32 {",
       "  let line = readLine();",
-      "  let t0 = clock::now();",
+      "  let t0 = clock.now();",
       "  let mut i = 0;",
       "  while i < 100 {",
       "    i += 1;",
       "  }",
-      "  let t1 = clock::now();",
+      "  let t1 = clock.now();",
       "  print(line);",
       "  print(\"\\n\");",
-      "  println(\"ordered: ${clock::betweenMs(t0, t1) >= 0.0}\");",
-      "  println(\"wall sane: ${clock::epochMs() > 1577836800000i64}\");",
+      "  println(\"ordered: ${clock.betweenMs(t0, t1) >= 0.0}\");",
+      "  println(\"wall sane: ${clock.epochMs() > 1577836800000i64}\");",
       "  0",
       "}",
       "",
@@ -974,8 +974,8 @@ try {
     .sort();
   check("stdin + clock in one module: the import set is exactly {fd_read, fd_write, proc_exit, rho_clock pair}",
     JSON.stringify(bothImports) === JSON.stringify([
-      "rho_clock.clock::monotonicMs",
-      "rho_clock.clock::wallEpochMs",
+      "rho_clock.clock.monotonicMs",
+      "rho_clock.clock.wallEpochMs",
       "wasi_snapshot_preview1.fd_read",
       "wasi_snapshot_preview1.fd_write",
       "wasi_snapshot_preview1.proc_exit",

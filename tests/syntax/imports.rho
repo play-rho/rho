@@ -4,25 +4,20 @@ import "modules/syntaxlib";
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let items = [syntaxlib::Item { name: "a", amount: 4 }, syntaxlib::Item { name: "b", amount: 5 }];
-  let s = test::eqI32(s, "every imported item is used qualified", 9, syntaxlib::total(items));
+  let items = [syntaxlib.Item { name: "a", amount: 4 }, syntaxlib.Item { name: "b", amount: 5 }];
+  let s = test.eqI32(s, "every imported item is used qualified", 9, syntaxlib.total(items));
 
-  let level = syntaxlib::Level::High(7);
-  let s = test::eqI32(s, "an enum's variants qualify through the module's name", 7, match level {
-    syntaxlib::Level::Low => 0,
-    syntaxlib::Level::High(n) => n,
+  let level = syntaxlib.Level.High(7);
+  let s = test.eqI32(s, "an enum's variants qualify through the module's name", 7, match level {
+    syntaxlib.Level.Low => 0,
+    syntaxlib.Level.High(n) => n,
   });
 
-  let s = test::eqI32(
-    s,
-    "a module const resolves under the module's name",
-    10,
-    syntaxlib::LIB_SCALE,
-  );
-  let s = test::eqStr(s, "a pub fn is the module's surface", "rho!", syntaxlib::shouted("rho"));
+  let s = test.eqI32(s, "a module const resolves under the module's name", 10, syntaxlib.LIB_SCALE);
+  let s = test.eqStr(s, "a pub fn is the module's surface", "rho!", syntaxlib.shouted("rho"));
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

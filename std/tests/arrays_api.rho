@@ -1,6 +1,6 @@
 // std/arrays test driver: every public function against values recomputed
 // by hand — the clamp laws, the range step law (including step 0), the
-// copy independence, and the std/text::join twin.
+// copy independence, and the std/text.join twin.
 import "../arrays.rho";
 import "../sort.rho";
 import "../text.rho";
@@ -40,76 +40,76 @@ fn main() -> i32 {
   // copy leaves the inputs alone).
   let a: Array[i32] = [1, 2];
   let b: Array[i32] = [3, 4, 5];
-  line("cat", show(arrays::concat(a, b)));
-  line("cat-empty", "${arrays::concat(Array.new(), Array.new()).len()}");
-  line("cat-left", "${arrays::concat(a, Array.new())[0]}");
-  line("cat-right", "${arrays::concat(Array.new(), b)[0]}");
-  let cat = arrays::concat(a, b);
-  sort::fill(cat, 9, 0, cat.len());
+  line("cat", show(arrays.concat(a, b)));
+  line("cat-empty", "${arrays.concat(Array.new(), Array.new()).len()}");
+  line("cat-left", "${arrays.concat(a, Array.new())[0]}");
+  line("cat-right", "${arrays.concat(Array.new(), b)[0]}");
+  let cat = arrays.concat(a, b);
+  sort.fill(cat, 9, 0, cat.len());
   line("cat-input", "${a[0]}${b[2]}");
-  line("cat-len", "${arrays::concat(a, b).len()}");
+  line("cat-len", "${arrays.concat(a, b).len()}");
 
   // slice: exact window, both bounds clamped, inverted and empty windows.
   let xs: Array[i32] = [10, 20, 30, 40];
-  line("slice", show(arrays::slice(xs, 1, 3)));
-  line("slice-clamp", "${arrays::slice(xs, -5, 99).len()}");
-  line("slice-past", "${arrays::slice(xs, 4, 9).len()}");
-  line("slice-inverted", "${arrays::slice(xs, 2, 1).len()}");
-  line("slice-point", "${arrays::slice(xs, 1, 1).len()}");
-  line("slice-empty", "${arrays::slice(Array.new(), 0, 9).len()}");
+  line("slice", show(arrays.slice(xs, 1, 3)));
+  line("slice-clamp", "${arrays.slice(xs, -5, 99).len()}");
+  line("slice-past", "${arrays.slice(xs, 4, 9).len()}");
+  line("slice-inverted", "${arrays.slice(xs, 2, 1).len()}");
+  line("slice-point", "${arrays.slice(xs, 1, 1).len()}");
+  line("slice-empty", "${arrays.slice(Array.new(), 0, 9).len()}");
 
   // copyOf: the copy is independent of the source.
   let f: Array[i32] = [7, 8];
-  let c = arrays::copyOf(f);
-  sort::fill(c, 0, 0, c.len());
+  let c = arrays.copyOf(f);
+  sort.fill(c, 0, 0, c.len());
   line("copy", "${f[0]}${f[1]} copy=${c.len()}");
 
   // repeat: exact count, the negative clamp, and a string value repeated.
-  line("rep", show(arrays::repeat(3, 4)));
-  line("rep-zero", "${arrays::repeat(3, 0).len()}");
-  line("rep-neg", "${arrays::repeat(3, -2).len()}");
-  let rs = arrays::repeat("ab", 2);
+  line("rep", show(arrays.repeat(3, 4)));
+  line("rep-zero", "${arrays.repeat(3, 0).len()}");
+  line("rep-neg", "${arrays.repeat(3, -2).len()}");
+  let rs = arrays.repeat("ab", 2);
   line("rep-str", "${rs[0]}${rs[1]}");
 
   // range: the step law — up, down, strided, boundaries, step 0, wrong
   // direction, and the empty intervals.
-  line("range", show(arrays::range(0, 5, 1)));
-  line("range-stride", show(arrays::range(0, 10, 3)));
-  line("range-down", show(arrays::range(5, 0, -1)));
-  line("range-neg", show(arrays::range(0, -9, -4)));
-  line("range-zero-step", "${arrays::range(0, 5, 0).len()}");
-  line("range-up-eq", "${arrays::range(3, 3, 1).len()}");
-  line("range-wrong-dir", "${arrays::range(5, 0, 1).len()}");
-  line("range-wrong-neg", "${arrays::range(0, 5, -1).len()}");
-  line("range-skip-end", show(arrays::range(0, 5, 2)));
-  line("range-big", "${arrays::range(-3, 3, 2).len()}");
+  line("range", show(arrays.range(0, 5, 1)));
+  line("range-stride", show(arrays.range(0, 10, 3)));
+  line("range-down", show(arrays.range(5, 0, -1)));
+  line("range-neg", show(arrays.range(0, -9, -4)));
+  line("range-zero-step", "${arrays.range(0, 5, 0).len()}");
+  line("range-up-eq", "${arrays.range(3, 3, 1).len()}");
+  line("range-wrong-dir", "${arrays.range(5, 0, 1).len()}");
+  line("range-wrong-neg", "${arrays.range(0, 5, -1).len()}");
+  line("range-skip-end", show(arrays.range(0, 5, 2)));
+  line("range-big", "${arrays.range(-3, 3, 2).len()}");
 
   // joinChars: separators, the empty-string separator (chars spell back to
   // their string), and the empty array.
-  line("join", arrays::joinChars(['a', 'b', 'c'], "."));
-  line("join-none", arrays::joinChars("hey".chars(), ""));
-  line("join-empty", "${arrays::joinChars(Array.new(), "-").len()}");
+  line("join", arrays.joinChars(['a', 'b', 'c'], "."));
+  line("join-none", arrays.joinChars("hey".chars(), ""));
+  line("join-empty", "${arrays.joinChars(Array.new(), "-").len()}");
 
   // The Array[string] spelling of join lives in std/text (the unit header
   // points there); pin the two answers agree in shape on the same parts.
   let parts: Array[string] = ["x", "yy"];
-  line("text-join", text::join(parts, "-"));
+  line("text-join", text.join(parts, "-"));
 
   // zip: position-wise pairs to the SHORTER side (the truncation law —
   // no fill value exists for a generic T), either side empty answers
   // empty, and neither input is touched.
   let names: Array[string] = ["a", "b", "c"];
-  line("zip", showPairs(arrays::zip([1, 2], names)));
-  line("zip-short", "${arrays::zip([1, 2, 3, 4], names).len()}");
-  line("zip-empty", "${arrays::zip([1], Array.new()).len()}");
+  line("zip", showPairs(arrays.zip([1, 2], names)));
+  line("zip-short", "${arrays.zip([1, 2, 3, 4], names).len()}");
+  line("zip-empty", "${arrays.zip([1], Array.new()).len()}");
   line("zip-input", "${names.len()} ${names[0]}");
 
   // flatten: one level of nesting removed, inner arrays in order, an
   // empty inner contributes nothing, the empty nest answers empty.
   let nest: Array[Array[i32]] = [[1, 2], Array.new(), [3]];
-  line("flat", show(arrays::flatten(nest)));
+  line("flat", show(arrays.flatten(nest)));
   let noNest: Array[Array[i32]] = Array.new();
-  line("flat-empty", "${arrays::flatten(noNest).len()}");
+  line("flat-empty", "${arrays.flatten(noNest).len()}");
   line("flat-input", "${nest.len()} ${nest[0].len()}");
   return 0;
 }

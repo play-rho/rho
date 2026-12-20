@@ -4,22 +4,22 @@ import "std/iter";
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let doubled = iter::map([1, 2, 3], fn(x) => x * 2);
-  let s = test::eqI32(
+  let doubled = iter.map([1, 2, 3], fn(x) => x * 2);
+  let s = test.eqI32(
     s,
     "an argument position's fn parameter types the light form",
     12,
-    iter::sum(doubled),
+    iter.sum(doubled),
   );
 
   let f: (i32, i32) -> i32 = fn(a, b) => a + b;
-  let s = test::eqI32(s, "an annotated let types the light form the same way", 5, f(2, 3));
+  let s = test.eqI32(s, "an annotated let types the light form the same way", 5, f(2, 3));
 
-  let composed = iter::map([10, 20], fn(v) => v + 1);
-  let s = test::eqI32(s, "every parameter name binds its own value", 21, composed.get(1));
+  let composed = iter.map([10, 20], fn(v) => v + 1);
+  let s = test.eqI32(s, "every parameter name binds its own value", 21, composed.get(1));
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

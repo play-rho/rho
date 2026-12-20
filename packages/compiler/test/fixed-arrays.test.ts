@@ -609,7 +609,7 @@ describe("fixed arrays: the E0214 refusal set", () => {
       "enum variants cannot carry '[i32; 2]'",
     );
     expectE0214(
-      "fn main() -> i32 { let o: Option[[i32; 2]] = Option::None; if o.isNone() { 1 } else { 0 } }",
+      "fn main() -> i32 { let o: Option[[i32; 2]] = Option.None; if o.isNone() { 1 } else { 0 } }",
       "enum variants cannot carry",
     );
   });

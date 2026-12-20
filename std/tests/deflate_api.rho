@@ -13,15 +13,15 @@ import "../inflate.rho";
 
 // -- small helpers --------------------------------------------------------
 
-fn unwrapEq(r: Result[Bytes, inflate::InflateErr], want: Bytes) -> bool {
+fn unwrapEq(r: Result[Bytes, inflate.InflateErr], want: Bytes) -> bool {
   match r {
-    Result::Ok(b) => b == want,
-    Result::Err(_) => false,
+    Result.Ok(b) => b == want,
+    Result.Err(_) => false,
   }
 }
 
 fn b64(b: Bytes) -> string {
-  base64::encode(b)
+  base64.encode(b)
 }
 
 // -- deterministic corpora ------------------------------------------------
@@ -140,38 +140,38 @@ fn main() -> i32 {
     let n = sizes[si];
     // The text corpus: compressible, so the Huffman paths carry it.
     let t = textBytes(n, 7);
-    let z = inflate::zlibCompress(t);
-    let f = inflate::deflateFixedRaw(t);
-    let d = inflate::deflateDynamicRaw(t);
-    let b = inflate::deflateRaw(t);
-    let g = inflate::gzipCompress(t);
-    let rt = unwrapEq(inflate::inflateZlib(z), t) && unwrapEq(inflate::inflateRaw(f), t) &&
-      unwrapEq(inflate::inflateRaw(d), t) &&
-      unwrapEq(inflate::inflateRaw(b), t) &&
-      unwrapEq(inflate::inflateGzip(g), t);
+    let z = inflate.zlibCompress(t);
+    let f = inflate.deflateFixedRaw(t);
+    let d = inflate.deflateDynamicRaw(t);
+    let b = inflate.deflateRaw(t);
+    let g = inflate.gzipCompress(t);
+    let rt = unwrapEq(inflate.inflateZlib(z), t) && unwrapEq(inflate.inflateRaw(f), t) &&
+      unwrapEq(inflate.inflateRaw(d), t) &&
+      unwrapEq(inflate.inflateRaw(b), t) &&
+      unwrapEq(inflate.inflateGzip(g), t);
     println("n=${n} c=text z=${z.len()} f=${f.len()} d=${d.len()} b=${b.len()} rt=${rt}");
     // The random corpus: stored blocks, window-edge sizes.
     let r = lcgBytes(n, 11);
-    let z2 = inflate::zlibCompress(r);
-    let f2 = inflate::deflateFixedRaw(r);
-    let d2 = inflate::deflateDynamicRaw(r);
-    let b2 = inflate::deflateRaw(r);
-    let rt2 = unwrapEq(inflate::inflateZlib(z2), r) && unwrapEq(inflate::inflateRaw(f2), r) &&
-      unwrapEq(inflate::inflateRaw(d2), r) &&
-      unwrapEq(inflate::inflateRaw(b2), r);
+    let z2 = inflate.zlibCompress(r);
+    let f2 = inflate.deflateFixedRaw(r);
+    let d2 = inflate.deflateDynamicRaw(r);
+    let b2 = inflate.deflateRaw(r);
+    let rt2 = unwrapEq(inflate.inflateZlib(z2), r) && unwrapEq(inflate.inflateRaw(f2), r) &&
+      unwrapEq(inflate.inflateRaw(d2), r) &&
+      unwrapEq(inflate.inflateRaw(b2), r);
     println("n=${n} c=rand z=${z2.len()} f=${f2.len()} d=${d2.len()} b=${b2.len()} rt=${rt2}");
     si += 1;
   }
   // -- cross-check streams (Node's zlib is the oracle) --------------------
-  println("x1000=" + b64(inflate::zlibCompress(textBytes(1000, 7))));
-  println("g1000=" + b64(inflate::gzipCompress(textBytes(1000, 7))));
-  println("f0=" + b64(inflate::deflateFixedRaw(Bytes.new())));
-  println("d0=" + b64(inflate::deflateDynamicRaw(Bytes.new())));
+  println("x1000=" + b64(inflate.zlibCompress(textBytes(1000, 7))));
+  println("g1000=" + b64(inflate.gzipCompress(textBytes(1000, 7))));
+  println("f0=" + b64(inflate.deflateFixedRaw(Bytes.new())));
+  println("d0=" + b64(inflate.deflateDynamicRaw(Bytes.new())));
   let mut one1 = Bytes.new(1);
   one1.push(97);
-  println("d1=" + b64(inflate::deflateDynamicRaw(one1)));
-  println("rlc=" + b64(inflate::deflateDynamicRaw(runsBytes(3000, 90))));
-  println("w64=" + b64(inflate::zlibCompress(windowEdge())));
-  println("xmix=" + b64(inflate::zlibCompress(textBytes(600, 21))));
+  println("d1=" + b64(inflate.deflateDynamicRaw(one1)));
+  println("rlc=" + b64(inflate.deflateDynamicRaw(runsBytes(3000, 90))));
+  println("w64=" + b64(inflate.zlibCompress(windowEdge())));
+  println("xmix=" + b64(inflate.zlibCompress(textBytes(600, 21))));
   0
 }

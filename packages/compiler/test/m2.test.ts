@@ -94,21 +94,21 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
     const src = `
       fn safe_div(a: i32, b: i32) -> Result[i32, string] {
         if b == 0 {
-          return Result::Err("div by zero");
+          return Result.Err("div by zero");
         }
-        Result::Ok(a / b)
+        Result.Ok(a / b)
       }
 
       fn compute(a: i32, b: i32, c: i32) -> Result[i32, string] {
         let x = safe_div(a, b)?;
         let y = safe_div(x, c)?;
-        Result::Ok(y + 1)
+        Result.Ok(y + 1)
       }
 
       fn unwrap_or(r: Result[i32, string], fallback: i32) -> i32 {
         match r {
-          Result::Ok(v) => v,
-          Result::Err(_) => fallback,
+          Result.Ok(v) => v,
+          Result.Err(_) => fallback,
         }
       }
 
@@ -127,39 +127,39 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
   it("supports ? with a string Ok payload: move out, chained call, two in one fn, zero leaks", async () => {
     const src = `
       fn get() -> Result[string, string] {
-        Result::Ok("hello")
+        Result.Ok("hello")
       }
 
       // The shape the JSON demo needed: bind the heap payload, read it, wrap.
       fn use_r() -> Result[i32, string] {
         let p = get()?;
-        Result::Ok(p.len() as i32)
+        Result.Ok(p.len() as i32)
       }
 
       // Method call directly on the try expression.
       fn chained() -> Result[i32, string] {
         let n = get()?.len();
-        Result::Ok(n as i32)
+        Result.Ok(n as i32)
       }
 
       fn two() -> Result[i32, string] {
         let a = get()?;
         let b = get()?;
-        Result::Ok((a.len() + b.len()) as i32)
+        Result.Ok((a.len() + b.len()) as i32)
       }
 
       fn main() -> i32 {
         let a = match use_r() {
-          Result::Ok(n) => n,
-          Result::Err(_) => -1,
+          Result.Ok(n) => n,
+          Result.Err(_) => -1,
         };
         let b = match chained() {
-          Result::Ok(n) => n,
-          Result::Err(_) => -1,
+          Result.Ok(n) => n,
+          Result.Err(_) => -1,
         };
         let c = match two() {
-          Result::Ok(n) => n,
-          Result::Err(_) => -1,
+          Result.Ok(n) => n,
+          Result.Err(_) => -1,
         };
         a * 100 + b * 10 + c
       }
@@ -175,19 +175,19 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
       fn make() -> Result[Array[i32], string] {
         let mut xs: Array[i32] = array_new();
         xs.push(3);
-        Result::Ok(xs)
+        Result.Ok(xs)
       }
 
       fn keep() -> Result[i32, string] {
         let mut a = make()?;
         a.push(4);
-        Result::Ok(a.len() as i32)
+        Result.Ok(a.len() as i32)
       }
 
       fn main() -> i32 {
         match keep() {
-          Result::Ok(n) => n,
-          Result::Err(_) => -1,
+          Result.Ok(n) => n,
+          Result.Err(_) => -1,
         }
       }
     `;
@@ -205,22 +205,22 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
 
       fn scalar_payload(r: Result[P, JErr]) -> Result[i32, JErr] {
         let p = r?;
-        Result::Ok(p.x + p.y)
+        Result.Ok(p.x + p.y)
       }
 
       fn heap_field_read(r: Result[H, JErr]) -> Result[i32, JErr] {
         let h = r?;
-        Result::Ok(h.name.len() as i32 + h.n)
+        Result.Ok(h.name.len() as i32 + h.n)
       }
 
       fn main() -> i32 {
-        let a = match scalar_payload(Result::Ok(P { x: 2, y: 3 })) {
-          Result::Ok(n) => n,
-          Result::Err(_) => -1,
+        let a = match scalar_payload(Result.Ok(P { x: 2, y: 3 })) {
+          Result.Ok(n) => n,
+          Result.Err(_) => -1,
         };
-        let b = match heap_field_read(Result::Ok(H { name: "abcd", n: 10 })) {
-          Result::Ok(n) => n,
-          Result::Err(_) => -1,
+        let b = match heap_field_read(Result.Ok(H { name: "abcd", n: 10 })) {
+          Result.Ok(n) => n,
+          Result.Err(_) => -1,
         };
         a * 10 + b
       }
@@ -235,24 +235,24 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
     const src = `
       fn get(fail: bool) -> Result[string, string] {
         if fail {
-          return Result::Err("boom");
+          return Result.Err("boom");
         }
-        Result::Ok("abcdef")
+        Result.Ok("abcdef")
       }
 
       fn take(fail: bool) -> Result[i32, string] {
         let s = get(fail)?;
-        Result::Ok(s.len())
+        Result.Ok(s.len())
       }
 
       fn main() -> i32 {
         let ok_val = match take(false) {
-          Result::Ok(n) => n,
-          Result::Err(_) => -1,
+          Result.Ok(n) => n,
+          Result.Err(_) => -1,
         };
         let err_val = match take(true) {
-          Result::Ok(n) => n,
-          Result::Err(e) => e.len(),
+          Result.Ok(n) => n,
+          Result.Err(e) => e.len(),
         };
         ok_val * 10 + err_val
       }
@@ -267,9 +267,9 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
     const src = `
       fn pick(i: i32, fail_first: bool) -> Result[string, string] {
         if fail_first && i == 0 {
-          return Result::Err("zero");
+          return Result.Err("zero");
         }
-        Result::Ok("iter")
+        Result.Ok("iter")
       }
 
       fn loopwork(fail_first: bool) -> Result[i32, string] {
@@ -280,17 +280,17 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
           total = total + s.len() as i32;
           i = i + 1;
         }
-        Result::Ok(total)
+        Result.Ok(total)
       }
 
       fn main() -> i32 {
         let ok_val = match loopwork(false) {
-          Result::Ok(n) => n,
-          Result::Err(_) => -1,
+          Result.Ok(n) => n,
+          Result.Err(_) => -1,
         };
         let err_val = match loopwork(true) {
-          Result::Ok(n) => n,
-          Result::Err(e) => e.len(),
+          Result.Ok(n) => n,
+          Result.Err(e) => e.len(),
         };
         ok_val * 10 + err_val
       }
@@ -317,23 +317,23 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
         let mut v: Array[string] = array_new();
         let mut q: i32 = 0;
         match r {
-          Result::Ok(p) => {
+          Result.Ok(p) => {
             v = p.val;
             q = p.pos;
           },
-          Result::Err(e) => {
-            return Result::Err(e);
+          Result.Err(e) => {
+            return Result.Err(e);
           },
         }
-        Result::Ok(Parsed { val: v, pos: q + 1 })
+        Result.Ok(Parsed { val: v, pos: q + 1 })
       }
 
       fn main() -> i32 {
         let mut arr: Array[string] = array_new();
         arr.push("x");
-        match step(Result::Ok(Parsed { val: arr, pos: 7 })) {
-          Result::Ok(p) => p.pos,
-          Result::Err(_) => -1,
+        match step(Result.Ok(Parsed { val: arr, pos: 7 })) {
+          Result.Ok(p) => p.pos,
+          Result.Err(_) => -1,
         }
       }
     `;
@@ -350,8 +350,8 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
       fn upgrade_val(w: weak[Node]) -> i32 {
         let opt = weak_upgrade(w);
         match opt {
-          Option::Some(n) => n.val,
-          Option::None => -1,
+          Option.Some(n) => n.val,
+          Option.None => -1,
         }
       }
 

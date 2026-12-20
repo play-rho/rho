@@ -20,10 +20,10 @@ fn round1(x: f64) -> f64 {
 // Bytes to text, as a Result so ? can carry the failure onward. The
 // single-arm unwrap of the decoder's Option is `if let`.
 fn bytesText(b: Bytes) -> Result[string, string] {
-  if let Some(t) = string::from_bytes(b) {
-    Result::Ok(t)
+  if let Some(t) = string.from_bytes(b) {
+    Result.Ok(t)
   } else {
-    Result::Err("the bytes are not utf-8")
+    Result.Err("the bytes are not utf-8")
   }
 }
 
@@ -32,45 +32,45 @@ fn bytesText(b: Bytes) -> Result[string, string] {
 // temperature converts.
 fn rowJson(
   src: Bytes,
-  plan: csv::CsvPlan,
+  plan: csv.CsvPlan,
   r: i32,
   mut stations: Set[string],
-) -> Result[json::Json, string] {
-  let timeB = csv::fieldBytes(src, plan, r, 0);
-  let stationB = csv::fieldBytes(src, plan, r, 1);
-  let tempB = csv::fieldBytes(src, plan, r, 2);
+) -> Result[json.Json, string] {
+  let timeB = csv.fieldBytes(src, plan, r, 0);
+  let stationB = csv.fieldBytes(src, plan, r, 1);
+  let tempB = csv.fieldBytes(src, plan, r, 2);
 
   // Only the number needs a string, for the parser. mapErr re-renders the
   // parse unit's error with the field in hand — the light closure lets the
   // expected fn type spell every annotation; the ok side rides through.
   let temp = bytesText(tempB)?;
-  let parsed: Result[f64, string] = parse::parseF64(temp).mapErr(
+  let parsed: Result[f64, string] = parse.parseF64(temp).mapErr(
     fn(e) => "'${temp}' at ${e.pos}: ${e.msg}",
   );
   let celsius = round1((parsed? - 32.0) * 5.0 / 9.0);
-  let members: Array[json::Member] = [
-    json::Member { key: "time".intoBytes(), val: json::Json::Str(timeB) },
-    json::Member { key: "station".intoBytes(), val: json::Json::Str(stationB) },
-    json::Member { key: "temp_c".intoBytes(), val: json::Json::Float(celsius) },
+  let members: Array[json.Member] = [
+    json.Member { key: "time".intoBytes(), val: json.Json.Str(timeB) },
+    json.Member { key: "station".intoBytes(), val: json.Json.Str(stationB) },
+    json.Member { key: "temp_c".intoBytes(), val: json.Json.Float(celsius) },
   ];
-  if let Some(name) = string::from_bytes(stationB) {
+  if let Some(name) = string.from_bytes(stationB) {
     stations.add(name);
   }
-  Result::Ok(json::Json::Obj(members))
+  Result.Ok(json.Json.Obj(members))
 }
 
 // The whole pipeline: CSV plan, per-record conversion, JSON document.
 // The Ok value carries the document, the record count (header excluded)
 // and the number of distinct stations.
 fn toDoc(src: Bytes) -> Result[(string, i32, i32), string] {
-  let plan: Result[csv::CsvPlan, string] = csv::parse(src).mapErr(
+  let plan: Result[csv.CsvPlan, string] = csv.parse(src).mapErr(
     fn(e) => "line ${e.line}, col ${e.col}: ${e.msg}",
   );
   let p = plan?;
 
-  let records = csv::recordCount(p);
+  let records = csv.recordCount(p);
   let stations: Set[string] = Set.new();
-  let mut rows: Array[json::Json] = Array.new();
+  let mut rows: Array[json.Json] = Array.new();
   let mut r = 1;
   while r < records {
     let row = rowJson(src, p, r, stations)?;
@@ -78,9 +78,9 @@ fn toDoc(src: Bytes) -> Result[(string, i32, i32), string] {
     r += 1;
   }
 
-  let doc = json::serialize(json::Json::Arr(rows));
+  let doc = json.serialize(json.Json.Arr(rows));
   let text = bytesText(doc)?;
-  Result::Ok((text, records - 1, stations.len()))
+  Result.Ok((text, records - 1, stations.len()))
 }
 
 fn main() -> Result[i32, string] {
@@ -92,5 +92,5 @@ fn main() -> Result[i32, string] {
   let (text, rows, stationCount) = toDoc(src)?;
   println("rows  : ${rows} records, ${stationCount} stations");
   println("json  : ${text}");
-  Result::Ok(text.len())
+  Result.Ok(text.len())
 }

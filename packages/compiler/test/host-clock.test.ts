@@ -13,8 +13,8 @@ import {
  * The host side of the `rho_clock` extern namespace — `rhoClockImports` and
  * `rhoClockGroupFor`. These tests pin the binding law the API documents:
  * the default table binds each declared clock import by exact field name,
- * an import declared in an imported unit arrives qualified (`unit::name`)
- * and still binds through the `::` fallback, a module that reads no clock
+ * an import declared in an imported unit arrives qualified (`unit.name`)
+ * and still binds through the qualification fallback, a module that reads no clock
  * merges nothing, and unreadable bytes answer undefined instead of throwing.
  * The negative laws sit beside them: a clock extern the table does not
  * cover binds nothing (instantiate fails with the engine's named
@@ -29,7 +29,7 @@ fn main() -> i32 { let t = monotonicMs(); return 0; }
 `;
 
 const IMPORTED_CLOCK_MAIN = `import "tick.rho";
-fn main() -> i32 { let t = tick::elapsed(1.0); return t as i32; }
+fn main() -> i32 { let t = tick.elapsed(1.0); return t as i32; }
 `;
 
 const IMPORTED_CLOCK_UNIT = `extern "rho_clock" fn monotonicMs() -> f64;
@@ -53,7 +53,7 @@ describe("host clock: rhoClockGroupFor binding law", () => {
     assert.equal((instance.exports["main"] as () => number)(), 0);
   });
 
-  it("binds an import declared in an imported unit through the '::' fallback", async () => {
+  it("binds an import declared in an imported unit through the qualification fallback", async () => {
     const project = compileProject(IMPORTED_CLOCK_MAIN, {
       resolve: (name) => (name === "tick.rho" ? IMPORTED_CLOCK_UNIT : null),
     });
@@ -62,15 +62,15 @@ describe("host clock: rhoClockGroupFor binding law", () => {
     const mod = new WebAssembly.Module(project.result.wasm!.slice());
     const imports = WebAssembly.Module.imports(mod).filter((i) => i.module === "rho_clock");
     assert.ok(
-      imports.some((i) => i.name.includes("::")),
+      imports.some((i) => i.name.includes(".")),
       `an imported unit's extern arrives qualified: ${JSON.stringify(imports)}`,
     );
     const group = rhoClockGroupFor(project.result.wasm!);
     assert.ok(group !== undefined, "the qualified clock import is bound by the fallback");
     // The table binds under the section's exact field name (qualified); the
-    // `::` fallback is how the default table's function was FOUND.
+    // qualification fallback is how the default table's function was FOUND.
     const clockGroup = group!["rho_clock"] as Record<string, () => number>;
-    const bound = clockGroup["tick::monotonicMs"] ?? clockGroup["monotonicMs"];
+    const bound = clockGroup["tick.monotonicMs"] ?? clockGroup["monotonicMs"];
     assert.equal(typeof bound, "function");
   });
 

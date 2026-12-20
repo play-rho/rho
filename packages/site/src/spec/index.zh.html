@@ -989,8 +989,8 @@ fn main() -> i32 {
                 </li>
                 <li>
                   变体分支按顶层变体保守计数——嵌套字面量与范围只部分覆盖一个变体，因此在
-                  <code>Node::Pair(Some(a), Some(b))</code> 之后仍需要普通的
-                  <code>Node::Pair(_, _)</code>（或一个兜底分支）。
+                  <code>Node.Pair(Some(a), Some(b))</code> 之后仍需要普通的
+                  <code>Node.Pair(_, _)</code>（或一个兜底分支）。
                 </li>
                 <li>
                   守卫、范围模式与浮点字面量从不算入穷尽性：带守卫的分支可能落空，范围覆盖
@@ -1038,9 +1038,9 @@ fn main() -> i32 {
             </li>
             <li>
               变体即函数：写在期望 fn 类型 <code>(P) -&gt; Enum</code> 位置上的单载荷
-              枚举变体就是构造器——<code>E2::A</code> 恰如 <code>E2::A(v)</code> 构造
+              枚举变体就是构造器——<code>E2.A</code> 恰如 <code>E2.A(v)</code> 构造
               该值那样填进一个 <code>(i32) -&gt; E2</code> 参数，编译成与裸 fn 名字相同的
-              零捕获闭包形状（<code>Result::Err</code> 也包括在内，只要期望钉住了类型
+              零捕获闭包形状（<code>Result.Err</code> 也包括在内，只要期望钉住了类型
               实参）。零载荷变体保留普通的值拼法；值位置上的多载荷变体以点名的
               「像函数一样调用它」诊断拒绝。
             </li>
@@ -1087,14 +1087,14 @@ fn main() -> i32 {
             </li>
             <li>
               类型实参被推断——从调用实参或注解——也可以在调用点显式钉住：命名被调者
-              （<code>f</code>、<code>mod::f</code>、枚举的变体构造器，或内建构造器糖）可以在调用的
+              （<code>f</code>、<code>mod.f</code>、枚举的变体构造器，或内建构造器糖）可以在调用的
               <code>(</code> 之前携带 <code>[T, U]</code> 列表——<code>id[i32](5)</code>、
-              <code>deque::new[i32](0)</code>、<code>Map.new[string, i32]()</code>、
-              <code>Result::Err[i32, string](e)</code>、<code>Tree::Leaf[i32]()</code>。列表按位置
+              <code>deque.new[i32](0)</code>、<code>Map.new[string, i32]()</code>、
+              <code>Result.Err[i32, string](e)</code>、<code>Tree.Leaf[i32]()</code>。列表按位置
               映射到被调者的类型参数上，可以是其前缀：每个写出的实参被固定，尾部继续从调用实参
               推断，调用者的期望类型仍然从不绑定任何东西。这正是零样本构造器的钥匙——
               <code>fn new[T]() -&gt; Deque[T]</code> 需要列表说出 <code>T</code>
-              （<code>deque::new[i32]()</code>、<code>Map.new[K, V]()</code>）。没有拼出类型
+              （<code>deque.new[i32]()</code>、<code>Map.new[K, V]()</code>）。没有拼出类型
               （或不紧跟 <code>(</code>）的列表仍是索引/切片后缀；检查器对每个它不能接受的被调者
               拒绝该列表（E0220：非泛型函数、重载集、方法、具体枚举的变体、普通值——并给出
               可行的拼法）。结构体字面量照旧显式写出（<code>Pair[i32] { ... }</code>）。
@@ -1317,8 +1317,8 @@ fn main() -> i32 {
               <code>V128</code> 之外的每个基本类型，以及每个携带 <code>Show</code>
               的类型——嵌入字符串。体内的花括号按深度计数，因此块、<code>if</code>、
               <code>match</code> 与结构体字面量体整体插值（<code>${ {5} }</code>、
-              <code>${ P { x: 9 }.x }</code>）；而 <code>::</code> 路径
-              （<code>${hex::digitVal(10)}</code>）与结构体字面量的字段冒号绝不会被读成
+              <code>${ P { x: 9 }.x }</code>）；而限定路径
+              （<code>${hex.digitVal(10)}</code>）与结构体字面量的字段冒号绝不会被读成
               格式说明。
             </li>
             <li>
@@ -1335,7 +1335,7 @@ fn main() -> i32 {
           <div class="table-scroll">
             <table class="spec-table">
               <thead>
-                <tr><th scope="col">说明</th><th scope="col">作用于</th><th scope="col">含义（std/fmt::Spec 的法则）</th></tr>
+                <tr><th scope="col">说明</th><th scope="col">作用于</th><th scope="col">含义（std/fmt.Spec 的法则）</th></tr>
               </thead>
               <tbody>
                 <tr>
@@ -1386,7 +1386,7 @@ fn main() -> i32 {
             精度数字串超过 27（std/fmt 定点形式的域）就在其数字处被拒绝，同样是 E0100
             声部，点名上界。任何东西都不会被静默钳制或收窄：说明文本在编译期逐字已知，
             因此一个会把结果填满一兆字节、或悄悄吞掉数字的旋钮，就是一份没有说出自己所拼
-            内容的说明，而插值本身在运行时保持不失败。浮点路径是 std/fmt::fixed 的孪生，
+            内容的说明，而插值本身在运行时保持不失败。浮点路径是 std/fmt.fixed 的孪生，
             含吸附：幅值舍到零的负数打印时不带负号（<code>-0.001:.2</code> 是
             <code>0.00</code>），<code>+</code> 再把负号放回去（<code>+0.00</code>）。类型
             既没有内建形式也没有 <code>Show</code> impl 的值无法用说明打印——检查器拒绝它
@@ -1540,13 +1540,13 @@ fn main() -> i32 {
           <ul class="spec-list">
             <li>
               每个被导入的项都以<strong>限定</strong>方式使用：类型、枚举、trait 与结构体用
-              <code>vector::Item</code>，函数用 <code>vector::fn_name(...)</code>，枚举变体用
-              <code>vector::Color::Red</code>。在它自己的文件里，项保留原名；两个文件可以各自
+              <code>vector.Item</code>，函数用 <code>vector.fn_name(...)</code>，枚举变体用
+              <code>vector.Color.Red</code>。在它自己的文件里，项保留原名；两个文件可以各自
               定义 <code>helper</code> 而互不冲突。
             </li>
             <li>
               <strong>什么都不再导出</strong>，传递性的也不行：如果 <code>vector.rho</code>
-              导入 <code>math.rho</code>，根文件不会得到 <code>math::</code>。每个文件导入它
+              导入 <code>math.rho</code>，根文件不会得到 <code>math.</code>。每个文件导入它
               所使用的，对本文件未导入模块的限定引用是诊断。
             </li>
             <li>
@@ -1611,7 +1611,7 @@ geom = "vendor/geom"</code></pre>
             </li>
             <li>
               模块名保持文件词干，处在<strong>唯一一个项目级命名空间</strong>中，因此依赖的
-              <code>vec.rho</code> 在任何地方都以 <code>vec::</code> 到达——两个依赖不能都
+              <code>vec.rho</code> 在任何地方都以 <code>vec.</code> 到达——两个依赖不能都
               携带 <code>vec.rho</code>。
             </li>
             <li>
@@ -1888,7 +1888,7 @@ fn main() -&gt; i32 {
           </p>
           <ul class="spec-list">
             <li>
-              代码按阶段分块：<code>E0001</code>–<code>E0009</code> 词法，<code>E0100</code>
+              代码按阶段分块：<code>E0001</code>–<code>E0010</code> 词法，<code>E0100</code>
               解析，<code>E02xx</code> 类型检查与项目驱动器，<code>E0900</code> 发射，
               <code>W02xx</code> 检查器警告。
             </li>
@@ -1974,6 +1974,12 @@ fn main() -&gt; i32 {
                   <td>开启不了任何记号的字符</td>
                 </tr>
                 <tr>
+                  <th scope="row"><code>E0010</code></th>
+                  <td>lexer</td>
+                  <td>路径分隔符</td>
+                  <td>源代码中出现双冒号路径分隔符——<code>.</code> 是唯一的分隔符，错误会指明改用点号的修复方式</td>
+                </tr>
+                <tr>
                   <th scope="row"><code>E0100</code></th>
                   <td>parser</td>
                   <td>语法</td>
@@ -2037,7 +2043,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0209</code></th>
                   <td>类型检查器</td>
                   <td>模块与路径</td>
-                  <td>检查器层级的模块法则：不支持的导入、畸形的 <code>A::B::C</code> 路径</td>
+                  <td>检查器层级的模块法则：不支持的导入、畸形的 <code>A.B.C</code> 路径</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0210</code></th>
@@ -2103,7 +2109,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0220</code></th>
                   <td>类型检查器</td>
                   <td>显式类型实参</td>
-                  <td>调用点的显式类型实参列表（<code>f[T](x)</code>、<code>mod::f[T](x)</code>、<code>Map.new[K, V]()</code>、<code>Result::Err[T, E](e)</code>）与被调者不匹配：列表长于被调者的类型参数，或被调者不收——非泛型函数、重载集、裸内建构造器或内建函数、方法（接收者类型固定其参数）、具体枚举的变体、被当作被调者的类型名，或方括号本意是索引的普通变量（拒绝会给出加括号的索引后调用拼法）</td>
+                  <td>调用点的显式类型实参列表（<code>f[T](x)</code>、<code>mod.f[T](x)</code>、<code>Map.new[K, V]()</code>、<code>Result.Err[T, E](e)</code>）与被调者不匹配：列表长于被调者的类型参数，或被调者不收——非泛型函数、重载集、裸内建构造器或内建函数、方法（接收者类型固定其参数）、具体枚举的变体、被当作被调者的类型名，或方括号本意是索引的普通变量（拒绝会给出加括号的索引后调用拼法）</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>
@@ -2158,6 +2164,12 @@ fn main() -&gt; i32 {
                   <td>类型检查器</td>
                   <td>结构体引用循环</td>
                   <td>结构体字段类型图中存在一个大小大于 1 的强连通分量，其每条边都是强引用字段——经互指强字段相连的实例可能构成引用计数无法释放的循环；诊断会指明应改为 <code>Weak[B]</code> 的回边</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0208</code></th>
+                  <td>项目驱动</td>
+                  <td>模块遮蔽</td>
+                  <td>局部绑定与导入模块同名——固定解析顺序先答绑定，文件中其后的 <code>mod.</code> 链读取的是绑定；诊断会指明导入别名的修复方式</td>
                 </tr>
               </tbody>
             </table>
@@ -2334,7 +2346,7 @@ fn main() -&gt; i32 {
                 <tr><td><code>fd_write</code></td><td>可达函数打印（<code>print</code>/<code>println</code>/<code>eprint</code>/<code>eprintln</code>）——程序与库一视同仁</td></tr>
                 <tr><td><code>fd_read</code></td><td>可达函数读取（<code>readLine()</code>）</td></tr>
                 <tr><td><code>rho.oom</code></td><td><strong>仅</strong>以 <code>oom = "hook"</code> 构建且分配可达——非标准、选装的导入</td></tr>
-                <tr><td><code>rho_clock.*</code></td><td><strong>仅</strong>可达的时钟 extern——std/clock 的那一对（<code>monotonicMs</code>/<code>wallEpochMs</code>，声明在被导入单元里时带 <code>clock::</code> 限定）；宿主提供这一对，否则点名拒绝该模块</td></tr>
+                <tr><td><code>rho_clock.*</code></td><td><strong>仅</strong>可达的时钟 extern——std/clock 的那一对（<code>monotonicMs</code>/<code>wallEpochMs</code>，声明在被导入单元里时带 <code>clock.</code> 限定）；宿主提供这一对，否则点名拒绝该模块</td></tr>
                 <tr><td>每个可达 <code>extern</code> 一个 <code>(module, field)</code></td><td>源码声明了 <code>extern "env" fn ...;</code> <strong>且</strong>有调用到达它——死 extern 一无所献；绝非 WASI</td></tr>
               </tbody>
             </table>
@@ -2350,7 +2362,7 @@ fn main() -&gt; i32 {
             <code>oom = "hook"</code> 是把这个陷阱换成可捕获宿主抛出的选装项——因为它不是
             WASI 调用，钩子构建的模块只能进程内运行：<code>rho run --wasmtime</code>
             在派生任何引擎之前就拒绝它，裸的 <code>wasmtime run</code> 无法加载它（其加载器报
-            <code>unknown import: rho::oom has not been defined</code>，由探针钉住）。默认
+            <code>unknown import: rho.oom has not been defined</code>，由探针钉住）。默认
             构建的模块在 <code>rho</code> 命名空间里什么都不导入，因此宿主永远不需要
             <code>rho</code> 导入对象，除非它主动要求钩子。
           </p>

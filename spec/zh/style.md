@@ -13,7 +13,7 @@
   而不是承载它的类型。
 - **缩写词不吼叫。** 整个缩写像普通单词一样只大写一次：`CsvErr`、`Json`、
   `Wav`、`Base64Err`——绝不是 `CSVErr`、`JSON`、`WAV`。
-- **枚举成员用 `PascalCase`**：`Json::Null`、`Json::Int(i64)`。
+- **枚举成员用 `PascalCase`**：`Json.Null`、`Json.Int(i64)`。
 - **函数、方法以及所有局部绑定用 `camelCase`**：`isAsciiDigit`、
   `sampleRate`。下划线不是名字内部的分隔符；它只出现在语言自己写出
   `self` 的地方。
@@ -23,7 +23,7 @@
   之外唯一的一个名字家族。
 - **文件与模块名用小写、简洁，一个词够用就用一个词**：`json.rho`、
   `bitset.rho`、`bytesio.rho`。文件词干就是模块名——`import "std/json";`
-  命名的是它，`vector::Item` 限定通过的也是它。
+  命名的是它，`vector.Item` 限定通过的也是它。
 - 语言替你写出的两个名字保持原样：`self` 和内建构造器拼写
   （`Array.new()`、`Map.new()`、`Set.new()`、`Bytes.new()`——优先用它们，
   而不是遗留的裸 `array_new` 一族内建；后者仍被接受但会告警）。
@@ -56,7 +56,7 @@
   文件保持原样，绝不丢弃或移动任何注释。
 - 每个文件只导入它用到的东西；没有再导出，导入环是编译错误。任何
   别的文件应当到达的东西都是 `pub`，并在使用处限定
-  （`geom::Vec::scale`）。
+  （`geom.Vec.scale`）。
 
 ## 错误 {#errors}
 
@@ -65,7 +65,7 @@
   功能——返回 `Result`；`panic` 留给被破坏的不变量，绝不用在调用方本
   可以校验的输入上。错误类型是调用方可以匹配的 `pub` 枚举：调用方
   无法命名的错误，就是它无法处理的错误。变体携带位置——只要位置
-  存在，变体就把理由和位置一起携带（`SvgErr::Malformed(reason, pos)`），
+  存在，变体就把理由和位置一起携带（`SvgErr.Malformed(reason, pos)`），
   让报告直接指向出错的字节，而不必重新推导。变体成员命名失败本身，
   而不是发现失败的位置：`BadSignature`、`Truncated`、`Unsupported`——
   位置是载荷的另一半，消息字符串只是展示文本，不是 API。
@@ -73,7 +73,7 @@
   `?` 运算符会查阅项目的 `From` 实现，于是调用点只写调用和一个 `?`，
   源错误就落进所在函数自己的错误类型——没有逐点的 `mapErr`，没有
   手写的 `match … { Err(e) => return Err(…) }` 阶梯。std/svg 在单元
-  顶部声明一次 `From[geom::GeomErr] for SvgErr`，五处几何跨越点读起来
+  顶部声明一次 `From[geom.GeomErr] for SvgErr`，五处几何跨越点读起来
   就是普通的调用。例外是真正用桥无法获知的上下文充实失败的跨越点
   ——std/pdf 要点名是哪个码位的字形失败——那一点保留显式的
   match，手工构造带位置的变体。
@@ -112,14 +112,14 @@
 - **让 `Show` 去打印。** `println(v)` 与 `"${v}"` 渲染任何带着 `Show`
   的值——写一次 `impl Show for T`，每个打印点与插值都继承它；定制的
   版式属于那个 impl，而不是在每个调用点重铺一遍。
-- **按符号排序，不按条件反射。** `sort::byCmp(xs, fn(a, b) => a - b)`——
+- **按符号排序，不按条件反射。** `sort.byCmp(xs, fn(a, b) => a - b)`——
   闭包回答一个符号，`a` 在前时为负：`a - b` 升序，`b - a` 降序，多键
   比较器按排序顺序相减。条件反射式的 `b - a` 恰好在想要降序时才对；
   已有 `less` 谓词的地方仍写 `sortBy`。
 - **方法是动词；`mut self` 标出移动对象的那几个。** `c.bump()`、
   `q.pushBack(v)` 读作关于接收者的句子，穿过接收者做变更的方法声明
   `mut self`——唯一的借用槽位，调用方一侧编译器已经替你守住。不属于
-  类型自己的操作，写成拥有它的模块里的自由函数（`sort::byCmp(xs, …)`），
+  类型自己的操作，写成拥有它的模块里的自由函数（`sort.byCmp(xs, …)`），
   而不是为语法硬挂上的方法。
 
 ## 文档注释与模块头 {#doc-comments-and-module-headers}
@@ -196,14 +196,14 @@
   它从不使编译失败——比较照常运行，只报告、不拒绝。
 - 把对象存进它自己的槽位由语言服务器的 lint 检查，警告 `W0206`：一条赋值
   或 `push` 把某个结构体值放进了它自己的字段、元素或缓冲区
-  （`a.next = Option::Some(a);`、`a.kids.push(a);`）——这是引用计数无法
+  （`a.next = Option.Some(a);`、`a.kids.push(a);`）——这是引用计数无法
   释放的引用环：对象从自己可达，强计数永远不会归零。警告指名反向引用的
   补救办法：让一侧保持 `weak`（存用 `weak_new`，读用 `weak_upgrade`），
   或者去掉自引用。
-- 这条 lint 的边界：链式一步保持沉默（`a.next = Option::Some(b)` 存的是
+- 这条 lint 的边界：链式一步保持沉默（`a.next = Option.Some(b)` 存的是
   另一个对象）；只读取接收者的字段写回（`r.acc = r.acc | bit`）、`weak`
   拼写、自引用的类型定义（`Fork(Tree[T], Tree[T])` 的 `Tree` 枚举、
-  `Json::Arr(Array[Json])` 载荷——值树不打一个这样的变更性存入就结不成
+  `Json.Arr(Array[Json])` 载荷——值树不打一个这样的变更性存入就结不成
   环）同样沉默；两步互指（`a.next = Some(b); b.next = Some(a);`）需要
   lint 不去尝试的跨语句流分析；出口处的泄漏检查（`__rho_live_objects`）
   仍是 lint 看不见的环的探测器。与其他 lint 一样，它从不使编译失败——

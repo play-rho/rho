@@ -5,30 +5,30 @@
 /// THE EXTERN SURFACE. One function, supplied by the host — `secureBytes(n)`
 /// answers `n` cryptographically secure bytes from the host's CSPRNG, the
 /// bytes std/random's header explicitly refuses to promise:
-/// - the browser supplies `crypto.getRandomValues` (Web Cryptography API,
+/// - the browser supplies getRandomValues (Web Cryptography API,
 ///   a cryptographically strong random source the page cannot seed or
 ///   replay);
-/// - Node supplies `crypto.randomBytes` (the process CSPRNG, same
+/// - Node supplies randomBytes (the process CSPRNG, same
 ///   guarantees);
 /// and any other host binds its own group under the `rho_securerandom`
 /// namespace — `rho run --extern rho_securerandom=<shim.mjs>`, or an
 /// import object carrying `{ rho_securerandom: ... }` (the raw form binds
 /// the wasm field, which for this unit is the extern's own name under the
-/// unit's file:: qualification; every host loader — the CLI's
+/// unit's file. qualification; every host loader — the CLI's
 /// `--extern`, `typedImports` — strips that qualification when the
 /// plain name is absent).
 ///
 /// THE REFUSAL LAW. `rho run` binds no securerandom group by default: a
 /// program that calls `secureBytes` under a host that supplies nothing
 /// FAILS AT INSTANTIATION with the missing-import error naming
-/// `rho_securerandom.securerandom::secureBytesHost` — never a silently
+/// `rho_securerandom.securerandom.secureBytesHost` — never a silently
 /// weak stream, never zeros, never a pseudo-random fallback. A module that
 /// imports this unit but never calls the function carries no such import
 /// at all (dead externs are eliminated like dead code), so importing
 /// without drawing stays free on every host.
 ///
 /// THE CALL LAW. `n <= 0` answers the empty Bytes without calling the
-/// host — the clamp law `arrays::repeat` states, so a degenerate request
+/// host — the clamp law `arrays.repeat` states, so a degenerate request
 /// is deterministic on every host instead of a host-specific refusal.
 /// `n >= 1` reaches the host exactly once and answers exactly `n` bytes;
 /// the bytes are whatever the host's CSPRNG drew (the suite pins the
@@ -46,7 +46,7 @@
 extern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;
 
 /// `n` cryptographically secure bytes from the host's CSPRNG — the browser
-/// path is `crypto.getRandomValues`, the Node path `crypto.randomBytes`,
+/// path is the browser's getRandomValues, the Node path randomBytes,
 /// and any other host binds its own `rho_securerandom` group (the module
 /// header spells the law). `n <= 0` answers the empty Bytes without a host
 /// call (the clamp law); `n >= 1` reaches the host once and answers
@@ -66,7 +66,7 @@ extern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;
 /// // This doc driver never calls newToken, so its own build carries no
 /// // import at all — the dead-extern law every host applies.
 /// fn newToken() -> Bytes {
-///   securerandom::secureBytes(32)
+///   securerandom.secureBytes(32)
 /// }
 ///
 /// fn main() -> i32 {

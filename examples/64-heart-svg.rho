@@ -17,56 +17,56 @@ import "std/svg";
 fn main() -> i32 {
   let w = 56;
   let h = 50;
-  let canvas = image::newImage(w, h);
+  let canvas = image.newImage(w, h);
   // The navy field: one full-canvas ring, the fill's own seam law paints
   // every pixel center.
-  match geom::fillPolygon(
+  match geom.fillPolygon(
     canvas,
     [0.0, 0.0, w as f64, 0.0, w as f64, h as f64, 0.0, h as f64],
-    geom::FillRule::Nonzero,
+    geom.FillRule.Nonzero,
     18,
     24,
     48,
   ) {
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       if n != w * h {
         println("field refused to paint the whole canvas: ${n}");
         return -1;
       }
     },
-    Result::Err(e) => {
-      println("field fill failed: ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("field fill failed: ${geom.errMsg(e)}");
       return -1;
     },
   }
   // The heart: user units are a 24x21 box, doubled and nudged onto the
   // canvas. The fill answers exactly the pixels it painted.
-  let pen = svg::SvgFill {
-    transform: geom::matCompose(geom::matTranslate(3.0, 4.0), geom::matScale(2.0, 2.0)),
-    rule: geom::FillRule::Nonzero,
+  let pen = svg.SvgFill {
+    transform: geom.matCompose(geom.matTranslate(3.0, 4.0), geom.matScale(2.0, 2.0)),
+    rule: geom.FillRule.Nonzero,
     tol: 0.25,
     r: 215,
     g: 25,
     b: 55,
   };
   let heart = "M 12 21 C 6 15.5 0 11.5 0 6.5 C 0 2.5 3 0 6 0 C 8.2 0 10.5 1.2 12 3.6 C 13.5 1.2 15.8 0 18 0 C 21 0 24 2.5 24 6.5 C 24 11.5 18 15.5 12 21 Z";
-  match svg::fillPath(canvas, heart, pen) {
-    Result::Ok(n) => {
+  match svg.fillPath(canvas, heart, pen) {
+    Result.Ok(n) => {
       println("heart fill covered ${n} pixels");
       println("canvas ${w}x${h}, image sum ${imgSum(canvas)}");
-      let png = image::encodePng(canvas);
+      let png = image.encodePng(canvas);
       let mut same = false;
-      match image::decodePng(png) {
-        Result::Ok(back) => {
-          same = image::pixelsEqual(back, canvas);
+      match image.decodePng(png) {
+        Result.Ok(back) => {
+          same = image.pixelsEqual(back, canvas);
           println("png ${png.len()} bytes, decode round trip ${same}, checksum ${checksum(png)}");
         },
-        Result::Err(e) => {
-          println("decode failed: ${image::errMsg(e)}");
+        Result.Err(e) => {
+          println("decode failed: ${image.errMsg(e)}");
           return -1;
         },
       }
-      let ppm = image::writePpm(canvas);
+      let ppm = image.writePpm(canvas);
       // The shape, on display: the heart's own mask, downsampled two by
       // four, as ASCII — the raster holds what the path says, and the
       // reader can see it right here.
@@ -103,15 +103,15 @@ fn main() -> i32 {
       }
       n
     },
-    Result::Err(e) => {
-      println("heart path refused: ${svg::errMsg(e)} at ${svg::errPos(e)}");
+    Result.Err(e) => {
+      println("heart path refused: ${svg.errMsg(e)} at ${svg.errPos(e)}");
       -1
     },
   }
 }
 
 // An image's whole-pixel sum.
-fn imgSum(img: image::Image) -> i64 {
+fn imgSum(img: image.Image) -> i64 {
   let mut s: i64 = 0;
   let mut i = 0;
   while i < img.pixels.len() {

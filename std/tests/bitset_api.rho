@@ -7,82 +7,80 @@ import "../bitset.rho";
 
 fn main() -> i32 {
   // Empty laws.
-  let e = bitset::new();
-  println("empty count=${bitset::count(e)} isEmpty=${bitset::isEmpty(e)} words=${bitset::allocatedWords(e)} t0=${bitset::test(e, 0)}");
+  let e = bitset.new();
+  println("empty count=${bitset.count(e)} isEmpty=${bitset.isEmpty(e)} words=${bitset.allocatedWords(e)} t0=${bitset.test(e, 0)}");
 
   // Bit 0 and the word boundary: 62, 63, 64, 127, 128.
-  let s = bitset::set(bitset::set(bitset::set(bitset::set(bitset::new(), 0), 62), 63), 64);
-  println("boundary words=${bitset::allocatedWords(s)} count=${bitset::count(s)}");
-  println("t0=${bitset::test(s, 0)} t61=${bitset::test(s, 61)} t62=${bitset::test(s, 62)} t63=${bitset::test(s, 63)} t64=${bitset::test(s, 64)} t65=${bitset::test(s, 65)}");
+  let s = bitset.set(bitset.set(bitset.set(bitset.set(bitset.new(), 0), 62), 63), 64);
+  println("boundary words=${bitset.allocatedWords(s)} count=${bitset.count(s)}");
+  println("t0=${bitset.test(s, 0)} t61=${bitset.test(s, 61)} t62=${bitset.test(s, 62)} t63=${bitset.test(s, 63)} t64=${bitset.test(s, 64)} t65=${bitset.test(s, 65)}");
   // Flip on both sides of the boundary.
-  let f = bitset::flip(bitset::flip(s, 63), 64);
-  println("flip63=${bitset::test(f, 63)} flip64=${bitset::test(f, 64)} count=${bitset::count(f)}");
+  let f = bitset.flip(bitset.flip(s, 63), 64);
+  println("flip63=${bitset.test(f, 63)} flip64=${bitset.test(f, 64)} count=${bitset.count(f)}");
   // Clear trims to nothing.
-  let c = bitset::clear(bitset::clear(bitset::clear(bitset::clear(f, 0), 62), 63), 64);
-  println("cleared isEmpty=${bitset::isEmpty(c)} words=${bitset::allocatedWords(c)}");
+  let c = bitset.clear(bitset.clear(bitset.clear(bitset.clear(f, 0), 62), 63), 64);
+  println("cleared isEmpty=${bitset.isEmpty(c)} words=${bitset.allocatedWords(c)}");
 
   // Negative indices are no-ops / false.
-  let n = bitset::set(s, 0 - 1);
-  println("negSetEq=${n == s} negTest=${bitset::test(n, 0 - 1)} negClearEq=${bitset::clear(n, 0 - 7) == n} negFlipEq=${bitset::flip(n, 0 - 9) == n}");
+  let n = bitset.set(s, 0 - 1);
+  println("negSetEq=${n == s} negTest=${bitset.test(n, 0 - 1)} negClearEq=${bitset.clear(n, 0 - 7) == n} negFlipEq=${bitset.flip(n, 0 - 9) == n}");
 
   // Large sparse indices: 1e6 apart.
-  let sp = bitset::set(bitset::set(bitset::set(bitset::new(), 1000000), 2000000), 3000001);
-  println("sparse words=${bitset::allocatedWords(sp)} count=${bitset::count(sp)} t2000000=${bitset::test(sp, 2000000)} t2000001=${bitset::test(sp, 2000001)}");
+  let sp = bitset.set(bitset.set(bitset.set(bitset.new(), 1000000), 2000000), 3000001);
+  println("sparse words=${bitset.allocatedWords(sp)} count=${bitset.count(sp)} t2000000=${bitset.test(sp, 2000000)} t2000001=${bitset.test(sp, 2000001)}");
 
   // setRange [60, 70): crosses the word boundary; grow law.
-  let r = bitset::setRange(bitset::new(), 60, 70);
-  println("range words=${bitset::allocatedWords(r)} count=${bitset::count(r)} t59=${bitset::test(r, 59)} t60=${bitset::test(r, 60)} t69=${bitset::test(r, 69)}");
+  let r = bitset.setRange(bitset.new(), 60, 70);
+  println("range words=${bitset.allocatedWords(r)} count=${bitset.count(r)} t59=${bitset.test(r, 59)} t60=${bitset.test(r, 60)} t69=${bitset.test(r, 69)}");
   // clearRange across the same boundary, then clamp beyond the span.
-  let cr = bitset::clearRange(r, 60, 65);
+  let cr = bitset.clearRange(r, 60, 65);
   println(
-    "clearRange count=${bitset::count(cr)} t60=${bitset::test(cr, 60)} t65=${bitset::test(cr, 65)}",
+    "clearRange count=${bitset.count(cr)} t60=${bitset.test(cr, 60)} t65=${bitset.test(cr, 65)}",
   );
-  let cr2 = bitset::clearRange(cr, 0, 1000000);
-  println("clearBig isEmpty=${bitset::isEmpty(cr2)} words=${bitset::allocatedWords(cr2)}");
+  let cr2 = bitset.clearRange(cr, 0, 1000000);
+  println("clearBig isEmpty=${bitset.isEmpty(cr2)} words=${bitset.allocatedWords(cr2)}");
   // Inverted and empty ranges do nothing.
-  let inv = bitset::setRange(bitset::new(), 5, 5);
-  let inv2 = bitset::setRange(inv, 9, 2);
-  println("invCount=${bitset::count(inv2)}");
+  let inv = bitset.setRange(bitset.new(), 5, 5);
+  let inv2 = bitset.setRange(inv, 9, 2);
+  println("invCount=${bitset.count(inv2)}");
   // Negative lo starts at 0.
-  let negr = bitset::setRange(bitset::new(), 0 - 4, 3);
-  println("negRange count=${bitset::count(negr)} t0=${bitset::test(negr, 0)} t2=${bitset::test(negr, 2)} t3=${bitset::test(negr, 3)}");
+  let negr = bitset.setRange(bitset.new(), 0 - 4, 3);
+  println("negRange count=${bitset.count(negr)} t0=${bitset.test(negr, 0)} t2=${bitset.test(negr, 2)} t3=${bitset.test(negr, 3)}");
 
   // Set operations on a/b (a = {0,63,64}, b = {63}).
-  let a = bitset::set(bitset::set(bitset::set(bitset::new(), 0), 63), 64);
-  let b = bitset::set(bitset::new(), 63);
-  println("union count=${bitset::count(bitset::union(a, b))}");
-  println("inter count=${bitset::count(bitset::intersection(a, b))} t63=${bitset::test(bitset::intersection(a, b), 63)} t0=${bitset::test(bitset::intersection(a, b), 0)}");
-  println("diff count=${bitset::count(bitset::difference(a, b))} t63=${bitset::test(bitset::difference(a, b), 63)} t0=${bitset::test(bitset::difference(a, b), 0)}");
-  println("diffBSame=${bitset::difference(b, a) == bitset::new()}");
+  let a = bitset.set(bitset.set(bitset.set(bitset.new(), 0), 63), 64);
+  let b = bitset.set(bitset.new(), 63);
+  println("union count=${bitset.count(bitset.union(a, b))}");
+  println("inter count=${bitset.count(bitset.intersection(a, b))} t63=${bitset.test(bitset.intersection(a, b), 63)} t0=${bitset.test(bitset.intersection(a, b), 0)}");
+  println("diff count=${bitset.count(bitset.difference(a, b))} t63=${bitset.test(bitset.difference(a, b), 63)} t0=${bitset.test(bitset.difference(a, b), 0)}");
+  println("diffBSame=${bitset.difference(b, a) == bitset.new()}");
 
   // Complement universe law: complement({63}) flips exactly the allocated
   // span 0..64 minus bit 63; complement(empty) is empty.
-  let comp = bitset::complement(b);
-  println("comp words=${bitset::allocatedWords(comp)} count=${bitset::count(comp)} t0=${bitset::test(comp, 0)} t62=${bitset::test(comp, 62)} t63=${bitset::test(comp, 63)}");
-  println("compEmptyEq=${bitset::complement(bitset::new()) == bitset::new()}");
+  let comp = bitset.complement(b);
+  println("comp words=${bitset.allocatedWords(comp)} count=${bitset.count(comp)} t0=${bitset.test(comp, 0)} t62=${bitset.test(comp, 62)} t63=${bitset.test(comp, 63)}");
+  println("compEmptyEq=${bitset.complement(bitset.new()) == bitset.new()}");
 
   // Equality and inequality (impl Eq: == and !=).
-  let c1 = bitset::set(bitset::set(bitset::new(), 5), 70);
-  let c2 = bitset::set(bitset::set(bitset::new(), 70), 5);
-  let c3 = bitset::set(bitset::set(bitset::new(), 5), 71);
-  println(
-    "eq=${c1 == c2} ne=${c1 != c2} ne3=${c1 != c3} eqEmpty=${bitset::new() == bitset::new()}",
-  );
+  let c1 = bitset.set(bitset.set(bitset.new(), 5), 70);
+  let c2 = bitset.set(bitset.set(bitset.new(), 70), 5);
+  let c3 = bitset.set(bitset.set(bitset.new(), 5), 71);
+  println("eq=${c1 == c2} ne=${c1 != c2} ne3=${c1 != c3} eqEmpty=${bitset.new() == bitset.new()}");
 
   // Ascending iteration over a sparse set (0, 63, 64, 1000000).
-  let arr = bitset::bits(sp);
+  let arr = bitset.bits(sp);
   println("iterLen=${arr.len()} first=${arr[0]} last=${arr[arr.len() - 1]}");
-  let arr2 = bitset::bits(a);
+  let arr2 = bitset.bits(a);
   println("iterA=${arr2[0]},${arr2[1]},${arr2[2]} len=${arr2.len()}");
-  println("iterEmpty=${bitset::bits(bitset::new()).len()}");
+  println("iterEmpty=${bitset.bits(bitset.new()).len()}");
 
   // Full universes: setRange paints whole all-ones words, so count reads a
   // word's popcount at its 64 edge (the sparse and dense pins above top out
   // at 63 ones per word), and clearRange trims them back exactly.
-  let full1 = bitset::setRange(bitset::new(), 0, 64);
-  println("full64 words=${bitset::allocatedWords(full1)} count=${bitset::count(full1)} t63=${bitset::test(full1, 63)} t64=${bitset::test(full1, 64)}");
-  let full2 = bitset::setRange(full1, 64, 128);
-  println("full128 words=${bitset::allocatedWords(full2)} count=${bitset::count(full2)} t127=${bitset::test(full2, 127)}");
-  println("fullTrim count=${bitset::count(bitset::clearRange(full2, 64, 128))} words=${bitset::allocatedWords(bitset::clearRange(full2, 64, 128))}");
+  let full1 = bitset.setRange(bitset.new(), 0, 64);
+  println("full64 words=${bitset.allocatedWords(full1)} count=${bitset.count(full1)} t63=${bitset.test(full1, 63)} t64=${bitset.test(full1, 64)}");
+  let full2 = bitset.setRange(full1, 64, 128);
+  println("full128 words=${bitset.allocatedWords(full2)} count=${bitset.count(full2)} t127=${bitset.test(full2, 127)}");
+  println("fullTrim count=${bitset.count(bitset.clearRange(full2, 64, 128))} words=${bitset.allocatedWords(bitset.clearRange(full2, 64, 128))}");
   0
 }

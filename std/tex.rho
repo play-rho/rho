@@ -80,7 +80,7 @@
 /// and no document syntax beyond the blank-line paragraph split.
 ///
 /// THE INK. `svgOf` draws one page as SVG: every glyph is its face's
-/// own outline from std/font::glyphPath, transformed to the page (y
+/// own outline from std/font.glyphPath, transformed to the page (y
 /// down, the baseline at its laid position) and emitted as quadratic
 /// path data rounded to two decimals — no <text>, no font dependency;
 /// the snippet renders identically everywhere.
@@ -108,41 +108,41 @@
 /// // bridge (the `?` operator's conversion) — the style guide's error
 /// // convention.
 /// enum AppErr {
-///   Base64(base64::Base64Err),
-///   Font(font::FontErr),
-///   Tex(tex::TexErr),
+///   Base64(base64.Base64Err),
+///   Font(font.FontErr),
+///   Tex(tex.TexErr),
 /// }
 ///
-/// impl From[base64::Base64Err] for AppErr {
-///   fn from(e: base64::Base64Err) -> AppErr {
-///     return AppErr::Base64(e);
+/// impl From[base64.Base64Err] for AppErr {
+///   fn from(e: base64.Base64Err) -> AppErr {
+///     return AppErr.Base64(e);
 ///   }
 /// }
 ///
-/// impl From[font::FontErr] for AppErr {
-///   fn from(e: font::FontErr) -> AppErr {
-///     return AppErr::Font(e);
+/// impl From[font.FontErr] for AppErr {
+///   fn from(e: font.FontErr) -> AppErr {
+///     return AppErr.Font(e);
 ///   }
 /// }
 ///
-/// impl From[tex::TexErr] for AppErr {
-///   fn from(e: tex::TexErr) -> AppErr {
-///     return AppErr::Tex(e);
+/// impl From[tex.TexErr] for AppErr {
+///   fn from(e: tex.TexErr) -> AppErr {
+///     return AppErr.Tex(e);
 ///   }
 /// }
 ///
 /// fn main() -> Result[i32, AppErr] {
 ///   // The badness law itself: one point of excess over one point of
 ///   // stretch is exactly badness 100 (TeX's classic example).
-///   println("badness(65536, 65536) = ${tex::badness(65536, 65536)}");
-///   let data = base64::decode(fixtureB64())?;
-///   let face = font::faceNew(data)?;
-///   let f = tex::fontNew(face, 10.0)?;
-///   let t = tex::typesetNew(f, 60.0, 200.0)?;
-///   let nodes = tex::paraOf(t, "A A A A A A A A A A A A");
-///   let b = tex::breakPara(t, nodes)?;
-///   println("lines=${b.at.len()} overfull=${tex::overfullCount(b)}");
-///   Result::Ok(0)
+///   println("badness(65536, 65536) = ${tex.badness(65536, 65536)}");
+///   let data = base64.decode(fixtureB64())?;
+///   let face = font.faceNew(data)?;
+///   let f = tex.fontNew(face, 10.0)?;
+///   let t = tex.typesetNew(f, 60.0, 200.0)?;
+///   let nodes = tex.paraOf(t, "A A A A A A A A A A A A");
+///   let b = tex.breakPara(t, nodes)?;
+///   println("lines=${b.at.len()} overfull=${tex.overfullCount(b)}");
+///   Result.Ok(0)
 /// }
 /// ```
 ///
@@ -172,7 +172,7 @@ pub enum TexErr {
 /// The short reason of the failure.
 pub fn errMsg(e: TexErr) -> string {
   match e {
-    TexErr::BadArgs(m) => m,
+    TexErr.BadArgs(m) => m,
   }
 }
 
@@ -224,7 +224,7 @@ fn i64abs(v: i64) -> i64 {
 /// uses (width from `advance`, height and depth from the outline's
 /// control hull). Fields are readable; treat them as read-only.
 struct TexFont {
-  face: font::Face,
+  face: font.Face,
   sizePts: f64,
   upem: i32,
   asc: i64,
@@ -287,28 +287,28 @@ pub fn charBox(f: TexFont, cp: i32) -> (i64, i64, i64) {
 /// One face at one size: builds the scaled caches `TexFont` carries.
 /// `sizePts` must be positive and finite. (One face per `TexFont`;
 /// bold-and-italic runs are not supported.)
-pub fn fontNew(face: font::Face, sizePts: f64) -> Result[TexFont, TexErr] {
+pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
   if !isPos(sizePts) {
-    return Result::Err(TexErr::BadArgs("the font size must be positive and finite"));
+    return Result.Err(TexErr.BadArgs("the font size must be positive and finite"));
   }
-  let m = font::metrics(face, sizePts);
+  let m = font.metrics(face, sizePts);
   let emSp = spOf(sizePts);
   // The interword glue: the face's own space advance when it maps one,
   // else a third of the em; stretch space/2, shrink space/3, extra space
   // space/3 (cmr10's proportions, THE ASSEMBLY).
-  let spaceUnits = font::advance(face, 32);
+  let spaceUnits = font.advance(face, 32);
   let spaceW = if spaceUnits > 0.0 {
     scaledBy(sizePts, face.unitsPerEm, spaceUnits)
   } else {
     emSp / 3
   };
-  let hyphenUnits = font::advance(face, 45);
+  let hyphenUnits = font.advance(face, 45);
   let mut cw: Array[i64] = Array.new(asciiCount());
   let mut ch: Array[i64] = Array.new(asciiCount());
   let mut cd: Array[i64] = Array.new(asciiCount());
   let mut cp = asciiBase();
   while cp < asciiBase() + asciiCount() {
-    let wUnits = font::advance(face, cp);
+    let wUnits = font.advance(face, cp);
     let wSp: i64 = if wUnits > 0.0 {
       scaledBy(sizePts, face.unitsPerEm, wUnits)
     } else {
@@ -318,9 +318,9 @@ pub fn fontNew(face: font::Face, sizePts: f64) -> Result[TexFont, TexErr] {
     // scaled. A glyph with no outline (the space) is a zero box.
     let mut top = 0.0;
     let mut bot = 0.0;
-    match font::glyphPath(face, cp) {
-      Result::Err(_) => {},
-      Result::Ok(p) => {
+    match font.glyphPath(face, cp) {
+      Result.Err(_) => {},
+      Result.Ok(p) => {
         let mut i = 0;
         while i + 1 < p.segs.len() {
           let y0 = p.segs[i + 1];
@@ -363,7 +363,7 @@ pub fn fontNew(face: font::Face, sizePts: f64) -> Result[TexFont, TexErr] {
     cd.push(dSp);
     cp += 1;
   }
-  Result::Ok(
+  Result.Ok(
     TexFont {
       face: face,
       sizePts: sizePts,
@@ -427,12 +427,12 @@ struct Typeset {
 /// finite.
 pub fn typesetNew(f: TexFont, measure: f64, pageHeight: f64) -> Result[Typeset, TexErr] {
   if !isPos(measure) {
-    return Result::Err(TexErr::BadArgs("the measure must be positive and finite"));
+    return Result.Err(TexErr.BadArgs("the measure must be positive and finite"));
   }
   if !isPos(pageHeight) {
-    return Result::Err(TexErr::BadArgs("the page height must be positive and finite"));
+    return Result.Err(TexErr.BadArgs("the page height must be positive and finite"));
   }
-  Result::Ok(
+  Result.Ok(
     Typeset {
       font: f,
       measure: spOf(measure),
@@ -631,7 +631,7 @@ fn pushWord(t: Typeset, nodes: Array[i64], word: string) {
   let cs = word.chars();
   let n = cs.len();
   let breaks: Array[i32] = if f.hyphenW > 0 {
-    hyphen::hyphenate(word)
+    hyphen.hyphenate(word)
   } else {
     Array.new()
   };
@@ -659,7 +659,7 @@ fn pushWord(t: Typeset, nodes: Array[i64], word: string) {
     i += 1;
     if i < n {
       let nk = cs[i] as i32;
-      let kUnits = font::kern(f.face, c, nk);
+      let kUnits = font.kern(f.face, c, nk);
       if kUnits != 0.0 {
         let amt = scaledBy(f.sizePts, f.upem, kUnits);
         if amt != 0 {
@@ -1030,7 +1030,7 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
 /// emergency pass and its honest last resort rather than an error.
 pub fn breakPara(t: Typeset, nodes: Array[i64]) -> Result[Breaks, TexErr] {
   if nodes.len() == 0 || nodes.len() % slot() != 0 {
-    return Result::Err(TexErr::BadArgs("the node run's length is not a multiple of 7"));
+    return Result.Err(TexErr.BadArgs("the node run's length is not a multiple of 7"));
   }
   // Pass 1: the strict DP. Pass 2: the emergency stretch (only when the
   // caller armed it). Pass 3: the honest last resort.
@@ -1042,7 +1042,7 @@ pub fn breakPara(t: Typeset, nodes: Array[i64]) -> Result[Breaks, TexErr] {
     chain = dpPass(t, nodes, 0, true);
   }
   if chain.len() == 0 {
-    return Result::Err(TexErr::BadArgs("the paragraph has no breakable point at all"));
+    return Result.Err(TexErr.BadArgs("the paragraph has no breakable point at all"));
   }
   // The per-line facts, recomputed along the chosen breaks (the same
   // walk `layout` makes, so the pinned badness is the placed line's).
@@ -1150,7 +1150,7 @@ pub fn breakPara(t: Typeset, nodes: Array[i64]) -> Result[Breaks, TexErr] {
     start = step;
     prevHyph = thisHyph;
   }
-  Result::Ok(Breaks { at: at, fit: fit, bad: bad, dem: dem, over: over, total: total })
+  Result.Ok(Breaks { at: at, fit: fit, bad: bad, dem: dem, over: over, total: total })
 }
 
 // ------------------------------------------------------------- layout --
@@ -1436,7 +1436,7 @@ pub fn layout(t: Typeset, nodes: Array[i64], b: Breaks) -> Result[Laid, TexErr] 
     k += 1;
   }
   out.height = bottom as f64 / spPerPt() as f64;
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 // ------------------------------------------------------ document flow --
@@ -1539,7 +1539,7 @@ pub fn layoutDoc(t: Typeset, text: string) -> Result[Laid, TexErr] {
     k2 += 1;
   }
   out.height = maxBottom;
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 // The blank-line split (the paragraph separator). Runs of one or more
@@ -1614,11 +1614,11 @@ fn splitLines(text: string) -> Array[string] {
 /// quadratic whose control sits on the chord, so Q draws it exactly).
 /// A codepoint the face does not map answers an empty path.
 pub fn glyphD(t: Typeset, cp: i32, x: f64, y: f64) -> Result[string, TexErr] {
-  let p = match font::glyphPath(t.font.face, cp) {
-    Result::Err(_) => {
-      return Result::Ok("");
+  let p = match font.glyphPath(t.font.face, cp) {
+    Result.Err(_) => {
+      return Result.Ok("");
     },
-    Result::Ok(p) => p,
+    Result.Ok(p) => p,
   };
   let s = t.font.sizePts / t.font.upem as f64;
   let mut d = "";
@@ -1630,19 +1630,19 @@ pub fn glyphD(t: Typeset, cp: i32, x: f64, y: f64) -> Result[string, TexErr] {
     if seg < ringEnd {
       let x0 = x + p.segs[seg * 6] * s;
       let y0 = y - p.segs[seg * 6 + 1] * s;
-      d += "M${fmt::fixed(x0, 2)} ${fmt::fixed(y0, 2)}";
+      d += "M${fmt.fixed(x0, 2)} ${fmt.fixed(y0, 2)}";
     }
     while seg < ringEnd {
       let cx = x + p.segs[seg * 6 + 2] * s;
       let cy = y - p.segs[seg * 6 + 3] * s;
       let x1 = x + p.segs[seg * 6 + 4] * s;
       let y1 = y - p.segs[seg * 6 + 5] * s;
-      d += "Q${fmt::fixed(cx, 2)} ${fmt::fixed(cy, 2)} ${fmt::fixed(x1, 2)} ${fmt::fixed(y1, 2)}";
+      d += "Q${fmt.fixed(cx, 2)} ${fmt.fixed(cy, 2)} ${fmt.fixed(x1, 2)} ${fmt.fixed(y1, 2)}";
       seg += 1;
     }
     ring += 1;
   }
-  Result::Ok(d)
+  Result.Ok(d)
 }
 
 /// One page of the laid document as a standalone SVG snippet (THE INK):
@@ -1666,7 +1666,7 @@ pub fn svgOf(t: Typeset, laid: Laid, page: i32, margin: f64) -> string {
   }
   let w = laid.width + 2.0 * margin;
   let h = bottom + 2.0 * margin;
-  let mut out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${fmt::fixed(w, 2)} ${fmt::fixed(h, 2)}\" width=\"${fmt::fixed(w, 2)}\" height=\"${fmt::fixed(h, 2)}\">";
+  let mut out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${fmt.fixed(w, 2)} ${fmt.fixed(h, 2)}\" width=\"${fmt.fixed(w, 2)}\" height=\"${fmt.fixed(h, 2)}\">";
   out += "<g fill=\"#000000\" stroke=\"none\">";
   let lines = laid.lineStart.len();
   let mut start = 0;
@@ -1677,8 +1677,8 @@ pub fn svgOf(t: Typeset, laid: Laid, page: i32, margin: f64) -> string {
       let mut gi = start;
       while gi < end {
         let d = match glyphD(t, laid.cp[gi], margin + laid.x[gi], laid.lineY[k]) {
-          Result::Err(_) => "",
-          Result::Ok(d) => d,
+          Result.Err(_) => "",
+          Result.Ok(d) => d,
         };
         if d.len() > 0 {
           out += "<path d=\"" + d + "\"/>";

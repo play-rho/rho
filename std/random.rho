@@ -21,7 +21,7 @@
 /// STATE PASSING. `Xo` is the four-word state, an ordinary value. Every
 /// function takes the state IN and returns the NEW state alongside its
 /// result, the idiomatic rho shape:
-///     let p = random::nextXo(x);
+///     let p = random.nextXo(x);
 ///     let x = p.0;      // the advanced state
 ///     let v = p.1;      // the output
 /// A saved copy of an `Xo` value replays the same continuation (the four
@@ -32,21 +32,21 @@
 /// callers, so a draw is ONE call instead of the two-line state thread —
 /// the shape whose forgotten `x = p.0` half repeats a draw (a real bug
 /// class the two-line spelling invites):
-///     let mut r = random::new(seed);
+///     let mut r = random.new(seed);
 ///     let v = r.nextInt(1, 6);   // the four words advance in place, the
 ///     let u = r.nextF64();       // mut-self law requiring the `let mut`
 /// The methods and the pure functions are STREAM-IDENTICAL: built from the
 /// same seed, both answer the same value sequence draw for draw (the std
 /// suite pins the equivalence over every method), because each method is
 /// the same arithmetic wrapped — zero drift by construction. `r.save()`
-/// answers the `Xo` snapshot and `random::restore(snap)` resumes it: the
+/// answers the `Xo` snapshot and `random.restore(snap)` resumes it: the
 /// saved object replays exactly like a saved `Xo` value. The pure
 /// functions stay for replay and stateless callers, and `shuffle` keeps
 /// its free-function spelling — a method cannot carry its own type
 /// parameter, so the shuffling surface stays one home, the pure function,
 /// driven through the object with save/restore:
-///     let s = random::shuffle(r.save(), xs);
-///     r = random::restore(s.state);
+///     let s = random.shuffle(r.save(), xs);
+///     r = random.restore(s.state);
 ///
 /// SEEDING. `xoshiro256new(seed)` draws the four state words from the
 /// splitmix64 sequence of consecutive counters starting at `seed`: word i
@@ -197,12 +197,12 @@ pub fn xoshiro256new(seed: i64) -> Xo {
 ///   // The stream is FIXED: same seed, same values, every host, forever.
 ///   // The state travels as a value, so a saved copy replays the same
 ///   // continuation exactly.
-///   let x = random::xoshiro256new(42);
-///   let p1 = random::nextXo(x);
-///   let p2 = random::nextXo(p1.0);
+///   let x = random.xoshiro256new(42);
+///   let p1 = random.nextXo(x);
+///   let p2 = random.nextXo(p1.0);
 ///   println(p1.1);
 ///   println(p2.1);
-///   let replay = random::nextXo(x);
+///   let replay = random.nextXo(x);
 ///   println(replay.1);
 ///   0
 /// }
@@ -255,7 +255,7 @@ fn xoMulHi(a: i64, b: i64) -> i64 {
   hh + hl.shr_u(32) + lh.shr_u(32) + (mid >> 32)
 }
 
-// 2^64 mod r for 1 <= r <= 2^63: i64::MIN % r is -(2^63 mod r) (the
+// 2^64 mod r for 1 <= r <= 2^63: i64.MIN % r is -(2^63 mod r) (the
 // remainder takes the dividend's sign), so the unsigned quantity falls out
 // of a signed modulo. Doubled and reduced once more, that is 2^64 mod r —
 // Lemire's rejection threshold.
@@ -290,10 +290,10 @@ fn xoThreshold(r: i64) -> i64 {
 /// fn main() -> i32 {
 ///   // A die roll from a fixed seed; the inverted range 7..3 answers
 ///   // `lo` (7) with the state untouched — the documented exit.
-///   let x = random::xoshiro256new(1);
-///   let r = random::nextIntIn(x, 1, 6);
+///   let x = random.xoshiro256new(1);
+///   let r = random.nextIntIn(x, 1, 6);
 ///   println(r.1);
-///   let empty = random::nextIntIn(x, 7, 3);
+///   let empty = random.nextIntIn(x, 7, 3);
 ///   println(empty.1);
 ///   0
 /// }
@@ -355,7 +355,7 @@ fn gaussPair(state: Xo) -> Gauss2 {
     let v = pv.1 + pv.1 - 1.0;
     let s = u * u + v * v;
     if s < 1.0 && s > 0.0 {
-      let factor = math::sqrt(-2.0 * math::ln(s) / s);
+      let factor = math.sqrt(-2.0 * math.ln(s) / s);
       a = u * factor;
       b = v * factor;
       found = true;
@@ -386,7 +386,7 @@ pub fn nextGauss(state: Xo) -> (Xo, f64) {
 /// consumed exactly one uniform.
 pub fn nextExponential(state: Xo) -> (Xo, f64) {
   let p = nextF64(state);
-  (p.0, -math::ln(1.0 - p.1))
+  (p.0, -math.ln(1.0 - p.1))
 }
 
 /// One Bernoulli trial: true with probability `p`, by the comparison
@@ -421,7 +421,7 @@ pub struct Shuffled[T] {
 ///   // One fixed-seed permutation, and the input array untouched — the
 ///   // result is a new array (std/sort's law).
 ///   let xs: Array[string] = ["a", "b", "c", "d"];
-///   let r = random::shuffle(random::xoshiro256new(9), xs);
+///   let r = random.shuffle(random.xoshiro256new(9), xs);
 ///   let mut line = "";
 ///   let mut i = 0;
 ///   while i < r.items.len() {
@@ -501,7 +501,7 @@ pub struct Rng {
 /// fn main() -> i32 {
 ///   // One call per draw, the state advancing in place — no `let p = ...`
 ///   // pair to mis-thread, no advanced state to forget to save back.
-///   let mut r = random::new(42);
+///   let mut r = random.new(42);
 ///   println(r.nextInt(1, 6));
 ///   println(r.nextInt(1, 6));
 ///   println(r.nextF64());
@@ -517,8 +517,8 @@ pub fn new(seed: i64) -> Rng {
 /// An `Rng` resumed from a `save()` snapshot: the four words ride back in
 /// unchanged, so the resumed object continues the saved stream exactly —
 /// the object spelling of the `Xo` replay law. The natural idiom drives the
-/// free `shuffle` through an object: `let s = random::shuffle(r.save(),
-/// xs); r = random::restore(s.state);`.
+/// free `shuffle` through an object: `let s = random.shuffle(r.save(),
+/// xs); r = random.restore(s.state);`.
 ///
 /// # Params
 ///
@@ -541,11 +541,11 @@ pub fn new(seed: i64) -> Rng {
 /// fn main() -> i32 {
 ///   // The snapshot resumes the exact continuation: the draw after
 ///   // `restore(snap)` equals the draw the saved object took next.
-///   let mut r = random::new(2026);
+///   let mut r = random.new(2026);
 ///   let a = r.nextInt(0, 1000);
 ///   let snap = r.save();
 ///   let b = r.nextInt(0, 1000);
-///   let mut r2 = random::restore(snap);
+///   let mut r2 = random.restore(snap);
 ///   let c = r2.nextInt(0, 1000);
 ///   println(a);
 ///   println(b);
@@ -571,7 +571,7 @@ pub fn restore(snap: Xo) -> Rng {
 /// another view of the SAME generator, not a snapshot — `save` is the
 /// snapshot. `shuffle` keeps its free-function spelling (a method cannot
 /// carry its own type parameter): drive it through the object with
-/// `random::shuffle(r.save(), xs)` and `random::restore(s.state)`.
+/// `random.shuffle(r.save(), xs)` and `random.restore(s.state)`.
 impl Rng {
   /// A uniform integer in [lo, hi], both bounds included, unbiased — the
   /// pure `nextIntIn` advanced in place. An empty or inverted range
@@ -599,7 +599,7 @@ impl Rng {
   /// fn main() -> i32 {
   ///   // Ten coin flips from a fixed seed, counted; the identical loop
   ///   // over the pure functions counts the same — the equivalence law.
-  ///   let mut r = random::new(7);
+  ///   let mut r = random.new(7);
   ///   let mut heads = 0;
   ///   let mut i = 0;
   ///   while i < 10 {
@@ -640,7 +640,7 @@ impl Rng {
   /// fn main() -> i32 {
   ///   // Three uniform doubles from a fixed seed — the same values the
   ///   // pure path answers from the same seed, bit for bit.
-  ///   let mut r = random::new(9);
+  ///   let mut r = random.new(9);
   ///   println(r.nextF64());
   ///   println(r.nextF64());
   ///   println(r.nextF64());
@@ -694,11 +694,11 @@ impl Rng {
   /// fn main() -> i32 {
   ///   // The snapshot answers the four words; the pure functions replay
   ///   // it exactly — one draw from `snap` equals the object's next draw.
-  ///   let mut r = random::new(31);
+  ///   let mut r = random.new(31);
   ///   let _ = r.nextInt(0, 100);
   ///   let snap = r.save();
   ///   let fromObject = r.nextInt(0, 100);
-  ///   let fromPure = random::nextIntIn(snap, 0, 100);
+  ///   let fromPure = random.nextIntIn(snap, 0, 100);
   ///   println(fromObject);
   ///   println(fromPure.1);
   ///   0

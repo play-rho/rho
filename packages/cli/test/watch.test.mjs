@@ -125,8 +125,8 @@ const SPINNER = (marker) =>
     "fn main() -> i32 {",
     `  println("${marker}");`,
     "  let mut spin = 0;",
-    "  let start = clock::monotonicMs();",
-    "  while clock::monotonicMs() - start < 60000.0 {",
+    "  let start = clock.monotonicMs();",
+    "  while clock.monotonicMs() - start < 60000.0 {",
     "    spin += 1;",
     "  }",
     "  if spin > 0 { 1 } else { 0 }",
@@ -138,7 +138,7 @@ const SPINNER = (marker) =>
 function writeClosureProject(proj) {
   mkdirSync(join(proj, "src"), { recursive: true });
   writeFileSync(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.1.0"\n');
-  writeFileSync(join(proj, "src", "main.rho"), 'import "util.rho";\n\nfn main() -> i32 {\n  util::answer()\n}\n');
+  writeFileSync(join(proj, "src", "main.rho"), 'import "util.rho";\n\nfn main() -> i32 {\n  util.answer()\n}\n');
   writeFileSync(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  42\n}\n");
 }
 
@@ -227,7 +227,7 @@ describe("rho watch — the dev loop", () => {
         await session.waitFor(OK_LINE);
 
         // The storm: three participating files written back to back.
-        writeFileSync(join(proj, "src", "main.rho"), 'import "util.rho";\n\nfn main() -> i32 {\n  util::answer() + 1\n}\n');
+        writeFileSync(join(proj, "src", "main.rho"), 'import "util.rho";\n\nfn main() -> i32 {\n  util.answer() + 1\n}\n');
         writeFileSync(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  43\n}\n");
         writeFileSync(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.1.1"\n');
         await session.waitFor(OK_LINE, 2);
@@ -457,7 +457,7 @@ describe("rho watch — the dev loop", () => {
         // exit counts four watched files.
         writeFileSync(
           join(proj, "src", "main.rho"),
-          'import "util.rho";\nimport "extra.rho";\n\nfn main() -> i32 {\n  util::answer() + extra::bonus()\n}\n',
+          'import "util.rho";\nimport "extra.rho";\n\nfn main() -> i32 {\n  util.answer() + extra.bonus()\n}\n',
         );
         await session.waitFor(OK_LINE, 2);
 

@@ -45,14 +45,14 @@ pub fn report() -> i32 {
     if i > 0 {
       line += ",";
     }
-    line += " ${counts[i]} ${words::plural(noun, counts[i])}";
+    line += " ${counts[i]} ${words.plural(noun, counts[i])}";
   }
   println(line);
 
   // Strings both ways, no count this time: the npm package's singular
   // table undoes its own plurals.
   println(
-    "back to singular: children=${words::singular("children")} leaves=${words::singular("leaves")} people=${words::singular("people")}",
+    "back to singular: children=${words.singular("children")} leaves=${words.singular("leaves")} people=${words.singular("people")}",
   );
 
   // Numbers come back: the Levenshtein distance of a typo to each
@@ -64,12 +64,12 @@ pub fn report() -> i32 {
     if i > 0 {
       report += ",";
     }
-    report += " ${c}=${words::distance(typo, c)}";
+    report += " ${c}=${words.distance(typo, c)}";
   }
   println(report);
 
   // The rho-side fold over the host's numbers picks the correction.
-  let best = words::nearest(typo, candidates);
+  let best = words.nearest(typo, candidates);
   println("nearest: ${best.word} (distance ${best.distance})");
 
   0

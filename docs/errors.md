@@ -27,13 +27,13 @@ commit that adds the raise site.
 
 | block | phase | covers |
 |---|---|---|
-| `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0010` |
+| `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0011` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
 | `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0220 and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0221` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
-| `W02xx` | type checker, language server | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0208` |
+| `W02xx` | type checker, language server | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint, W0208 the module-shadowing lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0209` |
 
 ## The codes
 
@@ -409,6 +409,34 @@ fn main() -> i32 { # } 0
 main.rho:1:20: error[E0009]: unexpected character '#'
 ```
 
+<a id="E0010"></a>
+
+### E0010 — double-colon-separator
+
+`E0010` · lexer · path separators
+
+a double colon spelled as a path separator — `.` is the one separator
+
+**Cause.** the file spells a path with two colons where rho wants a dot; rho's one separator is `.`, and what `a.b` means is decided by what `a` is — a local binding, then a type name, then a module name
+
+**Fix.** write the path with a dot: `json.parse`, `Result.Ok`, `vector.Item`
+
+**Example message.**
+
+```text
+a double colon is not a rho path separator — write '.' instead (json.parse, Result.Ok, f64.fromBits)
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() -> i32 { let x = json::parse(""); 0 }
+```
+
+```text
+main.rho:1:32: error[E0010]: a double colon is not a rho path separator — write '.' instead (json.parse, Result.Ok, f64.fromBits)
+```
+
 <a id="E0100"></a>
 
 ### E0100 — syntax-error
@@ -714,26 +742,26 @@ main.rho:6:34: error[E0208]: cannot move 'p' into a closure inside a loop; 'p' i
 
 `E0209` · type checker · modules & paths
 
-checker-level module rules: unsupported imports, malformed `A::B::C` paths
+checker-level module rules: unsupported imports, malformed `A.B.C` paths
 
-**Cause.** a qualified path has more segments than the `module::Type::Variant` law allows, or an import form the checker does not support is used
+**Cause.** a qualified path has more segments than the `module.Type.Variant` law allows, or an import form the checker does not support is used
 
-**Fix.** shorten the path to at most `module::Type::Variant` — reach methods and fields with `.` instead of deeper `::` chains
+**Fix.** shorten the path to at most `module.Type.Variant` — reach methods and fields with `.` instead of deeper chains
 
 **Example message.**
 
 ```text
-path 'a::b::c::d' has too many segments; at most module::Type::Variant is supported
+path 'a.b.c.d' has too many segments; at most module.Type.Variant is supported
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { let x = a::b::c::d; 0 }
+fn main() -> i32 { let x = a.b.c.d; 0 }
 ```
 
 ```text
-main.rho:1:28: error[E0209]: path 'a::b::c::d' has too many segments; at most module::Type::Variant is supported
+main.rho:1:28: error[E0209]: path 'a.b.c.d' has too many segments; at most module.Type.Variant is supported
 ```
 
 <a id="E0210"></a>
@@ -1039,7 +1067,7 @@ main.rho:4:6: error[E0219]: the 'from' method takes exactly one non-self paramet
 
 `E0220` · type checker · explicit type arguments
 
-a call site's explicit type-argument list (`f[T](x)`, `mod::f[T](x)`, `Map.new[K, V]()`, `Result::Err[T, E](e)`) misfits its callee: the count does not match the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method, a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling)
+a call site's explicit type-argument list (`f[T](x)`, `mod.f[T](x)`, `Map.new[K, V]()`, `Result.Err[T, E](e)`) misfits its callee: the count does not match the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method, a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling)
 
 **Cause.** a call site writes explicit type arguments (`f[T](...)`) at a callee that takes none, or writes a count its type parameters do not have
 
@@ -1275,4 +1303,37 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:1:12: warning[W0207]: structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'weak[B]' in struct 'A' (store it with 'weak_new', read it back with 'weak_upgrade')
+```
+
+<a id="W0208"></a>
+
+### W0208 — module-shadowing
+
+`W0208` · project driver · module shadowing
+
+a local binding named like an imported module — the fixed resolution order answers a local binding first, so the file's later `mod.` chains read the binding
+
+**Cause.** a binding declares a name one of the file's imports binds (`let json = json.parse(s)` under `import "json.rho"`), and a later `json.` chain in the same file silently reads the binding, not the module — `.` resolves a local binding before any type or module, so the shadow changes the meaning of every later qualified use
+
+**Fix.** import the module under an alias and spell its uses through the alias ('import "json.rho" as jsonMod'), or rename the binding
+
+**Example message.**
+
+```text
+'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "json.rho" as jsonMod') and spell its uses through the alias
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+import "lib.rho";
+fn main() -> i32 {
+  let lib = lib.make();
+  let _ = lib.used();
+  0
+}
+```
+
+```text
+main.rho:3:7: warning[W0208]: 'lib' shadows the imported module 'lib' — one later use of 'lib.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "lib.rho" as libMod') and spell its uses through the alias
 ```

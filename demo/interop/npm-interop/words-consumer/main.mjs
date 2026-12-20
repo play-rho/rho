@@ -7,7 +7,7 @@
 // strings arrive DECODED and string results are plain JS strings the
 // glue allocates into the module's heap; the i32 result crosses as a
 // number. The keys are the import section's own: the npm package name is
-// the wasm import MODULE, and each field carries the `words::` prefix of
+// the wasm import MODULE, and each field carries the `words.` prefix of
 // the rho unit the extern was declared in — exactly what
 // ../words/build/app.d.ts spells (AppRhoImports).
 //
@@ -39,11 +39,11 @@ const app = await loadApp({
   // and return plain JS values, exactly what the npm packages export.
   imports: {
     pluralize: {
-      "words::pluralizeRaw": (word, count) => pluralize(word, count),
-      "words::singularRaw": (word) => pluralize.singular(word),
+      "words.pluralizeRaw": (word, count) => pluralize(word, count),
+      "words.singularRaw": (word) => pluralize.singular(word),
     },
     leven: {
-      "words::distanceRaw": (a, b) => leven(a, b),
+      "words.distanceRaw": (a, b) => leven(a, b),
     },
   },
   // The program's println rides the WASI fd_write shim the glue builds;
@@ -80,8 +80,8 @@ try {
   await loadApp({
     imports: {
       pluralize: {
-        "words::pluralizeRaw": (word, count) => pluralize(word, count),
-        "words::singularRaw": (word) => pluralize.singular(word),
+        "words.pluralizeRaw": (word, count) => pluralize(word, count),
+        "words.singularRaw": (word) => pluralize.singular(word),
       },
       leven: {},
     },
@@ -90,7 +90,7 @@ try {
 } catch (err) {
   strictEqual(err instanceof TypeError, true);
   strictEqual(
-    err.message.includes('imports "leven.words::distanceRaw"'),
+    err.message.includes('imports "leven.words.distanceRaw"'),
     true,
     `the refusal names the missing pair, got: ${err.message}`,
   );

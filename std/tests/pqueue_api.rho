@@ -23,11 +23,11 @@ fn lessDesc(a: i32, b: i32) -> bool {
 
 fn show(v: Option[i32]) -> string {
   match v {
-    Option::Some(n) => {
+    Option.Some(n) => {
       let out = "Some(${n})";
       out
     },
-    Option::None => {
+    Option.None => {
       let out = "None";
       out
     },
@@ -36,14 +36,14 @@ fn show(v: Option[i32]) -> string {
 
 fn main() -> i32 {
   // Empty laws.
-  let e = pqueue::new(lessAsc);
+  let e = pqueue.new(lessAsc);
   println("empty len=${e.len()} isEmpty=${e.isEmpty()} peek=${show(e.peek())}");
-  let mut pe = pqueue::new(lessAsc);
+  let mut pe = pqueue.new(lessAsc);
   let poppedEmpty = pe.pop();
   println("popEmpty v=${show(poppedEmpty)} len=${pe.len()}");
 
   // Single element, from either end of the value range.
-  let mut o = pqueue::new(lessAsc);
+  let mut o = pqueue.new(lessAsc);
   o.push(42);
   println("single len=${o.len()} peek=${show(o.peek())}");
   let poppedSingle = o.pop();
@@ -51,7 +51,7 @@ fn main() -> i32 {
 
   // Ascending pops of a fixed multiset with duplicates: each pop advances
   // the same heap in place.
-  let mut h = pqueue::new(lessAsc);
+  let mut h = pqueue.new(lessAsc);
   h.push(5);
   h.push(3);
   h.push(8);
@@ -69,7 +69,7 @@ fn main() -> i32 {
   println("drained isEmpty=${h.isEmpty()} len=${h.len()} peek=${show(h.peek())}");
 
   // Descending comparator: the same multiset pops largest first.
-  let mut hd = pqueue::new(lessDesc);
+  let mut hd = pqueue.new(lessDesc);
   hd.push(5);
   hd.push(3);
   hd.push(8);
@@ -81,7 +81,7 @@ fn main() -> i32 {
   println("desc=${show(d1)},${show(d2)},${show(d3)},${show(d4)}");
 
   // Interleaved push/pop: push 4, pop it, push 4 more, drain.
-  let mut cur = pqueue::new(lessAsc);
+  let mut cur = pqueue.new(lessAsc);
   cur.push(4);
   let _ = cur.pop();
   cur.push(0);
@@ -94,8 +94,8 @@ fn main() -> i32 {
   while !cur.isEmpty() && guard < 100 {
     guard += 1;
     let v = match cur.pop() {
-      Option::Some(x) => x,
-      Option::None => 0 - 1,
+      Option.Some(x) => x,
+      Option.None => 0 - 1,
     };
     acc += "${v}";
   }
@@ -104,7 +104,7 @@ fn main() -> i32 {
   // Records with duplicate keys: the pop KEYS must be multiset-correct;
   // the tag order among equal keys is deliberately not asserted (the
   // stability law of the module: unspecified).
-  let mut hr = pqueue::new(lessRec);
+  let mut hr = pqueue.new(lessRec);
   hr.push(Rec { key: 2, tag: 0 });
   hr.push(Rec { key: 1, tag: 1 });
   hr.push(Rec { key: 2, tag: 2 });
@@ -115,17 +115,17 @@ fn main() -> i32 {
   let r4 = hr.pop();
   let keyOf = fn(p: Option[Rec]) -> string {
     match p {
-      Option::Some(rec) => {
+      Option.Some(rec) => {
         let out = "${rec.key}";
         out
       },
-      Option::None => "-",
+      Option.None => "-",
     }
   };
   println("recKeys=${keyOf(r1)}${keyOf(r2)}${keyOf(r3)}${keyOf(r4)}");
   let lastTag = match r4 {
-    Option::Some(rec) => rec.tag,
-    Option::None => 0 - 1,
+    Option.Some(rec) => rec.tag,
+    Option.None => 0 - 1,
   };
   println("recPoppedAll=${lastTag >= 0}");
   0

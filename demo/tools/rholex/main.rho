@@ -12,9 +12,9 @@ import "../shared/srcin.rho";
 import "rholex.rho";
 
 fn main() -> i32 {
-  let lines = srcin::readAllLines();
-  let t = srcin::buildSrc(lines);
-  let errs = rholex::lexAll(t);
+  let lines = srcin.readAllLines();
+  let t = srcin.buildSrc(lines);
+  let errs = rholex.lexAll(t);
   if errs > 0 {
     1
   } else {

@@ -16,15 +16,15 @@ struct Point {
 
 // A ulp distance as a line: the number, or "none" for the NaN case.
 fn ulpLine(a: f64, b: f64) -> string {
-  match test::ulpDiff64(a, b) {
-    Option::Some(d) => "some=${d}",
-    Option::None => "none",
+  match test.ulpDiff64(a, b) {
+    Option.Some(d) => "some=${d}",
+    Option.None => "none",
   }
 }
 
 // An approxF64 answer as a line.
 fn approxLine(a: f64, b: f64, maxUlps: i64, absTol: f64) -> string {
-  if test::approxF64(a, b, maxUlps, absTol) {
+  if test.approxF64(a, b, maxUlps, absTol) {
     "true"
   } else {
     "false"
@@ -33,50 +33,50 @@ fn approxLine(a: f64, b: f64, maxUlps: i64, absTol: f64) -> string {
 
 fn main() -> i32 {
   // A fresh suite: nothing failed, nothing checked, exit 0, empty report.
-  let s = test::suiteNew();
-  println("fresh failed=${test::failed(s)} checked=${test::checked(s)} exit=${test::exitCode(s)} report=[${test::report(s)}]");
+  let s = test.suiteNew();
+  println("fresh failed=${test.failed(s)} checked=${test.checked(s)} exit=${test.exitCode(s)} report=[${test.report(s)}]");
 
   // The passing checks leave no trace but the counter.
-  let s = test::eqI32(s, "i32 ok", 3, 3);
-  let s = test::eqI64(s, "i64 ok", 9223372036854775807i64, 9223372036854775807i64);
-  let s = test::isTrue(s, "true ok", 1 < 2);
-  let s = test::eqBool(s, "bool ok", true, true);
-  let s = test::eqStr(s, "str ok", "ab", "ab");
+  let s = test.eqI32(s, "i32 ok", 3, 3);
+  let s = test.eqI64(s, "i64 ok", 9223372036854775807i64, 9223372036854775807i64);
+  let s = test.isTrue(s, "true ok", 1 < 2);
+  let s = test.eqBool(s, "bool ok", true, true);
+  let s = test.eqStr(s, "str ok", "ab", "ab");
   let mut w = Bytes.new();
   w.push(1);
   w.push(2);
-  let s = test::eqBytes(s, "bytes ok", w, w);
-  println("ok-so-far failed=${test::failed(s)} checked=${test::checked(s)}");
+  let s = test.eqBytes(s, "bytes ok", w, w);
+  println("ok-so-far failed=${test.failed(s)} checked=${test.checked(s)}");
 
   // eqShow: composites render through Show on both sides — equal renders
   // leave no trace but the counter (the failing side pins the message below).
-  let s = test::eqShow(s, "show ok", Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
-  println("show ok-so-far failed=${test::failed(s)} checked=${test::checked(s)}");
+  let s = test.eqShow(s, "show ok", Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
+  println("show ok-so-far failed=${test.failed(s)} checked=${test.checked(s)}");
 
   // The f64 equality law: zeros unite, NaNs pass together, infinities
   // answer only themselves (the split case records a failure below).
-  let s = test::eqF64(s, "zeros", 0.0, -0.0);
-  let s = test::eqF64(s, "nans", 0.0 / 0.0, 1.0 / 0.0 * 0.0);
-  let s = test::eqF64(s, "inf ok", 1.0 / 0.0, 1.0 / 0.0);
-  let s = test::eqF64(s, "inf split", 1.0 / 0.0, -1.0 / 0.0);
+  let s = test.eqF64(s, "zeros", 0.0, -0.0);
+  let s = test.eqF64(s, "nans", 0.0 / 0.0, 1.0 / 0.0 * 0.0);
+  let s = test.eqF64(s, "inf ok", 1.0 / 0.0, 1.0 / 0.0);
+  let s = test.eqF64(s, "inf split", 1.0 / 0.0, -1.0 / 0.0);
 
   // The failure messages, one per check kind, character-for-character.
-  let f = test::suiteNew();
-  let f = test::eqShow(f, "show bad", Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
-  let f = test::eqI32(f, "i32 bad", 5, 4);
-  let f = test::eqI64(f, "i64 bad", -9223372036854775807i64 - 1, 1i64);
-  let f = test::isTrue(f, "cond bad", 2 < 1);
-  let f = test::eqBool(f, "bool bad", true, false);
-  let f = test::eqStr(f, "str bad", "ab", "cd");
+  let f = test.suiteNew();
+  let f = test.eqShow(f, "show bad", Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
+  let f = test.eqI32(f, "i32 bad", 5, 4);
+  let f = test.eqI64(f, "i64 bad", -9223372036854775807i64 - 1, 1i64);
+  let f = test.isTrue(f, "cond bad", 2 < 1);
+  let f = test.eqBool(f, "bool bad", true, false);
+  let f = test.eqStr(f, "str bad", "ab", "cd");
   let mut g = Bytes.new();
   g.push(1);
   g.push(2);
   g.push(3);
-  let f = test::eqBytes(f, "bytes bad", w, g);
-  let f = test::eqF64(f, "f64 bad", 2.5, 2.75);
-  let f = test::eqF64(f, "inf split", 1.0 / 0.0, -1.0 / 0.0);
-  println(test::report(f));
-  println("bad exit=${test::exitCode(f)} checked=${test::checked(f)}");
+  let f = test.eqBytes(f, "bytes bad", w, g);
+  let f = test.eqF64(f, "f64 bad", 2.5, 2.75);
+  let f = test.eqF64(f, "inf split", 1.0 / 0.0, -1.0 / 0.0);
+  println(test.report(f));
+  println("bad exit=${test.exitCode(f)} checked=${test.checked(f)}");
 
   // ulp distances: adjacent, a whole decade, the zeros, the sign boundary
   // at the smallest subnormal, +-1, +-max (saturated), a NaN.
@@ -105,14 +105,14 @@ fn main() -> i32 {
 
   // approx's own failure message: the ulp count when computable, the plain
   // line when a NaN is involved, and silence when the check passes.
-  let a = test::suiteNew();
-  let a = test::approx(a, "norm", 1.0, 1.0000001);
-  let a = test::approx(a, "ok", 1.0, 1.0000000000000002);
-  let a = test::approx(a, "nan msg", 1.0, 0.0 / 0.0, 4, 0.0);
-  println(test::report(a));
+  let a = test.suiteNew();
+  let a = test.approx(a, "norm", 1.0, 1.0000001);
+  let a = test.approx(a, "ok", 1.0, 1.0000000000000002);
+  let a = test.approx(a, "nan msg", 1.0, 0.0 / 0.0, 4, 0.0);
+  println(test.report(a));
 
   // The verdict functions on the mixed suite from above: it has exactly
   // one failure recorded (the infinities split) and exits 1.
-  println("final failed=${test::failed(s)} checked=${test::checked(s)} exit=${test::exitCode(s)}");
+  println("final failed=${test.failed(s)} checked=${test.checked(s)} exit=${test.exitCode(s)}");
   0
 }

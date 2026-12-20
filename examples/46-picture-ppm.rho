@@ -13,7 +13,7 @@
 import "std/image";
 
 fn main() -> i32 {
-  let mut img = image::newImage(8, 8);
+  let mut img = image.newImage(8, 8);
   let mut y = 0;
   while y < 8 {
     let mut x = 0;
@@ -26,7 +26,7 @@ fn main() -> i32 {
     }
     y += 1;
   }
-  let ppm = image::writePpm(img);
+  let ppm = image.writePpm(img);
   let mut i = 0;
   while i < ppm.len() {
     print(ppm[i] as byte as char);

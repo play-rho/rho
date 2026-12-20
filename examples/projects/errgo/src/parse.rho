@@ -21,7 +21,7 @@ pub fn parseHead(s: string) -> Result[i32, ParseErr] {
     first = c;
   }
   if first < '0' || first > '9' {
-    return Result::Err(ParseErr::BadStart(first));
+    return Result.Err(ParseErr.BadStart(first));
   }
   let mut value = 0;
   let mut digits = 0;
@@ -35,7 +35,7 @@ pub fn parseHead(s: string) -> Result[i32, ParseErr] {
     i += 1;
   }
   if digits > 7 {
-    return Result::Err(ParseErr::TooLong);
+    return Result.Err(ParseErr.TooLong);
   }
-  return Result::Ok(value);
+  return Result.Ok(value);
 }

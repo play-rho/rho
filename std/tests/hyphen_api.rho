@@ -24,8 +24,8 @@ fn hshow(a: Array[i32]) -> string {
 // The offset law: word's breaks are exactly base's breaks shifted by
 // `shift` (the same letter run, found `shift` characters later).
 fn offsetEq(word: string, base: string, shift: i32) -> bool {
-  let w = hyphen::hyphenate(word);
-  let b = hyphen::hyphenate(base);
+  let w = hyphen.hyphenate(word);
+  let b = hyphen.hyphenate(base);
   if w.len() != b.len() {
     return false;
   }
@@ -44,28 +44,26 @@ fn main() -> i32 {
   // leftMin + rightMin floor (a single letter, a four-letter run), and
   // one with no letters at all.
   println(
-    "none empty=${hshow(hyphen::hyphenate(""))} short=${hshow(hyphen::hyphenate("a"))} run4=${hshow(hyphen::hyphenate("algo"))} digits=${hshow(hyphen::hyphenate("123"))}",
+    "none empty=${hshow(hyphen.hyphenate(""))} short=${hshow(hyphen.hyphenate("a"))} run4=${hshow(hyphen.hyphenate("algo"))} digits=${hshow(hyphen.hyphenate("123"))}",
   );
   // Uppercase folds to lowercase before the tables speak, so the pinned
   // exception still matches its capitalized spelling.
   println(
-    "upper=${hshow(hyphen::hyphenate("OBLIGATORY"))} lower=${hshow(hyphen::hyphenate("obligatory"))}",
+    "upper=${hshow(hyphen.hyphenate("OBLIGATORY"))} lower=${hshow(hyphen.hyphenate("obligatory"))}",
   );
   // The split law's parts: "hyphen" alone breaks at 2 (TeX's hy-phen);
   // the run "ation" alone answers nothing. Their hyphen-joined word
   // therefore carries only run 1's break, at run 1's own offset.
-  println(
-    "hyphen=${hshow(hyphen::hyphenate("hyphen"))} ation=${hshow(hyphen::hyphenate("ation"))}",
-  );
-  println("split=${hshow(hyphen::hyphenate("hyphen-ation"))}");
+  println("hyphen=${hshow(hyphen.hyphenate("hyphen"))} ation=${hshow(hyphen.hyphenate("ation"))}");
+  println("split=${hshow(hyphen.hyphenate("hyphen-ation"))}");
   // A word that ARRIVES hyphenated answers nothing here: both sides of
   // the hyphen sit below the min floor, and the exception list matches
   // whole runs only.
-  println("input-hyphens=${hshow(hyphen::hyphenate("co-op"))}");
+  println("input-hyphens=${hshow(hyphen.hyphenate("co-op"))}");
   // Digits split runs too, and each run folds its own case: "web" is
   // below the floor, "Assembly" hyphenates like "assembly", shifted by
   // its offset in the word.
-  println("mixed=${hshow(hyphen::hyphenate("Web2Assembly"))}");
+  println("mixed=${hshow(hyphen.hyphenate("Web2Assembly"))}");
   // The offset law spelled out: "pre-hyphenation" is "hyphenation"'s
   // break set shifted by the 4-character prefix.
   println("offset=${offsetEq("pre-hyphenation", "hyphenation", 4)}");

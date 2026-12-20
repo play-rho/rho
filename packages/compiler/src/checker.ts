@@ -97,6 +97,7 @@ import {
   isHeap,
   isIntLike,
   isNumeric,
+  displayTypeName,
   isSlice,
   isValueStruct,
   isV128,
@@ -361,7 +362,7 @@ export interface MethodValueInfo {
 }
 
 /**
- * A single-payload enum variant referenced as a function value (`E2::A`
+ * A single-payload enum variant referenced as a function value (`E2.A`
  * spelled where the expected type is the fn type `(P) -> E2`): the variant
  * constructor, wrapped as a zero-capture closure object. The hoisted body
  * takes the payload and allocates the variant — the same shape as a method
@@ -487,7 +488,7 @@ export interface CheckResult {
   fnOrder: string[];
   /** Map from mangled function name to its FnDecl AST node. */
   fnDecls: Map<string, FnDecl>;
-  /** Top-level constants by merged name (`module::NAME` for imported files). */
+  /** Top-level constants by merged name (`module.NAME` for imported files). */
   consts: Map<string, ConstDef>;
   /** IdentExpr sites resolved to a constant: the lowerer inlines the literal. */
   constUses: Map<IdentExpr, ConstDef>;
@@ -529,7 +530,7 @@ export interface CheckResult {
   /** Method accesses used as values (`h.op` without calling it). */
   methodValues: Map<FieldExpr, MethodValueInfo>;
   /**
-   * Single-payload variants used as function values (`E2::A` where the
+   * Single-payload variants used as function values (`E2.A` where the
    * expected type is a fn type returning `E2`), keyed by the PathExpr node.
    */
   variantCtorValues: Map<PathExpr, VariantCtorValueInfo>;
@@ -1006,17 +1007,17 @@ function suggestionClause(name: string, candidates?: Iterable<string>): string {
 }
 
 /**
- * The did-you-mean clause over one module's qualified names (`vec::Color`,
- * `vec::Item`). The written tail carries the typo — the `${head}::` prefix
+ * The did-you-mean clause over one module's qualified names (`vec.Color`,
+ * `vec.Item`). The written tail carries the typo — the `${head}.` prefix
  * was spelled right, which is exactly how the diagnostic knows the module is
  * real — so the distance runs on the tails and the answer spells the full
- * path the user can paste: `— did you mean 'vec::Item'?`. No near tail, or a
+ * path the user can paste: `— did you mean 'vec.Item'?`. No near tail, or a
  * tie between two, keeps the plain message.
  */
 function moduleSuggestionClause(head: string, tail: string, qualified: readonly string[]): string {
   const byTail = new Map<string, string>();
   for (const name of qualified) {
-    if (!byTail.has(name.slice(head.length + 2))) byTail.set(name.slice(head.length + 2), name);
+    if (!byTail.has(name.slice(head.length + 1))) byTail.set(name.slice(head.length + 1), name);
   }
   const suggestion = closestName(tail, byTail.keys());
   return suggestion !== undefined ? ` — did you mean '${byTail.get(suggestion)}'?` : "";
@@ -1074,7 +1075,7 @@ function looksLikeTypeName(name: string): boolean {
 
 /**
  * The span of a path's leading segments: the head segment (`sort` in
- * `sort::byCmp`, or `mod::Enum` in `mod::Enum::Variant`) begins at the path's
+ * `sort.byCmp`, or `mod.Enum` in `mod.Enum.Variant`) begins at the path's
  * own span start, and rho identifiers are ASCII, so the segments' source text
  * is exactly the first `name.length` columns. Diagnostics whose message names
  * the head point here, not at the whole path.
@@ -1133,7 +1134,7 @@ interface OverloadMember {
 
 /** A group of same-named free functions in one module, resolved per call site. */
 interface OverloadSet {
-  /** The registered name every member shares (`f`, or `mod::f`). */
+  /** The registered name every member shares (`f`, or `mod.f`). */
   name: string;
   members: OverloadMember[];
 }
@@ -1145,7 +1146,7 @@ interface OverloadSet {
  * name, so exactly one arm of each candidate is set.
  */
 interface SugarCandidate {
-  /** The mangled unit-level name (`text::contains`). */
+  /** The mangled unit-level name (`text.contains`). */
   spelling: string;
   /** The non-generic function's resolved signature. */
   plain?: FnSignature;
@@ -2133,12 +2134,12 @@ export interface ConstDef {
 }
 
 /**
- * The module qualifier of a merged-project name: `vector::Item` belongs to
+ * The module qualifier of a merged-project name: `vector.Item` belongs to
  * module `vector`; every plain name (and every built-in Option/Result def)
  * belongs to the root file. Single-file programs have only the root.
  */
 function moduleOfName(name: string): string {
-  const idx = name.indexOf("::");
+  const idx = name.indexOf(".");
   return idx === -1 ? "" : name.slice(0, idx);
 }
 
@@ -2564,7 +2565,7 @@ class Checker {
   readonly defaultArgs = new Map<CallExpr, Expr[]>();
   /**
    * Top-level constants (`const NAME: T = LITERAL;`), keyed by the merged
-   * name — the root file's plain name, an imported module's `module::NAME`.
+   * name — the root file's plain name, an imported module's `module.NAME`.
    * A constant never reaches the wasm ABI: every use site inlines the
    * initializer expression, so the table only serves name resolution, the
    * type each site answers, and the LSP's hover/completions.
@@ -2602,7 +2603,7 @@ class Checker {
   // ------------------------------------------------------------------
 
   /**
-   * Overload sets, keyed by the set's registered name (`f`, or `mod::f` for a
+   * Overload sets, keyed by the set's registered name (`f`, or `mod.f` for a
    * set declared inside an imported file). The FIRST declared member keeps the
    * plain name in `functions`/`fnDecls`; every later member is registered
    * under a `$`-mangled name derived from its parameter types, so lowering
@@ -2734,7 +2735,7 @@ class Checker {
   /**
    * The forgotten-import hint table (see `unitImportHints` in project.ts): a
    * qualified reference's first segment -> the import spelling that binds it.
-   * `notAnEnumName` consults it when a `Name::member` path resolves to
+   * `notAnEnumName` consults it when a `Name.member` path resolves to
    * nothing, so a forgotten `import "std/text";` produces the pointed
    * "unknown name 'text' — std/text exists but is not imported" instead of
    * the blind "unknown enum 'text'". Undefined when the host enumerated no
@@ -2901,7 +2902,7 @@ class Checker {
    * of the message. The clause is omitted when the suggestion could not name a
    * declaration at all (a keyword, `self`, a digit-leading shape, or a name of
    * nothing but underscores). Merged projects prefix declaration names with
-   * their module (`vector::Color`), so the module qualifier is stripped before
+   * their module (`vector.Color`), so the module qualifier is stripped before
    * the law applies: the lint judges the name as written.
    */
   private lintName(
@@ -2909,7 +2910,7 @@ class Checker {
     nameSpan: Span,
     kind: "function" | "local" | "type" | "member",
   ): void {
-    const bare = name.includes("::") ? name.slice(name.lastIndexOf("::") + 2) : name;
+    const bare = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : name;
     const key = `${nameSpan.start}:${name}`;
     if (this.namingWarned.has(key)) return;
     let violation: string | undefined;
@@ -3599,12 +3600,12 @@ class Checker {
   }
 
   /**
-   * The diagnostic for `Name::Variant` where `Name` is no enum. When the name
+   * The diagnostic for `Name.Variant` where `Name` is no enum. When the name
    * IS something the user declared, say what it is: "unknown enum 'id'" on a
-   * function reads like a resolver bug instead of a wrong `::` use — and the
+   * function reads like a resolver bug instead of a wrong `.` use — and the
    * same holds for a struct or a trait, which the plain wording would call an
-   * unknown enum. When the name is a `::` path whose head is a module of the
-   * build (`vec::Wrong`), the module exists and the missing thing is the
+   * unknown enum. When the name is a `.` path whose head is a module of the
+   * build (`vec.Wrong`), the module exists and the missing thing is the
    * segment after it, so the diagnostic names the module and what it lacks.
    * When the name matches a unit the host enumerated (the toolchain's std, a
    * project dependency) the diagnostic BECOMES the fix: the import spelling
@@ -3615,16 +3616,16 @@ class Checker {
    */
   private notAnEnumName(name: string, variant?: string): string {
     if (this.lookupLocal(name) !== undefined) {
-      return `'${name}' is a variable, not an enum: '::' names an enum's variants, like 'Result::Ok'`;
+      return `'${name}' is a variable, not an enum: '.' names an enum's variants, like 'Result.Ok'`;
     }
     if (this.functions.has(name)) {
-      return `'${name}' is a function, not an enum: '::' names an enum's variants, like 'Result::Ok'`;
+      return `'${name}' is a function, not an enum: '.' names an enum's variants, like 'Result.Ok'`;
     }
     if (this.traits.has(name)) {
-      return `'${name}' is a trait, not an enum: '::' names an enum's variants, like 'Result::Ok'`;
+      return `'${name}' is a trait, not an enum: '.' names an enum's variants, like 'Result.Ok'`;
     }
     if (this.ctx.lookup(name)?.kind === "struct") {
-      return `'${name}' is a struct, not an enum: '::' names an enum's variants, like 'Result::Ok'`;
+      return `'${name}' is a struct, not an enum: '.' names an enum's variants, like 'Result.Ok'`;
     }
     const moduleRow = this.moduleNotAnEnumRow(name, variant);
     if (moduleRow !== undefined) return moduleRow;
@@ -3639,13 +3640,13 @@ class Checker {
   }
 
   /**
-   * Whether any registered name answers under `${head}::`: the merged table
+   * Whether any registered name answers under `${head}.`: the merged table
    * holds a module's items only when some file imported it, so a hit says the
    * head is a real module, not a typo. Error-path only — the scan walks the
    * name tables, nothing on the check's hot path consults it.
    */
   private isModuleHead(head: string): boolean {
-    const prefix = `${head}::`;
+    const prefix = `${head}.`;
     for (const name of this.ctx.typeNames()) if (name.startsWith(prefix)) return true;
     for (const name of this.functions.keys()) if (name.startsWith(prefix)) return true;
     for (const name of this.consts.keys()) if (name.startsWith(prefix)) return true;
@@ -3654,14 +3655,14 @@ class Checker {
     return false;
   }
 
-  /** The registered names of one pool that answer under `${head}::`. */
+  /** The registered names of one pool that answer under `${head}.`. */
   private namesUnder(head: string, pool: Iterable<string>): string[] {
-    const prefix = `${head}::`;
+    const prefix = `${head}.`;
     return [...pool].filter((name) => name.startsWith(prefix));
   }
 
   /**
-   * The one enum under `${head}::` whose variants include `variant`, or
+   * The one enum under `${head}.` whose variants include `variant`, or
    * undefined when none (or more than one) does — the evidence must pick a
    * single carrier before the diagnostic names it.
    */
@@ -3678,20 +3679,20 @@ class Checker {
   }
 
   /**
-   * The row for a `::` path whose head is a module of the build — the case
+   * The row for a `.` path whose head is a module of the build — the case
    * where the module is real and the missing thing is elsewhere. A qualified
-   * enum path (`vec::Wrong` from `vec::Wrong::Red`) lacks the enum after the
-   * module; a bare module name in an enum position (the pattern `vec::Red`,
+   * enum path (`vec.Wrong` from `vec.Wrong.Red`) lacks the enum after the
+   * module; a bare module name in an enum position (the pattern `vec.Red`,
    * which skipped the type level) is a module used as an enum. Undefined when
    * the head names no module, so a plain typo keeps the plain wording and the
    * forgotten-import hint keeps its turn.
    */
   private moduleNotAnEnumRow(name: string, variant?: string): string | undefined {
-    const sep = name.indexOf("::");
+    const sep = name.indexOf(".");
     const head = sep === -1 ? name : name.slice(0, sep);
     if (!this.isModuleHead(head)) return undefined;
     if (sep !== -1) {
-      const tail = name.slice(sep + 2);
+      const tail = name.slice(sep + 1);
       const enums = this.namesUnder(head, this.ctx.enumNames());
       return `module '${head}' has no enum '${tail}'${moduleSuggestionClause(head, tail, enums)}`;
     }
@@ -3699,9 +3700,9 @@ class Checker {
     // variant when exactly one does, else the shape to write.
     const carrier = variant !== undefined ? this.enumUnderCarryingVariant(head, variant) : undefined;
     if (carrier !== undefined) {
-      return `'${head}' is a module, not an enum: the variant lives at '${carrier}::${variant}'`;
+      return `'${head}' is a module, not an enum: the variant lives at '${carrier}.${variant}'`;
     }
-    return `'${head}' is a module, not an enum: the path names the enum too — '${head}::Enum::Variant'`;
+    return `'${head}' is a module, not an enum: the path names the enum too — '${head}.Enum.Variant'`;
   }
 
   /**
@@ -4155,8 +4156,8 @@ class Checker {
   }
 
   /**
-   * The diagnostic for a written type that names no type. A `::` path whose
-   * head is a module of the build (`vec::Point`) keeps the module out of the
+   * The diagnostic for a written type that names no type. A `.` path whose
+   * head is a module of the build (`vec.Point`) keeps the module out of the
    * blame — the module is real, and the missing thing is the segment after it
    * (`module 'vec' has no type 'Point'`, with the did-you-mean over that
    * module's own types) or the tail is a function or constant where a type
@@ -4168,13 +4169,13 @@ class Checker {
     if (this.traits.has(name)) {
       return notATypeName(this.traits, name, "", this.typeNameCandidates());
     }
-    const sep = name.indexOf("::");
+    const sep = name.indexOf(".");
     const head = sep === -1 ? name : name.slice(0, sep);
     if (this.isModuleHead(head)) {
       if (sep === -1) return `'${name}' is a module, not a type`;
       if (this.functions.has(name)) return `'${name}' is a function, not a type`;
       if (this.consts.has(name)) return `'${name}' is a constant, not a type`;
-      const tail = name.slice(sep + 2);
+      const tail = name.slice(sep + 1);
       const types = this.namesUnder(head, this.ctx.typeNames());
       return `module '${head}' has no type '${tail}'${moduleSuggestionClause(head, tail, types)}`;
     }
@@ -4185,7 +4186,7 @@ class Checker {
    * The diagnostic for a struct literal or struct pattern that names no
    * struct. The same law the enum and type rows speak: a name that IS
    * something declared says what it is (an enum built like a struct, a module
-   * used where a struct was written), and a `::` path through a module of the
+   * used where a struct was written), and a `.` path through a module of the
    * build blames the segment after the module — `module 'vec' has no struct
    * 'Wrong'` — with the did-you-mean over that module's own structs. A name
    * nothing answers for keeps the plain unknown-struct wording.
@@ -4194,11 +4195,11 @@ class Checker {
     if (this.ctx.lookup(name)?.kind === "enum") {
       return `'${name}' is an enum, not a struct`;
     }
-    const sep = name.indexOf("::");
+    const sep = name.indexOf(".");
     const head = sep === -1 ? name : name.slice(0, sep);
     if (this.isModuleHead(head)) {
       if (sep === -1) return `'${name}' is a module, not a struct`;
-      const tail = name.slice(sep + 2);
+      const tail = name.slice(sep + 1);
       const structs = this.namesUnder(head, this.ctx.structNames());
       return `module '${head}' has no struct '${tail}'${moduleSuggestionClause(head, tail, structs)}`;
     }
@@ -4577,7 +4578,7 @@ class Checker {
    * the module currently being checked (`variantVisibleInModule`): the index
    * is one flat table keyed by bare name with no owning unit, and every
    * module's enums are indexed into it at collection time, so without the
-   * visibility filter one unit's `Maybe::None` would reach into every other
+   * visibility filter one unit's `Maybe.None` would reach into every other
    * unit's shadow decision — it must neither hijack nor hide another unit's
    * bare `None`/`Some(x)`, which resolve by expected type.
    */
@@ -4598,7 +4599,7 @@ class Checker {
    * Whether an enum's variants may be referenced unqualified from the module
    * currently being checked: built-ins (Option/Result) may from anywhere; a
    * user enum only from its own module (merged multi-file projects mangle
-   * module enum names, so `vector::Color` variants are module-scoped).
+   * module enum names, so `vector.Color` variants are module-scoped).
    */
   private variantVisibleInModule(def: EnumDef): boolean {
     return def.genericBase !== undefined || moduleOfName(def.name) === this.currentModule;
@@ -4768,8 +4769,11 @@ class Checker {
     const templateParams = genericDecl.typeParams!;
     templateParams.forEach((param, i) => bindings.set(param, instance.def.typeArgs![i]!));
 
-    const key = instance.def.name;
-    const mangled = `${key}__${methodName}`;
+    // The methods table keys on the display spelling (its readers answer
+    // through typeName, which spells module-qualified names with dots); the
+    // mangled method name stays on the raw internal name.
+    const key = displayTypeName(instance.def.name);
+    const mangled = `${instance.def.name}__${methodName}`;
     if (this.functions.has(mangled)) {
       const existing = this.functions.get(mangled)!;
       if (existing.traitName !== undefined) {
@@ -4890,8 +4894,11 @@ class Checker {
     const bindings = new Map<string, RhoType>();
     genericDecl.typeParams!.forEach((param, i) => bindings.set(param, instance.def.typeArgs![i]!));
 
-    const key = instance.def.name;
-    const mangled = `${key}__${methodName}`;
+    // The methods table keys on the display spelling (its readers answer
+    // through typeName, which spells module-qualified names with dots); the
+    // mangled method name stays on the raw internal name.
+    const key = displayTypeName(instance.def.name);
+    const mangled = `${instance.def.name}__${methodName}`;
     if (this.functions.has(mangled)) {
       const existing = this.functions.get(mangled)!;
       if (existing.traitName !== traitName) {
@@ -5170,7 +5177,7 @@ class Checker {
     // Arguments check in two passes so a light closure's parameter types can
     // come from the generic scheme. First every argument EXCEPT a light
     // closure sitting at a type-param-mentioning parameter: those arguments'
-    // own types are what bind the parameters (iter::map's array pins T), and
+    // own types are what bind the parameters (iter.map's array pins T), and
     // they must be checked before the closures can read a substituted
     // parameter type. Then the deferred light closures, in argument order:
     // the declared fn parameter type, with the bindings so far substituted,
@@ -5428,7 +5435,7 @@ class Checker {
    * must be a fn type; each of ITS parameter slots resolves against the
    * bindings the call's other arguments have made so far. The return slot
    * resolves the same way, and an unbound return becomes the error-type
-   * marker `checkLightClosure` reads as "the body decides" — `iter::map`'s
+   * marker `checkLightClosure` reads as "the body decides" — `iter.map`'s
    * `(T) -> U` with T pinned reads `(i32) -> ?`, and the closure's body
    * binds U. Undefined answers "the closure's parameters cannot be decided
    * here" (a parameter slot still mentions an unbound parameter, or the
@@ -5632,7 +5639,7 @@ class Checker {
       // Generic function template: not callable directly; monomorphized per
       // call site with inferred type arguments.
       if (this.isGenericDecl(decl.typeParams)) {
-        if (decl.isPub && !decl.name.includes("::")) {
+        if (decl.isPub && !decl.name.includes(".")) {
           this.error(exportRestriction(decl.name, "must not be generic — each call site compiles its own specialized copy, and an export has none"), decl.nameSpan, "E0201");
         }
         if (this.functions.has(decl.name) || this.overloadSets.has(decl.name)) {
@@ -5671,7 +5678,7 @@ class Checker {
         });
         // A type parameter that appears in no parameter type is legal since
         // explicit type arguments exist: no argument can infer it, so every
-        // call site must pass it in the `[T, ...]` list (`Map::new`-style
+        // call site must pass it in the `[T, ...]` list (`Map.new`-style
         // zero-sample constructors). A call that omits it is refused there,
         // with the cannot-infer diagnostic naming this valve.
         this.genericFns.set(decl.name, decl);
@@ -5762,7 +5769,7 @@ class Checker {
           continue;
         }
         if (
-          (decl.isPub && !decl.name.includes("::")) ||
+          (decl.isPub && !decl.name.includes(".")) ||
           priorMembers.some((m) => m.sig.isExport === true)
         ) {
           this.error(pubOverloadMessage(decl.name), decl.nameSpan, "E0201");
@@ -5806,7 +5813,7 @@ class Checker {
       // (checked just before the signature registers) reports its own E0214
       // with the host-ABI wording for a `pub fn`. A slice return stays
       // refused everywhere (E0216), one diagnostic per site.
-      const isExport = decl.isPub && !decl.name.includes("::");
+      const isExport = decl.isPub && !decl.name.includes(".");
       if (!isExport) {
         this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
       }
@@ -5861,11 +5868,11 @@ class Checker {
         declSpan: decl.span,
       };
       // `pub fn` marks a module export — but only in the root module. An
-      // imported module's items carry the `module::` prefix from the
+      // imported module's items carry the `module.` prefix from the
       // flattener; its `pub` stays inert (the importing program decides what
       // is reachable), which is what lets library sources like std mark their
       // public surface freely.
-      if (decl.isPub && !decl.name.includes("::")) {
+      if (decl.isPub && !decl.name.includes(".")) {
         exportSignatureDiagnostics(this, decl.name, decl.nameSpan, params, returnType);
         sig.isExport = true;
       }
@@ -6153,11 +6160,11 @@ class Checker {
   /**
    * The constant law for a default expression (E0200): literals (int, float,
    * bool, char, string, or a leading `-` on a numeric literal), a `const`
-   * item (bare or module-qualified), or an enum constructor — a `Enum::Variant`
+   * item (bare or module-qualified), or an enum constructor — a `Enum.Variant`
    * path, or a call to one whose every payload argument is itself constant.
    * These are exactly the forms that name one compile-time value, which is
    * what inlining into every omitting call site needs. The enum-constructor
-   * arms accept the SHAPE (any `X::Y` path or call to one); resolving the
+   * arms accept the SHAPE (any `X.Y` path or call to one); resolving the
    * enum is the type law's business (`checkExpr` against the parameter type
    * reports an unknown enum or variant there, and at a generic function the
    * per-call-site clones do).
@@ -6183,10 +6190,10 @@ class Checker {
         );
         return false;
       case "PathExpr": {
-        if (this.consts.has(expr.segments.join("::"))) return true;
+        if (this.consts.has(expr.segments.join("."))) return true;
         if (expr.segments.length >= 2) return true;
         this.error(
-          `${what} must be a constant expression — a literal, a 'const' item or an enum constructor; '${expr.segments.join("::")}' names no constant (E0200)`,
+          `${what} must be a constant expression — a literal, a 'const' item or an enum constructor; '${expr.segments.join(".")}' names no constant (E0200)`,
           expr.span,
         );
         return false;
@@ -6242,7 +6249,7 @@ class Checker {
         return cnst !== undefined ? this.foldConstDefault(cnst.init, paramType, exportName, what) : undefined;
       }
       case "PathExpr": {
-        const cnst = this.consts.get(expr.segments.join("::"));
+        const cnst = this.consts.get(expr.segments.join("."));
         if (cnst !== undefined) return this.foldConstDefault(cnst.init, paramType, exportName, what);
         // An enum-constructor path: no boundary spelling (the error below).
         break;
@@ -7146,7 +7153,7 @@ class Checker {
       }
       return local.type;
     }
-    // Unqualified built-in Option::None. A struct field or enum payload whose
+    // Unqualified built-in Option.None. A struct field or enum payload whose
     // type mentions Option[..]/Result[..] registers the built-in's variants in
     // the unqualified index; that must not hide the built-in fallback, so only
     // a user enum with its own `None` variant does.
@@ -7227,7 +7234,156 @@ class Checker {
     return { kind: "error" };
   }
 
+  /**
+   * The builtin static-call heads: the constructor sugar's type names
+   * (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`). With `.` the
+   * one separator these spell like any other dot chain, so the fixed
+   * resolution order routes them to the same FieldExpr shape the postfix
+   * parser always built for the sugar — after locals, before/after the enum
+   * heads as each surface needs. User declarations cannot take these names
+   * (typeNameTaken rejects them), so a plain name check is sound.
+   */
+  private isStaticSugarHead(head: string): boolean {
+    return head === "Array" || head === "Map" || head === "Set" || head === "Bytes";
+  }
+
+  /**
+   * Whether `Head.Variant` names a real enum constructor, without emitting
+   * anything — the silent probe the greedy dot chains need: `Option.None
+   * .unwrap()` parses as ONE three-segment chain, and the resolution has to
+   * discover that the first two segments are the constructor while the rest
+   * is an ordinary method walk.
+   */
+  private enumCtorProbe(enumName: string, variantName: string): boolean {
+    const type = this.ctx.lookup(enumName);
+    if (type?.kind === "enum") return type.def.variants.some((v) => v.name === variantName);
+    if (enumName === "Option") return variantName === "Some" || variantName === "None";
+    if (enumName === "Result") return variantName === "Ok" || variantName === "Err";
+    const genericDecl = this.genericEnums.get(enumName);
+    return genericDecl !== undefined && genericDecl.variants.some((v) => v.name === variantName);
+  }
+
+  /**
+   * Split a greedy dot chain at an enum-constructor prefix: the first two
+   * segments become the constructor path (the node the enum side tables
+   * key on), the remaining segments an ordinary field walk over its value.
+   * In place, the way every desugar here works — the node's parents hold it
+   * by identity. Only for chains of three or more segments whose head names
+   * no local: a local head is always a field walk from the first dot.
+   */
+  private splitCtorHeadChain(expr: PathExpr): boolean {
+    // Exactly three: a constructor, then one step over its value. Longer
+    // chains keep the too-many-segments voice — the constructor shape is
+    // bounded, and a fourth segment is the shape error, not a walk.
+    if (expr.segments.length !== 3) return false;
+    if (!this.enumCtorProbe(expr.segments[0]!, expr.segments[1]!)) return false;
+    const spans = expr.segmentSpans;
+    const inner: PathExpr = {
+      kind: "PathExpr",
+      segments: [expr.segments[0]!, expr.segments[1]!],
+      ...(spans !== undefined ? { segmentSpans: [spans[0]!, spans[1]!] } : {}),
+      span: spans?.[1] ?? expr.span,
+    };
+    let object: Expr = inner;
+    for (let i = 2; i < expr.segments.length - 1; i++) {
+      const field = expr.segments[i]!;
+      const fieldSpan = spans?.[i] ?? expr.span;
+      object = {
+        kind: "FieldExpr",
+        object,
+        field,
+        fieldSpan,
+        span: { start: i === 2 ? inner.span.start : object.span.start, end: fieldSpan.end },
+      };
+    }
+    const record = expr as unknown as Record<string, unknown>;
+    record.kind = "FieldExpr";
+    record.object = object;
+    record.field = expr.segments[expr.segments.length - 1]!;
+    record.fieldSpan = spans?.[spans.length - 1] ?? expr.span;
+    record.span = expr.span;
+    delete record.segments;
+    delete record.segmentSpans;
+    return true;
+  }
+
+  /**
+   * Rewrite a PathExpr into the FieldExpr chain it means under the fixed
+   * resolution order's first answer (a local binding of the head), in place
+   * — the node's parents hold it by identity, and the checker's side tables
+   * key on that identity. `x.y.z` over a local `x` becomes
+   * FieldExpr(FieldExpr(IdentExpr x, y), z); the parsed segment spans ride
+   * along as the chain's fieldSpans, so hover, go-to-definition and rename
+   * stay pointed at the segment that was written.
+   */
+  private desugarPathToFieldChain(expr: PathExpr): void {
+    const segments = expr.segments;
+    const spans = expr.segmentSpans;
+    const record = expr as unknown as Record<string, unknown>;
+    let object: Expr = {
+      kind: "IdentExpr",
+      name: segments[0]!,
+      span: spans?.[0] ?? expr.span,
+    };
+    for (let i = 1; i < segments.length - 1; i++) {
+      const field = segments[i]!;
+      const fieldSpan = spans?.[i] ?? expr.span;
+      object = {
+        kind: "FieldExpr",
+        object,
+        field,
+        fieldSpan,
+        span: { start: object.span.start, end: fieldSpan.end },
+      };
+    }
+    const last = segments.length - 1;
+    record.kind = "FieldExpr";
+    record.object = object;
+    record.field = segments[last]!;
+    record.fieldSpan = spans?.[last] ?? expr.span;
+    record.span = expr.span;
+    delete record.segments;
+    delete record.segmentSpans;
+  }
+
+  /**
+   * The too-many-segments voice for a path that survived the driver's
+   * rewrite with a module-shaped head (`module.Enum.Variant` with the module
+   * forgotten): the forgotten-import hint when the head names a unit the
+   * host enumerated, the grammar voice otherwise.
+   */
+  private tooManySegmentsError(segments: string[], span: Span): void {
+    const head = segments[0]!;
+    const hint = this.moduleHints?.get(head);
+    if (hint !== undefined && hint !== "") {
+      // The message names the head (`sort`), so the span underlines the head
+      // segment alone — the whole `sort.byCmp` would underline a callee the
+      // diagnostic never blamed.
+      this.error(
+        `unknown name '${head}' — ${hint} exists but is not imported; add 'import "${hint}";'`,
+        headSegmentSpan(span, head),
+      );
+      return;
+    }
+    this.error(
+      `path '${segments.join(".")}' has too many segments; at most module.Type.Variant is supported`,
+      span,
+      "E0209",
+    );
+  }
+
   private checkPathExpr(expr: PathExpr, expected: RhoType | undefined): RhoType {
+    // The fixed resolution order, first answer: a local binding of the head.
+    // `x.y` under a local `x` is field/method access on it — desugared in
+    // place into the ordinary field chain, so every downstream surface (the
+    // side tables the lowerer reads, the LSP's span-true hovers) sees the
+    // exact shape the postfix parser builds for an `expr.field` read. A
+    // top-level constant answers the same way: `LABEL.len()` reads the
+    // constant's inlined value.
+    if (this.lookupLocal(expr.segments[0]!) !== undefined || this.consts.has(expr.segments[0]!)) {
+      this.desugarPathToFieldChain(expr);
+      return this.checkFieldExpr(expr as unknown as FieldExpr);
+    }
     if (expr.segments.length === 2) {
       const enumName = expr.segments[0]!;
       const variantName = expr.segments[1]!;
@@ -7238,6 +7394,13 @@ class Checker {
             : this.ctx.getOrCreateOption(this.ctx.i32);
         this.enumCtors.set(expr, { def: optType.def, variantIndex: 1, payloadTypes: [] });
         return optType;
+      }
+      // The builtin constructor sugar heads (`Array.new` read as a value —
+      // an error shape, but the same one the FieldExpr spelling reports, so
+      // the unified syntax keeps one voice per mistake).
+      if (this.isStaticSugarHead(enumName)) {
+        this.desugarStaticHead(expr);
+        return this.checkFieldExpr(expr as unknown as FieldExpr);
       }
       // Under a fn-type expectation the variant resolves against the fn's
       // RETURN enum (the constructor's result type), not the fn type itself.
@@ -7275,8 +7438,8 @@ class Checker {
           const defDisplay = info.def.genericBase ?? info.def.name;
           this.error(
             count === 1
-              ? `variant '${defDisplay}::${info.def.variants[info.variantIndex]!.name}' has a payload; call it like a function`
-              : `variant '${defDisplay}::${info.def.variants[info.variantIndex]!.name}' has ${count} payloads; call it like a function`,
+              ? `variant '${defDisplay}.${info.def.variants[info.variantIndex]!.name}' has a payload; call it like a function`
+              : `variant '${defDisplay}.${info.def.variants[info.variantIndex]!.name}' has ${count} payloads; call it like a function`,
             expr.span,
             "E0205",
           );
@@ -7285,29 +7448,38 @@ class Checker {
       }
       return { kind: "error" };
     }
-    // `module::Enum::Variant` only parses into a value when the head is an
+    // A constructor prefix under further dots (`Option.None.unwrap()`) is a
+    // ctor value with an ordinary method walk over it — split and read as
+    // the field chain it is.
+    if (this.splitCtorHeadChain(expr)) {
+      return this.checkFieldExpr(expr as unknown as FieldExpr);
+    }
+    // `module.Enum.Variant` only parses into a value when the head is an
     // imported module (the driver collapses the module segment); with the
     // module forgotten, the too-many-segments shape is really the
     // forgotten-import one — say that instead when the head names a unit the
     // host enumerated, and keep the grammar voice for everything else.
-    const head = expr.segments[0]!;
-    const hint = this.moduleHints?.get(head);
-    if (hint !== undefined && hint !== "") {
-      // The message names the head (`sort`), so the span underlines the head
-      // segment alone — the whole `sort::byCmp` would underline a callee the
-      // diagnostic never blamed.
-      this.error(
-        `unknown name '${head}' — ${hint} exists but is not imported; add 'import "${hint}";'`,
-        headSegmentSpan(expr.span, head),
-      );
-      return { kind: "error" };
-    }
-    this.error(
-      `path '${expr.segments.join("::")}' has too many segments; at most module::Type::Variant is supported`,
-      expr.span,
-      "E0209",
-    );
+    this.tooManySegmentsError(expr.segments, expr.span);
     return { kind: "error" };
+  }
+
+  /**
+   * Rewrite a static-sugar-headed PathExpr into the FieldExpr shape the
+   * constructor-sugar machinery resolves (`Array.new` → FieldExpr over the
+   * bare `Array` head), in place. The head names no local (the fixed order's
+   * first answer already passed) and no user declaration can take these
+   * names.
+   */
+  private desugarStaticHead(expr: PathExpr): void {
+    const spans = expr.segmentSpans;
+    const record = expr as unknown as Record<string, unknown>;
+    record.kind = "FieldExpr";
+    record.object = { kind: "IdentExpr", name: expr.segments[0]!, span: spans?.[0] ?? expr.span };
+    record.field = expr.segments[expr.segments.length - 1]!;
+    record.fieldSpan = spans?.[spans.length - 1] ?? expr.span;
+    record.span = expr.span;
+    delete record.segments;
+    delete record.segmentSpans;
   }
 
   private checkTryExpr(expr: TryExpr): RhoType {
@@ -7612,7 +7784,7 @@ class Checker {
           return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
         }
         this.error(
-          `cannot infer the type arguments of generic enum '${enumName}' for '${enumName}::${variantName}'; add a type annotation mentioning '${enumName}[...]'`,
+          `cannot infer the type arguments of generic enum '${enumName}' for '${enumName}.${variantName}'; add a type annotation mentioning '${enumName}[...]'`,
           span,
           "E0207",
         );
@@ -7620,7 +7792,7 @@ class Checker {
       }
       // The built-in generic enums (`Option`, `Result`) carry no declaration:
       // their bare name resolves against the expected instantiation the same
-      // way a user-generic enum does, so `Result::Err` can name the
+      // way a user-generic enum does, so `Result.Err` can name the
       // constructor where the expected type pins the type arguments.
       if (
         expected !== undefined &&
@@ -7636,7 +7808,7 @@ class Checker {
         return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
       }
       // The built-in generic enums (`Option`, `Result`) carry no declaration
-      // and no expected instantiation here (the value spelling `Option::Some`
+      // and no expected instantiation here (the value spelling `Option.Some`
       // as a bare name, say): resolve against the default instantiation so a
       // payload variant keeps the ordinary "call it like a function" voice
       // below instead of claiming the enum unknown, and a miss keeps the
@@ -7657,7 +7829,7 @@ class Checker {
       // function, ...`), so the span underlines the enum's segments of the
       // path — the variant the diagnostic never blamed stays out of it. The
       // variant rides along for the module row: a path that skipped the type
-      // level (`vec::Red`) names the enum carrying it when exactly one does.
+      // level (`vec.Red`) names the enum carrying it when exactly one does.
       this.error(this.notAnEnumName(enumName, variantName), headSegmentSpan(span, enumName));
       return undefined;
     }
@@ -8704,14 +8876,14 @@ class Checker {
       if (!comparable || !typesEqual(leftType, rightType)) {
         // The Rust reflex `name < name` is refused (Rust's law too), so the
         // string-string refusal names the std answer instead of leaving the
-        // newcomer at `text::compare`'s door unhinted — the survey's W-7
+        // newcomer at `text.compare`'s door unhinted — the survey's W-7
         // wording, appended only where the hint is true.
         const stringHint =
           leftType.kind === "prim" &&
           leftType.name === "string" &&
           rightType.kind === "prim" &&
           rightType.name === "string"
-            ? " — use 'text::compare(a, b)' (import \"std/text\") for string ordering"
+            ? " — use 'text.compare(a, b)' (import \"std/text\") for string ordering"
             : "";
         this.error(
           `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'${stringHint}`,
@@ -8782,7 +8954,7 @@ class Checker {
       return this.checkMethodCallExpr(expr, expr.callee, expected);
     }
 
-    // Enum variant construction: Some(x), Option::Some(x), Ok(x), Result::Ok(x), Err(e), Result::Err(e)
+    // Enum variant construction: Some(x), Option.Some(x), Ok(x), Result.Ok(x), Err(e), Result.Err(e)
     if (expr.callee.kind === "IdentExpr") {
       const name = (expr.callee as IdentExpr).name;
       // Explicit type arguments name the instantiation nominally, so a typed
@@ -8817,8 +8989,8 @@ class Checker {
       // the expected type's def was not a candidate, so
       // `checkEnumCtorCall` fell through to arity matching and resolved the
       // call against whichever unit had registered first, failing with
-      // `payload 1 of 'Option[text::Utf8Err]::Some': expected
-      // 'text::Utf8Err', found 'Array[byte]'` for an Array[byte] payload.
+      // `payload 1 of 'Option[text.Utf8Err].Some': expected
+      // 'text.Utf8Err', found 'Array[byte]'` for an Array[byte] payload.
       // Only a user fn or a user enum variant visible in the module being
       // checked (`hasUserVariantNamed`) may shadow the built-ins: a bare
       // `Some(x)`/`Ok(x)`/`Err(e)` is not a nominal name and always
@@ -8841,7 +9013,7 @@ class Checker {
       const candidates = this.variantIndex.get(name);
       // Unqualified variant call only when it is not a function name.
       // Candidates are scoped to the current module: an imported module's
-      // enum variants must be written qualified (vector::Color::Red(x)).
+      // enum variants must be written qualified (vector.Color.Red(x)).
       if (candidates !== undefined && !this.functions.has(name)) {
         const visible = candidates.filter((c) => this.variantVisibleInModule(c.def));
         if (visible.length > 0) {
@@ -8852,51 +9024,87 @@ class Checker {
       if (genericFn !== undefined && !this.functions.has(name)) {
         return this.checkGenericFnCall(expr, genericFn, expected);
       }
-    } else if (expr.callee.kind === "PathExpr" && expr.callee.segments.length === 2) {
+    } else if (expr.callee.kind === "PathExpr" && expr.callee.segments.length >= 2) {
       const path = expr.callee as PathExpr;
-      const enumName = path.segments[0]!;
-      const variantName = path.segments[1]!;
-      // Explicit type arguments on a variant constructor (`Result::Err[T, E](e)`,
-      // `Option::None[i32]()`, a user-generic enum's `Tree::Leaf[T]()`) resolve
-      // the enum nominally: the instantiation is built from the list, so no
-      // expected type is needed and none may contradict it. The same resolver
-      // answers for the built-in generics and a user-generic enum alike, and
-      // the payload check below runs exactly as the expectation-driven form's.
-      if (expr.typeArgs !== undefined) {
-        return this.checkTypedVariantCtor(expr, enumName, variantName);
+      // The fixed resolution order, first answer: a local-headed callee is
+      // field/method access (`s.len()`, `pair.first.reset()`) — desugared to
+      // the exact FieldExpr shape the postfix parser built before `.` became
+      // the one separator, so the method-call machinery answers unchanged.
+      if (this.lookupLocal(path.segments[0]!) !== undefined || this.consts.has(path.segments[0]!)) {
+        this.desugarPathToFieldChain(path);
+        return this.checkMethodCallExpr(expr, path as unknown as FieldExpr, expected);
       }
-      if (enumName === "Option" && variantName === "Some") {
-        return this.checkBuiltinOptionSome(expr, expected);
+      if (path.segments.length === 2) {
+        const enumName = path.segments[0]!;
+        const variantName = path.segments[1]!;
+        // The builtin constructor sugar (`Array.new(...)`, `Map.new[K, V](...)`)
+        // rides the same FieldExpr shape the postfix parser built for it — the
+        // sugar reads explicit type arguments off the call node itself.
+        if (this.isStaticSugarHead(enumName)) {
+          this.desugarStaticHead(path);
+          return this.checkMethodCallExpr(expr, path as unknown as FieldExpr, expected);
+        }
+        // Explicit type arguments on a variant constructor (`Result.Err[T, E](e)`,
+        // `Option.None[i32]()`, a user-generic enum's `Tree.Leaf[T]()`) resolve
+        // the enum nominally: the instantiation is built from the list, so no
+        // expected type is needed and none may contradict it. The same resolver
+        // answers for the built-in generics and a user-generic enum alike, and
+        // the payload check below runs exactly as the expectation-driven form's.
+        if (expr.typeArgs !== undefined) {
+          return this.checkTypedVariantCtor(expr, enumName, variantName);
+        }
+        if (enumName === "Option" && variantName === "Some") {
+          return this.checkBuiltinOptionSome(expr, expected);
+        }
+        if (enumName === "Result" && (variantName === "Ok" || variantName === "Err")) {
+          return this.checkBuiltinResultCtor(expr, variantName, expected);
+        }
+        // The string <-> bytes conversions live under the `string` namespace:
+        // `string.from_bytes(b)` validates UTF-8 into Option[string],
+        // `string.from_bytes_lossy(b)` decodes with one U+FFFD per maximal
+        // ill-formed subsequence, and `string.intoBytes(s)` moves the text's
+        // UTF-8 bytes into a fresh buffer (the same move the `s.intoBytes()`
+        // method spelling performs; the builtins doc prints this qualified
+        // form). A function the program defines under the same path (a module
+        // literally named `string`) wins, like every bare builtin gives user
+        // code precedence — the full path is the shadow key the builtin
+        // switch consults for this spelling.
+        if (
+          enumName === "string" &&
+          (variantName === "from_bytes" || variantName === "from_bytes_lossy" || variantName === "intoBytes")
+        ) {
+          const builtinName =
+            variantName === "from_bytes"
+              ? "str_from_bytes"
+              : variantName === "from_bytes_lossy"
+                ? "str_from_bytes_lossy"
+                : "str_into_bytes";
+          const builtin = this.tryCheckBuiltinFn(expr, builtinName, expected, `${enumName}.${variantName}`);
+          if (builtin !== undefined) return builtin;
+        }
+        const info = this.resolveEnumCtor(enumName, variantName, expr.callee.span, expected);
+        if (info === undefined) return { kind: "error" };
+        return this.checkEnumCtorCallWithInfo(expr, info);
       }
-      if (enumName === "Result" && (variantName === "Ok" || variantName === "Err")) {
-        return this.checkBuiltinResultCtor(expr, variantName, expected);
+      // A 3+-segment callee over a non-local head: the driver collapses the
+      // imported-module forms, so a head that names a module of the build
+      // (imported elsewhere, or hinted by the host) wears the
+      // too-many-segments shape — say that. Any other head is no known shape
+      // at all and falls to the generic call voice below, the same refusal a
+      // single-file `A.b.c()` has always earned.
+      const headName = path.segments[0]!;
+      const headHint = this.moduleHints?.get(headName);
+      if ((headHint !== undefined && headHint !== "") || this.isModuleHead(headName)) {
+        this.tooManySegmentsError(path.segments, path.span);
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
       }
-      // The string <-> bytes conversions live under the `string` namespace:
-      // `string::from_bytes(b)` validates UTF-8 into Option[string],
-      // `string::from_bytes_lossy(b)` decodes with one U+FFFD per maximal
-      // ill-formed subsequence, and `string::intoBytes(s)` moves the text's
-      // UTF-8 bytes into a fresh buffer (the same move the `s.intoBytes()`
-      // method spelling performs; the builtins doc prints this qualified
-      // form). A function the program defines under the same path (a module
-      // literally named `string`) wins, like every bare builtin gives user
-      // code precedence — the full path is the shadow key the builtin
-      // switch consults for this spelling.
-      if (
-        enumName === "string" &&
-        (variantName === "from_bytes" || variantName === "from_bytes_lossy" || variantName === "intoBytes")
-      ) {
-        const builtinName =
-          variantName === "from_bytes"
-            ? "str_from_bytes"
-            : variantName === "from_bytes_lossy"
-              ? "str_from_bytes_lossy"
-              : "str_into_bytes";
-        const builtin = this.tryCheckBuiltinFn(expr, builtinName, expected, `${enumName}::${variantName}`);
-        if (builtin !== undefined) return builtin;
+      // `Option.None.unwrap(...)`: a constructor prefix under further dots
+      // is a ctor value with a method walk over it — split, then answer
+      // through the method-call machinery.
+      if (this.splitCtorHeadChain(path)) {
+        return this.checkMethodCallExpr(expr, path as unknown as FieldExpr, expected);
       }
-      const info = this.resolveEnumCtor(enumName, variantName, expr.callee.span, expected);
-      if (info === undefined) return { kind: "error" };
-      return this.checkEnumCtorCallWithInfo(expr, info);
     }
 
     // Call through a function-typed value: the callee is any expression whose
@@ -9251,7 +9459,7 @@ class Checker {
       }
       case "IdentExpr":
       case "PathExpr": {
-        // A bare `None` (or `Option::None`) rides any Option parameter; a user
+        // A bare `None` (or `Option.None`) rides any Option parameter; a user
         // enum variant named None keeps its own type and matches exactly.
         const isNone =
           (arg.kind === "IdentExpr" && arg.name === "None") ||
@@ -9382,7 +9590,7 @@ class Checker {
 
   private checkBuiltinOptionSome(expr: CallExpr, expected: RhoType | undefined): RhoType {
     if (expr.args.length !== 1) {
-      this.error(`Option::Some expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+      this.error(`Option.Some expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
@@ -9394,7 +9602,7 @@ class Checker {
     if (argType.kind === "error") return argType;
     const inner = expectedInner ?? argType;
     if (expectedInner !== undefined) {
-      this.unify(argType, expectedInner, expr.args[0]!.span, "Option::Some payload");
+      this.unify(argType, expectedInner, expr.args[0]!.span, "Option.Some payload");
     }
     // The bare `Some(x)` construction infers the payload, so it never walks
     // the spelled-type site's check (`Option[...]` above): the placement law
@@ -9415,7 +9623,7 @@ class Checker {
     expected: RhoType | undefined,
   ): RhoType {
     if (expr.args.length !== 1) {
-      this.error(`Result::${variant} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+      this.error(`Result.${variant} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
@@ -9440,7 +9648,7 @@ class Checker {
     if (resExpected !== undefined && resExpected.def.typeArgs?.length === 2) {
       okType = resExpected.def.typeArgs[0]!;
       errType = resExpected.def.typeArgs[1]!;
-      this.unify(argType, variant === "Ok" ? okType : errType, expr.args[0]!.span, `Result::${variant} payload`);
+      this.unify(argType, variant === "Ok" ? okType : errType, expr.args[0]!.span, `Result.${variant} payload`);
     } else if (variant === "Ok") {
       okType = argType;
       errType = this.ctx.i32;
@@ -9667,7 +9875,11 @@ class Checker {
     // completions must not fire the whole-value-consumption refusal while the
     // slice creation decides — the FIRST view over a path passes (nothing is
     // frozen yet), a same-path re-view reports the one-root-view law below.
-    const srcIsFieldPath = expr.object.kind === "FieldExpr" && this.fieldPathInfo(expr.object) !== undefined;
+    // A parsed dot chain (`img.data[0..2]`) is the same field walk: the
+    // fieldPathInfo decomposition answers both shapes.
+    const srcIsFieldPath =
+      (expr.object.kind === "FieldExpr" || expr.object.kind === "PathExpr") &&
+      this.fieldPathInfo(expr.object) !== undefined;
     if (srcIsFieldPath) this.frozenNavDepth++;
     const objectType = this.checkExpr(expr.object, undefined);
     if (srcIsFieldPath) this.frozenNavDepth--;
@@ -9712,7 +9924,7 @@ class Checker {
       // (call result, index result, literal, a path rooted at a non-binding)
       // still refuses: nothing owns the region for longer than this
       // statement, so the view would dangle at the statement's end.
-      if (expr.object.kind === "FieldExpr") {
+      if (expr.object.kind === "FieldExpr" || expr.object.kind === "PathExpr") {
         const path = this.fieldPathInfo(expr.object);
         if (path !== undefined) {
           return this.checkFieldPathSliceExpr(expr, path, objectType);
@@ -9779,6 +9991,9 @@ class Checker {
 
   /** The `a.b.c` spelling of a field path, for diagnostics. */
   private fieldPathSpelling(expr: Expr): string {
+    if (expr.kind === "PathExpr") {
+      return expr.segments.join(".");
+    }
     if (expr.kind === "FieldExpr") {
       return `${this.fieldPathSpelling(expr.object)}.${expr.field}`;
     }
@@ -9803,6 +10018,13 @@ class Checker {
     while (object.kind === "FieldExpr") {
       steps.unshift(object.field);
       object = object.object;
+    }
+    if (object.kind === "PathExpr") {
+      // A parsed dot chain over a bare head is the same field walk: its
+      // segments after the head are the hops.
+      const path = object as PathExpr;
+      for (let i = path.segments.length - 1; i >= 1; i--) steps.unshift(path.segments[i]!);
+      object = { kind: "IdentExpr", name: path.segments[0]!, span: path.span };
     }
     if (object.kind !== "IdentExpr" || steps.length === 0) return undefined;
     const root = this.lookupLocal(object.name);
@@ -10803,7 +11025,7 @@ class Checker {
       }
       // Last surface: an imported unit's free function of the name whose
       // first parameter takes the receiver (`s.contains(n)` as
-      // `text::contains(s, n)`). Everything above had its chance; the sugar
+      // `text.contains(s, n)`). Everything above had its chance; the sugar
       // is what a no-method call falls to, never what it loses to.
       const sugared = this.tryImportedUnitMethodSugar(expr, callee, recvType, tName, expected);
       if (sugared !== undefined) return sugared;
@@ -10879,7 +11101,7 @@ class Checker {
     if (expr.args.length < methodRequired || expr.args.length > expectedArgCount) {
       this.error(
         sig.params.length === 0
-          ? `method '${tName}::${methodName}' must take 'self' (its declaration carries no parameters)`
+          ? `method '${tName}.${methodName}' must take 'self' (its declaration carries no parameters)`
           : this.methodArityMessage(tName, methodName, sig, expectedArgCount, expr.args.length),
         expr.span,
         "E0206",
@@ -10943,16 +11165,16 @@ class Checker {
         ? decl.params.findIndex((p) => p.defaultValue !== undefined)
         : -1;
     if (firstDefault <= 0) {
-      return `method '${tName}::${methodName}' expects ${expectedArgCount} argument(s), found ${found}`;
+      return `method '${tName}.${methodName}' expects ${expectedArgCount} argument(s), found ${found}`;
     }
-    return `method '${tName}::${methodName}' expects between ${firstDefault - 1} and ${expectedArgCount} argument(s), found ${found} — the trailing parameters with '= expr' defaults may be omitted`;
+    return `method '${tName}.${methodName}' expects between ${firstDefault - 1} and ${expectedArgCount} argument(s), found ${found} — the trailing parameters with '= expr' defaults may be omitted`;
   }
 
   /**
    * Method-call sugar over imported units: a call `recv.name(args)` the
    * receiver's own surface cannot answer resolves to an imported unit's free
    * function `name` whose first parameter takes the receiver —
-   * `import "std/text"; s.contains(needle)` calls `text::contains(s,
+   * `import "std/text"; s.contains(needle)` calls `text.contains(s,
    * needle)`. std is an ordinary dependency (`import "std/text";` routes
    * like any import), so every imported unit participates — there is no
    * `std/*` special case — and a root-file free fn never does (its bare name
@@ -10993,11 +11215,11 @@ class Checker {
   ): RhoType | undefined {
     const methodName = callee.field;
     // Imported-unit free functions of the name. A module's top-level names
-    // reach the checker mangled (`unit::name`); the root file's stay bare,
-    // so the `::` gate is the imported-unit law. The tables' other keys
-    // never collide with it: generic instances (`unit::map__i32__...`),
+    // reach the checker mangled (`unit.name`); the root file's stay bare,
+    // so the `.` gate is the imported-unit law. The tables' other keys
+    // never collide with it: generic instances (`unit.map__i32__...`),
     // impl methods (`Type__name`) and From bridges spell a `__`-suffixed
-    // form, and any type spelling after a later `::` ends in brackets —
+    // form, and any type spelling after a later `.` ends in brackets —
     // neither can equal a bare method name.
     const candidates: SugarCandidate[] = [];
     for (const [key, sig] of this.functions) {
@@ -11006,19 +11228,19 @@ class Checker {
       // choice is the set resolution's own law), so the plain arm skips it.
       if (
         !this.overloadSets.has(key) &&
-        key.includes("::") &&
-        key.slice(key.lastIndexOf("::") + 2) === methodName
+        key.includes(".") &&
+        key.slice(key.lastIndexOf(".") + 1) === methodName
       ) {
         candidates.push({ spelling: key, plain: sig });
       }
     }
     for (const [key, decl] of this.genericFns) {
-      if (key.includes("::") && key.slice(key.lastIndexOf("::") + 2) === methodName) {
+      if (key.includes(".") && key.slice(key.lastIndexOf(".") + 1) === methodName) {
         candidates.push({ spelling: key, generic: decl });
       }
     }
     for (const [key, set] of this.overloadSets) {
-      if (key.includes("::") && key.slice(key.lastIndexOf("::") + 2) === methodName) {
+      if (key.includes(".") && key.slice(key.lastIndexOf(".") + 1) === methodName) {
         candidates.push({ spelling: key, set });
       }
     }
@@ -11320,8 +11542,8 @@ class Checker {
     if (expr.args.length !== expectedArgCount) {
       this.error(
         req.params.length === 0
-          ? `method '${recvType.traitName}::${req.name}' must take 'self' (its declaration carries no parameters)`
-          : `method '${recvType.traitName}::${req.name}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
+          ? `method '${recvType.traitName}.${req.name}' must take 'self' (its declaration carries no parameters)`
+          : `method '${recvType.traitName}.${req.name}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
         expr.span,
         "E0206",
       );
@@ -11920,11 +12142,11 @@ class Checker {
     // door). Generic templates live in `genericFns` rather than `functions`
     // (they are never `pub`, so the table holds current-module names only)
     // and shadow the builtin the same way. Imported files register their
-    // functions under `mod::name` keys, so a bare call consults only its
+    // functions under `mod.name` keys, so a bare call consults only its
     // own module's declarations — a module that never declares the name
     // still reaches the builtin — and trait methods or parameters named
     // alike live in other tables, so they never break builtin dispatch.
-    // The qualified `string::from_bytes` spelling checks its full path
+    // The qualified `string.from_bytes` spelling checks its full path
     // instead: the caller passes it as `shadowKey`.
     if (this.functions.has(shadowKey) || this.genericFns.has(shadowKey)) return undefined;
     // A builtin function is never generic: an explicit type-argument list on
@@ -12362,7 +12584,7 @@ class Checker {
         this.builtinCalls.set(expr, { kind: "str_chars_count", isMethod: false });
         return this.ctx.i32;
       }
-      // string::from_bytes / string::from_bytes_lossy: a Bytes buffer comes
+      // string.from_bytes / string.from_bytes_lossy: a Bytes buffer comes
       // back as a string or None. The strict law: None unless the buffer is
       // well-formed RFC 3629 UTF-8 (no overlong forms, no surrogate halves,
       // nothing above U+10FFFF, no truncated sequence at the end); the empty
@@ -12375,11 +12597,11 @@ class Checker {
       case "str_from_bytes":
       case "str_from_bytes_lossy": {
         if (expr.args.length !== 1) {
-          this.error(`${name === "str_from_bytes" ? "string::from_bytes" : "string::from_bytes_lossy"} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          this.error(`${name === "str_from_bytes" ? "string.from_bytes" : "string.from_bytes_lossy"} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
-        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, `${name === "str_from_bytes" ? "string::from_bytes" : "string::from_bytes_lossy"} bytes`);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, `${name === "str_from_bytes" ? "string.from_bytes" : "string.from_bytes_lossy"} bytes`);
         if (name === "str_from_bytes") {
           const optType = this.ctx.getOrCreateOption(this.ctx.string);
           this.builtinCalls.set(expr, { kind: "str_from_bytes", isMethod: false, optionType: optType });
@@ -12388,24 +12610,24 @@ class Checker {
         this.builtinCalls.set(expr, { kind: "str_from_bytes", isMethod: false });
         return this.ctx.string;
       }
-      // string::intoBytes(s): the qualified spelling of the s.intoBytes()
+      // string.intoBytes(s): the qualified spelling of the s.intoBytes()
       // method — the string's UTF-8 bytes move into a fresh exact-length
       // Bytes buffer and the string is consumed. Same one-argument shape as
       // the method form's lowering (the receiver rides in as the argument);
       // user precedence was checked at the call site.
       case "str_into_bytes": {
         if (expr.args.length !== 1) {
-          this.error(`string::intoBytes expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          this.error(`string.intoBytes expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
-        this.unify(st, this.ctx.string, expr.args[0]!.span, "string::intoBytes string");
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "string.intoBytes string");
         this.builtinCalls.set(expr, { kind: "str_into_bytes", isMethod: false });
         return this.ctx.bytes;
       }
       // Bit reinterpretation constructors for the f32/f64 toBits() methods:
       // the i64/i32 argument's bits come back as the float of the same width,
-      // unchanged (f64_from_bits(f64::MAX.toBits()) == f64::MAX, and every
+      // unchanged (f64_from_bits(f64.MAX.toBits()) == f64.MAX, and every
       // NaN payload survives the round trip).
       case "f64_from_bits":
       case "f32_from_bits": {
@@ -12552,7 +12774,7 @@ class Checker {
 
   // ------------------------------------------------------------------
   // Explicit type arguments at call sites (`f[T](x)`, `Map.new[K, V]()`,
-  // `Result::Err[T, E](e)`) — the E0220 family's refusals and the nominal
+  // `Result.Err[T, E](e)`) — the E0220 family's refusals and the nominal
   // resolution they unlock.
   // ------------------------------------------------------------------
 
@@ -12587,7 +12809,7 @@ class Checker {
       !this.hasUserVariantNamed(name)
     ) {
       this.error(
-        `'${name}' resolves by the expected type here; explicit type arguments go on the qualified spelling — write '${name === "Some" || name === "None" ? "Option" : "Result"}::${name}[...](...)'`,
+        `'${name}' resolves by the expected type here; explicit type arguments go on the qualified spelling — write '${name === "Some" || name === "None" ? "Option" : "Result"}.${name}[...](...)'`,
         span,
         "E0220",
       );
@@ -12596,7 +12818,7 @@ class Checker {
     }
     // A bare user variant: variants are written qualified. The built-in
     // generics' instantiations answer the same voice with the qualified
-    // spelling that actually parses (`Option::None`, not a mangled def name).
+    // spelling that actually parses (`Option.None`, not a mangled def name).
     const candidates = this.variantIndex.get(name);
     if (candidates !== undefined && !this.functions.has(name)) {
       const visible = candidates.filter((c) => this.variantVisibleInModule(c.def));
@@ -12608,7 +12830,7 @@ class Checker {
             ? "Result"
             : bare.name;
         this.error(
-          `a bare variant takes no type arguments; write the qualified spelling with them — '${enumName}::${name}[...](...)'`,
+          `a bare variant takes no type arguments; write the qualified spelling with them — '${enumName}.${name}[...](...)'`,
           span,
           "E0220",
         );
@@ -12642,7 +12864,7 @@ class Checker {
     const asType = this.ctx.lookup(name);
     if (this.genericStructs.has(name) || this.genericEnums.has(name) || asType !== undefined) {
       const variantHint = this.genericEnums.has(name) || asType?.kind === "enum"
-        ? `, or a variant like '${name}::Variant[...](...)'`
+        ? `, or a variant like '${name}.Variant[...](...)'`
         : "";
       this.error(
         `type '${name}' is not callable — construct a value with a struct literal '${name}[...] { ... }'${variantHint} (explicit type arguments belong to a call, not a type name)`,
@@ -12677,8 +12899,8 @@ class Checker {
 
   /**
    * A variant constructor called with explicit type arguments
-   * (`Result::Err[string, NetErr](e)`, `Option::None[i32]()`,
-   * `Tree::Leaf[i32]()`). The list names the instantiation nominally, so the
+   * (`Result.Err[string, NetErr](e)`, `Option.None[i32]()`,
+   * `Tree.Leaf[i32]()`). The list names the instantiation nominally, so the
    * resolver builds it straight from the written types — the expected type
    * plays no part, and the payload check below runs exactly as the
    * expectation-driven form's. The ordinary resolver answers for the
@@ -12703,7 +12925,7 @@ class Checker {
         enumName !== "Option" &&
         enumName !== "Result")
     ) {
-      // Not a type that can carry type arguments here (`mod::f[...]` used as
+      // Not a type that can carry type arguments here (`mod.f[...]` used as
       // a callee, a struct's name): the ordinary path's voices answer.
       const info = this.resolveEnumCtor(enumName, variantName, expr.callee.span, undefined);
       if (info === undefined) {
@@ -12788,7 +13010,7 @@ class Checker {
     if (payloads.length === 0) {
       if (expr.args.length !== 0) {
         this.error(
-          `variant '${info.def.name}::${variant.name}' takes no payload`,
+          `variant '${info.def.name}.${variant.name}' takes no payload`,
           expr.span,
           "E0205",
         );
@@ -12797,7 +13019,7 @@ class Checker {
     } else {
       if (expr.args.length !== payloads.length) {
         this.error(
-          `variant '${info.def.name}::${variant.name}' expects ${payloads.length} payload value(s), found ${expr.args.length}`,
+          `variant '${info.def.name}.${variant.name}' expects ${payloads.length} payload value(s), found ${expr.args.length}`,
           expr.span,
           "E0205",
         );
@@ -12805,7 +13027,7 @@ class Checker {
       const count = Math.min(expr.args.length, payloads.length);
       for (let i = 0; i < count; i++) {
         const argType = this.checkExpr(expr.args[i]!, payloads[i]);
-        this.unify(argType, payloads[i]!, expr.args[i]!.span, `payload ${i + 1} of '${info.def.name}::${variant.name}'`);
+        this.unify(argType, payloads[i]!, expr.args[i]!.span, `payload ${i + 1} of '${info.def.name}.${variant.name}'`);
       }
       for (let i = count; i < expr.args.length; i++) {
         this.checkExpr(expr.args[i]!, undefined);
@@ -13552,7 +13774,7 @@ class Checker {
    * parameters while leaving the return open (its return slot is the error
    * type): the closure's body then infers its own type, and the caller binds
    * the still-open type parameter from that — the closure is what decides
-   * `iter::map`'s U. A written parameter annotation (parse diagnostics
+   * `iter.map`'s U. A written parameter annotation (parse diagnostics
    * already fired for the spelling) overrides the expected type so the rest
    * of the closure still checks.
    *
@@ -14149,7 +14371,7 @@ class Checker {
 
   /**
    * The bare empty-variant literal spellings the checker defaults: `None` and
-   * `Option::None` name the built-in Option's zero-payload variant. A branch's
+   * `Option.None` name the built-in Option's zero-payload variant. A branch's
    * value can ride a block, so a value-carrying block whose tail is the bare
    * literal counts too. Returns the literal node, or undefined when the
    * expression is anything else — anything carrying its own payload or whose
@@ -14217,7 +14439,7 @@ class Checker {
     const infos: PatternInfo[] = [];
     let resultType: RhoType | undefined;
     let sawError = false;
-    // A bare empty-variant literal arm (`None`, `Option::None`) fixes no
+    // A bare empty-variant literal arm (`None`, `Option.None`) fixes no
     // payload of its own: unannotated it takes the default instantiation
     // `Option[i32]`, which must not LEAD the arm join — a later arm naming
     // `Option[string]` would then be read as the disagreement. The first such
@@ -14912,7 +15134,7 @@ class Checker {
         const variant = def.variants[directIdx]!;
         if (variant.payloads.length > 0) {
           this.error(
-            `variant '${def.name}::${variant.name}' has a payload; use '${variant.name}(binding)'`,
+            `variant '${def.name}.${variant.name}' has a payload; use '${variant.name}(binding)'`,
             pattern.span,
             "E0204",
           );
@@ -14940,7 +15162,7 @@ class Checker {
         }
         if (variant.payloads.length > 0) {
           this.error(
-            `variant '${match.def.name}::${variant.name}' has a payload; use '${variant.name}(binding)'`,
+            `variant '${match.def.name}.${variant.name}' has a payload; use '${variant.name}(binding)'`,
             pattern.span,
             "E0204",
           );
@@ -14958,7 +15180,7 @@ class Checker {
         return { kind: "bind", name: pattern.name, type: expected };
       }
       this.error(
-        `unknown variant '${pattern.name}' in pattern; use 'Enum::Variant', 'Variant(binding)', or '_'${this.didYouMean(pattern.name, this.variantIndex.keys())}`,
+        `unknown variant '${pattern.name}' in pattern; use 'Enum.Variant', 'Variant(binding)', or '_'${this.didYouMean(pattern.name, this.variantIndex.keys())}`,
         pattern.span,
         "E0204",
       );
@@ -14977,7 +15199,7 @@ class Checker {
     if (pattern.variantName === RECOVERY_NAME) return { kind: "wildcard", recovery: true };
     if (expected.kind !== "enum") {
       if (expected.kind !== "error") {
-        const name = pattern.enumName !== undefined ? `${pattern.enumName}::${pattern.variantName}` : pattern.variantName;
+        const name = pattern.enumName !== undefined ? `${pattern.enumName}.${pattern.variantName}` : pattern.variantName;
         this.error(
           `variant pattern '${name}' requires an enum scrutinee, found '${typeName(expected)}'`,
           pattern.span,
@@ -14996,7 +15218,7 @@ class Checker {
           // The message names the enum, so the span underlines the enum's
           // segments of the qualified pattern, not the variant with it. The
           // variant rides along for the module row: a pattern that skipped
-          // the type level (`vec::Red`) names the enum carrying it when
+          // the type level (`vec.Red`) names the enum carrying it when
           // exactly one does.
           this.error(
             this.notAnEnumName(pattern.enumName, pattern.variantName),
@@ -15030,7 +15252,7 @@ class Checker {
     if (payloads.length === 0) {
       if (pattern.fields.length > 0) {
         this.error(
-          `variant '${targetDef.name}::${variant.name}' has no payload`,
+          `variant '${targetDef.name}.${variant.name}' has no payload`,
           pattern.span,
           "E0204",
         );
@@ -15040,7 +15262,7 @@ class Checker {
 
     if (pattern.fields.length !== payloads.length) {
       this.error(
-        `variant '${targetDef.name}::${variant.name}' expects ${payloads.length} pattern(s), found ${pattern.fields.length}`,
+        `variant '${targetDef.name}.${variant.name}' expects ${payloads.length} pattern(s), found ${pattern.fields.length}`,
         pattern.span,
         "E0204",
       );
@@ -15550,7 +15772,7 @@ class Checker {
       return `${this.spellExprHead(expr.callee)}(${args === 0 ? "" : "..."})`;
     }
     if (expr.kind === "PathExpr") {
-      const segs = expr.segments.join("::");
+      const segs = expr.segments.join(".");
       return segs.length > 0 ? segs : "the path";
     }
     return "the expression";
@@ -16754,8 +16976,8 @@ function patternIsIrrefutable(info: PatternInfo, type: RhoType): boolean {
 //
 // The single-arm tests above answer "does ONE pattern cover the whole type";
 // they cannot see that two arms of one variant jointly cover its payload
-// column (`Outer::W(Inner::A)` + `Outer::W(Inner::B)` alongside
-// `Outer::Z`). Exhaustiveness is the joint question, decided per column the
+// column (`Outer.W(Inner.A)` + `Outer.W(Inner.B)` alongside
+// `Outer.Z`). Exhaustiveness is the joint question, decided per column the
 // way a decision tree does: a variant is covered when some arm targets it
 // and every payload column is jointly covered; a column is jointly covered
 // when one pattern in it is total, or — over an enum — every variant is
@@ -16823,7 +17045,7 @@ function variantJointlyCovered(
   if (patterns.some((p) => p.kind === "wildcard" || p.kind === "bind")) return true;
   // The slot patterns of every unguarded pattern that targets this variant;
   // an or-pattern contributes each targeting alternative separately, since
-  // `Outer::W(Inner::A) | Outer::Z` constrains W's payload exactly like the
+  // `Outer.W(Inner.A) | Outer.Z` constrains W's payload exactly like the
   // standalone arm does.
   const targeting: PatternInfo[][] = [];
   const collect = (info: PatternInfo): void => {
@@ -17156,7 +17378,7 @@ function walkBodyTypeExprs(node: unknown, visit: (te: TypeExpr) => void): void {
  * Visit every explicit type-argument list written inside a default parameter
  * expression. Defaults are constant expressions (literals, `const` names,
  * enum constructors), so the only type positions they can carry are the
- * explicit type arguments on a constructor call (`Tree::Leaf[T](v)`) — the
+ * explicit type arguments on a constructor call (`Tree.Leaf[T](v)`) — the
  * walk a generic function's default law uses to refuse a default that
  * mentions one of the function's type parameters.
  */
@@ -17191,7 +17413,7 @@ export function checkModule(
   // accepted on a struct, an enum, a trait and a constant in every file.
   // Only a root-module `pub fn` additionally exports to the host (the export
   // law rides `collectFnSignatures` below); an imported module's items carry
-  // the `module::` prefix from the flattener, so their `pub fn` keeps only
+  // the `module.` prefix from the flattener, so their `pub fn` keeps only
   // the surface role here and the importing program decides what is
   // reachable.
 

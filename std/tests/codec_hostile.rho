@@ -11,7 +11,7 @@ fn main() -> i32 {
   // The sample message: the same shape as a serial frame — three tagged
   // fields (a varint, a length-delimited payload with zeros inside, a
   // fixed32), checksummed and COBS-framed.
-  let mut inner = codec::encoder();
+  let mut inner = codec.encoder();
   let _ = inner.varint(1, 1337);
   let mut blob = Bytes.new();
   blob.push(0);
@@ -19,7 +19,7 @@ fn main() -> i32 {
   blob.push(0);
   let _ = inner.bytes(2, blob);
   let _ = inner.fixed32(3, 3300);
-  let frame = codec::frameCrc32(inner.intoBytes());
+  let frame = codec.frameCrc32(inner.intoBytes());
   println("frame=${frame.len()}");
   // Truncation sweep: every prefix of the frame through the full decode.
   // The law: every prefix is refused (the frame is never accepted
@@ -35,13 +35,13 @@ fn main() -> i32 {
       k += 1;
     }
     match decode(prefix) {
-      Option::Some(p) => {
+      Option.Some(p) => {
         refused += 1;
         if p >= 0 && p <= t {
           positioned += 1;
         }
       },
-      Option::None => {
+      Option.None => {
         println("BAD accept at ${t}");
       },
     }
@@ -68,10 +68,10 @@ fn main() -> i32 {
       k += 1;
     }
     match decode(bad) {
-      Option::Some(_) => {
+      Option.Some(_) => {
         flipRefused += 1;
       },
-      Option::None => {
+      Option.None => {
         println("BAD accept flip ${c}");
       },
     }
@@ -84,7 +84,7 @@ fn main() -> i32 {
   // Truncated (the read outran the end) or Overlong (the 10-byte budget
   // closed early is impossible here, so every prefix is Truncated at the
   // varint's start), and the full encoding answers the value.
-  let mut ve = codec::encoder();
+  let mut ve = codec.encoder();
   ve.rawUvarint(0 - 1i64);
   let vbytes = ve.intoBytes();
   let mut vrefused = 0;
@@ -97,38 +97,38 @@ fn main() -> i32 {
       prefix.push(vbytes[k]);
       k += 1;
     }
-    let mut r = io::overBytes(prefix);
-    let mut d = codec::decoder(r);
+    let mut r = io.overBytes(prefix);
+    let mut d = codec.decoder(r);
     match d.uvarint() {
-      Result::Err(err) => {
+      Result.Err(err) => {
         vrefused += 1;
-        let p = codec::errPos(err);
+        let p = codec.errPos(err);
         if p >= 0 && p <= v {
           vpositioned += 1;
         }
       },
-      Result::Ok(_) => {
+      Result.Ok(_) => {
         println("BAD varint accept at ${v}");
       },
     }
     v += 1;
   }
-  let mut full = io::overBytes(vbytes);
-  let mut dfull = codec::decoder(full);
+  let mut full = io.overBytes(vbytes);
+  let mut dfull = codec.decoder(full);
   let whole = dfull.uvarint();
   println("vtrunc=${vrefused} of ${vbytes.len()} refused, ${vpositioned} positioned, whole=${showWhole(whole)}");
   // The end-of-message law: the frame's own trailing delimiter is
   // consumed by the first readUntil, and the next one answers a
   // positioned Truncated at the exhausted cursor — never an empty
   // success.
-  let mut r = io::overBytes(frame);
+  let mut r = io.overBytes(frame);
   match r.readUntil(0) {
-    Result::Ok(_) => {},
-    Result::Err(_) => println("first=BAD"),
+    Result.Ok(_) => {},
+    Result.Err(_) => println("first=BAD"),
   }
   match r.readUntil(0) {
-    Result::Ok(_) => println("second=BAD"),
-    Result::Err(e) => println("second=${io::errMsg(e)}@${io::errPos(e)}"),
+    Result.Ok(_) => println("second=BAD"),
+    Result.Err(e) => println("second=${io.errMsg(e)}@${io.errPos(e)}"),
   }
   println("ok");
   0
@@ -139,18 +139,18 @@ fn main() -> i32 {
 // when the message decoded whole (field 1 read), Some(errPos) when
 // something refused with a position (or -1 where no position applies).
 fn decode(wire: Bytes) -> Option[i32] {
-  let mut r = io::overBytes(wire);
+  let mut r = io.overBytes(wire);
   match r.readUntil(0) {
-    Result::Err(e) => Option::Some(io::errPos(e)),
-    Result::Ok(frame) => {
-      match codec::unframeCrc32(frame) {
-        Result::Err(e) => Option::Some(codec::errPos(e)),
-        Result::Ok(payload) => {
-          let mut pr = io::overBytes(payload);
-          let mut d = codec::decoder(pr);
+    Result.Err(e) => Option.Some(io.errPos(e)),
+    Result.Ok(frame) => {
+      match codec.unframeCrc32(frame) {
+        Result.Err(e) => Option.Some(codec.errPos(e)),
+        Result.Ok(payload) => {
+          let mut pr = io.overBytes(payload);
+          let mut d = codec.decoder(pr);
           match d.uvarintField(1) {
-            Result::Ok(_) => Option::None,
-            Result::Err(e) => Option::Some(codec::errPos(e)),
+            Result.Ok(_) => Option.None,
+            Result.Err(e) => Option.Some(codec.errPos(e)),
           }
         },
       }
@@ -158,9 +158,9 @@ fn decode(wire: Bytes) -> Option[i32] {
   }
 }
 
-fn showWhole(v: Result[i64, codec::CdcErr]) -> string {
+fn showWhole(v: Result[i64, codec.CdcErr]) -> string {
   match v {
-    Result::Ok(x) => "bits-${x == 0 - 1i64}",
-    Result::Err(err) => "ERR(${codec::errMsg(err)})",
+    Result.Ok(x) => "bits-${x == 0 - 1i64}",
+    Result.Err(err) => "ERR(${codec.errMsg(err)})",
   }
 }

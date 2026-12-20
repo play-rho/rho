@@ -3,16 +3,16 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let bits = 3.5.toBits();
-  let s = test::eqI64(s, "toBits answers the i64 bit pattern", 4615063718147915776i64, bits);
+  let s = test.eqI64(s, "toBits answers the i64 bit pattern", 4615063718147915776i64, bits);
   let rebuilt = f64_from_bits(bits);
-  let s = test::eqF64(s, "from bits rebuilds the float exactly", 3.5, rebuilt);
+  let s = test.eqF64(s, "from bits rebuilds the float exactly", 3.5, rebuilt);
 
   let nan = 0.0 / 0.0;
   let nanBits = nan.toBits();
-  let s = test::eqBool(
+  let s = test.eqBool(
     s,
     "a NaN payload round-trips bit-exactly",
     true,
@@ -20,21 +20,21 @@ fn main() -> i32 {
   );
 
   let f32Bits = 0.5f32.toBits();
-  let s = test::eqI32(s, "f32's bits fit an i32", 1056964608, f32Bits);
-  let s = test::eqF64(
+  let s = test.eqI32(s, "f32's bits fit an i32", 1056964608, f32Bits);
+  let s = test.eqF64(
     s,
     "the f32 constructor answers the same half",
     0.5,
     f32_from_bits(f32Bits) as f64,
   );
 
-  let s = test::eqF64(
+  let s = test.eqF64(
     s,
     "i64's minimum crosses through bits unchanged",
     -1.5,
     f64_from_bits((-1.5).toBits()),
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

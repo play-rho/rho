@@ -8,8 +8,8 @@
 /// carries. Every read returns the value AND the position after it as a tuple
 /// payload, so a decode loop is a chain of
 ///
-///   let (magic, pos) = bytesio::readU32BE(buf, pos)?;
-///   let (size, pos) = bytesio::readU32LE(buf, pos)?;
+///   let (magic, pos) = bytesio.readU32BE(buf, pos)?;
+///   let (size, pos) = bytesio.readU32LE(buf, pos)?;
 ///
 /// In that shape the cursor's laws are: `tell` is the `pos` you hold; `seek`
 /// is the validated `seek` helper; `remaining(b, pos)` is the bytes left; and
@@ -17,7 +17,7 @@
 ///
 /// THE EXHAUSTED-TO-RESULT RULE. No function on this module ever traps. A
 /// read that would touch a byte outside `0..len(buf)` fails with
-/// `Result::Err(BioErr { msg, pos })`, where `pos` is the cursor position the
+/// `Result.Err(BioErr { msg, pos })`, where `pos` is the cursor position the
 /// failed read was ASKED at (not the first missing byte). `BioErr` follows
 /// std/parse's `ParseErr` shape (message + position), and `?` propagates it
 /// like any rho error. A negative `pos` is out of range by definition.
@@ -42,7 +42,7 @@
 /// `extendFrom` copies a whole source buffer in; the source is not aliased.
 ///
 /// STYLE NOTE for this module: tuple literals may contain direct calls to
-/// module-level functions (`Result::Ok((loadLE(...), pos))` resolves fine —
+/// module-level functions (`Result.Ok((loadLE(...), pos))` resolves fine —
 /// the import flattener rewrites tuple elements like any other expression).
 /// The older spelling rule that bound such values to locals first is gone.
 ///
@@ -101,21 +101,21 @@ pub fn exhausted(b: Bytes, pos: i32) -> bool {
 /// cursor, and the next read reports `exhausted`).
 pub fn seek(b: Bytes, pos: i32, to: i32) -> Result[i32, BioErr] {
   if to < 0 || to > b.len() {
-    return Result::Err(fail("seek out of range", pos));
+    return Result.Err(fail("seek out of range", pos));
   }
-  Result::Ok(to)
+  Result.Ok(to)
 }
 
 /// Advance the cursor by `n`; fails under the same rule as a read of `n`
 /// bytes at `pos`.
 pub fn skip(b: Bytes, pos: i32, n: i32) -> Result[i32, BioErr] {
   if n < 0 {
-    return Result::Err(fail("negative skip", pos));
+    return Result.Err(fail("negative skip", pos));
   }
   if !fits(b, pos, n) {
-    return Result::Err(fail("exhausted", pos));
+    return Result.Err(fail("exhausted", pos));
   }
-  Result::Ok(pos + n)
+  Result.Ok(pos + n)
 }
 
 /// The bytes at `pos` assembled into an i64, `n` wide (n <= 8): `loadLE`
@@ -150,9 +150,9 @@ pub fn loadBE(b: Bytes, pos: i32, n: i32) -> i64 {
 /// One byte at `pos`, 0..255, as i32.
 pub fn readU8(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 1) {
-    return Result::Err(fail("exhausted", pos));
+    return Result.Err(fail("exhausted", pos));
   }
-  Result::Ok((b[pos], pos + 1))
+  Result.Ok((b[pos], pos + 1))
 }
 
 /// One byte sign-extended to i32: 0x80 reads as -128.
@@ -163,24 +163,24 @@ pub fn readI8(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   } else {
     v
   };
-  Result::Ok((sv, next))
+  Result.Ok((sv, next))
 }
 
 /// Two bytes little-endian, 0..65535.
 pub fn readU16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 2) {
-    return Result::Err(fail("exhausted", pos));
+    return Result.Err(fail("exhausted", pos));
   }
-  Result::Ok((loadLE(b, pos, 2) as i32, pos + 2))
+  Result.Ok((loadLE(b, pos, 2) as i32, pos + 2))
 }
 
 /// Two bytes big-endian, 0..65535.
 pub fn readU16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 2) {
-    return Result::Err(fail("exhausted", pos));
+    return Result.Err(fail("exhausted", pos));
   }
   let v = loadBE(b, pos, 2) as i32;
-  Result::Ok((v, pos + 2))
+  Result.Ok((v, pos + 2))
 }
 
 /// Two bytes little-endian, sign-extended: 0xFF 0xFF is -1, not 65535.
@@ -195,11 +195,11 @@ pub fn readU16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
 ///   // and writeU16LE(65535) push the SAME two bytes, and the reader's
 ///   // choice picks the value.
 ///   let sb = Bytes.new();
-///   bytesio::writeI16LE(sb, -1);
+///   bytesio.writeI16LE(sb, -1);
 ///   let ub = Bytes.new();
-///   bytesio::writeU16LE(ub, 65535);
-///   if let Result::Ok((signed, _)) = bytesio::readI16LE(sb, 0) {
-///     if let Result::Ok((unsigned, _)) = bytesio::readU16LE(ub, 0) {
+///   bytesio.writeU16LE(ub, 65535);
+///   if let Result.Ok((signed, _)) = bytesio.readI16LE(sb, 0) {
+///     if let Result.Ok((unsigned, _)) = bytesio.readU16LE(ub, 0) {
 ///       println("${signed} ${unsigned} same ${sb == ub}");
 ///     }
 ///   }
@@ -215,7 +215,7 @@ pub fn readI16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   } else {
     v
   };
-  Result::Ok((sv, next))
+  Result.Ok((sv, next))
 }
 
 /// Two bytes big-endian, sign-extended.
@@ -226,7 +226,7 @@ pub fn readI16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   } else {
     v
   };
-  Result::Ok((sv, next))
+  Result.Ok((sv, next))
 }
 
 /// Four bytes little-endian as the two's-complement i32 the bits spell.
@@ -242,11 +242,11 @@ pub fn readI16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
 ///   // touch a byte outside the buffer is an Err carrying the position
 ///   // the read was ASKED at.
 ///   let b = Bytes.new();
-///   bytesio::writeU32LE(b, 0x01020304);
-///   if let Result::Ok((v, next)) = bytesio::readU32LE(b, 0) {
+///   bytesio.writeU32LE(b, 0x01020304);
+///   if let Result.Ok((v, next)) = bytesio.readU32LE(b, 0) {
 ///     println("${v} at ${next}");
 ///   }
-///   if let Result::Err(e) = bytesio::readU32LE(b, 3) {
+///   if let Result.Err(e) = bytesio.readU32LE(b, 3) {
 ///     println("${e.msg} at ${e.pos}");
 ///   }
 ///   0
@@ -256,19 +256,19 @@ pub fn readI16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
 /// Prints `16909060 at 4`, then `exhausted at 3`.
 pub fn readU32LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 4) {
-    return Result::Err(fail("exhausted", pos));
+    return Result.Err(fail("exhausted", pos));
   }
   let v = loadLE(b, pos, 4) as i32;
-  Result::Ok((v, pos + 4))
+  Result.Ok((v, pos + 4))
 }
 
 /// Four bytes big-endian as the two's-complement i32 the bits spell.
 pub fn readU32BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 4) {
-    return Result::Err(fail("exhausted", pos));
+    return Result.Err(fail("exhausted", pos));
   }
   let v = loadBE(b, pos, 4) as i32;
-  Result::Ok((v, pos + 4))
+  Result.Ok((v, pos + 4))
 }
 
 /// Signed intent alias of readU32LE: the four bits are already the
@@ -286,19 +286,19 @@ pub fn readI32BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
 /// Eight bytes little-endian as the two's-complement i64 the bits spell.
 pub fn readU64LE(b: Bytes, pos: i32) -> Result[(i64, i32), BioErr] {
   if !fits(b, pos, 8) {
-    return Result::Err(fail("exhausted", pos));
+    return Result.Err(fail("exhausted", pos));
   }
   let v = loadLE(b, pos, 8);
-  Result::Ok((v, pos + 8))
+  Result.Ok((v, pos + 8))
 }
 
 /// Eight bytes big-endian as the two's-complement i64 the bits spell.
 pub fn readU64BE(b: Bytes, pos: i32) -> Result[(i64, i32), BioErr] {
   if !fits(b, pos, 8) {
-    return Result::Err(fail("exhausted", pos));
+    return Result.Err(fail("exhausted", pos));
   }
   let v = loadBE(b, pos, 8);
-  Result::Ok((v, pos + 8))
+  Result.Ok((v, pos + 8))
 }
 
 /// Signed intent alias of readU64LE (rho's i64 is already signed).
@@ -316,10 +316,10 @@ pub fn readI64BE(b: Bytes, pos: i32) -> Result[(i64, i32), BioErr] {
 /// negative `n` is "negative length" at the asking position.
 pub fn readBytes(b: Bytes, pos: i32, n: i32) -> Result[(Bytes, i32), BioErr] {
   if n < 0 {
-    return Result::Err(fail("negative length", pos));
+    return Result.Err(fail("negative length", pos));
   }
   if !fits(b, pos, n) {
-    return Result::Err(fail("exhausted", pos));
+    return Result.Err(fail("exhausted", pos));
   }
   let mut out: Bytes = Bytes.new(n);
   let mut i = 0;
@@ -327,7 +327,7 @@ pub fn readBytes(b: Bytes, pos: i32, n: i32) -> Result[(Bytes, i32), BioErr] {
     out.push(b[pos + i]);
     i += 1;
   }
-  Result::Ok((out, pos + n))
+  Result.Ok((out, pos + n))
 }
 
 // ------------------------------------------------------------ writers --
@@ -442,7 +442,7 @@ pub fn writeI64BE(buf: Bytes, v: i64) {
 /// format reserves — kept re-spelling the same push loop by hand (the
 /// survey that landed this counted private copies in the video showcase,
 /// the media examples and the unit's own driver). `count` of zero or less
-/// answers the empty buffer (the clamp law arrays::repeat states; the
+/// answers the empty buffer (the clamp law arrays.repeat states; the
 /// capacity hint still rides `Bytes.new(count)`'s own floor). The value is
 /// masked once, here, so repeat(300, 2) is 44 44 and repeat(-1, 2) is
 /// ff ff — never a wrap surprise at the reader.
@@ -455,9 +455,9 @@ pub fn writeI64BE(buf: Bytes, v: i64) {
 /// fn main() -> i32 {
 ///   // A plane fill and its clamp laws: the value's low byte lands, a
 ///   // count of zero or less is the empty buffer.
-///   let plane = bytesio::repeat(128, 6);
+///   let plane = bytesio.repeat(128, 6);
 ///   println("${plane.len()} bytes, ${plane[0]} ${plane[5]}");
-///   println("${bytesio::repeat(300, 2)[0]} ${bytesio::repeat(7, 0).len()}");
+///   println("${bytesio.repeat(300, 2)[0]} ${bytesio.repeat(7, 0).len()}");
 ///   0
 /// }
 /// ```

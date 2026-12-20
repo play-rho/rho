@@ -7,7 +7,7 @@
 ///
 /// THE SHAPE. `bench(name, iters, body)` runs `body()` `iters` times per
 /// batch, for a fixed five batches; `benchBatches` spells the batch count.
-/// Each batch is timed start-to-end with `clock::now` — one monotonic pair
+/// Each batch is timed start-to-end with `clock.now` — one monotonic pair
 /// per batch, so the harness's own bookkeeping (the times array, the closure
 /// call) sits between the readings only, not inside them. The batch times
 /// are sorted with std/sort's stable merge sort and reported as:
@@ -73,7 +73,7 @@ fn defaultBatches() -> i32 {
 ///   // MEASUREMENT, never assertion: what the suite pins are the LAWS —
 ///   // a non-negative min, min <= median, the requested counts — never a
 ///   // wall number, because machines differ.
-///   let r = bench::bench("sum", 1000, fn() -> unit {
+///   let r = bench.bench("sum", 1000, fn() -> unit {
 ///     let mut acc = 0;
 ///     let mut i = 0;
 ///     while i < 100 {
@@ -110,17 +110,17 @@ pub fn benchBatches(name: string, batches: i32, iters: i32, body: () -> unit) ->
   let mut times: Array[f64] = Array.new();
   let mut b = 0;
   while b < batchCount {
-    let t0 = clock::now();
+    let t0 = clock.now();
     let mut i = 0;
     while i < perBatch {
       body();
       i += 1;
     }
-    let t1 = clock::now();
-    times.push(clock::betweenMs(t0, t1));
+    let t1 = clock.now();
+    times.push(clock.betweenMs(t0, t1));
     b += 1;
   }
-  let ordered = sort::sortBy(times, fn(a, b) => a < b);
+  let ordered = sort.sortBy(times, fn(a, b) => a < b);
   let mut total = 0.0;
   let mut k = 0;
   while k < batchCount {

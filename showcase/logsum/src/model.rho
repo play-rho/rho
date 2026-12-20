@@ -21,7 +21,7 @@
 // Floats, bools and strings that are neither form refuse at the line
 // that carries them. Readers keep (seconds, millis) so per-minute
 // bucketing floors cleanly and the report renders the window back
-// through `time::formatRfc3339` byte for byte.
+// through `time.formatRfc3339` byte for byte.
 //
 // Deterministic behavior: every function is a pure function of its
 // input; no input traps; the same input always yields the same Result.
@@ -45,12 +45,12 @@ enum Level {
 // case-insensitively and levelName answers them back.
 pub fn levelName(l: Level) -> string {
   match l {
-    Level::Trace => "TRACE",
-    Level::Debug => "DEBUG",
-    Level::Info => "INFO",
-    Level::Warn => "WARN",
-    Level::Error => "ERROR",
-    Level::Fatal => "FATAL",
+    Level.Trace => "TRACE",
+    Level.Debug => "DEBUG",
+    Level.Info => "INFO",
+    Level.Warn => "WARN",
+    Level.Error => "ERROR",
+    Level.Fatal => "FATAL",
   }
 }
 
@@ -59,18 +59,18 @@ pub fn levelName(l: Level) -> string {
 pub fn levelParse(s: string) -> Result[Level, string] {
   let up = s.toUpper();
   match up {
-    "TRACE" => Result::Ok(Level::Trace),
-    "DEBUG" => Result::Ok(Level::Debug),
-    "INFO" => Result::Ok(Level::Info),
-    "WARN" => Result::Ok(Level::Warn),
-    "ERROR" => Result::Ok(Level::Error),
-    "FATAL" => Result::Ok(Level::Fatal),
-    _ => Result::Err(s),
+    "TRACE" => Result.Ok(Level.Trace),
+    "DEBUG" => Result.Ok(Level.Debug),
+    "INFO" => Result.Ok(Level.Info),
+    "WARN" => Result.Ok(Level.Warn),
+    "ERROR" => Result.Ok(Level.Error),
+    "FATAL" => Result.Ok(Level.Fatal),
+    _ => Result.Err(s),
   }
 }
 
 // One normalized log event; see the module header. `svc` is "-" when the
-// input named no service; `dur` is Option::None when it carried no
+// input named no service; `dur` is Option.None when it carried no
 // duration.
 struct Event {
   secs: i64,
@@ -93,11 +93,11 @@ struct TsErr {
 // is neither refuses with the text and a short reason. The integer form
 // is tried first, so "2026" is 2026 seconds after the epoch, not a year.
 pub fn tsParse(s: string) -> Result[(i64, i32), TsErr] {
-  match parse::parseI64(s) {
-    Result::Ok(v) => Result::Ok((v, 0)),
-    Result::Err(_) => match time::parseRfc3339(s) {
-      Result::Ok(t) => Result::Ok(t),
-      Result::Err(e) => Result::Err(TsErr { text: s, msg: e.msg }),
+  match parse.parseI64(s) {
+    Result.Ok(v) => Result.Ok((v, 0)),
+    Result.Err(_) => match time.parseRfc3339(s) {
+      Result.Ok(t) => Result.Ok(t),
+      Result.Err(e) => Result.Err(TsErr { text: s, msg: e.msg }),
     },
   }
 }

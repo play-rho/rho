@@ -38,7 +38,7 @@ describe("Option/Result methods: the checker's resolution law", () => {
     const src = `
       fn main() -> i32 {
         let o = Some(1);
-        let r = Result::Err("x");
+        let r = Result.Err("x");
         if !o.isSome() { return 1; }
         if o.isNone() { return 2; }
         if !r.isErr() { return 3; }
@@ -84,7 +84,7 @@ describe("Option/Result methods: the checker's resolution law", () => {
     assert.match(
       errorsOf(
         `enum Other { One }
-        fn main() { let _ = Some(1).andThen(fn(v: i32) -> Other { Other::One }); }`,
+        fn main() { let _ = Some(1).andThen(fn(v: i32) -> Other { Other.One }); }`,
       )[0]!,
       /takes a function returning Option\[U\]/,
     );
@@ -97,7 +97,7 @@ describe("Option/Result methods: the checker's resolution law", () => {
         fn isSome(self) -> bool { true }
       }
       fn main() -> i32 {
-        let o = Opt::Yes(1);
+        let o = Opt.Yes(1);
         if o.isSome() { 1 } else { 0 }
       }
     `;
@@ -189,8 +189,8 @@ describe("Option/Result methods: the runtime laws", () => {
   it("Result map keeps the Err payload and mapErr re-renders it", async () => {
     const src = `
       fn main() -> i32 {
-        let ok = Result::Ok(2);
-        let bad = Result::Err(404);
+        let ok = Result.Ok(2);
+        let bad = Result.Err(404);
         let mapped = ok.map(fn(v: i32) -> i32 { v * 100 });
         let stillErr = bad.map(fn(v: i32) -> i32 { v });
         let rendered = bad.mapErr(fn(code: i32) -> string { "code" });
@@ -217,12 +217,12 @@ describe("Option/Result methods: the runtime laws", () => {
   it("Result andThen propagates the Err payload the receiver keeps", async () => {
     const src = `
       fn half(v: i32) -> Result[i32, string] {
-        if v % 2 == 0 { return Result::Ok(v / 2); }
-        Result::Err("odd")
+        if v % 2 == 0 { return Result.Ok(v / 2); }
+        Result.Err("odd")
       }
       fn main() -> i32 {
-        let a = Result::Ok(20).andThen(fn(v: i32) -> Result[i32, string] { half(v) });
-        let b = Result::Err(1).andThen(fn(v: i32) -> Result[i32, string] { half(v) });
+        let a = Result.Ok(20).andThen(fn(v: i32) -> Result[i32, string] { half(v) });
+        let b = Result.Err(1).andThen(fn(v: i32) -> Result[i32, string] { half(v) });
         if !b.isErr() { return -1; }
         a.unwrapOr(0) + b.unwrapOr(0)
       }
@@ -308,13 +308,13 @@ describe("Option/Result methods: nested payloads and first-class fns", () => {
     const src = `
       fn dub(v: i32) -> i32 { v * 2 }
       fn half(v: i32) -> Result[i32, string] {
-        if v % 2 == 0 { Result::Ok(v / 2) } else { Result::Err("odd") }
+        if v % 2 == 0 { Result.Ok(v / 2) } else { Result.Err("odd") }
       }
       fn main() -> i32 {
         let mut m: Map[string, i32] = Map.new();
         m.set("k", 21);
         let mapped = m.get("k").map(dub);
-        let chained = Result::Ok(24).andThen(half);
+        let chained = Result.Ok(24).andThen(half);
         mapped.unwrapOr(0) + chained.unwrapOr(0)
       }
     `;
@@ -324,7 +324,7 @@ describe("Option/Result methods: nested payloads and first-class fns", () => {
   });
 });
 
-describe("Option::unwrap: the trapping builtin", () => {
+describe("Option.unwrap: the trapping builtin", () => {
   it("Some answers the payload, a temporary receiver included", async () => {
     const src = `
       fn main() -> i32 {
@@ -357,12 +357,12 @@ describe("Option::unwrap: the trapping builtin", () => {
     // Checker-side: None's unwrap type-checks fine (the trap is a runtime
     // law, like an out-of-bounds index); this pin only fixes the method's
     // answer type at the Some arm's payload.
-    assert.equal(check("fn main() -> i32 { let v = Option::None.unwrap(); v }").ok, true);
+    assert.equal(check("fn main() -> i32 { let v = Option.None.unwrap(); v }").ok, true);
   });
 
   it("Result has no unwrap: the method-family diagnostic names the receiver", () => {
     assert.match(
-      errorsOf("fn main() { let r = Result::Ok(1); let _ = r.unwrap(); }")[0]!,
+      errorsOf("fn main() { let r = Result.Ok(1); let _ = r.unwrap(); }")[0]!,
       /type 'Result\[i32, i32\]' has no method 'unwrap'/,
     );
   });

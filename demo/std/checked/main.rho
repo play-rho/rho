@@ -10,22 +10,22 @@ import "../../../std/checked.rho";
 
 fn show(o: Option[i32]) -> string {
   match o {
-    Option::Some(v) => "Some(${v})",
-    Option::None => "None",
+    Option.Some(v) => "Some(${v})",
+    Option.None => "None",
   }
 }
 
 fn show64(o: Option[i64]) -> string {
   match o {
-    Option::Some(v) => "Some(${v})",
-    Option::None => "None",
+    Option.Some(v) => "Some(${v})",
+    Option.None => "None",
   }
 }
 
 fn main() -> i32 {
-  println("add 2147483646+1 = ${show(checked::add(2147483646, 1))}, 2147483647+1 = ${show(checked::add(2147483647, 1))}");
-  println("sub -2147483648-1 = ${show(checked::sub(-2147483648, 1))}, mul 65536*65536 = ${show(checked::mul(65536, 65536))}");
-  println("add64 9223372036854775807+1 = ${show64(checked::add64(9223372036854775807, 1))}");
-  println("wrappingAdd 2147483647+1 = ${checked::wrappingAdd(2147483647, 1)}, saturatingAdd 2147483647+1 = ${checked::saturatingAdd(2147483647, 1)}");
+  println("add 2147483646+1 = ${show(checked.add(2147483646, 1))}, 2147483647+1 = ${show(checked.add(2147483647, 1))}");
+  println("sub -2147483648-1 = ${show(checked.sub(-2147483648, 1))}, mul 65536*65536 = ${show(checked.mul(65536, 65536))}");
+  println("add64 9223372036854775807+1 = ${show64(checked.add64(9223372036854775807, 1))}");
+  println("wrappingAdd 2147483647+1 = ${checked.wrappingAdd(2147483647, 1)}, saturatingAdd 2147483647+1 = ${checked.saturatingAdd(2147483647, 1)}");
   0
 }

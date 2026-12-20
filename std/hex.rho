@@ -12,7 +12,7 @@
 /// std/hash rides, with the encoder's case selectable as everywhere else.
 ///
 /// DECODING IS STRICT — a failed decode is an expected outcome and comes
-/// back as `Result::Err(HexErr { msg, pos })`, following std/parse's
+/// back as `Result.Err(HexErr { msg, pos })`, following std/parse's
 /// `ParseErr` shape; `pos` is the CHARACTER index into the input string
 /// where the failure sits:
 /// - odd length: "odd length", at `pos = charsCount(s)` — the index one
@@ -42,7 +42,7 @@ pub struct HexErr {
 // give 10..15, either case accepted mixed freely (the decode law above).
 // Every other i32 answers -1 — the characters either side of each range
 // (`/`, `:`, `@`, `G`, `` ` ``, `g`), control bytes, non-ASCII, negatives.
-// The decoder's per-character test; std/text::isAsciiHex is the boolean
+// The decoder's per-character test; std/text.isAsciiHex is the boolean
 // twin of the accepted set.
 /// The value of one hex character CODE, or -1 when it is not a hex digit:
 /// 0-9 and A-F/a-f (either case, mixed freely) give 0..15; every other i32
@@ -73,7 +73,7 @@ pub fn digitVal(c: i32) -> i32 {
 /// the exact bytes `encode` emits. Defined for every i32 by that arithmetic;
 /// callers mask to a nibble first. `upper` defaults to false — the lower-case
 /// spelling every digest and escape encoder writes — so the common form is
-/// `hex::digitChar(n)`.
+/// `hex.digitChar(n)`.
 pub fn digitChar(d: i32, upper: bool = false) -> i32 {
   if d < 10 {
     d + 0x30
@@ -103,9 +103,9 @@ pub fn digitChar(d: i32, upper: bool = false) -> i32 {
 ///   let mut b = Bytes.new();
 ///   b.push(0x00);
 ///   b.push(0xFF);
-///   println(hex::encode(b, false));
-///   println(hex::encode(b, true));
-///   println(hex::encodeStr("rho", false));
+///   println(hex.encode(b, false));
+///   println(hex.encode(b, true));
+///   println(hex.encodeStr("rho", false));
 ///   0
 /// }
 /// ```
@@ -129,7 +129,7 @@ pub fn encodeStr(s: string, upper: bool) -> string {
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    text::utf8Push(b, cs[i] as i32);
+    text.utf8Push(b, cs[i] as i32);
     i += 1;
   }
   encode(b, upper)
@@ -150,7 +150,7 @@ fn width32(v: i32) -> i32 {
 /// `v`'s unsigned 32-bit bit pattern as hexadecimal, most significant
 /// nibble first, zero-padded on the left to at least `digits` digits (the
 /// pattern's own width when wider — a floor, never a cap, exactly
-/// text::padStart's law), lower or upper case via `upper` (the encoder's
+/// text.padStart's law), lower or upper case via `upper` (the encoder's
 /// selectable case; decode reads either). THE WHY: the single-word
 /// spellings — a UTF-16 unit as four digits, a byte as two, a code point
 /// at its minimal width — kept re-spelling the nibble loop by hand (the
@@ -161,7 +161,7 @@ fn width32(v: i32) -> i32 {
 /// last copies swept). The UNSIGNED pattern is
 /// the law that makes one function serve them all: a negative i32 is its
 /// two's-complement bits (encodeI32(0 - 1, 8, false) is "ffffffff"), the
-/// same view bits::u32Decimal prints in decimal. `digits` of zero or less
+/// same view bits.u32Decimal prints in decimal. `digits` of zero or less
 /// never pads; the answer is never empty (zero encodes as "0" or its pad).
 ///
 /// # Example
@@ -172,17 +172,17 @@ fn width32(v: i32) -> i32 {
 /// fn main() -> i32 {
 ///   // The word spellings: a UTF-16 unit as four digits, a byte as two,
 ///   // a code point at its own width, and the unsigned view of -1.
-///   println(hex::encodeI32(0xDE00, 4, true));
-///   println(hex::encodeI32(0x02, 2, false));
-///   println(hex::encodeI32(0x1F600, 1, false));
-///   println(hex::encodeI32(0 - 1, 2, false));
+///   println(hex.encodeI32(0xDE00, 4, true));
+///   println(hex.encodeI32(0x02, 2, false));
+///   println(hex.encodeI32(0x1F600, 1, false));
+///   println(hex.encodeI32(0 - 1, 2, false));
 ///   0
 /// }
 /// ```
 ///
 /// Prints `DE00`, `02`, `1f600`, then `ffffffff` — the pattern is unsigned
 /// even where the value is negative. `digits` defaults to 8 (the full word,
-/// the digest spelling) and `upper` to false, so `hex::encodeI32(v)` is the
+/// the digest spelling) and `upper` to false, so `hex.encodeI32(v)` is the
 /// one-line word form.
 pub fn encodeI32(v: i32, digits: i32 = 8, upper: bool = false) -> string {
   let sig = width32(v);
@@ -215,7 +215,7 @@ fn width64(v: i64) -> i32 {
 /// pattern as hexadecimal, zero-padded to at least `digits` digits, lower
 /// or upper case — up to sixteen digits wide, so
 /// encodeI64(0 - 1i64, 16, false) is "ffffffffffffffff", the spelling
-/// std/hash::u64Hex pins for digests. Same floor law for `digits` (the
+/// std/hash.u64Hex pins for digests. Same floor law for `digits` (the
 /// pattern's own width when wider), same never-empty law (zero is "0").
 ///
 /// # Example
@@ -226,8 +226,8 @@ fn width64(v: i64) -> i32 {
 /// fn main() -> i32 {
 ///   // The 64-bit pattern: a digest-shaped sixteen-digit view of all
 ///   // ones, and the minimal spelling of a small value.
-///   println(hex::encodeI64(0 - 1i64, 16, false));
-///   println(hex::encodeI64(0x1234, 1, true));
+///   println(hex.encodeI64(0 - 1i64, 16, false));
+///   println(hex.encodeI64(0x1234, 1, true));
 ///   0
 /// }
 /// ```
@@ -265,14 +265,14 @@ pub fn encodeI64(v: i64, digits: i32 = 16, upper: bool = false) -> string {
 ///   // character (where the missing digit would sit), a non-hex digit
 ///   // at its index — and either case is accepted per digit, mixed
 ///   // freely ("Ff" is 0xFF).
-///   match hex::decode("666F") {
-///     Result::Ok(b) => println(string::from_bytes(b).unwrapOr("")),
-///     Result::Err(e) => println("err: ${e.msg}"),
+///   match hex.decode("666F") {
+///     Result.Ok(b) => println(string.from_bytes(b).unwrapOr("")),
+///     Result.Err(e) => println("err: ${e.msg}"),
 ///   }
 ///   let bad = ["abc", "6z"];
 ///   let mut i = 0;
 ///   while i < bad.len() {
-///     if let Result::Err(e) = hex::decode(bad[i]) {
+///     if let Result.Err(e) = hex.decode(bad[i]) {
 ///       println("err at ${e.pos}: ${e.msg}");
 ///     }
 ///     i += 1;
@@ -287,7 +287,7 @@ pub fn decode(s: string) -> Result[Bytes, HexErr] {
   let n = cs.len();
   if n % 2 == 1 {
     let err = HexErr { msg: "odd length", pos: n };
-    return Result::Err(err);
+    return Result.Err(err);
   }
   let mut out: Bytes = Bytes.new(n / 2);
   let mut i = 0;
@@ -295,15 +295,15 @@ pub fn decode(s: string) -> Result[Bytes, HexErr] {
     let hi = digitVal(cs[i] as i32);
     if hi < 0 {
       let err = HexErr { msg: "invalid hex digit", pos: i };
-      return Result::Err(err);
+      return Result.Err(err);
     }
     let lo = digitVal(cs[i + 1] as i32);
     if lo < 0 {
       let err = HexErr { msg: "invalid hex digit", pos: i + 1 };
-      return Result::Err(err);
+      return Result.Err(err);
     }
     out.push(hi << 4 | lo);
     i += 2;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }

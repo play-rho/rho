@@ -59,8 +59,8 @@ const MAIN_GEOM = [
   'import "geom/vec.rho";',
   "",
   "fn main() -> i32 {",
-  "  let p = vec::Point { x: 20, y: 22 };",
-  "  println(vec::sum(p));",
+  "  let p = vec.Point { x: 20, y: 22 };",
+  "  println(vec.sum(p));",
   "  0",
   "}",
   "",
@@ -154,8 +154,8 @@ describe("rho path dependencies", () => {
           'import "geom/vec.rho";',
           "",
           "fn main() -> i32 {",
-          "  let p = vec::Point { x: 1, y: 2 };",
-          '  assert(vec::sum(p) == 3, "sum");',
+          "  let p = vec.Point { x: 1, y: 2 };",
+          '  assert(vec.sum(p) == 3, "sum");',
           "  0",
           "}",
           "",
@@ -181,13 +181,13 @@ describe("rho path dependencies", () => {
       put(
         dir,
         "vendor/a/lib.rho",
-        ['import "b/util.rho";', "", "pub fn answer() -> i32 {", "  return util::answer();", "}", ""].join("\n"),
+        ['import "b/util.rho";', "", "pub fn answer() -> i32 {", "  return util.answer();", "}", ""].join("\n"),
       );
       put(dir, "vendor/a/vendor/b/util.rho", "pub fn answer() -> i32 { return 99; }\n");
       put(
         dir,
         "src/main.rho",
-        ['import "a/lib.rho";', "", "fn main() -> i32 {", "  println(lib::answer());", "  0", "}", ""].join("\n"),
+        ['import "a/lib.rho";', "", "fn main() -> i32 {", "  println(lib.answer());", "  0", "}", ""].join("\n"),
       );
 
       const run = rhoIn(dir, "run");
@@ -216,7 +216,7 @@ describe("rho path dependencies", () => {
           'import "b/util.rho";',
           "",
           "fn main() -> i32 {",
-          '  assert(util::answer() == 99, "answer");',
+          '  assert(util.answer() == 99, "answer");',
           "  0",
           "}",
           "",
@@ -244,7 +244,7 @@ describe("rho path dependencies", () => {
       put(
         dir,
         "vendor/a/x.rho",
-        ['import "b/y.rho";', "", "pub fn pick() -> i32 {", "  return y::f();", "}", ""].join("\n"),
+        ['import "b/y.rho";', "", "pub fn pick() -> i32 {", "  return y.f();", "}", ""].join("\n"),
       );
       put(
         dir,
@@ -254,7 +254,7 @@ describe("rho path dependencies", () => {
       put(
         dir,
         "src/main.rho",
-        ['import "a/x.rho";', "", "fn main() -> i32 {", "  return x::pick();", "}", ""].join("\n"),
+        ['import "a/x.rho";', "", "fn main() -> i32 {", "  return x.pick();", "}", ""].join("\n"),
       );
 
       const run = rhoIn(dir, "run");
@@ -518,7 +518,7 @@ describe("rho path dependencies", () => {
       put(
         dir,
         "src/main.rho",
-        ['import "a/lib.rho";', "", "fn main() -> i32 {", "  println(lib::answer());", "  0", "}", ""].join("\n"),
+        ['import "a/lib.rho";', "", "fn main() -> i32 {", "  println(lib.answer());", "  0", "}", ""].join("\n"),
       );
       const run = rhoIn(dir, "run");
       assert.equal(run.status, 0, run.stderr);
@@ -610,7 +610,7 @@ describe("rho npm dependencies ({ npm = ... })", () => {
         'import "words/case";',
         "",
         "fn main() -> i32 {",
-        '  println(case::bang(case::shout("rho"), 1));',
+        '  println(case.bang(case.shout("rho"), 1));',
         "  0",
         "}",
         "",
@@ -721,7 +721,7 @@ describe("rho npm dependencies ({ npm = ... })", () => {
       put(
         alpha,
         "alpha.rho",
-        ['import "beta/beta";', "", "pub fn twelve() -> i32 {", "  beta::three() * 4", "}", "",].join("\n"),
+        ['import "beta/beta";', "", "pub fn twelve() -> i32 {", "  beta.three() * 4", "}", "",].join("\n"),
       );
 
       const consumer = join(dir, "app");
@@ -735,7 +735,7 @@ describe("rho npm dependencies ({ npm = ... })", () => {
       put(
         consumer,
         "src/main.rho",
-        ['import "alpha/alpha";', "", "fn main() -> i32 {", "  println(alpha::twelve());", "  0", "}", ""].join("\n"),
+        ['import "alpha/alpha";', "", "fn main() -> i32 {", "  println(alpha.twelve());", "  0", "}", ""].join("\n"),
       );
       npmInstall(consumer, [npmPack(beta, consumer, "beta", "1.0.0"), npmPack(alpha, consumer, "alpha", "1.0.0")]);
       const run = rhoIn(consumer, "run");
@@ -783,7 +783,7 @@ describe("the std npm leg", () => {
       put(
         dir,
         "main.rho",
-        ['import "std/tiny";', "", "fn main() -> i32 {", "  println(tiny::five());", "  0", "}", ""].join("\n"),
+        ['import "std/tiny";', "", "fn main() -> i32 {", "  println(tiny.five());", "  0", "}", ""].join("\n"),
       );
       const run = rhoIn(dir, "run", "main.rho");
       assert.equal(run.status, 0, run.stderr);

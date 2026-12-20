@@ -23,7 +23,7 @@ fn emit(b: Bytes) {
   }
 }
 
-// The whole of stdin, decoded: base64::decode per line (a line is short,
+// The whole of stdin, decoded: base64.decode per line (a line is short,
 // so nothing here ever concatenates a big string), each chunk appended.
 fn readAllInput() -> Result[Bytes, string] {
   let out: Bytes = Bytes.new();
@@ -32,34 +32,34 @@ fn readAllInput() -> Result[Bytes, string] {
     if line == "" {
       break;
     }
-    match base64::decode(line) {
-      Result::Ok(chunk) => {
-        bytesio::extendFrom(out, chunk);
+    match base64.decode(line) {
+      Result.Ok(chunk) => {
+        bytesio.extendFrom(out, chunk);
       },
-      Result::Err(e) => {
-        return Result::Err("stdin is not base64 (${e.msg} at ${e.pos})");
+      Result.Err(e) => {
+        return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
       },
     }
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 // The three ways the audio layer refuses, as text for the console.
-fn say(e: audio::AudioErr) -> string {
+fn say(e: audio.AudioErr) -> string {
   match e {
-    audio::AudioErr::EmptyBuffer => "empty buffer",
-    audio::AudioErr::RateMismatch => "rate mismatch",
-    audio::AudioErr::BadParams => "bad parameters",
+    audio.AudioErr.EmptyBuffer => "empty buffer",
+    audio.AudioErr.RateMismatch => "rate mismatch",
+    audio.AudioErr.BadParams => "bad parameters",
   }
 }
 
 fn main() -> i32 {
   let mut data: Bytes = Bytes.new();
   match readAllInput() {
-    Result::Ok(d) => {
+    Result.Ok(d) => {
       data = d;
     },
-    Result::Err(msg) => {
+    Result.Err(msg) => {
       println(msg);
       return 0 - 1;
     },
@@ -68,13 +68,13 @@ fn main() -> i32 {
     println("no file loaded: use the playground's Load file control to feed one");
     return 0;
   }
-  match wav::read(data) {
-    Result::Ok(d) => {
-      let quiet = audio::applyGain(audio::fromWav(d), 0.5);
+  match wav.read(data) {
+    Result.Ok(d) => {
+      let quiet = audio.applyGain(audio.fromWav(d), 0.5);
       match quiet {
-        Result::Ok(c) => {
-          match audio::toWav(c, 16) {
-            Result::Ok(bytes) => {
+        Result.Ok(c) => {
+          match audio.toWav(c, 16) {
+            Result.Ok(bytes) => {
               emit(bytes);
               print("\n");
               println(
@@ -82,19 +82,19 @@ fn main() -> i32 {
               );
               0
             },
-            Result::Err(e) => {
+            Result.Err(e) => {
               println("re-encode failed: ${say(e)}");
               0 - 1
             },
           }
         },
-        Result::Err(e) => {
+        Result.Err(e) => {
           println("gain failed: ${say(e)}");
           0 - 1
         },
       }
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("not a WAV this example reads: ${e.msg} at byte ${e.pos}");
       0 - 1
     },

@@ -72,7 +72,7 @@ fn wordFrequencyEx25() -> (i32, string) {
     }
   }
   let mut podium = "";
-  for i, w in iter::take(a, 3) {
+  for i, w in iter.take(a, 3) {
     let line = "#${i + 1} ${w.text} × ${w.count}";
     if i > 0 {
       podium += "\n";
@@ -87,21 +87,21 @@ fn wordFrequencyEx25() -> (i32, string) {
 fn checksumLinesEx33() -> (i32, string) {
   let payload = "hello, playground!";
   let bytes = payload.intoBytes();
-  let tag = hash::u32Hex(hash::crc32Bytes(bytes));
-  let wire = base64::encode(bytes);
+  let tag = hash.u32Hex(hash.crc32Bytes(bytes));
+  let wire = base64.encode(bytes);
   let mut out = "payload : ${payload}";
   out += "\nencoded : ${wire}";
   out += "\ncrc32   : ${tag}";
-  match base64::decode(wire) {
-    Result::Ok(back) => {
-      if back == bytes && hash::u32Hex(hash::crc32Bytes(back)) == tag {
+  match base64.decode(wire) {
+    Result.Ok(back) => {
+      if back == bytes && hash.u32Hex(hash.crc32Bytes(back)) == tag {
         out += "\ndecoded : ${back.len()} bytes, checksum matches";
       } else {
         out += "\ndecoded : bytes differ from the payload";
         return (-1, out);
       }
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out += "\ndecoded : rejected (${e.msg} at ${e.pos})";
       return (-1, out);
     },
@@ -112,15 +112,15 @@ fn checksumLinesEx33() -> (i32, string) {
   for c in cs {
     tampered += "${c}";
   }
-  match base64::decode(tampered) {
-    Result::Ok(back) => {
-      if hash::u32Hex(hash::crc32Bytes(back)) == tag {
+  match base64.decode(tampered) {
+    Result.Ok(back) => {
+      if hash.u32Hex(hash.crc32Bytes(back)) == tag {
         out += "\ntampered : checksum matches?!";
         return (-1, out);
       }
       out += "\ntampered : checksum mismatch - rejected";
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out += "\ntampered : rejected (${e.msg} at ${e.pos})";
     },
   }
@@ -129,21 +129,21 @@ fn checksumLinesEx33() -> (i32, string) {
 
 // --- 58-ini.rho: parse a config, read it back normalized ---
 
-fn secNameEx58(src: Bytes, plan: ini::IniPlan, s: i32) -> string {
+fn secNameEx58(src: Bytes, plan: ini.IniPlan, s: i32) -> string {
   let view = src[plan.secNameStart[s]..plan.secNameEnd[s]];
   let mut name = "".intoBytes();
   for b in view {
     name.push(b);
   }
-  string::from_bytes(name).unwrapOr("?")
+  string.from_bytes(name).unwrapOr("?")
 }
 
-fn lookupEx58(src: Bytes, plan: ini::IniPlan, s: i32, want: Bytes) -> Bytes {
+fn lookupEx58(src: Bytes, plan: ini.IniPlan, s: i32, want: Bytes) -> Bytes {
   let items = plan.secItems[s];
   let mut k = 0;
   while k < items.len() {
-    if ini::keyBytes(src, plan, s, k) == want {
-      return ini::valueBytes(src, plan, s, k);
+    if ini.keyBytes(src, plan, s, k) == want {
+      return ini.valueBytes(src, plan, s, k);
     }
     k += 1;
   }
@@ -154,9 +154,9 @@ fn lookupEx58(src: Bytes, plan: ini::IniPlan, s: i32, want: Bytes) -> Bytes {
 // (the JSON line rides `print`, so it joins the normalized line).
 fn iniLinesEx58() -> (i32, string) {
   let src = "; service config\nport = 8080\n\n[server]\nhost = 127.0.0.1\ntimeout = 30\n\n[cache]\nkind = lru\ncapacity = 1024\nbanner = \"hit, run\"".intoBytes();
-  let plan = match ini::parse(src) {
-    Result::Ok(p) => p,
-    Result::Err(e) => return (-1, "rejected at line ${e.line}, column ${e.col}: ${e.msg}"),
+  let plan = match ini.parse(src) {
+    Result.Ok(p) => p,
+    Result.Err(e) => return (-1, "rejected at line ${e.line}, column ${e.col}: ${e.msg}"),
   };
   let mut names = secNameEx58(src, plan, 0);
   let mut s = 1;
@@ -165,7 +165,7 @@ fn iniLinesEx58() -> (i32, string) {
     s += 1;
   }
   let mut out = "sections: ${names}";
-  match string::from_bytes(lookupEx58(src, plan, 1, "timeout".intoBytes())) {
+  match string.from_bytes(lookupEx58(src, plan, 1, "timeout".intoBytes())) {
     Some(t) => {
       out += "\nserver.timeout = ${t}";
     },
@@ -173,30 +173,30 @@ fn iniLinesEx58() -> (i32, string) {
   }
   // The JSON document ends with its own newline (the example rides it with
   // a plain `print`), so the normalized line adds no separator of its own.
-  match string::from_bytes(ini::writeJson(src, plan)) {
+  match string.from_bytes(ini.writeJson(src, plan)) {
     Some(t) => {
       out += "\njson: ${t}";
     },
     None => return (-1, out),
   }
-  let normalized = ini::writeIni(src, plan);
-  match string::from_bytes(normalized) {
+  let normalized = ini.writeIni(src, plan);
+  match string.from_bytes(normalized) {
     Some(t) => {
       out += "normalized: ${t.substring(0, t.len() - 1).replaceAll("\n", " / ")}";
     },
     None => return (-1, out),
   }
-  let fixed = match ini::parse(normalized) {
-    Result::Ok(p2) => ini::writeIni(normalized, p2) == normalized,
-    Result::Err(_) => false,
+  let fixed = match ini.parse(normalized) {
+    Result.Ok(p2) => ini.writeIni(normalized, p2) == normalized,
+    Result.Err(_) => false,
   };
   out += "\nwriteIni is a fixed point: ${fixed}";
-  match ini::parse("[oops]\nkey".intoBytes()) {
-    Result::Ok(_) => {
+  match ini.parse("[oops]\nkey".intoBytes()) {
+    Result.Ok(_) => {
       out += "\na bare key parsed?!";
       return (-1, out);
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out += "\nrejected \"[oops]\" + bare key: ${e.msg} at line ${e.line}, column ${e.col}";
     },
   }
@@ -224,9 +224,9 @@ fn regexLogEx66() -> (i32, string) {
     "2026-12-17T09:01:03Z INFO user=max request=/api/items status=200 duration=31",
     "this line is not a log line at all",
   ];
-  let lineRe = match regex::compile("^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z) (\\w+) user=(\\w+) request=(\\S+) status=(\\d+) duration=(\\d+)$") {
-    Result::Ok(r) => r,
-    Result::Err(e) => return (-1, "the line pattern itself was refused: ${e.msg}"),
+  let lineRe = match regex.compile("^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z) (\\w+) user=(\\w+) request=(\\S+) status=(\\d+) duration=(\\d+)$") {
+    Result.Ok(r) => r,
+    Result.Err(e) => return (-1, "the line pattern itself was refused: ${e.msg}"),
   };
   let mut parsed = 0;
   let mut malformed = 0;
@@ -256,9 +256,9 @@ fn regexLogEx66() -> (i32, string) {
         }
         let user = m.group(3).unwrapOr("?");
         let path = m.group(4).unwrapOr("?");
-        let duration = match parse::parseI32(m.group(6).unwrapOr("-1")) {
-          Result::Ok(n) => n,
-          Result::Err(_) => -1,
+        let duration = match parse.parseI32(m.group(6).unwrapOr("-1")) {
+          Result.Ok(n) => n,
+          Result.Err(_) => -1,
         };
         if duration > slowest {
           slowest = duration;
@@ -281,34 +281,34 @@ fn regexLogEx66() -> (i32, string) {
   out += "\nslowest request ${slowest}ms ${slowPath} by ${slowUser}";
   out += "\npaths /api/items=${items} /api/search=${search}";
   let whole = lines.join("\n");
-  let pairRe = match regex::compile("(\\w+)=(\\w+)") {
-    Result::Ok(r) => r,
-    Result::Err(e) => return (-1, "the pair pattern was refused: ${e.msg}"),
+  let pairRe = match regex.compile("(\\w+)=(\\w+)") {
+    Result.Ok(r) => r,
+    Result.Err(e) => return (-1, "the pair pattern was refused: ${e.msg}"),
   };
   out += "\n${pairRe.findAll(whole).len()} key=value pairs across the whole log";
-  match regex::compile("user=\\1") {
-    Result::Ok(_) => {
+  match regex.compile("user=\\1") {
+    Result.Ok(_) => {
       out += "\na backreference compiled?!";
       return (-1, out);
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out += "\na backreference is refused: ${e.msg}";
     },
   }
-  let evil = match regex::compile("(a+)+$") {
-    Result::Ok(r) => r,
-    Result::Err(e) => return (-1, "the evil pattern was refused: ${e.msg}"),
+  let evil = match regex.compile("(a+)+$") {
+    Result.Ok(r) => r,
+    Result.Err(e) => return (-1, "the evil pattern was refused: ${e.msg}"),
   };
   out += "\nthe pathological (a+)+$ answers ${evil.isMatch(whole)} in one linear pass";
   (parsed, out)
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let (wfValue, wfPodium) = wordFrequencyEx25();
-  let s = test::eqI32(s, "25-word-frequency: top count 4 minus the podium 3", 1, wfValue);
-  let s = test::eqStr(
+  let s = test.eqI32(s, "25-word-frequency: top count 4 minus the podium 3", 1, wfValue);
+  let s = test.eqStr(
     s,
     "25-word-frequency: the podium, biggest counts first, ties in arrival order",
     "#1 the × 4\n#2 fox × 2\n#3 jumps × 1",
@@ -316,17 +316,17 @@ fn main() -> i32 {
   );
 
   let (csValue, csLines) = checksumLinesEx33();
-  let s = test::eqI32(s, "33-transport-checksum: payload is 18 bytes", 18, csValue);
-  let s = test::eqStr(s, "33-transport-checksum: printed lines", "payload : hello, playground!\nencoded : aGVsbG8sIHBsYXlncm91bmQh\ncrc32   : efe92de7\ndecoded : 18 bytes, checksum matches\ntampered : checksum mismatch - rejected", csLines);
+  let s = test.eqI32(s, "33-transport-checksum: payload is 18 bytes", 18, csValue);
+  let s = test.eqStr(s, "33-transport-checksum: printed lines", "payload : hello, playground!\nencoded : aGVsbG8sIHBsYXlncm91bmQh\ncrc32   : efe92de7\ndecoded : 18 bytes, checksum matches\ntampered : checksum mismatch - rejected", csLines);
 
   let (iniValue, iniLines) = iniLinesEx58();
-  let s = test::eqI32(s, "58-ini: three sections x100 + six items", 306, iniValue);
-  let s = test::eqStr(s, "58-ini: stdout (the JSON line rides print and joins the normalized line)", "sections: , server, cache\nserver.timeout = 30\njson: {\"\":{\"port\":\"8080\"},\"server\":{\"host\":\"127.0.0.1\",\"timeout\":\"30\"},\"cache\":{\"kind\":\"lru\",\"capacity\":\"1024\",\"banner\":\"hit, run\"}}\nnormalized: port = 8080 / [server] / host = 127.0.0.1 / timeout = 30 / [cache] / kind = lru / capacity = 1024 / banner = hit, run\nwriteIni is a fixed point: true\nrejected \"[oops]\" + bare key: expected '=' at line 2, column 4", iniLines);
+  let s = test.eqI32(s, "58-ini: three sections x100 + six items", 306, iniValue);
+  let s = test.eqStr(s, "58-ini: stdout (the JSON line rides print and joins the normalized line)", "sections: , server, cache\nserver.timeout = 30\njson: {\"\":{\"port\":\"8080\"},\"server\":{\"host\":\"127.0.0.1\",\"timeout\":\"30\"},\"cache\":{\"kind\":\"lru\",\"capacity\":\"1024\",\"banner\":\"hit, run\"}}\nnormalized: port = 8080 / [server] / host = 127.0.0.1 / timeout = 30 / [cache] / kind = lru / capacity = 1024 / banner = hit, run\nwriteIni is a fixed point: true\nrejected \"[oops]\" + bare key: expected '=' at line 2, column 4", iniLines);
 
   let (reValue, reLines) = regexLogEx66();
-  let s = test::eqI32(s, "66-regex-log: six of seven lines parse", 6, reValue);
-  let s = test::eqStr(s, "66-regex-log: printed lines", "parsed 6 of 7 lines (1 malformed)\nlevels INFO=4 WARN=1 ERROR=1\nslowest request 214ms /api/search by sue\npaths /api/items=4 /api/search=2\n18 key=value pairs across the whole log\na backreference is refused: backreferences are not supported: the engine is a linear-time NFA (no backtracking)\nthe pathological (a+)+$ answers false in one linear pass", reLines);
+  let s = test.eqI32(s, "66-regex-log: six of seven lines parse", 6, reValue);
+  let s = test.eqStr(s, "66-regex-log: printed lines", "parsed 6 of 7 lines (1 malformed)\nlevels INFO=4 WARN=1 ERROR=1\nslowest request 214ms /api/search by sue\npaths /api/items=4 /api/search=2\n18 key=value pairs across the whole log\na backreference is refused: backreferences are not supported: the engine is a linear-time NFA (no backtracking)\nthe pathological (a+)+$ answers false in one linear pass", reLines);
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

@@ -66,11 +66,11 @@ function writeProject(dir) {
   );
   writeFileSync(
     join(dir, name, "src", "main.rho"),
-    ['import "util/add.rho";', "", "fn main() -> i32 {", "  add::add(4, 5)", "}", ""].join("\n"),
+    ['import "util/add.rho";', "", "fn main() -> i32 {", "  add.add(4, 5)", "}", ""].join("\n"),
   );
   writeFileSync(
     join(dir, name, "src", "main.test.rho"),
-    ["// title: dep-routed add works", 'import "util/add.rho";', "", "fn main() -> i32 {", '  assert(add::add(2, 3) == 5, "dep-routed add");', "  0", "}", ""].join("\n"),
+    ["// title: dep-routed add works", 'import "util/add.rho";', "", "fn main() -> i32 {", '  assert(add.add(2, 3) == 5, "dep-routed add");', "  0", "}", ""].join("\n"),
   );
   return join(dir, name);
 }

@@ -203,7 +203,7 @@ export interface LanguageService {
    * methods, the builtin methods of string/Array/Bytes/Map/Set and the
    * f32/f64 math intrinsics, and the `Type.new()` constructor sugar when the
    * receiver names a builtin collection type (`Map.` offers `new()`) — after
-   * `::` the variants of the enum. Where a type is written only types are
+   * `.` the variants of the enum. Where a type is written only types are
    * offered, a trait among them as the `dyn Trait` item that inserts both
    * words; a trait's bare name is offered only after `dyn`, in a bound and
    * after `impl`. In a value position a collection type completes as its
@@ -280,7 +280,7 @@ export interface LanguageService {
    * The quick fixes whose diagnostics the `[start, end)` offsets cover: the
    * turbofish removal, the close-name rename suggestion, the import of an
    * unknown name when exactly one `siblings` file pub-exports it, the import
-   * of an unknown module name (an unresolved `name::` qualifier or import
+   * of an unknown module name (an unresolved `name.` qualifier or import
    * path) when a sibling tab's stem or one of the `stdUnits` names answers,
    * and — over a trait impl with unimplemented methods — the action that
    * inserts the missing stubs. `shown` carries the diagnostics the page is
@@ -299,7 +299,7 @@ export interface LanguageService {
   /**
    * The signatures of the call whose argument list the 1-based line and
    * column sits in: every overload of the callee — plain, module-qualified
-   * (`vec::make`) or a method (`s.split`, an impl's method with `self` left
+   * (`vec.make`) or a method (`s.split`, an impl's method with `self` left
    * out so the shown parameters line up with the call's arguments) — with
    * the active parameter from the commas before the caret and the active
    * overload where the argument count decides one. Undefined off a call.
@@ -308,7 +308,7 @@ export interface LanguageService {
   /**
    * The rename of the symbol at a 1-based line and column across the
    * project's tabs: the active file's edits plus every other tab's
-   * `stem::name` uses of the renamed pub declaration. A local (or a
+   * `stem.name` uses of the renamed pub declaration. A local (or a
    * non-pub declaration no other tab can name) renames the active file
    * alone; the reason comes back as `{ error }` for an unusable name and
    * undefined for a position that is not renamable.
@@ -489,7 +489,7 @@ export function createLanguageService(api: CompilerApi): LanguageService {
           candidates = siblingAutoImports(api, doc, prefix, siblings);
         }
       }
-      // A `name::` position whose name no in-document table answers for asks
+      // A `name.` position whose name no in-document table answers for asks
       // the sibling tabs: a project tab or a fetched std unit whose stem is
       // the name offers its pub surface.
       const surface =
@@ -668,7 +668,7 @@ export function createLanguageService(api: CompilerApi): LanguageService {
         }
         const moduleIndex = checked.modules.findIndex((module) => module.path === activeFile);
         if (moduleIndex === -1) continue;
-        const qualified = `${checked.modules[moduleIndex]!.name}::${target.name}`;
+        const qualified = `${checked.modules[moduleIndex]!.name}.${target.name}`;
         const nameSpan = projectDeclNameSpan(checked.modules, moduleIndex, qualified, target.variantName);
         if (nameSpan === undefined) continue;
         const candDoc: AnalysisDoc = {
@@ -846,7 +846,7 @@ function requestInProse(
 }
 
 /**
- * The module-surface completions the sibling tabs answer for: a `name::`
+ * The module-surface completions the sibling tabs answer for: a `name.`
  * position whose name is neither an enum nor an in-document module asks here,
  * and a tab whose stem is `name` — a project tab, or a fetched std unit
  * (they join the tab strip under their `std/<name>.rho` names) — offers its

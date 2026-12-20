@@ -215,15 +215,15 @@ describe("built website", () => {
     assert.ok(api.includes('class="api-doc-sec"'), "the api page renders no doc sections");
     assert.ok(!/<h[1-6] class="api-doc-sec"/.test(api), "the api page's table cells must not emit heading tags");
 
-    // Doc cross-references: a code span naming a real unit::item renders
+    // Doc cross-references: a code span naming a real unit.item renders
     // as an anchor to that item's page anchor (resolved at build time over
     // the same table tools/doc-links.test.mjs holds honest); a span that
-    // is not a reference shape — `Json::Int`, an enum-constructor mention
+    // is not a reference shape — `Json.Int`, an enum-constructor mention
     // — stays a plain code span.
     const omap = readFileSync(join(DIST, "std", "omap", "index.html"), "utf8");
     assert.ok(
-      omap.includes('<a class="api-doc-link" href="../sort/#fn-lowerBound"><code>sort::lowerBound</code></a>'),
-      "std/omap's module doc does not link sort::lowerBound",
+      omap.includes('<a class="api-doc-link" href="../sort/#fn-lowerBound"><code>sort.lowerBound</code></a>'),
+      "std/omap's module doc does not link sort.lowerBound",
     );
     assert.ok(
       omap.includes('href="#fn-omapPairs"'),
@@ -231,13 +231,13 @@ describe("built website", () => {
     );
     const json = readFileSync(join(DIST, "std", "json", "index.html"), "utf8");
     assert.ok(
-      json.includes("<code>Json::Int</code>") && !json.includes("<code>Json::Int</code></a>"),
-      "`Json::Int` must render as a plain code span, not a link",
+      json.includes("<code>Json.Int</code>") && !json.includes("<code>Json.Int</code></a>"),
+      "`Json.Int` must render as a plain code span, not a link",
     );
     const csv = readFileSync(join(DIST, "std", "csv", "index.html"), "utf8");
     assert.ok(
-      csv.includes('<a class="api-doc-link" href="../bytesio/#fn-bomSkip"><code>bytesio::bomSkip</code></a>'),
-      "std/csv's module doc does not link bytesio::bomSkip",
+      csv.includes('<a class="api-doc-link" href="../bytesio/#fn-bomSkip"><code>bytesio.bomSkip</code></a>'),
+      "std/csv's module doc does not link bytesio.bomSkip",
     );
     assert.ok(
       api.includes('href="../std/wav/#fn-write"'),
@@ -1349,8 +1349,8 @@ describe("built website", () => {
     // rule (the client ranks exact matches first) has exactly one entry to
     // land on for `fixed` — fmt's own fn, not a page mentioning the word.
     const fixed = byUrl.get("std/fmt/#fn-fixed");
-    assert.ok(fixed !== undefined, "no search entry for fmt::fixed");
-    assert.match(fixed.x, /^pub fn fixed\b/, "fmt::fixed's entry does not lead with its signature");
+    assert.ok(fixed !== undefined, "no search entry for fmt.fixed");
+    assert.match(fixed.x, /^pub fn fixed\b/, "fmt.fixed's entry does not lead with its signature");
     const exactFixed = entries.filter((entry) => entry.t.toLowerCase() === "fixed");
     assert.deepEqual(
       exactFixed.map((entry) => entry.u),
@@ -4880,7 +4880,7 @@ describe("website in a real browser", () => {
     // file, `file=` each further pane — and the playground must adopt it
     // exactly: the editor holds the source, a multi-file card opens as the
     // project it shows, and the loaded program runs.
-    const main = "import \"geometry.rho\";\n\nfn main() -> i32 {\n  geometry::triangle(6, 4)\n}\n";
+    const main = "import \"geometry.rho\";\n\nfn main() -> i32 {\n  geometry.triangle(6, 4)\n}\n";
     const geometry = "pub fn triangle(base: i32, height: i32) -> i32 {\n  base * height / 2\n}\n";
     const query = `?code=${encodeURIComponent(main)}&file=${encodeURIComponent(`geometry.rho=${geometry}`)}`;
     const page = await browser.open({ url: `${server.origin}/playground/${query}` });
@@ -5166,7 +5166,7 @@ describe("website in a real browser", () => {
         "    samples.push(s);",
         "    i += 1;",
         "  }",
-        "  let data = wav::write(8000, 1, 16, samples);",
+        "  let data = wav.write(8000, 1, 16, samples);",
         "  let mut k = 0;",
         "  while k < data.len() {",
         "    print(data[k] as byte as char);",
@@ -5459,7 +5459,7 @@ describe("website in a real browser", () => {
       await page.waitFor("document.querySelector('#output .value') !== null");
       await page.waitFor("document.querySelector('#status').textContent.includes('compiler ready')");
       const vecSource = "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n";
-      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec::triple(14)\n}\n';
+      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec.triple(14)\n}\n';
       const state = await page.evaluate(
         `(() => {
           const project = window.rhoPlayground.project;
@@ -5735,7 +5735,7 @@ describe("website in a real browser", () => {
       // failure line under it.
       await page.evaluate(
         `window.rhoPlayground.project.write('main.test.rho', ${JSON.stringify(
-          'import "comb.rho";\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test::suiteNew();\n  let s = test::eqStr(s, "the odds", "wrong", comb::text(49, 6));\n  println(test::report(s));\n  test::exitCode(s)\n}\n',
+          'import "comb.rho";\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqStr(s, "the odds", "wrong", comb.text(49, 6));\n  println(test.report(s));\n  test.exitCode(s)\n}\n',
         )})`,
       );
       await page.evaluate("window.rhoPlayground.tests.run('main.test.rho')");
@@ -5786,7 +5786,7 @@ describe("website in a real browser", () => {
       // Run's prepare step resolves it against the embedded sources, the
       // program compiles and runs through the project path, and the tab
       // strip stays the visitor's own file list.
-      const source = 'import "std/hex";\n\nfn main() -> i32 {\n  hex::digitVal(51)\n}\n';
+      const source = 'import "std/hex";\n\nfn main() -> i32 {\n  hex.digitVal(51)\n}\n';
       await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(source)})`);
       await page.click("#run");
       await page.waitFor("document.querySelector('#output .value').textContent.includes('main() → 3')");
@@ -6149,7 +6149,7 @@ describe("website in a real browser", () => {
       await page.click("#diagnostics .rho-fix-apply");
       assert.match(
         await page.evaluate("window.rhoPlayground.editor.getText()"),
-        /import "vec\.rho";\n[\s\S]*vec::triple\(3\)/,
+        /import "vec\.rho";\n[\s\S]*vec.triple\(3\)/,
         "the import line and the use spelled through its module",
       );
       await page.click("#run");
@@ -6160,7 +6160,7 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("playground: a typed std unit completes its module surface after `json::`", { skip }, async () => {
+  it("playground: a typed std unit completes its module surface after `json.`", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
@@ -6173,7 +6173,7 @@ describe("website in a real browser", () => {
 
       // The std import the visitor typed resolves against the embedded
       // sources (the reached units join the language services' std surface,
-      // never the tab strip), and `json::` — typed at the caret, so the
+      // never the tab strip), and `json.` — typed at the caret, so the
       // popup opens the way a visitor's keystrokes open it — offers exactly
       // the unit's exports, not the general keyword list.
       await page.evaluate(
@@ -6183,7 +6183,7 @@ describe("website in a real browser", () => {
       await page.evaluate(
         "(() => { const ed = window.rhoPlayground.editor; ed.setCaret(ed.getText().indexOf('  \\n}') + 2); ed.focus(); return true; })()",
       );
-      await type("json::");
+      await type("json.");
       await page.waitFor("document.querySelectorAll('.cm-tooltip-autocomplete li').length > 0");
       const offered = await popupLabels();
       assert.ok(offered.includes("parse"), `the unit's fns complete: ${offered.join(" | ")}`);
@@ -6209,7 +6209,7 @@ describe("website in a real browser", () => {
       // the std-tier fix from the shipped unit list; applying it leaves a
       // program that compiles and runs against the real unit.
       await page.evaluate(
-        'window.rhoPlayground.editor.setText("import \\"hex\\";\\n\\nfn main() -> i32 {\\n  hex::digitVal(51)\\n}\\n")',
+        'window.rhoPlayground.editor.setText("import \\"hex\\";\\n\\nfn main() -> i32 {\\n  hex.digitVal(51)\\n}\\n")',
       );
       await page.waitFor(
         "document.querySelector('#diagnostics').textContent.includes('cannot resolve import')",
@@ -6244,7 +6244,7 @@ describe("website in a real browser", () => {
       // The checker's "unknown enum 'json'" is the missing module: the strip
       // answers where the caret is, no import line required.
       await page.evaluate(
-        'window.rhoPlayground.editor.setText("fn main() -> i32 {\\n  let v = json::depth(json::Json::Null);\\n  v\\n}\\n")',
+        'window.rhoPlayground.editor.setText("fn main() -> i32 {\\n  let v = json.depth(json.Json.Null);\\n  v\\n}\\n")',
       );
       await page.waitFor(
         "document.querySelector('#diagnostics').textContent.includes('unknown enum')",
@@ -6257,7 +6257,7 @@ describe("website in a real browser", () => {
         /Import "std\/json"/,
       );
       await page.click("#diagnostics .rho-fix-apply");
-      assert.match(await text(), /^import "std\/json";\n[\s\S]*json::depth\(json::Json::Null\)/);
+      assert.match(await text(), /^import "std\/json";\n[\s\S]*json.depth\(json.Json.Null\)/);
       await page.click("#run");
       await page.waitFor("document.querySelector('#output .value').textContent.trim() === 'main() → 1'");
       assert.deepEqual(page.problems, []);
@@ -7083,7 +7083,7 @@ describe("website in a real browser", () => {
       // path, and no file joins the tab strip.
       await page.evaluate(
         `window.rhoPlayground.editor.setText(${JSON.stringify(
-          'import "std/json";\n\nfn main() -> i32 {\n  json::depth(json::Json::Null)\n}\n',
+          'import "std/json";\n\nfn main() -> i32 {\n  json.depth(json.Json.Null)\n}\n',
         )})`,
       );
       await page.click("#run");
@@ -7106,7 +7106,7 @@ describe("website in a real browser", () => {
       // the run answers through the whole chain.
       await page.evaluate(
         `window.rhoPlayground.editor.setText(${JSON.stringify(
-          'import "std/bitset";\n\nfn main() -> i32 {\n  let s = bitset::set(bitset::set(bitset::new(), 3), 9);\n  bitset::count(s)\n}\n',
+          'import "std/bitset";\n\nfn main() -> i32 {\n  let s = bitset.set(bitset.set(bitset.new(), 3), 9);\n  bitset.count(s)\n}\n',
         )})`,
       );
       await page.click("#run");

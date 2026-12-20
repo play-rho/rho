@@ -22,7 +22,7 @@
  *   section (a block crossing a section header ends at the header — a
  *   header always wins).
  * - CROSS-REFERENCES. A backtick code span whose text is shaped like a
- *   std reference — `std/<unit>`, `<unit>::<item>`, or a bare name that
+ *   std reference — `std/<unit>`, `<unit>.<item>`, or a bare name that
  *   names the enclosing unit's item or a unit — is a `DocRef` (`docRefOf`);
  *   consumers resolve it against the real surface and render a link, and
  *   the repo-wide link-integrity test fails for any reference shape that
@@ -228,16 +228,16 @@ export function renderDocMarkdown(doc: string, heading: (title: string) => strin
  *
  * - `std/<unit>` (an optional `.rho` suffix tolerated) names a std unit
  *   and resolves to the unit's reference page;
- * - `<unit>::<item>` names a unit's pub fn or type — `sort::lowerBound`,
- *   `fmt::fixed`, `json::Json` — and resolves to that item's anchor on the
- *   unit's page; an empty-argument call suffix (`sort::slice()`) reads
+ * - `<unit>.<item>` names a unit's pub fn or type — `sort.lowerBound`,
+ *   `fmt.fixed`, `json.Json` — and resolves to that item's anchor on the
+ *   unit's page; an empty-argument call suffix (`sort.slice()`) reads
  *   naturally and is tolerated;
  * - a bare identifier (`lowerBound` inside std/sort's own docs, `set()`
  *   inside std/bitset's) resolves first to the ENCLOSING unit's pub item,
  *   then to a std unit of that name.
  *
- * Anything else — `Option::Some` (the head is not a unit-name shape),
- * `Json::Int` (an enum constructor mention, not a unit path), a signature
+ * Anything else — `Option.Some` (the head is not a unit-name shape),
+ * `Json.Int` (an enum constructor mention, not a unit path), a signature
  * fragment, a word with spaces — is not a reference shape: it stays a
  * plain code span everywhere and no link law applies to it. The grammar is
  * deliberately small: resolution (does the named unit/item exist?) is the
@@ -253,8 +253,10 @@ export type DocRef =
 /** A `std/<unit>` span (with an optional `.rho` suffix): a unit page reference. */
 const UNIT_REF = /^std\/([a-z][a-z0-9_]*?)(?:\.rho)?$/;
 
-/** A `<unit>::<item>` span, empty-argument call suffix tolerated. */
-const QUALIFIED_REF = /^([a-z][a-z0-9_]*)::([A-Za-z_][A-Za-z0-9_]*)(?:\(\))?$/;
+/** A `<unit>.<item>` span, empty-argument call suffix tolerated. The head
+ * takes two or more characters so an English abbreviation in backticks
+ * (`e.g.`, `i.e.`) never classifies as a unit-qualified reference. */
+const QUALIFIED_REF = /^([a-z][a-z0-9_]{1,})\.([A-Za-z_][A-Za-z0-9_]*)(?:\(\))?$/;
 
 /** A bare identifier span, empty-argument call suffix tolerated. */
 const BARE_REF = /^([A-Za-z_][A-Za-z0-9_]*)(?:\(\))?$/;

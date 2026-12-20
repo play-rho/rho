@@ -10,9 +10,9 @@ import "std/test";
 
 fn divideEx03(a: i32, b: i32) -> Result[i32, string] {
   if b == 0 {
-    return Result::Err("division by zero");
+    return Result.Err("division by zero");
   }
-  Result::Ok(a / b)
+  Result.Ok(a / b)
 }
 
 fn quarterEx03(a: i32, b: i32) -> Result[i32, string] {
@@ -39,10 +39,10 @@ fn bucketEx14(n: i32) -> i32 {
 
 fn strengthEx14(line: StrokeEx14) -> i32 {
   match line {
-    StrokeEx14::Line(a, b) if a == b => 100,
-    StrokeEx14::Line(a, _) if a > 0 => a,
-    StrokeEx14::Line(_, b) => b,
-    StrokeEx14::Dot => 0,
+    StrokeEx14.Line(a, b) if a == b => 100,
+    StrokeEx14.Line(a, _) if a > 0 => a,
+    StrokeEx14.Line(_, b) => b,
+    StrokeEx14.Dot => 0,
   }
 }
 
@@ -51,8 +51,8 @@ fn matchGuardsEx14() -> i32 {
   for n in 0..6 {
     total += bucketEx14(n);
   }
-  total * 10 + strengthEx14(StrokeEx14::Line(4, 4)) + strengthEx14(StrokeEx14::Line(2, 9)) +
-    strengthEx14(StrokeEx14::Dot)
+  total * 10 + strengthEx14(StrokeEx14.Line(4, 4)) + strengthEx14(StrokeEx14.Line(2, 9)) +
+    strengthEx14(StrokeEx14.Dot)
 }
 
 // --- 22-tuples-and-operators.rho: positional tuples, + and == impls ---
@@ -120,29 +120,29 @@ fn patternsStringsEx23() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqI32(s, "03-result: quarter(80, 2) -> Ok(20)", 20, match quarterEx03(80, 2) {
-    Result::Ok(v) => v,
-    Result::Err(_) => -1,
+  let s = test.eqI32(s, "03-result: quarter(80, 2) -> Ok(20)", 20, match quarterEx03(80, 2) {
+    Result.Ok(v) => v,
+    Result.Err(_) => -1,
   });
 
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "14-match-guards: buckets 0+1+1+1+2+3=8, strengths 100+2",
     172,
     matchGuardsEx14(),
   );
 
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "22-tuples-and-operators: 300 + 4 + 48 + 11 + 22",
     385,
     tuplesAndOperatorsEx22(),
   );
 
-  let s = test::eqI32(s, "23-patterns-strings: kw 201 + ch 1234", 1435, patternsStringsEx23());
+  let s = test.eqI32(s, "23-patterns-strings: kw 201 + ch 1234", 1435, patternsStringsEx23());
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

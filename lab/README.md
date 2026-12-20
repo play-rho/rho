@@ -42,7 +42,7 @@ golden checksums recorded in the same baseline). The rho sources keep their
 sizes in small `fn width() -> i32 { ... }` functions; `applySmallSizes` in
 `common.mjs` rewrites them for the test and fails loudly if the shape drifts.
 
-The FIR checksum reads each output's bit pattern through the `f32::toBits()`
+The FIR checksum reads each output's bit pattern through the `f32.toBits()`
 intrinsic (a wasm `i32.reinterpret_f32`), one instruction per output. The
 2026-12-12 baseline predates that intrinsic: `fir.rho` then rebuilt the
 IEEE-754 pattern arithmetically (scale into [1, 2) with exact powers of two,

@@ -25,12 +25,12 @@ fn main() -> i32 {
     while ri < los.len() {
       let lo = los[ri];
       let hi = his[ri];
-      let mut r = random::new(seed);
-      let mut x = random::xoshiro256new(seed);
+      let mut r = random.new(seed);
+      let mut x = random.xoshiro256new(seed);
       let mut k = 0;
       while k < 50 {
         let a = r.nextInt(lo, hi);
-        let p = random::nextIntIn(x, lo, hi);
+        let p = random.nextIntIn(x, lo, hi);
         x = p.0;
         intDraws += 1;
         if a != p.1 {
@@ -45,22 +45,22 @@ fn main() -> i32 {
   println("nextInt ${intDraws} draws mismatches ${badInt}");
 
   // nextF64 and nextGauss: a thousand draws each, object against pure.
-  let mut f = random::new(7);
-  let mut fx = random::xoshiro256new(7);
-  let mut g = random::new(9);
-  let mut gx = random::xoshiro256new(9);
+  let mut f = random.new(7);
+  let mut fx = random.xoshiro256new(7);
+  let mut g = random.new(9);
+  let mut gx = random.xoshiro256new(9);
   let mut badF = 0;
   let mut badG = 0;
   let mut i = 0;
   while i < 1000 {
     let a = f.nextF64();
-    let p = random::nextF64(fx);
+    let p = random.nextF64(fx);
     fx = p.0;
     if a != p.1 {
       badF += 1;
     }
     let b = g.nextGauss();
-    let q = random::nextGauss(gx);
+    let q = random.nextGauss(gx);
     gx = q.0;
     if b != q.1 {
       badG += 1;
@@ -72,32 +72,32 @@ fn main() -> i32 {
 
   // save: the snapshot answers the SAME four words the pure path holds
   // after the same draws; restore resumes the exact continuation.
-  let mut r = random::new(12345);
-  let mut x2 = random::xoshiro256new(12345);
+  let mut r = random.new(12345);
+  let mut x2 = random.xoshiro256new(12345);
   let mut j = 0;
   while j < 10 {
     let _ = r.nextInt(0, 100);
-    let p = random::nextIntIn(x2, 0, 100);
+    let p = random.nextIntIn(x2, 0, 100);
     x2 = p.0;
     j += 1;
   }
   let snap = r.save();
   let wordsEqual = snap.s0 == x2.s0 && snap.s1 == x2.s1 && snap.s2 == x2.s2 && snap.s3 == x2.s3;
-  let mut resumed = random::restore(snap);
+  let mut resumed = random.restore(snap);
   let fromObject = resumed.nextInt(-5, 5);
-  let fromPure = random::nextIntIn(x2, -5, 5);
+  let fromPure = random.nextIntIn(x2, -5, 5);
   let replayEqual = fromObject == fromPure.1;
   println("save snapshot words equal ${wordsEqual} restore replay equal ${replayEqual}");
 
   // shuffle through the object: save feeds the free function, restore takes
   // the advanced state back — the permutation and the continuation land
   // exactly where the pure carrier leaves them.
-  let mut rs = random::new(77);
+  let mut rs = random.new(77);
   let xs1: Array[i32] = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8];
   let xs2: Array[i32] = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8];
-  let obj = random::shuffle(rs.save(), xs1);
-  rs = random::restore(obj.state);
-  let pure = random::shuffle(random::xoshiro256new(77), xs2);
+  let obj = random.shuffle(rs.save(), xs1);
+  rs = random.restore(obj.state);
+  let pure = random.shuffle(random.xoshiro256new(77), xs2);
   let mut same = obj.items.len() == pure.items.len();
   let mut t = 0;
   while same && t < obj.items.len() {
@@ -107,7 +107,7 @@ fn main() -> i32 {
     t += 1;
   }
   let objNext = rs.nextInt(0, 1000000);
-  let pureNext = random::nextIntIn(pure.state, 0, 1000000);
+  let pureNext = random.nextIntIn(pure.state, 0, 1000000);
   let nextEqual = objNext == pureNext.1;
   println("shuffle permutation equal ${same} next draw equal ${nextEqual}");
 

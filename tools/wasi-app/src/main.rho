@@ -35,12 +35,12 @@ pub fn checksum(data: Bytes) -> i32 {
 }
 
 // The dependency's helper is reachable from a host only through the root's
-// own exported wrapper — ops::twice itself becomes no wasm export.
+// own exported wrapper — ops.twice itself becomes no wasm export.
 pub fn twice_via_ops(n: i32) -> i32 {
-  ops::twice(n)
+  ops.twice(n)
 }
 
 fn main() -> i32 {
-  println("units ready: ${ops::twice(21)}");
+  println("units ready: ${ops.twice(21)}");
   7
 }

@@ -123,7 +123,7 @@ describe("rho doc: a single file", () => {
       writeFileSync(join(dir, "hexy.rho"), "pub fn encode(b: Bytes) -> string {\n  \"\"\n}\n");
       writeFileSync(
         join(dir, "main.rho"),
-        'import "hexy.rho" as h;\nfn main() -> i32 {\n  h::encode(Bytes.new()).len()\n}\n',
+        'import "hexy.rho" as h;\nfn main() -> i32 {\n  h.encode(Bytes.new()).len()\n}\n',
       );
       const run = rho("doc", join(dir, "hexy.rho"));
       assert.equal(run.status, 0, run.stderr);

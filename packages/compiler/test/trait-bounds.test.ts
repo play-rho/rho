@@ -159,14 +159,14 @@ describe("trait bounds: static dispatch on generic functions", () => {
       }
       fn total[T: Shape](t: Tree[T]) -> i32 {
         match t {
-          Tree::Leaf(x) => { return x.area(); }
-          Tree::Fork(a, b) => { return total(a) + total(b); }
+          Tree.Leaf(x) => { return x.area(); }
+          Tree.Fork(a, b) => { return total(a) + total(b); }
         }
       }
       fn main() -> i32 {
-        let t: Tree[Circle] = Tree::Fork(
-          Tree::Leaf(Circle { r: 1 }),
-          Tree::Fork(Tree::Leaf(Circle { r: 2 }), Tree::Leaf(Circle { r: 3 })),
+        let t: Tree[Circle] = Tree.Fork(
+          Tree.Leaf(Circle { r: 1 }),
+          Tree.Fork(Tree.Leaf(Circle { r: 2 }), Tree.Leaf(Circle { r: 3 })),
         );
         return total(t);
       }
@@ -186,11 +186,11 @@ describe("trait bounds: static dispatch on generic functions", () => {
       }
       fn total[T: Shape](t: Tree[T]) -> i32 {
         match t {
-          Tree::Leaf(x) => { return x.area(); }
-          Tree::Fork(a, x) => { return total(a) + x.area(); }
+          Tree.Leaf(x) => { return x.area(); }
+          Tree.Fork(a, x) => { return total(a) + x.area(); }
         }
       }
-      fn main() -> i32 { return total(Tree::Fork(Tree::Leaf(Circle { r: 1 }), 7)); }
+      fn main() -> i32 { return total(Tree.Fork(Tree.Leaf(Circle { r: 1 }), 7)); }
       struct Circle { r: i32 }
       impl Shape for Circle { fn area(self) -> i32 { return self.r; } }
       `,

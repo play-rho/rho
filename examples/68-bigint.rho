@@ -13,10 +13,10 @@ import "std/bigint";
 // accumulator crosses 2^63 between 20! and 21! — precisely where an i64
 // loop would silently wrap and this one keeps counting.
 fn factorial(n: i32) -> Array[i64] {
-  let mut acc = bigint::fromI64(1);
+  let mut acc = bigint.fromI64(1);
   let mut k = 2;
   while k <= n {
-    acc = acc.mul(bigint::fromI64(k as i64));
+    acc = acc.mul(bigint.fromI64(k as i64));
     k += 1;
   }
   acc
@@ -36,7 +36,7 @@ fn main() -> i32 {
   // Magnitudes cannot go negative, so subtraction CLAMPS at zero: 2^100
   // minus the far bigger 34! is the zero magnitude, and zero is the
   // empty array — this value's 5 limbs stand against zero's 0.
-  let below = bigint::sub(bigint::pow2(100), f34);
+  let below = bigint.sub(bigint.pow2(100), f34);
   println("2^100 - 34! clamps to ${below.toDecimalString()}");
   println("34! is ${f34.len()} limbs of 30 bits");
 
@@ -44,17 +44,17 @@ fn main() -> i32 {
   // and the three-way -1/0/1 is what ordering code composes. 34!
   // (about 2.95e38) stands above 2^100 (about 1.27e30), so main
   // returns 1 — the whole reason a program reaches for this unit.
-  let verdict = bigint::compare(f34, bigint::pow2(100));
+  let verdict = bigint.compare(f34, bigint.pow2(100));
 
   // Decimal text is the exchange format: ASCII digits only, leading
   // zeros fine ("0067" is 67), and any other character — sign, space,
   // separator — rejects with None instead of parsing garbage.
-  let good = bigint::fromDecimalString("0067");
+  let good = bigint.fromDecimalString("0067");
   let mut sixtySeven = "";
   if let Some(v) = good {
     sixtySeven = v.toDecimalString();
   }
-  let rejected = match bigint::fromDecimalString("6-7") {
+  let rejected = match bigint.fromDecimalString("6-7") {
     None => true,
     Some(_) => false,
   };

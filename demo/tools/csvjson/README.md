@@ -56,7 +56,7 @@ $ echo $?
   empty final field; empty input parses to `{"header":[],"rows":[]}`.
   Trailing blank lines are dropped by the shared reader (they carry no
   data the format distinguishes from end of input — see
-  `srcin::readAllLines` in `demo/tools/shared/srcin.rho`).
+  `srcin.readAllLines` in `demo/tools/shared/srcin.rho`).
 - **BOM.** A UTF-8 BOM at the very start is an encoding mark and is
   skipped. Over `readLine` the mark arrives as the one scalar U+FEFF
   (the runtime's UTF-8 decoder decodes it whole — the compiler's old
@@ -64,7 +64,7 @@ $ echo $?
   fixed, and the repro in `tools/csvjson.test.mjs` now runs and pins
   the clean parse), so the parser skips the mark in the forms the
   pipeline can produce. The BOM bytes count toward line 1's columns.
-- **Errors never trap.** `csv::parse` returns a message plus the 1-based
+- **Errors never trap.** `csv.parse` returns a message plus the 1-based
   line and byte column of the offending byte (of the opening quote,
   for a field that never closed); `main` turns it into stderr text and
   exit status 1.
@@ -98,9 +98,9 @@ $ echo $?
   quadratic. The parse instead produces a *plan*: the byte ranges of
   every field, with quoted fields stored as segments plus
   literal-quote markers so `""` unescapes without materializing
-  anything. Printing is `csv::writeJson` — the std writer walks the
+  anything. Printing is `csv.writeJson` — the std writer walks the
   plan over the byte image — and the root renders the writer's `Bytes`
-  with `string::from_bytes`, so the escape law is the serializer's and
+  with `string.from_bytes`, so the escape law is the serializer's and
   the cost stays linear on multi-megabyte inputs on both passes.
 - **Two phases: parse, then print.** The plan is built fully before
   the first output byte, which is what buys the "complete document or

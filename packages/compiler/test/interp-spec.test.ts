@@ -218,11 +218,11 @@ describe("interpolation format specs: what is not a spec", () => {
     await pin("a:b:c", "a:b:c");
   });
 
-  it("keeps a :: path call inside an interpolation", () => {
-    // The spec scan must not take the first colon of `a::b` for a spec; the
+  it("keeps a qualified path call inside an interpolation", () => {
+    // The spec scan must not take the first colon of `a.b` for a spec; the
     // single-file pipeline cannot resolve a path, so this pins the syntax:
     // no E0100 from the body, the name is left to the checker.
-    const parsed = parse('fn main() -> i32 { let s = "${a::b(1)}"; return 0; }');
+    const parsed = parse('fn main() -> i32 { let s = "${a.b(1)}"; return 0; }');
     const syntax = parsed.diagnostics.filter((d) => d.code === "E0100");
     assert.deepEqual(syntax, []);
   });

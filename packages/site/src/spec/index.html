@@ -1133,7 +1133,7 @@ fn main() -> i32 {
                 <li>
                   Variant arms are counted conservatively per top-level variant — nested literals
                   and ranges only partially cover a variant, so after
-                  <code>Node::Pair(Some(a), Some(b))</code> a plain <code>Node::Pair(_, _)</code>
+                  <code>Node.Pair(Some(a), Some(b))</code> a plain <code>Node.Pair(_, _)</code>
                   (or a catch-all) is still required.
                 </li>
                 <li>
@@ -1187,10 +1187,10 @@ fn main() -> i32 {
             </li>
             <li>
               Variants are functions: a single-payload enum variant spelled where the fn type
-              <code>(P) -&gt; Enum</code> is expected IS the constructor — <code>E2::A</code>
-              fills a <code>(i32) -&gt; E2</code> parameter exactly as <code>E2::A(v)</code> would
+              <code>(P) -&gt; Enum</code> is expected IS the constructor — <code>E2.A</code>
+              fills a <code>(i32) -&gt; E2</code> parameter exactly as <code>E2.A(v)</code> would
               build the value, compiling to the same zero-capture closure shape a bare fn name
-              produces (<code>Result::Err</code> included, under an expectation that pins the type
+              produces (<code>Result.Err</code> included, under an expectation that pins the type
               arguments). Zero-payload variants keep their ordinary value spelling; a
               multi-payload variant in value position refuses with the pointed
               call-it-like-a-function diagnostic.
@@ -1245,16 +1245,16 @@ fn main() -> i32 {
             </li>
             <li>
               Type arguments are inferred — from call arguments or annotations — and may be
-              pinned explicitly at a call site: a named callee (<code>f</code>, <code>mod::f</code>, an
+              pinned explicitly at a call site: a named callee (<code>f</code>, <code>mod.f</code>, an
               enum's variant constructor, or the builtin constructor sugar) may carry a
               <code>[T, U]</code> list before the call's <code>(</code> — <code>id[i32](5)</code>,
-              <code>deque::new[i32](0)</code>, <code>Map.new[string, i32]()</code>,
-              <code>Result::Err[i32, string](e)</code>, <code>Tree::Leaf[i32]()</code>. The list maps
+              <code>deque.new[i32](0)</code>, <code>Map.new[string, i32]()</code>,
+              <code>Result.Err[i32, string](e)</code>, <code>Tree.Leaf[i32]()</code>. The list maps
               positionally onto the callee's type parameters and may be a prefix of them: every
               written argument is fixed, the tail keeps inferring from the call arguments, and the
               caller's expectation still never binds anything. This unlocks zero-sample
               constructors — <code>fn new[T]() -&gt; Deque[T]</code> needs the list to say
-              <code>T</code> (<code>deque::new[i32]()</code>, <code>Map.new[K, V]()</code>). A list
+              <code>T</code> (<code>deque.new[i32]()</code>, <code>Map.new[K, V]()</code>). A list
               that does not spell types (or is not followed by <code>(</code>) stays an index/slice
               postfix; the checker refuses the list on every callee it cannot mean (E0220: a
               non-generic function, an overload set, a method, a concrete enum's variant, a plain
@@ -1496,8 +1496,8 @@ fn main() -> i32 {
               <code>unit</code> and <code>V128</code>, plus every type carrying
               <code>Show</code> — in the string. Braces inside the body are depth-counted, so
               block, <code>if</code>, <code>match</code> and struct-literal bodies interpolate
-              whole (<code>${ {5} }</code>, <code>${ P { x: 9 }.x }</code>); a <code>::</code>
-              path (<code>${hex::digitVal(10)}</code>) and a struct literal's field colons never
+              whole (<code>${ {5} }</code>, <code>${ P { x: 9 }.x }</code>); a qualified path
+              path (<code>${hex.digitVal(10)}</code>) and a struct literal's field colons never
               read as a format spec.
             </li>
             <li>
@@ -1515,7 +1515,7 @@ fn main() -> i32 {
           <div class="table-scroll">
             <table class="spec-table">
               <thead>
-                <tr><th scope="col">Spec</th><th scope="col">Applies to</th><th scope="col">Meaning (std/fmt::Spec's law)</th></tr>
+                <tr><th scope="col">Spec</th><th scope="col">Applies to</th><th scope="col">Meaning (std/fmt.Spec's law)</th></tr>
               </thead>
               <tbody>
                 <tr>
@@ -1569,7 +1569,7 @@ fn main() -> i32 {
             silently clamped or narrowed: the spec text is known verbatim at compile time, so a
             knob that would pad a megabyte or quietly lose its digits is a spec that does not
             say what it spells, and interpolation itself stays infallible at runtime. The float
-            path is std/fmt::fixed's twin including the snap: a negative whose magnitude rounds
+            path is std/fmt.fixed's twin including the snap: a negative whose magnitude rounds
             to zero prints without the minus (<code>-0.001:.2</code> is <code>0.00</code>), and
             <code>+</code> then puts one back (<code>+0.00</code>). A spec cannot print a value
             whose type has neither a builtin form nor a <code>Show</code> impl — the checker
@@ -1745,15 +1745,15 @@ fn main() -> i32 {
           <p>The law:</p>
           <ul class="spec-list">
             <li>
-              Every imported item is used <strong>qualified</strong>: <code>vector::Item</code> for
-              types, enums, traits and structs, <code>vector::fn_name(...)</code> for functions,
-              <code>vector::Color::Red</code> for enum variants. Inside its own file an item keeps
+              Every imported item is used <strong>qualified</strong>: <code>vector.Item</code> for
+              types, enums, traits and structs, <code>vector.fn_name(...)</code> for functions,
+              <code>vector.Color.Red</code> for enum variants. Inside its own file an item keeps
               its plain name; two files can both define <code>helper</code> without colliding.
             </li>
             <li>
               <strong>Nothing is re-exported</strong>, not transitively: if
               <code>vector.rho</code> imports <code>math.rho</code>, the root does not get
-              <code>math::</code>. Each file imports what it uses, and a qualified reference to a
+              <code>math.</code>. Each file imports what it uses, and a qualified reference to a
               module the file does not import is a diagnostic.
             </li>
             <li>
@@ -1827,7 +1827,7 @@ geom = "vendor/geom"</code></pre>
             </li>
             <li>
               Module names stay file stems in the <strong>one project-wide namespace</strong>, so a
-              dependency's <code>vec.rho</code> is reached as <code>vec::</code> everywhere — and
+              dependency's <code>vec.rho</code> is reached as <code>vec.</code> everywhere — and
               two dependencies cannot both ship a <code>vec.rho</code>.
             </li>
             <li>
@@ -2140,7 +2140,7 @@ fn main() -&gt; i32 {
           </p>
           <ul class="spec-list">
             <li>
-              Codes are grouped by phase into blocks: <code>E0001</code>–<code>E0009</code> lexing,
+              Codes are grouped by phase into blocks: <code>E0001</code>–<code>E0010</code> lexing,
               <code>E0100</code> parsing, <code>E02xx</code> type checking and the project driver,
               <code>E0900</code> emission, <code>W02xx</code> checker warnings.
             </li>
@@ -2232,6 +2232,12 @@ fn main() -&gt; i32 {
                   <td>a character that starts no token</td>
                 </tr>
                 <tr>
+                  <th scope="row"><code>E0010</code></th>
+                  <td>lexer</td>
+                  <td>path separators</td>
+                  <td>a double-colon path separator spelled in source — <code>.</code> is the one separator, and the pointed error names the dot fix</td>
+                </tr>
+                <tr>
                   <th scope="row"><code>E0100</code></th>
                   <td>parser</td>
                   <td>syntax</td>
@@ -2295,7 +2301,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0209</code></th>
                   <td>type checker</td>
                   <td>modules &amp; paths</td>
-                  <td>checker-level module rules: unsupported imports, malformed <code>A::B::C</code> paths</td>
+                  <td>checker-level module rules: unsupported imports, malformed <code>A.B.C</code> paths</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0210</code></th>
@@ -2359,7 +2365,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0220</code></th>
                   <td>type checker</td>
                   <td>explicit type arguments</td>
-                  <td>a call site's explicit type-argument list (<code>f[T](x)</code>, <code>mod::f[T](x)</code>, <code>Map.new[K, V]()</code>, <code>Result::Err[T, E](e)</code>) misfits its callee: the list is longer than the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling)</td>
+                  <td>a call site's explicit type-argument list (<code>f[T](x)</code>, <code>mod.f[T](x)</code>, <code>Map.new[K, V]()</code>, <code>Result.Err[T, E](e)</code>) misfits its callee: the list is longer than the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling)</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>
@@ -2414,6 +2420,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>struct reference cycles</td>
                   <td>the struct field-type graph has a strongly connected component of size &gt; 1 whose every edge is a strong field — instances linked through mutual strong fields can form a cycle reference counting cannot free; the diagnostic names the back edge to make <code>Weak[B]</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0208</code></th>
+                  <td>project driver</td>
+                  <td>module shadowing</td>
+                  <td>a local binding named like an imported module — the fixed resolution order answers the binding first, so the file's later <code>mod.</code> chains read the binding; the diagnostic names the import-alias fix</td>
                 </tr>
               </tbody>
             </table>
@@ -2613,7 +2625,7 @@ fn main() -&gt; i32 {
                 <tr><td><code>fd_write</code></td><td>a reachable function prints (<code>print</code>/<code>println</code>/<code>eprint</code>/<code>eprintln</code>) — program or library alike</td></tr>
                 <tr><td><code>fd_read</code></td><td>a reachable function reads (<code>readLine()</code>)</td></tr>
                 <tr><td><code>rho.oom</code></td><td><strong>only</strong> built <code>oom = "hook"</code> with allocation reachable — a non-standard, opt-in import</td></tr>
-                <tr><td><code>rho_clock.*</code></td><td><strong>only</strong> a reachable clock extern — std/clock's pair (<code>monotonicMs</code>/<code>wallEpochMs</code>, spelled <code>clock::</code>-qualified when declared in an imported unit); hosts provide the pair or refuse the module naming it</td></tr>
+                <tr><td><code>rho_clock.*</code></td><td><strong>only</strong> a reachable clock extern — std/clock's pair (<code>monotonicMs</code>/<code>wallEpochMs</code>, spelled <code>clock.</code>-qualified when declared in an imported unit); hosts provide the pair or refuse the module naming it</td></tr>
                 <tr><td><code>(module, field)</code> per reachable <code>extern</code></td><td>the source declared <code>extern "env" fn ...;</code> <strong>and</strong> a call reaches it — a dead extern contributes nothing; never WASI</td></tr>
               </tbody>
             </table>
@@ -2631,7 +2643,7 @@ fn main() -&gt; i32 {
             throw — and because it is not a WASI call, a hook-built module runs only in-process:
             <code>rho run --wasmtime</code> refuses it before any engine is spawned, and plain
             <code>wasmtime run</code> cannot load it (its loader reports
-            <code>unknown import: rho::oom has not been defined</code>, pinned in the probe). A
+            <code>unknown import: rho.oom has not been defined</code>, pinned in the probe). A
             default-built module imports nothing in the <code>rho</code> namespace, so no host
             ever needs a <code>rho</code> import object unless it asked for the hook.
           </p>

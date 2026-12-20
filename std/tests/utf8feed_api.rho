@@ -12,9 +12,9 @@
 import "../text.rho";
 
 // The outcome of one push: "OK cp,cp" (completed code points in order) or
-// "ERR tag@pos" (an errored push carries no code points - the Result::Err
+// "ERR tag@pos" (an errored push carries no code points - the Result.Err
 // law).
-fn showFed(f: text::Utf8Fed) -> string {
+fn showFed(f: text.Utf8Fed) -> string {
   let mut out = "";
   let mut i = 0;
   while i < f.cps.len() {
@@ -25,11 +25,11 @@ fn showFed(f: text::Utf8Fed) -> string {
     i += 1;
   }
   match f.err {
-    Option::Some(e) => {
+    Option.Some(e) => {
       let o = "ERR ${e.msg}@${e.pos}";
       o
     },
-    Option::None => {
+    Option.None => {
       let o = "OK ${out}";
       o
     },
@@ -42,13 +42,13 @@ fn showFed(f: text::Utf8Fed) -> string {
 // pushes, `fin` the end-of-stream outcome (OK on a clean stop, the
 // "truncated sequence" position when bytes were pending).
 fn decodeChunks(chunks: Array[Bytes]) -> string {
-  let mut f = text::utf8FeedNew();
+  let mut f = text.utf8FeedNew();
   let mut acc: Array[i32] = Array.new();
   let mut out = "";
   let mut err = "";
   let mut c = 0;
   while c < chunks.len() {
-    let fed = text::utf8FeedPush(f, chunks[c]);
+    let fed = text.utf8FeedPush(f, chunks[c]);
     f = fed.feed;
     let mut i = 0;
     while i < fed.cps.len() {
@@ -56,11 +56,11 @@ fn decodeChunks(chunks: Array[Bytes]) -> string {
       i += 1;
     }
     match fed.err {
-      Option::Some(e) => {
+      Option.Some(e) => {
         err = "ERR ${e.msg}@${e.pos}";
         c = chunks.len();
       },
-      Option::None => {},
+      Option.None => {},
     }
     c += 1;
   }
@@ -75,13 +75,13 @@ fn decodeChunks(chunks: Array[Bytes]) -> string {
   if err != "" {
     return "acc=[${out}] push=${err}";
   }
-  let done = text::utf8FeedFinish(f);
+  let done = text.utf8FeedFinish(f);
   match done.err {
-    Option::Some(e) => {
+    Option.Some(e) => {
       let o = "acc=[${out}] fin=ERR ${e.msg}@${e.pos}";
       o
     },
-    Option::None => {
+    Option.None => {
       let o = "acc=[${out}] fin=OK pos=${done.feed.pos}";
       o
     },
@@ -195,11 +195,11 @@ fn main() -> i32 {
   // Finish laws: a fresh feed finishes clean; a feed that never got a push
   // finishes clean; pending bytes at end of stream are the one finish
   // error, positioned at the pending sequence's first byte.
-  match text::utf8FeedFinish(text::utf8FeedNew()).err {
-    Option::Some(e) => {
+  match text.utf8FeedFinish(text.utf8FeedNew()).err {
+    Option.Some(e) => {
       println("fresh=ERR ${e.msg}@${e.pos}");
     },
-    Option::None => {
+    Option.None => {
       println("fresh=OK");
     },
   }
@@ -230,15 +230,15 @@ fn main() -> i32 {
   // push) and the bytes after it, AF 41, are NOT fed. Continuing on the
   // SAME feed value with 41 therefore decodes 'A' (65) and lands the
   // offset at 3, finishing clean.
-  let f0 = text::utf8FeedNew();
-  let p1 = text::utf8FeedPush(f0, of(mkStop()));
-  let p2 = text::utf8FeedPush(p1.feed, of(mkA()));
-  let finStop = text::utf8FeedFinish(p2.feed);
+  let f0 = text.utf8FeedNew();
+  let p1 = text.utf8FeedPush(f0, of(mkStop()));
+  let p2 = text.utf8FeedPush(p1.feed, of(mkA()));
+  let finStop = text.utf8FeedFinish(p2.feed);
   match finStop.err {
-    Option::Some(e) => {
+    Option.Some(e) => {
       println("stop=${showFed(p1)} then=${showFed(p2)} fin=ERR ${e.msg}@${e.pos}");
     },
-    Option::None => {
+    Option.None => {
       println("stop=${showFed(p1)} then=${showFed(p2)} fin=OK pos=${finStop.feed.pos}");
     },
   }
@@ -339,7 +339,7 @@ fn mkA() -> Array[i32] {
 // rebuild the string from the code points with the byte-to-char cast (the
 // only char construction rho 0.1 offers), and compare against the literal.
 fn mkLatin() -> string {
-  let f = text::utf8FeedNew();
+  let f = text.utf8FeedNew();
   let mut b = Bytes.new();
   b.push(0x68);
   b.push(0xC3);
@@ -347,7 +347,7 @@ fn mkLatin() -> string {
   b.push(0x6C);
   b.push(0x6C);
   b.push(0x6F);
-  let fed = text::utf8FeedPush(f, b);
+  let fed = text.utf8FeedPush(f, b);
   let mut out = "";
   let mut i = 0;
   while i < fed.cps.len() {

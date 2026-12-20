@@ -263,7 +263,7 @@ describe("showcased example projects (examples/projects/*/rho.toml)", () => {
     // The project's in-code test suites (its own `src/*.test.rho`), built
     // with the project's manifest exactly the way `rho test` inside the
     // project directory builds them. A suite's `main` answers
-    // `test::exitCode`: 0 when every check passed — the only green this
+    // `test.exitCode`: 0 when every check passed — the only green this
     // harness accepts.
     for (const testFile of projectTestFiles(project.dir)) {
       const label = `${project.name} ${relative(project.dir, testFile).split(sep).join("/")}`;
@@ -282,7 +282,7 @@ describe("showcased example projects (examples/projects/*/rho.toml)", () => {
             .join("\n")}`,
         );
         const { result, live } = await instantiate(compiled.result.wasm);
-        assert.equal(result, 0, `${label}: test::exitCode must be 0 — a check failed`);
+        assert.equal(result, 0, `${label}: test.exitCode must be 0 — a check failed`);
         assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
       });
     }

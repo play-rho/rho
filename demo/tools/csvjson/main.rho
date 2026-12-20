@@ -13,21 +13,21 @@ import "../../../std/csv.rho";
 import "../shared/srcin.rho";
 
 fn main() -> i32 {
-  let lines = srcin::readAllLines();
-  let t = srcin::buildSrc(lines);
-  let r = csv::parse(t.src);
+  let lines = srcin.readAllLines();
+  let t = srcin.buildSrc(lines);
+  let r = csv.parse(t.src);
   let mut exit = 0;
   match r {
-    Result::Ok(plan) => {
+    Result.Ok(plan) => {
       // The std writer emits the same bytes the cursor printer used to;
       // the fixtures pin them. from_bytes cannot fail on the writer's
       // own output (valid UTF-8 by construction), so the unwrap is
       // `if let`: no empty `None` arm.
-      if let Option::Some(doc) = string::from_bytes(csv::writeJson(t.src, plan)) {
+      if let Option.Some(doc) = string.from_bytes(csv.writeJson(t.src, plan)) {
         print(doc);
       }
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       eprintln("csvjson: ${e.line}:${e.col}: ${e.msg}");
       exit = 1;
     },

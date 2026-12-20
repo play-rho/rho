@@ -54,7 +54,7 @@ describe("cm completion mapping", () => {
     assert.equal(typeof push.apply, "function");
     const autoImport = toCmCompletion({
       label: "make",
-      apply: "vec::make",
+      apply: "vec.make",
       additionalEdits: [{ start: 0, end: 0, text: 'import "vec.rho";\n' }],
     });
     assert.equal(typeof autoImport.apply, "function");

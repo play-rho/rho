@@ -10,7 +10,7 @@ and the composite value-mapping cells (`scale` takes and returns a `Vec2`
 struct, `hueCode` an enum, `ratio` an `Option[i32]`, `safeHalf` a
 `Result[f64, string]`) — and its `main` runs the report a `rho run` shows.
 `src/geom.rho` and `src/format.rho` are the units it imports by relative path
-(`geom::hypot`, `format::fixed`) — and the formatting rules come from the
+(`geom.hypot`, `format.fixed`) — and the formatting rules come from the
 toolchain's std: the entry imports `"std/fmt"`, the units import `"std/fmt"`
 and `"std/math"`, the same first-class std imports every host registers.
 

@@ -3,26 +3,26 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqI32(s, "_ separators group digits", 1_000_000, 1_000_000);
-  let s = test::eqI64(s, "a suffix pins the literal's type", 42, 42i64);
-  let s = test::eqI32(s, "a byte suffix pins an 8-bit literal", 200, 200byte as i32);
+  let s = test.eqI32(s, "_ separators group digits", 1_000_000, 1_000_000);
+  let s = test.eqI64(s, "a suffix pins the literal's type", 42, 42i64);
+  let s = test.eqI32(s, "a byte suffix pins an 8-bit literal", 200, 200byte as i32);
 
-  let s = test::eqI32(s, "a hex literal is an integer literal", 255, 0xFF);
-  let s = test::eqI32(s, "a whole-word suffix ends a hex digit run", 255, 0xFFbyte as i32);
-  let s = test::eqF64(s, "a float suffix on hex ends the run the same way", 255.0, 0xFFf64);
-  let s = test::eqI32(s, "a run that merely begins like a suffix stays hex", 0xFFBEFF, 0xFFBEFF);
+  let s = test.eqI32(s, "a hex literal is an integer literal", 255, 0xFF);
+  let s = test.eqI32(s, "a whole-word suffix ends a hex digit run", 255, 0xFFbyte as i32);
+  let s = test.eqF64(s, "a float suffix on hex ends the run the same way", 255.0, 0xFFf64);
+  let s = test.eqI32(s, "a run that merely begins like a suffix stays hex", 0xFFBEFF, 0xFFBEFF);
 
-  let s = test::eqI32(s, "the i32 wrap window wraps the top half", -2147483648, 2147483648);
-  let s = test::eqI32(s, "the window's top edge wraps to -1", -1, 4294967295);
-  let s = test::eqI64(
+  let s = test.eqI32(s, "the i32 wrap window wraps the top half", -2147483648, 2147483648);
+  let s = test.eqI32(s, "the window's top edge wraps to -1", -1, 4294967295);
+  let s = test.eqI64(
     s,
     "i64 has no window; its minimum is written by subtraction",
     -9223372036854775807i64 - 1,
     -9223372036854775807i64 - 1,
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

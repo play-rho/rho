@@ -19,7 +19,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.vars.title": "Variables and types",
       "guide.vars.body":
-      "<code>let</code> binds a name once; <code>let mut</code> allows assignment, compound forms included. A type is spelled, inferred, or written on the collection: <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own — <code>as</code> is the only door between numeric kinds, and two types that do not match are a compile error, not a surprise at run time. A top-level <code>const</code> names one compile-time value: the annotation is part of the grammar — no inference — and the initializer must be a scalar literal, so anything computed is refused; every use site inlines the literal it names, and another file reads it qualified (<code>lib::SCALE</code>) — <code>pub</code> on a constant is inert notation.",
+      "<code>let</code> binds a name once; <code>let mut</code> allows assignment, compound forms included. A type is spelled, inferred, or written on the collection: <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own — <code>as</code> is the only door between numeric kinds, and two types that do not match are a compile error, not a surprise at run time. A top-level <code>const</code> names one compile-time value: the annotation is part of the grammar — no inference — and the initializer must be a scalar literal, so anything computed is refused; every use site inlines the literal it names, and another file reads it qualified (<code>lib.SCALE</code>) — <code>pub</code> on a constant is inert notation.",
     "guide.vars.body2":
       "The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>, <code>byte</code> (masked to 8 bits), <code>bool</code>, <code>char</code> (a Unicode scalar value) and <code>string</code> — with <code>unit</code> and the SIMD <code>V128</code> completing the set. Literals may carry digit separators (<code>8_000_000_000</code>) and are range-checked against their type.",
 
@@ -39,7 +39,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.enums.title": "Enums",
     "guide.enums.body":
-      "An <code>enum</code> is a sum of variants, and a variant carries zero, one or several payloads — <code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>. Constructors are spelled through the enum's name (<code>Shape::Circle(2)</code>), enums can be generic (<code>enum Tree[T]</code>) and recursive, and <code>match</code> must cover every variant — a missing case is a compile error.",
+      "An <code>enum</code> is a sum of variants, and a variant carries zero, one or several payloads — <code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>. Constructors are spelled through the enum's name (<code>Shape.Circle(2)</code>), enums can be generic (<code>enum Tree[T]</code>) and recursive, and <code>match</code> must cover every variant — a missing case is a compile error.",
     "guide.enums.body2":
       "Two enums come predefined: <code>Option[T]</code> (<code>Some</code>/<code>None</code>) and <code>Result[T, E]</code> (<code>Ok</code>/<code>Err</code>) — and <code>?</code> hands the failure straight back to the caller: on a <code>Result</code> the error returns early (converted through a <code>From[E] for F</code> impl when the two error types differ), and on an <code>Option</code> in an <code>Option</code>-returning function <code>Some(v)</code> unwraps to <code>v</code> while <code>None</code> returns <code>None</code>.",
 
@@ -75,7 +75,7 @@ export const GUIDE_COPY: Copy = {
     "guide.collections.body2":
       "Arrays and Bytes index: <code>a[i]</code> reads, <code>a[i] = v</code> writes — the same bounds check <code>.get(i) / .set(i, v)</code> carry, the same trap record. A Bytes write stores the value's low 8 bits, so compound forms wrap at the byte edge. No <code>mut</code> needed.",
     "guide.collections.body3":
-      "Questions over a collection need not materialize intermediate arrays: <code>std/iter</code>'s <code>lazy</code> opens a view over an array, <code>.filter</code>, <code>.map</code> (and <code>iter::lazyMap</code>, the stage that changes the element type) are wraps, not loops, and every terminal — <code>.count()</code>, <code>.sum()</code>, <code>.first()</code>, <code>.take(n)</code>, <code>.join(sep)</code> — runs ONE fused loop over the whole chain: the filter drops what it drops and never builds what it drops. <code>take</code> bounds the first n survivors, not the first n slots, <code>first()</code> short-circuits at the hit, and a view is consumed once — each question builds its own chain.",
+      "Questions over a collection need not materialize intermediate arrays: <code>std/iter</code>'s <code>lazy</code> opens a view over an array, <code>.filter</code>, <code>.map</code> (and <code>iter.lazyMap</code>, the stage that changes the element type) are wraps, not loops, and every terminal — <code>.count()</code>, <code>.sum()</code>, <code>.first()</code>, <code>.take(n)</code>, <code>.join(sep)</code> — runs ONE fused loop over the whole chain: the filter drops what it drops and never builds what it drops. <code>take</code> bounds the first n survivors, not the first n slots, <code>first()</code> short-circuits at the hit, and a view is consumed once — each question builds its own chain.",
 
     "guide.slices.title": "Slices",
     "guide.slices.body":
@@ -89,7 +89,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.strings.title": "Strings and printing",
     "guide.strings.body":
-      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. A char appends to a string directly (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the same UTF-8 the interpolation spells. Search lives in <code>std/text</code> and answers to a dot: with <code>import \"std/text\";</code> in scope, <code>s.contains(needle)</code> calls <code>text::contains(s, needle)</code> — a dot-call the receiver's own surface cannot answer resolves over the imported units, whose functions take the receiver as their first parameter — and the qualified spelling stays the disambiguator when two units would both fit. The receiver itself may be another call's result: with <code>std/iter</code> in scope, <code>iter::map(parts, f).sum()</code> resolves <code>.sum</code> onto the mapped array — no temporary named.",
+      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. A char appends to a string directly (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the same UTF-8 the interpolation spells. Search lives in <code>std/text</code> and answers to a dot: with <code>import \"std/text\";</code> in scope, <code>s.contains(needle)</code> calls <code>text.contains(s, needle)</code> — a dot-call the receiver's own surface cannot answer resolves over the imported units, whose functions take the receiver as their first parameter — and the qualified spelling stays the disambiguator when two units would both fit. The receiver itself may be another call's result: with <code>std/iter</code> in scope, <code>iter.map(parts, f).sum()</code> resolves <code>.sum</code> onto the mapped array — no temporary named.",
     "guide.strings.body2":
       "Printing goes through <code>Show</code>, the language's one printing contract: <code>println</code> and the other print builtins — and <code>${...}</code> interpolation — render any value carrying <code>Show</code>, through a user <code>impl Show for T</code> when the program writes one, otherwise the compiler-provided default printer (a struct as <code>P { x: 1 }</code>, an enum variant as <code>Fork(a, b)</code>, arrays as <code>[1, 2, 3]</code>). A string printed directly stays raw; nested inside a composite it prints quoted.",
     "guide.strings.body3":
@@ -111,7 +111,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.modules.title": "Several files, one program",
     "guide.modules.body":
-      "<code>import \"geometry.rho\";</code> pulls in another file; the path resolves relative to the importing file, and the file's stem becomes the module's name. Every imported item is used qualified — <code>geometry::triangle(6, 4)</code>, <code>geometry::Point</code> — and nothing is re-exported: each file imports exactly what it uses. A dot-call the receiver's own surface cannot answer resolves over the imported units too — <code>area.scaled(3)</code> calls <code>geometry::scaled(area, 3)</code> — with the receiver's own methods always winning and the qualified spelling the disambiguator when two units would both fit. Cycles are compile errors naming the chain. Only the root file owns <code>main</code>; a library module without one stays valid. <code>rho run</code> and <code>rho build</code> resolve imports from disk, and the playground edits a program across several tabs.",
+      "<code>import \"geometry.rho\";</code> pulls in another file; the path resolves relative to the importing file, and the file's stem becomes the module's name. Every imported item is used qualified — <code>geometry.triangle(6, 4)</code>, <code>geometry.Point</code> — and nothing is re-exported: each file imports exactly what it uses. A dot-call the receiver's own surface cannot answer resolves over the imported units too — <code>area.scaled(3)</code> calls <code>geometry.scaled(area, 3)</code> — with the receiver's own methods always winning and the qualified spelling the disambiguator when two units would both fit. Cycles are compile errors naming the chain. Only the root file owns <code>main</code>; a library module without one stays valid. <code>rho run</code> and <code>rho build</code> resolve imports from disk, and the playground edits a program across several tabs.",
     "guide.modules.body2":
       "The toolchain's std is reached the same way: <code>import \"std/json\";</code> resolves into the std directory the toolchain ships — a builtin dependency every host (CLI, language server, vite build, Node import, esbuild build) registers. The units flatten in at compile time: a program using std still builds to one standard wasm module whose import section names only the WASI calls it needs, and the same bytes run under <code>rho run --wasmtime</code> and a plain <code>wasmtime run</code> — nothing std-specific remains for the engine to provide.",
     "guide.modules.body3":
@@ -129,7 +129,7 @@ export const GUIDE_COPY: Copy = {
     "guide.testing.body":
       "A file named <code>*.test.rho</code> is a test program. <code>rho test</code> discovers those files — under the current directory, or across the project a directory argument names, compiled with that project's <code>[build]</code> options and <code>[dependencies]</code> (a test file named directly stays single-file) — compiles and runs each one, and judges it by its run's exit status: 0 passes, anything nonzero fails, and a compile error or a trap is a failed test rather than a crashed runner; <code>rho test</code>'s own exit status is 0 only when every test passed. A test states its expectations in code, as checks — never in comment headers, which stay prose; the optional <code>// title:</code> comment only names the test, in the results and in <code>--filter</code>. When a test fails, the output it printed — its suite's failure report — is shown under the failing line.",
     "guide.testing.body2":
-      "For suites that must continue past a failure and report every one, <code>std/test.rho</code> threads a recording <code>Suite</code> through its checks: a check never stops the run, the report names every failure, and <code>main</code> returns <code>test::exitCode(s)</code> — 0 when every check passed, 1 otherwise — which is the test's verdict.",
+      "For suites that must continue past a failure and report every one, <code>std/test.rho</code> threads a recording <code>Suite</code> through its checks: a check never stops the run, the report names every failure, and <code>main</code> returns <code>test.exitCode(s)</code> — 0 when every check passed, 1 otherwise — which is the test's verdict.",
 
     "guide.together.title": "Putting it together",
     "guide.together.body":
@@ -199,7 +199,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.vars.title": "变量与类型",
     "guide.vars.body":
-      "<code>let</code> 绑定一个名字就不再变；<code>let mut</code> 才允许赋值，复合赋值也算在内。类型要么写明，要么推断，要么写在集合上：<code>Array[i32]</code>、<code>Map[string, i32]</code>。任何东西都不会自动转换——<code>as</code> 是数值类型之间唯一的门，两个类型对不上就是编译错误，而不是运行时的意外。顶层的 <code>const</code> 给一个编译期值命名：注解是语法的一部分——没有推断——初值必须是标量字面量，任何算出来的都拒绝；每个使用点内联它所指名的字面量，别的文件以限定名就能读到它（<code>lib::SCALE</code>）——常量上的 <code>pub</code> 只是记法，不带任何导出含义。",
+      "<code>let</code> 绑定一个名字就不再变；<code>let mut</code> 才允许赋值，复合赋值也算在内。类型要么写明，要么推断，要么写在集合上：<code>Array[i32]</code>、<code>Map[string, i32]</code>。任何东西都不会自动转换——<code>as</code> 是数值类型之间唯一的门，两个类型对不上就是编译错误，而不是运行时的意外。顶层的 <code>const</code> 给一个编译期值命名：注解是语法的一部分——没有推断——初值必须是标量字面量，任何算出来的都拒绝；每个使用点内联它所指名的字面量，别的文件以限定名就能读到它（<code>lib.SCALE</code>）——常量上的 <code>pub</code> 只是记法，不带任何导出含义。",
     "guide.vars.body2":
       "基本类型有 <code>i32</code>、<code>i64</code>、<code>f32</code>、<code>f64</code>、<code>byte</code>（掩码到 8 位）、<code>bool</code>、<code>char</code>（一个 Unicode 标量值）和 <code>string</code>——<code>unit</code> 与 SIMD 的 <code>V128</code> 补全这张清单。字面量可以带数字分隔符（<code>8_000_000_000</code>），并且会按自身类型做范围检查。",
 
@@ -219,7 +219,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.enums.title": "枚举（enum）",
     "guide.enums.body":
-      "<code>enum</code> 是变体之和，每个变体可以带零个、一个或多个载荷——<code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>。构造子经由 enum 的名字书写（<code>Shape::Circle(2)</code>），enum 可以带类型参数（<code>enum Tree[T]</code>）也可以递归，而 <code>match</code> 必须覆盖每个变体——漏掉一种情况就是编译错误。",
+      "<code>enum</code> 是变体之和，每个变体可以带零个、一个或多个载荷——<code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>。构造子经由 enum 的名字书写（<code>Shape.Circle(2)</code>），enum 可以带类型参数（<code>enum Tree[T]</code>）也可以递归，而 <code>match</code> 必须覆盖每个变体——漏掉一种情况就是编译错误。",
     "guide.enums.body2":
       "语言预定义了两个 enum：<code>Option[T]</code>（<code>Some</code>/<code>None</code>）与 <code>Result[T, E]</code>（<code>Ok</code>/<code>Err</code>）——<code>?</code> 把失败直接交还调用方：在 <code>Result</code> 上错误提前返回（两个错误类型不同时，经作用域里的 <code>From[E] for F</code> impl 转换）；对返回 <code>Option</code> 的函数里的 <code>Option</code> 操作数，同一个运算符按同种搭乘：<code>Some(v)</code> 解包为 <code>v</code>，<code>None</code> 则返回 <code>None</code>。",
 
@@ -255,7 +255,7 @@ export const GUIDE_COPY: Copy = {
     "guide.collections.body2":
       "数组和 Bytes 用下标读写：<code>a[i]</code> 读，<code>a[i] = v</code> 写——与 <code>.get(i) / .set(i, v)</code> 走同一次边界检查，带同一份陷阱记录。Bytes 写入存值的低 8 位，复合写法在字节边缘回绕。无需 <code>mut</code>。",
     "guide.collections.body3":
-      "对集合提问，不必把中间数组物化出来：<code>std/iter</code> 的 <code>lazy</code> 在数组上开出视图，<code>.filter</code>、<code>.map</code>（以及改变元素类型的 <code>iter::lazyMap</code>）都是包一层，而不是循环，每个终端——<code>.count()</code>、<code>.sum()</code>、<code>.first()</code>、<code>.take(n)</code>、<code>.join(sep)</code>——对整条链只跑一趟融合循环：过滤器丢掉的就丢掉了，绝不把它再建出来。<code>take</code> 钉住的是前 n 个幸存者，不是前 n 个槽位；<code>first()</code> 在命中处短路；视图只消费一次——每个问题都自建自己的链。",
+      "对集合提问，不必把中间数组物化出来：<code>std/iter</code> 的 <code>lazy</code> 在数组上开出视图，<code>.filter</code>、<code>.map</code>（以及改变元素类型的 <code>iter.lazyMap</code>）都是包一层，而不是循环，每个终端——<code>.count()</code>、<code>.sum()</code>、<code>.first()</code>、<code>.take(n)</code>、<code>.join(sep)</code>——对整条链只跑一趟融合循环：过滤器丢掉的就丢掉了，绝不把它再建出来。<code>take</code> 钉住的是前 n 个幸存者，不是前 n 个槽位；<code>first()</code> 在命中处短路；视图只消费一次——每个问题都自建自己的链。",
 
     "guide.slices.title": "切片",
     "guide.slices.body":
@@ -269,7 +269,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.strings.title": "字符串与打印",
     "guide.strings.body":
-      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。char 能直接追加到字符串（<code>s += c</code>），也能把自己字符串化（<code>c as string</code>）——与插值拼出的 UTF-8 相同。搜索住在 <code>std/text</code> 里，而且以点号应答：作用域里有 <code>import \"std/text\";</code> 时，<code>s.contains(needle)</code> 调用的是 <code>text::contains(s, needle)</code>——接收者自身表面应答不了的点号调用会跨被导入单元解析，那些函数的首参数接受该接收者——而两个单元都合适时，限定拼法仍是消歧器。接收者本身也可以是另一次调用的结果：作用域里有 <code>std/iter</code> 时，<code>iter::map(parts, f).sum()</code> 把 <code>.sum</code> 解析到映射出的数组上——连临时变量都不必命名。",
+      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。char 能直接追加到字符串（<code>s += c</code>），也能把自己字符串化（<code>c as string</code>）——与插值拼出的 UTF-8 相同。搜索住在 <code>std/text</code> 里，而且以点号应答：作用域里有 <code>import \"std/text\";</code> 时，<code>s.contains(needle)</code> 调用的是 <code>text.contains(s, needle)</code>——接收者自身表面应答不了的点号调用会跨被导入单元解析，那些函数的首参数接受该接收者——而两个单元都合适时，限定拼法仍是消歧器。接收者本身也可以是另一次调用的结果：作用域里有 <code>std/iter</code> 时，<code>iter.map(parts, f).sum()</code> 把 <code>.sum</code> 解析到映射出的数组上——连临时变量都不必命名。",
     "guide.strings.body2":
       "打印经由 <code>Show</code> 走出——这门语言唯一的打印契约：<code>println</code> 与其他打印内建、以及 <code>${...}</code> 插值，都渲染任何携带 <code>Show</code> 的值——程序写了 <code>impl Show for T</code> 就经用户的 impl 渲染，否则经编译器提供的默认打印机（struct 渲染为 <code>P { x: 1 }</code>，enum 变体渲染为 <code>Fork(a, b)</code>，数组渲染为 <code>[1, 2, 3]</code>）。直接打印的字符串保持原样；嵌在复合值里则带引号打印。",
     "guide.strings.body3":
@@ -291,7 +291,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.modules.title": "多个文件，一个程序",
     "guide.modules.body":
-      "<code>import \"geometry.rho\";</code> 把另一个文件拉进来；路径相对引用它的文件解析，文件名的词干就是模块名。所有导入项都经限定名使用——<code>geometry::triangle(6, 4)</code>、<code>geometry::Point</code>——而且什么都不再导出：每个文件只 import 自己用到的东西。接收者自身表面应答不了的点号调用，同样跨被导入单元解析——<code>area.scaled(3)</code> 调用的是 <code>geometry::scaled(area, 3)</code>——接收者自己的方法永远优先，两个单元都合适时由限定拼法消歧。循环导入是编译错误，并指出整条链。只有根文件拥有 <code>main</code>；没有 main 的库模块依然合法。<code>rho run</code> 和 <code>rho build</code> 从磁盘解析导入，playground 则用多个标签页编辑一个程序。",
+      "<code>import \"geometry.rho\";</code> 把另一个文件拉进来；路径相对引用它的文件解析，文件名的词干就是模块名。所有导入项都经限定名使用——<code>geometry.triangle(6, 4)</code>、<code>geometry.Point</code>——而且什么都不再导出：每个文件只 import 自己用到的东西。接收者自身表面应答不了的点号调用，同样跨被导入单元解析——<code>area.scaled(3)</code> 调用的是 <code>geometry.scaled(area, 3)</code>——接收者自己的方法永远优先，两个单元都合适时由限定拼法消歧。循环导入是编译错误，并指出整条链。只有根文件拥有 <code>main</code>；没有 main 的库模块依然合法。<code>rho run</code> 和 <code>rho build</code> 从磁盘解析导入，playground 则用多个标签页编辑一个程序。",
     "guide.modules.body2":
       "工具链的 std 走同一条路：<code>import \"std/json\";</code> 解析到工具链随附的 std 目录——它是每个宿主（CLI、语言服务器、vite 构建、Node 导入、esbuild 构建）都会注册的内建依赖。std 单元在编译期摊平进来：用到 std 的程序照样编出单一的标准 wasm 模块，导入段只登记它需要的 WASI 调用，同一份字节在 <code>rho run --wasmtime</code> 与纯 <code>wasmtime run</code> 下原样运行——引擎无需再提供任何 std 专属的东西。",
     "guide.modules.body3":
@@ -309,7 +309,7 @@ export const GUIDE_COPY: Copy = {
     "guide.testing.body":
       "名为 <code>*.test.rho</code> 的文件是测试程序。<code>rho test</code> 会发现这些文件——当前目录之下，或目录参数点名的整个项目，并用该项目的 <code>[build]</code> 选项与 <code>[dependencies]</code> 编译（直接点名测试文件仍是单文件命令）——逐一编译并运行，以它运行的退出状态作裁决：0 通过，非零即失败，编译错误或陷阱是“测试失败”，而不是测试器崩溃；只有全部通过时 <code>rho test</code> 自己的退出状态才是 0。测试的期望写在代码里，以检查的形式存在——绝不写在注释头里，注释只是注释；可选的 <code>// title:</code> 注释只为测试命名，用在结果行与 <code>--filter</code> 里。测试失败时，它自己打印的输出——套件的失败报告——会显示在失败行之下。",
     "guide.testing.body2":
-      "要让测试套件在失败之后继续跑完并报告每一处，<code>std/test.rho</code> 让一个会记录的 <code>Suite</code> 在检查之间传递：单条检查从不停下运行，报告写明每一处失败，<code>main</code> 返回 <code>test::exitCode(s)</code>——全部通过为 0，否则为 1——这就是测试的裁决。",
+      "要让测试套件在失败之后继续跑完并报告每一处，<code>std/test.rho</code> 让一个会记录的 <code>Suite</code> 在检查之间传递：单条检查从不停下运行，报告写明每一处失败，<code>main</code> 返回 <code>test.exitCode(s)</code>——全部通过为 0，否则为 1——这就是测试的裁决。",
 
     "guide.together.title": "合在一起",
     "guide.together.body":

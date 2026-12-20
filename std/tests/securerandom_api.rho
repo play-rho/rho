@@ -14,19 +14,19 @@ import "../securerandom.rho";
 fn main() -> i32 {
   // The clamp law: no host call for n <= 0 (the JS side counts calls),
   // the empty Bytes both times.
-  let zero = securerandom::secureBytes(0);
-  let neg = securerandom::secureBytes(0 - 7);
+  let zero = securerandom.secureBytes(0);
+  let neg = securerandom.secureBytes(0 - 7);
   println("clamp lens: ${zero.len()} ${neg.len()}");
 
   // The length law: a draw of n answers exactly n bytes.
-  let a = securerandom::secureBytes(1);
-  let b = securerandom::secureBytes(16);
-  let c = securerandom::secureBytes(32);
+  let a = securerandom.secureBytes(1);
+  let b = securerandom.secureBytes(16);
+  let c = securerandom.secureBytes(32);
   println("draw lens: ${a.len()} ${b.len()} ${c.len()}");
 
   // The uncorrelated-draw sanity: two 32-byte draws differ.
-  let d1 = securerandom::secureBytes(32);
-  let d2 = securerandom::secureBytes(32);
+  let d1 = securerandom.secureBytes(32);
+  let d2 = securerandom.secureBytes(32);
   let mut same = true;
   let mut i = 0;
   while i < 32 {
@@ -41,7 +41,7 @@ fn main() -> i32 {
   let mut draws: Array[Bytes] = Array.new();
   let mut outer = 0;
   while outer < 8 {
-    draws.push(securerandom::secureBytes(16));
+    draws.push(securerandom.secureBytes(16));
     outer += 1;
   }
   let mut dup = false;

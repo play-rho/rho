@@ -275,7 +275,7 @@ export interface StdPlanRequest {
  * readable failures (a misspelled unit, a hostile path) and the units the
  * requests reach — each request's unit plus, transitively, the siblings the
  * units' own imports name. The playground uses this to keep the project's
- * std surface (completions after `json::`, the import fixes) exactly as
+ * std surface (completions after `json.`, the import fixes) exactly as
  * broad as the program makes it, without any unit becoming a tab.
  */
 export interface StdPlan {

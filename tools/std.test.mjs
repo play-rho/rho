@@ -250,7 +250,7 @@ describe("std/sort", () => {
         vals.push(v);
         lit += `  a${c}.push(${v});\n`;
       }
-      src += lit + `  let s${c} = sort::sortBy(a${c}, less);\n`;
+      src += lit + `  let s${c} = sort.sortBy(a${c}, less);\n`;
       for (let i = 0; i < n; i++) src += `  println(s${c}.get(${i}));\n`;
       cases.push([...vals].sort((a, b) => a - b));
     }
@@ -511,7 +511,7 @@ describe("std/iter", () => {
 
 // ----------------------------------------------------------------- text --
 
-// The independent JS oracle for text::editDistance: the classic two-row
+// The independent JS oracle for text.editDistance: the classic two-row
 // Levenshtein over code points (the spread iterates scalars, matching
 // rho's char law), the same unit cost law the unit documents — insert,
 // delete, substitute each 1, transpositions are not one operation.
@@ -883,7 +883,7 @@ describe("std/text", () => {
     // equal strings, and a pair whose shorter side rides the columns.
     pairs.push(["", "abcde"], ["abcde", ""], ["", ""], ["abcde", "abcde"]);
     let src = 'import "../text.rho";\n\nfn main() -> i32 {\n';
-    for (const [a, b] of pairs) src += `  println(text::editDistance("${a}", "${b}"));\n`;
+    for (const [a, b] of pairs) src += `  println(text.editDistance("${a}", "${b}"));\n`;
     src += "  0\n}";
     const out = await runDriver(src, join(testsDir, "text_edit_grid_gen.rho"));
     const lines = out.split("\n").filter((s) => s !== "");
@@ -1081,7 +1081,7 @@ describe("std/hash", () => {
       "ffffffff", // u32Hex(-1): unsigned spelling
       "ffffffffffffffff", // u64Hex(-1)
       "00000001",
-      "8000000000000000", // u64Hex(i64::MIN): the sign-bit spelling
+      "8000000000000000", // u64Hex(i64.MIN): the sign-bit spelling
       "298f4c84b24f5380", // xxh64Seed("", -1): the all-ones seed on the empty input
       // Adler-32 (zlib): the canonical check value and small vectors.
       "091e01de", // adler32("123456789") - the zlib check value
@@ -1133,7 +1133,7 @@ describe("std/hash", () => {
       "83d993311d957098", // same bytes through the string path
       "290a1607eb437896", // "hello" under the key (1, 2)
       // The hash/hex agreement pins: u32Hex/u64Hex are one line over
-      // hex::encodeI32(v, 8, false)/encodeI64(v, 16, false) since hash
+      // hex.encodeI32(v, 8, false)/encodeI64(v, 16, false) since hash
       // 1.2.0, so both spellings print the same digits — every corner
       // line carries its own true.
       "u32 00000000 00000000 true", // zero: the width floor pads to eight
@@ -1141,14 +1141,14 @@ describe("std/hash", () => {
       "u32 ffffffff ffffffff true", // -1: the unsigned two's-complement view
       "u32 0000007f 0000007f true",
       "u32 e40c292c e40c292c true", // the FNV-1a-32("a") digest value
-      "u32 7fffffff 7fffffff true", // i32::MAX
-      "u32 80000000 80000000 true", // i32::MIN: the sign-bit view
+      "u32 7fffffff 7fffffff true", // i32.MAX
+      "u32 80000000 80000000 true", // i32.MIN: the sign-bit view
       "u64 0000000000000000 0000000000000000 true", // zero to sixteen digits
       "u64 0000000000000001 0000000000000001 true",
       "u64 ffffffffffffffff ffffffffffffffff true", // -1i64
       "u64 726fdb47dd0e0e31 726fdb47dd0e0e31 true", // the SipHash reference vector
-      "u64 7fffffffffffffff 7fffffffffffffff true", // i64::MAX
-      "u64 8000000000000000 8000000000000000 true", // i64::MIN
+      "u64 7fffffffffffffff 7fffffffffffffff true", // i64.MAX
+      "u64 8000000000000000 8000000000000000 true", // i64.MIN
       "",
     ]);
     // And the JS reference implementations must agree bit-for-bit.
@@ -1496,11 +1496,11 @@ describe("std/hash", () => {
     for (const buf of buffers) {
       src += "  let mut b = Bytes.new();\n";
       for (const byte of buf) src += `  b.push(${byte});\n`;
-      src += "  println(hash::u64Hex(hash::xxh64(b)));\n";
-      src += "  println(hash::u64Hex(hash::xxh64Seed(b, -7046029288634856825)));\n";
-      src += "  println(hash::u32Hex(hash::adler32(b)));\n";
-      src += "  println(hash::u64Hex(hash::crc64(b)));\n";
-      src += "  println(hash::u64Hex(hash::siphash24(b, -7046029254386353131, 3)));\n";
+      src += "  println(hash.u64Hex(hash.xxh64(b)));\n";
+      src += "  println(hash.u64Hex(hash.xxh64Seed(b, -7046029288634856825)));\n";
+      src += "  println(hash.u32Hex(hash.adler32(b)));\n";
+      src += "  println(hash.u64Hex(hash.crc64(b)));\n";
+      src += "  println(hash.u64Hex(hash.siphash24(b, -7046029254386353131, 3)));\n";
       expected.push(
         xxh64Ref(buf).toString(16).padStart(16, "0"),
         xxh64Ref(buf, 0x9e3779b185ebca87n).toString(16).padStart(16, "0"),
@@ -1545,7 +1545,7 @@ describe("std/hash", () => {
     // literals ride along, which is what the bound measures.
     assert.ok(withImport - base < 600, `unused import grew wasm by ${withImport - base}`);
     const used = compileProject(
-      'import "std/hash.rho";\n\nfn main() -> i32 {\n  hash::crc32("123456789")\n}\n',
+      'import "std/hash.rho";\n\nfn main() -> i32 {\n  hash.crc32("123456789")\n}\n',
       {
         path: join(root, "main.rho"),
         resolve: readStd,
@@ -1719,7 +1719,7 @@ describe("std/securerandom", () => {
     const pairs = WebAssembly.Module.imports(mod)
       .filter((imp) => imp.kind === "function")
       .map((imp) => `${imp.module}.${imp.name}`);
-    assert.ok(pairs.includes("rho_securerandom.securerandom::secureBytesHost"), `got ${pairs.join(", ")}`);
+    assert.ok(pairs.includes("rho_securerandom.securerandom.secureBytesHost"), `got ${pairs.join(", ")}`);
     // The plain-instantiate law: no group, no run. The engine refuses the
     // instantiation (the exact error class is the engine's own; the
     // namespace it names is the law).
@@ -1746,7 +1746,7 @@ describe("std/securerandom", () => {
   it("importing the unit without drawing names no import; drawing names exactly one", async () => {
     const readStd = (p, from) => readFileSync(join(dirname(from), p), "utf8");
     const silent = compileProject(
-      'import "std/securerandom.rho";\n\nfn draw(n: i32) -> i32 {\n  securerandom::secureBytes(n).len()\n}\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "std/securerandom.rho";\n\nfn draw(n: i32) -> i32 {\n  securerandom.secureBytes(n).len()\n}\n\nfn main() -> i32 {\n  0\n}\n',
       { path: join(root, "main.rho"), resolve: readStd },
     );
     assert.equal(silent.result.ok, true);
@@ -1764,7 +1764,7 @@ describe("std/securerandom", () => {
     assert.equal(instance.exports.__rho_live_objects(), 0);
     // Drawing names exactly the one pair.
     const drawing = compileProject(
-      'import "std/securerandom.rho";\n\nfn main() -> i32 {\n  securerandom::secureBytes(4).len()\n}\n',
+      'import "std/securerandom.rho";\n\nfn main() -> i32 {\n  securerandom.secureBytes(4).len()\n}\n',
       { path: join(root, "main.rho"), resolve: readStd },
     );
     assert.equal(drawing.result.ok, true);
@@ -1772,7 +1772,7 @@ describe("std/securerandom", () => {
     const pairs2 = WebAssembly.Module.imports(mod2)
       .filter((imp) => imp.kind === "function" && imp.module === "rho_securerandom")
       .map((imp) => `${imp.module}.${imp.name}`);
-    assert.deepEqual(pairs2, ["rho_securerandom.securerandom::secureBytesHost"]);
+    assert.deepEqual(pairs2, ["rho_securerandom.securerandom.secureBytesHost"]);
   });
 });
 
@@ -1872,7 +1872,7 @@ describe("std/inflate", () => {
 
   it("every embedded fixture is genuine (JS zlib re-inflates the ok set, rejects the err set)", () => {
     // (entry, b64) pairs in each driver, walked in source order.
-    const callRe = /inflate::(inflateRaw|inflateZlib|inflateGzip)\(dec64\("([A-Za-z0-9+/=]+)"\)\)/g;
+    const callRe = /inflate.(inflateRaw|inflateZlib|inflateGzip)\(dec64\("([A-Za-z0-9+/=]+)"\)\)/g;
     const crc32Of = (buf) => {
       const table = [];
       for (let n = 0; n < 256; n++) {
@@ -2167,7 +2167,7 @@ describe("std/random", () => {
     // add wraps inside the function), the caller's counter advance wrapping
     // through the same ring, and the top-of-i64 range laws (span 10 at the
     // very top, the mirror of the pinned bottom edge, then a single-value
-    // range at i64::MAX) — draws from seed 11 via the same references.
+    // range at i64.MAX) — draws from seed 11 via the same references.
     expected.push(hex64(splitmix64Ref((1n << 63n) - 1n)));
     const wrappedCounter = BigInt.asIntN(64, ((1n << 63n) - 1n + XO_GAMMA) & XO_M);
     expected.push(hex64(splitmix64Ref(wrappedCounter)));
@@ -2241,13 +2241,13 @@ describe("std/random", () => {
       const v = BigInt(Math.floor(rnd() * 4000) - 2000);
       ranges.push([v, v]);
     }
-    let src = 'import "../random.rho";\n\nfn main() -> i32 {\n  let mut cur = random::xoshiro256new(20261222);\n';
+    let src = 'import "../random.rho";\n\nfn main() -> i32 {\n  let mut cur = random.xoshiro256new(20261222);\n';
     const expected = [];
     let cur = xoWordsRef(20261222n);
     let n = 0;
     for (const [lo, hi] of ranges) {
       for (let d = 0; d < 3; d++) {
-        src += `  let p${n} = random::nextIntIn(cur, ${lo}, ${hi});\n  println(p${n}.1);\n  cur = p${n}.0;\n`;
+        src += `  let p${n} = random.nextIntIn(cur, ${lo}, ${hi});\n  println(p${n}.1);\n  cur = p${n}.0;\n`;
         const p = nextIntInRef(cur, lo, hi);
         cur = p[0];
         expected.push(p[1].toString());
@@ -2344,7 +2344,7 @@ describe("std/bigint", () => {
     for (const s of ["", "12x", "+5", "-5", " 1", "1.5"]) {
       expected.push(/^\d+$/.test(s) && s.length > 0 ? big(s).toString() : "none");
     }
-    // fromI64: zero, i64::MAX, negative law (zero magnitude).
+    // fromI64: zero, i64.MAX, negative law (zero magnitude).
     expected.push("0", "9223372036854775807", "0");
     // toI64: the exact boundary.
     expected.push("i64 9223372036854775807", "i64 123456789", "i64 9223372036854775807");
@@ -2434,28 +2434,28 @@ describe("std/bigint", () => {
     cases.push(["18446744073709551616", "18446744073709551615", 65536n, 30]);
     cases.push(["340282366920938463463374607431768211455", "123456789", 8589934592n, 64]);
     const big = toBig;
-    let src = 'import "../bigint.rho";\n\nfn bigOf(s: string) -> Array[i64] {\n  match bigint::fromDecimalString(s) {\n    Some(a) => a,\n    None => bigint::fromI64(0),\n  }\n}\n\nfn showDM(dm: (Array[i64], i64)) -> string {\n  "${bigint::toDecimalString(dm.0)}:${dm.1}"\n}\n\nfn showSR(sr: (Array[i64], Array[i64])) -> string {\n  "${bigint::toDecimalString(sr.0)}:${bigint::toDecimalString(sr.1)}"\n}\n\nfn main() -> i32 {\n';
+    let src = 'import "../bigint.rho";\n\nfn bigOf(s: string) -> Array[i64] {\n  match bigint.fromDecimalString(s) {\n    Some(a) => a,\n    None => bigint.fromI64(0),\n  }\n}\n\nfn showDM(dm: (Array[i64], i64)) -> string {\n  "${bigint.toDecimalString(dm.0)}:${dm.1}"\n}\n\nfn showSR(sr: (Array[i64], Array[i64])) -> string {\n  "${bigint.toDecimalString(sr.0)}:${bigint.toDecimalString(sr.1)}"\n}\n\nfn main() -> i32 {\n';
     const expected = [];
     let n = 0;
     for (const [sa, sb, d, k] of cases) {
       const a = big(sa);
       const b = big(sb);
       src += `  let a${n} = bigOf("${sa}");\n  let b${n} = bigOf("${sb}");\n`;
-      src += `  println(bigint::toDecimalString(bigint::add(a${n}, b${n})));\n`;
+      src += `  println(bigint.toDecimalString(bigint.add(a${n}, b${n})));\n`;
       expected.push((a + b).toString());
-      src += `  println(bigint::toDecimalString(bigint::sub(a${n}, b${n})));\n`;
+      src += `  println(bigint.toDecimalString(bigint.sub(a${n}, b${n})));\n`;
       expected.push(a >= b ? (a - b).toString() : "0");
-      src += `  println(bigint::toDecimalString(bigint::sub(b${n}, a${n})));\n`;
+      src += `  println(bigint.toDecimalString(bigint.sub(b${n}, a${n})));\n`;
       expected.push(b >= a ? (b - a).toString() : "0");
-      src += `  println(bigint::toDecimalString(bigint::mul(a${n}, b${n})));\n`;
+      src += `  println(bigint.toDecimalString(bigint.mul(a${n}, b${n})));\n`;
       expected.push((a * b).toString());
-      src += `  println(bigint::compare(a${n}, b${n}));\n`;
+      src += `  println(bigint.compare(a${n}, b${n}));\n`;
       expected.push(bigCmpStr(a, b));
-      src += `  println(showDM(bigint::divmodSmall(a${n}, ${d})));\n`;
+      src += `  println(showDM(bigint.divmodSmall(a${n}, ${d})));\n`;
       expected.push(`${a / d}:${a % d}`);
-      src += `  println(showSR(bigint::shrRem(b${n}, ${k})));\n`;
+      src += `  println(showSR(bigint.shrRem(b${n}, ${k})));\n`;
       expected.push(`${b >> BigInt(k)}:${b & ((1n << BigInt(k)) - 1n)}`);
-      src += `  println(bigint::toDecimalString(bigint::shl(b${n}, ${k})));\n`;
+      src += `  println(bigint.toDecimalString(bigint.shl(b${n}, ${k})));\n`;
       expected.push((b << BigInt(k)).toString());
       n++;
     }
@@ -2481,10 +2481,10 @@ describe("std/parse integers", () => {
     const out = await driverLines("parse_int.rho");
     assert.deepEqual(out.split("\n"), [
       "ok 0",
-      "ok -2147483648", // exactly i32::MIN
+      "ok -2147483648", // exactly i32.MIN
       "ok 2147483647",
-      "err integer out of range@9", // i32::MAX + 1: the last '8' crossed
-      "err integer out of range@10", // i32::MIN - 1: the '9' crossed
+      "err integer out of range@9", // i32.MAX + 1: the last '8' crossed
+      "err integer out of range@10", // i32.MIN - 1: the '9' crossed
       "ok 42",
       "ok 7", // leading zeros accepted
       "err invalid digit@0", // leading whitespace rejected
@@ -2495,8 +2495,8 @@ describe("std/parse integers", () => {
       "err invalid digit@2", // junk after digits
       "err invalid digit@1", // '_' is not a digit
       "err invalid digit@2", // '.' is not a digit
-      "ok 2147483647", // hex i32::MAX
-      "ok -2147483648", // hex i32::MIN via the sign
+      "ok 2147483647", // hex i32.MAX
+      "ok -2147483648", // hex i32.MIN via the sign
       "err integer out of range@7", // unsigned wrap must NOT pass: the final 0 crossed
       "ok 16", // 0x prefix
       "ok 255", // 0X prefix, case mixing
@@ -2505,13 +2505,13 @@ describe("std/parse integers", () => {
       "err unsupported radix (use 10 or 16)@0", // radix 8 refused
       "err no digits@2", // bare "0x"
       "err invalid digit@2", // 'g' past 'f'
-      "ok 9223372036854775807", // i64::MAX
-      "ok -9223372036854775808", // exactly i64::MIN
-      "err integer out of range@18", // i64::MAX + 1: the 19th digit crossed
-      "err integer out of range@19", // i64::MIN - 1: the '9' after the sign crossed
+      "ok 9223372036854775807", // i64.MAX
+      "ok -9223372036854775808", // exactly i64.MIN
+      "err integer out of range@18", // i64.MAX + 1: the 19th digit crossed
+      "err integer out of range@19", // i64.MIN - 1: the '9' after the sign crossed
       "ok -9223372036854775807",
-      "ok 9223372036854775807", // hex i64::MAX
-      "ok -9223372036854775808", // hex i64::MIN
+      "ok 9223372036854775807", // hex i64.MAX
+      "ok -9223372036854775808", // hex i64.MIN
       "ok 0",
       // The position law for range errors: the digit that crossed the
       // limit — the first digit whose consumption left no representable
@@ -2616,8 +2616,8 @@ describe("std/parse float", () => {
     cases.push("-0", "+0.5", ".25", "5.", "0.0");
 
     let src =
-      'import "../parse.rho";\n\nfn showF(r: Result[f64, parse::ParseErr]) -> string {\n  match r {\n    Result::Ok(v) => {\n      let out = "${v}";\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
-    for (const c of cases) src += `  println(showF(parse::parseF64("${c}")));\n`;
+      'import "../parse.rho";\n\nfn showF(r: Result[f64, parse.ParseErr]) -> string {\n  match r {\n    Result.Ok(v) => {\n      let out = "${v}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
+    for (const c of cases) src += `  println(showF(parse.parseF64("${c}")));\n`;
     src += "  0\n}";
 
     const out = await runDriver(src, join(testsDir, "parse_f64_grid_gen.rho"));
@@ -2777,45 +2777,45 @@ describe("std/math", () => {
     let src = 'import "../math.rho";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const v of grid1) {
-      src += `  println(math::sin(${v}));\n  println(math::cos(${v}));\n`;
+      src += `  println(math.sin(${v}));\n  println(math.cos(${v}));\n`;
       expected.push(["sin", +v, Math.sin(+v)], ["cos", +v, Math.cos(+v)]);
     }
     for (const v of grid2) {
-      src += `  println(math::sin(${v}));\n  println(math::tan(${v}));\n`;
+      src += `  println(math.sin(${v}));\n  println(math.tan(${v}));\n`;
       expected.push(["sin", +v, Math.sin(+v)], ["tan", +v, Math.tan(+v)]);
     }
     for (const v of grid3) {
-      src += `  println(math::exp(${v}));\n`;
+      src += `  println(math.exp(${v}));\n`;
       expected.push(["exp", +v, Math.exp(+v)]);
     }
     for (const v of grid4) {
-      src += `  println(math::ln(${v}));\n  println(math::log10(${v}));\n  println(math::log2(${v}));\n`;
+      src += `  println(math.ln(${v}));\n  println(math.log10(${v}));\n  println(math.log2(${v}));\n`;
       expected.push(["ln", +v, Math.log(+v)], ["log10", +v, Math.log10(+v)], ["log2", +v, Math.log2(+v)]);
     }
     for (const v of grid5) {
-      src += `  println(math::sqrt(${v}));\n`;
+      src += `  println(math.sqrt(${v}));\n`;
       expected.push(["sqrt", +v, Math.sqrt(+v)]);
     }
     for (const [x, y] of grid6) {
-      src += `  println(math::pow(${x}, ${y}));\n`;
+      src += `  println(math.pow(${x}, ${y}));\n`;
       expected.push(["pow", `${x} ${y}`, Math.pow(+x, +y)]);
     }
     for (const v of grid7) {
-      src += `  println(math::asin(${v}));\n  println(math::acos(${v}));\n`;
+      src += `  println(math.asin(${v}));\n  println(math.acos(${v}));\n`;
       expected.push(["asin", +v, Math.asin(+v)], ["acos", +v, Math.acos(+v)]);
     }
     for (const v of grid8) {
-      src += `  println(math::atan(${v}));\n`;
+      src += `  println(math.atan(${v}));\n`;
       expected.push(["atan", +v, Math.atan(+v)]);
     }
     for (const [x, y] of grid9) {
-      src += `  println(math::atan2(${x}, ${y}));\n`;
+      src += `  println(math.atan2(${x}, ${y}));\n`;
       expected.push(["atan2", `${x} ${y}`, Math.atan2(+x, +y)]);
     }
     // Hyperbolic family on the same [-8, 8) grid, plus expm1's small range
     // where exp(x)-1 would cancel.
     for (const v of grid1) {
-      src += `  println(math::sinh(${v}));\n  println(math::cosh(${v}));\n  println(math::tanh(${v}));\n`;
+      src += `  println(math.sinh(${v}));\n  println(math.cosh(${v}));\n  println(math.tanh(${v}));\n`;
       expected.push(
         ["sinh", +v, Math.sinh(+v)],
         ["cosh", +v, Math.cosh(+v)],
@@ -2826,7 +2826,7 @@ describe("std/math", () => {
     for (let i = 0; i < 50; i++) grid10.push(lit(rnd() * 1.4 - 0.7));
     for (let i = 0; i < 20; i++) grid10.push(lit(rnd() * 40 - 20));
     for (const v of grid10) {
-      src += `  println(math::expm1(${v}));\n`;
+      src += `  println(math.expm1(${v}));\n`;
       expected.push(["expm1", +v, Math.expm1(+v)]);
     }
     // fmod is exact: every grid point must match JS % bit for bit. Pairs
@@ -2851,7 +2851,7 @@ describe("std/math", () => {
       ["-0.0", "3.0"], ["3.0", "-0.0"],
     );
     for (const [x, y] of gridFM) {
-      src += `  println(math::fmod(${x}, ${y}));\n`;
+      src += `  println(math.fmod(${x}, ${y}));\n`;
       expected.push(["fmod", `${x} ${y}`, +x % +y]);
     }
     src += "  0\n}";
@@ -2894,10 +2894,10 @@ describe("std/math", () => {
     const src = `import "../math.rho";
 
 fn main() -> i32 {
-  println(math::pi().toBits());
-  println(math::acos(-1.0).toBits());
-  println(math::e().toBits());
-  println((math::pi() as f32).toBits());
+  println(math.pi().toBits());
+  println(math.acos(-1.0).toBits());
+  println(math.e().toBits());
+  println((math.pi() as f32).toBits());
   0
 }
 `;
@@ -3086,12 +3086,12 @@ describe("std/bytesio", () => {
     let src = 'import "../bytesio.rho";\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
     for (const [kind, v, le] of stream) {
       const fnName = { u8: "writeU8", i16: le ? "writeI16LE" : "writeI16BE", u16: le ? "writeU16LE" : "writeU16BE", i32: le ? "writeI32LE" : "writeI32BE", i64: le ? "writeI64LE" : "writeI64BE" }[kind];
-      src += `  bytesio::${fnName}(b, ${v});\n`;
+      src += `  bytesio.${fnName}(b, ${v});\n`;
     }
     src += "  let mut pos = 0;\n";
     for (const [kind, , le] of stream) {
       const fnName = { u8: "readU8", i16: le ? "readI16LE" : "readI16BE", u16: le ? "readU16LE" : "readU16BE", i32: le ? "readI32LE" : "readI32BE", i64: le ? "readI64LE" : "readI64BE" }[kind];
-      src += `  match bytesio::${fnName}(b, pos) {\n    Result::Ok((v, next)) => {\n      println(v);\n      pos = next;\n    },\n    Result::Err(e) => {\n      println("err \${e.msg}");\n    },\n  }\n`;
+      src += `  match bytesio.${fnName}(b, pos) {\n    Result.Ok((v, next)) => {\n      println(v);\n      pos = next;\n    },\n    Result.Err(e) => {\n      println("err \${e.msg}");\n    },\n  }\n`;
     }
     src += "  0\n}\n";
     const out = await runDriver(src, join(testsDir, "bytesio_grid_gen.rho"));
@@ -3329,34 +3329,34 @@ describe("std/io", () => {
     const src = `import "../io.rho";
 
 fn main() -> i32 {
-  let mut r = io::overHost(1);
+  let mut r = io.overHost(1);
   match r.read(4) {
-    Result::Ok(Option::Some(b)) => println("a=\${b.len()}:\${b[0]},\${b[3]}"),
+    Result.Ok(Option.Some(b)) => println("a=\${b.len()}:\${b[0]},\${b[3]}"),
     _ => println("a=BAD"),
   }
   match r.read(4) {
-    Result::Ok(Option::Some(b)) => println("b=\${b.len()}:\${b[0]}"),
+    Result.Ok(Option.Some(b)) => println("b=\${b.len()}:\${b[0]}"),
     _ => println("b=BAD"),
   }
   match r.read(1) {
-    Result::Ok(Option::Some(b)) => println("c=\${b.len()}:\${b[0]}"),
+    Result.Ok(Option.Some(b)) => println("c=\${b.len()}:\${b[0]}"),
     _ => println("c=BAD"),
   }
   match r.read(1) {
-    Result::Ok(Option::None) => println("d=none"),
+    Result.Ok(Option.None) => println("d=none"),
     _ => println("d=BAD"),
   }
-  let mut r2 = io::overHost(2);
+  let mut r2 = io.overHost(2);
   match r2.read(10) {
-    Result::Err(e) => println("e=\${io::errMsg(e)}@\${io::errPos(e)}"),
+    Result.Err(e) => println("e=\${io.errMsg(e)}@\${io.errPos(e)}"),
     _ => println("e=BAD"),
   }
   match r2.read(3) {
-    Result::Ok(Option::Some(b)) => println("f=\${b.len()}:\${b[0]},\${b[1]},\${b[2]}"),
+    Result.Ok(Option.Some(b)) => println("f=\${b.len()}:\${b[0]},\${b[1]},\${b[2]}"),
     _ => println("f=BAD"),
   }
   match r2.read(1) {
-    Result::Ok(Option::None) => println("g=none"),
+    Result.Ok(Option.None) => println("g=none"),
     _ => println("g=BAD"),
   }
   0
@@ -3380,7 +3380,7 @@ fn main() -> i32 {
     }, undefined, {
       imports: {
         rho_stream: {
-          "io::streamRead": (id, max) => {
+          "io.streamRead": (id, max) => {
             const bytes = streams.get(id);
             let at = served.get(id);
             const take = Math.min(max, 3, bytes.length - at);
@@ -3622,15 +3622,15 @@ describe("std/bits", () => {
         const bitPos = Math.floor(rnd() * (total - n));
         cases.push([bitPos, n]);
       }
-      let src = 'import "../bits.rho";\nimport "../bytesio.rho";\n\nfn show64(r: Result[(i64, i32), bytesio::BioErr]) -> string {\n  match r {\n    Result::Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(r: Result[(i32, i32), bytesio::BioErr]) -> string {\n  match r {\n    Result::Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
+      let src = 'import "../bits.rho";\nimport "../bytesio.rho";\n\nfn show64(r: Result[(i64, i32), bytesio.BioErr]) -> string {\n  match r {\n    Result.Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(r: Result[(i32, i32), bytesio.BioErr]) -> string {\n  match r {\n    Result.Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
       for (const byte of bytes) src += `  b.push(${byte});\n`;
       const expected = [];
       for (const [bitPos, n] of cases) {
         if (n <= 32) {
-          src += `  println(show32(bits::readBits${order}(b, ${bitPos}, ${n})));\n`;
+          src += `  println(show32(bits.readBits${order}(b, ${bitPos}, ${n})));\n`;
           expected.push(`ok ${signedBits(jsBitsRead(bytes, msb, bitPos, n), 32)}@${bitPos + n}`);
         } else {
-          src += `  println(show64(bits::readBits64${order}(b, ${bitPos}, ${n})));\n`;
+          src += `  println(show64(bits.readBits64${order}(b, ${bitPos}, ${n})));\n`;
           expected.push(`ok ${signedBits(jsBitsRead(bytes, msb, bitPos, n), 64)}@${bitPos + n}`);
         }
       }
@@ -3660,17 +3660,17 @@ describe("std/bits", () => {
         else v = (BigInt((rnd() * 2 ** 31) | 0) << 32n) | BigInt((rnd() * 2 ** 32) >>> 0);
         cases.push([n, v]);
       }
-      let src = `import "../bits.rho";\nimport "../hex.rho";\n\nfn main() -> i32 {\n  let mut w = bits::writer${order}();\n`;
+      let src = `import "../bits.rho";\nimport "../hex.rho";\n\nfn main() -> i32 {\n  let mut w = bits.writer${order}();\n`;
       // Emit puts in the same order the JS mirror consumes the cases: the
       // stream is order-sensitive, so no narrow/wide regrouping.
       for (const [n, v] of cases) {
         if (n <= 32) {
-          src += `  w = bits::putBits${order}(w, ${BigInt.asIntN(32, v)}, ${n});\n`;
+          src += `  w = bits.putBits${order}(w, ${BigInt.asIntN(32, v)}, ${n});\n`;
         } else {
-          src += `  w = bits::putBits64${order}(w, ${BigInt.asIntN(64, v)}, ${n});\n`;
+          src += `  w = bits.putBits64${order}(w, ${BigInt.asIntN(64, v)}, ${n});\n`;
         }
       }
-      src += "  let b = bits::flushBits(w);\n  println(hex::encode(b, false));\n  let mut pos = 0;\n";
+      src += "  let b = bits.flushBits(w);\n  println(hex.encode(b, false));\n  let mut pos = 0;\n";
       const jsBytes = [];
       let acc = 0n;
       let nb = 0;
@@ -3682,7 +3682,7 @@ describe("std/bits", () => {
       const expected = [jsHex];
       let rpos = 0;
       for (const [n, v] of cases) {
-        src += `  match bits::readBits64${order}(b, pos, ${n}) {\n    Result::Ok((v, next)) => {\n      println(v);\n      pos = next;\n    },\n    Result::Err(_) => {\n      println("err");\n    },\n  }\n`;
+        src += `  match bits.readBits64${order}(b, pos, ${n}) {\n    Result.Ok((v, next)) => {\n      println(v);\n      pos = next;\n    },\n    Result.Err(_) => {\n      println("err");\n    },\n  }\n`;
         expected.push(signedBits(jsBitsRead(jsBytes, msb, rpos, n), 64));
         rpos += n;
       }
@@ -3733,7 +3733,7 @@ describe("std/deque", () => {
     const rnd = makeRandom(20261214);
     const mirror = [];
     const expected = [];
-    let src = 'import "../deque.rho";\n\nfn showOpt(v: Option[i32]) -> string {\n  match v {\n    Option::Some(n) => {\n      let out = "Some(${n})";\n      out\n    },\n    Option::None => {\n      let out = "None";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut d = deque::new(0);\n';
+    let src = 'import "../deque.rho";\n\nfn showOpt(v: Option[i32]) -> string {\n  match v {\n    Option.Some(n) => {\n      let out = "Some(${n})";\n      out\n    },\n    Option.None => {\n      let out = "None";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut d = deque.new(0);\n';
     for (let op = 0; op < 340; op++) {
       const roll = rnd();
       if (roll < 0.3) {
@@ -3745,10 +3745,10 @@ describe("std/deque", () => {
         src += `  d.pushBack(${v});\n`;
         mirror.push(v);
       } else if (roll < 0.8) {
-        src += '  match d.popFront() {\n    Option::Some(v) => {\n      println(v);\n    },\n    Option::None => {\n      println("N");\n    },\n  }\n';
+        src += '  match d.popFront() {\n    Option.Some(v) => {\n      println(v);\n    },\n    Option.None => {\n      println("N");\n    },\n  }\n';
         expected.push(mirror.length > 0 ? String(mirror.shift()) : "N");
       } else {
-        src += '  match d.popBack() {\n    Option::Some(v) => {\n      println(v);\n    },\n    Option::None => {\n      println("N");\n    },\n  }\n';
+        src += '  match d.popBack() {\n    Option.Some(v) => {\n      println(v);\n    },\n    Option.None => {\n      println("N");\n    },\n  }\n';
         expected.push(mirror.length > 0 ? String(mirror.pop()) : "N");
       }
       src += "  println(d.len());\n";
@@ -3799,7 +3799,7 @@ describe("std/pqueue", () => {
     const rnd = makeRandom(20261215);
     const pushed = [];
     const lens = [];
-    let src = 'import "../pqueue.rho";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n  let mut h = pqueue::new(less);\n';
+    let src = 'import "../pqueue.rho";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n  let mut h = pqueue.new(less);\n';
     for (let i = 0; i < 220; i++) {
       const v = Math.floor(rnd() * 30) - 10; // heavy duplication on purpose
       src += `  h.push(${v});\n`;
@@ -3811,7 +3811,7 @@ describe("std/pqueue", () => {
     }
     lens.push(String(pushed.length));
     src += "  println(h.len());\n";
-    src += '  let mut guard = 0;\n  let mut acc = "";\n  while !h.isEmpty() && guard < 1000 {\n    guard += 1;\n    match h.pop() {\n      Option::Some(v) => {\n        acc += "${v} ";\n      },\n      Option::None => {},\n    }\n  }\n  println(acc);\n  println(guard);\n  0\n}\n';
+    src += '  let mut guard = 0;\n  let mut acc = "";\n  while !h.isEmpty() && guard < 1000 {\n    guard += 1;\n    match h.pop() {\n      Option.Some(v) => {\n        acc += "${v} ";\n      },\n      Option.None => {},\n    }\n  }\n  println(acc);\n  println(guard);\n  0\n}\n';
     const out = await runDriver(src, join(testsDir, "pqueue_grid_gen.rho"));
     const lines = out.split("\n").filter((s) => s !== "");
     assert.equal(lines.length, lens.length + 2, "len snapshots + pops + guard");
@@ -3866,7 +3866,7 @@ describe("std/bitset", () => {
     const rnd = makeRandom(20261216);
     const mirror = new Set();
     const expected = [];
-    let src = 'import "../bitset.rho";\n\nfn main() -> i32 {\n  let s = bitset::new();\n';
+    let src = 'import "../bitset.rho";\n\nfn main() -> i32 {\n  let s = bitset.new();\n';
     const pick = () => {
       const roll = rnd();
       if (roll < 0.75) return Math.floor(rnd() * 512);
@@ -3876,21 +3876,21 @@ describe("std/bitset", () => {
       const roll = rnd();
       const i = pick();
       if (roll < 0.4) {
-        src += `  let s = bitset::set(s, ${i});\n`;
+        src += `  let s = bitset.set(s, ${i});\n`;
         mirror.add(i);
       } else if (roll < 0.6) {
-        src += `  let s = bitset::clear(s, ${i});\n`;
+        src += `  let s = bitset.clear(s, ${i});\n`;
         mirror.delete(i);
       } else if (roll < 0.8) {
-        src += `  let s = bitset::flip(s, ${i});\n`;
+        src += `  let s = bitset.flip(s, ${i});\n`;
         if (mirror.has(i)) mirror.delete(i);
         else mirror.add(i);
       } else {
-        src += `  println(bitset::test(s, ${i}));\n`;
+        src += `  println(bitset.test(s, ${i}));\n`;
         expected.push(mirror.has(i) ? "true" : "false");
       }
       if (op % 10 === 9) {
-        src += "  println(bitset::count(s));\n";
+        src += "  println(bitset.count(s));\n";
         expected.push(String(mirror.size));
       }
     }
@@ -3899,19 +3899,19 @@ describe("std/bitset", () => {
     for (let op = 0; op < 50; op++) {
       mirrorT.add(Math.floor(rnd() * 512));
     }
-    src += "  let t = bitset::new();\n";
+    src += "  let t = bitset.new();\n";
     for (const v of mirrorT) {
-      src += `  let t = bitset::set(t, ${v});\n`;
+      src += `  let t = bitset.set(t, ${v});\n`;
     }
     const u = new Set([...mirror, ...mirrorT]);
     const inter = [...mirror].filter((v) => mirrorT.has(v));
     const diff = [...mirror].filter((v) => !mirrorT.has(v));
     const sorted = [...mirror].sort((a, b) => a - b);
-    src += "  println(bitset::count(bitset::union(s, t)));\n";
-    src += "  println(bitset::count(bitset::intersection(s, t)));\n";
-    src += "  println(bitset::count(bitset::difference(s, t)));\n";
-    src += "  println(bitset::union(s, t) == bitset::union(t, s));\n";
-    src += "  let arr = bitset::bits(s);\n  println(arr.len());\n";
+    src += "  println(bitset.count(bitset.union(s, t)));\n";
+    src += "  println(bitset.count(bitset.intersection(s, t)));\n";
+    src += "  println(bitset.count(bitset.difference(s, t)));\n";
+    src += "  println(bitset.union(s, t) == bitset.union(t, s));\n";
+    src += "  let arr = bitset.bits(s);\n  println(arr.len());\n";
     expected.push(String(u.size), String(inter.length), String(diff.length), "true", String(mirror.size));
     // Keep every get provably in range: only ask for the last bit when the
     // mirror says the set is non-empty.
@@ -4157,7 +4157,7 @@ describe("std/fmt", () => {
     const expected = [];
     for (const [v, s] of cases) {
       const lines = [
-        `  let mut s = fmt::spec();`,
+        `  let mut s = fmt.spec();`,
         `  s.radix = ${s.radix};`,
         `  s.width = ${s.width};`,
         `  s.zero = ${s.zero};`,
@@ -4166,8 +4166,8 @@ describe("std/fmt", () => {
         `  s.left = ${s.left};`,
       ];
       const isI64 = v > 2147483647n || v < -2147483648n;
-      if (isI64) lines.push(`  println(fmt::i64(${v}, s));`);
-      else lines.push(`  println(fmt::i32(${v}, s));`);
+      if (isI64) lines.push(`  println(fmt.i64(${v}, s));`);
+      else lines.push(`  println(fmt.i32(${v}, s));`);
       src += lines.join("\n") + "\n";
       expected.push(jsFmtInt(v, s.radix, s.width, s.zero, s.plus, s.upper, s.left));
     }
@@ -4186,7 +4186,7 @@ describe("std/fmt", () => {
     let src = 'import "../fmt.rho";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [x, p] of grid) {
-      src += `  let mut s = fmt::spec();\n  s.prec = ${p};\n  println(fmt::f64(${lit(x)}, s));\n`;
+      src += `  let mut s = fmt.spec();\n  s.prec = ${p};\n  println(fmt.f64(${lit(x)}, s));\n`;
       expected.push(x.toFixed(p));
     }
     src += "  0\n}\n";
@@ -4209,7 +4209,7 @@ describe("std/fmt", () => {
     let src = 'import "../fmt.rho";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [x, p] of grid) {
-      src += `  println(fmt::fixed(${lit(x)}, ${p}));\n`;
+      src += `  println(fmt.fixed(${lit(x)}, ${p}));\n`;
       expected.push(snapToFixed(x, p));
     }
     src += "  0\n}\n";
@@ -4290,7 +4290,7 @@ describe("std/fmt", () => {
     let src = 'import "../fmt.rho";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [x, p] of cases) {
-      src += `  let mut s = fmt::spec();\n  s.prec = ${p};\n  println(fmt::f64Exp(${lit(x)}, s));\n`;
+      src += `  let mut s = fmt.spec();\n  s.prec = ${p};\n  println(fmt.f64Exp(${lit(x)}, s));\n`;
       expected.push(x.toExponential(p));
     }
     src += "  0\n}\n";
@@ -4318,7 +4318,7 @@ function jsBits(x) {
   return F64VIEW.getBigInt64(0, true);
 }
 
-// The JS mirror of test::ulpDiff64's sign-magnitude law: |magA - magB|
+// The JS mirror of test.ulpDiff64's sign-magnitude law: |magA - magB|
 // for equal signs, magA + magB across the boundary, NaN -> null, the
 // cross-sign sum saturating at the i64 maximum.
 function jsUlpDiff(a, b) {
@@ -4334,7 +4334,7 @@ function jsUlpDiff(a, b) {
   return magA > magB ? magA - magB : magB - magA;
 }
 
-// The JS mirror of test::approxF64's law. `maxUlps` stays a BigInt so the
+// The JS mirror of test.approxF64's law. `maxUlps` stays a BigInt so the
 // threshold comparison is exact at the i64 extremes.
 function jsApprox(a, b, maxUlps, absTol) {
   if (a !== a || b !== b) return false;
@@ -4418,7 +4418,7 @@ describe("std/test", () => {
       const absTol = [0.0, 5e-324, 1e-12, 1.0, Number.NaN][Math.floor(rnd() * 5)];
       pairs.push([a, b, maxUlps, absTol]);
     }
-    let src = 'import "../test.rho";\n\nfn ulpLine(a: f64, b: f64) -> string {\n  match test::ulpDiff64(a, b) {\n    Option::Some(d) => "d=${d}",\n    Option::None => "d=none",\n  }\n}\n\nfn boolLine(v: bool) -> string {\n  if v {\n    "true"\n  } else {\n    "false"\n  }\n}\n\nfn main() -> i32 {\n';
+    let src = 'import "../test.rho";\n\nfn ulpLine(a: f64, b: f64) -> string {\n  match test.ulpDiff64(a, b) {\n    Option.Some(d) => "d=${d}",\n    Option.None => "d=none",\n  }\n}\n\nfn boolLine(v: bool) -> string {\n  if v {\n    "true"\n  } else {\n    "false"\n  }\n}\n\nfn main() -> i32 {\n';
     const expected = [];
     // A rho float literal for any double the grid can hold, spelling the
     // IEEE specials the way rho spells them.
@@ -4432,7 +4432,7 @@ describe("std/test", () => {
     for (const [a, b, maxUlps, absTol] of pairs) {
       const tolLit = Number.isNaN(absTol) ? "0.0 / 0.0" : al(absTol);
       src += `  println(ulpLine(${al(a)}, ${al(b)}));\n`;
-      src += `  println(boolLine(test::approxF64(${al(a)}, ${al(b)}, ${maxUlps}i64, ${tolLit})));\n`;
+      src += `  println(boolLine(test.approxF64(${al(a)}, ${al(b)}, ${maxUlps}i64, ${tolLit})));\n`;
       const d = jsUlpDiff(a, b);
       expected.push(d === null ? "d=none" : `d=${d}`);
       expected.push(jsApprox(a, b, maxUlps, absTol) ? "true" : "false");
@@ -4636,10 +4636,10 @@ describe("std/base64 and std/hex", () => {
     for (const buf of buffers) {
       src += "  let mut b = Bytes.new();\n";
       for (const byte of buf) src += `  b.push(${byte});\n`;
-      src += '  println(base64::encode(b));\n';
-      src += '  println(hex::encode(b, false));\n';
-      src += '  println(hex::encode(b, true));\n';
-      src += '  match base64::decode(base64::encode(b)) {\n    Result::Ok(back) => {\n      println(hex::encode(back, false));\n    },\n    Result::Err(e) => {\n      println("err \${e.msg}");\n    },\n  }\n';
+      src += '  println(base64.encode(b));\n';
+      src += '  println(hex.encode(b, false));\n';
+      src += '  println(hex.encode(b, true));\n';
+      src += '  match base64.decode(base64.encode(b)) {\n    Result.Ok(back) => {\n      println(hex.encode(back, false));\n    },\n    Result.Err(e) => {\n      println("err \${e.msg}");\n    },\n  }\n';
     }
     src += "  0\n}\n";
     const out = await runDriver(src, join(testsDir, "codec_grid_gen.rho"));
@@ -4678,10 +4678,10 @@ describe("std/base64 and std/hex", () => {
       }
     }
     cases.push(["0", false], ["0g", false], ["", true], [" 0", false], ["fF", true]);
-    let src = 'import "../hex.rho";\n\nfn showH(r: Result[Bytes, hex::HexErr]) -> string {\n  match r {\n    Result::Ok(b) => {\n      let out = "ok " + hex::encode(b, false);\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
+    let src = 'import "../hex.rho";\n\nfn showH(r: Result[Bytes, hex.HexErr]) -> string {\n  match r {\n    Result.Ok(b) => {\n      let out = "ok " + hex.encode(b, false);\n      out\n    },\n    Result.Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [s, ok] of cases) {
-      src += `  println(showH(hex::decode("${s}")));\n`;
+      src += `  println(showH(hex.decode("${s}")));\n`;
       if (ok) {
         const buf = Buffer.from(s, "utf8");
         // Re-derive the bytes from the hex text itself.
@@ -4715,7 +4715,7 @@ describe("std/base64 and std/hex", () => {
       seed = (Math.imul(seed, 1103515245) + 12345) | 0;
       buf[i] = (seed >>> 24) & 0xFF;
     }
-    let src = 'import "../base64.rho";\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n  let mut seed = 123456789;\n  let mut i = 0;\n  while i < 1048576 {\n    seed = seed * 1103515245 + 12345;\n    b.push(seed >> 24 & 0xFF);\n    i += 1;\n  }\n  let enc = base64::encode(b);\n  println("encLen=${enc.len()}");\n  match base64::decode(enc) {\n    Result::Ok(back) => {\n      let mut sum = 0;\n      let mut j = 0;\n      while j < back.len() {\n        sum += back.get(j);\n        j += 1;\n      }\n      println("backLen=${back.len()} sum=${sum}");\n    },\n    Result::Err(e) => {\n      println("err ${e.msg}");\n    },\n  }\n  0\n}\n';
+    let src = 'import "../base64.rho";\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n  let mut seed = 123456789;\n  let mut i = 0;\n  while i < 1048576 {\n    seed = seed * 1103515245 + 12345;\n    b.push(seed >> 24 & 0xFF);\n    i += 1;\n  }\n  let enc = base64.encode(b);\n  println("encLen=${enc.len()}");\n  match base64.decode(enc) {\n    Result.Ok(back) => {\n      let mut sum = 0;\n      let mut j = 0;\n      while j < back.len() {\n        sum += back.get(j);\n        j += 1;\n      }\n      println("backLen=${back.len()} sum=${sum}");\n    },\n    Result.Err(e) => {\n      println("err ${e.msg}");\n    },\n  }\n  0\n}\n';
     const out = await runDriver(src, join(testsDir, "codec_1mib_gen.rho"));
     const lines = out.split("\n").filter((s) => s !== "");
     let sum = 0;
@@ -4803,12 +4803,12 @@ const utf8FeedLine = (m) => (m.err === null ? `O ${m.acc.join(".")}` : `E ${m.er
 // The shared rho helper of the generated grid: feed every chunk, stop at
 // the first push error, finish the stream, print the mirror's line format.
 const UTF8FEED_CASE_LINE = `fn caseLine(chunks: Array[Bytes]) -> string {
-  let mut f = text::utf8FeedNew();
+  let mut f = text.utf8FeedNew();
   let mut acc: Array[i32] = Array.new();
   let mut err = "";
   let mut c = 0;
   while c < chunks.len() {
-    let fed = text::utf8FeedPush(f, chunks.get(c));
+    let fed = text.utf8FeedPush(f, chunks.get(c));
     f = fed.feed;
     let mut i = 0;
     while i < fed.cps.len() {
@@ -4816,24 +4816,24 @@ const UTF8FEED_CASE_LINE = `fn caseLine(chunks: Array[Bytes]) -> string {
       i += 1;
     }
     match fed.err {
-      Option::Some(e) => {
+      Option.Some(e) => {
         err = "E \${e.msg}@\${e.pos}";
         c = chunks.len();
       },
-      Option::None => {},
+      Option.None => {},
     }
     c += 1;
   }
   if err != "" {
     return err;
   }
-  let done = text::utf8FeedFinish(f);
+  let done = text.utf8FeedFinish(f);
   match done.err {
-    Option::Some(e) => {
+    Option.Some(e) => {
       let o = "E \${e.msg}@\${e.pos}";
       o
     },
-    Option::None => {
+    Option.None => {
       let mut out = "O ";
       let mut j = 0;
       while j < acc.len() {
@@ -5046,7 +5046,7 @@ describe("std/omap", () => {
     const mirror = new Map();
     const expected = [];
     let src =
-      'import "../omap.rho";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option::Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option::None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap::Omap[i64, i64]) -> string {\n  let ks = omap::omapKeys(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap::Omap[i64, i64]) -> string {\n  let ps = omap::omapPairs(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let m = omap::omapNew(0i64, less);\n';
+      'import "../omap.rho";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option.Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option.None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = omap.omapKeys(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = omap.omapPairs(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let m = omap.omapNew(0i64, less);\n';
     const sortedKeys = () => [...mirror.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     let vcounter = 0;
     for (let op = 0; op < 2000; op++) {
@@ -5058,18 +5058,18 @@ describe("std/omap", () => {
         vcounter += 1;
         const value = BigInt(vcounter * 7 + 1);
         mirror.set(key, value);
-        src += `  let m = omap::omapInsert(m, ${key}i64, ${value}i64);\n  println("s=\${showOpt(omap::omapGet(m, ${key}i64))}");\n`;
+        src += `  let m = omap.omapInsert(m, ${key}i64, ${value}i64);\n  println("s=\${showOpt(omap.omapGet(m, ${key}i64))}");\n`;
         expected.push(`s=${mirror.get(key)}`);
       } else if (roll < 0.7) {
         // remove: a hit shortens the map by one; an absent key leaves the
         // length untouched (the no-op law — a get-after-remove would print
         // "-" for both cases, so the observable is the length).
         mirror.delete(key);
-        src += `  let m = omap::omapRemove(m, ${key}i64);\n  println("r=\${omap::omapLen(m)}");\n`;
+        src += `  let m = omap.omapRemove(m, ${key}i64);\n  println("r=\${omap.omapLen(m)}");\n`;
         expected.push(`r=${mirror.size}`);
       } else {
         const had = mirror.get(key);
-        src += `  println("g=\${showOpt(omap::omapGet(m, ${key}i64))}");\n`;
+        src += `  println("g=\${showOpt(omap.omapGet(m, ${key}i64))}");\n`;
         expected.push(`g=${had === undefined ? "-" : had}`);
       }
       if (op % 250 === 249) {
@@ -5204,7 +5204,7 @@ describe("std/time", () => {
       "dm=-2 30.0", // -90 s / 60: floor division, remainder +30 s
       "dm0=0 5.0", // unit 0 never traps
       "add=some 5.100000000", // the nanos carry
-      "addMax=none", // i64::MAX + 1 s: checked None
+      "addMax=none", // i64.MAX + 1 s: checked None
       "addMin=none",
       "sub=some 2.500000000", // the nanos borrow
       "subMax=none",
@@ -6061,15 +6061,15 @@ describe("std/case and std/text case mapping", () => {
       for (let k = 0; k < 16; k++) {
         const [up, low] = entries[k].split(",").map(Number);
         const cp = start + k;
-        assert.equal(up, expectUp(cp), `case::upper(${cp})`);
-        assert.equal(low, expectLow(cp), `case::lower(${cp})`);
+        assert.equal(up, expectUp(cp), `case.upper(${cp})`);
+        assert.equal(low, expectLow(cp), `case.lower(${cp})`);
         checked += 1;
         if (UP.has(cp)) seenUp.add(cp);
         if (LOW.has(cp)) seenLow.add(cp);
       }
     }
     assert.equal(checked, 1536);
-    // text::'s own grid: ASCII + Latin-1 only, code points 0..0xFF — the
+    // std/text's own grid: ASCII + Latin-1 only, code points 0..0xFF — the
     // byte-range law: a-z and à..þ (division sign out) lose 32 going up,
     // A-Z and À..Þ (multiplication sign out) gain 32 going down, every
     // other code point untouched.
@@ -6086,8 +6086,8 @@ describe("std/case and std/text case mapping", () => {
       for (let k = 0; k < 16; k++) {
         const [up, low] = entries[k].split(",").map(Number);
         const cp = start + k;
-        assert.equal(up, textUp(cp), `text::toUpper(${cp})`);
-        assert.equal(low, textLow(cp), `text::toLower(${cp})`);
+        assert.equal(up, textUp(cp), `text.toUpper(${cp})`);
+        assert.equal(low, textLow(cp), `text.toLower(${cp})`);
       }
     }
     // The grid must COVER the spec: every mapped pair asked and answered.
@@ -6182,7 +6182,7 @@ describe("std/case and std/text case mapping", () => {
     // And the fixed point the simple mappings promise, on the twin side too.
     assert.equal(map(upped, UP, 0x61, 0x7a, -32), upped, "upper idempotence");
     assert.equal(map(lowered, LOW, 0x41, 0x5a, 32), lowered, "lower idempotence");
-    // text::'s narrower law over the same corpus: only ASCII and the
+    // std/text's narrower law over the same corpus: only ASCII and the
     // Latin-1 accents move.
     const tUp = (s) =>
       [...s]
@@ -6205,8 +6205,8 @@ describe("std/case and std/text case mapping", () => {
     const tline = lines.find((l) => l.startsWith("tscale "));
     const tm = /^tscale upsum=(\d+) lowsum=(\d+)$/.exec(tline);
     assert.ok(tm, `tscale line malformed: ${tline}`);
-    assert.equal(tm[1], checksum(tUp(corpus)), "text::toUpper checksum");
-    assert.equal(tm[2], checksum(tLow(corpus)), "text::toLower checksum");
+    assert.equal(tm[1], checksum(tUp(corpus)), "text.toUpper checksum");
+    assert.equal(tm[2], checksum(tLow(corpus)), "text.toLower checksum");
   });
 });
 
@@ -6459,44 +6459,44 @@ describe("std second batch: unused imports stay out of the binary", () => {
   // std/hash observation documents), and the minimum growth a real call
   // must produce.
   const CASES = [
-    ["bytesio", "bytesio::remaining(Bytes.new(), 0)", 400, 1000],
-    ["bits", "let w = bits::putBits64MSB(bits::writerMSB(), 7, 3);\n  if bits::bitTell(w) == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
-    ["deque", "deque::new(0).capacity()", 400, 1000],
-    ["pqueue", "if pqueue::new(fn(a: i32, b: i32) -> bool {\n  a < b\n}).isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
-    ["bitset", "if bitset::isEmpty(bitset::new()) {\n  1\n} else {\n  0\n}", 400, 1000],
+    ["bytesio", "bytesio.remaining(Bytes.new(), 0)", 400, 1000],
+    ["bits", "let w = bits.putBits64MSB(bits.writerMSB(), 7, 3);\n  if bits.bitTell(w) == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
+    ["deque", "deque.new(0).capacity()", 400, 1000],
+    ["pqueue", "if pqueue.new(fn(a: i32, b: i32) -> bool {\n  a < b\n}).isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
+    ["bitset", "if bitset.isEmpty(bitset.new()) {\n  1\n} else {\n  0\n}", 400, 1000],
     // The bound moved 400 -> 700 when fmt grew its text import edge (the
-    // string spec cuts through text::substring now): an unused fmt import
+    // string spec cuts through text.substring now): an unused fmt import
     // drags text's retained message literals through the edge too
     // (measured 292 -> 608). No text CODE is retained — calling pulls the
     // unit in, and the unused text row below stays at its own bound.
-    ["fmt", "fmt::i32(7, fmt::spec()).len()", 700, 1000],
-    ["base64", "base64::encodeStr(\"\").len()", 800, 1000],
-    ["hex", "hex::encodeStr(\"\", false).len()", 600, 1000],
-    ["random", "let p = random::nextIntIn(random::xoshiro256new(7), 0, 100);\n  if p.1 >= 0 {\n    1\n  } else {\n    0\n  }", 400, 1000],
-    ["bigint", "bigint::fromI64(5).len()", 400, 1000],
-    ["omap", "omap::omapLen(omap::omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
-    ["text", "text::compare(\"a\", \"b\")", 400, 1000],
+    ["fmt", "fmt.i32(7, fmt.spec()).len()", 700, 1000],
+    ["base64", "base64.encodeStr(\"\").len()", 800, 1000],
+    ["hex", "hex.encodeStr(\"\", false).len()", 600, 1000],
+    ["random", "let p = random.nextIntIn(random.xoshiro256new(7), 0, 100);\n  if p.1 >= 0 {\n    1\n  } else {\n    0\n  }", 400, 1000],
+    ["bigint", "bigint.fromI64(5).len()", 400, 1000],
+    ["omap", "omap.omapLen(omap.omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
+    ["text", "text.compare(\"a\", \"b\")", 400, 1000],
     // The bound moved 2000 -> 2400 when inflate grew its bytesio import
     // edge (extendFrom): an unused inflate import now drags bytesio's
     // retained BioErr message literals through the edge too (measured
     // 1852 -> 1996). No bytesio CODE is retained — calling pulls the unit
     // in, and the unused bytesio row below stays at its own bound.
-    ["inflate", "match inflate::inflateRaw(Bytes.new()) {\n    Result::Ok(b) => b.len(),\n    Result::Err(_) => 0,\n  }", 2400, 3000],
+    ["inflate", "match inflate.inflateRaw(Bytes.new()) {\n    Result.Ok(b) => b.len(),\n    Result.Err(_) => 0,\n  }", 2400, 3000],
     // The case unit is opt-in by design: its mapping targets ride in
     // string literals the emitter retains module-wide (measured 1988),
     // so an unused case import pays for the tables while text — which
     // would otherwise drag them for every importer — stays at its own
     // bound above.
-    ["case", "case::upper(\"a\").charsCount()", 2200, 3000],
+    ["case", "case.upper(\"a\").charsCount()", 2200, 3000],
     // crypto's tables are all COMPUTED (the crc-table trade), so an
     // unused import pays only the import machinery (measured 344); the
     // K tables, both compressors and the UTF-8 encoder ride the call.
-    ["crypto", "if crypto::ctEqual(Bytes.new(), Bytes.new()) {\n    1\n  } else {\n    0\n  }", 400, 1000],
+    ["crypto", "if crypto.ctEqual(Bytes.new(), Bytes.new()) {\n    1\n  } else {\n    0\n  }", 400, 1000],
     // securerandom is the tree-shaking showcase: an unused import adds
     // literally nothing (measured 0 — the extern, its wrapper and the
     // clamp all drop), and even the calling row's draw is the clamp arm
     // (n = 0), which never names the import in a live program path.
-    ["securerandom", "securerandom::secureBytes(0).len()", 100, 1000],
+    ["securerandom", "securerandom.secureBytes(0).len()", 100, 1000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
     path: join(root, "main.rho"),
@@ -6951,27 +6951,27 @@ fn monoStream() -> Bytes {
 fn main() -> i32 {
   // video: a mono stream's u plane answers None (the bare-None path),
   // the luma plane answers Some with the 90s the stream carries.
-  match video::read(monoStream()) {
-    Result::Ok(v) => {
-      match video::uPlane(v, 0) {
+  match video.read(monoStream()) {
+    Result.Ok(v) => {
+      match video.uPlane(v, 0) {
         Some(p) => println("u len=\${p.len()}"),
         None => println("u none"),
       }
-      match video::yPlane(v, 0) {
-        Result::Ok(y) => println("y mean=\${video::meanLuma(y)}"),
-        Result::Err(e) => println("y err \${e.msg}"),
+      match video.yPlane(v, 0) {
+        Result.Ok(y) => println("y mean=\${video.meanLuma(y)}"),
+        Result.Err(e) => println("y err \${e.msg}"),
       }
     },
-    Result::Err(e) => println("read err \${e.msg}@\${e.pos}"),
+    Result.Err(e) => println("read err \${e.msg}@\${e.pos}"),
   }
   // text: Option[i32] matched bare in this unit, while video's
   // Option[Array[byte]] instantiation lives next door.
-  match text::indexOf("y4m frames here", "frames") {
+  match text.indexOf("y4m frames here", "frames") {
     Some(at) => println("at=\${at}"),
     None => println("no"),
   }
   // hash: FNV-1a-32 over the stream bytes (signed i32 print).
-  println("sum=\${hash::fnv1a32Bytes(monoStream())}");
+  println("sum=\${hash.fnv1a32Bytes(monoStream())}");
   0
 }
 `;
@@ -7555,7 +7555,7 @@ function jsMaxChordError(kind, pts, tol) {
 }
 
 // ------------------------------------------------------------------
-// THE STROKE twin: geom::strokeOutline's construction ported operation
+// THE STROKE twin: geom.strokeOutline's construction ported operation
 // for operation off the module header's laws (offsets half a width to the
 // traversal-left/right, joins between, caps on the open ends, the miter
 // limit as 2/(1+dot) against the squared limit, the round forms sampled
@@ -9031,7 +9031,7 @@ describe("std/audio at scale", () => {
       Math.fround(0.25 * (0 / 19999)), // final frame: exactly silent
     ];
     assert.equal(lines[3], `adsr n=100000 pins=${froundPins.map(f32str).join(" ")}`);
-    // The spectrum: the twin rebuilds the f32 sine (audio::sine's law,
+    // The spectrum: the twin rebuilds the f32 sine (audio.sine's law,
     // twoPi = 2 * acos(-1)) and re-runs an independent Cooley-Tukey. The
     // exact mag string above is rho's own f64; the twin must land within
     // a tiny relative bound of it, put the two top bins at 1024 and its
@@ -9094,7 +9094,7 @@ describe("std/clock + std/bench", () => {
     // (tens of microseconds against a sub-microsecond host tick; load only
     // lengthens it), and the bench orderings are exact consequences of
     // sorting non-negative samples. The leg's one historical flake was
-    // std/time::isNegative's sign bug firing through "since nonnegative"
+    // std/time.isNegative's sign bug firing through "since nonnegative"
     // on a loaded run's [1ms, 1s) span — the line caught the std bug; the
     // clock was never the suspect.
     const out = await driverLines("clock_api.rho", true);
@@ -9171,7 +9171,7 @@ describe("std/clock + std/bench", () => {
       'import "../clock.rho";',
       "",
       "pub fn wallSecondsNow() -> i64 {",
-      "  clock::epochSeconds()",
+      "  clock.epochSeconds()",
       "}",
       "",
     ].join("\n");
@@ -9190,7 +9190,7 @@ describe("std/clock + std/bench", () => {
     const imports = WebAssembly.Module.imports(mod)
       .filter((imp) => imp.kind === "function")
       .map((imp) => `${imp.module}.${imp.name}`);
-    assert.deepEqual(imports, ["rho_clock.clock::wallEpochMs"], `got ${imports.join(", ")}`);
+    assert.deepEqual(imports, ["rho_clock.clock.wallEpochMs"], `got ${imports.join(", ")}`);
     // The default group binds it: instantiateRho + rhoClockGroupFor answers
     // on the same sanity floor the driver pins, leak-free.
     const instance = await instantiateRho(project.result.wasm.slice(), () => {}, undefined, {
@@ -9256,37 +9256,37 @@ const REAL_FONTS = [
 function realFontDriver(b64, cps, withKern) {
   const probes = cps.map((cp) => `  probe(face, ${cp});`).join("\n");
   const kernFn = withKern
-    ? '\n\nfn kernLine(face: font::Face) -> string {\n  "kern ${font::kern(face, 32, 36)} miss=${font::kern(face, 129300, 129301)}"\n}'
+    ? '\n\nfn kernLine(face: font.Face) -> string {\n  "kern ${font.kern(face, 32, 36)} miss=${font.kern(face, 129300, 129301)}"\n}'
     : "";
   const kernCall = withKern ? '\n  println(kernLine(face));' : "";
   return (
     'import "../font.rho";\nimport "../base64.rho";\n\nfn main() -> i32 {\n' +
-    '  match base64::decode("' + b64 + '") {\n' +
-    "    Result::Err(e) => {\n" +
+    '  match base64.decode("' + b64 + '") {\n' +
+    "    Result.Err(e) => {\n" +
     '      println("b64 err ${e.msg}");\n      return 1;\n    },\n' +
-    "    Result::Ok(data) => {\n" +
-    "      match font::faceNew(data) {\n" +
-    "        Result::Err(e) => {\n" +
-    '          println("face err ${font::errMsg(e)}");\n          return 1;\n    },\n' +
-    "        Result::Ok(face) => {\n" +
+    "    Result.Ok(data) => {\n" +
+    "      match font.faceNew(data) {\n" +
+    "        Result.Err(e) => {\n" +
+    '          println("face err ${font.errMsg(e)}");\n          return 1;\n    },\n' +
+    "        Result.Ok(face) => {\n" +
     '          println("face glyphs=${face.numGlyphs} upem=${face.unitsPerEm} asc=${face.ascender} desc=${face.descender} gap=${face.lineGap}");\n' +
-    "          let m = font::metrics(face, 16.0);\n" +
+    "          let m = font.metrics(face, 16.0);\n" +
     '          println("m16 asc=${m.asc} desc=${m.desc} adv=${m.adv}");' +
     kernCall + "\n" + probes + "\n" +
     "        },\n      }\n    },\n  }\n  0\n}\n\n" +
-    "fn probe(face: font::Face, cp: i32) {\n" +
-    "  match font::glyphPath(face, cp) {\n" +
-    "    Result::Err(e) => {\n" +
-    '      println("cp=${cp} err ${font::errMsg(e)}");\n' +
+    "fn probe(face: font.Face, cp: i32) {\n" +
+    "  match font.glyphPath(face, cp) {\n" +
+    "    Result.Err(e) => {\n" +
+    '      println("cp=${cp} err ${font.errMsg(e)}");\n' +
     "    },\n" +
-    "    Result::Ok(p) => {\n" +
+    "    Result.Ok(p) => {\n" +
     "      let mut sum = 0.0;\n" +
     "      let mut i = 0;\n" +
     "      while i < p.segs.len() {\n" +
     "        sum += p.segs[i];\n" +
     "        i += 1;\n" +
     "      }\n" +
-    '      println("cp=${cp} adv=${font::advance(face, cp)} segs=${font::pathSegCount(p)} rings=${p.ringEnds.len()} sum=${sum}");\n' +
+    '      println("cp=${cp} adv=${font.advance(face, cp)} segs=${font.pathSegCount(p)} rings=${p.ringEnds.len()} sum=${sum}");\n' +
     "    },\n  }\n}" +
     kernFn + "\n"
   );
@@ -10829,7 +10829,7 @@ const texEnds = (() => {
     .filter((v) => !Number.isNaN(v));
 })();
 
-// fmt::fixed's two-decimal law for these values: every position is a
+// fmt.fixed's two-decimal law for these values: every position is a
 // multiple of 1/65536, so no exact .005 tie exists and toFixed matches.
 const jsFixed2 = (v) => v.toFixed(2);
 const fmtArr = (a) => "[" + a.join(", ") + "]";

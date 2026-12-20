@@ -616,7 +616,7 @@ async function loadDemo(file: string): Promise<void> {
 const PROBES: { file: string; blurb: string }[] = [
   { file: "probe-bytes-order.rho", blurb: "Bytes == and < — content equality, the unsigned order, the prefix tie" },
   { file: "probe-field-slices.rho", blurb: "field-path slice views over struct fields, the builtin region ==" },
-  { file: "probe-lazy-sum.rho", blurb: "iter::lazy — one fused loop per terminal, the raw-element filter law, lazyMap" },
+  { file: "probe-lazy-sum.rho", blurb: "iter.lazy — one fused loop per terminal, the raw-element filter law, lazyMap" },
   { file: "probe-method-sugar.rho", blurb: "method sugar on a generic call's result whose closure carries only a style warning" },
 ];
 

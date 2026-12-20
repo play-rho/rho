@@ -992,7 +992,7 @@ function stdIndexHtml(unitDocs) {
  * One doc-comment run's inline HTML: escaped prose with its backtick code
  * spans as real `<code>` elements (the convention the std sources' `///`
  * comments follow), paragraph breaks preserved — and a span whose text
- * resolves against the std surface (a `unit::item` reference, a unit path,
+ * resolves against the std surface (a `unit.item` reference, a unit path,
  * a bare name of the enclosing unit's own item) renders as an anchor
  * around its code (src/assets/doc-links.ts). `hrefOf` is undefined away
  * from a link table (no consumer passes undefined today; every caller

@@ -45,17 +45,17 @@ describe("variants as functions: the constructor value", () => {
 
       fn mapErr(r: Result[i32, i32], f: (i32) -> E2) -> Result[i32, E2] {
         match r {
-          Ok(v) => Result::Ok(v),
-          Err(e) => Result::Err(f(e)),
+          Ok(v) => Result.Ok(v),
+          Err(e) => Result.Err(f(e)),
         }
       }
 
       fn main() -> i32 {
-        let r = mapErr(Result::Err(7), E2::A);
+        let r = mapErr(Result.Err(7), E2.A);
         match r {
           Ok(v) => v,
           Err(e) => match e {
-            E2::A(x) => x,
+            E2.A(x) => x,
           },
         }
       }
@@ -70,10 +70,10 @@ describe("variants as functions: the constructor value", () => {
       }
 
       fn main() -> i32 {
-        let f: (i32) -> Shape = Shape::Point;
+        let f: (i32) -> Shape = Shape.Point;
         let s = f(9);
         match s {
-          Shape::Point(x) => x * 2,
+          Shape.Point(x) => x * 2,
         }
       }
     `);
@@ -89,12 +89,12 @@ describe("variants as functions: the constructor value", () => {
       fn apply(f: (i32) -> E2, v: i32) -> i32 {
         let g = f;
         match g(v) {
-          E2::Wrap(x) => x + 1,
+          E2.Wrap(x) => x + 1,
         }
       }
 
       fn main() -> i32 {
-        return apply(E2::Wrap, 41);
+        return apply(E2.Wrap, 41);
       }
     `);
     assert.equal(value, 42);
@@ -108,28 +108,28 @@ describe("variants as functions: the constructor value", () => {
 
       fn take(f: (string) -> Tag, s: string) -> i32 {
         match f(s) {
-          Tag::Of(t) => t.len(),
+          Tag.Of(t) => t.len(),
         }
       }
 
       fn main() -> i32 {
-        return take(Tag::Of, "abcd");
+        return take(Tag.Of, "abcd");
       }
     `);
     assert.equal(value, 4);
   });
 
-  it("Result::Err names the built-in generic's constructor under a fn expectation", async () => {
+  it("Result.Err names the built-in generic's constructor under a fn expectation", async () => {
     const { value } = await runMain(`
       fn orElse(r: Result[i32, string], f: (string) -> Result[i32, string]) -> Result[i32, string] {
         match r {
-          Ok(v) => Result::Ok(v),
+          Ok(v) => Result.Ok(v),
           Err(e) => f(e),
         }
       }
 
       fn main() -> i32 {
-        let r = orElse(Result::Err("boom"), Result::Err);
+        let r = orElse(Result.Err("boom"), Result.Err);
         match r {
           Ok(v) => v,
           Err(e) => e.len(),
@@ -147,14 +147,14 @@ describe("variants as functions: the constructor value", () => {
 
       fn twice(f: (i32) -> E2, v: i32) -> i32 {
         match f(v) {
-          E2::A(x) => match f(x) {
-            E2::A(y) => y,
+          E2.A(x) => match f(x) {
+            E2.A(y) => y,
           },
         }
       }
 
       fn main() -> i32 {
-        return twice(E2::A, 10);
+        return twice(E2.A, 10);
       }
     `);
     assert.equal(value, 10);
@@ -174,10 +174,10 @@ describe("variants as functions: the refusals keep their voices", () => {
       }
 
       fn main() -> i32 {
-        return take(Pair::Both);
+        return take(Pair.Both);
       }
     `,
-      "variant 'Pair::Both' has 2 payloads; call it like a function",
+      "variant 'Pair.Both' has 2 payloads; call it like a function",
       "E0205",
     );
   });
@@ -194,10 +194,10 @@ describe("variants as functions: the refusals keep their voices", () => {
       }
 
       fn main() -> i32 {
-        return take(E2::A);
+        return take(E2.A);
       }
     `,
-      "variant 'E2::A' has a payload; call it like a function",
+      "variant 'E2.A' has a payload; call it like a function",
       "E0205",
     );
   });
@@ -207,7 +207,7 @@ describe("variants as functions: the refusals keep their voices", () => {
       enum E2 { A(i32) }
       enum Other { B(i32) }
       fn take(f: (i32) -> Other) -> i32 { return 0; }
-      fn main() -> i32 { return take(E2::A); }
+      fn main() -> i32 { return take(E2.A); }
     `).diagnostics.filter((d) => d.severity === "error");
     assert.ok(
       errs.some((e) => e.code === "E0205" && e.message.includes("has a payload; call it like a function")),
@@ -219,7 +219,7 @@ describe("variants as functions: the refusals keep their voices", () => {
     const errs = check(`
       enum E2 { A(i32) }
       fn take(f: (i32, i32) -> E2) -> i32 { return 0; }
-      fn main() -> i32 { return take(E2::A); }
+      fn main() -> i32 { return take(E2.A); }
     `).diagnostics.filter((d) => d.severity === "error");
     assert.ok(
       errs.some((e) => e.code === "E0205" && e.message.includes("has a payload; call it like a function")),
@@ -235,11 +235,11 @@ describe("variants as functions: the refusals keep their voices", () => {
       }
 
       fn main() -> i32 {
-        let v = E2::A;
+        let v = E2.A;
         return 0;
       }
     `,
-      "variant 'E2::A' has a payload; call it like a function",
+      "variant 'E2.A' has a payload; call it like a function",
       "E0205",
     );
   });
@@ -254,12 +254,12 @@ describe("variants as functions: formatter", () => {
 
       fn take(f: (i32) -> E2) -> i32 {
         return match f(3) {
-          E2::A(x) => x,
+          E2.A(x) => x,
         };
       }
 
       fn main() -> i32 {
-        return take(E2::A);
+        return take(E2.A);
       }
     `;
     const once = formatResult(src);

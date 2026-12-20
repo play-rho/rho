@@ -16,24 +16,24 @@ fn main() -> i32 {
   // 0.5 of full scale in std/wav's i32-normalized lane (samples are
   // left-aligned, so every bit width shares this generator).
   let halfScale = 1073741824;
-  let twoPi = 2.0 * math::pi();
+  let twoPi = 2.0 * math.pi();
 
   let mut samples: Array[i32] = Array.new();
   for i in 0..n {
     let t = i as f64 / rate as f64;
-    samples.push((halfScale as f64 * math::sin(twoPi * hz as f64 * t)) as i32);
+    samples.push((halfScale as f64 * math.sin(twoPi * hz as f64 * t)) as i32);
   }
 
-  let data = wav::write(rate, 1, 16, samples);
+  let data = wav.write(rate, 1, 16, samples);
   println("wrote ${data.len()} bytes for ${n} frames");
 
-  match wav::read(data) {
-    Result::Ok(d) => {
-      println("decoded ${wav::frameCount(d)} frames, fft size ${n}");
+  match wav.read(data) {
+    Result.Ok(d) => {
+      println("decoded ${wav.frameCount(d)} frames, fft size ${n}");
       // The decoded samples ride the same i32 lane; shift down to the
       // [-1, 1) f64 lane std/dsp works in, apply the Hann window, and
       // transform in place.
-      let w = dsp::hann(n);
+      let w = dsp.hann(n);
       let mut re: Array[f64] = Array.new();
       let mut im: Array[f64] = Array.new();
       for k in 0..n {
@@ -42,13 +42,13 @@ fn main() -> i32 {
       }
       // The transform answers no value (it works in place), so the
       // failure arm is all an `if let` needs.
-      if let Result::Err(e) = dsp::fft(re, im) {
+      if let Result.Err(e) = dsp.fft(re, im) {
         println("fft failed: ${e.msg}");
         return -1;
       }
-      let mags = match dsp::magnitude(re, im) {
-        Result::Ok(m) => m,
-        Result::Err(e) => {
+      let mags = match dsp.magnitude(re, im) {
+        Result.Ok(m) => m,
+        Result.Err(e) => {
           println("magnitude failed: ${e.msg}");
           return -1;
         },
@@ -68,7 +68,7 @@ fn main() -> i32 {
       println("peak magnitude ${best as i32} for the half-scale tone");
       peakAt
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("read failed: ${e.msg} at ${e.pos}");
       -1
     },

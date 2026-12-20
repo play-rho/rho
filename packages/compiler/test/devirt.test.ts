@@ -311,11 +311,11 @@ describe("devirt: fact-killing walk over loop bodies", () => {
             let neg = -1;
             let wide: i64 = p.x as i64;
             let tag = "i=\${i}";
-            let e = E::B;
+            let e = E.B;
             acc = match e {
-              E::A(n) => acc - n,
-              E::B if acc > 0 => acc - 1,
-              E::B => acc + neg,
+              E.A(n) => acc - n,
+              E.B if acc > 0 => acc - 1,
+              E.B => acc + neg,
             };
             acc = acc + (wide as i32) + tag.len() - 3;
           }

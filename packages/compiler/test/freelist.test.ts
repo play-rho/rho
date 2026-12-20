@@ -251,8 +251,8 @@ describe("freelist: correctness across reuse", () => {
             k += 1;
           }
           match weak_upgrade(w) {
-            Option::Some(_) => {}
-            Option::None => {
+            Option.Some(_) => {}
+            Option.None => {
               ok += 1;
             }
           }

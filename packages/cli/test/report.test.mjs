@@ -193,7 +193,7 @@ describe("rho build --report: the report's bytes sum to the module the command w
     await inScratch(async (dir) => {
       makeProject(
         dir,
-        `import "extra.rho" as e;\n${fatFn("usedFn")}\nfn main() -> i32 {\n  e::entry(4)\n}\n`,
+        `import "extra.rho" as e;\n${fatFn("usedFn")}\nfn main() -> i32 {\n  e.entry(4)\n}\n`,
         // entry is called; unusedThing is pub but nothing calls it, and its
         // own helper goes with it: the whole chain disappears.
         `${fatFn("entry")}\npub fn unusedThing(n: i32) -> i32 {\n  unusedHelper(n) + 1\n}\nfn unusedHelper(n: i32) -> i32 {\n  n * 5\n}\n`,
@@ -203,10 +203,10 @@ describe("rho build --report: the report's bytes sum to the module the command w
       const text = run.stdout;
       const names = fnLines(text).map((r) => r.name);
       // The IR names the module's stem, not the importing file's alias.
-      assert.ok(names.includes("extra::entry"), "the imported unit's called function is in the module");
-      assert.ok(!names.includes("extra::unusedThing"), "the unused pub fn is tree-shaken (module pub fns are not roots)");
-      assert.ok(!names.includes("extra::unusedHelper"), "its helper went with it");
-      assert.match(text, /^tree-shaken 3: extra::unusedHelper, extra::unusedThing, usedFn$/m);
+      assert.ok(names.includes("extra.entry"), "the imported unit's called function is in the module");
+      assert.ok(!names.includes("extra.unusedThing"), "the unused pub fn is tree-shaken (module pub fns are not roots)");
+      assert.ok(!names.includes("extra.unusedHelper"), "its helper went with it");
+      assert.match(text, /^tree-shaken 3: extra.unusedHelper, extra.unusedThing, usedFn$/m);
       assert.ok(!names.includes("usedFn"), "the root file's own uncalled function is tree-shaken too");
       // The per-unit split names both files with their own bodies' bytes.
       assert.match(text, /^units \(user code only\) 2$/m);

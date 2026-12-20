@@ -51,34 +51,34 @@ async function run(source: string, path = "test-result-main.rho"): Promise<{
 
 describe("Result main: the checker's shape law", () => {
   it("admits Result over i32, i64 and unit", () => {
-    assert.equal(check("fn main() -> Result[i32, string] { Result::Ok(1) }").ok, true);
-    assert.equal(check("fn main() -> Result[i64, string] { Result::Ok(1) }").ok, true);
-    assert.equal(check("fn main() -> Result[unit, string] { Result::Ok(()) }").ok, true);
+    assert.equal(check("fn main() -> Result[i32, string] { Result.Ok(1) }").ok, true);
+    assert.equal(check("fn main() -> Result[i64, string] { Result.Ok(1) }").ok, true);
+    assert.equal(check("fn main() -> Result[unit, string] { Result.Ok(()) }").ok, true);
   });
 
   it("rejects Result ok types outside the statuses main already admits", () => {
-    const errs = errorsOf("fn main() -> Result[string, string] { Result::Ok(\"x\") }");
+    const errs = errorsOf("fn main() -> Result[string, string] { Result.Ok(\"x\") }");
     assert.equal(errs.length, 1, errs.join("; "));
     assert.match(errs[0]!, /Result ok type must be i32, i64 or unit/);
-    const errs2 = errorsOf("fn main() -> Result[Array[i32], string] { Result::Ok([1]) }");
+    const errs2 = errorsOf("fn main() -> Result[Array[i32], string] { Result.Ok([1]) }");
     assert.match(errs2[0]!, /Result ok type must be i32, i64 or unit/);
   });
 
   it("rejects error types nothing can render", () => {
-    const errs = errorsOf("fn main() -> Result[i32, Array[i32]] { Result::Err([1]) }");
+    const errs = errorsOf("fn main() -> Result[i32, Array[i32]] { Result.Err([1]) }");
     assert.equal(errs.length, 1, errs.join("; "));
     assert.match(errs[0]!, /Result error type must be a string, a printable scalar or an enum/);
     const errs2 = errorsOf(`fn main() -> Result[i32, Bytes] {
-      Result::Err("x".intoBytes())
+      Result.Err("x".intoBytes())
     }`);
     assert.match(errs2[0]!, /Result error type must be/);
   });
 
   it("accepts every printable scalar as the error type", () => {
-    assert.equal(check("fn main() -> Result[i32, i64] { Result::Ok(1) }").ok, true);
-    assert.equal(check("fn main() -> Result[i32, bool] { Result::Ok(1) }").ok, true);
-    assert.equal(check("fn main() -> Result[unit, char] { Result::Ok(()) }").ok, true);
-    assert.equal(check("fn main() -> Result[i32, f64] { Result::Ok(1) }").ok, true);
+    assert.equal(check("fn main() -> Result[i32, i64] { Result.Ok(1) }").ok, true);
+    assert.equal(check("fn main() -> Result[i32, bool] { Result.Ok(1) }").ok, true);
+    assert.equal(check("fn main() -> Result[unit, char] { Result.Ok(()) }").ok, true);
+    assert.equal(check("fn main() -> Result[i32, f64] { Result.Ok(1) }").ok, true);
   });
 
   it("the old law keeps its voice for non-Result shapes", () => {
@@ -97,7 +97,7 @@ describe("Result main: the checker's shape law", () => {
   it("`?` inside a Result main propagates to the failure epilogue", () => {
     assert.equal(
       check(`fn work(n: i32) -> Result[i32, string] {
-        if n > 0 { Result::Ok(n) } else { Result::Err("bad") }
+        if n > 0 { Result.Ok(n) } else { Result.Err("bad") }
       }
       fn main() -> Result[i32, string] {
         work(1)?;
@@ -112,7 +112,7 @@ describe("Result main: the Ok path", () => {
   it("relays the scalar payload as main's value, leak-free", async () => {
     const { trapped, ret, stderr, stdout, liveObjects } = await run(
       `fn work(n: i64) -> Result[i64, string] {
-        if n > 0 { Result::Ok(n * 2) } else { Result::Err("negative") }
+        if n > 0 { Result.Ok(n * 2) } else { Result.Err("negative") }
       }
       fn main() -> Result[i64, string] {
         work(2600)
@@ -128,11 +128,11 @@ describe("Result main: the Ok path", () => {
   it("a unit Ok returns nothing and prints nothing", async () => {
     const { trapped, ret, stdout, liveObjects } = await run(
       `fn may(n: i32) -> Result[unit, string] {
-        if n >= 0 { Result::Ok(()) } else { Result::Err("negative") }
+        if n >= 0 { Result.Ok(()) } else { Result.Err("negative") }
       }
       fn main() -> Result[unit, string] {
         may(1)?;
-        Result::Ok(())
+        Result.Ok(())
       }`,
     );
     assert.equal(trapped, false);
@@ -142,7 +142,7 @@ describe("Result main: the Ok path", () => {
   });
 
   it("an i32 Ok keeps the plain main's exit law (the value, mod 256, is the status)", async () => {
-    const { ret } = await run("fn main() -> Result[i32, string] { Result::Ok(300) }");
+    const { ret } = await run("fn main() -> Result[i32, string] { Result.Ok(300) }");
     assert.equal(ret, 300);
   });
 });
@@ -151,11 +151,11 @@ describe("Result main: the Err law", () => {
   it("prints one pointed stderr line and ends the run, stdout untouched", async () => {
     const { stderr, stdout, trapped } = await run(
       `fn work(n: i64) -> Result[i64, string] {
-        if n > 0 { Result::Ok(n * 2) } else { Result::Err("negative") }
+        if n > 0 { Result.Ok(n * 2) } else { Result.Err("negative") }
       }
       fn main() -> Result[i64, string] {
         work(-5)?;
-        Result::Ok(0)
+        Result.Ok(0)
       }`,
       "example.rho",
     );
@@ -168,7 +168,7 @@ describe("Result main: the Err law", () => {
   it("an explicit return site points at the return keyword", async () => {
     const { stderr } = await run(
       `fn main() -> Result[i32, string] {
-        return Result::Err("no input");
+        return Result.Err("no input");
       }`,
     );
     assert.equal(stderr, "error: no input at test-result-main.rho:2:9\n");
@@ -178,7 +178,7 @@ describe("Result main: the Err law", () => {
     const { stderr, trapped } = await run(
       `enum Load { Fine, Over(i32) }
       fn main() -> Result[unit, Load] {
-        Result::Err(Load::Over(3))
+        Result.Err(Load.Over(3))
       }`,
     );
     assert.equal(trapped, true);
@@ -191,7 +191,7 @@ describe("Result main: the Err law", () => {
     const { stderr, trapped } = await run(
       `enum Load { Lost(string) }
       fn main() -> Result[unit, Load] {
-        Result::Err(Load::Lost("gone"))
+        Result.Err(Load.Lost("gone"))
       }`,
     );
     assert.equal(trapped, true);
@@ -205,7 +205,7 @@ describe("Result main: the Err law", () => {
     const { stderr, trapped } = await run(
       `enum Load { Bad(i32, string) }
       fn main() -> Result[unit, Load] {
-        Result::Err(Load::Bad(3, "x"))
+        Result.Err(Load.Bad(3, "x"))
       }`,
     );
     assert.equal(trapped, true);
@@ -216,7 +216,7 @@ describe("Result main: the Err law", () => {
     const { stderr, trapped } = await run(
       `enum Load { Fine }
       fn main() -> Result[unit, Load] {
-        Result::Err(Load::Fine)
+        Result.Err(Load.Fine)
       }`,
     );
     assert.equal(trapped, true);
@@ -228,7 +228,7 @@ describe("Result main: the Err law", () => {
       `struct P { x: i32 }
       enum Load { Wrap(P) }
       fn main() -> Result[unit, Load] {
-        Result::Err(Load::Wrap(P { x: 1 }))
+        Result.Err(Load.Wrap(P { x: 1 }))
       }`,
     );
     assert.equal(wrapped.stderr, "error: Wrap(P { x: 1 }) at test-result-main.rho:4:9\n");
@@ -238,7 +238,7 @@ describe("Result main: the Err law", () => {
         fn show(self) -> string { "load refused" }
       }
       fn main() -> Result[unit, Load] {
-        Result::Err(Load::Fine)
+        Result.Err(Load.Fine)
       }`,
     );
     assert.equal(user.stderr, "error: load refused at test-result-main.rho:6:9\n");
@@ -251,7 +251,7 @@ describe("Result main: the Err law", () => {
     const { stderr, trapped } = await run(
       `enum Load { Done(unit) }
       fn main() -> Result[unit, Load] {
-        Result::Err(Load::Done(()))
+        Result.Err(Load.Done(()))
       }`,
     );
     assert.equal(trapped, true);
@@ -261,7 +261,7 @@ describe("Result main: the Err law", () => {
   it("the trap record carries kind 7, the payload string and the site offset", async () => {
     const compiled = compile(
       `fn main() -> Result[i32, string] {
-        Result::Err("no input")
+        Result.Err("no input")
       }`,
       { path: "record.rho" },
     );
@@ -288,7 +288,7 @@ describe("Result main: the Err law", () => {
   it("a scalar Err payload renders like print", async () => {
     const { stderr } = await run(
       `fn main() -> Result[unit, i64] {
-        Result::Err(-42)
+        Result.Err(-42)
       }`,
     );
     assert.equal(stderr, "error: -42 at test-result-main.rho:2:9\n");
@@ -301,12 +301,12 @@ describe("Result main: the Err law", () => {
     const { stderr } = await run(
       `fn pick(n: i32) -> Result[i32, string] {
         if n < 0 {
-          return Result::Err("negative input");
+          return Result.Err("negative input");
         }
         if n == 0 {
-          return Result::Err("zero input");
+          return Result.Err("zero input");
         }
-        Result::Ok(n)
+        Result.Ok(n)
       }
       fn main() -> Result[i32, string] {
         pick(0)
@@ -321,10 +321,10 @@ describe("Result main: error-type edges", () => {
     // Array and Bytes were pinned; the other two non-renderable composite
     // kinds complete the refusal set with the same pointed message.
     const errs = errorsOf(`struct Fail { code: i32 }
-      fn main() -> Result[unit, Fail] { Result::Err(Fail { code: 1 }) }`);
+      fn main() -> Result[unit, Fail] { Result.Err(Fail { code: 1 }) }`);
     assert.equal(errs.length, 1, errs.join("; "));
     assert.match(errs[0]!, /Result error type must be a string, a printable scalar or an enum, found 'Fail'/);
-    const tuple = errorsOf("fn main() -> Result[unit, (i32, i32)] { Result::Err((1, 2)) }");
+    const tuple = errorsOf("fn main() -> Result[unit, (i32, i32)] { Result.Err((1, 2)) }");
     assert.match(tuple[0]!, /Result error type must be a string, a printable scalar or an enum, found '\(i32, i32\)'/);
   });
 
@@ -332,11 +332,11 @@ describe("Result main: error-type edges", () => {
     // The spec's rendering law: "<e> renders the way `print` renders a
     // value when E is a printable scalar". Only the i64 spelling ran at
     // runtime; the remaining scalars ride the same formatter.
-    const b = await run(`fn main() -> Result[unit, bool] { Result::Err(true) }`);
+    const b = await run(`fn main() -> Result[unit, bool] { Result.Err(true) }`);
     assert.equal(b.stderr, "error: true at test-result-main.rho:1:35\n");
-    const c = await run(`fn main() -> Result[unit, char] { Result::Err('x') }`);
+    const c = await run(`fn main() -> Result[unit, char] { Result.Err('x') }`);
     assert.equal(c.stderr, "error: x at test-result-main.rho:1:35\n");
-    const f = await run(`fn main() -> Result[unit, f64] { Result::Err(-0.5) }`);
+    const f = await run(`fn main() -> Result[unit, f64] { Result.Err(-0.5) }`);
     assert.equal(f.stderr, "error: -0.5 at test-result-main.rho:1:34\n");
   });
 
@@ -347,7 +347,7 @@ describe("Result main: error-type edges", () => {
     // same value shows.
     const { stderr, trapped } = await run(
       `fn main() -> Result[unit, Option[string]] {
-        Result::Err(Some("deep"))
+        Result.Err(Some("deep"))
       }`,
     );
     assert.equal(trapped, true);
@@ -358,7 +358,7 @@ describe("Result main: error-type edges", () => {
     const { stderr, trapped } = await run(
       `enum Wrap[T] { Of(T) }
       fn main() -> Result[unit, Wrap[string]] {
-        Result::Err(Wrap::Of("boom"))
+        Result.Err(Wrap.Of("boom"))
       }`,
     );
     assert.equal(trapped, true);
@@ -370,7 +370,7 @@ describe("Result main: the epilogue's Show resolution (mainErrShow)", () => {
   it("resolves the synthesized default for an enum error type", () => {
     const result = check(
       `enum Load { Fine, Over(i32) }
-      fn main() -> Result[unit, Load] { Result::Err(Load::Over(3)) }`,
+      fn main() -> Result[unit, Load] { Result.Err(Load.Over(3)) }`,
     );
     assert.equal(result.ok, true);
     assert.equal(result.mainErrShow, "Load__show");
@@ -383,28 +383,28 @@ describe("Result main: the epilogue's Show resolution (mainErrShow)", () => {
       impl Show for Load {
         fn show(self) -> string { "load refused" }
       }
-      fn main() -> Result[unit, Load] { Result::Err(Load::Fine) }`,
+      fn main() -> Result[unit, Load] { Result.Err(Load.Fine) }`,
     );
     assert.equal(result.ok, true);
     assert.equal(result.mainErrShow, "Load__show");
   });
 
   it("unset for the scalar and string error types (they render without Show)", () => {
-    assert.equal(check(`fn main() -> Result[i32, string] { Result::Err("x") }`).mainErrShow, undefined);
-    assert.equal(check(`fn main() -> Result[i32, i32] { Result::Err(1) }`).mainErrShow, undefined);
+    assert.equal(check(`fn main() -> Result[i32, string] { Result.Err("x") }`).mainErrShow, undefined);
+    assert.equal(check(`fn main() -> Result[i32, i32] { Result.Err(1) }`).mainErrShow, undefined);
   });
 
   it("unset when the enum has no Show member (the fallback renders the variant name)", () => {
     const result = check(
       `enum Load { Done(unit) }
-      fn main() -> Result[unit, Load] { Result::Err(Load::Done(())) }`,
+      fn main() -> Result[unit, Load] { Result.Err(Load.Done(())) }`,
     );
     assert.equal(result.ok, true);
     assert.equal(result.mainErrShow, undefined);
   });
 
   it("unset for a library module without main", () => {
-    const result = check(`enum Load { Fine }\nfn work() -> Result[unit, Load] { Result::Err(Load::Fine) }`);
+    const result = check(`enum Load { Fine }\nfn work() -> Result[unit, Load] { Result.Err(Load.Fine) }`);
     assert.equal(result.ok, true);
     assert.equal(result.mainErrShow, undefined);
   });

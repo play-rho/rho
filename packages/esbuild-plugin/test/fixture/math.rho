@@ -5,7 +5,7 @@ pub fn twice(n: i32) -> i32 {
 }
 
 pub fn greet(name: string) -> string {
-  lib::decorate(name)
+  lib.decorate(name)
 }
 
 pub fn total(n: i64) -> i64 {
@@ -24,5 +24,5 @@ pub fn half(n: f64) -> f64 {
 
 fn main() -> i32 {
   println("rho ready");
-  twice(lib::answer())
+  twice(lib.answer())
 }

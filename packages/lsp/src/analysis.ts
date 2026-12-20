@@ -83,11 +83,11 @@ export interface ProjectTables {
   /**
    * The merged program's overload sets: set name -> every member's signature,
    * in declaration order (see `CheckResult.overloads`). Qualified set names
-   * (`mod::f`) appear here just as they appear in `functions`.
+   * (`mod.f`) appear here just as they appear in `functions`.
    */
   overloads: Map<string, readonly Compiler.FnSignature[]>;
   /**
-   * The merged program's top-level constants by merged name (`mod::NAME`):
+   * The merged program's top-level constants by merged name (`mod.NAME`):
    * qualified hover and module-member completion answer from it.
    */
   consts: Map<string, Compiler.ConstDef>;
@@ -791,7 +791,7 @@ function formatConstDefaultText(expr: Expr): string {
     case "IdentExpr":
       return expr.name;
     case "PathExpr":
-      return expr.segments.join("::");
+      return expr.segments.join(".");
     case "UnaryExpr":
       return `-${formatConstDefaultText(expr.operand)}`;
     case "CallExpr":
@@ -1030,13 +1030,13 @@ export function formatVariantSignature(
   if (layout !== undefined) {
     const payloads = layout.payloads ?? (layout.payload !== undefined ? [layout.payload] : []);
     return payloads.length > 0
-      ? `${enumName}::${layout.name}(${payloads.map(formatRhoType).join(", ")})`
-      : `${enumName}::${layout.name}`;
+      ? `${enumName}.${layout.name}(${payloads.map(formatRhoType).join(", ")})`
+      : `${enumName}.${layout.name}`;
   }
   if (variant.payload !== undefined && variant.payload.length > 0) {
-    return `${enumName}::${variant.name}(${variant.payload.map(formatTypeExpr).join(", ")})`;
+    return `${enumName}.${variant.name}(${variant.payload.map(formatTypeExpr).join(", ")})`;
   }
-  return `${enumName}::${variant.name}`;
+  return `${enumName}.${variant.name}`;
 }
 
 export function rhoMarkdown(code: string, extraDoc?: string): MarkupContent {
@@ -1978,16 +1978,16 @@ function findContextInExpr(expr: Expr, offset: number): AstContext | undefined {
       return { kind: "path", expr };
     case "IdentExpr":
       // A resolved analysis's merged module rewrites every qualified use
-      // (`sort::byCmp`) into one identifier carrying the qualified name —
+      // (`sort.byCmp`) into one identifier carrying the qualified name —
       // the merge's own spelling rule. The path contexts the qualified
-      // queries read are the same spelling split on `::`, so a use under a
+      // queries read are the same spelling split on `.`, so a use under a
       // resolved analysis answers exactly like one under a plain parse
       // (only a merged module produces qualified-name identifiers; a plain
       // parse keeps its PathExpr nodes).
-      if (expr.name.includes("::")) {
+      if (expr.name.includes(".")) {
         return {
           kind: "path",
-          expr: { kind: "PathExpr", segments: expr.name.split("::"), span: expr.span },
+          expr: { kind: "PathExpr", segments: expr.name.split("."), span: expr.span },
         };
       }
       return undefined;
@@ -2833,13 +2833,13 @@ function buildModuleIndex(module: Module): ModuleIndex {
         return;
       case "IdentExpr":
         // A resolved analysis's merged module rewrites every qualified use
-        // (`sort::byCmp`) into one identifier carrying the qualified name —
+        // (`sort.byCmp`) into one identifier carrying the qualified name —
         // the path contexts the qualified queries read are the same spelling
-        // split on `::`.
-        if (expr.name.includes("::")) {
+        // split on `.`.
+        if (expr.name.includes(".")) {
           record([expr.span], {
             kind: "path",
-            expr: { kind: "PathExpr", segments: expr.name.split("::"), span: expr.span },
+            expr: { kind: "PathExpr", segments: expr.name.split("."), span: expr.span },
           });
         }
         return;
@@ -3166,7 +3166,7 @@ export function resolveEnumDefByName(
 /**
  * The checker's type table under a (possibly qualified, possibly
  * instantiated) type name: the document's own check first, then the merged
- * project tables an imported module's items live in (`fmt::Spec`).
+ * project tables an imported module's items live in (`fmt.Spec`).
  */
 function lookupType(
   doc: AnalysisDoc,
@@ -3308,7 +3308,7 @@ function declDocComment(doc: AnalysisDoc, nameSpan: Span): string | undefined {
   return moduleDocCommentAbove(owner, nameSpan);
 }
 
-/** The enum's display name in a variant hover or signature: the builtin Option/Result spellings stay unparameterized (`Option::Some`), a user enum's resolved name stands (a module-qualified one included). */
+/** The enum's display name in a variant hover or signature: the builtin Option/Result spellings stay unparameterized (`Option.Some`), a user enum's resolved name stands (a module-qualified one included). */
 function variantEnumLabel(def: EnumDef): string {
   return def.genericBase ?? def.name;
 }
@@ -3316,8 +3316,8 @@ function variantEnumLabel(def: EnumDef): string {
 /**
  * Whether `node` — the innermost call or path at the hover position — spells
  * an enum constructor's name at `word`: a call whose callee is the plain
- * identifier or a path ending in it (`Option::Some`), or a bare path value
- * (`Option::None`). A method call's callee (a `recv.name` field access) is
+ * identifier or a path ending in it (`Option.Some`), or a bare path value
+ * (`Option.None`). A method call's callee (a `recv.name` field access) is
  * not a constructor.
  */
 function isEnumCtorName(node: Record<string, unknown>, word: string): boolean {
@@ -3332,7 +3332,7 @@ function isEnumCtorName(node: Record<string, unknown>, word: string): boolean {
   return false;
 }
 
-/** Whether a PathExpr's last segment is `word` (`Option::Some` ends in `Some`). */
+/** Whether a PathExpr's last segment is `word` (`Option.Some` ends in `Some`). */
 function pathEndsWith(node: Record<string, unknown>, word: string): boolean {
   const segments = node.segments as string[] | undefined;
   if (segments === undefined || segments.length === 0) return false;
@@ -3342,12 +3342,12 @@ function pathEndsWith(node: Record<string, unknown>, word: string): boolean {
 /**
  * The signature line of one resolved enum variant, from the checker's
  * layout: payloads printed when the variant carries them
- * (`Option::Some(i32)`), the bare `Enum::Variant` spelling otherwise.
+ * (`Option.Some(i32)`), the bare `Enum.Variant` spelling otherwise.
  */
 function variantLayoutSignature(enumLabel: string, layout: VariantLayout): string {
   return layout.payloads.length > 0
-    ? `${enumLabel}::${layout.name}(${layout.payloads.map(formatRhoType).join(", ")})`
-    : `${enumLabel}::${layout.name}`;
+    ? `${enumLabel}.${layout.name}(${layout.payloads.map(formatRhoType).join(", ")})`
+    : `${enumLabel}.${layout.name}`;
 }
 
 /**
@@ -3372,8 +3372,8 @@ function structFieldItems(
   const ownDecl = findStructDecl(doc.module, baseTypeName(name));
   let def: StructDef | undefined;
   let decl: StructDecl | undefined;
-  if (name.includes("::")) {
-    // An imported struct (`fmt::Spec`, aliased as `f::Spec`): the merged
+  if (name.includes(".")) {
+    // An imported struct (`fmt.Spec`, aliased as `f.Spec`): the merged
     // tables resolve the qualified name; the declaration lives in the
     // module's own AST. The head may spell either the import's local name
     // (the written text) or the module's internal name (the merged AST's
@@ -3381,7 +3381,7 @@ function structFieldItems(
     // the internal spelling either way.
     const looked = lookupType(doc, name);
     if (looked !== undefined && looked.kind === "struct") def = looked.def;
-    const cut = name.indexOf("::");
+    const cut = name.indexOf(".");
     const module = importedModule(doc, name.slice(0, cut));
     const scanKey =
       module !== undefined ? `${module.name}${name.slice(cut)}` : name;
@@ -3537,14 +3537,14 @@ function structLiteralFieldCompletionsAt(
     const nameToken = identBeforeBracketGroup(tokens, inner);
     if (nameToken === undefined) return undefined;
     const qualifier = qualifierBeforeStructBrace(tokens, inner);
-    name = qualifier !== undefined ? `${qualifier}::${nameToken.text}` : nameToken.text;
+    name = qualifier !== undefined ? `${qualifier}.${nameToken.text}` : nameToken.text;
   }
   return structFieldItems(doc, name, provided);
 }
 
-/** The `mod::` qualifier before a struct literal's `{` (tokens already checked to be an `Ident ::` pair), or undefined for a bare head. */
+/** The `mod.` qualifier before a struct literal's `{` (tokens already checked to be an `Ident .` pair), or undefined for a bare head. */
 function qualifierBeforeStructBrace(tokens: Token[], braceIdx: number): string | undefined {
-  if (braceIdx >= 3 && tokens[braceIdx - 1]!.kind === "Ident" && tokens[braceIdx - 2]!.kind === "ColonColon" && tokens[braceIdx - 3]!.kind === "Ident") {
+  if (braceIdx >= 3 && tokens[braceIdx - 1]!.kind === "Ident" && tokens[braceIdx - 2]!.kind === "Dot" && tokens[braceIdx - 3]!.kind === "Ident") {
     return tokens[braceIdx - 3]!.text;
   }
   return undefined;
@@ -3614,7 +3614,7 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   const range = spanToRange(doc.text, interp ?? token.span);
   const ctx = findAstContext(doc.module, offset);
 
-  // A variant-as-fn-value path (`E2::A` where the expected type is the fn
+  // A variant-as-fn-value path (`E2.A` where the expected type is the fn
   // type `(P) -> E2`): hover spells the constructor's fn type — the value the
   // site compiles to, not the enum it came from. Checked before the ordinary
   // qualified-item hover, which would answer with the variant's call shape.
@@ -3637,12 +3637,12 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
     if (contextHover !== null) return contextHover;
   }
 
-  // An enum constructor's name (`Some(5)`, `Option::Some`, `Option::None`,
+  // An enum constructor's name (`Some(5)`, `Option.Some`, `Option.None`,
   // a bare user variant): the checker resolved the site, so its tables name
   // the variant, its payload types and the owning enum — hover spells
   // exactly that, for the builtin constructors as for a file's own. The
   // resolution keys the call (`Some(5)`) or the bare path value
-  // (`Option::None`); a qualified call's own callee path has no entry of
+  // (`Option.None`); a qualified call's own callee path has no entry of
   // its own, so the call is asked first. A name the checker did not resolve
   // as a constructor (a shadowing fn, a local) never reaches here and
   // hovers as what it is.
@@ -3822,11 +3822,11 @@ function hoverFromContext(
 ): Hover | null {
   switch (ctx.kind) {
     case "type": {
-      // Qualified type (`vector::Point`, `j::Point`): the module segment and
+      // Qualified type (`vector.Point`, `j.Point`): the module segment and
       // the item resolve through the merged project tables; both spell the
       // head the document writes (an alias included).
-      if (ctx.name.includes("::")) {
-        const parts = ctx.name.split("::");
+      if (ctx.name.includes(".")) {
+        const parts = ctx.name.split(".");
         if (parts.length === 2) {
           const displayHead = writtenHeadOfSpan(doc, ctx.span) ?? parts[0]!;
           if (onModuleHead(doc, word, parts[0]!, parts[1])) {
@@ -3935,11 +3935,11 @@ function hoverFromContext(
       return null;
     }
     case "structLitName": {
-      // Qualified struct literal (`vec::Vec3 { ... }`, `j::Vec3 { ... }`):
+      // Qualified struct literal (`vec.Vec3 { ... }`, `j.Vec3 { ... }`):
       // the module segment and the type resolve through the merged project
       // tables; both spell the head the document writes.
-      if (ctx.structName.includes("::")) {
-        const parts = ctx.structName.split("::");
+      if (ctx.structName.includes(".")) {
+        const parts = ctx.structName.split(".");
         if (parts.length === 2) {
           const displayHead = writtenHeadOfSpan(doc, ctx.span) ?? parts[0]!;
           if (onModuleHead(doc, word, parts[0]!, parts[1])) {
@@ -3988,8 +3988,8 @@ function hoverFromContext(
       return null;
     }
     case "path": {
-      // Module-qualified references: `vector::helper`, `vector::Point`,
-      // `vector::Color::Red`, `j::parse` — the module segment, the item, or
+      // Module-qualified references: `vector.helper`, `vector.Point`,
+      // `vector.Color.Red`, `j.parse` — the module segment, the item, or
       // the variant. The head hovers as the name the document writes (an
       // alias included), the item through the merged tables.
       const qualifiedSegs = plainPathSegments(ctx.expr);
@@ -4039,11 +4039,11 @@ function hoverFromContext(
       return null;
     }
     case "variantPat": {
-      // Qualified pattern (`vector::Color::Red`, `j::Color::Red`): the
+      // Qualified pattern (`vector.Color.Red`, `j.Color.Red`): the
       // enumName arrives pre-joined; hover names the module, the enum, or
       // the variant, spelling the head the document writes.
-      if (ctx.pat.enumName !== undefined && ctx.pat.enumName.includes("::")) {
-        const parts = ctx.pat.enumName.split("::");
+      if (ctx.pat.enumName !== undefined && ctx.pat.enumName.includes(".")) {
+        const parts = ctx.pat.enumName.split(".");
         if (parts.length === 2) {
           const displayHead = writtenHeadOfSpan(doc, ctx.pat.span) ?? parts[0]!;
           if (onModuleHead(doc, word, parts[0]!, parts[1])) {
@@ -4184,7 +4184,7 @@ function importedModule(doc: AnalysisDoc, name: string): ProjectModuleInfo | und
     : undefined;
 }
 
-/** Hover for the module segment of a qualified reference (`vector::helper`). */
+/** Hover for the module segment of a qualified reference (`vector.helper`). */
 function hoverForImportedModule(
   doc: AnalysisDoc,
   name: string,
@@ -4200,8 +4200,8 @@ function hoverForImportedModule(
 
 /**
  * Hover for a module-qualified item through the merged project tables:
- * `vector::helper` (a function), `vector::Point` (a type),
- * `vector::Color::Red` (a variant). Returns null outside project mode.
+ * `vector.helper` (a function), `vector.Point` (a type),
+ * `vector.Color.Red` (a variant). Returns null outside project mode.
  */
 function hoverForQualifiedItem(
   doc: AnalysisDoc,
@@ -4216,8 +4216,8 @@ function hoverForQualifiedItem(
   if (owner === undefined) return null;
   // The merged tables key the item under the module's INTERNAL name; the
   // hover TEXT spells the name as the document writes it (alias included).
-  const qualified = `${owner.name}::${itemName}`;
-  const display = `${moduleName}::${itemName}`;
+  const qualified = `${owner.name}.${itemName}`;
+  const display = `${moduleName}.${itemName}`;
 
   if (variantName === undefined) {
     // A module constant: the checker's table answers by the merged name.
@@ -4257,7 +4257,7 @@ function hoverForQualifiedItem(
       return { contents: rhoMarkdown(lines.join("\n"), docMarkdown(docText)), range };
     }
     // A generic's own signature: the checker's tables key monomorphized
-    // instances (`sort::byCmp__i32`), so the declaration answers from the
+    // instances (`sort.byCmp__i32`), so the declaration answers from the
     // merged module's AST — the type parameters spelled as written, the
     // merged (qualified) name on the line.
     const decl = findFnDecl(doc.module, qualified);
@@ -4286,8 +4286,8 @@ function hoverForQualifiedItem(
       if (variant !== undefined) {
         const text =
           variant.payloads.length > 0
-            ? `${display}::${variant.name}(${variant.payloads.map(formatRhoType).join(", ")})`
-            : `${display}::${variant.name}`;
+            ? `${display}.${variant.name}(${variant.payloads.map(formatRhoType).join(", ")})`
+            : `${display}.${variant.name}`;
         return { contents: rhoMarkdown(`(variant) ${text}`), range };
       }
       return null;
@@ -4296,7 +4296,7 @@ function hoverForQualifiedItem(
     return { contents: rhoMarkdown(`(enum) ${display} { ${variants} }`), range };
   }
 
-  // A trait has no entry in the constructor tables: `dyn vec::Shape` answers
+  // A trait has no entry in the constructor tables: `dyn vec.Shape` answers
   // from the imported module's own (shifted) AST, mangled name included.
   if (variantName === undefined) {
     const trait = findTraitDecl(owner.ast, qualified);
@@ -4380,7 +4380,7 @@ export function importPathPrefixAt(
  * The completions for an extern header's module string: the wasm import
  * module names the document's extern declarations already use, deduped,
  * each naming the externs that bind it. The module is the extern feature's
- * namespace segment — there is no `ns::` form, the string literal is the
+ * namespace segment — there is no `ns.` form, the string literal is the
  * whole spelling — and a second extern almost always repeats a module an
  * earlier one introduced (the `--extern env=shim.mjs` namespace).
  */
@@ -4405,7 +4405,7 @@ function externModuleCompletions(doc: AnalysisDoc, prefix: string): CompletionIt
 }
 
 /**
- * The completion items at `position`: the `.` and `::` trigger completions
+ * The completion items at `position`: the `.` and `.` trigger completions
  * when the characters before the word resolve to a typed receiver or an enum,
  * and otherwise only what the position can take — types where a type is
  * written, trait names where a bound or a `dyn` is written, and elsewhere
@@ -4426,7 +4426,7 @@ export function completionsAt(
 
   // An extern header's module string completes the wasm import modules the
   // document's externs use — the feature's namespace segment (the module is
-  // the string literal; there is no `ns::` form). Before every other
+  // the string literal; there is no `ns.` form). Before every other
   // trigger: the prefix walk-back below would read the string's text as
   // identifier characters.
   const externModule = externModulePrefixAt(doc, offset);
@@ -4450,13 +4450,13 @@ export function completionsAt(
     }
   }
 
-  // Trigger `::`: complete what the qualifier resolves to — an enum's
+  // Trigger `.`: complete what the qualifier resolves to — an enum's
   // variants, an imported module's pub surface (project or std unit), or a
   // qualified enum's variants — filtered to the partial name like every
   // other trigger. `moduleSurface`, when given, answers for the modules the
   // document's own tables do not carry (the std units the server can read).
-  if (prefixStart >= 2 && doc.text.slice(prefixStart - 2, prefixStart) === "::") {
-    const variantItems = colonColonCompletions(doc, prefixStart - 2, moduleSurface);
+  if (prefixStart >= 1 && doc.text.slice(prefixStart - 1, prefixStart) === ".") {
+    const variantItems = qualifiedDotCompletions(doc, prefixStart - 1, moduleSurface);
     if (variantItems !== undefined) {
       return filterByPrefix(variantItems, prefix);
     }
@@ -4657,7 +4657,7 @@ function generalCompletions(
   // trait has no use as a bare name outside a bound, an impl header or after
   // `dyn`, so it is not offered here. A struct or enum name in a value
   // position is only useful as the start of its constructor, so it expands
-  // into one: `Order { id: $1 }`, `Color::$0`.
+  // into one: `Order { id: $1 }`, `Color.$0`.
   for (const item of doc.module.items) {
     switch (item.kind) {
       case "FnDecl": {
@@ -4720,7 +4720,7 @@ function generalCompletions(
             kind: CompletionItemKind.Enum,
             detail: `enum ${item.name}`,
             insertTextFormat: 2,
-            insertText: `${item.name}::$0`,
+            insertText: `${item.name}.$0`,
           },
           RANK_DECL,
         );
@@ -4746,7 +4746,7 @@ function generalCompletions(
   }
 
   // 3b. The project's pub exports that are not in scope: each offers the
-  //     qualified spelling (`vec::make`) as its insert text and carries the
+  //     qualified spelling (`vec.make`) as its insert text and carries the
   //     import line as an additional text edit. Items already offered in a
   //     higher rank (a local, an in-file declaration, a builtin of the same
   //     name) were added first, so `add`'s seen-set drops the shadowed
@@ -4770,8 +4770,8 @@ function generalCompletions(
           detail:
             candidate.detail !== undefined
               ? `${candidate.importPath} — ${candidate.detail}`
-              : `${candidate.importPath} — ${candidate.module}::${candidate.name}`,
-          insertText: `${candidate.module}::${candidate.name}`,
+              : `${candidate.importPath} — ${candidate.module}.${candidate.name}`,
+          insertText: `${candidate.module}.${candidate.name}`,
           filterText: candidate.name,
           additionalTextEdits: [importInsertionEdit(doc, candidate.importPath)],
         },
@@ -4941,8 +4941,8 @@ function matchArmVariantsAt(doc: AnalysisDoc, offset: number): CompletionItem[] 
       kind: CompletionItemKind.EnumMember,
       detail:
         payloads.length > 0
-          ? `${enumLabel}::${name}(${payloads.join(", ")})`
-          : `${enumLabel}::${name}`,
+          ? `${enumLabel}.${name}(${payloads.join(", ")})`
+          : `${enumLabel}.${name}`,
     });
   };
   // The builtin constructors: wherever an Option/Result sits in the
@@ -5215,13 +5215,13 @@ function bracketContext(doc: AnalysisDoc, open: number[], inner: number): NameCo
  */
 function nameContextAt(doc: AnalysisDoc, offset: number, open?: number[]): NameContext {
   const tokens = doc.tokens;
-  // A qualified path (`mod::Item`) asks for the kind of name its first segment does.
+  // A qualified path (`mod.Item`) asks for the kind of name its first segment does.
   let at = tokenCountBefore(tokens, offset);
   const word = at;
-  while (at >= 2 && tokens[at - 1]!.kind === "ColonColon") at -= 2;
+  while (at >= 2 && tokens[at - 1]!.kind === "Dot") at -= 2;
   if (at !== word && tokens[at - 1]?.kind === "Ident") at -= 1;
 
-  // `at` only walks back over `::` and identifier tokens, which open and close
+  // `at` only walks back over `.` and identifier tokens, which open and close
   // nothing: the bracket state the caller holds for the whole prefix answers
   // for `at` too. A single-position caller (completion) omits it and the
   // state is computed here.
@@ -5247,7 +5247,6 @@ function nameContextAt(doc: AnalysisDoc, offset: number, open?: number[]): NameC
         trait?.kind === "Impl" ||
         (trait?.kind === "Ident" &&
           (tokens[at - 3]?.kind === "Impl" ||
-            tokens[at - 3]?.kind === "ColonColon" ||
             findTraitDecl(doc.module, trait.text) !== undefined));
       return implHeader ? "implTarget" : "value";
     }
@@ -5776,7 +5775,7 @@ function substituteTypeTexts(
 /** The fields of the struct `structName`, checker layout when available. */
 function fieldCompletionsOf(doc: AnalysisDoc, structName: string): CompletionItem[] {
   // A monomorphized receiver names its type with concrete arguments
-  // (`pqueue::Heap[i32]`); the declaration is authored over the base name.
+  // (`pqueue.Heap[i32]`); the declaration is authored over the base name.
   const base = baseTypeName(structName);
   const structDecl = findStructDecl(doc.module, structName) ?? findStructDecl(doc.module, base);
   const structDef = resolveStructDefByName(doc, structName) ?? resolveStructDefByName(doc, base);
@@ -5857,6 +5856,15 @@ function dotCompletions(
       ? contextReceiverIdentText(doc, cursorOffset)
       : findIdentBeforeOffset(doc.tokens, dotOffset)?.text;
   if (receiver === undefined) {
+    // The fixed resolution order: a name that resolves to no VALUE may still
+    // be a TYPE — an in-document enum's exact name answers its VARIANTS (the
+    // qualifier surface the caller tries next), not the member machinery.
+    // Declining here hands the dot to that branch; a case-insensitive
+    // near-miss keeps the "did you mean this type" guess below.
+    const head = findIdentBeforeOffset(doc.tokens, dotOffset)?.text;
+    if (head !== undefined && findEnumDecl(doc.module, head) !== undefined) {
+      return undefined;
+    }
     // A receiver that names a builtin collection TYPE offers the `Type.new()`
     // sugar arities — ahead of the recovery guess, so `Array.` keeps its
     // constructor forms when no local shadows the name.
@@ -5954,7 +5962,7 @@ const DOT_REPAIR_MEMBER = "rhoDotMember";
 /**
  * The last-resort dot answer: the parser DROPPED the statement the dot lives
  * in (a dot followed by `,` or `)` inside an argument list recovers nothing —
- * `text::contains(s.trim()., "x")` mid-edit has no field access to read), so
+ * `text.contains(s.trim()., "x")` mid-edit has no field access to read), so
  * no direct path can type the receiver. The repair re-checks a patched copy:
  * a placeholder member right after the dot, the partial member text dropped —
  * the repaired statement parses, the checker types the receiver expression,
@@ -5996,7 +6004,7 @@ function repairedDotCompletions(
 
 /**
  * The receiver's type as a type-expression spelling (`string`,
- * `Array[string]`, `vec::Point`), the text the first-parameter acceptance
+ * `Array[string]`, `vec.Point`), the text the first-parameter acceptance
  * check compares against. Undefined for the receivers no free function can
  * take as a first parameter (a tuple shape mid-edit, a fixed array whose
  * length a parameter cannot spell).
@@ -6071,8 +6079,8 @@ function firstParamAccepts(
  * The snippet that writes the callable form of a module fn after a dot: the
  * full qualified call with the receiver spelled as the first argument (its
  * source text when the receiver is a plain name, a placeholder otherwise)
- * and one tab stop per remaining parameter — picking `text::split` after
- * `parts.` writes `text::split(parts, sep)` with the separator selected.
+ * and one tab stop per remaining parameter — picking `text.split` after
+ * `parts.` writes `text.split(parts, sep)` with the separator selected.
  */
 function callableModuleFnInsert(
   fn: FnDecl,
@@ -6094,7 +6102,7 @@ function callableModuleFnInsert(
 /**
  * The imported modules' free functions whose first parameter accepts the
  * receiver, appended below the receiver's own methods: `parts.` after an
- * `import "std/text";` offers `text::split` beside `len`, spelling the
+ * `import "std/text";` offers `text.split` beside `len`, spelling the
  * callable form the site compiles to. The discovery surface for the
  * method-style call law — the item shows the fn's own signature (the
  * receiver visible as the first parameter, the receiver's concrete type
@@ -6126,7 +6134,7 @@ function withCallableModuleFns(
     if (!root.imports.some((imp) => imp.module === module.name)) continue;
     for (const item of module.ast.items) {
       if (item.kind !== "FnDecl" || !item.isPub || item.name === "<error>") continue;
-      const bare = item.name.slice(module.name.length + 2);
+      const bare = item.name.slice(module.name.length + 1);
       if (listed.has(bare) || listed.has(item.name) || seenBare.has(bare)) continue;
       const first = item.params[0];
       if (first === undefined || first.name === "self") continue;
@@ -6213,7 +6221,7 @@ function hoverForConstructorSugar(
   return { contents: rhoMarkdown(lines.join("\n"), note), range };
 }
 
-function colonColonCompletions(
+function qualifiedDotCompletions(
   doc: AnalysisDoc,
   colonOffset: number,
   moduleSurface?: (moduleName: string) => CompletionItem[] | undefined,
@@ -6224,13 +6232,13 @@ function colonColonCompletions(
   }
   const qualifier = qualifierToken.text;
 
-  // A qualified variant position (`vec::Color::`): the qualifier is the enum,
+  // A qualified variant position (`vec.Color.`): the qualifier is the enum,
   // the text before it names its module. Answered through the module's own
   // (mangled) AST, like the qualified hover.
-  if (qualifierToken.span.start >= 2) {
-    const before = doc.text.slice(qualifierToken.span.start - 2, qualifierToken.span.start);
-    if (before === "::") {
-      const moduleToken = findIdentBeforeOffset(doc.tokens, qualifierToken.span.start - 2);
+  if (qualifierToken.span.start >= 1) {
+    const before = doc.text.slice(qualifierToken.span.start - 1, qualifierToken.span.start);
+    if (before === ".") {
+      const moduleToken = findIdentBeforeOffset(doc.tokens, qualifierToken.span.start - 1);
       if (moduleToken !== undefined) {
         const qualifiedEnum = qualifiedEnumVariants(doc, moduleToken.text, qualifier);
         if (qualifiedEnum !== undefined) return qualifiedEnum;
@@ -6250,7 +6258,7 @@ function colonColonCompletions(
   }
 
   // The builtin Option/Result qualifiers: their constructors are the
-  // checker's, not any source enum's, and `Option::Some` is a spelling an
+  // checker's, not any source enum's, and `Option.Some` is a spelling an
   // arm or a value writes — the generic letters stand where the
   // instantiation's types go.
   if (qualifier === "Option" || qualifier === "Result") {
@@ -6263,8 +6271,8 @@ function colonColonCompletions(
       kind: CompletionItemKind.EnumMember,
       detail:
         payloads.length > 0
-          ? `${qualifier}::${name}(${payloads.join(", ")})`
-          : `${qualifier}::${name}`,
+          ? `${qualifier}.${name}(${payloads.join(", ")})`
+          : `${qualifier}.${name}`,
     }));
   }
 
@@ -6283,8 +6291,8 @@ function colonColonCompletions(
 }
 
 /**
- * The variants of an imported module's enum (`vec::Color::`), each with its
- * payload signature. Undefined when `moduleName::enumName` is not an enum an
+ * The variants of an imported module's enum (`vec.Color.`), each with its
+ * payload signature. Undefined when `moduleName.enumName` is not an enum an
  * imported module declares — the caller tries the plain-enum and module
  * shapes next.
  */
@@ -6299,8 +6307,8 @@ function qualifiedEnumVariants(
   if (module === undefined) return undefined;
   // The merged AST keys the enum under the module's internal name; the
   // signatures spell the name the document writes (alias included).
-  const qualified = `${module.name}::${enumName}`;
-  const display = `${moduleName}::${enumName}`;
+  const qualified = `${module.name}.${enumName}`;
+  const display = `${moduleName}.${enumName}`;
   const enumDecl = module.ast.items.find(
     (item) => item.kind === "EnumDecl" && item.name === qualified,
   );
@@ -6314,7 +6322,7 @@ function qualifiedEnumVariants(
 }
 
 /**
- * The pub surface of an imported module (`vec::` with the caret after the
+ * The pub surface of an imported module (`vec.` with the caret after the
  * colons): its pub functions with their signatures — the overload sets the
  * merged tables carry one line each — structs with their fields, enums and
  * traits, all read from the module's own (mangled) AST with the details the
@@ -6331,7 +6339,7 @@ export function projectModuleCompletions(
   if (project === undefined) return undefined;
   const module = importedModule(doc, moduleName);
   if (module === undefined) return undefined;
-  const prefix = `${module.name}::`;
+  const prefix = `${module.name}.`;
   const items: CompletionItem[] = [];
   const seen = new Set<string>();
   for (const item of module.ast.items) {
@@ -6561,18 +6569,18 @@ function signaturesOfName(doc: AnalysisDoc, name: string): SignatureInformation[
   return [];
 }
 
-/** The signature list of a qualified callee (`vec::make`, `vec::Color::Red`). */
+/** The signature list of a qualified callee (`vec.make`, `vec.Color.Red`). */
 function signaturesOfQualified(doc: AnalysisDoc, callee: string): SignatureInformation[] {
-  const parts = callee.split("::");
+  const parts = callee.split(".");
   if (parts.length === 2) {
-    // An in-file enum's variant call (`Color::Rgb(1, 2)`): the payloads are
+    // An in-file enum's variant call (`Color.Rgb(1, 2)`): the payloads are
     // the parameters.
     const enumDecl = findEnumDecl(doc.module, parts[0]!);
     const variant = enumDecl?.variants.find((v) => v.name === parts[1]);
     if (enumDecl !== undefined && variant !== undefined) {
       const def = resolveEnumDefByName(doc, enumDecl.name);
       const layout = def?.variants.find((v) => v.name === variant.name);
-      let label = `${enumDecl.name}::${variant.name}(`;
+      let label = `${enumDecl.name}.${variant.name}(`;
       const spans: Array<[number, number]> = [];
       const appendPayload = (text: string): void => {
         if (spans.length > 0) label += ", ";
@@ -6589,10 +6597,10 @@ function signaturesOfQualified(doc: AnalysisDoc, callee: string): SignatureInfor
       return [signatureOf(`${label})`, spans)];
     }
   }
-  // A project module's item: the merged tables key it `mod::name`.
+  // A project module's item: the merged tables key it `mod.name`.
   const overloads = doc.project?.overloads.get(callee);
   if (overloads !== undefined && overloads.length > 0) {
-    const module = doc.project?.modules.find((m) => callee.startsWith(`${m.name}::`));
+    const module = doc.project?.modules.find((m) => callee.startsWith(`${m.name}.`));
     const plainName = parts[parts.length - 1]!;
     const isPub = module?.ast.items.some(
       (item) => item.kind === "FnDecl" && item.name === callee && item.isPub,
@@ -6604,7 +6612,7 @@ function signaturesOfQualified(doc: AnalysisDoc, callee: string): SignatureInfor
   }
   const single = doc.project?.functions.get(callee);
   if (single !== undefined) {
-    const module = doc.project?.modules.find((m) => callee.startsWith(`${m.name}::`));
+    const module = doc.project?.modules.find((m) => callee.startsWith(`${m.name}.`));
     const plainName = parts[parts.length - 1]!;
     const isPub = module?.ast.items.some(
       (item) => item.kind === "FnDecl" && item.name === callee && item.isPub,
@@ -6720,7 +6728,7 @@ export function enclosingCallArg(text: string, offset: number): { paren: number;
   return { paren, argIndex };
 }
 
-/** The callee spelled before a call paren: identifiers, `::` and `.` segments, no whitespace gaps. */
+/** The callee spelled before a call paren: identifiers, `.` and `.` segments, no whitespace gaps. */
 export function calleeBeforeParen(text: string, paren: number): string {
   let end = paren;
   while (end > 0 && (text[end - 1] === " " || text[end - 1] === "\t")) end--;
@@ -6731,8 +6739,8 @@ export function calleeBeforeParen(text: string, paren: number): string {
     else break;
   }
   const callee = text.slice(start, end);
-  // A lone `.` or `::` prefix (mid-typing) names nothing yet.
-  return /^[A-Za-z_][A-Za-z0-9_]*(?:\.\w+|::\w+)*$/.test(callee) ? callee : "";
+  // A lone `.` or `.` prefix (mid-typing) names nothing yet.
+  return /^[A-Za-z_][A-Za-z0-9_]*(?:\.\w+)*$/.test(callee) ? callee : "";
 }
 
 /**
@@ -6757,7 +6765,7 @@ function signaturesOfConstructorSugar(
   callee: string,
   offset: number,
 ): SignatureInformation[] | undefined {
-  if (callee.includes("::") || !callee.includes(".")) return undefined;
+  if (!callee.includes(".")) return undefined;
   const dot = callee.lastIndexOf(".");
   const objectName = callee.slice(0, dot);
   if (callee.slice(dot + 1) !== "new") return undefined;
@@ -6833,7 +6841,7 @@ export function signatureHelpAt(doc: AnalysisDoc, position: LspPosition): Signat
     return helpWithActiveOverload(sugarSignatures, argIndex);
   }
 
-  const signatures = callee.includes("::")
+  const signatures = callee.includes(".")
     ? signaturesOfQualified(doc, callee)
     : signaturesOfName(doc, callee);
   if (signatures.length === 0) return null;
@@ -6898,7 +6906,7 @@ function overloadByArgTypes(
 ): number {
   const analysis = doc.analysis;
   if (analysis === undefined || signatures.length < 2) return -1;
-  const plain = callee.includes("::") ? callee.split("::").pop()! : callee;
+  const plain = callee.includes(".") ? callee.split(".").pop()! : callee;
   // The plain callee's set lives in the document's own tables; a qualified
   // callee's in the merged project tables, under the qualified name.
   const set = analysis.overloads.get(plain) ?? doc.project?.overloads.get(callee);
@@ -7305,7 +7313,7 @@ export type RenameTargetKind =
  * what makes the queries shadowing-aware.
  *
  * A symbol declared in an imported module carries the project fields: the
- * merged top-level name the project's tables key it under (`vec::make` — for
+ * merged top-level name the project's tables key it under (`vec.make` — for
  * a variant, its enum's merged name plus `variantName`), and the declaring
  * module's index into `doc.project.modules`. Its `nameSpan` then addresses
  * the declaring file's own text, not `doc.text`; `siteSpan` stays the
@@ -7322,7 +7330,7 @@ export interface RenameTarget {
   nameSpan: Span;
   /** The occurrence in the analyzed document the resolution started from. */
   siteSpan?: Span;
-  /** The merged top-level name (`vec::make`) when declared in an imported module. */
+  /** The merged top-level name (`vec.make`) when declared in an imported module. */
   qualifiedName?: string;
   /** The variant's own name when the target is a variant of `qualifiedName`. */
   variantName?: string;
@@ -7360,7 +7368,7 @@ function isProjectModuleName(doc: AnalysisDoc, name: string): boolean {
 }
 
 /**
- * The rename target for a written module head (`j` of `j::parse`): the
+ * The rename target for a written module head (`j` of `j.parse`): the
  * import's `as` name, when the file binds `head` through an ALIASED import.
  * A plain stem binding answers null — a stem names the file, not a symbol
  * of this file, and renaming it is a file rename. The target's nameSpan is
@@ -7402,16 +7410,16 @@ function onModuleHead(
  * the file actually writes.
  */
 function writtenHeadOfSpan(doc: AnalysisDoc, span: Span): string | undefined {
-  const at = doc.text.indexOf("::", span.start);
+  const at = doc.text.indexOf(".", span.start);
   if (at <= span.start || at >= span.end) return undefined;
   const head = doc.text.slice(span.start, at).trim();
   return head.length > 0 ? head : undefined;
 }
 
 /**
- * The declaration of an imported item (`vec::make`, `vec::Vec3`,
- * `vec::Color::Red`) in its own module's file, as a rename target. The
- * project rewrite mangles each module's top-level names into `module::item`,
+ * The declaration of an imported item (`vec.make`, `vec.Vec3`,
+ * `vec.Color.Red`) in its own module's file, as a rename target. The
+ * project rewrite mangles each module's top-level names into `module.item`,
  * so one scan of the module's span-shifted AST finds the declaration a
  * qualified reference names — the variant included. Returns null when the
  * module does not declare the item; the module segment itself is never
@@ -7437,7 +7445,7 @@ function importedItemTarget(
   // The merged AST's items carry the module's INTERNAL name (an import's
   // alias lives only in the importing file), so the scan keys on it while
   // `moduleName` stays the written spelling for the target's display name.
-  const qualified = `${module.name}::${itemName}`;
+  const qualified = `${module.name}.${itemName}`;
   for (const item of module.ast.items) {
     if (variantName === undefined) {
       if (item.kind === "FnDecl" || item.kind === "ExternDecl") {
@@ -7479,21 +7487,21 @@ function importedItemTarget(
  * rename there would silently hit an unrelated local of the same name, which
  * hover tolerates but rename must not. Module-qualified segments resolve in
  * the imported file through the project tables, so a rename that starts on a
- * `vec::make` use site renames the declaration and every use across the
+ * `vec.make` use site renames the declaration and every use across the
  * project's files.
  */
 /**
  * A path's segments in the plain spelling: a resolved analysis's merged
- * module rewrites `vec::Color::Red` into segments `["vec::Color", "Red"]`
+ * module rewrites `vec.Color.Red` into segments `["vec.Color", "Red"]`
  * (the enum carrying its module qualifier) and a qualified fn's callee into
- * one `module::fn` identifier. Splitting the rewritten head restores the
+ * one `module.fn` identifier. Splitting the rewritten head restores the
  * plain `["vec", "Color", "Red"]` spelling the qualified queries read; a
  * plain parse's segments pass through unchanged.
  */
 export function plainPathSegments(expr: PathExpr): string[] {
   const segments = expr.segments;
-  if (segments.length >= 1 && segments[0]!.includes("::")) {
-    return [...segments[0]!.split("::"), ...segments.slice(1)];
+  if (segments.length >= 1 && segments[0]!.includes(".")) {
+    return [...segments[0]!.split("."), ...segments.slice(1)];
   }
   return segments;
 }
@@ -7711,14 +7719,14 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       // walk would misread them.
       return null;
     case "type": {
-      // Qualified (`vec::Vec3`, `dyn vec::Shape`): the item resolves in the
+      // Qualified (`vec.Vec3`, `dyn vec.Shape`): the item resolves in the
       // imported module; the module segment names a file stem — or, when the
       // import spells an alias, that alias is a renamable file-local name.
       // A resolved analysis's merged AST carries the internal head (the
       // alias lives only in the text), so the head test accepts both
       // spellings via the document's imports.
-      if (ctx.name.includes("::")) {
-        const parts = ctx.name.split("::");
+      if (ctx.name.includes(".")) {
+        const parts = ctx.name.split(".");
         if (parts.length !== 2) return null;
         if (onModuleHead(doc, word, parts[0]!, parts[1])) {
           return aliasTargetAt(doc, word);
@@ -7744,8 +7752,8 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       return null;
     }
     case "structLitName": {
-      if (ctx.structName.includes("::")) {
-        const parts = ctx.structName.split("::");
+      if (ctx.structName.includes(".")) {
+        const parts = ctx.structName.split(".");
         if (parts.length !== 2) return null;
         if (onModuleHead(doc, word, parts[0]!, parts[1])) {
           return aliasTargetAt(doc, word);
@@ -7761,7 +7769,7 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       const plainSegs = plainPathSegments(ctx.expr);
       const seg0 = plainSegs[0];
       const seg1 = plainSegs[1];
-      // Module-qualified (`vec::make`, `vec::Color::Red`, `j::parse`): the
+      // Module-qualified (`vec.make`, `vec.Color.Red`, `j.parse`): the
       // item and the variant resolve in the imported module; the module
       // segment is a file stem — or, under an aliased import, the renamable
       // file-local alias. A resolved analysis carries the internal head in
@@ -7811,12 +7819,12 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       return plainSegs.length >= 2 ? null : undefined;
     }
     case "variantPat": {
-      // Qualified pattern (`vec::Color::Red`, `j::Color::Red`): the enum and
+      // Qualified pattern (`vec.Color.Red`, `j.Color.Red`): the enum and
       // the variant resolve in the imported module; the head is renamable
       // exactly when the import spells it as an alias.
       const enumName = ctx.pat.enumName;
-      if (enumName !== undefined && enumName.includes("::")) {
-        const parts = enumName.split("::");
+      if (enumName !== undefined && enumName.includes(".")) {
+        const parts = enumName.split(".");
         if (parts.length !== 2) return null;
         if (onModuleHead(doc, word, parts[0]!, parts[1])) {
           return aliasTargetAt(doc, word);
@@ -7902,7 +7910,7 @@ function resolveIdent(doc: AnalysisDoc, offset: number, word: string): RenameTar
       if (variant !== undefined) {
         // A merged module's imported enums qualify their variants' owners;
         // a bare variant name never resolves across the import boundary —
-        // the qualified spelling (`json::Json::Null`) is its own target.
+        // the qualified spelling (`json.Json.Null`) is its own target.
         if (item.span.start >= doc.text.length) continue;
         return { kind: "variant", name: variant.name, nameSpan: variant.nameSpan };
       }
@@ -7927,10 +7935,10 @@ function resolveIdent(doc: AnalysisDoc, offset: number, word: string): RenameTar
 }
 
 /**
- * The sub-spans of a `PathExpr`'s segments (`vec::make` -> [`vec`, `make`]),
+ * The sub-spans of a `PathExpr`'s segments (`vec.make` -> [`vec`, `make`]),
  * recovered by scanning the path's own span: the AST keeps the segment texts
  * but only the whole span, and the scan is exact because the span holds just
- * the path's own tokens (`::` separators and any whitespace between them).
+ * the path's own tokens (`.` separators and any whitespace between them).
  * Shorter than the full list when the scan cannot place a segment — the
  * callers drop what was not found rather than guess.
  */
@@ -7945,9 +7953,9 @@ function pathSegmentSpans(expr: PathExpr, text: string): Span[] {
     spans.push({ start: at, end });
     cursor = end;
     if (i + 1 < expr.segments.length) {
-      const sep = text.indexOf("::", end);
+      const sep = text.indexOf(".", end);
       if (sep < 0) break;
-      cursor = sep + 2;
+      cursor = sep + 1;
     }
   }
   return spans;
@@ -8518,7 +8526,7 @@ export interface ProjectReference {
 
 /**
  * The declaration span of the merged top-level name `qualified`
- * (`vec::make`) in module `moduleIndex`'s own merged AST — the nameSpan a
+ * (`vec.make`) in module `moduleIndex`'s own merged AST — the nameSpan a
  * rename target for that symbol carries in the merged coordinates
  * `collectProjectReferences` maps back into per-file offsets. The variant
  * form finds the variant's span instead of the enum's. Undefined when the
@@ -8573,7 +8581,7 @@ function declKindMatches(nodeKind: string, kind: RenameTargetKind): boolean {
  * can name them. A symbol declared in an imported module is collected
  * through the merged per-module ASTs, where the rewrite has already made
  * every use carry the mangled name — the declaring file's plain spellings
- * and the importing files' `module::name` spellings alike — so identity is
+ * and the importing files' `module.name` spellings alike — so identity is
  * exact: no same-name guessing, and a local that shadows a module item never
  * counts (the rewrite leaves shadowed uses unmangled). Occurrences are
  * user-triggered queries, so tokenizing each file once here is comfortably
@@ -8830,7 +8838,7 @@ export function collectProjectReferences(
         case "IdentExpr": {
           const expr = node as unknown as { name: string; span: Span };
           // The rewrite collapses both a fn value use and a constant use into
-          // the mangled IdentExpr (`vec::make`, `lib::SCALE` — a qualified
+          // the mangled IdentExpr (`vec.make`, `lib.SCALE` — a qualified
           // spelling and the declaring file's bare spelling alike).
           if (
             (target.kind === "fn" || target.kind === "const") &&
@@ -8860,8 +8868,8 @@ export function collectProjectReferences(
           break;
         }
         case "PathExpr": {
-          // `vec::Color::Red` as a value collapses to segments
-          // [`vec::Color`, `Red`]: the first segment carries the enum.
+          // `vec.Color.Red` as a value collapses to segments
+          // [`vec.Color`, `Red`]: the first segment carries the enum.
           const path = node as unknown as { segments: string[]; span: Span };
           if (path.segments.length === 2 && path.segments[0] === qualified) {
             if (target.kind === "enum" && variantName === undefined) {
@@ -8893,7 +8901,7 @@ export function collectProjectReferences(
         }
         case "DynTypeExpr":
         case "ImplDecl": {
-          // `dyn vec::Shape` keeps its qualified trait name; an impl header
+          // `dyn vec.Shape` keeps its qualified trait name; an impl header
           // in any file names the mangled trait the same way.
           const traitName =
             node.kind === "DynTypeExpr"
@@ -9383,15 +9391,15 @@ function classifyIdentToken(
       return { type: "property", mods: new Set<string>() };
     }
     // A struct literal's fields: the brace follows the struct's name — plain,
-    // generic (`Pair[i32] { ... }`) or module-qualified (`vec::Cell { ... }`).
+    // generic (`Pair[i32] { ... }`) or module-qualified (`vec.Cell { ... }`).
     if (next !== undefined && next.kind === "Colon" && isStructLiteralBrace(doc, tokens, inner!)) {
       return { type: "property", mods: new Set<string>() };
     }
   }
 
-  // Qualified segments: `mod::item` and `Enum::Variant` (the module segment
-  // in front of a `::`).
-  if (next !== undefined && next.kind === "ColonColon") {
+  // Qualified heads: `mod.item` and `Enum.Variant` (the segment a dot
+  // follows). The head of a qualified chain keeps its namespace/enum shape.
+  if (next !== undefined && next.kind === "Dot") {
     if (importedModule(doc, word) !== undefined || isProjectModuleName(doc, word)) {
       return { type: "namespace", mods: new Set<string>() };
     }
@@ -9399,13 +9407,12 @@ function classifyIdentToken(
       return { type: "enum", mods: new Set<string>() };
     }
   }
-  if (prev !== undefined && prev.kind === "ColonColon") {
+  // A segment after a dot: a chain whose head qualifies (a module's item, an
+  // enum's variant) keeps the qualified shape; a plain receiver's member is a
+  // method in call form, a field otherwise.
+  if (prev !== undefined && prev.kind === "Dot") {
     const classified = classifyQualifiedSegment(doc, tokens, idx);
     if (classified !== null) return classified;
-  }
-
-  // A member after a dot: the call form is a method, the plain form a field.
-  if (prev !== undefined && prev.kind === "Dot") {
     if (next !== undefined && next.kind === "LParen") {
       return { type: "method", mods: new Set<string>() };
     }
@@ -9464,7 +9471,7 @@ function identBeforeBracketGroup(tokens: Token[], openIdx: number): Token | unde
 /**
  * Whether the brace at `braceIdx` opens a struct literal: the name before it
  * (type arguments skipped) is a declared struct of this file, or a qualified
- * `mod::Struct` the project tables resolve.
+ * `mod.Struct` the project tables resolve.
  */
 function isStructLiteralBrace(doc: AnalysisDoc, tokens: Token[], braceIdx: number): boolean {
   const name = identBeforeBracketGroup(tokens, braceIdx);
@@ -9474,16 +9481,16 @@ function isStructLiteralBrace(doc: AnalysisDoc, tokens: Token[], braceIdx: numbe
     before !== undefined &&
     before.kind === "Ident" &&
     braceIdx - 2 >= 0 &&
-    tokens[braceIdx - 2]!.kind === "ColonColon" &&
+    tokens[braceIdx - 2]!.kind === "Dot" &&
     braceIdx - 3 >= 0 &&
     tokens[braceIdx - 3]!.kind === "Ident"
   ) {
-    // `vec::Cell { ... }`: resolve through the imported module.
+    // `vec.Cell { ... }`: resolve through the imported module.
     const qualifier = tokens[braceIdx - 3]!.text;
     const module = importedModule(doc, qualifier);
     const project = doc.project;
     if (module === undefined || project === undefined) return false;
-    return project.ctx.lookup(`${qualifier}::${name.text}`)?.kind === "struct";
+    return project.ctx.lookup(`${qualifier}.${name.text}`)?.kind === "struct";
   }
   return declaredTypeOf(doc, name.text) !== undefined;
 }
@@ -9498,9 +9505,9 @@ function classifyTypeName(doc: AnalysisDoc, name: string): string | null {
 }
 
 /**
- * One segment of a qualified path after a `::`: the item of an imported
- * module (`vec::make`, `vec::Vec3`, `vec::Color::Red`) or the variant of a
- * local enum (`Color::Red`). Names the tables cannot resolve stay null.
+ * One segment of a qualified path after a `.`: the item of an imported
+ * module (`vec.make`, `vec.Vec3`, `vec.Color.Red`) or the variant of a
+ * local enum (`Color.Red`). Names the tables cannot resolve stay null.
  */
 function classifyQualifiedSegment(
   doc: AnalysisDoc,
@@ -9510,7 +9517,7 @@ function classifyQualifiedSegment(
   const word = tokens[idx]!.text;
   const segs: string[] = [];
   let at = idx;
-  while (at >= 2 && tokens[at - 1]!.kind === "ColonColon" && tokens[at - 2]!.kind === "Ident") {
+  while (at >= 2 && tokens[at - 1]!.kind === "Dot" && tokens[at - 2]!.kind === "Ident") {
     segs.unshift(tokens[at - 2]!.text);
     at -= 2;
   }
@@ -9518,7 +9525,7 @@ function classifyQualifiedSegment(
   const qualifier = segs[0]!;
 
   if (segs.length === 1 && findEnumDecl(doc.module, qualifier) !== undefined) {
-    // `Color::Red`: the variant of a same-file enum.
+    // `Color.Red`: the variant of a same-file enum.
     return { type: "enumMember", mods: new Set<string>() };
   }
 
@@ -9531,7 +9538,7 @@ function classifyQualifiedSegment(
   // or may not spell (an alias never does).
   const internalHead = module.name;
   if (segs.length === 1) {
-    const qualified = `${internalHead}::${word}`;
+    const qualified = `${internalHead}.${word}`;
     if (project.functions.get(qualified) !== undefined) {
       return { type: "function", mods: new Set<string>() };
     }
@@ -9547,8 +9554,8 @@ function classifyQualifiedSegment(
     return null;
   }
   if (segs.length === 2) {
-    // `vec::Color::Red`: the variant of the imported enum.
-    const type = project.ctx.lookup(`${internalHead}::${segs[1]!}`);
+    // `vec.Color.Red`: the variant of the imported enum.
+    const type = project.ctx.lookup(`${internalHead}.${segs[1]!}`);
     if (type?.kind === "enum" && type.def.variants.some((v) => v.name === word)) {
       return { type: "enumMember", mods: new Set<string>() };
     }
@@ -9926,9 +9933,9 @@ export function workspaceSymbolsOf(doc: AnalysisDoc, query: string): WorkspaceSy
         end: span.end - module.base,
       });
       // The project rewrite mangles each module's top-level names into
-      // `module::item`; the display name strips the qualifier.
+      // `module.item`; the display name strips the qualifier.
       const display = (name: string): string => {
-        const prefix = `${module.name}::`;
+        const prefix = `${module.name}.`;
         return name.startsWith(prefix) ? name.slice(prefix.length) : name;
       };
       for (const item of module.ast.items) {
@@ -10255,8 +10262,8 @@ export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
   const seen = new Set<number>();
   const diagnostics: Diagnostic[] = [];
   for (const binding of bindings) {
-    const bare = binding.name.includes("::")
-      ? binding.name.slice(binding.name.lastIndexOf("::") + 2)
+    const bare = binding.name.includes(".")
+      ? binding.name.slice(binding.name.lastIndexOf(".") + 1)
       : binding.name;
     if (bare === "<error>" || bare === "self" || bare === "_") continue;
     // An underscore anywhere is W0201's declaration, not this lint's.
@@ -10315,17 +10322,17 @@ export const FLOAT_EQUALITY_LINT_CODE = "W0205";
 
 /**
  * The reference-cycle lint (W0206): an assignment or push that stores an
- * object into a slot of itself — `a.next = Option::Some(a);`,
+ * object into a slot of itself — `a.next = Option.Some(a);`,
  * `a.kids.push(a);` — the one self-reference the language can check at the
  * write. Reference counting cannot free a cycle (no cycle collector; the
  * shape is pinned leaking through the real pipeline: the objects stay
  * counted live forever), so the write is a defect every time. rho's
  * legitimate shapes stay quiet, each for a stated reason: a chain step
- * (`a.next = Option::Some(b)`) stores another object and frees normally; a
+ * (`a.next = Option.Some(b)`) stores another object and frees normally; a
  * field write-back (`r.acc = r.acc | bit`) only reads the receiver; the
- * weak spelling (`a.next = Option::Some(weak_new(a))`) observes without
+ * weak spelling (`a.next = Option.Some(weak_new(a))`) observes without
  * keeping alive; and a self-referential TYPE definition (a `Tree` enum with
- * `Fork(Tree[T], Tree[T])`, a `Json::Arr(Array[Json])` payload) cannot tie
+ * `Fork(Tree[T], Tree[T])`, a `Json.Arr(Array[Json])` payload) cannot tie
  * a knot without one of these mutating stores, so the type shape itself is
  * nobody's defect — the corpus's recursive types are exactly such value
  * trees. A call to a plain function or method stays silent too: it could
@@ -10633,7 +10640,7 @@ function rootIdent(expr: Expr): IdentExpr | null {
  *
  * The walk's `seen` set holds the type objects already being walked above:
  * the checker interns every type, so a recursive shape revisits the very
- * same object (`Json::Arr(Array[Json])`, `Tree[i32]`'s `Fork(Tree[i32], …)`)
+ * same object (`Json.Arr(Array[Json])`, `Tree[i32]`'s `Fork(Tree[i32], …)`)
  * and bottoms out there, while a genuinely deeper nesting
  * (`Option[Option[Node]]`) is a different object each level and walks on.
  */
@@ -10671,7 +10678,7 @@ function typeContainsStructDef(t: RhoType | undefined, def: StructDef, seen: Set
 /**
  * True when `value` hands the object `name` over unchanged: the name
  * itself, or wrapped in a constructor or literal that stores its parts as
- * they are (`Option::Some(a)`, `Pair { first: a }`, `[a]`, `(a, b)`). A
+ * they are (`Option.Some(a)`, `Pair { first: a }`, `[a]`, `(a, b)`). A
  * call to a plain function or method transforms its argument, so nothing
  * else counts — the lint stays silent rather than guess (a missed cycle is
  * the leak check's business; a wrong one is the lint's own failure).
@@ -10681,7 +10688,7 @@ function carriesValue(value: Expr, name: string, typeOf: Map<Expr, RhoType>): bo
     case "IdentExpr":
       return value.name === name;
     case "CallExpr": {
-      // An enum constructor stores its payloads unchanged (`Option::Some(a)`).
+      // An enum constructor stores its payloads unchanged (`Option.Some(a)`).
       const t = typeOf.get(value);
       return t !== undefined && t.kind === "enum" && value.args.some((a) => carriesValue(a, name, typeOf));
     }
@@ -10965,7 +10972,7 @@ export interface QuickFix {
   /**
    * Additional edits of the same fix, over spans of the same document: the
    * missing-import fix qualifies the unknown name's use site
-   * (`triple(n)` -> `helper::triple(n)`) beside inserting the import, since
+   * (`triple(n)` -> `helper.triple(n)`) beside inserting the import, since
    * an import only makes a name reachable through its module.
    */
   extraEdits?: LspTextEdit[];
@@ -11070,12 +11077,12 @@ function turbofishFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | n
  * matches — two candidate units are a human choice, not a mechanical edit.
  */
 const QUALIFIED_CALL_HINT_MESSAGE =
-  /^type '[^']+' has no method '([^']+)' — '[^']+' is a free function of an imported unit; call it qualified with the receiver first: '([A-Za-z0-9_][A-Za-z0-9_]*(?:::[A-Za-z0-9_][A-Za-z0-9_]*)*)\(([^()]*), \.\.\.\)'$/;
+  /^type '[^']+' has no method '([^']+)' — '[^']+' is a free function of an imported unit; call it qualified with the receiver first: '([A-Za-z0-9_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_][A-Za-z0-9_]*)*)\(([^()]*), \.\.\.\)'$/;
 
 /**
  * The E0206 no-method refusal whose hint names exactly one imported unit's
- * free function (`'text::split' is a free function of an imported unit; call
- * it qualified with the receiver first: 'text::split(b, ...)'`): the dot call
+ * free function (`'text.split' is a free function of an imported unit; call
+ * it qualified with the receiver first: 'text.split(b, ...)'`): the dot call
  * rewrites into that qualified call — the receiver becomes argument 1, the
  * written arguments follow. The refusal fires exactly when the receiver's own
  * surface cannot answer (nothing took the receiver, or the receiver is not
@@ -11108,7 +11115,7 @@ function qualifiedCallFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix
   if (at < 0 || doc.tokens[at]!.kind !== "Ident") return null;
   while (at >= 2) {
     const sep = doc.tokens[at - 1]!;
-    if ((sep.kind === "Dot" || sep.kind === "ColonColon") && doc.tokens[at - 2]!.kind === "Ident") {
+    if (sep.kind === "Dot" && doc.tokens[at - 2]!.kind === "Ident") {
       at -= 2;
     } else {
       break;

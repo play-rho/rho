@@ -91,7 +91,7 @@ describe("createLanguageService completions with sibling tabs", () => {
     ]);
     const auto = items.find((item) => item.label === "make");
     assert.ok(auto !== undefined, JSON.stringify(items.map((i) => i.label)));
-    assert.equal(auto.apply, "vec::make");
+    assert.equal(auto.apply, "vec.make");
     assert.equal(auto.filterText, "make");
     assert.match(auto.detail ?? "", /vec\.rho/);
     assert.match(auto.detail ?? "", /fn make\(x: i32, y: i32\) -> i32/);
@@ -157,7 +157,7 @@ describe("createLanguageService renameProject", () => {
         'import "lib.rho";',
         "",
         "fn main() -> i32 {",
-        "  lib::helper(1) + lib::helper(2)",
+        "  lib.helper(1) + lib.helper(2)",
         "}",
         "",
       ].join("\n"),
@@ -186,7 +186,7 @@ describe("createLanguageService renameProject", () => {
     for (const edit of [...result.fileEdits[0]!.edits].sort((a, b) => b.start - a.start)) {
       main = main.slice(0, edit.start) + edit.text + main.slice(edit.end);
     }
-    assert.match(main, /lib::transform\(1\) \+ lib::transform\(2\)/);
+    assert.match(main, /lib.transform\(1\) \+ lib.transform\(2\)/);
   });
 
   it("renames a private fn in its own tab alone", () => {

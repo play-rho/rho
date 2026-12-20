@@ -16,7 +16,7 @@
  * check has teeth, twice: a deliberately broken block must fail to compile,
  * and a deliberately corrupted pin in a scratch copy of a std-docs suite
  * must fail the run by exit status. The one std example a `rho test` run
- * cannot host — std/bench's, whose bench::bench reads the host clock the
+ * cannot host — std/bench's, whose bench.bench reads the host clock the
  * test engine deliberately binds none of — pins its laws here, where the
  * clock group is available.
  */
@@ -247,7 +247,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
       });
       assert.equal(run.status, 1, `the corrupted copy must fail:\n${run.stdout}\n${run.stderr}`);
       assert.match(run.stdout, /✘ std docs: codecs .* — main\(\) returned 1/);
-      assert.match(run.stderr, /hash::xxh64: want "ef46db3751d8e9998/);
+      assert.match(run.stderr, /hash.xxh64: want "ef46db3751d8e9998/);
     } finally {
       rmSync(copyPath, { force: true });
     }
@@ -300,7 +300,7 @@ describe("the check has teeth", () => {
 
 describe("the one doc example a rho test run cannot host pins its laws here", () => {
   it("std/bench's example prints its laws, never a wall number", async () => {
-    // bench::bench reads rho_clock's monotonic clock, which `rho test`'s
+    // bench.bench reads rho_clock's monotonic clock, which `rho test`'s
     // deterministic engine deliberately supplies none of — so the example's
     // exact output pins here, where the clock group is available. What is
     // pinned is the LAWS (a non-negative min no greater than the median, the

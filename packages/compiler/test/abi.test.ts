@@ -403,7 +403,7 @@ describe("abi: absent and synthetic sections", () => {
         'import "m.rho";',
         'extern "env" fn grab(b: Bytes) -> string;',
         "fn main() -> i32 {",
-        "  m::noop();",
+        "  m.noop();",
         '  if grab(bytes_new()) != "" { return 1; }',
         "  0",
         "}",
@@ -420,7 +420,7 @@ describe("abi: absent and synthetic sections", () => {
     const compiled = readRhoAbi(project.result.wasm!)!;
     assert.deepEqual(compiled.imports, [
       { module: "env", name: "grab", params: [{ kind: "bytes" }], paramNames: ["b"], result: { kind: "string" } },
-      { module: "env", name: "m::drop_one", params: [{ kind: "array-byte" }], paramNames: ["a"] },
+      { module: "env", name: "m.drop_one", params: [{ kind: "array-byte" }], paramNames: ["a"] },
     ]);
   });
 

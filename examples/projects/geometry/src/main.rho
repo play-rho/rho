@@ -9,18 +9,18 @@ import "geom/vec.rho";
 import "path.rho";
 
 fn main() -> i32 {
-  let square: Array[vec::Vec2] = [
-    vec::Vec2 { x: 0, y: 0 },
-    vec::Vec2 { x: 4, y: 0 },
-    vec::Vec2 { x: 4, y: 4 },
-    vec::Vec2 { x: 0, y: 4 },
+  let square: Array[vec.Vec2] = [
+    vec.Vec2 { x: 0, y: 0 },
+    vec.Vec2 { x: 4, y: 0 },
+    vec.Vec2 { x: 4, y: 4 },
+    vec.Vec2 { x: 0, y: 4 },
   ];
 
-  println("square: twice the area ${path::twiceArea(square)}");
+  println("square: twice the area ${path.twiceArea(square)}");
 
-  path::translate(square, vec::Vec2 { x: 1, y: 1 });
+  path.translate(square, vec.Vec2 { x: 1, y: 1 });
   let first = square[0];
   println("translated first point: (${first.x}, ${first.y})");
   // A translation preserves area, so this is 32 again.
-  path::twiceArea(square)
+  path.twiceArea(square)
 }

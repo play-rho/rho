@@ -154,7 +154,7 @@ const GENERIC_CALL_SUGAR = [
   "  let mut xs: Array[string] = Array.new();",
   '  xs.push("a");',
   '  xs.push("bb");',
-  "  let lens = iter::map(xs, fn(t) => t.len());",
+  "  let lens = iter.map(xs, fn(t) => t.len());",
   "  let total = lens.sum();",
   "  return total;",
   "}",
@@ -176,7 +176,7 @@ describe("method sugar over imported std answers truthfully", () => {
       });
       assert.ok(hover !== null, "the sugar callee hovers");
       const text = hover.contents.value;
-      assert.match(text, /fn text::contains\(s: string, needle: string\) -> bool/);
+      assert.match(text, /fn text.contains\(s: string, needle: string\) -> bool/);
       assert.match(text, /contain/, "the unit fn's own doc comment rides along");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -199,7 +199,7 @@ describe("method sugar over imported std answers truthfully", () => {
       assert.ok(hover !== null, "the sugar callee over the call result hovers");
       assert.match(
         hover.contents.value,
-        /fn iter::sum\(xs: Array\[i32\]\) -> i32/,
+        /fn iter.sum\(xs: Array\[i32\]\) -> i32/,
         `the element type substitutes into the shown signature: ${hover.contents.value}`,
       );
     } finally {
@@ -219,7 +219,7 @@ describe("method sugar over imported std answers truthfully", () => {
       "",
       "fn main() -> i32 {",
       "  let xs: Array[string] = Array.new();",
-      "  let lens = iter::map(xs, fn(t) => t.len()).",
+      "  let lens = iter.map(xs, fn(t) => t.len()).",
       "  0",
       "}",
     ].join("\n");
@@ -231,12 +231,12 @@ describe("method sugar over imported std answers truthfully", () => {
       }) as CompletionItem[];
       const labels = items.map((item) => item.label);
       assert.ok(labels.includes("len"), `the receiver's own method surface: ${labels.join(", ")}`);
-      assert.ok(labels.includes("iter::sum"), `the callable iter fns: ${labels.join(", ")}`);
-      const sum = items.find((item) => item.label === "iter::sum")!;
-      assert.match(sum.detail ?? "", /fn iter::sum\(xs: Array\[i32\]\) -> i32/);
+      assert.ok(labels.includes("iter.sum"), `the callable iter fns: ${labels.join(", ")}`);
+      const sum = items.find((item) => item.label === "iter.sum")!;
+      assert.match(sum.detail ?? "", /fn iter.sum\(xs: Array\[i32\]\) -> i32/);
       assert.equal(
         sum.insertText,
-        "iter::sum(${1:xs})$0",
+        "iter.sum(${1:xs})$0",
         "the receiver is not a plain name, so its slot is a placeholder",
       );
       assert.ok(
@@ -287,7 +287,7 @@ describe("dot completion survives a parse-dropped receiver", () => {
       "",
       "fn main() -> i32 {",
       '  let s = "  hi  ";',
-      '  let t = text::contains(s.trim()., "x");',
+      '  let t = text.contains(s.trim()., "x");',
       "  return 0;",
       "}",
     ].join("\n");
@@ -299,7 +299,7 @@ describe("dot completion survives a parse-dropped receiver", () => {
       }) as CompletionItem[];
       const labels = items.map((item) => item.label);
       assert.ok(labels.includes("intoBytes"), `the string surface: ${labels.join(", ")}`);
-      assert.ok(labels.includes("text::substring"), `the callable text fns: ${labels.join(", ")}`);
+      assert.ok(labels.includes("text.substring"), `the callable text fns: ${labels.join(", ")}`);
       assert.ok(!labels.includes("fn"), "the keyword list stays out — this is a receiver answer");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -317,7 +317,7 @@ describe("dot completion survives a parse-dropped receiver", () => {
       "",
       "fn main() -> i32 {",
       '  let s = "  hi  ";',
-      '  let t = text::contains(s.trim().su, "x");',
+      '  let t = text.contains(s.trim().su, "x");',
       "  return 0;",
       "}",
     ].join("\n");
@@ -329,7 +329,7 @@ describe("dot completion survives a parse-dropped receiver", () => {
       }) as CompletionItem[];
       assert.deepEqual(
         items.map((item) => item.label),
-        ["text::substring"],
+        ["text.substring"],
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -347,7 +347,7 @@ describe("dot completion survives a parse-dropped receiver", () => {
       "",
       "fn main() -> i32 {",
       "  let xs: Array[string] = Array.new();",
-      "  println(iter::map(xs, fn(t) => t.len()).);",
+      "  println(iter.map(xs, fn(t) => t.len()).);",
       "  0",
       "}",
     ].join("\n");
@@ -359,7 +359,7 @@ describe("dot completion survives a parse-dropped receiver", () => {
       }) as CompletionItem[];
       const labels = items.map((item) => item.label);
       assert.ok(labels.includes("push"), `Array[i32]'s method surface: ${labels.join(", ")}`);
-      assert.ok(labels.includes("iter::sum"), `the callable iter fns: ${labels.join(", ")}`);
+      assert.ok(labels.includes("iter.sum"), `the callable iter fns: ${labels.join(", ")}`);
       assert.ok(!labels.includes("let"), "the keyword list stays out");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -390,8 +390,8 @@ describe("dot completion survives a parse-dropped receiver", () => {
       // The dot sits inside a string token: no receiver exists, the repair's
       // placeholder lands inside the literal where no AST node types it, and
       // the answer is the general surface — module fns and keywords, never a
-      // string's method names with the text:: prefix stripped.
-      assert.ok(labels.includes("text::trim"), `the general surface: ${labels.join(", ")}`);
+      // string's method names with the text. prefix stripped.
+      assert.ok(labels.includes("text.trim"), `the general surface: ${labels.join(", ")}`);
       assert.ok(labels.includes("fn"), "the keyword list rides the general answer");
       for (const method of ["trim", "intoBytes", "padLeft", "toUpper"]) {
         assert.ok(!labels.includes(method), `no bare method '${method}' may leak from the string's content`);
@@ -438,7 +438,7 @@ describe("dot completion survives a parse-dropped receiver", () => {
       "",
       "fn main() -> i32 {",
       '  let s = "hi";',
-      '  let t = text::contains(s.trim()., s.trim().);',
+      '  let t = text.contains(s.trim()., s.trim().);',
       "  return 0;",
       "}",
     ].join("\n");
@@ -453,7 +453,7 @@ describe("dot completion survives a parse-dropped receiver", () => {
       // before the caret — so the receiver is that `s.trim()` call's string,
       // not the first dot's.
       assert.ok(labels.includes("intoBytes"), `the string surface at the caret's dot: ${labels.join(", ")}`);
-      assert.ok(labels.includes("text::substring"), "the callable module fns ride along");
+      assert.ok(labels.includes("text.substring"), "the callable module fns ride along");
       assert.ok(!labels.includes("fn"), "the keyword list stays out — this is a receiver answer");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -470,7 +470,7 @@ describe("dot completion survives a parse-dropped receiver", () => {
       'import "std/text";',
       "",
       "fn greet(name: string) -> i32 {",
-      '  if text::contains(name.trim()., "x") {',
+      '  if text.contains(name.trim()., "x") {',
       "    return 1;",
       "  }",
       "  return 0;",
@@ -486,7 +486,7 @@ describe("dot completion survives a parse-dropped receiver", () => {
       }) as CompletionItem[];
       const labels = items.map((item) => item.label);
       assert.ok(labels.includes("intoBytes"), `the parameter's string surface: ${labels.join(", ")}`);
-      assert.ok(labels.includes("text::substring"), "the callable module fns ride along");
+      assert.ok(labels.includes("text.substring"), "the callable module fns ride along");
       assert.ok(!labels.includes("let"), "the keyword list stays out — this is a receiver answer");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -535,11 +535,11 @@ describe("the qualified-call quick fix", () => {
       const actions = actionsOver(h, uri, source, "split(44)");
       const fix = actions.find((a) => a.title.startsWith("Rewrite as the qualified call"));
       assert.ok(fix !== undefined, `the rewrite is offered: ${actions.map((a) => a.title).join("; ")}`);
-      assert.match(fix.title, /'text::split\(b, \.\.\.\)'/);
+      assert.match(fix.title, /'text.split\(b, \.\.\.\)'/);
       const edit = fix.edit!.changes![uri]![0]!;
-      assert.equal(edit.newText, "text::split(b, 44)");
+      assert.equal(edit.newText, "text.split(b, 44)");
       const patched = applyEdit(source, edit);
-      assert.match(patched, /let t = text::split\(b, 44\);/);
+      assert.match(patched, /let t = text.split\(b, 44\);/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -577,7 +577,7 @@ describe("the qualified-call quick fix", () => {
         `the no-method voice is gone: ${diagnostics.map((d) => d.message).join("; ")}`,
       );
       assert.ok(
-        diagnostics.some((d) => /argument 1 of 'text::split'/.test(d.message)),
+        diagnostics.some((d) => /argument 1 of 'text.split'/.test(d.message)),
         `the qualified spelling reports the real mismatch: ${diagnostics.map((d) => d.message).join("; ")}`,
       );
     } finally {
@@ -650,7 +650,7 @@ describe("the qualified-call quick fix", () => {
     try {
       const published = h.lastDiagnostics(uri)!;
       assert.ok(
-        published.diagnostics.some((d) => /call it qualified with the receiver first: 'math::abs\(…, \.\.\.\)'/.test(d.message)),
+        published.diagnostics.some((d) => /call it qualified with the receiver first: 'math.abs\(…, \.\.\.\)'/.test(d.message)),
         `the hint names the receiver with the ellipsis spelling: ${published.diagnostics.map((d) => d.message).join("; ")}`,
       );
       const actions = actionsOver(h, uri, source, "abs()");

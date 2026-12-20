@@ -2105,7 +2105,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   const name = "main/result-ok-relay";
   const src = [
     "fn work(n: i64) -> Result[i64, string] {",
-    "  if n > 0 { Result::Ok(n * 2) } else { Result::Err(\"n must be positive\") }",
+    "  if n > 0 { Result.Ok(n * 2) } else { Result.Err(\"n must be positive\") }",
     "}",
     "",
     "fn main() -> Result[i64, string] {",
@@ -2143,12 +2143,12 @@ for (const [name, src, wantOut, wantRet] of P) {
   const name = "main/result-unit-ok";
   const src = [
     "fn may(n: i32) -> Result[unit, string] {",
-    "  if n >= 0 { Result::Ok(()) } else { Result::Err(\"negative\") }",
+    "  if n >= 0 { Result.Ok(()) } else { Result.Err(\"negative\") }",
     "}",
     "",
     "fn main() -> Result[unit, string] {",
     "  may(1)?;",
-    "  Result::Ok(())",
+    "  Result.Ok(())",
     "}",
   ].join("\n");
   const c = compile(src, { path: "probe-result-unit.rho" });
@@ -2183,12 +2183,12 @@ for (const [name, src, wantOut, wantRet] of P) {
   const name = "main/result-err-line";
   const src = [
     "fn work(n: i64) -> Result[i64, string] {",
-    "  if n > 0 { Result::Ok(n * 2) } else { Result::Err(\"n must be positive\") }",
+    "  if n > 0 { Result.Ok(n * 2) } else { Result.Err(\"n must be positive\") }",
     "}",
     "",
     "fn main() -> Result[i64, string] {",
     "  work(-5)?;",
-    "  Result::Ok(0)",
+    "  Result.Ok(0)",
     "}",
   ].join("\n");
   const c = compile(src, { path: "probe-result-err.rho" });
@@ -2248,7 +2248,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 
 // RESULT-MAIN ERR ENUM: an enum error type renders the payload in the Show
 // source shape (`Over(3)` — the value, not just the variant), rc-verified
-// through the real pipeline, and an explicit `return Result::Err(..)` site
+// through the real pipeline, and an explicit `return Result.Err(..)` site
 // points at the return.
 {
   const name = "main/result-err-enum-payload-shape";
@@ -2256,7 +2256,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "enum Load { Fine, Over(i32) }",
     "",
     "fn main() -> Result[unit, Load] {",
-    "  return Result::Err(Load::Over(3));",
+    "  return Result.Err(Load.Over(3));",
     "}",
   ].join("\n");
   const c = compile(src, { path: "probe-result-enum.rho" });
@@ -2301,9 +2301,9 @@ for (const [name, src, wantOut, wantRet] of P) {
     'import "../std/math.rho";',
     "",
     "fn main() -> i32 {",
-    "  let samePi = if math::pi() == math::acos(-1.0) { 1 } else { 0 };",
-    "  let eOk = if math::e() == 2.718281828459045 { 1 } else { 0 };",
-    "  print(\"pi=\${math::pi()} e=\${math::e()}\");",
+    "  let samePi = if math.pi() == math.acos(-1.0) { 1 } else { 0 };",
+    "  let eOk = if math.e() == 2.718281828459045 { 1 } else { 0 };",
+    "  print(\"pi=\${math.pi()} e=\${math.e()}\");",
     "  samePi + eOk * 10",
     "}",
   ].join("\n");
@@ -2331,7 +2331,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " \u2014 " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> math::pi() == acos(-1.0), math::e() == its literal, both print (11)");
+    console.log("OK  " + name + " -> math.pi() == acos(-1.0), math.e() == its literal, both print (11)");
   }
 }
 
@@ -2344,7 +2344,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   const name = "optres/methods-e2e";
   const src = [
     "fn half(v: i32) -> Result[i32, string] {",
-    "  if v % 2 == 0 { Result::Ok(v / 2) } else { Result::Err(\"odd\") }",
+    "  if v % 2 == 0 { Result.Ok(v / 2) } else { Result.Err(\"odd\") }",
     "}",
     "",
     "fn main() -> i32 {",
@@ -2364,7 +2364,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  let missChain = miss.andThen(fn(s: string) -> Option[i32] { Some(s.charsCount()) });",
     "  // Result: map keeps the Err, mapErr re-renders it, andThen propagates",
     "  // the payload it copied.",
-    "  let r = Result::Ok(20).andThen(fn(v: i32) -> Result[i32, string] { half(v) });",
+    "  let r = Result.Ok(20).andThen(fn(v: i32) -> Result[i32, string] { half(v) });",
     "  let e = half(3).mapErr(fn(msg: string) -> string { \"was: ${msg}\" });",
     "  let okHalf = r.unwrapOr(0);",
     "  if !e.isErr() { return -2; }",
@@ -2408,7 +2408,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  for i, x in xs {",
     "    if x == v { return Some(i); }",
     "  }",
-    "  Option::None",
+    "  Option.None",
     "}",
     "",
     "fn spell(xs: Array[i32]) -> Option[string] {",
@@ -2429,8 +2429,8 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  // the None arm's early return drops the operand cleanly.",
     "  let h = hit.unwrap();",
     "  let nested = peel(Some(Some(7)));",
-    "  let outerNone = peel(Some(Option::None));",
-    "  let allNone = peel(Option::None);",
+    "  let outerNone = peel(Some(Option.None));",
+    "  let allNone = peel(Option.None);",
     "  if nested.unwrapOr(-1) != 7 { return -2; }",
     "  if !outerNone.isNone() { return -3; }",
     "  if !allNone.isNone() { return -4; }",
@@ -2505,7 +2505,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 // function RESULT, so the update hoists it to a temp, reads the unlisted
 // fields from it field-wise (the heap field copies like `base.field` reads),
 // and drops the temp. This is the options idiom the std teaches for optional
-// knobs (`Spec { prec: 3, ..fmt::spec() }`): the defaults come from a call,
+// knobs (`Spec { prec: 3, ..fmt.spec() }`): the defaults come from a call,
 // no constant needed.
 {
   const name = "struct/update-call-base";
@@ -2950,30 +2950,30 @@ for (const [name, src, wantOut, wantRet] of P) {
     "",
     "impl From[ParseErr] for NetErr {",
     "  fn from(e: ParseErr) -> NetErr {",
-    "    return NetErr::BadAt(e, 3);",
+    "    return NetErr.BadAt(e, 3);",
     "  }",
     "}",
     "",
     "fn inner() -> Result[i32, ParseErr] {",
-    "  return Result::Err(ParseErr::BadStart('x'));",
+    "  return Result.Err(ParseErr.BadStart('x'));",
     "}",
     "",
     "fn outer(s: string) -> Result[i32, NetErr] {",
     "  let v = inner()?;",
-    "  return Result::Ok(v);",
+    "  return Result.Ok(v);",
     "}",
     "",
     "fn lift(r: Result[i32, ParseErr]) -> Result[i32, NetErr] {",
     "  let v = r?;",
-    "  return Result::Ok(v);",
+    "  return Result.Ok(v);",
     "}",
     "",
     "fn score(v: Result[i32, NetErr]) -> i32 {",
     "  return match v {",
     "    Ok(n) => n,",
     "    Err(e) => match e {",
-    "      NetErr::Offline(h) => h.len(),",
-    "      NetErr::BadAt(p, at) => at * 100,",
+    "      NetErr.Offline(h) => h.len(),",
+    "      NetErr.BadAt(p, at) => at * 100,",
     "    },",
     "  };",
     "}",
@@ -2988,7 +2988,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "",
     "fn main() -> i32 {",
     "  let a = score(lift(inner()));",
-    '  let b = score(Result::Err(build(NetErr::Offline, "abcd")));',
+    '  let b = score(Result.Err(build(NetErr.Offline, "abcd")));',
     "  let c = apply(fn(p, q) => p * 10 + q, 4, 2);",
     "  return a + b + c;",
     "}",
@@ -3155,7 +3155,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "}",
     "",
     "fn main() -> i32 {",
-    "  let mut h = pqueue::new(lessInt);",
+    "  let mut h = pqueue.new(lessInt);",
     "  let mut i = 0;",
     "  while i < 200 {",
     "    h.push(i % 17);",
@@ -3163,26 +3163,26 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  }",
     "  let mut sum = 0;",
     "  let mut pops = 0;",
-    "  while let Option::Some(v) = h.pop() {",
+    "  while let Option.Some(v) = h.pop() {",
     "    sum += v;",
     "    pops += 1;",
     "  }",
     "  if !h.isEmpty() || pops != 200 {",
     "    return -1;",
     "  }",
-    "  let mut d = deque::new(0);",
+    "  let mut d = deque.new(0);",
     "  let mut j = 0;",
     "  while j < 100 {",
     "    d.pushBack(j);",
     "    d.pushFront(j);",
     "    j += 1;",
     "  }",
-    "  while let Option::Some(v) = d.popFront() {",
+    "  while let Option.Some(v) = d.popFront() {",
     "    match d.popBack() {",
-    "      Option::Some(w) => {",
+    "      Option.Some(w) => {",
     "        sum += v - w;",
     "      },",
-    "      Option::None => {",
+    "      Option.None => {",
     "        return -2;",
     "      },",
     "    }",
@@ -3268,30 +3268,30 @@ for (const [name, src, wantOut, wantRet] of P) {
     "",
     "impl From[ParseErr] for NetErr {",
     "  fn from(e: ParseErr) -> NetErr {",
-    "    return NetErr::BadAt(e, 3);",
+    "    return NetErr.BadAt(e, 3);",
     "  }",
     "}",
     "",
     "fn inner() -> Result[i32, ParseErr] {",
-    "  return Result::Err(ParseErr::BadStart('x'));",
+    "  return Result.Err(ParseErr.BadStart('x'));",
     "}",
     "",
     "fn outer(s: string) -> Result[i32, NetErr] {",
     "  let v = inner()?;",
-    "  return Result::Ok(v);",
+    "  return Result.Ok(v);",
     "}",
     "",
     "fn lift(r: Result[i32, ParseErr]) -> Result[i32, NetErr] {",
     "  let v = r?;",
-    "  return Result::Ok(v);",
+    "  return Result.Ok(v);",
     "}",
     "",
     "fn score(v: Result[i32, NetErr]) -> i32 {",
     "  return match v {",
     "    Ok(n) => n,",
     "    Err(e) => match e {",
-    "      NetErr::Offline(h) => h.len(),",
-    "      NetErr::BadAt(p, at) => at * 100,",
+    "      NetErr.Offline(h) => h.len(),",
+    "      NetErr.BadAt(p, at) => at * 100,",
     "    },",
     "  };",
     "}",
@@ -3306,7 +3306,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "",
     "fn main() -> i32 {",
     "  let a = score(lift(inner()));",
-    '  let b = score(Result::Err(build(NetErr::Offline, "abcd")));',
+    '  let b = score(Result.Err(build(NetErr.Offline, "abcd")));',
     "  let c = apply(fn(p, q) => p * 10 + q, 4, 2);",
     "  return a + b + c;",
     "}",

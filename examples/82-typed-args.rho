@@ -1,8 +1,8 @@
 // title: Explicit type arguments
 
 // A named callee can carry its type arguments before the call's `(`:
-// `f[T](x)`, a module path `mod::f[T](x)`, a variant constructor
-// `Result::Err[T, E](e)`, or the constructor sugar `Map.new[K, V]()`.
+// `f[T](x)`, a module path `mod.f[T](x)`, a variant constructor
+// `Result.Err[T, E](e)`, or the constructor sugar `Map.new[K, V]()`.
 // Every written argument is fixed; the tail still infers; the caller's
 // expected type never binds anything. A type parameter that no argument
 // type mentions — the zero-sample constructor shape — is exactly what the
@@ -36,8 +36,8 @@ enum Shape {
 
 fn label(s: Shape) -> string {
   match s {
-    Shape::Point(n) => "p${n}",
-    Shape::Named(name) => name,
+    Shape.Point(n) => "p${n}",
+    Shape.Named(name) => name,
   }
 }
 
@@ -64,17 +64,17 @@ fn main() -> i32 {
   // A variant constructor resolves from its list alone: no annotation
   // carries the instantiation here. Ok carries T = string, Err carries
   // E = Shape.
-  let shape = Result::Ok[string, Shape]("cache");
+  let shape = Result.Ok[string, Shape]("cache");
   let note = match shape {
-    Result::Ok(tag) => tag,
-    Result::Err(s) => label(s),
+    Result.Ok(tag) => tag,
+    Result.Err(s) => label(s),
   };
   let mut depth = 0;
   match cache.get("depth") {
-    Option::Some(n) => {
+    Option.Some(n) => {
       depth = n;
     },
-    Option::None => {
+    Option.None => {
       depth = -1;
     },
   }

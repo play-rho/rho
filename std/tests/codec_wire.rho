@@ -13,7 +13,7 @@ import "../io.rho";
 
 fn main() -> i32 {
   // The unsigned ladder: every width boundary encoded, hex-printed.
-  let mut e = codec::encoder();
+  let mut e = codec.encoder();
   e.rawUvarint(0);
   e.rawUvarint(1);
   e.rawUvarint(127);
@@ -22,9 +22,9 @@ fn main() -> i32 {
   e.rawUvarint(16384);
   e.rawUvarint(2097151);
   e.rawUvarint(-1i64);
-  println("u=" + hex::encode(e.intoBytes(), false));
+  println("u=" + hex.encode(e.intoBytes(), false));
   // The signed ladder: the sign-extension corners and both extremes.
-  let mut e2 = codec::encoder();
+  let mut e2 = codec.encoder();
   e2.rawSvarint(0);
   e2.rawSvarint(0 - 1);
   e2.rawSvarint(1);
@@ -33,11 +33,11 @@ fn main() -> i32 {
   e2.rawSvarint(64);
   e2.rawSvarint(0 - 8192);
   e2.rawSvarint(0 - 9223372036854775807i64 - 1);
-  println("s=" + hex::encode(e2.intoBytes(), false));
+  println("s=" + hex.encode(e2.intoBytes(), false));
   // Round trip both ladders: the values come back exact, and the final
   // read fails at the exhausted cursor.
-  let mut r = io::overBytes(e.intoBytes());
-  let mut d = codec::decoder(r);
+  let mut r = io.overBytes(e.intoBytes());
+  let mut d = codec.decoder(r);
   let mut line = "";
   let mut guard = 0;
   while guard < 8 {
@@ -46,8 +46,8 @@ fn main() -> i32 {
   }
   line += " " + showErr(d.uvarint());
   println("urt=${line}");
-  let mut r2 = io::overBytes(e2.intoBytes());
-  let mut d2 = codec::decoder(r2);
+  let mut r2 = io.overBytes(e2.intoBytes());
+  let mut d2 = codec.decoder(r2);
   let mut line2 = "";
   let mut guard2 = 0;
   while guard2 < 8 {
@@ -56,51 +56,51 @@ fn main() -> i32 {
   }
   println("srt=${line2}");
   // The tagged round trip: every wire type written, read back typed.
-  let mut e3 = codec::encoder();
+  let mut e3 = codec.encoder();
   let _ = e3.varint(1, 1337);
   let _ = e3.svarint(2, 0 - 2);
   let _ = e3.text(3, "temp");
   let _ = e3.fixed32(4, 3300);
   let _ = e3.fixed64(5, 1234567890123);
-  println("t=" + hex::encode(e3.intoBytes(), false));
-  let mut r3 = io::overBytes(e3.intoBytes());
-  let mut d3 = codec::decoder(r3);
+  println("t=" + hex.encode(e3.intoBytes(), false));
+  let mut r3 = io.overBytes(e3.intoBytes());
+  let mut d3 = codec.decoder(r3);
   println("f1=${showL(d3.uvarintField(1))}");
   println("f2=${showL(d3.svarintField(2))}");
   match d3.bytesField(3) {
-    Result::Ok(b) => println("f3=${string::from_bytes(b).unwrapOr("?")}"),
-    Result::Err(err) => println("f3=ERR ${codec::errMsg(err)}"),
+    Result.Ok(b) => println("f3=${string.from_bytes(b).unwrapOr("?")}"),
+    Result.Err(err) => println("f3=ERR ${codec.errMsg(err)}"),
   }
   println("f4=${showI(d3.fixed32Field(4))}");
   println("f5=${showL(d3.fixed64Field(5))}");
   match d3.tag() {
-    Result::Ok(Option::None) => println("fend=none"),
+    Result.Ok(Option.None) => println("fend=none"),
     _ => println("fend=BAD"),
   }
   // The wrong-field and wrong-wire refusals name what was found.
-  let mut e4 = codec::encoder();
+  let mut e4 = codec.encoder();
   let _ = e4.varint(9, 5);
-  let mut r4 = io::overBytes(e4.intoBytes());
-  let mut d4 = codec::decoder(r4);
+  let mut r4 = io.overBytes(e4.intoBytes());
+  let mut d4 = codec.decoder(r4);
   println("wrong=${showErr(d4.uvarintField(1))}");
-  let mut e5 = codec::encoder();
+  let mut e5 = codec.encoder();
   let _ = e5.fixed32(1, 5);
-  let mut r5 = io::overBytes(e5.intoBytes());
-  let mut d5 = codec::decoder(r5);
+  let mut r5 = io.overBytes(e5.intoBytes());
+  let mut d5 = codec.decoder(r5);
   println("wrongwire=${showErr(d5.uvarintField(1))}");
   // The walk with skip: an unknown field between two known ones skips
   // cleanly, and the walk's own tag answers id and wire.
-  let mut e6 = codec::encoder();
+  let mut e6 = codec.encoder();
   let _ = e6.varint(1, 7);
   let _ = e6.text(9, "later schema");
   let _ = e6.fixed32(2, 99);
-  let mut r6 = io::overBytes(e6.intoBytes());
-  let mut d6 = codec::decoder(r6);
+  let mut r6 = io.overBytes(e6.intoBytes());
+  let mut d6 = codec.decoder(r6);
   let mut walk = "";
   let mut open = true;
   while open {
     match d6.tag() {
-      Result::Ok(Option::Some(t)) => {
+      Result.Ok(Option.Some(t)) => {
         if t.id == 2 {
           walk += " ${t.id}=${showI(d6.fixed32())}";
         } else {
@@ -121,12 +121,12 @@ fn main() -> i32 {
   // The refusal ladder: field id 0, a wire type 7, an 11-byte varint, a
   // 10th byte carrying value bits, a signed 10th byte that is not pure
   // sign, and a hostile length-delimited read.
-  let mut e7 = codec::encoder();
-  println("id0=${showUnit(e7.writeTag(0, codec::WIRE_VARINT))}");
-  let mut e8 = codec::encoder();
+  let mut e7 = codec.encoder();
+  println("id0=${showUnit(e7.writeTag(0, codec.WIRE_VARINT))}");
+  let mut e8 = codec.encoder();
   let _ = e8.writeTag(1, 7);
-  let mut r8 = io::overBytes(e8.intoBytes());
-  let mut d8 = codec::decoder(r8);
+  let mut r8 = io.overBytes(e8.intoBytes());
+  let mut d8 = codec.decoder(r8);
   println("wire7=${showTag(d8.tag())}");
   let mut raw = Bytes.new();
   let mut i = 0;
@@ -135,8 +135,8 @@ fn main() -> i32 {
     i += 1;
   }
   raw.push(0x01);
-  let mut r9 = io::overBytes(raw);
-  let mut d9 = codec::decoder(r9);
+  let mut r9 = io.overBytes(raw);
+  let mut d9 = codec.decoder(r9);
   println("over=${showErr(d9.uvarint())}");
   let mut raw2 = Bytes.new();
   raw2.push(0x80);
@@ -149,8 +149,8 @@ fn main() -> i32 {
   raw2.push(0x80);
   raw2.push(0x80);
   raw2.push(0x7E);
-  let mut r10 = io::overBytes(raw2);
-  let mut d10 = codec::decoder(r10);
+  let mut r10 = io.overBytes(raw2);
+  let mut d10 = codec.decoder(r10);
   println("bits=${showErr(d10.uvarint())}");
   let mut raw3 = Bytes.new();
   raw3.push(0x80);
@@ -163,52 +163,52 @@ fn main() -> i32 {
   raw3.push(0x80);
   raw3.push(0x80);
   raw3.push(0x40);
-  let mut r11 = io::overBytes(raw3);
-  let mut d11 = codec::decoder(r11);
+  let mut r11 = io.overBytes(raw3);
+  let mut d11 = codec.decoder(r11);
   println("sign=${showErr(d11.svarint())}");
   // A length-delimited field whose varint length claims far more than
   // the message holds: refused before anything is pulled.
-  let mut e9 = codec::encoder();
-  let _ = e9.writeTag(2, codec::WIRE_LEN);
+  let mut e9 = codec.encoder();
+  let _ = e9.writeTag(2, codec.WIRE_LEN);
   e9.rawUvarint(5000);
-  let mut r12 = io::overBytes(e9.intoBytes());
-  let mut d12 = codec::decoder(r12);
+  let mut r12 = io.overBytes(e9.intoBytes());
+  let mut d12 = codec.decoder(r12);
   println("hostile=${showBytesField(d12.bytesField(2))}");
   // A legal 600-byte payload round trips; uvarintLen names the widths.
-  let mut e10 = codec::encoder();
+  let mut e10 = codec.encoder();
   let _ = e10.bytes(2, zeros(600));
-  let mut r13 = io::overBytes(e10.intoBytes());
-  let mut d13 = codec::decoder(r13);
+  let mut r13 = io.overBytes(e10.intoBytes());
+  let mut d13 = codec.decoder(r13);
   match d13.bytesField(2) {
-    Result::Ok(b) => println("len-ok=${b.len()}"),
-    Result::Err(err) => println("len-ok=ERR ${codec::errMsg(err)}"),
+    Result.Ok(b) => println("len-ok=${b.len()}"),
+    Result.Err(err) => println("len-ok=ERR ${codec.errMsg(err)}"),
   }
-  println("lens=${codec::uvarintLen(0)} ${codec::uvarintLen(127)} ${codec::uvarintLen(128)} ${codec::uvarintLen(-1i64)}");
+  println("lens=${codec.uvarintLen(0)} ${codec.uvarintLen(127)} ${codec.uvarintLen(128)} ${codec.uvarintLen(-1i64)}");
   // COBS vectors: the empty payload, zeros splitting runs, a 254-byte
   // run (flushes as FF), a 255-byte run (FF then the virtual zero), and
   // every byte value.
-  println("cobs0=" + hex::encode(codec::cobsEncode(Bytes.new()), false));
-  println("cobs1=" + hex::encode(codec::cobsEncode(one(0)), false));
-  println("cobs2=" + hex::encode(codec::cobsEncode(one(7)), false));
-  println("cobs254=len ${codec::cobsEncode(ramp(254, false)).len()}");
-  println("cobs255=len ${codec::cobsEncode(ramp(255, false)).len()}");
-  println("cobsz=len ${codec::cobsEncode(zeros(600)).len()}");
+  println("cobs0=" + hex.encode(codec.cobsEncode(Bytes.new()), false));
+  println("cobs1=" + hex.encode(codec.cobsEncode(one(0)), false));
+  println("cobs2=" + hex.encode(codec.cobsEncode(one(7)), false));
+  println("cobs254=len ${codec.cobsEncode(ramp(254, false)).len()}");
+  println("cobs255=len ${codec.cobsEncode(ramp(255, false)).len()}");
+  println("cobsz=len ${codec.cobsEncode(zeros(600)).len()}");
   // The COBS round trip over every length 0..600 with all byte values.
   let rt = cobsRoundTrip();
   println("cobs-rt=${rt}");
   // The CRC frame: round trip exact, the wire longer by the stuffing,
   // the trailer, and the delimiter.
   let payload = ramp(100, true);
-  let frame = codec::frameCrc32(payload);
-  let mut r14 = io::overBytes(frame);
+  let frame = codec.frameCrc32(payload);
+  let mut r14 = io.overBytes(frame);
   match r14.readUntil(0) {
-    Result::Ok(wire) => {
-      match codec::unframeCrc32(wire) {
-        Result::Ok(back) => println("crc=${back == payload} wire=${wire.len()} frame=${frame.len()}"),
-        Result::Err(err) => println("crc=ERR ${codec::errMsg(err)}"),
+    Result.Ok(wire) => {
+      match codec.unframeCrc32(wire) {
+        Result.Ok(back) => println("crc=${back == payload} wire=${wire.len()} frame=${frame.len()}"),
+        Result.Err(err) => println("crc=ERR ${codec.errMsg(err)}"),
       }
     },
-    Result::Err(_) => println("crc=ERR until"),
+    Result.Err(_) => println("crc=ERR until"),
   }
   // A flipped payload byte fails the checksum, positioned at the
   // trailer.
@@ -222,57 +222,57 @@ fn main() -> i32 {
     }
     k += 1;
   }
-  println("flip=${showFrame(codec::unframeCrc32(bad))}");
+  println("flip=${showFrame(codec.unframeCrc32(bad))}");
   0
 }
 
-fn showL(v: Result[i64, codec::CdcErr]) -> string {
+fn showL(v: Result[i64, codec.CdcErr]) -> string {
   match v {
-    Result::Ok(x) => "${x}",
-    Result::Err(err) => "ERR(${codec::errMsg(err)}@${codec::errPos(err)})",
+    Result.Ok(x) => "${x}",
+    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
-fn showI(v: Result[i32, codec::CdcErr]) -> string {
+fn showI(v: Result[i32, codec.CdcErr]) -> string {
   match v {
-    Result::Ok(x) => "${x}",
-    Result::Err(err) => "ERR(${codec::errMsg(err)}@${codec::errPos(err)})",
+    Result.Ok(x) => "${x}",
+    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
-fn showErr(v: Result[i64, codec::CdcErr]) -> string {
+fn showErr(v: Result[i64, codec.CdcErr]) -> string {
   match v {
-    Result::Ok(x) => "OK(${x})",
-    Result::Err(err) => "ERR(${codec::errMsg(err)}@${codec::errPos(err)})",
+    Result.Ok(x) => "OK(${x})",
+    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
-fn showTag(v: Result[Option[codec::Field], codec::CdcErr]) -> string {
+fn showTag(v: Result[Option[codec.Field], codec.CdcErr]) -> string {
   match v {
-    Result::Ok(Option::Some(t)) => "OK(${t.id}w${t.wire})",
-    Result::Ok(Option::None) => "OK(none)",
-    Result::Err(err) => "ERR(${codec::errMsg(err)}@${codec::errPos(err)})",
+    Result.Ok(Option.Some(t)) => "OK(${t.id}w${t.wire})",
+    Result.Ok(Option.None) => "OK(none)",
+    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
-fn showUnit(v: Result[unit, codec::CdcErr]) -> string {
+fn showUnit(v: Result[unit, codec.CdcErr]) -> string {
   match v {
-    Result::Ok(_) => "OK",
-    Result::Err(err) => "ERR(${codec::errMsg(err)}@${codec::errPos(err)})",
+    Result.Ok(_) => "OK",
+    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
-fn showBytesField(v: Result[Bytes, codec::CdcErr]) -> string {
+fn showBytesField(v: Result[Bytes, codec.CdcErr]) -> string {
   match v {
-    Result::Ok(b) => "OK(${b.len()})",
-    Result::Err(err) => "ERR(${codec::errMsg(err)}@${codec::errPos(err)})",
+    Result.Ok(b) => "OK(${b.len()})",
+    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
-fn showFrame(v: Result[Bytes, codec::CdcErr]) -> string {
+fn showFrame(v: Result[Bytes, codec.CdcErr]) -> string {
   match v {
-    Result::Ok(b) => "OK(${b.len()})",
-    Result::Err(err) => "ERR(${codec::errMsg(err)}@${codec::errPos(err)})",
+    Result.Ok(b) => "OK(${b.len()})",
+    Result.Err(err) => "ERR(${codec.errMsg(err)}@${codec.errPos(err)})",
   }
 }
 
@@ -319,15 +319,15 @@ fn cobsRoundTrip() -> string {
       payload.push(i * 251 % 256);
       i += 1;
     }
-    let frame = codec::cobsFrame(payload);
-    match codec::cobsUnframe(frame) {
-      Result::Ok(back) => {
+    let frame = codec.cobsFrame(payload);
+    match codec.cobsUnframe(frame) {
+      Result.Ok(back) => {
         if back != payload {
           return "mismatch at ${n}";
         }
       },
-      Result::Err(err) => {
-        return "refused at ${n}: ${codec::errMsg(err)}";
+      Result.Err(err) => {
+        return "refused at ${n}: ${codec.errMsg(err)}";
       },
     }
     n += 1;

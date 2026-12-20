@@ -13,21 +13,21 @@ import "std/math";
 import "std/test";
 import "std/wav";
 
-// --- 34-pendulum-table.rho: T = 2 pi sqrt(L/g), one fmt::Spec per column ---
+// --- 34-pendulum-table.rho: T = 2 pi sqrt(L/g), one fmt.Spec per column ---
 
 fn periodEx34(lenM: f64) -> f64 {
-  let pi = math::pi();
+  let pi = math.pi();
   let g = 9.80665;
-  2.0 * pi * math::sqrt(lenM / g)
+  2.0 * pi * math.sqrt(lenM / g)
 }
 
 // The example's exact printed table and main's answer, built the same way.
 fn pendulumEx34() -> (i32, string) {
-  let lenCol = fmt::Spec { width: 9, prec: 2, left: true, ..fmt::spec() };
-  let tCol = fmt::Spec { width: 8, prec: 3, ..fmt::spec() };
-  let head = fmt::Spec { width: 9, left: true, ..fmt::spec() };
-  let numCol = fmt::Spec { width: 8, ..fmt::spec() };
-  let mut out = "${fmt::str("L (m)", head)}${fmt::str("T (s)", numCol)} beats/day";
+  let lenCol = fmt.Spec { width: 9, prec: 2, left: true, ..fmt.spec() };
+  let tCol = fmt.Spec { width: 8, prec: 3, ..fmt.spec() };
+  let head = fmt.Spec { width: 9, left: true, ..fmt.spec() };
+  let numCol = fmt.Spec { width: 8, ..fmt.spec() };
+  let mut out = "${fmt.str("L (m)", head)}${fmt.str("T (s)", numCol)} beats/day";
   let lengths: Array[f64] = [0.25, 0.5, 1.0, 2.0, 4.0];
   let mut oneMeter = 0;
   for lenM in lengths {
@@ -36,7 +36,7 @@ fn pendulumEx34() -> (i32, string) {
     if lenM == 1.0 {
       oneMeter = beats;
     }
-    out += "\n${fmt::f64(lenM, lenCol)}${fmt::f64(t, tCol)} ${fmt::i32(beats, numCol)}";
+    out += "\n${fmt.f64(lenM, lenCol)}${fmt.f64(t, tCol)} ${fmt.i32(beats, numCol)}";
   }
   (oneMeter, out)
 }
@@ -44,16 +44,16 @@ fn pendulumEx34() -> (i32, string) {
 // --- 36-sine-tone.rho: a 440 Hz WAV written, parsed and peak-read ---
 
 fn header32Ex36(data: Bytes, at: i32) -> i32 {
-  match bytesio::readU32LE(data, at) {
-    Result::Ok((v, _)) => v,
-    Result::Err(_) => 0,
+  match bytesio.readU32LE(data, at) {
+    Result.Ok((v, _)) => v,
+    Result.Err(_) => 0,
   }
 }
 
 fn header16Ex36(data: Bytes, at: i32) -> i32 {
-  match bytesio::readU16LE(data, at) {
-    Result::Ok((v, _)) => v,
-    Result::Err(_) => 0,
+  match bytesio.readU16LE(data, at) {
+    Result.Ok((v, _)) => v,
+    Result.Err(_) => 0,
   }
 }
 
@@ -63,19 +63,19 @@ fn sineToneEx36() -> (i32, string) {
   let frames = 400;
   let halfScale = 12000;
   let norm = halfScale as f64 * 65536.0;
-  let twoPi = 2.0 * math::pi();
+  let twoPi = 2.0 * math.pi();
   let mut samples: Array[i32] = Array.new();
   let mut i = 0;
   while i < frames {
     let t = i as f64 / rate as f64;
-    samples.push((norm * math::sin(twoPi * 440.0 * t)) as i32);
+    samples.push((norm * math.sin(twoPi * 440.0 * t)) as i32);
     i += 1;
   }
-  let data = wav::write(rate, 1, 16, samples);
+  let data = wav.write(rate, 1, 16, samples);
   let mut out = "wrote ${data.len()} bytes for ${frames} frames";
   out += "\nheader : rate=${header32Ex36(data, 24)} channels=${header16Ex36(data, 22)} bits=${header16Ex36(data, 34)}";
-  match wav::read(data) {
-    Result::Ok(d) => {
+  match wav.read(data) {
+    Result.Ok(d) => {
       let mut peak = 0;
       let mut k = 0;
       while k < d.samples.len() {
@@ -88,11 +88,11 @@ fn sineToneEx36() -> (i32, string) {
         }
         k += 1;
       }
-      out += "\ndecoded: ${wav::frameCount(d)} frames, ${d.bits}-bit mono";
+      out += "\ndecoded: ${wav.frameCount(d)} frames, ${d.bits}-bit mono";
       out += "\npeak amplitude: ${peak} of 32768";
       (peak, out)
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out += "\nread failed: ${e.msg} at ${e.pos}";
       (-1, out)
     },
@@ -107,31 +107,31 @@ fn spectrumEx41() -> (i32, string) {
   let n = 512;
   let hz = 500;
   let halfScale = 1073741824;
-  let twoPi = 2.0 * math::pi();
+  let twoPi = 2.0 * math.pi();
   let mut samples: Array[i32] = Array.new();
   for i in 0..n {
     let t = i as f64 / rate as f64;
-    samples.push((halfScale as f64 * math::sin(twoPi * hz as f64 * t)) as i32);
+    samples.push((halfScale as f64 * math.sin(twoPi * hz as f64 * t)) as i32);
   }
-  let data = wav::write(rate, 1, 16, samples);
+  let data = wav.write(rate, 1, 16, samples);
   let mut out = "wrote ${data.len()} bytes for ${n} frames";
-  match wav::read(data) {
-    Result::Ok(d) => {
-      out += "\ndecoded ${wav::frameCount(d)} frames, fft size ${n}";
-      let w = dsp::hann(n);
+  match wav.read(data) {
+    Result.Ok(d) => {
+      out += "\ndecoded ${wav.frameCount(d)} frames, fft size ${n}";
+      let w = dsp.hann(n);
       let mut re: Array[f64] = Array.new();
       let mut im: Array[f64] = Array.new();
       for k in 0..n {
         re.push(d.samples[k] as f64 / 2147483648.0 * w[k]);
         im.push(0.0);
       }
-      if let Result::Err(e) = dsp::fft(re, im) {
+      if let Result.Err(e) = dsp.fft(re, im) {
         out += "\nfft failed: ${e.msg}";
         return (-1, out);
       }
-      let mags = match dsp::magnitude(re, im) {
-        Result::Ok(m) => m,
-        Result::Err(e) => {
+      let mags = match dsp.magnitude(re, im) {
+        Result.Ok(m) => m,
+        Result.Err(e) => {
           out += "\nmagnitude failed: ${e.msg}";
           return (-1, out);
         },
@@ -149,7 +149,7 @@ fn spectrumEx41() -> (i32, string) {
       out += "\npeak magnitude ${best as i32} for the half-scale tone";
       (peakAt, out)
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out += "\nread failed: ${e.msg} at ${e.pos}";
       (-1, out)
     },
@@ -158,74 +158,74 @@ fn spectrumEx41() -> (i32, string) {
 
 // --- 44-audio-chain.rho: sine, fade-in, echo, normalize, metering ---
 
-fn sayEx44(e: audio::AudioErr) -> string {
+fn sayEx44(e: audio.AudioErr) -> string {
   match e {
-    audio::AudioErr::EmptyBuffer => "empty buffer",
-    audio::AudioErr::RateMismatch => "rate mismatch",
-    audio::AudioErr::BadParams => "bad parameters",
+    audio.AudioErr.EmptyBuffer => "empty buffer",
+    audio.AudioErr.RateMismatch => "rate mismatch",
+    audio.AudioErr.BadParams => "bad parameters",
   }
 }
 
 // The example's exact printed lines and main's Ok value, built the same way.
 fn audioChainEx44() -> (i32, string) {
-  let tone = match audio::sine(440.0, 0.25, 8000) {
-    Result::Ok(t) => t,
-    Result::Err(e) => return (-1, "sine failed: ${sayEx44(e)}"),
+  let tone = match audio.sine(440.0, 0.25, 8000) {
+    Result.Ok(t) => t,
+    Result.Err(e) => return (-1, "sine failed: ${sayEx44(e)}"),
   };
   let mut out = "";
-  match audio::peak(tone) {
-    Result::Ok(v) => {
+  match audio.peak(tone) {
+    Result.Ok(v) => {
       out += "tone: ${tone.samples.len()} frames at ${tone.rate} Hz, peak ${v}";
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out += "peak failed: ${sayEx44(e)}";
     },
   }
-  let faded = match audio::fadeIn(tone, 0.05) {
-    Result::Ok(f) => f,
-    Result::Err(e) => return (-1, "fade failed: ${sayEx44(e)}"),
+  let faded = match audio.fadeIn(tone, 0.05) {
+    Result.Ok(f) => f,
+    Result.Err(e) => return (-1, "fade failed: ${sayEx44(e)}"),
   };
   out += "\nfade-in: frame 0 is ${faded.samples[0]}, frame 400 rides the tone: ${faded.samples[400] == tone.samples[400]}";
-  let echoed = match audio::echo(faded, 0.1, 0.4) {
-    Result::Ok(e2) => e2,
-    Result::Err(e) => return (-1, "echo failed: ${sayEx44(e)}"),
+  let echoed = match audio.echo(faded, 0.1, 0.4) {
+    Result.Ok(e2) => e2,
+    Result.Err(e) => return (-1, "echo failed: ${sayEx44(e)}"),
   };
   out += "\necho: ${echoed.samples.len()} frames (2000 + four taps of 800)";
-  let normalized = match audio::normalize(echoed) {
-    Result::Ok(n) => n,
-    Result::Err(e) => return (-1, "normalize failed: ${sayEx44(e)}"),
+  let normalized = match audio.normalize(echoed) {
+    Result.Ok(n) => n,
+    Result.Err(e) => return (-1, "normalize failed: ${sayEx44(e)}"),
   };
-  let rms = match audio::rms(normalized) {
-    Result::Ok(r) => r,
-    Result::Err(e) => return (-1, "rms failed: ${sayEx44(e)}"),
+  let rms = match audio.rms(normalized) {
+    Result.Ok(r) => r,
+    Result.Err(e) => return (-1, "rms failed: ${sayEx44(e)}"),
   };
-  let level = match audio::dbfs(normalized) {
-    Result::Ok(l) => l,
-    Result::Err(e) => return (-1, "dbfs failed: ${sayEx44(e)}"),
+  let level = match audio.dbfs(normalized) {
+    Result.Ok(l) => l,
+    Result.Err(e) => return (-1, "dbfs failed: ${sayEx44(e)}"),
   };
   out += "\nnormalized: peak 1, rms ${rms}, level ${level} dBFS";
   (normalized.samples.len(), out)
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let (pValue, pLines) = pendulumEx34();
-  let s = test::eqI32(s, "34-pendulum-table: beats per day at one meter", 43062, pValue);
-  let s = test::eqStr(s, "34-pendulum-table: the table", "L (m)       T (s) beats/day\n0.25        1.003    86124\n0.50        1.419    60898\n1.00        2.006    43062\n2.00        2.837    30449\n4.00        4.013    21531", pLines);
+  let s = test.eqI32(s, "34-pendulum-table: beats per day at one meter", 43062, pValue);
+  let s = test.eqStr(s, "34-pendulum-table: the table", "L (m)       T (s) beats/day\n0.25        1.003    86124\n0.50        1.419    60898\n1.00        2.006    43062\n2.00        2.837    30449\n4.00        4.013    21531", pLines);
 
   let (tValue, tLines) = sineToneEx36();
-  let s = test::eqI32(s, "36-sine-tone: peak amplitude of the decoded tone", 12000, tValue);
-  let s = test::eqStr(s, "36-sine-tone: printed lines", "wrote 844 bytes for 400 frames\nheader : rate=8000 channels=1 bits=16\ndecoded: 400 frames, 16-bit mono\npeak amplitude: 12000 of 32768", tLines);
+  let s = test.eqI32(s, "36-sine-tone: peak amplitude of the decoded tone", 12000, tValue);
+  let s = test.eqStr(s, "36-sine-tone: printed lines", "wrote 844 bytes for 400 frames\nheader : rate=8000 channels=1 bits=16\ndecoded: 400 frames, 16-bit mono\npeak amplitude: 12000 of 32768", tLines);
 
   let (spValue, spLines) = spectrumEx41();
-  let s = test::eqI32(s, "41-audio-spectrum: the 500 Hz tone lands on bin 32", 32, spValue);
-  let s = test::eqStr(s, "41-audio-spectrum: printed lines", "wrote 1068 bytes for 512 frames\ndecoded 512 frames, fft size 512\npeak bin 32 at 500 Hz, mirror bin 480\npeak magnitude 63 for the half-scale tone", spLines);
+  let s = test.eqI32(s, "41-audio-spectrum: the 500 Hz tone lands on bin 32", 32, spValue);
+  let s = test.eqStr(s, "41-audio-spectrum: printed lines", "wrote 1068 bytes for 512 frames\ndecoded 512 frames, fft size 512\npeak bin 32 at 500 Hz, mirror bin 480\npeak magnitude 63 for the half-scale tone", spLines);
 
   let (acValue, acLines) = audioChainEx44();
-  let s = test::eqI32(s, "44-audio-chain: 2000 frames + four taps of 800", 5200, acValue);
-  let s = test::eqStr(s, "44-audio-chain: printed lines", "tone: 2000 frames at 8000 Hz, peak 1\nfade-in: frame 0 is 0, frame 400 rides the tone: true\necho: 5200 frames (2000 + four taps of 800)\nnormalized: peak 1, rms 0.48381278, level -6.306453 dBFS", acLines);
+  let s = test.eqI32(s, "44-audio-chain: 2000 frames + four taps of 800", 5200, acValue);
+  let s = test.eqStr(s, "44-audio-chain: printed lines", "tone: 2000 frames at 8000 Hz, peak 1\nfade-in: frame 0 is 0, frame 400 rides the tone: true\necho: 5200 frames (2000 + four taps of 800)\nnormalized: peak 1, rms 0.48381278, level -6.306453 dBFS", acLines);
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

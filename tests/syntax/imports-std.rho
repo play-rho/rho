@@ -4,21 +4,21 @@ import "std/test";
 import "std/text";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqBool(
+  let s = test.eqBool(
     s,
     "an imported unit's free function answers the receiver",
     true,
     "hello wasm".contains("wasm"),
   );
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "the sugar rides ordinary resolution, generics included",
     "ababab",
     "ab".repeat(3),
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

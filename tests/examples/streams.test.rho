@@ -16,20 +16,20 @@ fn compressEx48() -> (i32, string) {
   for i in 0..120 {
     data.extendFrom("2026-12-16 12:00 INFO w${i % 8} batch ${i} done ok\n".intoBytes());
   }
-  let stored = inflate::deflateStoreRaw(data);
-  let fixed = inflate::deflateFixedRaw(data);
-  let dynamic = inflate::deflateDynamicRaw(data);
-  let best = inflate::deflateRaw(data);
+  let stored = inflate.deflateStoreRaw(data);
+  let fixed = inflate.deflateFixedRaw(data);
+  let dynamic = inflate.deflateDynamicRaw(data);
+  let best = inflate.deflateRaw(data);
   let mut out = "raw=${data.len()} stored=${stored.len()} fixed=${fixed.len()} dynamic=${dynamic.len()} best=${best.len()}";
   let lawOk = best.len() <= fixed.len() && best.len() <= dynamic.len() &&
-    inflate::zlibCompress(data).len() == best.len() + 6;
-  let rt = match inflate::inflateZlib(inflate::zlibCompress(data)) {
-    Result::Ok(back) => back.len() == data.len(),
-    Result::Err(_) => false,
+    inflate.zlibCompress(data).len() == best.len() + 6;
+  let rt = match inflate.inflateZlib(inflate.zlibCompress(data)) {
+    Result.Ok(back) => back.len() == data.len(),
+    Result.Err(_) => false,
   };
-  let gz = match inflate::inflateGzip(inflate::gzipCompress(data)) {
-    Result::Ok(back) => back.len() == data.len(),
-    Result::Err(_) => false,
+  let gz = match inflate.inflateGzip(inflate.gzipCompress(data)) {
+    Result.Ok(back) => back.len() == data.len(),
+    Result.Err(_) => false,
   };
   out += "\nround-trip=${rt} law=${lawOk} gzip=${gz}";
   let ratio = data.len() * 10 / best.len();
@@ -55,7 +55,7 @@ fn hex2Ex73(v: i32) -> string {
   "${h as byte as char}${l as byte as char}"
 }
 
-fn bioMapEx73(e: bytesio::BioErr) -> string {
+fn bioMapEx73(e: bytesio.BioErr) -> string {
   "${e.msg} at ${e.pos}"
 }
 
@@ -98,8 +98,8 @@ fn bytesioFormatEx73() -> (i32, string) {
   while r < count {
     let lp = buf.readU16BE(pos).mapErr(bioMapEx73).unwrapOr((0, 0));
     let bp = buf.readBytes(lp.1, lp.0).mapErr(bioMapEx73).unwrapOr(("".intoBytes(), 0));
-    let payload = string::from_bytes(bp.0);
-    if let Option::Some(s) = payload {
+    let payload = string.from_bytes(bp.0);
+    if let Option.Some(s) = payload {
       if r > 0 {
         records += ", ";
       }
@@ -119,7 +119,7 @@ fn bytesioFormatEx73() -> (i32, string) {
   pos = ended;
   out += "\nseek to the end is legal: cursor at ${pos}";
   let mut failLine = "none";
-  if let Result::Err(e) = buf.readU16BE(pos) {
+  if let Result.Err(e) = buf.readU16BE(pos) {
     failLine = "${e.msg} at ${e.pos}";
   }
   out += "\nread past the end: ${failLine}";
@@ -174,30 +174,30 @@ fn structChurnK(n: i32) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let (cValue, cLines) = compressEx48();
-  let s = test::eqI32(s, "48-compress: the dynamic block is 460 bytes", 460, cValue);
-  let s = test::eqStr(s, "48-compress: printed lines", "raw=5050 stored=5055 fixed=608 dynamic=460 best=460\nround-trip=true law=true gzip=true\nratio=10.9x smaller", cLines);
+  let s = test.eqI32(s, "48-compress: the dynamic block is 460 bytes", 460, cValue);
+  let s = test.eqStr(s, "48-compress: printed lines", "raw=5050 stored=5055 fixed=608 dynamic=460 best=460\nround-trip=true law=true gzip=true\nratio=10.9x smaller", cLines);
 
   let (bValue, bLines) = bytesioFormatEx73();
-  let s = test::eqI32(s, "73-bytesio-format: the container is 25 bytes", 25, bValue);
-  let s = test::eqStr(s, "73-bytesio-format: printed lines", "0x0102 stored LE then BE: 02 01 01 02\nloadLE at 0 = 258, loadBE at 2 = 258\nencoded 25 bytes: magic RSQ1, version 1, 2 records\nrecords: ping:ok, pong:ok\ncursor at 25: exhausted true\nseek back to 5: count is 2 again, cursor at 7\nseek to the end is legal: cursor at 25\nread past the end: exhausted at 25\nbom: mark ends at 3, peek at 0 sees 239", bLines);
+  let s = test.eqI32(s, "73-bytesio-format: the container is 25 bytes", 25, bValue);
+  let s = test.eqStr(s, "73-bytesio-format: printed lines", "0x0102 stored LE then BE: 02 01 01 02\nloadLE at 0 = 258, loadBE at 2 = 258\nencoded 25 bytes: magic RSQ1, version 1, 2 records\nrecords: ping:ok, pong:ok\ncursor at 25: exhausted true\nseek back to 5: count is 2 again, cursor at 7\nseek to the end is legal: cursor at 25\nread past the end: exhausted at 25\nbom: mark ends at 3, peek at 0 sees 239", bLines);
 
-  let s = test::eqI32(s, "bench fib30.rho: fib(30)", 832040, fibK(30));
-  let s = test::eqI64(
+  let s = test.eqI32(s, "bench fib30.rho: fib(30)", 832040, fibK(30));
+  let s = test.eqI64(
     s,
     "bench sum-loop.rho: sumLoop(1_000_000)",
     500000500000i64,
     sumLoopK(1_000_000i64),
   );
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "bench struct-churn.rho: structChurn(50_000)",
     1250125000,
     structChurnK(50_000),
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

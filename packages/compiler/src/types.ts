@@ -475,6 +475,18 @@ export function typesEqual(a: RhoType, b: RhoType): boolean {
   return false;
 }
 
+/**
+ * The display spelling of an internal (mangled) name. `.` is the one
+ * separator, in source and in the mangled names alike (the driver joins a
+ * module-qualified item's segments with it: `vector.Item`, `json.Json`) —
+ * so the display spelling IS the internal one. The hook stays because every
+ * user-facing surface prints names through it, and because a double colon
+ * is a lexical error (E0010) no diagnostic may ever surface one.
+ */
+export function displayTypeName(name: string): string {
+  return name;
+}
+
 export function typeName(type: RhoType): string {
   switch (type.kind) {
     case "prim":
@@ -482,9 +494,9 @@ export function typeName(type: RhoType): string {
       // (diagnostics and mangled names print this).
       return type.name === "v128" ? "V128" : type.name;
     case "struct":
-      return type.def.name;
+      return displayTypeName(type.def.name);
     case "enum":
-      return type.def.name;
+      return displayTypeName(type.def.name);
     case "weak":
       return `weak[${typeName(type.inner)}]`;
     case "array":
@@ -498,7 +510,7 @@ export function typeName(type: RhoType): string {
     case "fn":
       return `(${type.params.map(typeName).join(", ")}) -> ${typeName(type.ret)}`;
     case "dyn":
-      return `dyn ${type.traitName}`;
+      return `dyn ${displayTypeName(type.traitName)}`;
     case "error":
       return "<error>";
   }

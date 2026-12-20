@@ -10,7 +10,7 @@ import "std/checked";
 fn main() -> i32 {
   let min = -2147483647 - 1;
   // The refutation shape: a Some here would mean the overflow law broke.
-  if checked::add(2147483647, 1).isSome() {
+  if checked.add(2147483647, 1).isSome() {
     println("MAX + 1 came back Some?!");
     return -1;
   }
@@ -21,7 +21,7 @@ fn main() -> i32 {
   let mut p = 1;
   let mut steps = 0;
   while steps < 64 {
-    match checked::mul(p, 13) {
+    match checked.mul(p, 13) {
       Some(next) => {
         p = next;
         steps += 1;
@@ -36,16 +36,16 @@ fn main() -> i32 {
   // The SAME overflowing product through the other two laws: wrapping
   // gives the low 32 bits of the true product, saturating clamps to the
   // type's edge — both total, neither an Option.
-  let wrapped = checked::wrappingMul(p, 13);
-  let clamped = checked::saturatingMul(p, 13);
+  let wrapped = checked.wrappingMul(p, 13);
+  let clamped = checked.saturatingMul(p, 13);
   println("same product, wrapping: ${wrapped}, saturating: ${clamped}");
 
   // Division has two None cases: a zero divisor, and MIN / -1 — the one
   // quotient (+2147483648) that does not fit, the same division the raw
   // / operator traps on. The remainder has only the zero divisor case:
   // MIN % -1 is 0, wasm's rem_s answer.
-  let divOk = checked::div(min, -1).isNone();
-  let remOk = match checked::rem(min, -1) {
+  let divOk = checked.div(min, -1).isNone();
+  let remOk = match checked.rem(min, -1) {
     Some(r) => r == 0,
     None => false,
   };
@@ -53,7 +53,7 @@ fn main() -> i32 {
   println("MIN % -1 answered 0: ${remOk}, the wasm rem_s answer");
 
   // The i64 forms carry the same laws one width up.
-  if checked::add64(9223372036854775807, 1).isSome() {
+  if checked.add64(9223372036854775807, 1).isSome() {
     println("i64 MAX + 1 came back Some?!");
     return -1;
   }

@@ -44,13 +44,13 @@ async function inScratch(body) {
 function writeFilterCorpus(dir) {
   writeFileSync(
     join(dir, "alpha.test.rho"),
-    '// title: Alpha sums\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test::suiteNew();\n  let s = test::eqI32(s, "alpha", 4, 2 + 2);\n  if test::failed(s) {\n    println(test::report(s));\n  }\n  test::exitCode(s)\n}\n',
+    '// title: Alpha sums\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqI32(s, "alpha", 4, 2 + 2);\n  if test.failed(s) {\n    println(test.report(s));\n  }\n  test.exitCode(s)\n}\n',
   );
   // The failing one: the check records into the suite, main returns the
   // suite's exit code, and the run exits nonzero.
   writeFileSync(
     join(dir, "beta.test.rho"),
-    '// title: Beta fails\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test::suiteNew();\n  let s = test::eqI32(s, "beta", 5, 2 + 2);\n  if test::failed(s) {\n    println(test::report(s));\n  }\n  test::exitCode(s)\n}\n',
+    '// title: Beta fails\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqI32(s, "beta", 5, 2 + 2);\n  if test.failed(s) {\n    println(test.report(s));\n  }\n  test.exitCode(s)\n}\n',
   );
   writeFileSync(join(dir, "plain.test.rho"), "fn main() -> i32 {\n  0\n}\n");
 }
@@ -360,7 +360,7 @@ describe("rho check error tally", () => {
       // the tally — run root first, import second.
       writeFileSync(
         join(dir, "main.rho"),
-        'import "helper.rho";\n\nfn main() -> i32 {\n  let bad: bool = 5;\n  helper::f(1)\n}\n',
+        'import "helper.rho";\n\nfn main() -> i32 {\n  let bad: bool = 5;\n  helper.f(1)\n}\n',
       );
       writeFileSync(join(dir, "helper.rho"), 'pub fn f(x: i32) -> i32 {\n  let s: string = 3;\n  x + "no"\n}\n');
       const result = rho("check", join(dir, "main.rho"));
@@ -381,11 +381,11 @@ describe("rho check error tally", () => {
       // it sits.
       writeFileSync(
         join(dir, "main.rho"),
-        'import "events.rho";\n\nfn main() -> i32 {\n  match events::load() {\n    events::Loaded(evs) => evs,\n    events::Empty => 0,\n  }\n}\n',
+        'import "events.rho";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => evs,\n    events.Empty => 0,\n  }\n}\n',
       );
       writeFileSync(
         join(dir, "events.rho"),
-        "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event::Empty;\n}\n",
+        "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event.Empty;\n}\n",
       );
       const result = rho("check", join(dir, "main.rho"));
       assert.equal(result.status, 1);
@@ -405,7 +405,7 @@ describe("rho check error tally", () => {
       // still count every error where it sits.
       writeFileSync(
         join(dir, "main.rho"),
-        'enum E { Loaded(i32), Empty }\nfn load() -> Bogus {\n  return E::Empty;\n}\nfn main() -> i32 {\n  let (a, b) = load();\n  a + b\n}\n',
+        'enum E { Loaded(i32), Empty }\nfn load() -> Bogus {\n  return E.Empty;\n}\nfn main() -> i32 {\n  let (a, b) = load();\n  a + b\n}\n',
       );
       const result = rho("check", join(dir, "main.rho"));
       assert.equal(result.status, 1);
@@ -464,12 +464,12 @@ describe("the scaffold's smoke test and README", () => {
           "// 0 when every check passed, 1 when one failed. Expectations live in",
           "// code, never in comment headers.",
           "fn main() -> i32 {",
-          "  let s = test::suiteNew();",
-          '  let s = test::eqI32(s, "smoke", 4, 2 + 2);',
-          "  if test::failed(s) {",
-          "    println(test::report(s));",
+          "  let s = test.suiteNew();",
+          '  let s = test.eqI32(s, "smoke", 4, 2 + 2);',
+          "  if test.failed(s) {",
+          "    println(test.report(s));",
           "  }",
-          "  test::exitCode(s)",
+          "  test.exitCode(s)",
           "}",
           "",
         ].join("\n"),

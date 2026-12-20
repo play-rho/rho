@@ -24,7 +24,7 @@ import {
 //   and cross-module through the project tables), document highlights,
 //   workspace symbols, and the same `variable` semantic-token voice a `let`
 //   rides;
-// - an imported module's constant hovers, completes qualified (`lib::SCALE`,
+// - an imported module's constant hovers, completes qualified (`lib.SCALE`,
 //   the initializer sliced from the MODULE's own source) and renames across
 //   both files through the project tables.
 
@@ -218,7 +218,7 @@ describe("const: hover, completion and outline in the root file", () => {
 describe("const: qualified hover and completion through a project", () => {
   const dir = mkdtempSync(join(tmpdir(), "rho-lsp-const-mod-"));
   const lib = "/// The scaling factor.\npub const SCALE: i32 = 3;\n\npub fn scale(n: i32) -> i32 {\n  n * SCALE\n}\n";
-  const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::SCALE\n}\n';
+  const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib.SCALE\n}\n';
   // The server resolves imports from disk, like the editor does.
   writeFileSync(join(dir, "main.rho"), main);
   writeFileSync(join(dir, "lib.rho"), lib);
@@ -226,24 +226,24 @@ describe("const: qualified hover and completion through a project", () => {
   const uri = uriOf("main.rho", dir);
   h.open(uri, main);
 
-  it("hovering lib::SCALE resolves through the project tables", () => {
+  it("hovering lib.SCALE resolves through the project tables", () => {
     const hov = h.hover(uri, { line: 3, character: 8 });
     assert.ok(hov !== null, "qualified const hover");
     const value = (hov!.contents as any).value as string;
-    assert.ok(value.includes("pub const lib::SCALE: i32 = 3") || value.includes("pub const SCALE: i32 = 3"), value);
+    assert.ok(value.includes("pub const lib.SCALE: i32 = 3") || value.includes("pub const SCALE: i32 = 3"), value);
   });
 
-  it("lib:: completes the module's constant, the initializer sliced from the module's own source", () => {
+  it("lib. completes the module's constant, the initializer sliced from the module's own source", () => {
     const items = h.complete(uri, { line: 3, character: 9 });
     const scale = items.find((i) => i.label === "SCALE");
     assert.ok(scale !== undefined, JSON.stringify(items.map((i) => i.label)));
     assert.equal(scale!.kind, 21, "CompletionItemKind.Constant");
     // The module AST's spans are composite offsets; the initializer's text
     // comes from the MODULE's source minus its base, not the root document.
-    assert.equal(scale!.detail, "pub const lib::SCALE: i32 = 3", scale!.detail);
+    assert.equal(scale!.detail, "pub const lib.SCALE: i32 = 3", scale!.detail);
   });
 
-  it("lib::SCALE goes to the declaration in the module's file", () => {
+  it("lib.SCALE goes to the declaration in the module's file", () => {
     const def = h.define(uri, { line: 3, character: 8 });
     assert.ok(def !== null, "qualified const definition");
     assert.equal(def!.uri, uriOf("lib.rho", dir), "the declaring file");
@@ -253,7 +253,7 @@ describe("const: qualified hover and completion through a project", () => {
     });
   });
 
-  it("renaming lib::SCALE edits the module's declaration and its own use too", () => {
+  it("renaming lib.SCALE edits the module's declaration and its own use too", () => {
     const edit = h.rename(uri, { line: 3, character: 8 }, "FACTOR");
     assert.ok(edit !== null, "cross-module const rename");
     const byUri = new Map<string, number>();

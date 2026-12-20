@@ -58,7 +58,7 @@
         "rank": 2,
         "cost": "fill loop calls rho_array_push_b per sample: 3 header loads + capacity compare + call + store + length store per element (~16 cycles/call)",
         "share_of_gap": "17% (~4.7 ms)",
-        "evidence": "fill intercepts: rho 7.4 ms vs rust 2.7 ms (rust inlines Vec::push's capacity check); the tap loop cannot start until the fill finishes",
+        "evidence": "fill intercepts: rho 7.4 ms vs rust 2.7 ms (rust inlines Vec.push's capacity check); the tap loop cannot start until the fill finishes",
         "needs_simd": false
       },
       {

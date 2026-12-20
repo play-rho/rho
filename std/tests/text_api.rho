@@ -54,7 +54,7 @@ fn showPair(v: Option[(string, string)]) -> string {
 // compact line per crafted buffer. One helper per sequence width keeps every
 // case's bytes explicit; tools/std.test.mjs holds the mirrored byte list.
 fn utf8Flag(b: Bytes) -> string {
-  if text::isValidUtf8(b) {
+  if text.isValidUtf8(b) {
     "1"
   } else {
     "0"
@@ -80,15 +80,15 @@ fn showBytes(b: Bytes) -> string {
 // returned, the bytes it appended and the round-trip verdict.
 fn pushCase(cp: i32) -> string {
   let b = Bytes.new();
-  let w = text::utf8Push(b, cp);
+  let w = text.utf8Push(b, cp);
   "cp=${cp} w=${w} ${showBytes(b)} ok=${utf8Flag(b)}"
 }
 
 // Two pushes onto ONE buffer: utf8Push appends, it never replaces.
 fn appendCase() -> string {
   let mut b = Bytes.new();
-  let w1 = text::utf8Push(b, 0x61);
-  let w2 = text::utf8Push(b, 0xE9);
+  let w1 = text.utf8Push(b, 0x61);
+  let w2 = text.utf8Push(b, 0xE9);
   "w=${w1}+${w2} ${showBytes(b)} ok=${utf8Flag(b)}"
 }
 
@@ -97,8 +97,8 @@ fn appendCase() -> string {
 // verdict the harness pins at every boundary.
 fn widthCase(cp: i32) -> string {
   let mut b = Bytes.new();
-  let enc = text::utf8Push(b, cp);
-  let w = text::utf8Width(cp);
+  let enc = text.utf8Push(b, cp);
+  let w = text.utf8Width(cp);
   let same = if w == enc {
     1
   } else {
@@ -140,124 +140,122 @@ fn f4(a: i32, c: i32, d: i32, e: i32) -> string {
 fn main() -> i32 {
   // split: interior empty pieces, trailing empty, leading empty, empty
   // string, empty separator, multibyte separator.
-  println(showArr(text::split("a,,b", ",")));
-  println(showArr(text::split("a,", ",")));
-  println(showArr(text::split(",a", ",")));
-  println(showArr(text::split("", ",")));
-  println(showArr(text::split("abc", "")));
-  println(showArr(text::split("x yy z", " ")));
-  println(showArr(text::split("aØbØb", "Ø")));
+  println(showArr(text.split("a,,b", ",")));
+  println(showArr(text.split("a,", ",")));
+  println(showArr(text.split(",a", ",")));
+  println(showArr(text.split("", ",")));
+  println(showArr(text.split("abc", "")));
+  println(showArr(text.split("x yy z", " ")));
+  println(showArr(text.split("aØbØb", "Ø")));
 
   // join: empty array, single element, several.
   let mut parts: Array[string] = ["a", "b"];
-  println("${text::join(parts, "-")}|${text::join(Array.new(), "-")}");
+  println("${text.join(parts, "-")}|${text.join(Array.new(), "-")}");
   let onePart: Array[string] = ["solo"];
-  println(text::join(onePart, "-"));
+  println(text.join(onePart, "-"));
 
   // trim family: all six ASCII whitespace kinds, only-whitespace input,
   // and a Unicode space that must NOT be trimmed (U+00A0).
-  println("[${text::trim( " \t\r\n\u{b}\u{c} x y " )}]");
-  println("[${text::trim("   ")}]");
-  println("[${text::trimStart("  hi")}][${text::trimEnd("hi  ")}]");
-  println("[${text::trim("x\ty")}][${text::trim("")}]");
-  println("[${text::trim(" héllo")}]");
+  println("[${text.trim( " \t\r\n\u{b}\u{c} x y " )}]");
+  println("[${text.trim("   ")}]");
+  println("[${text.trimStart("  hi")}][${text.trimEnd("hi  ")}]");
+  println("[${text.trim("x\ty")}][${text.trim("")}]");
+  println("[${text.trim(" héllo")}]");
 
   // replaceAll: empty needle, whole-string needle, non-overlapping scan.
-  println(text::replaceAll("aaa", "a", "ab"));
-  println(text::replaceAll("aaa", "aa", "b"));
-  println(text::replaceAll("hello", "", "X"));
-  println(text::replaceAll("hello", "hello", "bye"));
-  println(text::replaceAll("", "a", "b"));
-  println(text::replaceAll("héllo", "l", "L"));
+  println(text.replaceAll("aaa", "a", "ab"));
+  println(text.replaceAll("aaa", "aa", "b"));
+  println(text.replaceAll("hello", "", "X"));
+  println(text.replaceAll("hello", "hello", "bye"));
+  println(text.replaceAll("", "a", "b"));
+  println(text.replaceAll("héllo", "l", "L"));
 
   // startsWith / endsWith incl. empty needles and too-long needles.
   println(
-    "${text::startsWith("rho", "rho")}${text::startsWith("rho", "r")}${text::startsWith("rho", "rhos")}${text::startsWith("rho", "")}",
+    "${text.startsWith("rho", "rho")}${text.startsWith("rho", "r")}${text.startsWith("rho", "rhos")}${text.startsWith("rho", "")}",
   );
   println(
-    "${text::endsWith("rho", "ho")}${text::endsWith("rho", "")}${text::endsWith("rho", "rho1")}${text::endsWith("", "")}",
+    "${text.endsWith("rho", "ho")}${text.endsWith("rho", "")}${text.endsWith("rho", "rho1")}${text.endsWith("", "")}",
   );
 
   // indexOf: empty needle at 0, missing, first match, multibyte indices.
-  println(showOpt(text::indexOf("hello world", "world")));
-  println(showOpt(text::indexOf("hello", "")));
-  println(showOpt(text::indexOf("hello", "z")));
-  println(showOpt(text::indexOf("héllo 😀", "😀")));
-  println(showOpt(text::indexOf("aaa", "aa")));
-  println(showOpt(text::indexOf("", "a")));
+  println(showOpt(text.indexOf("hello world", "world")));
+  println(showOpt(text.indexOf("hello", "")));
+  println(showOpt(text.indexOf("hello", "z")));
+  println(showOpt(text.indexOf("héllo 😀", "😀")));
+  println(showOpt(text.indexOf("aaa", "aa")));
+  println(showOpt(text.indexOf("", "a")));
   // indexOfFrom: scanning resumes at the clamp; misses stay None.
-  println(showOpt(text::indexOfFrom("banana", "na", 0)));
-  println(showOpt(text::indexOfFrom("banana", "na", 1)));
-  println(showOpt(text::indexOfFrom("banana", "na", 3)));
-  println(showOpt(text::indexOfFrom("banana", "na", 4)));
-  println(showOpt(text::indexOfFrom("banana", "", 2)));
-  println(showOpt(text::indexOfFrom("banana", "b", -9)));
-  println(showOpt(text::indexOfFrom("banana", "b", 1)));
-  println(showOpt(text::indexOfFrom("banana", "b", 99)));
-  println(showOpt(text::indexOfFrom("", "", 0)));
+  println(showOpt(text.indexOfFrom("banana", "na", 0)));
+  println(showOpt(text.indexOfFrom("banana", "na", 1)));
+  println(showOpt(text.indexOfFrom("banana", "na", 3)));
+  println(showOpt(text.indexOfFrom("banana", "na", 4)));
+  println(showOpt(text.indexOfFrom("banana", "", 2)));
+  println(showOpt(text.indexOfFrom("banana", "b", -9)));
+  println(showOpt(text.indexOfFrom("banana", "b", 1)));
+  println(showOpt(text.indexOfFrom("banana", "b", 99)));
+  println(showOpt(text.indexOfFrom("", "", 0)));
   println(
-    "${text::count("banana", "na")}${text::count("banana", "ana")}${text::count("banana", "a")}",
+    "${text.count("banana", "na")}${text.count("banana", "ana")}${text.count("banana", "a")}",
   );
   println(
-    "${text::count("aaa", "aa")}${text::count("abc", "")}${text::count("", "a")}${text::count("", "")}",
+    "${text.count("aaa", "aa")}${text.count("abc", "")}${text.count("", "a")}${text.count("", "")}",
   );
-  println("${text::count("héllo héllo", "héllo")}${text::count("banana", "banana")}");
-  println(
-    "${text::contains("hello", "ell")}${text::contains("hello", "z")}${text::contains("", "")}",
-  );
+  println("${text.count("héllo héllo", "héllo")}${text.count("banana", "banana")}");
+  println("${text.contains("hello", "ell")}${text.contains("hello", "z")}${text.contains("", "")}");
 
   // repeat: zero, negative, three.
-  println("[${text::repeat("ab", 3)}][${text::repeat("x", 0)}][${text::repeat("x", -2)}]");
+  println("[${text.repeat("ab", 3)}][${text.repeat("x", 0)}][${text.repeat("x", -2)}]");
 
   // padStart / padEnd: no-op, pad, multibyte pad char, wide content.
-  println("[${text::padStart("7", 3, '0')}][${text::padEnd("x", 3, '.')}]");
-  println("[${text::padStart("1234", 3, '0')}][${text::padStart("", 2, '·')}]");
-  println("[${text::padEnd("é", 3, '·')}]");
+  println("[${text.padStart("7", 3, '0')}][${text.padEnd("x", 3, '.')}]");
+  println("[${text.padStart("1234", 3, '0')}][${text.padStart("", 2, '·')}]");
+  println("[${text.padEnd("é", 3, '·')}]");
 
   // codePointAt: ASCII, multibyte scalar, out of range.
-  println(showOpt(text::codePointAt("héllo", 1)));
-  println(showOpt(text::codePointAt("héllo 😀", 6)));
-  println(showOpt(text::codePointAt("abc", 5)));
+  println(showOpt(text.codePointAt("héllo", 1)));
+  println(showOpt(text.codePointAt("héllo 😀", 6)));
+  println(showOpt(text.codePointAt("abc", 5)));
 
   // substring: clamps, negative start, end past length, start past end.
-  println("[${text::substring("héllo 😀 world", 1, 7)}]");
-  println("[${text::substring("abc", -5, 2)}][${text::substring("abc", 1, 99)}]");
-  println("[${text::substring("abc", 2, 1)}][${text::substring("", 0, 0)}]");
+  println("[${text.substring("héllo 😀 world", 1, 7)}]");
+  println("[${text.substring("abc", -5, 2)}][${text.substring("abc", 1, 99)}]");
+  println("[${text.substring("abc", 2, 1)}][${text.substring("", 0, 0)}]");
 
   // ASCII fast path plus the Latin-1 accented letters (the one-delta
   // range); ß has no one-to-one mapping and passes through, µ's upper
   // case is Greek Mu (beyond the byte range) and passes through too.
-  println(text::toUpper("héllo 123 xyz"));
-  println(text::toLower("HÉLLO 123 XYZ"));
-  println(text::toUpper("ä ö ü ß µ"));
-  println(text::toLower("Ä Ö Ü ß µ"));
-  println(text::toLower(""));
+  println(text.toUpper("héllo 123 xyz"));
+  println(text.toLower("HÉLLO 123 XYZ"));
+  println(text.toUpper("ä ö ü ß µ"));
+  println(text.toLower("Ä Ö Ü ß µ"));
+  println(text.toLower(""));
 
   // compare: equal, prefix, multibyte (byte order), and the astral-plane
   // case where code-point order diverges from JavaScript's `<` (U+FFFD vs
   // U+1F600: JS compares UTF-16 surrogates, this module code points).
-  println(text::compare("", ""));
-  println(text::compare("abc", "abc"));
-  println(text::compare("abc", "abd"));
-  println(text::compare("abc", "abcd"));
-  println(text::compare("abcd", "abc"));
-  println(text::compare("", "a"));
-  println(text::compare("z", "é"));
-  println(text::compare("�", "😀"));
-  println(text::compare("😀", "�"));
-  println(text::compare("banana", "bandana"));
-  println(text::compare("a", "É"));
+  println(text.compare("", ""));
+  println(text.compare("abc", "abc"));
+  println(text.compare("abc", "abd"));
+  println(text.compare("abc", "abcd"));
+  println(text.compare("abcd", "abc"));
+  println(text.compare("", "a"));
+  println(text.compare("z", "é"));
+  println(text.compare("�", "😀"));
+  println(text.compare("😀", "�"));
+  println(text.compare("banana", "bandana"));
+  println(text.compare("a", "É"));
 
   // reverse: every UTF-8 width class (1-byte ASCII, 2-byte é, 3-byte CJK
   // and U+FFFD) plus the astral plane, whole code points never bytes.
-  println("[${text::reverse("")}]");
-  println("[${text::reverse("a")}]");
-  println("[${text::reverse("abc")}]");
-  println("[${text::reverse("héllo")}]");
-  println("[${text::reverse("漢字テスト")}]");
-  println("[${text::reverse("ab😀c")}]");
-  println("[${text::reverse("😀🙂")}]");
-  println("[${text::reverse("�x")}]");
+  println("[${text.reverse("")}]");
+  println("[${text.reverse("a")}]");
+  println("[${text.reverse("abc")}]");
+  println("[${text.reverse("héllo")}]");
+  println("[${text.reverse("漢字テスト")}]");
+  println("[${text.reverse("ab😀c")}]");
+  println("[${text.reverse("😀🙂")}]");
+  println("[${text.reverse("�x")}]");
 
   // isAsciiDigit / isAsciiAlpha / isAsciiHex / isAsciiWhitespace: the
   // char predicates the token grammars share (std/json, the rho lexer).
@@ -267,10 +265,10 @@ fn main() -> i32 {
   // trim family. The last case of every line is the byte scanner's ride:
   // EOF spelled -1 goes through `as byte as char` onto U+00FF and answers
   // 0, as does the non-ASCII 'é'.
-  println("dg=${flag01(text::isAsciiDigit('0'))}${flag01(text::isAsciiDigit('9'))}${flag01(text::isAsciiDigit(':'))}${flag01(text::isAsciiDigit('/'))}${flag01(text::isAsciiDigit('a'))}${flag01(text::isAsciiDigit((0 - 1) as byte as char))}");
-  println("al=${flag01(text::isAsciiAlpha('a'))}${flag01(text::isAsciiAlpha('z'))}${flag01(text::isAsciiAlpha('A'))}${flag01(text::isAsciiAlpha('Z'))}${flag01(text::isAsciiAlpha('@'))}${flag01(text::isAsciiAlpha('['))}${flag01(text::isAsciiAlpha('`'))}${flag01(text::isAsciiAlpha('{'))}${flag01(text::isAsciiAlpha('0'))}${flag01(text::isAsciiAlpha('_'))}${flag01(text::isAsciiAlpha((0 - 1) as byte as char))}");
-  println("hx=${flag01(text::isAsciiHex('0'))}${flag01(text::isAsciiHex('9'))}${flag01(text::isAsciiHex('A'))}${flag01(text::isAsciiHex('F'))}${flag01(text::isAsciiHex('a'))}${flag01(text::isAsciiHex('f'))}${flag01(text::isAsciiHex('@'))}${flag01(text::isAsciiHex('G'))}${flag01(text::isAsciiHex('`'))}${flag01(text::isAsciiHex('g'))}${flag01(text::isAsciiHex((0 - 1) as byte as char))}");
-  println("ws=${flag01(text::isAsciiWhitespace(' '))}${flag01(text::isAsciiWhitespace('\t'))}${flag01(text::isAsciiWhitespace('\n'))}${flag01(text::isAsciiWhitespace('\r'))}${flag01(text::isAsciiWhitespace('\u{0B}'))}${flag01(text::isAsciiWhitespace('\u{0C}'))}${flag01(text::isAsciiWhitespace('a'))}${flag01(text::isAsciiWhitespace('é'))}${flag01(text::isAsciiWhitespace((0 - 1) as byte as char))}");
+  println("dg=${flag01(text.isAsciiDigit('0'))}${flag01(text.isAsciiDigit('9'))}${flag01(text.isAsciiDigit(':'))}${flag01(text.isAsciiDigit('/'))}${flag01(text.isAsciiDigit('a'))}${flag01(text.isAsciiDigit((0 - 1) as byte as char))}");
+  println("al=${flag01(text.isAsciiAlpha('a'))}${flag01(text.isAsciiAlpha('z'))}${flag01(text.isAsciiAlpha('A'))}${flag01(text.isAsciiAlpha('Z'))}${flag01(text.isAsciiAlpha('@'))}${flag01(text.isAsciiAlpha('['))}${flag01(text.isAsciiAlpha('`'))}${flag01(text.isAsciiAlpha('{'))}${flag01(text.isAsciiAlpha('0'))}${flag01(text.isAsciiAlpha('_'))}${flag01(text.isAsciiAlpha((0 - 1) as byte as char))}");
+  println("hx=${flag01(text.isAsciiHex('0'))}${flag01(text.isAsciiHex('9'))}${flag01(text.isAsciiHex('A'))}${flag01(text.isAsciiHex('F'))}${flag01(text.isAsciiHex('a'))}${flag01(text.isAsciiHex('f'))}${flag01(text.isAsciiHex('@'))}${flag01(text.isAsciiHex('G'))}${flag01(text.isAsciiHex('`'))}${flag01(text.isAsciiHex('g'))}${flag01(text.isAsciiHex((0 - 1) as byte as char))}");
+  println("ws=${flag01(text.isAsciiWhitespace(' '))}${flag01(text.isAsciiWhitespace('\t'))}${flag01(text.isAsciiWhitespace('\n'))}${flag01(text.isAsciiWhitespace('\r'))}${flag01(text.isAsciiWhitespace('\u{0B}'))}${flag01(text.isAsciiWhitespace('\u{0C}'))}${flag01(text.isAsciiWhitespace('a'))}${flag01(text.isAsciiWhitespace('é'))}${flag01(text.isAsciiWhitespace((0 - 1) as byte as char))}");
 
   // isAsciiUpper / isAsciiLower / isAsciiAlnum: the case split and the
   // combined continuation test (since 1.8). Each line walks the accepted
@@ -278,128 +276,128 @@ fn main() -> i32 {
   // the byte scanner's EOF ride ('A' 'Z' '[' '@' 'a' 'z' '{' '`' '0' ':'
   // '_' 'é' EOF); alnum is the alpha/digit disjunction, the underscore
   // NOT a member (the identifier law spells it on top).
-  println("up=${flag01(text::isAsciiUpper('A'))}${flag01(text::isAsciiUpper('Z'))}${flag01(text::isAsciiUpper('['))}${flag01(text::isAsciiUpper('@'))}${flag01(text::isAsciiUpper('a'))}${flag01(text::isAsciiUpper('z'))}${flag01(text::isAsciiUpper('{'))}${flag01(text::isAsciiUpper('`'))}${flag01(text::isAsciiUpper('0'))}${flag01(text::isAsciiUpper('é'))}${flag01(text::isAsciiUpper((0 - 1) as byte as char))}");
-  println("lo=${flag01(text::isAsciiLower('a'))}${flag01(text::isAsciiLower('z'))}${flag01(text::isAsciiLower('{'))}${flag01(text::isAsciiLower('`'))}${flag01(text::isAsciiLower('A'))}${flag01(text::isAsciiLower('Z'))}${flag01(text::isAsciiLower('['))}${flag01(text::isAsciiLower('@'))}${flag01(text::isAsciiLower('0'))}${flag01(text::isAsciiLower('é'))}${flag01(text::isAsciiLower((0 - 1) as byte as char))}");
-  println("an=${flag01(text::isAsciiAlnum('0'))}${flag01(text::isAsciiAlnum('9'))}${flag01(text::isAsciiAlnum('a'))}${flag01(text::isAsciiAlnum('z'))}${flag01(text::isAsciiAlnum('A'))}${flag01(text::isAsciiAlnum('Z'))}${flag01(text::isAsciiAlnum('_'))}${flag01(text::isAsciiAlnum('@'))}${flag01(text::isAsciiAlnum(':'))}${flag01(text::isAsciiAlnum('é'))}${flag01(text::isAsciiAlnum((0 - 1) as byte as char))}");
+  println("up=${flag01(text.isAsciiUpper('A'))}${flag01(text.isAsciiUpper('Z'))}${flag01(text.isAsciiUpper('['))}${flag01(text.isAsciiUpper('@'))}${flag01(text.isAsciiUpper('a'))}${flag01(text.isAsciiUpper('z'))}${flag01(text.isAsciiUpper('{'))}${flag01(text.isAsciiUpper('`'))}${flag01(text.isAsciiUpper('0'))}${flag01(text.isAsciiUpper('é'))}${flag01(text.isAsciiUpper((0 - 1) as byte as char))}");
+  println("lo=${flag01(text.isAsciiLower('a'))}${flag01(text.isAsciiLower('z'))}${flag01(text.isAsciiLower('{'))}${flag01(text.isAsciiLower('`'))}${flag01(text.isAsciiLower('A'))}${flag01(text.isAsciiLower('Z'))}${flag01(text.isAsciiLower('['))}${flag01(text.isAsciiLower('@'))}${flag01(text.isAsciiLower('0'))}${flag01(text.isAsciiLower('é'))}${flag01(text.isAsciiLower((0 - 1) as byte as char))}");
+  println("an=${flag01(text.isAsciiAlnum('0'))}${flag01(text.isAsciiAlnum('9'))}${flag01(text.isAsciiAlnum('a'))}${flag01(text.isAsciiAlnum('z'))}${flag01(text.isAsciiAlnum('A'))}${flag01(text.isAsciiAlnum('Z'))}${flag01(text.isAsciiAlnum('_'))}${flag01(text.isAsciiAlnum('@'))}${flag01(text.isAsciiAlnum(':'))}${flag01(text.isAsciiAlnum('é'))}${flag01(text.isAsciiAlnum((0 - 1) as byte as char))}");
 
   // lastIndexOf: the right-to-left twin — last match, empty needle at the
   // END (indexOfFrom's law seen from the other end), miss, too-long
   // needle, multibyte char index, extension cut, rightmost-first scan.
-  println(showOpt(text::lastIndexOf("banana", "na")));
-  println(showOpt(text::lastIndexOf("hello", "")));
-  println(showOpt(text::lastIndexOf("hello", "z")));
-  println(showOpt(text::lastIndexOf("héllo 😀", "😀")));
-  println(showOpt(text::lastIndexOf("", "a")));
-  println(showOpt(text::lastIndexOf("a.tar.gz", ".")));
-  println(showOpt(text::lastIndexOf("aaa", "aa")));
+  println(showOpt(text.lastIndexOf("banana", "na")));
+  println(showOpt(text.lastIndexOf("hello", "")));
+  println(showOpt(text.lastIndexOf("hello", "z")));
+  println(showOpt(text.lastIndexOf("héllo 😀", "😀")));
+  println(showOpt(text.lastIndexOf("", "a")));
+  println(showOpt(text.lastIndexOf("a.tar.gz", ".")));
+  println(showOpt(text.lastIndexOf("aaa", "aa")));
 
   // stripPrefix / stripSuffix: hit, whole-string affix, miss, empty
   // affix, multibyte affix, the extension and line-ending cuts.
-  println(showOptS(text::stripPrefix("rho-lang", "rho")));
-  println(showOptS(text::stripPrefix("rho", "rho")));
-  println(showOptS(text::stripPrefix("rho", "rho-lang")));
-  println(showOptS(text::stripPrefix("hello", "")));
-  println(showOptS(text::stripPrefix("héllo!", "hél")));
-  println(showOptS(text::stripSuffix("data.tar.gz", ".gz")));
-  println(showOptS(text::stripSuffix("data", "data")));
-  println(showOptS(text::stripSuffix("data", ".gz")));
-  println(showOptS(text::stripSuffix("hello", "")));
-  println(showOptS(text::stripSuffix("file.txt", ".txt")));
+  println(showOptS(text.stripPrefix("rho-lang", "rho")));
+  println(showOptS(text.stripPrefix("rho", "rho")));
+  println(showOptS(text.stripPrefix("rho", "rho-lang")));
+  println(showOptS(text.stripPrefix("hello", "")));
+  println(showOptS(text.stripPrefix("héllo!", "hél")));
+  println(showOptS(text.stripSuffix("data.tar.gz", ".gz")));
+  println(showOptS(text.stripSuffix("data", "data")));
+  println(showOptS(text.stripSuffix("data", ".gz")));
+  println(showOptS(text.stripSuffix("hello", "")));
+  println(showOptS(text.stripSuffix("file.txt", ".txt")));
 
   // splitWhitespace: runs of the six ASCII whitespace characters act as
   // ONE separator, edges produce nothing, U+00A0 is data (the trim
   // family's rule).
-  println(showArr(text::splitWhitespace("  a  b ")));
-  println(showArr(text::splitWhitespace("")));
-  println(showArr(text::splitWhitespace(" \t\n\r ")));
-  println(showArr(text::splitWhitespace("x")));
-  println(showArr(text::splitWhitespace("a\tb\nc")));
-  println(showArr(text::splitWhitespace("héllo wörld")));
-  println(showArr(text::splitWhitespace("a b")));
+  println(showArr(text.splitWhitespace("  a  b ")));
+  println(showArr(text.splitWhitespace("")));
+  println(showArr(text.splitWhitespace(" \t\n\r ")));
+  println(showArr(text.splitWhitespace("x")));
+  println(showArr(text.splitWhitespace("a\tb\nc")));
+  println(showArr(text.splitWhitespace("héllo wörld")));
+  println(showArr(text.splitWhitespace("a b")));
 
   // lines: \r before a cut \n dropped, final \n adds no line, empty
   // string holds no lines, a lone \n holds one empty line, \r elsewhere
   // is data (pinned by count, never printed as a raw control byte).
-  println("${text::lines("a\r\nb\n").len()} ${showArr(text::lines("a\r\nb\n"))}");
-  println("${text::lines("").len()}");
-  println("${text::lines("\n").len()} ${showArr(text::lines("\n"))}");
-  println(showArr(text::lines("a")));
-  println(showArr(text::lines("a\nb")));
-  println(showArr(text::lines("x\n\ny")));
-  println("${text::lines("a\rb\n").len()}");
-  println("${text::lines("\r\n").len()}");
+  println("${text.lines("a\r\nb\n").len()} ${showArr(text.lines("a\r\nb\n"))}");
+  println("${text.lines("").len()}");
+  println("${text.lines("\n").len()} ${showArr(text.lines("\n"))}");
+  println(showArr(text.lines("a")));
+  println(showArr(text.lines("a\nb")));
+  println(showArr(text.lines("x\n\ny")));
+  println("${text.lines("a\rb\n").len()}");
+  println("${text.lines("\r\n").len()}");
 
   // replaceFirst: the first hit splices and the scan stops there — a `to`
   // containing `from` changes nothing further — a miss answers s, an
   // empty needle never splices (replaceAll's law), the empty string and
   // multibyte content ride the char indices.
-  println(text::replaceFirst("a,b,c", ",", ";"));
-  println(text::replaceFirst("aaa", "a", "ab"));
-  println(text::replaceFirst("aaa", "aa", "b"));
-  println(text::replaceFirst("aaa", "aaa", "aaa"));
-  println(text::replaceFirst("héllo", "l", "L"));
-  println(text::replaceFirst("rho", "x", "y"));
-  println(text::replaceFirst("rho", "", "-"));
-  println(text::replaceFirst("", "a", "b"));
+  println(text.replaceFirst("a,b,c", ",", ";"));
+  println(text.replaceFirst("aaa", "a", "ab"));
+  println(text.replaceFirst("aaa", "aa", "b"));
+  println(text.replaceFirst("aaa", "aaa", "aaa"));
+  println(text.replaceFirst("héllo", "l", "L"));
+  println(text.replaceFirst("rho", "x", "y"));
+  println(text.replaceFirst("rho", "", "-"));
+  println(text.replaceFirst("", "a", "b"));
 
   // splitN: the budget caps the CUTS, not the contents — the first n - 1
   // separators cut (empty pieces included) and the remainder rides WHOLE
   // as the final piece; the degenerate budgets answer no pieces / [s],
   // an empty separator follows split's one-piece law, a too-long
   // separator never matches, and multibyte separators cut by characters.
-  println(showArr(text::splitN("a,b,c,d", ",", 3)));
-  println(showArr(text::splitN("a,b,c", ",", 2)));
-  println(showArr(text::splitN("a,b,c", ",", 1)));
-  println(showArr(text::splitN("a,b,c", ",", 9)));
-  println(showArr(text::splitN("a,b,c", ",", 0)));
-  println(showArr(text::splitN("a,b,c", ",", 0 - 1)));
-  println(showArr(text::splitN("a,,b", ",", 3)));
-  println(showArr(text::splitN("a,", ",", 2)));
-  println(showArr(text::splitN("", ",", 2)));
-  println(showArr(text::splitN("abc", "", 2)));
-  println(showArr(text::splitN("abc", "abcd", 2)));
-  println(showArr(text::splitN("aØbØb", "Ø", 2)));
+  println(showArr(text.splitN("a,b,c,d", ",", 3)));
+  println(showArr(text.splitN("a,b,c", ",", 2)));
+  println(showArr(text.splitN("a,b,c", ",", 1)));
+  println(showArr(text.splitN("a,b,c", ",", 9)));
+  println(showArr(text.splitN("a,b,c", ",", 0)));
+  println(showArr(text.splitN("a,b,c", ",", 0 - 1)));
+  println(showArr(text.splitN("a,,b", ",", 3)));
+  println(showArr(text.splitN("a,", ",", 2)));
+  println(showArr(text.splitN("", ",", 2)));
+  println(showArr(text.splitN("abc", "", 2)));
+  println(showArr(text.splitN("abc", "abcd", 2)));
+  println(showArr(text.splitN("aØbØb", "Ø", 2)));
 
   // splitOnce: the first cut as an Option pair — the second separator
   // stays in the after half, a miss None, an empty separator cuts at
   // position 0 (indexOf's empty-needle law), a trailing separator answers
   // an empty after half, a leading one an empty before half, a too-long
   // separator None.
-  println(showPair(text::splitOnce("k=v=w", "=")));
-  println(showPair(text::splitOnce("a,b", ",")));
-  println(showPair(text::splitOnce("a,", ",")));
-  println(showPair(text::splitOnce(",a", ",")));
-  println(showPair(text::splitOnce("plain", "")));
-  println(showPair(text::splitOnce("héllo wörld", " ")));
-  println(flag01(text::splitOnce("", ",").isSome()));
-  println(flag01(text::splitOnce("abc", "abcd").isSome()));
+  println(showPair(text.splitOnce("k=v=w", "=")));
+  println(showPair(text.splitOnce("a,b", ",")));
+  println(showPair(text.splitOnce("a,", ",")));
+  println(showPair(text.splitOnce(",a", ",")));
+  println(showPair(text.splitOnce("plain", "")));
+  println(showPair(text.splitOnce("héllo wörld", " ")));
+  println(flag01(text.splitOnce("", ",").isSome()));
+  println(flag01(text.splitOnce("abc", "abcd").isSome()));
 
   // editDistance: the Levenshtein unit costs — kitten/sitting's classic 3,
   // an empty side answering the other's char count, symmetry, the
   // transposition NOT one operation (ab->ba costs 2), equal strings 0,
   // multibyte characters one unit each. tools/std.test.mjs recomputes
   // every line against its JS reference implementation.
-  println("ed=${text::editDistance("kitten", "sitting")}");
-  println("ed=${text::editDistance("", "abc")}");
-  println("ed=${text::editDistance("abc", "")}");
-  println("ed=${text::editDistance("", "")}");
-  println("ed=${text::editDistance("héllo", "héllo")}");
-  println("ed=${text::editDistance("ab", "ba")}");
-  println("ed=${text::editDistance("sitting", "kitten")}");
-  println("ed=${text::editDistance("flaw", "lawn")}");
-  println("ed=${text::editDistance("abcdef", "azced")}");
-  println("ed=${text::editDistance("漢字テスト", "漢字トスト")}");
-  println("ed=${text::editDistance("abc", "abc")}");
-  println("ed=${text::editDistance("a", "ab")}");
+  println("ed=${text.editDistance("kitten", "sitting")}");
+  println("ed=${text.editDistance("", "abc")}");
+  println("ed=${text.editDistance("abc", "")}");
+  println("ed=${text.editDistance("", "")}");
+  println("ed=${text.editDistance("héllo", "héllo")}");
+  println("ed=${text.editDistance("ab", "ba")}");
+  println("ed=${text.editDistance("sitting", "kitten")}");
+  println("ed=${text.editDistance("flaw", "lawn")}");
+  println("ed=${text.editDistance("abcdef", "azced")}");
+  println("ed=${text.editDistance("漢字テスト", "漢字トスト")}");
+  println("ed=${text.editDistance("abc", "abc")}");
+  println("ed=${text.editDistance("a", "ab")}");
 
   // eqIgnoreCase: the case rule answers without building two strings —
   // ASCII and the Latin-1 one-delta pairs fold, ÿ (0xFF, outside the
   // table) and Greek compare exactly, lengths must match.
   println(
-    "${flag01(text::eqIgnoreCase("Hello", "hello"))}${flag01(text::eqIgnoreCase("HELLO", "hello"))}${flag01(text::eqIgnoreCase("", ""))}${flag01(text::eqIgnoreCase("abc", "ab"))}",
+    "${flag01(text.eqIgnoreCase("Hello", "hello"))}${flag01(text.eqIgnoreCase("HELLO", "hello"))}${flag01(text.eqIgnoreCase("", ""))}${flag01(text.eqIgnoreCase("abc", "ab"))}",
   );
   println(
-    "${flag01(text::eqIgnoreCase("héllo", "HÉLLO"))}${flag01(text::eqIgnoreCase("\u{FF}", "\u{178}"))}${flag01(text::eqIgnoreCase("ω", "Ω"))}${flag01(text::eqIgnoreCase("a", "A"))}",
+    "${flag01(text.eqIgnoreCase("héllo", "HÉLLO"))}${flag01(text.eqIgnoreCase("\u{FF}", "\u{178}"))}${flag01(text.eqIgnoreCase("ω", "Ω"))}${flag01(text.eqIgnoreCase("a", "A"))}",
   );
 
   // isValidUtf8: the RFC 3629 boundary table — every valid boundary

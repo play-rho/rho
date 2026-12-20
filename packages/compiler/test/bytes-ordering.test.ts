@@ -305,7 +305,7 @@ describe("Bytes ordering", () => {
         ffx.push(0xff);
         ffx.push(0x00);
         let xs: Array[Bytes] = [hi, empty, ff, one, ffx];
-        for bs in sort::sortBy(xs, lessBytes) {
+        for bs in sort.sortBy(xs, lessBytes) {
           println(describe(bs));
         }
         0
@@ -419,7 +419,7 @@ describe("Bytes ordering", () => {
         let mut d = Bytes.new(); d.push(0x7f); d.push(0x7f); d.push(0x80);
         let mut e = Bytes.new(); e.push(0x7f); e.push(0x7f); e.push(0x7f);
         let xs: Array[Bytes] = [b, e, a, d, c];
-        for bs in sort::sortBy(xs, lessBytes) {
+        for bs in sort.sortBy(xs, lessBytes) {
           println(spell(bs));
         }
         0

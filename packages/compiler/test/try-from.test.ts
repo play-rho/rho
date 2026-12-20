@@ -50,30 +50,30 @@ describe("? with From conversion: the conversion path", () => {
 
       impl From[ParseErr] for NetErr {
         fn from(e: ParseErr) -> NetErr {
-          return NetErr::Bad(e);
+          return NetErr.Bad(e);
         }
       }
 
       fn parseNum(s: string) -> Result[i32, ParseErr] {
         if s.len() == 0 {
-          return Result::Err(ParseErr::BadChar('?'));
+          return Result.Err(ParseErr.BadChar('?'));
         }
-        return Result::Ok(21);
+        return Result.Ok(21);
       }
 
       fn read(s: string) -> Result[i32, NetErr] {
         let n = parseNum(s)?;
-        return Result::Ok(n * 2);
+        return Result.Ok(n * 2);
       }
 
       fn main() -> i32 {
         match read("x") {
           Ok(v) => v,
           Err(e) => match e {
-            NetErr::Bad(p) => match p {
-              ParseErr::BadChar(c) => c as i32,
+            NetErr.Bad(p) => match p {
+              ParseErr.BadChar(c) => c as i32,
             },
-            NetErr::Offline(m) => m.len(),
+            NetErr.Offline(m) => m.len(),
           },
         }
       }
@@ -95,26 +95,26 @@ describe("? with From conversion: the conversion path", () => {
       impl From[Small] for Big {
         fn from(e: Small) -> Big {
           return match e {
-            Small::Lost => Big::Lost,
+            Small.Lost => Big.Lost,
           };
         }
       }
 
       fn inner() -> Result[i32, Small] {
-        return Result::Ok(5);
+        return Result.Ok(5);
       }
 
       fn outer() -> Result[i32, Big] {
         let v = inner()?;
-        return Result::Ok(v + 1);
+        return Result.Ok(v + 1);
       }
 
       fn main() -> i32 {
         match outer() {
           Ok(v) => v,
           Err(e) => match e {
-            Big::Found(x) => x,
-            Big::Lost => -1,
+            Big.Found(x) => x,
+            Big.Lost => -1,
           },
         }
       }
@@ -135,28 +135,28 @@ describe("? with From conversion: the conversion path", () => {
       impl From[Inner] for Outer {
         fn from(e: Inner) -> Outer {
           return match e {
-            Inner::Boom => Outer::Wrapped(99),
+            Inner.Boom => Outer.Wrapped(99),
           };
         }
       }
 
       fn inner(fail: bool) -> Result[i32, Inner] {
         if fail {
-          return Result::Err(Inner::Boom);
+          return Result.Err(Inner.Boom);
         }
-        return Result::Ok(1);
+        return Result.Ok(1);
       }
 
       fn outer(fail: bool) -> Result[i32, Outer] {
         let v = inner(fail)?;
-        return Result::Ok(v);
+        return Result.Ok(v);
       }
 
       fn main() -> i32 {
         match outer(true) {
           Ok(v) => v,
           Err(e) => match e {
-            Outer::Wrapped(code) => code,
+            Outer.Wrapped(code) => code,
           },
         }
       }
@@ -177,25 +177,25 @@ describe("? with From conversion: the conversion path", () => {
       impl From[KeyErr] for AppErr {
         fn from(e: KeyErr) -> AppErr {
           return match e {
-            KeyErr::Missing(k) => AppErr::Key(k),
+            KeyErr.Missing(k) => AppErr.Key(k),
           };
         }
       }
 
       fn lookup(k: string) -> Result[i32, KeyErr] {
-        return Result::Err(KeyErr::Missing(k));
+        return Result.Err(KeyErr.Missing(k));
       }
 
       fn app() -> Result[i32, AppErr] {
         let v = lookup("host")?;
-        return Result::Ok(v);
+        return Result.Ok(v);
       }
 
       fn main() -> i32 {
         match app() {
           Ok(v) => v,
           Err(e) => match e {
-            AppErr::Key(k) => k.len(),
+            AppErr.Key(k) => k.len(),
           },
         }
       }
@@ -215,29 +215,29 @@ describe("? with From conversion: the conversion path", () => {
 
       impl From[Bits] for Word {
         fn from(e: Bits) -> Word {
-          return Word::Bits(e);
+          return Word.Bits(e);
         }
       }
 
       fn liftAll(r: Result[i32, i32], f: (i32) -> Bits) -> Result[i32, Word] {
         match r {
-          Ok(v) => Result::Ok(v),
-          Err(e) => Result::Err(Word::Bits(f(e))),
+          Ok(v) => Result.Ok(v),
+          Err(e) => Result.Err(Word.Bits(f(e))),
         }
       }
 
       fn run() -> Result[i32, Word] {
-        let r = liftAll(Result::Err(8), Bits::Raw);
+        let r = liftAll(Result.Err(8), Bits.Raw);
         let v = r?;
-        return Result::Ok(v);
+        return Result.Ok(v);
       }
 
       fn main() -> i32 {
         match run() {
           Ok(v) => v,
           Err(e) => match e {
-            Word::Bits(b) => match b {
-              Bits::Raw(x) => x,
+            Word.Bits(b) => match b {
+              Bits.Raw(x) => x,
             },
           },
         }
@@ -263,7 +263,7 @@ describe("? with From conversion: the conversion path", () => {
       impl From[Seed] for Left {
         fn from(e: Seed) -> Left {
           return match e {
-            Seed::S(x) => Left::L(x + 1),
+            Seed.S(x) => Left.L(x + 1),
           };
         }
       }
@@ -271,32 +271,32 @@ describe("? with From conversion: the conversion path", () => {
       impl From[Seed] for Right {
         fn from(e: Seed) -> Right {
           return match e {
-            Seed::S(x) => Right::R(x + 2),
+            Seed.S(x) => Right.R(x + 2),
           };
         }
       }
 
       fn toLeft(r: Result[i32, Seed]) -> Result[i32, Left] {
         let v = r?;
-        return Result::Ok(v);
+        return Result.Ok(v);
       }
 
       fn toRight(r: Result[i32, Seed]) -> Result[i32, Right] {
         let v = r?;
-        return Result::Ok(v);
+        return Result.Ok(v);
       }
 
       fn main() -> i32 {
-        let l = match toLeft(Result::Err(Seed::S(10))) {
+        let l = match toLeft(Result.Err(Seed.S(10))) {
           Ok(v) => v,
           Err(e) => match e {
-            Left::L(x) => x,
+            Left.L(x) => x,
           },
         };
-        let r = match toRight(Result::Err(Seed::S(10))) {
+        let r = match toRight(Result.Err(Seed.S(10))) {
           Ok(v) => v,
           Err(e) => match e {
-            Right::R(x) => x,
+            Right.R(x) => x,
           },
         };
         return l * 100 + r;
@@ -318,24 +318,24 @@ describe("? with From conversion: the conversion path", () => {
       impl From[AErr] for BErr {
         fn from(e: AErr) -> BErr {
           return match e {
-            AErr::A(x) => BErr::B(x),
+            AErr.A(x) => BErr.B(x),
           };
         }
       }
 
       fn inner() -> Result[i32, AErr] {
-        return Result::Err(AErr::A(5));
+        return Result.Err(AErr.A(5));
       }
 
       fn main() -> i32 {
         let go = fn() -> Result[i32, BErr] {
           let v = inner()?;
-          return Result::Ok(v);
+          return Result.Ok(v);
         };
         match go() {
           Ok(v) => v,
           Err(e) => match e {
-            BErr::B(x) => x * 3,
+            BErr.B(x) => x * 3,
           },
         }
       }
@@ -357,12 +357,12 @@ describe("? with From conversion: the refusals and their voices", () => {
       }
 
       fn inner() -> Result[i32, A] {
-        return Result::Err(A::Ax(1));
+        return Result.Err(A.Ax(1));
       }
 
       fn outer() -> Result[i32, B] {
         let v = inner()?;
-        return Result::Ok(v);
+        return Result.Ok(v);
       }
 
       fn main() -> i32 {
@@ -377,10 +377,10 @@ describe("? with From conversion: the refusals and their voices", () => {
   it("the same-type ? still works and reports nothing", () => {
     const result = check(`
       enum A { Ax(i32) }
-      fn inner() -> Result[i32, A] { return Result::Err(A::Ax(1)); }
+      fn inner() -> Result[i32, A] { return Result.Err(A.Ax(1)); }
       fn outer() -> Result[i32, A] {
         let v = inner()?;
-        return Result::Ok(v);
+        return Result.Ok(v);
       }
       fn main() -> i32 { return 0; }
     `);
@@ -394,7 +394,7 @@ describe("? with From conversion: the refusals and their voices", () => {
       enum B { Bx(i32) }
       impl From[A] for B {
         fn from(self, e: A) -> B {
-          return B::Bx(0);
+          return B.Bx(0);
         }
       }
       fn main() -> i32 { return 0; }
@@ -426,8 +426,8 @@ describe("? with From conversion: the refusals and their voices", () => {
       enum A { Ax(i32) }
       enum B { Bx(i32) }
       impl From[A] for B {
-        fn from(e: A) -> B { return B::Bx(0); }
-        fn extra(e: A) -> B { return B::Bx(1); }
+        fn from(e: A) -> B { return B.Bx(0); }
+        fn extra(e: A) -> B { return B.Bx(1); }
       }
       fn main() -> i32 { return 0; }
     `).diagnostics.filter((d) => d.severity === "error");
@@ -441,7 +441,7 @@ describe("? with From conversion: the refusals and their voices", () => {
       enum B { Bx(i32) }
       impl From for B {
         fn from(e: A) -> B {
-          return B::Bx(0);
+          return B.Bx(0);
         }
       }
       fn main() -> i32 { return 0; }
@@ -458,12 +458,12 @@ describe("? with From conversion: the refusals and their voices", () => {
       enum B { Bx(i32) }
       impl From[A] for B {
         fn from(e: A) -> B {
-          return B::Bx(0);
+          return B.Bx(0);
         }
       }
       impl From[A] for B {
         fn from(e: A) -> B {
-          return B::Bx(1);
+          return B.Bx(1);
         }
       }
       fn main() -> i32 { return 0; }
@@ -542,10 +542,10 @@ describe("? with From conversion: the refusals and their voices", () => {
     const errs = check(`
       enum A { Ax(i32) }
       enum B { Bx(i32) }
-      fn inner() -> Result[i32, A] { return Result::Err(A::Ax(1)); }
+      fn inner() -> Result[i32, A] { return Result.Err(A.Ax(1)); }
       fn main() -> Result[i32, B] {
         let v = inner()?;
-        return Result::Ok(v);
+        return Result.Ok(v);
       }
     `).diagnostics.filter((d) => d.severity === "error");
     assert.ok(errs.some((e) => e.message.includes("no From[A] for B")), JSON.stringify(errs));
@@ -566,18 +566,18 @@ describe("? with From conversion: the result-main epilogue", () => {
       impl From[Inner] for Outer {
         fn from(e: Inner) -> Outer {
           return match e {
-            Inner::Boom => Outer::Wrapped(7),
+            Inner.Boom => Outer.Wrapped(7),
           };
         }
       }
 
       fn inner() -> Result[i32, Inner] {
-        return Result::Err(Inner::Boom);
+        return Result.Err(Inner.Boom);
       }
 
       fn main() -> Result[i32, Outer] {
         let v = inner()?;
-        return Result::Ok(v);
+        return Result.Ok(v);
       }
     `);
     assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
@@ -602,7 +602,7 @@ describe("? with From conversion: formatter", () => {
       impl From[A] for B {
         fn from(e: A) -> B {
           return match e {
-            A::Ax(x) => B::Bx(x),
+            A.Ax(x) => B.Bx(x),
           };
         }
       }
@@ -626,7 +626,7 @@ describe("? with From conversion: formatter", () => {
         fn from(e: A) -> B {
           // lift the inner error into the app surface
           return match e {
-            A::Ax(x) => B::Bx(x),
+            A.Ax(x) => B.Bx(x),
           };
         }
       }

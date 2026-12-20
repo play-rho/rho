@@ -21,10 +21,10 @@ describe("parser", () => {
       fn main() -> i32 {
         let mut p = Point { x: 1, y: 2 };
         p.x += 10;
-        let m = Maybe::Some(p.x + p.y);
+        let m = Maybe.Some(p.x + p.y);
         let res = match m {
-          Maybe::Some(v) => v,
-          Maybe::None => 0,
+          Maybe.Some(v) => v,
+          Maybe.None => 0,
         };
         if res > 0 { res } else { -1 }
       }
@@ -240,7 +240,7 @@ describe("parser", () => {
       ["else without if", "fn main() -> i32 { else { 1 } }"],
       ["match without scrutinee", "fn main() -> i32 { match { _ => 1 } }"],
       ["fn header without body", "fn main() -> i32;"],
-      ["colon soup", "fn :: : : main() -> i32 { 1 }"],
+      ["colon soup", "fn : : : main() -> i32 { 1 }"],
     ];
     for (const [name, src] of cases) {
       const { diagnostics } = parse(src);
@@ -317,10 +317,10 @@ describe("parser: `as` casts", () => {
     const stmts = fn.body.stmts as { kind: string; init: Expr }[];
     const initOf = (i: number): Expr => (stmts[i]!.init);
 
-    // p.scale as i32  ->  CastExpr(FieldExpr)
+    // p.scale as i32  ->  CastExpr(PathExpr): the dotted chain is one path
     const a = initOf(0) as CastExpr;
     assert.equal(a.kind, "CastExpr");
-    assert.equal(a.expr.kind, "FieldExpr");
+    assert.equal(a.expr.kind, "PathExpr");
     assert.equal((a.targetType as NamedType).name, "i32");
 
     // f(1) as byte  ->  CastExpr(CallExpr)
@@ -489,7 +489,7 @@ describe("parser: nesting depth guard", () => {
       compile(calls).diagnostics.some((d) => d.message.includes("nested too deeply")),
       "nested calls are guarded",
     );
-    const pattern = `enum E { V(E), N }\nfn f(e: E) -> i32 { match e { ${"E::V(".repeat(DEEP)}_${")".repeat(DEEP)} => 1, _ => 0 } }\nfn main() -> i32 { f(E::N) }`;
+    const pattern = `enum E { V(E), N }\nfn f(e: E) -> i32 { match e { ${"E.V(".repeat(DEEP)}_${")".repeat(DEEP)} => 1, _ => 0 } }\nfn main() -> i32 { f(E.N) }`;
     assert.ok(
       compile(pattern).diagnostics.some((d) => d.message.includes("nested too deeply")),
       "nested patterns are guarded",

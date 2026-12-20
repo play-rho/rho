@@ -41,7 +41,7 @@
             one compile-time value: the annotation is part of the grammar — no inference — and the
             initializer must be a scalar literal, so anything computed is refused; every use site
             inlines the literal it names, and another file reads it qualified
-            (<code>lib::SCALE</code>) — <code>pub</code> on a constant is inert notation.
+            (<code>lib.SCALE</code>) — <code>pub</code> on a constant is inert notation.
           </p>
           <p data-i18n-html="guide.vars.body2">
             The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>,
@@ -246,7 +246,7 @@ fn main() -> i32 {
           <p data-i18n-html="guide.enums.body">
             An <code>enum</code> is a sum of variants, and a variant carries zero, one or several
             payloads — <code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>. Constructors
-            are spelled through the enum's name (<code>Shape::Circle(2)</code>), enums can be
+            are spelled through the enum's name (<code>Shape.Circle(2)</code>), enums can be
             generic (<code>enum Tree[T]</code>) and recursive, and <code>match</code> must cover
             every variant — a missing case is a compile error.
           </p>
@@ -281,14 +281,14 @@ enum Shape {
 // match must cover every variant: a missing case does not compile.
 fn area(s: Shape) -> i32 {
   match s {
-    Shape::Circle(r) => 3 * r * r,
-    Shape::Rect(w, h) => w * h,
-    Shape::Empty => 0,
+    Shape.Circle(r) => 3 * r * r,
+    Shape.Rect(w, h) => w * h,
+    Shape.Empty => 0,
   }
 }
 
 fn main() -> i32 {
-  let total = area(Shape::Circle(2)) + area(Shape::Rect(3, 4)) + area(Shape::Empty);
+  let total = area(Shape.Circle(2)) + area(Shape.Rect(3, 4)) + area(Shape.Empty);
 
   // Option and Result are the two enums the language predefines;
   // `?` hands the failure back to the caller — on a Result, or on
@@ -614,7 +614,7 @@ fn main() -> i32 {
           <p data-i18n-html="guide.collections.body3">
             Questions over a collection need not materialize intermediate arrays:
             <code>std/iter</code>'s <code>lazy</code> opens a view over an array,
-            <code>.filter</code>, <code>.map</code> (and <code>iter::lazyMap</code>, the stage
+            <code>.filter</code>, <code>.map</code> (and <code>iter.lazyMap</code>, the stage
             that changes the element type) are wraps, not loops, and every terminal —
             <code>.count()</code>, <code>.sum()</code>, <code>.first()</code>,
             <code>.take(n)</code>, <code>.join(sep)</code> — runs ONE fused loop over the whole
@@ -669,15 +669,15 @@ fn main() -> i32 {
   // One fused loop per question. The letter totals ride lazyMap because
   // the stage changes the element type — the free function; the fluent
   // .map composes same-type stages only.
-  let letters = iter::lazyMap(iter::lazy(tokens), fn(w: string) -> i32 {
+  let letters = iter.lazyMap(iter.lazy(tokens), fn(w: string) -> i32 {
     w.len()
   }).sum();
-  let rare = iter::lazy(tokens).filter(fn(w: string) -> bool {
+  let rare = iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 9
   }).count();
 
   // first() answers Option and stops at the hit.
-  let lead = match iter::lazy(tokens).filter(fn(w: string) -> bool {
+  let lead = match iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 12
   }).first() {
     Some(w) => w,
@@ -686,7 +686,7 @@ fn main() -> i32 {
 
   // take bounds the survivors: the first two rare words in reading
   // order, joined by the terminal that builds the string directly.
-  let rareLead = iter::lazy(tokens).filter(fn(w: string) -> bool {
+  let rareLead = iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 9
   }).take(2).join(" ");
   println("letters ${letters}, rare ${rare}");
@@ -868,12 +868,12 @@ fn main() -> i32 {
             (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the
             same UTF-8 the interpolation spells. Search lives in <code>std/text</code> and
             answers to a dot: with <code>import "std/text";</code> in scope,
-            <code>s.contains(needle)</code> calls <code>text::contains(s, needle)</code> — a
+            <code>s.contains(needle)</code> calls <code>text.contains(s, needle)</code> — a
             dot-call the receiver's own surface cannot answer resolves over the imported units,
             whose functions take the receiver as their first parameter — and the qualified
             spelling stays the disambiguator when two units would both fit. The receiver
             itself may be another call's result: with <code>std/iter</code> in scope,
-            <code>iter::map(parts, f).sum()</code> resolves <code>.sum</code> onto the
+            <code>iter.map(parts, f).sum()</code> resolves <code>.sum</code> onto the
             mapped array — no temporary named.
           </p>
           <p data-i18n-html="guide.strings.body2">
@@ -917,7 +917,7 @@ fn main() -> i32 {
 // std/text's functions answer to a dot: a call the receiver's own
 // surface cannot resolve falls to an imported unit's free fn whose
 // first parameter takes the receiver — s.contains(n) here calls
-// text::contains(s, n). The receiver's own surface always wins.
+// text.contains(s, n). The receiver's own surface always wins.
 import "std/text.rho";
 import "std/iter.rho";
 
@@ -932,15 +932,15 @@ fn main() -> i32 {
   };
 
   // The qualified spelling stays available beside the sugar.
-  let same = text::contains(s, "cargo");
+  let same = text.contains(s, "cargo");
 
   // split resolves the same way and hands back an Array[string];
   // the sugar answers on an index chain, and on another call's
-  // result — iter::map(parts, f).sum() below resolves .sum over
+  // result — iter.map(parts, f).sum() below resolves .sum over
   // the imported units onto the mapped array, no temp named.
   let parts = s.split(", ");
   let count = parts.len();
-  let letters = iter::map(parts, fn(w) => w.len()).sum();
+  let letters = iter.map(parts, fn(w) => w.len()).sum();
 
   if same && hasCrew && letters == 14 && parts[0].startsWith("cargo") { at + count } else { -1 }
 }
@@ -1119,11 +1119,11 @@ fn main() -> i32 {
           <p data-i18n-html="guide.modules.body">
             <code>import "geometry.rho";</code> pulls in another file; the path resolves relative
             to the importing file, and the file's stem becomes the module's name. Every imported
-            item is used qualified — <code>geometry::triangle(6, 4)</code>,
-            <code>geometry::Point</code> — and nothing is re-exported: each file imports exactly
+            item is used qualified — <code>geometry.triangle(6, 4)</code>,
+            <code>geometry.Point</code> — and nothing is re-exported: each file imports exactly
             what it uses. A dot-call the receiver's own surface cannot answer resolves over the
             imported units too — <code>area.scaled(3)</code> calls
-            <code>geometry::scaled(area, 3)</code> — with the receiver's own methods always
+            <code>geometry.scaled(area, 3)</code> — with the receiver's own methods always
             winning and the qualified spelling the disambiguator when two units would both fit.
             Cycles are compile errors naming the chain. Only the root file owns
             <code>main</code>; a library module without one stays valid. <code>rho run</code> and
@@ -1158,17 +1158,17 @@ fn main() -> i32 {
             <div class="project-panes">
               <pre class="code" data-file="main.rho"><code><!-- @rho
 // One file pulls in another: the stem is the module's name, and
-// every imported item is used through it — geometry::triangle.
+// every imported item is used through it — geometry.triangle.
 // Nothing re-exports: each file imports what it uses, and a
 // cycle would be a compile error naming the chain.
 //
 // A dot-call the receiver's own surface cannot answer falls to
 // the imported unit too: the call below resolves to
-// geometry::scaled, whose first parameter takes the receiver.
+// geometry.scaled, whose first parameter takes the receiver.
 import "geometry.rho";
 
 fn main() -> i32 {
-  geometry::triangle(6, 4).scaled(3)
+  geometry.triangle(6, 4).scaled(3)
 }
 --></code></pre>
               <pre class="code" data-file="geometry.rho"><code><!-- @rho
@@ -1259,7 +1259,7 @@ version = "0.1.0"
             For suites that must continue past a failure and report every one,
             <code>std/test.rho</code> threads a recording <code>Suite</code> through its checks:
             a check never stops the run, the report names every failure, and <code>main</code>
-            returns <code>test::exitCode(s)</code> — 0 when every check passed, 1 otherwise —
+            returns <code>test.exitCode(s)</code> — 0 when every check passed, 1 otherwise —
             which is the test's verdict.
           </p>
         </div>
@@ -1286,17 +1286,17 @@ fn digit(c: char) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
-  let s = test::eqI32(s, "'0' is 0", digit('0'), 0);
-  let s = test::eqI32(s, "'9' is 9", digit('9'), 9);
-  let s = test::eqI32(s, "'z' clamps to 0", digit('z'), 0);
-  let line = "${test::checked(s)} checks, all passed";
-  let s = test::eqStr(s, "tally", "3 checks, all passed", line);
+  let s = test.suiteNew();
+  let s = test.eqI32(s, "'0' is 0", digit('0'), 0);
+  let s = test.eqI32(s, "'9' is 9", digit('9'), 9);
+  let s = test.eqI32(s, "'z' clamps to 0", digit('z'), 0);
+  let line = "${test.checked(s)} checks, all passed";
+  let s = test.eqStr(s, "tally", "3 checks, all passed", line);
   println(line);
-  if test::failed(s) {
-    println(test::report(s));
+  if test.failed(s) {
+    println(test.report(s));
   }
-  test::exitCode(s)
+  test.exitCode(s)
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>

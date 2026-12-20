@@ -140,28 +140,28 @@ fn putClcZeros(w: BitW, extra: i32) -> BitW {
 
 // The show half of the inflate_api driver: "err <msg>@<pos>" (every stream
 // here is an error by construction).
-fn showErr(e: inflate::InflateErr) -> string {
+fn showErr(e: inflate.InflateErr) -> string {
   let out = "err ${e.msg}@${e.pos}";
   out
 }
 
 fn runRaw(b: Bytes) {
-  match inflate::inflateRaw(b) {
-    Result::Ok(out) => {
+  match inflate.inflateRaw(b) {
+    Result.Ok(out) => {
       println("ok len=${out.len()} (unexpected)");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println(showErr(e));
     },
   }
 }
 
 fn runZlib(b: Bytes) {
-  match inflate::inflateZlib(b) {
-    Result::Ok(out) => {
+  match inflate.inflateZlib(b) {
+    Result.Ok(out) => {
       println("ok len=${out.len()} (unexpected)");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println(showErr(e));
     },
   }
@@ -171,7 +171,7 @@ fn main() -> i32 {
   // A: HLIT = 31 -> hlit = 288 > 286, refused before any table is built.
   let wa = dynHeader(newBitW(), 31, 0, 0);
   let a = bitWDone(wa);
-  println("A ${hex::encode(a, false)}");
+  println("A ${hex.encode(a, false)}");
   runRaw(a);
   // D: HCLEN = 0 -> four zero triplets -> an all-zero code-length code.
   let mut wd = dynHeader(newBitW(), 0, 0, 0);
@@ -181,7 +181,7 @@ fn main() -> i32 {
     i += 1;
   }
   let d = bitWDone(wd);
-  println("D ${hex::encode(d, false)}");
+  println("D ${hex.encode(d, false)}");
   runRaw(d);
   // E: lit lengths [1, 0 x 256] pass via the single-code escape, the one
   // distance length [0] is incomplete: refused at the distance table.
@@ -192,7 +192,7 @@ fn main() -> i32 {
   we = putClcZeros(we, 127);
   we = putClcZeros(we, 108);
   let e = bitWDone(we);
-  println("E ${hex::encode(e, false)}");
+  println("E ${hex.encode(e, false)}");
   runRaw(e);
   // F: lit [1, 0 x 256] single code, dist [1] single code — both legal;
   // the first literal bit 1 misses the only code: "invalid code".
@@ -204,7 +204,7 @@ fn main() -> i32 {
   wf = putClcOne(wf);
   wf = putBit(wf, 1);
   let f = pad2(bitWDone(wf));
-  println("F ${hex::encode(f, false)}");
+  println("F ${hex.encode(f, false)}");
   runRaw(f);
   // G: lit [0 x 257, 1] — the single code is symbol 257 (a match of
   // length 3, no extra bits) — and dist [1] single code; the distance bit
@@ -218,20 +218,20 @@ fn main() -> i32 {
   wg = putBit(wg, 0);
   wg = putBit(wg, 1);
   let g = pad2(bitWDone(wg));
-  println("G ${hex::encode(g, false)}");
+  println("G ${hex.encode(g, false)}");
   runRaw(g);
   // B: CM = 8 but CINFO = 8 > 7, refused before the header check.
   let mut b = Bytes.new();
   b.push(0x88);
   b.push(0x00);
-  println("B ${hex::encode(b, false)}");
+  println("B ${hex.encode(b, false)}");
   runZlib(b);
   // C: CMF 0x78 + FLG 0x20 — the check passes ((0x7820) % 31 == 0) and the
   // FDICT bit is set: the preset dictionary refusal.
   let mut c = Bytes.new();
   c.push(0x78);
   c.push(0x20);
-  println("C ${hex::encode(c, false)}");
+  println("C ${hex.encode(c, false)}");
   runZlib(c);
   0
 }

@@ -130,9 +130,9 @@ code is:
   entry point is a root that imports its engine — the same shape any
   consumer of the units takes.
 - Writing goes through the std units' own serializers
-  (`json::serialize`, `csv::writeJson`, `ini::writeJson`,
-  `ini::writeIni`); the roots convert the serializers' `Bytes` to a
-  `string` with `string::from_bytes` and print. No tool carries an
+  (`json.serialize`, `csv.writeJson`, `ini.writeJson`,
+  `ini.writeIni`); the roots convert the serializers' `Bytes` to a
+  `string` with `string.from_bytes` and print. No tool carries an
   escaping or writing rule of its own — what the fixtures pin is the
   std units' bytes.
 - Tree walks stay worklist-based: rho frames live on the wasm stack and

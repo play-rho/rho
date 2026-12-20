@@ -6,11 +6,11 @@
 // took every type spelled out. This pipeline shows the same shape with
 // the sugars in place:
 //
-// - `impl From[parse::ParseErr] for NetErr` is the one bridge between the
+// - `impl From[parse.ParseErr] for NetErr` is the one bridge between the
 //   two error enums, and every `?` crossing the boundary converts
-//   implicitly — `parse::parseHead(s)?` in net.rho lands in the fetch
+//   implicitly — `parse.parseHead(s)?` in net.rho lands in the fetch
 //   function's own error type with no ladder;
-// - `net::NetErr::Offline` stands where the fn type `(string) -> NetErr`
+// - `net.NetErr.Offline` stands where the fn type `(string) -> NetErr`
 //   is expected — the single-payload variant IS the constructor, so the
 //   fallback table below holds builders, not wrappers;
 // - `fn(a, b) => ...` spells the parameter names and the body only: the
@@ -28,14 +28,14 @@ import "parse.rho";
 /// offending character. The caller genuinely distinguishes both error
 /// shapes, so this IS a match — the shape the ladders used to stand at
 /// every call site now stands only where both shapes matter.
-fn score(v: Result[i32, net::NetErr]) -> i32 {
+fn score(v: Result[i32, net.NetErr]) -> i32 {
   return match v {
     Ok(n) => n,
     Err(e) => match e {
-      net::NetErr::Offline(h) => h.len(),
-      net::NetErr::BadAt(p, at) => match p {
-        parse::ParseErr::BadStart(c) => at * 100 + c as i32,
-        parse::ParseErr::TooLong => at * 100 + 9,
+      net.NetErr.Offline(h) => h.len(),
+      net.NetErr.BadAt(p, at) => match p {
+        parse.ParseErr.BadStart(c) => at * 100 + c as i32,
+        parse.ParseErr.TooLong => at * 100 + 9,
       },
     },
   };
@@ -44,20 +44,20 @@ fn score(v: Result[i32, net::NetErr]) -> i32 {
 /// The `?` in action at the consumer: collect() crosses the From bridge
 /// implicitly on the first failure, and the success path flows through
 /// untouched.
-fn collect(first: string) -> Result[i32, net::NetErr] {
-  let a = net::fetch(first)?;
-  let b = net::fetch("56")?;
-  return Result::Ok(a + b);
+fn collect(first: string) -> Result[i32, net.NetErr] {
+  let a = net.fetch(first)?;
+  let b = net.fetch("56")?;
+  return Result.Ok(a + b);
 }
 
 /// One line per outcome: the value on success, the converted error's
 /// shape on failure — exactly what the caller's ladder matches below.
-fn summarize(r: Result[i32, net::NetErr]) -> string {
+fn summarize(r: Result[i32, net.NetErr]) -> string {
   return match r {
     Ok(n) => "ok=${n}",
     Err(e) => match e {
-      net::NetErr::Offline(_) => "bad=offline",
-      net::NetErr::BadAt(_, _) => "bad=bad-at",
+      net.NetErr.Offline(_) => "bad=offline",
+      net.NetErr.BadAt(_, _) => "bad=bad-at",
     },
   };
 }
@@ -88,12 +88,12 @@ fn sortWith(xs: Array[string], cmp: (string, string) -> i32) -> Array[string] {
 fn main() -> i32 {
   // `?` throughout, with the From bridge crossing between the enums.
   println(summarize(collect("1234")));
-  println(summarize(net::fetch("down")));
-  println(summarize(net::fetch("x9")));
+  println(summarize(net.fetch("down")));
+  println(summarize(net.fetch("x9")));
 
   // The variant as constructor: the fallback table holds builders typed
   // `(string) -> NetErr`, filled with the bare variant paths.
-  let builders: Array[(string) -> net::NetErr] = [net::NetErr::Offline, net::NetErr::Offline];
+  let builders: Array[(string) -> net.NetErr] = [net.NetErr.Offline, net.NetErr.Offline];
   let fallback = builders.get(0)("offline-host");
 
   // The light closures: hosts sorted by length through the comparator's
@@ -105,10 +105,10 @@ fn main() -> i32 {
   let sorted = sortWith(hosts, fn(a, b) => a.len() - b.len());
 
   // The pieces score into one pinned total.
-  let a = score(net::fetch("42"));
-  let b = score(net::fetch("down"));
-  let c = score(net::fetch("x9"));
-  let d = score(Result::Err(fallback));
+  let a = score(net.fetch("42"));
+  let b = score(net.fetch("down"));
+  let c = score(net.fetch("x9"));
+  let d = score(Result.Err(fallback));
   let e = score(collect("99999"));
   let f = sorted.get(0).len();
   return a * 100 + b + c + d + e + f;

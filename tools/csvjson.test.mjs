@@ -475,7 +475,7 @@ describe("the UTF-8 decoder decodes a BOM and high three-byte scalars as one cha
     // The decoder now tests the ED lead by equality (`b != 0xED`,
     // pinned in packages/compiler/test/e2e.test.ts and
     // strings.test.ts), the BOM arrives as the one scalar U+FEFF, and
-    // std/csv's leading-BOM law (bytesio::bomSkip) drops it — so a
+    // std/csv's leading-BOM law (bytesio.bomSkip) drops it — so a
     // BOM-led document parses to the clean header below.
     const encoder = new TextEncoder();
     const project = compileProject(

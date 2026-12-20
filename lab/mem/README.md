@@ -474,7 +474,7 @@ the resolver+scopes on (inert for probes without imports).
 | 23-region-eq-view-100k | slice `==` over two 100k regions (worst case: differ at last) | 4831 | 23 | 1.44 | 0 | 1.1 |
 | 24-region-eq-handloop-100k | the hand-rolled compare loop 23 replaces | 4080 | 23 | 1.44 | 0 | 0.8 |
 | 25-bytes-sort-100k | 100k 8-byte Bytes keys, `a < b` ordering | 8800 | 163 | 10.19 | 0 | 59.3 |
-| 26-string-sort-100k | the same keys as strings, `text::compare` | 9640 | 118 | 7.38 | 0 | 122 |
+| 26-string-sort-100k | the same keys as strings, `text.compare` | 9640 | 118 | 7.38 | 0 | 122 |
 | 27-lazy-fma-100k | fused lazy filter+map+sum over 100k | 5794 | 10 | 0.63 | 0 | 3.3 |
 | 28-handloop-fma-100k | the hand loop 27 must match page-for-page | 3652 | 10 | 0.63 | 0 | 1.3 |
 | 29-lazy-take-dropmost-100k | lazy take(50) early exit over 100k, 1-in-1000 filter | 6221 | 10 | 0.63 | 0 | 2.1 |

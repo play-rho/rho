@@ -554,7 +554,7 @@ function parseBuildTable(
         );
       }
       // 0 disables the stack-budget check (TOML has no spelling for the
-      // compiler API's `false`); anything above i32::MAX could never be a
+      // compiler API's `false`); anything above 2147483647 (i32's max) could never be a
       // budget the prologue's compare carries.
       if (!Number.isInteger(value) || value < 0 || value > 0x7fffffff) {
         throw new ManifestError(
@@ -965,8 +965,8 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
     [join("src", "main.rho")]: [
       "// `println` is builtin, and \"${expr}\" interpolates any value with Show.",
       "// The toolchain's std is a builtin dependency: `import \"std/fmt\";` pulls",
-      '// a unit in (the ".rho" spelling works too), and its items — fmt::str,',
-      "// fmt::f64, the width/precision Spec — are used qualified. A relative",
+      '// a unit in (the ".rho" spelling works too), and its items — fmt.str,',
+      "// fmt.f64, the width/precision Spec — are used qualified. A relative",
       "// import stays yours: it resolves against this file's directory.",
       "",
       "fn main() -> i32 {",
@@ -985,12 +985,12 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "// 0 when every check passed, 1 when one failed. Expectations live in",
       "// code, never in comment headers.",
       "fn main() -> i32 {",
-      "  let s = test::suiteNew();",
-      '  let s = test::eqI32(s, "smoke", 4, 2 + 2);',
-      "  if test::failed(s) {",
-      "    println(test::report(s));",
+      "  let s = test.suiteNew();",
+      '  let s = test.eqI32(s, "smoke", 4, 2 + 2);',
+      "  if test.failed(s) {",
+      "    println(test.report(s));",
       "  }",
-      "  test::exitCode(s)",
+      "  test.exitCode(s)",
       "}",
       "",
     ].join("\n"),

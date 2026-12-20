@@ -78,10 +78,10 @@ describe("if let: parsing", () => {
     const src = `enum Wrap { Held(i32), Free }
     enum Tri { A(i32), B(i32), C }
     fn main() -> i32 {
-      let w = Wrap::Held(4);
-      let t = Tri::B(9);
+      let w = Wrap.Held(4);
+      let t = Tri.B(9);
       let mut n = 0;
-      if let Wrap::Held(v) = w {
+      if let Wrap.Held(v) = w {
         n += v;
       }
       if let (1, p) = (1, 9) {
@@ -91,8 +91,8 @@ describe("if let: parsing", () => {
         n += 100;
       }
       // A refutable or-pattern: both alternatives bind the same name, and
-      // Tri::C still escapes the pattern.
-      if let Tri::A(x) | Tri::B(x) = t {
+      // Tri.C still escapes the pattern.
+      if let Tri.A(x) | Tri.B(x) = t {
         n += x;
       }
       n
@@ -131,8 +131,8 @@ describe("if let: refutability law", () => {
   it("rejects an or-pattern whose alternatives jointly cover the type", () => {
     const errs = errorsOf(`enum Two { A, B }
     fn main() -> i32 {
-      let t = Two::A;
-      if let Two::A | Two::B = t {
+      let t = Two.A;
+      if let Two.A | Two.B = t {
         return 1;
       }
       return 0;

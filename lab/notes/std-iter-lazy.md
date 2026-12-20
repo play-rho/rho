@@ -1,6 +1,6 @@
 # std/iter lazy view — design, measurement, attribution
 
-A lazy view (`iter::lazy`, the `Lazy[T, U]` struct) joined
+A lazy view (`iter.lazy`, the `Lazy[T, U]` struct) joined
 `std/iter` 1.4 as an additive surface — the eager combinators stay, documented
 and tested. This note records the design's shape laws, the measured
 eager-vs-lazy-vs-loop numbers, and the exact attribution of what remains
@@ -25,7 +25,7 @@ pub struct Lazy[T, U] {
 }
 ```
 
-- `iter::lazy(xs)` builds the empty pipeline (dormant accept-all / identity in
+- `iter.lazy(xs)` builds the empty pipeline (dormant accept-all / identity in
   the slots, `hasKeep`/`hasMap` false, `limit` -1).
 - `.filter(p)` / `.map(g)` / `.take(n)` compose by WRAPPING: the first filter
   or map installs the caller's fn directly (the flags say the dormant slot is
@@ -41,7 +41,7 @@ pub struct Lazy[T, U] {
   hoisted to locals. Zero heap traffic per element (the answers ride
   registers/scalars); `collect` allocates its answer array because the caller
   asked for one.
-- `iter::lazyMap[T, U, V](v, g)` is the cross-type projection, a free function
+- `iter.lazyMap[T, U, V](v, g)` is the cross-type projection, a free function
   because the fluent form is refused (see the boundaries).
 
 Stage laws: `.filter` ALWAYS tests the raw element (the `T` of `Lazy[T, U]`),
@@ -56,7 +56,7 @@ Four walls, each with the exact diagnostic:
 1. **Generic methods are refused.** `methods of a generic impl cannot declare
    their own type parameters` — so `impl Lazy[T, U] { pub fn map[V](self, g:
    (U) -> V) -> Lazy[T, V] }` cannot be written, and the cross-type projection
-   had to become the free function `iter::lazyMap[T, U, V]`. The fluent chain
+   had to become the free function `iter.lazyMap[T, U, V]`. The fluent chain
    breaks exactly at the one stage that changes the element type.
 2. **Partial impl instantiation is refused.** `impl blocks for generic type
    'Lazy' must be parameterized by its type parameters; write 'impl Lazy[T,
@@ -117,8 +117,8 @@ And the one that shapes the measured numbers, not the API:
 
 Method (the house recipe, `lab/notes/wall-measurement-recipe.md`): three
 self-contained programs under `lab/iterlazy/` — `eager.rho`
-(`iter::sum(iter::map(iter::filter(xs, isEven), double))`), `lazy.rho`
-(`iter::lazy(xs).filter(isEven).map(double).sum()`), `loop.rho` (the
+(`iter.sum(iter.map(iter.filter(xs, isEven), double))`), `lazy.rho`
+(`iter.lazy(xs).filter(isEven).map(double).sum()`), `loop.rho` (the
 hand-rolled `while`) — each filling 100k i32 from the shared LCG (`state =
 state * 1664525 + 1013904223 mod 1000`) and answering the checksum of the
 doubled evens (2503024; asserted equal across the spellings before anything

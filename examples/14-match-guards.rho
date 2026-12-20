@@ -21,10 +21,10 @@ fn bucket(n: i32) -> i32 {
 // through to the next arm.
 fn strength(line: Stroke) -> i32 {
   match line {
-    Stroke::Line(a, b) if a == b => 100,
-    Stroke::Line(a, _) if a > 0 => a,
-    Stroke::Line(_, b) => b,
-    Stroke::Dot => 0,
+    Stroke.Line(a, b) if a == b => 100,
+    Stroke.Line(a, _) if a > 0 => a,
+    Stroke.Line(_, b) => b,
+    Stroke.Dot => 0,
   }
 }
 
@@ -36,5 +36,5 @@ fn main() -> i32 {
 
   // Guards never count toward exhaustiveness: the unguarded Line arm is
   // what makes `strength` cover every value.
-  total * 10 + strength(Stroke::Line(4, 4)) + strength(Stroke::Line(2, 9)) + strength(Stroke::Dot)
+  total * 10 + strength(Stroke.Line(4, 4)) + strength(Stroke.Line(2, 9)) + strength(Stroke.Dot)
 }

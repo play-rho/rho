@@ -60,7 +60,7 @@ npx electron . --smoke
 
 The probes are the new-surface half of that proof: each `probes/<name>.rho`
 exercises one piece of the current language (Bytes equality and the `<`
-ordering, field-path slice views with the builtin region `==`, iter::lazy's
+ordering, field-path slice views with the builtin region `==`, iter.lazy's
 fused terminals, method sugar over a generic call's result), and each
 `probes/<name>.rho.stdout` holds the byte-exact stdout `rho run` printed for
 the same source — refresh a reference by running the CLI on the probe file

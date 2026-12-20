@@ -3,26 +3,26 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let small: i32 = -5;
-  let s = test::eqI64(s, "i32 to i64 sign-extends", -5, small as i64);
+  let s = test.eqI64(s, "i32 to i64 sign-extends", -5, small as i64);
   let wide: i64 = 4294967297i64;
-  let s = test::eqI32(s, "i64 to i32 keeps the low 32 bits", 1, wide as i32);
+  let s = test.eqI32(s, "i64 to i32 keeps the low 32 bits", 1, wide as i32);
 
-  let s = test::eqI32(s, "float to int truncates toward zero", 3, 3.9 as i32);
-  let s = test::eqI32(s, "float to int saturates instead of wrapping", 2147483647, 1.5e20 as i32);
-  let s = test::eqI32(s, "NaN converts to 0", 0, (0.0 / 0.0) as i32);
-  let s = test::eqI32(s, "a negative float truncates toward zero", -3, -3.9 as i32);
+  let s = test.eqI32(s, "float to int truncates toward zero", 3, 3.9 as i32);
+  let s = test.eqI32(s, "float to int saturates instead of wrapping", 2147483647, 1.5e20 as i32);
+  let s = test.eqI32(s, "NaN converts to 0", 0, (0.0 / 0.0) as i32);
+  let s = test.eqI32(s, "a negative float truncates toward zero", -3, -3.9 as i32);
 
-  let s = test::eqI32(s, "float to byte clamps at 255", 255, 300.9 as byte as i32);
-  let s = test::eqI32(s, "int to byte masks the low 8 bits", 44, 300 as byte as i32);
-  let s = test::eqF64(s, "byte to float zero-extends", 255.0, 255byte as f64);
-  let s = test::eqF64(s, "f64 to f32 demotes", 0.5, 0.5 as f32 as f64);
+  let s = test.eqI32(s, "float to byte clamps at 255", 255, 300.9 as byte as i32);
+  let s = test.eqI32(s, "int to byte masks the low 8 bits", 44, 300 as byte as i32);
+  let s = test.eqF64(s, "byte to float zero-extends", 255.0, 255byte as f64);
+  let s = test.eqF64(s, "f64 to f32 demotes", 0.5, 0.5 as f32 as f64);
 
-  let s = test::eqI32(s, "char to i32 is the scalar value", 65, 'A' as i32);
-  let s = test::eqBool(s, "byte to char is the Latin-1 code point", true, 'A' == 65byte as char);
+  let s = test.eqI32(s, "char to i32 is the scalar value", 65, 'A' as i32);
+  let s = test.eqBool(s, "byte to char is the Latin-1 code point", true, 'A' == 65byte as char);
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

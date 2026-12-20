@@ -436,7 +436,7 @@ fn loadReportEx84() -> (i32, string) {
     };
     let (lo, hi, mean) = pageStatsEx84(all[done..end]);
     pages += 1;
-    out += "\npage ${pages}: ${end - done} h, mean ${fmt::fixed(mean, 1)}, low ${fmt::fixed(lo, 1)}, high ${fmt::fixed(hi, 1)}";
+    out += "\npage ${pages}: ${end - done} h, mean ${fmt.fixed(mean, 1)}, low ${fmt.fixed(lo, 1)}, high ${fmt.fixed(hi, 1)}";
     done = end;
   }
   let mut best = 0;
@@ -450,7 +450,7 @@ fn loadReportEx84() -> (i32, string) {
     }
     w += 1;
   }
-  out += "\nbest 6 h window: hours ${best}-${best + 6}, mean ${fmt::fixed(bestMean, 1)}";
+  out += "\nbest 6 h window: hours ${best}-${best + 6}, mean ${fmt.fixed(bestMean, 1)}";
   out += "\nempty view: ${all[7..7].len()} readings";
   (pages * 10 + best, out)
 }
@@ -465,38 +465,38 @@ fn structPunningEx79() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "02-structs-and-traits: static 2100 + dyn 2100",
     4200,
     structsAndTraitsEx02(),
   );
 
-  let s = test::eqI32(s, "16-struct-patterns: 3 + 1 + 0 + 3", 7, structPatternsEx16());
+  let s = test.eqI32(s, "16-struct-patterns: 3 + 1 + 0 + 3", 7, structPatternsEx16());
 
-  let s = test::eqI32(s, "30-collection-literals: main()", 86, collectionLiteralsEx30());
+  let s = test.eqI32(s, "30-collection-literals: main()", 86, collectionLiteralsEx30());
 
-  let s = test::eqI32(s, "32-constructor-sugar: 1000 + 100 + 10 + 4", 1114, constructorSugarEx32());
+  let s = test.eqI32(s, "32-constructor-sugar: 1000 + 100 + 10 + 4", 1114, constructorSugarEx32());
 
-  let s = test::eqI32(s, "65-value-structs: 500 + 30625 + 6 + 6 + 1190", 32327, valueStructsEx65());
+  let s = test.eqI32(s, "65-value-structs: 500 + 30625 + 6 + 6 + 1190", 32327, valueStructsEx65());
 
-  let s = test::eqI32(s, "74-fixed-arrays: main()", 295, fixedArraysEx74());
+  let s = test.eqI32(s, "74-fixed-arrays: main()", 295, fixedArraysEx74());
 
-  let s = test::eqI32(s, "75-slices: main()", 474, slicesEx75());
+  let s = test.eqI32(s, "75-slices: main()", 474, slicesEx75());
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "79-struct-punning: printed lines",
     "Vec3(3, 6, 9) span=18 cells=3\nCell(v=7, span=6, tag=seed)",
     structPunningLinesEx79(),
   );
-  let s = test::eqI32(s, "79-struct-punning: main() (300 + 60 + 9)", 369, structPunningEx79());
+  let s = test.eqI32(s, "79-struct-punning: main() (300 + 60 + 9)", 369, structPunningEx79());
 
   let (loadValue, loadLines) = loadReportEx84();
-  let s = test::eqI32(s, "84-load-report: main() (7 pages, best at 34)", 104, loadValue);
-  let s = test::eqStr(s, "84-load-report: printed lines", "50 readings\npage 1: 8 h, mean 40.0, low 38.0, high 42.0\npage 2: 8 h, mean 60.8, low 39.0, high 70.0\npage 3: 8 h, mean 40.1, low 38.0, high 42.0\npage 4: 8 h, mean 39.9, low 38.0, high 42.0\npage 5: 8 h, mean 61.3, low 39.0, high 70.0\npage 6: 8 h, mean 40.0, low 38.0, high 42.0\npage 7: 2 h, mean 40.0, low 39.0, high 41.0\nbest 6 h window: hours 34-40, mean 68.2\nempty view: 0 readings", loadLines);
+  let s = test.eqI32(s, "84-load-report: main() (7 pages, best at 34)", 104, loadValue);
+  let s = test.eqStr(s, "84-load-report: printed lines", "50 readings\npage 1: 8 h, mean 40.0, low 38.0, high 42.0\npage 2: 8 h, mean 60.8, low 39.0, high 70.0\npage 3: 8 h, mean 40.1, low 38.0, high 42.0\npage 4: 8 h, mean 39.9, low 38.0, high 42.0\npage 5: 8 h, mean 61.3, low 39.0, high 70.0\npage 6: 8 h, mean 40.0, low 38.0, high 42.0\npage 7: 2 h, mean 40.0, low 39.0, high 41.0\nbest 6 h window: hours 34-40, mean 68.2\nempty view: 0 readings", loadLines);
   // The view law on the side: a page re-slice reads the very elements the
   // array holds — the borrowed mean equals the hand walk over the same
   // slots, no copy in between.
@@ -506,7 +506,7 @@ fn main() -> i32 {
   for i in 10..16 {
     direct += ds[i];
   }
-  let s = test::approx(
+  let s = test.approx(
     s,
     "84-load-report: the borrowed page reads the live elements",
     direct / 6.0,
@@ -515,6 +515,6 @@ fn main() -> i32 {
     1e-9,
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

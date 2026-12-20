@@ -47,8 +47,8 @@ is teaching the `+=` lowering to call it without the intermediate.
 | bigint.rho:102 | toDecimalString | `chunks[i]` (i32 chunk) |
 | bigint.rho:442 | pad9 | `c / div % 10` (i32 digit) |
 | hex.rho:91-92 | encode | `digitChar(...) as byte as char` |
-| hash.rho:90 | u32Hex | `hex::digitChar(...) as byte as char` |
-| hash.rho:102 | u64Hex | `hex::digitChar(...) as byte as char` |
+| hash.rho:90 | u32Hex | `hex.digitChar(...) as byte as char` |
+| hash.rho:102 | u64Hex | `hex.digitChar(...) as byte as char` |
 | props.rho:157 | genString draw | `c.1 as i32 as byte as char` |
 | text.rho:194 | substring | `cs[i]` (char) |
 | text.rho:227 | split | `cs[i]` (char, piece builder) |

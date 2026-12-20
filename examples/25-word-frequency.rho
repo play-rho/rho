@@ -4,7 +4,7 @@
 // impl so `<` orders it, a `Map[string, i32]` counted through the Option
 // a lookup answers, `for (word, count) in m` iterating the map's pairs,
 // and an insertion sort that orders by frequency, most counts first —
-// with `iter::take` cutting the top three off the ranked list for print.
+// with `iter.take` cutting the top three off the ranked list for print.
 import "std/iter";
 
 struct Word {
@@ -73,9 +73,9 @@ fn main() -> i32 {
     }
   }
 
-  // The podium: iter::take cuts the top three off the ranked list, and
+  // The podium: iter.take cuts the top three off the ranked list, and
   // the indexed for numbers them as they print.
-  for i, w in iter::take(a, 3) {
+  for i, w in iter.take(a, 3) {
     println("#${i + 1} ${w.text} × ${w.count}");
   }
   a[0].count - 3

@@ -569,7 +569,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           // strip showing their working.
           const helperTab = "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n";
           const importerTab =
-            'import "vec.rho";\n\nfn main() -> i32 {\n  let n = vec::triple(14);\n  println("from the helper tab: ${n}");\n  n\n}\n';
+            'import "vec.rho";\n\nfn main() -> i32 {\n  let n = vec.triple(14);\n  println("from the helper tab: ${n}");\n  n\n}\n';
           await page.evaluate(
             `(() => {
               const project = window.rhoPlayground.project;

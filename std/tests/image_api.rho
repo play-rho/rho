@@ -20,8 +20,8 @@ fn pngIdat(png: Bytes) -> Bytes {
   let mut out: Bytes = Bytes.new();
   let mut pos = 8;
   while pos + 8 <= png.len() {
-    let len = bytesio::loadBE(png, pos, 4) as i32;
-    let tag = bytesio::loadBE(png, pos + 4, 4);
+    let len = bytesio.loadBE(png, pos, 4) as i32;
+    let tag = bytesio.loadBE(png, pos + 4, 4);
     if tag == 0x49444154 {
       let mut i = 0;
       while i < len {
@@ -36,15 +36,15 @@ fn pngIdat(png: Bytes) -> Bytes {
 }
 
 fn dec64(s: string) -> Bytes {
-  match base64::decode(s) {
-    Result::Ok(b) => b,
-    Result::Err(_) => {
+  match base64.decode(s) {
+    Result.Ok(b) => b,
+    Result.Err(_) => {
       Bytes.new()
     },
   }
 }
 
-fn sumOf(img: image::Image) -> i64 {
+fn sumOf(img: image.Image) -> i64 {
   let mut sum: i64 = 0;
   let mut i = 0;
   while i < img.pixels.len() {
@@ -55,7 +55,7 @@ fn sumOf(img: image::Image) -> i64 {
 }
 
 // The first n bytes, comma-separated.
-fn headOf(img: image::Image, n: i32) -> string {
+fn headOf(img: image.Image, n: i32) -> string {
   let mut out = "";
   let mut i = 0;
   while i < n && i < img.pixels.len() {
@@ -69,7 +69,7 @@ fn headOf(img: image::Image, n: i32) -> string {
 }
 
 // The red channel of the first n pixels — reading an image as pixel values.
-fn redsOf(img: image::Image, n: i32) -> string {
+fn redsOf(img: image.Image, n: i32) -> string {
   let mut out = "";
   let mut i = 0;
   while i < n && i < img.width * img.height {
@@ -84,23 +84,23 @@ fn redsOf(img: image::Image, n: i32) -> string {
 
 // The error's class prefix + message + position, so the pins carry the
 // variant too: sig/chunk/uns/cor/args.
-fn showErr(e: image::ImageErr) -> string {
+fn showErr(e: image.ImageErr) -> string {
   let kind = match e {
-    image::ImageErr::BadSignature(_, _) => "sig",
-    image::ImageErr::BadChunk(_, _) => "chunk",
-    image::ImageErr::Unsupported(_, _) => "uns",
-    image::ImageErr::Corrupt(_, _) => "cor",
-    image::ImageErr::BadArgs(_, _) => "args",
+    image.ImageErr.BadSignature(_, _) => "sig",
+    image.ImageErr.BadChunk(_, _) => "chunk",
+    image.ImageErr.Unsupported(_, _) => "uns",
+    image.ImageErr.Corrupt(_, _) => "cor",
+    image.ImageErr.BadArgs(_, _) => "args",
   };
-  "${kind} ${image::errMsg(e)}@${image::errPos(e)}"
+  "${kind} ${image.errMsg(e)}@${image.errPos(e)}"
 }
 
-fn show(r: Result[image::Image, image::ImageErr]) -> string {
+fn show(r: Result[image.Image, image.ImageErr]) -> string {
   match r {
-    Result::Ok(img) => {
+    Result.Ok(img) => {
       "ok ${img.width}x${img.height} sum=${sumOf(img)}"
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       showErr(e)
     },
   }
@@ -108,23 +108,23 @@ fn show(r: Result[image::Image, image::ImageErr]) -> string {
 
 // The Ok side of a result, or a 0x0 image when it failed (for the lines
 // that compare decoded images against a want).
-fn imgOf(r: Result[image::Image, image::ImageErr]) -> image::Image {
+fn imgOf(r: Result[image.Image, image.ImageErr]) -> image.Image {
   match r {
-    Result::Ok(img) => img,
-    Result::Err(_) => image::newImage(0, 0),
+    Result.Ok(img) => img,
+    Result.Err(_) => image.newImage(0, 0),
   }
 }
 
-fn errOf(r: Result[image::Image, image::ImageErr]) -> image::ImageErr {
+fn errOf(r: Result[image.Image, image.ImageErr]) -> image.ImageErr {
   match r {
-    Result::Ok(_) => image::ImageErr::BadArgs("unexpected ok", 0),
-    Result::Err(e) => e,
+    Result.Ok(_) => image.ImageErr.BadArgs("unexpected ok", 0),
+    Result.Err(e) => e,
   }
 }
 
 // The RGBA twins of the show helpers (the surface answers Rgba, whose
 // fields are w/h and a 4-byte stride).
-fn sumOfRgba(img: image::Rgba) -> i64 {
+fn sumOfRgba(img: image.Rgba) -> i64 {
   let mut sum: i64 = 0;
   let mut i = 0;
   while i < img.pixels.len() {
@@ -134,7 +134,7 @@ fn sumOfRgba(img: image::Rgba) -> i64 {
   sum
 }
 
-fn headOfRgba(img: image::Rgba, n: i32) -> string {
+fn headOfRgba(img: image.Rgba, n: i32) -> string {
   let mut out = "";
   let mut i = 0;
   while i < n && i < img.pixels.len() {
@@ -147,33 +147,33 @@ fn headOfRgba(img: image::Rgba, n: i32) -> string {
   out
 }
 
-fn showRgba(r: Result[image::Rgba, image::ImageErr]) -> string {
+fn showRgba(r: Result[image.Rgba, image.ImageErr]) -> string {
   match r {
-    Result::Ok(img) => {
+    Result.Ok(img) => {
       "ok ${img.w}x${img.h} sum=${sumOfRgba(img)}"
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       showErr(e)
     },
   }
 }
 
-fn imgOfRgba(r: Result[image::Rgba, image::ImageErr]) -> image::Rgba {
+fn imgOfRgba(r: Result[image.Rgba, image.ImageErr]) -> image.Rgba {
   match r {
-    Result::Ok(img) => img,
-    Result::Err(_) => image::rgbaNew(0, 0),
+    Result.Ok(img) => img,
+    Result.Err(_) => image.rgbaNew(0, 0),
   }
 }
 
-fn errOfRgba(r: Result[image::Rgba, image::ImageErr]) -> image::ImageErr {
+fn errOfRgba(r: Result[image.Rgba, image.ImageErr]) -> image.ImageErr {
   match r {
-    Result::Ok(_) => image::ImageErr::BadArgs("unexpected ok", 0),
-    Result::Err(e) => e,
+    Result.Ok(_) => image.ImageErr.BadArgs("unexpected ok", 0),
+    Result.Err(e) => e,
   }
 }
 
 // A mask's coverage run, comma-separated (the maskOnto pins read it back).
-fn covLine(m: image::Mask) -> string {
+fn covLine(m: image.Mask) -> string {
   let mut out = "";
   let mut i = 0;
   while i < m.cov.len() {
@@ -220,7 +220,7 @@ fn chunkD(tag: string, body: Bytes) -> Bytes {
     out.push(cd[j]);
     j += 1;
   }
-  pushBe32(out, hash::crc32Bytes(cd));
+  pushBe32(out, hash.crc32Bytes(cd));
   out
 }
 
@@ -331,7 +331,7 @@ fn grayPng(raw: Bytes) -> Bytes {
     [
       signature(),
       chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)),
-      chunkD("IDAT", inflate::zlibCompressStored(raw)),
+      chunkD("IDAT", inflate.zlibCompressStored(raw)),
       chunkD("IEND", Bytes.new()),
     ],
   )
@@ -367,7 +367,7 @@ fn paethKnownPng() -> Bytes {
     [
       signature(),
       chunkD("IHDR", ihdrBody(4, 2, 8, 0, 0)),
-      chunkD("IDAT", inflate::zlibCompressStored(raw)),
+      chunkD("IDAT", inflate.zlibCompressStored(raw)),
       chunkD("IEND", Bytes.new()),
     ],
   )
@@ -446,8 +446,8 @@ fn plainBytes(n: i32) -> Bytes {
 }
 
 // An image whose pixel i carries (i, i, i) — width * height pixels.
-fn grayIndexed(w: i32, h: i32) -> image::Image {
-  let mut img = image::newImage(w, h);
+fn grayIndexed(w: i32, h: i32) -> image.Image {
+  let mut img = image.newImage(w, h);
   let mut i = 0;
   while i < w * h {
     img.pixels[i * 3] = i;
@@ -459,8 +459,8 @@ fn grayIndexed(w: i32, h: i32) -> image::Image {
 }
 
 // The x+y image: pixel (x, y) carries (x + y, x + y, x + y).
-fn xSumImage(w: i32, h: i32) -> image::Image {
-  let mut img = image::newImage(w, h);
+fn xSumImage(w: i32, h: i32) -> image.Image {
+  let mut img = image.newImage(w, h);
   let mut y = 0;
   while y < h {
     let mut x = 0;
@@ -493,28 +493,28 @@ fn main() -> i32 {
 
   // -- the differential fixtures (independent tool + real zlib streams) --
   println(
-    "rgb ${show(image::decodePng(rgbFix))} head=${headOf(imgOf(image::decodePng(rgbFix)), 12)}",
+    "rgb ${show(image.decodePng(rgbFix))} head=${headOf(imgOf(image.decodePng(rgbFix)), 12)}",
   );
   println(
-    "gray ${show(image::decodePng(dec64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAAAAACRn/EaAAAAF0lEQVR4AWN5Une7kEX42cLJLJ+FXL0ANw4GfP6WDyMAAAAASUVORK5CYII=")))}",
+    "gray ${show(image.decodePng(dec64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAAAAACRn/EaAAAAF0lEQVR4AWN5Une7kEX42cLJLJ+FXL0ANw4GfP6WDyMAAAAASUVORK5CYII=")))}",
   );
   println(
-    "pal ${show(image::decodePng(palFix))} head=${headOf(imgOf(image::decodePng(palFix)), 12)}",
+    "pal ${show(image.decodePng(palFix))} head=${headOf(imgOf(image.decodePng(palFix)), 12)}",
   );
   println(
-    "ga ${show(image::decodePng(dec64("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAQAAAA3fa6RAAAAFklEQVR4AWMuWyVyvu8DS3pWcNbcwwAsvQZ3OBQvAgAAAABJRU5ErkJggg==")))}",
+    "ga ${show(image.decodePng(dec64("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAQAAAA3fa6RAAAAFklEQVR4AWMuWyVyvu8DS3pWcNbcwwAsvQZ3OBQvAgAAAABJRU5ErkJggg==")))}",
   );
   println(
-    "rgba ${show(image::decodePng(dec64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAYAAAB/qH1jAAAALUlEQVR4AQEiAN3/ASwfIrwiHAuZt4rZZRXTwrMC2diXZ31pZOjOFIFQDaP/5/KaEBWnYhKCAAAAAElFTkSuQmCC")))}",
+    "rgba ${show(image.decodePng(dec64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAYAAAB/qH1jAAAALUlEQVR4AQEiAN3/ASwfIrwiHAuZt4rZZRXTwrMC2diXZ31pZOjOFIFQDaP/5/KaEBWnYhKCAAAAAElFTkSuQmCC")))}",
   );
   println(
-    "multi ${show(image::decodePng(dec64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAADXRFWHRDb21tZW50AGhlbGxv5v+uJAAAAA1JREFUeAFjeC7M7CT/qH9JoMBxlowAAAAjSURBVIDWapbo6YXr3ZNWBuz7bu/GFKV06SPzsS5uCSHWZgAsBg7tMF1wwwAAAABJRU5ErkJggg==")))}",
+    "multi ${show(image.decodePng(dec64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAADXRFWHRDb21tZW50AGhlbGxv5v+uJAAAAA1JREFUeAFjeC7M7CT/qH9JoMBxlowAAAAjSURBVIDWapbo6YXr3ZNWBuz7bu/GFKV06SPzsS5uCSHWZgAsBg7tMF1wwwAAAABJRU5ErkJggg==")))}",
   );
 
   // -- round trips --------------------------------------------------------
   // A generated 6x4 image: encode -> decode keeps the pixels, and encode is
   // a fixed point: encode(decode(encode(g))) is byte-equal to encode(g).
-  let mut g = image::newImage(6, 4);
+  let mut g = image.newImage(6, 4);
   let mut seed = 424242;
   let mut i = 0;
   while i < 6 * 4 {
@@ -525,22 +525,22 @@ fn main() -> i32 {
     g.pixels[i * 3 + 2] = v * 3 % 256;
     i += 1;
   }
-  let e1 = image::encodePng(g);
-  let d = imgOf(image::decodePng(e1));
-  let e2 = image::encodePng(d);
-  let d2 = imgOf(image::decodePng(e2));
-  println("rt=${image::pixelsEqual(g, d)} bytes=${e1 == e2} again=${image::pixelsEqual(d, d2)}");
+  let e1 = image.encodePng(g);
+  let d = imgOf(image.decodePng(e1));
+  let e2 = image.encodePng(d);
+  let d2 = imgOf(image.decodePng(e2));
+  println("rt=${image.pixelsEqual(g, d)} bytes=${e1 == e2} again=${image.pixelsEqual(d, d2)}");
   // The encoder's exact output: real DEFLATE (LZ77 + a dynamic-Huffman
   // block) over the filtered raster, framed chunks, CRC-32 over each. The
   // JS side predicts the DEFLATE INPUT from the image spec alone and
   // inflates this IDAT with Node's zlib to the byte.
-  println("png len=${e1.len()} crc=${hash::u32Hex(hash::crc32Bytes(e1))}");
-  println("pngidat=${base64::encode(pngIdat(e1))}");
+  println("png len=${e1.len()} crc=${hash.u32Hex(hash.crc32Bytes(e1))}");
+  println("pngidat=${base64.encode(pngIdat(e1))}");
   // The same fixed point on the palette fixture: the PLTE consume path
   // through the encoder's truecolor form.
-  let palImg = imgOf(image::decodePng(palFix));
-  let pe = image::encodePng(palImg);
-  println("palrt=${image::pixelsEqual(palImg, imgOf(image::decodePng(pe)))} bytes=${pe == image::encodePng(imgOf(image::decodePng(pe)))}");
+  let palImg = imgOf(image.decodePng(palFix));
+  let pe = image.encodePng(palImg);
+  println("palrt=${image.pixelsEqual(palImg, imgOf(image.decodePng(pe)))} bytes=${pe == image.encodePng(imgOf(image.decodePng(pe)))}");
 
   // -- the five filters, hand-built ---------------------------------------
   let mut want = grayIndexed(2, 2);
@@ -556,20 +556,20 @@ fn main() -> i32 {
   want.pixels[9] = 47;
   want.pixels[10] = 47;
   want.pixels[11] = 47;
-  let f0 = imgOf(image::decodePng(grayPng(raw2x2(0, 20, 47))));
-  let f1 = imgOf(image::decodePng(grayPng(raw2x2(1, 20, 27))));
-  let f2 = imgOf(image::decodePng(grayPng(raw2x2(2, 10, 22))));
-  let f3 = imgOf(image::decodePng(grayPng(raw2x2(3, 15, 25))));
-  let f4 = imgOf(image::decodePng(grayPng(raw2x2(4, 10, 22))));
-  println("hand=${image::pixelsEqual(f0, want)}${image::pixelsEqual(f1, want)}${image::pixelsEqual(f2, want)}${image::pixelsEqual(f3, want)}${image::pixelsEqual(f4, want)}");
+  let f0 = imgOf(image.decodePng(grayPng(raw2x2(0, 20, 47))));
+  let f1 = imgOf(image.decodePng(grayPng(raw2x2(1, 20, 27))));
+  let f2 = imgOf(image.decodePng(grayPng(raw2x2(2, 10, 22))));
+  let f3 = imgOf(image.decodePng(grayPng(raw2x2(3, 15, 25))));
+  let f4 = imgOf(image.decodePng(grayPng(raw2x2(4, 10, 22))));
+  println("hand=${image.pixelsEqual(f0, want)}${image.pixelsEqual(f1, want)}${image.pixelsEqual(f2, want)}${image.pixelsEqual(f3, want)}${image.pixelsEqual(f4, want)}");
 
   // -- the Paeth known answer ---------------------------------------------
-  println("paeth ${redsOf(imgOf(image::decodePng(paethKnownPng())), 8)}");
+  println("paeth ${redsOf(imgOf(image.decodePng(paethKnownPng())), 8)}");
 
   // -- PPM -----------------------------------------------------------------
-  let ppmBytes = image::writePpm(g);
-  let ppmBack = imgOf(image::readPpm(ppmBytes));
-  println("ppm=${image::pixelsEqual(g, ppmBack)} bytes=${ppmBytes == image::writePpm(ppmBack)}");
+  let ppmBytes = image.writePpm(g);
+  let ppmBack = imgOf(image.readPpm(ppmBytes));
+  println("ppm=${image.pixelsEqual(g, ppmBack)} bytes=${ppmBytes == image.writePpm(ppmBack)}");
   // A hand-written header with a comment line between the tokens.
   let mut ppmText: Bytes = Bytes.new(64);
   pushAscii(ppmText, "P6\n# a comment line\n4 2\n255\n");
@@ -579,29 +579,29 @@ fn main() -> i32 {
     k += 1;
   }
   println(
-    "ppmtxt ${show(image::readPpm(ppmText))} head=${headOf(imgOf(image::readPpm(ppmText)), 6)}",
+    "ppmtxt ${show(image.readPpm(ppmText))} head=${headOf(imgOf(image.readPpm(ppmText)), 6)}",
   );
   // PPM errors: wrong magic, unsupported maxval, truncated raster, and
   // trailing data after the raster.
   let mut ppmMagic: Bytes = Bytes.new(16);
   pushAscii(ppmMagic, "P5\n2 1\n255\n");
-  println("ppm-magic ${showErr(errOf(image::readPpm(ppmMagic)))}");
+  println("ppm-magic ${showErr(errOf(image.readPpm(ppmMagic)))}");
   let mut ppmMax: Bytes = Bytes.new(16);
   pushAscii(ppmMax, "P6\n2 1\n100\n");
   ppmMax.push(1);
   ppmMax.push(2);
-  println("ppm-max ${showErr(errOf(image::readPpm(ppmMax)))}");
+  println("ppm-max ${showErr(errOf(image.readPpm(ppmMax)))}");
   let mut ppmShort: Bytes = Bytes.new(16);
   pushAscii(ppmShort, "P6\n2 1\n255\n");
   ppmShort.push(1);
-  println("ppm-short ${showErr(errOf(image::readPpm(ppmShort)))}");
+  println("ppm-short ${showErr(errOf(image.readPpm(ppmShort)))}");
   let mut ppmLong: Bytes = Bytes.new(16);
   pushAscii(ppmLong, "P6\n1 1\n255\n");
   ppmLong.push(1);
   ppmLong.push(2);
   ppmLong.push(3);
   ppmLong.push(4);
-  println("ppm-long ${showErr(errOf(image::readPpm(ppmLong)))}");
+  println("ppm-long ${showErr(errOf(image.readPpm(ppmLong)))}");
   // Zero dimensions are refused (PNG's IHDR law, mirrored at the PPM
   // tokens), and a raster the i32 index math cannot express answers a
   // positioned Corrupt before any allocation — the tokens cap at
@@ -609,30 +609,30 @@ fn main() -> i32 {
   // checks.
   let mut ppmZero: Bytes = Bytes.new(16);
   pushAscii(ppmZero, "P6\n0 2\n255\n");
-  println("ppm-zero ${showErr(errOf(image::readPpm(ppmZero)))}");
+  println("ppm-zero ${showErr(errOf(image.readPpm(ppmZero)))}");
   let mut ppmHuge: Bytes = Bytes.new(32);
   pushAscii(ppmHuge, "P6\n999999999 999999999\n255\n");
-  println("ppm-huge ${showErr(errOf(image::readPpm(ppmHuge)))}");
+  println("ppm-huge ${showErr(errOf(image.readPpm(ppmHuge)))}");
 
   // -- operations ----------------------------------------------------------
   // toGray: integer BT.601 luma of the three primaries:
   // 255*299/1000 = 76; 255*587/1000 = 149; 255*114/1000 = 29.
-  let mut prim = image::newImage(1, 3);
+  let mut prim = image.newImage(1, 3);
   prim.pixels[0] = 255;
   prim.pixels[4] = 255;
   prim.pixels[8] = 255;
-  println("gray ${headOf(image::toGray(prim), 9)}");
+  println("gray ${headOf(image.toGray(prim), 9)}");
   // crop: the 2x2 block at (1, 1) of the indexed 3x3 holds pixels 4,5,7,8.
   let sq = grayIndexed(3, 3);
-  println("crop ${redsOf(imgOf(image::crop(sq, 1, 1, 2, 2)), 4)}");
-  println("crop-big ${showErr(errOf(image::crop(sq, 1, 1, 3, 3)))}");
-  println("crop-zero ${showErr(errOf(image::crop(sq, 0, 0, 0, 2)))}");
+  println("crop ${redsOf(imgOf(image.crop(sq, 1, 1, 2, 2)), 4)}");
+  println("crop-big ${showErr(errOf(image.crop(sq, 1, 1, 3, 3)))}");
+  println("crop-zero ${showErr(errOf(image.crop(sq, 0, 0, 0, 2)))}");
   // flips of pixel i = (i, i, i) on a 2x2: H gives 1,0,3,2; V gives 2,3,0,1.
   let f2x2 = grayIndexed(2, 2);
-  println("fliph ${redsOf(image::flipH(f2x2), 4)} flipv ${redsOf(image::flipV(f2x2), 4)}");
+  println("fliph ${redsOf(image.flipH(f2x2), 4)} flipv ${redsOf(image.flipV(f2x2), 4)}");
   // resize: 2x2 -> 4x4, src = (dst + 0.5) * 2 / 4 - 0.5 clamped to the
   // edges; the JS side recomputes every byte from the same formula.
-  let mut r2 = image::newImage(2, 2);
+  let mut r2 = image.newImage(2, 2);
   r2.pixels[3] = 100;
   r2.pixels[4] = 100;
   r2.pixels[5] = 100;
@@ -642,27 +642,27 @@ fn main() -> i32 {
   r2.pixels[9] = 150;
   r2.pixels[10] = 150;
   r2.pixels[11] = 150;
-  println("resize ${show(image::resizeBilinear(r2, 4, 4))} head=${headOf(imgOf(image::resizeBilinear(r2, 4, 4)), 12)}");
-  println("resize-zero ${showErr(errOf(image::resizeBilinear(r2, 0, 4)))}");
+  println("resize ${show(image.resizeBilinear(r2, 4, 4))} head=${headOf(imgOf(image.resizeBilinear(r2, 4, 4)), 12)}");
+  println("resize-zero ${showErr(errOf(image.resizeBilinear(r2, 0, 4)))}");
   // convolve: identity kernel reproduces the pixels.
   let idk: Array[f32] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
-  println("convid=${image::pixelsEqual(imgOf(image::convolve3x3(sq, idk)), sq)}");
+  println("convid=${image.pixelsEqual(imgOf(image.convolve3x3(sq, idk)), sq)}");
   // Under an all-ones kernel the 3x3 block sums (edge-clamped) to 6 at a
   // corner and 18 at the center per channel: the x+y values 0..4 repeat by
   // the clamp weights, so head pins the corner and center pins the middle.
   let xysum = xSumImage(3, 3);
   let ones: Array[f32] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
-  let convOut = imgOf(image::convolve3x3(xysum, ones));
+  let convOut = imgOf(image.convolve3x3(xysum, ones));
   println("convones head=${headOf(convOut, 3)} center=${convOut.pixels[12]}");
   let short: Array[f32] = [1.0, 0.0, 1.0];
-  println("convlen ${showErr(errOf(image::convolve3x3(sq, short)))}");
+  println("convlen ${showErr(errOf(image.convolve3x3(sq, short)))}");
   // The ops never touch the argument's pixels: a snapshot taken before the
   // whole operation battery still compares equal afterwards.
   let snapshot = copyBytes(sq.pixels);
-  let g1 = image::toGray(sq);
-  let g2 = image::flipH(sq);
-  let g3 = image::flipV(sq);
-  let gpng = image::encodePng(sq);
+  let g1 = image.toGray(sq);
+  let g2 = image.flipH(sq);
+  let g3 = image.flipV(sq);
+  let gpng = image.encodePng(sq);
   println(
     "nomut=${snapshot == sq.pixels} used=${g1.height + g2.height + g3.height + gpng.len() % 2}",
   );
@@ -670,7 +670,7 @@ fn main() -> i32 {
   // -- error paths ---------------------------------------------------------
   // Every crafted file is legal except the one field under test (its chunk
   // CRCs are valid — the builder recomputes them).
-  println("e-sig ${showErr(errOf(image::decodePng(withByte(rgbFix, 1, 0x58))))}");
+  println("e-sig ${showErr(errOf(image.decodePng(withByte(rgbFix, 1, 0x58))))}");
   let mut shortSig: Bytes = Bytes.new(5);
   let sig = signature();
   let mut s = 0;
@@ -678,43 +678,43 @@ fn main() -> i32 {
     shortSig.push(sig[s]);
     s += 1;
   }
-  println("e-sigshort ${showErr(errOf(image::decodePng(shortSig)))}");
-  println("e-crc ${showErr(errOf(image::decodePng(withByte(rgbFix, 30, 0))))}");
+  println("e-sigshort ${showErr(errOf(image.decodePng(shortSig)))}");
+  println("e-crc ${showErr(errOf(image.decodePng(withByte(rgbFix, 30, 0))))}");
   println(
-    "e-depth16 ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(4, 3, 16, 0, 0)), chunkD("IDAT", inflate::zlibCompressStored(zeros(24))), chunkD("IEND", Bytes.new())]))))}",
+    "e-depth16 ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(4, 3, 16, 0, 0)), chunkD("IDAT", inflate.zlibCompressStored(zeros(24))), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-ctype5 ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(4, 3, 8, 5, 0)), chunkD("IDAT", inflate::zlibCompressStored(zeros(24))), chunkD("IEND", Bytes.new())]))))}",
+    "e-ctype5 ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(4, 3, 8, 5, 0)), chunkD("IDAT", inflate.zlibCompressStored(zeros(24))), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-interlace ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(4, 3, 8, 0, 1)), chunkD("IDAT", inflate::zlibCompressStored(zeros(24))), chunkD("IEND", Bytes.new())]))))}",
+    "e-interlace ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(4, 3, 8, 0, 1)), chunkD("IDAT", inflate.zlibCompressStored(zeros(24))), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-zerodim ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(0, 3, 8, 0, 0)), chunkD("IDAT", inflate::zlibCompressStored(zeros(0))), chunkD("IEND", Bytes.new())]))))}",
+    "e-zerodim ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(0, 3, 8, 0, 0)), chunkD("IDAT", inflate.zlibCompressStored(zeros(0))), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-noihdr ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IEND", Bytes.new())]))))}",
+    "e-noihdr ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-noidat ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(4, 3, 8, 0, 0)), chunkD("IEND", Bytes.new())]))))}",
+    "e-noidat ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(4, 3, 8, 0, 0)), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-noplte ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+    "e-noplte ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-palfirst ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("PLTE", grayBytes(3)), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("IEND", Bytes.new())]))))}",
+    "e-palfirst ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("PLTE", grayBytes(3)), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-idatcut ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", dropEnd(inflate::zlibCompressStored(raw2x2(0, 20, 47)), 7)), chunkD("IEND", Bytes.new())]))))}",
+    "e-idatcut ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", dropEnd(inflate.zlibCompressStored(raw2x2(0, 20, 47)), 7)), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-lenmatch ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate::zlibCompressStored(rowOnly())), chunkD("IEND", Bytes.new())]))))}",
+    "e-lenmatch ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate.zlibCompressStored(rowOnly())), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-filter ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate::zlibCompressStored(filter5())), chunkD("IEND", Bytes.new())]))))}",
+    "e-filter ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate.zlibCompressStored(filter5())), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-palidx ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(palIdx5())), chunkD("IEND", Bytes.new())]))))}",
+    "e-palidx ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate.zlibCompressStored(palIdx5())), chunkD("IEND", Bytes.new())]))))}",
   );
   // The PLTE judgment arms. A suggested palette on a truecolor image is
   // CRC-verified then IGNORED: the 2x2 RGB raster below (row 0 =
@@ -739,43 +739,43 @@ fn main() -> i32 {
   rgbRaw.push(110);
   rgbRaw.push(120);
   println(
-    "e-palsuggest ${show(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 2, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(rgbRaw)), chunkD("IEND", Bytes.new())])))} head=${headOf(imgOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 2, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(rgbRaw)), chunkD("IEND", Bytes.new())]))), 3)}",
+    "e-palsuggest ${show(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 2, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate.zlibCompressStored(rgbRaw)), chunkD("IEND", Bytes.new())])))} head=${headOf(imgOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 2, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate.zlibCompressStored(rgbRaw)), chunkD("IEND", Bytes.new())]))), 3)}",
   );
   println(
-    "e-paldup ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+    "e-paldup ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-palgray ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+    "e-palgray ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-palsize ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))} ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(4)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))} ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(771)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+    "e-palsize ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(2)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))} ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(4)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))} ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(771)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );
   let mut text: Bytes = Bytes.new(12);
   pushAscii(text, "Comment\0hi");
   println(
-    "e-nonconsec ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("tEXt", text), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+    "e-nonconsec ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("tEXt", text), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-after ${showErr(errOf(image::decodePng(withTail(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())])))))}",
+    "e-after ${showErr(errOf(image.decodePng(withTail(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())])))))}",
   );
   println(
-    "e-noiend ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47)))]))))}",
+    "e-noiend ${showErr(errOf(image.decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47)))]))))}",
   );
   // -- the alpha laws: the compositor's exact integer model ---------------
   // The quantize (round-half-up), the compose (exact at 255 either side)
   // and the channel blend (exact identity at ea 0 and 255) — the same
   // vectors the imgkit compositor pins, now the unit's own law.
-  println("a-quant ${image::alphaOf(0.0)},${image::alphaOf(1.0)},${image::alphaOf(0.5)},${image::alphaOf(0.1)},${image::alphaOf(0.4)}");
-  println("a-combine ${image::combineAlpha(255, 97)},${image::combineAlpha(97, 255)},${image::combineAlpha(128, 128)},${image::combineAlpha(200, 100)}");
-  println("a-blend ${image::blendChannel(100, 50, 255)},${image::blendChannel(100, 50, 0)},${image::blendChannel(200, 10, 128)},${image::blendChannel(128, 0, 128)},${image::blendChannel(128, 255, 128)}");
+  println("a-quant ${image.alphaOf(0.0)},${image.alphaOf(1.0)},${image.alphaOf(0.5)},${image.alphaOf(0.1)},${image.alphaOf(0.4)}");
+  println("a-combine ${image.combineAlpha(255, 97)},${image.combineAlpha(97, 255)},${image.combineAlpha(128, 128)},${image.combineAlpha(200, 100)}");
+  println("a-blend ${image.blendChannel(100, 50, 255)},${image.blendChannel(100, 50, 0)},${image.blendChannel(200, 10, 128)},${image.blendChannel(128, 0, 128)},${image.blendChannel(128, 255, 128)}");
 
   // -- the RGBA surface ---------------------------------------------------
   // rgbaFromImage lifts an image opaque: the color bytes carry, alpha 255.
-  let rq = image::rgbaFromImage(sq);
+  let rq = image.rgbaFromImage(sq);
   println("rgbafrom ${rq.w}x${rq.h} a=${rq.pixels[3]},${rq.pixels[7]},${rq.pixels[35]}");
   // over: the half-alpha blend and the two identities (opaque replaces bit
   // for bit, transparent leaves the pixel untouched).
-  let mut od = image::rgbaNew(2, 1);
+  let mut od = image.rgbaNew(2, 1);
   od.pixels[0] = 255;
   od.pixels[1] = 255;
   od.pixels[2] = 255;
@@ -784,7 +784,7 @@ fn main() -> i32 {
   od.pixels[5] = 20;
   od.pixels[6] = 30;
   od.pixels[7] = 255;
-  let mut os = image::rgbaNew(2, 1);
+  let mut os = image.rgbaNew(2, 1);
   os.pixels[0] = 200;
   os.pixels[1] = 0;
   os.pixels[2] = 0;
@@ -793,17 +793,17 @@ fn main() -> i32 {
   os.pixels[5] = 99;
   os.pixels[6] = 99;
   os.pixels[7] = 0;
-  match image::over(os, od) {
-    Result::Ok(o) => {
+  match image.over(os, od) {
+    Result.Ok(o) => {
       println("over ${headOfRgba(o, 8)}");
     },
-    Result::Err(e) => {
-      println("over ${image::errMsg(e)}");
+    Result.Err(e) => {
+      println("over ${image.errMsg(e)}");
     },
   }
-  println("overmis ${showRgba(image::over(os, image::rgbaNew(3, 1)))}");
+  println("overmis ${showRgba(image.over(os, image.rgbaNew(3, 1)))}");
   // plus: additive with saturation (no wrap), the coverage adds too.
-  let mut pd = image::rgbaNew(1, 2);
+  let mut pd = image.rgbaNew(1, 2);
   pd.pixels[0] = 255;
   pd.pixels[1] = 255;
   pd.pixels[2] = 255;
@@ -812,7 +812,7 @@ fn main() -> i32 {
   pd.pixels[5] = 100;
   pd.pixels[6] = 100;
   pd.pixels[7] = 50;
-  let mut ps = image::rgbaNew(1, 2);
+  let mut ps = image.rgbaNew(1, 2);
   ps.pixels[0] = 200;
   ps.pixels[1] = 0;
   ps.pixels[2] = 0;
@@ -821,18 +821,18 @@ fn main() -> i32 {
   ps.pixels[5] = 200;
   ps.pixels[6] = 200;
   ps.pixels[7] = 100;
-  match image::plus(ps, pd) {
-    Result::Ok(o) => {
+  match image.plus(ps, pd) {
+    Result.Ok(o) => {
       println("plus ${headOfRgba(o, 8)}");
     },
-    Result::Err(e) => {
-      println("plus ${image::errMsg(e)}");
+    Result.Err(e) => {
+      println("plus ${image.errMsg(e)}");
     },
   }
-  println("plusmis ${showRgba(image::plus(ps, image::rgbaNew(9, 9)))}");
+  println("plusmis ${showRgba(image.plus(ps, image.rgbaNew(9, 9)))}");
   // erase: the alphas fall by the round-half-up scale, the color bytes
   // keep, the amount clamps.
-  let mut ed = image::rgbaNew(1, 2);
+  let mut ed = image.rgbaNew(1, 2);
   ed.pixels[0] = 10;
   ed.pixels[1] = 20;
   ed.pixels[2] = 30;
@@ -841,12 +841,12 @@ fn main() -> i32 {
   ed.pixels[5] = 50;
   ed.pixels[6] = 60;
   ed.pixels[7] = 128;
-  let e1 = image::erase(ed, 128);
-  let e2 = image::erase(ed, 300);
-  println("erase ${headOfRgba(e1, 8)} full=${e2.pixels[3]},${e2.pixels[7]} nomut=${ed.pixels == image::erase(ed, 0).pixels}");
+  let e1 = image.erase(ed, 128);
+  let e2 = image.erase(ed, 300);
+  println("erase ${headOfRgba(e1, 8)} full=${e2.pixels[3]},${e2.pixels[7]} nomut=${ed.pixels == image.erase(ed, 0).pixels}");
   // the flatten: resolve onto opaque black, alpha dropped — the one place
   // alpha is lost (a fully transparent pixel resolves to black).
-  let mut fd = image::rgbaNew(1, 2);
+  let mut fd = image.rgbaNew(1, 2);
   fd.pixels[0] = 200;
   fd.pixels[1] = 100;
   fd.pixels[2] = 50;
@@ -855,28 +855,28 @@ fn main() -> i32 {
   fd.pixels[5] = 20;
   fd.pixels[6] = 30;
   fd.pixels[7] = 0;
-  println("flatten ${headOf(image::imageFromRgba(fd), 6)}");
+  println("flatten ${headOf(image.imageFromRgba(fd), 6)}");
   // maskOnto: the soft coverage write — zero coverage skips, the half byte
   // composes, full coverage writes bit for bit, the mask clips.
-  let md = image::rgbaNew(4, 1);
-  let mm = image::maskClear(3, 1);
-  image::maskSet(mm, 0, 0, 0);
-  image::maskSet(mm, 1, 0, 128);
-  image::maskSet(mm, 2, 0, 255);
-  let nMo = image::maskOnto(md, mm, 1, 0, 255, 0, 0, 255);
+  let md = image.rgbaNew(4, 1);
+  let mm = image.maskClear(3, 1);
+  image.maskSet(mm, 0, 0, 0);
+  image.maskSet(mm, 1, 0, 128);
+  image.maskSet(mm, 2, 0, 255);
+  let nMo = image.maskOnto(md, mm, 1, 0, 255, 0, 0, 255);
   println("maskonto ${nMo} ${headOfRgba(md, 16)}");
-  let mc = image::rgbaNew(2, 1);
-  let nMcC = image::maskOnto(mc, mm, -1, 0, 0, 255, 0, 128);
+  let mc = image.rgbaNew(2, 1);
+  let nMcC = image.maskOnto(mc, mm, -1, 0, 0, 255, 0, 128);
   println("maskclip ${nMcC} ${headOfRgba(mc, 8)}");
   // maskSet clamps, maskGet answers 0 outside, maskFromAlpha reads a
   // surface's alphas, maskOver maxes.
-  image::maskSet(mm, 0, 0, 999);
-  println("maskset ${covLine(mm)} get=${image::maskGet(mm, 2, 0)},${image::maskGet(mm, 9, 9)} from=${covLine(image::maskFromAlpha(md))}");
-  match image::maskOver(image::maskFromAlpha(md), mm) {
-    Result::Err(e) => {
-      println("maskovermis ${image::errMsg(e)}");
+  image.maskSet(mm, 0, 0, 999);
+  println("maskset ${covLine(mm)} get=${image.maskGet(mm, 2, 0)},${image.maskGet(mm, 9, 9)} from=${covLine(image.maskFromAlpha(md))}");
+  match image.maskOver(image.maskFromAlpha(md), mm) {
+    Result.Err(e) => {
+      println("maskovermis ${image.errMsg(e)}");
     },
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       println("maskovermis accepted?!");
     },
   }
@@ -884,34 +884,34 @@ fn main() -> i32 {
   // -- decodeRgba: alpha kept (real zlib fixtures, independent tool) ------
   let rgba6Fix = dec64("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAHklEQVR4nGP4z8DwHwgbQBQTt4gcg4axzQG3gOgDAGi5B8Q/7ZI4AAAAAElFTkSuQmCC");
   let palTrnsFix = dec64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAMAAABIdo1RAAAADFBMVEXICgoKyAoK+gooKMg8z6DpAAAAA3RSTlP/gAB/bWh4AAAAEklEQVR4nGNgYGRiZmBmYmQAAABGAA1ecouHAAAAAElFTkSuQmCC");
-  println("rgba6 ${showRgba(image::decodeRgba(rgba6Fix))} head=${headOfRgba(imgOfRgba(image::decodeRgba(rgba6Fix)), 24)}");
-  println("paltrns ${showRgba(image::decodeRgba(palTrnsFix))} head=${headOfRgba(imgOfRgba(image::decodeRgba(palTrnsFix)), 32)}");
+  println("rgba6 ${showRgba(image.decodeRgba(rgba6Fix))} head=${headOfRgba(imgOfRgba(image.decodeRgba(rgba6Fix)), 24)}");
+  println("paltrns ${showRgba(image.decodeRgba(palTrnsFix))} head=${headOfRgba(imgOfRgba(image.decodeRgba(palTrnsFix)), 32)}");
   println(
-    "ga6 ${showRgba(image::decodeRgba(dec64("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAQAAAA3fa6RAAAAFklEQVR4AWMuWyVyvu8DS3pWcNbcwwAsvQZ3OBQvAgAAAABJRU5ErkJggg==")))}",
+    "ga6 ${showRgba(image.decodeRgba(dec64("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAQAAAA3fa6RAAAAFklEQVR4AWMuWyVyvu8DS3pWcNbcwwAsvQZ3OBQvAgAAAABJRU5ErkJggg==")))}",
   );
-  println("rgb6 ${showRgba(image::decodeRgba(rgbFix))} head=${headOfRgba(imgOfRgba(image::decodeRgba(rgbFix)), 8)}");
+  println("rgb6 ${showRgba(image.decodeRgba(rgbFix))} head=${headOfRgba(imgOfRgba(image.decodeRgba(rgbFix)), 8)}");
   // The RGB twin keeps its law: the tRNS palette rides along unknown, no
   // alpha byte ever surfaces; and the two drops are different laws —
   // decodePng keeps the color bytes, the flatten resolves against black.
-  println("paltrns-rgb ${show(image::decodePng(palTrnsFix))}");
-  println("drops ${headOf(imgOf(image::decodePng(rgba6Fix)), 6)} ${headOf(image::imageFromRgba(imgOfRgba(image::decodeRgba(rgba6Fix))), 6)}");
+  println("paltrns-rgb ${show(image.decodePng(palTrnsFix))}");
+  println("drops ${headOf(imgOf(image.decodePng(rgba6Fix)), 6)} ${headOf(image.imageFromRgba(imgOfRgba(image.decodeRgba(rgba6Fix))), 6)}");
   // tRNS structure: a duplicate, a tRNS before its PLTE, a size the
   // palette cannot answer (zero, or past the entries).
   println(
-    "e-trnsdup ${showErr(errOfRgba(image::decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("tRNS", plainBytes(2)), chunkD("tRNS", plainBytes(1)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+    "e-trnsdup ${showErr(errOfRgba(image.decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("tRNS", plainBytes(2)), chunkD("tRNS", plainBytes(1)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-trnsorder ${showErr(errOfRgba(image::decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("tRNS", plainBytes(2)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+    "e-trnsorder ${showErr(errOfRgba(image.decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("tRNS", plainBytes(2)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-trnszero ${showErr(errOfRgba(image::decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("tRNS", Bytes.new()), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+    "e-trnszero ${showErr(errOfRgba(image.decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("tRNS", Bytes.new()), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );
   println(
-    "e-trnsover ${showErr(errOfRgba(image::decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("tRNS", plainBytes(3)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+    "e-trnsover ${showErr(errOfRgba(image.decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("tRNS", plainBytes(3)), chunkD("IDAT", inflate.zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );
 
   // -- the RGBA round trip: encode/decode is a fixed point ---------------
-  let mut rqa = image::rgbaNew(5, 3);
+  let mut rqa = image.rgbaNew(5, 3);
   let mut seed2 = 90210;
   let mut i2 = 0;
   while i2 < 5 * 3 {
@@ -923,14 +923,14 @@ fn main() -> i32 {
     rqa.pixels[i2 * 4 + 3] = v * 7 % 256;
     i2 += 1;
   }
-  let er = image::encodePngRgba(rqa);
-  let dr = imgOfRgba(image::decodeRgba(er));
-  let er2 = image::encodePngRgba(imgOfRgba(image::decodeRgba(er)));
-  println("rgbat=${image::rgbaPixelsEqual(rqa, dr)} bytes=${er == er2}");
+  let er = image.encodePngRgba(rqa);
+  let dr = imgOfRgba(image.decodeRgba(er));
+  let er2 = image.encodePngRgba(imgOfRgba(image.decodeRgba(er)));
+  println("rgbat=${image.rgbaPixelsEqual(rqa, dr)} bytes=${er == er2}");
   // The RGBA encoder's exact output: same DEFLATE law, alpha stride. The
   // JS side predicts the DEFLATE INPUT from the recurrence alone and
   // inflates this IDAT with Node's zlib to the byte.
-  println("rgbapng len=${er.len()} crc=${hash::u32Hex(hash::crc32Bytes(er))}");
-  println("rgbaidat=${base64::encode(pngIdat(er))}");
+  println("rgbapng len=${er.len()} crc=${hash.u32Hex(hash.crc32Bytes(er))}");
+  println("rgbaidat=${base64.encode(pngIdat(er))}");
   0
 }

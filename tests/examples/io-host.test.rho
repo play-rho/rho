@@ -73,12 +73,12 @@ fn hotLoopEx47(n: i32) -> i64 {
 
 // The example's exact printed lines, built the same way its main builds them.
 fn clockBenchLinesEx47() -> string {
-  let r = bench::bench("hotLoop", 2000, fn() -> unit {
+  let r = bench.bench("hotLoop", 2000, fn() -> unit {
     hotLoopEx47(2000);
   });
   let mut out = "bench hotLoop: ${r.batches} batches of ${r.iters}";
   out += "\nstats min<=median: ${r.minMs <= r.medianMs}";
-  out += "\nns/op positive: ${bench::nsPerOpMin(r) > 0.0}";
+  out += "\nns/op positive: ${bench.nsPerOpMin(r) > 0.0}";
   out
 }
 
@@ -96,26 +96,26 @@ fn readAllInputEx50() -> Result[Bytes, string] {
     if line == "" {
       break;
     }
-    match base64::decode(line) {
-      Result::Ok(chunk) => {
-        bytesio::extendFrom(out, chunk);
+    match base64.decode(line) {
+      Result.Ok(chunk) => {
+        bytesio.extendFrom(out, chunk);
       },
-      Result::Err(e) => {
-        return Result::Err("stdin is not base64 (${e.msg} at ${e.pos})");
+      Result.Err(e) => {
+        return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
       },
     }
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 // The loaders' exact printed line at end of input, and the exit both take.
 fn stdinEmptyLineEx50() -> string {
   let mut data: Bytes = Bytes.new();
   match readAllInputEx50() {
-    Result::Ok(d) => {
+    Result.Ok(d) => {
       data = d;
     },
-    Result::Err(msg) => {
+    Result.Err(msg) => {
       println(msg);
       return msg;
     },
@@ -138,25 +138,25 @@ fn readAllInputEx51() -> Result[Bytes, string] {
     if line == "" {
       break;
     }
-    match base64::decode(line) {
-      Result::Ok(chunk) => {
-        bytesio::extendFrom(out, chunk);
+    match base64.decode(line) {
+      Result.Ok(chunk) => {
+        bytesio.extendFrom(out, chunk);
       },
-      Result::Err(e) => {
-        return Result::Err("stdin is not base64 (${e.msg} at ${e.pos})");
+      Result.Err(e) => {
+        return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
       },
     }
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 fn stdinEmptyLineEx51() -> string {
   let mut data: Bytes = Bytes.new();
   match readAllInputEx51() {
-    Result::Ok(d) => {
+    Result.Ok(d) => {
       data = d;
     },
-    Result::Err(msg) => {
+    Result.Err(msg) => {
       return msg;
     },
   }
@@ -164,7 +164,7 @@ fn stdinEmptyLineEx51() -> string {
     let line = "no file loaded: use the playground's Load file control to feed one";
     return line;
   }
-  // A loaded file would go to wav::read here; this run had none.
+  // A loaded file would go to wav.read here; this run had none.
   "a file was loaded"
 }
 
@@ -172,39 +172,39 @@ fn stdinEmptyLineEx51() -> string {
 
 // The example's exact printed lines, built the same way its main builds them.
 fn timeLinesEx61() -> string {
-  let mut out = "leap 2024 ${time::isLeapYear(2024)}, 1900 ${time::isLeapYear(1900)}, 2000 ${time::isLeapYear(2000)}; Feb: ${time::daysInMonth(2024, 2)} then ${time::daysInMonth(2023, 2)}";
-  let days = time::daysFromCivil(2026, 12, 17);
-  let (y, m, d) = time::civilFromDays(days);
+  let mut out = "leap 2024 ${time.isLeapYear(2024)}, 1900 ${time.isLeapYear(1900)}, 2000 ${time.isLeapYear(2000)}; Feb: ${time.daysInMonth(2024, 2)} then ${time.daysInMonth(2023, 2)}";
+  let days = time.daysFromCivil(2026, 12, 17);
+  let (y, m, d) = time.civilFromDays(days);
   out += "\n2026-12-17 is day ${days} since the epoch, and back again: ${y == 2026 && m == 12 && d == 17}";
   let noon = days * 86400 + 12 * 3600;
-  let c = time::civilUtc(noon);
-  let stamp = time::formatRfc3339(noon, 250);
+  let c = time.civilUtc(noon);
+  let stamp = time.formatRfc3339(noon, 250);
   out += "\nnoon UTC: ${c.year}-${c.month}-${c.day} ${c.hour}:${c.minute}:${c.second}, stamp ${stamp}";
-  let parsed = match time::parseRfc3339(stamp) {
-    Result::Ok((secs, ms)) => secs == noon && ms == 250,
-    Result::Err(_) => false,
+  let parsed = match time.parseRfc3339(stamp) {
+    Result.Ok((secs, ms)) => secs == noon && ms == 250,
+    Result.Err(_) => false,
   };
   out += "\nparsed back: instant matches, 250 ms: ${parsed}";
-  let lesson = time::ofMillis(90500);
-  let (whole, rest) = time::divModBy(lesson, 60);
+  let lesson = time.ofMillis(90500);
+  let (whole, rest) = time.divModBy(lesson, 60);
   out += "\na 90500 ms lesson: ${whole} min + a ${rest.seconds} s remainder";
-  let over = time::ofSeconds(9223372036854775807).addChecked(time::ofSeconds(1)).isNone();
-  out += "\nnegative durations are values: ${time::ofSeconds(-5).isNegative()} for -5s, MAX+1s None is ${over}";
+  let over = time.ofSeconds(9223372036854775807).addChecked(time.ofSeconds(1)).isNone();
+  out += "\nnegative durations are values: ${time.ofSeconds(-5).isNegative()} for -5s, MAX+1s None is ${over}";
   out
 }
 
 fn timeEx61() -> i32 {
-  let days = time::daysFromCivil(2026, 12, 17);
-  let (y, m, d) = time::civilFromDays(days);
+  let days = time.daysFromCivil(2026, 12, 17);
+  let (y, m, d) = time.civilFromDays(days);
   let noon = days * 86400 + 12 * 3600;
-  let stamp = time::formatRfc3339(noon, 250);
-  let parsed = match time::parseRfc3339(stamp) {
-    Result::Ok((secs, ms)) => secs == noon && ms == 250,
-    Result::Err(_) => false,
+  let stamp = time.formatRfc3339(noon, 250);
+  let parsed = match time.parseRfc3339(stamp) {
+    Result.Ok((secs, ms)) => secs == noon && ms == 250,
+    Result.Err(_) => false,
   };
-  let lesson = time::ofMillis(90500);
-  let (whole, rest) = time::divModBy(lesson, 60);
-  if time::daysFromCivil(y, m, d) == days && parsed && whole == 1 && rest.seconds == 30 {
+  let lesson = time.ofMillis(90500);
+  let (whole, rest) = time.divModBy(lesson, 60);
+  if time.daysFromCivil(y, m, d) == days && parsed && whole == 1 && rest.seconds == 30 {
     12 * 100 + 21
   } else {
     -1
@@ -257,47 +257,42 @@ fn externClockEx62() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqI32(s, "18-read-line: end of input on the first call", 0, readLineCountEx18());
-  let s = test::eqStr(s, "18-read-line: printed line", "0 lines, 0 bytes", readLineLineEx18());
+  let s = test.eqI32(s, "18-read-line: end of input on the first call", 0, readLineCountEx18());
+  let s = test.eqStr(s, "18-read-line: printed line", "0 lines, 0 bytes", readLineLineEx18());
 
   let (exit24, notes24) = stderrMainEx24();
-  let s = test::eqI32(s, "24-stderr: main answers 3, stdout empty, notes on fd 2", 3, exit24);
-  let s = test::eqI32(s, "24-stderr: the notes' total stderr carries", 6, notes24);
+  let s = test.eqI32(s, "24-stderr: main answers 3, stdout empty, notes on fd 2", 3, exit24);
+  let s = test.eqI32(s, "24-stderr: the notes' total stderr carries", 6, notes24);
 
-  let s = test::eqI32(
-    s,
-    "47-clock-bench: hotLoop(2000) sums to 1999000",
-    1999000,
-    clockBenchEx47(),
-  );
-  let s = test::eqStr(
+  let s = test.eqI32(s, "47-clock-bench: hotLoop(2000) sums to 1999000", 1999000, clockBenchEx47());
+  let s = test.eqStr(
     s,
     "47-clock-bench: printed lines",
     "bench hotLoop: 5 batches of 2000\nstats min<=median: true\nns/op positive: true",
     clockBenchLinesEx47(),
   );
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "50-image-from-stdin: the no-file line at end of input",
     "no file loaded: use the playground's Load file control to feed one",
     stdinEmptyLineEx50(),
   );
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "51-audio-from-stdin: the no-file line at end of input",
     "no file loaded: use the playground's Load file control to feed one",
     stdinEmptyLineEx51(),
   );
 
-  let s = test::eqI32(s, "61-time: twelve months of shape, round trip 21", 1221, timeEx61());
-  let s = test::eqStr(s, "61-time: printed lines", "leap 2024 true, 1900 false, 2000 true; Feb: 29 then 28\n2026-12-17 is day 20804 since the epoch, and back again: true\nnoon UTC: 2026-12-17 12:0:0, stamp 2026-12-17T12:00:00.250Z\nparsed back: instant matches, 250 ms: true\na 90500 ms lesson: 1 min + a 30 s remainder\nnegative durations are values: true for -5s, MAX+1s None is true", timeLinesEx61());
+  let s = test.eqI32(s, "61-time: twelve months of shape, round trip 21", 1221, timeEx61());
+  let s = test.eqStr(s, "61-time: printed lines", "leap 2024 true, 1900 false, 2000 true; Feb: 29 then 28\n2026-12-17 is day 20804 since the epoch, and back again: true\nnoon UTC: 2026-12-17 12:0:0, stamp 2026-12-17T12:00:00.250Z\nparsed back: instant matches, 250 ms: true\na 90500 ms lesson: 1 min + a 30 s remainder\nnegative durations are values: true for -5s, MAX+1s None is true", timeLinesEx61());
 
-  let s = test::eqI32(s, "62-extern-clock: all four host laws held", 4, externClockEx62());
-  let s = test::eqStr(s, "62-extern-clock: printed lines", "monotonic moved forward: true\nspan not negative: true\nwall reading is finite and past 2020: true\nlaws held: 4 of 4", externClockLinesEx62());
+  let s = test.eqI32(s, "62-extern-clock: all four host laws held", 4, externClockEx62());
+  let s = test.eqStr(s, "62-extern-clock: printed lines", "monotonic moved forward: true\nspan not negative: true\nwall reading is finite and past 2020: true\nlaws held: 4 of 4", externClockLinesEx62());
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

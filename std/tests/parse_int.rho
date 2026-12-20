@@ -2,74 +2,74 @@
 // the 0x prefix, whitespace rejection, and the error positions.
 import "../parse.rho";
 
-fn show32(r: Result[i32, parse::ParseErr]) -> string {
+fn show32(r: Result[i32, parse.ParseErr]) -> string {
   match r {
-    Result::Ok(v) => "ok ${v}",
-    Result::Err(e) => "err ${e.msg}@${e.pos}",
+    Result.Ok(v) => "ok ${v}",
+    Result.Err(e) => "err ${e.msg}@${e.pos}",
   }
 }
 
-fn show64(r: Result[i64, parse::ParseErr]) -> string {
+fn show64(r: Result[i64, parse.ParseErr]) -> string {
   match r {
-    Result::Ok(v) => "ok ${v}",
-    Result::Err(e) => "err ${e.msg}@${e.pos}",
+    Result.Ok(v) => "ok ${v}",
+    Result.Err(e) => "err ${e.msg}@${e.pos}",
   }
 }
 
 fn main() -> i32 {
   // parseI32: bounds and neighbors.
-  println(show32(parse::parseI32("0")));
-  println(show32(parse::parseI32("-2147483648")));
-  println(show32(parse::parseI32("2147483647")));
-  println(show32(parse::parseI32("2147483648")));
-  println(show32(parse::parseI32("-2147483649")));
-  println(show32(parse::parseI32("+42")));
-  println(show32(parse::parseI32("007")));
+  println(show32(parse.parseI32("0")));
+  println(show32(parse.parseI32("-2147483648")));
+  println(show32(parse.parseI32("2147483647")));
+  println(show32(parse.parseI32("2147483648")));
+  println(show32(parse.parseI32("-2147483649")));
+  println(show32(parse.parseI32("+42")));
+  println(show32(parse.parseI32("007")));
 
   // Strictness: whitespace, empty, bare sign, junk, interior junk.
-  println(show32(parse::parseI32(" 12")));
-  println(show32(parse::parseI32("12 ")));
-  println(show32(parse::parseI32("")));
-  println(show32(parse::parseI32("+")));
-  println(show32(parse::parseI32("-")));
-  println(show32(parse::parseI32("12x")));
-  println(show32(parse::parseI32("1_2")));
-  println(show32(parse::parseI32("12.0")));
+  println(show32(parse.parseI32(" 12")));
+  println(show32(parse.parseI32("12 ")));
+  println(show32(parse.parseI32("")));
+  println(show32(parse.parseI32("+")));
+  println(show32(parse.parseI32("-")));
+  println(show32(parse.parseI32("12x")));
+  println(show32(parse.parseI32("1_2")));
+  println(show32(parse.parseI32("12.0")));
 
   // parseI32In: radix 10 and 16 with the 0x prefix and case mixing.
-  println(show32(parse::parseI32In("7fffffff", 16)));
-  println(show32(parse::parseI32In("-80000000", 16)));
-  println(show32(parse::parseI32In("80000000", 16)));
-  println(show32(parse::parseI32In("0x10", 16)));
-  println(show32(parse::parseI32In("0XfF", 16)));
-  println(show32(parse::parseI32In("ff", 16)));
-  println(show32(parse::parseI32In("10", 16)));
-  println(show32(parse::parseI32In("11", 8)));
-  println(show32(parse::parseI32In("0x", 16)));
-  println(show32(parse::parseI32In("ffg", 16)));
+  println(show32(parse.parseI32In("7fffffff", 16)));
+  println(show32(parse.parseI32In("-80000000", 16)));
+  println(show32(parse.parseI32In("80000000", 16)));
+  println(show32(parse.parseI32In("0x10", 16)));
+  println(show32(parse.parseI32In("0XfF", 16)));
+  println(show32(parse.parseI32In("ff", 16)));
+  println(show32(parse.parseI32In("10", 16)));
+  println(show32(parse.parseI32In("11", 8)));
+  println(show32(parse.parseI32In("0x", 16)));
+  println(show32(parse.parseI32In("ffg", 16)));
 
   // parseI64: the full i64 range and both overflow neighbors.
-  println(show64(parse::parseI64("9223372036854775807")));
-  println(show64(parse::parseI64("-9223372036854775808")));
-  println(show64(parse::parseI64("9223372036854775808")));
-  println(show64(parse::parseI64("-9223372036854775809")));
-  println(show64(parse::parseI64("-9223372036854775807")));
-  println(show64(parse::parseI64In("7fffffffffffffff", 16)));
-  println(show64(parse::parseI64In("-8000000000000000", 16)));
-  println(show64(parse::parseI64In("0", 16)));
+  println(show64(parse.parseI64("9223372036854775807")));
+  println(show64(parse.parseI64("-9223372036854775808")));
+  println(show64(parse.parseI64("9223372036854775808")));
+  println(show64(parse.parseI64("-9223372036854775809")));
+  println(show64(parse.parseI64("-9223372036854775807")));
+  println(show64(parse.parseI64In("7fffffffffffffff", 16)));
+  println(show64(parse.parseI64In("-8000000000000000", 16)));
+  println(show64(parse.parseI64In("0", 16)));
 
   // The position law for range errors: the digit that crossed the limit —
   // the first digit whose consumption left no representable value.
-  println(show32(parse::parseI32("2147483648"))); // @9: the last '8' crossed i32::MAX
-  println(show32(parse::parseI32("-2147483649"))); // @10: the '9' crossed i32::MIN
-  println(show32(parse::parseI32In("-80000001", 16))); // @8: the final hex digit crossed
-  println(show64(parse::parseI64("9223372036854775808"))); // @18: the 19th digit crossed i64::MAX
-  println(show64(parse::parseI64("-9223372036854775809"))); // @19: the '9' crossed i64::MIN
-  println(show64(parse::parseI64In("ffffffffffffffff", 16))); // @15: the 16th f wrapped
+  println(show32(parse.parseI32("2147483648"))); // @9: the last '8' crossed i32.MAX
+  println(show32(parse.parseI32("-2147483649"))); // @10: the '9' crossed i32.MIN
+  println(show32(parse.parseI32In("-80000001", 16))); // @8: the final hex digit crossed
+  println(show64(parse.parseI64("9223372036854775808"))); // @18: the 19th digit crossed i64.MAX
+  println(show64(parse.parseI64("-9223372036854775809"))); // @19: the '9' crossed i64.MIN
+  println(show64(parse.parseI64In("ffffffffffffffff", 16))); // @15: the 16th f wrapped
   // Mid-run overflow: the scan stops at the crossing digit; the digits
   // after it, and any junk following them, are never examined.
-  println(show64(parse::parseI64("99999999999999999999"))); // @18: the 19th nine crossed
-  println(show64(parse::parseI64("99999999999999999999x"))); // @18: range error before the 'x'
-  println(show32(parse::parseI32("21474836480"))); // @9: the trailing 0 is never scanned
+  println(show64(parse.parseI64("99999999999999999999"))); // @18: the 19th nine crossed
+  println(show64(parse.parseI64("99999999999999999999x"))); // @18: range error before the 'x'
+  println(show32(parse.parseI32("21474836480"))); // @9: the trailing 0 is never scanned
   0
 }

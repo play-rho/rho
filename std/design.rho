@@ -10,9 +10,9 @@
 /// surface — straight (non-premultiplied) alpha, one byte per channel,
 /// row-major from the top-left pixel — and on std/color's `Rgba` pixel as
 /// the paint carrier. The unit deliberately does NOT introduce a second
-/// alpha model: the quantize (`image::alphaOf`), the coverage compose
-/// (`image::combineAlpha`) and the one source-over channel step
-/// (`image::blendChannel`) ARE the arithmetic, called, never copied. What
+/// alpha model: the quantize (`image.alphaOf`), the coverage compose
+/// (`image.combineAlpha`) and the one source-over channel step
+/// (`image.blendChannel`) ARE the arithmetic, called, never copied. What
 /// the unit adds is the one law every paint below shares — THE PAINT LAW:
 /// at effective alpha `ea` a pixel of `src` over a pixel of `dst` answers
 ///   color:  blendChannel(B, dst.c, ea)   — B is the color step (below)
@@ -30,7 +30,7 @@
 /// color step `B(backdrop, source)` each runs, integer laws on the two
 /// straight bytes (both clamped 0..255 first — the fn is total):
 ///   Normal     B = src — the pass-through, so the whole paint law
-///              collapses to std/image::over's per-pixel law exactly
+///              collapses to std/image.over's per-pixel law exactly
 ///              (the pin: a Normal composite of an opaque layer IS `over`).
 ///   Multiply   B = (src * dst) / 255 — floor; the endpoints exact
 ///              (255 keeps the backdrop, 0 gives black).
@@ -62,7 +62,7 @@
 /// `dst` through the affine `m` (std/geom's Mat2d, the SVG
 /// matrix(a b c d e f)): every destination pixel center inside the
 /// forward-transformed bounding box of src's four corners maps BACK
-/// through `m`'s exact inverse (`geom::matInvert` — a singular transform
+/// through `m`'s exact inverse (`geom.matInvert` — a singular transform
 /// is a BadArgs refusal, nothing silent) and samples `src` BILINEARLY.
 /// THE SAMPLING LAW, two zones and a snap: a sample point within half a
 /// texel of the source rect reads the edge-extended image (the four
@@ -83,7 +83,7 @@
 /// alpha byte quantizes to 0 writes nothing).
 ///
 /// THE GRADIENTS. `Shader` is one pixel-color function `(f64, f64) ->
-/// color::Rgba` — the unit's paint carrier (structs carry, free
+/// color.Rgba` — the unit's paint carrier (structs carry, free
 /// functions build). The constructors validate up front and refuse
 /// (BadArgs, the index named): `gradLinear(p0 -> p1)` takes a non-zero
 /// axis and 1..n stops; `gradRadial(center, radius)` a positive finite
@@ -98,19 +98,19 @@
 /// f64 and round half up, exact at every stop's own t because byte
 /// arithmetic is exact in f64 there). The paints: `fillRegion` composites
 /// a shader's colors over a clipped rectangle, `fillPolyShader` and
-/// `fillPolyOnto` paint a `geom::Poly`'s exact ANTI-ALIASED coverage
-/// (std/geom::fillRingsCov through a clipped mask, the pixel-box trick
+/// `fillPolyOnto` paint a `geom.Poly`'s exact ANTI-ALIASED coverage
+/// (std/geom.fillRingsCov through a clipped mask, the pixel-box trick
 /// the coverage machinery pairs with), and `maskOntoShader` paints a
 /// caller's own Mask with the shader's colors — the cutout primitive.
 ///
 /// THE STROKES. `Pen` carries width, caps, joins, the miter limit and
 /// the flattening tolerance; `strokeOnto` builds the stroke's outline
-/// polygon with std/geom::strokeOutline (THE STROKE law lives there —
+/// polygon with std/geom.strokeOutline (THE STROKE law lives there —
 /// the offset loops, the join and cap constructions, the miter limit's
 /// bevel flip) and paints it through `fillPolyOnto` under the nonzero
-/// rule — the anti-aliased twin of geom::strokePath on an RGBA surface.
+/// rule — the anti-aliased twin of geom.strokePath on an RGBA surface.
 /// Every geometry refusal (a non-positive width, a non-finite point, a
-/// negative miter limit) surfaces as `DesignErr::Geom` with the
+/// negative miter limit) surfaces as `DesignErr.Geom` with the
 /// geometry unit's own voice.
 ///
 /// THE SHAPES. `rectPoly` and `ellipsePoly` build fillable rings: the
@@ -121,15 +121,15 @@
 ///
 /// THE TEXT. `textOnto` sets one line of text from a parsed std/font
 /// face onto an RGBA surface, at real outlines: each codepoint's
-/// `font::glyphPath` (font units, y-up, baseline origin) maps through
+/// `font.glyphPath` (font units, y-up, baseline origin) maps through
 /// `matCompose(matTranslate(penX, y), matScale(s, -s))` — s the size /
 /// unitsPerEm scale, the y-down flip std/font's own doc names — into
-/// `font::pathPolyT` at the layout's device-pixel tolerance, and the
+/// `font.pathPolyT` at the layout's device-pixel tolerance, and the
 /// rings paint through `fillPolyOnto`. The pen advances by
-/// `font::advance` scaled, with `font::kern` applied between neighbors,
+/// `font.advance` scaled, with `font.kern` applied between neighbors,
 /// both in font units scaled by the same s (THE METRICS' law: the unit
 /// answers font units, the typesetter scales). A codepoint outside the
-/// cmap draws nothing and advances by font::advance's answer (0 — the
+/// cmap draws nothing and advances by font.advance's answer (0 — the
 /// documented total-behavior law). `textWidth` runs the same walk
 /// without painting. The baseline sits at the layout's `y`; `x` is the
 /// first glyph's origin; `TextLayout` carries both with the size and
@@ -174,9 +174,9 @@ pub enum DesignErr {
 /// The short reason of the failure, whatever its class.
 pub fn errMsg(e: DesignErr) -> string {
   match e {
-    DesignErr::BadArgs(m) => m,
-    DesignErr::GeomErr(m) => m,
-    DesignErr::FontErr(m) => m,
+    DesignErr.BadArgs(m) => m,
+    DesignErr.GeomErr(m) => m,
+    DesignErr.FontErr(m) => m,
   }
 }
 
@@ -185,9 +185,9 @@ pub fn errMsg(e: DesignErr) -> string {
 /// conversion (spec/style.md's error convention), so a call site writes
 /// the call and a `?` — no per-site wrapper ladder. The variant carries
 /// the geometry unit's own message, the voice `errMsg` reads back.
-impl From[geom::GeomErr] for DesignErr {
-  fn from(e: geom::GeomErr) -> DesignErr {
-    return DesignErr::GeomErr(geom::errMsg(e));
+impl From[geom.GeomErr] for DesignErr {
+  fn from(e: geom.GeomErr) -> DesignErr {
+    return DesignErr.GeomErr(geom.errMsg(e));
   }
 }
 
@@ -223,21 +223,21 @@ pub enum BlendMode {
 /// Published so callers compositing by hand run the same step the
 /// layers run; `blendPx` is the whole per-pixel law around it.
 pub fn blendChannelMode(mode: BlendMode, sRaw: i32, dRaw: i32) -> i32 {
-  let s = math::clamp(sRaw, 0, 255);
-  let d = math::clamp(dRaw, 0, 255);
+  let s = math.clamp(sRaw, 0, 255);
+  let d = math.clamp(dRaw, 0, 255);
   match mode {
-    BlendMode::Normal => s,
-    BlendMode::Multiply => s * d / 255,
-    BlendMode::Screen => s + d - s * d / 255,
-    BlendMode::Overlay => {
+    BlendMode.Normal => s,
+    BlendMode.Multiply => s * d / 255,
+    BlendMode.Screen => s + d - s * d / 255,
+    BlendMode.Overlay => {
       if d <= 128 {
-        math::clamp(2 * s * d / 255, 0, 255)
+        math.clamp(2 * s * d / 255, 0, 255)
       } else {
         let x = 2 * d - 255;
-        math::clamp(s + x - x * s / 255, 0, 255)
+        math.clamp(s + x - x * s / 255, 0, 255)
       }
     },
-    BlendMode::Difference => {
+    BlendMode.Difference => {
       let v = s - d;
       if v < 0 {
         -v
@@ -253,7 +253,7 @@ pub fn blendChannelMode(mode: BlendMode, sRaw: i32, dRaw: i32) -> i32 {
 /// per channel and the source-over alpha law on the coverage. This IS
 /// the per-pixel law `composite` runs (at the layer's effective alpha),
 /// published at pixel scale so the probes and callers pin the modes on
-/// known pixels; Normal here is std/color::overPx exactly.
+/// known pixels; Normal here is std/color.overPx exactly.
 ///
 /// # Example
 ///
@@ -268,40 +268,40 @@ pub fn blendChannelMode(mode: BlendMode, sRaw: i32, dRaw: i32) -> i32 {
 ///   // g = blendChannel(10, 50, 128) = 30, b = blendChannel(10, 60,
 ///   // 128) = 35, and the coverage answers blendChannel(255, 255, 128)
 ///   // = 255.
-///   let src = color::withAlpha(color::Color { r: 200, g: 10, b: 10 }, 128);
-///   let dst = color::withAlpha(color::Color { r: 10, g: 50, b: 60 }, 255);
-///   let out = design::blendPx(design::BlendMode::Normal, src, dst);
+///   let src = color.withAlpha(color.Color { r: 200, g: 10, b: 10 }, 128);
+///   let dst = color.withAlpha(color.Color { r: 10, g: 50, b: 60 }, 255);
+///   let out = design.blendPx(design.BlendMode.Normal, src, dst);
 ///   println("${out.r},${out.g},${out.b},${out.a}");
 ///   // The Difference step on opaque pixels is the absolute channel
 ///   // distance: (100, 0, 0) over (200, 200, 0) answers (100, 200, 0).
-///   let a = color::withAlpha(color::Color { r: 100, g: 0, b: 0 }, 255);
-///   let b = color::withAlpha(color::Color { r: 200, g: 200, b: 0 }, 255);
-///   let diff = design::blendPx(design::BlendMode::Difference, a, b);
+///   let a = color.withAlpha(color.Color { r: 100, g: 0, b: 0 }, 255);
+///   let b = color.withAlpha(color.Color { r: 200, g: 200, b: 0 }, 255);
+///   let diff = design.blendPx(design.BlendMode.Difference, a, b);
 ///   println("${diff.r},${diff.g},${diff.b},${diff.a}");
 ///   0
 /// }
 /// ```
 ///
 /// Prints `105,30,35,255` — the source-over steps worked out in the comment — then `100,200,0,255`.
-pub fn blendPx(mode: BlendMode, src: color::Rgba, dst: color::Rgba) -> color::Rgba {
-  let sa = math::clamp(src.a, 0, 255);
-  color::Rgba {
-    r: image::blendChannel(blendChannelMode(mode, src.r, dst.r), dst.r, sa),
-    g: image::blendChannel(blendChannelMode(mode, src.g, dst.g), dst.g, sa),
-    b: image::blendChannel(blendChannelMode(mode, src.b, dst.b), dst.b, sa),
-    a: image::blendChannel(255, dst.a, sa),
+pub fn blendPx(mode: BlendMode, src: color.Rgba, dst: color.Rgba) -> color.Rgba {
+  let sa = math.clamp(src.a, 0, 255);
+  color.Rgba {
+    r: image.blendChannel(blendChannelMode(mode, src.r, dst.r), dst.r, sa),
+    g: image.blendChannel(blendChannelMode(mode, src.g, dst.g), dst.g, sa),
+    b: image.blendChannel(blendChannelMode(mode, src.b, dst.b), dst.b, sa),
+    a: image.blendChannel(255, dst.a, sa),
   }
 }
 
 // ------------------------------------------------------------- layers --
 
 /// One layer of a design: its own RGBA canvas, an opacity 0..1 (f32,
-/// quantized through `image::alphaOf` at composite time), the blend
+/// quantized through `image.alphaOf` at composite time), the blend
 /// mode it composites through, and the visibility flag. Build with
 /// `layerNew` or a literal; the canvas field is the paint surface the
 /// shape/gradient/text calls below fill.
 pub struct Layer {
-  canvas: image::Rgba,
+  canvas: image.Rgba,
   opacity: f32,
   blend: BlendMode,
   visible: bool,
@@ -311,7 +311,7 @@ pub struct Layer {
 /// Normal blend, visible. Negative or zero sizes yield the empty
 /// surface (no trap); `composite` refuses a stack that carries one.
 pub fn layerNew(w: i32, h: i32) -> Layer {
-  Layer { canvas: image::rgbaNew(w, h), opacity: 1.0, blend: BlendMode::Normal, visible: true }
+  Layer { canvas: image.rgbaNew(w, h), opacity: 1.0, blend: BlendMode.Normal, visible: true }
 }
 
 /// Composite a layer stack BOTTOM-FIRST (`layers[0]` painted first)
@@ -330,7 +330,7 @@ pub fn layerNew(w: i32, h: i32) -> Layer {
 /// import "std/design";
 /// import "std/image";
 ///
-/// fn paintGreen(mut canvas: image::Rgba) {
+/// fn paintGreen(mut canvas: image.Rgba) {
 ///   let mut y = 0;
 ///   while y < canvas.h {
 ///     let mut x = 0;
@@ -351,15 +351,15 @@ pub fn layerNew(w: i32, h: i32) -> Layer {
 ///   // under it stays transparent (a fresh layerNew), so the composite
 ///   // answers the green everywhere — the source-over law at pixel
 ///   // scale, read back through the surface's bytes.
-///   let mut bottom = design::layerNew(2, 2);
+///   let mut bottom = design.layerNew(2, 2);
 ///   paintGreen(bottom.canvas);
-///   let under = design::layerNew(2, 2);
-///   match design::composite([under, bottom], 2, 2) {
-///     Result::Ok(surface) => {
+///   let under = design.layerNew(2, 2);
+///   match design.composite([under, bottom], 2, 2) {
+///     Result.Ok(surface) => {
 ///       println("${surface.pixels[0]},${surface.pixels[1]},${surface.pixels[2]},${surface.pixels[3]}");
 ///     },
-///     Result::Err(e) => {
-///       println(design::errMsg(e));
+///     Result.Err(e) => {
+///       println(design.errMsg(e));
 ///     },
 ///   }
 ///   0
@@ -367,22 +367,22 @@ pub fn layerNew(w: i32, h: i32) -> Layer {
 /// ```
 ///
 /// Prints `0,255,0,255` — the composite answers the bottom layer's opaque green.
-pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image::Rgba, DesignErr] {
+pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image.Rgba, DesignErr] {
   if w < 1 || h < 1 {
-    return Result::Err(DesignErr::BadArgs("composite needs a non-empty canvas size"));
+    return Result.Err(DesignErr.BadArgs("composite needs a non-empty canvas size"));
   }
   // THE REFUSAL LAW: the stack's shape before the first pixel moves.
   let n = layers.len();
   let mut k = 0;
   while k < n {
     if layers[k].canvas.w != w || layers[k].canvas.h != h {
-      return Result::Err(
-        DesignErr::BadArgs("layer ${k} is ${layers[k].canvas.w}x${layers[k].canvas.h}, the stack composites ${w}x${h}"),
+      return Result.Err(
+        DesignErr.BadArgs("layer ${k} is ${layers[k].canvas.w}x${layers[k].canvas.h}, the stack composites ${w}x${h}"),
       );
     }
     k += 1;
   }
-  let mut out = image::rgbaNew(w, h);
+  let mut out = image.rgbaNew(w, h);
   k = 0;
   while k < n {
     let layer = layers[k];
@@ -390,7 +390,7 @@ pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image::Rgba, De
       k += 1;
       continue;
     }
-    let la = image::alphaOf(layer.opacity as f64);
+    let la = image.alphaOf(layer.opacity as f64);
     if la == 0 {
       k += 1;
       continue;
@@ -399,7 +399,7 @@ pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image::Rgba, De
     let mut i = 0;
     while i < total {
       let sa = layer.canvas.pixels[i * 4 + 3];
-      let ea = image::combineAlpha(sa, la);
+      let ea = image.combineAlpha(sa, la);
       if ea > 0 {
         let sr = layer.canvas.pixels[i * 4];
         let sg = layer.canvas.pixels[i * 4 + 1];
@@ -407,16 +407,16 @@ pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image::Rgba, De
         let dr = out.pixels[i * 4];
         let dg = out.pixels[i * 4 + 1];
         let db = out.pixels[i * 4 + 2];
-        out.pixels[i * 4] = image::blendChannel(blendChannelMode(layer.blend, sr, dr), dr, ea);
-        out.pixels[i * 4 + 1] = image::blendChannel(blendChannelMode(layer.blend, sg, dg), dg, ea);
-        out.pixels[i * 4 + 2] = image::blendChannel(blendChannelMode(layer.blend, sb, db), db, ea);
-        out.pixels[i * 4 + 3] = image::blendChannel(255, out.pixels[i * 4 + 3], ea);
+        out.pixels[i * 4] = image.blendChannel(blendChannelMode(layer.blend, sr, dr), dr, ea);
+        out.pixels[i * 4 + 1] = image.blendChannel(blendChannelMode(layer.blend, sg, dg), dg, ea);
+        out.pixels[i * 4 + 2] = image.blendChannel(blendChannelMode(layer.blend, sb, db), db, ea);
+        out.pixels[i * 4 + 3] = image.blendChannel(255, out.pixels[i * 4 + 3], ea);
       }
       i += 1;
     }
     k += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 // ---------------------------------------------------------- transforms --
@@ -424,8 +424,8 @@ pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image::Rgba, De
 /// A rotation by `deg` DEGREES (the radian twin is std/geom's own
 /// `matRotateRad`): counterclockwise in a y-up space, clockwise on a
 /// y-down canvas. Pure arithmetic on std/math's trigonometry.
-pub fn rotateDeg(deg: f64) -> geom::Mat2d {
-  geom::matRotateRad(deg * math::pi() / 180.0)
+pub fn rotateDeg(deg: f64) -> geom.Mat2d {
+  geom.matRotateRad(deg * math.pi() / 180.0)
 }
 
 // One channel of a bilinear sample at source coordinate (sx, sy) in
@@ -433,7 +433,7 @@ pub fn rotateDeg(deg: f64) -> geom::Mat2d {
 // clamped: coordinates outside the source read the edge pixels (THE
 // TRANSFORM's sampling law). The four neighbors' f64 weights round
 // half up into a byte.
-fn bilinearCh(src: image::Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
+fn bilinearCh(src: image.Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
   let mut tx = sx - 0.5;
   let mut ty = sy - 0.5;
   // The snap (THE SAMPLING LAW): a transform's rounding noise puts a
@@ -465,8 +465,8 @@ fn bilinearCh(src: image::Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
   if y0 > src.h - 1 {
     y0 = src.h - 1;
   }
-  let x1 = math::clamp(x0 + 1, 0, src.w - 1);
-  let y1 = math::clamp(y0 + 1, 0, src.h - 1);
+  let x1 = math.clamp(x0 + 1, 0, src.w - 1);
+  let y1 = math.clamp(y0 + 1, 0, src.h - 1);
   let p00 = src.pixels[(y0 * src.w + x0) * 4 + ch];
   let p01 = src.pixels[(y0 * src.w + x1) * 4 + ch];
   let p10 = src.pixels[(y1 * src.w + x0) * 4 + ch];
@@ -504,7 +504,7 @@ fn bilinearCh(src: image::Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
 ///   // is the identity: the draw copies bit for bit and the count is
 ///   // the whole surface. (A transparent source pixel would composite
 ///   // at its own alpha — the law working, not a defect.)
-///   let mut src = image::rgbaNew(3, 2);
+///   let mut src = image.rgbaNew(3, 2);
 ///   let mut i = 0;
 ///   while i < 3 * 2 {
 ///     src.pixels[i * 4] = (i * 29 + 11) % 256;
@@ -513,13 +513,13 @@ fn bilinearCh(src: image::Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
 ///     src.pixels[i * 4 + 3] = 255;
 ///     i += 1;
 ///   }
-///   let dst = image::rgbaNew(3, 2);
-///   match design::drawImage(dst, src, geom::matIdentity()) {
-///     Result::Ok(n) => {
-///       println("${n == 6 && image::rgbaPixelsEqual(dst, src)}");
+///   let dst = image.rgbaNew(3, 2);
+///   match design.drawImage(dst, src, geom.matIdentity()) {
+///     Result.Ok(n) => {
+///       println("${n == 6 && image.rgbaPixelsEqual(dst, src)}");
 ///     },
-///     Result::Err(e) => {
-///       println(design::errMsg(e));
+///     Result.Err(e) => {
+///       println(design.errMsg(e));
 ///     },
 ///   }
 ///   0
@@ -527,25 +527,25 @@ fn bilinearCh(src: image::Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
 /// ```
 ///
 /// Prints `true` — the draw copies the whole surface bit for bit.
-pub fn drawImage(mut dst: image::Rgba, src: image::Rgba, m: geom::Mat2d) -> Result[i32, DesignErr] {
+pub fn drawImage(mut dst: image.Rgba, src: image.Rgba, m: geom.Mat2d) -> Result[i32, DesignErr] {
   if src.w < 1 || src.h < 1 {
-    return Result::Err(DesignErr::BadArgs("drawImage needs a non-empty source"));
+    return Result.Err(DesignErr.BadArgs("drawImage needs a non-empty source"));
   }
   if dst.w < 1 || dst.h < 1 {
-    return Result::Err(DesignErr::BadArgs("drawImage needs a non-empty destination"));
+    return Result.Err(DesignErr.BadArgs("drawImage needs a non-empty destination"));
   }
-  let inv = match geom::matInvert(m) {
-    Result::Err(_) => {
-      return Result::Err(DesignErr::BadArgs("drawImage needs an invertible transform"));
+  let inv = match geom.matInvert(m) {
+    Result.Err(_) => {
+      return Result.Err(DesignErr.BadArgs("drawImage needs an invertible transform"));
     },
-    Result::Ok(v) => v,
+    Result.Ok(v) => v,
   };
   // The forward bbox of the source's four corners, floored/ceiled and
   // clipped to the destination once — the pixels the draw can touch.
-  let c0 = geom::matApply(m, 0.0, 0.0);
-  let c1 = geom::matApply(m, src.w as f64, 0.0);
-  let c2 = geom::matApply(m, 0.0, src.h as f64);
-  let c3 = geom::matApply(m, src.w as f64, src.h as f64);
+  let c0 = geom.matApply(m, 0.0, 0.0);
+  let c1 = geom.matApply(m, src.w as f64, 0.0);
+  let c2 = geom.matApply(m, 0.0, src.h as f64);
+  let c3 = geom.matApply(m, src.w as f64, src.h as f64);
   let mut minX = c0.0;
   let mut minY = c0.1;
   let mut maxX = c0.0;
@@ -608,7 +608,7 @@ pub fn drawImage(mut dst: image::Rgba, src: image::Rgba, m: geom::Mat2d) -> Resu
     let py = y as f64 + 0.5;
     let mut x = bx0;
     while x < bx1 {
-      let s = geom::matApply(inv, x as f64 + 0.5, py);
+      let s = geom.matApply(inv, x as f64 + 0.5, py);
       // THE SAMPLING LAW's outside test: beyond the half-texel margin
       // the sample contributes nothing (a rotated opaque tile covers
       // its rotated rect, never its bounding box); inside it the
@@ -620,25 +620,25 @@ pub fn drawImage(mut dst: image::Rgba, src: image::Rgba, m: geom::Mat2d) -> Resu
       let ea = bilinearCh(src, s.0, s.1, 3);
       if ea > 0 {
         let at = (y * dst.w + x) * 4;
-        dst.pixels[at] = image::blendChannel(bilinearCh(src, s.0, s.1, 0), dst.pixels[at], ea);
-        dst.pixels[at + 1] = image::blendChannel(
+        dst.pixels[at] = image.blendChannel(bilinearCh(src, s.0, s.1, 0), dst.pixels[at], ea);
+        dst.pixels[at + 1] = image.blendChannel(
           bilinearCh(src, s.0, s.1, 1),
           dst.pixels[at + 1],
           ea,
         );
-        dst.pixels[at + 2] = image::blendChannel(
+        dst.pixels[at + 2] = image.blendChannel(
           bilinearCh(src, s.0, s.1, 2),
           dst.pixels[at + 2],
           ea,
         );
-        dst.pixels[at + 3] = image::blendChannel(255, dst.pixels[at + 3], ea);
+        dst.pixels[at + 3] = image.blendChannel(255, dst.pixels[at + 3], ea);
         painted += 1;
       }
       x += 1;
     }
     y += 1;
   }
-  Result::Ok(painted)
+  Result.Ok(painted)
 }
 
 // ----------------------------------------------------------- gradients --
@@ -648,26 +648,26 @@ pub fn drawImage(mut dst: image::Rgba, src: image::Rgba, m: geom::Mat2d) -> Resu
 /// and the pixel `c` it answers exactly (THE STOPS' endpoint law).
 pub struct GradStop {
   t: f64,
-  c: color::Rgba,
+  c: color.Rgba,
 }
 
 /// One stop, built. The validation is the constructor's (`gradLinear` /
 /// `gradRadial` refuse a bad list before the first pixel).
-pub fn stop(t: f64, c: color::Rgba) -> GradStop {
+pub fn stop(t: f64, c: color.Rgba) -> GradStop {
   GradStop { t: t, c: c }
 }
 
-/// One pixel-color function `(x, y) -> color::Rgba` — the unit's paint
+/// One pixel-color function `(x, y) -> color.Rgba` — the unit's paint
 /// carrier: the gradient constructors build one, `fillRegion`,
 /// `fillPolyShader` and `maskOntoShader` consume one. Call the field
 /// like a method: `sh.sample(px, py)`.
 pub struct Shader {
-  sample: (f64, f64) -> color::Rgba,
+  sample: (f64, f64) -> color.Rgba,
 }
 
 /// The constant shader: every pixel answers `c` exactly.
-pub fn solidShader(c: color::Rgba) -> Shader {
-  Shader { sample: fn(px: f64, py: f64) -> color::Rgba {
+pub fn solidShader(c: color.Rgba) -> Shader {
+  Shader { sample: fn(px: f64, py: f64) -> color.Rgba {
     c
   } }
 }
@@ -676,7 +676,7 @@ pub fn solidShader(c: color::Rgba) -> Shader {
 // and past the start, the last stop's exactly at and past the end, the
 // segments lerped in f64 with the round-half-up byte (exact at every
 // stop's own t — byte arithmetic is exact in f64 there).
-fn rampAt(t: f64, stops: Array[GradStop]) -> color::Rgba {
+fn rampAt(t: f64, stops: Array[GradStop]) -> color.Rgba {
   let n = stops.len();
   if t <= stops[0].t {
     return stops[0].c;
@@ -697,7 +697,7 @@ fn rampAt(t: f64, stops: Array[GradStop]) -> color::Rgba {
   let w = (t - t0) / (t1 - t0);
   let a = stops[k].c;
   let b = stops[k + 1].c;
-  color::Rgba {
+  color.Rgba {
     r: roundByte(a.r as f64 + w * (b.r - a.r) as f64),
     g: roundByte(a.g as f64 + w * (b.g - a.g) as f64),
     b: roundByte(a.b as f64 + w * (b.b - a.b) as f64),
@@ -710,24 +710,24 @@ fn rampAt(t: f64, stops: Array[GradStop]) -> color::Rgba {
 // allowed). BadArgs names the offending stop's index.
 fn checkStops(stops: Array[GradStop]) -> Result[i32, DesignErr] {
   if stops.len() < 1 {
-    return Result::Err(DesignErr::BadArgs("a gradient needs at least one stop"));
+    return Result.Err(DesignErr.BadArgs("a gradient needs at least one stop"));
   }
   let n = stops.len();
   let mut k = 0;
   while k < n {
     let t = stops[k].t;
     if !isFin(t) {
-      return Result::Err(DesignErr::BadArgs("stop ${k}'s t is not finite"));
+      return Result.Err(DesignErr.BadArgs("stop ${k}'s t is not finite"));
     }
     if t < 0.0 || t > 1.0 {
-      return Result::Err(DesignErr::BadArgs("stop ${k}'s t sits outside 0..1"));
+      return Result.Err(DesignErr.BadArgs("stop ${k}'s t sits outside 0..1"));
     }
     if k > 0 && t < stops[k - 1].t {
-      return Result::Err(DesignErr::BadArgs("stop ${k}'s t descends below stop ${k - 1}'s"));
+      return Result.Err(DesignErr.BadArgs("stop ${k}'s t descends below stop ${k - 1}'s"));
     }
     k += 1;
   }
-  Result::Ok(0)
+  Result.Ok(0)
 }
 
 /// The linear gradient along the axis p0 -> p1: pixel center p's
@@ -745,21 +745,21 @@ pub fn gradLinear(
   stops: Array[GradStop],
 ) -> Result[Shader, DesignErr] {
   match checkStops(stops) {
-    Result::Err(e) => {
-      return Result::Err(e);
+    Result.Err(e) => {
+      return Result.Err(e);
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
   if !isFin(p0x) || !isFin(p0y) || !isFin(p1x) || !isFin(p1y) {
-    return Result::Err(DesignErr::BadArgs("the gradient axis carries a non-finite coordinate"));
+    return Result.Err(DesignErr.BadArgs("the gradient axis carries a non-finite coordinate"));
   }
   let dx = p1x - p0x;
   let dy = p1y - p0y;
   let len2 = dx * dx + dy * dy;
   if len2 <= 0.0 {
-    return Result::Err(DesignErr::BadArgs("the gradient axis is degenerate (p0 == p1)"));
+    return Result.Err(DesignErr.BadArgs("the gradient axis is degenerate (p0 == p1)"));
   }
-  Result::Ok(Shader { sample: fn(px: f64, py: f64) -> color::Rgba {
+  Result.Ok(Shader { sample: fn(px: f64, py: f64) -> color.Rgba {
     let t = ((px - p0x) * dx + (py - p0y) * dy) / len2;
     rampAt(t, stops)
   } })
@@ -773,18 +773,18 @@ pub fn gradLinear(
 /// ascending list — every refusal a positioned BadArgs.
 pub fn gradRadial(cx: f64, cy: f64, r: f64, stops: Array[GradStop]) -> Result[Shader, DesignErr] {
   match checkStops(stops) {
-    Result::Err(e) => {
-      return Result::Err(e);
+    Result.Err(e) => {
+      return Result.Err(e);
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
   if !isFin(cx) || !isFin(cy) || !isFin(r) {
-    return Result::Err(DesignErr::BadArgs("the gradient carries a non-finite coordinate"));
+    return Result.Err(DesignErr.BadArgs("the gradient carries a non-finite coordinate"));
   }
   if r <= 0.0 {
-    return Result::Err(DesignErr::BadArgs("the gradient radius must be positive"));
+    return Result.Err(DesignErr.BadArgs("the gradient radius must be positive"));
   }
-  Result::Ok(Shader { sample: fn(px: f64, py: f64) -> color::Rgba {
+  Result.Ok(Shader { sample: fn(px: f64, py: f64) -> color.Rgba {
     let ddx = px - cx;
     let ddy = py - cy;
     let t = (ddx * ddx + ddy * ddy).sqrt() / r;
@@ -795,7 +795,7 @@ pub fn gradRadial(cx: f64, cy: f64, r: f64, stops: Array[GradStop]) -> Result[Sh
 // The shader paint onto a surface: every pixel of the clipped region
 // samples the shader and composites through THE PAINT LAW at the
 // sample's own alpha; the answer counts the pixels written.
-fn shadeOnto(mut dst: image::Rgba, x0: i32, y0: i32, x1: i32, y1: i32, sh: Shader) -> i32 {
+fn shadeOnto(mut dst: image.Rgba, x0: i32, y0: i32, x1: i32, y1: i32, sh: Shader) -> i32 {
   let mut painted = 0;
   let mut y = y0;
   while y < y1 {
@@ -803,13 +803,13 @@ fn shadeOnto(mut dst: image::Rgba, x0: i32, y0: i32, x1: i32, y1: i32, sh: Shade
     let mut x = x0;
     while x < x1 {
       let c = sh.sample(x as f64 + 0.5, py);
-      let ea = math::clamp(c.a, 0, 255);
+      let ea = math.clamp(c.a, 0, 255);
       if ea > 0 {
         let at = (y * dst.w + x) * 4;
-        dst.pixels[at] = image::blendChannel(c.r, dst.pixels[at], ea);
-        dst.pixels[at + 1] = image::blendChannel(c.g, dst.pixels[at + 1], ea);
-        dst.pixels[at + 2] = image::blendChannel(c.b, dst.pixels[at + 2], ea);
-        dst.pixels[at + 3] = image::blendChannel(255, dst.pixels[at + 3], ea);
+        dst.pixels[at] = image.blendChannel(c.r, dst.pixels[at], ea);
+        dst.pixels[at + 1] = image.blendChannel(c.g, dst.pixels[at + 1], ea);
+        dst.pixels[at + 2] = image.blendChannel(c.b, dst.pixels[at + 2], ea);
+        dst.pixels[at + 3] = image.blendChannel(255, dst.pixels[at + 3], ea);
         painted += 1;
       }
       x += 1;
@@ -825,7 +825,7 @@ fn shadeOnto(mut dst: image::Rgba, x0: i32, y0: i32, x1: i32, y1: i32, sh: Shade
 /// opaque shader replaces the bytes; a transparent one writes nothing).
 /// The answer counts the pixels written; the rectangle may hang off the
 /// surface (the clip is the law, not a refusal).
-pub fn fillRegion(mut dst: image::Rgba, x: i32, y: i32, w: i32, h: i32, sh: Shader) -> i32 {
+pub fn fillRegion(mut dst: image.Rgba, x: i32, y: i32, w: i32, h: i32, sh: Shader) -> i32 {
   let mut rx0 = x;
   let mut ry0 = y;
   let mut rx1 = x + w;
@@ -855,28 +855,28 @@ pub fn fillRegion(mut dst: image::Rgba, x: i32, y: i32, w: i32, h: i32, sh: Shad
 // coverage the canvas would have. The finite/even-length refusals run
 // here first — the box math cannot eat a NaN.
 fn paintPoly(
-  mut dst: image::Rgba,
-  poly: geom::Poly,
-  rule: geom::FillRule,
-  paint: (image::Mask, i32, i32) -> i32,
+  mut dst: image.Rgba,
+  poly: geom.Poly,
+  rule: geom.FillRule,
+  paint: (image.Mask, i32, i32) -> i32,
 ) -> Result[i32, DesignErr] {
   if dst.w < 1 || dst.h < 1 {
-    return Result::Err(DesignErr::BadArgs("the paint needs a non-empty surface"));
+    return Result.Err(DesignErr.BadArgs("the paint needs a non-empty surface"));
   }
   if poly.xy.len() % 2 != 0 {
-    return Result::Err(DesignErr::GeomErr("odd-length point run"));
+    return Result.Err(DesignErr.GeomErr("odd-length point run"));
   }
   let mut i = 0;
   let n = poly.xy.len();
   while i < n {
     if !isFin(poly.xy[i]) {
-      return Result::Err(DesignErr::GeomErr("non-finite coordinate"));
+      return Result.Err(DesignErr.GeomErr("non-finite coordinate"));
     }
     i += 1;
   }
-  let bb = geom::polyBbox(poly.xy);
-  if geom::bboxIsEmpty(bb) {
-    return Result::Ok(0);
+  let bb = geom.polyBbox(poly.xy);
+  if geom.bboxIsEmpty(bb) {
+    return Result.Ok(0);
   }
   let mut bx0 = bb.minX.floor() as i32;
   let mut by0 = bb.minY.floor() as i32;
@@ -895,11 +895,11 @@ fn paintPoly(
     by1 = dst.h;
   }
   if bx1 <= bx0 || by1 <= by0 {
-    return Result::Ok(0);
+    return Result.Ok(0);
   }
   let bw = bx1 - bx0;
   let bh = by1 - by0;
-  let mask = image::maskClear(bw, bh);
+  let mask = image.maskClear(bw, bh);
   let dx = 0.0 - bx0 as f64;
   let dy = 0.0 - by0 as f64;
   let mut moved: Array[f64] = Array.new(n);
@@ -912,22 +912,22 @@ fn paintPoly(
     });
     k += 1;
   }
-  geom::fillRingsCov(mask, geom::Poly { xy: moved, ringEnds: poly.ringEnds }, rule)?;
-  Result::Ok(paint(mask, bx0, by0))
+  geom.fillRingsCov(mask, geom.Poly { xy: moved, ringEnds: poly.ringEnds }, rule)?;
+  Result.Ok(paint(mask, bx0, by0))
 }
 
-/// Paint a `geom::Poly`'s exact ANTI-ALIASED coverage with a shader's
+/// Paint a `geom.Poly`'s exact ANTI-ALIASED coverage with a shader's
 /// colors onto the surface: the rings fill a clipped coverage mask
-/// under `rule` (std/geom::fillRingsCov's exact quarter-grid integral),
+/// under `rule` (std/geom.fillRingsCov's exact quarter-grid integral),
 /// and every covered pixel composites the shader's sample through THE
 /// PAINT LAW at `ea = combineAlpha(coverage, sample.a)` — the unit's
 /// masked-cutout primitive. A bad ring (odd length, a non-finite
-/// coordinate) is `DesignErr::GeomErr` with the geometry unit's voice;
+/// coordinate) is `DesignErr.GeomErr` with the geometry unit's voice;
 /// the answer counts the pixels written.
 pub fn fillPolyShader(
-  mut dst: image::Rgba,
-  poly: geom::Poly,
-  rule: geom::FillRule,
+  mut dst: image.Rgba,
+  poly: geom.Poly,
+  rule: geom.FillRule,
   sh: Shader,
 ) -> Result[i32, DesignErr] {
   paintPoly(dst, poly, rule, fn(m, ox, oy) => shadeMask(dst, m, ox, oy, sh))
@@ -936,7 +936,7 @@ pub fn fillPolyShader(
 // The mask paint `fillPolyShader` runs: every covered pixel samples the
 // shader in CANVAS coordinates (the mask's origin shifts back) and
 // composites at the coverage-composed alpha.
-fn shadeMask(mut dst: image::Rgba, m: image::Mask, ox: i32, oy: i32, sh: Shader) -> i32 {
+fn shadeMask(mut dst: image.Rgba, m: image.Mask, ox: i32, oy: i32, sh: Shader) -> i32 {
   let mut painted = 0;
   let mut my = 0;
   while my < m.h {
@@ -947,13 +947,13 @@ fn shadeMask(mut dst: image::Rgba, m: image::Mask, ox: i32, oy: i32, sh: Shader)
       let cov = m.cov[my * m.w + mx];
       if cov > 0 {
         let c = sh.sample((ox + mx) as f64 + 0.5, py);
-        let ea = image::combineAlpha(cov, math::clamp(c.a, 0, 255));
+        let ea = image.combineAlpha(cov, math.clamp(c.a, 0, 255));
         if ea > 0 {
           let at = (cy * dst.w + (ox + mx)) * 4;
-          dst.pixels[at] = image::blendChannel(c.r, dst.pixels[at], ea);
-          dst.pixels[at + 1] = image::blendChannel(c.g, dst.pixels[at + 1], ea);
-          dst.pixels[at + 2] = image::blendChannel(c.b, dst.pixels[at + 2], ea);
-          dst.pixels[at + 3] = image::blendChannel(255, dst.pixels[at + 3], ea);
+          dst.pixels[at] = image.blendChannel(c.r, dst.pixels[at], ea);
+          dst.pixels[at + 1] = image.blendChannel(c.g, dst.pixels[at + 1], ea);
+          dst.pixels[at + 2] = image.blendChannel(c.b, dst.pixels[at + 2], ea);
+          dst.pixels[at + 3] = image.blendChannel(255, dst.pixels[at + 3], ea);
           painted += 1;
         }
       }
@@ -969,9 +969,9 @@ fn shadeMask(mut dst: image::Rgba, m: image::Mask, ox: i32, oy: i32, sh: Shader)
 /// pixel composites the shader's sample (taken in SURFACE coordinates)
 /// through THE PAINT LAW at `ea = combineAlpha(coverage, sample.a)`.
 /// Mask pixels past the surface clip off; the answer counts the pixels
-/// written (the anti-alias primitive `image::maskOnto` is, with the
+/// written (the anti-alias primitive `image.maskOnto` is, with the
 /// paint per pixel).
-pub fn maskOntoShader(dst: image::Rgba, mask: image::Mask, x0: i32, y0: i32, sh: Shader) -> i32 {
+pub fn maskOntoShader(dst: image.Rgba, mask: image.Mask, x0: i32, y0: i32, sh: Shader) -> i32 {
   shadeMask(dst, mask, x0, y0, sh)
 }
 
@@ -980,16 +980,16 @@ pub fn maskOntoShader(dst: image::Rgba, mask: image::Mask, x0: i32, y0: i32, sh:
 /// The closed rectangle ring at (x, y) sized w x h — the exact
 /// four-corner ring the fills take. BadArgs on a non-positive or
 /// non-finite side or a non-finite corner.
-pub fn rectPoly(x: f64, y: f64, w: f64, h: f64) -> Result[geom::Poly, DesignErr] {
+pub fn rectPoly(x: f64, y: f64, w: f64, h: f64) -> Result[geom.Poly, DesignErr] {
   if !isFin(x) || !isFin(y) || !isFin(w) || !isFin(h) {
-    return Result::Err(DesignErr::BadArgs("the rectangle carries a non-finite coordinate"));
+    return Result.Err(DesignErr.BadArgs("the rectangle carries a non-finite coordinate"));
   }
   if w <= 0.0 || h <= 0.0 {
-    return Result::Err(DesignErr::BadArgs("the rectangle's sides must be positive"));
+    return Result.Err(DesignErr.BadArgs("the rectangle's sides must be positive"));
   }
   let xy: Array[f64] = [x, y, x + w, y, x + w, y + h, x, y + h];
   let ends: Array[i32] = [4];
-  Result::Ok(geom::Poly { xy: xy, ringEnds: ends })
+  Result.Ok(geom.Poly { xy: xy, ringEnds: ends })
 }
 
 // The kappa of the standard four-cubic circle approximation: 4/3 (2^1/2
@@ -1004,15 +1004,15 @@ fn kappa() -> f64 {
 /// chord keeps its arc within `tol` device pixels (std/geom's THE
 /// FLATTENING law through flattenCubic). BadArgs on a non-positive or
 /// non-finite radius or a non-positive or non-finite tolerance.
-pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom::Poly, DesignErr] {
+pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom.Poly, DesignErr] {
   if !isFin(cx) || !isFin(cy) || !isFin(rx) || !isFin(ry) {
-    return Result::Err(DesignErr::BadArgs("the ellipse carries a non-finite coordinate"));
+    return Result.Err(DesignErr.BadArgs("the ellipse carries a non-finite coordinate"));
   }
   if rx <= 0.0 || ry <= 0.0 {
-    return Result::Err(DesignErr::BadArgs("the ellipse's radii must be positive"));
+    return Result.Err(DesignErr.BadArgs("the ellipse's radii must be positive"));
   }
   if !(tol > 0.0) || !isFin(tol) {
-    return Result::Err(DesignErr::BadArgs("the tolerance must be positive and finite"));
+    return Result.Err(DesignErr.BadArgs("the tolerance must be positive and finite"));
   }
   let kx = kappa() * rx;
   let ky = kappa() * ry;
@@ -1058,7 +1058,7 @@ pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom:
   let mut q = 0;
   while q < 4 {
     let base = q * 8;
-    let pts = geom::flattenCubic(
+    let pts = geom.flattenCubic(
       (quads[base], quads[base + 1]),
       (quads[base + 2], quads[base + 3]),
       (quads[base + 4], quads[base + 5]),
@@ -1079,19 +1079,19 @@ pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom:
     q += 1;
   }
   ends.push(count / 2);
-  Result::Ok(geom::Poly { xy: xy, ringEnds: ends })
+  Result.Ok(geom.Poly { xy: xy, ringEnds: ends })
 }
 
-/// Paint a `geom::Poly`'s exact ANTI-ALIASED coverage with the solid
+/// Paint a `geom.Poly`'s exact ANTI-ALIASED coverage with the solid
 /// color `c` onto the surface — `fillPolyShader` with the constant
 /// shader (THE PAINT LAW at `ea = combineAlpha(coverage, c.a)`). The
 /// shape entries (`rectPoly`, `ellipsePoly`) build the rings; a stroke
 /// outline (`strokeOnto`) paints the same way under the nonzero rule.
 pub fn fillPolyOnto(
-  dst: image::Rgba,
-  poly: geom::Poly,
-  rule: geom::FillRule,
-  c: color::Rgba,
+  dst: image.Rgba,
+  poly: geom.Poly,
+  rule: geom.FillRule,
+  c: color.Rgba,
 ) -> Result[i32, DesignErr] {
   fillPolyShader(dst, poly, rule, solidShader(c))
 }
@@ -1106,21 +1106,21 @@ pub fn fillPolyOnto(
 /// repo's showcases run). `penNew` fills those defaults.
 pub struct Pen {
   width: f64,
-  cap: geom::LineCap,
-  join: geom::LineJoin,
+  cap: geom.LineCap,
+  join: geom.LineJoin,
   miterLimit: f64,
   tol: f64,
 }
 
 /// A pen at `width` with the defaults: butt caps, miter joins at limit
 /// 4, tolerance 0.25. The fields stay public — a caller tunes any of
-/// them on the struct (the std/font::Face law: the unit's functions are
+/// them on the struct (the std/font.Face law: the unit's functions are
 /// the surface, the fields readable).
 pub fn penNew(width: f64) -> Pen {
   Pen {
     width: width,
-    cap: geom::LineCap::Butt,
-    join: geom::LineJoin::Miter,
+    cap: geom.LineCap.Butt,
+    join: geom.LineJoin.Miter,
     miterLimit: 4.0,
     tol: 0.25,
   }
@@ -1128,31 +1128,23 @@ pub fn penNew(width: f64) -> Pen {
 
 /// Stroke the polyline `xy` (interleaved x y; a closed path closes
 /// last-point-to-first) onto the surface with `pen` in the solid color
-/// `c`: the outline polygon comes from std/geom::strokeOutline (THE
+/// `c`: the outline polygon comes from std/geom.strokeOutline (THE
 /// STROKE law lives there — the offset loops, the round/miter/bevel
 /// joins, the butt/round/square caps) and paints through
 /// `fillPolyOnto` under the NONZERO rule (the outline's self-
 /// intersections are why the rule is nonzero — geom's own law) — the
-/// anti-aliased twin of geom::strokePath on an RGBA surface. Every
-/// geometry refusal surfaces as `DesignErr::GeomErr` with the
+/// anti-aliased twin of geom.strokePath on an RGBA surface. Every
+/// geometry refusal surfaces as `DesignErr.GeomErr` with the
 /// geometry unit's own voice; the answer counts the pixels written.
 pub fn strokeOnto(
-  dst: image::Rgba,
+  dst: image.Rgba,
   pen: Pen,
   xy: Array[f64],
   closed: bool,
-  c: color::Rgba,
+  c: color.Rgba,
 ) -> Result[i32, DesignErr] {
-  let poly = geom::strokeOutline(
-    xy,
-    closed,
-    pen.width,
-    pen.cap,
-    pen.join,
-    pen.miterLimit,
-    pen.tol,
-  )?;
-  fillPolyOnto(dst, poly, geom::FillRule::Nonzero, c)
+  let poly = geom.strokeOutline(xy, closed, pen.width, pen.cap, pen.join, pen.miterLimit, pen.tol)?;
+  fillPolyOnto(dst, poly, geom.FillRule.Nonzero, c)
 }
 
 // ----------------------------------------------------------------- text --
@@ -1178,33 +1170,33 @@ pub fn textLayout(x: f64, y: f64, size: f64) -> TextLayout {
 /// Set one line of `text` from the parsed std/font `face` onto the
 /// surface at `lay`'s baseline origin (x, y), `lay`'s size in pixels
 /// per em, in the solid color `c`, at `lay`'s tolerance: a real-outline
-/// path per codepoint — `font::glyphPath` mapped through
+/// path per codepoint — `font.glyphPath` mapped through
 /// `matCompose(matTranslate(penX, y), matScale(s, -s))` (s = size /
-/// unitsPerEm; the y-down flip std/font names) into `font::pathPolyT`,
+/// unitsPerEm; the y-down flip std/font names) into `font.pathPolyT`,
 /// painted through `fillPolyOnto` — with the pen advanced by
-/// `font::advance` and `font::kern` applied between neighbors, both in
+/// `font.advance` and `font.kern` applied between neighbors, both in
 /// font units scaled by the same s (THE METRICS' law). A codepoint
-/// outside the cmap draws nothing and advances by font::advance's
+/// outside the cmap draws nothing and advances by font.advance's
 /// answer (0 — its documented total-behavior law); a face or geometry
-/// refusal surfaces as `DesignErr::FontErr` / `GeomErr` with that
+/// refusal surfaces as `DesignErr.FontErr` / `GeomErr` with that
 /// unit's own voice. BadArgs on a non-positive or non-finite size or a
 /// non-positive or non-finite tolerance. The answer counts the pixels
 /// written.
 pub fn textOnto(
-  dst: image::Rgba,
-  face: font::Face,
+  dst: image.Rgba,
+  face: font.Face,
   text: string,
   lay: TextLayout,
-  c: color::Rgba,
+  c: color.Rgba,
 ) -> Result[i32, DesignErr] {
   if !(lay.size > 0.0) || !isFin(lay.size) {
-    return Result::Err(DesignErr::BadArgs("the text size must be positive and finite"));
+    return Result.Err(DesignErr.BadArgs("the text size must be positive and finite"));
   }
   if !(lay.tol > 0.0) || !isFin(lay.tol) {
-    return Result::Err(DesignErr::BadArgs("the tolerance must be positive and finite"));
+    return Result.Err(DesignErr.BadArgs("the tolerance must be positive and finite"));
   }
   if dst.w < 1 || dst.h < 1 {
-    return Result::Err(DesignErr::BadArgs("the text needs a non-empty surface"));
+    return Result.Err(DesignErr.BadArgs("the text needs a non-empty surface"));
   }
   let scale = lay.size / face.unitsPerEm as f64;
   let cs = text.chars();
@@ -1216,58 +1208,58 @@ pub fn textOnto(
   while i < n {
     let cp = cs[i] as i32;
     if prev >= 0 {
-      penX += font::kern(face, prev, cp) * scale;
+      penX += font.kern(face, prev, cp) * scale;
     }
     match glyphPaint(dst, face, cp, penX, lay.y, scale, lay.tol, c) {
-      Result::Err(e) => {
-        return Result::Err(e);
+      Result.Err(e) => {
+        return Result.Err(e);
       },
-      Result::Ok(p) => {
+      Result.Ok(p) => {
         painted += p;
       },
     }
-    penX += font::advance(face, cp) * scale;
+    penX += font.advance(face, cp) * scale;
     prev = cp;
     i += 1;
   }
-  Result::Ok(painted)
+  Result.Ok(painted)
 }
 
 // One codepoint's outline painted (textOnto's loop body): the glyph
 // path mapped through the baseline transform, flattened, filled. A
 // codepoint outside the cmap answers 0 painted — nothing draws, the
-// pen answers font::advance's own 0 (the documented total-behavior
+// pen answers font.advance's own 0 (the documented total-behavior
 // law).
 fn glyphPaint(
-  dst: image::Rgba,
-  face: font::Face,
+  dst: image.Rgba,
+  face: font.Face,
   cp: i32,
   penX: f64,
   y: f64,
   scale: f64,
   tol: f64,
-  c: color::Rgba,
+  c: color.Rgba,
 ) -> Result[i32, DesignErr] {
-  let path = match font::glyphPath(face, cp) {
-    Result::Err(_) => {
-      return Result::Ok(0);
+  let path = match font.glyphPath(face, cp) {
+    Result.Err(_) => {
+      return Result.Ok(0);
     },
-    Result::Ok(v) => v,
+    Result.Ok(v) => v,
   };
-  let m = geom::matCompose(geom::matTranslate(penX, y), geom::matScale(scale, -scale));
-  let poly = font::pathPolyT(path, m, tol)?;
-  fillPolyOnto(dst, poly, geom::FillRule::Nonzero, c)
+  let m = geom.matCompose(geom.matTranslate(penX, y), geom.matScale(scale, -scale));
+  let poly = font.pathPolyT(path, m, tol)?;
+  fillPolyOnto(dst, poly, geom.FillRule.Nonzero, c)
 }
 
 /// The pen advance of one line of `text` from `face` at `size` — the
 /// same walk `textOnto` runs (advances scaled by size / unitsPerEm,
 /// kerns between neighbors), without painting: the width a layout uses
 /// to center or wrap the line. A codepoint outside the cmap advances
-/// font::advance's own 0 (its documented law). BadArgs on a
+/// font.advance's own 0 (its documented law). BadArgs on a
 /// non-positive or non-finite size.
-pub fn textWidth(face: font::Face, text: string, size: f64) -> Result[f64, DesignErr] {
+pub fn textWidth(face: font.Face, text: string, size: f64) -> Result[f64, DesignErr] {
   if !(size > 0.0) || !isFin(size) {
-    return Result::Err(DesignErr::BadArgs("the text size must be positive and finite"));
+    return Result.Err(DesignErr.BadArgs("the text size must be positive and finite"));
   }
   let scale = size / face.unitsPerEm as f64;
   let cs = text.chars();
@@ -1278,11 +1270,11 @@ pub fn textWidth(face: font::Face, text: string, size: f64) -> Result[f64, Desig
   while i < n {
     let cp = cs[i] as i32;
     if prev >= 0 {
-      w += font::kern(face, prev, cp) * scale;
+      w += font.kern(face, prev, cp) * scale;
     }
-    w += font::advance(face, cp) * scale;
+    w += font.advance(face, cp) * scale;
     prev = cp;
     i += 1;
   }
-  Result::Ok(w)
+  Result.Ok(w)
 }

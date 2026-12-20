@@ -2,9 +2,9 @@
 
 fn divide(a: i32, b: i32) -> Result[i32, string] {
   if b == 0 {
-    return Result::Err("division by zero");
+    return Result.Err("division by zero");
   }
-  Result::Ok(a / b)
+  Result.Ok(a / b)
 }
 
 // `?` returns early with the Err value.

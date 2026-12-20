@@ -70,8 +70,8 @@ function resultTypeError(key: string, want: string): TypeError {
  * `typed` is keyed like the raw `imports` option — by the import's namespace,
  * then its field — but the field lookup follows the CLI's `--extern` mapping
  * law: the exact wasm field name first (an extern declared in an imported
- * file carries the `file::name` qualification there), then the plain name
- * after the field's last `::`, so a host names `env.scale` whether the
+ * file carries the `file.name` qualification there), then the plain name
+ * after the field's last `.`, so a host names `env.scale` whether the
  * declaration lived in the root file or an imported one. Only entries the
  * module's `rho_abi` section declares are wrapped; the rest of the table is
  * ignored, and a declared extern nothing covers stays unbound for the
@@ -154,9 +154,9 @@ export function typedExternImports(
     const provided =
       typeof group[imp.name] === "function"
         ? group[imp.name]
-        : imp.name.includes("::")
-          ? typeof group[imp.name.slice(imp.name.lastIndexOf("::") + 2)] === "function"
-            ? group[imp.name.slice(imp.name.lastIndexOf("::") + 2)]
+        : imp.name.includes(".")
+          ? typeof group[imp.name.slice(imp.name.lastIndexOf(".") + 1)] === "function"
+            ? group[imp.name.slice(imp.name.lastIndexOf(".") + 1)]
             : undefined
           : undefined;
     if (typeof provided !== "function") continue;

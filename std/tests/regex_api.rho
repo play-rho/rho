@@ -10,19 +10,19 @@ import "../text.rho";
 
 // Compile or report: the fallback Regex matches nothing, so a refused
 // pattern in the positive tables turns into a visible empty row.
-fn rx(p: string) -> regex::Regex {
-  match regex::compile(p) {
-    Result::Ok(re) => re,
-    Result::Err(e) => {
+fn rx(p: string) -> regex.Regex {
+  match regex.compile(p) {
+    Result.Ok(re) => re,
+    Result.Err(e) => {
       println("UNEXPECTED COMPILE ERR ${e.msg}@${e.pos}");
-      regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false }
+      regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false }
     },
   }
 }
 
 // Every match of `re` in `s` as [start..end:text|start..end:text].
-fn showMatches(re: regex::Regex, s: string) -> string {
-  let ms = regex::findAll(re, s);
+fn showMatches(re: regex.Regex, s: string) -> string {
+  let ms = regex.findAll(re, s);
   let mut out = "[";
   let mut i = 0;
   while i < ms.len() {
@@ -30,7 +30,7 @@ fn showMatches(re: regex::Regex, s: string) -> string {
       out += "|";
     }
     let m = ms[i];
-    out += "${m.start}..${m.end}:${regex::group(m, 0).unwrapOr("?")}";
+    out += "${m.start}..${m.end}:${regex.group(m, 0).unwrapOr("?")}";
     i += 1;
   }
   out += "]";
@@ -40,9 +40,9 @@ fn showMatches(re: regex::Regex, s: string) -> string {
 // One compile refusal, spelled err msg@pos (or the literal when the
 // pattern unexpectedly compiles).
 fn refusal(p: string) -> string {
-  match regex::compile(p) {
-    Result::Ok(_) => "COMPILED?!",
-    Result::Err(e) => {
+  match regex.compile(p) {
+    Result.Ok(_) => "COMPILED?!",
+    Result.Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -186,90 +186,90 @@ fn main() -> i32 {
   );
   // ---------------------------------------------- groups and captures --
   let g = rx("(\\w+)=(\\w+)");
-  match regex::find(g, "a=1 b=2") {
-    Option::Some(m) => {
-      let out = "g0=${regex::group(m, 0).unwrapOr("?")} g1=${regex::group(m, 1).unwrapOr("?")} g2=${regex::group(m, 2).unwrapOr("?")} count=${regex::groupCount(m)}";
+  match regex.find(g, "a=1 b=2") {
+    Option.Some(m) => {
+      let out = "g0=${regex.group(m, 0).unwrapOr("?")} g1=${regex.group(m, 1).unwrapOr("?")} g2=${regex.group(m, 2).unwrapOr("?")} count=${regex.groupCount(m)}";
       println(out);
     },
-    Option::None => {
+    Option.None => {
       println("g none");
     },
   }
-  match regex::find(g, "x") {
-    Option::Some(_) => {
+  match regex.find(g, "x") {
+    Option.Some(_) => {
       println("g2 matched?!");
     },
-    Option::None => {
+    Option.None => {
       println("g2 none");
     },
   }
-  match regex::find(g, "a=1") {
-    Option::Some(m) => {
-      println("grange1=${regex::group(m, 3).isNone()} neg=${regex::group(m, -1).isNone()}");
+  match regex.find(g, "a=1") {
+    Option.Some(m) => {
+      println("grange1=${regex.group(m, 3).isNone()} neg=${regex.group(m, -1).isNone()}");
     },
-    Option::None => {
+    Option.None => {
       println("grange none");
     },
   }
-  match regex::find(rx("((a)b)"), "ab") {
-    Option::Some(m) => {
-      let out = "nested1=${regex::group(m, 1).unwrapOr("?")} nested2=${regex::group(m, 2).unwrapOr("?")} count=${regex::groupCount(m)}";
+  match regex.find(rx("((a)b)"), "ab") {
+    Option.Some(m) => {
+      let out = "nested1=${regex.group(m, 1).unwrapOr("?")} nested2=${regex.group(m, 2).unwrapOr("?")} count=${regex.groupCount(m)}";
       println(out);
     },
-    Option::None => {
+    Option.None => {
       println("nested none");
     },
   }
-  match regex::find(rx("(a)(b)?"), "a") {
-    Option::Some(m) => {
-      let out = "unset=${regex::group(m, 2).isNone()} set=${regex::group(m, 1).unwrapOr("?")}";
+  match regex.find(rx("(a)(b)?"), "a") {
+    Option.Some(m) => {
+      let out = "unset=${regex.group(m, 2).isNone()} set=${regex.group(m, 1).unwrapOr("?")}";
       println(out);
     },
-    Option::None => {
+    Option.None => {
       println("unset none");
     },
   }
   // repeat captures: the last iteration's text wins
-  match regex::find(rx("(a|b)+"), "abab") {
-    Option::Some(m) => {
-      let out = "repcap=${regex::group(m, 1).unwrapOr("?")}";
+  match regex.find(rx("(a|b)+"), "abab") {
+    Option.Some(m) => {
+      let out = "repcap=${regex.group(m, 1).unwrapOr("?")}";
       println(out);
     },
-    Option::None => {
+    Option.None => {
       println("repcap none");
     },
   }
   // ------------------------------------------------------ split laws --
   let comma = rx(",");
-  println("split1=${joinParts(regex::split(comma, "a,b"))}");
-  println("split2=${joinParts(regex::split(comma, ",a,"))}");
-  println("split3=${joinParts(regex::split(comma, "abc"))}");
-  println("split4=${joinParts(regex::split(comma, ""))}");
-  println("split5=${joinParts(regex::split(rx("x*"), "ab"))}");
-  println("split6=${joinParts(regex::split(rx("\\d"), "a1b22c"))}");
-  println("split7=${joinParts(regex::split(rx("b"), "abcba"))}");
+  println("split1=${joinParts(regex.split(comma, "a,b"))}");
+  println("split2=${joinParts(regex.split(comma, ",a,"))}");
+  println("split3=${joinParts(regex.split(comma, "abc"))}");
+  println("split4=${joinParts(regex.split(comma, ""))}");
+  println("split5=${joinParts(regex.split(rx("x*"), "ab"))}");
+  println("split6=${joinParts(regex.split(rx("\\d"), "a1b22c"))}");
+  println("split7=${joinParts(regex.split(rx("b"), "abcba"))}");
   // --------------------------------------------------- replace laws --
   let kv = rx("(\\w+)=(\\w+)");
-  println("repAll=${regex::replaceAll(kv, "a=1 b=2", "$2=$1").unwrapOr("?")}");
-  println("repFirst=${regex::replaceFirst(kv, "a=1 b=2", "<$0>").unwrapOr("?")}");
-  println("repNone=${regex::replaceAll(kv, "no pairs", "x").unwrapOr("?")}");
-  println("repDollar=${regex::replaceAll(kv, "a=1", "$$0").unwrapOr("?")}");
-  println("repUnset=${regex::replaceAll(rx("(a)|(b)"), "b", "<$1>").unwrapOr("?")}");
-  println("repRef=${regex::replaceAll(kv, "a=1", "$5").isErr()}");
-  println("repDangling=${regex::replaceAll(kv, "a=1", "x$").isErr()}");
-  println("repNonDigit=${regex::replaceAll(kv, "a=1", "$x").isErr()}");
+  println("repAll=${regex.replaceAll(kv, "a=1 b=2", "$2=$1").unwrapOr("?")}");
+  println("repFirst=${regex.replaceFirst(kv, "a=1 b=2", "<$0>").unwrapOr("?")}");
+  println("repNone=${regex.replaceAll(kv, "no pairs", "x").unwrapOr("?")}");
+  println("repDollar=${regex.replaceAll(kv, "a=1", "$$0").unwrapOr("?")}");
+  println("repUnset=${regex.replaceAll(rx("(a)|(b)"), "b", "<$1>").unwrapOr("?")}");
+  println("repRef=${regex.replaceAll(kv, "a=1", "$5").isErr()}");
+  println("repDangling=${regex.replaceAll(kv, "a=1", "x$").isErr()}");
+  println("repNonDigit=${regex.replaceAll(kv, "a=1", "$x").isErr()}");
   // ------------------------------------------------- isMatch + empty --
   println(
-    "is1=${regex::isMatch(rx("b"), "abc")} is2=${regex::isMatch(rx("z"), "abc")} is3=${regex::isMatch(rx(""), "abc")}",
+    "is1=${regex.isMatch(rx("b"), "abc")} is2=${regex.isMatch(rx("z"), "abc")} is3=${regex.isMatch(rx(""), "abc")}",
   );
   println(
-    "anch1=${regex::isMatch(rx("^abc"), "abc")} anch2=${regex::isMatch(rx("^bc"), "abc")} anch3=${regex::isMatch(rx("abc$"), "abc")}",
+    "anch1=${regex.isMatch(rx("^abc"), "abc")} anch2=${regex.isMatch(rx("^bc"), "abc")} anch3=${regex.isMatch(rx("abc$"), "abc")}",
   );
   // the control escapes, order-sensitive: \f \v \a in the pattern must
   // meet form feed, vertical tab, bell in that order; \0 is the NUL.
   let ctl = rx("\\f\\v\\a");
   println(
-    "ctl=${regex::isMatch(ctl, "x\u{c}\u{b}\u{7}y")} ctlswap=${regex::isMatch(ctl, "x\u{b}\u{c}\u{7}y")} nul=${regex::isMatch(rx("a\\0b"), "a\u{0}b")} nulmiss=${regex::isMatch(rx("a\\0b"), "a1b")}",
+    "ctl=${regex.isMatch(ctl, "x\u{c}\u{b}\u{7}y")} ctlswap=${regex.isMatch(ctl, "x\u{b}\u{c}\u{7}y")} nul=${regex.isMatch(rx("a\\0b"), "a\u{0}b")} nulmiss=${regex.isMatch(rx("a\\0b"), "a1b")}",
   );
   println("emptyfind=${showMatches(rx(""), "")}");
   println("nomatch=${showMatches(rx("q"), "abc")}");
@@ -345,9 +345,7 @@ fn main() -> i32 {
     ok100 += ")";
     e2 += 1;
   }
-  println(
-    "ok100=${regex::isMatch(rx(ok100), "a")} ok100five=${regex::isMatch(rx(ok100), "aaaaa")}",
-  );
+  println("ok100=${regex.isMatch(rx(ok100), "a")} ok100five=${regex.isMatch(rx(ok100), "aaaaa")}");
   // a wide literal pattern over the cap
   let mut wide = "";
   let mut w = 0;
@@ -379,28 +377,28 @@ fn main() -> i32 {
   println(
     "uni class=${showMatches(rx("[^a-z]+"), "abcπdef")} lit=${showMatches(rx("日本"), "x日本語y")}",
   );
-  match regex::find(rx("(é+)x"), "aéééxb") {
-    Option::Some(m) => {
+  match regex.find(rx("(é+)x"), "aéééxb") {
+    Option.Some(m) => {
       println(
-        "uni grp=${regex::group(m, 1).unwrapOr("?")} whole=${regex::group(m, 0).unwrapOr("?")}",
+        "uni grp=${regex.group(m, 1).unwrapOr("?")} whole=${regex.group(m, 0).unwrapOr("?")}",
       );
     },
-    Option::None => {
+    Option.None => {
       println("uni grp none");
     },
   }
-  println("uni split=${joinParts(regex::split(rx("、"), "朝、昼、夜"))}");
+  println("uni split=${joinParts(regex.split(rx("、"), "朝、昼、夜"))}");
   // --------------------------------------- split and expand edge laws --
   // An empty-matching pattern on the empty haystack: the one empty
   // match splits the empty text into its two empty pieces.
-  println("splitEE=${joinParts(regex::split(rx("x*"), ""))}");
+  println("splitEE=${joinParts(regex.split(rx("x*"), ""))}");
   // replaceFirst with no match returns the text unchanged (the twin of
   // repNone's replaceAll law).
-  println("repFirstNone=${regex::replaceFirst(rx("q"), "abc", "z").unwrapOr("?")}");
+  println("repFirstNone=${regex.replaceFirst(rx("q"), "abc", "z").unwrapOr("?")}");
   // The $ reference reads a MAXIMAL digit run: $12 against two groups
   // is the unknown group 12 (refused), not group 1 and a literal 2.
   println(
-    "repRun=${regex::replaceAll(rx("(a)(b)"), "ab", "$12").isErr()} repLit=${regex::replaceAll(rx("(a)(b)"), "ab", "$1x$2y").unwrapOr("?")}",
+    "repRun=${regex.replaceAll(rx("(a)(b)"), "ab", "$12").isErr()} repLit=${regex.replaceAll(rx("(a)(b)"), "ab", "$1x$2y").unwrapOr("?")}",
   );
   0
 }

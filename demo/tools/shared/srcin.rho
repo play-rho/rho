@@ -3,16 +3,16 @@
 //
 // The tools all read the same way: readLine to end of input with blank
 // lines preserved, then one byte image built from those lines (LF after
-// every line) that the std parsers (csv::parse, ini::parse) scan, plus
+// every line) that the std parsers (csv.parse, ini.parse) scan, plus
 // the per-line strings and character snapshots the printers slice
 // lexemes and ranges out of. Nothing here owns an escaping rule or a
 // document writer — output goes through the std units' own serializers
-// (json::serialize, csv::writeJson, ini::writeJson, ini::writeIni),
+// (json.serialize, csv.writeJson, ini.writeJson, ini.writeIni),
 // whose bytes are what the tools' fixtures pin. The byte image itself is
 // each line's UTF-8 bytes (string's intoBytes), one line at a time.
 //
 // Printing is the callers' business; when a tool needs a document as a
-// string it converts the serializer's Bytes with string::from_bytes.
+// string it converts the serializer's Bytes with string.from_bytes.
 
 // How many consecutive empty readLine() results the reader tolerates
 // while deciding whether the empties were blank lines or end of input.
@@ -78,7 +78,7 @@ pub fn buildSrc(lines: Array[string]) -> SrcText {
     lss.push(src.len());
     lcs.push(line.chars());
     // The line's UTF-8 bytes in one call (intoBytes is the same encoding
-    // text::utf8Push spelled per character); its length is the line's
+    // text.utf8Push spelled per character); its length is the line's
     // byte count for the offset table.
     let bytes = line.intoBytes();
     lbs.push(bytes.len());

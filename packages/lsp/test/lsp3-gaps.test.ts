@@ -264,7 +264,7 @@ describe("signature help", () => {
         'import "vec.rho";',
         "",
         "fn main() -> i32 {",
-        "  vec::make(1, 2)",
+        "  vec.make(1, 2)",
         "}",
         "",
       ].join("\n");
@@ -272,7 +272,7 @@ describe("signature help", () => {
       const uri = pathToFileURL(mainPath).href;
       const h = createHarness();
       h.open(uri, main);
-      const caret = offsetPosition(main, main.indexOf("vec::make(1, 2") + "vec::make(1, 2".length);
+      const caret = offsetPosition(main, main.indexOf("vec.make(1, 2") + "vec.make(1, 2".length);
       const help = h.request("textDocument/signatureHelp", {
         textDocument: { uri },
         position: caret,
@@ -358,7 +358,7 @@ describe("document links", () => {
         'import "ghost.rho";',
         "",
         "fn main() -> i32 {",
-        "  vec::make(1)",
+        "  vec.make(1)",
         "}",
         "",
       ].join("\n");
@@ -543,7 +543,7 @@ describe("auto-import completions", () => {
 
       const auto = items.find((item) => item.label === "make");
       assert.ok(auto !== undefined, JSON.stringify(items.map((i) => i.label)));
-      assert.equal(auto.insertText, "vec::make", "the qualified spelling is the insert");
+      assert.equal(auto.insertText, "vec.make", "the qualified spelling is the insert");
       assert.match(auto.detail ?? "", /vec\.rho/, "the detail names the module");
       assert.match(auto.detail ?? "", /fn make\(x: i32, y: i32\) -> i32/, "and the signature");
       assert.equal(auto.filterText, "make");
@@ -621,7 +621,11 @@ describe("auto-import completions", () => {
         textDocument: { uri },
         position: caret,
       }) as CompletionItem[];
-      assert.ok(items.every((item) => item.insertText === undefined || !item.insertText.includes("::")),
+      // An auto-import is the one item carrying the import line as an
+      // additional edit — the builtin sugar's `Array.new()` insert text has
+      // always ridden the same dot, so the shape, not a character class,
+      // is what this pins.
+      assert.ok(items.every((item) => item.additionalTextEdits === undefined),
         "no auto-imports without a typed prefix");
 
       // A document that is not a file has no directory to search.
@@ -631,7 +635,7 @@ describe("auto-import completions", () => {
         textDocument: { uri: ghost },
         position: caret,
       }) as CompletionItem[];
-      assert.ok(ghostItems.every((item) => item.insertText === undefined || !item.insertText.includes("::")));
+      assert.ok(ghostItems.every((item) => item.additionalTextEdits === undefined));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -659,7 +663,7 @@ describe("rename and references across reverse imports", () => {
       'import "lib.rho";',
       "",
       "fn main() -> i32 {",
-      "  lib::helper(1) + lib::helper(2)",
+      "  lib.helper(1) + lib.helper(2)",
       "}",
       "",
     ].join("\n");
@@ -704,7 +708,7 @@ describe("rename and references across reverse imports", () => {
       assert.match(renamedLib, /pub fn transform/, "the declaration renames");
       assert.match(renamedLib, /transform\(1\)/, "the in-file use renames");
       const renamedMain = applyEdits(main, mainEdits);
-      assert.match(renamedMain, /lib::transform\(1\) \+ lib::transform\(2\)/, "the qualified uses rename");
+      assert.match(renamedMain, /lib.transform\(1\) \+ lib.transform\(2\)/, "the qualified uses rename");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -766,7 +770,7 @@ describe("workspace symbols over the disk index", () => {
         'import "vec.rho";',
         "",
         "fn main() -> i32 {",
-        "  vec::make(1)",
+        "  vec.make(1)",
         "}",
         "",
       ].join("\n");

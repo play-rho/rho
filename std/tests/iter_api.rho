@@ -120,38 +120,38 @@ fn main() -> i32 {
   let nums: Array[i32] = [3, 1, 2];
 
   // map/filter/take/drop: order preserved, exact element answers.
-  line("map", show(iter::map(xs, double)));
-  line("map-empty", "${iter::map(Array.new(), double).len()}");
-  line("filter", show(iter::filter(xs, isEven)));
-  line("filter-count", "${iter::filter(xs, isEven).len()}");
-  line("take", show(iter::take(xs, 3)));
-  line("take-zero", "${iter::take(xs, 0).len()}");
-  line("take-neg", "${iter::take(xs, -2).len()}");
-  line("take-past", "${iter::take(xs, 99).len()}");
-  line("drop", show(iter::drop(xs, 2)));
-  line("drop-zero", show(iter::drop(xs, 0)));
-  line("drop-neg", show(iter::drop(xs, -1)));
-  line("drop-past", "${iter::drop(xs, 99).len()}");
+  line("map", show(iter.map(xs, double)));
+  line("map-empty", "${iter.map(Array.new(), double).len()}");
+  line("filter", show(iter.filter(xs, isEven)));
+  line("filter-count", "${iter.filter(xs, isEven).len()}");
+  line("take", show(iter.take(xs, 3)));
+  line("take-zero", "${iter.take(xs, 0).len()}");
+  line("take-neg", "${iter.take(xs, -2).len()}");
+  line("take-past", "${iter.take(xs, 99).len()}");
+  line("drop", show(iter.drop(xs, 2)));
+  line("drop-zero", show(iter.drop(xs, 0)));
+  line("drop-neg", show(iter.drop(xs, -1)));
+  line("drop-past", "${iter.drop(xs, 99).len()}");
   // The input untouched by all four (the unit's never-mutate law).
   // reverse lives in std/sort; its pins run in the sort_api driver.
   line("input", show(xs));
 
   // fold: left-to-right shape — ((0+3)+1)+4... = 14; on empty it is init
   // and combine is never called.
-  line("fold", "${iter::fold(xs, 0, add)}");
+  line("fold", "${iter.fold(xs, 0, add)}");
   let empties: Array[i32] = Array.new();
-  line("fold-empty", "${iter::fold(empties, 7, add)}");
-  line("sum", "${iter::sum(xs)}");
-  line("sum-empty", "${iter::sum(empties)}");
+  line("fold-empty", "${iter.fold(empties, 7, add)}");
+  line("sum", "${iter.sum(xs)}");
+  line("sum-empty", "${iter.sum(empties)}");
   let wide: Array[i64] = [1i64, 2i64, 3000000000i64];
-  line("sum64", "${iter::sumI64(wide)}");
+  line("sum64", "${iter.sumI64(wide)}");
   let fs: Array[f64] = [0.5, 0.25, 2.0];
-  line("sumf", "${iter::sumF64(fs)}");
+  line("sumf", "${iter.sumF64(fs)}");
 
   // min/max under a caller ordering; ties keep the first element, and the
   // answer is None on empty.
-  let big = iter::maxBy(xs, lessAsc);
-  let small = iter::minBy(xs, lessAsc);
+  let big = iter.maxBy(xs, lessAsc);
+  let small = iter.minBy(xs, lessAsc);
   match big {
     Some(v) => line("max", "${v}"),
     None => line("max", "none"),
@@ -162,12 +162,12 @@ fn main() -> i32 {
   }
   let ties: Array[i32] = [5, 5, 1];
   let tags: Array[Rec] = [Rec { key: 2, tag: 0 }, Rec { key: 2, tag: 1 }, Rec { key: 1, tag: 2 }];
-  let top = iter::maxBy(tags, lessKey);
+  let top = iter.maxBy(tags, lessKey);
   match top {
     Some(r) => line("max-tie", "k${r.key}t${r.tag}"),
     None => line("max-tie", "none"),
   }
-  match iter::minBy(empties, lessAsc) {
+  match iter.minBy(empties, lessAsc) {
     Some(_) => line("min-empty", "some"),
     None => line("min-empty", "none"),
   }
@@ -178,35 +178,35 @@ fn main() -> i32 {
   // NaN at index 0 poisons the answer — both builtin-comparison answers
   // maxBy(xs, fn(a, b) => a < b) gives, pinned so the spellings cannot
   // drift apart.
-  line("maxc", optI32(iter::max(xs)));
-  line("minc", optI32(iter::min(xs)));
-  line("maxc-empty", optI32(iter::max(empties)));
-  line("minc-empty", optI32(iter::min(empties)));
-  line("maxc64", optI64(iter::maxI64(wide)));
-  line("minc64", optI64(iter::minI64(wide)));
-  line("maxc64-empty", optI64(iter::maxI64(Array.new())));
+  line("maxc", optI32(iter.max(xs)));
+  line("minc", optI32(iter.min(xs)));
+  line("maxc-empty", optI32(iter.max(empties)));
+  line("minc-empty", optI32(iter.min(empties)));
+  line("maxc64", optI64(iter.maxI64(wide)));
+  line("minc64", optI64(iter.minI64(wide)));
+  line("maxc64-empty", optI64(iter.maxI64(Array.new())));
   let fs2: Array[f64] = [0.5, 2.25, -1.0];
-  line("maxf", optF64(iter::maxF64(fs2)));
-  line("minf", optF64(iter::minF64(fs2)));
+  line("maxf", optF64(iter.maxF64(fs2)));
+  line("minf", optF64(iter.minF64(fs2)));
   let nans: Array[f64] = [3.5, 0.0 / 0.0, 1.5];
-  line("maxf-nan-late", optF64(iter::maxF64(nans)));
-  line("minf-nan-late", optF64(iter::minF64(nans)));
+  line("maxf-nan-late", optF64(iter.maxF64(nans)));
+  line("minf-nan-late", optF64(iter.minF64(nans)));
   let nanFirst: Array[f64] = [0.0 / 0.0, 7.5];
-  line("maxf-nan-first", optF64(iter::maxF64(nanFirst)));
+  line("maxf-nan-first", optF64(iter.maxF64(nanFirst)));
 
   // count/any/all/position: predicate walks with the documented short
   // circuits and the vacuous all.
-  line("count", "${iter::count(xs, isEven)}");
-  line("count-empty", "${iter::count(empties, isEven)}");
-  line("any", "${iter::any(xs, isEven)}");
-  line("any-none", "${iter::any(empties, isEven)}");
-  line("all", "${iter::all(xs, fn(x: i32) -> bool { x > 0 })}");
-  line("all-vacuous", "${iter::all(empties, isEven)}");
-  match iter::position(xs, isEven) {
+  line("count", "${iter.count(xs, isEven)}");
+  line("count-empty", "${iter.count(empties, isEven)}");
+  line("any", "${iter.any(xs, isEven)}");
+  line("any-none", "${iter.any(empties, isEven)}");
+  line("all", "${iter.all(xs, fn(x: i32) -> bool { x > 0 })}");
+  line("all-vacuous", "${iter.all(empties, isEven)}");
+  match iter.position(xs, isEven) {
     Some(i) => line("pos", "${i}"),
     None => line("pos", "none"),
   }
-  match iter::position(empties, isEven) {
+  match iter.position(empties, isEven) {
     Some(_) => line("pos-empty", "some"),
     None => line("pos-empty", "none"),
   }
@@ -216,22 +216,22 @@ fn main() -> i32 {
   // None on no-match and on the empty array. The strings spell the
   // answer directly; the i32 array rides the Option shower beside a
   // position cross-check (the same walk, the index instead).
-  match iter::find(words, fn(w: string) -> bool {
+  match iter.find(words, fn(w: string) -> bool {
     w.charsCount() == 2
   }) {
     Some(w) => line("find", w),
     None => line("find", "none"),
   }
-  match iter::find(words, fn(w: string) -> bool {
+  match iter.find(words, fn(w: string) -> bool {
     w.charsCount() == 9
   }) {
     Some(_) => line("find-miss", "some"),
     None => line("find-miss", "none"),
   }
-  line("find-empty", optI32(iter::find(empties, isEven)));
-  line("find-num", optI32(iter::find(xs, isEven)));
-  match iter::find(xs, isEven) {
-    Some(v) => line("find-pos-agree", "${iter::position(xs, isEven).unwrapOr(0 - 1) == xs.indexOf(v)}"),
+  line("find-empty", optI32(iter.find(empties, isEven)));
+  line("find-num", optI32(iter.find(xs, isEven)));
+  match iter.find(xs, isEven) {
+    Some(v) => line("find-pos-agree", "${iter.position(xs, isEven).unwrapOr(0 - 1) == xs.indexOf(v)}"),
     None => line("find-pos-agree", "?"),
   }
 
@@ -239,17 +239,17 @@ fn main() -> i32 {
   // each n expanding to its own run, the empty run contributing
   // nothing, the answer's length the runs' total (no array-of-arrays
   // survives, the leak check rides every run).
-  let runs = iter::flatMap(nums, fn(n: i32) -> Array[i32] {
-    arrays::range(1, n + 1, 1)
+  let runs = iter.flatMap(nums, fn(n: i32) -> Array[i32] {
+    arrays.range(1, n + 1, 1)
   });
   line("flatmap", show(runs));
   line(
     "flatmap-empty-run",
-    "${iter::flatMap([3, 0, 2], fn(n: i32) -> Array[i32] { arrays::repeat(7, n) }).len()}",
+    "${iter.flatMap([3, 0, 2], fn(n: i32) -> Array[i32] { arrays.repeat(7, n) }).len()}",
   );
   line(
     "flatmap-empty-in",
-    "${iter::flatMap(empties, fn(n: i32) -> Array[i32] { arrays::repeat(7, 2) }).len()}",
+    "${iter.flatMap(empties, fn(n: i32) -> Array[i32] { arrays.repeat(7, 2) }).len()}",
   );
   line("flatmap-input", "${nums.len()} ${xs.len()}");
 
@@ -271,18 +271,18 @@ fn main() -> i32 {
 
   // forEach: the side effect ran once per element, in order.
   let mut seen: Array[i32] = Array.new();
-  iter::forEach(xs, fn(x: i32) -> unit {
+  iter.forEach(xs, fn(x: i32) -> unit {
     seen.push(x);
   });
   line("fe", show(seen));
 
   // A chained pipeline stays leak-free through the real pipeline: filter to
   // evens, double them, keep the first two.
-  let pipe = iter::take(iter::map(iter::filter(xs, isEven), double), 2);
+  let pipe = iter.take(iter.map(iter.filter(xs, isEven), double), 2);
   line("pipe", show(pipe));
 
   // ------------------------------------------------------------------
-  // THE LAZY VIEW (iter::lazy, 1.4): the same laws the eager half pins,
+  // THE LAZY VIEW (iter.lazy, 1.4): the same laws the eager half pins,
   // consumed by one fused loop per terminal — no intermediate array.
   // Every answer below has an eager twin beside it so the two spellings
   // cannot drift.
@@ -290,14 +290,14 @@ fn main() -> i32 {
 
   // The depth-1 pipeline (filter, map, sum): lazy answers what the eager
   // chain answers — 28 — with nothing materialized between the stages.
-  let lsum = iter::lazy(lxs).filter(isEven).map(double).sum();
+  let lsum = iter.lazy(lxs).filter(isEven).map(double).sum();
   line("lazysum", "${lsum}");
-  line("lazysum-eager", "${iter::sum(iter::map(iter::filter(lxs, isEven), double))}");
+  line("lazysum-eager", "${iter.sum(iter.map(iter.filter(lxs, isEven), double))}");
 
   // filter∘filter and map∘map compose: written order = application order
   // (odds > 1: 3 5; then +1 then *10: 40 60). The answer pins the order —
   // the other composition would answer 31 51's doubled twins instead.
-  let lcomp = iter::lazy(lxs).filter(fn(x: i32) -> bool {
+  let lcomp = iter.lazy(lxs).filter(fn(x: i32) -> bool {
     x % 2 == 1
   }).filter(fn(x: i32) -> bool {
     x > 1
@@ -313,21 +313,21 @@ fn main() -> i32 {
   // (8 4 16). The eager twin beside it spells the OTHER reading — filter
   // the mapped answers — and every doubled value is even, so it answers
   // all seven; the contrast is the law made visible.
-  let lawl = iter::lazy(lxs).map(double).filter(isEven).collect();
+  let lawl = iter.lazy(lxs).map(double).filter(isEven).collect();
   line("lazyfilter-raw", show(lawl));
-  let lawe = iter::map(lxs, double);
-  line("lazyfilter-raw-eager", show(iter::filter(lawe, isEven)));
+  let lawe = iter.map(lxs, double);
+  line("lazyfilter-raw-eager", show(iter.filter(lawe, isEven)));
 
   // take bounds the SURVIVORS: the first two evens (4, 2), not the first
   // two raw slots; take(0)/negative answer nothing; take past the end
   // answers everything that passes; two takes clamp to the smaller bound.
-  line("lazytake", show(iter::lazy(lxs).filter(isEven).take(2).collect()));
-  line("lazytake-zero", "${iter::lazy(lxs).take(0).count()}");
-  line("lazytake-neg", "${iter::lazy(lxs).take(-3).count()}");
-  line("lazytake-past", "${iter::lazy(lxs).filter(isEven).take(99).count()}");
+  line("lazytake", show(iter.lazy(lxs).filter(isEven).take(2).collect()));
+  line("lazytake-zero", "${iter.lazy(lxs).take(0).count()}");
+  line("lazytake-neg", "${iter.lazy(lxs).take(-3).count()}");
+  line("lazytake-past", "${iter.lazy(lxs).filter(isEven).take(99).count()}");
   line(
     "lazytake-clamp",
-    "${iter::lazy(lxs).take(5).take(2).count()} ${iter::lazy(lxs).take(2).take(5).count()}",
+    "${iter.lazy(lxs).take(5).take(2).count()} ${iter.lazy(lxs).take(2).take(5).count()}",
   );
 
   // The short circuit: first() stops at the first survivor — the mutable
@@ -335,7 +335,7 @@ fn main() -> i32 {
   // (3 visits: 3, 1, 4 — the hit, not all 7), and the map stage runs once
   // per survivor, exactly as collect's would.
   let mut visits = 0;
-  let hit = iter::lazy(lxs).filter(fn(x: i32) -> bool {
+  let hit = iter.lazy(lxs).filter(fn(x: i32) -> bool {
     visits += 1;
     x % 2 == 0
   }).first();
@@ -343,15 +343,15 @@ fn main() -> i32 {
     Some(v) => line("lazyfirst", "${v} after ${visits} visits"),
     None => line("lazyfirst", "none after ${visits} visits"),
   }
-  match iter::lazy(lxs).filter(isEven).first() {
+  match iter.lazy(lxs).filter(isEven).first() {
     Some(v) => line("lazyfirst-hit", "${v}"),
     None => line("lazyfirst-hit", "none"),
   }
-  match iter::lazy([1, 3, 5]).filter(isEven).first() {
+  match iter.lazy([1, 3, 5]).filter(isEven).first() {
     Some(_) => line("lazyfirst-miss", "some"),
     None => line("lazyfirst-miss", "none"),
   }
-  match iter::lazy(Array.new()).first() {
+  match iter.lazy(Array.new()).first() {
     Some(_) => line("lazyfirst-empty", "some"),
     None => line("lazyfirst-empty", "none"),
   }
@@ -359,20 +359,20 @@ fn main() -> i32 {
   // The vacuous cases, per terminal: empty root, filter-all — 0, "", empty
   // array, None, forEach never called.
   let lempty: Array[i32] = Array.new();
-  let lall = iter::lazy([1, 3, 5]).filter(isEven);
-  line("lazyempty-sum", "${iter::lazy(lempty).filter(isEven).map(double).sum()}");
-  line("lazyempty-count", "${iter::lazy(lempty).filter(isEven).count()}");
-  line("lazyempty-join", "${iter::lazy(lempty).filter(isEven).map(double).join("-")}");
-  line("lazyempty-collect", "${iter::lazy(lempty).filter(isEven).map(double).collect().len()}");
+  let lall = iter.lazy([1, 3, 5]).filter(isEven);
+  line("lazyempty-sum", "${iter.lazy(lempty).filter(isEven).map(double).sum()}");
+  line("lazyempty-count", "${iter.lazy(lempty).filter(isEven).count()}");
+  line("lazyempty-join", "${iter.lazy(lempty).filter(isEven).map(double).join("-")}");
+  line("lazyempty-collect", "${iter.lazy(lempty).filter(isEven).map(double).collect().len()}");
   let lmissSum = lall.sum();
   line("lazyall-sum", "${lmissSum}");
   line("lazyall-count", "${lall.count()}");
   line("lazyall-join", "${lall.join(",")}");
   let mut lfeSeen: Array[i32] = Array.new();
-  iter::lazy(lempty).filter(isEven).forEach(fn(v: i32) -> unit {
+  iter.lazy(lempty).filter(isEven).forEach(fn(v: i32) -> unit {
     lfeSeen.push(v);
   });
-  iter::lazy([2, 4]).forEach(fn(v: i32) -> unit {
+  iter.lazy([2, 4]).forEach(fn(v: i32) -> unit {
     lfeSeen.push(v);
   });
   line("lazyforeach", show(lfeSeen));
@@ -380,22 +380,22 @@ fn main() -> i32 {
   // join: the separator rides between answers (std/text's law), the
   // answers print through the interpolation law — strings and numbers.
   let lwords: Array[string] = ["rho", "to", "wasm"];
-  line("lazyjoin", iter::lazy(lwords).map(fn(w: string) -> string {
+  line("lazyjoin", iter.lazy(lwords).map(fn(w: string) -> string {
     w + "!"
   }).join("|"));
-  line("lazyjoin-nums", iter::lazy([1, 2, 3]).map(double).join(", "));
+  line("lazyjoin-nums", iter.lazy([1, 2, 3]).map(double).join(", "));
 
   // The wide and float sums, same-shaped as the eager spellings.
   let lwide: Array[i64] = [1i64, 2i64, 3000000000i64];
-  line("lazysum64", "${iter::lazy(lwide).map(fn(v: i64) -> i64 { v }).sumI64()}");
+  line("lazysum64", "${iter.lazy(lwide).map(fn(v: i64) -> i64 { v }).sumI64()}");
   let lfs: Array[f64] = [0.5, 0.25, 2.0];
-  line("lazysumf", "${iter::lazy(lfs).map(fn(v: f64) -> f64 { v }).sumF64()}");
+  line("lazysumf", "${iter.lazy(lfs).map(fn(v: f64) -> f64 { v }).sumF64()}");
 
   // The cross-type projection (lazyMap, the free function): rows to
   // scores, the filter still testing the raw row — the shape the fluent
   // chain cannot spell (the unit's lazy-view block comment has the law).
   let rows: Array[Rec] = [Rec { key: 7, tag: 0 }, Rec { key: 2, tag: 1 }, Rec { key: 5, tag: 2 }];
-  let lmap = iter::lazyMap(iter::lazy(rows).filter(fn(r: Rec) -> bool {
+  let lmap = iter.lazyMap(iter.lazy(rows).filter(fn(r: Rec) -> bool {
     r.key > 2
   }), fn(r: Rec) -> i32 {
     r.key
@@ -414,8 +414,8 @@ fn main() -> i32 {
     agree.push(seed);
     k += 1;
   }
-  let eagerAgree = iter::sum(iter::map(iter::filter(agree, isEven), double));
-  let lazyAgree = iter::lazy(agree).filter(isEven).map(double).sum();
+  let eagerAgree = iter.sum(iter.map(iter.filter(agree, isEven), double));
+  let lazyAgree = iter.lazy(agree).filter(isEven).map(double).sum();
   line("lazyagree", "${eagerAgree == lazyAgree} ${eagerAgree}");
 
   // THE EXPRESSIBILITY LAW the raw filter implies: "keep the mapped values
@@ -426,9 +426,9 @@ fn main() -> i32 {
   // fused loop runs once per element.
   line(
     "lazyfilter-naive",
-    "${iter::lazy(lxs).map(double).filter(fn(v: i32) -> bool { v > 4 }).count()}",
+    "${iter.lazy(lxs).map(double).filter(fn(v: i32) -> bool { v > 4 }).count()}",
   );
-  let expressed = iter::lazy(lxs).filter(fn(x: i32) -> bool {
+  let expressed = iter.lazy(lxs).filter(fn(x: i32) -> bool {
     double(x) > 4
   }).map(double).collect();
   line("lazyfilter-expressed", show(expressed));
@@ -440,19 +440,19 @@ fn main() -> i32 {
   let threshold = 2;
   let ceiling = 6;
   let x = 100;
-  let captured = iter::lazy(lxs).filter(fn(x: i32) -> bool {
+  let captured = iter.lazy(lxs).filter(fn(x: i32) -> bool {
     x > threshold
   }).filter(fn(x: i32) -> bool {
     x < ceiling
   }).collect();
   line("lazycapture", "${captured.len()} ${show(captured)} ${x}");
   let mut offset = 10;
-  line("lazycapture-map", "${iter::lazy([1, 2]).map(fn(v: i32) -> i32 { v + offset }).sum()}");
+  line("lazycapture-map", "${iter.lazy([1, 2]).map(fn(v: i32) -> i32 { v + offset }).sum()}");
 
   // The cross-type projection through TWO lazyMap stages: row -> key ->
   // text, the filter still testing the raw row — and a lazyMap composed
   // onto a fluent `.map`'d view (written order = application order).
-  let twoHop = iter::lazyMap(iter::lazyMap(iter::lazy(rows).filter(fn(r: Rec) -> bool {
+  let twoHop = iter.lazyMap(iter.lazyMap(iter.lazy(rows).filter(fn(r: Rec) -> bool {
     r.key > 2
   }), fn(r: Rec) -> i32 {
     r.key
@@ -460,7 +460,7 @@ fn main() -> i32 {
     "${v}"
   }).join("|");
   line("lazymap-two", twoHop);
-  let ontoMapped = iter::lazyMap(iter::lazy([1, 3]).map(double), fn(v: i32) -> string {
+  let ontoMapped = iter.lazyMap(iter.lazy([1, 3]).map(double), fn(v: i32) -> string {
     "${v}"
   }).join(":");
   line("lazymap-onto", ontoMapped);
@@ -483,8 +483,8 @@ fn main() -> i32 {
   // enumerate: the SURVIVOR indices, never the raw slots — 0:4 1:2 2:8
   // where the evens sit at raw slots 2, 5, 6. take bounds the stream the
   // indices ride: take(2).enumerate() answers 0 and 1.
-  line("lazyenum", showPairs(iter::lazy(lxs).filter(isEven).enumerate()));
-  let evens = iter::filter(lxs, isEven);
+  line("lazyenum", showPairs(iter.lazy(lxs).filter(isEven).enumerate()));
+  let evens = iter.filter(lxs, isEven);
   let mut enumEager: Array[(i32, i32)] = Array.new();
   let mut ei = 0;
   while ei < evens.len() {
@@ -492,22 +492,22 @@ fn main() -> i32 {
     ei += 1;
   }
   line("lazyenum-eager", showPairs(enumEager));
-  line("lazyenum-take", showPairs(iter::lazy(lxs).filter(isEven).take(2).enumerate()));
-  line("lazyenum-empty", "${iter::lazy(emptyI).enumerate().len()}");
+  line("lazyenum-take", showPairs(iter.lazy(lxs).filter(isEven).take(2).enumerate()));
+  line("lazyenum-empty", "${iter.lazy(emptyI).enumerate().len()}");
 
   // chunks: runs of the SURVIVORS — a filter that drops elements regroups
   // what passes (the raw slots never group), the tail chunk holds the
   // remainder, n < 1 answers nothing, and take ends the stream mid-chunk.
-  line("chunk2", showRows(iter::lazy(lxs).chunks(2)));
-  line("chunk3", showRows(iter::lazy(lxs).chunks(3)));
-  line("chunk-empty", "${iter::lazy(emptyI).chunks(2).len()}");
-  line("chunk-zero", "${iter::lazy(lxs).chunks(0).len()}");
-  line("chunk-neg", "${iter::lazy(lxs).chunks(0 - 2).len()}");
-  line("chunk-filter", showRows(iter::lazy(lxs).filter(isEven).chunks(2)));
-  line("chunk-take", showRows(iter::lazy(lxs).filter(isEven).take(2).chunks(2)));
+  line("chunk2", showRows(iter.lazy(lxs).chunks(2)));
+  line("chunk3", showRows(iter.lazy(lxs).chunks(3)));
+  line("chunk-empty", "${iter.lazy(emptyI).chunks(2).len()}");
+  line("chunk-zero", "${iter.lazy(lxs).chunks(0).len()}");
+  line("chunk-neg", "${iter.lazy(lxs).chunks(0 - 2).len()}");
+  line("chunk-filter", showRows(iter.lazy(lxs).filter(isEven).chunks(2)));
+  line("chunk-take", showRows(iter.lazy(lxs).filter(isEven).take(2).chunks(2)));
   // The eager twin: collect, then slice runs of two by hand — one
   // intermediate array the lazy walk never builds.
-  let collected = iter::lazy(lxs).collect();
+  let collected = iter.lazy(lxs).collect();
   let mut chunkEager: Array[Array[i32]] = Array.new();
   let mut ci = 0;
   while ci < collected.len() {
@@ -525,12 +525,12 @@ fn main() -> i32 {
   // windows: sliding windows of exactly n survivors — 7 survivors against
   // a window of 2 answer 6 (survivors - n + 1), against 9 answer none,
   // a filter regroups, and n < 1 answers nothing.
-  line("win2", showRows(iter::lazy(lxs).windows(2)));
-  line("win3", showRows(iter::lazy(lxs).windows(3)));
-  line("win-n", "${iter::lazy(lxs).windows(9).len()}");
-  line("win-zero", "${iter::lazy(lxs).windows(0).len()}");
-  line("win-neg", "${iter::lazy(lxs).windows(0 - 1).len()}");
-  line("win-filter", showRows(iter::lazy(lxs).filter(isEven).windows(2)));
+  line("win2", showRows(iter.lazy(lxs).windows(2)));
+  line("win3", showRows(iter.lazy(lxs).windows(3)));
+  line("win-n", "${iter.lazy(lxs).windows(9).len()}");
+  line("win-zero", "${iter.lazy(lxs).windows(0).len()}");
+  line("win-neg", "${iter.lazy(lxs).windows(0 - 1).len()}");
+  line("win-filter", showRows(iter.lazy(lxs).filter(isEven).windows(2)));
   let mut winEager: Array[Array[i32]] = Array.new();
   let mut wi = 0;
   while wi + 2 <= collected.len() {
@@ -547,44 +547,41 @@ fn main() -> i32 {
   // The producers are stateless per run — the same view value consumed
   // twice answers twice identically (the walk's counter starts at zero
   // every run; a closure cell would drift).
-  let reused = iter::lazy(lxs).windows(2);
+  let reused = iter.lazy(lxs).windows(2);
   let r1 = reused.len();
   let r2 = reused.len();
   line("win-reuse", "${r1 == r2} ${r1}");
 
   // chain: the survivors then the appended tail, one new array —
-  // arrays::concat's law at the exit, the take bound bounding the
+  // arrays.concat's law at the exit, the take bound bounding the
   // SURVIVORS only (the tail rides whole).
   let tail: Array[i32] = [9, 7];
-  line("lazychain", show(iter::lazy(lxs).filter(isEven).chain(tail)));
-  line("lazychain-eager", show(arrays::concat(iter::filter(lxs, isEven), tail)));
-  line("lazychain-take", show(iter::lazy(lxs).filter(isEven).take(2).chain(tail)));
-  line("lazychain-empty", show(iter::lazy(emptyI).chain(tail)));
+  line("lazychain", show(iter.lazy(lxs).filter(isEven).chain(tail)));
+  line("lazychain-eager", show(arrays.concat(iter.filter(lxs, isEven), tail)));
+  line("lazychain-take", show(iter.lazy(lxs).filter(isEven).take(2).chain(tail)));
+  line("lazychain-empty", show(iter.lazy(emptyI).chain(tail)));
 
   // lazyZip: the k-th SURVIVOR pairs with ys[k] — the pairing rides the
   // survivor counter, not the raw slot (4 takes "a", not 3) — and the
-  // shorter side ends the walk. arrays::zip is the eager twin over
+  // shorter side ends the walk. arrays.zip is the eager twin over
   // materialized arrays.
-  line("lazyzip", showZip(iter::lazyZip(iter::lazy(lxs).filter(isEven), names)));
-  let zippedEager = arrays::zip(evens, names);
+  line("lazyzip", showZip(iter.lazyZip(iter.lazy(lxs).filter(isEven), names)));
+  let zippedEager = arrays.zip(evens, names);
   line("lazyzip-eager", showZip(zippedEager));
-  line("lazyzip-short", showZip(iter::lazyZip(iter::lazy(lxs).filter(isEven), ["x"])));
-  line("lazyzip-empty", "${iter::lazyZip(iter::lazy(lxs), emptyS).len()}");
-  line("lazyzip-take", showZip(iter::lazyZip(iter::lazy(lxs).filter(isEven).take(2), names)));
+  line("lazyzip-short", showZip(iter.lazyZip(iter.lazy(lxs).filter(isEven), ["x"])));
+  line("lazyzip-empty", "${iter.lazyZip(iter.lazy(lxs), emptyS).len()}");
+  line("lazyzip-take", showZip(iter.lazyZip(iter.lazy(lxs).filter(isEven).take(2), names)));
 
   // lazyFlatten: the pieces' elements in piece order — the empty piece
-  // contributes nothing (arrays::flatten's law), take bounds the PIECES,
+  // contributes nothing (arrays.flatten's law), take bounds the PIECES,
   // and a filter on the pieces selects whole rows.
-  line("lazyflat", show(iter::lazyFlatten(iter::lazy(rows))));
-  line("lazyflat-eager", show(arrays::flatten(rows)));
-  line("lazyflat-take", show(iter::lazyFlatten(iter::lazy(rows).take(2))));
-  line("lazyflat-empty", "${iter::lazyFlatten(iter::lazy(emptyII)).len()}");
-  line(
-    "lazyflat-filter",
-    show(iter::lazyFlatten(iter::lazy(rows).filter(fn(p: Array[i32]) -> bool {
-      p.len() > 1
-    }))),
-  );
+  line("lazyflat", show(iter.lazyFlatten(iter.lazy(rows))));
+  line("lazyflat-eager", show(arrays.flatten(rows)));
+  line("lazyflat-take", show(iter.lazyFlatten(iter.lazy(rows).take(2))));
+  line("lazyflat-empty", "${iter.lazyFlatten(iter.lazy(emptyII)).len()}");
+  line("lazyflat-filter", show(iter.lazyFlatten(iter.lazy(rows).filter(fn(p: Array[i32]) -> bool {
+    p.len() > 1
+  }))));
 
   // The root untouched by every producer (the view holds it alive and
   // never mutates it — the same law every wrap and terminal obeys).

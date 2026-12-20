@@ -25,7 +25,7 @@ export interface LanguageUi {
 /**
  * Hooks the page can pass to lift the rename out of the single editor: a
  * `rename` that computes the whole project's rename (the active tab's edits
- * plus the other tabs' `stem::name` uses), and an `applyFileEdits` that
+ * plus the other tabs' `stem.name` uses), and an `applyFileEdits` that
  * lands those other tabs' edits in the project.
  */
 export interface LanguageUiHooks {

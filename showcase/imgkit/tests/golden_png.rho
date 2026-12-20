@@ -12,15 +12,15 @@ import "std/hash";
 import "std/image";
 
 fn main() -> i32 {
-  let names = scenes::galleryNames();
-  let texts = scenes::galleryTexts();
+  let names = scenes.galleryNames();
+  let texts = scenes.galleryTexts();
   for k, name in names {
     match lineFor(name, texts[k]) {
-      Result::Err(msg) => {
+      Result.Err(msg) => {
         println("${msg}");
         return 1;
       },
-      Result::Ok(line) => {
+      Result.Ok(line) => {
         println("${line}");
       },
     }
@@ -30,13 +30,13 @@ fn main() -> i32 {
 
 // One design's pin line: parse, render, encode, hash, emit.
 fn lineFor(name: string, text: string) -> Result[string, string] {
-  let sc = scene::parseScene(text).mapErr(fn(e: scene::SceneErr) -> string {
-    "${name} REFUSED ${scene::errMsg(e)} @${scene::errPos(e)}"
+  let sc = scene.parseScene(text).mapErr(fn(e: scene.SceneErr) -> string {
+    "${name} REFUSED ${scene.errMsg(e)} @${scene.errPos(e)}"
   })?;
-  let img = paint::render(sc, 0.25).mapErr(fn(e: paint::RenderErr) -> string {
-    "${name} REFUSED ${paint::errMsg(e)}"
+  let img = paint.render(sc, 0.25).mapErr(fn(e: paint.RenderErr) -> string {
+    "${name} REFUSED ${paint.errMsg(e)}"
   })?;
-  let png = image::encodePng(img);
-  let doc = svgout::svgDoc(sc, 0.25);
-  Result::Ok("${name} png=${png.len()} crc=${hash::u32Hex(hash::crc32Bytes(png))} xxh=${hash::u64Hex(hash::xxh64(png))} svg=${doc.chars().len()} scrc=${hash::u32Hex(hash::crc32(doc))}")
+  let png = image.encodePng(img);
+  let doc = svgout.svgDoc(sc, 0.25);
+  Result.Ok("${name} png=${png.len()} crc=${hash.u32Hex(hash.crc32Bytes(png))} xxh=${hash.u64Hex(hash.xxh64(png))} svg=${doc.chars().len()} scrc=${hash.u32Hex(hash.crc32(doc))}")
 }

@@ -453,7 +453,7 @@ export function generateDeclarations(
 
   // The import surface, grouped per module name in section order. Quoted
   // keys throughout: an imported file's externs carry qualified field names
-  // (`math::scale`) that are properties, not identifiers. Every extern name
+  // (`math.scale`) that are properties, not identifiers. Every extern name
   // is a rho identifier, so no string literal needs escaping. The pointer
   // law's spelling: scalars via the table, a rich value always `number`.
   let importCount = 0;

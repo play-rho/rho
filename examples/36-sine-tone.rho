@@ -10,16 +10,16 @@ import "std/wav";
 
 // One little-endian header field, read at `at` (0 when the run is short).
 fn header32(data: Bytes, at: i32) -> i32 {
-  match bytesio::readU32LE(data, at) {
-    Result::Ok((v, _)) => v,
-    Result::Err(_) => 0,
+  match bytesio.readU32LE(data, at) {
+    Result.Ok((v, _)) => v,
+    Result.Err(_) => 0,
   }
 }
 
 fn header16(data: Bytes, at: i32) -> i32 {
-  match bytesio::readU16LE(data, at) {
-    Result::Ok((v, _)) => v,
-    Result::Err(_) => 0,
+  match bytesio.readU16LE(data, at) {
+    Result.Ok((v, _)) => v,
+    Result.Err(_) => 0,
   }
 }
 
@@ -32,24 +32,24 @@ fn main() -> i32 {
   // value's top bits, so one generator feeds any bit width. A 16-bit
   // half scale of 12000 sits at 12000 * 2^16 in the i32 lane.
   let norm = halfScale as f64 * 65536.0;
-  let twoPi = 2.0 * math::pi();
+  let twoPi = 2.0 * math.pi();
 
   let mut samples: Array[i32] = Array.new();
   let mut i = 0;
   while i < frames {
     let t = i as f64 / rate as f64;
-    samples.push((norm * math::sin(twoPi * 440.0 * t)) as i32);
+    samples.push((norm * math.sin(twoPi * 440.0 * t)) as i32);
     i += 1;
   }
 
-  let data = wav::write(rate, 1, 16, samples);
+  let data = wav.write(rate, 1, 16, samples);
   println("wrote ${data.len()} bytes for ${frames} frames");
   println(
     "header : rate=${header32(data, 24)} channels=${header16(data, 22)} bits=${header16(data, 34)}",
   );
 
-  match wav::read(data) {
-    Result::Ok(d) => {
+  match wav.read(data) {
+    Result.Ok(d) => {
       // The samples come back in the same i32 lane: shift the 16-bit
       // lane down before comparing against half scale.
       let mut peak = 0;
@@ -64,11 +64,11 @@ fn main() -> i32 {
         }
         k += 1;
       }
-      println("decoded: ${wav::frameCount(d)} frames, ${d.bits}-bit mono");
+      println("decoded: ${wav.frameCount(d)} frames, ${d.bits}-bit mono");
       println("peak amplitude: ${peak} of 32768");
       peak
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("read failed: ${e.msg} at ${e.pos}");
       -1
     },

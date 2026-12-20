@@ -174,13 +174,13 @@ describe("light closures: the accepted forms", () => {
         match f() {
           Ok(v) => v,
           Err(e) => match e {
-            E::E(x) => x,
+            E.E(x) => x,
           },
         }
       }
 
       fn inner() -> Result[i32, E] {
-        return Result::Err(E::E(9));
+        return Result.Err(E.E(9));
       }
 
       fn main() -> i32 {

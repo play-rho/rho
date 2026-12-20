@@ -24,7 +24,7 @@ stdin ──readin──▶ lines ──▶ jsonl / csvlog ──▶ Event[] ─
 | `csvlog.rho` | the CSV reader: header-driven columns, the same cell laws, row-start lines computed through the plan's byte ranges | ~305 |
 | `analyze.rho` | the aggregation engine: ladder counts, worst-first services, nearest-rank percentiles, the digit-collapse pattern table with xxHash64 fingerprints, the error-code scan, the histogram, the verdict | ~400 |
 | `report.rho` | the human block: straight-column labels, scaled ASCII bars, one-decimal rates | ~200 |
-| `summary.rho` | the machine line: one `json::Json` value the entry serializes | ~180 |
+| `summary.rho` | the machine line: one `json.Json` value the entry serializes | ~180 |
 | `main.rho` | format detection, the exit-code law, one stderr line per refused input | ~100 |
 
 Formatter-clean throughout, every run leak-free
@@ -135,7 +135,7 @@ in a pipeline fails the step exactly when the day's log says it should.
   40-column peak (a bucket with events never renders empty); the peak
   bucket is the earliest of the tied.
 - **The numbers agree.** Rates and means round to one decimal through
-  `fmt::f64`'s toFixed-exact law, and the JSON carries the re-parsed
+  `fmt.f64`'s toFixed-exact law, and the JSON carries the re-parsed
   value — the human block and the machine line cannot disagree.
   Counts and durations print bare (no grouping; a log tool's numbers
   stay greppable). The JSON preserves the member order the summary

@@ -572,7 +572,7 @@ describe("mut methods: the std/random Rng object (the law at a shipped unit)", (
     const errs = stdErrors(`
       import "std/random";
       fn main() -> i32 {
-        let r = random::new(7);
+        let r = random.new(7);
         r.nextInt(0, 9);
         return 0;
       }

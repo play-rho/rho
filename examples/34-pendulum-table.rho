@@ -7,23 +7,23 @@ import "std/fmt";
 import "std/math";
 
 fn period(lenM: f64) -> f64 {
-  let pi = math::pi();
+  let pi = math.pi();
   let g = 9.80665;
-  2.0 * pi * math::sqrt(lenM / g)
+  2.0 * pi * math.sqrt(lenM / g)
 }
 
 fn main() -> i32 {
   // Columns: length left-aligned, the period to three decimals, and a
   // width-only spec for the labels (a positive precision would truncate
   // the header itself). Each column is one immutable binding: the struct
-  // update starts from `fmt::spec()`'s defaults and overrides the knobs
+  // update starts from `fmt.spec()`'s defaults and overrides the knobs
   // it names, so nothing stays mutable after the row is built.
-  let lenCol = fmt::Spec { width: 9, prec: 2, left: true, ..fmt::spec() };
-  let tCol = fmt::Spec { width: 8, prec: 3, ..fmt::spec() };
-  let head = fmt::Spec { width: 9, left: true, ..fmt::spec() };
-  let numCol = fmt::Spec { width: 8, ..fmt::spec() };
+  let lenCol = fmt.Spec { width: 9, prec: 2, left: true, ..fmt.spec() };
+  let tCol = fmt.Spec { width: 8, prec: 3, ..fmt.spec() };
+  let head = fmt.Spec { width: 9, left: true, ..fmt.spec() };
+  let numCol = fmt.Spec { width: 8, ..fmt.spec() };
 
-  println("${fmt::str("L (m)", head)}${fmt::str("T (s)", numCol)} beats/day");
+  println("${fmt.str("L (m)", head)}${fmt.str("T (s)", numCol)} beats/day");
   let lengths: Array[f64] = [0.25, 0.5, 1.0, 2.0, 4.0];
   let mut oneMeter = 0;
   for lenM in lengths {
@@ -32,7 +32,7 @@ fn main() -> i32 {
     if lenM == 1.0 {
       oneMeter = beats;
     }
-    println("${fmt::f64(lenM, lenCol)}${fmt::f64(t, tCol)} ${fmt::i32(beats, numCol)}");
+    println("${fmt.f64(lenM, lenCol)}${fmt.f64(t, tCol)} ${fmt.i32(beats, numCol)}");
   }
   oneMeter
 }
