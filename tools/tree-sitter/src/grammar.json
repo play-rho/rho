@@ -1774,6 +1774,18 @@
           "value": "for"
         },
         {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "mut"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
           "type": "FIELD",
           "name": "binding",
           "content": {
@@ -4771,19 +4783,23 @@
         "members": [
           {
             "type": "PATTERN",
-            "value": ":[<+]{0,2}(0|[0-9]+)(\\.[0-9]+)?[xXobd]?"
+            "value": ":[<>^+]{0,3}(0)?(,)?(#)?([0-9]+|\\$\\{[^{}\\n]*\\})(\\.([0-9]+|\\$\\{[^{}\\n]*\\}))?[eExXobd]?"
           },
           {
             "type": "PATTERN",
-            "value": ":[<+]{0,2}\\.[0-9]+[xXobd]?"
+            "value": ":[<>^+]{0,3}(0)?(,)?(#)?\\.([0-9]+|\\$\\{[^{}\\n]*\\})[eExXobd]?"
           },
           {
             "type": "PATTERN",
-            "value": ":[<+]{0,2}[xXobd]"
+            "value": ":[<>^+]{0,3}[0,#]([0-9]+|\\$\\{[^{}\\n]*\\})?(\\.([0-9]+|\\$\\{[^{}\\n]*\\}))?[eExXobd]?"
           },
           {
             "type": "PATTERN",
-            "value": ":[<+]{1,2}"
+            "value": ":[<>^+]{0,3}[eExXobd]"
+          },
+          {
+            "type": "PATTERN",
+            "value": ":[<>^+]{1,3}"
           }
         ]
       }

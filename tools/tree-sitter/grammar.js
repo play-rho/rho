@@ -442,6 +442,8 @@ module.exports = grammar({
       seq(
         optional(seq(field("label", $.identifier), ":")),
         "for",
+        // `for mut r in rows` — the one-mutability law's writable loop header.
+        optional("mut"),
         field("binding", choice($.identifier, $.tuple_pattern, $.for_binding_pair)),
         "in",
         field("iterable", choice($._expression, $.range_expression)),
@@ -900,12 +902,17 @@ module.exports = grammar({
     // `.prec`, radix — at least one knob must be present, so a bare `:`
     // (struct-literal field syntax inside the interpolation) never matches.
     format_spec: ($) =>
+      // The full knob grammar (compile-time checked): alignment `<` `>` `^`,
+      // `+`, `0`, grouping `,`, radix prefix `#`, width (digits or a dynamic
+      // `${expr}`), `.prec` (digits or dynamic), type `e E x X o b d` — with
+      // at least one knob, so a bare `:` never matches.
       token(
         choice(
-          /:[<+]{0,2}(0|[0-9]+)(\.[0-9]+)?[xXobd]?/,
-          /:[<+]{0,2}\.[0-9]+[xXobd]?/,
-          /:[<+]{0,2}[xXobd]/,
-          /:[<+]{1,2}/,
+          /:[<>^+]{0,3}(0)?(,)?(#)?([0-9]+|\$\{[^{}\n]*\})(\.([0-9]+|\$\{[^{}\n]*\}))?[eExXobd]?/,
+          /:[<>^+]{0,3}(0)?(,)?(#)?\.([0-9]+|\$\{[^{}\n]*\})[eExXobd]?/,
+          /:[<>^+]{0,3}[0,#]([0-9]+|\$\{[^{}\n]*\})?(\.([0-9]+|\$\{[^{}\n]*\}))?[eExXobd]?/,
+          /:[<>^+]{0,3}[eExXobd]/,
+          /:[<>^+]{1,3}/,
         ),
       ),
 
