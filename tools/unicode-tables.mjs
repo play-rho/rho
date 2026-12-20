@@ -164,7 +164,10 @@ function refreshData(dir) {
   const gcb = [];
   for (const line of linesOf(gbp)) {
     const [range, name] = line.split(";").map((s) => s.trim());
-    const cls = GCB_NAMES[name];
+    // hasOwn: `name` comes from the downloaded Unicode data file, and a
+    // bare member lookup would answer an inherited Object.prototype member
+    // instead of the intended undefined.
+    const cls = Object.hasOwn(GCB_NAMES, name) ? GCB_NAMES[name] : undefined;
     if (cls === undefined) continue;
     const [lo, hi] = parseRange(range);
     gcb.push(`${hex6(lo)}-${hex6(hi)}:${cls}`);

@@ -72,7 +72,9 @@ function parseArgs(argv) {
     }
   }
   for (const s of opts.suites) {
-    if (!SUITES[s]) {
+    // hasOwn: a bare lookup would answer an inherited Object.prototype
+    // member for suite args like `toString` and sail past this guard.
+    if (!Object.hasOwn(SUITES, s)) {
       console.error(`coverage.mjs: unknown suite '${s}' (choose from ${Object.keys(SUITES).join(", ")})`);
       process.exit(2);
     }

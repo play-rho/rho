@@ -3943,6 +3943,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the `sugar/generic-result-warning-closure` claimcheck probe (+1, GREEN
   582) pin it.
 
+- **Every Object.prototype member name is a legal identifier again** —
+  the lexer's keyword table sat on a plain object, so `KEYWORDS["toString"]`
+  answered the inherited `Object.prototype.toString` and the whole class of
+  inherited member names (`toString`, `valueOf`, `constructor`,
+  `hasOwnProperty`, `__proto__`, ...) mis-lexed as a garbage token kind:
+  `fn toString() -> i32 { 0 }` refused with `expected function name,
+  found 'toString'`. The table now sits on a null prototype, so the lookup
+  answers only its literal own keys — every Object.prototype member name
+  lexes as an identifier, and the class is dead by construction, not by
+  enumeration. The same trap died wherever a user-controlled name met a
+  plain-object table: a generic-shaped use of a proto name
+  (`toString[i32]`) interpolated an inherited function into the arity
+  diagnostic (now the proper `unknown type 'toString'`, E0200 unchanged),
+  and a `rho_clock` extern named `toString` bound
+  `Object.prototype.toString` as its clock instead of staying unbound for
+  the engine's missing-import refusal (the binding law is unchanged, the
+  lookup can no longer answer a prototype member). Real keywords classify
+  exactly as before and keyword misuse keeps E0100; the diagnostics
+  registry is untouched. The compiler suite pins the whole key space
+  (`identifier-proto-names.test.ts` sweeps every Object.prototype member
+  name through the lexer and runs the names as functions, locals, struct
+  fields and trait methods), the clock law gains its proto-named pin in
+  the host suite, and the claimcheck registry grows the `proto/` family
+  (`proto/fn-decl-call`, `proto/var-name-proto-key`).
+
 ## [0.1.0] - 2026-12-11
 
 The first language release. rho was restarted from scratch — the two earlier lines of

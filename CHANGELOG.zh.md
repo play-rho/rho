@@ -2934,6 +2934,25 @@
   `sugar/generic-result-warning-closure` claimcheck 探针（+1，GREEN 582）
   钉住。
 
+- **每一个 Object.prototype 成员名重新成为合法标识符** —— 词法器的关键
+  字表曾架在普通对象上，`KEYWORDS["toString"]` 于是答出继承来的
+  `Object.prototype.toString`，整类继承成员名（`toString`、`valueOf`、
+  `constructor`、`hasOwnProperty`、`__proto__`……）全部被误lex成垃圾
+  token 种类：`fn toString() -> i32 { 0 }` 以 `expected function name,
+  found 'toString'` 被拒。该表如今架在空原型上，查找只答其字面自有键
+  —— 每个 Object.prototype 成员名都按标识符lex，整类按构造死绝，而非
+  逐一枚举。同一陷阱凡用户可控名字遇上普通对象表之处一并杀死：对原型
+  名的泛型形用法（`toString[i32]`）曾把继承函数插值进 arity 诊断（如今
+  是正当的 `unknown type 'toString'`，E0200 不变），名为 `toString` 的
+  `rho_clock` extern 曾把 `Object.prototype.toString` 绑成时钟而不是保
+  持未绑定、交给引擎按缺失导入点名拒绝（绑定法则不变，查找再也答不出
+  原型成员）。真关键字照旧分类，关键字误用保持 E0100；诊断注册表分毫
+  未动。编译器套件钉住整个键空间（`identifier-proto-names.test.ts` 把
+  每个 Object.prototype 成员名都扫过词法器，并把这些名字当作函数、局
+  部、结构体字段与 trait 方法跑通），宿主套件为时钟法则添了原型名钉，
+  claimcheck 注册表新增 `proto/` 家族（`proto/fn-decl-call`、
+  `proto/var-name-proto-key`）。
+
 ## [0.1.0] - 2026-12-11
 
 第一个语言版本。rho 从零重启——项目更早的两条线保存在 `backup/first-pass`
