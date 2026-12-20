@@ -1,0 +1,194 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  QUIET_LOADAVG_1M,
+  gateDecision,
+  classifyRecordJson,
+  coverageReport,
+  loadLedger,
+  writeSidecarAtomic,
+  resolveHeadline,
+} from "../lab/walls-retake.mjs";
+
+const RESULTS_DIR = fileURLToPath(new URL("../lab/results/", import.meta.url));
+const RETAKE_DIR = join(RESULTS_DIR, "walls-retake");
+const SCRIPT = fileURLToPath(new URL("../lab/walls-retake.mjs", import.meta.url));
+
+// A healthy calibration reading in the shape calibrationReading() returns,
+// for driving the pure gate decision with synthetic numbers.
+const healthy = { verdict: "healthy", observedMs: 8.2, referenceMs: 8.0, ratio: 1.02 };
+const loaded = { verdict: "loaded", observedMs: 25.6, referenceMs: 8.0, ratio: 3.2 };
+
+describe("the walls re-take quiet gate", () => {
+  it("refuses a forced bad calibration even when the load average is quiet", () => {
+    const decision = gateDecision({ calibration: loaded, loadavg1m: 0.4 });
+    assert.equal(decision.proceed, false);
+    assert.match(decision.message, /^machine not quiet \(calibration 3\.20x, load 0\.40\)/);
+    assert.match(decision.message, /2\.50x/);
+    assert.match(decision.message, /load < 1\.50/);
+  });
+
+  it(`refuses a load average at or over ${QUIET_LOADAVG_1M} even when calibration is healthy`, () => {
+    // the darwin corner wall-pins.ts documents: same-priority burners can
+    // leave the foreground kernel at ~1.0x while the machine is saturated —
+    // the loadavg half of the gate is what catches that shape here
+    const decision = gateDecision({ calibration: healthy, loadavg1m: 12.5 });
+    assert.equal(decision.proceed, false);
+    assert.match(decision.message, /calibration 1\.02x, load 12\.50/);
+    const boundary = gateDecision({ calibration: healthy, loadavg1m: QUIET_LOADAVG_1M });
+    assert.equal(boundary.proceed, false, "exactly at the bar is not quiet — the recipe says stay under it");
+  });
+
+  it("proceeds only when calibration is healthy and the load average sits under the bar", () => {
+    assert.deepEqual(gateDecision({ calibration: healthy, loadavg1m: QUIET_LOADAVG_1M - 0.01 }), { proceed: true });
+  });
+
+  it("the real gate refuses this loaded machine and writes nothing", () => {
+    rmSync(RETAKE_DIR, { recursive: true, force: true });
+    const proc = spawnSync(process.execPath, [SCRIPT, "--gate"], { encoding: "utf8" });
+    assert.ok(proc.status === 0 || proc.status === 2, `--gate exits 0 (quiet) or 2 (not quiet), got ${proc.status}`);
+    if (proc.status === 2) {
+      assert.match(proc.stdout, /machine not quiet \(calibration \d+\.\d+x, load \d+\.\d+\)/);
+      assert.match(proc.stdout, /nothing was written/);
+    } else {
+      assert.match(proc.stdout, /machine is quiet/);
+    }
+    assert.equal(existsSync(RETAKE_DIR), false, "the gate alone must not write anything");
+  });
+});
+
+describe("the walls ledger coverage law", () => {
+  const rows = loadLedger();
+
+  it("covers every lab/results record that carries measured timings", () => {
+    const report = coverageReport(RESULTS_DIR, rows);
+    assert.deepEqual(
+      report.uncovered,
+      [],
+      `records with measured timings missing from lab/walls-ledger.json: ${report.uncovered.join(", ")}`,
+    );
+    assert.deepEqual(report.unknownRows, [], "ledger rows naming records that do not exist");
+    assert.deepEqual(
+      report.badRows,
+      [],
+      `malformed ledger rows: ${JSON.stringify(report.badRows, null, 1)}`,
+    );
+  });
+
+  it("keeps a new timing record out unless a ledger row takes it in", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-walls-ledger-"));
+    try {
+      writeFileSync(join(dir, "some-new-lever.json"), JSON.stringify({ kernels: { mandel: { rho_ms: 1.0 } } }));
+      writeFileSync(join(dir, "some-footprint.json"), JSON.stringify({ moduleBytes: 10, peakPages: 2, live: 0 }));
+      const report = coverageReport(dir, []);
+      assert.deepEqual(report.uncovered, ["some-new-lever.json"]);
+      assert.deepEqual(report.unknownRows, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a row whose record does not exist, whose harness is missing, or whose kind contradicts the file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-walls-ledger-"));
+    try {
+      writeFileSync(join(dir, "timed.json"), JSON.stringify({ wall: { min_ms: 5 } }));
+      const report = coverageReport(dir, [
+        { record: "ghost.json", kind: "absolute", note: "n", retake: { command: ["node", "tools/nope.mjs"], out: "results/walls-retake/ghost.json" } },
+        { record: "timed.json", kind: "absolute", note: "n", retake: { command: ["node", "tools/also-nope.mjs"], out: "results/walls-retake/timed.json" } },
+        { record: "timed.json", kind: "census", reason: "misfiled" },
+        { record: "timed.json", kind: "absolute", note: "n", retake: { command: ["node", "coverage-remap.mjs"], out: "x" } },
+      ]);
+      const byRecord = Object.fromEntries(report.badRows.map((r) => [r.record, r.problems]));
+      assert.ok(byRecord["ghost.json"]?.some((p) => p.includes("does not exist") || p.includes("no such")), "ghost record refused");
+      assert.ok(byRecord["ghost.json"]?.some((p) => p.includes("tools/nope.mjs does not exist")), "ghost harness refused");
+      assert.ok(report.unknownRows.includes("ghost.json"));
+      assert.ok(byRecord["timed.json"] !== undefined);
+      const timedProblems = report.badRows.filter((r) => r.record === "timed.json").map((r) => r.problems).flat();
+      assert.ok(timedProblems.some((p) => p.includes("tools/also-nope.mjs does not exist")), "missing harness refused");
+      assert.ok(timedProblems.some((p) => p.includes("census row on a timing record")), "misfiled census refused");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the timing classifier", () => {
+  const load = (name) => JSON.parse(readFileSync(join(RESULTS_DIR, name), "utf8"));
+
+  it("reads wall records as timings", () => {
+    for (const name of [
+      "baseline.json",
+      "compute-baseline.json",
+      "strascii.json",
+      "strhash.json",
+      "rcvlen-dup-temp.json",
+      "nocap-before.json",
+      "escape-proto.json",
+      "len-read-collapse.json",
+      "iter-lazy-trio.json",
+      "compspeed-after.json",
+    ]) {
+      assert.equal(classifyRecordJson(load(name)), true, `${name} carries measured timings`);
+    }
+  });
+
+  it("leaves censuses, footprint tables and quoted walls out", () => {
+    for (const name of [
+      "receiver-length-ops.json",
+      "chain-ride-ops.json",
+      "memsurvey-fineband.json",
+      // chain-ride-widened-ops.json's walls_retake block QUOTES baseline.json's
+      // era run (its recorded_in field names it) — refreshed by the baseline
+      // row, never re-taken as its own measurement
+      "chain-ride-widened-ops.json",
+    ]) {
+      assert.equal(classifyRecordJson(load(name)), false, `${name} carries no wall of its own`);
+    }
+  });
+
+  it("resolves ledger headline paths into record walls", () => {
+    const baseline = load("baseline.json");
+    assert.equal(typeof resolveHeadline(baseline, "kernels.fir.rho_ms"), "number");
+    const strascii = load("strascii.json");
+    assert.equal(typeof resolveHeadline(strascii, "pairWalls[1].ratio"), "number");
+    assert.equal(resolveHeadline(baseline, "kernels.fir.nothing_here"), undefined);
+  });
+});
+
+describe("the sidecar write", () => {
+  it("writes parseable JSON and leaves no temp litter behind", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-walls-sidecar-"));
+    try {
+      const target = join(dir, "baseline.quiet.json");
+      writeSidecarAtomic(target, {
+        takenAt: "2026-12-21T00:00:00.000Z",
+        calibration: { ratio: 0.99, verdict: "healthy" },
+        loadavg1m: { atGate: 0.8, atRowEnd: 0.9 },
+      });
+      const parsed = JSON.parse(readFileSync(target, "utf8"));
+      assert.equal(parsed.takenAt, "2026-12-21T00:00:00.000Z");
+      assert.deepEqual(readdirSync(dir), ["baseline.quiet.json"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("cleans its temp file when the rename cannot land", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-walls-sidecar-"));
+    try {
+      // a directory where the sidecar should be: the final rename fails,
+      // which is the observable stand-in for any mid-write failure
+      mkdirSync(join(dir, "blocked.quiet.json"));
+      assert.throws(() => writeSidecarAtomic(join(dir, "blocked.quiet.json"), { takenAt: "x" }));
+      const leftovers = readdirSync(dir).filter((f) => f.includes(".tmp-"));
+      assert.deepEqual(leftovers, [], "a failed sidecar write must not leave its temp beside the records");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
