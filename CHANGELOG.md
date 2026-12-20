@@ -8,6 +8,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **std/json's member sort keeps its worst case linearithmic** — a closed
+  object's member list was sorted by a stable insertion sort, O(m²) shifts
+  and key comparisons per object on the parse hot path, with the
+  reverse-ordered member list a real document can carry as the worst case.
+  `sortMembersInPlace` now rides the insertion sort for the first 24
+  members (the typical object's path, unchanged) and a natural bottom-up
+  merge sort past that: maximal non-descending runs, adjacent-run
+  ping-pong merges, one scratch copy — both branches stable under the same
+  strict-`<` tie law, so every input answers the same sorted, deduped
+  array bit for bit. Measured (the committed A/B,
+  `lab/results/stdalg.json`; method in `lab/notes/stdalg-census.md`): the
+  16-object x M-member reverse-ordered kernel moves from the quadratic
+  band (3.7x wall per member doubling at m=2048) to the m·log m band
+  (2.06x) — 297 ms → 18 ms at m=2048, no regression at m=64. The census
+  beside it walks all 57 std units: the per-call table/blob rebuilds
+  (unicode, case, hyphen), ini's O(S²) section scan and the smaller
+  bounded keeps are examined and kept with their reasons and growth
+  curves; the member-sort pins (30-member reverse, duplicate-laden and
+  already-sorted lists answering byte-identical canonical output) joined
+  std/json's driver.
 - **An import names a module, never a file — the module law lands (todo 51,
   phase a)** — the project grammar's three nouns are the law now: a
   **unit** is a `.rho` file or a directory of them; a **module** is what
@@ -46,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   — the auto-import completions, the missing-import quick fixes, organize
   imports, the import-path completions and the document links all spell
   `vec` and `geom/vec`, never a file name.
+
 - **The collector survives `rho_abi_reset` (the repeat-after-reset law,
   item 56's named follow-up)** — a `rho_gc_collect()` run after a
   `rho_abi_reset()` plus fresh re-leaks left two of thirty-two objects

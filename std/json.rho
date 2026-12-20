@@ -772,26 +772,121 @@ fn closeMembers(mut arena: Array[Member], top: i32) -> Array[Member] {
   out
 }
 
-// Stable insertion sort by key bytes, in place: equal keys keep their
-// document order, which is what the duplicate law reads.
+// Stable sort by key bytes, in place: equal keys keep their document
+// order, which is what the duplicate law reads. Small lists ride the
+// insertion sort (no allocation, and a handful of members is exactly its
+// best case); past the threshold a natural bottom-up merge sort takes
+// over — insertion's shift chain is O(m^2) on the scrambled and
+// reverse-ordered member lists real documents carry. Both branches are
+// stable under the same strict-`<` tie law, so every input lands on the
+// same output array either way.
 fn sortMembersInPlace(mut mems: Array[Member]) {
   let n = mems.len();
+  if n < 2 {
+    return;
+  }
+  if n <= 24 {
+    let mut i = 1;
+    while i < n {
+      let m = mems[i];
+      let mut slot = i;
+      let mut moving = true;
+      while moving && slot > 0 {
+        let before = mems[slot - 1];
+        if before.key > m.key {
+          mems[slot] = before;
+          slot -= 1;
+        } else {
+          moving = false;
+        }
+      }
+      mems[slot] = m;
+      i += 1;
+    }
+    return;
+  }
+  // The maximal non-descending runs (a strict `<` between neighbors ends
+  // one): already-sorted members answer one run and skip the merging
+  // entirely, reverse-ordered members answer n runs of one.
+  let mut ends: Array[i32] = Array.new();
   let mut i = 1;
   while i < n {
-    let m = mems[i];
-    let mut slot = i;
-    let mut moving = true;
-    while moving && slot > 0 {
-      let before = mems[slot - 1];
-      if before.key > m.key {
-        mems[slot] = before;
-        slot -= 1;
-      } else {
-        moving = false;
-      }
+    if mems[i].key < mems[i - 1].key {
+      ends.push(i);
     }
-    mems[slot] = m;
     i += 1;
+  }
+  ends.push(n);
+  if ends.len() < 2 {
+    return;
+  }
+  // Ping-pong the merges between the member array and one scratch copy:
+  // each pass merges every adjacent run pair, the run ends doubling, so
+  // the passes cost O(m) each and there are O(log runs) of them.
+  let mut scratch: Array[Member] = Array.new(n);
+  let mut k = 0;
+  while k < n {
+    scratch.push(mems[k]);
+    k += 1;
+  }
+  let mut src = mems;
+  let mut dst = scratch;
+  let mut cur = ends;
+  let mut passes = 0;
+  while cur.len() > 1 {
+    let mut next: Array[i32] = Array.new();
+    let mut lo = 0;
+    let nc = cur.len();
+    let mut e = 0;
+    while e < nc {
+      let mid = cur[e];
+      let hi = if e + 1 < cur.len() {
+        cur[e + 1]
+      } else {
+        n
+      };
+      let mut l = lo;
+      let mut r = mid;
+      let mut w = lo;
+      while l < mid && r < hi {
+        // Strictly-less on the right: on ties the LEFT run's member wins,
+        // the same stability law the insertion branch spells.
+        if src[r].key < src[l].key {
+          dst[w] = src[r];
+          r += 1;
+        } else {
+          dst[w] = src[l];
+          l += 1;
+        }
+        w += 1;
+      }
+      while l < mid {
+        dst[w] = src[l];
+        l += 1;
+        w += 1;
+      }
+      while r < hi {
+        dst[w] = src[r];
+        r += 1;
+        w += 1;
+      }
+      next.push(hi);
+      lo = hi;
+      e += 2;
+    }
+    let t = src;
+    src = dst;
+    dst = t;
+    cur = next;
+    passes += 1;
+  }
+  // An odd pass count leaves the sorted list in the scratch copy.
+  if passes % 2 == 1 {
+    let mut i = 0;
+    while i < n {
+      mems[i] = src[i];
+      i += 1;
+    }
   }
 }
 
