@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { compile, compileProject, instantiateRho } from "../packages/compiler/dist/src/index.js";
+import { compile, compileProject, instantiateRho, rhoWebAudioGroupFor } from "../packages/compiler/dist/src/index.js";
 import { generateGlue } from "../packages/cli/dist/glue.js";
 import { generateBuiltinsDoc } from "../packages/cli/dist/doc.js";
 import { generateModuleDeclarations } from "../packages/vite-plugin/dist/index.js";
@@ -118,13 +118,21 @@ async function runSnippet(source, needs, externs) {
   );
   // An externs-bearing snippet instantiates with the host functions its page
   // itself ships (the rho-env module card), exactly as the plugin's glue
-  // would receive them.
+  // would receive them. The built-in host audio graph rides the same
+  // instantiate, bound exactly when the module declares the namespace — the
+  // law the site's own run worker follows (run-worker.ts): a std/webaudio
+  // card renders through the deterministic offline engine here, as it does
+  // in the browser.
+  const audio = rhoWebAudioGroupFor(compiled.wasm.slice());
+  const imports =
+    audio === undefined ? externs : { ...(audio?.imports ?? {}), ...(externs ?? {}) };
   const instance = await instantiateRho(
     compiled.wasm.slice(),
     undefined,
     undefined,
-    externs === undefined ? undefined : { imports: externs },
+    imports === undefined ? undefined : { imports },
   );
+  audio?.attach(instance);
   const value = instance.exports.main ? String(instance.exports.main()) : undefined;
   const live = instance.exports.__rho_live_objects
     ? instance.exports.__rho_live_objects()

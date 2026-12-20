@@ -337,6 +337,168 @@ fn main() -> i32 {
         </div>
       </section>
 
+      <section class="guide-stop" id="audio">
+        <div>
+          <h2 data-i18n="cookbook.audio.title">Write an AudioWorklet filter's math, and pin it</h2>
+          <p data-i18n-html="cookbook.audio.body">
+            The effect an AudioWorklet runs on the browser's audio thread is a per-sample
+            loop over one render quantum — the 128 frames a processor's <code>process()</code>
+            answers — and that loop is plain arithmetic, so it can be written and pinned
+            before it ships. The card spells the math
+            <code>webaudioWorkletProcessorSource()</code> packages into the shipped
+            processor: the four oscillator shapes, the linear parameter ramp, the gain
+            multiplying its mixed input, the destination summing and clamping once. It
+            builds the same graph through <code>std/webaudio</code> — a 440 Hz sine into
+            a gain that ramps 0.8 down to 0.2 across the block — renders it, and holds
+            every sample the loop computes against the engine's: bit for bit once the
+            f64 mix narrows into the f32 samples the destination writes. The context and
+            its nodes close when the frame ends (the Drops), so a finished run leaves
+            nothing live.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-needs="std/webaudio std/math" data-expect="128" data-name="worklet-filter.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">worklet-filter.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+import "std/math";
+import "std/webaudio";
+
+// The math an AudioWorklet filter runs per render quantum, spelled the
+// way @play-rho/compiler's webaudioWorkletProcessorSource ships it: the
+// oscillator shapes, the linear parameter ramp, the gain multiplying its
+// mixed input, the destination summing and clamping once. std/webaudio's
+// engine renders the same graph, so the two sample streams must agree —
+// bit for bit once the f64 mix narrows into the f32 samples the
+// destination writes.
+
+// The oscillator's sample at phase (cycles in [0, 1)): sine, square, saw,
+// triangle — the four shapes the processor's switch spells.
+fn oscSample(shape: i32, phase: f64) -> f64 {
+  if shape == 0 {
+    math.sin(2.0 * math.pi() * phase)
+  } else if shape == 1 {
+    if phase < 0.5 { 1.0 } else { -1.0 }
+  } else if shape == 2 {
+    2.0 * phase - 1.0
+  } else if phase < 0.25 {
+    4.0 * phase
+  } else if phase < 0.75 {
+    2.0 - 4.0 * phase
+  } else {
+    4.0 * phase - 4.0
+  }
+}
+
+// The primary parameter's value at `frame`: the held value to the ramp's
+// start frame, the target from its end, linear between — the schedule a
+// rampTo call installs (a step is the degenerate ramp that never moves).
+fn paramAt(from: f64, to: f64, startFrame: f64, endFrame: f64, frame: f64) -> f64 {
+  if frame >= endFrame {
+    to
+  } else if frame <= startFrame {
+    from
+  } else {
+    from + (to - from) * ((frame - startFrame) / (endFrame - startFrame))
+  }
+}
+
+// One block of the filter's graph — sine into a ramping gain into the
+// destination — the loop a processor's process() runs per quantum: walk
+// the nodes in creation order, then sum and clamp once at the
+// destination. The phase wrap the engine spells `% 1` is the conditional
+// subtraction here — exact while phase + step stays under 2, which the
+// Nyquist clamp (a step of at most 0.5) guarantees.
+fn processBlock(
+  frames: i32,
+  rate: f64,
+  freq: f64,
+  gainFrom: f64,
+  gainTo: f64,
+  rampEnd: f64,
+) -> Array[f64] {
+  let nyquist = rate / 2.0;
+  let mut phase = 0.0;
+  let mut out: Array[f64] = Array.new();
+  let mut i = 0;
+  while i < frames {
+    let frame = i as f64;
+    // The oscillator: the clamped frequency shapes the step; the sample
+    // reads the phase before it advances.
+    let asked = paramAt(freq, freq, 0.0, 0.0, frame);
+    let freqHere = if asked < 0.0 { 0.0 } else if asked > nyquist { nyquist } else { asked };
+    let osc = oscSample(0, phase);
+    phase = phase + freqHere / rate;
+    if phase >= 1.0 {
+      phase = phase - 1.0;
+    }
+    // The gain: its mixed input times the ramp's value at this frame.
+    let mix = osc * paramAt(gainFrom, gainTo, 0.0, rampEnd, frame);
+    // The destination: the sum, clamped once into [-1, 1].
+    if mix < -1.0 {
+      out.push(-1.0);
+    } else if mix > 1.0 {
+      out.push(1.0);
+    } else {
+      out.push(mix);
+    }
+    i += 1;
+  }
+  out
+}
+
+fn main() -> i32 {
+  // The render graph, through std/webaudio: a 440 Hz sine into a gain
+  // that ramps 0.8 -> 0.2 across the block, into the destination. The
+  // block is one render quantum — the 128 frames a process() answers.
+  let rate = 16000.0;
+  let quantum = 128;
+  let ctx = webaudio.open(rate, 256);
+  let osc = ctx.oscillator(webaudio.Shape.Sine, 440.0);
+  let g = ctx.gain(0.8);
+  let _ = ctx.connect(osc, g);
+  let _ = ctx.connectOut(g);
+  let _ = g.rampTo(0.2, quantum as f64);
+  let mut rendered = webaudio.samplesBuffer(quantum);
+  let got = ctx.render(rendered, quantum);
+
+  // The same block through the filter math above, on the same schedule.
+  let block = processBlock(quantum, rate, 440.0, 0.8, 0.2, quantum as f64);
+
+  // The law: every sample the block math computes is the engine's
+  // rendered sample — the f64 mix narrowed to f32, widened back, equal.
+  let mut agree = 0;
+  let mut i = 0;
+  while i < quantum {
+    let mine = block[i] as f32 as f64;
+    if mine == webaudio.sampleAt(rendered, i) {
+      agree += 1;
+    }
+    i += 1;
+  }
+
+  println("rendered ${got} frames, clock ${ctx.clock()}");
+  println("sample 0: ${webaudio.sampleAt(rendered, 0)}");
+  println("sample 1: ${webaudio.sampleAt(rendered, 1)}");
+  let lastGain = paramAt(0.8, 0.2, 0.0, quantum as f64, (quantum - 1) as f64);
+  println("gain at the last frame: ${lastGain}");
+  println("the block law: ${agree} of ${quantum} samples agree");
+  if agree == quantum && got == quantum && webaudio.sampleAt(rendered, 0) == 0.0 {
+    quantum
+  } else {
+    -1
+  }
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
       <section class="guide-stop" id="hash">
         <div>
           <h2 data-i18n="cookbook.hash.title">Hash a file's bytes and verify a checksum</h2>
