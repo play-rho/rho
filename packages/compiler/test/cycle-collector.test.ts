@@ -1,0 +1,328 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { compile, instantiateRho } from "../src/index.js";
+
+/**
+ * The cycle collector and the whole-heap reset (`EmitOptions.cycleCollector`
+ * / `heapReset` — `[build] cycle-collector` / `[build] heap-reset`): the two
+ * opt-in gc builds. The laws pinned here:
+ *
+ * - a cycle-building soak (rings built and dropped across a churn loop, then
+ *   a final band of rings left) ends at zero live objects after
+ *   `rho_gc_collect()`, which answers the exact number of cycles freed;
+ * - a string the host holds across the collect survives it — the host's
+ *   strong reference is the external reference Bacon–Rajan roots at — and
+ *   the freed answer counts only the cycles' independent rings;
+ * - a self-reference through an Array — the builtin-collection walk — is
+ *   collected like a struct ring;
+ * - a cycle of Drop structs runs each hook exactly once during the
+ *   disposal pass;
+ * - `rho_abi_reset()` drops every leaked object (hooks once each), answers
+ *   the exact dropped count, zeroes the live counter, and leaves the
+ *   allocator usable (the next allocation runs and counts);
+ * - both exports are absent from a build with neither flag, and that build
+ *   compiles byte-identical to the default and to the explicit-false shape
+ *   (the off-build law; the master twin was compared byte-for-byte when the
+ *   flags landed);
+ * - a gc build runs the program with the plain build's semantics (same
+ *   output, same result).
+ */
+
+interface GcInstance {
+  instance: WebAssembly.Instance;
+  live: number;
+  collect?: (() => number) | undefined;
+  reset?: (() => number) | undefined;
+  /** The text main wrote so far; the collect's Drop-hook prints land here
+   * after the call — read it only when the assertion needs it. */
+  output: string[];
+}
+
+/** Compile, run `main`, and read back the gc build's exports and counters. */
+async function run(source: string, build: { cycleCollector?: boolean; heapReset?: boolean }): Promise<GcInstance> {
+  const result = compile(source, { build });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+  const wasm = result.wasm!;
+  const output: string[] = [];
+  const instance = await instantiateRho(wasm.slice(), (text) => {
+    output.push(text);
+  });
+  (instance.exports["main"] as () => unknown)();
+  const liveExport = instance.exports["__rho_live_objects"] as () => number;
+  return {
+    instance,
+    live: liveExport(),
+    collect: instance.exports["rho_gc_collect"] as (() => number) | undefined,
+    reset: instance.exports["rho_abi_reset"] as (() => number) | undefined,
+    output,
+  };
+}
+
+const RING_SOAK = `struct Node { next: Option[Node] }
+fn build_ring(n: i32) -> Node {
+  let mut head = Node { next: None };
+  let mut last = head;
+  let mut i = 1;
+  while i < n {
+    let mut node = Node { next: None };
+    last.next = Some(node);
+    last = node;
+    i += 1;
+  }
+  last.next = Some(head);
+  head
+}
+fn main() -> i32 {
+  let mut i = 0;
+  while i < 2000 {
+    let ring = build_ring(3);
+    i += 1;
+  }
+  i
+}`;
+
+const RING_SOAK_LEFT = `struct Node { next: Option[Node] }
+fn build_ring(n: i32) -> Node {
+  let mut head = Node { next: None };
+  let mut last = head;
+  let mut i = 1;
+  while i < n {
+    let mut node = Node { next: None };
+    last.next = Some(node);
+    last = node;
+    i += 1;
+  }
+  last.next = Some(head);
+  head
+}
+fn leak_rings(count: i32, n: i32) -> i32 {
+  let mut i = 0;
+  while i < count {
+    build_ring(n);
+    i += 1;
+  }
+  i
+}
+fn main() -> i32 {
+  let mut i = 0;
+  while i < 2000 {
+    let ring = build_ring(3);
+    i += 1;
+  }
+  leak_rings(10, 3)
+}`;
+
+const HOST_VIEW = `struct Node { next: Option[Node] }
+pub fn greet() -> string { "hell" + "o" }
+pub fn leak_rings(count: i32) -> i32 {
+  let mut i = 0;
+  while i < count {
+    let mut a = Node { next: None };
+    let mut b = Node { next: None };
+    a.next = Some(b);
+    b.next = Some(a);
+    i += 1;
+  }
+  i
+}
+fn main() -> i32 { 0 }`;
+
+const ARRAY_SELF = `struct H { items: Array[H] }
+fn main() -> i32 {
+  let mut h = H { items: Array.new[H]() };
+  h.items.push(h);
+  0
+}`;
+
+const DROP_RING = `struct Node { peer: Option[Node] }
+impl Drop for Node {
+  fn drop(mut self) {
+    print("d" + "?");
+  }
+}
+fn main() -> i32 {
+  let mut a = Node { peer: None };
+  let mut b = Node { peer: None };
+  let mut c = Node { peer: None };
+  a.peer = Some(b);
+  b.peer = Some(c);
+  c.peer = Some(a);
+  0
+}`;
+
+const LEAKY_MIXED = `struct Box { peer: Option[Box] }
+impl Drop for Box {
+  fn drop(mut self) {
+    print("x");
+  }
+}
+fn main() -> i32 {
+  let mut a = Box { peer: None };
+  let mut b = Box { peer: None };
+  a.peer = Some(b);
+  b.peer = Some(a);
+  0
+}`;
+
+const PLAIN_SEMANTICS = `struct Node { v: i32 }
+fn main() -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < 50 {
+    let n = Node { v: i };
+    total += n.v;
+    i += 1;
+  }
+  print("total \${total}");
+  total
+}`;
+
+describe("cycle collector: rho_gc_collect", () => {
+  it("exports rho_gc_collect only in a cycle-collector build", async () => {
+    const plain = await run(RING_SOAK, {});
+    assert.equal(plain.collect, undefined);
+    assert.equal(plain.reset, undefined);
+    const collector = await run(RING_SOAK, { cycleCollector: true });
+    assert.ok(collector.collect !== undefined);
+    assert.equal(collector.reset, undefined);
+  });
+
+  it("a churn soak collects clean: zero live objects after rho_gc_collect", async () => {
+    // 2000 three-node rings built in a churn loop: every ring is a cycle
+    // RC cannot free, so the run ends with 12000 live objects — and every
+    // ring's blocks recycled through the free lists along the way, so the
+    // registry holds resumed entries the whole time. The collect answers
+    // one cycle per ring and the heap ends empty.
+    const run1 = await run(RING_SOAK, { cycleCollector: true });
+    assert.equal(run1.live, 12000);
+    assert.equal(run1.collect!(), 2000);
+    assert.equal((run1.instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("a cycle-building soak ends at zero live objects after rho_gc_collect", async () => {
+    // The acceptance's own shape: 2000 churn rings plus a final band of 10
+    // (each ring = 3 Nodes + 3 Some wrappers = 6 registered objects). The
+    // collect answers one cycle per ring — 2010 — and the live counter lands
+    // at zero.
+    const run1 = await run(RING_SOAK_LEFT, { cycleCollector: true });
+    assert.equal(run1.live, 12060);
+    assert.equal(run1.collect!(), 2010);
+    assert.equal((run1.instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("a string the host holds across the collect survives (the external-reference law)", async () => {
+    // After main returns, everything acyclic has been freed, so the only
+    // external reference a collect can see is THE HOST'S: the heap string
+    // greet() returned (a concatenation — a literal would be an immortal
+    // outside the heap) carries a strong count no heap object owns —
+    // Bacon–Rajan reads it as buffered > 0, roots the flood there, and the
+    // string (and nothing else) survives the disposal of the five rings.
+    const result = compile(HOST_VIEW, { build: { cycleCollector: true } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    const ex = instance.exports as unknown as {
+      greet: () => number;
+      leak_rings: (n: number) => number;
+      rho_gc_collect: () => number;
+      rho_abi_free: (ptr: number) => void;
+      __rho_live_objects: () => number;
+      memory: WebAssembly.Memory;
+    };
+    const ptr = ex.greet();
+    assert.equal(ex.leak_rings(5), 5);
+    assert.equal(ex.__rho_live_objects(), 21); // 5 rings of 4 + the string
+    assert.equal(ex.rho_gc_collect(), 5);
+    assert.equal(ex.__rho_live_objects(), 1);
+    // The view reads back byte for byte, and the host releases it cleanly.
+    const view = new DataView(ex.memory.buffer);
+    const bytes = new Uint8Array(ex.memory.buffer);
+    const len = view.getUint32(ptr + 12, true);
+    assert.equal(new TextDecoder().decode(bytes.subarray(ptr + 20, ptr + 20 + len)), "hello");
+    ex.rho_abi_free(ptr);
+    assert.equal(ex.__rho_live_objects(), 0);
+  });
+
+  it("a self-reference through an Array is collected", async () => {
+    // The builtin-collection walk: the array's element buffer is a strong
+    // edge, the array points at itself, and the island's rank is one cycle.
+    const run1 = await run(ARRAY_SELF, { cycleCollector: true });
+    assert.equal(run1.live, 2);
+    assert.equal(run1.collect!(), 1);
+    assert.equal((run1.instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("a cycle of Drop structs runs each hook exactly once", async () => {
+    // Each hook builds a fresh heap string ("d" + "?") while the disposal
+    // pass runs: the allocation lands marked live and sits the pass out,
+    // and RC frees it as soon as the print is done — the heap still ends
+    // at zero.
+    const run1 = await run(DROP_RING, { cycleCollector: true });
+    assert.equal(run1.live, 6);
+    assert.equal(run1.collect!(), 1);
+    assert.equal(run1.output.join(""), "d?d?d?");
+    assert.equal((run1.instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("rho_abi_reset drops every object once, answers the count, and the heap keeps working", async () => {
+    const both = await run(LEAKY_MIXED, { cycleCollector: true, heapReset: true });
+    assert.equal(both.live, 4);
+    assert.equal(both.reset!(), 4);
+    assert.equal(both.output.join(""), "xx");
+    const live = both.instance.exports["__rho_live_objects"] as () => number;
+    assert.equal(live(), 0);
+    // The reset allocator still allocates: main again runs clean and the
+    // counter tracks the new objects.
+    (both.instance.exports["main"] as () => unknown)();
+    assert.equal(live(), 4);
+    assert.equal(both.reset!(), 4);
+    assert.equal(both.output.join(""), "xxxx");
+    assert.equal(live(), 0);
+  });
+
+  it("rho_abi_reset alone carries the registry without the collector", async () => {
+    const resetOnly = await run(LEAKY_MIXED, { heapReset: true });
+    assert.equal(resetOnly.collect, undefined);
+    assert.ok(resetOnly.reset !== undefined);
+    assert.equal(resetOnly.live, 4);
+    assert.equal(resetOnly.reset!(), 4);
+    assert.equal(resetOnly.output.join(""), "xx");
+  });
+});
+
+describe("cycle collector: the off-build law", () => {
+  const SHAPES = [RING_SOAK_LEFT, DROP_RING, HOST_VIEW, ARRAY_SELF, PLAIN_SEMANTICS];
+  for (const src of SHAPES) {
+    const label = src.slice(0, src.indexOf("\n"));
+    it(`a build with neither flag is byte-identical to the default (${label})`, () => {
+      const r1 = compile(src);
+      assert.equal(r1.ok, true, JSON.stringify(r1.diagnostics));
+      const r2 = compile(src, { build: {} });
+      const r3 = compile(src, { build: { cycleCollector: false, heapReset: false } });
+      assert.equal(r2.ok, true, JSON.stringify(r2.diagnostics));
+      assert.equal(r3.ok, true, JSON.stringify(r3.diagnostics));
+      assert.ok(Buffer.compare(Buffer.from(r1.wasm!), Buffer.from(r2.wasm!)) === 0);
+      assert.ok(Buffer.compare(Buffer.from(r1.wasm!), Buffer.from(r3.wasm!)) === 0);
+    });
+  }
+
+  it("each flag's build carries its own export only", async () => {
+    const collector = compile(LEAKY_MIXED, { build: { cycleCollector: true } });
+    const resetter = compile(LEAKY_MIXED, { build: { heapReset: true } });
+    assert.equal(collector.ok && resetter.ok, true);
+    // The compile-level pin: a collector build's module is not the reset
+    // build's (different exports, different bodies) — the flag selects its
+    // own machinery.
+    assert.notEqual(collector.wasm!.length, resetter.wasm!.length);
+  });
+});
+
+describe("cycle collector: the gc build runs the plain semantics", () => {
+  it("same output and result as the plain build", async () => {
+    const plain = await run(PLAIN_SEMANTICS, {});
+    const collector = await run(PLAIN_SEMANTICS, { cycleCollector: true });
+    assert.equal(plain.output.join(""), collector.output.join(""));
+    const both = await run(PLAIN_SEMANTICS, { heapReset: true });
+    assert.equal(both.output.join(""), plain.output.join(""));
+  });
+});

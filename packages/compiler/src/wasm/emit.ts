@@ -319,6 +319,75 @@ export interface EmitOptions {
    * region and no section — byte-identical to the plain release shape.
    */
   coverage?: boolean;
+  /**
+   * Link every heap object into a cycle registry and export
+   * `rho_gc_collect() -> i32` (default false). The registry is intrusive:
+   * `rho_alloc` grows every object by eight bytes — a next pointer and a
+   * mark/state word riding a trailer after the payload (REG trailer, see
+   * `emitRhoAllocBody`) — and links the block at allocation; the disposal
+   * walk marks the word DEAD at death, and `rho_gc_collect` unlinks the stale
+   * entries lazily. Alongside the trailer the build emits a shape table per
+   * runtime type tag (the strong pointer-holding field offsets; enums per
+   * variant; the builtin collection tags' element and hash-slot walks are
+   * inline in the collector), which is what the collector walks instead of a
+   * per-type branch ladder.
+   *
+   * `rho_gc_collect` runs Bacon–Rajan trial deletion over the whole heap,
+   * synchronously, in five passes: stale-entry unlink and count snapshot
+   * (`buffered = strong_rc` per object), the subtract-internal-references
+   * pass (every strong edge from a registered object decrements its
+   * target's buffered count, leaving the EXTERNAL reference count — for RC
+   * the internal count IS the strong count, so this pass computes each
+   * object's rootness), the root-restoration flood (everything reachable
+   * from an externally-referenced object is marked live), the garbage flood
+   * (the remaining white objects flood-mark gray and count the subgraph's
+   * nodes, internal edges and connected islands — the freed answer is the
+   * subgraph's circuit rank `edges - nodes + islands`, the number of
+   * independent cycles), and the disposal pass (each gray object dies once,
+   * guarded by its color: its Drop hook runs, its children's counts decay,
+   * its buffers and block recycle, and the live counter drops with it).
+   * Returns the number of cycles freed — deterministic for a deterministic
+   * program, because the registry order is allocation order.
+   *
+   * The pass is full-heap and O(live) (the scratch stacks are bump-reserved,
+   * doubling, reused across calls). It is legal at any point where the
+   * program is not mid-call: a value the HOST holds across calls (a view, a
+   * rich result awaiting `rho_abi_free`, a pointer kept in a JS variable)
+   * carries a strong count that no heap object owns, so the trial deletion
+   * reads it as an external reference and roots the flood at it — live views
+   * need no ceremony. A `Drop` hook that runs during the disposal pass may
+   * allocate (its objects start marked live and sit out the current pass)
+   * and may drop other objects (the death walk's DEAD marking and the color
+   * guards keep every object to one disposal); it must not RESURRECT a
+   * garbage object by storing it somewhere live — the standard finalizer law.
+   *
+   * Everything is opt-in: a build without the flag emits no trailer, no
+   * registry write, no table and no export, and stays byte-identical to the
+   * plain shape (the same law `debug` and `allocLog` keep).
+   */
+  cycleCollector?: boolean;
+  /**
+   * Export `rho_abi_reset() -> i32` (default false): drop every object in
+   * the cycle registry (each Drop hook running exactly once per object, in
+   * registry order — allocation order), then reset the allocator wholesale —
+   * the bump pointer back to `heapStart`, all 32 free-list heads emptied,
+   * the live counter and the registry head zeroed, and (when the build also
+   * carries them) the collector's scratch-stack cells and the alloc-log
+   * table cells zeroed so the next allocation re-reserves them fresh.
+   * Returns the number of objects dropped. The per-request tool for
+   * request-shaped workloads: a server handles each request in a fresh
+   * module state without re-instantiating.
+   *
+   * THE VIEW LAW: a reset drops objects the program cannot see anymore —
+   * including one the HOST holds a view over. A reset is legal only while
+   * the host holds no view and no unreleased rich result: the generated web
+   * glue refuses `reset()` by name while any view it handed out is live
+   * (the glue's own registry sees them); a raw `WebAssembly.Instance` host
+   * upholds the law itself. Like `cycleCollector`, the flag is pay-for-what-
+   * you-use: a build without it exports nothing and stays byte-identical to
+   * the plain shape.
+   */
+  heapReset?: boolean;
 }
 
 /** One code-section function's line of the build report (see `EmitReport`). */
@@ -858,9 +927,25 @@ let covEmitBase = -1;
  * recycle through this one table: a freed block's first word becomes the list
  * link, and allocation pops from the exact class of the (aligned) request,
  * zeroing the payload before reuse.
+ *
+ * A gc build (`EmitOptions.cycleCollector` / `heapReset`) splits the table in
+ * two: the reserved region keeps the OBJECT blocks' heads, and a static region
+ * of the same shape rides the module's own data (`gcRawHeads`, assigned in
+ * `emitWasm`) holds the raw collection-buffer blocks'. The split keeps every
+ * block on one team for its whole life, which is what the cycle registry's
+ * reuse law needs: an object block's registry entry survives its death (the
+ * entry goes stale, marked DEAD, until the next `rho_gc_collect` unlinks it),
+ * so a raw reuse of the same block would leave the entry pointing into a
+ * buffer whose trailer words are payload data — a later collect would read
+ * that data as registry state and free, or corrupt, a live raw buffer. With
+ * the split, an object pop always finds a block whose trailer law holds
+ * (DEAD or UNLINKED from its previous life), and a raw pop never sees one.
  */
 const FREE_HEADS = 3712;
 const FREE_LIST_CLASSES = 32;
+/** Raw blocks' free-list heads: `FREE_LIST_CLASSES` words in a gc build's
+ * static data (0 in every other build, which keeps the shared table). */
+let gcRawHeads = -1;
 
 /**
  * Drop-stack state cells in the reserved runtime region (inside the
@@ -1065,6 +1150,24 @@ const FN_RHO_MAP_REMOVE8_C = 71;
 const FN_RHO_SET_ADD_C = 72;
 const FN_RHO_SET_HAS_C = 73;
 const FN_RHO_SET_REMOVE_C = 74;
+/**
+ * The cycle registry's machinery (`EmitOptions.cycleCollector` / `heapReset`;
+ * ordinals appended so the existing ones never move). `__rho_gc_push`/`pop`
+ * serve the collector's scratch stack (a bump-reserved doubling region whose
+ * cells are globals); `__rho_gc_trailer` finds an object's registry trailer
+ * through the shape directory; `__rho_gc_walk` runs one shape walk in one of
+ * four modes (subtract, mark, flood+count, dispose); `__rho_gc_child` applies
+ * one mode to one child pointer; `__rho_gc_dispose_one` kills one gray
+ * object; `rho_gc_collect` and `rho_abi_reset` are the two exports.
+ */
+const FN_RHO_GC_PUSH = 78;
+const FN_RHO_GC_POP = 79;
+const FN_RHO_GC_TRAILER = 80;
+const FN_RHO_GC_WALK = 81;
+const FN_RHO_GC_DISPOSE_ONE = 82;
+const FN_RHO_GC_COLLECT = 83;
+const FN_RHO_GC_RESET = 84;
+const FN_RHO_GC_CHILD = 85;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -1090,7 +1193,7 @@ function fidx(ord: number): number {
  * and the emitter's validation pass (a scan of every included body) fails
  * first when a body still references an excluded helper.
  */
-let rtMap = new Int32Array(75).fill(-1); // one entry per `runtimeDefs` entry
+let rtMap = new Int32Array(86).fill(-1); // one entry per `runtimeDefs` entry
 
 function rt(ord: number): number {
   const idx = rtMap[ord];
@@ -1169,6 +1272,178 @@ let allocLogEmit = false;
  * emit starts.
  */
 let dropHookIndices = new Map<number, number>();
+
+// ---------------------------------------------------------------------------
+// The cycle registry (`EmitOptions.cycleCollector` / `heapReset`).
+//
+// A gc build (`gcEmit` = either flag) grows every `rho_alloc` block by eight
+// bytes — THE TRAILER — and places it at the END OF THE BLOCK'S SIZE CLASS:
+//
+//   classEnd - 8  gc_next: the registry link (the head lives in the
+//                 g_gc_head global; 0 terminates)
+//   classEnd - 4  gc_state: the mark/state word (see the encodings below)
+//
+// `classEnd` is the capacity the allocator reserved: the size class of
+// `align8(logicalSize) + 8` (`__rho_class_size` of `__rho_class_index`),
+// or the exact grown request when the class ladder runs out (oversized
+// blocks carry no slack, so their class end IS their request's end). The
+// allocation request itself grows to `align8(size) + 8`; the +8 is the
+// stated opt-in cost per object, and the slack between the request and the
+// class capacity — which a plain build also bumps through — is where the
+// trailer usually sits. Every offset the module already carries (the RC
+// header, the type tag, every field) keeps its value.
+//
+// THE CLASS-END LAW is what makes the trailer's offset a pure function of
+// the block's class: every reuse of the block reads and writes the SAME two
+// words, whatever logical size each request carried. That stability is the
+// registry's correctness condition — the state word is EVIDENCE a reused
+// block carries across its free-list round trip (see the reuse law below) —
+// and it is why `__rho_gc_trailer` runs the class ladder instead of reading
+// the shape record's size alone.
+//
+// The state word's encodings:
+//   -1 (0xffffffff)  DEAD — the object left the strong graph (its death walk
+//                    ran, or the collector disposed it). The registry entry
+//                    is STALE but still linked; the next `rho_gc_collect`
+//                    unlinks it (and marks it UNLINKED, so a later reuse
+//                    re-links), and `rho_abi_reset` marks it UNLINKED without
+//                    running its Drop hook again. A dead block on the object
+//                    free list is DEAD.
+//   -2 (0xfffffffe)  UNLINKED — a collector pass removed the entry from the
+//                    list (or a reset rewrote it); the block is not in the
+//                    registry. A reuse must LINK FRESH.
+//    1                LIVE — the block is registered and, between collects,
+//                    freshly allocated or resumed. DURING a collect the value
+//                    keeps an object a Drop hook allocates out of the current
+//                    trial-deletion graph (its color bits read BLACK, so the
+//                    garbage passes skip it).
+//    (buffered << 2) | color   the collector's own encoding while a
+//                    `rho_gc_collect` runs: `buffered` is the Bacon–Rajan
+//                    count (strong_rc minus internal references — the
+//                    external reference count), `color` is 0 WHITE
+//                    (unvisited), 1 BLACK (rooted/live/disposed-out) and
+//                    2 GRAY (visited garbage, pending disposal). Counts past
+//                    2^29 would reach the color bits; an i32 reference count
+//                    that large has broken RC bookkeeping long before, so the
+//                    encoding leans on the same practical bound.
+//
+// THE REUSE LAW (why the states are three, not two): a freed object block
+// stays linked in the registry — unlinking eagerly would walk the list per
+// death — so the registry holds DEAD entries until the next collect folds
+// them out. When `rho_alloc` pops such a block, the stale entry is still
+// linked, and re-linking at the head would reach the block twice and loop
+// the walks. Instead the pop READS the state word (preserved: the gc zero
+// range stops eight bytes short of the class end) and decides:
+//   DEAD    — the block is still in the list at its old position: RESUME it
+//             there (state := LIVE; the link word and the head are untouched;
+//             the block appears exactly once, at its old place).
+//   UNLINKED or zero (virgin memory) — the block is out of the list: LINK
+//             FRESH at the head.
+// Each node then has exactly one in-edge for its whole life (a push gives
+// the old head its new in-edge; an unlink rewires the one predecessor; a
+// fresh link happens only for a block whose in-edge died with its unlink),
+// so every walk from the head visits each registered block exactly once and
+// terminates. The order is no longer pure allocation order — a resumed block
+// sits where it first linked — but it stays deterministic, which is what the
+// collector's answer needs.
+//
+// THE OBJECT/RAW SPLIT (see the FREE_HEADS comment): object blocks recycle
+// through the reserved region's table, raw collection buffers through the
+// gc build's static `gcRawHeads` table. A block never changes teams, so a
+// registry entry can never point into memory a raw buffer now owns.
+//
+// THE SHAPE TABLE rides the static data above the string pool: one directory
+// word per runtime type tag (up to the module's highest) pointing at a
+// record. A record is u32 words:
+//
+//   +0 sizeAligned: align8 of the logical size — the trailer base offset;
+//      0 spells the one dynamic law (a string: align8(20 + masked capacity))
+//   +1 hook: the absolute wasm index of the struct's kept `impl Drop` hook,
+//      0 = none (only user structs can carry one)
+//   +2 kind: 0 plain (struct/cell/closure/tuple), 1 enum, 2 builtin
+//   kind 0: +3 n, then n strong-field offsets (heap && !weak fields; weak
+//           fields observe without keeping alive, so they are not edges)
+//   kind 1: +3 v, then v word offsets from the record start to each
+//           variant's block; a block is [n, offsets...] (the payload slots
+//           of variant i, selected by the tag word's high half)
+//   kind 2: builtins record their sizeAligned only (strings 0 = dynamic);
+//           their child walks (array elements, hash-table live slots) are
+//           inline in `__rho_gc_walk`, keyed by the well-known tags
+//
+// `sizeAligned` is the trailer law's BASE, not the trailer offset itself:
+// `__rho_gc_trailer` adds the class ladder (base + 8 through
+// `__rho_class_index`/`__rho_class_size`, exact when unclassified) exactly
+// like the allocator and the death paths, so all three land on the same
+// two words for every block of a class.
+//
+// The directory is TOTAL over the closed world of a module's tags: every tag
+// the module can produce — builtins 0..10, user structs, tuples, cells,
+// closure capture layouts (dyn boxes share a closure's id), enums — has a
+// record, so a lookup never leaves the table.
+//
+// Registry law: link at allocation (fresh, or resumed in place for a block
+// whose entry is still linked), mark DEAD at death (the disposal walk's end,
+// where the block's class is known; weak-retained blocks die the same way —
+// their entry goes stale at the strong death, and the later weak retirement
+// needs no registry write), lazily unlink at the next collect. The list
+// stays O(live + dead-since-last-collect) across churn.
+// ---------------------------------------------------------------------------
+
+/** The registry trailer's two words: the link, then the mark/state word. */
+const GC_REG_BYTES = 8;
+/** The state word's DEAD marker: a stale, still-linked registry entry. */
+const GC_STATE_DEAD = -1;
+/** The state word's UNLINKED marker: the entry left the list; a reuse
+ * links fresh (see the reuse law above). */
+const GC_STATE_UNLINKED = -2;
+/** The state word's freshly-allocated marker (see the encodings above). */
+const GC_STATE_LIVE = 1;
+/** Color bits of the collector's `(buffered << 2) | color` encoding. */
+const GC_COLOR_WHITE = 0;
+const GC_COLOR_BLACK = 1;
+const GC_COLOR_GRAY = 2;
+/** Record kind codes (see the table layout above). */
+const GC_KIND_PLAIN = 0;
+const GC_KIND_ENUM = 1;
+const GC_KIND_BUILTIN = 2;
+/** First work-stack reservation entry capacity (later steps double it). */
+const GC_WORK_INIT_CAP = 64;
+
+/**
+ * Whether the module currently being emitted carries the cycle registry
+ * (`EmitOptions.cycleCollector` or `heapReset` — either flag links every
+ * allocation, because the reset walks the same registry the collector
+ * frees through): `rho_alloc` grows every object by the trailer, links it,
+ * the death paths mark the state word DEAD, and the shape table rides the
+ * static data. A build with neither flag emits none of it — byte-identical
+ * to the plain shape. `emitWasm` sets it before emitting anything; it runs
+ * to completion before another emit starts.
+ */
+let gcEmit = false;
+/**
+ * Whether the build exports `rho_gc_collect` (`EmitOptions.cycleCollector`):
+ * the collector's helpers, the scratch stack and its globals join the
+ * module. Off in a reset-only build, which links the registry but carries no
+ * collector.
+ */
+let gcCollectEmit = false;
+/**
+ * Absolute base address of the shape table in the static data (above the
+ * string pool, 8-aligned; the data section writes it as its own segment).
+ * The gc body emitters embed it as an immediate. Set only on a gc build;
+ * `emitWasm` sets it before anything references it.
+ */
+let gcShapesBase = 0;
+/**
+ * The gc globals' absolute indices, assigned in `emitWasm` after the
+ * stack-budget check decided the core four: g_gc_head, then — a collector
+ * build only — the scratch stack's base/top/cap. -1 when the build carries
+ * none.
+ */
+let globalGcHead = -1;
+let globalGcWorkBase = -1;
+let globalGcWorkTop = -1;
+let globalGcWorkCap = -1;
 
 /**
  * The OOM abort the allocator's grow path takes when linear memory cannot
@@ -1692,9 +1967,20 @@ function emitRhoClassIndexBody(): Uint8Array {
   return w.bytes;
 }
 
+/**
+ * The free-list head table a block recycles through: the reserved region's
+ * table for OBJECT blocks, and — a gc build only (`EmitOptions
+ * .cycleCollector` / `heapReset`) — the static `gcRawHeads` region for raw
+ * collection buffers (see the FREE_HEADS comment for why the teams never
+ * mix). Every non-gc build answers the one shared table at both calls.
+ */
+function freeListHeadsBase(raw: boolean): number {
+  return raw && gcEmit ? gcRawHeads : FREE_HEADS;
+}
+
 /** Address of the head word of the class `idxLocal` free list, into `headLocal`. */
-function emitFreeListHeadAddr(w: ByteWriter, idxLocal: number, headLocal: number): void {
-  w.byte(OP_I32_CONST).s32(FREE_HEADS);
+function emitFreeListHeadAddr(w: ByteWriter, idxLocal: number, headLocal: number, raw = false): void {
+  w.byte(OP_I32_CONST).s32(freeListHeadsBase(raw));
   w.byte(OP_LOCAL_GET).u32(idxLocal);
   w.byte(OP_I32_CONST).s32(2);
   w.byte(OP_I32_SHL);
@@ -1712,9 +1998,10 @@ function emitFreeListHeadAddr(w: ByteWriter, idxLocal: number, headLocal: number
  * caller must not need it afterwards. Sizes beyond the table's top class
  * cannot be classified (and cannot have been allocated from a table-backed
  * block anyway), so the push is skipped — the block is abandoned like a
- * bump-only allocation.
+ * bump-only allocation. `raw` picks the raw buffers' table in a gc build
+ * (see `freeListHeadsBase`).
  */
-function emitFreeListPush(w: ByteWriter, ptrL: number, sizeL: number, idxL: number, headL: number): void {
+function emitFreeListPush(w: ByteWriter, ptrL: number, sizeL: number, idxL: number, headL: number, raw = false): void {
   w.byte(OP_LOCAL_GET).u32(sizeL);
   w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_INDEX));
   w.byte(OP_LOCAL_SET).u32(idxL);
@@ -1722,7 +2009,7 @@ function emitFreeListPush(w: ByteWriter, ptrL: number, sizeL: number, idxL: numb
   w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
   w.byte(OP_I32_LT_U);
   w.byte(OP_IF).byte(BLOCK_VOID);
-  emitFreeListHeadAddr(w, idxL, headL);
+  emitFreeListHeadAddr(w, idxL, headL, raw);
   // *(ptr) = head (the link to the previous top); head = ptr
   w.byte(OP_LOCAL_GET).u32(ptrL);
   w.byte(OP_LOCAL_GET).u32(headL);
@@ -1738,15 +2025,16 @@ function emitFreeListPush(w: ByteWriter, ptrL: number, sizeL: number, idxL: numb
  * Pop the class `idxLocal` free list (already computed inline by the hot
  * allocators) into `ptrLocal` (0 when the class is empty or unclassifiable),
  * using `headLocal` as scratch. The caller advances the head itself, after it
- * has read the link out of the popped block.
+ * has read the link out of the popped block. `raw` picks the raw buffers'
+ * table in a gc build (see `freeListHeadsBase`).
  */
-function emitFreeListPopKnownIdx(w: ByteWriter, idxL: number, ptrL: number, headL: number): void {
+function emitFreeListPopKnownIdx(w: ByteWriter, idxL: number, ptrL: number, headL: number, raw = false): void {
   // ptr = idx < FREE_LIST_CLASSES ? head[idx] : 0
   w.byte(OP_LOCAL_GET).u32(idxL);
   w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
   w.byte(OP_I32_LT_U);
   w.byte(OP_IF).byte(0x7f); // block type: i32 result
-  emitFreeListHeadAddr(w, idxL, headL);
+  emitFreeListHeadAddr(w, idxL, headL, raw);
   w.byte(OP_LOCAL_GET).u32(headL);
   w.byte(OP_I32_LOAD).u32(2).u32(0);
   w.byte(OP_ELSE);
@@ -1798,9 +2086,11 @@ function emitZeroRange(w: ByteWriter, ptrL: number, sizeL: number, curL: number,
  * path: write the RC header and type tag, increment `g_live_objects`, file
  * the allocation in the leak-report side table (an alloc-log build only;
  * `siteL` is the local holding the site argument), and leave the pointer on
- * the stack.
+ * the stack. A gc build passes `classSizeL` — the local holding the block's
+ * reserved capacity — for the registry link (see the registry section's
+ * reuse law).
  */
-function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number, siteL: number): void {
+function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number, siteL: number, classSizeL?: number): void {
   // Header: strong_rc = 1 (+0), weak_rc = 0 (+4), type_tag = typeId (+8).
   // Enums pass the tag word pre-packed — typeId | (variant << 16) — from the
   // allocEnum site; every other kind passes its plain type id.
@@ -1824,6 +2114,45 @@ function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number, siteL: n
 
   // alloc-log: (ptr, tag, site) -> the side table (a release build: nothing)
   emitAllocLogPutCall(w, ptrL, typeIdL, siteL);
+
+  // gc build: register the block through its class-end trailer
+  // (t = ptr + classSize - 8). The state word carries the reuse law's
+  // evidence: DEAD means the block's stale entry is still linked — RESUME it
+  // in place (state := LIVE; the link word and the head are untouched, the
+  // block appears exactly once at its old position). Anything else — zero
+  // virgin memory or UNLINKED from a past collect — links fresh at the head.
+  // The fresh link's state starts at LIVE: between collects it is
+  // meaningless (the collector's first pass overwrites it), and a Drop
+  // hook's mid-collect allocation reads as live so it sits out the current
+  // pass.
+  if (gcEmit && classSizeL !== undefined) {
+    // t = ptr + (classSize - GC_REG_BYTES); st = *(t + 4)
+    w.byte(OP_LOCAL_GET).u32(ptrL);
+    w.byte(OP_LOCAL_GET).u32(classSizeL);
+    w.byte(OP_I32_CONST).s32(-GC_REG_BYTES);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_LOCAL_TEE).u32(classSizeL); // t rides the spent classSize local
+    w.byte(OP_I32_LOAD).u32(2).u32(4);
+    // if st == DEAD: *(t + 4) = LIVE; return ptr (the resumed branch)
+    w.byte(OP_I32_CONST).s32(GC_STATE_DEAD);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(classSizeL);
+    w.byte(OP_I32_CONST).s32(GC_STATE_LIVE);
+    w.byte(OP_I32_STORE).u32(2).u32(4);
+    w.byte(OP_ELSE);
+    // fresh link: *(t) = g_gc_head; *(t + 4) = LIVE; g_gc_head = ptr
+    w.byte(OP_LOCAL_GET).u32(classSizeL);
+    w.byte(OP_GLOBAL_GET).u32(globalGcHead);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+    w.byte(OP_LOCAL_GET).u32(classSizeL);
+    w.byte(OP_I32_CONST).s32(GC_STATE_LIVE);
+    w.byte(OP_I32_STORE).u32(2).u32(4);
+    w.byte(OP_LOCAL_GET).u32(ptrL);
+    w.byte(OP_GLOBAL_SET).u32(globalGcHead);
+    w.byte(OP_END);
+  }
 
   // return ptr
   w.byte(OP_LOCAL_GET).u32(ptrL);
@@ -1915,7 +2244,12 @@ function emitBumpPath(w: ByteWriter, ptrL: number, sizeL: number, endL: number):
  * the leak-report side table (see the section comment on the helpers). The
  * bump path reserves the FULL class size (see the free-list law), so every
  * block's capacity is its class size and a pop from the request's class
- * always fits.
+ * always fits. A gc build appends the registry trailer's eight bytes to the
+ * request (the class math sees the grown shape), stops the zero range eight
+ * bytes short of the class end (the trailer keeps its previous life's state
+ * word — the reuse law's evidence), and registers the block through its
+ * class-end trailer (resume in place, or link fresh — see the registry
+ * section).
  */
 function emitRhoAllocBody(): Uint8Array {
   // params: 0 = size, 1 = typeId (2 = site in an alloc-log build)
@@ -1929,12 +2263,19 @@ function emitRhoAllocBody(): Uint8Array {
     ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]
     : [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
 
-  // alignedSize = (size + 7) & ~7
+  // alignedSize = (size + 7) & ~7 — a gc build appends the registry trailer's
+  // eight bytes (GC_REG_BYTES): the class math, the bump path and the zero
+  // range below all see the grown request, so the block's capacity covers
+  // payload + trailer exactly like it covers payload alone in a plain build.
   w.byte(OP_LOCAL_GET).u32(0);
   w.byte(OP_I32_CONST).s32(7);
   w.byte(OP_I32_ADD);
   w.byte(OP_I32_CONST).s32(-8);
   w.byte(OP_I32_AND);
+  if (gcEmit) {
+    w.byte(OP_I32_CONST).s32(GC_REG_BYTES);
+    w.byte(OP_I32_ADD);
+  }
   w.byte(OP_LOCAL_SET).u32(base);
 
   // classSize = the block's reserved capacity: idx < 32 ? __rho_class_size(idx)
@@ -1971,14 +2312,29 @@ function emitRhoAllocBody(): Uint8Array {
   emitBumpPath(w, base + 1, base + 6, base + 2);
   w.byte(OP_END); // end $block
 
-  // Zero + header + live count (+ alloc-log put) + return (shared by both
-  // paths; ptr in base+1, end bound in base+2 for the word loop).
-  w.byte(OP_LOCAL_GET).u32(base + 1);
-  w.byte(OP_LOCAL_GET).u32(base);
-  w.byte(OP_I32_ADD);
-  w.byte(OP_LOCAL_SET).u32(base + 2);
+  // Zero + header + live count (+ alloc-log put, + gc link) + return (shared
+  // by both paths; ptr in base+1, end bound in base+2 for the word loop). A
+  // gc build zeroes ptr + (classSize - 8) bytes — the class-end trailer's
+  // words keep their previous life's values, which is exactly the reuse
+  // law's evidence (see the registry section); the alignedSize local is
+  // spent by then and becomes the zero length.
+  if (gcEmit) {
+    w.byte(OP_LOCAL_GET).u32(base + 6);
+    w.byte(OP_I32_CONST).s32(-GC_REG_BYTES);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_LOCAL_SET).u32(base); // zeroLen = classSize - 8
+    w.byte(OP_LOCAL_GET).u32(base + 1);
+    w.byte(OP_LOCAL_GET).u32(base);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_LOCAL_SET).u32(base + 2);
+  } else {
+    w.byte(OP_LOCAL_GET).u32(base + 1);
+    w.byte(OP_LOCAL_GET).u32(base);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_LOCAL_SET).u32(base + 2);
+  }
   emitZeroRange(w, base + 1, base, base + 3, base + 2);
-  emitRcHeaderTail(w, base + 1, 1, siteL);
+  emitRcHeaderTail(w, base + 1, 1, siteL, gcEmit ? base + 6 : undefined);
   w.byte(OP_END);
   return w.bytes;
 }
@@ -2072,7 +2428,7 @@ function emitDropBufferPush(w: ByteWriter, ptrL: number, stride: number | null, 
   } else {
     w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(mulL);
   }
-  emitFreeListPush(w, 6, mulL, idxL, headL);
+  emitFreeListPush(w, 6, mulL, idxL, headL, true); // a raw buffer (a gc build: the raw table)
 }
 
 /**
@@ -2461,6 +2817,972 @@ function emitRhoAllocLogRemoveBody(): Uint8Array {
   return w.bytes;
 }
 
+// ---------------------------------------------------------------------------
+// The cycle collector's helpers (a `EmitOptions.cycleCollector` build; the
+// registry's alloc/link/dead machinery above runs in every gc build). The
+// five-pass Bacon–Rajan adaptation lives in `rho_gc_collect`'s body; these
+// are its limbs.
+// ---------------------------------------------------------------------------
+
+/**
+ * Emit `__rho_gc_push(x: i32)`: push one node pointer onto the collector's
+ * scratch stack. The cells (base / top / cap) are globals — the collector
+ * runs between calls, so nothing else contends for them — and the entries
+ * live in a bump-reserved region that grows by doubling, the drop-stack's
+ * reservation law (a raw advance of the bump pointer, never `rho_alloc`,
+ * whose free-list pop could hand the stack's own memory to an allocation).
+ * A refused grow reports OOM like every bump path (the trap record in trap
+ * mode, the `rho.oom` import in hook mode). The region is kept across
+ * collects; `rho_abi_reset` zeroes the cells so the rewind cannot strand it.
+ */
+function emitGcPushBody(): Uint8Array {
+  // param: 0 = x; locals: 1 = top, 2 = cap, 3 = newCap, 4 = newBase, 5 = newEnd, 6 = newBytes
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+
+  w.byte(OP_GLOBAL_GET).u32(globalGcWorkTop).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_GLOBAL_GET).u32(globalGcWorkCap).byte(OP_LOCAL_SET).u32(2);
+
+  // Fast path: top < cap — store at base + top*4, top += 1.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_GLOBAL_GET).u32(globalGcWorkBase);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+  w.byte(OP_GLOBAL_SET).u32(globalGcWorkTop);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // Grow: newCap = cap == 0 ? 64 : cap * 2; newBytes = newCap * 4.
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_SHL).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(GC_WORK_INIT_CAP).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL).byte(OP_LOCAL_SET).u32(6);
+
+  // newBase = g_heap_ptr; grow as needed; g_heap_ptr = newBase + newBytes.
+  emitBumpPath(w, 4, 6, 5);
+
+  // Move the live entries (a first reservation has none).
+  w.byte(OP_GLOBAL_GET).u32(globalGcWorkBase);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4); // dst = newBase
+  w.byte(OP_GLOBAL_GET).u32(globalGcWorkBase); // src = old base
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL); // len = top * 4
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00);
+  w.byte(OP_END);
+
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_GLOBAL_SET).u32(globalGcWorkBase);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_GLOBAL_SET).u32(globalGcWorkCap);
+
+  // Store the entry at the new base and bump the top.
+  w.byte(OP_GLOBAL_GET).u32(globalGcWorkBase);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+  w.byte(OP_GLOBAL_SET).u32(globalGcWorkTop);
+
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `__rho_gc_pop() -> i32`: pop one node pointer, 0 when the stack is empty. */
+function emitGcPopBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  // top == 0: answer 0. Else top -= 1; answer *(base + top*4).
+  w.byte(OP_GLOBAL_GET).u32(globalGcWorkTop);
+  w.byte(OP_IF).byte(0x7f); // block type: i32 result
+  w.byte(OP_GLOBAL_GET).u32(globalGcWorkTop);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_GLOBAL_SET).u32(globalGcWorkTop);
+  w.byte(OP_GLOBAL_GET).u32(globalGcWorkBase);
+  w.byte(OP_GLOBAL_GET).u32(globalGcWorkTop);
+  w.byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_END);
+  w.byte(OP_END); // end function
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_gc_trailer(x: i32) -> i32`: the address of object `x`'s
+ * registry link word. The shape directory reads the record's `sizeAligned`
+ * (word 0) as the trailer law's BASE — with the one dynamic law spelled
+ * inline: a string records 0 there and the base is align8(20 + masked
+ * capacity) — then runs the allocator's class ladder over `base + 8`: the
+ * block's capacity is `__rho_class_size(__rho_class_index(base + 8))`, exact
+ * (`base + 8`) when the ladder runs out. The link word sits at `x + capacity
+ * - 8`, the mark/state word at `x + capacity - 4` — the same two words the
+ * allocator's zero range stops short of and every reuse reads back (see the
+ * registry section's class-end law). The directory is total over the closed
+ * world of a module's tags (see the registry section's table layout).
+ */
+function emitGcTrailerBody(): Uint8Array {
+  // param: 0 = x; locals: 1 = tag, 2 = rec, 3 = base, 4 = capacity
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+  w.byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(1);
+  // rec = gcShapesBase + DIR[tag] — the directory's words are the records'
+  // table-relative byte offsets, so the record address adds the table base
+  // (local 3 is free until the base lands there, so it holds the offset).
+  w.byte(OP_I32_CONST).s32(gcShapesBase);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_I32_CONST).s32(gcShapesBase);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(2);
+  // base = *rec; the string's dynamic law: align8(STR_DATA + (cap & MASK)).
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_IF).byte(0x7f); // block type: i32 result
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_CAP_MASK).byte(OP_I32_AND);
+  w.byte(OP_I32_CONST).s32(STR_DATA).byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(7).byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(-8).byte(OP_I32_AND);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_SET).u32(3);
+  // capacity = idx < 32 ? __rho_class_size(__rho_class_index(base + 8))
+  //                      : base + 8   (an oversized block carries no slack).
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_CONST).s32(GC_REG_BYTES);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_INDEX));
+  w.byte(OP_LOCAL_TEE).u32(4); // the index doubles as the oversize check's operand
+  w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(0x7f); // block type: i32 result
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_SIZE));
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_CONST).s32(GC_REG_BYTES);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_SET).u32(4);
+  // answer x + capacity - 8: the link word's address (state at +4).
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_CONST).s32(-GC_REG_BYTES);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_END); // end function
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_gc_child(c: i32, mode: i32, color: i32) -> i32`: apply one
+ * walk mode to one child pointer (callers pre-guard null and immortals —
+ * anything below the heap base is not a counted object and carries no
+ * trailer). Returns the number of subgraph edges the mode counted (only the
+ * flood's rank count reads it). The modes:
+ *   0 subtract — the Bacon–Rajan internal-reference pass: buffered -= 1
+ *   1 mark     — root restoration: WHITE children turn `color` and push
+ *   2 flood    — the garbage flood: WHITE children turn GRAY and push (1
+ *                edge), GRAY children re-count (1 edge), BLACK lie outside
+ *   3 dispose  — the collect's kill step: the child's count decays, and a
+ *                GRAY child pushes for its own once-guarded disposal
+ */
+function emitGcChildBody(): Uint8Array {
+  // params: 0 = c, 1 = mode, 2 = color; locals: 3 = trailer, 4 = state/low,
+  //         5 = the flood's edge answer
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_LOCAL_SET).u32(3);
+
+  // mode 0 (subtract): *(t + 4) -= 4 — buffered -= 1 (the color rides the
+  // low two bits, so the count moves in steps of 4). The arm owns mode 0
+  // exactly: the other three fall through to their own arms below.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(-4);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // st = *(t + 4); low = st & 3
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(3).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(4); // low
+
+  // mode 1 (mark): if low == WHITE: state |= color (the low bits are 0, so
+  // `or` writes the color); push. The guard owns WHITE exactly — a BLACK or
+  // GRAY child is outside the flood and must not re-enter the stack.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_OR);
+  w.byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_PUSH));
+  w.byte(OP_END);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // mode 2 (flood + count): WHITE -> GRAY + push + 1 edge; GRAY -> 1 edge;
+  // BLACK (rooted, outside the garbage) -> 0. The answer lands in local 5.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(2);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4); // low
+  w.byte(OP_I32_EQZ); // WHITE exactly: a GRAY child counts its back edge, a
+  w.byte(OP_IF).byte(BLOCK_VOID); // BLACK child lies outside the garbage
+  // WHITE: turn GRAY, push, count the edge
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(GC_COLOR_GRAY);
+  w.byte(OP_I32_OR);
+  w.byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_PUSH));
+  w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_ELSE);
+  // GRAY counts (a back edge or a re-entry), BLACK does not
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_CONST).s32(GC_COLOR_GRAY);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // mode 3 (dispose, the only mode left): rc -= 1; if low == GRAY: push.
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_CONST).s32(GC_COLOR_GRAY);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_PUSH));
+  w.byte(OP_END);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit the hash-table slot walk shared by `__rho_gc_walk`'s modes: for every
+ * LIVE slot (control >= 2 — empties and tombstones hold nothing), apply the
+ * mode to the slot's key and/or value pointer. The slot stride is read off
+ * the object (+28), the same law the drop walk's slot loop uses.
+ */
+function emitGcHashSlots(
+  w: ByteWriter,
+  objL: number,
+  modeL: number,
+  colorL: number,
+  edgesL: number,
+  dropKey: boolean,
+  dropValue: boolean,
+  scratch: { i: number; cap: number; data: number; slot: number },
+): void {
+  w.byte(OP_LOCAL_GET).u32(objL).byte(OP_I32_LOAD).u32(2).u32(HT_CAP).byte(OP_LOCAL_SET).u32(scratch.cap);
+  w.byte(OP_LOCAL_GET).u32(objL).byte(OP_I32_LOAD).u32(2).u32(HT_DATA).byte(OP_LOCAL_SET).u32(scratch.data);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(scratch.i);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(scratch.i).byte(OP_LOCAL_GET).u32(scratch.cap).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(scratch.data);
+  w.byte(OP_LOCAL_GET).u32(scratch.i);
+  w.byte(OP_LOCAL_GET).u32(objL).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_SIZE_FIELD).byte(OP_I32_MUL);
+  w.byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(scratch.slot);
+  // if *(slot) > 1 (unsigned): live slot
+  w.byte(OP_LOCAL_GET).u32(scratch.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_I32_CONST).s32(HT_CTRL_LIVE - 1);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // A child below the heap base (null, or a static immortal — a string
+  // literal can sit in a key slot) is not a counted object: the guard runs
+  // before the mode call, exactly like the walk's other arms. The load runs
+  // twice — the guard consumes the first copy, the call takes the second
+  // (slot loads are side-effect-free).
+  const slotChildGuard = (slotField: number): void => {
+    w.byte(OP_LOCAL_GET).u32(scratch.slot).byte(OP_I32_LOAD).u32(2).u32(slotField);
+    w.byte(OP_I32_CONST).s32(heapBase);
+    w.byte(OP_I32_GE_U);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(scratch.slot).byte(OP_I32_LOAD).u32(2).u32(slotField);
+    w.byte(OP_LOCAL_GET).u32(modeL).byte(OP_LOCAL_GET).u32(colorL);
+    w.byte(OP_CALL).u32(rt(FN_RHO_GC_CHILD));
+    w.byte(OP_LOCAL_GET).u32(edgesL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(edgesL);
+    w.byte(OP_END);
+  };
+  if (dropKey) slotChildGuard(HT_SLOT_KEY);
+  if (dropValue) slotChildGuard(HT_SLOT_VAL);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(scratch.i).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(scratch.i);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+}
+
+/**
+ * Emit `__rho_gc_walk(x: i32, mode: i32, color: i32) -> i32`: run one shape
+ * walk over object `x`'s strong children in `mode` (see `__rho_gc_child`),
+ * answering the edge count. The builtin collection tags walk their dynamic
+ * regions inline — Array[heap] elements, and the LIVE slots of hash tables
+ * with heap keys and/or values — and mode 3 recycles each raw buffer after
+ * its children (the drop walk's own disposal order). Every other tag reads
+ * its shape record: kind 0 walks `n` strong-field offsets, kind 1 selects
+ * the tag word's high half as the variant and walks that variant's block.
+ * Weak slots are not edges (they observe without keeping alive) and never
+ * appear in a record's lists.
+ */
+function emitGcWalkBody(): Uint8Array {
+  // params: 0 = x, 1 = mode, 2 = color
+  // locals: 3 = tag, 4 = rec, 5 = i, 6 = len, 7 = data, 8 = slot addr,
+  //         9 = child, 10 = variant/kind, 11 = block, 12 = edges
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(12);
+
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+  w.byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(3);
+
+  // Array[heap] (2): every element is a strong edge; the element buffer
+  // recycles in dispose mode (cap * 4 — heap slots are always words).
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_CONST).s32(ARRAY_HEAP_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(6); // len
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(7); // data
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(4).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(9);
+  // if child >= heapBase: edges += child(child, mode, color)
+  w.byte(OP_LOCAL_GET).u32(9).byte(OP_I32_CONST).s32(heapBase).byte(OP_I32_GE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(9).byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_CHILD));
+  w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(12);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(3);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitDropBufferPush(w, 0, 4, 4, 5, 6);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(12);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // Set[heap] (9): every live slot's key. Map[heap K/V] (5/6/7): the tag
+  // decides which halves are strong edges.
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_CONST).s32(SET_HEAP_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitGcHashSlots(w, 0, 1, 2, 12, true, false, { i: 5, cap: 6, data: 7, slot: 8 });
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(3);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitDropBufferPush(w, 0, null, 4, 5, 6);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(12);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(MAP_KHEAP_TYPE_TAG).byte(OP_I32_SUB);
+  w.byte(OP_I32_CONST).s32(3);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // dropK = tag != MAP_VHEAP (6); dropV = tag != MAP_KHEAP (5)
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_CONST).s32(MAP_VHEAP_TYPE_TAG);
+  w.byte(OP_I32_NE);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitGcHashSlots(w, 0, 1, 2, 12, true, false, { i: 5, cap: 6, data: 7, slot: 8 });
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_CONST).s32(MAP_KHEAP_TYPE_TAG);
+  w.byte(OP_I32_NE);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitGcHashSlots(w, 0, 1, 2, 12, false, true, { i: 5, cap: 6, data: 7, slot: 8 });
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(3);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitDropBufferPush(w, 0, null, 4, 5, 6);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(12);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // The scalar builtins (0 string, 1 scalar array, 3 bytes, 4 scalar map,
+  // 8 scalar set, 10 byte-packed array) carry no strong children.
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_CONST).s32(ARRAY_BYTE_TYPE_TAG + 1); // 11 — tags below it are builtins
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(12);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // A user tag: the shape record drives the walk (rec = base + DIR[tag];
+  // local 9 holds the table-relative offset while the base joins it).
+  w.byte(OP_I32_CONST).s32(gcShapesBase);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(9);
+  w.byte(OP_I32_CONST).s32(gcShapesBase);
+  w.byte(OP_LOCAL_GET).u32(9).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_LOAD).u32(2).u32(8); // kind at word 2
+  w.byte(OP_I32_CONST).s32(GC_KIND_PLAIN);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // n at word 3; offsets from word 4.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  // off = *(rec + 16 + i*4) — the field's byte offset
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_CONST).s32(16).byte(OP_I32_ADD); // word 4 -> byte 16
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  // child = *(x + off)
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(9);
+  w.byte(OP_LOCAL_GET).u32(9).byte(OP_I32_CONST).s32(heapBase).byte(OP_I32_GE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(9).byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_CHILD));
+  w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(12);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(12);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // Kind 1 (enum): variant = the tag word's high half; the record's variant
+  // table points at each variant's [n, offsets...] block.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_LOAD).u32(2).u32(8);
+  w.byte(OP_I32_CONST).s32(GC_KIND_ENUM);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(6); // v
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+  w.byte(OP_I32_CONST).s32(16).byte(OP_I32_SHR_U).byte(OP_LOCAL_SET).u32(10); // variant
+  // variant < v (a runtime value is type-correct; defensively skip else)
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // blockOff = *(rec + 16 + variant*4); block = rec + blockOff*4
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_CONST).s32(16).byte(OP_I32_ADD); // word 4 -> byte 16
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(0); // word offset of the variant block
+  w.byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(11);
+  w.byte(OP_LOCAL_GET).u32(11).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(6); // n
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  // off = *(block + 4 + i*4); child = *(x + off)
+  w.byte(OP_LOCAL_GET).u32(11);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_CONST).s32(4).byte(OP_I32_ADD); // word 1 -> byte 4
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(9);
+  w.byte(OP_LOCAL_GET).u32(9).byte(OP_I32_CONST).s32(heapBase).byte(OP_I32_GE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(9).byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_CHILD));
+  w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(12);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(12);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // Kind 2 (builtin) and any other record: no strong children from the
+  // record — the builtins walked above.
+  w.byte(OP_LOCAL_GET).u32(12);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_gc_dispose_one(x: i32)`: kill one gray object exactly once.
+ * The record's hook word calls the struct's `impl Drop` first (the same
+ * borrowed-view law the drop walk keeps — the hook reads live fields; a
+ * hook must not resurrect garbage, the standard finalizer law), the dispose
+ * mode walks the children (counts decay, gray children queue), then the
+ * block's registry entry goes DEAD (still linked — the next collect's pass
+ * one unlinks it and marks it UNLINKED), the block recycles at its exact
+ * class size (`(trailer - x) + 8` — the trailer helper's class-end law),
+ * the live counter drops, and an alloc-log build tombstones the leak-report
+ * entry. Builtin tags carry no hook and take their size from the same
+ * record the trailer reads.
+ */
+function emitGcDisposeOneBody(hookType: () => number): Uint8Array {
+  // param: 0 = x; locals: 1 = trailer (then the push size), 2 = rec,
+  //         3 = hook, 4 = tag, 5/6 = free-list push scratch
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+
+  // t = trailer(x)
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_LOCAL_SET).u32(1);
+  // rec = gcShapesBase + DIR[x.tag & 0xffff]; hook = rec[1]. Local 5 holds
+  // the table-relative offset while the base joins it.
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+  w.byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_I32_CONST).s32(gcShapesBase);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_I32_CONST).s32(gcShapesBase);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_LOCAL_SET).u32(3);
+  // if hook (a funcref-table slot): call_indirect hook(x)
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_CALL_INDIRECT).u32(hookType()).byte(0x00); // table 0
+  w.byte(OP_END);
+
+  // children: dispose mode (the walk answers an edge count; dispose discards)
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_CONST).s32(3);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_WALK));
+  w.byte(OP_DROP);
+
+  // *(t + 4) = DEAD — the registry entry goes stale (lazily unlinked).
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(GC_STATE_DEAD);
+  w.byte(OP_I32_STORE).u32(2).u32(4);
+
+  // recycle: push size = (t - x) + 8, the grown request.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_SUB);
+  w.byte(OP_I32_CONST).s32(GC_REG_BYTES);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(1); // size in local 1 (the trailer address is spent)
+  emitFreeListPush(w, 0, 1, 5, 6);
+
+  // g_live_objects -= 1
+  w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
+
+  // alloc-log: the entry goes with the block (a build with the log on)
+  emitAllocLogRemoveCall(w, 0);
+
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_gc_collect() -> i32`: Bacon–Rajan trial deletion over the whole
+ * registry. Five passes over the linked list (each step reads its next
+ * pointer through the shape trailer):
+ *
+ *  1. Unlink + snapshot: stale (DEAD) entries leave the list (their state
+ *     word goes UNLINKED, so a later free-list reuse of the block links
+ *     fresh — the registry section's reuse law); every live entry's state
+ *     becomes `(strong_rc << 2) | WHITE` — the buffered count the trial
+ *     deletion works on.
+ *  2. Subtract internal references: every strong edge from a registered
+ *     object decrements its target's buffered count. For RC the internal
+ *     count IS the strong count, so what remains is the EXTERNAL reference
+ *     count — the algorithm's rootness, computed per object.
+ *  3. Root restoration: everything externally referenced marks BLACK and
+ *     floods BLACK through its strong children — the live set.
+ *  4. Garbage flood + rank: each remaining WHITE island floods GRAY while
+ *     counting nodes, internal edges and islands. The freed answer is the
+ *     subgraph's circuit rank `edges - nodes + islands` — the number of
+ *     independent cycles (a plain mutual pair is one, a ring one, a cycle
+ *     holding a tree still one, two rings joined by a path two). Zombies
+ *     (weak-retained, DEAD since their strong death) are not in the list.
+ *  5. Disposal: every GRAY object dies once — color-guarded against the
+ *     double pushes the disposal walk itself queues — through
+ *     `__rho_gc_dispose_one`.
+ *
+ * Returns the cycle count. Deterministic for a deterministic program: the
+ * registry order is a deterministic function of the run's allocation and
+ * reuse history (a resumed block sits where it first linked — see the
+ * registry section's reuse law) and the passes iterate it exactly.
+ * Full-heap and O(live + dead-since-last-collect) (plus the edge walks) —
+ * idle-time work between calls, never mid-call.
+ */
+function emitGcCollectBody(): Uint8Array {
+  // locals: 0.. = freed, prev, prevT, cur, t, st, nxt, islands, nodes, edges, y
+  const L_FREED = 0;
+  const L_PREV = 1;
+  const L_PREVT = 2;
+  const L_CUR = 3;
+  const L_T = 4;
+  const L_ST = 5;
+  const L_NXT = 6;
+  const L_ISLANDS = 7;
+  const L_NODES = 8;
+  const L_EDGES = 9;
+  const L_Y = 10;
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L_FREED);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L_PREV);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L_PREVT);
+
+  // -- Pass 1: unlink DEAD entries, snapshot buffered counts.
+  w.byte(OP_GLOBAL_GET).u32(globalGcHead).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_LOCAL_SET).u32(L_T);
+  w.byte(OP_LOCAL_GET).u32(L_T).byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_LOCAL_SET).u32(L_ST);
+  w.byte(OP_LOCAL_GET).u32(L_T).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(L_NXT);
+  w.byte(OP_LOCAL_GET).u32(L_ST);
+  w.byte(OP_I32_CONST).s32(GC_STATE_DEAD);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // unlink: prev == 0 -> g_gc_head = next; else *prevT = next. The state
+  // word goes UNLINKED so a later free-list reuse of the block links fresh
+  // instead of resuming an entry that no longer exists (the reuse law).
+  w.byte(OP_LOCAL_GET).u32(L_T);
+  w.byte(OP_I32_CONST).s32(GC_STATE_UNLINKED);
+  w.byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(L_PREV);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_PREVT);
+  w.byte(OP_LOCAL_GET).u32(L_NXT);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(L_NXT).byte(OP_GLOBAL_SET).u32(globalGcHead);
+  w.byte(OP_END);
+  w.byte(OP_ELSE);
+  // state = strong_rc << 2 (WHITE bits are 0)
+  w.byte(OP_LOCAL_GET).u32(L_T);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(2);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_LOCAL_SET).u32(L_PREV);
+  w.byte(OP_LOCAL_GET).u32(L_T).byte(OP_LOCAL_SET).u32(L_PREVT);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(L_NXT).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+
+  // -- Pass 2: subtract internal references.
+  w.byte(OP_GLOBAL_GET).u32(globalGcHead).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L_CUR);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_WALK));
+  w.byte(OP_DROP); // the walk's edge count is meaningless in subtract mode
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+
+  // -- Pass 3: root restoration. Roots: buffered > 0 (state >= 4).
+  w.byte(OP_GLOBAL_GET).u32(globalGcHead).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_LOCAL_SET).u32(L_T);
+  w.byte(OP_LOCAL_GET).u32(L_T).byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_LOCAL_SET).u32(L_ST);
+  w.byte(OP_LOCAL_GET).u32(L_ST);
+  w.byte(OP_I32_CONST).s32(4);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_T);
+  w.byte(OP_LOCAL_GET).u32(L_ST);
+  w.byte(OP_I32_CONST).s32(GC_COLOR_BLACK);
+  w.byte(OP_I32_OR);
+  w.byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(L_CUR);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_PUSH));
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  // drain: flood BLACK through the rooted set
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_POP)).byte(OP_LOCAL_SET).u32(L_Y);
+  w.byte(OP_LOCAL_GET).u32(L_Y).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L_Y);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_CONST).s32(GC_COLOR_BLACK);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_WALK));
+  w.byte(OP_DROP); // mark mode answers no edges
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+
+  // -- Pass 4: garbage flood + rank.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L_ISLANDS);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L_NODES);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L_EDGES);
+  w.byte(OP_GLOBAL_GET).u32(globalGcHead).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_LOCAL_SET).u32(L_T);
+  w.byte(OP_LOCAL_GET).u32(L_T).byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_LOCAL_SET).u32(L_ST);
+  w.byte(OP_LOCAL_GET).u32(L_ST);
+  w.byte(OP_I32_CONST).s32(3);
+  w.byte(OP_I32_AND);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID); // WHITE
+  w.byte(OP_LOCAL_GET).u32(L_ISLANDS).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L_ISLANDS);
+  w.byte(OP_LOCAL_GET).u32(L_T);
+  w.byte(OP_LOCAL_GET).u32(L_ST);
+  w.byte(OP_I32_CONST).s32(GC_COLOR_GRAY);
+  w.byte(OP_I32_OR);
+  w.byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(L_CUR);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_PUSH));
+  // drain the island: count nodes on pop, edges through the flood
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_POP)).byte(OP_LOCAL_SET).u32(L_Y);
+  w.byte(OP_LOCAL_GET).u32(L_Y).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L_NODES).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L_NODES);
+  w.byte(OP_LOCAL_GET).u32(L_EDGES);
+  w.byte(OP_LOCAL_GET).u32(L_Y);
+  w.byte(OP_I32_CONST).s32(2);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_WALK));
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(L_EDGES);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+
+  // freed = edges - nodes + islands
+  w.byte(OP_LOCAL_GET).u32(L_EDGES);
+  w.byte(OP_LOCAL_GET).u32(L_NODES);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_GET).u32(L_ISLANDS);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(L_FREED);
+
+  // -- Pass 5: disposal. Queue the gray set, then kill once each.
+  w.byte(OP_GLOBAL_GET).u32(globalGcHead).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_LOCAL_SET).u32(L_T);
+  w.byte(OP_LOCAL_GET).u32(L_T).byte(OP_I32_LOAD).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(3);
+  w.byte(OP_I32_AND);
+  w.byte(OP_I32_CONST).s32(GC_COLOR_GRAY);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_CUR);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_PUSH));
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_POP)).byte(OP_LOCAL_SET).u32(L_Y);
+  w.byte(OP_LOCAL_GET).u32(L_Y).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  // once-guard: still GRAY (dispose_one flips it to DEAD)
+  w.byte(OP_LOCAL_GET).u32(L_Y).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_I32_LOAD).u32(2).u32(4);
+  w.byte(OP_I32_CONST).s32(3);
+  w.byte(OP_I32_AND);
+  w.byte(OP_I32_CONST).s32(GC_COLOR_GRAY);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_Y);
+  w.byte(OP_CALL).u32(rt(FN_RHO_GC_DISPOSE_ONE));
+  w.byte(OP_END);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+
+  w.byte(OP_LOCAL_GET).u32(L_FREED);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_abi_reset() -> i32`: the whole-heap reset. One registry walk —
+ * every non-DEAD entry runs its shape record's Drop hook exactly once
+ * (registry order, a deterministic function of the run's allocation and
+ * reuse history), and EVERY walked entry's state word goes UNLINKED: the
+ * head zeroes below, so a post-reset reuse of any block must link fresh —
+ * never resume an entry that no longer exists. Then the allocator resets
+ * wholesale: the live counter and the registry head zero, the bump pointer
+ * back to `heapStart`, both free-list head tables emptied (the reserved
+ * object table, and the gc build's static raw table), and (when the build
+ * carries them) the collector's scratch-stack cells and the alloc-log table
+ * cells zeroed so the next use re-reserves. Returns the number of objects
+ * dropped.
+ *
+ * THE VIEW LAW: a reset drops every object, including one a host holds a
+ * view over — legal only while the host holds no view and no unreleased
+ * result (the generated glue refuses by name; a raw host upholds the law
+ * itself). A Drop hook that allocates during the walk sees its object go
+ * with the wholesale reset; hooks must not resurrect, the finalizer law.
+ */
+function emitGcResetBody(hookType: () => number): Uint8Array {
+  // locals: 0 = dropped, 1 = cur, 2 = t, 3 = st, 4 = nxt, 5 = rec,
+  //         6 = hook (then the free-list head sweep's loop index)
+  const L_DROPPED = 0;
+  const L_CUR = 1;
+  const L_T = 2;
+  const L_ST = 3;
+  const L_NXT = 4;
+  const L_REC = 5;
+  const L_HOOK = 6;
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L_DROPPED);
+
+  // The walk: hook each live entry once, count; EVERY walked entry goes
+  // UNLINKED — the head zeroes below, so a post-reset reuse must link fresh,
+  // and a dead-but-still-linked entry (stale since its strong death) must
+  // not read as a resume candidate. A DEAD entry's Drop hook already ran at
+  // its death; it is neither hooked nor counted here.
+  w.byte(OP_GLOBAL_GET).u32(globalGcHead).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_I32_EQZ).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_CALL).u32(rt(FN_RHO_GC_TRAILER)).byte(OP_LOCAL_SET).u32(L_T);
+  w.byte(OP_LOCAL_GET).u32(L_T).byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_LOCAL_SET).u32(L_ST);
+  w.byte(OP_LOCAL_GET).u32(L_T).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(L_NXT);
+  w.byte(OP_LOCAL_GET).u32(L_ST);
+  w.byte(OP_I32_CONST).s32(GC_STATE_DEAD);
+  w.byte(OP_I32_NE);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // rec = gcShapesBase + DIR[cur.tag & 0xffff]; hook = rec[1]. The record's
+  // table-relative offset rides the spent st local while the base joins it
+  // (nxt — the walk's next step — must survive the arm).
+  w.byte(OP_I32_CONST).s32(gcShapesBase);
+  w.byte(OP_LOCAL_GET).u32(L_CUR).byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+  w.byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK).byte(OP_I32_AND);
+  w.byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(L_ST);
+  w.byte(OP_I32_CONST).s32(gcShapesBase);
+  w.byte(OP_LOCAL_GET).u32(L_ST).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L_REC);
+  w.byte(OP_LOCAL_GET).u32(L_REC).byte(OP_I32_LOAD).u32(2).u32(4).byte(OP_LOCAL_SET).u32(L_HOOK);
+  w.byte(OP_LOCAL_GET).u32(L_HOOK);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_CUR);
+  w.byte(OP_LOCAL_GET).u32(L_HOOK);
+  w.byte(OP_CALL_INDIRECT).u32(hookType()).byte(0x00); // table 0
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(L_DROPPED).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L_DROPPED);
+  w.byte(OP_END);
+  // *(t + 4) = UNLINKED — every entry, live or stale (see the walk comment).
+  w.byte(OP_LOCAL_GET).u32(L_T);
+  w.byte(OP_I32_CONST).s32(GC_STATE_UNLINKED);
+  w.byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(L_NXT).byte(OP_LOCAL_SET).u32(L_CUR);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+
+  // The wholesale reset. `heapBase` is the effective heap start (emitWasm
+  // assigns it before any body generates).
+  w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(globalGcHead);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
+  w.byte(OP_I32_CONST).s32(heapBase).byte(OP_GLOBAL_SET).u32(GLOBAL_HEAP_PTR);
+  // 32 object free-list heads: *(FREE_HEADS + i*4) = 0
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L_HOOK); // loop scratch
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(L_HOOK).byte(OP_I32_CONST).s32(FREE_LIST_CLASSES).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_I32_CONST).s32(FREE_HEADS);
+  w.byte(OP_LOCAL_GET).u32(L_HOOK).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(L_HOOK).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L_HOOK);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  if (gcEmit) {
+    // 32 raw free-list heads (the gc build's static second table): zeroed
+    // the same way, so both teams start the fresh module state empty.
+    w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L_HOOK);
+    w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(L_HOOK).byte(OP_I32_CONST).s32(FREE_LIST_CLASSES).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+    w.byte(OP_I32_CONST).s32(gcRawHeads);
+    w.byte(OP_LOCAL_GET).u32(L_HOOK).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+    w.byte(OP_LOCAL_GET).u32(L_HOOK).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L_HOOK);
+    w.byte(OP_BR).u32(0);
+    w.byte(OP_END).byte(OP_END);
+  }
+  if (gcCollectEmit) {
+    // the collector's scratch stack cells: the rewind strands the region,
+    // so the next collect re-reserves.
+    w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(globalGcWorkBase);
+    w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(globalGcWorkTop);
+    w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(globalGcWorkCap);
+  }
+  if (allocLogEmit) {
+    // the leak-report table lived in the heap: its cells go with the rewind.
+    w.byte(OP_I32_CONST).s32(ALLOC_LOG_BASE).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+    w.byte(OP_I32_CONST).s32(ALLOC_LOG_CAP).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+    w.byte(OP_I32_CONST).s32(ALLOC_LOG_USED).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+    w.byte(OP_I32_CONST).s32(ALLOC_LOG_TOMB).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  }
+
+  w.byte(OP_LOCAL_GET).u32(L_DROPPED);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
 /**
  * Emit `__rho_trace_push(namePtr: i32, nameLen: i32, site: i32)`: append one
  * shadow-stack entry — the CALLER function's pool-interned name bytes and
@@ -2827,7 +4149,7 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
   w.byte(OP_I32_LT_U);
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_ELSE);
-  emitFreeListPush(w, 6, 5, 1, 4);
+  emitFreeListPush(w, 6, 5, 1, 4, true); // a raw Bytes buffer (a gc build: the raw table)
   w.byte(OP_END);
   w.byte(OP_END);
 
@@ -2966,6 +4288,44 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
   // the walk skip a second recycle. objSize == 0 means an unknown tag —
   // abandon, never misclassify.
   //
+  // A gc build marks the registry entry DEAD here — the block has left the
+  // strong graph forever, whatever the weak flag says (a weak-retained
+  // block's later retirement needs no registry write). The trailer rides the
+  // CLASS END — the capacity the allocator reserved for this block, computed
+  // through the same ladder `rho_alloc` used — so the write lands on the
+  // same two words every life of the block used (see the registry section's
+  // class-end law). The store is skipped for an unknown tag (size 0), whose
+  // entry the collector then treats as stale by the same marker it cannot
+  // write — impossible for a well-formed heap, defensively abandoned either
+  // way. The free-list push size ends up the exact class size, which
+  // classifies back into the block's own class.
+  if (gcEmit) {
+    // size = (objSize + 7) & -8: the aligned logical size...
+    w.byte(OP_LOCAL_GET).u32(8);
+    w.byte(OP_I32_CONST).s32(7);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_CONST).s32(-8);
+    w.byte(OP_I32_AND);
+    w.byte(OP_LOCAL_SET).u32(8);
+    // if size != 0 (an unknown tag abandons): size += GC_REG_BYTES — the
+    // allocation request the class ladder saw — then the class end.
+    w.byte(OP_LOCAL_GET).u32(8);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(8);
+    w.byte(OP_I32_CONST).s32(GC_REG_BYTES);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_INDEX));
+    w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_SIZE));
+    w.byte(OP_LOCAL_SET).u32(8);
+    w.byte(OP_LOCAL_GET).u32(10);
+    w.byte(OP_LOCAL_GET).u32(8);
+    w.byte(OP_I32_CONST).s32(4);
+    w.byte(OP_I32_SUB);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_CONST).s32(GC_STATE_DEAD);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+    w.byte(OP_END);
+  }
   // Hook modules restore the block's strong count to 0 first: the block was
   // parked at -1 while pending (the dying marker), and a later rho_weak_drop
   // retires it only against a true 0. With the marker law, a nested
@@ -5873,7 +7233,7 @@ function emitRhoRawAllocBody(): Uint8Array {
   w.byte(OP_LOCAL_SET).u32(7);
 
   w.byte(OP_BLOCK).byte(BLOCK_VOID);
-  emitFreeListPopKnownIdx(w, 5, 2, 6);
+  emitFreeListPopKnownIdx(w, 5, 2, 6, true); // the raw buffers' table (a gc build)
   w.byte(OP_LOCAL_GET).u32(2);
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_LOCAL_GET).u32(6);
@@ -6006,6 +7366,19 @@ function emitRhoWeakDropBody(module: IrModule): Uint8Array {
   }
   w.byte(OP_LOCAL_GET).u32(3);
   w.byte(OP_IF).byte(BLOCK_VOID);
+  // A gc build states the grown request (align8(objSize) + 8), the same law
+  // the death walk's push uses; the registry entry died at the strong death,
+  // so the retirement itself needs no registry write.
+  if (gcEmit) {
+    w.byte(OP_LOCAL_GET).u32(3);
+    w.byte(OP_I32_CONST).s32(7);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_CONST).s32(-8);
+    w.byte(OP_I32_AND);
+    w.byte(OP_I32_CONST).s32(GC_REG_BYTES);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_LOCAL_SET).u32(3);
+  }
   emitFreeListPush(w, 0, 3, 1, 2);
   w.byte(OP_END);
 
@@ -6576,10 +7949,10 @@ function emitRhoArrayPushBody(slot: SlotWidth, dropReceiver = true): Uint8Array 
     w.byte(OP_I32_LT_U);
     w.byte(OP_IF).byte(BLOCK_VOID);
     w.byte(OP_ELSE);
-    emitFreeListPush(w, 4, 7, 3, 7);
+    emitFreeListPush(w, 4, 7, 3, 7, true); // the old raw data buffer
     w.byte(OP_END);
   } else {
-    emitFreeListPush(w, 4, 7, 3, 7);
+    emitFreeListPush(w, 4, 7, 3, 7, true); // the old raw data buffer
   }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(16);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_STORE).u32(2).u32(20);
@@ -7118,7 +8491,7 @@ function emitGroupArrayPushBody(layout: GroupArrayLayout): Uint8Array {
   w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
   w.byte(OP_END);
   w.byte(OP_LOCAL_GET).u32(CAP).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(BASE);
-  emitFreeListPush(w, DATA, BASE, CAP, BASE);
+  emitFreeListPush(w, DATA, BASE, CAP, BASE, true); // the old raw data buffer
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(NEWCAP).byte(OP_I32_STORE).u32(2).u32(16);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_I32_STORE).u32(2).u32(20);
   w.byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_LOCAL_SET).u32(DATA);
@@ -7418,7 +8791,7 @@ function emitRhoBytesPushBody(dropReceiver = true): Uint8Array {
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_ELSE);
   w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_SET).u32(7);
-  emitFreeListPush(w, 4, 7, 3, 7);
+  emitFreeListPush(w, 4, 7, 3, 7, true); // the old raw data buffer
   w.byte(OP_END);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(16);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_STORE).u32(2).u32(20);
@@ -7823,7 +9196,7 @@ function emitHtGrow(w: ByteWriter, L: HtInsertLocals, valueSlot: SlotWidth): voi
 
   // The old slot array (cap * slotSize bytes) goes back to its free list.
   w.byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(L.i);
-  emitFreeListPush(w, L.data, L.i, L.j, L.cap);
+  emitFreeListPush(w, L.data, L.i, L.j, L.cap, true); // the old raw slot array
 
   // Install the new table; tombstones are gone, so used = live.
   w.byte(OP_LOCAL_GET).u32(L.obj).byte(OP_LOCAL_GET).u32(L.newCap).byte(OP_I32_STORE).u32(2).u32(HT_CAP);
@@ -13278,6 +14651,14 @@ const RUNTIME_DEPS: number[][] = [
   /* 75 rho_map_get_co */ [1, 2], // the key/receiver drops and the closure tail; no alloc, no dup
   /* 76 rho_map_get8_co */ [1, 2],
   /* 77 rho_map_get8f_co */ [1, 2],
+  /* 78 __rho_gc_push */ [], // its bump path adds __rho_trap in trap OOM mode (see fixedDeps)
+  /* 79 __rho_gc_pop */ [],
+  /* 80 __rho_gc_trailer */ [48, 49], // the class-end law: base + 8 through the class ladder
+  /* 81 __rho_gc_walk */ [78, 85, 49], // children queue through the scratch stack; per-child mode in __rho_gc_child; dispose mode's buffer pushes classify
+  /* 82 __rho_gc_dispose_one */ [80, 81, 49], // trailer, children walk, free-list classification (+ the alloc-log remove when both features ride one build, added below)
+  /* 83 rho_gc_collect */ [79, 80, 81, 82],
+  /* 84 rho_abi_reset */ [80],
+  /* 85 __rho_gc_child */ [78],
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -13312,6 +14693,116 @@ function moduleHasWeakSlots(module: IrModule): boolean {
  */
 function moduleHasDropHooks(module: IrModule): boolean {
   return module.structs.some((s) => s.dropFunc !== undefined);
+}
+
+// ---------------------------------------------------------------------------
+// The gc build's shape table (see the registry section above the alloc-log
+// helpers for the record layout). The builder answers the table's WORDS and
+// the word positions of the Drop-hook entries, so emitWasm can size the
+// reservation before the reachability walk runs and patch the hook words
+// (funcref-table slots) once the kept functions are numbered.
+// ---------------------------------------------------------------------------
+
+/** The builtin tags' aligned logical sizes (the trailer base offsets). */
+const GC_BUILTIN_SIZE_ALIGNED: Record<number, number> = {
+  [STRING_TYPE_TAG]: 0, // dynamic: align8(20 + masked capacity), read off the object
+  [ARRAY_TYPE_TAG]: 24,
+  [ARRAY_HEAP_TYPE_TAG]: 24,
+  [BYTES_TYPE_TAG]: 24,
+  [MAP_TYPE_TAG]: 40, // align8(HT_OBJ_SIZE = 36)
+  [MAP_KHEAP_TYPE_TAG]: 40,
+  [MAP_VHEAP_TYPE_TAG]: 40,
+  [MAP_KVHEAP_TYPE_TAG]: 40,
+  [SET_TYPE_TAG]: 40,
+  [SET_HEAP_TYPE_TAG]: 40,
+  [ARRAY_BYTE_TYPE_TAG]: 24,
+};
+
+interface GcShapeTable {
+  /** The table's u32 words, little-endian order, hooks still 0. */
+  words: number[];
+  /** Record-start word index and type id of every record carrying a hook. */
+  hookPatches: { wordIndex: number; typeId: number }[];
+}
+
+/** The strong (heap && !weak) fields of a struct-like def, as offsets. */
+function gcStrongFields(def: { fields: { heap: boolean; weak?: boolean; offset: number }[] }): number[] {
+  return def.fields.filter((f) => f.heap && f.weak !== true).map((f) => f.offset);
+}
+
+/** The strong (heap && !weak) payload slots of one enum variant, as offsets. */
+function gcStrongSlots(variant: { slots: { heap: boolean; weak?: boolean; offset: number }[] }): number[] {
+  return variant.slots.filter((s) => s.heap && s.weak !== true).map((s) => s.offset);
+}
+
+/** Build the shape table's words for `module` (see the layout above). */
+function buildGcShapeTable(module: IrModule): GcShapeTable {
+  const words: number[] = [];
+  const hookPatches: { wordIndex: number; typeId: number }[] = [];
+
+  // Directory first: one word per tag up to the module's highest.
+  let maxTag = ARRAY_BYTE_TYPE_TAG; // the builtin band 0..10 always records
+  for (const s of module.structs) maxTag = Math.max(maxTag, s.typeId);
+  for (const s of module.cells ?? []) maxTag = Math.max(maxTag, s.typeId);
+  for (const e of module.enums) maxTag = Math.max(maxTag, e.typeId);
+  for (const c of module.closures ?? []) maxTag = Math.max(maxTag, c.typeId);
+  const dirWords = maxTag + 1;
+  for (let i = 0; i < dirWords; i++) words.push(0);
+
+  const recordStarts: number[] = []; // tag -> record start (word index)
+  const emitRecord = (
+    tag: number,
+    sizeAligned: number,
+    kind: number,
+    hook: boolean,
+    body: number[],
+  ): void => {
+    recordStarts[tag] = words.length;
+    words.push(sizeAligned, 0, kind);
+    if (hook) hookPatches.push({ wordIndex: words.length - 2, typeId: tag });
+    words.push(...body);
+  };
+
+  // Builtins: size only (their child walks are inline in __rho_gc_walk).
+  for (const tag of Object.keys(GC_BUILTIN_SIZE_ALIGNED)) {
+    emitRecord(Number(tag), GC_BUILTIN_SIZE_ALIGNED[Number(tag)]!, GC_KIND_BUILTIN, false, [0]);
+  }
+  // Structs (user and tuple), cells, closures: plain field lists. Only
+  // structs can carry hooks; the record spells the slot word for either.
+  for (const s of module.structs) {
+    const strong = gcStrongFields(s);
+    emitRecord(s.typeId, (s.size + 7) & -8, GC_KIND_PLAIN, s.dropFunc !== undefined, [strong.length, ...strong]);
+  }
+  for (const c of module.cells ?? []) {
+    const strong = gcStrongFields(c);
+    emitRecord(c.typeId, (c.size + 7) & -8, GC_KIND_PLAIN, false, [strong.length, ...strong]);
+  }
+  for (const c of module.closures ?? []) {
+    const strong = gcStrongFields({ fields: c.captures });
+    emitRecord(c.typeId, (c.size + 7) & -8, GC_KIND_PLAIN, false, [strong.length, ...strong]);
+  }
+  // Enums: per-variant blocks, selected by the tag word's high half.
+  for (const e of module.enums) {
+    const variants = e.variants.map((v) => gcStrongSlots(v));
+    // words: [sizeA, hook, kind=1, v, p0..p(v-1), blocks...]
+    const start = words.length;
+    recordStarts[e.typeId] = start;
+    words.push((e.size + 7) & -8, 0, GC_KIND_ENUM, variants.length);
+    const tableIndex = words.length;
+    for (let i = 0; i < variants.length; i++) words.push(0); // pointer patch below
+    for (let i = 0; i < variants.length; i++) {
+      words[start + tableIndex - start + i] = words.length - start; // word offset from record start
+      words.push(variants[i]!.length, ...variants[i]!);
+    }
+  }
+
+  // Point the directory at the records (byte addresses; the base rides the
+  // body emitters as an immediate, so the words here are table-relative
+  // until emitWasm adds gcShapesBase).
+  for (const [tag, start] of recordStarts.entries()) {
+    words[tag] = start * 4;
+  }
+  return { words, hookPatches };
 }
 
 /**
@@ -13526,13 +15017,34 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           ? counterBase + 12 * module.funcs.length
           : module.heapStart
       : -1;
-  const heapStart = covBase >= 0
-    ? covBase + 4 * covStmts!.length
-    : debugInfo !== undefined
-      ? debugStepBase + debugInfo.shadowBytes
-      : countersOn
-        ? counterBase + 12 * module.funcs.length
-        : module.heapStart;
+  // The gc builds' shape table (`EmitOptions.cycleCollector` / `heapReset`)
+  // rides the static data above everything else: its word count is a pure
+  // function of the module's types, so the reservation sized here — before
+  // the auto-fit computes the page count — and the segment written at the
+  // end of assembly come from the same builder. The hook words patch after
+  // the kept functions are numbered; the size does not depend on them.
+  const gcOn = opts?.cycleCollector === true || opts?.heapReset === true;
+  const gcShapeInfo = gcOn ? buildGcShapeTable(module) : undefined;
+  const beforeShapes =
+    covBase >= 0
+      ? covBase + 4 * covStmts!.length
+      : debugInfo !== undefined
+        ? debugStepBase + debugInfo.shadowBytes
+        : countersOn
+          ? counterBase + 12 * module.funcs.length
+          : module.heapStart;
+  let heapStart =
+    gcShapeInfo !== undefined
+      ? ((beforeShapes + 7) & -8) + gcShapeInfo.words.length * 4
+      : beforeShapes;
+  // A gc build's static raw free-list head table (`FREE_LIST_CLASSES` words,
+  // see FREE_HEADS): 8-aligned between the other static regions and the
+  // shape table, zero-initialized memory so the heads start empty. Only gc
+  // builds carry it; every other build's layout is untouched.
+  if (gcOn) {
+    gcRawHeads = heapStart;
+    heapStart += FREE_LIST_CLASSES * 4;
+  }
   const dataPages = Math.ceil(heapStart / 65536);
   let initialPages: number;
   if (requestedPages === undefined) {
@@ -13593,6 +15105,15 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // build emits none of it — the table helpers stay out, and the module
   // stays byte-identical to the unchecked shape.
   allocLogEmit = opts?.allocLog === true;
+  // The cycle registry (`EmitOptions.cycleCollector` / `heapReset`): either
+  // flag links every allocation; the collector's helpers join only with the
+  // collector flag. Off in every other build — byte-identical to the plain
+  // shape. The shape table's base lands above every other static region,
+  // 8-aligned; the gc globals follow the core four (assigned after the
+  // stack-budget check decided whether g_stack exists).
+  gcEmit = gcOn;
+  gcCollectEmit = opts?.cycleCollector === true;
+  gcShapesBase = gcShapeInfo !== undefined ? (beforeShapes + 7) & -8 : 0;
   // The stack-budget check defaults on; `false` (or the CLI's
   // `stack-budget = 0`) removes it entirely — no g_stack global, no prologue
   // work, no frame-size measurement.
@@ -13601,6 +15122,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     throw new Error(`emitWasm: stackBudget must be a positive integer or false, found ${String(opts?.stackBudget)}`);
   }
   stackEmit = stackBudget === false ? { on: false, budget: DEFAULT_STACK_BUDGET } : { on: true, budget: stackBudget };
+  // The gc globals follow the core four (g_heap_ptr, g_live_objects,
+  // g_trap_offset, and g_stack when the check is on): the registry head in
+  // every gc build, then — a collector build only — the scratch stack's
+  // base/top/cap. The body emitters embed the indices.
+  globalGcHead = gcEmit ? (stackEmit.on ? 4 : 3) : -1;
+  globalGcWorkBase = gcCollectEmit ? globalGcHead + 1 : -1;
+  globalGcWorkTop = gcCollectEmit ? globalGcHead + 2 : -1;
+  globalGcWorkCap = gcCollectEmit ? globalGcHead + 3 : -1;
 
   const types = new TypeTable();
   const funcTypeIndices: number[] = [];
@@ -13785,6 +15314,18 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     ["rho_map_get_co", [I, I, I, I], [I, I], true],
     ["rho_map_get8_co", [I, I, I, I], [I, J], true],
     ["rho_map_get8f_co", [I, I, I, I], [I, F], true],
+    // The cycle registry's collector (ordinals 78+, appended so the existing
+    // ordinals never move; see the registry section). Included only in a
+    // cycle-collector build — `rho_gc_collect` seeded — except the reset,
+    // which a heap-reset build includes alone.
+    ["__rho_gc_push", [I], [], false],
+    ["__rho_gc_pop", [], [I], true],
+    ["__rho_gc_trailer", [I], [I], true],
+    ["__rho_gc_walk", [I, I, I], [I], true],
+    ["__rho_gc_dispose_one", [I], [], false],
+    ["rho_gc_collect", [], [I], true],
+    ["rho_abi_reset", [], [I], true],
+    ["__rho_gc_child", [I, I, I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -14533,6 +16074,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // `__rho_live_objects` is exported from every module (the host's exit-time
   // leak checks read it), so its helper is always in.
   called.add("__rho_live_objects");
+  // The gc exports: `rho_gc_collect` only in a cycle-collector build,
+  // `rho_abi_reset` only in a heap-reset one. Either flag's registry
+  // machinery (the alloc/link/dead writes) rides the allocator bodies, whose
+  // emit-time flags are already set — no inclusion edge for those.
+  if (gcCollectEmit) {
+    called.add("rho_gc_collect");
+  }
+  if (opts?.heapReset === true) {
+    called.add("rho_abi_reset");
+  }
   // The debug build's shadow call stack: every call site whose callee has a
   // rho frame pushes one entry through `__rho_trace_push` (the emitter
   // writes the pushes, not the IR — the IR `call`s keep their own names).
@@ -14828,6 +16379,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     () => emitCompositeMapGetInlineBody(WORD_SLOT, () => compositeEqCallType(types)),
     () => emitCompositeMapGetInlineBody(WIDE_SLOT, () => compositeEqCallType(types)),
     () => emitCompositeMapGetInlineBody(F64_SLOT, () => compositeEqCallType(types)),
+    // The cycle registry's collector (see the registry section). The hook
+    // type — `(i32) -> ()` for the record-driven call_indirect — interns at
+    // body-build time (the type section serializes after every body).
+    emitGcPushBody,
+    emitGcPopBody,
+    emitGcTrailerBody,
+    emitGcWalkBody,
+    () => emitGcDisposeOneBody(() => types.intern([I], [])),
+    emitGcCollectBody,
+    () => emitGcResetBody(() => types.intern([I], [])),
+    emitGcChildBody,
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");
@@ -14844,18 +16406,27 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // bodies' edge sets.
   const fixedDeps = RUNTIME_DEPS.map((deps, ord) => {
     const out = ord === FN_RHO_DROP && moduleHasWeakSlots(module) ? [...deps, FN_RHO_WEAK_DROP] : [...deps];
+    // A gc build's death walk computes the class-end trailer through the
+    // class ladder (the registry section's class-end law); the class index
+    // for the free-list push is a standing edge, the class size joins only
+    // here.
+    if (gcEmit && ord === FN_RHO_DROP) out.push(FN_RHO_CLASS_SIZE);
     // The alloc-log build's table edges: `rho_alloc`'s tail files every
     // allocation, the disposal walk removes every death. (A release build
     // emits neither call and pulls neither helper.)
     if (allocLogEmit && ord === FN_RHO_ALLOC) out.push(FN_RHO_ALLOCLOG_PUT);
     if (allocLogEmit && ord === FN_RHO_DROP) out.push(FN_RHO_ALLOCLOG_REMOVE);
+    // A build with both the log and the collector: the collector's own
+    // disposal tombstones the leak-report entry too, so the table keeps
+    // counting exactly what `__rho_live_objects` counts.
+    if (allocLogEmit && ord === FN_RHO_GC_DISPOSE_ONE) out.push(FN_RHO_ALLOCLOG_REMOVE);
     // In trap OOM mode every body with a bump path (the two allocators, the
     // drop-stack reservation, the trace-stack reservation and the alloc-log
     // table's growth) reports through `__rho_trap`.
     if (
       oomEmit === "trap" &&
       (ord === FN_RHO_ALLOC || ord === FN_RHO_RAW_ALLOC || ord === FN_RHO_DROP_PUSH ||
-        ord === FN_RHO_TRACE_PUSH || ord === FN_RHO_ALLOCLOG_PUT)
+        ord === FN_RHO_TRACE_PUSH || ord === FN_RHO_ALLOCLOG_PUT || ord === FN_RHO_GC_PUSH)
     ) {
       out.push(FN_RHO_TRAP);
     }
@@ -15234,8 +16805,28 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   // Table section: the funcref table backing function values (one entry per
   // hoisted closure body / fn-reference thunk), present only when needed.
-  // Compacted: slots whose creating code was dropped left with it.
+  // Compacted: slots whose creating code was dropped left with it. A gc
+  // build appends the kept Drop hooks: the shape records' hook words hold
+  // TABLE SLOTS (the record-driven `call_indirect` needs the function in the
+  // table), patched into the shape words before the data segment assembles.
   const table: string[] = keptTable ?? rawTable;
+  if (gcEmit && gcShapeInfo !== undefined) {
+    // Slot 0 is reserved: a record's hook word of 0 spells "no hook", so no
+    // hook may live there. The filler (any kept function — the dispatch
+    // never calls it) occupies the slot whenever the rest of the module
+    // created no table of its own, and every hook lands at slot 1 up.
+    if (table.length === 0) {
+      table.push("__rho_live_objects");
+    }
+    for (const patch of gcShapeInfo.hookPatches) {
+      const hookFn = module.structs.find((s) => s.typeId === patch.typeId)?.dropFunc;
+      if (hookFn === undefined) continue;
+      const idx = funcIndices.get(hookFn);
+      if (idx === undefined) continue; // the hook's struct is only built in dead code
+      table.push(hookFn);
+      gcShapeInfo.words[patch.wordIndex] = table.length - 1;
+    }
+  }
   let tablePayload: ByteWriter | undefined;
   let elemPayload: ByteWriter | undefined;
   if (table.length > 0) {
@@ -15277,9 +16868,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // Global section: g_heap_ptr (mut i32 = heapStart), g_live_objects (mut i32 = 0),
   // g_trap_offset (mut i32 = 0, the staged source offset a checked access
   // helper's trap path reads), and — with the stack-budget check on — g_stack
-  // (mut i32 = 0, the byte counter the prologues charge and the return paths discharge)
+  // (mut i32 = 0, the byte counter the prologues charge and the return paths discharge).
+  // A gc build appends g_gc_head (the cycle registry's head) and — a
+  // collector build — the scratch stack's base/top/cap.
+  const gcGlobalCount = gcEmit ? (gcCollectEmit ? 4 : 1) : 0;
   const globalPayload = new ByteWriter();
-  globalPayload.u32(stackEmit.on ? 4 : 3);
+  globalPayload.u32((stackEmit.on ? 4 : 3) + gcGlobalCount);
   // Global 0: g_heap_ptr
   globalPayload
     .byte(ValType.I32)
@@ -15303,6 +16897,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     .byte(OP_END);
   // Global 3: g_stack (stack-budget check on only; see EmitOptions.stackBudget)
   if (stackEmit.on) {
+    globalPayload
+      .byte(ValType.I32)
+      .byte(0x01) // mutable
+      .byte(OP_I32_CONST)
+      .s32(0)
+      .byte(OP_END);
+  }
+  // The gc globals: g_gc_head (0 = empty registry), then the scratch
+  // stack's base (0 = never reserved), top and capacity.
+  for (let i = 0; i < gcGlobalCount; i++) {
     globalPayload
       .byte(ValType.I32)
       .byte(0x01) // mutable
@@ -15381,6 +16985,27 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
         paramNames: ["", ""],
         result: { kind: "scalar", name: "i32" },
       },
+    });
+  }
+  // The gc builds' two exports: `rho_gc_collect` (Bacon–Rajan over the
+  // registry, answering the cycles freed) and `rho_abi_reset` (drop
+  // everything, rewind the allocator, answer the objects dropped). The
+  // section records them like any export, so the generated glue and
+  // declarations know they exist (and never declare them as API).
+  if (gcCollectEmit) {
+    exports.push({
+      name: "rho_gc_collect",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_gc_collect")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
+    });
+  }
+  if (opts?.heapReset === true) {
+    exports.push({
+      name: "rho_abi_reset",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_abi_reset")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
     });
   }
   // main and its `_start` wrapper export only in a program build. A library
@@ -15611,6 +17236,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       ];
       dataSegments.push({ addr: TRAP_SOURCE_NAME, bytes: nameBytes });
     }
+  }
+  // The gc build's shape table (see the registry section): the directory
+  // first, then the records — hook words already patched with their
+  // funcref-table slots. The base is the 8-aligned reservation the memory
+  // layout sized above.
+  if (gcShapeInfo !== undefined) {
+    const bytes: number[] = [];
+    for (const word of gcShapeInfo.words) {
+      bytes.push(word & 0xff, (word >>> 8) & 0xff, (word >>> 16) & 0xff, (word >>> 24) & 0xff);
+    }
+    dataSegments.push({ addr: gcShapesBase, bytes });
   }
   if (dataSegments.length > 0) {
     const dataPayload = new ByteWriter();

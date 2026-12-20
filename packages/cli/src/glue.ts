@@ -56,6 +56,14 @@
  * the call on, view or not; a kernel that transforms it in place and
  * returns it hands the same region back through the result view.
  *
+ * The whole-heap reset ([build] heap-reset in the manifest): when the module
+ * exports `rho_abi_reset`, the object gains `reset()` — it drops every heap
+ * object (each Drop hook exactly once), rewinds the allocator, and answers
+ * the objects dropped. The view law reaches it too: a reset frees the very
+ * memory every view wraps, so one live view refuses the call by name
+ * (`release(view)` first); a raw `WebAssembly.Instance` host upholds the
+ * law itself.
+ *
  * Char mapping ([web.chars] in the manifest, per export): a `char` value
  * rides a wasm i32 and maps to its code point number by default; the
  * configuration maps an export's char values to one-character strings
@@ -205,7 +213,7 @@ export interface GlueResult {
   js: string;
   /** The full `.d.ts` text for the glue's surface, newline-terminated. */
   dts: string;
-  /** How many module methods the glue exposes (excluding `liveObjects` and `release`). */
+  /** How many module methods the glue exposes (excluding `liveObjects`, `release` and `reset`). */
   exports: number;
   /** Export names skipped by the declaration generator, if any. */
   skipped: string[];
@@ -720,6 +728,15 @@ export interface GlueDeclarationOptions {
    */
   views?: Map<string, GlueResolvedViews>;
   /**
+   * The module exports `rho_abi_reset` — the whole-heap reset build
+   * (`[build] heap-reset` in the manifest). The declarations add a
+   * `reset()` method carrying the view law: it drops every heap object
+   * (each Drop hook exactly once), rewinds the allocator, and answers the
+   * objects dropped, and it refuses while any view the glue handed out is
+   * live — the rewind frees the very memory every view wraps.
+   */
+  reset?: boolean;
+  /**
    * The module's file name as it sits beside the glue (`app.wasm`), spelled
    * in the `load` declaration's doc comment and in the parameter's
    * optionality: with it the glue reads the sibling module when `load` is
@@ -866,7 +883,9 @@ class CompositeTsTypes {
  * name rides along: `loadApp` for module `app`) resolving to the module
  * object interface (`AppRhoModule`) with one method per export plus a
  * `liveObjects()` leak counter and — when any export crosses a buffer result
- * as a view — a `release(view)` for the objects those views wrap, and the
+ * as a view — a `release(view)` for the objects those views wrap, and —
+ * when the build carries the whole-heap reset — a `reset()` that refuses
+ * while any view it handed out is live — and the
  * imports interface (`AppRhoImports`) for the module's externs with the
  * import-side spelling the glue enforces (a rich result carries `| null`, the
  * allocation-failure report — one law, `rhoValueTsType`'s `"glue-import"`
@@ -1039,6 +1058,16 @@ export function generateGlueDeclarations(
     }
     const union = VIEW_CLASS_ORDER.filter((c) => viewClasses.has(c)).join(" | ");
     lines.push(`  release(view: ${union}): void;`);
+  }
+  if (opts?.reset) {
+    lines.push(
+      "  /** The whole-heap reset ([build] heap-reset): drops every heap object",
+      "   *  (each Drop hook exactly once), rewinds the allocator, and answers the",
+      "   *  objects dropped. Legal only while the host holds no view — a live",
+      "   *  view (release(view) first) refuses the call with a TypeError.",
+      "   */",
+    );
+    lines.push("  reset(): number;");
   }
   lines.push("  /** Live heap objects — the module's exit-time leak counter. */");
   lines.push("  liveObjects(): number;");
@@ -1789,6 +1818,11 @@ export function generateGlue(
   // The view registry and release() exist only when some export hands out a
   // view result — pay for what the boundary uses.
   const hasViews = [...resolved.values()].some((v) => v.result);
+  // The whole-heap reset's glue surface: the module exports rho_abi_reset
+  // ([build] heap-reset), so reset() joins the object — refusing by name
+  // while any view it handed out is live, because the rewind frees the very
+  // memory every view wraps.
+  const hasReset = abi.exports.some((e) => e.kind === "fn" && e.name === "rho_abi_reset");
   // Validation applies to scalars too, so `fail` exists whenever any export
   // is exposed; the buffer machinery only when a rich value crosses.
   if (declaredNames.size > 0) {
@@ -1837,6 +1871,24 @@ export function generateGlue(
     emit("    VIEWS.delete(view);");
     emit("    FREE(obj);");
     emit("  };");
+    emit("");
+  }
+  if (hasReset) {
+    emit("  // The whole-heap reset ([build] heap-reset): drops every heap object —");
+    emit("  // each Drop hook exactly once — rewinds the allocator, and answers the");
+    emit("  // objects dropped. LEGAL ONLY WHILE THE HOST HOLDS NO VIEW: a view this");
+    emit("  // module handed out points into the memory the rewind frees, so one");
+    emit("  // live view refuses the call by name (release(view) first).");
+    if (hasViews) {
+      emit("  const reset = () => {");
+      emit("    if (VIEWS.size > 0) {");
+      emit(`      throw new TypeError("reset: the module still holds a live view — release(view) first; a reset frees the memory every view wraps");`);
+      emit("    }");
+      emit("    return M.rho_abi_reset();");
+      emit("  };");
+    } else {
+      emit("  const reset = () => M.rho_abi_reset();");
+    }
     emit("");
   }
 
@@ -2344,6 +2396,9 @@ export function generateGlue(
   if (hasViews) {
     emit("    release,");
   }
+  if (hasReset) {
+    emit("    reset,");
+  }
   emit("    liveObjects: () => M.__rho_live_objects(),");
   emit("  };");
   emit("}");
@@ -2352,6 +2407,7 @@ export function generateGlue(
     ...(opts?.moduleName !== undefined ? { moduleName: opts.moduleName } : {}),
     ...(charStrings.size > 0 ? { charStrings } : {}),
     ...(hasViews ? { views: resolved } : {}),
+    ...(hasReset ? { reset: true } : {}),
     ...(opts?.wasmName !== undefined ? { wasmName: opts.wasmName } : {}),
   });
 
