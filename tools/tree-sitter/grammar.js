@@ -116,7 +116,15 @@ module.exports = grammar({
   ],
 
   rules: {
-    source_file: ($) => repeat($._item),
+    // The file's `#![...]` attributes ride before the first item (today
+    // exactly the module-level contract `#![requires(name)]`); every item
+    // may carry `#[...]` attributes above it. The grammar accepts the two
+    // SHAPES — `#[ word(...) ]` and its `#![ ... ]` twin — without naming
+    // the words: which words exist is the real parser's pointed-refusal law
+    // (an unknown attribute or capability name is E0100 there), and naming
+    // them here would mint keyword tokens that steal ordinary identifiers
+    // (`not`, `requires` as call names) from every other rule.
+    source_file: ($) => seq(repeat($.attribute_inner), repeat($._item)),
 
     // rho identifiers are ASCII: a letter or underscore, then letters,
     // digits and underscores. This is also the grammar's `word`, from which
@@ -125,7 +133,9 @@ module.exports = grammar({
 
     // ---- Items ------------------------------------------------------------
 
-    _item: ($) =>
+    _item: ($) => seq(repeat($.attribute), $._item_body),
+
+    _item_body: ($) =>
       choice(
         $.import_declaration,
         $.constant_declaration,
@@ -135,6 +145,37 @@ module.exports = grammar({
         $.enum_declaration,
         $.trait_declaration,
         $.impl_declaration,
+      ),
+
+    // `#[cfg(simd)]`, `#[cfg(not(simd))]`, `#[requires(threads)]` — the
+    // attribute word and its parenthesized predicate. A hyphenated
+    // capability name (`relaxed-simd`) reads as one name: identifiers carry
+    // no `-` anywhere else, so the join is unambiguous.
+    attribute: ($) =>
+      seq(
+        "#",
+        "[",
+        field("word", $.identifier),
+        "(",
+        optional(field("predicate", $.attribute_predicate)),
+        ")",
+        "]",
+      ),
+
+    attribute_predicate: ($) =>
+      choice($.attribute_name, seq($.identifier, "(", field("name", $.attribute_name), ")")),
+
+    attribute_name: ($) => seq($.identifier, repeat(seq("-", $.identifier))),
+
+    attribute_inner: ($) =>
+      seq(
+        "#!",
+        "[",
+        field("word", $.identifier),
+        "(",
+        field("name", $.attribute_name),
+        ")",
+        "]",
       ),
 
     import_declaration: ($) =>
@@ -265,9 +306,16 @@ module.exports = grammar({
           ),
         ),
         "{",
-        repeat($.function_declaration),
+        repeat($.method_declaration),
         "}",
       ),
+
+    // An impl block's method: the same shape as a function declaration, plus
+    // the `#[...]` attribute run a method may carry. (The top-level item
+    // rule already prefixes its own attribute run, so reusing
+    // function_declaration there would double-count — this wrapper keeps
+    // the two positions' node shapes honest.)
+    method_declaration: ($) => seq(repeat($.attribute), $.function_declaration),
 
     // ---- Types ------------------------------------------------------------
 

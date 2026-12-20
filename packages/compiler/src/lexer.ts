@@ -85,6 +85,7 @@ export type TokenKind =
   | "LBracket"
   | "RBracket"
   | "Question"
+  | "Hash"
   // Special
   | "Eof"
   | "Invalid";
@@ -1109,6 +1110,11 @@ export function tokenize(
         break;
       case 63: // '?'
         pushOp("Question", 1);
+        break;
+      case 35: // '#'
+        // The attribute marker: `#[...]` on an item, `#![...]` at the top of
+        // a module. The parser reads the form; the lexer only tokenizes.
+        pushOp("Hash", 1);
         break;
       case 59: // ';'
         pushOp("Semi", 1);
