@@ -127,6 +127,9 @@ const step = (frame: number, stmt: number): void => {
 };
 
 const stdoutChunks: string[] = [];
+/** The program's whole stdin, served as one chunk followed by end of input. */
+let stdin: Uint8Array | undefined;
+let stdinFed = false;
 let exitReported = false;
 const reportExit = (exit: number, error?: string): void => {
   if (exitReported) return;
@@ -134,17 +137,22 @@ const reportExit = (exit: number, error?: string): void => {
   post({ type: "exited", exit, ...(error !== undefined ? { error } : {}) });
 };
 
-parentPort?.on("message", (msg: { type: string; wasm?: Uint8Array; breakpoints?: ArmedBreakpoint[]; stopOnEntry?: boolean }) => {
+parentPort?.on("message", (msg: { type: string; wasm?: Uint8Array; breakpoints?: ArmedBreakpoint[]; stopOnEntry?: boolean; input?: Uint8Array }) => {
   if (msg.type !== "start" || msg.wasm === undefined) return;
   arm(msg.breakpoints ?? []);
   stopOnEntry = msg.stopOnEntry === true;
+  stdin = msg.input;
   const run = async (): Promise<void> => {
     let instance: WebAssembly.Instance;
     try {
       instance = await instantiateRho(msg.wasm!, (text) => {
         stdoutChunks.push(text);
         post({ type: "output", text });
-      }, () => null, {
+      }, () => {
+        if (stdin === undefined || stdinFed) return null;
+        stdinFed = true;
+        return stdin;
+      }, {
         imports: { rho_debug: { step } },
       });
     } catch (err) {

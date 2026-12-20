@@ -10,10 +10,15 @@
  * The debuggee itself is behind `DebuggeeRunner`: the Node adapter runs it
  * in a worker thread (`runner.ts`, the blocking step hook parks in
  * `Atomics.wait`); the playground runs it in its own page worker over the
- * same seam. This file is browser-safe.
+ * same seam. This file is browser-safe in the strong sense — it imports
+ * nothing from the compiler bundle. The instrumented compile is injected
+ * (`DebugSessionOptions.compile`): the Node adapter passes the compiler's
+ * own `compile` (the single-file shape a launched program needs), and the
+ * browser playground passes its project compile (the loaded `compileProject`
+ * with the std layer and `debug: "full"`), or skips the compile altogether
+ * through `adopt` when it already holds the instrumented wasm.
  */
 
-import { compile, type Diagnostic } from "@play-rho/compiler";
 import {
   decodeLocalValue,
   lineSpan,
@@ -24,6 +29,31 @@ import {
   type DebugSectionFrame,
   type DebugSectionLocal,
 } from "./section.js";
+
+/** What an injected compile answers for `launch`: the instrumented wasm,
+ * or the compile's story as pre-formatted lines. */
+export interface DebugCompileOutput {
+  ok: boolean;
+  /** The compile errors, one per line, when `ok` is false. */
+  error?: string;
+  /** The instrumented module when `ok` is true. */
+  wasm?: Uint8Array;
+}
+
+/** The compile hook a host injects (see the module comment for both shapes). */
+export type DebugCompile = (source: string, path?: string) => DebugCompileOutput;
+
+/** Construction options: everything that varies by host. */
+export interface DebugSessionOptions {
+  /**
+   * The instrumented compile `launch` uses. The Node adapter (rho-dap)
+   * passes the compiler's own `compile` with `build: { debug: "full" }` and
+   * the diagnostics rendered; the playground passes its project compile.
+   * Without it `launch` fails with a pointed message — `adopt` needs no
+   * compile and works regardless.
+   */
+  compile?: DebugCompile;
+}
 
 /** How a resume proceeds: run to the next breakpoint (or the exit), or
  * stop at the statement the flavor names. */
@@ -36,6 +66,15 @@ export interface ArmedBreakpoint {
   stmt: number;
 }
 
+/** One shadow-call-stack frame, read at the moment the debuggee parked:
+ * the executing function's name and the statement site's 0-based offset
+ * into the composite source. The DAP layer reports one frame; the
+ * playground's call-stack panel renders the rest. */
+export interface DebugStackFrame {
+  name: string;
+  offset: number;
+}
+
 /** The runner seam the session drives; see `runner.ts` for the Node
  * worker implementation. */
 export interface DebuggeeRunner {
@@ -43,19 +82,28 @@ export interface DebuggeeRunner {
    * Compile-free start: instantiate the instrumented module and run its
    * `main()` in the debuggee. `breakpoints` arm before the first statement
    * executes; `stopOnEntry` stops at the first statement site of the entry
-   * frame.
+   * frame. `input`, when given, is the whole of the program's stdin
+   * (served as one chunk followed by end of input — the same law
+   * `executeProgram` applies); the Node debuggee serves it the same way.
    */
-  start(opts: { wasm: Uint8Array; breakpoints: ArmedBreakpoint[]; stopOnEntry: boolean }): void;
+  start(opts: {
+    wasm: Uint8Array;
+    breakpoints: ArmedBreakpoint[];
+    stopOnEntry: boolean;
+    input?: Uint8Array | undefined;
+  }): void;
   /** Resume a stopped debuggee: the mode decides the next stop. */
   resume(mode: ResumeMode, breakpoints: ArmedBreakpoint[]): void;
   /** The paused debuggee's whole linear memory (the reads the panel needs). */
   readMemory(): Promise<Uint8Array | undefined>;
-  /** The debuggee stopped at a statement site. */
-  onStopped(cb: (ev: { frame: number; stmt: number }) => void): void;
+  /** The debuggee stopped at a statement site. `stack`, when given, is the
+   * shadow call stack at the park (innermost first). */
+  onStopped(cb: (ev: { frame: number; stmt: number; stack?: DebugStackFrame[] }) => void): void;
   /** The debuggee's decoded stdout, chunk by chunk as the module writes. */
   onOutput(cb: (text: string) => void): void;
-  /** The debuggee's main returned (or the module failed to instantiate). */
-  onExited(cb: (ev: { exit: number; error?: string }) => void): void;
+  /** The debuggee's main returned (or the module failed to instantiate).
+   * `live`, when given, is the heap's live-object count after the return. */
+  onExited(cb: (ev: { exit: number; error?: string; live?: number }) => void): void;
   /** Tear the debuggee down. */
   dispose(): void;
 }
@@ -89,19 +137,22 @@ export class DebugSession {
   private stopped = false;
   private exited = false;
   private disposed = false;
-  private readonly stopListeners: ((ev: { frame: number; stmt: number }) => void)[] = [];
-  private readonly exitListeners: ((ev: { exit: number; error?: string }) => void)[] = [];
+  private readonly stopListeners: ((ev: { frame: number; stmt: number; stack?: DebugStackFrame[] }) => void)[] = [];
+  private readonly exitListeners: ((ev: { exit: number; error?: string; live?: number }) => void)[] = [];
   private readonly outputListeners: ((text: string) => void)[] = [];
 
-  constructor(private readonly makeRunner: () => DebuggeeRunner) {}
+  constructor(
+    private readonly makeRunner: () => DebuggeeRunner,
+    private readonly opts: DebugSessionOptions = {},
+  ) {}
 
   /** Subscribe to the debuggee's stops (the DAP layer emits StoppedEvent). */
-  onStop(cb: (ev: { frame: number; stmt: number }) => void): void {
+  onStop(cb: (ev: { frame: number; stmt: number; stack?: DebugStackFrame[] }) => void): void {
     this.stopListeners.push(cb);
   }
 
   /** Subscribe to the debuggee's exit (the DAP layer emits the exit pair). */
-  onExit(cb: (ev: { exit: number; error?: string }) => void): void {
+  onExit(cb: (ev: { exit: number; error?: string; live?: number }) => void): void {
     this.exitListeners.push(cb);
   }
 
@@ -122,8 +173,9 @@ export class DebugSession {
   }
 
   /**
-   * Compile the program for debugging. Diagnostics (when the source does
-   * not compile) come back formatted, one per line.
+   * Compile the program for debugging (through the injected compile) and
+   * hold it ready for `start`. Diagnostics (when the source does not
+   * compile) come back formatted, one per line.
    */
   async launch(source: string, path?: string): Promise<LaunchResult> {
     this.dispose();
@@ -132,14 +184,34 @@ export class DebugSession {
     this.section = undefined;
     this.runner = undefined;
     this.compiledWasm = undefined;
-    const compiled = compile(source, {
-      ...(path !== undefined ? { path } : {}),
-      build: { debug: "full" },
-    });
-    if (!compiled.ok) {
-      return { ok: false, error: formatDiagnostics(compiled.diagnostics, source) };
+    if (this.opts.compile === undefined) {
+      return { ok: false, error: "the session has no compiler bound: pass DebugSessionOptions.compile or adopt a compiled module" };
     }
-    const section = readDebugSection(compiled.wasm!);
+    const compiled = this.opts.compile(source, path);
+    if (!compiled.ok || compiled.wasm === undefined) {
+      return { ok: false, error: compiled.error ?? "the compile produced no module" };
+    }
+    return this.adopt(compiled.wasm, source, path);
+  }
+
+  /**
+   * Adopt an already-compiled instrumented module: the playground's shape,
+   * where the page compiled the whole project itself (`compileProject` with
+   * the std layer and `build: { debug: "full" }` — a compile the session's
+   * single-source `launch` cannot spell). The source is the composite the
+   * wasm's statement offsets address; every breakpoint and stop position
+   * resolves against it. Undefined-on-no-tables follows `launch`: a module
+   * without a readable `rho_debug` section (or without statement sites)
+   * gives the debugger nothing to stop at.
+   */
+  adopt(wasm: Uint8Array, source: string, path?: string): LaunchResult {
+    this.dispose();
+    this.source = source;
+    this.path = path;
+    this.section = undefined;
+    this.runner = undefined;
+    this.compiledWasm = undefined;
+    const section = readDebugSection(wasm);
     if (section === undefined || section.frames.length === 0) {
       // A program with no statement boundaries has nothing to stop at: it
       // would run to completion untouched. The compile succeeded, so the
@@ -147,7 +219,7 @@ export class DebugSession {
       return { ok: false, error: "this program has no statements to stop at; the debugger needs a statement boundary" };
     }
     this.section = section;
-    this.compiledWasm = compiled.wasm!;
+    this.compiledWasm = wasm;
     return { ok: true };
   }
 
@@ -194,8 +266,10 @@ export class DebugSession {
   }
 
   /** Start the debuggee: instantiate and run `main()` under the armed
-   * breakpoints. The stopped/exited callbacks fire as the run goes. */
-  start(stopOnEntry = false): void {
+   * breakpoints. The stopped/exited callbacks fire as the run goes.
+   * `input`, when given, is the program's whole stdin (one chunk, then end
+   * of input). */
+  start(stopOnEntry = false, input?: Uint8Array): void {
     if (this.section === undefined || this.disposed) return;
     this.stopped = false;
     this.exited = false;
@@ -216,7 +290,7 @@ export class DebugSession {
     runner.onOutput((text) => {
       for (const cb of this.outputListeners) cb(text);
     });
-    runner.start({ wasm, breakpoints: this.armedList(), stopOnEntry });
+    runner.start({ wasm, breakpoints: this.armedList(), stopOnEntry, ...(input !== undefined ? { input } : {}) });
   }
 
   private compiledWasm: Uint8Array | undefined;
@@ -308,18 +382,4 @@ export class DebugSession {
     this.stopped = false;
     this.exited = false;
   }
-}
-
-/** The compile diagnostics, rendered one per line the way the CLI prints
- * them: `error[E0200]: message` with the 1-based position when known. */
-function formatDiagnostics(diagnostics: Diagnostic[], source: string): string {
-  return diagnostics
-    .map((d) => {
-      const pos = offsetToPosition(source, d.start);
-      const file = d.file !== undefined ? `${d.file}:` : "";
-      const severity = d.severity === "warning" ? "warning" : "error";
-      const code = d.code !== undefined ? `[${d.code}] ` : "";
-      return `${file}${pos.line}:${pos.column}: ${severity}: ${code}${d.message}`;
-    })
-    .join("\n");
 }

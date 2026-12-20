@@ -14,13 +14,46 @@
 
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { compile, type Diagnostic } from "@play-rho/compiler";
 import { DebugSession } from "./session.js";
+import { offsetToPosition } from "./section.js";
 import { WorkerRunner } from "./runner.js";
 import { DapServer, type DapRequest } from "./dap.js";
 
+/**
+ * The compile diagnostics, rendered one per line the way the CLI prints
+ * them: `error[E0200]: message` with the 1-based position when known. The
+ * session's launch reports the compile's story through this text (the
+ * session itself is compiler-free; the Node adapter owns the rendering).
+ */
+function formatDiagnostics(diagnostics: Diagnostic[], source: string): string {
+  return diagnostics
+    .map((d) => {
+      const pos = offsetToPosition(source, d.start);
+      const file = d.file !== undefined ? `${d.file}:` : "";
+      const severity = d.severity === "warning" ? "warning" : "error";
+      const code = d.code !== undefined ? `[${d.code}] ` : "";
+      return `${file}${pos.line}:${pos.column}: ${severity}: ${code}${d.message}`;
+    })
+    .join("\n");
+}
+
 /** The framed message reader: Content-Length headers, then the JSON body. */
 function serve(input: NodeJS.ReadableStream, output: NodeJS.WritableStream, onDone: () => void): void {
-  const server = new DapServer(new DebugSession(() => new WorkerRunner()), (msg) => {
+  const server = new DapServer(new DebugSession(() => new WorkerRunner(), {
+    // The Node compile: the single-source instrumented build a launched
+    // program needs, with the diagnostics rendered for the transport. The
+    // playground binds its own project compile (or adopts its wasm).
+    compile: (source, path) => {
+      const compiled = compile(source, {
+        ...(path !== undefined ? { path } : {}),
+        build: { debug: "full" },
+      });
+      return compiled.ok && compiled.wasm !== undefined
+        ? { ok: true, wasm: compiled.wasm }
+        : { ok: false, error: formatDiagnostics(compiled.diagnostics, source) };
+    },
+  }), (msg) => {
     const body = Buffer.from(JSON.stringify(msg), "utf8");
     output.write(`Content-Length: ${body.length}\r\n\r\n`);
     output.write(body);

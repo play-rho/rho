@@ -1,7 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { compile, type Diagnostic } from "@play-rho/compiler";
 import { DapServer, type DapEvent, type DapMessage, type DapRequest, type DapResponse } from "../src/debug/dap.js";
 import { DebugSession } from "../src/debug/session.js";
+import { offsetToPosition } from "../src/debug/section.js";
 import { WorkerRunner } from "../src/debug/runner.js";
 
 /**
@@ -20,13 +22,37 @@ import { WorkerRunner } from "../src/debug/runner.js";
  * let's own binding is not visible at its own boundary.
  */
 
+/** The compile diagnostics, rendered one per line the way the CLI prints
+ * them — the same rendering `main.ts` binds for the real transport. */
+function formatDiagnostics(diagnostics: Diagnostic[], source: string): string {
+  return diagnostics
+    .map((d) => {
+      const pos = offsetToPosition(source, d.start);
+      const file = d.file !== undefined ? `${d.file}:` : "";
+      const severity = d.severity === "warning" ? "warning" : "error";
+      const code = d.code !== undefined ? `[${d.code}] ` : "";
+      return `${file}${pos.line}:${pos.column}: ${severity}: ${code}${d.message}`;
+    })
+    .join("\n");
+}
+
 /** A DAP client stub: sends requests, collects everything that arrives. */
 class DapClientStub {
   readonly messages: DapMessage[] = [];
   private seq = 100;
   private readonly waiters: ((msg: DapMessage) => void)[] = [];
 
-  readonly server = new DapServer(new DebugSession(() => new WorkerRunner()), (msg) => {
+  readonly server = new DapServer(new DebugSession(() => new WorkerRunner(), {
+    compile: (source, path) => {
+      const compiled = compile(source, {
+        ...(path !== undefined ? { path } : {}),
+        build: { debug: "full" },
+      });
+      return compiled.ok && compiled.wasm !== undefined
+        ? { ok: true, wasm: compiled.wasm }
+        : { ok: false, error: formatDiagnostics(compiled.diagnostics, source) };
+    },
+  }), (msg) => {
     this.messages.push(msg);
     for (const waiter of [...this.waiters]) waiter(msg);
   }, {});

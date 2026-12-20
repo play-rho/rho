@@ -233,6 +233,14 @@
                   <input id="wrap-toggle" type="checkbox" />
                   <span data-i18n="pg.wrap">Wrap long lines</span>
                 </label>
+                <!-- The debugger's switch: on, Run compiles the instrumented
+                     build (debug = "full"), the gutter arms breakpoints and
+                     a stopped run parks in the Debugger tab. Off, Run is
+                     today's plain build, byte for byte. -->
+                <label class="pg-tools-check">
+                  <input id="debug-toggle" type="checkbox" />
+                  <span data-i18n="pg.debug.toggle">Debugger (gutter breakpoints)</span>
+                </label>
                 <!-- The keyboard block: the chords the page answers to,
                      listed where the settings live. The editor's tooltips
                      and context menu name their chords at the point of
@@ -323,6 +331,9 @@
                 <button class="pg-panel-tab" data-tab="tests" type="button" role="tab" aria-selected="false">
                   <span data-i18n="pg.panel.tests">Tests</span>
                 </button>
+                <button class="pg-panel-tab" data-tab="debug" type="button" role="tab" aria-selected="false">
+                  <span data-i18n="pg.panel.debug">Debugger</span>
+                </button>
               </div>
               <button
                 class="pg-tb-iconbtn pg-panel-close"
@@ -396,6 +407,12 @@
                 </div>
                 <ul class="panel-body tests-list" id="tests" data-i18n="pg.tests.empty">No test files in this project. Add a name.test.rho file and write a std/test suite.</ul>
               </div>
+              <!-- The debugger: controls, status, the call stack and the
+                   stopped frame's locals. The engine (playground.ts) hands
+                   the container to the debugger facade, which owns the
+                   content from here; the tab is reachable any time, and the
+                   controls answer disabled until a debug run is live. -->
+              <div class="pg-panel-view" data-view="debug" id="debug-panel"></div>
             </div>
           </div>
         </section>

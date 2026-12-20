@@ -101,6 +101,9 @@ importers:
       '@play-rho/compiler':
         specifier: workspace:*
         version: link:../compiler
+      '@play-rho/lsp':
+        specifier: workspace:*
+        version: link:../lsp
       '@play-rho/playground':
         specifier: workspace:*
         version: link:../playground
