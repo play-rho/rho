@@ -8601,6 +8601,80 @@ fn decodePrefix(wire: Bytes) -> Option[i32] {
     { message: "exported functions cannot take or return 'V': a value struct is an inline group of wasm locals and the host ABI carries single values and heap pointers" }],
 
 
+  // ---- std/decimal: the money fixed-point ----
+  // The unit's own laws end to end: the money law (0.1 + 0.2 == 0.3
+  // exactly, the infix spelling riding impl Eq's value equality), the
+  // string round-trip fixed point at the i128 edge spelling, the total
+  // overflow law (saturation at the sign's edge, the zero-divisor edges,
+  // fraction digits paying toward zero before the bound), the two
+  // rounding modes at the exact ties, and the strict parse's positioned
+  // refusals. Each probe compiles through the real pipeline and ends
+  // leak-free; the exact-answer grids live in tools/std.test.mjs's
+  // JS BigInt twin.
+  ["decimal/money-laws-leakfree", "STDDEP " + `import "std/decimal";
+
+fn main() -> i32 {
+  let a = decimal::fromString("0.1").0;
+  let b = decimal::fromString("0.2").0;
+  let c = decimal::fromString("0.3").0;
+  if a + b != c { return 1; }
+  println(decimal::toDecimalString(a + b));
+  let d = decimal::fromString("-17014118346046923173168730371588410.5727").0;
+  let back = decimal::fromString(decimal::toDecimalString(d)).0;
+  if back != d { return 2; }
+  println(decimal::toDecimalString(d));
+  if decimal::fromString("1.0").0 != decimal::fromString("1.00").0 { return 3; }
+  println(decimal::compare(decimal::fromString("1.0").0, decimal::fromString("1.00").0));
+  if decimal::toF64(decimal::fromString("0.1").0) != 0.1 { return 4; }
+  println(decimal::toF64(decimal::fromString("-12.75").0));
+  0
+}
+`, "0.3\n-17014118346046923173168730371588410.5727\n0\n-12.75\n", 0],
+  ["decimal/overflow-law-leakfree", "STDDEP " + `import "std/decimal";
+
+fn main() -> i32 {
+  let mx = decimal::fromString("170141183460469231731687303715884105727").0;
+  let one = decimal::fromI64(1);
+  println(decimal::toDecimalString(decimal::add(mx, one)));
+  println(decimal::toDecimalString(decimal::sub(one, mx)));
+  println(decimal::toDecimalString(decimal::add(decimal::fromString("860000000000000000000000000000000000.00").0, decimal::fromString("860000000000000000000000000000000000.00").0)));
+  println(decimal::toDecimalString(decimal::div(mx, decimal::fromI64(0), 2, decimal::Round::HalfAway)));
+  println(decimal::toDecimalString(decimal::div(decimal::fromI64(0), decimal::fromI64(0), 2, decimal::Round::HalfAway)));
+  println(decimal::toDecimalString(decimal::mul(decimal::fromString("1.000000000000000001").0, decimal::fromString("3.000000000000000002").0)));
+  0
+}
+`, "170141183460469231731687303715884105727\n-170141183460469231731687303715884105726\n1720000000000000000000000000000000000.0\n170141183460469231731687303715884105727\n0.00\n3.000000000000000005\n", 0],
+  ["decimal/rounding-modes-leakfree", "STDDEP " + `import "std/decimal";
+
+fn main() -> i32 {
+  let h = decimal::Round::HalfAway;
+  let e = decimal::Round::Banker;
+  println(decimal::toDecimalString(decimal::div(decimal::fromI64(1), decimal::fromI64(8), 2, h)));
+  println(decimal::toDecimalString(decimal::div(decimal::fromI64(1), decimal::fromI64(8), 2, e)));
+  println(decimal::toDecimalString(decimal::quantize(decimal::fromString("2.5").0, 0, e)));
+  println(decimal::toDecimalString(decimal::quantize(decimal::fromString("3.5").0, 0, e)));
+  println(decimal::toDecimalString(decimal::quantize(decimal::fromString("1.005").0, 2, h)));
+  println(decimal::toDecimalString(decimal::trunc(decimal::fromString("-1.9").0)));
+  println(decimal::toDecimalString(decimal::round(decimal::fromString("-0.5").0, h)));
+  0
+}
+`, "0.13\n0.12\n2\n4\n1.01\n-1\n-1\n", 0],
+  ["decimal/parse-refusals-leakfree", "STDDEP " + `import "std/decimal";
+
+fn main() -> i32 {
+  let e1 = decimal::fromString("12x3").1.unwrap();
+  println("\${e1.msg}@\${e1.pos}");
+  let e2 = decimal::fromString("0.1234567890123456789").1.unwrap();
+  println("\${e2.msg}@\${e2.pos}");
+  let e3 = decimal::fromString("200000000000000000000000000000000000000").1.unwrap();
+  println("\${e3.msg}@\${e3.pos}");
+  let e4 = decimal::fromString("-.5").1.unwrap();
+  println("\${e4.msg}@\${e4.pos}");
+  println(decimal::toDecimalString(decimal::fromString("+007.250").0));
+  0
+}
+`, "unexpected character@2\ntoo many fraction digits@20\nvalue out of range@38\nexpected a digit@1\n7.250\n", 0],
+
   // ---- the one mutability law ----
   // A builtin mutator is a write through the binding: a `let` root refuses
   // with the mut-self voice naming the method, the same program on a `let
