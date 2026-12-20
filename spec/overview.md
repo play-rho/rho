@@ -185,7 +185,24 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   re-checked at every call site, so recursion and generic-calling-generic re-check the
   bound per instantiation. Inside the body, a method call on a parameter declared with a
   bare type parameter must be provided by one of that parameter's bounds, and it dispatches
-  statically to the impl of the concrete type the parameter was instantiated with.
+  statically to the impl of the concrete type the parameter was instantiated with. A
+  bound may name an imported trait qualified, like every imported type: `T: json::ToJson`.
+- Synthesized impls: the compiler writes impls the way it writes the Show printer — no
+  derive, no attribute syntax (item 32's answer). The json tree contracts live beside
+  the `Json` type in std/json as ordinary traits: `trait ToJson { fn toJson(self) -> Json; }`,
+  and `trait FromJson` whose one method is a conversion like `From`'s — the impl header
+  names the type and `fn fromJson(v: Json) -> Result[T, JErr]` takes no `self`. A
+  `.toJson()` call, a `T: json::ToJson` / `T: json::FromJson` bound, or
+  `json.parseAs[T](text)` materializes the compiler-provided impl for the concrete type
+  the first time the program needs it, one function per type, never-needed costing
+  nothing; a user `impl` (either trait, written over any declared type) always wins,
+  and a generic type's impl is synthesized per instantiation. The shape is a law, not
+  a choice: a struct's field names are the keys written in key order, `Option` is
+  nullable, a payload-less enum variant is the string of its name, a payload variant is
+  a `{"tag": Name, "values": [...]}` object, tuples and arrays are arrays, and
+  serialize∘decode∘serialize is a fixed point; a member with no tree form (a `Map`/`Set`
+  — a table's member order is its history, not a document law — a `weak`, a function
+  value, a fixed array) leaves the type without impls and refuses at the call site.
 - Inherent impls: `impl Name { ... }`, including generic `impl Name[T] { ... }`.
 - Weak references: `weak[T]`, created with `weak_new` and turned into an `Option[T]` with
   `weak_upgrade`.

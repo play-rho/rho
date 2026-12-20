@@ -1,0 +1,474 @@
+/**
+ * The synthesized ToJson/FromJson impls (the Show precedent): every runtime
+ * shape rides the real pipeline through the toolchain's std — the traits
+ * live in std/json, so the probes compile as multi-file projects with the
+ * builtin `std` dependency — leak-free, with the diagnostics the contract
+ * refuses by pinned exactly.
+ *
+ * The law under test:
+ * - a struct's fields are keys in key order; a tuple/Array is an array;
+ *   Option is nullable (None → null); Result is {"ok": …} / {"err": …};
+ * - a payload-less enum variant is the string of its name; a payload
+ *   variant is {"tag": Name, "values": [...]} with the payloads in
+ *   declaration order — the shape is pinned here in code, never in prose;
+ * - `p.toJson()` and `json.parseAs[T](text)` are the entry points, the
+ *   round trip a fixed point;
+ * - a user impl (either trait) wins over the synthesized form;
+ * - a recursive shape terminates (the signature registers before the body
+ *   checks, so the nested need resolves by name);
+ * - a member with no tree form — a Map/Set, a weak, a function value, a
+ *   fixed array — refuses with the contract named, at the call site;
+ * - the FromJson impl form is a conversion (one non-self method decoding
+ *   the tree into the header's type); its malformations are each refused
+ *   with their own voice, and the ordinary trait law still refuses a
+ *   non-self method on any other trait.
+ */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { checkProject, compileProject, instantiateRho } from "../src/index.js";
+
+const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
+const STD_DIR = fileURLToPath(new URL("../../../../std/", import.meta.url));
+
+/** The disk resolver the CLI compiles with. */
+function resolveImport(path: string, importingFile: string): string | null {
+  try {
+    return readFileSync(resolve(dirname(importingFile), path), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** A project over the repo root with the toolchain std as its dependency. */
+function stdProject(source: string): ReturnType<typeof compileProject> {
+  return compileProject(source, {
+    path: join(REPO.replace(/[/\\]+$/, ""), "json-synthesis-probe.rho"),
+    resolve: resolveImport,
+    scopes: [
+      {
+        dir: REPO.replace(/[/\\]+$/, ""),
+        dependencies: [{ name: "std", root: STD_DIR.replace(/[/\\]+$/, "") }],
+      },
+    ],
+  });
+}
+
+/** Compile+run a std probe, asserting main's result and a clean leak check. */
+async function runMain(source: string, expected: number | bigint, wantOutput?: string): Promise<void> {
+  const compiled = stdProject(source);
+  assert.equal(
+    compiled.result.ok,
+    true,
+    `compile failed: ${JSON.stringify(compiled.result.diagnostics, null, 2)}`,
+  );
+  assert.ok(compiled.result.wasm);
+  assert.ok(compiled.result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(compiled.result.rcVerify)}`);
+  let stdout = "";
+  const instance = await instantiateRho(compiled.result.wasm.slice(), (t) => {
+    stdout += t;
+  });
+  const main = instance.exports.main as () => number | bigint;
+  const live = instance.exports.__rho_live_objects as () => number;
+  const value = main();
+  assert.equal(BigInt(value), BigInt(expected));
+  assert.equal(live(), 0, "must end with zero live objects");
+  if (wantOutput !== undefined) assert.equal(stdout, wantOutput, `stdout: ${JSON.stringify(stdout)}`);
+}
+
+/** The one compile error a std probe must carry, spelled exactly. */
+function expectDiagnostic(source: string, message: string): void {
+  const checked = checkProject(source, {
+    path: join(REPO.replace(/[/\\]+$/, ""), "json-synthesis-probe.rho"),
+    resolve: resolveImport,
+    scopes: [
+      {
+        dir: REPO.replace(/[/\\]+$/, ""),
+        dependencies: [{ name: "std", root: STD_DIR.replace(/[/\\]+$/, "") }],
+      },
+    ],
+  });
+  assert.equal(checked.ok, false, "expected a compile error, got ok");
+  assert.ok(
+    checked.diagnostics.some((d) => d.message === message),
+    `expected the diagnostic '${message}', got: ${JSON.stringify(checked.diagnostics.map((d) => d.message))}`,
+  );
+}
+
+describe("the synthesized ToJson/FromJson impls", () => {
+  it("a struct rides the tree and back, the round trip a fixed point", async () => {
+    await runMain(
+      `
+      import "std/json";
+
+      struct Sensor {
+        label: string,
+        reading: i64,
+        ratio: f64,
+        raw: Bytes,
+        active: bool,
+      }
+
+      fn main() -> Result[i32, string] {
+        let s = Sensor { label: "attic", reading: 42, ratio: 2.5, raw: "b".intoBytes(), active: true };
+        let doc = json::serializeText(s.toJson());
+        if doc != "{\\"active\\":true,\\"label\\":\\"attic\\",\\"ratio\\":2.5,\\"raw\\":\\"b\\",\\"reading\\":42}" {
+          return Result::Err("shape");
+        }
+        let back: Sensor = json::parseAs[Sensor](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
+        if json::serializeText(back.toJson()) != doc {
+          return Result::Err("not a fixed point");
+        }
+        Result::Ok(0)
+      }
+    `,
+      0,
+      "",
+    );
+  });
+
+  it("the enum shapes are pinned: bare string, tag plus values", async () => {
+    await runMain(
+      `
+      import "std/json";
+
+      enum Event {
+        Boot,
+        Key(string),
+        Move(i32, i32),
+      }
+
+      fn main() -> Result[i32, string] {
+        if json::serializeText(Event::Boot.toJson()) != "\\"Boot\\"" {
+          return Result::Err("bare shape");
+        }
+        let doc = json::serializeText(Event::Move(3, 4).toJson());
+        if doc != "{\\"tag\\":\\"Move\\",\\"values\\":[3,4]}" {
+          return Result::Err("payload shape");
+        }
+        let back: Event = json::parseAs[Event](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
+        if json::serializeText(back.toJson()) != doc {
+          return Result::Err("not a fixed point");
+        }
+        Result::Ok(0)
+      }
+    `,
+      0,
+      "",
+    );
+  });
+
+  it("a recursive chain terminates; Option is nullable; Result is ok/err", async () => {
+    await runMain(
+      `
+      import "std/json";
+
+      struct Chain {
+        val: i32,
+        next: Option[Chain],
+      }
+
+      fn main() -> Result[i32, string] {
+        let c = Chain { val: 1, next: Option::Some(Chain { val: 2, next: Option::None }) };
+        let doc = json::serializeText(c.toJson());
+        if doc != "{\\"next\\":{\\"next\\":null,\\"val\\":2},\\"val\\":1}" {
+          return Result::Err("chain shape");
+        }
+        if json::serializeText(Result::Err("x").toJson()) != "{\\"err\\":\\"x\\"}" {
+          return Result::Err("result shape");
+        }
+        let back: Chain = json::parseAs[Chain](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
+        if json::serializeText(back.toJson()) != doc {
+          return Result::Err("not a fixed point");
+        }
+        Result::Ok(0)
+      }
+    `,
+      0,
+      "",
+    );
+  });
+
+  it("a user impl wins over the synthesized form in both directions", async () => {
+    await runMain(
+      `
+      import "std/json";
+
+      struct Custom {
+        n: i32,
+      }
+
+      impl json::ToJson for Custom {
+        fn toJson(self) -> json::Json {
+          json::Json::Str("custom".intoBytes())
+        }
+      }
+
+      impl json::FromJson for Custom {
+        fn fromJson(v: json::Json) -> Result[Custom, json::JErr] {
+          match json::asText(v) {
+            Option::Some("custom") => Result::Ok(Custom { n: 99 }),
+            _ => Result::Err(json::JErr { msg: "not the custom spelling", pos: 0 - 1 }),
+          }
+        }
+      }
+
+      fn main() -> Result[i32, string] {
+        if json::serializeText(Custom { n: 1 }.toJson()) != "\\"custom\\"" {
+          return Result::Err("user toJson did not win");
+        }
+        let back: Custom = json::parseAs[Custom]("\\"custom\\"".intoBytes()).mapErr(fn(e) => e.msg)?;
+        if back.n != 99 {
+          return Result::Err("user fromJson did not win");
+        }
+        Result::Ok(0)
+      }
+    `,
+      0,
+      "",
+    );
+  });
+
+  it("a T: json::ToJson bound materializes the compiler-provided impl", async () => {
+    await runMain(
+      `
+      import "std/json";
+
+      struct P {
+        x: i32,
+      }
+
+      fn write[T: json::ToJson](v: T) -> string {
+        json::serializeText(v.toJson())
+      }
+
+      fn main() -> i32 {
+        let doc = write(P { x: 5 });
+        println(doc);
+        return 0;
+      }
+    `,
+      0,
+      '{"x":5}\n',
+    );
+  });
+
+  it("a Map member refuses with the contract named", () => {
+    expectDiagnostic(
+      `
+      import "std/json";
+
+      struct Holder {
+        bag: Map[string, i32],
+      }
+
+      fn main() -> i32 {
+        let h = Holder { bag: Map.new() };
+        let t = h.toJson();
+        return t.len();
+      }
+    `,
+      "type 'Holder' has no compiler-provided ToJson impl: a 'Map[string, i32]' member has no document order (the table's member order is its history, not a law) — write 'impl json::ToJson for Holder' to spell the tree yourself",
+    );
+  });
+
+  it("a weak member refuses with the contract named", () => {
+    expectDiagnostic(
+      `
+      import "std/json";
+
+      struct Other {
+        n: i32,
+      }
+      struct Holder {
+        w: weak[Other],
+      }
+
+      fn main() -> i32 {
+        let h = Holder { w: weak_new(Other { n: 1 }) };
+        let t = h.toJson();
+        return t.len();
+      }
+    `,
+      "type 'Holder' has no compiler-provided ToJson impl: a 'weak[Other]' member has no tree form — write 'impl json::ToJson for Holder' to spell the tree yourself",
+    );
+  });
+
+  it("a bound over a type with no FromJson impl keeps the bound refusal", () => {
+    expectDiagnostic(
+      `
+      import "std/json";
+
+      struct Missing {
+        bag: Map[string, i32],
+      }
+
+      fn main() -> Result[i32, string] {
+        let m: Missing = json::parseAs[Missing]("{}".intoBytes()).mapErr(fn(e) => e.msg)?;
+        return Result::Ok(m.bag.len());
+      }
+    `,
+      "'Missing' does not implement 'json::FromJson' (bound of parameter 'T' in 'json::parseAs')",
+    );
+  });
+
+  it("the FromJson impl form's malformations each refuse with their own voice", () => {
+    expectDiagnostic(
+      `
+      import "std/json";
+
+      struct P {
+        x: i32,
+      }
+
+      impl json::FromJson for P {
+        fn fromJson(v: json::Json) -> Result[P, json::JErr] {
+          Result::Ok(P { x: 1 })
+        }
+        fn extra(self) -> i32 {
+          0
+        }
+      }
+
+      fn main() -> i32 {
+        return 0;
+      }
+    `,
+      "a FromJson impl carries exactly one method 'fn fromJson(v: JSON) -> Result[P, JERR]'",
+    );
+    expectDiagnostic(
+      `
+      import "std/json";
+
+      struct P {
+        x: i32,
+      }
+
+      impl json::FromJson for P {
+        fn fromJson(self, v: json::Json) -> Result[P, json::JErr] {
+          Result::Ok(P { x: 1 })
+        }
+      }
+
+      fn main() -> i32 {
+        return 0;
+      }
+    `,
+      "the 'fromJson' method takes exactly one non-self parameter: write 'fn fromJson(v: JSON) -> Result[P, JERR]' — it is a conversion function, not a method call",
+    );
+    expectDiagnostic(
+      `
+      import "std/json";
+
+      struct Pair[T] {
+        a: T,
+      }
+
+      impl json::FromJson for Pair[T] {
+        fn fromJson(v: json::Json) -> Result[Pair[T], json::JErr] {
+          Result::Err(json::JErr { msg: "no", pos: 0 - 1 })
+        }
+      }
+
+      fn main() -> i32 {
+        return 0;
+      }
+    `,
+      "a FromJson impl cannot target a generic type's parameter form — the compiler provides a generic type's conversions per instantiation; write the impl for a concrete type or take the synthesized one",
+    );
+    expectDiagnostic(
+      `
+      import "std/json";
+
+      impl json::FromJson for i32 {
+        fn fromJson(v: json::Json) -> Result[i32, json::JErr] {
+          Result::Ok(1)
+        }
+      }
+
+      fn main() -> i32 {
+        return 0;
+      }
+    `,
+      "a FromJson impl decodes into a user struct or enum — 'i32' has no tree decoding to join",
+    );
+  });
+
+  it("a duplicate FromJson impl refuses, and the ordinary trait law still holds", () => {
+    expectDiagnostic(
+      `
+      import "std/json";
+
+      struct P {
+        x: i32,
+      }
+
+      impl json::FromJson for P {
+        fn fromJson(v: json::Json) -> Result[P, json::JErr] {
+          Result::Ok(P { x: 1 })
+        }
+      }
+
+      impl json::FromJson for P {
+        fn fromJson(v: json::Json) -> Result[P, json::JErr] {
+          Result::Ok(P { x: 2 })
+        }
+      }
+
+      fn main() -> i32 {
+        return 0;
+      }
+    `,
+      "duplicate FromJson impl: 'FromJson for P' is already defined — one conversion per type (the compiler-provided one is a fallback, never a collision)",
+    );
+    expectDiagnostic(
+      `
+      trait Odd {
+        fn convert(v: i32) -> i32;
+      }
+
+      fn main() -> i32 {
+        return 0;
+      }
+    `,
+      "trait method 'convert' must take 'self' as its first parameter",
+    );
+  });
+
+  it("the qualified bound spelling parses on a generic declaration", () => {
+    const checked = checkProject(
+      `
+      import "std/json";
+
+      struct P {
+        x: i32,
+      }
+
+      fn write[T: json::ToJson](v: T) -> string {
+        json::serializeText(v.toJson())
+      }
+
+      fn main() -> i32 {
+        return write(P { x: 1 }).len();
+      }
+    `,
+      {
+        path: join(REPO.replace(/[/\\]+$/, ""), "json-synthesis-probe.rho"),
+        resolve: resolveImport,
+        scopes: [
+          {
+            dir: REPO.replace(/[/\\]+$/, ""),
+            dependencies: [{ name: "std", root: STD_DIR.replace(/[/\\]+$/, "") }],
+          },
+        ],
+      },
+    );
+    assert.equal(
+      checked.ok,
+      true,
+      `must check: ${JSON.stringify(checked.diagnostics, null, 2)}`,
+    );
+  });
+});

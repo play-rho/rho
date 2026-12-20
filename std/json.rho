@@ -1,4 +1,4 @@
-// version: 1.4.0
+// version: 1.5.0
 /// json — a JSON parser, serializer and structural equality, written in rho.
 ///
 /// VALUES. A document parses into `Json`: Null, Bool, Int, Float, Str,
@@ -43,13 +43,44 @@
 /// expected to be valid UTF-8 already).
 ///
 /// ERRORS. Malformed input never traps: `parse` returns
-/// `Result[Json, JsonErr]` with a message and the byte offset of the
+/// `Result[Json, JErr]` with a message and the byte offset of the
 /// offending byte.
 ///
 /// DEPTH. Parsing, serialization, equality and depth walk explicit stacks,
 /// so document depth is bounded by memory, not by the wasm call stack
 /// (a recursive shape overflowed near 400 levels; these parse 600-deep
 /// documents).
+///
+/// THE TREE ↔ TYPES LAW (since 1.5). The unit declares the two contracts
+/// that carry rho values across the tree: `ToJson { fn toJson(self) ->
+/// Json }` and `FromJson { fn fromJson(v: Json) -> Result[Self, JErr] }`.
+/// The compiler provides the impls wherever the shape can ride the tree —
+/// the Show printer's law, no attribute syntax — and a user `impl` wins
+/// per type. THE SHAPE: a struct's field names are the keys, written in
+/// key order so the object holds the parsed tree's laws (the ordered
+/// getters, the positional `equal`, the canonical serialization); a
+/// tuple's elements are an array; `Option` is nullable (None is null,
+/// Some rides its payload's own form); `Result` is `{"ok": t}` or
+/// `{"err": e}`; `Array` is an array; `Bytes` and `string` are JSON
+/// strings (Bytes keep their raw bytes — valid UTF-8 is the caller's
+/// contract, the same one `asText` states); i32/i64/byte are numbers
+/// (exact through i64), f32/f64 follow the number law, `char` is a
+/// one-character string; a payload-less enum variant is the string of its
+/// name, and a payload variant is `{"tag": Name, "values": [...]}` — the
+/// payloads in declaration order; the `Json` type itself rides through
+/// unchanged. Reading inverts writing: a missing or ill-shaped member is
+/// the trait's `JErr` naming the failing member (`field 'x': expected a
+/// number`), one path step per level (`field 'p': field 'x': missing`),
+/// and `pos` answers -1 because a tree carries no document offsets — only
+/// `parse`'s own failures do. A member the type does not name is ignored
+/// (decoding is a read, not a validation of the whole document), and an
+/// integral field reads a `Json::Int` — a float spelling (2.0) is refused
+/// where the field is integral, the exactness law; the tree's own writer
+/// never produces one. `json.parseAs[Point](text)` is the reading entry
+/// point: parse, then the synthesized decode. Members the tree cannot
+/// carry — a Map or Set (a table's member order is its history, not a
+/// document law), a `weak`, a function value, a fixed array — leave the
+/// type without impls, and the call site refuses naming the contract.
 ///
 /// LANGUAGE-DRIVEN CHOICES. rho strings are opaque (no char access, no
 /// constructor from bytes), so documents and string values are `Bytes`, not
@@ -110,6 +141,36 @@ pub struct Member {
 pub struct JErr {
   msg: string,
   pos: i32,
+}
+
+// ----------------------------------------------------------- the traits --
+//
+// The two contracts that carry rho values across the tree (the module
+// header has the full shape law). Both are declared HERE, beside the Json
+// type they name, and both are satisfied by compiler-provided impls the
+// same way Show's printer is: written the first time a call site needs
+// one, per type, with a user `impl` always winning. Cross-module impls
+// spell the trait qualified, like every imported trait:
+// `impl json::ToJson for T { fn toJson(self) -> Json { ... } }` and
+// `impl json::FromJson for T { fn fromJson(v: Json) -> Result[T, JErr] {...} }`.
+
+/// The tree-writing contract: a value carries its own JSON form. Provided
+/// by the compiler for every struct, tuple, enum, Array, Bytes and
+/// Option/Result whose members can ride the tree; a user impl overrides it
+/// per type (the Show precedent — no attribute syntax).
+pub trait ToJson {
+  fn toJson(self) -> Json;
+}
+
+/// The tree-reading contract: the impl decodes the type out of a Json
+/// value, or answers the unit's `JErr` naming the member that failed.
+/// `fromJson` is a conversion function, not a method call — the impl
+/// header names the type (the `From` impl's law), so the method takes no
+/// `self`, and the compiler provides it wherever ToJson's shape can ride
+/// back. Read it through `parseAs[T]`, the one call spelling the
+/// conversion takes.
+pub trait FromJson {
+  fn fromJson(v: Json) -> Result[Self, JErr];
 }
 
 // A parsed value plus the position just past it.
@@ -275,6 +336,38 @@ pub fn parse(text: Bytes) -> Result[Json, JErr] {
     return Result::Err(JErr { msg: "trailing characters after value", pos: tail });
   }
   Result::Ok(p.val)
+}
+
+/// Parse a document and decode it straight into `T` — the reading entry
+/// point the synthesized FromJson impls are reached through.
+/// `json.parseAs[Point](text)` is `parse` plus the conversion, one call:
+/// the parse's own positioned error rides through unchanged, and the
+/// decode's member-named error answers `pos` -1 (the tree carries no
+/// document offsets — the header's tree ↔ types law).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// struct Point {
+///   x: i64,
+///   y: i64,
+/// }
+///
+/// fn main() -> Result[i32, string] {
+///   let p: Point = json::parseAs[Point]("{\"x\":3,\"y\":4}".intoBytes())
+///     .mapErr(fn(e) => "${e.msg} at ${e.pos}")?;
+///   println("${p.x},${p.y}");
+///   Result::Ok(0)
+/// }
+/// ```
+///
+/// Prints `3,4` — parsed and decoded in one call, the impl the compiler
+/// wrote.
+pub fn parseAs[T: FromJson](text: Bytes) -> Result[T, JErr] {
+  let doc = parse(text)?;
+  T::fromJson(doc)
 }
 
 // One pending container on the parser's explicit stack. The container

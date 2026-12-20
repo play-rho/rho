@@ -3587,6 +3587,41 @@ fn main() -> i32 {
   // host registers — and the parsed document's sum pins the route: the
   // module really came from the std directory, compiled and run leak-free.
   ["std/import-json", "STDDEP", "", 176],
+
+  // ---- the json tree ↔ types law: the synthesized ToJson/FromJson impls ----
+  // std/json declares the two contracts; the compiler writes the impls the
+  // first time a call site needs one (the Show printer's law, no attribute
+  // syntax), a user impl always wins, and the round trip is a fixed point.
+  // Each probe compiles through the real multi-file pipeline against the
+  // toolchain std and ends leak-free.
+  // A struct's fields are keys in key order; the decode inverts it.
+  ["json/synth-struct-roundtrip", "STDDEP " + 'import "std/json";\nstruct Sensor {\n  label: string,\n  reading: i64,\n  ratio: f64,\n  raw: Bytes,\n  active: bool,\n}\nfn main() -> Result[i32, string] {\n  let s = Sensor { label: "attic", reading: 42, ratio: 2.5, raw: "b".intoBytes(), active: true };\n  let doc = json::serializeText(s.toJson());\n  println(doc);\n  let back: Sensor = json::parseAs[Sensor](doc.intoBytes()).mapErr(fn(e) => e.msg)?;\n  if json::serializeText(back.toJson()) != doc {\n    return Result::Err("not a fixed point");\n  }\n  Result::Ok(0)\n}\n',
+    '{"active":true,"label":"attic","ratio":2.5,"raw":"b","reading":42}\n', 0],
+  // The enum shapes: a payload-less variant is the string of its name, a
+  // payload variant the {"tag": Name, "values": [...]} object; Option is
+  // nullable, Result ok/err, a tuple an array.
+  ["json/synth-enum-shapes", "STDDEP " + 'import "std/json";\nenum Event {\n  Boot,\n  Key(string),\n  Move(i32, i32),\n}\nfn main() -> Result[i32, string] {\n  println(json::serializeText(Event::Boot.toJson()));\n  println(json::serializeText(Event::Key("q").toJson()));\n  println(json::serializeText(Event::Move(3, 4).toJson()));\n  println(json::serializeText(Option::None.toJson()));\n  println(json::serializeText(Option::Some(7).toJson()));\n  println(json::serializeText(Result::Err("bad").toJson()));\n  println(json::serializeText((1, "two").toJson()));\n  let doc = json::serializeText(Event::Move(3, 4).toJson());\n  let back: Event = json::parseAs[Event](doc.intoBytes()).mapErr(fn(e) => e.msg)?;\n  if json::serializeText(back.toJson()) != doc {\n    return Result::Err("not a fixed point");\n  }\n  Result::Ok(0)\n}\n',
+    '"Boot"\n{"tag":"Key","values":["q"]}\n{"tag":"Move","values":[3,4]}\nnull\n7\n{"err":"bad"}\n[1,"two"]\n', 0],
+  // A recursive shape terminates: the signature registers before the body
+  // checks, so the chain's nested need resolves by name.
+  ["json/synth-recursive-chain", "STDDEP " + 'import "std/json";\nstruct Chain {\n  val: i32,\n  next: Option[Chain],\n}\nfn main() -> Result[i32, string] {\n  let c = Chain { val: 1, next: Option::Some(Chain { val: 2, next: Option::None }) };\n  let doc = json::serializeText(c.toJson());\n  println(doc);\n  let back: Chain = json::parseAs[Chain](doc.intoBytes()).mapErr(fn(e) => e.msg)?;\n  if json::serializeText(back.toJson()) != doc {\n    return Result::Err("not a fixed point");\n  }\n  Result::Ok(0)\n}\n',
+    '{"next":{"next":null,"val":2},"val":1}\n', 0],
+  // A user impl wins over the synthesized form in both directions (the
+  // synthesized forms never run).
+  ["json/synth-user-impl-wins", "STDDEP " + 'import "std/json";\nstruct Custom {\n  n: i32,\n}\nimpl json::ToJson for Custom {\n  fn toJson(self) -> json::Json {\n    json::Json::Str("custom".intoBytes())\n  }\n}\nimpl json::FromJson for Custom {\n  fn fromJson(v: json::Json) -> Result[Custom, json::JErr] {\n    match json::asText(v) {\n      Option::Some("custom") => Result::Ok(Custom { n: 99 }),\n      _ => Result::Err(json::JErr { msg: "not the custom spelling", pos: 0 - 1 }),\n    }\n  }\n}\nfn main() -> Result[i32, string] {\n  println(json::serializeText(Custom { n: 1 }.toJson()));\n  let back: Custom = json::parseAs[Custom]("\\"custom\\"".intoBytes()).mapErr(fn(e) => e.msg)?;\n  println(back.n);\n  Result::Ok(0)\n}\n',
+    '"custom"\n99\n', 0],
+  // A T: json::ToJson bound materializes the compiler-provided impl at the
+  // generic call (the bound is a reachability site, like Show's).
+  ["json/synth-bound-generic", "STDDEP " + 'import "std/json";\nstruct P {\n  x: i32,\n}\nfn write[T: json::ToJson](v: T) -> string {\n  json::serializeText(v.toJson())\n}\nfn main() -> i32 {\n  println(write(P { x: 5 }));\n  return 0;\n}\n',
+    '{"x":5}\n', 0],
+  // The decode failures name the member that failed at the tree law's
+  // pos -1, one path step per level; the parse's own offset rides through.
+  ["json/synth-decode-errors", "STDDEP " + 'import "std/json";\nstruct Line {\n  from: Point,\n  tag: Option[string],\n}\nstruct Point {\n  x: i32,\n  y: i32,\n}\nenum Color {\n  Red,\n  Green,\n}\nfn miss[T: json::FromJson](text: string) -> string {\n  match json::parseAs[T](text.intoBytes()) {\n    Result::Ok(_) => "ok",\n    Result::Err(e) => "${e.msg} @ ${e.pos}",\n  }\n}\nfn main() -> i32 {\n  println(miss[Point]("{\\"x\\":1}"));\n  println(miss[Line]("{\\"from\\":{\\"x\\":1}}"));\n  println(miss[Color]("\\"Blue\\""));\n  println(miss[Point]("{\\"x\\" 1,\\"y\\":2}"));\n  return 0;\n}\n',
+    "field 'y': missing @ -1\nfield 'from': field 'y': missing @ -1\nunknown variant of 'Color' @ -1\nexpected ':' after object key @ 5\n", 0],
+  // A member the tree cannot carry refuses with the contract named at the
+  // call site (the exact blocker, pinned by needle).
+  ["json/synth-map-member-reject", "STDDEP " + 'import "std/json";\nstruct Holder {\n  bag: Map[string, i32],\n}\nfn main() -> i32 {\n  let h = Holder { bag: Map.new() };\n  return h.toJson().len();\n}\n',
+    "COMPILE-REJECT a 'Map[string, i32]' member has no document order", 0],
     ["fmath/f32-subnormal-bits", 'fn main() -> i32 {\n  let sub = f32_from_bits(1i32);\n  if sub.toBits() != 1 {\n    return 1;\n  }\n  if f32_from_bits(2147483647i32).toBits() != 2147483647 {\n    return 2;\n  }\n  if 7.5f32.min(2.5f32).toBits() != 1075838976 {\n    return 3;\n  }\n  0\n}\n', "", 0],
 
   // ---- division/remainder by a constant: bit-identical to the runtime div ----

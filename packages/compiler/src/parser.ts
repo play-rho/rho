@@ -701,7 +701,22 @@ class Parser {
         const traits: { name: string; nameSpan: Span }[] = [];
         while (!this.at("RBracket") && !this.atEof()) {
           const traitTok = this.expect("Ident", "trait name in bound");
-          if (traitTok) traits.push({ name: traitTok.text, nameSpan: traitTok.span });
+          if (traitTok) {
+            // A bound may name a trait of an imported unit, like every
+            // qualified type: `T: json::ToJson`. The head resolves through
+            // the import map at the merge, the same law an impl header or
+            // a `dyn Trait` spelling follows.
+            let name = traitTok.text;
+            let nameSpan = traitTok.span;
+            while (this.at("ColonColon")) {
+              this.advance();
+              const seg = this.expect("Ident", "trait name after '::' in bound");
+              if (!seg) break;
+              name = `${name}::${seg.text}`;
+              nameSpan = mergeSpans(nameSpan, seg.span);
+            }
+            traits.push({ name, nameSpan });
+          }
           if (!this.eat("Plus")) break;
         }
         if (traits.length > 0) {
