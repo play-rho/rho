@@ -454,6 +454,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the counter, so re-entry after a trap stays clean.
 
 ### Added
+- **the cycle collector and the whole-heap reset (todo 12's two opt-in
+  builds)** — `[build] cycle-collector = true` links every heap object into
+  an intrusive registry (an eight-byte trailer per object, riding the
+  allocator's size-class slack, its offset a pure function of the block's
+  class so every reuse reads the same two words) keyed by a per-type shape
+  table (the strong pointer-holding field offsets; enums per variant; the
+  builtin collection tags' element and hash-slot walks inline), and exports
+  `rho_gc_collect() -> i32`: Bacon–Rajan trial deletion over the whole heap
+  in five passes — stale-entry unlink and buffered-count snapshot, the
+  internal-reference subtraction (for RC the internal count IS the strong
+  count, so what remains is the external reference count), root restoration
+  with the BLACK flood, the garbage flood that counts each island's nodes,
+  edges and components, and a once-only GRAY disposal whose Drop hooks run
+  exactly once per object (a hook may allocate — its objects sit the pass
+  out — and must not resurrect). It answers the number of cycles freed (the
+  garbage's circuit rank: one independent ring per connected island),
+  deterministic for a deterministic program, full-heap and
+  O(live + dead-since-last-collect), idle-time work between calls — legal
+  whenever the program is not mid-call, a host-held view or unfreed rich
+  result reading as the external reference that roots its own flood. The
+  reuse law is what makes the registry sound across churn: a freed block's
+  entry goes stale (DEAD, still linked) and the block's next allocation
+  RESUMES it in place when the preserved state word says so, links fresh
+  when a collect unlinked it (UNLINKED), and the object/raw free-list split
+  (the raw table a gc build's own static region) keeps every block on one
+  team for life so an entry can never point into memory a raw buffer owns;
+  each node holds exactly one in-edge, every walk from the head terminates.
+  `[build] heap-reset = true` exports `rho_abi_reset() -> i32`: one registry
+  walk drops every object (each Drop hook exactly once, in registry order),
+  marks every entry UNLINKED, and rewinds the allocator wholesale — the bump
+  pointer back to the heap start, both free-list head tables emptied, the
+  live counter and the registry zeroed, the collector's scratch stack and
+  the alloc-log table re-reserved fresh — answering the objects dropped; the
+  per-request tool for request-shaped workloads, legal only while the host
+  holds no view (the generated web glue refuses `reset()` while a view it
+  handed out is live). Both flags are pay-for-what-you-use: a build with
+  neither emits no trailer, no registry, no table and no export, and is
+  byte-identical to the plain shape (pinned per shape in code and compared
+  byte-for-byte against a master-built twin); either composes with
+  `alloc-log` (both paths retire the leak-report entries, so the table keeps
+  counting exactly what `__rho_live_objects` counts). Manifest keys in
+  `[build]` and `[profiles.<name>]`, the acceptance pinned in code: a
+  cycle-building soak ends at zero live objects after `rho_gc_collect()`
+  (2010 rings collected, live 12060 -> 0), `rho_abi_reset()` returns the
+  leak count to zero and leaves the allocator working, a cycle of Drop
+  structs shows in the leak report's `[Drop]` row (the leak-report lane's
+  pin), and a string the host holds across the collect survives it.
+  spec/overview.md gains the collector and reset sections beside the leak
+  report and the cycle lint.
 - **`loop { break EXPR; }` — the divergence loop is an expression that hands
   a result out, and `for a, b in xs, ys` — the two-sequence zip form** (the
   two language gaps todo item 13 named). `loop` joins `if` and `match` as an

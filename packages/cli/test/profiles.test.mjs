@@ -200,6 +200,31 @@ describe("build profiles", () => {
       assert.ok(existsSyncFor(join(project, "target", "typed", "typed.d.ts")), "declarations written");
     }));
 
+  it("the gc keys layer from a profile: the exports appear only when a table spells them", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "gcprof",
+        ["[profiles.gc]", "cycle-collector = true", "heap-reset = true", ""].join("\n"),
+      );
+      const result = rhoIn(project, "build", "--profile", "gc");
+      assert.equal(result.status, 0, result.stderr);
+      const exportsOf = (path) => {
+        const abi = readRhoAbi(readFileSync(path));
+        return new Set(abi.exports.map((e) => e.name));
+      };
+      const gc = exportsOf(join(project, "target", "gcprof", "gcprof.wasm"));
+      assert.ok(gc.has("rho_gc_collect"), "the profile's cycle-collector exports the collector");
+      assert.ok(gc.has("rho_abi_reset"), "the profile's heap-reset exports the reset");
+      // The same sources without the profile stay bare.
+      const plain = makeProject(dir, "plainbuild");
+      const bareRun = rhoIn(plain, "build");
+      assert.equal(bareRun.status, 0, bareRun.stderr);
+      const bare = exportsOf(join(plain, "target", "plainbuild", "plainbuild.wasm"));
+      assert.ok(!bare.has("rho_gc_collect"), "no collector export without the key");
+      assert.ok(!bare.has("rho_abi_reset"), "no reset export without the key");
+    }));
+
   it("the whole precedence chain composes in one build: defaults < [build] < profile < flags", () =>
     inScratch(async (dir) => {
       // One project where every layer wins a different key, observed from

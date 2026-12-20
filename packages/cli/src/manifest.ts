@@ -117,6 +117,34 @@ export interface BuildConfig {
    */
   allocLog?: boolean;
   /**
+   * The cycle collector: true links every heap object into a registry (an
+   * eight-byte trailer per object) and exports `rho_gc_collect() -> i32`,
+   * which runs Bacon–Rajan trial deletion over the whole heap — full-heap,
+   * O(live), idle-time work the host calls between requests — and answers
+   * the number of cycles freed; a cycle-building soak ends at zero live
+   * objects after the call. RC still frees everything acyclic
+   * deterministically; the collector is the opt-in safety net for the shapes
+   * RC cannot reach. false (the compiler's default) emits no trailer, no
+   * registry and no export — byte-identical to the plain shape. Absent: the
+   * compiler's default applies.
+   */
+  cycleCollector?: boolean;
+  /**
+   * The whole-heap reset: true exports `rho_abi_reset() -> i32`, which drops
+   * every object in the registry (each Drop hook running exactly once, in
+   * allocation order), rewinds the allocator — the bump pointer back to the
+   * heap start, every free-list head emptied — and zeroes the leak counters,
+   * so a server handles each request in a fresh module state without
+   * re-instantiating; it returns the number of objects dropped. LEGAL ONLY
+   * WHILE THE HOST HOLDS NO VIEW: a reset drops objects the program cannot
+   * see anymore, including one a host holds a view over — the generated web
+   * glue refuses `reset()` while any view it handed out is live; a raw host
+   * upholds the law itself. false (the compiler's default) exports nothing —
+   * byte-identical to the plain shape. Absent: the compiler's default
+   * applies.
+   */
+  heapReset?: boolean;
+  /**
    * The coverage build (`rho test --coverage` turns it on per run without a
    * manifest): true emits the per-statement coverage counters — one i32 word
    * per statement boundary in a counter region below the bump heap, bumped
@@ -659,6 +687,20 @@ function parseBuildTable(
         );
       }
       build.allocLog = value;
+    } else if (key === "cycle-collector") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'cycle-collector' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.cycleCollector = value;
+    } else if (key === "heap-reset") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'heap-reset' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.heapReset = value;
     } else if (key === "coverage") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -668,7 +710,7 @@ function parseBuildTable(
       build.coverage = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, coverage`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, cycle-collector, heap-reset, coverage`,
       );
     }
   }
@@ -1000,6 +1042,23 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# the live-set histogram at exit. debug = true and debug = \"full\"",
       "# imply it. The default (false) emits none of it.",
       "# alloc-log = false",
+      "# The cycle collector: every heap object links into a registry (+8",
+      "# bytes per object) and the module exports rho_gc_collect() -> i32,",
+      "# which runs Bacon-Rajan trial deletion over the whole heap and",
+      "# answers the number of cycles freed — full-heap, O(live), idle-time",
+      "# work the host calls between requests; a cycle-building soak ends at",
+      "# zero live objects after the call. RC still frees everything acyclic",
+      "# deterministically. The default (false) emits none of it —",
+      "# byte-identical to the plain shape.",
+      "# cycle-collector = false",
+      "# The whole-heap reset: the module exports rho_abi_reset() -> i32,",
+      "# which drops every object (each Drop hook exactly once, in",
+      "# allocation order), rewinds the allocator, and zeroes the leak",
+      "# counters — the per-request tool for request-shaped workloads,",
+      "# legal only while the host holds no view (the web glue refuses it",
+      "# while a view it handed out is live). The default (false) exports",
+      "# nothing — byte-identical to the plain shape.",
+      "# heap-reset = false",
       "# The coverage build: one counter per statement (bumped at the top of",
       "# each statement's range), the statement map in the rho_debug section;",
       "# 'rho test --coverage' turns it on for its own runs without a",

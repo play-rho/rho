@@ -747,6 +747,8 @@ function resolveBuildOptions(
     ...(base.debug !== undefined ? { debug: base.debug } : {}),
     ...(base.coverage === true ? { coverage: true } : {}),
     ...(allocLog ? { allocLog: true } : {}),
+    ...(base.cycleCollector === true ? { cycleCollector: true } : {}),
+    ...(base.heapReset === true ? { heapReset: true } : {}),
   };
 }
 

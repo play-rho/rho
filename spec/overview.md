@@ -2383,6 +2383,39 @@ self-store), collections (an `Array[T]` field's element type is not a field
 edge), tuples, fixed arrays, and generic instantiations. A lint, never an error:
 the shape permits leaks, it does not force them.
 
+The **cycle collector** is the opt-in safety net for the shapes RC cannot reach.
+`cycle-collector = true` in `[build]` links every heap object into a registry (an
+eight-byte trailer per object, riding the allocator's size-class slack) and
+exports `rho_gc_collect() -> i32`, which runs Bacon–Rajan trial deletion over the
+whole heap in five passes — stale-entry unlink and buffered-count snapshot,
+internal-reference subtraction, root restoration for everything externally
+referenced, a garbage flood that counts each island's nodes, edges and connected
+components, and a once-only disposal pass. It answers the number of cycles freed
+(one independent ring per connected garbage island), it is full-heap and
+O(live + dead-since-last-collect), and it is idle-time work: legal whenever the
+program is not mid-call. A value the host holds across the call — a view, an
+unfreed rich result — carries a strong count no heap object owns, reads as an
+external reference, and survives. A `Drop` hook that runs during the disposal
+may allocate (its objects sit the pass out) but must not resurrect garbage, the
+standard finalizer law. RC still frees everything acyclic deterministically; the
+collector never runs by itself. The default (`false`) emits no trailer, no
+registry and no export — byte-identical to the plain shape.
+
+The **whole-heap reset** is the per-request tool for request-shaped workloads.
+`heap-reset = true` in `[build]` exports `rho_abi_reset() -> i32`, which drops
+every object in the registry — each `Drop` hook running exactly once, in
+registry order — then rewinds the allocator wholesale: the bump pointer back to
+the heap start, every free-list head emptied, the live counter and the registry
+zeroed, so a server handles each request in a fresh module state without
+re-instantiating. It answers the number of objects dropped. LEGAL ONLY WHILE THE
+HOST HOLDS NO VIEW: a reset drops objects the program cannot see anymore,
+including one the host holds a view over — the generated web glue refuses
+`reset()` while any view it handed out is live; a raw host upholds the law
+itself. The default (`false`) exports nothing — byte-identical to the plain
+shape. Either flag's build composes with `alloc-log` (the collector's disposal
+and the reset both retire the leak-report entries, so the table keeps counting
+exactly what `__rho_live_objects` counts).
+
 ### Documentation
 
 A declaration's description is a contiguous run of `///` comment lines whose last line
