@@ -2443,8 +2443,9 @@ describe("built website", () => {
       // highlighted source; raise when the unit's docs or source grow).
       // geom: the drawing surface's source with its coverage/stroking docs.
       ["geom", 34],
-      // nn: the training half's source and docs.
-      ["nn", 29],
+      // nn: the training half's source and docs; the cfg(simd) pairs landing
+      // grew the highlighted source the chunk carries (measures 31.32).
+      ["nn", 33],
       // text: the string library's source, its law paragraphs and
       // boilerplate fns; the lint landing moved its examples into the
       // header run, growing the rendered body (measures 45.97).
