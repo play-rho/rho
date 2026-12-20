@@ -1362,7 +1362,7 @@ exact `==`/`!=` between two computed float operands, where rounding makes equali
 
 a store that ties a reference-counted object to itself — `a.next = Option.Some(a)`, `a.kids.push(a)` — the one self-reference the write site can check
 
-**Cause.** an assignment or push stores an object into a slot of itself; reference counting cannot free a cycle (no cycle collector), so the objects stay counted live forever — the leak the README's exit-time check reports, caught here at the write. Chains, field write-backs, weak spellings and self-referential type definitions stay quiet
+**Cause.** an assignment or push stores an object into a slot of itself; reference counting cannot free a cycle (no cycle collector), so the objects stay counted live forever — the leak the host's exit-time check reports, caught here at the write. Chains, field write-backs, weak spellings and self-referential type definitions stay quiet
 
 **Fix.** break the cycle with a weak reference — store `weak_new(a)` and read it back with `weak_upgrade` — or remove the self-reference
 

@@ -66,6 +66,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shape (no `mapErr` in the code, `main` answering `Result[i32, AppErr]`,
   one bridge per lifted unit) and the example's run is byte-identical
   (stdout unchanged, exit 150).
+- **the README is the landing page — 1,379 lines become 353** — what and
+  why, two compiled snippets (the fib example and a `?` / `Result` /
+  format-spec program), install and get started, `rho help` named as the
+  tools' manual, the tarball recipe and links. The reference material moves
+  to its homes: the works-today list links [docs/status.md](docs/status.md)
+  (the claimcheck-generated page it already was), the safety contract's home
+  is the site's spec page, the std table's home the site's std reference,
+  and the long laws — imports and dependencies, the std-as-builtin-dependency
+  order, the boundary and the build profiles — live in
+  [spec/overview.md](spec/overview.md), the interop page and
+  `rho help <command>`. The principle paragraph states the charter's law
+  verbatim: WebAssembly is the target, not the first of several — no native
+  backend is planned. The drift-proofing harness re-keys to the smaller
+  page: `tools/readme.test.mjs` pins the two snippets' results and the
+  nine-tarball recipe, the syntax index's readme markers cover exactly what
+  the README carries (the spec keywords keep pinning every construct), the
+  site test's safety sentinels pin the spec page alone, the roadmap's
+  stage-11 line and the cycle diagnostic's cause text point at the new
+  homes (`docs/errors.md` regenerated).
 - **a trait impl now carries exactly its trait's requirements — an extra
   method is refused at the impl (E0222), and the generic-impl crash it
   used to crash the checker with is gone** — `impl Trait for Type` (and

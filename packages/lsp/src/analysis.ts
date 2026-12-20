@@ -10348,8 +10348,8 @@ export const FLOAT_EQUALITY_LINT_CODE = "W0205";
  * trees. A call to a plain function or method stays silent too: it could
  * transform its argument, and a lint that guesses would cry wolf. The
  * two-step mutual cycle (`a.next = Some(b); b.next = Some(a);`) needs
- * cross-statement flow the lint does not attempt — README's exit-time leak
- * check remains its detector. The warning names `weak_new`/`weak_upgrade`
+ * cross-statement flow the lint does not attempt — the host's exit-time
+ * leak check remains its detector. The warning names `weak_new`/`weak_upgrade`
  * because breaking the cycle with a weak reference is the documented
  * remedy, and offers no quick fix — which side turns weak is the
  * program's own decision.

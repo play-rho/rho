@@ -95,51 +95,10 @@ const BLOCK_RESULTS = [
     value: "55",
   },
   {
-    name: "divide",
+    name: "divide, ? and format specs",
     marker: 'return Result.Err("division by zero");',
-    value: "42",
-  },
-  {
-    name: "tree sum",
-    marker: "Tree.Fork(left, value, right) => sum(left) + value + sum(right)",
-    value: "30",
-  },
-  {
-    name: "twice via Op",
-    marker: 'Op { name: "inc", apply: fn(x: i32) -> i32 { x + 1 } }',
-    value: "21",
-  },
-  {
-    name: "static trait dispatch",
-    marker: "fn draw[T: Shape](s: T) -> i32",
-    value: "37",
-  },
-  {
-    name: "dyn trait dispatch",
-    marker: "array_push(shapes, Circle { r: 2 } as dyn Shape);",
-    value: "37",
-  },
-  {
-    name: "tuples, map pairs, operator overload",
-    marker: 'for (name, price) in prices {',
-    value: "385",
-  },
-  {
-    name: "println over fd_write",
-    marker: 'println("${n} x ${n} = ${n * n}");',
-    value: "25",
-    stdout: "1 x 1 = 1\n2 x 2 = 4\n3 x 3 = 9\n4 x 4 = 16\n",
-  },
-  {
-    name: "std/json parse walk",
-    marker: 'json.parse("[2, 40, 800]".intoBytes())',
-    value: "842",
-  },
-  {
-    name: "std/test suite",
-    marker: 's.eqI32("2 + 3", 5, 2 + 3);',
     value: "0",
-    stdout: "2 + 3 = 5\n",
+    stdout: "84 / 2 = 42\npi is about 3.14\n",
   },
 ];
 
@@ -186,10 +145,9 @@ describe("README", () => {
         `the result pin '${pin.name}' matches no README block — the block moved or changed; re-key the pin`,
       );
     }
-    // The one rho block the table deliberately does not pin is the
-    // extern-declarations block: it has no main, so no result is stated.
-    // Every rho block WITH a main must carry a pin, so its prose result
-    // cannot drift silently.
+    // The README is the landing page: every rho block it carries states its
+    // result in the prose, so every runnable block must match a pin and the
+    // prose result cannot drift silently.
     const mainBlocks = blocks.filter(
       (block) => block.language === "rho" && /\bfn main\(\)/.test(block.code),
     );
@@ -227,10 +185,10 @@ describe("README", () => {
     );
   });
 
-  it("spells the pre-registry tarball recipe in Packages: eight packs, eight tarballs, one npm install", () => {
+  it("spells the pre-registry tarball recipe in Packages: nine packs, nine tarballs, one npm install", () => {
     const block = blocks.find((b) => b.code.includes("pack-destination") && b.code.includes("npm install"));
     assert.ok(block, "no tarball recipe block in the Packages section");
-    for (const stem of ["compiler", "cli", "vite-plugin", "register", "esbuild-plugin", "lsp", "playground", "std"]) {
+    for (const stem of ["compiler", "cli", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "lsp", "playground", "std"]) {
       assert.ok(
         block.code.includes(`play-rho-${stem}-<version>.tgz`),
         `the recipe's npm install names the ${stem} tarball`,

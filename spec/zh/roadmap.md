@@ -404,7 +404,8 @@ strict-tsc 证明。
 ### 阶段 11 —— 文档、稳定性与发布
 
 已落地：处处准确的措辞（经验证的命令行工具；门之前没有任何东西被称为
-“production”）；README 中经过测试的能用/不存在清单与安全契约；
+“production”）；经过测试的能用/不存在清单（`docs/status.md`）与网站
+spec 页上的安全契约；
 `docs/release-gates.md` 及其运行器与同步测试；`spec/versions.md` 及包
 semver 规则、ABI 格式版本法则与弃用规则；以零存活对象收尾的 soak 测试；
 边界 fuzz 与种子化的编译器 fuzz（文法生成、变异、压力、多文件项目与

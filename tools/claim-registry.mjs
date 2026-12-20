@@ -5733,7 +5733,7 @@ fn main() -> i32 {
   // string, the trapping export answers again with a good argument, and the
   // heap stays inside one page. What the probe also pins is the cost: each
   // trapped call strands exactly its parameter copy (live +1 per trap), the
-  // leak the README's "reusable but never pristine" contract describes — a
+  // leak the spec page's "reusable but never pristine" contract describes — a
   // host that needs a clean slate instantiates fresh. A red here means the
   // instance stopped answering or the leak grew per WORKING call — either is
   // a finding, not a probe bug.
@@ -5800,7 +5800,7 @@ fn main() -> i32 {
   // empty import object (no instantiateRho, no WASI shim), exports its pub
   // fns beside memory, the leak counter and the alloc/free pair, and the rich
   // boundary obeys the leak law on the raw instance. This is the "runs on
-  // plain wasmtime / empty imports" surface the README pins.
+  // plain wasmtime / empty imports" surface the site's interop page pins.
   ["interop/library-empty-imports",
     'pub fn add(a: i32, b: i32) -> i32 { a + b }\npub fn shout(s: string) -> string { s + "!" }\n',
     "EMPTY-IMPORTS",

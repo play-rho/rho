@@ -54,6 +54,20 @@
   用失败形状的一次运行手工钉住）；examples 测试腿钉住链的形状
   （代码中无 `mapErr`、`main` 回答 `Result[i32, AppErr]`、每个被提升
   的单元恰一座桥），示例的运行逐字节不变（stdout 未变，退出码 150）。
+- **README 成为入口页——1,379 行变为 353 行**——内容与动机、两段可编译
+  的示例（fib 示例与一段 `?` / `Result` / 格式规约程序）、安装与上手、
+  以 `rho help` 为手册的工具一览、tarball 配方与链接。参考资料各归其位：
+  能用清单链接 [docs/status.md](docs/status.md)（它本就是 claimcheck
+  生成的页面），安全契约安家于网站的 spec 页，std 表安家于网站的 std
+  参考，而长法则——导入与依赖、std 作为内建依赖的解析顺序、边界与构建
+  档案——住在 [spec/overview.md](spec/overview.md)、interop 页与
+  `rho help <command>`。原则段落逐字采纳章程的法则：WebAssembly 是目标，
+  而不是多个目标中的第一个——不计划任何原生后端。防漂移夹具按更小的
+  页面重新对位：`tools/readme.test.mjs` 钉住两段示例的结果与九个
+  tarball 的配方，语法索引的 readme 标记恰好覆盖 README 实际携带的内容
+  （spec 关键字继续钉住每个构造），网站测试的安全哨兵只钉 spec 页，
+  路线图阶段 11 一行与循环诊断的原因文案指向新家（`docs/errors.md`
+  已重新生成）。
 - **trait impl 现在恰好只携带 trait 的要求——多余的方法在 impl 处被
   拒绝（E0222），它曾让检查器崩溃的泛型 impl 崩溃也随之消失**——
   `impl Trait for Type`（以及泛型模板 `impl Trait for Type[T]`）声明

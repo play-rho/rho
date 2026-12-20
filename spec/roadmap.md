@@ -483,8 +483,9 @@ Remaining:
 ### Stage 11 — Documentation, stability, release
 
 Landed: accurate wording everywhere (verified command-line tools, nothing called
-"production" ahead of the gates); the tested works/does-not-exist lists and the
-safety contract in the README; `docs/release-gates.md` with its runner and
+"production" ahead of the gates); the tested works/does-not-exist list
+(`docs/status.md`) and the safety contract on the site's spec page;
+`docs/release-gates.md` with its runner and
 lockstep test; `spec/versions.md` with the package semver rules, the ABI format
 version law and deprecation rules; soak tests ending at zero live objects;
 boundary fuzzing and the seeded compiler fuzz (grammar generation, mutation,

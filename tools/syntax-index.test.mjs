@@ -46,8 +46,10 @@ const README = fileURLToPath(new URL("../README.md", import.meta.url));
  * must appear in spec/overview.md, spec/style.md, spec/versions.md or
  * spec/roadmap.md. `readme` keywords must appear in README.md — set for the
  * constructs the README showcases in its fenced programs (keyed by the same
- * distinctive markers `tools/readme.test.mjs` pins) or names in its Status
- * summary. The first `spec` keyword is the primary: it must appear in the
+ * distinctive markers `tools/readme.test.mjs` pins) or names in its prose.
+ * The README is the landing page (todo item 16): the full showcase lives in
+ * the spec and the site's docs, so the readme set covers only what it
+ * actually carries. The first `spec` keyword is the primary: it must appear in the
  * file's `// title:` line, tying the title, the inventory and the spec
  * wording together. `sections` names the overview `###` headings the file
  * covers.
@@ -56,7 +58,7 @@ const INDEX = [
   { file: "let-bindings.rho", spec: ["let mut", "shadows the earlier binding"], sections: [] },
   { file: "compound-assign.rho", spec: ["compound assignment"], readme: [], sections: [] },
   { file: "deferred-init.rho", spec: ["deferred initialization"], sections: [] },
-  { file: "functions.rho", spec: ["recursion", "mandatory type annotations"], readme: ["recursion"], sections: [] },
+  { file: "functions.rho", spec: ["recursion", "mandatory type annotations"], readme: [], sections: [] },
   { file: "if-else.rho", spec: ["else if"], readme: ["fib(n - 1) + fib(n - 2)"], sections: [] },
   { file: "while.rho", spec: ["break", "continue"], sections: [] },
   { file: "for-ranges.rho", spec: ["a..b", "for x in a..b", "exact at the top of `i64`"], readme: ["for n in 1..5"], sections: [] },
@@ -112,44 +114,44 @@ const INDEX = [
   {
     file: "operator-overload.rho",
     spec: ["operator overloading", "impl Add for Vec2", "cmp(self, other: T) -> i32"],
-    readme: ["impl Add for Vec2"],
+    readme: [],
     sections: ["Operator overloading"],
   },
   {
     file: "structs.rho",
     spec: ["structs", "struct Name { field: T }", "struct Name[T]"],
-    readme: ["struct Circle"],
+    readme: [],
     sections: ["Composite types"],
   },
   { file: "struct-update.rho", spec: ["..base", "pun"], readme: [], sections: ["Composite types"] },
   {
     file: "enums.rho",
     spec: ["enums", "enum Tree[T]", "recursive"],
-    readme: ["Tree.Fork(left, value, right)"],
+    readme: [],
     sections: ["Composite types"],
   },
   {
     file: "tuples.rho",
     spec: ["tuples", "t.1.0", "no single-element tuples"],
-    readme: ['(3, "wasm")'],
+    readme: [],
     sections: ["Composite types"],
   },
   {
     file: "traits.rho",
     spec: ["traits", "impl Name for Type", "devirtualizes"],
-    readme: ["impl Shape for Circle"],
+    readme: [],
     sections: ["Composite types"],
   },
   {
     file: "trait-bounds.rho",
     spec: ["trait bounds", "fn draw[T: Shape](x: T)", "struct Box[T: Draw]"],
-    readme: ["fn draw[T: Shape](s: T) -> i32"],
+    readme: [],
     sections: ["Composite types"],
   },
   {
     file: "dyn-trait.rho",
     spec: ["dyn Trait", "downcasting", "vtable"],
-    readme: ["Array[dyn Shape]"],
+    readme: [],
     sections: ["Dynamic dispatch: `dyn Trait`"],
   },
   { file: "weak.rho", spec: ["weak", "weak[T]", "weak_upgrade"], readme: ["weak[T]"], sections: ["Composite types"] },
@@ -162,7 +164,7 @@ const INDEX = [
   {
     file: "generics-call-type-args.rho",
     spec: ["id[i32](5)", "Map.new[string, i32]()", "Result.Err[i32, string](e)"],
-    readme: ["id[i32](5)"],
+    readme: [],
     sections: ["Generics"],
   },
   { file: "overloads.rho", spec: ["overload", "overload set"], sections: ["Function overloads"] },
@@ -170,7 +172,7 @@ const INDEX = [
   {
     file: "closures.rho",
     spec: ["captures", "captures are by value", "shared cell"],
-    readme: ["fn(x: i32) -> i32 { x + 1 }"],
+    readme: [],
     sections: ["Closures and function values"],
   },
   {
@@ -192,7 +194,7 @@ const INDEX = [
   {
     file: "option-methods.rho",
     spec: ["unwrapOr(fallback)", "andThen(f)", "mapErr(f)"],
-    readme: ["unwrapOr"],
+    readme: [],
     sections: ["Built-in generic and collection types"],
   },
   {
@@ -215,7 +217,7 @@ const INDEX = [
   {
     file: "maps.rho",
     spec: ["map", "getOr(key, fallback)", "hash table (FNV-1a"],
-    readme: ["for (name, price) in prices"],
+    readme: [],
     sections: ["Built-in generic and collection types"],
   },
   { file: "sets.rho", spec: ["set", "Set[T]"], sections: ["Built-in generic and collection types"] },
@@ -239,7 +241,7 @@ const INDEX = [
   {
     file: "get-unchecked.rho",
     spec: ["getUnchecked"],
-    readme: ["getUnchecked"],
+    readme: [],
     sections: ["Indexing sugar"],
   },
   {
@@ -301,7 +303,7 @@ const INDEX = [
   {
     file: "interpolation.rho",
     spec: ["interpolation", "${expr}", "depth-counted"],
-    readme: ['println("${n} x ${n} = ${n * n}")'],
+    readme: ['println("refused: ${msg}")'],
     sections: ["Strings"],
   },
   {
@@ -326,7 +328,7 @@ const INDEX = [
   {
     file: "imports.rho",
     spec: ["imports", "method-call sugar", "circular import"],
-    readme: ["import \"vector.rho\";"],
+    readme: [],
     sections: ["Imports and multi-file programs"],
   },
   {

@@ -123,7 +123,7 @@ export const GUIDE_COPY: Copy = {
     "guide.projects.body2":
       "Named a directory, <code>rho test</code> searches the whole project for <code>*.test.rho</code> files — rooted at the manifest — and compiles them with the project's <code>[build]</code> options and <code>[dependencies]</code> graph, so a test sees what the program sees; a test file named directly stays single-file. <code>rho doc</code> prints the project's public API as markdown, and <code>rho package</code> zips the built module with exactly the sources that produced it — the archive unpacks into a project that runs again (<code>rho run</code>), and the shipped module runs as it stands (<code>rho run hello.wasm</code>). The boundary points both ways: a compiled module named to a source-only command (<code>rho build</code>, <code>rho check</code>, <code>rho doc</code>, <code>rho fmt</code>, <code>rho watch</code>) is refused with the pointed cure — <code>rho run app.wasm</code> — instead of a wall of binary-noise parse errors.",
     "guide.projects.readme":
-      "The full project reference — the manifest's tables, the dependencies law — lives in the repository README's <a href=\"https://github.com/play-rho/rho#projects\" rel=\"noopener noreferrer\">Projects</a> section.",
+      "The full project reference — the manifest's tables, the dependencies law — is the CLI's own manual: <code>rho help</code> prints every topic paragraph, and <code>rho help build</code>, <code>rho help package</code>, <code>rho help test</code> spell each command's law on the command line.",
 
     "guide.testing.title": "Tests",
     "guide.testing.body":
@@ -146,7 +146,7 @@ export const GUIDE_COPY: Copy = {
     "guide.profiles.body3":
       "The last row is a deployment law: a module carrying SIMD instructions does not even load in an engine older than Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4 or Deno 1.9. In a vite app, @play-rho/vite-plugin reads the project's browserslist (a <code>.browserslistrc</code> file or the package.json field) and maps it onto that gate: a target that can predate wasm SIMD compiles with <code>simd = false</code>, with an INFO log naming the deciding query — and explicit plugin configuration always wins.",
     "guide.profiles.readme":
-      "The full key reference lives in the repository README's <a href=\"https://github.com/play-rho/rho#build-profiles\" rel=\"noopener noreferrer\">Build profiles</a> section.",
+      "The full key reference is the CLI's own: <code>rho help build</code> spells every <code>[build]</code> key and the profile law on the command line.",
     "guide.profiles.matrix":
       [
         "<table>",
@@ -303,7 +303,7 @@ export const GUIDE_COPY: Copy = {
     "guide.projects.body2":
       "给 <code>rho test</code> 命名一个目录，它就以清单为根搜遍整个项目的 <code>*.test.rho</code> 文件，并用项目的 <code>[build]</code> 选项与 <code>[dependencies]</code> 图编译它们——测试看见的与程序看见的一样；直接点名测试文件仍是单文件命令。<code>rho doc</code> 把项目的公开 API 打印成 markdown，<code>rho package</code> 把编出的模块连同恰好产出它的那些源码打进 zip——压缩包解开就是一个能再运行的项目（<code>rho run</code>），随包的模块也能原样运行（<code>rho run hello.wasm</code>）。边界双向把关：把编译好的模块交给只吃源码的命令（<code>rho build</code>、<code>rho check</code>、<code>rho doc</code>、<code>rho fmt</code>、<code>rho watch</code>）会得到对症的拒绝——<code>rho run app.wasm</code>——而不是满屏的二进制噪音解析错误。",
     "guide.projects.readme":
-      "完整的项目参考——清单的各张表、依赖法则——见仓库 README 的<a href=\"https://github.com/play-rho/rho#projects\" rel=\"noopener noreferrer\">项目</a>一节。",
+      "完整的项目参考——清单的各张表、依赖法则——是 CLI 自己的手册：<code>rho help</code> 打印每一段主题，<code>rho help build</code>、<code>rho help package</code>、<code>rho help test</code> 在命令行上写明每条命令的法则。",
 
     "guide.testing.title": "测试",
     "guide.testing.body":
@@ -325,7 +325,7 @@ export const GUIDE_COPY: Copy = {
     "guide.profiles.body3":
       "最后一行是部署法则：携带 SIMD 指令的模块在 Chrome/Edge 91、Opera 77、Firefox 89、Safari/iOS 16.4、Samsung Internet 16、Node 16.4 或 Deno 1.9 之前的引擎里根本无法加载。在 vite 应用里，@play-rho/vite-plugin 会读取项目的 browserslist（<code>.browserslistrc</code> 文件或 package.json 字段）并把它映射到这道开关上：可能早于 wasm SIMD 的目标会以 <code>simd = false</code> 编译，并有 INFO 日志点名起决定作用的那条查询——而显式的插件配置永远优先。",
     "guide.profiles.readme":
-      "完整的键参考见仓库 README 的<a href=\"https://github.com/play-rho/rho#build-profiles\" rel=\"noopener noreferrer\">构建配置档</a>一节。",
+      "完整的键参考是 CLI 自己的：<code>rho help build</code> 在命令行上写明每个 <code>[build]</code> 键与配置档法则。",
     "guide.profiles.matrix":
       [
         "<table>",

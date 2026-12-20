@@ -945,18 +945,16 @@ describe("built website", () => {
     assert.ok(!home.includes("git clone"), "the landing never teaches a checkout install");
     assert.ok(home.includes("npm install -g @play-rho/cli"), "the landing teaches the npm flow");
     assert.ok(home.includes("rho init hello"), "the landing teaches rho init");
-    // The README's safety contract is ported onto the spec page, not
-    // deep-linked: pin sentinel sentences from both sides so a drift in
-    // either the README section or the port fails loudly.
-    const readme = readFileSync(join(SITE, "../../README.md"), "utf8");
-    assert.ok(readme.includes("## Safety, stated precisely"), "the README safety section is the source of truth");
+    // The spec page's safety contract is the page's own (the README is the
+    // landing page since the docs redesign; the contract lives here): pin
+    // sentinel sentences so the section cannot drift silently.
     const spec = readFileSync(join(DIST, "docs/spec/index.html"), "utf8");
     for (const sentinel of [
       "Reference counting is verified, not trusted",
       "Reference cycles leak",
       "Builds are reproducible",
     ]) {
-      assert.ok(spec.includes(sentinel), `the spec safety section drifted from the README: '${sentinel}'`);
+      assert.ok(spec.includes(sentinel), `the spec safety section lost its sentinel: '${sentinel}'`);
     }
     assert.ok(spec.includes('id="safety"'), "the spec safety section anchor exists");
     // The spec page's version-plan section is the overview.md's own Roadmap
@@ -1026,14 +1024,15 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 1e0df2a16eb37c7c is the 53-heading pin. The mutability-law landing
-      // adds "The one mutability law" to §5, and the zh twin mirrors it 1:1
-      // (parity 53=53). The pin keeps catching up here: the previous
-      // 52-heading value (2775297761a5f068) had gone stale because this leg
-      // rides the Chrome suite, so the fast loop never saw it. When the
-      // English headings change, this fails with the full list below —
-      // update spec/zh/overview.md to match, then re-pin the hash.
-      "1e0df2a16eb37c7c",
+      // 8fe730f3280343c1 is the 54-heading pin. The inline-enums landing
+      // adds "Inline enums: the two-layout law" and the zh twin mirrors it
+      // 1:1 (parity 54=54). The pin keeps catching up here: the previous
+      // 53-heading value (1e0df2a16eb37c7c, itself the mutability-law
+      // landing catch-up) had gone stale because this leg rides the
+      // Chrome suite, so the fast loop never saw it. When the English
+      // headings change, this fails with the full list below — update
+      // spec/zh/overview.md to match, then re-pin the hash.
+      "8fe730f3280343c1",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
