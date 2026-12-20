@@ -1,0 +1,652 @@
+// The lowering pass: Lowerer state, construction and shared emit helpers, plus the fragment method contract — moved verbatim from lower.ts.
+
+import {
+  ArrayLitExpr,
+  AssignStmt,
+  AssignTarget,
+  BinaryExpr,
+  BlockExpr,
+  BreakStmt,
+  BytesLitExpr,
+  CallExpr,
+  CastExpr,
+  ClosureExpr,
+  ContinueStmt,
+  DestructureElem,
+  DestructurePattern,
+  Expr,
+  FieldExpr,
+  FnDecl,
+  ForStmt,
+  IfExpr,
+  IndexExpr,
+  IndexTarget,
+  InterpFormatSpec,
+  InterpStringExpr,
+  LetStmt,
+  LoopExpr,
+  MapLitExpr,
+  MatchArm,
+  MatchExpr,
+  ReturnStmt,
+  SetLitExpr,
+  SliceExpr,
+  Stmt,
+  StructLitExpr,
+  TryExpr,
+  TupleExpr,
+  WhileStmt,
+} from "../ast.js";
+import {
+  BuiltinCallInfo,
+  CheckResult,
+  DynUpcastInfo,
+  DynVtableEntry,
+  EnumCtorInfo,
+  FnValueInfo,
+  KeyHelperSet,
+  MethodValueInfo,
+  PatternInfo,
+  VariantCtorValueInfo,
+} from "../checker.js";
+import type { Span } from "../span.js";
+import {
+  DebugFrameInfo,
+  DebugStepLocal,
+  InterpPieceKind,
+  IrArgConv,
+  IrFunc,
+  IrInstr,
+  IrLocal,
+  IrModule,
+  TRAP_KIND_RESULT_ERR,
+} from "../ir.js";
+import {
+  ClosureDef,
+  DynType,
+  FieldLayout,
+  FnSignature,
+  FnType,
+  RhoType,
+  STRING_TYPE_TAG,
+  SliceType,
+  StructDef,
+  StructType,
+  VariantLayout,
+  WasmVal,
+  isHeap,
+  wasmOf,
+} from "../types.js";
+import {
+  CaptureSlot,
+  CellSlot,
+  IMMORTAL_RC,
+  LabelFlags,
+  LabeledJumpSite,
+  LoopCtx,
+  MatchValue,
+  POOL_PUSH_CHUNK,
+  PendingClosure,
+  ScopeEntry,
+  i32LeBytes,
+  isUnitType,
+} from "./shared.js";
+
+export class Lowerer {
+  readonly check: CheckResult;
+  /**
+   * Whether the build emits `debug_assert` checks (EmitOptions.debug). With
+   * debug off — the default — a debug_assert call lowers to NOTHING: its
+   * condition was type-checked but is deliberately not evaluated, so a
+   * debug_assert condition must be side-effect-free to stay meaningful in a
+   * release build.
+   */
+  readonly debugEnabled: boolean;
+  /**
+   * The instrumented build's step-hook mode (`EmitOptions.debug ===
+   * "full"`, the debug section's phase): every statement boundary of every
+   * lowered body emits one zero-argument `rho_debug.step` extern call and
+   * records its site — the statement's span and the locals visible there —
+   * for the emitter's shadow-block spills and the module's `rho_debug`
+   * section. Implies `debugEnabled`. The hook rides the ORDINARY extern
+   * call machinery, so every IR pass between here and the emitter treats
+   * it like any other void extern call; a build without step sites (no
+   * statements anywhere) records no sites, no extern and no debug info at
+   * all, which keeps it byte-identical to the plain debug build.
+   */
+  readonly debugFull: boolean;
+  /**
+   * The coverage build's mode (`EmitOptions.coverage`): every statement
+   * boundary of every lowered body emits one zero-argument call stamped
+   * with the statement's slot — its ordinal in `coverageSites` — and the
+   * emitter expands the stamp into the slot's counter increment (one i32
+   * load-add-store in the module-global counter region; no import, no host
+   * hook). Independent of `debugFull`: the two instruments may ride one
+   * build, each emitting its own stamped boundary call, and the escape-guard
+   * path (the statements after a labeled jump, which the step hook
+   * deliberately skips) still counts — coverage must answer for every
+   * statement that runs.
+   */
+  readonly covOn: boolean;
+  /**
+   * The coverage build's statement sites, in stamp order (site i answers
+   * counter word i). Module level: `lowerModule` turns the list into
+   * `IrModule.coverage`.
+   */
+  readonly coverageSites: { start: number; end: number }[] = [];
+  /**
+   * The frame shadow blocks of the instrumented build, in creation order
+   * (a frame is minted lazily at its function's first step site). Module
+   * level: `lowerModule` turns the list into `IrModule.debugInfo`.
+   */
+  /** Module-private: `lowerModule` reads the collected frames. */
+  readonly stepFrames: DebugFrameInfo[] = [];
+  /** The shadow frame of the function currently being lowered. */
+  curStepFrame: DebugFrameInfo | undefined;
+  /**
+   * The root module's source text and display path, when the caller handed
+   * them over: the Result-main Err diagnostic bakes `file:line:col` of the
+   * producing site into its static suffix, spelled the way the compile
+   * diagnostics spell it. main lives in the root file only, so the root's
+   * own text answers every site the epilogue can see.
+   */
+  readonly sourceText: string | undefined;
+  readonly displayPath: string | undefined;
+  readonly poolBytes: number[] = [];
+  readonly poolEntries = new Map<string, { offset: number; len: number }>();
+
+  // Per-function state
+  locals: IrLocal[] = [];
+  emitList: IrInstr[] = [];
+  scopes: Map<string, ScopeEntry>[] = [new Map()];
+  tempCount = 0;
+  /** Innermost first: the loops whose bodies are being lowered. */
+  loopStack: LoopCtx[] = [];
+  /** Signature of the function currently being lowered. */
+  currentSig: FnSignature | undefined;
+  /**
+   * Set while the program's `main` — returning `Result[T, E]` over a scalar
+   * status — is being lowered: the `[okType, errType]` pair and the function's
+   * IR name. Every path out of such a main funnels through the Result-main
+   * epilogue (see `emitResultMainReturn`): an `Ok(v)` returns the scalar v the
+   * same way a `v`-typed main would, and an `Err(e)` prints one diagnostic
+   * line to stderr (the payload when E is printable, the matched variant's
+   * name when E is an enum) with the source site that produced the Err, then
+   * fills the trap record with kind `TRAP_KIND_RESULT_ERR` and fails the run.
+   * Cleared with the rest of the per-function state.
+   */
+  resultMain: { okType: RhoType; errType: RhoType; fnType: RhoType } | undefined;
+  /**
+   * The `$env` parameter while a hoisted closure body is being lowered; reads
+   * of capture names load their slots from this object.
+   */
+  currentEnvLocal: IrLocal | undefined;
+  /**
+   * Devirtualization facts for the function being lowered: plain-local index
+   * -> hoisted callee name. A fact is set only when the local was initialized
+   * straight from a closure / method-value / fn-ref allocation made in this
+   * frame, so the object's funcref slot (and capture layout) is statically
+   * known. Every use that could change or lose that value kills the fact:
+   * reassignment, any expression use other than being a call's callee
+   * (arguments, stores, returns, captures — the value may escape), and any
+   * reassignment carried by a loop the local is used in. Cleared with the
+   * per-function state.
+   */
+  readonly devirtFacts = new Map<number, string>();
+  /**
+   * Labeled loops whose bodies are currently being lowered, by label name:
+   * the flag locals their inner labeled jumps set and the body-end machinery
+   * consumes. Entries exist exactly while the target loop's body lowers, so
+   * every flag reference in between resolves; entries are per function
+   * (cleared with the rest of the per-function state).
+   */
+  readonly labelFlags = new Map<string, LabelFlags>();
+  /**
+   * Local index -> hoisted closure body name for values allocated by an
+   * `allocClosure` emitted in this frame (closure sites, method values,
+   * fn-reference thunks). Lets a `let` adopt the provenance of its init temp;
+   * indices are never reused within a function, so entries cannot alias.
+   */
+  readonly closureProvenance = new Map<number, string>();
+
+  // Module-level closure state (funcref table + hoisted bodies)
+  /** Funcref table: slot i holds the function named here. */
+  readonly table: string[] = [];
+  /** Closure expression sites awaiting hoisting, in site order. */
+  readonly pendingClosures: PendingClosure[] = [];
+  /** Hoisted closure bodies and fn-reference thunks, in creation order. */
+  readonly hoistedFuncs: IrFunc[] = [];
+  closureCounter = 0;
+  /** Top-level function name -> funcref slot/name of its (shared) thunk. */
+  readonly fnRefSlots = new Map<string, { slot: number; name: string }>();
+  /** Mangled method name -> funcref slot/name of its (shared) method-value body. */
+  readonly methodValueSlots = new Map<string, { slot: number; name: string }>();
+  /**
+   * "(enum def, variant, payload type)" -> funcref slot/name of the shared
+   * variant-constructor thunk behind every `E.V` fn value of that shape.
+   */
+  readonly variantCtorSlots = new Map<string, { slot: number; name: string }>();
+  /**
+   * "(trait, concrete type)" -> vtable base slot and entry count. One vtable
+   * per pair actually upcast in the program; every box of the pair stores the
+   * same base and dispatches with base + method index.
+   */
+  readonly dynVtables = new Map<string, { slot: number; count: number }>();
+  /**
+   * Guard around the recursive evaluation of an upcast node: while the
+   * concrete value is being lowered, the node's own upcast record must not
+   * intercept again.
+   */
+  dynUpcastDepth = 0;
+  /**
+   * Guard around the recursive evaluation of a widened node (see the
+   * evalExpr hook): while the raw value is being lowered, the node's own
+   * widening record must not intercept again.
+   */
+  widenDepth = 0;
+
+  constructor(
+    check: CheckResult,
+    debugEnabled = false,
+    source?: { text?: string; path?: string },
+    /**
+     * The instrumented build's step-hook mode (`EmitOptions.debug ===
+     * "full"`). Implies `debugEnabled`.
+     */
+    debugFull = false,
+    /**
+     * The coverage build's mode (`EmitOptions.coverage`). Independent of
+     * `debugFull`.
+     */
+    coverage = false,
+  ) {
+    this.check = check;
+    this.debugEnabled = debugEnabled || debugFull;
+    this.debugFull = debugFull;
+    this.covOn = coverage;
+    this.sourceText = source?.text;
+    this.displayPath = source?.path;
+  }
+
+  // ------------------------------------------------------------------
+  // Helpers
+  // ------------------------------------------------------------------
+
+  typeOf(expr: Expr): RhoType {
+    return this.check.typeOf.get(expr) ?? { kind: "error" };
+  }
+
+  /**
+   * The span stamp for a source-level arithmetic binop. With the debug
+   * checks on (`EmitOptions.debug` — the flag that also keeps `debug_assert`),
+   * every `+`, `-` and `*` on i32/i64 carries its operator's source site: the
+   * marker the emitter keys its overflow checks on (trap kind 9) and the
+   * constant-folding pass refuses to fold across, so a debug build keeps the
+   * run-time check on every arithmetic the source wrote. Release builds stamp
+   * nothing — the IR, and the wasm, stay byte-identical to the unchecked
+   * shape. Arithmetic the lowering introduced itself (loop cursor steps,
+   * strength-reduced addressing, the div-by-constant reduction) never
+   * stamps: it is not a source operator, and parts of it wrap by design.
+   */
+  debugArithSpan(type: RhoType, span: Span): { span: Span } | Record<string, never> {
+    if (!this.debugEnabled || type.kind !== "prim" || (type.name !== "i32" && type.name !== "i64")) {
+      return {};
+    }
+    return { span };
+  }
+
+  pushScope(): void {
+    this.scopes.push(new Map());
+  }
+
+  popScope(): void {
+    this.scopes.pop();
+  }
+
+  declareInScope(name: string, entry: ScopeEntry): void {
+    this.scopes[this.scopes.length - 1]!.set(name, entry);
+  }
+
+  lookupEntry(name: string): ScopeEntry | undefined {
+    for (let i = this.scopes.length - 1; i >= 0; i--) {
+      const found = this.scopes[i]!.get(name);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+
+  lookupLocal(name: string): IrLocal | undefined {
+    const entry = this.lookupEntry(name);
+    return entry !== undefined && !("capture" in entry) && !("cell" in entry) ? entry : undefined;
+  }
+
+  isAggregateType(type: RhoType): boolean {
+    return type.kind === "struct" || type.kind === "enum";
+  }
+
+  makeLocal(type: RhoType, name: string | undefined, isParam: boolean, isTemp: boolean): IrLocal {
+    const wasm = wasmOf(type);
+    const local: IrLocal =
+      name !== undefined
+        ? {
+            index: this.locals.length,
+            name,
+            type,
+            wasm,
+            heap: isHeap(type),
+            isParam,
+            isTemp,
+          }
+        : {
+            index: this.locals.length,
+            type,
+            wasm,
+            heap: isHeap(type),
+            isParam,
+            isTemp,
+          };
+    this.locals.push(local);
+    return local;
+  }
+
+  newTemp(type: RhoType, label: string): IrLocal {
+    this.tempCount++;
+    return this.makeLocal(type, `$t${this.tempCount}.${label}`, false, true);
+  }
+
+  emit(instr: IrInstr): void {
+    this.emitList.push(instr);
+  }
+
+  /** Evaluate `expr` into a fresh temp and return it (undefined for unit). */
+  evalToTemp(expr: Expr, label: string, completedReturns = false): IrLocal | undefined {
+    const type = this.typeOf(expr);
+    if (isUnitType(type)) {
+      this.evalExpr(expr, undefined);
+      return undefined;
+    }
+    const temp = this.newTemp(type, label);
+    this.evalExpr(expr, temp, completedReturns);
+    return temp;
+  }
+
+  addString(value: string): { offset: number; len: number } {
+    const existing = this.poolEntries.get(value);
+    if (existing !== undefined) return existing;
+    const encoded = Array.from(new TextEncoder().encode(value));
+    // Every literal becomes a complete string OBJECT in the static pool whose
+    // strong-rc header carries the immortal sentinel: dup and drop are no-ops
+    // on it and in-place concat refuses it, so the literal never heap-freys
+    // and every mention shares one copy. Layout mirrors the heap object:
+    // strong_rc, weak_rc, type tag, len, capacity, then the UTF-8 bytes,
+    // padded so the next object starts 4-byte aligned.
+    const offset = this.poolBytes.length;
+    const immortal: number[] = [
+      ...i32LeBytes(IMMORTAL_RC),
+      0, 0, 0, 0, // weak_rc
+      ...i32LeBytes(STRING_TYPE_TAG),
+      ...i32LeBytes(encoded.length),
+      ...i32LeBytes(encoded.length), // capacity
+      ...encoded,
+    ];
+    while (immortal.length % 4 !== 0) immortal.push(0);
+    // Copy in bounded chunks: spreading `immortal` into push() passes every
+    // byte as a call argument, and a large literal (~100KB and up) overflows
+    // the engine's argument-count limit with a RangeError.
+    for (let i = 0; i < immortal.length; i += POOL_PUSH_CHUNK) {
+      this.poolBytes.push(...immortal.slice(i, i + POOL_PUSH_CHUNK));
+    }
+    const entry = { offset, len: encoded.length };
+    this.poolEntries.set(value, entry);
+    return entry;
+  }
+
+  /**
+   * Intern a non-literal string in the static pool: the debug build's
+   * shadow-call-stack names (lowerModule interning every lowered function's
+   * name). The pool is shared with the source literals — same-string names
+   * dedupe against them — and the immortality law is the same one, which is
+   * exactly what a trace entry wants: the name bytes stay readable any time
+   * after a trap.
+   */
+  addPoolString(value: string): { offset: number; len: number } {
+    return this.addString(value);
+  }
+
+  /** Read a local's current value into a fresh temp. */
+  readLocal(local: IrLocal, label: string): IrLocal | undefined {
+    if (local.wasm === "none") return undefined;
+    const temp = this.newTemp(local.type, `read${label}`);
+    this.emit({ k: "loadLocal", dst: temp.index, src: local.index, wasm: local.wasm });
+    return temp;
+  }
+
+  /** Emit into a separate instruction list. */
+  intoList<T>(list: IrInstr[], fn: () => T): T {
+    const outer = this.emitList;
+    this.emitList = list;
+    try {
+      return fn();
+    } finally {
+      this.emitList = outer;
+    }
+  }
+}
+
+// The method contract: every member implemented in a successor fragment is
+// declared on the class through interface merging (type-level only), so any
+// fragment may call any other fragment's methods through `this`.
+export interface Lowerer {
+  lowerFunction(decl: FnDecl, sig: FnSignature): IrFunc;
+  claimClosureSlot(expr: ClosureExpr, fnType: FnType, layout: ClosureDef, captures: { name: string; type: RhoType }[]): { slot: number; name: string };
+  fnRefSlot(info: FnValueInfo): { slot: number; name: string };
+  methodValueSlot(info: MethodValueInfo): { slot: number; name: string };
+  variantCtorSlot(info: VariantCtorValueInfo): { slot: number; name: string };
+  buildVariantCtorThunk(name: string, info: VariantCtorValueInfo): IrFunc;
+  buildFnRefThunk(name: string, info: FnValueInfo): IrFunc;
+  buildMethodValueThunk(name: string, info: MethodValueInfo): IrFunc;
+  emitAllocDyn(info: DynUpcastInfo, dst: IrLocal, payload: IrLocal, site?: number): void;
+  claimDynVtable(traitName: string, srcType: RhoType, entries: DynVtableEntry[], dynType: DynType): { slot: number; count: number };
+  buildDynThunk(name: string, dynType: DynType, payloadType: RhoType, entry: DynVtableEntry): IrFunc;
+  lowerClosureBody(pending: PendingClosure): IrFunc;
+  emitCaptureRead(dst: IrLocal, slot: CaptureSlot): void;
+  emitCellRead(dst: IrLocal, slot: CellSlot): void;
+  emitBoxedCaptureRead(dst: IrLocal, slot: CaptureSlot): void;
+  emitFnRefAlloc(info: FnValueInfo, dst: IrLocal | undefined, site?: number): void;
+  emitVariantCtorAlloc(info: VariantCtorValueInfo, dst: IrLocal | undefined, site?: number): void;
+  emitCallIndirect(callee: IrLocal, args: number[], paramTypes: RhoType[], retType: RhoType, dst: IrLocal | undefined, slotBias?: any, span?: Span): void;
+  devirtTarget(name: string): { local: IrLocal; hoisted: string } | undefined;
+  lowerFnBody(block: BlockExpr): void;
+  lowerStmtBlock(block: BlockExpr): void;
+  lowerStmtList(stmts: Stmt[], tail: Expr | undefined, lowerTail: (t: Expr) => void): void;
+  emitStepSite(stmt: Stmt): void;
+  stepSlotFor(frame: DebugFrameInfo, info: Omit<DebugStepLocal, "slot">): DebugStepLocal;
+  emitCovSite(stmt: Stmt): void;
+  escapeFlagsOf(stmt: Stmt, ownerLoop: WhileStmt | LoopExpr | ForStmt | undefined): IrLocal[];
+  scanLabeledJumps(stmts: Stmt[], tail: Expr | undefined, ownerLoop: WhileStmt | LoopExpr | ForStmt | undefined): { sites: LabeledJumpSite[]; loopsSeen: Set<WhileStmt | LoopExpr | ForStmt> };
+  scanBlockInto(block: BlockExpr, visitStmt: (s: Stmt) => void, visitExpr: (e: Expr) => void): void;
+  registerLabelFlags(stmt: WhileStmt | LoopExpr | ForStmt, sites: LabeledJumpSite[]): void;
+  unregisterLabelFlags(stmt: WhileStmt | LoopExpr | ForStmt): void;
+  emitFlagSet(flag: IrLocal): void;
+  emitFlagClear(flag: IrLocal): void;
+  emitIfFlagSet(flag: IrLocal, body: () => void): void;
+  emitEscapeGuard(flags: IrLocal[], rest: () => void): void;
+  emitLoopJumpExits(stmt: WhileStmt | LoopExpr | ForStmt, ctx: LoopCtx, sites: LabeledJumpSite[]): void;
+  lowerStmt(stmt: Stmt): void;
+  lowerBreak(stmt: BreakStmt): void;
+  lowerFixArrayJump(stmt: BreakStmt | ContinueStmt, ctx: LoopCtx, isBreak: boolean): void;
+  lowerContinue(stmt: ContinueStmt): void;
+  lowerLet(stmt: LetStmt): void;
+  lowerDestructuringLet(pat: DestructurePattern, tupleType: RhoType, init: Expr): void;
+  emitDestructureReads(elems: DestructureElem[], holder: IrLocal, def: StructDef): void;
+  lowerBoxedLet(stmt: LetStmt, valueType: RhoType, cellDef: StructDef): void;
+  resolveTarget(target: AssignTarget): | { kind: "local"; local: IrLocal } | { kind: "cell"; slot: CellSlot } | { kind: "capturedCell"; slot: CaptureSlot } | { kind: "field"; objTemp: IrLocal; field: FieldLayout } | { kind: "groupMember"; local: IrLocal; start: number; count: number } | undefined;
+  resolveBorrowedIndexedFieldObject(object: Expr): IrLocal | undefined;
+  resolveFixArrayIndexTarget(target: IndexTarget): | { kind: "field"; objTemp: IrLocal; field: FieldLayout } | { kind: "groupMember"; local: IrLocal; start: number; count: number } | undefined;
+  resolveGroupBindingPlace(expr: Expr): { local: IrLocal; start: number } | undefined;
+  resolveGroupMemoryPlace(expr: Expr): { base: IrLocal; byteOffset: number } | undefined;
+  groupMemberByteOffset(def: StructDef, fieldName: string): number;
+  lowerAssign(stmt: AssignStmt): void;
+  lowerCellAssign(stmt: AssignStmt, slot: CellSlot): void;
+  lowerCapturedCellAssign(stmt: AssignStmt, slot: CaptureSlot): void;
+  emitCellStore(holderIndex: number, valueType: RhoType, cellDef: StructDef, stmt: AssignStmt, label: string): void;
+  lowerWhile(stmt: WhileStmt): void;
+  lowerLoopExpr(expr: LoopExpr, dst: IrLocal | undefined): void;
+  lowerWhileLet(stmt: WhileStmt): void;
+  f32ArgConv(t: RhoType | undefined): IrArgConv | undefined;
+  f32ResultConv(t: RhoType | undefined): IrArgConv | undefined;
+  killFactsAssignedIn(block: BlockExpr): void;
+  lowerForOverSlice(stmt: ForStmt, varType: RhoType): void;
+  lowerFor(stmt: ForStmt): void;
+  lowerForOverString(stmt: ForStmt): void;
+  lowerForOverTable(stmt: ForStmt, keyType: RhoType, valType: RhoType | undefined): void;
+  emitTableBody(stmt: ForStmt, ctx: LoopCtx, jumpSites: LabeledJumpSite[], ordinal: IrLocal | undefined): void;
+  tableEntryFunc(position: "key" | "val", t: RhoType): string;
+  emitTableWalkCall(func: string, seqTemp: IrLocal, seqType: RhoType, cursor: IrLocal, heapFlag: number | undefined, dst: IrLocal, resultConv: IrArgConv | undefined): void;
+  tableHeapFlag(position: "key" | "val", t: RhoType): number | undefined;
+  flatPairNames(pat: DestructurePattern): [string | undefined, string | undefined] | undefined;
+  lowerFixArrayFor(stmt: ForStmt, srcType: StructType): void;
+  blockContainsPlainBreak(block: BlockExpr): boolean;
+  scanExprForPlainBreak(expr: Expr, visitStmt: (s: Stmt) => void, found: { hit: boolean }): void;
+  declareDestructuredLoopVars(pat: DestructurePattern, pair: IrLocal): void;
+  lowerForZip(stmt: ForStmt): void;
+  zipSideOf(expr: Expr, elemType: RhoType, bindName: string): { enter(): void; emitHasNext(dst: IrLocal, ordinal: IrLocal): void; perIteration(): void; bind(ordinal: IrLocal): void; step(): void; } | undefined;
+  emitForStep(ctx: LoopCtx): void;
+  emitIntStepBy(local: IrLocal, n: number): void;
+  lowerReturn(stmt: ReturnStmt): void;
+  emitResultMainReturn(value: Expr, site: Span): void;
+  emitResultMainErr(res: IrLocal, errVariant: VariantLayout, errType: RhoType, site: Span): void;
+  emitResultMainErrPayload(payload: IrLocal, errType: RhoType, site: Span): void;
+  emitResultMainErrDiagnose(payload: IrLocal | undefined, errType: RhoType, site: Span): void;
+  emitPrintText(text: IrLocal): void;
+  emitPrintStatic(text: string, newline: number): void;
+  siteSuffix(site: Span): string;
+  emitEnumVariantName(value: IrLocal | undefined, type: RhoType): IrLocal | undefined;
+  localAsText(local: IrLocal, type: RhoType, label: string): IrLocal | undefined;
+  evalExpr(expr: Expr, dst: IrLocal | undefined, completedReturns?: any): void;
+  lowerClosureCreation(expr: ClosureExpr, dst: IrLocal | undefined): void;
+  lowerMethodValue(expr: FieldExpr, info: MethodValueInfo, dst: IrLocal | undefined): void;
+  emitAllocEnum(info: EnumCtorInfo, dst: IrLocal, payloadTemps: (IrLocal | undefined)[], site?: number): void;
+  convertShiftCount(count: IrLocal, leftType: RhoType): IrLocal;
+  lowerBinary(expr: BinaryExpr, dst: IrLocal | undefined): void;
+  emitTupleCompare(lhs: IrLocal, rhs: IrLocal, def: StructDef, dst: IrLocal): void;
+  emitGroupCompare(lhs: IrLocal, rhs: IrLocal, def: StructDef, dst: IrLocal): void;
+  emitElemEqCompare(l: IrLocal, r: IrLocal, t: RhoType, dst: IrLocal): void;
+  emitArrayEq(lhs: IrLocal, rhs: IrLocal, elem: RhoType, dst: IrLocal): void;
+  emitArrayEqWalk(lhs: IrLocal, rhs: IrLocal, elem: RhoType, lenA: IrLocal, dst: IrLocal): void;
+  emitFixArrayEq(lhs: IrLocal, rhs: IrLocal, type: RhoType, dst: IrLocal): void;
+  emitSliceEq(lhs: IrLocal, rhs: IrLocal, elem: RhoType, span: Span, dst: IrLocal): void;
+  emitSliceEqWalk(lhs: IrLocal, rhs: IrLocal, elem: RhoType, span: Span, lenA: IrLocal, dst: IrLocal): void;
+  emitSliceElemRead(slice: IrLocal, idx: IrLocal, elem: RhoType, span: Span, hint: string): IrLocal | undefined;
+  emitMethodElemRead(arr: IrLocal, idx: IrLocal, elem: RhoType | undefined, hint: string): IrLocal | undefined;
+  emitMethodElemWrite(arr: IrLocal, idx: IrLocal, value: IrLocal | undefined, elem: RhoType | undefined, hint: string): void;
+  emitSearchLoop(a: IrLocal, v: IrLocal, elem: RhoType | undefined, result: IrLocal, hint: string, answerBool: boolean): void;
+  lowerTry(expr: TryExpr, dst: IrLocal | undefined): void;
+  lowerCast(expr: CastExpr, dst: IrLocal | undefined): void;
+  emitConstI32(value: number, label: string): IrLocal;
+  emitConstI64(value: bigint, label: string): IrLocal;
+  emitNegativeCountGuard(count: IrLocal, span: Span): void;
+  constDivisorValue(e: Expr, lhsType: RhoType): bigint | undefined;
+  emitDivRemByConst(lhs: IrLocal, d: bigint, rem: boolean, type: RhoType, dst?: IrLocal): IrLocal;
+  evalAsText(expr: Expr, label: string): IrLocal | undefined;
+  specIsNoop(spec: InterpFormatSpec): boolean;
+  plainSpecFlags(spec: InterpFormatSpec): number;
+  lowerSpecPiece(expr: Expr, spec: InterpFormatSpec): IrLocal | undefined;
+  i32Temp(value: number, label: string): IrLocal;
+  lowerBytesLit(expr: BytesLitExpr, dst: IrLocal | undefined): void;
+  lowerInterpString(expr: InterpStringExpr, dst: IrLocal | undefined): void;
+  interpScalarKind(expr: Expr): InterpPieceKind | undefined;
+  scalarAppendTarget(value: Expr): { func: string; expr: Expr } | undefined;
+  lowerBuiltinCall(expr: CallExpr, info: BuiltinCallInfo, dst: IrLocal | undefined): void;
+  lowerSliceExpr(expr: SliceExpr, dst: IrLocal | undefined): void;
+  lowerIndexExpr(expr: IndexExpr, dst: IrLocal | undefined): void;
+  emitSliceAccessParts(slice: IrLocal, idx: IrLocal, span: Span, checked: boolean): { owner: IrLocal; addr: IrLocal };
+  lowerSliceIndexAssign(stmt: AssignStmt, target: IndexTarget, objType: SliceType): void;
+  lowerIndexAssign(stmt: AssignStmt, target: IndexTarget): void;
+  lowerBytesIndexAssign(stmt: AssignStmt, target: IndexTarget): void;
+  sliceReturnBorrowedArgs(sig: FnSignature, skipRecv: boolean): number[] | undefined;
+  lowerCall(expr: CallExpr, dst: IrLocal | undefined): void;
+  lowerStructLit(expr: StructLitExpr, dst: IrLocal | undefined): void;
+  evalBorrowedReceiver(expr: Expr): number | undefined;
+  chainHasHeapIndexStep(expr: Expr): boolean;
+  evalBorrowedIndexedPlace(expr: Expr): IrLocal | undefined;
+  lowerValueStructLit(expr: StructLitExpr, type: StructType, dst: IrLocal): void;
+  pushGroupMembers(temp: IrLocal, type: RhoType, members: { src: number; wasm: WasmVal }[], label: string): void;
+  emitZeroOf(wasm: WasmVal, label: string): IrLocal;
+  lowerTupleExpr(expr: TupleExpr, dst: IrLocal | undefined): void;
+  emitLiteralCall(dst: IrLocal | undefined, func: string, args: number[], argConv?: (IrArgConv | undefined)[]): void;
+  compositeKeyHelpers(t: RhoType | undefined): KeyHelperSet | undefined;
+  compositeKeyTableFlag(t: RhoType | undefined): number;
+  stageCompositeKey(keyType: RhoType | undefined, keyTemp: IrLocal | undefined, label: string): { key: IrLocal; kh: KeyHelperSet } | undefined;
+  stageCompositeHashEq(key: IrLocal, kh: KeyHelperSet, label: string): { h: IrLocal; eq: IrLocal };
+  stageCompositeClone(key: IrLocal, kh: KeyHelperSet, label: string): IrLocal;
+  unboxCompositeKey(box: IrLocal, keyType: RhoType, kh: KeyHelperSet, dst: IrLocal, label: string): void;
+  stageLitCompositeKey(kh: KeyHelperSet, keyType: RhoType | undefined, keyTemp: IrLocal, label: string): { clone: IrLocal; h: IrLocal; eq: IrLocal } | undefined;
+  litKeyMode(t: RhoType | undefined): number;
+  litKeyArgs(keyType: RhoType | undefined, keyLocal: IrLocal): { args: number[]; conv: (IrArgConv | undefined)[] };
+  lowerArrayLit(expr: ArrayLitExpr, dst: IrLocal | undefined): void;
+  lowerMapLit(expr: MapLitExpr, dst: IrLocal | undefined): void;
+  lowerSetLit(expr: SetLitExpr, dst: IrLocal | undefined): void;
+  lowerValueBlock(block: BlockExpr, dst: IrLocal | undefined): void;
+  lowerIf(expr: IfExpr, dst: IrLocal | undefined, dstPreDeclared: boolean): void;
+  lowerBranchBlock(block: BlockExpr, dst: IrLocal | undefined): void;
+  lowerBranchValue(branch: BlockExpr | IfExpr, dst: IrLocal | undefined): void;
+  lowerMatch(expr: MatchExpr, dst: IrLocal | undefined, completedReturns?: any): void;
+  lowerMatchDispatch(scrutinee: Expr, arms: MatchArm[], dst: IrLocal | undefined, completedReturns?: any): void;
+  emitInstrs(instrs: IrInstr[]): void;
+  emitPatternTests(info: PatternInfo, value: MatchValue, onMatch: () => void, onFail: () => void, bindingTargets?: Map<string, IrLocal>): void;
+  emitPatternBind(name: string, type: RhoType, value: MatchValue, bindingTargets: Map<string, IrLocal> | undefined): void;
+  emitSlicePattern(info: Extract<PatternInfo, { kind: "slice" }>, value: MatchValue, onMatch: () => void, onFail: () => void, bindingTargets?: Map<string, IrLocal>): void;
+  emitRestBinding(info: Extract<PatternInfo, { kind: "slice" }>, scrut: IrLocal, lenT: IrLocal, scrutType: RhoType, bindingTargets?: Map<string, IrLocal>): void;
+  emitOrPattern(info: Extract<PatternInfo, { kind: "or" }>, value: MatchValue, onMatch: () => void, onFail: () => void, outerTargets: Map<string, IrLocal> | undefined): void;
+  collectOrBindings(info: PatternInfo, out: Extract<PatternInfo, { kind: "bind" }>[]): void;
+  readMatchValue(value: MatchValue, label: string): IrLocal | undefined;
+  emitPatternLiteral(info: Extract<PatternInfo, { kind: "lit" }>): IrLocal | undefined;
+  emitArmBody(arm: MatchArm, dst: IrLocal | undefined): void;
+  lowerBuiltinArrays(
+    expr: CallExpr,
+    info: BuiltinCallInfo,
+    dst: IrLocal | undefined,
+    evalArgs: () => IrLocal[],
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    isHeapFlag: (t: RhoType | undefined) => number,
+  ): void;
+  lowerBuiltinBytes(
+    expr: CallExpr,
+    info: BuiltinCallInfo,
+    dst: IrLocal | undefined,
+    evalArgs: () => IrLocal[],
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    isHeapFlag: (t: RhoType | undefined) => number,
+  ): void;
+  lowerBuiltinMaps(
+    expr: CallExpr,
+    info: BuiltinCallInfo,
+    dst: IrLocal | undefined,
+    evalArgs: () => IrLocal[],
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    keyMode: (t: RhoType | undefined) => number,
+    isHeapFlag: (t: RhoType | undefined) => number,
+    compositeKeyFlag: (t: RhoType | undefined) => number,
+    stagedCompositeKey: (keyType: RhoType | undefined, keyTemp: IrLocal | undefined, label: string) => { key: IrLocal; kh: KeyHelperSet } | undefined,
+    stagedKeyHashEq: (staged: { key: IrLocal; kh: KeyHelperSet }, label: string) => { h: IrLocal; eq: IrLocal },
+    stagedKeyClone: (staged: { key: IrLocal; kh: KeyHelperSet }, label: string) => IrLocal,
+    emitKeyArgs: (keyType: RhoType | undefined, keyLocal: IrLocal) => { args: number[]; conv: (IrArgConv | undefined)[] },
+  ): void;
+  lowerBuiltinSets(
+    expr: CallExpr,
+    info: BuiltinCallInfo,
+    dst: IrLocal | undefined,
+    evalArgs: () => IrLocal[],
+    emitCall: (func: string, args: number[], argConv?: (IrArgConv | undefined)[], resultConv?: IrArgConv, span?: Span) => void,
+    keyMode: (t: RhoType | undefined) => number,
+    isHeapFlag: (t: RhoType | undefined) => number,
+    compositeKeyFlag: (t: RhoType | undefined) => number,
+    stagedCompositeKey: (keyType: RhoType | undefined, keyTemp: IrLocal | undefined, label: string) => { key: IrLocal; kh: KeyHelperSet } | undefined,
+    stagedKeyHashEq: (staged: { key: IrLocal; kh: KeyHelperSet }, label: string) => { h: IrLocal; eq: IrLocal },
+    stagedKeyClone: (staged: { key: IrLocal; kh: KeyHelperSet }, label: string) => IrLocal,
+    emitKeyArgs: (keyType: RhoType | undefined, keyLocal: IrLocal) => { args: number[]; conv: (IrArgConv | undefined)[] },
+  ): void;
+}
+
+export type LowererCtor = new (...args: any[]) => Lowerer;

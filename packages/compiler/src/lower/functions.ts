@@ -1,0 +1,878 @@
+// The lowering pass, functions and closures/function values — Lowerer members moved verbatim from lower.ts.
+
+import {
+  BlockExpr,
+  ClosureExpr,
+  Expr,
+  FnDecl,
+  Stmt,
+} from "../ast.js";
+import {
+  DynUpcastInfo,
+  DynVtableEntry,
+  FnValueInfo,
+  MethodValueInfo,
+  VariantCtorValueInfo,
+  resultMainShape,
+} from "../checker.js";
+import type { Span } from "../span.js";
+import { statedRequires } from "../capabilities.js";
+import { IrFunc, IrInstr, IrLocal } from "../ir.js";
+import {
+  ClosureDef,
+  DynType,
+  FnSignature,
+  FnType,
+  RhoType,
+  WasmVal,
+  flattenWasmParams,
+  flattenWasmResults,
+  isGroupType,
+  isHeap,
+  typeName,
+  wasmOf,
+} from "../types.js";
+import {
+  CLOSURE_SLOT_OFFSET,
+  CaptureSlot,
+  CellSlot,
+  I32_TYPE,
+  PendingClosure,
+  cellDefOf,
+  isUnitType,
+} from "./shared.js";
+import type { LowererCtor } from "./core.js";
+
+export function WithFunctions<TBase extends LowererCtor>(Base: TBase) {
+return class extends Base {
+
+  // ------------------------------------------------------------------
+  // Functions
+  // ------------------------------------------------------------------
+
+  lowerFunction(decl: FnDecl, sig: FnSignature): IrFunc {
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = sig;
+    this.currentEnvLocal = undefined;
+    this.devirtFacts.clear();
+    this.labelFlags.clear();
+    this.closureProvenance.clear();
+    // The instrumented build's shadow frame is per function: minted lazily
+    // at this function's first step site, never carried across functions.
+    this.curStepFrame = undefined;
+
+    // A `main` returning `Result[T, E]` lowers to the SCALAR entry point the
+    // runtime expects: the wasm signature is `T`'s, and every return path goes
+    // through the Result-main epilogue (see `emitResultMainReturn`).
+    const mainResult = sig.name === "main" ? resultMainShape(sig.returnType) : undefined;
+    this.resultMain =
+      mainResult !== undefined
+        ? { okType: mainResult[0], errType: mainResult[1], fnType: sig.returnType }
+        : undefined;
+
+    const params: IrLocal[] = [];
+    for (const param of sig.params) {
+      const local = this.makeLocal(param.type, param.name, true, false);
+      // A mut method's receiver is the borrowed parameter: the RC pass keeps
+      // the slot alive at exit (no frame-end drop), the verifier treats the
+      // borrowed state as balanced, and tail-recursion bails (the transform
+      // would overwrite the caller's slot).
+      if (sig.mutSelf === true && param === sig.params[0] && param.name === "self") {
+        local.borrowedRecv = true;
+      }
+      params.push(local);
+      this.declareInScope(param.name, local);
+    }
+
+    this.lowerFnBody(decl.body);
+
+    // Guarantee Wasm stack validity at function end for non-unit return types
+    // when all paths return via nested `if`/`match` branches.
+    const irRet = this.resultMain !== undefined ? this.resultMain.okType : sig.returnType;
+    const wasmRet = wasmOf(irRet);
+    const last = this.emitList[this.emitList.length - 1];
+    if (wasmRet !== "none" && last?.k !== "return" && last?.k !== "unreachable") {
+      this.emit({ k: "unreachable" });
+    }
+
+    const fn: IrFunc = {
+      name: sig.name,
+      params,
+      locals: this.locals,
+      retType: irRet,
+      wasmRet,
+      body: this.emitList,
+      declSpan: decl.nameSpan,
+    };
+    // The declaration's stated `#[requires(...)]` contract rides the IR so
+    // the emitter records it in the `rho_abi` section's feature list over
+    // the kept functions (a stated tier must hold at instantiate even when
+    // the body's bytes stay baseline).
+    const stated = statedRequires(decl.attributes);
+    if (stated.length > 0) fn.requires = stated;
+    this.resultMain = undefined;
+    // `pub fn` on a root-module top-level function: the emitter exports it
+    // and roots the dead-code walk at it. The checker validated the shape.
+    if (sig.isExport === true) {
+      fn.exported = true;
+      // The export's folded trailing defaults ride the IR so the emitter
+      // records them in the rho_abi section (the generated glue fills an
+      // omitted JS argument with the spelled constant).
+      const defaults = sig.params.map((p) => p.defaultValue);
+      if (defaults.some((d) => d !== undefined)) fn.paramDefaults = defaults;
+    }
+    // The Show printer the Result-main Err epilogue renders through keeps its
+    // calls: the epilogue sits on main's trap path, where the printer's
+    // splice cannot be proven balanced (see IrFunc.noInline).
+    if (sig.name === this.check.mainErrShow) fn.noInline = true;
+    return fn;
+  }
+
+  // ------------------------------------------------------------------
+  // Closures and function values
+  //
+  // Representation (see also ClosureDef in types.ts and the drop dispatch in
+  // wasm/emit.ts):
+  //
+  //   closure object: +0/+4 strong/weak RC, +8 type tag (capture-layout id),
+  //   +12 funcref-table slot of the hoisted body, captures packed from +16
+  //   like struct fields (i64/f64 8-aligned).
+  //
+  // - Each closure EXPRESSION site claims one table slot and one hoisted
+  //   module-level function `closure$N(env, params...) -> ret`; the body reads
+  //   captures from `$env` at their layout offsets.
+  // - A bare reference to a top-level function (`let f = twice;`) produces the
+  //   same closure-object shape with zero captures and a shared per-(function,
+  //   signature) thunk `fnref$...(env, params) { return twice(params) }`,
+  //   since top-level functions take no env parameter themselves.
+  // - Calling a function-typed value loads the table slot from +12 and
+  //   dispatches with `call_indirect` (type = [env, params...] -> ret); the
+  //   call consumes an env reference, so the caller dups the value first.
+  //
+  // Capture sourcing at a site, mirroring the checker's discipline:
+  // - From a plain local, struct/enum captures MOVE (storeLocal consumes the
+  //   variable; the checker has invalidated it), everything else is copied or
+  //   RC-dup'd (loadLocal).
+  // - From an enclosing closure's capture slot, captures always take a fresh
+  //   reference (loadField with heap:true; the RC pass turns that into a
+  //   dupReg) so the outer env keeps its own reference.
+  // ------------------------------------------------------------------
+
+  /** Claim the funcref-table slot (and pending hoist) for a closure site. */
+  claimClosureSlot(
+    expr: ClosureExpr,
+    fnType: FnType,
+    layout: ClosureDef,
+    captures: { name: string; type: RhoType }[],
+  ): { slot: number; name: string } {
+    const name = `closure$${this.closureCounter++}`;
+    const slot = this.table.length;
+    this.table.push(name);
+    this.pendingClosures.push({ name, expr, fnType, layout, captures });
+    return { slot, name };
+  }
+
+  /** Funcref slot of the shared thunk wrapping a top-level function. */
+  fnRefSlot(info: FnValueInfo): { slot: number; name: string } {
+    const existing = this.fnRefSlots.get(info.fnName);
+    if (existing !== undefined) return existing;
+    const slot = this.table.length;
+    const thunkName = `fnref$${info.fnName}$${slot}`;
+    this.table.push(thunkName);
+    this.hoistedFuncs.push(this.buildFnRefThunk(thunkName, info));
+    const entry = { slot, name: thunkName };
+    this.fnRefSlots.set(info.fnName, entry);
+    return entry;
+  }
+
+  /**
+   * Funcref slot of the shared hoisted body behind every method value of one
+   * impl method: `(env, p1..pn) { return Type__op(load env+16, p1..pn); }`.
+   */
+  methodValueSlot(info: MethodValueInfo): { slot: number; name: string } {
+    const existing = this.methodValueSlots.get(info.fnName);
+    if (existing !== undefined) return existing;
+    const slot = this.table.length;
+    const thunkName = `mval$${info.fnName}$${slot}`;
+    this.table.push(thunkName);
+    this.hoistedFuncs.push(this.buildMethodValueThunk(thunkName, info));
+    const entry = { slot, name: thunkName };
+    this.methodValueSlots.set(info.fnName, entry);
+    return entry;
+  }
+
+  /**
+   * Funcref slot of the shared hoisted body behind every fn value of one
+   * variant constructor: `ctor$...(env, p) { return Enum.V(p); }` — the
+   * body allocates the variant around the payload argument and returns it.
+   */
+  variantCtorSlot(info: VariantCtorValueInfo): { slot: number; name: string } {
+    const key = `${info.def.typeId}#${info.variantIndex}#${typeName(info.payloadTypes[0]!)}`;
+    const existing = this.variantCtorSlots.get(key);
+    if (existing !== undefined) return existing;
+    const slot = this.table.length;
+    const thunkName = `ctor$${info.def.name}$$${info.def.variants[info.variantIndex]!.name}$${slot}`;
+    this.table.push(thunkName);
+    this.hoistedFuncs.push(this.buildVariantCtorThunk(thunkName, info));
+    const entry = { slot, name: thunkName };
+    this.variantCtorSlots.set(key, entry);
+    return entry;
+  }
+
+  /**
+   * `ctor$...(env, p) { allocEnum; return it; }`: the hoisted body behind a
+   * variant constructor used as a fn value. The payload parameter is owned by
+   * the thunk (a plain function parameter's ownership) and `allocEnum`
+   * consumes it; the built enum is returned. Like the other thunks, this can
+   * be built while another function is being lowered, so the per-function
+   * lowering state is saved and restored around the build.
+   */
+  buildVariantCtorThunk(name: string, info: VariantCtorValueInfo): IrFunc {
+    const saved = {
+      locals: this.locals,
+      emitList: this.emitList,
+      scopes: this.scopes,
+      tempCount: this.tempCount,
+      loopStack: this.loopStack,
+      sig: this.currentSig,
+      env: this.currentEnvLocal,
+    };
+    const retType: RhoType = { kind: "enum", def: info.def };
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = {
+      name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: retType,
+      declSpan: { start: 0, end: 0 },
+    };
+    this.currentEnvLocal = undefined;
+
+    const envLocal = this.makeLocal(info.fnType, "$env", true, false);
+    const payload = this.makeLocal(info.payloadTypes[0]!, "$arg", true, false);
+    const params: IrLocal[] = [envLocal, payload];
+    const ret = this.newTemp(retType, "ctorVal");
+    this.emitAllocEnum(
+      { def: info.def, variantIndex: info.variantIndex, payloadTypes: info.payloadTypes },
+      ret,
+      [payload],
+    );
+    this.emit({ k: "return", src: ret.index });
+    const thunk: IrFunc = {
+      name,
+      params,
+      locals: this.locals,
+      retType,
+      wasmRet: wasmOf(retType),
+      body: this.emitList,
+    };
+    this.locals = saved.locals;
+    this.emitList = saved.emitList;
+    this.scopes = saved.scopes;
+    this.tempCount = saved.tempCount;
+    this.loopStack = saved.loopStack;
+    this.currentSig = saved.sig;
+    this.currentEnvLocal = saved.env;
+    return thunk;
+  }
+
+  /**
+   * `fnref$...(env, p1..pn) { return target(p1..pn); }`: adapts a top-level
+   * function (no env parameter) to the closure calling convention. The env
+   * parameter is owned and dropped by the RC pass at frame end; the target
+   * consumes the forwarded arguments directly. Thunks can be built while
+   * another function is being lowered (a fn value inside an expression), so
+   * the per-function lowering state is saved and restored around the build.
+   */
+  buildFnRefThunk(name: string, info: FnValueInfo): IrFunc {
+    const saved = {
+      locals: this.locals,
+      emitList: this.emitList,
+      scopes: this.scopes,
+      tempCount: this.tempCount,
+      loopStack: this.loopStack,
+      sig: this.currentSig,
+      env: this.currentEnvLocal,
+    };
+    const sig = this.check.functions.get(info.fnName);
+    const retType = sig?.returnType ?? this.check.ctx.unit;
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = {
+      name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: retType,
+      declSpan: { start: 0, end: 0 },
+    };
+    this.currentEnvLocal = undefined;
+
+    const envLocal = this.makeLocal(info.fnType, "$env", true, false);
+    const params: IrLocal[] = [envLocal];
+    for (const p of sig?.params ?? []) {
+      const local = this.makeLocal(p.type, p.name, true, false);
+      params.push(local);
+      this.declareInScope(p.name, local);
+    }
+    const args = params.slice(1).map((l) => l.index);
+    if (wasmOf(retType) !== "none") {
+      const retTemp = this.newTemp(retType, "thunkRet");
+      this.emit({ k: "call", dst: retTemp.index, func: info.fnName, args });
+      this.emit({ k: "return", src: retTemp.index });
+    } else {
+      this.emit({ k: "call", func: info.fnName, args });
+      this.emit({ k: "return" });
+    }
+    const thunk: IrFunc = {
+      name,
+      params,
+      locals: this.locals,
+      retType,
+      wasmRet: wasmOf(retType),
+      body: this.emitList,
+    };
+    this.locals = saved.locals;
+    this.emitList = saved.emitList;
+    this.scopes = saved.scopes;
+    this.tempCount = saved.tempCount;
+    this.loopStack = saved.loopStack;
+    this.currentSig = saved.sig;
+    this.currentEnvLocal = saved.env;
+    return thunk;
+  }
+
+  /**
+   * `mval$...(env, p1..pn) { return Type__op(recv, p1..pn); }`: the hoisted
+   * body behind every method value of one impl method. The receiver is the
+   * method value's only capture, read from the env at its capture offset with
+   * a fresh reference (a dup for heap receivers, a plain load for values), so
+   * the env's own reference survives every call and the receiver lives as long
+   * as the method value does. Like fn-reference thunks, these can be built
+   * while another function is being lowered, so the per-function state is
+   * saved and restored around the build.
+   */
+  buildMethodValueThunk(name: string, info: MethodValueInfo): IrFunc {
+    const saved = {
+      locals: this.locals,
+      emitList: this.emitList,
+      scopes: this.scopes,
+      tempCount: this.tempCount,
+      loopStack: this.loopStack,
+      sig: this.currentSig,
+      env: this.currentEnvLocal,
+    };
+    const methodSig = this.check.functions.get(info.fnName);
+    const retType = methodSig?.returnType ?? info.fnType.ret;
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = {
+      name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: retType,
+      declSpan: { start: 0, end: 0 },
+    };
+    this.currentEnvLocal = undefined;
+
+    const envLocal = this.makeLocal(info.fnType, "$env", true, false);
+    const params: IrLocal[] = [envLocal];
+    for (const p of info.fnType.params) {
+      const local = this.makeLocal(p, "$arg", true, false);
+      params.push(local);
+    }
+    const layout = this.check.ctx.closureLayout([info.recvType]);
+    const captureOffset = layout.captures[0]?.offset ?? CLOSURE_SLOT_OFFSET + 4;
+    const recv = this.newTemp(info.recvType, "mvalRecv");
+    this.emit({
+      k: "loadField",
+      dst: recv.index,
+      local: envLocal.index,
+      offset: captureOffset,
+      wasm: wasmOf(info.recvType) as WasmVal,
+      heap: isHeap(info.recvType),
+    });
+    const args = [recv.index, ...params.slice(1).map((l) => l.index)];
+    if (wasmOf(retType) !== "none") {
+      const retTemp = this.newTemp(retType, "mvalRet");
+      this.emit({ k: "call", dst: retTemp.index, func: info.fnName, args });
+      this.emit({ k: "return", src: retTemp.index });
+    } else {
+      this.emit({ k: "call", func: info.fnName, args });
+      this.emit({ k: "return" });
+    }
+    const thunk: IrFunc = {
+      name,
+      params,
+      locals: this.locals,
+      retType,
+      wasmRet: wasmOf(retType),
+      body: this.emitList,
+    };
+    this.locals = saved.locals;
+    this.emitList = saved.emitList;
+    this.scopes = saved.scopes;
+    this.tempCount = saved.tempCount;
+    this.loopStack = saved.loopStack;
+    this.currentSig = saved.sig;
+    this.currentEnvLocal = saved.env;
+    return thunk;
+  }
+
+  /**
+   * Emit a trait-object allocation for an upcast site: claim (or reuse) the
+   * (trait, concrete type) vtable, then allocate the box — the closure object
+   * shape with the vtable base in the fn-slot position and the payload value
+   * stored as a strong reference. `payload` must already hold an owned
+   * reference; the allocation consumes it.
+   */
+  emitAllocDyn(info: DynUpcastInfo, dst: IrLocal, payload: IrLocal, site?: number): void {
+    const layout = this.check.ctx.dynLayout(info.srcType);
+    const vtable = this.claimDynVtable(info.dynType.traitName, info.srcType, info.entries, info.dynType);
+    this.emit({
+      k: "allocDyn",
+      dst: dst.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      vtableSlot: vtable.slot,
+      vtableCount: vtable.count,
+      payloadOffset: layout.captures[0]?.offset ?? CLOSURE_SLOT_OFFSET + 4,
+      payload: payload.index,
+      payloadWasm: wasmOf(info.srcType) as WasmVal,
+      ...(site !== undefined ? { site } : {}),
+    });
+  }
+
+  /**
+   * Claim the funcref-table slots of one (trait, concrete type) vtable: one
+   * consecutive slot per trait method in declaration order, each naming a
+   * hoisted thunk that forwards the box's payload to the concrete impl
+   * method. Every box of the pair stores the same base slot; a call adds the
+   * method's declaration index.
+   */
+  claimDynVtable(
+    traitName: string,
+    srcType: RhoType,
+    entries: DynVtableEntry[],
+    dynType: DynType,
+  ): { slot: number; count: number } {
+    const key = `${traitName}.${typeName(srcType)}`;
+    const existing = this.dynVtables.get(key);
+    if (existing !== undefined) return existing;
+    const slot = this.table.length;
+    const typeMangled = typeName(srcType);
+    entries.forEach((entry, i) => {
+      const thunkName = `dyn$${traitName}$${typeMangled}$${entry.methodName}$${slot + i}`;
+      this.table.push(thunkName);
+      this.hoistedFuncs.push(this.buildDynThunk(thunkName, dynType, srcType, entry));
+    });
+    const vtable = { slot, count: entries.length };
+    this.dynVtables.set(key, vtable);
+    return vtable;
+  }
+
+  /**
+   * `dyn$...(box, p1..pn) { return Type__method(load box+16, p1..pn); }`: the
+   * hoisted body behind one vtable entry. The box parameter is owned; the
+   * payload is read with a fresh reference (the RC pass turns the heap
+   * loadField into a retain) and forwarded to the concrete method, which
+   * consumes it. The RC pass then releases the box itself at frame end —
+   * the method has finished by then, so forwarding the payload's ownership
+   * out of the box matches the monomorphized receiver law exactly. Like the
+   * other thunk builders, this can run while another function is being
+   * lowered, so the per-function state is saved and restored around it.
+   */
+  buildDynThunk(name: string, dynType: DynType, payloadType: RhoType, entry: DynVtableEntry): IrFunc {
+    const saved = {
+      locals: this.locals,
+      emitList: this.emitList,
+      scopes: this.scopes,
+      tempCount: this.tempCount,
+      loopStack: this.loopStack,
+      sig: this.currentSig,
+      env: this.currentEnvLocal,
+    };
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = {
+      name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: entry.returnType,
+      declSpan: { start: 0, end: 0 },
+    };
+    this.currentEnvLocal = undefined;
+
+    const box = this.makeLocal(dynType, "$box", true, false);
+    const params: IrLocal[] = [box];
+    for (const pType of entry.paramTypes) {
+      params.push(this.makeLocal(pType, "$arg", true, false));
+    }
+    const layout = this.check.ctx.dynLayout(payloadType);
+    const payloadOffset = layout.captures[0]?.offset ?? CLOSURE_SLOT_OFFSET + 4;
+    const recv = this.newTemp(payloadType, "dynRecv");
+    this.emit({
+      k: "loadField",
+      dst: recv.index,
+      local: box.index,
+      offset: payloadOffset,
+      wasm: wasmOf(payloadType) as WasmVal,
+      heap: isHeap(payloadType),
+    });
+    const args = [recv.index, ...params.slice(1).map((l) => l.index)];
+    if (wasmOf(entry.returnType) !== "none") {
+      const retTemp = this.newTemp(entry.returnType, "dynRet");
+      this.emit({ k: "call", dst: retTemp.index, func: entry.mangled, args });
+      this.emit({ k: "return", src: retTemp.index });
+    } else {
+      this.emit({ k: "call", func: entry.mangled, args });
+      this.emit({ k: "return" });
+    }
+    const thunk: IrFunc = {
+      name,
+      params,
+      locals: this.locals,
+      retType: entry.returnType,
+      wasmRet: wasmOf(entry.returnType),
+      body: this.emitList,
+    };
+    this.locals = saved.locals;
+    this.emitList = saved.emitList;
+    this.scopes = saved.scopes;
+    this.tempCount = saved.tempCount;
+    this.loopStack = saved.loopStack;
+    this.currentSig = saved.sig;
+    this.currentEnvLocal = saved.env;
+    return thunk;
+  }
+
+  /** Lower one hoisted closure body: `(env, params...) -> ret`. */
+  lowerClosureBody(pending: PendingClosure): IrFunc {
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.curStepFrame = undefined;
+    this.currentSig = {
+      name: pending.name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: pending.fnType.ret,
+      declSpan: pending.expr.span,
+    };
+    // A hoisted closure body is never the program's main: the Result-main
+    // epilogue must not leak into it from whatever function was lowered last.
+    this.resultMain = undefined;
+    this.devirtFacts.clear();
+    this.labelFlags.clear();
+    this.closureProvenance.clear();
+
+    // The env parameter is an owned heap reference: the RC pass releases it
+    // when the body returns, matching the reference the call site handed over.
+    const envLocal = this.makeLocal(pending.fnType, "$env", true, false);
+    this.currentEnvLocal = envLocal;
+    const params: IrLocal[] = [envLocal];
+
+    pending.expr.params.forEach((param, i) => {
+      const type = pending.fnType.params[i] ?? { kind: "error" as const };
+      const local = this.makeLocal(type, param.name, true, false);
+      params.push(local);
+      this.declareInScope(param.name, local);
+    });
+    pending.captures.forEach((capture, i) => {
+      const slot = pending.layout.captures[i]!;
+      const cellDef = capture.boxed ? cellDefOf(capture.type) : undefined;
+      this.declareInScope(capture.name, {
+        capture: true,
+        offset: slot.offset,
+        type: capture.type,
+        ...(capture.boxed && cellDef !== undefined
+          ? { boxed: true, valueType: capture.valueType, cellDef }
+          : {}),
+      });
+    });
+
+    this.lowerFnBody(pending.expr.body);
+
+    const wasmRet = wasmOf(pending.fnType.ret);
+    const last = this.emitList[this.emitList.length - 1];
+    if (wasmRet !== "none" && last?.k !== "return" && last?.k !== "unreachable") {
+      this.emit({ k: "unreachable" });
+    }
+
+    this.currentEnvLocal = undefined;
+    return {
+      name: pending.name,
+      params,
+      locals: this.locals,
+      retType: pending.fnType.ret,
+      wasmRet,
+      body: this.emitList,
+    };
+  }
+
+  /** Read a capture slot out of the current closure's env into `dst`. */
+  emitCaptureRead(dst: IrLocal, slot: CaptureSlot): void {
+    const env = this.currentEnvLocal;
+    if (env === undefined) return;
+    const wasm = wasmOf(slot.type);
+    if (wasm === "none") return;
+    // heap:true makes the RC pass turn this into load + dupReg, so the read
+    // yields an owned reference without touching the env's own.
+    this.emit({
+      k: "loadField",
+      dst: dst.index,
+      local: env.index,
+      offset: slot.offset,
+      wasm: wasm as WasmVal,
+      heap: isHeap(slot.type),
+    });
+  }
+
+  /** Read the boxed value out of a cell held by a local (fresh ref for heap values). */
+  emitCellRead(dst: IrLocal, slot: CellSlot): void {
+    const wasm = wasmOf(slot.valueType);
+    if (wasm === "none") return;
+    this.emit({
+      k: "loadField",
+      dst: dst.index,
+      local: slot.local,
+      offset: slot.cellDef.fields[0]!.offset,
+      wasm: wasm as WasmVal,
+      heap: isHeap(slot.valueType),
+    });
+  }
+
+  /**
+   * Read the boxed value behind a boxed capture slot into `dst`: first take a
+   * fresh reference to the cell from the env, then read the value out of it.
+   * The cell temp is released at frame end; the cell itself stays owned by the
+   * env and every other capturing closure.
+   */
+  emitBoxedCaptureRead(dst: IrLocal, slot: CaptureSlot): void {
+    const valueType = slot.valueType!;
+    const wasm = wasmOf(valueType);
+    if (wasm === "none") return;
+    const cell = this.newTemp(slot.type, "capCell");
+    this.emitCaptureRead(cell, slot);
+    this.emit({
+      k: "loadField",
+      dst: dst.index,
+      local: cell.index,
+      offset: slot.cellDef!.fields[0]!.offset,
+      wasm: wasm as WasmVal,
+      heap: isHeap(valueType),
+    });
+  }
+
+  /** Allocate the zero-capture closure object wrapping a top-level function. */
+  emitFnRefAlloc(info: FnValueInfo, dst: IrLocal | undefined, site?: number): void {
+    const target = dst ?? this.newTemp(info.fnType, "fnref");
+    const { slot, name } = this.fnRefSlot(info);
+    const layout = this.check.ctx.closureLayout([]);
+    this.emit({
+      k: "allocClosure",
+      dst: target.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      fnSlot: slot,
+      captures: [],
+      ...(site !== undefined ? { site } : {}),
+    });
+    this.closureProvenance.set(target.index, name);
+  }
+
+  /** The fn-value allocation behind a variant constructor (`E.V` as a value). */
+  emitVariantCtorAlloc(info: VariantCtorValueInfo, dst: IrLocal | undefined, site?: number): void {
+    const target = dst ?? this.newTemp(info.fnType, "ctorval");
+    const { slot, name } = this.variantCtorSlot(info);
+    const layout = this.check.ctx.closureLayout([]);
+    this.emit({
+      k: "allocClosure",
+      dst: target.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      fnSlot: slot,
+      captures: [],
+      ...(site !== undefined ? { site } : {}),
+    });
+    this.closureProvenance.set(target.index, name);
+  }
+
+  /**
+   * `call_indirect` through table 0: the env object is passed as the callee's
+   * first parameter, the arguments follow, and the funcref-table slot read
+   * from env+12 sits on top of the stack as the dynamic table-index operand.
+   * `slotBias` positions a vtable entry: a trait object stores the first slot
+   * of its (concrete type, trait) table at +12, and a call adds the method's
+   * declaration index.
+   */
+  emitCallIndirect(
+    callee: IrLocal,
+    args: number[],
+    paramTypes: RhoType[],
+    retType: RhoType,
+    dst: IrLocal | undefined,
+    slotBias = 0,
+    /** The call expression's source span, when the caller is a user-written call — the debug build's shadow entry stamps it. Compiler-introduced dispatch (a `show` call, a fill closure) carries none. */
+    span?: Span,
+  ): void {
+    // The table slot lives at env+12; an i32 read needs no RC involvement.
+    let slot = this.newTemp(I32_TYPE, "fnslot");
+    this.emit({
+      k: "loadField",
+      dst: slot.index,
+      local: callee.index,
+      offset: CLOSURE_SLOT_OFFSET,
+      wasm: "i32",
+      heap: false,
+    });
+    if (slotBias !== 0) {
+      const biased = this.newTemp(I32_TYPE, "fnslot");
+      const bias = this.newTemp(I32_TYPE, "fnslotBias");
+      this.emit({ k: "const", dst: bias.index, wasm: "i32", value: slotBias });
+      this.emit({
+        k: "binop",
+        dst: biased.index,
+        op: "add",
+        wasm: "i32",
+        lhs: slot.index,
+        rhs: bias.index,
+      });
+      slot = biased;
+    }
+    // The parameter ABI: value-struct parameters FLATTEN into their member
+    // list (flattenWasmParams, field-declaration order) — the same order
+    // the callee's own wasm signature uses, so the call_indirect type
+    // matches. Group ARGS were already evaluated one temp per rho value;
+    // the emitter expands each into its members' operands in this order.
+    // The RESULT half is the same mirror: a value-struct result records its
+    // flattened member widths on `retWasmList` (the signature the hoisted
+    // body was built with), and the emitter collects the answers into the
+    // destination group's consecutive locals in that order.
+    const paramWasm = flattenWasmParams(paramTypes);
+    const retWasm = wasmOf(retType);
+    const retWasmList =
+      isGroupType(retType) && retWasm !== "none" ? flattenWasmResults(retType) : undefined;
+    const instr: IrInstr = {
+      k: "callIndirect",
+      callee: callee.index,
+      slot: slot.index,
+      args,
+      paramWasm,
+      retWasm,
+      ...(retWasmList !== undefined ? { retWasmList } : {}),
+      ...(span !== undefined ? { span: { start: span.start } } : {}),
+    };
+    if (dst !== undefined && dst.wasm !== "none" && retWasm !== "none") {
+      (instr as Extract<IrInstr, { k: "callIndirect" }>).dst = dst.index;
+    }
+    this.emit(instr);
+  }
+
+  /**
+   * Resolve a callee name to a devirtualizable callee: a plain (non-cell,
+   * non-capture) local of this frame that carries a live devirt fact. Scope
+   * resolution applies, so a same-named shadow never picks up an outer fact;
+   * boxed variables are read through a cell that another closure may have
+   * rewritten and never carry facts in the first place.
+   */
+  devirtTarget(name: string): { local: IrLocal; hoisted: string } | undefined {
+    const entry = this.lookupEntry(name);
+    if (entry === undefined || "capture" in entry || "cell" in entry) return undefined;
+    const hoisted = this.devirtFacts.get(entry.index);
+    if (hoisted === undefined) return undefined;
+    return { local: entry, hoisted };
+  }
+
+  /** Function body: the tail expression (if any) is returned. */
+  lowerFnBody(block: BlockExpr): void {
+    this.pushScope();
+    const ret = this.currentSig!.returnType;
+    const lowerTail = (t: Expr): void => {
+      if (this.resultMain !== undefined) {
+        this.emitResultMainReturn(t, t.span);
+        return;
+      }
+      if (isUnitType(ret)) {
+        this.evalExpr(t, undefined);
+      } else {
+        const temp = this.evalToTemp(t, "fnTail", true);
+        if (temp !== undefined) {
+          this.emit({ k: "return", src: temp.index });
+        } else {
+          this.emit({ k: "return" });
+        }
+      }
+    };
+    this.lowerStmtList(block.stmts, block.tail, lowerTail);
+    this.popScope();
+  }
+
+  /** Statement-position block: the tail expression is evaluated and discarded. */
+  lowerStmtBlock(block: BlockExpr): void {
+    this.pushScope();
+    this.lowerStmtList(block.stmts, block.tail, (t) => this.evalExpr(t, undefined));
+    this.popScope();
+  }
+
+  /**
+   * Lower a statement list with the labeled-jump guards. The region's owner is
+   * the innermost loop on the lowering stack (undefined at function level).
+   * After a statement that may execute a labeled jump escaping past this
+   * region, the remaining statements and the region's tail run inside an `if`
+   * that checks the escape flags: a flagged jump only branches out of the
+   * innermost loop, so every level between the site and the target must skip
+   * its leftover iteration code on the way up.
+   */
+  lowerStmtList(
+    stmts: Stmt[],
+    tail: Expr | undefined,
+    lowerTail: (t: Expr) => void,
+  ): void {
+    const ownerLoop = this.loopStack[this.loopStack.length - 1]?.node;
+    let i = 0;
+    for (; i < stmts.length; i++) {
+      const stmt = stmts[i]!;
+      if (this.debugFull) this.emitStepSite(stmt);
+      if (this.covOn) this.emitCovSite(stmt);
+      this.lowerStmt(stmt);
+      const escapes = this.escapeFlagsOf(stmt, ownerLoop);
+      if (escapes.length === 0) continue;
+      if (i + 1 < stmts.length || tail !== undefined) {
+        this.emitEscapeGuard(escapes, () => {
+          for (i++; i < stmts.length; i++) {
+            // The escape-guard path lowers these statements exactly once, so
+            // the coverage build stamps them HERE: a labeled jump past them
+            // must not cost the statements it skips their counters, and a
+            // fall-through run must count them like any other statement. The
+            // step hook keeps its own shape (no sites on this path).
+            if (this.covOn) this.emitCovSite(stmts[i]!);
+            this.lowerStmt(stmts[i]!);
+          }
+          if (tail !== undefined) lowerTail(tail);
+        });
+      }
+      return;
+    }
+    if (tail !== undefined) lowerTail(tail);
+  }
+};
+}

@@ -1,0 +1,653 @@
+// The lowering pass, the evalExpr dispatcher, closure/method-value/enum allocation, value blocks and if — Lowerer members moved verbatim from lower.ts.
+
+import {
+  ArrayLitExpr,
+  BinaryExpr,
+  BlockExpr,
+  BytesLitExpr,
+  CallExpr,
+  CastExpr,
+  ClosureExpr,
+  Expr,
+  FieldExpr,
+  IdentExpr,
+  IfExpr,
+  IndexExpr,
+  IntLitExpr,
+  InterpStringExpr,
+  LoopExpr,
+  MapLitExpr,
+  MatchArm,
+  MatchExpr,
+  SetLitExpr,
+  SliceExpr,
+  StructLitExpr,
+  TryExpr,
+  TupleExpr,
+} from "../ast.js";
+import { EnumCtorInfo, MethodValueInfo } from "../checker.js";
+import {
+  IrClosureCapture,
+  IrEnumPayload,
+  IrInstr,
+  IrLocal,
+} from "../ir.js";
+import {
+  WasmVal,
+  groupTypeMembers,
+  isGroupType,
+  isHeap,
+  isValueStruct,
+  valueStructFieldSpan,
+  wasmOf,
+} from "../types.js";
+import { narrowLawOf } from "./shared.js";
+import type { LowererCtor } from "./core.js";
+
+export function WithExpressions<TBase extends LowererCtor>(Base: TBase) {
+return class extends Base {
+
+  // ------------------------------------------------------------------
+  // Expressions: evaluate `expr` and write its value into `dst`
+  // ------------------------------------------------------------------
+
+  /**
+   * `completedReturns` marks a match whose value is returned right away (the
+   * function body's tail expression or a `return match`). Its completed-arm
+   * paths then end in an explicit `return` of the carrier instead of falling
+   * through, so every dispatch level structurally terminates and the
+   * auto-generated trailing return of the carrier is provably unreachable —
+   * the RC verifier otherwise sees a heap carrier consumed before any arm
+   * initialized it when every arm body returns early.
+   */
+  evalExpr(expr: Expr, dst: IrLocal | undefined, completedReturns = false): void {
+    // An implicit widening recorded by the checker (the lossless lattice:
+    // byte→i32→i64, byte→i64, f32→f64, inserted at binary operands, call
+    // arguments, stores, returns and field inits): evaluate the raw value
+    // into its own temp, then convert into the wider destination — one hook,
+    // so every lowering path that evaluates the node carries the conversion
+    // (a discarded position skips it; the value dies where it lands). The
+    // depth guard mirrors the dyn upcast's: the recursive evaluation of the
+    // same node takes the raw path.
+    const widening =
+      dst !== undefined && dst.wasm !== "none" && this.widenDepth === 0
+        ? this.check.widenings.get(expr)
+        : undefined;
+    if (widening !== undefined) {
+      const srcTemp = this.newTemp(widening.from, "widenSrc");
+      this.widenDepth++;
+      // The recorded type of a widened node is the WIDER type (the checker's
+      // post-hoc flip), but the node lowers at its OWN type here: a written
+      // cast under the widening (`narrow as byte` feeding an i32 slot) is a
+      // wrap the slot's direct widening would skip — the same flip-back the
+      // dyn upcast's evaluation applies.
+      const saved = this.check.typeOf.get(expr);
+      this.check.typeOf.set(expr, widening.from);
+      this.evalExpr(expr, srcTemp, completedReturns);
+      if (saved !== undefined) this.check.typeOf.set(expr, saved);
+      this.widenDepth--;
+      this.emit({ k: "convert", dst: dst!.index, src: srcTemp.index, from: widening.from, to: widening.to });
+      return;
+    }
+    // A trait-object upcast recorded by the checker (`expr as dyn Trait` and
+    // every implicit flow into a dyn position): evaluate the concrete value
+    // into its own temp, then box it — one heap object carrying the vtable
+    // base and the value as a strong reference. The suppression counter keeps
+    // the recursive evaluation of the same node on the concrete path, and the
+    // node's recorded type flips back to the concrete one for the duration:
+    // several lowering paths (struct literals, casts, match arms) dispatch on
+    // the node's own type.
+    const upcast = this.check.dynUpcasts.get(expr);
+    if (upcast !== undefined && this.dynUpcastDepth === 0) {
+      const srcTemp = this.newTemp(upcast.srcType, "dynSrc");
+      this.dynUpcastDepth++;
+      this.check.typeOf.set(expr, upcast.srcType);
+      this.evalExpr(expr, srcTemp, completedReturns);
+      this.check.typeOf.set(expr, upcast.dynType);
+      this.dynUpcastDepth--;
+      if (dst === undefined || dst.wasm === "none") {
+        // Discarded position: the box still needs an owner so the RC pass
+        // releases it; a throwaway temp dies at frame end.
+        const box = this.newTemp(upcast.dynType, "dynBox");
+        this.emitAllocDyn(upcast, box, srcTemp, expr.span.start);
+      } else {
+        this.emitAllocDyn(upcast, dst, srcTemp, expr.span.start);
+      }
+      return;
+    }
+    switch (expr.kind) {
+      case "IntLitExpr": {
+        if (dst === undefined) return;
+        const wasm = wasmOf(this.typeOf(expr));
+        if (wasm === "none") return;
+        const value: number | bigint =
+          wasm === "i64" ? expr.value : Number(expr.value);
+        this.emit({ k: "const", dst: dst.index, wasm, value });
+        return;
+      }
+
+      case "FloatLitExpr": {
+        if (dst === undefined) return;
+        const wasm = wasmOf(this.typeOf(expr));
+        if (wasm === "none") return;
+        this.emit({ k: "const", dst: dst.index, wasm, value: expr.value });
+        return;
+      }
+
+      case "BoolLitExpr": {
+        if (dst === undefined) return;
+        this.emit({ k: "const", dst: dst.index, wasm: "i32", value: expr.value ? 1 : 0 });
+        return;
+      }
+
+      case "CharLitExpr": {
+        if (dst === undefined) return;
+        this.emit({ k: "const", dst: dst.index, wasm: "i32", value: expr.value });
+        return;
+      }
+
+      case "StringLitExpr": {
+        if (dst === undefined) return;
+        const entry = this.addString(expr.value);
+        this.emit({ k: "loadStaticString", dst: dst.index, dataOffset: entry.offset, len: entry.len });
+        return;
+      }
+
+      case "BytesLitExpr":
+        this.lowerBytesLit(expr, dst);
+        return;
+
+      case "InterpStringExpr":
+        this.lowerInterpString(expr, dst);
+        return;
+
+      case "UnitLitExpr":
+        return;
+
+      case "IdentExpr": {
+        // A top-level constant use: the constant was inlined at its use site
+        // by design, so lower the initializer literal right here — the value
+        // sequence the literal would have produced, RC included (a string
+        // constant allocates exactly where the written string would have).
+        const cnst = this.check.constUses.get(expr);
+        if (cnst !== undefined) {
+          this.evalExpr(cnst.init, dst);
+          return;
+        }
+        const ctor = this.check.enumCtors.get(expr);
+        if (ctor !== undefined) {
+          if (dst !== undefined) this.emitAllocEnum(ctor, dst, [], expr.span.start);
+          return;
+        }
+        const entry = this.lookupEntry(expr.name);
+        if (entry !== undefined && "capture" in entry) {
+          if (dst === undefined) return;
+          if (entry.boxed) {
+            // Boxed capture: read the value out of the shared cell.
+            this.emitBoxedCaptureRead(dst, entry);
+          } else {
+            this.emitCaptureRead(dst, entry);
+          }
+          return;
+        }
+        if (entry !== undefined && "cell" in entry) {
+          // Boxed variable in the enclosing function: read through the cell.
+          if (dst === undefined) return;
+          this.emitCellRead(dst, entry);
+          return;
+        }
+        const fnVal = this.check.fnValues.get(expr);
+        if (fnVal !== undefined) {
+          this.emitFnRefAlloc(fnVal, dst, expr.span.start);
+          return;
+        }
+        if (entry === undefined || dst === undefined) return;
+        const local = entry as IrLocal;
+        // Any expression use other than being a call's callee kills the
+        // devirtualization proof: the value may escape (argument, store,
+        // return, capture) and the callee's behavior is invisible here.
+        this.devirtFacts.delete(local.index);
+        if (local.wasm === "none") return;
+        this.emit({ k: "loadLocal", dst: dst.index, src: local.index, wasm: local.wasm });
+        return;
+      }
+
+      case "PathExpr": {
+        // A single-payload variant used as a fn value: allocate the
+        // zero-capture closure object over the shared constructor thunk.
+        const ctorVal = this.check.variantCtorValues.get(expr);
+        if (ctorVal !== undefined) {
+          this.emitVariantCtorAlloc(ctorVal, dst, expr.span.start);
+          return;
+        }
+        const info = this.check.enumCtors.get(expr);
+        if (info === undefined || dst === undefined) return;
+        this.emitAllocEnum(info, dst, [], expr.span.start);
+        return;
+      }
+
+      case "UnaryExpr": {
+        // Overloaded unary minus: the checker resolved the node to a `neg`
+        // impl method; the call consumes the operand reference.
+        const negTarget = this.check.operatorCalls.get(expr);
+        if (negTarget !== undefined) {
+          const operandTemp = this.evalToTemp(expr.operand, "negOperand");
+          if (operandTemp === undefined) return;
+          if (dst === undefined) {
+            const discarded = this.newTemp(this.typeOf(expr), "negDiscard");
+            this.emit({ k: "call", dst: discarded.index, func: negTarget, args: [operandTemp.index] });
+          } else {
+            this.emit({ k: "call", dst: dst.index, func: negTarget, args: [operandTemp.index] });
+          }
+          return;
+        }
+        if (dst === undefined) {
+          this.evalExpr(expr.operand, undefined);
+          return;
+        }
+        const operandTemp = this.evalToTemp(expr.operand, "unop");
+        const wasm = wasmOf(this.typeOf(expr));
+        if (operandTemp === undefined || wasm === "none") return;
+        // The narrow law: negating a narrow value reduces the result to its
+        // width (byte masks to 8 bits; i8 sign-extends; u16 masks to 16).
+        const mask = expr.op === "-" ? narrowLawOf(this.typeOf(expr.operand)) : undefined;
+        this.emit({
+          k: "unop",
+          dst: dst.index,
+          op: expr.op === "-" ? "neg" : "not",
+          wasm,
+          src: operandTemp.index,
+          ...(mask ? { mask } : {}),
+        });
+        return;
+      }
+
+      case "BinaryExpr":
+        this.lowerBinary(expr, dst);
+        return;
+
+      case "CallExpr":
+        this.lowerCall(expr, dst);
+        return;
+
+      case "FieldExpr": {
+        const methodValue = this.check.methodValues.get(expr);
+        if (methodValue !== undefined) {
+          this.lowerMethodValue(expr, methodValue, dst);
+          return;
+        }
+        if (dst === undefined) {
+          this.evalExpr(expr.object, undefined);
+          return;
+        }
+        const objType = this.typeOf(expr.object);
+        if (objType.kind !== "struct") return;
+        const field = objType.def.fields.find((f) => f.name === expr.field);
+        if (field === undefined || field.size === 0) return;
+        // Reading through a value-struct OBJECT (`p.x`, `p.a` where p is a
+        // group binding): the members are the object's own wasm locals —
+        // groupGet copies them, no memory access, no RC traffic. A nested
+        // group field (`p.a`) fills the destination group member slot by
+        // slot, with the destination's own index in `dstMember`.
+        if (isValueStruct(objType)) {
+          const objTemp = this.evalToTemp(expr.object, "fieldBase");
+          if (objTemp === undefined) return;
+          const span = valueStructFieldSpan(objType.def, field.name);
+          if (span === undefined) return;
+          // A group-typed field (a value struct, or an inline enum) reads
+          // member-wise: its own member list supplies each word's width.
+          const fieldMembers = isGroupType(field.type) ? groupTypeMembers(field.type) : undefined;
+          for (let i = 0; i < span.count; i++) {
+            const member = fieldMembers !== undefined ? fieldMembers[i]! : undefined;
+            this.emit({
+              k: "groupGet",
+              dst: dst.index,
+              src: objTemp.index,
+              member: span.start + i,
+              wasm: (member !== undefined ? member.wasm : wasmOf(field.type)) as WasmVal,
+              ...(fieldMembers !== undefined && span.count > 1 ? { dstMember: i } : {}),
+            });
+          }
+          return;
+        }
+        const objTemp = this.evalToTemp(expr.object, "fieldBase");
+        if (objTemp === undefined) return;
+        this.emit({
+          k: "loadField",
+          dst: dst.index,
+          local: objTemp.index,
+          offset: field.offset,
+          wasm: wasmOf(field.type) as WasmVal,
+          heap: field.heap,
+        });
+        return;
+      }
+
+      case "IndexExpr":
+        this.lowerIndexExpr(expr, dst);
+        return;
+
+      case "SliceExpr":
+        this.lowerSliceExpr(expr, dst);
+        return;
+
+      case "TryExpr":
+        this.lowerTry(expr, dst);
+        return;
+
+      case "CastExpr":
+        this.lowerCast(expr, dst);
+        return;
+
+      case "StructLitExpr":
+        this.lowerStructLit(expr, dst);
+        return;
+
+      case "TupleExpr":
+        this.lowerTupleExpr(expr, dst);
+        return;
+
+      case "ArrayLitExpr":
+        this.lowerArrayLit(expr, dst);
+        return;
+
+      case "MapLitExpr":
+        this.lowerMapLit(expr, dst);
+        return;
+
+      case "SetLitExpr":
+        this.lowerSetLit(expr, dst);
+        return;
+
+      case "BlockExpr":
+        this.lowerValueBlock(expr, dst);
+        return;
+
+      case "IfExpr":
+        this.lowerIf(expr, dst, false);
+        return;
+
+      case "MatchExpr":
+        this.lowerMatch(expr, dst, completedReturns);
+        return;
+
+      case "LoopExpr":
+        this.lowerLoopExpr(expr, dst);
+        return;
+
+      case "ClosureExpr":
+        this.lowerClosureCreation(expr, dst);
+        return;
+
+      case "ErrorExpr":
+        return;
+    }
+  }
+
+  /**
+   * Create the closure object for a closure expression: claim the site's
+   * funcref slot, read/move/copy every capture into a temp, and allocate the
+   * env object with the captures packed at their layout offsets.
+   *
+   * Boxed (mutable) captures store a strong reference to the variable's cell:
+   * sourced from the function's cell local it arrives via loadLocal, which the
+   * RC pass turns into a `dup` (a retain — the function keeps its own
+   * reference), and from an enclosing closure's env slot as a fresh reference.
+   * The cell therefore outlives whichever party drops its reference last.
+   */
+  lowerClosureCreation(expr: ClosureExpr, dst: IrLocal | undefined): void {
+    const info = this.check.closureSites.get(expr);
+    if (info === undefined) return;
+    const layout = this.check.ctx.closureLayout(info.captures.map((c) => c.type));
+    const { slot, name } = this.claimClosureSlot(expr, info.fnType, layout, info.captures);
+    // A closure in a discarded position still needs an owner so the RC pass
+    // can release it; a throwaway temp is dropped at frame end.
+    const target = dst ?? this.newTemp(info.fnType, "closure");
+
+    const captures: IrClosureCapture[] = [];
+    info.captures.forEach((capture, i) => {
+      const slotLayout = layout.captures[i]!;
+      const wasm = wasmOf(capture.type);
+      if (wasm === "none") return; // unit capture: no slot content
+      const temp = this.newTemp(capture.type, `cap.${capture.name}`);
+      const entry = this.lookupEntry(capture.name);
+      // Capturing a local into another closure's env escapes the frame: the
+      // new closure may outlive it, store it, or call it in another body —
+      // so the value's identity can no longer be proven here.
+      if (entry !== undefined && !("capture" in entry) && !("cell" in entry)) {
+        this.devirtFacts.delete(entry.index);
+      }
+      if (capture.boxed) {
+        if (entry !== undefined && "capture" in entry) {
+          // Shared cell referenced by an enclosing closure's env: fresh ref.
+          this.emitCaptureRead(temp, entry);
+        } else if (entry !== undefined && "cell" in entry) {
+          // Retain the function's own cell: loadLocal on a heap local makes
+          // the RC pass insert a dup, so both sides hold strong references.
+          this.emit({ k: "loadLocal", dst: temp.index, src: entry.local, wasm: wasm as WasmVal });
+        }
+      } else if (entry !== undefined && "capture" in entry) {
+        // Sourced from an enclosing closure's env: take a fresh reference.
+        this.emitCaptureRead(temp, entry);
+      } else if (entry !== undefined && "cell" in entry) {
+        // A boxed variable captured by value: never happens (every capture of
+        // a boxed variable is boxed), but read the value out for robustness.
+        this.emitCellRead(temp, entry);
+      } else if (entry !== undefined && this.isAggregateType(capture.type)) {
+        // Move: the checker invalidated the original; transfer its slot.
+        this.emit({ k: "storeLocal", dst: temp.index, src: entry.index, wasm: wasm as WasmVal });
+      } else if (entry !== undefined) {
+        // Copy (value types) or RC-dup (shared heap types).
+        this.emit({ k: "loadLocal", dst: temp.index, src: entry.index, wasm: wasm as WasmVal });
+      }
+      captures.push({ offset: slotLayout.offset, src: temp.index, wasm: wasm as WasmVal });
+    });
+
+    this.emit({
+      k: "allocClosure",
+      dst: target.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      fnSlot: slot,
+      captures,
+      site: expr.span.start,
+    });
+    this.closureProvenance.set(target.index, name);
+  }
+
+  /**
+   * Create a method value (`h.op` used without calling it): a closure object
+   * whose only capture is the receiver, taken by value at this moment.
+   *
+   * Receiver sourcing, mirroring the checker's by-value law:
+   * - A heap-typed local receiver (string/struct/enum/...) MOVES: the checker
+   *   invalidated the original, so the variable's slot transfers.
+   * - A value-typed local receiver is copied.
+   * - A receiver captured by an enclosing closure reads a fresh reference from
+   *   that environment (the method value's env takes it over).
+   * - Any other expression is evaluated once into a temp and that temp's
+   *   ownership flows into the env.
+   */
+  lowerMethodValue(expr: FieldExpr, info: MethodValueInfo, dst: IrLocal | undefined): void {
+    const layout = this.check.ctx.closureLayout([info.recvType]);
+    const { slot, name } = this.methodValueSlot(info);
+    // A method value in a discarded position still needs an owner so the RC
+    // pass can release it; a throwaway temp is dropped at frame end.
+    const target = dst ?? this.newTemp(info.fnType, "mval");
+
+    const captures: IrClosureCapture[] = [];
+    const wasm = wasmOf(info.recvType);
+    if (wasm !== "none") {
+      const captureOffset = layout.captures[0]!.offset;
+      const object = expr.object;
+      const entry = object.kind === "IdentExpr" ? this.lookupEntry(object.name) : undefined;
+      // Method-value creation consumes the receiver (by-value move for heap
+      // receivers): whatever facts the receiver variable carried die here.
+      if (entry !== undefined && !("capture" in entry) && !("cell" in entry)) {
+        this.devirtFacts.delete(entry.index);
+      }
+      const temp = this.newTemp(info.recvType, "mval.recv");
+      if (entry !== undefined && "capture" in entry) {
+        // Sourced from an enclosing closure's env: take a fresh reference,
+        // whose ownership transfers into the method value's env.
+        this.emitCaptureRead(temp, entry);
+      } else if (entry !== undefined && "cell" in entry) {
+        // A mutable capture: only value receivers reach this path (the checker
+        // rejects moving a heap value out of a shared cell). Copy the value out.
+        this.emitCellRead(temp, entry);
+      } else if (entry !== undefined) {
+        if (isHeap(info.recvType)) {
+          // Move: the checker invalidated the original; transfer its slot.
+          this.emit({ k: "storeLocal", dst: temp.index, src: entry.index, wasm: wasm as WasmVal });
+        } else {
+          // Copy (value types).
+          this.emit({ k: "loadLocal", dst: temp.index, src: entry.index, wasm: wasm as WasmVal });
+        }
+      } else {
+        const evaluated = this.evalToTemp(object, "mval.recv");
+        if (evaluated !== undefined) {
+          this.emit({ k: "storeLocal", dst: temp.index, src: evaluated.index, wasm: wasm as WasmVal });
+        }
+      }
+      captures.push({ offset: captureOffset, src: temp.index, wasm: wasm as WasmVal });
+    }
+
+    this.emit({
+      k: "allocClosure",
+      dst: target.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      fnSlot: slot,
+      captures,
+      site: expr.span.start,
+    });
+    this.closureProvenance.set(target.index, name);
+  }
+
+  emitAllocEnum(info: EnumCtorInfo, dst: IrLocal, payloadTemps: (IrLocal | undefined)[], site?: number): void {
+    const variant = info.def.variants[info.variantIndex]!;
+    // The INLINE layout: no allocation at all — the group assembly writes
+    // the tag word and copies each payload slot's words into the destination
+    // local's member slots (a scalar slot moves its temp; a value-struct or
+    // nested-inline-enum payload copies member-wise from its group temp).
+    if (info.def.inline === true) {
+      const inits: { src: number; wasm: WasmVal }[] = [];
+      variant.slots.forEach((slot, slotIdx) => {
+        const temp = payloadTemps[slotIdx];
+        if (temp === undefined) return; // error recovery: slot keeps its zero
+        inits.push({ src: temp.index, wasm: temp.wasm as WasmVal });
+      });
+      this.emit({ k: "enumInit", dst: dst.index, tag: info.variantIndex, payloads: inits });
+      return;
+    }
+    const payloads: IrEnumPayload[] = [];
+    variant.slots.forEach((slot, slotIdx) => {
+      const wasm = wasmOf(slot.type);
+      if (wasm === "none") return;
+      const temp = payloadTemps[slotIdx];
+      if (temp === undefined) return; // error recovery: slot stays zeroed
+      payloads.push({
+        slot: slotIdx,
+        offset: slot.offset,
+        src: temp.index,
+        wasm: wasm as WasmVal,
+      });
+    });
+    this.emit({
+      k: "allocEnum",
+      dst: dst.index,
+      typeId: info.def.typeId,
+      size: info.def.size,
+      variantTag: info.variantIndex,
+      payloads,
+      ...(site !== undefined ? { site } : {}),
+    });
+  }
+
+  /** Block in value position: tail expression goes into `dst`. */
+  lowerValueBlock(block: BlockExpr, dst: IrLocal | undefined): void {
+    this.pushScope();
+    this.lowerStmtList(block.stmts, block.tail, (t) => this.evalExpr(t, dst));
+    if (block.tail === undefined && dst !== undefined) {
+      // Unit-valued block in value position (or one the checker typed as the
+      // expected type while every statement diverged): write a default so the
+      // destination slot is always initialized. The zero must match the
+      // destination slot's own wasm type — wasm rejects an i32 store into an
+      // i64/f32/f64 local even in statically dead code.
+      this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+    }
+    this.popScope();
+  }
+
+  lowerIf(expr: IfExpr, dst: IrLocal | undefined, dstPreDeclared: boolean): void {
+    // `if let PATTERN = EXPR { ... } else { ... }` is the two-arm match
+    // spelled flat: the same dispatch, the else branch playing the wildcard
+    // arm (and an `else if let` chain riding it as the arm's IfExpr body).
+    // The let pattern's bindings are declared by the test tree exactly like a
+    // match arm's, so no new shape exists at the IR level.
+    if (expr.letPattern !== undefined) {
+      const elseBody: BlockExpr | IfExpr =
+        expr.elseBranch ??
+        { kind: "BlockExpr", stmts: [], span: expr.thenBranch.span };
+      const arms: MatchArm[] = [
+        { pattern: expr.letPattern, body: expr.thenBranch, span: expr.letPattern.span },
+        {
+          pattern: { kind: "WildcardPat", span: elseBody.span },
+          body: elseBody,
+          span: elseBody.span,
+        },
+      ];
+      this.lowerMatchDispatch(expr.cond, arms, dst);
+      return;
+    }
+    const condTemp = this.evalToTemp(expr.cond, "ifcond");
+    if (condTemp === undefined) {
+      // Ill-typed condition (compile already failed); lower branches best-effort.
+      this.lowerBranchBlock(expr.thenBranch, dst);
+      if (expr.elseBranch !== undefined) {
+        this.lowerBranchValue(expr.elseBranch, dst);
+      }
+      return;
+    }
+
+    if (dst !== undefined && !dstPreDeclared) {
+      this.emit({ k: "declareLocal", local: dst.index });
+    }
+
+    const thenList: IrInstr[] = [];
+    this.intoList(thenList, () => this.lowerBranchBlock(expr.thenBranch, dst));
+
+    const elseList: IrInstr[] = [];
+    if (expr.elseBranch !== undefined) {
+      this.intoList(elseList, () => this.lowerBranchValue(expr.elseBranch!, dst));
+    } else if (dst !== undefined) {
+      this.intoList(elseList, () => {
+        // Zero of the destination slot's own type (see lowerValueBlock).
+        this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+      });
+    }
+
+    this.emit({ k: "if", cond: condTemp.index, then: thenList, else: elseList });
+  }
+
+  /** Lower a then-branch block, writing its value into `dst`. */
+  lowerBranchBlock(block: BlockExpr, dst: IrLocal | undefined): void {
+    this.pushScope();
+    this.lowerStmtList(block.stmts, block.tail, (t) => this.evalExpr(t, dst));
+    if (block.tail === undefined && dst !== undefined) {
+      // Zero of the destination slot's own type (see lowerValueBlock).
+      this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
+    }
+    this.popScope();
+  }
+
+  /** Lower an else-branch (block or chained if), writing its value into `dst`. */
+  lowerBranchValue(branch: BlockExpr | IfExpr, dst: IrLocal | undefined): void {
+    if (branch.kind === "BlockExpr") {
+      this.lowerBranchBlock(branch, dst);
+    } else {
+      this.lowerIf(branch, dst, true);
+    }
+  }
+};
+}
