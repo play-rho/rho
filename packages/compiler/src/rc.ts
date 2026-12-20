@@ -794,7 +794,12 @@ class RcInserter {
  *    borrowed twin reads without consuming and never needs the move. The
  *    same veto covers every `borrowArgs` call — an extern's host borrows
  *    its rich parameters, so the argument keeps its own reference and the
- *    move (which hands ownership over) would strand it unowned.
+ *    move (which hands ownership over) would strand it unowned;
+ *  - a position named by `resultBorrowsArg` vetoes the move: the call's
+ *    returned slice view borrows the argument's region (the phase-2
+ *    slice-return law), so the caller's binding must keep its own reference
+ *    across the call — the callee's frame-end drop of its parameter copy
+ *    would otherwise free the region the returned view points into.
    *
    * On success the call ahead is rewritten in place (it has not been walked
    * yet — the same contract as the borrowed-receiver rewrite), the slot is
@@ -849,6 +854,11 @@ class RcInserter {
         if (instr.borrowArgs === true) return false; // a fully borrowed call (an extern's host borrows its rich parameters) reads without consuming — the source keeps its own reference and its frame-end drop
         if (BORROW_ARGS.has(instr.func)) return false; // the two-operand borrow owns it
         if (instr.argConv?.[pos] !== undefined) return false; // operand-encoding rewrite
+        // The returned slice view borrows this argument's region (the
+        // phase-2 slice-return law): the caller's binding keeps its own
+        // reference, because the callee's frame-end drop of its parameter
+        // copy must not free the region the view points into.
+        if (instr.resultBorrowsArg?.includes(pos)) return false;
         instrs[i] = { ...instr, args: instr.args.map((arg, idx) => (idx === pos ? src : arg)) };
         // The rewritten call mentions the source local from here on; charge
         // that mention so `retireMentions` stays balanced.

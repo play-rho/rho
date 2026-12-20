@@ -591,11 +591,17 @@ describe("corpus: one diagnostic per root cause", () => {
   });
 
   it("a slice return names its law once, not twice at the same span", () => {
-    const source = "fn f(xs: Array[i32]) -> Slice[i32] {\n  xs[0..1]\n}\nfn main() -> i32 {\n  0\n}\n";
+    // The phase-2 law refuses a LOCAL-rooted return once, at the return
+    // site: the signature builds (the parameter law is body-enforced), so
+    // the old signature-level second diagnostic is gone — the move law's
+    // silencing of `xs` reports nothing of its own.
+    const source =
+      "fn f() -> Slice[i32] {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  return xs[0..1];\n}\nfn main() -> i32 {\n  0\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
     const hits = result.diagnostics.filter((d) => d.code === "E0216");
     assert.equal(hits.length, 1, `one E0216 only: ${JSON.stringify(result.diagnostics)}`);
+    assert.match(hits[0]!.message, /root owner is one of its PARAMETERS/);
   });
 
   it("a bare payload variant keeps the call-it voice instead of claiming the enum unknown", () => {

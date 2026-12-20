@@ -1607,4 +1607,17 @@ export interface FnSignature {
    * one at instantiation, and call sites compile to the wasm import.
    */
   extern?: { module: string; name: string; ordinal: number };
+  /**
+   * Present once a slice-returning function's body has been checked: the
+   * indices of the parameters that are the ROOT OWNERS of the returned
+   * views (the phase-2 slice-return law — a view may be returned only over
+   * a parameter, so the set is non-empty for every legal body). A call site
+   * reads this to compute the result view's owner scope from the
+   * corresponding arguments' scopes and to freeze the owner bindings
+   * against mutation while the view lives. Absent while the body is still
+   * unchecked (a call site that textually precedes the callee's body check);
+   * such sites fall back to every owner-capable parameter (heap- or
+   * slice-typed), the sound over-approximation.
+   */
+  sliceReturnOwnerParams?: Set<number>;
 }

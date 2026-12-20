@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { check, compile, instantiateRho, formatResult, TRAP_RECORD_ADDR } from "../src/index.js";
 import { flattenWasmParams } from "../src/types.js";
-import type { IrModule } from "../src/ir.js";
+import type { IrInstr, IrModule } from "../src/ir.js";
 
 function errorsOf(source: string): { code: string; message: string }[] {
   return check(source)
@@ -1385,4 +1385,243 @@ describe("slices: the security review's hostile probes", () => {
     assert.equal(liveObjects, 0);
   });
 });
+});
+
+describe("slices: returns through the phase-2 parameter law", () => {
+  // The shared helpers (`run`, `errorsOf`) hold every run to the RC
+  // balance and the leak check; the law's caller half rides the same
+  // pipeline the views already use.
+
+  it("a view over an ARRAY parameter returns to the caller and reads the owner's live storage", async () => {
+    const { ret, liveObjects } = await run(`
+      fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {
+        return xs[i * w..i * w + w];
+      }
+      fn main() -> i32 {
+        let mut xs: Array[i32] = Array.new();
+        xs.push(10);
+        xs.push(11);
+        xs.push(12);
+        xs.push(13);
+        let r = row(xs, 4, 0);
+        return r.len() * 1000 + r[0] * 100 + r[1] * 10 + r[3];
+      }
+    `);
+    assert.equal(ret, 5123);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("the returned view composes through slice-taking re-slices and iterates", async () => {
+    const { ret, stdout, liveObjects } = await run(`
+      fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {
+        return xs[i * w..i * w + w];
+      }
+      fn half(s: Slice[i32]) -> Slice[i32] {
+        return s[0..s.len() / 2];
+      }
+      fn sum(v: Slice[i32]) -> i32 {
+        let mut acc = 0;
+        for x in v {
+          acc += x;
+        }
+        acc
+      }
+      fn main() -> i32 {
+        let mut xs: Array[i32] = Array.new();
+        xs.push(10);
+        xs.push(11);
+        xs.push(12);
+        xs.push(13);
+        let r = row(xs, 4, 0);
+        println(sum(half(r)));
+        return half(r).len();
+      }
+    `);
+    assert.equal(stdout, "21\n");
+    assert.equal(ret, 2);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("an inherent method returns a field-path view rooted at the receiver parameter", async () => {
+    const { ret, liveObjects } = await run(`
+      struct Grid { w: i32, h: i32, data: Array[i32] }
+      impl Grid {
+        fn row(self, i: i32) -> Slice[i32] {
+          return self.data[i * self.w..i * self.w + self.w];
+        }
+      }
+      fn main() -> i32 {
+        let g = Grid { w: 2, h: 2, data: [1, 2, 3, 4] };
+        let r = g.row(1);
+        return r.len() * 100 + r[0] * 10 + r[1];
+      }
+    `);
+    assert.equal(ret, 234);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a generic instance returns a view over its parameter, per call site", async () => {
+    const { ret, liveObjects } = await run(`
+      fn mid[T](xs: Array[T]) -> Slice[T] {
+        let n = xs.len();
+        return xs[n / 2..n];
+      }
+      fn main() -> i32 {
+        let a = [1, 2, 3, 4];
+        let b = [10, 20, 30, 40, 50, 60];
+        let ma = mid(a);
+        let mb = mid(b);
+        return ma.len() * 1000 + ma[0] * 100 + mb.len() * 10 + mb[1] / 10;
+      }
+    `);
+    assert.equal(ret, 2335);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a return hands a call's view onward: the root resolves one frame up", async () => {
+    // `return row(xs, w, i)` roots the view at THIS function's own
+    // parameter — the call's owner argument — so the parameter law reads
+    // through the call result, and the caller's scope law then reads the
+    // wrapper's owner parameters at its call sites.
+    const { ret, liveObjects } = await run(`
+      fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {
+        return xs[i * w..i * w + w];
+      }
+      fn wrap(xs: Array[i32], w: i32) -> Slice[i32] {
+        return row(xs, w, 0);
+      }
+      fn main() -> i32 {
+        let mut a: Array[i32] = Array.new();
+        a.push(7);
+        a.push(8);
+        let r = wrap(a, 2);
+        return r.len() * 10 + r[1] - 7;
+      }
+    `);
+    assert.equal(ret, 21);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a call-rooted view over a local still refuses at the return", () => {
+    expectE0216(
+      "fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {\n  return xs[i * w..i * w + w];\n}\nfn mk() -> Array[i32] {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  return xs;\n}\nfn f() -> Slice[i32] {\n  let xs = mk();\n  return row(xs, 1, 0);\n}\nfn main() -> i32 { 0 }",
+      "over the local 'xs'",
+    );
+  });
+
+  it("the caller's scope law reads the call result: a view cannot bind past its owner's scope", () => {
+    expectE0216(
+      "fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {\n  return xs[i * w..i * w + w];\n}\nfn main() -> i32 {\n  let t: Slice[i32];\n  if true {\n    let mut inner: Array[i32] = Array.new();\n    inner.push(1);\n    t = row(inner, 1, 0);\n  }\n  return t.len();\n}",
+      "would outlive the region it views",
+    );
+  });
+
+  it("one owner binding yields one root view: a second call over the same array refuses", () => {
+    expectError(
+      "fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {\n  return xs[i * w..i * w + w];\n}\nfn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs.push(2);\n  let a = row(xs, 1, 0);\n  let b = row(xs, 1, 1);\n  return a.len() + b.len();\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+  });
+
+  it("the owner freezes under a live call-rooted view: growth refuses, reads observe", () => {
+    expectError(
+      "fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {\n  return xs[i * w..i * w + w];\n}\nfn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let r = row(xs, 1, 0);\n  xs.push(2);\n  return r.len();\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+  });
+
+  it("a temporary owner argument refuses (E0216): the region would die inside the call", () => {
+    // Plain call: the message spells the written name.
+    expectE0216(
+      "fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {\n  return xs[i * w..i * w + w];\n}\nfn mk() -> Array[i32] {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  return xs;\n}\nfn main() -> i32 {\n  let r = row(mk(), 1, 0);\n  return r.len();\n}",
+      "cannot pass a temporary as parameter 1 of 'row'",
+    );
+    // Generic call: the message spells the WRITTEN name, never the mangled
+    // instance the call resolved to.
+    const errs = errorsOf(
+      "fn mid[T](xs: Array[T]) -> Slice[T] {\n  let n = xs.len();\n  return xs[n / 2..n];\n}\nfn mk() -> Array[i32] {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  return xs;\n}\nfn main() -> i32 {\n  let m = mid(mk());\n  return m.len();\n}",
+    );
+    const hit = errs.find((e) => e.code === "E0216" && e.message.includes("cannot pass a temporary as parameter 1 of 'mid'"));
+    assert.ok(hit !== undefined, `expected an E0216 naming 'mid', got: ${JSON.stringify(errs)}`);
+    assert.ok(!errs.some((e) => e.message.includes("mid__")), `no mangled instance name may leak: ${JSON.stringify(errs)}`);
+  });
+
+  it("a view over a local still refuses with the parameter-law wording", () => {
+    expectE0216(
+      "fn f() -> Slice[i32] {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  return xs[0..1];\n}\nfn main() -> i32 { 0 }",
+      "root owner is one of its PARAMETERS",
+    );
+  });
+
+  it("the call marks its owner argument and the RC pass dups instead of moving", () => {
+    // A body fat enough to escape the inliner, so the direct call survives
+    // to rc-insert with its marks. The pinned shape: the call names its
+    // owner argument (`resultBorrowsArg`), and the argument temp is fed by
+    // a `dup` off the owner binding — the last-use move would rename the
+    // call's argument to the binding's own local and free the region the
+    // returned view borrows at the callee's frame-end drop.
+    const src = `
+      fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {
+        let base = xs[i * w..i * w + w];
+        let a = xs.len();
+        let b = w * 8 + a;
+        let c = b - a * 2;
+        let d = c + w * 3;
+        let e = d - i;
+        let f = e + a - b;
+        let g = f + c - d;
+        let h = g + i * 2;
+        let j = h - f + e;
+        let k = j + g - h;
+        let m = k + j - i;
+        if m > 100000 {
+          return base[0..0];
+        }
+        return base;
+      }
+      fn main() -> i32 {
+        let mut xs: Array[i32] = Array.new();
+        xs.push(10);
+        xs.push(11);
+        xs.push(12);
+        xs.push(13);
+        let r = row(xs, 4, 0);
+        return r[0] + r[3];
+      }
+    `;
+    const compiled = compile(src, { path: "t-slice-return.rho" });
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("\n"));
+    assert.equal(compiled.rcVerify?.ok, true, JSON.stringify(compiled.rcVerify?.diagnostics));
+    const calls: Extract<IrInstr, { k: "call" }>[] = [];
+    const dupPairs: Extract<IrInstr, { k: "dup" }>[] = [];
+    const walk = (instrs: IrInstr[]): void => {
+      for (const instr of instrs) {
+        if (instr.k === "call" && instr.func === "row") calls.push(instr);
+        else if (instr.k === "dup") dupPairs.push(instr);
+        else if (instr.k === "if") {
+          walk(instr.then);
+          walk(instr.else);
+        } else if (instr.k === "while") {
+          walk(instr.condInstrs);
+          walk(instr.body);
+        } else if (instr.k === "blockScope") {
+          walk(instr.body);
+        }
+      }
+    };
+    for (const f of compiled.ir!.funcs) walk(f.body);
+    assert.equal(calls.length, 1, `one surviving call to row: ${JSON.stringify(calls)}`);
+    assert.deepEqual(calls[0]!.resultBorrowsArg, [0]);
+    // The argument temp rides a dup (the owner keeps its own reference),
+    // never the move rewrite (whose shape names the owner local directly
+    // in the call's argument list).
+    const argTemp = calls[0]!.args[0]!;
+    assert.ok(
+      dupPairs.some((d) => d.dst === argTemp),
+      `the call's owner argument must be a dup'd temp: ${JSON.stringify({ calls, dupPairs })}`,
+    );
+    assert.ok(!calls[0]!.args.some((a) => a === 0), "the owner binding's own local must not ride the call");
+  });
 });

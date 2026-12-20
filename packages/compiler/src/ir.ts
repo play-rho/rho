@@ -503,6 +503,17 @@ export type IrInstr =
    */
   borrowResult?: boolean;
       /**
+       * The argument indices whose region the call's returned SLICE VIEW
+       * borrows (the phase-2 slice-return law's caller half). The view
+       * escapes the call with the callee's frame, so the argument's object
+       * must outlive the callee: the RC pass's last-use move must refuse
+       * these argument positions (letting the move through would hand the
+       * binding to the callee, whose frame-end drop frees the region the
+       * returned view borrows — the caller's dup stays). Read by rc-insert's
+       * move guard only — no codegen meaning of its own.
+       */
+      resultBorrowsArg?: number[];
+      /**
        * Source span of the call expression, when the lowering carried one.
        * Set today on the element-access calls (`rho_array_get`/`rho_array_set`/
        * `rho_bytes_get` and the unchecked twins): the emitter writes the span's

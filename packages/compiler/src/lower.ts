@@ -9663,6 +9663,33 @@ class Lowerer {
     });
   }
 
+  /**
+   * The argument indices whose region this call's returned slice view
+   * borrows (the phase-2 slice-return law's caller half): the callee's
+   * recorded owner parameters (`sliceReturnOwnerParams`, set when its body
+   * proved the parameter law), kept to the positions this call actually
+   * fills with owner-capable values — heap- or slice-typed, the only shapes
+   * a view can root at. The marks let rc-insert's last-use move veto these
+   * positions: the caller's binding must keep its own reference across the
+   * call, because the returned view points into the argument's region and
+   * the callee's frame-end drop of its parameter copy must not be that
+   * region's last reference. `skipRecv` drops parameter 0 on the
+   * borrowed-receiver (mut self) path, whose receiver argument is read
+   * without any RC transfer and so can never move.
+   */
+  private sliceReturnBorrowedArgs(sig: FnSignature, skipRecv: boolean): number[] | undefined {
+    const owners = sig.sliceReturnOwnerParams;
+    if (owners === undefined || owners.size === 0) return undefined;
+    const idxs: number[] = [];
+    for (const i of owners) {
+      if (i >= sig.params.length) continue;
+      if (skipRecv && i === 0) continue;
+      const pt = sig.params[i]!.type;
+      if (isHeap(pt) || isSlice(pt)) idxs.push(i);
+    }
+    return idxs.length > 0 ? idxs : undefined;
+  }
+
   private lowerCall(expr: CallExpr, dst: IrLocal | undefined): void {
     // Built-in function or method call
     const builtin = this.check.builtinCalls.get(expr);
@@ -9703,10 +9730,29 @@ class Lowerer {
             const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
             this.evalExpr(arg, undefined);
           }
+          // A mut-self method's returned view roots at the borrowed receiver
+          // (never moved) or at an ordinary parameter — only the latter
+          // carries the borrow marks.
+          const borrowedArgs = this.sliceReturnBorrowedArgs(sig, true);
           if (dst !== undefined && dst.wasm !== "none") {
-            this.emit({ k: "call", dst: dst.index, func: sig.name, args, borrowRecv: true, span: expr.span });
+            this.emit({
+              k: "call",
+              dst: dst.index,
+              func: sig.name,
+              args,
+              borrowRecv: true,
+              ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+              span: expr.span,
+            });
           } else {
-            this.emit({ k: "call", func: sig.name, args, borrowRecv: true, span: expr.span });
+            this.emit({
+              k: "call",
+              func: sig.name,
+              args,
+              borrowRecv: true,
+              ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+              span: expr.span,
+            });
           }
           return;
         }
@@ -9730,10 +9776,26 @@ class Lowerer {
           const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
           this.evalExpr(arg, undefined);
         }
+        // The owning receiver is parameter 0: a returned view rooted at it
+        // borrows the receiver argument like any other owner argument.
+        const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
         if (dst !== undefined && dst.wasm !== "none") {
-          this.emit({ k: "call", dst: dst.index, func: sig.name, args, span: expr.span });
+          this.emit({
+            k: "call",
+            dst: dst.index,
+            func: sig.name,
+            args,
+            ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+            span: expr.span,
+          });
         } else {
-          this.emit({ k: "call", func: sig.name, args, span: expr.span });
+          this.emit({
+            k: "call",
+            func: sig.name,
+            args,
+            ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+            span: expr.span,
+          });
         }
         return;
       }
@@ -9814,10 +9876,22 @@ class Lowerer {
           const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
           this.evalExpr(arg, undefined);
         }
+        const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
         if (dst !== undefined && dst.wasm !== "none") {
-          this.emit({ k: "call", dst: dst.index, func: sig.name, args });
+          this.emit({
+            k: "call",
+            dst: dst.index,
+            func: sig.name,
+            args,
+            ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+          });
         } else {
-          this.emit({ k: "call", func: sig.name, args });
+          this.emit({
+            k: "call",
+            func: sig.name,
+            args,
+            ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+          });
         }
         return;
       }
@@ -9936,6 +10010,10 @@ class Lowerer {
     // needs a slot to test (the closure path does the same for the same
     // reason).
     const isExtern = sig.extern !== undefined;
+    // A slice return's owner arguments carry the borrow marks (an extern can
+    // never return a slice — the boundary refuses — so the two flags below
+    // never combine).
+    const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
     const target =
       isExtern && dst === undefined && richExternResult(sig.returnType)
         ? this.newTemp(sig.returnType, "externDiscard")
@@ -9947,6 +10025,7 @@ class Lowerer {
         func: sig.name,
         args,
         ...(isExtern ? { borrowArgs: true } : {}),
+        ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
         span: expr.span,
       });
     } else {
@@ -9955,6 +10034,7 @@ class Lowerer {
         func: sig.name,
         args,
         ...(isExtern ? { borrowArgs: true } : {}),
+        ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
         span: expr.span,
       });
     }
