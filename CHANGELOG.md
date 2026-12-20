@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`std/json`'s parse is restructured onto a byte cursor** — the ~1 MiB
+  json kernel runs at 1.40x its hand-rolled JavaScript twin, down from
+  3.58x: the parse caches the document length once and reads bytes
+  unchecked behind the loops' range proofs, scans strings in two phases
+  (a validating walk folding each escape's UTF-8 length, then a presized
+  materialize whose escape-free bodies are raw span copies), builds the
+  tree on an explicit stack whose scalar frames ride parallel i32 stacks
+  over two arena arrays, and scans each number once so the float path
+  rides Clinger's exact bound, falling to the shared bignum converter
+  only on a miss. No `pub` surface changes; every pinned message,
+  offset and golden holds bit for bit.
 - **the first principle reads "WebAssembly first."** — the "WebAssembly is the
   target, not the first of several … no native backend is planned" wording
   leaves the overview, the README, the spec page and the charter, and
