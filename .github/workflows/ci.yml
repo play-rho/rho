@@ -18,9 +18,16 @@ permissions:
 
 jobs:
   test:
-    name: Build, type-check and test
+    name: Build, type-check and test (node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The suite runs on the engines.node floor (24) and the newest Node line
+    # (26) so a forward incompatibility surfaces while 24 is still supported.
+    # Raising the floor is a separate decision.
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [24, 26]
     steps:
       - uses: actions/checkout@v7
 
@@ -28,7 +35,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: ${{ matrix.node-version }}
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
