@@ -1399,12 +1399,44 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   `(a, b)` (at least two elements, matched element-wise; any pattern nests, so
   `(0, (x, _))` is fine and a one-element parenthesized pattern is just that pattern),
   range patterns
-  `a..b` and `a..=b` (only over `i32`, `i64`, `byte` and `char`), and or-patterns
+  `a..b` and `a..=b` (only over `i32`, `i64`, `byte` and `char`), at-bindings
+  `pat @ sub` and slice patterns `[a, b, ..rest]` (both detailed below), and
+  or-patterns
   `p1 | p2` (alternatives tried left to right; every alternative must bind the same
   name set with the same types, and the body runs once against the alternative that
   matched). An arm may carry a guard, `pat if cond => body`: `cond` is a bool
   expression over the arm's bindings, evaluated only after the pattern matches; when
   it is false the arm falls through to the next one.
+- At-bindings: `pat @ sub` binds the whole matched value to `pat` while `sub` tests
+  it — `Opt.Some(v @ 1..=9)` binds `v` only when the payload sits inside `1..=9`
+  (outside it the arm falls through exactly as if the range were the whole pattern),
+  and `w @ [a, ..rest]` binds the whole collection beside the pieces its slice
+  sub-pattern names. The sub-pattern is any pattern — a literal (`s @ "hi"`), a
+  range, a nested variant (`inner @ Inner.V(v @ 1..=5)`), a slice pattern — and the
+  sub-pattern's own bindings join the arm beside the at-binding's name; at the top
+  level `whole @ Opt.Some(v)` binds the scrutinee itself beside the variant test.
+  Coverage is the sub-pattern's alone — a binding never constrains — so an at-binding
+  counts toward exhaustiveness exactly when its sub-pattern does, and an irrefutable
+  one (`x @ (a, b)`) is rejected in `if let`/`while let` with the same "bind with
+  'let' instead" rule. Or-patterns share the at-binding's name across alternatives
+  like any binding: `Opt.Some(x @ 1) | Opt.Some(x @ 3)` binds `x` once and runs the
+  body once against the alternative that matched.
+- Slice patterns: `[a, b]`, `[a, b, ..rest]` and the bare `[..]` match `Array[T]`,
+  `Slice[T]` and fixed arrays, each element position a pattern of the element type
+  (at-bindings included, so `[x @ 1, y]` checks the head while binding both). The
+  `..rest` absorbs the remaining elements and binds them as a `Slice[T]` view —
+  re-based over the scrutinee's own window for a `Slice[T]` scrutinee — and the bare
+  `..` absorbs without binding. Over the dynamic shapes the length is a run-time
+  question: exactly the prefix's length without a rest, at least it with one — an
+  arm whose length question fails falls through to the next arm, so a wrong-length
+  slice pattern never traps, and `[]`, `[a]`, `[a, b]` answer one length each.
+  Coverage stays conservative: no slice pattern proves coverage over
+  `Array[T]`/`Slice[T]`, so a set of exact-length arms still needs a catch-all. Over
+  a fixed array the length is static: an exact-length pattern reads member-wise with
+  no run-time check and covers like a struct pattern's field column — exhaustive on
+  its own, and irrefutable, so `if let`/`while let` reject it — a wrong element
+  count is a compile error, and a bound rest is refused (`..` over a fixed array can
+  only absorb, never view).
 - The scrutinee evaluates exactly once, before any arm runs: the arms test the value
   it produced and never re-run the expression (a side-effecting scrutinee call is the
   count the `evalorder/match-scrutinee-once` probe pins).

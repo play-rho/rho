@@ -166,6 +166,20 @@ export const SYNTAX_INVENTORY = [
     sections: ["`match`"],
   },
   {
+    file: "pattern-at-binding.rho",
+    group: "flow",
+    spellings: ["pat @ sub", "Opt.Some(v @ 1..=9)"],
+    spec: ["at-binding", "pat @ sub", "binds the whole matched value"],
+    sections: ["`match`"],
+  },
+  {
+    file: "slice-patterns.rho",
+    group: "flow",
+    spellings: ["[a, b, ..rest]", "[a, ..tail]", "[a, b, ..]"],
+    spec: ["slice pattern", "[a, b, ..rest]", "at least it with one"],
+    sections: ["`match`"],
+  },
+  {
     file: "if-let.rho",
     group: "flow",
     spellings: ["if let pat = expr { }"],

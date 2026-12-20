@@ -1,0 +1,120 @@
+// title: slice patterns — [a, b, ..rest] matches Array, Slice and fixed arrays with the length checked at run time
+
+import "std/test";
+
+fn parts(xs: Array[i32]) -> i32 {
+  match xs {
+    [a, b, ..rest] => a * 1000 + b * 100 + rest.len() * 10,
+    [a] => a,
+    [] => 0 - 1,
+    _ => 0 - 2,
+  }
+}
+
+fn tailRead(xs: Array[i32]) -> i32 {
+  match xs {
+    [a, ..tail] => a * 100 + tail.len() * 10 + tail[0],
+    _ => 0 - 7,
+  }
+}
+
+fn view(s: Slice[i32]) -> i32 {
+  match s {
+    [a, b] => a * 10 + b,
+    [a, b, ..rest] => a * 1000 + b * 100 + rest.len() * 10 + rest[0],
+    _ => 0 - 3,
+  }
+}
+
+fn exact(g: [i32; 3]) -> i32 {
+  match g {
+    [a, b, c] => a * 100 + b * 10 + c,
+  }
+}
+
+fn absorb(g: [i32; 4]) -> i32 {
+  match g {
+    [a, b, ..] => a * 10 + b,
+  }
+}
+
+fn headOne(xs: Array[i32]) -> i32 {
+  match xs {
+    [x @ 1, y] | [x, y] => x * 10 + y,
+    _ => 0 - 1,
+  }
+}
+
+fn guarded(xs: Array[i32]) -> i32 {
+  match xs {
+    [a, b] | [b, a] if a > b => a * 10 + b,
+    _ => 0 - 1,
+  }
+}
+
+fn heaps(xs: Array[string]) -> i32 {
+  match xs {
+    [a, b, ..rest] => a.len() * 1000 + b.len() * 100 + rest.len(),
+    [a] => a.len(),
+    _ => 0 - 1,
+  }
+}
+
+fn gated() -> i32 {
+  let mut hits = 0;
+  let xs: Array[i32] = [1, 2, 3];
+  if let [a, ..rest] = xs {
+    hits += a * 100 + rest.len();
+  }
+  if let [a, b, c, d] = xs {
+    hits += a + b + c + d;
+  }
+  while let [x, y, ..r] = xs {
+    hits += x + y + r.len();
+    break;
+  }
+  hits
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let s = test.eqI32(s, "the prefix binds and the rest counts its view", 1200, parts([1, 2]));
+  let s = test.eqI32(s, "the rest view sees everything past the prefix", 1220, parts([1, 2, 5, 6]));
+  let s = test.eqI32(s, "a one-element array answers the single arm", 9, parts([9]));
+  let s = test.eqI32(s, "the empty array answers the empty pattern", 0 - 1, parts([]));
+  let s = test.eqI32(s, "four elements still answer the prefix arm", 3420, parts([3, 4, 5, 6]));
+
+  let s = test.eqI32(s, "a bound tail re-slices and reads", 728, tailRead([7, 8, 9]));
+  let s = test.eqI32(s, "at-least-the-prefix holds one past it too", 414, tailRead([4, 4]));
+
+  let long: Array[i32] = [2, 4, 6, 8];
+  let mid: Array[i32] = [3, 5];
+  let tail: Array[i32] = [9, 1, 7, 3];
+  let s = test.eqI32(s, "an exact view matches without a rest", 35, view(mid[0..2]));
+  let s = test.eqI32(s, "the rest re-bases over the same window", 2426, view(long[0..4]));
+  let s = test.eqI32(s, "a re-based window answers the rest arm", 1713, view(tail[1..4]));
+
+  let s = test.eqI32(s, "a fixed array matches exactly, no run-time check", 123, exact([1, 2, 3]));
+  let s = test.eqI32(s, "the bare .. absorbs what no pattern names", 72, absorb([7, 2, 0, 0]));
+
+  let s = test.eqI32(s, "an at-element checks the head and binds both", 15, headOne([1, 5]));
+  let s = test.eqI32(s, "the failed alternative rebinds the shared slots", 25, headOne([2, 5]));
+  let s = test.eqI32(s, "a third element answers neither alternative", 0 - 1, headOne([1, 2, 3]));
+
+  let s = test.eqI32(s, "the guard reads the slice bindings", 43, guarded([4, 3]));
+  let s = test.eqI32(s, "a failed guard falls through, never re-runs", 0 - 1, guarded([3, 4]));
+
+  let s = test.eqI32(
+    s,
+    "heap elements ride out of the matched array",
+    3201,
+    heaps(["abc", "de", "fghij"]),
+  );
+  let s = test.eqI32(s, "a single heap element answers its own arm", 4, heaps(["solo"]));
+
+  let s = test.eqI32(s, "a run-time length question rides if let and while let", 106, gated());
+
+  println(test.report(s));
+  test.exitCode(s)
+}
