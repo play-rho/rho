@@ -508,49 +508,53 @@ describe("the scaffold's smoke test and README", () => {
 });
 
 describe("help names the new verbs", () => {
-  it("the usage block and footnotes carry --filter, --timeout, -q and --diff", () => {
-    const help = rho("--help");
+  it("the pages carry --filter, --timeout, -q and --diff with their laws", () => {
+    const testPage = rho("help", "test");
     assert.ok(
-      help.stdout.includes(
-        "rho test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--wasmtime]",
-      ),
-      help.stdout,
+      testPage.stdout.includes("test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--wasmtime]"),
+      testPage.stdout,
     );
-    assert.ok(help.stdout.includes("rho fmt [paths...] [--check] [--diff]"), help.stdout);
-    assert.match(help.stdout, /--filter S \(repeatable\) keeps the tests whose name/);
-    assert.match(help.stdout, /a filter matching nothing is an error naming it, never an empty pass/);
-    assert.match(help.stdout, /--timeout S bounds each file's whole run/);
-    assert.match(help.stdout, /--coverage compiles every file as the coverage build/);
-    assert.match(help.stdout, /--lcov <file> writes the same numbers as an LCOV tracefile/);
-    assert.match(help.stdout, /-q\/--quiet drops the passing lines/);
-    assert.match(help.stdout, /--diff prints what would change as a unified diff/);
-    assert.match(help.stdout, /combined, --check --diff keeps the check summary on stdout/);
-    assert.match(help.stdout, /A failed rho check also closes with a per-file error tally on stderr/);
+    assert.ok(testPage.stdout.includes("Usage: rho test [paths...]"), testPage.stdout);
+    assert.match(testPage.stdout, /--filter S.*keep tests whose title \(the \/\/ title:\) or path contains S/);
+    assert.match(testPage.stdout, /repeatable; matching nothing is an error/);
+    assert.match(testPage.stdout, /--timeout S.*default 60; 0 disables/);
+    assert.match(testPage.stdout, /--coverage.*per-statement counters/);
+    assert.match(testPage.stdout, /--lcov <file>.*LCOV tracefile/);
+    assert.match(testPage.stdout, /-q, --quiet.*drop the passing lines/);
+
+    const fmtPage = rho("help", "fmt");
+    assert.match(fmtPage.stdout, /--diff.*print the unified diff of what would change/);
+    assert.match(fmtPage.stdout, /--check --diff together is the CI shape: the check summary stays on stdout, the diff rides stderr/);
+
+    const checkPage = rho("help", "check");
+    assert.match(checkPage.stdout, /--diagnostics json.*JSON array on stdout/);
+    assert.match(checkPage.stdout, /the usual per-file error tally on stderr is left out/);
   });
 
-  it("the usage block names `rho help` and the project modes of check and doc", () => {
+  it("the command list names `rho help` and the pages name the project modes of check and doc", () => {
     const help = rho("--help");
-    assert.ok(help.stdout.includes("rho help [<command>]"), help.stdout);
-    // The Projects paragraph names every command that has a project mode —
-    // check and doc used to be missing from it.
-    assert.match(help.stdout, /'rho check' checks the entry and 'rho doc' documents it/);
+    assert.ok(help.stdout.includes("rho help"), help.stdout);
+    // The pages name every command that has a project mode — check and doc
+    // used to be missing from the shared paragraph.
+    assert.match(rho("help", "check").stdout, /checks the entry's import closure/);
+    assert.match(rho("help", "doc").stdout, /the enclosing \(or named\) project/);
   });
 });
 
 describe("the per-command manuals (`rho help <cmd>`, `rho <cmd> --help`)", () => {
-  /** Every command the full help's usage block names. */
-  function usageCommands() {
+  /** Every command the command list names. */
+  function listCommands() {
     const help = rho("--help");
     const names = [];
     for (const line of help.stdout.split("\n")) {
-      const match = /^  rho ([a-z]+)( |\[| —)/.exec(line);
+      const match = /^  rho ([a-z]+)( {2}| —)/.exec(line);
       if (match && match[1] !== "version") names.push(match[1]);
     }
     return [...new Set(names)];
   }
 
-  it("every command in the usage block has a manual, and --help is its alias", () => {
-    for (const name of usageCommands()) {
+  it("every command in the command list has a manual, and --help is its alias", () => {
+    for (const name of listCommands()) {
       const viaHelp = rho("help", name);
       assert.equal(viaHelp.status, 0, `rho help ${name} must exit 0: ${viaHelp.stderr}`);
       assert.ok(viaHelp.stdout.includes(`Usage: rho ${name}`), viaHelp.stdout);
@@ -563,30 +567,30 @@ describe("the per-command manuals (`rho help <cmd>`, `rho <cmd> --help`)", () =>
     }
   });
 
-  it("a command's manual carries only that command's topics and the pointer back", () => {
+  it("a command's page carries only that command's material and the pointer back", () => {
     const run = rho("help", "run");
-    assert.match(run.stdout, /rho run: stdin is streamed to the program as readLine\(\) pulls it/);
-    assert.match(run.stdout, /rho run --extern/);
-    assert.doesNotMatch(run.stdout, /rho fmt: with no paths/);
-    assert.doesNotMatch(run.stdout, /Library packaging:/);
-    assert.match(run.stdout, /See 'rho --help' for every command and the full manual\./);
+    assert.match(run.stdout, /stdin streams to the program as readLine\(\) pulls it/);
+    assert.match(run.stdout, /--extern/);
+    assert.doesNotMatch(run.stdout, /Format \*\.rho files in place/);
+    assert.doesNotMatch(run.stdout, /the publishable library set/);
+    assert.match(run.stdout, /See 'rho --help' for the command list\./);
 
     const build = rho("help", "build");
-    assert.match(build.stdout, /--diagnostics json \(rho build, rho check\)/);
-    assert.match(build.stdout, /Library packaging: rho build --lib/);
-    assert.doesNotMatch(build.stdout, /rho test: with no paths/);
+    assert.match(build.stdout, /--diagnostics json/);
+    assert.match(build.stdout, /the publishable library set/);
+    assert.doesNotMatch(build.stdout, /Run \*\.test\.rho files/);
   });
 
-  it("a manual names the flags the usage line spells", () => {
+  it("a page names the flags the usage line spells", () => {
     // The drift guard: `rho help test` says --filter; `rho help fmt` says
     // --diff; `rho help doc` says --out (spelled like the README does).
-    assert.match(rho("help", "test").stdout, /--filter S \(repeatable\)/);
-    assert.match(rho("help", "fmt").stdout, /--diff prints what would change as a unified diff/);
+    assert.match(rho("help", "test").stdout, /--filter S/);
+    assert.match(rho("help", "fmt").stdout, /--diff/);
     assert.match(rho("help", "doc").stdout, /--out <file>/);
     assert.match(rho("help", "init").stdout, /A non-empty directory refuses without --force/);
   });
 
-  it("`rho help` with no topic is the full manual; an unknown topic names the known ones", () => {
+  it("`rho help` with no topic is the command list; an unknown topic names the known ones", () => {
     const bare = rho("help");
     assert.equal(bare.status, 0);
     assert.equal(bare.stdout, rho("--help").stdout);
@@ -602,7 +606,7 @@ describe("the per-command manuals (`rho help <cmd>`, `rho <cmd> --help`)", () =>
     assert.equal(unknown.status, 1);
     assert.equal(unknown.stdout, "", "the usage dump rides stderr, so stdout-parsing scripts stay clean");
     assert.match(unknown.stderr, /error: unknown command 'frobnicate'/);
-    assert.match(unknown.stderr, /run 'rho help <command>' for one command's manual/);
+    assert.match(unknown.stderr, /run 'rho help <command>' for a command's manual/);
     assert.match(unknown.stderr, /Usage:/);
     assert.match(unknown.stderr, /  rho build/);
   });

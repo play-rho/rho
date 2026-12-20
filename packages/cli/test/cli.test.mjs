@@ -64,14 +64,20 @@ describe("rho CLI", () => {
     for (const command of ["rho build", "rho check", "rho run", "rho test", "rho fmt"]) {
       assert.ok(help.stdout.includes(command), `usage should list '${command}'`);
     }
-  assert.match(help.stdout, /rho run: stdin is streamed to the program as readLine\(\) pulls it/);
-  assert.match(help.stdout, /--diagnostics json \(rho build, rho check\): on failure the diagnostics come out on stdout as a JSON array/);
-  assert.match(help.stdout, /rho test: with no paths, every \*\.test\.rho under the current directory runs — the whole enclosing project when the working directory sits inside one/);
-  assert.match(help.stdout, /rho fmt: with no paths, every \*\.rho under the current directory is formatted/);
-  assert.match(help.stdout, /A file whose comments the formatter cannot place is left unchanged/);
-  assert.match(help.stdout, /In place such a file fails the run too: the exit status is 1/);
-  assert.match(help.stdout, /Exit status: 0 on success, 1 on every refusal/);
-});
+    // The pages carry the behavior laws, one command per page.
+    assert.match(rho("help", "run").stdout, /stdin streams to the program as readLine\(\) pulls it/);
+    assert.match(rho("help", "build").stdout, /--diagnostics json.*on failure print the diagnostics as a JSON array on stdout/);
+    assert.match(
+      rho("help", "test").stdout,
+      /default: every \*\.test\.rho under the working directory \(the enclosing project when inside one\)/,
+    );
+    assert.match(rho("help", "fmt").stdout, /default: every \*\.rho under the working directory/);
+    assert.match(rho("help", "fmt").stdout, /A file whose comments the formatter cannot place is left unchanged/);
+    assert.match(rho("help", "fmt").stdout, /1 a file would change \(--check, --diff\) or its comments cannot be placed/);
+    for (const c of ["build", "check", "run", "test", "fmt"]) {
+      assert.match(rho("help", c).stdout, /^Exit status: /m, `rho help ${c} states its exit status`);
+    }
+  });
 
   it("rejects an unknown command, a missing file argument and a missing file", () => {
     const unknown = rho("frobnicate");

@@ -165,13 +165,14 @@ function moduleNameOf(wasm) {
 
 describe("rho build options", () => {
   it("help documents the flags and the [build] section", () => {
-    const help = rho("--help");
+    const help = rho("help", "build");
+    assert.equal(help.status, 0, help.stderr);
     for (const line of [
-      "--initial-pages N",
-      "--max-pages N",
+      "--initial-pages <N>",
+      "--max-pages <N>",
       "--fixed-memory",
       "--oom-hook",
-      "--stack-budget N",
+      "--stack-budget <N>",
       "--dts",
       "[build]",
       'oom = "hook"',

@@ -1,7 +1,29 @@
 /**
- * The help↔parser cross-check: the manuals and the argument parser can
- * never drift apart again. The parser's behavior is the ground truth —
- * every candidate flag is probed against the real CLI in a scratch
+ * The help surface's laws and the help↔parser cross-check.
+ *
+ * Shape laws (the help surface itself):
+ *
+ * (s1) every command has a page — `rho help <command>` answers for each,
+ *      and `rho <command> --help`/-h print the same page;
+ * (s2) every page carries the shape: a usage line, a one-line summary, an
+ *      Options list, at least one real example, and the command's own
+ *      exit-status line;
+ * (s3) a page fits one screen — the line ceiling below, measured from this
+ *      implementation (the widest page is `rho help build`), generous
+ *      enough that the law is a shape, not a byte chase;
+ * (s4) the stale-list law: a page must not hardcode a count or enumerate a
+ *      list another surface owns. Pinned on the lint page — it names no
+ *      lint code and no lint count, and points at `rho lint --list` and
+ *      `rho --explain`, the surfaces that own the registry — and on the
+ *      build page, whose reserved feature tiers must equal the compiler's
+ *      own table (a tier the compiler gains must appear, so a hand-written
+ *      list cannot drift);
+ * (s5) the command list (`rho help`, `rho --help`, bare `rho` — one source,
+ *      several spellings) names exactly the manual commands, in help
+ *      order, with each row's summary equal to the page's own summary.
+ *
+ * Cross-checks with the argument parser, whose behavior is the ground
+ * truth — every candidate flag is probed against the real CLI in a scratch
  * directory, where `error: unknown flag '…'` means refused and anything
  * else (a missing value, a missing manifest, a finished run) means the
  * parser accepted it. The directions, all enforced here:
@@ -10,25 +32,23 @@
  *     probed with the arm context the line itself spells (`--out` only
  *     beside `--lib`);
  * (b) parser → manual: every accepted flag is named in that command's own
- *     manual (usage line or topic paragraphs) — a new parser flag without
- *     a paragraph fails here;
+ *     page (usage line or options/notes) — a new parser flag without a
+ *     row fails here;
  * (c) parser → hint: every plain-accepted flag is named in the
  *     accepted-flags hint the refusals print — the hint cannot lag the
  *     parser (this is the direction that once let `--depth-limit` go
  *     unnamed);
  * (d) hint → parser: every flag the hint names is really accepted — the
  *     hint cannot advertise what the parser refuses;
- * (e) manual → parser, globally: every flag named in any manual is
- *     accepted by some command or is a dispatcher flag (`--help`, `-h`)
- *     — a manual cannot name a typo;
- * (f) block ↔ manual: the usage block's flags per command equal the
- *     command manual's usage-line flags.
+ * (e) manual → parser, globally: every flag named in any page is accepted
+ *     by some command or is a dispatcher verb (`--help`, `-h`, `--explain`,
+ *     `--version`) — a page cannot name a typo.
  *
  * The one blind spot a behavior probe cannot close: a flag the parser
  * accepts that is named nowhere and probed from nowhere. The law that
  * keeps it shut: a new flag lands together with an entry in FLAGS below
- * (one line), and directions (b)+(c) then force its manual paragraph and
- * its hint to name it.
+ * (one line), and directions (b)+(c) then force its options row and its
+ * hint to name it.
  */
 
 import { describe, it, before, after } from "node:test";
@@ -45,9 +65,16 @@ const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const COMMANDS = ["build", "check", "run", "watch", "test", "fmt", "lint", "doc", "init", "new", "package", "help"];
 
 /**
+ * The one-screen budget for a page. Measured from this implementation: the
+ * widest page is `rho help build` at 36 lines; 44 leaves headroom for
+ * wording, so the pin trips only when a page stops being a page.
+ */
+const PAGE_LINE_CEILING = 44;
+
+/**
  * The universe of candidate flag spellings the probes draw from. Dispatcher
- * flags (`--help`, `-h`) never reach a command's parser — they are asserted
- * separately, not probed.
+ * verbs (`--help`, `-h`, `--explain`, `--version`) never reach a command's
+ * parser — they are asserted separately, not probed.
  */
 const FLAGS = [
   "-o",
@@ -83,7 +110,7 @@ const FLAGS = [
   "--force",
   "--version",
 ];
-const DISPATCH_FLAGS = ["--help", "-h"];
+const DISPATCH_FLAGS = ["--help", "-h", "--explain", "--version", "-v", "-V", "version"];
 
 /** Every flag-looking token in `text`: the `--long` forms and the bare `-x` forms. */
 function flagsIn(text) {
@@ -136,14 +163,48 @@ async function runPool(jobs, limit = 16) {
   return results;
 }
 
-describe("help ↔ parser cross-check", () => {
+/** The line after the page's usage line and its blank: the one-line summary. */
+function summaryOf(command, page) {
+  const lines = page.split("\n");
+  const usageAt = lines.findIndex((l) => l.startsWith(`Usage: rho ${command}`));
+  assert.ok(usageAt >= 0, `rho help ${command} carries a usage line`);
+  const summary = lines[usageAt + 2];
+  assert.ok(summary !== undefined && summary.startsWith("  "), `rho help ${command} carries a summary line under its usage`);
+  return summary.trim();
+}
+
+/** The lines of one page section (`Options:`, `Notes:`, `Examples:`). */
+function sectionLines(page, header) {
+  const lines = page.split("\n");
+  const at = lines.findIndex((l) => l === header);
+  if (at < 0) return [];
+  const rows = [];
+  for (let i = at + 1; i < lines.length && lines[i] !== ""; i++) rows.push(lines[i]);
+  return rows;
+}
+
+/** The command list's rows: name → summary, in list order. */
+function listRows(listText) {
+  const lines = listText.split("\n");
+  const at = lines.findIndex((l) => l === "Commands:");
+  assert.ok(at >= 0, "the command list carries a Commands: section");
+  const rows = new Map();
+  for (let i = at + 1; i < lines.length && lines[i] !== ""; i++) {
+    const m = /^  (rho [a-z]+) {2}(.+)$/.exec(lines[i]);
+    assert.ok(m, `the command list's row shape holds: '${lines[i]}'`);
+    rows.set(m[1].replace(/^rho /, ""), m[2].trim());
+  }
+  return rows;
+}
+
+describe("help surface laws", () => {
   /** Scratch roots: probes run in a manifest-less cwd; scaffolds land elsewhere. */
   let probeDir;
   let scaffoldDir;
 
-  /** manual[c] = `rho help <c>` stdout; block[c] = the usage block's lines for c. */
+  /** manual[c] = `rho help <c>` stdout; list = the command list's stdout. */
   const manual = new Map();
-  const block = new Map();
+  let listText = "";
   /** accepted[c] = Set of flags the parser accepts (plain + contextual probes). */
   const accepted = new Map();
   /** hints[c] = the accepted-flags lines the command's refusals print (build: both modes). */
@@ -153,20 +214,10 @@ describe("help ↔ parser cross-check", () => {
     probeDir = mkdtempSync(join(tmpdir(), "rho-help-probe-"));
     scaffoldDir = mkdtempSync(join(tmpdir(), "rho-help-scaffold-"));
 
-    // The manuals and the usage block, one spawn per command plus the full help.
-    const full = await rho(probeDir, ["--help"]);
-    const lines = full.stdout.split("\n");
-    const usageAt = lines.findIndex((l) => l === "Usage:");
-    const blockLines = [];
-    for (let i = usageAt + 1; i < lines.length && lines[i] !== ""; i++) blockLines.push(lines[i]);
-
+    // The command list and the manuals, one spawn per command.
+    listText = (await rho(probeDir, ["--help"])).stdout;
     const jobs = COMMANDS.map((c) => async () => {
-      const r = await rho(probeDir, ["help", c]);
-      manual.set(c, r.stdout);
-      block.set(
-        c,
-        blockLines.filter((l) => l.startsWith(`  rho ${c} `) || l.startsWith(`  rho ${c}[`)),
-      );
+      manual.set(c, (await rho(probeDir, ["help", c])).stdout);
     });
     await runPool(jobs);
 
@@ -232,20 +283,83 @@ describe("help ↔ parser cross-check", () => {
     rmSync(scaffoldDir, { recursive: true, force: true });
   });
 
-  it("bare `rho` prints the usage block and exits 0", async () => {
-    const bare = await rho(probeDir, []);
-    assert.equal(bare.code, 0);
-    assert.ok(bare.stdout.includes("Usage:"), bare.stdout);
-    assert.equal(bare.stdout, (await rho(probeDir, ["--help"])).stdout);
+  it("(s1) bare `rho`, `rho --help`, `-h` and `rho help` print the same command list, exit 0", async () => {
+    for (const spelling of [[], ["--help"], ["-h"], ["help"]]) {
+      const r = await rho(probeDir, spelling);
+      assert.equal(r.code, 0);
+      assert.equal(r.stdout, listText, `spelling '${spelling.join(" ") || "bare"}' prints the same list`);
+    }
+    assert.match(listText, /Commands:/, listText);
   });
 
-  it("every command's manual prints, carries its usage line and the exit-status contract", () => {
+  it("(s2) every command's page: usage, summary, options, an example, its exit status, the pointer back", () => {
     for (const c of COMMANDS) {
       const text = manual.get(c);
-      assert.ok(text.includes(`Usage: rho ${c}`), `rho help ${c} must carry its usage line:\n${text}`);
-      assert.ok(text.includes("Exit status: 0 on success"), `rho help ${c} states the exit contract`);
-      assert.ok(text.includes("See 'rho --help' for every command and the full manual."), `rho help ${c} points back`);
+      const lines = text.split("\n");
+      assert.ok(
+        lines.some((l) => l === `Usage: rho ${c}` || l.startsWith(`Usage: rho ${c} `)),
+        `rho help ${c} must carry its usage line:\n${text}`,
+      );
+      assert.ok(summaryOf(c, text).length > 0, `rho help ${c} carries a one-line summary`);
+      assert.ok(sectionLines(text, "Options:").length > 0, `rho help ${c} carries an Options list`);
+      const examples = sectionLines(text, "Examples:").filter((l) => l.trim().startsWith("rho "));
+      assert.ok(examples.length >= 1, `rho help ${c} carries at least one real example:\n${text}`);
+      assert.ok(sectionLines(text, "Examples:").every((l) => l.includes("# ")), `rho help ${c}'s examples say what they do`);
+      assert.match(text, /^Exit status: /m, `rho help ${c} states its exit status`);
+      assert.ok(
+        text.includes("See 'rho --help' for the command list."),
+        `rho help ${c} points back at the command list`,
+      );
     }
+  });
+
+  it("(s3) every page fits one screen", () => {
+    for (const c of COMMANDS) {
+      const n = manual.get(c).split("\n").length;
+      assert.ok(
+        n <= PAGE_LINE_CEILING,
+        `rho help ${c} is ${n} lines — over the ${PAGE_LINE_CEILING}-line screen budget`,
+      );
+    }
+  });
+
+  it("(s4) the lint page owns no lint list: no code, no count — it points at the surfaces that do", () => {
+    const text = manual.get("lint");
+    assert.doesNotMatch(
+      text,
+      /W0\d{3}\b/,
+      "the lint page names a specific lint code — the registry is 'rho lint --list''s to enumerate",
+    );
+    assert.doesNotMatch(text, /\b\d+ lints?\b/, "the lint page hardcodes a lint count");
+    assert.match(text, /rho lint --list/, "the lint page points at the registry list");
+    assert.match(text, /rho --explain/, "the lint page points at the code explainer");
+    // The page still says what the command is for, and what a finding is.
+    assert.match(text, /warning/, text);
+  });
+
+  it("(s4) the reserved feature tiers on the build page derive from the compiler's own table", async () => {
+    const compiler = await import("@play-rho/compiler");
+    const reserved = compiler.WASM_FEATURES.filter((f) => compiler.wasmFeatureTier(f) === "reserved");
+    const text = manual.get("build");
+    for (const tier of reserved) {
+      assert.ok(text.includes(tier), `the reserved tier '${tier}' is named on 'rho help build' — the page derives it from the compiler's table`);
+    }
+    assert.match(text, /"simd" is the default/, text);
+  });
+
+  it("(s5) the command list and the manuals agree: same commands, same order, same summaries", () => {
+    const rows = listRows(listText);
+    assert.deepEqual(
+      [...rows.keys()],
+      COMMANDS,
+      "the command list names exactly the manual commands, in help order",
+    );
+    for (const c of COMMANDS) {
+      assert.equal(rows.get(c), summaryOf(c, manual.get(c)), `the list's summary for '${c}' must equal 'rho help ${c}'s own summary`);
+    }
+    // The dispatcher verbs that are not commands sit in their own section.
+    assert.match(listText, /rho --explain <CODE>/, listText);
+    assert.match(listText, /rho --version/, listText);
   });
 
   it("(a) every flag on a usage line is accepted, with the arm context the line spells", () => {
@@ -265,7 +379,7 @@ describe("help ↔ parser cross-check", () => {
     }
   });
 
-  it("(b) every accepted flag is named in that command's own manual", () => {
+  it("(b) every accepted flag is named in that command's own page", () => {
     for (const c of COMMANDS) {
       const named = new Set(flagsIn(manual.get(c)));
       for (const flag of accepted.get(c) ?? []) {
@@ -301,7 +415,7 @@ describe("help ↔ parser cross-check", () => {
     }
   });
 
-  it("(e) every flag named in any manual is accepted by some command or dispatches", () => {
+  it("(e) every flag named in any page is accepted by some command or dispatches", () => {
     const globalAccepted = new Set([...DISPATCH_FLAGS]);
     for (const set of accepted.values()) for (const flag of set) globalAccepted.add(flag);
     for (const c of COMMANDS) {
@@ -309,16 +423,8 @@ describe("help ↔ parser cross-check", () => {
         assert.ok(globalAccepted.has(flag), `'rho help ${c}' names '${flag}' but no command accepts it`);
       }
     }
-  });
-
-  it("(f) the usage block's flags per command equal the manual's usage-line flags", () => {
-    for (const c of COMMANDS) {
-      const usageLine = manual.get(c).split("\n").find((l) => l.startsWith(`Usage: rho ${c}`)) ?? "";
-      assert.deepEqual(
-        [...new Set(flagsIn(block.get(c).join("\n")))].sort(),
-        [...new Set(flagsIn(usageLine))].sort(),
-        `the usage block and 'rho help ${c}' disagree on ${c}'s flags`,
-      );
+    for (const flag of flagsIn(listText)) {
+      assert.ok(globalAccepted.has(flag), `the command list names '${flag}' but no command accepts it`);
     }
   });
 
@@ -355,30 +461,18 @@ describe("refusal cures: did-you-mean suggestions and the help command's own edg
     });
   }
 
-  it("the full manual carries every command manual's topic paragraph", async () => {
-    // `rho help` promises "every command and every topic paragraph": each
-    // topic block of each command's manual must appear in the full manual's
-    // output verbatim. The check skips each manual's header, usage line,
-    // summary line and trailing pointer — what stays is exactly the topics.
-    const full = (await run(["--help"])).stdout;
-    for (const c of COMMANDS) {
-      const text = (await run(["help", c])).stdout;
-      const blocks = text.split("\n").filter((line) => line !== "");
-      const body = blocks.filter(
-        (line) =>
-          !/^rho \d+\.\d+\.\d+ — /.test(line) && // the version banner
-          !line.startsWith("Usage: rho ") && // the usage line
-          !line.startsWith("  ") && // the one-line summary
-          line !== "See 'rho --help' for every command and the full manual.",
-      );
-      assert.ok(body.length > 0, `rho help ${c} keeps topic paragraphs to filter`);
-      for (const paragraph of body) {
-        assert.ok(
-          full.includes(paragraph),
-          `the full manual is missing 'rho help ${c}'s topic paragraph: ${paragraph.slice(0, 80)}…`,
-        );
-      }
-    }
+  it("a page carries only that command's material", async () => {
+    const runPage = await run(["help", "run"]);
+    assert.match(runPage.stdout, /stdin streams to the program as readLine/);
+    assert.match(runPage.stdout, /--extern/);
+    assert.doesNotMatch(runPage.stdout, /Format \*\.rho files in place/);
+    assert.doesNotMatch(runPage.stdout, /the publishable library set/);
+    assert.match(runPage.stdout, /See 'rho --help' for the command list\./);
+
+    const build = await run(["help", "build"]);
+    assert.match(build.stdout, /--diagnostics json/);
+    assert.match(build.stdout, /the publishable library set/);
+    assert.doesNotMatch(build.stdout, /Run \*\.test\.rho files/);
   });
 
   it("a typo'd flag names the closest real flag; a distant one guesses nothing", async () => {
@@ -422,7 +516,7 @@ describe("refusal cures: did-you-mean suggestions and the help command's own edg
     assert.equal(extra.code, 1);
     assert.equal(
       extra.stderr,
-      "error: unexpected argument 'extra' for 'rho help' — it takes one command name; 'rho help' with none prints the full manual\n",
+      "error: unexpected argument 'extra' for 'rho help' — it takes one command name; 'rho help' with none prints the command list\n",
     );
 
     // A trailing --help is a help request, not a stray argument.

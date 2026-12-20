@@ -89,10 +89,14 @@ function readZip(bytes) {
 describe("rho projects", () => {
   it("help lists the project commands", () => {
     const help = rho("--help");
-    for (const line of ["rho init [<dir>] [--force]", "rho new [<dir>] [--force]", "rho package"]) {
-      assert.ok(help.stdout.includes(line), `usage should mention '${line}'`);
+    for (const row of ["rho init", "rho new", "rho package"]) {
+      assert.ok(help.stdout.includes(row), `the command list should mention '${row}'`);
     }
-    assert.match(help.stdout, /rho\.toml/);
+    for (const [cmd, usage] of [["init", "init [<dir>] [--force]"], ["new", "new [<dir>] [--force]"], ["package", "package [<dir>]"]]) {
+      const page = rho("help", cmd);
+      assert.ok(page.stdout.includes(`Usage: rho ${usage}`), `rho help ${cmd} should spell its usage`);
+    }
+    assert.match(rho("help", "package").stdout, /rho\.toml/);
   });
 
   it("init scaffolds a hello-world project that builds and runs", () =>
