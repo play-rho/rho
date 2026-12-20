@@ -3,7 +3,7 @@
 Status: pre-0.1.0. Nothing is published, so every item here may break syntax
 and semantics until the 0.1.0 freeze (spec/versions.md). This file lists gaps
 only: an item leaves it the day its acceptance is met. Of the first 51 items,
-47 have landed and 33 was folded into 55; their text is in this file's history
+48 have landed and 33 was folded into 55; their text is in this file's history
 (`git log -p -- todo.md`). Numbers are never reused.
 
 Working rules for every item:
@@ -423,44 +423,6 @@ project prints the shadow stack for a trap; `rho test` runs under the dev
 profile when one exists; every automatic decision logs its mode, its
 signal and its profile.
 
-## 54. Split the monoliths — pure moves
-
-**Why.** Six files carry the project: `checker.ts` 21,718 lines, `emit.ts`
-15,864, the LSP's `analysis.ts` 13,630, `lower.ts` 12,204,
-`tools/claim-registry.mjs` 9,991 lines and `tools/std.test.mjs` 13,198. Every
-lane edits the same files; in the 36 hours to 2026-12-20 six merge
-messages carried "re-landed", "interrupted staging", "swept in",
-"pre-existing master reds" or "doubly glued". Review of a 21,000-line
-file happens by search, not by reading, and a lane's change is invisible
-to the next lane until both land.
-
-**Change.** Mechanical splits, one target per commit, each a pure move —
-no behavior change, no renaming, `git log --follow` and blame (`-C -C
--C`) intact:
-- `checker.ts` → `checker/` by phase: `names` (resolution, scopes),
-  `types` (unification, widening), `infer` (closures, generics), `traits`
-  (impls and synthesized impls), `calls` (overloads, builtin methods),
-  `placement` (value structs, slices), `lints`, `voices` (the diagnostic
-  texts).
-- `wasm/emit.ts` → `wasm/{runtime,functions,objects,strings,control,
-  sections}` — the seam item 52 phase 2 needs anyway when the runtime
-  becomes core.
-- `lower.ts` → `lower/{flatten,rc,coalesce,frames}` by pass.
-- The LSP's `analysis.ts` → `analysis/{symbols,references,completion,
-  hover,imports,calls}`.
-- `tools/claim-registry.mjs` → `tools/claims/<area>.mjs`;
-  `tools/std.test.mjs` → `tools/std-tests/<unit-group>.test.mjs`.
-
-Laws: no successor file over about 2,000 lines; no `export *` barrels
-(they hide cycles); the compiler's import graph stays acyclic — a test
-walks the module graph and fails on a cycle; the public entry points
-(`@play-rho/compiler`, `./node`, `./diagnostics`) do not change.
-
-**Acceptance.** Every successor is under 2,000 lines; the cycle test
-passes; `pnpm build && pnpm test` is green after each commit of the
-series; blame of any successor line reaches its original commit;
-`tools/claimcheck.mjs` still loads the registry as one table.
-
 ## 55. The std's packages — what is installed, and why
 
 **Why.** 57 units sit flat in `std/`, 1.73 MB of source, with one install
@@ -602,8 +564,7 @@ printed exactly once per node; the suite pins it.
 
 ```
 In flight
-  54 split the monoliths (split-emit)      51 packages/modules/units + #[export] (mods51a)
-  53 mode decides debug (mode53)
+  51 packages/modules/units + #[export] (mods51a)      53 mode decides debug (mode53)
 
 Next, before more lanes pile in
   56 the collector's state after a collect      34 the marking's Chrome-leg pin

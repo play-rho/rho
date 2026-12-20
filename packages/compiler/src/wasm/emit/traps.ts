@@ -1,0 +1,403 @@
+// The trap record writer and the checked-operation emitters (bounds, division, overflow), moved verbatim from wasm/emit.ts.
+
+import { BLOCK_VOID, OP_BLOCK, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_ADD, OP_I64_AND, OP_I64_CONST, OP_I64_DIV_S, OP_I64_EQ, OP_I64_EQZ, OP_I64_EXTEND_I32_S, OP_I64_GT_U, OP_I64_LT_S, OP_I64_MUL, OP_I64_NE, OP_I64_SHR_S, OP_I64_XOR, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_UNREACHABLE } from "./ops.js";
+import { ByteWriter, ValType } from "../encoder.js";
+import { FN_RHO_TRAP } from "./ordinals.js";
+import { GLOBAL_TRAP_OFFSET } from "./layout.js";
+import { IrInstr, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_RECORD_ADDR } from "../../ir.js";
+import { encodeLocals } from "./typetable.js";
+import { rt } from "./state.js";
+
+/**
+ * Emit `__rho_trap(kind: i32, index: i32, length: i32, offset: i32, msgPtr:
+ * i32, msgLen: i32)`: fill the fixed trap record (ir.ts) with the failing
+ * operation's operands, source position and — for the assertion kinds — the
+ * message's pool address and byte length, then trap. The kind word goes last,
+ * so a host that reads kind != 0 after the trap sees a complete record. One
+ * writer serves every trap kind — out-of-bounds, OOM, division fault, depth
+ * overflow and failed assertion all report through this same helper.
+ */
+export function emitRhoTrapBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 4).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 8).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 12).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 16).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 20).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_UNREACHABLE);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_assert_template(s: i32, offset: i32)`: the interpolated-message
+ * half of the assertion trap. The caller has already lowered the message
+ * template into the heap string `s` — static parts from the pool, values
+ * formatted exactly as an ordinary `"${...}"` prints them — and this helper
+ * hands it to the same record the pool path writes: kind 5, zero operands,
+ * the call site's offset, and msgPtr/msgLen pointed at `s`'s inline bytes
+ * (data at +20, length at +12 — the string object layout). The bytes stay
+ * readable after the trap because the trap abandons the object the way it
+ * abandons every frame; the record contract ("absolute message address plus
+ * byte length") is unchanged, so every host prints the formatted text
+ * without knowing templates exist. `s` is intentionally not dropped: the
+ * `unreachable` that follows `__rho_trap` ends the run.
+ */
+export function emitRhoAssertTemplateBody(indexOfTrap: number): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32])); // local 2 = len
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_I32_CONST).s32(TRAP_KIND_ASSERT);
+  w.byte(OP_I32_CONST).s32(0); // index: the assertion family carries no operands
+  w.byte(OP_I32_CONST).s32(0); // length
+  w.byte(OP_LOCAL_GET).u32(1); // offset: the assert call site
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(20).byte(OP_I32_ADD); // msgPtr: the inline data
+  w.byte(OP_LOCAL_GET).u32(2); // msgLen
+  w.byte(OP_CALL).u32(indexOfTrap);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * The bounds check every checked element access performs: load the collection
+ * length (+12, the same slot every collection carries), compare the index
+ * against it with `i32.ge_u` — unsigned, so a negative index wraps to a huge
+ * value and traps too, and index == length is out of bounds as well — and
+ * branch to the cold trap path when the index is past the end. The hot path
+ * stays load-compare-branch-not-taken; the cold path calls `__rho_trap` with
+ * the out-of-bounds kind, the index, the length, and the source offset, which
+ * is either the call site's span start passed as a constant (`offset`) or the
+ * value the caller staged in the g_trap_offset global (`"staged"` — the
+ * shared runtime helpers cannot know their call site).
+ *
+ * `lenL` names a local already holding the length (the loop-invariant hoist
+ * in hoist.ts): both the compare and the trap record read it instead of
+ * re-loading +12 from the receiver. The hoist only fires where the length
+ * provably cannot change across the loop, so every value the check produces
+ * — including the trap record's length word — is the one the header load
+ * would have read.
+ */
+export function emitBoundsCheck(w: ByteWriter, idxL: number, recvL: number, offset: number | "staged", lenL?: number): void {
+  // The length operand: a hoisted loop-invariant local when the site has
+  // one, otherwise the +12 header load through the receiver.
+  const len = (): void => {
+    if (lenL !== undefined) {
+      w.byte(OP_LOCAL_GET).u32(lenL);
+    } else {
+      w.byte(OP_LOCAL_GET).u32(recvL);
+      w.byte(OP_I32_LOAD).u32(2).u32(12);
+    }
+  };
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  len();
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(TRAP_KIND_INDEX_OOB);
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  len();
+  if (offset === "staged") {
+    w.byte(OP_GLOBAL_GET).u32(GLOBAL_TRAP_OFFSET);
+  } else {
+    w.byte(OP_I32_CONST).s32(offset);
+  }
+  // An element access has no assertion message: the record's msgPtr/msgLen
+  // words stay 0.
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  w.byte(OP_END);
+}
+
+/**
+ * The WINDOW bounds check of a SIMD load/store: the access needs the whole
+ * window inside the collection, so it traps unless
+ * `idx + width <= len` holds — spelled as two unsigned compares to stay
+ * exact at every boundary:
+ * - `len < width`: the collection cannot hold one window; trap always (the
+ *   subtraction below would wrap),
+ * - `idx >= len - (width - 1)`: the window's tail would run past the end.
+ * A scalar-style single `idx >= len` compare would let `idx = len - 1` read
+ * `width - 1` elements past the last one; a `idx + width > len` spelling
+ * wraps for huge indices. The trap record reports the index, the length and
+ * the site's source offset exactly like the scalar check does.
+ */
+export function emitWindowBoundsCheck(
+  w: ByteWriter,
+  idxL: number,
+  recvL: number,
+  offset: number | "staged",
+  width: number,
+  lenL?: number,
+): void {
+  const len = (): void => {
+    if (lenL !== undefined) {
+      w.byte(OP_LOCAL_GET).u32(lenL);
+    } else {
+      w.byte(OP_LOCAL_GET).u32(recvL);
+      w.byte(OP_I32_LOAD).u32(2).u32(12);
+    }
+  };
+  const trap = (): void => {
+    w.byte(OP_I32_CONST).s32(TRAP_KIND_INDEX_OOB);
+    w.byte(OP_LOCAL_GET).u32(idxL);
+    len();
+    if (offset === "staged") {
+      w.byte(OP_GLOBAL_GET).u32(GLOBAL_TRAP_OFFSET);
+    } else {
+      w.byte(OP_I32_CONST).s32(offset);
+    }
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  };
+  // len <u width -> always trap.
+  len();
+  w.byte(OP_I32_CONST).s32(width);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(TRAP_KIND_INDEX_OOB);
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  len();
+  if (offset === "staged") {
+    w.byte(OP_GLOBAL_GET).u32(GLOBAL_TRAP_OFFSET);
+  } else {
+    w.byte(OP_I32_CONST).s32(offset);
+  }
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  w.byte(OP_END);
+  // idx >=u len - (width - 1) -> trap.
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  len();
+  w.byte(OP_I32_CONST).s32(width - 1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  trap();
+  w.byte(OP_END);
+}
+
+/**
+ * Whether the instruction is a plain integer division or remainder — the one
+ * binop shape whose wasm instruction can trap. Byte division lowers as i32
+ * (with the result mask) and qualifies; float `/` never traps and does not.
+ */
+export function isPlainIntegerDivision(instr: IrInstr): boolean {
+  return (
+    instr.k === "binop" &&
+    // udiv/urem (the unsigned-view methods) fault on a zero divisor exactly
+    // like the signed pair, so they take the same guard; their MIN/-1 corner
+    // does not exist unsigned (see the overflowPossible computation below).
+    (instr.op === "div" || instr.op === "rem" || instr.op === "udiv" || instr.op === "urem") &&
+    (instr.wasm === "i32" || instr.wasm === "i64")
+  );
+}
+
+/**
+ * The division checks every plain i32/i64 `/` or `%` performs BEFORE the raw
+ * wasm instruction: a zero divisor makes `div_s`/`rem_s` trap on every
+ * engine, and the signed `/` has a second trap corner — `MIN / -1`, whose
+ * quotient MIN does not fit the width (the remainder never overflows:
+ * `MIN % -1` is 0, so `rem` sites take only the zero check). A masked (byte)
+ * division skips the overflow check outright: both operands are proven
+ * 0..255 by the byte masking law, so the overflow pair is unreachable there.
+ *
+ * Each cold path calls `__rho_trap` with kind 3, the divisor's low 32 bits
+ * (an i64 divisor rides its low word — a zero divisor still reads 0), the
+ * dividend's low 32 bits, the division site's source offset, and no message.
+ * The hot path stays two loads and a compare (one more for the overflow
+ * corner) ahead of the division.
+ */
+export function emitDivChecks(
+  w: ByteWriter,
+  lhsL: number,
+  rhsL: number,
+  is64: boolean,
+  overflowPossible: boolean,
+  offset: number,
+): void {
+  const trapCall = (): void => {
+    w.byte(OP_I32_CONST).s32(TRAP_KIND_DIV_FAULT);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    if (is64) w.byte(OP_I32_WRAP_I64);
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    if (is64) w.byte(OP_I32_WRAP_I64);
+    w.byte(OP_I32_CONST).s32(offset);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  };
+  // divisor == 0
+  w.byte(OP_LOCAL_GET).u32(rhsL);
+  w.byte(is64 ? OP_I64_EQZ : OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  trapCall();
+  w.byte(OP_END);
+  if (!overflowPossible) return;
+  // dividend == MIN && divisor == -1
+  w.byte(OP_LOCAL_GET).u32(lhsL);
+  if (is64) {
+    w.byte(OP_I64_CONST).s64(-(1n << 63n));
+    w.byte(OP_I64_EQ);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I64_CONST).s64(-1n);
+    w.byte(OP_I64_EQ);
+  } else {
+    w.byte(OP_I32_CONST).s32(-2147483648);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I32_CONST).s32(-1);
+    w.byte(OP_I32_EQ);
+  }
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  trapCall();
+  w.byte(OP_END);
+}
+
+/**
+ * The debug build's integer overflow check (trap kind 9), emitted AFTER the
+ * raw add/sub/mul: wasm's `+`/`-`/`*` wrap by contract and never fault, so
+ * the wrapped result is what the test reads. `resL` holds the wrapped result
+ * (the binop case tees it into its destination slot first), `lhsL`/`rhsL`
+ * the operands. Every scheme below is exact at the extremes — MIN/MAX
+ * crossing every boundary — and the tests pin each one there.
+ *
+ * Per-op scheme and cost (all costs are the DEBUG build's; release never
+ * runs any of this):
+ * - add: `overflow = ((lhs ^ res) & (rhs ^ res)) < 0` — the result's sign
+ *   differs from BOTH operands' signs. Exact: opposite-sign operands can
+ *   never wrap (|sum| < 2^(w-1) in absolute value), so a wrap requires
+ *   same-sign operands, and then the only way the wrapped value's sign
+ *   differs from that shared sign is the true sum leaving the width.
+ *   Cost: 5 instructions (two XOR, one AND, one signed compare), no branch
+ *   until the trap.
+ * - sub: `overflow = ((lhs ^ rhs) & (lhs ^ res)) < 0` — the operands
+ *   disagree in sign AND the result flips lhs's sign. Exact by the mirror
+ *   argument: same-sign operands cannot wrap, and an opposite-sign pair
+ *   wraps exactly when the result leaves lhs's sign.
+ *   Cost: 5 instructions.
+ * - mul (i32): 64-bit widening — `t = sext64(lhs) * sext64(rhs)` is the
+ *   exact product, and it fits i32 exactly when bits 31..63 of `t` are all
+ *   the sign of bit 31. `u = (t >>s 31) + 1` reads 1 for a non-negative
+ *   exact product (high bits 0) and 0 for a negative one (high bits all
+ *   1); any other pattern means stray magnitude bits, and `(u64)u >u 1` is
+ *   the whole test. No division, no branches but the trap's.
+ *   Cost: one i64 multiply plus 7 cheap instructions.
+ * - mul (i64): no 128-bit lane exists, so the check probes with a division:
+ *   `overflow = (lhs != 0 && rhs != 0) && (rhs == -1 ? lhs == MIN : res /
+ *   rhs != lhs)`. Exact: a zero operand makes the product 0 (in range); the
+ *   `rhs == -1` corner answers on the MIN compare instead of dividing (that
+ *   is the one pair whose quotient MIN/-1 would fault, and its product MIN
+ *   IS a wrap); every other rhs makes `res / rhs` fault-free, an exact
+ *   product returns lhs exactly, and a wrapped product differs from the
+ *   true one by a nonzero multiple of 2^64 — with |lhs| < 2^64 no
+ *   truncating division can map it back onto lhs, so the disagreement is
+ *   total. Cost: ~12 wrapper instructions AND one i64 division on every
+ *   non-zero debug multiply — the widest check of the four, and the reason
+ *   debug builds are for debugging.
+ */
+export function emitOverflowCheck(
+  w: ByteWriter,
+  resL: number,
+  lhsL: number,
+  rhsL: number,
+  is64: boolean,
+  op: "add" | "sub" | "mul",
+  offset: number,
+): void {
+  const trapCall = (): void => {
+    // The division fault's record shape: the right operand's low 32 bits in
+    // `index`, the left operand's low 32 bits in `length` (an i64 operand
+    // wraps its low word — still enough to recognize the pair), and the
+    // operator site the lowering stamped.
+    w.byte(OP_I32_CONST).s32(TRAP_KIND_INT_OVERFLOW);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    if (is64) w.byte(OP_I32_WRAP_I64);
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    if (is64) w.byte(OP_I32_WRAP_I64);
+    w.byte(OP_I32_CONST).s32(offset);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  };
+  if (op === "mul" && !is64) {
+    // i32 mul via 64-bit widening: exact product, then the high-bits check.
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_I64_EXTEND_I32_S);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I64_EXTEND_I32_S);
+    w.byte(OP_I64_MUL);
+    w.byte(OP_I64_CONST).s64(31n);
+    w.byte(OP_I64_SHR_S);
+    w.byte(OP_I64_CONST).s64(1n);
+    w.byte(OP_I64_ADD);
+    w.byte(OP_I64_CONST).s64(1n);
+    w.byte(OP_I64_GT_U);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    trapCall();
+    w.byte(OP_END);
+    return;
+  }
+  if (op === "mul" && is64) {
+    // i64 mul: the guarded division probe. The zero-operand exit and the
+    // rhs == -1 ternary keep the probe's divisor out of both wasm div trap
+    // corners (zero, and MIN / -1).
+    w.byte(OP_BLOCK).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_I64_EQZ);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I64_EQZ);
+    w.byte(OP_I32_OR);
+    w.byte(OP_BR_IF).u32(0);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I64_CONST).s64(-1n);
+    w.byte(OP_I64_EQ);
+    w.byte(OP_IF).byte(0x7f); // if (result i32)
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_I64_CONST).s64(-(1n << 63n));
+    w.byte(OP_I64_EQ);
+    w.byte(OP_ELSE);
+    w.byte(OP_LOCAL_GET).u32(resL);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I64_DIV_S);
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_I64_NE);
+    w.byte(OP_END);
+    w.byte(OP_I32_EQZ);
+    w.byte(OP_BR_IF).u32(0);
+    trapCall();
+    w.byte(OP_END);
+    return;
+  }
+  // add / sub: the sign-change test, in the operation's own width.
+  const xor = is64 ? OP_I64_XOR : OP_I32_XOR;
+  const and = is64 ? OP_I64_AND : OP_I32_AND;
+  const ltS = is64 ? OP_I64_LT_S : OP_I32_LT_S;
+  if (op === "add") {
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_LOCAL_GET).u32(resL);
+    w.byte(xor);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_LOCAL_GET).u32(resL);
+    w.byte(xor);
+  } else {
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(xor);
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_LOCAL_GET).u32(resL);
+    w.byte(xor);
+  }
+  w.byte(and);
+  w.byte(is64 ? OP_I64_CONST : OP_I32_CONST);
+  if (is64) w.s64(0n);
+  else w.s32(0);
+  w.byte(ltS);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  trapCall();
+  w.byte(OP_END);
+}

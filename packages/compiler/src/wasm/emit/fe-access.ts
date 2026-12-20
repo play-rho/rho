@@ -1,0 +1,386 @@
+// FuncEmitter's inlined element access as a mixin fragment over funcemitter.ts's core, moved verbatim from wasm/emit.ts.
+
+import { BLOCK_VOID, OP_CALL, OP_ELSE, OP_END, OP_F32_LOAD, OP_F32_STORE, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_STORE8, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_PREFIX_0FD, SUB_V128_LOAD, SUB_V128_STORE } from "./ops.js";
+import { FN_RHO_DROP, FN_RHO_DUP } from "./ordinals.js";
+import { FuncEmitterCtor } from "./funcemitter.js";
+import { InlineAccess, SIMD_WINDOW_OF, SLOT_OF } from "./plan.js";
+import { IrFunc, IrInstr } from "../../ir.js";
+import { boundaryAbiValue } from "../../abi.js";
+import { concatShapeKey, concatShapeKinds } from "./reach.js";
+import { emitBoundsCheck, emitWindowBoundsCheck } from "./traps.js";
+import { emitSlotLoad, emitSlotStore } from "./collections.js";
+import { flattenWasmResults } from "../../types.js";
+import { rt } from "./state.js";
+
+export function WithAccess<TBase extends FuncEmitterCtor>(Base: TBase) {
+return class extends Base {
+  /** `local.get` — every inline sequence leans on it. */
+  g(i: number): void {
+    this.w.byte(OP_LOCAL_GET).u32(i);
+  }
+
+  /**
+   * Emit an element-access call site in place. Every path mirrors the runtime
+   * body it replaces instruction for instruction (address arithmetic, load or
+   * store width, dup and drop order); only the function call disappears. The
+   * deferred-set form leaves the loaded value on the operand stack for the
+   * next instruction, per the cleanup plan. The index is read first, so a
+   * deferred index local lands at the bottom of the sequence's operand frame,
+   * where `i32.mul` / `i32.add` pop it as their left side — both commutative,
+   * so the order stays bit-exact.
+   */
+  emitElementAccess(instr: Extract<IrInstr, { k: "call" }>, inline: InlineAccess): void {
+    const w = this.w;
+    const shape = inline.shape;
+    const slot =
+      shape.kind === "get" || shape.kind === "set" || shape.kind === "push"
+        ? SLOT_OF[shape.slot]
+        : undefined;
+    const fail = (what: string): never => {
+      throw new Error(`internal: element-access call '${instr.func}' has no wasm ${what} local`);
+    };
+    const recv = this.wIdx(instr.args[0]!) ?? fail("receiver");
+    const idx = shape.kind === "len" ? 0 : this.wIdx(instr.args[1]!) ?? fail("index");
+    // Hoisted loop-invariant operands when the enclosing loop qualified: the
+    // length local feeds the check (and the trap record), the pointer local
+    // replaces the per-access header load in the address. Falling back to
+    // the receiver-header reads is semantically identical, only slower.
+    const lenL = inline.hoistedLen !== undefined ? this.wIdx(inline.hoistedLen) : undefined;
+    const ptrL = inline.hoistedPtr !== undefined ? this.wIdx(inline.hoistedPtr) : undefined;
+    const addrL = inline.addrLocal !== undefined ? this.wIdx(inline.addrLocal) : undefined;
+    if (inline.checked) {
+      // The bounds check runs before anything else the site does: the cold
+      // path reports the index, the length, and this site's source offset
+      // (span start in the source the compiler was given; 0 when the lowerer
+      // had no span) through __rho_trap, then traps. A strength-reduced site
+      // keeps this check (and its index operand) unchanged — only the address
+      // arithmetic below is replaced by the register.
+      emitBoundsCheck(w, idx, recv, instr.span?.start ?? 0, lenL);
+    }
+    const dst = instr.dst === undefined ? undefined : this.wIdx(instr.dst) ?? fail("result");
+    const owned = instr.borrowRecv !== true;
+    const defer = instr.dst !== undefined && this.plan.deferSet.has(instr);
+    const skipIdx = addrL !== undefined && !inline.checked ? false : this.folds(instr).first === idx;
+    const tail = (): void => {
+      if (owned) {
+        this.g(recv);
+        w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+        this.bumpCounters(2);
+        this.zeroIfHeap(instr.args[0]!);
+      }
+    };
+    const deferOrSet = (): void => {
+      if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
+    };
+    // SIMD window shapes share the scalar prologue (receiver, index, hoisted
+    // operands, check) and carry their own window-width check and move.
+    if (shape.kind === "loadV" || shape.kind === "storeV") {
+      if (inline.checked) {
+        emitWindowBoundsCheck(w, idx, recv, instr.span?.start ?? 0, SIMD_WINDOW_OF[shape.lanes][shape.over], lenL);
+      }
+      // Address: data + idx * slotWidth — arrays scale by the 4-byte element,
+      // bytes by 1. A strength-reduced register replaces the arithmetic; the
+      // static constant-index fold (addrNoIdx) does the same, with the memarg
+      // offset carrying the element.
+      const simdAddr = (): void => {
+        if (addrL !== undefined) {
+          this.g(addrL);
+          return;
+        }
+        if (inline.addrNoIdx === true) {
+          if (ptrL !== undefined) {
+            this.g(ptrL);
+          } else {
+            this.g(recv);
+            w.byte(OP_I32_LOAD).u32(2).u32(20);
+          }
+          return;
+        }
+        if (!skipIdx) {
+          const idxUse = this.constAt(instr, instr.args[1]!);
+          if (idxUse !== undefined) this.emitConstBytes(idxUse.constInstr);
+          else this.g(idx);
+        }
+        if (shape.over === "array") {
+          w.byte(OP_I32_CONST).s32(4);
+          w.byte(OP_I32_MUL);
+        }
+        if (ptrL !== undefined) {
+          this.g(ptrL);
+        } else {
+          this.g(recv);
+          w.byte(OP_I32_LOAD).u32(2).u32(20);
+        }
+        w.byte(OP_I32_ADD);
+      };
+      if (shape.kind === "loadV") {
+        simdAddr();
+        // memarg: arrays hint 4-byte alignment (the element stride), bytes
+        // hint 1 (the byte index is arbitrary); the offset field stays 0.
+        this.usesV128 = true;
+        w.byte(OP_PREFIX_0FD).u32(SUB_V128_LOAD).u32(shape.over === "array" ? 2 : 0).u32((instr.addrOffset ?? 0) >>> 0);
+        if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
+      } else {
+        const value = this.wIdx(instr.args[2]!) ?? fail("value");
+        simdAddr();
+        this.g(value);
+        this.usesV128 = true;
+        w.byte(OP_PREFIX_0FD).u32(SUB_V128_STORE).u32(shape.over === "array" ? 2 : 0).u32((instr.addrOffset ?? 0) >>> 0);
+        // The v128 value is a pure local write: no slot zeroing, no element
+        // drop (scalar window), only the receiver's owned-tail law below.
+      }
+      if (owned) {
+        this.g(recv);
+        w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+        this.bumpCounters(2);
+        this.zeroIfHeap(instr.args[0]!);
+      }
+      return;
+    }
+
+    const addr = (): void => {
+      // The strength-reduced register: one read replaces the whole chain.
+      if (addrL !== undefined) {
+        this.g(addrL);
+        return;
+      }
+      // The static constant-index fold (strength.ts addrNoIdx): the pointer
+      // word plus the memarg offset is the whole address, so the index operand
+      // and the stride multiply drop out; the load's offset field carries the
+      // element (a checked site already read the index for its check above).
+      if (inline.addrNoIdx === true) {
+        if (ptrL !== undefined) {
+          this.g(ptrL);
+        } else {
+          this.g(recv);
+          w.byte(OP_I32_LOAD).u32(2).u32(20);
+        }
+        return;
+      }
+      if (!skipIdx) {
+        const idxUse = this.constAt(instr, instr.args[1]!);
+        if (idxUse !== undefined) this.emitConstBytes(idxUse.constInstr);
+        else this.g(idx);
+      }
+      // Byte slots are one byte wide: the index IS the offset, no scaling.
+      if (slot !== undefined && slot.size !== 1) {
+        w.byte(OP_I32_CONST).s32(slot.size);
+        w.byte(OP_I32_MUL);
+      }
+      if (ptrL !== undefined) {
+        this.g(ptrL);
+      } else {
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(20);
+      }
+      w.byte(OP_I32_ADD);
+    };
+    switch (shape.kind) {
+      case "len":
+        if (lenL !== undefined) {
+          this.g(lenL);
+        } else {
+          this.g(recv);
+          w.byte(OP_I32_LOAD).u32(2).u32(12);
+        }
+        deferOrSet();
+        tail();
+        return;
+      case "getBytes":
+        addr();
+        w.byte(OP_I32_LOAD8_U).u32(0).u32((instr.addrOffset ?? 0) >>> 0);
+        deferOrSet();
+        tail();
+        return;
+      case "setBytes": {
+        // Byte slots are one byte wide and the value is an i32: `i32.store8`
+        // keeps exactly its low eight bits, which is the whole write law.
+        const value = this.wIdx(instr.args[2]!) ?? fail("value");
+        addr();
+        const byteValUse = this.constAt(instr, instr.args[2]!);
+        if (byteValUse !== undefined) this.emitConstBytes(byteValUse.constInstr);
+        // A repositioned value chain (plan.rideValue) re-emits here, after
+        // the address push: the store pops [address, value] with the value
+        // on top, which is exactly where the chain's tip lands.
+        else if (this.plan.rideValue.has(instr)) for (const member of this.plan.rideValue.get(instr)!) this.emitInstr(member);
+        else this.g(value);
+        w.byte(OP_I32_STORE8).u32(0).u32((instr.addrOffset ?? 0) >>> 0);
+        tail();
+        return;
+      }
+      case "get": {
+        addr();
+        // A shared address register (strength.ts addrOffset): the static
+        // delta to this site's own element rides the load's memarg offset.
+        // An f32 element lives as its raw bits in the word slot: one f32.load
+        // reads the same four bytes the i32.load + reinterpret pair produces,
+        // with the same address, alignment and trap boundary.
+        if (instr.resultConv === "bitsf32") {
+          w.byte(OP_F32_LOAD).u32(2).u32((instr.addrOffset ?? 0) >>> 0);
+        } else {
+          emitSlotLoad(w, slot!, instr.addrOffset ?? 0);
+        }
+        if (inline.dup) {
+          // Heap element: bump its refcount; the array keeps its own reference.
+          w.byte(OP_LOCAL_SET).u32(dst!);
+          this.g(dst!);
+          w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+          this.bumpCounters(1);
+        } else {
+          deferOrSet();
+        }
+        tail();
+        return;
+      }
+      case "set": {
+        const value = this.wIdx(instr.args[2]!) ?? fail("value");
+        if (inline.flag === 1) {
+          // The overwritten heap element dies before the new one lands.
+          addr();
+          w.byte(OP_I32_LOAD).u32(2).u32((instr.addrOffset ?? 0) >>> 0);
+          w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+          this.bumpCounters(2);
+        }
+        addr();
+        const valUse = this.constAt(instr, instr.args[2]!);
+        if (valUse !== undefined) this.emitConstBytes(valUse.constInstr);
+        // A repositioned value chain (plan.rideValue) re-emits here, after
+        // the address push: the store pops [address, value] with the value
+        // on top, which is exactly where the chain's tip lands.
+        else if (this.plan.rideValue.has(instr)) for (const member of this.plan.rideValue.get(instr)!) this.emitInstr(member);
+        else this.g(value);
+        if (instr.argConv?.[2] === "f32bits") {
+          // An f32 value riding a word slot: one f32.store writes the same
+          // four bytes the reinterpret + i32.store pair writes.
+          w.byte(OP_F32_STORE).u32(2).u32((instr.addrOffset ?? 0) >>> 0);
+        } else {
+          emitSlotStore(w, slot!, instr.addrOffset ?? 0);
+        }
+        this.zeroIfHeap(instr.args[2]!);
+        tail();
+        return;
+      }
+      case "push": {
+        // The push fast path (see PUSH_INLINE): the capacity check, the store
+        // and the length bump happen here; only a FULL array pays the call
+        // (the callee keeps the whole grow path). The compare mirrors
+        // emitRhoArrayPushBody's `len >= cap` so the slow path fires exactly
+        // when the callee would have grown. Both branches load their own
+        // header words — a wasm `if` block starts with an EMPTY operand
+        // frame, so nothing can be parked across it (and the value must stay
+        // in its slot for either branch to read).
+        const value = this.wIdx(instr.args[1]!) ?? fail("value");
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(12);
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(16);
+        w.byte(OP_I32_GE_S);
+        w.byte(OP_IF).byte(BLOCK_VOID);
+        this.depth++;
+        this.g(recv);
+        this.g(value);
+        if (instr.argConv?.[1] === "f32bits") {
+          w.byte(OP_I32_REINTERPRET_F32);
+        }
+        w.byte(OP_CALL).u32(this.funcIndices.get(instr.func) ?? fail("callee"));
+        // The slow path is rho_array_push: a growth allocation may happen in
+        // there, and the site is where this function caused it.
+        this.bumpCounters(0);
+        w.byte(OP_ELSE);
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(20);
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(12);
+        if (slot!.size !== 1) {
+          w.byte(OP_I32_CONST).s32(slot!.size);
+          w.byte(OP_I32_MUL);
+        }
+        w.byte(OP_I32_ADD);
+        this.g(value);
+        if (instr.argConv?.[1] === "f32bits") {
+          // f32 element on the push fast path: one f32.store writes the same
+          // four bits the reinterpret + word store pair writes. (The slow
+          // path above keeps its reinterpret: the runtime callee reads the
+          // value as an i32 argument.)
+          w.byte(OP_F32_STORE).u32(2).u32(0);
+        } else {
+          emitSlotStore(w, slot!);
+        }
+        // The length bump: recv pushed twice — once for the load, once parked
+        // under it as the store's address operand (straight-line, no control
+        // flow between, so the parking validates).
+        this.g(recv);
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(12);
+        w.byte(OP_I32_CONST).s32(1);
+        w.byte(OP_I32_ADD);
+        w.byte(OP_I32_STORE).u32(2).u32(12);
+        w.byte(OP_END);
+        this.depth--;
+        return;
+      }
+    }
+  }
+
+  /**
+   * How many wasm values a call to `name` pushes (the flattened result
+   * count): 1 or 0 for every runtime helper, extern and scalar callee, the
+   * member count for a value-struct callee. The discarded-result path drops
+   * exactly this many operands.
+   */
+  calleeResultSlots(name: string): number {
+    if (this.runtimeWithResult?.has(name)) return 1;
+    // The inline-enum lookup flavors answer their real flattened count (the
+    // (tag, value) pair — they are deliberately not in `runtimeWithResult`).
+    const inlineDef = this.runtimeInlineEnumResults?.get(name);
+    if (inlineDef !== undefined) return inlineDef;
+    // The group-array helpers answer one wasm value per member (get/pop).
+    const groupCount = this.runtimeGroupResults?.get(name);
+    if (groupCount !== undefined) return groupCount;
+    const fn = this.allFuncs?.get(name);
+    if (fn === undefined) return 0;
+    if (fn.extern !== undefined) return fn.wasmRet === "none" ? 0 : 1;
+    return flattenWasmResults(fn.retType).length;
+  }
+
+  /**
+   * Whether `name` is an extern declaration whose result is a rich boundary
+   * value (string, Bytes, Array[byte]): the call sites of such an import
+   * check the returned pointer for 0 — the host's allocation-failure report
+   * (TRAP_KIND_EXTERN, ir.ts) — and every other extern result crosses
+   * unchecked, because a scalar 0 is an ordinary value. The lowerer gives
+   * even a discarded rich result a throwaway slot, so the zero-check's tee
+   * always has its local.
+   */
+  isRichExternResult(name: string): boolean {
+    const fn = this.allFuncs?.get(name);
+    if (fn === undefined || fn.extern === undefined) return false;
+    const value =
+      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+    return value !== undefined && value.kind !== "scalar";
+  }
+
+  allFuncs: Map<string, IrFunc> | undefined;
+  runtimeWithResult: ReadonlySet<string> | undefined;
+  /** The inline-enum lookup helpers' flattened result counts, by name. */
+  runtimeInlineEnumResults: ReadonlyMap<string, number> | undefined;
+  /** The group-array helpers' flattened result counts (one per member), by name. */
+  runtimeGroupResults: ReadonlyMap<string, number> | undefined;
+  /** Shape key -> function index of the emitted rho_str_concat_n variants. */
+  concatNArities: Map<string, number> | undefined;
+  /**
+   * Old funcref-table slot -> compacted slot. Set when dead code took table
+   * slots with it; `allocClosure` constants rewrite through it so the surviving
+   * bodies name the same hoisted bodies at their new slots.
+   */
+  slotRemap: Map<number, number> | undefined;
+
+  concatNArity(instr: Extract<IrInstr, { k: "concatN" }>): number {
+    const idx = this.concatNArities?.get(concatShapeKey(concatShapeKinds(instr)));
+    if (idx === undefined) {
+      throw new Error(`internal: no rho_str_concat_n body for ${instr.pieces.length} pieces`);
+    }
+    return idx;
+  }
+};
+}

@@ -9,9 +9,11 @@ import { fileURLToPath } from "node:url";
  * `src/checker/` (23 mixin fragments over a state core plus the prelude and
  * postlude successors, assembled by `src/checker.ts`), the lowerer as
  * `src/lower/` (the passes over the mixin core, assembled by `src/lower.ts`
- * into `Lowerer`). The split's stated laws, pinned here against the files
- * themselves so a successor that breaks the shape fails fast instead of
- * surfacing as a bundling or cycle surprise:
+ * into `Lowerer`), the wasm emitter as `src/wasm/emit/` (FuncEmitter's mixin
+ * fragments and the runtime body emitters over the state/layout/ops modules,
+ * assembled by `src/wasm/emit.ts`'s re-exports). The split's stated laws,
+ * pinned here against the files themselves so a successor that breaks the
+ * shape fails fast instead of surfacing as a bundling or cycle surprise:
  *
  * - the successors' internal import graph is ACYCLIC — the layering runs
  *   records/prelude -> core -> fragments -> entry; a cycle would make the
@@ -112,8 +114,10 @@ function findCycle(dir: string): string[] | undefined {
 describe("the split packages' layout law", () => {
   const checkerDir = join(srcDir, "checker");
   const lowerDir = join(srcDir, "lower");
+  const emitDir = join(srcDir, "wasm/emit");
   const checkerEntry = join(srcDir, "checker.ts");
   const lowerEntry = join(srcDir, "lower.ts");
+  const emitEntry = join(srcDir, "wasm/emit.ts");
 
   it("the checker successors' import graph is acyclic", () => {
     const cycle = findCycle(checkerDir);
@@ -123,6 +127,11 @@ describe("the split packages' layout law", () => {
   it("the lower successors' import graph is acyclic", () => {
     const cycle = findCycle(lowerDir);
     assert.equal(cycle, undefined, `the lower successors must not cycle: ${cycle?.join(" -> ")}`);
+  });
+
+  it("the emit successors' import graph is acyclic", () => {
+    const cycle = findCycle(emitDir);
+    assert.equal(cycle, undefined, `the emit successors must not cycle: ${cycle?.join(" -> ")}`);
   });
 
   it("every checker successor is reachable from the assembling entry", () => {
@@ -137,8 +146,14 @@ describe("the split packages' layout law", () => {
     assert.deepEqual(orphans, [], "a successor the entry stopped importing is dead weight");
   });
 
+  it("every emit successor is reachable from the assembling entry", () => {
+    const seen = reachableFrom(emitDir, entrySeeds(emitEntry, emitDir));
+    const orphans = successors(emitDir).filter((f) => !seen.has(f));
+    assert.deepEqual(orphans, [], "a successor the entry stopped importing is dead weight");
+  });
+
   it("no successor passes the 2,000-line ceiling", () => {
-    for (const dir of [checkerDir, lowerDir]) {
+    for (const dir of [checkerDir, lowerDir, emitDir]) {
       for (const f of successors(dir)) {
         const lines = readFileSync(join(dir, f), "utf8").split("\n").length;
         assert.ok(
@@ -152,5 +167,6 @@ describe("the split packages' layout law", () => {
   it("the split directories really exist beside the assembling entries", () => {
     assert.ok(successors(checkerDir).length >= 30, "the checker split carries its successors");
     assert.ok(successors(lowerDir).length >= 15, "the lower split carries its successors");
+    assert.ok(successors(emitDir).length >= 25, "the emit split carries its successors");
   });
 });

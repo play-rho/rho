@@ -1,0 +1,241 @@
+// The emitter's module-level mutable state and index plumbing (fidx, rt, u32LebLength), moved verbatim from wasm/emit.ts. The trailing setters exist because ESM imports are read-only and the one writer, emitWasm, lives in module.ts; every other successor imports the variables directly.
+
+import { DEFAULT_STACK_BUDGET } from "./layout.js";
+import { DebugFrameInfo } from "../../ir.js";
+
+/**
+ * The stack-budget configuration of the module currently being emitted, read
+ * by FuncEmitter's prologue/return lowering and by the code-section loop's
+ * frame-size patching. `emitWasm` sets it before emitting anything; it runs
+ * to completion before another emit starts.
+ */
+export let stackEmit: { on: boolean; budget: number } = { on: false, budget: DEFAULT_STACK_BUDGET };
+
+/**
+ * Whether the module currently being emitted carries the debug build's
+ * shadow call stack (`EmitOptions.debug`): every IR-level call pushes one
+ * entry — the caller's pool-interned name and the call-site offset — onto
+ * the linear-memory shadow stack, and every return path pops the innermost
+ * one. Release builds push nothing, include no helper and stay
+ * byte-identical to the unchecked shape. Read by FuncEmitter's call/return
+ * lowering and prologue reset; `emitWasm` sets it (with `traceNamesEmit`)
+ * before emitting anything; it runs to completion before another emit
+ * starts.
+ */
+export let traceEmit = false;
+/**
+ * The function-name map the shadow entries carry (the lowering's
+ * `IrModule.traceNames`, debug builds only): function name -> the pool
+ * address and byte length of its UTF-8 name bytes. FuncEmitter resolves its
+ * own function's entry once per function.
+ */
+export let traceNamesEmit: Map<string, { ptr: number; len: number }> | undefined;
+/**
+ * The step hook's spill context (the instrumented `debug: "full"` build):
+ * the frame shadow region's ABSOLUTE base address and the lowering's frames
+ * by function name. FuncEmitter reads its own function's frame when it
+ * meets a `debugStep`-stamped call: it spills the site's visible locals
+ * into the frame's block, writes the (frame, stmt) header words and only
+ * then emits the import call. Undefined on every build without step sites,
+ * which keeps their call path (and bytes) exactly as before.
+ */
+export let debugStepEmit: { base: number; frames: Map<string, DebugFrameInfo> } | undefined;
+/**
+ * The coverage build's counter region base (`EmitOptions.coverage`): the
+ * absolute linear-memory address of word 0, one i32 per statement slot.
+ * FuncEmitter meets a `covSlot`-stamped call and expands it into that
+ * slot's increment — three instructions, no import, no host callback.
+ * Negative on every other build, which keeps their call path (and bytes)
+ * exactly as before.
+ */
+export let covEmitBase = -1;
+
+/**
+ * Free-list head table: `FREE_LIST_CLASSES` words in the reserved runtime
+ * region below the string pool (right after the stdin queue buffer). Class `i`
+ * holds the LIFO list of free blocks whose capacity is the class size — the
+ * fine band gives small requests 8-byte steps 16..56, 16-byte steps 64..128,
+ * then 160/192/224, and powers of two 256 B..32 MiB above (see the allocator
+ * comments below for the full class law). Both `rho_alloc` and `rho_raw_alloc`
+ * recycle through this one table: a freed block's first word becomes the list
+ * link, and allocation pops from the exact class of the (aligned) request,
+ * zeroing the payload before reuse.
+ *
+ * A gc build (`EmitOptions.cycleCollector` / `heapReset`) splits the table in
+ * two: the reserved region keeps the OBJECT blocks' heads, and a static region
+ * of the same shape rides the module's own data (`gcRawHeads`, assigned in
+ * `emitWasm`) holds the raw collection-buffer blocks'. The split keeps every
+ * block on one team for its whole life, which is what the cycle registry's
+ * reuse law needs: an object block's registry entry survives its death (the
+ * entry goes stale, marked DEAD, until the next `rho_gc_collect` unlinks it),
+ * so a raw reuse of the same block would leave the entry pointing into a
+ * buffer whose trailer words are payload data — a later collect would read
+ * that data as registry state and free, or corrupt, a live raw buffer. With
+ * the split, an object pop always finds a block whose trailer law holds
+ * (DEAD or UNLINKED from its previous life), and a raw pop never sees one.
+ */
+
+/** Raw blocks' free-list heads: `FREE_LIST_CLASSES` words in a gc build's
+ * static data (0 in every other build, which keeps the shared table). */
+export let gcRawHeads = -1;
+
+/**
+ * Drop-stack state cells in the reserved runtime region (inside the
+ * trap-record reservation's tail, below the source-name slot): the stack's
+ * base address in the heap (0 = never reserved), the live entry count, and
+ * the reserved entry capacity. The entries themselves live in a bump-reserved
+ * heap region that grows by doubling — see `emitRhoDropPushBody` for the full
+ * law.
+ */
+
+export let heapBase = 0;
+
+export let importedFuncs = 0;
+
+/** Absolute function index of the defined function number `ord`. */
+export function fidx(ord: number): number {
+  return ord + importedFuncs;
+}
+
+/**
+ * Absolute Wasm function index of the fixed runtime helper with ordinal `ord`
+ * (the `FN_*` constants). Helpers are included on demand, so a helper's index
+ * is its rank among the INCLUDED helpers, not its ordinal: `rtMap` is rebuilt
+ * for every module before any final body is emitted. A negative entry means
+ * the helper was left out of this module; reading one is an internal error,
+ * and the emitter's validation pass (a scan of every included body) fails
+ * first when a body still references an excluded helper.
+ */
+export let rtMap = new Int32Array(86).fill(-1); // one entry per `runtimeDefs` entry
+
+export function rt(ord: number): number {
+  const idx = rtMap[ord];
+  if (idx === undefined || idx < 0) {
+    throw new Error(`internal: runtime helper ordinal ${ord} was excluded but is referenced`);
+  }
+  return idx;
+}
+
+/**
+ * Byte length of `n`'s unsigned LEB128 encoding (n in 0..2^31). The build
+ * report's per-function weight is the body's LEB size prefix plus the body
+ * bytes — exactly what the code section spends on the entry — so the
+ * prefix lengths and the section's own prefixes come from this one law.
+ */
+export function u32LebLength(n: number): number {
+  let len = 1;
+  while (n >= 0x80) {
+    n >>>= 7;
+    len += 1;
+  }
+  return len;
+}
+
+/**
+ * Absolute indices of the imported functions; -1 when the module does not
+ * import that function. `rho.oom` (hook mode with allocation reachable only)
+ * comes first, then `fd_write`, then `fd_read`, then `proc_exit`, when
+ * several are imported.
+ */
+export let fnRhoOom = -1;
+export let fnFdWrite = -1;
+export let fnFdRead = -1;
+export let fnProcExit = -1;
+
+/**
+ * The OOM reporting mode and the fixed-memory switch of the module currently
+ * being emitted, read by the allocator body emitters (the grow path is
+ * shared by `rho_alloc` and `rho_raw_alloc`). `emitWasm` sets both before
+ * emitting anything; it runs to completion before another emit starts.
+ */
+export let oomEmit: "trap" | "hook" = "trap";
+export let fixedMemoryEmit = false;
+
+/**
+ * Whether the module currently being emitted carries the debug build's
+ * integer overflow checks (`EmitOptions.debug`): a source-level `+`, `-` or
+ * `*` on i32/i64 — the lowering stamps those sites with the operator's span
+ * (`isOverflowCheckedBinop`) — runs its per-op overflow test on the wrapped
+ * result and traps with kind 9 and the site offset. Release builds stamp
+ * nothing, so the predicate can never fire and the emitted bytes are
+ * identical to the unchecked shape. `emitWasm` sets this before emitting
+ * anything; it runs to completion before another emit starts.
+ */
+export let overflowChecksEmit = false;
+
+/**
+ * Whether the module currently being emitted carries the alloc-log side
+ * table (`EmitOptions.allocLog`): `rho_alloc` takes the site as a third
+ * argument and writes (address, tag, site) into the leak-report table, the
+ * disposal walk removes the entry, and the two table helpers join the
+ * runtime. A build without the flag emits none of it — byte-identical to the
+ * unchecked shape. `emitWasm` sets this before emitting anything; it runs to
+ * completion before another emit starts.
+ */
+export let allocLogEmit = false;
+
+/**
+ * The module's drop hooks, keyed by struct type tag: the absolute Wasm
+ * function index of each kept `impl Drop` hook (`StructDef.dropFunc`). The
+ * disposal walk inside `rho_drop` dispatches on the tag and calls the hook
+ * with the dying block before its fields are disposed — the one place a
+ * runtime body names a user function. Empty for a module without drop
+ * hooks, whose walk emits byte-identical to the pre-hook shape. `emitWasm`
+ * sets this before any body generates; it runs to completion before another
+ * emit starts.
+ */
+export let dropHookIndices = new Map<number, number>();
+
+export let gcEmit = false;
+/**
+ * Whether the build exports `rho_gc_collect` (`EmitOptions.cycleCollector`):
+ * the collector's helpers, the scratch stack and its globals join the
+ * module. Off in a reset-only build, which links the registry but carries no
+ * collector.
+ */
+export let gcCollectEmit = false;
+/**
+ * Absolute base address of the shape table in the static data (above the
+ * string pool, 8-aligned; the data section writes it as its own segment).
+ * The gc body emitters embed it as an immediate. Set only on a gc build;
+ * `emitWasm` sets it before anything references it.
+ */
+export let gcShapesBase = 0;
+/**
+ * The gc globals' absolute indices, assigned in `emitWasm` after the
+ * stack-budget check decided the core four: g_gc_head, then — a collector
+ * build only — the scratch stack's base/top/cap. -1 when the build carries
+ * none.
+ */
+export let globalGcHead = -1;
+export let globalGcWorkBase = -1;
+export let globalGcWorkTop = -1;
+export let globalGcWorkCap = -1;
+
+// The state writers. Only emitWasm reassigns these variables (the state
+// cells, import indices and build flags above); ESM imports are read-only,
+// so each reassignment goes through one setter in the variable's own module.
+export function setStackEmit(v: { on: boolean; budget: number }): void { stackEmit = v; }
+export function setTraceEmit(v: boolean): void { traceEmit = v; }
+export function setTraceNamesEmit(v: Map<string, { ptr: number; len: number }> | undefined): void { traceNamesEmit = v; }
+export function setDebugStepEmit(v: { base: number; frames: Map<string, DebugFrameInfo> } | undefined): void { debugStepEmit = v; }
+export function setCovEmitBase(v: number): void { covEmitBase = v; }
+export function setGcRawHeads(v: number): void { gcRawHeads = v; }
+export function setHeapBase(v: number): void { heapBase = v; }
+export function setImportedFuncs(v: number): void { importedFuncs = v; }
+export function setFnRhoOom(v: number): void { fnRhoOom = v; }
+export function setFnFdWrite(v: number): void { fnFdWrite = v; }
+export function setFnFdRead(v: number): void { fnFdRead = v; }
+export function setFnProcExit(v: number): void { fnProcExit = v; }
+export function setOomEmit(v: "trap" | "hook"): void { oomEmit = v; }
+export function setFixedMemoryEmit(v: boolean): void { fixedMemoryEmit = v; }
+export function setOverflowChecksEmit(v: boolean): void { overflowChecksEmit = v; }
+export function setAllocLogEmit(v: boolean): void { allocLogEmit = v; }
+export function setDropHookIndices(v: Map<number, number>): void { dropHookIndices = v; }
+export function setGcEmit(v: boolean): void { gcEmit = v; }
+export function setGcCollectEmit(v: boolean): void { gcCollectEmit = v; }
+export function setGcShapesBase(v: number): void { gcShapesBase = v; }
+export function setGlobalGcHead(v: number): void { globalGcHead = v; }
+export function setGlobalGcWorkBase(v: number): void { globalGcWorkBase = v; }
+export function setGlobalGcWorkTop(v: number): void { globalGcWorkTop = v; }
+export function setGlobalGcWorkCap(v: number): void { globalGcWorkCap = v; }
