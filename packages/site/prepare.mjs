@@ -1604,11 +1604,23 @@ async function buildVitePluginProbe() {
  * own depth (see the alias rewrite table below).
  */
 const DOCS_ORDER = [
-  { page: "guide", key: "nav.guide", prev: undefined, next: { key: "nav.spec", href: "../spec/" } },
+  { page: "guide", key: "nav.guide", prev: undefined, next: { key: "nav.cookbook", href: "../cookbook/" } },
+  {
+    page: "cookbook",
+    key: "nav.cookbook",
+    prev: { key: "nav.guide", href: "../guide/" },
+    next: { key: "nav.faq", href: "../faq/" },
+  },
+  {
+    page: "faq",
+    key: "nav.faq",
+    prev: { key: "nav.cookbook", href: "../cookbook/" },
+    next: { key: "nav.spec", href: "../spec/" },
+  },
   {
     page: "spec",
     key: "nav.spec",
-    prev: { key: "nav.guide", href: "../guide/" },
+    prev: { key: "nav.faq", href: "../faq/" },
     next: { key: "nav.style", href: "style/" },
   },
   {
@@ -1750,6 +1762,8 @@ const pages = new Map(
     "playground",
     "docs",
     "guide",
+    "cookbook",
+    "faq",
     "spec",
     "interop",
     "examples",
@@ -1765,7 +1779,7 @@ const inlineSources = new Map();
 // (/docs/<page>/), so their affordances reach the playground through
 // ../../. (The hub carries no cards; the depth is uniform across the
 // section, the way the std pages' pgBase is.)
-const DOCS_PAGES = new Set(["docs", "guide", "spec", "interop", "examples"]);
+const DOCS_PAGES = new Set(["docs", "guide", "cookbook", "faq", "spec", "interop", "examples"]);
 for (const [page, data] of pages) {
   checkStdCards(data.body, page);
   // The page's relative depth to /playground/: the landing lives at the
@@ -1789,6 +1803,8 @@ for (const [page, data] of pages) {
 const DOCS_CRUMBS_ROOT = { key: "nav.group.docs", href: "../" };
 for (const [page, sectionClass] of [
   ["guide", "guide-stop"],
+  ["cookbook", "guide-stop"],
+  ["faq", "guide-stop"],
   ["examples", "examples-group"],
   ["interop", "section"],
 ]) {

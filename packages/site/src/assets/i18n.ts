@@ -49,6 +49,10 @@ export const SHARED_COPY: Copy = {
     "nav.group.docs": "Docs",
     "nav.group.lib": "Lib",
     "nav.guide": "Guide",
+    // DOCS50 lane: the cookbook and the FAQ join the docs group after the
+    // guide (the section's reading order is the nav's order).
+    "nav.cookbook": "Cookbook",
+    "nav.faq": "FAQ",
     "nav.interop": "Interop",
     "nav.examples": "Examples",
     "nav.style": "Style",
@@ -126,6 +130,10 @@ export const SHARED_COPY: Copy = {
     "nav.group.docs": "文档",
     "nav.group.lib": "参考库",
     "nav.guide": "语言指南",
+    // DOCS50 lane: appended to match the en keys above (the section's
+    // reading order is the nav's order).
+    "nav.cookbook": "实战菜谱",
+    "nav.faq": "常见问题",
     "nav.interop": "互通",
     "nav.examples": "示例",
     "nav.style": "风格指南",

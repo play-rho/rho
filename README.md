@@ -10,7 +10,8 @@ few hundred bytes up — the emitted runtime is only what the program uses.
 
 **[Try it in your browser](https://play-rho.github.io/rho/playground/)** ·
 **[Website](https://play-rho.github.io/rho/)** ·
-[Language overview](spec/overview.md) · [Charter](spec/charter.md) · [Changelog](CHANGELOG.md)
+[Language overview](spec/overview.md) · [Charter](spec/charter.md) · [Changelog](CHANGELOG.md) ·
+[Cookbook](https://play-rho.github.io/rho/docs/cookbook/) · [FAQ](https://play-rho.github.io/rho/docs/faq/)
 
 > rho is early work: the language and the tools still change often.
 > [Status](#status) lists exactly what works today and what does not.

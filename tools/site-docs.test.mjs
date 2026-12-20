@@ -15,6 +15,8 @@ import { BENCH_COPY } from "../packages/site/src/assets/bench-copy.ts";
 import { PG_COPY } from "../packages/site/src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "../packages/site/src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "../packages/site/src/assets/guide-copy.ts";
+import { COOKBOOK_COPY } from "../packages/site/src/assets/cookbook-copy.ts";
+import { FAQ_COPY } from "../packages/site/src/assets/faq-copy.ts";
 import { EXAMPLES_COPY } from "../packages/site/src/assets/examples-copy.ts";
 import { STD_COPY } from "../packages/site/src/assets/std-copy.ts";
 import { STD_UNIT_COPY } from "../packages/site/src/assets/std-unit-copy.ts";
@@ -152,6 +154,8 @@ const PAGES = [
   { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
   { path: "playground/index.html", layers: [SHARED_COPY, PG_COPY] },
   { path: "docs/guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
+  { path: "docs/cookbook/index.html", layers: [SHARED_COPY, COOKBOOK_COPY] },
+  { path: "docs/faq/index.html", layers: [SHARED_COPY, FAQ_COPY] },
   { path: "docs/interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
   { path: "docs/examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
   { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
@@ -702,7 +706,7 @@ describe("site docs: the pages only show code that is real", () => {
     // Same key registered twice would silently shadow; the dictionaries are
     // hand-maintained, so collisions are refused here.
     const seen = new Map();
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, STD_UNIT_COPY, STD_UNIT_PAGES_COPY, BENCH_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, COOKBOOK_COPY, FAQ_COPY, EXAMPLES_COPY, STD_COPY, STD_UNIT_COPY, STD_UNIT_PAGES_COPY, BENCH_COPY]) {
       for (const lang of ["en", "zh"]) {
         for (const key of Object.keys(layer[lang])) {
           const owner = seen.get(`${lang}:${key}`);

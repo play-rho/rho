@@ -12,7 +12,7 @@ import { STD_UNIT_ROUTES } from "./app/data/generated/std-routes";
  * - `prerender` lists every route explicitly: the build renders each one to
  *   `dist/<route>/index.html`, so every page is its own static HTML file
  *   and the search index and the site tests read the real markup back.
- *   The Docs section's routes carry the hub and its five pages; `/spec`
+ *   The Docs section's routes carry the hub and its seven pages; `/spec`
  *   stays prerendered as the alias of the canonical `/docs/spec/` (the
  *   rewrite plan's URL map: alias, not redirect); the `/std/<unit>` routes
  *   are the std units' generated reference pages (the route list comes
@@ -30,6 +30,8 @@ export default {
     "/playground",
     "/docs",
     "/docs/guide",
+    "/docs/cookbook",
+    "/docs/faq",
     "/docs/spec",
     "/docs/spec/style",
     "/docs/interop",

@@ -367,6 +367,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ["guide-light", "/docs/guide/", 1280, 900, "light", top],
     ["guide-dark", "/docs/guide/", 1280, 900, "dark", top],
     ["guide-phone", "/docs/guide/", 390, 844, "light", phoneTop],
+    ["cookbook-light", "/docs/cookbook/", 1280, 900, "light", top],
+    ["cookbook-dark", "/docs/cookbook/", 1280, 900, "dark", top],
+    ["cookbook-phone", "/docs/cookbook/", 390, 844, "light", phoneTop],
+    ["faq-light", "/docs/faq/", 1280, 900, "light", top],
+    ["faq-dark", "/docs/faq/", 1280, 900, "dark", top],
+    ["faq-phone", "/docs/faq/", 390, 844, "light", phoneTop],
     ["spec-light", "/spec/", 1280, 900, "light", top],
     ["spec-dark", "/spec/", 1280, 900, "dark", top],
     ["spec-phone", "/spec/", 390, 844, "light", phoneTop],
@@ -424,7 +430,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
             "document.querySelectorAll('.run-output[data-state=\"done\"]').length === 5 && document.querySelector('td.pending') === null",
             60000,
           );
-        } else if (["/docs/guide/", "/docs/spec/style/", "/docs/examples/", "/spec/", "/std/", "/docs/"].includes(path)) {
+        } else if (["/docs/guide/", "/docs/cookbook/", "/docs/faq/", "/docs/spec/style/", "/docs/examples/", "/spec/", "/std/", "/docs/"].includes(path)) {
           // Run the first few cards so the pictures show working code, not idle strips.
           await page.evaluate(
             "[...document.querySelectorAll('.btn-run')].slice(0, 4).forEach((button) => button.click())",
