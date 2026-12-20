@@ -16,7 +16,37 @@ export const RECOVERY_NAME = "<error>";
 
 export interface Module {
   kind: "Module";
+  /**
+   * The `#![...]` attributes spelled at the top of the file, before the
+   * first item — today exactly the module-level contract form
+   * `#![requires(name)]`. The project driver evaluates them against the
+   * build's features before anything else runs.
+   */
+  attributes?: Attribute[];
   items: Item[];
+  span: Span;
+}
+
+/**
+ * An attribute: the conditional-compilation grammar's scoped forms, the only
+ * attribute spellings the language carries. `#[cfg(simd)]` /
+ * `#[cfg(not(simd))]` mark an item as one variant of its name (the project
+ * driver compiles exactly the variants the build's features select);
+ * `#[requires(simd)]` states a function's own requirement — the loud
+ * contract a bare cfg hides; `#![requires(threads)]` at the top of a file
+ * states the module-level contract the code cannot show. The name inside
+ * the parentheses is one of the build's wasm feature names; an unknown
+ * attribute or name is a pointed parse error naming the supported set.
+ */
+export interface Attribute {
+  kind: "Attribute";
+  /** The attribute's word: `cfg` selects a variant, `requires` states a contract. */
+  attr: "cfg" | "requires";
+  /** True for the negative selection, `#[cfg(not(simd))]`. */
+  negated: boolean;
+  /** The feature name the form carries, as written between the parentheses. */
+  name: string;
+  nameSpan: Span;
   span: Span;
 }
 
@@ -46,6 +76,8 @@ export type Item =
 export interface ConstDecl {
   kind: "ConstDecl";
   isPub: boolean;
+  /** The `#[...]` attributes spelled directly above the declaration. */
+  attributes?: Attribute[];
   name: string;
   nameSpan: Span;
   type: TypeExpr;
@@ -103,6 +135,8 @@ export interface TypeParamBound {
 export interface FnDecl {
   kind: "FnDecl";
   isPub: boolean;
+  /** The `#[...]` attributes spelled directly above the declaration (top-level fns and methods alike). */
+  attributes?: Attribute[];
   name: string;
   nameSpan: Span;
   typeParams?: string[];
@@ -131,6 +165,8 @@ export interface StructDecl {
    * declaration and again at every generic instantiation.
    */
   isValue?: boolean;
+  /** The `#[...]` attributes spelled directly above the declaration. */
+  attributes?: Attribute[];
   name: string;
   nameSpan: Span;
   typeParams?: string[];
@@ -150,6 +186,8 @@ export interface EnumVariant {
 export interface EnumDecl {
   kind: "EnumDecl";
   isPub: boolean;
+  /** The `#[...]` attributes spelled directly above the declaration. */
+  attributes?: Attribute[];
   name: string;
   nameSpan: Span;
   typeParams?: string[];
@@ -170,6 +208,8 @@ export interface TraitMethodSig {
 export interface TraitDecl {
   kind: "TraitDecl";
   isPub: boolean;
+  /** The `#[...]` attributes spelled directly above the declaration. */
+  attributes?: Attribute[];
   name: string;
   nameSpan: Span;
   methods: TraitMethodSig[];
@@ -178,6 +218,8 @@ export interface TraitDecl {
 
 export interface ImplDecl {
   kind: "ImplDecl";
+  /** The `#[...]` attributes spelled directly above the declaration. */
+  attributes?: Attribute[];
   traitName?: string;
   traitNameSpan?: Span;
   /**
@@ -193,6 +235,8 @@ export interface ImplDecl {
 
 export interface ImportDecl {
   kind: "ImportDecl";
+  /** The `#[...]` attributes spelled directly above the declaration. */
+  attributes?: Attribute[];
   /**
    * The module path exactly as written between the quotes (`"vector.rho"`).
    * It resolves relative to the importing file's directory. The module's
@@ -225,6 +269,8 @@ export interface ImportDecl {
  */
 export interface ExternDecl {
   kind: "ExternDecl";
+  /** The `#[...]` attributes spelled directly above the declaration. */
+  attributes?: Attribute[];
   /** The wasm import module, as written between the quotes. */
   module: string;
   name: string;

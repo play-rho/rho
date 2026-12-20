@@ -55,14 +55,15 @@ describe("parser limits and edges", () => {
     assert.deepEqual([hit.start, hit.end], [0, 1], "the span is the offending brace");
   });
 
-  it("a lexer error inside an interpolation carries a span inside the string (negative)", () => {
+  it("a '#' inside an interpolation is one pointed error whose span sits inside the string (negative)", () => {
     // 31 characters precede the '#' inside the interpolation: the shifted
     // span must address the character in the whole file, not the sub-lexer.
     const source = 'fn main() -> i32 { let s = "${#}"; return 0; }';
     const result = check(source);
-    const hit = result.diagnostics.find((d) => d.code === "E0009");
-    assert.ok(hit !== undefined, `got: ${JSON.stringify(result.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`);
-    assert.equal(hit.message, "unexpected character '#'");
+    assert.ok(result.diagnostics.length === 1, `got: ${JSON.stringify(result.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`);
+    const hit = result.diagnostics[0]!;
+    assert.equal(hit.code, "E0100");
+    assert.equal(hit.message, "a '#' inside a string interpolation starts no expression — attributes ride above items, interpolation bodies carry expressions");
     const hashAt = source.indexOf("#");
     assert.deepEqual([hit.start, hit.end], [hashAt, hashAt + 1], "the span points into the string literal");
   });

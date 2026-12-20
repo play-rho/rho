@@ -178,6 +178,7 @@ describe("tree-sitter rho lockstep", () => {
       ["question operator", 'enum E {\n  Lost(string),\n}\nfn dig() -> Result[i32, E] {\n  Ok(1)\n}\nfn work() -> Result[i32, E] {\n  let n = dig()?;\n  Ok(n)\n}\n'],
       ["binary and 0x/0b literals with suffixes", 'fn f() -> i32 {\n  0xFFbyte as i32 + 0b1010 + 1_000_000i64 as i32\n}\n'],
       ["doc comments attach as nodes", '/// The doc line above a fn.\nfn f() -> i32 {\n  1\n}\n'],
+      ["item attributes and module inner attribute", '#![requires(threads)]\n#[cfg(simd)]\nfn fast() -> i32 {\n  1\n}\n#[cfg(not(relaxed-simd))]\nfn mid() -> i32 {\n  2\n}\nstruct S {\n  n: i32,\n}\nimpl S {\n  #[requires(simd)]\n  pub fn n(self: S) -> i32 {\n    self.n\n  }\n}\n'],
     ];
     const failures = [];
     for (const [name, source] of guards) {

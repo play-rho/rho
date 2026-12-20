@@ -28,6 +28,7 @@
 
 import {
   AssignTarget,
+  Attribute,
   BinaryOp,
   BlockExpr,
   DestructureElem,
@@ -1385,6 +1386,11 @@ function formatExternDecl(ex: ExternDecl): string {
 
 /** Imports print through the run printer; every other item prints here. */
 function formatItem(ctx: FormatContext, item: Exclude<Item, ImportDecl>): string {
+  return `${formatAttributes(item.attributes)}${formatItemBody(ctx, item)}`;
+}
+
+/** An item's own text, its attributes already printed above it. */
+function formatItemBody(ctx: FormatContext, item: Exclude<Item, ImportDecl>): string {
   switch (item.kind) {
     case "FnDecl":
       return fnText(ctx, item, 0);
@@ -1403,6 +1409,19 @@ function formatItem(ctx: FormatContext, item: Exclude<Item, ImportDecl>): string
   }
 }
 
+/**
+ * An item's (or the module's) attribute lines, one per line, directly above
+ * what they mark — the canonical layout the grammar's own forms print back
+ * as. `cfg(not(name))` keeps its negative spelling; everything else prints
+ * `#[word(name)]` (the module-level form prints `#![requires(name)]`).
+ */
+function formatAttributes(attributes: Attribute[] | undefined, moduleLevel = false): string {
+  if (attributes === undefined || attributes.length === 0) return "";
+  const spell = (a: Attribute): string =>
+    a.negated ? `#[cfg(not(${a.name}))]` : `${moduleLevel ? "#!" : "#"}[${a.attr}(${a.name})]`;
+  return `${attributes.map(spell).join("\n")}\n`;
+}
+
 /** A top-level constant: `pub const NAME: T = value;` — one line. */
 function formatConstDecl(ctx: FormatContext, c: ConstDecl): string {
   const pub = c.isPub ? "pub " : "";
@@ -1413,9 +1432,23 @@ function formatConstDecl(ctx: FormatContext, c: ConstDecl): string {
 function formatModule(ctx: FormatContext, mod: Module): string {
   const units: Printable[] = [];
   const items = mod.items;
+  // The file's `#![...]` attributes print at the very top, before every
+  // unit — including the module doc run that may follow them.
+  const moduleAttrs = formatAttributes(mod.attributes, true);
   let i = 0;
   while (i < items.length) {
     const item = items[i]!;
+    // An attributed import prints as its own unit: the run printer reorders
+    // its members, and an attribute pins to exactly one import.
+    if (item.kind === "ImportDecl" && item.attributes !== undefined) {
+      units.push({
+        span: item.span,
+        print: () =>
+          `${formatAttributes(item.attributes)}${item.alias !== undefined ? `import "${item.path}" as ${item.alias};` : `import "${item.path}";`}`,
+      });
+      i++;
+      continue;
+    }
     if (item.kind !== "ImportDecl") {
       units.push({ span: item.span, print: () => formatItem(ctx, item) });
       i++;
@@ -1426,13 +1459,16 @@ function formatModule(ctx: FormatContext, mod: Module): string {
     // cannot be attributed under reordering leaves its comments unplaced,
     // and the untouched-source law answers for the whole file.
     let j = i + 1;
-    while (j < items.length && items[j]!.kind === "ImportDecl") j++;
+    while (j < items.length && items[j]!.kind === "ImportDecl" && items[j]!.attributes === undefined) j++;
     const run = items.slice(i, j) as ImportDecl[];
     units.push({
       span: { start: run[0]!.span.start, end: run[run.length - 1]!.span.end },
       print: () => printImportRun(ctx, run),
     });
     i = j;
+  }
+  if (moduleAttrs !== "" && mod.attributes !== undefined) {
+    units.unshift({ span: mod.attributes[0]!.span, print: () => moduleAttrs.trimEnd() });
   }
   const lines = printUnits(ctx, units, 0, ctx.source.length, -1, "blank");
   return lines.length === 0 ? "" : `${lines.join("\n")}\n`;

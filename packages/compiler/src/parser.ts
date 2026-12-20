@@ -7,6 +7,7 @@ import {
   AssignOp,
   AssignStmt,
   AssignTarget,
+  Attribute,
   BinaryOp,
   BlockExpr,
   BreakStmt,
@@ -59,6 +60,7 @@ import {
   WhileStmt,
   RECOVERY_NAME,
 } from "./ast.js";
+import { WASM_FEATURES } from "./features.js";
 import {
   Token,
   TokenKind,
@@ -128,6 +130,7 @@ const ITEM_START_TOKENS: ReadonlySet<TokenKind> = new Set([
   "Trait",
   "Impl",
   "Extern",
+  "Hash",
 ]);
 
 const STMT_START_TOKENS: ReadonlySet<TokenKind> = new Set([
@@ -439,6 +442,11 @@ class Parser {
   parseModule(): ParseResult {
     const items: Item[] = [];
     const startSpan = this.peek().span;
+    // The file's `#![...]` attributes — today exactly the module-level
+    // contract `#![requires(name)]` — ride before the first item. Anything
+    // `#!`-spelled after items have started reports at its own spot inside
+    // parseAttribute (the item-position call below passes allowBang=false).
+    const moduleAttributes = this.parseAttributeList(true);
 
     while (!this.atEof()) {
       const beforePos = this.pos;
@@ -454,18 +462,151 @@ class Parser {
     if (this.truncated && !this.diagnostics.some((d) => d.code === DIAGNOSTIC_LIMIT_CODE)) {
       this.diagnostics.push(diagnosticLimitNote());
     }
+    const module: Module = {
+      kind: "Module",
+      items,
+      span: mergeSpans(startSpan, endSpan),
+    };
+    if (moduleAttributes.length > 0) module.attributes = moduleAttributes;
     return {
-      module: {
-        kind: "Module",
-        items,
-        span: mergeSpans(startSpan, endSpan),
-      },
+      module,
       diagnostics: this.diagnostics,
     };
   }
 
+  // ---------------------------------------------------------------------------
+  // Attributes — the conditional-compilation grammar's scoped forms
+  // ---------------------------------------------------------------------------
+
+  /**
+   * One `#[...]` / `#![...]` attribute. The grammar is scoped — exactly these
+   * forms exist:
+   *
+   * - `#[cfg(name)]` / `#[cfg(not(name))]` on an item: the item is one
+   *   variant of its name, compiled only under the builds whose features the
+   *   predicate selects;
+   * - `#[requires(name)]` on an item: the item's own contract, the loud
+   *   spelling a bare cfg hides;
+   * - `#![requires(name)]` at the top of a module: the module-level contract
+   *   the code cannot show.
+   *
+   * The name is one of the build's wasm feature names. Anything else — an
+   * unknown attribute word, a missing name, an unknown capability name,
+   * `requires(not(..))` — is a pointed E0100 naming the supported set. A
+   * hyphenated feature name (`relaxed-simd`) reads as one name: identifiers
+   * carry no `-` anywhere else in the grammar, so the join inside the
+   * parentheses is unambiguous.
+   */
+  private parseAttribute(allowBang: boolean): Attribute | undefined {
+    const startTok = this.advance(); // the '#'
+    let endTok = startTok;
+    if (this.at("Bang")) {
+      endTok = this.advance();
+      if (!allowBang) {
+        this.error(
+          "a '#!' attribute is the module-level form and rides the top of the file, before the first item — #![requires(name)]; the item-level forms are #[cfg(name)], #[cfg(not(name))] and #[requires(name)]",
+          mergeSpans(startTok.span, endTok.span),
+        );
+        this.syncPastAttribute();
+        return undefined;
+      }
+    }
+    if (!this.expect("LBracket", "'[' — the attribute forms are #[cfg(name)], #[cfg(not(name))] and #[requires(name)] on an item, #![requires(name)] at the top of a module")) {
+      this.syncPastAttribute();
+      return undefined;
+    }
+    const attrTok = this.expect("Ident", "the attribute's word — 'cfg' selects a build variant, 'requires' states a contract");
+    if (attrTok === undefined) {
+      this.syncPastAttribute();
+      return undefined;
+    }
+    const word = attrTok.text;
+    if (word !== "cfg" && word !== "requires") {
+      this.error(
+        `unknown attribute '${word}' — the supported attribute forms are #[cfg(name)], #[cfg(not(name))] and #[requires(name)] on an item, #![requires(name)] at the top of a module`,
+        attrTok.span,
+      );
+      this.syncPastAttribute();
+      return undefined;
+    }
+    if (!this.expect("LParen", "'(' and a capability name — for example #[cfg(simd)] or #[requires(threads)]")) {
+      this.syncPastAttribute();
+      return undefined;
+    }
+    let negated = false;
+    if (word === "cfg" && this.at("Ident") && this.peek().text === "not" && this.peek(1).kind === "LParen") {
+      negated = true;
+      this.advance(); // 'not'
+      this.advance(); // '('
+    } else if (word === "requires" && this.at("Ident") && this.peek().text === "not") {
+      // The one near-miss worth teaching at its own spot: the negative
+      // selection is cfg's, not requires'.
+      this.error(
+        "requires carries a plain capability name — the negative selection is cfg's: #[cfg(not(name))] compiles the item only when the build lacks the feature",
+        this.peek().span,
+      );
+      this.syncPastAttribute();
+      return undefined;
+    }
+    const nameTok = this.expect("Ident", `a capability name — the build's feature set: ${WASM_FEATURES.join(", ")}`);
+    if (nameTok === undefined) {
+      this.syncPastAttribute();
+      return undefined;
+    }
+    let name = nameTok.text;
+    let nameEnd = nameTok.span;
+    // `relaxed-simd`, `tail-call`: the hyphen-joined spellings read as one
+    // capability name here (an identifier cannot carry '-' elsewhere).
+    while (this.at("Minus") && this.peek(1).kind === "Ident") {
+      this.advance(); // '-'
+      const part = this.advance();
+      name = `${name}-${part.text}`;
+      nameEnd = part.span;
+    }
+    if (!(WASM_FEATURES as readonly string[]).includes(name)) {
+      this.error(
+        `unknown capability name '${name}' — the conditional-compilation names are the build's feature set: ${WASM_FEATURES.join(", ")}`,
+        mergeSpans(nameTok.span, nameEnd),
+      );
+    }
+    this.expect("RParen", "')' after the capability name");
+    if (negated) this.expect("RParen", "')' closing cfg(not(...))");
+    const rbracket = this.expect("RBracket", "']' closing the attribute");
+    const span = mergeSpans(startTok.span, rbracket?.span ?? nameEnd);
+    return { kind: "Attribute", attr: word as Attribute["attr"], negated, name, nameSpan: nameTok.span, span };
+  }
+
+  /**
+   * The attribute run directly ahead of the cursor, if any. `allowBang`
+   * marks the module-top position, the only one where the `#![...]` spelling
+   * is legal.
+   */
+  private parseAttributeList(allowBang: boolean): Attribute[] {
+    const out: Attribute[] = [];
+    while (this.at("Hash")) {
+      // At the module top only the `#!` spelling belongs to the file; an
+      // item's `#[...]` run right after it is that first item's own — leave
+      // it for parseItem.
+      if (allowBang && this.peek(1).kind !== "Bang") break;
+      const before = this.pos;
+      const attr = this.parseAttribute(allowBang);
+      if (attr !== undefined) out.push(attr);
+      if (this.pos === before) break; // recovery made no progress
+    }
+    return out;
+  }
+
+  /** Skip to just past the attribute's closing ']' (or the next item start). */
+  private syncPastAttribute(): void {
+    while (!this.atEof() && !this.at("RBracket") && !ITEM_START_TOKENS.has(this.peek().kind)) {
+      this.advance();
+    }
+    this.eat("RBracket");
+  }
+
   private parseItem(): Item | undefined {
     const startTok = this.peek();
+    const attributes = this.parseAttributeList(false);
     let isPub = false;
     if (this.eat("Pub")) {
       isPub = true;
@@ -473,7 +614,7 @@ class Parser {
 
     const kind = this.peek().kind;
     if (kind === "Fn") {
-      return this.parseFnDecl(isPub, startTok.span);
+      return this.parseFnDecl(isPub, startTok.span, attributes);
     }
     // `value struct Name { ... }`: the data-layout trio's leading modifier,
     // spelled as a CONTEXTUAL keyword — `value` stays an ordinary identifier
@@ -482,25 +623,25 @@ class Parser {
     // at item position is unambiguous. `pub` may precede it like any item.
     if (kind === "Ident" && this.peek().text === "value" && this.peek(1).kind === "Struct") {
       this.advance(); // consume the contextual `value`
-      return this.parseStructDecl(isPub, startTok.span, true);
+      return this.parseStructDecl(isPub, startTok.span, true, attributes);
     }
     if (kind === "Struct") {
-      return this.parseStructDecl(isPub, startTok.span, false);
+      return this.parseStructDecl(isPub, startTok.span, false, attributes);
     }
     if (kind === "Enum") {
-      return this.parseEnumDecl(isPub, startTok.span);
+      return this.parseEnumDecl(isPub, startTok.span, attributes);
     }
     if (kind === "Trait") {
-      return this.parseTraitDecl(isPub, startTok.span);
+      return this.parseTraitDecl(isPub, startTok.span, attributes);
     }
     if (kind === "Impl" && !isPub) {
-      return this.parseImplDecl(startTok.span);
+      return this.parseImplDecl(startTok.span, attributes);
     }
     if (kind === "Import" && !isPub) {
-      return this.parseImportDecl();
+      return this.parseImportDecl(attributes);
     }
     if (kind === "Const") {
-      return this.parseConstDecl(isPub, startTok.span);
+      return this.parseConstDecl(isPub, startTok.span, attributes);
     }
     if (kind === "Extern") {
       // An extern is an import, never an export: `pub` has no meaning on it
@@ -512,7 +653,7 @@ class Parser {
           this.prev().span,
         );
       }
-      return this.parseExternDecl();
+      return this.parseExternDecl(attributes);
     }
 
     const got = this.peek();
@@ -539,7 +680,7 @@ class Parser {
    * as a missing `}` exactly like a stray `fn` — the block recovery takes it
    * without swallowing the rest of the file.
    */
-  private parseConstDecl(isPub: boolean, startSpan: Span): ConstDecl {
+  private parseConstDecl(isPub: boolean, startSpan: Span, attributes: Attribute[]): ConstDecl {
     this.advance(); // 'const'
     const nameTok = this.expect("Ident", "constant name after 'const'");
     const name = nameTok?.text ?? RECOVERY_NAME;
@@ -557,7 +698,7 @@ class Parser {
     const init = this.parseExpr(true);
     const semi = this.expect("Semi", "';' after the constant's initializer");
     const end = semi ? semi.span : init.span;
-    return {
+    const decl: ConstDecl = {
       kind: "ConstDecl",
       isPub,
       name,
@@ -566,6 +707,8 @@ class Parser {
       init,
       span: mergeSpans(startSpan, end),
     };
+    if (attributes.length > 0) decl.attributes = attributes;
+    return decl;
   }
 
   /**
@@ -580,7 +723,7 @@ class Parser {
    * accepted for the path: dotted or `.`-joined module paths have no
    * meaning while modules are plain files.
    */
-  private parseImportDecl(): ImportDecl {
+  private parseImportDecl(attributes: Attribute[]): ImportDecl {
     const start = this.advance().span;
 
     let path = "";
@@ -614,6 +757,7 @@ class Parser {
     const semi = this.expect("Semi", "';'");
     const end = semi ? semi.span : this.prev().span;
     const decl: ImportDecl = { kind: "ImportDecl", path, span: mergeSpans(start, end) };
+    if (attributes.length > 0) decl.attributes = attributes;
     if (alias !== undefined && aliasSpan !== undefined) {
       decl.alias = alias;
       decl.aliasSpan = aliasSpan;
@@ -630,7 +774,7 @@ class Parser {
    * is bounded: everything up to the next top-level `;` or item keyword is
    * skipped, so the misspelling reports once.
    */
-  private parseExternDecl(): ExternDecl {
+  private parseExternDecl(attributes: Attribute[]): ExternDecl {
     const start = this.advance().span;
 
     let module = "";
@@ -677,6 +821,7 @@ class Parser {
       params,
       span: mergeSpans(start, end),
     };
+    if (attributes.length > 0) decl.attributes = attributes;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
@@ -846,7 +991,7 @@ class Parser {
     return params;
   }
 
-  private parseTraitDecl(isPub: boolean, startSpan: Span): TraitDecl {
+  private parseTraitDecl(isPub: boolean, startSpan: Span, attributes: Attribute[]): TraitDecl {
     this.expect("Trait", "'trait'");
     const nameTok = this.expect("Ident", "trait name");
     const name = nameTok?.text ?? RECOVERY_NAME;
@@ -881,7 +1026,7 @@ class Parser {
 
     const rbrace = this.expect("RBrace", "'}'");
     const endSpan = rbrace ? rbrace.span : this.prev().span;
-    return {
+    const decl: TraitDecl = {
       kind: "TraitDecl",
       isPub,
       name,
@@ -889,9 +1034,11 @@ class Parser {
       methods,
       span: mergeSpans(startSpan, endSpan),
     };
+    if (attributes.length > 0) decl.attributes = attributes;
+    return decl;
   }
 
-  private parseImplDecl(startSpan: Span): ImplDecl {
+  private parseImplDecl(startSpan: Span, attributes: Attribute[]): ImplDecl {
     this.expect("Impl", "'impl'");
     const firstType = this.parseTypeExpr();
     let traitName: string | undefined;
@@ -919,9 +1066,12 @@ class Parser {
     while (!this.at("RBrace") && !this.atEof()) {
       const before = this.pos;
       const mStart = this.peek().span;
+      // A method's `#[...]` attributes ride above it, exactly like a
+      // top-level item's; the same three forms, the same refusals.
+      const methodAttributes = this.parseAttributeList(false);
       const isPub = this.eat("Pub") !== undefined;
       if (this.at("Fn")) {
-        methods.push(this.parseFnDecl(isPub, mStart));
+        methods.push(this.parseFnDecl(isPub, mStart, methodAttributes));
       } else if (this.at("Mut")) {
         // The one near-miss worth teaching: `mut fn f(...)` reads as intent to
         // write a mutating method, and the language spells the mutability on
@@ -938,7 +1088,7 @@ class Parser {
           // reads as the `mut self` the user meant. Without this the body's
           // every write through `self` re-reported as an immutable-field
           // error — a cascade the spelling fix above already explained.
-          const method = this.parseFnDecl(isPub, mStart);
+          const method = this.parseFnDecl(isPub, mStart, methodAttributes);
           const receiver = method.params.find((p) => p.isSelf && p.mutSelf !== true);
           if (receiver !== undefined) receiver.mutSelf = true;
           methods.push(method);
@@ -958,6 +1108,7 @@ class Parser {
       methods,
       span: mergeSpans(startSpan, endSpan),
     };
+    if (attributes.length > 0) decl.attributes = attributes;
     if (traitName !== undefined) {
       decl.traitName = traitName;
       if (traitNameSpan !== undefined) decl.traitNameSpan = traitNameSpan;
@@ -966,7 +1117,7 @@ class Parser {
     return decl;
   }
 
-  private parseFnDecl(isPub: boolean, startSpan: Span): FnDecl {
+  private parseFnDecl(isPub: boolean, startSpan: Span, attributes: Attribute[]): FnDecl {
     this.expect("Fn", "'fn'");
     const nameTok = this.expect("Ident", "function name");
     const name = nameTok?.text ?? RECOVERY_NAME;
@@ -982,6 +1133,7 @@ class Parser {
     const body = this.parseBlockExpr();
     const span = mergeSpans(startSpan, body.span);
     const fn: FnDecl = { kind: "FnDecl", isPub, name, nameSpan, params, body, span };
+    if (attributes.length > 0) fn.attributes = attributes;
     if (typeParams !== undefined) {
       fn.typeParams = typeParams.names;
       if (typeParams.bounds !== undefined) fn.typeParamBounds = typeParams.bounds;
@@ -990,7 +1142,7 @@ class Parser {
     return fn;
   }
 
-  private parseStructDecl(isPub: boolean, startSpan: Span, isValue: boolean): StructDecl {
+  private parseStructDecl(isPub: boolean, startSpan: Span, isValue: boolean, attributes: Attribute[]): StructDecl {
     this.expect("Struct", "'struct'");
     const nameTok = this.expect("Ident", "struct name");
     const name = nameTok?.text ?? RECOVERY_NAME;
@@ -1038,6 +1190,7 @@ class Parser {
       fields,
       span: mergeSpans(startSpan, endSpan),
     };
+    if (attributes.length > 0) decl.attributes = attributes;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
@@ -1045,7 +1198,7 @@ class Parser {
     return decl;
   }
 
-  private parseEnumDecl(isPub: boolean, startSpan: Span): EnumDecl {
+  private parseEnumDecl(isPub: boolean, startSpan: Span, attributes: Attribute[]): EnumDecl {
     this.expect("Enum", "'enum'");
     const nameTok = this.expect("Ident", "enum name");
     const name = nameTok?.text ?? RECOVERY_NAME;
@@ -1112,6 +1265,7 @@ class Parser {
       variants,
       span: mergeSpans(startSpan, endSpan),
     };
+    if (attributes.length > 0) decl.attributes = attributes;
     if (typeParams !== undefined) {
       decl.typeParams = typeParams.names;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
@@ -3173,6 +3327,17 @@ class Parser {
     for (const diag of lexed.diagnostics) {
       diag.start += offset;
       diag.end += offset;
+    }
+    // A '#' lexes now (the attribute marker), but an interpolation carries
+    // expressions only — the one near-miss gets its own pointed line instead
+    // of the parser's two generic reports around the same token.
+    if (lexed.tokens[0]?.kind === "Hash") {
+      // The token spans above are already shifted into file coordinates.
+      this.error(
+        "a '#' inside a string interpolation starts no expression — attributes ride above items, interpolation bodies carry expressions",
+        lexed.tokens[0].span,
+      );
+      return { kind: "ErrorExpr", span: whole };
     }
     // The sub-parser lexes on its own, but it runs on the same JavaScript
     // stack, so it inherits the outer nesting budget.
