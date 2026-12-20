@@ -353,11 +353,11 @@ describe("diagnostics code census", () => {
     );
   });
 
-  it("spec/overview.md's Diagnostics section documents exactly the allocated set", () => {
-    const spec = readFileSync(join(REPO_ROOT, "spec", "overview.md"), "utf8");
-    const start = spec.indexOf("### Diagnostics");
-    assert.ok(start !== -1, "spec/overview.md must have a `### Diagnostics` section");
-    const next = spec.indexOf("\n### ", start + 1);
+  it("spec/internals/diagnostics.md documents exactly the allocated set", () => {
+    const spec = readFileSync(join(REPO_ROOT, "spec", "internals", "diagnostics.md"), "utf8");
+    const start = spec.indexOf("# Diagnostics");
+    assert.ok(start !== -1, "spec/internals/diagnostics.md must carry a `# Diagnostics` section");
+    const next = spec.indexOf("\n## ", start + 1);
     const section = spec.slice(start, next === -1 ? spec.length : next);
     const documented = new Set(section.match(/[EW]\d{4}/g) ?? []);
     assert.deepEqual(

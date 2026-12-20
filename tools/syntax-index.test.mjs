@@ -8,11 +8,51 @@ import { SYNTAX_INVENTORY, validateInventory } from "./syntax-inventory.mjs";
 
 const SYNTAX_DIR = fileURLToPath(new URL("../tests/syntax/", import.meta.url));
 const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
-const OVERVIEW = fileURLToPath(new URL("../spec/overview.md", import.meta.url));
-const STYLE = fileURLToPath(new URL("../spec/style.md", import.meta.url));
-const VERSIONS = fileURLToPath(new URL("../spec/versions.md", import.meta.url));
-const ROADMAP = fileURLToPath(new URL("../spec/roadmap.md", import.meta.url));
+const SPEC_DIR = fileURLToPath(new URL("../spec/", import.meta.url));
 const README = fileURLToPath(new URL("../README.md", import.meta.url));
+
+/**
+ * The spec's prose surface: every markdown file under `spec/` — the tour
+ * (`overview.md`), the reference sections (`spec/reference/`, two of them
+ * generated), the internals (`spec/internals/`) and the process pages
+ * (`style.md`, `versions.md`, `roadmap.md`, …). The keyword law walks them
+ * all, so a construct's documentation may move between the files of the
+ * reference split without turning the index red — deleting it from the spec
+ * entirely still does.
+ */
+function specMarkdownFiles() {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".md")) found.push(full);
+    }
+  };
+  walk(SPEC_DIR);
+  return found.sort();
+}
+
+const SPEC_TEXT = specMarkdownFiles()
+  .map((file) => readFileSync(file, "utf8"))
+  .map(normalized)
+  .join("\n");
+const README_TEXT = normalized(readFileSync(README, "utf8"));
+
+/**
+ * The reference sections the heading laws walk, in two strengths. The
+ * language-surface sections (types, statements, generics) carry the strict
+ * law: every `###` heading must be covered by at least one index entry —
+ * adding documented syntax without an index entry turns the test red. The
+ * modules and formatting sections carry the exempt-allowed law: a heading
+ * must be covered or registered in EXEMPT_SECTIONS with a reason (they hold
+ * tooling and build-mode sections — not constructs). The generated pages
+ * (`syntax.md`, `builtins.md`) are not walked: their content is the
+ * inventory's own output.
+ */
+const STRICT_REFERENCE_SECTIONS = ["types.md", "statements.md", "generics.md"];
+const EXEMPT_OK_REFERENCE_SECTIONS = ["modules.md", "formatting.md"];
+const REFERENCE_DIR = fileURLToPath(new URL("../spec/reference/", import.meta.url));
 
 /**
  * The syntax index (todo item 0): one small rho program per language
@@ -26,13 +66,14 @@ const README = fileURLToPath(new URL("../README.md", import.meta.url));
  *     here first, as a compile error;
  * (b) every file's keywords (the construct's spellings, carried by this
  *     inventory and named in the file's `// title:` line) must appear in the
- *     English spec (`spec/*.md`), and in README where the construct is
- *     showcased — deleting a construct from the docs turns the test red;
- * (c) every `###` heading of the overview's syntax sections (§2 Types, §3
- *     Statements, plus the §4 entries the language surface owns) must be
- *     covered by at least one index entry, and every section an entry names
- *     must still exist — adding documented syntax without an index entry
- *     turns the test red.
+ *     English spec (every spec markdown file), and in README where the construct
+ *     is showcased — deleting a construct from the docs turns the test red;
+ * (c) every `###` heading of the strict reference sections
+ *     (`spec/reference/types.md`, `statements.md`, `generics.md`) must be
+ *     covered by at least one index entry, a heading of the exempt-allowed
+ *     sections (`modules.md`, `formatting.md`) must be covered or exempt,
+ *     and every section an entry names must still exist — adding documented
+ *     syntax without an index entry turns the test red.
  *
  * Expectations live in this file and in the rho code's own checks, never in
  * a comment convention: the `// title:` line is display metadata whose
@@ -44,16 +85,16 @@ const README = fileURLToPath(new URL("../README.md", import.meta.url));
  * The inventory: file → the keywords that name its construct. Keywords
  * match against backtick-stripped, whitespace-collapsed, lowercased text,
  * so a phrase the prose wraps across lines still matches. `spec` keywords
- * must appear in spec/overview.md, spec/style.md, spec/versions.md or
- * spec/roadmap.md. `readme` keywords must appear in README.md — set for the
- * constructs the README showcases in its fenced programs (keyed by the same
- * distinctive markers `tools/readme.test.mjs` pins) or names in its prose.
- * The README is the landing page (todo item 16): the full showcase lives in
- * the spec and the site's docs, so the readme set covers only what it
- * actually carries. The first `spec` keyword is the primary: it must appear in the
- * file's `// title:` line, tying the title, the inventory and the spec
- * wording together. `sections` names the overview `###` headings the file
- * covers.
+ * must appear in some spec markdown file — the tour, the reference sections,
+ * the internals, the process pages. `readme` keywords must appear in
+ * README.md — set for the constructs the README showcases in its fenced
+ * programs (keyed by the same distinctive markers `tools/readme.test.mjs`
+ * pins) or names in its prose. The README is the landing page (todo item
+ * 16): the full showcase lives in the spec and the site's docs, so the
+ * readme set covers only what it actually carries. The first `spec`
+ * keyword is the primary: it must appear in the file's `// title:` line,
+ * tying the title, the inventory and the spec wording together. `sections`
+ * names the reference `###` headings the file covers.
  */
 
 const INDEX = SYNTAX_INVENTORY;
@@ -63,7 +104,8 @@ if (inventoryErrors.length > 0) {
 }
 
 
-/** §4 headings the example-project and doc tests own, not the syntax index. */
+/** Headings of the exempt-allowed reference sections that the
+ * example-project, doc and build-mode tests own, not the syntax index. */
 const EXEMPT_SECTIONS = new Map([
   ["Path dependencies", "covered by the example projects' manifests (tools/examples.test.mjs projects leg)"],
   ["npm dependencies", "covered by the publish/package tests, not a single-file construct"],
@@ -72,6 +114,8 @@ const EXEMPT_SECTIONS = new Map([
   ["Debug builds", "a build mode, not a construct — the index compiles every file in the default (release) build, and the debug laws (overflow traps, the located records) are pinned by tools/debug-overflow.test.mjs and the trap/stack-budget probes"],
   ["Coverage builds", "a build mode, not a construct — the counter region's layout, the byte-identical off build, the per-slot execution counts and the escape-guard stamping are pinned by tools/coverage-build.test.mjs, and the per-file reports and the LCOV trace by the CLI's testrun suite"],
   ["The leak report and the cycle lint", "tooling, not a construct — the side table's laws are pinned end-to-end by the compiler's alloc-log suite and the alloclog/ claimcheck probes (including the byte-identical off build), the W0207 fire/silence laws by the compiler's cycle-lint suite, and the host histogram by the CLI's leak-report suite"],
+  ["Runtime failures", "runtime trap records, not a construct — the kinds, their operands and their reported positions are pinned by the trap-record and located-error probes and the CLI's testrun suite"],
+  ["The formatter (`rho fmt`)", "a tool, not a construct — the formatter's laws (idempotence, meaning preservation, never lose a comment) are pinned by the compiler's format suite and the fuzz formatter invariant"],
 ]);
 
 /** Backtick-stripped, whitespace-collapsed, lowercased text for prose search. */
@@ -83,11 +127,6 @@ function normalized(text) {
 function normKeyword(keyword) {
   return normalized(keyword);
 }
-
-const SPEC_TEXT = [readFileSync(OVERVIEW, "utf8"), readFileSync(STYLE, "utf8"), readFileSync(VERSIONS, "utf8"), readFileSync(ROADMAP, "utf8")]
-  .map(normalized)
-  .join("\n");
-const README_TEXT = normalized(readFileSync(README, "utf8"));
 
 /** The `// title:` line's text, or null. */
 function titleOf(source) {
@@ -138,14 +177,14 @@ async function runFile(file) {
   return { source, result, live, exports: instance.exports };
 }
 
-/** The overview's `###` headings inside one `## N.` section, in order. */
-function headingsOf(markdown, sectionNumber) {
-  const start = markdown.indexOf(`## ${sectionNumber}.`);
-  assert.ok(start !== -1, `spec/overview.md carries a section ${sectionNumber}`);
-  const rest = markdown.slice(start + `## ${sectionNumber}.`.length);
-  const next = rest.search(/^## \d+\./m);
-  const body = next === -1 ? rest : rest.slice(0, next);
-  return [...body.matchAll(/^### (.+)$/gm)].map((m) => m[1].trim());
+/** A reference file's `###` headings, in order. */
+function headingsOf(markdown, file) {
+  return [...markdown.matchAll(/^### (.+)$/gm)].map((m) => m[1].trim());
+}
+
+/** A reference section's file body, by its file name. */
+function referenceFile(name) {
+  return readFileSync(join(REFERENCE_DIR, name), "utf8");
 }
 
 describe("syntax index (tests/syntax/*.rho)", () => {
@@ -207,41 +246,45 @@ describe("syntax index (tests/syntax/*.rho)", () => {
     assert.deepEqual(failures, []);
   });
 
-  it("covers every documented syntax section of the overview with an index entry", () => {
-    const markdown = readFileSync(OVERVIEW, "utf8");
+  it("covers every heading of the strict reference sections with an index entry", () => {
     const covered = new Set(INDEX.flatMap((entry) => entry.sections));
     const failures = [];
-    for (const section of [2, 3]) {
-      for (const heading of headingsOf(markdown, section)) {
+    for (const name of STRICT_REFERENCE_SECTIONS) {
+      for (const heading of headingsOf(referenceFile(name))) {
         if (!covered.has(heading)) {
-          failures.push(`overview §${section} documents '${heading}' with no index entry — add tests/syntax coverage and inventory it`);
+          failures.push(`spec/reference/${name} documents '${heading}' with no index entry — add tests/syntax coverage and inventory it`);
         }
       }
     }
-    for (const heading of headingsOf(markdown, 4)) {
-      if (!covered.has(heading) && !EXEMPT_SECTIONS.has(heading)) {
-        failures.push(
-          `overview §4 documents '${heading}' with no index entry — cover it or exempt it with a reason (the exempt set is the law, not a habit)`,
-        );
+    for (const name of EXEMPT_OK_REFERENCE_SECTIONS) {
+      for (const heading of headingsOf(referenceFile(name))) {
+        if (!covered.has(heading) && !EXEMPT_SECTIONS.has(heading)) {
+          failures.push(
+            `spec/reference/${name} documents '${heading}' with no index entry — cover it or exempt it with a reason (the exempt set is the law, not a habit)`,
+          );
+        }
       }
     }
     assert.deepEqual(failures, []);
   });
 
-  it("maps every entry's section to a heading the overview still carries", () => {
-    const markdown = readFileSync(OVERVIEW, "utf8");
-    const present = new Set([2, 3, 4].flatMap((n) => headingsOf(markdown, n)));
+  it("maps every entry's section to a heading the reference sections still carry", () => {
+    const present = new Set(
+      [...STRICT_REFERENCE_SECTIONS, ...EXEMPT_OK_REFERENCE_SECTIONS].flatMap((name) =>
+        headingsOf(referenceFile(name)),
+      ),
+    );
     const failures = [];
     for (const entry of INDEX) {
       for (const heading of entry.sections) {
         if (!present.has(heading) && !EXEMPT_SECTIONS.has(heading)) {
-          failures.push(`${entry.file}: section '${heading}' exists in no overview heading — the construct's section moved or was deleted`);
+          failures.push(`${entry.file}: section '${heading}' exists in no reference heading — the construct's section moved or was deleted`);
         }
       }
     }
     for (const heading of EXEMPT_SECTIONS.keys()) {
       if (!present.has(heading)) {
-        failures.push(`exempt section '${heading}' is no longer an overview heading — drop the exemption`);
+        failures.push(`exempt section '${heading}' is no longer a reference heading — drop the exemption`);
       }
     }
     assert.deepEqual(failures, []);

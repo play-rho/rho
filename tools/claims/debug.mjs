@@ -14,7 +14,8 @@
 
 export const debug = [
   // ---- spec-law pins: the "evaluated exactly once" and snapshot laws ----
-  // Each probe holds one sentence of spec/overview.md to an exact value: a
+  // Each probe holds one sentence of the spec's reference sections to an
+  // exact value: a
   // lowering that re-evaluates or re-reads what the spec names "once" flips
   // the digit that counts the observations. The side-effect counter is a
   // pushed element (no call-counting closure machinery beyond a light fn).

@@ -1,0 +1,1102 @@
+# Types
+
+The language's types: the primitives and their conversion law, the SIMD
+vector, the composite and collection types, and the data-layout shapes
+(`value struct`, fixed arrays, slices, inline enums) — each rule with its
+examples and its diagnostic codes. Every `###` heading in this section is
+covered by one runnable index program under `tests/syntax/` (compiled, run
+and leak-checked by `tools/syntax-index.test.mjs`), and everything below is
+compiled and run by the test suite. The section's rules name their
+diagnostic families inline — E0207 (map keys and inference), E0214 (value
+placements), E0215 (fixed-array indexing), E0216 (slice laws), E0218 (the
+mutability law), E0223 (inline enums); the registry — one row per code, the
+single source of truth — is `spec/internals/diagnostics.md`.
+
+### Primitive types
+
+- Integers: `i32`, `i64`. Integer literals take `_` separators and a type suffix
+  (`42i64`, `200byte`), and are checked against the signed ranges — `i32` holds
+  `-2147483648..2147483647`, `i64` holds
+  `-9223372036854775808..9223372036854775807`, `byte` holds `0..255` — and a literal
+  outside its type's range is an error naming that range. There is no wrap window:
+  `2147483648` is not `-2147483648`, it is an error. Unary minus folds into the
+  integer literal it prefixes before the range check, so each minimum spells
+  directly: `-2147483648` and `-9223372036854775808i64` compile to the values their
+  types could not otherwise reach. A suffix also attaches to a hex literal: a whole-word
+  suffix (`0xFFbyte`, `0xFFf64`) ends the hex digit run, while a run that merely begins
+  like one (`0xffbeef`) stays hex.
+- `byte`: unsigned 8-bit. Every arithmetic result on byte operands is masked to the low
+  8 bits — `200 + 100` is `44`, `0 - 1` is `255` — and `>>` shifts
+  zeros in from the left. A shift is the one escape: its left side lifts to the count's
+  width (a bare literal count keeps its own `i32`), so `200byte << 1` is the unmasked
+  `400`. The masking is the byte law only while BOTH operands are
+  byte: the widening below lifts a byte operand into an `i32`/`i64` expression, whose
+  arithmetic runs at the wider width unmasked.
+- Floats: `f32`, `f64`. Each float value carries the method surface the wasm
+  instructions spell — one WebAssembly instruction per call: `sqrt()` (correctly
+  rounded; a negative input gives NaN), `abs()`, `floor()`, `ceil()`, `trunc()`,
+  `nearest()` (rounds ties to even — not `Math.round`), and the two-argument `min(y)`,
+  `max(y)` and `copysign(y)`. `min` and `max` follow the wasm law: if either side is
+  NaN the result is NaN (the left side's payload wins), and zeros order by sign
+  (`0.0.min(-0.0)` is `-0.0`, `0.0.max(-0.0)` is `0.0`). Bit reinterps move values
+  between the float and integer worlds without touching a bit: `x.toBits()` returns
+  `i64` (from `f64`) or `i32` (from `f32`), and `f64.fromBits(b)` / `f32.fromBits(b)`
+  build a float from those bits — `i64`'s minimum and every NaN payload round-trip
+  exactly.
+- Other primitives: `bool`, `char` (a Unicode scalar), `string` (immutable UTF-8), `unit`,
+  and `V128` (below).
+
+One conversion happens without a spell: the lossless widening. A `byte` value widens
+to `i32` or `i64`, an `i32` value to `i64`, an `f32` value to `f64`, wherever it
+flows into the wider slot — either operand of `+ - * / %` or of a comparison
+(`< <= > >= == !=`), a shift's left side, an argument, a `let` or assignment value, a
+return, a field initializer. The inserted widening cannot change the value, only its
+width; narrowing goes the other way and stays explicit with `as` (see the cast table in
+the statements section). The boundaries: integers and floats never mix implicitly, and neither
+do `char` and int; `&`, `|`, `^` stay exact (one type on both sides — the mismatch
+error says to cast); a generic `T` never widens (an argument IS the inference, so it
+fixes `T` exactly); collections demand exact element types (`byte` does not push into
+`Array[i32]`); a compound assignment widens only its value into the place (`b += i`
+with `b: byte` stays a byte add, masked); and an overload resolved only through
+widening loses to any exact-match member — two members both reachable only by
+widening are an ambiguity, not a pick. Where an explicit `as T` repeats what the
+widening already does at that spot, `rho lint` reports W0212 with a fix that deletes
+the cast. An unsuffixed integer literal keeps its context law: it takes its type
+from its suffix or from the type around it (`let x: i64 = 7` is an i64 seven), and
+where no type surrounds it, it stays `i32`.
+
+### SIMD vectors: `V128`
+
+`V128` is the language's one vector primitive: sixteen raw bytes in a wasm
+`v128` local — four `f32` lanes or four `i32` lanes, named per operation
+(`a.f32x4Add(b)` versus `a.i32x4Add(b)`) because a `V128` carries no lane
+type, exactly like the wasm instructions underneath. The operations live on the
+values as methods (documented with the builtin tables and in `std/simd`, which wraps
+the kernel workhorses as importable functions): `f32x4Splat`/`i32x4Splat` broadcast
+one scalar into all four lanes (no vector literals, no patterns — a
+splat is the only scalar-to-vector constructor); per-lane arithmetic follows the
+scalar IEEE/wrapping laws lane for lane (`f32x4Min`/`f32x4Max` keep the scalar
+`min`/`max` NaN-and-signed-zero law per lane; the `i32x4` bit ops are the lane-blind
+128-bit `v128.and`/`or`/`xor`); `f32x4ExtractLane(v, 1)`-shaped reads and their
+`ReplaceLane` twins move single lanes across the scalar/vector line, their lane
+index a compile-time integer literal in `0..3` — the wasm instruction
+carries it as an immediate — so a runtime lane is a compile error, not a loop.
+
+Window loads and stores move whole vectors between memory and locals:
+`Array[f32].loadF32x4(i)` / `Array[i32].loadI32x4(i)` index ELEMENTS (one 4-element
+window per access), the `Bytes` twins index BYTES (one 16-byte window), and each
+store is the same law in reverse. Checked windows trap exactly like element access
+when the whole window does not fit (`i + 4 <= len`, `b + 16 <= lenBytes` — same trap
+kind, the failing index and the length in the record), and the ordinary range
+analysis elides the check where a loop proves the whole window in range (sliding
+`while p < n - 4` shapes; a stride-4 block loop keeps its checks by the analysis's
+wrap-safety law, which is what the `*Unchecked` escape-hatch spellings — the
+element-access hatch's own law — are for).
+
+`V128` is a pure value type, like `f64`: never on the heap, never holding or
+riding a reference, invisible to the reference counter. The checker refuses
+every placement that would put one in memory or behind a pointer, loudly and by
+name — `Array[V128]` and array literals, `Map`/`Set` keys and values, struct fields,
+enum payloads (so no `match` pattern can ever bind one), tuple elements, closure
+captures (boxed or by value), `Weak[V128]` — and the host boundary refuses it in
+both directions: no `extern` parameter or result, no `pub fn` export signature, no
+print and no string interpolation (`f32x4ExtractLane` is how a lane reaches text).
+What remains — locals, rho function parameters and returns, and the operand stack
+between them — is exactly the wasm machine model, which is why every operation here
+lowers to ONE wasm SIMD instruction (the `0xFD` opcode space) over v128 locals with
+no runtime call anywhere. A host that cannot run the fixed-width SIMD
+proposal fails before instantiate: `simdSupported()` (the compiler's host
+helper) validates a tiny probe module containing a v128 operation, and
+`instantiateRho` refuses a module the engine cannot validate with a named
+`RhoSimdUnsupported` error instead of the engine's bare compile failure.
+
+Determinism: per-lane IEEE operations are exact — each lane computes what its scalar
+twin computes. Reassociation is the one law that does NOT carry over: a sum
+reassociated across lanes or over a loop (`(a+b)+(c+d)` versus `((a+b)+c)+d`)
+rounds differently from the scalar left-to-right order, so a reassociated SIMD
+reduction is not bit-identical to its scalar twin; code that needs the exact scalar
+order keeps the scalar loop, and everything else is deterministic run for run.
+
+### Composite types
+
+- `struct Name { field: T }`, with mutable and nested fields, including generic
+  `struct Name[T]`. A `value struct` (below) is the same declaration with one
+  leading modifier: the struct stores inline instead of on the heap. A struct
+  literal may end with the struct update `..base`:
+  `P { x: 7, ..base }` — the base expression must have the SAME struct type
+  (nominal identity, not a conversion), the listed inits evaluate first in written
+  order and override, and every unlisted field copies field-wise from the base,
+  which is read, never consumed (a heap field copies the way `base.field` reads
+  do). `P { ..base }` with no listed fields is the plain field-wise copy. The
+  base may be any expression, a call included: an API hands its knob defaults
+  over as a function result for the literal to override, so one immutable
+  literal (`Spec { prec: 3, ..spec() }`) names exactly the knobs it departs from.
+  Inside a struct literal (and a struct update's listed fields), a field may be
+  written PUNNED: a bare identifier `field` means `field: field`, the field name
+  bound to the in-scope value of the same name — `Vec3 { x, y, z }` spells what
+  `Vec3 { x: x, y: y, z: z }` spells, and the two forms mix freely in one
+  literal. The scope law: a pun needs the name to resolve as a binding in scope
+  (a local, a parameter, a first-class function) — the pun IS the longhand copy,
+  so the field's ordinary type check applies to that binding, and a bare
+  identifier that is neither a field of the struct nor a binding in scope is one
+  pointed diagnostic (`'z' is not a field of struct 'P' and there is no binding
+  'z' to pun`), never a cascade. Struct patterns keep their own shorthand (a
+  bare field binds a NEW local), so the two bare-identifier forms never meet.
+  Canonical form: punned and longhand are both accepted input and the formatter
+  preserves the written form — a punned field prints punned, and longhand
+  `x: x` does NOT normalize to `x` (matching rustfmt; the pun is sugar whose
+  lowering is byte-for-byte the longhand's, so neither spelling outranks the
+  other on the page).
+- `enum Name { Variant(T, U), Empty }`: a variant carries zero, one or several payloads.
+  Enums can be generic (`enum Tree[T]`) and recursive. An enum lives on one of two
+  layouts: an enum whose every payload is a non-heap type and whose widest variant
+  fits beside a tag word is stored INLINE (a group of plain locals — see "Inline
+  enums: the two-layout law" below), and an enum carrying any heap payload stays
+  on the boxed layout (an RC-managed pointer).
+- Tuples `(T1, T2, ...)`: anonymous fixed-size products with at least two elements.
+  The type is written `(i32, string)` in every type position — parameters, returns,
+  `let` annotations, struct fields, enum payloads, generic arguments (`Array[(i32, i32)]`).
+  Elements are positional (`t.0`, `t.1`, `t.1.0` chains included); the index
+  must be an integer literal, and an out-of-bounds or non-numeric index is a compile
+  error. Tuples are immutable — no field assignment, even on a `let mut` tuple; a new
+  tuple replaces the old one whole. There are no single-element tuples: `(x)` is just
+  `x`, and `(x,)` is a syntax error. Underneath, a tuple is an anonymous struct: same
+  heap layout, same reference counting, same drop dispatch.
+- Traits: `trait Name { fn method(self) -> T; }` and `impl Name for Type { ... }`. Method
+  calls are resolved at compile time (and a call the receiver's surface cannot answer
+  resolves over the imported units' free functions — the sugar law in the modules section's Imports),;
+  impls are written for concrete types or over the bare
+  parameters of a generic type (`impl Draw for Wrap[T]`), and an impl carries exactly
+  the trait's requirements — a method the trait does not declare is refused at the
+  impl (E0222) and belongs in an inherent one. Every call site devirtualizes:
+  each instantiation calls its concrete impl directly. For erased dispatch a concrete
+  value can be boxed behind a `dyn Trait` trait object — see the generics section's Dynamic
+dispatch.
+  The predefined operator traits (the
+generics section) ride the same machinery: `impl Add for Vec2
+  { ... }` needs no trait declaration of the language user. A trait's name is not a type:
+  it is written after `impl`, in a bound or after `dyn`. Where a type is expected
+  (`fn area(s: Shape)`), the checker reports it and names both spellings, `dyn Shape`
+  and `[T: Shape]`.
+- Trait bounds: a generic function declares what it needs from its type parameters with
+  `fn draw[T: Shape](x: T)` (several traits with `T: Draw + Hashable`), and a generic
+  struct or enum bounds its own parameters the same way (`struct Box[T: Draw]`). At each
+  instantiation the concrete type argument must have an `impl` of every bounded trait —
+  re-checked at every call site, so recursion and generic-calling-generic re-check the
+  bound per instantiation. Inside the body, a method call on a parameter declared with a
+  bare type parameter must be provided by one of that parameter's bounds, and it dispatches
+  statically to the impl of the concrete type the parameter was instantiated with. A
+  bound may name an imported trait qualified, like every imported type: `T: json.ToJson`.
+- Synthesized impls: the compiler writes impls the way it writes the Show printer — no
+  derive, no attribute syntax (item 32's answer). The json tree contracts live beside
+  the `Json` type in std/json as ordinary traits: `trait ToJson { fn toJson(self) -> Json; }`,
+  and `trait FromJson` whose one method is a conversion like `From`'s — the impl header
+  names the type and `fn fromJson(v: Json) -> Result[T, JErr]` takes no `self`. A
+  `.toJson()` call, a `T: json.ToJson` / `T: json.FromJson` bound, or
+  `json.parseAs[T](text)` materializes the compiler-provided impl for the concrete type
+  the first time the program needs it, one function per type, never-needed costing
+  nothing; a user `impl` (either trait, written over any declared type) always wins,
+  and a generic type's impl is synthesized per instantiation. The shape is a law, not
+  a choice: a struct's field names are the keys written in key order, `Option` is
+  nullable, a payload-less enum variant is the string of its name, a payload variant is
+  a `{"tag": Name, "values": [...]}` object, tuples and arrays are arrays, and
+  serialize∘decode∘serialize is a fixed point; a member with no tree form (a `Map`/`Set`
+  — a table's member order is its history, not a document law — a `Weak`, a function
+  value, a fixed array) leaves the type without impls and refuses at the call site.
+- Inherent impls: `impl Name { ... }`, including generic `impl Name[T] { ... }`.
+- Weak references: `Weak[T]`, created with `Weak.new(v)` and turned into an `Option[T]`
+  with `w.upgrade()`.
+- Function types `(A, B) -> R` and `() -> R`, and closures (the statements section). A bare function
+  name used as a value is a reference to that function.
+
+### Built-in generic and collection types
+
+- `Option[T]` (`Some(T)` or `None`) and `Result[T, E]` (`Ok(T)` or `Err(E)`), with
+  `?` to return the failure to the caller. On a `Result` operand `?` unwraps any
+  payload — primitives and aggregates (`string`, `Array`, structs, `Map`) alike —
+  exactly once per path: the success binding owns the payload, the error return
+  drops the rest. On an `Option[T]` operand in a function returning `Option[R]`
+  the same operator rides same-kind: `Some(v)` unwraps to `v`, `None` returns
+  `None` — the Result lowering's early-return shape with no `From` involvement,
+  and `R` independent of `T` (a missing search answers the caller's own None).
+  When the operand's error type differs from the enclosing function's, `?` converts
+  through the project's `From` impls: `impl From[E] for F { fn from(e: E) -> F { ... } }`
+  — the source type on the trait name, one `from` method taking `e: E` (no `self`)
+  and returning `F`, one conversion per pair — lifts the operand's error into the
+  function's before the early return, once per crossing, at the boundary the impl
+  was written for. The impl's method registers, checks and lowers like any other
+  function — its body may use `?` itself, and closures inside it capture as
+  usual; the lowering inserts exactly one `from` call on the error path, so a
+  heap payload moves through the bridge with the ordinary reference-counting
+  discipline. Without a `From[E] for F` impl in scope the `?` diagnostic names
+  both types and the header that would bridge them (`no From[E] for F`). The
+  Option↔Result conversions (`?` on `Option[T]` in a `Result`-returning function
+  and the reverse) are not part of this law: the refusal names both kinds — the
+  operand's and the function's return — and states that `?` does not convert
+  between them. Both carry a
+  builtin method surface beside the `match`/`?` vocabulary, resolved like the
+  collection methods:
+  - `isSome`/`isNone` (Option) and `isOk`/`isErr` (Result) answer `bool` from the
+    variant tag; the receiver keeps its value.
+  - `unwrap()` (Option) answers the Some payload or ends the run: on `None` it
+    fills the kind-8 trap record — the fixed pool message "unwrap on None" and
+    the call site as the reported position, no value interpolation — the
+    assertion family's trapping law, not `unwrapOr`'s defaulting one, because a
+    heap payload has nothing honest to default to. Method form only, and Result
+    has no `unwrap` (`unwrapOr`/`mapErr`/`isErr` are its vocabulary).
+  - `unwrapOr(fallback)` answers the payload on the carrying variant and the
+    fallback on the other. The fallback is checked against the payload's type, and
+    the receiver keeps its value — `m.get(k)` bound once can be asked twice.
+  - `map(f)` applies a one-parameter function to the payload and rebuilds the enum
+    around the answer (`Option[R]`, `Result[R, E]`); `mapErr(f)` (Result only)
+    re-renders the error payload and keeps the ok value; `andThen(f)` chains a
+    function whose return is itself the same builtin enum, propagating the absent
+    arm's payload unchanged (`Err(e)` stays `Err(e)`). The function is a closure or
+    a first-class fn; `unwrapOrDefault` has no place here — rho has no `Default`
+    law a heap payload could default to. Every method lowers through the ordinary
+    call/alloc machinery (`?`'s own shape): heap payloads ride the reference
+    counter, and a temporary receiver dies the way it would after `?`.
+- `Array[T]`: a growable sequence (`push`, `pop`, `get`, `set`, `len`;
+  `getUnchecked`/`setUnchecked` are the same two accesses with the bounds check
+  removed — out of range they are undefined within the sandbox). The additions:
+  `insert(at, v)` slides a value into the index (elements shift up, `at == len`
+  appends, an index outside 0..len traps with the element-access bounds record);
+  `removeAt(at)` removes and returns the element at `at` (the tail slides down; an
+  index outside 0..len-1 traps with the same record — an empty array included,
+  pop's own empty law generalized to the index spelled); `contains(v)` and
+  `indexOf(v)` walk the array under the builtin element equality (`indexOf`
+  answers -1 when absent); `first()`/`last()` answer the end elements as
+  `Option[T]` (None for an empty array); `clear()` drops every element and keeps
+  the capacity; `truncate(n)` keeps the first n, with n clamped into 0..len (the
+  std clamp law — it never traps and never grows). Two arrays compare equal with
+  `==` under the element law the statements section's operators spell.
+- `Map[K, V]`: a hash table (FNV-1a over open addressing). `get` returns `Option[V]`;
+  `getOr(key, fallback)` answers the value when `key` is present and `fallback` when it
+  is not — the hand-rolled `m.get(k).unwrapOr(fb)` shape in one call, with the fallback
+  an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments).
+  `set`, `has`, `remove` and `len` are the other operations, and `remove` returns whether
+  the key was present. `keys()` returns an `Array[K]` and `values()` an `Array[V]`, each a
+  snapshot of the live entries; `for (k, v) in map` iterates the live table (the statements
+section) —
+  the fail-fast rule: a `set`, an `add` of a new element or a removal of a present key
+  on the same table while a loop iterates it is a
+  kind-11 trap ("map changed during iteration") naming the loop. Keys are restricted to `string`, `i32`, `i64`, `byte`,
+  `char`, `bool` and `Bytes`. A `Bytes` key hashes and compares by content, like a string
+  kind-9 trap ("map changed during iteration") naming the loop. Keys are KEY types:
+  `string`, `i32`, `i64`, `byte`, `char`, `bool` and `Bytes` — plus any tuple, struct
+  (`value struct` included) or enum whose every member is a key type, `Option` and
+  `Result` included. A composite key hashes and compares through a member walk the
+  compiler synthesizes for the type (strings and `Bytes` by content), and an insert
+  stores a deep copy, so mutating the caller's object afterwards leaves the entry
+  reachable only under its old content; iteration yields the stored copies. A type
+  with a user `impl Eq` is not a key — its equality and the table's field-walk hash
+  could disagree, and E0207 says so with the reason — and neither are floats (a
+  float's bit pattern is not its value), `dyn`, closures, `Array`/`Map`/`Set`,
+  `weak`, `Slice`, `V128` or a shape that reaches itself through its members. A
+  `value struct` key rides the table boxed member-wise (the `keys()` snapshot cannot
+  hold a group, so such a table iterates through `for` rather than `keys()`). A
+  `Bytes` key hashes and compares by content, like a string
+  key; `Bytes` are mutable, so pushing to a key already in a table leaves the entry
+  reachable only under its old content.
+- `Set[T]`: the same hash table under the same key restriction, with `add`, `has`,
+  `remove` and `len`. A `for` loop iterates its live elements under the same
+  fail-fast rule as a map loop.
+- `Bytes`: a growable byte buffer (`push`, `get`, `set`, `len`; `getUnchecked`/
+  `setUnchecked`, the same law as `Array`'s). A `for` loop yields its
+  bytes; `set` (and the `b[i] = v` sugar) overwrites one byte in place, storing the
+  value's low eight bits — the same store `push` writes with. Two buffers compare
+  equal with `==` exactly when their lengths match and every byte pair matches —
+  bytewise, the hash tables' own key comparator.
+
+### Collection literals and constructor sugar
+
+- An array literal `[a, b, ...]` builds an `Array[T]`. The element type comes from the
+  context when one is written — a `let` annotation, a parameter, a return position — and
+  otherwise from the first element; every remaining element must have that same type
+  (there is no heterogeneous fallback, and a mismatching element is reported against
+  its own position). An empty `[]` with no expectation rides the same default
+  `Array.new()` has (`Array[i32]`), so the two spellings stay interchangeable.
+- A map literal `{k: v, ...}` builds a `Map[K, V]` — the key type follows the same
+  rule (context first, first key otherwise, key types only — the same law `Map`'s annotation has), the value type
+  likewise. Entries insert in written order through the same operation `m.set(k, v)`
+  performs, so a repeated key leaves the last write in the map. The empty `{}` is the
+  empty map: under an expectation it takes that `Map[K, V]`, without one it rides
+  `Map.new()`'s default (`Map[i32, i32]`).
+- A set literal `{a, b, ...}` builds a `Set[T]` — element type by the array rule —
+  inserting through the same operation `s.add(v)` performs, so duplicates dedup the way
+  repeated adds would. A one-element set keeps a trailing comma, `{ x, }`: without it
+  the braces read as a block with a tail. The empty set has no literal — write
+  `Set.new()`.
+- Literals are expression forms everywhere an expression is allowed (arguments,
+  returns, right-hand sides, `if` conditions — a leading `[` cannot start any other
+  expression, so it is never ambiguous). A `{` that leads a STATEMENT keeps its block
+  meaning: statements, labels and a tail — a map or set literal rides through a `let`,
+  an argument or a return. A match arm body's braces stay a block for the same reason
+  (an empty arm `None => {}` is the long-standing "do nothing").
+- Lowering is exactly the builtin sequence: `[a, b]` is `Array.new()` plus one `push`
+  per element in written order, `{k: v}` is `Map.new()` plus one `set` per entry,
+  `{a, b}` is `Set.new()` plus one `add` per element — same runtime calls, same
+  reference-counting discipline, same traps, so the two spellings are interchangeable
+  (the compiled insert logic is byte-identical; see the `lit/*` probes).
+- Constructor sugar: `Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()` and
+  `Weak.new(v)` are static-call spellings on the builtin type names. The bare
+  snake_case spellings they replace (`array_new()`, `map_new()`, `set_new()`,
+  `bytes_new()`, `weak_new()`) are runtime primitives: they resolve only inside the
+  standard library's own files (spec/internals/primitives.md), so the sugar IS the
+  user surface. The element/key/value types
+  come from the context's expected type (`let m: Map[string, i32] = Map.new();`), with
+  the same `i32` defaults the bare builtins fall back to — or the site pins them with
+  an explicit type-argument list (`Map.new[string, i32]()`, `Array.new[T](n)`;
+  `Bytes` takes no type arguments), which is the zero-sample spelling when no
+  expected type exists. The sugar applies only when the
+  receiver names no local variable: a binding shadowing a type name keeps its meaning.
+- `Bytes.new(n)` preallocates: a fresh buffer with length 0 whose data area is sized
+  for `n` bytes, so the next `n` appends never reallocate (the growth still doubles
+  the capacity, which now starts at `n`). Counts below the plain form's 8-byte
+  starter — including zero and negatives, the checker pins `i32` not sign — clamp to
+  that same starter, so the growth and free-list behavior stay exactly the plain
+  form's. The capacity itself is not observable from rho code; it shows in peak
+  memory (see the `bytes/new-cap-page-claim` probe).
+- The collection constructors carry the same one-argument form, one law for the
+  family. `Array.new(n)` is a fresh, EMPTY array — rho has no default value for a
+  generic `T` to fill it with — whose buffer is sized for `n` appends before the next
+  growth: the `Bytes.new(n)` law at the plain form's 4-slot starter. `Map.new(n)` and
+  `Set.new(n)` pass a capacity HINT, not a length: the table pre-sizes to the
+  next power of two at or above `n` slots (never below the plain form's 8-slot
+  starter), so building a known-size table skips the doubling chain while the
+  growth law, the entry placement and the behavior with fewer or more elements
+  stay the plain form's own — wherever the plain form's chain
+  reaches the same table, the walk order is the plain form's. A
+  larger-than-the-chain hint can place entries in different slots:
+  hash-table order remains deliberately unspecified, and value identity always
+  holds. Counts below the
+  starter — including zero and negatives — clamp to it exactly as `Bytes.new(n)`
+  clamps. Capacity is never observable from rho code; it shows in peak memory and
+  time (see the `array/new-cap-page-claim` and `map/new-cap-hint-identity` probes).
+- The fill constructors give the family its two-argument forms, one sharing
+  law. `Array.new(count, fill)` is a length-`count` array whose every slot
+  holds `fill` — the value evaluates ONCE (in written order, after the
+  count), so `fill`'s type must be value-semantic or immutable: scalars,
+  `byte`, `char`, `bool`, `string`, tuples and enums (`Array.new(n,
+  Option.None)` is fine — the slots share the one enum object, and neither
+  a string, an enum nor a tuple exposes a way to mutate it in place). A
+  mutable reference type — struct, `Array`, `Map`, `Set`, `Bytes`, `dyn` —
+  refuses with the fix named: `'Point' is a mutable reference type: every
+  slot would alias one object; build the elements with Array.new(n, fn(i) =>
+  …)`. That tabulate form is the second overload: `Array.new(count, fn(i) =>
+  …)` calls the function once per index `0..count` — a light closure (which
+  infers `i: i32` and the element type from the context's expected array), a
+  typed closure, or a first-class fn value — so each slot is a fresh value
+  and no slot aliases another. `Bytes.new(count, fill)` is the same law at a
+  byte: a length-`count` buffer painted with `fill` in one bulk fill. A
+  count here is a LENGTH, not the one-argument forms' capacity hint:
+  `count < 0` traps with the kind-10 record (the count as computed, the call
+  site as the reported position), `count == 0` is empty, and the lowering
+  allocates exactly the buffer the count names — the fill form is one
+  allocation, no per-element growth (the `array/new-fill-law`,
+  `array/new-tabulate-distinct`, `bytes/new-fill-law` and
+  `array/new-negative-count-record` probes hold all of it). Signature help
+  names the first parameter `capacity` in the one-argument forms and `count`
+  in the two-argument forms.
+
+### Indexing sugar
+
+Element access has an indexing spelling: `a[i]` reads and `a[i] = v` writes, compound
+forms included (`a[i] += 1` reads, computes and writes back). Each spelling lowers to
+the exact builtin the equivalent `.get(i)` / `.set(i, v)` call carries, bounds-checked
+the same way, with the whole `a[i]` expression — not the call — as the reported trap
+site. The explicit opt-out from that check is the `getUnchecked(i)` /
+`setUnchecked(i, v)` pair on `Array[T]` and `Bytes`: the same shapes with no check
+emitted, so an out-of-range access there is undefined within the sandbox — it may
+read garbage, corrupt the heap, or trap.
+Reads work on `Array[T]` (yielding the element) and on `Bytes` (yielding a `byte` —
+the same value `.get(i)` and `.getUnchecked(i)` answer); writes on both — a `Bytes` write stores the value's low eight bits, so a
+compound form wraps at the byte edge exactly as `push` does. Like `set`, an index write
+needs no `mut` on the binding holding the collection: the array or buffer object itself
+is what mutates. Maps, sets and strings take no index: the diagnostics name their
+accessors instead (`m.get(k)` / `m.set(k, v)`, `s.has(v)`, and for strings `for..in` or
+`s.charAt(i)`), and indexing any other type is rejected outright.
+
+*Landed 2026-12-18 (the indexed place): a field write through an index path
+compiles. `items[0].n = 5` over a `let mut items: Array[Item]` is a real
+assignment: the index expression over a mutable, place-addressable base — a
+`let mut` Array-of-struct binding, a field chain over one (`grid.rows[i]`
+with the root `let mut`), or another index (`outer[0][0].v`) — yields a
+PLACE, and the write mutates the shared element object itself: load the
+array place as a borrowed read, bounds-check the index (the ordinary get
+site's kind-1 record, the indexing expression as the reported trap site),
+read the slot's pointer, and store through it. No copy-out/copy-in: an alias
+taken before the write reads it, and every step on the chain performs zero
+RC operations (the mut-self borrowed-receiver law extended over index steps;
+the whole heap field overwrite `items[0].inner = Inner { ... }` releases the
+element's old field reference exactly once). The compound forms (`items[0].n
++= 1`) and a value-struct field of the element (`items[0].cells[1] = 22`,
+the fixed-array member write at the element's own inline words) ride the same
+place. The write's mutability law is the field law's: the chain must reach a
+`let mut` binding, and the voice names it (`cannot assign to field of
+immutable variable 'items'; change its declaration to 'let mut items'`).
+Genuinely value-shaped chains stay refused with the cause named (E0200, the
+assignment family): a call result (`make()[0].n = 5`), a literal, and every
+element read that comes back by value — a slice view's element, a scalar or
+string element, a Map lookup. Mut-*method* calls through an index step stay
+refused (E0218's receiver law is unchanged — the borrowed-receiver surface
+does not yet traverse collections).*
+
+Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
+order is unspecified and may change between releases — `keys()`/`values()` and a
+`for` loop walk the same order. A `set` on a key the table
+already holds updates that entry in place — the entry keeps its slot, so its position
+in this order survives value-only updates — and releases the replaced value exactly
+once; a key or value taken out beforehand (a `get`'s `Some`, a snapshot-array
+element) holds its own reference
+and is untouched.
+
+Loops the range analysis proves — counting loops, `for` loops over ranges and
+collections, and zip conjunctions (`i < a.len() && i < b.len()`) — run with bounds
+checks elided and addresses strength-reduced; fill loops whose integer recurrence
+the compiler recognizes (`s = s*a + c` over wrapping `i32` constants) run with the
+serial chain broken into groups advanced by the ring constants — every result
+bit-identical to the reference, and a shape the analysis cannot prove keeps its
+checks.
+
+### Value types: `value struct`
+
+*Landed 2026-12-17 (the first ship of the data-layout trio; the compiler
+suite's value-struct pins and the claimcheck probe
+`valuestruct/copy-and-scope-law` hold the laws below). The second ship —
+fixed-size arrays — and the third — slices — reuse this design's
+group-local representation and parameter-ABI expansion: both landed as
+anonymous value structs with a marker (fixed arrays `[T; N]` with N
+element members, slices `Slice[T]` with the three view words).*
+
+A `value struct Name { ... }` is a user struct stored inline — no heap
+allocation, no RC header, no drop-stack entry — the recorded decision "Inline:
+it is what makes pixel and vector work competitive" carried into a type rule.
+The grammar is one leading modifier on the struct declaration — `value`
+before `struct` (a contextual keyword: `value` stays an ordinary identifier
+in every other position), fields and methods spelled exactly as in a plain struct — so
+there is no new declaration form to learn. The eligibility law: every field's
+type must itself be non-heap — `i32`, `i64`, `f32`, `f64`, `bool`, `byte`,
+`char`, another value struct — checked at the declaration and again at every
+generic instantiation (a `value struct Wrap[T]` instantiated at a heap `T` is
+refused at that instantiation, naming the field). A value struct cannot
+contain itself, directly or through other value structs — an inline group
+needs a finite layout — and a field-less value struct is allowed (it is the
+zero-width group, with the plain struct's no-fields warning). `V128` keeps
+its present refusal inside struct fields until field layout admits 16-byte
+fields; that extension is registered, not assumed.
+
+Lowering is exactly the one thing the design named: the struct literal emits
+no allocation — the fields land in consecutive wasm locals (one per scalar
+member), and every copy (assignment, argument, method receiver) is those
+scalars' plain copies. The member order — field-declaration order,
+depth-first, nested value structs flattened where the field sits — is one
+order the whole pipeline shares: the group's wasm locals, the byte offsets
+when a group is embedded inside a heap object, and the parameter ABI. The RC
+pass has nothing to balance (the group is non-heap, so every slot follows the
+scalar path), the disposal walk never sees one, and the leak check counts
+nothing new: a value struct cannot leak because it is never born on the heap.
+Deterministic destruction is trivially scope-end — there is nothing to
+destroy.
+
+Allowed placements: locals (including deferred initialization and `let mut`
+re-assignment), `let mut` member writes (`p.x = v`, and the compound `p.x += 1`,
+plus whole-field writes `p.a = q` — the same surface heap structs have),
+inline fields of containing objects (a heap struct's value-struct field
+embeds the members at the field's offset; `o.a.x = v` stores through the
+object pointer at the member's absolute offset), tuple elements (a tuple is
+a heap struct, so a value-struct element is inline words inside it), rho
+function parameters (the ABI is the flattened members — each field becomes
+one wasm parameter in the member order above; instantiations are
+monomorphic, so the expansion stays local to the signature), method
+receivers (`self` copies field-wise), and — landed 2026-12-20, the
+multi-value return ABI — function, method and closure returns. A return is
+the flattened member list mirrored: the callee's `return` pushes one wasm
+value per member in the member order above (member 0 lands at the operand
+stack's bottom) and the caller's call collects the answers into the
+destination group's consecutive locals, popping top-down, with ZERO RC
+operations on both sides — the group is unboxed locals, so a returned value
+struct costs no allocation, no count, no drop (pinned by the compiler
+suite's IR scan and the `vsret/return-zero-rc-law` probe). The same ABI
+carries fixed arrays, opens the operator traits for value structs (`impl
+Add for Vec2` makes `a + b` read as math — a trait method returning `Self`
+is an ordinary group return), and rides `call_indirect` for closures and
+method values unchanged. A heap struct returning through the same ABI is
+untouched: its result list stays one `i32`, its `return` one
+`local.get` — the wasm type section pins both shapes. Refused, each with a
+pointed E0214 diagnostic naming the carrier and the workaround: closure
+captures (the env object is a heap box) and the method-value twin of the
+same law, `dyn Trait` boxing (a dyn box stores one reference),
+`Array` elements and `Map`/`Set` values (slots are reference-sized words — a
+`value struct` still keys a table: the key law boxes the group member-wise),
+enum payloads (payload slots live inside a heap object's tagged layout —
+`Option[P]` and `Result[_, P]` included), `Weak[T]` (a weak reference needs
+a heap object to point at), and the `pub fn` export / `extern` boundary
+(the host ABI carries single values and heap pointers; a `pub fn` export
+returning a value struct keeps its pointed host-ABI refusal). E0214 is the
+family's allocated code. Slices keep their own return refusal (E0216 — a
+returned view would outlive the owner its frame protected; the phase-2 law
+makes a view returnable only over a parameter). Out of scope for 0.1.x,
+each named follow-up rather than a commitment: slice returns (phase 2) and
+`V128` fields (awaiting field layout's 16-byte admission). The third named
+follow-up — inline enums — LANDED 2026-12-20 as the section below.
+
+### Fixed-size arrays: `[T; N]`
+
+*Landed 2026-12-18 (the second ship of the data-layout trio; the compiler
+suite's fixed-arrays pins and the claimcheck probe
+`fixarr/inline-copy-and-index-law` hold the laws below. Slices, the third
+ship, complete the trio.)*
+
+`[T; N]` is an inline, unboxed sequence of exactly `N` elements — the value
+struct's law over `N` same-typed members, so no new representation was built:
+the type system interns every `[T; N]` as an anonymous value struct with
+positional fields `0..N-1` (two occurrences of the same spelling share one
+interned def, and `typesEqual` stays nominal), and the ONE shared member
+order — the group's wasm locals, the byte offsets when the array is a field
+of a containing object, and the parameter ABI — carries all of it. Grammar:
+`[T; N]` is legal in every type position (annotations, parameters, fields,
+generic arguments) — the `[` that leads an expression stays the array
+literal, so the two never collide — with `N` a plain positive integer
+literal; the parser enforces the literal shape, the checker refuses `N = 0`
+and refuses a heap-typed `T` (the eligibility law's twin: `i32`, `i64`,
+`f32`, `f64`, `bool`, `byte`, `char`, a value struct, or another fixed
+array, checked at every resolution site including each generic
+instantiation). Layout: `N` consecutive locals as a binding; nested arrays
+flatten depth-first (`[[i32; 2]; 3]` is six i32 members, element 0's two
+first); as a field, the members embed at the packed offsets the shared
+alignment rule computes. Value law: pure copy semantics, whole and
+element-wise — the move law does not apply, because it exists for shared
+aggregates and a fixed array shares nothing. Two same-typed fixed arrays
+compare equal with `==` member-wise (the builtin structural law the
+statements section's operators spell — since the elements are always scalars or
+groups, the expansion is straight-line compares, no loop).
+
+The checker's central rule: indexing is `a[i]` with `i` a compile-time
+integer literal in `0..N`, on reads and writes alike. An index outside that
+range is a TYPE error — family E0215, the message naming the length and the
+valid range — never a runtime trap, because there is no bounds check behind
+the store and so nothing to recover from; a non-literal index is a type
+error in the same family, naming the honest alternatives (`for v in arr`
+for element iteration, `arr.toArray()` for a computed position on a heap
+array). A fixed-array literal is the array literal spelling under a
+`[T; N]` expectation: the element count must equal `N` exactly (the count
+is part of the type), and the element types unify the way array literals'
+do; without the expectation the same spelling stays the heap `Array[T]`
+literal. The repeat spelling `[v; N]` (`[0.0; 16]` is a `[f64; 16]`) builds
+the same inline group from ONE value expression evaluated once — `N` copies
+of `v`, under the sharing rule the `Array.new(count, fill)` constructor
+carries: a value-semantic `v` is the everyday case, a mutable reference
+type refuses with the same aliasing diagnostic naming the constructor as
+the fix, and a heap-typed `v` (a string, an enum) refuses with the
+non-heap element law, since a fixed array has no heap object to share. The
+count is a plain positive integer literal — exactly the `[T; N]` type
+syntax's law, zero refused — and under a `[T; N]` expectation the counts
+must agree; without one, `v`'s own type decides the element type, and an
+expectation naming a heap `Array[T]` fails the later unify honestly.
+`arr.toArray()` is the one copying escape hatch to a heap
+`Array[T]` — one allocation, then one `push` per element in order (the
+heap array literal's own shape, so RC-insert's borrowed-call rewrite
+recognizes it unchanged); the source keeps its elements. Whole-array
+assignment is `N` element copies (independent copies, like value structs);
+compound assignment follows the element's own scalar rule, and a
+whole-group element (`[[i32; 2]; 2]`'s row) has no arithmetic of its own —
+refused with the pointed message, because no impl can be written on the
+`[T; N]` spelling.
+
+Iteration is `for v in arr` (and `for i, v in arr`): the loop lowers as an
+UNROLLED element sequence — the iterable evaluates once into a group temp,
+then `N` straight-line body copies follow, copy `i` binding the loop
+variable to element `i` and the index to the constant `i`. A `break` sets
+the loop's escape flag so every later copy's guard skips (the guard list
+carries the outer labels' flags too, so a labeled jump out of the unrolled
+loop abandons the remaining copies the same way); a `continue` only exits
+the current copy's region — the next copy IS the next element; a body with
+no jumps emits `N` unguarded copies. Destructuring the loop variable is
+refused (a fixed array yields elements, not tuple fields). Allowed
+placements mirror the value-struct list: locals (deferred init included),
+`let mut` element and member writes through the index (`a[i] = v`,
+`pts[0].x = v` — the place laws walk value-struct and fixed-array chains to
+the binding's own members or the containing object's inline words),
+inline fields of containing objects (a heap struct's fixed-array field
+embeds its members; exactly one object allocates), parameters (the ABI
+is the flattened element members, depth-first in element order), and —
+since the multi-value return ABI landed (2026-12-20) — function, method and
+closure returns: one flattened wasm result per element, the value-struct
+return law with `N` same-typed members, zero RC ops on the move. Refused,
+each with a pointed E0214 diagnostic naming the carrier and the workaround:
+closure captures, `dyn Trait` boxing (the printed
+`[T; N]` spelling reaches no impl header, so a composite carrying one is
+the refusable route), `Array` elements and `Map`/`Set` values (the message
+names `toArray()` — as a key the group is fine, riding the same member-wise
+boxing a `value struct` key does), enum payloads, `Weak[T]`, and the `pub fn` export /
+the refusable route), `Array`/`Map`/`Set` elements and keys (the message
+names `toArray()`), enum payloads, `Weak[T]`, and the `pub fn` export /
+`extern` boundary. Lowering adds no new IR shapes and no new runtime
+functions: the value-struct group shapes (`groupInit` for the literal,
+`groupGet`/`groupSet` for element and member traffic, the emitter's slot
+expansion) and the existing array-allocation path carry all of it. Zero
+heap allocations are pinned by an IR scan (the probe's workload compiles to
+no `allocStruct`/`allocEnum`/`rho_alloc` at all). Out of scope for 0.1.x:
+the refused placements above stay refused for the whole 0.1.x line, as do
+heap-typed elements (the disposal walk's per-element loop is the named
+prerequisite) and `[T; 0]`.
+
+### Slices
+
+*Landed 2026-12-18 (the data-layout trio's third ship; the compiler suite's
+slice pins and the claimcheck probe `slices/view-no-alloc-outlives` hold the
+laws below, example `75-slices` runs the surface end to end). The
+field-path views, the root's observing reads and the builtin slice `==`
+landed 2026-12-19 — the slice-usability round; the compiler suite's
+field-path pins and the `slice/*` claimcheck probes hold those laws.*
+
+A slice is a borrowing view over an `Array[T]` or `Bytes` region:
+`xs[start..end]` yields a `Slice[T]` (a slice of `Bytes` is `Slice[byte]`) at
+no per-element cost and no allocation. The representation is three `i32`
+words — (owner, start, len) — built exactly like the trio's other two
+shapes: an anonymous VALUE struct with the marker (`slice: { elem }`,
+`Slice[T]` interned by its printed spelling), so every group mechanism is
+the value struct's own — one local per word, the parameter ABI flattening to
+three `i32`s, plain member copies for assignment and argument passing, and
+the emitter's slot expansion. A slice is never a heap object: `isHeap` is
+false, the RC pass sees nothing, and the leak counter counts nothing new.
+
+The surface is the minimum the representation supports: creation, `len()`
+(the view's own word — a group read, no call), element access `s[i]` /
+`s[i] = v`, re-slicing `s[a..b]`, `for v in s` (and `for i, v in s`), and
+the `getUnchecked`/`setUnchecked` spellings with their present meaning
+(they skip the slice's own check and nothing else). Equality is builtin:
+`==` / `!=` on `Slice[T]` compares the two WINDOWS structurally — a length
+gate (unequal lengths answer false without touching an element), then the
+element walk through each view's own bounds check — under the same
+element law the `Array[T]`/`Bytes` comparisons spell (an element without
+`==` refuses with that family's voice; a user impl on the slice type
+itself stays refused, the view's surface is the compiler's own). Slices
+expose no further fields, take no user impls, and have no literal:
+`Slice[i32] { ... }`, `Slice.new()` and `impl Slice[i32]` are refused
+(E0216) — the view's spellings are the compiler's own.
+
+The source law: `xs` must name a BINDING of `Array[T]`, `Bytes` or
+`Slice[T]` — or a FIELD PATH rooted at one (`img.data[a..b]`,
+`self.rows[i..j]`, any depth of heap-struct hops; the field-path law
+below). A view holds no reference of its own, so the owner must be a
+named binding — or a named binding's field chain — whose scope the view
+lives inside. A call result (`make().data[a..b]`), an index result or a
+literal has no such owner and is refused (E0216), the message naming the
+owning-snapshot workaround (`let xs = f();` takes an owning reference and
+the view moves THAT binding); a binding captured by an enclosing closure
+or boxed (`let mut` shared with a closure) is refused the same way, for
+the same reason. The bounds evaluate first, in written order
+(`xs[xs.len() - 2..xs.len()]` reads `xs` before the move), then the
+source's words are taken.
+
+Safety is move-based, per the recorded decision "Move-based, using the
+existing move rules" — not a borrow checker. Slicing an `Array`/`Bytes`
+binding moves it: `let s = xs[a..b];` silences `xs` against every
+mutating or moving use — `xs.push`, `xs.set`, element writes,
+reassignment and a second root view through `xs` are compile errors (the
+moved-binding machinery reused, with the message naming the slice law and
+the re-slice spelling as the way back) — while the binding keeps holding
+its owned reference: rc-insert still sees an ordinary owned slot and
+drops it exactly once at scope end, so the reference count cannot reach
+zero while `s` lives and the balance checker needs zero changes. The
+observing reads stay legal: `xs.len()`, `xs[i]`, `xs.get(i)` read the
+header or one element through the binding's own slot — they extend
+nothing, move nothing, and neither the leak check nor the balance checker
+changes (a read inside a closure body still refuses: the closure object
+may outlive the view's scope). Re-slicing a slice moves nothing — the
+view is three scalar words, freely copied. The move law's iteration half
+is the loop rule: a fresh view of a binding declared outside the loop
+body is refused (the next iteration would take a second root view of a
+moved binding), and the kernel idiom is the named workaround — one root
+slice before the loop, slice-of-slice per row, which the outlives law
+makes legal for an outer slice.
+
+The field-path law: `root.f1...fn[a..b]` roots the view at the OWNER
+OBJECT. The view's owner word is a borrowed read of the field's reference
+(the same borrowed chain a mut call's receiver walks — no dup, no
+retain), so the region's lifetime is the field slot's, and the path
+FREEZES while a view over it is live: the root binding cannot be
+reassigned, the viewed chain cannot be rewritten (`img.data = other`), an
+element cannot be written through it, a mutating call cannot run through
+it (`img.data.push(x)` — growth could reallocate the viewed buffer), and
+its owning reference cannot leave the field (`let xs = img.data;`,
+`f(img.data)`) — each could release or replace the region under the
+view. Reads observe in place (`img.data.len()`, `img.data[i]`, sibling
+slots stay writable), exactly like the binding view's reads. The freeze
+is SCOPED: it ends when the view's scope ends, so a loop body can take a
+fresh per-iteration view of an outer root
+(`for row in 0..img.h { let v = img.data[row * img.w..row * img.w + img.w]; }`)
+with no loop rule of its own — the binding loop rule exists because the
+binding's silence is permanent; the field-path freeze is not. One field
+path yields one root view (a second live view over the SAME path refuses;
+re-slice the view instead); sibling fields can hold views at the same
+time. The outlives law rides the shared machinery, with the field-path view's
+owner scope being its CREATING scope (the freeze's honest life — never
+shallower than the root's, which name visibility guarantees), so binding
+the view further out — `let t: Slice[i32];` outside a block, `t =
+img.data[a..b];` inside it — refuses: the freeze would end at the block's
+pop while `t` kept the view, and rewriting `img.data` afterwards would
+release the region under it. Re-slices and copies inherit the creating
+scope through `sliceOwnerScope`, so the law holds through the chain.
+
+The outlives law is one scope comparison: the source's owner scope must
+contain the slice's. Every view records the ROOT owner's scope index (a
+re-slice or copy inherits it through `sliceOwnerScope`), so the law holds
+through the whole view chain, not one hop. A `let` never refuses (its
+binding lives in the statement's own scope, and the source's owner scope
+contains it by name visibility); call arguments never refuse (the callee's
+frame dies inside the statement); parameters never refuse (the caller's
+owner outlives the call by construction). The refusal fires at the one
+binding shape that can break it — a view assigned into a binding whose
+scope is SHALLOWER than the owner's: `let t: Slice[i32];` outside a block
+and `t = xs[a..b];` inside it would dangle after `xs`'s drop (E0216,
+the message naming the law). Per-iteration re-slices of an outer slice
+binding are legal — the root scope contains the loop body by construction.
+
+The bounds law adopts the SIMD window's: creation traps with the kind-1
+record (index = start, length = the source's length, the site's offset —
+the same record the element check and the window check fill) unless
+`0 <= start <= end <= len`, all four compares signed so every boundary is
+exact. It does NOT clamp: a view with silently moved bounds would view a
+different region than spelled (the clamping `slice` in `std/sort` keeps
+its law — it copies). An empty range (`start == end`) is legal and yields
+the empty slice (`len()` answers 0). Element access `s[i]` / `s[i] = v`
+performs the slice's own check (`0 <= i < s.len`, same kind-1 record) and
+then reads or writes through the existing `*_unchecked` runtime helpers
+over `(owner, start + i)` — no new runtime functions and no new IR shapes:
+the check is the `if`-plus-trap shape the assert builtins already lower
+to, and the calls carry `borrowRecv` with the view's owner word as the
+receiver (a non-heap scalar temp — the helper's borrowed twin skips the
+receiver drop, so the view's words and the owner's reference count are
+untouched; a heap element's read dups into the fresh owning reference the
+read yields, exactly like `a[i]`). A byte view rides the bytes helpers,
+whose header shape (len at +12, data pointer at +20, byte-indexed payload)
+both carriers share — `Slice[byte]` views an `Array[byte]` or a `Bytes`
+buffer identically. Writes need no `mut` (as with `a[i] = v`), and a
+slice views LIVE memory: growth is transparent (accesses re-read the data
+pointer each time — the view's own window is fixed at creation), and
+mutation through another alias made before the slice is visible — the
+documented mutable-collection aliasing law.
+
+Refusals, family E0216 (the trio's third code): a slice return whose view
+roots at anything but one of the returning function's PARAMETERS — the
+phase-2 parameter law (module functions, inherent methods and overloads
+return a view over a parameter, the caller's argument owning the region;
+closures, fn values, trait requirements and impls keep the outright
+refusal, and a temporary owner argument refuses at the call site, whose
+region would die inside the call); as a closure capture or method-value
+receiver (the env object may outlive the owner's scope); a `dyn Trait`
+box; an `Array`/`Map`/`Set` element (a key is refused by the key law instead,
+E0207, naming the view's own reason); an enum payload
+(Option/Result included); a `Weak[T]` inner; a struct or tuple field (a
+box; an `Array`/`Map`/`Set` element or key; an enum payload
+(Option/Result included); a `Weak[T]` inner; a struct or tuple field (a
+field lives as long as its containing object, which no one scope
+protects); `Slice[T]` itself as a slice element (an `Array[Slice[T]]` is
+already refused, so the type has no creator); the `pub fn` export /
+`extern` boundary; literal construction; and the source-law, loop-rule and
+outlives refusals above. The value-struct call sites speak for slices:
+`refuseValueStructPlacement` dispatches a slice to the E0216 family, so
+every carrier the two families share refuses once, in the view's own
+voice. `Slice[T]` is spellable in annotation positions (parameters,
+locals, deferred bindings) and inside generic bodies (`fn first[T](s:
+Slice[T]) -> T` instantiates per use like any composite). Lowering adds
+one optional IR field — `loadLocal borrow` for the owner word — and no
+new shapes or runtime functions.
+
+What changed after the first slice, and what waits: the range analysis
+now keys on slice receivers too — a view's len word is a value-struct
+member no alias can reach, so the counting-loop proof accepts it as a
+bound and DELETES the inline check group for bare-counter, pre-step sites
+(`for v in s` included), and the interval analysis runs on the same
+terms: a condition-spelled `while i < s.len()` treats the len word as a
+condition snapshot whose re-derivation the body walk protects (a view's
+words can only change by a rebind, and every other instruction — calls
+included, since a callee receives copies — is length-neutral for it), so
+sites whose index interval stays inside `[0, len)` lose their check
+groups under the same deletion fixpoint, and a loop whose every tracked
+receiver is a view keeps the view's own body law (a heap law beside a
+slice bound stays strict: a foreign call could reach the array). Still
+waiting: the pre-sizing pass never meets a slice (it fills fresh arrays
+by push), and the bulk fill/copy recognitions still refuse slice-store
+loops (their flat-body law and receiver chase are keyed on collections,
+not views, and a rewrite would need to materialize the view words the
+loop splice removes; fill/copy over a slice window is named follow-up).
+Outside a proven loop every slice access keeps its check, and the
+explicit `*Unchecked` hatch is unchanged. SIMD windows over slices and
+scope-end un-move are out of scope for 0.1.x too: named follow-ups, not
+commitments.
+
+### Inline enums: the two-layout law
+
+*Landed 2026-12-20 (the data-layout trio's named follow-up; the compiler
+suite's `inline-enums.test.ts` pins, the claimcheck `enum/` probes and
+`docs/status.md`'s `## enum` section hold the laws below).*
+
+An enum whose every payload is a non-heap type and whose widest variant's
+flattened payload fits a tag word plus TWO payload words is represented
+INLINE: the value is a group of plain wasm locals — member 0 is the variant
+index (the plain tag word; a boxed enum's tag packs a type id, but a group
+never lives on the heap, so it carries none), the payload words follow at
+the alignment rule — copied by value, never allocated, never counted by the
+RC pass, never seen by the disposal walk. The eligibility law is checked at
+the declaration and re-stamped at every generic instantiation after all
+units' types are known: every payload must answer `isHeap` false — scalars,
+value structs and tuples, fixed arrays, other INLINE enums — `V128`
+excepted (it stays out of every embedding), and the widest variant's flat
+word count must be two or fewer. A payload-less enum qualifies trivially.
+ONE heap payload anywhere — a `string`, a `Bytes`, a heap struct, a boxed
+enum — keeps the whole enum on the boxed layout, byte-for-byte the bytes the
+pre-inline compiler emitted (pinned: a fully boxed program's module is
+byte-identical across the landing).
+
+The member layout is one order the whole pipeline shares, exactly the value
+struct's law: the group's wasm locals, the byte offsets when the enum
+embeds inside a heap object, and the parameter/return ABI. Payload slots
+are variant-independent — slot s begins after the widest per-slot span of
+slots 0..s-1 — and each slot's declared WORD is the widest member any
+variant puts at that position (an `Ok(i64)` beside an `Err(pair)` declares
+its first payload word `i64`), so an i64 payload stays bit-exact next to a
+narrower variant whose word reinterprets at the copy sites (float pairs
+bit-reinterpret; integer pairs wrap and zero-extend, both bit-preserving
+for the word itself).
+
+Placements: locals (deferred initialization and `let mut` re-assignment
+included), parameters and returns (the multi-value ABI carries an inline
+enum as its tag plus payload words — a `find` answering `Option[i32]`
+allocates nothing over 100 000 calls, the acceptance pin), and heap-struct
+fields (the enum's members embed at the field's offset; a field read or
+write carries exactly the RC traffic a scalar field has — none).
+`match`, `if let`/`while let`, the `?` operator, the method surface
+(`isSome`/`isNone`/`isOk`/`isErr`/`unwrap`/`unwrapOr`/`map`/`mapErr`/
+`andThen` — Result keeps its no-`unwrap` law on both layouts) and the
+`Show` printer follow BOTH layouts with identical answers; the std map and
+string lookups gained flat inline flavors (`rho_map_get_o` and friends)
+so a `Map[K, Option[V]]` read allocates nothing when `V` is a value type.
+
+Refused, each naming the carrier and the boxing alternative in a pointed
+E0223 diagnostic (the inline family's code): `Array`/`Map`/`Set` elements
+and keys (collection slots are reference-sized words — the message spells
+the `Array[BoxedOpt]`-over-`struct BoxedOpt { v: ... }` alternative), and
+closure captures (the env object stores reference-sized slots — pass the
+value as a parameter, or capture a holding struct). The `pub fn` export and
+`extern` boundaries refuse an inline enum too (the host ABI carries single
+values and heap pointers — the wasm multi-value results stop at the
+internal call edge): hold the value in a plain struct to cross, or spell
+the enum with a heap payload so it stays boxed. A boxed enum's payload
+slots admit non-heap groups member-wise (the value-struct-payload law), so
+`Option[P]` over a value-struct `P` embeds without a refusal. Out of scope
+for 0.1.x, named follow-ups rather than commitments: inline collection
+elements (the refusal's lifting), inline closure captures, and a multi-
+value export ABI.
+
+### Mutating methods: `mut self`
+
+*Designed 2026-12-17; LANDED — everything in this section compiles and runs.
+This section is the design the shipped implementation follows.*
+
+A mut method is a method whose receiver binding is mutable, spelled
+`fn bump(mut self)` — `mut` before the binding it relaxes, the one reading
+of `mut` the grammar already has (`let mut`, the
+statements section). A method's receiver IS a
+binding: every parameter, `self` included, is declared immutable by
+`checkFnBody` (`checker.ts`), so before this shipped, `self.n = self.n + 1;`
+failed with `cannot assign to field of immutable variable 'self'`, and
+`mut self` declares that one binding mutable. The alternatives argue
+themselves off. `self: mut` or a `mut Counter` type would invent
+type-level mutability, which rho does not have: mutability is a binding
+property (`checkAssignStmt` reads the binding's `mutable` flag, never a
+type). `self: T` already means an ordinary parameter — only a bare `self`
+gets the parser's `isSelf` flag (`parseParamList`, `parser.ts`), so
+`fn grow(self: Counter)` is refused with `must take 'self' as its
+first parameter`. `mut fn bump(self)` would mark the function rather than
+the receiver — a concept rho has no other use for, and two trait-requirement
+spellings where they need one. The call site adds no spelling:
+`c.bump()` either way — mutability belongs to the method's declaration,
+not the call. The formatter and the doc/LSP
+signature printers carry the modifier in their declaration spellings
+(`format.ts`, `doc.ts`'s `fnSignature`, the LSP's `formatFnSignature` — the
+resolved hover prints `mut self: <Type>`).
+
+The receiver law. Every ordinary (immutable) method receiver is an owned copy: the call
+evaluates the receiver into a fresh argument temp (`lowerCall`'s method
+branch, `lower.ts`), the RC pass turns that read into a retain, and the
+callee owns the argument and drops it at frame end (`processFn` and
+`collectFrameEndDrops`, `rc.ts`). A mut method keeps the ABI and changes
+the contract: the callee receives a BORROWED view — no retain at the site,
+no drop in the callee, the caller's binding keeping its ownership before
+and after the call. This is the same borrowed-receiver law the runtime's
+`_b` variants already implement for builtins (`BORROW_RECEIVER` and the
+`borrowRecv` IR flag) — picked there by rc-insert's scan-proved elision
+(`findBorrowTarget`), here unconditional, decided by the method's
+declaration the way `extern` calls already decide `borrowArgs` at lowering
+time. The borrow is recorded nowhere: the header's counts are untouched —
+the callee's view is protected by the caller's live reference, which
+cannot end while the callee runs (the same by-construction outlives
+argument the slices design makes).
+
+The place law: the receiver of a mut call must be a mutable place — a
+`let mut` binding or a field chain over one (`c.bump()`, `p.inner.grow()`
+with the root `let mut`); a field step borrows in place, the field slot
+living at its layout-computed offset in the caller's allocation. Every
+other shape is refused (below): call results and literals (`make().grow()`
+— the temp's only reference dies at statement end, so the mutation would
+be silently lost), immutable roots, and paths through index or
+method-call steps (`arr.get(0).grow()` — an element read hands back a
+fresh owned reference; borrowing it is the named follow-up). Aliasing and
+the move law: a mut call moves nothing — the receiver binding stays fully
+usable, as immutable calls leave it — and mutations through the
+receiver are visible through every alias, the documented aliasing law user
+structs already follow (a plain `let` takes a second owning reference; a
+write through the `let mut` alias is visible through the immutable one).
+
+The body law. Inside a mut method, `self` is a mutable, non-moveable
+binding: field reads and writes work, a mut call on `self` or on a field
+of `self` reborrows, and every other mention of `self` is a READ — the
+borrowed slot is never consumed, so passing `self` to an immutable method
+or returning `self` dups, handing the other party its own owning reference
+(`return self` returns a fresh owner — the receiver object gains one more
+alias). The two consuming spellings are refused: capturing `self` in
+a closure (struct captures move — the
+statements section), and taking a method value of a mut
+method (`let f = c.bump;` — a method value is a closure over a COPY of the
+receiver, so the mutation would be lost; the `mval$` thunk loads that copy
+from env+16).
+
+RC discipline. What the balance checker must see: the receiver enters the
+callee as a borrowed slot and leaves as it entered — zero drops in the
+callee, zero retains at the site; the object's one drop stays at the
+caller's scope end. The change is one rule in
+`rc.ts`: `processFn` initializes borrowed parameters to their own slot
+state instead of `"owned"`, `collectFrameEndDrops` skips them, and the
+verifier treats a borrowed slot alive at exit as balanced (both its
+diagnoses key on owned slots). A consuming use of a borrowed slot would
+trip the `E0900`
+internal tripwire; the body law's refusals are what keep it unreachable,
+and the tripwire remains the compiler-bug backstop. Nothing else
+moves: reads ride the existing load/dup pair, field writes ride
+`storeField`/`dropField`, and the leak check (`__rho_live_objects`) counts
+nothing new — a mut call performs two fewer RC operations than the
+immutable form (no retain, no drop), the same accounting the `_b` variants
+already bank.
+
+Lowering. `let mut c = Counter { n: 0 }; c.bump();` compiles to the
+literal's `allocStruct` (unchanged), `c` in one i32 local holding the
+struct pointer, and `call $Counter__bump(c)` — the pointer as the first
+wasm argument, no `rho_dup`, and nothing returned: the callee cannot
+consume or drop the receiver, so the caller's allocation stays live
+before, during and after the call.
+Inside, `self.n = self.n + 1` is the ordinary field path — `i32.load` at
+the field's `layoutStructFields` offset, `i32.add`, `i32.store` — the same
+pair any `let mut` field write lowers to; the frame emits no `rho_drop`
+for the parameter. The checker records the mut-ness on the resolved call
+(the `methodCalls` map), and the lowerer marks the call `borrowRecv: true`
+with the receiver argument read as a borrowed load. No new IR shapes
+beyond extending that flag to user calls, no new runtime functions, no
+signature change: `self` stays params[0], one i32 handle.
+
+Refusals, family E0218 (allocated to the one-mutability-law family — the
+next code after the constants landed: E0214 is the value-struct
+refusal set, E0215 the fixed-array indexing family, E0216 the slice
+laws family and E0217 the top-level-constant family; and since
+fixed arrays landed, a fixed array of
+value structs as a receiver is likewise outside, the same wording: the
+borrowed-receiver convention rides the pointer ABI and an inline group
+of scalars has no pointer):
+a mut call whose receiver is not a mutable
+place (the message names the law and the `let mut` fix); under the one
+mutability law (the next section) the same refusal covers every write
+through a binding — the builtin mutators and index writes take this voice
+with the method named; a receiver path
+through a non-field step (the message names the aliasing workaround,
+`let mut it = arr.get(0); it.bump();` — the write lands in the object the
+array still references); `mut self` in a trait impl (trait requirements
+cannot spell receiver mutability in the first slice, and the dyn path's
+by-value payload forwarding has no borrowed slot); `mut self` on an
+operator-trait method (the operator laws pin by-value `self`); a mut
+method on an enum (no payload-write surface — no payload store exists in
+the IR — until payload mutation is its own design); a mut method on a
+value struct (the
+borrowed-pointer convention has no representation for an inline group of
+scalars; field-wise in/out expansion is the named follow-up); a method
+value of a mut method; a closure capture of `self` in a mut body; and a
+mut call on a bare type parameter (a bound cannot require it — the
+static-dispatch law needs the bound to provide the method). Each
+diagnostic names its carrier and the workaround, in the diagnostics
+registry's message style (`spec/internals/diagnostics.md`),
+one per site with no cascades — a refused declaration is not registered,
+so a call site cannot reach the signature the checker refused.
+
+Out of scope for 0.1.x, named follow-ups: trait
+requirements and `dyn Trait` dispatch with mut receivers; mut methods
+reachable through trait bounds (generic static dispatch); mut methods on
+value structs; borrowed element reads (index-step receiver paths); a
+general borrow surface over user types (mut self is the ONE borrowed slot
+this design adds — no `&`-style immutable borrows are designed); and the
+method-value form of mut methods. The statements section's
+method-value sentence "`self` is an
+immutable binding, so a method never mutates its receiver" carries its
+exception since this landed.
+
+The open questions the design left, answered as
+shipped: the IR spelling of the borrowed parameter is a flag on `IrLocal`
+(`borrowedRecv`, on the receiver parameter only) and the slot state the
+verifier sees is `"borrowed"`; rc-insert's borrow-elision scan did NOT learn
+the immutable calls a mut body makes on its own receiver (`self.report()`
+still retains and drops — correct, and the `findBorrowTarget`-style rewrite
+for user calls is the named follow-up); the doc and LSP signature spellings
+carry the modifier (`rho doc` lists `mut self`, the LSP's resolved branch
+prints `mut self: <Type>`, the written-declaration mirror prints `mut self`);
+and the formatter's wrap behavior reuses `paramText`, so a wrapped parameter
+list prints `mut self,` as the first line, modifier included.
+
+### The one mutability law
+
+*Landed 2026-12-20; breaking — the migration flipped every declaration the
+mutators reach, and the `mut self` receiver law above is one case of this
+one law.*
+
+Mutability is a property of the BINDING, and every write through a binding
+requires a mutable root. The write surface: a field write (`p.x = v`),
+a builtin mutator call (`push`, `pop`, `set`, `setUnchecked`, `insert`,
+`removeAt`, `clear`, `truncate` on an `Array`; `push`, `set`,
+`setUnchecked` on `Bytes`; `set`, `remove` on a `Map`; `add`, `remove` on
+a `Set`; `setUnchecked` on a `Slice`; the SIMD window stores
+`storeF32x4`/`storeI32x4` and their `*Unchecked` twins), an index write
+(`a[i] = v` and its compound forms, over an `Array`, `Bytes`, a fixed
+array or a slice), and a `mut self` call (`c.bump()`). Each refuses with
+E0218 when the receiver's root binding is a `let`, in the mut-self voice
+with the method named: `receiver of a mut call must be a mutable place:
+'xs' is immutable, and 'push' writes through the caller's object — change
+its declaration to 'let mut xs'`. A write through a fresh temporary the
+value would die in (`Array.new().push(v)`) refuses the same way with the
+bind-first fix. Field writes through a `let` root were already the
+assignment law's refusal; the builtin mutators and index writes joined
+them so "immutable by default" is true for collections the way it has
+always been true for structs. Before this landed, `let xs = Array.new();
+xs.push(1)` compiled — the one place the law did not reach.
+
+Readers stay free on `let`: `get`, `getUnchecked`, `len`, `has`, `keys()`,
+`values()`, `getOr`, `contains`, `indexOf`, `first`/`last`, `chars()`, the
+snapshot and slice reads — iteration included, because `for (k, v) in m`
+snapshots the table at loop entry, so iterating a `let` map is a read, not
+a write.
+
+A parameter is a binding like any other, and so is a `for` element
+binding: a body that writes through one declares it mutable — `fn fill(mut
+xs: Array[T])` on a declaration, `fn(mut m: Map[K, V]) -> unit` as a
+closure parameter, `for mut r in rows` in a loop header (the optional
+index binding of the `for i, v in items` form stays an immutable counter
+either way). The caller owes nothing: a `let` binding may be handed to a
+`mut` parameter, because arrays are references — the callee's write is
+visible to the caller, which is exactly what the parameter's own `mut`
+spells. A receiver through an index step (`grid[i].push(v)`) takes its
+root binding's mutability — a builtin mutator takes the receiver by value
+and writes through the shared object, so the write is real wherever the
+object lives (the borrowed `mut self` receiver cannot ride an index step;
+that refusal above is unchanged). Each refusal names its binding and its
+fix — `let mut x` for a declaration, `mut xs: T` on the header, `for mut
+x` in the loop header — and `rho lint --fix` (planned, item 43) rewrites
+the declaration line.

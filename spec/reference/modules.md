@@ -1,0 +1,531 @@
+# Programs and modules
+
+A program, its modules and their imports: the `main` law, the import and
+dependency rules, tests, the build modes (`debug`, `coverage`), the drop
+hook, the leak report and the cycle lint, the documentation conventions,
+and top-level constants. The headings the syntax index does not cover (the
+build modes, the tooling sections) are tooling laws, not language
+constructs — their pins live in the compiler and CLI suites. The section's
+rules name their diagnostic families inline — E0201 (export boundary),
+E0202 (extern boundary), E0209 (modules and paths), E0210 (import paths and
+module names), E0211 (unresolved imports), E0212 (ambiguous imports),
+E0217 (top-level constants), E0221 (the drop hook's impl law), W0202
+(deprecation), W0211 (module shadowing); the registry — one row per code,
+the single source of truth — is `spec/internals/diagnostics.md`.
+
+A program is a root file that exports a `main` function; its return value — an `i32`, an
+`i64` or `unit`, or a `Result[T, E]` over one of those — is the result of the program;
+`main` takes no parameters. A file without a `main` at all is accepted as a library by
+`rho check` and `rho build`, and a module that defines `main` is a diagnostic: the root
+owns the entry point. `rho check <file>` keys the rules on the file's own project:
+outside a project the file IS the program and the root law applies; inside one, the
+entry and a `*.test.rho` check as the programs they are — the same root rules, the
+manifest's `[dependencies]` routing their imports — while any other file checks as a
+module, exactly the way an import of it compiles: `pub` stays the module's
+public-surface notation, the export rules do not apply, and `main` there is still
+E0210.
+
+A `Result` main makes a fallible program's whole body one `?` chain. The two arms
+answer the runtime contract:
+
+- `Ok(v)` is the value main returns: exactly what a `v`-typed main would have done —
+  a quiet run echoes `v` on stdout and an integer `v` is the exit status truncated to
+  the low byte, `unit` exits 0.
+- `Err(e)` fails the run. The module itself prints one line to standard error —
+  `error: <e> at <file>:<line>:<col>` — where `<e>` renders exactly the way `print`
+  renders the same value: the raw text when `E` is a printable scalar (numbers, `bool`,
+  `char`, `string`), and when `E` is an enum the Show source shape the printing section
+  defines — a payloadless variant bare (`NotFound`), a payload variant parenthesized
+  (`NotFound(3)`, `NotFound("gone")` with the quoted-nested string law, `Bad(3, "x")`) —
+  through the error type's own `Show` impl when the program writes one, else through the
+  compiler-provided default the epilogue materializes for exactly this need; an enum no
+  printer can serve (a member `Show` refuses) falls back to the matched variant's name.
+  The position is the site in main that exits: the `return` that
+  produced the Err, the `?` that propagated it, or main's tail. The run then ends the
+  way a checked runtime failure does, so the exit status is nonzero under every engine
+  (`rho run` exits 1, wasmtime's trap likewise). The trap
+  record carries kind 7 with the site offset and — for a `string` payload — the
+  payload's address, which is what `rho test` quotes in its failure report.
+- The ok type `T` stays inside the statuses main already admits (`i32`, `i64`,
+  `unit`), and `E` must be a type the diagnostic can render: a printable scalar or an
+  enum. Anything else is a compile error naming the law.
+
+A program reads one line of standard input at a time with `readLine()` (WASI `fd_read`;
+the newline is stripped, and the empty string comes back at end of input). One consequence
+to design around: a blank line and end of input are indistinguishable — both come back as
+the empty string, and calls at end of input keep returning it. A reader that must tell them
+apart (a parser feeding on a stream, for instance) bounds itself by the input's declared
+line count or a documented cap.
+
+### Imports and multi-file programs
+
+`import "vector.rho";` at the top level of a file pulls in another file. The path is
+resolved relative to the importing file's directory, and the file's stem — which must be
+a usable identifier — becomes the module's name. An import without the `.rho` extension
+names the `.rho` file: `import "vector";` and `import "vector.rho";` are the same
+module, spelled two ways. `import "std/json" as j;` names the module in this file: the
+alias is an ordinary identifier (a keyword cannot spell one, it must not collide with a
+top-level item of the importing file, and the built-in `Option`/`Result` stay
+reserved), and it replaces the stem entirely — so a file whose stem is no usable
+identifier becomes importable under a name that is.
+
+Module names live **per file**: another file may bind the same path — or a different
+file with the same stem — under any name it likes, and two dependencies can both ship a
+`vec.rho` (a file wanting both spells two aliases). Two imports of ONE file that land on
+the same name are one compile error naming both lines and the `as` fix; the same
+resolved file imported twice is one module bound under every name its imports spell.
+
+The law:
+
+- Every imported item is used **qualified**: `vector.Item` for types, enums, traits and
+  structs, `vector.fn_name(...)` for functions, `vector.Color.Red` for enum variants.
+  Inside its own file an item keeps its plain name; two files can both define `helper`
+  without colliding. An alias qualifies the same way (`j.parse`, `j.Color.Red`) and
+  the formatter prints it back unchanged.
+- **Method-call sugar resolves over the imported units**: a call `recv.name(args)` the
+  receiver's own surface cannot answer — built-in methods, impl and trait methods, the
+  enum vocabulary — resolves to an imported unit's free function `name` whose first
+  parameter takes the receiver: `import "std/text";` makes `s.contains(needle)` call
+  `text.contains(s, needle)`. std is an ordinary dependency, so every imported unit
+  participates; a root-file fn never does (its bare name is not reachable qualified).
+  Resolution rides the ordinary call machinery — a plain function checks like the
+  qualified call, an overload set picks its member per call site, and a generic
+  infers from the receiver like any argument (`xs.map(fn(x) => x * 2)` over std/iter)
+  — and the receiver's own surface always wins over the sugar. When several units'
+  functions take the receiver, the call is an ambiguity naming both signatures
+  (E0205, the `calls & overloads` family; the qualified spelling is the
+  disambiguator). The ambiguity is a property of the import set, not of the call
+  site: with `std/text` and `std/arrays` both imported, `"ab".repeat(3)` is one,
+  and the diagnostic answers with both spellings (`text.repeat`,
+  `arrays.repeat[T]`) and the fix — the qualified call `text.repeat("ab", 3)`,
+  or a trimmed import set.
+  When the name exists on some imported unit but nothing takes the
+  receiver — the receiver's type refuses it, or the receiver is a shape the sugar
+  does not handle (a slice view's creation, `?`, a block; a binding, a literal, a
+  field or index chain over one, a call result, and collection literals it does) —
+  the no-method error (E0206) keeps its wording and names the qualified call:
+  `'util.substring' is a free function of an imported unit; call it qualified with
+  the receiver first: 'util.substring(s, ...)'`. A name no imported unit offers
+  keeps the plain no-method error.
+- **Nothing is re-exported**, not transitively: if `vector.rho` imports `math.rho`, the
+  root does not get `math.`. Each file imports what it uses, and a qualified reference
+  to a module the file does not import is a diagnostic — the pointed kind when the
+  name matches a unit the host enumerated (the toolchain's std, a project
+  dependency): `unknown name 'text' — std/text exists but is not imported; add
+  'import "std/text";'` is the whole message, the fix as the primary text. A
+  name nothing offers keeps the plain unknown wording, so a typo earns no false
+  hint.
+- **Cycles are compile errors** naming the chain (`circular import: a -> b -> a`). The
+  same file imported twice through different spellings is one module.
+- The language server holds the aliases the same way: go-to-definition on an alias —
+  the `as` name or any `j.` qualified head — opens the target file, renaming an alias
+  is a file-local rename (the `as` token and every use in that one file), and the
+  auto-import quick fixes always generate the plain form; `rho doc` titles a module
+  with its stem, whatever its importers call it.
+- Imported modules are checked as part of the program, and their diagnostics are
+  reported under their own file name. Generic functions monomorphize per use site,
+  across module boundaries.
+- Only the **root file owns `main`**; a library module without one stays valid.
+- `rho build`, `rho check` and `rho run` resolve imports from disk, relative to the
+  input file; the language server resolves them through the same project law (a strict
+  manifest scanner, drift-pinned against the CLI loader), and its go-to-definition
+  follows qualified references into the imported files and dependency roots. Rename and
+  references (`textDocument/prepareRename`, `textDocument/rename`,
+  `textDocument/references`) cross the project: a reverse-import index finds the files
+  that import the open one, so renaming an exported item updates its importers through
+  one workspace edit, references list the reverse sites, and workspace symbol search
+  covers indexed files no editor has open. Whole-document formatting
+  (`textDocument/formatting`) stays within the open document. The playground compiles
+  multi-file projects too — the example dropdown opens them as multi-tab projects, and
+  a source that declares an import compiles as a project.
+
+### Path dependencies
+
+Inside a project — a directory with a `rho.toml` manifest, found by walking up the way
+cargo does — a `[dependencies]` table maps a dependency NAME to a directory inside the
+project:
+
+```toml
+[dependencies]
+geom = "vendor/geom"
+```
+
+The value is a bare relative path, resolved against the manifest's directory; a `path:`
+or `file:` prefix is rejected by name rather than silently read as a directory name
+(the npm spelling lives in the next section). Every path dependency must stay strictly
+inside its declaring project — no absolute paths, no
+`..`, not the project directory itself — which points every dependency edge strictly
+down the directory tree and makes the dependency graph acyclic by construction.
+
+The law:
+
+- An import names the dependency explicitly as its **first path segment**:
+  `import "geom/vec.rho";` resolves `vec.rho` under the dependency's root, and the
+  file's stem (`vec`) is the module name as always. A bare `import "vec.rho";` never
+  reaches into a dependency.
+- The candidates are, in law order: the importing file's directory first, then the
+  named dependency's root; at each location the exact path first, then the path with
+  `.rho` appended for an import that does not already end in it — so
+  `import "geom/vec";` and `import "geom/vec.rho";` name the same file. An import
+  **more than one** candidate could answer is a compile error naming them all — an
+  import must resolve to exactly one file.
+- Each project's table routes only **its own files**: a file's owner is the deepest
+  scope whose directory prefixes its path, so a dependency that carries its own
+  `rho.toml` (transitive path dependencies) resolves its own imports against its own
+  table. A dependency without a manifest is a plain source directory.
+- Module names are **per file**: a dependency's `vec.rho` is reached as `vec.` wherever
+  its stem is the bound name, two dependencies can both ship a `vec.rho` (imported side
+  by side under two aliases), and one file binding the same name to two different
+  modules is the collision error of the previous section.
+- Import cycles across project bounds stay compile errors (`circular import: …` names
+  the chain).
+- `rho check` (with no file argument), `rho build`, `rho run`, `rho test` and
+  `rho package` honor the table. `rho package` ships the used dependency sources at
+  their project-relative paths, each reached dependency's `rho.toml` beside them, so
+  the archive unpacks into a project that rebuilds; unused dependency files are left
+  out — reachability decides.
+- This section is the **path spelling only**: there is no registry resolution, no git
+  resolution and no lockfile — and the npm spelling is the next section's subject.
+
+### npm dependencies
+
+A dependency declared with the inline-table spelling is an npm package the project
+installed:
+
+```toml
+[dependencies]
+words = { npm = "^4.0.0" }
+```
+
+Installing is npm's job — `npm install words` lays the package's `.rho` sources under
+`node_modules`, and the compiler never fetches. A project whose declared npm
+dependency is not installed fails with a manifest error naming that command, and the
+range string is the author's note: npm's package.json pins the truth, so the compiler
+accepts any non-empty range and resolves none of their grammar.
+
+The convention a rho npm package follows is the simplest one that mirrors how
+JavaScript imports resolve: **the package ships `.rho` files under its package
+root**. `import "words/case";` resolves `node_modules/words/case.rho`, and
+subdirectories give qualified sub-imports — `import "pkg/sub/mod";` finds
+`node_modules/pkg/sub/mod.rho`. No manifest key declares anything: the files are the
+declaration. (A compiled rho package — the `rho build --lib` artifact set, its
+package.json carrying a `rho` field that names the module — is the other kind of npm
+rho package: it serves JavaScript consumers through its glue, not rho sources through
+the compiler.)
+
+The resolution law is the walk Node itself uses: the nearest
+`node_modules/<name>` walking up from the declaring project's directory answers, so a
+project shadows anything a parent workspace installed, and a nested install shadows a
+flat one. An npm dependency may carry its own `rho.toml`; its table — path and npm
+entries alike — routes its own files' imports, transitively. Where a path dependency
+must stay strictly inside its declaring project, an npm dependency legitimately
+escapes it — npm decides where node_modules sits, inside the project or in a parent —
+but npm's tree still points strictly down, so the dependency graph stays acyclic, and
+`rho package` ships the used npm sources at their `node_modules/...` project-relative
+paths like any other dependency: the archive unpacks into a project that rebuilds.
+
+The toolchain's standard library is a builtin dependency of the same shape. Every host
+(the CLI, the language server, the browser hosts) registers the std directory it ships
+under the dependency name `std`, so `import "std/json";` — or the `.rho` spelling —
+resolves there with no manifest entry at all; the compiler has no std-specific code,
+only the host's registration. The registration follows one resolution order, top to
+bottom: an explicit `[dependencies] std = ...` entry wins (a vendored directory the
+project declared); then the npm-installed `@play-rho/std` — the nearest
+`node_modules/@play-rho/std/std` walking up from the project, the units directory the
+package ships — so `npm install @play-rho/std@<version>` pins the project's std even
+when the toolchain bundles another; and last the bundled std itself, the default. The
+std units' own imports stay relative (`std/json.rho` imports its siblings by bare
+name) — the units are siblings of one toolchain version, while a relative import in
+your own files always means your project.
+
+### Runtime failures
+
+Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
+`unwrap()` on `Option.None` traps with the kind-8 record (the fixed "unwrap on
+None" message in the static pool, the call site as the reported position), a `for`
+over a `Map`/`Set` whose table changed underneath it traps with the kind-11 record
+(the fixed "map changed during iteration" message, the loop as the reported
+position, both generation words in the record), and
+unbounded recursion traps with the kind-4 record once a function's frame would
+take the charged stack past the build's budget: `stack budget exceeded (used N of
+B bytes) at file:line:col`, naming the recursive function's declaration. The
+budget is bytes, not calls — each frame is charged its slots plus its peak
+operand-stack depth at emit time (plus a fixed overhead standing in for the
+engine's own per-frame cost), so a frame-heavy recursion dies on rho's record
+instead of the engine's raw stack overflow. The default budget is 524288 (512
+KiB, the smallest native wasm stack across V8, JavaScriptCore and wasmtime minus
+a margin); `stack-budget = 0` in `rho.toml` — or `stackBudget: false` on the
+compiler API — removes the check entirely, leaving the engine's overflow as the
+only backstop. Allocating past the linear
+memory limit does not import anything non-standard: the growth refusal compiles to a
+trap that carries the kind-2 failure record, so the module stays a plain WASI command
+(`rho run` prints `out of memory` on stderr and exits with status 1;
+`@play-rho/compiler` throws `RhoOOM` from `instantiateRho`). A build with
+`oom = "hook"` opts into the other shape: the module imports a `rho.oom` host
+function and calls it when `memory.grow` refuses, for hosts that want to own the
+abort — that import is the one non-standard import rho has, and it is off by
+default (the module boundary, `spec/internals/abi.md`).
+
+The abort is the whole out-of-memory contract. Every runtime allocation happens
+before the state changes it enables: an array's length and buffer pointer move only
+after the growth allocation succeeded, a concatenated string is built before its
+operands are released. When the abort fires — the trap in a default build, the host
+hook in a `oom = "hook"` build — no half-mutated collection exists. The abort ends
+the wasm call at that point, and the emitted code traps immediately after the call —
+so even a host shim that returns instead of throwing cannot resume the module. An
+aborted instance keeps no recoverable state: a caught `RhoOOM` means
+the program is gone, not paused, and re-calling its exports just fails again; the
+only response is to instantiate the module fresh (with a larger memory limit if one
+is warranted). Out of memory is not catchable from rho code, and no in-run recovery
+is offered.
+
+### Tests
+
+A file named `*.test.rho` is a test program — an ordinary one: it may import, print and
+read its own sources. Its verdict is its run's exit status: it must compile, run without
+trapping, and `main()` must return 0; anything else fails the test. A test states its
+expectations in code, as checks — the conventional shape is a `std/test` `Suite`, whose
+`s.exitCode()` is `main`'s return — never in comment headers, which stay prose. The
+optional leading `// title:` comment only names the test.
+
+`rho test` runs those files. With no paths it discovers them under the current directory
+(skipping `node_modules`, `build`, `dist` and hidden directories), and each path argument
+is one file to run as given or a directory to search the same way. A test reached through
+its project — no paths while the working directory sits inside one, or a directory
+argument — compiles with that project (the manifest's `[build]` options and
+`[dependencies]` graph); a test file named directly stays single-file. Both engines are the
+ones `rho run` uses, a compile error or a trap is a failed test rather than a crashed
+runner, and the exit status is 0 only when every test passed. A failed test's result line
+is followed by the output the run itself printed — the suite's failure report — so a
+broken check names itself. The files run in parallel — each on its own worker thread
+through a pool as wide as the machine's cores — while the verdict lines keep the
+discovery order (sorted paths): a file's verdict prints the moment every earlier file's
+verdict has printed, so the output reads exactly like a serial run's. `--timeout S` bounds
+each file's whole run, compile included: a file still going when the limit lapses fails
+naming it, with whatever it printed under the line — the default is 60 seconds, and
+`--timeout 0` disables the limit. `--coverage` compiles every file as the coverage build —
+one `i32` counter per statement, bumped by the statement's slot at the top of its range,
+the statement map riding the `rho_debug` section's `cov` payload — and each file's summary
+prints under its result line: per source file, the statements its run covered over the
+file's total, with the covered line ranges. The counters are read out of the run's own
+exported memory after `main` — a failed or trapped run reports the coverage its partial
+run reached — and the lines resolve through the same offset law the compile diagnostics
+use, so a report's numbers are checkable against the source by eye. The suite's merged
+total prints after the summary; `--lcov <file>` writes the same numbers as an LCOV
+tracefile (`SF` per source, `DA` per line, `LF`/`LH` sums, `end_of_record`; `-` means
+stdout). Both need the in-process engine's counter table, so they refuse beside
+`--wasmtime`.
+
+### Debug builds
+
+`debug = true` in `rho.toml`'s `[build]` table (or the same compiler option in the
+API) turns a build into a debug build. A debug build keeps `debug_assert` checks —
+with debug off, the default, a `debug_assert` call compiles to nothing and its
+condition is not evaluated, which is why a `debug_assert` condition must be
+side-effect-free — and instruments every source-level `+`, `-` and `*` on `i32` and
+`i64` with an overflow check. The arithmetic still computes the wrapped two's
+complement (the raw operators are the wasm contract), but before the wrapped value
+can carry on, the run traps with a located record — `integer overflow at
+<file>:<line>:<col>`, the same shape a division fault reports. The record's operand
+words carry the right and left operands' low 32 bits and the operator's site, so a
+host reads which values wrapped where; `rho run` prints the line above.
+
+The checks are exact at every boundary: `-2147483648 + -1`, `2147483647 - (-1)`,
+`2147483647 * 2`, `-2147483648 * -1` and their i64 twins all trap; in-range
+arithmetic — `2147483647 + (-1)` included — never does. Release builds carry no
+checks at all: the operators wrap silently and the emitted module is byte-identical
+to the unchecked shape — the debug module is the only one that grows. Three edges
+stay unchecked in every build: arithmetic the language itself introduces (loop
+steps, addressing) is not a source operator; `byte` arithmetic keeps wrapping
+modulo 256 (the byte mask law); floats overflow to infinities per the wasm float
+law. The explicit forms — the `checked_*` methods and `std/checked`, wrapping and
+saturating included — are exact in both builds and stay the home of deliberate
+overflow handling: a suite that pins wrapped values is a release artifact, because
+in a debug build its own wrap-computing checks trap at their operators.
+
+A debug build also keeps a shadow call stack, so a trap prints more than one
+line. Every call pushes one entry onto a linear-memory stack — the calling
+function's name and the call site's offset — and every return path pops it;
+a trap unwinds without running any return path, so the frames that were in
+flight are still there when the host reads the memory after the trap. `rho
+run` prints them under the trap's own line as `at <fn> (<file>:<line>:<col>)
+← <caller> (<file>:<line>:<col>) ← ...`, innermost first; the innermost line
+of the whole stack is the trap line itself, which already names the faulting
+site. A runaway recursion keeps every frame the stack budget admits, so the
+render is depth-capped: the innermost 20 frames, then `... N more`. The
+shadow stack is linear memory, so the run is engine-independent by
+construction — under every engine the program behaves the same and the bytes
+survive the trap; the located rendering is the host's, and an external
+`wasmtime run` — which exposes no memory after a trap — shows its own crash
+report, the same boundary the trap record itself has. `main` and every `pub
+fn` export reset the entry count the way they reset the stack bytes, so
+re-entry after a trap starts clean; a chain through an exported function
+restarts the trace at that boundary, exactly like the budget restarts its
+count. The stack budget charges the shadow words (12 bytes per frame) with
+the frame, so a depth the budget admits has exactly the memory its shadow
+stack needs. Release builds push nothing — no entries, no reservation, no
+helper — and stay byte-identical to the unchecked shape.
+
+### Coverage builds
+
+`coverage = true` in `[build]` (or the same compiler option in the API; `rho test
+--coverage` turns it on per run) builds the per-statement counters in: a counter
+region in linear memory — one `i32` word per statement boundary, placed just below
+the bump heap — and, at the top of every statement's range, one balanced increment
+keyed by the statement's slot. The lowering stamps the boundaries (the same
+stamped-call shape the step hook uses, so every pass treats it like any other void
+extern call), and the emitter expands each stamp into the plain load-add-store —
+no import, no host callback, no shadow blocks: the per-statement cost is the
+increment itself, and a build without the flag (or without statement boundaries at
+all) stays byte-identical to the plain shape. The statement map rides the
+`rho_debug` section's `cov` payload — the region's base plus every slot's source
+span — so a host that holds only the module bytes can map the counters back to
+lines per file; the counts are execution counts, not booleans, and every statement
+that runs is counted, including the ones a labeled jump's escape guard lowers (the
+path the step hook skips). Loop unrolling may copy a stamped site and inlining may
+carry one into a caller: both copies are the same source statement, so both bump
+the same word and the count stays exact.
+
+### The drop hook: `impl Drop`
+
+A struct can hook its own release: `impl Drop for S { fn drop(mut self) { ... } }` —
+the body runs when a value of `S` dies, the moment its strong count reaches zero,
+before the memory returns to the free list. The receiver is the mut-self borrowed
+view (the hook is the one `mut self` method a trait impl may spell), so the body
+reads its own fields while they still hold their values — it can print them, call
+their methods, record them elsewhere. The disposal walk disposes the fields after
+the hook returns and only then pushes the block back to its size-class free list,
+so nothing the hook allocates can ever be handed the dying memory. The hook rides
+the iterative walk, not recursion: a chain of dying `Drop` structs — however deep —
+stays at constant Wasm call depth. At a scope's end the hooks fire in reverse
+declaration order; an early return (`?` crossing the frame, or a plain `return`)
+and a `break` release everything the exiting frames hold on the way out. The
+release point is the value's LAST USE, not a fixed line: a value whose final
+mention is a consuming call dies there (the release-point move keeps build
+loops' reference traffic at nil), so a hook can fire mid-statement — always
+exactly once, always at the death the ownership model spells.
+
+The law refuses the carriers without a death to hook. No `Drop` on a `value struct`
+— an inline group of scalars is never on the heap, so its strong count never
+reaches zero and no hook can run; none on an enum (variants rebuild, they do not
+mutate in place); none on a primitive or a slice; none on a generic type's
+parameter form — the hook is recorded per concrete struct, so each instantiation
+names its own `impl Drop for S[i32]`. `trait Drop` cannot be re-declared (the name
+is the compiler's, like `From`), and a second `impl Drop for S` collides at the
+method registry — one hook per struct. The impl carries exactly one method spelled
+`fn drop(mut self)` with no return value: the plain-`self` spelling is refused
+because an owned receiver would release the object the walk still owns.
+`dyn Drop` has no trait-object form — the vtable forwards the payload by value,
+so there is no borrowed slot for a mutating dispatch; the hook needs no dispatch
+anyway, since it runs when the boxed payload's count reaches zero.
+
+An explicit `t.drop()` call is an ordinary mut method call: it runs the body over
+a borrowed view and releases nothing, and the hook still fires when the object's
+count reaches zero. Cycles never drop: a count that never reaches zero never runs
+its hook, and the leak report (below) marks a stranded row's type `[Drop]` when
+that type carries a hook. A Drop-free program's release build is byte-identical
+to the pre-hook shape — every law above costs nothing where no `impl Drop` exists.
+
+### The leak report and the cycle lint
+
+Reference counting frees an object exactly when its strong count reaches zero, so
+objects that reference one another in a cycle never die — the exit-time leak check
+(`__rho_live_objects`) says how many objects are stranded but nothing about which.
+The tooling half of the answer is two-fold.
+
+The **leak report** names the stranded objects. Under a build with the allocation
+log on — `alloc-log = true` in `[build]`, or `debug = true`, which implies it —
+every heap allocation records `(type tag, allocation-site offset)` in a side table
+keyed by the block's address, and the disposal walk removes the entry when the
+block dies, so the table holds exactly the objects the leak counter counts. The
+table costs nothing when off: a build without it is byte-identical to the plain
+shape. `rho run --leak-report` (which also turns the log on for the runs it
+compiles itself) walks the table after `main` returns and prints one line per
+leaked type — `2 × Node (allocated at main.rho:6, main.rho:7)` — the sites
+resolved against the composite source the same way a trap record's location is.
+A run that ends clean prints nothing; allocations inside shared runtime helpers
+record no site and report as `runtime helpers`; a prebuilt module without the log
+reports the live count and names the build flags. Types resolve by name for the
+modules the run compiled; `--wasmtime` cannot read the table, so the pair refuses.
+
+The **cycle lint** (W0207) catches the shape at the declaration. The checker
+builds the struct field-type graph — an edge from struct `S` to struct `T` when
+`S` declares a field whose type is the heap struct `T` — and a strongly connected
+component of size > 1 whose every edge is a strong field is a possible leak: the
+diagnostic names the back edge and the `Weak[T]` spelling that breaks it. The
+exempt shapes stay quiet: a `Weak[T]` back edge (the fix itself), enum payload
+references (the payload spine is the data shape — the standard `List` enum
+self-references), a struct whose field is its own type (a size-1 component can
+still build acyclic chains, and the write-site lint W0206 catches the actual
+self-store), collections (an `Array[T]` field's element type is not a field
+edge), tuples, fixed arrays, and generic instantiations. A lint, never an error:
+the shape permits leaks, it does not force them.
+
+### Documentation
+
+A declaration's description is a contiguous run of `///` comment lines whose last line
+sits directly above the declaration (a blank line, a plain `//` comment, or any code
+ends the run; a run not ending on the line immediately above attaches to nothing).
+`rho doc [<file>] [--builtins] [--out <file>]` renders a file's or a project's public
+API — the `pub` surface with those descriptions, structs, enums, traits, constants and
+impls included, private items excluded — as deterministic markdown; `--builtins` documents
+the builtin types' methods from the same table the language server completes from.
+The website's standard-library reference is generated from exactly this command's
+machinery over `std/`.
+
+The run's text carries three conventions every consumer renders the same way:
+
+Sections. A line beginning `# ` opens a named section; everything to the next
+header belongs to it, and un-sectioned leading text is the item's summary.
+Sections are free-form (`# Example`, `# Notes`, anything a document needs), with
+one closed family: a fn's doc may spell its contract under `# Params`,
+`# Returns`, `# Errors` and `# Panics`, one `- name: text` line per entry (the
+name may be omitted where there is nothing to name — a `# Returns` sentence;
+a wrapped line continues the entry above it). The four render as definition
+lists on the reference pages and read as bullets everywhere else; a body that
+does not parse as a list falls back to prose.
+
+Examples. A fenced block in the summary or any section — three backticks
+naming `rho`, or a bare fence (rho implied) — documents usage, so it must
+work: the tested-examples law compiles every fenced rho block of every
+shipped std unit and showcased example, runs it, and holds each run
+leak-free. What a block must print is stated in the surrounding prose and
+pinned character-exactly in code — tests/std-docs/*.test.rho rebuild each
+std example's stdout as a std/test check — never in a machine-parsed
+comment line inside the fence. A block in `std/<unit>.rho` compiles as a driver that
+imports the unit; item-level examples work the same way as module-level ones.
+
+Cross-references. A backtick code span whose text names the standard library —
+`std/<unit>`, `<unit>.<item>` (`sort.lowerBound`, `fmt.fixed`), or a bare
+name that grounds in the enclosing unit's own pub surface — resolves to a link
+on the generated pages. An enum-constructor mention like `Json.Int` is not a
+reference shape and stays a plain code span. Link integrity is enforced
+repo-wide: a reference that names no real unit or item is a test failure, never
+a rendered dead link.
+
+### Top-level constants
+
+`const NAME: T = EXPR;` names one compile-time value at module scope. The annotation
+is part of the grammar — a constant has no inference, and the type is the contract
+every use site sees — and the initializer must be a scalar literal: an integer, float,
+bool, char or string literal, or a number with a leading `-` (anything computed is
+E0217; the same compile-time-value notion the fixed-array index law evaluates). The
+initializer must also honor the annotation: `const X: i32 = 1.5;` is a type error.
+
+A constant is **inlined at every use site**, exactly like the literal it names: the
+compiled module carries no export, no data-section entry (a string constant rides the
+same static string pool a written string literal uses), and nothing for
+`rho build --dts` to declare. Each use produces what the written literal would have —
+a string constant is a fresh string at every read, the same as writing the literal
+there.
+
+`pub const` marks the module's public surface the inert way `pub` on types does: a
+constant is never an export, because it has no runtime existence to export. Imports
+see a module's constants under the ordinary law — `lib.SCALE` resolves when `lib` is
+imported, an unqualified cross-module reference stays undefined (nothing is
+re-exported), and the module's own code uses the bare name. Names follow the value
+namespace: a constant collides with a function of the same name (every use must
+resolve to one value), and a constant cannot be called — `SCALE()` reports
+"'SCALE' is a constant, not a function". A constant is never captured by a closure
+(its value inlines into the body), and a local `let` shadows a same-named constant
+exactly as it shadows a function.

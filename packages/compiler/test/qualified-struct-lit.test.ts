@@ -3,7 +3,7 @@
  * generic spelling with explicit type arguments `vector.Pair[i32] { ... }`,
  * compiled through the real multi-file pipeline and executed.
  *
- * The law under test (spec/overview.md's generics section: "struct literals
+ * The law under test (spec/reference/generics.md: "struct literals
  * may spell them out") holds through a module path exactly as it does for a
  * same-module literal — and the refusal law stays intact: a `[...]` that is
  * NOT followed by a struct literal (`vector.g[i32](1)`) lands on the
