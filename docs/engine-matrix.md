@@ -51,7 +51,7 @@ An engine that answers NO for a tier a module records is refused by name —
 that row is what the tier law is for, not a defect. The browser families'
 introduction versions (the numbers the vite plugin's browserslist mapping
 pins for target selection) live in
-`packages/vite-plugin/src/browserslist.ts` with their sources.
+`packages/cli/src/browserslist.ts` with their sources.
 
 ## The corpus legs
 
@@ -72,4 +72,4 @@ by `tools/wasmparity.test.mjs` and documented in its header.
 - The manifest key and the deprecated `simd` alias: `packages/cli/src/manifest.ts`.
 - The section recording (ABI v5, the feature block): `packages/compiler/src/wasm/emit.ts`, read by `packages/compiler/src/abi.ts`.
 - The host probe and the named refusal: `packages/compiler/src/host.ts` (`RhoFeatureUnsupported`), and the generated glue's probe block in `packages/cli/src/glue.ts`.
-- Target selection from browserslist: `packages/vite-plugin/src/browserslist.ts` (the SIMD row pinned; reserved tiers are never auto-enabled by a browserslist — explicit configuration only).
+- Target selection from browserslist: `packages/cli/src/browserslist.ts` (the SIMD row pinned; reserved tiers are never auto-enabled by a browserslist — explicit configuration only).

@@ -43,6 +43,10 @@
     "./embed": {
       "types": "./dist/embed.d.ts",
       "import": "./dist/embed.js"
+    },
+    "./browserslist": {
+      "types": "./dist/browserslist.d.ts",
+      "import": "./dist/browserslist.js"
     }
   },
   "bin": {

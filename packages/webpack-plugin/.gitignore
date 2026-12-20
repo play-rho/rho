@@ -1,0 +1,3 @@
+# Generated beside the fixtures' .rho sources by the plugin under test.
+test/fixture/*.rho.d.ts
+test/fixture-externs/*.rho.d.ts

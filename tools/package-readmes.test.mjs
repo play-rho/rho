@@ -875,6 +875,53 @@ describe("@play-rho/esbuild-plugin README", () => {
   });
 });
 
+describe("@play-rho/webpack-plugin README", () => {
+  const markdown = readme("webpack-plugin");
+
+  it("carries an install block naming this package (the registry call itself stays manual)", () => {
+    assert.equal(installLine(markdown), "npm install -D @play-rho/webpack-plugin");
+  });
+
+  it("the quick-start config snippet parses and is the documented rhoWebpackPlugin spelling", () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("rhoWebpackPlugin()"));
+    assert.ok(block, "no webpack.config.mjs quick-start block");
+    const s = scratch("webpack-quickstart");
+    try {
+      const file = join(s.dir, "webpack.config.mjs");
+      writeFileSync(file, block.code);
+      const checked = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
+      assert.equal(checked.status, 0, `the snippet does not parse:\n${checked.stderr}`);
+    } finally {
+      s.clean();
+    }
+    for (const name of ['module: true', 'library: { type: "module" }', "topLevelAwait: true"]) {
+      assert.ok(block.code.includes(name), `the snippet no longer shows: ${name}`);
+    }
+  });
+
+  it("rhoWebpackPlugin, the RhoCompileError family and the browserslist mapping are on the package root", async () => {
+    const dist = await import(pathToFileURL(join(ROOT, "packages/webpack-plugin/dist/index.js")).href);
+    assert.equal(typeof dist.rhoWebpackPlugin, "function", "rhoWebpackPlugin is exported");
+    const plugin = dist.rhoWebpackPlugin();
+    assert.equal(plugin.name, "@play-rho/webpack-plugin", "the plugin's name");
+    assert.equal(typeof plugin.apply, "function", "the plugin's apply hook");
+    assert.ok(new dist.RhoCompileError("x") instanceof Error, "RhoCompileError is exported");
+    assert.equal(typeof dist.browserslistForRoot, "function", "browserslistForRoot is exported");
+    assert.equal(typeof dist.browserslistSimdDecision, "function", "browserslistSimdDecision is exported");
+    assert.equal(typeof dist.browserslistFeatureDecision, "function", "browserslistFeatureDecision is exported");
+  });
+
+  it("unknown options are refused by name, as the README documents", async () => {
+    const dist = await import(pathToFileURL(join(ROOT, "packages/webpack-plugin/dist/index.js")).href);
+    assert.throws(() => dist.rhoWebpackPlugin({ featurz: [] }), /unknown rhoWebpackPlugin option 'featurz'/);
+    assert.throws(() => dist.rhoWebpackPlugin({ features: ["nope"] }), /unknown feature 'nope'/);
+  });
+
+  it("links only to files that exist beside it", () => {
+    assertLinksResolve("webpack-plugin", markdown);
+  });
+});
+
 describe("rho (vscode) README", () => {
   const markdown = readme("vscode");
   const dir = join(ROOT, "packages", "vscode");

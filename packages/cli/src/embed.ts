@@ -24,6 +24,13 @@
  *   it to read), the write shim branches on `process.versions.node` (Node
  *   streams, the browser console), and the whole module object rides the
  *   default export beside the named per-export bindings.
+ * - `generateModuleDeclarations` — the `.d.ts` written beside each `.rho`
+ *   source, so `import { fn } from "./app.rho"` type-checks with no editor
+ *   plugin: one `export declare const` per exported `pub fn` (typed by the
+ *   module's own `rho_abi` section), `main` when there is one, the
+ *   `liveObjects`/`setWrite` pair, and the module-named imports interface
+ *   for a module with externs. The vite plugin re-exports it under its
+ *   name; the webpack loader writes it beside the source directly.
  *
  * Node-side by design (it reads the filesystem); the generated module it
  * answers is browser-safe.
@@ -32,8 +39,24 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import type { Diagnostic, EmitOptions, ProjectModuleInfo, ProjectOptions } from "@play-rho/compiler";
-import { formatDiagnostic, locateDiagnostic, readRhoAbi, rhoTsNames, walkDeclarableMethods } from "@play-rho/compiler";
+import type {
+  Diagnostic,
+  EmitOptions,
+  ParamDefault,
+  ProjectModuleInfo,
+  ProjectOptions,
+  RhoAbiValueType,
+} from "@play-rho/compiler";
+import {
+  formatDiagnostic,
+  locateDiagnostic,
+  RHO_ABI_VERSION,
+  readRhoAbi,
+  rhoTsNames,
+  rhoValueTsType,
+  tsParamName,
+  walkDeclarableMethods,
+} from "@play-rho/compiler";
 import { installedStdRoot } from "@play-rho/compiler/node";
 import { generateGlue } from "./glue.js";
 import type { GlueCharSpec, GlueViewSpec, ModuleImport } from "./glue.js";
@@ -104,14 +127,34 @@ function stdRootFor(fileDir: string, stdRoot: string | null | undefined, bundled
  * the std resolution order at the file (an installed @play-rho/std wins
  * over the std the CLI package bundles), a path pins the root, null turns
  * the builtin off.
+ *
+ * `features` is the integration's own feature-gate override, spelled like
+ * the compiler's `build.features`: when present it decides the gate — an
+ * omitted tier is rejected at its use sites — over the manifest's
+ * `[build] features`, the way a CLI flag overrides its manifest key. The
+ * deprecated `simd: false` spelling feeds the same gate one tier at a
+ * time; when both appear, `features` wins. Absent both, the manifest's
+ * list (or the compiler's default) stands.
+ *
+ * `manifest` pins the `rho.toml` every compile through this loader runs
+ * with, instead of the per-file walk: a relative path resolves against the
+ * working directory, absolute paths pass through. A manifest spelled here
+ * must exist — a miss is the manifest loader's own user-facing error.
  */
 export function rhoProjectOptionsForFile(
   file: string,
-  opts?: { stdRoot?: string | null; simd?: boolean },
+  opts?: { stdRoot?: string | null; simd?: boolean; features?: string[]; manifest?: string },
 ): { projectOptions: ProjectOptions; web: WebConfig } {
   const bundled = builtinStdRoot();
-  const build: EmitOptions = opts?.simd === false ? { simd: false } : {};
-  const manifestPath = findManifest(path.dirname(file));
+  const build: EmitOptions =
+    opts?.features !== undefined ? { features: opts.features } : opts?.simd === false ? { simd: false } : {};
+  const gated = opts?.features !== undefined || opts?.simd === false;
+  const manifestPath =
+    opts?.manifest !== undefined
+      ? path.isAbsolute(opts.manifest)
+        ? opts.manifest
+        : path.resolve(process.cwd(), opts.manifest)
+      : findManifest(path.dirname(file));
   if (manifestPath === null) {
     const dir = displayDirOf(path.dirname(file));
     const scopes = withBuiltinStd([{ dir, dependencies: [] }], stdRootFor(dir, opts?.stdRoot, bundled));
@@ -119,7 +162,7 @@ export function rhoProjectOptionsForFile(
       projectOptions: {
         scopes,
         dependencyUnits: dependencyUnitsFor(scopes),
-        ...(opts?.simd === false ? { build } : {}),
+        ...(gated ? { build } : {}),
       },
       web: {},
     };
@@ -133,8 +176,9 @@ export function rhoProjectOptionsForFile(
     projectOptions: {
       scopes,
       dependencyUnits: dependencyUnitsFor(scopes),
-      // The loader's own feature gate rides last: an explicit simd = false
-      // on the integration wins over the manifest's, like a CLI flag does.
+      // The loader's own feature gate rides last: an explicit features list
+      // (or the deprecated simd = false) on the integration wins over the
+      // manifest's, like a CLI flag does.
       build: { ...emitOptionsFromBuild(manifest.build), ...build },
     },
     web: manifest.web,
@@ -306,11 +350,15 @@ export function embedGlueModule(wasm: Uint8Array, declaredImports: ModuleImport[
  * so the module's surface and the glue's object cannot drift. Refuses (by
  * throwing, with the file named) a module whose externs have no configured
  * host module: a half-bound boundary is worse than a loud import failure.
+ * The refusal names the remedy — `remedy` spells the calling integration's
+ * own option (the default names the register and the esbuild plugin, the
+ * wording this message shipped with); the webpack loader passes its own.
  */
 export function rhoModuleSurface(
   wasm: Uint8Array,
   file: string,
   externsConfigured: boolean,
+  opts?: { remedy?: string },
 ): { declaredImports: ModuleImport[]; hasMain: boolean; methods: string[] } {
   const abi = readRhoAbi(wasm);
   if (abi === undefined) {
@@ -320,9 +368,10 @@ export function rhoModuleSurface(
   const externPairs = declaredImports.filter((imp) => imp.module !== "wasi_snapshot_preview1");
   if (externPairs.length > 0 && !externsConfigured) {
     const first = externPairs[0]!;
+    const remedy = opts?.remedy ?? "rhoRegister({ externs: ... }) / rhoEsbuildPlugin({ externs: ... })";
     throw new RhoEmbedError(
       `${file} imports "${first.module}.${first.name}" from the host — ` +
-        `configure the externs module (rhoRegister({ externs: ... }) / rhoEsbuildPlugin({ externs: ... }))`,
+        `configure the externs module (${remedy})`,
     );
   }
   const skipped: string[] = [];
@@ -332,4 +381,132 @@ export function rhoModuleSurface(
     hasMain: abi.exports.some((exp) => exp.name === "main" && exp.kind === "fn"),
     methods: walked?.methods.map((method) => method.name) ?? [],
   };
+}
+
+/**
+ * Generate the `.d.ts` written beside a `.rho` source: one `export declare
+ * const` per exported `pub fn` (typed exactly by the boundary table the
+ * `rho_abi` section records — scalars as numbers/bigint/boolean, an i64
+ * parameter `bigint | number` by the glue's safe-integer law, results
+ * staying `bigint`, a char as
+ * its code point number, strings as `string`, buffers as `Uint8Array`),
+ * `main` when the module has one (no parameters; its status: `number`,
+ * `bigint` or `void`), plus `liveObjects` and `setWrite`. A module whose
+ * reachable externs survive the walk additionally carries the module's
+ * imports interface — named after the module (`rhoTsNames`: `app.rho`
+ * declares `AppRhoImports`), so two `.rho` files' declarations import into
+ * one source without identifier collisions — with the natural JS shapes the
+ * generated glue enforces at runtime (a rich result may be `null`: the
+ * allocation-failure report).
+ *
+ * Returns undefined when the module carries no readable `rho_abi` section.
+ * The text is a pure function of the module bytes (and the two naming
+ * options). `generator` names the integration in the header comment; the
+ * default is this package's own.
+ */
+export function generateModuleDeclarations(
+  wasm: Uint8Array,
+  opts?: { moduleName?: string; generator?: string },
+): string | undefined {
+  const skipped: string[] = [];
+  // `includeMain` opts the module's own `main` entry into the walk: the ABI
+  // section records its signature (no parameters; status `number`, `bigint`
+  // or `void`), so the declarations read it from the section instead of
+  // re-reading the ABI here.
+  const walked = walkDeclarableMethods(wasm, skipped, { includeMain: true });
+  if (walked === undefined) return undefined;
+  const names = rhoTsNames(opts?.moduleName);
+
+  const lines: string[] = [
+    `// Generated by ${opts?.generator ?? "@play-rho/cli"} from the module's rho_abi section — do not edit.`,
+    `// Import the module's named exports: import { fn } from "./${opts?.moduleName ?? "module"}.rho";`,
+    `// rho ABI version ${RHO_ABI_VERSION}.`,
+    // The cross-module naming law, visible in every artifact: a source that
+    // imports two modules' generated files can always see why the names
+    // cannot collide.
+    `// This file's type names (${names.imports}) carry the module's name as a prefix: two modules' generated files import into one TypeScript source without identifier collisions.`,
+  ];
+
+  // The extern surface, grouped per wasm import module name, in the glue's
+  // natural spelling: a rich result is `| null` (the allocation-failure
+  // report), a bool is `boolean` (the wrapper converts the wasm i32), a rich
+  // parameter is borrowed for the call only.
+  if (walked.imports.length > 0) {
+    const spelling = (value: RhoAbiValueType): string => rhoValueTsType(value) ?? "number";
+    // The import-side spelling is one law, `rhoValueTsType`'s
+    // `"glue-import"` flavor: a rich result carries `| null` — the
+    // allocation-failure report — and a scalar result spells plain.
+    const resultSpelling = (value: RhoAbiValueType): string => rhoValueTsType(value, "glue-import") ?? spelling(value);
+    const byModule = new Map<string, typeof walked.imports>();
+    for (const imp of walked.imports) {
+      const group = byModule.get(imp.module);
+      if (group === undefined) byModule.set(imp.module, [imp]);
+      else group.push(imp);
+    }
+    lines.push("");
+    lines.push("/**");
+    lines.push(" * The host functions this module imports (its `extern` declarations), keyed");
+    lines.push(" * by the wasm import section's module names — the default export of the");
+    lines.push(" * module the integration configures as its externs host.");
+    lines.push(" *");
+    lines.push(" * A rich parameter (string / Uint8Array) is BORROWED for the call only:");
+    lines.push(" * the module owns the object and releases it itself, and the buffer view");
+    lines.push(" * does not survive past the call. A rich result may be a plain JS");
+    lines.push(" * string / Uint8Array — the glue allocates it through the module's own");
+    lines.push(" * rho_abi_alloc — or `null` to report allocation failure, which traps");
+    lines.push(" * the call. Anything else raises TypeError naming the import.");
+    lines.push(" */");
+    lines.push(`export interface ${names.imports} {`);
+    for (const [mod, group] of byModule) {
+      lines.push(`  ${JSON.stringify(mod)}: {`);
+      for (const imp of group) {
+        const paramTaken = new Set<string>();
+        const params = imp.params
+          .map((t, i) => `${tsParamName(imp.paramNames[i], i, paramTaken)}: ${spelling(t)}`)
+          .join(", ");
+        const result = imp.result === undefined ? "void" : resultSpelling(imp.result);
+        lines.push(`    ${JSON.stringify(imp.name)}(${params}): ${result};`);
+      }
+      lines.push("  };");
+    }
+    lines.push("}");
+  }
+
+  const methods: {
+    name: string;
+    params: string[];
+    paramNames: string[];
+    paramDefaults?: (ParamDefault | undefined)[];
+    result: string;
+  }[] = walked.methods.map((method) => ({
+    name: method.name,
+    params: method.params,
+    paramNames: method.paramNames,
+    ...(method.paramDefaults !== undefined ? { paramDefaults: method.paramDefaults } : {}),
+    result: method.result,
+  }));
+  // `main` rides the walk itself (`includeMain`): the section declares it
+  // like any other export, in the section's own order.
+
+  if (methods.length > 0) lines.push("");
+  for (const method of methods) {
+    const paramTaken = new Set<string>();
+    // ABI v4's trailing defaults: the parameter is optional in the rho
+    // source (`width?: number`); the plugin's dev wrapper fills an omitted
+    // argument with the same ABI-recorded constant the CLI glue's wrapper
+    // carries (see generateModuleRuntime's method bindings).
+    const defaults = method.paramDefaults ?? [];
+    const params = method.params
+      .map((t, i) => {
+        const optional = defaults[i] !== undefined ? "?" : "";
+        return `${tsParamName(method.paramNames[i], i, paramTaken)}${optional}: ${t}`;
+      })
+      .join(", ");
+    lines.push(`export declare const ${method.name}: (${params}) => ${method.result};`);
+  }
+  lines.push("/** Live heap objects — the module's leak counter. */");
+  lines.push("export declare const liveObjects: () => number;");
+  lines.push("/** Points the program's output (fd_write) somewhere else. */");
+  lines.push("export declare function setWrite(write: (text: string, fd: number) => void): void;");
+  return `${lines.map((line) => `${line}\n`).join("")}`;
 }
