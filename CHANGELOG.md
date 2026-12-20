@@ -6,6 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`rho bench` (the Measurement row's per-commit regression flag)** — the
+  project-level entry to the wall-measurement recipe
+  (lab/notes/wall-measurement-recipe.md). `rho bench [paths...]` discovers
+  `*.bench.rho` files the way `rho test` discovers tests — each one a rho
+  program whose `main` runs std/bench's `bench()` per kernel and prints one
+  summarize line per kernel (`name: batches=N iters=M min=Xms median=Yms`),
+  the protocol the runner parses — and measures them one file at a time: one
+  untimed warm-up per file (its heap must come back clean, and every timed
+  round must repeat the warm-up's protocol shape), then five timed rounds.
+  The runner reports per kernel the best (the rounds' minimum of the lines'
+  min), the median (the rounds' median of the lines' median) and the round
+  spread, and every number's line names the calibration and the load it rode
+  (the honest-measurement law). The quiet gate refuses to report numbers on
+  a loaded or slowed machine — the compiler's calibration kernel inside its
+  band (@play-rho/compiler/calibration, the module wall-pins.ts re-exports,
+  one source of truth for the kernel, the anchor and the factor) plus the
+  recipe's load bar (< 1.5), exiting 2; `--force` overrides with a loud
+  warning. `--json` writes the run's record (the lab results record shape,
+  the walls-ledger classifier reads it — a record committed under
+  `lab/results/` needs its ledger row like any other member of the family);
+  `--baseline <record>` is the per-commit regression gate: it compares
+  today's best readings against the record's stored numbers (its own shape
+  or a lab record's `kernels.<name>.rho_ms`), refuses a record whose kernels
+  do not match today's bench set naming both sides, refuses a record without
+  its `.quiet.json` sidecar (numbers from a loaded machine are not a
+  baseline) unless `--allow-loaded` says otherwise, and exits 1 when a
+  kernel regresses beyond the noise bar — the record's own `noise_bar` where
+  it carries one, else the recipe's 1.5x re-run bar. Bench defaults to the
+  release profile (item 53's mode law). The calibration core moved to
+  `@play-rho/compiler/calibration` (`src/calibration.ts`) so the CLI's gate
+  reads the same anchor the wall pins and the lab's quiet gates read;
+  `wall-pins.ts` re-exports it unchanged for every existing importer.
+  Pinned in `packages/cli/test/bench.test.mjs` (discovery, the protocol,
+  the gate through the documented `RHO_BENCH_GATE_MOCK` synthetic-reading
+  seam, the record, the compare) and `packages/cli/test/mode.test.mjs`
+  (bench's release default); no test asserts a wall-clock value — the gate
+  readings in tests come from the mock, never the machine.
+
 ### Changed
 
 - **The collector survives `rho_abi_reset` (the repeat-after-reset law,

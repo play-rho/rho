@@ -198,6 +198,35 @@ describe("the host's mode decides debug (item 53)", () => {
       assert.doesNotMatch(run.stderr, /profile 'release'/, "run maps to dev, not release");
     }));
 
+  it("bench defaults to the release profile when the manifest defines one — the decision line names it before the gate speaks", () =>
+    inScratch((dir) => {
+      const project = makeProject(dir, "app", "[profiles.release]\ninitial-pages = 4\n");
+      writeFileSync(
+        join(project, "fib.bench.rho"),
+        [
+          'import "std/bench";',
+          "",
+          "fn main() -> i32 {",
+          '  let r = bench.bench("fib", 10, fn() -> unit {',
+          "    let x = 1;",
+          "  });",
+          "  println(bench.summarize(r));",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      // A loaded machine (or any refusal past the decision line) does not
+      // hide the mode: the INFO line prints while the build options resolve,
+      // before the quiet gate and the search speak.
+      const bench = rhoIn(project, "bench");
+      assert.match(
+        bench.stderr,
+        /rho: rho bench: mode release \(command default\); profile 'release' \(\[profiles\.release\] over \[build\]\)/,
+        bench.stderr + bench.stdout,
+      );
+    }));
+
   it("rho test runs under the dev profile when one exists — the profile's keys shape the tests' compiles", () =>
     inScratch(async (dir) => {
       // A distinguishing key: [profiles.dev] turns the SIMD surface off, so
