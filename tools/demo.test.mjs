@@ -210,7 +210,12 @@ describe("demo programs", () => {
     // before deleting it, so this walk can name a copy the delete has
     // already claimed. Scratch names are never committed tree content — a
     // vanished file carrying one is skipped; a vanished file by any other
-    // name is a real drift and rethrows.
+    // name is a real drift and rethrows. (demoDir ends with a separator —
+    // it comes from a URL — so the prefix test uses the separator it
+    // already carries; demoDir + sep was a double slash that never
+    // matched, and every vanished scratch copy rethrew instead of
+    // skipping.)
+    const demoPrefix = demoDir.endsWith(sep) ? demoDir : demoDir + sep;
     for (const file of files) {
       let source;
       try {
@@ -218,7 +223,7 @@ describe("demo programs", () => {
       } catch (error) {
         if (
           error?.code === "ENOENT" &&
-          file.startsWith(demoDir + sep) &&
+          file.startsWith(demoPrefix) &&
           basename(file).endsWith("-corrupted.test.rho")
         ) {
           continue;
