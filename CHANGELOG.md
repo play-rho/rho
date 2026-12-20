@@ -8,6 +8,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The collector survives `rho_abi_reset` (the repeat-after-reset law,
+  item 56's named follow-up)** — a `rho_gc_collect()` run after a
+  `rho_abi_reset()` plus fresh re-leaks left two of thirty-two objects
+  undisposed in the ring-with-trees shape, and read the plain ring's rank
+  one cycle short. The reset's wholesale rewind zeroed the heap span and
+  the collector's scratch-stack and alloc-log cells, but the disposal
+  walk's stack kept its own cells — base, top and capacity — in the
+  low-memory runtime region the rewind never touches, while its entries
+  live in the heap the rewind hands back out. With the stale capacity the
+  push's fast path (`top < cap`) wrote entries straight into whatever the
+  fresh bump allocated over the old region — round two's own blocks —
+  corrupting headers, counts and trailers until the next collect
+  mis-rooted its survivors; the debug build's shadow-call stack carried
+  the same latent break. The reset now zeroes both regions' cells (the
+  shadow stack's in the debug build), so every lazily-reserved bump
+  region re-reserves above the then-current bump exactly like the first
+  round. The reset round law is pinned in
+  `packages/compiler/test/cycle-collector.test.ts`: collect, reset,
+  re-leak, collect — every round answers the exact cycle count, ends at
+  zero live, runs each `Drop` hook once per node, and leaves nothing for
+  the next reset, three rounds deep, at 256 pages; the plain ring's full
+  rank after a reset; and the reset-only build's wholesale drop repeated
+  across rounds.
 - **The cycle collector repeats (todo 56)** — `rho_gc_collect` was a
   one-shot: after the first collect answered, a fresh cycle allocation
   trapped out of bounds in `rho_alloc`, a second collect trapped inside
