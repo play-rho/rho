@@ -557,16 +557,18 @@ describe("built website", () => {
     // above checked payloads; here the base and the count). The pin tracks
     // the generated api page's doc-fence count — one figure per documented
     // example fence in the std reference (each fenced by
-    // tools/doc-examples.test.mjs); 149 measured on the current reference.
+    // tools/doc-examples.test.mjs); 157 measured on the current reference.
     // The count first went DOWN from 131 — the lint landing (rho lint as a
     // first-class command) moved 43 units' examples into their header runs,
     // whose module-intro fences render on the unit pages, not the api
     // page's per-item tables (115 at 50 units) — then back UP past the
     // original: the decimal and linalg landings carried 34 per-item doc
-    // fences. Raise or lower the pin when std doc examples move.
+    // fences (149 at 52 units), and canvas plus fill40b's log, lru and xml
+    // joined with eight more (canvas 1, log 5, lru 1, xml 1). Raise or
+    // lower the pin when std doc examples move.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 149, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 157, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -739,17 +741,17 @@ describe("built website", () => {
     // 373 card programs (the landing, the guide's and spec's cards, the
     // gallery, the api fences, the bench kernels, the std fences) + one
     // arrival per shipped std unit. Raise with the populations they count.
-    // The totals catch up with the content landings: 52 units now ship (the
-    // five arrivals codec/crypto/io/securerandom/unicode, then decimal and
-    // linalg, whose ?std= arrivals are the multi-file moves), the api
-    // page's doc-fence links thinned when the lint landing moved 43 units'
-    // examples into their header runs and regrew with decimal/linalg's
-    // fences (the two units' own pages add theirs), and the unit pages'
-    // own fences and the new guide/cookbook/FAQ sections moved the unique
-    // set (433 -> 465 -> 537).
-    assert.equal(stdPayloads, 52, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 537, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 54, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // The totals catch up with the content landings: 52 units shipped when
+    // the pin was last recorded (the five arrivals
+    // codec/crypto/io/securerandom/unicode, then decimal and linalg, whose
+    // ?std= arrivals are the multi-file moves), then canvas and fill40b's
+    // log, lru and xml joined — 56 ?std= arrivals now, each its own
+    // multi-file project — and the docs50 landing's migration/cheatsheet
+    // cards joined the unique set (537 -> 567). Every payload still
+    // compiles on arrival.
+    assert.equal(stdPayloads, 56, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 567, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 58, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -2053,11 +2055,12 @@ describe("built website", () => {
     // One section per std unit plus the builtins section, and a toc chip each.
     // codec/crypto/io/securerandom/unicode joined after the pin's last
     // recording (this leg rides the Chrome suite, so the fast loop never
-    // saw them land); decimal and linalg joined on master since.
+    // saw them land); decimal and linalg joined on master since; canvas and
+    // fill40b's log, lru and xml make the shipped list 56.
     const units = [
-      "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "codec", "color", "csv", "crypto",
-      "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "math", "nn", "omap",
-      "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav",
+      "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "case", "codec", "color", "csv", "crypto",
+      "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "log", "lru", "math", "nn", "omap",
+      "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "xml",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2582,7 +2585,8 @@ describe("built website", () => {
     // The std units' shared copy layer (STD_UNIT_PAGES_COPY, generated):
     // every /std/<unit> page registers it beside STD_UNIT_COPY. codec,
     // crypto, io, securerandom and unicode joined since the < 8 recording,
-    // then decimal and linalg (measures 8.60 at 52 units).
+    // then decimal and linalg (8.60 at 52 units), then canvas and
+    // fill40b's log, lru and xml (measures 9.50 at 56 units).
     assert.ok(gzipKb("std-unit-copy") < 10, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
@@ -2605,14 +2609,16 @@ describe("built website", () => {
     for (const unit of STD_UNITS) {
       assert.ok(unitChunks.has(unit), `no route chunk for the std/${unit} unit`);
     }
-    // The 52-unit reference total with every unit's documented members
-    // (measures 874.60). Five units joined since the 45-unit recording
+    // The 56-unit reference total with every unit's documented members
+    // (measures 920.88). Five units joined since the 45-unit recording
     // (codec, crypto, io, securerandom, unicode), then decimal and linalg,
     // and the lint landing moved 43 units' examples into their header runs
     // — the header fences render on the unit pages, so the unit chunks
-    // gained what the api page's per-item tables dropped.
+    // gained what the api page's per-item tables dropped (874.60 at 52
+    // units); canvas plus fill40b's log, lru and xml bring four more unit
+    // chunks (canvas 8.37, log 12.58, lru 9.10, xml 11.99).
     assert.ok(
-      unitChunkTotal < 910,
+      unitChunkTotal < 960,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2639,8 +2645,10 @@ describe("built website", () => {
       // and obj included; the ToJson/FromJson landing added the
       // synthesized-machinery docs (measures 35.48).
       ["json", 38],
-      // regex: the pattern engine's source and docs.
-      ["regex", 23],
+      // regex: the pattern engine's source and docs; the inline-enums
+      // landing moved its cells onto Slot/Cell, growing the highlighted
+      // source the chunk carries (measures 23.01).
+      ["regex", 24],
       // math: the integer-scalar family with its clamp/abs/round law docs
       // (measures 27.38).
       ["math", 29],
@@ -2655,9 +2663,12 @@ describe("built website", () => {
     // (each with its percent-encoded `?code=` href in the body this chunk
     // carries) — the payload the page renders, every documented member
     // included; decimal and linalg's reference tables and fences joined
-    // since the < 142 recording (measures 154.56). Raise when the
+    // since the < 142 recording (measured 154.56), then prim3's
+    // builtin-primitive registry docs (the Weak.new/upgrade, f64/f32
+    // .fromBits and string.fromBytes twins' doc runs) and canvas plus
+    // fill40b's log/lru/xml fences joined (measures 160.09). Raise when the
     // documented surface grows.
-    assert.ok(gzipKb("api") < 160, "api grew past its budget");
+    assert.ok(gzipKb("api") < 168, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text) and
@@ -2718,18 +2729,21 @@ describe("built website", () => {
     // compiler parses in the browser, not compiler code). It grows with the
     // library: codec, crypto, io, securerandom and unicode joined since the
     // < 380 recording, then decimal and linalg, and the lint landing moved
-    // 43 units' examples into their header runs (measures 465.69 at 52
-    // units).
+    // 43 units' examples into their header runs (465.69 at 52 units);
+    // canvas plus fill40b's log, lru and xml bring the embedded sources to
+    // 56 units (measures 488.95).
     assert.ok(gzipKb("std-sources") < 500, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
     // calls), terminated at the page's time limit; the SIMD feature detect
     // rides the host shim it imports (the validate probe, the named
-    // RhoSimdUnsupported error, the validate-before-instantiate gate), and
-    // the clock landing added the rho_clock extern group the site's run
-    // paths merge (measures 5.35).
-    assert.ok(gzipKb("run-worker") < 6, "run-worker grew past its budget");
+    // RhoSimdUnsupported error, the validate-before-instantiate gate), the
+    // clock landing added the rho_clock extern group the site's run paths
+    // merge (measured 5.35), and the canvas landing added the rho_canvas
+    // group beside it (the canvas create/fill/stroke/pixels hosts the run
+    // paths merge — measures 7.18).
+    assert.ok(gzipKb("run-worker") < 8, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 5, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
@@ -2752,10 +2766,12 @@ describe("built website", () => {
     // section; their page entries and 14 recipe/trap sections measured
     // 82.37; decimal and linalg's documented items joined at 90.17; the
     // migration guides and the cheat sheet joined after, with their 8
-    // sections, and the index now measures 90.4). Raise when pages,
+    // sections, at 90.4; prim3's builtin-primitive registry docs — the
+    // Weak.new/upgrade and fromBits/fromBytes twins' doc runs on the api
+    // and unit pages — bring the index to 95.80). Raise when pages,
     // sections or documented items grow.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 95, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 102, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page — the design system's token
     // layer (the type and spacing scales, the semantic aliases, the light
     // palette as --lw-* primitives), the chrome (grouped nav, search
@@ -3185,7 +3201,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 52, "one card per std unit");
+      assert.equal(cards.length, 56, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3199,7 +3215,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 52, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 56, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3343,10 +3359,11 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables.
+      // tables. 56 units ship now (canvas plus fill40b's log, lru and xml
+      // joined after the 53-recording).
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        53,
+        57,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3393,7 +3410,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      assert.equal(sourceLinks.length, 52, "one unit-page link per unit section (builtins ships none)");
+      // 56 unit sections, each with its own unit-page link (canvas plus
+      // fill40b's log, lru and xml joined after the 52-recording); builtins
+      // ships none.
+      assert.equal(sourceLinks.length, 56, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -3549,7 +3569,10 @@ describe("website in a real browser", () => {
       // Kind headers and entries rendered from the markdown source. The
       // Unreleased head leads with its own `### Changed` section now (the
       // lint and json landings put their changed-entries above the added
-      // ones), so the list opens on Changed before Added.
+      // ones), so the list opens on Changed before Added, and the
+      // std/test free-function deprecation opened a second Unreleased
+      // Deprecated section (test 1.1.0's wrappers, per spec/versions.md's
+      // deprecation law) after the first Fixed.
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
       );
@@ -3559,6 +3582,7 @@ describe("website in a real browser", () => {
         "Changed",
         "Deprecated",
         "Fixed",
+        "Deprecated",
         "Added",
         "Changed",
         "Fixed",
@@ -3861,9 +3885,10 @@ describe("website in a real browser", () => {
       const links = await page.evaluate(
         "[...document.querySelectorAll('#site-nav a')].map((a) => [a.textContent.trim(), a.getBoundingClientRect().height > 0])",
       );
-      // The full nav: Docs' seven-page panel, Lib's three, and the three
-      // direct links — one row each.
-      assert.equal(links.length, 13, "the drawer carries the full nav");
+      // The full nav: Docs' nine-page panel (the migration guides and the
+      // cheat sheet joined the section with docs50), Lib's three, and the
+      // three direct links — one row each.
+      assert.equal(links.length, 15, "the drawer carries the full nav");
       assert.ok(
         links.every(([, visible]) => visible),
         `every nav link is a visible row: ${JSON.stringify(links)}`,
@@ -7116,7 +7141,10 @@ describe("website in a real browser", () => {
           await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
           assert.equal(
             await page.evaluate(
-              "document.activeElement === document.querySelector(\".nav-group[data-nav-group='docs'] .nav-panel a[data-i18n='nav.cookbook']\")",
+              // The panel's order follows the section's reading order; the
+              // migration guide joined right after the guide with docs50,
+              // so it is the link the second Tab from the button lands on.
+              "document.activeElement === document.querySelector(\".nav-group[data-nav-group='docs'] .nav-panel a[data-i18n='nav.migration']\")",
             ),
             true,
             "tab walks the panel's links in their order",

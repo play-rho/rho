@@ -235,7 +235,7 @@ fn main() -> i32 {
             (<code>rho run --leak-report</code> prints exactly that: a per-type histogram with
             the allocation sites). The fix is one <code>Weak[T]</code> edge: the field rides
             <code>Option[Weak[T]]</code>, stores <code>Some(Weak.new(x))</code>, reads back
-            through <code>w.upgrade()</code> as an <code>Option</code>. The compile-time
+            through <code>.upgrade()</code> as an <code>Option</code>. The compile-time
             voice is the W0207 lint: two structs whose every connecting field is strong get
             named, with the weak spelling as the fix.
           </p>
