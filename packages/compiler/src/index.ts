@@ -934,6 +934,8 @@ export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
 export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, simdSupported, readRhoAbiVersion, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports } from "./host.js";
+export { RHO_CANVAS_NAMESPACE, CANVAS_MAX_SIDE, CANVAS_MAX_AREA, SoftwareCanvas, rhoCanvasGroupFor, softwareCanvasMaker, canvasRegionBytes } from "./canvas.js";
+export type { CanvasSurface, CanvasSurfaceMaker } from "./canvas.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, readRhoAbiFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";

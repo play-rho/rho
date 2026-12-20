@@ -11,6 +11,7 @@ export * from "./download.js";
 export * from "./scalars.js";
 export * from "./sections.js";
 export * from "./share.js";
+export { browserCanvasSurface, browserCanvasSurfaceMaker } from "./canvas.js";
 export {
   checkProjectProgram,
   compileProjectProgram,

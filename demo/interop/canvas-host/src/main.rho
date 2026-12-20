@@ -1,0 +1,100 @@
+// title: canvas-host — the demo entry
+//
+// The canvas-filter scenario, as one rho project: `render` draws the
+// demo scene through the host canvas (the `rho_canvas` externs
+// std/canvas wraps — under `rho run` the deterministic software canvas,
+// in the TypeScript host the host's own software surface, in a worker a
+// real OffscreenCanvas) and hands the pixels back as the module's own
+// `Bytes`; `roundTrip` proves the ImageData identity (put then get
+// answers the exact bytes); `filter` runs the pure-rho box blur over a
+// buffer the host supplied. The manifest's `[web.views]` marks the two
+// render-shaped results as zero-copy views, so the TypeScript host reads
+// them where they lie in module memory and frees each object with
+// `release(view)` — the leak counter pins the law from both sides.
+//
+// Every paint below is opaque or a put, the two cases every canvas host
+// answers bit-for-bit, so the recorded scene in ../recorded/ pins the
+// output on the software canvas and a real browser surface alike.
+
+import "filter.rho" as blur;
+import "std/canvas";
+
+fn main() -> i32 {
+  // The report a `rho run` shows: the same module the TypeScript host
+  // loads, on the CLI's built-in canvas.
+  let scene = render(16, 12);
+  println("scene bytes: ${scene.len()}");
+  let blurred = filter(scene, 16, 12);
+  println("blurred bytes: ${blurred.len()}");
+  let rt = roundTrip(scene, 16, 12);
+  println("roundtrip: ${sameBytes(rt, scene)}");
+  0
+}
+
+/// The demo scene, `w` x `h`: the background fill, the panel, the
+/// accent, and a four-pixel gradient strip the module builds in its own
+/// `Bytes` and hands the host through `putPixels` (the ImageData-in
+/// path). Answers the rendered pixels as the module's own buffer.
+pub fn render(w: i32, h: i32) -> Bytes {
+  let c = canvas.open(w, h);
+  c.setFill(200, 30, 40, 255);
+  c.fillRect(0, 0, w, h);
+  c.setFill(30, 120, 220, 255);
+  c.fillRect(3, 2, 6, 5);
+  c.setFill(250, 210, 60, 255);
+  c.fillRect(11, 8, 3, 3);
+  let mut strip = canvas.pixelsBuffer(4, 1);
+  let mut i = 0;
+  while i < 4 {
+    strip.set(i * 4 + 0, 10 + i * 60);
+    strip.set(i * 4 + 1, 20 + i * 40);
+    strip.set(i * 4 + 2, 30 + i * 20);
+    strip.set(i * 4 + 3, 255);
+    i += 1;
+  }
+  let _ = c.putPixels(strip, 2, 9, 4, 1);
+  let px = canvas.pixelsBuffer(w, h);
+  let _ = c.getPixels(px, 0, 0, w, h);
+  px
+}
+
+/// The ImageData identity: `src` in through `putPixels`, the surface's
+/// pixels out through `getPixels` — the round-trip law every canvas host
+/// keeps byte-for-byte (straight RGBA in, straight RGBA out).
+pub fn roundTrip(src: Bytes, w: i32, h: i32) -> Bytes {
+  let c = canvas.open(w, h);
+  let _ = c.putPixels(src, 0, 0, w, h);
+  let px = canvas.pixelsBuffer(w, h);
+  let _ = c.getPixels(px, 0, 0, w, h);
+  px
+}
+
+/// The box blur over a host-supplied buffer, answered as the module's own
+/// buffer — the boundary's parameters are inputs (a host buffer enters as
+/// a module-owned copy the call may read), so the pixels ride the RESULT
+/// out, zero-copy under the manifest's view mode. A refused shape — a
+/// non-positive or oversized side, a `src` shorter than the region —
+/// answers the empty `Bytes`.
+pub fn filter(src: Bytes, w: i32, h: i32) -> Bytes {
+  let need = canvas.pixelsLen(w, h);
+  if need == 0 || src.len() < need {
+    return Bytes.new();
+  }
+  let dst = canvas.pixelsBuffer(w, h);
+  let _ = blur.boxBlur(dst, src, w, h);
+  dst
+}
+
+fn sameBytes(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a.get(i) != b.get(i) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}

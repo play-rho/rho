@@ -194,7 +194,7 @@ describe("rho run --extern", () => {
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /needs host imports \(env\.mul, env\.widen\) — 'rho run' provides only its WASI shims and the built-in rho_clock clock; supply these with --extern/,
+        /needs host imports \(env\.mul, env\.widen\) — 'rho run' provides only its WASI shims, the built-in rho_clock clock and the built-in rho_canvas canvas; supply these with --extern/,
       );
     }));
 

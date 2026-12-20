@@ -32,6 +32,7 @@ import {
   compileProject,
   format,
   instantiateRho,
+  rhoCanvasGroupFor,
   rhoClockGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
@@ -77,7 +78,15 @@ async function runDocBlock(file, block) {
       `${plan.source}\n---\n${diagnostics.join("\n")}`,
   );
   assert.equal(compiled.rcVerify?.ok, true, "RC balance verification failed for a doc block");
-  const groups = { ...(rhoClockGroupFor(compiled.wasm) ?? {}) };
+  // The built-in host groups a doc block may reach (the clock, the
+  // canvas), merged under one imports object; the canvas binding keeps
+  // its attach hook — the group functions read module memory during each
+  // pixel call, so they need the instance before main runs.
+  const canvasBinding = rhoCanvasGroupFor(compiled.wasm);
+  const groups = {
+    ...(rhoClockGroupFor(compiled.wasm) ?? {}),
+    ...(canvasBinding?.imports ?? {}),
+  };
   const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
   const instance = await instantiateRho(
     compiled.wasm.slice(),
@@ -85,6 +94,7 @@ async function runDocBlock(file, block) {
     undefined,
     imports,
   );
+  canvasBinding?.attach(instance);
   let trapped = null;
   try {
     instance.exports.main();
@@ -313,7 +323,13 @@ describe("the one doc example a rho test run cannot host pins its laws here", ()
     const compiled = compile(plan.source, { path: plan.path, resolve: resolveImport, scopes: plan.scopes });
     assert.equal(compiled.ok, true, compiled.ok ? "" : compiled.diagnostics.map((d) => d.message).join("\n"));
     const stdout = { text: "" };
-    const groups = { ...(rhoClockGroupFor(compiled.wasm) ?? {}) };
+    // The canvas group needs its attach hook before main runs (its pixel
+    // functions read module memory during each call).
+    const canvasBinding = rhoCanvasGroupFor(compiled.wasm);
+    const groups = {
+      ...(rhoClockGroupFor(compiled.wasm) ?? {}),
+      ...(canvasBinding?.imports ?? {}),
+    };
     const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
     const instance = await instantiateRho(
       compiled.wasm.slice(),
@@ -323,6 +339,7 @@ describe("the one doc example a rho test run cannot host pins its laws here", ()
       undefined,
       imports,
     );
+    canvasBinding?.attach(instance);
     assert.equal(instance.exports.main(), 0, "the example's own exit status");
     assert.equal(instance.exports.__rho_live_objects(), 0, "the run must end leak-free");
     assert.equal(

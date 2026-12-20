@@ -1,0 +1,20 @@
+{
+  "name": "canvas-host-demo",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "record": "node record.mjs --write",
+    "record:check": "node record.mjs",
+    "start": "node host.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@play-rho/cli": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.0"
+  }
+}

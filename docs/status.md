@@ -799,6 +799,13 @@ registry disagree, so the page cannot drift from the probes.
 
 - `clock/uncalled-extern-no-import`
 
+## canvas
+
+- `canvas/uncalled-extern-no-import`
+- `canvas/called-names-import`
+- `canvas/pixel-window-roundtrip`
+- `canvas/blend-half`
+
 ## report
 
 - `report/sums-and-keep-chain`

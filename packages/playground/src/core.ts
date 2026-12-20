@@ -4,7 +4,9 @@ import {
   instantiateRho,
   offsetToLineCol,
   readTraceStack,
+  rhoCanvasGroupFor,
   rhoClockGroupFor,
+  softwareCanvasMaker,
   TRAP_RECORD_ADDR,
   TRAP_KIND_NONE,
   TRAP_KIND_INDEX_OOB,
@@ -19,6 +21,7 @@ import {
   TraceStackFrame,
 } from "@play-rho/compiler";
 import type { Diagnostic } from "@play-rho/compiler";
+import { browserCanvasSurfaceMaker } from "./canvas.js";
 
 /** A diagnostic with a 1-based line and column for display. */
 export interface LocatedDiagnostic {
@@ -229,16 +232,31 @@ function describeTrap(
 }
 
 /**
- * The instantiate options a page-side run carries: the built-in host clock,
- * bound exactly when the module declares `rho_clock` functions
- * (`rhoClockGroupFor` — the same pair and the same field law `rho run`
- * supplies by default). A program that reads the clock runs here just as it
- * does in the CLI; a module that never reads it merges no clock group at
- * all, so the empty-import default keeps.
+ * The instantiate options a page-side run carries: the built-in host clock
+ * and the built-in host canvas, each bound exactly when the module declares
+ * that namespace's functions (`rhoClockGroupFor`/`rhoCanvasGroupFor` — the
+ * same groups and the same field law `rho run` supplies by default). A
+ * program that reads the clock or draws runs here just as it does in the
+ * CLI; a module that declares neither merges no group at all, so the
+ * empty-import default keeps. The canvas surfaces come from the browser
+ * maker — an OffscreenCanvas in a worker, a page canvas on the main
+ * thread — falling back to the deterministic software canvas where the
+ * environment has neither, and the returned `attach` hands the canvas
+ * binding its instance the way every host that builds the group does.
  */
-function hostRunOptions(wasm: Uint8Array): { imports: WebAssembly.Imports } | undefined {
+function hostRunOptions(wasm: Uint8Array): {
+  imports: WebAssembly.Imports;
+  attach?: (instance: WebAssembly.Instance) => void;
+} | undefined {
   const clock = rhoClockGroupFor(wasm);
-  return clock === undefined ? undefined : { imports: clock };
+  const canvas = rhoCanvasGroupFor(wasm, (w, h) =>
+    browserCanvasSurfaceMaker(w, h) ?? softwareCanvasMaker(w, h),
+  );
+  if (clock === undefined && canvas === undefined) return undefined;
+  return {
+    imports: { ...(clock ?? {}), ...(canvas?.imports ?? {}) },
+    ...(canvas !== undefined ? { attach: canvas.attach } : {}),
+  };
 }
 
 /**
@@ -266,10 +284,14 @@ export async function executeProgram(
   };
   let instance: WebAssembly.Instance | undefined;
   try {
+    const host = hostRunOptions(wasm);
     // A fresh copy is typed `Uint8Array<ArrayBuffer>`, the shape `instantiate` accepts.
     instance = await instantiateRho(new Uint8Array(wasm), (text) => {
       printed += text;
-    }, read, hostRunOptions(wasm));
+    }, read, host);
+    // The canvas group's functions touch module memory during each pixel
+    // call — hand them the instance before any module code runs.
+    host?.attach?.(instance);
     const main = instance.exports["main"];
     if (typeof main !== "function") {
       return { ok: false, noMain: true };
@@ -338,10 +360,13 @@ export async function callRhoExport(
   let printed = "";
   let instance: WebAssembly.Instance | undefined;
   try {
+    const host = hostRunOptions(wasm);
     // A fresh copy is typed `Uint8Array<ArrayBuffer>`, the shape `instantiate` accepts.
     instance = await instantiateRho(new Uint8Array(wasm), (text) => {
       printed += text;
-    }, undefined, hostRunOptions(wasm));
+    }, undefined, host);
+    // The canvas group's attach, exactly as the program path applies it.
+    host?.attach?.(instance);
     const fn = instance.exports[signature.name];
     if (typeof fn !== "function") {
       return { ok: false, runtimeError: `the module exports no function named '${signature.name}'` };

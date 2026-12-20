@@ -85,6 +85,16 @@ visitor could otherwise not see running anywhere have a runnable home.
   wasm exports; the generated declarations type a TypeScript caller
   (`tsc -p .`), verified by `tools/jscaller.test.mjs`. Its README
   carries the installed-user story.
+- `demo/interop/canvas-host/` — the host-binding demo: a rho project
+  whose exports draw and filter through the `rho_canvas` host group
+  std/canvas wraps, loaded by a TypeScript host (`node host.ts`) that
+  pins the whole canvas-filter scenario against the recorded scene in
+  `recorded/scene.json` — render, ImageData round trip, box blur,
+  `[web.views]` zero-copy results with the `release`/`liveObjects`
+  lifetime law — no browser, no live canvas anywhere; the recording's
+  generator doubles as its drift guard (`node record.mjs`), verified by
+  `tools/canvas-demo.test.mjs`. Its README carries the installed-user
+  story.
 - `demo/interop/npm-interop/` — npm, both directions and back again: a
   rho library (`rho build --lib`, base32 + Crockford) packaged and
   consumed by a plain Node project through a `file:` install, a rho

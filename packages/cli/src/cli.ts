@@ -40,7 +40,9 @@ import {
   RhoAbiMismatch,
   RhoOOM,
   RHO_ABI_VERSION,
+  RHO_CANVAS_NAMESPACE,
   RHO_CLOCK_NAMESPACE,
+  rhoCanvasGroupFor,
   rhoClockGroupFor,
   rhoClockImports,
   readRhoAbiVersion,
@@ -128,6 +130,9 @@ const HELP_RUN_EXTERN =
 /** The built-in clock paragraph. */
 const HELP_RUN_CLOCK =
   "rho run's built-in 'rho_clock' namespace carries monotonicMs and wallEpochMs — exactly the pair std/clock wraps (monotonic from the process's performance clock, wall from the epoch clock) — so a clock-reading program runs with no flag; '--extern rho_clock=<module.mjs>' replaces it wholesale.";
+/** The built-in canvas paragraph. */
+const HELP_RUN_CANVAS =
+  "rho run's built-in 'rho_canvas' namespace carries the eleven functions std/canvas wraps — create and close, the size reads, the paint state, the fill/stroke primitives and put/get ImageData — backed by the deterministic software canvas (an RGBA byte buffer with the stated fill, crisp-ring stroke and blend laws), so a drawing program runs with no flag and the same pixels it prints under any software-canvas host; '--extern rho_canvas=<module.mjs>' replaces it wholesale (a browser embedder binds a real OffscreenCanvas surface the same way).";
 /** The `rho run <module.wasm>` paragraph. */
 const HELP_RUN_WASM =
   "rho run accepts a compiled module in place of a source file: 'rho run app.wasm' runs the module the way it stands — no compilation, the same in-process engine, the same stdin streaming and byte-exact output, the same exit status. The host law is unchanged: the WASI shims, the built-in rho_clock clock and the --extern shims bind exactly as for a source run, and the rho.oom hook binds when the module's own imports declare it (the file a 'rho build --oom-hook' wrote needs no flag here). The module's rho_abi section is checked before either engine sees the bytes: a version this toolchain did not build is refused with the host's own mismatch message (recompile the module), and bytes carrying no rho_abi section at all are refused as not a rho module. The build flags and --profile shape compilation, so they refuse beside a .wasm — build with them first, then pass the module. --wasmtime runs a prebuilt module the way it runs a freshly compiled one (a hook module still refuses there, and no --extern). 'rho test' stays a source command: tests are compiled from their *.test.rho files every run.";
@@ -255,6 +260,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       HELP_RUN_STDIN,
       HELP_RUN_EXTERN,
       HELP_RUN_CLOCK,
+      HELP_RUN_CANVAS,
       HELP_RUN_WASM,
       HELP_REPORT_RUN,
       HELP_LEAK_REPORT,
@@ -385,6 +391,7 @@ function printHelp(): void {
   console.log(HELP_RUN_STDIN);
   console.log(HELP_RUN_EXTERN);
   console.log(HELP_RUN_CLOCK);
+  console.log(HELP_RUN_CANVAS);
   console.log(HELP_RUN_WASM);
   console.log(HELP_LEAK_REPORT);
   console.log(HELP_DIAGNOSTICS);
@@ -1343,12 +1350,13 @@ function refuseWasmtimeOomHook(): never {
 }
 
 /**
- * A clean exit-1 refusal for `--wasmtime` with a clock-reading module: the
- * module's import section names `rho_clock` functions (the pair std/clock
- * wraps, or a sibling extern a program declared in the same namespace), and
- * wasmtime is a plain WASI engine that links no host functions. The refused
- * pairs are named, and so is the way out — the in-process engine carries the
- * built-in clock by default.
+ * A clean exit-1 refusal for `--wasmtime` with a module that reads a
+ * built-in host group: the module's import section names `rho_clock`
+ * functions (the pair std/clock wraps, or a sibling extern a program
+ * declared in the same namespace) or `rho_canvas` functions (the surface
+ * std/canvas wraps), and wasmtime is a plain WASI engine that links no
+ * host functions. The refused pairs are named, and so is the way out — the
+ * in-process engine carries the built-in groups by default.
  */
 function refuseWasmtimeClock(label: string, wasm: Uint8Array<ArrayBuffer>): void {
   let mod: WebAssembly.Module;
@@ -1358,11 +1366,16 @@ function refuseWasmtimeClock(label: string, wasm: Uint8Array<ArrayBuffer>): void
     return; // let the engine report an unreadable module
   }
   const wanted = WebAssembly.Module.imports(mod)
-    .filter((imp) => imp.kind === "function" && imp.module === RHO_CLOCK_NAMESPACE)
+    .filter(
+      (imp) =>
+        imp.kind === "function" &&
+        (imp.module === RHO_CLOCK_NAMESPACE || imp.module === RHO_CANVAS_NAMESPACE),
+    )
     .map((imp) => `${imp.module}.${imp.name}`);
   if (wanted.length === 0) return;
+  const clockWanted = wanted.some((name) => name.startsWith(`${RHO_CLOCK_NAMESPACE}.`));
   console.error(
-    `error: module '${label}' imports the host clock (${wanted.join(", ")}) — wasmtime runs plain WASI commands and cannot link host functions; drop --wasmtime to run with the built-in clock`,
+    `error: module '${label}' imports the host ${clockWanted ? "clock" : "canvas"} (${wanted.join(", ")}) — wasmtime runs plain WASI commands and cannot link host functions; drop --wasmtime to run with the built-in ${clockWanted ? "clock" : "canvas"}`,
   );
   process.exit(1);
 }
@@ -1996,17 +2009,27 @@ async function runMainText(
 ): Promise<MainRun> {
   let printed = false;
   let instance: WebAssembly.Instance;
-  // The built-in rho_clock clock binds under a test run exactly as it does
-  // under `rho run`: the pair std/clock wraps is the host's own performance
-  // and epoch clocks, bound under every spelling the wasm declares (a
-  // std/clock extern arrives qualified — `clock.monotonicMs` — and the
-  // plain spelling is a program's own declaration), so a clock-reading
-  // suite runs with no flag. Anything past the covered names still refuses
-  // with the missing-import line.
+  // The built-in host groups bind under a test run exactly as they do
+  // under `rho run`: the rho_clock pair std/clock wraps is the host's own
+  // performance and epoch clocks, and the rho_canvas group is the software
+  // canvas std/canvas wraps — each bound under every spelling the wasm
+  // declares (a std extern arrives qualified — `clock.monotonicMs`,
+  // `canvas.canvasCreateHost` — and the plain spelling is a program's own
+  // declaration), so a clock- or canvas-reading suite runs with no flag.
+  // Anything past the covered names still refuses with the missing-import
+  // line.
   const clock = rhoClockGroupFor(wasm);
+  const canvas = rhoCanvasGroupFor(wasm);
   const host = {
     ...(oomHook ? { oomHook: true as const } : {}),
-    ...(clock !== undefined ? { imports: clock } : {}),
+    ...(clock !== undefined || canvas !== undefined
+      ? {
+          imports: {
+            ...(clock ?? {}),
+            ...(canvas?.imports ?? {}),
+          },
+        }
+      : {}),
   };
   try {
     instance = await instantiateRho(
@@ -2018,6 +2041,10 @@ async function runMainText(
       read,
       host,
     );
+    // The canvas group's attach hands its functions the instance's memory
+    // views (the clock needs no instance; the canvas reads and writes
+    // module memory during each pixel call).
+    canvas?.attach(instance);
   } catch (err) {
     const needs = missingExternImports(err, wasm);
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
@@ -2035,8 +2062,12 @@ async function runMainText(
  * built with `oom: "hook"`, so an allocation failure surfaces as `RhoOOM`.
  * `externs` carries the extern shim functions, one group per wasm import
  * namespace, merged beside the host's own namespaces — the built-in
- * `rho_clock` clock under every plain run, plus one group per `--extern`
- * spec (see `externShims`). `externed` says whether the user named any
+ * `rho_clock` clock under every plain run (merged by the caller), the
+ * built-in `rho_canvas` canvas bound HERE for exactly the modules that
+ * declare it (its surfaces are per-run state the binding attaches to the
+ * instance), plus one group per `--extern` spec (see `externShims`); a
+ * caller-provided namespace replaces the built-in canvas wholesale, the
+ * same law the clock keeps. `externed` says whether the user named any
  * `--extern` module, so the shortfall message can blame the right absence.
  */
 async function runMainBytes(
@@ -2048,11 +2079,21 @@ async function runMainBytes(
   externed = false,
   afterMain?: (instance: WebAssembly.Instance) => void,
 ): Promise<MainRun> {
+  // The built-in canvas group binds for exactly the modules that declare
+  // it; a caller's own rho_canvas table (--extern, or an import object an
+  // embedder path assembled) replaces it wholesale, the namespace-level
+  // replace law the clock keeps.
+  const canvasBinding = rhoCanvasGroupFor(wasm);
+  const userProvidesCanvas = externs?.[RHO_CANVAS_NAMESPACE] !== undefined;
+  const canvasAttach =
+    canvasBinding !== undefined && !userProvidesCanvas ? canvasBinding.attach : undefined;
+  const effectiveExterns =
+    canvasAttach === undefined ? externs : { ...canvasBinding!.imports, ...externs };
   // The extern groups bind BEFORE instantiating, so a missing extern is
   // reported by the CLI's own message instead of the engine's loader text:
   // one line naming exactly the `namespace.name` pairs the module wanted and
   // the run did not have.
-  const externGroups = externs === undefined ? undefined : externGroupsFor(wasm, externs);
+  const externGroups = effectiveExterns === undefined ? undefined : externGroupsFor(wasm, effectiveExterns);
   if (externGroups !== undefined && externGroups.missing.length > 0) {
     return {
       ok: false,
@@ -2082,6 +2123,10 @@ async function runMainBytes(
     throw err;
   }
   host.attach(instance);
+  // The canvas group's functions read and write module memory during each
+  // pixel call, so they need the instance's memory views — handed over
+  // here, after instantiate succeeded and before any module code runs.
+  canvasAttach?.(instance);
   return callModuleMain(instance, () => printed, afterMain);
 }
 
@@ -2264,14 +2309,15 @@ function externGroupsFor(
  * Why the module cannot instantiate yet, as one message: every
  * `namespace.name` function import the module declares that neither the
  * host's own namespaces (`wasi_snapshot_preview1`, `rho`), the built-in
- * `rho_clock` clock, nor a loaded `--extern` group provides. Undefined when
- * everything wanted is at hand. Without `--extern`, the message names the
- * built-in clock as the only extern surface `rho run` carries on its own;
- * everything past it wants a shim or an import object.
+ * `rho_clock` clock, the built-in `rho_canvas` canvas, nor a loaded
+ * `--extern` group provides. Undefined when everything wanted is at hand.
+ * Without `--extern`, the message names the built-in groups as the only
+ * extern surface `rho run` carries on its own; everything past them wants
+ * a shim or an import object.
  */
 function externShortfallMessage(missing: string[], externed: boolean): string {
   if (!externed) {
-    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims and the built-in rho_clock clock; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
+    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock and the built-in rho_canvas canvas; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
   }
   return `needs host imports (${missing.join(", ")}) — the --extern modules do not provide them; each namespace module must export a function per wanted name`;
 }

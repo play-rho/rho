@@ -22,7 +22,9 @@ import {
   compileProject,
   format,
   instantiateRho,
+  rhoCanvasGroupFor,
   rhoClockGroupFor,
+  SoftwareCanvas,
   run,
 } from "../packages/compiler/dist/src/index.js";
 import { buildFont, fontSpec, toBase64 } from "../std/font/tools/mkfont.mjs";
@@ -1986,6 +1988,169 @@ describe("std/securerandom", () => {
       .filter((imp) => imp.kind === "function" && imp.module === "rho_securerandom")
       .map((imp) => `${imp.module}.${imp.name}`);
     assert.deepEqual(pairs2, ["rho_securerandom.securerandom.secureBytesHost"]);
+  });
+});
+
+// --------------------------------------------------------------- canvas --
+//
+// std/canvas: the host-bound laws under the built-in software canvas — the
+// ImageData round trip (put then get answers the exact bytes), the refusal
+// laws (short buffer, out-of-bounds and empty rects, the dead canvas a
+// refused open produced), the fill/blend/stroke vectors the software
+// canvas pins (opaque replaces exactly, transparent is a no-op, half-alpha
+// black over white reads 127, the crisp 1px ring hugs the border), the
+// borrowed-window law (the surface shows the bytes as of the put; later
+// edits to the source never show), and the lifetime law from the host
+// side: every surface the program opened, the drop hook closed — counted
+// through a wrapping maker — and a refused open creates nothing at all.
+
+// The counting surface maker: the built-in group over software canvases
+// that report how many surfaces the run created and how many the drop
+// hooks closed.
+function countingCanvasGroup(wasm) {
+  let created = 0;
+  let closed = 0;
+  const binding = rhoCanvasGroupFor(wasm, (w, h) => {
+    created += 1;
+    const surface = new SoftwareCanvas(w, h);
+    const bareClose = surface.close.bind(surface);
+    surface.close = () => {
+      closed += 1;
+      bareClose();
+    };
+    return surface;
+  });
+  return { binding, counts: () => ({ created, closed }) };
+}
+
+/** Compile a driver under the std tests' resolver, asserting it compiles. */
+function compileDriver(name) {
+  const source = readFileSync(join(testsDir, name), "utf8");
+  const project = compileProject(source, {
+    path: join(testsDir, name),
+    resolve: (p, importingFile) => {
+      try {
+        return readFileSync(join(dirname(importingFile), p), "utf8");
+      } catch {
+        return null;
+      }
+    },
+  });
+  assert.equal(
+    project.result.ok,
+    true,
+    `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+  );
+  assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+  return project.result.wasm;
+}
+
+describe("std/canvas", () => {
+  it("runs the driver laws under the built-in software canvas, leak-free, with every opened surface closed", async () => {
+    const wasm = compileDriver("canvas_api.rho");
+    const { binding, counts } = countingCanvasGroup(wasm);
+    assert.ok(binding !== undefined, "the drawing driver declares the rho_canvas imports");
+    const stdout = { text: "" };
+    const instance = await instantiateRho(
+      wasm.slice(),
+      (chunk, fd) => {
+        if (fd === 1) stdout.text += chunk;
+      },
+      undefined,
+      { imports: binding.imports },
+    );
+    binding.attach(instance);
+    instance.exports.main();
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the driver must end leak-free");
+    assert.deepEqual(stdout.text.split("\n"), [
+      "len: 16 0 0",
+      "dead: false 0 0 false",
+      "roundtrip: true",
+      "put refusals: false false false",
+      "get refusals: false false false false",
+      "fill: 0 0 0 0 | 255 0 0 255",
+      "fill replace: 10 20 30 255",
+      "fill transparent: 10 20 30 255",
+      "blend half: 127 127 127 255",
+      "stroke ring: 255 255 0",
+      "stroke noop: 255 0",
+      "put window: 200 10 10 255",
+      "open two: 5",
+      "",
+    ]);
+    // The lifetime law from the host side: six surfaces created (the
+    // driver's four named canvases plus the pair openTwo opened), six
+    // closed — and the refused open (0x5) created nothing at all, so its
+    // drop's close answered 0 without touching the count.
+    assert.deepEqual(counts(), { created: 6, closed: 6 });
+  });
+
+  it("a drawing module declares the eleven externs under the qualified field spellings", async () => {
+    const wasm = compileDriver("canvas_api.rho");
+    const mod = await WebAssembly.compile(wasm);
+    const canvasPairs = WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.kind === "function" && imp.module === "rho_canvas")
+      .map((imp) => imp.name)
+      .sort();
+    assert.deepEqual(canvasPairs, [
+      "canvas.canvasCloseHost",
+      "canvas.canvasCreateHost",
+      "canvas.canvasFillRectHost",
+      "canvas.canvasFillStyleHost",
+      "canvas.canvasGetPixelsHost",
+      "canvas.canvasHeightHost",
+      "canvas.canvasPutPixelsHost",
+      "canvas.canvasStrokeRectHost",
+      "canvas.canvasStrokeStyleHost",
+      "canvas.canvasStrokeWidthHost",
+      "canvas.canvasWidthHost",
+    ]);
+  });
+
+  it("rhoCanvasGroupFor answers undefined for a module that declares no rho_canvas import", async () => {
+    const compiled = compileProject(
+      'import "std/canvas.rho";\n\nfn main() -> i32 {\n  canvas.pixelsLen(2, 2)\n}\n',
+      { path: join(root, "main.rho"), resolve: (p, from) => readFileSync(join(dirname(from), p), "utf8") },
+    );
+    assert.equal(compiled.result.ok, true);
+    // The pure helper never reaches the externs: the module carries no
+    // rho_canvas import, and the host merges no group for it.
+    const mod = await WebAssembly.compile(compiled.result.wasm);
+    const pairs = WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.kind === "function")
+      .map((imp) => `${imp.module}.${imp.name}`);
+    assert.ok(!pairs.some((name) => name.startsWith("rho_canvas.")), `got ${pairs.join(", ")}`);
+    assert.equal(rhoCanvasGroupFor(compiled.result.wasm), undefined);
+    // And it instantiates bare, answers, and leaks nothing.
+    const stdout = { text: "" };
+    const instance = await instantiateRho(compiled.result.wasm.slice(), (t) => {
+      stdout.text += t;
+    });
+    assert.equal(instance.exports.main(), 16);
+    assert.equal(instance.exports.__rho_live_objects(), 0);
+    assert.equal(stdout.text, "");
+  });
+
+  it("a host without the group refuses a drawing module at instantiate, naming the namespace", async () => {
+    const wasm = compileDriver("canvas_api.rho");
+    let refused = false;
+    let message = "";
+    try {
+      await instantiateRho(wasm.slice(), () => {});
+    } catch (err) {
+      refused = true;
+      message = err instanceof Error ? err.message : String(err);
+    }
+    assert.equal(refused, true, "a drawing module must refuse to instantiate without the group");
+    assert.ok(message.includes("rho_canvas"), `the refusal must name the namespace, got: ${message}`);
+    // The toolchain's own refusal (the message `rho run` prints) names the
+    // pairs and the cure.
+    const ran = await run(
+      'extern "rho_canvas" fn canvasCreateHost(w: i32, h: i32) -> i32;\nfn main() -> i32 { canvasCreateHost(2, 2) }',
+    );
+    assert.equal(ran.ok, false);
+    assert.match(ran.error, /rho_canvas\.canvasCreateHost/);
+    assert.match(ran.error, /imports option/);
   });
 });
 

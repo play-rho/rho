@@ -1,0 +1,14 @@
+[package]
+name = "canvas-host"
+version = "0.1.0"
+
+# The zero-copy result views: every pixel answer (render, roundTrip,
+# filter) crosses as a live typed array over module memory — the host
+# reads it where it lies and frees each object with release(view)
+# (skipping the release is a leak the module's liveObjects() counter
+# shows). Every parameter keeps the boundary's copy mode — parameters are
+# inputs, so the filter's pixels ride its result out.
+[web.views]
+render = { result = true }
+roundTrip = { result = true }
+filter = { result = true }

@@ -238,6 +238,66 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the same anchor to each diagnostic as its "more information" link. The
   spec's Diagnostics section (en and zh) and the site's spec page document
   exactly the allocated set — the census holds them to the table.
+- **`std/canvas` — the host's 2D drawing surface, the first binding of
+  the roadmap's platform wave** — eleven externs under the `rho_canvas`
+  namespace (`canvasCreateHost`/`canvasCloseHost`, the size reads, the
+  fill/stroke paint state and rects, and
+  `canvasPutPixelsHost`/`canvasGetPixelsHost` — ImageData in and out as
+  plain `Bytes`), wrapped in rho as a `Canvas` value whose drop hook
+  closes the host surface when the value's strong count reaches zero.
+  THE LIFETIME RULE is the binding's law, stated in the unit header and
+  pinned from both sides: a pixel buffer is module-owned memory the host
+  reads or writes DURING THE CALL ONLY (the raw boundary — length in the
+  heap header at +12, payload behind the data pointer at +20; a
+  convenience copy layer answers the same — the surface shows the bytes
+  as of the call, later edits to rho's buffer never show), every call on
+  a closed handle answers the dead-canvas laws (width and height 0,
+  drawing no-ops, put/get false, a refused `open` included), and nothing
+  on the module ever traps. THE PIXELS cross straight (unpremultiplied)
+  RGBA, row-major, top to bottom: put replaces (the ImageData law), and
+  fills composite source-over with opaque-replace and transparent-no-op
+  exact on every host. The built-in software canvas — a new
+  `SoftwareCanvas` in @play-rho/compiler with the stated integer-cover
+  fill, crisp-ring stroke and exact-blend laws (one Math.round per
+  channel, ties toward +infinity) — rides `rho run` and `rho test` by
+  default, bound for exactly the modules that declare the namespace
+  (`rhoCanvasGroupFor`, the clock's law; its per-run surfaces attach
+  beside the instance), the site's run paths bind a REAL canvas where
+  one exists (an OffscreenCanvas surface in the run worker — a worker
+  has no document, so offscreen is the canvas a worker draws to — a page
+  canvas on the main thread, the software canvas as the floor) through
+  the playground core's host options, and `--extern
+  rho_canvas=<module.mjs>` replaces the group wholesale. The `--wasmtime`
+  refusal covers the new namespace (it links no host functions, refusing
+  up front naming the pairs), the extern-shortfall message names both
+  built-in groups, and the run help gained the canvas paragraph. THE
+  DEMO: `demo/interop/canvas-host/` — a TypeScript project whose rho
+  exports render the demo scene through the binding, round-trip ImageData
+  and box-blur a buffer, the manifest's `[web.views]` marking every pixel
+  result zero-copy (the host reads the answer where it lies in module
+  memory and frees it with `release(view)`; skipping the release is a
+  leak `liveObjects()` shows — pinned from both halves) — run against
+  the recorded scene in `recorded/scene.json`, no browser anywhere
+  (`record.mjs` is the recording's generator and its drift guard),
+  verified end to end by `tools/canvas-demo.test.mjs` (build, recording
+  check, the host's pinned lines, `tsc -p .` accepting the host and
+  refusing a mis-typed call, the `rho run` report, formatter-clean
+  sources). THE PINS: the std driver `std/tests/canvas_api.rho` runs the
+  ImageData round trip, the refusal laws, the fill/blend/stroke vectors,
+  the borrowed-window law and the drop-closes-every-surface count under
+  a counting surface maker (tools/std.test.mjs's `std/canvas` block,
+  plus the eleven-pair import-section shape, the no-group instantiation
+  refusal and the tree-shaking law); the CLI leg
+  (`packages/cli/test/canvas.test.mjs`) pins the default run's exact
+  pixels, the `--extern` wholesale replacement (a refusing shim answers
+  the dead canvas), the `--wasmtime` refusal and `rho test`'s binding;
+  four claimcheck probes (`canvas/uncalled-extern-no-import`,
+  `canvas/called-names-import`, `canvas/pixel-window-roundtrip`,
+  `canvas/blend-half`) hold the laws through the pipeline; the
+  capability listing carries canvas under its host group
+  (docs/status.md's `## canvas`, the spec's import-surface table and its
+  new host-canvas section, the guide's host-reading-units paragraph).
+  The unit ships at 1.0.0.
 - **`@play-rho/webpack-plugin` — the webpack build joins the bundler
   story** — a loader + plugin pair under `packages/webpack-plugin`: the
   plugin wires one `module.rules` entry (`enforce: "pre"`) and carries the

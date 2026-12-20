@@ -1,0 +1,130 @@
+// std/canvas test driver: the laws any run can hold under the built-in
+// software canvas (the deterministic reference the recorded pins speak
+// for). Pinned here: the size law on pixelsLen, the dead-canvas law (a
+// refused open answers isOpen false, size zero and refused puts and gets,
+// never a trap), the ImageData round trip (put then get answers the exact
+// bytes — straight RGBA in, straight RGBA out, the identity every host
+// keeps), the refusal laws (short buffer, out-of-bounds and empty rects),
+// the fill laws every host agrees on (opaque replaces exactly, transparent
+// is a no-op), the software blend vector at half alpha, the crisp 1px
+// stroke ring, the borrowed-window law (the surface shows the bytes as of
+// the put; later edits to the source never show), and the drop law —
+// every canvas the program opened is closed on the host side by the time
+// main returns, which the JS leg counts through its own surfaces.
+import "../canvas.rho";
+
+// Two canvases opened in a frame that then ends: the drop hook closes both
+// host surfaces mid-run (the JS leg counts the closes against the opens).
+fn openTwo() -> i32 {
+  let a = canvas.open(2, 2);
+  let b = canvas.open(3, 3);
+  a.width() + b.width()
+}
+
+fn main() -> i32 {
+  // The size law: one 2x2 region is 16 bytes; refused shapes size zero.
+  println("len: ${canvas.pixelsLen(2, 2)} ${canvas.pixelsLen(0, 9)} ${canvas.pixelsLen(-1, 4)}");
+
+  // A refused open is the dead canvas, never a trap.
+  let dead = canvas.open(0, 5);
+  println("dead: ${dead.isOpen()} ${dead.width()} ${dead.height()} ${dead.getPixels(canvas.pixelsBuffer(1, 1), 0, 0, 1, 1)}");
+
+  // The ImageData round trip: an alpha-gradient pattern in, the same
+  // bytes out.
+  let c = canvas.open(6, 4);
+  let mut src = canvas.pixelsBuffer(6, 4);
+  let mut i = 0;
+  while i < 96 {
+    src.set(i, (i * 7 + 3) % 256);
+    i += 1;
+  }
+  let got = canvas.pixelsBuffer(6, 4);
+  let putOk = c.putPixels(src, 0, 0, 6, 4);
+  let getOk = c.getPixels(got, 0, 0, 6, 4);
+  let mut same = putOk && getOk;
+  i = 0;
+  while i < 96 {
+    if src.get(i) != got.get(i) {
+      same = false;
+    }
+    i += 1;
+  }
+  println("roundtrip: ${same}");
+
+  // The refusal laws: a short buffer, an out-of-bounds rect and an empty
+  // rect refuse, and a rect hanging past the surface refuses too.
+  let small = canvas.pixelsBuffer(1, 1);
+  println("put refusals: ${c.putPixels(small, 0, 0, 2, 2)} ${c.putPixels(src, 0 - 1, 0, 6, 4)} ${c.putPixels(src, 0, 0, 0, 4)}");
+  println("get refusals: ${c.getPixels(small, 0, 0, 2, 2)} ${c.getPixels(got, 0, 0 - 1, 6, 4)} ${c.getPixels(got, 0, 0, 6, 0)} ${c.getPixels(got, 5, 0, 6, 4)}");
+
+  // The fill laws every host agrees on: opaque replaces exactly,
+  // transparent is a no-op. A fresh 2x2 canvas, one red fill over the
+  // bottom-right pixel: the covered pixel reads the fill, the cleared
+  // pixel stays the transparent black the open cleared to.
+  let f = canvas.open(2, 2);
+  f.setFill(255, 0, 0, 255);
+  f.fillRect(1, 1, 1, 1);
+  let fb = canvas.pixelsBuffer(2, 2);
+  let _ = f.getPixels(fb, 0, 0, 2, 2);
+  println("fill: ${fb.get(0)} ${fb.get(1)} ${fb.get(2)} ${fb.get(3)} | ${fb.get(12)} ${fb.get(13)} ${fb.get(14)} ${fb.get(15)}");
+  f.setFill(10, 20, 30, 255);
+  f.fillRect(1, 1, 1, 1);
+  let _ = f.getPixels(fb, 0, 0, 2, 2);
+  println("fill replace: ${fb.get(12)} ${fb.get(13)} ${fb.get(14)} ${fb.get(15)}");
+  f.setFill(200, 200, 200, 0);
+  f.fillRect(1, 1, 1, 1);
+  let _ = f.getPixels(fb, 0, 0, 2, 2);
+  println("fill transparent: ${fb.get(12)} ${fb.get(13)} ${fb.get(14)} ${fb.get(15)}");
+
+  // The blend law at half alpha over opaque white: the software canvas's
+  // exact vector (255 * (1 - 128/255) rounds to 127; outA saturates at
+  // 255).
+  let b = canvas.open(1, 1);
+  b.setFill(255, 255, 255, 255);
+  b.fillRect(0, 0, 1, 1);
+  b.setFill(0, 0, 0, 128);
+  b.fillRect(0, 0, 1, 1);
+  let bb = canvas.pixelsBuffer(1, 1);
+  let _ = b.getPixels(bb, 0, 0, 1, 1);
+  println("blend half: ${bb.get(0)} ${bb.get(1)} ${bb.get(2)} ${bb.get(3)}");
+
+  // The crisp 1px stroke ring: outer box grown by one, inner box the rect
+  // itself, so the ring hugs the border and the center stays untouched.
+  let s = canvas.open(4, 4);
+  s.setStroke(0, 0, 255, 255);
+  s.strokeRect(1, 1, 2, 2);
+  let sb = canvas.pixelsBuffer(4, 4);
+  let _ = s.getPixels(sb, 0, 0, 4, 4);
+  // Corner pixel (0,0) and edge pixel (3,0) are ring pixels (their blue
+  // byte reads 255), center pixel (1,1) is not.
+  println("stroke ring: ${sb.get(2)} ${sb.get(14)} ${sb.get(22)}");
+
+  // A stroke width at or below zero draws nothing (the negative clamp
+  // keeps the same no-op).
+  s.setStroke(255, 0, 0, 255);
+  s.setStrokeWidth(0.0);
+  s.strokeRect(1, 1, 2, 2);
+  s.setStrokeWidth(0 - 2.0);
+  s.strokeRect(1, 1, 2, 2);
+  let _ = s.getPixels(sb, 0, 0, 4, 4);
+  println("stroke noop: ${sb.get(2)} ${sb.get(22)}");
+
+  // The borrowed window: the surface shows the bytes as of the put;
+  // later edits to the source never show.
+  let mut lp = canvas.pixelsBuffer(1, 1);
+  lp.set(0, 200);
+  lp.set(1, 10);
+  lp.set(2, 10);
+  lp.set(3, 255);
+  let _ = c.putPixels(lp, 0, 0, 1, 1);
+  lp.set(0, 99);
+  lp.set(1, 99);
+  lp.set(2, 99);
+  let lb = canvas.pixelsBuffer(1, 1);
+  let _ = c.getPixels(lb, 0, 0, 1, 1);
+  println("put window: ${lb.get(0)} ${lb.get(1)} ${lb.get(2)} ${lb.get(3)}");
+
+  // Two more surfaces, closed by the frame's end before main continues.
+  println("open two: ${openTwo()}");
+  0
+}

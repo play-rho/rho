@@ -2436,6 +2436,7 @@ fn main() -&gt; i32 {
                 <tr><td><code>fd_read</code></td><td>可达函数读取（<code>readLine()</code>）</td></tr>
                 <tr><td><code>rho.oom</code></td><td><strong>仅</strong>以 <code>oom = "hook"</code> 构建且分配可达——非标准、选装的导入</td></tr>
                 <tr><td><code>rho_clock.*</code></td><td><strong>仅</strong>可达的时钟 extern——std/clock 的那一对（<code>monotonicMs</code>/<code>wallEpochMs</code>，声明在被导入单元里时带 <code>clock.</code> 限定）；宿主提供这一对，否则点名拒绝该模块</td></tr>
+                <tr><td><code>rho_canvas.*</code></td><td><strong>仅</strong>可达的画布 extern——std/canvas 的十一个函数（<code>canvasCreateHost</code> 等，声明在被导入单元里时带 <code>canvas.</code> 限定）；<code>rho run</code> 与站点的运行路径提供该组，其余宿主点名拒绝该模块</td></tr>
                 <tr><td>每个可达 <code>extern</code> 一个 <code>(module, field)</code></td><td>源码声明了 <code>extern "env" fn ...;</code> <strong>且</strong>有调用到达它——死 extern 一无所献；绝非 WASI</td></tr>
               </tbody>
             </table>
@@ -2489,6 +2490,26 @@ fn main() -&gt; i32 {
             单元）走完整张矩阵：同一份字节在 <code>rho run</code> 的内置组、
             <code>--extern</code>、手工并入时钟组的 node:wasi 以及站点的运行 worker 之下给出
             完全相同的 stdout，而无法链接宿主函数的引擎会点名那对导入予以拒绝。
+          </p>
+
+          <h3 id="modules-canvas">主机画布</h3>
+          <p>
+            第二个内建 extern 命名空间是画布：<code>std/canvas</code> 在
+            <code>rho_canvas</code> 之下携带十一个 extern——创建与关闭、尺寸读取、绘制状态、
+            填充/描边图元，以及 <code>putPixels</code>/<code>getPixels</code>，把 ImageData
+            作为模块自己的 <code>Bytes</code> 双向搬运。生命周期规则就是这个绑定的法则：像素
+            缓冲是模块拥有的内存，宿主只在<strong>调用期间</strong>读或写（裸边界——长度在
+            头部，载荷跟在数据指针之后）；<code>Canvas</code> 值的 drop 钩子在强引用计数归零
+            时关闭宿主表面；对已关闭句柄的调用按死画布法则作答，绝不陷阱。
+          </p>
+          <p>
+            哪些宿主提供该组：<code>rho run</code> 与 <code>rho test</code> 默认即有，无需
+            旗标（确定性软件画布——RGBA 字节缓冲，带上所述的整数覆盖填充、清晰描边环与混色
+            法则，因此绘图程序的像素在每个软件画布宿主上都相同）；站点的运行路径在真实画布
+            存在之处绑定真实画布——运行 worker 里的 OffscreenCanvas 表面、主线程上的页面画布
+            ——其余回退到软件画布；<code>--extern rho_canvas=&lt;module.mjs&gt;</code> 整组
+            替换。没有该组的宿主会在实例化时点名拒绝绘图模块——而导入该单元却从不绘图的模块
+            什么都不携带。
           </p>
 
           <h3 id="modules-browser">浏览器方案</h3>

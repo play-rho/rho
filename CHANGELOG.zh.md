@@ -185,6 +185,51 @@
   保持诊断通道），语言服务器把同一锚点作为「更多信息」链接附在每个诊
   断上。spec 的 Diagnostics 一节（中英）与网站的 spec 页恰好记载已分
   配的集合——普查把它们钉在表上。
+- **`std/canvas` —— 宿主的二维画布表面，路线图平台波的第一块绑定** ——
+  `rho_canvas` 命名空间下的十一个 extern（`canvasCreateHost`/
+  `canvasCloseHost`、尺寸读取、填充/描边的绘制状态与矩形图元，以及
+  `canvasPutPixelsHost`/`canvasGetPixelsHost`——把 ImageData 作为普通
+  `Bytes` 双向搬运），在 rho 侧包装成一个 `Canvas` 值，其 drop 钩子在
+  强引用计数归零时关闭宿主表面。生命周期规则就是这个绑定的法则，写在
+  单元头注里并从两侧钉住：像素缓冲是模块拥有的内存，宿主只在调用期间
+  读写（裸边界——长度在堆头部 +12，载荷跟在数据指针 +20 之后；便利复制
+  层给出同样回答——表面只显示调用那一刻的字节，之后对 rho 缓冲的改动
+  不会显现）；对已关闭句柄的每一次调用都按死画布法则作答（宽高为 0、
+  绘制原地不动、put/get 假，被拒绝的 `open` 也不例外），单元自身从不
+  陷阱。像素以直通（非预乘）RGBA、按行主序自上而下搬运：put 是
+  替换（ImageData 法则），填充按 source-over 混合，其中不透明替换与全
+  透明空操作在任何宿主上逐位精确。内建软件画布——@play-rho/compiler
+  里新增的 `SoftwareCanvas`，带有明述的整数覆盖填充、清晰描边环与精确
+  混色法则（每通道一次 Math.round，并列向 +无穷取整）——默认随
+  `rho run` 与 `rho test` 提供，且只为声明了该命名空间的模块绑定
+  （`rhoCanvasGroupFor`，时钟的法则；其每次运行的表面随实例一并
+  attach）；站点的运行路径在真实画布存在之处绑定真实画布（运行 worker
+  里的 OffscreenCanvas 表面——worker 没有 document，离屏就是 worker
+  绘图的方式——主线程上是页面画布，软件画布兜底），经 playground
+  core 的宿主选项接入；`--extern rho_canvas=<module.mjs>` 整组替换。
+  `--wasmtime` 拒绝覆盖新命名空间（它无法链接宿主函数，会提前点名拒绝
+  那些导入对），extern 缺口消息点名两个内建组，run 帮助长出画布一段。
+  示例：`demo/interop/canvas-host/`——一个 TypeScript 工程，其 rho 导出
+  经绑定绘制示例场景、往返 ImageData 并对缓冲做盒式模糊，清单的
+  `[web.views]` 把每个像素结果标成零拷贝（宿主在模块内存的原地读取
+  答案，用 `release(view)` 释放；跳过释放就是 `liveObjects()` 可见的
+  泄漏——两侧各钉一半）——对着 `recorded/scene.json` 里的录制场景
+  运行，全程无需浏览器（`record.mjs` 既是录制的生成器也是它的漂移
+  哨兵），由 `tools/canvas-demo.test.mjs` 端到端验证（构建、录制校验、
+  宿主的逐行钉住、`tsc -p .` 收下宿主并拒绝错型调用、`rho run` 报告、
+  源文件格式整洁）。钉住：std 驱动 `std/tests/canvas_api.rho` 跑
+  ImageData 往返、拒绝法则、填充/混色/描边向量、借用窗口法则与
+  「每个打开的表面都被 drop 关闭」的计数（计数表面生成器，
+  tools/std.test.mjs 的 `std/canvas` 块，另含十一对导入节形状、无组
+  实例化拒绝与死代码消除法则）；CLI 腿
+  （`packages/cli/test/canvas.test.mjs`）钉住默认运行的精确像素、
+  `--extern` 整组替换（一个全拒绝的 shim 以死画布作答）、`--wasmtime`
+  拒绝与 `rho test` 的绑定；四个 claimcheck 探针
+  （`canvas/uncalled-extern-no-import`、`canvas/called-names-import`、
+  `canvas/pixel-window-roundtrip`、`canvas/blend-half`）经真实管线
+  执持法则；能力清单把 canvas 归入其宿主组（docs/status.md 的
+  `## canvas`、spec 的导入表面表与其新增的主机画布一节、指南的
+  读宿主单元段落）。单元以 1.0.0 发布。
 - **`@play-rho/webpack-plugin` —— webpack 构建加入打包器故事** ——
   `packages/webpack-plugin` 下的 loader + plugin 组合：插件注入一条
   `module.rules` 规则（`enforce: "pre"`）并承载项目级选项；loader 在构建

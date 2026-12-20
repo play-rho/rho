@@ -63,6 +63,8 @@ export const STD_COPY: Copy = {
     "std.unit.bits": "bit-level readers and writers over `Bytes`, written in rho.",
     "std.unit.bitset": "a set of non-negative i32 bit indices over i64 words, written in rho.",
     "std.unit.bytesio": "little- and big-endian binary readers and writers over `Bytes`, written in rho.",
+    "std.unit.canvas":
+      "the host's 2D drawing surface: open an offscreen canvas, fill and stroke rectangles, and move ImageData in and out as plain `Bytes`.",
     "std.unit.checked":
       "Option-returning and wrapping integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan.",
     "std.unit.codec":
@@ -172,6 +174,8 @@ export const STD_COPY: Copy = {
     "std.unit.bits": "架在 `Bytes` 之上的位级读取器与写入器，用 rho 写成。",
     "std.unit.bitset": "以 i64 字词存放非负 i32 位索引的集合，用 rho 写成。",
     "std.unit.bytesio": "架在 `Bytes` 上的小端/大端二进制读取器与写入器，用 rho 写成。",
+    "std.unit.canvas":
+      "经 rho_canvas extern 打开的宿主二维画布：开一块离屏画布，填充与描边矩形，并在所述生命周期规则下把 ImageData 作为普通 `Bytes` 双向搬运——`rho run` 上是确定性软件画布，worker 里是真正的 OffscreenCanvas。",
     "std.unit.codec": "线格式工具箱：带符号与无符号的 LEB128 varint、带标签字段、COBS 字节填充与 CRC-32 校验和成帧，解码骑在 std/io 的 `Reader` 上。",
     "std.unit.checked":
       "为 i32 与 i64 提供 Option 返回与回绕的整数算术——语言计划中的“显式溢出形式”。",

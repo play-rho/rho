@@ -1,0 +1,67 @@
+// title: canvas-host — the filter engine
+//
+// The demo's filter unit: a 3x3 box blur over straight RGBA bytes, the
+// pure-rho half of the canvas-filter scenario. It reads no host and
+// imports nothing — the pixel law it implements is the one std/canvas
+// states (four bytes per pixel, straight RGBA, row-major, top to
+// bottom), and its rounding law is integer truncation, so the recorded
+// expected output in ../recorded/ pins it byte for byte on every host.
+
+/// The 3x3 box blur of a `w` x `h` straight RGBA image: every output
+/// channel is the truncated (toward zero) average of the nine samples
+/// whose coordinates are clamped to the image's own edge, so borders
+/// average fewer distinct pixels but still nine samples. `dst` receives
+/// the result in the same layout; it must be pre-sized to at least
+/// `w*h*4` bytes and `src` must carry at least that many — a smaller
+/// buffer, a non-positive size or an oversized side answers 0 with `dst`
+/// untouched. 1 means written. The channels average independently,
+/// alpha included: this is a demo of data movement through the canvas
+/// boundary, not a colorimetric reference (a production filter
+/// premultiplies first).
+pub fn boxBlur(mut dst: Bytes, src: Bytes, w: i32, h: i32) -> i32 {
+  if w <= 0 || h <= 0 || w > 16384 || h > 16384 {
+    return 0;
+  }
+  let need = w * h * 4;
+  if src.len() < need || dst.len() < need {
+    return 0;
+  }
+  let mut y = 0;
+  while y < h {
+    let mut x = 0;
+    while x < w {
+      let mut c = 0;
+      while c < 4 {
+        let mut sum = 0;
+        let mut dy = 0 - 1;
+        while dy <= 1 {
+          let mut dx = 0 - 1;
+          while dx <= 1 {
+            let sx = clampEdge(x + dx, w);
+            let sy = clampEdge(y + dy, h);
+            sum += src.get((sy * w + sx) * 4 + c);
+            dx += 1;
+          }
+          dy += 1;
+        }
+        dst.set((y * w + x) * 4 + c, sum / 9);
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  1
+}
+
+// A sample coordinate clamped into 0..size-1: the border's own pixels
+// stand in for the ones past the edge (the blur law above).
+fn clampEdge(v: i32, size: i32) -> i32 {
+  if v < 0 {
+    0
+  } else if v >= size {
+    size - 1
+  } else {
+    v
+  }
+}

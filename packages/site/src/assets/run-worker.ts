@@ -9,10 +9,13 @@
  * an export that never returns is stopped exactly like a program is.
  *
  * Both paths run through the playground core's `executeProgram`/
- * `callRhoExport`, which bind the built-in host clock for exactly the modules
- * that declare it (`rho_clock` — the pair std/clock wraps, performance.now()
- * and Date.now() here), so a clock-reading program runs on the site the way
- * it runs under `rho run`.
+ * `callRhoExport`, which bind the built-in host groups for exactly the
+ * modules that declare them: the host clock (`rho_clock` — the pair
+ * std/clock wraps, performance.now() and Date.now() here) and the host
+ * canvas (`rho_canvas` — the surface std/canvas wraps, a real
+ * OffscreenCanvas in this worker, where a drawing program renders without
+ * ever touching the page), so a clock- or canvas-reading program runs on
+ * the site the way it runs under `rho run`.
  */
 
 import { callRhoExport, executeProgram } from "@play-rho/playground/core";
