@@ -342,12 +342,15 @@ export type IrInstr =
       /**
        * A BORROWED read: the word is copied out without RC effect — no dup
        * of the source slot, no transfer, the source keeps its reference and
-       * the destination is an untracked scalar. Exactly one site produces
-       * this shape: a slice creation's owner word (`xs[a..b]` over an
+       * the destination is an untracked scalar. Three sites produce this
+       * shape: a slice creation's owner word (`xs[a..b]` over an
        * `Array`/`Bytes` binding — the view borrows the binding's reference,
        * which rc-insert still drops exactly once at the binding's scope
-       * end) and a `mut self` call's receiver read (the borrowed view the
-       * callee mutates through; the caller's binding keeps ownership).
+       * end), a `mut self` call's receiver read (the borrowed view the
+       * callee mutates through; the caller's binding keeps ownership), and
+       * a fn-value call's callee read (the env-carrying closure object the
+       * call dispatches through, flagged `borrowRecv` on the callIndirect —
+       * the borrowed-env calling convention, see that field).
        * Everywhere else a heap slot's reads stay `dup` discipline.
        */
       borrow?: true;
@@ -641,6 +644,19 @@ export type IrInstr =
       callee: number;
       /** Local holding the funcref-table slot read from env+12. */
       slot: number;
+      /**
+       * The BORROWED-ENV calling convention (a fn-value call, set by the
+       * lowering; trait-object dispatch keeps the consumed-box law): the
+       * callee object is passed as a read, not a consumed reference — the
+       * caller's dup and the hoisted body's frame-end release of `$env`
+       * both disappear, and the object's lifetime is governed purely by
+       * its references, like every other heap value. rc-insert skips the
+       * consumption, the balance verifier requires a live reference, and
+       * the callee's `$env` parameter starts `borrowedRecv` so its frame
+       * end drops nothing. Trait-object dispatch (a `binop`-biased slot
+       * into a `dyn$` thunk whose box parameter is owned) never sets this.
+       */
+      borrowRecv?: boolean;
       args: number[];
       /** Wasm param types after the env parameter. */
       paramWasm: WasmVal[];

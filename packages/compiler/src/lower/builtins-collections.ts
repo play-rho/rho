@@ -149,17 +149,15 @@ return class extends Base {
         const bodyInstrs: IrInstr[] = [];
         this.intoList(bodyInstrs, () => {
           // The receiver read rides the array literal's own shape
-          // (loadLocal feeding a collection builtin), and the closure reads
-          // through a fresh per-iteration temp the same way a plain `f(i)`
-          // call in a loop does — rc-insert dup's the heap local per read
-          // and the indirect call consumes the temp, never the closure's
-          // own slot.
+          // (loadLocal feeding a collection builtin), and the closure rides
+          // the borrowed-env convention: a borrowed per-iteration read (no
+          // dup) feeds a `borrowRecv` call_indirect, so the loop body
+          // performs zero RC operations on the closure object.
           const recv = this.newTemp(arrType, "tab.recv");
           this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(arrType) as WasmVal });
-          const env = this.newTemp(this.typeOf(expr.args[1]!), "tab.env");
-          this.emit({ k: "loadLocal", dst: env.index, src: closure.index, wasm: "i32" });
+          const env = this.borrowedRead(closure, "tab.env")!;
           const item = this.newTemp(elem ?? I32_TYPE, "tab.item");
-          this.emitCallIndirect(env, [counter.index], [I32_TYPE], elem ?? I32_TYPE, item);
+          this.emitCallIndirect(env, [counter.index], [I32_TYPE], elem ?? I32_TYPE, item, 0, undefined, true);
           this.emitLiteralCall(
             undefined,
             `rho_array_push${arrayElemSuffix(elem)}`,

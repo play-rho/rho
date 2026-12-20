@@ -1,6 +1,6 @@
 // The lowering pass, user function and method calls — Lowerer members moved verbatim from lower.ts.
 
-import { CallExpr, FieldExpr, IdentExpr } from "../ast.js";
+import { CallExpr, Expr, FieldExpr, IdentExpr } from "../ast.js";
 import { IrLocal } from "../ir.js";
 import { wasmOf } from "../types.js";
 import { richExternResult } from "./shared.js";
@@ -217,22 +217,23 @@ return class extends Base {
     }
 
     // Call through a function-typed value: dispatch via the env object's
-    // table slot (call_indirect). The call consumes an env reference, so the
-    // callee value itself is dup'd for the call and any further uses keep
-    // their own reference.
+    // table slot (call_indirect) under the BORROWED-ENV convention — the
+    // callee object is passed as a read (`borrowRecv`), so the site performs
+    // zero RC operations: no dup of the callee, no release of `$env` in the
+    // hoisted body. The object's lifetime is the fn value's own references'.
     const fnCall = this.check.fnCalls.get(expr);
     if (fnCall !== undefined) {
       // Devirtualization fast path: when the callee value is provably a
       // closure object allocated in this frame whose funcref slot never
       // changes (see devirtFacts), call the hoisted body directly with the
-      // env object as first argument — skipping the env+12 slot load, the
-      // signature-checked call_indirect, and one dup/drop pair. Arguments are
-      // evaluated after the env reference is taken, matching the indirect
-      // path's order: argument evaluation may move or kill the callee
-      // variable, but the call already holds its own reference.
+      // env object as first argument — skipping the env+12 slot load and the
+      // signature-checked call_indirect. Arguments are evaluated after the
+      // env reference is taken, matching the indirect path's order:
+      // argument evaluation may move or kill the callee variable, but the
+      // call already holds its own borrowed read.
       const direct = expr.callee.kind === "IdentExpr" ? this.devirtTarget(expr.callee.name) : undefined;
       if (direct !== undefined) {
-        const envArg = this.readLocal(direct.local, "fnenv");
+        const envArg = this.borrowedRead(direct.local, "fnenv");
         if (envArg !== undefined) {
           const args: number[] = [envArg.index];
           const count = Math.min(expr.args.length, fnCall.paramTypes.length);
@@ -246,15 +247,14 @@ return class extends Base {
             this.evalExpr(expr.args[i]!, undefined);
           }
           if (dst !== undefined && dst.wasm !== "none") {
-            this.emit({ k: "call", dst: dst.index, func: direct.hoisted, args });
+            this.emit({ k: "call", dst: dst.index, func: direct.hoisted, args, borrowRecv: true });
           } else {
-            this.emit({ k: "call", func: direct.hoisted, args });
+            this.emit({ k: "call", func: direct.hoisted, args, borrowRecv: true });
           }
           return;
         }
       }
-      const calleeTemp = this.evalToTemp(expr.callee, "fncallee");
-      const envArg = calleeTemp !== undefined ? this.readLocal(calleeTemp, "fnenv") : undefined;
+      const envArg = this.evalBorrowedFnCallee(expr.callee);
       if (envArg !== undefined) {
         const args: number[] = [];
         const count = Math.min(expr.args.length, fnCall.paramTypes.length);
@@ -267,7 +267,7 @@ return class extends Base {
         for (let i = count; i < expr.args.length; i++) {
           this.evalExpr(expr.args[i]!, undefined);
         }
-        this.emitCallIndirect(envArg, args, fnCall.paramTypes, fnCall.retType, dst, 0, expr.span);
+        this.emitCallIndirect(envArg, args, fnCall.paramTypes, fnCall.retType, dst, 0, expr.span, true);
         return;
       }
       // Ill-typed callee (compile already failed): evaluate for completeness.
@@ -357,6 +357,42 @@ return class extends Base {
         span: expr.span,
       });
     }
+  }
+
+  /**
+   * The fn-value call's callee object under the borrowed-env convention:
+   * ALWAYS a "borrowed"-state temp — the reference belongs to the callee
+   * expression's own holder, and the site neither dups nor releases. The
+   * emitter zeroes an indirect call's callee slot when it takes the operand
+   * (the consumed law's move), so the temp the call names must be one no
+   * drop is expected of; an owned result (`adder(5)(3)`'s call temp) parks
+   * in its own temp — the frame-end release stays there — and the call
+   * borrows off it through one more borrowed read. The shapes:
+   * - a plain-local binding: one borrowed load;
+   * - a place (`h.cmp`, a boxed cell, a boxed capture): the borrowed-place
+   *   hops (the mut-receiver discipline);
+   * - anything else: evaluate into an owned temp, then one borrowed read
+   *   off it — the owner temp's frame-end drop is the object's one release.
+   * The read runs BEFORE the arguments evaluate, so an argument that moves
+   * the callee binding consumes its slot while this read already holds the
+   * word.
+   */
+  evalBorrowedFnCallee(expr: Expr): IrLocal | undefined {
+    if (expr.kind === "IdentExpr") {
+      const entry = this.lookupEntry(expr.name);
+      if (entry !== undefined && !("capture" in entry) && !("cell" in entry)) {
+        return this.borrowedRead(entry, "fncallee");
+      }
+    }
+    if (expr.kind === "IdentExpr" || expr.kind === "FieldExpr") {
+      // A place root (boxed cell, boxed capture) or a field chain: the
+      // borrowed-place read, when the shape admits one.
+      const index = this.evalBorrowedReceiver(expr);
+      if (index !== undefined) return this.locals[index]!;
+    }
+    const owned = this.evalToTemp(expr, "fncallee");
+    if (owned === undefined) return undefined;
+    return this.borrowedRead(owned, "fncalleeOwn");
   }
 };
 }
