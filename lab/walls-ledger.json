@@ -748,6 +748,26 @@
         ]
       },
       "note": "one run of lab/funcref-ab.mjs serves both sides \u2014 this row and funcref-node.json's share it (the compspeed-after precedent); the harness writes both records per invocation"
+    },
+    {
+      "record": "unswitch.json",
+      "kind": "absolute",
+      "harness": "lab/unswitch-ab.mjs",
+      "engines": "rho on V8 (min-of-25 interleaved, churn-guarded) and wasmtime 40.0.0 (min-of-25 spawns, stdout/exit/stderr equality per round)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/unswitch-ab.mjs",
+          "--out-dir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8",
+          "wasmtime"
+        ]
+      },
+      "note": "the loop-unswitching lever's record (the lever landed with it, so both sides re-run on the current tree via the harness's own compiled variants \u2014 era-free); the v8 and wasmtime blocks carry the per-kernel guard-wide/guard-wide ratios against the byte-identical control band 0.94-1.06"
     }
   ]
 }
