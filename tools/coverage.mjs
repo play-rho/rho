@@ -34,7 +34,7 @@ import { spawnSync } from "node:child_process";
 import { SourceMap } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SUITES = {
@@ -364,4 +364,8 @@ function main() {
   process.exit(failedSuites === 0 ? 0 : 1);
 }
 
-main();
+// The helpers are exported so the tool's own laws are unit-testable
+// (tools/coverage-remap.test.mjs); running as a program stays the only path
+// that executes main().
+export { SUITES, parseArgs, runSuite, effectiveSegments, remapSegments, pct };
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
