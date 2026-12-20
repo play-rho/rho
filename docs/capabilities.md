@@ -9,9 +9,7 @@ declarations read. A unit with none is **pure**: it instantiates from
 the empty import object on any baseline engine. The matrix is the
 source-level maximal reading; a build's `[build].features` list picks
 which cfg'd bodies compile, and the compiled module's `rho_abi` section
-records the build-shaped union (ABI v6), probeable per engine — the
-tier grid lives in [the engine matrix](engine-matrix.md), which this
-page links instead of copying: one tier, one grid, one law.
+records the build-shaped union (ABI v6).
 
 Regenerate with `node tools/capabilities-page.mjs` after changing a std
 unit — `tools/capabilities.test.mjs` fails when this file and the
@@ -82,4 +80,30 @@ tree disagree, so the page cannot drift from the sources.
 - **pure** — no capability recorded: the unit instantiates from the empty import object. The capability test pins it: every unit marked pure here compiles under `features = []` and instantiates from `{}`.
 - The wasm tiers (`simd` and the reserved `relaxed-simd`, `threads`, `tail-call`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes.
 - The host groups (`clock`, `canvas`, `audio`, `crypto`, `console`, `stream`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The `std/host`-bound units say which; every other unit reads none.
-- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked example is std/image's `copyRow16` — the accelerated arm under `#[cfg(simd)]`, the byte-identical baseline under `#[cfg(not(simd))]`, both pinned.
+- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are std/image's row copies (`copyRow16`, `addPrevRow16`) and std/nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.
+
+## The engines
+
+The matrix above is crossed with [the engine matrix](engine-matrix.md)
+(which owns the tier grid and its probe law): an engine runs a unit
+when its probe row answers yes to every tier the unit's maximal set
+names — a tier it refuses is a named refusal at validate or
+instantiate, never a bare compile error. The host groups are not the
+engine's half of the answer: an engine never binds a group, the host
+around it does (`rho run` and the site's run paths bind the built-in
+groups, crypto where the platform carries it; `instantiateRho` binds
+what the caller passes). The grid below is the probes' own answers
+for the engines this repo tests — `tools/capabilities.test.mjs` holds
+these cells to the live Node probes (and the wasmtime row when one is
+on PATH), and `node tools/enginematrix.mjs` re-answers the grid on any
+machine.
+
+| Engine | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Node (in-process WebAssembly) | yes | yes | yes | yes | yes | n/a — no probe |
+| wasmtime (the parity sweep's reference runtime) | yes | yes | yes | yes | yes | n/a — no probe |
+| Chrome / Chromium (headless, the browser legs) | yes | yes | yes | yes | yes | n/a — no probe |
+
+- **Node (in-process WebAssembly)** — every unit in the matrix runs: the row answers yes to every tier the units name (the pure rows instantiate from the empty import object).
+- **wasmtime (the parity sweep's reference runtime)** — every unit in the matrix runs: the row answers yes to every tier the units name (the pure rows instantiate from the empty import object).
+- **Chrome / Chromium (headless, the browser legs)** — every unit in the matrix runs: the row answers yes to every tier the units name (the pure rows instantiate from the empty import object).
