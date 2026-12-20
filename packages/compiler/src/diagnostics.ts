@@ -340,13 +340,13 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     summary:
       "match scrutinee/guard/arm errors, non-exhaustive matches, unreachable or malformed patterns, destructuring",
     cause:
-      "a `match` breaks the pattern law — no arm covers a scrutinee variant (the match is not exhaustive), an arm can never fire, a pattern misfits its scrutinee's shape, or a destructuring targets a non-tuple",
+      "a `match` breaks the pattern law — no arm covers a scrutinee variant (the match is not exhaustive), the arms' columns are each jointly covered while no value is (every arm covers part of the cross product, no arm covers the value the message names), an arm can never fire, a pattern misfits its scrutinee's shape, or a destructuring targets a non-tuple",
     fix: "add arms for the missing variants the message names (or a catch-all `_ =>`), and make each pattern's shape and bindings match the scrutinee",
     example:
-      "match is not exhaustive: missing variant(s) 'None'; add arms for them, or a catch-all '_ =>'",
+      "match on P is not exhaustive: no arm covers P { a: true, b: true }; add a total struct pattern or a catch-all '_ =>'",
     repro: {
       source:
-        "enum E { A, B }\nfn f(e: E) -> i32 { match e { A => 1 } }\nfn main() -> i32 { 0 }",
+        "struct P { a: bool, b: bool }\nfn f(p: P) -> i32 { match p { P { a: true, b: false } => 1, P { a: false, b: true } => 2 } }\nfn main() -> i32 { 0 }",
     },
   },
   {

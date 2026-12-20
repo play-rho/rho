@@ -204,6 +204,14 @@ describe("corpus: assignment and control flow", () => {
     );
   });
 
+  it("a jointly-uncovered column pair names the uncovered shape", () => {
+    expectExact(
+      "struct P { a: bool, b: bool }\nfn f(p: P) -> i32 { match p { P { a: true, b: false } => 1, P { a: false, b: true } => 2 } }\nfn main() -> i32 { 0 }",
+      "match on P is not exhaustive: no arm covers P { a: true, b: true }; add a total struct pattern or a catch-all '_ =>'",
+      "E0204",
+    );
+  });
+
   it("'break' outside a loop says so", () => {
     expectExact("fn main() -> i32 { break; 0 }", "'break' outside of a loop", "E0200");
   });
