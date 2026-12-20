@@ -2201,9 +2201,18 @@ discovery order (sorted paths): a file's verdict prints the moment every earlier
 verdict has printed, so the output reads exactly like a serial run's. `--timeout S` bounds
 each file's whole run, compile included: a file still going when the limit lapses fails
 naming it, with whatever it printed under the line — the default is 60 seconds, and
-`--timeout 0` disables the limit. `--coverage` is the reserved spelling for per-statement
-line coverage: it refuses until the debug section carries the counters, never silently
-runs without the flag.
+`--timeout 0` disables the limit. `--coverage` compiles every file as the coverage build —
+one `i32` counter per statement, bumped by the statement's slot at the top of its range,
+the statement map riding the `rho_debug` section's `cov` payload — and each file's summary
+prints under its result line: per source file, the statements its run covered over the
+file's total, with the covered line ranges. The counters are read out of the run's own
+exported memory after `main` — a failed or trapped run reports the coverage its partial
+run reached — and the lines resolve through the same offset law the compile diagnostics
+use, so a report's numbers are checkable against the source by eye. The suite's merged
+total prints after the summary; `--lcov <file>` writes the same numbers as an LCOV
+tracefile (`SF` per source, `DA` per line, `LF`/`LH` sums, `end_of_record`; `-` means
+stdout). Both need the in-process engine's counter table, so they refuse beside
+`--wasmtime`.
 
 ### Debug builds
 
@@ -2254,6 +2263,27 @@ count. The stack budget charges the shadow words (12 bytes per frame) with
 the frame, so a depth the budget admits has exactly the memory its shadow
 stack needs. Release builds push nothing — no entries, no reservation, no
 helper — and stay byte-identical to the unchecked shape.
+
+### Coverage builds
+
+`coverage = true` in `[build]` (or the same compiler option in the API; `rho test
+--coverage` turns it on per run) builds the per-statement counters in: a counter
+region in linear memory — one `i32` word per statement boundary, placed just below
+the bump heap — and, at the top of every statement's range, one balanced increment
+keyed by the statement's slot. The lowering stamps the boundaries (the same
+stamped-call shape the step hook uses, so every pass treats it like any other void
+extern call), and the emitter expands each stamp into the plain load-add-store —
+no import, no host callback, no shadow blocks: the per-statement cost is the
+increment itself, and a build without the flag (or without statement boundaries at
+all) stays byte-identical to the plain shape. The statement map rides the
+`rho_debug` section's `cov` payload — the region's base plus every slot's source
+span — so a host that holds only the module bytes can map the counters back to
+lines per file; the counts are execution counts, not booleans, and every statement
+that runs is counted, including the ones a labeled jump's escape guard lowers (the
+path the step hook skips). Loop unrolling may copy a stamped site and inlining may
+carry one into a caller: both copies are the same source statement, so both bump
+the same word and the count stays exact.
+
 ### The drop hook: `impl Drop`
 
 A struct can hook its own release: `impl Drop for S { fn drop(mut self) { ... } }` —

@@ -673,6 +673,25 @@ class Lowerer {
    */
   private readonly debugFull: boolean;
   /**
+   * The coverage build's mode (`EmitOptions.coverage`): every statement
+   * boundary of every lowered body emits one zero-argument call stamped
+   * with the statement's slot — its ordinal in `coverageSites` — and the
+   * emitter expands the stamp into the slot's counter increment (one i32
+   * load-add-store in the module-global counter region; no import, no host
+   * hook). Independent of `debugFull`: the two instruments may ride one
+   * build, each emitting its own stamped boundary call, and the escape-guard
+   * path (the statements after a labeled jump, which the step hook
+   * deliberately skips) still counts — coverage must answer for every
+   * statement that runs.
+   */
+  private readonly covOn: boolean;
+  /**
+   * The coverage build's statement sites, in stamp order (site i answers
+   * counter word i). Module level: `lowerModule` turns the list into
+   * `IrModule.coverage`.
+   */
+  readonly coverageSites: { start: number; end: number }[] = [];
+  /**
    * The frame shadow blocks of the instrumented build, in creation order
    * (a frame is minted lazily at its function's first step site). Module
    * level: `lowerModule` turns the list into `IrModule.debugInfo`.
@@ -792,10 +811,16 @@ class Lowerer {
      * "full"`). Implies `debugEnabled`.
      */
     debugFull = false,
+    /**
+     * The coverage build's mode (`EmitOptions.coverage`). Independent of
+     * `debugFull`.
+     */
+    coverage = false,
   ) {
     this.check = check;
     this.debugEnabled = debugEnabled || debugFull;
     this.debugFull = debugFull;
+    this.covOn = coverage;
     this.sourceText = source?.text;
     this.displayPath = source?.path;
   }
@@ -1764,12 +1789,19 @@ class Lowerer {
     for (; i < stmts.length; i++) {
       const stmt = stmts[i]!;
       if (this.debugFull) this.emitStepSite(stmt);
+      if (this.covOn) this.emitCovSite(stmt);
       this.lowerStmt(stmt);
       const escapes = this.escapeFlagsOf(stmt, ownerLoop);
       if (escapes.length === 0) continue;
       if (i + 1 < stmts.length || tail !== undefined) {
         this.emitEscapeGuard(escapes, () => {
           for (i++; i < stmts.length; i++) {
+            // The escape-guard path lowers these statements exactly once, so
+            // the coverage build stamps them HERE: a labeled jump past them
+            // must not cost the statements it skips their counters, and a
+            // fall-through run must count them like any other statement. The
+            // step hook keeps its own shape (no sites on this path).
+            if (this.covOn) this.emitCovSite(stmts[i]!);
             this.lowerStmt(stmts[i]!);
           }
           if (tail !== undefined) lowerTail(tail);
@@ -1873,6 +1905,26 @@ class Lowerer {
     const entry: DebugStepLocal = { ...info, slot: frame.locals.length * 8 };
     frame.locals.push(entry);
     return entry;
+  }
+
+  /**
+   * The coverage build's statement boundary (`covOn`), called from
+   * `lowerStmtList` immediately before each user statement lowers — on the
+   * escape-guard path too, where the step hook keeps no sites (coverage must
+   * answer for every statement that runs). Records the statement's span as
+   * the NEXT slot — site i answers counter word i — and emits one
+   * zero-argument call stamped `covSlot: slot`, the same synthetic
+   * `rho_debug.step` call shape the step hook stamps (so every IR pass
+   * between here and the emitter treats it like any other void extern call).
+   * The emitter expands the stamp into the slot's i32 increment; a
+   * coverage-only build declares no `rho_debug.step` extern, so no import
+   * exists and no host hook runs — the per-statement cost is the three
+   * instructions of the increment itself.
+   */
+  private emitCovSite(stmt: Stmt): void {
+    const slot = this.coverageSites.length;
+    this.coverageSites.push({ start: stmt.span.start, end: stmt.span.end });
+    this.emit({ k: "call", func: DEBUG_STEP_FUNC, args: [], covSlot: slot });
   }
 
   // ------------------------------------------------------------------
@@ -11986,10 +12038,11 @@ function externStub(sig: FnSignature): IrFunc {
  */
 export function lowerModule(
   check: CheckResult,
-  opts?: { debug?: boolean | "full"; source?: string; path?: string },
+  opts?: { debug?: boolean | "full"; coverage?: boolean; source?: string; path?: string },
 ): IrModule {
   const debugFull = opts?.debug === "full";
   const debugOn = opts?.debug === true || debugFull;
+  const covOn = opts?.coverage === true;
   const lowerer = new Lowerer(
     check,
     debugOn,
@@ -11997,6 +12050,7 @@ export function lowerModule(
       ? { ...(opts?.source !== undefined ? { text: opts.source } : {}), ...(opts?.path !== undefined ? { path: opts.path } : {}) }
       : undefined,
     debugFull,
+    covOn,
   );
   const funcs: IrFunc[] = [];
 
@@ -12101,6 +12155,14 @@ export function lowerModule(
     debugInfo = { shadowBytes: cursor, frames: lowerer.stepFrames };
   }
 
+  // The coverage build's statement map (covOn): the sites the lowering
+  // stamped, in stamp order — site i answers counter word i. A build whose
+  // program carries no statement boundaries records none and stays
+  // byte-identical to the plain release shape, the same law the step hook
+  // keeps for its frames.
+  const coverage: IrModule["coverage"] =
+    covOn && lowerer.coverageSites.length > 0 ? { stmts: lowerer.coverageSites } : undefined;
+
   return {
     structs: check.ctx.structDefs(),
     enums: check.ctx.enumDefs(),
@@ -12120,6 +12182,7 @@ export function lowerModule(
     heapStart: align16(STRING_POOL_BASE + lowerer.poolBytes.length),
     ...(traceNames !== undefined ? { traceNames } : {}),
     ...(debugInfo !== undefined ? { debugInfo } : {}),
+    ...(coverage !== undefined ? { coverage } : {}),
   };
 }
 

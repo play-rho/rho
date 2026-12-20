@@ -116,6 +116,19 @@ export interface BuildConfig {
    * applies.
    */
   allocLog?: boolean;
+  /**
+   * The coverage build (`rho test --coverage` turns it on per run without a
+   * manifest): true emits the per-statement coverage counters — one i32 word
+   * per statement boundary in a counter region below the bump heap, bumped
+   * at the top of each statement's range by its slot — with the statement
+   * map riding the `rho_debug` section's `cov` payload; `rho test
+   * --coverage` reads the table after each run and reports per-file
+   * statements and lines (`--lcov` writes the LCOV trace). false (the
+   * compiler's default) emits none of it — byte-identical to the plain
+   * shape. Independent of `debug`; the two instruments may ride one build.
+   * Absent: the compiler's default applies.
+   */
+  coverage?: boolean;
 }
 
 /**
@@ -646,9 +659,16 @@ function parseBuildTable(
         );
       }
       build.allocLog = value;
+    } else if (key === "coverage") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'coverage' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.coverage = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log, coverage`,
       );
     }
   }
@@ -980,6 +1000,12 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# the live-set histogram at exit. debug = true and debug = \"full\"",
       "# imply it. The default (false) emits none of it.",
       "# alloc-log = false",
+      "# The coverage build: one counter per statement (bumped at the top of",
+      "# each statement's range), the statement map in the rho_debug section;",
+      "# 'rho test --coverage' turns it on for its own runs without a",
+      "# manifest and prints per-file statements and lines. The default",
+      "# (false) emits none of it.",
+      "# coverage = false",
       "",
       "# Named build profiles: each [profiles.<name>] table carries the same",
       "# keys as [build] and layers over it when a command selects it with",

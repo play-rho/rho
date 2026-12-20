@@ -70,6 +70,7 @@ const EXEMPT_SECTIONS = new Map([
   ["Tests", "this whole index leg IS the Tests section's law: every file here is a *.rho suite judged by its exit status"],
   ["Documentation", "covered by tools/doc-examples.test.mjs over std's /// runs"],
   ["Debug builds", "a build mode, not a construct — the index compiles every file in the default (release) build, and the debug laws (overflow traps, the located records) are pinned by tools/debug-overflow.test.mjs and the trap/stack-budget probes"],
+  ["Coverage builds", "a build mode, not a construct — the counter region's layout, the byte-identical off build, the per-slot execution counts and the escape-guard stamping are pinned by tools/coverage-build.test.mjs, and the per-file reports and the LCOV trace by the CLI's testrun suite"],
   ["The leak report and the cycle lint", "tooling, not a construct — the side table's laws are pinned end-to-end by the compiler's alloc-log suite and the alloclog/ claimcheck probes (including the byte-identical off build), the W0207 fire/silence laws by the compiler's cycle-lint suite, and the host histogram by the CLI's leak-report suite"],
 ]);
 

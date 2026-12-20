@@ -72,6 +72,7 @@ const FLAGS = [
   "--filter",
   "--timeout",
   "--coverage",
+  "--lcov",
   "-q",
   "--quiet",
   "--check",

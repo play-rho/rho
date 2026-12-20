@@ -7,7 +7,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -146,17 +146,198 @@ describe("rho test — the parallel runner", () => {
       assert.equal(frac.stdout, "✔ a.test.rho\n1 passed, 0 failed\n");
     }));
 
-  it("--coverage refuses while the debug section carries no per-statement counters", () =>
+  it("--coverage reports per-file statements after each verdict and a merged total", () =>
     inScratch((dir) => {
-      // The flag's surface is real, the counters are not: the refusal names
-      // the dependency instead of silently running without the flag.
-      writePass(dir, "a.test.rho");
+      // The hand-counted fixture: five statements, four the run executes —
+      // the `s = 7;` on line 8 sits behind an `if` whose arm is never taken
+      // (s is 5 there, and 5 > 100 is false), so its counter stays 0. The
+      // lines resolve through the same offset law the diagnostics use, so
+      // every number below is checkable against the source text by eye.
+      writeFileSync(
+        join(dir, "five.test.rho"),
+        [
+          "// title: Cov five",
+          "fn main() -> i32 {",
+          "  let mut s = 0;",
+          "  if s == 0 {",
+          "    s = 5;",
+          "  }",
+          "  if s > 100 {",
+          "    s = 7;",
+          "  }",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      // The second file's counters stay independent: its never-called
+      // function's `return` (line 3) reports 0 — a tree-shaken or simply
+      // uncalled body holds no counts — while main's two `let`s run.
+      writeFileSync(
+        join(dir, "never.test.rho"),
+        [
+          "// title: Cov never",
+          "fn unused(x: i32) -> i32 {",
+          "  return x + 1;",
+          "}",
+          "",
+          "fn main() -> i32 {",
+          "  let a = 1;",
+          "  let b = 2;",
+          "  a + b - 3",
+          "}",
+          "",
+        ].join("\n"),
+      );
       const result = rhoIn(dir, "test", "--coverage");
-      assert.equal(result.status, 1);
-      assert.match(result.stderr, /error: --coverage is not available yet/);
-      assert.match(result.stderr, /debug section does not carry per-statement counters yet/);
-      // Nothing ran: no verdict lines, no summary dressed up as a green run.
-      assert.equal(result.stdout, "");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.deepEqual(
+        result.stdout.split("\n"),
+        [
+          "✔ Cov five",
+          "  coverage five.test.rho: 4/5 statements (80%) — lines 3-5, 7",
+          "✔ Cov never",
+          "  coverage never.test.rho: 2/3 statements (66.7%) — lines 7-8",
+          "2 passed, 0 failed",
+          "coverage total: 6/8 statements (75%) across 2 source files",
+          "",
+        ],
+        result.stdout,
+      );
+      assert.equal(result.stderr, "");
+    }));
+
+  it("--coverage --lcov writes the tracefile: DA per line, LF/LH sums per source", () =>
+    inScratch((dir) => {
+      // The same hand count, read out of the LCOV tracefile: every DA
+      // record's line and count pinned, LF the statement lines found, LH
+      // the hit ones. The two files' records are independent — no
+      // cross-file bleed through the worker pool.
+      writeFileSync(
+        join(dir, "five.test.rho"),
+        [
+          "// title: Cov five",
+          "fn main() -> i32 {",
+          "  let mut s = 0;",
+          "  if s == 0 {",
+          "    s = 5;",
+          "  }",
+          "  if s > 100 {",
+          "    s = 7;",
+          "  }",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "never.test.rho"),
+        [
+          "// title: Cov never",
+          "fn unused(x: i32) -> i32 {",
+          "  return x + 1;",
+          "}",
+          "",
+          "fn main() -> i32 {",
+          "  let a = 1;",
+          "  let b = 2;",
+          "  a + b - 3",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const result = rhoIn(dir, "test", "--coverage", "--lcov", "cov.lcov");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(readFileSync(join(dir, "cov.lcov"), "utf8"), [
+        "SF:five.test.rho",
+        "DA:3,1",
+        "DA:4,1",
+        "DA:5,1",
+        "DA:7,1",
+        "DA:8,0",
+        "LF:5",
+        "LH:4",
+        "end_of_record",
+        "SF:never.test.rho",
+        "DA:3,0",
+        "DA:7,1",
+        "DA:8,1",
+        "LF:3",
+        "LH:2",
+        "end_of_record",
+      ].join("\n") + "\n");
+    }));
+
+  it("a failed test's coverage is its partial run's, printed under the failure", () =>
+    inScratch((dir) => {
+      // main runs all four statements and returns 1 — the test fails, the
+      // counters still read: 4/4, the same honesty a trapped leak report
+      // keeps.
+      writeFileSync(
+        join(dir, "partial.test.rho"),
+        [
+          "// title: Cov partial",
+          "fn main() -> i32 {",
+          '  println("working");',
+          "  let x = 41 + 1;",
+          "  if x != 43 {",
+          "    return 1;",
+          "  }",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const result = rhoIn(dir, "test", "--coverage");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.deepEqual(
+        result.stdout.split("\n"),
+        [
+          "✘ Cov partial — main() returned 1",
+          "  coverage partial.test.rho: 4/4 statements (100%) — lines 3-6",
+          "0 passed, 1 failed",
+          "coverage total: 4/4 statements (100%) across 1 source file",
+          "",
+        ],
+        result.stdout,
+      );
+      // The run's own output still prints under the failure, on stderr.
+      assert.equal(result.stderr, "  working\n");
+    }));
+
+  it("--coverage under -q keeps the passing files quiet and the total loud", () =>
+    inScratch((dir) => {
+      writePass(dir, "a.test.rho");
+      writePass(dir, "b.test.rho");
+      const result = rhoIn(dir, "test", "--coverage", "-q");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.deepEqual(
+        result.stdout.split("\n"),
+        ["2 passed, 0 failed", "coverage total: 0/0 statements (100%) across 0 source files", ""],
+        result.stdout,
+      );
+    }));
+
+  it("the coverage flags refuse the pairs that cannot serve them", () =>
+    inScratch((dir) => {
+      writePass(dir, "a.test.rho");
+      // The counters are read out of the in-process instance's memory, so
+      // the external engine cannot serve them — the same law `rho run
+      // --report` keeps.
+      const wt = rhoIn(dir, "test", "--coverage", "--wasmtime");
+      assert.equal(wt.status, 1);
+      assert.match(wt.stderr, /--coverage reads the in-process engine's counter table/);
+      // The trace needs the counters: a bare --lcov is refused by name.
+      const bare = rhoIn(dir, "test", "--lcov", "cov.lcov");
+      assert.equal(bare.status, 1);
+      assert.match(bare.stderr, /--lcov writes the coverage counters' LCOV tracefile/);
+      // An empty path is a typo, not a destination.
+      const empty = rhoIn(dir, "test", "--coverage", "--lcov", "");
+      assert.equal(empty.status, 1);
+      assert.match(empty.stderr, /--lcov needs a file path/);
+      // Nothing ran in any refusal: no verdict lines, no summary dressed up
+      // as a green run.
+      assert.equal(wt.stdout + bare.stdout + empty.stdout, "");
     }));
 
   it("--filter and --list keep their law under the parallel runner", () =>
