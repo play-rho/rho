@@ -498,15 +498,18 @@ describe("value structs: the E0214 refusal set", () => {
     );
   });
 
-  it("refuses Array elements in the written type and in an inferred literal", () => {
-    expectE0214(
+  it("an Array element rides the inline-array law, written type or inferred literal", () => {
+    // The inline-array landing (todo 22): an Array[P] slot stores the group
+    // inline at stride sizeof(P), written type and inferred literal alike
+    // (array-inline-structs.test.ts runs the whole law).
+    const written = check(
       "value struct P { x: i32 }\nfn main() -> i32 { let a: Array[P] = Array.new(); 0 }",
-      "collections cannot hold 'P'",
     );
-    expectE0214(
+    assert.equal(written.ok, true, JSON.stringify(written.diagnostics));
+    const literal = check(
       "value struct P { x: i32 }\nfn main() -> i32 { let a = [P { x: 1 }]; 0 }",
-      "collections cannot hold 'P'",
     );
+    assert.equal(literal.ok, true, JSON.stringify(literal.diagnostics));
   });
 
   it("a value struct keys a table (boxed member-wise); values stay refused", () => {
