@@ -184,6 +184,29 @@
 /// Deterministic behavior: every function is a pure function of its input
 /// (the fills' purity excludes the documented mutation of the image's own
 /// pixel buffer); no input traps, and every run is leak-free.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/geom";
+///
+/// fn main() -> i32 {
+///   // Mat2d is the SVG matrix(a b c d e f): (x, y) maps to
+///   // (a*x + c*y + e, b*x + d*y + f). compose(outer, inner) applies
+///   // inner FIRST; inverting undoes a mapping exactly.
+///   let m = geom::matCompose(geom::matTranslate(10.0, 0.0), geom::matScale(2.0, 2.0));
+///   let p = geom::matApply(m, 0.5, -2.0);
+///   println("${p.0} ${p.1}");
+///   match geom::matInvert(m) {
+///     Result::Ok(inv) => {
+///       let q = geom::matApply(inv, p.0, p.1);
+///       println("${q.0} ${q.1}");
+///     },
+///     Result::Err(e) => println(geom::errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
 
 import "image.rho";
 import "math.rho";
@@ -302,27 +325,6 @@ pub fn matCompose(outer: Mat2d, inner: Mat2d) -> Mat2d {
 /// NUMBERS law).
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/geom";
-///
-/// fn main() -> i32 {
-///   // Mat2d is the SVG matrix(a b c d e f): (x, y) maps to
-///   // (a*x + c*y + e, b*x + d*y + f). compose(outer, inner) applies
-///   // inner FIRST; inverting undoes a mapping exactly.
-///   let m = geom::matCompose(geom::matTranslate(10.0, 0.0), geom::matScale(2.0, 2.0));
-///   let p = geom::matApply(m, 0.5, -2.0);
-///   println("${p.0} ${p.1}");
-///   match geom::matInvert(m) {
-///     Result::Ok(inv) => {
-///       let q = geom::matApply(inv, p.0, p.1);
-///       println("${q.0} ${q.1}");
-///     },
-///     Result::Err(e) => println(geom::errMsg(e)),
-///   }
-///   0
-/// }
-/// ```
 ///
 /// Prints `11 -4`, then `0.5 -2` — the inverse undoes the mapping exactly.
 pub fn matApply(m: Mat2d, x: f64, y: f64) -> (f64, f64) {

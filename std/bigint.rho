@@ -37,11 +37,6 @@
 /// and each one below only references what it needs, so a program that
 /// formats but never parses decimal bignums pays nothing for the parser
 /// (and vice versa).
-
-// ---------------------------------------------- construction and output --
-
-/// The magnitude of `v` as a fresh bignum. A negative `v` yields the zero
-/// magnitude (magnitudes only — see the module header).
 ///
 /// # Example
 ///
@@ -65,6 +60,13 @@
 ///   0
 /// }
 /// ```
+
+// ---------------------------------------------- construction and output --
+
+/// The magnitude of `v` as a fresh bignum. A negative `v` yields the zero
+/// magnitude (magnitudes only — see the module header).
+///
+/// # Example
 ///
 /// Prints `1267650600228229401496703205376` (2^100), then `-1` (1 orders before it by value), then the 21 factorial `51090942171709440000`.
 pub fn fromI64(v: i64) -> Array[i64] {

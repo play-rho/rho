@@ -31,13 +31,37 @@ export interface Diagnostic {
    * from an earlier error (which the message names), not from an independent
    * mistake at this span. The checker sets it only where the causal link is
    * proven — a name use that the dropped bindings of an unresolved pattern
-   * would have satisfied. The human tally splits the count (`N errors in M
-   * files (R roots, D downstream)`) so one root cause stops reading as a wall
+   * would have satisfied. The human tally splits the count (`N errors in
+   * M files (R roots, D downstream)`) so one root cause stops reading as a wall
    * of unrelated bugs; `--diagnostics json` carries the flag additively
    * (present only when true) and every diagnostic stays in the list either
    * way — nothing is hidden from tooling.
    */
   downstream?: boolean;
+  /**
+   * The mechanical edit the lint voice offers for this diagnostic, when the
+   * shape has one proven safe: `rho lint --fix` applies the edits in place
+   * and the language server offers them as quick fixes. A diagnostic
+   * without the field has no mechanical fix — it reports and the change is
+   * by hand. Edits are non-overlapping `{start, end, text}` slices over the
+   * diagnostic's own file's source, applied right-to-left; a zero-width
+   * span inserts. Comments never sit inside a nonzero edit's region (the
+   * lint refuses the fix rather than lose one — the formatter's law).
+   */
+  fix?: DiagnosticFix;
+}
+
+/** The mechanical edits one fixable diagnostic offers (see `Diagnostic.fix`). */
+export interface DiagnosticFix {
+  /** The edits, in any order; appliers sort by position and refuse overlaps. */
+  edits: DiagnosticEdit[];
+}
+
+/** One edit: replace `[start, end)` with `text` (a zero-width span inserts). */
+export interface DiagnosticEdit {
+  start: number;
+  end: number;
+  text: string;
 }
 
 export function makeSpan(start: number, end: number): Span {

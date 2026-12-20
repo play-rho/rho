@@ -91,6 +91,7 @@ import {
   TypeExpr,
 } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
+import { lintModule, lintVoiceFor, type LintOptions } from "./lints.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
@@ -163,6 +164,14 @@ export interface ProjectOptions {
    * OOM through the trap record, 1 initial page, no maximum, SIMD available.
    */
   build?: EmitOptions;
+  /**
+   * The lint voice (see LintOptions): which modules the documentation and
+   * style lints run over. `rho lint` names its per-file targets; the LSP
+   * names the open buffer; a std-unit root carries the doc lints by itself.
+   * Absent: no lint voice — `rho check` and `rho build` report exactly the
+   * warnings they always did.
+   */
+  lints?: LintOptions;
 }
 
 /** One import declaration as recorded while loading its file. */
@@ -1392,6 +1401,18 @@ export function moduleAtOffset(modules: ProjectModuleInfo[], offset: number): Pr
   return found;
 }
 
+/** True when `path` sits inside any of the display-path roots (or equals one). */
+export function isUnderAny(path: string, roots: readonly string[]): boolean {
+  return roots.some((root) => root.length > 0 && (path === root || path.startsWith(`${root}/`)));
+}
+
+/** A display path's file stem without directories (`std/hex.rho` -> `hex`). */
+function stemOfPath(path: string): string {
+  const stripped = path.split(/[\\/]/).pop() ?? path;
+  const dot = stripped.lastIndexOf(".");
+  return dot > 0 ? stripped.slice(0, dot) : stripped;
+}
+
 /**
  * The module a diagnostic belongs to, and the diagnostic rewritten into that
  * file's own coordinates (root-file diagnostics keep their offsets, since the
@@ -1471,6 +1492,45 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     simdDisabled: !simdSurfaceEnabled(options.build),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
   });
+  // The lint voice: the documentation and style lints over the modules the
+  // caller asked for (rho lint's per-file targets, the whole-compile voice,
+  // or a root that is itself a std unit). A compile that already failed
+  // stays as it is — a broken file's recovered AST is no lint target.
+  const stdRoots: string[] = [...(options.lints?.stdRoots ?? [])];
+  const depRoots: string[] = [];
+  for (const scope of state.projectScopes) {
+    for (const dep of scope.dependencies) {
+      depRoots.push(dep.root);
+      if (dep.name === "std" && !stdRoots.includes(dep.root)) stdRoots.push(dep.root);
+    }
+  }
+  const rootIsStd = isUnderAny(state.order[0]!.path, stdRoots);
+  if ((options.lints !== undefined || rootIsStd) && !checked.diagnostics.some((d) => d.severity === "error")) {
+    for (let i = 0; i < state.order.length; i++) {
+      const info = state.order[i]!;
+      const isDependency = isUnderAny(info.path, depRoots);
+      const isStdUnit = isUnderAny(info.path, stdRoots);
+      const isTopLevelStdUnit =
+        isStdUnit && stdRoots.some((root) => info.path === `${root}/${stemOfPath(info.path)}.rho`);
+      const voice = lintVoiceFor(
+        options.lints,
+        { path: info.path, isRoot: i === 0, isDependency },
+        isStdUnit,
+      );
+      if (!voice.doc && !voice.indexLoop) continue;
+      checked.diagnostics.push(
+        ...lintModule({
+          source: info.source,
+          module: info.ast,
+          base: info.base,
+          path: info.path,
+          isStdUnit,
+          isTopLevelStdUnit,
+          voice,
+        }),
+      );
+    }
+  }
   const diagnostics = checked.diagnostics;
   for (const diag of diagnostics) {
     diag.file = moduleAtOffset(state.order, diag.start).path;

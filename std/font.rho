@@ -59,6 +59,53 @@
 /// Deterministic behavior: every function is a pure function of its input,
 /// the same bytes always yield the same face, path, metrics or the same
 /// error, no input traps, and every run is leak-free.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/base64";
+/// import "std/font";
+///
+/// // The std suite's built fixture font (std/font/tools/mkfont.mjs's exact
+/// // output, carried inline so the example runs): unitsPerEm 1000,
+/// // ascender 800, descender -200, lineGap 100, four glyphs.
+/// fn fixtureB64() -> string {
+///   "AAEAAAAIAIAAAwAAY21hcABWAM4AAACMAAAAPGdseWao/O0MAAAAyAAAAGBoZWFkY5xToQAAASgAAAA2aGhlYQOGAlwAAAFgAAAAJGhtdHgKKAAAAAABhAAAABBrZXJu//n/vgAAAZQAAAAebG9jYQBAAB4AAAG0AAAACm1heHAAWgAjAAABwAAAACAAAAABAAMAAQAAAAwABAAwAAAACAAIAAIAAABBAEIAQ///AAAAQQBCAEP////A/8D/wAABAAAAAAAAAAAAAQBkAAAB9AK8AAUAADMSEyImB2TIyGRkZAK8/URkZP//AcIAAAQaArwAgwABASwAAGAAAAAAAEAAAAAAAgBkAAAB9AH0AAIABQAAMxITJyYHZMjIljIyAfT+DGRQUAAAAQAAAAEAADH2t4ZfD0z1AAsD6AAAAAAAAAAAAAAAAAAAAAAAZAAABBoCvAAAAAgAAgAAAAAAAAABAAADIP84AGQDIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAJYAAACWAAAAyAAAAJYAAAAAAABAAAAGgABAAIADAABAAAAAQAC/5wAAwAD/+cAAAAAAAAAEAAeADAAAAABAAAABAAQAAIAEAACAAIAEAAAAAAAAABAAAAAAQAB"
+/// }
+///
+/// // The example's own error type: one variant per unit the chain crosses,
+/// // each unit's error lifted by a From bridge (the `?` operator's
+/// // conversion).
+/// enum AppErr {
+///   Base64(base64::Base64Err),
+///   Font(font::FontErr),
+/// }
+///
+/// impl From[base64::Base64Err] for AppErr {
+///   fn from(e: base64::Base64Err) -> AppErr {
+///     return AppErr::Base64(e);
+///   }
+/// }
+///
+/// impl From[font::FontErr] for AppErr {
+///   fn from(e: font::FontErr) -> AppErr {
+///     return AppErr::Font(e);
+///   }
+/// }
+///
+/// fn main() -> Result[i32, AppErr] {
+///   // faceNew bounds-checks every table against the whole file before
+///   // anything answers; metrics scales hhea's line by size/unitsPerEm;
+///   // advance and kern answer FONT UNITS — scale at the call site.
+///   let data = base64::decode(fixtureB64())?;
+///   let face = font::faceNew(data)?;
+///   let m = font::metrics(face, 16.0);
+///   println("${m.asc} ${m.desc} ${m.adv}");
+///   println(font::advance(face, 65));
+///   println(font::kern(face, 65, 66));
+///   Result::Ok(0)
+/// }
+/// ```
 
 import "bytesio.rho";
 import "geom.rho";
@@ -721,51 +768,6 @@ pub struct Metrics {
 /// (the geometry units' THE NUMBERS law).
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/base64";
-/// import "std/font";
-///
-/// // The std suite's built fixture font (std/font/tools/mkfont.mjs's exact
-/// // output, carried inline so the example runs): unitsPerEm 1000,
-/// // ascender 800, descender -200, lineGap 100, four glyphs.
-/// fn fixtureB64() -> string {
-///   "AAEAAAAIAIAAAwAAY21hcABWAM4AAACMAAAAPGdseWao/O0MAAAAyAAAAGBoZWFkY5xToQAAASgAAAA2aGhlYQOGAlwAAAFgAAAAJGhtdHgKKAAAAAABhAAAABBrZXJu//n/vgAAAZQAAAAebG9jYQBAAB4AAAG0AAAACm1heHAAWgAjAAABwAAAACAAAAABAAMAAQAAAAwABAAwAAAACAAIAAIAAABBAEIAQ///AAAAQQBCAEP////A/8D/wAABAAAAAAAAAAAAAQBkAAAB9AK8AAUAADMSEyImB2TIyGRkZAK8/URkZP//AcIAAAQaArwAgwABASwAAGAAAAAAAEAAAAAAAgBkAAAB9AH0AAIABQAAMxITJyYHZMjIljIyAfT+DGRQUAAAAQAAAAEAADH2t4ZfD0z1AAsD6AAAAAAAAAAAAAAAAAAAAAAAZAAABBoCvAAAAAgAAgAAAAAAAAABAAADIP84AGQDIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAJYAAACWAAAAyAAAAJYAAAAAAABAAAAGgABAAIADAABAAAAAQAC/5wAAwAD/+cAAAAAAAAAEAAeADAAAAABAAAABAAQAAIAEAACAAIAEAAAAAAAAABAAAAAAQAB"
-/// }
-///
-/// // The example's own error type: one variant per unit the chain crosses,
-/// // each unit's error lifted by a From bridge (the `?` operator's
-/// // conversion).
-/// enum AppErr {
-///   Base64(base64::Base64Err),
-///   Font(font::FontErr),
-/// }
-///
-/// impl From[base64::Base64Err] for AppErr {
-///   fn from(e: base64::Base64Err) -> AppErr {
-///     return AppErr::Base64(e);
-///   }
-/// }
-///
-/// impl From[font::FontErr] for AppErr {
-///   fn from(e: font::FontErr) -> AppErr {
-///     return AppErr::Font(e);
-///   }
-/// }
-///
-/// fn main() -> Result[i32, AppErr] {
-///   // faceNew bounds-checks every table against the whole file before
-///   // anything answers; metrics scales hhea's line by size/unitsPerEm;
-///   // advance and kern answer FONT UNITS — scale at the call site.
-///   let data = base64::decode(fixtureB64())?;
-///   let face = font::faceNew(data)?;
-///   let m = font::metrics(face, 16.0);
-///   println("${m.asc} ${m.desc} ${m.adv}");
-///   println(font::advance(face, 65));
-///   println(font::kern(face, 65, 66));
-///   Result::Ok(0)
-/// }
-/// ```
 ///
 /// Prints `12.8 -3.2 17.6` — the fixture's line metrics scaled to 16 pt — then `600` and `-100`, advance and kern in font units.
 ///

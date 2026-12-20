@@ -55,6 +55,33 @@
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same string always yields the same Result, and no input traps.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/parse";
+///
+/// fn main() -> i32 {
+///   // The negative-space accumulation reaches the most negative i32 —
+///   // one step beyond is the documented error naming the crossing digit
+///   // (the first digit of "-2147483649" that left no representable
+///   // value, index 10), and the whitespace law refuses a leading space
+///   // outright (pos 0, where parsing stopped).
+///   match parse::parseI32("-2147483648") {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse::parseI32("-2147483649") {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse::parseI32(" 1") {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
 
 // ------------------------------------------------------------- errors --
 
@@ -183,31 +210,6 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i6
 /// "12x" and "" are errors carrying the stopping position.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/parse";
-///
-/// fn main() -> i32 {
-///   // The negative-space accumulation reaches the most negative i32 —
-///   // one step beyond is the documented error naming the crossing digit
-///   // (the first digit of "-2147483649" that left no representable
-///   // value, index 10), and the whitespace law refuses a leading space
-///   // outright (pos 0, where parsing stopped).
-///   match parse::parseI32("-2147483648") {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
-///   }
-///   match parse::parseI32("-2147483649") {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
-///   }
-///   match parse::parseI32(" 1") {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
-///   }
-///   0
-/// }
-/// ```
 ///
 /// Prints `-2147483648`, then `err at 10: integer out of range` and `err at 0: invalid digit` — the whitespace law refuses a leading space outright.
 pub fn parseI32(s: string) -> Result[i32, ParseErr] {
@@ -678,6 +680,9 @@ fn pow2(k: i32) -> f64 {
 /// errors — `ParseErr` here only ever reports a shape problem, with `pos`
 /// at the offending character.
 
+/// Parse `s` as one f64 by JavaScript's parseFloat law: correctly rounded,
+/// exponent shifts exact, a whitespace prefix refused, and `inf`/`nan` not
+/// accepted (spell them yourself if you need them).
 ///
 /// # Example
 ///

@@ -8618,4 +8618,16 @@ fn decodePrefix(wire: Bytes) -> Option[i32] {
   ["mut/mut-param-caller-let-ok", 'fn fill(mut xs: Array[i32], v: i32) -> i32 {\n  xs[0] = v;\n  return xs.get(0);\n}\nfn main() -> i32 {\n  let xs = [0];\n  return fill(xs, 7) + xs.get(0);\n}\n', "", 14],
   ["mut/for-mut-and-readers-let-ok", 'fn build() -> Map[string, i32] {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  return m;\n}\nfn main() -> i32 {\n  let rows = [[0], [0]];\n  let m = build();\n  let mut read = 0;\n  for (k, v) in m {\n    read += v + k.len();\n  }\n  for mut r in rows {\n    r.set(0, 9);\n  }\n  return read * 10 + rows.get(0).get(0) + m.get("a").unwrapOr(0);\n}\n', "", 30],
 
+  // The lint command's voice, through the same pipeline: a WARN-RUN probe
+  // compiles with the lint voice on and pins exactly one warning of the
+  // named code, whose message carries the fragment, while the program still
+  // compiles, runs to its answer and leaks nothing.
+  ["lint/missing-doc-warns",
+    'pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }\n',
+    "WARN-RUN",
+    { code: "W0208", message: "carries no doc paragraph", want: 0 }],
+  ["lint/manual-index-loop-warns",
+    'fn main() -> i32 {\n  let xs: Array[i32] = [3, 1, 4];\n  let mut total = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    total += xs[i];\n    i += 1;\n  }\n  total\n}\n',
+    "WARN-RUN",
+    { code: "W0210", message: "paces the loop by hand", want: 8 }],
 ];

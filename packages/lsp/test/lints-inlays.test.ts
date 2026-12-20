@@ -553,15 +553,17 @@ describe("the lint codes' allocation law", () => {
     // and the language server share — a family takes the next free code
     // whichever voice owns it. The registry carries both voices' rows: the
     // checker's first run owns W0200-W0202, the server's rows (phase
-    // `language server`) continue at W0203-W0206, and the checker's
-    // struct-reference-cycle lint took the next free code, W0207.
+    // `language server`) continue at W0203-W0206, the checker's
+    // struct-reference-cycle lint took the next free code, W0207, and the
+    // lint command's voice took W0208-W0210 (the two documentation-coverage
+    // lints and the manual-index-loop lint).
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     ).map((row) => Number(row.code.slice(1)));
     assert.deepEqual(
       compilerWarnings,
-      [200, 201, 202, 207],
-      "the checker's warning rows are W0200-W0202 with the struct-reference-cycle lint continuing at W0207",
+      [200, 201, 202, 207, 208, 209, 210],
+      "the checker's warning rows are W0200-W0202, the struct-reference-cycle lint continues at W0207, and rho lint's rows take W0208-W0210",
     );
     const serverLints = DIAGNOSTIC_CODES.filter((row) => row.phase === "language server").map((row) =>
       Number(row.code.slice(1)),

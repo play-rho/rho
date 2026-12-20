@@ -53,6 +53,26 @@
 /// input; the same bytes always yield the same Result or output; no
 /// input traps, and every run is leak-free. The table record it serves,
 /// `csv::CsvPlan`, is the one value every access function reads.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/csv";
+///
+/// fn show(b: Bytes) -> string {
+///   string::from_bytes(b).unwrapOr("?")
+/// }
+///
+/// fn main() -> Result[i32, string] {
+///   // A quoted field carries commas as data, and "" inside it is one
+///   // escaped quote; fieldBytes hands the unescaped bytes back.
+///   let doc = "name,lang\nAda,\"rho, \"\"wasm\"\"\"\n".intoBytes();
+///   let p = csv::parse(doc).mapErr(fn(e) => e.msg)?;
+///   println("${csv::recordCount(p)} records");
+///   println("name=${show(csv::fieldBytes(doc, p, 1, 0))} lang=${show(csv::fieldBytes(doc, p, 1, 1))}");
+///   Result::Ok(0)
+/// }
+/// ```
 
 import "bytesio.rho";
 import "hex.rho";
@@ -120,24 +140,6 @@ fn closeUnquotedField(
 ///   error names the row)
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/csv";
-///
-/// fn show(b: Bytes) -> string {
-///   string::from_bytes(b).unwrapOr("?")
-/// }
-///
-/// fn main() -> Result[i32, string] {
-///   // A quoted field carries commas as data, and "" inside it is one
-///   // escaped quote; fieldBytes hands the unescaped bytes back.
-///   let doc = "name,lang\nAda,\"rho, \"\"wasm\"\"\"\n".intoBytes();
-///   let p = csv::parse(doc).mapErr(fn(e) => e.msg)?;
-///   println("${csv::recordCount(p)} records");
-///   println("name=${show(csv::fieldBytes(doc, p, 1, 0))} lang=${show(csv::fieldBytes(doc, p, 1, 1))}");
-///   Result::Ok(0)
-/// }
-/// ```
 ///
 /// Prints `2 records`, then `name=Ada lang=rho, "wasm"` — the quoted field's commas and doubled quotes ride as data.
 pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {

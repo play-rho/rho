@@ -72,6 +72,21 @@
 /// v0 ^ v1 ^ v2 ^ v3. The published reference vectors (key 00 01 .. 0f,
 /// inputs 00..n-1 for n = 0..63) are pinned: 0x726FDB47DD0E0E31 for the
 /// empty input, 0x74F839C593DC67FD for the one-byte input.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/hash";
+///
+/// fn main() -> i32 {
+///   // Empty input absorbs no bytes: the digest IS the offset basis.
+///   // The string and Bytes entry points digest the same UTF-8 bytes,
+///   // so the same text hashes identically through either one.
+///   println(hash::u32Hex(hash::fnv1a32("")));
+///   println(hash::u32Hex(hash::fnv1a32("hello")));
+///   0
+/// }
+/// ```
 
 import "hex.rho";
 import "text.rho";
@@ -126,19 +141,6 @@ fn fnv32Prime() -> i32 {
 /// i32 multiplication, which wasm defines as wrapping modulo 2^32.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/hash";
-///
-/// fn main() -> i32 {
-///   // Empty input absorbs no bytes: the digest IS the offset basis.
-///   // The string and Bytes entry points digest the same UTF-8 bytes,
-///   // so the same text hashes identically through either one.
-///   println(hash::u32Hex(hash::fnv1a32("")));
-///   println(hash::u32Hex(hash::fnv1a32("hello")));
-///   0
-/// }
-/// ```
 ///
 /// Prints `811c9dc5` — the offset basis, empty input absorbing nothing — and `4f9f2cab`.
 pub fn fnv1a32(s: string) -> i32 {

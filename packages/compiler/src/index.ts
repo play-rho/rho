@@ -46,9 +46,11 @@ import {
   TRACE_STACK_MAX_FRAMES,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
+import { lintModule, lintVoiceFor } from "./lints.js";
 import { typedExternImports } from "./typedexterns.js";
 import {
   buildProject,
+  isUnderAny,
   locateDiagnostic,
   ProjectCheck,
   ProjectDependency,
@@ -107,6 +109,13 @@ export { moduleAtOffset } from "./project.js";
  * modules are checked together (see `compileProject`). Without it the source
  * is checked as a single file, exactly as before — imports are rejected.
  */
+/** A path's file stem without directories (`std/hex.rho` -> `hex`). */
+function stemOf(path: string): string {
+  const stripped = path.split(/[\\/]/).pop() ?? path;
+  const dot = stripped.lastIndexOf(".");
+  return dot > 0 ? stripped.slice(0, dot) : stripped;
+}
+
 export function check(source: string, opts?: ProjectOptions): CheckResult {
   if (opts?.resolve === undefined) {
     const parsed = parse(source);
@@ -117,10 +126,45 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     // in-memory host that enumerates the std units gets the
     // forgotten-import diagnostic without a resolver.
     const moduleHints = unitImportHints(opts?.dependencyUnits);
-    return checkModule(parsed.module, parsed.diagnostics, {
+    const checked = checkModule(parsed.module, parsed.diagnostics, {
       simdDisabled: !simdSurfaceEnabled(opts?.build),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
     });
+    // The lint voice rides the single-file check the way the project driver
+    // runs it: a caller that asked for lints, or a root that is itself a
+    // std unit, gets the doc lints (and the lint-voice caller the style
+    // lints) over this file. A compile that already failed stays as it is.
+    const stdRoots: string[] = [...(opts?.lints?.stdRoots ?? [])];
+    for (const scope of opts?.scopes ?? []) {
+      for (const dep of scope.dependencies) {
+        if (dep.name === "std" && !stdRoots.includes(dep.root)) stdRoots.push(dep.root);
+      }
+    }
+    const path = opts?.path ?? "<root>";
+    const rootIsStd = isUnderAny(path, stdRoots);
+    if (
+      (opts?.lints !== undefined || rootIsStd) &&
+      !checked.diagnostics.some((d) => d.severity === "error")
+    ) {
+      const voice = lintVoiceFor(
+        opts?.lints,
+        { path, isRoot: true, isDependency: false },
+        rootIsStd,
+      );
+      checked.diagnostics.push(
+        ...lintModule({
+          source,
+          module: parsed.module,
+          base: 0,
+          path,
+          isStdUnit: rootIsStd,
+          isTopLevelStdUnit:
+            rootIsStd && stdRoots.some((root) => path === `${root}/${stemOf(path)}.rho`),
+          voice,
+        }),
+      );
+    }
+    return checked;
   }
   return buildProject(source, opts).check;
 }
@@ -913,7 +957,16 @@ export {
   offsetToLineCol,
   formatDiagnostic,
 } from "./span.js";
-export type { Span, LineCol, Severity, Diagnostic } from "./span.js";
+export type { Span, LineCol, Severity, Diagnostic, DiagnosticFix, DiagnosticEdit } from "./span.js";
+export {
+  MISSING_DOC_LINT_CODE,
+  MISSING_MODULE_EXAMPLE_LINT_CODE,
+  MANUAL_INDEX_LOOP_LINT_CODE,
+  lintModule,
+  lintVoiceFor,
+  missingDocSkeleton,
+} from "./lints.js";
+export type { LintOptions, LintVoice, LintModuleInput } from "./lints.js";
 export {
   DIAGNOSTIC_CODES,
   DIAGNOSTIC_BLOCKS,

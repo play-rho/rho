@@ -143,6 +143,13 @@ export interface AnalysisDocOptions {
   scopes?: Compiler.ProjectScope[];
   /** The std/dependency unit names the forgotten-import diagnostic reads. */
   dependencyUnits?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * The lint voice over this document (`ProjectOptions.lints`): the open
+   * buffer is the lint target, so the documentation-coverage and style
+   * lints ride its analysis exactly as `rho lint` reports them. Absent:
+   * no lint voice — the checker's diagnostics alone.
+   */
+  lints?: Compiler.LintOptions;
 }
 
 /**
@@ -168,6 +175,7 @@ export function createAnalysisDoc(
       ...(options?.dependencyUnits !== undefined
         ? { dependencyUnits: options.dependencyUnits }
         : {}),
+      ...(options?.lints !== undefined ? { lints: options.lints } : {}),
     });
     return withLints({
       text,
@@ -11026,8 +11034,44 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
     if (rename !== null) fixes.push(rename);
     const naming = namingLintFix(doc, diagnostic);
     if (naming !== null) fixes.push(naming);
+    const missingDoc = missingDocFix(doc, diagnostic);
+    if (missingDoc !== null) fixes.push(missingDoc);
   }
   return fixes;
+}
+
+/**
+ * The missing-doc lint's message shape (W0208, the lint command's
+ * documentation voice): the item's written name in the leading quotes, the
+ * item kind in the `every pub <kind>` clause — everything the skeleton
+ * insertion needs.
+ */
+const MISSING_DOC_MESSAGE = /^'([^']+)' carries no doc paragraph — every pub ([a-z]+) carries/;
+
+/**
+ * The W0208 quick fix: insert the doc paragraph skeleton directly above the
+ * item, indented like it. The edit always yields compiling code — a comment
+ * line above a declaration changes nothing the parser sees — and the lint
+ * goes quiet the moment the author's own paragraph replaces the skeleton.
+ */
+function missingDocFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  if (diagnostic.code !== "W0208") return null;
+  const match = MISSING_DOC_MESSAGE.exec(diagnostic.message);
+  if (match === null) return null;
+  const name = match[1]!;
+  const kind = match[2]!;
+  // The diagnostic spans the item's name; the declaration shares its line,
+  // so that line's start and its leading whitespace are the insertion home.
+  const nameOffset = positionToOffset(doc.text, diagnostic.range.start);
+  const lineStart = doc.text.lastIndexOf("\n", Math.max(0, nameOffset - 1)) + 1;
+  const indent = doc.text.slice(lineStart, nameOffset).match(/^[ \t]*/)?.[0] ?? "";
+  const skeleton = `${indent}/// TODO: describe ${kind} \`${name}\`.\n${indent}`;
+  return {
+    title: `Add the /// doc paragraph for '${name}'`,
+    kind: "quickfix",
+    diagnostic,
+    edit: { range: spanToRange(doc.text, { start: lineStart, end: lineStart }), newText: skeleton },
+  };
 }
 
 /**

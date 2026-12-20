@@ -38,6 +38,21 @@
 ///
 /// Deterministic behavior: pure functions of the input; no function traps;
 /// the empty input round-trips to the empty output both ways.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/base64";
+///
+/// fn main() -> i32 {
+///   // The string flavor encodes the UTF-8 bytes, so the same text
+///   // encodes identically through either entry point. The byte count
+///   // modulo 3 picks the padding: two bytes carry one '='.
+///   println(base64::encodeStr("Hello, rho!"));
+///   println(base64::encodeStr("fo"));
+///   0
+/// }
+/// ```
 
 import "text.rho";
 
@@ -98,19 +113,6 @@ fn dataVal(c: char) -> i32 {
 /// `b` in RFC 4648 base64, standard alphabet, with padding.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/base64";
-///
-/// fn main() -> i32 {
-///   // The string flavor encodes the UTF-8 bytes, so the same text
-///   // encodes identically through either entry point. The byte count
-///   // modulo 3 picks the padding: two bytes carry one '='.
-///   println(base64::encodeStr("Hello, rho!"));
-///   println(base64::encodeStr("fo"));
-///   0
-/// }
-/// ```
 ///
 /// Prints `SGVsbG8sIHJobyE=`, then `Zm8=` — two bytes carry one `=` of padding.
 pub fn encode(b: Bytes) -> string {

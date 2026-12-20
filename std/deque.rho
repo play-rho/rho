@@ -40,6 +40,20 @@
 ///
 /// Deterministic behavior: every operation is exact and deterministic;
 /// iteration order is defined by `toFrontArray` below (front to back).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/deque";
+///
+/// fn main() -> i32 {
+///   // The sample value only names the element type; the deque starts
+///   // empty with room for four pushes before the first doubling.
+///   let d = deque::new(0);
+///   println("${d.len()} ${d.capacity()}");
+///   0
+/// }
+/// ```
 
 /// The deque value: see the module header for the layout laws. Build one
 /// with `new` or `from`; the `impl Deque` methods are the whole stateful
@@ -73,18 +87,6 @@ pub struct Deque[T] {
 /// - never
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/deque";
-///
-/// fn main() -> i32 {
-///   // The sample value only names the element type; the deque starts
-///   // empty with room for four pushes before the first doubling.
-///   let d = deque::new(0);
-///   println("${d.len()} ${d.capacity()}");
-///   0
-/// }
-/// ```
 ///
 /// Prints `0 4` — empty, with room for four pushes before the first doubling.
 pub fn new[T](sample: T) -> Deque[T] {

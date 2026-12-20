@@ -31,9 +31,6 @@
 ///   no infinite walk), a positive step walks up from start toward end,
 ///   a negative step walks down, and a step whose direction does not
 ///   match the interval answers empty.
-
-/// The elements of `a` followed by the elements of `b`, as a NEW array
-/// (neither argument is touched). concat(empty, empty) is empty. Exact.
 ///
 /// # Example
 ///
@@ -62,6 +59,11 @@
 ///   0
 /// }
 /// ```
+
+/// The elements of `a` followed by the elements of `b`, as a NEW array
+/// (neither argument is touched). concat(empty, empty) is empty. Exact.
+///
+/// # Example
 ///
 /// Prints `1 2 3`, then `2 + 1` — the lengths add, nothing else changes.
 pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {

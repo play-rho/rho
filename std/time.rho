@@ -64,6 +64,21 @@
 /// Deterministic behavior: every function is a pure function of its input;
 /// no function traps; the same input always yields the same value, text or
 /// error.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/time";
+///
+/// fn main() -> i32 {
+///   // Civil conversion is exact in both directions (Howard Hinnant's
+///   // era-based algorithms, every i64 day count, not just 1900..2100).
+///   let c = time::civilUtc(1797156672);
+///   println("${c.year}-${c.month}-${c.day} ${c.hour}:${c.minute}:${c.second}");
+///   println(time::fromCivil(c));
+///   0
+/// }
+/// ```
 
 // ---------------------------------------------------------------- types --
 
@@ -181,19 +196,6 @@ pub fn dayAndWall(seconds: i64) -> (i64, i32) {
 /// The UTC wall-clock view of a Unix instant.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/time";
-///
-/// fn main() -> i32 {
-///   // Civil conversion is exact in both directions (Howard Hinnant's
-///   // era-based algorithms, every i64 day count, not just 1900..2100).
-///   let c = time::civilUtc(1797156672);
-///   println("${c.year}-${c.month}-${c.day} ${c.hour}:${c.minute}:${c.second}");
-///   println(time::fromCivil(c));
-///   0
-/// }
-/// ```
 ///
 /// Prints `2026-12-13 10:11:12`, then `1797156672` — exact in both directions.
 pub fn civilUtc(seconds: i64) -> Civil {

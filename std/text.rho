@@ -224,6 +224,22 @@
 /// - No function ever traps. Empty inputs, empty separators and out-of-range
 ///   indices each have a documented result below.
 /// - Every function returns a NEW string; strings are immutable in rho.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // Indices are CHARACTER indices, not byte offsets: "héllo" holds
+///   // five characters (six bytes), so 'é' sits at index 1 and a slice
+///   // never splits a code point.
+///   let s = "héllo";
+///   println(text::substring(s, 1, s.charsCount()));
+///   println(text::substring(s, 1, 2));
+///   0
+/// }
+/// ```
 
 // The six ASCII whitespace characters, as a character test.
 fn isAsciiWs(c: char) -> bool {
@@ -331,20 +347,6 @@ fn matchesAt(hay: Array[char], at: i32, pat: Array[char], pn: i32) -> bool {
 /// at or past the end yields the empty string.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/text";
-///
-/// fn main() -> i32 {
-///   // Indices are CHARACTER indices, not byte offsets: "héllo" holds
-///   // five characters (six bytes), so 'é' sits at index 1 and a slice
-///   // never splits a code point.
-///   let s = "héllo";
-///   println(text::substring(s, 1, s.charsCount()));
-///   println(text::substring(s, 1, 2));
-///   0
-/// }
-/// ```
 ///
 /// Prints `éllo`, then `é` — a slice never splits a code point.
 pub fn substring(s: string, start: i32, end: i32) -> string {

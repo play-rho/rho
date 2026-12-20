@@ -100,6 +100,26 @@
 ///   exactly, since every step is an unbiased uniform over its range).
 /// Deterministic behavior: pure functions of (state, arguments); no
 /// function traps; a fixed seed reproduces the identical stream forever.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/random";
+///
+/// fn main() -> i32 {
+///   // The stream is FIXED: same seed, same values, every host, forever.
+///   // The state travels as a value, so a saved copy replays the same
+///   // continuation exactly.
+///   let x = random::xoshiro256new(42);
+///   let p1 = random::nextXo(x);
+///   let p2 = random::nextXo(p1.0);
+///   println(p1.1);
+///   println(p2.1);
+///   let replay = random::nextXo(x);
+///   println(replay.1);
+///   0
+/// }
+/// ```
 
 import "math.rho";
 
@@ -189,24 +209,6 @@ pub fn xoshiro256new(seed: i64) -> Xo {
 /// all-zero law), so the generator can never lock.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/random";
-///
-/// fn main() -> i32 {
-///   // The stream is FIXED: same seed, same values, every host, forever.
-///   // The state travels as a value, so a saved copy replays the same
-///   // continuation exactly.
-///   let x = random::xoshiro256new(42);
-///   let p1 = random::nextXo(x);
-///   let p2 = random::nextXo(p1.0);
-///   println(p1.1);
-///   println(p2.1);
-///   let replay = random::nextXo(x);
-///   println(replay.1);
-///   0
-/// }
-/// ```
 ///
 /// Prints `1546998764402558742`, `6990951692964543102`, then `1546998764402558742` again — the saved copy replays the continuation exactly.
 pub fn nextXo(state: Xo) -> (Xo, i64) {

@@ -110,6 +110,36 @@
 /// Deterministic behavior: every function is a pure function of its inputs;
 /// the same pattern and text always yield the same value or error, no
 /// input traps, and every run ends at zero live objects.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/regex";
+///
+/// fn main() -> i32 {
+///   // Leftmost-first matching over a Thompson NFA: the compile is one
+///   // pass, the search linear — and the refusals are exactly the
+///   // features that would force backtracking. Captures come back as
+///   // Options over character-index spans.
+///   match regex::compile("(\\w+)=(\\w+)") {
+///     Result::Ok(re) => {
+///       if let Option::Some(m) = regex::find(re, "  key=val  ") {
+///         if let Option::Some(g1) = regex::group(m, 1) {
+///           if let Option::Some(g2) = regex::group(m, 2) {
+///             println("${g1}=${g2}");
+///           }
+///         }
+///       }
+///     },
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match regex::compile("(a)\\1") {
+///     Result::Ok(_) => println("ok"),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
 
 import "text.rho";
 
@@ -447,34 +477,6 @@ fn altFold(alts: Array[Ast]) -> Ast {
 /// module header answers here as a positioned RegexErr.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/regex";
-///
-/// fn main() -> i32 {
-///   // Leftmost-first matching over a Thompson NFA: the compile is one
-///   // pass, the search linear — and the refusals are exactly the
-///   // features that would force backtracking. Captures come back as
-///   // Options over character-index spans.
-///   match regex::compile("(\\w+)=(\\w+)") {
-///     Result::Ok(re) => {
-///       if let Option::Some(m) = regex::find(re, "  key=val  ") {
-///         if let Option::Some(g1) = regex::group(m, 1) {
-///           if let Option::Some(g2) = regex::group(m, 2) {
-///             println("${g1}=${g2}");
-///           }
-///         }
-///       }
-///     },
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
-///   }
-///   match regex::compile("(a)\\1") {
-///     Result::Ok(_) => println("ok"),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
-///   }
-///   0
-/// }
-/// ```
 ///
 /// Prints `key=val`, then `err at 3: backreferences are not supported: the engine is a linear-time NFA (no backtracking)`.
 pub fn compile(pattern: string) -> Result[Regex, RegexErr] {

@@ -339,6 +339,8 @@ registry disagree, so the page cannot drift from the probes.
 
 - `lint/enum-spine-silent`
 - `lint/deprecated-bare-warns`
+- `lint/missing-doc-warns`
+- `lint/manual-index-loop-warns`
 
 ## alloclog
 

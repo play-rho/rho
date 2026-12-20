@@ -44,6 +44,27 @@
 /// Deterministic behavior: every function is a pure function of its input
 /// (the in-place FFTs of the same arrays always land on the same values);
 /// no input traps, and every run is leak-free.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/dsp";
+///
+/// fn main() -> Result[i32, string] {
+///   // fft transforms IN PLACE (radix-2, power-of-two length): a real
+///   // one-cycle sine carries magnitude 2 in bin 1 and its mirrored
+///   // bin 3. ifft is the inverse — the samples come back bit-exact.
+///   let re: Array[f64] = [0.0, 1.0, 0.0, 0.0 - 1.0];
+///   let im: Array[f64] = [0.0, 0.0, 0.0, 0.0];
+///   dsp::fft(re, im).mapErr(fn(e) => e.msg)?;
+///   let mag = dsp::magnitude(re, im).mapErr(fn(e) => e.msg)?;
+///   println(mag[1]);
+///   println(mag[2]);
+///   dsp::ifft(re, im).mapErr(fn(e) => e.msg)?;
+///   println("${re[0]} ${re[1]} ${re[2]} ${re[3]}");
+///   Result::Ok(0)
+/// }
+/// ```
 
 import "math.rho";
 
@@ -151,25 +172,6 @@ fn checkPair(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
 /// else is a `DspErr` and the arrays stay untouched.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/dsp";
-///
-/// fn main() -> Result[i32, string] {
-///   // fft transforms IN PLACE (radix-2, power-of-two length): a real
-///   // one-cycle sine carries magnitude 2 in bin 1 and its mirrored
-///   // bin 3. ifft is the inverse — the samples come back bit-exact.
-///   let re: Array[f64] = [0.0, 1.0, 0.0, 0.0 - 1.0];
-///   let im: Array[f64] = [0.0, 0.0, 0.0, 0.0];
-///   dsp::fft(re, im).mapErr(fn(e) => e.msg)?;
-///   let mag = dsp::magnitude(re, im).mapErr(fn(e) => e.msg)?;
-///   println(mag[1]);
-///   println(mag[2]);
-///   dsp::ifft(re, im).mapErr(fn(e) => e.msg)?;
-///   println("${re[0]} ${re[1]} ${re[2]} ${re[3]}");
-///   Result::Ok(0)
-/// }
-/// ```
 ///
 /// Prints `2` (bin 1's magnitude), `0`, then `0 1 0 -1` — the samples come back bit-exact.
 pub fn fft(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {

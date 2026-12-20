@@ -58,8 +58,6 @@
 ///
 /// Byte arithmetic stays as-is (silent wrap modulo 256): these are the
 /// demanding-code forms for the wide integers.
-
-/// a + b as Option[i32]: None when the sum leaves the i32 range.
 ///
 /// # Example
 ///
@@ -79,6 +77,10 @@
 ///   0
 /// }
 /// ```
+
+/// a + b as Option[i32]: None when the sum leaves the i32 range.
+///
+/// # Example
 ///
 /// Prints `2147483647`, then `none` — the overflow is an explicit None.
 pub fn add(a: i32, b: i32) -> Option[i32] {

@@ -40,8 +40,11 @@
  *   float-equality and reference-cycle lints, rows in this table like any
  *   other code — and `W0207` returns to the checker's voice for the
  *   struct-reference-cycle lint, whose struct field-type graph the
- *   compiler sees whole. Lint families take the next unallocated number
- *   in the warning block under the same rules.
+ *   compiler sees whole. `W0208`-`W0210` are the lint command's voice
+ *   (`rho lint`): the documentation-coverage lints (W0208 missing pub-item
+ *   paragraphs, W0209 a std unit's missing module example) and the
+ *   manual-index-loop style lint (W0210). Lint families take the next
+ *   unallocated number in the warning block under the same rules.
  *
  * Rule for extension: a new rule takes a new family code (the next free
  * number of its phase's block); a code is never reused; a message joins an
@@ -53,9 +56,9 @@
 /**
  * A minimal rho program that raises one code, as data. The census compiles
  * `source` (with `files` as the in-memory import candidates, `scopes` as the
- * dependency roots and `features` as the `[build]` gate — the deprecated
- * `simd` spelling maps onto the same gate) and pins that the named
- * diagnostic comes out.
+  * dependency roots and `features` as the `[build]` gate — the deprecated
+  * `simd` spelling maps onto the same gate — and `lint` as the lint
+  * voice) and pins that the named diagnostic comes out.
  */
 export interface DiagnosticRepro {
   /** The root file's source. */
@@ -86,6 +89,12 @@ export interface DiagnosticRepro {
    * deprecated alias).
    */
   features?: string[];
+  /**
+   * Run the lint voice over the root (`ProjectOptions.lints = { all: true }`),
+   * the way `rho lint` compiles — the lints never ride a plain compile.
+   * Absent: the compile carries no lint voice.
+   */
+  lint?: boolean;
 }
 
 /** One allocated diagnostic code and everything the tools say about it. */
@@ -740,6 +749,61 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
         "struct A { b: B }\nstruct B { a: A }\nfn main() -> i32 { 0 }",
     },
   },
+  {
+    code: "W0208",
+    name: "missing-doc",
+    phase: "documentation",
+    family: "missing doc paragraphs",
+    summary:
+      "a `pub` item — fn, struct, enum, trait or const — with no `///` paragraph directly above it: the pub surface is the module's contract, and an undocumented item is a contract nobody wrote",
+    cause:
+      "a `pub` item's nearest comment run above it is missing, empty, or carries no summary paragraph (only `# ` sections) — the doc-comment run must end on the line directly above the declaration and open with un-sectioned prose. The lints ride `rho lint` and the language server, never a plain compile; inside the std tree the same warning is what the std suite gates on",
+    fix: "write a /// paragraph directly above the item describing what it does — one sentence of prose above the declaration; `rho lint --fix` and the LSP's quick fix insert a skeleton to fill in",
+    example:
+      "'shout' carries no doc paragraph — every pub fn carries a /// paragraph directly above it (write one above 'pub fn shout'; the LSP's quick fix inserts the skeleton)",
+    repro: {
+      source: "pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }",
+      lint: true,
+    },
+  },
+  {
+    code: "W0209",
+    name: "missing-module-example",
+    phase: "documentation",
+    family: "module example coverage",
+    summary:
+      "a std unit whose header `///` run carries no fenced `rho` example — the unit's page documents itself with a block the tested-examples law compiles and runs",
+    cause:
+      "the file's header doc-comment run (the `///` block opening the file, before the first item) holds no fenced code block in the `rho` language — or no header run at all. Only a unit under the std dependency root carries this lint; it rides `rho lint` and the std suite's gate, never a plain compile",
+    fix: "add a '# Example' section with a ```rho fenced block to the unit's header run — a small driver that imports the unit and calls its surface; the block must compile and run clean, because tools/doc-examples.test.mjs runs every one",
+    example:
+      "std unit 'hex' documents no example — a std unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)",
+    repro: {
+      source:
+        "/// A tiny unit.\n///\n/// Prose but no example block.\npub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }",
+      path: "/rho-std-root/probe.rho",
+      scopes: [{ dir: "/rho-work", dependencies: [{ name: "std", root: "/rho-std-root" }] }],
+      lint: true,
+    },
+  },
+  {
+    code: "W0210",
+    name: "manual-index-loop",
+    phase: "style lint",
+    family: "manual index loops",
+    summary:
+      "a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling of the same walk",
+    cause:
+      "a `let mut` counter starts at 0 and a `while` compares it against a `.len()` whose sequence the body indexes by that counter, stepping it with a trailing `i += 1` — the manual spelling of the range loop. The lints ride `rho lint` and the language server, never a plain compile; a loop whose body lacks the `xs[i]` read (a bare counting loop) is not the shape and stays silent",
+    fix: "write `for i in 0..xs.len()` — the counter comes with the loop and the body keeps every `xs[i]`; `rho lint --fix` rewrites it when the rewrite is proven safe (no second counter write, no `continue` targeting the loop, the sequence not touched by name, the counter unread after the loop, no comment in the rewritten region)",
+    example:
+      "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (write 'for i in 0..xs.len()' instead; 'rho lint --fix' rewrites it)",
+    repro: {
+      source:
+        "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  let mut total = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    total += xs[i];\n    i += 1;\n  }\n  total\n}",
+      lint: true,
+    },
+  },
 ];
 
 /**
@@ -806,10 +870,10 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
   },
   {
     prefix: "W02",
-    phase: "type checker, language server",
+    phase: "type checker, language server, lint command",
     purpose:
-      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), append-only, so the next lint family takes the table's next code",
-    next: "W0208",
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0208-W0210 are `rho lint`'s documentation-coverage and manual-index-loop lints — append-only, so the next lint family takes the table's next code",
+    next: "W0211",
   },
 ];
 

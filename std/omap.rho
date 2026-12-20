@@ -65,6 +65,25 @@
 /// Deterministic behavior: every operation is exact and deterministic;
 /// iteration order is always key order (sorted by `less`); empty in, empty
 /// out (len 0, `None` from get/min/max, 0 from the bounds, empty snapshots).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/omap";
+///
+/// fn lessInt(a: i32, b: i32) -> bool {
+///   a < b
+/// }
+///
+/// fn main() -> i32 {
+///   // The sample rides in on the value type (string here), the ordering
+///   // on the key type (i32); the map starts empty and every later
+///   // operation keeps the `less` it was built with.
+///   let m = omap::omapNew("", lessInt);
+///   println(omap::omapLen(m));
+///   0
+/// }
+/// ```
 
 import "sort.rho";
 
@@ -91,23 +110,6 @@ pub struct Omap[K, V] {
 /// - an empty `Omap[K, V]` with no entries and the ordering `less`
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/omap";
-///
-/// fn lessInt(a: i32, b: i32) -> bool {
-///   a < b
-/// }
-///
-/// fn main() -> i32 {
-///   // The sample rides in on the value type (string here), the ordering
-///   // on the key type (i32); the map starts empty and every later
-///   // operation keeps the `less` it was built with.
-///   let m = omap::omapNew("", lessInt);
-///   println(omap::omapLen(m));
-///   0
-/// }
-/// ```
 ///
 /// Prints `0`.
 ///

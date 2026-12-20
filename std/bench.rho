@@ -40,29 +40,6 @@
 /// Deterministic behavior: the recorded counts, the ordering laws and the
 /// summary's shape are pure functions of the arguments; only the spans carry
 /// the machine.
-
-import "clock.rho";
-import "sort.rho";
-
-/// One finished benchmark: the counts as requested, and the batch spans the
-/// monotonic clock measured.
-pub struct BenchResult {
-  name: string,
-  batches: i32,
-  iters: i32,
-  minMs: f64,
-  medianMs: f64,
-  totalMs: f64,
-}
-
-// The batch count `bench` runs: five spans make a stable lower median while
-// keeping the whole harness to a handful of timed sections.
-fn defaultBatches() -> i32 {
-  5
-}
-
-/// Benchmark `body` at `iters` calls per batch, five batches, timing each
-/// batch with the monotonic clock.
 ///
 /// # Example
 ///
@@ -88,6 +65,31 @@ fn defaultBatches() -> i32 {
 ///   0
 /// }
 /// ```
+
+import "clock.rho";
+import "sort.rho";
+
+/// One finished benchmark: the counts as requested, and the batch spans the
+/// monotonic clock measured.
+pub struct BenchResult {
+  name: string,
+  batches: i32,
+  iters: i32,
+  minMs: f64,
+  medianMs: f64,
+  totalMs: f64,
+}
+
+// The batch count `bench` runs: five spans make a stable lower median while
+// keeping the whole harness to a handful of timed sections.
+fn defaultBatches() -> i32 {
+  5
+}
+
+/// Benchmark `body` at `iters` calls per batch, five batches, timing each
+/// batch with the monotonic clock.
+///
+/// # Example
 ///
 /// Prints `true`, `true`, `sum`, then `5000` — the laws hold, and the run carried 5000 iterations in all.
 pub fn bench(name: string, iters: i32, body: () -> unit) -> BenchResult {

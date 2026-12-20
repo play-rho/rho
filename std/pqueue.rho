@@ -42,6 +42,25 @@
 /// target-typed position defaults its parameter to i32, and tuple types are
 /// not rewritten through imports, so every None is bound through an
 /// annotated local; results travel in `Option[T]` return types.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/pqueue";
+///
+/// fn lessInt(a: i32, b: i32) -> bool {
+///   a < b
+/// }
+///
+/// fn main() -> i32 {
+///   // The heap starts empty; the ordering rides in on the closure and
+///   // every later push/pop keeps it.
+///   let h = pqueue::new(lessInt);
+///   println(h.len());
+///   println(h.isEmpty());
+///   0
+/// }
+/// ```
 
 /// The heap value: dense array plus the caller's ordering predicate. Build
 /// one with `new`; the `impl Heap` methods are the whole stateful surface —
@@ -67,23 +86,6 @@ pub struct Heap[T] {
 /// - never
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/pqueue";
-///
-/// fn lessInt(a: i32, b: i32) -> bool {
-///   a < b
-/// }
-///
-/// fn main() -> i32 {
-///   // The heap starts empty; the ordering rides in on the closure and
-///   // every later push/pop keeps it.
-///   let h = pqueue::new(lessInt);
-///   println(h.len());
-///   println(h.isEmpty());
-///   0
-/// }
-/// ```
 ///
 /// Prints `0`, then `true`.
 pub fn new[T](less: (T, T) -> bool) -> Heap[T] {

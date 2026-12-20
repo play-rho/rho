@@ -56,6 +56,28 @@
 /// (the writer functions' purity excludes the documented in-place mutation of
 /// `buf` itself), the same input always yields the same Result, and no input
 /// traps.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/bytesio";
+///
+/// fn main() -> i32 {
+///   // At 16 bits sign extension is a real value change: writeI16LE(-1)
+///   // and writeU16LE(65535) push the SAME two bytes, and the reader's
+///   // choice picks the value.
+///   let sb = Bytes.new();
+///   bytesio::writeI16LE(sb, -1);
+///   let ub = Bytes.new();
+///   bytesio::writeU16LE(ub, 65535);
+///   if let Result::Ok((signed, _)) = bytesio::readI16LE(sb, 0) {
+///     if let Result::Ok((unsigned, _)) = bytesio::readU16LE(ub, 0) {
+///       println("${signed} ${unsigned} same ${sb == ub}");
+///     }
+///   }
+///   0
+/// }
+/// ```
 
 // ------------------------------------------------------------- errors --
 
@@ -186,26 +208,6 @@ pub fn readU16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
 /// Two bytes little-endian, sign-extended: 0xFF 0xFF is -1, not 65535.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/bytesio";
-///
-/// fn main() -> i32 {
-///   // At 16 bits sign extension is a real value change: writeI16LE(-1)
-///   // and writeU16LE(65535) push the SAME two bytes, and the reader's
-///   // choice picks the value.
-///   let sb = Bytes.new();
-///   bytesio::writeI16LE(sb, -1);
-///   let ub = Bytes.new();
-///   bytesio::writeU16LE(ub, 65535);
-///   if let Result::Ok((signed, _)) = bytesio::readI16LE(sb, 0) {
-///     if let Result::Ok((unsigned, _)) = bytesio::readU16LE(ub, 0) {
-///       println("${signed} ${unsigned} same ${sb == ub}");
-///     }
-///   }
-///   0
-/// }
-/// ```
 ///
 /// Prints `-1 65535 same true` — the same two bytes, the reader's choice picking the value.
 pub fn readI16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {

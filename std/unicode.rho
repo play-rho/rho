@@ -66,6 +66,24 @@
 /// wider than the breaker's script set (Ａ is wide but not breaker-CJK) — so
 /// it lives here and nowhere else.
 ///
+/// # Example
+///
+/// ```rho
+/// import "std/unicode";
+///
+/// fn main() -> i32 {
+///   // The decomposed spelling composes to the precomposed é — one scalar.
+///   let e = unicode::nfc("e\u{0301}");
+///   println("${e.charsCount()}");
+///   // Extended grapheme clusters: the family emoji is one, the regional
+///   // pair one, and a combining mark rides its base — three clusters.
+///   println("${unicode::graphemeCount("👨‍👩‍👧🇫🇷e\u{0301}")}");
+///   // East Asian width: each wide character answers two columns.
+///   println("${unicode::columnWidth("漢字")}");
+///   0
+/// }
+/// ```
+///
 /// Deterministic behavior: every function is a pure function of its input —
 /// the same string always answers the same value, no input traps, and every
 /// run ends at zero live objects. A string the caller hands over is always

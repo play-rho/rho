@@ -709,7 +709,12 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
   // TRAP-KIND and EXTERN-RUN probes carry their own build options (REPORT
   // compiles itself inside its branch, with the report sink and counters).
-  const c = compile(src, (wantOut === "TRAP-KIND" || wantOut === "EXTERN-RUN") && wantRet.build !== undefined ? { build: wantRet.build } : undefined);
+  const c = compile(src, {
+    ...((wantOut === "TRAP-KIND" || wantOut === "EXTERN-RUN") && wantRet.build !== undefined ? { build: wantRet.build } : {}),
+    // A WARN-RUN probe compiles with the lint voice on: the claim is the
+    // warning, and the plain compile carries none.
+    ...(wantOut === "WARN-RUN" ? { lints: { all: true } } : {}),
+  });
   // EXTERN-RUN: the module declares host functions with `extern`; the probe
   // supplies them through instantiateRho's `imports` option (under the
   // `env` module the declarations name), then checks main()'s result, the

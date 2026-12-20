@@ -93,10 +93,6 @@
 /// An ordering-carrying extreme — the longest string, the record with the
 /// best key — is maxBy/minBy's job, with the same `less` predicate
 /// std/sort takes; the concrete spellings re-export none of that.
-
-/// Each element of `xs` through `f`, in input order, as a NEW array.
-/// map(empty, f) is empty. The input is never mutated; the answer array is
-/// freshly allocated (the unit header states the eager-shape law).
 ///
 /// # Example
 ///
@@ -116,6 +112,12 @@
 ///   0
 /// }
 /// ```
+
+/// Each element of `xs` through `f`, in input order, as a NEW array.
+/// map(empty, f) is empty. The input is never mutated; the answer array is
+/// freshly allocated (the unit header states the eager-shape law).
+///
+/// # Example
 ///
 /// Prints `4`, `16`, then `20`.
 pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {

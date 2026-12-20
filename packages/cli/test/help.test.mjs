@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
 /** The commands with a per-command manual, in help order. */
-const COMMANDS = ["build", "check", "run", "watch", "test", "fmt", "doc", "init", "new", "package", "help"];
+const COMMANDS = ["build", "check", "run", "watch", "test", "fmt", "lint", "doc", "init", "new", "package", "help"];
 
 /**
  * The universe of candidate flag spellings the probes draw from. Dispatcher
@@ -76,6 +76,7 @@ const FLAGS = [
   "--quiet",
   "--check",
   "--diff",
+  "--fix",
   "--builtins",
   "--force",
   "--version",
