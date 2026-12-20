@@ -347,25 +347,27 @@ describe("i64 values in collections", () => {
 
   describe("boxed i64 payloads inside collections", () => {
     expectMain(`
-      // an enum with an i64 payload is heap-boxed; the array holds pointers
+      // a heap payload keeps the enum boxed (the array holds pointers): the
+      // inline law refuses collection slots for a qualifying enum (E0223),
+      // so the boxed twin carries the same value laws through the slots
       enum Hold {
         Big(i64),
-        Small(i32),
+        Tagged(string),
       }
       fn main() -> i64 {
         let mut a: Array[Hold] = array_new();
         a.push(Hold.Big(4294967297i64));
-        a.push(Hold.Small(7));
+        a.push(Hold.Tagged("7"));
         let mut s: i64 = 0;
         for h in a {
           match h {
             Big(v) => { s += v; }
-            Small(v) => { s += v as i64; }
+            Tagged(t) => { s += str_len(t) as i64; }
           }
         }
         s
       }
-    `, 4294967304n);
+    `, 4294967298n);
 
     expectMain(`
       // Option[i64] payload stored by map_get rides the 8-byte enum slot

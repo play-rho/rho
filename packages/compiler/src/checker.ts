@@ -95,12 +95,14 @@ import {
   isFormattable,
   isFixArray,
   isHeap,
+  isInlineEnum,
   isIntLike,
   isNumeric,
   displayTypeName,
   isSlice,
   isValueStruct,
   isV128,
+  enumQualifiesInline,
   layoutEnumVariants,
   layoutStructFields,
   structFieldIndex,
@@ -1236,7 +1238,9 @@ function overloadSigSpelling(name: string, sig: FnSignature): string {
  * programmer wrote.
  */
 function inlineGroupNoun(t: RhoType): string {
-  return isFixArray(t) ? "a fixed array" : "a value struct";
+  if (isFixArray(t)) return "a fixed array";
+  if (isInlineEnum(t)) return "an inline enum";
+  return "a value struct";
 }
 
 /**
@@ -1308,12 +1312,13 @@ export type SliceCarrier =
  * the caller has already rejected the generic form.
  */
 /**
- * The first value struct a boundary type reaches, through heap composites
- * (struct fields, enum payloads, Option/Result inners, weak inners) — the
- * carrier an E0214 boundary diagnostic names when the offending value
- * struct is not the parameter itself but a field inside it. Collections
- * are not walked: their element types are refused at the type position,
- * and the boundary set has no collection-composite kind to begin with.
+ * The first value struct — or INLINE enum — a boundary type reaches, through
+ * heap composites (struct fields, enum payloads, Option/Result inners, weak
+ * inners) — the carrier an E0214/E0223 boundary diagnostic names when the
+ * offending group is not the parameter itself but a field inside it.
+ * Collections are not walked: their element types are refused at the type
+ * position, and the boundary set has no collection-composite kind to begin
+ * with.
  */
 function valueStructInsideBoundary(type: RhoType, depth: number): RhoType | undefined {
   if (depth > 8) return undefined;
@@ -1326,6 +1331,7 @@ function valueStructInsideBoundary(type: RhoType, depth: number): RhoType | unde
     return undefined;
   }
   if (type.kind === "enum") {
+    if (type.def.inline === true) return type;
     for (const variant of type.def.variants) {
       for (const slot of variant.slots) {
         const hit = valueStructInsideBoundary(slot.type, depth + 1);
@@ -4304,9 +4310,12 @@ class Checker {
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (inner.kind === "error") return inner;
-        // Option is an enum: a value struct cannot ride its payload slot
-        // (E0214, the enum-payload carrier).
-        if (!this.refuseValueStructPlacement(inner, typeExpr.span, "enum payload")) {
+        // A non-heap group payload (a value struct, or an inline enum) is
+        // welcome: an Option that qualifies for the inline layout carries it
+        // as group words beside the tag, and a boxed one embeds the group's
+        // members in the payload slot's span — the slot model is group-aware.
+        // A SLICE still refuses (E0216): a view cannot ride a payload slot.
+        if (!this.refuseSlicePlacement(inner, typeExpr.span, "enum payload")) {
           return { kind: "error" };
         }
         return this.ctx.getOrCreateOption(inner);
@@ -4319,11 +4328,12 @@ class Checker {
         const okT = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         const errT = this.resolveTypeExpr(typeExpr.typeArgs[1]!);
         if (okT.kind === "error" || errT.kind === "error") return { kind: "error" };
-        // Option/Result are enums: a value struct cannot ride their payload
-        // slots (E0214, the enum-payload carrier).
+        // The same group-aware slot law: a qualifying Result flattens its
+        // non-heap payloads beside the tag; a boxed one embeds them in the
+        // slots' spans. Slices refuse (E0216) as everywhere above.
         if (
-          !this.refuseValueStructPlacement(okT, typeExpr.typeArgs[0]!.span, "enum payload") ||
-          !this.refuseValueStructPlacement(errT, typeExpr.typeArgs[1]!.span, "enum payload")
+          !this.refuseSlicePlacement(okT, typeExpr.typeArgs[0]!.span, "enum payload") ||
+          !this.refuseSlicePlacement(errT, typeExpr.typeArgs[1]!.span, "enum payload")
         ) {
           return { kind: "error" };
         }
@@ -4616,7 +4626,18 @@ class Checker {
     // are the same (nothing that boxes or embeds a group can hold a view
     // either), only the code, the message and the allowed placements differ.
     if (isSlice(t)) return this.refuseSlicePlacement(t, span, carrier);
+    // An inline enum is a group too; its refusal set is the same shape (the
+    // carriers that would box it or embed it in an RC-managed slot), with its
+    // own code and wording — checked here so both group kinds refuse through
+    // every shared call site in one hop.
+    if (isInlineEnum(t)) return this.refuseInlineEnumPlacement(t, span, carrier);
     if (!isValueStruct(t)) return true;
+    // A value struct RIDES an enum payload slot since the slot model went
+    // group-aware: a qualifying enum flattens the struct's members beside
+    // the tag, a boxed one embeds them in the slot's span (the old
+    // single-word-slot refusal is gone). The other carriers keep their
+    // refusals below.
+    if (carrier === "enum payload") return true;
     const name = typeName(t);
     const noun = inlineGroupNoun(t);
     const inline = `${noun} is an inline group of wasm locals`;
@@ -4639,6 +4660,71 @@ class Checker {
     };
     this.error(messages[carrier], span, "E0214");
     return false;
+  }
+
+  /**
+   * The E0223 refusal set: the placements an INLINE enum cannot travel to.
+   * An inline enum is a group of scalar wasm locals — a tag word plus payload
+   * words — so every carrier that would box it or embed it in an RC-managed
+   * slot is refused here, each diagnostic naming the carrier and the boxing
+   * alternative. The allowed placements — locals, parameters, returns (the
+   * multi-value ABI flattens the group), heap-struct fields (embedded words),
+   * enum payloads (a boxed enum's slots embed the group member-wise), tuples,
+   * fixed arrays and value structs — never call this. Function returns are
+   * not carriers, exactly like the value-struct law above. The boundary
+   * checks reach this through `refuseValueStructPlacement`'s shared dispatch.
+   */
+  refuseInlineEnumPlacement(t: RhoType, span: Span, carrier: ValueStructCarrier): boolean {
+    if (!isInlineEnum(t)) return true;
+    const name = typeName(t);
+    const inline = `an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap`;
+    switch (carrier) {
+      case "closure capture":
+        this.error(
+          `cannot capture a '${name}' value in a closure: ${inline}, and the closure environment stores reference-sized slots — pass the value as a closure parameter instead, or hold it in a plain struct and capture that`,
+          span,
+          "E0223",
+        );
+        return false;
+      case "dyn box":
+        this.error(
+          `cannot box '${name}' into a trait object: ${inline} and a dyn box stores one reference — box a plain struct instead`,
+          span,
+          "E0223",
+        );
+        return false;
+      case "collection element":
+        this.error(
+          `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store a plain struct that holds the value instead ('Array[BoxedOpt]' over 'struct BoxedOpt { v: ${name} }')`,
+          span,
+          "E0223",
+        );
+        return false;
+      case "enum payload":
+        // Allowed: a boxed enum's payload slots embed a non-heap group
+        // member-wise (the layout lays the words into the slot's span), and
+        // an enum whose payloads are all inline usually qualifies inline
+        // itself. Nothing to refuse.
+        return true;
+      case "weak":
+        // Reached only through the shared dispatch; the weak[T] type check's
+        // own `isHeap` refusal (E0207) is the message that fits.
+        return true;
+      case "export boundary":
+        this.error(
+          `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct holding the value, or flatten the variants into scalar parameters`,
+          span,
+          "E0223",
+        );
+        return false;
+      case "extern boundary":
+        this.error(
+          `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — pass the pieces as scalar parameters instead`,
+          span,
+          "E0223",
+        );
+        return false;
+    }
   }
 
   /**
@@ -4824,7 +4910,10 @@ class Checker {
             const pts = variant.payload.map((t) => this.resolveTypeExpr(t));
             pts.forEach((pt, i) => {
               this.refuseHeapValue(pt, variant.payload![i]!.span, `payload ${i} of variant '${variant.name}' in enum '${item.name}'`);
-              this.refuseValueStructPlacement(pt, variant.payload![i]!.span, "enum payload");
+              // A slice payload refuses (E0216): the view cannot ride a
+              // slot that outlives one scope. Non-heap groups are welcome
+              // (the slot model is group-aware); heap types stay legal.
+              this.refuseSlicePlacement(pt, variant.payload![i]!.span, "enum payload");
             });
             variantTypes.push({
               name: variant.name,
@@ -4839,7 +4928,41 @@ class Checker {
         const updated = layoutEnumVariants(variantTypes, registered.def.typeId);
         registered.def.variants = updated.variants;
         registered.def.size = updated.size;
+        // The inline stamp follows the re-layout (an enum whose payloads
+        // changed must re-qualify; the flag may also have to go).
+        if (updated.inline === true) registered.def.inline = true;
+        else delete registered.def.inline;
       }
+    }
+
+    // The FINAL layout sweep. A body collected before another unit's enum
+    // laid out its real variants recorded STALE per-field facts: a field's
+    // `heap` flag (and the whole inline stamp) answered for the other def's
+    // zero-variant pre-registration stub — every stub reads boxed — so a
+    // field of an enum that then went inline carried a phantom RC flag into
+    // the lowering. Every declared def re-lays out here, now that every
+    // type is final (FieldLayout and VariantLayout carry the resolved types,
+    // whose own defs are complete by this point), and the lowering reads
+    // only these post-sweep layouts. Generic instantiations and the
+    // anonymous groups (tuples, fixed arrays, slices, cells) re-laid out at
+    // their creation — always after collection — need no correction.
+    for (const def of this.ctx.structDefs()) {
+      const restructured = layoutStructFields(
+        def.fields.map((f) => ({ name: f.name, type: f.type, nameSpan: { start: 0, end: 0 } })),
+        def.typeId,
+      );
+      def.fields = restructured.fields;
+      def.size = restructured.size;
+    }
+    for (const def of this.ctx.enumDefs()) {
+      const relaid = layoutEnumVariants(
+        def.variants.map((v) => ({ name: v.name, payloads: v.payloads, nameSpan: { start: 0, end: 0 } })),
+        def.typeId,
+      );
+      def.variants = relaid.variants;
+      def.size = relaid.size;
+      if (relaid.inline === true) def.inline = true;
+      else delete def.inline;
     }
 
     // Build the unqualified variant lookup index: one flat table keyed by
@@ -5032,7 +5155,7 @@ class Checker {
             const pts = variant.payload.map((te) => this.resolveTypeExpr(te));
             pts.forEach((pt, i) => {
               this.refuseHeapValue(pt, variant.payload![i]!.span, `payload ${i} of variant '${variant.name}' in '${target.def.name}'`);
-              this.refuseValueStructPlacement(pt, variant.payload![i]!.span, "enum payload");
+              this.refuseSlicePlacement(pt, variant.payload![i]!.span, "enum payload");
             });
             variantTypes.push({
               name: variant.name,
@@ -5044,6 +5167,8 @@ class Checker {
       const updated = layoutEnumVariants(variantTypes, target.def.typeId);
       target.def.variants = updated.variants;
       target.def.size = updated.size;
+      if (updated.inline === true) target.def.inline = true;
+      else delete target.def.inline;
       this.indexEnumVariants(target.def);
     } finally {
       this.typeBindings = prevBindings;
@@ -11403,10 +11528,10 @@ class Checker {
       this.unify(argType, expectedInner, expr.args[0]!.span, "Option.Some payload");
     }
     // The bare `Some(x)` construction infers the payload, so it never walks
-    // the spelled-type site's check (`Option[...]` above): the placement law
-    // must run here too, or an inferred `Some(view)` boxes a slice the
-    // spelled form refuses — and the payload slot keeps only the view's
-    // owner word, wrecking the start/len pair behind it.
+    // the spelled-type site's check (`Option[...]` above). The group-aware
+    // slot law carries a non-heap group payload either way (inline beside
+    // the tag, member-wise in a boxed slot's span); a SLICE still refuses
+    // here through its own carrier law (a view cannot ride a payload slot).
     if (!this.refuseValueStructPlacement(inner, expr.args[0]!.span, "enum payload")) {
       return { kind: "error" };
     }

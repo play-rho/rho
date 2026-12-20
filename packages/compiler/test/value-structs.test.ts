@@ -520,19 +520,19 @@ describe("value structs: the E0214 refusal set", () => {
     );
   });
 
-  it("refuses enum payloads, in declarations and in Option/Result", () => {
-    expectE0214(
-      "enum E { Pt(P) }\nvalue struct P { x: i32 }\nfn main() -> i32 { 0 }",
-      "enum variants cannot carry 'P'",
+  it("carries value-struct payloads in enums, boxed slots included", () => {
+    // The old blanket enum-payload refusal lifted: an enum that qualifies
+    // inline carries the struct's members beside the tag, and a BOXED one
+    // embeds the group member-wise in the payload slot's span — the slot
+    // model is group-aware, so no width forces a refusal any more.
+    const wide = compile(
+      "value struct Big { a: i32, b: i32, c: i32 }\nenum E { Pt(Big), Bare }\nfn main() -> i32 { match E.Pt(Big { a: 1, b: 2, c: 3 }) { Pt(b) => b.a + b.b + b.c, Bare => 0 } }",
     );
-    expectE0214(
-      "value struct P { x: i32 }\nfn main() -> i32 { let o: Option[P] = None; 0 }",
-      "enum variants cannot carry 'P'",
+    assert.equal(wide.ok, true, JSON.stringify(wide.diagnostics));
+    const opt = compile(
+      "value struct P { x: i32, y: i32 }\nfn main() -> i32 { let o: Option[P] = Some(P { x: 5, y: 6 }); match o { Some(p) => p.x * 10 + p.y, None => 0 } }",
     );
-    expectE0214(
-      "value struct P { x: i32 }\nfn main() -> i32 { let o: Result[P, i32] = Ok(P { x: 1 }); 0 }",
-      "enum variants cannot carry 'P'",
-    );
+    assert.equal(opt.ok, true, JSON.stringify(opt.diagnostics));
   });
 
   it("refuses weak[T] over a value struct", () => {

@@ -135,6 +135,20 @@ registry disagree, so the page cannot drift from the probes.
 - `match/float-nan-wildcard`
 - `match/enum-struct-combo`
 
+## enum
+
+- `enum/inline-find-100k`
+- `enum/inline-find-ir-law`
+- `enum/inline-methods`
+- `enum/payload-less`
+- `enum/value-struct-payload`
+- `enum/width-law`
+- `enum/heap-field`
+- `enum/boxed-still-boxes`
+- `enum/boxed-methods`
+- `enum/refuse-collection`
+- `enum/refuse-closure-capture`
+
 ## loop
 
 - `loop/break-count`

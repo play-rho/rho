@@ -415,6 +415,11 @@ import {
   WasmVal,
   flattenWasmParams,
   flattenWasmResults,
+  EnumType,
+  groupTypeMembers,
+  inlineEnumSlotSpan,
+  isGroupType,
+  isInlineEnum,
   isValueStruct,
   isWeak,
   valueStructMembers,
@@ -4630,6 +4635,65 @@ function emitRhoStrCharAtBody(): Uint8Array {
   return w.bytes;
 }
 
+/**
+ * Emit `rho_str_char_at_o(s: i32, idx: i32) -> (tag, cp)` — the INLINE
+ * Option[char] flavor of `charAt` (see emitRhoStrCharAtBody's boxed twin for
+ * the decode law): the found/not-found answer is the flat tag word (0 =
+ * Some, 1 = None) followed by the code point, with no allocation anywhere.
+ * The ASCII fast path and the full walk answer (0, cp); a negative or
+ * past-the-end index answers (1, 0).
+ */
+function emitRhoStrCharAtInlineBody(): Uint8Array {
+  // params: 0 = s, 1 = idx
+  // locals: 2 = tag, 3 = cp, 4 = len, 5 = i, 6 = step, 7 = b, 8 = ok
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
+  // None first (locals start zeroed — the dead payload 0 is already in).
+  w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(4);
+  // ASCII fast path: idx in [0, len) (unsigned compare — a negative idx is a
+  // huge unsigned and stays None, exactly what the walk yields), the byte at
+  // STR_DATA + idx is the character. A non-ASCII string takes the walk's
+  // else branch — the two arms are exclusive, so the answer locals carry
+  // whichever arm decided.
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA);
+  w.byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_END).byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  emitUtf8DecodeStep(w, { s: 0, i: 5, len: 4, cp: 3, step: 6, b: 7, ok: 8 });
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  // Some(cp): the flat (0, cp) answer. The `br 2` leaves the charAt block:
+  // depth 0 would exit the hit-if, depth 1 would jump to the loop head (a
+  // `continue`), only depth 2 ends the walk.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_BR).u32(2);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
 /** Emit `rho_str_chars_count(s: i32) -> i32`: counts the string's Unicode
  * scalar values with the same decode law chars() applies, and consumes `s`.
  * This, not `rho_str_len`'s byte count, is what a `for` over the string
@@ -7780,6 +7844,70 @@ function emitRhoMapGetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Arra
 }
 
 /**
+ * Emit `rho_map_get_o(m, kLo, kHi, kStr, kHeap, vHeap) -> (tag, value)` —
+ * the INLINE Option flavor (the Option type is an inline enum, see
+ * EnumDef.inline in types.ts): the found/not-found answer is the flat tag
+ * word (0 = Some, 1 = None, the plain variant indexes) followed by the value
+ * itself, pushed as two wasm results the caller collects into the Option
+ * group's own consecutive locals. No allocation anywhere — the whole point
+ * of the inline lookup. A wide `valueSlot` loads through its Wasm type; the
+ * value is always a scalar on this flavor (an inline Option's payload is
+ * non-heap), so no dup and no vHeap branch.
+ */
+function emitRhoMapGetInlineBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Array {
+  const vWide = valueSlot.size === 8;
+  // params: 0=m, 1=kLo, 2=kHi, 3=kStr, 4=kHeap (no vHeap: an inline payload
+  // is a scalar — the lookup never dups it)
+  // locals: 5=h, 6=cap, 7=data, 8=idx, 9=slot, 10=ctrl, 11=tomb, 12=found,
+  //         13=eq, 14=used, 15=val (the value slot width), 16=tag
+  const valLocal = 15;
+  const tagLocal = 16;
+  const w = new ByteWriter();
+  w.raw(encodeLocals(
+    vWide
+      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32]
+      : new Array(12).fill(ValType.I32),
+  ));
+  const L: HtInsertLocals = {
+    obj: 0, h: 5, cap: 6, data: 7, idx: 8, slot: 9, ctrl: 10, tomb: 11, found: 12, eq: 13,
+    used: 14, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+  };
+
+  emitComputeKeyHash(w, 1, 2, 3, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, 2, 3, vWide);
+
+  // None first: the tag defaults to 1 (the locals start zeroed, so the value
+  // member is already the dead 0 a None never reads); the found branch below
+  // overwrites both.
+  w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(tagLocal);
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  // Some: tag 0, the value straight off the slot (a scalar — no dup).
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(tagLocal);
+  if (vWide) {
+    const ld = loadOp(valueSlot.wasm);
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(ld.op).u32(ld.align).u32(HT_SLOT_VAL).byte(OP_LOCAL_SET).u32(valLocal);
+  } else {
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_VAL).byte(OP_LOCAL_SET).u32(valLocal);
+  }
+  w.byte(OP_END);
+
+  // The key argument was handed over on every path: always release it.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  // The flat answer: tag word first, then the value (0 on None — the caller
+  // never reads a None's payload member).
+  w.byte(OP_LOCAL_GET).u32(tagLocal);
+  w.byte(OP_LOCAL_GET).u32(valLocal);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
  * Emit `rho_map_has(m, kLo, kHi, kStr, kHeap) -> i32` (set_has shares it).
  * `wideTable` only picks the slot stride: wide-value maps lay their slots out
  * at 24 bytes, and the probe must walk the same grid the insert path wrote.
@@ -8369,6 +8497,8 @@ export function instrReadsLocal(instr: IrInstr, local: number): boolean {
       return instr.fields.some((f) => f.src === local);
     case "allocEnum":
       return instr.payloads.some((p) => p.src === local);
+    case "enumInit":
+      return instr.payloads.some((p) => p.src === local);
     case "allocClosure":
       return instr.captures.some((c) => c.src === local);
     case "allocDyn":
@@ -8435,6 +8565,7 @@ export function instrReadLocals(instr: IrInstr): number[] {
     case "groupInit":
       return instr.fields.map((f) => f.src);
     case "allocEnum":
+    case "enumInit":
       return instr.payloads.map((p) => p.src);
     case "allocClosure":
       return instr.captures.map((c) => c.src);
@@ -8485,9 +8616,10 @@ function planFunc(fn: IrFunc): FnPlan {
   let nextWasm = 0;
   for (const l of fn.locals) {
     if (l.wasm === "none") continue;
-    if (isValueStruct(l.type)) {
+    const members = groupTypeMembers(l.type);
+    if (members !== undefined) {
       wasmOf.set(l.index, nextWasm);
-      nextWasm += valueStructMembers(l.type.def).length;
+      nextWasm += members.length;
       continue;
     }
     wasmOf.set(l.index, nextWasm++);
@@ -8511,7 +8643,7 @@ function planFunc(fn: IrFunc): FnPlan {
   // set with ONE get, and a group copy is N pairs.
   const isGroup = (i: number): boolean => {
     const l = fn.locals[i];
-    return l !== undefined && isValueStruct(l.type);
+    return l !== undefined && isGroupType(l.type);
   };
   const note = (instr: IrInstr): void => {
     switch (instr.k) {
@@ -8554,6 +8686,10 @@ function planFunc(fn: IrFunc): FnPlan {
         break;
       case "groupSet":
         noteRead(instr.src);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "enumInit":
+        for (const p of instr.payloads) noteRead(p.src);
         noteWrite(instr.dst, undefined);
         break;
       case "enumTag":
@@ -9996,12 +10132,14 @@ class FuncEmitter {
     let frameUnits = 0;
     for (const p of fn.params) {
       if (p.wasm === "none") continue;
-      if (isValueStruct(p.type)) {
-        // Params ride the signature (flattened by the function-section
-        // builder) — they occupy their slots but are NOT re-declared in the
-        // locals section.
+      // A GROUP-typed param (a value struct, or an inline enum) rides the
+      // signature flattened (the function-section builder spells one entry
+      // per member) — the members occupy consecutive slots but are NOT
+      // re-declared in the locals section.
+      const pMembers = groupTypeMembers(p.type);
+      if (pMembers !== undefined) {
         this.wasmLocalOf.set(p.index, nextIdx);
-        for (const m of valueStructMembers(p.type.def)) {
+        for (const m of pMembers) {
           frameUnits += m.wasm === "v128" ? 2 : 1;
           nextIdx++;
         }
@@ -10013,9 +10151,10 @@ class FuncEmitter {
     for (const l of fn.locals) {
       if (l.isParam) continue;
       if (l.wasm === "none") continue;
-      if (isValueStruct(l.type)) {
+      const members = groupTypeMembers(l.type);
+      if (members !== undefined) {
         this.wasmLocalOf.set(l.index, nextIdx);
-        for (const m of valueStructMembers(l.type.def)) {
+        for (const m of members) {
           this.localTypes.push(valTypeByte(m.wasm));
           if (m.wasm === "v128") this.usesV128 = true;
           frameUnits += m.wasm === "v128" ? 2 : 1;
@@ -10033,6 +10172,23 @@ class FuncEmitter {
 
   private wIdx(irLocalIndex: number): number | undefined {
     return this.wasmLocalOf.get(irLocalIndex);
+  }
+
+  /**
+   * One width-mismatch word cast, from the slot word just pushed to the
+   * consumer's own declared type: float pairs bit-reinterpret, integer
+   * pairs wrap (an i32 word out of an i64-declared slot) or zero-extend
+   * (an i32 word into an i64-declared slot) — both bit-preserving for the
+   * word itself, the extra lane only pads. Same-width words emit nothing.
+   */
+  private emitWidthCast(srcW: WasmVal | undefined, dstW: WasmVal): void {
+    if (srcW === undefined || srcW === dstW) return;
+    if (dstW === "i32" && srcW === "f32") this.w.byte(OP_I32_REINTERPRET_F32);
+    else if (dstW === "f32" && srcW === "i32") this.w.byte(OP_F32_REINTERPRET_I32);
+    else if (dstW === "i64" && srcW === "f64") this.w.byte(OP_I64_REINTERPRET_F64);
+    else if (dstW === "f64" && srcW === "i64") this.w.byte(OP_F64_REINTERPRET_I64);
+    else if (dstW === "i32" && srcW === "i64") this.w.byte(OP_I32_WRAP_I64);
+    else if (dstW === "i64" && srcW === "i32") this.w.byte(OP_I64_EXTEND_I32_U);
   }
 
   private isHeap(irLocalIndex: number): boolean {
@@ -10076,8 +10232,10 @@ class FuncEmitter {
    */
   private groupMembers(irLocalIndex: number): { wasm: WasmVal; offset: number }[] | undefined {
     const l = this.fn.locals[irLocalIndex];
-    if (l === undefined || !isValueStruct(l.type)) return undefined;
-    return valueStructMembers(l.type.def);
+    if (l === undefined) return undefined;
+    // A group is a value struct (its member list), or an inline enum (its
+    // tag word followed by the payload words) — one member order for both.
+    return groupTypeMembers(l.type);
   }
 
   /**
@@ -10539,6 +10697,20 @@ class FuncEmitter {
         for (const payload of instr.payloads) {
           const src = this.wIdx(payload.src);
           if (src === undefined) continue;
+          // A GROUP payload (a value struct, or an inline enum riding a
+          // boxed enum's slot) stores member-wise at the slot's own offsets —
+          // the layout embedded the group's members there, the same rule a
+          // heap struct's value-struct field follows.
+          const srcMembers = this.groupMembers(payload.src);
+          if (srcMembers !== undefined) {
+            for (let k = 0; k < srcMembers.length; k++) {
+              const st = storeOp(srcMembers[k]!.wasm);
+              w.byte(OP_LOCAL_GET).u32(dst);
+              w.byte(OP_LOCAL_GET).u32(src + k);
+              w.byte(st.op).u32(st.align).u32(payload.offset + srcMembers[k]!.offset);
+            }
+            continue;
+          }
           const st = storeOp(payload.wasm);
           w.byte(OP_LOCAL_GET).u32(dst);
           w.byte(OP_LOCAL_GET).u32(src);
@@ -10631,6 +10803,39 @@ class FuncEmitter {
           w.byte(OP_LOCAL_SET).u32(dst + k);
           this.zeroIfHeap(field.src);
         }
+        return;
+      }
+
+      case "enumInit": {
+        // The inline enum's group assembly: the tag word lands in member 0,
+        // then each payload slot's words copy into the member span the
+        // def's member layout names (a scalar slot is one word; a group
+        // payload copies member-wise from its own consecutive slots).
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        w.byte(OP_I32_CONST).s32(instr.tag);
+        w.byte(OP_LOCAL_SET).u32(dst);
+        const dstType = this.fn.locals[instr.dst]?.type;
+        if (dstType === undefined || dstType.kind !== "enum") return;
+        instr.payloads.forEach((payload, slot) => {
+          const src = this.wIdx(payload.src);
+          if (src === undefined) return;
+          const span = inlineEnumSlotSpan(dstType.def, slot);
+          const srcMembers = this.groupMembers(payload.src);
+          const words = srcMembers !== undefined ? srcMembers.length : 1;
+          for (let k = 0; k < words; k++) {
+            w.byte(OP_LOCAL_GET).u32(src + k);
+            // The destination member slot is declared at the widest
+            // variant's member width; a narrower variant's word reinterprets
+            // to that declared type (the Err payload's tag word sits where
+            // the Ok payload's f32 was laid out).
+            const dstW = groupTypeMembers(dstType)?.[span.start + k]?.wasm;
+            const srcW = srcMembers !== undefined ? srcMembers[k]?.wasm : payload.wasm;
+            if (dstW !== undefined && srcW !== undefined) this.emitWidthCast(srcW, dstW);
+            w.byte(OP_LOCAL_SET).u32(dst + span.start + k);
+          }
+          if (srcMembers === undefined) this.zeroIfHeap(payload.src);
+        });
         return;
       }
 
@@ -11024,8 +11229,16 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const loc = this.wIdx(instr.local);
         if (dst === undefined || loc === undefined) return;
-        // The variant rides the type-tag word's high half (packed by
-        // allocEnum): an unsigned shift peels it back off the +8 word.
+        // An INLINE enum local keeps its variant in member 0 (the group's
+        // tag word): the read is one local.get — no memory, no shift.
+        if (isInlineEnum(this.fn.locals[instr.local]?.type ?? { kind: "error" })) {
+          w.byte(OP_LOCAL_GET).u32(loc);
+          this.endDst(instr, dst);
+          return;
+        }
+        // The boxed layout: the variant rides the type-tag word's high half
+        // (packed by allocEnum) — an unsigned shift peels it back off the +8
+        // word.
         w.byte(OP_LOCAL_GET).u32(loc);
         w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
         w.byte(OP_I32_CONST).s32(16);
@@ -11038,9 +11251,46 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const loc = this.wIdx(instr.local);
         if (dst === undefined || loc === undefined) return;
+        // A loadPayload whose SOURCE local is an INLINE enum copies the
+        // payload words out of the group's own member slots (no memory): the
+        // slot's member span comes from the def's member layout, and a group
+        // destination (a value-struct or nested-enum payload) receives the
+        // words member-wise.
+        const srcMembers = this.groupMembers(instr.local);
+        if (srcMembers !== undefined && instr.k === "loadPayload") {
+          const srcType = this.fn.locals[instr.local]!.type;
+          const span = inlineEnumSlotSpan((srcType as EnumType).def, instr.slot);
+          const dstMembers = this.groupMembers(instr.dst);
+          if (dstMembers !== undefined) {
+            // A whole-group payload copies member-wise; the plan never
+            // defers a group destination, so the sets always run. A member
+            // whose source slot was declared at the widest variant's width
+            // reinterprets to its own type, the same law the scalar read
+            // keeps below.
+            for (let k = 0; k < dstMembers.length; k++) {
+              w.byte(OP_LOCAL_GET).u32(loc + span.start + k);
+              this.emitWidthCast(srcMembers[span.start + k]?.wasm ?? dstMembers[k]!.wasm, dstMembers[k]!.wasm);
+              w.byte(OP_LOCAL_SET).u32(dst + k);
+            }
+            return;
+          }
+          // A scalar payload: the word pushes (or rides the plan's deferred
+          // set into the consumer, the same shape the boxed load keeps).
+          // The slot's declared width is the WIDEST variant's member; a
+          // narrower variant's read of a differently-typed word reinterprets
+          // (the Err payload's tag word sits where the Ok payload's f32 was
+          // laid out — same bytes, this read's own type).
+          const srcWasm = srcMembers[span.start]?.wasm ?? instr.wasm;
+          w.byte(OP_LOCAL_GET).u32(loc + span.start);
+          this.emitWidthCast(srcWasm, instr.wasm);
+          this.endDst(instr, dst);
+          return;
+        }
         // A value-struct FIELD of a heap object loads member-wise: member k
         // reads memory at (offset + m.offset) into the destination group's
-        // own slot k. No RC traffic — the members are scalars.
+        // own slot k. No RC traffic — the members are scalars. An inline
+        // ENUM field of a heap object rides the same branch (its group
+        // destination spans the tag word plus the payload words).
         const dstMembers = this.groupMembers(instr.dst);
         if (dstMembers !== undefined) {
           for (let k = 0; k < dstMembers.length; k++) {
@@ -11210,6 +11460,12 @@ class FuncEmitter {
           const dst = this.wIdx(instr.dst!);
           if (dst !== undefined) {
             for (let k = dstMembers.length - 1; k >= 0; k--) {
+              // The call's resultConv reinterprets the LAST result before it
+              // lands (an f32 value riding a word-typed runtime answer — the
+              // inline Option flavors' bitsf32 collect).
+              if (instr.resultConv === "bitsf32" && k === dstMembers.length - 1) {
+                w.byte(OP_F32_REINTERPRET_I32);
+              }
               w.byte(OP_LOCAL_SET).u32(dst + k);
             }
           } else if (dstMembers.length > 0) {
@@ -11217,7 +11473,8 @@ class FuncEmitter {
               w.byte(OP_DROP);
             }
           }
-          return;        }
+          return;
+        }
         if (instr.dst !== undefined) {
           const dst = this.wIdx(instr.dst);
           if (dst !== undefined) {
@@ -11788,6 +12045,10 @@ class FuncEmitter {
    */
   private calleeResultSlots(name: string): number {
     if (this.runtimeWithResult?.has(name)) return 1;
+    // The inline-enum lookup flavors answer their real flattened count (the
+    // (tag, value) pair — they are deliberately not in `runtimeWithResult`).
+    const inlineDef = this.runtimeInlineEnumResults?.get(name);
+    if (inlineDef !== undefined) return inlineDef;
     const fn = this.allFuncs?.get(name);
     if (fn === undefined) return 0;
     if (fn.extern !== undefined) return fn.wasmRet === "none" ? 0 : 1;
@@ -11813,6 +12074,8 @@ class FuncEmitter {
 
   allFuncs: Map<string, IrFunc> | undefined;
   runtimeWithResult: ReadonlySet<string> | undefined;
+  /** The inline-enum lookup helpers' flattened result counts, by name. */
+  runtimeInlineEnumResults: ReadonlyMap<string, number> | undefined;
   /** Shape key -> function index of the emitted rho_str_concat_n variants. */
   concatNArities: Map<string, number> | undefined;
   /**
@@ -12186,6 +12449,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const bodies: Uint8Array[] = [];
   const funcIndices = new Map<string, number>();
   const runtimeWithResult = new Set<string>();
+  const runtimeInlineEnumResults = new Map<string, number>();
 
   const I = ValType.I32;
   const J = ValType.I64;
@@ -12730,6 +12994,36 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_str_decode_at_b", params: [I, I], results: [I], calls: [], body: () => emitRhoStrDecodeAtBody(false) },
   ];
 
+  /**
+   * The INLINE-enum lookup helpers (`_o` suffix): the flavors the lowerer
+   * picks when the answer's Option type is an INLINE enum (see
+   * `EnumDef.inline` in types.ts). Each answers the flat (tag, value) pair —
+   * 0 = Some with the scalar payload, 1 = None — as two wasm results the
+   * caller collects into the Option group's own consecutive locals. No
+   * allocation anywhere, no optTypeId/optSize pair (there is no object to
+   * build), and no value dup (an inline payload is a scalar). Included only
+   * when the program reaches such a call site, like every other group.
+   */
+  const inlineEnumDefs: {
+    name: string;
+    params: number[];
+    results: number[];
+    /** Runtime helpers this one calls; they come into the module with it. */
+    calls: string[];
+    body: (indexOf: (name: string) => number) => Uint8Array;
+  }[] = [
+    { name: "rho_map_get_o", params: [I, I, I, I, I], results: [I, I], calls: ["rho_drop", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetInlineBody(WORD_SLOT) },
+    { name: "rho_map_get8_o", params: [I, I, I, I, I], results: [I, J], calls: ["rho_drop", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetInlineBody(WIDE_SLOT) },
+    { name: "rho_map_get8f_o", params: [I, I, I, I, I], results: [I, F], calls: ["rho_drop", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetInlineBody(F64_SLOT) },
+    { name: "rho_str_char_at_o", params: [I, I], results: [I, I], calls: ["rho_drop"], body: () => emitRhoStrCharAtInlineBody() },
+    // The borrowed-receiver twins (rc-insert's scan-proven rewrite composes
+    // the blind `_b` suffix): the identical lookup, the receiver's reference
+    // left with the caller.
+    { name: "rho_map_get_o_b", params: [I, I, I, I, I], results: [I, I], calls: ["rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetInlineBody(WORD_SLOT, false) },
+    { name: "rho_map_get8_o_b", params: [I, I, I, I, I], results: [I, J], calls: ["rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetInlineBody(WIDE_SLOT, false) },
+    { name: "rho_map_get8f_o_b", params: [I, I, I, I, I], results: [I, F], calls: ["rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetInlineBody(F64_SLOT, false) },
+  ];
+
   // A helper is put in when the program calls it, or when a helper that is in
   // calls it. The fixed runtime's inter-helper edges are discovered
   // mechanically below (every candidate body is emitted once and scanned —
@@ -13223,7 +13517,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
   for (let grew = true; grew; ) {
     grew = false;
-    for (const helper of [...wideDefs, ...borrowDefs, ...textHelpers]) {
+    for (const helper of [...wideDefs, ...borrowDefs, ...textHelpers, ...inlineEnumDefs]) {
       if (!called.has(helper.name)) continue;
       for (const name of helper.calls) {
         if (!called.has(name)) {
@@ -13235,6 +13529,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
   const usedWide = wideDefs.filter((helper) => called.has(helper.name));
   const usedBorrow = borrowDefs.filter((helper) => called.has(helper.name));
+  const usedInlineEnum = inlineEnumDefs.filter((helper) => called.has(helper.name));
   const usedHelpers = textHelpers.filter((helper) => called.has(helper.name));
 
   // The fixed runtime's candidate bodies, keyed by the `FN_*` ordinal order of
@@ -13472,11 +13767,24 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // (a struct's `impl Drop` method) by absolute index, and those indices
   // only exist once `keptFuncs` is numbered. Deferring the generation keeps
   // both orders the bytes depend on — the type section interns in its
-  // original sequence (fixed, wide, borrowed, text, concat, then user), and
-  // the code section receives the runtime bodies before the user bodies
-  // exactly as before — so a module without drop hooks assembles to the
-  // same bytes the direct generation produced.
+  // original sequence (fixed, wide, borrowed, inline-enum lookup, text,
+  // concat, then user), and the code section receives the runtime bodies
+  // before the user bodies exactly as before — so a module without drop
+  // hooks assembles to the same bytes the direct generation produced.
   const runtimeBodyEmitters: (() => Uint8Array)[] = [];
+
+  // Inline-enum lookup variants, registered right after the borrowed ones.
+  // NOT in `runtimeWithResult`: they answer two (or three) wasm values, the
+  // count the discarded-result drop path takes from the entry's results list
+  // through `calleeResultSlots`.
+  usedInlineEnum.forEach((helper, n) => {
+    funcTypeIndices.push(types.intern(helper.params, helper.results));
+    funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + usedBorrow.length + n));
+    runtimeInlineEnumResults.set(helper.name, helper.results.length);
+  });
+
+  // Fixed runtime helper bodies, in the included order, now that `rtMap`
+  // carries the final dense indices.
   for (const ord of usedFixed) {
     runtimeBodyEmitters.push(fixedBodyEmitters[ord]!);
   }
@@ -13491,10 +13799,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
   });
 
+  // Inline-enum lookup bodies, in registration order — deferred with the
+  // rest (the disposal walk's drop-hook indices must exist first), slotting
+  // in exactly where the type section interned their signatures.
+  usedInlineEnum.forEach((helper) => {
+    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
+  });
+
   // Text helpers the program uses
   usedHelpers.forEach((helper, n) => {
     funcTypeIndices.push(types.intern(helper.params, helper.results));
-    funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + usedBorrow.length + n));
+    funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + usedBorrow.length + usedInlineEnum.length + n));
     if (helper.results.length > 0) runtimeWithResult.add(helper.name);
     runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
   });
@@ -13506,7 +13821,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // fixed runtime calls into `called`).
   const concatNArities = new Map<string, number>();
   const sortedShapes = Array.from(concatArityWanted.keys()).sort();
-  const concatNBase = usedFixed.length + usedWide.length + usedBorrow.length + usedHelpers.length;
+  const concatNBase = usedFixed.length + usedWide.length + usedBorrow.length + usedInlineEnum.length + usedHelpers.length;
   sortedShapes.forEach((key, n) => {
     const kinds = concatArityWanted.get(key)!;
     funcTypeIndices.push(
@@ -13575,6 +13890,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     ...usedFixed.map((ord) => runtimeDefs[ord]![0]),
     ...usedWide.map((h) => h.name),
     ...usedBorrow.map((h) => h.name),
+    ...usedInlineEnum.map((h) => h.name),
     ...usedHelpers.map((h) => h.name),
     ...sortedShapes.map((key) => `rho_str_concat_n/${key}`),
   ];

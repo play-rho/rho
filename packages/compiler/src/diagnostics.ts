@@ -656,6 +656,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0223",
+    name: "inline-enum-placement",
+    phase: "type checker",
+    family: "inline enums",
+    summary:
+      "an inline enum value (an enum whose every payload is a non-heap type and whose widest variant fits a tag word plus two payload words — `Option[i32]`, a payload-less flag enum, an enum over value structs) is placed where the inline representation cannot live: a dynamic collection element (Array, Map or Set slots are reference-sized words; the inline array layout has not landed yet), a closure capture (the closure environment stores reference-sized slots), a `dyn Trait` box (the box stores one reference), or an export/extern boundary (the host ABI carries single values and heap pointers)",
+    cause:
+      "an enum on the inline layout is a group of scalar wasm locals — a tag word and payload words — so every placement that would box it or embed it in an RC-managed slot is refused until the collection or environment layout stores groups inline",
+    fix:
+      "box the value the placement needs: hold it in a plain (heap) struct and store the struct (`Array[BoxedOpt]` over `struct BoxedOpt { v: Option[i32] }`), pass the value as a closure parameter instead of a capture, or keep the enum boxed by giving some variant a heap payload",
+    example:
+      "collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals and collection slots are reference-sized words — store a plain struct that holds the value instead",
+    repro: {
+      source:
+        "fn main() -> i32 {\n  let xs: Array[Option[i32]] = Array.new();\n  return 0;\n}",
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -879,6 +897,13 @@ export interface DiagnosticBlockInfo {
    * kept in the table so the census can pin the derivation.
    */
   next?: string;
+  /**
+   * Codes another branch allocated inside this open block, landing here
+   * with its merge: documented holes the numbering walks admit until the
+   * rows arrive. Data, not a walk special case — a merge deletes the
+   * entry once the codes' own rows sit in the registry.
+   */
+  reservedCodes?: readonly string[];
 }
 
 export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
@@ -899,8 +924,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0222 and the next checker family takes the table's next code",
-    next: "E0223",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0223 and the next checker family takes the table's next code",
+    next: "E0224",
   },
   {
     prefix: "E03",

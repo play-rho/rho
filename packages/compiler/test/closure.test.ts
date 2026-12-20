@@ -283,6 +283,9 @@ describe("closures: method values", () => {
   });
 
   it("binds a trait impl method and an enum receiver method", async () => {
+    // The enum carries a heap payload so the method value's receiver capture
+    // rides the boxed layout — an INLINE enum refuses closure captures
+    // (E0223: the environment stores reference-sized slots).
     const { value } = await runMain(`
       trait Greeter {
         fn greet(self) -> string;
@@ -291,24 +294,24 @@ describe("closures: method values", () => {
         fn greet(self) -> string { return "hi"; }
       }
       enum Slot {
-        Held(i32),
+        Held(string),
       }
       impl Slot {
         fn take(self) -> i32 {
           match self {
-            Slot.Held(v) => v,
+            Slot.Held(text) => text.len(),
           }
         }
       }
       fn main() -> i32 {
         let t = 3;
         let g = t.greet;
-        let e = Slot.Held(39);
+        let e = Slot.Held("hey");
         let k = e.take;
         g().len() + k()
       }
     `);
-    assert.equal(value, 41);
+    assert.equal(value, 5);
   });
 
   it("stores a method value in a struct field and calls it through the receiver", async () => {

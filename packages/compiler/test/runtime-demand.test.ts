@@ -120,7 +120,9 @@ describe("emit: demanded runtime helpers materialize", () => {
         ` let mut n = v;` +
         ` if r { n += 1; }` +
         ` return n; }`,
-      ["rho_map_new8", "rho_map_set8_b", "rho_map_get8_b", "rho_map_remove8_b"],
+      // The get answers Option[i64] — an INLINE enum, so the flat (tag,
+      // value) lookup flavor carries the site, borrowed twin included.
+      ["rho_map_new8", "rho_map_set8_b", "rho_map_get8_o_b", "rho_map_remove8_b"],
     );
     assertHelpers(
       `fn iimap() -> Map[i32, i64] { let mut m: Map[i32, i64] = map_new(); m.set(1, 2i64); return m; }` +
@@ -131,7 +133,7 @@ describe("emit: demanded runtime helpers materialize", () => {
       `fn fmap() -> Map[i32, f64] { let mut m: Map[i32, f64] = map_new(); m.set(1, 0.5); return m; }` +
         `fn main() -> i32 { let mut m = fmap(); m.set(2, 0.25); let v = match m.get(1) { Some(x) => x, None => 0.0 };` +
         ` if v == 0.5 { return 1; } return 0; }`,
-      ["rho_map_set8f_b", "rho_map_get8f_b"],
+      ["rho_map_set8f_b", "rho_map_get8f_o_b"],
     );
   });
 
@@ -143,7 +145,9 @@ describe("emit: demanded runtime helpers materialize", () => {
         `fn main() -> i32 {` +
         ` let v = match mk().get(1i64) { Some(x) => x, None => 0 };` +
         ` return v; }`,
-      ["rho_map_get"],
+      // Map[i64, i32]'s get answers Option[i32] — an INLINE enum: the flat
+      // lookup flavor, the wide key staging unchanged.
+      ["rho_map_get_o"],
     );
   });
 

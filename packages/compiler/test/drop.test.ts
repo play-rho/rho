@@ -510,6 +510,10 @@ fn main() -> i32 {
     },
     {
       name: "strings",
+      // The inline-enums landing deliberately moved this module: the map
+      // get's Option[i32] answer rides the inline lookup flavor now, so the
+      // boxed wrapper machinery drops out (6403 bytes on the pre-inline
+      // compiler). Every other pin stays at its pre-hook bytes.
       source: `fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
@@ -528,8 +532,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 6403,
-      sha256: "55b808ccfd09248760e683360aae86c261c4921fb79fcce74cfed138cebccdc2",
+      bytes: 6342,
+      sha256: "442749efe15b46e6ca39ca30866e6bafde46719a9643433ec7d1e623ab822ef4",
     },
   ];
 

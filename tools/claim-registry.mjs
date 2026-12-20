@@ -906,6 +906,67 @@ export const P = [
   ["match/arm-closure-captures-payload", 'enum E {\n  One(i32),\n  Two(string, i32),\n}\nfn main() -> i32 {\n  let mut es: Array[E] = Array.new();\n  es.push(E.One(5));\n  es.push(E.Two("ab", 3));\n  es.push(E.One(7));\n  es.push(E.Two("cde", 40));\n  let mut total = 0;\n  let mut round = 0;\n  while round < 50 {\n    let mut i = 0;\n    while i < es.len() {\n      total += match es.get(i) {\n        E.One(n) => n,\n        E.Two(s, n) => {\n          let f = fn() -> i32 { s.len() * 100 + n };\n          f()\n        },\n      };\n      i += 1;\n    }\n    round += 1;\n  }\n  return total;\n}\n', "", 27750],
   ["match/nested-literal", 'enum I {\n  V(i32)\n}\nenum O {\n  W(I)\n}\nfn main() -> i32 {\n  let o = O.W(I.V(9));\n  match o {\n    O.W(I.V(9)) => {\n      return 1;\n    }\n    O.W(_) => {\n      return 2;\n    }\n  }\n}\n', "", 1],
   ["match/deep-2000-arms", deepMatchSrc, "", 2],
+
+  // ---- inline enums: the two-layout law ----
+  // An enum whose every payload is a non-heap type and whose widest variant
+  // fits a tag word plus two payload words is represented INLINE — a tag
+  // word plus payload words in plain locals, copied by value, never
+  // allocated, never reference-counted. One heap payload keeps the whole
+  // enum boxed (an RC-managed pointer), and a fully boxed program's bytes
+  // stay exactly what the pre-inline compiler emitted. Collections and
+  // closure captures refuse an inline element (E0223) naming the one-field
+  // struct alternative until the collections learn inline slots.
+  ["enum/inline-find-100k", 'fn find(xs: Array[i32], t: i32) -> Option[i32] {\n  for x in xs {\n    if x == t { return Some(x); }\n  }\n  return None;\n}\nfn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs.push(7);\n  xs.push(9);\n  let mut acc = 0;\n  let mut i = 0;\n  while i < 100000 {\n    acc = acc + find(xs, 7).unwrapOr(0) + (if find(xs, 5).isSome() { 1 } else { 0 });\n    i += 1;\n  }\n  acc\n}\n', "", 700000],
+  // The white-box half of the 100k probe: `find`'s body carries ZERO
+  // allocation shapes — the Option rides the call's multi-value words, no
+  // box per call, nothing for the RC pass to see.
+  ["enum/inline-find-ir-law", 'fn find(xs: Array[i32], t: i32) -> Option[i32] {\n  for x in xs {\n    if x == t { return Some(x); }\n  }\n  return None;\n}\nfn main() -> i32 {\n  let xs: Array[i32] = [1, 7, 9];\n  find(xs, 7).unwrapOr(0)\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        let allocs = 0;
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "allocStruct" || instr.k === "allocEnum" || instr.k === "allocClosure" || instr.k === "allocDyn") allocs += 1;
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        const find = ir.funcs.find((f) => f.name === "find");
+        expect(find !== undefined, true, "find present in the IR");
+        if (find !== undefined && find.extern === undefined) walk(find.body);
+        expect(allocs, 0, "an inline Option find allocates nothing");
+      } }],
+  // The method and match surface on the inline layout: Option and Result
+  // alike (Result has no unwrap — unwrapOr/mapErr/isErr are its vocabulary).
+  ["enum/inline-methods", 'enum Fail {\n  Bad(i32),\n}\nfn raise(r: Result[i32, Fail]) -> i64 {\n  match r {\n    Result.Ok(v) => v as i64,\n    Result.Err(e) => {\n      match e {\n        Fail.Bad(n) => (n * 10) as i64,\n      }\n    },\n  }\n}\nfn quess(r: Result[i32, Fail]) -> Result[i64, Fail] {\n  let v = r?;\n  Ok((v * 3) as i64)\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  acc += (if Option.Some(21).isSome() { Option.Some(21).unwrap() * 2 } else { 0 - 1 });\n  acc += (if Option.None.isNone() { 0 - 1 } else { 99 });\n  acc += Option.None.unwrapOr(7);\n  acc += Option.Some(3).map(fn(x) => x * 5).unwrapOr(0);\n  acc += raise(Result.Ok(100)) as i32;\n  acc += raise(Result.Err(Fail.Bad(9))) as i32;\n  acc += quess(Result.Ok(7)).unwrapOr(0 - 1) as i32;\n  acc += (if quess(Result.Err(Fail.Bad(2))).isErr() { 5 } else { 0 });\n  let shifted: Result[i32, i32] = Result.Err(Fail.Bad(4)).mapErr(fn(e) => match e { Fail.Bad(n) => n + 1 });\n  match shifted {\n    Result.Err(n) => {\n      acc += n;\n    }\n    Result.Ok(_) => {},\n  }\n  acc\n}\n', "", 284],
+  // A payload-less enum is trivially inline: pure tag words, no allocation.
+  ["enum/payload-less", 'enum Gate {\n  Open,\n  Shut,\n}\nfn toggle(g: Gate) -> Gate {\n  match g {\n    Gate.Open => Gate.Shut,\n    Gate.Shut => Gate.Open,\n  }\n}\nfn main() -> i32 {\n  let mut g = Gate.Shut;\n  let mut flips = 0;\n  while flips < 10 {\n    g = toggle(g);\n    flips += 1;\n  }\n  match g {\n    Gate.Open => 1,\n    Gate.Shut => 0,\n  }\n}\n', "", 0],
+  // A value-struct payload round-trips through locals, params, returns and
+  // a heap-struct field: member words copy member-wise at every hop.
+  ["enum/value-struct-payload", 'value struct Pt {\n  x: i32,\n  y: i32,\n}\nenum Shape {\n  Cir(Pt),\n  Origin,\n}\nstruct Holder {\n  s: Shape,\n  n: i32,\n}\nfn grow(s: Shape, k: i32) -> Shape {\n  match s {\n    Shape.Cir(p) => Shape.Cir(Pt { x: p.x * k, y: p.y * k }),\n    Shape.Origin => Shape.Origin,\n  }\n}\nfn main() -> i32 {\n  let mut h = Holder { s: Shape.Cir(Pt { x: 3, y: 5 }), n: 1 };\n  h.s = grow(h.s, 2);\n  let mut acc = h.n;\n  match h.s {\n    Shape.Cir(p) => {\n      acc += p.x * 100 + p.y;\n    }\n    Shape.Origin => {},\n  }\n  h.s = Shape.Origin;\n  match h.s {\n    Shape.Cir(_) => {\n      acc += 1000;\n    }\n    Shape.Origin => {},\n  }\n  acc\n}\n', "", 611],
+  // The per-word width law: the slot's declared word is the WIDEST member
+  // any variant puts there, so Yes(i64) beside No(nested group) keeps the
+  // i64 bit-exact and the narrower variant's word reinterprets at the copy.
+  ["enum/width-law", 'enum Tag {\n  T(i32),\n}\nenum Found {\n  Yes(i64),\n  No(Tag),\n}\nstruct Slot {\n  f: Found,\n}\nfn widen(f: Found) -> Found {\n  match f {\n    Found.Yes(v) => Found.Yes(v),\n    Found.No(t) => Found.No(t),\n  }\n}\nfn main() -> i64 {\n  let mut s = Slot { f: Found.Yes(1234567890123) };\n  s.f = widen(s.f);\n  let mut acc: i64 = 0;\n  match s.f {\n    Found.Yes(v) => {\n      acc += v;\n    }\n    Found.No(t) => {\n      match t {\n        Tag.T(n) => {\n          acc += 0 - (n as i64);\n        }\n      }\n    }\n  }\n  s.f = Found.No(Tag.T(9));\n  match s.f {\n    Found.Yes(_) => {\n      acc += 1000000;\n    }\n    Found.No(t) => {\n      match t {\n        Tag.T(n) => {\n          acc += (n * 100) as i64;\n        }\n      }\n    }\n  }\n  acc\n}\n', "", 1234567891023n],
+  // An inline-enum field of a heap struct stores and loads with zero
+  // allocation and the RC traffic a plain i32 field has — none.
+  ["enum/heap-field", 'struct Cell {\n  v: Option[i32],\n  tag: i32,\n}\nfn store(mut c: Cell, v: i32) {\n  c.v = Option.Some(v);\n  c.tag = v;\n}\nfn load(c: Cell) -> i32 {\n  c.v.unwrapOr(0) + c.tag\n}\nfn main() -> i32 {\n  let mut c = Cell { v: Option.None, tag: 0 };\n  store(c, 41);\n  load(c)\n}\n', "", 82],
+  // The boxed half of the law: a heap payload keeps the enum on the boxed
+  // layout — the find allocates its box per call and every answer is the
+  // pre-inline behavior.
+  ["enum/boxed-still-boxes", 'fn find(xs: Array[string], t: string) -> Option[string] {\n  for x in xs {\n    if x == t { return Some(x); }\n  }\n  return None;\n}\nfn main() -> i32 {\n  let mut xs: Array[string] = Array.new();\n  xs.push("alpha");\n  xs.push("beta");\n  find(xs, "beta").unwrapOr("").len()\n}\n', "", 4],
+  // The boxed method/match surface is unchanged.
+  ["enum/boxed-methods", 'fn pick(names: Array[string]) -> Result[string, string] {\n  if names.len() == 0 {\n    return Result.Err("empty");\n  }\n  Result.Ok(names[0])\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  let good = pick(["zeta"]);\n  match good {\n    Result.Ok(s) => {\n      acc += s.len();\n    }\n    Result.Err(_) => {},\n  }\n  acc += pick([]).unwrapOr("xy").len();\n  let o: Option[string] = Option.Some("abcd");\n  if o.isSome() {\n    acc += o.unwrap().len();\n  }\n  acc\n}\n', "", 10],
+  // The placements that would box an inline enum stay refused until the
+  // collections grow element support: an array element and a closure
+  // capture each name the alternative in the message.
+  ["enum/refuse-collection", 'fn main() -> i32 {\n  let mut xs: Array[Option[i32]] = Array.new();\n  xs.push(Option.Some(1));\n  0\n}\n',
+    "DIAG",
+    { message: "collections cannot hold 'Option[i32]'" }],
+  ["enum/refuse-closure-capture", 'fn main() -> i32 {\n  let held: Option[i32] = Option.Some(5);\n  let f = fn() -> i32 {\n    match held {\n      Option.Some(v) => v,\n      Option.None => 0,\n    }\n  };\n  f()\n}\n',
+    "DIAG",
+    { message: "cannot capture a 'Option[i32]' value in a closure" }],
   // A statement match whose arm blocks end in `return` has no tail, so the
   // lowerer writes a default into the match's i64 carrier. That default must
   // be an i64 zero — an i32 one fails engine-side wasm validation.

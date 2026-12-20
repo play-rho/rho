@@ -1721,21 +1721,23 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
     );
   });
 
-  it("bare ctors inside array literals resolve across units", async () => {
-    // Array literal elements carry the expectation downward (`Array[Option[i32]]`
-    // types every slot), and the foreign unit's Option[string] struct field
-    // sits in the shared bare-name index the whole time — the root's literal
-    // elements must still resolve by the root's own expected payload.
+  it("bare ctors resolve across units under the root unit's expected payload", async () => {
+    // Bare Some/None resolve by the caller's expected type across units, and
+    // the foreign unit's Option[string] struct field sits in the shared
+    // bare-name index the whole time — the root's own expected payloads must
+    // still win. (The old array-literal row moved: inline enums refuse
+    // collection slots — E0223 — so the composition rides locals and the
+    // struct field instead.)
     const { value, live } = await runProject(
       `
       import "h.rho";
+      fn take(o: Option[i32]) -> i32 { return o.unwrapOr(0); }
       fn main() -> i32 {
-        let xs: Array[Option[i32]] = [Some(1), None, Some(3)];
-        let mut acc = 0;
-        for x in xs { acc += x.unwrapOr(0); }
-        let raw: Array[Option[i32]] = [None, Some(9)];
+        let mut acc = take(Some(1)) + take(None) + take(Some(3));
+        let none: Option[i32] = None;
+        acc += take(none) + take(Some(9));
         let s = h.Slot { tag: Some("hello") };
-        acc + raw.get(1).unwrapOr(0) + match s.tag { Some(t) => t.charsCount(), None => 0 }
+        acc + match s.tag { Some(t) => t.charsCount(), None => 0 }
       }
       `,
       {

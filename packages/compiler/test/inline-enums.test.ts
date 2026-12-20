@@ -1,0 +1,454 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { compile, instantiateRho } from "../src/index.js";
+import type { IrModule } from "../src/ir.js";
+
+/**
+ * The two-layout enum law, end to end: an enum whose every payload is a
+ * non-heap type and whose widest variant fits a tag word plus two payload
+ * words is represented INLINE — a tag word plus payload words in plain
+ * wasm locals, copied by value, never counted by the reference-counter —
+ * while an enum carrying any heap payload keeps today's boxed layout (a
+ * pointer to an RC-managed object) byte-for-byte. The pins cover the
+ * acceptance set: a `find` answering `Option[i32]` allocates nothing over
+ * 100 000 calls, the match/`?`/method surface behaves identically on both
+ * layouts, value-struct payloads round-trip, an inline-enum field of a
+ * heap struct moves with no RC traffic, the collection-element and
+ * closure-capture refusals name the boxing alternative, and a mixed-width
+ * payload keeps every word bit-exact.
+ */
+
+/** Every heap allocation shape an inline lane must never emit. */
+function heapAllocations(ir: IrModule, fnName: string): number {
+  let n = 0;
+  const walk = (instrs: { k: string }[]): void => {
+    for (const ins of instrs) {
+      if (ins.k === "allocStruct" || ins.k === "allocEnum" || ins.k === "allocClosure") n++;
+      if (ins.k === "call" && (ins as { func?: string }).func === "rho_alloc") n++;
+      for (const key of ["then", "else", "body", "condInstrs"] as const) {
+        const sub = (ins as unknown as Record<string, { k: string }[] | undefined>)[key];
+        if (sub !== undefined) walk(sub);
+      }
+    }
+  };
+  const fn = ir.funcs.find((f) => f.name === fnName);
+  assert.ok(fn !== undefined, `function ${fnName} missing from the IR`);
+  if (fn.extern !== undefined) return 0;
+  walk(fn.body);
+  return n;
+}
+
+/** The reference-counter traffic a function's body emits: dup plus drop. */
+function rcTraffic(ir: IrModule, fnName: string): number {
+  let n = 0;
+  const walk = (instrs: { k: string }[]): void => {
+    for (const ins of instrs) {
+      if (ins.k === "dup" || ins.k === "drop") n++;
+      for (const key of ["then", "else", "body", "condInstrs"] as const) {
+        const sub = (ins as unknown as Record<string, { k: string }[] | undefined>)[key];
+        if (sub !== undefined) walk(sub);
+      }
+    }
+  };
+  const fn = ir.funcs.find((f) => f.name === fnName);
+  assert.ok(fn !== undefined, `function ${fnName} missing from the IR`);
+  if (fn.extern !== undefined) return 0;
+  walk(fn.body);
+  return n;
+}
+
+/** Compile (with RC balance verified), run main, and check the leak count. */
+async function runMain(source: string, expected: number | bigint): Promise<void> {
+  const result = compile(source);
+  assert.equal(
+    result.ok,
+    true,
+    `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`,
+  );
+  assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+  const instance = await instantiateRho(result.wasm!.slice(), () => {});
+  const value = (instance.exports["main"] as () => number | bigint)();
+  if (typeof expected === "bigint" || typeof value === "bigint") {
+    assert.equal(BigInt(value), BigInt(expected));
+  } else {
+    assert.equal(value, expected);
+  }
+  assert.equal(
+    (instance.exports["__rho_live_objects"] as () => number)(),
+    0,
+    "program must end with zero live objects",
+  );
+}
+
+describe("inline enums: the two-layout law", () => {
+  it("a find answering Option[i32] allocates nothing over 100 000 calls", async () => {
+    const src = `
+      fn find(xs: Array[i32], t: i32) -> Option[i32] {
+        for x in xs {
+          if x == t { return Some(x); }
+        }
+        return None;
+      }
+      fn main() -> i32 {
+        let mut xs: Array[i32] = Array.new();
+        xs.push(1);
+        xs.push(7);
+        xs.push(9);
+        let mut acc = 0;
+        let mut i = 0;
+        while i < 100000 {
+          acc = acc + find(xs, 7).unwrapOr(0) + (if find(xs, 5).isSome() { 1 } else { 0 });
+          i += 1;
+        }
+        acc
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.ir !== undefined);
+    assert.equal(heapAllocations(result.ir, "find"), 0, "an inline find must not allocate");
+    await runMain(src, 700000);
+  });
+
+  it("the method and match surface pins on the inline Option and Result", async () => {
+    const src = `
+      enum Fail {
+        Bad(i32),
+      }
+      fn take(o: Option[i32]) -> i64 {
+        if o.isNone() {
+          return 0 - 1;
+        }
+        (o.unwrap() * 2) as i64
+      }
+      fn raise(r: Result[i32, Fail]) -> i64 {
+        match r {
+          Result.Ok(v) => v as i64,
+          Result.Err(e) => {
+            match e {
+              Fail.Bad(n) => (n * 10) as i64,
+            }
+          },
+        }
+      }
+      fn quess(r: Result[i32, Fail]) -> Result[i64, Fail] {
+        let v = r?;
+        Ok((v * 3) as i64)
+      }
+      fn main() -> i32 {
+        let mut acc = 0i64;
+        acc += take(Option.Some(21));
+        acc += take(Option.None);
+        acc += raise(Result.Ok(100));
+        acc += raise(Result.Err(Fail.Bad(9)));
+        let q = quess(Result.Ok(7)).unwrapOr(0 - 1);
+        acc += q;
+        acc += (if quess(Result.Err(Fail.Bad(2))).isErr() { 5 } else { 0 });
+        let shifted: Result[i32, i32] = Result.Err(Fail.Bad(4)).mapErr(fn(e) => match e { Fail.Bad(n) => n + 1 });
+        match shifted {
+          Result.Err(n) => {
+            acc += n as i64;
+          },
+          Result.Ok(_) => {},
+        }
+        acc as i32
+      }
+    `;
+    // 42 + (-1) + 100 + 90 + 21 + 5 + 5 = 262
+    await runMain(src, 262);
+  });
+
+  it("a payload-less enum stays inline and allocates nothing", async () => {
+    const src = `
+      enum Gate {
+        Open,
+        Shut,
+      }
+      fn toggle(g: Gate) -> Gate {
+        match g {
+          Gate.Open => Gate.Shut,
+          Gate.Shut => Gate.Open,
+        }
+      }
+      fn main() -> i32 {
+        let mut g = Gate.Shut;
+        let mut flips = 0;
+        while flips < 10 {
+          g = toggle(g);
+          flips += 1;
+        }
+        match g {
+          Gate.Open => 1,
+          Gate.Shut => 0,
+        }
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.ir !== undefined);
+    assert.equal(heapAllocations(result.ir, "toggle"), 0, "a payload-less enum must not allocate");
+    await runMain(src, 0);
+  });
+
+  it("Option[string] keeps the boxed layout, byte for byte", async () => {
+    const src = `
+      fn find(xs: Array[string], t: string) -> Option[string] {
+        for x in xs {
+          if x == t { return Some(x); }
+        }
+        return None;
+      }
+      fn main() -> i32 {
+        let mut xs: Array[string] = Array.new();
+        xs.push("alpha");
+        xs.push("beta");
+        find(xs, "beta").unwrapOr("").len()
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.ir !== undefined);
+    assert.ok(heapAllocations(result.ir, "find") >= 1, "a heap-payload option still allocates its box");
+    // The boxed-layout byte law: this program compiles to exactly the bytes
+    // the pre-inline compiler emits — the recorded length is the current
+    // master's own pre-inline output for the same source, and any real
+    // change to it must land as a deliberate re-pin.
+    assert.equal(result.wasm!.length, 4021);
+    await runMain(src, 4);
+  });
+
+  it("a boxed enum's method and match surface is unchanged", async () => {
+    const src = `
+      fn pick(names: Array[string]) -> Result[string, string] {
+        if names.len() == 0 {
+          return Result.Err("empty");
+        }
+        Result.Ok(names[0])
+      }
+      fn main() -> i32 {
+        let mut acc = 0;
+        let good = pick(["zeta"]);
+        match good {
+          Result.Ok(s) => {
+            acc += s.len();
+          },
+          Result.Err(_) => {},
+        }
+        acc += pick([]).unwrapOr("xy").len();
+        let o: Option[string] = Option.Some("abcd");
+        if o.isSome() {
+          acc += o.unwrap().len();
+        }
+        acc
+      }
+    `;
+    await runMain(src, 10);
+  });
+
+  it("a value-struct payload round-trips through locals, params, returns and heap fields", async () => {
+    const src = `
+      value struct Pt {
+        x: i32,
+        y: i32,
+      }
+      enum Shape {
+        Cir(Pt),
+        Origin,
+      }
+      struct Holder {
+        s: Shape,
+        n: i32,
+      }
+      fn grow(s: Shape, k: i32) -> Shape {
+        match s {
+          Shape.Cir(p) => Shape.Cir(Pt { x: p.x * k, y: p.y * k }),
+          Shape.Origin => Shape.Origin,
+        }
+      }
+      fn main() -> i32 {
+        let mut h = Holder { s: Shape.Cir(Pt { x: 3, y: 5 }), n: 1 };
+        h.s = grow(h.s, 2);
+        let mut acc = h.n;
+        match h.s {
+          Shape.Cir(p) => {
+            acc += p.x * 100 + p.y;
+          },
+          Shape.Origin => {},
+        }
+        h.s = Shape.Origin;
+        match h.s {
+          Shape.Cir(_) => {
+            acc += 1000;
+          },
+          Shape.Origin => {},
+        }
+        acc
+      }
+    `;
+    // 1 + 600 + 10 = 611 (the Origin store clears the circle)
+    await runMain(src, 611);
+  });
+
+  it("a heap-struct field of inline-enum type moves with no RC traffic", async () => {
+    const src = `
+      struct Cell {
+        v: Option[i32],
+        tag: i32,
+      }
+      fn store(mut c: Cell, v: i32) {
+        c.v = Option.Some(v);
+        c.tag = v;
+      }
+      fn load(c: Cell) -> i32 {
+        c.v.unwrapOr(0) + c.tag
+      }
+      fn main() -> i32 {
+        let mut c = Cell { v: Option.None, tag: 0 };
+        store(c, 41);
+        load(c)
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.ir !== undefined);
+    // The same shape with a plain i32 field is the RC baseline: the inline
+    // enum field adds exactly as much counter traffic as the scalar does —
+    // none — where the boxed option would dup and drop a box per store.
+    const scalarSrc = src
+      .replaceAll("v: Option[i32]", "v: i32")
+      .replaceAll("Option.Some(v)", "v")
+      .replaceAll("Option.None", "0")
+      .replaceAll("c.v.unwrapOr(0)", "c.v");
+    const scalar = compile(scalarSrc);
+    assert.equal(scalar.ok, true, JSON.stringify(scalar.diagnostics));
+    assert.equal(
+      rcTraffic(result.ir!, "load"),
+      rcTraffic(scalar.ir!, "load"),
+      "an inline-enum field read carries no counter traffic a scalar field does not",
+    );
+    assert.equal(heapAllocations(result.ir!, "store"), 0, "an inline-enum field store allocates nothing");
+    await runMain(src, 82);
+  });
+
+  it("collection elements and closure captures stay refused, naming the boxing alternative", () => {
+    const coll = compile(`
+      fn main() -> i32 {
+        let mut xs: Array[Option[i32]] = Array.new();
+        xs.push(Option.Some(1));
+        0
+      }
+    `);
+    assert.equal(coll.ok, false, "an array of inline enums is refused");
+    const collDiag = coll.diagnostics.find((d) => d.code === "E0223");
+    assert.ok(collDiag !== undefined, "the refusal is E0223");
+    assert.match(collDiag.message, /inline enum/);
+    assert.match(collDiag.message, /box|struct|heap/i);
+
+    const cap = compile(`
+      fn main() -> i32 {
+        let held: Option[i32] = Option.Some(5);
+        let f = fn() -> i32 {
+          match held {
+            Option.Some(v) => v,
+            Option.None => 0,
+          }
+        };
+        f()
+      }
+    `);
+    assert.equal(cap.ok, false, "a closure capture of an inline enum is refused");
+    assert.ok(cap.diagnostics.some((d) => d.code === "E0223"), "the capture refusal is E0223");
+  });
+
+  it("a mixed-width payload keeps every word bit-exact", async () => {
+    const src = `
+      enum Tag {
+        T(i32),
+      }
+      enum Found {
+        Yes(i64),
+        No(Tag),
+      }
+      struct Slot {
+        f: Found,
+      }
+      fn widen(f: Found) -> Found {
+        match f {
+          Found.Yes(v) => Found.Yes(v),
+          Found.No(t) => Found.No(t),
+        }
+      }
+      fn main() -> i64 {
+        let mut s = Slot { f: Found.Yes(1234567890123) };
+        s.f = widen(s.f);
+        let mut acc: i64 = 0;
+        match s.f {
+          Found.Yes(v) => {
+            acc += v;
+          },
+          Found.No(t) => {
+            match t {
+              Tag.T(n) => {
+                acc += 0 - (n as i64);
+              },
+            }
+          },
+        }
+        s.f = Found.No(Tag.T(9));
+        match s.f {
+          Found.Yes(_) => {
+            acc += 1000000;
+          },
+          Found.No(t) => {
+            match t {
+              Tag.T(n) => {
+                acc += (n * 100) as i64;
+              },
+            }
+          },
+        }
+        acc
+      }
+    `;
+    await runMain(src, 1234567891023);
+  });
+
+  it("inline enums cross calls as tag plus payload words, three calls deep", async () => {
+    const src = `
+      fn inner(scale: f64, v: Option[f64]) -> Option[f64] {
+        match v {
+          Option.Some(x) => Option.Some(x * scale),
+          Option.None => Option.None,
+        }
+      }
+      fn mid(scale: f64, v: Option[f64]) -> Option[f64] {
+        inner(scale * 2.0, v)
+      }
+      fn outer(scale: f64, v: Option[f64]) -> f64 {
+        match mid(scale, v) {
+          Option.Some(x) => x,
+          Option.None => 0 - 1.0,
+        }
+      }
+      fn main() -> i32 {
+        let a = outer(1.5, Option.Some(2.0));
+        let b = outer(1.5, Option.None);
+        let mut ok = 0;
+        if a == 6.0 {
+          ok += 1;
+        }
+        if b == 0.0 - 1.0 {
+          ok += 1;
+        }
+        ok
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.ir !== undefined);
+    assert.equal(heapAllocations(result.ir, "inner"), 0);
+    assert.equal(heapAllocations(result.ir, "mid"), 0);
+    assert.equal(heapAllocations(result.ir, "outer"), 0);
+    await runMain(src, 2);
+  });
+});

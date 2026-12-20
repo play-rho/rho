@@ -204,6 +204,7 @@ function instrReads(instr: IrInstr): number[] {
       for (const f of instr.fields) reads.push(f.src);
       break;
     case "allocEnum":
+    case "enumInit":
       for (const p of instr.payloads) reads.push(p.src);
       break;
     case "allocClosure":

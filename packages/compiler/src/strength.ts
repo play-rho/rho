@@ -362,6 +362,7 @@ function reduceFunc(fn: IrFunc): void {
           for (const f of instr.fields) note(f.src);
           break;
         case "allocEnum":
+        case "enumInit":
           for (const p of instr.payloads) note(p.src);
           break;
         case "allocClosure":

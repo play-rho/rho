@@ -212,7 +212,7 @@ describe("release metadata", () => {
  * video 1.1.0 is the changelog-recorded y4m writer bump ("The unit moves
  * to 1.1.0."); geom and svg shipped at 1.0.0 (cf76b528) and took their
  * first minors when the arcs joined the svg subset and
- * the stroking surface joined both units; regex is fresh at 1.0.0.
+ * the stroking surface joined both units; regex was fresh at 1.0.0 and took its first minor when the program moved into Cell cells (the inline-enums change).
  * sort 1.4.0, iter 1.1.0 and color 1.1.0 dropped the delegating compat
  * aliases (sort.concat/slice/copyOf, iter.reverse,
  * color.alphaOf/combineAlpha/blendChannel) — one home per
@@ -222,6 +222,10 @@ describe("release metadata", () => {
  * drawImage, the multi-stop gradients, the coverage strokes and fills,
  * the outline-set text, built on std/image's alpha laws and
  * std/geom's Mat2d/coverage machinery with neither touched.
+ * deque 1.2.0 re-laid the ring slots as Slot[T] wrapper cells and regex 1.1.0
+ * moved its compiled program into one-field Cell cells (both the inline-enums
+ * change: arrays refuse bare enum elements, so the enum rides a cell; pub
+ * surfaces and every pin unchanged).
  * deque 1.1.0 and pqueue 1.1.0 moved the stateful surface onto the
  * structs: the wrappers grow the mut-self methods (`mut self` joined the
  * language 2026-12-17 with nothing in std using it) and the free spellings die in
@@ -250,7 +254,7 @@ const STD_UNIT_VERSIONS = {
   design: ["1.0.0", "added today: the blend modes and the layer stack, the affine drawImage, the multi-stop gradients, the coverage strokes and fills, and the outline-set text — a fresh unit on std/image's alpha laws and std/geom's Mat2d/coverage machinery, neither touched"],
   csv: ["1.0.0", "docs/layout/showcase only"],
   decimal: ["1.0.0", "fresh unit: the money fixed-point — a value struct of sign, scale 0..=18 and five 30-bit limbs enforcing the i128 unscaled bound, the total saturating overflow law (fraction digits pay toward zero, then the sign's edge at scale 0, a/0 and 0/0 included), add/sub/mul over exact digit arrays, div and quantize in HalfAway and Banker modes, trunc/round/compare, the strict positioned parse answered as a (Dec, Option[DecErr]) pair, toDecimalString keeping the scale's trailing zeros, and toF64 delegating to fmt's published decimalToF64; the driver pins 539 lines against the JS BigInt twin in tools/std.test.mjs and the claimcheck decimal/ probes hold the laws leak-free; nothing after"],
-  deque: ["1.1.0", "break->minor: the stateful surface became impl methods (pushFront/pushBack/popFront/popBack + the readers), the free spellings and the Pop carrier deleted after 1.0.0 (one home per operation, break rides the minor pre-publication)"],
+  deque: ["1.2.0", "minor: 1.1.0 moved the stateful surface onto the impl methods (the free spellings and the Pop carrier deleted after 1.0.0, one home per operation, break rides the minor pre-publication); 1.2.0 re-laid the ring slots as Slot[T] wrapper cells — arrays refuse bare enum elements, so each slot is a one-field heap cell holding the Option, every update replaces the cell — the pub surface, answers and every existing pin unchanged (the inline-enums change)"],
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
   fmt: ["1.5.0", "minor: fixed() added at 1.2.0, the emitter's fixed-decimal form with the -0 snap; 1.3.0 added text(), the no-truncation string twin (width and alignment, prec ignored — the shared default spec's prec 6 is a cut under str's positive-prec law); 1.4.0 added roundHalfAway(v, digits), the decimal reading of the interpolation's .N spec — the shortest round-trip decimal of the value rounds at its Nth digit, half away from zero, as a number (2.675 rounds to 2.68 where the binary-value spec prints 2.67); 1.5.0 published decimalToF64(dec, e10, neg), the exact decimal → double conversion the fixed and exponent paths share, under a name for std/decimal's toF64 (additive — one wrapper over the existing exactDecimalToDouble, every existing pin unchanged)"],
   font: ["1.0.0", "fresh unit; nothing after"],
@@ -272,7 +276,7 @@ const STD_UNIT_VERSIONS = {
   pqueue: ["1.1.0", "break->minor: the stateful surface became impl methods (push/pop, peek/len/isEmpty on the struct), the free spellings and the Popped carrier deleted after 1.0.0 (one home per operation, break rides the minor pre-publication; pop now answers Option[T], the survey's tryPop shape)"],
   props: ["1.1.0", "break->minor: genU32/genI64 removed (1201868f)"],
   random: ["1.2.0", "minor: 1.1.0 was set by the distributions work (bfb40969); 1.2.0 added the Rng object beside the pure functions — random.new(seed) and random.restore(snap), the impl Rng mut-self surface (nextInt/nextF64/nextGauss advancing the four words in place, save answering the Xo snapshot), the object's stream identical to the pure path's from the same seed; shuffle keeps its free-function spelling (a method cannot carry its own type parameter), the pure functions stay, every existing pin unchanged"],
-  regex: ["1.0.0", "added today; nothing after"],
+  regex: ["1.1.0", "minor: 1.0.0 was the fresh unit; 1.1.0 moved the compiled program from bare Inst elements to one-field Cell heap cells (arrays refuse bare enum elements; one allocation per emitted instruction as before) and the per-instruction emit spellings into small scalar-arg helpers so the 100-deep nesting compile keeps its stack budget — the pub surface, answers and every existing pin unchanged (the inline-enums change)"],
   simd: ["1.0.0", "fresh unit (2ebf38d9); nothing after"],
   sort: ["1.5.0", "minor: byCmp added — the same stable merge sort over the Cmp SIGN closure (negative = a first), the survey's fix for the silent comparator-direction flip; sortBy's less convention and every existing pin unchanged"],
   svg: ["1.1.0", "minor: A/a arcs joined the subset, strokePath/SvgStroke/pathStrokes/Subpaths added after 1.0.0"],

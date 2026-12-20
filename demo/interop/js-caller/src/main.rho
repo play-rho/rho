@@ -55,10 +55,15 @@ pub fn hueCode(h: Hue) -> i32 {
   }
 }
 
-// The absence cell: Option[i32] is number | null to the caller.
-pub fn ratio(v: i32) -> Option[i32] {
+// The absence cell: Option[string] is string | null to the caller. The
+// payload is a heap string, so the option stays on the boxed layout — one
+// pointer crosses the boundary. An all-scalar option like Option[i32] is
+// an inline enum (a group of scalar words the host ABI does not carry —
+// it moves single values and heap pointers), so exports refuse it and the
+// cell rides the boxed shape.
+pub fn ratio(v: i32) -> Option[string] {
   if v != 0 {
-    Option.Some(100 / v)
+    Option.Some("${100 / v}")
   } else {
     Option.None
   }

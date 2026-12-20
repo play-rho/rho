@@ -281,7 +281,10 @@ describe("extern: checking (E0202)", () => {
       structRet.indexOf("-> "),
     );
     expectDiagnostic(
-      "enum E { Bad }\nextern \"env\" fn r() -> Result[i32, E];",
+      // A heap payload keeps E boxed so the plain boundary-set refusal
+      // carries the pin; the inline-enum spelling (payload-less E) refuses
+      // first with the E0223 boundary wording.
+      "enum E { Bad(string) }\nextern \"env\" fn r() -> Result[i32, E];",
       "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
       "E0202",
       "Result[i32, E]",

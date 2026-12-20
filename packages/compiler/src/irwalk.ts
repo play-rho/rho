@@ -30,6 +30,7 @@ export function writerOf(instr: IrInstr): number | undefined {
     case "allocEnum":
     case "allocClosure":
     case "allocDyn":
+    case "enumInit":
     case "groupInit":
     case "groupGet":
     case "groupSet":
@@ -135,6 +136,7 @@ export function readCount(instrs: IrInstr[], target: number): number {
         for (const f of instr.fields) note(f.src);
         break;
       case "allocEnum":
+      case "enumInit":
         for (const p of instr.payloads) note(p.src);
         break;
       case "allocClosure":

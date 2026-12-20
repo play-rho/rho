@@ -420,9 +420,12 @@ describe("builtin equality: refusals", () => {
   });
 
   it("refuses enum elements", () => {
+    // A payload-less or scalar-payload enum is INLINE now and refuses the
+    // collection slots outright (E0223); the equality refusal keeps a boxed
+    // enum for its pin.
     reject(
       `
-      enum E { A(i32), B }
+      enum E { A(i32), B(string) }
       fn main() -> i32 {
         let a: Array[E] = Array.new();
         let b: Array[E] = Array.new();

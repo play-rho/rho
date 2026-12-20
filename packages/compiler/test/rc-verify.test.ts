@@ -231,8 +231,11 @@ describe("rc: verifier error branches over crafted IR", () => {
     );
   });
 
-  it("read before initialization: an enumTag on a slot nothing initialized", () => {
-    const verify = verifyAfterMutation("enum E { A } fn main() -> i32 { let e = E.A; return 0; }", (body, fn) => {
+  it("read before initialization: an enumTag on a BOXED slot nothing initialized", () => {
+    // The container read is a heap law: the crafted enumTag borrows a boxed
+    // enum slot never written. An INLINE enum's tag read is a member read off
+    // untracked scalar slots and carries no state to check.
+    const verify = verifyAfterMutation("enum E { A(string) } fn main() -> i32 { let e = E.A(\"x\"); return 0; }", (body, fn) => {
       fn.locals.push({
         index: fn.locals.length,
         name: "$crafted.tag",

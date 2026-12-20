@@ -1,14 +1,17 @@
-// version: 1.1.0
+// version: 1.2.0
 /// deque — double-ended queue as a ring buffer over an Array, written in rho.
 ///
-/// LAYOUT. One backing array `buf` of `Option[T]` slots; `head` is the index
+/// LAYOUT. One backing array `buf` of `Slot[T]` cells; `head` is the index
 /// of the front element and `len` the element count. The back lives at
 /// `(head + len) mod cap` where `cap = buf.len()`; both ends walk the array
 /// circularly, so pushing and popping at either end is O(1) whenever no
-/// growth happens. Slots are `Option[T]` because a ring keeps unused holes:
-/// rho arrays start empty and generic `T` has no default value to pre-fill
-/// with, so `None` marks an unused slot. A popped slot is reset to `None`,
-/// which releases the element's slot reference.
+/// growth happens. A slot is a one-field heap cell holding an `Option[T]`,
+/// because a ring keeps unused holes — rho arrays start empty and generic
+/// `T` has no default value to pre-fill with, so `None` marks an unused
+/// slot — and arrays refuse bare enum elements outright: an enum value
+/// lives in a variable or behind a cell, never directly in an element
+/// slot. A popped slot is reset to `None`, which releases the element's
+/// slot reference.
 ///
 /// GROWTH. When the last free slot fills, capacity doubles (the first
 /// allocation is 4 slots) and the elements are re-laid-out with the front at
@@ -59,9 +62,17 @@
 /// with `new` or `from`; the `impl Deque` methods are the whole stateful
 /// surface — treat the fields as private otherwise.
 pub struct Deque[T] {
-  buf: Array[Option[T]],
+  buf: Array[Slot[T]],
   head: i32,
   len: i32,
+}
+
+// One ring slot: a heap cell whose `v` field holds the element as an
+// `Option[T]`. The wrapper exists because arrays refuse bare enum
+// elements; the deque treats the cell as private plumbing and every
+// update replaces the whole cell, so the shared hole below stays safe.
+struct Slot[T] {
+  v: Option[T],
 }
 
 // An empty deque with room for four elements before the first doubling.
@@ -90,11 +101,11 @@ pub struct Deque[T] {
 ///
 /// Prints `0 4` — empty, with room for four pushes before the first doubling.
 pub fn new[T](sample: T) -> Deque[T] {
-  let mut buf: Array[Option[T]] = Array.new();
-  let none: Option[T] = Option.None;
+  let mut buf: Array[Slot[T]] = Array.new();
+  let hole: Slot[T] = Slot { v: Option.None };
   let mut i = 0;
   while i < 4 {
-    buf.push(none);
+    buf.push(hole);
     i += 1;
   }
   Deque { buf, head: 0, len: 0 }
@@ -122,17 +133,17 @@ pub fn from[T](items: Array[T]) -> Deque[T] {
   } else {
     4
   };
-  let mut buf: Array[Option[T]] = Array.new();
-  let none: Option[T] = Option.None;
+  let mut buf: Array[Slot[T]] = Array.new();
+  let hole: Slot[T] = Slot { v: Option.None };
   let mut i = 0;
   while i < cap {
-    buf.push(none);
+    buf.push(hole);
     i += 1;
   }
   let mut j = 0;
   while j < n {
-    let v: Option[T] = Option.Some(items[j]);
-    buf[j] = v;
+    let sv: Option[T] = Option.Some(items[j]);
+    buf[j] = Slot { v: sv };
     j += 1;
   }
   Deque { buf, head: 0, len: n }
@@ -214,7 +225,8 @@ impl Deque[T] {
     let mut out: Array[T] = Array.new();
     let mut i = 0;
     while i < self.len {
-      match self.buf[(self.head + i) % self.buf.len()] {
+      let cell = self.buf[(self.head + i) % self.buf.len()];
+      match cell.v {
         Option.Some(v) => {
           out.push(v);
         },
@@ -235,8 +247,9 @@ impl Deque[T] {
       return Option.None;
     }
     let slot = self.head % self.buf.len();
-    // The slot itself is the answer: a fresh owning read of the Option.
-    self.buf[slot]
+    // The cell's Option is the answer: a fresh owning read through the cell.
+    let cell = self.buf[slot];
+    cell.v
   }
 
   /// The back element without popping; None when empty.
@@ -249,7 +262,8 @@ impl Deque[T] {
       return Option.None;
     }
     let slot = (self.head + self.len - 1) % self.buf.len();
-    self.buf[slot]
+    let cell = self.buf[slot];
+    cell.v
   }
 
   /// Push `v` on the FRONT in place (the front walks backwards through the
@@ -267,7 +281,7 @@ impl Deque[T] {
     self.growIfFull();
     let cap = self.buf.len();
     let head = (self.head + cap - 1) % cap;
-    self.buf[head] = Option.Some(v);
+    self.buf[head] = Slot { v: Option.Some(v) };
     self.head = head;
     self.len = self.len + 1;
   }
@@ -322,7 +336,7 @@ impl Deque[T] {
     self.growIfFull();
     let cap = self.buf.len();
     let slot = (self.head + self.len) % cap;
-    self.buf[slot] = Option.Some(v);
+    self.buf[slot] = Slot { v: Option.Some(v) };
     self.len = self.len + 1;
   }
 
@@ -364,9 +378,10 @@ impl Deque[T] {
     }
     let cap = self.buf.len();
     let slot = self.head % cap;
-    match self.buf[slot] {
+    let cell = self.buf[slot];
+    match cell.v {
       Option.Some(v) => {
-        self.buf[slot] = Option.None;
+        self.buf[slot] = Slot { v: Option.None };
         self.head = (slot + 1) % cap;
         self.len = self.len - 1;
         Option.Some(v)
@@ -395,9 +410,10 @@ impl Deque[T] {
     }
     let cap = self.buf.len();
     let slot = (self.head + self.len - 1) % cap;
-    match self.buf[slot] {
+    let cell = self.buf[slot];
+    match cell.v {
       Option.Some(v) => {
-        self.buf[slot] = Option.None;
+        self.buf[slot] = Slot { v: Option.None };
         self.len = self.len - 1;
         Option.Some(v)
       },
@@ -414,19 +430,20 @@ impl Deque[T] {
     if self.len < cap {
       return;
     }
-    let mut buf: Array[Option[T]] = Array.new();
-    let none: Option[T] = Option.None;
+    let mut buf: Array[Slot[T]] = Array.new();
+    let hole: Slot[T] = Slot { v: Option.None };
     let mut i = 0;
     while i < 2 * cap {
-      buf.push(none);
+      buf.push(hole);
       i += 1;
     }
     let mut i2 = 0;
     while i2 < self.len {
-      match self.buf[(self.head + i2) % cap] {
+      let cell = self.buf[(self.head + i2) % cap];
+      match cell.v {
         Option.Some(v) => {
           let sv: Option[T] = Option.Some(v);
-          buf[i2] = sv;
+          buf[i2] = Slot { v: sv };
         },
         Option.None => {},
       }

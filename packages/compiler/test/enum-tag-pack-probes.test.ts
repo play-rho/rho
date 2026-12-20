@@ -117,33 +117,36 @@ describe("enum tag packing: the audit's consumer probes", () => {
   });
 
   it("an Option in a Map's value slot: the heap-value drop walk releases every wrapper", async () => {
-    // Map[string, Option[i32]] is a heap-value map: the disposal walk drops
-    // each slot's enum wrapper, whose own drop dispatches on the masked tag
-    // for its size. Every answer shape (Some(Some), Some(None), None for an
-    // absent key) must land in its arm and exit leak-free.
+    // Map[string, Option[string]] is a heap-value map (the string payload
+    // keeps the inner Option boxed, so the slot's wrapper is a heap object):
+    // the disposal walk drops each slot's enum wrapper, whose own drop
+    // dispatches on the masked tag for its size. Every answer shape
+    // (Some(Some), Some(None), None for an absent key) must land in its arm
+    // and exit leak-free. (The scalar Option[i32] flavor is INLINE now — its
+    // collection slots refuse with E0223.)
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mut m: Map[string, Option[i32]] = Map.new();
-        m.set("hit", Some(41));
+        let mut m: Map[string, Option[string]] = Map.new();
+        m.set("hit", Some("41"));
         m.set("miss", Option.None);
         let mut acc = 0;
         match m.get("hit") {
-          Some(inner) => match inner { Some(v) => { acc += v; } None => { acc += 1000; } },
+          Some(inner) => match inner { Some(v) => { acc += str_len(v); } None => { acc += 1000; } },
           None => { acc += 2000; }
         }
         match m.get("miss") {
-          Some(inner) => match inner { Some(v) => { acc += 5000 + v; } None => { acc += 2; } },
+          Some(inner) => match inner { Some(v) => { acc += 5000 + str_len(v); } None => { acc += 2; } },
           None => { acc += 4000; }
         }
         match m.get("absent") {
-          Some(inner) => match inner { Some(v) => { acc += 90000 + v; } None => { acc += 3; } },
+          Some(inner) => match inner { Some(v) => { acc += 90000 + str_len(v); } None => { acc += 3; } },
           None => { acc += 7; }
         }
         acc + m.len()
       }
     `);
-    // 41 + 2 + 7 + 2 = 52.
-    assert.equal(value, 52);
+    // 2 (str_len("41")) + 2 + 7 + 2 = 13.
+    assert.equal(value, 13);
     assert.equal(liveObjects, 0);
   });
 

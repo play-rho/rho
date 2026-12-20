@@ -156,7 +156,11 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   lowering is byte-for-byte the longhand's, so neither spelling outranks the
   other on the page).
 - `enum Name { Variant(T, U), Empty }`: a variant carries zero, one or several payloads.
-  Enums can be generic (`enum Tree[T]`) and recursive.
+  Enums can be generic (`enum Tree[T]`) and recursive. An enum lives on one of two
+  layouts: an enum whose every payload is a non-heap type and whose widest variant
+  fits beside a tag word is stored INLINE (a group of plain locals — see "Inline
+  enums: the two-layout law" below), and an enum carrying any heap payload stays
+  on the boxed layout (an RC-managed pointer).
 - Tuples `(T1, T2, ...)`: anonymous fixed-size products with at least two elements.
   The type is written `(i32, string)` in every type position — parameters, returns,
   `let` annotations, struct fields, enum payloads, generic arguments (`Array[(i32, i32)]`).
@@ -521,9 +525,9 @@ returning a value struct keeps its pointed host-ABI refusal). E0214 is the
 family's allocated code. Slices keep their own return refusal (E0216 — a
 returned view would outlive the owner its frame protected; the phase-2 law
 makes a view returnable only over a parameter). Out of scope for 0.1.x,
-each named follow-up rather than a commitment: slice returns (phase 2),
-`V128` fields (awaiting field layout's 16-byte admission), and inline enums
-(a named follow-up of their own).
+each named follow-up rather than a commitment: slice returns (phase 2) and
+`V128` fields (awaiting field layout's 16-byte admission). The third named
+follow-up — inline enums — LANDED 2026-12-20 as the section below.
 
 ### Fixed-size arrays: `[T; N]`
 
@@ -802,6 +806,69 @@ Outside a proven loop every slice access keeps its check, and the
 explicit `*Unchecked` hatch is unchanged. SIMD windows over slices and
 scope-end un-move are out of scope for 0.1.x too: named follow-ups, not
 commitments.
+
+### Inline enums: the two-layout law
+
+*Landed 2026-12-20 (the data-layout trio's named follow-up; the compiler
+suite's `inline-enums.test.ts` pins, the claimcheck `enum/` probes and
+`docs/status.md`'s `## enum` section hold the laws below).*
+
+An enum whose every payload is a non-heap type and whose widest variant's
+flattened payload fits a tag word plus TWO payload words is represented
+INLINE: the value is a group of plain wasm locals — member 0 is the variant
+index (the plain tag word; a boxed enum's tag packs a type id, but a group
+never lives on the heap, so it carries none), the payload words follow at
+the alignment rule — copied by value, never allocated, never counted by the
+RC pass, never seen by the disposal walk. The eligibility law is checked at
+the declaration and re-stamped at every generic instantiation after all
+units' types are known: every payload must answer `isHeap` false — scalars,
+value structs and tuples, fixed arrays, other INLINE enums — `V128`
+excepted (it stays out of every embedding), and the widest variant's flat
+word count must be two or fewer. A payload-less enum qualifies trivially.
+ONE heap payload anywhere — a `string`, a `Bytes`, a heap struct, a boxed
+enum — keeps the whole enum on the boxed layout, byte-for-byte the bytes the
+pre-inline compiler emitted (pinned: a fully boxed program's module is
+byte-identical across the landing).
+
+The member layout is one order the whole pipeline shares, exactly the value
+struct's law: the group's wasm locals, the byte offsets when the enum
+embeds inside a heap object, and the parameter/return ABI. Payload slots
+are variant-independent — slot s begins after the widest per-slot span of
+slots 0..s-1 — and each slot's declared WORD is the widest member any
+variant puts at that position (an `Ok(i64)` beside an `Err(pair)` declares
+its first payload word `i64`), so an i64 payload stays bit-exact next to a
+narrower variant whose word reinterprets at the copy sites (float pairs
+bit-reinterpret; integer pairs wrap and zero-extend, both bit-preserving
+for the word itself).
+
+Placements: locals (deferred initialization and `let mut` re-assignment
+included), parameters and returns (the multi-value ABI carries an inline
+enum as its tag plus payload words — a `find` answering `Option[i32]`
+allocates nothing over 100 000 calls, the acceptance pin), and heap-struct
+fields (the enum's members embed at the field's offset; a field read or
+write carries exactly the RC traffic a scalar field has — none).
+`match`, `if let`/`while let`, the `?` operator, the method surface
+(`isSome`/`isNone`/`isOk`/`isErr`/`unwrap`/`unwrapOr`/`map`/`mapErr`/
+`andThen` — Result keeps its no-`unwrap` law on both layouts) and the
+`Show` printer follow BOTH layouts with identical answers; the std map and
+string lookups gained flat inline flavors (`rho_map_get_o` and friends)
+so a `Map[K, Option[V]]` read allocates nothing when `V` is a value type.
+
+Refused, each naming the carrier and the boxing alternative in a pointed
+E0223 diagnostic (the inline family's code): `Array`/`Map`/`Set` elements
+and keys (collection slots are reference-sized words — the message spells
+the `Array[BoxedOpt]`-over-`struct BoxedOpt { v: ... }` alternative), and
+closure captures (the env object stores reference-sized slots — pass the
+value as a parameter, or capture a holding struct). The `pub fn` export and
+`extern` boundaries refuse an inline enum too (the host ABI carries single
+values and heap pointers — the wasm multi-value results stop at the
+internal call edge): hold the value in a plain struct to cross, or spell
+the enum with a heap payload so it stays boxed. A boxed enum's payload
+slots admit non-heap groups member-wise (the value-struct-payload law), so
+`Option[P]` over a value-struct `P` embeds without a refusal. Out of scope
+for 0.1.x, named follow-ups rather than commitments: inline collection
+elements (the refusal's lifting), inline closure captures, and a multi-
+value export ABI.
 
 ### Mutating methods: `mut self`
 
@@ -2457,7 +2524,8 @@ The allocation policy:
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the From conversion impls family, E0220 the
   explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
-  trait impl membership family), and the next
+  trait impl membership family, E0223 the inline-enum placements family (the
+  carriers that would box an enum on the inline layout)), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -2514,6 +2582,7 @@ The allocation policy:
 | `E0220` | type checker | explicit type arguments | a call site's explicit type-argument list (`f[T](x)`, `mod.f[T](x)`, `Map.new[K, V]()`, `Result.Err[T, E](e)`) misfits its callee: the list is longer than the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling) |
 | `E0221` | type checker | the drop hook (`impl Drop`) | an `impl Drop for S` — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — breaking its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled `fn drop(mut self)` with no other parameters and no return value (the plain-`self` spelling would hand the hook an owned reference and release the object the walk still owns); the generic-parameter impl form is refused (each instantiation names its own impl), and `dyn Drop` has no trait-object form (E0206 — the vtable forwards the payload by value) |
 | `E0222` | type checker | trait impl membership | a trait impl declares a method the trait does not require — the trait is the whole contract, an impl carries exactly the trait's requirements and nothing else (the operator traits' one method, From's `from`, Show's `show`, the json tree's `toJson`/`fromJson`), so the extra method is refused at the impl (concrete and generic alike), is not registered on the type, and a call site spelling it reads the ordinary no-method diagnostic (E0206) |
+| `E0223` | type checker | inline enums | an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a dynamic collection element (Array, Map or Set slots are reference-sized words; the inline array layout has not landed yet), a closure capture (the environment stores reference-sized slots), a `dyn Trait` box (the box stores one reference), or an export/extern boundary (the host ABI carries single values and heap pointers); the boxing alternative — a plain struct holding the value — is named in every message |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

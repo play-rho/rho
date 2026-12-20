@@ -224,7 +224,7 @@ describe("diagnostics code census", () => {
     }
   });
 
-  it("the policy's blocks are gap-free: E0001-E0010, E0100, E0200-E0220, E0900, W0200-W0202", () => {
+  it("the policy's blocks are gap-free: E0001-E0010, E0100, E0200-E0223, E0900, W0200-W0202", () => {
     const codes = new Set(tableCodes());
     // The lexer block is contiguous E0001..E0010 (E0008 is the phase-wide
     // truncation note; it lives inside the block but names no family; E0010
@@ -233,7 +233,7 @@ describe("diagnostics code census", () => {
     for (let n = 1; n <= 9; n++) assert.ok(codes.has(`E000${n}`), `E000${n} must be allocated`);
     assert.ok(codes.has("E0010"), "E0010 must be allocated");
     assert.ok(codes.has("E0100"), "E0100 must be allocated");
-    // The checker block is contiguous E0200..E0220: one code per family, no
+    // The checker block is contiguous E0200..E0223: one code per family, no
     // holes — E0213 is the build-feature-gates family (the simd-off surface
     // rejection), E0214 the value-type placements family, E0215 the
     // fixed-array indexing family (the compile-time index law), E0216 the
@@ -243,10 +243,11 @@ describe("diagnostics code census", () => {
     // the From conversion impls family (the '?' operator's cross-error-type
     // conversion surface), E0220 the explicit-type-arguments family (the
     // call-site `f[T](...)` valve's refusals), E0221 the drop hook's impl
-    // law family and E0222 the trait impl membership family (an impl
-    // carries exactly its trait's requirements); the next new family takes
-    // E0223.
-    for (let n = 200; n <= 220; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // law family, E0222 the trait impl membership family (an impl carries
+    // exactly its trait's requirements) and E0223 the inline-enum placements
+    // family (the carriers that would box an inline enum); the next new
+    // family takes E0224.
+    for (let n = 200; n <= 223; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0206: W0200 is the fallback
     // voice, W0201 the naming-style lint, W0202 the deprecation lint for the
@@ -310,6 +311,9 @@ describe("diagnostics code census", () => {
           (row) => Number(row.code.slice(1)),
         ),
       );
+      for (const reserved of block.reservedCodes ?? []) {
+        used.add(Number(reserved.slice(1)));
+      }
       while (used.has(n)) n++;
       assert.equal(
         block.next,

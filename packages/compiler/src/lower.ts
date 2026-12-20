@@ -127,8 +127,12 @@ import {
   WasmVal,
   flattenWasmParams,
   flattenWasmResults,
+  groupTypeMembers,
+  inlineEnumSlotSpan,
+  isGroupType,
   isHeap,
   isFixArray,
+  isInlineEnum,
   isSlice,
   isValueStruct,
   typeName,
@@ -1505,9 +1509,8 @@ class Lowerer {
     // destination group's consecutive locals in that order.
     const paramWasm = flattenWasmParams(paramTypes);
     const retWasm = wasmOf(retType);
-    const retWasmList = isValueStruct(retType) && retWasm !== "none"
-      ? flattenWasmResults(retType)
-      : undefined;
+    const retWasmList =
+      isGroupType(retType) && retWasm !== "none" ? flattenWasmResults(retType) : undefined;
     const instr: IrInstr = {
       k: "callIndirect",
       callee: callee.index,
@@ -4787,7 +4790,9 @@ class Lowerer {
           if (objTemp === undefined) return;
           const span = valueStructFieldSpan(objType.def, field.name);
           if (span === undefined) return;
-          const fieldMembers = isValueStruct(field.type) ? valueStructMembers(field.type.def) : undefined;
+          // A group-typed field (a value struct, or an inline enum) reads
+          // member-wise: its own member list supplies each word's width.
+          const fieldMembers = isGroupType(field.type) ? groupTypeMembers(field.type) : undefined;
           for (let i = 0; i < span.count; i++) {
             const member = fieldMembers !== undefined ? fieldMembers[i]! : undefined;
             this.emit({
@@ -5013,6 +5018,20 @@ class Lowerer {
 
   private emitAllocEnum(info: EnumCtorInfo, dst: IrLocal, payloadTemps: (IrLocal | undefined)[], site?: number): void {
     const variant = info.def.variants[info.variantIndex]!;
+    // The INLINE layout: no allocation at all — the group assembly writes
+    // the tag word and copies each payload slot's words into the destination
+    // local's member slots (a scalar slot moves its temp; a value-struct or
+    // nested-inline-enum payload copies member-wise from its group temp).
+    if (info.def.inline === true) {
+      const inits: { src: number; wasm: WasmVal }[] = [];
+      variant.slots.forEach((slot, slotIdx) => {
+        const temp = payloadTemps[slotIdx];
+        if (temp === undefined) return; // error recovery: slot keeps its zero
+        inits.push({ src: temp.index, wasm: temp.wasm as WasmVal });
+      });
+      this.emit({ k: "enumInit", dst: dst.index, tag: info.variantIndex, payloads: inits });
+      return;
+    }
     const payloads: IrEnumPayload[] = [];
     variant.slots.forEach((slot, slotIdx) => {
       const wasm = wasmOf(slot.type);
@@ -6785,9 +6804,15 @@ class Lowerer {
       }
       case "str_char_at": {
         // The runtime walks CHARACTER indexes (the positions chars() yields);
-        // a negative or past-the-end index builds the None variant.
+        // a negative or past-the-end index builds the None variant. An
+        // INLINE Option[char] answers the flat (tag, cp) pair into the
+        // destination group's own locals — no allocation, no object args.
         const args = evalArgs();
         const opt = info.optionType!;
+        if (opt.def.inline === true) {
+          emitCall("rho_str_char_at_o", [args[0]!.index, args[1]!.index]);
+          return;
+        }
         const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
         const optSize = this.emitConstI32(opt.def.size, "optSize");
         emitCall("rho_str_char_at", [args[0]!.index, args[1]!.index, optTypeId.index, optSize.index]);
@@ -7264,14 +7289,10 @@ class Lowerer {
         this.emit({ k: "binop", dst: isEmpty.index, op: "eq", wasm: "i32", lhs: len.index, rhs: zero.index });
         const thenList: IrInstr[] = [];
         this.intoList(thenList, () => {
-          this.emit({
-            k: "allocEnum",
-            dst: dst.index,
-            typeId: opt.def.typeId,
-            size: opt.def.size,
-            variantTag: 1, // None
-            payloads: [],
-          });
+          // Both arms build through emitAllocEnum, so an INLINE Option
+          // assembles its group and a boxed one allocates — one construction
+          // law for both layouts.
+          this.emitAllocEnum({ def: opt.def, variantIndex: 1, payloadTypes: [] }, dst, []);
         });
         const elseList: IrInstr[] = [];
         this.intoList(elseList, () => {
@@ -7285,19 +7306,11 @@ class Lowerer {
             idx = this.emitConstI32(0, "endIdx");
           }
           const elemLocal = this.emitMethodElemRead(a, idx, elem, "endElem");
-          const slot = opt.def.variants[0]!.slots[0]!;
-          const payloads: IrEnumPayload[] =
-            elemLocal !== undefined
-              ? [{ slot: 0, offset: slot.offset, src: elemLocal.index, wasm: wasmOf(slot.type) as WasmVal }]
-              : [];
-          this.emit({
-            k: "allocEnum",
-            dst: dst.index,
-            typeId: opt.def.typeId,
-            size: opt.def.size,
-            variantTag: 0, // Some
-            payloads,
-          });
+          this.emitAllocEnum(
+            { def: opt.def, variantIndex: 0, payloadTypes: [opt.def.variants[0]!.slots[0]!.type] },
+            dst,
+            elemLocal !== undefined ? [elemLocal] : [],
+          );
         });
         this.emit({ k: "if", cond: isEmpty.index, then: thenList, else: elseList });
         return;
@@ -7585,6 +7598,19 @@ class Lowerer {
         const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
         const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
         const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
+        // The INLINE Option flavor: the (tag, value) pair lands in the
+        // destination group's own locals — no object build, no optTypeId/
+        // optSize pair, no vHeap flag (an inline payload is a scalar).
+        if (opt.def.inline === true) {
+          emitCall(
+            `rho_map_get${slotSuffix(info.typeArgs?.[1])}_o`,
+            [args[0]!.index, ...key.args, kStr.index, kHeap.index],
+            [undefined, ...key.conv, undefined, undefined],
+            this.f32ResultConv(info.typeArgs?.[1]),
+            expr.span,
+          );
+          return;
+        }
         const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
         const optSize = this.emitConstI32(opt.def.size, "optSize");
         emitCall(
@@ -7612,7 +7638,9 @@ class Lowerer {
         // evalArgs below, the language's one argument law, so the fallback
         // is materialized before the branch even on a hit. Both arms only
         // copy: the temp Option dies at scope end on both paths and the
-        // receiver keeps its value exactly like `get` does.
+        // receiver keeps its value exactly like `get` does. An INLINE
+        // Option composes the same two shapes over the flat (tag, value)
+        // lookup flavor — the temp is a group, the tag test reads member 0.
         const args = evalArgs();
         if (dst === undefined || dst.wasm === "none") return;
         const opt = info.optionType!;
@@ -7620,28 +7648,45 @@ class Lowerer {
         const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
         const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
         const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
-        const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
-        const optSize = this.emitConstI32(opt.def.size, "optSize");
         const optTemp = this.newTemp(opt, "getOrOpt");
-        const argConv =
-          key.conv.some((c) => c !== undefined)
-            ? [undefined, ...key.conv, undefined, undefined, undefined, undefined, undefined]
-            : undefined;
-        this.emit({
-          k: "call",
-          dst: optTemp.index,
-          func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}`,
-          args: [
-            args[0]!.index,
-            ...key.args,
-            kStr.index,
-            kHeap.index,
-            vHeap.index,
-            optTypeId.index,
-            optSize.index,
-          ],
-          ...(argConv !== undefined ? { argConv } : {}),
-        });
+        if (opt.def.inline === true) {
+          const inlineConv =
+            key.conv.some((c) => c !== undefined)
+              ? [undefined, ...key.conv, undefined, undefined]
+              : undefined;
+          this.emit({
+            k: "call",
+            dst: optTemp.index,
+            func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}_o`,
+            args: [args[0]!.index, ...key.args, kStr.index, kHeap.index],
+            ...(inlineConv !== undefined ? { argConv: inlineConv } : {}),
+            ...(this.f32ResultConv(info.typeArgs?.[1]) !== undefined
+              ? { resultConv: this.f32ResultConv(info.typeArgs?.[1]) }
+              : {}),
+          });
+        } else {
+          const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
+          const optSize = this.emitConstI32(opt.def.size, "optSize");
+          const argConv =
+            key.conv.some((c) => c !== undefined)
+              ? [undefined, ...key.conv, undefined, undefined, undefined, undefined, undefined]
+              : undefined;
+          this.emit({
+            k: "call",
+            dst: optTemp.index,
+            func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}`,
+            args: [
+              args[0]!.index,
+              ...key.args,
+              kStr.index,
+              kHeap.index,
+              vHeap.index,
+              optTypeId.index,
+              optSize.index,
+            ],
+            ...(argConv !== undefined ? { argConv } : {}),
+          });
+        }
         // unwrapOr's branch: variant 0 carries the payload on Option.
         const tag = this.newTemp(I32_TYPE, "getOrTag");
         this.emit({ k: "enumTag", dst: tag.index, local: optTemp.index });
@@ -9790,8 +9835,8 @@ class Lowerer {
         }
         continue;
       }
-      const fieldMembers = isValueStruct(defField.type)
-        ? valueStructMembers(defField.type.def)
+      const fieldMembers = isGroupType(defField.type)
+        ? groupTypeMembers(defField.type)
         : undefined;
       for (let i = 0; i < span.count; i++) {
         const copy = this.newTemp(
@@ -9826,12 +9871,12 @@ class Lowerer {
     members: { src: number; wasm: WasmVal }[],
     label: string,
   ): void {
-    if (!isValueStruct(type)) {
+    if (!isGroupType(type)) {
       // A scalar field's temp IS the member.
       members.push({ src: temp.index, wasm: wasmOf(type) as WasmVal });
       return;
     }
-    const fieldMembers = valueStructMembers(type.def);
+    const fieldMembers = groupTypeMembers(type)!;
     for (let i = 0; i < fieldMembers.length; i++) {
       const member = fieldMembers[i]!;
       const copy = this.newTemp(member.type, `${label}.${i}`);

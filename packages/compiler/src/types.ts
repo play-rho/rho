@@ -175,6 +175,23 @@ export interface EnumDef {
   size: number;
   typeId: number;
   /**
+   * The INLINE layout law: set when every variant payload is a non-heap type
+   * (scalars, value structs and tuples, and — recursively — other inline
+   * enums) and the widest variant's flattened payload fits two wasm words.
+   * An inline enum's value is a GROUP of scalar locals — one tag word at
+   * member 0, then the payload words of the widest layout (`inlineEnumMembers`)
+   * — copied by value, never allocated, never counted by RC. Locals,
+   * parameters, returns (the multi-value ABI flattens the group), heap-struct
+   * fields (embedded words) and the group placements (tuples, fixed arrays,
+   * value structs) carry it; dynamic collections and closure captures refuse
+   * it (the boxed alternative stays available through a plain struct). An
+   * enum with any heap payload — or a variant too wide for the two-word
+   * budget — keeps this flag unset and stays on the boxed layout byte for
+   * byte: a pointer value, RC-managed, its payload slots at +12 exactly as
+   * before (non-heap group payloads embed member-wise in those slots).
+   */
+  inline?: boolean;
+  /**
    * For an on-demand instantiation of a generic enum: the bare declared name.
    * `"Option"` / `"Result"` for the built-ins; a user generic enum puts its
    * declared name here (`Tree` for `Tree[i32]`). Undefined on concrete enums.
@@ -347,6 +364,176 @@ export function isValueStruct(type: RhoType): type is StructType {
 }
 
 /**
+ * Whether this is an enum on the INLINE layout (`EnumDef.inline`): its value
+ * is a group of scalar wasm locals — one tag word plus the payload words —
+ * never a heap pointer, never reference-counted. `wasmOf` answers "i32" for
+ * one purely so the generic value-flow paths treat it as a real value; every
+ * place that touches the actual representation — the emitter's local slots,
+ * the parameter ABI, the group instruction addressing — must go through
+ * `inlineEnumMembers` instead of trusting the placeholder. An enum without
+ * the flag keeps today's boxed layout (a single i32 pointer, RC-managed) and
+ * every path here answers for it unchanged.
+ */
+export function isInlineEnum(type: RhoType): type is EnumType {
+  return type.kind === "enum" && type.def.inline === true;
+}
+
+/**
+ * Whether a local of this type occupies MORE THAN ONE wasm slot (a group):
+ * a value struct, or an inline enum. The one predicate the emitter's slot
+ * assignment and every multi-slot copy consult; `groupTypeMembers` answers
+ * the scalar member list both representations share.
+ */
+export function isGroupType(type: RhoType): boolean {
+  return isValueStruct(type) || isInlineEnum(type);
+}
+
+/**
+ * The flat scalar member list of a GROUP-typed value — a value struct's
+ * members, or an inline enum's tag word followed by its payload words. One
+ * list, one order, defining the consecutive wasm locals, the ABI flattening
+ * and the heap-object embedding for both group kinds. `undefined` for every
+ * non-group type (single-slot scalars and heap pointers included).
+ */
+export function groupTypeMembers(type: RhoType): ValueStructMember[] | undefined {
+  if (isValueStruct(type)) return valueStructMembers(type.def);
+  if (isInlineEnum(type)) return inlineEnumMembers(type.def);
+  return undefined;
+}
+
+/**
+ * The scalar member list of an inline enum, in representation order: member 0
+ * is the VARIANT TAG word (the plain variant index — not the boxed layout's
+ * packed `typeId | (variant << 16)` word; the group never carries a type id,
+ * because it never lives on the heap), then the payload words follow, laid
+ * out slot by slot with the same alignment rule a heap object uses (i64/f64
+ * members 8-aligned, everything else 4-byte). A payload slot's member span is
+ * its FLATTENED width: a value-struct (or tuple) payload contributes its own
+ * member list, an inline-enum payload its tag plus payload words, recursively
+ * — `Result[Point, Point]` over `Point { x: i32, y: i32 }` answers four
+ * members after the tag. Slot STARTS are variant-independent: slot s begins
+ * at the member after the widest per-slot span of slots 0..s-1, so a match
+ * arm's payload read addresses the same members whichever variant matched
+ * (`inlineEnumSlotSpan` answers the range). The per-def memo follows
+ * `valueStructMembers`' law: installed before computing (cyclic payload
+ * walks — refused at the type level — re-enter to []), never stale after.
+ */
+const inlineEnumMembersCache = new Map<EnumDef, ValueStructMember[]>();
+
+/** The rho type of an inline enum's tag word member (member 0): a plain non-heap i32. */
+const TAG_MEMBER_TYPE: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
+
+export function inlineEnumMembers(def: EnumDef): ValueStructMember[] {
+  const cached = inlineEnumMembersCache.get(def);
+  if (cached !== undefined) return cached;
+  inlineEnumMembersCache.set(def, []); // in-progress: a cyclic walk re-enters to []
+  const out: ValueStructMember[] = [
+    { type: TAG_MEMBER_TYPE, wasm: "i32", offset: 0, align: 4, size: 4, index: 0 },
+  ];
+  // Per-slot flattened member spans: a slot only ever exists on variants
+  // that declare it, its WORD COUNT is the widest across those variants,
+  // and each WORD's declared type is the widest member any variant puts at
+  // that position — an Ok(i64)/Err(pair-of-i32) enum declares its first
+  // payload word i64 (the 8-byte member wins), so the i64 variant stores
+  // bit-exact and the narrower variant's word reinterprets at the copy
+  // sites (the emitter's width cast). Word positions are slot-relative
+  // indices; the slot's byte offsets lay the words out cumulatively with
+  // the alignment rule (i64/f64 8-aligned), never overlapping.
+  const slotSpans: { type: RhoType; members: ValueStructMember[] }[][] = def.variants.map((v) =>
+    v.slots.map((slot) => ({ type: slot.type, members: flatPayloadMembers(slot.type) })),
+  );
+  let cursor = 4; // the tag word ends at byte 4
+  const slotCount = Math.max(0, ...def.variants.map((v) => v.slots.length));
+  for (let s = 0; s < slotCount; s++) {
+    let wordCount = 0;
+    for (const spans of slotSpans) {
+      const span = spans[s];
+      if (span === undefined) continue;
+      wordCount = Math.max(wordCount, span.members.length);
+    }
+    if (wordCount === 0) continue;
+    const words: ValueStructMember[] = [];
+    for (let k = 0; k < wordCount; k++) {
+      let best: ValueStructMember | undefined;
+      for (const spans of slotSpans) {
+        const m = spans[s]?.members[k];
+        if (m === undefined) continue;
+        if (best === undefined || m.size > best.size) best = m;
+      }
+      words.push(best!);
+    }
+    const align = Math.max(4, ...words.map((m) => m.align));
+    const start = alignTo(cursor, align);
+    let wordOffset = 0;
+    for (const m of words) {
+      wordOffset = alignTo(wordOffset, m.align);
+      out.push({ type: m.type, wasm: m.wasm, offset: start + wordOffset, align: m.align, size: m.size, index: out.length });
+      wordOffset += m.size;
+    }
+    cursor = start + wordOffset;
+  }
+  inlineEnumMembersCache.set(def, out);
+  return out;
+}
+
+/** The flattened scalar members one enum payload type occupies: a scalar is one word; a group flattens recursively. */
+function flatPayloadMembers(type: RhoType): ValueStructMember[] {
+  const members = groupTypeMembers(type);
+  if (members !== undefined) return members;
+  const wasm = wasmOf(type);
+  if (wasm === "none") return [];
+  return [{ type, wasm, offset: 0, align: alignOfType(type), size: sizeOfType(type), index: 0 }];
+}
+
+/**
+ * The flat member range `[start, start + count)` that one payload SLOT of an
+ * inline enum occupies inside `inlineEnumMembers`' list — the indexes a
+ * payload read or write addresses. A scalar payload is one member; a group
+ * payload spans its own member count; slot starts are variant-independent
+ * (the widest per-slot spans define them).
+ */
+export function inlineEnumSlotSpan(def: EnumDef, slot: number): { start: number; count: number } {
+  const members = inlineEnumMembers(def);
+  let start = 1; // member 0 is the tag
+  for (let s = 0; s < slot; s++) {
+    let widest = 0;
+    for (const variant of def.variants) {
+      const span = variant.slots[s];
+      if (span === undefined) continue;
+      widest = Math.max(widest, flatPayloadMembers(span.type).length);
+    }
+    start += widest;
+  }
+  const variantSlot = def.variants.find((v) => v.slots[slot] !== undefined)?.slots[slot];
+  const count = variantSlot === undefined ? 0 : flatPayloadMembers(variantSlot.type).length;
+  return { start, count };
+}
+
+/**
+ * Whether an enum definition QUALIFIES for the inline layout: every variant
+ * payload is a non-heap type (scalars; value structs and tuples; inline
+ * enums — anything `isHeap` answers false for, V128 excepted, which stays
+ * out of every embedding until field layout admits 16-byte members), and the
+ * widest variant's flattened payload fits TWO wasm words beside the tag.
+ * Payload-less enums qualify trivially. This is the pure type question —
+ * `layoutEnumVariants` stamps the answer onto the def's `inline` flag, and
+ * the checker consults it over the same resolved payload lists to decide
+ * whether the enum-payload refusal applies at all.
+ */
+export function enumQualifiesInline(variants: { payloads?: RhoType[] }[]): boolean {
+  for (const variant of variants) {
+    let words = 0;
+    for (const payload of variant.payloads ?? []) {
+      if (isV128(payload)) return false;
+      if (isHeap(payload)) return false;
+      words += flatPayloadMembers(payload).length;
+      if (words > 2) return false;
+    }
+  }
+  return true;
+}
+
+/**
  * A fixed-array type `[T; N]` — the narrowed view `isFixArray` guards to.
  * It names exactly the structs whose def carries the `fixArray` marker, so
  * the predicate's FALSE branch keeps plain structs (and every other kind)
@@ -414,6 +601,10 @@ export function isHeap(type: RhoType): boolean {
     case "struct":
       return type.def.value !== true; // a value struct is inline, never a heap object
     case "enum":
+      // An enum on the inline layout (see EnumDef.inline) is a group of
+      // scalar locals — a pure value, like a value struct. Every other enum
+      // stays a heap pointer under RC.
+      return type.def.inline !== true;
     case "weak":
     case "array":
     case "bytes":
@@ -567,11 +758,12 @@ export function alignTo(offset: number, align: number): number {
 
 /** Field alignment for a rho type when stored inside a heap object. */
 export function alignOfType(type: RhoType): number {
-  // A value-struct field embeds the group's members inline: its alignment is
-  // the strictest member alignment (V128 can never appear — the checker
-  // refuses it inside struct fields).
-  if (isValueStruct(type)) {
-    return Math.max(4, ...valueStructMembers(type.def).map((m) => m.align));
+  // A group-typed field (a value struct, or an inline enum) embeds the
+  // group's members inline: its alignment is the strictest member alignment
+  // (V128 can never appear — the checker refuses it inside struct fields).
+  const members = groupTypeMembers(type);
+  if (members !== undefined) {
+    return Math.max(4, ...members.map((m) => m.align));
   }
   const wasm = wasmOf(type);
   if (wasm === "i64" || wasm === "f64") return 8;
@@ -581,11 +773,11 @@ export function alignOfType(type: RhoType): number {
 
 /** Size in bytes of a rho type when stored inside a heap object. */
 export function sizeOfType(type: RhoType): number {
-  // A value-struct field occupies exactly its members' packed span; the
+  // A group-typed field occupies exactly its members' packed span; the
   // containing layout re-aligns the cursor before the next field, so no
   // tail padding is charged to the field itself.
-  if (isValueStruct(type)) {
-    const members = valueStructMembers(type.def);
+  const members = groupTypeMembers(type);
+  if (members !== undefined) {
     const last = members[members.length - 1];
     return last === undefined ? 0 : last.offset + last.size;
   }
@@ -653,8 +845,15 @@ export function valueStructMembers(def: StructDef): ValueStructMember[] {
   let cursor = 0;
   const walk = (fields: FieldLayout[]): void => {
     for (const field of fields) {
-      if (isValueStruct(field.type)) {
-        walk(field.type.def.fields);
+      // A group-typed field (a value struct or fixed array, or an inline
+      // enum) flattens: its own member list splices in where the field sits.
+      const nested = groupTypeMembers(field.type);
+      if (nested !== undefined) {
+        for (const m of nested) {
+          const offset = alignTo(cursor, m.align);
+          out.push({ type: m.type, wasm: m.wasm, offset, align: m.align, size: m.size, index: out.length });
+          cursor = offset + m.size;
+        }
         continue;
       }
       const wasm = wasmOf(field.type);
@@ -681,12 +880,10 @@ export function valueStructMembers(def: StructDef): ValueStructMember[] {
 export function valueStructFieldSpan(def: StructDef, fieldName: string): { start: number; count: number } | undefined {
   let cursor = 0;
   for (const field of def.fields) {
-    let count: number;
-    if (isValueStruct(field.type)) {
-      count = wasmOf(field.type) === "none" ? 0 : valueStructMembers(field.type.def).length;
-    } else {
-      count = wasmOf(field.type) === "none" ? 0 : 1;
-    }
+    // A group-typed field spans its flattened member count (a nested value
+    // struct or fixed array, or an inline enum's tag plus payload words).
+    const nested = groupTypeMembers(field.type);
+    const count = nested !== undefined ? nested.length : wasmOf(field.type) === "none" ? 0 : 1;
     if (field.name === fieldName) return { start: cursor, count };
     cursor += count;
   }
@@ -715,9 +912,12 @@ export function valueStructFieldSpan(def: StructDef, fieldName: string): { start
 export function flattenWasmParams(types: RhoType[]): WasmVal[] {
   const out: WasmVal[] = [];
   const walk = (type: RhoType): void => {
-    if (isValueStruct(type)) {
-      if (wasmOf(type) === "none") return; // an empty group passes nothing
-      for (const m of valueStructMembers(type.def)) walk(m.type);
+    // A group (a value struct or fixed array, or an inline enum) flattens to
+    // its member widths: tag first for an enum, field order for a struct.
+    const members = groupTypeMembers(type);
+    if (members !== undefined) {
+      if (members.length === 0) return; // an empty group passes nothing
+      for (const m of members) walk(m.type);
       return;
     }
     const wasm = wasmOf(type);
@@ -741,9 +941,11 @@ export function flattenWasmParams(types: RhoType[]): WasmVal[] {
  * return path's signatures and codegen are untouched by the ABI.
  */
 export function flattenWasmResults(type: RhoType): WasmVal[] {
-  if (isValueStruct(type)) {
-    if (wasmOf(type) === "none") return []; // an empty group returns nothing
-    return valueStructMembers(type.def).map((m) => m.wasm);
+  // A group (a value struct or fixed array, or an inline enum) flattens to
+  // its member widths — one wasm value per scalar, tag first for an enum.
+  const members = groupTypeMembers(type);
+  if (members !== undefined) {
+    return members.map((m) => m.wasm);
   }
   const wasm = wasmOf(type);
   return wasm === "none" ? [] : [wasm];
@@ -857,6 +1059,15 @@ export function layoutEnumVariants(
     variants: layouts,
     size,
     typeId,
+    // The inline stamp rides the layout: the payload types are complete by
+    // the time a def is laid out (a payload's own def laid out first), so the
+    // qualification's recursive walk is well-founded here. A ZERO-variant
+    // layout never stamps: that shape is the declaration pre-registration's
+    // stub (re-laid-out from the source before any body is checked) and the
+    // error recovery for a variant-less enum — both must behave boxed, or a
+    // self-referential variant (`Row(Array[Self])`) resolved mid-collection
+    // would read the stub's vacuous qualification.
+    inline: variants.length === 0 ? false : enumQualifiesInline(variants),
   };
 }
 

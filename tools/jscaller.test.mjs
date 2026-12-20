@@ -72,7 +72,7 @@ describe("js-caller demo", () => {
       '  | "Plain";',
       "scale(v: AppVec2, k: number): AppVec2;",
       "hueCode(h: AppHue): number;",
-      "ratio(v: number): number | null;",
+      "ratio(v: number): string | null;",
       "safeHalf(v: number): number;",
       "@throws AppRhoError<string>",
       "export declare class AppRhoError<E = unknown> extends Error {",

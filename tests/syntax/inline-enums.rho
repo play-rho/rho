@@ -1,0 +1,69 @@
+// title: inline enums — the two-layout law, an all-scalar enum stored inline
+
+import "std/test";
+
+enum Found2 {
+  Yes(i64),
+  No(i32),
+}
+
+value struct Pt {
+  x: i32,
+  y: i32,
+}
+
+enum Pos {
+  At(Pt),
+  Far,
+}
+
+struct Cell3 {
+  v: Option[i32],
+  n: i32,
+}
+
+fn find(xs: Array[i32], t: i32) -> Option[i32] {
+  for x in xs {
+    if x == t {
+      return Some(x);
+    }
+  }
+  None
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  // The inline layout allocates nothing: a find over an i32 array answers
+  // Some/None without a box, the answer crossing the call by words.
+  let mut xs: Array[i32] = Array.new();
+  xs.push(4);
+  xs.push(9);
+  let s = test.eqI32(s, "the hit answers Some", 9, find(xs, 9).unwrapOr(0));
+  let s = test.eqI32(s, "the miss answers None's fallback", 0 - 1, find(xs, 5).unwrapOr(0 - 1));
+
+  // A mixed-shape enum — an all-scalar payload beside a value-struct
+  // payload — round-trips every word through the match.
+  let p = Pos.At(Pt { x: 12, y: 34 });
+  let mut acc = 0;
+  match p {
+    Pos.At(q) => {
+      acc += q.x * 100 + q.y;
+    },
+    Pos.Far => {},
+  }
+  let s = test.eqI32(s, "the value-struct payload round-trips", 1234, acc);
+
+  // A heap-struct field of inline-enum type embeds the words at the field.
+  let mut c = Cell3 { v: Option.Some(7), n: 3 };
+  c.v = Option.Some(c.v.unwrapOr(0) + c.n);
+  let s = test.eqI32(s, "the enum field reads and writes inline", 10, c.v.unwrapOr(0));
+
+  // The boxed twin: a heap payload keeps the enum on the boxed layout, and
+  // the surface answers identically.
+  let boxed: Option[string] = Option.Some("abcd");
+  let s = test.eqI32(s, "the boxed twin answers identically", 4, boxed.unwrap().len());
+
+  println(test.report(s));
+  test.exitCode(s)
+}

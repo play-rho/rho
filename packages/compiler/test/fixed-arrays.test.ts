@@ -603,15 +603,18 @@ describe("fixed arrays: the E0214 refusal set", () => {
     // only route INTO a collection slot is the type position — refused above.
   });
 
-  it("refuses enum payloads (Option and Result included)", () => {
-    expectE0214(
-      "enum E { V([i32; 2]) }\nfn main() -> i32 { 0 }",
-      "enum variants cannot carry '[i32; 2]'",
+  it("carries fixed-array payloads in enums, boxed slots included", () => {
+    // The slot model is group-aware (the inline-enum milestone): a fixed
+    // array's element members embed in the payload slot's span, inline for
+    // a qualifying enum and member-wise inside a boxed one.
+    const r = compile(
+      "enum E { V([i32; 2]) }\nfn main() -> i32 { match E.V([3, 4]) { V(a) => a[0] * 10 + a[1], _ => 0 } }",
     );
-    expectE0214(
-      "fn main() -> i32 { let o: Option[[i32; 2]] = Option.None; if o.isNone() { 1 } else { 0 } }",
-      "enum variants cannot carry",
+    assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+    const o = compile(
+      "fn main() -> i32 { let v: Option[[i32; 2]] = Some([3, 4]); match v { Some(a) => a[0] + a[1], None => 0 } }",
     );
+    assert.equal(o.ok, true, JSON.stringify(o.diagnostics));
   });
 
   it("refuses weak[T] over a fixed array", () => {

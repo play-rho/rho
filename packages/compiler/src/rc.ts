@@ -51,6 +51,11 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
   "rho_bytes_len",
   "rho_map_set",
   "rho_map_get",
+  // The inline-enum lookup flavors: the same receiver law, the flat
+  // (tag, value) answer — see wasm/emit.ts's `_o` group.
+  "rho_map_get_o",
+  "rho_map_get8_o",
+  "rho_map_get8f_o",
   "rho_map_has",
   "rho_map_len",
   "rho_set_add",
@@ -475,6 +480,8 @@ function instrLocalMentions(instr: IrInstr): number[] {
       // `slot` is a static funcref-table index, not a local.
       return instr.dst !== undefined ? [instr.dst, instr.callee, ...instr.args] : [instr.callee, ...instr.args];
     case "allocEnum":
+      return [instr.dst, ...instr.payloads.map((p) => p.src)];
+    case "enumInit":
       return [instr.dst, ...instr.payloads.map((p) => p.src)];
     case "allocStruct":
       return [instr.dst, ...instr.fields.map((f) => f.src)];
@@ -1093,6 +1100,21 @@ class RcInserter {
 
         case "allocEnum": {
           // Allocation consumes every payload value it stores.
+          for (const payload of instr.payloads) {
+            this.consumeSlot(payload.src, state);
+          }
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "enumInit": {
+          // The inline group assembly: every payload temp is a non-heap
+          // scalar or group (the eligibility law), so the consume/init
+          // bookkeeping follows the scalar slots' law — consumeSlot and
+          // initSlot are no-ops here. Nothing is allocated, nothing to dup,
+          // nothing to drop: the zero-heap performance law means the RC
+          // pass has nothing to balance for an inline enum.
           for (const payload of instr.payloads) {
             this.consumeSlot(payload.src, state);
           }
@@ -1774,6 +1796,14 @@ class RcVerifier {
           break;
         }
 
+        case "enumInit": {
+          for (const payload of instr.payloads) {
+            this.consumeSlot(payload.src);
+          }
+          this.writeSlot(instr.dst);
+          break;
+        }
+
         case "allocClosure": {
           for (const capture of instr.captures) {
             this.consumeSlot(capture.src);
@@ -1817,6 +1847,9 @@ class RcVerifier {
           break;
 
         case "enumTag": {
+          // A BOXED enum's tag read borrows the heap container; an INLINE
+          // enum's is a member read off untracked scalar slots — no state.
+          if (!this.isHeapSlot(instr.local)) break;
           const s = this.state.get(instr.local) ?? "uninit";
           if (s === "uninit") {
             this.error(`slot '${this.slotName(instr.local)}' is read before initialization`);
@@ -1826,9 +1859,15 @@ class RcVerifier {
 
         case "loadField":
         case "loadPayload": {
-          const s = this.state.get(instr.local) ?? "uninit";
-          if (s === "uninit") {
-            this.error(`slot '${this.slotName(instr.local)}' is read before initialization`);
+          // The container check is a heap law: a boxed enum's payload load
+          // borrows its object, a heap struct's field load borrows the
+          // struct — an INLINE enum's payload load reads untracked scalar
+          // slots and has no container state to consult.
+          if (this.isHeapSlot(instr.local)) {
+            const s = this.state.get(instr.local) ?? "uninit";
+            if (s === "uninit") {
+              this.error(`slot '${this.slotName(instr.local)}' is read before initialization`);
+            }
           }
           if (instr.heap) {
             this.error(`heap ${instr.k} survived rc-insert (missing dupReg)`);

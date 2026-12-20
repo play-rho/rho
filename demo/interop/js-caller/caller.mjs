@@ -13,7 +13,7 @@
  * methods, their parameter types (numbers here, `bigint | number` on an
  * i64 parameter — a safe integer crosses, the result answers `bigint`), the
  * struct/enum shapes (Vec2 as the AppVec2 interface, Hue as the AppHue
- * discriminated union, Option as `number | null`, a Result's Err arm as
+ * discriminated union, Option as `string | null` on ratio, a Result's Err arm as
  * `AppRhoError<string>`) and the string results are all checked — the demo
  * harness runs that check. Every generated name carries the module's own
  * name as its prefix, so a second module's glue would import alongside
@@ -48,7 +48,7 @@ console.log("scale({dx: 3, dy: 4}, 2)  =", JSON.stringify(scaled));
 console.log("hueCode(\"Plain\")          =", app.hueCode("Plain"));
 console.log("hueCode(Named cerulean)   =", app.hueCode({ tag: "Named", f0: "cerulean" }));
 console.log("hueCode(Named of scaled)  =", app.hueCode({ tag: "Named", f0: `${scaled.dx}` }));
-// Option[i32] is number | null: 100/8 and 100/0.
+// Option[string] is string | null: 100/8 as text and 100/0.
 console.log("ratio(8), ratio(0)        =", app.ratio(8), app.ratio(0));
 // Result[f64, string]: Ok resolves to the value...
 console.log("safeHalf(9)               =", app.safeHalf(9));

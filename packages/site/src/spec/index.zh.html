@@ -22,6 +22,7 @@
               <li><a href="#types-value-structs">值类型：<code>value struct</code></a></li>
               <li><a href="#types-fixed-arrays">固定长度数组：<code>[T; N]</code></a></li>
               <li><a href="#types-slices">切片</a></li>
+              <li><a href="#types-inline-enums">内联枚举：双布局法则</a></li>
             </ol>
           </li>
           <li class="spec-outline-top"><a href="#statements">3 · 语句、表达式与模式</a>
@@ -504,7 +505,8 @@ fn main() -> i32 {
             以及 <code>pub fn</code> 导出 / <code>extern</code> 边界（返回值结构体的
             <code>pub fn</code> 导出保持其指明宿主 ABI 的拒绝）。切片保持自己的返回
             拒绝（E0216——第二阶段的生命期法则）。0.1.x 的范围之外，
-            各自是已登记的后续：切片返回、<code>V128</code> 字段，以及内联枚举。
+            各自是已登记的后续：切片返回与 <code>V128</code> 字段；内联枚举
+            于 2026-12-20 落地（见下文一节）。
           </p>
 
           <h3 id="types-fixed-arrays">固定长度数组：<code>[T; N]</code></h3>
@@ -731,6 +733,36 @@ fn main() -> i32 {
               <code>match</code>。
             </li>
           </ul>
+
+          <h3 id="types-inline-enums">内联枚举：双布局法则</h3>
+          <p>
+            所有载荷都是非堆类型、且最宽变体的展平载荷放得下一个标签词加两个载荷词的枚举以
+            内联方式表示：值是一组普通 wasm 局部变量——成员 0 是变体序号，载荷词按对齐规则
+            跟随——按值复制，永不分配，永不计入 RC 遍。资格法则在声明处检查，并在每个泛型
+            实例化处重新盖戳：每个载荷必须非堆（标量、值结构体与元组、定长数组、其他内联
+            枚举；<code>V128</code> 除外），且最宽变体的展平词数不超过二；无载荷枚举平凡地
+            合格。任何位置的一个堆载荷让整个枚举保持在装箱布局上，与内联前编译器发射的字节
+            逐字节相同（已钉）。
+          </p>
+          <p>
+            载荷槽位与变体无关，而每个槽位声明的词是任何变体放在该位置的最宽成员，因此
+            <code>i64</code> 载荷在更窄变体的词旁保持逐位精确，后者的词在复制位点重解释。
+            接纳位置：局部变量、参数与返回值（多值 ABI 以标签加载荷词承载内联枚举——回答
+            <code>Option[i32]</code> 的 <code>find</code> 在 100 000 次调用中零分配），以及
+            堆结构体字段（成员在字段偏移处嵌入；字段读或写携带的 RC 流量与标量字段恰好
+            一样——没有）。<code>match</code>、<code>?</code> 运算符、方法表面与
+            <code>Show</code> 打印器在两种布局上以相同答案跟随；Result 在两种布局上都保持
+            无 <code>unwrap</code> 法则。
+          </p>
+          <p>
+            以指明载体与装箱替代的 E0223 诊断拒绝：
+            <code>Array</code>/<code>Map</code>/<code>Set</code> 元素与键（集合槽位是引用
+            大小的字——消息拼出 <code>Array[BoxedOpt]</code> 配
+            <code>struct BoxedOpt { v: ... }</code> 的替代）与闭包捕获（env 对象存引用
+            大小的槽位）。<code>pub fn</code> 导出 / <code>extern</code> 边界同样拒绝
+            内联枚举（宿主 ABI 携带单值与堆指针）：把值放进一个普通结构体来跨界，或让
+            枚举携带堆载荷以保持装箱。
+          </p>
 
           <h3 id="operators">运算符与优先级</h3>
           <p>最松的结合力最低；每行比它上一行结合得更紧：</p>
@@ -1933,9 +1965,9 @@ fn main() -&gt; i32 {
             <li>
               块内每个族持有一个代码，连续分配：下一个新族取其块内下一个未分配的编号，
               编号从不复用也从不跳过，因此块保持无间隙。检查器块已连续分配到
-              <code>E0221</code>（E0217 顶层常量族、E0218 可变方法族、E0219 From 转换
-              impl 族、E0220 显式类型实参族、E0221 Drop 钩子的 impl 法则），下一个
-              检查器族取已
+              <code>E0223</code>（E0217 顶层常量族、E0218 可变方法族、E0219 From 转换
+              impl 族、E0220 显式类型实参族、E0221 Drop 钩子的 impl 法则、E0222 trait
+              impl 成员资格族、E0223 内联枚举放置族），下一个检查器族取已
               分配最高编号之后的下一个编号。
             </li>
             <li>
@@ -2155,6 +2187,18 @@ fn main() -&gt; i32 {
                   <td>类型检查器</td>
                   <td>Drop 钩子（<code>impl Drop</code>）</td>
                   <td><code>impl Drop for S</code>——运行时的处置行走在一个值的强引用计数到达零时、在内存回到空闲链表之前调用的析构钩子——破坏其头部法则：目标必须是具体堆结构体（值结构体是没有堆身份的内联标量组、枚举重建变体而非原地变更、原始类型与切片没有钩子表面、泛型类型的参数形态没有记录钩子的具体 def），且块恰好携带一个拼作 <code>fn drop(mut self)</code> 的方法、无其他参数、无返回值（普通 <code>self</code> 拼写会把 owning 引用交给钩子、释放行走仍然持有的对象）；泛型参数形式的 impl 被拒绝（每个实例化点名自己的 impl），且 <code>dyn Drop</code> 没有 trait 对象形态（E0206——vtable 按值转发负载）</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0222</code></th>
+                  <td>类型检查器</td>
+                  <td>trait impl 成员资格</td>
+                  <td>trait impl 声明了 trait 未要求的方法——trait 是整个契约，impl 恰好携带其 trait 的要求而无其他（运算符 trait 的唯一方法、From 的 <code>from</code>、Show 的 <code>show</code>、json 树的 <code>toJson</code>/<code>fromJson</code>），因此多余的方法在 impl 处被拒绝（具体与泛型皆然）、不注册到该类型上，拼写它的调用点读到普通的无方法诊断（E0206）</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0223</code></th>
+                  <td>类型检查器</td>
+                  <td>内联枚举</td>
+                  <td>处于内联布局的枚举（每个负载都是非堆类型、最宽变体是一个标签字加两个负载字）被放到该组无法存活的位置：动态集合元素（Array、Map 或 Set 的槽是引用大小的字；内联数组布局尚未落地）、闭包捕获（环境存的是引用大小的槽）、<code>dyn Trait</code> 装箱（箱里存一个引用）、或导出/extern 边界（宿主 ABI 携带单值和堆指针）；每条消息都会给出装箱替代——用一个普通结构体把值装起来</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

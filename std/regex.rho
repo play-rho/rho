@@ -1,4 +1,4 @@
-// version: 1.0.0
+// version: 1.1.0
 /// regex — a regular-expression engine in pure rho: Thompson NFA construction
 /// plus simulation, the honest engineering answer for a wasm language whose
 /// whole program is one linear-memory module.
@@ -165,7 +165,7 @@ fn failErr(msg: string, pos: i32) -> RegexErr {
 /// private — the search internals read them, callers pass the value
 /// around.
 pub struct Regex {
-  prog: Array[Inst],
+  prog: Array[Cell],
   classes: Array[ClassDef],
   nGroups: i32,
   anchored: bool,
@@ -194,6 +194,13 @@ enum Inst {
   AssertStart,
   AssertEnd,
   Match,
+}
+
+// One cell of the NFA program array. Arrays refuse bare enum elements, so
+// every instruction rides in a one-field heap cell; patches replace the
+// whole cell and readers go through `inst`.
+struct Cell {
+  inst: Inst,
 }
 
 // One inclusive code-point range of a character class.
@@ -475,9 +482,6 @@ fn altFold(alts: Array[Ast]) -> Ast {
 /// Compile a pattern to a Regex: one pass over the pattern to an AST,
 /// one pass over the AST to the NFA program. Every refusal in the
 /// module header answers here as a positioned RegexErr.
-///
-/// # Example
-///
 /// Prints `key=val`, then `err at 3: backreferences are not supported: the engine is a linear-time NFA (no backtracking)`.
 pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
   let pat = pattern.chars();
@@ -606,24 +610,25 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
   finishAlt(frames);
   let top = frames.pop();
   let ast = altFold(top.alts);
-  let mut prog: Array[Inst] = Array.new();
-  prog.push(Inst.Save(0));
+  let mut prog: Array[Cell] = Array.new();
+  prog.push(Cell { inst: Inst.Save(0) });
   let mut f = emitAst(prog, ast, n)?;
   let mut outs = f.outs;
   if outs.len() == 0 {
-    let j = emit1(prog, Inst.Jmp(0), n)?;
+    let j = emit1(prog, Cell { inst: Inst.Jmp(0) }, n)?;
     let fresh: Array[i32] = [j * 2];
     outs = fresh;
   }
-  let save1 = emit1(prog, Inst.Save(1), n)?;
+  let save1 = emit1(prog, Cell { inst: Inst.Save(1) }, n)?;
   patchAll(prog, outs, save1);
-  emit1(prog, Inst.Match, n)?;
+  emit1(prog, Cell { inst: Inst.Match }, n)?;
   // The anchored fast path: the program's first non-Save instruction is
   // the start assertion, so the search seeds only position 0.
   let mut pc = 0;
   let mut anchored = false;
   while pc < prog.len() {
-    match prog[pc] {
+    let cell = prog[pc];
+    match cell.inst {
       Inst.Save(_) => {
         pc += 1;
       },
@@ -894,25 +899,26 @@ fn chCp(e: EscOut) -> i32 {
 
 // One pending jump target: the instruction index times two plus the arm
 // (0 = Split's first, 1 = Split's second or a Jmp's only target).
-fn patchAt(mut prog: Array[Inst], site: i32, target: i32) {
+fn patchAt(mut prog: Array[Cell], site: i32, target: i32) {
   let idx = site / 2;
   let slot = site % 2;
-  match prog[idx] {
+  let cell = prog[idx];
+  match cell.inst {
     Inst.Split(a, b) => {
       if slot == 0 {
-        prog[idx] = Inst.Split(target, b);
+        prog[idx] = Cell { inst: Inst.Split(target, b) };
       } else {
-        prog[idx] = Inst.Split(a, target);
+        prog[idx] = Cell { inst: Inst.Split(a, target) };
       }
     },
     Inst.Jmp(_) => {
-      prog[idx] = Inst.Jmp(target);
+      prog[idx] = Cell { inst: Inst.Jmp(target) };
     },
     _ => {},
   }
 }
 
-fn patchAll(prog: Array[Inst], sites: Array[i32], target: i32) {
+fn patchAll(prog: Array[Cell], sites: Array[i32], target: i32) {
   let mut i = 0;
   while i < sites.len() {
     patchAt(prog, sites[i], target);
@@ -922,7 +928,7 @@ fn patchAll(prog: Array[Inst], sites: Array[i32], target: i32) {
 
 // Append one instruction behind the compilation-limit wall; `patLen` is
 // where the cap error points (the whole pattern's doing).
-fn emit1(mut prog: Array[Inst], inst: Inst, patLen: i32) -> Result[i32, RegexErr] {
+fn emit1(mut prog: Array[Cell], inst: Cell, patLen: i32) -> Result[i32, RegexErr] {
   if prog.len() >= progCap() {
     return Result.Err(failErr("program too large (10000 instruction cap)", patLen));
   }
@@ -938,17 +944,17 @@ struct Frag {
   outs: Array[i32],
 }
 
-fn emitAst(mut prog: Array[Inst], a: Ast, patLen: i32) -> Result[Frag, RegexErr] {
+fn emitAst(mut prog: Array[Cell], a: Ast, patLen: i32) -> Result[Frag, RegexErr] {
   match a {
     Ast.Empty => {
       let f = Frag { entry: prog.len(), outs: Array.new() };
       Result.Ok(f)
     },
-    Ast.Char(c) => emitSimple(prog, Inst.Char(c), patLen),
-    Ast.Any => emitSimple(prog, Inst.Any, patLen),
-    Ast.Class(k) => emitSimple(prog, Inst.Class(k), patLen),
-    Ast.Start => emitSimple(prog, Inst.AssertStart, patLen),
-    Ast.End => emitSimple(prog, Inst.AssertEnd, patLen),
+    Ast.Char(c) => emitChar(prog, c, patLen),
+    Ast.Any => emitAny(prog, patLen),
+    Ast.Class(k) => emitClass(prog, k, patLen),
+    Ast.Start => emitAssertStart(prog, patLen),
+    Ast.End => emitAssertEnd(prog, patLen),
     Ast.Cat(x, y) => {
       // The left spine is walked iteratively so a long literal run
       // cannot overflow the emit stack; its length is what the
@@ -987,9 +993,9 @@ fn emitAst(mut prog: Array[Inst], a: Ast, patLen: i32) -> Result[Frag, RegexErr]
     Ast.Alt(list) => emitAlt(prog, list, patLen),
     Ast.Group(child, slot) => {
       if slot >= 0 {
-        let s0 = emit1(prog, Inst.Save(slot), patLen)?;
+        let s0 = emitSave(prog, slot, patLen)?;
         let f = emitAst(prog, child, patLen)?;
-        let s1 = emit1(prog, Inst.Save(slot + 1), patLen)?;
+        let s1 = emitSave(prog, slot + 1, patLen)?;
         patchAll(prog, f.outs, s1);
         Result.Ok(Frag { entry: s0, outs: Array.new() })
       } else {
@@ -1000,9 +1006,55 @@ fn emitAst(mut prog: Array[Inst], a: Ast, patLen: i32) -> Result[Frag, RegexErr]
   }
 }
 
-fn emitSimple(mut prog: Array[Inst], inst: Inst, patLen: i32) -> Result[Frag, RegexErr] {
+fn emitSimple(mut prog: Array[Cell], inst: Cell, patLen: i32) -> Result[Frag, RegexErr] {
   let at = emit1(prog, inst, patLen)?;
   Result.Ok(Frag { entry: at, outs: Array.new() })
+}
+
+// The per-instruction emit spellings: each owns its one cell construction
+// (and the lowering temporaries that come with it) inside its own small
+// frame, so the recursive walker's own frame stays at its pre-cell size —
+// the 100-deep nesting compile rides on that frame.
+fn emitChar(prog: Array[Cell], c: char, patLen: i32) -> Result[Frag, RegexErr] {
+  emitSimple(prog, Cell { inst: Inst.Char(c) }, patLen)
+}
+
+fn emitAny(prog: Array[Cell], patLen: i32) -> Result[Frag, RegexErr] {
+  emitSimple(prog, Cell { inst: Inst.Any }, patLen)
+}
+
+fn emitClass(prog: Array[Cell], k: i32, patLen: i32) -> Result[Frag, RegexErr] {
+  emitSimple(prog, Cell { inst: Inst.Class(k) }, patLen)
+}
+
+fn emitAssertStart(prog: Array[Cell], patLen: i32) -> Result[Frag, RegexErr] {
+  emitSimple(prog, Cell { inst: Inst.AssertStart }, patLen)
+}
+
+fn emitAssertEnd(prog: Array[Cell], patLen: i32) -> Result[Frag, RegexErr] {
+  emitSimple(prog, Cell { inst: Inst.AssertEnd }, patLen)
+}
+
+fn emitSave(prog: Array[Cell], slot: i32, patLen: i32) -> Result[i32, RegexErr] {
+  emit1(prog, Cell { inst: Inst.Save(slot) }, patLen)
+}
+
+fn emitJmp0(prog: Array[Cell], patLen: i32) -> Result[i32, RegexErr] {
+  emit1(prog, Cell { inst: Inst.Jmp(0) }, patLen)
+}
+
+fn emitSplit00(prog: Array[Cell], patLen: i32) -> Result[i32, RegexErr] {
+  emit1(prog, Cell { inst: Inst.Split(0, 0) }, patLen)
+}
+
+// The optional copy's exit split: the body arm first when greedy, the exit
+// arm first when lazy.
+fn splitTo(sp: i32, target: i32, lazy: bool) -> Cell {
+  if lazy {
+    Cell { inst: Inst.Split(0, target) }
+  } else {
+    Cell { inst: Inst.Split(target, 0) }
+  }
 }
 
 // Alternation, entry-first: the k-1 chain splits are emitted before any
@@ -1010,12 +1062,12 @@ fn emitSimple(mut prog: Array[Inst], inst: Inst, patLen: i32) -> Result[Frag, Re
 // one through its split — written order is priority order. Each body
 // gets an explicit exit (a Jmp placeholder when it has no pending outs)
 // so no body ever falls through into the next one.
-fn emitAlt(mut prog: Array[Inst], list: Array[Ast], patLen: i32) -> Result[Frag, RegexErr] {
+fn emitAlt(mut prog: Array[Cell], list: Array[Ast], patLen: i32) -> Result[Frag, RegexErr] {
   let k = list.len();
   let mut splits: Array[i32] = Array.new();
   let mut i = 0;
   while i < k - 1 {
-    let sp = emit1(prog, Inst.Split(0, 0), patLen)?;
+    let sp = emitSplit00(prog, patLen)?;
     splits.push(sp);
     i += 1;
   }
@@ -1027,7 +1079,7 @@ fn emitAlt(mut prog: Array[Inst], list: Array[Ast], patLen: i32) -> Result[Frag,
     entries.push(f.entry);
     let mut outs = f.outs;
     if outs.len() == 0 {
-      let j = emit1(prog, Inst.Jmp(0), patLen)?;
+      let j = emitJmp0(prog, patLen)?;
       let fresh: Array[i32] = [j * 2];
       outs = fresh;
     }
@@ -1045,7 +1097,7 @@ fn emitAlt(mut prog: Array[Inst], list: Array[Ast], patLen: i32) -> Result[Frag,
     } else {
       entries[k - 1]
     };
-    prog[splits[i]] = Inst.Split(entries[i], secondTarget);
+    prog[splits[i]] = Cell { inst: Inst.Split(entries[i], secondTarget) };
     i += 1;
   }
   Result.Ok(Frag { entry: splits[0], outs: allOuts })
@@ -1061,7 +1113,7 @@ fn emitAlt(mut prog: Array[Inst], list: Array[Ast], patLen: i32) -> Result[Frag,
 // continuation; greedy prefers the bodies (longest first), lazy the
 // exits (shortest first). {0}: one Jmp — the empty match.
 fn emitRepeat(
-  mut prog: Array[Inst],
+  mut prog: Array[Cell],
   child: Ast,
   n: i32,
   m: i32,
@@ -1069,14 +1121,14 @@ fn emitRepeat(
   patLen: i32,
 ) -> Result[Frag, RegexErr] {
   if n == 0 && m == 0 {
-    let j = emit1(prog, Inst.Jmp(0), patLen)?;
+    let j = emitJmp0(prog, patLen)?;
     let outs: Array[i32] = [j * 2];
     Result.Ok(Frag { entry: j, outs: outs })
   } else {
     if m == -1 && n == 0 {
-      let j = emit1(prog, Inst.Jmp(0), patLen)?;
+      let j = emitJmp0(prog, patLen)?;
       let f = emitAst(prog, child, patLen)?;
-      let sp = emit1(prog, Inst.Split(0, 0), patLen)?;
+      let sp = emitSplit00(prog, patLen)?;
       patchAll(prog, f.outs, sp);
       prog[sp] = wrapSplit(sp, f.entry, lazy);
       patchAt(prog, j * 2, sp);
@@ -1084,10 +1136,10 @@ fn emitRepeat(
     } else {
       if m == -1 {
         let head = emitCopies(prog, child, n, patLen)?;
-        let j = emit1(prog, Inst.Jmp(0), patLen)?;
+        let j = emitJmp0(prog, patLen)?;
         patchAll(prog, head.1, j);
         let f = emitAst(prog, child, patLen)?;
-        let sp = emit1(prog, Inst.Split(0, 0), patLen)?;
+        let sp = emitSplit00(prog, patLen)?;
         patchAll(prog, f.outs, sp);
         prog[sp] = wrapSplit(sp, f.entry, lazy);
         patchAt(prog, j * 2, sp);
@@ -1100,17 +1152,13 @@ fn emitRepeat(
         let mut exits: Array[i32] = Array.new();
         let mut k = 0;
         while k < cnt {
-          let sp = emit1(prog, Inst.Split(0, 0), patLen)?;
+          let sp = emitSplit00(prog, patLen)?;
           if entry == -1 {
             entry = sp;
           }
           patchAll(prog, outs, sp);
           let f = emitAst(prog, child, patLen)?;
-          prog[sp] = if lazy {
-            Inst.Split(0, f.entry)
-          } else {
-            Inst.Split(f.entry, 0)
-          };
+          prog[sp] = splitTo(sp, f.entry, lazy);
           exits.push(exitSite(sp, lazy));
           outs = f.outs;
           k += 1;
@@ -1134,11 +1182,11 @@ fn emitRepeat(
 
 // The split that wraps one starred copy: greedy tries the body first,
 // lazy the exit (which falls to sp + 1, right past the split).
-fn wrapSplit(sp: i32, bodyEntry: i32, lazy: bool) -> Inst {
+fn wrapSplit(sp: i32, bodyEntry: i32, lazy: bool) -> Cell {
   if lazy {
-    Inst.Split(sp + 1, bodyEntry)
+    Cell { inst: Inst.Split(sp + 1, bodyEntry) }
   } else {
-    Inst.Split(bodyEntry, sp + 1)
+    Cell { inst: Inst.Split(bodyEntry, sp + 1) }
   }
 }
 
@@ -1154,7 +1202,7 @@ fn exitSite(sp: i32, lazy: bool) -> i32 {
 // the threading is positional plus an explicit patch when a copy has
 // pending outs).
 fn emitCopies(
-  prog: Array[Inst],
+  prog: Array[Cell],
   child: Ast,
   count: i32,
   patLen: i32,
@@ -1285,7 +1333,7 @@ fn listPut(mut items: Array[i32], at: i32, v: i32) {
 // the walk: everything this closure could still add is lower priority
 // than the match found.
 fn route(
-  prog: Array[Inst],
+  prog: Array[Cell],
   nslots: i32,
   gen: Array[i32],
   caps: Array[i32],
@@ -1306,7 +1354,8 @@ fn route(
   pushThread(gen, caps, stack, nslots, startPc, srcBase, -1, -1, stamp);
   while stack.len() > 0 && sc.cell[1] == 0 {
     let pc = stack.pop();
-    match prog[pc] {
+    let cell = prog[pc];
+    match cell.inst {
       Inst.Split(x, y) => {
         // Push y first: the stack pops x before y, so the first arm's
         // whole subtree is explored before the second — the priority
@@ -1353,8 +1402,9 @@ fn route(
 }
 
 // Does the consuming instruction at pc match character `c`?
-fn instMatches(prog: Array[Inst], classes: Array[ClassDef], pc: i32, c: char) -> bool {
-  match prog[pc] {
+fn instMatches(prog: Array[Cell], classes: Array[ClassDef], pc: i32, c: char) -> bool {
+  let cell = prog[pc];
+  match cell.inst {
     Inst.Char(x) => c == x,
     Inst.Any => c != '\n',
     Inst.Class(k) => classMatches(classes[k], c as i32),
@@ -1486,7 +1536,7 @@ fn scanOnce(
 // lower priority than the match found.
 fn stepList(
   re: Regex,
-  prog: Array[Inst],
+  prog: Array[Cell],
   classes: Array[ClassDef],
   nslots: i32,
   gen: Array[i32],

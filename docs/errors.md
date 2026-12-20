@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0011` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0222 and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0223` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0223 and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0224` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1156,6 +1156,37 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:5:6: error[E0222]: method 'extra' is not a requirement of trait 'Eq2'; a trait impl carries exactly its trait's requirements ('eq2') — move 'extra' into an inherent 'impl P'
+```
+
+<a id="E0223"></a>
+
+### E0223 — inline-enum-placement
+
+`E0223` · type checker · inline enums
+
+an inline enum value (an enum whose every payload is a non-heap type and whose widest variant fits a tag word plus two payload words — `Option[i32]`, a payload-less flag enum, an enum over value structs) is placed where the inline representation cannot live: a dynamic collection element (Array, Map or Set slots are reference-sized words; the inline array layout has not landed yet), a closure capture (the closure environment stores reference-sized slots), a `dyn Trait` box (the box stores one reference), or an export/extern boundary (the host ABI carries single values and heap pointers)
+
+**Cause.** an enum on the inline layout is a group of scalar wasm locals — a tag word and payload words — so every placement that would box it or embed it in an RC-managed slot is refused until the collection or environment layout stores groups inline
+
+**Fix.** box the value the placement needs: hold it in a plain (heap) struct and store the struct (`Array[BoxedOpt]` over `struct BoxedOpt { v: Option[i32] }`), pass the value as a closure parameter instead of a capture, or keep the enum boxed by giving some variant a heap payload
+
+**Example message.**
+
+```text
+collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals and collection slots are reference-sized words — store a plain struct that holds the value instead
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn main() -> i32 {
+  let xs: Array[Option[i32]] = Array.new();
+  return 0;
+}
+```
+
+```text
+main.rho:2:11: error[E0223]: collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap and collection slots are reference-sized words — store a plain struct that holds the value instead ('Array[BoxedOpt]' over 'struct BoxedOpt { v: Option[i32] }')
 ```
 
 <a id="E0900"></a>

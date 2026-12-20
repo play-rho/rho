@@ -130,6 +130,7 @@ function renameReads(instr: IrInstr, from: number, to: number): number {
       for (const f of instr.fields) f.src = r(f.src);
       break;
     case "allocEnum":
+    case "enumInit":
       for (const p of instr.payloads) p.src = r(p.src);
       break;
     case "allocClosure":
@@ -240,6 +241,7 @@ function coalesceFunc(fn: IrFunc): void {
         for (const f of instr.fields) bump(f.src);
         break;
       case "allocEnum":
+      case "enumInit":
         for (const p of instr.payloads) bump(p.src);
         break;
       case "allocClosure":

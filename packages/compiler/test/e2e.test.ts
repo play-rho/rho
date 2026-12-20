@@ -2952,7 +2952,9 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
       ["f64", "'f64'"],
       ["f32", "'f32'"],
       ["Array[i32]", "'Array[i32]'"],
-      ["Option[i32]", "'Option[i32]'"],
+      // Option[i32] refuses earlier as a collection element (E0223 — the
+      // inline-enum law), so the hashable-key row carries a boxed Option.
+      ["Result[i32, string]", "'Result[i32, string]'"],
       ["(i32) -> i32", undefined],
     ] as const) {
       const map = compile(`fn main() -> i32 { let m: Map[${key}, i32] = map_new(); return 0; }`);
@@ -2984,8 +2986,11 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
     );
     assert.equal(struct.ok, false);
     assert.ok(struct.diagnostics.some((d) => d.message.includes("'P' cannot be hashed")));
+    // A payload-less enum is INLINE now, so the map-key spelling refuses
+    // earlier as a collection element (E0223); the hashable-key law keeps a
+    // boxed enum for its pin.
     const enumKey = compile(
-      "enum E { A, B }\nfn main() -> i32 { let m: Map[E, i32] = map_new(); return 0; }",
+      "enum E { A, B(string) }\nfn main() -> i32 { let m: Map[E, i32] = map_new(); return 0; }",
     );
     assert.equal(enumKey.ok, false);
     assert.ok(enumKey.diagnostics.some((d) => d.message.includes("'E' cannot be hashed")));

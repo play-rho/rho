@@ -14,6 +14,13 @@ struct P {
   x: i32,
 }
 
+// Arrays refuse bare enum elements, so the enum-fill leg rides in a
+// one-field cell struct; the cell is immutable, so the shared-fill law
+// reads through it unchanged.
+struct OptCell {
+  v: Option[i32],
+}
+
 fn tabulated() -> i32 {
   // The closure runs once per index; the counter capture proves the call
   // count, the slots' values prove the indexes.
@@ -61,17 +68,19 @@ fn fillOnce() -> i32 {
 }
 
 fn sharedImmutable() -> i32 {
-  // string / enum / tuple fills share the one value across the slots (all
-  // immutable), and Option.None rides as the fill like any enum value.
+  // string fills share the one value across the slots (immutable); enum
+  // values refuse the element slot outright, so the Option.None leg rides
+  // in OptCell cells, one fresh cell per slot through the tabulate overload
+  // (a cell is a mutable reference type, so the length-fill law refuses it).
   let s: Array[string] = Array.new(2, "xy");
   let mut lens = 0;
   for v in s {
     lens += v.len();
   }
-  let o: Array[Option[i32]] = Array.new(3, Option.None);
+  let o: Array[OptCell] = Array.new(3, fn(i) => OptCell { v: Option.None });
   let mut none = 0;
-  for v in o {
-    if v.isNone() {
+  for c in o {
+    if c.v.isNone() {
       none += 1;
     }
   }
@@ -175,7 +184,7 @@ fn main() -> i32 {
   let s = test.eqI32(s, "the fill value evaluates exactly once", 1, fillOnce());
   let s = test.eqI32(
     s,
-    "immutable fills share one value; Option.None fills fine",
+    "immutable fills share one value; the enum rides its cell per slot",
     403,
     sharedImmutable(),
   );

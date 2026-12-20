@@ -113,6 +113,7 @@ function writtenLocal(instr: IrInstr): number | undefined {
     case "allocEnum":
     case "allocClosure":
     case "allocDyn":
+    case "enumInit":
     case "loadLocal":
     case "groupInit":
     case "groupGet":
@@ -208,6 +209,7 @@ function countReads(body: IrInstr[]): Map<number, number> {
           for (const field of instr.fields) note(field.src);
           break;
         case "allocEnum":
+        case "enumInit":
           for (const payload of instr.payloads) note(payload.src);
           break;
         case "allocClosure":

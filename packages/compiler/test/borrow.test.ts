@@ -216,7 +216,10 @@ describe("borrow: IR shape of the selection", () => {
         "rho_array_push8f_b",
         "rho_array_get8f_b",
         "rho_map_set8_b",
-        "rho_map_get8_b",
+        // Map[i32, i64]'s get answers Option[i64] — an INLINE enum, so the
+        // flat (tag, value) lookup flavor carries the site (and its borrowed
+        // twin keeps the receiver law).
+        "rho_map_get8_o_b",
       ],
       "width suffix stays next to the op; `_b` comes last",
     );

@@ -266,6 +266,12 @@ const INDEX = [
     sections: ["Slices"],
   },
   {
+    file: "inline-enums.rho",
+    spec: ["inline enums", "two-layout law", "inline enum"],
+    readme: [],
+    sections: ["Inline enums: the two-layout law"],
+  },
+  {
     file: "mut-self.rho",
     spec: ["mut self", "fn bump(mut self)"],
     readme: ["mut self"],

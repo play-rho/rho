@@ -2346,7 +2346,11 @@ fn main() -> i32 {
     assert.ok(!hasUncheckedRead(result.ir!));
   });
 
-  it("allocating an enum payload (Option) inside the body keeps the checks", () => {
+  it("allocating an enum payload (Option[string]) inside the body keeps the checks", () => {
+    // A HEAP payload keeps the construction an allocation, and an allocation
+    // in the body refuses the hoist — the checks stay. (An inline enum's
+    // construction is a group write, not an allocation, so it does not
+    // refuse; the value laws are unchanged either way.)
     const result = compile(`fn main() -> i32 {
   let mut xs: Array[i32] = array_new();
   let mut i = 0;
@@ -2354,8 +2358,8 @@ fn main() -> i32 {
   let mut s = 0;
   let mut j = 0;
   while j < 10 {
-    let o = if j > 2 { Some(j) } else { None };
-    s += match o { Some(v) => v, None => xs.get(j) };
+    let o = if j > 2 { Some("x") } else { None };
+    s += match o { Some(t) => str_len(t), None => xs.get(j) };
     j += 1;
   }
   s

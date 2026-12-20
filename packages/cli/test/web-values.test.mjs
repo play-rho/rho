@@ -81,14 +81,16 @@ const VALUES_SOURCE = [
   "    Shape.Bare => 0.0,",
   "  }",
   "}",
-  "pub fn find(v: i32) -> Option[i32] {",
-  "  if v > 0 { Some(v) } else { None }",
+  "// The boundary Options ride the BOXED flavor (a string payload): the",
+  "// scalar Option[i32] is an INLINE enum now and cannot cross (E0223).",
+  "pub fn find(v: i32) -> Option[string] {",
+  '  if v > 0 { Some("hit") } else { None }',
   "}",
   "pub fn divide(a: i32, b: i32) -> Result[i32, string] {",
   '  if b == 0 { Result.Err("div by zero") } else { Result.Ok(a / b) }',
   "}",
   "pub fn relay(r: Result[i32, string]) -> Result[i32, string] { r }",
-  "pub fn unwrapOr(o: Option[i32], d: i32) -> i32 {",
+  "pub fn unwrapOr(o: Option[string], d: string) -> string {",
   "  match o {",
   "    Option.Some(v) => v,",
   "    Option.None => d,",
@@ -144,7 +146,7 @@ describe("web glue: the composite mappings through load()", () => {
   it("Option round-trips: Some carries the value, None reads null", async () => {
     await inScratch(async (dir) => {
       const { app } = await buildAndLoad(dir, VALUES_SOURCE);
-      assert.equal(app.find(5), 5);
+      assert.equal(app.find(5), "hit");
       assert.equal(app.find(0), null);
       assert.equal(app.liveObjects(), 0);
     });
@@ -187,8 +189,8 @@ describe("web glue: the composite mappings through load()", () => {
     await inScratch(async (dir) => {
       const { app } = await buildAndLoad(dir, VALUES_SOURCE);
       // Option parameters: null is None (the default answers), a value is Some.
-      assert.equal(app.unwrapOr(null, 7), 7);
-      assert.equal(app.unwrapOr(5, 7), 5);
+      assert.equal(app.unwrapOr(null, "d"), "d");
+      assert.equal(app.unwrapOr("s", "d"), "s");
       // Over a struct inner: null -> None -> the default; an object -> Some.
       assert.equal(app.unwrapPoint(null, 9.5), 9.5);
       assert.equal(app.unwrapPoint({ x: 1.5, y: 2, label: "z" }, 9.5), 1.5);
@@ -197,14 +199,14 @@ describe("web glue: the composite mappings through load()", () => {
       // so EVERY non-null garbage reports the inner phrase alone — the
       // phrase's "or null" suffix never reaches a TypeError (pinned as
       // emitted; the .d.ts carries the mapping's law instead).
-      for (const garbage of ["x", true, 1.5]) {
+      for (const garbage of [7, true, 1.5]) {
         assert.throws(
-          () => app.unwrapOr(garbage, 0),
+          () => app.unwrapOr(garbage, "d"),
           (e) => {
             assert.ok(e instanceof TypeError);
             assert.equal(
               e.message,
-              "unwrapOr: parameter 'o' must be an i32 (integer in [-2147483648, 2147483647])",
+              "unwrapOr: parameter 'o' must be a string",
             );
             return true;
           },
@@ -284,8 +286,8 @@ describe("web glue: the composite mappings through load()", () => {
       );
       assert.match(dts, /\| "Bare";/, "a payload-less variant is its name string");
       assert.match(dts, /\{ tag: "Pigment"; f0: string; f1: number \}/, "a payload variant's fields");
-      assert.match(dts, /find\(v: number\): number \| null;/, "Option spells T | null");
-      assert.match(dts, /unwrapOr\(o: number \| null, d: number\): number;/, "an Option parameter takes T | null");
+      assert.match(dts, /find\(v: number\): string \| null;/, "Option spells T | null");
+      assert.match(dts, /unwrapOr\(o: string \| null, d: string\): string;/, "an Option parameter takes T | null");
       assert.match(dts, /unwrapPoint\(o: ModPoint \| null, d: number\): number;/, "an Option over a struct parameter takes the module-prefixed struct | null");
       assert.match(dts, /divide\(a: number, b: number\): number;/, "a Result result spells the Ok arm");
       assert.match(dts, /@throws ModRhoError<string>/, "the Err arm rides a @throws doc");
@@ -348,13 +350,52 @@ describe("web glue: the composite mappings through load()", () => {
     });
   });
 
-  it("wide payloads cross the glue boundary both ways: Option[i64]/Option[f64], Result[i64, string], bare-variant enum results, mixed-width enum payloads", async () => {
-    // The packed-layout cells the round-trip tests above do not reach: a
-    // wide Some slot sits at the 8-aligned +16 (the descriptor records it),
-    // the glue's BigInt64/Float64 accessors must follow it, and a
-    // mixed-width enum payload keeps every slot at its packed offset. The
-    // descriptors' recorded offsets are asserted alongside the value
-    // round-trips so the two cannot drift.
+  it("an INLINE enum refuses the boundary, naming the boxing alternative", async () => {
+    await inScratch(async (dir) => {
+      // The scalar Options and the payload-less enum results are inline
+      // enums (a group of scalar words the host ABI does not carry): each
+      // build refuses at the boundary with E0223, naming the carrier.
+      const sources = [
+        [
+          "fn main() -> i32 { 0 }",
+          "pub fn find(v: i32) -> Option[i32] {",
+          "  if v > 0 { Some(v) } else { None }",
+          "}",
+          "",
+        ].join("\n"),
+        [
+          "enum Tag3 { First, Second, Third }",
+          "fn main() -> i32 { 0 }",
+          "pub fn tagPick(v: i32) -> Tag3 {",
+          "  match v % 3 { 0 => Tag3.First, 1 => Tag3.Second, _ => Tag3.Third }",
+          "}",
+          "",
+        ].join("\n"),
+      ];
+      for (const source of sources) {
+        const rhoFile = join(dir, "mod.rho");
+        writeFileSync(rhoFile, source);
+        const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"), "--web");
+        assert.equal(build.status, 1, "the inline-enum export is refused");
+        assert.match(`${build.stdout}${build.stderr}`, /error\[E0223\]/, "the refusal is E0223");
+        assert.match(
+          `${build.stdout}${build.stderr}`,
+          /an inline enum is a group of scalar locals/,
+          "the refusal names the inline representation",
+        );
+      }
+    });
+  });
+
+  it("wide payloads cross the glue boundary both ways: Result[i64, string], mixed-width enum payloads", async () => {
+    // The packed-layout cells that still cross boxed: a Result[i64, string]
+    // keeps its wide Ok slot at the 8-aligned +16 (the descriptor records
+    // it), the glue's BigInt accessors follow it, and a mixed-width enum
+    // payload keeps every slot at its packed offset. The scalar Options and
+    // the bare-variant enum result are INLINE enums now — they refuse the
+    // boundary outright (pinned below), so their cells live on the boxed
+    // flavors only. The descriptors' recorded offsets are asserted
+    // alongside the value round-trips so the two cannot drift.
     await inScratch(async (dir) => {
       const source = [
         "enum Wide {",
@@ -363,25 +404,12 @@ describe("web glue: the composite mappings through load()", () => {
         "  C,",
         "  D(f64),",
         "}",
-        "enum Tag3 { First, Second, Third }",
         "fn main() -> i32 { 0 }",
-        "pub fn wideOpt(v: i64) -> Option[i64] {",
-        "  if v >= 0 { Some(v) } else { None }",
-        "}",
-        "pub fn wideOptParam(o: Option[i64], d: i64) -> i64 {",
-        "  match o { Some(v) => v, None => d }",
-        "}",
-        "pub fn f64Opt(v: f64) -> Option[f64] {",
-        "  if v != 0.0 { Some(v * 2.0) } else { None }",
-        "}",
         "pub fn wideRes(a: i64) -> Result[i64, string] {",
         '  if a >= 0 { Result.Ok(a * 3) } else { Result.Err("negative") }',
         "}",
         "pub fn wideResParam(r: Result[i64, string]) -> i64 {",
         "  match r { Result.Ok(v) => v, Result.Err(e) => str_len(e) as i64 * -1 }",
-        "}",
-        "pub fn tagPick(v: i32) -> Tag3 {",
-        "  match v % 3 { 0 => Tag3.First, 1 => Tag3.Second, _ => Tag3.Third }",
         "}",
         "pub fn wideEcho(w: Wide) -> Wide {",
         "  match w {",
@@ -407,25 +435,15 @@ describe("web glue: the composite mappings through load()", () => {
       const glue = await import(pathToFileURL(join(dir, "mod.js")).href);
       const app = await glue.loadMod(readFileSync(join(dir, "mod.wasm")));
 
-      // Option[i64]: Some carries the exact bigint, None reads null; the
-      // parameter side maps null to None and a bigint to Some at the edges.
-      assert.equal(app.wideOpt(2n ** 53n + 3n), 2n ** 53n + 3n);
-      assert.equal(app.wideOpt(-1n), null);
-      assert.equal(app.wideOptParam(null, 7n), 7n);
-      assert.equal(app.wideOptParam(-(2n ** 63n) + 1n, 7n), -(2n ** 63n) + 1n, "the i64 minimum rides Some exactly");
-      // The i64 parameter law inside the composites too: a safe integer
-      // number converts with BigInt(v) in an Option inner, a Result Ok arm,
-      // and an enum payload slot; reads answer bigint.
-      assert.equal(app.wideOptParam(5, 7n), 5n);
+      // The i64 parameter law inside the composites: a safe integer number
+      // converts with BigInt(v) in a Result Ok arm and an enum payload
+      // slot; reads answer bigint.
       assert.equal(app.wideRes(14), 42n);
       assert.deepEqual(
         app.wideEcho({ tag: "A", f0: 7, f1: 2.5, f2: 7 }),
         { tag: "A", f0: 7n, f1: 2.5, f2: 7 },
       );
       assert.equal(app.wideRead({ tag: "A", f0: 7, f1: 2.5, f2: 7 }), 2.5 + 7 + 7);
-      // Option[f64]: result and parameter.
-      assert.equal(app.f64Opt(1.25), 2.5);
-      assert.equal(app.f64Opt(0.0), null);
       // Result[i64, string]: Ok resolves bigint-exact, Err throws the
       // converted string; a parameter's Err arm hands the class back.
       assert.equal(app.wideRes(5n), 15n);
@@ -438,11 +456,6 @@ describe("web glue: the composite mappings through load()", () => {
       }
       assert.equal(app.wideResParam(21n), 21n);
       assert.equal(app.wideResParam(new glue.ModRhoError("abcd")), -4n, "the Err arm hands the string back");
-      // A bare-variant enum RESULT: the read path returns the variant name.
-      assert.equal(app.tagPick(0), "First");
-      assert.equal(app.tagPick(1), "Second");
-      assert.equal(app.tagPick(2), "Third");
-      assert.equal(app.tagPick(9), "First");
       // A mixed-width enum payload round-trips both ways (the A slots ride
       // the packed law; the recorded offsets are asserted below).
       assert.deepEqual(
@@ -459,8 +472,6 @@ describe("web glue: the composite mappings through load()", () => {
       // The section records the packed offsets the glue just followed.
       const { readRhoAbi } = await import("@play-rho/compiler");
       const abi = readRhoAbi(readFileSync(join(dir, "mod.wasm")));
-      const opt = abi.exports.find((e) => e.name === "wideOpt").result;
-      assert.equal(opt.offset, 16, "Option[i64]'s Some slot is the 8-aligned +16");
       const res = abi.exports.find((e) => e.name === "wideRes").result;
       assert.equal(res.okOffset, 16, "Result[i64, string]'s Ok slot is +16");
       assert.equal(res.errOffset, 12, "the Err string slot stays narrow at +12");

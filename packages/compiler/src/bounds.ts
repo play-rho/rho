@@ -194,6 +194,7 @@ function writerOf(instr: IrInstr): number | undefined {
     case "allocEnum":
     case "allocClosure":
     case "allocDyn":
+    case "enumInit":
       return instr.dst;
     case "declareLocal":
       return instr.local;
@@ -247,6 +248,7 @@ function readOperandsOf(instr: IrInstr): number[] {
     case "allocStruct":
       return instr.fields.map((f) => f.src);
     case "allocEnum":
+    case "enumInit":
       return instr.payloads.map((p) => p.src);
     case "allocClosure":
       return instr.captures.map((c) => c.src);
@@ -2324,7 +2326,8 @@ function applyEffect(
       }
       return;
     }
-    case "allocEnum": {
+    case "allocEnum":
+    case "enumInit": {
       for (const p of instr.payloads) {
         const root = findRoot(p.src, state.roots, ctx);
         if (root !== undefined) killRoot(state, root);

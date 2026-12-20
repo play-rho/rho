@@ -520,6 +520,7 @@ describe("const-at-use: the reader index enumerates exactly what the predicate r
       concatN: { instr: { k: "concatN", dst: 9, pieces: [1, 2] }, reads: [1, 2] },
       allocStruct: { instr: { k: "allocStruct", dst: 9, typeId: 1, size: 16, fields: [{ offset: 8, src: 2, wasm: "i32" }] }, reads: [2] },
       allocEnum: { instr: { k: "allocEnum", dst: 9, typeId: 1, size: 16, variantTag: 0, payloads: [{ slot: 0, offset: 8, src: 3, wasm: "i32" }] }, reads: [3] },
+      enumInit: { instr: { k: "enumInit", dst: 9, tag: 0, payloads: [{ src: 3, wasm: "i32" }] }, reads: [3] },
       allocClosure: { instr: { k: "allocClosure", dst: 9, typeId: 1, size: 24, fnSlot: 0, captures: [{ offset: 16, src: 4, wasm: "i32" }] }, reads: [4] },
       allocDyn: { instr: { k: "allocDyn", dst: 9, typeId: 1, size: 24, vtableSlot: 0, vtableCount: 1, payloadOffset: 16, payload: 5, payloadWasm: "i32" }, reads: [5] },
       loadLocal: { instr: { k: "loadLocal", dst: 9, src: 1, wasm: "i32" }, reads: [1] },

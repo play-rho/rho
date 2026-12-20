@@ -459,6 +459,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   host oracle (String.normalize, Intl.Segmenter, the committed EAW extract),
   a claimcheck probe pins the laws leak-free, and the doc examples are
   pinned in tests/std-docs.
+- **inline enums — the two-layout law** — an enum whose every payload is a
+  non-heap type (scalars, value structs, tuples, fixed arrays, other inline
+  enums; `V128` excepted) and whose widest variant's flattened payload fits a
+  tag word plus two payload words is represented INLINE: the value is a group
+  of plain wasm locals (member 0 the variant-index tag, the payload words
+  after at the alignment rule), copied by value, never allocated, never
+  counted by the reference-counter — a `find` answering `Option[i32]`
+  allocates NOTHING over 100 000 calls (the acceptance pin, IR scan and live
+  objects flat). One heap payload anywhere — a `string`, a `Bytes`, a heap
+  struct — keeps the whole enum on the boxed layout, byte-for-byte the bytes
+  the pre-inline compiler emitted (a fully boxed program's module is pinned
+  byte-identical across the landing). THE WHY: `Option[i32]`-shaped answers —
+  a lookup, a parse, a find — paid a box plus RC traffic per call for a value
+  that is two words; the inline layout makes the absent case free like the
+  value structs made the groups free. Placements: locals, parameters and
+  returns (the multi-value ABI carries an inline enum as its tag plus payload
+  words, so a `Map[K, Option[i32]]` lookup reads as one flat call through the
+  new `rho_map_get_o` runtime flavors with no allocation), and heap-struct
+  fields (the enum's members embed at the field's offset; a field read or
+  write carries exactly the RC traffic a scalar field has — none; the shape
+  `std/deque` used to hold its ring). Payload slots are variant-independent,
+  and each slot's declared word is the WIDEST member any variant puts at that
+  position, so `Yes(i64)` beside `No(pair)` keeps the i64 bit-exact while the
+  narrower variant's word reinterprets at the copy sites (float pairs
+  bit-reinterpret; integer pairs wrap and zero-extend — both bit-preserving
+  for the word itself). `match`, `if let`/`while let`, `?`, the method surface
+  (`isSome`/`isOk`/`unwrap`/`unwrapOr`/`map`/`mapErr` — Result keeps its
+  no-`unwrap` law on both layouts) and the `Show` printer behave identically
+  on both layouts. Refused, each naming the carrier and the boxing
+  alternative in a pointed **E0223** diagnostic (the errors page gained the
+  family): `Array`/`Map`/`Set` elements and keys — the message spells the
+  `Array[BoxedOpt]`-over-`struct BoxedOpt { v: ... }` alternative — and
+  closure captures (the env stores reference-sized slots); the `pub fn`
+  export / `extern` boundary refuses an inline enum too (the host ABI carries
+  single values and heap pointers), which moved the interop demo's absence
+  cell to `Option[string]` — a heap payload keeps it boxed, one pointer
+  across the boundary, the JS story unchanged. The boxed law's corpus
+  migrations, each a version bump with every pin unchanged: **std/deque
+  1.2.0** (ring slots are `Slot[T]` wrapper cells — arrays refuse bare enum
+  elements) and **std/regex 1.1.0** (the compiled program rides one-field
+  `Cell` cells, and the per-instruction emit spellings moved into small
+  scalar-arg helpers so the 100-deep nesting compile keeps its stack
+  budget). Pins: the compiler suite's `inline-enums.test.ts` (zero-allocation
+  find, both-layout method/match, boxed byte-identical and behavior, value-
+  struct payload round-trip, no-RC field, the refusals, the width law,
+  multi-value calls), eleven claimcheck `enum/` probes (the `## enum` section
+  of docs/status.md), and spec/overview.md's "Inline enums: the two-layout
+  law" section (en and zh).
+
 - **`std/iter` 1.5: the lazy view grows the producers — `enumerate`,
   `chunks`, `windows`, `chain`, and the free `lazyZip` / `lazyFlatten`** —
   the exit-shaped terminals beside the fused-loop terminals: the same one

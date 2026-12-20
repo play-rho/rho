@@ -7,8 +7,10 @@ an installed user writes it.
 The rho side is three files. `src/main.rho` is the entry: its `pub fn`s are
 the wasm exports — the scalar/string cells (`distance`, `areaReport`, `pad`)
 and the composite value-mapping cells (`scale` takes and returns a `Vec2`
-struct, `hueCode` an enum, `ratio` an `Option[i32]`, `safeHalf` a
-`Result[f64, string]`) — and its `main` runs the report a `rho run` shows.
+struct, `hueCode` an enum, `ratio` an `Option[string]` — a heap payload, so
+the option stays on the boxed layout an export carries; an all-scalar
+`Option[i32]` would be an inline enum, a group of scalar words the host ABI
+does not move, and exports refuse it — `safeHalf` a `Result[f64, string]`) — and its `main` runs the report a `rho run` shows.
 `src/geom.rho` and `src/format.rho` are the units it imports by relative path
 (`geom.hypot`, `format.fixed`) — and the formatting rules come from the
 toolchain's std: the entry imports `"std/fmt"`, the units import `"std/fmt"`
@@ -49,7 +51,7 @@ app.pad("rho", 8); // "     rho"
 app.scale({ dx: 3, dy: 4 }, 2); // { dx: 6, dy: 8 } — a struct, field by field
 app.hueCode("Plain"); // 0 — a payload-less variant is its name string
 app.hueCode({ tag: "Named", f0: "cerulean" }); // 8 — a payload variant, tagged
-app.ratio(8); // 12 — Option[i32] is number | null (ratio(0) reads null)
+app.ratio(8); // 12 — Option[string] is string | null (ratio(0) reads null)
 app.safeHalf(9); // 4.5 — Result[f64, string] resolves the Ok arm
 // safeHalf(-4) throws AppRhoError with payload "negative input" — the Err arm.
 app.liveObjects(); // the module's leak counter, 0 after clean calls

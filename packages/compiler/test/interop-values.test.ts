@@ -72,8 +72,11 @@ const SOURCE = [
   "  }",
   "}",
   "pub fn echo(s: Shape) -> Shape { s }",
-  "pub fn find(v: i32) -> Option[i32] {",
-  "  if v > 0 { Some(v) } else { None }",
+  // The Option record exercises a BOXED flavor (a string payload): the
+  // scalar Option[i32] is an INLINE enum now and cannot cross the host
+  // boundary (E0223).
+  "pub fn find(v: i32) -> Option[string] {",
+  '  if v > 0 { Some("hit") } else { None }',
   "}",
   "pub fn divide(a: i32, b: i32) -> Result[i32, string] {",
   '  if b == 0 { Result.Err("div by zero") } else { Result.Ok(a / b) }',
@@ -262,7 +265,7 @@ describe("interop values: the composite boundary over the real pipeline", () => 
       ],
     );
     const option = sigOf(wasm, "find").result as RhoAbiValueType & { kind: "option" };
-    assert.deepEqual(option, { kind: "option", size: option.size, tag: option.tag, offset: 12, inner: { kind: "scalar", name: "i32" } });
+    assert.deepEqual(option, { kind: "option", size: option.size, tag: option.tag, offset: 12, inner: { kind: "string" } });
     const res = sigOf(wasm, "divide").result as RhoAbiValueType & { kind: "result" };
     assert.equal(res.ok.kind, "scalar");
     assert.equal(res.err.kind, "string");
@@ -329,13 +332,19 @@ describe("interop values: the composite boundary over the real pipeline", () => 
   });
 
   it("Option reads by packed tag: Some carries the payload at the recorded offset, None is packed into the tag word", async () => {
-    const { ex, view } = await load(SOURCE);
+    const { ex, view, bytes } = await load(SOURCE);
     const option = sigOf(wasm, "find").result as RhoAbiValueType & { kind: "option" };
     {
       const ptr = ex.find(9);
       assert.equal(view().getUint32(ptr + 8, true), option.tag, "Some is variant 0: the tag word is the plain type id");
-      assert.equal(view().getInt32(ptr + option.offset, true), 9, "the payload slot sits at the recorded offset (+12)");
-      assert.equal(option.inner.kind, "scalar");
+      // A string payload rides the object pointer at the recorded offset
+      // (+12): the length is in the pointed-to object's header at +12, the
+      // UTF-8 bytes at +20 — the same shape a rich boundary value has.
+      const inner = view().getUint32(ptr + option.offset, true);
+      const len = view().getUint32(inner + 12, true);
+      const text = new TextDecoder().decode(bytes().subarray(inner + 20, inner + 20 + len));
+      assert.equal(text, "hit", "the payload string rides its own object");
+      assert.equal(option.inner.kind, "string");
       ex.rho_abi_free(ptr);
     }
     {

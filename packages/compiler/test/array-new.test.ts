@@ -151,15 +151,20 @@ describe("Array.new(count, fill): the fill constructor", () => {
     );
   });
 
-  it("immutable shared fills: string, enum and tuple slots hold the one value", async () => {
+  it("immutable shared fills: string and tuple slots hold the one value", async () => {
+    // The enum row moved to the boxed-wrapper spelling (inline enums refuse
+    // collection slots — E0223): the wrapper builds per slot through the
+    // tabulate form (a heap-struct fill refuses the shared-fill spelling),
+    // and the value laws read through it unchanged.
     await runMain(
-      `fn main() -> i32 {
+      `struct BoxedOpt { v: Option[i32] }
+       fn main() -> i32 {
         let s: Array[string] = Array.new(2, "xy");
         let mut lens = 0;
         for v in s { lens += v.len(); }
-        let o: Array[Option[i32]] = Array.new(3, Option.None);
+        let o: Array[BoxedOpt] = Array.new(3, fn(_i) => BoxedOpt { v: Option.None });
         let mut none = 0;
-        for v in o { if v.isNone() { none += 1; } }
+        for b in o { if b.v.isNone() { none += 1; } }
         let t: Array[(i32, i32)] = Array.new(3, (4, 5));
         let mut sum = 0;
         for v in t { sum += v.0 + v.1; }
@@ -167,6 +172,21 @@ describe("Array.new(count, fill): the fill constructor", () => {
       }`,
       40_327,
     );
+  });
+
+  it("an inline enum fill refuses the collection slots with the boxing alternative (E0223)", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let o: Array[Option[i32]] = Array.new(3, Option.None);
+        return 0;
+      }`,
+    );
+    assert.equal(result.ok, false, "the compile must refuse");
+    assert.match(
+      JSON.stringify(result.diagnostics),
+      /collections cannot hold 'Option\[i32\]'/,
+    );
+    assert.match(JSON.stringify(result.diagnostics), /E0223/);
   });
 
   it("the fill form is one allocation: no push helper rides in the module", () => {

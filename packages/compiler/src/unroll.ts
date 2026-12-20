@@ -476,7 +476,7 @@ function cloneInstr(instr: IrInstr): IrInstr {
     out.pieces = [...out.pieces];
   } else if (out.k === "allocStruct") {
     out.fields = out.fields.map((f) => ({ ...f }));
-  } else if (out.k === "allocEnum") {
+  } else if (out.k === "allocEnum" || out.k === "enumInit") {
     out.payloads = out.payloads.map((p2) => ({ ...p2 }));
   } else if (out.k === "allocClosure") {
     out.captures = out.captures.map((c) => ({ ...c }));

@@ -257,6 +257,22 @@ export type IrInstr =
       site?: number;
     }
   /**
+   * Assemble an INLINE enum value (see EnumDef.inline in types.ts) from one
+   * temp per payload slot: the variant constructor's lowering for a
+   * qualifying enum — the allocation it skips is the whole point. Member 0
+   * of the destination group is the variant TAG word (the plain variant
+   * index, not the boxed layout's packed type id — an inline value never
+   * lives on the heap, so it carries no type id); each `payloads` entry then
+   * copies its slot's words into the member span `inlineEnumSlotSpan` names
+   * (a scalar payload is one word; a value-struct or nested-inline-enum
+   * payload copies member-wise from its own group temp). The emitter lowers
+   * this to plain local.get/local.set pairs — no heap object, no RC
+   * traffic, nothing for the disposal walk to see. Every `src` is consumed
+   * (a scalar moves; a group temp's members are read and the temp dies as
+   * the scalar temps inside it do).
+   */
+  | { k: "enumInit"; dst: number; tag: number; payloads: { src: number; wasm: WasmVal }[] }
+  /**
    * Allocate a closure object: header + type tag (the ClosureDef typeId) +
    * table slot of the hoisted body at +12, then the captures. Every capture
    * value is consumed. Value captures were copied/dup'd into their temp by the
@@ -1081,6 +1097,8 @@ export function instrConsumes(instr: IrInstr, operand: number): boolean {
     case "allocStruct":
       return instr.fields.some((f) => f.src === operand);
     case "allocEnum":
+      return instr.payloads.some((p) => p.src === operand);
+    case "enumInit":
       return instr.payloads.some((p) => p.src === operand);
     case "allocClosure":
       return instr.captures.some((c) => c.src === operand);

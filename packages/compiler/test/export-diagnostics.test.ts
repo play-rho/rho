@@ -112,8 +112,11 @@ describe("export restrictions (E0201)", () => {
         "  label: string,",
         "}",
         "enum E {",
+        // A heap payload keeps the enum boxed: an INLINE enum cannot cross
+        // the host boundary (E0223 — the host ABI carries single values and
+        // heap pointers, and the composite record spells heap objects).
         "  A(i32),",
-        "  B,",
+        "  B(string),",
         "}",
         "pub fn swap(p: P) -> P {",
         "  P { x: p.x, label: p.label }",
@@ -121,11 +124,11 @@ describe("export restrictions (E0201)", () => {
         "pub fn pick(e: E) -> E {",
         "  match e {",
         "    E.A(n) => E.A(n),",
-        "    E.B => E.B,",
+        "    E.B(t) => E.B(t),",
         "  }",
         "}",
-        "pub fn find(v: i32) -> Option[i32] {",
-        "  if v > 0 { Some(v) } else { None }",
+        "pub fn find(v: i32) -> Option[string] {",
+        '  if v > 0 { Some("hit") } else { None }',
         "}",
         "pub fn half(v: i32) -> Result[i32, string] {",
         '  if v % 2 == 0 { Result.Ok(v / 2) } else { Result.Err("odd") }',
@@ -162,8 +165,11 @@ describe("export restrictions (E0201)", () => {
       11,
     );
     expectExportError(
-      "pub fn o(o0: Option[Option[i32]]) -> i32 { 0 }",
-      "exported function 'o' takes a 'Option[Option[i32]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      // A fully BOXED nested Option still refuses on the boundary set (the
+      // JS arms would collide); the fully-INLINE spelling now refuses first
+      // with the inline-enum law (E0223) — pinned right below.
+      "pub fn o(o0: Option[Option[string]]) -> i32 { 0 }",
+      "exported function 'o' takes a 'Option[Option[string]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
       9,
       11,
     );

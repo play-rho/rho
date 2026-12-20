@@ -882,6 +882,13 @@ class SccMapper {
             payloads: instr.payloads.map((p) => ({ ...p, src: this.map.get(p.src)! })),
           });
           break;
+        case "enumInit":
+          out.push({
+            ...instr,
+            dst: this.map.get(instr.dst)!,
+            payloads: instr.payloads.map((p) => ({ ...p, src: this.map.get(p.src)! })),
+          });
+          break;
         case "allocClosure":
           // The funcref-table slot is module-global: mapped bodies keep it.
           out.push({
