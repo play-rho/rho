@@ -100,8 +100,11 @@ describe("emit: demand-driven runtime", () => {
     );
     // alloc + the disposal walk (drop, push, child) + __rho_trap (the walk's
     // drop stack can grow) + the class-size/index helpers behind the recycle
-    // law + the leak counter + main + _start.
-    assert.equal(bodyCount(wasm), 11);
+    // law + the leak counter + main + _start. The field reads borrow their
+    // base (the borrow-sandwich pass deletes the dup/drop pair around them),
+    // so `rho_dup`'s body is out of demand — one body fewer than the
+    // pre-elision 11.
+    assert.equal(bodyCount(wasm), 10);
   });
 
   it("an integer interpolation formats straight into the concat buffer", () => {

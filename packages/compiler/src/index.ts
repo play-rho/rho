@@ -20,6 +20,7 @@ import { unrollCountingLoops } from "./unroll.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
+import { elideBorrowSandwiches } from "./rcborrow.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
@@ -391,6 +392,11 @@ function compileChecked(
   // IR level (non-heap operands only, so no RC interaction); the balance
   // verifier re-checks the module after it, like after every IR pass.
   coalesceTempLocals(ir);
+  // Borrow-sandwich elision deletes the paired dup/drop around borrow-only
+  // reads of heap locals (field/tag reads, storeField bases, borrowed call
+  // arguments) — pure RC traffic the read never needed. The balance
+  // verifier re-checks the module after it, like after every IR pass.
+    elideBorrowSandwiches(ir);
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
   if (!rcVerify.ok) {

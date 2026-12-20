@@ -41,6 +41,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   console on page unload, and `debug = "full"` stays a debugger's request
   (the DAP adapter), never a mode's.
 
+- **field reads borrow their base: the borrow-sandwich pass deletes the
+  paired increment/decrement around borrow-only reads** — rc-insert's read
+  discipline turned every read of a heap local into `dup t, x` plus a release
+  of `t`, even when the window's consumer only reads: a scalar field load, a
+  `storeField` container base, a borrowed call's receiver or argument. The
+  pass (rcborrow.ts, between temp-local coalescing and the balance verifier)
+  deletes the pair and points the reads at the source slot: the temp may ride
+  borrow positions only, the source is never written or consumed inside the
+  window (a consumed slot is emitter-zeroed; a borrowRecv `callIndirect`
+  callee is a read and composes with the borrowed-env convention, while the
+  `cfnref$` owned-env thunks' dup'd closure arguments stay real transfers
+  that refuse), no control instruction sits between, and nested windows
+  rewrite outer-first. The object's count never rises and never reaches 0,
+  so weak-timing modules observe identical answers and the verifier's law is
+  unchanged. Measured: the particle-system get/mutate/set loop runs ~2x
+  faster (32.3 vs 64.4 ms at 2M steps, the six dup/drop pairs per iteration
+  were the loop's dominant cost), json@8MiB lands on the noise floor, and the
+  record carries one honest regression with its mechanism pinned (the
+  allocate-then-read shape's removed calls were hiding its store-to-load
+  exposure — the stack-allocation design in lab/notes/escape-analysis.md is
+  that shape's fix, with the shadow-stack emitter hooks named). Final-IR
+  dup/drop: 40-image-pipeline 1057/1805 -> 486/1234, 48-compress 557/944 ->
+  389/776, json 514/1087 -> 452/1025. See lab/notes/escape-analysis.md and
+  lab/results/escape-proto.json.
 - **the loop-invariant hoist resolves the compound-index form's dup-temp
   receiver to its invariant source** — `counts[b] += 1` in a loop lowers the
   receiver to a per-iteration `dup` of the outer table, and the hoist scan
