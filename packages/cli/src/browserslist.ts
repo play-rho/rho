@@ -1,27 +1,21 @@
 /**
- * Browserslist auto-config for the wasm feature gates.
- *
- * The plugin's job: when the user has NOT configured the plugin's compile
- * features explicitly, read the project's browserslist config (a
+ * Browserslist auto-config for the wasm feature gates — the mapping the
+ * build integrations apply when the user has NOT configured the compile
+ * features explicitly: read the project's browserslist config (a
  * `.browserslistrc` file or the `browserslist` field of a package.json,
- * found by walking up from the vite root — plain fs reads, this module is
- * Node-only build-side code) and map it onto the feature gates that have a
- * deployment answer. The mapping is per feature: a query that provably
- * selects engines carrying a feature keeps it; one that can select engines
- * without it turns it off (an INFO log names the query that decided); a
- * feature the plugin carries no availability data for — the reserved
- * tiers — is never auto-enabled (conservative: no config can prove them,
- * so they need explicit `rhoPlugin({ features: [...] })`). Explicit plugin
- * configuration (`rhoPlugin({ features: ... })`) always wins.
+ * found by walking up from the project root — plain fs reads, this module
+ * is Node-only build-side code) and map it onto the feature gates that
+ * have a deployment answer. The vite and webpack plugins both run this
+ * mapping; explicit configuration always wins over it.
  *
  * This is NOT a browserslist implementation. There is no caniuse data, no
- * usage statistics, no full query grammar: the plugin answers ONE question —
- * "can every selected engine compile wasm SIMD?" — over the common subset
- * of queries, with a conservative law:
+ * usage statistics, no full query grammar: the module answers ONE question
+ * — "can every selected engine compile wasm SIMD?" — over the common
+ * subset of queries, with a conservative law:
  *
  * - a query that provably selects SIMD-capable engines votes CAPABLE;
  * - a query that provably selects engines below the cutoffs, or that the
- *   plugin cannot prove either way (usage percentages, unbounded
+ *   module cannot prove either way (usage percentages, unbounded
  *   complements), votes MIXED — and one MIXED query disables SIMD;
  * - a query the parser does not understand at all is an ERROR, named
  *   honestly, so a typo never silently changes the compiled output.
@@ -68,7 +62,7 @@ const SIMD_FAMILIES: Readonly<Record<string, Family>> = {
   op_mob: { cutoff: 80, label: "Opera Mobile 80", lastMax: 12 },
   samsung: { cutoff: 16, label: "Samsung Internet 16", lastMax: 12 },
   // The Android system WebView has been evergreen Chromium for years (its
-  // caniuse row reports no usable history); the plugin pins it to the
+  // caniuse row reports no usable history); the mapping pins it to the
   // Chromium cutoff.
   android: { cutoff: 91, label: "Android WebView 91", lastMax: 40 },
   and_chr: { cutoff: 91, label: "Chrome for Android 91", lastMax: 40 },
@@ -82,7 +76,7 @@ const SIMD_FAMILIES: Readonly<Record<string, Family>> = {
   kaios: { cutoff: Number.POSITIVE_INFINITY, label: "KaiOS (never shipped wasm SIMD)", lastMax: 0 },
 };
 
-/** Browserslist's alias spellings this plugin normalizes. */
+/** Browserslist's alias spellings this module normalizes. */
 const FAMILY_ALIASES: Readonly<Record<string, string>> = {
   ios: "ios_saf",
   safari_ios: "ios_saf",
@@ -115,10 +109,10 @@ export interface BrowserslistSource {
  * field over a `.browserslistrc` file (the same order browserslist
  * documents). The `BROWSERSLIST`/`BROWSERSLIST_CONFIG` environment
  * variables are not honored here — a build pipeline that needs them can
- * pass the plugin the decision explicitly. Returns null when no config
- * exists up the tree: the plugin keeps the compiler's defaults and says
- * nothing (a project without a browserslist has made no claim about its
- * targets).
+ * pass the integration the decision explicitly. Returns null when no
+ * config exists up the tree: the integration keeps the compiler's defaults
+ * and says nothing (a project without a browserslist has made no claim
+ * about its targets).
  */
 export function findBrowserslistConfig(root: string): BrowserslistSource | null {
   let dir = root;
@@ -135,7 +129,7 @@ export function findBrowserslistConfig(root: string): BrowserslistSource | null 
         }
       } catch {
         // An unparseable package.json: not this module's error to raise —
-        // vite's own config loading will trip over it too.
+        // the build tool's own config loading will trip over it too.
       }
     }
     const rcPath = join(dir, ".browserslistrc");
@@ -197,10 +191,10 @@ type Vote = { kind: "capable" } | { kind: "mixed"; reason: string };
  * provably safe — any other complement is unbounded), `dead`, usage
  * percentages, `since <year>`, `last N versions` (optionally per family),
  * and `<family> <spec>` with `> >= < <=`, ranges, `all`, and single
- * versions. Anything else is an error, so a query the plugin misreads can
+ * versions. Anything else is an error, so a query the parser misreads can
  * never silently flip the gate.
  */
-function evaluateQuery(raw: string): Vote {
+function evaluateQuery(raw: string, remedy: string): Vote {
   const query = raw.toLowerCase().replace(/\s+/g, " ").trim();
 
   if (query === "defaults") {
@@ -334,11 +328,11 @@ function evaluateQuery(raw: string): Vote {
   }
 
   // `node current`-style pseudo-versions and anything else: an honest
-  // error, not a guess. The escape hatch is explicit plugin configuration.
+  // error, not a guess. The escape hatch is explicit feature configuration.
   throw new Error(
     `unsupported browserslist query '${raw}' — this plugin parses <browser> <version> lists (with > >= < <=, ranges, all), ` +
       `defaults, dead, not dead, usage percentages, since <year>, last <N> versions and <browser> ESR; ` +
-      `configure rhoPlugin({ features: ... }) to decide the feature gates yourself`,
+      `configure ${remedy} to decide the feature gates yourself`,
   );
 }
 
@@ -349,6 +343,17 @@ function normalizeFamily(name: string): string {
 }
 
 /**
+ * How the refusals name the escape hatch. The default is the vite plugin's
+ * spelling — the wording this module's texts shipped with; the webpack
+ * plugin passes its own option's name, so the remedy a user reads is the
+ * one their build takes.
+ */
+export interface BrowserslistOptions {
+  /** The option's spelling in the refusal texts (`rhoPlugin({ features: ... })`). */
+  remedy?: string;
+}
+
+/**
  * The SIMD row of the per-feature mapping, kept under its historical name:
  * SIMD stays available only when EVERY query provably selects SIMD-capable
  * engines. One MIXED vote turns it off (conservative: a module with v128
@@ -356,10 +361,11 @@ function normalizeFamily(name: string): string {
  * reading wins), and one unparseable query fails the build with the query
  * named.
  */
-export function browserslistSimdDecision(queries: string[]): SimdDecision {
+export function browserslistSimdDecision(queries: string[], opts?: BrowserslistOptions): SimdDecision {
+  const remedy = opts?.remedy ?? "rhoPlugin({ features: ... })";
   let mixedReason: string | undefined;
   for (const query of queries) {
-    const vote = evaluateQuery(query);
+    const vote = evaluateQuery(query, remedy);
     if (vote.kind === "mixed" && mixedReason === undefined) {
       mixedReason = vote.reason;
     }
@@ -381,16 +387,21 @@ export interface FeatureDecision {
 
 /**
  * Map a browserslist config onto the requested feature list, per feature —
- * the plugin's SIMD rule generalized. `"simd"` votes through the family
- * table above (the one tier whose availability data the repo pins); every
- * other tier is reserved: this plugin carries no availability data for it,
- * so no query can prove it and it stays off unless the build spells it
- * explicitly (`rhoPlugin({ features: [...] })`) — a browserslist never
- * auto-enables a reserved tier. An unparseable query fails the build the
- * same way the SIMD row does, whichever features are requested.
+ * the SIMD rule generalized. `"simd"` votes through the family table above
+ * (the one tier whose availability data the repo pins); every other tier is
+ * reserved: this module carries no availability data for it, so no query
+ * can prove it and it stays off unless the build spells it explicitly (the
+ * integration's `features` option) — a browserslist never auto-enables a
+ * reserved tier. An unparseable query fails the build the same way the SIMD
+ * row does, whichever features are requested.
  */
-export function browserslistFeatureDecision(queries: string[], requested: readonly string[]): FeatureDecision[] {
-  const simd = browserslistSimdDecision(queries);
+export function browserslistFeatureDecision(
+  queries: string[],
+  requested: readonly string[],
+  opts?: BrowserslistOptions,
+): FeatureDecision[] {
+  const simd = browserslistSimdDecision(queries, opts);
+  const remedy = opts?.remedy ?? "rhoPlugin({ features: ... })";
   return requested.map((feature) => {
     if (feature === "simd") {
       return { feature, enabled: simd.simd, reason: simd.reason };
@@ -400,15 +411,15 @@ export function browserslistFeatureDecision(queries: string[], requested: readon
       enabled: false,
       reason:
         `the '${feature}' tier is reserved and this plugin carries no availability data to prove it from a browserslist — ` +
-        `configure it explicitly with rhoPlugin({ features: [...] })`,
+        `configure it explicitly with ${remedy}`,
     };
   });
 }
 
 /**
- * The project's browserslist, resolved against the vite root: the config's
- * queries when one exists, null otherwise. (A thin wrapper so the plugin's
- * call site reads as the law it implements.)
+ * The project's browserslist, resolved against the build's root directory:
+ * the config's queries when one exists, null otherwise. (A thin wrapper so
+ * an integration's call site reads as the law it implements.)
  */
 export function browserslistForRoot(root: string): BrowserslistSource | null {
   return findBrowserslistConfig(root);

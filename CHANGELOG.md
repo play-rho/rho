@@ -128,6 +128,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the counter, so re-entry after a trap stays clean.
 
 ### Added
+- **`@play-rho/webpack-plugin` — the webpack build joins the bundler
+  story** — a loader + plugin pair under `packages/webpack-plugin`: the
+  plugin wires one `module.rules` entry (`enforce: "pre"`) and carries the
+  project-level options; the loader compiles every `.rho` import with
+  @play-rho/compiler during the build and serves the same generated
+  ES-module glue the register and the esbuild plugin serve (instantiated
+  once at import time, one binding per `pub fn` plus `main`, `liveObjects`
+  and `setWrite`, the module object as the default export, the wasm riding
+  the source as base64). A `rho.toml` above the source shapes the build
+  exactly as it shapes `rho build` (`[build]`, `[web]`, `[dependencies]`;
+  `import "std/json";` works with no manifest), and the `manifest` option
+  pins one `rho.toml` for sources the walk-up cannot reach. The same
+  artifacts the vite plugin produces: the module JS, and a `.d.ts` beside
+  each `.rho` source and each imported unit (compiled standalone for its
+  own), pinned by `tsc --strict` legs over the fixtures. A compile error is
+  a webpack module build failure carrying the compiler's diagnostics —
+  file, line:col, snippet — never a raw crash. Browser targets: with no
+  `features` spelled, the project's browserslist (found walking up from the
+  webpack context) maps onto the gates with an INFO line naming the
+  deciding query, `rhoWebpackPlugin({ features: ... })` overrides browserslist
+  and manifest alike, and with no opinion anywhere the manifest's own
+  `[build] features` stands (a webpack build has a manifest channel; an
+  absent opinion must not clobber it). The glue is an ES module with
+  top-level await: builds spell `output.module` + `library.type: "module"`
+  and the `topLevelAwait` experiment. Alongside, the loader surface the
+  integrations share moved into `@play-rho/cli`: the browserslist mapping
+  is now `@play-rho/cli/browserslist` (the vite plugin re-exports it under
+  the same names; the refusal texts name the calling integration through a
+  `remedy` option, default unchanged), `generateModuleDeclarations` lives
+  in `@play-rho/cli/embed` beside the other loaders' machinery (the vite
+  plugin re-exports a wrapper pinning its header to its own name),
+  `rhoProjectOptionsForFile` grows the `features` and `manifest` overrides
+  (the gate riding last, like a CLI flag), and the externs refusal of
+  `rhoModuleSurface` names the integration the loader belongs to.
 - **`std/linalg`** — a new unit with the 3D math vocabulary of every
   WebGL/WebGPU scene, written in rho over ONE generic set of value structs:
   the precision is spelled at the instantiation (`Vec3[f32]` for a render

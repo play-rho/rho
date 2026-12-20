@@ -1092,7 +1092,9 @@ Samsung Internet 16, Node 16.4 or Deno 1.9, so code destined for such engines bu
 package.json `browserslist` field, found by walking up from the vite root) onto that gate
 automatically: any selected target that can predate wasm SIMD compiles with `simd = false`,
 an INFO log names the deciding query, a query the plugin cannot parse fails the build
-rather than guessing, and `rhoPlugin({ simd: ... })` always wins. The site
+rather than guessing, and `rhoPlugin({ simd: ... })` always wins. A webpack build gets the same
+automatic gate from `@play-rho/webpack-plugin` (the walk starting at the
+webpack context, `rhoWebpackPlugin({ features: ... })` always winning). The site
 [guide's Build profiles stop](https://play-rho.github.io/rho/docs/guide/) shows the same
 system with its runnable cards; `rho build --help` spells the whole law on the command
 line.
@@ -1225,7 +1227,7 @@ that command, while a lone tarball install sends npm to the registry for its
 
 ```sh
 pnpm --filter @play-rho/compiler --filter @play-rho/cli --filter @play-rho/vite-plugin \
-    --filter @play-rho/register --filter @play-rho/esbuild-plugin \
+    --filter @play-rho/register --filter @play-rho/esbuild-plugin --filter @play-rho/webpack-plugin \
     --filter @play-rho/lsp --filter @play-rho/playground --filter @play-rho/std \
     pack --pack-destination /tmp/rho-packs
 mkdir -p /tmp/rho-consumer && cd /tmp/rho-consumer && npm init -y >/dev/null
@@ -1234,15 +1236,16 @@ npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
             /tmp/rho-packs/play-rho-vite-plugin-<version>.tgz \
             /tmp/rho-packs/play-rho-register-<version>.tgz \
             /tmp/rho-packs/play-rho-esbuild-plugin-<version>.tgz \
+            /tmp/rho-packs/play-rho-webpack-plugin-<version>.tgz \
             /tmp/rho-packs/play-rho-lsp-<version>.tgz \
             /tmp/rho-packs/play-rho-playground-<version>.tgz \
             /tmp/rho-packs/play-rho-std-<version>.tgz
 ```
 
-Every workspace package declares the compiler's `VERSION`, so the eight
+Every workspace package declares the compiler's `VERSION`, so the nine
 tarballs share one `<version>` (`rho version` prints it). The third-party
-dependencies — vite and esbuild for the bundler plugins, the CodeMirror
-packages for the playground — come from the registry as usual; the
+dependencies — vite, esbuild and webpack for the bundler plugins, the
+CodeMirror packages for the playground — come from the registry as usual; the
 `@play-rho/*` ranges are what resolve against the tarballs. Two module-type facts travel with the
 tarballs: `@play-rho/compiler` is ESM-only (its `exports` map carries
 `import` conditions only, so `require()` answers
@@ -1261,6 +1264,7 @@ writes the publish-shaped `"type": "module"` package.json for its consumer.
 | `@play-rho/vite-plugin` | `packages/vite-plugin` | Import `.rho` files directly in a vite app: compiled at build time, emitted as a wasm asset, typed by a generated `.d.ts` | Tested |
 | `@play-rho/register` | `packages/register` | Run `.rho` files from Node: `node --import @play-rho/register app.mjs` compiles every `.rho` import through Node's module hooks | Tested, the documented command run end to end |
 | `@play-rho/esbuild-plugin` | `packages/esbuild-plugin` | Import `.rho` files directly in an esbuild build; a Rollup plugin wraps it (the wrapper ships in its README, pinned by a real `rollup()` build) | Tested |
+| `@play-rho/webpack-plugin` | `packages/webpack-plugin` | Import `.rho` files directly in a webpack build: a loader + plugin pair compiling through the project's `rho.toml`, typed by a generated `.d.ts` | Tested |
 | `rho` | `packages/vscode` | VS Code extension: syntax highlighting and a language-server client | Headless tests against the real language server plus a real-host smoke test (`pnpm --filter rho smoke`); not on the Marketplace |
 | `@play-rho/site` | `packages/site` | The website: landing, playground, guide, spec, style, interop, examples, std reference, api and changelog pages, plus `/bench` | Tested in headless Chrome |
 
@@ -1294,6 +1298,7 @@ packages/std       The standard library as npm-packageable .rho sources (@play-r
 packages/lsp       The language server
 packages/playground  Playground building blocks
 packages/vite-plugin  vite plugin: compile `.rho` imports at build time
+packages/webpack-plugin  webpack plugin + loader: compile `.rho` imports at build time
 packages/vscode    VS Code extension
 packages/site      Website, published to GitHub Pages
 lab/               The performance lab: the kernel suite in rho/Rust/JavaScript, the benchmark runner (`lab/bench-run.mjs` over lab/kernels/bench/), `pnpm bench`, results in lab/results/

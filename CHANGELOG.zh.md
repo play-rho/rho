@@ -102,6 +102,32 @@
   重置计数器，陷阱后的重入依旧干净。
 
 ### 新增
+- **`@play-rho/webpack-plugin` —— webpack 构建加入打包器故事** ——
+  `packages/webpack-plugin` 下的 loader + plugin 组合：插件注入一条
+  `module.rules` 规则（`enforce: "pre"`）并承载项目级选项；loader 在构建
+  期用 @play-rho/compiler 编译每个 `.rho` 导入，供给与 register 和
+  esbuild 插件相同的生成 ES 模块胶水（导入时实例化一次，每个 `pub fn`
+  一个绑定，外加 `main`、`liveObjects` 与 `setWrite`，模块对象作为默认
+  导出，wasm 以 base64 随源码同行）。源文件上方的 `rho.toml` 像塑造
+  `rho build` 一样塑造构建（`[build]`、`[web]`、`[dependencies]`；没有
+  清单时 `import "std/json";` 照常工作），`manifest` 选项可为走不上来的
+  源文件钉住一份 `rho.toml`。vite 插件产出的同一批工件：模块 JS，以及
+  每个源文件（和每个被导入单元——为它单独编译）旁边的 `.d.ts`，由
+  `tsc --strict` 测试腿钉住。编译错误是携带编译器诊断（文件、行:列、
+  源码片段）的 webpack 模块构建失败——绝不是裸崩溃。浏览器目标：未拼写
+  `features` 时，项目的 browserslist（从 webpack context 向上找到）映射
+  到特性门，并输出一条点出决定性查询的 INFO；`rhoWebpackPlugin({ features: ... })` 一并压过 browserslist 与清单；哪儿都没有意见时，
+  清单自己的 `[build] features` 说了算（webpack 构建有清单通道，缺席的
+  意见不得覆盖它）。胶水是带顶层数 await 的 ES 模块：构建需拼写
+  `output.module` + `library.type: "module"` 与 `topLevelAwait` 实验选项。
+  与之同来的还有：集成共享的 loader 面移入 `@play-rho/cli`——browserslist
+  映射现在是 `@play-rho/cli/browserslist`（vite 插件以同名再导出；拒绝
+  文本通过 `remedy` 选项点出调用方集成，默认不变）、
+  `generateModuleDeclarations` 移入 `@play-rho/cli/embed` 与其他 loader
+  机器为伴（vite 插件再导出一个把头部钉在自己名下的包装）、
+  `rhoProjectOptionsForFile` 长出 `features` 与 `manifest` 覆盖（门在
+  最后生效，如 CLI 旗标），`rhoModuleSurface` 的 externs 拒绝点出该
+  loader 所属的集成。
 - **`std/linalg`** —— 一个新单元，收拢每个 WebGL/WebGPU 场景都要说的
   三维数学词汇，用 rho 写在一组泛型值结构体之上：精度在实例化处书写
   （渲染循环的顶点用 `Vec3[f32]`，其外的世界坐标用 `Vec3[f64]`），每个
