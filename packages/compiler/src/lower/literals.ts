@@ -1,0 +1,904 @@
+// The lowering pass, struct/tuple/array/map/set literals and composite hash keys — Lowerer members moved verbatim from lower.ts.
+
+import {
+  ArrayLitExpr,
+  Expr,
+  FieldExpr,
+  IdentExpr,
+  IndexExpr,
+  MapLitExpr,
+  SetLitExpr,
+  StructLitExpr,
+  TupleExpr,
+} from "../ast.js";
+import { KeyHelperSet } from "../checker.js";
+import {
+  IrArgConv,
+  IrFieldInit,
+  IrInstr,
+  IrLocal,
+} from "../ir.js";
+import {
+  ARRAY_BYTE_TYPE_TAG,
+  ARRAY_HEAP_TYPE_TAG,
+  ARRAY_TYPE_TAG,
+  MAP_KHEAP_TYPE_TAG,
+  MAP_KVHEAP_TYPE_TAG,
+  MAP_TYPE_TAG,
+  MAP_VHEAP_TYPE_TAG,
+  RhoType,
+  SET_HEAP_TYPE_TAG,
+  SET_TYPE_TAG,
+  StructType,
+  ValueStructMember,
+  WasmVal,
+  groupTypeMembers,
+  isFixArray,
+  isGroupType,
+  isHeap,
+  isValueStruct,
+  typeName,
+  valueStructFieldSpan,
+  valueStructMembers,
+  wasmOf,
+} from "../types.js";
+import {
+  I32_TYPE,
+  arrayElemSuffix,
+  isByteType,
+  slotSuffix,
+  wideSlotSuffix,
+} from "./shared.js";
+import type { LowererCtor } from "./core.js";
+
+export function WithLiterals<TBase extends LowererCtor>(Base: TBase) {
+return class extends Base {
+
+  lowerStructLit(expr: StructLitExpr, dst: IrLocal | undefined): void {
+    const type = this.typeOf(expr);
+    if (type.kind !== "struct" || dst === undefined) {
+      for (const field of expr.fields) this.evalExpr(field.value, undefined);
+      if (expr.base !== undefined) this.evalExpr(expr.base, undefined);
+      return;
+    }
+    // A value struct literal is the whole point of the value lane: NO
+    // allocation — the fields land in the destination group's consecutive
+    // wasm locals (one per scalar member), assembled by `groupInit`.
+    if (isValueStruct(type)) {
+      this.lowerValueStructLit(expr, type, dst);
+      return;
+    }
+    const structType = type as StructType;
+    const fields: IrFieldInit[] = [];
+    // The listed inits evaluate in WRITTEN order — the spec's law, the same
+    // order call arguments and collection elements evaluate — so a literal
+    // with side-carrying inits observes its own spelling, not the struct's
+    // field layout. (First occurrence wins; a duplicate name is already a
+    // checker error.) Each init lands in a temp first, and the layout-ordered
+    // fields array is assembled afterwards: allocStruct addresses every slot
+    // by offset, so the array's order carries no evaluation meaning.
+    const tempsByName = new Map<string, IrLocal>();
+    const evaluated = new Set<string>();
+    for (const field of expr.fields) {
+      if (evaluated.has(field.name)) continue;
+      evaluated.add(field.name);
+      const temp = this.evalToTemp(field.value, `field.${field.name}`);
+      if (temp !== undefined) tempsByName.set(field.name, temp);
+    }
+    for (const defField of structType.def.fields) {
+      if (defField.size === 0) continue;
+      const temp = tempsByName.get(defField.name);
+      if (temp === undefined) continue;
+      fields.push({
+        offset: defField.offset,
+        src: temp.index,
+        wasm: wasmOf(defField.type) as WasmVal,
+      });
+    }
+    // The struct update's base: evaluated AFTER the listed inits (source
+    // order is evaluation order), read field-wise for everything the listed
+    // inits leave out. The loadField reads copy — a heap field dups its
+    // reference — so the base is not consumed and stays exactly it was.
+    if (expr.base !== undefined) {
+      const baseTemp = this.evalToTemp(expr.base, "updBase");
+      for (const defField of structType.def.fields) {
+        if (defField.size === 0) continue;
+        if (evaluated.has(defField.name)) continue;
+        const wasm = wasmOf(defField.type);
+        if (wasm === "none") continue;
+        if (baseTemp === undefined) continue; // error recovery: slot stays zeroed
+        const copy = this.newTemp(defField.type, `updBase.${defField.name}`);
+        this.emit({
+          k: "loadField",
+          dst: copy.index,
+          local: baseTemp.index,
+          offset: defField.offset,
+          wasm: wasm as WasmVal,
+          heap: isHeap(defField.type),
+        });
+        fields.push({
+          offset: defField.offset,
+          src: copy.index,
+          wasm: wasm as WasmVal,
+        });
+      }
+    }
+    this.emit({
+      k: "allocStruct",
+      dst: dst.index,
+      typeId: structType.def.typeId,
+      size: structType.def.size,
+      fields,
+      site: expr.span.start,
+    });
+  }
+
+  /**
+   * Evaluate the receiver of a mut call as a BORROWED place: the root binding
+   * (plain local, boxed cell, or boxed capture) and every field step each
+   * emit one `borrowed` load, so rc-insert inserts no dup, homes no temp, and
+   * the call receives the caller's own pointer with zero RC operations — the
+   * two-fewer-RC-ops law the design pins (no retain at the site, no drop in
+   * the callee). Returns the IR local holding the borrowed pointer, or
+   * undefined when the shape is not a plain root binding plus field steps
+   * (the checker's place law admits only those; the undefined path makes the
+   * call fall back to the ordinary owned receiver so nothing unsound emits).
+   */
+  evalBorrowedReceiver(expr: Expr): number | undefined {
+    const steps: FieldExpr[] = [];
+    let object = expr;
+    while (object.kind === "FieldExpr") {
+      steps.unshift(object as FieldExpr);
+      object = (object as FieldExpr).object;
+    }
+    let current: number | undefined;
+    if (object.kind === "IdentExpr") {
+      const entry = this.lookupEntry((object as IdentExpr).name);
+      if (entry === undefined) return undefined;
+      if ("capture" in entry) {
+        // A `let mut` captured by this closure: both hops are borrowed loads
+        // — the env keeps its cell, the cell keeps the value — so the read
+        // costs no RC operation and the mutation lands in the shared object.
+        if (entry.boxed !== true || entry.valueType === undefined || entry.cellDef === undefined) {
+          return undefined; // an immutable capture cannot feed a mut call
+        }
+        const cell = this.newTemp(entry.type, "mutRecvCell");
+        const env = this.currentEnvLocal;
+        if (env === undefined || wasmOf(entry.type) === "none") return undefined;
+        this.emit({
+          k: "loadField",
+          dst: cell.index,
+          local: env.index,
+          offset: entry.offset,
+          wasm: wasmOf(entry.type) as WasmVal,
+          heap: true,
+          borrowed: true,
+        });
+        const value = this.newTemp(entry.valueType, "mutRecv");
+        this.emit({
+          k: "loadField",
+          dst: value.index,
+          local: cell.index,
+          offset: entry.cellDef.fields[0]!.offset,
+          wasm: wasmOf(entry.valueType) as WasmVal,
+          heap: isHeap(entry.valueType),
+          borrowed: true,
+        });
+        current = value.index;
+      } else if ("cell" in entry) {
+        // Same-frame boxed binding: the frame local owns the cell; one
+        // borrowed field read hands over the value's pointer.
+        if (wasmOf(entry.valueType) === "none") return undefined;
+        const value = this.newTemp(entry.valueType, "mutRecv");
+        this.emit({
+          k: "loadField",
+          dst: value.index,
+          local: entry.local,
+          offset: entry.cellDef.fields[0]!.offset,
+          wasm: wasmOf(entry.valueType) as WasmVal,
+          heap: isHeap(entry.valueType),
+          borrowed: true,
+        });
+        current = value.index;
+      } else {
+        const local = entry as IrLocal;
+        if (local.wasm === "none") return undefined;
+        const temp = this.newTemp(local.type, "mutRecv");
+        this.emit({ k: "loadLocal", dst: temp.index, src: local.index, wasm: local.wasm, borrow: true });
+        current = temp.index;
+      }
+    } else {
+      return undefined;
+    }
+    for (const step of steps) {
+      const objType = this.typeOf(step.object);
+      if (objType.kind !== "struct") return undefined;
+      const field = objType.def.fields.find((f) => f.name === step.field);
+      if (field === undefined || field.size === 0) return undefined;
+      const temp = this.newTemp(field.type, "mutRecvStep");
+      this.emit({
+        k: "loadField",
+        dst: temp.index,
+        local: current!,
+        offset: field.offset,
+        wasm: wasmOf(field.type) as WasmVal,
+        heap: field.heap,
+        borrowed: true,
+      });
+      current = temp.index;
+    }
+    return current;
+  }
+
+  /**
+   * Whether the chain carries a heap-`Array` index step: the one step kind
+   * that makes a field-write target an indexed PLACE (the element slot holds
+   * a pointer to a shared object, so the write lands in the element itself).
+   * A slice view's element, a fixed array's (those targets resolve through
+   * the group places) and every non-array chain answer false.
+   */
+  chainHasHeapIndexStep(expr: Expr): boolean {
+    if (expr.kind === "IndexExpr") {
+      const objType = this.typeOf(expr.object);
+      if (objType.kind === "array" && isHeap(objType.elem)) return true;
+      return this.chainHasHeapIndexStep(expr.object);
+    }
+    if (expr.kind === "FieldExpr") return this.chainHasHeapIndexStep(expr.object);
+    return false;
+  }
+
+  /**
+   * The borrowed evaluation of an indexed PLACE chain — `items[0]`,
+   * `items[0].inner`, `grid.rows[i].cells[j]`: a chain with at least one
+   * heap-`Array` index step, every step a borrowed read, so writing a field
+   * through the result mutates the shared element object with ZERO RC
+   * operations on the chain (the mutself2 borrowed-receiver law, extended
+   * over index steps). The root binding (or its cell, for a captured `let
+   * mut`) keeps its own reference — a `loadLocal borrow` reads it — each
+   * field step is a `loadField borrowed` (one plain load, no dup), and each
+   * index step is the ordinary bounds-checked `rho_array_get` site flagged
+   * `borrowRecv` + `borrowResult`: the check, the data-pointer load and the
+   * slot load all expand exactly like an owned element read, minus the dup.
+   * The trap record carries the index expression's own span, so a failing
+   * bounds check reports the indexing site's file:line:col like every `a[i]`
+   * read does.
+   *
+   * Undefined for every chain the checker-approved shapes cannot produce
+   * (no index step, a slice or fixed-array step, a non-heap element, a
+   * value-struct field step) — callers fall back to the ordinary owned
+   * evaluation, which is semantically identical (the element read yields the
+   * shared object's own pointer) and only costs the dup/drop pair.
+   */
+  evalBorrowedIndexedPlace(expr: Expr): IrLocal | undefined {
+    if (expr.kind === "IndexExpr") {
+      const objType = this.typeOf(expr.object);
+      if (objType.kind !== "array" || !isHeap(objType.elem)) return undefined;
+      const elem = objType.elem;
+      let base: number | undefined;
+      if (this.chainHasHeapIndexStep(expr.object)) {
+        base = this.evalBorrowedIndexedPlace(expr.object)?.index;
+      } else {
+        // The chain below carries no index step of its own: the binding
+        // root (plain local, same-frame cell or captured cell) and the field
+        // steps over it are the mut-receiver walk's exact shape.
+        base = this.evalBorrowedReceiver(expr.object);
+      }
+      if (base === undefined) return undefined;
+      const idx = this.evalToTemp(expr.index, "elemPlaceIdx");
+      if (idx === undefined) return undefined;
+      const temp = this.newTemp(elem, "elemPlace");
+      const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemPlaceHeap");
+      this.emit({
+        k: "call",
+        dst: temp.index,
+        func: `rho_array_get${arrayElemSuffix(elem)}`,
+        args: [base, idx.index, heapFlag.index],
+        // The receiver is the borrowed chain pointer (never consumed); the
+        // result is the borrowed slot word (never dup'd): the whole read
+        // leaves every reference exactly where it was.
+        borrowRecv: true,
+        borrowResult: true,
+        span: expr.span,
+      });
+      return temp;
+    }
+    if (expr.kind === "FieldExpr") {
+      const inner = this.evalBorrowedIndexedPlace(expr.object);
+      if (inner === undefined) return undefined;
+      const objType = this.typeOf(expr.object);
+      if (objType.kind !== "struct") return undefined;
+      // A group field (a value struct or fixed array) is inline words of the
+      // object — no pointer step to borrow; the value-struct machinery
+      // resolves those chains.
+      if (objType.def.value === true) return undefined;
+      const field = objType.def.fields.find((f) => f.name === expr.field);
+      if (field === undefined || field.size === 0 || !field.heap) return undefined;
+      const temp = this.newTemp(field.type, "elemPlaceStep");
+      this.emit({
+        k: "loadField",
+        dst: temp.index,
+        local: inner.index,
+        offset: field.offset,
+        wasm: wasmOf(field.type) as WasmVal,
+        heap: field.heap,
+        borrowed: true,
+      });
+      return temp;
+    }
+    return undefined;
+  }
+
+  /**
+   * A `value struct` literal: assemble the destination GROUP from one scalar
+   * temp per member — `groupInit` — with no allocation anywhere. Provided
+   * fields evaluate as written; everything the struct update's `..base`
+   * leaves out reads member-wise from the base group (a group temp, only
+   * read). Fields run in declaration order and each contributes its flat
+   * member span (`valueStructFieldSpan`), so the assembled order is exactly
+   * `valueStructMembers` order — the order copies, call operands and the
+   * parameter ABI all use.
+   */
+  lowerValueStructLit(expr: StructLitExpr, type: StructType, dst: IrLocal): void {
+    const providedBy = new Map<string, (typeof expr.fields)[number]>();
+    for (const field of expr.fields) {
+      if (!providedBy.has(field.name)) providedBy.set(field.name, field);
+    }
+    const baseTemp = expr.base !== undefined ? this.evalToTemp(expr.base, "updBase") : undefined;
+    const members: { src: number; wasm: WasmVal }[] = [];
+    for (const defField of type.def.fields) {
+      const span = valueStructFieldSpan(type.def, defField.name);
+      if (span === undefined || span.count === 0) continue;
+      const provided = providedBy.get(defField.name);
+      if (provided !== undefined) {
+        // A provided field of group type: read its members out of the field
+        // temp, which is a group of the FIELD's own type — its members index
+        // 0..count. (The flat `start` offset lives in the ENCLOSING group's
+        // index space; it must never be applied to the field temp's reads.)
+        // A scalar field is one entry straight from its temp.
+        const temp = this.evalToTemp(provided.value, `field.${defField.name}`);
+        if (temp === undefined) {
+          for (let i = 0; i < span.count; i++) {
+            const member = valueStructMembers(type.def)[span.start + i]!;
+            const zero = this.emitZeroOf(member.wasm, `zero.${defField.name}`);
+            members.push({ src: zero.index, wasm: member.wasm });
+          }
+          continue;
+        }
+        this.pushGroupMembers(temp, defField.type, members, `field.${defField.name}`);
+        continue;
+      }
+      // Missing field: read from the struct update's base (a group of the
+      // SAME value-struct type). Error recovery (no base temp) zeroes the
+      // members so the emitted module stays valid.
+      if (baseTemp === undefined) {
+        for (let i = 0; i < span.count; i++) {
+          const member = valueStructMembers(type.def)[span.start + i]!;
+          const zero = this.emitZeroOf(member.wasm, `zero.${defField.name}`);
+          members.push({ src: zero.index, wasm: member.wasm });
+        }
+        continue;
+      }
+      const fieldMembers = isGroupType(defField.type)
+        ? groupTypeMembers(defField.type)
+        : undefined;
+      for (let i = 0; i < span.count; i++) {
+        const copy = this.newTemp(
+          fieldMembers !== undefined ? fieldMembers[i]!.type : defField.type,
+          `updBase.${defField.name}`,
+        );
+        this.emit({
+          k: "groupGet",
+          dst: copy.index,
+          src: baseTemp.index,
+          member: span.start + i,
+          wasm: (fieldMembers !== undefined ? fieldMembers[i]!.wasm : wasmOf(defField.type)) as WasmVal,
+        });
+        members.push({
+          src: copy.index,
+          wasm: (fieldMembers !== undefined ? fieldMembers[i]!.wasm : wasmOf(defField.type)) as WasmVal,
+        });
+      }
+    }
+    this.emit({ k: "groupInit", dst: dst.index, fields: members });
+  }
+
+  /**
+   * Append one flat member entry per member of `type`'s group, reading each
+   * out of `temp` (a group of that same type) at its OWN member index `i` —
+   * the temp is the field's value, so its member list starts at 0. Used by
+   * the value-struct literal for provided nested-group fields.
+   */
+  pushGroupMembers(
+    temp: IrLocal,
+    type: RhoType,
+    members: { src: number; wasm: WasmVal }[],
+    label: string,
+  ): void {
+    if (!isGroupType(type)) {
+      // A scalar field's temp IS the member.
+      members.push({ src: temp.index, wasm: wasmOf(type) as WasmVal });
+      return;
+    }
+    const fieldMembers = groupTypeMembers(type)!;
+    for (let i = 0; i < fieldMembers.length; i++) {
+      const member = fieldMembers[i]!;
+      const copy = this.newTemp(member.type, `${label}.${i}`);
+      this.emit({
+        k: "groupGet",
+        dst: copy.index,
+        src: temp.index,
+        member: i,
+        wasm: member.wasm,
+      });
+      members.push({ src: copy.index, wasm: member.wasm });
+    }
+  }
+
+  /** A zero constant of the given wasm width, as a fresh temp. */
+  emitZeroOf(wasm: WasmVal, label: string): IrLocal {
+    const temp = this.newTemp(
+      wasm === "i64" ? { kind: "prim", name: "i64", wasm: "i64", heap: false } : { kind: "prim", name: "i32", wasm: "i32", heap: false },
+      label,
+    );
+    this.emit({ k: "const", dst: temp.index, wasm, value: 0 });
+    return temp;
+  }
+
+  /**
+   * A tuple literal `(a, b, ...)`: an anonymous struct allocation with the
+   * elements packed at their layout offsets — exactly `lowerStructLit`, minus
+   * the name. Tuple values are heap objects with the ordinary header, so the
+   * RC pass and the drop dispatch treat them like any struct.
+   */
+  lowerTupleExpr(expr: TupleExpr, dst: IrLocal | undefined): void {
+    if (dst === undefined) {
+      for (const elem of expr.elems) this.evalExpr(elem, undefined);
+      return;
+    }
+    const tupleType = this.typeOf(expr);
+    if (tupleType.kind !== "struct") return;
+    const def = tupleType.def;
+    const fields: IrFieldInit[] = [];
+    expr.elems.forEach((elem, i) => {
+      const slot = def.fields[i];
+      if (slot === undefined) return; // error recovery: arity already reported
+      const wasm = wasmOf(slot.type);
+      if (wasm === "none") {
+        this.evalExpr(elem, undefined);
+        return;
+      }
+      const temp = this.evalToTemp(elem, `tuple.${i}`);
+      if (temp === undefined) return; // error recovery: slot stays zeroed
+      fields.push({ offset: slot.offset, src: temp.index, wasm: wasm as WasmVal });
+    });
+    this.emit({
+      k: "allocStruct",
+      dst: dst.index,
+      typeId: def.typeId,
+      size: def.size,
+      fields,
+      site: expr.span.start,
+    });
+  }
+
+  /**
+   * A runtime call the literal lowerings emit: the same shape the builtin
+   * switch's `emitCall` closure produces (conversions only when one is real,
+   * result reinterpretation for f32), factored out so the collection
+   * literals route through the identical call discipline — and the identical
+   * rc-insert shapes (a heap producer into `dst`, a dup'd receiver per
+   * insert that the borrowed-call rewrite folds into the `_b` variants).
+   */
+  emitLiteralCall(
+    dst: IrLocal | undefined,
+    func: string,
+    args: number[],
+    argConv?: (IrArgConv | undefined)[],
+  ): void {
+    const call: IrInstr =
+      dst !== undefined && dst.wasm !== "none"
+        ? { k: "call", dst: dst.index, func, args }
+        : { k: "call", func, args };
+    if (argConv !== undefined && argConv.some((c) => c !== undefined)) {
+      (call as Extract<IrInstr, { k: "call" }>).argConv = argConv;
+    }
+    this.emit(call);
+  }
+
+  /**
+   * Hash-table key modes (same table as lowerBuiltinCall): 1 = string object,
+   * 2 = Bytes object, 0 = any other primitive riding its raw words.
+   */
+  /**
+   * The composite-key law's walks for one key type, or undefined on the
+   * scalar-key path: the checker's synthesis registered the three walks
+   * (hash, eq, clone) and the boxed key type (the composite itself, or the
+   * equivalent anonymous tuple a `value struct` boxes into) under both the
+   * written key type's name and the box's.
+   */
+  compositeKeyHelpers(t: RhoType | undefined): KeyHelperSet | undefined {
+    if (t === undefined) return undefined;
+    return this.check.keyHelpers?.get(typeName(t));
+  }
+
+  /**
+   * The hash-table key flag one key type carries: a composite key is ALWAYS
+   * heap — the slot stores a pointer to the staged (cloned, boxed) key
+   * object — so the table's drop walk releases every entry's key and the
+   * type tag says key-heap even for a `value struct` key.
+   */
+  compositeKeyTableFlag(t: RhoType | undefined): number {
+    return this.compositeKeyHelpers(t) !== undefined ? 1 : t !== undefined && isHeap(t) ? 1 : 0;
+  }
+
+  /**
+   * Stage a composite key for one table operation, from the temp the caller
+   * already made: a heap composite is the key as-is; a `value struct` boxes
+   * member-wise into the equivalent anonymous tuple (one groupGet per scalar
+   * member, one heap tuple the slot stores). The table only ever sees the
+   * boxed pointer, so every composite op's key rides ONE i32 argument.
+   */
+  stageCompositeKey(
+    keyType: RhoType | undefined,
+    keyTemp: IrLocal | undefined,
+    label: string,
+  ): { key: IrLocal; kh: KeyHelperSet } | undefined {
+    const kh = this.compositeKeyHelpers(keyType);
+    if (kh === undefined || keyTemp === undefined) return undefined;
+    let key = keyTemp;
+    const members = keyType !== undefined ? groupTypeMembers(keyType) : undefined;
+    if (members !== undefined) {
+      // A group-shaped key — a value struct or an INLINE enum — rides the
+      // table as the equivalent tuple box: the group's members read out
+      // member-wise and land at the box tuple's own field offsets.
+      const boxDef = (kh.boxType as StructType).def;
+      const fields: IrFieldInit[] = [];
+      members.forEach((slot, i) => {
+        const m = this.newTemp(slot.type, `${label}.member`);
+        this.emit({ k: "groupGet", dst: m.index, src: keyTemp.index, member: i, wasm: wasmOf(slot.type) as WasmVal });
+        fields.push({ offset: boxDef.fields[i]!.offset, src: m.index, wasm: wasmOf(slot.type) as WasmVal });
+      });
+      const box = this.newTemp(kh.boxType, `${label}.box`);
+      this.emit({ k: "allocStruct", dst: box.index, typeId: boxDef.typeId, size: boxDef.size, fields });
+      key = box;
+    }
+    return { key, kh };
+  }
+
+  /**
+   * The hash and eq closure one composite table operation carries: the hash
+   * reads the staged key through the synthesized `__key_hash` (the callee
+   * consumes its own dup'd copy — the staging stays live for the clone), the
+   * eq closure allocates over the synthesized `__key_eq` (a capture-less
+   * fn-reference thunk the runtime dispatches through).
+   */
+  stageCompositeHashEq(
+    key: IrLocal,
+    kh: KeyHelperSet,
+    label: string,
+  ): { h: IrLocal; eq: IrLocal } {
+    const h = this.newTemp(I32_TYPE, `${label}.hash`);
+    // The read rides a loadLocal copy: the hash call and the clone both
+    // consume the staging, so each takes its own dup'd reference (rc-insert
+    // makes the copy owned and the staging dies at scope end).
+    const arg = this.newTemp(I32_TYPE, `${label}.hashArg`);
+    this.emit({ k: "loadLocal", dst: arg.index, src: key.index, wasm: "i32" });
+    this.emit({ k: "call", dst: h.index, func: kh.hash, args: [arg.index] });
+    const eq = this.newTemp(kh.eqFnType, `${label}.eq`);
+    this.emitFnRefAlloc({ fnName: kh.eq, fnType: kh.eqFnType }, eq);
+    return { h, eq };
+  }
+
+  /**
+   * The deep copy one composite INSERT stages before the runtime call:
+   * `__key_clone` consumes a dup'd read of the staged key and the table
+   * stores the fresh copy, so a later write through the caller's reference
+   * cannot corrupt the entry.
+   */
+  stageCompositeClone(key: IrLocal, kh: KeyHelperSet, label: string): IrLocal {
+    const clone = this.newTemp(kh.boxType, `${label}.clone`);
+    // The loadLocal copy law: the clone call consumes its own dup'd
+    // reference of the staged key (see stageCompositeHashEq).
+    const arg = this.newTemp(I32_TYPE, `${label}.cloneArg`);
+    this.emit({ k: "loadLocal", dst: arg.index, src: key.index, wasm: "i32" });
+    this.emit({ k: "call", dst: clone.index, func: kh.clone, args: [arg.index] });
+    return clone;
+  }
+
+  /**
+   * Unbox one composite table entry for a `value struct` key binding: the
+   * slot's key rides the anonymous tuple the operations stage, so the
+   * binding loads the tuple's fields (the box def's own offsets, all
+   * scalars) into fresh temps and assembles the destination group
+   * member-wise. The box temp stays owned by the caller — it dies at the
+   * iteration's scope end while the entry's stored copy keeps its own
+   * reference.
+   */
+  unboxCompositeKey(box: IrLocal, keyType: RhoType, kh: KeyHelperSet, dst: IrLocal, label: string): void {
+    const boxDef = (kh.boxType as StructType).def;
+    const members: { src: number; wasm: WasmVal }[] = [];
+    const vsFields = groupTypeMembers(keyType)!;
+    vsFields.forEach((slot: ValueStructMember, i: number) => {
+      const m = this.newTemp(slot.type, `${label}.unbox`);
+      this.emit({ k: "loadField", dst: m.index, local: box.index, offset: boxDef.fields[i]!.offset, wasm: wasmOf(slot.type) as WasmVal, heap: false });
+      members.push({ src: m.index, wasm: wasmOf(slot.type) as WasmVal });
+    });
+    this.emit({ k: "groupInit", dst: dst.index, fields: members });
+  }
+
+  /**
+   * The full composite-key staging one literal insertion shares: box (a
+   * value struct's group), deep copy, cached hash, eq closure — the exact
+   * sequence the `set` builtin's composite path spells, factored for the
+   * literal lowerings that reach it from outside the builtin switch.
+   */
+  stageLitCompositeKey(
+    kh: KeyHelperSet,
+    keyType: RhoType | undefined,
+    keyTemp: IrLocal,
+    label: string,
+  ): { clone: IrLocal; h: IrLocal; eq: IrLocal } | undefined {
+    const staged = this.stageCompositeKey(keyType, keyTemp, label);
+    if (staged === undefined) return undefined;
+    const clone = this.stageCompositeClone(staged.key, kh, label);
+    const { h, eq } = this.stageCompositeHashEq(staged.key, kh, label);
+    return { clone, h, eq };
+  }
+
+  litKeyMode(t: RhoType | undefined): number {
+    if (t !== undefined && t.kind === "prim" && t.name === "string") return 1;
+    if (t !== undefined && t.kind === "bytes") return 2;
+    return 0;
+  }
+
+  /**
+   * Key arguments for the hash-table runtime, which takes every key as two
+   * i32 params (lo, hi) — the same split lowerBuiltinCall performs for i64
+   * (lo32/hi32), f32 (bits reinterpretation) and word-typed keys.
+   */
+  litKeyArgs(
+    keyType: RhoType | undefined,
+    keyLocal: IrLocal,
+  ): { args: number[]; conv: (IrArgConv | undefined)[] } {
+    if (keyType !== undefined && keyType.kind === "prim" && keyType.name === "i64") {
+      return { args: [keyLocal.index, keyLocal.index], conv: ["lo32", "hi32"] };
+    }
+    if (keyType !== undefined && keyType.kind === "prim" && keyType.name === "f32") {
+      const zero = this.emitConstI32(0, "keyHi");
+      return { args: [keyLocal.index, zero.index], conv: ["f32bits", undefined] };
+    }
+    const zero = this.emitConstI32(0, "keyHi");
+    return { args: [keyLocal.index, zero.index], conv: [undefined, undefined] };
+  }
+
+  /**
+   * An array literal `[a, b, ...]`: `array_new` into `dst`, then one push per
+   * element in written order. Each push dup's the array (the receiver's
+   * ordinary read); rc-insert folds the dup+call into the borrowed `_b`
+   * variant, so the sequence costs exactly what the equivalent
+   * `array_new(); a.push(...)` statements cost. In a discarded position the
+   * container is skipped and the elements evaluate for effect (the same law
+   * lowerStructLit / lowerTupleExpr follow).
+   */
+  lowerArrayLit(expr: ArrayLitExpr, dst: IrLocal | undefined): void {
+    const type = this.typeOf(expr);
+    // A fixed-array literal (an array literal spelling under a `[T; N]`
+    // expectation): NO allocation — the elements land in the destination
+    // group's consecutive wasm locals, assembled by one `groupInit`. The
+    // struct literal's written-order law extends here: every element
+    // evaluates in WRITTEN order into its temp first, and the member list
+    // assembles afterwards — `groupInit` addresses members by index, so the
+    // assembly order carries no evaluation meaning (the law is pinned in the
+    // value-struct lowering and holds identically here).
+    if (isFixArray(type)) {
+      if (dst === undefined) {
+        for (const e of expr.elems) this.evalExpr(e, undefined);
+        return;
+      }
+      // The repeat spelling `[v; N]`: the ONE value evaluates once into its
+      // temps, and the member list assembles N copies of it — the same
+      // written-order law with the sharing rule the literal spells: N slots,
+      // one evaluation, N value copies.
+      if (expr.repeat !== undefined) {
+        const def = type.def;
+        const members: { src: number; wasm: WasmVal }[] = [];
+        const elemType = def.fields[0]?.type ?? ({ kind: "error" } as RhoType);
+        const temp = this.evalToTemp(expr.elems[0]!, "arr.rep");
+        if (temp === undefined) {
+          // Error recovery: zero every member so the module stays valid.
+          const all = valueStructMembers(def);
+          for (let i = 0; i < expr.repeat.count; i++) {
+            for (const m of all) {
+              members.push({ src: this.emitZeroOf(m.wasm, "arr.zero.rep").index, wasm: m.wasm });
+            }
+          }
+        } else {
+          const perElem: { src: number; wasm: WasmVal }[] = [];
+          this.pushGroupMembers(temp, elemType, perElem, "arr.rep");
+          for (let i = 0; i < expr.repeat.count; i++) {
+            members.push(...perElem);
+          }
+        }
+        this.emit({ k: "groupInit", dst: dst.index, fields: members });
+        return;
+      }
+      const def = type.def;
+      const members: { src: number; wasm: WasmVal }[] = [];
+      for (let i = 0; i < expr.elems.length; i++) {
+        const span = valueStructFieldSpan(def, String(i));
+        if (span === undefined || span.count === 0) {
+          // A zero-width element (`[unit; N]`) contributes no member; its
+          // expression still evaluates (for effect).
+          this.evalExpr(expr.elems[i]!, undefined);
+          continue;
+        }
+        const slot = def.fields[i];
+        const elemType = slot !== undefined ? slot.type : ({ kind: "error" } as RhoType);
+        const temp = this.evalToTemp(expr.elems[i]!, `arr.${i}`);
+        if (temp === undefined) {
+          // Error recovery (a rejected init): zero the element's members so
+          // the emitted module stays valid.
+          const all = valueStructMembers(def);
+          for (let k = span.start; k < span.start + span.count; k++) {
+            const m = all[k]!;
+            members.push({ src: this.emitZeroOf(m.wasm, `arr.zero.${i}`).index, wasm: m.wasm });
+          }
+          continue;
+        }
+        this.pushGroupMembers(temp, elemType, members, `arr.${i}`);
+      }
+      this.emit({ k: "groupInit", dst: dst.index, fields: members });
+      return;
+    }
+    const elem = type.kind === "array" ? type.elem : undefined;
+    if (dst === undefined) {
+      for (const e of expr.elems) this.evalExpr(e, undefined);
+      return;
+    }
+    const elemHeap = elem !== undefined && isHeap(elem);
+    const tag = this.emitConstI32(
+      elemHeap ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+      "arrTag",
+    );
+    this.emitLiteralCall(dst, `rho_array_new${arrayElemSuffix(elem)}`, [tag.index]);
+    for (const e of expr.elems) {
+      // The receiver read rides the same loadLocal shape a method call's
+      // `a.push(v)` produces, so rc-insert's borrowed-call rewrite sees the
+      // identical pair (load feeding a collection builtin) and folds it into
+      // `rho_array_push_b` when the argument evaluation between the two is
+      // provably innocent; otherwise it degrades to the ordinary dup+owned
+      // call, which is equally correct.
+      const recv = this.newTemp(type, "lit.recv");
+      this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
+      const value = this.evalToTemp(e, "lit.elem");
+      if (value === undefined) {
+        // A unit element cannot occur (the checker unifies against the
+        // element type); drop the receiver so the shape stays balanced.
+        this.emit({ k: "drop", local: recv.index });
+        continue;
+      }
+      this.emitLiteralCall(
+        undefined,
+        `rho_array_push${arrayElemSuffix(elem)}`,
+        [recv.index, value.index],
+        [undefined, this.f32ArgConv(elem)],
+      );
+    }
+  }
+
+  /**
+   * A map literal `{k: v, ...}`: `map_new` into `dst`, then one `set` per
+   * entry in written order (later entries overwrite earlier ones for a
+   * repeated key, exactly like the explicit calls). The dup-per-insert keeps
+   * the receiver law identical to `m.set(k, v)`.
+   */
+  lowerMapLit(expr: MapLitExpr, dst: IrLocal | undefined): void {
+    const type = this.typeOf(expr);
+    const key = type.kind === "map" ? type.key : undefined;
+    const val = type.kind === "map" ? type.val : undefined;
+    if (dst === undefined) {
+      for (const entry of expr.entries) {
+        this.evalExpr(entry.key, undefined);
+        this.evalExpr(entry.value, undefined);
+      }
+      return;
+    }
+    const kh = this.check.keyHelpers?.get(key !== undefined ? typeName(key) : "");
+    const kHeap = key !== undefined && (kh !== undefined || isHeap(key));
+    const vHeap = val !== undefined && isHeap(val);
+    const tagVal =
+      kHeap && vHeap
+        ? MAP_KVHEAP_TYPE_TAG
+        : kHeap
+          ? MAP_KHEAP_TYPE_TAG
+          : vHeap
+            ? MAP_VHEAP_TYPE_TAG
+            : MAP_TYPE_TAG;
+    const tag = this.emitConstI32(tagVal, "mapTag");
+    this.emitLiteralCall(dst, `rho_map_new${wideSlotSuffix(val)}`, [tag.index]);
+    for (const entry of expr.entries) {
+      const recv = this.newTemp(type, "lit.recv");
+      this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
+      const keyTemp = this.evalToTemp(entry.key, "lit.key");
+      const value = this.evalToTemp(entry.value, "lit.val");
+      if (keyTemp === undefined || value === undefined) continue; // error recovery
+      // A composite key stages exactly like the `set` builtin: box (a value
+      // struct's group), deep copy, hash, eq closure — then the `_c` call.
+      const staged =
+        kh !== undefined
+          ? this.stageLitCompositeKey(kh, key, keyTemp, "lit")
+          : undefined;
+      if (staged !== undefined) {
+        const vHeapFlag = this.emitConstI32(vHeap ? 1 : 0, "vHeap");
+        this.emitLiteralCall(
+          undefined,
+          `rho_map_set${slotSuffix(val)}_c`,
+          [recv.index, staged.clone.index, staged.h.index, staged.eq.index, value.index, vHeapFlag.index],
+          [undefined, undefined, undefined, undefined, this.f32ArgConv(val), undefined],
+        );
+        continue;
+      }
+      const keyArgs = this.litKeyArgs(key, keyTemp);
+      const kStr = this.emitConstI32(this.litKeyMode(key), "kStr");
+      const kHeapFlag = this.emitConstI32(kHeap ? 1 : 0, "kHeap");
+      const vHeapFlag = this.emitConstI32(vHeap ? 1 : 0, "vHeap");
+      this.emitLiteralCall(
+        undefined,
+        `rho_map_set${slotSuffix(val)}`,
+        [
+          recv.index,
+          ...keyArgs.args,
+          value.index,
+          kStr.index,
+          kHeapFlag.index,
+          vHeapFlag.index,
+        ],
+        [undefined, ...keyArgs.conv, this.f32ArgConv(val), undefined, undefined, undefined, undefined],
+      );
+    }
+  }
+
+  /**
+   * A set literal `{a, b, ...}`: `set_new` into `dst`, then one `add` per
+   * element in written order (repeats are the set's own no-op, same as the
+   * explicit calls). The dup-per-insert keeps the receiver law identical to
+   * `s.add(v)`.
+   */
+  lowerSetLit(expr: SetLitExpr, dst: IrLocal | undefined): void {
+    const type = this.typeOf(expr);
+    const elem = type.kind === "set" ? type.elem : undefined;
+    if (dst === undefined) {
+      for (const e of expr.elems) this.evalExpr(e, undefined);
+      return;
+    }
+    const kh = this.compositeKeyHelpers(elem);
+    const tag = this.emitConstI32(kh !== undefined || (elem !== undefined && isHeap(elem)) ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
+    this.emitLiteralCall(dst, "rho_set_new", [tag.index]);
+    for (const e of expr.elems) {
+      const recv = this.newTemp(type, "lit.recv");
+      this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
+      const value = this.evalToTemp(e, "lit.elem");
+      if (value === undefined) continue; // error recovery
+      const staged = kh !== undefined ? this.stageLitCompositeKey(kh, elem, value, "lit") : undefined;
+      if (staged !== undefined) {
+        this.emitLiteralCall(undefined, "rho_set_add_c", [
+          recv.index,
+          staged.clone.index,
+          staged.h.index,
+          staged.eq.index,
+        ]);
+        continue;
+      }
+      const keyArgs = this.litKeyArgs(elem, value);
+      const eStr = this.emitConstI32(this.litKeyMode(elem), "eStr");
+      const eHeap = this.emitConstI32(elem !== undefined && isHeap(elem) ? 1 : 0, "eHeap");
+      this.emitLiteralCall(
+        undefined,
+        "rho_set_add",
+        [recv.index, ...keyArgs.args, eStr.index, eHeap.index],
+        [undefined, ...keyArgs.conv, undefined, undefined],
+      );
+    }
+  }
+};
+}

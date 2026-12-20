@@ -1,0 +1,1406 @@
+// The lowering pass, statements: let/assign/while and their targets — Lowerer members moved verbatim from lower.ts.
+
+import {
+  ArrayLitExpr,
+  AssignStmt,
+  AssignTarget,
+  BinaryExpr,
+  BlockExpr,
+  BreakStmt,
+  CallExpr,
+  CastExpr,
+  ClosureExpr,
+  ContinueStmt,
+  DestructureElem,
+  DestructurePattern,
+  Expr,
+  FieldExpr,
+  ForStmt,
+  IdentExpr,
+  IfExpr,
+  IndexExpr,
+  IndexTarget,
+  IntLitExpr,
+  InterpStringExpr,
+  LetStmt,
+  LoopExpr,
+  MapLitExpr,
+  MatchExpr,
+  ReturnStmt,
+  SetLitExpr,
+  Stmt,
+  StructLitExpr,
+  TryExpr,
+  TupleExpr,
+  WhileStmt,
+} from "../ast.js";
+import {
+  IrArgConv,
+  IrFieldInit,
+  IrInstr,
+  IrLocal,
+} from "../ir.js";
+import {
+  FieldLayout,
+  RhoType,
+  StructDef,
+  WasmVal,
+  isFixArray,
+  isHeap,
+  isValueStruct,
+  valueStructFieldSpan,
+  valueStructMembers,
+  wasmOf,
+} from "../types.js";
+import {
+  BOOL_TYPE,
+  CaptureSlot,
+  CellSlot,
+  LoopCtx,
+  irOpForCompoundAssign,
+  isStringType,
+  narrowLawOf,
+} from "./shared.js";
+import type { LowererCtor } from "./core.js";
+
+export function WithStatements<TBase extends LowererCtor>(Base: TBase) {
+return class extends Base {
+
+  // ------------------------------------------------------------------
+  // Statements
+  // ------------------------------------------------------------------
+
+  lowerStmt(stmt: Stmt): void {
+    switch (stmt.kind) {
+      case "LetStmt":
+        this.lowerLet(stmt);
+        break;
+      case "AssignStmt":
+        this.lowerAssign(stmt);
+        break;
+      case "WhileStmt":
+        this.lowerWhile(stmt);
+        break;
+      case "ForStmt":
+        this.lowerFor(stmt);
+        break;
+      case "ReturnStmt":
+        this.lowerReturn(stmt);
+        break;
+      case "BreakStmt":
+        this.lowerBreak(stmt);
+        break;
+      case "ContinueStmt":
+        this.lowerContinue(stmt);
+        break;
+      case "ExprStmt": {
+        this.evalToTemp(stmt.expr, "stmt");
+        break;
+      }
+    }
+  }
+
+  /**
+   * `break` / `break label`. A plain break — or one whose target is the
+   * innermost loop — is a single branch out of the loop, exactly as before.
+   * A labeled break crossing at least one loop boundary sets its target's
+   * flag first: the branch itself only exits the innermost loop, and the
+   * enclosing body-end checks and region guards carry the exit the rest of
+   * the way up.
+   */
+  lowerBreak(stmt: BreakStmt): void {
+    const ctx = this.loopStack[this.loopStack.length - 1];
+    // `break EXPR;` — the value moves into the target loop's result local
+    // BEFORE the branch: the loop's join reads it after the `while`. A valued
+    // break is never labeled (the parser's label resolution owns the lone
+    // identifier), so the target is the innermost loop — the checker refused
+    // every while/for target before lowering ever ran.
+    if (stmt.value !== undefined) {
+      const target = this.check.labelTargets.get(stmt) ?? ctx?.node;
+      const targetCtx =
+        target !== undefined && ctx?.node === target ? ctx : this.loopStack.find((c) => c.node === target);
+      if (targetCtx?.resultLocal !== undefined) {
+        this.evalExpr(stmt.value, targetCtx.resultLocal);
+      } else {
+        // Error recovery (the checker refused this break); evaluate anyway.
+        this.evalExpr(stmt.value, undefined);
+      }
+    }
+    // The unrolled fixed-array loop has no wasm loop to branch to: every
+    // break is flag-based (the loop's own flag for plain breaks and breaks
+    // naming this loop; the target's flag for jumps crossing to an outer
+    // loop) plus a leaveBlock out of this copy's region. See
+    // lowerFixArrayFor for the copy-guard scheme.
+    if (ctx?.kind === "forFixArray") {
+      this.lowerFixArrayJump(stmt, ctx, true);
+      return;
+    }
+    if (stmt.label !== undefined) {
+      const target = this.check.labelTargets.get(stmt);
+      if (target !== undefined && ctx?.node !== undefined && ctx.node !== target) {
+        const flags = this.labelFlags.get(stmt.label);
+        if (flags?.brk !== undefined) this.emitFlagSet(flags.brk);
+      }
+    }
+    this.emit({ k: "brk" });
+  }
+
+  /**
+   * A `break`/`continue` inside an unrolled fixed-array `for`. A break —
+   * plain, or labeled with THIS loop's name — sets the loop's escape flag
+   * (every later copy's guard then skips) and leaves the current copy's
+   * region. A continue naming this loop only leaves the region: the next
+   * copy IS the next element, and no flag is involved. A labeled jump
+   * naming an OUTER loop sets that loop's flag (its body-end machinery
+   * consumes it) and leaves this copy the same way.
+   */
+  lowerFixArrayJump(stmt: BreakStmt | ContinueStmt, ctx: LoopCtx, isBreak: boolean): void {
+    if (stmt.label !== undefined) {
+      const target = this.check.labelTargets.get(stmt);
+      if (target !== undefined && ctx.node !== target) {
+        const flags = this.labelFlags.get(stmt.label);
+        const flag = isBreak ? flags?.brk : flags?.cont;
+        if (flag !== undefined) this.emitFlagSet(flag);
+      } else if (isBreak && ctx.brkFlag !== undefined) {
+        this.emitFlagSet(ctx.brkFlag);
+      }
+    } else if (isBreak && ctx.brkFlag !== undefined) {
+      this.emitFlagSet(ctx.brkFlag);
+    }
+    this.emit({ k: "leaveBlock" });
+  }
+
+  /**
+   * `continue` / `continue label`. A plain continue steps the desugared for's
+   * counter or index, then branches to the loop head. A labeled continue
+   * targeting an outer loop sets that loop's continue flag and breaks out of
+   * the innermost loop; the target's body-end consumption clears the flag,
+   * steps the target loop (if it is a desugared for), and branches to its
+   * condition — the exact semantics of jumping straight to that loop's head.
+   */
+  lowerContinue(stmt: ContinueStmt): void {
+    const ctx = this.loopStack[this.loopStack.length - 1];
+    if (ctx?.kind === "forFixArray") {
+      this.lowerFixArrayJump(stmt, ctx, false);
+      return;
+    }
+    let plain = true;
+    if (stmt.label !== undefined) {
+      const target = this.check.labelTargets.get(stmt);
+      if (target !== undefined && ctx?.node !== undefined && ctx.node !== target) {
+        plain = false;
+        const flags = this.labelFlags.get(stmt.label);
+        if (flags?.cont !== undefined) this.emitFlagSet(flags.cont);
+      }
+    }
+    if (plain) {
+      if (ctx !== undefined && ctx.kind !== "while") {
+        this.emitForStep(ctx);
+      }
+      this.emit({ k: "continue" });
+    } else {
+      this.emit({ k: "brk" });
+    }
+  }
+
+  lowerLet(stmt: LetStmt): void {
+    const declared = this.check.localTypes.get(stmt) ?? this.typeOf(stmt.init);
+    const cellDef = this.check.boxedLocals.get(stmt);
+    if (cellDef !== undefined) {
+      this.lowerBoxedLet(stmt, declared, cellDef);
+      return;
+    }
+
+    if (stmt.destructure !== undefined) {
+      this.lowerDestructuringLet(stmt.destructure, declared, stmt.init);
+      return;
+    }
+
+    // Deferred initialization (`let x: T;`): the slot declares without a
+    // value. A heap slot starts null, and the RC pass treats a valueless
+    // declare as "uninit" — no frame-end drop, no defensive drop on the
+    // first store — while `rho_drop(0)` is a runtime no-op, so the
+    // scope-exit paths stay sound on every partial path (see rc.ts's
+    // ownership-model header). The checker has already rejected every read
+    // before the initializing assignment.
+    if (stmt.deferred === true) {
+      const local = this.makeLocal(declared, stmt.name, false, false);
+      this.declareInScope(stmt.name, local);
+      this.emit({ k: "declareLocal", local: local.index });
+      return;
+    }
+
+    const local = this.makeLocal(declared, stmt.name, false, false);
+
+    // The initializer is evaluated before the name enters scope, so a shadowing
+    // redeclaration reads the value it shadows (`let x = 1; let x = x + 1;`
+    // binds 2), matching the checker's resolution; declaring first would make
+    // the initializer read the fresh, still-uninitialized local.
+    if (local.wasm === "none") {
+      this.evalExpr(stmt.init, undefined);
+      this.declareInScope(stmt.name, local);
+      this.emit({ k: "declareLocal", local: local.index });
+      return;
+    }
+
+    const temp = this.evalToTemp(stmt.init, `init.${stmt.name}`);
+    this.declareInScope(stmt.name, local);
+    if (temp !== undefined) {
+      this.emit({ k: "declareLocal", local: local.index, init: temp.index });
+      // Devirtualization: when the initializer was a closure object allocated
+      // right here (lambda, method value, or fn reference), the variable holds
+      // an object whose funcref slot is statically known — until some later
+      // use kills that fact (see devirtFacts).
+      const hoisted = this.closureProvenance.get(temp.index);
+      if (hoisted !== undefined) {
+        this.devirtFacts.set(local.index, hoisted);
+      }
+    } else {
+      this.emit({ k: "declareLocal", local: local.index });
+    }
+  }
+
+  /**
+   * `let (a, b) = t;`: evaluate the initializer once, then read each bound
+   * element out of the tuple object into its own fresh local. Heap elements
+   * load with `heap: true`, so the RC pass gives every binding its own strong
+   * reference and the tuple itself (still owned by this scope) releases its
+   * references at scope end — the same discipline a struct field read uses.
+   */
+  lowerDestructuringLet(pat: DestructurePattern, tupleType: RhoType, init: Expr): void {
+    if (tupleType.kind !== "struct") {
+      // Ill-typed initializer (compile already failed): evaluate for effect.
+      this.evalExpr(init, undefined);
+      return;
+    }
+    const tuple = this.evalToTemp(init, "destructure");
+    if (tuple === undefined) return;
+    this.emitDestructureReads(pat.elems, tuple, tupleType.def);
+  }
+
+  /**
+   * Emit the reads behind a (possibly nested) destructuring pattern: every
+   * bound name loads its tuple field into a fresh local; a nested pattern
+   * loads the sub-tuple first, then recurses into it. Heap fields load with
+   * `heap: true`, so the RC pass gives each binding its own strong reference.
+   */
+  emitDestructureReads(elems: DestructureElem[], holder: IrLocal, def: StructDef): void {
+    elems.forEach((elem, i) => {
+      const slot = def.fields[i];
+      if (slot === undefined) return;
+      const wasm = wasmOf(slot.type);
+      if (elem.kind === "nested") {
+        if (slot.type.kind !== "struct" || wasm === "none") return;
+        const sub = this.newTemp(slot.type, "destr.sub");
+        this.emit({
+          k: "loadField",
+          dst: sub.index,
+          local: holder.index,
+          offset: slot.offset,
+          wasm: wasm as WasmVal,
+          heap: slot.heap,
+        });
+        this.emitDestructureReads(elem.pattern.elems, sub, slot.type.def);
+        return;
+      }
+      if (elem.wildcard) return;
+      const local = this.makeLocal(slot.type, elem.name, false, false);
+      this.declareInScope(elem.name, local);
+      if (wasm === "none") {
+        this.emit({ k: "declareLocal", local: local.index });
+        return;
+      }
+      const value = this.newTemp(slot.type, `destr.${elem.name}`);
+      this.emit({
+        k: "loadField",
+        dst: value.index,
+        local: holder.index,
+        offset: slot.offset,
+        wasm: wasm as WasmVal,
+        heap: slot.heap,
+      });
+      this.emit({ k: "declareLocal", local: local.index, init: value.index });
+    });
+  }
+
+  /**
+   * A `let mut` variable that closures capture mutably: the value goes into a
+   * one-field heap cell allocated right here (a fresh cell per iteration when
+   * the declaration runs inside a loop). The variable's scope entry is a
+   * CellSlot, so every later read and write in this function routes through
+   * the cell, and each capturing closure dup's the cell pointer into its env.
+   */
+  lowerBoxedLet(stmt: LetStmt, valueType: RhoType, cellDef: StructDef): void {
+    const cellType: RhoType = { kind: "struct", def: cellDef };
+    const local = this.makeLocal(cellType, stmt.name, false, false);
+
+    // Same ordering as `lowerLet`: the initializer evaluates before the name
+    // enters scope, so a shadowing redeclaration reads the value it shadows.
+    // A deferred declaration has no initializer: the cell allocates with its
+    // field zeroed (null), and the checker's definite-assignment rule keeps
+    // every read and capture off that path until the initializing store.
+    const init = stmt.deferred === true ? undefined : this.evalToTemp(stmt.init, `init.${stmt.name}`);
+    this.declareInScope(stmt.name, { cell: true, local: local.index, valueType, cellDef });
+    const cell = this.newTemp(cellType, `cell.${stmt.name}`);
+    const fields: IrFieldInit[] = [];
+    const wasm = wasmOf(valueType);
+    if (init !== undefined && wasm !== "none") {
+      fields.push({ offset: cellDef.fields[0]!.offset, src: init.index, wasm: wasm as WasmVal });
+    }
+    this.emit({
+      k: "allocStruct",
+      dst: cell.index,
+      typeId: cellDef.typeId,
+      size: cellDef.size,
+      fields,
+      site: stmt.span.start,
+    });
+    this.emit({ k: "declareLocal", local: local.index, init: cell.index });
+  }
+
+  resolveTarget(
+    target: AssignTarget,
+  ):
+    | { kind: "local"; local: IrLocal }
+    | { kind: "cell"; slot: CellSlot }
+    | { kind: "capturedCell"; slot: CaptureSlot }
+    | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
+    | { kind: "groupMember"; local: IrLocal; start: number; count: number }
+    | undefined {
+    if (target.kind === "VarTarget") {
+      const entry = this.lookupEntry(target.name);
+      if (entry === undefined) return undefined;
+      if ("cell" in entry) return { kind: "cell", slot: entry };
+      if ("capture" in entry) {
+        if (entry.boxed) return { kind: "capturedCell", slot: entry };
+        return undefined; // plain captured name: writes were rejected by the checker
+      }
+      return { kind: "local", local: entry };
+    }
+    // A fixed-array index target resolves here (lowerAssign routes only the
+    // non-fixed-array index shapes to lowerIndexAssign): `a[i] = v` writes
+    // the binding's own member slots, `heap.field[i] = v` writes the
+    // containing object's inline words at the member's absolute offset.
+    if (target.kind === "IndexTarget") {
+      return this.resolveFixArrayIndexTarget(target);
+    }
+    const objType = this.typeOf(target.object);
+    if (objType.kind !== "struct") return undefined;
+    const field = objType.def.fields.find((f) => f.name === target.field);
+    if (field === undefined) return undefined;
+    // Writing through a VALUE STRUCT object: its members are wasm locals
+    // (a group binding) or inline words of the containing heap object (a
+    // group field read) — never a pointer, so the ordinary "copy the object
+    // into a temp and store into it" path would write into a dying copy.
+    // Two places result: a group binding member (`p.x = v` — groupSet into
+    // the binding's own locals) and a group field of a heap object
+    // (`line.a.x = v` — a storeField at the member's absolute offset, the
+    // object pointer evaluated once).
+    if (isValueStruct(objType)) {
+      const span = valueStructFieldSpan(objType.def, target.field);
+      if (span === undefined) return undefined;
+      // A chain over group BINDINGS (a plain binding, a fixed-array element
+      // `pts[0].x`, a value-struct field chain `g.inner.x`): the members are
+      // the head binding's own wasm locals — write them through groupSet at
+      // the accumulated member start.
+      const binding = this.resolveGroupBindingPlace(target.object);
+      if (binding !== undefined) {
+        return {
+          kind: "groupMember",
+          local: binding.local,
+          start: binding.start + span.start,
+          count: span.count,
+        };
+      }
+      // A group reached through memory: only a field chain over heap
+      // objects (the checker refuses every other write place), so evaluate
+      // the chain's HEAP BASE once and accumulate the member byte offset.
+      // The ordinary field path then handles the write itself — scalar
+      // member, whole group member, compound arithmetic or overload — at
+      // the absolute offset, because it dispatches on the FIELD's own type
+      // (the emitter expands a group-typed storeField member-wise).
+      const place = this.resolveGroupMemoryPlace(target.object);
+      if (place === undefined) return undefined;
+      const subOffset = this.groupMemberByteOffset(objType.def, target.field);
+      return {
+        kind: "field",
+        objTemp: place.base,
+        field: { ...field, offset: place.byteOffset + subOffset },
+      };
+    }
+    const objTemp = this.resolveBorrowedIndexedFieldObject(target.object);
+    if (objTemp !== undefined) return { kind: "field", objTemp, field };
+    const owned = this.newTemp(objType, "place");
+    this.evalExpr(target.object, owned);
+    return { kind: "field", objTemp: owned, field };
+  }
+
+  /**
+   * The place object of a field write whose chain carries an indexed step:
+   * the borrowed element pointer (`items[0].n = v`'s write place), zero RC
+   * operations on the chain. Undefined — and the caller falls back to the
+   * ordinary owned evaluation — for every chain without a heap-Array index
+   * step (those keep their exact IR) or the lowerer cannot walk.
+   */
+  resolveBorrowedIndexedFieldObject(object: Expr): IrLocal | undefined {
+    if (!this.chainHasHeapIndexStep(object)) return undefined;
+    return this.evalBorrowedIndexedPlace(object);
+  }
+
+  /**
+   * A fixed-array index target `a[i]` / `g.cells[i]` / `heap.grid.cells[i]` /
+   * `pairs[1][0]`: the checker's E0215 law already proved every index a
+   * literal in range, so the place resolves like the value-struct member
+   * law's — a chain over group BINDINGS writes the binding's own member
+   * slots (`groupMember`, the groupSet path, the member start accumulated
+   * through every field and index step), and a chain whose head is a HEAP
+   * object writes the object's inline words at the member's absolute offset
+   * (`field`, the storeField path, the base pointer evaluated once).
+   * Undefined only on checker-rejected or unrepresentable sites, which the
+   * caller lowers for effect.
+   */
+  resolveFixArrayIndexTarget(
+    target: IndexTarget,
+  ):
+    | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
+    | { kind: "groupMember"; local: IrLocal; start: number; count: number }
+    | undefined {
+    const objType = this.typeOf(target.object);
+    if (!isFixArray(objType)) return undefined;
+    const literal = target.index.kind === "IntLitExpr" ? Number(target.index.value) : undefined;
+    if (literal === undefined || literal < 0 || literal >= objType.def.fixArray!.n) return undefined;
+    const span = valueStructFieldSpan(objType.def, String(literal));
+    if (span === undefined || span.count === 0) return undefined;
+    if (target.object.kind === "IdentExpr") {
+      const entry = this.lookupEntry(target.object.name);
+      if (entry === undefined || "cell" in entry || "capture" in entry) return undefined;
+      return { kind: "groupMember", local: entry, start: span.start, count: span.count };
+    }
+    // A chain over group bindings (a value struct local's field, a nested
+    // array's element): the members live in the head binding's own locals,
+    // flattened member order — accumulate each step's member start.
+    const binding = this.resolveGroupBindingPlace(target.object);
+    if (binding !== undefined) {
+      return {
+        kind: "groupMember",
+        local: binding.local,
+        start: binding.start + span.start,
+        count: span.count,
+      };
+    }
+    // A chain over heap objects: evaluate the base once, write at the
+    // absolute offset.
+    const place = this.resolveGroupMemoryPlace(target.object);
+    if (place === undefined) return undefined;
+    const m = valueStructMembers(objType.def)[span.start]!;
+    const slot = objType.def.fields[literal]!;
+    const pseudo: FieldLayout = {
+      name: `[${literal}]`,
+      type: slot.type,
+      offset: place.byteOffset + m.offset,
+      align: m.align,
+      size: m.size,
+      heap: false,
+      weak: false,
+    };
+    return { kind: "field", objTemp: place.base, field: pseudo };
+  }
+
+  /**
+   * The member place of a group-typed chain whose head is a group BINDING:
+   * `g.cells`, `g.inner.cells`, `pairs[1]` — each names a run of the head
+   * binding's own wasm locals, at the flattened member start every field
+   * and constant index step accumulates. A heap step (a heap struct's field
+   * read) breaks the walk — that chain belongs to `resolveGroupMemoryPlace`.
+   */
+  resolveGroupBindingPlace(expr: Expr): { local: IrLocal; start: number } | undefined {
+    if (expr.kind === "IdentExpr") {
+      const entry = this.lookupEntry(expr.name);
+      if (entry === undefined || "cell" in entry || "capture" in entry) return undefined;
+      return { local: entry, start: 0 };
+    }
+    if (expr.kind === "IndexExpr") {
+      // A constant index into a fixed array: the element IS a run of the
+      // same binding's members, `span(index)` further in.
+      const objType = this.typeOf(expr.object);
+      if (!isFixArray(objType)) return undefined;
+      const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      if (literal === undefined || literal < 0 || literal >= objType.def.fixArray!.n) {
+        return undefined;
+      }
+      const inner = this.resolveGroupBindingPlace(expr.object);
+      if (inner === undefined) return undefined;
+      const span = valueStructFieldSpan(objType.def, String(literal));
+      if (span === undefined) return undefined;
+      return { local: inner.local, start: inner.start + span.start };
+    }
+    if (expr.kind !== "FieldExpr") return undefined;
+    const objType = this.typeOf(expr.object);
+    if (!isValueStruct(objType)) return undefined;
+    const inner = this.resolveGroupBindingPlace(expr.object);
+    if (inner === undefined) return undefined;
+    const span = valueStructFieldSpan(objType.def, expr.field);
+    if (span === undefined) return undefined;
+    return { local: inner.local, start: inner.start + span.start };
+  }
+
+  /**
+   * The memory place of a group-typed field chain: evaluate the chain's
+   * HEAP BASE pointer once (the outermost object) and return it with the
+   * byte offset the whole chain accumulates. `line.a.b.x` over group fields
+   * a and b yields (linePtr, a.offset + memberOffset(b in a) +
+   * memberOffset(x in b) - memberOffset(x's own start))... in practice the
+   * caller adds the final field's member offset itself; this walk returns
+   * the base of the FIELD the target names (`line.a`'s first member), so
+   * every step through a nested group adds its member-relative offset.
+   */
+  resolveGroupMemoryPlace(expr: Expr): { base: IrLocal; byteOffset: number } | undefined {
+    if (expr.kind === "IndexExpr") {
+      // A constant index into a fixed-array field of a heap object: the
+      // element's members sit `span(index)` members into the same bytes the
+      // walk is already addressing.
+      const objType = this.typeOf(expr.object);
+      if (!isFixArray(objType)) return undefined;
+      const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      if (literal === undefined || literal < 0 || literal >= objType.def.fixArray!.n) {
+        return undefined;
+      }
+      const inner = this.resolveGroupMemoryPlace(expr.object);
+      if (inner === undefined) return undefined;
+      const span = valueStructFieldSpan(objType.def, String(literal));
+      if (span === undefined) return undefined;
+      return { base: inner.base, byteOffset: inner.byteOffset + valueStructMembers(objType.def)[span.start]!.offset };
+    }
+    if (expr.kind !== "FieldExpr") return undefined;
+    const objType = this.typeOf(expr.object);
+    if (objType.kind !== "struct") return undefined;
+    const field = objType.def.fields.find((f) => f.name === expr.field);
+    if (field === undefined) return undefined;
+    if (isValueStruct(objType)) {
+      // Another group step: recurse; this field's first member sits at the
+      // accumulated offset plus the field's own member offset (0 for the
+      // first field, aligned offsets deeper in).
+      const inner = this.resolveGroupMemoryPlace(expr.object);
+      if (inner === undefined) return undefined;
+      return { base: inner.base, byteOffset: inner.byteOffset + this.groupMemberByteOffset(objType.def, field.name) };
+    }
+    // The heap base: evaluate once. When the chain below carries a heap-Array
+    // index step the base is the borrowed indexed place (`items[0].p.x = v`:
+    // the element pointer read with zero RC operations, the group members
+    // written at their absolute offsets); otherwise the ordinary owned field
+    // read (a heap struct field read dups its reference, so the temp owns
+    // its reference and the RC pass releases it at frame end).
+    const borrowed = this.resolveBorrowedIndexedFieldObject(expr.object);
+    if (borrowed !== undefined) return { base: borrowed, byteOffset: field.offset };
+    const baseTemp = this.newTemp(objType, "place");
+    this.evalExpr(expr.object, baseTemp);
+    return { base: baseTemp, byteOffset: field.offset };
+  }
+
+  /** Byte offset of a field's FIRST member within its value struct's group. */
+  groupMemberByteOffset(def: StructDef, fieldName: string): number {
+    const span = valueStructFieldSpan(def, fieldName);
+    if (span === undefined || span.count === 0) return 0;
+    return valueStructMembers(def)[span.start]!.offset;
+  }
+
+  lowerAssign(stmt: AssignStmt): void {
+    if (stmt.target.kind === "IndexTarget") {
+      // A fixed-array element write is a member write in place: resolveTarget
+      // resolves it to the group place (the binding's own members, or the
+      // containing object's inline words), and the shared group/field write
+      // path below handles plain, compound and whole-group forms. Every
+      // other index write (heap Array, Bytes) takes the runtime-call route.
+      if (!isFixArray(this.typeOf(stmt.target.object))) {
+        this.lowerIndexAssign(stmt, stmt.target);
+        return;
+      }
+    }
+    const resolved = this.resolveTarget(stmt.target);
+    if (resolved === undefined) {
+      // Invalid target (compile already failed); evaluate for completeness.
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
+
+    if (resolved.kind === "cell") {
+      this.lowerCellAssign(stmt, resolved.slot);
+      return;
+    }
+    if (resolved.kind === "capturedCell") {
+      this.lowerCapturedCellAssign(stmt, resolved.slot);
+      return;
+    }
+
+    if (resolved.kind === "local") {
+      const local = resolved.local;
+      // Reassignment destroys any devirtualization proof for this variable:
+      // the value is whatever the right-hand side evaluates to.
+      this.devirtFacts.delete(local.index);
+      if (local.wasm === "none") {
+        this.evalExpr(stmt.value, undefined);
+        return;
+      }
+      if (stmt.op === "=") {
+        const temp = this.evalToTemp(stmt.value, `assign.${local.name ?? local.index}`);
+        if (temp !== undefined) {
+          this.emit({ k: "storeLocal", dst: local.index, src: temp.index, wasm: local.wasm });
+        }
+        return;
+      }
+      // Appending to a string hands the variable's own reference to the helper
+      // so that it can extend the string in place; the result is stored back.
+      if (isStringType(local.type) && stmt.op === "+=") {
+        // A single-scalar interpolation appends without the intermediate
+        // one-value string: the helper formats the scalar into the
+        // accumulator's buffer directly (same consuming law as concat).
+        const scalar = this.scalarAppendTarget(stmt.value);
+        if (scalar !== undefined) {
+          const arg = this.evalToTemp(scalar.expr, "append");
+          if (arg !== undefined) {
+            const joined = this.newTemp(local.type, "appended");
+            this.emit({ k: "call", dst: joined.index, func: scalar.func, args: [local.index, arg.index] });
+            this.emit({ k: "storeLocal", dst: local.index, src: joined.index, wasm: local.wasm });
+          }
+          return;
+        }
+        const rhs = this.evalToTemp(stmt.value, "append");
+        if (rhs !== undefined) {
+          const joined = this.newTemp(local.type, "appended");
+          this.emit({ k: "call", dst: joined.index, func: "rho_str_concat", args: [local.index, rhs.index] });
+          this.emit({ k: "storeLocal", dst: local.index, src: joined.index, wasm: local.wasm });
+        }
+        return;
+      }
+      // Overloaded compound assignment on a user struct/enum: `x op= y` calls
+      // the impl method and stores the result back. Passing the variable's own
+      // reference as `self` moves its current value into the call (the impl
+      // method takes self by value, so the old value drops exactly as in
+      // `x = x op y`) and the store binds the new one.
+      if (local.type.kind === "struct" || local.type.kind === "enum") {
+        const method = this.check.compoundAssignCalls.get(stmt);
+        const rhs = this.evalToTemp(stmt.value, "rhs");
+        if (method !== undefined && rhs !== undefined) {
+          const result = this.newTemp(local.type, "assignOp");
+          this.emit({ k: "call", dst: result.index, func: method, args: [local.index, rhs.index] });
+          this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: local.wasm });
+        }
+        return;
+      }
+      // Compound assignment: x op= e
+      const irOp = irOpForCompoundAssign(stmt.op, local.type);
+      if (irOp === undefined) return;
+      const cur = this.readLocal(local, ".cur");
+      // x /= const and x %= const take the same reduction as the binary form.
+      if (cur !== undefined && (irOp === "div" || irOp === "rem")) {
+        const d = this.constDivisorValue(stmt.value, local.type);
+        if (d !== undefined) {
+          const result = this.emitDivRemByConst(cur, d, irOp === "rem", local.type);
+          this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: local.wasm });
+          return;
+        }
+      }
+      const rhs = this.evalToTemp(stmt.value, "rhs");
+      if (cur !== undefined && rhs !== undefined) {
+        let rhsOperand = rhs;
+        if (stmt.op === "<<=" || stmt.op === ">>=") {
+          rhsOperand = this.convertShiftCount(rhs, local.type);
+        }
+        const result = this.newTemp(local.type, "assignOp");
+        this.emit({
+          k: "binop",
+          dst: result.index,
+          op: irOp,
+          wasm: local.wasm,
+          lhs: cur.index,
+          rhs: rhsOperand.index,
+          // Byte masking law: a compound assignment on a byte target masks.
+          ...(narrowLawOf(local.type) !== undefined ? { mask: narrowLawOf(local.type)! } : {}),
+          // A plain division keeps its site's span (trap record kind 3).
+          ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
+          // Debug builds stamp += -= *= on i32/i64 bindings with the
+          // overflow-check marker (kind 9), same as the binary form.
+          ...(stmt.op === "+=" || stmt.op === "-=" || stmt.op === "*=" ? this.debugArithSpan(local.type, stmt.span) : {}),
+        });
+        this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: local.wasm });
+      }
+      return;
+    }
+
+    // Assignment into a value-struct BINDING's member(s): `p.x = v` writes
+    // the binding's own wasm local (groupSet); `p.a = q` copies q's members
+    // into the binding's member slots — no memory, no RC traffic, and the
+    // other members keep their values.
+    if (resolved.kind === "groupMember") {
+      const { local, start, count } = resolved;
+      this.devirtFacts.delete(local.index);
+      if (count === 0) {
+        this.evalExpr(stmt.value, undefined);
+        return;
+      }
+      const def = local.type.kind === "struct" ? local.type.def : undefined;
+      if (def === undefined) return;
+      const members = valueStructMembers(def);
+      const overloaded = stmt.op !== "=" ? this.check.compoundAssignCalls.get(stmt) : undefined;
+      if (overloaded !== undefined && count > 1) {
+        // Overloaded compound on a whole group field: read the members into
+        // a group temp, call, write back member-wise.
+        const curType = local.type;
+        const cur = this.newTemp(curType, "curMember");
+        const fieldMembers = valueStructMembers(curType.kind === "struct" ? curType.def : def);
+        for (let i = 0; i < count; i++) {
+          const m = members[start + i]!;
+          this.emit({ k: "groupGet", dst: cur.index, src: local.index, member: start + i, wasm: m.wasm, ...(count > 1 ? { dstMember: i } : {}) });
+        }
+        const rhs = this.evalToTemp(stmt.value, "rhs");
+        if (rhs !== undefined) {
+          const result = this.newTemp(curType, "assignOp");
+          this.emit({ k: "call", dst: result.index, func: overloaded, args: [cur.index, rhs.index] });
+          for (let i = 0; i < count; i++) {
+            const m = fieldMembers[i]!;
+            const piece = this.newTemp(m.type, "assignOp.member");
+            this.emit({ k: "groupGet", dst: piece.index, src: result.index, member: i, wasm: m.wasm });
+            this.emit({ k: "groupSet", dst: local.index, member: start + i, src: piece.index, wasm: m.wasm });
+          }
+        }
+        return;
+      }
+      if (stmt.op !== "=" && count === 1) {
+        const m = members[start]!;
+        const irOp = irOpForCompoundAssign(stmt.op, m.type);
+        if (irOp !== undefined) {
+          const cur = this.newTemp(m.type, "curMember");
+          this.emit({ k: "groupGet", dst: cur.index, src: local.index, member: start, wasm: m.wasm });
+          const rhs = this.evalToTemp(stmt.value, "rhs");
+          if (rhs !== undefined) {
+            let rhsOperand = rhs;
+            if (stmt.op === "<<=" || stmt.op === ">>=") rhsOperand = this.convertShiftCount(rhs, m.type);
+            const result = this.newTemp(m.type, "assignOp");
+            this.emit({
+              k: "binop",
+              dst: result.index,
+              op: irOp,
+              wasm: m.wasm,
+              lhs: cur.index,
+              rhs: rhsOperand.index,
+              ...(narrowLawOf(m.type) !== undefined ? { mask: narrowLawOf(m.type)! } : {}),
+              ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
+              ...(stmt.op === "+=" || stmt.op === "-=" || stmt.op === "*=" ? this.debugArithSpan(m.type, stmt.span) : {}),
+            });
+            this.emit({ k: "groupSet", dst: local.index, member: start, src: result.index, wasm: m.wasm });
+          }
+        }
+        return;
+      }
+      // Plain `=`: a scalar member takes its temp straight in; a whole
+      // group field copies member by member.
+      if (count === 1) {
+        const m = members[start]!;
+        const temp = this.evalToTemp(stmt.value, `assign.${local.name ?? local.index}`);
+        if (temp !== undefined) {
+          this.emit({ k: "groupSet", dst: local.index, member: start, src: temp.index, wasm: m.wasm });
+        }
+        return;
+      }
+      const srcTemp = this.evalToTemp(stmt.value, `assign.${local.name ?? local.index}`);
+      if (srcTemp === undefined) return;
+      for (let i = 0; i < count; i++) {
+        const m = members[start + i]!;
+        const piece = this.newTemp(m.type, "copy.member");
+        this.emit({ k: "groupGet", dst: piece.index, src: srcTemp.index, member: i, wasm: m.wasm });
+        this.emit({ k: "groupSet", dst: local.index, member: start + i, src: piece.index, wasm: m.wasm });
+      }
+      return;
+    }
+
+    // Field assignment
+    const { objTemp, field } = resolved;
+    if (field.size === 0) return;
+    const fieldWasm = wasmOf(field.type) as WasmVal;
+
+    if (stmt.op === "=") {
+      const temp = this.evalToTemp(stmt.value, "fieldVal");
+      if (temp !== undefined) {
+        this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: temp.index });
+      }
+      return;
+    }
+
+    // Overloaded compound field assignment on a user struct/enum: read the
+    // field as a fresh reference, call the impl method with it as `self`, and
+    // store the result back (the RC pass drops the field's old value on the
+    // overwrite — the same law as `x.f = x.f op y`).
+    if (field.type.kind === "struct" || field.type.kind === "enum") {
+      const method = this.check.compoundAssignCalls.get(stmt);
+      const cur = this.newTemp(field.type, "curField");
+      this.emit({
+        k: "loadField",
+        dst: cur.index,
+        local: objTemp.index,
+        offset: field.offset,
+        wasm: fieldWasm,
+        heap: field.heap,
+      });
+      const rhs = this.evalToTemp(stmt.value, "rhs");
+      if (method !== undefined && rhs !== undefined) {
+        const result = this.newTemp(field.type, "assignOp");
+        this.emit({ k: "call", dst: result.index, func: method, args: [cur.index, rhs.index] });
+        this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: result.index });
+      }
+      return;
+    }
+
+    // Compound field assignment
+    const irOp = irOpForCompoundAssign(stmt.op, field.type);
+    if (irOp === undefined) return;
+    const cur = this.newTemp(field.type, "curField");
+    this.emit({
+      k: "loadField",
+      dst: cur.index,
+      local: objTemp.index,
+      offset: field.offset,
+      wasm: fieldWasm,
+      heap: field.heap,
+    });
+    // f /= const and f %= const take the same reduction as the binary form.
+    if (irOp === "div" || irOp === "rem") {
+      const d = this.constDivisorValue(stmt.value, field.type);
+      if (d !== undefined) {
+        const result = this.emitDivRemByConst(cur, d, irOp === "rem", field.type);
+        this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: result.index });
+        return;
+      }
+    }
+    // A single-scalar interpolation appends without the intermediate
+    // one-value string: the helper formats the scalar into the field's buffer
+    // directly (the fresh field reference is consumed exactly like concat's).
+    const fieldScalar =
+      stmt.op === "+=" && isStringType(field.type) ? this.scalarAppendTarget(stmt.value) : undefined;
+    if (fieldScalar !== undefined) {
+      const arg = this.evalToTemp(fieldScalar.expr, "rhs");
+      if (arg !== undefined) {
+        const result = this.newTemp(field.type, "assignOp");
+        this.emit({ k: "call", dst: result.index, func: fieldScalar.func, args: [cur.index, arg.index] });
+        this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: result.index });
+      }
+      return;
+    }
+    const rhs = this.evalToTemp(stmt.value, "rhs");
+    if (rhs === undefined) return;
+    let rhsOperand = rhs;
+    if (stmt.op === "<<=" || stmt.op === ">>=") {
+      rhsOperand = this.convertShiftCount(rhs, field.type);
+    }
+    const result = this.newTemp(field.type, "assignOp");
+    if (isStringType(field.type) && stmt.op === "+=") {
+      // The old field value was read as a new reference, so the helper builds
+      // a new string; storing it drops the one the field held.
+      this.emit({ k: "call", dst: result.index, func: "rho_str_concat", args: [cur.index, rhs.index] });
+    } else {
+      this.emit({
+        k: "binop",
+        dst: result.index,
+        op: irOp,
+        wasm: fieldWasm,
+        lhs: cur.index,
+        rhs: rhsOperand.index,
+        // Byte masking law: a compound assignment on a byte field masks.
+        ...(narrowLawOf(field.type) !== undefined ? { mask: narrowLawOf(field.type)! } : {}),
+        // A plain division keeps its site's span (trap record kind 3).
+        ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
+        // Debug builds stamp += -= *= on i32/i64 fields with the
+        // overflow-check marker (kind 9), same as the binary form.
+        ...(stmt.op === "+=" || stmt.op === "-=" || stmt.op === "*=" ? this.debugArithSpan(field.type, stmt.span) : {}),
+      });
+    }
+    this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: result.index });
+  }
+
+  /**
+   * Assignment to a boxed variable from the enclosing function: the value is
+   * written straight into the variable's cell (whose pointer the variable's
+   * own local holds). The RC pass drops the old heap value before the
+   * overwrite and the new value's ownership moves into the cell.
+   */
+  lowerCellAssign(stmt: AssignStmt, slot: CellSlot): void {
+    this.emitCellStore(slot.local, slot.valueType, slot.cellDef, stmt, String(slot.local));
+  }
+
+  /**
+   * Assignment to a boxed capture from inside a closure body: take a fresh
+   * reference to the shared cell out of the env, then store through it. The
+   * cell temp is released at frame end; the cell itself lives until the last
+   * env (or the enclosing function) drops its reference.
+   */
+  lowerCapturedCellAssign(stmt: AssignStmt, slot: CaptureSlot): void {
+    const cell = this.newTemp(slot.type, "capCell");
+    this.emitCaptureRead(cell, slot);
+    const label = stmt.target.kind === "VarTarget" ? stmt.target.name : "cap";
+    this.emitCellStore(cell.index, slot.valueType!, slot.cellDef!, stmt, label);
+  }
+
+  /** Store `stmt.value` (or its compound-assignment result) into a cell's field. */
+  emitCellStore(
+    holderIndex: number,
+    valueType: RhoType,
+    cellDef: StructDef,
+    stmt: AssignStmt,
+    label: string,
+  ): void {
+    const wasm = wasmOf(valueType);
+    if (wasm === "none") {
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
+    const fieldWasm = wasm as WasmVal;
+    const offset = cellDef.fields[0]!.offset;
+
+    if (stmt.op === "=") {
+      const temp = this.evalToTemp(stmt.value, `assign.${label}`);
+      if (temp !== undefined) {
+        this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: temp.index });
+      }
+      return;
+    }
+
+    // Appending through a cell: the current value is read as a fresh
+    // reference, so the helper builds a new string; storing it drops the one
+    // the cell held (inserted by the RC pass via dropField). A single-scalar
+    // interpolation appends through the scalar-append helpers directly —
+    // no intermediate one-value string.
+    if (isStringType(valueType) && stmt.op === "+=") {
+      const cur = this.newTemp(valueType, "curCell");
+      this.emit({ k: "loadField", dst: cur.index, local: holderIndex, offset, wasm: fieldWasm, heap: true });
+      const scalar = this.scalarAppendTarget(stmt.value);
+      if (scalar !== undefined) {
+        const arg = this.evalToTemp(scalar.expr, "append");
+        if (arg !== undefined) {
+          const joined = this.newTemp(valueType, "appended");
+          this.emit({ k: "call", dst: joined.index, func: scalar.func, args: [cur.index, arg.index] });
+          this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: joined.index });
+        }
+        return;
+      }
+      const rhs = this.evalToTemp(stmt.value, "append");
+      if (rhs !== undefined) {
+        const joined = this.newTemp(valueType, "appended");
+        this.emit({ k: "call", dst: joined.index, func: "rho_str_concat", args: [cur.index, rhs.index] });
+        this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: joined.index });
+      }
+      return;
+    }
+
+    // Overloaded compound assignment through a cell on a user struct/enum:
+    // read the cell's value as a fresh reference, call the impl method with
+    // it as `self`, and store the result back (the RC pass drops the cell's
+    // old value on the overwrite, mirroring `x = x op y` for boxed places).
+    if (valueType.kind === "struct" || valueType.kind === "enum") {
+      const method = this.check.compoundAssignCalls.get(stmt);
+      const cur = this.newTemp(valueType, "curCell");
+      this.emit({
+        k: "loadField",
+        dst: cur.index,
+        local: holderIndex,
+        offset,
+        wasm: fieldWasm,
+        heap: isHeap(valueType),
+      });
+      const rhs = this.evalToTemp(stmt.value, "rhs");
+      if (method !== undefined && rhs !== undefined) {
+        const result = this.newTemp(valueType, "assignOp");
+        this.emit({ k: "call", dst: result.index, func: method, args: [cur.index, rhs.index] });
+        this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: result.index });
+      }
+      return;
+    }
+
+    // Compound assignment through the cell.
+    const irOp = irOpForCompoundAssign(stmt.op, valueType);
+    if (irOp === undefined) return;
+    const cur = this.newTemp(valueType, "curCell");
+    this.emit({
+      k: "loadField",
+      dst: cur.index,
+      local: holderIndex,
+      offset,
+      wasm: fieldWasm,
+      heap: isHeap(valueType),
+    });
+    // x /= const and x %= const on a captured variable take the same
+    // reduction as the binary form.
+    if (irOp === "div" || irOp === "rem") {
+      const d = this.constDivisorValue(stmt.value, valueType);
+      if (d !== undefined) {
+        const result = this.emitDivRemByConst(cur, d, irOp === "rem", valueType);
+        this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: result.index });
+        return;
+      }
+    }
+    const rhs = this.evalToTemp(stmt.value, "rhs");
+    if (rhs === undefined) return;
+    let rhsOperand = rhs;
+    if (stmt.op === "<<=" || stmt.op === ">>=") {
+      rhsOperand = this.convertShiftCount(rhs, valueType);
+    }
+    const result = this.newTemp(valueType, "assignOp");
+    this.emit({
+      k: "binop",
+      dst: result.index,
+      op: irOp,
+      wasm: fieldWasm,
+      lhs: cur.index,
+      rhs: rhsOperand.index,
+      // Byte masking law: a compound assignment on a byte target masks.
+      ...(narrowLawOf(valueType) !== undefined ? { mask: narrowLawOf(valueType)! } : {}),
+      // A plain division keeps its site's span (trap record kind 3).
+      ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
+      // Debug builds stamp += -= *= on captured i32/i64 cells with the
+      // overflow-check marker (kind 9), same as the binary form.
+      ...(stmt.op === "+=" || stmt.op === "-=" || stmt.op === "*=" ? this.debugArithSpan(valueType, stmt.span) : {}),
+    });
+    this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: result.index });
+  }
+
+  lowerWhile(stmt: WhileStmt): void {
+    if (stmt.letPattern !== undefined) {
+      this.lowerWhileLet(stmt);
+      return;
+    }
+    // The loop body runs many times, and its condition is re-evaluated after
+    // every iteration: any assignment inside the body is loop-carried, so
+    // devirtualization facts die before the condition is lowered (a use in the
+    // condition must stay indirect when a later iteration may see a new value).
+    this.killFactsAssignedIn(stmt.body);
+    const condTemp = this.newTemp(BOOL_TYPE, "cond");
+
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      this.evalExpr(stmt.cond, condTemp);
+    });
+
+    const ctx: LoopCtx = { kind: "while", node: stmt };
+    // One scan drives the whole labeled-jump machinery: the flags this loop's
+    // own label needs, the escapes its body leaves set, and its body-end
+    // propagation checks.
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      this.loopStack.push(ctx);
+      this.lowerStmtBlock(stmt.body);
+      this.loopStack.pop();
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+    });
+
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * `loop { BODY }` — the divergence loop. The shape is exactly the plain
+   * `while` one with a constant-true condition (the `while let` desugar's
+   * condition emission), so no new IR, runtime or RC shape exists: labels,
+   * `break`/`continue`, the escape-flag machinery and the RC loop frames all
+   * resolve through the ordinary paths. A checker-proven diverging loop (no
+   * `break` anywhere in the body) lowers identically — the unreachable code
+   * after it is the block walker's business, not this one's.
+   */
+  /**
+   * `loop { BODY }` as an expression — the divergence loop with its value
+   * law. The shape is exactly the plain `while` one with a constant-true
+   * condition (the `while let` desugar's condition emission), so no new IR,
+   * runtime or RC shape exists: labels, `break`/`continue`, the escape-flag
+   * machinery and the RC loop frames all resolve through the ordinary paths.
+   * The VALUE rides the loop-result local: declared BEFORE the loop (its RC
+   * home sits outside the loop frame, so a break's frame drops keep it — the
+   * same discipline the inliner's carrier local follows), zeroed to the
+   * slot's own type (the value is never observed on the paths that reach the
+   * zero), written by every `break EXPR;` targeting this loop, read by the
+   * enclosing position after the loop. A loop with no break value skips the
+   * local entirely.
+   */
+  lowerLoopExpr(expr: LoopExpr, dst: IrLocal | undefined): void {
+    const record = this.check.loopValueTypes.get(expr);
+    const valueType = record?.valued === true ? record.joinType : undefined;
+    let resultLocal: IrLocal | undefined;
+    if (dst !== undefined) {
+      resultLocal = dst;
+    } else if (valueType !== undefined && wasmOf(valueType) !== "none") {
+      // Discarded position (a statement `loop` with break values): the
+      // throwaway local owns each break's value so the RC pass releases it —
+      // the value moves, nothing leaks.
+      resultLocal = this.newTemp(valueType, "loopVal");
+    }
+    if (resultLocal !== undefined) {
+      this.emit({ k: "declareLocal", local: resultLocal.index });
+      // Zero of the destination slot's own type before the loop: the slot is
+      // initialized for the never-observed paths (a diverging loop's dead
+      // reads, the RC state after the while), and a break's store overwrites
+      // it (the zero's drop rides the store, the same law an if-branch's
+      // zeroed else arm follows).
+      this.emit({
+        k: "const",
+        dst: resultLocal.index,
+        wasm: resultLocal.wasm === "none" ? "i32" : resultLocal.wasm,
+        value: 0,
+      });
+    }
+
+    const condTemp = this.newTemp(BOOL_TYPE, "cond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      this.emit({ k: "const", dst: condTemp.index, wasm: "i32", value: 1 });
+    });
+
+    const ctx: LoopCtx = { kind: "while", node: expr, resultLocal };
+    // One scan drives the whole labeled-jump machinery: the flags this loop's
+    // own label needs, the escapes its body leaves set, and its body-end
+    // propagation checks.
+    const jumpSites = this.scanLabeledJumps(expr.body.stmts, expr.body.tail, expr).sites;
+    this.registerLabelFlags(expr, jumpSites);
+
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      this.loopStack.push(ctx);
+      this.lowerStmtBlock(expr.body);
+      this.loopStack.pop();
+      this.emitLoopJumpExits(expr, ctx, jumpSites);
+    });
+
+    this.unregisterLabelFlags(expr);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * `while let PATTERN = EXPR { ... }`: the ordinary `while` shape whose
+   * condition is constant true and whose body re-runs the match dispatch
+   * every iteration — evaluate EXPR fresh, run the body with the pattern's
+   * bindings on a match, and leave the loop through a `brk` on a non-match.
+   * The dispatch reuses the match machinery's test tree (the same
+   * `patternInfo` entries the checker resolved), so the sugar adds no new
+   * wasm shape; labels and `break`/`continue` resolve exactly as in a plain
+   * `while`, because this IS one at the IR level.
+   */
+  lowerWhileLet(stmt: WhileStmt): void {
+    const pattern = stmt.letPattern!;
+    // The body runs many times and the matched expression is re-evaluated at
+    // the top of every iteration: any assignment inside the body is
+    // loop-carried (the same law lowerWhile applies).
+    this.killFactsAssignedIn(stmt.body);
+    const condTemp = this.newTemp(BOOL_TYPE, "cond");
+
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      this.emit({ k: "const", dst: condTemp.index, wasm: "i32", value: 1 });
+    });
+
+    const ctx: LoopCtx = { kind: "while", node: stmt };
+    // One scan drives the whole labeled-jump machinery: the flags this loop's
+    // own label needs, the escapes its body leaves set, and its body-end
+    // propagation checks.
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+
+    // The per-iteration dispatch: the scrutinee re-evaluates into the same
+    // match local every pass (the RC pass drops the previous pass's value
+    // where the re-initialization lands), the test tree runs the body on a
+    // full match, and a rejection clears the arm flag.
+    const scrutType = this.typeOf(stmt.cond);
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      const scrutTemp = this.evalToTemp(stmt.cond, "whileLetScrut");
+      if (scrutTemp === undefined) {
+        // Ill-typed expression (compile already failed): an empty body keeps
+        // the wasm valid — the loop would spin forever, but it is dead code.
+        return;
+      }
+      const matchLocal = this.newTemp(scrutType, "matchTmp");
+      this.emit({ k: "declareLocal", local: matchLocal.index, init: scrutTemp.index });
+
+      const ok = this.newTemp(BOOL_TYPE, "armOk");
+      const okTrue = this.newTemp(BOOL_TYPE, "armOkYes");
+      const okFalse = this.newTemp(BOOL_TYPE, "armOkNo");
+      this.emit({ k: "const", dst: okTrue.index, wasm: "i32", value: 1 });
+      this.emit({ k: "declareLocal", local: ok.index, init: okTrue.index });
+      this.emit({ k: "const", dst: okFalse.index, wasm: "i32", value: 0 });
+      const clearOk = (): void => {
+        this.emit({ k: "storeLocal", dst: ok.index, src: okFalse.index, wasm: "i32" });
+      };
+
+      const info = this.check.patternInfo.get(pattern);
+      const runBody = (): void => {
+        this.loopStack.push(ctx);
+        this.lowerStmtBlock(stmt.body);
+        this.loopStack.pop();
+        this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      };
+      this.pushScope();
+      if (info === undefined || info.kind === "wildcard") {
+        // A pattern the checker failed to resolve: run the body every pass.
+        runBody();
+      } else {
+        this.emitPatternTests(info, { local: matchLocal, type: scrutType }, runBody, clearOk);
+      }
+      this.popScope();
+
+      // A completed body falls through to the loop's end (the next
+      // iteration's dispatch); a rejected pattern exits the loop.
+      this.emit({ k: "if", cond: ok.index, then: [], else: [{ k: "brk" }] });
+    });
+
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * Kill devirtualization facts for every variable assigned anywhere inside
+   * `block`, recursively (a loop body runs repeatedly and its condition is
+   * re-checked, so any assignment inside it is loop-carried: a local that is
+   * provably one closure before an iteration may hold another after it, and
+   * uses before the assignment in source order still execute after it on the
+   * next pass). Matching by name rather than by resolved local is
+   * deliberately loose — a same-named shadow only kills more facts, which is
+   * always sound. Bodies of nested closures do not count: their statements
+   * target their own frame, not this one.
+   */
+  f32ArgConv(t: RhoType | undefined): IrArgConv | undefined {
+    return t !== undefined && t.kind === "prim" && t.name === "f32" ? "f32bits" : undefined;
+  }
+
+  f32ResultConv(t: RhoType | undefined): IrArgConv | undefined {
+    return t !== undefined && t.kind === "prim" && t.name === "f32" ? "bitsf32" : undefined;
+  }
+
+  killFactsAssignedIn(block: BlockExpr): void {
+    if (this.devirtFacts.size === 0) return;
+    const names = new Set<string>();
+
+    const visitStmt = (stmt: Stmt): void => {
+      switch (stmt.kind) {
+        case "AssignStmt":
+          if (stmt.target.kind === "VarTarget") {
+            names.add(stmt.target.name);
+          } else {
+            visitExpr(stmt.target.object);
+          }
+          break;
+        case "LetStmt":
+          visitExpr(stmt.init);
+          break;
+        case "WhileStmt":
+          visitExpr(stmt.cond);
+          visitBlock(stmt.body);
+          break;
+        case "ForStmt":
+          if (stmt.iterable.kind === "range") {
+            visitExpr(stmt.iterable.start);
+            visitExpr(stmt.iterable.end);
+          } else {
+            visitExpr(stmt.iterable.expr);
+          }
+          visitBlock(stmt.body);
+          break;
+        case "ReturnStmt":
+          if (stmt.value !== undefined) visitExpr(stmt.value);
+          break;
+        case "ExprStmt":
+          visitExpr(stmt.expr);
+          break;
+        case "BreakStmt":
+        case "ContinueStmt":
+          break;
+      }
+    };
+
+    const visitExpr = (expr: Expr): void => {
+      switch (expr.kind) {
+        case "BlockExpr":
+          visitBlock(expr);
+          break;
+        case "LoopExpr":
+          visitBlock(expr.body);
+          break;
+        case "IfExpr":
+          visitExpr(expr.cond);
+          visitBlock(expr.thenBranch);
+          if (expr.elseBranch !== undefined) {
+            if (expr.elseBranch.kind === "IfExpr") {
+              visitExpr(expr.elseBranch);
+            } else {
+              visitBlock(expr.elseBranch);
+            }
+          }
+          break;
+        case "MatchExpr":
+          visitExpr(expr.scrutinee);
+          for (const arm of expr.arms) {
+            if (arm.guard !== undefined) visitExpr(arm.guard);
+            visitExpr(arm.body);
+          }
+          break;
+        case "ClosureExpr":
+          break; // another function: its statements do not touch this frame
+        case "CallExpr":
+          visitExpr(expr.callee);
+          for (const arg of expr.args) visitExpr(arg);
+          break;
+        case "UnaryExpr":
+          visitExpr(expr.operand);
+          break;
+        case "BinaryExpr":
+          visitExpr(expr.left);
+          visitExpr(expr.right);
+          break;
+        case "FieldExpr":
+          visitExpr(expr.object);
+          break;
+        case "TryExpr":
+          visitExpr(expr.expr);
+          break;
+        case "CastExpr":
+          visitExpr(expr.expr);
+          break;
+        case "StructLitExpr":
+          for (const field of expr.fields) visitExpr(field.value);
+          if (expr.base !== undefined) visitExpr(expr.base);
+          break;
+        case "TupleExpr":
+          for (const elem of expr.elems) visitExpr(elem);
+          break;
+        case "ArrayLitExpr":
+        case "SetLitExpr":
+          for (const elem of expr.elems) visitExpr(elem);
+          break;
+        case "MapLitExpr":
+          for (const entry of expr.entries) {
+            visitExpr(entry.key);
+            visitExpr(entry.value);
+          }
+          break;
+        case "InterpStringExpr":
+          for (const part of expr.parts) {
+            if (part.kind === "expr") visitExpr(part.expr);
+          }
+          break;
+        default:
+          break;
+      }
+    };
+
+    const visitBlock = (b: BlockExpr): void => {
+      for (const stmt of b.stmts) visitStmt(stmt);
+      if (b.tail !== undefined) visitExpr(b.tail);
+    };
+
+    visitBlock(block);
+
+    for (const [index] of this.devirtFacts) {
+      const name = this.locals[index]?.name;
+      if (name !== undefined && names.has(name)) {
+        this.devirtFacts.delete(index);
+      }
+    }
+  }
+};
+}

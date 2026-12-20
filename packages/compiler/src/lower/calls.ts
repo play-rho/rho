@@ -1,0 +1,362 @@
+// The lowering pass, user function and method calls — Lowerer members moved verbatim from lower.ts.
+
+import { CallExpr, FieldExpr, IdentExpr } from "../ast.js";
+import { IrLocal } from "../ir.js";
+import { wasmOf } from "../types.js";
+import { richExternResult } from "./shared.js";
+import type { LowererCtor } from "./core.js";
+
+export function WithCalls<TBase extends LowererCtor>(Base: TBase) {
+return class extends Base {
+
+  lowerCall(expr: CallExpr, dst: IrLocal | undefined): void {
+    // Built-in function or method call
+    const builtin = this.check.builtinCalls.get(expr);
+    if (builtin !== undefined) {
+      this.lowerBuiltinCall(expr, builtin, dst);
+      return;
+    }
+
+    // User-defined method call: receiver.method(args...)
+    const methodMangled = this.check.methodCalls.get(expr);
+    if (methodMangled !== undefined && expr.callee.kind === "FieldExpr") {
+      const sig = this.check.functions.get(methodMangled);
+      if (sig !== undefined) {
+        // A mut call (`sig.mutSelf`, receiver approved by the place law):
+        // the receiver rides the borrowed ABI — read as a borrowed place
+        // (one plain load per step, no dup), the call flagged `borrowRecv`,
+        // so the site performs zero RC operations and the callee never
+        // drops the receiver. The caller's binding stays fully usable.
+        const recvArg = this.check.mutMethodCalls.has(expr)
+          ? this.evalBorrowedReceiver((expr.callee as FieldExpr).object)
+          : undefined;
+        if (recvArg !== undefined) {
+          const args: number[] = [recvArg];
+          // Trailing defaults lower like a plain call's (see the regular-call
+          // path): the checker's clones evaluate at the call site, after the
+          // written arguments. The receiver slot is never defaulted.
+          const fills = this.check.defaultArgs.get(expr) ?? [];
+          const argCount = expr.args.length + fills.length;
+          const count = Math.min(argCount, sig.params.length - 1);
+          for (let i = 0; i < count; i++) {
+            const paramType = sig.params[i + 1]!.type;
+            const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+            const argTemp = this.newTemp(paramType, `arg${i}`);
+            this.evalExpr(arg, argTemp);
+            args.push(argTemp.index);
+          }
+          for (let i = count; i < argCount; i++) {
+            const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+            this.evalExpr(arg, undefined);
+          }
+          // A mut-self method's returned view roots at the borrowed receiver
+          // (never moved) or at an ordinary parameter — only the latter
+          // carries the borrow marks.
+          const borrowedArgs = this.sliceReturnBorrowedArgs(sig, true);
+          if (dst !== undefined && dst.wasm !== "none") {
+            this.emit({
+              k: "call",
+              dst: dst.index,
+              func: sig.name,
+              args,
+              borrowRecv: true,
+              ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+              span: expr.span,
+            });
+          } else {
+            this.emit({
+              k: "call",
+              func: sig.name,
+              args,
+              borrowRecv: true,
+              ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+              span: expr.span,
+            });
+          }
+          return;
+        }
+        const args: number[] = [];
+        const recvTemp = this.newTemp(sig.params[0]!.type, "selfArg");
+        this.evalExpr((expr.callee as FieldExpr).object, recvTemp);
+        args.push(recvTemp.index);
+        // Trailing defaults, same as the plain-call path: the checker's
+        // clones evaluate at the call site, after the written arguments.
+        const fills = this.check.defaultArgs.get(expr) ?? [];
+        const argCount = expr.args.length + fills.length;
+        const count = Math.min(argCount, sig.params.length - 1);
+        for (let i = 0; i < count; i++) {
+          const paramType = sig.params[i + 1]!.type;
+          const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+          const argTemp = this.newTemp(paramType, `arg${i}`);
+          this.evalExpr(arg, argTemp);
+          args.push(argTemp.index);
+        }
+        for (let i = count; i < argCount; i++) {
+          const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+          this.evalExpr(arg, undefined);
+        }
+        // The owning receiver is parameter 0: a returned view rooted at it
+        // borrows the receiver argument like any other owner argument.
+        const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
+        if (dst !== undefined && dst.wasm !== "none") {
+          this.emit({
+            k: "call",
+            dst: dst.index,
+            func: sig.name,
+            args,
+            ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+            span: expr.span,
+          });
+        } else {
+          this.emit({
+            k: "call",
+            func: sig.name,
+            args,
+            ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+            span: expr.span,
+          });
+        }
+        return;
+      }
+    }
+
+    // Trait-object method call: receiver.method(args...) on a `dyn Trait`.
+    // The receiver is the box; the call loads the vtable base from box+12,
+    // adds the method's declaration index, and dispatches through call_indirect
+    // with the box itself as the (consumed) first argument — the vtable thunk
+    // forwards the payload to the concrete impl method.
+    const dynCall = this.check.dynMethodCalls.get(expr);
+    if (dynCall !== undefined && expr.callee.kind === "FieldExpr") {
+      const object = (expr.callee as FieldExpr).object;
+      const recvTemp = this.newTemp(this.typeOf(object), "dynRecv");
+      this.evalExpr(object, recvTemp);
+      const args: number[] = [];
+      const count = Math.min(expr.args.length, dynCall.paramTypes.length);
+      for (let i = 0; i < count; i++) {
+        const argTemp = this.newTemp(dynCall.paramTypes[i]!, `arg${i}`);
+        this.evalExpr(expr.args[i]!, argTemp);
+        args.push(argTemp.index);
+      }
+      for (let i = count; i < expr.args.length; i++) {
+        this.evalExpr(expr.args[i]!, undefined);
+      }
+      this.emitCallIndirect(recvTemp, args, dynCall.paramTypes, dynCall.returnType, dst, dynCall.methodIndex, expr.span);
+      return;
+    }
+
+    // Enum constructor call: Some(x) / Option.Some(x) / E.Two(a, b)
+    const ctor = this.check.enumCtors.get(expr);
+    if (ctor !== undefined) {
+      const payloads = ctor.def.variants[ctor.variantIndex]!.payloads;
+      if (payloads.length === 0) {
+        for (const arg of expr.args) this.evalExpr(arg, undefined);
+        if (dst !== undefined) this.emitAllocEnum(ctor, dst, [], expr.span.start);
+        return;
+      }
+      const temps: (IrLocal | undefined)[] = [];
+      for (let i = 0; i < payloads.length; i++) {
+        const arg = expr.args[i];
+        const payloadType = payloads[i]!;
+        if (arg === undefined || wasmOf(payloadType) === "none") {
+          if (arg !== undefined) this.evalExpr(arg, undefined);
+          temps.push(undefined);
+          continue;
+        }
+        temps.push(this.evalToTemp(arg, `payload${i}`));
+      }
+      for (let i = payloads.length; i < expr.args.length; i++) {
+        this.evalExpr(expr.args[i]!, undefined);
+      }
+      if (dst !== undefined) this.emitAllocEnum(ctor, dst, temps, expr.span.start);
+      return;
+    }
+
+    // Monomorphized generic function call: the checker resolved the call site
+    // to the mangled instance name (for example `id__i32`).
+    const genericTarget = this.check.genericCalls.get(expr);
+    if (genericTarget !== undefined) {
+      const sig = this.check.functions.get(genericTarget);
+      if (sig !== undefined) {
+        const args: number[] = [];
+        // Trailing defaults lower like a plain call's (see the regular-call
+        // path below): the checker's clones evaluate at the call site, right
+        // after the written arguments.
+        const fills = this.check.defaultArgs.get(expr) ?? [];
+        const argCount = expr.args.length + fills.length;
+        const count = Math.min(argCount, sig.params.length);
+        for (let i = 0; i < count; i++) {
+          const paramType = sig.params[i]!.type;
+          const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+          const argTemp = this.newTemp(paramType, `arg${i}`);
+          this.evalExpr(arg, argTemp);
+          args.push(argTemp.index);
+        }
+        for (let i = count; i < argCount; i++) {
+          const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+          this.evalExpr(arg, undefined);
+        }
+        const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
+        if (dst !== undefined && dst.wasm !== "none") {
+          this.emit({
+            k: "call",
+            dst: dst.index,
+            func: sig.name,
+            args,
+            ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+          });
+        } else {
+          this.emit({
+            k: "call",
+            func: sig.name,
+            args,
+            ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+          });
+        }
+        return;
+      }
+    }
+
+    // Call through a function-typed value: dispatch via the env object's
+    // table slot (call_indirect). The call consumes an env reference, so the
+    // callee value itself is dup'd for the call and any further uses keep
+    // their own reference.
+    const fnCall = this.check.fnCalls.get(expr);
+    if (fnCall !== undefined) {
+      // Devirtualization fast path: when the callee value is provably a
+      // closure object allocated in this frame whose funcref slot never
+      // changes (see devirtFacts), call the hoisted body directly with the
+      // env object as first argument — skipping the env+12 slot load, the
+      // signature-checked call_indirect, and one dup/drop pair. Arguments are
+      // evaluated after the env reference is taken, matching the indirect
+      // path's order: argument evaluation may move or kill the callee
+      // variable, but the call already holds its own reference.
+      const direct = expr.callee.kind === "IdentExpr" ? this.devirtTarget(expr.callee.name) : undefined;
+      if (direct !== undefined) {
+        const envArg = this.readLocal(direct.local, "fnenv");
+        if (envArg !== undefined) {
+          const args: number[] = [envArg.index];
+          const count = Math.min(expr.args.length, fnCall.paramTypes.length);
+          for (let i = 0; i < count; i++) {
+            const paramType = fnCall.paramTypes[i]!;
+            const argTemp = this.newTemp(paramType, `farg${i}`);
+            this.evalExpr(expr.args[i]!, argTemp);
+            if (wasmOf(paramType) !== "none") args.push(argTemp.index);
+          }
+          for (let i = count; i < expr.args.length; i++) {
+            this.evalExpr(expr.args[i]!, undefined);
+          }
+          if (dst !== undefined && dst.wasm !== "none") {
+            this.emit({ k: "call", dst: dst.index, func: direct.hoisted, args });
+          } else {
+            this.emit({ k: "call", func: direct.hoisted, args });
+          }
+          return;
+        }
+      }
+      const calleeTemp = this.evalToTemp(expr.callee, "fncallee");
+      const envArg = calleeTemp !== undefined ? this.readLocal(calleeTemp, "fnenv") : undefined;
+      if (envArg !== undefined) {
+        const args: number[] = [];
+        const count = Math.min(expr.args.length, fnCall.paramTypes.length);
+        for (let i = 0; i < count; i++) {
+          const paramType = fnCall.paramTypes[i]!;
+          const argTemp = this.newTemp(paramType, `farg${i}`);
+          this.evalExpr(expr.args[i]!, argTemp);
+          if (wasmOf(paramType) !== "none") args.push(argTemp.index);
+        }
+        for (let i = count; i < expr.args.length; i++) {
+          this.evalExpr(expr.args[i]!, undefined);
+        }
+        this.emitCallIndirect(envArg, args, fnCall.paramTypes, fnCall.retType, dst, 0, expr.span);
+        return;
+      }
+      // Ill-typed callee (compile already failed): evaluate for completeness.
+      for (const arg of expr.args) this.evalExpr(arg, undefined);
+      return;
+    }
+
+    // Regular function call
+    if (expr.callee.kind !== "IdentExpr") {
+      for (const arg of expr.args) this.evalExpr(arg, undefined);
+      return;
+    }
+    // An overload-set call resolves to one member: the checker recorded the
+    // winner's mangled name. Without it, the callee's plain name would name
+    // the set's first member for every call.
+    const resolvedOverload = this.check.overloadCalls.get(expr);
+    const sig = this.check.functions.get(
+      resolvedOverload ?? (expr.callee as IdentExpr).name,
+    );
+    if (sig === undefined) {
+      for (const arg of expr.args) this.evalExpr(arg, undefined);
+      return;
+    }
+
+    const args: number[] = [];
+    // Trailing defaults: the checker recorded this call's omitted slots (see
+    // `defaultArgs`) as fresh clones of the declaration's default
+    // expressions. They lower right after the written arguments, in
+    // parameter order — the default evaluates AT the call site with the same
+    // copy/move law a written argument carries (a defaulted string literal
+    // allocates a fresh object per omitting call, exactly like the written
+    // literal it stands for), so the RC discipline sees nothing new.
+    const fills = this.check.defaultArgs.get(expr) ?? [];
+    const argCount = expr.args.length + fills.length;
+    const count = Math.min(argCount, sig.params.length);
+    for (let i = 0; i < count; i++) {
+      const paramType = sig.params[i]!.type;
+      const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+      const argTemp = this.newTemp(paramType, `arg${i}`);
+      this.evalExpr(arg, argTemp);
+      args.push(argTemp.index);
+    }
+    for (let i = count; i < argCount; i++) {
+      const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+      this.evalExpr(arg, undefined);
+    }
+
+    // An extern call only READS its heap arguments: the host borrows the
+    // objects for the duration of the call, and the module's own reference
+    // counting releases them afterwards — so the RC pass must keep the
+    // argument slots' ownership exactly as it found it (`borrowArgs`, the
+    // same law the borrowed string/bytes runtime twins carry). The call
+    // site's span rides along for the cold path where a rich result came
+    // back 0: the trap record names this offset (see wasm/emit.ts) — and,
+    // in a debug build, every user call's shadow entry names this offset (a
+    // release build's emitter never reads it). A rich result in a discarded
+    // position still gets a throwaway temp — the host-allocated object needs
+    // an owner so the RC pass releases it, and the call site's zero-check
+    // needs a slot to test (the closure path does the same for the same
+    // reason).
+    const isExtern = sig.extern !== undefined;
+    // A slice return's owner arguments carry the borrow marks (an extern can
+    // never return a slice — the boundary refuses — so the two flags below
+    // never combine).
+    const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
+    const target =
+      isExtern && dst === undefined && richExternResult(sig.returnType)
+        ? this.newTemp(sig.returnType, "externDiscard")
+        : dst;
+    if (target !== undefined && target.wasm !== "none") {
+      this.emit({
+        k: "call",
+        dst: target.index,
+        func: sig.name,
+        args,
+        ...(isExtern ? { borrowArgs: true } : {}),
+        ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+        span: expr.span,
+      });
+    } else {
+      this.emit({
+        k: "call",
+        func: sig.name,
+        args,
+        ...(isExtern ? { borrowArgs: true } : {}),
+        ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+        span: expr.span,
+      });
+    }
+  }
+};
+}

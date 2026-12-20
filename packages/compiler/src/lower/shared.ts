@@ -1,0 +1,606 @@
+// Shared constants, small helpers and interfaces of the lowering pass — moved verbatim from lower.ts.
+
+import {
+  AssignOp,
+  BinaryOp,
+  BreakStmt,
+  ClosureExpr,
+  ContinueStmt,
+  ForStmt,
+  LoopExpr,
+  WhileStmt,
+} from "../ast.js";
+import { ClosureCapture } from "../checker.js";
+import { boundaryAbiValue } from "../abi.js";
+import {
+  InterpPieceKind,
+  IrBinOp,
+  IrLocal,
+  NarrowLaw,
+} from "../ir.js";
+import {
+  ClosureDef,
+  FnType,
+  RhoType,
+  StructDef,
+  WasmVal,
+  wasmOf,
+} from "../types.js";
+import { groupArrayLayout } from "../grouparray.js";
+
+
+/** The exact smallest-normal constants for the is_normal builtin: comparison
+ * against these pins the IEEE category (see FLOAT_CLASS_OPS in checker.ts). */
+export const F32_MIN_NORMAL = 1.1754943508222875e-38;
+export const F64_MIN_NORMAL = 2.2250738585072014e-308;
+
+/**
+ * The instrumented build's step hook: the IR name of the synthetic extern
+ * the lowering adds and the (module, field) wasm import pair it binds. The
+ * name uses the module-qualified extern spelling, so a source-level
+ * `extern "rho_debug" fn step` declaration would collide with it — the
+ * module reserves the `rho_debug` import namespace for the runtime (see
+ * lowerModule, which reuses an existing stub only when its signature is
+ * exactly `() -> ()`).
+ */
+export const DEBUG_STEP_FUNC = "rho_debug.step";
+export const DEBUG_STEP_MODULE = "rho_debug";
+export const DEBUG_STEP_FIELD = "step";
+
+/** The wasm widths a step-site spill can carry in one 8-byte slot: the
+ * scalars plus the heap pointers (themselves i32). v128 and the "none"
+ * placeholder never spill. */
+export function isStepSpillableWasm(w: WasmVal | "none"): w is WasmVal {
+  return w === "i32" || w === "i64" || w === "f32" || w === "f64";
+}
+
+
+/**
+ * Byte offset of a static pool string's UTF-8 data inside its object: the
+ * same layout a heap string carries (strong_rc, weak_rc, type tag, len, cap —
+ * five words; see Lowerer.addString and the heap layout in ir.ts). The
+ * assertion builtins put the DATA address in the trap record, so a host
+ * reads the message bytes without walking the object header.
+ */
+export const STATIC_STRING_DATA_OFFSET = 20;
+
+/**
+ * Largest run of pool bytes copied per `push` call. Function-call spreads have
+ * an engine argument-count limit (~64K in V8), so one literal's bytes must
+ * never go through a single spread; chunks of this size keep every call far
+ * under it.
+ */
+export const POOL_PUSH_CHUNK = 4096;
+
+export const BINARY_IR_OP: Record<BinaryOp, IrBinOp> = {
+  "+": "add",
+  "-": "sub",
+  "*": "mul",
+  "/": "div",
+  "%": "rem",
+  "&": "and",
+  "|": "or",
+  "^": "xor",
+  "<<": "shl",
+  // ">>" is chosen per left type in lowerBinary (byte shifts logically,
+  // i32/i64 arithmetically); this entry keeps the Record total.
+  ">>": "shr_s",
+  "==": "eq",
+  "!=": "ne",
+  "<": "lt",
+  "<=": "le",
+  ">": "gt",
+  ">=": "ge",
+  "&&": "add", // unused: logical operators are short-circuited
+  "||": "add",
+};
+
+/**
+ * True for the primitives whose wasm word reads as an UNSIGNED bit pattern
+ * in the operations where signedness is observable: `u32` (an i32 local)
+ * and `u64` (an i64 local) — the div/rem/compare/shift instructions read
+ * their words unsigned. The narrow unsigned types are NOT rows here —
+ * `byte` (0..255) and `u16` (0..65535) never go negative in their canonical
+ * form, so the signed instructions order and divide them identically to
+ * the unsigned ones and the signed opcodes stay.
+ */
+export function isUnsignedWord(type: RhoType): boolean {
+  return type.kind === "prim" && (type.name === "u32" || type.name === "u64");
+}
+
+/**
+ * IR operator for a right shift on `left`'s type: an unsigned word (`byte`,
+ * `u32`, `u64`) shifts zeros in (`shr_u`); the signed widths propagate the
+ * sign bit (`shr_s`).
+ */
+export function irOpForRightShift(left: RhoType): IrBinOp {
+  return left.kind === "prim" && (left.name === "byte" || left.name === "u32" || left.name === "u64")
+    ? "shr_u"
+    : "shr_s";
+}
+
+/**
+ * IR operator for an ordering comparison on the operand type: an unsigned
+ * word (`u32`, `u64`) orders its bit pattern unsigned (`lt_u`/`le_u`/
+ * `gt_u`/`ge_u` — 4294967295 and 2^64-1 are the largest values, not -1 the
+ * smallest); every other scalar keeps the signed instruction.
+ */
+export function irOpForCompare(op: "lt" | "le" | "gt" | "ge", type: RhoType): IrBinOp {
+  if (!isUnsignedWord(type)) return op;
+  switch (op) {
+    case "lt":
+      return "lt_u";
+    case "le":
+      return "le_u";
+    case "gt":
+      return "gt_u";
+    case "ge":
+      return "ge_u";
+  }
+}
+
+/**
+ * IR operators for `/` and `%` on the operand type: an unsigned word
+ * (`u32`, `u64`) divides and takes its remainder unsigned (`udiv`/`urem` —
+ * the quotient of an all-ones word by 2 is 2147483647, not -1073741824).
+ * Both keep the div-trap span law: the zero divisor traps, and the signed
+ * `MIN / -1` corner the emitter checks for on `div` does not exist unsigned
+ * (the emitter already keys that check to the signed `div` op).
+ */
+export function irOpForDivRem(op: "/" | "%", type: RhoType): IrBinOp {
+  if (!isUnsignedWord(type)) return op === "/" ? "div" : "rem";
+  return op === "/" ? "udiv" : "urem";
+}
+
+/** The IR operator each compound assignment lowers to (except `=` and string `+=`). */
+export function irOpForCompoundAssign(op: AssignOp, targetType: RhoType): IrBinOp | undefined {
+  switch (op) {
+    case "+=":
+      return "add";
+    case "-=":
+      return "sub";
+    case "*=":
+      return "mul";
+    case "/=":
+      return irOpForDivRem("/", targetType);
+    case "%=":
+      return irOpForDivRem("%", targetType);
+    case "&=":
+      return "and";
+    case "|=":
+      return "or";
+    case "^=":
+      return "xor";
+    case "<<=":
+      return "shl";
+    case ">>=":
+      return irOpForRightShift(targetType);
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The magic number for SIGNED truncating division by the positive constant
+ * `ad` (|divisor|, 2 <= ad < 2^w) on a `w`-bit width: Granlund & Montgomery
+ * ("Division by Invariant Integers using Multiplication", 1994) / Hacker's
+ * Delight 10-9.
+ *
+ * With p = w + s and m = ceil(2^p / ad), the smallest s whose condition
+ *
+ *     2^p > 2^(w-1) * (ad - 1 - (2^p mod ad))
+ *
+ * holds gives floor(m*a / 2^p) = trunc(a/ad) - (a < 0 ? 1 : 0) for every
+ * signed w-bit a. At the minimal s, m always fits in w bits; when m's top
+ * bit is set (`add`), the signed multiplier is m - 2^w and the w-bit add of
+ * the multiplier's product-high with `a` itself cannot overflow (the exact
+ * value floor(m*a/2^w) lies in [-2^(w-1), 2^(w-1)-1]).
+ */
+export interface DivMagic {
+  /** The magic multiplier (may need 2^w subtracted; see `add`). */
+  m: bigint;
+  /** The shift applied to the multiplier's product-high. */
+  s: number;
+  /** True when m >= 2^(w-1): the signed multiplier is m - 2^w plus `a`. */
+  add: boolean;
+}
+
+export function signedDivMagic(ad: bigint, w: number): DivMagic | undefined {
+  const twoPowW = 1n << BigInt(w);
+  const twoPowWMinus1 = twoPowW >> 1n;
+  for (let s = 0; s <= 2 * w; s++) {
+    const p = twoPowW << BigInt(s);
+    const e = p % ad;
+    if (p > twoPowWMinus1 * (ad - 1n - e)) {
+      const m = (p + ad - 1n) / ad; // ceil(2^(w+s)/ad)
+      return { m, s, add: m > twoPowWMinus1 };
+    }
+  }
+  // Unreachable for every 2 <= ad < 2^w (the search provably terminates by
+  // s <= w); a bail-out here keeps the plain div, which is always sound.
+  return undefined;
+}
+
+/**
+ * The narrow-result law of a primitive: byte masks to 8 bits, u16 to 16,
+ * i8/i16 sign-extend to 8/16 — the byte masking law generalized. u32 and
+ * u64 answer undefined (an i32/i64 word already holds their value).
+ */
+export function narrowLawOf(type: RhoType): NarrowLaw | undefined {
+  if (type.kind !== "prim") return undefined;
+  switch (type.name) {
+    case "byte":
+      return { bits: 8, signed: false };
+    case "u16":
+      return { bits: 16, signed: false };
+    case "i8":
+      return { bits: 8, signed: true };
+    case "i16":
+      return { bits: 16, signed: true };
+    default:
+      return undefined;
+  }
+}
+
+/** True for the operators whose result on a narrow left operand must be reduced to its width. */
+export function masksByteResult(op: BinaryOp): boolean {
+  switch (op) {
+    case "+":
+    case "-":
+    case "*":
+    case "/":
+    case "%":
+    case "&":
+    case "|":
+    case "^":
+    case "<<":
+    case ">>":
+      return true;
+    default:
+      return false;
+  }
+}
+
+export function isByteType(type: RhoType): boolean {
+  return type.kind === "prim" && type.name === "byte";
+}
+
+export function isUnitType(type: RhoType): boolean {
+  return type.kind === "prim" && type.name === "unit";
+}
+
+/**
+ * Collection slots hold a value at its Wasm width: i64 elements and map
+ * values use the `8`-suffixed runtime variants with i64 params/results, f64
+ * ones the `8f`-suffixed variants with f64 params/results (both 8-byte slots;
+ * see the slot-law notes in wasm/emit.ts), everything else keeps the 4-byte
+ * word-slot helpers. Map keys are unaffected — they already ride the hash
+ * table's 8-byte key field as (lo, hi) halves. For the map snapshot helpers
+ * the suffix composes: the picked entry type gives the `8`/`8f` and a
+ * wide-valued table adds `_v8` (the 24-byte slot stride).
+ */
+export function slotSuffix(type: RhoType | undefined): string {
+  if (type === undefined) return "";
+  // Array[byte] is byte-packed: one byte of storage per element (the same
+  // layout Bytes uses), so its helpers carry the `1` suffix and the access
+  // expands to a byte load/store instead of a word slot holding one byte.
+  if (type.kind === "prim" && type.name === "byte") return "1";
+  const wasm = wasmOf(type);
+  return wasm === "i64" ? "8" : wasm === "f64" ? "8f" : "";
+}
+
+/**
+ * Suffix for the ARRAY-ELEMENT helpers (`rho_array_new/get/set/push/pop` and
+ * friends): the scalar width suffixes as before, or the group family's `g` +
+ * width-letter suffix when the element is a value struct or fixed array —
+ * the inline form whose helpers carry real bodies with multi-value results
+ * (see grouparray.ts). Every `rho_array_*` call site names its helpers
+ * through this one function, so the scalar and the inline families can never
+ * drift apart at a call site.
+ */
+export function arrayElemSuffix(type: RhoType | undefined): string {
+  if (type !== undefined) {
+    const layout = groupArrayLayout(type);
+    if (layout !== undefined) return layout.suffix;
+  }
+  return slotSuffix(type);
+}
+
+/**
+ * Suffix for the hash-table helpers that depend only on the slot byte width —
+ * `rho_map_new8` / `rho_map_has8` / `rho_map_remove8` and the snapshot `_v8`
+ * table-stride marker. Both wide value types (i64, f64) share the one `8`
+ * body; narrow values keep the unsuffixed form.
+ */
+export function wideSlotSuffix(type: RhoType | undefined): string {
+  return slotSuffix(type) === "" ? "" : "8";
+}
+
+export const BOOL_TYPE: RhoType = { kind: "prim", name: "bool", wasm: "i32", heap: false };
+export const I32_TYPE: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
+export const I64_TYPE: RhoType = { kind: "prim", name: "i64", wasm: "i64", heap: false };
+export const BYTE_TYPE: RhoType = { kind: "prim", name: "byte", wasm: "i32", heap: false };
+export const CHAR_TYPE: RhoType = { kind: "prim", name: "char", wasm: "i32", heap: false };
+export const F64_TYPE: RhoType = { kind: "prim", name: "f64", wasm: "f64", heap: false };
+export const F32_TYPE: RhoType = { kind: "prim", name: "f32", wasm: "f32", heap: false };
+export const STRING_TYPE: RhoType = { kind: "prim", name: "string", wasm: "i32", heap: true };
+export const BYTES_TYPE: RhoType = { kind: "bytes" };
+
+// The object words the no-snapshot `for` loops read directly (the layouts
+// live in wasm/emit.ts — HT_CAP / HT_MOD and STR_LEN there; the behavioral
+// tests pin the correspondence, so drift turns red):
+// - the table's slot count and modification counter, read once at loop entry
+//   (the counter again per iteration for the fail-fast check);
+// - the string's byte length, the decode-in-place loop's window.
+export const HT_OBJ_CAP = 16;
+export const HT_OBJ_MOD = 32;
+export const STR_OBJ_LEN = 12;
+
+/** Closure object offset of the hoisted body's funcref-table slot. */
+export const CLOSURE_SLOT_OFFSET = 12;
+
+export function isStringType(type: RhoType): boolean {
+  return type.kind === "prim" && type.name === "string";
+}
+
+/** The cell struct behind a boxed capture's env slot type (a struct type). */
+export function cellDefOf(type: RhoType): StructDef | undefined {
+  return type.kind === "struct" ? type.def : undefined;
+}
+
+/**
+ * The loop a `break` / `continue` currently applies to. Plain `while` needs no
+ * bookkeeping (its condition is re-evaluated at the top), but the desugared
+ * `for` loops must advance their counter or index even when the body jumps
+ * back with `continue`.
+ */
+/**
+ * One zip side's per-iteration rituals (see zipSideOf): the entry evaluation,
+ * the has-next check against the side's own entry window, the per-iteration
+ * law (the fail-fast mod check and dead-slot skip a table side keeps), the
+ * element binding read, and the private-cursor advance. The shared ordinal is
+ * the only state two sides negotiate through.
+ */
+export interface ZipSide {
+  enter(): void;
+  emitHasNext(dst: IrLocal, ordinal: IrLocal): void;
+  perIteration(): void;
+  bind(ordinal: IrLocal): void;
+  step(): void;
+}
+
+export interface LoopCtx {
+  kind: "while" | "forRange" | "forArray" | "forFixArray" | "forTable" | "forString" | "forZip";
+  /** forRange: the counter local; forArray: the index local. */
+  cursor?: IrLocal | undefined;
+  /** forRange inclusive: the end bound, for the "last iteration" guard. */
+  end?: IrLocal | undefined;
+  inclusive?: boolean | undefined;
+  /** The loop's AST node (`while`/`loop`/`for`). */
+  node?: WhileStmt | LoopExpr | ForStmt | undefined;
+  /**
+   * The `loop` expression's result local: every `break EXPR;` targeting this
+   * loop stores its value here before branching out, and the code after the
+   * loop reads it — the value rides the loop-result local (declared BEFORE
+   * the loop, so its RC home sits outside the loop frame and a break's frame
+   * drops keep it). Allocated only when the checker's join record says the
+   * loop carries break values.
+   */
+  resultLocal?: IrLocal | undefined;
+  /**
+   * forZip only: the two sides' per-iteration state — the shared yielded
+   * ordinal rides `cursor`, each side's private cursor and entry words ride
+   * the side records.
+   */
+  zip?: ZipSide[] | undefined;
+  /**
+   * forFixArray only. `brkFlag` is this loop's own escape flag (set by every
+   * `break` inside, guarding the copies after the breaking one);
+   * `escapeFlags` is the full guard list — the own flag plus every labeled
+   * flag jumps inside the body may have set (this loop's and outer loops'),
+   * all of which must skip the remaining copies. Copies whose guard list is
+   * empty emit unguarded.
+   */
+  brkFlag?: IrLocal | undefined;
+  escapeFlags?: IrLocal[] | undefined;
+  /**
+   * forString only: the byte step the decoder answered this iteration (1..4).
+   * `emitForStep` advances the byte cursor by it, at the body end and at
+   * every `continue` site alike.
+   */
+  stepLocal?: IrLocal | undefined;
+  /**
+   * forTable / forString only: the element ordinal — the count of elements
+   * YIELDED so far (slot-index-free), which a `for i, v` binding reads. Only
+   * allocated when the loop binds an index; the dead-slot skip advances the
+   * cursor without it.
+   */
+  ordinal?: IrLocal | undefined;
+}
+
+/**
+ * One labeled jump (`break label;` / `continue label;`) found in a subtree:
+ * `target` is the loop statement the checker resolved the label to, and
+ * `plain` records that the target is the innermost loop at the site — such a
+ * jump needs no flag, a single branch does the whole job.
+ */
+export interface LabeledJumpSite {
+  stmt: BreakStmt | ContinueStmt;
+  isContinue: boolean;
+  target: WhileStmt | LoopExpr | ForStmt;
+  plain: boolean;
+}
+
+/**
+ * Flags for one labeled loop: one i32 local per jump kind any inner jump uses.
+ * A labeled jump that crosses at least one loop boundary sets its flag and
+ * branches out of the innermost loop; every enclosing loop then propagates the
+ * flag with a body-end `if flag { break }` until the target loop consumes it
+ * (`if flag { flag = 0; break }` / `... continue }`). Regions between the site
+ * and the target guard their remaining statements with the same flags, so
+ * nothing runs on a path a labeled jump abandoned.
+ */
+export interface LabelFlags {
+  brk?: IrLocal | undefined;
+  cont?: IrLocal | undefined;
+}
+
+/**
+ * Scope entry for a name captured by the closure body being lowered: the
+ * value lives in the environment object at `offset`, not in a local. Reads
+ * load from `$env + offset` (heap captures get an RC-dup'd reference; the
+ * capture slot itself stays owned by the closure object).
+ *
+ * A boxed (mutably captured) capture's env slot holds a strong reference to
+ * the variable's shared heap cell; reads and writes go through that cell.
+ */
+export interface CaptureSlot {
+  capture: true;
+  offset: number;
+  type: RhoType;
+  /** True when the slot holds a shared mutable cell (boxed capture). */
+  boxed?: boolean;
+  /** For a boxed capture: the value type inside the cell and its layout. */
+  valueType?: RhoType;
+  cellDef?: StructDef;
+}
+
+/**
+ * Scope entry for a `let mut` variable boxed into a heap cell because a
+ * closure captured it mutably. `local` holds the cell pointer (its IR type is
+ * the cell struct); every read and write of the variable routes through the
+ * cell's single field, both in the enclosing function and in closures.
+ */
+export interface CellSlot {
+  cell: true;
+  /** IrLocal index holding the cell pointer. */
+  local: number;
+  /** Type of the boxed value (the variable's declared type). */
+  valueType: RhoType;
+  /** Layout of the cell struct (its single field's offset and drop info). */
+  cellDef: StructDef;
+}
+
+export type ScopeEntry = IrLocal | CaptureSlot | CellSlot;
+
+/**
+ * A closure expression site awaiting hoisting into its own module-level
+ * function `(env, params...) -> ret`.
+ */
+export interface PendingClosure {
+  /** Hoisted function name; also the funcref-table entry for the site. */
+  name: string;
+  expr: ClosureExpr;
+  fnType: FnType;
+  layout: ClosureDef;
+  captures: ClosureCapture[];
+}
+
+/** The runtime function turning a value of `type` into its text. */
+/** The runtime formatter for each scalar concat piece kind (used only where a
+ * lone scalar piece has no sibling to ride into a concat with). */
+export const FORMATTER_FOR_KIND: Record<InterpPieceKind, string> = {
+  str: "",
+  i32: "rho_fmt_i32",
+  byte: "rho_fmt_byte",
+  u32: "rho_fmt_u32",
+  u64: "rho_fmt_u64",
+  i64: "rho_fmt_i64",
+  char: "rho_fmt_char",
+};
+
+export function textFormatter(type: RhoType): string | undefined {
+  if (type.kind !== "prim") return undefined;
+  switch (type.name) {
+    case "i32":
+    case "u16":
+    case "i8":
+    case "i16":
+      // The narrow words format as their canonical i32 decimal.
+      return "rho_fmt_i32";
+    case "byte":
+      return "rho_fmt_byte";
+    case "u32":
+      // The unsigned decimal of the bit pattern: `${u}` on an all-ones word
+      // prints 4294967295, never the signed -1.
+      return "rho_fmt_u32";
+    case "u64":
+      // The same unsigned law over the 64-bit pattern: all ones prints
+      // 18446744073709551615.
+      return "rho_fmt_u64";
+    case "i64":
+      return "rho_fmt_i64";
+    case "char":
+      return "rho_fmt_char";
+    case "f32":
+      return "rho_fmt_f32";
+    case "f64":
+      return "rho_fmt_f64";
+    default:
+      return undefined;
+  }
+}
+
+/** The direct print helper that formats `type` without a heap string, or
+ * undefined when the type keeps the text path (strings, floats, bools,
+ * non-primitives — see evalAsText). */
+export function printDirectHelper(type: RhoType): string | undefined {
+  if (type.kind !== "prim") return undefined;
+  switch (type.name) {
+    case "i32":
+    case "u16":
+    case "i8":
+    case "i16":
+      return "rho_print_i32";
+    case "byte":
+      return "rho_print_byte";
+    case "u32":
+      return "rho_print_u32";
+    case "u64":
+      return "rho_print_u64";
+    case "i64":
+      return "rho_print_i64";
+    case "char":
+      return "rho_print_char";
+    default:
+      return undefined;
+  }
+}
+
+
+
+/** The value a pattern is being tested against: a local, or an enum payload slot. */
+export interface MatchValue {
+  /** Local holding the scrutinee or the enum object owning the slot. */
+  local: IrLocal;
+  /** Defined when the value lives at `local + offset` (enum payload slot). */
+  slot?: { index: number; offset: number };
+  /** Type of the value being matched. */
+  type: RhoType;
+}
+
+/**
+ * Whether a type is a rich boundary value (string, Bytes, Array[byte]) — the
+ * extern result kinds whose pointer enters the module owned (strong RC 1, the
+ * allocator's) and whose 0 return means allocation failure. The shared table
+ * is `boundaryAbiValue` (abi.ts); this wrapper narrows it to the rich row.
+ */
+export function richExternResult(type: RhoType): boolean {
+  const value = boundaryAbiValue(type);
+  return value !== undefined && value.kind !== "scalar";
+}
+
+
+
+export function align16(n: number): number {
+  return Math.ceil(n / 16) * 16;
+}
+
+/** Strong-rc sentinel marking a static pool object as immortal: dup and drop
+ * see it and return without touching the object (wasm/emit.ts). */
+export const IMMORTAL_RC = 0x7fffffff;
+
+/** Four little-endian bytes of one i32 value. */
+export function i32LeBytes(value: number): number[] {
+  return [value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff];
+}
