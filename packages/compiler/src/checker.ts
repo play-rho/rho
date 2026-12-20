@@ -837,6 +837,17 @@ interface LocalVar {
    */
   sliceOwnerScope?: number;
   /**
+   * For a slice-typed binding: the ROOT OWNER binding the view chain was
+   * taken over — the `Array`/`Bytes`/struct binding a direct or field-path
+   * view roots at, inherited through re-slices and copies. The phase-2
+   * slice-return law reads this at `return`: the view a function returns
+   * must root at one of the function's PARAMETERS (the caller's argument
+   * owns the region); a view over a local refuses (E0216). Undefined when
+   * the root owner is unknown (a call result whose callee had no recorded
+   * owner law — recovery paths only).
+   */
+  sliceRootOwner?: LocalVar;
+  /**
    * The live field-path slice views over this struct binding's fields, keyed
    * by the field path (`"data"`, `"inner.data"`) with a live-view count each.
    * Present only after the first field-path slice over this binding. The
@@ -891,6 +902,18 @@ interface FnContext {
    * (empty) stack, so a label never reaches across a closure boundary.
    */
   labels: { name: string; node: WhileStmt | LoopStmt | ForStmt }[];
+  /**
+   * Present only while a slice-returning FUNCTION's body is being checked
+   * (the phase-2 slice-return law; closures never set it — a slice-typed
+   * closure signature is refused before the body runs). `paramIndexById`
+   * maps each parameter's binding id to its parameter index, and
+   * `ownerParams` collects the indices of the parameters that are the ROOT
+   * OWNERS of the returned views — every `return` of a slice value and the
+   * body's tail resolve their view chains here, refuse non-parameter roots
+   * (E0216, the parameter law), and register the owners the call sites
+   * later read through `FnSignature.sliceReturnOwnerParams`.
+   */
+  sliceReturn?: { paramIndexById: Map<number, number>; ownerParams: Set<number> };
 }
 
 /**
@@ -2841,6 +2864,22 @@ class Checker {
    */
   readonly sliceOwnerScopes = new Map<SliceExpr, number>();
   /**
+   * The ROOT OWNER binding of each slice view expression — the
+   * `Array`/`Bytes` binding a direct view was taken of, the struct binding a
+   * field-path view roots at, inherited through every re-slice. The phase-2
+   * slice-return law reads this at `return`: a returned view must root at
+   * one of the returning function's parameters (E0216 names a local root).
+   */
+  readonly sliceRootOwners = new Map<SliceExpr, LocalVar>();
+  /**
+   * The owner scope of a slice-valued CALL result — the most restrictive of
+   * the owner arguments' scopes (the caller-scope law: the returned view's
+   * owner lives as long as that argument's scope back at the call site).
+   * Set by the call paths when the callee's return type is a slice; read by
+   * the same resolver the slice expressions answer.
+   */
+  readonly sliceCallInfos = new Map<CallExpr, { scope: number }>();
+  /**
    * Depth of the observing-read guard: while positive, a use of a binding
    * that was moved into a slice view may pass `noteLocalUse` as a READ —
    * the view's root stays owned by its binding until scope end, so reading
@@ -3560,6 +3599,13 @@ class Checker {
       // initializer's inherited owner scope right after the declaration.
       ...(isSlice(type) ? { sliceOwnerScope: 0 } : {}),
     });
+    // A slice PARAMETER is its own root owner — the phase-2 return law
+    // reads the chain's root through this seat (a re-slice of a slice
+    // parameter is returnable; a re-slice of a local slice is not).
+    if (isParameter && isSlice(type)) {
+      const created = this.scope[this.scope.length - 1]!.get(name);
+      if (created !== undefined) created.sliceRootOwner = created;
+    }
     // A deferred declaration starts unassigned — the one state its
     // declaration position can ever answer with.
     if (deferred) this.flow.record(span.start, false);
@@ -5068,15 +5114,22 @@ class Checker {
    * placements — locals (including deferred and `let mut` bindings), rho
    * function parameters (the caller's owner outlives the call by
    * construction), re-slices, element access and `for v in s` — never call
-   * this.
+   * this. The function RETURN is legal under the phase-2 law (a view
+   * returned over one of the returning function's parameters, enforced at
+   * the body's `return` statements and tail by `enforceSliceReturnLaw`),
+   * so the signature positions that still refuse here are the ones with no
+   * parameter discipline: closures (the env object outlives scopes), fn
+   * values, trait requirements and their impls, the contract methods
+   * (From/FromJson), and the export/extern boundaries.
    */
   refuseSlicePlacement(t: RhoType, span: Span, carrier: SliceCarrier): boolean {
     if (!isSlice(t)) return true;
     const name = typeName(t);
     const view = `a slice is a borrowing three-i32 view that never lives on the heap`;
+    const law = `a returned view is legal only when its root owner is a PARAMETER of the returning function — the caller's argument owns the region, and this spelling has no such owner law`;
     const messages: Record<SliceCarrier, string> = {
       "function return":
-        `cannot return '${name}': ${view} and a function result outlives the callee's frame — the owner the view borrows dies at return, so a returned view would dangle; return the array and slice at the call site`,
+        `cannot return '${name}': ${view} and a function result outlives the callee's frame — ${law}; return the array and slice at the call site, or take the region as a parameter and return a view of it`,
       "closure capture":
         `cannot capture a '${name}' value in a closure: ${view} and the closure object may outlive the owner's scope, so the captured view would dangle; slice inside the closure, or pass the view as a closure parameter`,
       "dyn box":
@@ -5100,19 +5153,237 @@ class Checker {
     return false;
   }
 
-  /** A slice can never be a function's return type (E0216) — every signature construction calls this. */
+  /**
+   * The signature positions that keep the slice-return refusal (E0216): the
+   * spellings with no parameter discipline — fn values, closures, trait
+   * requirements and their impl methods, the From/FromJson contract
+   * methods. The phase-2 law opened the ordinary fn and inherent-method
+   * signatures (their bodies enforce the parameter law at every `return`
+   * and the body tail); these positions never run that law, so they refuse
+   * at the signature with the parameter-law message.
+   */
   private refuseSliceReturnType(t: RhoType, span: Span): void {
     if (isSlice(t)) this.refuseSlicePlacement(t, span, "function return");
   }
 
-  /** The owner scope a slice VALUE carries: its expr's recorded owner, or the binding's. */
-  private sliceValueOwnerScope(expr: Expr): number | undefined {
-    if (expr.kind === "SliceExpr") return this.sliceOwnerScopes.get(expr);
+  /**
+   * The owner information of a slice-valued expression — the resolver the
+   * whole phase-2 law shares. A slice expr reads its recorded root (direct
+   * and field-path views set it; re-slices inherit), a slice-typed binding
+   * reads its own inherited pair, a slice-valued call result reads the
+   * call's recorded scope, and an `if` value resolves BOTH arms (the roots
+   * unite; the scope is the more restrictive). Undefined means the chain's
+   * owner is unknown — the shape the return law refuses ("cannot prove the
+   * view's root owner").
+   */
+  private sliceViewInfo(expr: Expr): { scope: number; roots: LocalVar[] } | undefined {
+    if (expr.kind === "SliceExpr") {
+      const scope = this.sliceOwnerScopes.get(expr);
+      if (scope === undefined) return undefined;
+      const root = this.sliceRootOwners.get(expr);
+      return { scope, roots: root !== undefined ? [root] : [] };
+    }
     if (expr.kind === "IdentExpr") {
       const local = this.lookupLocal(expr.name);
-      if (local !== undefined && isSlice(local.type)) return local.sliceOwnerScope;
+      if (local === undefined || !isSlice(local.type)) return undefined;
+      return {
+        scope: local.sliceOwnerScope ?? local.scopeIndex,
+        roots: local.sliceRootOwner !== undefined ? [local.sliceRootOwner] : [],
+      };
+    }
+    if (expr.kind === "CallExpr") {
+      const info = this.sliceCallInfos.get(expr);
+      if (info === undefined) return undefined;
+      return { scope: info.scope, roots: [] };
+    }
+    if (expr.kind === "IfExpr" && expr.letPattern === undefined) {
+      const thenTail = expr.thenBranch.tail;
+      if (thenTail === undefined) return undefined;
+      const a = this.sliceViewInfo(thenTail);
+      if (a === undefined) return undefined;
+      // The else arm is a block OR a chained `else if` — recurse into the
+      // chain the same way.
+      const b =
+        expr.elseBranch === undefined
+          ? undefined
+          : expr.elseBranch.kind === "IfExpr"
+            ? this.sliceViewInfo(expr.elseBranch)
+            : expr.elseBranch.tail !== undefined
+              ? this.sliceViewInfo(expr.elseBranch.tail)
+              : undefined;
+      if (b === undefined) return undefined;
+      const roots = [...a.roots];
+      for (const r of b.roots) if (!roots.includes(r)) roots.push(r);
+      return { scope: Math.max(a.scope, b.scope), roots };
     }
     return undefined;
+  }
+
+  /**
+   * The phase-2 slice-return law, at one return site (`return e;` or the
+   * function body's tail): the slice value leaving the function must root
+   * at one of the returning function's PARAMETERS. The view chain's root
+   * owner (resolved through `sliceViewInfo` — direct views, field-path
+   * views rooted at a parameter, re-slice chains, slice-typed bindings and
+   * slice-valued calls all carry their root) must be a parameter of THIS
+   * function: the caller's argument owns the region, so the view lives as
+   * long as that argument's scope back at the call site. A view over a
+   * LOCAL refuses — the local's frame ends at return and the view would
+   * dangle (E0216, the message stating the parameter law). An unresolvable
+   * chain refuses too: the checker names what it could not prove.
+   *
+   * Every legal site registers its root-owner parameter indices into
+   * `fnCtx.sliceReturn.ownerParams`, which lands on the signature
+   * (`sliceReturnOwnerParams`) when the body check ends — the call sites'
+   * owner-scope and freeze law reads it there.
+   */
+  private enforceSliceReturnLaw(value: Expr, span: Span): void {
+    const ctx = this.fnCtx?.sliceReturn;
+    if (ctx === undefined) return;
+    const name = typeName(this.fnCtx!.sig.returnType);
+    const info = this.sliceViewInfo(value);
+    if (info === undefined || info.roots.length === 0) {
+      this.error(
+        `cannot return '${name}' from here: the checker cannot prove the view's root owner — a returned view is legal only over one of this function's PARAMETERS (the caller's argument owns the region); take the region as a parameter and return a view of it`,
+        span,
+        "E0216",
+      );
+      return;
+    }
+    const locals = info.roots.filter((r) => !r.isParameter);
+    if (locals.length > 0) {
+      const who = locals.map((r) => `'${this.nameOfLocal(r)}'`).join(", ");
+      this.error(
+        `cannot return '${name}' over the local ${who}: the binding lives in this function's own frame, and its scope ends at return — the view would dangle. The parameter law: a function may return a view only when the view's root owner is one of its PARAMETERS, whose caller argument owns the region; take the region as a parameter and slice it here`,
+        span,
+        "E0216",
+      );
+      return;
+    }
+    for (const root of info.roots) {
+      const idx = ctx.paramIndexById.get(root.id);
+      if (idx !== undefined) ctx.ownerParams.add(idx);
+    }
+  }
+
+  /**
+   * The caller's half of the phase-2 slice-return law, at one call whose
+   * result is a slice value. The returned view roots at the callee's
+   * owner parameters (`sig.sliceReturnOwnerParams`; a body still unchecked
+   * — the call textually precedes the body check — falls back to every
+   * owner-CAPABLE parameter: heap- or slice-typed, the only shapes a view
+   * can root at). For each owner argument the law:
+   *
+   * - reads its owner scope — a named `Array`/`Bytes`/struct binding gives
+   *   its binding scope, a slice-typed binding or view expression gives its
+   *   inherited root scope — and FREEZES the owner binding the way a direct
+   *   view's move law does: the binding is silenced against every mutating
+   *   or moving use while the view lives (`push`, `set`, reassignment, a
+   *   second root view, handing the value to a call — the same refusal a
+   *   `xs[a..b]` view's move produces), because growth or replacement could
+   *   reallocate the region under the view. Observing reads stay legal,
+   *   exactly like the direct view's root. One owner binding yields one
+   *   root view: a second call rooting at the same binding refuses there —
+   *   re-slice the view instead. A slice-typed argument freezes nothing:
+   *   its root was frozen when the root view was created, and slice values
+   *   are three scalar words, freely copied.
+   * - a TEMPORARY argument (a call result, a literal, an index read)
+   *   refuses outright (E0216): the region a temporary owns is dropped when
+   *   the call returns — the RC pass releases a temp at its last mention,
+   *   which is this call — so the returned view would dangle before the
+   *   statement even ends. The cure is the owning snapshot: `let xs =
+   *   mk();` and then `row(xs, 0)`, whose view lives as long as `xs`'s
+   *   scope.
+   *
+   * The combined owner scope — the MOST restrictive of the owner arguments'
+   * scopes — lands on the call expression, so the outlives law's one
+   * comparison governs every later binding of the result exactly as it
+   * governs a direct view.
+   */
+  private recordSliceCallResult(expr: CallExpr, sig: FnSignature, allArgs: Expr[]): void {
+    if (!isSlice(sig.returnType)) return;
+    const ownerIdxs = sig.sliceReturnOwnerParams;
+    const fallback = ownerIdxs === undefined;
+    let scope = 0;
+    let sawOwner = false;
+    for (let i = 0; i < sig.params.length && i < allArgs.length; i++) {
+      if (!fallback && !ownerIdxs!.has(i)) continue;
+      const paramType = sig.params[i]!.type;
+      // An owner-capable parameter is heap- or slice-typed; a scalar owner
+      // index cannot root a view and contributes nothing.
+      if (!isHeap(paramType) && !isSlice(paramType)) continue;
+      const arg = allArgs[i]!;
+      const info = this.sliceViewInfo(arg);
+      if (info !== undefined) {
+        // A slice-typed argument (a view handed onward): its root scope is
+        // inherited, no freeze (the root was frozen at the root view).
+        scope = Math.max(scope, info.scope);
+        sawOwner = true;
+        continue;
+      }
+      const root = this.ownerRootBinding(arg);
+      if (root === undefined) {
+        // A temporary argument: the region dies at this call (the RC pass
+        // releases a temp at its last mention), so the returned view would
+        // dangle at once. Refuse with the owning-snapshot cure.
+        this.error(
+          `cannot pass a temporary as parameter ${i + 1} of '${sig.name}': the returned view borrows this argument's region, and a temporary's region is dropped when the call returns — the view would dangle at once. Bind the region to a name first ('let xs = ...;') and pass the binding`,
+          arg.span,
+          "E0216",
+        );
+        sawOwner = true;
+        continue;
+      }
+      if (isSlice(root.type)) {
+        scope = Math.max(scope, root.sliceOwnerScope ?? root.scopeIndex);
+        sawOwner = true;
+        continue;
+      }
+      scope = Math.max(scope, root.scopeIndex);
+      sawOwner = true;
+      // The freeze: the whole binding is silenced while the view lives —
+      // the moved-binding law a direct view's root lives under, so the
+      // returned view cannot watch its region be reallocated or replaced.
+      if (!root.moved) {
+        root.moved = true;
+        root.movedKind = "slice";
+        root.movedBy = expr;
+      }
+    }
+    if (!sawOwner) return;
+    this.sliceCallInfos.set(expr, { scope });
+  }
+
+  /**
+   * The named binding at the root of an argument expression, for the
+   * caller-side freeze: a plain identifier, or a field path rooted at one
+   * (the path's ROOT binding owns the object the view borrows). Anything
+   * else — a call result, an index read, a literal — has no binding root
+   * and answers undefined (the statement-bound law).
+   */
+  private ownerRootBinding(expr: Expr): LocalVar | undefined {
+    if (expr.kind === "IdentExpr") {
+      const local = this.lookupLocal(expr.name);
+      if (local === undefined) return undefined;
+      return local;
+    }
+    if (expr.kind === "FieldExpr" || expr.kind === "PathExpr") {
+      const path = this.fieldPathInfo(expr);
+      if (path === undefined) return undefined;
+      return path.root;
+    }
+    return undefined;
+  }
+
+  /** A local's written name, for diagnostics that name a root owner. */
+  private nameOfLocal(local: LocalVar): string {
+    // The scope maps key by name; a linear probe is fine for a diagnostic.
+    for (const scope of this.scope) {
+      for (const [name, local2] of scope) {
+        if (local2 === local) return name;
+      }
+    }
+    return "?";
   }
 
   /**
@@ -5570,7 +5841,9 @@ class Checker {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
-      this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
+      // A slice-returning inherent method signature is legal since the
+      // phase-2 law — the body enforces the parameter rule at every
+      // `return` and the body tail (`enforceSliceReturnLaw`).
       sig = {
         name: mangled,
         nameSpan: method.nameSpan,
@@ -5800,7 +6073,8 @@ class Checker {
     const returnType = decl.returnType
       ? this.resolveTypeExpr(decl.returnType)
       : this.ctx.unit;
-    this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
+    // A slice return is legal on a generic function since the phase-2 law —
+    // each instance's body enforces the parameter rule like a plain fn's.
     this.typeBindings = prevBindings;
 
     const sig: FnSignature = {
@@ -6509,7 +6783,8 @@ class Checker {
         const returnType = decl.returnType
           ? this.resolveTypeExpr(decl.returnType)
           : this.ctx.unit;
-        this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
+        // A slice return is legal on an overload member since the phase-2
+        // law — the body enforces the parameter rule like any fn's.
         // Same shape here must not lean on typesEqual's poison law: an
         // unknown-type parameter already reports its own error, and two such
         // members are the same broken shape only when both positions err.
@@ -6589,14 +6864,13 @@ class Checker {
         : this.ctx.unit;
       // A value-struct (or fixed-array) result is a legal return of any
       // module-internal function — the multi-value ABI flattens the group —
-      // while the EXPORT boundary keeps its refusal: `exportSignatureDiagnostics`
-      // (checked just before the signature registers) reports its own E0214
-      // with the host-ABI wording for a `pub fn`. A slice return stays
-      // refused everywhere (E0216), one diagnostic per site.
-      const isExport = decl.isPub && !decl.name.includes(".");
-      if (!isExport) {
-        this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
-      }
+      // and a SLICE result is legal since the phase-2 law: the body
+      // enforces the parameter rule at every `return` and the body tail
+      // (`enforceSliceReturnLaw`), and the call sites read the recorded
+      // owners for the caller-scope law. The EXPORT boundary keeps its
+      // refusal: `exportSignatureDiagnostics` (checked just before the
+      // signature registers) reports its own wording for a `pub fn` — a
+      // view never crosses the host ABI.
 
       // The program's entry point must be callable with nothing: zero
       // parameters, returning an integer status (i32) or a wider i64 value, or
@@ -7472,7 +7746,13 @@ class Checker {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
-      this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
+      // A slice return is legal on an INHERENT method since the phase-2 law
+      // (the body enforces the parameter rule); a trait impl's method keeps
+      // the refusal — a trait requirement never spells one (E0216), and an
+      // impl cannot return what its requirement forbids.
+      if (traitDecl !== undefined) {
+        this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
+      }
 
       const sig: FnSignature = {
         name: mangled,
@@ -12148,6 +12428,10 @@ class Checker {
     for (let i = count; i < allArgs.length; i++) {
       this.checkExpr(allArgs[i]!, undefined);
     }
+    // The caller's half of the phase-2 slice-return law: the result view's
+    // owner scope rides the owner arguments, and the owner bindings freeze
+    // against mutation while the view lives.
+    this.recordSliceCallResult(expr, sig, allArgs);
     return sig.returnType;
   }
 
@@ -12399,6 +12683,7 @@ class Checker {
       this.checkExpr(expr.args[i]!, undefined);
     }
     this.overloadCalls.set(expr, member.mangled);
+    this.recordSliceCallResult(expr, sig, expr.args);
     return sig.returnType;
   }
 
@@ -12920,11 +13205,20 @@ class Checker {
       // source chain, so the law compares against the ROOT owner. A chained
       // source (`xs[a..b][c..d]`) reads the inner slice's recorded owner —
       // both spellings of one view chain answer the outlives law alike,
-      // against the root's scope, not the re-slice's own.
+      // against the root's scope, not the re-slice's own. The phase-2 law
+      // rides the same inheritance: the root OWNER binding carries through
+      // the chain, so a returned re-slice answers the parameter law against
+      // the chain's true root.
+      const info = this.sliceViewInfo(expr.object);
       const ownerScope =
+        info?.scope ??
         binding?.sliceOwnerScope ??
         (expr.object.kind === "SliceExpr" ? this.sliceOwnerScopes.get(expr.object) : undefined);
       this.sliceOwnerScopes.set(expr, ownerScope ?? this.scope.length - 1);
+      if (info !== undefined) {
+        const root = info.roots.length === 1 ? info.roots[0] : undefined;
+        if (root !== undefined) this.sliceRootOwners.set(expr, root);
+      }
       return objectType;
     }
 
@@ -13013,6 +13307,9 @@ class Checker {
     binding.moved = true;
     binding.movedKind = "slice";
     this.sliceOwnerScopes.set(expr, binding.scopeIndex);
+    // The root owner is the moved binding itself — the phase-2 return law
+    // reads it (a view rooted at a parameter is returnable; a local is not).
+    this.sliceRootOwners.set(expr, binding);
     return objectType.kind === "array" ? this.ctx.sliceType(objectType.elem) : this.ctx.sliceType(this.ctx.byte);
   }
 
@@ -13205,6 +13502,9 @@ class Checker {
     // comparison (see this method's doc).
     this.freezeFieldPath(path.root, path.key);
     this.sliceOwnerScopes.set(expr, this.scope.length - 1);
+    // The root owner is the path's ROOT binding — the phase-2 return law
+    // reads it (a field-path view rooted at a parameter is returnable).
+    this.sliceRootOwners.set(expr, path.root);
     return regionType.kind === "array" ? this.ctx.sliceType(regionType.elem) : this.ctx.sliceType(this.ctx.byte);
   }
 
@@ -14233,6 +14533,10 @@ class Checker {
       this.mutMethodCalls.add(expr);
     }
     this.methodCalls.set(expr, sig.name);
+    // The caller's half of the phase-2 slice-return law: the receiver is
+    // argument 0 (parameter 0 is always `self`), so the owner law reads it
+    // exactly like a plain call's arguments.
+    this.recordSliceCallResult(expr, sig, [callee.object, ...allArgs]);
     return sig.returnType;
   }
 
@@ -17286,6 +17590,18 @@ class Checker {
         // warning among them) still see the written value's type.
         if (unified.kind !== "error") resultType = unified;
       }
+      // The function body's tail IS a return: the phase-2 slice-return law
+      // runs here exactly as at a `return` statement. Only a slice-returning
+      // FUNCTION's body carries the law's seat (`fnCtx.sliceReturn`), so a
+      // closure's tail never reaches it.
+      if (
+        context === "function body" &&
+        expected !== undefined &&
+        resultType.kind !== "error" &&
+        isSlice(expected)
+      ) {
+        this.enforceSliceReturnLaw(block.tail, block.tail.span);
+      }
     } else if (blockDiverges(block)) {
       resultType = expected ?? this.ctx.unit;
     } else if (expected !== undefined && !typesEqual(this.ctx.unit, expected)) {
@@ -18656,9 +18972,11 @@ class Checker {
     // scope by name visibility.
     if (isSlice(bindingType)) {
       const declared = this.lookupLocalInCurrentScope(stmt.name);
-      const ownerScope = this.sliceValueOwnerScope(stmt.init);
-      if (declared !== undefined && ownerScope !== undefined) {
-        declared.sliceOwnerScope = ownerScope;
+      const info = this.sliceViewInfo(stmt.init);
+      if (declared !== undefined && info !== undefined) {
+        declared.sliceOwnerScope = info.scope;
+        const root = info.roots.length === 1 ? info.roots[0] : undefined;
+        if (root !== undefined) declared.sliceRootOwner = root;
       }
     }
     return this.ctx.unit;
@@ -19172,9 +19490,12 @@ class Checker {
         // `t = xs[a..b];` inside a deeper block is the refused shape (E0216).
         // A `let` never reaches this (its binding lives in the statement's
         // own scope); call arguments never reach it (the callee's frame dies
-        // inside the statement).
+        // inside the statement). The scope reads through `sliceViewInfo`, so
+        // a call result's owner (the caller-scope law's recorded scope)
+        // governs the comparison exactly as a slice expr's root does.
         if (isSlice(local.type)) {
-          const ownerScope = this.sliceValueOwnerScope(stmt.value);
+          const info = this.sliceViewInfo(stmt.value);
+          const ownerScope = info?.scope;
           if (ownerScope !== undefined && local.scopeIndex < ownerScope) {
             this.error(
               `this slice would outlive the region it views: '${stmt.target.name}' is declared outside the owner's scope, and the view holds no reference of its own — the owner drops at its scope end while '${stmt.target.name}' lives on. Declare the binding where the owner is in scope, or take the view inside that scope`,
@@ -19183,9 +19504,14 @@ class Checker {
             );
           }
           // The binding now views the new value's owner chain; later
-          // re-slices and copies compare against this scope.
+          // re-slices and copies compare against this scope, and the
+          // phase-2 return law reads the same chain's root.
           if (ownerScope !== undefined) {
             local.sliceOwnerScope = ownerScope;
+          }
+          if (info !== undefined) {
+            const root = info.roots.length === 1 ? info.roots[0] : undefined;
+            if (root !== undefined) local.sliceRootOwner = root;
           }
         }
         // The initializing assignment of a deferred binding: from here on the
@@ -19653,7 +19979,10 @@ class Checker {
         // `for v in s` rides the ordinary index-loop lowering: the cursor
         // walks 0..s.len (the view's own window), each element reads through
         // (owner, start + cursor) with the view's own bounds check. The
-        // element type is the view's — `Slice[byte]` yields bytes.
+        // element type is the view's — `Slice[byte]` yields bytes. A view
+        // handed in from a call (`for v in grid.rows(i)`) rides the
+        // caller-scope law: the owner argument was a binding, frozen against
+        // mutation at the call, and its scope contains the loop.
         varType = iterType.def.slice.elem;
       } else if (iterType.kind === "bytes") {
         varType = this.ctx.byte;
@@ -19754,6 +20083,11 @@ class Checker {
     }
     const valueType = this.checkExpr(stmt.value, retType);
     this.unify(valueType, retType, stmt.value.span, "return value", stmt.value);
+    // The phase-2 slice-return law: the returned view must root at one of
+    // this function's parameters (a local-rooted view dangles at return).
+    if (valueType.kind !== "error" && isSlice(retType)) {
+      this.enforceSliceReturnLaw(stmt.value, stmt.value.span);
+    }
     return this.ctx.unit;
   }
 
@@ -19803,6 +20137,16 @@ class Checker {
     const prevModule = this.currentModule;
     this.currentModule = moduleOfName(sig.name);
     this.fnCtx = { sig, loopDepth: 0, labels: [] };
+    // The phase-2 slice-return law's seat: a slice-returning signature
+    // opens the body law — every `return` of a slice value and the body's
+    // tail must root their view chains at one of THESE parameters, and the
+    // recorded owners land on the signature for the call sites when the
+    // body check ends. Closures never set this (their slice-typed
+    // signatures refuse before the body runs).
+    const paramIndexById = new Map<number, number>();
+    if (isSlice(sig.returnType) && !sig.isExport && sig.extern === undefined) {
+      this.fnCtx.sliceReturn = { paramIndexById, ownerParams: new Set<number>() };
+    }
     this.bareParamBoundsById = new Map();
     // Parameters count as assigned; a function body starts from an empty
     // flow set (deferred bindings are per-function).
@@ -19820,8 +20164,14 @@ class Checker {
       const isMutSelfRecv = sig.mutSelf === true && param.name === "self";
       const astParam = decl.params[paramIndex];
       const isMutBinding = astParam !== undefined && astParam.mutBinding === true;
-      paramIndex++;
       this.declareLocal(param.name, param.type, isMutSelfRecv || isMutBinding, param.nameSpan, undefined, false, true);
+      if (this.fnCtx.sliceReturn !== undefined) {
+        const declaredParam = this.scope[this.scope.length - 1]!.get(param.name);
+        if (declaredParam !== undefined) {
+          this.fnCtx.sliceReturn.paramIndexById.set(declaredParam.id, paramIndex);
+        }
+      }
+      paramIndex++;
       if (isMutSelfRecv) {
         const declared = this.scope[this.scope.length - 1]!.get(param.name);
         if (declared !== undefined) declared.isMutSelfRecv = true;
@@ -19857,6 +20207,14 @@ class Checker {
 
     this.popScope();
     this.assignedFlow = outerFlow;
+    // The body's answer to the phase-2 law lands on the signature: the
+    // parameter indices every returned view rooted at. A legal body has at
+    // least one (every slice return registered its owners); an empty set
+    // only ever follows already-reported errors.
+    const activeSliceReturn = this.fnCtx?.sliceReturn;
+    if (activeSliceReturn !== undefined) {
+      sig.sliceReturnOwnerParams = activeSliceReturn.ownerParams;
+    }
     this.fnCtx = undefined;
     this.currentModule = prevModule;
   }
