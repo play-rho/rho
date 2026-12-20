@@ -7,6 +7,22 @@
 ## [Unreleased]
 
 ### 变更
+- **trait impl 现在恰好只携带 trait 的要求——多余的方法在 impl 处被
+  拒绝（E0222），它曾让检查器崩溃的泛型 impl 崩溃也随之消失**——
+  `impl Trait for Type`（以及泛型模板 `impl Trait for Type[T]`）声明
+  了 trait 未要求的方法时即被拒绝：诊断点名该方法与 trait 的要求集，
+  并指出固有 impl 的修法（`把 'extra' 移入固有 'impl P'`）；该方法不
+  再注册到类型上，调用它的调用点读到的是普通的「无此方法」错误
+  （E0206），而不是检查器泛型 trait 方法物化器抛出的 `TypeError`——
+  其要求查找（`find(...)!`）恰好在这个形状（带多余成员的泛型 impl，
+  然后调用它）上会落空，现已加护栏。这条法则本就是 spec 的——trait
+  是全部契约，impl 里不属于要求的东西一概不收——如今在两种 impl 形
+  态上都成立；诊断给出的修法可以编译（方法移入 `impl P` /
+  `impl W[T]`，作为普通方法工作），算子 trait、`From`、`Drop`、Show
+  与 json 树的合成保持原样，普查测试以可编译的复现程序钉住 E0222
+  （`docs/errors.md` 已重新生成；claimcheck 注册表新增
+  `trait/impl-extra-method-refused` 与
+  `trait/impl-extra-method-generic-refused`）。
 - **字符串模板：格式说明语法的更宽表面，与十进制读法** ——
   `"${expr:spec}"` 长出了数字法则一直想要的旋钮：对齐字母 `>` 与 `^`
   加入 `<`（居中把补齐量的一半放在左边、其余放在右边；字符串与

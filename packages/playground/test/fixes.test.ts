@@ -190,9 +190,11 @@ describe("createLanguageService quickFixes", () => {
 
   it("the implement-the-missing-methods action sorts first among the quick fixes", () => {
     // One impl missing `area`, and a typed call a non-generic fn cannot take
-    // inside the body: the strip's range covers both, and the button list
-    // shows the impl fix on top — it is the reason the caret is inside the
-    // impl at all.
+    // inside a body the strip's range covers: the button list shows the impl
+    // fix on top — it is the reason the caret is inside the impl at all.
+    // The typed call lives in an inherent impl method: a trait impl carries
+    // only its trait's requirements (the checker refuses an extra member,
+    // E0222), so the second diagnostic's body checks there.
     const source = [
       "trait Draw {",
       "  fn area(self) -> i32;",
@@ -203,6 +205,9 @@ describe("createLanguageService quickFixes", () => {
       "}",
       "",
       "impl Draw for Point {",
+      "}",
+      "",
+      "impl Point {",
       "  fn draw(self) -> i32 {",
       "    fib[i32](self.x)",
       "  }",
@@ -214,9 +219,11 @@ describe("createLanguageService quickFixes", () => {
       "",
     ].join("\n");
     const implStart = source.indexOf("impl Draw for Point");
-    // The first column-0 closer after the header is the impl block's own.
-    const implClose = source.indexOf("\n}", implStart) + 1;
-    const fixes = service.quickFixes(source, implStart, implClose);
+    // The range spans both impl blocks: the trait impl the insert fix
+    // targets, and the inherent impl whose body carries the turbofish
+    // diagnostic.
+    const rangeEnd = source.indexOf("\n}", source.indexOf("impl Point")) + 1;
+    const fixes = service.quickFixes(source, implStart, rangeEnd);
     assert.ok(fixes.length >= 2, JSON.stringify(fixes.map((f) => f.title)));
     assert.ok(
       fixes[0]!.title.startsWith("Implement the 1 missing Draw method"),

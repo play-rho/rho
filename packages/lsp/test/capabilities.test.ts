@@ -1353,9 +1353,11 @@ describe("code actions: implement the missing trait methods", () => {
   it("the implement fix sorts first when the range also covers other fixable diagnostics", () => {
     const h = createHarness();
     // One impl missing `area`, and a typed call a non-generic fn cannot take
-    // inside the body the range spans too: two independent quick fixes answer
+    // inside a body the range spans too: two independent quick fixes answer
     // one request, and the client shows them in the order the server lists
-    // them.
+    // them. The typed call lives in an inherent impl method — a trait impl
+    // carries only its trait's requirements (the checker refuses an extra
+    // member, E0222), so the second diagnostic's body checks there.
     const source = [
       "trait Draw {",
       "  fn area(self) -> i32;",
@@ -1366,6 +1368,9 @@ describe("code actions: implement the missing trait methods", () => {
       "}",
       "",
       "impl Draw for Point {",
+      "}",
+      "",
+      "impl Point {",
       "  fn draw(self) -> i32 {",
       "    fib[i32](self.x)",
       "  }",
@@ -1380,7 +1385,7 @@ describe("code actions: implement the missing trait methods", () => {
     h.open(uri, source);
     const actions = h.request("textDocument/codeAction", {
       textDocument: { uri },
-      range: { start: { line: 8, character: 0 }, end: { line: 12, character: 2 } },
+      range: { start: { line: 8, character: 0 }, end: { line: 15, character: 2 } },
       context: { diagnostics: [] },
     }) as CodeAction[];
     assert.ok(actions.length >= 2, JSON.stringify(actions.map((a) => a.title)));

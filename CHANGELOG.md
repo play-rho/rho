@@ -7,6 +7,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+- **a trait impl now carries exactly its trait's requirements — an extra
+  method is refused at the impl (E0222), and the generic-impl crash it
+  used to crash the checker with is gone** — `impl Trait for Type` (and
+  the generic template `impl Trait for Type[T]`) declaring a method the
+  trait does not require is refused: the diagnostic names the method and
+  the trait's requirement set and points at the inherent-impl fix
+  (`move 'extra' into an inherent 'impl P'`), the method never registers
+  on the type, and a call site spelling it reads the ordinary no-method
+  error (E0206) instead of a `TypeError` from the checker's generic
+  trait method materializer — whose requirement lookup (`find(...)!`)
+  could miss on exactly this shape (a generic impl with an extra member,
+  then a call to it) and is now guarded. The law was always the spec's —
+  the trait is the whole contract, nothing else belongs in the impl —
+  and it now holds on both impl forms; the fix it names compiles (the
+  method moves into `impl P` / `impl W[T]` and works as an ordinary
+  method), the operator traits, `From`, `Drop`, the Show and json-tree
+  synthesis keep their exact shapes, and the census pins E0222 with a
+  compiling reproducer (`docs/errors.md` regenerated; the claimcheck
+  registry gains `trait/impl-extra-method-refused` and
+  `trait/impl-extra-method-generic-refused`).
 - **string templates: the format-spec grammar's wider surface, and the
   decimal reading** — `"${expr:spec}"` grows the knobs the digit law
   always wanted: alignment letters `>` and `^` beside `<` (center splits

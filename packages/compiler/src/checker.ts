@@ -5066,10 +5066,14 @@ class Checker {
     const impl = impls.find((candidate) => candidate.methods.some((m) => m.name === methodName));
     if (impl === undefined) return undefined;
     const method = impl.methods.find((m) => m.name === methodName)!;
-    const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base)!;
-
+    const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
+    // An inherent template is recorded only over a collected generic base,
+    // so these misses are unreachable in a healthy compile — guarded anyway:
+    // the checker never throws on user code.
+    if (genericDecl === undefined || genericDecl.typeParams === undefined) return undefined;
+    if (instance.def.typeArgs === undefined) return undefined;
     const bindings = new Map<string, RhoType>();
-    const templateParams = genericDecl.typeParams!;
+    const templateParams = genericDecl.typeParams;
     templateParams.forEach((param, i) => bindings.set(param, instance.def.typeArgs![i]!));
 
     const key = instance.def.name;
@@ -5190,7 +5194,12 @@ class Checker {
     }
     if (impl === undefined || traitName === undefined || method === undefined) return undefined;
 
-    const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base)!;
+    const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
+    // A template is recorded only over a collected generic base, so the miss
+    // is unreachable in a healthy compile — guarded anyway: the checker
+    // never throws on user code.
+    if (genericDecl === undefined || genericDecl.typeParams === undefined) return undefined;
+    if (instance.def.typeArgs === undefined) return undefined;
     const bindings = new Map<string, RhoType>();
     genericDecl.typeParams!.forEach((param, i) => bindings.set(param, instance.def.typeArgs![i]!));
 
@@ -5210,7 +5219,19 @@ class Checker {
       return existing; // already materialized for this instance
     }
 
-    const traitDecl = this.traits.get(traitName)!;
+    const traitDecl = this.traits.get(traitName);
+    // A template is stored only after its trait resolved, so the miss is
+    // unreachable in a healthy compile — but the checker never throws on
+    // user code: without the declaration there is no requirement set to
+    // conform to, so nothing materializes.
+    if (traitDecl === undefined) return undefined;
+    // The materializer answers requirement names only. A name the trait
+    // does not declare is an extra impl method — refused at the declaration
+    // (E0222) — and materializing it would dereference a requirement
+    // signature that does not exist; fall through instead, and the call
+    // site reads the ordinary no-method diagnostic.
+    const req = traitDecl.methods.find((m) => m.name === methodName);
+    if (req === undefined) return undefined;
     const typeMethods = this.methods.get(key) ?? new Map<string, FnSignature>();
     this.methods.set(key, typeMethods);
 
@@ -5243,7 +5264,6 @@ class Checker {
       // The trait's requirement signatures are concrete (traits have no type
       // parameters of their own), so they resolve against this instance and
       // must agree with the impl's concrete signature.
-      const req = traitDecl.methods.find((m) => m.name === methodName)!;
       reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
       this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan);
       clone = deepCloneAst(method);
@@ -6752,6 +6772,22 @@ class Checker {
           );
         }
       }
+      // The same extra-method law as concrete impls, on the template: a
+      // method the trait does not require is refused at the declaration, so
+      // it never materializes per instantiation with no requirement
+      // signature to conform to (the materializer only answers requirement
+      // names — an extra one falls through to the call site's ordinary
+      // no-method diagnostic).
+      const requiredNames = traitDecl.methods.map((req) => req.name);
+      for (const method of decl.methods) {
+        if (!requiredNames.includes(method.name)) {
+          this.error(
+            `method '${method.name}' is not a requirement of trait '${traitDecl.name}'; a trait impl carries exactly its trait's requirements (${requiredNames.map((n) => `'${n}'`).join(", ")}) — move '${method.name}' into an inherent 'impl ${baseName}[${params.join(", ")}]'`,
+            method.nameSpan,
+            "E0222",
+          );
+        }
+      }
       const byTrait = this.genericTraitImpls.get(baseName) ?? new Map<string, ImplDecl>();
       byTrait.set(traitDecl.name, decl);
       this.genericTraitImpls.set(baseName, byTrait);
@@ -6877,9 +6913,25 @@ class Checker {
     this.currentSelfType = targetType;
 
     const implementedNames = new Set<string>();
+    const requiredNames = traitDecl !== undefined ? traitDecl.methods.map((req) => req.name) : [];
     for (const method of decl.methods) {
       this.lintName(method.name, method.nameSpan, "function");
       implementedNames.add(method.name);
+      // A trait impl carries exactly the trait's requirements: the trait is
+      // the whole contract, so a method outside its requirement set has no
+      // law to conform to (no requirement signature to check against) and
+      // nothing to dispatch through — the method belongs in an inherent
+      // impl, where it is an ordinary method of the type. The refusal fires
+      // before registration, so the name never reaches the method surface
+      // and a call site reads the ordinary no-method diagnostic.
+      if (traitDecl !== undefined && !requiredNames.includes(method.name)) {
+        this.error(
+          `method '${method.name}' is not a requirement of trait '${traitDecl.name}'; a trait impl carries exactly its trait's requirements (${requiredNames.map((n) => `'${n}'`).join(", ")}) — move '${method.name}' into an inherent 'impl ${tName}'`,
+          method.nameSpan,
+          "E0222",
+        );
+        continue;
+      }
       // The dispatch model passes the receiver as params[0]; a method without
       // `self` cannot be called as a method, so refuse it here instead of
       // registering a signature the call paths cannot honor.

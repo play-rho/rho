@@ -1301,6 +1301,57 @@ fn main() -> i32 {
 }
 `, "COMPILE-REJECT", 0],
 
+  // A trait impl carries exactly the trait's requirements: an extra method
+  // is refused at the impl (E0222), never registered on the type, and a
+  // call site spelling it reads the ordinary no-method error (E0206). The
+  // generic shape is the former checker crash — `instantiateGenericTraitMethod`
+  // found the extra method in the impl template but no requirement
+  // signature in the trait, and threw on the miss.
+  ["trait/impl-extra-method-refused", `struct P {
+  x: i32,
+}
+trait Eq2 {
+  fn eq2(self, other: P) -> bool;
+}
+impl Eq2 for P {
+  fn eq2(self, other: P) -> bool {
+    return self.x == other.x;
+  }
+  fn extra(self) -> i32 {
+    return self.x * 2;
+  }
+}
+fn main() -> i32 {
+  let p: P = P {
+    x: 21,
+  };
+  println(p.extra());
+  return 0;
+}
+`, "DIAG", { message: "method 'extra' is not a requirement of trait 'Eq2'; a trait impl carries exactly its trait's requirements ('eq2') — move 'extra' into an inherent 'impl P'" }],
+  ["trait/impl-extra-method-generic-refused", `struct W[T] {
+  v: T,
+}
+trait Tw {
+  fn tw(self, other: W[i32]) -> bool;
+}
+impl Tw for W[T] {
+  fn tw(self, other: W[i32]) -> bool {
+    return true;
+  }
+  fn extra(self) -> i32 {
+    return 7;
+  }
+}
+fn main() -> i32 {
+  let w: W[i32] = W {
+    v: 1,
+  };
+  println(w.extra());
+  return 0;
+}
+`, "DIAG", { message: "method 'extra' is not a requirement of trait 'Tw'; a trait impl carries exactly its trait's requirements ('tw') — move 'extra' into an inherent 'impl W[T]'" }],
+
   ["iter/set", 'fn main() -> i32 {\n  let s: Set[i32] = Set.new();\n  s.add(3);\n  s.add(1);\n  s.add(4);\n  s.add(1);\n  let mut sum = 0;\n  for x in s {\n    sum += x;\n  }\n  return sum;\n}\n', "", 8],
   ["iter/bytes", 'fn main() -> i32 {\n  let b = Bytes.new();\n  b.push(10);\n  b.push(20);\n  b.push(30);\n  b.push(255);\n  b.push(300);\n  let mut sum: i32 = 0;\n  for v in b {\n    sum += v as i32;\n  }\n  return sum;\n}\n', "", 359],
   ["iter/map-keys", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 41);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k;\n  }\n  for v in m.values() {\n    sum += v;\n  }\n  return sum;\n}\n', "", 166],

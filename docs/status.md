@@ -228,6 +228,8 @@ registry disagree, so the page cannot drift from the probes.
 - `trait/bound-generic-recursion`
 - `trait/bound-generic-impl`
 - `trait/bound-missing-impl`
+- `trait/impl-extra-method-refused`
+- `trait/impl-extra-method-generic-refused`
 
 ## iter
 

@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0010` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0221 and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0222` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0222 and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0223` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1094,6 +1094,40 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:2:15: error[E0221]: cannot impl 'Drop' for value struct 'Point': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run; make 'Point' a plain (heap) struct, or move the cleanup into a method the code calls explicitly
+```
+
+<a id="E0222"></a>
+
+### E0222 — trait-impl-extra-method
+
+`E0222` · type checker · trait impl membership
+
+a trait impl declares a method the trait does not require. The trait is the whole contract — an impl carries exactly the trait's requirements and nothing else (the operator traits' one method, From's `from`, Show's `show`, the json tree's `toJson`/`fromJson`) — so the extra method is refused at the impl (concrete and generic alike), is not registered on the type, and a call site spelling it reads the ordinary no-method diagnostic
+
+**Cause.** an `impl Trait for Type` block (or a generic trait impl template `impl Trait for Type[T]`) carries a method outside the trait's requirement set — it would register a callable nothing contracts for, and on a generic impl it would materialize per instantiation with no requirement signature to conform to
+
+**Fix.** move the method into an inherent `impl Type` block (or `impl Type[T]` for a generic type), where it is an ordinary method of the type; the trait impl keeps exactly the trait's requirements
+
+**Example message.**
+
+```text
+method 'extra' is not a requirement of trait 'Eq2'; a trait impl carries exactly its trait's requirements ('eq2') — move 'extra' into an inherent 'impl P'
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct P { x: i32 }
+trait Eq2 { fn eq2(self, other: P) -> bool; }
+impl Eq2 for P {
+  fn eq2(self, other: P) -> bool { self.x == other.x }
+  fn extra(self) -> i32 { self.x * 2 }
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:5:6: error[E0222]: method 'extra' is not a requirement of trait 'Eq2'; a trait impl carries exactly its trait's requirements ('eq2') — move 'extra' into an inherent 'impl P'
 ```
 
 <a id="E0900"></a>
