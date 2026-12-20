@@ -946,27 +946,31 @@ main.rho:1:51: error[E0215]: fixed-array index 3 is out of range for '[i32; 3]':
 
 `E0216` · type checker · slice laws
 
-a slice view `Slice[T]` used where its borrowing three-i32 representation cannot travel, or a view whose owner cannot protect it: as a function's return type (a callee's owner dies at return — the view would dangle), as a closure capture or method value (the env object may outlive the owner's scope), as a `dyn Trait` box, an `Array`/`Map`/`Set` element (a key is refused by the key law instead, E0207, naming the view's own reason), an enum payload (Option/Result included), a `Weak[T]` inner, a struct field, the `pub fn` export or `extern` boundary, or `Slice[T]` itself as a slice element (no creator); also a view taken of anything but an `Array[T]`/`Bytes` binding or another slice (a call result or field path has no binding whose scope the view can live inside), a view created inside a loop over a binding declared outside it (the next iteration reads a moved binding), an assignment of a view into a binding whose scope is shallower than the owner's (the outlives law), and literal construction (`Slice[i32] { ... }` — a slice is built by slicing)
+a slice view `Slice[T]` used where its borrowing three-i32 representation cannot travel, or a view whose owner cannot protect it: a returned view whose root owner is not one of the returning function's PARAMETERS (the parameter law — a view over a local dangles at return; the legal shape returns a view over a parameter, the caller's argument owning the region), a slice-typed closure return, fn value, trait requirement or trait impl method (no parameter discipline — those signature-level refusals stay), as a closure capture or method value (the env object may outlive the owner's scope), as a `dyn Trait` box, an `Array`/`Map`/`Set` element (a key is refused by the key law instead, E0207, naming the view's own reason), an enum payload (Option/Result included), a `Weak[T]` inner, a struct field, the `pub fn` export or `extern` boundary, or `Slice[T]` itself as a slice element (no creator); also a view taken of anything but an `Array[T]`/`Bytes` binding or another slice (a call result or field path has no binding whose scope the view can live inside), a temporary passed where the callee's returned view borrows it (the region a temporary owns is dropped when the call returns), a view created inside a loop over a binding declared outside it (the next iteration reads a moved binding), an assignment of a view into a binding whose scope is shallower than the owner's (the outlives law), and literal construction (`Slice[i32] { ... }` — a slice is built by slicing)
 
-**Cause.** a slice view is placed where its borrowing three-i32 representation cannot travel, or created where no owner's scope can protect it for the view's whole life — returns, captures, boxes, collection slots, payloads, fields and boundaries all outlive or misplace the borrow
+**Cause.** a slice view is placed where its borrowing three-i32 representation cannot travel, or created where no owner's scope can protect it for the view's whole life — local-rooted returns, captures, boxes, collection slots, payloads, fields and boundaries all outlive or misplace the borrow
 
-**Fix.** keep the view where the owner can see it — slice at the call site after the array returns, copy with `toArray()` when a value must travel, and take views only of `Array[T]`/`Bytes` bindings
+**Fix.** keep the view where the owner can see it — return a view over a parameter (take the region as a parameter and slice it), bind a call's region to a name before passing it where a returned view borrows it, copy with `toArray()` when a value must travel, and take views only of `Array[T]`/`Bytes` bindings
 
 **Example message.**
 
 ```text
-cannot return 'Slice[i32]': a slice is a borrowing three-i32 view that never lives on the heap and a function result outlives the callee's frame — the owner the view borrows dies at return, so a returned view would dangle; return the array and slice at the call site
+cannot return 'Slice[i32]' over the local 'xs': the binding lives in this function's own frame, and its scope ends at return — the view would dangle. The parameter law: a function may return a view only when the view's root owner is one of its PARAMETERS, whose caller argument owns the region; take the region as a parameter and slice it here
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn f(xs: Array[i32]) -> Slice[i32] { xs.slice(0, 1) }
+fn f() -> Slice[i32] {
+  let mut xs: Array[i32] = Array.new();
+  xs.push(1);
+  return xs[0..1];
+}
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:25: error[E0216]: cannot return 'Slice[i32]': a slice is a borrowing three-i32 view that never lives on the heap and a function result outlives the callee's frame — the owner the view borrows dies at return, so a returned view would dangle; return the array and slice at the call site
+main.rho:4:10: error[E0216]: cannot return 'Slice[i32]' over the local 'xs': the binding lives in this function's own frame, and its scope ends at return — the view would dangle. The parameter law: a function may return a view only when the view's root owner is one of its PARAMETERS, whose caller argument owns the region; take the region as a parameter and slice it here
 ```
 
 <a id="E0217"></a>

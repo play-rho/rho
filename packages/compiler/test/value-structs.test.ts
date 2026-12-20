@@ -618,10 +618,22 @@ describe("value structs: the E0214 refusal set", () => {
     );
   });
 
-  it("keeps the slice return refusal (E0216) at the same signature sites", () => {
-    const errs = errorsOf("fn f(xs: Array[i32]) -> Slice[i32] { xs[0..1] }\nfn main() -> i32 { 0 }");
+  it("a slice return rides the same group return as a value struct: legal over a parameter, refused over a local (E0216)", () => {
+    // The phase-2 law: the view leaving the function must root at a
+    // PARAMETER (the caller's argument owns the region). The legal shape
+    // compiles through the same multi-value return the value structs use.
+    const legal = check("fn f(xs: Array[i32]) -> Slice[i32] { xs[0..1] }\nfn main() -> i32 { 0 }");
+    assert.equal(
+      legal.diagnostics.filter((d) => d.severity === "error").length,
+      0,
+      JSON.stringify(legal.diagnostics),
+    );
+    // The local-rooted return refuses at the return site, naming the law.
+    const errs = errorsOf(
+      "fn f() -> Slice[i32] {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  return xs[0..1];\n}\nfn main() -> i32 { 0 }",
+    );
     assert.ok(
-      errs.some((e) => e.code === "E0216" && e.message.includes("cannot return 'Slice[i32]'")),
+      errs.some((e) => e.code === "E0216" && e.message.includes("root owner is one of its PARAMETERS")),
       JSON.stringify(errs),
     );
   });
