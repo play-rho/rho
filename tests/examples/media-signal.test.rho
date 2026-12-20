@@ -208,24 +208,24 @@ fn audioChainEx44() -> (i32, string) {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let (pValue, pLines) = pendulumEx34();
-  let s = test.eqI32(s, "34-pendulum-table: beats per day at one meter", 43062, pValue);
-  let s = test.eqStr(s, "34-pendulum-table: the table", "L (m)       T (s) beats/day\n0.25        1.003    86124\n0.50        1.419    60898\n1.00        2.006    43062\n2.00        2.837    30449\n4.00        4.013    21531", pLines);
+  s.eqI32("34-pendulum-table: beats per day at one meter", 43062, pValue);
+  s.eqStr("34-pendulum-table: the table", "L (m)       T (s) beats/day\n0.25        1.003    86124\n0.50        1.419    60898\n1.00        2.006    43062\n2.00        2.837    30449\n4.00        4.013    21531", pLines);
 
   let (tValue, tLines) = sineToneEx36();
-  let s = test.eqI32(s, "36-sine-tone: peak amplitude of the decoded tone", 12000, tValue);
-  let s = test.eqStr(s, "36-sine-tone: printed lines", "wrote 844 bytes for 400 frames\nheader : rate=8000 channels=1 bits=16\ndecoded: 400 frames, 16-bit mono\npeak amplitude: 12000 of 32768", tLines);
+  s.eqI32("36-sine-tone: peak amplitude of the decoded tone", 12000, tValue);
+  s.eqStr("36-sine-tone: printed lines", "wrote 844 bytes for 400 frames\nheader : rate=8000 channels=1 bits=16\ndecoded: 400 frames, 16-bit mono\npeak amplitude: 12000 of 32768", tLines);
 
   let (spValue, spLines) = spectrumEx41();
-  let s = test.eqI32(s, "41-audio-spectrum: the 500 Hz tone lands on bin 32", 32, spValue);
-  let s = test.eqStr(s, "41-audio-spectrum: printed lines", "wrote 1068 bytes for 512 frames\ndecoded 512 frames, fft size 512\npeak bin 32 at 500 Hz, mirror bin 480\npeak magnitude 63 for the half-scale tone", spLines);
+  s.eqI32("41-audio-spectrum: the 500 Hz tone lands on bin 32", 32, spValue);
+  s.eqStr("41-audio-spectrum: printed lines", "wrote 1068 bytes for 512 frames\ndecoded 512 frames, fft size 512\npeak bin 32 at 500 Hz, mirror bin 480\npeak magnitude 63 for the half-scale tone", spLines);
 
   let (acValue, acLines) = audioChainEx44();
-  let s = test.eqI32(s, "44-audio-chain: 2000 frames + four taps of 800", 5200, acValue);
-  let s = test.eqStr(s, "44-audio-chain: printed lines", "tone: 2000 frames at 8000 Hz, peak 1.0\nfade-in: frame 0 is 0.0, frame 400 rides the tone: true\necho: 5200 frames (2000 + four taps of 800)\nnormalized: peak 1, rms 0.48381278, level -6.306453 dBFS", acLines);
+  s.eqI32("44-audio-chain: 2000 frames + four taps of 800", 5200, acValue);
+  s.eqStr("44-audio-chain: printed lines", "tone: 2000 frames at 8000 Hz, peak 1.0\nfade-in: frame 0 is 0.0, frame 400 rides the tone: true\necho: 5200 frames (2000 + four taps of 800)\nnormalized: peak 1, rms 0.48381278, level -6.306453 dBFS", acLines);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

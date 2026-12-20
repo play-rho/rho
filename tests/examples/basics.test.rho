@@ -275,54 +275,37 @@ fn counterEx77() -> i64 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(s, "01-fibonacci: fib(10)", 55, fibEx01(10));
+  s.eqI32("01-fibonacci: fib(10)", 55, fibEx01(10));
 
-  let s = test.eqI32(s, "06-loops: main() (evens to 10, n stops at 12)", 3012, loopsEx06());
+  s.eqI32("06-loops: main() (evens to 10, n stops at 12)", 3012, loopsEx06());
 
-  let s = test.eqI32(
-    s,
-    "07-numbers: main() (geometry + grading + people + len)",
-    1015,
-    numbersEx07(),
-  );
+  s.eqI32("07-numbers: main() (geometry + grading + people + len)", 1015, numbersEx07());
 
-  let s = test.eqI32(
-    s,
+  s.eqI32(
     "08-for-and-patterns: main() (tree 9 + range 10 + lens 6 + match 5 + rho 329)",
     359,
     forAndPatternsEx08(),
   );
 
-  let s = test.eqI64(
-    s,
+  s.eqI64(
     "19-tail-recursion: sumUpTo(1_000_000)",
     500000500000i64,
     sumUpToEx19(1_000_000i64, 0i64),
   );
 
-  let s = test.eqI32(s, "28-loop-labels: first cross match 15, evens 22", 37, loopLabelsEx28());
+  s.eqI32("28-loop-labels: first cross match 15, evens 22", 37, loopLabelsEx28());
 
-  let s = test.eqI32(s, "29-for-with-index: main() (chars 12 + pairs 4)", 16, forWithIndexEx29());
+  s.eqI32("29-for-with-index: main() (chars 12 + pairs 4)", 16, forWithIndexEx29());
 
-  let s = test.eqI32(
-    s,
-    "31-deferred-init: greeting lens 9, answer +2, +branch",
-    11,
-    deferredInitEx31(),
-  );
+  s.eqI32("31-deferred-init: greeting lens 9, answer +2, +branch", 11, deferredInitEx31());
 
-  let s = test.eqStr(s, "76-loop-consts: printed lines", "digital root of 987654321 = 9\nclassify(0) = zero\nclassify(7) = prime-ish\nclassify(200) = round", loopConstsLinesEx76());
-  let s = test.eqI32(
-    s,
-    "76-loop-consts: main() (root 9 -> 91)",
-    91,
-    (digitalRootEx76(BIG_EX76) * 10 + 1) as i32,
-  );
+  s.eqStr("76-loop-consts: printed lines", "digital root of 987654321 = 9\nclassify(0) = zero\nclassify(7) = prime-ish\nclassify(200) = round", loopConstsLinesEx76());
+  s.eqI32("76-loop-consts: main() (root 9 -> 91)", 91, (digitalRootEx76(BIG_EX76) * 10 + 1) as i32);
 
-  let s = test.eqI64(s, "77-counter: alias 42 + observed 52 + samples 7", 101i64, counterEx77());
+  s.eqI64("77-counter: alias 42 + observed 52 + samples 7", 101i64, counterEx77());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

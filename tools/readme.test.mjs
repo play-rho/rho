@@ -137,7 +137,7 @@ const BLOCK_RESULTS = [
   },
   {
     name: "std/test suite",
-    marker: 'test.eqI32(s, "2 + 3", 5, 2 + 3);',
+    marker: 's.eqI32("2 + 3", 5, 2 + 3);',
     value: "0",
     stdout: "2 + 3 = 5\n",
   },

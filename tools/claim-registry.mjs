@@ -7631,6 +7631,89 @@ fn main() -> i32 {
 }
 `, "", 0],
 
+  // std/test's method form and the generic eq[T]: the mut self checks
+  // record into the one suite object (every alias sees the count advance),
+  // the verdicts ride the receiver, and eq[T] is the generic == check —
+  // the builtin structural equality over the primitives, tuples and
+  // arrays, a user Eq impl over a struct and an enum, no Show anywhere,
+  // both failure sides rendered through Show, f64 kept on plain IEEE ==
+  // (the NaN pair fails, where eqF64's clause passes it). The receiver
+  // spelling s.eq(...) is the language's receiver-first ride onto the
+  // module function and counts exactly like a method call.
+  ["std-law/test-suite-method-eq", "STDDEP " + `import "std/test";
+
+struct P {
+  x: i32,
+  y: i32,
+}
+
+impl Eq for P {
+  fn eq(self, other: P) -> bool {
+    self.x == other.x && self.y == other.y
+  }
+}
+
+enum Sh {
+  Dot(f64),
+  End,
+}
+
+impl Eq for Sh {
+  fn eq(self, other: Sh) -> bool {
+    match self {
+      Sh.Dot(a) => match other {
+        Sh.Dot(b) => a == b,
+        Sh.End => false,
+      },
+      Sh.End => match other {
+        Sh.End => true,
+        Sh.Dot(_) => false,
+      },
+    }
+  }
+}
+
+fn main() -> i32 {
+  // The method form: every check counts on the one suite object.
+  let mut s = test.suite();
+  if s.failed() || s.exitCode() != 0 { return 1; }
+  s.eqI32("add", 4, 2 + 2);
+  s.eqStr("text", "abc", "a" + "bc");
+  if s.failed() || s.checked() != 2 || s.report() != "" { return 2; }
+  // The generic eq[T]: builtin structural equality over the value shapes.
+  s.eq("gen i32", 3, 3);
+  s.eq("gen str", "ab", "ab");
+  s.eq("gen tuple", (1, "x", 2.5), (1, "x", 2.5));
+  s.eq("gen nested", ((1, 2), 3.0), ((1, 2), 3.0));
+  let mut xs = Array.new[i32]();
+  xs.push(7);
+  let mut ys = Array.new[i32]();
+  ys.push(7);
+  s.eq("gen array", xs, ys);
+  // The user Eq impls: the struct and the enum, no Show bound anywhere.
+  s.eq("gen struct", P { x: 1, y: 2 }, P { x: 1, y: 2 });
+  s.eq("gen enum", Sh.Dot(1.5), Sh.Dot(1.5));
+  s.eq("gen enum unit", Sh.End, Sh.End);
+  if s.failed() || s.checked() != 10 { return 3; }
+  // The receiver spelling rides the module function and counts in place.
+  s.eq("gen bad", 3, 4);
+  if !s.failed() || s.exitCode() != 1 || s.checked() != 11 { return 4; }
+  if s.report() != "gen bad: want 3, got 4" { return 5; }
+  // The generic failure line renders both sides through Show.
+  let mut f = test.suite();
+  f.eq("struct bad", P { x: 1, y: 2 }, P { x: 3, y: 4 });
+  f.eq("enum bad", Sh.Dot(1.5), Sh.Dot(2.5));
+  f.eq("tuple bad", (1, "x"), (1, "y"));
+  // f64 stays on plain IEEE == here: the NaN pair fails where eqF64 passes.
+  f.eq("nan bad", 0.0 / 0.0, 0.0 / 0.0);
+  if f.checked() != 4 || !f.failed() { return 6; }
+  if f.report() != "struct bad: want P { x: 1, y: 2 }, got P { x: 3, y: 4 }\\nenum bad: want Dot(1.5), got Dot(2.5)\\ntuple bad: want (1, \\"x\\"), got (1, \\"y\\")\\nnan bad: want nan, got nan" { return 7; }
+  // The verdict methods answer the suite they rode.
+  if s.checked() != 11 || s.exitCode() != 1 { return 8; }
+  0
+}
+`, "", 0],
+
   // std/time's calendar law: the proleptic Gregorian leap rule (2000 and
   // 2400 leap, 1900 and 2100 not); Hinnant's day conversions exact in
   // both directions, negatives included; dayAndWall floors (a negative

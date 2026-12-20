@@ -4964,6 +4964,22 @@ describe("std/test", () => {
       // approx's message law: ulp suffix when computable, none with NaN.
       "norm: want 1.0, got 1.0000001 (off by 450359963 ulp)",
       "nan msg: want 1.0, got nan",
+      // eq[T], the generic == check: the builtin structural equality over
+      // the primitives, tuples and arrays, a user Eq impl over the struct
+      // and the enum. The checked count pins the receiver spelling's
+      // in-place record (the method-form mutation law over the one suite
+      // object); the failure lines carry both sides in their Show
+      // renderings, and the f64 pair pins the plain IEEE == (the NaN pair
+      // fails here, where eqF64 passes it).
+      "generic ok failed=false checked=11",
+      "gen i32 bad: want 3, got 4",
+      'gen tuple bad: want (1, "x"), got (1, "y")',
+      "gen array bad: want [7], got [9]",
+      "gen struct bad: want Point { x: 1, y: 2 }, got Point { x: 3, y: 4 }",
+      "gen enum bad: want Circle(1.5), got Circle(2.5)",
+      "gen enum unit bad: want Nil, got Circle(0.0)",
+      "gen nan bad: want nan, got nan",
+      "generic bad exit=1 checked=7",
       "final failed=true checked=11 exit=1",
       "",
     ]);

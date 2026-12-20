@@ -38,37 +38,65 @@ fn exPropsCheck() -> string {
 
 fn exTestEqI32() -> string {
   let mut out = "";
-  let s = test.suiteNew();
-  let s = test.eqI32(s, "add", 3, 4);
-  let s = test.eqI32(s, "add ok", 2, 2);
-  out += test.report(s) + "\n";
-  out += "${test.checked(s)}\n";
-  out += "${test.failed(s)}\n";
-  out += "${test.exitCode(s)}\n";
+  let mut s = test.suite();
+  s.eqI32("add", 3, 4);
+  s.eqI32("add ok", 2, 2);
+  out += s.report() + "\n";
+  out += "${s.checked()}\n";
+  out += "${s.failed()}\n";
+  out += "${s.exitCode()}\n";
   out
+}
+
+// The eq[T] doc example's exact shape: the user-Eq struct beside the tuple,
+// one failing check carrying both sides in their Show renderings.
+struct P {
+  x: i32,
+  y: i32,
+}
+
+impl Eq for P {
+  fn eq(self, other: P) -> bool {
+    self.x == other.x && self.y == other.y
+  }
+}
+
+fn exTestEq() -> string {
+  let mut s = test.suite();
+  s.eq("pair", (1, "one"), (1, "one"));
+  s.eq("point ok", P { x: 1, y: 2 }, P { x: 1, y: 2 });
+  s.eq("point bad", P { x: 1, y: 2 }, P { x: 3, y: 4 });
+  s.report() + "\n"
 }
 
 fn exTestApprox() -> string {
   let mut out = "";
   out += "${test.approxF64(1.0, 1.0000000000000002, 4, 0.0)}\n";
   out += "${test.approxF64(1.0, 1.0000000000000002, 0, 0.0)}\n";
-  let s = test.approx(test.suiteNew(), "near", 1.0, 1.0000000000000002, 0, 0.0);
-  out += test.report(s) + "\n";
+  let mut s = test.suite();
+  s.approx("near", 1.0, 1.0000000000000002, 0, 0.0);
+  out += s.report() + "\n";
   out
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
   let s = check(s, "props.check shrinks", "fail\n-487825820\n-1\n", exPropsCheck());
   let s = check(s, "test.eqI32 continues", "add: want 3, got 4\n2\ntrue\n1\n", exTestEqI32());
+  let s = check(
+    s,
+    "test.eq generic",
+    "point bad: want P { x: 1, y: 2 }, got P { x: 3, y: 4 }\n",
+    exTestEq(),
+  );
   let s = check(
     s,
     "test.approxF64 ulps",
     "true\nfalse\nnear: want 1.0, got 1.0000000000000002 (off by 1 ulp)\n",
     exTestApprox(),
   );
-  if test.failed(s) {
-    println(test.report(s));
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }

@@ -174,30 +174,20 @@ fn structChurnK(n: i32) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let (cValue, cLines) = compressEx48();
-  let s = test.eqI32(s, "48-compress: the dynamic block is 460 bytes", 460, cValue);
-  let s = test.eqStr(s, "48-compress: printed lines", "raw=5050 stored=5055 fixed=608 dynamic=460 best=460\nround-trip=true law=true gzip=true\nratio=10.9x smaller", cLines);
+  s.eqI32("48-compress: the dynamic block is 460 bytes", 460, cValue);
+  s.eqStr("48-compress: printed lines", "raw=5050 stored=5055 fixed=608 dynamic=460 best=460\nround-trip=true law=true gzip=true\nratio=10.9x smaller", cLines);
 
   let (bValue, bLines) = bytesioFormatEx73();
-  let s = test.eqI32(s, "73-bytesio-format: the container is 25 bytes", 25, bValue);
-  let s = test.eqStr(s, "73-bytesio-format: printed lines", "0x0102 stored LE then BE: 02 01 01 02\nloadLE at 0 = 258, loadBE at 2 = 258\nencoded 25 bytes: magic RSQ1, version 1, 2 records\nrecords: ping:ok, pong:ok\ncursor at 25: exhausted true\nseek back to 5: count is 2 again, cursor at 7\nseek to the end is legal: cursor at 25\nread past the end: exhausted at 25\nbom: mark ends at 3, peek at 0 sees 239", bLines);
+  s.eqI32("73-bytesio-format: the container is 25 bytes", 25, bValue);
+  s.eqStr("73-bytesio-format: printed lines", "0x0102 stored LE then BE: 02 01 01 02\nloadLE at 0 = 258, loadBE at 2 = 258\nencoded 25 bytes: magic RSQ1, version 1, 2 records\nrecords: ping:ok, pong:ok\ncursor at 25: exhausted true\nseek back to 5: count is 2 again, cursor at 7\nseek to the end is legal: cursor at 25\nread past the end: exhausted at 25\nbom: mark ends at 3, peek at 0 sees 239", bLines);
 
-  let s = test.eqI32(s, "bench fib30.rho: fib(30)", 832040, fibK(30));
-  let s = test.eqI64(
-    s,
-    "bench sum-loop.rho: sumLoop(1_000_000)",
-    500000500000i64,
-    sumLoopK(1_000_000i64),
-  );
-  let s = test.eqI32(
-    s,
-    "bench struct-churn.rho: structChurn(50_000)",
-    1250125000,
-    structChurnK(50_000),
-  );
+  s.eqI32("bench fib30.rho: fib(30)", 832040, fibK(30));
+  s.eqI64("bench sum-loop.rho: sumLoop(1_000_000)", 500000500000i64, sumLoopK(1_000_000i64));
+  s.eqI32("bench struct-churn.rho: structChurn(50_000)", 1250125000, structChurnK(50_000));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

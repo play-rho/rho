@@ -67,33 +67,30 @@ fn jsonLine(st: analyze.Stats) -> string {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   // Both readers land on the same events: the JSON golden and its CSV
   // twin summarize to the same verdict, window, and pattern table.
   let stJ = analyze.analyze(eventsOf(goldenJsonl(), true));
   let stC = analyze.analyze(eventsOf(goldenCsv(), false));
-  let s = test.eqI32(s, "the JSON golden: three events", 3, stJ.total);
-  let s = test.eqStr(
-    s,
+  s.eqI32("the JSON golden: three events", 3, stJ.total);
+  s.eqStr(
     "the CSV twin reads the same log",
     "${stC.total} ${stC.errCount} ${stC.durs.p50} ${stC.patterns[0].fp}",
     "${stJ.total} ${stJ.errCount} ${stJ.durs.p50} ${stJ.patterns[0].fp}",
   );
-  let s = test.eqStr(s, "the verdict is unhealthy", "UNHEALTHY", verdictOf(report.render(stJ)));
-  let s = test.eqStr(
-    s,
+  s.eqStr("the verdict is unhealthy", "UNHEALTHY", verdictOf(report.render(stJ)));
+  s.eqStr(
     "the healthy twin's verdict",
     "HEALTHY",
     verdictOf(report.render(analyze.analyze(healthyTwin()))),
   );
 
   // The renderers' exact bytes on the golden run.
-  let s = test.eqStr(s, "the golden JSON line", "{\"tool\":\"logsum\",\"events\":3,\"from\":\"2026-12-19T10:31:00Z\",\"to\":\"2026-12-19T10:33:00Z\",\"span_s\":120,\"levels\":{\"TRACE\":0,\"DEBUG\":0,\"INFO\":1,\"WARN\":0,\"ERROR\":2,\"FATAL\":0},\"services\":[{\"name\":\"api\",\"total\":2,\"errors\":2},{\"name\":\"web\",\"total\":1,\"errors\":0}],\"durations\":{\"n\":3,\"min_ms\":5,\"p50_ms\":7,\"p95_ms\":42,\"p99_ms\":42,\"max_ms\":42,\"mean_ms\":18},\"minutes\":[{\"minute\":\"2026-12-19T10:31:00Z\",\"count\":2},{\"minute\":\"2026-12-19T10:33:00Z\",\"count\":1}],\"patterns\":[{\"id\":\"ec20a84a\",\"count\":2,\"pattern\":\"boom NET-# on #.#.#.#:#\",\"sample\":\"boom NET-1042 on 10.0.0.7:5231\"}],\"codes\":[{\"code\":\"NET-1042\",\"count\":2}],\"health\":{\"error_rate\":66.7,\"budget_pct\":5,\"fatals\":0,\"ok\":false}}", jsonLine(stJ));
+  s.eqStr("the golden JSON line", "{\"tool\":\"logsum\",\"events\":3,\"from\":\"2026-12-19T10:31:00Z\",\"to\":\"2026-12-19T10:33:00Z\",\"span_s\":120,\"levels\":{\"TRACE\":0,\"DEBUG\":0,\"INFO\":1,\"WARN\":0,\"ERROR\":2,\"FATAL\":0},\"services\":[{\"name\":\"api\",\"total\":2,\"errors\":2},{\"name\":\"web\",\"total\":1,\"errors\":0}],\"durations\":{\"n\":3,\"min_ms\":5,\"p50_ms\":7,\"p95_ms\":42,\"p99_ms\":42,\"max_ms\":42,\"mean_ms\":18},\"minutes\":[{\"minute\":\"2026-12-19T10:31:00Z\",\"count\":2},{\"minute\":\"2026-12-19T10:33:00Z\",\"count\":1}],\"patterns\":[{\"id\":\"ec20a84a\",\"count\":2,\"pattern\":\"boom NET-# on #.#.#.#:#\",\"sample\":\"boom NET-1042 on 10.0.0.7:5231\"}],\"codes\":[{\"code\":\"NET-1042\",\"count\":2}],\"health\":{\"error_rate\":66.7,\"budget_pct\":5,\"fatals\":0,\"ok\":false}}", jsonLine(stJ));
 
   // The readers' refusals position at the offending line and row.
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the JSONL refusal positions at its line",
     "line 2: unknown level 'URGENT'",
     jsonlRefusal(
@@ -103,15 +100,14 @@ fn main() -> i32 {
       ],
     ),
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the CSV refusal names the row, std/csv's numbering",
     "line 3:1: row 3 has 2 fields, header has 3",
     csvRefusal(["ts,level,msg", "2026-12-19T09:00:04Z,info,one", "2026-12-19T09:00:19Z,info"]),
   );
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }
 
 fn healthyTwin() -> Array[model.Event] {

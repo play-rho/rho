@@ -304,29 +304,28 @@ fn regexLogEx66() -> (i32, string) {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let (wfValue, wfPodium) = wordFrequencyEx25();
-  let s = test.eqI32(s, "25-word-frequency: top count 4 minus the podium 3", 1, wfValue);
-  let s = test.eqStr(
-    s,
+  s.eqI32("25-word-frequency: top count 4 minus the podium 3", 1, wfValue);
+  s.eqStr(
     "25-word-frequency: the podium, biggest counts first, ties in arrival order",
     "#1 the × 4\n#2 fox × 2\n#3 jumps × 1",
     wfPodium,
   );
 
   let (csValue, csLines) = checksumLinesEx33();
-  let s = test.eqI32(s, "33-transport-checksum: payload is 18 bytes", 18, csValue);
-  let s = test.eqStr(s, "33-transport-checksum: printed lines", "payload : hello, playground!\nencoded : aGVsbG8sIHBsYXlncm91bmQh\ncrc32   : efe92de7\ndecoded : 18 bytes, checksum matches\ntampered : checksum mismatch - rejected", csLines);
+  s.eqI32("33-transport-checksum: payload is 18 bytes", 18, csValue);
+  s.eqStr("33-transport-checksum: printed lines", "payload : hello, playground!\nencoded : aGVsbG8sIHBsYXlncm91bmQh\ncrc32   : efe92de7\ndecoded : 18 bytes, checksum matches\ntampered : checksum mismatch - rejected", csLines);
 
   let (iniValue, iniLines) = iniLinesEx58();
-  let s = test.eqI32(s, "58-ini: three sections x100 + six items", 306, iniValue);
-  let s = test.eqStr(s, "58-ini: stdout (the JSON line rides print and joins the normalized line)", "sections: , server, cache\nserver.timeout = 30\njson: {\"\":{\"port\":\"8080\"},\"server\":{\"host\":\"127.0.0.1\",\"timeout\":\"30\"},\"cache\":{\"kind\":\"lru\",\"capacity\":\"1024\",\"banner\":\"hit, run\"}}\nnormalized: port = 8080 / [server] / host = 127.0.0.1 / timeout = 30 / [cache] / kind = lru / capacity = 1024 / banner = hit, run\nwriteIni is a fixed point: true\nrejected \"[oops]\" + bare key: expected '=' at line 2, column 4", iniLines);
+  s.eqI32("58-ini: three sections x100 + six items", 306, iniValue);
+  s.eqStr("58-ini: stdout (the JSON line rides print and joins the normalized line)", "sections: , server, cache\nserver.timeout = 30\njson: {\"\":{\"port\":\"8080\"},\"server\":{\"host\":\"127.0.0.1\",\"timeout\":\"30\"},\"cache\":{\"kind\":\"lru\",\"capacity\":\"1024\",\"banner\":\"hit, run\"}}\nnormalized: port = 8080 / [server] / host = 127.0.0.1 / timeout = 30 / [cache] / kind = lru / capacity = 1024 / banner = hit, run\nwriteIni is a fixed point: true\nrejected \"[oops]\" + bare key: expected '=' at line 2, column 4", iniLines);
 
   let (reValue, reLines) = regexLogEx66();
-  let s = test.eqI32(s, "66-regex-log: six of seven lines parse", 6, reValue);
-  let s = test.eqStr(s, "66-regex-log: printed lines", "parsed 6 of 7 lines (1 malformed)\nlevels INFO=4 WARN=1 ERROR=1\nslowest request 214ms /api/search by sue\npaths /api/items=4 /api/search=2\n18 key=value pairs across the whole log\na backreference is refused: backreferences are not supported: the engine is a linear-time NFA (no backtracking)\nthe pathological (a+)+$ answers false in one linear pass", reLines);
+  s.eqI32("66-regex-log: six of seven lines parse", 6, reValue);
+  s.eqStr("66-regex-log: printed lines", "parsed 6 of 7 lines (1 malformed)\nlevels INFO=4 WARN=1 ERROR=1\nslowest request 214ms /api/search by sue\npaths /api/items=4 /api/search=2\n18 key=value pairs across the whole log\na backreference is refused: backreferences are not supported: the engine is a linear-time NFA (no backtracking)\nthe pathological (a+)+$ answers false in one linear pass", reLines);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

@@ -2025,7 +2025,7 @@ A file named `*.test.rho` is a test program — an ordinary one: it may import, 
 read its own sources. Its verdict is its run's exit status: it must compile, run without
 trapping, and `main()` must return 0; anything else fails the test. A test states its
 expectations in code, as checks — the conventional shape is a `std/test` `Suite`, whose
-`exitCode(s)` is `main`'s return — never in comment headers, which stay prose. The
+`s.exitCode()` is `main`'s return — never in comment headers, which stay prose. The
 optional leading `// title:` comment only names the test.
 
 `rho test` runs those files. With no paths it discovers them under the current directory

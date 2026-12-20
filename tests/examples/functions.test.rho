@@ -292,26 +292,26 @@ fn overloadsEx52() -> i32 {
 
 // The example's exact printed lines, built the same way its main builds them.
 fn testDemoLinesEx60() -> string {
-  let mut good = test.suiteNew();
-  good = test.eqI32(good, "floor of 7/2", 3, 7 / 2);
-  good = test.eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
-  good = test.approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
-  let mut out = "green: checked=${test.checked(good)} failed=${test.failed(good)} report empty=${test.report(good) == ""}";
-  let mut bad = test.suiteNew();
-  bad = test.eqI32(bad, "floor of 7/2", 4, 7 / 2);
-  bad = test.eqStr(bad, "greeting", "hello", "hullo");
+  let mut good = test.suite();
+  good.eqI32("floor of 7/2", 3, 7 / 2);
+  good.eqI64("wide sum", 5000000000, 2500000000 + 2500000000);
+  good.approx("sin(0) is 0", 0.0, 0.0, 4, 1e-9);
+  let mut out = "green: checked=${good.checked()} failed=${good.failed()} report empty=${good.report() == ""}";
+  let mut bad = test.suite();
+  bad.eqI32("floor of 7/2", 4, 7 / 2);
+  bad.eqStr("greeting", "hello", "hullo");
   out += "\na failing suite records instead of stopping:";
-  out += "\n${test.report(bad)}";
-  out += "\nso its exit code would be ${test.exitCode(bad)}";
+  out += "\n${bad.report()}";
+  out += "\nso its exit code would be ${bad.exitCode()}";
   out
 }
 
 fn testDemoExitEx60() -> i32 {
-  let mut good = test.suiteNew();
-  good = test.eqI32(good, "floor of 7/2", 3, 7 / 2);
-  good = test.eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
-  good = test.approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
-  test.exitCode(good)
+  let mut good = test.suite();
+  good.eqI32("floor of 7/2", 3, 7 / 2);
+  good.eqI64("wide sum", 5000000000, 2500000000 + 2500000000);
+  good.approx("sin(0) is 0", 0.0, 0.0, 4, 1e-9);
+  good.exitCode()
 }
 
 // --- 80-show-trait.rho: user Show impls and the default printer ---
@@ -413,47 +413,40 @@ fn censusEx83() -> (i32, string) {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(s, "09-closures: 15 + 50 + 50 + 50 + 8", 173, closuresEx09());
+  s.eqI32("09-closures: 15 + 50 + 50 + 50 + 8", 173, closuresEx09());
 
-  let s = test.eqI32(s, "10-generics: 20 + 10 + depth 3", 33, genericsEx10());
+  s.eqI32("10-generics: 20 + 10 + depth 3", 33, genericsEx10());
 
-  let s = test.eqI32(s, "13-trait-bounds: 1800 + 310 + 34", 2144, traitBoundsEx13());
+  s.eqI32("13-trait-bounds: 1800 + 310 + 34", 2144, traitBoundsEx13());
 
-  let s = test.eqI32(s, "15-shared-captures: paid 210 + probe 66", 276, sharedCapturesEx15());
+  s.eqI32("15-shared-captures: paid 210 + probe 66", 276, sharedCapturesEx15());
 
-  let s = test.eqI32(s, "21-dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatchEx21());
+  s.eqI32("21-dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatchEx21());
 
-  let s = test.eqI32(
-    s,
-    "52-function-overloads: 9100 + 240 + 6 + 14 + 37000",
-    46360,
-    overloadsEx52(),
-  );
+  s.eqI32("52-function-overloads: 9100 + 240 + 6 + 14 + 37000", 46360, overloadsEx52());
 
-  let s = test.eqStr(s, "60-test: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want \"hello\", got \"hullo\"\nso its exit code would be 1", testDemoLinesEx60());
-  let s = test.eqI32(s, "60-test: the green suite exits 0", 0, testDemoExitEx60());
+  s.eqStr("60-test: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want \"hello\", got \"hullo\"\nso its exit code would be 1", testDemoLinesEx60());
+  s.eqI32("60-test: the green suite exits 0", 0, testDemoExitEx60());
 
-  let s = test.eqStr(s, "80-show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F", showLinesEx80());
-  let s = test.eqI32(s, "80-show-trait: main() (two kids)", 2, showTraitEx80());
+  s.eqStr("80-show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F", showLinesEx80());
+  s.eqI32("80-show-trait: main() (two kids)", 2, showTraitEx80());
 
   let (censusValue, censusLines) = censusEx83();
-  let s = test.eqI32(s, "83-word-census: the rare-word count is main()'s answer", 7, censusValue);
-  let s = test.eqStr(s, "83-word-census: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
+  s.eqI32("83-word-census: the rare-word count is main()'s answer", 7, censusValue);
+  s.eqStr("83-word-census: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
   // The view's own law, on a small side corpus: take bounds the first two
   // SURVIVORS of the filter, not the first two raw slots, and count
   // answers over the fused loop without a collect.
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "83-word-census: take bounds the filter's survivors",
     "the theory",
     iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
       text.startsWith(w, "th")
     }).take(2).join(" "),
   );
-  let s = test.eqI32(
-    s,
+  s.eqI32(
     "83-word-census: count answers without a collect",
     3,
     iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
@@ -461,6 +454,6 @@ fn main() -> i32 {
     }).count(),
   );
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

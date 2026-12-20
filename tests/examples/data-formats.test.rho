@@ -220,20 +220,20 @@ fn typedArgsEx82() -> (i32, string) {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
   let (csvValue, csvLines) = csvToJsonEx39();
-  let s = test.eqI32(s, "39-csv-to-json: the JSON document is 150 bytes", 150, csvValue);
-  let s = test.eqStr(s, "39-csv-to-json: printed lines", "rows  : 3 records, 2 stations\njson  : [{\"station\":\"alpha\",\"temp_c\":20.3,\"time\":\"0900\"},{\"station\":\"beta, east\",\"temp_c\":25.1,\"time\":\"0905\"},{\"station\":\"alpha\",\"temp_c\":17.8,\"time\":\"0910\"}]\nround : 3 records read back identical", csvLines);
+  s.eqI32("39-csv-to-json: the JSON document is 150 bytes", 150, csvValue);
+  s.eqStr("39-csv-to-json: printed lines", "rows  : 3 records, 2 stations\njson  : [{\"station\":\"alpha\",\"temp_c\":20.3,\"time\":\"0900\"},{\"station\":\"beta, east\",\"temp_c\":25.1,\"time\":\"0905\"},{\"station\":\"alpha\",\"temp_c\":17.8,\"time\":\"0910\"}]\nround : 3 records read back identical", csvLines);
 
   let (jValue, jLines) = jsonWalkEx69();
-  let s = test.eqI32(s, "69-json: the object nests three levels deep", 3, jValue);
-  let s = test.eqStr(s, "69-json: printed lines", "keys come back sorted: readings, retry, v, zone\nreadings[1] = 22 (Int: true), readings[0] = 21.5 (Int: false)\nretry=3 (Int: true), v=2.0 (Int: false)\nInt(3) = Float(3.0): true\nzone = attic, depth 3 (missing key is Int: false)\ncanonical: {\"readings\":[21.5,22,20],\"retry\":3,\"v\":2,\"zone\":\"attic\"}\nbad doc: unexpected character at 8", jLines);
+  s.eqI32("69-json: the object nests three levels deep", 3, jValue);
+  s.eqStr("69-json: printed lines", "keys come back sorted: readings, retry, v, zone\nreadings[1] = 22 (Int: true), readings[0] = 21.5 (Int: false)\nretry=3 (Int: true), v=2.0 (Int: false)\nInt(3) = Float(3.0): true\nzone = attic, depth 3 (missing key is Int: false)\ncanonical: {\"readings\":[21.5,22,20],\"retry\":3,\"v\":2,\"zone\":\"attic\"}\nbad doc: unexpected character at 8", jLines);
 
   let (taValue, taLines) = typedArgsEx82();
-  let s = test.eqI32(s, "82-typed-args: two stack items x16 + the pinned u 12", 44, taValue);
-  let s = test.eqStr(s, "82-typed-args: printed lines", "[n=1, w=2]\ncache depth=2", taLines);
+  s.eqI32("82-typed-args: two stack items x16 + the pinned u 12", 44, taValue);
+  s.eqStr("82-typed-args: printed lines", "[n=1, w=2]\ncache depth=2", taLines);
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

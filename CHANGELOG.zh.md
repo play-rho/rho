@@ -7,6 +7,26 @@
 ## [Unreleased]
 
 ### 变更
+- **std/test 长出 `mut self` 方法形态与泛型 `eq[T]`** —— 套件过去把值
+  逐调用穿线传递（`let s = test.suiteNew(); let s = test.eqI32(s,
+  "add", 3, 4);`），那是语言还没有 `mut self` 时的写法。现在检查即方
+  法：`let mut s = test.suite(); s.eqI32("label", want, got);` ——
+  `suite()` 构造套件，每个检查（`isTrue`、`eqBool`、`eqI32`、`eqI64`、
+  `eqStr`、`eqBytes`、`eqF64`、`approx`）与每个判定（`failed`、
+  `checked`、`report`、`exitCode`）都落在接收者上，套件就是那一个对
+  象：每个别名都看得见计数前进。与之同来的 **`eq[T]`** 是语言 `==`
+  之上的泛型相等检查：内建结构相等按值比较（各基元、string、Bytes、
+  元组与数组），带用户 `impl Eq` 的类型用 impl 自己的法则——结构体、
+  元组与枚举无需 `Show` 即可钉住检查；失败行经 Show 渲染两侧
+  （`label: want P { x: 1, y: 2 }, got P { x: 3, y: 4 }`）；`f64` 在此
+  保留纯 IEEE `==`（没有 NaN 条款——可能遇上 NaN 的比较仍走 eqF64 或
+  approx）。方法不能携带自己的类型参数，所以 `eq[T]` 与 `eqShow` 仍
+  是就地记录的模块函数——接收者写法 `s.eq("label", want, got)` 走语
+  言的「接收者优先」落到模块函数上，行为与方法调用完全一致。
+  `approxF64` 与 `ulpDiff64` 不变。单元升至 1.1.0；驱动以方法形态运
+  行并逐字符钉住泛型检查（含就地计数），每个
+  `tests/examples/*.test.rho` 套件与示例树（`examples/60-test.rho`、
+  示例项目各自的 `src/*.test.rho`）都拼写方法形态。
 - **trait impl 现在恰好只携带 trait 的要求——多余的方法在 impl 处被
   拒绝（E0222），它曾让检查器崩溃的泛型 impl 崩溃也随之消失**——
   `impl Trait for Type`（以及泛型模板 `impl Trait for Type[T]`）声明
@@ -3128,6 +3148,21 @@
   部、结构体字段与 trait 方法跑通），宿主套件为时钟法则添了原型名钉，
   claimcheck 注册表新增 `proto/` 家族（`proto/fn-decl-call`、
   `proto/var-name-proto-key`）。
+
+### 弃用
+
+- **std/test 的自由函数检查——`suiteNew`、`failed`、`checked`、
+  `report`、`exitCode`、`isTrue`、`eqBool`、`eqI32`、`eqI64`、`eqStr`、
+  `eqBytes`、`eqF64` 与 `approx`** —— 穿线写法（`let s =
+  test.eqI32(s, ...)`）早于 `mut self`；方法形态
+  （`s.eqI32("label", want, got)`）是首选写法。按 spec/versions.md 的
+  弃用法弃用：每个包装函数的 doc run 长出点名方法替代的
+  `# Deprecated` 一节，且包装函数照常工作——各自在调用者的失败数组
+  之上回答一个新套件对象，穿线写法因此保有其按视图计数的法则（在失
+  败检查之前取下的套件值，经数组看得见失败、计数保持自己的），每个
+  现有调用方照旧编译。弃用的 minor 是 test 1.1.0，最早可移除它们的
+  版本是 1.2.0。编译器的弃用 lint（W0202）如今只看见旧的裸构造器内
+  建函数，所以对这些函数而言，doc 标记与本条目就是警告面。
 
 ## [0.1.0] - 2026-12-11
 

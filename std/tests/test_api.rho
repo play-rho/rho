@@ -5,13 +5,43 @@
 // subnormal across the sign, saturated +-max, NaN), the approxF64 escape
 // hatches, and the report/exit-code verdicts. JS asserts every line and
 // mirrors ulpDiff64/approxF64 on DataView bits for the seeded grid.
+// The checks spell the mut self method form (`let mut s = test.suite();
+// s.eqI32(...)`, the unit's preferred shape); eq[T] pins the generic ==
+// check over the builtin structural equality and a user Eq impl.
 import "../test.rho";
 
-// The composite eqShow compares: two distinct instances render identically
-// through Show when their fields do.
+// The composite checks compare: two distinct instances render identically
+// through Show when their fields do, and the user Eq impl compares by fields.
 struct Point {
   x: i32,
   y: i32,
+}
+
+impl Eq for Point {
+  fn eq(self, other: Point) -> bool {
+    self.x == other.x && self.y == other.y
+  }
+}
+
+// A user-Eq enum: every variant payload compared, every pair crossed.
+enum ShapeApi {
+  Circle(f64),
+  Nil,
+}
+
+impl Eq for ShapeApi {
+  fn eq(self, other: ShapeApi) -> bool {
+    match self {
+      ShapeApi.Circle(a) => match other {
+        ShapeApi.Circle(b) => a == b,
+        ShapeApi.Nil => false,
+      },
+      ShapeApi.Nil => match other {
+        ShapeApi.Nil => true,
+        ShapeApi.Circle(_) => false,
+      },
+    }
+  }
 }
 
 // A ulp distance as a line: the number, or "none" for the NaN case.
@@ -33,50 +63,54 @@ fn approxLine(a: f64, b: f64, maxUlps: i64, absTol: f64) -> string {
 
 fn main() -> i32 {
   // A fresh suite: nothing failed, nothing checked, exit 0, empty report.
-  let s = test.suiteNew();
-  println("fresh failed=${test.failed(s)} checked=${test.checked(s)} exit=${test.exitCode(s)} report=[${test.report(s)}]");
+  let mut s = test.suite();
+  println(
+    "fresh failed=${s.failed()} checked=${s.checked()} exit=${s.exitCode()} report=[${s.report()}]",
+  );
 
   // The passing checks leave no trace but the counter.
-  let s = test.eqI32(s, "i32 ok", 3, 3);
-  let s = test.eqI64(s, "i64 ok", 9223372036854775807i64, 9223372036854775807i64);
-  let s = test.isTrue(s, "true ok", 1 < 2);
-  let s = test.eqBool(s, "bool ok", true, true);
-  let s = test.eqStr(s, "str ok", "ab", "ab");
+  s.eqI32("i32 ok", 3, 3);
+  s.eqI64("i64 ok", 9223372036854775807i64, 9223372036854775807i64);
+  s.isTrue("true ok", 1 < 2);
+  s.eqBool("bool ok", true, true);
+  s.eqStr("str ok", "ab", "ab");
   let mut w = Bytes.new();
   w.push(1);
   w.push(2);
-  let s = test.eqBytes(s, "bytes ok", w, w);
-  println("ok-so-far failed=${test.failed(s)} checked=${test.checked(s)}");
+  s.eqBytes("bytes ok", w, w);
+  println("ok-so-far failed=${s.failed()} checked=${s.checked()}");
 
   // eqShow: composites render through Show on both sides — equal renders
   // leave no trace but the counter (the failing side pins the message below).
-  let s = test.eqShow(s, "show ok", Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
-  println("show ok-so-far failed=${test.failed(s)} checked=${test.checked(s)}");
+  // Free-form by law: a method cannot carry its own type parameter. It
+  // records in place like the methods do.
+  s = test.eqShow(s, "show ok", Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
+  println("show ok-so-far failed=${s.failed()} checked=${s.checked()}");
 
   // The f64 equality law: zeros unite, NaNs pass together, infinities
   // answer only themselves (the split case records a failure below).
-  let s = test.eqF64(s, "zeros", 0.0, -0.0);
-  let s = test.eqF64(s, "nans", 0.0 / 0.0, 1.0 / 0.0 * 0.0);
-  let s = test.eqF64(s, "inf ok", 1.0 / 0.0, 1.0 / 0.0);
-  let s = test.eqF64(s, "inf split", 1.0 / 0.0, -1.0 / 0.0);
+  s.eqF64("zeros", 0.0, -0.0);
+  s.eqF64("nans", 0.0 / 0.0, 1.0 / 0.0 * 0.0);
+  s.eqF64("inf ok", 1.0 / 0.0, 1.0 / 0.0);
+  s.eqF64("inf split", 1.0 / 0.0, -1.0 / 0.0);
 
   // The failure messages, one per check kind, character-for-character.
-  let f = test.suiteNew();
-  let f = test.eqShow(f, "show bad", Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
-  let f = test.eqI32(f, "i32 bad", 5, 4);
-  let f = test.eqI64(f, "i64 bad", -9223372036854775807i64 - 1, 1i64);
-  let f = test.isTrue(f, "cond bad", 2 < 1);
-  let f = test.eqBool(f, "bool bad", true, false);
-  let f = test.eqStr(f, "str bad", "ab", "cd");
+  let mut f = test.suite();
+  f = test.eqShow(f, "show bad", Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
+  f.eqI32("i32 bad", 5, 4);
+  f.eqI64("i64 bad", -9223372036854775807i64 - 1, 1i64);
+  f.isTrue("cond bad", 2 < 1);
+  f.eqBool("bool bad", true, false);
+  f.eqStr("str bad", "ab", "cd");
   let mut g = Bytes.new();
   g.push(1);
   g.push(2);
   g.push(3);
-  let f = test.eqBytes(f, "bytes bad", w, g);
-  let f = test.eqF64(f, "f64 bad", 2.5, 2.75);
-  let f = test.eqF64(f, "inf split", 1.0 / 0.0, -1.0 / 0.0);
-  println(test.report(f));
-  println("bad exit=${test.exitCode(f)} checked=${test.checked(f)}");
+  f.eqBytes("bytes bad", w, g);
+  f.eqF64("f64 bad", 2.5, 2.75);
+  f.eqF64("inf split", 1.0 / 0.0, -1.0 / 0.0);
+  println(f.report());
+  println("bad exit=${f.exitCode()} checked=${f.checked()}");
 
   // ulp distances: adjacent, a whole decade, the zeros, the sign boundary
   // at the smallest subnormal, +-1, +-max (saturated), a NaN.
@@ -105,14 +139,53 @@ fn main() -> i32 {
 
   // approx's own failure message: the ulp count when computable, the plain
   // line when a NaN is involved, and silence when the check passes.
-  let a = test.suiteNew();
-  let a = test.approx(a, "norm", 1.0, 1.0000001);
-  let a = test.approx(a, "ok", 1.0, 1.0000000000000002);
-  let a = test.approx(a, "nan msg", 1.0, 0.0 / 0.0, 4, 0.0);
-  println(test.report(a));
+  let mut a = test.suite();
+  a.approx("norm", 1.0, 1.0000001);
+  a.approx("ok", 1.0, 1.0000000000000002);
+  a.approx("nan msg", 1.0, 0.0 / 0.0, 4, 0.0);
+  println(a.report());
+
+  // eq[T], the generic == check: the builtin structural equality over the
+  // primitives, tuples and arrays, the user Eq impl over the struct and the
+  // enum — no Show bound anywhere, the checks compare the values. The
+  // checked count pins the receiver spelling's in-place record: every
+  // check rides the one suite object, the method-form mutation law.
+  let mut gen = test.suite();
+  gen.eq("gen i32", 3, 3);
+  gen.eq("gen i64", -9223372036854775807i64 - 1, -9223372036854775807i64 - 1);
+  gen.eq("gen str", "ab", "ab");
+  gen.eq("gen bool", true, true);
+  gen.eq("gen tuple", (1, "x", 2.5), (1, "x", 2.5));
+  gen.eq("gen nested", ((1, 2), 3.0), ((1, 2), 3.0));
+  let mut xs = Array.new[i32]();
+  xs.push(7);
+  let mut ys = Array.new[i32]();
+  ys.push(7);
+  gen.eq("gen array", xs, ys);
+  gen.eq("gen f64", 2.5, 2.5);
+  gen.eq("gen struct", Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
+  gen.eq("gen enum", ShapeApi.Circle(1.5), ShapeApi.Circle(1.5));
+  gen.eq("gen enum unit", ShapeApi.Nil, ShapeApi.Nil);
+  println("generic ok failed=${gen.failed()} checked=${gen.checked()}");
+
+  // The generic failure lines: both sides in their Show renderings, the
+  // struct in source shape, the enum in variant shape — and the plain
+  // IEEE `==` for f64 (the NaN pair fails here, where eqF64 passes it).
+  let mut zd = Array.new[i32]();
+  zd.push(9);
+  let mut genb = test.suite();
+  genb.eq("gen i32 bad", 3, 4);
+  genb.eq("gen tuple bad", (1, "x"), (1, "y"));
+  genb.eq("gen array bad", xs, zd);
+  genb.eq("gen struct bad", Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
+  genb.eq("gen enum bad", ShapeApi.Circle(1.5), ShapeApi.Circle(2.5));
+  genb.eq("gen enum unit bad", ShapeApi.Nil, ShapeApi.Circle(0.0));
+  genb.eq("gen nan bad", 0.0 / 0.0, 0.0 / 0.0);
+  println(genb.report());
+  println("generic bad exit=${genb.exitCode()} checked=${genb.checked()}");
 
   // The verdict functions on the mixed suite from above: it has exactly
   // one failure recorded (the infinities split) and exits 1.
-  println("final failed=${test.failed(s)} checked=${test.checked(s)} exit=${test.exitCode(s)}");
+  println("final failed=${s.failed()} checked=${s.checked()} exit=${s.exitCode()}");
   0
 }

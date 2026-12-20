@@ -1003,17 +1003,17 @@ a directory to search the same way (`--list` only names what was found). Inside 
 search is rooted at the `rho.toml` manifest instead of the current directory. The verdict is
 the run's exit status: every file must compile and run without trapping, and `main()` must
 return `0`. The conventional shape is a `std/test` `Suite` — check, print, and return
-`test.exitCode(s)`:
+`s.exitCode()`:
 
 ```rho
 // title: Arithmetic holds
 import "std/test";
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = test.eqI32(s, "2 + 3", 5, 2 + 3);
+  let mut s = test.suite();
+  s.eqI32("2 + 3", 5, 2 + 3);
   println("2 + 3 = ${2 + 3}");
-  test.exitCode(s)
+  s.exitCode()
 }
 ```
 

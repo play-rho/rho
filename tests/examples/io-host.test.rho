@@ -257,42 +257,39 @@ fn externClockEx62() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(s, "18-read-line: end of input on the first call", 0, readLineCountEx18());
-  let s = test.eqStr(s, "18-read-line: printed line", "0 lines, 0 bytes", readLineLineEx18());
+  s.eqI32("18-read-line: end of input on the first call", 0, readLineCountEx18());
+  s.eqStr("18-read-line: printed line", "0 lines, 0 bytes", readLineLineEx18());
 
   let (exit24, notes24) = stderrMainEx24();
-  let s = test.eqI32(s, "24-stderr: main answers 3, stdout empty, notes on fd 2", 3, exit24);
-  let s = test.eqI32(s, "24-stderr: the notes' total stderr carries", 6, notes24);
+  s.eqI32("24-stderr: main answers 3, stdout empty, notes on fd 2", 3, exit24);
+  s.eqI32("24-stderr: the notes' total stderr carries", 6, notes24);
 
-  let s = test.eqI32(s, "47-clock-bench: hotLoop(2000) sums to 1999000", 1999000, clockBenchEx47());
-  let s = test.eqStr(
-    s,
+  s.eqI32("47-clock-bench: hotLoop(2000) sums to 1999000", 1999000, clockBenchEx47());
+  s.eqStr(
     "47-clock-bench: printed lines",
     "bench hotLoop: 5 batches of 2000\nstats min<=median: true\nns/op positive: true",
     clockBenchLinesEx47(),
   );
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "50-image-from-stdin: the no-file line at end of input",
     "no file loaded: use the playground's Load file control to feed one",
     stdinEmptyLineEx50(),
   );
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "51-audio-from-stdin: the no-file line at end of input",
     "no file loaded: use the playground's Load file control to feed one",
     stdinEmptyLineEx51(),
   );
 
-  let s = test.eqI32(s, "61-time: twelve months of shape, round trip 21", 1221, timeEx61());
-  let s = test.eqStr(s, "61-time: printed lines", "leap 2024 true, 1900 false, 2000 true; Feb: 29 then 28\n2026-12-17 is day 20804 since the epoch, and back again: true\nnoon UTC: 2026-12-17 12:0:0, stamp 2026-12-17T12:00:00.250Z\nparsed back: instant matches, 250 ms: true\na 90500 ms lesson: 1 min + a 30 s remainder\nnegative durations are values: true for -5s, MAX+1s None is true", timeLinesEx61());
+  s.eqI32("61-time: twelve months of shape, round trip 21", 1221, timeEx61());
+  s.eqStr("61-time: printed lines", "leap 2024 true, 1900 false, 2000 true; Feb: 29 then 28\n2026-12-17 is day 20804 since the epoch, and back again: true\nnoon UTC: 2026-12-17 12:0:0, stamp 2026-12-17T12:00:00.250Z\nparsed back: instant matches, 250 ms: true\na 90500 ms lesson: 1 min + a 30 s remainder\nnegative durations are values: true for -5s, MAX+1s None is true", timeLinesEx61());
 
-  let s = test.eqI32(s, "62-extern-clock: all four host laws held", 4, externClockEx62());
-  let s = test.eqStr(s, "62-extern-clock: printed lines", "monotonic moved forward: true\nspan not negative: true\nwall reading is finite and past 2020: true\nlaws held: 4 of 4", externClockLinesEx62());
+  s.eqI32("62-extern-clock: all four host laws held", 4, externClockEx62());
+  s.eqStr("62-extern-clock: printed lines", "monotonic moved forward: true\nspan not negative: true\nwall reading is finite and past 2020: true\nlaws held: 4 of 4", externClockLinesEx62());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

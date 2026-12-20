@@ -88,22 +88,20 @@ fn total() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the three outcome lines (ok, transport, converted parse)",
     "ok=1290\nbad=offline\nbad=bad-at",
     lines(),
   );
 
-  let s = test.eqI32(
-    s,
+  s.eqI32(
     "4200 (42 x100) + 4 + 220 (x9 at stage 1) + 12 + 100055 (99999 + 56) + 1",
     104492,
     total(),
   );
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

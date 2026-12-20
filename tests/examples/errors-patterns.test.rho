@@ -120,29 +120,19 @@ fn patternsStringsEx23() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqI32(s, "03-result: quarter(80, 2) -> Ok(20)", 20, match quarterEx03(80, 2) {
+  s.eqI32("03-result: quarter(80, 2) -> Ok(20)", 20, match quarterEx03(80, 2) {
     Result.Ok(v) => v,
     Result.Err(_) => -1,
   });
 
-  let s = test.eqI32(
-    s,
-    "14-match-guards: buckets 0+1+1+1+2+3=8, strengths 100+2",
-    172,
-    matchGuardsEx14(),
-  );
+  s.eqI32("14-match-guards: buckets 0+1+1+1+2+3=8, strengths 100+2", 172, matchGuardsEx14());
 
-  let s = test.eqI32(
-    s,
-    "22-tuples-and-operators: 300 + 4 + 48 + 11 + 22",
-    385,
-    tuplesAndOperatorsEx22(),
-  );
+  s.eqI32("22-tuples-and-operators: 300 + 4 + 48 + 11 + 22", 385, tuplesAndOperatorsEx22());
 
-  let s = test.eqI32(s, "23-patterns-strings: kw 201 + ch 1234", 1435, patternsStringsEx23());
+  s.eqI32("23-patterns-strings: kw 201 + ch 1234", 1435, patternsStringsEx23());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

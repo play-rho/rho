@@ -9,11 +9,11 @@ import "geomlib/shape.rho";
 import "std/test";
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqStr(s, "shape.describe(5, 6)", "rect 5x6 area 30", shape.describe(5, 6));
-  let s = test.eqI32(s, "shape.area(5, 6)", 30, shape.area(5, 6));
+  s.eqStr("shape.describe(5, 6)", "rect 5x6 area 30", shape.describe(5, 6));
+  s.eqI32("shape.area(5, 6)", 30, shape.area(5, 6));
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

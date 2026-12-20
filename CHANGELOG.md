@@ -7,6 +7,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+- **std/test grows the `mut self` method form and a generic `eq[T]`** —
+  the suite once threaded a value through every call (`let s =
+  test.suiteNew(); let s = test.eqI32(s, "add", 3, 4);`), the spelling
+  from before the language had `mut self`. The checks are methods now:
+  `let mut s = test.suite(); s.eqI32("label", want, got);` — `suite()`
+  builds the suite, every check (`isTrue`, `eqBool`, `eqI32`, `eqI64`,
+  `eqStr`, `eqBytes`, `eqF64`, `approx`) and every verdict (`failed`,
+  `checked`, `report`, `exitCode`) rides the receiver, and the suite is
+  the one object: every alias sees the count advance. Beside them
+  **`eq[T]`** is the generic equality check over the language's `==`:
+  the builtin structural equality compares by value (the primitives,
+  string, Bytes, tuples and arrays) and a type with a user `impl Eq`
+  uses its own law — structs, tuples and enums pin their checks without
+  needing `Show`; the failure line renders both sides through Show
+  (`label: want P { x: 1, y: 2 }, got P { x: 3, y: 4 }`); `f64` keeps
+  plain IEEE `==` there (no NaN clause — comparisons that can meet a
+  NaN stay on eqF64 or approx). A method cannot carry its own type
+  parameter, so `eq[T]` and `eqShow` stay module functions that record
+  in place — the receiver spelling `s.eq("label", want, got)` is the
+  language's receiver-first ride onto the module function and works
+  exactly like a method call. `approxF64` and `ulpDiff64` are
+  unchanged. The unit moves to 1.1.0; its driver runs the method form
+  and pins the generic check character-for-character (the in-place
+  count included), and every `tests/examples/*.test.rho` suite plus the
+  examples tree (`examples/60-test.rho`, the example projects' own
+  `src/*.test.rho`) spells the method form.
 - **a trait impl now carries exactly its trait's requirements — an extra
   method is refused at the impl (E0222), and the generic-impl crash it
   used to crash the checker with is gone** — `impl Trait for Type` (and
@@ -4183,6 +4209,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   fields and trait methods), the clock law gains its proto-named pin in
   the host suite, and the claimcheck registry grows the `proto/` family
   (`proto/fn-decl-call`, `proto/var-name-proto-key`).
+
+### Deprecated
+- **the std/test free-function checks — `suiteNew`, `failed`, `checked`,
+  `report`, `exitCode`, `isTrue`, `eqBool`, `eqI32`, `eqI64`, `eqStr`,
+  `eqBytes`, `eqF64` and `approx`** — the threaded spelling (`let s =
+  test.eqI32(s, ...)`) predates `mut self`; the method form
+  (`s.eqI32("label", want, got)`) is the preferred shape. Deprecated per
+  spec/versions.md's deprecation law: every wrapper's doc run grows a
+  `# Deprecated` section naming the method replacement, and the wrappers
+  keep working — each answers a fresh suite object over the caller's
+  failures array, so the threaded spelling keeps its per-view counter
+  law (a suite value taken before a failing check sees the failure
+  through the array at its own count) and every existing caller
+  compiles unchanged. The minor that deprecates is test 1.1.0, and the
+  earliest version that may remove them is 1.2.0. The compiler's
+  deprecation lint (W0202) today sees only the legacy bare-constructor
+  builtins, so for these functions the doc mark and this entry are the
+  warning surface.
 
 ## [0.1.0] - 2026-12-11
 

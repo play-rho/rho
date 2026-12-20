@@ -1297,17 +1297,17 @@ fn digit(c: char) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
-  let s = test.eqI32(s, "'0' is 0", digit('0'), 0);
-  let s = test.eqI32(s, "'9' is 9", digit('9'), 9);
-  let s = test.eqI32(s, "'z' clamps to 0", digit('z'), 0);
-  let line = "${test.checked(s)} checks, all passed";
-  let s = test.eqStr(s, "tally", "3 checks, all passed", line);
+  let mut s = test.suite();
+  s.eqI32("'0' is 0", digit('0'), 0);
+  s.eqI32("'9' is 9", digit('9'), 9);
+  s.eqI32("'z' clamps to 0", digit('z'), 0);
+  let line = "${s.checked()} checks, all passed";
+  s.eqStr("tally", "3 checks, all passed", line);
   println(line);
-  if test.failed(s) {
-    println(test.report(s));
+  if s.failed() {
+    println(s.report());
   }
-  test.exitCode(s)
+  s.exitCode()
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>

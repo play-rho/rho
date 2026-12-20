@@ -39,17 +39,16 @@ fn twiceAreaAfterTranslate() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test.suiteNew();
+  let mut s = test.suite();
 
-  let s = test.eqStr(
-    s,
+  s.eqStr(
     "the two lines (twice the area 32, the translated origin)",
     "square: twice the area 32\ntranslated first point: (1, 1)",
     lines(),
   );
 
-  let s = test.eqI32(s, "the translation preserves the area", 32, twiceAreaAfterTranslate());
+  s.eqI32("the translation preserves the area", 32, twiceAreaAfterTranslate());
 
-  println(test.report(s));
-  test.exitCode(s)
+  println(s.report());
+  s.exitCode()
 }

@@ -511,6 +511,7 @@ registry disagree, so the page cannot drift from the probes.
 - `std-law/props-seeded-shrink`
 - `std-law/sort-stability-inplace`
 - `std-law/test-suite-nan-alias`
+- `std-law/test-suite-method-eq`
 - `std-law/time-calendar-rfc3339`
 - `std-law/wav-normalization-roundtrip`
 - `std-law/clock-instant-wall`

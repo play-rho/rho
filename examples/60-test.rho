@@ -1,31 +1,33 @@
 // title: std/test — a suite that records, reports and exits
 
-// A Suite accumulates checks as an ordinary value: every eq* check
-// records a failure LINE and returns the suite, so a table of asserts
-// reads flat and nothing stops early. report() joins the failure lines
-// (empty while green), and exitCode(s) is the status main returns —
-// 0 when every check passed, 1 when any failed. This program shows a
-// green suite, then a deliberately broken one for the message format,
-// and returns the green suite's status.
+// A Suite accumulates checks in place: build one with suite, bind it
+// `let mut`, and every check records a failure LINE into the receiver —
+// so a table of asserts reads flat and nothing stops early. report()
+// joins the failure lines (empty while green), and exitCode() is the
+// status main returns — 0 when every check passed, 1 when any failed.
+// This program shows a green suite, then a deliberately broken one for
+// the message format, and returns the green suite's status.
 import "std/test";
 
 fn main() -> i32 {
-  let mut good = test.suiteNew();
-  good = test.eqI32(good, "floor of 7/2", 3, 7 / 2);
-  good = test.eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
-  good = test.approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
-  println("green: checked=${test.checked(good)} failed=${test.failed(good)} report empty=${test.report(good) == ""}");
+  let mut good = test.suite();
+  good.eqI32("floor of 7/2", 3, 7 / 2);
+  good.eqI64("wide sum", 5000000000, 2500000000 + 2500000000);
+  good.approx("sin(0) is 0", 0.0, 0.0, 4, 1e-9);
+  println(
+    "green: checked=${good.checked()} failed=${good.failed()} report empty=${good.report() == ""}",
+  );
 
   // The same checks, deliberately wrong: the suite keeps going and
   // keeps the lines, which is exactly what a failing run should hand
   // back — labels with the want/got pair.
-  let mut bad = test.suiteNew();
-  bad = test.eqI32(bad, "floor of 7/2", 4, 7 / 2);
-  bad = test.eqStr(bad, "greeting", "hello", "hullo");
+  let mut bad = test.suite();
+  bad.eqI32("floor of 7/2", 4, 7 / 2);
+  bad.eqStr("greeting", "hello", "hullo");
   println("a failing suite records instead of stopping:");
-  println(test.report(bad));
-  println("so its exit code would be ${test.exitCode(bad)}");
+  println(bad.report());
+  println("so its exit code would be ${bad.exitCode()}");
 
   // A runner returns this: zero while everything holds.
-  test.exitCode(good)
+  good.exitCode()
 }
