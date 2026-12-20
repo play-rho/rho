@@ -132,7 +132,7 @@ any of the three surfaces.
 
 | construct | spellings | index program |
 | --- | --- | --- |
-| imports — a multi-file program, qualified access and cross-module sugar | `import "vector.rho";` `import "x" as y;` | `tests/syntax/imports.rho` |
+| imports — a multi-file program, qualified access and cross-module sugar | `import "vector";` `import "x" as y;` | `tests/syntax/imports.rho` |
 | the std dependency — an import the host registers without a manifest | `import "std/json";` | `tests/syntax/imports-std.rho` |
 | pub — the item notation that marks a module's surface | `pub fn f()` `pub struct S` | `tests/syntax/pub.rho` |
 
