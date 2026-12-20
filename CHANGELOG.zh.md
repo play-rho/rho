@@ -41,6 +41,29 @@
   探针与 `lint/redundant-widening-cast` 换下 `lit/i32-wrap-window`，
   `docs/errors.md` 已重新生成（49 个代码）。spec 的类型系统一节及其中文
   孪生陈述新法则。
+- **站点 Chrome 腿的钉值，对照快速循环看不见的那些落地重新测量** ——
+  站点的 Chrome 页面测试骑在浏览器套件上，所以 canvas 落地与 fill40b
+  的 std/lru、std/log、std/xml（发布的 std 单元现为 56 个）、docs50
+  落地的迁移指南与速查表、prim3 的内建基元注册表文档，各自在旧钉值
+  下落地。逐项重测，每个移动的钉值都写明加入者：api 页文档围栏数
+  149 → 157（canvas 1、log 5、lru 1、xml 1）；载荷扫荡 52 个
+  `?std=` 到达 / 537 个唯一 / 54 个多文件 → 56 / 567 / 58，每个载荷
+  仍在到达时编译通过；api 页分区数与卡片数 53 → 57、52 → 56；std
+  单元块总量 874.60 → 920.88（< 960，四个新单元块）；api 块越过其
+  160 顶到 160.09（< 168 —— `Weak.new`/`upgrade` 与
+  `fromBits`/`fromBytes` 的文档段加入）；搜索索引越过其 95 顶到
+  95.80（< 102 —— 基元注册表文档）；run worker 越过其 6 顶到 7.18
+  （< 8 —— canvas 落地的 `rho_canvas` extern 组加入运行路径，正如此
+  前 clock 落地的 `rho_clock`）；regex 单元块越过陈旧的 23 顶到
+  23.01（< 24 —— 内联枚举落地把它的单元格搬到 Slot/Cell）；更新日志
+  页的类别清单长出 Unreleased 的第二个 Deprecated（std/test 的自由
+  函数包装，依 spec/versions.md 的弃用法则）；手机宽度的抽屉携带
+  九页的 Docs 面板（15 条链接）；键盘游走的第二个面板停靠点是迁移
+  指南。钉值之外的页面修复——文案更新漏掉的静态回退（每页的无 JS
+  文本必须是词典的英文）：指南的内存段落改用 `Weak[T]` 拼写；指南的
+  模块段落补上 `std/canvas` 的 extern 分句；FAQ 的循环卡片改为
+  `.upgrade()`；速查表的方法注记去掉 `<code>?</code>` 里多余的
+  空格；示例画廊的内存导语与 weak 示例的静态标题也改用 `Weak[T]`。
 - **std/test 长出 `mut self` 方法形态与泛型 `eq[T]`** —— 套件过去把值
   逐调用穿线传递（`let s = test.suiteNew(); let s = test.eqI32(s,
   "add", 3, 4);`），那是语言还没有 `mut self` 时的写法。现在检查即方

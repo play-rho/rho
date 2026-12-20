@@ -53,6 +53,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `lint/redundant-widening-cast`, and `docs/errors.md` is regenerated
   (49 codes). The spec's type-system section and its Chinese twins state
   the new laws.
+- **the site's Chrome-leg pins re-measured against the landings the fast
+  loop never saw** — the site's Chrome page test rides the browser suite,
+  so the canvas landing and fill40b's std/lru, std/log, std/xml (the
+  shipped std units are 56 now), the docs50 landing's migration guides and
+  cheat sheet, and prim3's builtin-primitive registry docs each landed
+  under stale pins. Re-measured, every moved pin naming what joined: the
+  api page's doc-fence count 149 → 157 (canvas 1, log 5, lru 1, xml 1
+  fences); the payload sweep 52 `?std=` arrivals / 537 unique / 54
+  multi-file → 56 / 567 / 58, every payload still compiling on arrival;
+  the api page's section and card counts 53 → 57 and 52 → 56; the std
+  unit chunks total 874.60 → 920.88 (< 960, the four new unit chunks);
+  the api chunk past its 160 ceiling at 160.09 (< 168 — the
+  `Weak.new`/`upgrade` and `fromBits`/`fromBytes` doc runs); the search
+  index past its 95 ceiling at 95.80 (< 102 — the primitive registry
+  docs); the run worker past its 6 ceiling at 7.18 (< 8 — the canvas
+  landing's `rho_canvas` extern group joined the run paths, as the clock
+  landing's `rho_clock` did before); regex's unit chunk past its stale 23
+  ceiling at 23.01 (< 24 — the inline-enums landing moved its cells onto
+  Slot/Cell); the changelog page's kind list gains the second Unreleased
+  Deprecated (std/test's free-function wrappers, per spec/versions.md's
+  deprecation law); the phone-width drawer carries the nine-page Docs
+  panel (15 links); and the keyboard walk's second panel stop is the
+  migration guide. Page fixes beside the pins — the static fallbacks the
+  copy updates missed (each page's no-JS text must BE the dictionary's
+  English): the guide's memory paragraph ships the `Weak[T]` spelling,
+  the guide's modules paragraph gains the `std/canvas` extern clause, the
+  FAQ's cycle card reads `.upgrade()`, the cheat sheet's method note
+  drops a stray space inside `<code>?</code>`, and the examples gallery's
+  memory lede and the weak example's static title carry `Weak[T]` too.
 - **std/test grows the `mut self` method form and a generic `eq[T]`** —
   the suite once threaded a value through every call (`let s =
   test.suiteNew(); let s = test.eqI32(s, "add", 3, 4);`), the spelling

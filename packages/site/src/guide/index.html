@@ -1054,7 +1054,7 @@ fn main() -> i32 {
           <h2 data-i18n="guide.memory.title">Memory without a collector</h2>
           <p data-i18n-html="guide.memory.body">
             Objects are reference-counted and freed the moment their last owner goes away — no
-            tracing, no pauses. <code>weak[T]</code> observes without keeping alive: when the last
+            tracing, no pauses. <code>Weak[T]</code> observes without keeping alive: when the last
             strong reference drops, the object dies right there and <code>upgrade()</code> sees
             <code>None</code>. A finished program owns zero live objects, which every card on this
             site asserts when it runs.
@@ -1154,9 +1154,13 @@ fn main() -> i32 {
             The deliberate exceptions are the units that read the host: <code>std/clock</code>
             through two externs in the <code>rho_clock</code> namespace, which <code>rho run</code>
             and the site's run paths provide out of the box (and <code>--extern rho_clock=…</code>
-            replaces), and <code>std/securerandom</code> through one <code>rho_securerandom</code>
-            extern, bound by hosts that carry the capability (the browser's crypto.getRandomValues,
-            Node's crypto.randomBytes, <code>--extern rho_securerandom=…</code> elsewhere) — a host
+            replaces); <code>std/canvas</code> through eleven externs in the
+            <code>rho_canvas</code> namespace, provided out of the box by the same hosts (the
+            deterministic software canvas under <code>rho run</code>, a real OffscreenCanvas
+            surface in a worker; <code>--extern rho_canvas=…</code> replaces); and
+            <code>std/securerandom</code> through one <code>rho_securerandom</code> extern, bound
+            by hosts that carry the capability (the browser's crypto.getRandomValues, Node's
+            crypto.randomBytes, <code>--extern rho_securerandom=…</code> elsewhere) — a host
             without a unit's externs names the missing import, the same loud refusal every extern
             gives.
           </p>
