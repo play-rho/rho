@@ -4841,11 +4841,12 @@ fn main() -> i32 {
     'fn main() -> i32 {\n  let mut m: Map[f64, i32] = Map.new();\n  return 0;\n}\n',
     "DIAG",
     { message: "'f64' cannot be hashed" }],
-  // An array literal is not a matchable scrutinee: the pointed type error.
-  ["cov/lit/array-scrutinee-refused",
-    'fn main() -> i32 {\n  match [1, 2] {\n    _ => {\n      return 0;\n    }\n  }\n}\n',
-    "DIAG",
-    { message: "match scrutinee must be an enum, a struct or a matchable primitive type" }],
+  // An array literal is a matchable scrutinee now (the slice patterns made
+  // it one): the match runs, computes and stays leak-free.
+  ["cov/lit/array-scrutinee-runs",
+    'fn main() -> i32 {\n  match [1, 2, 3] {\n    [a, b, c] => {\n      return a * 100 + b * 10 + c;\n    }\n    _ => {\n      return 0 - 1;\n    }\n  }\n}\n',
+    "",
+    123],
 
   // Deferred init: the branch, loop and `?` shapes, plus the never-assigned
   // heap binding's scope-exit soundness (all five slots release nothing —

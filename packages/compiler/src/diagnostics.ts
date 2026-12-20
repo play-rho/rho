@@ -234,7 +234,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "the input produced more than 100 diagnostics in one phase, so the phase stopped reporting at the cap — the report is bounded, the rest of the mistakes still exist",
     fix: "fix the reported diagnostics first and recompile; the later ones surface as the early ones clear",
     example: "too many diagnostics; stopped reporting after 100",
-    repro: { source: "@\n".repeat(120) },
+    repro: { source: "`\n".repeat(120) },
   },
   {
     code: "E0009",
@@ -243,10 +243,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     family: "unknown characters",
     summary: "a character that starts no token",
     cause:
-      "the file contains a character no rho token can start with (outside a string or comment) — a stray `@`, control character or similar",
+      "the file contains a character no rho token can start with (outside a string or comment) — a stray backtick, control character or similar",
     fix: "remove the character or quote it into a string literal if it is meant as text",
-    example: "unexpected character '@'",
-    repro: { source: "fn main() -> i32 { @ } 0" },
+    example: "unexpected character '`'",
+    repro: { source: "fn main() -> i32 { ` } 0" },
   },
   {
     code: "E0010",

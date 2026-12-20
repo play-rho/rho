@@ -11101,7 +11101,7 @@ class Lowerer {
       }
 
       case "slice": {
-        this.emitSlicePattern(info, value, onMatch, onFail);
+        this.emitSlicePattern(info, value, onMatch, onFail, bindingTargets);
         return;
       }
 
@@ -11339,6 +11339,7 @@ class Lowerer {
     value: MatchValue,
     onMatch: () => void,
     onFail: () => void,
+    bindingTargets?: Map<string, IrLocal>,
   ): void {
     const scrutType = value.type;
     const elem = info.elem;
@@ -11375,7 +11376,13 @@ class Lowerer {
             });
           }
         });
-        this.emitPatternTests(info.prefix[i]!, elemMatch, () => chainElement(i + 1), onFail);
+        this.emitPatternTests(
+          info.prefix[i]!,
+          elemMatch,
+          () => chainElement(i + 1),
+          onFail,
+          bindingTargets,
+        );
       };
       chainElement(0);
       return;
@@ -11414,7 +11421,7 @@ class Lowerer {
     this.intoList(thenList, () => {
       const chainElement = (i: number): void => {
         if (i >= info.prefix.length) {
-          this.emitRestBinding(info, scrut, lenT, scrutType);
+          this.emitRestBinding(info, scrut, lenT, scrutType, bindingTargets);
           onMatch();
           return;
         }
@@ -11456,7 +11463,13 @@ class Lowerer {
             resultConv: this.f32ResultConv(elem),
           });
         });
-        this.emitPatternTests(info.prefix[i]!, elemMatch, () => chainElement(i + 1), onFail);
+        this.emitPatternTests(
+          info.prefix[i]!,
+          elemMatch,
+          () => chainElement(i + 1),
+          onFail,
+          bindingTargets,
+        );
       };
       chainElement(0);
     });
@@ -11477,11 +11490,17 @@ class Lowerer {
     scrut: IrLocal,
     lenT: IrLocal,
     scrutType: RhoType,
+    bindingTargets?: Map<string, IrLocal>,
   ): void {
     if (info.rest?.name === undefined || info.rest.type === undefined) return;
-    const view = this.makeLocal(info.rest.type, info.rest.name, false, false);
-    this.declareInScope(info.rest.name, view);
-    this.emit({ k: "declareLocal", local: view.index });
+    // An enclosing or-pattern's shared local takes the view (its scope
+    // entry exists); otherwise a fresh arm-scope local.
+    const shared = bindingTargets !== undefined ? bindingTargets.get(info.rest.name) : undefined;
+    const view = shared ?? this.makeLocal(info.rest.type, info.rest.name, false, false);
+    if (shared === undefined) {
+      this.declareInScope(info.rest.name, view);
+      this.emit({ k: "declareLocal", local: view.index });
+    }
     const ownerT = this.newTemp(I32_TYPE, "restOwner");
     let startT: IrLocal;
     if (scrutType.kind === "array") {
@@ -11613,6 +11632,22 @@ class Lowerer {
         return;
       case "or":
         for (const alt of info.alts) this.collectOrBindings(alt, out);
+        return;
+      case "at":
+        // The at-binding joins the shared set exactly like a bind of its
+        // whole value, beside whatever its sub-pattern binds.
+        if (!out.some((b) => b.name === info.name)) {
+          out.push({ kind: "bind", name: info.name, type: info.type });
+        }
+        this.collectOrBindings(info.inner, out);
+        return;
+      case "slice":
+        for (const elemInfo of info.prefix) this.collectOrBindings(elemInfo, out);
+        if (info.rest?.name !== undefined && info.rest.type !== undefined) {
+          if (!out.some((b) => b.name === info.rest!.name)) {
+            out.push({ kind: "bind", name: info.rest.name, type: info.rest.type });
+          }
+        }
         return;
       case "guarded":
         this.collectOrBindings(info.inner, out);

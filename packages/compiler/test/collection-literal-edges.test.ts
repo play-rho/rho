@@ -376,9 +376,11 @@ describe("literals: the bounded statement scan in expression position", () => {
 
 describe("literals: positions that refuse them", () => {
   it("a collection literal is not a match pattern", () => {
+    // The bracketed form joined the pattern language as the slice pattern;
+    // over a non-array scrutinee it refuses with the slice wording now.
     reject(
       `fn main() -> i32 { match 1 { [1] => { return 1; } _ => { return 0; } } }`,
-      "expected pattern, found '['",
+      "slice patterns match Array[T], Slice[T] and fixed arrays, found 'i32'",
     );
     reject(
       `fn main() -> i32 { match 1 { {"k": 1} => { return 1; } _ => { return 0; } } }`,
@@ -386,11 +388,9 @@ describe("literals: positions that refuse them", () => {
     );
   });
 
-  it("an array literal cannot be a match scrutinee (not a matchable type)", () => {
-    reject(
-      `fn main() -> i32 { match [1, 2] { _ => { return 0; } } }`,
-      "match scrutinee must be an enum, a struct or a matchable primitive type",
-    );
+  it("an array literal is a matchable scrutinee (the slice patterns joined)", () => {
+    const result = check(`fn main() -> i32 { match [1, 2] { _ => { return 0; } } }`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   });
 
   it("a brace chain in a match scrutinee reads as a block and dies at the separator", () => {

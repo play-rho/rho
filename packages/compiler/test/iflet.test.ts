@@ -200,10 +200,12 @@ describe("if let: scoping and typing", () => {
     // program's real error is the irrefutable binding; the scrutinee gate
     // fires on the array value itself.
     assert.ok(errs.length >= 1, errs.join("; "));
+    // Array[T] joined the matchable scrutinees with the slice patterns, so
+    // the gate's wording now names a type that stayed out, Bytes.
     const gate = errorsOf(`fn main() -> i32 {
-      let xs: Array[i32] = [1, 2];
-      if let Some(x) = xs {
-        return x;
+      let b = Bytes.new();
+      if let Some(x) = b {
+        return 1;
       }
       return 0;
     }`);

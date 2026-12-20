@@ -937,7 +937,7 @@ registry disagree, so the page cannot drift from the probes.
 - `cov/lit/scan-256-inside-is-literal`
 - `cov/lit/scan-256-outside-is-block`
 - `cov/lit/map-key-hash-law`
-- `cov/lit/array-scrutinee-refused`
+- `cov/lit/array-scrutinee-runs`
 - `cov/defer/nested-if-one-sided`
 - `cov/defer/read-in-non-assigning-branch`
 - `cov/defer/break-path-never-survives`

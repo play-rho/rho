@@ -20435,12 +20435,15 @@ function columnsCover(
     );
   }
   if (type.kind === "struct") {
+    // Each arm contributes its field-`slot` patterns — a list, because an
+    // or-pattern arm contributes every alternative separately (the arm
+    // matches when any one does, so `[x @ 1, y] | [x, y]` over a fixed array
+    // answers its first column jointly: the literal beside the total bind).
+    // Expanding the alternatives here — rather than handing the joint check
+    // a column-level or — is what lets a total alternative cover a primitive
+    // column, where no or-fold exists.
     return type.def.fields.every((field, slot) =>
-      columnsCover(
-        present.map((p) => structSlotPattern(p, slot)),
-        field.type,
-        budget,
-      ),
+      columnsCover(present.flatMap((p) => fieldPatterns(p, slot)), field.type, budget),
     );
   }
   return false;
@@ -20502,36 +20505,30 @@ function variantJointlyCovered(
 }
 
 /**
- * The pattern a struct-pattern arm imposes on field `slot`, or undefined when
- * the arm constrains this column in no usable way: a total arm (`_`/binding,
- * any struct slot) imposes nothing, a struct-pattern arm carries its field
- * pattern (a `..` rest already filled the unlisted slots with wildcards), an
- * or-pattern imposes the alternatives that target the struct — and an arm of
- * another shape (a variant or literal over a struct) matches no struct value
- * at all, so it constrains nothing here and the column stays uncovered
- * unless something else covers it.
+ * The patterns a struct-scrutinee arm imposes on field `slot` — a list
+ * because or-patterns contribute each alternative separately (nested ones
+ * included: an alternative of a slice element or a struct field expands
+ * just the same). A total shape (`_`, a binding) contributes a wildcard the
+ * joint check answers outright; a struct-pattern arm carries its field
+ * pattern (a `..` rest already filled the unlisted slots with wildcards);
+ * over a fixed array the slice pattern's length is static, so its prefix
+ * imposes real per-element columns (a `..` rest fills the absorbed slots
+ * with wildcards) and over the dynamic shapes it constrains nothing here.
+ * An arm of another shape (a variant or literal over a struct) matches no
+ * struct value at all, so it contributes nothing and the column stays
+ * uncovered unless something else covers it.
  */
-function structSlotPattern(info: PatternInfo, slot: number): PatternInfo | undefined {
-  if (info.kind === "wildcard" || info.kind === "bind") return { kind: "wildcard" };
-  if (info.kind === "struct") return info.fields[slot] ?? { kind: "wildcard" };
-  if (info.kind === "at") return structSlotPattern(info.inner, slot);
+function fieldPatterns(info: PatternInfo, slot: number): PatternInfo[] {
+  if (info.kind === "wildcard" || info.kind === "bind") return [{ kind: "wildcard" }];
+  if (info.kind === "at") return fieldPatterns(info.inner, slot);
+  if (info.kind === "or") return info.alts.flatMap((alt) => fieldPatterns(alt, slot));
+  if (info.kind === "struct") return [info.fields[slot] ?? { kind: "wildcard" }];
   if (info.kind === "slice") {
-    // Over a fixed array the length is static, so the slice pattern imposes
-    // real per-element columns: the prefix's pattern where written, a
-    // wildcard behind an absorbing `..`, and nothing when the shape cannot
-    // cover (a short prefix without a rest — a compile error anyway).
-    if (info.fix === undefined) return undefined;
-    if (info.rest === undefined && info.prefix.length !== info.fix.n) return undefined;
-    return info.prefix[slot] ?? { kind: "wildcard" };
+    if (info.fix === undefined) return [];
+    if (info.rest === undefined && info.prefix.length !== info.fix.n) return [];
+    return [info.prefix[slot] ?? { kind: "wildcard" }];
   }
-  if (info.kind === "or") {
-    const alts = info.alts
-      .map((alt) => structSlotPattern(alt, slot))
-      .filter((alt) => alt !== undefined);
-    if (alts.length === 1) return alts[0]!;
-    if (alts.length > 1) return { kind: "or", alts: alts as PatternInfo[] };
-  }
-  return undefined;
+  return [];
 }
 
 /**
