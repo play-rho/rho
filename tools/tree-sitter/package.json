@@ -1,0 +1,40 @@
+{
+  "name": "tree-sitter-rho",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammar for the rho programming language",
+  "license": "MIT",
+  "main": "bindings/node",
+  "keywords": [
+    "tree-sitter",
+    "rho",
+    "grammar"
+  ],
+  "files": [
+    "grammar.js",
+    "src/",
+    "queries/",
+    "binding.gyp",
+    "bindings/"
+  ],
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "build": "node-gyp rebuild",
+    "test": "node --test lockstep.test.mjs"
+  },
+  "dependencies": {
+    "node-gyp": "^11.4.0",
+    "tree-sitter": "0.25.1"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "0.25.10"
+  },
+  "tree-sitter": [
+    {
+      "scope": "source.rho",
+      "file-types": [
+        "rho"
+      ],
+      "highlights": "queries/highlights.scm"
+    }
+  ]
+}

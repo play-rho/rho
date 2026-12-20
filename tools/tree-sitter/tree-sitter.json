@@ -1,0 +1,20 @@
+{
+  "grammars": [
+    {
+      "name": "rho",
+      "title": "rho",
+      "scope": "source.rho",
+      "file-types": ["rho"],
+      "injection-regex": "^rho$",
+      "highlights": ["queries/highlights.scm"]
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "Tree-sitter grammar for the rho programming language",
+    "links": {
+      "repository": "https://github.com/play-rho/rho"
+    }
+  }
+}
