@@ -1,7 +1,9 @@
 # The versioning policy
 
 How the project versions itself: the packages, the language, the standard
-library and the module ABI. This document extends the laws that already
+library, the module ABI — and how a release is called: the publication
+sequence, the freeze criterion and the stability statement. This document
+extends the laws that already
 existed in code — the compiler's `VERSION` as the single source of truth
 (`packages/compiler/src/index.ts`, pinned across packages by
 `tools/versions.test.mjs`), the `rho_abi` format version
@@ -23,6 +25,107 @@ for a renumber to strand, so no migration shims are needed, and the
 development numbering lives only in this repository's history. Publication
 changes the cost: a bump becomes a promise kept or broken against real
 consumers, and the bump rules below become law.
+
+## Publication and the dist-tags
+
+Publication waits for the pre-publication landing list to land — the
+roadmap's open items (`spec/roadmap.md`; the working list is todo.md,
+items 1–16). Nothing reaches the registry before the whole toolchain
+clears the gates of docs/release-gates.md. The first published line is
+the restart's 0.1.0, and the way to it is graded:
+
+- **Prereleases** are cut as tags `v0.1.0-alpha.N` (N counts from 1) with
+  the prerelease version across the ten packages and the compiler's
+  `VERSION` — the one-version law binds an alpha exactly as it binds a
+  release, and the workflow verifies every manifest against the tag
+  before anything publishes. They go to npm under the **`alpha`
+  dist-tag**: `.github/workflows/release.yml` derives the dist-tag from
+  the version it publishes — a version carrying a prerelease identifier
+  (the hyphen) publishes with `pnpm publish --tag alpha`. The flag is
+  explicit because npm's own default is `latest` for every publish, and
+  **`latest` is reserved for 0.1.0** — no prerelease ever takes it. A
+  consumer opts into the alpha line with `@play-rho/<pkg>@alpha`; nothing
+  installs a prerelease by accident.
+- **The release** publishes the plain `0.1.0` under `latest`, after the
+  freeze criterion (the next section) has held. Alphas and the release
+  ride the same gates: the workflow builds, typechecks, tests and probes
+  the tagged tree before the publish job runs, and the pack audit's
+  published-semver law accepts a prerelease version exactly as it accepts
+  a plain one.
+
+## The freeze criterion
+
+A plain version publishes only after the tree has **frozen**: no breaking
+change in the changelog's `[Unreleased]` section for 14 consecutive days,
+the syntax index green, and the release-gate run green.
+
+1. **The changelog calm.** A breaking change that lands in Unreleased is
+   written under a `### Breaking` subsection — one heading added to the
+   changelog's vocabulary so the calm is computable. The criterion reads
+   the section's own history: the newest commit whose Unreleased carried
+   a breaking entry ends the previous window, and the fourteen days count
+   from the commit that removed it. A breaking entry sitting in
+   Unreleased today — committed or not — is red on sight.
+2. **The syntax index.** `node --test tools/syntax-index.test.mjs` — the
+   executable form of the reference (`tests/syntax/`, one program per
+   documented construct) compiles, runs, leaks nothing and stays
+   formatter-clean.
+3. **The gate run.** `node tools/release-gate.mjs` — the whole gate list
+   of docs/release-gates.md.
+
+`tools/freeze-check.mjs` computes the criterion, and the runner carries
+it as the `freeze` gate: leg 1 from the changelog's git history (a
+shallow checkout is red for that reason, never green), leg 2 by running
+the syntax index, leg 3 being the gate run the check rides in. This is
+what the owner's release call (docs/release-gates.md) cites: red freeze,
+no release — the remedy is time or the entry's removal, not a mechanics
+fix.
+
+## The 0.1.0 stability statement
+
+0.1.0 is the first published line, and it fixes the anchors the
+pre-publication clause left floating: the toolchain's `0.1.0` becomes the
+published version, ABI format version 3 is the first published ABI, and
+the std units' development numbers become their binding semver (the
+section below).
+
+What 0.1.0 stabilizes is **the reference's syntax** — the language
+surface spec/overview.md documents, executable as the syntax index
+(`tests/syntax/`, pinned by `tools/syntax-index.test.mjs`). "Frozen" here
+is the 0.x freeze, not a forever freeze: the surface binds under the
+semver section's own rule — `0.x.0` may break, `0.x.y` may not. A
+documented construct cannot change or vanish inside a patch; a break must
+ride the minor slot, be written under Unreleased's `### Breaking` heading
+with its migration note, and move the reference and the syntax index in
+the same change — the index turns red first if the docs and the compiler
+drift apart.
+
+The standard library does not ride the toolchain's freeze: every unit
+moves under its own `// version: x.y.z` line, and the unit law in the
+section below — not the toolchain's class — decides what a unit's change
+is.
+
+## Breaking after 0.1.0 — the minor slot, then editions
+
+After 0.1.0 a breaking change is a **minor bump with a migration note**:
+the version moves 0.1.0 → 0.2.0, the entry under `### Breaking` says what
+changed and how to move, and the reference, the syntax index and the
+affected docs move in the same change. Removals follow the deprecation
+law's patient path (announce, warn, remove no earlier than the next
+minor). While the major is 0 this is the semver section's own reading —
+the minor is the breaking slot; after 1.0 the same break becomes a major.
+
+The minor slot is the 0.x mechanism, not the long-term one. When a second
+breaking change is needed, the honest shape is a **language edition** — a
+named generation of the documented surface. An edition is chosen once and
+stated in the reference (`spec/1.0-target.md` sketches the 1.0 edition's
+frozen shape); a break never lands silently inside an edition's line, and
+a program the old edition compiled keeps compiling under it until its
+owner chooses to move. The second needed break is the trigger to
+formalize the mechanism — edition declarations in the source and the
+manifest, the compiler accepting the previous edition for a stated window
+— rather than piling breaks into minors; until then, the minor bump plus
+the migration note is the whole law.
 
 ## One version for the toolchain
 
@@ -115,8 +218,9 @@ only):
 ## The standard library's units
 
 Every std unit carries a `// version: x.y.z` line in its leading comment
-(all 39 units; `tools/std.test.mjs` pins the line's presence, placement
-and shape). Unit versions are the unit's own semver, independent of the
+(all 50 units; `tools/std.test.mjs` pins the line's presence, placement
+and shape, and `tools/versions.test.mjs` pins each unit's exact number).
+Unit versions are the unit's own semver, independent of the
 package version:
 
 - *Patch*: a fix invisible to a correct caller (a wrong result corrected,
@@ -168,8 +272,12 @@ a change to the window is announced.
 Pinned mechanically now: the version alignment and metadata law
 (`tools/versions.test.mjs`), the pack audit's published-semver and
 no-`workspace:` law (`tools/publish.test.mjs`), the release workflow's
-tag-against-every-manifest check, the ABI reader's version refusal, the
-std version-line pin, and the diagnostics census. Still open (the
+tag-against-every-manifest check and its dist-tag derivation (a
+prerelease version publishes under `alpha`, never `latest`), the ABI
+reader's version refusal, the std version-line pin, the diagnostics
+census, and the freeze gate (`tools/freeze-check.mjs`, the
+changelog-calm and syntax-index legs of the criterion above;
+docs/release-gates.md's `freeze` row). Still open (the
 "API stability tooling"): a check that diffs each package's public API
 between releases and classifies every change against this policy — until
 it lands, the changelog plus this document are the classification of

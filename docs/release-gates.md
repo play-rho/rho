@@ -47,6 +47,7 @@ Every entry is one of three classes, and the class decides what a red means:
 | `consumer` | gate | `node --test tools/libpack.test.mjs` | The packaged-library proof: two `rho build --lib` artifact sets, packed and installed together, accepted by `tsc --strict`, refused on a mis-typed call, run by Node with values crossing both boundaries — plus the bare-prefix instantiation law. |
 | `site` | gate | `pnpm --filter @play-rho/site build` | The website builds from live data only: bench tables from `lab/results/baseline.json` (a stale or malformed record fails the build), the spec/style/changelog renderers, the compiled cards. Nothing ships that was not generated or tested here. |
 | `fuzz` | gate | `node tools/fuzz.mjs --quiet` | The seeded compiler fuzz (grammar generation, mutation, stress, multi-file projects) and the formatter invariants: `fmt∘fmt` idempotence and the never-lose-a-comment law. |
+| `freeze` | gate | `node tools/freeze-check.mjs` | The freeze criterion of `spec/versions.md`, computed: the changelog's `[Unreleased]` section free of breaking entries (the `### Breaking` subsections) for 14 consecutive days — read from the changelog's own git history, so a shallow checkout cannot pass it — and the syntax index green (`node --test tools/syntax-index.test.mjs`). The criterion's third leg, `node tools/release-gate.mjs` green, is the run this gate rides in. A red freeze blocks the release call, not the day's development: the remedy is time or the removal of the entry, not a mechanics fix. |
 | `perf-record` | record | `node tools/release-gate.mjs --only perf-record` | The committed lab record (`lab/results/baseline.json`) judged against the perf law: every kernel within 1.5x of Rust on V8. The runner prints each kernel's current ratio; a red kernel is perf work owed (a roadmap item, tracked in `spec/roadmap.md`), not a release-mechanics failure. |
 
 CI (`.github/workflows/ci.yml`) carries the fast legs on every push to
@@ -54,7 +55,9 @@ CI (`.github/workflows/ci.yml`) carries the fast legs on every push to
 build, typecheck, the fast suite (`pnpm test`), the claim probes and
 `lab/bench-run.mjs`. The slow
 gates (`suite` with long soaks, `pack`, `consumer`, `site`, `fuzz`) are the
-pre-release local pass the runner exists for; `RHO_SOAK_LONG=1 node --test
+pre-release local pass the runner exists for, with the `freeze` gate beside
+them (it reads the changelog's local git history, so CI's shallow checkout
+does not carry it); `RHO_SOAK_LONG=1 node --test
 tools/reliability.test.mjs` is the minutes-scale soak behind `suite` for a
 machine that wants it.
 
@@ -100,11 +103,14 @@ page are the sources of truth.
   under Chrome (the site paths run the same APIs reviewed in-process; the
   review's risk 6 says so explicitly).
 - **The versioning policy.** Published as `spec/versions.md`: the package
-  semver policy, the ABI format-version law and the deprecation rules. It
-  is enforced mechanically where it can be (`tools/versions.test.mjs`, the
-  pack gate, the ABI-mismatch tests); the API-stability tooling (a diff
-  of a package's public API between releases, classified against semver)
-  remains open work.
+  semver policy, the ABI format-version law, the deprecation rules, and the
+  release policy — the dist-tags (`alpha` for prereleases, `latest`
+  reserved for 0.1.0), the freeze criterion (the `freeze` gate above
+  computes it) and the 0.1.0 stability statement. It is enforced
+  mechanically where it can be (`tools/versions.test.mjs`, the pack gate,
+  the ABI-mismatch tests, `tools/freeze-check.mjs`); the API-stability
+  tooling (a diff of a package's public API between releases, classified
+  against semver) remains open work.
 
 ## The owner's steps
 
@@ -112,7 +118,9 @@ The runner stops at the border. What follows is the owner's alone, and the
 mechanized form already lives in `.github/workflows/release.yml` (whose
 header is the per-release checklist):
 
-1. The gate run above, green (`node tools/release-gate.mjs`).
+1. The gate run above, green (`node tools/release-gate.mjs`). For the
+   release call itself, the freeze criterion (`spec/versions.md`) holds —
+   the `freeze` gate is its computed leg, the run's green is the rest.
 2. The changelog move and the version bump across the ten packages and
    the compiler's `VERSION` (the release workflow verifies them against the
    tag and stops on any mismatch).

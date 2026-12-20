@@ -4,12 +4,19 @@
 #  1. Make sure master is green: `pnpm build && pnpm test` locally, CI green,
 #     and every probe OK (`node tools/claimcheck.mjs`).
 #
-#  2. Update the CHANGELOG: move the [Unreleased] entries into a
-#     `## [0.1.0] - YYYY-MM-DD` section (Keep a Changelog format) and start a
-#     fresh empty `[Unreleased]`.
+#  2. Update the CHANGELOG: move the [Unreleased] entries into the release's
+#     section (Keep a Changelog format) and start a fresh empty
+#     `[Unreleased]`. For 0.1.0 that is the existing `## [0.1.0]` entry,
+#     re-dated to the publication date. The freeze criterion
+#     (spec/versions.md) must hold first: fourteen consecutive days with no
+#     `### Breaking` entry in [Unreleased], the syntax index green, and
+#     `node tools/release-gate.mjs` green (`node tools/freeze-check.mjs`
+#     computes the first two legs).
 #
 #  3. Check the version everywhere it lives — the release workflow re-checks
-#     every one of these against the tag and fails on any mismatch:
+#     every one of these against the tag and fails on any mismatch. A
+#     prerelease cut (spec/versions.md's alpha line) bumps all of them to the
+#     prerelease version — e.g. 0.1.0-alpha.1 under tag v0.1.0-alpha.1:
 #       - packages/compiler/package.json, packages/cli/package.json,
 #         packages/lsp/package.json, packages/playground/package.json,
 #         packages/vite-plugin/package.json, packages/register/package.json,
@@ -23,6 +30,10 @@
 #         git commit -am "release: 0.1.0"
 #         git tag -a v0.1.0 -m "rho 0.1.0"
 #         git push origin master v0.1.0
+#     A prerelease cut uses the same steps with a prerelease tag —
+#     `v0.1.0-alpha.N` — and publishes under the `alpha` dist-tag, never
+#     `latest` (the publish job derives the dist-tag from the version;
+#     spec/versions.md's "Publication and the dist-tags").
 #
 #  5. Watch the "Release" workflow run for the tag. It builds and tests,
 #     verifies the versions against the tag, publishes the eight npm packages
@@ -119,15 +130,24 @@ jobs:
       # pnpm rewrites `workspace:^` dependency ranges to published `^x.y.z`
       # ranges on publish; prepublishOnly builds and tests each package once
       # more before its tarball leaves the machine.
+      # `latest` is reserved for a plain version (spec/versions.md): a
+      # prerelease version — the hyphen — publishes under the `alpha`
+      # dist-tag instead, so a prerelease never becomes a consumer's
+      # default install.
       - name: Publish the eight public packages to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: >
-          pnpm --filter @play-rho/compiler --filter @play-rho/cli
-          --filter @play-rho/std --filter @play-rho/lsp
-          --filter @play-rho/playground --filter @play-rho/vite-plugin
-          --filter @play-rho/register --filter @play-rho/esbuild-plugin
-          publish --access public --no-git-checks
+          TAG: ${{ github.ref_name }}
+        run: |
+          tag_args=""
+          case "$TAG" in
+            *-*) tag_args="--tag alpha" ;;
+          esac
+          pnpm --filter @play-rho/compiler --filter @play-rho/cli \
+            --filter @play-rho/std --filter @play-rho/lsp \
+            --filter @play-rho/playground --filter @play-rho/vite-plugin \
+            --filter @play-rho/register --filter @play-rho/esbuild-plugin \
+            publish --access public --no-git-checks $tag_args
 
       # CI has network, so vsce can be fetched here; --no-dependencies keeps
       # it from bundling node_modules (the extension has none in its payload).

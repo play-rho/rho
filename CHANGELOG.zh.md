@@ -1862,6 +1862,22 @@
   套件钉住线上确切字节、两条重量路径（库的整缓冲遍历与报告的逐记录
   视图落在同一个总数上）、查找的两侧，以及逐行的渲染报告。四者全部
   以双语标题进入站点画廊；项目随 playground 的示例树携带。
+- **发布策略——一次发布如何被叫定，0.1.0 稳定什么** ——
+  spec/versions.md 长出版本法则的发布与稳定两半。预发布以
+  `0.1.0-alpha.N` 发布到 npm 的 `alpha` dist-tag 之下，`latest` 留给
+  0.1.0（Release 工作流现在从它发布的版本推导 dist-tag：带预发布
+  标识符的版本以 `--tag alpha` 出行，朴素版本保持默认的 `latest`）。
+  冻结判据被陈述并被计算——changelog 新的 `### Breaking` 标题之下
+  连续 14 天没有破坏性条目（从该节自身的 git 历史读取；今天仍坐在
+  `[Unreleased]` 里的破坏性条目见之即红）、语法索引绿、且
+  `node tools/release-gate.mjs` 绿——前两条腿由新的 `freeze` 门槛
+  （`tools/freeze-check.mjs`）运行，以 lockstep 方式加入
+  docs/release-gates.md 的门槛表与运行器。0.1.0 稳定性声明钉住第一
+  份发布线所约束的东西：参考手册的语法在 0.x 规则下冻结（`0.x.0`
+  可以破坏，`0.x.y` 不可以），std 单元乘自己的 `// version:` 行移动。
+  0.1.0 之后破坏性变更是一次带迁移说明的 minor bump，需要第二次
+  破坏时，语言版次（edition）是长期机制。spec/zh/versions.md 携带
+  全文的中文孪生。
 
 ### 变更
 
