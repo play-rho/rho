@@ -377,11 +377,15 @@ describe("the semantic token scope mapping", () => {
     );
   });
 
-  it("colors the identifiers the way the grammar already does", () => {
-    // Each mapping's first scope must be a scope the TextMate grammar
-    // already paints with, so a theme cannot disagree with itself about,
-    // say, a struct name. Spot-pinned: the grammar's declaration, type
-    // parameter, variant and namespace faces.
+  it("colors the identifiers the way the extension already does", () => {
+    // Each mapping's first scope must be a scope the extension's own
+    // highlighting paints with, so a theme cannot disagree with itself
+    // about, say, a struct name. Spot-pinned: the grammar's declaration,
+    // type parameter and variant faces, and the namespace face the server
+    // paints semantically — with one separator a dotted lowercase head is a
+    // local field path or a module path only the analysis can tell, so the
+    // textual grammar leaves it alone and the semantic token carries the
+    // namespace face.
     const mapping = manifest.contributes.semanticTokenScopes.find(
       (entry) => entry.language === "rho",
     );

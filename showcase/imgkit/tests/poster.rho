@@ -6,7 +6,7 @@
 // (round caps and joins through std/geom's stroke outline), and text
 // set from the fixture face at real outlines. Six layers composite
 // bottom-first into one RGBA surface and encode through
-// image::encodePngRgba; the artifact pins as a golden (png bytes +
+// image.encodePngRgba; the artifact pins as a golden (png bytes +
 // crc32 + xxh64, the same pin shape the gallery's golden_png.rho runs),
 // and the determinism law renders and encodes twice. The law lines are
 // exact and self-verifying: the blend vector through the composite, the
@@ -29,27 +29,27 @@ fn fontB64() -> string {
   "AAEAAAAIAIAAAwAAY21hcABWAM4AAACMAAAAPGdseWao/O0MAAAAyAAAAGBoZWFkY5xToQAAASgAAAA2aGhlYQOGAlwAAAFgAAAAJGhtdHgKKAAAAAABhAAAABBrZXJu//n/vgAAAZQAAAAebG9jYQBAAB4AAAG0AAAACm1heHAAWgAjAAABwAAAACAAAAABAAMAAQAAAAwABAAwAAAACAAIAAIAAABBAEIAQ///AAAAQQBCAEP////A/8D/wAABAAAAAAAAAAAAAQBkAAAB9AK8AAUAADMSEyImB2TIyGRkZAK8/URkZP//AcIAAAQaArwAgwABASwAAGAAAAAAAEAAAAAAAgBkAAAB9AH0AAIABQAAMxITJyYHZMjIljIyAfT+DGRQUAAAAQAAAAEAADH2t4ZfD0z1AAsD6AAAAAAAAAAAAAAAAAAAAAAAZAAABBoCvAAAAAgAAgAAAAAAAAABAAADIP84AGQDIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAJYAAACWAAAAyAAAAJYAAAAAAABAAAAGgABAAIADAABAAAAAQAC/5wAAwAD/+cAAAAAAAAAEAAeADAAAAABAAAABAAQAAIAEAACAAIAEAAAAAAAAABAAAAAAQAB"
 }
 
-fn col(r: i32, g: i32, b: i32, a: i32) -> color::Rgba {
-  color::Rgba { r: r, g: g, b: b, a: a }
+fn col(r: i32, g: i32, b: i32, a: i32) -> color.Rgba {
+  color.Rgba { r: r, g: g, b: b, a: a }
 }
 
 fn main() -> i32 {
   match posterLaws() {
-    Result::Ok(_) => {},
-    Result::Err(msg) => {
+    Result.Ok(_) => {},
+    Result.Err(msg) => {
       println("P FAIL ${msg}");
       return 1;
     },
   }
   match fontFace() {
-    Result::Err(msg) => {
+    Result.Err(msg) => {
       println("P FAIL ${msg}");
       return 1;
     },
-    Result::Ok(face) => {
+    Result.Ok(face) => {
       match goldenLines(face) {
-        Result::Ok(_) => {},
-        Result::Err(msg) => {
+        Result.Ok(_) => {},
+        Result.Err(msg) => {
           println("P FAIL ${msg}");
           return 1;
         },
@@ -60,18 +60,18 @@ fn main() -> i32 {
 }
 
 // The fixture face, or the reason it refused.
-fn fontFace() -> Result[font::Face, string] {
-  match base64::decode(fontB64()) {
-    Result::Err(_) => {
-      return Result::Err("fixture font did not decode");
+fn fontFace() -> Result[font.Face, string] {
+  match base64.decode(fontB64()) {
+    Result.Err(_) => {
+      return Result.Err("fixture font did not decode");
     },
-    Result::Ok(data) => {
-      match font::faceNew(data) {
-        Result::Err(e) => {
-          return Result::Err("face refused: ${font::errMsg(e)}");
+    Result.Ok(data) => {
+      match font.faceNew(data) {
+        Result.Err(e) => {
+          return Result.Err("face refused: ${font.errMsg(e)}");
         },
-        Result::Ok(face) => {
-          Result::Ok(face)
+        Result.Ok(face) => {
+          Result.Ok(face)
         },
       }
     },
@@ -83,62 +83,62 @@ fn posterLaws() -> Result[i32, string] {
   // its index), the empty stack's transparent surface, and the blend
   // step through the composite: a half-alpha Multiply layer over an
   // opaque backdrop answers the documented integer law per pixel.
-  let mut bad = design::layerNew(4, 6);
-  match design::composite([bad], 4, 5) {
-    Result::Ok(_) => {
-      return Result::Err("a mismatched layer must refuse");
+  let mut bad = design.layerNew(4, 6);
+  match design.composite([bad], 4, 5) {
+    Result.Ok(_) => {
+      return Result.Err("a mismatched layer must refuse");
     },
-    Result::Err(e) => {
-      let msg = design::errMsg(e);
+    Result.Err(e) => {
+      let msg = design.errMsg(e);
       if msg != "layer 0 is 4x6, the stack composites 4x5" {
-        return Result::Err("the mismatch voice drifted: ${msg}");
+        return Result.Err("the mismatch voice drifted: ${msg}");
       }
     },
   }
-  match design::composite([bad], 4, 6) {
-    Result::Ok(surface) => {
+  match design.composite([bad], 4, 6) {
+    Result.Ok(surface) => {
       let mut k = 0;
       while k < 4 * 6 * 4 {
         if surface.pixels[k] != 0 {
-          return Result::Err("the empty stack must answer transparent");
+          return Result.Err("the empty stack must answer transparent");
         }
         k += 1;
       }
     },
-    Result::Err(e) => {
-      return Result::Err("a same-sized stack refused: ${design::errMsg(e)}");
+    Result.Err(e) => {
+      return Result.Err("a same-sized stack refused: ${design.errMsg(e)}");
     },
   }
-  let mut backdrop = design::layerNew(1, 1);
+  let mut backdrop = design.layerNew(1, 1);
   backdrop.canvas.pixels[0] = 200;
   backdrop.canvas.pixels[1] = 100;
   backdrop.canvas.pixels[2] = 50;
   backdrop.canvas.pixels[3] = 255;
-  let mut over = design::layerNew(1, 1);
+  let mut over = design.layerNew(1, 1);
   over.opacity = 0.5;
-  over.blend = design::BlendMode::Multiply;
+  over.blend = design.BlendMode.Multiply;
   over.canvas.pixels[0] = 100;
   over.canvas.pixels[1] = 200;
   over.canvas.pixels[2] = 80;
   over.canvas.pixels[3] = 128;
-  match design::composite([backdrop, over], 1, 1) {
-    Result::Err(e) => {
-      return Result::Err("the blend composite refused: ${design::errMsg(e)}");
+  match design.composite([backdrop, over], 1, 1) {
+    Result.Err(e) => {
+      return Result.Err("the blend composite refused: ${design.errMsg(e)}");
     },
-    Result::Ok(surface) => {
+    Result.Ok(surface) => {
       // B = multiply step; ea = combineAlpha(128, alphaOf(0.5) = 128)
       // = 64; the paint law per channel; alpha = source-over 255.
-      let br = design::blendChannelMode(design::BlendMode::Multiply, 100, 200);
-      let bg = design::blendChannelMode(design::BlendMode::Multiply, 200, 100);
-      let bb = design::blendChannelMode(design::BlendMode::Multiply, 80, 50);
-      let ea = image::combineAlpha(128, 128);
-      let wantR = image::blendChannel(br, 200, ea);
-      let wantG = image::blendChannel(bg, 100, ea);
-      let wantB = image::blendChannel(bb, 50, ea);
-      let wantA = image::blendChannel(255, 255, ea);
+      let br = design.blendChannelMode(design.BlendMode.Multiply, 100, 200);
+      let bg = design.blendChannelMode(design.BlendMode.Multiply, 200, 100);
+      let bb = design.blendChannelMode(design.BlendMode.Multiply, 80, 50);
+      let ea = image.combineAlpha(128, 128);
+      let wantR = image.blendChannel(br, 200, ea);
+      let wantG = image.blendChannel(bg, 100, ea);
+      let wantB = image.blendChannel(bb, 50, ea);
+      let wantA = image.blendChannel(255, 255, ea);
       if surface.pixels[0] != wantR || surface.pixels[1] != wantG || surface.pixels[2] != wantB ||
         surface.pixels[3] != wantA {
-        return Result::Err("the Multiply composite drifted from the law");
+        return Result.Err("the Multiply composite drifted from the law");
       }
     },
   }
@@ -147,34 +147,34 @@ fn posterLaws() -> Result[i32, string] {
   // the quarter-turn about the center permutes the texels exactly (the
   // snap law absorbing the rotation's rounding); a singular transform
   // refuses.
-  let mut src = image::rgbaNew(2, 2);
+  let mut src = image.rgbaNew(2, 2);
   let vals: Array[i32] = [10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 110, 120, 130, 255];
   let mut vi = 0;
   while vi < 16 {
     src.pixels[vi] = vals[vi];
     vi += 1;
   }
-  let mut idst = image::rgbaNew(2, 2);
-  match design::drawImage(idst, src, geom::matIdentity()) {
-    Result::Err(_) => {
-      return Result::Err("the identity draw refused");
+  let mut idst = image.rgbaNew(2, 2);
+  match design.drawImage(idst, src, geom.matIdentity()) {
+    Result.Err(_) => {
+      return Result.Err("the identity draw refused");
     },
-    Result::Ok(n) => {
-      if n != 4 || !image::rgbaPixelsEqual(idst, src) {
-        return Result::Err("the identity draw must copy bit for bit");
+    Result.Ok(n) => {
+      if n != 4 || !image.rgbaPixelsEqual(idst, src) {
+        return Result.Err("the identity draw must copy bit for bit");
       }
     },
   }
-  let quarter = geom::matCompose(
-    geom::matTranslate(1.0, 1.0),
-    geom::matCompose(design::rotateDeg(90.0), geom::matTranslate(-1.0, -1.0)),
+  let quarter = geom.matCompose(
+    geom.matTranslate(1.0, 1.0),
+    geom.matCompose(design.rotateDeg(90.0), geom.matTranslate(-1.0, -1.0)),
   );
-  let mut rdst = image::rgbaNew(2, 2);
-  match design::drawImage(rdst, src, quarter) {
-    Result::Err(_) => {
-      return Result::Err("the quarter-turn draw refused");
+  let mut rdst = image.rgbaNew(2, 2);
+  match design.drawImage(rdst, src, quarter) {
+    Result.Err(_) => {
+      return Result.Err("the quarter-turn draw refused");
     },
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       let want: Array[i32] = [
         70,
         80,
@@ -194,59 +194,59 @@ fn posterLaws() -> Result[i32, string] {
         255,
       ];
       if n != 4 {
-        return Result::Err("the quarter-turn must cover the whole square");
+        return Result.Err("the quarter-turn must cover the whole square");
       }
       let mut j = 0;
       while j < 16 {
         if rdst.pixels[j] != want[j] {
-          return Result::Err("the quarter-turn must permute the texels exactly");
+          return Result.Err("the quarter-turn must permute the texels exactly");
         }
         j += 1;
       }
     },
   }
-  match design::drawImage(
-    image::rgbaNew(2, 2),
+  match design.drawImage(
+    image.rgbaNew(2, 2),
     src,
-    geom::Mat2d { a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0 },
+    geom.Mat2d { a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0 },
   ) {
-    Result::Ok(_) => {
-      return Result::Err("a singular transform must refuse");
+    Result.Ok(_) => {
+      return Result.Err("a singular transform must refuse");
     },
-    Result::Err(e) => {
-      if design::errMsg(e) != "drawImage needs an invertible transform" {
-        return Result::Err("the singular voice drifted: ${design::errMsg(e)}");
+    Result.Err(e) => {
+      if design.errMsg(e) != "drawImage needs an invertible transform" {
+        return Result.Err("the singular voice drifted: ${design.errMsg(e)}");
       }
     },
   }
   println("P.transform ok");
-  Result::Ok(0)
+  Result.Ok(0)
 }
 
 // The poster itself, twice, byte for byte: the golden line and the
 // replay law.
-fn goldenLines(face: font::Face) -> Result[i32, string] {
+fn goldenLines(face: font.Face) -> Result[i32, string] {
   let a = match renderPoster(face, true) {
-    Result::Err(msg) => {
-      return Result::Err(msg);
+    Result.Err(msg) => {
+      return Result.Err(msg);
     },
-    Result::Ok(surface) => surface,
+    Result.Ok(surface) => surface,
   };
   let b = match renderPoster(face, false) {
-    Result::Err(msg) => {
-      return Result::Err(msg);
+    Result.Err(msg) => {
+      return Result.Err(msg);
     },
-    Result::Ok(surface) => surface,
+    Result.Ok(surface) => surface,
   };
-  let pngA = image::encodePngRgba(a);
-  let pngB = image::encodePngRgba(b);
-  let same = image::rgbaPixelsEqual(a, b) && pngA.len() == pngB.len() && pngA == pngB;
-  println("poster 480x320 png=${pngA.len()} crc=${hash::u32Hex(hash::crc32Bytes(pngA))} xxh=${hash::u64Hex(hash::xxh64(pngA))}");
+  let pngA = image.encodePngRgba(a);
+  let pngB = image.encodePngRgba(b);
+  let same = image.rgbaPixelsEqual(a, b) && pngA.len() == pngB.len() && pngA == pngB;
+  println("poster 480x320 png=${pngA.len()} crc=${hash.u32Hex(hash.crc32Bytes(pngA))} xxh=${hash.u64Hex(hash.xxh64(pngA))}");
   println("poster replay render and encode byte-identical = ${same}");
   if !same {
-    return Result::Err("the poster must render deterministically");
+    return Result.Err("the poster must render deterministically");
   }
-  Result::Ok(0)
+  Result.Ok(0)
 }
 
 // The composed design: six layers, bottom-first.
@@ -265,85 +265,85 @@ fn goldenLines(face: font::Face) -> Result[i32, string] {
 // The law checks run against the bottom composite (the poster without
 // the text layer), so the exact answers are stable whichever way the
 // text metrics move.
-fn renderPoster(face: font::Face, checks: bool) -> Result[image::Rgba, string] {
+fn renderPoster(face: font.Face, checks: bool) -> Result[image.Rgba, string] {
   let w = 480;
   let h = 320;
 
   // 1 background: navy night into violet dusk into coral horizon.
-  let mut bg = design::layerNew(w, h);
-  let sky = match design::gradLinear(
+  let mut bg = design.layerNew(w, h);
+  let sky = match design.gradLinear(
     0.0,
     0.0,
     0.0,
     h as f64,
     [
-      design::stop(0.0, col(16, 28, 60, 255)),
-      design::stop(0.55, col(89, 48, 140, 255)),
-      design::stop(1.0, col(217, 79, 106, 255)),
+      design.stop(0.0, col(16, 28, 60, 255)),
+      design.stop(0.55, col(89, 48, 140, 255)),
+      design.stop(1.0, col(217, 79, 106, 255)),
     ],
   ) {
-    Result::Err(e) => {
-      return Result::Err("sky refused: ${design::errMsg(e)}");
+    Result.Err(e) => {
+      return Result.Err("sky refused: ${design.errMsg(e)}");
     },
-    Result::Ok(g) => g,
+    Result.Ok(g) => g,
   };
-  design::fillRegion(bg.canvas, 0, 0, w, h, sky);
+  design.fillRegion(bg.canvas, 0, 0, w, h, sky);
 
   // 2 glow: a warm radial bloom upper-left, Screen at 0.9 — the light
   // only adds where the sky is dark (the blend mode doing real work).
-  let mut glow = design::layerNew(w, h);
-  let bloom = match design::gradRadial(
+  let mut glow = design.layerNew(w, h);
+  let bloom = match design.gradRadial(
     150.0,
     110.0,
     180.0,
     [
-      design::stop(0.0, col(255, 236, 180, 200)),
-      design::stop(0.5, col(255, 190, 130, 90)),
-      design::stop(1.0, col(255, 170, 110, 0)),
+      design.stop(0.0, col(255, 236, 180, 200)),
+      design.stop(0.5, col(255, 190, 130, 90)),
+      design.stop(1.0, col(255, 170, 110, 0)),
     ],
   ) {
-    Result::Err(e) => {
-      return Result::Err("glow refused: ${design::errMsg(e)}");
+    Result.Err(e) => {
+      return Result.Err("glow refused: ${design.errMsg(e)}");
     },
-    Result::Ok(g) => g,
+    Result.Ok(g) => g,
   };
-  design::fillRegion(glow.canvas, 0, 0, w, h, bloom);
+  design.fillRegion(glow.canvas, 0, 0, w, h, bloom);
   glow.opacity = 0.9;
-  glow.blend = design::BlendMode::Screen;
+  glow.blend = design.BlendMode.Screen;
 
   // 3 art: a 140x90 gradient tile drawn rotated -15 degrees, its center
   // at (190, 105). The law: the tile's own center texel answers
   // exactly through the rotation (THE SAMPLING LAW's snap), pinned in
   // the checks below against the composited stack.
-  let mut art = design::layerNew(w, h);
-  let tile = image::rgbaNew(140, 90);
-  let sun = match design::gradLinear(
+  let mut art = design.layerNew(w, h);
+  let tile = image.rgbaNew(140, 90);
+  let sun = match design.gradLinear(
     0.0,
     0.0,
     140.0,
     90.0,
-    [design::stop(0.0, col(255, 210, 74, 255)), design::stop(1.0, col(255, 122, 61, 255))],
+    [design.stop(0.0, col(255, 210, 74, 255)), design.stop(1.0, col(255, 122, 61, 255))],
   ) {
-    Result::Err(e) => {
-      return Result::Err("tile gradient refused: ${design::errMsg(e)}");
+    Result.Err(e) => {
+      return Result.Err("tile gradient refused: ${design.errMsg(e)}");
     },
-    Result::Ok(g) => g,
+    Result.Ok(g) => g,
   };
-  design::fillRegion(tile, 0, 0, 140, 90, sun);
-  let place = geom::matCompose(
-    geom::matTranslate(190.0, 105.0),
-    geom::matCompose(design::rotateDeg(-15.0), geom::matTranslate(-70.0, -45.0)),
+  design.fillRegion(tile, 0, 0, 140, 90, sun);
+  let place = geom.matCompose(
+    geom.matTranslate(190.0, 105.0),
+    geom.matCompose(design.rotateDeg(-15.0), geom.matTranslate(-70.0, -45.0)),
   );
-  match design::drawImage(art.canvas, tile, place) {
-    Result::Err(e) => {
-      return Result::Err("tile draw refused: ${design::errMsg(e)}");
+  match design.drawImage(art.canvas, tile, place) {
+    Result.Err(e) => {
+      return Result.Err("tile draw refused: ${design.errMsg(e)}");
     },
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       // The rotated rect covers about 140x90 worth of pixels; the
       // exact count is deterministic but the LAW is the center texel
       // (checked below), so the count only pins a sane band here.
       if n < 10000 || n > 15000 {
-        return Result::Err("the tile's drawn count left its band: ${n}");
+        return Result.Err("the tile's drawn count left its band: ${n}");
       }
     },
   }
@@ -351,18 +351,18 @@ fn renderPoster(face: font::Face, checks: bool) -> Result[image::Rgba, string] {
   // 4 cutout: the annulus at (340, 210) — the outer ring and the inner
   // ring under EvenOdd, so the coverage mask cuts the center out and
   // the radial gradient fills the rim.
-  let mut cut = design::layerNew(w, h);
-  let outer = match design::ellipsePoly(340.0, 210.0, 92.0, 72.0, 0.25) {
-    Result::Err(e) => {
-      return Result::Err("outer ring refused: ${design::errMsg(e)}");
+  let mut cut = design.layerNew(w, h);
+  let outer = match design.ellipsePoly(340.0, 210.0, 92.0, 72.0, 0.25) {
+    Result.Err(e) => {
+      return Result.Err("outer ring refused: ${design.errMsg(e)}");
     },
-    Result::Ok(p) => p,
+    Result.Ok(p) => p,
   };
-  let inner = match design::ellipsePoly(340.0, 210.0, 46.0, 34.0, 0.25) {
-    Result::Err(e) => {
-      return Result::Err("inner ring refused: ${design::errMsg(e)}");
+  let inner = match design.ellipsePoly(340.0, 210.0, 46.0, 34.0, 0.25) {
+    Result.Err(e) => {
+      return Result.Err("inner ring refused: ${design.errMsg(e)}");
     },
-    Result::Ok(p) => p,
+    Result.Ok(p) => p,
   };
   let mut rings = outer.xy;
   let innerN = inner.xy.len() / 2;
@@ -371,55 +371,55 @@ fn renderPoster(face: font::Face, checks: bool) -> Result[image::Rgba, string] {
     rings.push(inner.xy[ii]);
     ii += 1;
   }
-  let annulus = geom::Poly {
+  let annulus = geom.Poly {
     xy: rings,
     ringEnds: [outer.xy.len() / 2, outer.xy.len() / 2 + innerN],
   };
-  let lagoon = match design::gradRadial(
+  let lagoon = match design.gradRadial(
     340.0,
     210.0,
     95.0,
     [
-      design::stop(0.0, col(126, 240, 208, 255)),
-      design::stop(0.7, col(43, 181, 160, 255)),
-      design::stop(1.0, col(20, 107, 140, 255)),
+      design.stop(0.0, col(126, 240, 208, 255)),
+      design.stop(0.7, col(43, 181, 160, 255)),
+      design.stop(1.0, col(20, 107, 140, 255)),
     ],
   ) {
-    Result::Err(e) => {
-      return Result::Err("lagoon refused: ${design::errMsg(e)}");
+    Result.Err(e) => {
+      return Result.Err("lagoon refused: ${design.errMsg(e)}");
     },
-    Result::Ok(g) => g,
+    Result.Ok(g) => g,
   };
-  match design::fillPolyShader(cut.canvas, annulus, geom::FillRule::EvenOdd, lagoon) {
-    Result::Err(e) => {
-      return Result::Err("annulus refused: ${design::errMsg(e)}");
+  match design.fillPolyShader(cut.canvas, annulus, geom.FillRule.EvenOdd, lagoon) {
+    Result.Err(e) => {
+      return Result.Err("annulus refused: ${design.errMsg(e)}");
     },
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       if n < 14000 || n > 18000 {
-        return Result::Err("the annulus's painted count left its band: ${n}");
+        return Result.Err("the annulus's painted count left its band: ${n}");
       }
     },
   }
 
   // 5 line: the wave, round caps and round joins, gold.
-  let mut line = design::layerNew(w, h);
+  let mut line = design.layerNew(w, h);
   let mut wave: Array[f64] = Array.new(48 * 2);
   let mut k = 0;
   while k < 48 {
     wave.push(20.0 + k as f64 * 9.4);
-    wave.push(268.0 + 16.0 * math::sin(k as f64 * 3.141592653589793 / 12.0));
+    wave.push(268.0 + 16.0 * math.sin(k as f64 * 3.141592653589793 / 12.0));
     k += 1;
   }
-  let mut pen = design::penNew(6.0);
-  pen.cap = geom::LineCap::Round;
-  pen.join = geom::LineJoin::Round;
-  match design::strokeOnto(line.canvas, pen, wave, false, col(255, 233, 168, 255)) {
-    Result::Err(e) => {
-      return Result::Err("wave refused: ${design::errMsg(e)}");
+  let mut pen = design.penNew(6.0);
+  pen.cap = geom.LineCap.Round;
+  pen.join = geom.LineJoin.Round;
+  match design.strokeOnto(line.canvas, pen, wave, false, col(255, 233, 168, 255)) {
+    Result.Err(e) => {
+      return Result.Err("wave refused: ${design.errMsg(e)}");
     },
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       if n < 2000 || n > 4500 {
-        return Result::Err("the wave's painted count left its band: ${n}");
+        return Result.Err("the wave's painted count left its band: ${n}");
       }
     },
   }
@@ -427,17 +427,17 @@ fn renderPoster(face: font::Face, checks: bool) -> Result[image::Rgba, string] {
   // The bottom composite: layers 1..5 — plus the same stack WITHOUT the
   // cutout layer, so the hole law has its "below" answer to read. The
   // law checks read these, then the text layer joins for the artifact.
-  let bottom = match design::composite([bg, glow, art, cut, line], w, h) {
-    Result::Err(e) => {
-      return Result::Err("composite refused: ${design::errMsg(e)}");
+  let bottom = match design.composite([bg, glow, art, cut, line], w, h) {
+    Result.Err(e) => {
+      return Result.Err("composite refused: ${design.errMsg(e)}");
     },
-    Result::Ok(surface) => surface,
+    Result.Ok(surface) => surface,
   };
-  let noCut = match design::composite([bg, glow, art, line], w, h) {
-    Result::Err(e) => {
-      return Result::Err("no-cut composite refused: ${design::errMsg(e)}");
+  let noCut = match design.composite([bg, glow, art, line], w, h) {
+    Result.Err(e) => {
+      return Result.Err("no-cut composite refused: ${design.errMsg(e)}");
     },
-    Result::Ok(surface) => surface,
+    Result.Ok(surface) => surface,
   };
   if checks {
     posterChecks(bottom, noCut, tile)?;
@@ -446,45 +446,45 @@ fn renderPoster(face: font::Face, checks: bool) -> Result[image::Rgba, string] {
   // 6 text: the fixture face's ABC under the tile, white at real
   // outlines; the underline rides textWidth so the two walk the same
   // metrics.
-  let mut text = design::layerNew(w, h);
-  let lay = design::textLayout(36.0, 96.0, 52.0);
+  let mut text = design.layerNew(w, h);
+  let lay = design.textLayout(36.0, 96.0, 52.0);
   let white = col(255, 255, 255, 255);
-  match design::textOnto(text.canvas, face, "ABC", lay, white) {
-    Result::Err(e) => {
-      return Result::Err("text refused: ${design::errMsg(e)}");
+  match design.textOnto(text.canvas, face, "ABC", lay, white) {
+    Result.Err(e) => {
+      return Result.Err("text refused: ${design.errMsg(e)}");
     },
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       if n < 700 || n > 2200 {
-        return Result::Err("the text's painted count left its band: ${n}");
+        return Result.Err("the text's painted count left its band: ${n}");
       }
     },
   }
-  match design::textWidth(face, "ABC", 52.0) {
-    Result::Err(e) => {
-      return Result::Err("textWidth refused: ${design::errMsg(e)}");
+  match design.textWidth(face, "ABC", 52.0) {
+    Result.Err(e) => {
+      return Result.Err("textWidth refused: ${design.errMsg(e)}");
     },
-    Result::Ok(tw) => {
-      let mut under = design::penNew(3.0);
-      under.cap = geom::LineCap::Round;
+    Result.Ok(tw) => {
+      let mut under = design.penNew(3.0);
+      under.cap = geom.LineCap.Round;
       let uline: Array[f64] = [36.0, 112.0, 36.0 + tw, 112.0];
-      match design::strokeOnto(text.canvas, under, uline, false, col(255, 210, 74, 255)) {
-        Result::Err(e) => {
-          return Result::Err("underline refused: ${design::errMsg(e)}");
+      match design.strokeOnto(text.canvas, under, uline, false, col(255, 210, 74, 255)) {
+        Result.Err(e) => {
+          return Result.Err("underline refused: ${design.errMsg(e)}");
         },
-        Result::Ok(n) => {
+        Result.Ok(n) => {
           if n < 250 || n > 550 {
-            return Result::Err("the underline's painted count left its band: ${n}");
+            return Result.Err("the underline's painted count left its band: ${n}");
           }
         },
       }
     },
   }
-  match design::composite([bg, glow, art, cut, line, text], w, h) {
-    Result::Err(e) => {
-      return Result::Err("final composite refused: ${design::errMsg(e)}");
+  match design.composite([bg, glow, art, cut, line, text], w, h) {
+    Result.Err(e) => {
+      return Result.Err("final composite refused: ${design.errMsg(e)}");
     },
-    Result::Ok(surface) => {
-      Result::Ok(surface)
+    Result.Ok(surface) => {
+      Result.Ok(surface)
     },
   }
 }
@@ -498,7 +498,7 @@ fn rad(deg: f64) -> f64 {
 // answering through the rotation, the cutout's hole showing the stack
 // below (and its rim covering it), the wave's exact stroke color on its
 // path.
-fn posterChecks(bottom: image::Rgba, noCut: image::Rgba, tile: image::Rgba) -> Result[i32, string] {
+fn posterChecks(bottom: image.Rgba, noCut: image.Rgba, tile: image.Rgba) -> Result[i32, string] {
   // The tile's center texel (70, 45) is opaque; the rotation's inverse
   // map lands the destination center exactly on it (the snap law), so
   // the composited pixel at (190, 105) must equal the tile's own
@@ -508,7 +508,7 @@ fn posterChecks(bottom: image::Rgba, noCut: image::Rgba, tile: image::Rgba) -> R
   let mut k = 0;
   while k < 4 {
     if tile.pixels[tc + k] != bottom.pixels[pc + k] {
-      return Result::Err("the tile's center texel drifted through the rotation");
+      return Result.Err("the tile's center texel drifted through the rotation");
     }
     k += 1;
   }
@@ -531,13 +531,13 @@ fn posterChecks(bottom: image::Rgba, noCut: image::Rgba, tile: image::Rgba) -> R
     ch += 1;
   }
   if !same {
-    return Result::Err("the cutout's hole must show the stack below it");
+    return Result.Err("the cutout's hole must show the stack below it");
   }
   if bottom.pixels[rim + 3] != 255 {
-    return Result::Err("the poster's pixels must end opaque");
+    return Result.Err("the poster's pixels must end opaque");
   }
   if covered {
-    return Result::Err("the cutout's rim must cover the stack below it");
+    return Result.Err("the cutout's rim must cover the stack below it");
   }
   println("P.cutout ok");
   // The wave: the exact stroke color sits on its path (a full-coverage
@@ -554,8 +554,8 @@ fn posterChecks(bottom: image::Rgba, noCut: image::Rgba, tile: image::Rgba) -> R
     i += 1;
   }
   if golds < 100 {
-    return Result::Err("the wave's stroke color never landed full-coverage");
+    return Result.Err("the wave's stroke color never landed full-coverage");
   }
   println("P.stroke ok (${golds})");
-  Result::Ok(0)
+  Result.Ok(0)
 }

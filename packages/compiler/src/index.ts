@@ -330,8 +330,8 @@ export interface ProjectCompileResult {
  * Compile a multi-file project: `import "vector.rho";` declarations resolve
  * through `opts.resolve` (return the imported file's source, or null when it
  * cannot be read), depth-first relative to the importing file. Modules are
- * flattened into one program: their items are used qualified (`vector::Item`,
- * `vector::fn(...)`), nothing is re-exported, cycles are errors, and only the
+ * flattened into one program: their items are used qualified (`vector.Item`,
+ * `vector.fn(...)`), nothing is re-exported, cycles are errors, and only the
  * root file may define `main`. Diagnostics carry composite-source spans plus
  * a `file`; `composite` holds the joined sources for printing them.
  *

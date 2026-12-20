@@ -4,35 +4,35 @@
 // bytes).
 import "../bytesio.rho";
 
-fn showI(r: Result[(i32, i32), bytesio::BioErr]) -> string {
+fn showI(r: Result[(i32, i32), bytesio.BioErr]) -> string {
   match r {
-    Result::Ok((v, next)) => {
+    Result.Ok((v, next)) => {
       let out = "ok ${v}@${next}";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
   }
 }
 
-fn showL(r: Result[(i64, i32), bytesio::BioErr]) -> string {
+fn showL(r: Result[(i64, i32), bytesio.BioErr]) -> string {
   match r {
-    Result::Ok((v, next)) => {
+    Result.Ok((v, next)) => {
       let out = "ok ${v}@${next}";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let mut out = "err ${e.msg}@${e.pos}";
       out
     },
   }
 }
 
-fn showB(r: Result[(Bytes, i32), bytesio::BioErr]) -> string {
+fn showB(r: Result[(Bytes, i32), bytesio.BioErr]) -> string {
   match r {
-    Result::Ok((b, next)) => {
+    Result.Ok((b, next)) => {
       let mut out = "ok";
       let mut i = 0;
       while i < b.len() {
@@ -42,20 +42,20 @@ fn showB(r: Result[(Bytes, i32), bytesio::BioErr]) -> string {
       out += "@${next}";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let mut out = "err ${e.msg}@${e.pos}";
       out
     },
   }
 }
 
-fn showPos(r: Result[i32, bytesio::BioErr]) -> string {
+fn showPos(r: Result[i32, bytesio.BioErr]) -> string {
   match r {
-    Result::Ok(pos) => {
+    Result.Ok(pos) => {
       let mut out = "ok ${pos}";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let mut out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -111,33 +111,33 @@ fn main() -> i32 {
   b.push(0xAB);
 
   // Cursor helpers.
-  println("rem0=${bytesio::remaining(b, 0)} rem3=${bytesio::remaining(b, 3)} rem9=${bytesio::remaining(b, 9)}");
-  println("exh0=${bytesio::exhausted(b, 0)} exh6=${bytesio::exhausted(b, 6)} exh9=${bytesio::exhausted(b, 9)}");
-  println("seek3=${showPos(bytesio::seek(b, 1, 3))} seek6=${showPos(bytesio::seek(b, 0, 6))}");
-  println("seek-1=${showPos(bytesio::seek(b, 0, 0 - 1))} seek7=${showPos(bytesio::seek(b, 2, 7))}");
-  println("skip2=${showPos(bytesio::skip(b, 1, 2))} skip-1=${showPos(bytesio::skip(b, 0, 0 - 1))}");
-  println("skipbig=${showPos(bytesio::skip(b, 4, 3))}");
+  println("rem0=${bytesio.remaining(b, 0)} rem3=${bytesio.remaining(b, 3)} rem9=${bytesio.remaining(b, 9)}");
+  println("exh0=${bytesio.exhausted(b, 0)} exh6=${bytesio.exhausted(b, 6)} exh9=${bytesio.exhausted(b, 9)}");
+  println("seek3=${showPos(bytesio.seek(b, 1, 3))} seek6=${showPos(bytesio.seek(b, 0, 6))}");
+  println("seek-1=${showPos(bytesio.seek(b, 0, 0 - 1))} seek7=${showPos(bytesio.seek(b, 2, 7))}");
+  println("skip2=${showPos(bytesio.skip(b, 1, 2))} skip-1=${showPos(bytesio.skip(b, 0, 0 - 1))}");
+  println("skipbig=${showPos(bytesio.skip(b, 4, 3))}");
 
   // peek: the byte at i, -1 past the end, -1 for a negative index (the
   // published law never traps), -1 on the empty buffer.
-  println("pk=${bytesio::peek(b, 0)} ${bytesio::peek(b, 3)} ${bytesio::peek(b, 5)}");
-  println("pkend=${bytesio::peek(b, 6)} ${bytesio::peek(b, 99)} ${bytesio::peek(b, 0 - 1)}");
-  println("pkempty=${bytesio::peek(Bytes.new(), 0)}");
+  println("pk=${bytesio.peek(b, 0)} ${bytesio.peek(b, 3)} ${bytesio.peek(b, 5)}");
+  println("pkend=${bytesio.peek(b, 6)} ${bytesio.peek(b, 99)} ${bytesio.peek(b, 0 - 1)}");
+  println("pkempty=${bytesio.peek(Bytes.new(), 0)}");
 
   // bomSkip: the real mark, the replacement-character run bomSkip
   // treats as its other spelling (the pre-fix decoder's output), both
   // in sequence, and every partial tail (the answer is the offset the
   // parser starts at).
-  println("bs=${bytesio::bomSkip(Bytes.new())}"); // empty: 0
-  println("bs=${bytesio::bomSkip(mk(1, 0xEF, 0, 0, 0, 0, 0))}"); // lone lead: 0
-  println("bs=${bytesio::bomSkip(mk(3, 0xEF, 0xBB, 0x00, 0, 0, 0))}"); // EF BB, wrong tail: 0
-  println("bs=${bytesio::bomSkip(mk(3, 0xEF, 0xBB, 0xBF, 0, 0, 0))}"); // the BOM: 3
-  println("bs=${bytesio::bomSkip(mk(4, 0xEF, 0xBB, 0xBF, 0x61, 0, 0))}"); // BOM + text: 3
-  println("bs=${bytesio::bomSkip(mk(3, 0xEF, 0xBF, 0xBD, 0, 0, 0))}"); // one U+FFFD: 3
-  println("bs=${bytesio::bomSkip(mk(6, 0xEF, 0xBF, 0xBD, 0xEF, 0xBF, 0xBD))}"); // U+FFFD twice: 6
-  println("bs=${bytesio::bomSkip(mk(6, 0xEF, 0xBB, 0xBF, 0xEF, 0xBF, 0xBD))}"); // BOM then U+FFFD: 6
-  println("bs=${bytesio::bomSkip(mk(5, 0xEF, 0xBF, 0xBD, 0xEF, 0xBF, 0))}"); // run + partial tail: 3
-  println("bs=${bytesio::bomSkip(mk(5, 0xBF, 0xBD, 0xEF, 0xBF, 0xBD, 0))}"); // mid-mark head: 0
+  println("bs=${bytesio.bomSkip(Bytes.new())}"); // empty: 0
+  println("bs=${bytesio.bomSkip(mk(1, 0xEF, 0, 0, 0, 0, 0))}"); // lone lead: 0
+  println("bs=${bytesio.bomSkip(mk(3, 0xEF, 0xBB, 0x00, 0, 0, 0))}"); // EF BB, wrong tail: 0
+  println("bs=${bytesio.bomSkip(mk(3, 0xEF, 0xBB, 0xBF, 0, 0, 0))}"); // the BOM: 3
+  println("bs=${bytesio.bomSkip(mk(4, 0xEF, 0xBB, 0xBF, 0x61, 0, 0))}"); // BOM + text: 3
+  println("bs=${bytesio.bomSkip(mk(3, 0xEF, 0xBF, 0xBD, 0, 0, 0))}"); // one U+FFFD: 3
+  println("bs=${bytesio.bomSkip(mk(6, 0xEF, 0xBF, 0xBD, 0xEF, 0xBF, 0xBD))}"); // U+FFFD twice: 6
+  println("bs=${bytesio.bomSkip(mk(6, 0xEF, 0xBB, 0xBF, 0xEF, 0xBF, 0xBD))}"); // BOM then U+FFFD: 6
+  println("bs=${bytesio.bomSkip(mk(5, 0xEF, 0xBF, 0xBD, 0xEF, 0xBF, 0))}"); // run + partial tail: 3
+  println("bs=${bytesio.bomSkip(mk(5, 0xBF, 0xBD, 0xEF, 0xBF, 0xBD, 0))}"); // mid-mark head: 0
 
   // U8 / I8 over 0x00, 0x7F, 0x80, 0xFF.
   let mut one = Bytes.new();
@@ -145,68 +145,62 @@ fn main() -> i32 {
   one.push(0x7F);
   one.push(0x80);
   one.push(0xFF);
-  println("u8a=${showI(bytesio::readU8(one, 0))} u8b=${showI(bytesio::readU8(one, 3))}");
-  println("u8end=${showI(bytesio::readU8(one, 4))} u8neg=${showI(bytesio::readU8(one, 0 - 1))}");
-  println("i8a=${showI(bytesio::readI8(one, 1))} i8b=${showI(bytesio::readI8(one, 2))} i8c=${showI(bytesio::readI8(one, 3))}");
+  println("u8a=${showI(bytesio.readU8(one, 0))} u8b=${showI(bytesio.readU8(one, 3))}");
+  println("u8end=${showI(bytesio.readU8(one, 4))} u8neg=${showI(bytesio.readU8(one, 0 - 1))}");
+  println("i8a=${showI(bytesio.readI8(one, 1))} i8b=${showI(bytesio.readI8(one, 2))} i8c=${showI(bytesio.readI8(one, 3))}");
 
   // U16 / I16, both orders, sign extension at 0x8000 / 0xFFFF.
   let mut two = Bytes.new();
-  bytesio::writeU16LE(two, 0x1234);
-  bytesio::writeU16LE(two, 0x8000);
-  bytesio::writeU16BE(two, 0xBEEF);
-  println("u16le=${showI(bytesio::readU16LE(two, 0))} u16le8=${showI(bytesio::readU16LE(two, 2))}");
-  println(
-    "u16be4=${showI(bytesio::readU16BE(two, 4))} u16be1=${showI(bytesio::readU16BE(two, 1))}",
-  );
-  println("u16short=${showI(bytesio::readU16LE(two, 5))}");
-  println("i16le=${showI(bytesio::readI16LE(two, 2))} i16be=${showI(bytesio::readI16BE(two, 4))}");
+  bytesio.writeU16LE(two, 0x1234);
+  bytesio.writeU16LE(two, 0x8000);
+  bytesio.writeU16BE(two, 0xBEEF);
+  println("u16le=${showI(bytesio.readU16LE(two, 0))} u16le8=${showI(bytesio.readU16LE(two, 2))}");
+  println("u16be4=${showI(bytesio.readU16BE(two, 4))} u16be1=${showI(bytesio.readU16BE(two, 1))}");
+  println("u16short=${showI(bytesio.readU16LE(two, 5))}");
+  println("i16le=${showI(bytesio.readI16LE(two, 2))} i16be=${showI(bytesio.readI16BE(two, 4))}");
 
   // U32 / I32: the extremes both spellings.
   let mut four = Bytes.new();
-  bytesio::writeU32LE(four, 0 - 2147483648);
-  bytesio::writeU32BE(four, 2147483647);
-  bytesio::writeU32LE(four, 0xDEADBEEF);
-  println(
-    "u32le=${showI(bytesio::readU32LE(four, 0))} u32be=${showI(bytesio::readU32BE(four, 4))}",
-  );
-  println("u32le8=${showI(bytesio::readU32LE(four, 8))}");
-  println("u32short=${showI(bytesio::readU32BE(four, 9))}");
-  println(
-    "i32le=${showI(bytesio::readI32LE(four, 0))} i32be=${showI(bytesio::readI32BE(four, 4))}",
-  );
+  bytesio.writeU32LE(four, 0 - 2147483648);
+  bytesio.writeU32BE(four, 2147483647);
+  bytesio.writeU32LE(four, 0xDEADBEEF);
+  println("u32le=${showI(bytesio.readU32LE(four, 0))} u32be=${showI(bytesio.readU32BE(four, 4))}");
+  println("u32le8=${showI(bytesio.readU32LE(four, 8))}");
+  println("u32short=${showI(bytesio.readU32BE(four, 9))}");
+  println("i32le=${showI(bytesio.readI32LE(four, 0))} i32be=${showI(bytesio.readI32BE(four, 4))}");
 
   // U64 / I64: the extremes and a mid value, both orders.
   let mut eight = Bytes.new();
   let minI64 = -9223372036854775807i64 - 1;
-  bytesio::writeU64LE(eight, minI64);
-  bytesio::writeU64BE(eight, 9223372036854775807i64);
-  bytesio::writeU64LE(eight, 0x0123456789ABCDEFi64);
+  bytesio.writeU64LE(eight, minI64);
+  bytesio.writeU64BE(eight, 9223372036854775807i64);
+  bytesio.writeU64LE(eight, 0x0123456789ABCDEFi64);
   println(
-    "u64le=${showL(bytesio::readU64LE(eight, 0))} u64be=${showL(bytesio::readU64BE(eight, 8))}",
+    "u64le=${showL(bytesio.readU64LE(eight, 0))} u64be=${showL(bytesio.readU64BE(eight, 8))}",
   );
-  println("u64le16=${showL(bytesio::readU64LE(eight, 16))}");
-  println("u64short=${showL(bytesio::readU64BE(eight, 17))}");
+  println("u64le16=${showL(bytesio.readU64LE(eight, 16))}");
+  println("u64short=${showL(bytesio.readU64BE(eight, 17))}");
   println(
-    "i64le=${showL(bytesio::readI64LE(eight, 0))} i64be=${showL(bytesio::readI64BE(eight, 8))}",
+    "i64le=${showL(bytesio.readI64LE(eight, 0))} i64be=${showL(bytesio.readI64BE(eight, 8))}",
   );
 
   // readBytes: zero, one, several, negative, exhausted.
-  println("rb0=${showB(bytesio::readBytes(b, 2, 0))}");
-  println("rb1=${showB(bytesio::readBytes(b, 0, 1))}");
-  println("rb3=${showB(bytesio::readBytes(b, 3, 3))}");
-  println("rbneg=${showB(bytesio::readBytes(b, 0, 0 - 1))}");
-  println("rbexh=${showB(bytesio::readBytes(b, 4, 3))}");
+  println("rb0=${showB(bytesio.readBytes(b, 2, 0))}");
+  println("rb1=${showB(bytesio.readBytes(b, 0, 1))}");
+  println("rb3=${showB(bytesio.readBytes(b, 3, 3))}");
+  println("rbneg=${showB(bytesio.readBytes(b, 0, 0 - 1))}");
+  println("rbexh=${showB(bytesio.readBytes(b, 4, 3))}");
 
   // Writers over an empty buffer, read back through the reader pair.
   let mut w = Bytes.new();
-  bytesio::writeU8(w, 300);
-  bytesio::writeI8(w, 0 - 2);
-  bytesio::writeI16LE(w, 0 - 2);
-  bytesio::writeI16BE(w, 0 - 2);
-  bytesio::writeI32LE(w, 0 - 2);
-  bytesio::writeI32BE(w, 0 - 2);
-  bytesio::writeI64LE(w, 0 - 2);
-  bytesio::writeI64BE(w, 0 - 2);
+  bytesio.writeU8(w, 300);
+  bytesio.writeI8(w, 0 - 2);
+  bytesio.writeI16LE(w, 0 - 2);
+  bytesio.writeI16BE(w, 0 - 2);
+  bytesio.writeI32LE(w, 0 - 2);
+  bytesio.writeI32BE(w, 0 - 2);
+  bytesio.writeI64LE(w, 0 - 2);
+  bytesio.writeI64BE(w, 0 - 2);
   let mut acc = "";
   let mut i = 0;
   while i < w.len() {
@@ -214,7 +208,7 @@ fn main() -> i32 {
     i += 1;
   }
   println("wbytes=${acc}");
-  println("wback=${showL(bytesio::readI64LE(w, 14))} ${showL(bytesio::readI64BE(w, 22))}");
+  println("wback=${showL(bytesio.readI64LE(w, 14))} ${showL(bytesio.readI64BE(w, 22))}");
 
   // extendFrom appends a whole buffer: the ordinary extend, an empty src
   // (appends nothing), an empty dst (ends holding a copy of src), both
@@ -225,50 +219,50 @@ fn main() -> i32 {
   src.push(8);
   let mut dst = Bytes.new();
   dst.push(1);
-  bytesio::extendFrom(dst, src);
-  bytesio::extendFrom(dst, Bytes.new());
+  bytesio.extendFrom(dst, src);
+  bytesio.extendFrom(dst, Bytes.new());
   src[0] = 5;
   src.push(7);
   println("ef dst=${list(dst)} src=${list(src)}");
   let fresh = Bytes.new();
-  bytesio::extendFrom(fresh, src);
+  bytesio.extendFrom(fresh, src);
   println("efempty-dst=${list(fresh)}");
   let nothing = Bytes.new();
-  bytesio::extendFrom(nothing, Bytes.new());
+  bytesio.extendFrom(nothing, Bytes.new());
   println("efboth-empty=${nothing.len()}");
   let mut alias = Bytes.new();
   alias.push(7);
   alias.push(8);
-  bytesio::extendFrom(alias, alias);
+  bytesio.extendFrom(alias, alias);
   println("efalias=${list(alias)}");
 
   // repeat: the plane fill — every byte the value's low 8 bits (261 lands
   // as 5, the writeU8 masking law), a count of zero or less clamped to the
-  // empty buffer (the clamp law arrays::repeat states).
-  println("rep=${list(bytesio::repeat(7, 6))}");
-  println("repmask=${list(bytesio::repeat(261, 2))} len=${bytesio::repeat(0 - 1, 2).len()} at0=${bytesio::repeat(0 - 1, 2)[0]}");
-  println("repzero=${bytesio::repeat(7, 0).len()} ${bytesio::repeat(7, 0 - 3).len()}");
+  // empty buffer (the clamp law arrays.repeat states).
+  println("rep=${list(bytesio.repeat(7, 6))}");
+  println("repmask=${list(bytesio.repeat(261, 2))} len=${bytesio.repeat(0 - 1, 2).len()} at0=${bytesio.repeat(0 - 1, 2)[0]}");
+  println("repzero=${bytesio.repeat(7, 0).len()} ${bytesio.repeat(7, 0 - 3).len()}");
 
   // Chained decode through the cursor: a little-endian length-prefixed blob.
   let mut blob = Bytes.new();
-  bytesio::writeU16LE(blob, 3);
+  bytesio.writeU16LE(blob, 3);
   blob.push(65);
   blob.push(66);
   blob.push(67);
-  bytesio::writeU16LE(blob, 300);
+  bytesio.writeU16LE(blob, 300);
   let chain = decodeBlob(blob);
   match chain {
-    Result::Ok(s) => println("chain=${s}"),
-    Result::Err(e) => println("chain err ${e.msg}@${e.pos}"),
+    Result.Ok(s) => println("chain=${s}"),
+    Result.Err(e) => println("chain err ${e.msg}@${e.pos}"),
   }
   0
 }
 
 // Read u16 length + that many bytes + trailing u16, the `?` chain shape the
 // module header advertises.
-fn decodeBlob(blob: Bytes) -> Result[string, bytesio::BioErr] {
-  let (n, pos0) = bytesio::readU16LE(blob, 0)?;
-  let (part, next) = bytesio::readBytes(blob, pos0, n)?;
+fn decodeBlob(blob: Bytes) -> Result[string, bytesio.BioErr] {
+  let (n, pos0) = bytesio.readU16LE(blob, 0)?;
+  let (part, next) = bytesio.readBytes(blob, pos0, n)?;
   let mut pos = next;
   let mut s = "${n}:";
   let mut i = 0;
@@ -276,7 +270,7 @@ fn decodeBlob(blob: Bytes) -> Result[string, bytesio::BioErr] {
     s += "${part[i] as byte as char}";
     i += 1;
   }
-  let (tail, _) = bytesio::readU16LE(blob, pos)?;
+  let (tail, _) = bytesio.readU16LE(blob, pos)?;
   s += ":${tail}";
-  Result::Ok(s)
+  Result.Ok(s)
 }

@@ -645,11 +645,11 @@ describe("VS Code extension against the real language server", () => {
       rewrite,
       `the rewrite is offered through the echoed diagnostics (got: ${(actions ?? []).map((a) => a.title).join(" | ") || "nothing"})`,
     );
-    assert.match(rewrite.title, /'text::split\(b, \.\.\.\)'/);
+    assert.match(rewrite.title, /'text.split\(b, \.\.\.\)'/);
     // The fake WorkspaceEdit records the replaces the server's edit carried.
     const replacements = rewrite.edit.replacements;
     assert.equal(replacements.length, 1, `one replace: ${JSON.stringify(replacements)}`);
-    assert.equal(replacements[0].newText, "text::split(b, 44)");
+    assert.equal(replacements[0].newText, "text.split(b, 44)");
     assert.deepEqual(
       [replacements[0].range.start.line, replacements[0].range.start.character],
       [4, 10],
@@ -1096,17 +1096,17 @@ describe("VS Code extension against the real language server", () => {
       new fake.vscode.Position(4, 16),
       {},
     );
-    const split = items.find((item) => item.label === "text::split");
+    const split = items.find((item) => item.label === "text.split");
     assert.ok(split !== undefined, `the sugar item should be offered (got: ${items.map((i) => i.label).join(", ")})`);
     assert.match(
       typeof split.detail === "string" ? split.detail : "",
-      /fn text::split\(s: string, sep: string\) -> Array\[string\]/,
+      /fn text.split\(s: string, sep: string\) -> Array\[string\]/,
       `the qualified signature rides in detail (got: ${JSON.stringify(split.detail)})`,
     );
     // The insert is a full call with the receiver already in place: a snippet,
     // so the remaining parameters walk with Tab.
     assert.ok(split.insertText instanceof fake.vscode.SnippetString, "the pre-filled call is a snippet");
-    assert.equal(split.insertText.value, "text::split(s, ${1:sep})$0");
+    assert.equal(split.insertText.value, "text.split(s, ${1:sep})$0");
     // The receiver's own members still answer first.
     assert.ok(items.some((item) => item.label === "len"), "the builtin members stay in the list");
   });
@@ -1134,7 +1134,7 @@ describe("VS Code extension against the real language server", () => {
     const text = Array.isArray(hover.contents)
       ? hover.contents.map((entry) => entry.value ?? String(entry)).join("\n")
       : hover.contents.value;
-    assert.match(text, /\(function\) fn text::split\(s: string, sep: string\) -> Array\[string\]/);
+    assert.match(text, /\(function\) fn text.split\(s: string, sep: string\) -> Array\[string\]/);
     assert.match(text, /Split `s` on every occurrence/, "the unit's doc comment rides along");
   });
 
@@ -1151,7 +1151,7 @@ describe("VS Code extension against the real language server", () => {
       const vecPath = join(dir, "vec.rho");
       writeFileSync(vecPath, "pub fn broken() -> i32 {\n  return ghost;\n}\n");
       const mainPath = join(dir, "main.rho");
-      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec::broken()\n}\n';
+      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec.broken()\n}\n';
       writeFileSync(mainPath, mainSource);
       const uri = pathToFileURL(mainPath).href;
       const vecUri = pathToFileURL(vecPath).href;
@@ -1680,7 +1680,7 @@ describe("VS Code extension against the real language server", () => {
         "}",
         "",
         "fn main() -> i32 {",
-        "  let n = vec::make(1, 2);",
+        "  let n = vec.make(1, 2);",
         "  n",
         "}",
         "",
@@ -1732,7 +1732,7 @@ describe("VS Code extension against the real language server", () => {
       const healthyVec = "pub fn make(x: i32, y: i32) -> i32 {\n  x + y\n}\n";
       writeFileSync(vecPath, healthyVec);
       const mainPath = join(dir, "main.rho");
-      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec::make(1, 2)\n}\n';
+      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec.make(1, 2)\n}\n';
       writeFileSync(mainPath, mainSource);
       const uri = pathToFileURL(mainPath).href;
 
@@ -1827,7 +1827,7 @@ describe("VS Code extension against the real language server", () => {
       const vecPath = join(dir, "vec.rho");
       writeFileSync(vecPath, "pub fn make(x: i32) -> i32 {\n  x\n}\n");
       const mainPath = join(dir, "main.rho");
-      const mainSource = 'import "vec.rho";\nimport "ghost.rho";\n\nfn main() -> i32 {\n  vec::make(1)\n}\n';
+      const mainSource = 'import "vec.rho";\nimport "ghost.rho";\n\nfn main() -> i32 {\n  vec.make(1)\n}\n';
       writeFileSync(mainPath, mainSource);
       const uri = pathToFileURL(mainPath).href;
       fake.events.open.emit(document(uri, mainSource));

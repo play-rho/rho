@@ -39,7 +39,7 @@ export interface ServiceQuickFix {
    * The replacements, in source order. Most fixes carry one; the
    * missing-import fix carries two — the import line's insertion plus the
    * unknown name spelled through its module (`triple(n)` ->
-   * `helper::triple(n)`), since an import alone leaves the name unreachable.
+   * `helper.triple(n)`), since an import alone leaves the name unreachable.
    */
   edits: ServiceFixEdit[];
   /** The diagnostic the fix repairs, at the same offsets (empty for the impl action). */
@@ -68,7 +68,7 @@ export interface ShownDiagnostic {
  * files: an unknown name that exactly one of them pub-exports gets the
  * import fix, the playground's side of the server's disk walk. `stdUnits`,
  * when given, are the builtin std unit stems the page ships: a module name
- * that fails to resolve (an unknown `json::` qualifier, an unresolved
+ * that fails to resolve (an unknown `json.` qualifier, an unresolved
  * `import "json";`) gets the `import "std/json";` fix — the server's std
  * tier, playground edition. `shown` carries the diagnostics the page is
  * displaying when they come from the project check the run path uses (an
@@ -247,7 +247,7 @@ function siblingImportFix(
     edits: [
       offsetsOf(doc, importInsertionEdit(doc, path)),
       // The use site spelled the way rho resolves imports: through the module.
-      { start: token.span.start, end: token.span.end, text: `${module}::${token.text}` },
+      { start: token.span.start, end: token.span.end, text: `${module}.${token.text}` },
     ],
     diagnostic: offsetsOfDiagnostic(doc, diagnostic),
   };
@@ -277,9 +277,9 @@ function exportsName(api: CompilerApi, source: string, name: string): boolean {
 
 /**
  * The module-shaped import fixes, the playground's side of the server's std
- * tier: an unknown `json::` qualifier (the checker's "unknown enum 'json'" or
+ * tier: an unknown `json.` qualifier (the checker's "unknown enum 'json'" or
  * its pointed forgotten-import form "unknown name 'json' — std/json exists
- * but is not imported", with `::` right after the name) and an unresolved
+ * but is not imported", with `.` right after the name) and an unresolved
  * `import "json";` path whose stem names a std unit. A sibling tab whose stem
  * is the name answers first (a project file beats the toolchain's units); the
  * use site of the qualifier shape is already module-qualified, so no
@@ -324,7 +324,7 @@ function moduleImportFix(
     };
   }
 
-  // The unknown module qualifier: `json::parse` with no import of `json` —
+  // The unknown module qualifier: `json.parse` with no import of `json` —
   // the checker's blind "unknown enum 'json'" or its forgotten-import form
   // ("unknown name 'json' — std/json exists but is not imported; ..."), whose
   // tail names the import the fix below applies.
@@ -339,7 +339,7 @@ function moduleImportFix(
   );
   if (token === undefined || token.text !== name) return null;
   const after = doc.tokens.find((candidate) => candidate.span.start === token.span.end);
-  if (after === undefined || after.kind !== "ColonColon") return null;
+  if (after === undefined || after.kind !== "Dot") return null;
   if (doc.module.items.some((item) => item.kind === "EnumDecl" && item.name === name)) return null;
   if (doc.module.items.some((item) => item.kind === "ImportDecl" && stemOfPath((item as { path: string }).path) === name)) {
     return null;

@@ -8,18 +8,18 @@
 
 import "../../../std/base64.rho";
 
-fn show(r: Result[string, base64::Base64Err]) -> string {
+fn show(r: Result[string, base64.Base64Err]) -> string {
   match r {
-    Result::Ok(s) => s,
-    Result::Err(e) => "refused (${e.msg}) at ${e.pos}",
+    Result.Ok(s) => s,
+    Result.Err(e) => "refused (${e.msg}) at ${e.pos}",
   }
 }
 
 fn main() -> i32 {
   println(
-    "enc f/fo/foo/foob/foobar = ${base64::encodeStr("f")} / ${base64::encodeStr("fo")} / ${base64::encodeStr("foo")} / ${base64::encodeStr("foob")} / ${base64::encodeStr("foobar")}",
+    "enc f/fo/foo/foob/foobar = ${base64.encodeStr("f")} / ${base64.encodeStr("fo")} / ${base64.encodeStr("foo")} / ${base64.encodeStr("foob")} / ${base64.encodeStr("foobar")}",
   );
-  println("dec Zm9vYmFy -> ${show(base64::decodeToStr("Zm9vYmFy"))}");
-  println("dec Zg= -> ${show(base64::decodeToStr("Zg="))}");
+  println("dec Zm9vYmFy -> ${show(base64.decodeToStr("Zm9vYmFy"))}");
+  println("dec Zg= -> ${show(base64.decodeToStr("Zg="))}");
   0
 }

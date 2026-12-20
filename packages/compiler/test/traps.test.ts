@@ -1003,7 +1003,7 @@ describe("traps: record discipline across the kinds", () => {
 describe("traps: unwrap on None (kind 8)", () => {
   it("None fills the record: kind 8, zero operands, the call site's offset, the fixed pool message", async () => {
     const source = `fn main() -> i32 {
-  let o = Option::None;
+  let o = Option.None;
   let v = o.unwrap();
   v
 }`;
@@ -1062,7 +1062,7 @@ describe("traps: unwrap on None (kind 8)", () => {
 
   it("Result has no unwrap: the refusal is the method-family diagnostic", () => {
     const result = compile(`fn main() -> i32 {
-  let r = Result::Ok(5);
+  let r = Result.Ok(5);
   let v = r.unwrap();
   v
 }`);

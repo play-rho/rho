@@ -125,10 +125,10 @@ describe("default parameter values", () => {
         Deep(i32),
       }
       const BASE: i32 = 6;
-      fn score(c: Shade = Shade::Deep(7)) -> i32 {
+      fn score(c: Shade = Shade.Deep(7)) -> i32 {
         match c {
-          Shade::Pale => 1,
-          Shade::Deep(n) => n,
+          Shade.Pale => 1,
+          Shade.Deep(n) => n,
         }
       }
       fn width(base: i32 = BASE) -> i32 {
@@ -136,7 +136,7 @@ describe("default parameter values", () => {
       }
       fn main() -> i32 {
         if score() != 7 { return 1; }
-        if score(Shade::Pale) != 1 { return 2; }
+        if score(Shade.Pale) != 1 { return 2; }
         if width() != 12 { return 3; }
         if width(10) != 20 { return 4; }
         return 0;
@@ -338,14 +338,14 @@ describe("default parameter values", () => {
   it("a generic fn's default cannot mention a type parameter", () => {
     // The concrete default is legal and the call fills it per instantiation.
     const concrete = check(
-      "fn make[T](x: T, alt: Option[i32] = Option::Some(0)) -> T {\n  x\n}\nfn main() -> i32 {\n  make(1)\n}",
+      "fn make[T](x: T, alt: Option[i32] = Option.Some(0)) -> T {\n  x\n}\nfn main() -> i32 {\n  make(1)\n}",
     );
     assert.equal(concrete.ok, true, JSON.stringify(concrete.diagnostics.map((d) => d.message)));
     // The T-mention (an explicit type argument on the constructor) is
     // refused: a default is one fixed constant shared by every
     // instantiation.
     const result = check(
-      "fn or[T](v: T, alt: Option[T] = Option::None[T]()) -> T {\n  v\n}\nfn main() -> i32 {\n  0\n}",
+      "fn or[T](v: T, alt: Option[T] = Option.None[T]()) -> T {\n  v\n}\nfn main() -> i32 {\n  0\n}",
     );
     assert.equal(result.ok, false);
     assert.ok(
@@ -362,7 +362,7 @@ describe("default parameter values", () => {
     assert.equal(formatted.text, src);
     assert.equal(formatted.unplacedComments, 0);
     // The standalone const-default renderer spells what the printer would.
-    assert.equal(formatConstDefault(parseExprText("Color::Red(3)")), "Color::Red(3)");
+    assert.equal(formatConstDefault(parseExprText("Color.Red(3)")), "Color.Red(3)");
     assert.equal(formatConstDefault(parseExprText("-4.5")), "-4.5");
   });
 
@@ -416,7 +416,7 @@ describe("default parameter values", () => {
 
   it("an export's enum-constructor default is refused (no boundary spelling)", () => {
     const result = check(
-      "enum Color {\n  Red,\n}\n\npub fn pick(c: Color = Color::Red) -> i32 {\n  1\n}\n\nfn main() -> i32 {\n  pick()\n}",
+      "enum Color {\n  Red,\n}\n\npub fn pick(c: Color = Color.Red) -> i32 {\n  1\n}\n\nfn main() -> i32 {\n  pick()\n}",
     );
     assert.equal(result.ok, false);
     assert.ok(

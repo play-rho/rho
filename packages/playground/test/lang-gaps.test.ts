@@ -9,7 +9,7 @@ import { createLanguageService, type ServiceCompletion } from "../src/lang.js";
  *   file's edits with an empty `fileEdits` (the pub-decl crossing path was
  *   tested; the local path was not) — class (a);
  * - the sibling auto-import candidates for a pub struct, enum, trait and fn,
- *   each with its rendered detail and the `module::name` apply text (the
+ *   each with its rendered detail and the `module.name` apply text (the
  *   fn branch was tested; the type branches were not) — class (a);
  * - an unparseable sibling file: its candidates are skipped and the active
  *   file's completions still answer (negative-path guard) — class (b).
@@ -28,7 +28,7 @@ function caretAfter(source: string, needle: string): { line: number; col: number
 describe("renameProject of a local (hole: local path in a multi-tab project; class a)", () => {
   const files = new Map<string, string>([
     ["lib.rho", "pub fn helper(x: i32) -> i32 {\n  let local = x + 1;\n  return local;\n}\n"],
-    ["main.rho", 'import "lib.rho";\nfn main() -> i32 {\n  lib::helper(1);\n}\n'],
+    ["main.rho", 'import "lib.rho";\nfn main() -> i32 {\n  lib.helper(1);\n}\n'],
   ]);
 
   it("renames the local in its own file alone and crosses no tab", () => {
@@ -80,7 +80,7 @@ describe("sibling auto-import candidates (hole: struct/enum/trait branches; clas
     const [point] = candidates("Poi");
     assert.ok(point !== undefined, `Point offered: ${JSON.stringify(candidates("Poi"))}`);
     assert.equal(point.kind, "struct");
-    assert.equal(point.apply, "geom::Point");
+    assert.equal(point.apply, "geom.Point");
     assert.match(point.detail!, /geom\.rho — pub struct Point/);
   });
 
@@ -88,7 +88,7 @@ describe("sibling auto-import candidates (hole: struct/enum/trait branches; clas
     const [shape] = candidates("Sha");
     assert.ok(shape !== undefined, `Shape offered: ${JSON.stringify(candidates("Sha"))}`);
     assert.equal(shape.kind, "enum");
-    assert.equal(shape.apply, "geom::Shape");
+    assert.equal(shape.apply, "geom.Shape");
     assert.match(shape.detail!, /pub enum Shape/);
     assert.match(shape.detail!, /Circle/);
   });
@@ -97,7 +97,7 @@ describe("sibling auto-import candidates (hole: struct/enum/trait branches; clas
     const [draw] = candidates("Dra");
     assert.ok(draw !== undefined, `Draw offered: ${JSON.stringify(candidates("Dra"))}`);
     assert.equal(draw.kind, "trait");
-    assert.equal(draw.apply, "geom::Draw");
+    assert.equal(draw.apply, "geom.Draw");
     assert.match(draw.detail!, /trait Draw/);
   });
 
@@ -105,7 +105,7 @@ describe("sibling auto-import candidates (hole: struct/enum/trait branches; clas
     const [area] = candidates("are");
     assert.ok(area !== undefined, `area offered: ${JSON.stringify(candidates("are"))}`);
     assert.equal(area.kind, "function");
-    assert.equal(area.apply, "geom::area");
+    assert.equal(area.apply, "geom.area");
     assert.equal(area.detail, "geom.rho — pub fn area(s: Shape) -> i32");
   });
 

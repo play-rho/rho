@@ -36,7 +36,7 @@ describe("runProgram", () => {
     // them.
     const match = await runProgram(
       api,
-      "enum E { A, B }\nfn pick(e: E) -> i32 {\n  match e {\n    E::A => 1,\n  }\n}\nfn main() -> i32 {\n  pick()\n}\n",
+      "enum E { A, B }\nfn pick(e: E) -> i32 {\n  match e {\n    E.A => 1,\n  }\n}\nfn main() -> i32 {\n  pick()\n}\n",
     );
     assert.equal(match.ok, false);
     const exhaustive = match.diagnostics.find((d) => d.message.includes("not exhaustive"));

@@ -8,8 +8,8 @@ import "../geom.rho";
 import "../image.rho";
 
 // The (x, y) of a matApply, as text.
-fn at(m: geom::Mat2d, x: f64, y: f64) -> string {
-  let p = geom::matApply(m, x, y);
+fn at(m: geom.Mat2d, x: f64, y: f64) -> string {
+  let p = geom.matApply(m, x, y);
   "${p.0},${p.1}"
 }
 
@@ -25,7 +25,7 @@ fn xySum(xy: Array[f64]) -> f64 {
 }
 
 // An image's whole-pixel sum: the fill pins the exact coverage bytes.
-fn imgSum(img: image::Image) -> i64 {
+fn imgSum(img: image.Image) -> i64 {
   let mut s: i64 = 0;
   let mut i = 0;
   while i < img.pixels.len() {
@@ -37,7 +37,7 @@ fn imgSum(img: image::Image) -> i64 {
 
 // A mask's whole coverage run, comma-separated (THE COVERAGE pins: the JS
 // twin recomputes every byte from the documented law).
-fn covStr(m: image::Mask) -> string {
+fn covStr(m: image.Mask) -> string {
   let mut out = "";
   let mut i = 0;
   while i < m.cov.len() {
@@ -51,7 +51,7 @@ fn covStr(m: image::Mask) -> string {
 }
 
 // A mask's coverage-byte sum.
-fn covSum(m: image::Mask) -> i64 {
+fn covSum(m: image.Mask) -> i64 {
   let mut s: i64 = 0;
   let mut i = 0;
   while i < m.cov.len() {
@@ -79,14 +79,14 @@ fn joinPts(a: Array[f64], b: Array[f64]) -> Array[f64] {
 }
 
 // The flatten answer's shape line: point count, first and last points.
-fn flLine(r: Result[Array[f64], geom::GeomErr]) -> string {
+fn flLine(r: Result[Array[f64], geom.GeomErr]) -> string {
   match r {
-    Result::Ok(pts) => {
+    Result.Ok(pts) => {
       let out = "${pts.len() / 2} first=${pts[0]},${pts[1]} last=${pts[pts.len() - 2]},${pts[pts.len() - 1]} sum=${xySum(pts)}";
       out
     },
-    Result::Err(e) => {
-      let out = "err ${geom::errMsg(e)}";
+    Result.Err(e) => {
+      let out = "err ${geom.errMsg(e)}";
       out
     },
   }
@@ -95,9 +95,9 @@ fn flLine(r: Result[Array[f64], geom::GeomErr]) -> string {
 // A stroke outline's whole point run (the JS twin compares vertex for
 // vertex where the algebra is exact, and by the invariants where std/math's
 // trig sits inside — 1 ulp against the host libm).
-fn runLine(r: Result[geom::Poly, geom::GeomErr]) -> string {
+fn runLine(r: Result[geom.Poly, geom.GeomErr]) -> string {
   match r {
-    Result::Ok(poly) => {
+    Result.Ok(poly) => {
       let mut line = "rings=${poly.ringEnds.len()}:";
       let mut i = 0;
       while i < poly.xy.len() {
@@ -106,24 +106,24 @@ fn runLine(r: Result[geom::Poly, geom::GeomErr]) -> string {
       }
       line
     },
-    Result::Err(e) => {
-      "err ${geom::errMsg(e)}"
+    Result.Err(e) => {
+      "err ${geom.errMsg(e)}"
     },
   }
 }
 
 // A clip answer as text: hit plus the (possibly cut) segment.
-fn hitLine(r: Result[geom::LineHit, geom::GeomErr]) -> string {
+fn hitLine(r: Result[geom.LineHit, geom.GeomErr]) -> string {
   match r {
-    Result::Ok(h) => {
+    Result.Ok(h) => {
       if h.hit {
         "hit ${h.x0},${h.y0} ${h.x1},${h.y1}"
       } else {
         "miss"
       }
     },
-    Result::Err(e) => {
-      "err ${geom::errMsg(e)}"
+    Result.Err(e) => {
+      "err ${geom.errMsg(e)}"
     },
   }
 }
@@ -132,83 +132,83 @@ fn main() -> i32 {
   // THE AFFINES: each constructor applied to one probe point, the compose
   // order law both ways around, the exact inverse round trip, the two
   // refusals.
-  println("id ${at(geom::matIdentity(), 3.5, -2.0)}");
-  println("tr ${at(geom::matTranslate(2.0, 3.0), 5.0, 7.0)}");
-  println("sc ${at(geom::matScale(2.0, 0.5), 4.0, 8.0)}");
-  println("sh ${at(geom::matShear(2.0, 0.0), 3.0, 4.0)}");
-  let rot = geom::matRotateRad(1.5707963267948966);
+  println("id ${at(geom.matIdentity(), 3.5, -2.0)}");
+  println("tr ${at(geom.matTranslate(2.0, 3.0), 5.0, 7.0)}");
+  println("sc ${at(geom.matScale(2.0, 0.5), 4.0, 8.0)}");
+  println("sh ${at(geom.matShear(2.0, 0.0), 3.0, 4.0)}");
+  let rot = geom.matRotateRad(1.5707963267948966);
   println("rot ${at(rot, 1.0, 0.0)}");
   // matCompose(outer, inner) applies inner first: translate-then-rotate
   // lands (1,0) on (10,1), rotate-then-translate lands it on (0,11).
-  let tr1 = geom::matCompose(geom::matTranslate(10.0, 0.0), rot);
-  let tr2 = geom::matCompose(rot, geom::matTranslate(10.0, 0.0));
+  let tr1 = geom.matCompose(geom.matTranslate(10.0, 0.0), rot);
+  let tr2 = geom.matCompose(rot, geom.matTranslate(10.0, 0.0));
   println("ct1 ${at(tr1, 1.0, 0.0)}");
   println("ct2 ${at(tr2, 1.0, 0.0)}");
-  match geom::matInvert(geom::matScale(2.0, 4.0)) {
-    Result::Ok(inv) => {
+  match geom.matInvert(geom.matScale(2.0, 4.0)) {
+    Result.Ok(inv) => {
       println("inv ${at(inv, 8.0, 6.0)}");
     },
-    Result::Err(e) => {
-      println("inv err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("inv err ${geom.errMsg(e)}");
     },
   }
-  match geom::matInvert(geom::matIdentity()) {
-    Result::Ok(inv) => {
+  match geom.matInvert(geom.matIdentity()) {
+    Result.Ok(inv) => {
       println("invI ${at(inv, 9.0, -4.0)}");
     },
-    Result::Err(e) => {
-      println("invI err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("invI err ${geom.errMsg(e)}");
     },
   }
-  let singular = geom::Mat2d { a: 1.0, b: 2.0, c: 2.0, d: 4.0, e: 0.0, f: 0.0 };
-  match geom::matInvert(singular) {
-    Result::Ok(_) => {
+  let singular = geom.Mat2d { a: 1.0, b: 2.0, c: 2.0, d: 4.0, e: 0.0, f: 0.0 };
+  match geom.matInvert(singular) {
+    Result.Ok(_) => {
       println("sing accepted?!");
     },
-    Result::Err(e) => {
-      println("sing ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("sing ${geom.errMsg(e)}");
     },
   }
   let nan = 0.0 / 0.0;
-  match geom::matInvert(geom::Mat2d { a: nan, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }) {
-    Result::Ok(_) => {
+  match geom.matInvert(geom.Mat2d { a: nan, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }) {
+    Result.Ok(_) => {
       println("infm accepted?!");
     },
-    Result::Err(e) => {
-      println("infm ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("infm ${geom.errMsg(e)}");
     },
   }
 
   // THE CURVES: the Bernstein evaluators bit-exact at the ends and exact
   // at t = 0.5, the hull boxes, the box algebra.
-  let q0 = geom::quadAt((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.0);
-  let q1 = geom::quadAt((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.5);
-  let q2 = geom::quadAt((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 1.0);
+  let q0 = geom.quadAt((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.0);
+  let q1 = geom.quadAt((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.5);
+  let q2 = geom.quadAt((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 1.0);
   println("q ${q0.0},${q0.1} ${q1.0},${q1.1} ${q2.0},${q2.1}");
-  let c0 = geom::cubicAt((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 0.0);
-  let c1 = geom::cubicAt((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 0.5);
-  let c2 = geom::cubicAt((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 1.0);
+  let c0 = geom.cubicAt((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 0.0);
+  let c1 = geom.cubicAt((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 0.5);
+  let c2 = geom.cubicAt((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 1.0);
   println("c ${c0.0},${c0.1} ${c1.0},${c1.1} ${c2.0},${c2.1}");
-  let bb = geom::quadBbox((0.0, 0.0), (2.0, 4.0), (4.0, 0.0));
+  let bb = geom.quadBbox((0.0, 0.0), (2.0, 4.0), (4.0, 0.0));
   println("qbox ${bb.minX},${bb.minY},${bb.maxX},${bb.maxY}");
-  let pb = geom::polyBbox([0.0, 0.0, 4.0, 1.0, 2.0, 5.0]);
+  let pb = geom.polyBbox([0.0, 0.0, 4.0, 1.0, 2.0, 5.0]);
   println("pbox ${pb.minX},${pb.minY},${pb.maxX},${pb.maxY}");
-  let u = geom::bboxUnion(
-    geom::Bbox { minX: 0.0, minY: 0.0, maxX: 4.0, maxY: 5.0 },
-    geom::Bbox { minX: 1.0, minY: 2.0, maxX: 3.0, maxY: 9.0 },
+  let u = geom.bboxUnion(
+    geom.Bbox { minX: 0.0, minY: 0.0, maxX: 4.0, maxY: 5.0 },
+    geom.Bbox { minX: 1.0, minY: 2.0, maxX: 3.0, maxY: 9.0 },
   );
-  println("u box=${u.minX},${u.minY},${u.maxX},${u.maxY} in=${geom::bboxContains(u, 4.0, 5.0)} out=${geom::bboxContains(u, 5.0, 5.0)}");
-  let empty = geom::polyBbox([]);
+  println("u box=${u.minX},${u.minY},${u.maxX},${u.maxY} in=${geom.bboxContains(u, 4.0, 5.0)} out=${geom.bboxContains(u, 5.0, 5.0)}");
+  let empty = geom.polyBbox([]);
   println(
-    "empty isEmpty=${geom::bboxIsEmpty(empty)} contains=${geom::bboxContains(empty, 0.0, 0.0)}",
+    "empty isEmpty=${geom.bboxIsEmpty(empty)} contains=${geom.bboxContains(empty, 0.0, 0.0)}",
   );
 
   // THE FLATTENING: counts and runs recomputed by the JS twin, the
   // degenerate curve, the two refusals. The quad's full run prints (the
   // JS side verifies every point against the exact curve), the cubic's
   // count and ends print here.
-  match geom::flattenQuad((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.5) {
-    Result::Ok(pts) => {
+  match geom.flattenQuad((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.5) {
+    Result.Ok(pts) => {
       let mut line = "fq";
       let mut i = 0;
       while i < pts.len() {
@@ -217,38 +217,38 @@ fn main() -> i32 {
       }
       println(line);
     },
-    Result::Err(e) => {
-      println("fq err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("fq err ${geom.errMsg(e)}");
     },
   }
   println(
-    "fc ${flLine(geom::flattenCubic((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 0.25))}",
+    "fc ${flLine(geom.flattenCubic((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 0.25))}",
   );
-  println("fdeg ${flLine(geom::flattenQuad((1.0, 1.0), (1.0, 1.0), (1.0, 1.0), 0.5))}");
-  println("ftol ${flLine(geom::flattenQuad((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.0))}");
+  println("fdeg ${flLine(geom.flattenQuad((1.0, 1.0), (1.0, 1.0), (1.0, 1.0), 0.5))}");
+  println("ftol ${flLine(geom.flattenQuad((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.0))}");
   println(
-    "fnan ${flLine(geom::flattenCubic((0.0, 0.0), (nan, 10.0), (10.0, 10.0), (10.0, 0.0), 0.25))}",
+    "fnan ${flLine(geom.flattenCubic((0.0, 0.0), (nan, 10.0), (10.0, 10.0), (10.0, 0.0), 0.25))}",
   );
 
   // THE POINT TEST: unambiguous insides and outsides, the two-point ring
   // the law answers false on.
   let square: Array[f64] = [0.0, 0.0, 4.0, 0.0, 4.0, 4.0, 0.0, 4.0];
-  println("pip ${geom::pointInPolygon(2.0, 2.0, square)} ${geom::pointInPolygon(5.0, 2.0, square)} ${geom::pointInPolygon(-1.0, 2.0, square)} ${geom::pointInPolygon(2.0, 9.0, square)}");
-  println("pip2 ${geom::pointInPolygon(2.0, 2.0, [0.0, 0.0, 4.0, 4.0])}");
+  println("pip ${geom.pointInPolygon(2.0, 2.0, square)} ${geom.pointInPolygon(5.0, 2.0, square)} ${geom.pointInPolygon(-1.0, 2.0, square)} ${geom.pointInPolygon(2.0, 9.0, square)}");
+  println("pip2 ${geom.pointInPolygon(2.0, 2.0, [0.0, 0.0, 4.0, 4.0])}");
 
   // THE CLIPPER: the Liang-Barsky table against the frame (0,0)-(10,10).
-  let frame = geom::Bbox { minX: 0.0, minY: 0.0, maxX: 10.0, maxY: 10.0 };
-  println("clip-in ${hitLine(geom::clipLine(1.0, 1.0, 5.0, 5.0, frame))}");
-  println("clip-out ${hitLine(geom::clipLine(12.0, 1.0, 15.0, 2.0, frame))}");
-  println("clip-cross ${hitLine(geom::clipLine(-5.0, 5.0, 15.0, 5.0, frame))}");
-  println("clip-diag ${hitLine(geom::clipLine(-2.0, -2.0, 12.0, 12.0, frame))}");
-  println("clip-par ${hitLine(geom::clipLine(1.0, -3.0, 5.0, -3.0, frame))}");
-  println("clip-parin ${hitLine(geom::clipLine(1.0, 3.0, 5.0, 3.0, frame))}");
-  println("clip-pt ${hitLine(geom::clipLine(3.0, 3.0, 3.0, 3.0, frame))}");
-  println("clip-ptout ${hitLine(geom::clipLine(12.0, 3.0, 12.0, 3.0, frame))}");
-  let emptyFrame = geom::Bbox { minX: 5.0, minY: 5.0, maxX: 1.0, maxY: 9.0 };
-  println("clip-empty ${hitLine(geom::clipLine(1.0, 1.0, 5.0, 5.0, emptyFrame))}");
-  println("clip-nan ${hitLine(geom::clipLine(nan, 1.0, 5.0, 5.0, frame))}");
+  let frame = geom.Bbox { minX: 0.0, minY: 0.0, maxX: 10.0, maxY: 10.0 };
+  println("clip-in ${hitLine(geom.clipLine(1.0, 1.0, 5.0, 5.0, frame))}");
+  println("clip-out ${hitLine(geom.clipLine(12.0, 1.0, 15.0, 2.0, frame))}");
+  println("clip-cross ${hitLine(geom.clipLine(-5.0, 5.0, 15.0, 5.0, frame))}");
+  println("clip-diag ${hitLine(geom.clipLine(-2.0, -2.0, 12.0, 12.0, frame))}");
+  println("clip-par ${hitLine(geom.clipLine(1.0, -3.0, 5.0, -3.0, frame))}");
+  println("clip-parin ${hitLine(geom.clipLine(1.0, 3.0, 5.0, 3.0, frame))}");
+  println("clip-pt ${hitLine(geom.clipLine(3.0, 3.0, 3.0, 3.0, frame))}");
+  println("clip-ptout ${hitLine(geom.clipLine(12.0, 3.0, 12.0, 3.0, frame))}");
+  let emptyFrame = geom.Bbox { minX: 5.0, minY: 5.0, maxX: 1.0, maxY: 9.0 };
+  println("clip-empty ${hitLine(geom.clipLine(1.0, 1.0, 5.0, 5.0, emptyFrame))}");
+  println("clip-nan ${hitLine(geom.clipLine(nan, 1.0, 5.0, 5.0, frame))}");
 
   // THE FILL: the coverage counts and exact bytes the JS twin recomputes
   // from THE FILL law — the right triangle (6 pixels, three of them
@@ -257,45 +257,45 @@ fn main() -> i32 {
   // rules, the two-ring hole law (same winding keeps the fill, reversed
   // cuts the hole, even-odd cuts it too), the color clamp, the three
   // refusals, and the determinism pin.
-  let img = image::newImage(6, 6);
+  let img = image.newImage(6, 6);
   let tri: Array[f64] = [1.0, 1.0, 4.0, 1.0, 4.0, 4.0];
-  match geom::fillPolygon(img, tri, geom::FillRule::Nonzero, 255, 0, 0) {
-    Result::Ok(n) => {
+  match geom.fillPolygon(img, tri, geom.FillRule.Nonzero, 255, 0, 0) {
+    Result.Ok(n) => {
       println("tri ${n} sum=${imgSum(img)}");
     },
-    Result::Err(e) => {
-      println("tri err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("tri err ${geom.errMsg(e)}");
     },
   }
-  let img2 = image::newImage(4, 4);
+  let img2 = image.newImage(4, 4);
   let rect: Array[f64] = [0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5];
-  match geom::fillPolygon(img2, rect, geom::FillRule::Nonzero, 10, 20, 30) {
-    Result::Ok(n) => {
+  match geom.fillPolygon(img2, rect, geom.FillRule.Nonzero, 10, 20, 30) {
+    Result.Ok(n) => {
       let at0 = 0;
       let at2 = 2 * 4 * 3;
       println("rect ${n} px00=${img2.pixels[at0]},${img2.pixels[at0 + 1]},${img2.pixels[at0 + 2]} px20=${img2.pixels[at2]},${img2.pixels[at2 + 1]},${img2.pixels[at2 + 2]}");
     },
-    Result::Err(e) => {
-      println("rect err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("rect err ${geom.errMsg(e)}");
     },
   }
   let bowtie: Array[f64] = [0.0, 0.0, 4.0, 4.0, 4.0, 0.0, 0.0, 4.0];
-  let imgB = image::newImage(5, 5);
-  match geom::fillPolygon(imgB, bowtie, geom::FillRule::Nonzero, 7, 7, 7) {
-    Result::Ok(n) => {
+  let imgB = image.newImage(5, 5);
+  match geom.fillPolygon(imgB, bowtie, geom.FillRule.Nonzero, 7, 7, 7) {
+    Result.Ok(n) => {
       println("bowNz ${n} sum=${imgSum(imgB)}");
     },
-    Result::Err(e) => {
-      println("bowNz err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("bowNz err ${geom.errMsg(e)}");
     },
   }
-  let imgB2 = image::newImage(5, 5);
-  match geom::fillPolygon(imgB2, bowtie, geom::FillRule::EvenOdd, 7, 7, 7) {
-    Result::Ok(n) => {
+  let imgB2 = image.newImage(5, 5);
+  match geom.fillPolygon(imgB2, bowtie, geom.FillRule.EvenOdd, 7, 7, 7) {
+    Result.Ok(n) => {
       println("bowEo ${n} sum=${imgSum(imgB2)}");
     },
-    Result::Err(e) => {
-      println("bowEo err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("bowEo err ${geom.errMsg(e)}");
     },
   }
   // The hole law: outer ring (0,0)-(5,5), inner ring (2,2)-(4,4). Same
@@ -304,95 +304,95 @@ fn main() -> i32 {
   let outer: Array[f64] = [0.0, 0.0, 5.0, 0.0, 5.0, 5.0, 0.0, 5.0];
   let inner: Array[f64] = [2.0, 2.0, 4.0, 2.0, 4.0, 4.0, 2.0, 4.0];
   let innerRev: Array[f64] = [2.0, 2.0, 2.0, 4.0, 4.0, 4.0, 4.0, 2.0];
-  let imgH = image::newImage(5, 5);
-  let polySame = geom::Poly { xy: joinPts(outer, inner), ringEnds: [4, 8] };
-  match geom::fillRings(imgH, polySame, geom::FillRule::Nonzero, 9, 9, 9) {
-    Result::Ok(n) => {
+  let imgH = image.newImage(5, 5);
+  let polySame = geom.Poly { xy: joinPts(outer, inner), ringEnds: [4, 8] };
+  match geom.fillRings(imgH, polySame, geom.FillRule.Nonzero, 9, 9, 9) {
+    Result.Ok(n) => {
       println("holeNz ${n} sum=${imgSum(imgH)}");
     },
-    Result::Err(e) => {
-      println("holeNz err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("holeNz err ${geom.errMsg(e)}");
     },
   }
-  let imgH2 = image::newImage(5, 5);
-  let polyRev = geom::Poly { xy: joinPts(outer, innerRev), ringEnds: [4, 8] };
-  match geom::fillRings(imgH2, polyRev, geom::FillRule::Nonzero, 9, 9, 9) {
-    Result::Ok(n) => {
+  let imgH2 = image.newImage(5, 5);
+  let polyRev = geom.Poly { xy: joinPts(outer, innerRev), ringEnds: [4, 8] };
+  match geom.fillRings(imgH2, polyRev, geom.FillRule.Nonzero, 9, 9, 9) {
+    Result.Ok(n) => {
       println("holeNzRev ${n} sum=${imgSum(imgH2)}");
     },
-    Result::Err(e) => {
-      println("holeNzRev err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("holeNzRev err ${geom.errMsg(e)}");
     },
   }
-  let imgH3 = image::newImage(5, 5);
-  let polyEo = geom::Poly { xy: joinPts(outer, inner), ringEnds: [4, 8] };
-  match geom::fillRings(imgH3, polyEo, geom::FillRule::EvenOdd, 9, 9, 9) {
-    Result::Ok(n) => {
+  let imgH3 = image.newImage(5, 5);
+  let polyEo = geom.Poly { xy: joinPts(outer, inner), ringEnds: [4, 8] };
+  match geom.fillRings(imgH3, polyEo, geom.FillRule.EvenOdd, 9, 9, 9) {
+    Result.Ok(n) => {
       println("holeEo ${n} sum=${imgSum(imgH3)}");
     },
-    Result::Err(e) => {
-      println("holeEo err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("holeEo err ${geom.errMsg(e)}");
     },
   }
   // The color clamp: a negative and an over-range channel land on 0 and
   // 255 (no wrap surprise).
-  let imgC = image::newImage(2, 2);
+  let imgC = image.newImage(2, 2);
   let dot: Array[f64] = [0.5, 0.5, 1.5, 0.5, 1.5, 1.5, 0.5, 1.5];
-  match geom::fillPolygon(imgC, dot, geom::FillRule::Nonzero, -5, 300, 128) {
-    Result::Ok(n) => {
+  match geom.fillPolygon(imgC, dot, geom.FillRule.Nonzero, -5, 300, 128) {
+    Result.Ok(n) => {
       println("clamp ${n} px=${imgC.pixels[0]},${imgC.pixels[1]},${imgC.pixels[2]}");
     },
-    Result::Err(e) => {
-      println("clamp err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("clamp err ${geom.errMsg(e)}");
     },
   }
   // The refusals: zero-sided image, odd-length run, non-finite
   // coordinate — and the determinism pin (the same fill twice lands the
   // same bytes).
-  let z0 = image::newImage(0, 0);
-  match geom::fillPolygon(z0, tri, geom::FillRule::Nonzero, 1, 1, 1) {
-    Result::Ok(_) => {
+  let z0 = image.newImage(0, 0);
+  match geom.fillPolygon(z0, tri, geom.FillRule.Nonzero, 1, 1, 1) {
+    Result.Ok(_) => {
       println("z accepted?!");
     },
-    Result::Err(e) => {
-      println("z ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("z ${geom.errMsg(e)}");
     },
   }
   let odd: Array[f64] = [1.0, 1.0, 2.0, 2.0, 3.0];
-  let imgO = image::newImage(4, 4);
-  match geom::fillPolygon(imgO, odd, geom::FillRule::Nonzero, 1, 1, 1) {
-    Result::Ok(_) => {
+  let imgO = image.newImage(4, 4);
+  match geom.fillPolygon(imgO, odd, geom.FillRule.Nonzero, 1, 1, 1) {
+    Result.Ok(_) => {
       println("odd accepted?!");
     },
-    Result::Err(e) => {
-      println("odd ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("odd ${geom.errMsg(e)}");
     },
   }
-  let imgN = image::newImage(4, 4);
-  match geom::fillPolygon(imgN, [1.0, 1.0, nan, 2.0, 3.0, 3.0], geom::FillRule::Nonzero, 1, 1, 1) {
-    Result::Ok(_) => {
+  let imgN = image.newImage(4, 4);
+  match geom.fillPolygon(imgN, [1.0, 1.0, nan, 2.0, 3.0, 3.0], geom.FillRule.Nonzero, 1, 1, 1) {
+    Result.Ok(_) => {
       println("nan accepted?!");
     },
-    Result::Err(e) => {
-      println("nan ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("nan ${geom.errMsg(e)}");
     },
   }
-  let imgD1 = image::newImage(8, 8);
-  let imgD2 = image::newImage(8, 8);
+  let imgD1 = image.newImage(8, 8);
+  let imgD2 = image.newImage(8, 8);
   let ring: Array[f64] = [1.0, 1.0, 6.0, 2.0, 5.0, 6.0, 2.0, 5.0];
-  match geom::fillPolygon(imgD1, ring, geom::FillRule::EvenOdd, 40, 50, 60) {
-    Result::Ok(n1) => {
-      match geom::fillPolygon(imgD2, ring, geom::FillRule::EvenOdd, 40, 50, 60) {
-        Result::Ok(n2) => {
-          println("det ${n1}=${n2} bytes=${image::pixelsEqual(imgD1, imgD2)}");
+  match geom.fillPolygon(imgD1, ring, geom.FillRule.EvenOdd, 40, 50, 60) {
+    Result.Ok(n1) => {
+      match geom.fillPolygon(imgD2, ring, geom.FillRule.EvenOdd, 40, 50, 60) {
+        Result.Ok(n2) => {
+          println("det ${n1}=${n2} bytes=${image.pixelsEqual(imgD1, imgD2)}");
         },
-        Result::Err(e) => {
-          println("det err ${geom::errMsg(e)}");
+        Result.Err(e) => {
+          println("det err ${geom.errMsg(e)}");
         },
       }
     },
-    Result::Err(e) => {
-      println("det err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("det err ${geom.errMsg(e)}");
     },
   }
 
@@ -400,22 +400,22 @@ fn main() -> i32 {
   // The same triangle traversed TWICE in one ring: winding number two
   // inside — Nonzero keeps the fill, EvenOdd cancels it.
   let twice: Array[f64] = [0.5, 0.5, 3.5, 0.5, 3.5, 3.5, 0.5, 0.5, 3.5, 0.5, 3.5, 3.5];
-  let imgW = image::newImage(4, 4);
-  match geom::fillPolygon(imgW, twice, geom::FillRule::Nonzero, 5, 5, 5) {
-    Result::Ok(n) => {
+  let imgW = image.newImage(4, 4);
+  match geom.fillPolygon(imgW, twice, geom.FillRule.Nonzero, 5, 5, 5) {
+    Result.Ok(n) => {
       println("w2Nz ${n} sum=${imgSum(imgW)}");
     },
-    Result::Err(e) => {
-      println("w2Nz err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("w2Nz err ${geom.errMsg(e)}");
     },
   }
-  let imgW2 = image::newImage(4, 4);
-  match geom::fillPolygon(imgW2, twice, geom::FillRule::EvenOdd, 5, 5, 5) {
-    Result::Ok(n) => {
+  let imgW2 = image.newImage(4, 4);
+  match geom.fillPolygon(imgW2, twice, geom.FillRule.EvenOdd, 5, 5, 5) {
+    Result.Ok(n) => {
       println("w2Eo ${n} sum=${imgSum(imgW2)}");
     },
-    Result::Err(e) => {
-      println("w2Eo err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("w2Eo err ${geom.errMsg(e)}");
     },
   }
   // A ring and its reversal as two rings of one Poly: the windings
@@ -423,58 +423,58 @@ fn main() -> i32 {
   let fwd: Array[f64] = [0.5, 0.5, 3.5, 0.5, 3.5, 3.5];
   let rev: Array[f64] = [0.5, 0.5, 3.5, 3.5, 3.5, 0.5];
   let both: Array[f64] = joinPts(fwd, rev);
-  let imgCx = image::newImage(4, 4);
-  match geom::fillRings(
+  let imgCx = image.newImage(4, 4);
+  match geom.fillRings(
     imgCx,
-    geom::Poly { xy: both, ringEnds: [3, 6] },
-    geom::FillRule::Nonzero,
+    geom.Poly { xy: both, ringEnds: [3, 6] },
+    geom.FillRule.Nonzero,
     5,
     5,
     5,
   ) {
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       println("cancelNz ${n} sum=${imgSum(imgCx)}");
     },
-    Result::Err(e) => {
-      println("cancelNz err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("cancelNz err ${geom.errMsg(e)}");
     },
   }
-  let imgCx2 = image::newImage(4, 4);
-  match geom::fillRings(
+  let imgCx2 = image.newImage(4, 4);
+  match geom.fillRings(
     imgCx2,
-    geom::Poly { xy: both, ringEnds: [3, 6] },
-    geom::FillRule::EvenOdd,
+    geom.Poly { xy: both, ringEnds: [3, 6] },
+    geom.FillRule.EvenOdd,
     5,
     5,
     5,
   ) {
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       println("cancelEo ${n} sum=${imgSum(imgCx2)}");
     },
-    Result::Err(e) => {
-      println("cancelEo err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("cancelEo err ${geom.errMsg(e)}");
     },
   }
   // The clip's boundary law: corners and edges are INSIDE the frame — a
   // segment along the top edge clips to the edge run, a degenerate
   // point on a corner answers as a point, the reversed direction still
   // clips, and one step outside misses.
-  println("clip-edge ${hitLine(geom::clipLine(0.0, 0.0, 10.0, 10.0, frame))}");
-  println("clip-topedge ${hitLine(geom::clipLine(-5.0, 10.0, 15.0, 10.0, frame))}");
-  println("clip-topout ${hitLine(geom::clipLine(-5.0, 10.001, 15.0, 10.001, frame))}");
-  println("clip-cornerpt ${hitLine(geom::clipLine(10.0, 10.0, 12.0, 12.0, frame))}");
-  println("clip-revdir ${hitLine(geom::clipLine(5.0, 5.0, -5.0, 5.0, frame))}");
+  println("clip-edge ${hitLine(geom.clipLine(0.0, 0.0, 10.0, 10.0, frame))}");
+  println("clip-topedge ${hitLine(geom.clipLine(-5.0, 10.0, 15.0, 10.0, frame))}");
+  println("clip-topout ${hitLine(geom.clipLine(-5.0, 10.001, 15.0, 10.001, frame))}");
+  println("clip-cornerpt ${hitLine(geom.clipLine(10.0, 10.0, 12.0, 12.0, frame))}");
+  println("clip-revdir ${hitLine(geom.clipLine(5.0, 5.0, -5.0, 5.0, frame))}");
   // The point test's boundary answers, pinned: vertices and edges count
   // as inside, the empty ring holds nothing (outside everywhere), and
   // an empty fill paints zero pixels without an error.
-  println("pip-corner ${geom::pointInPolygon(0.0, 0.0, square)} edge=${geom::pointInPolygon(2.0, 0.0, square)}");
-  println("pip-empty ${geom::pointInPolygon(1.0, 1.0, [])}");
-  match geom::fillPolygon(image::newImage(2, 2), [], geom::FillRule::Nonzero, 1, 1, 1) {
-    Result::Ok(n) => {
+  println("pip-corner ${geom.pointInPolygon(0.0, 0.0, square)} edge=${geom.pointInPolygon(2.0, 0.0, square)}");
+  println("pip-empty ${geom.pointInPolygon(1.0, 1.0, [])}");
+  match geom.fillPolygon(image.newImage(2, 2), [], geom.FillRule.Nonzero, 1, 1, 1) {
+    Result.Ok(n) => {
       println("fill-empty ${n}");
     },
-    Result::Err(e) => {
-      println("fill-empty err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("fill-empty err ${geom.errMsg(e)}");
     },
   }
   // THE STROKE: the offset laws pinned point by point. The straight
@@ -489,124 +489,124 @@ fn main() -> i32 {
   // bevels every join, the closed unit square strokes into two opposite
   // rings, and the zero-length laws land the dot forms. The paint line
   // runs the outline through the real fill.
-  println("sB ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25))}");
-  println("sS ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0], false, 2.0, geom::LineCap::Square, geom::LineJoin::Miter, 4.0, 0.25))}");
-  println("sR ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0], false, 2.0, geom::LineCap::Round, geom::LineJoin::Miter, 4.0, 0.25))}");
-  println("sM ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25))}");
-  println("sV ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Bevel, 4.0, 0.25))}");
-  println("sJ ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Round, 4.0, 0.25))}");
+  println("sB ${runLine(geom.strokeOutline([1.0, 1.0, 4.0, 1.0], false, 2.0, geom.LineCap.Butt, geom.LineJoin.Miter, 4.0, 0.25))}");
+  println("sS ${runLine(geom.strokeOutline([1.0, 1.0, 4.0, 1.0], false, 2.0, geom.LineCap.Square, geom.LineJoin.Miter, 4.0, 0.25))}");
+  println("sR ${runLine(geom.strokeOutline([1.0, 1.0, 4.0, 1.0], false, 2.0, geom.LineCap.Round, geom.LineJoin.Miter, 4.0, 0.25))}");
+  println("sM ${runLine(geom.strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom.LineCap.Butt, geom.LineJoin.Miter, 4.0, 0.25))}");
+  println("sV ${runLine(geom.strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom.LineCap.Butt, geom.LineJoin.Bevel, 4.0, 0.25))}");
+  println("sJ ${runLine(geom.strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom.LineCap.Butt, geom.LineJoin.Round, 4.0, 0.25))}");
   let sq3 = 3.0.sqrt() / 2.0;
   let flip = [1.0, 1.0, 4.0, 1.0, 2.5, 1.0 + 3.0 * sq3];
-  println("sKeep ${runLine(geom::strokeOutline(flip, false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 2.0, 0.25))}");
-  println("sFlip ${runLine(geom::strokeOutline(flip, false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 1.75, 0.25))}");
-  println("sLow ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 0.5, 0.25))}");
-  println("sRing ${runLine(geom::strokeOutline([1.0, 1.0, 3.0, 1.0, 3.0, 3.0, 1.0, 3.0], true, 1.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25))}");
-  println("sDotB ${runLine(geom::strokeOutline([2.0, 2.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25))}");
-  println("sDotR ${runLine(geom::strokeOutline([2.0, 2.0], false, 2.0, geom::LineCap::Round, geom::LineJoin::Miter, 4.0, 0.25))}");
-  println("sDotS ${runLine(geom::strokeOutline([2.0, 2.0], false, 2.0, geom::LineCap::Square, geom::LineJoin::Miter, 4.0, 0.25))}");
-  println("sZero ${runLine(geom::strokeOutline([1.0, 1.0, 1.0, 1.0, 4.0, 1.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25))}");
+  println("sKeep ${runLine(geom.strokeOutline(flip, false, 2.0, geom.LineCap.Butt, geom.LineJoin.Miter, 2.0, 0.25))}");
+  println("sFlip ${runLine(geom.strokeOutline(flip, false, 2.0, geom.LineCap.Butt, geom.LineJoin.Miter, 1.75, 0.25))}");
+  println("sLow ${runLine(geom.strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom.LineCap.Butt, geom.LineJoin.Miter, 0.5, 0.25))}");
+  println("sRing ${runLine(geom.strokeOutline([1.0, 1.0, 3.0, 1.0, 3.0, 3.0, 1.0, 3.0], true, 1.0, geom.LineCap.Butt, geom.LineJoin.Miter, 4.0, 0.25))}");
+  println("sDotB ${runLine(geom.strokeOutline([2.0, 2.0], false, 2.0, geom.LineCap.Butt, geom.LineJoin.Miter, 4.0, 0.25))}");
+  println("sDotR ${runLine(geom.strokeOutline([2.0, 2.0], false, 2.0, geom.LineCap.Round, geom.LineJoin.Miter, 4.0, 0.25))}");
+  println("sDotS ${runLine(geom.strokeOutline([2.0, 2.0], false, 2.0, geom.LineCap.Square, geom.LineJoin.Miter, 4.0, 0.25))}");
+  println("sZero ${runLine(geom.strokeOutline([1.0, 1.0, 1.0, 1.0, 4.0, 1.0], false, 2.0, geom.LineCap.Butt, geom.LineJoin.Miter, 4.0, 0.25))}");
   // The empty run strokes nothing under every cap — the no-trap law (a
   // dot form with no point to sit on would trap on the index).
-  println("sEmpty ${runLine(geom::strokeOutline([], false, 2.0, geom::LineCap::Round, geom::LineJoin::Miter, 4.0, 0.25))}");
-  println("sEmptyS ${runLine(geom::strokeOutline([], false, 2.0, geom::LineCap::Square, geom::LineJoin::Miter, 4.0, 0.25))}");
+  println("sEmpty ${runLine(geom.strokeOutline([], false, 2.0, geom.LineCap.Round, geom.LineJoin.Miter, 4.0, 0.25))}");
+  println("sEmptyS ${runLine(geom.strokeOutline([], false, 2.0, geom.LineCap.Square, geom.LineJoin.Miter, 4.0, 0.25))}");
   // A closed ring's band paints and its middle does not (the fills' ring
   // law doing the stroke's work): the painted count is the JS twin's law,
   // a band pixel reads the stroke color, a hole pixel reads untouched.
-  let imgSR = image::newImage(6, 6);
-  match geom::strokePath(imgSR, [1.0, 1.0, 5.0, 1.0, 5.0, 5.0, 1.0, 5.0], true, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25, 9, 9, 9) {
-    Result::Ok(n) => {
+  let imgSR = image.newImage(6, 6);
+  match geom.strokePath(imgSR, [1.0, 1.0, 5.0, 1.0, 5.0, 5.0, 1.0, 5.0], true, 2.0, geom.LineCap.Butt, geom.LineJoin.Miter, 4.0, 0.25, 9, 9, 9) {
+    Result.Ok(n) => {
       let band = (1 * 6 + 1) * 3;
       let hole = (3 * 6 + 3) * 3;
       println("sPaint ${n} band=${imgSR.pixels[band]},${imgSR.pixels[band + 1]},${imgSR.pixels[band + 2]} hole=${imgSR.pixels[hole]},${imgSR.pixels[hole + 1]},${imgSR.pixels[hole + 2]}");
     },
-    Result::Err(e) => {
-      println("sPaint err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("sPaint err ${geom.errMsg(e)}");
     },
   }
   // The refusals: zero-sided image, non-positive width, negative miter
   // limit, non-finite point, non-positive tolerance.
-  match geom::strokePath(
-    image::newImage(0, 3),
+  match geom.strokePath(
+    image.newImage(0, 3),
     [1.0, 1.0, 4.0, 1.0],
     false,
     2.0,
-    geom::LineCap::Butt,
-    geom::LineJoin::Miter,
+    geom.LineCap.Butt,
+    geom.LineJoin.Miter,
     4.0,
     0.25,
     1,
     1,
     1,
   ) {
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       println("sz accepted?!");
     },
-    Result::Err(e) => {
-      println("sz ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("sz ${geom.errMsg(e)}");
     },
   }
-  match geom::strokeOutline(
+  match geom.strokeOutline(
     [1.0, 1.0, 4.0, 1.0],
     false,
     0.0,
-    geom::LineCap::Butt,
-    geom::LineJoin::Miter,
+    geom.LineCap.Butt,
+    geom.LineJoin.Miter,
     4.0,
     0.25,
   ) {
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       println("sw accepted?!");
     },
-    Result::Err(e) => {
-      println("sw ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("sw ${geom.errMsg(e)}");
     },
   }
-  match geom::strokeOutline(
+  match geom.strokeOutline(
     [1.0, 1.0, 4.0, 1.0],
     false,
     2.0,
-    geom::LineCap::Butt,
-    geom::LineJoin::Miter,
+    geom.LineCap.Butt,
+    geom.LineJoin.Miter,
     -1.0,
     0.25,
   ) {
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       println("sm accepted?!");
     },
-    Result::Err(e) => {
-      println("sm ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("sm ${geom.errMsg(e)}");
     },
   }
-  match geom::strokeOutline(
+  match geom.strokeOutline(
     [1.0, 1.0, nan, 1.0],
     false,
     2.0,
-    geom::LineCap::Butt,
-    geom::LineJoin::Miter,
+    geom.LineCap.Butt,
+    geom.LineJoin.Miter,
     4.0,
     0.25,
   ) {
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       println("sn accepted?!");
     },
-    Result::Err(e) => {
-      println("sn ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("sn ${geom.errMsg(e)}");
     },
   }
-  match geom::strokeOutline(
+  match geom.strokeOutline(
     [1.0, 1.0, 4.0, 1.0],
     false,
     2.0,
-    geom::LineCap::Butt,
-    geom::LineJoin::Miter,
+    geom.LineCap.Butt,
+    geom.LineJoin.Miter,
     4.0,
     0.0,
   ) {
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       println("st accepted?!");
     },
-    Result::Err(e) => {
-      println("st ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("st ${geom.errMsg(e)}");
     },
   }
 
@@ -616,77 +616,77 @@ fn main() -> i32 {
   // corners a quarter (64), edges half (128), the center full (255) —
   // the exact quarter-grid bytes the supersample law answers, where the
   // hard fill paints five pixel centers.
-  let m1 = image::maskClear(4, 4);
+  let m1 = image.maskClear(4, 4);
   let rectC: Array[f64] = [0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5];
-  match geom::fillRingsCov(m1, geom::Poly { xy: rectC, ringEnds: [4] }, geom::FillRule::Nonzero) {
-    Result::Ok(n) => {
+  match geom.fillRingsCov(m1, geom.Poly { xy: rectC, ringEnds: [4] }, geom.FillRule.Nonzero) {
+    Result.Ok(n) => {
       println("cRect ${n} sum=${covSum(m1)} ${covStr(m1)}");
     },
-    Result::Err(e) => {
-      println("cRect err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("cRect err ${geom.errMsg(e)}");
     },
   }
   // The pixel-cutting rectangle (2.0, 0.5)-(4.0, 2.5): columns 2 and 3
   // full horizontally, the top and bottom rows half covered vertically —
   // the exact vertical quarters, no sliver anywhere.
-  let m2 = image::maskClear(4, 4);
+  let m2 = image.maskClear(4, 4);
   let rectE: Array[f64] = [2.0, 0.5, 4.0, 0.5, 4.0, 2.5, 2.0, 2.5];
-  match geom::fillRingsCov(m2, geom::Poly { xy: rectE, ringEnds: [4] }, geom::FillRule::Nonzero) {
-    Result::Ok(n) => {
+  match geom.fillRingsCov(m2, geom.Poly { xy: rectE, ringEnds: [4] }, geom.FillRule.Nonzero) {
+    Result.Ok(n) => {
       println("cEdge ${n} sum=${covSum(m2)} ${covStr(m2)}");
     },
-    Result::Err(e) => {
-      println("cEdge err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("cEdge err ${geom.errMsg(e)}");
     },
   }
   // The slanted triangle (0,0)-(4,0)-(0,4): the hypotenuse quantizes to
   // the quarters the four sub-scanlines see — the JS twin recomputes
   // every byte from THE COVERAGE law.
-  let m3 = image::maskClear(4, 4);
+  let m3 = image.maskClear(4, 4);
   let triC: Array[f64] = [0.0, 0.0, 4.0, 0.0, 0.0, 4.0];
-  match geom::fillRingsCov(m3, geom::Poly { xy: triC, ringEnds: [3] }, geom::FillRule::Nonzero) {
-    Result::Ok(n) => {
+  match geom.fillRingsCov(m3, geom.Poly { xy: triC, ringEnds: [3] }, geom.FillRule.Nonzero) {
+    Result.Ok(n) => {
       println("cTri ${n} sum=${covSum(m3)} ${covStr(m3)}");
     },
-    Result::Err(e) => {
-      println("cTri err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("cTri err ${geom.errMsg(e)}");
     },
   }
   // The hole law rides the same walk: an outer square with a reversed
   // inner ring — the band coverage 255, the hole coverage 0.
-  let m4 = image::maskClear(4, 4);
+  let m4 = image.maskClear(4, 4);
   let outerC: Array[f64] = [0.5, 0.5, 4.5, 0.5, 4.5, 4.5, 0.5, 4.5];
   let innerRevC: Array[f64] = [1.5, 3.5, 3.5, 3.5, 3.5, 1.5, 1.5, 1.5];
-  let polyHoleC = geom::Poly { xy: joinPts(outerC, innerRevC), ringEnds: [4, 8] };
-  match geom::fillRingsCov(m4, polyHoleC, geom::FillRule::Nonzero) {
-    Result::Ok(n) => {
+  let polyHoleC = geom.Poly { xy: joinPts(outerC, innerRevC), ringEnds: [4, 8] };
+  match geom.fillRingsCov(m4, polyHoleC, geom.FillRule.Nonzero) {
+    Result.Ok(n) => {
       println("cHole ${n} sum=${covSum(m4)} ${covStr(m4)}");
     },
-    Result::Err(e) => {
-      println("cHole err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("cHole err ${geom.errMsg(e)}");
     },
   }
   // The twin law: an axis-aligned rect whose edges sit on whole pixels
   // answers the SAME bytes through the hard fill (into an image, color 7)
   // and the coverage fill (into a mask) — read back as 0/255.
-  let imgTwin = image::newImage(4, 3);
+  let imgTwin = image.newImage(4, 3);
   let rectT: Array[f64] = [1.0, 1.0, 3.0, 1.0, 3.0, 3.0, 1.0, 3.0];
-  let mTwin = image::maskClear(4, 3);
-  match geom::fillRings(
+  let mTwin = image.maskClear(4, 3);
+  match geom.fillRings(
     imgTwin,
-    geom::Poly { xy: rectT, ringEnds: [4] },
-    geom::FillRule::Nonzero,
+    geom.Poly { xy: rectT, ringEnds: [4] },
+    geom.FillRule.Nonzero,
     7,
     7,
     7,
   ) {
-    Result::Ok(_) => {
-      match geom::fillRingsCov(
+    Result.Ok(_) => {
+      match geom.fillRingsCov(
         mTwin,
-        geom::Poly { xy: rectT, ringEnds: [4] },
-        geom::FillRule::Nonzero,
+        geom.Poly { xy: rectT, ringEnds: [4] },
+        geom.FillRule.Nonzero,
       ) {
-        Result::Ok(_) => {
+        Result.Ok(_) => {
           let mut same = true;
           let mut i = 0;
           while i < 4 * 3 {
@@ -702,44 +702,44 @@ fn main() -> i32 {
           }
           println("cTwin same=${same}");
         },
-        Result::Err(e) => {
-          println("cTwin cov err ${geom::errMsg(e)}");
+        Result.Err(e) => {
+          println("cTwin cov err ${geom.errMsg(e)}");
         },
       }
     },
-    Result::Err(e) => {
-      println("cTwin fill err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("cTwin fill err ${geom.errMsg(e)}");
     },
   }
   // The maskOver union: pixel-wise max, exact where either side is exact.
-  let mo1 = image::maskClear(2, 2);
-  image::maskSet(mo1, 0, 0, 128);
-  image::maskSet(mo1, 1, 1, 255);
-  let mo2 = image::maskClear(2, 2);
-  image::maskSet(mo2, 0, 0, 64);
-  image::maskSet(mo2, 1, 0, 200);
-  image::maskSet(mo2, 0, 1, 255);
-  match image::maskOver(mo1, mo2) {
-    Result::Ok(m) => {
-      println("cOver ${covStr(m)} get=${image::maskGet(m, 1, 1)},${image::maskGet(m, 5, 5)},${image::maskGet(m, -1, 0)}");
+  let mo1 = image.maskClear(2, 2);
+  image.maskSet(mo1, 0, 0, 128);
+  image.maskSet(mo1, 1, 1, 255);
+  let mo2 = image.maskClear(2, 2);
+  image.maskSet(mo2, 0, 0, 64);
+  image.maskSet(mo2, 1, 0, 200);
+  image.maskSet(mo2, 0, 1, 255);
+  match image.maskOver(mo1, mo2) {
+    Result.Ok(m) => {
+      println("cOver ${covStr(m)} get=${image.maskGet(m, 1, 1)},${image.maskGet(m, 5, 5)},${image.maskGet(m, -1, 0)}");
     },
-    Result::Err(e) => {
-      println("cOver err ${image::errMsg(e)}");
+    Result.Err(e) => {
+      println("cOver err ${image.errMsg(e)}");
     },
   }
-  match image::maskOver(mo1, image::maskClear(3, 2)) {
-    Result::Ok(_) => {
+  match image.maskOver(mo1, image.maskClear(3, 2)) {
+    Result.Ok(_) => {
       println("cOverMis accepted?!");
     },
-    Result::Err(e) => {
-      println("cOverMis ${image::errMsg(e)}");
+    Result.Err(e) => {
+      println("cOverMis ${image.errMsg(e)}");
     },
   }
   // The anti-aliased paint path end to end: the triangle's coverage mask
   // onto an opaque green surface through maskOnto, blue at alpha 255 —
   // the interior writes its color bit for bit, the hypotenuse blends
   // through combineAlpha, the untouched pixel keeps the background.
-  let mut bg = image::rgbaNew(4, 4);
+  let mut bg = image.rgbaNew(4, 4);
   let mut i5 = 0;
   while i5 < 16 {
     bg.pixels[i5 * 4] = 0;
@@ -748,10 +748,10 @@ fn main() -> i32 {
     bg.pixels[i5 * 4 + 3] = 255;
     i5 += 1;
   }
-  let m5 = image::maskClear(4, 4);
-  match geom::fillRingsCov(m5, geom::Poly { xy: triC, ringEnds: [3] }, geom::FillRule::Nonzero) {
-    Result::Ok(_) => {
-      let painted = image::maskOnto(bg, m5, 0, 0, 0, 0, 255, 255);
+  let m5 = image.maskClear(4, 4);
+  match geom.fillRingsCov(m5, geom.Poly { xy: triC, ringEnds: [3] }, geom.FillRule.Nonzero) {
+    Result.Ok(_) => {
+      let painted = image.maskOnto(bg, m5, 0, 0, 0, 0, 255, 255);
       let pxAt = fn(x: i32, y: i32) -> string {
         let at = (y * 4 + x) * 4;
         "${bg.pixels[at]},${bg.pixels[at + 1]},${bg.pixels[at + 2]},${bg.pixels[at + 3]}"
@@ -760,46 +760,46 @@ fn main() -> i32 {
         "cPaint ${painted} in=${pxAt(0, 1)} edge=${pxAt(3, 0)} out=${pxAt(3, 3)} sum=${covSum(m5)}",
       );
     },
-    Result::Err(e) => {
-      println("cPaint fill err ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("cPaint fill err ${geom.errMsg(e)}");
     },
   }
   // The coverage refusals: zero-sided mask, odd-length run, non-finite
   // coordinate — every one before a byte moves.
-  match geom::fillRingsCov(
-    image::maskClear(0, 3),
-    geom::Poly { xy: rectC, ringEnds: [4] },
-    geom::FillRule::Nonzero,
+  match geom.fillRingsCov(
+    image.maskClear(0, 3),
+    geom.Poly { xy: rectC, ringEnds: [4] },
+    geom.FillRule.Nonzero,
   ) {
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       println("cZ accepted?!");
     },
-    Result::Err(e) => {
-      println("cZ ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("cZ ${geom.errMsg(e)}");
     },
   }
-  match geom::fillRingsCov(
-    image::maskClear(4, 4),
-    geom::Poly { xy: [1.0, 1.0, 2.0, 2.0, 3.0], ringEnds: [] },
-    geom::FillRule::Nonzero,
+  match geom.fillRingsCov(
+    image.maskClear(4, 4),
+    geom.Poly { xy: [1.0, 1.0, 2.0, 2.0, 3.0], ringEnds: [] },
+    geom.FillRule.Nonzero,
   ) {
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       println("cOdd accepted?!");
     },
-    Result::Err(e) => {
-      println("cOdd ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("cOdd ${geom.errMsg(e)}");
     },
   }
-  match geom::fillRingsCov(
-    image::maskClear(4, 4),
-    geom::Poly { xy: [0.0, 0.0, nan, 1.0, 2.0, 2.0], ringEnds: [] },
-    geom::FillRule::Nonzero,
+  match geom.fillRingsCov(
+    image.maskClear(4, 4),
+    geom.Poly { xy: [0.0, 0.0, nan, 1.0, 2.0, 2.0], ringEnds: [] },
+    geom.FillRule.Nonzero,
   ) {
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       println("cNan accepted?!");
     },
-    Result::Err(e) => {
-      println("cNan ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("cNan ${geom.errMsg(e)}");
     },
   }
   0

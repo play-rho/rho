@@ -69,14 +69,14 @@
 /// fn main() -> i32 {
 ///   // Write a little-endian pair and a byte, read them back through the
 ///   // cursor: the reads answer just the value, no position threaded.
-///   let mut w = io::writer();
+///   let mut w = io.writer();
 ///   w.writeU16LE(0x0102);
 ///   w.writeByte(0x7F);
-///   let mut r = io::overBytes(w.intoBytes());
-///   if let Result::Ok(v) = r.readU16LE() {
+///   let mut r = io.overBytes(w.intoBytes());
+///   if let Result.Ok(v) = r.readU16LE() {
 ///     println("pair ${v}");
 ///   }
-///   if let Result::Ok(v) = r.readByte() {
+///   if let Result.Ok(v) = r.readByte() {
 ///     println("byte ${v} left ${r.remaining()}");
 ///   }
 ///   0
@@ -122,18 +122,18 @@ pub enum IoErr {
 /// length" — display text, not an API; match the variants.
 pub fn errMsg(e: IoErr) -> string {
   match e {
-    IoErr::Truncated(_) => "truncated",
-    IoErr::OutOfRange(_) => "out of range",
-    IoErr::NegativeLength(_) => "negative length",
+    IoErr.Truncated(_) => "truncated",
+    IoErr.OutOfRange(_) => "out of range",
+    IoErr.NegativeLength(_) => "negative length",
   }
 }
 
 /// The position the failed call was asked at.
 pub fn errPos(e: IoErr) -> i32 {
   match e {
-    IoErr::Truncated(p) => p,
-    IoErr::OutOfRange(p) => p,
-    IoErr::NegativeLength(p) => p,
+    IoErr.Truncated(p) => p,
+    IoErr.OutOfRange(p) => p,
+    IoErr.NegativeLength(p) => p,
   }
 }
 
@@ -183,13 +183,13 @@ pub struct Reader {
 ///
 /// fn main() -> i32 {
 ///   let mut b = Bytes.new();
-///   bytesio::writeU16LE(b, 0x0102);
-///   let mut r = io::overBytes(b);
-///   if let Result::Ok(v) = r.readU16LE() {
+///   bytesio.writeU16LE(b, 0x0102);
+///   let mut r = io.overBytes(b);
+///   if let Result.Ok(v) = r.readU16LE() {
 ///     println("${v}");
 ///   }
-///   if let Result::Err(e) = r.readU16LE() {
-///     println("${io::errMsg(e)} at ${io::errPos(e)}");
+///   if let Result.Err(e) = r.readU16LE() {
+///     println("${io.errMsg(e)} at ${io.errPos(e)}");
 ///   }
 ///   0
 /// }
@@ -198,7 +198,7 @@ pub struct Reader {
 /// Prints `258`, then `truncated at 2` — the value, then the end-of-input
 /// failure positioned at the exhausted cursor.
 pub fn overBytes(b: Bytes) -> Reader {
-  Reader { src: IoSrc::Content(b), fill: fn(m: i32) -> Bytes {
+  Reader { src: IoSrc.Content(b), fill: fn(m: i32) -> Bytes {
     let _ = m;
     Bytes.new()
   }, buf: Bytes.new(), head: 0, pos: 0, atEnd: false }
@@ -222,8 +222,8 @@ pub fn overBytes(b: Bytes) -> Reader {
 ///
 /// fn main() -> i32 {
 ///   let xs: Array[byte] = [9, 8, 7];
-///   let mut r = io::overArray(xs);
-///   if let Result::Ok(v) = r.readByte() {
+///   let mut r = io.overArray(xs);
+///   if let Result.Ok(v) = r.readByte() {
 ///     println("${v} ${r.remaining()}");
 ///   }
 ///   0
@@ -238,7 +238,7 @@ pub fn overArray(xs: Array[byte]) -> Reader {
     copy.push(xs[i]);
     i += 1;
   }
-  Reader { src: IoSrc::Content(copy), fill: fn(m: i32) -> Bytes {
+  Reader { src: IoSrc.Content(copy), fill: fn(m: i32) -> Bytes {
     let _ = m;
     Bytes.new()
   }, buf: Bytes.new(), head: 0, pos: 0, atEnd: false }
@@ -260,7 +260,7 @@ pub fn overArray(xs: Array[byte]) -> Reader {
 ///
 /// - a `Reader` at position 0 over the stream
 pub fn overHost(id: i32) -> Reader {
-  Reader { src: IoSrc::Stream, fill: fn(m: i32) -> Bytes {
+  Reader { src: IoSrc.Stream, fill: fn(m: i32) -> Bytes {
     streamRead(id, m)
   }, buf: Bytes.new(), head: 0, pos: 0, atEnd: false }
 }
@@ -293,7 +293,7 @@ impl Reader {
   // The bytes still unread for the active source.
   fn unread(self) -> i32 {
     match self.src {
-      IoSrc::Content(b) => {
+      IoSrc.Content(b) => {
         let left = b.len() - self.pos;
         if left < 0 {
           0
@@ -301,7 +301,7 @@ impl Reader {
           left
         }
       },
-      IoSrc::Stream => self.buf.len() - self.head,
+      IoSrc.Stream => self.buf.len() - self.head,
     }
   }
 
@@ -312,8 +312,8 @@ impl Reader {
   // said so.
   fn endReached(self) -> bool {
     match self.src {
-      IoSrc::Content(_) => true,
-      IoSrc::Stream => self.atEnd,
+      IoSrc.Content(_) => true,
+      IoSrc.Stream => self.atEnd,
     }
   }
 
@@ -329,14 +329,14 @@ impl Reader {
       return true;
     }
     match self.src {
-      IoSrc::Content(_) => false,
-      IoSrc::Stream => {
+      IoSrc.Content(_) => false,
+      IoSrc.Stream => {
         while !self.atEnd && self.unread() < n {
           let chunk = self.fill(n - self.unread());
           if chunk.len() == 0 {
             self.atEnd = true;
           } else {
-            bytesio::extendFrom(self.buf, chunk);
+            bytesio.extendFrom(self.buf, chunk);
           }
         }
         self.unread() >= n
@@ -348,12 +348,12 @@ impl Reader {
   // called after `ensure` answered true.
   fn take(mut self) -> i32 {
     match self.src {
-      IoSrc::Content(b) => {
+      IoSrc.Content(b) => {
         let v = b[self.pos];
         self.pos += 1;
         v
       },
-      IoSrc::Stream => {
+      IoSrc.Stream => {
         let v = self.buf[self.head];
         self.head += 1;
         if self.head == self.buf.len() {
@@ -370,8 +370,8 @@ impl Reader {
   // called in range (the scan and copy loops check).
   fn byteAt(self, i: i32) -> i32 {
     match self.src {
-      IoSrc::Content(b) => b[i],
-      IoSrc::Stream => self.buf[i - self.pos + self.head],
+      IoSrc.Content(b) => b[i],
+      IoSrc.Stream => self.buf[i - self.pos + self.head],
     }
   }
 
@@ -379,10 +379,10 @@ impl Reader {
   // a drained host buffer.
   fn consumeTo(mut self, n: i32) {
     match self.src {
-      IoSrc::Content(_) => {
+      IoSrc.Content(_) => {
         self.pos = n;
       },
-      IoSrc::Stream => {
+      IoSrc.Stream => {
         self.head += n - self.pos;
         self.pos = n;
         if self.head == self.buf.len() {
@@ -398,8 +398,8 @@ impl Reader {
   // otherwise whether a host pull landed any bytes.
   fn pullMore(mut self) -> bool {
     match self.src {
-      IoSrc::Content(_) => false,
-      IoSrc::Stream => {
+      IoSrc.Content(_) => false,
+      IoSrc.Stream => {
         if self.atEnd {
           return false;
         }
@@ -408,7 +408,7 @@ impl Reader {
           self.atEnd = true;
           return false;
         }
-        bytesio::extendFrom(self.buf, chunk);
+        bytesio.extendFrom(self.buf, chunk);
         true
       },
     }
@@ -442,16 +442,16 @@ impl Reader {
   ///   let mut b = Bytes.new();
   ///   b.push(1);
   ///   b.push(2);
-  ///   let mut r = io::overBytes(b);
+  ///   let mut r = io.overBytes(b);
   ///   match r.read(2) {
-  ///     Result::Ok(Option::Some(bytes)) => println("got ${bytes.len()}"),
-  ///     Result::Ok(Option::None) => println("end"),
-  ///     Result::Err(e) => println("err ${io::errMsg(e)}"),
+  ///     Result.Ok(Option.Some(bytes)) => println("got ${bytes.len()}"),
+  ///     Result.Ok(Option.None) => println("end"),
+  ///     Result.Err(e) => println("err ${io.errMsg(e)}"),
   ///   }
   ///   match r.read(1) {
-  ///     Result::Ok(Option::Some(_)) => println("more"),
-  ///     Result::Ok(Option::None) => println("end"),
-  ///     Result::Err(e) => println("err ${io::errMsg(e)}"),
+  ///     Result.Ok(Option.Some(_)) => println("more"),
+  ///     Result.Ok(Option.None) => println("end"),
+  ///     Result.Err(e) => println("err ${io.errMsg(e)}"),
   ///   }
   ///   0
   /// }
@@ -461,16 +461,16 @@ impl Reader {
   /// `Ok(None)`.
   pub fn read(mut self, n: i32) -> Result[Option[Bytes], IoErr] {
     if n < 0 {
-      return Result::Err(IoErr::NegativeLength(self.pos));
+      return Result.Err(IoErr.NegativeLength(self.pos));
     }
     if n == 0 {
-      return Result::Ok(Option::Some(Bytes.new()));
+      return Result.Ok(Option.Some(Bytes.new()));
     }
     if !self.ensure(n) {
       if self.unread() == 0 && self.endReached() {
-        return Result::Ok(Option::None);
+        return Result.Ok(Option.None);
       }
-      return Result::Err(IoErr::Truncated(self.pos));
+      return Result.Err(IoErr.Truncated(self.pos));
     }
     let mut out = Bytes.new(n);
     let mut i = 0;
@@ -478,7 +478,7 @@ impl Reader {
       out.push(self.take());
       i += 1;
     }
-    Result::Ok(Option::Some(out))
+    Result.Ok(Option.Some(out))
   }
 
   /// Every remaining byte, as a fresh `Bytes`: a drain. An exhausted
@@ -494,9 +494,9 @@ impl Reader {
   /// fn main() -> i32 {
   ///   let mut b = Bytes.new();
   ///   b.push(65);
-  ///   let mut r = io::overBytes(b);
+  ///   let mut r = io.overBytes(b);
   ///   let _ = r.readByte();
-  ///   if let Result::Ok(rest) = r.readAll() {
+  ///   if let Result.Ok(rest) = r.readAll() {
   ///     println("rest ${rest.len()}");
   ///   }
   ///   0
@@ -508,7 +508,7 @@ impl Reader {
   pub fn readAll(mut self) -> Result[Bytes, IoErr] {
     let mut out = Bytes.new(self.unread());
     match self.src {
-      IoSrc::Content(b) => {
+      IoSrc.Content(b) => {
         let mut i = self.pos;
         while i < b.len() {
           out.push(b[i]);
@@ -516,7 +516,7 @@ impl Reader {
         }
         self.pos = b.len();
       },
-      IoSrc::Stream => {
+      IoSrc.Stream => {
         while self.head < self.buf.len() {
           out.push(self.buf[self.head]);
           self.head += 1;
@@ -539,7 +539,7 @@ impl Reader {
         }
       },
     }
-    Result::Ok(out)
+    Result.Ok(out)
   }
 
   /// Bytes up to and including the first `delim` byte, as a fresh
@@ -568,12 +568,12 @@ impl Reader {
   ///   b.push(3);
   ///   b.push(0);
   ///   b.push(4);
-  ///   let mut r = io::overBytes(b);
-  ///   if let Result::Ok(frame) = r.readUntil(0) {
+  ///   let mut r = io.overBytes(b);
+  ///   if let Result.Ok(frame) = r.readUntil(0) {
   ///     println("frame ${frame.len()} at ${r.position()}");
   ///   }
-  ///   if let Result::Err(e) = r.readUntil(0) {
-  ///     println("${io::errMsg(e)} at ${io::errPos(e)}");
+  ///   if let Result.Err(e) = r.readUntil(0) {
+  ///     println("${io.errMsg(e)} at ${io.errPos(e)}");
   ///   }
   ///   0
   /// }
@@ -584,7 +584,7 @@ impl Reader {
   pub fn readUntil(mut self, delim: i32) -> Result[Bytes, IoErr] {
     let want = delim & 0xFF;
     match self.scanPull(want) {
-      Option::Some(end) => {
+      Option.Some(end) => {
         let mut out = Bytes.new(end + 1 - self.pos);
         let mut i = self.pos;
         while i <= end {
@@ -592,9 +592,9 @@ impl Reader {
           i += 1;
         }
         self.consumeTo(end + 1);
-        Result::Ok(out)
+        Result.Ok(out)
       },
-      Option::None => Result::Err(IoErr::Truncated(self.pos)),
+      Option.None => Result.Err(IoErr.Truncated(self.pos)),
     }
   }
 
@@ -606,12 +606,12 @@ impl Reader {
       let mut k = 0;
       while k < total {
         if self.byteAt(self.pos + k) == want {
-          return Option::Some(self.pos + k);
+          return Option.Some(self.pos + k);
         }
         k += 1;
       }
       if !self.pullMore() {
-        return Option::None;
+        return Option.None;
       }
     }
   }
@@ -627,12 +627,12 @@ impl Reader {
   /// fn main() -> i32 {
   ///   let mut b = Bytes.new();
   ///   b.push(0xAB);
-  ///   let mut r = io::overBytes(b);
-  ///   if let Result::Ok(v) = r.readByte() {
+  ///   let mut r = io.overBytes(b);
+  ///   if let Result.Ok(v) = r.readByte() {
   ///     println("${v}");
   ///   }
-  ///   if let Result::Err(e) = r.readByte() {
-  ///     println("${io::errMsg(e)} at ${io::errPos(e)}");
+  ///   if let Result.Err(e) = r.readByte() {
+  ///     println("${io.errMsg(e)} at ${io.errPos(e)}");
   ///   }
   ///   0
   /// }
@@ -642,9 +642,9 @@ impl Reader {
   /// exhausted cursor the read was ASKED at, not the missing byte.
   pub fn readByte(mut self) -> Result[i32, IoErr] {
     if !self.ensure(1) {
-      return Result::Err(IoErr::Truncated(self.pos));
+      return Result.Err(IoErr.Truncated(self.pos));
     }
-    Result::Ok(self.take())
+    Result.Ok(self.take())
   }
 
   /// One byte sign-extended to i32: 0x80 reads as -128.
@@ -655,27 +655,27 @@ impl Reader {
     } else {
       v
     };
-    Result::Ok(sv)
+    Result.Ok(sv)
   }
 
   /// Two bytes little-endian, 0..65535.
   pub fn readU16LE(mut self) -> Result[i32, IoErr] {
     if !self.ensure(2) {
-      return Result::Err(IoErr::Truncated(self.pos));
+      return Result.Err(IoErr.Truncated(self.pos));
     }
     let b0 = self.take();
     let b1 = self.take();
-    Result::Ok(b0 | b1 << 8)
+    Result.Ok(b0 | b1 << 8)
   }
 
   /// Two bytes big-endian, 0..65535.
   pub fn readU16BE(mut self) -> Result[i32, IoErr] {
     if !self.ensure(2) {
-      return Result::Err(IoErr::Truncated(self.pos));
+      return Result.Err(IoErr.Truncated(self.pos));
     }
     let b0 = self.take();
     let b1 = self.take();
-    Result::Ok(b0 << 8 | b1)
+    Result.Ok(b0 << 8 | b1)
   }
 
   /// Two bytes little-endian, sign-extended: FF FF is -1, not 65535.
@@ -686,7 +686,7 @@ impl Reader {
     } else {
       v
     };
-    Result::Ok(sv)
+    Result.Ok(sv)
   }
 
   /// Two bytes big-endian, sign-extended.
@@ -697,7 +697,7 @@ impl Reader {
     } else {
       v
     };
-    Result::Ok(sv)
+    Result.Ok(sv)
   }
 
   /// Four bytes little-endian as the two's-complement i32 the bits spell.
@@ -710,14 +710,14 @@ impl Reader {
   ///
   /// fn main() -> i32 {
   ///   let mut b = Bytes.new();
-  ///   bytesio::writeU32LE(b, 0x01020304);
-  ///   let mut r = io::overBytes(b);
-  ///   if let Result::Ok(v) = r.readU32LE() {
+  ///   bytesio.writeU32LE(b, 0x01020304);
+  ///   let mut r = io.overBytes(b);
+  ///   if let Result.Ok(v) = r.readU32LE() {
   ///     println("${v}");
   ///   }
   ///   let _ = r.seek(1);
-  ///   if let Result::Err(e) = r.readU32LE() {
-  ///     println("${io::errMsg(e)} at ${io::errPos(e)}");
+  ///   if let Result.Err(e) = r.readU32LE() {
+  ///     println("${io.errMsg(e)} at ${io.errPos(e)}");
   ///   }
   ///   0
   /// }
@@ -727,25 +727,25 @@ impl Reader {
   /// bytes left fails at the position it was ASKED at, never a trap.
   pub fn readU32LE(mut self) -> Result[i32, IoErr] {
     if !self.ensure(4) {
-      return Result::Err(IoErr::Truncated(self.pos));
+      return Result.Err(IoErr.Truncated(self.pos));
     }
     let b0 = self.take();
     let b1 = self.take();
     let b2 = self.take();
     let b3 = self.take();
-    Result::Ok(b0 | b1 << 8 | b2 << 16 | b3 << 24)
+    Result.Ok(b0 | b1 << 8 | b2 << 16 | b3 << 24)
   }
 
   /// Four bytes big-endian as the two's-complement i32 the bits spell.
   pub fn readU32BE(mut self) -> Result[i32, IoErr] {
     if !self.ensure(4) {
-      return Result::Err(IoErr::Truncated(self.pos));
+      return Result.Err(IoErr.Truncated(self.pos));
     }
     let b0 = self.take();
     let b1 = self.take();
     let b2 = self.take();
     let b3 = self.take();
-    Result::Ok(b0 << 24 | b1 << 16 | b2 << 8 | b3)
+    Result.Ok(b0 << 24 | b1 << 16 | b2 << 8 | b3)
   }
 
   /// Signed intent alias of readU32LE: the four bits are already the
@@ -769,13 +769,13 @@ impl Reader {
       v = v | (b & 0xFF) as i64 << k * 8;
       k += 1;
     }
-    Result::Ok(v)
+    Result.Ok(v)
   }
 
   /// Eight bytes big-endian as the two's-complement i64 the bits spell.
   pub fn readU64BE(mut self) -> Result[i64, IoErr] {
     if !self.ensure(8) {
-      return Result::Err(IoErr::Truncated(self.pos));
+      return Result.Err(IoErr.Truncated(self.pos));
     }
     let mut v: i64 = 0;
     let mut k = 0;
@@ -784,7 +784,7 @@ impl Reader {
       v = v << 8 | (b & 0xFF) as i64;
       k += 1;
     }
-    Result::Ok(v)
+    Result.Ok(v)
   }
 
   /// Signed intent alias of readU64LE (rho's i64 is already signed).
@@ -820,8 +820,8 @@ impl Reader {
   ///   b.push(1);
   ///   b.push(2);
   ///   b.push(3);
-  ///   let mut r = io::overBytes(b);
-  ///   if let Result::Ok(at) = r.skip(2) {
+  ///   let mut r = io.overBytes(b);
+  ///   if let Result.Ok(at) = r.skip(2) {
   ///     println("${at} ${r.remaining()}");
   ///   }
   ///   0
@@ -831,13 +831,13 @@ impl Reader {
   /// Prints `2 1` — the cursor after the skip, one byte left.
   pub fn skip(mut self, n: i32) -> Result[i32, IoErr] {
     if n < 0 {
-      return Result::Err(IoErr::NegativeLength(self.pos));
+      return Result.Err(IoErr.NegativeLength(self.pos));
     }
     if !self.ensure(n) {
-      return Result::Err(IoErr::Truncated(self.pos));
+      return Result.Err(IoErr.Truncated(self.pos));
     }
     self.consumeTo(self.pos + n);
-    Result::Ok(self.pos)
+    Result.Ok(self.pos)
   }
 
   /// Move the cursor to `to` and answer it; `to` outside the readable
@@ -855,10 +855,10 @@ impl Reader {
   /// - the new position, or the positioned `IoErr`
   pub fn seek(mut self, to: i32) -> Result[i32, IoErr] {
     if to < 0 || to > self.pos + self.unread() {
-      return Result::Err(IoErr::OutOfRange(self.pos));
+      return Result.Err(IoErr.OutOfRange(self.pos));
     }
     self.consumeTo(to);
-    Result::Ok(to)
+    Result.Ok(to)
   }
 }
 
@@ -881,10 +881,10 @@ pub struct Writer {
 /// import "std/hex";
 ///
 /// fn main() -> i32 {
-///   let mut w = io::writer();
+///   let mut w = io.writer();
 ///   w.writeU16LE(0x0102);
 ///   w.writeByte(0xFF);
-///   println(hex::encode(w.intoBytes(), false));
+///   println(hex.encode(w.intoBytes(), false));
 ///   0
 /// }
 /// ```
@@ -903,87 +903,87 @@ impl Writer {
   /// writes its two's-complement low byte, exactly what the language's
   /// byte store does).
   pub fn writeByte(mut self, v: i32) {
-    bytesio::writeU8(self.buf, v);
+    bytesio.writeU8(self.buf, v);
   }
 
   /// Append one byte from an i32's low byte — the signed spelling of
   /// writeByte.
   pub fn writeI8(mut self, v: i32) {
-    bytesio::writeI8(self.buf, v);
+    bytesio.writeI8(self.buf, v);
   }
 
   /// Append two bytes, low byte first.
   pub fn writeU16LE(mut self, v: i32) {
-    bytesio::writeU16LE(self.buf, v);
+    bytesio.writeU16LE(self.buf, v);
   }
 
   /// Append two bytes, high byte first.
   pub fn writeU16BE(mut self, v: i32) {
-    bytesio::writeU16BE(self.buf, v);
+    bytesio.writeU16BE(self.buf, v);
   }
 
   /// Signed intent alias of writeU16LE (the low 16 bits are the two's
   /// complement: writeI16LE(-1) appends FF FF).
   pub fn writeI16LE(mut self, v: i32) {
-    bytesio::writeI16LE(self.buf, v);
+    bytesio.writeI16LE(self.buf, v);
   }
 
   /// Signed intent alias of writeU16BE.
   pub fn writeI16BE(mut self, v: i32) {
-    bytesio::writeI16BE(self.buf, v);
+    bytesio.writeI16BE(self.buf, v);
   }
 
   /// Append four bytes, least significant first.
   pub fn writeU32LE(mut self, v: i32) {
-    bytesio::writeU32LE(self.buf, v);
+    bytesio.writeU32LE(self.buf, v);
   }
 
   /// Append four bytes, most significant first.
   pub fn writeU32BE(mut self, v: i32) {
-    bytesio::writeU32BE(self.buf, v);
+    bytesio.writeU32BE(self.buf, v);
   }
 
   /// Signed intent alias of writeU32LE.
   pub fn writeI32LE(mut self, v: i32) {
-    bytesio::writeI32LE(self.buf, v);
+    bytesio.writeI32LE(self.buf, v);
   }
 
   /// Signed intent alias of writeU32BE.
   pub fn writeI32BE(mut self, v: i32) {
-    bytesio::writeI32BE(self.buf, v);
+    bytesio.writeI32BE(self.buf, v);
   }
 
   /// Append eight bytes, least significant first.
   pub fn writeU64LE(mut self, v: i64) {
-    bytesio::writeU64LE(self.buf, v);
+    bytesio.writeU64LE(self.buf, v);
   }
 
   /// Append eight bytes, most significant first.
   pub fn writeU64BE(mut self, v: i64) {
-    bytesio::writeU64BE(self.buf, v);
+    bytesio.writeU64BE(self.buf, v);
   }
 
   /// Signed intent alias of writeU64LE.
   pub fn writeI64LE(mut self, v: i64) {
-    bytesio::writeI64LE(self.buf, v);
+    bytesio.writeI64LE(self.buf, v);
   }
 
   /// Signed intent alias of writeU64BE.
   pub fn writeI64BE(mut self, v: i64) {
-    bytesio::writeI64BE(self.buf, v);
+    bytesio.writeI64BE(self.buf, v);
   }
 
   /// Append every byte of `src`, copying: the buffers stay independent,
   /// and later writes to either never affect the other (the bytesio
   /// `extendFrom` law).
   pub fn writeBytes(mut self, src: Bytes) {
-    bytesio::extendFrom(self.buf, src);
+    bytesio.extendFrom(self.buf, src);
   }
 
   /// Append the UTF-8 bytes of `s` (the exact byte sequence the string
   /// holds in memory, one code point at a time).
   pub fn writeStr(mut self, s: string) {
-    bytesio::extendFrom(self.buf, s.intoBytes());
+    bytesio.extendFrom(self.buf, s.intoBytes());
   }
 
   /// Bytes written so far. Writers are append-only, so this IS the write
@@ -1003,7 +1003,7 @@ impl Writer {
   /// import "std/io";
   ///
   /// fn main() -> i32 {
-  ///   let mut w = io::writer();
+  ///   let mut w = io.writer();
   ///   w.writeU32BE(1);
   ///   let b = w.intoBytes();
   ///   w.writeByte(9);

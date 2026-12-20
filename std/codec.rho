@@ -35,7 +35,7 @@
 ///   byte per 254 (plus the delimiter), the worst case is bounded and
 ///   deterministic, and no payload byte is spelled as an escape. A frame
 ///   on the wire is the codeword plus the 0x00 delimiter — exactly what
-///   `Reader::readUntil(0)` hands over.
+///   `Reader.readUntil(0)` hands over.
 /// - CHECKSUM FRAMING is `payload ++ CRC-32(payload) (little-endian,
 ///   std/hash's crc32Bytes)`, COBS-stuffed, delimiter appended. The
 ///   checksum is computed over the RAW payload — stuffing is transport
@@ -51,7 +51,7 @@
 /// asking position, and the element's read remaps it once, here),
 /// `Overlong` at its first byte, `BadTag`/`BadFrame` with a reason and a
 /// position — and nothing on this module ever traps.
-/// The `From[io::IoErr]` bridge carries the reader's own positioned
+/// The `From[io.IoErr]` bridge carries the reader's own positioned
 /// failures across once, at the unit's top, so the decode methods write
 /// plain `?` (spec/style.md's error convention). Round trips are exact:
 /// encode ∘ decode is the identity for every value the encoders accept,
@@ -76,24 +76,24 @@
 ///
 /// fn main() -> i32 {
 ///   // Tag three fields, walk them back: no index arithmetic anywhere.
-///   let mut e = codec::encoder();
+///   let mut e = codec.encoder();
 ///   let _ = e.varint(1, 1337);
 ///   let _ = e.text(2, "temp");
 ///   let _ = e.fixed32(3, 3300);
-///   let mut r = io::overBytes(e.intoBytes());
-///   let mut d = codec::decoder(r);
-///   if let Result::Ok(v) = d.uvarintField(1) {
+///   let mut r = io.overBytes(e.intoBytes());
+///   let mut d = codec.decoder(r);
+///   if let Result.Ok(v) = d.uvarintField(1) {
 ///     println("seq ${v}");
 ///   }
-///   if let Result::Ok(s) = d.bytesField(2) {
-///     if let Option::Some(text) = string::from_bytes(s) {
+///   if let Result.Ok(s) = d.bytesField(2) {
+///     if let Option.Some(text) = string.from_bytes(s) {
 ///       println("label ${text}");
 ///     }
 ///   }
-///   if let Result::Ok(v) = d.fixed32Field(3) {
+///   if let Result.Ok(v) = d.fixed32Field(3) {
 ///     println("mv ${v}");
 ///   }
-///   if let Result::Ok(Option::None) = d.tag() {
+///   if let Result.Ok(Option.None) = d.tag() {
 ///     println("end");
 ///   }
 ///   0
@@ -156,20 +156,20 @@ pub enum CdcErr {
 /// variants. A `BadTag`/`BadFrame` reason rides first.
 pub fn errMsg(e: CdcErr) -> string {
   match e {
-    CdcErr::Truncated(_) => "truncated",
-    CdcErr::Overlong(_) => "overlong varint",
-    CdcErr::BadTag(reason, _) => reason,
-    CdcErr::BadFrame(reason, _) => reason,
+    CdcErr.Truncated(_) => "truncated",
+    CdcErr.Overlong(_) => "overlong varint",
+    CdcErr.BadTag(reason, _) => reason,
+    CdcErr.BadFrame(reason, _) => reason,
   }
 }
 
 /// The position the failure was raised at.
 pub fn errPos(e: CdcErr) -> i32 {
   match e {
-    CdcErr::Truncated(p) => p,
-    CdcErr::Overlong(p) => p,
-    CdcErr::BadTag(_, p) => p,
-    CdcErr::BadFrame(_, p) => p,
+    CdcErr.Truncated(p) => p,
+    CdcErr.Overlong(p) => p,
+    CdcErr.BadTag(_, p) => p,
+    CdcErr.BadFrame(_, p) => p,
   }
 }
 
@@ -181,24 +181,24 @@ pub fn errPos(e: CdcErr) -> i32 {
 // variants keep the bridge total.
 /// The io boundary, answered for every variant: the bridge is total, so
 /// a codec read writes plain `?` wherever its reader fails.
-impl From[io::IoErr] for CdcErr {
-  fn from(e: io::IoErr) -> CdcErr {
+impl From[io.IoErr] for CdcErr {
+  fn from(e: io.IoErr) -> CdcErr {
     match e {
-      io::IoErr::Truncated(p) => CdcErr::Truncated(p),
-      io::IoErr::OutOfRange(p) => CdcErr::BadFrame("io out of range", p),
-      io::IoErr::NegativeLength(p) => CdcErr::BadFrame("io negative length", p),
+      io.IoErr.Truncated(p) => CdcErr.Truncated(p),
+      io.IoErr.OutOfRange(p) => CdcErr.BadFrame("io out of range", p),
+      io.IoErr.NegativeLength(p) => CdcErr.BadFrame("io negative length", p),
     }
   }
 }
 
 // ------------------------------------------------------------ encoder --
 
-/// The encode half: an `io::Writer` behind the varint and tagged-field
+/// The encode half: an `io.Writer` behind the varint and tagged-field
 /// writers, advanced in place. The tagged writers validate the field id
 /// and answer `Result[unit, CdcErr]`; the raw writers cannot fail (the
 /// buffer grows) and answer nothing.
 pub struct Encoder {
-  w: io::Writer,
+  w: io.Writer,
 }
 
 /// An encoder over a fresh empty writer.
@@ -211,16 +211,16 @@ pub struct Encoder {
 ///
 /// fn main() -> i32 {
 ///   // One field: key 0x08 (id 1, wire 0), then 1337 as LEB128.
-///   let mut e = codec::encoder();
+///   let mut e = codec.encoder();
 ///   let _ = e.varint(1, 1337);
-///   println(hex::encode(e.intoBytes(), false));
+///   println(hex.encode(e.intoBytes(), false));
 ///   0
 /// }
 /// ```
 ///
 /// Prints `08b90a` — the key, then the minimal two-byte varint.
 pub fn encoder() -> Encoder {
-  Encoder { w: io::writer() }
+  Encoder { w: io.writer() }
 }
 
 /// The encoder's surface: the raw writers append without a failure path,
@@ -301,10 +301,10 @@ impl Encoder {
   /// - unit, or `BadTag` for an id outside the window
   pub fn writeTag(mut self, field: i32, wire: i32) -> Result[unit, CdcErr] {
     if field < 1 || field > FIELD_MAX {
-      return Result::Err(CdcErr::BadTag("field id", self.w.len()));
+      return Result.Err(CdcErr.BadTag("field id", self.w.len()));
     }
     self.rawUvarint(field as i64 << 3 | wire as i64);
-    Result::Ok(())
+    Result.Ok(())
   }
 
   /// Field `field` as a varint of `v`'s bit pattern (wire type 0): the
@@ -329,7 +329,7 @@ impl Encoder {
   /// fn main() -> i32 {
   ///   // The extremes: zero encodes minimal, the all-ones pattern takes
   ///   // its full ten bytes.
-  ///   let mut e = codec::encoder();
+  ///   let mut e = codec.encoder();
   ///   let _ = e.varint(1, 0);
   ///   let _ = e.varint(2, -1i64);
   ///   println("${e.len()}");
@@ -342,7 +342,7 @@ impl Encoder {
   pub fn varint(mut self, field: i32, v: i64) -> Result[unit, CdcErr] {
     self.writeTag(field, WIRE_VARINT)?;
     self.rawUvarint(v);
-    Result::Ok(())
+    Result.Ok(())
   }
 
   /// Field `field` as a signed LEB128 of `v` (wire type 0, signed
@@ -359,7 +359,7 @@ impl Encoder {
   pub fn svarint(mut self, field: i32, v: i64) -> Result[unit, CdcErr] {
     self.writeTag(field, WIRE_VARINT)?;
     self.rawSvarint(v);
-    Result::Ok(())
+    Result.Ok(())
   }
 
   /// Field `field` as four little-endian bytes (wire type 5).
@@ -375,7 +375,7 @@ impl Encoder {
   pub fn fixed32(mut self, field: i32, v: i32) -> Result[unit, CdcErr] {
     self.writeTag(field, WIRE_FIXED32)?;
     self.w.writeU32LE(v);
-    Result::Ok(())
+    Result.Ok(())
   }
 
   /// Field `field` as eight little-endian bytes (wire type 1).
@@ -391,7 +391,7 @@ impl Encoder {
   pub fn fixed64(mut self, field: i32, v: i64) -> Result[unit, CdcErr] {
     self.writeTag(field, WIRE_FIXED64)?;
     self.w.writeU64LE(v);
-    Result::Ok(())
+    Result.Ok(())
   }
 
   /// Field `field` as a length-delimited payload (wire type 2): the
@@ -409,7 +409,7 @@ impl Encoder {
     self.writeTag(field, WIRE_LEN)?;
     self.rawUvarint(payload.len() as i64);
     self.w.writeBytes(payload);
-    Result::Ok(())
+    Result.Ok(())
   }
 
   /// Field `field` as a length-delimited payload holding the UTF-8 bytes
@@ -437,11 +437,11 @@ pub struct Field {
   wire: i32,
 }
 
-/// The decode half: an `io::Reader` behind the varint and tagged-field
+/// The decode half: an `io.Reader` behind the varint and tagged-field
 /// readers, advanced in place. Every failure is a positioned `CdcErr`
 /// (the unit header's law); a failed read consumes nothing.
 pub struct Decoder {
-  r: io::Reader,
+  r: io.Reader,
 }
 
 /// A decoder over `r`: the cursor is the reader's.
@@ -453,7 +453,7 @@ pub struct Decoder {
 /// # Returns
 ///
 /// - a `Decoder` whose reads advance `r`
-pub fn decoder(r: io::Reader) -> Decoder {
+pub fn decoder(r: io.Reader) -> Decoder {
   Decoder { r: r }
 }
 
@@ -480,7 +480,7 @@ impl Decoder {
 
   // One byte, io's positioned failure bridged by the From impl.
   fn readByte(mut self) -> Result[i32, CdcErr] {
-    Result::Ok(self.r.readByte()?)
+    Result.Ok(self.r.readByte()?)
   }
 
   /// One unsigned varint: the LEB128 of the wire's bit pattern, at most
@@ -496,15 +496,15 @@ impl Decoder {
   /// fn main() -> i32 {
   ///   // Round trip: the all-ones pattern takes ten bytes and comes back
   ///   // exact; truncating the varint answers a positioned error.
-  ///   let mut e = codec::encoder();
+  ///   let mut e = codec.encoder();
   ///   e.rawUvarint(-1i64);
-  ///   let mut r = io::overBytes(e.intoBytes());
-  ///   let mut d = codec::decoder(r);
-  ///   if let Result::Ok(v) = d.uvarint() {
+  ///   let mut r = io.overBytes(e.intoBytes());
+  ///   let mut d = codec.decoder(r);
+  ///   if let Result.Ok(v) = d.uvarint() {
   ///     println("all-ones ${v == -1i64}");
   ///   }
-  ///   if let Result::Err(err) = d.uvarint() {
-  ///     println("${codec::errMsg(err)} at ${codec::errPos(err)}");
+  ///   if let Result.Err(err) = d.uvarint() {
+  ///     println("${codec.errMsg(err)} at ${codec.errPos(err)}");
   ///   }
   ///   0
   /// }
@@ -515,11 +515,11 @@ impl Decoder {
   pub fn uvarint(mut self) -> Result[i64, CdcErr] {
     let start = self.r.position();
     match self.uvarintFrom() {
-      Result::Ok(v) => Result::Ok(v),
+      Result.Ok(v) => Result.Ok(v),
       // The element's law: a varint that runs out reports at its own
       // first byte, wherever inside it the reader stopped.
-      Result::Err(CdcErr::Truncated(_)) => Result::Err(CdcErr::Truncated(start)),
-      Result::Err(e) => Result::Err(e),
+      Result.Err(CdcErr.Truncated(_)) => Result.Err(CdcErr.Truncated(start)),
+      Result.Err(e) => Result.Err(e),
     }
   }
 
@@ -527,7 +527,7 @@ impl Decoder {
   fn uvarintFrom(mut self) -> Result[i64, CdcErr] {
     let b = self.readByte()?;
     if b & 0x80 == 0 {
-      return Result::Ok(b as i64);
+      return Result.Ok(b as i64);
     }
     self.uvarintRest(b)
   }
@@ -542,16 +542,16 @@ impl Decoder {
     while i < 10 {
       let b = self.readByte()?;
       if i == 9 && b & 0x7E != 0 {
-        return Result::Err(CdcErr::Overlong(start));
+        return Result.Err(CdcErr.Overlong(start));
       }
       result = result | (b & 0x7F) as i64 << shift;
       if b & 0x80 == 0 {
-        return Result::Ok(result);
+        return Result.Ok(result);
       }
       shift += 7;
       i += 1;
     }
-    Result::Err(CdcErr::Overlong(start))
+    Result.Err(CdcErr.Overlong(start))
   }
 
   /// One signed varint (WebAssembly sleb128): the sign-extended reading,
@@ -566,15 +566,15 @@ impl Decoder {
   ///
   /// fn main() -> i32 {
   ///   // -1 encodes as one byte; -65 needs two; the round trip is exact.
-  ///   let mut e = codec::encoder();
+  ///   let mut e = codec.encoder();
   ///   e.rawSvarint(-1i64);
   ///   e.rawSvarint(-65i64);
   ///   e.rawSvarint(-9223372036854775807i64 - 1);
-  ///   let mut r = io::overBytes(e.intoBytes());
-  ///   let mut d = codec::decoder(r);
-  ///   if let Result::Ok(a) = d.svarint() {
-  ///     if let Result::Ok(b) = d.svarint() {
-  ///       if let Result::Ok(c) = d.svarint() {
+  ///   let mut r = io.overBytes(e.intoBytes());
+  ///   let mut d = codec.decoder(r);
+  ///   if let Result.Ok(a) = d.svarint() {
+  ///     if let Result.Ok(b) = d.svarint() {
+  ///       if let Result.Ok(c) = d.svarint() {
   ///         println("${a} ${b} ${c}");
   ///       }
   ///     }
@@ -588,9 +588,9 @@ impl Decoder {
   pub fn svarint(mut self) -> Result[i64, CdcErr] {
     let start = self.r.position();
     match self.svarintFrom() {
-      Result::Ok(v) => Result::Ok(v),
-      Result::Err(CdcErr::Truncated(_)) => Result::Err(CdcErr::Truncated(start)),
-      Result::Err(e) => Result::Err(e),
+      Result.Ok(v) => Result.Ok(v),
+      Result.Err(CdcErr.Truncated(_)) => Result.Err(CdcErr.Truncated(start)),
+      Result.Err(e) => Result.Err(e),
     }
   }
 
@@ -602,7 +602,7 @@ impl Decoder {
       if b & 0x40 != 0 {
         result = result | -1i64 << 7;
       }
-      return Result::Ok(result);
+      return Result.Ok(result);
     }
     self.svarintRest(b)
   }
@@ -623,26 +623,26 @@ impl Decoder {
         if i == 10 {
           let low = b & 0x7F;
           if low != 0 && low != 0x7F {
-            return Result::Err(CdcErr::Overlong(start));
+            return Result.Err(CdcErr.Overlong(start));
           }
         }
         if shift < 64 && b & 0x40 != 0 {
           result = result | -1i64 << shift;
         }
-        return Result::Ok(result);
+        return Result.Ok(result);
       }
     }
-    Result::Err(CdcErr::Overlong(start))
+    Result.Err(CdcErr.Overlong(start))
   }
 
   /// Four little-endian bytes as an i32 (wire type 5's payload).
   pub fn fixed32(mut self) -> Result[i32, CdcErr] {
-    Result::Ok(self.r.readU32LE()?)
+    Result.Ok(self.r.readU32LE()?)
   }
 
   /// Eight little-endian bytes as an i64 (wire type 1's payload).
   pub fn fixed64(mut self) -> Result[i64, CdcErr] {
-    Result::Ok(self.r.readU64LE()?)
+    Result.Ok(self.r.readU64LE()?)
   }
 
   /// One length-delimited payload: the varint length, then that many
@@ -653,11 +653,11 @@ impl Decoder {
   pub fn bytes(mut self) -> Result[Bytes, CdcErr] {
     let start = self.r.position();
     match self.bytesFrom() {
-      Result::Ok(b) => Result::Ok(b),
+      Result.Ok(b) => Result.Ok(b),
       // The element's law again: the field reports at the length
       // varint's first byte, wherever inside it the reader stopped.
-      Result::Err(CdcErr::Truncated(_)) => Result::Err(CdcErr::Truncated(start)),
-      Result::Err(e) => Result::Err(e),
+      Result.Err(CdcErr.Truncated(_)) => Result.Err(CdcErr.Truncated(start)),
+      Result.Err(e) => Result.Err(e),
     }
   }
 
@@ -665,11 +665,11 @@ impl Decoder {
   fn bytesFrom(mut self) -> Result[Bytes, CdcErr] {
     let n = self.uvarint()?;
     if n > self.r.remaining() as i64 {
-      return Result::Err(CdcErr::Truncated(self.r.position()));
+      return Result.Err(CdcErr.Truncated(self.r.position()));
     }
     match self.r.read(n as i32)? {
-      Option::Some(b) => Result::Ok(b),
-      Option::None => Result::Ok(Bytes.new()),
+      Option.Some(b) => Result.Ok(b),
+      Option.None => Result.Ok(Bytes.new()),
     }
   }
 
@@ -688,15 +688,15 @@ impl Decoder {
   /// fn main() -> i32 {
   ///   // Walk the fields, skipping what the schema does not know: the
   ///   // unknown field 9 (a length-delimited payload) skips cleanly.
-  ///   let mut e = codec::encoder();
+  ///   let mut e = codec.encoder();
   ///   let _ = e.varint(1, 7);
   ///   let _ = e.text(9, "unknown later");
   ///   let _ = e.fixed32(2, 99);
-  ///   let mut r = io::overBytes(e.intoBytes());
-  ///   let mut d = codec::decoder(r);
-  ///   while let Result::Ok(Option::Some(t)) = d.tag() {
+  ///   let mut r = io.overBytes(e.intoBytes());
+  ///   let mut d = codec.decoder(r);
+  ///   while let Result.Ok(Option.Some(t)) = d.tag() {
   ///     if t.id == 1 {
-  ///       if let Result::Ok(v) = d.uvarint() {
+  ///       if let Result.Ok(v) = d.uvarint() {
   ///         println("seq ${v}");
   ///       }
   ///     } else {
@@ -713,8 +713,8 @@ impl Decoder {
   pub fn tag(mut self) -> Result[Option[Field], CdcErr] {
     let start = self.r.position();
     match self.r.read(1)? {
-      Option::None => Result::Ok(Option::None),
-      Option::Some(head) => {
+      Option.None => Result.Ok(Option.None),
+      Option.Some(head) => {
         let first = head[0];
         let key = if first & 0x80 == 0 {
           first as i64
@@ -724,12 +724,12 @@ impl Decoder {
         let wire = (key & 7) as i32;
         let id = key >> 3;
         if id < 1 || id > FIELD_MAX as i64 {
-          return Result::Err(CdcErr::BadTag("field id", start));
+          return Result.Err(CdcErr.BadTag("field id", start));
         }
         if wire == 3 || wire == 4 || wire == 6 || wire == 7 {
-          return Result::Err(CdcErr::BadTag("wire type", start));
+          return Result.Err(CdcErr.BadTag("wire type", start));
         }
-        Result::Ok(Option::Some(Field { id: id as i32, wire: wire }))
+        Result.Ok(Option.Some(Field { id: id as i32, wire: wire }))
       },
     }
   }
@@ -749,7 +749,7 @@ impl Decoder {
   pub fn skipField(mut self, wire: i32) -> Result[unit, CdcErr] {
     if wire == WIRE_VARINT {
       let _ = self.uvarint()?;
-      return Result::Ok(());
+      return Result.Ok(());
     }
     if wire == WIRE_FIXED64 {
       return self.skipBytes(8);
@@ -757,31 +757,31 @@ impl Decoder {
     if wire == WIRE_LEN {
       let start = self.r.position();
       let n = match self.uvarint() {
-        Result::Ok(n) => n,
-        Result::Err(CdcErr::Truncated(_)) => return Result::Err(CdcErr::Truncated(start)),
-        Result::Err(e) => return Result::Err(e),
+        Result.Ok(n) => n,
+        Result.Err(CdcErr.Truncated(_)) => return Result.Err(CdcErr.Truncated(start)),
+        Result.Err(e) => return Result.Err(e),
       };
       if n > self.r.remaining() as i64 {
-        return Result::Err(CdcErr::Truncated(start));
+        return Result.Err(CdcErr.Truncated(start));
       }
       return match self.skipBytes(n as i32) {
-        Result::Ok(_) => Result::Ok(()),
-        Result::Err(CdcErr::Truncated(_)) => Result::Err(CdcErr::Truncated(start)),
-        Result::Err(e) => Result::Err(e),
+        Result.Ok(_) => Result.Ok(()),
+        Result.Err(CdcErr.Truncated(_)) => Result.Err(CdcErr.Truncated(start)),
+        Result.Err(e) => Result.Err(e),
       };
     }
     if wire == WIRE_FIXED32 {
       return self.skipBytes(4);
     }
-    Result::Err(CdcErr::BadTag("wire type", self.r.position()))
+    Result.Err(CdcErr.BadTag("wire type", self.r.position()))
   }
 
   // Consume exactly `n` bytes (in range — the callers bound-check; a
   // length of zero reads the empty buffer and consumes nothing).
   fn skipBytes(mut self, n: i32) -> Result[unit, CdcErr] {
     match self.r.read(n)? {
-      Option::Some(_) => Result::Ok(()),
-      Option::None => Result::Ok(()),
+      Option.Some(_) => Result.Ok(()),
+      Option.None => Result.Ok(()),
     }
   }
 
@@ -790,17 +790,17 @@ impl Decoder {
   fn expect(mut self, field: i32, wire: i32) -> Result[unit, CdcErr] {
     let t = self.tag()?;
     match t {
-      Option::None => Result::Err(CdcErr::Truncated(self.r.position())),
-      Option::Some(t) => {
+      Option.None => Result.Err(CdcErr.Truncated(self.r.position())),
+      Option.Some(t) => {
         if t.id != field || t.wire != wire {
-          return Result::Err(
-            CdcErr::BadTag(
+          return Result.Err(
+            CdcErr.BadTag(
               "expected field ${field}, found ${t.id} wire ${t.wire}",
               self.r.position(),
             ),
           );
         }
-        Result::Ok(())
+        Result.Ok(())
       },
     }
   }
@@ -899,7 +899,7 @@ impl Decoder {
 /// import "std/codec";
 ///
 /// fn main() -> i32 {
-///   println("${codec::uvarintLen(0)} ${codec::uvarintLen(127)} ${codec::uvarintLen(128)} ${codec::uvarintLen(-1i64)}");
+///   println("${codec.uvarintLen(0)} ${codec.uvarintLen(127)} ${codec.uvarintLen(128)} ${codec.uvarintLen(-1i64)}");
 ///   0
 /// }
 /// ```
@@ -945,8 +945,8 @@ pub fn uvarintLen(v: i64) -> i32 {
 ///   p.push(97);
 ///   p.push(0);
 ///   p.push(98);
-///   println(hex::encode(codec::cobsEncode(p), false));
-///   println(hex::encode(codec::cobsEncode(Bytes.new()), false));
+///   println(hex.encode(codec.cobsEncode(p), false));
+///   println(hex.encode(codec.cobsEncode(Bytes.new()), false));
 ///   0
 /// }
 /// ```
@@ -963,24 +963,24 @@ pub fn cobsEncode(payload: Bytes) -> Bytes {
       block.push(b);
       if block.len() == 254 {
         out.push(0xFF);
-        bytesio::extendFrom(out, block);
+        bytesio.extendFrom(out, block);
         block = Bytes.new();
       }
     } else {
       out.push(block.len() + 1);
-      bytesio::extendFrom(out, block);
+      bytesio.extendFrom(out, block);
       block = Bytes.new();
     }
     i += 1;
   }
   out.push(block.len() + 1);
-  bytesio::extendFrom(out, block);
+  bytesio.extendFrom(out, block);
   out
 }
 
 /// The complete wire frame of `payload`: the COBS codeword plus the 0x00
 /// delimiter — the byte sequence a serial link sends, and exactly what
-/// `Reader::readUntil(0)` reads back.
+/// `Reader.readUntil(0)` reads back.
 ///
 /// # Params
 ///
@@ -1010,7 +1010,7 @@ pub fn cobsFrame(payload: Bytes) -> Bytes {
 /// - the payload, or the positioned refusal
 pub fn cobsUnframe(frame: Bytes) -> Result[Bytes, CdcErr] {
   if frame.len() == 0 || frame[frame.len() - 1] != 0 {
-    return Result::Err(CdcErr::BadFrame("missing delimiter", frame.len()));
+    return Result.Err(CdcErr.BadFrame("missing delimiter", frame.len()));
   }
   let body = frame.len() - 1;
   let mut out = Bytes.new(body);
@@ -1018,11 +1018,11 @@ pub fn cobsUnframe(frame: Bytes) -> Result[Bytes, CdcErr] {
   while i < body {
     let code = frame[i];
     if code == 0 {
-      return Result::Err(CdcErr::BadFrame("stuffed zero", i));
+      return Result.Err(CdcErr.BadFrame("stuffed zero", i));
     }
     let n = code - 1;
     if i + n >= body {
-      return Result::Err(CdcErr::BadFrame("overrun", i));
+      return Result.Err(CdcErr.BadFrame("overrun", i));
     }
     let mut k = 0;
     while k < n {
@@ -1034,7 +1034,7 @@ pub fn cobsUnframe(frame: Bytes) -> Result[Bytes, CdcErr] {
       out.push(0);
     }
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 // ------------------------------------------------------- crc32 frames --
@@ -1066,10 +1066,10 @@ pub fn cobsUnframe(frame: Bytes) -> Result[Bytes, CdcErr] {
 ///   p.push(7);
 ///   p.push(0);
 ///   p.push(9);
-///   let frame = codec::frameCrc32(p);
-///   let mut r = io::overBytes(frame);
-///   if let Result::Ok(wire) = r.readUntil(0) {
-///     if let Result::Ok(back) = codec::unframeCrc32(wire) {
+///   let frame = codec.frameCrc32(p);
+///   let mut r = io.overBytes(frame);
+///   if let Result.Ok(wire) = r.readUntil(0) {
+///     if let Result.Ok(back) = codec.unframeCrc32(wire) {
 ///       println("round trip ${back == p} of ${wire.len()} wire bytes");
 ///     }
 ///   }
@@ -1082,8 +1082,8 @@ pub fn cobsUnframe(frame: Bytes) -> Result[Bytes, CdcErr] {
 /// delimiter.
 pub fn frameCrc32(payload: Bytes) -> Bytes {
   let inner = Bytes.new(payload.len() + 4);
-  bytesio::extendFrom(inner, payload);
-  bytesio::writeU32LE(inner, hash::crc32Bytes(payload));
+  bytesio.extendFrom(inner, payload);
+  bytesio.writeU32LE(inner, hash.crc32Bytes(payload));
   cobsFrame(inner)
 }
 
@@ -1105,7 +1105,7 @@ pub fn frameCrc32(payload: Bytes) -> Bytes {
 pub fn unframeCrc32(frame: Bytes) -> Result[Bytes, CdcErr] {
   let stuffed = cobsUnframe(frame)?;
   if stuffed.len() < 4 {
-    return Result::Err(CdcErr::BadFrame("short checksum", stuffed.len()));
+    return Result.Err(CdcErr.BadFrame("short checksum", stuffed.len()));
   }
   let body = stuffed.len() - 4;
   let mut head = Bytes.new(body);
@@ -1114,11 +1114,11 @@ pub fn unframeCrc32(frame: Bytes) -> Result[Bytes, CdcErr] {
     head.push(stuffed[i]);
     i += 1;
   }
-  let want = hash::crc32Bytes(head);
+  let want = hash.crc32Bytes(head);
   let got = stuffed[body] | stuffed[body + 1] << 8 | stuffed[body + 2] << 16 |
     stuffed[body + 3] << 24;
   if got != want {
-    return Result::Err(CdcErr::BadFrame("checksum mismatch", body));
+    return Result.Err(CdcErr.BadFrame("checksum mismatch", body));
   }
-  Result::Ok(head)
+  Result.Ok(head)
 }

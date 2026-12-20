@@ -91,12 +91,12 @@
       "import \"std/test\";",
       "",
       "fn main() -> i32 {",
-      "\tlet s = test::suiteNew();",
-      "\tlet s = test::eqI32(s, \"${2:label}\", ${3:4}, ${4:2 + 2});",
-      "\tif test::failed(s) {",
-      "\t\tprintln(test::report(s));",
+      "\tlet s = test.suiteNew();",
+      "\tlet s = test.eqI32(s, \"${2:label}\", ${3:4}, ${4:2 + 2});",
+      "\tif test.failed(s) {",
+      "\t\tprintln(test.report(s));",
       "\t}",
-      "\ttest::exitCode(s)",
+      "\ttest.exitCode(s)",
       "}"
     ],
     "description": "A recording test suite over the std/test unit (every failure counted, exit status from the suite)"

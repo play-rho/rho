@@ -1481,12 +1481,12 @@ export class LspServer {
   ): LspLocation | null {
     switch (ctx.kind) {
       case "type": {
-        // A qualified type (`vec::Vec3`, `dyn vec::Shape`): the module
+        // A qualified type (`vec.Vec3`, `dyn vec.Shape`): the module
         // segment opens the imported file, the item lands on its declaration
         // there. A qualified name never falls back to same-file lookup, so a
         // local type of the same name cannot shadow the import.
-        if (ctx.name.includes("::")) {
-          const parts = ctx.name.split("::");
+        if (ctx.name.includes(".")) {
+          const parts = ctx.name.split(".");
           if (parts.length !== 2) return null;
           if (word === parts[0]) {
             return this.locationForImportedModule(doc, parts[0]!);
@@ -1546,10 +1546,10 @@ export class LspServer {
         return null;
       }
       case "structLitName": {
-        // Qualified struct literal (`vec::Vec3 { ... }`): same targets as a
+        // Qualified struct literal (`vec.Vec3 { ... }`): same targets as a
         // qualified type.
-        if (ctx.structName.includes("::")) {
-          const parts = ctx.structName.split("::");
+        if (ctx.structName.includes(".")) {
+          const parts = ctx.structName.split(".");
           if (parts.length !== 2) return null;
           if (word === parts[0]) {
             return this.locationForImportedModule(doc, parts[0]!);
@@ -1581,7 +1581,7 @@ export class LspServer {
         const seg0 = plainSegs[0];
         const seg1 = plainSegs[1];
         if (seg0 !== undefined && plainSegs.length >= 2 && plainSegs.length <= 3) {
-          // Module-qualified (`vec::make`, `vec::Vec3`, `vec::Color::Red`):
+          // Module-qualified (`vec.make`, `vec.Vec3`, `vec.Color.Red`):
           // the module segment opens the imported file, the item and the
           // variant land on their declarations there.
           if (this.importedModule(doc, seg0) !== undefined) {
@@ -1616,10 +1616,10 @@ export class LspServer {
         return null;
       }
       case "variantPat": {
-        // Qualified pattern (`vec::Color::Red`): the enumName arrives
-        // pre-joined as `vec::Color`.
-        if (ctx.pat.enumName !== undefined && ctx.pat.enumName.includes("::")) {
-          const parts = ctx.pat.enumName.split("::");
+        // Qualified pattern (`vec.Color.Red`): the enumName arrives
+        // pre-joined as `vec.Color`.
+        if (ctx.pat.enumName !== undefined && ctx.pat.enumName.includes(".")) {
+          const parts = ctx.pat.enumName.split(".");
           if (parts.length !== 2) return null;
           if (word === parts[0]) {
             return this.locationForImportedModule(doc, parts[0]!);
@@ -1715,9 +1715,9 @@ export class LspServer {
   }
 
   /**
-   * The declaration of an imported item (`vec::Vec3`, `vec::make`,
-   * `vec::Shape`) inside the target module's own file. The project rewrite
-   * mangles each module's top-level names into `module::item`, and
+   * The declaration of an imported item (`vec.Vec3`, `vec.make`,
+   * `vec.Shape`) inside the target module's own file. The project rewrite
+   * mangles each module's top-level names into `module.item`, and
    * `module.ast` shares those span-shifted nodes with the merged module, so
    * one scan finds the function, struct, enum or trait a qualified reference
    * names — the generic declaration included, for a use site that
@@ -1732,7 +1732,7 @@ export class LspServer {
     if (module === undefined) return null;
     // The merged AST keys the item under the module's internal name; the
     // written head (an alias included) resolves through the import map.
-    const qualified = `${module.name}::${itemName}`;
+    const qualified = `${module.name}.${itemName}`;
     for (const item of module.ast.items) {
       if (
         (item.kind === "FnDecl" ||
@@ -1748,7 +1748,7 @@ export class LspServer {
     return null;
   }
 
-  /** The declaration of an imported enum variant (`vec::Color::Red`). */
+  /** The declaration of an imported enum variant (`vec.Color.Red`). */
   private locationForImportedVariant(
     doc: DocumentState,
     moduleName: string,
@@ -1757,7 +1757,7 @@ export class LspServer {
   ): LspLocation | null {
     const module = this.importedModule(doc, moduleName);
     if (module === undefined) return null;
-    const qualified = `${module.name}::${itemName}`;
+    const qualified = `${module.name}.${itemName}`;
     for (const item of module.ast.items) {
       if (item.kind === "EnumDecl" && item.name === qualified) {
         const variant = item.variants.find((v) => v.name === variantName);
@@ -1826,7 +1826,7 @@ export class LspServer {
     // offered when nothing in scope already answers to it (the analysis
     // drops shadowed candidates itself). Only real files: an untitled buffer
     // has no directory to search. The module-surface hook answers the
-    // `unit::` positions whose module the document's tables do not carry —
+    // `unit.` positions whose module the document's tables do not carry —
     // a builtin std unit that is not (yet) imported.
     const filePath = uriToFilePath(params.textDocument.uri);
     if (filePath !== null) {
@@ -1846,7 +1846,7 @@ export class LspServer {
    * order the build resolves them: a bare prefix lists `std/` and the
    * document's sibling files; a `std/…` prefix lists the toolchain's units,
    * each with the unit header's first line as its detail (the same
-   * mtime-cached parse the `unit::` surfaces read); the sibling tier reads
+   * mtime-cached parse the `unit.` surfaces read); the sibling tier reads
    * the document's directory. Labels carry the path text the import line
    * keeps, `insertText` only the segment that replaces the typed one — the
    * client's word range at the caret is the segment after the slash.
@@ -1952,7 +1952,7 @@ export class LspServer {
   }
 
   /**
-   * The completion surface of a builtin std unit (`json::` with the unit not
+   * The completion surface of a builtin std unit (`json.` with the unit not
    * imported — the discovery moment, exactly where the import fix would add
    * the line): its pub exports, from the same mtime-cached file walk the
    * auto-imports use, resolved against the toolchain's std root. Undefined
@@ -2168,7 +2168,7 @@ export class LspServer {
    * the import closure of the open document AND the importers of the
    * declaring unit: renaming a pub symbol of the open file edits its
    * declaration, the uses inside the open file, every qualified use in the
-   * files it imports, and every `stem::name` use in the files that import
+   * files it imports, and every `stem.name` use in the files that import
    * its declaring unit — from a declaration site or from any use site. A
    * trait method renames the same way through its own walk: the declaration,
    * every `dyn` dispatch site, every impl of the trait's matching method and
@@ -2325,13 +2325,13 @@ export class LspServer {
    * The references the query's project cannot see: the uses of the symbol in
    * the files that IMPORT its declaring unit. The declaring unit — the open
    * document for an in-document symbol, the imported module's file for a
-   * qualified one — decides where the walk looks: renaming `lib::helper` from
+   * qualified one — decides where the walk looks: renaming `lib.helper` from
    * a use site in main.rho must reach main.rho's sibling importers of
    * lib.rho, not main.rho's own importers, and a std unit's importers live in
    * the session's files, not beside the std source. Each importer is checked
    * as a project root of its own (the compiler's resolution law: imports
    * resolve relative to the importer), and the merged tables there key the
-   * declaring unit's items `stem::name` — the same mangled-AST walk the
+   * declaring unit's items `stem.name` — the same mangled-AST walk the
    * forward direction uses, aimed the other way. Positions already in the
    * forward answer are skipped by the callers' deduplication.
    *
@@ -2634,7 +2634,7 @@ export class LspServer {
         continue;
       }
       const moduleName = checked.modules[moduleIndex]!.name;
-      const qualified = `${moduleName}::${target.name}`;
+      const qualified = `${moduleName}.${target.name}`;
       // The declaration's own span, in the merged (composite) coordinates
       // the importer's project tables address it by.
       const nameSpan = projectDeclNameSpan(checked.modules, moduleIndex, qualified, target.variantName);
@@ -3066,9 +3066,9 @@ export class LspServer {
    * The import fixes for the MODULE-shaped failures, which the value-name
    * path above must not answer:
    *
-   * - `json::parse(...)` with `json` unimported is the checker's "unknown
-   *   enum 'json'" — `X::y` reads as enum-variant — with the name used as a
-   *   module qualifier (`::` right after). Exactly one sibling file whose
+   * - `json.parse(...)` with `json` unimported is the checker's "unknown
+   *   enum 'json'" — `X.y` reads as enum-variant — with the name used as a
+   *   module qualifier (`.` right after). Exactly one sibling file whose
    *   stem is the name, or a builtin std unit of that stem, supplies the
    *   import; the use site is already module-qualified, so no qualification
    *   edit rides along.
@@ -3117,7 +3117,7 @@ export class LspServer {
       };
     }
 
-    // The module-qualifier use: an unknown name spelled before `::` — the
+    // The module-qualifier use: an unknown name spelled before `.` — the
     // checker's blind "unknown enum 'json'" or its forgotten-import form
     // ("unknown name 'json' — std/json exists but is not imported; ..."),
     // whose tail names the exact import the edit below applies.
@@ -3128,14 +3128,14 @@ export class LspServer {
     const start = positionToOffset(doc.text, diagnostic.range.start);
     const token = findTokenAtOffset(doc.tokens, doc.text, start);
     if (token === undefined || token.kind !== "Ident" || token.text !== name) return null;
-    // The name must actually be used as a qualifier — `::` right after — and
+    // The name must actually be used as a qualifier — `.` right after — and
     // must not already name anything (an enum of the document, a module this
     // file binds by an import — through an alias or a stem): those
     // diagnostics are about the member, and no import repairs them. Module
     // names are per file, so a module loaded elsewhere in the project under
     // this name is no obstacle here.
     const after = doc.tokens.find((candidate) => candidate.span.start === token.span.end);
-    if (after === undefined || after.kind !== "ColonColon") return null;
+    if (after === undefined || after.kind !== "Dot") return null;
     if (findEnumDecl(doc.module, name) !== undefined) return null;
     if (importDeclsOf(doc).some((decl) => (decl.alias ?? importStem(basename(decl.path))) === name)) {
       return null;
@@ -3399,14 +3399,14 @@ function compareEdits(a: LspTextEdit, b: LspTextEdit): number {
 /**
  * The use-site half of the missing-import fix: the unknown name spelled the
  * way rho's imports resolve it — through its module (`triple(n)` becomes
- * `helper::triple(n)`, the module being the imported file's stem). Without
+ * `helper.triple(n)`, the module being the imported file's stem). Without
  * this the inserted import alone leaves the name unreachable and the program
  * still broken.
  */
 function qualifyUseEdit(doc: DocumentState, span: Span, importPath: string): LspTextEdit {
   const stem = importPath.slice(Math.max(importPath.lastIndexOf("/"), importPath.lastIndexOf("\\")) + 1);
   const module = stem.endsWith(".rho") ? stem.slice(0, -".rho".length) : stem;
-  return { range: spanToRange(doc.text, span), newText: `${module}::${doc.text.slice(span.start, span.end)}` };
+  return { range: spanToRange(doc.text, span), newText: `${module}.${doc.text.slice(span.start, span.end)}` };
 }
 
 /**

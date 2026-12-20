@@ -24,7 +24,7 @@ fn emit(b: Bytes) {
   }
 }
 
-// The whole of stdin, decoded: base64::decode per line (a line is short,
+// The whole of stdin, decoded: base64.decode per line (a line is short,
 // so nothing here ever concatenates a big string), each chunk appended.
 fn readAllInput() -> Result[Bytes, string] {
   let out: Bytes = Bytes.new();
@@ -33,23 +33,23 @@ fn readAllInput() -> Result[Bytes, string] {
     if line == "" {
       break;
     }
-    match base64::decode(line) {
-      Result::Ok(chunk) => {
-        bytesio::extendFrom(out, chunk);
+    match base64.decode(line) {
+      Result.Ok(chunk) => {
+        bytesio.extendFrom(out, chunk);
       },
-      Result::Err(e) => {
-        return Result::Err("stdin is not base64 (${e.msg} at ${e.pos})");
+      Result.Err(e) => {
+        return Result.Err("stdin is not base64 (${e.msg} at ${e.pos})");
       },
     }
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 // Gray one decoded picture and print it as a PPM, with the summary line
 // that follows the raster (the media view shows it as trailing text).
-fn emitGray(img: image::Image) -> i32 {
-  let gray = image::toGray(img);
-  let ppm = image::writePpm(gray);
+fn emitGray(img: image.Image) -> i32 {
+  let gray = image.toGray(img);
+  let ppm = image.writePpm(gray);
   emit(ppm);
   print("\n");
   println("gray ${gray.width}x${gray.height} as PPM (${ppm.len()} bytes)");
@@ -59,10 +59,10 @@ fn emitGray(img: image::Image) -> i32 {
 fn main() -> i32 {
   let mut data: Bytes = Bytes.new();
   match readAllInput() {
-    Result::Ok(d) => {
+    Result.Ok(d) => {
       data = d;
     },
-    Result::Err(msg) => {
+    Result.Err(msg) => {
       println(msg);
       return 0 - 1;
     },
@@ -76,23 +76,23 @@ fn main() -> i32 {
   let isPng = data.len() >= 8 && data[0] == 137 && data[1] == 80 && data[2] == 78 && data[3] == 71;
   let isPpm = data.len() >= 2 && data[0] == 0x50 && data[1] == 0x36;
   if isPng {
-    match image::decodePng(data) {
-      Result::Ok(img) => {
+    match image.decodePng(data) {
+      Result.Ok(img) => {
         return emitGray(img);
       },
-      Result::Err(e) => {
-        println("cannot read the PNG: ${image::errMsg(e)} at byte ${image::errPos(e)}");
+      Result.Err(e) => {
+        println("cannot read the PNG: ${image.errMsg(e)} at byte ${image.errPos(e)}");
         return 0 - 1;
       },
     }
   }
   if isPpm {
-    match image::readPpm(data) {
-      Result::Ok(img) => {
+    match image.readPpm(data) {
+      Result.Ok(img) => {
         return emitGray(img);
       },
-      Result::Err(e) => {
-        println("cannot read the PPM: ${image::errMsg(e)} at byte ${image::errPos(e)}");
+      Result.Err(e) => {
+        println("cannot read the PPM: ${image.errMsg(e)} at byte ${image.errPos(e)}");
         return 0 - 1;
       },
     }

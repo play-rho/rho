@@ -8,154 +8,154 @@ import "../math.rho";
 
 fn main() -> i32 {
   // Domain errors -> NaN.
-  println(math::sqrt(-1.0));
-  println(math::ln(-1.0));
-  println(math::log10(-2.5));
-  println(math::log2(-2.5));
-  println(math::asin(1.5));
-  println(math::acos(-1.5));
-  println(math::atan2(0.0 / 0.0, 1.0));
-  println(0.0 / 0.0 * math::sqrt(2.0));
+  println(math.sqrt(-1.0));
+  println(math.ln(-1.0));
+  println(math.log10(-2.5));
+  println(math.log2(-2.5));
+  println(math.asin(1.5));
+  println(math.acos(-1.5));
+  println(math.atan2(0.0 / 0.0, 1.0));
+  println(0.0 / 0.0 * math.sqrt(2.0));
   // Infinities.
-  println(math::ln(0.0));
-  println(math::ln(-0.0));
-  println(math::exp(710.0));
-  println(math::exp(-746.0));
-  println(math::pow(0.0, -1.0));
-  println(math::pow(-0.0, -3.0));
-  println(math::pow(-0.0, -2.0));
-  println(math::pow(0.0, 3.0));
-  println(math::pow(-0.0, 3.0));
-  println(math::pow(-0.0, 2.0));
-  println(math::pow(2.0, 1024.0));
-  println(math::pow(-2.0, 1025.0));
-  println(math::pow(-3.0, 101.0));
-  println(math::pow(1.0, 1e300));
-  println(math::pow(-1.0, 1e300));
-  println(math::pow(-1.0, 100000001.0));
-  println(math::pow(-2.0, 0.5));
-  println(math::pow(5.0, -1e300));
-  println(math::pow(0.5, 1e300));
-  println(math::atan2(1.0, 0.0));
-  println(math::atan2(-1.0, 0.0));
-  println(math::atan2(1.0, -0.0));
-  println(math::atan2(0.0, -1.0));
-  println(math::atan2(-0.0, -1.0));
-  println(math::atan2(0.0, 0.0));
-  println(math::atan2(-0.0, 0.0));
-  println(math::atan2(1e308, 1e-308));
-  println(math::atan2(-1e308, -1e-308));
-  println(math::atan2(1e308, -1e308));
-  println(math::atan2(-1e308, 1e308));
+  println(math.ln(0.0));
+  println(math.ln(-0.0));
+  println(math.exp(710.0));
+  println(math.exp(-746.0));
+  println(math.pow(0.0, -1.0));
+  println(math.pow(-0.0, -3.0));
+  println(math.pow(-0.0, -2.0));
+  println(math.pow(0.0, 3.0));
+  println(math.pow(-0.0, 3.0));
+  println(math.pow(-0.0, 2.0));
+  println(math.pow(2.0, 1024.0));
+  println(math.pow(-2.0, 1025.0));
+  println(math.pow(-3.0, 101.0));
+  println(math.pow(1.0, 1e300));
+  println(math.pow(-1.0, 1e300));
+  println(math.pow(-1.0, 100000001.0));
+  println(math.pow(-2.0, 0.5));
+  println(math.pow(5.0, -1e300));
+  println(math.pow(0.5, 1e300));
+  println(math.atan2(1.0, 0.0));
+  println(math.atan2(-1.0, 0.0));
+  println(math.atan2(1.0, -0.0));
+  println(math.atan2(0.0, -1.0));
+  println(math.atan2(-0.0, -1.0));
+  println(math.atan2(0.0, 0.0));
+  println(math.atan2(-0.0, 0.0));
+  println(math.atan2(1e308, 1e-308));
+  println(math.atan2(-1e308, -1e-308));
+  println(math.atan2(1e308, -1e308));
+  println(math.atan2(-1e308, 1e308));
   // Signed zeros out of the trig family.
-  println(math::sin(-0.0));
-  println(math::tan(-0.0));
-  println(math::atan(-0.0));
-  println(math::asin(-0.0));
+  println(math.sin(-0.0));
+  println(math.tan(-0.0));
+  println(math.atan(-0.0));
+  println(math.asin(-0.0));
   // Identity anchors.
-  println(math::sqrt(4.0));
-  println(math::exp(0.0));
-  println(math::pow(7.5, 0.0));
-  println(math::pow(-7.5, 1.0));
-  println(math::ln(1.0));
-  println(math::log10(1.0));
-  println(math::log2(1.0));
-  println(math::sin(0.0));
-  println(math::cos(0.0));
+  println(math.sqrt(4.0));
+  println(math.exp(0.0));
+  println(math.pow(7.5, 0.0));
+  println(math.pow(-7.5, 1.0));
+  println(math.ln(1.0));
+  println(math.log10(1.0));
+  println(math.log2(1.0));
+  println(math.sin(0.0));
+  println(math.cos(0.0));
   // Hyperbolic specials: signed zeros, the identity anchors, overflow and
   // the saturation cliff.
-  println(math::sinh(-0.0));
-  println(math::tanh(-0.0));
-  println(math::cosh(-0.0));
-  println(math::sinh(0.0));
-  println(math::tanh(0.0));
-  println(math::tanh(-1.0));
-  println(math::tanh(-22.0));
-  println(math::tanh(-30.0));
-  println(math::sinh(710.0));
-  println(math::cosh(709.9));
-  println(math::sinh(711.0));
-  println(math::cosh(711.0));
-  println(math::tanh(-1e308));
+  println(math.sinh(-0.0));
+  println(math.tanh(-0.0));
+  println(math.cosh(-0.0));
+  println(math.sinh(0.0));
+  println(math.tanh(0.0));
+  println(math.tanh(-1.0));
+  println(math.tanh(-22.0));
+  println(math.tanh(-30.0));
+  println(math.sinh(710.0));
+  println(math.cosh(709.9));
+  println(math.sinh(711.0));
+  println(math.cosh(711.0));
+  println(math.tanh(-1e308));
   // expm1 specials: signed zero, the -inf cliff, and a value exp(1.0)-1
   // gets wrong in the last bit.
-  println(math::expm1(-0.0));
-  println(math::expm1(0.0));
-  println(math::expm1(-1e308));
-  println(math::expm1(0.5));
+  println(math.expm1(-0.0));
+  println(math.expm1(0.0));
+  println(math.expm1(-1e308));
+  println(math.expm1(0.5));
   // fmod: the IEEE special table.
-  println(math::fmod(0.0 / 0.0, 3.0));
-  println(math::fmod(5.0, 0.0 / 0.0));
-  println(math::fmod(1.0 / 0.0, 3.0));
-  println(math::fmod(5.0, 0.0));
-  println(math::fmod(5.0, -0.0));
-  println(math::fmod(5.0, 1.0 / 0.0));
-  println(math::fmod(-5.0, 1.0 / 0.0));
-  println(math::fmod(-0.0, 3.0));
-  println(math::fmod(5.0, 5.0));
-  println(math::fmod(-5.0, 5.0));
-  println(math::fmod(5.0, -5.0));
+  println(math.fmod(0.0 / 0.0, 3.0));
+  println(math.fmod(5.0, 0.0 / 0.0));
+  println(math.fmod(1.0 / 0.0, 3.0));
+  println(math.fmod(5.0, 0.0));
+  println(math.fmod(5.0, -0.0));
+  println(math.fmod(5.0, 1.0 / 0.0));
+  println(math.fmod(-5.0, 1.0 / 0.0));
+  println(math.fmod(-0.0, 3.0));
+  println(math.fmod(5.0, 5.0));
+  println(math.fmod(-5.0, 5.0));
+  println(math.fmod(5.0, -5.0));
   // fmod: exact integer remainders and the subnormal edge.
-  println(math::fmod(10.5, 3.0));
-  println(math::fmod(-10.5, 3.0));
-  println(math::fmod(10.0, 3.0));
-  println(math::fmod(100000000000.5, 3.5));
-  println(math::fmod(1e308, 3.0));
-  println(math::fmod(1.0, 2.0));
-  println(math::fmod(7.0, 7.5));
+  println(math.fmod(10.5, 3.0));
+  println(math.fmod(-10.5, 3.0));
+  println(math.fmod(10.0, 3.0));
+  println(math.fmod(100000000000.5, 3.5));
+  println(math.fmod(1e308, 3.0));
+  println(math.fmod(1.0, 2.0));
+  println(math.fmod(7.0, 7.5));
   // fmod: the magnitude smaller than the divisor passes through (signed),
   // a zero dividend keeps its sign, the negative divisor leaves the result's
   // sign (the dividend's) alone, and the huge dividend wraps to a small
   // signed remainder.
-  println(math::fmod(2.0, 7.5));
-  println(math::fmod(-2.0, 7.5));
-  println(math::fmod(0.0, 3.0));
-  println(math::fmod(-0.0, -3.0));
-  println(math::fmod(5.0, -3.0));
-  println(math::fmod(-5.0, -3.0));
-  println(math::fmod(1e308, -3.0));
+  println(math.fmod(2.0, 7.5));
+  println(math.fmod(-2.0, 7.5));
+  println(math.fmod(0.0, 3.0));
+  println(math.fmod(-0.0, -3.0));
+  println(math.fmod(5.0, -3.0));
+  println(math.fmod(-5.0, -3.0));
+  println(math.fmod(1e308, -3.0));
 
   // ---- the scalar-integer family (since 1.3) ----
   // abs: the magnitude, zero in both spellings, and the negative corner —
   // MIN wraps to itself because the language's `-` wraps silently.
-  println(math::abs(0 - 7));
-  println(math::abs(7));
-  println(math::abs(0));
-  println(math::abs(-2147483648));
-  println(math::absI64(0 - 9223372036854775807 - 1));
-  println(math::absI64(-3000000000));
+  println(math.abs(0 - 7));
+  println(math.abs(7));
+  println(math.abs(0));
+  println(math.abs(-2147483648));
+  println(math.absI64(0 - 9223372036854775807 - 1));
+  println(math.absI64(-3000000000));
   // min/max: the first argument wins ties; both widths.
-  println(math::min(3, 9));
-  println(math::min(9, 3));
-  println(math::min(-4, -2));
-  println(math::max(3, 9));
-  println(math::max(9, 3));
-  println(math::max(5, 5));
-  println(math::minI64(-3000000000, 5));
-  println(math::maxI64(-3000000000, 5));
-  println(math::maxI64(7, 7));
+  println(math.min(3, 9));
+  println(math.min(9, 3));
+  println(math.min(-4, -2));
+  println(math.max(3, 9));
+  println(math.max(9, 3));
+  println(math.max(5, 5));
+  println(math.minI64(-3000000000, 5));
+  println(math.maxI64(-3000000000, 5));
+  println(math.maxI64(7, 7));
   // clamp: under, inside (both edges inclusive), over, negatives — and
   // the inverted range answering by the same two tests in order (the low
   // test first, so v < lo fires even when lo > hi).
-  println(math::clamp(-4, 0, 255));
-  println(math::clamp(0, 0, 255));
-  println(math::clamp(255, 0, 255));
-  println(math::clamp(300, 0, 255));
-  println(math::clamp(200, 0, 255));
-  println(math::clamp(7, 5, 2));
-  println(math::clamp(1, 5, 2));
-  println(math::clamp(-3, -2, 9));
-  println(math::clampI64(-4, 0, 255));
-  println(math::clampI64(3000000000, -3000000000, 3000000000));
+  println(math.clamp(-4, 0, 255));
+  println(math.clamp(0, 0, 255));
+  println(math.clamp(255, 0, 255));
+  println(math.clamp(300, 0, 255));
+  println(math.clamp(200, 0, 255));
+  println(math.clamp(7, 5, 2));
+  println(math.clamp(1, 5, 2));
+  println(math.clamp(-3, -2, 9));
+  println(math.clampI64(-4, 0, 255));
+  println(math.clampI64(3000000000, -3000000000, 3000000000));
   // clampF64: the float corners — NaN compares false against both bounds
   // and passes through, signed zeros pass through, infinities clamp.
-  println(math::clampF64(-0.5, -1.0, 1.0));
-  println(math::clampF64(2.5, -1.0, 1.0));
-  println(math::clampF64(-1.0, -1.0, 1.0));
-  println(math::clampF64(0.0 / 0.0, -1.0, 1.0));
-  println(math::clampF64(-0.0, -1.0, 1.0));
-  println(math::clampF64(0.0 - 1.0 / 0.0, -1.0, 1.0));
-  println(math::clampF64(1.0 / 0.0, -1.0, 1.0));
+  println(math.clampF64(-0.5, -1.0, 1.0));
+  println(math.clampF64(2.5, -1.0, 1.0));
+  println(math.clampF64(-1.0, -1.0, 1.0));
+  println(math.clampF64(0.0 / 0.0, -1.0, 1.0));
+  println(math.clampF64(-0.0, -1.0, 1.0));
+  println(math.clampF64(0.0 - 1.0 / 0.0, -1.0, 1.0));
+  println(math.clampF64(1.0 / 0.0, -1.0, 1.0));
   // The method-sugar seam: an i32 receiver resolves abs/min/max/clamp
   // into this unit when "std/math" is imported (the float methods keep
   // the builtin answers on f64 receivers).

@@ -133,7 +133,7 @@ describe("rho run --extern", () => {
     inScratch((dir) => {
       writeFileSync(
         join(dir, "prog.rho"),
-        'import "lib.rho";\n\nfn main() -> i32 {\n  println(lib::scaled(21));\n  0\n}\n',
+        'import "lib.rho";\n\nfn main() -> i32 {\n  println(lib.scaled(21));\n  0\n}\n',
       );
       writeFileSync(join(dir, "lib.rho"), 'extern "env" fn scale(n: i32) -> i32;\n\npub fn scaled(n: i32) -> i32 {\n  scale(n)\n}\n');
       writeFileSync(join(dir, "shim.mjs"), "export const scale = (n) => n * 2;\n");
@@ -144,11 +144,11 @@ describe("rho run --extern", () => {
 
   it("an export spelled with the exact wasm field wins over the plain name", () =>
     inScratch((dir) => {
-      // The wasm import field a lib.rho extern carries is `lib::scale`; the
+      // The wasm import field a lib.rho extern carries is `lib.scale`; the
       // shim provides both spellings, and the exact one must win.
       writeFileSync(
         join(dir, "prog.rho"),
-        'import "lib.rho";\n\nfn main() -> i32 {\n  println(lib::scaled(21));\n  0\n}\n',
+        'import "lib.rho";\n\nfn main() -> i32 {\n  println(lib.scaled(21));\n  0\n}\n',
       );
       writeFileSync(join(dir, "lib.rho"), 'extern "env" fn scale(n: i32) -> i32;\n\npub fn scaled(n: i32) -> i32 {\n  scale(n)\n}\n');
       writeFileSync(
@@ -156,7 +156,7 @@ describe("rho run --extern", () => {
         [
           "export const scale = () => { throw new Error('plain name must not bind'); };",
           "const field = (n) => n * 2;",
-          'export { field as "lib::scale" };',
+          'export { field as "lib.scale" };',
           "",
         ].join("\n"),
       );

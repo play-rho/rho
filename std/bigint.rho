@@ -47,16 +47,16 @@
 ///   // Exact at any size: 2^100 as one shift — a value no i64 can hold;
 ///   // compare orders by VALUE (the shifted one is larger, not the
 ///   // longer-limbed one); and the factorial product carries every bit.
-///   let big = bigint::shl(bigint::fromI64(1i64), 100);
-///   println(bigint::toDecimalString(big));
-///   println(bigint::compare(bigint::fromI64(1i64), big));
-///   let mut f = bigint::fromI64(1i64);
+///   let big = bigint.shl(bigint.fromI64(1i64), 100);
+///   println(bigint.toDecimalString(big));
+///   println(bigint.compare(bigint.fromI64(1i64), big));
+///   let mut f = bigint.fromI64(1i64);
 ///   let mut k = 2;
 ///   while k <= 21 {
-///     f = bigint::mul(f, bigint::fromI64(k as i64));
+///     f = bigint.mul(f, bigint.fromI64(k as i64));
 ///     k += 1;
 ///   }
-///   println(bigint::toDecimalString(f));
+///   println(bigint.toDecimalString(f));
 ///   0
 /// }
 /// ```
@@ -104,7 +104,7 @@ pub fn fromDecimalString(s: string) -> Option[Array[i64]] {
   // a bare `Some` picks whichever Option instantiation indexed first, and
   // another unit's instantiation (an importer's graph) may index before
   // this module's own.
-  Option::Some(a)
+  Option.Some(a)
 }
 
 /// The value as a decimal digit string, most significant first, no leading
@@ -139,13 +139,13 @@ pub fn toDecimalString(a: Array[i64]) -> string {
 pub fn toI64(a: Array[i64]) -> Option[i64] {
   let n = a.len();
   if n == 0 {
-    return Option::Some(0);
+    return Option.Some(0);
   }
   if n == 1 {
-    return Option::Some(a[0]);
+    return Option.Some(a[0]);
   }
   if n == 2 {
-    return Option::Some(a[1] << 30 | a[0]);
+    return Option.Some(a[1] << 30 | a[0]);
   }
   if n > 3 {
     return None;
@@ -156,7 +156,7 @@ pub fn toI64(a: Array[i64]) -> Option[i64] {
   if top > 7 {
     return None;
   }
-  Option::Some(top << 60 | a[1] << 30 | a[0])
+  Option.Some(top << 60 | a[1] << 30 | a[0])
 }
 
 // ------------------------------------------------------------- algebra --
@@ -204,8 +204,8 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
 /// fn main() -> i32 {
 ///   // The underflow clamp: 3 - 5 is the ZERO magnitude — and zero is
 ///   // the EMPTY array (trailing limbs trimmed), so len is the answer.
-///   println(bigint::sub(bigint::fromI64(3i64), bigint::fromI64(5i64)).len());
-///   println(bigint::toDecimalString(bigint::sub(bigint::fromI64(5i64), bigint::fromI64(3i64))));
+///   println(bigint.sub(bigint.fromI64(3i64), bigint.fromI64(5i64)).len());
+///   println(bigint.toDecimalString(bigint.sub(bigint.fromI64(5i64), bigint.fromI64(3i64))));
 ///   0
 /// }
 /// ```

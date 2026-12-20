@@ -59,8 +59,8 @@ enum TreeEx10[T] {
 
 fn depthEx10[T](t: TreeEx10[T]) -> i32 {
   match t {
-    TreeEx10::Leaf(_) => 1,
-    TreeEx10::Fork(l, r) => {
+    TreeEx10.Leaf(_) => 1,
+    TreeEx10.Fork(l, r) => {
       let dl = depthEx10(l);
       let dr = depthEx10(r);
       if dl > dr {
@@ -75,9 +75,9 @@ fn depthEx10[T](t: TreeEx10[T]) -> i32 {
 fn genericsEx10() -> i32 {
   let p = PairEx10 { a: 10, b: 20 };
   let q = p.swapped();
-  let t: TreeEx10[i32] = TreeEx10::Fork(
-    TreeEx10::Leaf(1),
-    TreeEx10::Fork(TreeEx10::Leaf(2), TreeEx10::Leaf(3)),
+  let t: TreeEx10[i32] = TreeEx10.Fork(
+    TreeEx10.Leaf(1),
+    TreeEx10.Fork(TreeEx10.Leaf(2), TreeEx10.Leaf(3)),
   );
   p.b + q.b + depthEx10(t)
 }
@@ -292,26 +292,26 @@ fn overloadsEx52() -> i32 {
 
 // The example's exact printed lines, built the same way its main builds them.
 fn testDemoLinesEx60() -> string {
-  let mut good = test::suiteNew();
-  good = test::eqI32(good, "floor of 7/2", 3, 7 / 2);
-  good = test::eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
-  good = test::approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
-  let mut out = "green: checked=${test::checked(good)} failed=${test::failed(good)} report empty=${test::report(good) == ""}";
-  let mut bad = test::suiteNew();
-  bad = test::eqI32(bad, "floor of 7/2", 4, 7 / 2);
-  bad = test::eqStr(bad, "greeting", "hello", "hullo");
+  let mut good = test.suiteNew();
+  good = test.eqI32(good, "floor of 7/2", 3, 7 / 2);
+  good = test.eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
+  good = test.approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
+  let mut out = "green: checked=${test.checked(good)} failed=${test.failed(good)} report empty=${test.report(good) == ""}";
+  let mut bad = test.suiteNew();
+  bad = test.eqI32(bad, "floor of 7/2", 4, 7 / 2);
+  bad = test.eqStr(bad, "greeting", "hello", "hullo");
   out += "\na failing suite records instead of stopping:";
-  out += "\n${test::report(bad)}";
-  out += "\nso its exit code would be ${test::exitCode(bad)}";
+  out += "\n${test.report(bad)}";
+  out += "\nso its exit code would be ${test.exitCode(bad)}";
   out
 }
 
 fn testDemoExitEx60() -> i32 {
-  let mut good = test::suiteNew();
-  good = test::eqI32(good, "floor of 7/2", 3, 7 / 2);
-  good = test::eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
-  good = test::approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
-  test::exitCode(good)
+  let mut good = test.suiteNew();
+  good = test.eqI32(good, "floor of 7/2", 3, 7 / 2);
+  good = test.eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
+  good = test.approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
+  test.exitCode(good)
 }
 
 // --- 80-show-trait.rho: user Show impls and the default printer ---
@@ -359,7 +359,7 @@ fn wordsEx83(doc: string) -> Array[string] {
   let mut out: Array[string] = Array.new();
   let mut cur = "";
   for c in doc {
-    if text::isAsciiAlpha(c) {
+    if text.isAsciiAlpha(c) {
       cur += c;
     } else {
       if cur.len() > 0 {
@@ -380,87 +380,87 @@ fn censusEx83() -> (i32, string) {
   let doc = "The census counts what a page carries: words by length, the letters they spend, and the share a reader walks before the first rare specimen. Deterministic counts keep the report honest. The same page answers the same census on every host, with no clock in sight and no intermediate array watching the walk. Through that window the readability of the vocabulary surfaces: punctuation drops, substrings stay whole, and the frequency of the everyday three-letter words grounds the average.";
   let tokens = wordsEx83(doc);
   let total = tokens.len();
-  let letters = iter::lazyMap(iter::lazy(tokens), fn(w: string) -> i32 {
+  let letters = iter.lazyMap(iter.lazy(tokens), fn(w: string) -> i32 {
     w.len()
   }).sum();
-  let rare = iter::lazy(tokens).filter(fn(w: string) -> bool {
+  let rare = iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 9
   }).count();
-  let rareLetters = iter::lazyMap(iter::lazy(tokens).filter(fn(w: string) -> bool {
+  let rareLetters = iter.lazyMap(iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 9
   }), fn(w: string) -> i32 {
     w.len()
   }).sum();
   let avg = letters as f64 / total as f64;
   let share = rareLetters as f64 * 100.0 / letters as f64;
-  let mut out = "words ${total}, letters ${letters}, avg ${fmt::fixed(avg, 1)}";
-  out += "\nrare (9+): ${rare} words, ${rareLetters} letters, ${fmt::fixed(share, 1)}% of the page";
-  match iter::lazy(tokens).filter(fn(w: string) -> bool {
+  let mut out = "words ${total}, letters ${letters}, avg ${fmt.fixed(avg, 1)}";
+  out += "\nrare (9+): ${rare} words, ${rareLetters} letters, ${fmt.fixed(share, 1)}% of the page";
+  match iter.lazy(tokens).filter(fn(w: string) -> bool {
     w.len() >= 12
   }).first() {
-    Option::Some(w) => {
+    Option.Some(w) => {
       out += "\nfirst 12+ letters: ${w}";
     },
-    Option::None => {
+    Option.None => {
       out += "\nfirst 12+ letters: none";
     },
   }
-  let re = iter::lazy(tokens).filter(fn(w: string) -> bool {
-    text::startsWith(w, "re")
+  let re = iter.lazy(tokens).filter(fn(w: string) -> bool {
+    text.startsWith(w, "re")
   }).take(3).join(" ");
   out += "\nre words: ${re}";
   (rare, out)
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqI32(s, "09-closures: 15 + 50 + 50 + 50 + 8", 173, closuresEx09());
+  let s = test.eqI32(s, "09-closures: 15 + 50 + 50 + 50 + 8", 173, closuresEx09());
 
-  let s = test::eqI32(s, "10-generics: 20 + 10 + depth 3", 33, genericsEx10());
+  let s = test.eqI32(s, "10-generics: 20 + 10 + depth 3", 33, genericsEx10());
 
-  let s = test::eqI32(s, "13-trait-bounds: 1800 + 310 + 34", 2144, traitBoundsEx13());
+  let s = test.eqI32(s, "13-trait-bounds: 1800 + 310 + 34", 2144, traitBoundsEx13());
 
-  let s = test::eqI32(s, "15-shared-captures: paid 210 + probe 66", 276, sharedCapturesEx15());
+  let s = test.eqI32(s, "15-shared-captures: paid 210 + probe 66", 276, sharedCapturesEx15());
 
-  let s = test::eqI32(s, "21-dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatchEx21());
+  let s = test.eqI32(s, "21-dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatchEx21());
 
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "52-function-overloads: 9100 + 240 + 6 + 14 + 37000",
     46360,
     overloadsEx52(),
   );
 
-  let s = test::eqStr(s, "60-test: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want \"hello\", got \"hullo\"\nso its exit code would be 1", testDemoLinesEx60());
-  let s = test::eqI32(s, "60-test: the green suite exits 0", 0, testDemoExitEx60());
+  let s = test.eqStr(s, "60-test: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want \"hello\", got \"hullo\"\nso its exit code would be 1", testDemoLinesEx60());
+  let s = test.eqI32(s, "60-test: the green suite exits 0", 0, testDemoExitEx60());
 
-  let s = test::eqStr(s, "80-show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F", showLinesEx80());
-  let s = test::eqI32(s, "80-show-trait: main() (two kids)", 2, showTraitEx80());
+  let s = test.eqStr(s, "80-show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F", showLinesEx80());
+  let s = test.eqI32(s, "80-show-trait: main() (two kids)", 2, showTraitEx80());
 
   let (censusValue, censusLines) = censusEx83();
-  let s = test::eqI32(s, "83-word-census: the rare-word count is main()'s answer", 7, censusValue);
-  let s = test::eqStr(s, "83-word-census: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
+  let s = test.eqI32(s, "83-word-census: the rare-word count is main()'s answer", 7, censusValue);
+  let s = test.eqStr(s, "83-word-census: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
   // The view's own law, on a small side corpus: take bounds the first two
   // SURVIVORS of the filter, not the first two raw slots, and count
   // answers over the fused loop without a collect.
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "83-word-census: take bounds the filter's survivors",
     "the theory",
-    iter::lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
-      text::startsWith(w, "th")
+    iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
+      text.startsWith(w, "th")
     }).take(2).join(" "),
   );
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "83-word-census: count answers without a collect",
     3,
-    iter::lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
-      text::startsWith(w, "th")
+    iter.lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
+      text.startsWith(w, "th")
     }).count(),
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

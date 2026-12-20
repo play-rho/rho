@@ -128,8 +128,8 @@ describe("type-position completion inserts the whole bracket form", () => {
     "  let p: Pair[i32, string] = Pair { first: 1, second: \"a\" };",
     "  let m: Map[string, i32] = Map.new();",
     "  let s: Set[bool] = Set.new();",
-    "  let o: Option[i32] = Option::None;",
-    "  let r: Result[i32, string] = Result::Ok(1);",
+    "  let o: Option[i32] = Option.None;",
+    "  let r: Result[i32, string] = Result.Ok(1);",
     "  let b: Bytes = Bytes.new();",
     "  let sp: Spot = Spot { x: 1 };",
     "  let n: i32 = xs.len();",
@@ -227,11 +227,11 @@ describe("type-position completion inserts the whole bracket form", () => {
     assert.equal(array.insertText, "Array[${1:T}]$0");
   });
 
-  it("std unit members after `json::` insert bare usable names", () => {
-    const source = 'import "std/json";\n\nfn main() -> i32 {\n  let v = json::parse(\"[]\");\n  0\n}\n';
+  it("std unit members after `json.` insert bare usable names", () => {
+    const source = 'import "std/json";\n\nfn main() -> i32 {\n  let v = json.parse(\"[]\");\n  0\n}\n';
     const uri = "file:///workspace/insert-std.rho";
     h.open(uri, source);
-    const items = completionsAfter(h, uri, source, "json::pa");
+    const items = completionsAfter(h, uri, source, "json.pa");
     const parse = itemOf(items, "parse");
     // A bare function name is the usable form; no template mangles it.
     assert.equal(parse.insertText, undefined);

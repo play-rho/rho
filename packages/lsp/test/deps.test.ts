@@ -131,8 +131,8 @@ describe("LSP path dependencies", () => {
         'import "geom/vec.rho";',
         "",
         "fn main() -> i32 {",
-        "  let p = vec::Point { x: 20, y: 22 };",
-        "  vec::sum(p)",
+        "  let p = vec.Point { x: 20, y: 22 };",
+        "  vec.sum(p)",
         "}",
       ].join("\n");
       put(project.dir, "src/main.rho", `${main}\n`);
@@ -158,8 +158,8 @@ describe("LSP path dependencies", () => {
         'import "geom/vec.rho";',
         "",
         "fn main() -> i32 {",
-        "  let p = vec::Point { x: 20, y: 22 };",
-        "  vec::sum(p)",
+        "  let p = vec.Point { x: 20, y: 22 };",
+        "  vec.sum(p)",
         "}",
       ].join("\n");
       put(project.dir, "src/main.rho", `${main}\n`);
@@ -184,13 +184,13 @@ describe("LSP path dependencies", () => {
         pathToFileURL(project.vecPath).href,
       );
 
-      // On the module segment of `vec::Point`: the dependency file.
-      const onModule = definitionAt(positionOf(main, "vec::Point"));
+      // On the module segment of `vec.Point`: the dependency file.
+      const onModule = definitionAt(positionOf(main, "vec.Point"));
       assert.ok(onModule !== null && typeof onModule === "object");
       assert.equal((onModule as { uri: string }).uri, pathToFileURL(project.vecPath).href);
 
       // On the item segment: the declaration inside the dependency file.
-      const onItem = definitionAt(positionOf(main, "::Point", "vec::Point"));
+      const onItem = definitionAt(positionOf(main, ".Point", "vec.Point"));
       assert.ok(onItem !== null && typeof onItem === "object");
       const loc = onItem as { uri: string; range: { start: { line: number } } };
       assert.equal(loc.uri, pathToFileURL(project.vecPath).href);
@@ -210,8 +210,8 @@ describe("LSP path dependencies", () => {
         'import "geom/vec.rho";',
         "",
         "fn main() -> i32 {",
-        "  let p = vec::Point { x: 20, y: 22 };",
-        "  vec::sum(p)",
+        "  let p = vec.Point { x: 20, y: 22 };",
+        "  vec.sum(p)",
         "}",
       ].join("\n");
       put(project.dir, "src/main.rho", `${main}\n`);
@@ -223,12 +223,12 @@ describe("LSP path dependencies", () => {
       });
       const resp = h.request("textDocument/hover", {
         textDocument: { uri: mainUri },
-        position: positionOf(main, "sum", "vec::sum"),
+        position: positionOf(main, "sum", "vec.sum"),
       });
       const hover = resp.result as { contents: { value: string } } | null;
       assert.ok(hover !== null);
-      assert.match(hover.contents.value, /fn geom::vec::sum|fn vec::sum/);
-      assert.match(hover.contents.value, /p: geom::vec::Point|p: vec::Point|p: Point/);
+      assert.match(hover.contents.value, /fn geom.vec.sum|fn vec.sum/);
+      assert.match(hover.contents.value, /p: geom.vec.Point|p: vec.Point|p: Point/);
     } finally {
       project.close();
     }
@@ -314,9 +314,9 @@ describe("LSP path dependencies", () => {
       put(
         project.dir,
         join("vendor", "geom", "x.rho"),
-        ['import "b/util.rho";', "", "pub fn pick() -> i32 { return util::answer(); }", ""].join("\n"),
+        ['import "b/util.rho";', "", "pub fn pick() -> i32 { return util.answer(); }", ""].join("\n"),
       );
-      const main = ['import "geom/x.rho";', "", "fn main() -> i32 {", "  x::pick()", "}"].join("\n");
+      const main = ['import "geom/x.rho";', "", "fn main() -> i32 {", "  x.pick()", "}"].join("\n");
       put(project.dir, "src/main.rho", `${main}\n`);
       const mainUri = pathToFileURL(join(project.dir, "src", "main.rho")).href;
 
@@ -330,7 +330,7 @@ describe("LSP path dependencies", () => {
 
       const resp = h.request("textDocument/definition", {
         textDocument: { uri: mainUri },
-        position: positionOf(main, "::pick", "x::pick"),
+        position: positionOf(main, ".pick", "x.pick"),
       });
       const loc = resp.result as { uri: string } | null;
       assert.ok(loc !== null, "the transitive function resolves");
@@ -344,7 +344,7 @@ describe("LSP path dependencies", () => {
       });
       const inner = h.request("textDocument/definition", {
         textDocument: { uri: xUri },
-        position: positionOf(xSource, "::answer", "util::answer"),
+        position: positionOf(xSource, ".answer", "util.answer"),
       });
       const innerLoc = inner.result as { uri: string } | null;
       assert.ok(innerLoc !== null, "the dep-of-dep function resolves from its importer");
@@ -562,13 +562,13 @@ describe("missing-import suggestions through dependency roots", () => {
       assert.equal(fix.kind, "quickfix");
       const edits = fix.edit!.changes[uri]!;
       // Two edits: the import line, and the use spelled the way rho's imports
-      // resolve it (`vec::dot`) — the import alone leaves the name
+      // resolve it (`vec.dot`) — the import alone leaves the name
       // unreachable, so the fix qualifies the call site too.
       assert.equal(edits.length, 2);
       const fixed = applyEdits(MAIN_USES_DOT, edits);
       assert.equal(
         fixed,
-        'import "geom/vec.rho";\nfn main() -> i32 {\n  vec::dot(3, 4, 5, 6)\n}\n',
+        'import "geom/vec.rho";\nfn main() -> i32 {\n  vec.dot(3, 4, 5, 6)\n}\n',
         "the routed import is inserted at the top and the use is qualified",
       );
 
@@ -762,7 +762,7 @@ describe("LSP builtin std dependency", () => {
         'import "std/fmt";',
         "",
         "fn main() -> i32 {",
-        '  println(fmt::str("hello", fmt::spec()));',
+        '  println(fmt.str("hello", fmt.spec()));',
         "  0",
         "}",
       ].join("\n");

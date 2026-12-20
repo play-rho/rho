@@ -61,8 +61,8 @@
 ///   // The published vector for "abc" (FIPS 180-4's own example message),
 ///   // and the empty input's constant. The string entry point digests the
 ///   // UTF-8 bytes; the Bytes entry point digests the raw bytes.
-///   println(hex::encode(crypto::sha256Str("abc"), false));
-///   println(hex::encode(crypto::sha256(Bytes.new()), false));
+///   println(hex.encode(crypto.sha256Str("abc"), false));
+///   println(hex.encode(crypto.sha256(Bytes.new()), false));
 ///   0
 /// }
 /// ```
@@ -72,13 +72,13 @@ import "text.rho";
 // ------------------------------------------------------------- helpers --
 
 // The bytes of `s`: its UTF-8 encoding, character by character (the same
-// private spelling std/hash keeps; text::utf8Push is the law's home).
+// private spelling std/hash keeps; text.utf8Push is the law's home).
 fn stringBytes(s: string) -> Bytes {
   let out: Bytes = Bytes.new(s.chars().len());
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    text::utf8Push(out, cs[i] as i32);
+    text.utf8Push(out, cs[i] as i32);
     i += 1;
   }
   out
@@ -610,9 +610,9 @@ fn hmacKeyPad(key: Bytes, block: i32, hashOf: (Bytes) -> Bytes) -> Bytes {
 ///   // RFC 4231 test case 2: the key "Jefe", the famous data line, and
 ///   // the published tag. ctEqual answers the token-compare question
 ///   // without a mismatch short-circuiting the walk.
-///   let tag = crypto::hmacSha256Str("Jefe", "what do ya want for nothing?");
-///   println(hex::encode(tag, false));
-///   println(crypto::ctEqual(tag, tag));
+///   let tag = crypto.hmacSha256Str("Jefe", "what do ya want for nothing?");
+///   println(hex.encode(tag, false));
+///   println(crypto.ctEqual(tag, tag));
 ///   0
 /// }
 /// ```

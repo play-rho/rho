@@ -17,6 +17,7 @@ import {
   EnumDecl,
   EnumVariant,
   Expr,
+  FieldExpr,
   ExternDecl,
   FnDecl,
   ForIterable,
@@ -571,12 +572,12 @@ class Parser {
    * `import "vector.rho";` — a module path written as a string literal. The
    * path resolves relative to the importing file's directory; without an
    * alias the module's name is the file's stem and becomes the qualifier for
-   * its items (`vector::Item`). `import "std/json" as j;` names the module
+   * its items (`vector.Item`). `import "std/json" as j;` names the module
    * in this file: the alias is an ordinary identifier (a keyword cannot
    * spell one — the identifier expectation refuses it) that the checker and
    * the project driver hold to the module-name laws (reserved names, and no
    * collision with this file's top-level items). Only a string literal is
-   * accepted for the path: dotted or `::`-joined module paths have no
+   * accepted for the path: dotted or `.`-joined module paths have no
    * meaning while modules are plain files.
    */
   private parseImportDecl(): ImportDecl {
@@ -703,16 +704,16 @@ class Parser {
           const traitTok = this.expect("Ident", "trait name in bound");
           if (traitTok) {
             // A bound may name a trait of an imported unit, like every
-            // qualified type: `T: json::ToJson`. The head resolves through
+            // qualified type: `T: json.ToJson`. The head resolves through
             // the import map at the merge, the same law an impl header or
             // a `dyn Trait` spelling follows.
             let name = traitTok.text;
             let nameSpan = traitTok.span;
-            while (this.at("ColonColon")) {
+            while (this.at("Dot") && this.peek(1).kind === "Ident") {
               this.advance();
-              const seg = this.expect("Ident", "trait name after '::' in bound");
+              const seg = this.expect("Ident", "trait name after '.' in bound");
               if (!seg) break;
-              name = `${name}::${seg.text}`;
+              name = `${name}.${seg.text}`;
               nameSpan = mergeSpans(nameSpan, seg.span);
             }
             traits.push({ name, nameSpan });
@@ -1193,21 +1194,25 @@ class Parser {
       }
 
       // `dyn Trait` — a trait object type. The trait name may be
-      // module-qualified (`draw::Shape`) but carries no type arguments.
+      // module-qualified (`draw.Shape`) but carries no type arguments.
       if (this.at("Dyn")) {
         const start = this.advance().span;
         const nameTok = this.expect("Ident", "trait name after 'dyn'");
         let name = nameTok?.text ?? RECOVERY_NAME;
         let endSpan = nameTok?.span ?? start;
-        if (this.at("ColonColon")) {
+        // A `.` chain names a trait through its module (`draw.Shape`); the
+        // segments join into one name the checker resolves through the
+        // module table.
+        if (this.at("Dot") && this.peek(1).kind === "Ident") {
           const segments = [name];
-          while (this.eat("ColonColon")) {
-            const seg = this.expect("Ident", "identifier after '::'");
+          while (this.at("Dot") && this.peek(1).kind === "Ident") {
+            this.advance();
+            const seg = this.expect("Ident", "identifier after '.'");
             if (!seg) break;
             segments.push(seg.text);
             endSpan = seg.span;
           }
-          name = segments.join("::");
+          name = segments.join(".");
         }
         if (this.at("LBracket")) {
           this.error("'dyn' types take no type arguments: write 'dyn " + name + "'", this.peek().span);
@@ -1256,19 +1261,32 @@ class Parser {
         const nameTok = this.advance();
         const typeArgs: TypeExpr[] = [];
         let endSpan = nameTok.span;
-        // A `::` chain names an item through an imported module
-        // (`vector::Item`, `vector::Pair`); the segments join into one name the
-        // checker resolves through the module table.
+        // A `.` chain names an item through an imported module (`vector.Item`,
+        // `vector.Pair`); the segments join into one name the checker resolves
+        // through the module table. A type position has no field access, so
+        // every dot here is a separator — with one recovery valve: no type
+        // grammar puts `(` directly after a dotted name, so a chain followed
+        // by one is really a postfix method call on a cast value
+        // (`x as f64.abs()` — the target is `f64`, `.abs()` the call), and
+        // the chain backs off to the bare head.
         let name = nameTok.text;
-        if (this.at("ColonColon")) {
+        if (this.at("Dot") && this.peek(1).kind === "Ident") {
+          const chainStart = this.pos;
           const segments = [nameTok.text];
-          while (this.eat("ColonColon")) {
-            const seg = this.expect("Ident", "identifier after '::'");
+          while (this.at("Dot") && this.peek(1).kind === "Ident") {
+            this.advance();
+            const seg = this.expect("Ident", "identifier after '.'");
             if (!seg) break;
             segments.push(seg.text);
             endSpan = seg.span;
           }
-          name = segments.join("::");
+          if (this.at("LParen")) {
+            this.pos = chainStart;
+            name = nameTok.text;
+            endSpan = nameTok.span;
+          } else {
+            name = segments.join(".");
+          }
         }
         if (this.eat("LBracket")) {
           while (!this.at("RBracket") && !this.atEof()) {
@@ -1661,21 +1679,85 @@ class Parser {
     return out;
   }
 
+  /**
+   * A dotted chain over a bare head (`a.b.c`) as a place expression: the
+   * same FieldExpr chain the postfix spelling produces, with the segment
+   * spans riding along as the chain's field spans. Place positions have no
+   * module-path meaning (a module names no value), so the conversion is
+   * unconditional and the checker's read answers a nonsense head the way it
+   * always has.
+   */
+  private pathChainToFieldExpr(expr: Extract<Expr, { kind: "PathExpr" }>): Expr {
+    const segments = expr.segments;
+    const spans = expr.segmentSpans;
+    let object: Expr = {
+      kind: "IdentExpr",
+      name: segments[0]!,
+      span: spans?.[0] ?? expr.span,
+    };
+    for (let i = 1; i < segments.length - 1; i++) {
+      const field = segments[i]!;
+      const fieldSpan = spans?.[i] ?? expr.span;
+      object = {
+        kind: "FieldExpr",
+        object,
+        field,
+        fieldSpan,
+        span: { start: object.span.start, end: fieldSpan.end },
+      };
+    }
+    const last = segments.length - 1;
+    return {
+      kind: "FieldExpr",
+      object,
+      field: segments[last]!,
+      fieldSpan: spans?.[last] ?? expr.span,
+      span: expr.span,
+    };
+  }
+
+  /** Normalize every dotted chain inside a place expression's object walk. */
+  private placeObject(expr: Expr): Expr {
+    if (expr.kind === "PathExpr" && expr.segments.length >= 2) {
+      return this.pathChainToFieldExpr(expr);
+    }
+    if (expr.kind === "FieldExpr") {
+      return { ...expr, object: this.placeObject(expr.object) };
+    }
+    if (expr.kind === "IndexExpr") {
+      return { ...expr, object: this.placeObject(expr.object) };
+    }
+    return expr;
+  }
+
   private exprToAssignTarget(expr: Expr): AssignTarget | undefined {
     if (expr.kind === "IdentExpr") {
       return { kind: "VarTarget", name: expr.name, span: expr.span };
     }
+    // A dotted chain over a bare head (`p.x = 1`, `a.b.c = v`): the parser
+    // builds one PathExpr for the whole chain, so the target converts here —
+    // the same FieldTarget shape the postfix spelling produces.
+    if (expr.kind === "PathExpr" && expr.segments.length >= 2) {
+      const chain = this.pathChainToFieldExpr(expr) as FieldExpr;
+      return {
+        kind: "FieldTarget",
+        object: chain.object,
+        field: chain.field,
+        fieldSpan: chain.fieldSpan,
+        span: expr.span,
+      };
+    }
     if (expr.kind === "FieldExpr") {
       return {
         kind: "FieldTarget",
-        object: expr.object,
+        object: this.placeObject(expr.object),
         field: expr.field,
         fieldSpan: expr.fieldSpan,
         span: expr.span,
       };
     }
     if (expr.kind === "IndexExpr") {
-      return { kind: "IndexTarget", object: expr.object, index: expr.index, span: expr.span };
+      return { kind: "IndexTarget", object: this.placeObject(expr.object), index: expr.index, span: expr.span };
     }
     this.error("invalid assignment target", expr.span);
     return undefined;
@@ -2147,8 +2229,8 @@ class Parser {
         break;
       }
 
-      // Explicit type arguments on a named call head: `f[T](x)`, `mod::f[T](x)`,
-      // `Enum::Variant[T](x)`, `Map.new[K, V]()`. The bracketed list is consumed
+      // Explicit type arguments on a named call head: `f[T](x)`, `mod.f[T](x)`,
+      // `Enum.Variant[T](x)`, `Map.new[K, V]()`. The bracketed list is consumed
       // only when it parses as type arguments AND is directly followed by the
       // call's `(` — anything else rewinds and falls through to the index
       // postfix below, so `a[i]`, `xs[a..b]` and every other `[` shape keep
@@ -2459,7 +2541,7 @@ class Parser {
 
   /**
    * Whether `expr` can head an explicit-type-arguments call: a bare name, a
-   * `::` path (`mod::f`, `Enum::Variant`), or a field path (`Type.new`,
+   * `.` path (`mod.f`, `Enum.Variant`), or a field path (`Type.new`,
    * `recv.method`). Only these heads attempt the `[T, U]` list before `(`;
    * every other bracket stays an index postfix, so the parse never rewrites
    * an indexing shape it cannot mean. The checker refuses the list on every
@@ -2570,27 +2652,45 @@ class Parser {
 
       case "Ident": {
         this.advance();
-        // Path expression: Enum::Variant, or module-qualified access such as
-        // vector::Item / vector::helper / vector::Color::Red.
-        if (this.at("ColonColon")) {
+        // Path expression: what `a.b` means is decided by what `a` is — a
+        // local binding (field or method), then a type name (variant or
+        // static call: `Result.Ok`, `Array.new`), then a module name
+        // (`json.parse`) — resolved in that fixed order by the checker and
+        // the driver's rewriter. The parser builds one PathExpr for the whole
+        // dot chain and carries each segment's own span.
+        if (this.at("Dot") && this.peek(1).kind === "Ident") {
           const segments = [tok.text];
-          let endSpan = tok.span;
-          while (this.eat("ColonColon")) {
-            const seg = this.expect("Ident", "identifier after '::'");
-            if (seg) {
-              segments.push(seg.text);
-              endSpan = seg.span;
-            } else {
+          const segmentSpans = [tok.span];
+          let endSpan: Span = tok.span;
+          // Like binary folds and postfix steps, the chain is charged against
+          // the nesting budget per segment — the checker desugars a long path
+          // into a field chain of the same depth — and the charge is released
+          // once the chain ends, so it bounds this loop's iterations only and
+          // never accumulates across the file.
+          let chainSteps = 0;
+          while (this.at("Dot") && this.peek(1).kind === "Ident") {
+            this.advance();
+            const seg = this.expect("Ident", "identifier after '.'");
+            if (!seg) break;
+            segments.push(seg.text);
+            segmentSpans.push(seg.span);
+            endSpan = seg.span;
+            chainSteps++;
+            this.depth++;
+            if (this.depth > Parser.MAX_NESTING_DEPTH) {
+              this.reportDepthOverflow(mergeSpans(tok.span, endSpan));
+              this.synchronizeDepthOverflow();
               break;
             }
           }
-          const qualifiedName = segments.join("::");
-          // Struct literal through a module: vector::Point { x: 1, y: 2 }.
+          this.depth -= chainSteps;
+          const qualifiedName = segments.join(".");
+          // Struct literal through a module: vector.Point { x: 1, y: 2 }.
           if (allowStructLit && this.looksLikeStructLiteral()) {
             return this.parseStructLitExpr(tok, qualifiedName, mergeSpans(tok.span, endSpan));
           }
           // Generic struct literal through a module with explicit type
-          // arguments: vector::Pair[i32] { a: 1, b: 2 } — the same
+          // arguments: vector.Pair[i32] { a: 1, b: 2 } — the same
           // try-and-restore dance as the plain-ident branch below, so a `[`
           // that is not followed by a struct literal stays a turbofish-style
           // index for the postfix handler's targeted message.
@@ -2607,6 +2707,7 @@ class Parser {
           return {
             kind: "PathExpr",
             segments,
+            segmentSpans,
             span: mergeSpans(tok.span, endSpan),
           };
         }
@@ -2810,8 +2911,8 @@ class Parser {
       }
     }
     const rbrace = this.expect("RBrace", "'}'");
-    // The name is the bare identifier, or a `::`-qualified path
-    // (`vector::Point`) whose span covers every segment.
+    // The name is the bare identifier, or a `.`-qualified path
+    // (`vector.Point`) whose span covers every segment.
     const name = qualifiedName ?? nameTok.text;
     const nameSpan = qualifiedSpan ?? nameTok.span;
     return {
@@ -3565,21 +3666,22 @@ class Parser {
 
     if (tok.kind === "Ident") {
       this.advance();
-      // Qualified enum variant pattern: EnumName::Variant,
-      // Module::EnumName::Variant, or with payload fields
-      // (EnumName::Variant(p1, p2)). The segments before the last join into
+      // Qualified enum variant pattern: EnumName.Variant,
+      // Module.EnumName.Variant, or with payload fields
+      // (EnumName.Variant(p1, p2)). The segments before the last join into
       // the enum's (possibly module-qualified) name.
-      if (this.eat("ColonColon")) {
+      if (this.at("Dot") && this.peek(1).kind === "Ident") {
         const segments = [tok.text];
-        let variantTok = this.expect("Ident", "variant name after '::'");
-        while (variantTok !== undefined && this.at("ColonColon")) {
+        this.advance();
+        let variantTok = this.expect("Ident", "identifier after '.'");
+        while (variantTok !== undefined && this.at("Dot") && this.peek(1).kind === "Ident") {
           segments.push(variantTok.text);
           this.advance();
-          variantTok = this.expect("Ident", "variant name after '::'");
+          variantTok = this.expect("Ident", "identifier after '.'");
           if (variantTok === undefined) break;
         }
         const variantName = variantTok?.text ?? RECOVERY_NAME;
-        const enumName = segments.join("::");
+        const enumName = segments.join(".");
         const fields: Pattern[] = [];
         let endSpan = variantTok?.span ?? this.prev().span;
         let hasParens = false;
@@ -3600,7 +3702,7 @@ class Parser {
           // The bare qualified spelling and the empty-paren spelling parse to
           // the same fields list; the flag carries the difference so the
           // formatter prints back the shape that was written instead of
-          // churning `Opt::None` into `Opt::None()` (or vice versa).
+          // churning `Opt.None` into `Opt.None()` (or vice versa).
           hasParens,
           span: mergeSpans(tok.span, endSpan),
         };

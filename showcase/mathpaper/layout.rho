@@ -35,7 +35,7 @@
 //   `a - b` with a phantom operand.
 //
 // THE FONT. Glyph metrics come from the vector set itself
-// (`glyphs::metricsOf` — the METRICS LAW there), never from a table
+// (`glyphs.metricsOf` — the METRICS LAW there), never from a table
 // here; a key the font does not know still lays out as a conservative
 // half-em box, so the pipeline typesets a box rather than refusing.
 //
@@ -181,13 +181,13 @@ fn clFunc() -> i32 {
 }
 
 /// The class of a laid atom.
-fn nodeClass(n: parse::MNode) -> i32 {
+fn nodeClass(n: parse.MNode) -> i32 {
   match n {
-    parse::MNode::Sym(name) => symClass(name),
-    parse::MNode::Frac(_, _) => clInner(),
-    parse::MNode::Sqrt(_) => clInner(),
-    parse::MNode::Row(_) => clInner(),
-    parse::MNode::Func(_) => clFunc(),
+    parse.MNode.Sym(name) => symClass(name),
+    parse.MNode.Frac(_, _) => clInner(),
+    parse.MNode.Sqrt(_) => clInner(),
+    parse.MNode.Row(_) => clInner(),
+    parse.MNode.Func(_) => clFunc(),
     _ => clOrd(),
   }
 }
@@ -397,8 +397,8 @@ fn shiftBox(l: Laid, dx: f64, dy: f64) -> Laid {
   let mut out: Array[LItem] = Array.new(l.items.len());
   for it in l.items {
     match it {
-      LItem::G(g) => out.push(LItem::G(GlyphInst { key: g.key, x: g.x + dx, y: g.y + dy, s: g.s })),
-      LItem::P(pts) => {
+      LItem.G(g) => out.push(LItem.G(GlyphInst { key: g.key, x: g.x + dx, y: g.y + dy, s: g.s })),
+      LItem.P(pts) => {
         let mut sh: Array[f64] = Array.new(pts.len());
         let mut i = 0;
         while i + 1 < pts.len() {
@@ -406,9 +406,9 @@ fn shiftBox(l: Laid, dx: f64, dy: f64) -> Laid {
           sh.push(pts[i + 1] + dy);
           i += 2;
         }
-        out.push(LItem::P(sh));
+        out.push(LItem.P(sh));
       },
-      LItem::R(x, y, w) => out.push(LItem::R(x + dx, y + dy, w)),
+      LItem.R(x, y, w) => out.push(LItem.R(x + dx, y + dy, w)),
     }
   }
   Laid { items: out, asc: l.asc, desc: l.desc, wid: l.wid }
@@ -436,37 +436,37 @@ fn join2(a: Laid, gap: f64, b: Laid) -> Laid {
 
 /// Lay a parsed formula out as glyph boxes, rules and paths, in em
 /// units (baseline y = 0, y up). `font` is the built vector set.
-pub fn lay(font: glyphs::Font, n: parse::MNode, scale: f64) -> Laid {
+pub fn lay(font: glyphs.Font, n: parse.MNode, scale: f64) -> Laid {
   match n {
-    parse::MNode::Row(items) => layRow(font, items, scale),
-    parse::MNode::Ident(c) => oneGlyph(font, glyphs::styleItalic() + ":${c}", scale),
-    parse::MNode::Num(digits) => layDigits(font, digits, scale),
-    parse::MNode::Sym(name) => oneGlyph(font, glyphs::styleSym() + ":" + name, scale),
-    parse::MNode::Greek(name) => oneGlyph(font, glyphs::styleGreek() + ":" + name, scale),
-    parse::MNode::Func(name) => layFunc(font, name, scale),
-    parse::MNode::Frac(num, den) => layFrac(font, num, den, scale),
-    parse::MNode::Sqrt(body) => laySqrt(font, body, scale),
-    parse::MNode::Sup(base, script) => layScripts(font, base, script, script, scale, false, true),
-    parse::MNode::Sub(base, script) => layScripts(font, base, script, script, scale, true, false),
-    parse::MNode::SubSup(base, sub, sup) => layScripts(font, base, sub, sup, scale, true, true),
+    parse.MNode.Row(items) => layRow(font, items, scale),
+    parse.MNode.Ident(c) => oneGlyph(font, glyphs.styleItalic() + ":${c}", scale),
+    parse.MNode.Num(digits) => layDigits(font, digits, scale),
+    parse.MNode.Sym(name) => oneGlyph(font, glyphs.styleSym() + ":" + name, scale),
+    parse.MNode.Greek(name) => oneGlyph(font, glyphs.styleGreek() + ":" + name, scale),
+    parse.MNode.Func(name) => layFunc(font, name, scale),
+    parse.MNode.Frac(num, den) => layFrac(font, num, den, scale),
+    parse.MNode.Sqrt(body) => laySqrt(font, body, scale),
+    parse.MNode.Sup(base, script) => layScripts(font, base, script, script, scale, false, true),
+    parse.MNode.Sub(base, script) => layScripts(font, base, script, script, scale, true, false),
+    parse.MNode.SubSup(base, sub, sup) => layScripts(font, base, sub, sup, scale, true, true),
   }
 }
 
 // One glyph as a whole box (its metrics ARE the box).
-fn oneGlyph(font: glyphs::Font, key: string, scale: f64) -> Laid {
-  let m = glyphs::metricsOf(font, key);
-  let mut items: Array[LItem] = [LItem::G(GlyphInst { key: key, x: 0.0, y: 0.0, s: scale })];
+fn oneGlyph(font: glyphs.Font, key: string, scale: f64) -> Laid {
+  let m = glyphs.metricsOf(font, key);
+  let mut items: Array[LItem] = [LItem.G(GlyphInst { key: key, x: 0.0, y: 0.0, s: scale })];
   Laid { items: items, asc: m.asc * scale, desc: m.desc * scale, wid: m.adv * scale }
 }
 
 // A digit run: roman digits, no inter-glyph space.
-fn layDigits(font: glyphs::Font, digits: string, scale: f64) -> Laid {
+fn layDigits(font: glyphs.Font, digits: string, scale: f64) -> Laid {
   let cs = digits.chars();
   let mut acc = emptyLaid();
   let mut x = 0.0;
   for c in cs {
-    let key = glyphs::styleRoman() + ":${c}";
-    let m = glyphs::metricsOf(font, key);
+    let key = glyphs.styleRoman() + ":${c}";
+    let m = glyphs.metricsOf(font, key);
     acc = appendGlyph(acc, GlyphInst { key: key, x: x, y: 0.0, s: scale }, m, scale);
     x += m.adv * scale;
   }
@@ -474,14 +474,14 @@ fn layDigits(font: glyphs::Font, digits: string, scale: f64) -> Laid {
 }
 
 // A function name: upright roman letters, a hair of tracking, one box.
-fn layFunc(font: glyphs::Font, name: string, scale: f64) -> Laid {
+fn layFunc(font: glyphs.Font, name: string, scale: f64) -> Laid {
   let cs = name.chars();
   let mut acc = emptyLaid();
   let mut x = 0.0;
   let track = 0.02;
   for c in cs {
-    let key = glyphs::styleRoman() + ":${c}";
-    let m = glyphs::metricsOf(font, key);
+    let key = glyphs.styleRoman() + ":${c}";
+    let m = glyphs.metricsOf(font, key);
     acc = appendGlyph(acc, GlyphInst { key: key, x: x, y: 0.0, s: scale }, m, scale);
     x += (m.adv + track) * scale;
   }
@@ -499,12 +499,12 @@ fn emptyLaid() -> Laid {
 
 // Append one glyph to a growing absolute-item list (the glyphs share the
 // baseline, so only the widths compose).
-fn appendGlyph(acc: Laid, g: GlyphInst, m: glyphs::Met, scale: f64) -> Laid {
+fn appendGlyph(acc: Laid, g: GlyphInst, m: glyphs.Met, scale: f64) -> Laid {
   let mut out: Array[LItem] = Array.new(acc.items.len() + 1);
   for it in acc.items {
     out.push(it);
   }
-  out.push(LItem::G(g));
+  out.push(LItem.G(g));
   Laid {
     items: out,
     asc: fmax(acc.asc, m.asc * scale),
@@ -514,7 +514,7 @@ fn appendGlyph(acc: Laid, g: GlyphInst, m: glyphs::Met, scale: f64) -> Laid {
 }
 
 // A row: lay the children, apply the class table between neighbors.
-fn layRow(font: glyphs::Font, items: Array[parse::MNode], scale: f64) -> Laid {
+fn layRow(font: glyphs.Font, items: Array[parse.MNode], scale: f64) -> Laid {
   let mut parts: Array[Part] = Array.new(items.len());
   for it in items {
     parts.push(Part { cls: nodeClass(it), box: lay(font, it, scale) });
@@ -560,7 +560,7 @@ fn layRow(font: glyphs::Font, items: Array[parse::MNode], scale: f64) -> Laid {
 
 // LAW F: the fraction stack. The rule centers on the axis; the stacks
 // clear it by fracPad; the axis cancels out of the total height.
-fn layFrac(font: glyphs::Font, num: parse::MNode, den: parse::MNode, scale: f64) -> Laid {
+fn layFrac(font: glyphs.Font, num: parse.MNode, den: parse.MNode, scale: f64) -> Laid {
   let nl = lay(font, num, scale);
   let dl = lay(font, den, scale);
   let inner = fmax(nl.wid, dl.wid);
@@ -576,14 +576,14 @@ fn layFrac(font: glyphs::Font, num: parse::MNode, den: parse::MNode, scale: f64)
   for it in den.items {
     items.push(it);
   }
-  items.push(LItem::R(0.04 * scale, (axis() - ruleT() / 2.0) * scale, wid - 0.08 * scale));
+  items.push(LItem.R(0.04 * scale, (axis() - ruleT() / 2.0) * scale, wid - 0.08 * scale));
   Laid { items: items, asc: numY + nl.asc, desc: 0.0 - denY + dl.desc, wid: wid }
 }
 
 // LAW Q: the radical. The overbar rides sqrtPad above the content's
 // ascent; the hook dips below the content's descent; the bar spans the
 // content plus a fixed tail.
-fn laySqrt(font: glyphs::Font, body: parse::MNode, scale: f64) -> Laid {
+fn laySqrt(font: glyphs.Font, body: parse.MNode, scale: f64) -> Laid {
   let c = lay(font, body, scale);
   let bh = (c.asc + sqrtPad()) * scale;
   let hookX = 0.36 * scale;
@@ -592,21 +592,21 @@ fn laySqrt(font: glyphs::Font, body: parse::MNode, scale: f64) -> Laid {
   let hook: Array[f64] = [0.0, bh * 0.55, 0.05 * scale, bh * 0.55, 0.16 * scale, qY, hookX, bh];
   let body2 = shiftBox(c, hookX, 0.0);
   let mut items: Array[LItem] = Array.new(body2.items.len() + 2);
-  items.push(LItem::P(hook));
+  items.push(LItem.P(hook));
   for it in body2.items {
     items.push(it);
   }
-  items.push(LItem::R(hookX, bh, c.wid + tail));
+  items.push(LItem.R(hookX, bh, c.wid + tail));
   Laid { items: items, asc: bh + ruleT() * scale, desc: 0.0 - qY, wid: hookX + c.wid + tail }
 }
 
 // LAWS S+/S-: the scripts. The superscript's baseline rides the base's
 // ascent line; the subscript's top hangs subDrop below the baseline.
 fn layScripts(
-  font: glyphs::Font,
-  base: parse::MNode,
-  subArg: parse::MNode,
-  supArg: parse::MNode,
+  font: glyphs.Font,
+  base: parse.MNode,
+  subArg: parse.MNode,
+  supArg: parse.MNode,
   scale: f64,
   wantSub: bool,
   wantSup: bool,

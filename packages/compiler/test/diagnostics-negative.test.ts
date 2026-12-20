@@ -220,7 +220,7 @@ describe("never-fired expression diagnostics", () => {
     expectDiag(
       "trait Greeter { fn greet(self, who: string) -> i32 }\nstruct S { x: i32 }\nimpl Greeter for S { fn greet(self, who: string) -> i32 { self.x } }\nfn main() -> i32 { let s = S { x: 1 }; let d = s as dyn Greeter; d.greet() }",
       {
-        message: "method 'Greeter::greet' expects 1 argument(s), found 0",
+        message: "method 'Greeter.greet' expects 1 argument(s), found 0",
         code: "E0206",
       },
     );
@@ -251,7 +251,7 @@ describe("never-fired expression diagnostics", () => {
     expectDiag(
       "enum E { A(i32), B }\nfn f(e: E) -> i32 { match e { A => 1, B => 2 } }\nfn main() -> i32 { 0 }",
       {
-        message: "variant 'E::A' has a payload; use 'A(binding)'",
+        message: "variant 'E.A' has a payload; use 'A(binding)'",
         code: "E0204",
       },
     );
@@ -259,7 +259,7 @@ describe("never-fired expression diagnostics", () => {
 
   it("rejects a variant pattern whose enum differs from the scrutinee", () => {
     expectDiag(
-      "enum C { R }\nenum E { A }\nfn f(c: C) -> i32 { match c { E::A => 1, C::R => 2 } }\nfn main() -> i32 { 0 }",
+      "enum C { R }\nenum E { A }\nfn f(c: C) -> i32 { match c { E.A => 1, C.R => 2 } }\nfn main() -> i32 { 0 }",
       {
         message: "pattern refers to enum 'E' but scrutinee is 'C'",
         code: "E0204",
@@ -269,12 +269,12 @@ describe("never-fired expression diagnostics", () => {
 
   it("rejects a match arm for a variant the enum does not have", () => {
     expectDiag(
-      "enum E { A }\nfn f(e: E) -> i32 { match e { E::A => 1, E::B => 2 } }\nfn main() -> i32 { 0 }",
+      "enum E { A }\nfn f(e: E) -> i32 { match e { E.A => 1, E.B => 2 } }\nfn main() -> i32 { 0 }",
       {
         message: "enum 'E' has no variant 'B'",
         code: "E0204",
-        start: 54,
-        end: 58,
+        start: 53,
+        end: 56,
       },
     );
   });
@@ -386,11 +386,11 @@ describe("never-fired parser diagnostics", () => {
   });
 
   it("parses a multi-segment dyn name and fails in the checker with the joined name", () => {
-    expectDiag("fn f(d: dyn A::B) -> i32 { 0 }\nfn main() -> i32 { 0 }", {
-      message: "unknown trait 'A::B' in 'dyn A::B'",
+    expectDiag("fn f(d: dyn A.B) -> i32 { 0 }\nfn main() -> i32 { 0 }", {
+      message: "unknown trait 'A.B' in 'dyn A.B'",
       code: "E0206",
       start: 8,
-      end: 16,
+      end: 15,
     });
   });
 
@@ -484,12 +484,12 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
   });
 
   it("rejects a variant payload count mismatch in both directions", () => {
-    expectDiag("enum E { V(i32) }\nfn main() -> i32 { let _e = E::V(1, 2); 0 }", {
-      message: "variant 'E::V' expects 1 payload value(s), found 2",
+    expectDiag("enum E { V(i32) }\nfn main() -> i32 { let _e = E.V(1, 2); 0 }", {
+      message: "variant 'E.V' expects 1 payload value(s), found 2",
       code: "E0205",
     });
-    expectDiag("enum E { V(i32) }\nfn main() -> i32 { let _e = E::V(); 0 }", {
-      message: "variant 'E::V' expects 1 payload value(s), found 0",
+    expectDiag("enum E { V(i32) }\nfn main() -> i32 { let _e = E.V(); 0 }", {
+      message: "variant 'E.V' expects 1 payload value(s), found 0",
       code: "E0205",
     });
   });
@@ -504,7 +504,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
   it("rejects a dyn method call with the wrong argument count", () => {
     expectDiag(
       "trait T { fn a(self, x: i32) -> i32; }\nstruct S {}\nimpl T for S { fn a(self, x: i32) -> i32 { x } }\nfn f(d: dyn T) -> i32 { d.a(1, 2) }\nfn main() -> i32 { 0 }",
-      { message: "method 'T::a' expects 1 argument(s), found 2", code: "E0206" },
+      { message: "method 'T.a' expects 1 argument(s), found 2", code: "E0206" },
     );
   });
 
@@ -634,7 +634,7 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
     // match.test.ts pins the "is not bound by alternative" direction (an
     // early arm binds, a later arm does not); this is the mirror: the
     // binding appears only in alternative 2.
-    expectDiag("enum E { A(i32), B }\nfn f(e: E) -> i32 { match e { B | A(n) => n, } }\nfn main() -> i32 { f(E::B) }", {
+    expectDiag("enum E { A(i32), B }\nfn f(e: E) -> i32 { match e { B | A(n) => n, } }\nfn main() -> i32 { f(E.B) }", {
       message: "or-pattern alternatives must bind the same names: 'n' is only bound by alternative 2",
       code: "E0204",
       start: 55,
@@ -799,7 +799,7 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
   it("E0220: explicit type arguments on a bare builtin variant ctor go to the qualified spelling", () => {
     expectDiag("fn main() -> i32 { let o = Some[i32](1); if let Some(v) = o { if v == 1 { return 1; } } 0 }", {
       message:
-        "'Some' resolves by the expected type here; explicit type arguments go on the qualified spelling — write 'Option::Some[...](...)'",
+        "'Some' resolves by the expected type here; explicit type arguments go on the qualified spelling — write 'Option.Some[...](...)'",
       code: "E0220",
       start: 32,
       end: 35,
@@ -810,11 +810,11 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
   // match checker's expected-kind arms (the variant-pattern arm names the
   // qualified spelling the user wrote).
   it("E0204: a variant pattern requires an enum scrutinee", () => {
-    expectDiag("enum E { A(i32), B }\nfn main() -> i32 { match 1 { E::A(x) => 1, _ => 0 } }", {
-      message: "variant pattern 'E::A' requires an enum scrutinee, found 'i32'",
+    expectDiag("enum E { A(i32), B }\nfn main() -> i32 { match 1 { E.A(x) => 1, _ => 0 } }", {
+      message: "variant pattern 'E.A' requires an enum scrutinee, found 'i32'",
       code: "E0204",
       start: 50,
-      end: 57,
+      end: 56,
     });
   });
 
@@ -871,49 +871,49 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
 
   // The Option/Result method vocabulary's arity and shape arms.
   it("E0206: Option.map arity — zero arguments", () => {
-    expectDiag("fn main() -> i32 { let o = Option::Some(1); let p = o.map(); if p.isSome() { return p.unwrap(); } return 0; }", {
+    expectDiag("fn main() -> i32 { let o = Option.Some(1); let p = o.map(); if p.isSome() { return p.unwrap(); } return 0; }", {
       message: "method 'map' expects 1 argument(s), found 0",
       code: "E0206",
-      start: 52,
-      end: 59,
+      start: 51,
+      end: 58,
     });
   });
 
   it("E0206: Option.map arity — Result.mapErr with zero arguments", () => {
-    expectDiag("fn main() -> i32 { let r = Result::Ok(1); let p = r.mapErr(); if p.isOk() { return 1; } return 0; }", {
+    expectDiag("fn main() -> i32 { let r = Result.Ok(1); let p = r.mapErr(); if p.isOk() { return 1; } return 0; }", {
       message: "method 'mapErr' expects 1 argument(s), found 0",
       code: "E0206",
-      start: 50,
-      end: 60,
-    });
-  });
-
-  it("E0206: Option.map refuses a non-function argument", () => {
-    expectDiag("fn main() -> i32 { let o = Option::Some(1); let p = o.map(3); if p.isSome() { return p.unwrap(); } return 0; }", {
-      message: "method 'map' takes a function 'i32 -> R' (a closure or a first-class fn), found 'i32'",
-      code: "E0206",
-      start: 58,
+      start: 49,
       end: 59,
     });
   });
 
+  it("E0206: Option.map refuses a non-function argument", () => {
+    expectDiag("fn main() -> i32 { let o = Option.Some(1); let p = o.map(3); if p.isSome() { return p.unwrap(); } return 0; }", {
+      message: "method 'map' takes a function 'i32 -> R' (a closure or a first-class fn), found 'i32'",
+      code: "E0206",
+      start: 57,
+      end: 58,
+    });
+  });
+
   it("E0206: Result.andThen arity — zero arguments", () => {
-    expectDiag("fn main() -> i32 { let r = Result::Ok(1); let p = r.andThen(); if p.isOk() { return 1; } return 0; }", {
+    expectDiag("fn main() -> i32 { let r = Result.Ok(1); let p = r.andThen(); if p.isOk() { return 1; } return 0; }", {
       message: "method 'andThen' expects 1 argument(s), found 0",
       code: "E0206",
-      start: 50,
-      end: 61,
+      start: 49,
+      end: 60,
     });
   });
 
   it("E0206: Result.andThen refuses a function whose return is not the same enum", () => {
     expectDiag(
-      "fn main() -> i32 { let r = Result::Ok(1); let p = r.andThen(fn(x: i32) -> i32 { return x + 1; }); if p.isOk() { return 1; } return 0; }",
+      "fn main() -> i32 { let r = Result.Ok(1); let p = r.andThen(fn(x: i32) -> i32 { return x + 1; }); if p.isOk() { return 1; } return 0; }",
       {
         message: "method 'andThen' takes a function returning Result[U, E], found a function returning 'i32'",
         code: "E0206",
-        start: 60,
-        end: 95,
+        start: 59,
+        end: 94,
       },
     );
   });

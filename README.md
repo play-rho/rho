@@ -60,15 +60,15 @@ path stays flat:
 ```rho
 fn divide(a: i32, b: i32) -> Result[i32, string] {
   if b == 0 {
-    return Result::Err("division by zero");
+    return Result.Err("division by zero");
   }
-  Result::Ok(a / b)
+  Result.Ok(a / b)
 }
 
 fn main() -> i32 {
   match divide(84, 2) {
-    Result::Ok(value) => value,
-    Result::Err(_) => -1,
+    Result.Ok(value) => value,
+    Result.Err(_) => -1,
   }
 }
 ```
@@ -91,8 +91,8 @@ enum Tree {
 
 fn sum(t: Tree) -> i32 {
   match t {
-    Tree::Tip => 0,
-    Tree::Fork(left, value, right) => sum(left) + value + sum(right),
+    Tree.Tip => 0,
+    Tree.Fork(left, value, right) => sum(left) + value + sum(right),
   }
 }
 
@@ -101,7 +101,7 @@ fn main() -> i32 {
   for n in 1..5 {
     total += n;
   }
-  total + sum(Tree::Fork(Tree::Tip, 20, Tree::Tip))
+  total + sum(Tree.Fork(Tree.Tip, 20, Tree.Tip))
 }
 ```
 
@@ -109,7 +109,7 @@ The loop sums 1 through 4 and the tree folds to `20`, so `main` answers `30`.
 
 Closures and function types work anywhere a type does, and generic types and functions
 infer their type arguments from use — or a call site can pin them explicitly
-(`id[i32](5)`, `Map.new[K, V]()`, `Result::Err[T, E](e)` — the spelling that makes
+(`id[i32](5)`, `Map.new[K, V]()`, `Result.Err[T, E](e)` — the spelling that makes
 zero-sample constructors like a `fn newStack[T]() -> Stack[T]` callable):
 
 ```rho
@@ -288,8 +288,8 @@ name the same file — and the file's stem becomes the module's name:
 import "vector.rho";
 
 fn main() -> i32 {
-  let p = vector::Point { x: 20, y: 22 };
-  vector::sum(p)
+  let p = vector.Point { x: 20, y: 22 };
+  vector.sum(p)
 }
 
 // vector.rho — sits next to main.rho
@@ -305,13 +305,13 @@ fn sum(p: Point) -> i32 {
 
 The law:
 
-- Every imported item is used **qualified** — `vector::Item` for types, enums, traits
-  and structs, `vector::fn_name(...)` for functions, `vector::Color::Red` for enum
+- Every imported item is used **qualified** — `vector.Item` for types, enums, traits
+  and structs, `vector.fn_name(...)` for functions, `vector.Color.Red` for enum
   variants. Inside its own file an item keeps its plain name; from outside it is only
   ever reached through the module's name. Two files can both define `helper` without
   colliding.
 - There is **no flat re-export**: if `vector.rho` imports `math.rho`, the root does not
-  get `math::`. Each file imports what it uses; writing `math::add` without importing
+  get `math.`. Each file imports what it uses; writing `math.add` without importing
   `math.rho` is a diagnostic.
 - **Cycles are errors**: `circular import: a -> b -> a` names the chain. The same file
   imported twice through different spellings (`"vector.rho"`, `"./vector.rho"`) is one
@@ -344,8 +344,8 @@ geom = "vendor/geom"
 import "geom/vec.rho";
 
 fn main() -> i32 {
-  let p = vec::Point { x: 20, y: 22 };
-  vec::sum(p)
+  let p = vec.Point { x: 20, y: 22 };
+  vec.sum(p)
 }
 ```
 
@@ -375,7 +375,7 @@ The law:
   node_modules sits — and npm's tree cannot point back up at the consumer. The
   remaining cycles are import cycles, and `circular import: …` names the chain.
 - Module names stay file stems in the one project-wide namespace, so a dependency's
-  `vec.rho` is reached as `vec::` — and two dependencies cannot both ship a `vec.rho`
+  `vec.rho` is reached as `vec.` — and two dependencies cannot both ship a `vec.rho`
   under that name.
 - `rho check` (with no file argument, a project directory named, or a file named inside the project), `rho build`, `rho run`, `rho test` and
   `rho package` honor the table, and `rho package` ships the used dependency sources at
@@ -394,19 +394,19 @@ module's:
 import "std/json";
 
 fn main() -> i32 {
-  let parsed = json::parse("[2, 40, 800]".intoBytes());
+  let parsed = json.parse("[2, 40, 800]".intoBytes());
   let v = match parsed {
     Ok(v) => v,
-    Err(_) => json::Json::Null,
+    Err(_) => json.Json.Null,
   };
   let mut total = 0;
   let mut i = 0;
-  while i < json::arrLen(v) {
-    let item = match json::at(v, i) {
+  while i < json.arrLen(v) {
+    let item = match json.at(v, i) {
       Some(item) => item,
-      None => json::Json::Null,
+      None => json.Json.Null,
     };
-    let n = match json::asInt(item) {
+    let n = match json.asInt(item) {
       Some(n) => n,
       None => 0i64,
     };
@@ -498,7 +498,7 @@ The law:
   link host functions. The `rho_clock` namespace is neither reserved nor refused: `rho
   run` carries it by default (below), and naming it replaces that default wholesale.
 - Inside an imported file an extern is used qualified like any
-  function, and its import field carries the module prefix (`math::scale`), so two files
+  function, and its import field carries the module prefix (`math.scale`), so two files
   can declare the same extern without colliding; `--extern` binds such an extern by its
   plain name (the qualification is rho-internal), with an export spelled as the exact
   field winning.
@@ -848,7 +848,7 @@ type-checks without emitting one, `rho fmt` formats in place (`--check` verifies
 writes nothing; the formatter never drops a comment — a comment it cannot place leaves
 the file untouched), `rho test` compiles and runs every `*.test.rho` under the project or
 the paths you name, judging each by its run's exit status — a suite carries its checks in
-code, through `std/test`, and `main` returns `test::exitCode(s)`, `0` when every check
+code, through `std/test`, and `main` returns `test.exitCode(s)`, `0` when every check
 passed — and
 `rho package` zips a project for distribution. `rho doc` prints a module's or a
 project's public API as markdown — `///` comment lines directly above a declaration
@@ -1003,17 +1003,17 @@ a directory to search the same way (`--list` only names what was found). Inside 
 search is rooted at the `rho.toml` manifest instead of the current directory. The verdict is
 the run's exit status: every file must compile and run without trapping, and `main()` must
 return `0`. The conventional shape is a `std/test` `Suite` — check, print, and return
-`test::exitCode(s)`:
+`test.exitCode(s)`:
 
 ```rho
 // title: Arithmetic holds
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
-  let s = test::eqI32(s, "2 + 3", 5, 2 + 3);
+  let s = test.suiteNew();
+  let s = test.eqI32(s, "2 + 3", 5, 2 + 3);
   println("2 + 3 = ${2 + 3}");
-  test::exitCode(s)
+  test.exitCode(s)
 }
 ```
 
@@ -1039,7 +1039,7 @@ document symbols, document highlights (every use of the caret symbol,
 read/write classified where provable), references, rename (with `prepareRename`) and
 whole-document
 formatting. Go to definition crosses imports: a qualified reference
-(`vector::Item`, the module segment, or the import line itself) opens the imported file at
+(`vector.Item`, the module segment, or the import line itself) opens the imported file at
 the declaration. Rename and references cross the project: a reverse-import index finds
 the files that import the open one, so renaming an exported item updates its importers
 through one workspace edit, references list the reverse sites, and workspace symbol
@@ -1121,7 +1121,7 @@ the exactness and determinism claims the drivers pin.
 | `simd` | ~230 | total one-line wrappers over the language's `V128` vector ops: the f32x4 arithmetic family, i32x4 add/sub/mul, the lane-blind and/or/xor, and the window load/store pairs (checked and `+Unchecked`) over `Array[f32]`, `Array[i32]` and `Bytes` |
 | `parse` | ~1,020 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
 | `ini` | ~990 | INI parser and writers, last-value-wins, round-trip fixed point |
-| `iter` | ~1,490 | the eager combinators over `Array[T]`: `map`/`filter`/`fold`, the three concrete sums (i32/i64/f64 — no numeric trait exists for a generic one, the header says so) and the same-shaped concrete extremes `max`/`min` per numeric type (None on empty, the NaN comparison law pinned both ways), `maxBy`/`minBy` over a caller's strict-weak ordering with the first-of-equal law, `count`/`any`/`all`/`position`, the short-circuiting `find` (find/position agreement pinned), `flatMap` (one walk, f called exactly len(xs) times), clamping `take`/`drop`, and `forEach` — each allocating its answer, the RC releasing it, pinned leak-free through a chained pipeline. Since 1.4 the lazy view rides beside them for the one-consumer big-input pipeline: `iter::lazy(xs)` + `.filter`/`.map`/`.take` compose by wrapping (one small struct per wrap, never an array of elements) and the terminals (`.count`/`.sum`/`.collect`/`.forEach`/`.first`/`.join`, the wide sums) run one fused loop with zero per-element heap traffic; since 1.5 the producers shape the answer at that same loop's exit — `.enumerate` (survivor indices), `.chunks(n)`/`.windows(n)` (runs and sliding windows of the survivors), `.chain(more)` (the tail riding whole past the take bound), and the free cross-type `lazyZip`/`lazyFlatten` beside `lazyMap`; the header teaches when each spelling wins; `reverse` lives in std/sort, one home per function across the array units |
+| `iter` | ~1,490 | the eager combinators over `Array[T]`: `map`/`filter`/`fold`, the three concrete sums (i32/i64/f64 — no numeric trait exists for a generic one, the header says so) and the same-shaped concrete extremes `max`/`min` per numeric type (None on empty, the NaN comparison law pinned both ways), `maxBy`/`minBy` over a caller's strict-weak ordering with the first-of-equal law, `count`/`any`/`all`/`position`, the short-circuiting `find` (find/position agreement pinned), `flatMap` (one walk, f called exactly len(xs) times), clamping `take`/`drop`, and `forEach` — each allocating its answer, the RC releasing it, pinned leak-free through a chained pipeline. Since 1.4 the lazy view rides beside them for the one-consumer big-input pipeline: `iter.lazy(xs)` + `.filter`/`.map`/`.take` compose by wrapping (one small struct per wrap, never an array of elements) and the terminals (`.count`/`.sum`/`.collect`/`.forEach`/`.first`/`.join`, the wide sums) run one fused loop with zero per-element heap traffic; since 1.5 the producers shape the answer at that same loop's exit — `.enumerate` (survivor indices), `.chunks(n)`/`.windows(n)` (runs and sliding windows of the survivors), `.chain(more)` (the tail riding whole past the take bound), and the free cross-type `lazyZip`/`lazyFlatten` beside `lazyMap`; the header teaches when each spelling wins; `reverse` lives in std/sort, one home per function across the array units |
 | `csv` | ~740 | RFC 4180-shaped parser and JSON/CSV writers over byte ranges, strict positioned errors |
 | `text` | ~2,010 | substring/split/join/trim/replace/search (indexOf, indexOfFrom and lastIndexOf — the right-to-left twin; occurrence counting; the literal-string spellings and their limited forms — `splitN` caps the cuts and rides the remainder whole, `splitOnce` answers the first cut as an Option pair, `replaceFirst` splices once, and the pattern-taking `split`/`replaceAll` live in std/regex, one home per operation), the parsing conveniences (`stripPrefix`/`stripSuffix` answer the affix test and the rest in one Option, `splitWhitespace` tokenizes on whitespace runs with no empty pieces, `lines` cuts at \n folding \r\n, `eqIgnoreCase` compares under the case rule without building two strings), padding and repeat, the ASCII char predicates (isAsciiUpper/isAsciiLower/isAsciiAlnum), ASCII and Latin-1 case mapping, code-point compare, reverse, and the Levenshtein `editDistance` (unit costs, a two-row DP over the shorter string's columns), full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption), and the CJK-aware line-breaking helpers (`breakPoints`/`lineBreaks`) |
 | `bigint` | ~490 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
@@ -1136,7 +1136,7 @@ the exactness and determinism claims the drivers pin.
 | `codec` | ~1,110 | the wire-format kit: LEB128 varints signed and unsigned (canonical encoders, ten-byte-budget decoders, positioned `Overlong` refusals), the tagged-field key shape (29-bit field ids, wire types 0/1/2/5, the unknown-field skip walk), COBS byte stuffing over a 0x00 delimiter (at most one byte of overhead per 254) and CRC-32 checksum framing over std/hash — every decode through std/io's `Reader`, every failure a positioned `CdcErr`, truncation and corruption pinned refused at every byte position |
 | `deque` | ~440 | ring-buffer double-ended queue |
 | `design` | ~1,320 | the image-design toolkit: layers with blend modes over std/image's alpha laws, affine transforms, gradients, coverage strokes, and outline text through std/font |
-| `random` | ~710 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles — with the `Rng` object beside the pure functions (`random::new(seed)`, the mut-self methods advancing the state in place, `save`/`restore` for the snapshot), stream-identical to the pure path from the same seed |
+| `random` | ~710 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles — with the `Rng` object beside the pure functions (`random.new(seed)`, the mut-self methods advancing the state in place, `save`/`restore` for the snapshot), stream-identical to the pure path from the same seed |
 | `sort` | ~380 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain; concat/slice/copyOf live in std/arrays, one home per function across the array units |
 | `pqueue` | ~310 | binary heap over a caller ordering |
 | `omap` | ~590 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |

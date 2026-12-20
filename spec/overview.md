@@ -186,13 +186,13 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   bound per instantiation. Inside the body, a method call on a parameter declared with a
   bare type parameter must be provided by one of that parameter's bounds, and it dispatches
   statically to the impl of the concrete type the parameter was instantiated with. A
-  bound may name an imported trait qualified, like every imported type: `T: json::ToJson`.
+  bound may name an imported trait qualified, like every imported type: `T: json.ToJson`.
 - Synthesized impls: the compiler writes impls the way it writes the Show printer — no
   derive, no attribute syntax (item 32's answer). The json tree contracts live beside
   the `Json` type in std/json as ordinary traits: `trait ToJson { fn toJson(self) -> Json; }`,
   and `trait FromJson` whose one method is a conversion like `From`'s — the impl header
   names the type and `fn fromJson(v: Json) -> Result[T, JErr]` takes no `self`. A
-  `.toJson()` call, a `T: json::ToJson` / `T: json::FromJson` bound, or
+  `.toJson()` call, a `T: json.ToJson` / `T: json.FromJson` bound, or
   `json.parseAs[T](text)` materializes the compiler-provided impl for the concrete type
   the first time the program needs it, one function per type, never-needed costing
   nothing; a user `impl` (either trait, written over any declared type) always wins,
@@ -361,7 +361,7 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   holds `fill` — the value evaluates ONCE (in written order, after the
   count), so `fill`'s type must be value-semantic or immutable: scalars,
   `byte`, `char`, `bool`, `string`, tuples and enums (`Array.new(n,
-  Option::None)` is fine — the slots share the one enum object, and neither
+  Option.None)` is fine — the slots share the one enum object, and neither
   a string, an enum nor a tuple exposes a way to mutate it in place). A
   mutable reference type — struct, `Array`, `Map`, `Set`, `Bytes`, `dyn` —
   refuses with the fix named: `'Point' is a mutable reference type: every
@@ -1306,8 +1306,8 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   it never prevents coverage; an or-pattern covers when its alternatives cover jointly (over
   an enum, the union of the variants its alternatives fully cover); variant arms are
   counted conservatively per top-level variant — nested literals and ranges only
-  partially cover a variant, so after `Node::Pair(Some(a), Some(b))` a plain
-  `Node::Pair(_, _)` (or a catch-all) is still required. Guards, range patterns and
+  partially cover a variant, so after `Node.Pair(Some(a), Some(b))` a plain
+  `Node.Pair(_, _)` (or a catch-all) is still required. Guards, range patterns and
   float literals never count toward exhaustiveness: a guarded arm may fall through, a
   range covers a slice of values, and a float match always needs a catch-all (NaN
   matches no literal pattern). When guards are the only thing keeping a match
@@ -1363,7 +1363,7 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   captures, same call convention, so the two spellings are interchangeable).
   The expectation reaches the form wherever the checker can name the fn type:
   at a generic call site the declared fn parameter's scheme is the expectation
-  with the call's bindings substituted (`iter::map([1, 2, 3], fn(x) => x * 2)`
+  with the call's bindings substituted (`iter.map([1, 2, 3], fn(x) => x * 2)`
   reads `(T) -> U` as `(i32) -> ?` — the array pins T, and the closure's body
   is what binds U), and the builtin enum methods hand the parameter type
   straight over (`parseI32(s).mapErr(fn(e) => "bad")` infers `e: ParseErr`,
@@ -1381,11 +1381,11 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   and return annotations, struct fields, enum payloads, `Array`/`Map`/`Set` element
   types.
 - Variants are functions: a single-payload enum variant spelled where the fn type
-  `(P) -> Enum` is expected IS the constructor — `E2::A` fills a `(i32) -> E2`
-  parameter exactly as `E2::A(v)` would build the value, compiling to the same
+  `(P) -> Enum` is expected IS the constructor — `E2.A` fills a `(i32) -> E2`
+  parameter exactly as `E2.A(v)` would build the value, compiling to the same
   zero-capture closure shape a bare fn name compiles to (a hoisted body that
   allocates the variant around its one argument; the built-in generics ride the
-  same law, so `Result::Err` names `(E) -> Result[T, E]` under an expectation that
+  same law, so `Result.Err` names `(E) -> Result[T, E]` under an expectation that
   pins the type arguments). Zero-payload variants keep their ordinary value
   spelling; a multi-payload variant in value position refuses with the pointed
   call-it-like-a-function diagnostic, as does any expectation that does not match
@@ -1423,16 +1423,16 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 - `struct Pair[T]`, `enum Tree[T]` (recursion included) and `fn id[T](x: T) -> T` are
   written by the programmer; `impl Pair[T] { ... }` defines generic inherent methods.
 - Type arguments are inferred — from call arguments or annotations — and may be
-  pinned explicitly at a call site: a named callee (`f`, `mod::f`, an enum's variant
+  pinned explicitly at a call site: a named callee (`f`, `mod.f`, an enum's variant
   constructor, or the builtin constructor sugar) may carry a `[T, U]` list before the
-  call's `(` — `id[i32](5)`, `deque::new[i32](0)`, `Map.new[string, i32]()`,
-  `Result::Err[i32, string](e)`, `Tree::Leaf[i32]()`. The list maps positionally onto
+  call's `(` — `id[i32](5)`, `deque.new[i32](0)`, `Map.new[string, i32]()`,
+  `Result.Err[i32, string](e)`, `Tree.Leaf[i32]()`. The list maps positionally onto
   the callee's type parameters and may be a prefix of them: every written argument is
   fixed (an argument that infers something else is refused, naming the pin), the tail
   keeps inferring from the call arguments, and the caller's expectation still never
   binds anything. This is what unlocks zero-sample constructors — a `fn new[T]() ->
   Deque[T]` needs the list to say `T`, because no argument carries it
-  (`deque::new[i32]()`, `Map.new[K, V]()`). A list that does not spell types (or is
+  (`deque.new[i32]()`, `Map.new[K, V]()`). A list that does not spell types (or is
   not followed by `(`) stays an index/slice postfix; the checker refuses the list on
   every callee it cannot mean (E0220: a non-generic function, an overload set, a
   method, a concrete enum's variant, a plain value — with the spelling that works).
@@ -1640,7 +1640,7 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 - String templates: interpolation `"${expr}"` embeds a value — every primitive but `unit` and
   `V128`, plus every type carrying `Show` — in the string. Braces inside the body
   are depth-counted, so block, `if`, `match` and struct-literal bodies interpolate
-  whole (`${ {5} }`, `${ P { x: 9 }.x }`), and a `::` path (`${hex::digitVal(10)}`)
+  whole (`${ {5} }`, `${ P { x: 9 }.x }`), and a qualified path (`${hex.digitVal(10)}`)
   and a struct literal's field colons never read as a format spec. Integer, `byte`
   and `char` pieces are formatted directly into the result buffer — the bytes are
   exactly what the `print` formatters produce — while float and `bool` pieces go
@@ -1649,9 +1649,9 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   the same one colon that ends the body of every pre-0.1 program, read as a spec only
   when it starts a valid one:
 
-  | spec | applies to | meaning (std/fmt::Spec's law) |
+  | spec | applies to | meaning (std/fmt.Spec's law) |
   |------|------------|-------------------------------|
-  | `.N` | `f64`, `f32` | exact fixed form, `N` fraction digits (at most 27), ties away from zero on the binary value — `3.14159:.2` is `3.14`, `0.125:.2` is `0.13`, `2.675:.2` is `2.67`, `9.999:.2` is `10.00` (the decimal reading of the same digit is `std/fmt::roundHalfAway`, which rounds half away from zero on the shortest decimal and answers `2.68` there) |
+  | `.N` | `f64`, `f32` | exact fixed form, `N` fraction digits (at most 27), ties away from zero on the binary value — `3.14159:.2` is `3.14`, `0.125:.2` is `0.13`, `2.675:.2` is `2.67`, `9.999:.2` is `10.00` (the decimal reading of the same digit is `std/fmt.roundHalfAway`, which rounds half away from zero on the shortest decimal and answers `2.68` there) |
   | `.N` | `string` | keep the first `N` characters, never splitting a code point (`"héllo":.2` is `hé`) |
   | `N` / `${w}` | any | minimum width in characters — a literal digit run is bounded at 1024, a dynamic `${expr}` (any `i32` expression, evaluated at run time) is not; numbers right-align (pad left), strings/`bool`/`char` left-align (pad right) |
   | `<` `>` `^` | any | force left, right, center alignment — center splits the pad `need/2` left and the rest right |
@@ -1673,7 +1673,7 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   the same E0100 voice, naming the bound. Nothing is ever silently clamped or narrowed:
   the spec text is known verbatim at compile time, so a knob that would pad a megabyte
   or quietly lose its digits is a spec that does not say what it spells, and interpolation
-  itself stays infallible at runtime. The float path is std/fmt::fixed's twin including the
+  itself stays infallible at runtime. The float path is std/fmt.fixed's twin including the
   snap: a negative whose magnitude rounds to zero prints without the minus (`-0.001:.2` is
   `0.00`), and `+` then puts one back (`+0.00`). A spec cannot print a value whose type
   has neither a builtin form nor a `Show` impl — the checker refuses it and names the trait.
@@ -1817,16 +1817,16 @@ resolved file imported twice is one module bound under every name its imports sp
 
 The law:
 
-- Every imported item is used **qualified**: `vector::Item` for types, enums, traits and
-  structs, `vector::fn_name(...)` for functions, `vector::Color::Red` for enum variants.
+- Every imported item is used **qualified**: `vector.Item` for types, enums, traits and
+  structs, `vector.fn_name(...)` for functions, `vector.Color.Red` for enum variants.
   Inside its own file an item keeps its plain name; two files can both define `helper`
-  without colliding. An alias qualifies the same way (`j::parse`, `j::Color::Red`) and
+  without colliding. An alias qualifies the same way (`j.parse`, `j.Color.Red`) and
   the formatter prints it back unchanged.
 - **Method-call sugar resolves over the imported units**: a call `recv.name(args)` the
   receiver's own surface cannot answer — built-in methods, impl and trait methods, the
   enum vocabulary — resolves to an imported unit's free function `name` whose first
   parameter takes the receiver: `import "std/text";` makes `s.contains(needle)` call
-  `text::contains(s, needle)`. std is an ordinary dependency, so every imported unit
+  `text.contains(s, needle)`. std is an ordinary dependency, so every imported unit
   participates; a root-file fn never does (its bare name is not reachable qualified).
   Resolution rides the ordinary call machinery — a plain function checks like the
   qualified call, an overload set picks its member per call site, and a generic
@@ -1836,19 +1836,19 @@ The law:
   (E0205, the `calls & overloads` family; the qualified spelling is the
   disambiguator). The ambiguity is a property of the import set, not of the call
   site: with `std/text` and `std/arrays` both imported, `"ab".repeat(3)` is one,
-  and the diagnostic answers with both spellings (`text::repeat`,
-  `arrays::repeat[T]`) and the fix — the qualified call `text::repeat("ab", 3)`,
+  and the diagnostic answers with both spellings (`text.repeat`,
+  `arrays.repeat[T]`) and the fix — the qualified call `text.repeat("ab", 3)`,
   or a trimmed import set.
   When the name exists on some imported unit but nothing takes the
   receiver — the receiver's type refuses it, or the receiver is a shape the sugar
   does not handle (a slice view's creation, `?`, a block; a binding, a literal, a
   field or index chain over one, a call result, and collection literals it does) —
   the no-method error (E0206) keeps its wording and names the qualified call:
-  `'util::substring' is a free function of an imported unit; call it qualified with
-  the receiver first: 'util::substring(s, ...)'`. A name no imported unit offers
+  `'util.substring' is a free function of an imported unit; call it qualified with
+  the receiver first: 'util.substring(s, ...)'`. A name no imported unit offers
   keeps the plain no-method error.
 - **Nothing is re-exported**, not transitively: if `vector.rho` imports `math.rho`, the
-  root does not get `math::`. Each file imports what it uses, and a qualified reference
+  root does not get `math.`. Each file imports what it uses, and a qualified reference
   to a module the file does not import is a diagnostic — the pointed kind when the
   name matches a unit the host enumerated (the toolchain's std, a project
   dependency): `unknown name 'text' — std/text exists but is not imported; add
@@ -1913,7 +1913,7 @@ The law:
   scope whose directory prefixes its path, so a dependency that carries its own
   `rho.toml` (transitive path dependencies) resolves its own imports against its own
   table. A dependency without a manifest is a plain source directory.
-- Module names are **per file**: a dependency's `vec.rho` is reached as `vec::` wherever
+- Module names are **per file**: a dependency's `vec.rho` is reached as `vec.` wherever
   its stem is the bound name, two dependencies can both ship a `vec.rho` (imported side
   by side under two aliases), and one file binding the same name to two different
   modules is the collision error of the previous section.
@@ -1979,7 +1979,7 @@ name) — the units are siblings of one toolchain version, while a relative impo
 your own files always means your project.
 
 Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
-`unwrap()` on `Option::None` traps with the kind-8 record (the fixed "unwrap on
+`unwrap()` on `Option.None` traps with the kind-8 record (the fixed "unwrap on
 None" message in the static pool, the call site as the reported position), a `for`
 over a `Map`/`Set` whose table changed underneath it traps with the kind-11 record
 (the fixed "map changed during iteration" message, the loop as the reported
@@ -2204,9 +2204,9 @@ comment line inside the fence. A block in `std/<unit>.rho` compiles as a driver 
 imports the unit; item-level examples work the same way as module-level ones.
 
 Cross-references. A backtick code span whose text names the standard library —
-`std/<unit>`, `<unit>::<item>` (`sort::lowerBound`, `fmt::fixed`), or a bare
+`std/<unit>`, `<unit>.<item>` (`sort.lowerBound`, `fmt.fixed`), or a bare
 name that grounds in the enclosing unit's own pub surface — resolves to a link
-on the generated pages. An enum-constructor mention like `Json::Int` is not a
+on the generated pages. An enum-constructor mention like `Json.Int` is not a
 reference shape and stays a plain code span. Link integrity is enforced
 repo-wide: a reference that names no real unit or item is a test failure, never
 a rendered dead link.
@@ -2229,7 +2229,7 @@ there.
 
 `pub const` marks the module's public surface the inert way `pub` on types does: a
 constant is never an export, because it has no runtime existence to export. Imports
-see a module's constants under the ordinary law — `lib::SCALE` resolves when `lib` is
+see a module's constants under the ordinary law — `lib.SCALE` resolves when `lib` is
 imported, an unqualified cross-module reference stays undefined (nothing is
 re-exported), and the module's own code uses the bare name. Names follow the value
 namespace: a constant collides with a function of the same name (every use must
@@ -2443,7 +2443,7 @@ anchor to every published diagnostic as the code's "more information" link.
 
 The allocation policy:
 
-- Codes are grouped by phase into blocks: `E0001`–`E0009` lexing, `E0100` parsing,
+- Codes are grouped by phase into blocks: `E0001`–`E0010` lexing, `E0100` parsing,
   `E02xx` type checking and the project driver, `E03xx` capabilities and features
   (a use under a build without the capability — reserved, nothing allocated yet),
   `E04xx` reserved for future families, `E0900` emission, `W02xx` checker warnings
@@ -2486,6 +2486,7 @@ The allocation policy:
 | `E0007` | lexer | character literals | bad escape, empty, multi-character or unterminated char literal |
 | `E0008` | all phases | report limit | truncation note appended when a phase stops reporting (see below) |
 | `E0009` | lexer | unknown characters | a character that starts no token |
+| `E0010` | lexer | path separators | a double-colon path separator spelled in source — `.` is the one separator, and the pointed error names the dot fix |
 | `E0100` | parser | syntax | every syntax error — `expected X, found Y`, misplaced tokens, nesting overflow |
 | `E0200` | type checker | types & bindings (fallback) | general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched |
 | `E0201` | type checker | export boundary | a `pub fn` export violates the export contract |
@@ -2496,7 +2497,7 @@ The allocation policy:
 | `E0206` | type checker | traits, impls & methods | trait declarations and bounds, impl conformance, `dyn` trait objects, method resolution, operator-overload impls |
 | `E0207` | type checker | generics & inference | type parameters and type arguments, inference failures, runaway/limit-bounded generic instantiation |
 | `E0208` | type checker | closures & captures | closure rules: capture/move violations into closures and method values, closure return and parameter errors |
-| `E0209` | type checker | modules & paths | checker-level module rules: unsupported imports, malformed `A::B::C` paths |
+| `E0209` | type checker | modules & paths | checker-level module rules: unsupported imports, malformed `A.B.C` paths |
 | `E0210` | project driver | import paths & module names | empty, absolute, a stem that is no usable identifier, reserved or duplicate module names, imports in non-root files, a `main` in an imported file |
 | `E0211` | project driver | unresolved imports | an import cannot be resolved to a file: the candidate law answered nothing |
 | `E0212` | project driver | ambiguous imports | an import resolves to more than one candidate file (several locations or spellings answered) |
@@ -2507,7 +2508,7 @@ The allocation policy:
 | `E0217` | type checker | top-level constants | a `const` declaration breaks the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading `-` on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved `rho_` name |
 | `E0218` | type checker | mutating methods (`mut self`) | the mut-self refusal family: `mut self` on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of `self` in a mut body; an assignment to `self` inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround |
 | `E0219` | type checker | From conversion impls | an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (`From[E]`), the target after `for` must be a concrete user struct or enum, the block must carry exactly one method `fn from(e: E) -> F` with no `self`, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user `trait From` declaration is refused — the name is the compiler's |
-| `E0220` | type checker | explicit type arguments | a call site's explicit type-argument list (`f[T](x)`, `mod::f[T](x)`, `Map.new[K, V]()`, `Result::Err[T, E](e)`) misfits its callee: the list is longer than the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling) |
+| `E0220` | type checker | explicit type arguments | a call site's explicit type-argument list (`f[T](x)`, `mod.f[T](x)`, `Map.new[K, V]()`, `Result.Err[T, E](e)`) misfits its callee: the list is longer than the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling) |
 | `E0221` | type checker | the drop hook (`impl Drop`) | an `impl Drop for S` — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — breaking its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled `fn drop(mut self)` with no other parameters and no return value (the plain-`self` spelling would hand the hook an owned reference and release the object the walk still owns); the generic-parameter impl form is refused (each instantiation names its own impl), and `dyn Drop` has no trait-object form (E0206 — the vtable forwards the payload by value) |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
@@ -2521,6 +2522,7 @@ The allocation policy:
 | `W0208` | documentation | missing doc paragraphs | a `pub` item — fn, struct, enum, trait or const — with no `///` paragraph directly above it; the lints ride `rho lint` and the language server, never a plain compile, and the fix inserts a skeleton |
 | `W0209` | documentation | module example coverage | a std unit whose header `///` run carries no fenced `rho` example — the tested-examples law compiles and runs the block; the std suite gates on it |
 | `W0210` | style lint | manual index loops | a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling; `rho lint --fix` rewrites the provably safe shapes |
+| `W0211` | project driver | module shadowing | a local binding named like an imported module — the fixed resolution order answers the binding first, so the file's later `mod.` chains read the binding; the diagnostic names the import-alias fix |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded
@@ -2669,7 +2671,7 @@ source declares otherwise:
 | `fd_write` | a reachable function prints (`print`/`println`/`eprint`/`eprintln`) — program or library alike |
 | `fd_read` | a reachable function reads (`readLine()`) |
 | `rho.oom` | **only** built `oom = "hook"` with allocation reachable — a non-standard, opt-in import |
-| `rho_clock.*` | **only** a reachable clock extern — std/clock's pair (`monotonicMs`/`wallEpochMs`, spelled `clock::`-qualified when declared in an imported unit); hosts provide the pair or refuse the module naming it, the loud refusal every extern gives |
+| `rho_clock.*` | **only** a reachable clock extern — std/clock's pair (`monotonicMs`/`wallEpochMs`, spelled `clock.`-qualified when declared in an imported unit); hosts provide the pair or refuse the module naming it, the loud refusal every extern gives |
 | `(module, field)` per reachable `extern` | the source declared `extern "env" fn ...;` **and** a call reaches it — a dead extern contributes nothing; never WASI |
 
 The same walk answers the edge cases, and the probe's parity leg pins each
@@ -2684,7 +2686,7 @@ record and traps, the way any other runtime failure reports. `oom = "hook"` is
 the opt-in that trades that trap for a catchable host throw — and because it is
 not a WASI call, a hook-built module runs only in-process: `rho run --wasmtime`
 refuses it before any engine is spawned, and plain `wasmtime run` cannot load
-it — its loader reports `unknown import: rho::oom has not been defined` (pinned
+it — its loader reports `unknown import: rho.oom has not been defined` (pinned
 in the probe). The hook-built module imports `rho.oom` and nothing else in the
 `rho` namespace; a default-built module imports nothing there, so no host ever
 needs a `rho` import object unless it asked for the hook.
@@ -2785,7 +2787,7 @@ times batches of a closure over that reading. Which hosts provide the pair:
   and export calls bind the same pair for exactly the modules that declare
   it (`rhoClockImports` / `rhoClockGroupFor` in `@play-rho/compiler`; the
   mapping law is the CLI's: exact field first, then the plain name after an
-  extern's `file::` qualifier).
+  extern's `file.` qualifier).
 - Anything else — plain `wasmtime run`, plain node:wasi, `rho test`'s
   in-process engine, a glue host that did not opt in — fails a
   clock-reading module at instantiation with the missing-import error

@@ -47,7 +47,7 @@
 /// prints as `0.10`, never `0.1`), spells no exponent, and reparses to
 /// the same value. Currency formatting goes through fmt's spec path:
 /// `fmtParts` answers the sign, the grouped integer part and the fraction
-/// digits — the pieces a caller assembles and feeds to `fmt::text` for
+/// digits — the pieces a caller assembles and feeds to `fmt.text` for
 /// width and alignment; the grouping layout is the template `,` flag's
 /// (three digits behind the sign, integer part only). `toF64` is exact:
 /// it delegates to std/fmt's `decimalToF64`, the correctly rounded
@@ -56,8 +56,8 @@
 /// SCALE COMPOSITION. add/sub answer at the larger operand scale (the
 /// exact sum never needs more); mul answers at the sum of the scales,
 /// capped at 18 with the excess digits truncated toward zero; div and
-/// quantize take the scale from the caller (`Round::HalfAway` rounds ties
-/// away from zero, `Round::Banker` ties to even — the magnitude rounds,
+/// quantize take the scale from the caller (`Round.HalfAway` rounds ties
+/// away from zero, `Round.Banker` ties to even — the magnitude rounds,
 /// the sign reapplies). trunc cuts at the decimal point toward zero.
 ///
 /// Deterministic behavior: every function is a pure function of its
@@ -72,9 +72,9 @@
 ///
 /// fn main() -> i32 {
 ///   // The money laws hold exactly: 0.1 + 0.2 is 0.3, never 0.30000000000000004.
-///   let a = decimal::fromI64Scaled(1, 1);
-///   let b = decimal::fromI64Scaled(2, 1);
-///   println(decimal::toDecimalString(decimal::add(a, b)));
+///   let a = decimal.fromI64Scaled(1, 1);
+///   let b = decimal.fromI64Scaled(2, 1);
+///   println(decimal.toDecimalString(decimal.add(a, b)));
 ///   0
 /// }
 /// ```
@@ -107,7 +107,7 @@ pub value struct Dec {
 /// One parse refusal: the short reason and the byte offset of the
 /// offending byte (strict grammar — no whitespace, no separators, no
 /// exponent; a digit is required before and after the point). fromString
-/// answers it in the pair's second slot, `Option::Some` exactly when the
+/// answers it in the pair's second slot, `Option.Some` exactly when the
 /// parse refused.
 pub struct DecErr {
   msg: string,
@@ -135,8 +135,8 @@ pub enum Round {
 /// import "std/decimal";
 ///
 /// fn main() -> i32 {
-///   println(decimal::toDecimalString(decimal::fromI64(-9223372036854775807i64 - 1)));
-///   println(decimal::toDecimalString(decimal::fromI64(0)));
+///   println(decimal.toDecimalString(decimal.fromI64(-9223372036854775807i64 - 1)));
+///   println(decimal.toDecimalString(decimal.fromI64(0)));
 ///   0
 /// }
 /// ```
@@ -176,11 +176,11 @@ pub fn fromI64Scaled(v: i64, scale: i32) -> Dec {
 ///
 /// fn main() -> i32 {
 ///   // The money law, in the infix spelling: 0.1 + 0.2 IS 0.3.
-///   let a = decimal::fromString("0.1").0;
-///   let b = decimal::fromString("0.2").0;
-///   let c = decimal::fromString("0.3").0;
+///   let a = decimal.fromString("0.1").0;
+///   let b = decimal.fromString("0.2").0;
+///   let c = decimal.fromString("0.3").0;
 ///   println(a + b == c);
-///   println(decimal::toDecimalString(a + b));
+///   println(decimal.toDecimalString(a + b));
 ///   0
 /// }
 /// ```
@@ -202,10 +202,10 @@ pub fn add(a: Dec, b: Dec) -> Dec {
 /// import "std/decimal";
 ///
 /// fn main() -> i32 {
-///   let a = decimal::fromString("1.10").0;
-///   let b = decimal::fromString("0.3").0;
-///   println(decimal::toDecimalString(a - b));
-///   println(decimal::toDecimalString(decimal::fromI64(5) - decimal::fromI64(7)));
+///   let a = decimal.fromString("1.10").0;
+///   let b = decimal.fromString("0.3").0;
+///   println(decimal.toDecimalString(a - b));
+///   println(decimal.toDecimalString(decimal.fromI64(5) - decimal.fromI64(7)));
 ///   0
 /// }
 /// ```
@@ -229,10 +229,10 @@ pub fn sub(a: Dec, b: Dec) -> Dec {
 /// import "std/decimal";
 ///
 /// fn main() -> i32 {
-///   let price = decimal::fromString("19.99").0;
-///   let rate = decimal::fromString("1.0825").0;
-///   println(decimal::toDecimalString(price * rate));
-///   println(decimal::toDecimalString(decimal::fromI64Scaled(105, 2) * decimal::fromI64(3)));
+///   let price = decimal.fromString("19.99").0;
+///   let rate = decimal.fromString("1.0825").0;
+///   println(decimal.toDecimalString(price * rate));
+///   println(decimal.toDecimalString(decimal.fromI64Scaled(105, 2) * decimal.fromI64(3)));
 ///   0
 /// }
 /// ```
@@ -249,8 +249,8 @@ pub fn mul(a: Dec, b: Dec) -> Dec {
 }
 
 /// a / b at `scale` decimal places, rounded by `mode` (the scale clamps
-/// into 0..=18). `Round::HalfAway` rounds the tie away from zero —
-/// 10/4 at scale 0 is `3` — `Round::Banker` rounds it to the even
+/// into 0..=18). `Round.HalfAway` rounds the tie away from zero —
+/// 10/4 at scale 0 is `3` — `Round.Banker` rounds it to the even
 /// neighbor. A zero divisor follows the overflow law (a/0 saturates to
 /// the sign's edge at scale 0, 0/0 answers +0 at the requested scale —
 /// the documented refusals, never a trap).
@@ -261,13 +261,13 @@ pub fn mul(a: Dec, b: Dec) -> Dec {
 /// import "std/decimal";
 ///
 /// fn main() -> i32 {
-///   let a = decimal::fromI64(10);
-///   let b = decimal::fromI64(4);
-///   println(decimal::toDecimalString(decimal::div(a, b, 0, decimal::Round::HalfAway)));
-///   println(decimal::toDecimalString(decimal::div(a, b, 2, decimal::Round::HalfAway)));
-///   let h = decimal::div(decimal::fromI64(1), decimal::fromI64(8), 2, decimal::Round::HalfAway);
-///   let e = decimal::div(decimal::fromI64(1), decimal::fromI64(8), 2, decimal::Round::Banker);
-///   println(decimal::toDecimalString(h) + " " + decimal::toDecimalString(e));
+///   let a = decimal.fromI64(10);
+///   let b = decimal.fromI64(4);
+///   println(decimal.toDecimalString(decimal.div(a, b, 0, decimal.Round.HalfAway)));
+///   println(decimal.toDecimalString(decimal.div(a, b, 2, decimal.Round.HalfAway)));
+///   let h = decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, decimal.Round.HalfAway);
+///   let e = decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, decimal.Round.Banker);
+///   println(decimal.toDecimalString(h) + " " + decimal.toDecimalString(e));
 ///   0
 /// }
 /// ```
@@ -316,8 +316,8 @@ pub fn div(a: Dec, b: Dec, scale: i32, mode: Round) -> Dec {
   // digit is odd.
   let twoR = addDigits(r, r);
   let bump = match mode {
-    Round::HalfAway => cmpDigits(twoR, den) >= 0,
-    Round::Banker => {
+    Round.HalfAway => cmpDigits(twoR, den) >= 0,
+    Round.Banker => {
       let c = cmpDigits(twoR, den);
       if c > 0 {
         true
@@ -340,7 +340,7 @@ pub fn div(a: Dec, b: Dec, scale: i32, mode: Round) -> Dec {
 /// (exact, `mode` unused); scaling down rounds the dropped digits by
 /// `mode`. The scale clamps into 0..=18; the magnitude follows the
 /// overflow law. This is the quantize of the money shape: cents from a
-/// wider computation is `quantize(total, 2, Round::HalfAway)`.
+/// wider computation is `quantize(total, 2, Round.HalfAway)`.
 ///
 /// # Example
 ///
@@ -348,10 +348,10 @@ pub fn div(a: Dec, b: Dec, scale: i32, mode: Round) -> Dec {
 /// import "std/decimal";
 ///
 /// fn main() -> i32 {
-///   let t = decimal::fromString("1.005").0;
-///   println(decimal::toDecimalString(decimal::quantize(t, 2, decimal::Round::HalfAway)));
-///   println(decimal::toDecimalString(decimal::quantize(t, 2, decimal::Round::Banker)));
-///   println(decimal::toDecimalString(decimal::quantize(decimal::fromI64(3), 2, decimal::Round::HalfAway)));
+///   let t = decimal.fromString("1.005").0;
+///   println(decimal.toDecimalString(decimal.quantize(t, 2, decimal.Round.HalfAway)));
+///   println(decimal.toDecimalString(decimal.quantize(t, 2, decimal.Round.Banker)));
+///   println(decimal.toDecimalString(decimal.quantize(decimal.fromI64(3), 2, decimal.Round.HalfAway)));
 ///   0
 /// }
 /// ```
@@ -387,8 +387,8 @@ pub fn quantize(d: Dec, scale: i32, mode: Round) -> Dec {
   half.push(5);
   let c = cmpDigits(rem, half);
   let bump = match mode {
-    Round::HalfAway => c >= 0,
-    Round::Banker => {
+    Round.HalfAway => c >= 0,
+    Round.Banker => {
       if c > 0 {
         true
       } else {
@@ -469,7 +469,7 @@ pub fn compare(a: Dec, b: Dec) -> i32 {
 
 /// The strict decimal parse, answered as the pair (value, refusal): the
 /// first slot is the parsed `Dec` (the canonical zero when the parse
-/// refused), the second is `Option::Some(err)` exactly when it did refuse,
+/// refused), the second is `Option.Some(err)` exactly when it did refuse,
 /// with the short reason and the byte offset of the offending byte. The
 /// grammar is strict: optional sign, digits, an optional point with at
 /// least one digit after, nothing else — no whitespace, no separators, no
@@ -486,18 +486,18 @@ pub fn compare(a: Dec, b: Dec) -> i32 {
 /// import "std/decimal";
 ///
 /// fn main() -> i32 {
-///   match decimal::fromString("-12.75").1 {
-///     Option::None => println("ok"),
-///     Option::Some(e) => println("err ${e.msg}@${e.pos}"),
+///   match decimal.fromString("-12.75").1 {
+///     Option.None => println("ok"),
+///     Option.Some(e) => println("err ${e.msg}@${e.pos}"),
 ///   }
-///   println(decimal::toDecimalString(decimal::fromString("-12.75").0));
-///   match decimal::fromString("12x3").1 {
-///     Option::None => println("ok"),
-///     Option::Some(e) => println("err ${e.msg}@${e.pos}"),
+///   println(decimal.toDecimalString(decimal.fromString("-12.75").0));
+///   match decimal.fromString("12x3").1 {
+///     Option.None => println("ok"),
+///     Option.Some(e) => println("err ${e.msg}@${e.pos}"),
 ///   }
-///   match decimal::fromString("0.1234567890123456789").1 {
-///     Option::None => println("ok"),
-///     Option::Some(e) => println("err ${e.msg}@${e.pos}"),
+///   match decimal.fromString("0.1234567890123456789").1 {
+///     Option.None => println("ok"),
+///     Option.Some(e) => println("err ${e.msg}@${e.pos}"),
 ///   }
 ///   0
 /// }
@@ -529,12 +529,12 @@ pub fn fromString(s: string) -> (Dec, Option[DecErr]) {
     intCount += 1;
     if acc.len() > 39 || acc.len() == 39 && gtMax(reverseDigits(acc)) {
       let err = DecErr { msg: "value out of range", pos: at };
-      return (fitDec(Array.new(), false, 0), Option::Some(err));
+      return (fitDec(Array.new(), false, 0), Option.Some(err));
     }
   }
   if intCount == 0 {
     let err = DecErr { msg: "expected a digit", pos: byte };
-    return (fitDec(Array.new(), false, 0), Option::Some(err));
+    return (fitDec(Array.new(), false, 0), Option.Some(err));
   }
   let mut fracCount = 0;
   if i < n && cs[i] == '.' {
@@ -543,7 +543,7 @@ pub fn fromString(s: string) -> (Dec, Option[DecErr]) {
     while i < n && cs[i] as i32 >= 48 && cs[i] as i32 <= 57 {
       if fracCount == 18 {
         let err = DecErr { msg: "too many fraction digits", pos: byte };
-        return (fitDec(Array.new(), false, 0), Option::Some(err));
+        return (fitDec(Array.new(), false, 0), Option.Some(err));
       }
       let at = byte;
       acc.push(cs[i] as i32 - 48);
@@ -552,19 +552,19 @@ pub fn fromString(s: string) -> (Dec, Option[DecErr]) {
       fracCount += 1;
       if acc.len() > 39 || acc.len() == 39 && gtMax(reverseDigits(acc)) {
         let err = DecErr { msg: "value out of range", pos: at };
-        return (fitDec(Array.new(), false, 0), Option::Some(err));
+        return (fitDec(Array.new(), false, 0), Option.Some(err));
       }
     }
     if fracCount == 0 {
       let err = DecErr { msg: "expected a digit after '.'", pos: byte };
-      return (fitDec(Array.new(), false, 0), Option::Some(err));
+      return (fitDec(Array.new(), false, 0), Option.Some(err));
     }
   }
   if i < n {
     let err = DecErr { msg: "unexpected character", pos: byte };
-    return (fitDec(Array.new(), false, 0), Option::Some(err));
+    return (fitDec(Array.new(), false, 0), Option.Some(err));
   }
-  (fitDec(reverseDigits(acc), neg, fracCount), Option::None)
+  (fitDec(reverseDigits(acc), neg, fracCount), Option.None)
 }
 
 /// The value as plain decimal text: sign, the integer digits, then the
@@ -580,9 +580,9 @@ pub fn fromString(s: string) -> (Dec, Option[DecErr]) {
 /// import "std/decimal";
 ///
 /// fn main() -> i32 {
-///   println(decimal::toDecimalString(decimal::fromString("0.10").0));
-///   println(decimal::toDecimalString(decimal::fromString("-0012.500").0));
-///   println(decimal::toDecimalString(decimal::fromString("170141183460469231731687303715884105727").0));
+///   println(decimal.toDecimalString(decimal.fromString("0.10").0));
+///   println(decimal.toDecimalString(decimal.fromString("-0012.500").0));
+///   println(decimal.toDecimalString(decimal.fromString("170141183460469231731687303715884105727").0));
 ///   0
 /// }
 /// ```
@@ -619,7 +619,7 @@ pub fn toDecimalString(d: Dec) -> string {
 /// its full precision; `0.1` converts to the double nearest the decimal —
 /// the exact conversion the money laws can lean on.
 pub fn toF64(d: Dec) -> f64 {
-  fmt::decimalToF64(digitsString(decDigits(d)), 0 - d.scale, d.neg)
+  fmt.decimalToF64(digitsString(decDigits(d)), 0 - d.scale, d.neg)
 }
 
 /// The currency pieces: (sign, integer part, fraction part). The sign is
@@ -628,7 +628,7 @@ pub fn toF64(d: Dec) -> f64 {
 /// template spec (three digits behind the sign, integer part only —
 /// `1234567` groups as `1,234,567`); the fraction part is exactly
 /// `scale` digits, trailing zeros included. Assemble the pieces and feed
-/// the whole through `fmt::text` for width and alignment — the std/fmt
+/// the whole through `fmt.text` for width and alignment — the std/fmt
 /// spec path (fmt cannot take the decimal directly; these parts do).
 /// Zero answers sign `""`.
 ///
@@ -639,17 +639,17 @@ pub fn toF64(d: Dec) -> f64 {
 /// import "std/fmt";
 ///
 /// fn main() -> i32 {
-///   let p = decimal::fmtParts(decimal::fromString("-1234567.50").0, true);
+///   let p = decimal.fmtParts(decimal.fromString("-1234567.50").0, true);
 ///   println("EUR ${p.0}${p.1}.${p.2}");
 ///   // The pieces feed fmt's spec: a right-aligned 12-wide column.
-///   let q = decimal::fmtParts(decimal::fromString("42.00").0, true);
-///   println(fmt::text("${q.1}.${q.2}", fmt::Spec { width: 12, ..fmt::spec() }));
+///   let q = decimal.fmtParts(decimal.fromString("42.00").0, true);
+///   println(fmt.text("${q.1}.${q.2}", fmt.Spec { width: 12, ..fmt.spec() }));
 ///   0
 /// }
 /// ```
 ///
 /// Prints `EUR -1,234,567.50`, then `       42.00` (the bare spec
-/// right-pads-left; fmt::text keeps the whole line — fmt::str's positive
+/// right-pads-left; fmt.text keeps the whole line — fmt.str's positive
 /// prec would cut it).
 pub fn fmtParts(d: Dec, group: bool) -> (string, string, string) {
   let out = padHigh(decDigits(d), d.scale + 1);
@@ -722,7 +722,7 @@ impl Cmp for Dec {
 // ------------------------------------------------------------ private --
 
 // |v| as decimal digits, least significant first (empty = zero). The
-// truncating divmod walk takes i64::MIN without ever negating.
+// truncating divmod walk takes i64.MIN without ever negating.
 fn i64Digits(v: i64) -> Array[i32] {
   let mut digs: Array[i32] = Array.new();
   let mut rest = v;

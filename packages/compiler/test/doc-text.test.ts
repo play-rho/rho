@@ -33,11 +33,11 @@ describe("parseDocSections", () => {
   });
 
   it("a header at the run's start leaves the summary empty", () => {
-    const parsed = parseDocSections("# Example\n\nlet s = fmt::spec();");
+    const parsed = parseDocSections("# Example\n\nlet s = fmt.spec();");
     assert.equal(parsed.summary, "");
     assert.equal(parsed.sections.length, 1);
     assert.equal(parsed.sections[0]!.title, "Example");
-    assert.equal(parsed.sections[0]!.body, "let s = fmt::spec();");
+    assert.equal(parsed.sections[0]!.body, "let s = fmt.spec();");
   });
 
   it("un-sectioned leading text stays the summary; sections keep their order", () => {
@@ -188,10 +188,10 @@ describe("isRhoDocBlock", () => {
 
 describe("renderDocMarkdown", () => {
   it("the summary renders verbatim; sections render under the default #### headings", () => {
-    const doc = ["Encode bytes.", "", "# Example", "", "```rho", "hex::encode(b);", "```"].join("\n");
+    const doc = ["Encode bytes.", "", "# Example", "", "```rho", "hex.encode(b);", "```"].join("\n");
     assert.equal(
       renderDocMarkdown(doc),
-      "Encode bytes.\n\n#### Example\n\n```rho\nhex::encode(b);\n```",
+      "Encode bytes.\n\n#### Example\n\n```rho\nhex.encode(b);\n```",
     );
   });
 
@@ -218,10 +218,10 @@ describe("docRefOf", () => {
     assert.deepEqual(docRefOf("std/json.rho"), { kind: "unit", unit: "json" });
   });
 
-  it("a <unit>::<item> span is a qualified reference, empty call suffix tolerated", () => {
-    assert.deepEqual(docRefOf("fmt::fixed"), { kind: "qualified", unit: "fmt", item: "fixed" });
-    assert.deepEqual(docRefOf("sort::lowerBound"), { kind: "qualified", unit: "sort", item: "lowerBound" });
-    assert.deepEqual(docRefOf("sort::slice()"), { kind: "qualified", unit: "sort", item: "slice" });
+  it("a <unit>.<item> span is a qualified reference, empty call suffix tolerated", () => {
+    assert.deepEqual(docRefOf("fmt.fixed"), { kind: "qualified", unit: "fmt", item: "fixed" });
+    assert.deepEqual(docRefOf("sort.lowerBound"), { kind: "qualified", unit: "sort", item: "lowerBound" });
+    assert.deepEqual(docRefOf("sort.slice()"), { kind: "qualified", unit: "sort", item: "slice" });
   });
 
   it("a bare identifier span is a bare reference", () => {
@@ -230,16 +230,16 @@ describe("docRefOf", () => {
   });
 
   it("an enum-constructor mention (uppercase head) is not a reference shape", () => {
-    // `Json::Int` names a variant of a type, not a unit path; it stays a
+    // `Json.Int` names a variant of a type, not a unit path; it stays a
     // plain code span and no link law applies to it.
-    assert.equal(docRefOf("Json::Int"), undefined);
-    assert.equal(docRefOf("Option::Some"), undefined);
-    assert.equal(docRefOf("Result::Err(Base64Err { msg, pos })"), undefined);
+    assert.equal(docRefOf("Json.Int"), undefined);
+    assert.equal(docRefOf("Option.Some"), undefined);
+    assert.equal(docRefOf("Result.Err(Base64Err { msg, pos })"), undefined);
   });
 
   it("signatures, paths with arguments and prose are not reference shapes", () => {
-    assert.equal(docRefOf("deque::new(0)"), undefined);
-    assert.equal(docRefOf("iter::map(iter::filter(xs, p), f)"), undefined);
+    assert.equal(docRefOf("deque.new(0)"), undefined);
+    assert.equal(docRefOf("iter.map(iter.filter(xs, p), f)"), undefined);
     assert.equal(docRefOf("s.chars()"), undefined);
     assert.equal(docRefOf("Array[i64]"), undefined);
     assert.equal(docRefOf("less(a, b)"), undefined);
@@ -249,12 +249,12 @@ describe("docRefOf", () => {
 
 describe("docInlineCodeSpans", () => {
   it("collects prose spans in order, duplicates included", () => {
-    const doc = "Uses `sort::lowerBound` and `sort::lowerBound` again.";
-    assert.deepEqual(docInlineCodeSpans(doc), ["sort::lowerBound", "sort::lowerBound"]);
+    const doc = "Uses `sort.lowerBound` and `sort.lowerBound` again.";
+    assert.deepEqual(docInlineCodeSpans(doc), ["sort.lowerBound", "sort.lowerBound"]);
   });
 
   it("fenced blocks are code, not spans, and never contribute", () => {
-    const doc = "`set` sets.\n\n# Example\n\n```rho\nlet s = bitset::set(s, 1);\n```\n\n`bits` walks.";
+    const doc = "`set` sets.\n\n# Example\n\n```rho\nlet s = bitset.set(s, 1);\n```\n\n`bits` walks.";
     assert.deepEqual(docInlineCodeSpans(doc), ["set", "bits"]);
   });
 

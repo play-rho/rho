@@ -17,10 +17,10 @@ fn main() -> i32 {
   let mut keys: Array[Bytes] = Array.new();
   let mut i = 0;
   while i < 100000 {
-    keys.push(("k" + text::padStart("${i}", 7, '0')).intoBytes());
+    keys.push(("k" + text.padStart("${i}", 7, '0')).intoBytes());
     i += 1;
   }
-  let sorted = sort::sortBy(keys, fn(a, b) => a < b);
+  let sorted = sort.sortBy(keys, fn(a, b) => a < b);
   let pin = (sorted.get(0).len() + sorted.get(99999).len()) * 10 +
     (sorted.get(99999)[7] as i32 - sorted.get(0)[7] as i32) +
     sorted.get(0)[0] as i32 % 100;

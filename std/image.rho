@@ -14,7 +14,7 @@
 ///
 /// THE PNG DECODER. A strict chunk walker over the 8-byte signature:
 /// length (4 bytes, big-endian, at most 2^31-1), type (4 ASCII letters), data,
-/// CRC-32 (big-endian, over type + data, std/hash::crc32Bytes). EVERY chunk's
+/// CRC-32 (big-endian, over type + data, std/hash.crc32Bytes). EVERY chunk's
 /// CRC is verified, known type or not; unknown ancillary chunks are then
 /// skipped. The accepted subset is bit depth 8; color types 0 (gray), 2 (RGB),
 /// 3 (palette), 4 (gray + alpha) and 6 (RGBA); compression and filter method
@@ -26,7 +26,7 @@
 /// (a different chunk between two IDATs is the error libpng also raises),
 /// IEND closes the file and anything after it is refused, like the gzip
 /// wrapper's trailing-data law. The concatenated IDAT payload is one zlib
-/// stream (std/inflate::inflateZlib, which refuses trailing data and verifies
+/// stream (std/inflate.inflateZlib, which refuses trailing data and verifies
 /// the Adler-32), and its inflated size must equal exactly
 /// height * (rowBytes + 1) — one filter byte per row — before a single output
 /// pixel is produced.
@@ -113,7 +113,7 @@
 /// THE ENCODER. `encodePng` emits one canonical truecolor (color type 2, bit
 /// depth 8) file and `encodePngRgba` one canonical truecolor-with-alpha
 /// (color type 6) file: signature, IHDR, one IDAT, IEND, CRC-32 per chunk.
-/// The zlib stream carries real DEFLATE — `inflate::zlibCompress`
+/// The zlib stream carries real DEFLATE — `inflate.zlibCompress`
 /// (RFC 1950; the early `zlibCompressStored` placeholder is gone) — with
 /// every scanline prefixed by filter type None.
 /// THE TRADE-OFF, on purpose: rho 0.1 has no Huffman/LZ77 compressor, and a
@@ -152,8 +152,8 @@
 ///   // Half opacity quantizes up; stacking a full cover over a partial
 ///   // one composes exactly — the source's 255 wins the product's
 ///   // rounding and the answer is the partial coverage itself.
-///   println(image::alphaOf(0.5));
-///   println(image::combineAlpha(255, 190));
+///   println(image.alphaOf(0.5));
+///   println(image.combineAlpha(255, 190));
 ///   0
 /// }
 /// ```
@@ -194,11 +194,11 @@ pub enum ImageErr {
 /// The short reason tag of the failure, whatever its class.
 pub fn errMsg(e: ImageErr) -> string {
   match e {
-    ImageErr::BadSignature(m, _) => m,
-    ImageErr::BadChunk(m, _) => m,
-    ImageErr::Unsupported(m, _) => m,
-    ImageErr::Corrupt(m, _) => m,
-    ImageErr::BadArgs(m, _) => m,
+    ImageErr.BadSignature(m, _) => m,
+    ImageErr.BadChunk(m, _) => m,
+    ImageErr.Unsupported(m, _) => m,
+    ImageErr.Corrupt(m, _) => m,
+    ImageErr.BadArgs(m, _) => m,
   }
 }
 
@@ -206,11 +206,11 @@ pub fn errMsg(e: ImageErr) -> string {
 /// each variant's coordinate system).
 pub fn errPos(e: ImageErr) -> i32 {
   match e {
-    ImageErr::BadSignature(_, p) => p,
-    ImageErr::BadChunk(_, p) => p,
-    ImageErr::Unsupported(_, p) => p,
-    ImageErr::Corrupt(_, p) => p,
-    ImageErr::BadArgs(_, p) => p,
+    ImageErr.BadSignature(_, p) => p,
+    ImageErr.BadChunk(_, p) => p,
+    ImageErr.Unsupported(_, p) => p,
+    ImageErr.Corrupt(_, p) => p,
+    ImageErr.BadArgs(_, p) => p,
   }
 }
 
@@ -219,9 +219,9 @@ pub fn errPos(e: ImageErr) -> i32 {
 /// conversion (spec/style.md's error convention) — the decompressor's
 /// message and its offset ride the `Corrupt` variant, so a truncated
 /// zlib stream reports like any other corrupt raster.
-impl From[inflate::InflateErr] for ImageErr {
-  fn from(e: inflate::InflateErr) -> ImageErr {
-    return ImageErr::Corrupt(e.msg, e.pos);
+impl From[inflate.InflateErr] for ImageErr {
+  fn from(e: inflate.InflateErr) -> ImageErr {
+    return ImageErr.Corrupt(e.msg, e.pos);
   }
 }
 
@@ -361,7 +361,7 @@ pub fn maskSet(mut m: Mask, x: i32, y: i32, v: i32) {
   if x < 0 || y < 0 || x >= m.w || y >= m.h {
     return;
   }
-  m.cov[y * m.w + x] = math::clamp(v, 0, 255);
+  m.cov[y * m.w + x] = math.clamp(v, 0, 255);
 }
 
 /// The union compose of two same-sized masks: pixel k's coverage is
@@ -370,7 +370,7 @@ pub fn maskSet(mut m: Mask, x: i32, y: i32, v: i32) {
 /// is a BadArgs refusal (pos 0), never a silent crop.
 pub fn maskOver(a: Mask, b: Mask) -> Result[Mask, ImageErr] {
   if a.w != b.w || a.h != b.h {
-    return Result::Err(ImageErr::BadArgs("maskOver needs two same-sized masks", 0));
+    return Result.Err(ImageErr.BadArgs("maskOver needs two same-sized masks", 0));
   }
   let mut out = maskClear(a.w, a.h);
   let n = a.w * a.h;
@@ -385,7 +385,7 @@ pub fn maskOver(a: Mask, b: Mask) -> Result[Mask, ImageErr] {
     };
     i += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// An RGBA surface's alpha channel as a coverage mask: pixel (x, y)'s
@@ -517,7 +517,7 @@ pub fn imageFromRgba(img: Rgba) -> Image {
 /// untouched.
 pub fn over(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
   if src.w != dst.w || src.h != dst.h {
-    return Result::Err(ImageErr::BadArgs("over needs two same-sized surfaces", 0));
+    return Result.Err(ImageErr.BadArgs("over needs two same-sized surfaces", 0));
   }
   let mut out = blankRgba(src.w, src.h);
   let n = src.w * src.h;
@@ -530,7 +530,7 @@ pub fn over(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
     out.pixels.push(blendChannel(255, dst.pixels[i * 4 + 3], sa));
     i += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// The additive op, pixel by pixel: each channel takes the source's
@@ -542,7 +542,7 @@ pub fn over(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
 /// untouched.
 pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
   if src.w != dst.w || src.h != dst.h {
-    return Result::Err(ImageErr::BadArgs("plus needs two same-sized surfaces", 0));
+    return Result.Err(ImageErr.BadArgs("plus needs two same-sized surfaces", 0));
   }
   let mut out = blankRgba(src.w, src.h);
   let n = src.w * src.h;
@@ -555,7 +555,7 @@ pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
     out.pixels.push(sat255(dst.pixels[i * 4 + 3] + sa));
     i += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// Soft erase: every pixel's alpha falls to `(a * (255 - amount) + 127) /
@@ -565,7 +565,7 @@ pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
 /// the identity, 255 clears every alpha to 0. Fresh surface; the
 /// argument's pixels are untouched.
 pub fn erase(img: Rgba, amount: i32) -> Rgba {
-  let amt = math::clamp(amount, 0, 255);
+  let amt = math.clamp(amount, 0, 255);
   let mut out = blankRgba(img.w, img.h);
   let n = img.w * img.h;
   let mut i = 0;
@@ -591,10 +591,10 @@ pub fn erase(img: Rgba, amount: i32) -> Rgba {
 /// the paint path's law, std/geom's fills' own — and the answer counts
 /// the pixels written.
 pub fn maskOnto(mut dst: Rgba, m: Mask, x0: i32, y0: i32, r: i32, g: i32, b: i32, a: i32) -> i32 {
-  let rr = math::clamp(r, 0, 255);
-  let gg = math::clamp(g, 0, 255);
-  let bb = math::clamp(b, 0, 255);
-  let aa = math::clamp(a, 0, 255);
+  let rr = math.clamp(r, 0, 255);
+  let gg = math.clamp(g, 0, 255);
+  let bb = math.clamp(b, 0, 255);
+  let aa = math.clamp(a, 0, 255);
   // The mask's window on the surface, clipped once (no per-pixel bounds
   // work): rows first, then columns.
   let mut my = 0;
@@ -756,13 +756,13 @@ struct PngParts {
 fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
   // The signature: 137 "PNG" \r \n \x1a \n. Every wrong byte names itself.
   if data.len() < 8 {
-    return Result::Err(ImageErr::BadSignature("truncated png signature", data.len()));
+    return Result.Err(ImageErr.BadSignature("truncated png signature", data.len()));
   }
   let sig = [137, 80, 78, 71, 13, 10, 26, 10];
   let mut k = 0;
   while k < 8 {
     if data[k] != sig[k] {
-      return Result::Err(ImageErr::BadSignature("bad png signature", k));
+      return Result.Err(ImageErr.BadSignature("bad png signature", k));
     }
     k += 1;
   }
@@ -783,22 +783,22 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
   let mut ended = false;
   while !ended {
     if pos == data.len() {
-      return Result::Err(ImageErr::BadChunk("missing iend", pos));
+      return Result.Err(ImageErr.BadChunk("missing iend", pos));
     }
     if pos + 8 > data.len() {
-      return Result::Err(ImageErr::BadChunk("truncated chunk header", pos));
+      return Result.Err(ImageErr.BadChunk("truncated chunk header", pos));
     }
     let len = be32At(data, pos);
     if len < 0 {
-      return Result::Err(ImageErr::BadChunk("chunk too large", pos));
+      return Result.Err(ImageErr.BadChunk("chunk too large", pos));
     }
     let body = pos + 8;
     let crcAt = body + len;
     if crcAt + 4 > data.len() {
       if body > data.len() - len {
-        return Result::Err(ImageErr::BadChunk("chunk overruns the file", pos));
+        return Result.Err(ImageErr.BadChunk("chunk overruns the file", pos));
       }
-      return Result::Err(ImageErr::BadChunk("truncated chunk crc", crcAt));
+      return Result.Err(ImageErr.BadChunk("truncated chunk crc", crcAt));
     }
     // CRC-32 over (type, data) — hash digests one buffer, so the chunk is
     // staged once; the scratch buffer is transient and recycled.
@@ -812,56 +812,56 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
       cd.push(data[body + i]);
       i += 1;
     }
-    if hash::crc32Bytes(cd) != be32At(data, crcAt) {
-      return Result::Err(ImageErr::BadChunk("bad chunk crc", crcAt));
+    if hash.crc32Bytes(cd) != be32At(data, crcAt) {
+      return Result.Err(ImageErr.BadChunk("bad chunk crc", crcAt));
     }
     // Dispatch on the type; unknown chunks are skipped (their CRC held).
     // Chunk BODIES are read straight from `data` — `cd` is only the CRC's
     // staging copy, tag bytes included.
     if tagAt(data, pos + 4, "IHDR") {
       if haveIhdr || pos != 8 {
-        return Result::Err(ImageErr::BadChunk("misplaced ihdr", pos));
+        return Result.Err(ImageErr.BadChunk("misplaced ihdr", pos));
       }
       if len != 13 {
-        return Result::Err(ImageErr::BadChunk("bad ihdr size", pos));
+        return Result.Err(ImageErr.BadChunk("bad ihdr size", pos));
       }
       width = be32At(data, body);
       height = be32At(data, body + 4);
       if width < 1 || height < 1 {
-        return Result::Err(ImageErr::Corrupt("bad image dimensions", body));
+        return Result.Err(ImageErr.Corrupt("bad image dimensions", body));
       }
       let depth = data[body + 8];
       if depth != 8 {
-        return Result::Err(ImageErr::Unsupported("unsupported bit depth ${depth}", body + 8));
+        return Result.Err(ImageErr.Unsupported("unsupported bit depth ${depth}", body + 8));
       }
       let ct = data[body + 9];
       if ct != 0 && ct != 2 && ct != 3 && ct != 4 && ct != 6 {
-        return Result::Err(ImageErr::Unsupported("unsupported color type ${ct}", body + 9));
+        return Result.Err(ImageErr.Unsupported("unsupported color type ${ct}", body + 9));
       }
       colorType = ct;
       if data[body + 10] != 0 {
-        return Result::Err(ImageErr::Unsupported("unsupported compression method", body + 10));
+        return Result.Err(ImageErr.Unsupported("unsupported compression method", body + 10));
       }
       if data[body + 11] != 0 {
-        return Result::Err(ImageErr::Unsupported("unsupported filter method", body + 11));
+        return Result.Err(ImageErr.Unsupported("unsupported filter method", body + 11));
       }
       if data[body + 12] != 0 {
-        return Result::Err(ImageErr::Unsupported("interlaced images not supported", body + 12));
+        return Result.Err(ImageErr.Unsupported("interlaced images not supported", body + 12));
       }
       haveIhdr = true;
     } else {
       if tagAt(data, pos + 4, "PLTE") {
         if !haveIhdr {
-          return Result::Err(ImageErr::BadChunk("plte before ihdr", pos));
+          return Result.Err(ImageErr.BadChunk("plte before ihdr", pos));
         }
         if colorType == 0 || colorType == 4 {
-          return Result::Err(ImageErr::Unsupported("palette not allowed for this color type", pos));
+          return Result.Err(ImageErr.Unsupported("palette not allowed for this color type", pos));
         }
         if havePal {
-          return Result::Err(ImageErr::BadChunk("duplicate plte", pos));
+          return Result.Err(ImageErr.BadChunk("duplicate plte", pos));
         }
         if len < 3 || len > 768 || len % 3 != 0 {
-          return Result::Err(ImageErr::Corrupt("bad palette size", pos));
+          return Result.Err(ImageErr.Corrupt("bad palette size", pos));
         }
         havePal = true;
         if colorType == 3 {
@@ -884,18 +884,18 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
           // skipped, exactly as the walk's law has it.
           if wantTrns && colorType == 3 {
             if !haveIhdr {
-              return Result::Err(ImageErr::BadChunk("trns before ihdr", pos));
+              return Result.Err(ImageErr.BadChunk("trns before ihdr", pos));
             }
             if !havePal {
-              return Result::Err(ImageErr::BadChunk("trns before plte", pos));
+              return Result.Err(ImageErr.BadChunk("trns before plte", pos));
             }
             if haveTrns {
-              return Result::Err(ImageErr::BadChunk("duplicate trns", pos));
+              return Result.Err(ImageErr.BadChunk("duplicate trns", pos));
             }
             // The law counts ENTRIES: one alpha byte per palette entry,
             // and the palette's length is in RGB bytes (3 per entry).
             if len < 1 || len * 3 > palette.len() {
-              return Result::Err(ImageErr::Corrupt("bad trns size", pos));
+              return Result.Err(ImageErr.Corrupt("bad trns size", pos));
             }
             let mut t: Bytes = Bytes.new(len);
             let mut j = 0;
@@ -914,10 +914,10 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
         } else {
           if tagAt(data, pos + 4, "IDAT") {
             if !haveIhdr {
-              return Result::Err(ImageErr::BadChunk("idat before ihdr", pos));
+              return Result.Err(ImageErr.BadChunk("idat before ihdr", pos));
             }
             if idatBroken {
-              return Result::Err(ImageErr::BadChunk("non-consecutive idat", pos));
+              return Result.Err(ImageErr.BadChunk("non-consecutive idat", pos));
             }
             if !haveIdat {
               idatPos = pos;
@@ -931,7 +931,7 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
           } else {
             if tagAt(data, pos + 4, "IEND") {
               if len != 0 {
-                return Result::Err(ImageErr::BadChunk("bad iend size", pos));
+                return Result.Err(ImageErr.BadChunk("bad iend size", pos));
               }
               ended = true;
             } else {
@@ -947,34 +947,34 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
     pos = crcAt + 4;
   }
   if pos != data.len() {
-    return Result::Err(ImageErr::Corrupt("trailing data after iend", pos));
+    return Result.Err(ImageErr.Corrupt("trailing data after iend", pos));
   }
   if !haveIhdr {
-    return Result::Err(ImageErr::BadChunk("missing ihdr", pos));
+    return Result.Err(ImageErr.BadChunk("missing ihdr", pos));
   }
   if !haveIdat {
-    return Result::Err(ImageErr::BadChunk("missing idat", pos));
+    return Result.Err(ImageErr.BadChunk("missing idat", pos));
   }
   if colorType == 3 && !havePal {
-    return Result::Err(ImageErr::BadChunk("missing plte", pos));
+    return Result.Err(ImageErr.BadChunk("missing plte", pos));
   }
   // The zlib stream: one, whole, Adler-32-verified (std/inflate's law).
   // The error rides the decoder's own type: the From[InflateErr] bridge
   // turns an InflateErr's message and IDAT-relative offset into Corrupt's
   // payload (module header's law).
-  let inflated = inflate::inflateZlib(idat)?;
+  let inflated = inflate.inflateZlib(idat)?;
   // The inflated size is pinned before any pixel is produced. i64 math, so
   // an IHDR claiming a row wider than i32 cannot wrap its way past the check.
   let channels = channelsOf(colorType);
   let rowBytes = width as i64 * channels as i64;
   if rowBytes > 2147483647i64 {
-    return Result::Err(ImageErr::Corrupt("image row too large", idatPos));
+    return Result.Err(ImageErr.Corrupt("image row too large", idatPos));
   }
   let expected = (rowBytes + 1i64) * height as i64;
   if inflated.len() as i64 != expected {
-    return Result::Err(ImageErr::Corrupt("image data length mismatch", idatPos));
+    return Result.Err(ImageErr.Corrupt("image data length mismatch", idatPos));
   }
-  Result::Ok(
+  Result.Ok(
     PngParts {
       width: width,
       height: height,
@@ -1081,7 +1081,7 @@ fn decodeRgbRows(p: PngParts) -> Result[Image, ImageErr] {
   while y < p.height {
     let rowStart = y * (rowBytesI + 1);
     if defilterRow(cur, prev, p.inflated, rowStart, rowBytesI, bpp) < 0 {
-      return Result::Err(ImageErr::Corrupt("bad filter type", rowStart));
+      return Result.Err(ImageErr.Corrupt("bad filter type", rowStart));
     }
     // Convert the row to RGB8.
     let mut x = 0;
@@ -1101,7 +1101,7 @@ fn decodeRgbRows(p: PngParts) -> Result[Image, ImageErr] {
           if p.colorType == 3 {
             let idx = cur[x] * 3;
             if idx >= p.palette.len() {
-              return Result::Err(ImageErr::Corrupt("palette index out of range", rowStart + 1 + x));
+              return Result.Err(ImageErr.Corrupt("palette index out of range", rowStart + 1 + x));
             }
             out.pixels.push(p.palette[idx]);
             out.pixels.push(p.palette[idx + 1]);
@@ -1127,7 +1127,7 @@ fn decodeRgbRows(p: PngParts) -> Result[Image, ImageErr] {
     cur = tmp;
     y += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// Decode a PNG: bit depth 8, color types 0/2/3/4/6, non-interlaced, out as
@@ -1158,7 +1158,7 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
   while y < p.height {
     let rowStart = y * (rowBytesI + 1);
     if defilterRow(cur, prev, p.inflated, rowStart, rowBytesI, bpp) < 0 {
-      return Result::Err(ImageErr::Corrupt("bad filter type", rowStart));
+      return Result.Err(ImageErr.Corrupt("bad filter type", rowStart));
     }
     // Convert the row to RGBA8.
     let mut x = 0;
@@ -1180,7 +1180,7 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
           if p.colorType == 3 {
             let idx = cur[x] * 3;
             if idx >= p.palette.len() {
-              return Result::Err(ImageErr::Corrupt("palette index out of range", rowStart + 1 + x));
+              return Result.Err(ImageErr.Corrupt("palette index out of range", rowStart + 1 + x));
             }
             out.pixels.push(p.palette[idx]);
             out.pixels.push(p.palette[idx + 1]);
@@ -1213,7 +1213,7 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
     cur = tmp;
     y += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// Decode a PNG with its alpha KEPT: the same strict walk and the same
@@ -1230,7 +1230,7 @@ pub fn decodeRgba(data: Bytes) -> Result[Rgba, ImageErr] {
 // -------------------------------------------------------- PNG encoding --
 
 // One chunk: length, type, data, CRC-32 over (type, data). The staging copy
-// is what hash::crc32Bytes needs (one buffer); it is transient.
+// is what hash.crc32Bytes needs (one buffer); it is transient.
 fn pushChunk(out: Bytes, tag: string, body: Bytes) {
   let mut cd: Bytes = Bytes.new(4 + body.len());
   let cs = tag.chars();
@@ -1238,10 +1238,10 @@ fn pushChunk(out: Bytes, tag: string, body: Bytes) {
   cd.push(cs[1] as i32);
   cd.push(cs[2] as i32);
   cd.push(cs[3] as i32);
-  bytesio::extendFrom(cd, body);
-  let crc = hash::crc32Bytes(cd);
+  bytesio.extendFrom(cd, body);
+  let crc = hash.crc32Bytes(cd);
   pushBe32(out, body.len());
-  bytesio::extendFrom(out, cd);
+  bytesio.extendFrom(out, cd);
   pushBe32(out, crc);
 }
 
@@ -1259,16 +1259,16 @@ fn pushChunk(out: Bytes, tag: string, body: Bytes) {
 ///   // The encoder's bytes are a pure function of the pixels, and the
 ///   // strict decoder reads them back to the exact same buffer — the
 ///   // round trip, bit for bit.
-///   let mut img = image::newImage(2, 1);
+///   let mut img = image.newImage(2, 1);
 ///   img.pixels[0] = 255;
 ///   img.pixels[1] = 128;
 ///   img.pixels[2] = 0;
 ///   img.pixels[3] = 10;
 ///   img.pixels[4] = 20;
 ///   img.pixels[5] = 30;
-///   match image::decodePng(image::encodePng(img)) {
-///     Result::Ok(back) => println(image::pixelsEqual(img, back)),
-///     Result::Err(e) => println(image::errMsg(e)),
+///   match image.decodePng(image.encodePng(img)) {
+///     Result.Ok(back) => println(image.pixelsEqual(img, back)),
+///     Result.Err(e) => println(image.errMsg(e)),
 ///   }
 ///   0
 /// }
@@ -1301,7 +1301,7 @@ pub fn encodePng(img: Image) -> Bytes {
   ihdr.push(0); // no interlace
   // Real DEFLATE: the filtered raster compressed by LZ77 with Huffman
   // block encoding (the stored path survives as inflate's fallback).
-  let idat = inflate::zlibCompress(raw);
+  let idat = inflate.zlibCompress(raw);
   let empty: Bytes = Bytes.new();
   let mut out: Bytes = Bytes.new(57 + idat.len());
   // 137 "PNG" \r \n \x1a \n
@@ -1348,7 +1348,7 @@ pub fn encodePngRgba(img: Rgba) -> Bytes {
   ihdr.push(0); // compression: deflate
   ihdr.push(0); // filter method 0
   ihdr.push(0); // no interlace
-  let idat = inflate::zlibCompress(raw);
+  let idat = inflate.zlibCompress(raw);
   let empty: Bytes = Bytes.new();
   let mut out: Bytes = Bytes.new(57 + idat.len());
   // 137 "PNG" \r \n \x1a \n
@@ -1427,32 +1427,32 @@ fn ppmIsDigit(c: i32) -> bool {
 /// Trailing data after the raster is refused.
 pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
   if data.len() < 2 || data[0] != 0x50 || data[1] != 0x36 {
-    return Result::Err(ImageErr::BadSignature("not a ppm file", 0));
+    return Result.Err(ImageErr.BadSignature("not a ppm file", 0));
   }
   let w = ppmToken(data, 2);
   if w.0 < 0 {
-    return Result::Err(ImageErr::Corrupt("bad ppm width", w.1));
+    return Result.Err(ImageErr.Corrupt("bad ppm width", w.1));
   }
   let h = ppmToken(data, w.1);
   if h.0 < 0 {
-    return Result::Err(ImageErr::Corrupt("bad ppm height", h.1));
+    return Result.Err(ImageErr.Corrupt("bad ppm height", h.1));
   }
   // Zero dimensions are refused before anything downstream consumes them
   // (PNG's IHDR law, mirrored here) — never a blank image, never a wrap.
   if w.0 < 1 || h.0 < 1 {
-    return Result::Err(ImageErr::Corrupt("bad ppm dimensions", w.1));
+    return Result.Err(ImageErr.Corrupt("bad ppm dimensions", w.1));
   }
   let mv = ppmToken(data, h.1);
   if mv.0 == -1 {
-    return Result::Err(ImageErr::Corrupt("bad ppm maxval", mv.1));
+    return Result.Err(ImageErr.Corrupt("bad ppm maxval", mv.1));
   }
   if mv.0 != 255 {
-    return Result::Err(ImageErr::Unsupported("unsupported ppm maxval ${mv.0}", mv.1));
+    return Result.Err(ImageErr.Unsupported("unsupported ppm maxval ${mv.0}", mv.1));
   }
   // Exactly one whitespace byte after the maxval, then the raster.
   let raster = mv.1;
   if raster >= data.len() || !ppmIsWs(data[raster]) {
-    return Result::Err(ImageErr::Corrupt("missing whitespace after maxval", raster));
+    return Result.Err(ImageErr.Corrupt("missing whitespace after maxval", raster));
   }
   let start = raster + 1;
   // The raster size is computed in i64 first: the header tokens allow up
@@ -1461,14 +1461,14 @@ pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
   // math cannot express is refused here — never a giant allocation.
   let need64 = w.0 as i64 * h.0 as i64 * 3i64;
   if need64 > 2147483647i64 {
-    return Result::Err(ImageErr::Corrupt("ppm raster too large", start));
+    return Result.Err(ImageErr.Corrupt("ppm raster too large", start));
   }
   let need = need64 as i32;
   if data.len() - start < need {
-    return Result::Err(ImageErr::Corrupt("truncated ppm raster", start));
+    return Result.Err(ImageErr.Corrupt("truncated ppm raster", start));
   }
   if data.len() - start != need {
-    return Result::Err(ImageErr::Corrupt("trailing data after ppm raster", start + need));
+    return Result.Err(ImageErr.Corrupt("trailing data after ppm raster", start + need));
   }
   let mut out = blankImage(w.0, h.0);
   let mut i = 0;
@@ -1476,7 +1476,7 @@ pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
     out.pixels.push(data[start + i]);
     i += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// Write the canonical binary PPM: "P6", the dimensions, maxval 255, then
@@ -1493,7 +1493,7 @@ pub fn writePpm(img: Image) -> Bytes {
   out.push(0x0A);
   pushDec(out, 255);
   out.push(0x0A);
-  bytesio::extendFrom(out, img.pixels);
+  bytesio.extendFrom(out, img.pixels);
   out
 }
 
@@ -1510,11 +1510,11 @@ pub fn writePpm(img: Image) -> Bytes {
 /// fn main() -> i32 {
 ///   // (100*299 + 20*587 + 10*114) / 1000 = 42, truncating, stored in
 ///   // all three channels of a FRESH image (the input is untouched).
-///   let mut img = image::newImage(1, 1);
+///   let mut img = image.newImage(1, 1);
 ///   img.pixels[0] = 100;
 ///   img.pixels[1] = 20;
 ///   img.pixels[2] = 10;
-///   let g = image::toGray(img);
+///   let g = image.toGray(img);
 ///   println("${g.pixels[0]} ${g.pixels[1]} ${g.pixels[2]}");
 ///   0
 /// }
@@ -1545,7 +1545,7 @@ pub fn toGray(img: Image) -> Image {
 /// precomputed once; nothing is allocated per pixel.
 pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
   if w2 < 1 || h2 < 1 {
-    return Result::Err(ImageErr::BadArgs("resize needs a positive size", 0));
+    return Result.Err(ImageErr.BadArgs("resize needs a positive size", 0));
   }
   let mut out = blankImage(w2, h2);
   // Per destination column: the two source columns and the fractional step.
@@ -1570,7 +1570,7 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
     };
     let x0 = sc as i32;
     xs0.push(x0);
-    xs1.push(math::clamp(x0 + 1, 0, img.width - 1));
+    xs1.push(math.clamp(x0 + 1, 0, img.width - 1));
     fx.push(sc - x0 as f64);
     x += 1;
   }
@@ -1587,7 +1587,7 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
       }
     };
     let y0 = sc as i32;
-    let y1 = math::clamp(y0 + 1, 0, img.height - 1);
+    let y1 = math.clamp(y0 + 1, 0, img.height - 1);
     let fy = sc - y0 as f64;
     let row0 = y0 * img.width * 3;
     let row1 = y1 * img.width * 3;
@@ -1613,17 +1613,17 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
     }
     y += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// The sub-rectangle at (x, y) sized w x h, copied row by row. The rectangle
 /// must sit fully inside the image.
 pub fn crop(img: Image, x: i32, y: i32, w: i32, h: i32) -> Result[Image, ImageErr] {
   if w < 1 || h < 1 {
-    return Result::Err(ImageErr::BadArgs("crop needs a positive size", 0));
+    return Result.Err(ImageErr.BadArgs("crop needs a positive size", 0));
   }
   if x < 0 || y < 0 || x + w > img.width || y + h > img.height {
-    return Result::Err(ImageErr::BadArgs("crop rectangle outside the image", 0));
+    return Result.Err(ImageErr.BadArgs("crop rectangle outside the image", 0));
   }
   let mut out = blankImage(w, h);
   let mut row = 0;
@@ -1636,7 +1636,7 @@ pub fn crop(img: Image, x: i32, y: i32, w: i32, h: i32) -> Result[Image, ImageEr
     }
     row += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// Mirrored left-right. Fresh image; the argument's pixels are untouched.
@@ -1679,7 +1679,7 @@ pub fn flipV(img: Image) -> Image {
 /// channel, rounded half up into a byte. Fresh image.
 pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
   if kernel.len() != 9 {
-    return Result::Err(ImageErr::BadArgs("kernel must hold 9 weights", 0));
+    return Result.Err(ImageErr.BadArgs("kernel must hold 9 weights", 0));
   }
   let mut out = blankImage(img.width, img.height);
   let mut y = 0;
@@ -1691,10 +1691,10 @@ pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
         let mut acc: f32 = 0.0;
         let mut ky = 0;
         while ky < 3 {
-          let ny = math::clamp(y + ky - 1, 0, img.height - 1);
+          let ny = math.clamp(y + ky - 1, 0, img.height - 1);
           let mut kx = 0;
           while kx < 3 {
-            let nx = math::clamp(x + kx - 1, 0, img.width - 1);
+            let nx = math.clamp(x + kx - 1, 0, img.width - 1);
             acc += kernel[ky * 3 + kx] * img.pixels[(ny * img.width + nx) * 3 + c] as f32;
             kx += 1;
           }
@@ -1707,5 +1707,5 @@ pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
     }
     y += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }

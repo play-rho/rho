@@ -16,12 +16,12 @@ fn fill(mut rows: Array[Array[i32]], v: i32) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let mut xs: Array[i32] = Array.new();
   xs.push(2);
   xs[0] = 7;
-  let s = test::eqI32(s, "let mut collections take mutators and index writes", 7, xs.get(0));
+  let s = test.eqI32(s, "let mut collections take mutators and index writes", 7, xs.get(0));
 
   let mut m: Map[string, i32] = Map.new();
   m.set("a", 1);
@@ -29,8 +29,8 @@ fn main() -> i32 {
   for (k, v) in m {
     read += v + k.len();
   }
-  let s = test::eqI32(s, "iteration over a let map is a read: k and v stay free", 2, read);
-  let s = test::eqI32(
+  let s = test.eqI32(s, "iteration over a let map is a read: k and v stay free", 2, read);
+  let s = test.eqI32(
     s,
     "a let map answers get, len, keys and values",
     4,
@@ -38,16 +38,16 @@ fn main() -> i32 {
   );
 
   let rows: Array[Array[i32]] = [[0], [0]];
-  let s = test::eqI32(s, "a let binding fills through a mut parameter", 2, fill(rows, 9));
-  let s = test::eqI32(
+  let s = test.eqI32(s, "a let binding fills through a mut parameter", 2, fill(rows, 9));
+  let s = test.eqI32(
     s,
     "the callee's write is visible through the caller's let binding",
     9,
     rows.get(0).get(0),
   );
 
-  let s = test::eqI32(s, "readers stay free on let collections", 3, rows.len() + rows.get(1).len());
+  let s = test.eqI32(s, "readers stay free on let collections", 3, rows.len() + rows.get(1).len());
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

@@ -1,11 +1,11 @@
 /**
  * The doc link-integrity law: every backtick code span in every shipped
  * std unit's doc comments that is SHAPED like a cross-reference —
- * `std/<unit>`, `<unit>::<item>`, or a bare name that grounds in the
+ * `std/<unit>`, `<unit>.<item>`, or a bare name that grounds in the
  * enclosing unit's pub surface or a unit name — must RESOLVE to a real
  * pub item or unit, through the same table and resolver the site's
  * reference pages render with (src/assets/doc-links.ts, over `rho doc`'s
- * generated API documents). A dangling `fmt::fixd` or `std/jsn` in a doc
+ * generated API documents). A dangling `fmt.fixd` or `std/jsn` in a doc
  * comment fails here with the full offender list: broken links are a
  * test failure, never a runtime surprise on a rendered page.
  *
@@ -13,7 +13,7 @@
  * same one parser every doc consumer shares; this file only walks every
  * doc run (the module header, every pub item's run, every impl and trait
  * method's run) and applies the law. Spans outside the reference shapes
- * (enum-constructor mentions like `Json::Int`, signatures, prose) are
+ * (enum-constructor mentions like `Json.Int`, signatures, prose) are
  * ordinary code mentions: no link law applies, and the site renders them
  * as plain code.
  */
@@ -78,7 +78,7 @@ describe("doc link integrity (every std unit)", () => {
         if (ref === undefined) continue;
         const href = resolveDocRefHref(ref, table, fromUnit, unitBaseFromUnitPage);
         if (href === undefined && ref.kind !== "bare") {
-          // A unit path or a unit::item that grounds nowhere is a broken
+          // A unit path or a unit.item that grounds nowhere is a broken
           // reference; a bare name that grounds nowhere is prose in
           // backticks, not a reference.
           dangling.push(span);
@@ -135,9 +135,9 @@ describe("doc link integrity (every std unit)", () => {
       enums: [],
       traits: [],
       impls: [],
-      doc: "Uses `fmt::fixd` and `std/jsn` and mentions `Json::Int` as prose.",
+      doc: "Uses `fmt.fixd` and `std/jsn` and mentions `Json.Int` as prose.",
     };
     const { dangling } = walk("fmt", fake);
-    assert.deepEqual(dangling, ["fmt::fixd", "std/jsn"]);
+    assert.deepEqual(dangling, ["fmt.fixd", "std/jsn"]);
   });
 });

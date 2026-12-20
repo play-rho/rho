@@ -118,7 +118,7 @@ describe("node_modules resolution: the installed std", () => {
         'import "std/tiny";',
         "",
         "fn main() -> i32 {",
-        "  tiny::five()",
+        "  tiny.five()",
         "}",
         "",
       ].join("\n"));
@@ -132,7 +132,7 @@ describe("node_modules resolution: the installed std", () => {
     await inScratch(async (dir) => {
       put(dir, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { 6 }\n");
       put(dir, "vendor/std/tiny.rho", "pub fn five() -> i32 { 7 }\n");
-      const entry = put(dir, "main.rho", 'import "std/tiny";\nfn main() -> i32 { tiny::five() }\n');
+      const entry = put(dir, "main.rho", 'import "std/tiny";\nfn main() -> i32 { tiny.five() }\n');
       // The scope table the host builds when rho.toml declares
       // [dependencies] std = "vendor/std": the explicit entry only — the
       // builtin (installed or bundled) steps aside.
@@ -149,7 +149,7 @@ describe("node_modules resolution: the installed std", () => {
       put(dir, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { 60 }\n");
       const project = join(dir, "project");
       put(project, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { 61 }\n");
-      const entry = put(project, "main.rho", 'import "std/tiny";\nfn main() -> i32 { tiny::five() }\n');
+      const entry = put(project, "main.rho", 'import "std/tiny";\nfn main() -> i32 { tiny.five() }\n');
       const root = installedStdRoot(project);
       assert.ok(root !== null && root.endsWith("project/node_modules/@play-rho/std/std"), root ?? "null");
       const { value } = await run(entry, [stdScope(project)]);
@@ -264,7 +264,7 @@ describe("node_modules resolution: a third-party rho npm package", () => {
         'import "rho-nmres-pkg/extra/shift";',
         "",
         "fn main() -> i32 {",
-        "  math::triple(shift::left(1, 1))",
+        "  math.triple(shift.left(1, 1))",
         "}",
         "",
       ].join("\n"));
@@ -274,7 +274,7 @@ describe("node_modules resolution: a third-party rho npm package", () => {
         { dir: consumer, dependencies: [{ name: "rho-nmres-pkg", root: pkgRoot! }] },
       ];
       const { value, live } = await run(entry, scopes);
-      assert.equal(value, 6, "math::triple(shift::left(1, 1))");
+      assert.equal(value, 6, "math.triple(shift.left(1, 1))");
       assert.equal(live, 0);
     });
   });

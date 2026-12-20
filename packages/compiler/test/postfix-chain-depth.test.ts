@@ -10,6 +10,10 @@ import { check, compile, instantiateRho } from "../src/index.js";
  * step — index, slice, named field, tuple field, the dotted-float split, and
  * method calls — and each arm must refuse with the SAME one diagnostic,
  * recovered, not cascaded. Below the limit, long chains parse clean.
+ * The dotted path chain (the `.` separator's PathExpr) charges the same
+ * budget per segment and RELEASES the charge when the chain ends, so a file
+ * may hold far more segments in total than one chain may — the accumulation
+ * arm pins that release.
  * The closure parameter list pins: a non-identifier parameter is refused per
  * parameter and recovered at the comma, a `self` parameter spells the
  * receiver's type, and the light `=>` form's walls stay up.
@@ -82,6 +86,36 @@ describe("parser limits: the postfix chain depth arms", () => {
       d.message === "cannot index a value of type 'i32'; only Array[T] and Bytes values can be indexed",
     );
     assert.equal(typeHits.length, 1, "the chain's one honest type refusal stays");
+  });
+});
+
+describe("parser limits: the dotted path chain depth", () => {
+  it("a 700-long dotted path reports the depth overflow exactly once", () => {
+    // The primary ident chain builds one PathExpr for the whole dotted path,
+    // which the checker desugars into a field chain of the same depth — so
+    // the parser charges the nesting budget per segment. A path over the
+    // limit refuses with the same one diagnostic, not per segment.
+    const { result, hits } = depthHits(`fn main() -> i32 { let a = 1; return a${".b".repeat(700)}; }`);
+    assert.equal(hits.length, 1, `exactly one depth diagnostic: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
+    assert.equal(hits[0]!.code, "E0100");
+  });
+
+  it("a 300-long dotted path carries no depth refusal (the boundary from below)", () => {
+    const { result, hits } = depthHits(`fn main() -> i32 { let a = 1; return a${".b".repeat(300)}; }`);
+    assert.equal(hits.length, 0, `no depth diagnostic below the limit: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
+  });
+
+  it("many short dotted paths across one file never accumulate toward the limit", () => {
+    // The charge releases when each chain ends: this file holds far more
+    // path segments in total than one chain may carry. The regression this
+    // pins — a depth leak that kept earlier chains' charges alive and tripped
+    // the guard on a later innocent `while c < img.width * 3`.
+    const stmts = Array.from({ length: 500 }, (_, i) => `let t${i} = p.x + p.y;`).join(" ");
+    const src =
+      `struct P { x: i32, y: i32 }\nfn main() -> i32 { let p = P { x: 1, y: 2 }; ${stmts} return p.x; }`;
+    const { result, hits } = depthHits(src);
+    assert.equal(hits.length, 0, `no depth diagnostic: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
+    assert.equal(result.ok, true, `compiles clean: ${JSON.stringify(result.diagnostics.slice(0, 5))}`);
   });
 });
 

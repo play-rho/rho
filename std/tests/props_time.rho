@@ -13,12 +13,12 @@ import "../time.rho";
 // Named draw/shrink functions: the composability proof is that plain
 // functions wire into the checker's Gen through genPair.
 // Days in [-1e9, 1e9] for the civil round-trip law (year within i32).
-fn genStampDays() -> props::Gen[i64] {
-  props::Gen { draw: stampDraw, shrink: stampShrink }
+fn genStampDays() -> props.Gen[i64] {
+  props.Gen { draw: stampDraw, shrink: stampShrink }
 }
 
-fn stampDraw(state: random::Xo, size: i32) -> (random::Xo, i64) {
-  let p = random::nextIntIn(state, -1000000000i64, 1000000000i64);
+fn stampDraw(state: random.Xo, size: i32) -> (random.Xo, i64) {
+  let p = random.nextIntIn(state, -1000000000i64, 1000000000i64);
   (p.0, p.1)
 }
 
@@ -32,8 +32,8 @@ fn stampShrink(v: i64) -> Array[i64] {
 }
 
 // Milliseconds 0..999.
-fn millisDraw(state: random::Xo, size: i32) -> (random::Xo, i32) {
-  let p = random::nextIntIn(state, 0i64, 999i64);
+fn millisDraw(state: random.Xo, size: i32) -> (random.Xo, i32) {
+  let p = random.nextIntIn(state, 0i64, 999i64);
   (p.0, p.1 as i32)
 }
 
@@ -47,49 +47,49 @@ fn millisShrink(v: i32) -> Array[i32] {
 }
 
 fn utcProp(v: (i64, i32)) -> bool {
-  match time::parseRfc3339(time::formatRfc3339(v.0, v.1)) {
-    Result::Ok((back, ms)) => back == v.0 && ms == v.1,
-    Result::Err(_) => false,
+  match time.parseRfc3339(time.formatRfc3339(v.0, v.1)) {
+    Result.Ok((back, ms)) => back == v.0 && ms == v.1,
+    Result.Err(_) => false,
   }
 }
 
 fn offsetProp(v: (i64, i32)) -> bool {
-  match time::parseRfc3339(time::formatRfc3339Offset(v.0, v.1, 19800)) {
-    Result::Ok((back, ms)) => back == v.0 && ms == v.1,
-    Result::Err(_) => false,
+  match time.parseRfc3339(time.formatRfc3339Offset(v.0, v.1, 19800)) {
+    Result.Ok((back, ms)) => back == v.0 && ms == v.1,
+    Result.Err(_) => false,
   }
 }
 
 fn main() -> i32 {
-  let g = props::genPair(stampDraw, stampShrink, millisDraw, millisShrink);
-  let r1 = props::check(fn(v: (i64, i32)) -> bool {
+  let g = props.genPair(stampDraw, stampShrink, millisDraw, millisShrink);
+  let r1 = props.check(fn(v: (i64, i32)) -> bool {
     utcProp(v)
   }, g, 300, 42);
   println("utc pass=${r1.pass} n=${r1.attempts}");
-  let r2 = props::check(fn(v: (i64, i32)) -> bool {
+  let r2 = props.check(fn(v: (i64, i32)) -> bool {
     offsetProp(v)
   }, g, 300, 43);
   println("offset pass=${r2.pass} n=${r2.attempts}");
   // Civil conversions: days-from-civil followed by civil-from-days is the
   // identity over the seeded day range (|days| <= 1e9 keeps the year
   // inside i32, where the round-trip law holds).
-  let r3 = props::check(fn(v: i64) -> bool {
-    let ymd = time::civilFromDays(v);
-    time::daysFromCivil(ymd.0, ymd.1, ymd.2) == v
+  let r3 = props.check(fn(v: i64) -> bool {
+    let ymd = time.civilFromDays(v);
+    time.daysFromCivil(ymd.0, ymd.1, ymd.2) == v
   }, genStampDays(), 300, 44);
   println("civil pass=${r3.pass} n=${r3.attempts}");
   // Duration arithmetic: add then subtract restores the left side.
-  let r4 = props::check(fn(v: (i64, i32)) -> bool {
-    let a = time::ofSeconds(v.0);
-    let b = time::ofMillis(v.1 as i64);
-    match time::addChecked(a, b) {
-      Option::Some(sum) => {
-        match time::subChecked(sum, b) {
-          Option::Some(d) => d.seconds == a.seconds && d.nanos == a.nanos,
-          Option::None => false,
+  let r4 = props.check(fn(v: (i64, i32)) -> bool {
+    let a = time.ofSeconds(v.0);
+    let b = time.ofMillis(v.1 as i64);
+    match time.addChecked(a, b) {
+      Option.Some(sum) => {
+        match time.subChecked(sum, b) {
+          Option.Some(d) => d.seconds == a.seconds && d.nanos == a.nanos,
+          Option.None => false,
         }
       },
-      Option::None => false,
+      Option.None => false,
     }
   }, g, 300, 45);
   println("dur pass=${r4.pass} n=${r4.attempts}");

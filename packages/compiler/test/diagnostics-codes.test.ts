@@ -224,11 +224,14 @@ describe("diagnostics code census", () => {
     }
   });
 
-  it("the policy's blocks are gap-free: E0001-E0009, E0100, E0200-E0220, E0900, W0200-W0202", () => {
+  it("the policy's blocks are gap-free: E0001-E0010, E0100, E0200-E0220, E0900, W0200-W0202", () => {
     const codes = new Set(tableCodes());
-    // The lexer block is contiguous E0001..E0009 (E0008 is the phase-wide
-    // truncation note; it lives inside the block but names no family).
+    // The lexer block is contiguous E0001..E0010 (E0008 is the phase-wide
+    // truncation note; it lives inside the block but names no family; E0010
+    // is the path-separator family — `.` is the one separator, so a double
+    // pair lexes as the pointed error).
     for (let n = 1; n <= 9; n++) assert.ok(codes.has(`E000${n}`), `E000${n} must be allocated`);
+    assert.ok(codes.has("E0010"), "E0010 must be allocated");
     assert.ok(codes.has("E0100"), "E0100 must be allocated");
     // The checker block is contiguous E0200..E0220: one code per family, no
     // holes — E0213 is the build-feature-gates family (the simd-off surface
@@ -248,8 +251,9 @@ describe("diagnostics code census", () => {
     // legacy bare constructor builtins, and the language server's lint voice
     // continues the block append-only — W0203 the camelCase law, W0204 the
     // discarded statement values, W0205 the float equality, W0206 the
-    // reference cycles. The next lint family takes W0207.
-    for (let n = 200; n <= 206; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
+    // reference cycles; W0207 is the struct-reference-cycle lint and W0208
+    // the module-shadowing lint. The next lint family takes W0209.
+    for (let n = 200; n <= 208; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
   });
 
   it("every allocated code sits in a documented block, and reserved blocks stay empty", () => {
@@ -373,7 +377,7 @@ describe("diagnostics code census", () => {
   it("each family holds exactly one code: family names are unique per phase block", () => {
     const seen = new Map<string, string>();
     for (const row of DIAGNOSTIC_CODES) {
-      const key = `${row.phase}::${row.family}`;
+      const key = `${row.phase}.${row.family}`;
       const prev = seen.get(key);
       assert.ok(
         prev === undefined || prev === row.code,

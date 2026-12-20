@@ -93,7 +93,7 @@ describe("createLanguageService quickFixes", () => {
     for (const { start, end, text } of [...fix.edits].sort((a, b) => b.start - a.start)) {
       fixed = fixed.slice(0, start) + text + fixed.slice(end);
     }
-    assert.equal(fixed, 'import "vec.rho";\nfn main() -> i32 {\n  let n = vec::triple(3);\n  n\n}\n');
+    assert.equal(fixed, 'import "vec.rho";\nfn main() -> i32 {\n  let n = vec.triple(3);\n  n\n}\n');
     // The repaired project compiles: the single-file check rejects imports by
     // design, so the proof goes through the project check the tabs drive.
     const outcome = checkProjectProgram(api, {
@@ -112,7 +112,7 @@ describe("createLanguageService quickFixes", () => {
 
   it("the import fix keeps a collection literal argument intact through the rewrite", () => {
     // The qualified-use edit must not disturb the argument list: a map
-    // literal inside the call survives the `vec::` prefix rewrite verbatim,
+    // literal inside the call survives the `vec.` prefix rewrite verbatim,
     // and the repaired project compiles (the literal's own typing rides the
     // imported fn's parameter).
     const source = 'fn main() -> i32 {\n  let total = weigh({"a": 1, "b": 2});\n  total\n}\n';
@@ -131,7 +131,7 @@ describe("createLanguageService quickFixes", () => {
     }
     assert.equal(
       fixed,
-      'import "vec.rho";\nfn main() -> i32 {\n  let total = vec::weigh({"a": 1, "b": 2});\n  total\n}\n',
+      'import "vec.rho";\nfn main() -> i32 {\n  let total = vec.weigh({"a": 1, "b": 2});\n  total\n}\n',
     );
     const outcome = checkProjectProgram(api, {
       files: new Map([["main.rho", fixed], ["vec.rho", siblings[0]!.source]]),

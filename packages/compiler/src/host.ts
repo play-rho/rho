@@ -186,7 +186,7 @@ const RHO_CLOCK_TABLE: Record<string, (...args: unknown[]) => number> = {
  * The default clock as the raw per-namespace group a host that runs its own
  * (module, field) mapping law merges into its import object — `rho run`
  * does exactly that (`externGroupsFor` binds each declared import by exact
- * field name first, then by the plain name after the `file::` qualifier an
+ * field name first, then by the plain name after the `file.` qualifier an
  * extern declared in an imported file carries).
  */
 export function rhoClockImports(): WebAssembly.Imports {
@@ -199,8 +199,8 @@ export function rhoClockImports(): WebAssembly.Imports {
  * instantiate through `instantiateRho`'s plain `imports` option: every
  * FUNCTION import in the `rho_clock` namespace binds the default table's
  * function under the field as the section spells it, falling back to the
- * plain name after the field's last `::` (an extern declared in an imported
- * file arrives qualified — `clock::monotonicMs` — and binds the table's
+ * plain name after the field's last `.` (an extern declared in an imported
+ * file arrives qualified — `clock.monotonicMs` — and binds the table's
  * `monotonicMs`). Undefined when the module declares no `rho_clock` function
  * import at all, so a non-clock module's host merges nothing and keeps the
  * empty-import default; a `rho_clock` import NEITHER name covers is left
@@ -233,7 +233,7 @@ export function rhoClockGroupFor(wasm: Uint8Array<ArrayBufferLike>): WebAssembly
     if (imp.kind !== "function" || imp.module !== RHO_CLOCK_NAMESPACE) continue;
     const fn =
       clockFn(imp.name) ??
-      (imp.name.includes("::") ? clockFn(imp.name.slice(imp.name.lastIndexOf("::") + 2)) : undefined);
+      (imp.name.includes(".") ? clockFn(imp.name.slice(imp.name.lastIndexOf(".") + 1)) : undefined);
     if (fn === undefined) continue;
     if (group === undefined) group = {};
     group[imp.name] = fn;

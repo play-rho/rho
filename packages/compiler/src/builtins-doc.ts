@@ -221,21 +221,21 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
   },
   {
     name: "str_from_bytes",
-    detail: "fn string::from_bytes(b: Bytes) -> Option[string]",
+    detail: "fn string.from_bytes(b: Bytes) -> Option[string]",
     documentation:
-      "Decode a Bytes buffer as UTF-8: Some of the string when the buffer is well-formed RFC 3629 (no overlong forms, no surrogate halves, nothing above U+10FFFF, no truncated sequence), None otherwise. Consumes the buffer. See also string::from_bytes_lossy.",
+      "Decode a Bytes buffer as UTF-8: Some of the string when the buffer is well-formed RFC 3629 (no overlong forms, no surrogate halves, nothing above U+10FFFF, no truncated sequence), None otherwise. Consumes the buffer. See also string.from_bytes_lossy.",
   },
   {
     name: "str_from_bytes_lossy",
-    detail: "fn string::from_bytes_lossy(b: Bytes) -> string",
+    detail: "fn string.from_bytes_lossy(b: Bytes) -> string",
     documentation:
       "Decode a Bytes buffer as UTF-8 with replacement: one U+FFFD per maximal ill-formed subsequence (WHATWG / Unicode recommended practice) — C0 80 yields two, ED A0 80 three, a truncated well-formed prefix at the end one. The result is always well-formed text. Consumes the buffer.",
   },
   {
     name: "str_into_bytes",
-    detail: "fn string::intoBytes(s: string) -> Bytes",
+    detail: "fn string.intoBytes(s: string) -> Bytes",
     documentation:
-      "Move the string's UTF-8 bytes into a fresh Bytes buffer of the exact byte length and consume the string. The bytes were always well-formed UTF-8, so the move is the whole story; string::from_bytes accepts them back.",
+      "Move the string's UTF-8 bytes into a fresh Bytes buffer of the exact byte length and consume the string. The bytes were always well-formed UTF-8, so the move is the whole story; string.from_bytes accepts them back.",
   },
   {
     name: "array_new",

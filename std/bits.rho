@@ -67,9 +67,9 @@
 ///   // then 31 in five, fills exactly one byte (3 | 31 << 3 = 251).
 ///   // bitTell counts pending bits too; flushBits pads the rest out to
 ///   // the byte edge.
-///   let w = bits::putBitsLSB(bits::putBitsLSB(bits::writerLSB(), 3, 3), 31, 5);
-///   println(bits::bitTell(w));
-///   let b = bits::flushBits(w);
+///   let w = bits.putBitsLSB(bits.putBitsLSB(bits.writerLSB(), 3, 3), 31, 5);
+///   println(bits.bitTell(w));
+///   let b = bits.flushBits(w);
 ///   println(b[0]);
 ///   0
 /// }
@@ -296,13 +296,13 @@ pub fn bitsAlign(bitPos: i32) -> i32 {
 ///   // read past the end fails with "exhausted" at the asked position.
 ///   let mut b = Bytes.new();
 ///   b.push(0xB4);
-///   if let Result::Ok((v, next)) = bits::readBitsMSB(b, 0, 3) {
+///   if let Result.Ok((v, next)) = bits.readBitsMSB(b, 0, 3) {
 ///     println("${v} at ${next}");
-///     if let Result::Ok((v2, next2)) = bits::readBitsMSB(b, next, 5) {
+///     if let Result.Ok((v2, next2)) = bits.readBitsMSB(b, next, 5) {
 ///       println("${v2} at ${next2}");
 ///     }
 ///   }
-///   if let Result::Err(e) = bits::readBitsMSB(b, 5, 4) {
+///   if let Result.Err(e) = bits.readBitsMSB(b, 5, 4) {
 ///     println("${e.msg} at ${e.pos}");
 ///   }
 ///   0
@@ -310,57 +310,57 @@ pub fn bitsAlign(bitPos: i32) -> i32 {
 /// ```
 ///
 /// Prints `5 at 3`, `20 at 8`, then `exhausted at 5` — the read past the end fails at the asked position.
-pub fn readBitsMSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BioErr] {
+pub fn readBitsMSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio.BioErr] {
   if n < 0 || n > 32 {
-    return Result::Err(bytesio::BioErr { msg: "bit width out of range", pos: bitPos });
+    return Result.Err(bytesio.BioErr { msg: "bit width out of range", pos: bitPos });
   }
   let (v, next) = read64MSB(b, bitPos, n)?;
-  Result::Ok((v as i32, next))
+  Result.Ok((v as i32, next))
 }
 
 /// Read `n` bits LSB-first (n in 0..=32): the first bit read is bit 0 of the
 /// value, so the returned i32 holds the bits as a little-endian field value.
-pub fn readBitsLSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BioErr] {
+pub fn readBitsLSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio.BioErr] {
   if n < 0 || n > 32 {
-    return Result::Err(bytesio::BioErr { msg: "bit width out of range", pos: bitPos });
+    return Result.Err(bytesio.BioErr { msg: "bit width out of range", pos: bitPos });
   }
   let (v, next) = read64LSB(b, bitPos, n)?;
-  Result::Ok((v as i32, next))
+  Result.Ok((v as i32, next))
 }
 
 /// Read `n` bits MSB-first as i64 (n in 0..=64).
-pub fn readBits64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioErr] {
+pub fn readBits64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr] {
   read64MSB(b, bitPos, n)
 }
 
 /// Read `n` bits LSB-first as i64 (n in 0..=64).
-pub fn readBits64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioErr] {
+pub fn readBits64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr] {
   read64LSB(b, bitPos, n)
 }
 
 // Cursor validation shared by every read: width in range, cursor
 // non-negative, and the whole field inside the buffer. Returns the total
 // bit count on success (the callers recompute nothing).
-fn checkRange(b: Bytes, bitPos: i32, n: i32, max: i32) -> Result[i32, bytesio::BioErr] {
+fn checkRange(b: Bytes, bitPos: i32, n: i32, max: i32) -> Result[i32, bytesio.BioErr] {
   if n < 0 || n > max {
-    return Result::Err(bytesio::BioErr { msg: "bit width out of range", pos: bitPos });
+    return Result.Err(bytesio.BioErr { msg: "bit width out of range", pos: bitPos });
   }
   let total = 8 * b.len();
   if bitPos < 0 || total - n < bitPos {
-    return Result::Err(bytesio::BioErr { msg: "exhausted", pos: bitPos });
+    return Result.Err(bytesio.BioErr { msg: "exhausted", pos: bitPos });
   }
-  Result::Ok(total)
+  Result.Ok(total)
 }
 
 // The MSB read. Widths up to 39 bits fit one five-byte big-endian load;
 // wider reads split into a high part and a 32-bit low part (one recursion
 // deep, never more).
-fn read64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioErr] {
+fn read64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr] {
   let _ = checkRange(b, bitPos, n, 64)?;
   if n > 39 {
     let (hi, mid) = read64MSB(b, bitPos, n - 32)?;
     let (lo, next) = read64MSB(b, mid, 32)?;
-    Result::Ok((hi << 32 | lo, next))
+    Result.Ok((hi << 32 | lo, next))
   } else {
     let off = bitPos & 7;
     let first = bitPos >> 3;
@@ -372,20 +372,20 @@ fn read64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioEr
     } else {
       need
     };
-    let v = bytesio::loadBE(b, first, count);
+    let v = bytesio.loadBE(b, first, count);
     let shifted = v >> count * 8 - off - n & mask64(n);
-    Result::Ok((shifted, bitPos + n))
+    Result.Ok((shifted, bitPos + n))
   }
 }
 
 // The LSB read. Symmetric: up to 39 bits from one five-byte little-endian
 // load, wider reads split into a 32-bit low part and a high part.
-fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioErr] {
+fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio.BioErr] {
   let _ = checkRange(b, bitPos, n, 64)?;
   if n > 39 {
     let (lo, mid) = read64LSB(b, bitPos, 32)?;
     let (hi, next) = read64LSB(b, mid, n - 32)?;
-    Result::Ok((lo | hi << 32, next))
+    Result.Ok((lo | hi << 32, next))
   } else {
     let off = bitPos & 7;
     let first = bitPos >> 3;
@@ -395,9 +395,9 @@ fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioEr
     } else {
       need
     };
-    let v = bytesio::loadLE(b, first, count);
+    let v = bytesio.loadLE(b, first, count);
     let shifted = v >> off & mask64(n);
-    Result::Ok((shifted, bitPos + n))
+    Result.Ok((shifted, bitPos + n))
   }
 }
 
@@ -428,8 +428,8 @@ fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioEr
 ///   // signed interpolation cannot see 2^32 - 1 in -1. Ordering rides
 ///   // the language's unsigned views now — (0 - 1).ucmp(0) is 1, where
 ///   // the bare `<` says -1 < 0.
-///   println(bits::u32Decimal(0 - 1));
-///   println(bits::u64Decimal(0 - 1i64));
+///   println(bits.u32Decimal(0 - 1));
+///   println(bits.u64Decimal(0 - 1i64));
 ///   0
 /// }
 /// ```

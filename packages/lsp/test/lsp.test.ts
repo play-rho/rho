@@ -130,12 +130,12 @@ const SAMPLE_SOURCE = [
   "",
   "fn main() -> i32 {",
   "  let p = Point { x: 10, y: 20 };",
-  "  let c = Color::Red;",
+  "  let c = Color.Red;",
   "  let total = add(p.x, p.y);",
   "  let res = match c {",
-  "    Color::Red => total,",
-  "    Color::Green => 0,",
-  "    Color::Rgb(v) => v,",
+  "    Color.Red => total,",
+  "    Color.Green => 0,",
+  "    Color.Rgb(v) => v,",
   "  };",
   "  res",
   "}",
@@ -494,7 +494,7 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
       "enum E { A, B }",
       "fn pick(e: E) -> i32 {",
       "  match e {",
-      "    E::A => 1,",
+      "    E.A => 1,",
       "  }",
       "}",
       "fn main() -> i32 {",
@@ -708,7 +708,7 @@ describe("LSP hover", () => {
     assert.match(structHover.contents.value, /x: i32/);
     assert.match(structHover.contents.value, /y: i32/);
 
-    // Hover on enum name `Color` in `Color::Red` at line 18: `  let c = Color::Red;`
+    // Hover on enum name `Color` in `Color.Red` at line 18: `  let c = Color.Red;`
     const enumHover = h.request("textDocument/hover", {
       textDocument: { uri: SAMPLE_URI },
       position: { line: 18, character: 12 },
@@ -727,7 +727,7 @@ describe("LSP hover", () => {
     assert.match(primHover.contents.value, /i32/);
     assert.match(primHover.contents.value, /primitive/i);
 
-    // Hover on local variable `total` at line 21: `    Color::Red => total,`
+    // Hover on local variable `total` at line 21: `    Color.Red => total,`
     const localHover = h.request("textDocument/hover", {
       textDocument: { uri: SAMPLE_URI },
       position: { line: 21, character: 20 },
@@ -781,7 +781,7 @@ describe("LSP go-to-definition", () => {
       end: { line: 0, character: 12 },
     });
 
-    // Definition of `Color` from `Color::Red` at line 18, col 12 -> `enum Color` at line 5, col 5..10
+    // Definition of `Color` from `Color.Red` at line 18, col 12 -> `enum Color` at line 5, col 5..10
     const enumDef = h.request("textDocument/definition", {
       textDocument: { uri: SAMPLE_URI },
       position: { line: 18, character: 12 },
@@ -882,7 +882,7 @@ describe("LSP completion", () => {
     assert.equal(byLabel.get("total")?.kind, CompletionItemKind.Variable);
   });
 
-  it("completes struct fields on '.' and enum variants on '::'", () => {
+  it("completes struct fields on '.' and enum variants on '.'", () => {
     const h = createHarness();
     const dotUri = "file:///workspace/trigger.rho";
     const triggerSource = [
@@ -890,7 +890,7 @@ describe("LSP completion", () => {
       "enum Color { Red, Green, Rgb(i32) }",
       "fn test(p: Point) -> i32 {",
       "  let a = p.",
-      "  let b = Color::",
+      "  let b = Color.",
       "  0",
       "}",
     ].join("\n");
@@ -1088,10 +1088,10 @@ const NEW_SYNTAX_SOURCE = [
   "  };",
   "  let half = shrink(4);",
   "  let p = Pair[i32] { a: 1, b: 2 };",
-  "  let s = Shape::Pt(3, \"three\");",
+  "  let s = Shape.Pt(3, \"three\");",
   "  let area = match s {",
-  "    Shape::Pt(n, label) => n + p.a,",
-  "    Shape::Unit => 0,",
+  "    Shape.Pt(n, label) => n + p.a,",
+  "    Shape.Unit => 0,",
   "  };",
   "  let line = readLine();",
   "  let mut m: Map[string, i32] = Map.new();",
@@ -1238,7 +1238,7 @@ describe("LSP hover on the current language", () => {
     assert.match(builtinHover.contents.value, /fn readLine\(\) -> string/);
     assert.match(builtinHover.contents.value, /standard input/);
 
-    // `Shape` in `Shape::Pt(3, "three")` — the enum lists the multi-payload variant.
+    // `Shape` in `Shape.Pt(3, "three")` — the enum lists the multi-payload variant.
     const enumHover = h.request("textDocument/hover", {
       textDocument: { uri: NEW_SYNTAX_URI },
       position: { line: 20, character: 12 },
@@ -1250,20 +1250,20 @@ describe("LSP hover on the current language", () => {
     // `Pt` in the same path — the variant signature shows both payload types.
     const variantHover = h.request("textDocument/hover", {
       textDocument: { uri: NEW_SYNTAX_URI },
-      position: { line: 20, character: 18 },
+      position: { line: 20, character: 16 },
     }).result as Hover | null;
     assert.ok(variantHover !== null);
-    assert.match(variantHover.contents.value, /Shape::Pt\(i32, string\)/);
+    assert.match(variantHover.contents.value, /Shape.Pt\(i32, string\)/);
   });
 
   it("types match pattern bindings of multi-payload variants", () => {
     const h = createHarness();
     openNewSyntax(h);
 
-    // `Shape::Pt(n, label) => ...` — the first payload binds an i32.
+    // `Shape.Pt(n, label) => ...` — the first payload binds an i32.
     const nHover = h.request("textDocument/hover", {
       textDocument: { uri: NEW_SYNTAX_URI },
-      position: { line: 22, character: 14 },
+      position: { line: 22, character: 13 },
     }).result as Hover | null;
     assert.ok(nHover !== null);
     assert.match(nHover.contents.value, /let n: i32/);
@@ -1271,7 +1271,7 @@ describe("LSP hover on the current language", () => {
     // The second payload slot binds a string.
     const labelHover = h.request("textDocument/hover", {
       textDocument: { uri: NEW_SYNTAX_URI },
-      position: { line: 22, character: 17 },
+      position: { line: 22, character: 16 },
     }).result as Hover | null;
     assert.ok(labelHover !== null);
     assert.match(labelHover.contents.value, /let label: string/);
@@ -1363,7 +1363,7 @@ describe("LSP completion on the current language", () => {
     assert.equal(paramItem.kind, CompletionItemKind.Variable);
   });
 
-  it("completes multi-payload enum variants on '::'", () => {
+  it("completes multi-payload enum variants on '.'", () => {
     const h = createHarness();
     const variantUri = "file:///workspace/variant-completion.rho";
     const variantSource = [
@@ -1372,7 +1372,7 @@ describe("LSP completion on the current language", () => {
       "  Unit,",
       "}",
       "fn probe(s: Shape) -> i32 {",
-      "  let a = Shape::",
+      "  let a = Shape.",
       "  0",
       "}",
     ].join("\n");
@@ -1387,8 +1387,8 @@ describe("LSP completion on the current language", () => {
     }).result as CompletionItem[];
     assert.deepEqual(items.map((item) => item.label), ["Pt", "Unit"]);
     assert.equal(items[0]?.kind, CompletionItemKind.EnumMember);
-    assert.match(items[0]?.detail ?? "", /Shape::Pt\(i32, string\)/);
-    assert.match(items[1]?.detail ?? "", /Shape::Unit/);
+    assert.match(items[0]?.detail ?? "", /Shape.Pt\(i32, string\)/);
+    assert.match(items[1]?.detail ?? "", /Shape.Unit/);
   });
 });
 
@@ -1768,7 +1768,7 @@ describe("LSP multi-file projects", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-"));
     try {
       writeFileSync(join(dir, "bad.rho"), "fn f() -> i32 { return x; }\n");
-      const main = 'import "bad.rho";\n\nfn main() -> i32 {\n  bad::f()\n}\n';
+      const main = 'import "bad.rho";\n\nfn main() -> i32 {\n  bad.f()\n}\n';
       writeFileSync(join(dir, "main.rho"), main);
       const uri = pathToFileURL(join(dir, "main.rho")).href;
 
@@ -1794,8 +1794,8 @@ describe("LSP multi-file projects", () => {
       'import "vec.rho";',
       "",
       "fn main() -> i32 {",
-      "  let n = vec::make(20, 22);",
-      "  let v = vec::Vec3 { a: 1, b: 2, c: 3 };",
+      "  let n = vec.make(20, 22);",
+      "  let v = vec.Vec3 { a: 1, b: 2, c: 3 };",
       "  n + v.a",
       "}",
     ]);
@@ -1817,12 +1817,12 @@ describe("LSP multi-file projects", () => {
       'import "vec.rho";',
       "",
       "fn main() -> i32 {",
-      "  let p = vec::make(1, 2);",
-      "  let v = vec::Vec3 { a: 1, b: 2, c: 3 };",
-      "  let e = vec::Color::Red;",
+      "  let p = vec.make(1, 2);",
+      "  let v = vec.Vec3 { a: 1, b: 2, c: 3 };",
+      "  let e = vec.Color.Red;",
       "  let m = match e {",
-      "    vec::Color::Red => 1,",
-      "    vec::Color::Green => 2,",
+      "    vec.Color.Red => 1,",
+      "    vec.Color.Green => 2,",
       "  };",
       "  p + v.a + m",
       "}",
@@ -1838,25 +1838,25 @@ describe("LSP multi-file projects", () => {
           position: { line, character },
         }).result as Hover | null;
 
-      // `vec::make` — the module segment and the function.
+      // `vec.make` — the module segment and the function.
       const moduleHover = hoverAt(3, 11);
       assert.ok(moduleHover !== null);
       assert.match(moduleHover.contents.value, /\(module\) vec/);
 
       const fnHover = hoverAt(3, 16);
       assert.ok(fnHover !== null);
-      assert.match(fnHover.contents.value, /fn vec::make\(x: i32, y: i32\) -> i32/);
+      assert.match(fnHover.contents.value, /fn vec.make\(x: i32, y: i32\) -> i32/);
 
-      // `vec::Vec3` struct literal type.
+      // `vec.Vec3` struct literal type.
       const structHover = hoverAt(4, 16);
       assert.ok(structHover !== null);
-      assert.match(structHover.contents.value, /\(struct\) vec::Vec3/);
+      assert.match(structHover.contents.value, /\(struct\) vec.Vec3/);
       assert.match(structHover.contents.value, /a: i32/);
 
-      // `vec::Color::Red` as a value.
+      // `vec.Color.Red` as a value.
       const variantHover = hoverAt(5, 23);
       assert.ok(variantHover !== null);
-      assert.match(variantHover.contents.value, /vec::Color::Red/);
+      assert.match(variantHover.contents.value, /vec.Color.Red/);
 
       // In a pattern: the module segment and the variant.
       const patternModuleHover = hoverAt(7, 5);
@@ -1865,7 +1865,7 @@ describe("LSP multi-file projects", () => {
 
       const patternVariantHover = hoverAt(7, 17);
       assert.ok(patternVariantHover !== null);
-      assert.match(patternVariantHover.contents.value, /vec::Color::Red/);
+      assert.match(patternVariantHover.contents.value, /vec.Color.Red/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1877,12 +1877,12 @@ describe("LSP multi-file projects", () => {
       'import "vec.rho";',
       "",
       "fn main() -> i32 {",
-      "  let n = vec::make(20, 22);",
-      "  let v: vec::Vec3 = vec::Vec3 { a: 1, b: 2, c: 3 };",
-      "  let e = vec::Color::Red;",
+      "  let n = vec.make(20, 22);",
+      "  let v: vec.Vec3 = vec.Vec3 { a: 1, b: 2, c: 3 };",
+      "  let e = vec.Color.Red;",
       "  let m = match e {",
-      "    vec::Color::Red => 1,",
-      "    vec::Color::Green => 2,",
+      "    vec.Color.Red => 1,",
+      "    vec.Color.Green => 2,",
       "  };",
       "  n + v.a + m",
       "}",
@@ -1899,7 +1899,7 @@ describe("LSP multi-file projects", () => {
           position: { line, character },
         }).result as LspLocation | null;
 
-      // `make` in `vec::make(20, 22)` -> `fn make` at vec.rho line 7.
+      // `make` in `vec.make(20, 22)` -> `fn make` at vec.rho line 7.
       const fnDef = defAt(3, 16);
       assert.ok(fnDef !== null);
       assert.equal(fnDef.uri, vecUri);
@@ -1908,7 +1908,7 @@ describe("LSP multi-file projects", () => {
         end: { line: 7, character: 7 },
       });
 
-      // `Vec3` in the type annotation `let v: vec::Vec3` -> the struct decl.
+      // `Vec3` in the type annotation `let v: vec.Vec3` -> the struct decl.
       const typeDef = defAt(4, 15);
       assert.ok(typeDef !== null);
       assert.equal(typeDef.uri, vecUri);
@@ -1917,7 +1917,7 @@ describe("LSP multi-file projects", () => {
         end: { line: 0, character: 11 },
       });
 
-      // `Vec3` in the struct literal `vec::Vec3 { ... }` -> the same decl.
+      // `Vec3` in the struct literal `vec.Vec3 { ... }` -> the same decl.
       const litDef = defAt(4, 27);
       assert.ok(litDef !== null);
       assert.equal(litDef.uri, vecUri);
@@ -1926,7 +1926,7 @@ describe("LSP multi-file projects", () => {
         end: { line: 0, character: 11 },
       });
 
-      // `Color` in the value `vec::Color::Red` -> the enum decl.
+      // `Color` in the value `vec.Color.Red` -> the enum decl.
       const enumDef = defAt(5, 16);
       assert.ok(enumDef !== null);
       assert.equal(enumDef.uri, vecUri);
@@ -1936,7 +1936,7 @@ describe("LSP multi-file projects", () => {
       });
 
       // `Red` in the same path -> the variant decl.
-      const variantDef = defAt(5, 23);
+      const variantDef = defAt(5, 21);
       assert.ok(variantDef !== null);
       assert.equal(variantDef.uri, vecUri);
       assert.deepEqual(variantDef.range, {
@@ -1944,7 +1944,7 @@ describe("LSP multi-file projects", () => {
         end: { line: 3, character: 5 },
       });
 
-      // In a match pattern: `Color` (the pre-joined `vec::Color` name) and `Red`.
+      // In a match pattern: `Color` (the pre-joined `vec.Color` name) and `Red`.
       const patternEnumDef = defAt(7, 11);
       assert.ok(patternEnumDef !== null);
       assert.equal(patternEnumDef.uri, vecUri);
@@ -1953,7 +1953,7 @@ describe("LSP multi-file projects", () => {
         end: { line: 2, character: 10 },
       });
 
-      const patternVariantDef = defAt(7, 17);
+      const patternVariantDef = defAt(7, 15);
       assert.ok(patternVariantDef !== null);
       assert.equal(patternVariantDef.uri, vecUri);
       assert.deepEqual(patternVariantDef.range, {
@@ -1980,8 +1980,8 @@ describe("LSP multi-file projects", () => {
       'import "vec.rho";',
       "",
       "fn main() -> i32 {",
-      "  let n = vec::make(20, 22);",
-      "  let v: vec::Vec3 = vec::Vec3 { a: 1, b: 2, c: 3 };",
+      "  let n = vec.make(20, 22);",
+      "  let v: vec.Vec3 = vec.Vec3 { a: 1, b: 2, c: 3 };",
       "  n + v.a",
       "}",
     ]);
@@ -2032,8 +2032,8 @@ describe("LSP multi-file projects", () => {
       'import "vec.rho";',
       "",
       "fn main() -> i32 {",
-      "  let n = vec::pick(true, 1, 2);",
-      '  let s = vec::pick(false, "ab", "cd");',
+      "  let n = vec.pick(true, 1, 2);",
+      '  let s = vec.pick(false, "ab", "cd");',
       "  n + str_len(s)",
       "}",
     ]);
@@ -2073,7 +2073,7 @@ describe("LSP multi-file projects", () => {
         'import "ghost.rho";',
         "",
         "fn main() -> i32 {",
-        "  let x = ghost::probe(1);",
+        "  let x = ghost.probe(1);",
         "  x",
         "}",
       ].join("\n");
@@ -2124,8 +2124,8 @@ describe("LSP multi-file projects", () => {
         'import "vec.rho";',
         "",
         "fn main() -> i32 {",
-        "  let n = vec::make(1, 2);",
-        "  let u = util::answer();",
+        "  let n = vec.make(1, 2);",
+        "  let u = util.answer();",
         "  n + u",
         "}",
       ].join("\n");
@@ -2143,7 +2143,7 @@ describe("LSP multi-file projects", () => {
           position: { line, character },
         }).result as LspLocation | null;
 
-      // `util::answer` is the not-imported diagnostic case: null, no crash.
+      // `util.answer` is the not-imported diagnostic case: null, no crash.
       assert.equal(defAt(4, 11), null);
       assert.equal(defAt(4, 18), null);
 
@@ -2191,10 +2191,10 @@ const SHADOW_SOURCE = [
   "  }",                             // 20
   "  let f = fn(x: i32) -> i32 { total + x };", // 21
   "  let p = Point { x: 1, y: 2 };", // 22
-  "  let c = Color::Red;",           // 23
+  "  let c = Color.Red;",           // 23
   "  let m = match c {",             // 24
-  "    Color::Red => 1,",            // 25
-  "    Color::Rgb(r, g) => r + g,",  // 26
+  "    Color.Red => 1,",            // 25
+  "    Color.Rgb(r, g) => r + g,",  // 26
   "    _ => 0,",                     // 27
   "  };",                            // 28
   "  add(p.x, total);",              // 29
@@ -2267,7 +2267,7 @@ describe("LSP prepareRename", () => {
       });
     }
 
-    // The enum variant, from the value `Color::Red` and from the match arm.
+    // The enum variant, from the value `Color.Red` and from the match arm.
     for (const [line, character] of [[23, 17], [25, 12]] as const) {
       const variant = prepareRename(h, line, character);
       assert.ok(variant !== null, `expected prepareRename at ${line}:${character}`);
@@ -2397,10 +2397,10 @@ describe("LSP rename", () => {
     ]);
 
     // A match-arm pattern binding covers its own uses in the arm.
-    const bound = editsOf(26, 15, "rr");
+    const bound = editsOf(26, 14, "rr");
     assert.deepEqual(bound.map((e) => e.range), [
-      { start: { line: 26, character: 15 }, end: { line: 26, character: 16 } },
-      { start: { line: 26, character: 24 }, end: { line: 26, character: 25 } },
+      { start: { line: 26, character: 14 }, end: { line: 26, character: 15 } },
+      { start: { line: 26, character: 23 }, end: { line: 26, character: 24 } },
     ]);
 
     // The function: declaration and call site.
@@ -2431,12 +2431,12 @@ describe("LSP rename", () => {
     const variant = editsOf(6, 2, "Crimson");
     assert.deepEqual(variant.map((e) => e.range), [
       { start: { line: 6, character: 2 }, end: { line: 6, character: 5 } },
-      { start: { line: 23, character: 17 }, end: { line: 23, character: 20 } },
-      { start: { line: 25, character: 11 }, end: { line: 25, character: 14 } },
+      { start: { line: 23, character: 16 }, end: { line: 23, character: 19 } },
+      { start: { line: 25, character: 10 }, end: { line: 25, character: 13 } },
     ]);
     const recolored = applyEdits(SHADOW_SOURCE, variant);
-    assert.match(recolored, /let c = Color::Crimson;/);
-    assert.match(recolored, /    Color::Crimson => 1,/);
+    assert.match(recolored, /let c = Color.Crimson;/);
+    assert.match(recolored, /    Color.Crimson => 1,/);
   });
 
   it("answers INVALID_PARAMS with the reason for an unusable new name", () => {
@@ -2513,7 +2513,7 @@ describe("LSP rename", () => {
         'import "vec.rho";',
         "",
         "fn main() -> i32 {",
-        "  let n = vec::make(20, 22);",
+        "  let n = vec.make(20, 22);",
         "  n",
         "}",
       ].join("\n");
@@ -2657,15 +2657,15 @@ const CROSS_MAIN_LINES = [
   'import "vec.rho";',                                              //  0
   "",                                                               //  1
   "fn main() -> i32 {",                                             //  2
-  "  let n = vec::make(20, 22);",                                   //  3
-  "  let v: vec::Vec3 = vec::Vec3 { a: 1, b: 2 };",                 //  4
-  "  let s: dyn vec::Shape = vec::Vec3 { a: 3, b: 4 };",            //  5
-  "  let e = vec::Color::Red;",                                     //  6
+  "  let n = vec.make(20, 22);",                                   //  3
+  "  let v: vec.Vec3 = vec.Vec3 { a: 1, b: 2 };",                 //  4
+  "  let s: dyn vec.Shape = vec.Vec3 { a: 3, b: 4 };",            //  5
+  "  let e = vec.Color.Red;",                                     //  6
   "  let m = match e {",                                            //  7
-  "    vec::Color::Red => 1,",                                      //  8
-  "    vec::Color::Green(k) => k,",                                 //  9
+  "    vec.Color.Red => 1,",                                      //  8
+  "    vec.Color.Green(k) => k,",                                 //  9
   "  };",                                                           // 10
-  "  let bigger = vec::pick(true, n, m);",                          // 11
+  "  let bigger = vec.pick(true, n, m);",                          // 11
   "  n + v.a + s.area() + m + bigger",                              // 12
   "}",                                                              // 13
 ];
@@ -2752,7 +2752,7 @@ describe("LSP cross-file rename and references", () => {
 
       const renamedMain = applyEdits(main, mainEntry.edits);
       const renamedVec = applyEdits(CROSS_VEC, vecEntry.edits);
-      assert.match(renamedMain, /vec::build\(20, 22\)/);
+      assert.match(renamedMain, /vec.build\(20, 22\)/);
       assert.match(renamedVec, /fn build\(x: i32, y: i32\) -> i32/);
       assert.match(renamedVec, /self\.a \+ build\(self\.a, self\.b\)/);
       // The shadowing local of the same name keeps its name.
@@ -2782,15 +2782,15 @@ describe("LSP cross-file rename and references", () => {
 
       const resp = h.request("textDocument/rename", {
         textDocument: { uri },
-        position: positionOf(main, "Vec3 =", "let v: vec::"),
+        position: positionOf(main, "Vec3 =", "let v: vec."),
         newName: "Point",
       });
       const edit = resp.result as WorkspaceEdit | null;
       assert.ok(edit !== null);
 
       const renamedMain = applyEdits(main, entryFor(edit, uri).edits);
-      assert.match(renamedMain, /let v: vec::Point = vec::Point \{ a: 1, b: 2 \};/);
-      assert.match(renamedMain, /let s: dyn vec::Shape = vec::Point \{ a: 3, b: 4 \};/, "the other literal follows");
+      assert.match(renamedMain, /let v: vec.Point = vec.Point \{ a: 1, b: 2 \};/);
+      assert.match(renamedMain, /let s: dyn vec.Shape = vec.Point \{ a: 3, b: 4 \};/, "the other literal follows");
 
       const renamedVec = applyEdits(CROSS_VEC, entryFor(edit, vecUri).edits);
       assert.match(renamedVec, /struct Point \{/);
@@ -2816,20 +2816,20 @@ describe("LSP cross-file rename and references", () => {
     try {
       openMain(h, uri, main);
 
-      // From the `Color` segment of the match arm's `vec::Color::Red`.
+      // From the `Color` segment of the match arm's `vec.Color.Red`.
       const resp = h.request("textDocument/rename", {
         textDocument: { uri },
-        position: positionOf(main, "Color::Red => 1,", "    "),
+        position: positionOf(main, "Color.Red => 1,", "    "),
         newName: "Hue",
       });
       const edit = resp.result as WorkspaceEdit | null;
       assert.ok(edit !== null);
 
       const renamedMain = applyEdits(main, entryFor(edit, uri).edits);
-      assert.match(renamedMain, /let e = vec::Hue::Red;/);
-      assert.match(renamedMain, /    vec::Hue::Red => 1,/);
-      assert.match(renamedMain, /    vec::Hue::Green\(k\) => k,/);
-      assert.match(renamedMain, /let v: vec::Vec3 =/, "the struct keeps its name");
+      assert.match(renamedMain, /let e = vec.Hue.Red;/);
+      assert.match(renamedMain, /    vec.Hue.Red => 1,/);
+      assert.match(renamedMain, /    vec.Hue.Green\(k\) => k,/);
+      assert.match(renamedMain, /let v: vec.Vec3 =/, "the struct keeps its name");
 
       const renamedVec = applyEdits(CROSS_VEC, entryFor(edit, vecUri).edits);
       assert.match(renamedVec, /enum Hue \{/);
@@ -2857,16 +2857,16 @@ describe("LSP cross-file rename and references", () => {
 
       const resp = h.request("textDocument/rename", {
         textDocument: { uri },
-        position: positionOf(main, "Red;", "let e = vec::Color::"),
+        position: positionOf(main, "Red;", "let e = vec.Color."),
         newName: "Crimson",
       });
       const edit = resp.result as WorkspaceEdit | null;
       assert.ok(edit !== null);
 
       const renamedMain = applyEdits(main, entryFor(edit, uri).edits);
-      assert.match(renamedMain, /let e = vec::Color::Crimson;/);
-      assert.match(renamedMain, /    vec::Color::Crimson => 1,/);
-      assert.match(renamedMain, /    vec::Color::Green\(k\) => k,/, "the sibling variant stays");
+      assert.match(renamedMain, /let e = vec.Color.Crimson;/);
+      assert.match(renamedMain, /    vec.Color.Crimson => 1,/);
+      assert.match(renamedMain, /    vec.Color.Green\(k\) => k,/, "the sibling variant stays");
 
       const renamedVec = applyEdits(CROSS_VEC, entryFor(edit, vecUri).edits);
       assert.match(renamedVec, /  Crimson,/);
@@ -2894,14 +2894,14 @@ describe("LSP cross-file rename and references", () => {
 
       const resp = h.request("textDocument/rename", {
         textDocument: { uri },
-        position: positionOf(main, "Shape =", "let s: dyn vec::"),
+        position: positionOf(main, "Shape =", "let s: dyn vec."),
         newName: "Figured",
       });
       const edit = resp.result as WorkspaceEdit | null;
       assert.ok(edit !== null);
 
       const renamedMain = applyEdits(main, entryFor(edit, uri).edits);
-      assert.match(renamedMain, /let s: dyn vec::Figured = /);
+      assert.match(renamedMain, /let s: dyn vec.Figured = /);
       assert.match(renamedMain, /s\.area\(\)/, "the method call keeps its name");
 
       const renamedVec = applyEdits(CROSS_VEC, entryFor(edit, vecUri).edits);
@@ -3021,7 +3021,7 @@ describe("LSP cross-file rename and references", () => {
       "}",
       "",
       "fn useBoth() -> i32 {",
-      "  make(1, 2) + util::make(3)",
+      "  make(1, 2) + util.make(3)",
       "}",
     ].join("\n");
     // A main that only exercises `make`, so the slim vec.rho serves it.
@@ -3029,7 +3029,7 @@ describe("LSP cross-file rename and references", () => {
       'import "vec.rho";',
       "",
       "fn main() -> i32 {",
-      "  let n = vec::make(20, 22);",
+      "  let n = vec.make(20, 22);",
       "  n",
       "}",
     ];
@@ -3055,11 +3055,11 @@ describe("LSP cross-file rename and references", () => {
         [uri, vecUri],
       );
       // vec.rho: its declaration plus the unqualified own call in useBoth —
-      // the `make` segment of `util::make(3)` keeps its name.
+      // the `make` segment of `util.make(3)` keeps its name.
       const vecEdits = applyEdits(VEC_WITH_UTIL, entryFor(edit, vecUri).edits);
       assert.equal(entryFor(edit, vecUri).edits.length, 2);
       assert.match(vecEdits, /fn build\(x: i32, y: i32\) -> i32/);
-      assert.match(vecEdits, /build\(1, 2\) \+ util::make\(3\)/);
+      assert.match(vecEdits, /build\(1, 2\) \+ util.make\(3\)/);
       assert.equal(
         edit.documentChanges.some((c) => c.textDocument.uri === utilUri),
         false,
@@ -3343,7 +3343,7 @@ describe("LSP completion: receiver methods", () => {
     "fn main() -> i32 {",
     "  let c = Counter { n: 1 };",
     "  let d = c.bump();",
-    "  let col: Color = Color::Red;",
+    "  let col: Color = Color.Red;",
     "  let m = col.mix(col);",
     "  let s = \"abc\";",
     "  let sl = s.len();",
@@ -3590,11 +3590,11 @@ describe("LSP completion: receiver methods", () => {
     assert.equal(field.insertTextFormat, undefined);
   });
 
-  it("completes enum variants after '::' and impl methods on an enum receiver", () => {
+  it("completes enum variants after '.' and impl methods on an enum receiver", () => {
     const h = createHarness();
     openMethods(h);
 
-    const variants = completionsAt(h, positionOf(METHODS_SOURCE, "Red;", "Color::"));
+    const variants = completionsAt(h, positionOf(METHODS_SOURCE, "Red;", "Color."));
     assert.deepEqual(variants.map((item) => item.label), ["Red"]);
     assert.equal(variants[0]!.kind, CompletionItemKind.EnumMember);
 
@@ -3710,7 +3710,7 @@ describe("LSP completion: receiver methods", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let o: Opt[i32] = Opt::Some(3);",
+      "  let o: Opt[i32] = Opt.Some(3);",
       "  let y = o.get();",
       "  0",
       "}",
@@ -4383,14 +4383,14 @@ describe("LSP completion by position", () => {
     typePosition(labelsAt("fn main() -> i32 {\n  let order: | = Order { id: 1 };\n  0\n}"));
     typePosition(labelsAt("fn test() -> | {\n  0\n}"));
     typePosition(labelsAt("fn main() {\n  let p: Pair[i32, |] = Pair { first: 1 };\n  0\n}"));
-    typePosition(labelsAt("fn main() {\n  let o: Option[|] = Option::None;\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let o: Option[|] = Option.None;\n  0\n}"));
     // Inside type arguments `dyn` is still followed by a trait's bare name.
-    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn |] = Option::None;\n  0\n}"), [
+    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn |] = Option.None;\n  0\n}"), [
       "Payable",
       "Draw",
     ]);
     // And a prefix typed there filters the traits like everywhere else.
-    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn Pay|] = Option::None;\n  0\n}"), [
+    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn Pay|] = Option.None;\n  0\n}"), [
       "Payable",
     ]);
     typePosition(labelsAt("struct Box {\n  inner: |,\n}\n"));
@@ -4498,7 +4498,7 @@ describe("LSP completion by position", () => {
     typePosition(
       labelsAt("fn main() -> i32 {\n  let s = \"}{([\";\n  let c = '}';\n  // {\n  /* { /* */ */\n  let o: | = Order { id: 1 };\n  0\n}"),
     );
-    typePosition(labelsAt("fn main() {\n  let v: vector::| = 0;\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let v: vector.| = 0;\n  0\n}"));
   });
 });
 
@@ -4674,7 +4674,7 @@ describe("LSP completion relevance", () => {
     "",
     "fn main() -> i32 {",
     "  let magnitude = 2;",
-    "  let c = Color::Red;",
+    "  let c = Color.Red;",
     "  magn",
     "}",
     "",
@@ -4774,11 +4774,11 @@ describe("LSP completion relevance", () => {
     assert.equal(order.insertText, "Order { id: $1 }$0");
     const color = items.find((item) => item.label === "Color")!;
     assert.equal(color.insertTextFormat, 2);
-    assert.equal(color.insertText, "Color::$0");
+    assert.equal(color.insertText, "Color.$0");
   });
 
-  it("variant completions after `::` filter to the typed prefix", () => {
-    const offset = SOURCE.indexOf("Color::Red") + "Color::R".length;
+  it("variant completions after `.` filter to the typed prefix", () => {
+    const offset = SOURCE.indexOf("Color.Red") + "Color.R".length;
     const lines = SOURCE.slice(0, offset).split("\n");
     const variants = h.request("textDocument/completion", {
       textDocument: { uri: URI },

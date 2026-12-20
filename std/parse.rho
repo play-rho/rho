@@ -67,17 +67,17 @@
 ///   // (the first digit of "-2147483649" that left no representable
 ///   // value, index 10), and the whitespace law refuses a leading space
 ///   // outright (pos 0, where parsing stopped).
-///   match parse::parseI32("-2147483648") {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match parse.parseI32("-2147483648") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
-///   match parse::parseI32("-2147483649") {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match parse.parseI32("-2147483649") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
-///   match parse::parseI32(" 1") {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match parse.parseI32(" 1") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -95,11 +95,11 @@ pub struct ParseErr {
 }
 
 fn failI(msg: string, pos: i32) -> Result[i64, ParseErr] {
-  Result::Err(ParseErr { msg, pos })
+  Result.Err(ParseErr { msg, pos })
 }
 
 fn failScanned(msg: string, pos: i32) -> Result[Scanned, ParseErr] {
-  Result::Err(ParseErr { msg, pos })
+  Result.Err(ParseErr { msg, pos })
 }
 
 // ------------------------------------------------- integer conversion --
@@ -162,9 +162,9 @@ fn parseIntIn(s: string, radix: i32, maxNeg: i64, minNeg: i64) -> Result[i64, Pa
   };
   let acc = accumNegFrom(cs, i, radix, limit)?;
   if negative {
-    return Result::Ok(acc);
+    return Result.Ok(acc);
   }
-  Result::Ok(-acc)
+  Result.Ok(-acc)
 }
 
 // accumNeg over an already-materialized char array (saves a second decode).
@@ -202,7 +202,7 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i6
   if digits == 0 {
     return failI("no digits", from);
   }
-  Result::Ok(result)
+  Result.Ok(result)
 }
 
 /// Parse `s` as a 32-bit signed integer, radix 10. The whole string must be
@@ -213,13 +213,13 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i6
 ///
 /// Prints `-2147483648`, then `err at 10: integer out of range` and `err at 0: invalid digit` — the whitespace law refuses a leading space outright.
 pub fn parseI32(s: string) -> Result[i32, ParseErr] {
-  Result::Ok(parseIntIn(s, 10, -2147483647i64, -2147483648)? as i32)
+  Result.Ok(parseIntIn(s, 10, -2147483647i64, -2147483648)? as i32)
 }
 
 /// Parse `s` as a 32-bit signed integer in radix 10 or 16 (16 may carry a
 /// leading "0x"/"0X"): parseI32In("-80000000", 16) is the most negative i32.
 pub fn parseI32In(s: string, radix: i32) -> Result[i32, ParseErr] {
-  Result::Ok(parseIntIn(s, radix, -2147483647i64, -2147483648)? as i32)
+  Result.Ok(parseIntIn(s, radix, -2147483647i64, -2147483648)? as i32)
 }
 
 /// Parse `s` as a 64-bit signed integer, radix 10, full i64 range.
@@ -237,17 +237,17 @@ pub fn parseI64(s: string) -> Result[i64, ParseErr] {
 /// fn main() -> i32 {
 ///   // Radix 16 accepts a leading 0x and mixes hex cases; radix 10
 ///   // reaches both ends of i64; any other radix is refused outright.
-///   match parse::parseI64In("0xFF", 16) {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match parse.parseI64In("0xFF", 16) {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
-///   match parse::parseI64("-9223372036854775808") {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match parse.parseI64("-9223372036854775808") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
-///   match parse::parseI64In("10", 8) {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match parse.parseI64In("10", 8) {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -656,7 +656,7 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
     digits.push(digitVal(cs[k2], 10) as i64);
     k2 += 1;
   }
-  Result::Ok(Scanned { neg: neg, digits: digits, exp10: exp10 - fracLen as i64 })
+  Result.Ok(Scanned { neg: neg, digits: digits, exp10: exp10 - fracLen as i64 })
 }
 
 // 2^k as an exact f64, -1074 <= k <= 1023: every intermediate is a power of
@@ -695,17 +695,17 @@ fn pow2(k: i32) -> f64 {
 ///   // (rho prints the fixed form, never an exponent spelling);
 ///   // "inf"/"nan" are NOT accepted — spell them yourself if you need
 ///   // them — and the whitespace law refuses a leading space.
-///   match parse::parseF64("0.1") {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match parse.parseF64("0.1") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
-///   match parse::parseF64("2.5e-3") {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match parse.parseF64("2.5e-3") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
-///   match parse::parseF64(" 1") {
-///     Result::Ok(v) => println(v),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match parse.parseF64(" 1") {
+///     Result.Ok(v) => println(v),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -730,9 +730,9 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
   if start == end {
     // All zeros: signed zero, and the sign is preserved ("−0" is -0.0).
     if neg {
-      return Result::Ok(-0.0);
+      return Result.Ok(-0.0);
     }
-    return Result::Ok(0.0);
+    return Result.Ok(0.0);
   }
   // Keep at most 1080 significant digits; a nonzero tail becomes the
   // sticky bit (it can only ever break an exact tie upward, and the
@@ -765,16 +765,16 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
   if decExp >= 309 {
     // Every value of this decade exceeds the largest finite double.
     if neg {
-      return Result::Ok(-1.0 / 0.0);
+      return Result.Ok(-1.0 / 0.0);
     }
-    return Result::Ok(1.0 / 0.0);
+    return Result.Ok(1.0 / 0.0);
   }
   if decExp <= -325 {
     // Every value of this decade is below half the smallest subnormal.
     if neg {
-      return Result::Ok(-0.0);
+      return Result.Ok(-0.0);
     }
-    return Result::Ok(0.0);
+    return Result.Ok(0.0);
   }
   // The exponent still to apply to the kept digits. After the shortcuts
   // above it lies in a small window and fits i32 comfortably.
@@ -791,9 +791,9 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
     if m < 9007199254740992 {
       let mf = m as f64;
       if e10 >= 0 {
-        return Result::Ok(applySign(neg, mf * pow10Fast(e10)));
+        return Result.Ok(applySign(neg, mf * pow10Fast(e10)));
       }
-      return Result::Ok(applySign(neg, mf / pow10Fast(-e10)));
+      return Result.Ok(applySign(neg, mf / pow10Fast(-e10)));
     }
   }
   // Slow path: exact bignum conversion.
@@ -824,9 +824,9 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
       e2 += 1;
     }
     if e2 > 1023 {
-      return Result::Ok(applySign(neg, 1.0 / 0.0));
+      return Result.Ok(applySign(neg, 1.0 / 0.0));
     }
-    return Result::Ok(applySign(neg, sig as f64 * pow2(e2 - 52)));
+    return Result.Ok(applySign(neg, sig as f64 * pow2(e2 - 52)));
   }
   // e10 < 0: value = D / (5^k * 2^k), a rational. Probe the exponent with
   // a 55-bit quotient, then round ONCE at the final precision.
@@ -854,15 +854,15 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
       e2f += 1;
     }
     if e2f > 1023 {
-      return Result::Ok(applySign(neg, 1.0 / 0.0));
+      return Result.Ok(applySign(neg, 1.0 / 0.0));
     }
-    return Result::Ok(applySign(neg, sig as f64 * pow2(e2f - 52)));
+    return Result.Ok(applySign(neg, sig as f64 * pow2(e2f - 52)));
   }
   // Subnormal: sig = round(value * 2^1074) = round(D * 2^(1074 - k) / P).
   let t2 = 1074 - k;
   let rounded2 = divmodRound(d, p5, t2, sticky);
   let sig2 = toI64Small(rounded2.0);
-  return Result::Ok(applySign(neg, sig2 as f64 * pow2(-1074)));
+  return Result.Ok(applySign(neg, sig2 as f64 * pow2(-1074)));
 }
 
 // 5^n for 1 <= n <= 12, below the small-multiplier bound.

@@ -7,11 +7,10 @@
  * lockstep test (`lockstep.test.mjs`) holds that promise.
  *
  * Notes on fidelity:
- * - Paths: expression-level `.` access is the field-expression tower
- *   (`json.parse(...)`), and type/pattern positions continue a name on `::`
- *   (the legacy spelling the tree still carries). When the `.`-migration
- *   lands in the compiler's parser, `_path_type` grows the dotted form and
- *   the lockstep test holds both sides honest.
+ * - Paths: `.` is the one path separator in every position. Type and
+ *   pattern positions continue a name on `.` (`_path_type`), and expression
+ *   chains ride the field-expression tower (`json.parse(...)`); the legacy
+ *   `::` spelling is refused by the lexer (E0010) and has no token here.
  * - String interpolations `"${expr}"` are real structure: the body parses as
  *   an expression (braces inside ride the block rules) and the compile-time
  *   format spec `"${x:.2}"` is a separate token so highlight queries can
@@ -85,6 +84,16 @@ module.exports = grammar({
     // A named type can stop at its name or keep consuming `[T]` arguments;
     // GLR holds both until the tokens decide.
     [$.named_type_expression],
+    // A dotted type path can stop at a name or keep consuming segments —
+    // `x as mod.T` casts to the whole dotted name (rho's type parser is
+    // greedy; touching the cast result needs parentheses), while inside
+    // brackets the segment after the dot may belong to an index operand or
+    // a qualified expression instead. GLR holds the fork; the tokens decide.
+    [$._path_type],
+    // Inside an index bracket the same `identifier .` step is a type path's
+    // continuation, a field tower on the index operand, or the head of a
+    // module-qualified struct literal. GLR holds all three.
+    [$._path_type, $._simple_expression, $.qualified_path],
     // Inside brackets the same family forks again: `identifier [` is a type
     // argument list, an index, or a generic struct literal's head.
     [$._path_type, $._simple_expression, $.struct_literal],
@@ -93,12 +102,17 @@ module.exports = grammar({
     // `()` is both the unit type (in a type argument) and the unit
     // expression (an index); context resolves once the tokens move on.
     [$.unit_type_expression, $.unit_expression],
-    // `xs[mod::Item[i32]]` — a `::` path inside brackets is a type argument
+    // `xs[mod.Item[i32]]` — a dotted path inside brackets is a type argument
     // or a qualified expression.
     [$._path_type, $.qualified_path],
     // `pat => return` — the identifier after `return` is its value, or the
     // next arm's pattern; the comma or `=>` decides.
     [$.return_arm_body],
+    // `vector.Point { ... }` — a dotted chain before a brace is a
+    // module-qualified struct literal's name or a field-expression tower
+    // (a match scrutinee, an ordinary value). GLR keeps both alive and the
+    // tokens after the chain decide.
+    [$.qualified_path, $._simple_expression],
   ],
 
   rules: {
@@ -338,14 +352,14 @@ module.exports = grammar({
 
     /**
      * A named path in a type, trait bound, impl head or variant pattern.
-     * rho's type positions continue a name only on `::` today (the legacy
-     * separator the tree still carries); the current `.` spelling lives in
-     * expression field chains. One flat rule with an optional continuation,
-     * so a single name never forks against a path that starts with it — the
-     * decision happens at the separator token.
+     * rho's type positions continue a name on `.` (`mod.Point`,
+     * `ds.Format`), the same separator expression chains use; the legacy
+     * `::` spelling is refused by the lexer (E0010). One flat rule with an
+     * optional continuation, so a single name never forks against a path
+     * that starts with it — the decision happens at the separator token.
      */
     _path_type: ($) =>
-      seq($.identifier, repeat(seq("::", $.identifier))),
+      seq($.identifier, repeat(seq(".", $.identifier))),
 
     // ---- Parameter lists ---------------------------------------------------
 
@@ -510,7 +524,6 @@ module.exports = grammar({
     _simple_expression: ($) =>
       choice(
         $.identifier,
-        $.path_expression,
         $.parenthesized_expression,
         $.tuple_expression,
         $.unit_expression,
@@ -761,13 +774,16 @@ module.exports = grammar({
         seq(field("name", $.identifier), ":", field("type", $._type_expression)),
       ),
 
-    // The legacy `::` path in expression position. The current `.` spelling
-    // is the field-expression tower (`json.parse(...)`), so the two readers
-    // never collide.
+    // The qualified spelling in expression position. A bare-head chain in an
+    // ordinary expression (`mod.f`, `Result.Ok`) rides the field-expression
+    // tower — what a dotted chain means is the checker's call (local field,
+    // variant, static call, module item) — so this rule only names struct
+    // literals through a module (`vector.Point { ... }`) and the bare
+    // qualified spelling in patterns (`Tree.Tip`).
     path_expression: ($) => $.qualified_path,
 
     qualified_path: ($) =>
-      seq($.identifier, repeat1(seq("::", $.identifier))),
+      seq($.identifier, repeat1(seq(".", $.identifier))),
 
     // ---- Patterns ---------------------------------------------------------
 
@@ -785,7 +801,7 @@ module.exports = grammar({
         $.variant_pattern,
         $.struct_pattern,
         $.tuple_pattern,
-        // The bare qualified spelling: `Tree::Tip` with no payload parens.
+        // The bare qualified spelling: `Tree.Tip` with no payload parens.
         $.qualified_path,
         $.identifier,
       ),

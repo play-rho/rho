@@ -110,27 +110,27 @@ fn nest(n: i32) -> string {
 // --- json ----------------------------------------------------------------
 
 fn jrep(b: Bytes) -> string {
-  match json::parse(b) {
-    Result::Ok(v) => "ok ${show(json::serialize(v))}",
-    Result::Err(e) => "ERR ${json::errMsg(e)}@${json::errPos(e)}",
+  match json.parse(b) {
+    Result.Ok(v) => "ok ${show(json.serialize(v))}",
+    Result.Err(e) => "ERR ${json.errMsg(e)}@${json.errPos(e)}",
   }
 }
 
 // --- csv -----------------------------------------------------------------
 
 fn crep(src: Bytes) -> string {
-  match csv::parse(src) {
-    Result::Ok(p) => {
-      let mut out = "ok r=${csv::recordCount(p)}";
+  match csv.parse(src) {
+    Result.Ok(p) => {
+      let mut out = "ok r=${csv.recordCount(p)}";
       let mut r = 0;
-      while r < csv::recordCount(p) {
+      while r < csv.recordCount(p) {
         out = out + " [";
         let mut f = 0;
-        while f < csv::fieldCount(p, r) {
+        while f < csv.fieldCount(p, r) {
           if f > 0 {
             out = out + ",";
           }
-          out = out + show(csv::fieldBytes(src, p, r, f));
+          out = out + show(csv.fieldBytes(src, p, r, f));
           f += 1;
         }
         out = out + "]";
@@ -138,25 +138,25 @@ fn crep(src: Bytes) -> string {
       }
       out
     },
-    Result::Err(e) => "ERR ${e.line}:${e.col}: ${e.msg}",
+    Result.Err(e) => "ERR ${e.line}:${e.col}: ${e.msg}",
   }
 }
 
 // --- ini -----------------------------------------------------------------
 
 fn irep(src: Bytes) -> string {
-  match ini::parse(src) {
-    Result::Ok(p) => "ok ${show(ini::writeJson(src, p))}",
-    Result::Err(e) => "ERR ${e.line}:${e.col}: ${e.msg}",
+  match ini.parse(src) {
+    Result.Ok(p) => "ok ${show(ini.writeJson(src, p))}",
+    Result.Err(e) => "ERR ${e.line}:${e.col}: ${e.msg}",
   }
 }
 
 // --- wav -----------------------------------------------------------------
 
 fn wrep(b: Bytes) -> string {
-  match wav::read(b) {
-    Result::Ok(d) => "ok ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${wav::frameCount(d)}",
-    Result::Err(e) => "ERR ${e.msg}@${e.pos}",
+  match wav.read(b) {
+    Result.Ok(d) => "ok ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${wav.frameCount(d)}",
+    Result.Err(e) => "ERR ${e.msg}@${e.pos}",
   }
 }
 
@@ -203,7 +203,7 @@ fn cutFrom(b: Bytes, n: i32) -> Bytes {
 // A canonical 8-bit mono file: RIFF/fmt(16)/data(2 bytes: 2 samples).
 fn baseWav() -> Bytes {
   let samples = [100, -100];
-  wav::write(8000, 1, 8, samples)
+  wav.write(8000, 1, 8, samples)
 }
 
 fn main() -> i32 {

@@ -656,12 +656,12 @@ describe("std/bits: the unsigned printing spellings", () => {
   it("u32Decimal prints the unsigned value at every split boundary", async () => {
     const out = await runBitsDriver(
       [
-        "bits::u32Decimal(0 - 1)",
-        "bits::u32Decimal(0x80000000i32)",
-        "bits::u32Decimal(42)",
-        "bits::u32Decimal(1000000000)",
-        "bits::u32Decimal(1999999999)",
-        "bits::u32Decimal(0 - 2000000000)",
+        "bits.u32Decimal(0 - 1)",
+        "bits.u32Decimal(0x80000000i32)",
+        "bits.u32Decimal(42)",
+        "bits.u32Decimal(1000000000)",
+        "bits.u32Decimal(1999999999)",
+        "bits.u32Decimal(0 - 2000000000)",
       ]
         .map((e) => `  println(${e});\n`)
         .join(""),
@@ -672,11 +672,11 @@ describe("std/bits: the unsigned printing spellings", () => {
   it("u64Decimal prints the full 64-bit unsigned value", async () => {
     const out = await runBitsDriver(
       [
-        "bits::u64Decimal(0 - 1i64)",
-        "bits::u64Decimal(0 - 9223372036854775807i64 - 1)",
-        "bits::u64Decimal(123456789i64)",
-        "bits::u64Decimal(1999999999999999999i64)",
-        "bits::u64Decimal(0 - 2000000000000000000i64)",
+        "bits.u64Decimal(0 - 1i64)",
+        "bits.u64Decimal(0 - 9223372036854775807i64 - 1)",
+        "bits.u64Decimal(123456789i64)",
+        "bits.u64Decimal(1999999999999999999i64)",
+        "bits.u64Decimal(0 - 2000000000000000000i64)",
       ]
         .map((e) => `  println(${e});\n`)
         .join(""),

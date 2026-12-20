@@ -68,7 +68,7 @@ struct P { w: weak[Other] }
       enum Shape { Dot(i32), Bar(Q) }
       fn pick(flag: bool) -> dyn Show {
         if flag { return Q { y: 1 } as dyn Show; }
-        return Shape::Dot(9) as dyn Show;
+        return Shape.Dot(9) as dyn Show;
       }
       fn main() -> i32 {
         println(pick(true));

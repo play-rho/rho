@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `.prec`, type), every element at most once, misplacement an E0100 at
   its character, and the checker refuses every spec its type cannot take
   (E0200): `,` on a `bool`, `#` without a radix type, a dynamic part
-  that is not `i32`. Alongside, **`fmt::roundHalfAway(v, digits)`**
+  that is not `i32`. Alongside, **`fmt.roundHalfAway(v, digits)`**
   answers the decimal question the eye asks: the shortest decimal that
   reads back as `v` — the digits the template spells — rounded at the
   digit, ties away from zero, the result the f64 nearest to that decimal
@@ -150,11 +150,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   for todo 37). The two traits live beside the `Json` type:
   `trait ToJson { fn toJson(self) -> Json; }` and `trait FromJson`, whose
   one method is a conversion like `From`'s — the impl header names the
-  type (`impl json::FromJson for P`) and `fn fromJson(v: Json) ->
+  type (`impl json.FromJson for P`) and `fn fromJson(v: Json) ->
   Result[P, JErr]` takes no `self`. A `.toJson()` call, a qualified bound
-  (`T: json::ToJson` / `T: json::FromJson` — type-parameter bounds now
+  (`T: json.ToJson` / `T: json.FromJson` — type-parameter bounds now
   parse module-qualified trait names, the law every imported type
-  follows), a `dyn json::ToJson` cast, or the new reading entry point
+  follows), a `dyn json.ToJson` cast, or the new reading entry point
   `json.parseAs[T](text)` — parse plus the decode in one call —
   materializes the compiler-provided impl for the concrete type the first
   time the program needs it, one function per type, a never-needed type
@@ -182,7 +182,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its body checks, so a `Chain` through `Option` resolves its nested need
   by name). Example 39's pipeline becomes the round trip: a CSV table in,
   a canonical JSON array out, the document read back into the records it
-  came from, fixed-point-checked — the hand-built `Json::Obj` members are
+  came from, fixed-point-checked — the hand-built `Json.Obj` members are
   gone. Pinned in `tests/language/json-synthesis.test.rho`, the compiler
   suite's `json-synthesis.test.ts`, and seven new `json/*` claimcheck
   probes (docs/status.md's `## json` section); spec/overview's
@@ -243,8 +243,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   — nothing traps, nothing wraps, no arithmetic call ever fails. The
   surface: `fromI64` and `fromI64Scaled` (the cents constructor),
   `add`/`sub`/`mul` with scale composition (mul at the sum of the scales,
-  capped at 18), `div` and `quantize` taking `Round::HalfAway` (ties away
-  from zero) or `Round::Banker` (ties to even), `trunc` (toward zero) and
+  capped at 18), `div` and `quantize` taking `Round.HalfAway` (ties away
+  from zero) or `Round.Banker` (ties to even), `trunc` (toward zero) and
   `round`, `compare` with value equality (`impl Eq` aligns scales, so
   `0.1 + 0.2 == 0.3` reads as written; `impl Add`/`Sub`/`Mul`/`Cmp` make
   money read as math), `fromString` — the strict money grammar answered
@@ -321,7 +321,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pieces' elements in piece order with `take` bounding the PIECES. The
   allocation law holds — the product's own arrays are the only heap
   traffic, the pipeline never materializes — and every answer is pinned
-  beside an eager twin (`arrays::zip`/`concat`/`flatten`,
+  beside an eager twin (`arrays.zip`/`concat`/`flatten`,
   filter-then-loop) in the driver, with chunks/windows recomputed by the
   JS slice oracle in `tools/std.test.mjs`; the new doc examples ride the
   collections std-docs suite, and the claimcheck probe
@@ -394,7 +394,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   0x00 delimiter (at most one overhead byte per 254, no escapes, the
   frame exactly what `readUntil(0)` yields) and CRC-32 checksum framing
   over std/hash (the checksum computed over the raw payload, verified
-  before anything answers). Every decode rides the `From[io::IoErr]`
+  before anything answers). Every decode rides the `From[io.IoErr]`
   bridge and reports where the failed ELEMENT started; encoders and
   decoders are `mut self` methods on `Encoder`/`Decoder` (a mut
   parameter cannot be spelled on a free function), the framing half
@@ -447,13 +447,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   extern** — `secureBytes(n)`, the capability `std/random` explicitly
   refuses to fake: the unit declares `rho_securerandom`'s extern and
   wraps it with one law, `n <= 0` clamping to the empty Bytes without a
-  host call (the clamp law `arrays::repeat` states). The two hosts it
+  host call (the clamp law `arrays.repeat` states). The two hosts it
   documents are the browser's `crypto.getRandomValues` (the Web
   Cryptography API) and Node's `crypto.randomBytes`; any other host binds
   its own group — `rho run --extern rho_securerandom=<shim.mjs>`, or an
   import object carrying `{ rho_securerandom: ... }` (the raw form binds
-  the wasm field, spelled `securerandom::secureBytesHost`; every host
-  loader strips the `file::` qualification when the plain name is
+  the wasm field, spelled `securerandom.secureBytesHost`; every host
+  loader strips the `file.` qualification when the plain name is
   absent). THE REFUSAL LAW: `rho run` binds no securerandom group by
   default, so a host without the capability fails the module at
   instantiation with the missing-import error naming
@@ -570,10 +570,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Signature help names the defaulted parameter and shows its value
   (`fn pad(s: string, width: i32 = 8) -> string`); hover and `rho doc` mirror
   the written declaration. std collapses its first knob sites:
-  `hex::digitChar(d, upper = false)`, `hex::encodeI32(v, digits = 8, upper =
-  false)`, `hex::encodeI64(v, digits = 16, upper = false)`, and
-  `test::approxF64(a, b, maxUlps = 4, absTol = 0.0)` /
-  `test::approx(s, label, want, got, maxUlps = 4, absTol = 0.0)` — call sites
+  `hex.digitChar(d, upper = false)`, `hex.encodeI32(v, digits = 8, upper =
+  false)`, `hex.encodeI64(v, digits = 16, upper = false)`, and
+  `test.approxF64(a, b, maxUlps = 4, absTol = 0.0)` /
+  `test.approx(s, label, want, got, maxUlps = 4, absTol = 0.0)` — call sites
   that spelled `false`/`8`/`16`/`4, 0.0` drop them.
 - **running `.rho` from Node, and the other bundlers** — the only build
   integration was the vite plugin; a Node project had to run
@@ -680,13 +680,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   W0207, and the claimcheck probes hold the whole law leak-free through the
   real pipeline.
 - **`std/random` grows the `Rng` object — the stateful surface beside the
-  pure functions** — `random::new(seed)` builds one, and the `impl Rng`
+  pure functions** — `random.new(seed)` builds one, and the `impl Rng`
   methods advance the four words in place under the mut-self law (the
   receiver rooted in a `let mut` binding): `r.nextInt(lo, hi)`,
   `r.nextF64()`, `r.nextGauss()`, with `r.save()` answering the `Xo`
-  snapshot and `random::restore(snap)` resuming it. THE WHY: the unit is
+  snapshot and `random.restore(snap)` resuming it. THE WHY: the unit is
   state-passing by design ("no global state exists"), and every draw was a
-  two-line state thread — `let p = random::nextIntIn(x, lo, hi); x = p.0;`
+  two-line state thread — `let p = random.nextIntIn(x, lo, hi); x = p.0;`
   — whose forgotten second half repeats a draw silently, a real bug class
   the spelling itself invites (the design predates `mut self`). Each method
   is the same arithmetic wrapped, so zero drift by construction: the object
@@ -694,7 +694,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   draw, and the pure functions stay for replay and stateless callers.
   `shuffle` keeps its free-function spelling — a method cannot carry its
   own type parameter — driven through the object with
-  `random::shuffle(r.save(), xs)` and `r = random::restore(s.state)`. The
+  `random.shuffle(r.save(), xs)` and `r = random.restore(s.state)`. The
   std suite's new driver counts the equivalence at zero mismatches over
   every method (750 `nextInt` grid draws including the inverted range, a
   thousand `nextF64` and a thousand `nextGauss`), pins `save` word-for-word
@@ -769,7 +769,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   loop: `Array.new(count, fill)` is a length-`count` array whose every slot
   holds one value evaluated ONCE, so `fill`'s type must be value-semantic
   or immutable — scalars, `byte`, `char`, `bool`, `string`, tuples and
-  enums (`Array.new(n, Option::None)` is fine: the slots share the one
+  enums (`Array.new(n, Option.None)` is fine: the slots share the one
   object, and none of those types can be mutated in place). A mutable
   reference type — struct, `Array`, `Map`, `Set`, `Bytes`, `dyn` — refuses
   with the fix named: `'Point' is a mutable reference type: every slot
@@ -815,12 +815,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   paragraphs (en + zh, same key law as every stop), and the guide's own
   pins move honestly: 43 cards on the page, 43 playground-linked, 433
   unique deep-link payloads.
-- **`bytesio::repeat(value, count)` — the n-bytes-of-one-value builder** —
+- **`bytesio.repeat(value, count)` — the n-bytes-of-one-value builder** —
   the plane fill the wire formats kept spelling by hand: a fresh `Bytes`
   whose every byte holds `value`'s low 8 bits (`value & 0xFF`, the
   writers' own masking law — `writeU8(buf, v)` is the one-byte twin of
   `repeat(v, 1)`), `count` of zero or less answering the empty buffer
-  (the clamp law `arrays::repeat` states, with `Bytes.new(count)`'s
+  (the clamp law `arrays.repeat` states, with `Bytes.new(count)`'s
   capacity floor still riding). The survey that landed it counted the
   same `fn fill(n, value) -> Bytes` push loop in `42-video-motion.rho`,
   `63-video-write.rho` and the video unit's own driver — the Y4M chroma
@@ -828,26 +828,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The unit moves to 1.4.0, the module header's append-only paragraph
   names the new starting point, and the bytesio driver pins the fill,
   the mask (261 lands as 5, -1 as 255) and both clamp arms.
-- **`hex::encodeI32` / `hex::encodeI64` — one integer's unsigned pattern
+- **`hex.encodeI32` / `hex.encodeI64` — one integer's unsigned pattern
   as hexadecimal** — the single-word spellings the nibble loops kept
   re-implementing: `v`'s unsigned bit pattern as hex, most significant
   nibble first, zero-padded on the left to at least `digits` digits (a
-  floor, never a cap — exactly `text::padStart`'s law; the answer is
+  floor, never a cap — exactly `text.padStart`'s law; the answer is
   never empty, zero encodes as "0"), lower or upper case via `upper`,
   the encoder's selectable case as everywhere else in the unit. THE WHY:
   the survey counted hand-rolled copies in `70-text-encodings.rho`
   (a UTF-16 unit as four digits, a code point at its minimal width),
   `73-bytesio-format.rho` (a byte as two), both examples' test pins, and
-  the fixed-width digest pair `std/hash::u32Hex`/`u64Hex` spells on the
+  the fixed-width digest pair `std/hash.u32Hex`/`u64Hex` spells on the
   same arithmetic — one function now serves them all, the UNSIGNED
   pattern being the law that does it: a negative i32 is its
   two's-complement bits (`encodeI32(0 - 1, 8, false)` is "ffffffff"),
-  the same view `bits::u32Decimal` prints in decimal, and the 64-bit
+  the same view `bits.u32Decimal` prints in decimal, and the 64-bit
   twin answers the digest width (`encodeI64(0 - 1i64, 16, false)` is
   "ffffffffffffffff"). The unit moves to 1.2.0; the codec driver pins
   the word spellings, both floor arms, zero under every request,
-  `INT_MIN`'s and `i64::MIN`'s unsigned views, and both cases.
-- **`omap::omapGetOr(m, k, fallback)` — the builtin Map's `getOr` in the
+  `INT_MIN`'s and `i64.MIN`'s unsigned views, and both cases.
+- **`omap.omapGetOr(m, k, fallback)` — the builtin Map's `getOr` in the
   omap* voice** — the value at `k`, or `fallback` when no equivalent key
   is present, one call carrying the fallback law the counting reads kept
   spelling `omapGet(m, k).unwrapOr(fb)` per line (the leaderboard's
@@ -859,12 +859,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   continuing the parity program its header records since 1.1; the omap
   driver pins the counting loop, every hit arm, and the miss and
   empty-map fallbacks.
-- **`json::getOr` / `json::atOr` — the fallback reads over the tree** —
+- **`json.getOr` / `json.atOr` — the fallback reads over the tree** —
   the builtin Map's `getOr` law carried over JSON: `getOr(doc, key,
   fallback)` answers the value under `key` (string key, `get`'s own
   lookup and duplicate-keys law) and `atOr(arr, i, fallback)` the
   element at `i` (`at`'s own bounds law), a miss answering the caller's
-  value — `getOr(doc, "absent", json::Json::Null)` being the spelling
+  value — `getOr(doc, "absent", json.Json.Null)` being the spelling
   that turns a path read into a value whose every shape question answers
   None, no match per site. THE WHY: the doc walks kept spelling the same
   Option-dance helper by hand (`69-json.rho`'s `value()` and its pin are
@@ -890,7 +890,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   allocation-failure report the call site traps on. The signatures come from
   the module's `rho_abi` section import table, one wrapper per declared
   extern the table covers (the field lookup follows `rho run --extern`'s
-  law: the exact wasm field first, then the plain name after the `file::`
+  law: the exact wasm field first, then the plain name after the `file.`
   qualification an imported file's extern carries), so an entry no
   declaration names is ignored and a declared extern the table does not
   cover stays unbound for the named missing-import error — whose pair list
@@ -992,8 +992,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`rho init`'s scaffold reads like the language's own code** — the generated
   `src/main.rho` prints the way the language does now: the builtin `println`
   on a plain string (`println("hello, world")`), where it used to spell the
-  pre-interpolation workaround (`let mut spec = fmt::spec(); spec.prec = 0;
-  println(fmt::str("hello, world", spec))`) whose body comment taught the
+  pre-interpolation workaround (`let mut spec = fmt.spec(); spec.prec = 0;
+  println(fmt.str("hello, world", spec))`) whose body comment taught the
   Spec's default-precision truncation of plain strings — a problem string
   interpolation retired. The import teaching (std is a builtin dependency,
   its items are used qualified, a relative import resolves against the
@@ -1023,7 +1023,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **the language server's cross-file seams: a unit's other importers, the std
   surface by name, and the toolchain's std read-only to rename** —
   references and rename key their reverse walk on the DECLARING unit, not the
-  open document: renaming `lib::helper` from a use site in main.rho now edits
+  open document: renaming `lib.helper` from a use site in main.rho now edits
   main.rho's sibling importers of lib.rho too (a rename that used to leave
   them behind and break the build), and the importer candidates join from
   three bounded, path-deduplicated sets — the declaring file's directory and
@@ -1034,7 +1034,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   load the declaring file), pre-filtered to real import lines
   (`import "std/text"` matches, a doc-comment mention or `mytext.rho` never
   does) and memoized like the forward checks. A std unit participates both
-  ways: references to `text::toUpper` from the main file reach the
+  ways: references to `text.toUpper` from the main file reach the
   declaration in the std source and the project's other importers, and
   references from an opened std unit's declaration reach the session's
   importers. Rename never edits the toolchain's own std: a declaration in a
@@ -1090,13 +1090,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the three-way sign and each operator reads it against zero. Mixed operands
   are the pointed refusal (`cannot compare values of type 'Bytes' and 'i32'
   with '<'`), and the aggregates stay equality-only — `Array[T]` and tuple
-  ordering still refuse unchanged. `std/json::bytesCompare` keeps its
+  ordering still refuse unchanged. `std/json.bytesCompare` keeps its
   signature and its hand-rolled loop dies: the body reads off the operators,
   the serializer's canonical key order byte-identical (std 123/123; the new
   surface pinned operator-by-operator, prefix ties, both-empty, 0x80+ bytes,
-  refusals, and an end-to-end `sort::sortBy` over `Array[Bytes]`).
+  refusals, and an end-to-end `sort.sortBy` over `Array[Bytes]`).
 - **std/iter 1.4: the lazy view — combinators that allocate nothing per
-  element** — `iter::lazy(xs)` wraps an array in a `Lazy[T, U]` struct
+  element** — `iter.lazy(xs)` wraps an array in a `Lazy[T, U]` struct
   holding the whole pipeline (the root array, the filter and map stage
   closures, two presence flags, `take`'s survivor bound), `.filter(p)` /
   `.map(g)` / `.take(n)` compose by rebuilding that struct (one small
@@ -1114,7 +1114,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   mapped-value reading is the eager twin's to spell), `.map` composes in
   written order, `.take` bounds survivors, the view holds its root alive and
   never mutates it, every answer pinned in the driver beside an eager twin.
-  The cross-type projection is the free function `iter::lazyMap[T, U, V]`
+  The cross-type projection is the free function `iter.lazyMap[T, U, V]`
   (a generic impl method cannot declare its own type parameters — the unit
   documents the boundary and its two siblings: no partial impl
   instantiation, and the branch-merge law that forces the dormant-identity
@@ -1127,7 +1127,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in `lab/results/lane-stditerlazy.json`.
 - **the editor answers the dot the parser drops, and the no-method hint
   performs its own cure** — a dot typed inside an argument list
-  (`text::contains(s.trim()., "x")` mid-edit) used to complete to the general
+  (`text.contains(s.trim()., "x")` mid-edit) used to complete to the general
   keyword list: the parser recovers nothing for the statement the dot lives
   in, so no field access existed to read a receiver from. The language server
   now re-checks a patched copy of the source — a placeholder member right
@@ -1136,12 +1136,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   receiver's type off the checker's own tables; the repaired position answers
   exactly what an intact one answers (the receiver's method surface, the
   imported units' callable fns ranked beneath it, the typed prefix filtering
-  — a generic-call receiver included: `iter::map(xs, fn(t) => t.len()).`
-  inside an argument list offers Array[i32]'s methods with `iter::sum` as the
+  — a generic-call receiver included: `iter.map(xs, fn(t) => t.len()).`
+  inside an argument list offers Array[i32]'s methods with `iter.sum` as the
   whole call). The method-sugar refusal also gains the fix its hint implies:
   the E0206 refusal whose hint names exactly one imported unit's free
-  function (`'text::split' is a free function of an imported unit; call it
-  qualified with the receiver first: 'text::split(b, ...)'`) carries a quick
+  function (`'text.split' is a free function of an imported unit; call it
+  qualified with the receiver first: 'text.split(b, ...)'`) carries a quick
   fix that rewrites the dot call into that qualified call — the receiver
   becomes argument 1, the written arguments follow — while the plural hint
   (several units ship the name: an ambiguity, not a mechanical choice) and a
@@ -1203,7 +1203,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rendered a bare signature); completion after `.` offers the imported
   units' pub fns whose first parameter accepts the receiver — the type
   arguments substituted into the signature, the snippet inserting the full
-  call with the receiver pre-filled (`text::split(s, sep)`) — so the std
+  call with the receiver pre-filled (`text.split(s, sep)`) — so the std
   surface is discoverable beside the method-sugar spelling; and an
   imported file's diagnostics publish under their own URI at their own
   coordinates (the problem panel lists the broken file under itself),
@@ -1218,7 +1218,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   receiver's own surface cannot answer (built-in, impl and trait methods, the enum
   vocabulary) resolves to an imported unit's free function `name` whose first
   parameter takes the receiver: with `import "std/text";` in scope,
-  `s.contains(needle)` calls `text::contains(s, needle)`, and over std/iter
+  `s.contains(needle)` calls `text.contains(s, needle)`, and over std/iter
   `xs.map(fn(x) => x * 2)` infers the generic instance from the receiver like any
   call. The receiver's own surfaces always win, a root-file fn is never a candidate,
   overload sets resolve per call site through their existing machinery, and two units
@@ -1284,19 +1284,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pointed E0200 unify refusal and wrong arity the E0206 — no implicit
   widening, no mixed-sign comparison. Constant folding covers the four
   comparisons at both widths (the fold is bit-exact against the instruction).
-- **the ergonomics fixes** — `Option[T]::unwrap()` lands as the
+- **the ergonomics fixes** — `Option[T].unwrap()` lands as the
   trapping builtin (Some answers the payload, None ends the run with a kind-8
   trap record naming the operation; method form only, Result keeps its
   unwrapOr vocabulary); `?` now rides `Option[T]` in an Option-returning
   function — Some unwraps to v, None returns None, no From involvement, and
   the Option-in-Result-function mix stays refused with the message naming both
   kinds; a forgotten std or dependency import finally says so —
-  `text::split(...)` without the import reads `unknown name 'text' — std/text
+  `text.split(...)` without the import reads `unknown name 'text' — std/text
   exists but is not imported; add 'import "std/text";'` (the fix as the
   primary message; a typo keeps the plain unknown wording, and the
   LSP/playground import quickfixes accept both voices); the string `<`
-  refusal now names the way out (`text::compare(a, b)` under
-  `import "std/text"`); and `sort::byCmp(items, cmp)` sorts by the Cmp sign
+  refusal now names the way out (`text.compare(a, b)` under
+  `import "std/text"`); and `sort.byCmp(items, cmp)` sorts by the Cmp sign
   convention (negative = a first, the `impl Cmp`/Rust `sort_by` law), so the
   "b minus a" reflex writes the descending order it means — std/sort 1.5.0,
   stability pinned through the sign form.
@@ -1323,7 +1323,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   — under the mut-place law (`let mut` at the root), with the readers
   (`peek`, `len`, `isEmpty`, `front`, `back`, `capacity`, `toFrontArray`)
   taking plain `self`; pops answer the element directly, so a drain spells
-  `while let Option::Some(v) = h.pop()`. One home per operation: the free
+  `while let Option.Some(v) = h.pop()`. One home per operation: the free
   spellings are deleted, not delegated (pqueue 1.1.0, deque 1.1.0), and the
   aliasing law is the mut-method law — mutations are visible through every
   alias, and the old value-versioned wrinkle where a pop through one binding
@@ -1353,7 +1353,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   punning).
 - **doc comments become powerful** — a backtick span in any doc comment that
   names a real item cross-links to its page anchor (three reference shapes:
-  `std/<unit>`, `unit::item`, bare same-unit names), and a link-integrity test
+  `std/<unit>`, `unit.item`, bare same-unit names), and a link-integrity test
   fails the build for any span that does not resolve; `# Params` / `# Returns`
   / `# Errors` / `# Panics` sections render as definition lists on item
   entries while staying readable bullets in `rho doc` and the LSP hovers; and
@@ -1371,15 +1371,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   never fetches, a missing install is a manifest error naming the command).
 - **closure parameters infer where a newcomer writes them** — the light
   closure `fn(x) => x * 2` now takes its parameter types from the expected fn
-  type at two sites: the builtin enum-method path (`Result::mapErr`,
-  `Option::map`/`andThen`) and generic call sites — non-closure arguments bind
+  type at two sites: the builtin enum-method path (`Result.mapErr`,
+  `Option.map`/`andThen`) and generic call sites — non-closure arguments bind
   the type parameters first, then the deferred closures read the substituted
   parameter type. A parameter nothing binds keeps the honest wall, now naming
   the explicit-type-args valve.
 - **std/pdf — rho writes PDFs** — the document builder (pages, vector ops
   with 3-decimal spelling and pointed refusals), `drawText` (base-14
   Helvetica quick text with the Latin-1/WinAnsi mapping law), `drawTextGlyphs`
-  (honest text through `font::glyphPath` with advance+kern pen movement), and
+  (honest text through `font.glyphPath` with advance+kern pen movement), and
   `writePdf`'s deterministic byte-exact xref layout. The oracle proves it for
   real: qpdf `--check` clean, pdftotext extracts the quick-text strings and
   not the glyph-outline ones, and every pinned emission is compared byte-exact
@@ -1392,20 +1392,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   nav, drawer, footer), and the landing page rewritten in the new system with
   the zh surface intact.
 - **one home per std function** — the compat-alias layer is deleted before
-  npm publication can freeze it: `sort::concat/slice/copyOf` → `arrays::*`,
-  `iter::reverse` → `sort::reverse`, `color::alphaOf/combineAlpha/blendChannel`
-  → `image::*` (version bumps per the break-rides-minor law: sort 1.4.0,
-  iter 1.1.0, color 1.1.0). `regex::split/replaceAll` were judged not aliases —
+  npm publication can freeze it: `sort.concat/slice/copyOf` → `arrays.*`,
+  `iter.reverse` → `sort.reverse`, `color.alphaOf/combineAlpha/blendChannel`
+  → `image.*` (version bumps per the break-rides-minor law: sort 1.4.0,
+  iter 1.1.0, color 1.1.0). `regex.split/replaceAll` were judged not aliases —
   they take a pattern, exactly the ops regex keeps.
 - **explicit type arguments at call sites: `id[i32](5)`, `Map.new[K, V]()`,
-  `Result::Err[T, E](e)`** — a named callee (a bare `f`, a module path, an
+  `Result.Err[T, E](e)`** — a named callee (a bare `f`, a module path, an
   enum's variant constructor, or the builtin constructor sugar) may carry a
   `[T, U]` list before the call's `(`; it maps positionally onto the callee's
   type parameters and may be a PREFIX of them — every written argument is
   fixed, the tail keeps inferring, and the caller's expectation still never
   binds anything. This unlocks zero-sample constructors (`newStack[i64]()`,
-  `Map.new[string, i32]()`, `Array.new[T](n)`, `Result::Err[i32, string](e)`,
-  `Option::None[i32]()`). The parse never rewrites an indexing shape — the
+  `Map.new[string, i32]()`, `Array.new[T](n)`, `Result.Err[i32, string](e)`,
+  `Option.None[i32]()`). The parse never rewrites an indexing shape — the
   list is consumed only when it spells types AND `(` follows immediately, so
   `a[i]`, `xs[a..b]` and `fns[0](x)` keep their meaning — and every callee the
   list cannot mean refuses in the new E0220 family naming what it is and the
@@ -1418,12 +1418,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reports the first digit whose consumption left no representable value
   ("2147483648" stops at index 9, "-2147483649" at 10), verified by a
   3788-input differential sweep against an independent BigInt reference.
-- **std/text learns to break lines** — `text::breakPoints` answers the raw
+- **std/text learns to break lines** — `text.breakPoints` answers the raw
   break-before positions under a curated UAX #14 subset (one opportunity per
   space run at its end, every pair inside a Han/Hiragana/Katakana stretch, the
   script-line boundary where CJK meets Latin) with kinsoku guards vetoing
   breaks after 13 opening brackets and before 27 closing marks;
-  `text::lineBreaks(text, maxWidth, measure)` is greedy first-fit over those
+  `text.lineBreaks(text, maxWidth, measure)` is greedy first-fit over those
   chunks with a caller-supplied measurer (the character grid, or std/font's
   advance+kern for real type), trailing ASCII whitespace trimmed, and an
   over-wide unbreakable chunk gets its own line — never dropped, never split.
@@ -1472,14 +1472,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   360 wrap), fixed-point `mix(a, b, t)` at t 0..255, the WCAG contrast ratio
   x100 (black/white exactly 2100), and the terminal `ansi256`/`ansi16`
   nearest-match law whose base 16 reads FROM the named constants.
-- **format specs in string interpolation (`"${expr:spec}"`)** — std/fmt::Spec's
+- **format specs in string interpolation (`"${expr:spec}"`)** — std/fmt.Spec's
   semantics per knob: `.N` is the exact fixed form on floats (round half away
   from zero on the binary value — `0.125:.2` is `0.13`, `2.675:.2` is `2.67`,
   `-0.001:.2` prints `0.00`) and the char-safe cut on strings; `N` is a
   minimum width (numbers right-aligned, strings/`bool`/`char` left), `<`
   forces left, `0` zero-fills after the sign (`-42:08` is `-0000042`), `+`
   prefixes exactly the bodies that print no `-`, and `x`/`X`/`o`/`b`/`d` pick
-  the radix. Knobs read left to right in Rust's order; a `::` path call and a
+  the radix. Knobs read left to right in Rust's order; a qualified path call and a
   struct literal's field colons never read as a spec; a bad grammar is refused
   at compile time (E0100), a spec that does not apply to the expression's type
   is refused at check (E0200), and a heap-typed expression with neither a
@@ -1527,7 +1527,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   EXPR;` (annotation required; `pub` accepted and inert — a constant has no
   runtime existence to export; the initializer must be a scalar literal
   honoring the annotation; every use site inlines the literal; constants
-  mangle to `module::NAME` and ride the ordinary import law). E0217 is the new
+  mangle to `module.NAME` and ride the ordinary import law). E0217 is the new
   family; the LSP gains the keywords, whole-form snippets, constant
   hover/completions/outline symbols, navigation, rename and workspace symbols.
 - **bench page: rho vs JavaScript, live, in your browser** — the lab's four
@@ -1591,12 +1591,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `errMsg` — never a trap. The API: `faceNew(data) -> Result[Face, FontErr]`,
   `glyphPath(face, codepoint)` plus `glyphPathById`, `metrics(face, size)`,
   `advance`/`kern` in font units, and `pathPoly`/`pathPolyT` — the Path
-  flattens through `geom::flattenQuad` into a `geom::Poly` ready for
-  `geom::fillRings`.
+  flattens through `geom.flattenQuad` into a `geom.Poly` ready for
+  `geom.fillRings`.
 - **std/geom + std/svg: arcs and stroking** — std/geom's
   `strokeOutline`/`strokePath` turn one polyline into the filled outline a
-  stroke covers: `LineCap::Butt/Round/Square` on an open path's two ends,
-  `LineJoin::Miter/Round/Bevel` at every corner, SVG's miter-limit law, and
+  stroke covers: `LineCap.Butt/Round/Square` on an open path's two ends,
+  `LineJoin.Miter/Round/Bevel` at every corner, SVG's miter-limit law, and
   the zero-length-subpath law (butt nothing, round a disc, square a square).
   std/svg's `A`/`a` joins the subset — the W3C endpoint-to-center conversion
   (identical endpoints omit the segment, a zero radius degrades to a lineto,
@@ -1638,7 +1638,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   string-only: `s + c` is rejected with the two spellings that work named.
 - **the LSP lint voice gains W0206, the direct reference cycle** — an
   assignment or `push` that stores a struct value into a slot of itself
-  (`a.next = Option::Some(a);`, `a.kids.push(a);`) is a reference cycle the
+  (`a.next = Option.Some(a);`, `a.kids.push(a);`) is a reference cycle the
   reference counter cannot free, and the shape is now checked at the write;
   the message names the remedy — keep one side `weak` (`weak_new`/
   `weak_upgrade`) or remove the self-reference. Legitimate shapes stay quiet
@@ -1701,9 +1701,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `tools/release-gate.mjs` runs the whole thing with a hard never-publishes
   law. The workflow gains the fifth public package (`@play-rho/vite-plugin`),
   and the /bench page publishes the honest engine record.
-- **examples: the `fmt::spec()` column dance is gone** — the five table
+- **examples: the `fmt.spec()` column dance is gone** — the five table
   examples now spell one immutable struct update per column — `let col =
-  fmt::Spec { prec: 4, ..fmt::spec() };` — riding the struct-update syntax;
+  fmt.Spec { prec: 4, ..fmt.spec() };` — riding the struct-update syntax;
   the printed bytes stay pinned unchanged. Named/keyword arguments were
   considered and refused for this burden.
 - **i64 at the TypeScript boundary is `bigint`, decided by measurement and
@@ -1737,7 +1737,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   parses as a pointed `SvgErr` (`Unsupported` names the letter, `Malformed`
   names the character, `errPos` the index), never a guessed shape, and the
   path walk completes entirely before one pixel moves. New units at 1.0.0.
-- **std/video writes y4m** — `video::write(spec, frames)` emits exactly one
+- **std/video writes y4m** — `video.write(spec, frames)` emits exactly one
   canonical stream: the header line in ffmpeg's own parameter order (verified
   byte for byte against ffmpeg-generated files), then one bare `FRAME` line
   and the planar bytes per frame. The color tags are the two the reader
@@ -1819,8 +1819,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   arithmetic law is untouched.
 - **`std/case`** — a new unit with Unicode's simple one-to-one case mappings
   over the letter blocks a byte-cast cannot reach (Latin-1 Supplement, Latin
-  Extended-A and -B, Greek and Coptic, Cyrillic). `case::upper` and
-  `case::lower` binary-search the tables; characters whose full mapping is not
+  Extended-A and -B, Greek and Coptic, Cyrillic). `case.upper` and
+  `case.lower` binary-search the tables; characters whose full mapping is not
   one-to-one (ß, the multi-character cases) and everything outside the blocks
   pass through untouched. The unit is opt-in on purpose: the target tables ride
   in string literals, so keeping them out of `std/text` leaves every text
@@ -2062,10 +2062,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sandbox, documented exactly as the Array pair's contract is.
 - **The std dedup set** — helpers the demo tools and std units had been
   hand-rolling privately become the published API, each with its twins
-  deleted: `text::utf8Width` and `text::utf8Push`, `bytesio::bomSkip` and
-  `bytesio::peek` (the byte at i, −1 past end — bytesio's no-trap law), the
-  published `hex::digitVal`/`hex::digitChar`, and
-  `text::isAsciiDigit`/`isAsciiHex`/`isAsciiWhitespace` — the whitespace law
+  deleted: `text.utf8Width` and `text.utf8Push`, `bytesio.bomSkip` and
+  `bytesio.peek` (the byte at i, −1 past end — bytesio's no-trap law), the
+  published `hex.digitVal`/`hex.digitChar`, and
+  `text.isAsciiDigit`/`isAsciiHex`/`isAsciiWhitespace` — the whitespace law
   is deliberately the FOUR-character JSON/lexer layout set, not the
   six-character trim rule.
 - **`@play-rho/vite-plugin`: import `.rho` files directly in a vite app** —
@@ -2308,9 +2308,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   U+10FFFF is a compile error with a span covering the escape, next to the
   malformed shapes. Both forms work in interpolations and in character
   literals.
-- **Strings convert to and from bytes** — `string::from_bytes(b)` decodes a
+- **Strings convert to and from bytes** — `string.from_bytes(b)` decodes a
   `Bytes` buffer as UTF-8 and answers `Option[string]` (None unless
-  well-formed RFC 3629); `string::from_bytes_lossy(b)` always builds a
+  well-formed RFC 3629); `string.from_bytes_lossy(b)` always builds a
   string, replacing with U+FFFD one time per MAXIMAL ill-formed subsequence
   (the WHATWG / Unicode recommended practice); and `s.intoBytes()` moves the
   string's bytes into a fresh `Bytes` of the exact length and consumes the
@@ -2372,7 +2372,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Match exhaustiveness is joint across arms' nested patterns** — a variant
   is covered when some unguarded arm targets it and every payload column is
   jointly covered, so two arms with complementary `Inner` payloads beside
-  `Outer::Z` are exhaustive together (the per-arm test used to demand one
+  `Outer.Z` are exhaustive together (the per-arm test used to demand one
   pattern cover the whole type). Struct-scrutinee matches use the same
   machinery. Guards, ranges and float literals never contribute, and a
   recursion budget answers "not proven" on adversarial shapes.
@@ -2532,7 +2532,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   program importing `std/json` runs the same bytes four ways (both wasmtime
   paths, node:wasi, the browser shim) with the same stdout and exit status;
   the honest refusal is pinned (a `--oom-hook` build cannot load under plain
-  wasmtime, naming `rho::oom`); and the vite plugin's `stdRoot` modes are
+  wasmtime, naming `rho.oom`); and the vite plugin's `stdRoot` modes are
   pinned on the dev-server path too.
 - **One command, one data path for the benchmark numbers** — `pnpm bench`
   writes `lab/results/baseline.json`, keeps a dated copy, and refreshes the
@@ -2576,11 +2576,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the interpretation point with `c as byte as char`: EOF spelled -1 rides the
   low 8 bits onto U+00FF, a non-member of every accepted set, so every
   documented answer survives the conversion.
-- **std/fmt::fixed(v, decimals)** (fmt 1.1.0 → 1.2.0, additive) — exactly
+- **std/fmt.fixed(v, decimals)** (fmt 1.1.0 → 1.2.0, additive) — exactly
   `decimals` digits after the point, ties away from zero, bit-for-bit toFixed,
   with the one law the fixed path deliberately lacks — THE SNAP: a value whose
   ROUNDED magnitude is zero loses its minus, so -0.001 at 2 decimals is
-  "0.00", never "-0.00". No Spec rides along; `fmt::f64` itself is untouched
+  "0.00", never "-0.00". No Spec rides along; `fmt.f64` itself is untouched
   (its "-0.00" spelling IS toFixed's).
 - **field punning in struct literals** — `P { x, y }` is a language form: a
   bare identifier field means `field: field`, the field name bound to the
@@ -2600,7 +2600,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `contains(v)`/`indexOf(v)`, `first()`/`last()` -> Option[T], `clear()`, and
   `truncate(n)` (clamped, never traps). The std side: std/arrays 1.0.0
   (concat/slice/copyOf moved out of std/sort 1.2.0 → 1.3.0 with the three
-  `sort::` spellings kept as delegating aliases, plus `repeat`, `range` with
+  `sort.` spellings kept as delegating aliases, plus `repeat`, `range` with
   THE STEP LAW pinned — step 0 answers empty, end exclusive — and
   `joinChars`), and std/iter 1.0.0 (the eager combinators over Array[T]:
   map/filter/fold, the three concrete sums, maxBy/minBy with the
@@ -2813,12 +2813,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   line rides the compiler-synthesized Show — `error:
   Font(Truncated("…")) at example.rho:29:9`, the variant's name, its
   payloads and the position. Applied to the units that still spelled
-  crossings by hand: std/svg declares `From[geom::GeomErr] for SvgErr`
+  crossings by hand: std/svg declares `From[geom.GeomErr] for SvgErr`
   once and its five geometry crossings read as plain calls; std/design
-  bridges `GeomErr` into `DesignErr::GeomErr` the same way (four sites);
+  bridges `GeomErr` into `DesignErr.GeomErr` the same way (four sites);
   std/image's IDAT inflate and std/audio's dsp crossings lose their
   hand-rolled wrapper helpers for the bridges (`From[InflateErr] for
-  ImageErr`, `From[dsp::DspErr] for AudioErr` — the one dsp rejection a
+  ImageErr`, `From[dsp.DspErr] for AudioErr` — the one dsp rejection a
   spectrum call can hit is the size law, answered as `BadParams`);
   every refusal is byte-identical to what the wrappers wrote, and the
   design and svg drivers gain the bridged-refusal probes (a non-finite
@@ -3173,7 +3173,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shape the recognition cannot prove keeps its pushes.
 - **The std sources spell their bit work through the compiler's integer bit
   intrinsics** wherever the old form was an exact hand emulation of one
-  (`popcount` in bitset::count, `shr_u`/`rotl` across hash and random's
+  (`popcount` in bitset.count, `shr_u`/`rotl` across hash and random's
   round steps, byte writers pushing `shr_u(k)` extractions); digests, streams
   and generated files are pinned unchanged.
 - **Every runnable rho code card on the site opens in the playground** — each
@@ -3185,7 +3185,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   title that says what it teaches, a single-topic shape, and idiomatic std
   usage; Result-match pyramids collapse into `?` chains (main cannot return
   `Result`, and the examples now teach that shape); the defensive
-  `0 - 1` / `math::acos(0.0 - 1.0)` spellings disappear everywhere (`-1` and
+  `0 - 1` / `math.acos(0.0 - 1.0)` spellings disappear everywhere (`-1` and
   `-1.0` compile); outputs are byte-identical except where the example's
   expect was rederived with it.
 - **The `rho_abi` custom section carries each exported function's SOURCE
@@ -3204,7 +3204,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The std library's API documentation is complete, and stays that way** — 65
   doc cells across 25 units were empty (std/checked's whole
   arithmetic surface, the error shapes of the codecs and parsers, the value
-  shapes, `text::compare`, `bytesio::loadBE`); every cell now carries a
+  shapes, `text.compare`, `bytesio.loadBE`); every cell now carries a
   precise `///` run, trait and impl methods carry their own doc field, and
   `tools/std-doc.test.mjs` fails on any empty pub-surface doc cell.
 - **The playground treats the standard library as always importable** — a
@@ -3296,10 +3296,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `load` → `loadApp`, the error class → `AppRhoError`. Nothing is published
   yet, so this is a clean break, not a deprecation cycle.
 - **std cleanups, behavior-identical and driver-pinned** — fmt
-  and props cut through std/text's substring (private copies deleted), text::
+  and props cut through std/text's substring (private copies deleted), text.
   padStart repeats its pad column once, dsp's fft/ifft and parse's
   parseI32/parseI32In use `?`, omapKeys and omapValues iterate for-in, and
-  bigint's bare `Some` sites spell `Option::Some`.
+  bigint's bare `Some` sites spell `Option.Some`.
 - **Bulk copy/fill recognition** — a counting loop whose body moves bytes
   between two byte collections under proven bounds becomes one
   `memory.copy`, and a counting loop storing one loop-invariant byte becomes
@@ -3351,10 +3351,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   answers the old ones** — `char_at` → `charAt`, `chars_count` →
   `charsCount`, `is_nan` → `isNaN`, `is_infinite` → `isInfinite`,
   `into_bytes` → `intoBytes` (the qualified form follows:
-  `string::intoBytes`). Breaking, with no aliases — nothing is published yet.
+  `string.intoBytes`). Breaking, with no aliases — nothing is published yet.
   The bare snake builtins (`str_len`, `array_new`, ...) stay as accepted
   aliases, and `is_finite`/`is_normal` keep their method spelling for now.
-  `bytesio::BIOErr` is `BioErr`, std/props' `text_sub` is `textSub`, and the
+  `bytesio.BIOErr` is `BioErr`, std/props' `text_sub` is `textSub`, and the
   examples' snake helpers are camelCase.
 - **The checker speaks the style guide: warning W0201** — fires once per
   declaration on an underscore inside a function, method, parameter or local
@@ -3380,7 +3380,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   across trap/reuse cycles; two instances of one module share nothing; and a
   main-less library build imports nothing. `instantiateRho` now accepts
   `compile(...).wasm` directly under `tsc --strict`.
-- **`Bytes` has an extend: `bytesio::extendFrom(dst, src)`** — appends every
+- **`Bytes` has an extend: `bytesio.extendFrom(dst, src)`** — appends every
   byte of `src` to `dst` in one call, and `writeBytes` is renamed to it (same
   argument order, same copy law). The length is read once, so aliasing is
   defined: `extendFrom(b, b)` appends a copy of the original contents and
@@ -3396,13 +3396,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   each diagnostic with its code, and the LSP's published diagnostics keep
   carrying codes end-to-end.
 - **Known-size `Bytes` builders preallocate** — inflate's stored-block
-  writers size their output exactly, `wav::write` sizes `44 + data + pad`,
+  writers size their output exactly, `wav.write` sizes `44 + data + pad`,
   and the three UTF-8 encoders reserve the character count as a lower bound;
   output bytes are unchanged everywhere, what moves is peak memory.
 - **Unused std imports drag only the dependency's retained string literals,
   not its code** — the tree-shaking law holds, but `import "hash.rho";` with
   no call keeps hash's pull on `text`'s literal pool (~+0.3 KB per unused
-  import of the three modules that gained a `text::utf8Push` dependency).
+  import of the three modules that gained a `text.utf8Push` dependency).
 - **std speaks the idioms it ships** — `?` arms,
   deferred init, direct returns, the arity overload json's parseLit collapses
   into; and six `pub` functions with zero consumers since birth are gone
@@ -3420,7 +3420,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   diagnostics name their context (`else branch: expected 'i32', found
   'string'`), immutable assignments state the concrete rewrite
   (`change its declaration to 'let mut x'`), non-exhaustive matches carry the
-  `'_ =>;` hint, and `Name::Variant` on a non-enum explains the `::` law.
+  `'_ =>;` hint, and `Name.Variant` on a non-enum explains the qualified-path law.
   Message codes, spans and severities are untouched.
 - **Two optimizer passes join the backend** — induction-address strength
   reduction (ONE i32 address register per site over the affine form `m * i +
@@ -3574,7 +3574,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   receiver parses as the `mut self` the `mut` before `fn` declared) and the
   one error teaches the spelling: `a mutating method is spelled on its
   receiver: write 'fn bump(mut self)'`. A use through a failed import
-  (`vec::sum(...)` after an unresolved `import "vec.rho";`) re-reported as
+  (`vec.sum(...)` after an unresolved `import "vec.rho";`) re-reported as
   `unknown enum 'vec'` behind the E0211 that named the import — the
   driver records the failed import's module name and blanks its qualified
   uses (E0212's ambiguous imports likewise). And two honest-reporting
@@ -3589,8 +3589,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   1 downstream)` instead of a wall of three. Pins across the quality
   corpus's one-root-cause cases and cascade-attribution describes.
 - **`std/hash`'s fixed-width hex spellings are one line over `std/hex`** —
-  `u32Hex`/`u64Hex` re-expressed as `hex::encodeI32(v, 8, false)` /
-  `hex::encodeI64(v, 16, false)`: the same digits they always printed —
+  `u32Hex`/`u64Hex` re-expressed as `hex.encodeI32(v, 8, false)` /
+  `hex.encodeI64(v, 16, false)`: the same digits they always printed —
   eight and sixteen lower-case hex digits, most significant first — now
   spelled by the one home the nibble loop has owned since hex 1.2.0 (a
   32-bit pattern is never wider than eight digits, so the width floor
@@ -3604,7 +3604,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Deprecated
 
-- **`json::bytesEqual` / `json::bytesCompare` — deprecated; the
+- **`json.bytesEqual` / `json.bytesCompare` — deprecated; the
   language's own `Bytes` operators are the equality and ordering
   spelling** — both fns carry laws the builtins have owned since `Bytes`
   gained its total order: `==`/`!=` are byte-for-byte structural
@@ -3624,23 +3624,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **A wrong `::` path through a real module blamed the module with the
+- **A wrong qualified path through a real module blamed the module with the
   wrong kind — `unknown enum 'vec'` on a module, `unknown type
-  'vec::Point'` with no cure, and a pattern's `vec::Red` could claim an
+  'vec.Point'` with no cure, and a pattern's `vec.Red` could claim an
   import was missing that the file already had** — the resolution rows
   that name a missing item now ask what the written name IS before
-  calling it unknown. A `::` path whose head is a module of the build
-  (`vec::Point`, `vec::Wrong::Red`, the struct literal `vec::Wrong { …
+  calling it unknown. A qualified path whose head is a module of the build
+  (`vec.Point`, `vec.Wrong.Red`, the struct literal `vec.Wrong { …
   }`) keeps the module out of the blame: the diagnostic names what the
   module lacks — `module 'vec' has no type 'Point'`, `module 'vec' has
   no enum 'Wrong'`, `module 'vec' has no struct 'Wrong'` — with the
   did-you-mean running on that module's own names and answering the
-  full path the user can paste (`vec::Iten` suggests `vec::Item`), and
-  a tail that exists but is the wrong kind says so (`'vec::helper' is a
+  full path the user can paste (`vec.Iten` suggests `vec.Item`), and
+  a tail that exists but is the wrong kind says so (`'vec.helper' is a
   function, not a type`). A pattern that skips the type level
-  (`vec::Red`) now says the head is a module and names the enum
+  (`vec.Red`) now says the head is a module and names the enum
   carrying the variant when exactly one does (`'vec' is a module, not
-  an enum: the variant lives at 'vec::Color::Red'`) — replacing the
+  an enum: the variant lives at 'vec.Color.Red'`) — replacing the
   forgotten-import wording that, in the very case it fired most, was
   false: the import was already there. A bare module in a type or
   struct position says what it is (`'vec' is a module, not a type`,
@@ -3649,7 +3649,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   written (`'Point' is a struct, not an enum`), an enum built like a
   struct literal (`'Color' is an enum, not a struct`). A head nothing
   answers for keeps the plain wording — `unknown enum 'Widget'`,
-  `unknown type 'nosuch::Point'` — a typo earns no module story, and
+  `unknown type 'nosuch.Point'` — a typo earns no module story, and
   the make/main bar holds through the new pools (a short tail with no
   one-edit neighbor gets no did-you-mean). E-codes and spans are
   unchanged; the compiler's diagnostics-quality corpus pins every new
@@ -3717,7 +3717,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   compiles and its runtime value is the literal five characters
   `a${b}`.
 
-- **`time::isNegative` read every positive sub-second duration as
+- **`time.isNegative` read every positive sub-second duration as
   negative — the loaded-machine clock-pin flake, root-caused and fixed** —
   the doc said "strictly before zero", but the body answered true whenever
   `seconds == 0 && nanos > 0`, which in the canonical form (sign in
@@ -3734,7 +3734,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   across ~1e9 `performance.now()` calls (loaded and quiet), the same
   verdict from a C probe over `mach_absolute_time`,
   `CLOCK_MONOTONIC` and `CLOCK_MONOTONIC_RAW`, and every failing run
-  carrying a POSITIVE measured span: `clock::since(t2)` truncates to whole
+  carrying a POSITIVE measured span: `clock.since(t2)` truncates to whole
   milliseconds, so any span in `[1ms, 1s)` built a positive sub-second
   Duration, hit the bug, and answered the pin's `isNegative(...) == false`
   with false. Quiet machines mostly stay under 1 ms there (the span
@@ -3944,7 +3944,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   renaming a binding used in an interpolation left the old name inside the
   string and the renamed program failed to compile.
 - **The builtins reference printed a spelling that did not compile** —
-  `string::intoBytes(s)` was documented as a qualified call while the
+  `string.intoBytes(s)` was documented as a qualified call while the
   checker's qualified-call fallback covered only the `from_bytes` pair; the
   fallback now covers `intoBytes` too.
 - **Four complexity and stack-safety fixes** — struct-literal field matching
@@ -4004,9 +4004,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   argument carries only a style warning** — the replay gate read the
   closure's check by its whole-diagnostic delta, so a W0201 naming lint on
   the closure's parameter (or a W0202 deprecation lint inside the body)
-  counted as dirt: `iter::map(xs, fn(snake_x) => snake_x * 2).sum()` failed
+  counted as dirt: `iter.map(xs, fn(snake_x) => snake_x * 2).sum()` failed
   with the E0206 "call it qualified" hint while the spelled-qualified twin
-  `iter::sum(iter::map(xs, fn(snake_x) => snake_x * 2))` compiled — and the
+  `iter.sum(iter.map(xs, fn(snake_x) => snake_x * 2))` compiled — and the
   same refusal hit non-generic call receivers identically, which is what
   made it read as a genericity bug. The gate counts errors only now
   (warnings never refuse — a style lint is not a refusal, the law the
@@ -4112,7 +4112,7 @@ installed flow end to end.
     input.
   - Multi-file programs: `import "vector.rho";` pulls in a file relative to the
     importing file's directory; the file's stem names the module and every imported
-    item is used qualified (`vector::Item`). Nothing is re-exported — not
+    item is used qualified (`vector.Item`). Nothing is re-exported — not
     transitively; cycles are compile errors naming the chain; the root file owns
     `main`.
   - The entry point is validated: `main` takes no parameters and returns `i32`, `i64`

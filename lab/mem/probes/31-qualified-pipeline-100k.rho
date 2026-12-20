@@ -1,8 +1,8 @@
 import "std/iter";
 
 // The qualified twin of 30's sugar spelling (round three): the same
-// eager pipeline spelled iter::filter(xs, p) -> iter::map(...) ->
-// iter::sum(...), no dots. The law under measurement: the same behavior
+// eager pipeline spelled iter.filter(xs, p) -> iter.map(...) ->
+// iter.sum(...), no dots. The law under measurement: the same behavior
 // as 30 — same exit code, same stdout, same initial/peak pages, same
 // live count — because the sugar is a resolution-time rewrite and
 // nothing lowers differently. run.mjs's 30/31 pair check pins those
@@ -18,12 +18,12 @@ fn main() -> i32 {
     xs.push(i);
     i += 1;
   }
-  let out = iter::map(iter::filter(xs, fn(v: i32) -> bool {
+  let out = iter.map(iter.filter(xs, fn(v: i32) -> bool {
     v % 2 == 0
   }), fn(v: i32) -> i32 {
     v % 100
   });
-  if iter::sum(out) == 2450000 {
+  if iter.sum(out) == 2450000 {
     0
   } else {
     1

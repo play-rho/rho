@@ -2,6 +2,13 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { check, splitInterpolation, tokenize, unescapeBytesLiteral, unescapeCharLiteral, unescapeStringLiteral } from "../src/index.js";
 
+/** The offset of `needle` inside `haystack` (the spans are source offsets). */
+function srcIndexOf(haystack: string, needle: string): number {
+  const at = haystack.indexOf(needle);
+  assert.ok(at >= 0, `${needle} must be in the fixture`);
+  return at;
+}
+
 describe("lexer", () => {
   it("tokenizes all keywords with accurate spans", () => {
     const src =
@@ -38,7 +45,7 @@ describe("lexer", () => {
   });
 
   it("tokenizes operators and punctuation", () => {
-    const src = "+ - * / % == != < <= > >= && || ! = += -= -> => :: . , : ; ( ) { } [ ]";
+    const src = "+ - * / % == != < <= > >= && || ! = += -= -> => . , : ; ( ) { } [ ]";
     const { tokens, diagnostics } = tokenize(src);
     assert.equal(diagnostics.length, 0);
     assert.deepEqual(
@@ -63,7 +70,6 @@ describe("lexer", () => {
         "MinusEq",
         "Arrow",
         "FatArrow",
-        "ColonColon",
         "Dot",
         "Comma",
         "Colon",
@@ -77,6 +83,20 @@ describe("lexer", () => {
         "Eof",
       ],
     );
+  });
+
+  it("rejects the double-colon path separator with the pointed E0010 naming the dot fix", () => {
+    // The pin's input must spell the old separator — the pair is what the
+    // lexer refuses, so the codemod's source-level rewrite stays away.
+    const src = "let x = a" + ":" + ":b;";
+    const { tokens, diagnostics } = tokenize(src);
+    const hits = diagnostics.filter((d) => d.code === "E0010");
+    assert.equal(hits.length, 1, JSON.stringify(diagnostics));
+    assert.match(hits[0]!.message, /write '\.' instead/);
+    // The diagnostic points at exactly the two-colon pair.
+    assert.deepEqual([hits[0]!.start, hits[0]!.end], [srcIndexOf(src, "::"), srcIndexOf(src, "::") + 2]);
+    // The pair rides one Invalid token so parsing resumes after it.
+    assert.ok(tokens.some((t) => t.kind === "Invalid" && t.text === "::"));
   });
 
   it("tokenizes numeric, string, and char literals", () => {

@@ -18,48 +18,48 @@ fn sumBytes(b: Bytes) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let lit = b"\xFF";
-  let s = test::eqI32(s, "b\"\\xFF\".get(0) is 255", 255, lit.get(0));
-  let s = test::eqI32(s, "the literal's length is its content byte count", 1, lit.len());
+  let s = test.eqI32(s, "b\"\\xFF\".get(0) is 255", 255, lit.get(0));
+  let s = test.eqI32(s, "the literal's length is its content byte count", 1, lit.len());
 
   let mixed = b"\x00\x7f\x80\xffab\n\t\r\\\"\0";
-  let s = test::eqI32(s, "the byte-flavored escape set decodes to its content", 12, mixed.len());
-  let s = test::eqI32(s, "\\x00 rides the buffer", 0, mixed.get(0));
-  let s = test::eqI32(s, "0x7f is the ASCII boundary", 127, mixed.get(1));
-  let s = test::eqI32(s, "0x80 is a raw byte here", 128, mixed.get(2));
-  let s = test::eqI32(s, "0xff is a raw byte here", 255, mixed.get(3));
-  let s = test::eqI32(s, "the escaped quote decodes", 34, mixed.get(10));
+  let s = test.eqI32(s, "the byte-flavored escape set decodes to its content", 12, mixed.len());
+  let s = test.eqI32(s, "\\x00 rides the buffer", 0, mixed.get(0));
+  let s = test.eqI32(s, "0x7f is the ASCII boundary", 127, mixed.get(1));
+  let s = test.eqI32(s, "0x80 is a raw byte here", 128, mixed.get(2));
+  let s = test.eqI32(s, "0xff is a raw byte here", 255, mixed.get(3));
+  let s = test.eqI32(s, "the escaped quote decodes", 34, mixed.get(10));
 
   let twin = b"\x00\x7f\x80\xffab\n\t\r\\\"\0";
   let other = b"\x01\x7f\x80\xffab\n\t\r\\\"\0";
-  let s = test::eqBool(s, "content-equal literals compare equal", true, mixed == twin);
-  let s = test::eqBool(s, "differing content compares unequal", true, mixed != other);
+  let s = test.eqBool(s, "content-equal literals compare equal", true, mixed == twin);
+  let s = test.eqBool(s, "differing content compares unequal", true, mixed != other);
 
-  let s = test::eqI32(s, "the literal iterates like any Bytes", 232, sumBytes(b"\x01\x1e\xc9"));
+  let s = test.eqI32(s, "the literal iterates like any Bytes", 232, sumBytes(b"\x01\x1e\xc9"));
 
   let empty = b"";
-  let s = test::eqI32(s, "the empty literal is empty", 0, empty.len());
+  let s = test.eqI32(s, "the empty literal is empty", 0, empty.len());
 
   let mut grown = b"\xAA";
   grown.push(0x55);
   grown.set(0, 0x11);
-  let s = test::eqI32(s, "the literal mutates as its own fresh object: len grows", 2, grown.len());
-  let s = test::eqI32(s, "the first byte was rewritten", 0x11, grown.get(0));
-  let s = test::eqI32(s, "the pushed byte landed", 0x55, grown.get(1));
-  let s = test::eqI32(s, "the original spelling keeps its bytes", 255, lit.get(0));
+  let s = test.eqI32(s, "the literal mutates as its own fresh object: len grows", 2, grown.len());
+  let s = test.eqI32(s, "the first byte was rewritten", 0x11, grown.get(0));
+  let s = test.eqI32(s, "the pushed byte landed", 0x55, grown.get(1));
+  let s = test.eqI32(s, "the original spelling keeps its bytes", 255, lit.get(0));
 
   let mut table: Map[Bytes, i32] = Map.new();
   table.set(b"\xde\xad\xbe\xef", 7);
-  let s = test::eqI32(s, "a literal content-keys a Map", 7, table.getOr(b"\xde\xad\xbe\xef", -1));
+  let s = test.eqI32(s, "a literal content-keys a Map", 7, table.getOr(b"\xde\xad\xbe\xef", -1));
 
   let x = 10;
   let n = 5;
   let holds = x < 100;
   assert(holds, "${x} out of range (limit ${n})");
-  let s = test::eqBool(s, "a passing assert with a template message runs on", true, holds);
+  let s = test.eqBool(s, "a passing assert with a template message runs on", true, holds);
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

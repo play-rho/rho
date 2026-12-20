@@ -85,36 +85,36 @@ fn planeBar(w: i32, h: i32, base: i32, bright: i32, barCol: i32) -> Array[byte] 
   out
 }
 
-fn showErr(r: Result[video::Y4m, video::Y4mErr]) -> string {
+fn showErr(r: Result[video.Y4m, video.Y4mErr]) -> string {
   match r {
-    Result::Ok(v) => {
-      let out = "ok ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} mono=${v.mono} prog=${v.progressive} frames=${video::frameCount(v)}";
+    Result.Ok(v) => {
+      let out = "ok ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} mono=${v.mono} prog=${v.progressive} frames=${video.frameCount(v)}";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
   }
 }
 
-fn showY(v: video::Y4m, k: i32) -> string {
-  match video::yPlane(v, k) {
-    Result::Ok(p) => {
-      let out = "y${k} len=${p.len()} mean=${video::meanLuma(p)}";
+fn showY(v: video.Y4m, k: i32) -> string {
+  match video.yPlane(v, k) {
+    Result.Ok(p) => {
+      let out = "y${k} len=${p.len()} mean=${video.meanLuma(p)}";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "y${k} err ${e.msg}";
       out
     },
   }
 }
 
-fn showU(v: video::Y4m, k: i32) -> string {
-  match video::uPlane(v, k) {
+fn showU(v: video.Y4m, k: i32) -> string {
+  match video.uPlane(v, k) {
     Some(p) => {
-      let out = "u${k} len=${p.len()} mean=${video::meanLuma(p)}";
+      let out = "u${k} len=${p.len()} mean=${video.meanLuma(p)}";
       out
     },
     None => {
@@ -134,16 +134,16 @@ fn main() -> i32 {
     s = concat(s, frame(planeBar(64, 48, 16, 235, f * 5 % 64), u, u));
     f += 1;
   }
-  let d = video::read(s);
+  let d = video.read(s);
   match d {
-    Result::Ok(v) => {
-      println(showErr(Result::Ok(v)));
+    Result.Ok(v) => {
+      println(showErr(Result.Ok(v)));
       println(showY(v, 0));
       println(showY(v, 59));
       println(showU(v, 30));
-      println("score=${video::motionScore(v)}");
+      println("score=${video.motionScore(v)}");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("err ${e.msg}@${e.pos}");
     },
   }

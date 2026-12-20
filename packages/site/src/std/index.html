@@ -54,9 +54,9 @@
               <pre class="code"><code><!-- @rho
 import "json.rho";
 
-fn theAnswer(doc: json::Json) -> i32 {
-  match json::findMember(doc, "answer".intoBytes()) {
-    Some(v) => match json::asInt(v) {
+fn theAnswer(doc: json.Json) -> i32 {
+  match json.findMember(doc, "answer".intoBytes()) {
+    Some(v) => match json.asInt(v) {
       Some(n) => n as i32,
       None => 0,
     },
@@ -65,9 +65,9 @@ fn theAnswer(doc: json::Json) -> i32 {
 }
 
 fn main() -> i32 {
-  match json::parse("{\"answer\": 42, \"pi\": 3.14}".intoBytes()) {
-    Result::Err(_) => 0,
-    Result::Ok(doc) => theAnswer(doc) + json::memberCount(doc) * 100,
+  match json.parse("{\"answer\": 42, \"pi\": 3.14}".intoBytes()) {
+    Result.Err(_) => 0,
+    Result.Ok(doc) => theAnswer(doc) + json.memberCount(doc) * 100,
   }
 }
 --></code></pre>
@@ -101,10 +101,10 @@ fn byLen(a: string, b: string) -> bool {
 
 fn main() -> i32 {
   let words: Array[string] = ["pear", "fig", "banana", "kiwi"];
-  sort::sortBy(words, byLen);
+  sort.sortBy(words, byLen);
   // stable: the two 4-letter words keep their order
   let score = if words.get(0) == "fig" { 10 } else { 0 };
-  let found = sort::lowerBound(words, "kiwi", byLen);
+  let found = sort.lowerBound(words, "kiwi", byLen);
   score + found * 100 + words.len()
 }
 --></code></pre>
@@ -135,11 +135,11 @@ import "text.rho";
 
 fn main() -> i32 {
   let messy = "  Hello, rho. Hello, wasm.  ";
-  let line = text::trim(messy);
-  let parts = text::split(line, ", ");
-  let rejoined = text::join(parts, " & ");
-  let upper = text::toUpper(rejoined);
-  let hits = match text::indexOf(upper, "RHO") {
+  let line = text.trim(messy);
+  let parts = text.split(line, ", ");
+  let rejoined = text.join(parts, " & ");
+  let upper = text.toUpper(rejoined);
+  let hits = match text.indexOf(upper, "RHO") {
     Some(at) => at,
     None => 0 - 1,
   };
@@ -181,16 +181,16 @@ fn near(a: f64, b: f64) -> bool {
 
 fn main() -> i32 {
   let mut score = 0;
-  if near(math::sqrt(2.0), 1.4142135623730951) {
+  if near(math.sqrt(2.0), 1.4142135623730951) {
     score += 1;
   }
-  if near(math::pow(2.0, 10.0), 1024.0) {
+  if near(math.pow(2.0, 10.0), 1024.0) {
     score += 10;
   }
-  if near(math::exp(1.0), 2.718281828459045) {
+  if near(math.exp(1.0), 2.718281828459045) {
     score += 100;
   }
-  if near(math::sin(0.0), 0.0) {
+  if near(math.sin(0.0), 0.0) {
     score += 1000;
   }
   score

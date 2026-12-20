@@ -50,7 +50,7 @@ pnpm pack --pack-destination /tmp/std-pack      # play-rho-std-<version>.tgz
 mkdir -p /tmp/std-consumer && cd /tmp/std-consumer
 npm init -y >/dev/null
 npm install /tmp/std-pack/play-rho-std-<version>.tgz
-printf 'import "std/hex";\n\nfn main() -> i32 {\n  println(hex::encodeStr("No", false));\n  0\n}\n' > main.rho
+printf 'import "std/hex";\n\nfn main() -> i32 {\n  println(hex.encodeStr("No", false));\n  0\n}\n' > main.rho
 rho run main.rho                                 # 4e6f — the installed std answered
 ```
 

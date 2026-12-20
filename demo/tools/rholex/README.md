@@ -92,7 +92,7 @@ $ echo $?
   plus a `too many diagnostics; stopped reporting` note.
 - **Blank lines.** rho 0.1's `readLine` returns `""` for a blank line
   AND for end of input, so the two are indistinguishable at the call.
-  The reader (`srcin::readAllLines` in `demo/tools/shared/srcin.rho`, shared
+  The reader (`srcin.readAllLines` in `demo/tools/shared/srcin.rho`, shared
   by the demo tools) disambiguates by look-ahead: empty results count
   up while a non-empty line proves they were blank lines; at true end
   of input the empties never stop, so the count is bounded at 64 and
@@ -106,7 +106,7 @@ $ echo $?
   spans for keywords, every numeric literal shape, strings with nested
   interpolation, multi-line block comments, and the recovery forms; the
   JSON escaper is validated by reparsing with the real JSON library
-  (`json::parse`), and the output format round-trips byte-exactly
+  (`json.parse`), and the output format round-trips byte-exactly
   through `serialize(parse(...))`.
 - `tools/rholex.test.mjs` — the corpus law: every `.rho` file in the
   repo (the examples tree and the demo tree, recursively) tokenizes
@@ -138,14 +138,14 @@ $ echo $?
   produced, rebuilds one byte image for the byte-wise scanner with each
   line's `intoBytes()`, and takes per-line `chars()` snapshots for
   slicing lexemes back out. Token lines are
-  printed through `json::serialize` — the escape law IS the std
+  printed through `json.serialize` — the escape law IS the std
   serializer's, lexeme bytes included — and the tests hold the output
   to that law by reparsing it with real JSON parsers.
 - **`str_char_at(i)` walks the string from byte 0 on every call** (and
   allocates an `Option` per call), so per-character work over a long
   line is quadratic if built on it. The first draft of this lexer was;
   the fix is `chars()` snapshots taken once per line
-  (`srcin::SrcText.lineChars`) indexed at O(1) — the fix lives in
+  (`srcin.SrcText.lineChars`) indexed at O(1) — the fix lives in
   srcin, so every demo tool gets it. A 400,000-character line went
   from minutes to milliseconds.
 - **`readLine`'s EOF protocol** (blank line vs end of input) is the

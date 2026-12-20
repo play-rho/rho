@@ -893,7 +893,7 @@ export const TRAP_KIND_EXTERN = 6;
  */
 export const TRAP_KIND_RESULT_ERR = 7;
 /**
- * `unwrap()` on `Option::None`: the trapping builtin method filled the record
+ * `unwrap()` on `Option.None`: the trapping builtin method filled the record
  * just before trapping. The shape is the assertion family's — `index` and
  * `length` stay 0, `offset` names the `unwrap` call site, and `msgPtr`/
  * `msgLen` carry the absolute address and byte length of the fixed message

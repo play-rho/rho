@@ -122,16 +122,16 @@ fn main() -> i32 {
   let mut checksum = 0;
   let mut round = 0;
   while round < 10 {
-    let r = json::parse(doc);
+    let r = json.parse(doc);
     match r {
-      Result::Ok(v) => {
+      Result.Ok(v) => {
         // Root array at depth 4 over 500 objects of depth 3.
-        if json::depth(v) != 4 {
+        if json.depth(v) != 4 {
           return -2;
         }
         checksum += 4;
       },
-      Result::Err(_) => {
+      Result.Err(_) => {
         return -1;
       },
     }

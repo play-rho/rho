@@ -5,10 +5,10 @@
 import "../random.rho";
 
 fn main() -> i32 {
-  let mut cur = random::xoshiro256new(1234567890123456789i64);
+  let mut cur = random.xoshiro256new(1234567890123456789i64);
   let mut i = 0;
   while i < 10000 {
-    let p = random::nextXo(cur);
+    let p = random.nextXo(cur);
     println(p.1);
     cur = p.0;
     i += 1;
@@ -16,7 +16,7 @@ fn main() -> i32 {
   let mut c = 1234567890123456789i64;
   let mut j = 0;
   while j < 10000 {
-    println(random::splitmix64(c));
+    println(random.splitmix64(c));
     c = c + -7046029254386353131i64;
     j += 1;
   }

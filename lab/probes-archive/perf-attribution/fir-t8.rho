@@ -7,7 +7,7 @@
 // Math.fround) run the identical sequence, so the outputs are bit-identical.
 //
 // The checksum sums the raw f32 bit patterns of the outputs, read as u32:
-// each output goes through the `f32::toBits()` intrinsic (a wasm
+// each output goes through the `f32.toBits()` intrinsic (a wasm
 // `i32.reinterpret_f32`, no arithmetic), and the i32 reading is widened to
 // u32 in the i64 accumulator. The checksum assumes finite inputs (true
 // here: every |value| <= 1, so |acc| <= 32).

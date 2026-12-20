@@ -232,7 +232,7 @@ describe("rc: verifier error branches over crafted IR", () => {
   });
 
   it("read before initialization: an enumTag on a slot nothing initialized", () => {
-    const verify = verifyAfterMutation("enum E { A } fn main() -> i32 { let e = E::A; return 0; }", (body, fn) => {
+    const verify = verifyAfterMutation("enum E { A } fn main() -> i32 { let e = E.A; return 0; }", (body, fn) => {
       fn.locals.push({
         index: fn.locals.length,
         name: "$crafted.tag",
@@ -265,7 +265,7 @@ describe("rc: verifier error branches over crafted IR", () => {
 
   it("heap loadPayload survived rc-insert: a heap variant payload read with no dupReg", () => {
     const res = check(
-      'enum E { Box(string) } fn main() -> i32 { let e = E::Box("a"); let mut n = 0; match e { Box(s) => { n += s.len() as i32; } } return n; }',
+      'enum E { Box(string) } fn main() -> i32 { let e = E.Box("a"); let mut n = 0; match e { Box(s) => { n += s.len() as i32; } } return n; }',
     );
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
     const ir = lowerModule(res);

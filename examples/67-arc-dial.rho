@@ -17,25 +17,25 @@ import "std/svg";
 fn main() -> i32 {
   let w = 64;
   let h = 64;
-  let canvas = image::newImage(w, h);
+  let canvas = image.newImage(w, h);
   // The navy field: one full-canvas ring, the fill's own seam law paints
   // every pixel center.
-  match geom::fillPolygon(
+  match geom.fillPolygon(
     canvas,
     [0.0, 0.0, w as f64, 0.0, w as f64, h as f64, 0.0, h as f64],
-    geom::FillRule::Nonzero,
+    geom.FillRule.Nonzero,
     18,
     24,
     48,
   ) {
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       if n != w * h {
         println("field refused to paint the whole canvas: ${n}");
         return -1;
       }
     },
-    Result::Err(e) => {
-      println("field fill failed: ${geom::errMsg(e)}");
+    Result.Err(e) => {
+      println("field fill failed: ${geom.errMsg(e)}");
       return -1;
     },
   }
@@ -44,32 +44,32 @@ fn main() -> i32 {
   let mut tickPixels = 0;
   let mut k = 0;
   while k < 12 {
-    let a = math::pi() / 2.0 + k as f64 * math::pi() / 6.0;
-    let xa = 32.0 + 19.0 * math::cos(a);
-    let ya = 32.0 + 19.0 * math::sin(a);
-    let xb = 32.0 + 23.5 * math::cos(a);
-    let yb = 32.0 + 23.5 * math::sin(a);
+    let a = math.pi() / 2.0 + k as f64 * math.pi() / 6.0;
+    let xa = 32.0 + 19.0 * math.cos(a);
+    let ya = 32.0 + 19.0 * math.sin(a);
+    let xb = 32.0 + 23.5 * math.cos(a);
+    let yb = 32.0 + 23.5 * math.sin(a);
     let d = "M ${xa} ${ya} L ${xb} ${yb}";
-    match svg::strokePath(
+    match svg.strokePath(
       canvas,
       d,
-      svg::SvgStroke {
-        transform: geom::matIdentity(),
+      svg.SvgStroke {
+        transform: geom.matIdentity(),
         tol: 0.25,
         width: 1.5,
-        cap: geom::LineCap::Butt,
-        join: geom::LineJoin::Miter,
+        cap: geom.LineCap.Butt,
+        join: geom.LineJoin.Miter,
         miterLimit: 4.0,
         r: 214,
         g: 168,
         b: 44,
       },
     ) {
-      Result::Ok(n) => {
+      Result.Ok(n) => {
         tickPixels += n;
       },
-      Result::Err(e) => {
-        println("tick stroke refused: ${svg::errMsg(e)}");
+      Result.Err(e) => {
+        println("tick stroke refused: ${svg.errMsg(e)}");
         return -1;
       },
     }
@@ -79,31 +79,31 @@ fn main() -> i32 {
   // one open path, butt caps, stroked at width 3. Its two endpoints are
   // computed on that circle, so the arc law's endpoint pin — the declared
   // points are bit-exact ring joints — is checkable by equality.
-  let a0 = 210.0 * math::pi() / 180.0;
-  let a1 = 330.0 * math::pi() / 180.0;
-  let gx0 = 32.0 + 15.0 * math::cos(a0);
-  let gy0 = 32.0 + 15.0 * math::sin(a0);
-  let gx1 = 32.0 + 15.0 * math::cos(a1);
-  let gy1 = 32.0 + 15.0 * math::sin(a1);
+  let a0 = 210.0 * math.pi() / 180.0;
+  let a1 = 330.0 * math.pi() / 180.0;
+  let gx0 = 32.0 + 15.0 * math.cos(a0);
+  let gy0 = 32.0 + 15.0 * math.sin(a0);
+  let gx1 = 32.0 + 15.0 * math.cos(a1);
+  let gy1 = 32.0 + 15.0 * math.sin(a1);
   let gauge = "M ${gx0} ${gy0} A 15 15 0 0 1 ${gx1} ${gy1}";
-  let gaugePixels = match svg::strokePath(
+  let gaugePixels = match svg.strokePath(
     canvas,
     gauge,
-    svg::SvgStroke {
-      transform: geom::matIdentity(),
+    svg.SvgStroke {
+      transform: geom.matIdentity(),
       tol: 0.25,
       width: 3.0,
-      cap: geom::LineCap::Butt,
-      join: geom::LineJoin::Round,
+      cap: geom.LineCap.Butt,
+      join: geom.LineJoin.Round,
       miterLimit: 4.0,
       r: 74,
       g: 168,
       b: 110,
     },
   ) {
-    Result::Ok(n) => n,
-    Result::Err(e) => {
-      println("gauge stroke refused: ${svg::errMsg(e)}");
+    Result.Ok(n) => n,
+    Result.Err(e) => {
+      println("gauge stroke refused: ${svg.errMsg(e)}");
       -1
     },
   };
@@ -111,13 +111,13 @@ fn main() -> i32 {
   // pathPoly and demand the first and last vertices equal the declared
   // points exactly (t = 0 and t = 1 pinned).
   let mut endpointsExact = false;
-  match svg::pathPoly(gauge, geom::matIdentity(), 0.25) {
-    Result::Ok(poly) => {
+  match svg.pathPoly(gauge, geom.matIdentity(), 0.25) {
+    Result.Ok(poly) => {
       let n = poly.xy.len() / 2;
       endpointsExact = poly.xy[0] == gx0 && poly.xy[1] == gy0 && poly.xy[n * 2 - 2] == gx1 &&
         poly.xy[n * 2 - 1] == gy1;
     },
-    Result::Err(_) => {},
+    Result.Err(_) => {},
   }
   if !endpointsExact {
     println("the gauge arc's endpoints drifted off their declared points");
@@ -126,50 +126,50 @@ fn main() -> i32 {
   // The ring: two half-circle arcs (a diameter chord — the correction's
   // exact-boundary case, no scaling), closed with Z so the stroke walks
   // it as a ring: joins all around, no caps.
-  let ringPixels = match svg::strokePath(
+  let ringPixels = match svg.strokePath(
     canvas,
     "M 8 32 A 24 24 0 1 1 56 32 A 24 24 0 1 1 8 32 Z",
-    svg::SvgStroke {
-      transform: geom::matIdentity(),
+    svg.SvgStroke {
+      transform: geom.matIdentity(),
       tol: 0.25,
       width: 2.0,
-      cap: geom::LineCap::Round,
-      join: geom::LineJoin::Round,
+      cap: geom.LineCap.Round,
+      join: geom.LineJoin.Round,
       miterLimit: 4.0,
       r: 188,
       g: 62,
       b: 58,
     },
   ) {
-    Result::Ok(n) => n,
-    Result::Err(e) => {
-      println("ring stroke refused: ${svg::errMsg(e)}");
+    Result.Ok(n) => n,
+    Result.Err(e) => {
+      println("ring stroke refused: ${svg.errMsg(e)}");
       -1
     },
   };
   // The needle: one segment to the 10 o'clock position with a square cap
   // (the tip extends half a width past the point) and a miter join law
   // riding along unused — one segment has no corners.
-  let needleEndX = 32.0 + 18.0 * math::cos(300.0 * math::pi() / 180.0);
-  let needleEndY = 32.0 + 18.0 * math::sin(300.0 * math::pi() / 180.0);
-  let needlePixels = match svg::strokePath(
+  let needleEndX = 32.0 + 18.0 * math.cos(300.0 * math.pi() / 180.0);
+  let needleEndY = 32.0 + 18.0 * math.sin(300.0 * math.pi() / 180.0);
+  let needlePixels = match svg.strokePath(
     canvas,
     "M 32 32 L ${needleEndX} ${needleEndY}",
-    svg::SvgStroke {
-      transform: geom::matIdentity(),
+    svg.SvgStroke {
+      transform: geom.matIdentity(),
       tol: 0.25,
       width: 3.0,
-      cap: geom::LineCap::Square,
-      join: geom::LineJoin::Miter,
+      cap: geom.LineCap.Square,
+      join: geom.LineJoin.Miter,
       miterLimit: 4.0,
       r: 236,
       g: 236,
       b: 236,
     },
   ) {
-    Result::Ok(n) => n,
-    Result::Err(e) => {
-      println("needle stroke refused: ${svg::errMsg(e)}");
+    Result.Ok(n) => n,
+    Result.Err(e) => {
+      println("needle stroke refused: ${svg.errMsg(e)}");
       -1
     },
   };
@@ -219,17 +219,17 @@ fn main() -> i32 {
   }
   let sum = imgSum(canvas);
   println("canvas ${w}x${h}, image sum ${sum}");
-  let png = image::encodePng(canvas);
-  let round = match image::decodePng(png) {
-    Result::Ok(back) => image::pixelsEqual(back, canvas),
-    Result::Err(_) => false,
+  let png = image.encodePng(canvas);
+  let round = match image.decodePng(png) {
+    Result.Ok(back) => image.pixelsEqual(back, canvas),
+    Result.Err(_) => false,
   };
   println("png ${png.len()} bytes, decode round trip ${round}, checksum ${checksum(png)}");
   ringPixels
 }
 
 // An image's whole-pixel sum.
-fn imgSum(img: image::Image) -> i64 {
+fn imgSum(img: image.Image) -> i64 {
   let mut s: i64 = 0;
   let mut i = 0;
   while i < img.pixels.len() {

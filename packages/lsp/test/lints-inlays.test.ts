@@ -153,10 +153,10 @@ describe("the discarded-result lint (W0204)", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let t = Two::First;",
+      "  let t = Two.First;",
       "  match t {",
-      "    Two::First => 1,",
-      "    Two::Second => 2,",
+      "    Two.First => 1,",
+      "    Two.Second => 2,",
       "  };",
       "  0",
       "}",
@@ -175,14 +175,14 @@ describe("the discarded-result lint (W0204)", () => {
       "}",
       "",
       "fn mayFail() -> Result[i32, string] {",
-      "  Result::Ok(5)",
+      "  Result.Ok(5)",
       "}",
       "",
       "fn fallible() -> Result[i32, string] {",
       "  // A `?` unwrap in statement position: the value after the unwrap is",
       "  // the caller's to ignore, the same idiom as a bare call.",
       "  mayFail()?;",
-      "  Result::Ok(2)",
+      "  Result.Ok(2)",
       "}",
       "",
       "fn main() -> i32 {",
@@ -362,8 +362,8 @@ describe("the reference-cycle lint (W0206)", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let mut a = Node { next: Option::None, id: 1 };",
-      "  a.next = Option::Some(a);",
+      "  let mut a = Node { next: Option.None, id: 1 };",
+      "  a.next = Option.Some(a);",
       "  0",
       "}",
     ].join("\n");
@@ -410,9 +410,9 @@ describe("the reference-cycle lint (W0206)", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let mut a = Node { alt: Option::None, mate: Pair { first: Option::None, second: 1 } };",
-      "  a.alt = Option::Some(Option::Some(a));",
-      "  a.mate = Pair { first: Option::Some(a), second: 2 };",
+      "  let mut a = Node { alt: Option.None, mate: Pair { first: Option.None, second: 1 } };",
+      "  a.alt = Option.Some(Option.Some(a));",
+      "  a.mate = Pair { first: Option.Some(a), second: 2 };",
       "  0",
       "}",
     ].join("\n");
@@ -431,9 +431,9 @@ describe("the reference-cycle lint (W0206)", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let mut a = Node { next: Option::None };",
-      "  let b = Node { next: Option::Some(a) };",
-      "  a.next = Option::Some(b);",
+      "  let mut a = Node { next: Option.None };",
+      "  let b = Node { next: Option.Some(a) };",
+      "  a.next = Option.Some(b);",
       "  0",
       "}",
     ].join("\n");
@@ -453,10 +453,10 @@ describe("the reference-cycle lint (W0206)", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let mut a = Node { next: Option::None };",
-      "  let mut b = Node { next: Option::Some(a) };",
-      "  a.next = Option::Some(b);",
-      "  b.next = Option::Some(a);",
+      "  let mut a = Node { next: Option.None };",
+      "  let mut b = Node { next: Option.Some(a) };",
+      "  a.next = Option.Some(b);",
+      "  b.next = Option.Some(a);",
       "  0",
       "}",
     ].join("\n");
@@ -500,9 +500,9 @@ describe("the reference-cycle lint (W0206)", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let mut a = Node { obs: Option::None, crew: Array.new() };",
-      "  let b = Node { obs: Option::None, crew: Array.new() };",
-      "  a.obs = Option::Some(weak_new(a));",
+      "  let mut a = Node { obs: Option.None, crew: Array.new() };",
+      "  let b = Node { obs: Option.None, crew: Array.new() };",
+      "  a.obs = Option.Some(weak_new(a));",
       "  a.crew.push(b);",
       "  0",
       "}",
@@ -556,14 +556,15 @@ describe("the lint codes' allocation law", () => {
     // `language server`) continue at W0203-W0206, the checker's
     // struct-reference-cycle lint took the next free code, W0207, and the
     // lint command's voice took W0208-W0210 (the two documentation-coverage
-    // lints and the manual-index-loop lint).
+    // lints and the manual-index-loop lint), and the project driver's
+    // module-shadowing warning took W0211.
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     ).map((row) => Number(row.code.slice(1)));
     assert.deepEqual(
       compilerWarnings,
-      [200, 201, 202, 207, 208, 209, 210],
-      "the checker's warning rows are W0200-W0202, the struct-reference-cycle lint continues at W0207, and rho lint's rows take W0208-W0210",
+      [200, 201, 202, 207, 208, 209, 210, 211],
+      "the checker's warning rows are W0200-W0202, the struct-reference-cycle lint continues at W0207, rho lint's rows take W0208-W0210, and the driver's module-shadowing warning takes W0211",
     );
     const serverLints = DIAGNOSTIC_CODES.filter((row) => row.phase === "language server").map((row) =>
       Number(row.code.slice(1)),
@@ -756,7 +757,7 @@ describe("inlay hints (inferred let types)", () => {
         'import "vec.rho";',
         "",
         "fn main() -> i32 {",
-        "  let cell = vec::Cell { value: 7 };",
+        "  let cell = vec.Cell { value: 7 };",
         "  cell.value",
         "}",
       ].join("\n");
@@ -773,7 +774,7 @@ describe("inlay hints (inferred let types)", () => {
       // hint spells the imported struct exactly as the checker keys it.
       // Nothing is guessed: an unresolved binding still stays unhinted.
       assert.deepEqual(result, [
-        { line: 3, character: 10, label: ": vec::Cell", kind: INLAY_HINT_KIND_TYPE, paddingLeft: false, paddingRight: false },
+        { line: 3, character: 10, label: ": vec.Cell", kind: INLAY_HINT_KIND_TYPE, paddingLeft: false, paddingRight: false },
       ], JSON.stringify(result));
     } finally {
       rmSync(dir, { recursive: true, force: true });

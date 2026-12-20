@@ -22,10 +22,10 @@ fn main() -> i32 {
 
   // The bar's left column walks 3 pixels per frame: columns 0-2, 3-5,
   // 6-8 — consecutive frames share no bright pixels.
-  let mut clip: Array[video::Y4mFrame] = Array.new();
+  let mut clip: Array[video.Y4mFrame] = Array.new();
   for k in 0..frames {
     clip.push(
-      video::Y4mFrame {
+      video.Y4mFrame {
         y: plane(w, h, base, bright, k * 3, 3, 4),
         u: fill(24, 128),
         v: fill(24, 128),
@@ -44,19 +44,19 @@ fn main() -> i32 {
   }
 
   // The writer over the same frames must land the very same bytes.
-  match video::write(
-    video::Y4mSpec { width: w, height: h, rateNum: 25, rateDen: 1, mono: false, progressive: true },
+  match video.write(
+    video.Y4mSpec { width: w, height: h, rateNum: 25, rateDen: 1, mono: false, progressive: true },
     clip,
   ) {
-    Result::Ok(written) => println("the writer agrees byte for byte: ${hand == written}"),
-    Result::Err(e) => {
+    Result.Ok(written) => println("the writer agrees byte for byte: ${hand == written}"),
+    Result.Err(e) => {
       println("write failed: ${e.msg}");
       return -1;
     },
   }
 
-  match video::read(hand) {
-    Result::Ok(clipIn) => {
+  match video.read(hand) {
+    Result.Ok(clipIn) => {
       println(
         "stream: ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${clipIn.frameCount()} frames, ${if clipIn.mono {
           "mono"
@@ -66,8 +66,8 @@ fn main() -> i32 {
       );
       for f in 0..clipIn.frameCount() {
         match clipIn.yPlane(f) {
-          Result::Ok(p) => println("frame ${f} mean luma ${p.meanLuma()}"),
-          Result::Err(e) => {
+          Result.Ok(p) => println("frame ${f} mean luma ${p.meanLuma()}"),
+          Result.Err(e) => {
             println("plane read failed: ${e.msg}");
             return -1;
           },
@@ -76,7 +76,7 @@ fn main() -> i32 {
       println("motion score ${clipIn.motionScore()}");
       clipIn.frameCount()
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("read failed: ${e.msg} at ${e.pos}");
       -1
     },

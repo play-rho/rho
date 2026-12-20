@@ -5,26 +5,26 @@
 import "../base64.rho";
 import "../hex.rho";
 
-fn showB(r: Result[Bytes, base64::Base64Err]) -> string {
+fn showB(r: Result[Bytes, base64.Base64Err]) -> string {
   match r {
-    Result::Ok(b) => {
-      let out = "ok " + hex::encode(b, false);
+    Result.Ok(b) => {
+      let out = "ok " + hex.encode(b, false);
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
   }
 }
 
-fn showH(r: Result[Bytes, hex::HexErr]) -> string {
+fn showH(r: Result[Bytes, hex.HexErr]) -> string {
   match r {
-    Result::Ok(b) => {
-      let out = "ok " + hex::encode(b, false);
+    Result.Ok(b) => {
+      let out = "ok " + hex.encode(b, false);
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -34,98 +34,98 @@ fn showH(r: Result[Bytes, hex::HexErr]) -> string {
 fn main() -> i32 {
   // --- RFC 4648 test vectors ---
   let mut b = Bytes.new();
-  println("e0=[${base64::encode(b)}]");
+  println("e0=[${base64.encode(b)}]");
   b.push(0x66);
-  println("e1=${base64::encode(b)}");
+  println("e1=${base64.encode(b)}");
   b.push(0x6F);
-  println("e2=${base64::encode(b)}");
+  println("e2=${base64.encode(b)}");
   b.push(0x6F);
-  println("e3=${base64::encode(b)}");
+  println("e3=${base64.encode(b)}");
   b.push(0x62);
-  println("e4=${base64::encode(b)}");
+  println("e4=${base64.encode(b)}");
   b.push(0x61);
-  println("e5=${base64::encode(b)}");
+  println("e5=${base64.encode(b)}");
   b.push(0x72);
-  println("e6=${base64::encode(b)}");
+  println("e6=${base64.encode(b)}");
 
   // Round trips through the decoder.
-  println("rt=${showB(base64::decode(base64::encode(b)))}");
-  println("rt0=${showB(base64::decode(""))}");
+  println("rt=${showB(base64.decode(base64.encode(b)))}");
+  println("rt0=${showB(base64.decode(""))}");
 
   // --- base64 strict rejects (every documented law) ---
-  println("b1=${showB(base64::decode("Z"))}");
-  println("b2=${showB(base64::decode("Zg"))}");
-  println("b3=${showB(base64::decode("Zg="))}");
-  println("b4=${showB(base64::decode("Z==="))}");
-  println("b5=${showB(base64::decode("Zm9"))}");
-  println("b6=${showB(base64::decode("Zm9h"))}");
-  println("b7=${showB(base64::decode("Zm9hZg"))}");
-  println("b8=${showB(base64::decode("Zg==Zg=="))}");
-  println("b9=${showB(base64::decode("Zm=9"))}");
-  println("b10=${showB(base64::decode("Z=99"))}");
-  println("b11=${showB(base64::decode("Zm9!"))}");
-  println("b12=${showB(base64::decode("Zm9-"))}");
-  println("b13=${showB(base64::decode("Zm9_"))}");
-  println("b14=${showB(base64::decode(" Zm9v"))}");
+  println("b1=${showB(base64.decode("Z"))}");
+  println("b2=${showB(base64.decode("Zg"))}");
+  println("b3=${showB(base64.decode("Zg="))}");
+  println("b4=${showB(base64.decode("Z==="))}");
+  println("b5=${showB(base64.decode("Zm9"))}");
+  println("b6=${showB(base64.decode("Zm9h"))}");
+  println("b7=${showB(base64.decode("Zm9hZg"))}");
+  println("b8=${showB(base64.decode("Zg==Zg=="))}");
+  println("b9=${showB(base64.decode("Zm=9"))}");
+  println("b10=${showB(base64.decode("Z=99"))}");
+  println("b11=${showB(base64.decode("Zm9!"))}");
+  println("b12=${showB(base64.decode("Zm9-"))}");
+  println("b13=${showB(base64.decode("Zm9_"))}");
+  println("b14=${showB(base64.decode(" Zm9v"))}");
   // The canonical-form law (RFC 4648 §3.5): the bits the padding covers
   // must be zero, so "AB==" (B carries 1 in its four unused low bits) and
   // "ABC=" (C carries 2 in its two unused low bits) are NOT decodable
   // spellings of the bytes their data characters would produce; the same
   // bytes' canonical spellings ("Zg==", "AB8=", "Zm8=") decode.
-  println("b15=${showB(base64::decode("AB=="))}");
-  println("b16=${showB(base64::decode("AB8="))}");
-  println("b17=${showB(base64::decode("ABC="))}");
-  println("b18=${showB(base64::decode("Zg=="))}");
-  println("b19=${showB(base64::decode("Zh=="))}");
-  println("b20=${showB(base64::decode("Zm8="))}");
+  println("b15=${showB(base64.decode("AB=="))}");
+  println("b16=${showB(base64.decode("AB8="))}");
+  println("b17=${showB(base64.decode("ABC="))}");
+  println("b18=${showB(base64.decode("Zg=="))}");
+  println("b19=${showB(base64.decode("Zh=="))}");
+  println("b20=${showB(base64.decode("Zm8="))}");
 
   // decodeToStr: ASCII ok, non-ASCII rejected at the byte index.
-  println("s1=${showB(base64::decode("aGVsbG8="))}");
-  match base64::decodeToStr("aGVsbG8=") {
-    Result::Ok(t) => println("s2=${t}"),
-    Result::Err(e) => println("s2=err ${e.msg}@${e.pos}"),
+  println("s1=${showB(base64.decode("aGVsbG8="))}");
+  match base64.decodeToStr("aGVsbG8=") {
+    Result.Ok(t) => println("s2=${t}"),
+    Result.Err(e) => println("s2=err ${e.msg}@${e.pos}"),
   }
   // encodeStr of "héllo" = bytes 68 C3 A9 6C 6C 6F; decoding that back to
   // text is not expressible (non-ASCII), and rejects at byte 1.
-  let enc = base64::encodeStr("héllo");
+  let enc = base64.encodeStr("héllo");
   println("s3=${enc}");
-  match base64::decodeToStr(enc) {
-    Result::Ok(t) => println("s4=${t}"),
-    Result::Err(e) => println("s4=err ${e.msg}@${e.pos}"),
+  match base64.decodeToStr(enc) {
+    Result.Ok(t) => println("s4=${t}"),
+    Result.Err(e) => println("s4=err ${e.msg}@${e.pos}"),
   }
 
   // --- hex: encode lower/upper, string flavor, strict decode ---
-  println("h1=${hex::encode(b, false)}");
-  println("h2=${hex::encode(b, true)}");
-  println("h3=${hex::encodeStr("AB", false)}");
-  println("h4=${hex::encodeStr("héllo", false)}");
-  println("h5=${hex::encode(Bytes.new(), true)}");
-  println("d1=${showH(hex::decode("00ff10"))}");
-  println("d2=${showH(hex::decode("00FF10"))}");
-  println("d3=${showH(hex::decode("00fF10"))}");
-  println("d4=${showH(hex::decode("0"))}");
-  println("d5=${showH(hex::decode("0g"))}");
-  println("d6=${showH(hex::decode("ff0z"))}");
-  println("d7=${showH(hex::decode("0x00"))}");
-  println("d8=${showH(hex::decode(""))}");
-  println("d9=${showH(hex::decode(" 00"))}");
-  println("drt=${showH(hex::decode(hex::encode(b, true)))}");
+  println("h1=${hex.encode(b, false)}");
+  println("h2=${hex.encode(b, true)}");
+  println("h3=${hex.encodeStr("AB", false)}");
+  println("h4=${hex.encodeStr("héllo", false)}");
+  println("h5=${hex.encode(Bytes.new(), true)}");
+  println("d1=${showH(hex.decode("00ff10"))}");
+  println("d2=${showH(hex.decode("00FF10"))}");
+  println("d3=${showH(hex.decode("00fF10"))}");
+  println("d4=${showH(hex.decode("0"))}");
+  println("d5=${showH(hex.decode("0g"))}");
+  println("d6=${showH(hex.decode("ff0z"))}");
+  println("d7=${showH(hex.decode("0x00"))}");
+  println("d8=${showH(hex.decode(""))}");
+  println("d9=${showH(hex.decode(" 00"))}");
+  println("drt=${showH(hex.decode(hex.encode(b, true)))}");
 
   // --- the published digit helpers: digitVal over the accepted set and
   // the characters either side of every range (all -1), digitChar in both
   // cases for all sixteen digits, the out-of-range arithmetic, and the
   // value/character round trip.
-  println("dv=${hex::digitVal(0x30)} ${hex::digitVal(0x39)} ${hex::digitVal(0x41)} ${hex::digitVal(0x46)} ${hex::digitVal(0x61)} ${hex::digitVal(0x66)}");
-  println("dvx=${hex::digitVal(0x2F)} ${hex::digitVal(0x3A)} ${hex::digitVal(0x40)} ${hex::digitVal(0x47)} ${hex::digitVal(0x60)} ${hex::digitVal(0x67)}");
-  println("dvx2=${hex::digitVal(0)} ${hex::digitVal(0xFF)} ${hex::digitVal(-1)}");
+  println("dv=${hex.digitVal(0x30)} ${hex.digitVal(0x39)} ${hex.digitVal(0x41)} ${hex.digitVal(0x46)} ${hex.digitVal(0x61)} ${hex.digitVal(0x66)}");
+  println("dvx=${hex.digitVal(0x2F)} ${hex.digitVal(0x3A)} ${hex.digitVal(0x40)} ${hex.digitVal(0x47)} ${hex.digitVal(0x60)} ${hex.digitVal(0x67)}");
+  println("dvx2=${hex.digitVal(0)} ${hex.digitVal(0xFF)} ${hex.digitVal(-1)}");
   let mut dclow = "";
   let mut dcup = "";
   let mut d = 0;
   let mut rt = true;
   while d < 16 {
-    dclow += "${hex::digitChar(d, false)} ";
-    dcup += "${hex::digitChar(d, true)} ";
-    if hex::digitVal(hex::digitChar(d, false)) != d || hex::digitVal(hex::digitChar(d, true)) != d {
+    dclow += "${hex.digitChar(d, false)} ";
+    dcup += "${hex.digitChar(d, true)} ";
+    if hex.digitVal(hex.digitChar(d, false)) != d || hex.digitVal(hex.digitChar(d, true)) != d {
       rt = false;
     }
     d += 1;
@@ -133,25 +133,23 @@ fn main() -> i32 {
   println("dclow=${dclow}");
   println("dcup=${dcup}");
   println("dcrt=${rt}");
-  println(
-    "dcx=${hex::digitChar(16, false)} ${hex::digitChar(-1, false)} ${hex::digitChar(10, true)}",
-  );
+  println("dcx=${hex.digitChar(16, false)} ${hex.digitChar(-1, false)} ${hex.digitChar(10, true)}");
 
   // --- encodeI32: the single-word spellings — a byte as two digits, a
   // UTF-16 unit as four, a code point at its own width, zero at and
   // beyond its width, the floor law (a wider request pads, a narrower
   // one keeps the pattern's own width), the unsigned pattern of a
   // negative value, and both cases of the same word.
-  println("ei=${hex::encodeI32(0xDE, 2, true)} ${hex::encodeI32(0xDE00, 4, true)} ${hex::encodeI32(0x1F600, 1, false)}");
-  println("ei0=${hex::encodeI32(0, 4, false)} ${hex::encodeI32(0, 1, false)} ${hex::encodeI32(0, 0, true)} ${hex::encodeI32(0, 0 - 3, false)}");
-  println("eifloor=${hex::encodeI32(0xABC, 2, false)} ${hex::encodeI32(0xABC, 8, false)}");
-  println("eineg=${hex::encodeI32(0 - 1, 2, false)} ${hex::encodeI32(0 - 1, 8, false)} ${hex::encodeI32(0x80000000, 1, true)}");
-  println("eicase=${hex::encodeI32(0xDEAD, 1, false)} ${hex::encodeI32(0xDEAD, 1, true)}");
+  println("ei=${hex.encodeI32(0xDE, 2, true)} ${hex.encodeI32(0xDE00, 4, true)} ${hex.encodeI32(0x1F600, 1, false)}");
+  println("ei0=${hex.encodeI32(0, 4, false)} ${hex.encodeI32(0, 1, false)} ${hex.encodeI32(0, 0, true)} ${hex.encodeI32(0, 0 - 3, false)}");
+  println("eifloor=${hex.encodeI32(0xABC, 2, false)} ${hex.encodeI32(0xABC, 8, false)}");
+  println("eineg=${hex.encodeI32(0 - 1, 2, false)} ${hex.encodeI32(0 - 1, 8, false)} ${hex.encodeI32(0x80000000, 1, true)}");
+  println("eicase=${hex.encodeI32(0xDEAD, 1, false)} ${hex.encodeI32(0xDEAD, 1, true)}");
 
   // --- encodeI64: the 64-bit pattern — the digest-shaped sixteen-digit
   // view of all ones, a small value's minimal and padded spellings, and
   // the unsigned view of i64's most negative value.
-  println("e16=${hex::encodeI64(0 - 1i64, 16, false)} ${hex::encodeI64(0x1234, 1, true)} ${hex::encodeI64(0x1234, 8, false)}");
-  println("e16neg=${hex::encodeI64(0 - 9223372036854775807i64 - 1i64, 1, false)} ${hex::encodeI64(0 - 1i64, 2, true)}");
+  println("e16=${hex.encodeI64(0 - 1i64, 16, false)} ${hex.encodeI64(0x1234, 1, true)} ${hex.encodeI64(0x1234, 8, false)}");
+  println("e16neg=${hex.encodeI64(0 - 9223372036854775807i64 - 1i64, 1, false)} ${hex.encodeI64(0 - 1i64, 2, true)}");
   0
 }

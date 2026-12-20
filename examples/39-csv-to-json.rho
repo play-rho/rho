@@ -26,37 +26,37 @@ fn main() -> Result[i32, string] {
   // unit's plan reads exactly.
   let table = "time,station,temp_f\n0900,alpha,68.5\n0905,\"beta, east\",77.2\n0910,alpha,64.1";
   let src = table.intoBytes();
-  let plan = csv::parse(src).mapErr(fn(e) => "line ${e.line}, col ${e.col}: ${e.msg}")?;
-  let count = csv::recordCount(plan);
+  let plan = csv.parse(src).mapErr(fn(e) => "line ${e.line}, col ${e.col}: ${e.msg}")?;
+  let count = csv.recordCount(plan);
   let mut stations: Set[string] = Set.new();
   let mut rows: Array[Record] = Array.new();
   let mut r = 1;
   while r < count {
-    let text = string::from_bytes(csv::fieldBytes(src, plan, r, 2)).unwrapOr("?");
-    let f = parse::parseF64(text).mapErr(fn(e) => "row ${r} at ${e.pos}: ${e.msg}")?;
+    let text = string.from_bytes(csv.fieldBytes(src, plan, r, 2)).unwrapOr("?");
+    let f = parse.parseF64(text).mapErr(fn(e) => "row ${r} at ${e.pos}: ${e.msg}")?;
     let row = Record {
-      time: csv::fieldBytes(src, plan, r, 0),
-      station: csv::fieldBytes(src, plan, r, 1),
+      time: csv.fieldBytes(src, plan, r, 0),
+      station: csv.fieldBytes(src, plan, r, 1),
       temp_c: ((f - 32.0) * 5.0 / 9.0 * 10.0 + 0.5) as i32 as f64 / 10.0,
     };
-    if let Some(name) = string::from_bytes(row.station) {
+    if let Some(name) = string.from_bytes(row.station) {
       stations.add(name);
     }
     rows.push(row);
     r += 1;
   }
-  let text = json::serializeText(rows.toJson());
+  let text = json.serializeText(rows.toJson());
   println("rows  : ${count - 1} records, ${stations.len()} stations");
   println("json  : ${text}");
   // The tree reads back into the records it came from: the synthesized
   // decode, then each record's own toJson — the same bytes again.
   let read = text.intoBytes();
-  let back: Array[Record] = json::parseAs[Array[Record]](read).mapErr(
+  let back: Array[Record] = json.parseAs[Array[Record]](read).mapErr(
     fn(e) => "${e.msg} at ${e.pos}",
   )?;
-  if json::serializeText(back.toJson()) != text {
-    return Result::Err("round trip is not a fixed point");
+  if json.serializeText(back.toJson()) != text {
+    return Result.Err("round trip is not a fixed point");
   }
   println("round : ${back.len()} records read back identical");
-  Result::Ok(text.len())
+  Result.Ok(text.len())
 }

@@ -15,7 +15,7 @@ fn countUp(n: i32) -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let mut hits = 0;
   let mut i = 0;
@@ -26,10 +26,10 @@ fn main() -> i32 {
     }
     hits += i;
   }
-  let s = test::eqI32(s, "loop with break counts the passes it took", 15, hits);
+  let s = test.eqI32(s, "loop with break counts the passes it took", 15, hits);
 
-  let s = test::eqI32(s, "a diverging loop replaces the function's tail", 102, countUp(95));
+  let s = test.eqI32(s, "a diverging loop replaces the function's tail", 102, countUp(95));
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

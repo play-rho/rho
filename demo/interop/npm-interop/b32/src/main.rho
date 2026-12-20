@@ -34,26 +34,26 @@ import "rfc4648.rho";
 /// `b` in RFC 4648 base32: the standard alphabet (A-Z, 2-7) with
 /// padding — the spelling std/base64's encode speaks for base64.
 pub fn encode(b: Bytes) -> string {
-  rfc4648::encodeAll(b)
+  rfc4648.encodeAll(b)
 }
 
 /// The base32 of the UTF-8 bytes of `s`.
 pub fn encodeStr(s: string) -> string {
-  rfc4648::encodeStrAll(s)
+  rfc4648.encodeStrAll(s)
 }
 
 /// Strictly decode `s`: only the standard alphabet, only padded input,
 /// only the canonical spelling (`encode`'s exact output). A failure comes
 /// back as Err(DecodeErr { msg, pos }) with `pos` the CHARACTER index of
 /// the rejection.
-pub fn decode(s: string) -> Result[Bytes, rfc4648::DecodeErr] {
-  rfc4648::decodeAll(s)
+pub fn decode(s: string) -> Result[Bytes, rfc4648.DecodeErr] {
+  rfc4648.decodeAll(s)
 }
 
 /// Decode `s` and read the bytes as ASCII text; a decoded byte >= 0x80
 /// is the "non-ascii content" rejection (rho 0.1 has no code-point cast).
-pub fn decodeToStr(s: string) -> Result[string, rfc4648::DecodeErr] {
-  rfc4648::decodeToStrAll(s)
+pub fn decodeToStr(s: string) -> Result[string, rfc4648.DecodeErr] {
+  rfc4648.decodeToStrAll(s)
 }
 
 // ---- Crockford base32 (no padding, transcription-friendly) -----------
@@ -61,18 +61,18 @@ pub fn decodeToStr(s: string) -> Result[string, rfc4648::DecodeErr] {
 /// `b` in Crockford base32: the 0-9/A-Z-minus-ILOU alphabet, no padding
 /// — the spelling for human-transcribed identifiers.
 pub fn encodeCrockford(b: Bytes) -> string {
-  crockford::encodeAll(b)
+  crockford.encodeAll(b)
 }
 
 /// The Crockford base32 of the UTF-8 bytes of `s`.
 pub fn encodeCrockfordStr(s: string) -> string {
-  crockford::encodeStrAll(s)
+  crockford.encodeStrAll(s)
 }
 
 /// Decode a Crockford spelling: case folded, 'O' reads 0, 'I' and 'L'
 /// read 1, hyphens ignored (the spec's display grouping). There is no
 /// canonical-form law on this variant — any trailing bit pattern the
 /// characters carry is accepted and truncated to whole bytes.
-pub fn decodeCrockford(s: string) -> Result[Bytes, rfc4648::DecodeErr] {
-  crockford::decodeAll(s)
+pub fn decodeCrockford(s: string) -> Result[Bytes, rfc4648.DecodeErr] {
+  crockford.decodeAll(s)
 }

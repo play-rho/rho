@@ -300,11 +300,11 @@ describe("go-to-definition from a variant pattern and constructor (hole: variant
     "enum Shape { Circle(i32), Square(i32) }",
     "fn area(s: Shape) -> i32 {",
     "  match s {",
-    "    Shape::Circle(r) => 3 * r * r,",
-    "    Shape::Square(side) => side * side,",
+    "    Shape.Circle(r) => 3 * r * r,",
+    "    Shape.Square(side) => side * side,",
     "  }",
     "}",
-    "fn main() -> i32 { return area(Shape::Square(2)); }",
+    "fn main() -> i32 { return area(Shape.Square(2)); }",
   ].join("\n");
   h.open(uri, SOURCE);
 

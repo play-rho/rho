@@ -2,7 +2,7 @@
  * Method-call sugar over imported units: `recv.name(args)` where the
  * receiver's own surface has no `name` resolves to an imported unit's free
  * function whose first parameter takes the receiver —
- * `import "std/text"; s.contains(needle)` is `text::contains(s, needle)`.
+ * `import "std/text"; s.contains(needle)` is `text.contains(s, needle)`.
  *
  * The law under test:
  * - the sugar resolves through the ordinary call machinery (plain fn,
@@ -281,7 +281,7 @@ describe("method sugar over imported units", () => {
       }
       `,
       { "a.rho": TWICE_A, "b.rho": TWICE_B },
-      ["ambiguous between", "'a::twice(i32) -> i32'", "'b::twice(i32) -> i32'", "E0205"],
+      ["ambiguous between", "'a.twice(i32) -> i32'", "'b.twice(i32) -> i32'", "E0205"],
     );
   });
 
@@ -299,8 +299,8 @@ describe("method sugar over imported units", () => {
       }` },
       [
         "has no method 'substring'",
-        "'util::substring' is a free function of an imported unit",
-        "call it qualified with the receiver first: 'util::substring(n, ...)'",
+        "'util.substring' is a free function of an imported unit",
+        "call it qualified with the receiver first: 'util.substring(n, ...)'",
         "E0206",
       ],
     );
@@ -322,7 +322,7 @@ describe("method sugar over imported units", () => {
           return t;
         }`,
       },
-      ["has no method 'headSum'", "'view::headSum' is a free function of an imported unit", "call it qualified"],
+      ["has no method 'headSum'", "'view.headSum' is a free function of an imported unit", "call it qualified"],
     );
   });
 
@@ -401,7 +401,7 @@ describe("method sugar over imported units", () => {
       }
       `,
       { "util.rho": `pub fn thrice(x: i32, y: i32) -> i32 { return x * 3 + y; }` },
-      ["argument 2 of 'util::thrice'"],
+      ["argument 2 of 'util.thrice'"],
     );
   });
 });
@@ -409,7 +409,7 @@ describe("method sugar over imported units", () => {
 describe("method sugar on a generic call's result", () => {
   /**
    * The receiver here is a GENERIC call whose argument is a closure literal
-   * (`iter::map(xs, fn(s) => ...)`): the receiver's instantiated element type
+   * (`iter.map(xs, fn(s) => ...)`): the receiver's instantiated element type
    * enters the same sugar resolution as any other call result. The closure
    * argument was what refused the sugar — the receiver's replay re-checks it,
    * so only a closure whose own check added no ERROR may replay (its capture
@@ -425,7 +425,7 @@ describe("method sugar on a generic call's result", () => {
       import "std/text";
       fn main() -> i32 {
         let xs: Array[string] = ["a", "b"];
-        let line = iter::map(xs, fn(s) => "\${s}!").join(" ");
+        let line = iter.map(xs, fn(s) => "\${s}!").join(" ");
         if line == "a! b!" { return line.len(); }
         return 0;
       }
@@ -443,7 +443,7 @@ describe("method sugar on a generic call's result", () => {
       import "std/text";
       fn main() -> i32 {
         let xs: Array[string] = ["x", "y"];
-        let line = iter::map[string, string](xs, fn(s) => "\${s}?").join("-");
+        let line = iter.map[string, string](xs, fn(s) => "\${s}?").join("-");
         if line == "x?-y?" { return line.len(); }
         return 0;
       }
@@ -461,7 +461,7 @@ describe("method sugar on a generic call's result", () => {
       import "std/text";
       fn main() -> i32 {
         let xs: Array[string] = ["m", "n"];
-        let line = iter::map(xs, fn(s: string) -> string { "\${s}#" }).join(".");
+        let line = iter.map(xs, fn(s: string) -> string { "\${s}#" }).join(".");
         if line == "m#.n#" { return line.len(); }
         return 0;
       }
@@ -495,7 +495,7 @@ describe("method sugar on a generic call's result", () => {
       fn main() -> i32 {
         let base = 100;
         let xs: Array[string] = ["a", "b"];
-        let line = iter::map(xs, fn(s) => "\${base}\${s}").join(",");
+        let line = iter.map(xs, fn(s) => "\${base}\${s}").join(",");
         if line == "100a,100b" { return line.len(); }
         return 0;
       }
@@ -519,7 +519,7 @@ describe("method sugar on a generic call's result", () => {
       fn main() -> i32 {
         let p = P { n: 7 };
         let xs: Array[string] = ["a", "b"];
-        let line = iter::map(xs, fn(s) => "\${p.n + 1}\${s}").join("-");
+        let line = iter.map(xs, fn(s) => "\${p.n + 1}\${s}").join("-");
         if line == "8a-8b" { return line.len() * 10 + 1; }
         return 0;
       }
@@ -539,7 +539,7 @@ describe("method sugar on a generic call's result", () => {
       fn main() -> i32 {
         let p = P { n: 7 };
         let xs: Array[string] = ["a"];
-        let line = iter::map(xs, fn(s) => "\${p.n}\${s}").join(" ");
+        let line = iter.map(xs, fn(s) => "\${p.n}\${s}").join(" ");
         println(line);
         println("\${p.n}");
         0
@@ -569,7 +569,7 @@ describe("method sugar on a generic call's result", () => {
       impl Ctx {
         fn build(mut self) -> i32 {
           let xs: Array[string] = ["a", "b"];
-          return iter::map(xs, fn(s) => self.tag).join(" ").len();
+          return iter.map(xs, fn(s) => self.tag).join(" ").len();
         }
       }
       fn main() -> i32 {
@@ -585,7 +585,7 @@ describe("method sugar on a generic call's result", () => {
     );
     assert.equal(selfCapture.length, 1, `E0218 fires once, got ${JSON.stringify(selfCapture)}`);
     const hints = project.result.diagnostics.filter(
-      (d) => d.severity === "error" && d.message.includes("'text::join' is a free function"),
+      (d) => d.severity === "error" && d.message.includes("'text.join' is a free function"),
     );
     assert.equal(hints.length, 1, `the E0206 hint keeps the qualified spelling, got ${JSON.stringify(hints)}`);
   });
@@ -598,7 +598,7 @@ describe("method sugar on a generic call's result", () => {
       import "dup.rho";
       fn main() -> i32 {
         let xs: Array[string] = ["a", "b"];
-        return iter::map(xs, fn(s) => s).join(" ").len();
+        return iter.map(xs, fn(s) => s).join(" ").len();
       }
       `,
       {
@@ -608,7 +608,7 @@ describe("method sugar on a generic call's result", () => {
           return parts.get(0);
         }`,
       },
-      ["ambiguous between", "'text::join(Array[string], string) -> string'", "'dup::join(Array[string], string) -> string'", "E0205"],
+      ["ambiguous between", "'text.join(Array[string], string) -> string'", "'dup.join(Array[string], string) -> string'", "E0205"],
     );
   });
 
@@ -618,7 +618,7 @@ describe("method sugar on a generic call's result", () => {
       import "std/iter";
       fn main() -> i32 {
         let xs: Array[string] = ["a"];
-        return iter::map(xs, fn(s) => s).nosuch().len();
+        return iter.map(xs, fn(s) => s).nosuch().len();
       }
       `,
       { "std/iter": STD_ITER },
@@ -633,7 +633,7 @@ describe("method sugar on a generic call's result", () => {
       import "weird.rho";
       fn main() -> i32 {
         let xs: Array[string] = ["a"];
-        return iter::map(xs, fn(s) => s).join(",").len();
+        return iter.map(xs, fn(s) => s).join(",").len();
       }
       `,
       {
@@ -642,7 +642,7 @@ describe("method sugar on a generic call's result", () => {
           return parts.get(0);
         }`,
       },
-      ["has no method 'join'", "'weird::join' is a free function of an imported unit", "call it qualified"],
+      ["has no method 'join'", "'weird.join' is a free function of an imported unit", "call it qualified"],
     );
   });
 });
@@ -655,8 +655,8 @@ describe("method sugar when the receiver call's closure carries only a warning",
    * naming and deprecation lints key their sites; the unreachable-arm lint
    * keys its arms the same way), so a body whose only mark is a style lint
    * replays silently. Counting warnings here refused well-typed programs —
-   * `iter::map(xs, fn(snake_x) => snake_x * 2).sum()` failed with E0206
-   * while `iter::sum(iter::map(xs, fn(snake_x) => snake_x * 2))` compiled.
+   * `iter.map(xs, fn(snake_x) => snake_x * 2).sum()` failed with E0206
+   * while `iter.sum(iter.map(xs, fn(snake_x) => snake_x * 2))` compiled.
    */
 
   /** Compile a project and return its diagnostics; asserts on nothing. */
@@ -671,7 +671,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
       import "std/iter";
       fn main() -> i32 {
         let xs: Array[i32] = [1, 2, 3];
-        return iter::map(xs, fn(snake_x) => snake_x * 2).sum();
+        return iter.map(xs, fn(snake_x) => snake_x * 2).sum();
       }
       `,
       { "std/iter": STD_ITER },
@@ -685,7 +685,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
       import "std/iter";
       fn main() -> i32 {
         let xs: Array[i32] = [1, 2, 3];
-        let total = iter::map(xs, fn(snake_x) => snake_x * 2).sum();
+        let total = iter.map(xs, fn(snake_x) => snake_x * 2).sum();
         println(total);
         return total;
       }
@@ -702,7 +702,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
       import "std/iter";
       fn main() -> i32 {
         let xs: Array[i32] = [1, 2, 3];
-        return iter::map(xs, fn(x) => array_new().len() + x).sum();
+        return iter.map(xs, fn(x) => array_new().len() + x).sum();
       }
       `,
       { "std/iter": STD_ITER },
@@ -735,7 +735,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
       import "std/text";
       fn main() -> i32 {
         let xs: Array[i32] = [1, 2];
-        let line = iter::map(xs, fn(v: i32) -> string {
+        let line = iter.map(xs, fn(v: i32) -> string {
           match v {
             _ => "rest",
             1 => "one",
@@ -760,7 +760,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
   });
 
   it("a genuinely mismatched receiver keeps the E0206 hint (the banked repro's spelling)", () => {
-    // `iter::map` over i32 yields Array[i32]; text::join's first parameter is
+    // `iter.map` over i32 yields Array[i32]; text.join's first parameter is
     // Array[string], so nothing takes the receiver — the no-method error and
     // its qualified-call hint are the designed carriers, warning or not.
     expectProjectError(
@@ -769,12 +769,12 @@ describe("method sugar when the receiver call's closure carries only a warning",
       import "std/text";
       fn main() -> i32 {
         let xs: Array[i32] = [1, 2, 3];
-        let s = iter::map(xs, fn(x) => x * 2).join(" ");
+        let s = iter.map(xs, fn(x) => x * 2).join(" ");
         return s.len();
       }
       `,
       { "std/iter": STD_ITER, "std/text": STD_TEXT },
-      ["type 'Array[i32]' has no method 'join'", "'text::join' is a free function of an imported unit", "call it qualified"],
+      ["type 'Array[i32]' has no method 'join'", "'text.join' is a free function of an imported unit", "call it qualified"],
     );
   });
 
@@ -787,7 +787,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
       import "std/text";
       fn main() -> i32 {
         let xs: Array[i32] = [1, 2, 3];
-        let line = iter::map(xs, fn(x: i32) -> string { x }).join(" ");
+        let line = iter.map(xs, fn(x: i32) -> string { x }).join(" ");
         return line.len();
       }
       `,
@@ -799,7 +799,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
     );
     assert.equal(mismatches.length, 1, `exactly one E0200, got ${JSON.stringify(mismatches)}`);
     const hints = result.diagnostics.filter(
-      (d) => d.severity === "error" && d.message.includes("'text::join' is a free function"),
+      (d) => d.severity === "error" && d.message.includes("'text.join' is a free function"),
     );
     assert.equal(hints.length, 1, `the E0206 hint survives, got ${JSON.stringify(hints)}`);
   });

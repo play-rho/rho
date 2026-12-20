@@ -255,8 +255,8 @@ describe("tailrec: IR shape", () => {
       }
       fn len(c: Chain, acc: i32) -> i32 {
         match c {
-          Chain::End(_) => { return acc; }
-          Chain::More(_, rest) => { return len(rest, acc + 1); }
+          Chain.End(_) => { return acc; }
+          Chain.More(_, rest) => { return len(rest, acc + 1); }
         }
       }
       fn main() -> i32 { return 0; }
@@ -532,12 +532,12 @@ ${churn}
       }
       fn depth(e: E, acc: i32) -> i32 {
         match e {
-          E::Leaf(_) => { acc }
-          E::Node(v, rest) => { depth(rest, acc + v) }
+          E.Leaf(_) => { acc }
+          E.Node(v, rest) => { depth(rest, acc + v) }
         }
       }
       fn main() -> i32 {
-        let e = E::Node(1, E::Node(2, E::Node(3, E::Leaf(4))));
+        let e = E.Node(1, E.Node(2, E.Node(3, E.Leaf(4))));
         depth(e, 0)
       }
     `);
@@ -658,17 +658,17 @@ ${churn}
       impl Seq for Chain {
         fn total(self, acc: i32) -> i32 {
           match self {
-            Chain::End(v) => { return acc + v; }
-            Chain::More(v, rest) => { return rest.total(acc + v); }
+            Chain.End(v) => { return acc + v; }
+            Chain.More(v, rest) => { return rest.total(acc + v); }
           }
         }
       }
       fn build(n: i32, acc: Chain) -> Chain {
         if n == 0 { return acc; }
-        return build(n - 1, Chain::More(n, acc));
+        return build(n - 1, Chain.More(n, acc));
       }
       fn main() -> i32 {
-        let c = build(1000, Chain::End(0));
+        let c = build(1000, Chain.End(0));
         return c.total(0);
       }
     `);
@@ -795,22 +795,22 @@ describe("tailrec: mutual recursion (behavior)", () => {
       }
       fn walkA(c: Chain, acc: i32) -> i32 {
         match c {
-          Chain::End(v) => { acc + v }
-          Chain::More(v, rest) => { walkB(rest, acc + v) }
+          Chain.End(v) => { acc + v }
+          Chain.More(v, rest) => { walkB(rest, acc + v) }
         }
       }
       fn walkB(c: Chain, acc: i32) -> i32 {
         match c {
-          Chain::End(v) => { acc + v }
-          Chain::More(v, rest) => { walkA(rest, acc + v) }
+          Chain.End(v) => { acc + v }
+          Chain.More(v, rest) => { walkA(rest, acc + v) }
         }
       }
       fn build(n: i32, acc: Chain) -> Chain {
         if n == 0 { return acc; }
-        return build(n - 1, Chain::More(1, acc));
+        return build(n - 1, Chain.More(1, acc));
       }
       fn main() -> i32 {
-        let c = build(100000, Chain::End(7));
+        let c = build(100000, Chain.End(7));
         walkA(c, 0)
       }
     `);

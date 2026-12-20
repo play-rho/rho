@@ -19,7 +19,7 @@ import {
 /**
  * Cross-unit navigation, the seams by user value: references and rename that
  * reach a declaring unit's OTHER importers — from a use site, not only from
- * the declaration (renaming `lib::helper` from main.rho must not leave
+ * the declaration (renaming `lib.helper` from main.rho must not leave
  * main.rho's sibling importer of lib.rho behind, and a std fn's references
  * must cross into the project's files) — the toolchain's std being read-only
  * to rename (vendored std renames like any project file), and workspace
@@ -139,7 +139,7 @@ function refsProject(): RefsProject {
     'import "lib.rho";',
     "",
     "fn main() -> i32 {",
-    "  lib::helper(1) + lib::helper(3)",
+    "  lib.helper(1) + lib.helper(3)",
     "}",
     "",
   ].join("\n");
@@ -147,7 +147,7 @@ function refsProject(): RefsProject {
     'import "lib.rho";',
     "",
     "fn other() -> i32 {",
-    "  lib::helper(2)",
+    "  lib.helper(2)",
     "}",
     "",
   ].join("\n");
@@ -182,7 +182,7 @@ describe("references and rename across a unit's importers", () => {
       // and other.rho imports it too.
       const refs = h.request("textDocument/references", {
         textDocument: { uri: p.mainUri },
-        position: positionOf(p.main, "lib::helper(3)", "lib::".length),
+        position: positionOf(p.main, "lib.helper(3)", "lib.".length),
         context: { includeDeclaration: true },
       }) as Array<{ uri: string; range: LspRange }>;
       const uris = new Set(refs.map((r) => r.uri));
@@ -202,7 +202,7 @@ describe("references and rename across a unit's importers", () => {
       h.open(p.mainUri, p.main);
       const refs = h.request("textDocument/references", {
         textDocument: { uri: p.mainUri },
-        position: positionOf(p.main, "lib::helper(3)", "lib::".length),
+        position: positionOf(p.main, "lib.helper(3)", "lib.".length),
         context: { includeDeclaration: false },
       }) as Array<{ uri: string; range: LspRange }>;
       assert.equal(refs.length, 3, "two uses in main and one in other.rho, no declaration");
@@ -219,7 +219,7 @@ describe("references and rename across a unit's importers", () => {
       h.open(p.mainUri, p.main);
       const edit = h.request("textDocument/rename", {
         textDocument: { uri: p.mainUri },
-        position: positionOf(p.main, "lib::helper(3)", "lib::".length),
+        position: positionOf(p.main, "lib.helper(3)", "lib.".length),
         newName: "transform",
       }) as WorkspaceEdit;
       const byUri = new Map(
@@ -238,7 +238,7 @@ describe("references and rename across a unit's importers", () => {
       writeFileSync(join(p.dir, "lib.rho"), applyEdits(p.lib, libEdits));
       const renamedOther = applyEdits(p.other, otherEdits);
       writeFileSync(join(p.dir, "other.rho"), renamedOther);
-      assert.match(renamedOther, /lib::transform\(2\)/, "the sibling's qualified use renames");
+      assert.match(renamedOther, /lib.transform\(2\)/, "the sibling's qualified use renames");
       for (const root of ["main.rho", "other.rho"]) {
         const checked = checkProject(readFileSync(join(p.dir, root), "utf8"), {
           path: join(p.dir, root),
@@ -293,7 +293,7 @@ describe("std units in references and rename", () => {
       'import "std/text";',
       "",
       "fn main() -> i32 {",
-      '  let up = text::toUpper("hi");',
+      '  let up = text.toUpper("hi");',
       "  0",
       "}",
       "",
@@ -302,7 +302,7 @@ describe("std units in references and rename", () => {
       'import "std/text";',
       "",
       "fn other() -> i32 {",
-      '  text::toUpper("x");',
+      '  text.toUpper("x");',
       "  0",
       "}",
       "",
@@ -330,7 +330,7 @@ describe("std units in references and rename", () => {
       h.open(p.mainUri, p.main);
       const refs = h.request("textDocument/references", {
         textDocument: { uri: p.mainUri },
-        position: positionOf(p.main, "text::toUpper", "text::".length),
+        position: positionOf(p.main, "text.toUpper", "text.".length),
         context: { includeDeclaration: true },
       }) as Array<{ uri: string; range: LspRange }>;
       const uris = new Set(refs.map((r) => r.uri));
@@ -368,7 +368,7 @@ describe("std units in references and rename", () => {
     try {
       const h = createHarness();
       h.open(p.mainUri, p.main);
-      const caret = positionOf(p.main, "text::toUpper", "text::".length);
+      const caret = positionOf(p.main, "text.toUpper", "text.".length);
       const prep = h.request("textDocument/prepareRename", {
         textDocument: { uri: p.mainUri },
         position: caret,
@@ -411,7 +411,7 @@ describe("std units in references and rename", () => {
         'import "std/text";',
         "",
         "fn main() -> i32 {",
-        '  let up = text::toUpper("hi");',
+        '  let up = text.toUpper("hi");',
         "  0",
         "}",
         "",
@@ -422,7 +422,7 @@ describe("std units in references and rename", () => {
       h.open(mainUri, main);
       const edit = h.request("textDocument/rename", {
         textDocument: { uri: mainUri },
-        position: positionOf(main, "text::toUpper", "text::".length),
+        position: positionOf(main, "text.toUpper", "text.".length),
         newName: "shout",
       }) as WorkspaceEdit;
       const byUri = new Map(
@@ -500,7 +500,7 @@ describe("workspace symbols over dependency units", () => {
         'import "std/text";',
         "",
         "fn main() -> i32 {",
-        '  let up = text::toUpper("hi");',
+        '  let up = text.toUpper("hi");',
         "  0",
         "}",
         "",

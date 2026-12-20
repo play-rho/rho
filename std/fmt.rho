@@ -5,8 +5,8 @@
 /// THE SPEC. Formatting is driven by a plain struct — no parsed
 /// mini-language — so the API stays explicit and every field is checkable:
 ///
-///   let s = fmt::Spec { prec: 3, ..fmt::spec() };  // defaults, overridden
-///   println(fmt::f64(x, s));        // usable directly from println
+///   let s = fmt.Spec { prec: 3, ..fmt.spec() };  // defaults, overridden
+///   println(fmt.f64(x, s));        // usable directly from println
 ///
 ///   Spec {
 ///     width: i32,  // minimum WIDTH of the whole result, in characters;
@@ -35,7 +35,7 @@
 /// Number mantissa). Zero-padding and width apply to the signed string as
 /// a whole.
 ///
-/// THE F64 FIXED LAW. fmt::f64 prints the fixed-point form with exactly
+/// THE F64 FIXED LAW. fmt.f64 prints the fixed-point form with exactly
 /// `prec` digits after the point, and the digits are defined to agree with
 /// JavaScript's Number.prototype.toFixed BIT FOR BIT, including rounding:
 ///   - The exact binary value is rounded ONCE, at the final decimal digit,
@@ -118,11 +118,11 @@
 /// the infinities return unchanged; `digits` clamps into 0..=27 like
 /// the fixed path's precision.
 ///
-/// STRINGS. fmt::str applies width and alignment; a positive `prec`
+/// STRINGS. fmt.str applies width and alignment; a positive `prec`
 /// TRUNCATES from the left edge to that many CHARACTERS (multibyte safe:
 /// a truncated string never splits a code point). `zero` and the number
 /// signs do not apply. The shared default spec carries prec 6, so
-/// `str(s, spec())` is a six-character cut — since 1.3 `fmt::text` is
+/// `str(s, spec())` is a six-character cut — since 1.3 `fmt.text` is
 /// the no-truncation twin (width and alignment, prec ignored) for
 /// whole-string padding.
 ///
@@ -138,9 +138,9 @@
 ///   // Zero padding applies to the SIGNED string as a whole: the zeros
 ///   // go after the sign. Radix 16 spells lower case by default; `upper`
 ///   // spells the A-F.
-///   println(fmt::i32(-7, fmt::Spec { width: 6, zero: true, ..fmt::spec() }));
-///   println(fmt::i32(255, fmt::Spec { radix: 16, upper: true, ..fmt::spec() }));
-///   println(fmt::i32(-255, fmt::Spec { radix: 16, ..fmt::spec() }));
+///   println(fmt.i32(-7, fmt.Spec { width: 6, zero: true, ..fmt.spec() }));
+///   println(fmt.i32(255, fmt.Spec { radix: 16, upper: true, ..fmt.spec() }));
+///   println(fmt.i32(-255, fmt.Spec { radix: 16, ..fmt.spec() }));
 ///   0
 /// }
 /// ```
@@ -168,7 +168,7 @@ pub struct Spec {
 
 /// The default spec: width 0 (no padding), precision 6, right alignment,
 /// space padding, no '+', radix 10, lower-case hex. Callers override knobs
-/// through a struct update over it — `Spec { prec: 3, ..fmt::spec() }` —
+/// through a struct update over it — `Spec { prec: 3, ..fmt.spec() }` —
 /// so a column is one immutable binding, never a mutated one.
 pub fn spec() -> Spec {
   Spec { width: 0, prec: 6, left: false, zero: false, plus: false, radix: 10, upper: false }
@@ -208,7 +208,7 @@ pub fn i64(v: i64, s: Spec) -> string {
   pad(out, s, true)
 }
 
-// The digits of `v` (which may be negative, i64::MIN included) in `radix`,
+// The digits of `v` (which may be negative, i64.MIN included) in `radix`,
 // most significant first, no sign. The accumulator works on `v` itself —
 // division truncates toward zero and the digit is `-(v % radix)` — so the
 // most negative i64 never needs negating.
@@ -268,8 +268,8 @@ fn digitStr(d: i32, upper: bool) -> string {
 ///   // prec 2 rounds the exact binary value ONCE, at the final digit,
 ///   // ties away from zero (0.125 is a dyadic tie); a negative input
 ///   // keeps its "-" even when the magnitude rounds to zero.
-///   println(fmt::f64(0.125, fmt::Spec { prec: 2, ..fmt::spec() }));
-///   println(fmt::f64(-1e-7, fmt::Spec { prec: 2, ..fmt::spec() }));
+///   println(fmt.f64(0.125, fmt.Spec { prec: 2, ..fmt.spec() }));
+///   println(fmt.f64(-1e-7, fmt.Spec { prec: 2, ..fmt.spec() }));
 ///   0
 /// }
 /// ```
@@ -382,8 +382,8 @@ fn placePoint(dec: string, p: i32) -> string {
 /// fn main() -> i32 {
 ///   // The exponential form carries prec digits after the point; a
 ///   // carry at the top moves the exponent up and drops the last digit.
-///   println(fmt::f64Exp(10625.0, fmt::Spec { prec: 3, ..fmt::spec() }));
-///   println(fmt::f64Exp(9.95, fmt::Spec { prec: 0, ..fmt::spec() }));
+///   println(fmt.f64Exp(10625.0, fmt.Spec { prec: 3, ..fmt.spec() }));
+///   println(fmt.f64Exp(9.95, fmt.Spec { prec: 0, ..fmt.spec() }));
 ///   0
 /// }
 /// ```
@@ -522,44 +522,44 @@ fn decompose(ax: f64) -> (i64, i32) {
 fn roundScaledDigits(m: i64, e2: i32, q: i32) -> string {
   let t = e2 + q;
   if q >= 0 {
-    let n = bigint::fromI64(m);
-    bigint::mulPow5(n, q);
+    let n = bigint.fromI64(m);
+    bigint.mulPow5(n, q);
     if t >= 0 {
-      let shifted = bigint::shl(n, t);
-      return bigint::toDecimalString(shifted);
+      let shifted = bigint.shl(n, t);
+      return bigint.toDecimalString(shifted);
     }
     let k = 0 - t;
-    let qr = bigint::shrRem(n, k);
+    let qr = bigint.shrRem(n, k);
     let quo = qr.0;
     let r = qr.1;
-    let half = bigint::pow2(k - 1);
-    if bigint::compare(r, half) >= 0 {
-      bigint::addOne(quo);
+    let half = bigint.pow2(k - 1);
+    if bigint.compare(r, half) >= 0 {
+      bigint.addOne(quo);
     }
-    return bigint::toDecimalString(quo);
+    return bigint.toDecimalString(quo);
   }
   let d = 0 - q;
   if t >= 0 {
-    let big = bigint::shl(bigint::fromI64(m), t);
+    let big = bigint.shl(bigint.fromI64(m), t);
     // Snapshot 2*M before dividing: divmodSmall overwrites its argument in
     // place, and the round-up decision below needs the pre-division value.
-    let twice = bigint::shl(big, 1);
+    let twice = bigint.shl(big, 1);
     let mut quo = big;
     let mut left = d;
     while left > 0 {
-      let qr = bigint::divmodSmall(quo, 5);
+      let qr = bigint.divmodSmall(quo, 5);
       quo = qr.0;
       left -= 1;
     }
     // Round up iff 2*M >= (2*Q + 1) * 5^d, i.e. the discarded remainder is
     // at least half the divisor (ties go up: away from zero, all positive).
-    let rhs = bigint::shl(quo, 1);
-    bigint::addOne(rhs);
-    bigint::mulPow5(rhs, d);
-    if bigint::compare(twice, rhs) >= 0 {
-      bigint::addOne(quo);
+    let rhs = bigint.shl(quo, 1);
+    bigint.addOne(rhs);
+    bigint.mulPow5(rhs, d);
+    if bigint.compare(twice, rhs) >= 0 {
+      bigint.addOne(quo);
     }
-    return bigint::toDecimalString(quo);
+    return bigint.toDecimalString(quo);
   }
   // t < 0: denominator 5^d * 2^-t fits i64 (bounded by 2m, since the value
   // rounds to at least 1), so this branch is plain i64 arithmetic.
@@ -577,7 +577,7 @@ fn roundScaledDigits(m: i64, e2: i32, q: i32) -> string {
   if r * 2 >= den {
     n += 1;
   }
-  bigint::toDecimalString(bigint::fromI64(n))
+  bigint.toDecimalString(bigint.fromI64(n))
 }
 
 // The decimal exponent g of a positive finite nonzero ax — the unique g
@@ -610,24 +610,24 @@ fn decimalExp(m: i64, e2: i32) -> i32 {
 // two otherwise).
 fn gePow10(m: i64, e2: i32, g: i32) -> bool {
   if g >= 0 {
-    let lhs = bigint::fromI64(m);
-    bigint::mulPow5(lhs, g);
-    let rhs = bigint::fromI64(1);
-    bigint::mulPow5(rhs, 2 * g);
+    let lhs = bigint.fromI64(m);
+    bigint.mulPow5(lhs, g);
+    let rhs = bigint.fromI64(1);
+    bigint.mulPow5(rhs, 2 * g);
     if e2 >= g {
-      return bigint::compare(bigint::shl(lhs, e2 - g), rhs) >= 0;
+      return bigint.compare(bigint.shl(lhs, e2 - g), rhs) >= 0;
     }
-    return bigint::compare(lhs, bigint::shl(rhs, g - e2)) >= 0;
+    return bigint.compare(lhs, bigint.shl(rhs, g - e2)) >= 0;
   }
   let h = 0 - g;
-  let lhs = bigint::fromI64(m);
-  bigint::mulPow5(lhs, h);
+  let lhs = bigint.fromI64(m);
+  bigint.mulPow5(lhs, h);
   let s = e2 + h;
   if s >= 0 {
     return true;
   }
-  let rhs = bigint::shl(bigint::fromI64(1), 0 - s);
-  bigint::compare(lhs, rhs) >= 0
+  let rhs = bigint.shl(bigint.fromI64(1), 0 - s);
+  bigint.compare(lhs, rhs) >= 0
 }
 
 // An exact power of two, -1074 <= k <= 1024: every factor below is a
@@ -684,10 +684,10 @@ fn ilogbAbs(ax: f64) -> i32 {
 /// fn main() -> i32 {
 ///   // The binary 2.675 is 2.67499..., so the template's one rounding at
 ///   // the final digit shows 2.67; the decimal reading is 2.68.
-///   println(fmt::fixed(2.675, 2));
-///   println(fmt::roundHalfAway(2.675, 2));
-///   println(fmt::roundHalfAway(-0.5, 0));
-///   println(fmt::roundHalfAway(1.005, 2) * 100.0);
+///   println(fmt.fixed(2.675, 2));
+///   println(fmt.roundHalfAway(2.675, 2));
+///   println(fmt.roundHalfAway(-0.5, 0));
+///   println(fmt.roundHalfAway(1.005, 2) * 100.0);
 ///   0
 /// }
 /// ```
@@ -781,8 +781,8 @@ pub fn roundHalfAway(v: f64, digits: i32) -> f64 {
 /// fn main() -> i32 {
 ///   // 1.1 as digits 11 at the -1 power reads back the binary double
 ///   // nearest the decimal — the exact conversion, not a multiply chain.
-///   println(fmt::decimalToF64("11", -1, false) == 1.1);
-///   println(fmt::decimalToF64("1", -30, true));
+///   println(fmt.decimalToF64("11", -1, false) == 1.1);
+///   println(fmt.decimalToF64("1", -30, true));
 ///   0
 /// }
 /// ```
@@ -955,8 +955,8 @@ fn assemble(m: i64, e2: i32, neg: bool) -> f64 {
 // exact decimal parser; std/bigint carries the arithmetic.
 
 fn exactSlow(dec: string, exp: i32, neg: bool) -> f64 {
-  let none = bigint::fromI64(0);
-  let num = match bigint::fromDecimalString(dec) {
+  let none = bigint.fromI64(0);
+  let num = match bigint.fromDecimalString(dec) {
     Some(v) => v,
     None => none,
   };
@@ -964,7 +964,7 @@ fn exactSlow(dec: string, exp: i32, neg: bool) -> f64 {
     if exp >= 310 {
       return makeInf(neg); // N >= 1, so the value passes 2^1024
     }
-    let prod = bigint::mul(num, bigPow5(exp));
+    let prod = bigint.mul(num, bigPow5(exp));
     let bl = bigBitLen(prod);
     let exp2 = bl + exp - 1;
     if exp2 >= 1024 {
@@ -1011,11 +1011,11 @@ fn exactSlow(dec: string, exp: i32, neg: bool) -> f64 {
   let mut e2 = guess;
   let shift = k + guess + 1;
   if shift >= 0 {
-    if bigint::compare(num, bigint::shl(den, shift)) >= 0 {
+    if bigint.compare(num, bigint.shl(den, shift)) >= 0 {
       e2 = guess + 1;
     }
   } else {
-    if bigint::compare(bigint::shl(num, 0 - shift), den) >= 0 {
+    if bigint.compare(bigint.shl(num, 0 - shift), den) >= 0 {
       e2 = guess + 1;
     }
   }
@@ -1074,24 +1074,24 @@ fn exactSlow(dec: string, exp: i32, neg: bool) -> f64 {
 
 // 5^k as a fresh bignum (k >= 0).
 fn bigPow5(k: i32) -> Array[i64] {
-  let a = bigint::fromI64(1);
-  bigint::mulPow5(a, k);
+  let a = bigint.fromI64(1);
+  bigint.mulPow5(a, k);
   a
 }
 
 // A fresh copy of a bignum (add with zero shares no limbs).
 fn bigCopy(a: Array[i64]) -> Array[i64] {
-  bigint::add(a, bigint::fromI64(0))
+  bigint.add(a, bigint.fromI64(0))
 }
 
 // The bit length of a positive bignum (0 for zero), on a copy: the
 // in-place halving must not touch the caller's number.
 fn bigBitLen(a: Array[i64]) -> i32 {
   let mut x = bigCopy(a);
-  let zero = bigint::fromI64(0);
+  let zero = bigint.fromI64(0);
   let mut bits = 0;
-  while bigint::compare(x, zero) > 0 {
-    bigint::divmodSmall(x, 2);
+  while bigint.compare(x, zero) > 0 {
+    bigint.divmodSmall(x, 2);
     bits += 1;
   }
   bits
@@ -1099,7 +1099,7 @@ fn bigBitLen(a: Array[i64]) -> i32 {
 
 // The number as an i64 (the callers only ask when it fits); a miss is 0.
 fn bigToI64(a: Array[i64]) -> i64 {
-  match bigint::toI64(a) {
+  match bigint.toI64(a) {
     Some(v) => v,
     None => 0,
   }
@@ -1119,21 +1119,21 @@ fn roundRatio(a: Array[i64], b: Array[i64], t: i32) -> Array[i64] {
   let mut num = a;
   let mut den = b;
   if t < 0 {
-    num = bigint::shl(a, 0 - t);
+    num = bigint.shl(a, 0 - t);
   } else {
     if t > 0 {
-      den = bigint::shl(b, t);
+      den = bigint.shl(b, t);
     }
   }
   let dm = bigDivmod(num, den);
-  let twice = bigint::add(dm.1, dm.1);
-  let c = bigint::compare(twice, den);
+  let twice = bigint.add(dm.1, dm.1);
+  let c = bigint.compare(twice, den);
   if c > 0 {
-    bigint::addOne(dm.0);
+    bigint.addOne(dm.0);
     return dm.0;
   }
   if c == 0 && bigIsOdd(dm.0) {
-    bigint::addOne(dm.0);
+    bigint.addOne(dm.0);
     return dm.0;
   }
   dm.0
@@ -1146,14 +1146,14 @@ fn roundRatio(a: Array[i64], b: Array[i64], t: i32) -> Array[i64] {
 fn bigDivmod(a: Array[i64], b: Array[i64]) -> (Array[i64], Array[i64]) {
   let mut bits: Array[i32] = Array.new();
   let mut cur = a;
-  let zero = bigint::fromI64(0);
-  while bigint::compare(cur, zero) > 0 {
-    let qr = bigint::divmodSmall(cur, 2);
+  let zero = bigint.fromI64(0);
+  while bigint.compare(cur, zero) > 0 {
+    let qr = bigint.divmodSmall(cur, 2);
     bits.push(qr.1 as i32);
   }
   let mut n = bits.len();
   let mut quo: Array[i64] = Array.new();
-  let mut rem = bigint::fromI64(0);
+  let mut rem = bigint.fromI64(0);
   while n > 0 {
     n -= 1;
     // quo *= 2 in place (the long division's quotient shift), 30-bit limbs.
@@ -1168,13 +1168,13 @@ fn bigDivmod(a: Array[i64], b: Array[i64]) -> (Array[i64], Array[i64]) {
     if carry > 0 {
       quo.push(carry & 0x3FFFFFFF);
     }
-    rem = bigint::shl(rem, 1);
+    rem = bigint.shl(rem, 1);
     if bits[n] == 1 {
-      bigint::addOne(rem);
+      bigint.addOne(rem);
     }
-    if bigint::compare(rem, b) >= 0 {
-      rem = bigint::sub(rem, b);
-      bigint::addOne(quo);
+    if bigint.compare(rem, b) >= 0 {
+      rem = bigint.sub(rem, b);
+      bigint.addOne(quo);
     }
   }
   let outPair = (quo, rem);
@@ -1186,7 +1186,7 @@ fn bigDivmod(a: Array[i64], b: Array[i64]) -> (Array[i64], Array[i64]) {
 /// `v` honoring width, alignment, and truncation to `prec` characters
 /// (positive `prec` only; see the module header). THE DEFAULT SPEC IS A
 /// TRUNCATION for strings: `spec()` carries prec 6 (the f64 default), so
-/// `str(s, fmt::spec())` keeps the FIRST SIX characters — the law the
+/// `str(s, fmt.spec())` keeps the FIRST SIX characters — the law the
 /// interpolation specs share. A caller padding or aligning whole text
 /// wants `text` below, whose law ignores prec.
 pub fn str(v: string, s: Spec) -> string {
@@ -1204,7 +1204,7 @@ pub fn str(v: string, s: Spec) -> string {
 /// prec 6 for the float family, and `str`'s positive-prec law turns
 /// that into a six-character cut — the trap every whole-string padding
 /// site hit; `text` is the spelling that cannot cut, so a column of
-/// names pads without anyone re-deriving `Spec { prec: 0, ..fmt::spec()
+/// names pads without anyone re-deriving `Spec { prec: 0, ..fmt.spec()
 /// }` per site. A caller who WANTS the cut spells `str` (positive prec
 /// truncates from the left edge, multibyte safe).
 ///
@@ -1217,8 +1217,8 @@ pub fn str(v: string, s: Spec) -> string {
 ///   // Same default spec, two laws: str keeps the first six characters
 ///   // (prec 6 is the shared default), text cannot cut — seven
 ///   // characters ride whole, left-aligned and padded to the width.
-///   println("[${fmt::str("glyphs!", fmt::spec())}]");
-///   println("[${fmt::text("glyphs!", fmt::Spec { width: 9, left: true, ..fmt::spec() })}]");
+///   println("[${fmt.str("glyphs!", fmt.spec())}]");
+///   println("[${fmt.text("glyphs!", fmt.Spec { width: 9, left: true, ..fmt.spec() })}]");
 ///   0
 /// }
 /// ```

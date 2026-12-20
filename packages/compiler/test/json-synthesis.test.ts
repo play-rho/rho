@@ -113,15 +113,15 @@ describe("the synthesized ToJson/FromJson impls", () => {
 
       fn main() -> Result[i32, string] {
         let s = Sensor { label: "attic", reading: 42, ratio: 2.5, raw: "b".intoBytes(), active: true };
-        let doc = json::serializeText(s.toJson());
+        let doc = json.serializeText(s.toJson());
         if doc != "{\\"active\\":true,\\"label\\":\\"attic\\",\\"ratio\\":2.5,\\"raw\\":\\"b\\",\\"reading\\":42}" {
-          return Result::Err("shape");
+          return Result.Err("shape");
         }
-        let back: Sensor = json::parseAs[Sensor](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
-        if json::serializeText(back.toJson()) != doc {
-          return Result::Err("not a fixed point");
+        let back: Sensor = json.parseAs[Sensor](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
+        if json.serializeText(back.toJson()) != doc {
+          return Result.Err("not a fixed point");
         }
-        Result::Ok(0)
+        Result.Ok(0)
       }
     `,
       0,
@@ -141,18 +141,18 @@ describe("the synthesized ToJson/FromJson impls", () => {
       }
 
       fn main() -> Result[i32, string] {
-        if json::serializeText(Event::Boot.toJson()) != "\\"Boot\\"" {
-          return Result::Err("bare shape");
+        if json.serializeText(Event.Boot.toJson()) != "\\"Boot\\"" {
+          return Result.Err("bare shape");
         }
-        let doc = json::serializeText(Event::Move(3, 4).toJson());
+        let doc = json.serializeText(Event.Move(3, 4).toJson());
         if doc != "{\\"tag\\":\\"Move\\",\\"values\\":[3,4]}" {
-          return Result::Err("payload shape");
+          return Result.Err("payload shape");
         }
-        let back: Event = json::parseAs[Event](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
-        if json::serializeText(back.toJson()) != doc {
-          return Result::Err("not a fixed point");
+        let back: Event = json.parseAs[Event](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
+        if json.serializeText(back.toJson()) != doc {
+          return Result.Err("not a fixed point");
         }
-        Result::Ok(0)
+        Result.Ok(0)
       }
     `,
       0,
@@ -171,19 +171,19 @@ describe("the synthesized ToJson/FromJson impls", () => {
       }
 
       fn main() -> Result[i32, string] {
-        let c = Chain { val: 1, next: Option::Some(Chain { val: 2, next: Option::None }) };
-        let doc = json::serializeText(c.toJson());
+        let c = Chain { val: 1, next: Option.Some(Chain { val: 2, next: Option.None }) };
+        let doc = json.serializeText(c.toJson());
         if doc != "{\\"next\\":{\\"next\\":null,\\"val\\":2},\\"val\\":1}" {
-          return Result::Err("chain shape");
+          return Result.Err("chain shape");
         }
-        if json::serializeText(Result::Err("x").toJson()) != "{\\"err\\":\\"x\\"}" {
-          return Result::Err("result shape");
+        if json.serializeText(Result.Err("x").toJson()) != "{\\"err\\":\\"x\\"}" {
+          return Result.Err("result shape");
         }
-        let back: Chain = json::parseAs[Chain](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
-        if json::serializeText(back.toJson()) != doc {
-          return Result::Err("not a fixed point");
+        let back: Chain = json.parseAs[Chain](doc.intoBytes()).mapErr(fn(e) => e.msg)?;
+        if json.serializeText(back.toJson()) != doc {
+          return Result.Err("not a fixed point");
         }
-        Result::Ok(0)
+        Result.Ok(0)
       }
     `,
       0,
@@ -200,30 +200,30 @@ describe("the synthesized ToJson/FromJson impls", () => {
         n: i32,
       }
 
-      impl json::ToJson for Custom {
-        fn toJson(self) -> json::Json {
-          json::Json::Str("custom".intoBytes())
+      impl json.ToJson for Custom {
+        fn toJson(self) -> json.Json {
+          json.Json.Str("custom".intoBytes())
         }
       }
 
-      impl json::FromJson for Custom {
-        fn fromJson(v: json::Json) -> Result[Custom, json::JErr] {
-          match json::asText(v) {
-            Option::Some("custom") => Result::Ok(Custom { n: 99 }),
-            _ => Result::Err(json::JErr { msg: "not the custom spelling", pos: 0 - 1 }),
+      impl json.FromJson for Custom {
+        fn fromJson(v: json.Json) -> Result[Custom, json.JErr] {
+          match json.asText(v) {
+            Option.Some("custom") => Result.Ok(Custom { n: 99 }),
+            _ => Result.Err(json.JErr { msg: "not the custom spelling", pos: 0 - 1 }),
           }
         }
       }
 
       fn main() -> Result[i32, string] {
-        if json::serializeText(Custom { n: 1 }.toJson()) != "\\"custom\\"" {
-          return Result::Err("user toJson did not win");
+        if json.serializeText(Custom { n: 1 }.toJson()) != "\\"custom\\"" {
+          return Result.Err("user toJson did not win");
         }
-        let back: Custom = json::parseAs[Custom]("\\"custom\\"".intoBytes()).mapErr(fn(e) => e.msg)?;
+        let back: Custom = json.parseAs[Custom]("\\"custom\\"".intoBytes()).mapErr(fn(e) => e.msg)?;
         if back.n != 99 {
-          return Result::Err("user fromJson did not win");
+          return Result.Err("user fromJson did not win");
         }
-        Result::Ok(0)
+        Result.Ok(0)
       }
     `,
       0,
@@ -231,7 +231,7 @@ describe("the synthesized ToJson/FromJson impls", () => {
     );
   });
 
-  it("a T: json::ToJson bound materializes the compiler-provided impl", async () => {
+  it("a T: json.ToJson bound materializes the compiler-provided impl", async () => {
     await runMain(
       `
       import "std/json";
@@ -240,8 +240,8 @@ describe("the synthesized ToJson/FromJson impls", () => {
         x: i32,
       }
 
-      fn write[T: json::ToJson](v: T) -> string {
-        json::serializeText(v.toJson())
+      fn write[T: json.ToJson](v: T) -> string {
+        json.serializeText(v.toJson())
       }
 
       fn main() -> i32 {
@@ -270,7 +270,7 @@ describe("the synthesized ToJson/FromJson impls", () => {
         return t.len();
       }
     `,
-      "type 'Holder' has no compiler-provided ToJson impl: a 'Map[string, i32]' member has no document order (the table's member order is its history, not a law) — write 'impl json::ToJson for Holder' to spell the tree yourself",
+      "type 'Holder' has no compiler-provided ToJson impl: a 'Map[string, i32]' member has no document order (the table's member order is its history, not a law) — write 'impl json.ToJson for Holder' to spell the tree yourself",
     );
   });
 
@@ -292,7 +292,7 @@ describe("the synthesized ToJson/FromJson impls", () => {
         return t.len();
       }
     `,
-      "type 'Holder' has no compiler-provided ToJson impl: a 'weak[Other]' member has no tree form — write 'impl json::ToJson for Holder' to spell the tree yourself",
+      "type 'Holder' has no compiler-provided ToJson impl: a 'weak[Other]' member has no tree form — write 'impl json.ToJson for Holder' to spell the tree yourself",
     );
   });
 
@@ -306,11 +306,11 @@ describe("the synthesized ToJson/FromJson impls", () => {
       }
 
       fn main() -> Result[i32, string] {
-        let m: Missing = json::parseAs[Missing]("{}".intoBytes()).mapErr(fn(e) => e.msg)?;
-        return Result::Ok(m.bag.len());
+        let m: Missing = json.parseAs[Missing]("{}".intoBytes()).mapErr(fn(e) => e.msg)?;
+        return Result.Ok(m.bag.len());
       }
     `,
-      "'Missing' does not implement 'json::FromJson' (bound of parameter 'T' in 'json::parseAs')",
+      "'Missing' does not implement 'json.FromJson' (bound of parameter 'T' in 'json.parseAs')",
     );
   });
 
@@ -323,9 +323,9 @@ describe("the synthesized ToJson/FromJson impls", () => {
         x: i32,
       }
 
-      impl json::FromJson for P {
-        fn fromJson(v: json::Json) -> Result[P, json::JErr] {
-          Result::Ok(P { x: 1 })
+      impl json.FromJson for P {
+        fn fromJson(v: json.Json) -> Result[P, json.JErr] {
+          Result.Ok(P { x: 1 })
         }
         fn extra(self) -> i32 {
           0
@@ -346,9 +346,9 @@ describe("the synthesized ToJson/FromJson impls", () => {
         x: i32,
       }
 
-      impl json::FromJson for P {
-        fn fromJson(self, v: json::Json) -> Result[P, json::JErr] {
-          Result::Ok(P { x: 1 })
+      impl json.FromJson for P {
+        fn fromJson(self, v: json.Json) -> Result[P, json.JErr] {
+          Result.Ok(P { x: 1 })
         }
       }
 
@@ -366,9 +366,9 @@ describe("the synthesized ToJson/FromJson impls", () => {
         a: T,
       }
 
-      impl json::FromJson for Pair[T] {
-        fn fromJson(v: json::Json) -> Result[Pair[T], json::JErr] {
-          Result::Err(json::JErr { msg: "no", pos: 0 - 1 })
+      impl json.FromJson for Pair[T] {
+        fn fromJson(v: json.Json) -> Result[Pair[T], json.JErr] {
+          Result.Err(json.JErr { msg: "no", pos: 0 - 1 })
         }
       }
 
@@ -382,9 +382,9 @@ describe("the synthesized ToJson/FromJson impls", () => {
       `
       import "std/json";
 
-      impl json::FromJson for i32 {
-        fn fromJson(v: json::Json) -> Result[i32, json::JErr] {
-          Result::Ok(1)
+      impl json.FromJson for i32 {
+        fn fromJson(v: json.Json) -> Result[i32, json.JErr] {
+          Result.Ok(1)
         }
       }
 
@@ -405,15 +405,15 @@ describe("the synthesized ToJson/FromJson impls", () => {
         x: i32,
       }
 
-      impl json::FromJson for P {
-        fn fromJson(v: json::Json) -> Result[P, json::JErr] {
-          Result::Ok(P { x: 1 })
+      impl json.FromJson for P {
+        fn fromJson(v: json.Json) -> Result[P, json.JErr] {
+          Result.Ok(P { x: 1 })
         }
       }
 
-      impl json::FromJson for P {
-        fn fromJson(v: json::Json) -> Result[P, json::JErr] {
-          Result::Ok(P { x: 2 })
+      impl json.FromJson for P {
+        fn fromJson(v: json.Json) -> Result[P, json.JErr] {
+          Result.Ok(P { x: 2 })
         }
       }
 
@@ -446,8 +446,8 @@ describe("the synthesized ToJson/FromJson impls", () => {
         x: i32,
       }
 
-      fn write[T: json::ToJson](v: T) -> string {
-        json::serializeText(v.toJson())
+      fn write[T: json.ToJson](v: T) -> string {
+        json.serializeText(v.toJson())
       }
 
       fn main() -> i32 {

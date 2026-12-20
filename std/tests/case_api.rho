@@ -40,12 +40,12 @@ fn scaleCorpus(n: i32) -> string {
   while i < n {
     let k = i % cycle;
     if k < p1n {
-      out += text::substring(piece1, k, k + 1);
+      out += text.substring(piece1, k, k + 1);
     } else {
       if k < p1n + p2n {
-        out += text::substring(piece2, k - p1n, k - p1n + 1);
+        out += text.substring(piece2, k - p1n, k - p1n + 1);
       } else {
-        out += text::substring(piece3, k - p1n - p2n, k - p1n - p2n + 1);
+        out += text.substring(piece3, k - p1n - p2n, k - p1n - p2n + 1);
       }
     }
     i += 1;
@@ -83,22 +83,22 @@ fn main() -> i32 {
     let mut line = "row " + "${start}" + ":";
     let mut k = 0;
     while k < 16 {
-      let c = text::substring(all, start + k, start + k + 1);
-      line += " " + "${cpOf(case::upper(c), 0)}" + "," + "${cpOf(case::lower(c), 0)}";
+      let c = text.substring(all, start + k, start + k + 1);
+      line += " " + "${cpOf(case.upper(c), 0)}" + "," + "${cpOf(case.lower(c), 0)}";
       k += 1;
     }
     println(line);
     start += 16;
   }
-  // text::'s own grid: ASCII + Latin-1 only, code points 0..0xFF — the
+  // std/text's own grid: ASCII + Latin-1 only, code points 0..0xFF — the
   // byte-range law the unit's case rule states.
   start = 0;
   while start < 0x100 {
     let mut line = "trow " + "${start}" + ":";
     let mut k = 0;
     while k < 16 {
-      let c = text::substring(all, start + k, start + k + 1);
-      line += " " + "${cpOf(text::toUpper(c), 0)}" + "," + "${cpOf(text::toLower(c), 0)}";
+      let c = text.substring(all, start + k, start + k + 1);
+      line += " " + "${cpOf(text.toUpper(c), 0)}" + "," + "${cpOf(text.toLower(c), 0)}";
       k += 1;
     }
     println(line);
@@ -108,22 +108,22 @@ fn main() -> i32 {
   // one-to-one stay as they are (the simple table has no pair for them),
   // printed as code points.
   println(
-    "sharp-s up=${cpOf(case::upper("ß"), 0)} low=${cpOf(case::lower("ß"), 0)}" +
-      " ntilde-tilde up=${cpOf(case::upper("ŉ"), 0)} jcaron up=${cpOf(case::upper("ǰ"), 0)}",
+    "sharp-s up=${cpOf(case.upper("ß"), 0)} low=${cpOf(case.lower("ß"), 0)}" +
+      " ntilde-tilde up=${cpOf(case.upper("ŉ"), 0)} jcaron up=${cpOf(case.upper("ǰ"), 0)}",
   );
   println(
-    "greek-ides up=${cpOf(case::upper("ΐ"), 0)}/${cpOf(case::upper("ΰ"), 0)}" +
-      " idot low=${cpOf(case::lower("İ"), 0)}" +
-      " sigma up=${cpOf(case::upper("ς"), 0)},${cpOf(case::upper("Σ"), 0)} low=${cpOf(case::lower("ς"), 0)},${cpOf(case::lower("Σ"), 0)}",
+    "greek-ides up=${cpOf(case.upper("ΐ"), 0)}/${cpOf(case.upper("ΰ"), 0)}" +
+      " idot low=${cpOf(case.lower("İ"), 0)}" +
+      " sigma up=${cpOf(case.upper("ς"), 0)},${cpOf(case.upper("Σ"), 0)} low=${cpOf(case.lower("ς"), 0)},${cpOf(case.lower("Σ"), 0)}",
   );
   // Astral and replacement characters pass through whole.
   println(
-    "astral up=${cpOf(case::upper("😀"), 0)},${cpOf(case::upper("😀"), 1)} ufffd up=${cpOf(case::upper("�"), 0)} low=${cpOf(case::lower("�"), 0)}",
+    "astral up=${cpOf(case.upper("😀"), 0)},${cpOf(case.upper("😀"), 1)} ufffd up=${cpOf(case.upper("�"), 0)} low=${cpOf(case.lower("�"), 0)}",
   );
   // A fixed mixed-script string: both directions, code points in order.
   let s = "À Advanced ω — Ж 3μ.";
   let mut upLine = "mixed up:";
-  let cs = case::upper(s).chars();
+  let cs = case.upper(s).chars();
   let mut i = 0;
   while i < cs.len() {
     upLine += " ${cs[i] as i32}";
@@ -131,7 +131,7 @@ fn main() -> i32 {
   }
   println(upLine);
   let mut lowLine = "mixed low:";
-  let cs2 = case::lower(s).chars();
+  let cs2 = case.lower(s).chars();
   i = 0;
   while i < cs2.len() {
     lowLine += " ${cs2[i] as i32}";
@@ -140,23 +140,23 @@ fn main() -> i32 {
   println(lowLine);
   // The empty string, and a lone ASCII letter each way (the fast paths).
   println(
-    "empty up=${case::upper("").len()} low=${case::lower("").len()} a=${cpOf(case::upper("a"), 0)} A=${cpOf(case::lower("A"), 0)}",
+    "empty up=${case.upper("").len()} low=${case.lower("").len()} a=${cpOf(case.upper("a"), 0)} A=${cpOf(case.lower("A"), 0)}",
   );
   // The scale run: one million characters of mixed script through both
   // directions, checksummed — the JS twin recomputes the corpus and the
   // checksum from its own pairs table.
   let corpus = scaleCorpus(1000000);
-  let upped = case::upper(corpus);
-  let lowered = case::lower(corpus);
+  let upped = case.upper(corpus);
+  let lowered = case.lower(corpus);
   println("scale n=${corpus.charsCount()} uplen=${upped.charsCount()} lowlen=${lowered.charsCount()} upsum=${checksum(upped)} lowsum=${checksum(lowered)}");
-  // And the same corpus through text::'s byte-range mapping (only ASCII
+  // And the same corpus through std/text's byte-range mapping (only ASCII
   // and the Latin-1 accents move) — the twin applies the narrower law.
-  let tupped = text::toUpper(corpus);
-  let tlowered = text::toLower(corpus);
+  let tupped = text.toUpper(corpus);
+  let tlowered = text.toLower(corpus);
   println("tscale upsum=${checksum(tupped)} lowsum=${checksum(tlowered)}");
   // Idempotence: case mapping applied twice is the fixed point the simple
   // mappings promise (upper(upper(s)) == upper(s)).
-  let upup = case::upper(upped);
-  println("idempotent=${upup == upped} lowlow=${case::lower(lowered) == lowered}");
+  let upup = case.upper(upped);
+  println("idempotent=${upup == upped} lowlow=${case.lower(lowered) == lowered}");
   0
 }

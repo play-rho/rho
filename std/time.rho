@@ -73,9 +73,9 @@
 /// fn main() -> i32 {
 ///   // Civil conversion is exact in both directions (Howard Hinnant's
 ///   // era-based algorithms, every i64 day count, not just 1900..2100).
-///   let c = time::civilUtc(1797156672);
+///   let c = time.civilUtc(1797156672);
 ///   println("${c.year}-${c.month}-${c.day} ${c.hour}:${c.minute}:${c.second}");
-///   println(time::fromCivil(c));
+///   println(time.fromCivil(c));
 ///   0
 /// }
 /// ```
@@ -260,9 +260,9 @@ pub fn ofDays(d: i64) -> Duration {
 ///   // -2 s + 5e8 ns. divModBy splits with FLOOR semantics — the
 ///   // remainder is always in [0, unit) — so -1.5 s is one 2 s piece
 ///   // short, plus half a second.
-///   let d = time::ofMillis(0 - 1500);
+///   let d = time.ofMillis(0 - 1500);
 ///   println("${d.seconds} ${d.nanos}");
-///   let parts = time::divModBy(d, 2);
+///   let parts = time.divModBy(d, 2);
 ///   println("${parts.0} ${parts.1.seconds} ${parts.1.nanos}");
 ///   0
 /// }
@@ -290,50 +290,50 @@ pub fn isNegative(d: Duration) -> bool {
 /// Addition; None exactly when the result leaves the i64 second range.
 pub fn addChecked(a: Duration, b: Duration) -> Option[Duration] {
   if b.seconds > 0 && a.seconds > 9223372036854775807i64 - b.seconds {
-    return Option::None;
+    return Option.None;
   }
   if b.seconds < 0 && a.seconds < -9223372036854775807i64 - 1i64 - b.seconds {
-    return Option::None;
+    return Option.None;
   }
   let mut s = a.seconds + b.seconds;
   let mut nanos = a.nanos + b.nanos;
   if nanos >= 1000000000 {
     nanos -= 1000000000;
     if s == 9223372036854775807i64 {
-      return Option::None;
+      return Option.None;
     }
     s += 1;
   }
-  let some: Option[Duration] = Option::Some(mk(s, nanos));
+  let some: Option[Duration] = Option.Some(mk(s, nanos));
   some
 }
 
 /// Subtraction, same checked law.
 pub fn subChecked(a: Duration, b: Duration) -> Option[Duration] {
   if b.seconds < 0 && a.seconds > 9223372036854775807i64 + b.seconds {
-    return Option::None;
+    return Option.None;
   }
   if b.seconds > 0 && a.seconds < -9223372036854775807i64 - 1i64 + b.seconds {
-    return Option::None;
+    return Option.None;
   }
   let mut s = a.seconds - b.seconds;
   let mut nanos = a.nanos - b.nanos;
   if nanos < 0 {
     nanos += 1000000000;
     if s == -9223372036854775807i64 - 1i64 {
-      return Option::None;
+      return Option.None;
     }
     s -= 1;
   }
-  let some: Option[Duration] = Option::Some(mk(s, nanos));
+  let some: Option[Duration] = Option.Some(mk(s, nanos));
   some
 }
 
 /// Saturating addition: pinned at the i64 second bounds instead of None.
 pub fn addSat(a: Duration, b: Duration) -> Duration {
   match addChecked(a, b) {
-    Option::Some(d) => d,
-    Option::None => {
+    Option.Some(d) => d,
+    Option.None => {
       let bound = if b.seconds > 0 || b.seconds == 0 && b.nanos > 0 {
         9223372036854775807i64
       } else {
@@ -353,7 +353,7 @@ pub fn mulChecked(d: Duration, k: i64) -> Option[Duration] {
     k
   };
   if magK > 1000000000 {
-    return Option::None;
+    return Option.None;
   }
   let magS = if d.seconds < 0 {
     -d.seconds
@@ -361,19 +361,19 @@ pub fn mulChecked(d: Duration, k: i64) -> Option[Duration] {
     d.seconds
   };
   if magS > 9223372036i64 {
-    return Option::None;
+    return Option.None;
   }
   let secK = d.seconds * k;
   let ns = d.nanos as i64 * k;
   let carry = divFloor(ns, 1000000000);
   let rest = (ns - carry * 1000000000) as i32;
   if carry > 0 && secK > 9223372036854775807i64 - carry {
-    return Option::None;
+    return Option.None;
   }
   if carry < 0 && secK < -9223372036854775807i64 - 1i64 - carry {
-    return Option::None;
+    return Option.None;
   }
-  let some: Option[Duration] = Option::Some(mk(secK + carry, rest));
+  let some: Option[Duration] = Option.Some(mk(secK + carry, rest));
   some
 }
 
@@ -393,10 +393,10 @@ pub fn mulChecked(d: Duration, k: i64) -> Option[Duration] {
 ///   // One Civil from an instant, then the three padded spellings:
 ///   // the date alone, the time of day alone, and the log/table form
 ///   // (space separator — the RFC stamp keeps its 'T').
-///   let c = time::civilUtc(1797156672);
-///   println(time::formatDate(c));
-///   println(time::formatTimeOfDay(c));
-///   println(time::formatCivil(c));
+///   let c = time.civilUtc(1797156672);
+///   println(time.formatDate(c));
+///   println(time.formatTimeOfDay(c));
+///   println(time.formatCivil(c));
 ///   0
 /// }
 /// ```
@@ -446,15 +446,15 @@ fn fracMillis(millis: i32) -> string {
 ///   // The fraction renders exactly when millis is nonzero, always
 ///   // three digits; parse is the strict inverse — real calendar
 ///   // validation (Feb 30 refused), one-digit fractions padded to ms.
-///   println(time::formatRfc3339(1797156672, 0));
-///   println(time::formatRfc3339(1797156672, 500));
-///   match time::parseRfc3339("2026-12-13T10:11:12.5Z") {
-///     Result::Ok((s, ms)) => println("${s} ${ms}"),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   println(time.formatRfc3339(1797156672, 0));
+///   println(time.formatRfc3339(1797156672, 500));
+///   match time.parseRfc3339("2026-12-13T10:11:12.5Z") {
+///     Result.Ok((s, ms)) => println("${s} ${ms}"),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
-///   match time::parseRfc3339("2026-02-30T00:00:00Z") {
-///     Result::Ok(_) => println("ok"),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match time.parseRfc3339("2026-02-30T00:00:00Z") {
+///     Result.Ok(_) => println("ok"),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -543,7 +543,7 @@ fn numAt(s: string, i: i32, n: i32) -> i64 {
 }
 
 fn bad(msg: string, pos: i32) -> Result[(i64, i32), TimeErr] {
-  Result::Err(TimeErr { msg, pos })
+  Result.Err(TimeErr { msg, pos })
 }
 
 /// Strict RFC 3339 parse. The result is the absolute instant (the offset,
@@ -671,5 +671,5 @@ pub fn parseRfc3339(s: string) -> Result[(i64, i32), TimeErr] {
   }
   let local = daysFromCivil(year, month, day) * 86400 + hour as i64 * 3600 + minute as i64 * 60 +
     second as i64;
-  Result::Ok((local - offset, millis))
+  Result.Ok((local - offset, millis))
 }

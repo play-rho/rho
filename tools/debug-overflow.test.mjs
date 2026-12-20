@@ -78,6 +78,10 @@ describe("debug builds trap on integer overflow (release wraps)", () => {
     const debug = await run(WRAP_PROGRAM, { ...runOpts, build: { debug: true } });
     assert.equal(debug.ok, false);
     const firstWrapLine = WRAP_PROGRAM.split("\n").findIndex((line) => line.includes("max + 1")) + 1;
-    assert.equal(debug.error, `integer overflow at ${WRAP_PROGRAM_PATH}:${firstWrapLine}:70`);
+    // The column is the wrapped binary expression's own start in the
+    // reformatted fixture: the trap names `…, max + 1);` from its first
+    // character.
+    const wrapCol = WRAP_PROGRAM.split("\n")[firstWrapLine - 1].indexOf("max + 1") + 1;
+    assert.equal(debug.error, `integer overflow at ${WRAP_PROGRAM_PATH}:${firstWrapLine}:${wrapCol}`);
   });
 });

@@ -34,12 +34,12 @@ fn bigHay() -> string {
 }
 
 fn main() -> i32 {
-  let mut evil = regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex::compile("(a+)+$") {
-    Result::Ok(r) => {
+  let mut evil = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
+  match regex.compile("(a+)+$") {
+    Result.Ok(r) => {
       evil = r;
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("the evil pattern was refused: ${e.msg}");
       return -1;
     },
@@ -47,48 +47,48 @@ fn main() -> i32 {
   // Correctness first: the killer (thirty a's then b) has no match, the
   // plain run of a's does.
   let killer = killerHay();
-  println("killer=${regex::isMatch(evil, killer)}");
-  println("run=${regex::isMatch(evil, "aaaaa")}");
+  println("killer=${regex.isMatch(evil, killer)}");
+  println("run=${regex.isMatch(evil, "aaaaa")}");
   // One-element sinks: the bench bodies are unit functions, so results
   // land in an array cell instead.
   let mut sinkB: Array[bool] = Array.new();
   sinkB.push(false);
-  let mut sinkRe: Array[regex::Regex] = Array.new();
+  let mut sinkRe: Array[regex.Regex] = Array.new();
   sinkRe.push(evil);
   let mut sinkN: Array[i32] = Array.new();
   sinkN.push(0);
   // Compile cost per pattern (a fresh (a+)+$ each op; the previous copy
   // drops when the cell is overwritten).
-  let rc = bench::benchBatches("compile", 3, 20, fn() -> unit {
-    match regex::compile("(a+)+$") {
-      Result::Ok(r) => {
+  let rc = bench.benchBatches("compile", 3, 20, fn() -> unit {
+    match regex.compile("(a+)+$") {
+      Result.Ok(r) => {
         sinkRe[0] = r;
       },
-      Result::Err(_) => {},
+      Result.Err(_) => {},
     }
   });
-  println("compile ns/op=${bench::nsPerOpMedian(rc)}");
+  println("compile ns/op=${bench.nsPerOpMedian(rc)}");
   // The killer scan: the number a backtracking engine cannot keep bounded.
-  let rs = bench::benchBatches("evil-scan", 3, 100, fn() -> unit {
-    sinkB[0] = regex::isMatch(evil, killer);
+  let rs = bench.benchBatches("evil-scan", 3, 100, fn() -> unit {
+    sinkB[0] = regex.isMatch(evil, killer);
   });
-  println("evil ns/op=${bench::nsPerOpMedian(rs)}");
+  println("evil ns/op=${bench.nsPerOpMedian(rs)}");
   // The long-haystack findAll: the header's measured claim.
   let hay = bigHay();
-  let mut pairs = regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex::compile("(\\w+)=(\\w+)") {
-    Result::Ok(r) => {
+  let mut pairs = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
+  match regex.compile("(\\w+)=(\\w+)") {
+    Result.Ok(r) => {
       pairs = r;
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("the pairs pattern was refused: ${e.msg}");
       return -1;
     },
   }
-  let rf = bench::benchBatches("findall-10k", 3, 5, fn() -> unit {
-    sinkN[0] = regex::findAll(pairs, hay).len();
+  let rf = bench.benchBatches("findall-10k", 3, 5, fn() -> unit {
+    sinkN[0] = regex.findAll(pairs, hay).len();
   });
   println("findall count=${sinkN[0]}");
-  println("findall ns/op=${bench::nsPerOpMedian(rf)}");
+  println("findall ns/op=${bench.nsPerOpMedian(rf)}");
   0
 }

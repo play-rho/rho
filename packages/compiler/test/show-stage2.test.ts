@@ -50,8 +50,8 @@ describe("stage2: default Show printers for user shapes", () => {
     await runMain(
       `enum Tree { Tip, Fork(Tree, i32, Tree) }
       fn main() -> i32 {
-        println(Tree::Tip);
-        println(Tree::Fork(Tree::Tip, 20, Tree::Tip));
+        println(Tree.Tip);
+        println(Tree.Fork(Tree.Tip, 20, Tree.Tip));
         println("");
         return 0;
       }`,
@@ -96,7 +96,7 @@ describe("stage2: default Show printers for user shapes", () => {
     await runMain(
       `enum List { Nil, Cons(i32, List) }
       fn main() -> i32 {
-        let l = List::Cons(1, List::Cons(2, List::Nil));
+        let l = List.Cons(1, List.Cons(2, List.Nil));
         println(l);
         println("");
         return 0;

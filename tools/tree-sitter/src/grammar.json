@@ -1281,7 +1281,7 @@
             "members": [
               {
                 "type": "STRING",
-                "value": "::"
+                "value": "."
               },
               {
                 "type": "SYMBOL",
@@ -2174,10 +2174,6 @@
         {
           "type": "SYMBOL",
           "name": "identifier"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "path_expression"
         },
         {
           "type": "SYMBOL",
@@ -4086,7 +4082,7 @@
             "members": [
               {
                 "type": "STRING",
-                "value": "::"
+                "value": "."
               },
               {
                 "type": "SYMBOL",
@@ -4874,6 +4870,14 @@
       "named_type_expression"
     ],
     [
+      "_path_type"
+    ],
+    [
+      "_path_type",
+      "_simple_expression",
+      "qualified_path"
+    ],
+    [
       "_path_type",
       "_simple_expression",
       "struct_literal"
@@ -4892,6 +4896,10 @@
     ],
     [
       "return_arm_body"
+    ],
+    [
+      "qualified_path",
+      "_simple_expression"
     ]
   ],
   "precedences": [],

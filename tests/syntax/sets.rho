@@ -3,18 +3,18 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let mut tags: Set[string] = { "wasm", "rho", "wasm" };
-  let s = test::eqI32(s, "duplicates dedup the way repeated adds would", 2, tags.len());
-  let s = test::eqBool(s, "has answers membership", true, tags.has("rho"));
-  let s = test::eqBool(s, "an absent element is not had", false, tags.has("js"));
+  let s = test.eqI32(s, "duplicates dedup the way repeated adds would", 2, tags.len());
+  let s = test.eqBool(s, "has answers membership", true, tags.has("rho"));
+  let s = test.eqBool(s, "an absent element is not had", false, tags.has("js"));
 
   tags.add("js");
-  let s = test::eqI32(s, "add inserts", 3, tags.len());
+  let s = test.eqI32(s, "add inserts", 3, tags.len());
   let gone = tags.remove("wasm");
-  let s = test::eqBool(s, "remove answers whether the element was present", true, gone);
-  let s = test::eqI32(s, "the table shrinks", 2, tags.len());
+  let s = test.eqBool(s, "remove answers whether the element was present", true, gone);
+  let s = test.eqI32(s, "the table shrinks", 2, tags.len());
 
   let mut visits = 0;
   for t in tags {
@@ -24,14 +24,14 @@ fn main() -> i32 {
       break;
     }
   }
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "a change after the last read (mutation before break) does not disturb the run",
     1,
     visits,
   );
-  let s = test::eqI32(s, "the set the loop left behind holds the added element too", 3, tags.len());
+  let s = test.eqI32(s, "the set the loop left behind holds the added element too", 3, tags.len());
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

@@ -351,8 +351,8 @@ describe("f64 values in collections", () => {
       }
       fn main() -> i32 {
         let mut a: Array[Hold] = array_new();
-        a.push(Hold::Wide(1.5));
-        a.push(Hold::Narrow(7));
+        a.push(Hold.Wide(1.5));
+        a.push(Hold.Narrow(7));
         let mut ok = true;
         let mut n = 0;
         for h in a {

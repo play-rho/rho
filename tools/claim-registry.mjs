@@ -198,17 +198,17 @@ const ITER_OUT = [
   "win-filter=4 2|2 8",
   "win-eager=3 1|1 4|4 1|1 5|5 2|2 8",
   "win-reuse=true 6", // stateless per run: the same view value answers twice
-  "lazychain=4 2 8 9 7", // arrays::concat's law at the exit
+  "lazychain=4 2 8 9 7", // arrays.concat's law at the exit
   "lazychain-eager=4 2 8 9 7",
   "lazychain-take=4 2 9 7", // the tail rides whole past the take bound
   "lazychain-empty=9 7",
   "lazyzip=4:a 2:b 8:c", // the k-th SURVIVOR takes ys[k], not the raw slot
-  "lazyzip-eager=4:a 2:b 8:c", // arrays::zip twin over materialized arrays
+  "lazyzip-eager=4:a 2:b 8:c", // arrays.zip twin over materialized arrays
   "lazyzip-short=4:x", // the shorter side ends the walk
   "lazyzip-empty=0",
   "lazyzip-take=4:a 2:b",
   "lazyflat=1 2 3 4", // the empty piece contributes nothing
-  "lazyflat-eager=1 2 3 4", // arrays::flatten twin
+  "lazyflat-eager=1 2 3 4", // arrays.flatten twin
   "lazyflat-take=1 2 3", // take bounds the PIECES, not the inner elements
   "lazyflat-empty=0",
   "lazyflat-filter=1 2", // a filter on the pieces selects whole rows
@@ -334,7 +334,7 @@ const DESIGN_OUT = [
   "G.radial 17 255",
   "G.err a gradient needs at least one stop",
   "G.err stop 1's t descends below stop 0's",
-  "G.err stop 1\'s t descends below stop 0\'s",
+  "G.err stop 0's t sits outside 0..1",
   "G.err the gradient axis is degenerate (p0 == p1)",
   "G.err the gradient radius must be positive",
   "S.rect 9",
@@ -364,10 +364,10 @@ const DESIGN_OUT = [
 const DSP_OUT = [
   "dft4=true re=10.0,-2.0,-2.0,-1.9999999999999998 im=0.0,2.0,0.0,-2.0 mag=10.0,2.8284271247461903,2.0,2.82842712474619",
   "delta=true",
-  "sine peak=64 mirror=960 mag=512 off=true windowed=64,960",
-  "roundtrip=true dev=0.000000000000025299207173645755 parseval=true",
-  "conv=0,1,2.5,4,1.5 dev=0 commute=true scale=true",
   "sine peak=64 mirror=960 mag=512.0 off=true windowed=64,960",
+  "roundtrip=true dev=2.5299207173645755e-14 parseval=true",
+  "conv=0.0,1.0,2.5,4.0,1.5 dev=0.0 commute=true scale=true",
+  "hann8=0.0,0.1882550990706332,0.6112604669781572,0.9504844339512095,0.9504844339512095,0.6112604669781573,0.1882550990706333,0.0 mean=true",
   "biquad y0=true dcLp=true dcHp=true fcLp=true fcHp=true nyq=true",
   "err: length must be a power of two err: re and im lengths differ err: re and im lengths differ untouched=true err: sample rate must be positive err: cutoff must be inside (0, sample rate / 2) err: cutoff must be inside (0, sample rate / 2) err: q must be positive",
 ].join("\n") + "\n";
@@ -380,20 +380,20 @@ const DSP_OUT = [
 // from ffmpeg-generated reference files, pinned in tools/std.test.mjs).
 const VIDEO_OUT = [
   "ok 10x8 25:1 mono=false prog=true frames=3",
-  "y0 len=80 mean=100",
-  "u0 len=20 mean=50",
-  "v0 len=20 mean=200",
   "y0 len=80 mean=100.0",
+  "u0 len=20 mean=50.0",
+  "v0 len=20 mean=200.0",
+  "score1=0.0",
   "ok 6x4 8:1 mono=true prog=true frames=2",
   "u0 none",
   "v1 none",
-  "y1 len=24 mean=90",
   "y1 len=24 mean=90.0",
+  "score2=60.0",
   "ok 4x4 10:1 mono=false prog=true frames=1",
   "u0 len=4 mean=128.0",
   "ok 7x5 30000:1001 mono=false prog=false frames=2",
-  "u0 len=12 mean=128",
   "u0 len=12 mean=128.0",
+  "y1 len=35 mean=16.0",
   "ok 12x8 25:1 mono=false prog=true frames=3",
   "y0 len=96 mean=43.375",
   "y1 len=96 mean=43.375",
@@ -601,16 +601,16 @@ const REGEX_OUT = [
 const AUDIO_OUT = [
   "mix=0.5,1.0,-1.0 into=true kept=true",
   "stereo dup=true avg=true twin=true odd=params",
-  "gain=0.5,-1 norm=0.33333334,-1 peak=-1 silent=params",
-  "fade in=0 1 0.53333336 out=0 1 0.46666667 expin=1 0.001 expout=0.001 1 long=params",
-  "meter half=0.5 exact=true dev=0.000000011298126101344508 dbfs=-6.0206 dev=0.00000007120809097926895 peak=0.9975891",
   "gain=0.5,-1.0 norm=0.33333334,-1.0 peak=-1.0 silent=params",
+  "fade in=0.0 1.0 0.53333336 out=0.0 1.0 0.46666667 expin=1.0 0.001 expout=0.001 1.0 long=params",
+  "meter half=0.5 exact=true dev=1.1298126101344508e-8 dbfs=-6.0206 dev=7.120809097926895e-8 peak=0.9975891",
+  "resample id=3 exact=true up=16000:0.0,0.5,1.0,1.0 zero=params wrap=params huge=params up44=44100:16",
   "concat=0.25,0.5,-0.25 rate=8000 mm=rates ch=params",
-  "tone ident=true drift=0.00000000000000024492937051703357 0 pk=1 sq=1 1 1 -1 range=saw=-1 0 tripeak=1 nyq=params",
-  "adsr=0 0.5 0.5 0 over=params",
-  "adsrrel head=0 pre=0.5 tail=0",
-  "effects sc=0.24491866 -0.7615942 len=9 taps=1 0.5 0.25 0.125 0.0625 rest=true zero=params",
   "tone ident=true drift=2.4492937051703357e-16 0.0 pk=1.0 sq=1.0 1.0 1.0 -1.0 range=saw=-1.0 0.0 tripeak=1.0 nyq=params",
+  "adsr=0.0 0.5 0.5 0.0 over=params",
+  "adsrrel head=0.0 pre=0.5 tail=0.0",
+  "effects sc=0.24491866 -0.7615942 len=9 taps=1.0 0.5 0.25 0.125 0.0625 rest=true zero=params",
+  "bridge wav rate=8000 ch=1 worst=3.0517578125e-5 ok=true spec bins=128 peak=16 mag=63.999999452343324 odd=params",
   "errors empty rates params params params params params params empty params params params",
 ].join("\n") + "\n";
 
@@ -624,8 +624,8 @@ const NN_OUT = [
   "matmul sq=0 ns=0 one=10.0 rowcol=0 blocked=0 ident=true",
   "transpose -2.5,-0.75,0.75,2.5,-1.25,0.5 shape=3x2 twice=true",
   "elem add=0 sub=0 had=0 scale=0 relu=0",
-  "acts sig=0 tanh=0 sig0=0.5 tanh0=0",
   "acts sig=0 tanh=0 sig0=0.5 tanh0=0.0",
+  "softmax big=0.5,0.5,0.0,0.0 half=1.0,0.0 huge=1.0,0.0,0.0 uniform=0.25,0.25,0.25,0.25 rowsum=true",
   "argmax tie=1 all=0 pick=3 empty=err: empty input",
   "stats sum=7.5 mean=2.5 mseSelf=0.0 mse=2.5 emptySum=0.0",
   "dense dev=0 head=1.5,1.5 devBig=0",
@@ -644,10 +644,10 @@ const NN_OUT = [
 // trajectory's endpoints, the four predictions, and the replay all
 // pinned).
 const NN_TRAIN_OUT = [
-  "losses mse=3.1666667|-0.6666667,-1,1.6666667 dev=00 ln2=0.6931472 won=0 lost=2000 sce=0 g=0 errs=shapes differ;shapes differ;target weights must lie in [0, 1];target weights must lie in [0, 1]",
-  "denseB devW=0 devB=0 devX=0 tiny=8,4,12 errs=inner dimensions do not match;upstream gradient does not match the output shape",
-  "convB devK=0 devX=0 tiny=12,16,24,28|1,3,2,4,10,6,3,7,4 errs=kernel must be square;ok",
   "losses mse=3.1666667|-0.6666667,-1.0,1.6666667 dev=00 ln2=0.6931472 won=0.0 lost=2000.0 sce=0 g=0 errs=shapes differ;shapes differ;target weights must lie in [0, 1];target weights must lie in [0, 1]",
+  "denseB devW=0 devB=0 devX=0 tiny=8.0,4.0,12.0 errs=inner dimensions do not match;upstream gradient does not match the output shape",
+  "convB devK=0 devX=0 tiny=12.0,16.0,24.0,28.0|1.0,3.0,2.0,4.0,10.0,6.0,3.0,7.0,4.0 errs=kernel must be square;ok",
+  "poolB 1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0 twin=0 tieTopleft=7.0,0.0,0.0,0.0 errs=height must be even;upstream gradient does not match the pooled shape",
   "fd mse=0.0000129 sce=0.0000070 dw=0.0001106 db=0.0000916 dx=0.0001221 dk=0.0006409 convx=0.0004272 pool=0.0002136 ok=true",
   "opt sgd=0.95,-2.05 twin=0 fresh=0 mom=0.855,-2.145|0.95,0.95 mdev=00 adam m=0.0500000 v=0.0002500 p=0.9000000 adev=000 two=0.8000000 errs=step count must be at least 1;betas must lie in [0, 1);epsilon must not be negative;shapes differ",
   "train first=0.7977763 last=0.0024282 preds=0.0013174157,0.99768466,0.99757016,0.0036279955 hit=4 replay=true",
@@ -690,9 +690,9 @@ const MATHPAPER_GOLDEN_SVG_OUT = "<svg xmlns=\"http://www.w3.org/2000/svg\" view
 const MATHPAPER_SITE_OUT = "@@E = mc^2\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 359.49 120.88\" width=\"359.49\" height=\"120.88\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M21.00 108.88L35.88 38.88\"/><path d=\"M35.88 38.88L76.88 38.88\"/><path d=\"M28.65 72.88L61.65 72.88\"/><path d=\"M21.00 108.88L62.00 108.88\"/></g><g><path d=\"M117.66 89.88L155.66 89.88\"/><path d=\"M117.66 77.88L155.66 77.88\"/></g><g><path d=\"M198.44 108.88L208.64 60.88\"/><path d=\"M203.97 82.88L207.28 76.16L210.79 70.66L214.47 66.38L218.34 63.33L222.40 61.50L226.64 60.88L226.64 60.88L216.44 108.88L221.97 82.88L225.28 76.16L228.79 70.66L232.47 66.38L236.34 63.33L240.40 61.50L244.64 60.88L244.64 60.88L234.44 108.88\"/></g><g><path d=\"M299.49 67.91L295.67 63.72L290.65 61.35L284.86 61.00L278.81 62.71L273.00 66.33L267.95 71.55L264.09 77.92L261.74 84.88L261.12 91.85L262.28 98.22L265.11 103.44L269.38 107.06L274.71 108.77L280.64 108.42L286.67 106.05L292.28 101.85\"/></g><g><path d=\"M316.47 18.30L318.70 15.69L321.59 13.69L324.97 12.43L328.59 12.00L332.22 12.43L335.59 13.69L338.49 15.69L340.72 18.30L342.12 21.34L342.59 24.60L342.12 27.86L340.72 30.90L340.70 28.94L315.99 61.00L315.99 61.00L341.19 61.00\"/></g></svg>\n@@x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 809.14 259.00\" width=\"809.14\" height=\"259.00\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M27.20 140.75L49.00 188.75\"/><path d=\"M59.20 140.75L17.00 188.75\"/></g><g><path d=\"M99.98 169.75L137.98 169.75\"/><path d=\"M99.98 157.75L137.98 157.75\"/></g><g><path d=\"M188.76 120.50L226.76 120.50\"/></g><g><path d=\"M241.76 145.50L257.07 73.50\"/><path d=\"M256.12 106.07L252.36 111.83L249.67 118.37L248.28 125.15L248.30 131.64L249.72 137.32L252.43 141.74L256.21 144.54L260.76 145.50L265.72 144.54L270.69 141.74L275.28 137.32L279.11 131.64L281.89 125.15L283.38 118.37L283.48 111.83L282.17 106.07\"/></g><g><path d=\"M337.70 131.50L337.70 97.50\"/><path d=\"M320.70 114.50L354.70 114.50\"/><path d=\"M320.70 139.50L354.70 139.50\"/></g><path d=\"M383.92 74.55L388.92 74.55L399.92 150.50L419.92 16.50\"/><g><path d=\"M427.92 145.50L443.23 73.50\"/><path d=\"M442.28 106.07L438.52 111.83L435.84 118.37L434.45 125.15L434.46 131.64L435.88 137.32L438.59 141.74L442.37 144.54L446.92 145.50L451.88 144.54L456.86 141.74L461.44 137.32L465.28 131.64L468.05 125.15L469.55 118.37L469.64 111.83L468.33 106.07\"/></g><g><path d=\"M486.62 30.80L488.84 28.19L491.74 26.19L495.12 24.93L498.74 24.50L502.36 24.93L505.74 26.19L508.64 28.19L510.86 30.80L512.26 33.84L512.74 37.10L512.26 40.36L510.86 43.40L510.85 41.44L486.14 73.50L486.14 73.50L511.34 73.50\"/></g><g><path d=\"M545.86 120.50L583.86 120.50\"/></g><g><path d=\"M649.08 75.50L616.08 123.50\"/><path d=\"M616.08 123.50L658.08 123.50\"/><path d=\"M649.08 75.50L649.08 145.50\"/></g><g><path d=\"M706.19 121.50L706.85 112.32L704.82 104.53L700.41 99.33L694.29 97.50L687.40 99.33L680.77 104.53L675.43 112.32L672.19 121.50L671.53 130.68L673.56 138.47L677.97 143.67L684.08 145.50L690.98 143.67L697.60 138.47L702.94 130.68L706.19 121.50\"/><path d=\"M701.08 145.50L711.29 97.50\"/></g><g><path d=\"M766.14 104.53L762.32 100.33L757.30 97.96L751.51 97.62L745.45 99.33L739.65 102.95L734.60 108.17L730.73 114.53L728.39 121.50L727.77 128.47L728.93 134.83L731.76 140.05L736.02 143.67L741.35 145.38L747.29 145.04L753.32 142.67L758.93 138.47\"/></g><path d=\"M419.92 12.00L787.14 12.00L787.14 16.50L419.92 16.50Z\" fill=\"currentColor\" stroke=\"none\"/><g><path d=\"M439.03 186.00L442.21 182.27L446.35 179.41L451.17 177.61L456.35 177.00L461.53 177.61L466.35 179.41L470.49 182.27L473.67 186.00L475.67 190.34L476.35 195.00L475.67 199.66L473.67 204.00L473.65 201.20L438.35 247.00L438.35 247.00L474.35 247.00\"/></g><g><path d=\"M524.45 223.00L525.11 213.82L523.08 206.03L518.67 200.83L512.55 199.00L505.66 200.83L499.04 206.03L493.70 213.82L490.45 223.00L489.79 232.18L491.82 239.97L496.23 245.17L502.35 247.00L509.24 245.17L515.86 239.97L521.20 232.18L524.45 223.00\"/><path d=\"M519.35 247.00L529.55 199.00\"/></g><path d=\"M176.76 161.50L793.14 161.50L793.14 166.00L176.76 166.00Z\" fill=\"currentColor\" stroke=\"none\"/></svg>\n@@T = 2\\pi\\sqrt{\\frac{L}{g}}\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 459.86 213.68\" width=\"459.86\" height=\"213.68\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M30.88 62.75L82.88 62.75\"/><path d=\"M56.88 62.75L42.00 132.75\"/></g><g><path d=\"M123.66 113.75L161.66 113.75\"/><path d=\"M123.66 101.75L161.66 101.75\"/></g><g><path d=\"M202.12 71.75L205.30 68.02L209.44 65.16L214.26 63.36L219.44 62.75L224.61 63.36L229.44 65.16L233.58 68.02L236.76 71.75L238.76 76.09L239.44 80.75L238.76 85.41L236.76 89.75L236.74 86.95L201.44 132.75L201.44 132.75L237.44 132.75\"/></g><g><path d=\"M250.44 88.75L252.72 87.96L255.88 86.75L259.63 85.38L263.66 84.08L267.69 83.13L271.44 82.75L275.18 83.13L279.22 84.08L283.25 85.38L286.99 86.75L290.15 87.96L292.44 88.75\"/><path d=\"M256.44 86.75L256.44 132.75\"/><path d=\"M286.44 86.75L286.44 132.75\"/></g><path d=\"M321.66 68.81L326.66 68.81L337.66 201.68L357.66 16.50\"/><g><path d=\"M393.14 24.50L378.26 94.50\"/><path d=\"M378.26 94.50L416.26 94.50\"/></g><g><path d=\"M411.76 145.00L412.42 135.82L410.39 128.03L405.98 122.83L399.86 121.00L392.97 122.83L386.35 128.03L381.01 135.82L377.76 145.00L377.10 154.18L379.13 161.97L383.54 167.17L389.66 169.00L396.55 167.17L403.18 161.97L408.52 154.18L411.76 145.00\"/><path d=\"M416.86 121.00L403.68 183.00\"/><path d=\"M403.68 183.00L403.03 184.99L402.18 187.94L401.08 191.18L399.68 194.09L397.92 196.00L395.46 196.68L392.32 196.56L389.04 196.00L386.14 195.36L384.13 195.00\"/></g><path d=\"M361.66 105.50L429.86 105.50L429.86 110.00L361.66 110.00Z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M357.66 12.00L447.86 12.00L447.86 16.50L357.66 16.50Z\" fill=\"currentColor\" stroke=\"none\"/></svg>\n@@\\sin^2 \\theta + \\cos^2 \\theta = 1\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 705.14 135.00\" width=\"705.14\" height=\"135.00\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M49.00 81.00L47.64 80.10L45.81 78.71L43.62 77.08L41.22 75.45L38.72 74.06L36.27 73.16L34.00 73.00L31.59 73.65L28.84 74.91L26.00 76.64L23.33 78.67L21.10 80.84L19.57 83.01L19.00 85.00L19.56 86.90L21.07 88.85L23.28 90.86L25.93 92.90L28.77 94.94L31.54 96.98L34.00 99.00L36.53 101.03L39.49 103.12L42.57 105.21L45.47 107.28L47.88 109.29L49.49 111.21L50.00 113.00L49.06 114.73L46.81 116.44L43.72 118.09L40.24 119.62L36.82 120.99L33.92 122.13L32.00 123.00\"/></g><g><path d=\"M71.00 123.00L71.00 75.00\"/><path d=\"M69.00 61.00L73.00 61.00\"/></g><g><path d=\"M90.00 123.00L90.00 75.00\"/><path d=\"M90.00 97.00L91.94 90.28L94.44 84.78L97.50 80.50L101.11 77.44L105.28 75.61L110.00 75.00L110.00 75.00L110.00 123.00\"/></g><g><path d=\"M126.98 18.30L129.20 15.69L132.10 13.69L135.48 12.43L139.10 12.00L142.72 12.43L146.10 13.69L149.00 15.69L151.22 18.30L152.62 21.34L153.10 24.60L152.62 27.86L151.22 30.90L151.21 28.94L126.50 61.00L126.50 61.00L151.70 61.00\"/></g><g><path d=\"M201.00 88.00L199.55 75.37L195.44 64.67L189.27 57.51L182.00 55.00L174.73 57.51L168.56 64.67L164.45 75.37L163.00 88.00L164.45 100.63L168.56 111.33L174.73 118.49L182.00 121.00L189.27 118.49L195.44 111.33L199.55 100.63L201.00 88.00\"/><path d=\"M164.00 88.00L200.00 88.00\"/></g><g><path d=\"M255.22 117.00L255.22 79.00\"/><path d=\"M236.22 98.00L274.22 98.00\"/></g><g><path d=\"M342.59 82.03L337.87 77.83L332.35 75.46L326.48 75.12L320.79 76.83L315.76 80.45L311.82 85.67L309.31 92.03L308.44 99.00L309.31 105.97L311.82 112.33L315.76 117.55L320.79 121.17L326.48 122.88L332.35 122.54L337.87 120.17L342.59 115.97\"/></g><g><path d=\"M395.59 99.00L394.38 90.79L390.91 83.57L385.59 78.22L379.06 75.36L372.11 75.36L365.59 78.22L360.27 83.57L356.79 90.79L355.59 99.00L356.79 107.21L360.27 114.43L365.59 119.78L372.11 122.64L379.06 122.64L385.59 119.78L390.91 114.43L394.38 107.21L395.59 99.00\"/></g><g><path d=\"M441.59 81.00L440.23 80.10L438.39 78.71L436.21 77.08L433.80 75.45L431.31 74.06L428.86 73.16L426.59 73.00L424.18 73.65L421.43 74.91L418.58 76.64L415.92 78.67L413.69 80.84L412.16 83.01L411.59 85.00L412.15 86.90L413.66 88.85L415.86 90.86L418.51 92.90L421.35 94.94L424.13 96.98L426.59 99.00L429.12 101.03L432.08 103.12L435.16 105.21L438.06 107.28L440.46 109.29L442.08 111.21L442.59 113.00L441.64 114.73L439.40 116.44L436.31 118.09L432.83 119.62L429.41 120.99L426.51 122.13L424.59 123.00\"/></g><g><path d=\"M459.56 30.30L461.79 27.69L464.69 25.69L468.06 24.43L471.69 24.00L475.31 24.43L478.69 25.69L481.59 27.69L483.81 30.30L485.21 33.34L485.69 36.60L485.21 39.86L483.81 42.90L483.80 40.94L459.09 73.00L459.09 73.00L484.29 73.00\"/></g><g><path d=\"M533.59 88.00L532.14 75.37L528.02 64.67L521.86 57.51L514.59 55.00L507.32 57.51L501.15 64.67L497.03 75.37L495.59 88.00L497.03 100.63L501.15 111.33L507.32 118.49L514.59 121.00L521.86 118.49L528.02 111.33L532.14 100.63L533.59 88.00\"/><path d=\"M496.59 88.00L532.59 88.00\"/></g><g><path d=\"M574.36 104.00L612.36 104.00\"/><path d=\"M574.36 92.00L612.36 92.00\"/></g><g><path d=\"M653.14 67.00L669.14 53.00\"/><path d=\"M669.14 53.00L669.14 123.00\"/><path d=\"M652.14 123.00L686.14 123.00\"/></g></svg>\n@@\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 641.78 183.00\" width=\"641.78\" height=\"183.00\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M24.00 112.25L24.00 40.25\"/></g><g><path d=\"M45.00 112.25L45.00 64.25\"/><path d=\"M43.00 50.25L47.00 50.25\"/></g><g><path d=\"M64.00 112.25L64.00 64.25\"/><path d=\"M64.00 86.25L65.89 79.53L68.22 74.03L71.00 69.75L74.22 66.69L77.89 64.86L82.00 64.25L82.00 64.25L82.00 112.25L82.00 86.25L83.89 79.53L86.22 74.03L89.00 69.75L92.22 66.69L95.89 64.86L100.00 64.25L100.00 64.25L100.00 112.25\"/></g><g><path d=\"M123.64 137.40L138.90 171.00\"/><path d=\"M146.04 137.40L116.50 171.00\"/></g><g><path d=\"M181.52 153.50L209.52 153.50\"/><path d=\"M201.12 145.10L209.52 153.50\"/><path d=\"M201.12 161.90L209.52 153.50\"/></g><g><path d=\"M270.90 146.50L270.36 139.60L268.79 133.25L266.31 127.98L263.12 124.21L259.49 122.25L255.71 122.25L252.07 124.21L248.89 127.98L246.41 133.25L244.84 139.60L244.30 146.50L244.84 153.40L246.41 159.75L248.89 165.02L252.07 168.79L255.71 170.75L259.49 170.75L263.12 168.79L266.31 165.02L268.79 159.75L270.36 153.40L270.90 146.50\"/></g><g><path d=\"M345.02 32.00L343.67 31.10L341.83 29.71L339.64 28.08L337.24 26.45L334.74 25.06L332.30 24.16L330.02 24.00L327.62 24.65L324.86 25.91L322.02 27.64L319.35 29.67L317.12 31.84L315.59 34.01L315.02 36.00L315.58 37.90L317.09 39.85L319.30 41.86L321.95 43.90L324.79 45.94L327.56 47.98L330.02 50.00L332.55 52.03L335.51 54.12L338.59 56.21L341.49 58.28L343.90 60.29L345.51 62.21L346.02 64.00L345.08 65.73L342.83 67.44L339.74 69.09L336.26 70.62L332.84 71.99L329.95 73.13L328.02 74.00\"/></g><g><path d=\"M367.02 74.00L367.02 26.00\"/><path d=\"M365.02 12.00L369.02 12.00\"/></g><g><path d=\"M386.02 74.00L386.02 26.00\"/><path d=\"M386.02 48.00L387.97 41.28L390.47 35.78L393.52 31.50L397.13 28.44L401.30 26.61L406.02 26.00L406.02 26.00L406.02 74.00\"/></g><g><path d=\"M428.23 26.00L450.02 74.00\"/><path d=\"M460.23 26.00L418.02 74.00\"/></g><g><path d=\"M375.73 100.50L397.52 148.50\"/><path d=\"M407.73 100.50L365.52 148.50\"/></g><path d=\"M302.02 85.00L473.23 85.00L473.23 89.50L302.02 89.50Z\" fill=\"currentColor\" stroke=\"none\"/><g><path d=\"M511.00 93.25L549.00 93.25\"/><path d=\"M511.00 81.25L549.00 81.25\"/></g><g><path d=\"M589.78 56.25L605.78 42.25\"/><path d=\"M605.78 42.25L605.78 112.25\"/><path d=\"M588.78 112.25L622.78 112.25\"/></g></svg>\n@@e^{i\\pi} + 1 = 0\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 444.50 115.19\" width=\"444.50\" height=\"115.19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M62.47 77.10L62.43 69.29L60.08 62.60L55.69 57.79L49.77 55.40L42.98 55.71L36.09 58.68L29.88 63.97L25.05 70.99L22.16 78.93L21.52 86.91L23.22 94.01L27.05 99.44L32.59 102.57L39.21 103.05L46.15 100.83L52.64 96.17\"/><path d=\"M23.10 79.19L61.10 79.19\"/></g><g><path d=\"M83.87 55.40L91.01 21.80\"/><path d=\"M91.70 12.00L94.50 12.00\"/></g><g><path d=\"M102.20 24.60L103.80 24.05L106.01 23.20L108.63 22.24L111.45 21.33L114.28 20.66L116.90 20.40L119.52 20.66L122.34 21.33L125.17 22.24L127.79 23.20L130.00 24.05L131.60 24.60\"/><path d=\"M106.40 23.20L106.40 55.40\"/><path d=\"M127.40 23.20L127.40 55.40\"/></g><g><path d=\"M183.72 97.19L183.72 59.19\"/><path d=\"M164.72 78.19L202.72 78.19\"/></g><g><path d=\"M237.94 47.19L253.94 33.19\"/><path d=\"M253.94 33.19L253.94 103.19\"/><path d=\"M236.94 103.19L270.94 103.19\"/></g><g><path d=\"M311.72 84.19L349.72 84.19\"/><path d=\"M311.72 72.19L349.72 72.19\"/></g><g><path d=\"M425.50 68.19L424.73 58.33L422.48 49.27L418.94 41.74L414.39 36.36L409.20 33.55L403.79 33.55L398.60 36.36L394.06 41.74L390.51 49.27L388.27 58.33L387.50 68.19L388.27 78.06L390.51 87.12L394.06 94.65L398.60 100.03L403.79 102.84L409.20 102.84L414.39 100.03L418.94 94.65L422.48 87.12L424.73 78.06L425.50 68.19\"/></g></svg>\n";
 
 const NN_SCALE_OUT = [
-  "gen aSum=30 bSum=0",
-  "blocked diff=0 plain=0 shape=40x37 sum=108.0625 head=5.125,-6.875,6.0625,1.9375,-7.4375,5.5,1.375,-8,2.3125,-7.0625,5.875,1.75",
   "gen aSum=30.0 bSum=0.0",
+  "blocked diff=0 plain=0 shape=40x37 sum=108.0625 head=5.125,-6.875,6.0625,1.9375,-7.4375,5.5,1.375,-8.0,2.3125,-7.0625,5.875,1.75",
+  "laws alias=true sig=1.0,0.0 shape=40x33",
 ].join("\n") + "\n";
 
 // std/audio's scale-driver law table: the 8000 -> 44100 resample over one
@@ -702,8 +702,8 @@ const NN_SCALE_OUT = [
 const AUDIO_SCALE_OUT = [
   "gen n=8000 sum=-55.554473876953125 head=-0.010223389,-0.86325073,0.14968872,-0.5010376,-0.15377808,-0.7258606,0.21731567,0.5662842",
   "rs rate=44100 n=44100 sum=-309.50052951580074 head=-0.010223389,-0.16496758,-0.31971177,-0.47445595,-0.62920016,-0.7839443,-0.77367103,-0.58991784",
-  "echo n=2097152 taps=1 0.5 0.25 0.125 0.0625 last=0 silent=true",
   "echo n=2097152 taps=1.0 0.5 0.25 0.125 0.0625 last=0.0 silent=true",
+  "adsr n=100000 pins=0.0 0.0001 0.9999 1.0 0.250075 0.25 0.25 0.0",
   "spec bins=65536 peak=64512 mirror=1024 mag=32767.99974372074",
 ].join("\n") + "\n";
 
@@ -719,15 +719,15 @@ const scanSrc = (n) =>
 // leak-free; 3 + 14 + 159 pins that the parsed document is really read.
 export const stdImportSrc = `import "std/json";
 
-fn sumArr(v: json::Json) -> i32 {
+fn sumArr(v: json.Json) -> i32 {
   let mut total = 0;
   let mut i = 0;
-  while i < json::arrLen(v) {
-    let item = match json::at(v, i) {
+  while i < json.arrLen(v) {
+    let item = match json.at(v, i) {
       Some(x) => x,
-      None => json::Json::Null,
+      None => json.Json.Null,
     };
-    let n = match json::asInt(item) {
+    let n = match json.asInt(item) {
       Some(n) => n,
       None => 0i64,
     };
@@ -738,7 +738,7 @@ fn sumArr(v: json::Json) -> i32 {
 }
 
 fn main() -> i32 {
-  let parsed = json::parse("[3, 14, 159]".intoBytes());
+  let parsed = json.parse("[3, 14, 159]".intoBytes());
   match parsed {
     Ok(v) => {
       return sumArr(v);
@@ -766,7 +766,7 @@ export const P = [
   ["print/interp-all", 'fn main() -> i32 {\n  let i: i64 = 7;\n  let f: f64 = 2.5;\n  print("i" + "${i}" + " f" + "${f}" + " c" + "${\'q\'}" + " b" + "${true}");\n  return 0;\n}\n', "i7 f2.5 cq btrue", 0],
   ["interp/braces", 'fn main() -> i32 {\n  let s = "x=${ {5} }";\n  if s == "x=5" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   ["interp/struct-literal", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let s = "v=${ P { x: 9 }.x }";\n  if s == "v=9" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
-  // Format specs in interpolation: each knob against std/fmt::Spec's law —
+  // Format specs in interpolation: each knob against std/fmt.Spec's law —
   // exact fixed rounding with the snap, radix forms, zero-fill after the
   // sign, the plus law (+ on any value that prints no '-'), the string's
   // char-safe truncation and right padding, the left-to-right combined
@@ -780,18 +780,18 @@ export const P = [
   // The borrowed `rho_str_len_b` path: a 10k build+read loop over string
   // elements must end with zero live objects (every borrowed len leaves the
   // element's ownership exactly as it found it).
-  ["rc/string-len-loop-clean", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "item " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 60000],
+  ["rc/string-len-loop-clean", 'fn main() -> i32 {\n  let mut a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "item " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 60000],
   // The borrowed `rho_str_eq_borrow` path: a 10k compare loop against an
   // owned local must end with zero live objects (the borrowed comparison
   // reads both operands without touching their ownership).
-  ["rc/str-eq-loop-clean", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "line " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut hits = 0;\n  let want = "line x";\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    if t == want {\n      hits += 1;\n    }\n    j += 1;\n  }\n  return hits;\n}\n', "", 10000],
+  ["rc/str-eq-loop-clean", 'fn main() -> i32 {\n  let mut a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "line " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut hits = 0;\n  let want = "line x";\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    if t == want {\n      hits += 1;\n    }\n    j += 1;\n  }\n  return hits;\n}\n', "", 10000],
   // The last-use move: a build loop whose element local is consumed by each
   // push runs with zero per-iteration RC ops, and the loop-carried twin (the
   // string declared OUTSIDE the loop, pushed inside) must keep its copies —
   // a broken veto would push nulls from the second iteration on and trap in
   // the read loop below.
-  ["rc/build-loop-move-clean", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "line " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 60000],
-  ["rc/loop-carried-push-clean", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let s = "carried";\n  let mut i = 0;\n  while i < 3 {\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 21],
+  ["rc/build-loop-move-clean", 'fn main() -> i32 {\n  let mut a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "line " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 60000],
+  ["rc/loop-carried-push-clean", 'fn main() -> i32 {\n  let mut a: Array[string] = Array.new();\n  let s = "carried";\n  let mut i = 0;\n  while i < 3 {\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 21],
 
   // ---- RC elision laws, white-box: the landed levers pinned at the
   // call-site level. The behavioral twins above prove leak-freedom; these
@@ -813,18 +813,18 @@ export const P = [
   ["rc/eq-borrow-shape", 'fn main() -> i32 {\n  let a = "hello";\n  let b = "world";\n  let mut hits = 0;\n  let mut i = 0;\n  while i < 100 {\n    if a == b {\n      hits += 1;\n    }\n    i += 1;\n  }\n  return hits;\n}\n', "RCCOUNT", { want: 0, counts: { rho_dup: 0, rho_str_eq: 0, rho_str_eq_borrow: 1 } }],
   // Last-use move: the build loop's element moves into the push (no dup
   // anywhere); the twin below pins the loop-carried veto that keeps a copy.
-  ["rc/move-push-shape", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 100 {\n    let s = "xy";\n    a.push(s);\n    i += 1;\n  }\n  return a.len();\n}\n', "RCCOUNT", { want: 100, counts: { rho_dup: 0, rho_array_push: 0, rho_array_push_b: 1 } }],
+  ["rc/move-push-shape", 'fn main() -> i32 {\n  let mut a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 100 {\n    let s = "xy";\n    a.push(s);\n    i += 1;\n  }\n  return a.len();\n}\n', "RCCOUNT", { want: 100, counts: { rho_dup: 0, rho_array_push: 0, rho_array_push_b: 1 } }],
   // The loop-carried twin: `s` declared OUTSIDE the loop must keep its
   // per-iteration dup (a broken veto pushes nulls from the second iteration
   // on and the module's own leak check catches the stranded copies).
-  ["rc/move-carried-shape", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let s = "carried";\n  let mut i = 0;\n  while i < 100 {\n    a.push(s);\n    i += 1;\n  }\n  return a.len();\n}\n', "RCCOUNT", { want: 100, counts: { rho_dup: 1, rho_array_push_b: 1 } }],
+  ["rc/move-carried-shape", 'fn main() -> i32 {\n  let mut a: Array[string] = Array.new();\n  let s = "carried";\n  let mut i = 0;\n  while i < 100 {\n    a.push(s);\n    i += 1;\n  }\n  return a.len();\n}\n', "RCCOUNT", { want: 100, counts: { rho_dup: 1, rho_array_push_b: 1 } }],
   // The mixed two-operand borrow: a scan comparing an ELEMENT temp
   // (`keep.get(j)`, consumed by the owned call on the old path) against an
   // owned local moves to the borrowed twin — the local's dup is gone and one
   // explicit post-call drop releases the element temp the borrowed twin did
   // not. The remaining rho_dup site is the element read's own
   // materialization (inherent; the get must hand the temp a real reference).
-  ["rc/eq-mixed-shape", 'fn main() -> i32 {\n  let keep: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 100 {\n    keep.push("line " + "x");\n    i += 1;\n  }\n  let want = "line x";\n  let mut hits = 0;\n  let mut j = 0;\n  while j < keep.len() {\n    if keep.get(j) == want {\n      hits += 1;\n    }\n    j += 1;\n  }\n  return hits;\n}\n', "RCCOUNT", { want: 100, counts: { rho_str_eq: 0, rho_str_eq_borrow: 1, rho_dup: 1 } }],
+  ["rc/eq-mixed-shape", 'fn main() -> i32 {\n  let mut keep: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 100 {\n    keep.push("line " + "x");\n    i += 1;\n  }\n  let want = "line x";\n  let mut hits = 0;\n  let mut j = 0;\n  while j < keep.len() {\n    if keep.get(j) == want {\n      hits += 1;\n    }\n    j += 1;\n  }\n  return hits;\n}\n', "RCCOUNT", { want: 100, counts: { rho_str_eq: 0, rho_str_eq_borrow: 1, rho_dup: 1 } }],
   // The float escape loop (the mandel kernel's shape, scaled): every value in
   // the hot loop is an f64/i32 local, so the whole escape iteration carries
   // ZERO RC call sites — no dup, no drop, anywhere in main. This is the fact
@@ -837,8 +837,8 @@ export const P = [
   ["for/range-inclusive", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 1..=4 {\n    s += x;\n  }\n  return s;\n}\n', "", 10],
   ["for/range-i64", 'fn main() -> i64 {\n  let mut s: i64 = 0;\n  for x in 0i64..3 {\n    s += x;\n  }\n  return s;\n}\n', "", 3n],
   ["for/range-empty", 'fn main() -> i32 {\n  let mut s = 5;\n  for x in 3..3 {\n    s = 99;\n  }\n  return s;\n}\n', "", 5],
-  ["for/array", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(10);\n  a.push(20);\n  let mut s = 0;\n  for v in a {\n    s += v;\n  }\n  return s;\n}\n', "", 30],
-  ["for/array-strings-no-leak", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  a.push("x");\n  a.push("yy");\n  let mut n = 0;\n  for s in a {\n    n += s.len();\n  }\n  return n;\n}\n', "", 3],
+  ["for/array", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(10);\n  a.push(20);\n  let mut s = 0;\n  for v in a {\n    s += v;\n  }\n  return s;\n}\n', "", 30],
+  ["for/array-strings-no-leak", 'fn main() -> i32 {\n  let mut a: Array[string] = Array.new();\n  a.push("x");\n  a.push("yy");\n  let mut n = 0;\n  for s in a {\n    n += s.len();\n  }\n  return n;\n}\n', "", 3],
   ["for/break-continue", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 0..10 {\n    if x == 3 {\n      continue;\n    }\n    if x == 6 {\n      break;\n    }\n    s += x;\n  }\n  return s;\n}\n', "", 12],
 
   // ---- bitwise / shifts / compound assigns / byte law ----
@@ -894,17 +894,17 @@ export const P = [
   ["match/i32-lit", 'fn main() -> i32 {\n  let x = 2;\n  match x {\n    1 => {\n      return 10;\n    }\n    2 => {\n      return 20;\n    }\n    _ => {\n      return 30;\n    }\n  }\n}\n', "", 20],
   ["match/string-lit", 'fn main() -> i32 {\n  let s = "hi";\n  match s {\n    "hi" => {\n      return 1;\n    }\n    _ => {\n      return 2;\n    }\n  }\n}\n', "", 1],
   ["match/bool-both", 'fn main() -> i32 {\n  let b = false;\n  match b {\n    true => {\n      return 1;\n    }\n    false => {\n      return 2;\n    }\n  }\n}\n', "", 2],
-  ["match/nested", 'enum Inner {\n  A(i32),\n  B\n}\nenum Outer {\n  W(Inner),\n  Z\n}\nfn main() -> i32 {\n  let o = Outer::W(Inner::A(5));\n  match o {\n    Outer::W(Inner::A(n)) => {\n      return n;\n    }\n    Outer::W(Inner::B) => {\n      return 0;\n    }\n    Outer::Z => {\n      return 0;\n    }\n    _ => {\n      return 0;\n    }\n  }\n}\n', "", 5],
-  ["match/multi-payload", 'enum E {\n  Two(i32, i32),\n  One(i32)\n}\nfn main() -> i32 {\n  match E::Two(20, 22) {\n    E::Two(a, b) => {\n      return a + b;\n    }\n    E::One(v) => {\n      return v;\n    }\n  }\n}\n', "", 42],
-  ["match/multi-payload-heap-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let e = E::Pair("abc", 4);\n  match e {\n    E::Pair(s, n) => {\n      return s.len() + n;\n    }\n    E::None2 => {\n      return 0;\n    }\n  }\n}\n', "", 7],
+  ["match/nested", 'enum Inner {\n  A(i32),\n  B\n}\nenum Outer {\n  W(Inner),\n  Z\n}\nfn main() -> i32 {\n  let o = Outer.W(Inner.A(5));\n  match o {\n    Outer.W(Inner.A(n)) => {\n      return n;\n    }\n    Outer.W(Inner.B) => {\n      return 0;\n    }\n    Outer.Z => {\n      return 0;\n    }\n    _ => {\n      return 0;\n    }\n  }\n}\n', "", 5],
+  ["match/multi-payload", 'enum E {\n  Two(i32, i32),\n  One(i32)\n}\nfn main() -> i32 {\n  match E.Two(20, 22) {\n    E.Two(a, b) => {\n      return a + b;\n    }\n    E.One(v) => {\n      return v;\n    }\n  }\n}\n', "", 42],
+  ["match/multi-payload-heap-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let e = E.Pair("abc", 4);\n  match e {\n    E.Pair(s, n) => {\n      return s.len() + n;\n    }\n    E.None2 => {\n      return 0;\n    }\n  }\n}\n', "", 7],
   // A closure created INSIDE a match arm, capturing the arm's heap payload
   // (the string) and its value payload: the arm's locals flow into the
   // closure env and both die at the arm's exit, so the match join's state
   // merge (distinct from an if/else join) must keep the RC balanced. 50
   // rounds over a 4-element enum array; per round 5 + 2*100+3 + 7 +
   // 3*100+40 = 555.
-  ["match/arm-closure-captures-payload", 'enum E {\n  One(i32),\n  Two(string, i32),\n}\nfn main() -> i32 {\n  let es: Array[E] = Array.new();\n  es.push(E::One(5));\n  es.push(E::Two("ab", 3));\n  es.push(E::One(7));\n  es.push(E::Two("cde", 40));\n  let mut total = 0;\n  let mut round = 0;\n  while round < 50 {\n    let mut i = 0;\n    while i < es.len() {\n      total += match es.get(i) {\n        E::One(n) => n,\n        E::Two(s, n) => {\n          let f = fn() -> i32 { s.len() * 100 + n };\n          f()\n        },\n      };\n      i += 1;\n    }\n    round += 1;\n  }\n  return total;\n}\n', "", 27750],
-  ["match/nested-literal", 'enum I {\n  V(i32)\n}\nenum O {\n  W(I)\n}\nfn main() -> i32 {\n  let o = O::W(I::V(9));\n  match o {\n    O::W(I::V(9)) => {\n      return 1;\n    }\n    O::W(_) => {\n      return 2;\n    }\n  }\n}\n', "", 1],
+  ["match/arm-closure-captures-payload", 'enum E {\n  One(i32),\n  Two(string, i32),\n}\nfn main() -> i32 {\n  let mut es: Array[E] = Array.new();\n  es.push(E.One(5));\n  es.push(E.Two("ab", 3));\n  es.push(E.One(7));\n  es.push(E.Two("cde", 40));\n  let mut total = 0;\n  let mut round = 0;\n  while round < 50 {\n    let mut i = 0;\n    while i < es.len() {\n      total += match es.get(i) {\n        E.One(n) => n,\n        E.Two(s, n) => {\n          let f = fn() -> i32 { s.len() * 100 + n };\n          f()\n        },\n      };\n      i += 1;\n    }\n    round += 1;\n  }\n  return total;\n}\n', "", 27750],
+  ["match/nested-literal", 'enum I {\n  V(i32)\n}\nenum O {\n  W(I)\n}\nfn main() -> i32 {\n  let o = O.W(I.V(9));\n  match o {\n    O.W(I.V(9)) => {\n      return 1;\n    }\n    O.W(_) => {\n      return 2;\n    }\n  }\n}\n', "", 1],
   ["match/deep-2000-arms", deepMatchSrc, "", 2],
   // A statement match whose arm blocks end in `return` has no tail, so the
   // lowerer writes a default into the match's i64 carrier. That default must
@@ -932,7 +932,7 @@ export const P = [
   ["arm-return/guarded", 'fn gate(n: i32) -> i32 {\n  return match n {\n    9 if n > 5 => return 99,\n    _ => 1,\n  };\n}\nfn main() -> i32 {\n  return gate(9) + gate(2);\n}\n', "", 100],
   ["arm-return/block-spelling-too", 'fn f(n: i32) -> i32 {\n  let v = match n {\n    0 => { return 9; }\n    _ => 10,\n  };\n  return v;\n}\nfn main() -> i32 {\n  return f(1);\n}\n', "", 10],
   ["arm-return/disagreement-still-reject", 'fn f(n: i32) -> i32 {\n  let v = match n {\n    0 => 1,\n    _ => "two",\n  };\n  return v;\n}\n', "COMPILE-REJECT", 0],
-  ["arm-return/non-exhaustive-still-reject", 'enum E { A, B }\nfn f(e: E) -> i32 {\n  let v = match e {\n    E::A => return 1,\n  };\n  return v;\n}\n', "COMPILE-REJECT", 0],
+  ["arm-return/non-exhaustive-still-reject", 'enum E { A, B }\nfn f(e: E) -> i32 {\n  let v = match e {\n    E.A => return 1,\n  };\n  return v;\n}\n', "COMPILE-REJECT", 0],
 
   // Top-level constants: inlined at every use site like the literal they
   // replace; every scalar literal kind; module constants via import;
@@ -943,10 +943,10 @@ export const P = [
   ["const/fn-name-collision-reject", 'const X: i32 = 1;\nfn X() -> i32 { 0 }\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],
   ["const/not-callable-reject", 'const SCALE: i32 = 3;\nfn main() -> i32 { SCALE() }\n', "COMPILE-REJECT", 0],
   ["const/annotation-mismatch-reject", 'const X: i32 = 1.5;\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],
-  ["const/module-import", 'MODCONST import "lib";\n\nfn main() -> i32 {\n  lib::scale(lib::SCALE)\n}\n', "", 9],
+  ["const/module-import", 'MODCONST import "lib";\n\nfn main() -> i32 {\n  lib.scale(lib.SCALE)\n}\n', "", 9],
 
   // Enum-payload arms with early returns exercise the same carrier default.
-  ["match/enum-early-return-i64", 'enum Opt {\n  Some(i64),\n  None\n}\nfn unwrap(o: Opt) -> i64 {\n  match o {\n    Opt::Some(v) => {\n      return v;\n    }\n    Opt::None => {\n      return -1;\n    }\n  }\n}\nfn main() -> i64 {\n  return unwrap(Opt::Some(41)) + 1;\n}\n', "", 42n],
+  ["match/enum-early-return-i64", 'enum Opt {\n  Some(i64),\n  None\n}\nfn unwrap(o: Opt) -> i64 {\n  match o {\n    Opt.Some(v) => {\n      return v;\n    }\n    Opt.None => {\n      return -1;\n    }\n  }\n}\nfn main() -> i64 {\n  return unwrap(Opt.Some(41)) + 1;\n}\n', "", 42n],
 
   // String character access: iteration, char-indexed lookup, char vs byte
   // counts, the snapshot law, and Bytes keys hashing/comparing by content.
@@ -1060,7 +1060,7 @@ fn main() -> i32 {
   g.push(104);
   g.push(105);
   g.push(33);
-  let a = match string::from_bytes(g) {
+  let a = match string.from_bytes(g) {
     Some(s) => probe(s),
     None => -2,
   };
@@ -1070,7 +1070,7 @@ fn main() -> i32 {
   let mut e = Bytes.new();
   e.push(0xc3);
   e.push(0xa9);
-  let b = match string::from_bytes(e) {
+  let b = match string.from_bytes(e) {
     Some(s) => probe(s),
     None => -2,
   };
@@ -1080,7 +1080,7 @@ fn main() -> i32 {
   let mut bad = Bytes.new();
   bad.push(0xc0);
   bad.push(0x80);
-  let c = probe(string::from_bytes_lossy(bad));
+  let c = probe(string.from_bytes_lossy(bad));
   if c != 2 {
     return 3;
   }
@@ -1135,9 +1135,9 @@ fn main() -> i32 {
   // one U+FFFD per MAXIMAL ill-formed subsequence (C0 80 -> two, ED A0 80 ->
   // three, truncated F0 9F 98 at end -> one); intoBytes moves the bytes and
   // the strict form round-trips them.
-  ["str/from-bytes-strict", 'fn main() -> i32 {\n  let mut g = Bytes.new();\n  g.push(104);\n  g.push(105);\n  let mut bad = Bytes.new();\n  bad.push(0xc0);\n  bad.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xe2);\n  trunc.push(0x82);\n  let ok = match string::from_bytes(g) {\n    Some(s) => {\n      if s == "hi" {\n        1\n      } else {\n        0\n      }\n    }\n    None => 0,\n  };\n  let no1 = match string::from_bytes(bad) {\n    Some(_) => 1,\n    None => 0,\n  };\n  let no2 = match string::from_bytes(trunc) {\n    Some(_) => 1,\n    None => 0,\n  };\n  return ok * 100 + no1 * 10 + no2;\n}\n', "", 100],
-  ["str/from-bytes-lossy", 'fn main() -> i32 {\n  let mut c080 = Bytes.new();\n  c080.push(0xc0);\n  c080.push(0x80);\n  let mut eda080 = Bytes.new();\n  eda080.push(0xed);\n  eda080.push(0xa0);\n  eda080.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xf0);\n  trunc.push(0x9f);\n  trunc.push(0x98);\n  let a = string::from_bytes_lossy(c080).len();\n  let b = string::from_bytes_lossy(eda080).len();\n  let c = string::from_bytes_lossy(trunc).len();\n  return a * 100 + b * 10 + c;\n}\n', "", 693],
-  ["str/into-bytes-roundtrip", 'fn main() -> i32 {\n  let s = "héllo 😀";\n  let b = s.intoBytes();\n  if b.len() != 11 {\n    return 1;\n  }\n  match string::from_bytes(b) {\n    Some(t) => {\n      if t == s {\n        return 7;\n      }\n      return 2;\n    }\n    None => {\n      return 3;\n    }\n  }\n}\n', "", 7],
+  ["str/from-bytes-strict", 'fn main() -> i32 {\n  let mut g = Bytes.new();\n  g.push(104);\n  g.push(105);\n  let mut bad = Bytes.new();\n  bad.push(0xc0);\n  bad.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xe2);\n  trunc.push(0x82);\n  let ok = match string.from_bytes(g) {\n    Some(s) => {\n      if s == "hi" {\n        1\n      } else {\n        0\n      }\n    }\n    None => 0,\n  };\n  let no1 = match string.from_bytes(bad) {\n    Some(_) => 1,\n    None => 0,\n  };\n  let no2 = match string.from_bytes(trunc) {\n    Some(_) => 1,\n    None => 0,\n  };\n  return ok * 100 + no1 * 10 + no2;\n}\n', "", 100],
+  ["str/from-bytes-lossy", 'fn main() -> i32 {\n  let mut c080 = Bytes.new();\n  c080.push(0xc0);\n  c080.push(0x80);\n  let mut eda080 = Bytes.new();\n  eda080.push(0xed);\n  eda080.push(0xa0);\n  eda080.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xf0);\n  trunc.push(0x9f);\n  trunc.push(0x98);\n  let a = string.from_bytes_lossy(c080).len();\n  let b = string.from_bytes_lossy(eda080).len();\n  let c = string.from_bytes_lossy(trunc).len();\n  return a * 100 + b * 10 + c;\n}\n', "", 693],
+  ["str/into-bytes-roundtrip", 'fn main() -> i32 {\n  let s = "héllo 😀";\n  let b = s.intoBytes();\n  if b.len() != 11 {\n    return 1;\n  }\n  match string.from_bytes(b) {\n    Some(t) => {\n      if t == s {\n        return 7;\n      }\n      return 2;\n    }\n    None => {\n      return 3;\n    }\n  }\n}\n', "", 7],
   ["bytes/map-key-content-eq", 'fn main() -> i32 {\n  let mut m: Map[Bytes, i32] = Map.new();\n  let mut k1 = Bytes.new();\n  k1.push(104);\n  let mut k2 = Bytes.new();\n  k2.push(104);\n  m.set(k1, 5);\n  m.set(k2, 7);\n  let mut probe = Bytes.new();\n  probe.push(104);\n  match m.get(probe) {\n    Some(v) => {\n      return m.len() * 10 + v;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 17],
   // Bytes index write: `b[i] = v` overwrites one byte in place (the store
   // keeps the value's low eight bits, push's law), the 0/255 edges read back
@@ -1156,40 +1156,40 @@ fn main() -> i32 {
   // Two closures over one cell: writes through either are visible to both.
   ["mutcap/two-closures", 'fn main() -> i32 {\n  let mut x = 0;\n  let inc = fn() -> unit {\n    x += 2;\n  };\n  let get = fn() -> i32 {\n    return x;\n  };\n  inc();\n  inc();\n  let seen = get();\n  x = 41;\n  return seen + get();\n}\n', "", 45],
   // A loop declaration allocates a fresh cell per iteration.
-  ["mutcap/loop-cells", 'fn main() -> i32 {\n  let fns: Array[() -> i32] = Array.new();\n  for i in 0..3 {\n    let mut x = i * 10;\n    fns.push(fn() -> i32 {\n      x += 1;\n      return x;\n    });\n  }\n  return fns.get(0)() + fns.get(1)() + fns.get(2)() + fns.get(1)();\n}\n', "", 45],
+  ["mutcap/loop-cells", 'fn main() -> i32 {\n  let mut fns: Array[() -> i32] = Array.new();\n  for i in 0..3 {\n    let mut x = i * 10;\n    fns.push(fn() -> i32 {\n      x += 1;\n      return x;\n    });\n  }\n  return fns.get(0)() + fns.get(1)() + fns.get(2)() + fns.get(1)();\n}\n', "", 45],
   // The cell outlives its function inside the closure env; freed with the last env (no leak).
-  ["mutcap/escape-no-leak", 'fn makeCounter() -> () -> i32 {\n  let mut n = 0;\n  return fn() -> i32 {\n    n += 1;\n    return n;\n  };\n}\nfn main() -> i32 {\n  let fns: Array[() -> i32] = Array.new();\n  fns.push(makeCounter());\n  fns.push(makeCounter());\n  let a = fns.get(0)();\n  let b = fns.get(0)();\n  let c = fns.get(1)();\n  return a * 100 + b * 10 + c;\n}\n', "", 121],
+  ["mutcap/escape-no-leak", 'fn makeCounter() -> () -> i32 {\n  let mut n = 0;\n  return fn() -> i32 {\n    n += 1;\n    return n;\n  };\n}\nfn main() -> i32 {\n  let mut fns: Array[() -> i32] = Array.new();\n  fns.push(makeCounter());\n  fns.push(makeCounter());\n  let a = fns.get(0)();\n  let b = fns.get(0)();\n  let c = fns.get(1)();\n  return a * 100 + b * 10 + c;\n}\n', "", 121],
   ["closure/basic", 'fn main() -> i32 {\n  let f = fn(x: i32) -> i32 {\n    return x * 2;\n  };\n  return f(21);\n}\n', "", 42],
   ["closure/capture-value", 'fn main() -> i32 {\n  let n = 10;\n  let f = fn(x: i32) -> i32 {\n    return x + n;\n  };\n  return f(5);\n}\n', "", 15],
   ["closure/capture-heap-no-leak", 'fn main() -> i32 {\n  let s = "abc";\n  let f = fn() -> i32 {\n    return s.len();\n  };\n  return f();\n}\n', "", 3],
   ["closure/fn-type-field", 'struct Hold {\n  op: (i32) -> i32\n}\nfn main() -> i32 {\n  let h = Hold {\n    op: fn(x: i32) -> i32 {\n      return x + 1;\n    }\n  };\n  return h.op(41);\n}\n', "", 42],
   ["closure/fn-value", 'fn twice(x: i32) -> i32 {\n  return x * 2;\n}\nfn apply(f: (i32) -> i32, v: i32) -> i32 {\n  return f(v);\n}\nfn main() -> i32 {\n  return apply(twice, 8);\n}\n', "", 16],
-  ["closure/array-of-fn", 'fn main() -> i32 {\n  let a: Array[(i32) -> i32] = Array.new();\n  a.push(fn(x: i32) -> i32 {\n    return x + 1;\n  });\n  a.push(fn(x: i32) -> i32 {\n    return x * 3;\n  });\n  return a.get(0)(1) + a.get(1)(2);\n}\n', "", 8],
+  ["closure/array-of-fn", 'fn main() -> i32 {\n  let mut a: Array[(i32) -> i32] = Array.new();\n  a.push(fn(x: i32) -> i32 {\n    return x + 1;\n  });\n  a.push(fn(x: i32) -> i32 {\n    return x * 3;\n  });\n  return a.get(0)(1) + a.get(1)(2);\n}\n', "", 8],
 
   // ---- generics ----
   ["generic/struct", 'struct Pair[T] {\n  a: T,\n  b: T\n}\nfn main() -> i32 {\n  let p: Pair[i32] = Pair {\n    a: 1,\n    b: 2\n  };\n  return p.a + p.b;\n}\n', "", 3],
   ["generic/struct-heap-no-leak", 'struct Pair[T] {\n  a: T,\n  b: T\n}\nfn main() -> i32 {\n  let p: Pair[string] = Pair {\n    a: "xx",\n    b: "yyy"\n  };\n  return p.a.len() + p.b.len();\n}\n', "", 5],
   ["generic/fn-infer", 'fn id[T](x: T) -> T {\n  return x;\n}\nfn main() -> i32 {\n  return id(5);\n}\n', "", 5],
-  ["generic/enum-tree", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn depth[T](t: Tree[T]) -> i32 {\n  match t {\n    Tree::Leaf(_) => {\n      return 1;\n    }\n    Tree::Node(left, _) => {\n      return 1 + depth(left);\n    }\n  }\n}\nfn main() -> i32 {\n  let t: Tree[i32] = Tree::Node(Tree::Leaf(1), 2);\n  return depth(t);\n}\n', "", 2],
-  ["generic/recursive-heap-no-leak", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn main() -> i32 {\n  let t: Tree[string] = Tree::Node(Tree::Leaf("a"), "b");\n  match t {\n    Tree::Node(l, s) => {\n      return l_depth(l) + s.len();\n    }\n    Tree::Leaf(_) => {\n      return 0;\n    }\n  }\n}\nfn l_depth[T](t: Tree[T]) -> i32 {\n  return 1;\n}\n', "", 2],
+  ["generic/enum-tree", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn depth[T](t: Tree[T]) -> i32 {\n  match t {\n    Tree.Leaf(_) => {\n      return 1;\n    }\n    Tree.Node(left, _) => {\n      return 1 + depth(left);\n    }\n  }\n}\nfn main() -> i32 {\n  let t: Tree[i32] = Tree.Node(Tree.Leaf(1), 2);\n  return depth(t);\n}\n', "", 2],
+  ["generic/recursive-heap-no-leak", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn main() -> i32 {\n  let t: Tree[string] = Tree.Node(Tree.Leaf("a"), "b");\n  match t {\n    Tree.Node(l, s) => {\n      return l_depth(l) + s.len();\n    }\n    Tree.Leaf(_) => {\n      return 0;\n    }\n  }\n}\nfn l_depth[T](t: Tree[T]) -> i32 {\n  return 1;\n}\n', "", 2],
   // Explicit type arguments at call sites: the typed generic call pins its
   // parameter, the zero-sample constructor (no argument carries T) runs only
   // through the list, and the typed constructor sugar and variant constructor
   // resolve nominally. Every probe's run ends leak-free by the runner's law.
   ["generic/typed-call-args", 'fn id[T](x: T) -> T {\n  return x;\n}\nfn main() -> i32 {\n  return id[i32](5);\n}\n', "", 5],
-  ["generic/typed-args-zero-sample", 'struct Stack[T] {\n  items: Array[T],\n}\nfn newStack[T]() -> Stack[T] {\n  return Stack { items: Array.new() };\n}\nfn main() -> i32 {\n  let s = newStack[i64]();\n  s.items.push(3i64);\n  let m = Map.new[string, i32]();\n  m.set("a", s.items.len());\n  let e = Result::Err[i32, string]("bad");\n  let mut total = 0;\n  match e {\n    Result::Ok(v) => {\n      total += v;\n    }\n    Result::Err(msg) => {\n      total += msg.len();\n    }\n  }\n  match m.get("a") {\n    Option::Some(v) => {\n      total += v;\n    }\n    Option::None => {\n      total += 1;\n    }\n  }\n  return total + s.items.get(0) as i32;\n}\n', "", 7],
+  ["generic/typed-args-zero-sample", 'struct Stack[T] {\n  items: Array[T],\n}\nfn newStack[T]() -> Stack[T] {\n  return Stack { items: Array.new() };\n}\nfn main() -> i32 {\n  let mut s = newStack[i64]();\n  s.items.push(3i64);\n  let mut m = Map.new[string, i32]();\n  m.set("a", s.items.len());\n  let e = Result.Err[i32, string]("bad");\n  let mut total = 0;\n  match e {\n    Result.Ok(v) => {\n      total += v;\n    }\n    Result.Err(msg) => {\n      total += msg.len();\n    }\n  }\n  match m.get("a") {\n    Option.Some(v) => {\n      total += v;\n    }\n    Option.None => {\n      total += 1;\n    }\n  }\n  return total + s.items.get(0) as i32;\n}\n', "", 7],
 
   // ---- input ----
   ["io/read-line", 'fn main() -> i32 {\n  let line = readLine();\n  return line.len();\n}\n', "", 0],
 
-  ["match/or-pattern", 'enum E {\n  A(string),\n  B(string),\n  N\n}\nfn pick(e: E) -> string {\n  match e {\n    E::A(s) | E::B(s) => {\n      return s;\n    }\n    E::N => {\n      return "zz";\n    }\n  }\n}\nfn main() -> i32 {\n  let a = pick(E::A("ab"));\n  let b = pick(E::B("cdef"));\n  return a.len() * 10 + b.len() + pick(E::N).len() - 2;\n}\n', "", 24],
-  ["match/or-shared-prefix-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let mut total = 0;\n  let e1 = E::Pair("abcd", 2);\n  match e1 {\n    E::Pair(s, 1) | E::Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E::Pair(_, _) => {\n      total += 7;\n    }\n    E::None2 => {}\n  }\n  let e2 = E::Pair("zz", 3);\n  match e2 {\n    E::Pair(s, 1) | E::Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E::Pair(_, _) => {\n      total += 7;\n    }\n    E::None2 => {}\n  }\n  return total;\n}\n', "", 47],
+  ["match/or-pattern", 'enum E {\n  A(string),\n  B(string),\n  N\n}\nfn pick(e: E) -> string {\n  match e {\n    E.A(s) | E.B(s) => {\n      return s;\n    }\n    E.N => {\n      return "zz";\n    }\n  }\n}\nfn main() -> i32 {\n  let a = pick(E.A("ab"));\n  let b = pick(E.B("cdef"));\n  return a.len() * 10 + b.len() + pick(E.N).len() - 2;\n}\n', "", 24],
+  ["match/or-shared-prefix-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let mut total = 0;\n  let e1 = E.Pair("abcd", 2);\n  match e1 {\n    E.Pair(s, 1) | E.Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E.Pair(_, _) => {\n      total += 7;\n    }\n    E.None2 => {}\n  }\n  let e2 = E.Pair("zz", 3);\n  match e2 {\n    E.Pair(s, 1) | E.Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E.Pair(_, _) => {\n      total += 7;\n    }\n    E.None2 => {}\n  }\n  return total;\n}\n', "", 47],
   ["match/guard-fallthrough", 'fn f(n: i32) -> i32 {\n  match n {\n    x if x > 100 => {\n      return 1;\n    }\n    x if x > 10 => {\n      return 2;\n    }\n    _ => {\n      return 3;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(500) * 100 + f(50) * 10 + f(5);\n}\n', "", 123],
-  ["match/guard-heap-binding", 'enum E {\n  S(string),\n  N\n}\nfn f(e: E) -> i32 {\n  match e {\n    E::S(s) if s.len() > 3 => {\n      return 100;\n    }\n    E::S(s) => {\n      return s.len();\n    }\n    E::N => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(E::S("abcdef")) * 10 + f(E::S("ab")) + f(E::N);\n}\n', "", 1002],
+  ["match/guard-heap-binding", 'enum E {\n  S(string),\n  N\n}\nfn f(e: E) -> i32 {\n  match e {\n    E.S(s) if s.len() > 3 => {\n      return 100;\n    }\n    E.S(s) => {\n      return s.len();\n    }\n    E.N => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(E.S("abcdef")) * 10 + f(E.S("ab")) + f(E.N);\n}\n', "", 1002],
   ["match/struct-pattern", 'struct Point {\n  x: i32,\n  y: i32\n}\nfn f(p: Point) -> i32 {\n  match p {\n    Point { x, y: yy } => {\n      return x * 10 + yy;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(Point { x: 3, y: 7 });\n}\n', "", 37],
   ["match/range-pattern", 'fn f(n: i32) -> i32 {\n  match n {\n    1..=5 => {\n      return 1;\n    }\n    6..9 => {\n      return 2;\n    }\n    _ => {\n      return 3;\n    }\n  }\n}\nfn g(c: char) -> i32 {\n  match c {\n    \'a\'..=\'m\' => {\n      return 1;\n    }\n    _ => {\n      return 2;\n    }\n  }\n}\nfn main() -> i32 {\n  return f(3) * 1000 + f(5) * 100 + f(6) * 10 + f(9) + f(20) - 3 + g(\'b\') - 1;\n}\n', "", 1123],
   ["match/float-nan-wildcard", 'fn f(v: f64) -> i32 {\n  match v {\n    1.5 => {\n      return 1;\n    }\n    -2.25 => {\n      return 2;\n    }\n    _ => {\n      return 3;\n    }\n  }\n}\nfn main() -> i32 {\n  let nan = 0.0 / 0.0;\n  return f(1.5) * 1000 + f(-2.25) * 100 + f(nan) * 10 + f(0.1);\n}\n', "", 1233],
-  ["match/enum-struct-combo", 'struct Point {\n  x: i32,\n  y: i32\n}\nenum Shape {\n  Pt(Point),\n  Other\n}\nfn area(s: Shape) -> i32 {\n  match s {\n    Shape::Pt(Point { x, y }) => {\n      return x * y;\n    }\n    Shape::Other => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return area(Shape::Pt(Point { x: 4, y: 5 })) * 10 + area(Shape::Other);\n}\n', "", 200],
+  ["match/enum-struct-combo", 'struct Point {\n  x: i32,\n  y: i32\n}\nenum Shape {\n  Pt(Point),\n  Other\n}\nfn area(s: Shape) -> i32 {\n  match s {\n    Shape.Pt(Point { x, y }) => {\n      return x * y;\n    }\n    Shape.Other => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return area(Shape.Pt(Point { x: 4, y: 5 })) * 10 + area(Shape.Other);\n}\n', "", 200],
 
   ["trait/bound-static", `trait Shape {
   fn area(self) -> i32;
@@ -1240,20 +1240,20 @@ enum Tree[T] {
 }
 fn total[T: Shape](t: Tree[T]) -> i32 {
   match t {
-    Tree::Tip(x) => {
+    Tree.Tip(x) => {
       return x.area();
     }
-    Tree::Fork(a, b) => {
+    Tree.Fork(a, b) => {
       return total(a) + total(b);
     }
   }
 }
 fn main() -> i32 {
-  let t: Tree[Leaf] = Tree::Fork(Tree::Tip(Leaf {
+  let t: Tree[Leaf] = Tree.Fork(Tree.Tip(Leaf {
     n: 4,
-  }), Tree::Fork(Tree::Tip(Leaf {
+  }), Tree.Fork(Tree.Tip(Leaf {
     n: 5,
-  }), Tree::Tip(Leaf {
+  }), Tree.Tip(Leaf {
     n: 6,
   })));
   return total(t);
@@ -1301,31 +1301,31 @@ fn main() -> i32 {
 }
 `, "COMPILE-REJECT", 0],
 
-  ["iter/set", 'fn main() -> i32 {\n  let s: Set[i32] = Set.new();\n  s.add(3);\n  s.add(1);\n  s.add(4);\n  s.add(1);\n  let mut sum = 0;\n  for x in s {\n    sum += x;\n  }\n  return sum;\n}\n', "", 8],
-  ["iter/bytes", 'fn main() -> i32 {\n  let b = Bytes.new();\n  b.push(10);\n  b.push(20);\n  b.push(30);\n  b.push(255);\n  b.push(300);\n  let mut sum: i32 = 0;\n  for v in b {\n    sum += v as i32;\n  }\n  return sum;\n}\n', "", 359],
-  ["iter/map-keys", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 41);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k;\n  }\n  for v in m.values() {\n    sum += v;\n  }\n  return sum;\n}\n', "", 166],
+  ["iter/set", 'fn main() -> i32 {\n  let mut s: Set[i32] = Set.new();\n  s.add(3);\n  s.add(1);\n  s.add(4);\n  s.add(1);\n  let mut sum = 0;\n  for x in s {\n    sum += x;\n  }\n  return sum;\n}\n', "", 8],
+  ["iter/bytes", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(10);\n  b.push(20);\n  b.push(30);\n  b.push(255);\n  b.push(300);\n  let mut sum: i32 = 0;\n  for v in b {\n    sum += v as i32;\n  }\n  return sum;\n}\n', "", 359],
+  ["iter/map-keys", 'fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 41);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k;\n  }\n  for v in m.values() {\n    sum += v;\n  }\n  return sum;\n}\n', "", 166],
   // The in-place update law: set on an existing key overwrites the entry's
   // value slot and keeps its position in the table's slot order (no remove +
   // reinsert), the replaced heap value is released exactly once, and a pair
   // taken out before the update keeps the OLD value readable. A leak would
   // end this probe with live objects; a double release would corrupt the
   // snapshot pair.
-  ["map/set-updates-in-place", 'fn main() -> i32 {\n  let m: Map[string, string] = Map.new();\n  m.set("a", "one");\n  m.set("b", "two");\n  m.set("c", "three");\n  m.remove("b");\n  let mut before = 0;\n  for k in m.keys() {\n    before = before * 31 + k.len();\n  }\n  let mut snap: Array[(string, string)] = Array.new();\n  for kv in m {\n    snap.push(kv);\n  }\n  m.set("a", "ONE");\n  m.set("c", "THREE");\n  m.set("a", "uno");\n  let mut after = 0;\n  for k in m.keys() {\n    after = after * 31 + k.len();\n  }\n  if before != after {\n    return 1;\n  }\n  let mut gotA = "";\n  let mut gotC = "";\n  for kv in snap {\n    if kv.0 == "a" {\n      gotA = kv.1;\n    }\n    if kv.0 == "c" {\n      gotC = kv.1;\n    }\n  }\n  if gotA != "one" {\n    return 2;\n  }\n  if gotC != "three" {\n    return 3;\n  }\n  let mut sum = 0;\n  for v in m.values() {\n    sum += v.len();\n  }\n  if sum != 8 {\n    return 4;\n  }\n  return 0;\n}\n', "", 0],
-  ["iter/set-string-no-leak", 'fn main() -> i32 {\n  let s: Set[string] = Set.new();\n  s.add("alpha");\n  s.add("beta");\n  s.add("alpha");\n  let mut n = 0;\n  for t in s {\n    n += t.len();\n  }\n  return n;\n}\n', "", 9],
-  ["iter/map-keys-no-leak", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 5);\n  m.set("bb", 7);\n  m.set("ccc", 9);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k.len();\n  }\n  return sum;\n}\n', "", 6],
+  ["map/set-updates-in-place", 'fn main() -> i32 {\n  let mut m: Map[string, string] = Map.new();\n  m.set("a", "one");\n  m.set("b", "two");\n  m.set("c", "three");\n  m.remove("b");\n  let mut before = 0;\n  for k in m.keys() {\n    before = before * 31 + k.len();\n  }\n  let mut snap: Array[(string, string)] = Array.new();\n  for kv in m {\n    snap.push(kv);\n  }\n  m.set("a", "ONE");\n  m.set("c", "THREE");\n  m.set("a", "uno");\n  let mut after = 0;\n  for k in m.keys() {\n    after = after * 31 + k.len();\n  }\n  if before != after {\n    return 1;\n  }\n  let mut gotA = "";\n  let mut gotC = "";\n  for kv in snap {\n    if kv.0 == "a" {\n      gotA = kv.1;\n    }\n    if kv.0 == "c" {\n      gotC = kv.1;\n    }\n  }\n  if gotA != "one" {\n    return 2;\n  }\n  if gotC != "three" {\n    return 3;\n  }\n  let mut sum = 0;\n  for v in m.values() {\n    sum += v.len();\n  }\n  if sum != 8 {\n    return 4;\n  }\n  return 0;\n}\n', "", 0],
+  ["iter/set-string-no-leak", 'fn main() -> i32 {\n  let mut s: Set[string] = Set.new();\n  s.add("alpha");\n  s.add("beta");\n  s.add("alpha");\n  let mut n = 0;\n  for t in s {\n    n += t.len();\n  }\n  return n;\n}\n', "", 9],
+  ["iter/map-keys-no-leak", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 5);\n  m.set("bb", 7);\n  m.set("ccc", 9);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k.len();\n  }\n  return sum;\n}\n', "", 6],
 
   // ---- Map.getOr: the presence-tested read ----
   // The hand-rolled `m.get(k).unwrapOr(fb)` shape in one call: the value on
   // a present key, the fallback on an absent one, the receiver keeping its
   // value (both spellings — method and bare builtin — answer the same law).
-  ["map/get-or-hit-miss", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  let hit = m.getOr("a", 99);\n  let miss = m.getOr("z", 42);\n  let again = m.getOr("a", -1);\n  let bare = map_get_or(m, "z", 7);\n  if hit != 1 || again != 1 || bare != 7 {\n    return 0 - 1;\n  }\n  return hit + miss + again;\n}\n', "", 44],
+  ["map/get-or-hit-miss", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  let hit = m.getOr("a", 99);\n  let miss = m.getOr("z", 42);\n  let again = m.getOr("a", -1);\n  let bare = map_get_or(m, "z", 7);\n  if hit != 1 || again != 1 || bare != 7 {\n    return 0 - 1;\n  }\n  return hit + miss + again;\n}\n', "", 44],
   // The fallback is an ORDINARY argument — always evaluated, on a hit
   // included: rho has no lazy arguments. The bump closure runs twice (once
   // for the hit, once for the miss); 122 = hit(1)*100 + miss(2)*10 + count(2).
-  ["map/get-or-eager-fallback", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  let mut count = 0;\n  let bump = fn() -> i32 { count += 1; return count; };\n  let hit = m.getOr("a", bump());\n  let miss = m.getOr("z", bump());\n  if count != 2 {\n    return 0 - 1;\n  }\n  return hit * 100 + miss * 10 + count;\n}\n', "", 122],
+  ["map/get-or-eager-fallback", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  let mut count = 0;\n  let bump = fn() -> i32 { count += 1; return count; };\n  let hit = m.getOr("a", bump());\n  let miss = m.getOr("z", bump());\n  if count != 2 {\n    return 0 - 1;\n  }\n  return hit * 100 + miss * 10 + count;\n}\n', "", 122],
   // Heap values and heap fallbacks move through the branch with the RC
   // discipline: the temp Option dies on both arms, the map keeps its entry.
-  ["map/get-or-str-no-leak", 'fn main() -> i32 {\n  let m: Map[string, string] = Map.new();\n  m.set("k", "hello");\n  let hit = m.getOr("k", "fallback");\n  let miss = m.getOr("missing", "fallback2");\n  if hit.charsCount() != 5 || miss != "fallback2" {\n    return 0 - 1;\n  }\n  return hit.charsCount();\n}\n', "", 5],
+  ["map/get-or-str-no-leak", 'fn main() -> i32 {\n  let mut m: Map[string, string] = Map.new();\n  m.set("k", "hello");\n  let hit = m.getOr("k", "fallback");\n  let miss = m.getOr("missing", "fallback2");\n  if hit.charsCount() != 5 || miss != "fallback2" {\n    return 0 - 1;\n  }\n  return hit.charsCount();\n}\n', "", 5],
   // The miss is a READ, never a write: the fallback is not inserted (no
   // setdefault), the zero-length map stays at zero entries, and the same
   // absent key misses again to the new fallback. 41*100 + 0*10 + 7.
@@ -1333,7 +1333,7 @@ fn main() -> i32 {
   // Map[Bytes, V] keys read by content, and getOr rides the same lookup
   // get does: a fresh Bytes carrying equal bytes HITS the entry, a
   // different content (the empty buffer) misses. 9*10 + 3.
-  ["map/get-or-bytes-key-law", 'fn main() -> i32 {\n  let m: Map[Bytes, i32] = Map.new();\n  let k = Bytes.new();\n  k.push(1);\n  k.push(2);\n  m.set(k, 9);\n  let probe = Bytes.new();\n  probe.push(1);\n  probe.push(2);\n  let hit = m.getOr(probe, 0);\n  let miss = m.getOr(Bytes.new(), 3);\n  return hit * 10 + miss;\n}\n', "", 93],
+  ["map/get-or-bytes-key-law", 'fn main() -> i32 {\n  let mut m: Map[Bytes, i32] = Map.new();\n  let mut k = Bytes.new();\n  k.push(1);\n  k.push(2);\n  m.set(k, 9);\n  let mut probe = Bytes.new();\n  probe.push(1);\n  probe.push(2);\n  let hit = m.getOr(probe, 0);\n  let miss = m.getOr(Bytes.new(), 3);\n  return hit * 10 + miss;\n}\n', "", 93],
   // The surface boundary: Set gains no getOr — `has` is its presence test
   // and a set holds no values to default — so the dot call refuses.
   ["map/set-getor-reject", 'fn main() -> i32 {\n  let s: Set[i32] = Set.new();\n  let x = s.getOr(1, 0);\n  return x;\n}\n', "COMPILE-REJECT", 0],
@@ -1377,7 +1377,7 @@ fn cycle(i: i32) -> i32 {
     long += "0123456789";
     k += 1;
   }
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   k = 0;
   while k < 20 {
     a.push(i + k);
@@ -1403,7 +1403,7 @@ fn main() -> i32 {
   // arrays and key strings recycle, so the checksum over rebuilt values
   // stays exact and the heap stays near one build's footprint.
   ["freelist/map-churn", `fn build(n: i32) -> i32 {
-  let m: Map[string, i32] = Map.new();
+  let mut m: Map[string, i32] = Map.new();
   let mut i = 0;
   while i < n {
     m.set("key_\${i}", i * 2);
@@ -1430,11 +1430,11 @@ fn main() -> i32 {
 
 
 
-  ["i64coll/array-sum", 'fn main() -> i64 {\n  let a: Array[i64] = Array.new();\n  a.push(4294967297i64);\n  a.push(-9223372036854775807i64);\n  a.push(9223372036854775807i64);\n  let mut s: i64 = 0;\n  let mut i = 0;\n  while i < a.len() {\n    s += a.get(i);\n    i += 1;\n  }\n  return s;\n}\n', "", 4294967297n],
+  ["i64coll/array-sum", 'fn main() -> i64 {\n  let mut a: Array[i64] = Array.new();\n  a.push(4294967297i64);\n  a.push(-9223372036854775807i64);\n  a.push(9223372036854775807i64);\n  let mut s: i64 = 0;\n  let mut i = 0;\n  while i < a.len() {\n    s += a.get(i);\n    i += 1;\n  }\n  return s;\n}\n', "", 4294967297n],
   ["i64coll/map-i64-key-roundtrip", 'fn main() -> i64 {\n  let mut m: Map[i64, i64] = Map.new();\n  m.set(1i64, 10i64);\n  m.set(4294967297i64, 20i64);\n  m.set(-9223372036854775807i64, 30i64);\n  let a = match m.get(1i64) { Some(v) => v, None => 0i64 };\n  let b = match m.get(4294967297i64) { Some(v) => v, None => 0i64 };\n  let c = match m.get(-9223372036854775807i64) { Some(v) => v, None => 0i64 };\n  return a + b + c;\n}\n', "", 60n],
   ["i64coll/map-str-i64-values", 'fn main() -> i64 {\n  let mut m: Map[string, i64] = Map.new();\n  m.set("a", 4294967297i64);\n  m.set("bb", 5000000000i64);\n  let vs = m.values();\n  let mut s: i64 = 0;\n  for v in vs {\n    s += v;\n  }\n  return s - (match m.get("bb") { Some(v) => v, None => 0i64 });\n}\n', "", 4294967297n],
   ["i64coll/set-i64", 'fn main() -> i64 {\n  let mut s: Set[i64] = Set.new();\n  s.add(4294967297i64);\n  s.add(4294967297i64);\n  s.add(1i64);\n  let gone = s.remove(1i64);\n  if gone && s.has(4294967297i64) && !s.has(1i64) {\n    return 4294967297i64;\n  }\n  return 0i64;\n}\n', "", 4294967297n],
-  ["i64coll/for-array-i64", 'fn main() -> i64 {\n  let a: Array[i64] = Array.new();\n  a.push(4000000000i64);\n  a.push(5000000000i64);\n  let mut s: i64 = 0;\n  for x in a {\n    s += x;\n  }\n  return s;\n}\n', "", 9000000000n],
+  ["i64coll/for-array-i64", 'fn main() -> i64 {\n  let mut a: Array[i64] = Array.new();\n  a.push(4000000000i64);\n  a.push(5000000000i64);\n  let mut s: i64 = 0;\n  for x in a {\n    s += x;\n  }\n  return s;\n}\n', "", 9000000000n],
 
   ["f64coll/array-ops-exact", 'fn main() -> i32 {\n  let mut a: Array[f64] = Array.new();\n  a.push(0.1);\n  a.push(1e300);\n  a.push(5e-324);\n  a.set(2, 2.75);\n  let p = a.pop();\n  let mut ok = a.len() == 2 && p == 2.75 && a.get(0) == 0.1 && a.get(1) == 1e300;\n  a.set(0, -0.0);\n  let nz = 1.0 / a.get(0);\n  let pz = 1.0 / 0.0;\n  if ok && nz != pz && nz < pz && a.get(0) == 0.0 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   // The collection NaN/-0.0 membership law (cov7): contains, indexOf and ==
@@ -1456,16 +1456,16 @@ fn main() -> i32 {
   ["devirt/method-value-frame", 'struct Counter {\n  n: i32\n}\nimpl Counter {\n  fn bump(self) -> i32 {\n    return self.n + 1;\n  }\n}\nfn main() -> i32 {\n  let c = Counter {\n    n: 40\n  };\n  let f = c.bump;\n  return f() * 3 + f();\n}\n', "", 164],
   ["devirt/mutcap-cell-loop", 'fn main() -> i32 {\n  let mut x = 0;\n  let inc = fn() -> unit {\n    x += 1;\n  };\n  let mut i = 0;\n  while i < 100_000 {\n    inc();\n    i += 1;\n  }\n  return x;\n}\n', "", 100000],
 
-  ["borrow/pushpop-churn", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 50 {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  while a.len() > 0 {\n    s += a.pop();\n  }\n  return s;\n}\n', "", 1225],
-  ["borrow/method-chain", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(40);\n  a.push(2);\n  let first = a.get(0);\n  let n = a.len();\n  let mut s = first + n;\n  if a.get(1) == 2 && a.len() == 2 {\n    s += 100;\n  }\n  let m: Map[i32, i32] = Map.new();\n  m.set(7, 70);\n  if m.has(7) {\n    s += 1000;\n  }\n  s += match m.get(7) { Some(v) => v, None => 0 };\n  s += m.len();\n  return s;\n}\n', "", 1213],
-  ["borrow/recv-owned-path", 'fn make() -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  a.push(30);\n  return a;\n}\nfn extend(v: Array[i32]) -> i32 {\n  v.push(12);\n  return v.len();\n}\nfn main() -> i32 {\n  make().push(1);\n  let a = make();\n  let n = extend(a);\n  return n * 10 + make().get(0);\n}\n', "", 50],
+  ["borrow/pushpop-churn", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 50 {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  while a.len() > 0 {\n    s += a.pop();\n  }\n  return s;\n}\n', "", 1225],
+  ["borrow/method-chain", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(40);\n  a.push(2);\n  let first = a.get(0);\n  let n = a.len();\n  let mut s = first + n;\n  if a.get(1) == 2 && a.len() == 2 {\n    s += 100;\n  }\n  let mut m: Map[i32, i32] = Map.new();\n  m.set(7, 70);\n  if m.has(7) {\n    s += 1000;\n  }\n  s += match m.get(7) { Some(v) => v, None => 0 };\n  s += m.len();\n  return s;\n}\n', "", 1213],
+  ["borrow/recv-owned-path", 'fn make() -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  a.push(30);\n  return a;\n}\nfn extend(mut v: Array[i32]) -> i32 {\n  v.push(12);\n  return v.len();\n}\nfn main() -> i32 {\n  let mut c = make();\n  c.push(1);\n  let a = make();\n  let n = extend(a);\n  return n * 10 + make().get(0);\n}\n', "", 50],
 
   // ---- self-tail-recursion elimination ----
   // A tail-recursive run of 1,000,000 iterations must complete in one frame
   // (the recursive call became a loop back-edge; plain recursion overflows).
   ["tco/count-1e6", 'fn count(n: i64, acc: i64) -> i64 {\n  if n == 0i64 { acc } else { count(n - 1i64, acc + 1i64) }\n}\nfn main() -> i64 { count(1000000i64, 0i64) }\n', "", 1000000n],
   // Tail call through a match arm with a heap parameter, leak-free.
-  ["tco/match-heap-param", 'enum E {\n  Leaf(i32),\n  Node(i32, E)\n}\nfn walk(e: E, acc: i32) -> i32 {\n  match e {\n    E::Leaf(_) => {\n      return acc;\n    }\n    E::Node(v, rest) => {\n      return walk(rest, acc + v);\n    }\n  }\n}\nfn main() -> i32 {\n  let e = E::Node(1, E::Node(2, E::Node(3, E::Leaf(4))));\n  return walk(e, 0);\n}\n', "", 6],
+  ["tco/match-heap-param", 'enum E {\n  Leaf(i32),\n  Node(i32, E)\n}\nfn walk(e: E, acc: i32) -> i32 {\n  match e {\n    E.Leaf(_) => {\n      return acc;\n    }\n    E.Node(v, rest) => {\n      return walk(rest, acc + v);\n    }\n  }\n}\nfn main() -> i32 {\n  let e = E.Node(1, E.Node(2, E.Node(3, E.Leaf(4))));\n  return walk(e, 0);\n}\n', "", 6],
 
   // ---- legacy guards ----
   ["legacy/map-key-reject", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let m: Map[P, i32] = Map.new();\n  return 0;\n}\n', "COMPILE-REJECT", 0],
@@ -1493,7 +1493,7 @@ fn main() -> i32 {
   // (the standard cons spine) is the data shape — the struct-graph lint
   // (W0207) stays silent, the program compiles warning-free, and the list
   // builds and drops leak-free.
-  ["lint/enum-spine-silent", 'enum List { Cons(i32, List), Nil }\nfn sum(xs: List) -> i32 {\n  match xs {\n    Cons(v, rest) => v + sum(rest),\n    Nil => 0\n  }\n}\nfn main() -> i32 {\n  let l = List::Cons(1, List::Cons(2, List::Cons(3, List::Nil)));\n  return sum(l);\n}\n', "", 6],
+  ["lint/enum-spine-silent", 'enum List { Cons(i32, List), Nil }\nfn sum(xs: List) -> i32 {\n  match xs {\n    Cons(v, rest) => v + sum(rest),\n    Nil => 0\n  }\n}\nfn main() -> i32 {\n  let l = List.Cons(1, List.Cons(2, List.Cons(3, List.Nil)));\n  return sum(l);\n}\n', "", 6],
   // The alloc-log side table (the leak report's data): a leaking mutual
   // cycle's live entries carry exactly the allocation sites the struct
   // literals sit at — the offsets the report resolves to main.rho:lines.
@@ -1505,13 +1505,13 @@ fn main() -> i32 {
   // A weak carried inside an Option inside an enum payload, moved out through
   // a match: the move must keep the weak count honest, and the upgrade must
   // fail once the pointee's last strong is gone.
-  ["weak/enum-payload-move", 'struct S {\n  x: i32\n}\nenum Box {\n  Held(Option[weak[S]])\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let b = Box::Held(Some(weak_new(s)));\n  let w = match b { Box::Held(o) => match o { Some(x) => x, None => weak_new(S { x: 0 }) } };\n  s = S { x: 6 };\n  return match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n}\n', "", 0],
+  ["weak/enum-payload-move", 'struct S {\n  x: i32\n}\nenum Box {\n  Held(Option[weak[S]])\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let b = Box.Held(Some(weak_new(s)));\n  let w = match b { Box.Held(o) => match o { Some(x) => x, None => weak_new(S { x: 0 }) } };\n  s = S { x: 6 };\n  return match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n}\n', "", 0],
   // A closure env holding a `weak[S]`: each loop iteration allocates a struct,
   // takes the weak, and captures it; the strong dies with the iteration. The
   // second loop calls every closure — every upgrade must answer None (the
   // weak-aware last-use veto keeps `s`'s copy honest, the env drop runs the
   // weak dropField path) — and the program ends leak-free.
-  ["weak/closure-env-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let fns: Array[() -> i32] = Array.new();\n  let mut i = 0;\n  while i < 10 {\n    let s = S { x: i + 1 };\n    let w = weak_new(s);\n    fns.push(fn() -> i32 {\n      match weak_upgrade(w) { Some(v) => v.x, None => -1 }\n    });\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < 10 {\n    total += fns.get(j)();\n    j += 1;\n  }\n  return total;\n}\n', "", -10],
+  ["weak/closure-env-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut fns: Array[() -> i32] = Array.new();\n  let mut i = 0;\n  while i < 10 {\n    let s = S { x: i + 1 };\n    let w = weak_new(s);\n    fns.push(fn() -> i32 {\n      match weak_upgrade(w) { Some(v) => v.x, None => -1 }\n    });\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < 10 {\n    total += fns.get(j)();\n    j += 1;\n  }\n  return total;\n}\n', "", -10],
 
   // ---- dyn trait objects: runtime dispatch through vtables ----
   // One Array[dyn Shape] holds two different impls; the loop must pick per
@@ -1756,7 +1756,7 @@ fn main() -> i32 {
   // A 10k-deep Cons chain built in a plain loop, dropped once at scope end:
   // the disposal walk is iterative, so depth is bounded by memory, not the
   // Wasm call stack (the recursive walk crashed near 7,800).
-  ["drop/deep-10k-cons-no-trap", 'enum List {\n  Nil,\n  Cons(i32, List),\n}\nfn main() -> i32 {\n  let mut list: List = List::Nil;\n  for i in 0..10000 {\n    list = List::Cons(i, list);\n  }\n  return 0;\n}\n', "", 0],
+  ["drop/deep-10k-cons-no-trap", 'enum List {\n  Nil,\n  Cons(i32, List),\n}\nfn main() -> i32 {\n  let mut list: List = List.Nil;\n  for i in 0..10000 {\n    list = List.Cons(i, list);\n  }\n  return 0;\n}\n', "", 0],
 
   // ---- the drop hook (`impl Drop`) ----
   // A struct's hook (`fn drop(mut self)`) runs when the strong count reaches
@@ -1797,7 +1797,7 @@ fn main() -> i32 {
   // leaks between instantiations, and the string instantiation's None path
   // moves no payload it never had (the churn stays leak-free). Per
   // iteration i: i + 1 + 2 + (3 on even i, 2 on odd) — i + 6 or i + 5.
-  ["bare-none/generic-body-per-instantiation", 'fn pick[T](o: Option[T], fb: T) -> T {\n  match o {\n    Option::Some(v) => v,\n    Option::None => fb,\n  }\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < 100 {\n    acc += pick(Option::Some(i), -1);\n    acc += pick(Option::None, 1);\n    let s: Option[string] = Option::None;\n    acc += pick(s, "ab").len();\n    acc += pick(if i % 2 == 0 { Option::Some("abc") } else { Option::None }, "zz").len();\n    i += 1;\n  }\n  return acc;\n}\n', "", 5500],
+  ["bare-none/generic-body-per-instantiation", 'fn pick[T](o: Option[T], fb: T) -> T {\n  match o {\n    Option.Some(v) => v,\n    Option.None => fb,\n  }\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < 100 {\n    acc += pick(Option.Some(i), -1);\n    acc += pick(Option.None, 1);\n    let s: Option[string] = Option.None;\n    acc += pick(s, "ab").len();\n    acc += pick(if i % 2 == 0 { Option.Some("abc") } else { Option.None }, "zz").len();\n    i += 1;\n  }\n  return acc;\n}\n', "", 5500],
 
   // ---- type laws: there is no usize ----
   // The integer types are i32, i64 and byte only; spec/overview.md once
@@ -1817,9 +1817,9 @@ fn main() -> i32 {
   ["tuple/destructure-nested", 'fn main() -> i32 {\n  let (a, (b, c)) = (1, (2, 3));\n  return a * 100 + b * 10 + c;\n}\n', "", 123],
   ["tuple/eq-and-neq", 'fn main() -> i32 {\n  let a = (1, "x", 3.0);\n  let b = (1, "x", 3.0);\n  let c = (1, "y", 3.0);\n  if a == b && a != c && !(a == c) {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   ["tuple/match-pattern", 'fn classify(t: (i32, string)) -> i32 {\n  match t {\n    (0, s) => {\n      return s.len();\n    }\n    (n, _) => {\n      return n;\n    }\n  }\n}\nfn main() -> i32 {\n  return classify((0, "abcd")) * 100 + classify((7, "y"));\n}\n', "", 407],
-  ["tuple/in-aggregates", 'struct Holder {\n  pair: (i32, string)\n}\nenum Shape {\n  Pt((i32, i32)),\n  Origin\n}\nfn main() -> i32 {\n  let h = Holder {\n    pair: (4, "xy")\n  };\n  let arr: Array[(i32, i32)] = Array.new();\n  arr.push((1, 2));\n  arr.push((3, 4));\n  let mut sum = 0;\n  for t in arr {\n    sum += t.0 + t.1;\n  }\n  match Shape::Pt((8, 9)) {\n    Shape::Pt(pt) => {\n      sum += pt.0 * pt.1;\n    }\n    Shape::Origin => {}\n  }\n  return h.pair.0 + h.pair.1.len() + sum;\n}\n', "", 88],
+  ["tuple/in-aggregates", 'struct Holder {\n  pair: (i32, string)\n}\nenum Shape {\n  Pt((i32, i32)),\n  Origin\n}\nfn main() -> i32 {\n  let h = Holder {\n    pair: (4, "xy")\n  };\n  let mut arr: Array[(i32, i32)] = Array.new();\n  arr.push((1, 2));\n  arr.push((3, 4));\n  let mut sum = 0;\n  for t in arr {\n    sum += t.0 + t.1;\n  }\n  match Shape.Pt((8, 9)) {\n    Shape.Pt(pt) => {\n      sum += pt.0 * pt.1;\n    }\n    Shape.Origin => {}\n  }\n  return h.pair.0 + h.pair.1.len() + sum;\n}\n', "", 88],
   ["tuple/loop-10k-no-leak", 'fn main() -> i64 {\n  let mut acc: i64 = 0;\n  for i in 0..10000 {\n    let (a, b) = (i, i as i64);\n    acc += a as i64 + b;\n  }\n  return acc;\n}\n', "", 99990000n],
-  ["tuple/in-option-payload", 'fn main() -> i32 {\n  let m: Map[i32, (i32, i32)] = Map.new();\n  m.set(1, (10, 2));\n  match m.get(1) {\n    Some((a, b)) => {\n      return a * b;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 20],
+  ["tuple/in-option-payload", 'fn main() -> i32 {\n  let mut m: Map[i32, (i32, i32)] = Map.new();\n  m.set(1, (10, 2));\n  match m.get(1) {\n    Some((a, b)) => {\n      return a * b;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 20],
   ["tuple/field-oob-reject", 'fn main() -> i32 {\n  let t = (1, 2);\n  return t.9;\n}\n', "COMPILE-REJECT", 0],
   ["tuple/single-element-reject", 'fn main() -> i32 {\n  let x = (1,);\n  return x;\n}\n', "COMPILE-REJECT", 0],
   ["tuple/assign-field-reject", 'fn main() -> i32 {\n  let mut t = (1, 2);\n  t.0 = 5;\n  return t.0;\n}\n', "COMPILE-REJECT", 0],
@@ -1830,7 +1830,7 @@ fn main() -> i32 {
   ["op/neg", 'struct Balance {\n  cents: i32\n}\nimpl Neg for Balance {\n  fn neg(self) -> Balance {\n    return Balance { cents: -self.cents };\n  }\n}\nfn main() -> i32 {\n  return -Balance { cents: 42 }.cents + 100;\n}\n', "", 58],
   ["op/bitwise-traits", 'struct Flags {\n  bits: i32\n}\nimpl BitAnd for Flags {\n  fn bitand(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits & other.bits };\n  }\n}\nimpl BitOr for Flags {\n  fn bitor(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits | other.bits };\n  }\n}\nimpl BitXor for Flags {\n  fn bxor(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits ^ other.bits };\n  }\n}\nimpl Shl for Flags {\n  fn shl(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits << other.bits };\n  }\n}\nimpl Shr for Flags {\n  fn shr(self, other: Flags) -> Flags {\n    return Flags { bits: self.bits >> other.bits };\n  }\n}\nfn main() -> i32 {\n  let a = Flags { bits: 12 };\n  let b = Flags { bits: 10 };\n  return (a & b).bits * 10000 + (a | b).bits * 100 + (a ^ b).bits + (a >> b).bits * 0 + 1;\n}\n', "", 81407],
   ["op/eq-neq", 'struct Tag {\n  name: string\n}\nimpl Eq for Tag {\n  fn eq(self, other: Tag) -> bool {\n    return self.name == other.name;\n  }\n}\nfn main() -> i32 {\n  let a = Tag { name: "alpha" };\n  let b = Tag { name: "alpha" };\n  let c = Tag { name: "beta" };\n  let mut hits = 0;\n  if a == b {\n    hits += 1;\n  }\n  if a != c {\n    hits += 10;\n  }\n  if a == c {\n    hits = 99;\n  }\n  return hits;\n}\n', "", 11],
-  ["op/enum-receiver", 'enum Amount {\n  Val(i32),\n  Zero\n}\nimpl Add for Amount {\n  fn add(self, other: Amount) -> Amount {\n    match self {\n      Amount::Val(v) => {\n        match other {\n          Amount::Val(w) => {\n            return Amount::Val(v + w);\n          }\n          Amount::Zero => {\n            return Amount::Val(v);\n          }\n        }\n      }\n      Amount::Zero => {\n        return other;\n      }\n    }\n  }\n}\nfn total(a: Amount) -> i32 {\n  match a {\n    Amount::Val(v) => {\n      return v;\n    }\n    Amount::Zero => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return total(Amount::Val(4) + Amount::Zero) * 10 + total(Amount::Zero + Amount::Val(3));\n}\n', "", 43],
+  ["op/enum-receiver", 'enum Amount {\n  Val(i32),\n  Zero\n}\nimpl Add for Amount {\n  fn add(self, other: Amount) -> Amount {\n    match self {\n      Amount.Val(v) => {\n        match other {\n          Amount.Val(w) => {\n            return Amount.Val(v + w);\n          }\n          Amount.Zero => {\n            return Amount.Val(v);\n          }\n        }\n      }\n      Amount.Zero => {\n        return other;\n      }\n    }\n  }\n}\nfn total(a: Amount) -> i32 {\n  match a {\n    Amount.Val(v) => {\n      return v;\n    }\n    Amount.Zero => {\n      return 0;\n    }\n  }\n}\nfn main() -> i32 {\n  return total(Amount.Val(4) + Amount.Zero) * 10 + total(Amount.Zero + Amount.Val(3));\n}\n', "", 43],
   ["op/generic-bound", 'struct Vec {\n  x: i32,\n  y: i32\n}\nimpl Add for Vec {\n  fn add(self, other: Vec) -> Vec {\n    return Vec {\n      x: self.x + other.x,\n      y: self.y + other.y\n    };\n  }\n}\nfn twice[T: Add](v: T) -> T {\n  return v + v;\n}\nfn main() -> i32 {\n  let w = twice(Vec { x: 3, y: 4 });\n  return w.x * 10 + w.y;\n}\n', "", 68],
   ["op/generic-trait-impl", 'struct Box[T] {\n  v: T\n}\nimpl Add for Box[T] {\n  fn add(self, other: Box[T]) -> Box[T] {\n    return Box { v: self.v + other.v };\n  }\n}\nfn main() -> i32 {\n  let a: Box[i32] = Box { v: 20 };\n  let b: Box[i32] = Box { v: 22 };\n  return (a + b).v;\n}\n', "", 42],
   ["op/string-result-no-leak", 'struct Name {\n  first: string,\n  last: string\n}\nimpl Add for Name {\n  fn add(self, other: Name) -> Name {\n    return Name {\n      first: self.first + other.first,\n      last: self.last + other.last\n    };\n  }\n}\nfn main() -> i32 {\n  let c = Name {\n    first: "ada",\n    last: "lovelace"\n  } + Name {\n    first: "grace",\n    last: "hopper"\n  };\n  return c.first.len() * 100 + c.last.len();\n}\n', "", 814],
@@ -1879,45 +1879,45 @@ fn main() -> i32 {
   // modification counter and the next iteration check traps (TRAP-KIND
   // probes below). An add of a held element, an absent remove and another
   // table's writes change nothing and never trip the walk.
-  ["formap/pairs-sum", 'fn main() -> i64 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 40);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k as i64 * v as i64;\n  }\n  return acc;\n}\n', "", 1010n],
-  ["formap/kv-whole-pair", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 3);\n  m.set("bb", 7);\n  let mut total = 0;\n  for kv in m {\n    total += kv.1 * kv.0.len();\n  }\n  return total;\n}\n', "", 17],
-  ["formap/string-keys-leak", 'fn main() -> i32 {\n  let m: Map[string, string] = Map.new();\n  m.set("alpha", "aa");\n  m.set("beta", "bbb");\n  m.set("alpha", "cc");\n  let mut n = 0;\n  for (k, v) in m {\n    n += k.len() + v.len();\n  }\n  return n;\n}\n', "", 14],
-  ["formap/wide-value", 'fn main() -> i64 {\n  let m: Map[string, i64] = Map.new();\n  m.set("x", 100);\n  m.set("yy", 20);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k.len() as i64 * v;\n  }\n  return acc;\n}\n', "", 140n],
-  ["formap/i64-key", 'fn main() -> i64 {\n  let m: Map[i64, i32] = Map.new();\n  m.set(10, 4);\n  m.set(20, 5);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k / 10 + v as i64;\n  }\n  return acc;\n}\n', "", 12n],
-  ["formap/f64-value", 'fn main() -> i32 {\n  let m: Map[i32, f64] = Map.new();\n  m.set(1, 2.5);\n  m.set(2, 3.5);\n  let mut acc = 0;\n  for (_, v) in m {\n    acc += v as i32;\n  }\n  return acc;\n}\n', "", 5],
+  ["formap/pairs-sum", 'fn main() -> i64 {\n  let mut m: Map[i32, i32] = Map.new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 40);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k as i64 * v as i64;\n  }\n  return acc;\n}\n', "", 1010n],
+  ["formap/kv-whole-pair", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 3);\n  m.set("bb", 7);\n  let mut total = 0;\n  for kv in m {\n    total += kv.1 * kv.0.len();\n  }\n  return total;\n}\n', "", 17],
+  ["formap/string-keys-leak", 'fn main() -> i32 {\n  let mut m: Map[string, string] = Map.new();\n  m.set("alpha", "aa");\n  m.set("beta", "bbb");\n  m.set("alpha", "cc");\n  let mut n = 0;\n  for (k, v) in m {\n    n += k.len() + v.len();\n  }\n  return n;\n}\n', "", 14],
+  ["formap/wide-value", 'fn main() -> i64 {\n  let mut m: Map[string, i64] = Map.new();\n  m.set("x", 100);\n  m.set("yy", 20);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k.len() as i64 * v;\n  }\n  return acc;\n}\n', "", 140n],
+  ["formap/i64-key", 'fn main() -> i64 {\n  let mut m: Map[i64, i32] = Map.new();\n  m.set(10, 4);\n  m.set(20, 5);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k / 10 + v as i64;\n  }\n  return acc;\n}\n', "", 12n],
+  ["formap/f64-value", 'fn main() -> i32 {\n  let mut m: Map[i32, f64] = Map.new();\n  m.set(1, 2.5);\n  m.set(2, 3.5);\n  let mut acc = 0;\n  for (_, v) in m {\n    acc += v as i32;\n  }\n  return acc;\n}\n', "", 5],
   // The mutation the loop discovers: the record carries both generations
   // (2 at entry, 3 after the body's set) and the fixed message.
-  ["formap/mutation-trap", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut count = 0;\n  for (k, v) in m {\n    count += k + v;\n    m.set(100 + count, count);\n  }\n  return count;\n}\n',
+  ["formap/mutation-trap", 'fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut count = 0;\n  for (k, v) in m {\n    count += k + v;\n    m.set(100 + count, count);\n  }\n  return count;\n}\n',
     "TRAP-KIND", { kind: 11, index: 2, length: 3, msg: "map changed during iteration" }],
   // The other-table writes ride along: the walk completes, the other map grows.
-  ["formap/other-map-writes", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let other: Map[i32, i32] = Map.new();\n  let mut count = 0;\n  for (k, v) in m {\n    count += k + v;\n    other.set(100 + count, count);\n  }\n  return count * 10 + other.len();\n}\n', "", 332],
+  ["formap/other-map-writes", 'fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut other: Map[i32, i32] = Map.new();\n  let mut count = 0;\n  for (k, v) in m {\n    count += k + v;\n    other.set(100 + count, count);\n  }\n  return count * 10 + other.len();\n}\n', "", 332],
   // No-op shapes never trip: a held element's re-add and an absent remove.
-  ["formap/noop-shapes-clean", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut count = 0;\n  for (k, v) in m {\n    count += 1;\n    m.remove(99);\n  }\n  let s: Set[i32] = Set.new();\n  s.add(5);\n  let mut seen = 0;\n  for x in s {\n    s.add(x);\n    seen += 1;\n  }\n  return count * 10 + m.len() + seen;\n}\n', "", 23],
+  ["formap/noop-shapes-clean", 'fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut count = 0;\n  for (k, v) in m {\n    count += 1;\n    m.remove(99);\n  }\n  let mut s: Set[i32] = Set.new();\n  s.add(5);\n  let mut seen = 0;\n  for x in s {\n    s.add(x);\n    seen += 1;\n  }\n  return count * 10 + m.len() + seen;\n}\n', "", 23],
   // Removing a PRESENT key under the loop trips the same trap; the array
   // snapshot keys() returns stays the legal drain shape.
-  ["formap/removal-trap", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  for i in 0..20 {\n    m.set(i, i * 2);\n  }\n  let mut seen = 0;\n  for (k, v) in m {\n    seen += 1;\n    m.remove(k);\n  }\n  return seen;\n}\n',
+  ["formap/removal-trap", 'fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  for i in 0..20 {\n    m.set(i, i * 2);\n  }\n  let mut seen = 0;\n  for (k, v) in m {\n    seen += 1;\n    m.remove(k);\n  }\n  return seen;\n}\n',
     "TRAP-KIND", { kind: 11, index: 20, length: 21, msg: "map changed during iteration" }],
-  ["formap/drain-via-keys-array", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  for i in 0..20 {\n    m.set(i, i * 2);\n  }\n  let mut seen = 0;\n  for k in m.keys() {\n    seen += 1;\n    m.remove(k);\n  }\n  return seen * 100 + m.len();\n}\n', "", 2000],
+  ["formap/drain-via-keys-array", 'fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  for i in 0..20 {\n    m.set(i, i * 2);\n  }\n  let mut seen = 0;\n  for k in m.keys() {\n    seen += 1;\n    m.remove(k);\n  }\n  return seen * 100 + m.len();\n}\n', "", 2000],
   ["formap/empty", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let mut n = 7;\n  for (k, v) in m {\n    n = 99;\n  }\n  for kv in m {\n    n = 99;\n  }\n  return n;\n}\n', "", 7],
   // The whole-pair form checks the same counter the flat form does.
-  ["formap/kv-mutation-trap", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  for kv in m {\n    m.set("b", kv.1);\n  }\n  return 0;\n}\n',
+  ["formap/kv-mutation-trap", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  for kv in m {\n    m.set("b", kv.1);\n  }\n  return 0;\n}\n',
     "TRAP-KIND", { kind: 11, index: 1, length: 2, msg: "map changed during iteration" }],
   // The mutation inside a CALLED function reports that call's own site (the
   // compiler test pins the exact line; this pins the record's shape).
-  ["formap/callee-mutation-trap", 'fn bump(m: Map[string, i32]) {\n  m.set("z", 9);\n}\nfn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  for (k, v) in m {\n    bump(m);\n  }\n  return 0;\n}\n',
+  ["formap/callee-mutation-trap", 'fn bump(mut m: Map[string, i32]) {\n  m.set("z", 9);\n}\nfn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  for (k, v) in m {\n    bump(m);\n  }\n  return 0;\n}\n',
     "TRAP-KIND", { kind: 11, index: 1, length: 2, msg: "map changed during iteration" }],
   // Re-entry after the trap: the second main() call on the same instance
   // traps with the identical record — a trapped iteration poisons nothing.
-  ["formap/mutation-trap-reentry", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(1, 1);\n  for (k, v) in m {\n    m.set(2, 2);\n  }\n  return 0;\n}\n',
+  ["formap/mutation-trap-reentry", 'fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  m.set(1, 1);\n  for (k, v) in m {\n    m.set(2, 2);\n  }\n  return 0;\n}\n',
     "TRAP-KIND", { kind: 11, index: 1, length: 2, msg: "map changed during iteration", reentry: true }],
   // The no-snapshot law, white-box: the loop allocates NOTHING — main's
   // call sites carry no rho_alloc (the table object allocates inside
   // rho_map_new), no snapshot helper, no pair builder; the walkers borrow
   // the receiver, and the single rho_dup site is the RC pass's loop-entry
   // read pair for the table local (2 ops per LOOP, never per iteration).
-  ["iter/map-loop-alloc-free", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  m.set("bb", 2);\n  m.set("c", 3);\n  let mut t = 0;\n  for (k, v) in m {\n    t += v * k.len();\n  }\n  return t;\n}\n',
+  ["iter/map-loop-alloc-free", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  m.set("bb", 2);\n  m.set("c", 3);\n  let mut t = 0;\n  for (k, v) in m {\n    t += v * k.len();\n  }\n  return t;\n}\n',
     "RCCOUNT", { want: 8, counts: { "rho_alloc": 0, "rho_dup": 1, "rho_set_elems": 0, "rho_map_pairs": 0, "rho_ht_live_b": 1, "rho_ht_key_b": 1, "rho_ht_val_b": 1 } }],
-  ["iter/set-loop-alloc-free", 'fn main() -> i32 {\n  let s: Set[string] = Set.new();\n  s.add("alpha");\n  s.add("beta");\n  s.add("alpha");\n  let mut n = 0;\n  for e in s {\n    n += e.len();\n  }\n  return n;\n}\n',
+  ["iter/set-loop-alloc-free", 'fn main() -> i32 {\n  let mut s: Set[string] = Set.new();\n  s.add("alpha");\n  s.add("beta");\n  s.add("alpha");\n  let mut n = 0;\n  for e in s {\n    n += e.len();\n  }\n  return n;\n}\n',
     "RCCOUNT", { want: 9, counts: { "rho_alloc": 0, "rho_dup": 1, "rho_set_elems": 0, "rho_ht_live_b": 1, "rho_ht_key_b": 1 } }],
   // The string loop decodes in place: zero allocations, zero RC ops beyond
   // the immortal literal's frame-end drop, no Array[char] snapshot, one
@@ -1927,8 +1927,8 @@ fn main() -> i32 {
   // The decode law is chars()' law: the loop and chars() agree element by
   // element, byte count and character count included (multibyte text).
   ["iter/string-decode-matches-chars", 'fn main() -> i32 {\n  let s = "h\u00e9llo w\u00f6rld! \u00fcn\u00efcode";\n  let mut a = 0;\n  let mut i = 0;\n  for c in s {\n    a += c as i32 * (i + 1);\n    i += 1;\n  }\n  let mut b = 0;\n  let mut j = 0;\n  for c in s.chars() {\n    b += c as i32 * (j + 1);\n    j += 1;\n  }\n  let mut k = 0;\n  for cc in s {\n    k += 1;\n  }\n  if a != b || i != j || k != j {\n    return 0 - 1;\n  }\n  return i * 10 + j;\n}\n', "", 220],
-  ["formap/nested-destructure", 'fn main() -> i32 {\n  let m: Map[i32, (i32, i32)] = Map.new();\n  m.set(1, (10, 2));\n  m.set(2, (20, 3));\n  let mut acc = 0;\n  for (k, (a, _)) in m {\n    acc += k * a;\n  }\n  return acc;\n}\n', "", 50],
-  ["formap/10k-no-leak", 'fn main() -> i64 {\n  let m: Map[i32, i32] = Map.new();\n  for i in 0..10000 {\n    m.set(i, 1);\n  }\n  let mut count: i64 = 0;\n  for (k, v) in m {\n    count += v as i64;\n  }\n  return count;\n}\n', "", 10000n],
+  ["formap/nested-destructure", 'fn main() -> i32 {\n  let mut m: Map[i32, (i32, i32)] = Map.new();\n  m.set(1, (10, 2));\n  m.set(2, (20, 3));\n  let mut acc = 0;\n  for (k, (a, _)) in m {\n    acc += k * a;\n  }\n  return acc;\n}\n', "", 50],
+  ["formap/10k-no-leak", 'fn main() -> i64 {\n  let mut m: Map[i32, i32] = Map.new();\n  for i in 0..10000 {\n    m.set(i, 1);\n  }\n  let mut count: i64 = 0;\n  for (k, v) in m {\n    count += v as i64;\n  }\n  return count;\n}\n', "", 10000n],
   ["formap/map-type-reject", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  for (k, v, extra) in m {\n    0;\n  }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
 
   // ---- Show: the one printing contract over user types ----
@@ -1937,7 +1937,7 @@ fn main() -> i32 {
   // Struct in source shape, nested string quoted.
   ["show/struct-source-shape", 'struct P {\n  x: i32,\n  tag: string\n}\nfn main() -> i32 {\n  println(P { x: 1, tag: "two" });\n  return 0;\n}\n', 'P { x: 1, tag: "two" }\n', 0],
   // Enum variants: payloadless bare, payload ones parenthesized.
-  ["show/enum-source-shape", 'enum Tree {\n  Tip,\n  Fork(Tree, i32, Tree)\n}\nfn main() -> i32 {\n  println(Tree::Fork(Tree::Tip, 20, Tree::Tip));\n  println(Tree::Tip);\n  return 0;\n}\n', "Fork(Tip, 20, Tip)\nTip\n", 0],
+  ["show/enum-source-shape", 'enum Tree {\n  Tip,\n  Fork(Tree, i32, Tree)\n}\nfn main() -> i32 {\n  println(Tree.Fork(Tree.Tip, 20, Tree.Tip));\n  println(Tree.Tip);\n  return 0;\n}\n', "Fork(Tip, 20, Tip)\nTip\n", 0],
   // Tuples and Option/Result render in their constructor shapes.
   ["show/tuple-shape", 'fn main() -> i32 {\n  println((3, "wasm"));\n  return 0;\n}\n', '(3, "wasm")\n', 0],
   ["show/option-result", 'fn main() -> i32 {\n  println(Some(3));\n  println(None);\n  println(Ok(1));\n  println(Err("bad"));\n  return 0;\n}\n', 'Some(3)\nNone\nOk(1)\nErr("bad")\n', 0],
@@ -1966,7 +1966,7 @@ fn main() -> i32 {
   ["show/loop-no-leak", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let mut i = 0;\n  while i < 100 {\n    println(P { x: i });\n    i += 1;\n  }\n  return 0;\n}\n', SHOW_LOOP_OUT, 0],
   // A self-referential enum prints its spine; a true runtime cycle is the
   // stack-budget trap's business (the leak check stays the cycle detector).
-  ["show/self-referential-enum", 'enum List {\n  Nil,\n  Cons(i32, List)\n}\nfn main() -> i32 {\n  let l = List::Cons(1, List::Cons(2, List::Nil));\n  println(l);\n  return 0;\n}\n', "Cons(1, Cons(2, Nil))\n", 0],
+  ["show/self-referential-enum", 'enum List {\n  Nil,\n  Cons(i32, List)\n}\nfn main() -> i32 {\n  let l = List.Cons(1, List.Cons(2, List.Nil));\n  println(l);\n  return 0;\n}\n', "Cons(1, Cons(2, Nil))\n", 0],
   // The refusals: a shape whose default cannot exist (a weak member has no
   // object to print) is refused with the Show voice at both sites.
   ["show/weak-member-reject", 'struct Other {\n  n: i32\n}\nstruct Holder {\n  w: weak[Other]\n}\nfn main() -> i32 {\n  let o = Other { n: 1 };\n  let h = Holder { w: weak_new(o) };\n  println(h);\n  return 0;\n}\n', "COMPILE-REJECT", 0],
@@ -1997,13 +1997,13 @@ fn main() -> i32 {
   // failing access's byte offset in the source, which the CLI turns into
   // file:line:col — covered by the CLI tests, not duplicated here.
   // index == length is out of bounds too.
-  ["bounds/oob-get-record", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  a.get(12)\n}\n', "TRAP-OOB", [12, 3]],
+  ["bounds/oob-get-record", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  a.get(12)\n}\n', "TRAP-OOB", [12, 3]],
   // A negative index wraps to a huge unsigned value under the i32.ge_u check
   // and reports the negative value the program computed.
-  ["bounds/negative-index-record", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  let i = 0 - 2;\n  a.get(i)\n}\n', "TRAP-OOB", [-2, 1]],
+  ["bounds/negative-index-record", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(1);\n  let i = 0 - 2;\n  a.get(i)\n}\n', "TRAP-OOB", [-2, 1]],
   // Popping an empty array is out of bounds (len - 1 wraps), with the record
   // naming index -1 against length 0.
-  ["bounds/pop-empty-record", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.pop();\n  return 0;\n}\n', "TRAP-OOB", [-1, 0]],
+  ["bounds/pop-empty-record", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.pop();\n  return 0;\n}\n', "TRAP-OOB", [-1, 0]],
   // The canonical loop elides its checks (range analysis) and still reads and
   // writes every element correctly, leak-free.
   ["bounds/elided-loop-sum", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 10 {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  for j in 0..a.len() {\n    s += a.get(j);\n    a.set(j, s);\n  }\n  let mut t = 0;\n  for j in 0..a.len() {\n    t += a.get(j);\n  }\n  return t;\n}\n', "", 165],
@@ -2016,15 +2016,15 @@ fn main() -> i32 {
   // getUnchecked is the proof-carried read: in-bounds it answers exactly
   // what get answers (here: the squares 0..25 and the pushed bytes), with
   // the bounds check elided at the site.
-  ["bounds/array-get-unchecked", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 6 {\n    a.push(i * i);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    total += a.getUnchecked(j);\n    j += 1;\n  }\n  return total;\n}\n', "", 55],
-  ["bounds/bytes-get-unchecked", 'fn main() -> i32 {\n  let b = Bytes.new();\n  b.push(10);\n  b.push(200);\n  b.push(3);\n  let mut total = 0;\n  let mut i = 0;\n  while i < b.len() {\n    total += b.getUnchecked(i);\n    i += 1;\n  }\n  return total;\n}\n', "", 213],
+  ["bounds/array-get-unchecked", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 6 {\n    a.push(i * i);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    total += a.getUnchecked(j);\n    j += 1;\n  }\n  return total;\n}\n', "", 55],
+  ["bounds/bytes-get-unchecked", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(10);\n  b.push(200);\n  b.push(3);\n  let mut total = 0;\n  let mut i = 0;\n  while i < b.len() {\n    total += b.getUnchecked(i);\n    i += 1;\n  }\n  return total;\n}\n', "", 213],
   // The slice law (bounds elision over slice receivers): the view's len word
   // is a value-struct member no alias can reach, so the counting proof
   // accepts it as a bound and DELETES the inline check group each s[i]
   // lowers to. The for-in shape elides its implicit element check and stays
   // leak-free (the window borrows the owner's storage; the view words are
   // copies).
-  ["bounds/slice-forin-elided", 'fn windowSum(v: Slice[i32]) -> i32 {\n  let mut s = 0;\n  for x in v { s += x; }\n  s\n}\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  windowSum(a[1..5])\n}\n', "", 30],
+  ["bounds/slice-forin-elided", 'fn windowSum(v: Slice[i32]) -> i32 {\n  let mut s = 0;\n  for x in v { s += x; }\n  s\n}\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  windowSum(a[1..5])\n}\n', "", 30],
   // The slice law's interval half: the CONDITION-spelled bound (`while i <
   // v.len()`) is the same proof — the len word is a condition snapshot whose
   // re-derivation the body walk protects (a view's words can only change by
@@ -2033,12 +2033,12 @@ fn main() -> i32 {
   // leak-free. The counting-law twin above pins the pre-loaded spelling;
   // this probe pins the condition-spelled bound getting the same
   // elision.
-  ["bounds/slice-condlen-elided", 'fn windowSum(v: Slice[i32]) -> i32 {\n  let mut s = 0;\n  let mut i = 0;\n  while i < v.len() { s += v[i] * 2; i += 1; }\n  s\n}\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  windowSum(a[1..5])\n}\n', "", 60],
+  ["bounds/slice-condlen-elided", 'fn windowSum(v: Slice[i32]) -> i32 {\n  let mut s = 0;\n  let mut i = 0;\n  while i < v.len() { s += v[i] * 2; i += 1; }\n  s\n}\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  windowSum(a[1..5])\n}\n', "", 60],
   // The slice law's pre-step gate: the step may have run before the second
   // s[i], whose observed value reaches the window's own length — the kept
   // check must fire there with the record naming both (the pre-step first
   // site still elides, pinned by the IR-shape probe below).
-  ["bounds/slice-poststep-traps", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(3); a.push(1); a.push(4); a.push(1);\n  let s = a[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n    acc += s[i];\n  }\n  acc\n}\n', "TRAP-OOB", [4, 4]],
+  ["bounds/slice-poststep-traps", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(3); a.push(1); a.push(4); a.push(1);\n  let s = a[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n    acc += s[i];\n  }\n  acc\n}\n', "TRAP-OOB", [4, 4]],
   // The field-path twin of the kept-check gate above: the view comes off a
   // struct field (`img.data[..]`), the loop is the same post-step shape,
   // and the kept check must fire with the same record. A red means the
@@ -2051,7 +2051,7 @@ fn main() -> i32 {
   // read through), the write-back is the plain form's unchecked set, and the
   // counting proof elides both in-loop checks. Root and re-slice legs, the
   // leak counter stays at zero (the read dups, the write releases the slot).
-  ["bounds/slice-compound-assign", 'fn bump(v: Slice[i32], by: i32) -> i32 {\n  let mut i = 0;\n  while i < v.len() {\n    v[i] += by;\n    i += 1;\n  }\n  let mut total = 0;\n  for x in v { total += x; }\n  total\n}\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  let s = a[1..5];\n  let mut j = 0;\n  while j < s.len() {\n    s[j] *= 2;\n    j += 1;\n  }\n  let t = s[1..4];\n  bump(t, 3) + s[0]\n}\n', "", 69],
+  ["bounds/slice-compound-assign", 'fn bump(mut v: Slice[i32], by: i32) -> i32 {\n  let mut i = 0;\n  while i < v.len() {\n    v[i] += by;\n    i += 1;\n  }\n  let mut total = 0;\n  for x in v { total += x; }\n  total\n}\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  let mut s = a[1..5];\n  let mut j = 0;\n  while j < s.len() {\n    s[j] *= 2;\n    j += 1;\n  }\n  let t = s[1..4];\n  bump(t, 3) + s[0]\n}\n', "", 69],
 
   // ---- slice usability: field-path views, root reads, builtin == ----
   // The field-path view: `img.data[a..b]` roots at the OWNER object — the
@@ -2077,7 +2077,7 @@ fn main() -> i32 {
   // `xs[i]` read the header and one element through the binding's own slot
   // (they extend nothing); push, set and reassignment still refuse (the
   // refusal probes pin those below, at the checker law section).
-  ["slice/root-reads-after-slice", 'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2); xs.push(3);\n  let s = xs[0..2];\n  return xs.len() * 100 + xs[2] * 10 + s.len();\n}\n', "", 332],
+  ["slice/root-reads-after-slice", 'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2); xs.push(3);\n  let s = xs[0..2];\n  return xs.len() * 100 + xs[2] * 10 + s.len();\n}\n', "", 332],
   // Builtin `==` on Slice[T] over an Eq element: length gate, then the
   // element walk through each view's own bounds check; `!=` negates the
   // shared expansion. Leak-checked (the views hold no reference).
@@ -2088,7 +2088,7 @@ fn main() -> i32 {
   ["slice/eq-regions-roots", 'fn main() -> i32 {\n  let a = [1, 2, 3, 4, 5];\n  let b = [7, 8, 3, 4, 9];\n  let sa = a[0..a.len()];\n  let sb = b[0..b.len()];\n  let mut n = 0;\n  if sa[2..4] == sb[2..4] { n += 1; }\n  if sa[2..5] != sb[2..5] { n += 1; }\n  return n;\n}\n', "", 2],
   // Byte views compare bytewise through the bytes helper; slice parameters
   // compare at the call (the view is a plain three-word value).
-  ["slice/eq-bytes-and-params", 'fn sameRegion(a: Slice[i32], b: Slice[i32]) -> bool {\n  a == b\n}\nfn main() -> i32 {\n  let x = Bytes.new();\n  x.push(65); x.push(66); x.push(67);\n  let y = Bytes.new();\n  y.push(88); y.push(66); y.push(67);\n  let mut n = 0;\n  if x[1..3] == y[1..3] { n += 1; }\n  let p = [1, 2, 3];\n  let q = [9, 2, 3];\n  if sameRegion(p[1..3], q[1..3]) { n += 1; }\n  return n;\n}\n', "", 2],
+  ["slice/eq-bytes-and-params", 'fn sameRegion(a: Slice[i32], b: Slice[i32]) -> bool {\n  a == b\n}\nfn main() -> i32 {\n  let mut x = Bytes.new();\n  x.push(65); x.push(66); x.push(67);\n  let mut y = Bytes.new();\n  y.push(88); y.push(66); y.push(67);\n  let mut n = 0;\n  if x[1..3] == y[1..3] { n += 1; }\n  let p = [1, 2, 3];\n  let q = [9, 2, 3];\n  if sameRegion(p[1..3], q[1..3]) { n += 1; }\n  return n;\n}\n', "", 2],
   // The refusals stay: a slice creation over a literal, a second root view
   // over the same field path, an element write through the viewed chain
   // while a view is live, and `==` over a slice of non-Eq elements.
@@ -2139,7 +2139,7 @@ fn main() -> i32 {
   // The return-struct mutation pattern (deque/pqueue/bitset): a struct
   // field of Array aliases one backing array, so a helper that mutates via
   // `set` and returns a fresh struct value advances one shared storage.
-  ["std2/aliasing-return-struct", 'struct D {\n  a: Array[i32],\n  n: i32,\n}\nfn pushB(d: D, v: i32) -> D {\n  d.a.set(d.n, v);\n  let out = D { a: d.a, n: d.n + 1 };\n  out\n}\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(0);\n  a.push(0);\n  let d0 = D { a: a, n: 0 };\n  let d1 = pushB(d0, 42);\n  let d2 = pushB(d1, 7);\n  d2.a.get(0) + d2.a.get(1) + d2.n\n}\n', "", 51],
+  ["std2/aliasing-return-struct", 'struct D {\n  a: Array[i32],\n  n: i32,\n}\nfn pushB(mut d: D, v: i32) -> D {\n  d.a.set(d.n, v);\n  let out = D { a: d.a, n: d.n + 1 };\n  out\n}\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(0);\n  a.push(0);\n  let d0 = D { a: a, n: 0 };\n  let d1 = pushB(d0, 42);\n  let d2 = pushB(d1, 7);\n  d2.a.get(0) + d2.a.get(1) + d2.n\n}\n', "", 51],
   // Byte reassembly into an i64 by shift-and-or (bytesio/bits reads): the
   // big-endian assembly of 08 07 06 05 04 03 02 01 splits exactly into the
   // two expected 32-bit halves.
@@ -2243,43 +2243,43 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   // The quantize: round-half-up, the boundaries exact.
-  if image::alphaOf(0.0) != 0 || image::alphaOf(1.0) != 255 { return 1; }
-  if image::alphaOf(0.5) != 128 || image::alphaOf(0.1) != 26 || image::alphaOf(0.4) != 102 { return 2; }
+  if image.alphaOf(0.0) != 0 || image.alphaOf(1.0) != 255 { return 1; }
+  if image.alphaOf(0.5) != 128 || image.alphaOf(0.1) != 26 || image.alphaOf(0.4) != 102 { return 2; }
   // The compose: exact whenever either side is opaque.
-  if image::combineAlpha(255, 97) != 97 || image::combineAlpha(97, 255) != 97 { return 3; }
-  if image::combineAlpha(128, 128) != 64 || image::combineAlpha(200, 100) != 78 { return 4; }
+  if image.combineAlpha(255, 97) != 97 || image.combineAlpha(97, 255) != 97 { return 3; }
+  if image.combineAlpha(128, 128) != 64 || image.combineAlpha(200, 100) != 78 { return 4; }
   // The channel step: identity at ea 0 on dst and 255 on src, the pinned
   // blend in between.
-  if image::blendChannel(100, 50, 255) != 100 || image::blendChannel(100, 50, 0) != 50 { return 5; }
-  if image::blendChannel(200, 10, 128) != 105 || image::blendChannel(128, 0, 128) != 64 || image::blendChannel(128, 255, 128) != 191 { return 6; }
+  if image.blendChannel(100, 50, 255) != 100 || image.blendChannel(100, 50, 0) != 50 { return 5; }
+  if image.blendChannel(200, 10, 128) != 105 || image.blendChannel(128, 0, 128) != 64 || image.blendChannel(128, 255, 128) != 191 { return 6; }
   // The whole-surface over: half-alpha red over opaque white — the exact
   // composite bytes — then the flatten resolving onto black.
-  let dst = image::rgbaNew(1, 1);
+  let mut dst = image.rgbaNew(1, 1);
   dst.pixels[0] = 255;
   dst.pixels[1] = 255;
   dst.pixels[2] = 255;
   dst.pixels[3] = 255;
-  let src = image::rgbaNew(1, 1);
+  let mut src = image.rgbaNew(1, 1);
   src.pixels[0] = 200;
   src.pixels[3] = 128;
-  match image::over(src, dst) {
-    Result::Err(_) => {
+  match image.over(src, dst) {
+    Result.Err(_) => {
       return 7;
     },
-    Result::Ok(o) => {
+    Result.Ok(o) => {
       // r = blendChannel(200, 255, 128) = 227, g/b = blendChannel(0, 255,
       // 128) = 127, a = blendChannel(255, 255, 128) = 255.
       if o.pixels[0] != 227 || o.pixels[1] != 127 || o.pixels[2] != 127 || o.pixels[3] != 255 {
         return 8;
       }
-      let flat = image::imageFromRgba(o);
+      let flat = image.imageFromRgba(o);
       // The flatten: alpha 255 keeps the byte, the alpha byte dropped.
       if flat.width != 1 || flat.height != 1 || flat.pixels[0] != 227 || flat.pixels.len() != 3 { return 9; }
     },
   }
   // The RGBA codec round trip: encode color type 6, decode alpha kept,
   // byte for byte (transparent through opaque).
-  let img = image::rgbaNew(2, 2);
+  let mut img = image.rgbaNew(2, 2);
   let mut i = 0;
   while i < 4 {
     img.pixels[i * 4] = i * 61 % 256;
@@ -2288,12 +2288,12 @@ fn main() -> i32 {
     img.pixels[i * 4 + 3] = i * 85 % 256;
     i += 1;
   }
-  match image::decodeRgba(image::encodePngRgba(img)) {
-    Result::Err(_) => {
+  match image.decodeRgba(image.encodePngRgba(img)) {
+    Result.Err(_) => {
       return 10;
     },
-    Result::Ok(back) => {
-      if !image::rgbaPixelsEqual(back, img) { return 11; }
+    Result.Ok(back) => {
+      if !image.rgbaPixelsEqual(back, img) { return 11; }
     },
   }
   0
@@ -2325,62 +2325,62 @@ fn main() -> i32 {
   // The seam-law rectangle (0.5, 0.5)-(2.5, 2.5): the area square cuts
   // every pixel of the 3x3 block it touches — corners a quarter (64),
   // edges half (128), the center full (255).
-  let m = image::maskClear(4, 4);
-  match geom::fillRingsCov(m, geom::Poly { xy: [0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5], ringEnds: [4] }, geom::FillRule::Nonzero) {
-    Result::Err(_) => {
+  let m = image.maskClear(4, 4);
+  match geom.fillRingsCov(m, geom.Poly { xy: [0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5], ringEnds: [4] }, geom.FillRule.Nonzero) {
+    Result.Err(_) => {
       return 1;
     },
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       if n != 9 { return 2; }
     },
   }
   let want: Array[i32] = [64, 128, 64, 0, 128, 255, 128, 0, 64, 128, 64, 0, 0, 0, 0, 0];
   let mut i = 0;
   while i < 16 {
-    if image::maskGet(m, i % 4, i / 4) != want[i] { return 3; }
+    if image.maskGet(m, i % 4, i / 4) != want[i] { return 3; }
     i += 1;
   }
   // The hole through the coverage path: a whole-pixel-aligned outer
   // square with a reversed inner ring — the band 255, the hole unwritten.
-  let mh = image::maskClear(5, 5);
+  let mh = image.maskClear(5, 5);
   let outer: Array[f64] = [1.0, 1.0, 5.0, 1.0, 5.0, 5.0, 1.0, 5.0];
   let inner: Array[f64] = [2.0, 2.0, 2.0, 4.0, 4.0, 4.0, 4.0, 2.0];
-  let both = geom::Poly { xy: join(outer, inner), ringEnds: [4, 8] };
-  match geom::fillRingsCov(mh, both, geom::FillRule::Nonzero) {
-    Result::Err(_) => {
+  let both = geom.Poly { xy: join(outer, inner), ringEnds: [4, 8] };
+  match geom.fillRingsCov(mh, both, geom.FillRule.Nonzero) {
+    Result.Err(_) => {
       return 4;
     },
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       if n != 12 { return 5; }
     },
   }
-  if image::maskGet(mh, 1, 1) != 255 || image::maskGet(mh, 4, 4) != 255 { return 6; }
-  if image::maskGet(mh, 2, 2) != 0 || image::maskGet(mh, 3, 3) != 0 { return 7; }
+  if image.maskGet(mh, 1, 1) != 255 || image.maskGet(mh, 4, 4) != 255 { return 6; }
+  if image.maskGet(mh, 2, 2) != 0 || image.maskGet(mh, 3, 3) != 0 { return 7; }
   // The union: pixel-wise max, exact where either byte is exact — the
   // quarter bytes ride in from one side, the band's 255 from the other,
   // the hole stays the max of two zeros; the mismatched pair refuses.
-  let mo = image::maskClear(5, 5);
-  image::maskSet(mo, 0, 0, 64);
-  image::maskSet(mo, 2, 2, 128);
-  match image::maskOver(mh, mo) {
-    Result::Err(_) => {
+  let mo = image.maskClear(5, 5);
+  image.maskSet(mo, 0, 0, 64);
+  image.maskSet(mo, 2, 2, 128);
+  match image.maskOver(mh, mo) {
+    Result.Err(_) => {
       return 8;
     },
-    Result::Ok(u) => {
-      if image::maskGet(u, 0, 0) != 64 || image::maskGet(u, 2, 2) != 128 || image::maskGet(u, 1, 1) != 255 { return 9; }
+    Result.Ok(u) => {
+      if image.maskGet(u, 0, 0) != 64 || image.maskGet(u, 2, 2) != 128 || image.maskGet(u, 1, 1) != 255 { return 9; }
     },
   }
-  match image::maskOver(mh, image::maskClear(3, 3)) {
-    Result::Ok(_) => {
+  match image.maskOver(mh, image.maskClear(3, 3)) {
+    Result.Ok(_) => {
       return 10;
     },
-    Result::Err(_) => {},
+    Result.Err(_) => {},
   }
   // The anti-aliased paint chain end to end: the hole mask onto an
   // opaque slate surface, red at alpha 200 — full coverage composes to
   // exactly 200 and blends the exact bytes, the hole keeps the
   // background, the count answers the written pixels only.
-  let bg = image::rgbaNew(5, 5);
+  let mut bg = image.rgbaNew(5, 5);
   let mut p = 0;
   while p < 25 {
     bg.pixels[p * 4] = 30;
@@ -2389,7 +2389,7 @@ fn main() -> i32 {
     bg.pixels[p * 4 + 3] = 255;
     p += 1;
   }
-  let painted = image::maskOnto(bg, mh, 0, 0, 255, 0, 0, 200);
+  let painted = image.maskOnto(bg, mh, 0, 0, 255, 0, 0, 200);
   if painted != 12 { return 11; }
   // Band pixel (1, 1): ea = combineAlpha(255, 200) = 200 exactly;
   // r = blendChannel(255, 30, 200) = 206, g = blendChannel(0, 40, 200) = 9,
@@ -2403,7 +2403,7 @@ fn main() -> i32 {
 }
 
 fn join(a: Array[f64], b: Array[f64]) -> Array[f64] {
-  let out: Array[f64] = Array.new(a.len() + b.len());
+  let mut out: Array[f64] = Array.new(a.len() + b.len());
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);
@@ -2445,48 +2445,48 @@ fn eq(a: Bytes, b: Bytes) -> bool {
 }
 
 fn rt(data: Bytes) -> bool {
-  let z = inflate::zlibCompress(data);
-  let g = inflate::gzipCompress(data);
-  let f = inflate::deflateFixedRaw(data);
-  let d = inflate::deflateDynamicRaw(data);
-  let b = inflate::deflateRaw(data);
-  match inflate::inflateZlib(z) {
-    Result::Ok(back) => {
+  let z = inflate.zlibCompress(data);
+  let g = inflate.gzipCompress(data);
+  let f = inflate.deflateFixedRaw(data);
+  let d = inflate.deflateDynamicRaw(data);
+  let b = inflate.deflateRaw(data);
+  match inflate.inflateZlib(z) {
+    Result.Ok(back) => {
       if !eq(back, data) { return false; }
-      match inflate::inflateGzip(g) {
-        Result::Ok(back2) => {
+      match inflate.inflateGzip(g) {
+        Result.Ok(back2) => {
           if !eq(back2, data) { return false; }
-          match inflate::inflateRaw(f) {
-            Result::Ok(back3) => {
+          match inflate.inflateRaw(f) {
+            Result.Ok(back3) => {
               if !eq(back3, data) { return false; }
-              match inflate::inflateRaw(d) {
-                Result::Ok(back4) => {
+              match inflate.inflateRaw(d) {
+                Result.Ok(back4) => {
                   if !eq(back4, data) { return false; }
-                  match inflate::inflateRaw(b) {
-                    Result::Ok(back5) => eq(back5, data),
-                    Result::Err(_) => false,
+                  match inflate.inflateRaw(b) {
+                    Result.Ok(back5) => eq(back5, data),
+                    Result.Err(_) => false,
                   }
                 }
-                Result::Err(_) => false,
+                Result.Err(_) => false,
               }
             }
-            Result::Err(_) => false,
+            Result.Err(_) => false,
           }
         }
-        Result::Err(_) => false,
+        Result.Err(_) => false,
       }
     }
-    Result::Err(_) => false,
+    Result.Err(_) => false,
   }
 }
 
 fn main() -> i32 {
   // Empty, one byte, and the two escape extremes through every path.
   if !rt(Bytes.new()) { return 1; }
-  let one1 = Bytes.new(1);
+  let mut one1 = Bytes.new(1);
   one1.push(97);
   if !rt(one1) { return 2; }
-  let runs = Bytes.new(4000);
+  let mut runs = Bytes.new(4000);
   let mut i = 0;
   while i < 4000 {
     runs.push(255);
@@ -2494,7 +2494,7 @@ fn main() -> i32 {
   }
   if !rt(runs) { return 3; }
   let mut s = 1;
-  let noise = Bytes.new(300);
+  let mut noise = Bytes.new(300);
   i = 0;
   while i < 300 {
     s = s * 1103515245 + 12345;
@@ -2518,7 +2518,7 @@ fn eq(a: Bytes, b: Bytes) -> bool {
 }
 
 fn textBytes(n: i32, seed0: i64) -> Bytes {
-  let out: Bytes = Bytes.new(n);
+  let mut out: Bytes = Bytes.new(n);
   let mut seed = seed0;
   let mut wordLen = 0;
   let mut i = 0;
@@ -2554,29 +2554,29 @@ fn main() -> i32 {
   // matches sit at distance exactly 32768 (the format's maximum), and the
   // best-of path must carry them byte-exactly through the round trip.
   let half = textBytes(32768, 99);
-  let whole: Bytes = Bytes.new(65536);
+  let mut whole: Bytes = Bytes.new(65536);
   let mut i = 0;
   while i < 65536 {
     whole.push(half[i % 32768]);
     i += 1;
   }
-  let b = inflate::deflateRaw(whole);
-  match inflate::inflateRaw(b) {
-    Result::Ok(back) => {
+  let b = inflate.deflateRaw(whole);
+  match inflate.inflateRaw(b) {
+    Result.Ok(back) => {
       if !eq(back, whole) { return 1; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 2;
     }
   }
   // And the same corpus through the wrapper law: zlib = body + 6.
-  let z = inflate::zlibCompress(whole);
+  let z = inflate.zlibCompress(whole);
   if z.len() != b.len() + 6 { return 3; }
-  match inflate::inflateZlib(z) {
-    Result::Ok(back) => {
+  match inflate.inflateZlib(z) {
+    Result.Ok(back) => {
       if !eq(back, whole) { return 4; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 5;
     }
   }
@@ -2600,7 +2600,7 @@ fn main() -> i32 {
   // deflateStoreRaw, the whole compress -> decompress churn leak-checked
   // by the probe's zero-live-objects law.
   let n = 1000000;
-  let r: Bytes = Bytes.new(n);
+  let mut r: Bytes = Bytes.new(n);
   let mut s: i64 = 11;
   let mut i = 0;
   while i < n {
@@ -2608,24 +2608,24 @@ fn main() -> i32 {
     r.push((s >> 16 & 255) as i32);
     i += 1;
   }
-  let z = inflate::zlibCompress(r);
+  let z = inflate.zlibCompress(r);
   // 1000000 bytes + 5 per 65535-byte stored chunk (16 chunks) + 6 envelope.
   if z.len() != 1000086 { return 1; }
-  match inflate::inflateZlib(z) {
-    Result::Ok(back) => {
+  match inflate.inflateZlib(z) {
+    Result.Ok(back) => {
       if !eq(back, r) { return 2; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 3;
     }
   }
   // And a compressible megabyte through the Huffman paths.
-  let t = inflate::deflateDynamicRaw(runsLike());
-  match inflate::inflateRaw(t) {
-    Result::Ok(back) => {
+  let t = inflate.deflateDynamicRaw(runsLike());
+  match inflate.inflateRaw(t) {
+    Result.Ok(back) => {
       if back.len() != 1000000 { return 4; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 5;
     }
   }
@@ -2633,7 +2633,7 @@ fn main() -> i32 {
 }
 
 fn runsLike() -> Bytes {
-  let out: Bytes = Bytes.new(1000000);
+  let mut out: Bytes = Bytes.new(1000000);
   let mut i = 0;
   while i < 1000000 {
     out.push(48 + i % 10);
@@ -2648,7 +2648,7 @@ fn main() -> i32 {
   // A 128x96 LCG gradient: encodePng now runs the real DEFLATE compressor,
   // decodePng must give the pixels back, and the compressed file must be
   // smaller than the stored form of the same raster (128 * (96*3+1) + 57).
-  let img = image::newImage(128, 96);
+  let mut img = image.newImage(128, 96);
   let mut s: i64 = 424242;
   let mut i = 0;
   while i < 128 * 96 {
@@ -2659,13 +2659,13 @@ fn main() -> i32 {
     img.pixels[i * 3 + 2] = v * 3 % 256;
     i += 1;
   }
-  let enc = image::encodePng(img);
+  let enc = image.encodePng(img);
   if enc.len() >= 128 * (96 * 3 + 1) + 57 { return 1; }
-  match image::decodePng(enc) {
-    Result::Ok(back) => {
-      if !image::pixelsEqual(back, img) { return 2; }
+  match image.decodePng(enc) {
+    Result.Ok(back) => {
+      if !image.pixelsEqual(back, img) { return 2; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 3;
     }
   }
@@ -2685,44 +2685,44 @@ import "std/svg";
 fn main() -> i32 {
   let w = 56;
   let h = 50;
-  let canvas = image::newImage(w, h);
-  match geom::fillPolygon(
+  let canvas = image.newImage(w, h);
+  match geom.fillPolygon(
     canvas,
     [0.0, 0.0, w as f64, 0.0, w as f64, h as f64, 0.0, h as f64],
-    geom::FillRule::Nonzero,
+    geom.FillRule.Nonzero,
     18,
     24,
     48,
   ) {
-    Result::Ok(n) => {
+    Result.Ok(n) => {
       if n != w * h { return 1; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 2;
     }
   }
-  let pen = svg::SvgFill {
-    transform: geom::matCompose(geom::matTranslate(3.0, 4.0), geom::matScale(2.0, 2.0)),
-    rule: geom::FillRule::Nonzero,
+  let pen = svg.SvgFill {
+    transform: geom.matCompose(geom.matTranslate(3.0, 4.0), geom.matScale(2.0, 2.0)),
+    rule: geom.FillRule.Nonzero,
     tol: 0.25,
     r: 215,
     g: 25,
     b: 55,
   };
   let heart = "M 12 21 C 6 15.5 0 11.5 0 6.5 C 0 2.5 3 0 6 0 C 8.2 0 10.5 1.2 12 3.6 C 13.5 1.2 15.8 0 18 0 C 21 0 24 2.5 24 6.5 C 24 11.5 18 15.5 12 21 Z";
-  let painted = match svg::fillPath(canvas, heart, pen) {
-    Result::Ok(n) => n,
-    Result::Err(_) => 0,
+  let painted = match svg.fillPath(canvas, heart, pen) {
+    Result.Ok(n) => n,
+    Result.Err(_) => 0,
   };
   if painted == 0 {
     return 3;
   }
-  let png = image::encodePng(canvas);
-  match image::decodePng(png) {
-    Result::Ok(back) => {
-      if !image::pixelsEqual(back, canvas) { return 4; }
+  let png = image.encodePng(canvas);
+  match image.decodePng(png) {
+    Result.Ok(back) => {
+      if !image.pixelsEqual(back, canvas) { return 4; }
     }
-    Result::Err(_) => {
+    Result.Err(_) => {
       return 5;
     }
   }
@@ -2753,20 +2753,20 @@ import "std/svg";
 fn main() -> i32 {
   let w = 64;
   let h = 64;
-  let canvas = image::newImage(w, h);
+  let canvas = image.newImage(w, h);
   // The fill half: radii 12 cannot span the 48-wide chord, so F.6.6
   // scales them to 24 and the arc is the exact half disc over it.
-  let pen = svg::SvgFill {
-    transform: geom::matIdentity(),
-    rule: geom::FillRule::Nonzero,
+  let pen = svg.SvgFill {
+    transform: geom.matIdentity(),
+    rule: geom.FillRule.Nonzero,
     tol: 0.25,
     r: 40,
     g: 60,
     b: 80,
   };
-  let filled = match svg::fillPath(canvas, "M 8 40 A 12 12 0 0 1 56 40 L 56 56 L 8 56 Z", pen) {
-    Result::Ok(n) => n,
-    Result::Err(_) => -1,
+  let filled = match svg.fillPath(canvas, "M 8 40 A 12 12 0 0 1 56 40 L 56 56 L 8 56 Z", pen) {
+    Result.Ok(n) => n,
+    Result.Err(_) => -1,
   };
   if filled < 0 {
     return 1;
@@ -2785,20 +2785,20 @@ fn main() -> i32 {
   }
   // The stroke half: a mitred corner walked open with round caps, at
   // device width 3. The stroke counts too.
-  let recipe = svg::SvgStroke {
-    transform: geom::matIdentity(),
+  let recipe = svg.SvgStroke {
+    transform: geom.matIdentity(),
     tol: 0.25,
     width: 3.0,
-    cap: geom::LineCap::Round,
-    join: geom::LineJoin::Miter,
+    cap: geom.LineCap.Round,
+    join: geom.LineJoin.Miter,
     miterLimit: 4.0,
     r: 200,
     g: 30,
     b: 30,
   };
-  let stroked = match svg::strokePath(canvas, "M 4 12 L 30 12 L 30 26", recipe) {
-    Result::Ok(n) => n,
-    Result::Err(_) => -1,
+  let stroked = match svg.strokePath(canvas, "M 4 12 L 30 12 L 30 26", recipe) {
+    Result.Ok(n) => n,
+    Result.Err(_) => -1,
   };
   if stroked < 0 {
     return 3;
@@ -2817,7 +2817,7 @@ fn main() -> i32 {
   }
   // A refusal paints nothing: the bad arc flag refuses the whole path
   // and the canvas keeps every byte it had.
-  let refused = svg::strokePath(canvas, "M 8 8 A 4 4 0 2 9 20 20", recipe);
+  let refused = svg.strokePath(canvas, "M 8 8 A 4 4 0 2 9 20 20", recipe);
   if refused.isOk() {
     return 5;
   }
@@ -2859,46 +2859,46 @@ import "std/image";
 import "std/base64";
 
 fn main() -> i32 {
-  match base64::decode("${toBase64(buildFont())}") {
-    Result::Err(_) => {
+  match base64.decode("${toBase64(buildFont())}") {
+    Result.Err(_) => {
       return 1;
     },
-    Result::Ok(data) => {
-      match font::faceNew(data) {
-        Result::Err(_) => {
+    Result.Ok(data) => {
+      match font.faceNew(data) {
+        Result.Err(_) => {
           return 2;
         },
-        Result::Ok(face) => {
+        Result.Ok(face) => {
           if face.numGlyphs != 4 || face.unitsPerEm != 1000 {
             return 3;
           }
-          let m = font::metrics(face, 12.0);
+          let m = font.metrics(face, 12.0);
           if m.asc != 9.6 || m.desc != -2.4 {
             return 4;
           }
-          if font::advance(face, 66) != 800.0 || font::advance(face, 90) != 0.0 {
+          if font.advance(face, 66) != 800.0 || font.advance(face, 90) != 0.0 {
             return 5;
           }
-          if font::kern(face, 65, 66) != -100.0 || font::kern(face, 66, 65) != 0.0 {
+          if font.kern(face, 65, 66) != -100.0 || font.kern(face, 66, 65) != 0.0 {
             return 6;
           }
-          match font::glyphPath(face, 67) {
-            Result::Err(_) => {
+          match font.glyphPath(face, 67) {
+            Result.Err(_) => {
               return 7;
             },
-            Result::Ok(p) => {
-              let toCanvas = geom::matCompose(geom::matTranslate(0.0, 50.0), geom::matScale(0.1, -0.1));
-              match font::pathPolyT(p, toCanvas, 0.25) {
-                Result::Err(_) => {
+            Result.Ok(p) => {
+              let toCanvas = geom.matCompose(geom.matTranslate(0.0, 50.0), geom.matScale(0.1, -0.1));
+              match font.pathPolyT(p, toCanvas, 0.25) {
+                Result.Err(_) => {
                   return 8;
                 },
-                Result::Ok(poly) => {
-                  let canvas = image::newImage(60, 56);
-                  match geom::fillRings(canvas, poly, geom::FillRule::Nonzero, 255, 10, 10) {
-                    Result::Err(_) => {
+                Result.Ok(poly) => {
+                  let canvas = image.newImage(60, 56);
+                  match geom.fillRings(canvas, poly, geom.FillRule.Nonzero, 255, 10, 10) {
+                    Result.Err(_) => {
                       return 9;
                     },
-                    Result::Ok(painted) => {
+                    Result.Ok(painted) => {
                       if painted != 638 {
                         return 10;
                       }
@@ -2930,7 +2930,7 @@ fn main() -> i32 {
 }
 
 // One pixel painted? 1 or 0 — the hole-and-body probes.
-fn probe(img: image::Image, x: i32, y: i32) -> i32 {
+fn probe(img: image.Image, x: i32, y: i32) -> i32 {
   let at = (y * img.width + x) * 3;
   if img.pixels[at] == 255 && img.pixels[at + 1] == 10 && img.pixels[at + 2] == 10 {
     return 1;
@@ -2950,39 +2950,39 @@ import "std/color";
 import "std/hash";
 
 fn main() -> i32 {
-  let doc = pdf::pdfNew();
-  match pdf::addPage(doc, 200.0, 100.0) {
-    Result::Err(_) => {
+  let doc = pdf.pdfNew();
+  match pdf.addPage(doc, 200.0, 100.0) {
+    Result.Err(_) => {
       return 1;
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::setFillRgb(doc, 0, color::navy()) {
-    Result::Err(_) => {
+  match pdf.setFillRgb(doc, 0, color.navy()) {
+    Result.Err(_) => {
       return 2;
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::rect(doc, 0, 10.0, 10.0, 180.0, 80.0) {
-    Result::Err(_) => {
+  match pdf.rect(doc, 0, 10.0, 10.0, 180.0, 80.0) {
+    Result.Err(_) => {
       return 3;
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::fill(doc, 0) {
-    Result::Err(_) => {
+  match pdf.fill(doc, 0) {
+    Result.Err(_) => {
       return 4;
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::drawText(doc, 0, 20.0, 50.0, 12.0, "probe") {
-    Result::Err(_) => {
+  match pdf.drawText(doc, 0, 20.0, 50.0, 12.0, "probe") {
+    Result.Err(_) => {
       return 5;
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  let bytes = pdf::writePdf(doc);
-  let again = pdf::writePdf(doc);
+  let bytes = pdf.writePdf(doc);
+  let again = pdf.writePdf(doc);
   let mut det = bytes.len() == again.len();
   let mut i = 0;
   while det && i < bytes.len() {
@@ -2991,7 +2991,7 @@ fn main() -> i32 {
     }
     i += 1;
   }
-  println("pdf len=\${bytes.len()} crc=\${hash::crc32Bytes(bytes)} det=\${det}");
+  println("pdf len=\${bytes.len()} crc=\${hash.crc32Bytes(bytes)} det=\${det}");
   0
 }
 `, "pdf len=683 crc=-283127310 det=true\n", 0],
@@ -3005,55 +3005,55 @@ import "std/geom";
 // The whole kernel on the committed fixture: assemble, break (the DP),
 // place, render, re-parse every path — leak-free.
 fn main() -> i32 {
-  match base64::decode("${texFontB64}") {
-    Result::Err(_) => {
+  match base64.decode("${texFontB64}") {
+    Result.Err(_) => {
       return 1;
     },
-    Result::Ok(data) => {
-      match font::faceNew(data) {
-        Result::Err(_) => {
+    Result.Ok(data) => {
+      match font.faceNew(data) {
+        Result.Err(_) => {
           return 2;
         },
-        Result::Ok(face) => {
-          match tex::fontNew(face, 10.0) {
-            Result::Err(_) => {
+        Result.Ok(face) => {
+          match tex.fontNew(face, 10.0) {
+            Result.Err(_) => {
               return 3;
             },
-            Result::Ok(f) => {
-              match tex::typesetNew(f, 300.0, 120.0) {
-                Result::Err(_) => {
+            Result.Ok(f) => {
+              match tex.typesetNew(f, 300.0, 120.0) {
+                Result.Err(_) => {
                   return 4;
                 },
-                Result::Ok(t) => {
-                  let nodes = tex::paraOf(t, "${texCorpus.golden}");
+                Result.Ok(t) => {
+                  let nodes = tex.paraOf(t, "${texCorpus.golden}");
                   if nodes.len() == 0 || nodes.len() % 7 != 0 {
                     return 5;
                   }
-                  match tex::breakPara(t, nodes) {
-                    Result::Err(_) => {
+                  match tex.breakPara(t, nodes) {
+                    Result.Err(_) => {
                       return 6;
                     },
-                    Result::Ok(b) => {
-                      if tex::overfullCount(b) != 0 || b.at.len() < 2 || b.total <= 0 {
+                    Result.Ok(b) => {
+                      if tex.overfullCount(b) != 0 || b.at.len() < 2 || b.total <= 0 {
                         return 7;
                       }
-                      match tex::layout(t, nodes, b) {
-                        Result::Err(_) => {
+                      match tex.layout(t, nodes, b) {
+                        Result.Err(_) => {
                           return 8;
                         },
-                        Result::Ok(laid) => {
+                        Result.Ok(laid) => {
                           if laid.cp.len() == 0 || laid.lineStart.len() != b.at.len() {
                             return 9;
                           }
                           if laid.totalDemerits != b.total {
                             return 10;
                           }
-                          let svg = tex::svgOf(t, laid, 0, 24.0);
-                          if svg.len() < 1000 {
+                          let page = tex.svgOf(t, laid, 0, 24.0);
+                          if page.len() < 1000 {
                             return 11;
                           }
                           // Every emitted path re-parses through std/svg.
-                          let paths = countPaths(svg, 0);
+                          let paths = countPaths(page, 0);
                           if paths != laid.cp.len() {
                             return 12;
                           }
@@ -3074,25 +3074,25 @@ fn main() -> i32 {
 
 // Count <path d="..."> elements and parse each d — a loop: a page of
 // glyphs is one frame per path, and the stack budget is bytes, not calls.
-fn countPaths(svg: string, from: i32) -> i32 {
+fn countPaths(doc: string, from: i32) -> i32 {
   let mut count = 0;
-  let mut at = indexOfFrom(svg, "<path d=\\\"", from);
+  let mut at = indexOfFrom(doc, "<path d=\\\"", from);
   while at >= 0 {
-    let cs = svg.chars();
+    let cs = doc.chars();
     let dStart = at + 9;
     let mut dEnd = dStart;
     while cs[dEnd] as i32 != 34 {
       dEnd += 1;
     }
-    let d = sliceOf(svg, dStart, dEnd);
-    match svg::pathPoly(d, geom::matIdentity(), 0.25) {
-      Result::Err(_) => {
+    let d = sliceOf(doc, dStart, dEnd);
+    match svg.pathPoly(d, geom.matIdentity(), 0.25) {
+      Result.Err(_) => {
         return -1000000;
       },
-      Result::Ok(_) => {},
+      Result.Ok(_) => {},
     }
     count += 1;
-    at = indexOfFrom(svg, "<path d=\\\"", dEnd);
+    at = indexOfFrom(doc, "<path d=\\\"", dEnd);
   }
   count
 }
@@ -3133,12 +3133,12 @@ fn sliceOf(s: string, from: i32, to: i32) -> string {
 import "std/text";
 
 fn one(s: string) -> i32 {
-  let cs = case::upper(s).chars();
+  let cs = case.upper(s).chars();
   cs.get(0) as i32
 }
 
 fn oneLow(s: string) -> i32 {
-  let cs = case::lower(s).chars();
+  let cs = case.lower(s).chars();
   cs.get(0) as i32
 }
 
@@ -3171,8 +3171,8 @@ fn main() -> i32 {
     s += "\u{e9}\u{3c9}\u{436}";
     i += 1;
   }
-  let up = case::upper(s);
-  let low = case::lower(up);
+  let up = case.upper(s);
+  let low = case.lower(up);
   if low != s { return 18; }
   0
 }
@@ -3191,29 +3191,29 @@ fn main() -> i32 {
 fn main() -> i32 {
   // The forms: the decomposed spelling composes, the composed answer
   // decomposes back, and the Hangul syllable rides its algorithmic law.
-  if unicode::nfc("e\\u{0301}") != "\\u{00E9}" { return 1; }
-  if unicode::nfd("\\u{00E9}") != "e\\u{0301}" { return 2; }
-  if unicode::nfd("\\u{AC01}") != "\\u{1100}\\u{1161}\\u{11A8}" { return 3; }
-  if unicode::nfc(unicode::nfd("\\u{AC01}")) != "\\u{AC01}" { return 4; }
+  if unicode.nfc("e\\u{0301}") != "\\u{00E9}" { return 1; }
+  if unicode.nfd("\\u{00E9}") != "e\\u{0301}" { return 2; }
+  if unicode.nfd("\\u{AC01}") != "\\u{1100}\\u{1161}\\u{11A8}" { return 3; }
+  if unicode.nfc(unicode.nfd("\\u{AC01}")) != "\\u{AC01}" { return 4; }
   // The composition exclusion stays decomposed under NFC, and NFC is
   // idempotent.
-  let deva = unicode::nfd("\\u{0958}");
-  if unicode::nfc(deva) != deva { return 5; }
+  let deva = unicode.nfd("\\u{0958}");
+  if unicode.nfc(deva) != deva { return 5; }
   let mixed = "\\u{1F468}\\u{200D}\\u{1F469} \\u{AC01} e\\u{0301} \\u{1F1EB}\\u{1F1F7}";
-  if unicode::nfc(unicode::nfc(mixed)) != unicode::nfc(mixed) { return 6; }
+  if unicode.nfc(unicode.nfc(mixed)) != unicode.nfc(mixed) { return 6; }
   // The grapheme clusters: the family through two ZWJs, the CR x LF pair,
   // the flag pair, the odd-run tail, the virama conjunct; a lone ZWJ breaks,
   // and the starts answer 0 first, ascending, bounded.
-  if unicode::graphemeCount("\\u{1F468}\\u{200D}\\u{1F469}\\u{200D}\\u{1F467}") != 1 { return 7; }
-  if unicode::graphemeCount("\\r\\n") != 1 { return 8; }
-  if unicode::graphemeCount("\\u{1F1EB}\\u{1F1F7}") != 1 { return 9; }
-  if unicode::graphemeCount("\\u{1F1EB}\\u{1F1F7}\\u{1F1EB}") != 2 { return 10; }
-  if unicode::graphemeCount("\\u{0915}\\u{094D}\\u{0915}") != 1 { return 11; }
-  if unicode::graphemeCount("a\\u{200D}b") != 2 { return 12; }
-  let starts = unicode::graphemeStarts("a\\u{0301}b");
+  if unicode.graphemeCount("\\u{1F468}\\u{200D}\\u{1F469}\\u{200D}\\u{1F467}") != 1 { return 7; }
+  if unicode.graphemeCount("\\r\\n") != 1 { return 8; }
+  if unicode.graphemeCount("\\u{1F1EB}\\u{1F1F7}") != 1 { return 9; }
+  if unicode.graphemeCount("\\u{1F1EB}\\u{1F1F7}\\u{1F1EB}") != 2 { return 10; }
+  if unicode.graphemeCount("\\u{0915}\\u{094D}\\u{0915}") != 1 { return 11; }
+  if unicode.graphemeCount("a\\u{200D}b") != 2 { return 12; }
+  let starts = unicode.graphemeStarts("a\\u{0301}b");
   if starts.len() != 2 || starts[0] != 0 || starts[1] != 2 { return 13; }
   // The concatenation law: the clusters rebuild the string exactly.
-  let pieces = unicode::graphemes(mixed);
+  let pieces = unicode.graphemes(mixed);
   let mut rebuilt = "";
   let mut k = 0;
   while k < pieces.len() {
@@ -3222,25 +3222,25 @@ fn main() -> i32 {
   }
   if rebuilt != mixed { return 14; }
   // NFC keeps the cluster count.
-  if unicode::graphemeCount(unicode::nfc(mixed)) != unicode::graphemeCount(mixed) { return 15; }
+  if unicode.graphemeCount(unicode.nfc(mixed)) != unicode.graphemeCount(mixed) { return 15; }
   // The width column: the ideograph is two cells, Latin one, the emoji two,
   // the empty string zero; the wide flag answers the spot code points.
-  if unicode::columnWidth("\\u{6F22}A") != 3 { return 16; }
-  if unicode::columnWidth("\\u{1F600}x") != 3 { return 17; }
-  if unicode::columnWidth("") != 0 { return 18; }
-  if unicode::isWideChar('A') { return 19; }
-  if !unicode::isWideChar('\\u{6F22}') { return 20; }
-  if unicode::isWideChar('\\u{1F600}') != true { return 21; }
+  if unicode.columnWidth("\\u{6F22}A") != 3 { return 16; }
+  if unicode.columnWidth("\\u{1F600}x") != 3 { return 17; }
+  if unicode.columnWidth("") != 0 { return 18; }
+  if unicode.isWideChar('A') { return 19; }
+  if !unicode.isWideChar('\\u{6F22}') { return 20; }
+  if unicode.isWideChar('\\u{1F600}') != true { return 21; }
   // The churn: forms, clusters and widths over growing strings, every
   // intermediate dropped — the probe ends at zero live objects.
   let mut i = 0;
   let mut churn = "";
   while i < 60 {
     churn += "\\u{1F468}\\u{200D}\\u{1F469}\\u{1F1EB}\\u{1F1F7}e\\u{0301}\\u{AC00}\\u{6F22}";
-    let f = unicode::nfc(churn);
-    let d = unicode::nfd(churn);
-    let g = unicode::graphemeCount(f);
-    let w = unicode::columnWidth(d);
+    let f = unicode.nfc(churn);
+    let d = unicode.nfd(churn);
+    let g = unicode.graphemeCount(f);
+    let w = unicode.columnWidth(d);
     if g <= 0 || w <= 0 { return 22; }
     i += 1;
   }
@@ -3259,16 +3259,16 @@ import "std/math";
 fn main() -> i32 {
   // The bernoulli edges hold for any seed: p <= 0 never fires, p >= 1
   // always fires, NaN never fires.
-  let mut cur = random::xoshiro256new(9);
+  let mut cur = random.xoshiro256new(9);
   let mut i = 0;
   while i < 100 {
-    let b0 = random::nextBernoulli(cur, 0.0);
+    let b0 = random.nextBernoulli(cur, 0.0);
     cur = b0.0;
     if b0.1 { return 1; }
-    let b1 = random::nextBernoulli(cur, 1.0);
+    let b1 = random.nextBernoulli(cur, 1.0);
     cur = b1.0;
     if !b1.1 { return 2; }
-    let bn = random::nextBernoulli(cur, 0.0 / 0.0);
+    let bn = random.nextBernoulli(cur, 0.0 / 0.0);
     cur = bn.0;
     if bn.1 { return 3; }
     i += 1;
@@ -3278,11 +3278,11 @@ fn main() -> i32 {
   let mut gsum: f64 = 0.0;
   i = 0;
   while i < 2000 {
-    let ep = random::nextExponential(cur);
+    let ep = random.nextExponential(cur);
     cur = ep.0;
     if ep.1 <= 0.0 { return 4; }
     if ep.1 < emin { emin = ep.1; }
-    let gp = random::nextGauss(cur);
+    let gp = random.nextGauss(cur);
     cur = gp.0;
     if gp.1 != gp.1 { return 5; }
     gsum += gp.1;
@@ -3293,7 +3293,7 @@ fn main() -> i32 {
   if gsum / 2000.0 > 0.1 || gsum / 2000.0 < -0.1 { return 7; }
   // The polar pair's components agree in law: |a| and |b| both sum to
   // the same order of magnitude.
-  let g2 = random::nextGaussPair(cur);
+  let g2 = random.nextGaussPair(cur);
   let absg = g2.a * g2.a + g2.b * g2.b;
   if absg <= 0.0 { return 8; }
   // The shuffle: 100000 elements, every value exactly once (the sum of
@@ -3305,7 +3305,7 @@ fn main() -> i32 {
     items.push(i);
     i += 1;
   }
-  let sh = random::shuffle(cur, items);
+  let sh = random.shuffle(cur, items);
   let mut total: i64 = 0;
   i = 0;
   while i < n {
@@ -3331,36 +3331,36 @@ fn main() -> i32 {
 import "std/hex";
 
 fn is(got: Bytes, want: string) -> bool {
-  hex::encode(got, false) == want
+  hex.encode(got, false) == want
 }
 
 fn main() -> i32 {
   // SHA-256: the published FIPS 180-4 vectors.
-  if !is(crypto::sha256(Bytes.new()), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") { return 1; }
-  if !is(crypto::sha256Str("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") { return 2; }
-  if !is(crypto::sha256Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1") { return 3; }
-  if !is(crypto::sha256Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1") { return 4; }
+  if !is(crypto.sha256(Bytes.new()), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") { return 1; }
+  if !is(crypto.sha256Str("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") { return 2; }
+  if !is(crypto.sha256Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1") { return 3; }
+  if !is(crypto.sha256Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1") { return 4; }
   // SHA-512: the same published shapes.
-  if !is(crypto::sha512(Bytes.new()), "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e") { return 5; }
-  if !is(crypto::sha512Str("abc"), "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f") { return 6; }
-  if !is(crypto::sha512Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "204a8fc6dda82f0a0ced7beb8e08a41657c16ef468b228a8279be331a703c33596fd15c13b1b07f9aa1d3bea57789ca031ad85c7a71dd70354ec631238ca3445") { return 7; }
-  if !is(crypto::sha512Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909") { return 8; }
+  if !is(crypto.sha512(Bytes.new()), "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e") { return 5; }
+  if !is(crypto.sha512Str("abc"), "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f") { return 6; }
+  if !is(crypto.sha512Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "204a8fc6dda82f0a0ced7beb8e08a41657c16ef468b228a8279be331a703c33596fd15c13b1b07f9aa1d3bea57789ca031ad85c7a71dd70354ec631238ca3445") { return 7; }
+  if !is(crypto.sha512Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909") { return 8; }
   // The block-boundary pair: 55 bytes of 0x61 pad to exactly one block,
   // 56 to two — the lengths the padding law turns on.
-  let b55: Bytes = Bytes.new(55);
+  let mut b55: Bytes = Bytes.new(55);
   let mut i = 0;
   while i < 55 {
     b55.push(97);
     i += 1;
   }
-  let b56: Bytes = Bytes.new(56);
+  let mut b56: Bytes = Bytes.new(56);
   i = 0;
   while i < 56 {
     b56.push(97);
     i += 1;
   }
-  if !is(crypto::sha256(b55), "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318") { return 9; }
-  if !is(crypto::sha256(b56), "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a") { return 10; }
+  if !is(crypto.sha256(b55), "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318") { return 9; }
+  if !is(crypto.sha256(b56), "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a") { return 10; }
   0
 }
 `, "", 0],
@@ -3368,11 +3368,11 @@ fn main() -> i32 {
 import "std/hex";
 
 fn is(got: Bytes, want: string) -> bool {
-  hex::encode(got, false) == want
+  hex.encode(got, false) == want
 }
 
 fn fill(n: i32, v: i32) -> Bytes {
-  let b: Bytes = Bytes.new(n);
+  let mut b: Bytes = Bytes.new(n);
   let mut i = 0;
   while i < n {
     b.push(v);
@@ -3382,7 +3382,7 @@ fn fill(n: i32, v: i32) -> Bytes {
 }
 
 fn rangeKey() -> Bytes {
-  let b: Bytes = Bytes.new(25);
+  let mut b: Bytes = Bytes.new(25);
   let mut i = 1;
   while i <= 25 {
     b.push(i);
@@ -3392,9 +3392,9 @@ fn rangeKey() -> Bytes {
 }
 
 fn tc7Msg() -> Bytes {
-  match hex::decode("5468697320697320612074657374207573696e672061206c6172676572207468616e20626c6f636b2d73697a65206b657920616e642061206c6172676572207468616e20626c6f636b2d73697a6520646174612e20546865206b6579206e6565647320746f20626520686173686564206265666f7265206265696e6720757365642062792074686520484d414320616c676f726974686d2e") {
-    Result::Ok(b) => b,
-    Result::Err(_) => Bytes.new(),
+  match hex.decode("5468697320697320612074657374207573696e672061206c6172676572207468616e20626c6f636b2d73697a65206b657920616e642061206c6172676572207468616e20626c6f636b2d73697a6520646174612e20546865206b6579206e6565647320746f20626520686173686564206265666f7265206265696e6720757365642062792074686520484d414320616c676f726974686d2e") {
+    Result.Ok(b) => b,
+    Result.Err(_) => Bytes.new(),
   }
 }
 
@@ -3403,60 +3403,60 @@ fn main() -> i32 {
   // twin check below through the Str entry points; case 5's RFC value is
   // its 128-bit truncation, the first 16 bytes of the full tag checked
   // here).
-  match hex::decode("4869205468657265") {
-    Result::Ok(hiThere) => {
-      if !is(crypto::hmacSha256(fill(20, 0x0B), hiThere), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7") { return 1; }
+  match hex.decode("4869205468657265") {
+    Result.Ok(hiThere) => {
+      if !is(crypto.hmacSha256(fill(20, 0x0B), hiThere), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7") { return 1; }
     },
-    Result::Err(_) => { return 19; },
+    Result.Err(_) => { return 19; },
   }
-  if !is(crypto::hmacSha256(fill(20, 0xAA), fill(50, 0xDD)), "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe") { return 2; }
-  if !is(crypto::hmacSha256(rangeKey(), fill(50, 0xCD)), "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b") { return 3; }
-  match hex::decode("546573742057697468205472756e636174696f6e") {
-    Result::Ok(truncation) => {
-      if !is(crypto::hmacSha256(fill(20, 0x0C), truncation), "a3b6167473100ee06e0c796c2955552bfa6f7c0a6a8aef8b93f860aab0cd20c5") { return 4; }
+  if !is(crypto.hmacSha256(fill(20, 0xAA), fill(50, 0xDD)), "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe") { return 2; }
+  if !is(crypto.hmacSha256(rangeKey(), fill(50, 0xCD)), "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b") { return 3; }
+  match hex.decode("546573742057697468205472756e636174696f6e") {
+    Result.Ok(truncation) => {
+      if !is(crypto.hmacSha256(fill(20, 0x0C), truncation), "a3b6167473100ee06e0c796c2955552bfa6f7c0a6a8aef8b93f860aab0cd20c5") { return 4; }
     },
-    Result::Err(_) => { return 20; },
+    Result.Err(_) => { return 20; },
   }
-  match hex::decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
-    Result::Ok(largerKey) => {
-      if !is(crypto::hmacSha256(fill(131, 0xAA), largerKey), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54") { return 5; }
+  match hex.decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
+    Result.Ok(largerKey) => {
+      if !is(crypto.hmacSha256(fill(131, 0xAA), largerKey), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54") { return 5; }
     },
-    Result::Err(_) => { return 21; },
+    Result.Err(_) => { return 21; },
   }
-  if !is(crypto::hmacSha256(fill(131, 0xAA), tc7Msg()), "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2") { return 6; }
+  if !is(crypto.hmacSha256(fill(131, 0xAA), tc7Msg()), "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2") { return 6; }
   // HMAC-SHA-512: the same cases.
-  match hex::decode("4869205468657265") {
-    Result::Ok(hiThere) => {
-      if !is(crypto::hmacSha512(fill(20, 0x0B), hiThere), "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854") { return 11; }
+  match hex.decode("4869205468657265") {
+    Result.Ok(hiThere) => {
+      if !is(crypto.hmacSha512(fill(20, 0x0B), hiThere), "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854") { return 11; }
     },
-    Result::Err(_) => { return 22; },
+    Result.Err(_) => { return 22; },
   }
-  if !is(crypto::hmacSha512(fill(20, 0xAA), fill(50, 0xDD)), "fa73b0089d56a284efb0f0756c890be9b1b5dbdd8ee81a3655f83e33b2279d39bf3e848279a722c806b485a47e67c807b946a337bee8942674278859e13292fb") { return 12; }
-  if !is(crypto::hmacSha512(rangeKey(), fill(50, 0xCD)), "b0ba465637458c6990e5a8c5f61d4af7e576d97ff94b872de76f8050361ee3dba91ca5c11aa25eb4d679275cc5788063a5f19741120c4f2de2adebeb10a298dd") { return 13; }
-  match hex::decode("546573742057697468205472756e636174696f6e") {
-    Result::Ok(truncation) => {
-      if !is(crypto::hmacSha512(fill(20, 0x0C), truncation), "415fad6271580a531d4179bc891d87a650188707922a4fbb36663a1eb16da008711c5b50ddd0fc235084eb9d3364a1454fb2ef67cd1d29fe6773068ea266e96b") { return 14; }
+  if !is(crypto.hmacSha512(fill(20, 0xAA), fill(50, 0xDD)), "fa73b0089d56a284efb0f0756c890be9b1b5dbdd8ee81a3655f83e33b2279d39bf3e848279a722c806b485a47e67c807b946a337bee8942674278859e13292fb") { return 12; }
+  if !is(crypto.hmacSha512(rangeKey(), fill(50, 0xCD)), "b0ba465637458c6990e5a8c5f61d4af7e576d97ff94b872de76f8050361ee3dba91ca5c11aa25eb4d679275cc5788063a5f19741120c4f2de2adebeb10a298dd") { return 13; }
+  match hex.decode("546573742057697468205472756e636174696f6e") {
+    Result.Ok(truncation) => {
+      if !is(crypto.hmacSha512(fill(20, 0x0C), truncation), "415fad6271580a531d4179bc891d87a650188707922a4fbb36663a1eb16da008711c5b50ddd0fc235084eb9d3364a1454fb2ef67cd1d29fe6773068ea266e96b") { return 14; }
     },
-    Result::Err(_) => { return 23; },
+    Result.Err(_) => { return 23; },
   }
-  match hex::decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
-    Result::Ok(largerKey) => {
-      if !is(crypto::hmacSha512(fill(131, 0xAA), largerKey), "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598") { return 15; }
+  match hex.decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
+    Result.Ok(largerKey) => {
+      if !is(crypto.hmacSha512(fill(131, 0xAA), largerKey), "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598") { return 15; }
     },
-    Result::Err(_) => { return 24; },
+    Result.Err(_) => { return 24; },
   }
-  if !is(crypto::hmacSha512(fill(131, 0xAA), tc7Msg()), "e37b6a775dc87dbaa4dfa9f96e5e3ffddebd71f8867289865df5a32d20cdc944b6022cac3c4982b10d5eeb55c3e4de15134676fb6de0446065c97440fa8c6a58") { return 16; }
+  if !is(crypto.hmacSha512(fill(131, 0xAA), tc7Msg()), "e37b6a775dc87dbaa4dfa9f96e5e3ffddebd71f8867289865df5a32d20cdc944b6022cac3c4982b10d5eeb55c3e4de15134676fb6de0446065c97440fa8c6a58") { return 16; }
   // Test case 2 through the Str entry points, both widths (the twin
   // check: the string path digests the same UTF-8 bytes).
-  if !is(crypto::hmacSha256Str("Jefe", "what do ya want for nothing?"), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843") { return 17; }
-  if !is(crypto::hmacSha512Str("Jefe", "what do ya want for nothing?"), "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737") { return 18; }
+  if !is(crypto.hmacSha256Str("Jefe", "what do ya want for nothing?"), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843") { return 17; }
+  if !is(crypto.hmacSha512Str("Jefe", "what do ya want for nothing?"), "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737") { return 18; }
   0
 }
 `, "", 0],
   ["crypto/ct-compare-laws", "STDDEP " + `import "std/crypto";
 
 fn twisted(seed: Bytes, flipAt: i32) -> Bytes {
-  let b: Bytes = Bytes.new(seed.len());
+  let mut b: Bytes = Bytes.new(seed.len());
   let mut i = 0;
   while i < seed.len() {
     if i == flipAt {
@@ -3474,12 +3474,12 @@ fn main() -> i32 {
   // fold never short-circuits — both costs are the walk); a length
   // mismatch false up front (the documented boundary law); the empty pair
   // true.
-  let tag = crypto::sha256Str("abc");
-  if !crypto::ctEqual(tag, tag) { return 1; }
-  if crypto::ctEqual(tag, twisted(tag, 0)) { return 2; }
-  if crypto::ctEqual(tag, twisted(tag, tag.len() - 1)) { return 3; }
-  if crypto::ctEqual(tag, crypto::sha512Str("abc")) { return 4; }
-  if !crypto::ctEqual(Bytes.new(), Bytes.new()) { return 5; }
+  let tag = crypto.sha256Str("abc");
+  if !crypto.ctEqual(tag, tag) { return 1; }
+  if crypto.ctEqual(tag, twisted(tag, 0)) { return 2; }
+  if crypto.ctEqual(tag, twisted(tag, tag.len() - 1)) { return 3; }
+  if crypto.ctEqual(tag, crypto.sha512Str("abc")) { return 4; }
+  if !crypto.ctEqual(Bytes.new(), Bytes.new()) { return 5; }
   0
 }
 `, "", 0],
@@ -3492,16 +3492,16 @@ fn main() -> i32 {
   ["securerandom/host-bytes-through-abi", "STDDEP " + `import "std/securerandom";
 
 fn main() -> i32 {
-  if securerandom::secureBytes(0).len() != 0 { return 1; }
-  if securerandom::secureBytes(0 - 7).len() != 0 { return 2; }
-  let a = securerandom::secureBytes(5);
+  if securerandom.secureBytes(0).len() != 0 { return 1; }
+  if securerandom.secureBytes(0 - 7).len() != 0 { return 2; }
+  let a = securerandom.secureBytes(5);
   if a.len() != 5 { return 3; }
   let mut i = 0;
   while i < 5 {
     if a[i] != i { return 4; }
     i += 1;
   }
-  let b = securerandom::secureBytes(3);
+  let b = securerandom.secureBytes(3);
   if b.len() != 3 { return 5; }
   if b[0] != 1 || b[1] != 2 || b[2] != 3 { return 6; }
   0
@@ -3540,46 +3540,46 @@ fn main() -> i32 {
     hay += "2026-12-17T10:15:04Z INFO user=kim status=200 x\\n";
     i += 1;
   }
-  let mut re = regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex::compile("(\\\\w+)=(\\\\w+)") {
-    Result::Ok(r) => { re = r; }
-    Result::Err(_) => { return 1; }
+  let mut re = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
+  match regex.compile("(\\\\w+)=(\\\\w+)") {
+    Result.Ok(r) => { re = r; }
+    Result.Err(_) => { return 1; }
   }
-  if !regex::isMatch(re, hay) { return 2; }
-  match regex::find(re, hay) {
-    Option::Some(m) => {
-      match regex::group(m, 1) {
-        Option::Some(g) => {
+  if !regex.isMatch(re, hay) { return 2; }
+  match regex.find(re, hay) {
+    Option.Some(m) => {
+      match regex.group(m, 1) {
+        Option.Some(g) => {
           if g != "user" { return 3; }
         }
-        Option::None => { return 4; }
+        Option.None => { return 4; }
       }
     }
-    Option::None => { return 5; }
+    Option.None => { return 5; }
   }
-  let ms = regex::findAll(re, hay);
+  let ms = regex.findAll(re, hay);
   if ms.len() != 200 { return 6; }
-  let mut sep = regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex::compile("=") {
-    Result::Ok(r) => { sep = r; }
-    Result::Err(_) => { return 7; }
+  let mut sep = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
+  match regex.compile("=") {
+    Result.Ok(r) => { sep = r; }
+    Result.Err(_) => { return 7; }
   }
-  let parts = regex::split(sep, hay);
+  let parts = regex.split(sep, hay);
   if parts.len() != 201 { return 8; }
   let mut rep = "";
-  match regex::replaceAll(re, hay, "$2=$1") {
-    Result::Ok(r) => { rep = r; }
-    Result::Err(_) => { return 9; }
+  match regex.replaceAll(re, hay, "$2=$1") {
+    Result.Ok(r) => { rep = r; }
+    Result.Err(_) => { return 9; }
   }
-  if text::indexOf(rep, "kim=user").unwrapOr(-1) != 26 { return 10; }
+  if text.indexOf(rep, "kim=user").unwrapOr(-1) != 26 { return 10; }
   // The catastrophic-backtracking shape a backtracking engine dreads,
   // answered in the same linear pass (and correctly false).
-  let mut evil = regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false };
-  match regex::compile("(a+)+$") {
-    Result::Ok(r) => { evil = r; }
-    Result::Err(_) => { return 11; }
+  let mut evil = regex.Regex { prog: [], classes: [], nGroups: 0, anchored: false };
+  match regex.compile("(a+)+$") {
+    Result.Ok(r) => { evil = r; }
+    Result.Err(_) => { return 11; }
   }
-  if regex::isMatch(evil, hay) { return 12; }
+  if regex.isMatch(evil, hay) { return 12; }
   0
 }
 `, "", 0],
@@ -3602,7 +3602,7 @@ import "std/text";
 import "std/hash";
 
 fn monoStream() -> Bytes {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   let header = "YUV4MPEG2 W6 H4 F8:1 Ip Cmono\\nFRAME\\n";
   let cs = header.chars();
   let mut i = 0;
@@ -3620,35 +3620,35 @@ fn monoStream() -> Bytes {
 
 fn main() -> i32 {
   let mut code = 0;
-  match video::read(monoStream()) {
-    Result::Ok(v) => {
+  match video.read(monoStream()) {
+    Result.Ok(v) => {
       // A mono stream: u answers None, the luma plane 24 bytes of 90.
-      match video::uPlane(v, 0) {
+      match video.uPlane(v, 0) {
         Some(_) => { code += 1; },
         None => {},
       }
-      match video::yPlane(v, 0) {
-        Result::Ok(y) => { if y.len() != 24 { code += 2; } },
-        Result::Err(_) => { code += 4; },
+      match video.yPlane(v, 0) {
+        Result.Ok(y) => { if y.len() != 24 { code += 2; } },
+        Result.Err(_) => { code += 4; },
       }
     },
-    Result::Err(_) => { code += 8; },
+    Result.Err(_) => { code += 8; },
   }
   // text's Option[i32], matched bare next door.
-  match text::indexOf("y4m frames here", "frames") {
+  match text.indexOf("y4m frames here", "frames") {
     Some(at) => { if at != 4 { code += 16; } },
     None => { code += 32; },
   }
   // This unit's own bare Some over Option[Array[byte]] while the imported
   // units' instantiations live in the same merged module: it must resolve
   // (and reuse) by expected type, never adopt text's.
-  let xs: Array[byte] = Array.new();
+  let mut xs: Array[byte] = Array.new();
   xs.push(7 as byte);
   match Some(xs) {
     Some(b) => { if (b[0] as i32) != 7 { code += 64; } },
     None => { code += 128; },
   }
-  if hash::fnv1a32Bytes(monoStream()) != -1754506098 { code += 256; }
+  if hash.fnv1a32Bytes(monoStream()) != -1754506098 { code += 256; }
   if code != 0 { return code; }
   0
 }
@@ -3698,28 +3698,28 @@ fn main() -> i32 {
   // Each probe compiles through the real multi-file pipeline against the
   // toolchain std and ends leak-free.
   // A struct's fields are keys in key order; the decode inverts it.
-  ["json/synth-struct-roundtrip", "STDDEP " + 'import "std/json";\nstruct Sensor {\n  label: string,\n  reading: i64,\n  ratio: f64,\n  raw: Bytes,\n  active: bool,\n}\nfn main() -> Result[i32, string] {\n  let s = Sensor { label: "attic", reading: 42, ratio: 2.5, raw: "b".intoBytes(), active: true };\n  let doc = json::serializeText(s.toJson());\n  println(doc);\n  let back: Sensor = json::parseAs[Sensor](doc.intoBytes()).mapErr(fn(e) => e.msg)?;\n  if json::serializeText(back.toJson()) != doc {\n    return Result::Err("not a fixed point");\n  }\n  Result::Ok(0)\n}\n',
+  ["json/synth-struct-roundtrip", "STDDEP " + 'import "std/json";\nstruct Sensor {\n  label: string,\n  reading: i64,\n  ratio: f64,\n  raw: Bytes,\n  active: bool,\n}\nfn main() -> Result[i32, string] {\n  let s = Sensor { label: "attic", reading: 42, ratio: 2.5, raw: "b".intoBytes(), active: true };\n  let doc = json.serializeText(s.toJson());\n  println(doc);\n  let back: Sensor = json.parseAs[Sensor](doc.intoBytes()).mapErr(fn(e) => e.msg)?;\n  if json.serializeText(back.toJson()) != doc {\n    return Result.Err("not a fixed point");\n  }\n  Result.Ok(0)\n}\n',
     '{"active":true,"label":"attic","ratio":2.5,"raw":"b","reading":42}\n', 0],
   // The enum shapes: a payload-less variant is the string of its name, a
   // payload variant the {"tag": Name, "values": [...]} object; Option is
   // nullable, Result ok/err, a tuple an array.
-  ["json/synth-enum-shapes", "STDDEP " + 'import "std/json";\nenum Event {\n  Boot,\n  Key(string),\n  Move(i32, i32),\n}\nfn main() -> Result[i32, string] {\n  println(json::serializeText(Event::Boot.toJson()));\n  println(json::serializeText(Event::Key("q").toJson()));\n  println(json::serializeText(Event::Move(3, 4).toJson()));\n  println(json::serializeText(Option::None.toJson()));\n  println(json::serializeText(Option::Some(7).toJson()));\n  println(json::serializeText(Result::Err("bad").toJson()));\n  println(json::serializeText((1, "two").toJson()));\n  let doc = json::serializeText(Event::Move(3, 4).toJson());\n  let back: Event = json::parseAs[Event](doc.intoBytes()).mapErr(fn(e) => e.msg)?;\n  if json::serializeText(back.toJson()) != doc {\n    return Result::Err("not a fixed point");\n  }\n  Result::Ok(0)\n}\n',
+  ["json/synth-enum-shapes", "STDDEP " + 'import "std/json";\nenum Event {\n  Boot,\n  Key(string),\n  Move(i32, i32),\n}\nfn main() -> Result[i32, string] {\n  println(json.serializeText(Event.Boot.toJson()));\n  println(json.serializeText(Event.Key("q").toJson()));\n  println(json.serializeText(Event.Move(3, 4).toJson()));\n  println(json.serializeText(Option.None.toJson()));\n  println(json.serializeText(Option.Some(7).toJson()));\n  println(json.serializeText(Result.Err("bad").toJson()));\n  println(json.serializeText((1, "two").toJson()));\n  let doc = json.serializeText(Event.Move(3, 4).toJson());\n  let back: Event = json.parseAs[Event](doc.intoBytes()).mapErr(fn(e) => e.msg)?;\n  if json.serializeText(back.toJson()) != doc {\n    return Result.Err("not a fixed point");\n  }\n  Result.Ok(0)\n}\n',
     '"Boot"\n{"tag":"Key","values":["q"]}\n{"tag":"Move","values":[3,4]}\nnull\n7\n{"err":"bad"}\n[1,"two"]\n', 0],
   // A recursive shape terminates: the signature registers before the body
   // checks, so the chain's nested need resolves by name.
-  ["json/synth-recursive-chain", "STDDEP " + 'import "std/json";\nstruct Chain {\n  val: i32,\n  next: Option[Chain],\n}\nfn main() -> Result[i32, string] {\n  let c = Chain { val: 1, next: Option::Some(Chain { val: 2, next: Option::None }) };\n  let doc = json::serializeText(c.toJson());\n  println(doc);\n  let back: Chain = json::parseAs[Chain](doc.intoBytes()).mapErr(fn(e) => e.msg)?;\n  if json::serializeText(back.toJson()) != doc {\n    return Result::Err("not a fixed point");\n  }\n  Result::Ok(0)\n}\n',
+  ["json/synth-recursive-chain", "STDDEP " + 'import "std/json";\nstruct Chain {\n  val: i32,\n  next: Option[Chain],\n}\nfn main() -> Result[i32, string] {\n  let c = Chain { val: 1, next: Option.Some(Chain { val: 2, next: Option.None }) };\n  let doc = json.serializeText(c.toJson());\n  println(doc);\n  let back: Chain = json.parseAs[Chain](doc.intoBytes()).mapErr(fn(e) => e.msg)?;\n  if json.serializeText(back.toJson()) != doc {\n    return Result.Err("not a fixed point");\n  }\n  Result.Ok(0)\n}\n',
     '{"next":{"next":null,"val":2},"val":1}\n', 0],
   // A user impl wins over the synthesized form in both directions (the
   // synthesized forms never run).
-  ["json/synth-user-impl-wins", "STDDEP " + 'import "std/json";\nstruct Custom {\n  n: i32,\n}\nimpl json::ToJson for Custom {\n  fn toJson(self) -> json::Json {\n    json::Json::Str("custom".intoBytes())\n  }\n}\nimpl json::FromJson for Custom {\n  fn fromJson(v: json::Json) -> Result[Custom, json::JErr] {\n    match json::asText(v) {\n      Option::Some("custom") => Result::Ok(Custom { n: 99 }),\n      _ => Result::Err(json::JErr { msg: "not the custom spelling", pos: 0 - 1 }),\n    }\n  }\n}\nfn main() -> Result[i32, string] {\n  println(json::serializeText(Custom { n: 1 }.toJson()));\n  let back: Custom = json::parseAs[Custom]("\\"custom\\"".intoBytes()).mapErr(fn(e) => e.msg)?;\n  println(back.n);\n  Result::Ok(0)\n}\n',
+  ["json/synth-user-impl-wins", "STDDEP " + 'import "std/json";\nstruct Custom {\n  n: i32,\n}\nimpl json.ToJson for Custom {\n  fn toJson(self) -> json.Json {\n    json.Json.Str("custom".intoBytes())\n  }\n}\nimpl json.FromJson for Custom {\n  fn fromJson(v: json.Json) -> Result[Custom, json.JErr] {\n    match json.asText(v) {\n      Option.Some("custom") => Result.Ok(Custom { n: 99 }),\n      _ => Result.Err(json.JErr { msg: "not the custom spelling", pos: 0 - 1 }),\n    }\n  }\n}\nfn main() -> Result[i32, string] {\n  println(json.serializeText(Custom { n: 1 }.toJson()));\n  let back: Custom = json.parseAs[Custom]("\\"custom\\"".intoBytes()).mapErr(fn(e) => e.msg)?;\n  println(back.n);\n  Result.Ok(0)\n}\n',
     '"custom"\n99\n', 0],
-  // A T: json::ToJson bound materializes the compiler-provided impl at the
+  // A T: json.ToJson bound materializes the compiler-provided impl at the
   // generic call (the bound is a reachability site, like Show's).
-  ["json/synth-bound-generic", "STDDEP " + 'import "std/json";\nstruct P {\n  x: i32,\n}\nfn write[T: json::ToJson](v: T) -> string {\n  json::serializeText(v.toJson())\n}\nfn main() -> i32 {\n  println(write(P { x: 5 }));\n  return 0;\n}\n',
+  ["json/synth-bound-generic", "STDDEP " + 'import "std/json";\nstruct P {\n  x: i32,\n}\nfn write[T: json.ToJson](v: T) -> string {\n  json.serializeText(v.toJson())\n}\nfn main() -> i32 {\n  println(write(P { x: 5 }));\n  return 0;\n}\n',
     '{"x":5}\n', 0],
   // The decode failures name the member that failed at the tree law's
   // pos -1, one path step per level; the parse's own offset rides through.
-  ["json/synth-decode-errors", "STDDEP " + 'import "std/json";\nstruct Line {\n  from: Point,\n  tag: Option[string],\n}\nstruct Point {\n  x: i32,\n  y: i32,\n}\nenum Color {\n  Red,\n  Green,\n}\nfn miss[T: json::FromJson](text: string) -> string {\n  match json::parseAs[T](text.intoBytes()) {\n    Result::Ok(_) => "ok",\n    Result::Err(e) => "${e.msg} @ ${e.pos}",\n  }\n}\nfn main() -> i32 {\n  println(miss[Point]("{\\"x\\":1}"));\n  println(miss[Line]("{\\"from\\":{\\"x\\":1}}"));\n  println(miss[Color]("\\"Blue\\""));\n  println(miss[Point]("{\\"x\\" 1,\\"y\\":2}"));\n  return 0;\n}\n',
+  ["json/synth-decode-errors", "STDDEP " + 'import "std/json";\nstruct Line {\n  from: Point,\n  tag: Option[string],\n}\nstruct Point {\n  x: i32,\n  y: i32,\n}\nenum Color {\n  Red,\n  Green,\n}\nfn miss[T: json.FromJson](text: string) -> string {\n  match json.parseAs[T](text.intoBytes()) {\n    Result.Ok(_) => "ok",\n    Result.Err(e) => "${e.msg} @ ${e.pos}",\n  }\n}\nfn main() -> i32 {\n  println(miss[Point]("{\\"x\\":1}"));\n  println(miss[Line]("{\\"from\\":{\\"x\\":1}}"));\n  println(miss[Color]("\\"Blue\\""));\n  println(miss[Point]("{\\"x\\" 1,\\"y\\":2}"));\n  return 0;\n}\n',
     "field 'y': missing @ -1\nfield 'from': field 'y': missing @ -1\nunknown variant of 'Color' @ -1\nexpected ':' after object key @ 5\n", 0],
   // A member the tree cannot carry refuses with the contract named at the
   // call site (the exact blocker, pinned by needle).
@@ -3731,15 +3731,15 @@ fn main() -> i32 {
   // 500 seeded operands drive BOTH forms in the same program: the reduced
   // multiply-high+shift (literal divisor 7, the classic add-indicator magic)
   // and the runtime div (array-element divisor). Any divergence returns early.
-  ["div/const-i32-magic7-differential", 'fn main() -> i32 {\n  let d = 7;\n  let arr: Array[i32] = Array.new();\n  arr.push(d);\n  let mut s = 12345;\n  let mut i = 0;\n  while i < 500 {\n    let a = s;\n    if a / d != a / arr.get(0) {\n      return 1;\n    }\n    if a % d != a % arr.get(0) {\n      return 2;\n    }\n    s = s * 1103515245 + 12345;\n    i += 1;\n  }\n  0\n}\n', "", 0],
+  ["div/const-i32-magic7-differential", 'fn main() -> i32 {\n  let d = 7;\n  let mut arr: Array[i32] = Array.new();\n  arr.push(d);\n  let mut s = 12345;\n  let mut i = 0;\n  while i < 500 {\n    let a = s;\n    if a / d != a / arr.get(0) {\n      return 1;\n    }\n    if a % d != a % arr.get(0) {\n      return 2;\n    }\n    s = s * 1103515245 + 12345;\n    i += 1;\n  }\n  0\n}\n', "", 0],
   // i64: the 32-bit-pair mulhs path (no 128-bit multiply) against the runtime
   // div, plus the i64 MIN boundary and the power-of-two shift path (divisor
   // 2 and -2 with negative dividends).
-  ["div/const-i64-pairs-differential", 'fn main() -> i64 {\n  let d = 1000003i64;\n  let arr: Array[i64] = Array.new();\n  arr.push(d);\n  let mut s: i64 = 88172645463325252i64;\n  let mut i = 0;\n  while i < 500 {\n    let a = s;\n    if a / d != a / arr.get(0) {\n      return 1i64;\n    }\n    if a % d != a % arr.get(0) {\n      return 2i64;\n    }\n    s = s * 6364136223846793005i64 + 1442695040888963407i64;\n    i += 1;\n  }\n  let mn = -9223372036854775807i64 - 1;\n  if mn / 1000003i64 != mn / arr.get(0) {\n    return 3i64;\n  }\n  let two: Array[i64] = Array.new();\n  two.push(-2i64);\n  if mn / -2i64 != mn / two.get(0) {\n    return 4i64;\n  }\n  if mn % -2i64 != mn % two.get(0) {\n    return 5i64;\n  }\n  0i64\n}\n', "", 0n],
+  ["div/const-i64-pairs-differential", 'fn main() -> i64 {\n  let d = 1000003i64;\n  let mut arr: Array[i64] = Array.new();\n  arr.push(d);\n  let mut s: i64 = 88172645463325252i64;\n  let mut i = 0;\n  while i < 500 {\n    let a = s;\n    if a / d != a / arr.get(0) {\n      return 1i64;\n    }\n    if a % d != a % arr.get(0) {\n      return 2i64;\n    }\n    s = s * 6364136223846793005i64 + 1442695040888963407i64;\n    i += 1;\n  }\n  let mn = -9223372036854775807i64 - 1;\n  if mn / 1000003i64 != mn / arr.get(0) {\n    return 3i64;\n  }\n  let mut two: Array[i64] = Array.new();\n  two.push(-2i64);\n  if mn / -2i64 != mn / two.get(0) {\n    return 4i64;\n  }\n  if mn % -2i64 != mn % two.get(0) {\n    return 5i64;\n  }\n  0i64\n}\n', "", 0n],
   // Compound assignment forms reduce like the binary operators (local, i64).
   ["div/const-compound-forms", 'fn main() -> i32 {\n  let mut x = 1000000;\n  x /= 7;\n  let a = x;\n  x %= 7;\n  if a != 142857 || x != 1 {\n    return 1;\n  }\n  let mut y: i64 = 4294967297i64;\n  y /= 10i64;\n  y %= 1000i64;\n  if y != 729i64 {\n    return 2;\n  }\n  0\n}\n', "", 0],
   // The trap laws are preserved: constant divisor 0 keeps the trapping
-  // runtime div, and i32::MIN / -1 stays plain (the reduced form is used only
+  // runtime div, and i32.MIN / -1 stays plain (the reduced form is used only
   // where it cannot change a trap). The plain div now carries the check, so
   // each fills the trap record (kind 3) before the engine could see the raw
   // instruction.
@@ -3808,10 +3808,10 @@ fn main() -> i32 {
     "TRAP-KIND", { kind: 7, indexNonzero: true, payloadText: "disk full" }],
   // An enum payload — however the epilogue renders it, Show printer or the
   // bare variant name — records no address: index 0, offset nonzero.
-  ["errmain/enum-payload-record", 'enum IoErr { NotFound(i32) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::NotFound(3))\n}\n',
+  ["errmain/enum-payload-record", 'enum IoErr { NotFound(i32) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr.NotFound(3))\n}\n',
     "TRAP-KIND", { kind: 7, index: 0 }],
   // The `?` propagation path writes the same kind-7 record at the `?` site.
-  ["errmain/qmark-enum-payload-record", 'enum IoErr { Lost(string) }\nfn work() -> Result[i32, IoErr] {\n  Err(IoErr::Lost("gone"))\n}\nfn main() -> Result[i32, IoErr] {\n  work()?;\n  Ok(0)\n}\n',
+  ["errmain/qmark-enum-payload-record", 'enum IoErr { Lost(string) }\nfn work() -> Result[i32, IoErr] {\n  Err(IoErr.Lost("gone"))\n}\nfn main() -> Result[i32, IoErr] {\n  work()?;\n  Ok(0)\n}\n',
     "TRAP-KIND", { kind: 7, index: 0 }],
 
   // ---- extern: host functions declared in rho ----
@@ -3880,7 +3880,7 @@ fn main() -> i32 {
   // code section payload (the branch checks the sum law on every REPORT
   // probe; this one also pins the keep chain's shape).
   ["report/sums-and-keep-chain", `fn fat(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   let mut acc = 0;
   while i < n {
@@ -3914,7 +3914,7 @@ fn main() -> i32 {
   // growth allocations instead of folding to one exact-capacity
   // constructor.
   ["report/counters-run", `fn fill(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     if i % 3 == 0 {
@@ -3984,7 +3984,7 @@ fn main() -> i32 {
         return "held";
       },
       want: "held", endLive: 2 }],
-  ["boundary/bytes-roundtrip", 'pub fn take(b: Bytes) -> i32 { b.len() }\npub fn make() -> Bytes { let b = Bytes.new(); b.push(1); b.push(2); b.push(255); b }\nfn main() -> i32 { 0 }\n',
+  ["boundary/bytes-roundtrip", 'pub fn take(b: Bytes) -> i32 { b.len() }\npub fn make() -> Bytes { let mut b = Bytes.new(); b.push(1); b.push(2); b.push(255); b }\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ pass, ex, copyBuffer, expect }) => {
         expect(ex.take(pass(new Uint8Array([1, 2, 3, 4, 250, 255]), 2)), 6, "Bytes param byte count");
@@ -4036,7 +4036,7 @@ fn main() -> i32 {
   // pointer (the allocator zeroed the region), and reads a result by
   // gathering the same contiguous region.
   ["boundary/arraybyte-elements",
-    'pub fn invert(a: Array[byte]) -> Array[byte] {\n  let n = a.len();\n  let mut i = 0;\n  while i < n {\n    a.set(i, 255 - a.get(i));\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    'pub fn invert(mut a: Array[byte]) -> Array[byte] {\n  let n = a.len();\n  let mut i = 0;\n  while i < n {\n    a.set(i, 255 - a.get(i));\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ pass, ex, gatherBuffer, expect, live }) => {
         const r = ex.invert(pass(new Uint8Array([0, 1, 250, 255, 127]), 3));
@@ -4050,7 +4050,7 @@ fn main() -> i32 {
   // payload region is read where it lies (len at +12, the data pointer at
   // +20) and the object is released exactly once after — no copy, no leak.
   ["boundary/bytes-view-release",
-    'pub fn ramp(n: i32) -> Bytes {\n  let b = Bytes.new();\n  let mut i = 0;\n  while i < n {\n    b.push(i as byte);\n    i += 1;\n  }\n  b\n}\nfn main() -> i32 { 0 }\n',
+    'pub fn ramp(n: i32) -> Bytes {\n  let mut b = Bytes.new();\n  let mut i = 0;\n  while i < n {\n    b.push(i as byte);\n    i += 1;\n  }\n  b\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ ex, viewBuffer, expect, free, live }) => {
         const r = ex.ramp(6);
@@ -4073,7 +4073,7 @@ fn main() -> i32 {
   // leak counter: a parameter object is the module's from the call on (no
   // host free, live back to 0), a result object is the host's until freed.
   ["boundary/array-i32-elements",
-    'pub fn sum(xs: Array[i32]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn ramp(n: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    'pub fn sum(xs: Array[i32]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn ramp(n: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ ex, passTyped, gatherTyped, free, expect, live }) => {
         expect(ex.sum(passTyped(new Int32Array([1, 2, 3, -4]), 8, Int32Array)), 2, "word slots sum");
@@ -4091,7 +4091,7 @@ fn main() -> i32 {
       want: [0, 1, 2], endLive: 0 }],
 
   ["boundary/array-i64-wide-slots",
-    'pub fn total(xs: Array[i64]) -> i64 {\n  let mut t: i64 = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn make() -> Array[i64] {\n  let a: Array[i64] = Array.new();\n  a.push(1);\n  a.push(0 - 2);\n  a.push(4611686018427387904);\n  a\n}\nfn main() -> i32 { 0 }\n',
+    'pub fn total(xs: Array[i64]) -> i64 {\n  let mut t: i64 = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn make() -> Array[i64] {\n  let mut a: Array[i64] = Array.new();\n  a.push(1);\n  a.push(0 - 2);\n  a.push(4611686018427387904);\n  a\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ ex, passTyped, gatherTyped, free, expect, live }) => {
         const big = 4611686018427387904n;
@@ -4113,7 +4113,7 @@ fn main() -> i32 {
       want: "i64 wide slots ok", endLive: 0 }],
 
   ["boundary/array-f32-f64-roundtrip",
-    'pub fn scale(xs: Array[f32], k: f32) -> Array[f32] {\n  let a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < xs.len() {\n    a.push(xs.get(i) * k);\n    i += 1;\n  }\n  a\n}\npub fn squares(xs: Array[f64]) -> Array[f64] {\n  let a: Array[f64] = Array.new();\n  let mut i = 0;\n  while i < xs.len() {\n    a.push(xs.get(i) * xs.get(i));\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    'pub fn scale(xs: Array[f32], k: f32) -> Array[f32] {\n  let mut a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < xs.len() {\n    a.push(xs.get(i) * k);\n    i += 1;\n  }\n  a\n}\npub fn squares(xs: Array[f64]) -> Array[f64] {\n  let mut a: Array[f64] = Array.new();\n  let mut i = 0;\n  while i < xs.len() {\n    a.push(xs.get(i) * xs.get(i));\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ ex, passTyped, gatherTyped, free, expect, live }) => {
         const r = ex.scale(passTyped(new Float32Array([1.0, 2.0, 4.0]), 10, Float32Array), 2.0);
@@ -4128,7 +4128,7 @@ fn main() -> i32 {
       want: "float arrays ok", endLive: 0 }],
 
   ["boundary/array-bool-words",
-    'pub fn count(xs: Array[bool]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    if xs.get(i) {\n      t += 1;\n    }\n    i += 1;\n  }\n  t\n}\npub fn toggle(xs: Array[bool]) -> Array[bool] {\n  let a: Array[bool] = Array.new();\n  let mut i = 0;\n  while i < xs.len() {\n    a.push(!xs.get(i));\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    'pub fn count(xs: Array[bool]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    if xs.get(i) {\n      t += 1;\n    }\n    i += 1;\n  }\n  t\n}\npub fn toggle(xs: Array[bool]) -> Array[bool] {\n  let mut a: Array[bool] = Array.new();\n  let mut i = 0;\n  while i < xs.len() {\n    a.push(!xs.get(i));\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ ex, passBools, gatherBools, free, expect, live }) => {
         expect(ex.count(passBools([true, false, true, true], 12)), 3, "bools read as 0/1 words");
@@ -4166,7 +4166,7 @@ fn main() -> i32 {
       want: 0, endLive: 0 }],
 
   ["boundary/array-big-pagebound",
-    'pub fn sum(xs: Array[i32]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn ramp(n: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    'pub fn sum(xs: Array[i32]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn ramp(n: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ ex, passTyped, gatherTyped, free, expect, live }) => {
         // 2M elements: the parameter ALLOC grows linear memory mid-call,
@@ -4199,7 +4199,7 @@ fn main() -> i32 {
   // pointer survives it; and the same function read copy-vs-view
   // answers identically over different backing.
   ["boundary/typed-view-release",
-    'pub fn sum(xs: Array[i32]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn ramp(n: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    'pub fn sum(xs: Array[i32]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn ramp(n: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ ex, viewTyped, expect, free, live }) => {
         // A parameter viewed where it lies: writes through the view are
@@ -4224,7 +4224,7 @@ fn main() -> i32 {
       want: [0, 1, 2, 3, 4, 5], endLive: 0 }],
 
   ["boundary/typed-view-growth",
-    'pub fn ramp(n: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    'pub fn ramp(n: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ ex, viewTyped, expect, free, live }) => {
         const held = ex.ramp(4);
@@ -4250,7 +4250,7 @@ fn main() -> i32 {
       want: 0, endLive: 0 }],
 
   ["boundary/typed-view-vs-copy",
-    'pub fn twain(first: i64, second: i64) -> Array[i64] {\n  let out: Array[i64] = Array.new();\n  out.push(first);\n  out.push(second);\n  out\n}\nfn main() -> i32 { 0 }\n',
+    'pub fn twain(first: i64, second: i64) -> Array[i64] {\n  let mut out: Array[i64] = Array.new();\n  out.push(first);\n  out.push(second);\n  out\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ ex, viewTyped, gatherTyped, free, expect, live }) => {
         // The same function read both ways: the copy gather is a fresh
@@ -4328,7 +4328,7 @@ fn main() -> i32 {
   ["lit/map-literal-eq-builtin",
     'fn main() -> i32 {\n  let m: Map[string, i32] = {"a": 1, "b": 2};\n  return m.len();\n}\n',
     "CODE-EQ",
-    { twin: 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  m.set("b", 2);\n  return m.len();\n}\n',
+    { twin: 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  m.set("b", 2);\n  return m.len();\n}\n',
       maxDiffBytes: 120 }],
   ["lit/array-literal-push-law",
     'fn main() -> i32 {\n  let a: Array[i32] = [3, 1, 2];\n  let mut lo = a[0];\n  if a[1] < lo { lo = a[1]; }\n  if a[2] < lo { lo = a[2]; }\n  return a.len() * 10 + lo;\n}\n',
@@ -4340,7 +4340,7 @@ fn main() -> i32 {
     'fn main() -> i32 {\n  let m: Map[string, i32] = {};\n  let s: Set[i32] = {7,};\n  return m.len() * 10 + s.len();\n}\n',
     "", 1],
   ["lit/set-dedup-and-mutation",
-    'fn main() -> i32 {\n  let s: Set[string] = {"a", "bb", "a"};\n  s.add("ccc");\n  s.remove("a");\n  let mut n = 0;\n  for e in s {\n    n += e.len();\n  }\n  return n;\n}\n',
+    'fn main() -> i32 {\n  let mut s: Set[string] = {"a", "bb", "a"};\n  s.add("ccc");\n  s.remove("a");\n  let mut n = 0;\n  for e in s {\n    n += e.len();\n  }\n  return n;\n}\n',
     "", 5],
   // Statement-leading `{` keeps the block: a scoped binding with a tail,
   // exactly the reading the grammar had before the literals existed.
@@ -4364,7 +4364,7 @@ fn main() -> i32 {
   // the trailing step may be omitted), and an enum-constructor default whose
   // payload allocates per omitting call.
   ["fn/defaults-generic-method-enum",
-    'enum Shade {\n  Pale,\n  Deep(i32),\n}\n\nfn id[T](x: T, pad: i32 = 0) -> T {\n  x\n}\n\nstruct Counter {\n  n: i32,\n}\n\nimpl Counter {\n  fn bump(self, step: i32 = 2) -> Counter {\n    Counter { n: self.n + step }\n  }\n}\n\nfn score(c: Shade = Shade::Deep(5)) -> i32 {\n  match c {\n    Shade::Pale => 1,\n    Shade::Deep(n) => n,\n  }\n}\n\nfn main() -> i32 {\n  if id(41) != 41 { return 1; }\n  if id[i64](41i64, 1) != 41 { return 2; }\n  let a = Counter { n: 5 }.bump();\n  let b = Counter { n: 5 }.bump(4);\n  if a.n != 7 { return 3; }\n  if b.n != 9 { return 4; }\n  if score() != 5 { return 5; }\n  if score(Shade::Deep(9)) != 9 { return 6; }\n  return 0;\n}\n',
+    'enum Shade {\n  Pale,\n  Deep(i32),\n}\n\nfn id[T](x: T, pad: i32 = 0) -> T {\n  x\n}\n\nstruct Counter {\n  n: i32,\n}\n\nimpl Counter {\n  fn bump(self, step: i32 = 2) -> Counter {\n    Counter { n: self.n + step }\n  }\n}\n\nfn score(c: Shade = Shade.Deep(5)) -> i32 {\n  match c {\n    Shade.Pale => 1,\n    Shade.Deep(n) => n,\n  }\n}\n\nfn main() -> i32 {\n  if id(41) != 41 { return 1; }\n  if id[i64](41i64, 1) != 41 { return 2; }\n  let a = Counter { n: 5 }.bump();\n  let b = Counter { n: 5 }.bump(4);\n  if a.n != 7 { return 3; }\n  if b.n != 9 { return 4; }\n  if score() != 5 { return 5; }\n  if score(Shade.Deep(9)) != 9 { return 6; }\n  return 0;\n}\n',
     "", 0],
   // ---- function overloads ----
   // Two candidates, two call sites: each call lands on the member whose exact
@@ -4406,13 +4406,13 @@ fn main() -> i32 {
     'fn pack(v: string) -> Array[string] {\n  let a: Array[string] = [v];\n  return a;\n}\nfn pack(v: i32) -> Array[string] {\n  let a: Array[string] = ["n", "${v}"];\n  return a;\n}\nfn main() -> i32 {\n  let mut n = 0;\n  while n < 3000 {\n    let s = pack("x");\n    let t = pack(n);\n    n += s.len() + t.len();\n  }\n  return n;\n}\n',
     "", 3000],
   ["sugar/map-new-inferred",
-    'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("k", 41);\n  match m.get("k") {\n    Some(v) => { return v; }\n    None => { return 0; }\n  }\n}\n',
+    'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("k", 41);\n  match m.get("k") {\n    Some(v) => { return v; }\n    None => { return 0; }\n  }\n}\n',
     "", 41],
   ["sugar/all-four-zero-arg",
-    'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let m: Map[string, i32] = Map.new();\n  let s: Set[string] = Set.new();\n  let b: Bytes = Bytes.new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
+    'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut m: Map[string, i32] = Map.new();\n  let mut s: Set[string] = Set.new();\n  let mut b: Bytes = Bytes.new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
     "", 4],
   ["bytes/new-cap-reserves",
-    'fn main() -> i32 {\n  let b: Bytes = Bytes.new(4096);\n  let mut i = 0;\n  while i < 4096 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len() - 4096;\n}\n',
+    'fn main() -> i32 {\n  let mut b: Bytes = Bytes.new(4096);\n  let mut i = 0;\n  while i < 4096 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len() - 4096;\n}\n',
     "", 0],
   // The collection constructor family completed: Array.new(n) is the
   // Bytes.new(n) law at the array's own 4-slot starter. The reserve probe
@@ -4422,12 +4422,12 @@ fn main() -> i32 {
   // vs one reservation. A red here means the hint stopped being honored by
   // the push path or the hinted head leaks.
   ["array/new-cap-reserves",
-    'fn main() -> i32 {\n  let a: Array[i32] = Array.new(4096);\n  let mut i = 0;\n  while i < 4096 {\n    a.push(65);\n    i += 1;\n  }\n  return a.len() - 4096;\n}\n',
+    'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new(4096);\n  let mut i = 0;\n  while i < 4096 {\n    a.push(65);\n    i += 1;\n  }\n  return a.len() - 4096;\n}\n',
     "", 0],
   ["array/new-cap-page-claim",
-    'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 200000 {\n    a.push(i);\n    i += 1;\n  }\n  return a.len();\n}\n',
+    'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 200000 {\n    a.push(i);\n    i += 1;\n  }\n  return a.len();\n}\n',
     "PAGES",
-    { preallocated: 'fn main() -> i32 {\n  let a: Array[i32] = Array.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    a.push(i);\n    i += 1;\n  }\n  return a.len();\n}\n',
+    { preallocated: 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    a.push(i);\n    i += 1;\n  }\n  return a.len();\n}\n',
       minPageDelta: 8 }],
   // The capacity HINT's value law: a plain map and a hinted map fed the same
   // 300 entries answer the same fold (sum of key lengths plus values through
@@ -4435,7 +4435,7 @@ fn main() -> i32 {
   // cannot mask a value difference) and the same length. A red here means the
   // hint changed what the table contains, not just when it grows.
   ["map/new-cap-hint-identity",
-    'fn fold(hint: bool) -> i32 {\n  let m: Map[string, i32] = if hint { Map.new(256) } else { Map.new() };\n  let mut i = 0;\n  while i < 300 {\n    m.set("k${i}", i * 3);\n    i += 1;\n  }\n  let mut s = 0;\n  for k in m.keys() {\n    match m.get(k) {\n      Some(v) => { s += k.len() + v; }\n      None => { s += 1000000; }\n    }\n  }\n  return s;\n}\nfn main() -> i32 {\n  let p = fold(false);\n  let h = fold(true);\n  if p != h { return 1; }\n  return p;\n}\n',
+    'fn fold(hint: bool) -> i32 {\n  let mut m: Map[string, i32] = if hint { Map.new(256) } else { Map.new() };\n  let mut i = 0;\n  while i < 300 {\n    m.set("k${i}", i * 3);\n    i += 1;\n  }\n  let mut s = 0;\n  for k in m.keys() {\n    match m.get(k) {\n      Some(v) => { s += k.len() + v; }\n      None => { s += 1000000; }\n    }\n  }\n  return s;\n}\nfn main() -> i32 {\n  let p = fold(false);\n  let h = fold(true);\n  if p != h { return 1; }\n  return p;\n}\n',
     "", 135640],
   // The std migration's byte law: the `Type.new()` sugar and the bare
   // `*_new()` spellings it names compile to EXACTLY the same module — same
@@ -4444,16 +4444,16 @@ fn main() -> i32 {
   // A red here means the sugar stopped being a pure rename in the lowerer,
   // which would break every byte-identical pin the std migration made.
   ["sugar/rename-byte-identical",
-    'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let m: Map[string, i32] = Map.new();\n  let s: Set[string] = Set.new();\n  let b: Bytes = Bytes.new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
+    'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut m: Map[string, i32] = Map.new();\n  let mut s: Set[string] = Set.new();\n  let mut b: Bytes = Bytes.new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
     "CODE-EQ",
-    { twin: 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  let m: Map[string, i32] = map_new();\n  let s: Set[string] = set_new();\n  let b: Bytes = bytes_new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
+    { twin: 'fn main() -> i32 {\n  let mut a: Array[i32] = array_new();\n  let mut m: Map[string, i32] = map_new();\n  let mut s: Set[string] = set_new();\n  let mut b: Bytes = bytes_new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
       maxDiffBytes: 0 }],
   // The deprecation lint (W0202): the bare constructor spellings still
   // compile and run — the answer is ONE warning naming the Type.new()
   // spelling the style guide prefers, never an error. A red here means the
   // lint started failing compiles, went silent, or its message drifted.
   ["lint/deprecated-bare-warns",
-    'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(6);\n  return a.len() + a[0];\n}\n',
+    'fn main() -> i32 {\n  let mut a: Array[i32] = array_new();\n  a.push(6);\n  return a.len() + a[0];\n}\n',
     "WARN-RUN",
     { code: "W0202", message: "'array_new' is deprecated — write 'Array.new()'", want: 7 }],
   // The set-literal twin of lit/map-literal-eq-builtin, on the shape the
@@ -4463,7 +4463,7 @@ fn main() -> i32 {
   ["sugar/set-literal-eq-add-chain",
     'fn main() -> i32 {\n  let seen: Set[string] = { "wasm", "rho", "wasm" };\n  return seen.len();\n}\n',
     "CODE-EQ",
-    { twin: 'fn main() -> i32 {\n  let seen: Set[string] = Set.new();\n  seen.add("wasm");\n  seen.add("rho");\n  seen.add("wasm");\n  return seen.len();\n}\n',
+    { twin: 'fn main() -> i32 {\n  let mut seen: Set[string] = Set.new();\n  seen.add("wasm");\n  seen.add("rho");\n  seen.add("wasm");\n  return seen.len();\n}\n',
       maxDiffBytes: 120 }],
   // Method sugar on a GENERIC call's result whose argument is a light
   // closure: the receiver's instantiated element type enters the same sugar
@@ -4476,7 +4476,7 @@ import "std/text";
 
 fn main() -> i32 {
   let xs: Array[string] = ["a", "b"];
-  let line = iter::map(xs, fn(s) => "\${s}!").join(" ");
+  let line = iter.map(xs, fn(s) => "\${s}!").join(" ");
   if line != "a! b!" { return 1; }
   return line.len() - 5;
 }
@@ -4492,7 +4492,7 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   let xs: Array[i32] = [1, 2, 3];
-  let total = iter::map(xs, fn(snake_x) => snake_x * 2).sum();
+  let total = iter.map(xs, fn(snake_x) => snake_x * 2).sum();
   if total != 12 { return 1; }
   return total - 12;
 }
@@ -4503,9 +4503,9 @@ fn main() -> i32 {
   // the preallocated form touches one buffer). A red here means the
   // reservation stopped being honored by the growth path.
   ["bytes/new-cap-page-claim",
-    'fn main() -> i32 {\n  let b: Bytes = Bytes.new();\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
+    'fn main() -> i32 {\n  let mut b: Bytes = Bytes.new();\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
     "PAGES",
-    { preallocated: 'fn main() -> i32 {\n  let b: Bytes = Bytes.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
+    { preallocated: 'fn main() -> i32 {\n  let mut b: Bytes = Bytes.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
       minPageDelta: 4 }],
   // The deflateStoreRaw page claim: std's stored-block writer knows its
   // exact output size before the loop (5 header bytes per 65535-byte chunk,
@@ -4517,9 +4517,9 @@ fn main() -> i32 {
   // back to growing from the starter (or the reservation stopped being
   // honored), and the avoidable realloc copies came back.
   ["bytes/deflate-storeraw-page-claim",
-    'fn main() -> i32 {\n  let n = 8388608;\n  let data: Bytes = Bytes.new(n);\n  let mut i = 0;\n  while i < n {\n    data.push(i & 255);\n    i += 1;\n  }\n  let out: Bytes = Bytes.new();\n  let mut off = 0;\n  while off < n {\n    let room = n - off;\n    let chunk = if room > 65535 { 65535 } else { room };\n    let bfinal = if off + chunk >= n { 1 } else { 0 };\n    out.push(bfinal);\n    out.push(chunk & 0xFF);\n    out.push(chunk >> 8 & 0xFF);\n    let nl = chunk ^ 0xFFFF;\n    out.push(nl & 0xFF);\n    out.push(nl >> 8 & 0xFF);\n    let mut i = 0;\n    while i < chunk {\n      out.push(data[off + i]);\n      i += 1;\n    }\n    off += chunk;\n  }\n  return out.len();\n}\n',
+    'fn main() -> i32 {\n  let n = 8388608;\n  let mut data: Bytes = Bytes.new(n);\n  let mut i = 0;\n  while i < n {\n    data.push(i & 255);\n    i += 1;\n  }\n  let mut out: Bytes = Bytes.new();\n  let mut off = 0;\n  while off < n {\n    let room = n - off;\n    let chunk = if room > 65535 { 65535 } else { room };\n    let bfinal = if off + chunk >= n { 1 } else { 0 };\n    out.push(bfinal);\n    out.push(chunk & 0xFF);\n    out.push(chunk >> 8 & 0xFF);\n    let nl = chunk ^ 0xFFFF;\n    out.push(nl & 0xFF);\n    out.push(nl >> 8 & 0xFF);\n    let mut i = 0;\n    while i < chunk {\n      out.push(data[off + i]);\n      i += 1;\n    }\n    off += chunk;\n  }\n  return out.len();\n}\n',
     "PAGES",
-    { preallocated: 'fn main() -> i32 {\n  let n = 8388608;\n  let data: Bytes = Bytes.new(n);\n  let mut i = 0;\n  while i < n {\n    data.push(i & 255);\n    i += 1;\n  }\n  let out: Bytes = Bytes.new(n + 5 * ((n + 65534) / 65535 + 1));\n  let mut off = 0;\n  while off < n {\n    let room = n - off;\n    let chunk = if room > 65535 { 65535 } else { room };\n    let bfinal = if off + chunk >= n { 1 } else { 0 };\n    out.push(bfinal);\n    out.push(chunk & 0xFF);\n    out.push(chunk >> 8 & 0xFF);\n    let nl = chunk ^ 0xFFFF;\n    out.push(nl & 0xFF);\n    out.push(nl >> 8 & 0xFF);\n    let mut i = 0;\n    while i < chunk {\n      out.push(data[off + i]);\n      i += 1;\n    }\n    off += chunk;\n  }\n  return out.len();\n}\n',
+    { preallocated: 'fn main() -> i32 {\n  let n = 8388608;\n  let mut data: Bytes = Bytes.new(n);\n  let mut i = 0;\n  while i < n {\n    data.push(i & 255);\n    i += 1;\n  }\n  let mut out: Bytes = Bytes.new(n + 5 * ((n + 65534) / 65535 + 1));\n  let mut off = 0;\n  while off < n {\n    let room = n - off;\n    let chunk = if room > 65535 { 65535 } else { room };\n    let bfinal = if off + chunk >= n { 1 } else { 0 };\n    out.push(bfinal);\n    out.push(chunk & 0xFF);\n    out.push(chunk >> 8 & 0xFF);\n    let nl = chunk ^ 0xFFFF;\n    out.push(nl & 0xFF);\n    out.push(nl >> 8 & 0xFF);\n    let mut i = 0;\n    while i < chunk {\n      out.push(data[off + i]);\n      i += 1;\n    }\n    off += chunk;\n  }\n  return out.len();\n}\n',
       minPageDelta: 300 }],
   // The re-entry reuse claim: a host may call main() again after it returned,
   // and the second run must reuse the first run's retired blocks — same
@@ -4569,7 +4569,7 @@ fn main() -> i32 {
   // wrong arm, a missed child drop (a leak or a wild pointer), or a re-entry
   // that stopped recycling.
   ["mem/enum-tag-pack",
-    'fn parse(n: i32) -> Result[i32, string] {\n  if n < 0 {\n    return Result::Err("negative");\n  }\n  Result::Ok(n * 2)\n}\nfn none() -> Option[string] {\n  Option::None\n}\nfn churn(n: i32) -> i32 {\n  let mut m: Map[i32, Option[string]] = Map.new();\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    let r = parse(i & 63);\n    acc += match r {\n      Ok(v) => v,\n      Err(msg) => str_len(msg),\n    };\n    if (i & 3) == 0 {\n      m.set(i & 255, Some("${i}"));\n    } else {\n      m.set(i & 255, none());\n    }\n    let slot = m.get(i & 255);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    let cell = Some(i);\n    acc += if cell.isSome() { 1 } else { 2 };\n    i += 1;\n  }\n  let mut k = 0;\n  while k < 256 {\n    let slot = m.get(k);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    k += 1;\n  }\n  acc + m.len()\n}\nfn main() -> i32 {\n  churn(8000) + churn(8000)\n}\n',
+    'fn parse(n: i32) -> Result[i32, string] {\n  if n < 0 {\n    return Result.Err("negative");\n  }\n  Result.Ok(n * 2)\n}\nfn none() -> Option[string] {\n  Option.None\n}\nfn churn(n: i32) -> i32 {\n  let mut m: Map[i32, Option[string]] = Map.new();\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    let r = parse(i & 63);\n    acc += match r {\n      Ok(v) => v,\n      Err(msg) => str_len(msg),\n    };\n    if (i & 3) == 0 {\n      m.set(i & 255, Some("${i}"));\n    } else {\n      m.set(i & 255, none());\n    }\n    let slot = m.get(i & 255);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    let cell = Some(i);\n    acc += if cell.isSome() { 1 } else { 2 };\n    i += 1;\n  }\n  let mut k = 0;\n  while k < 256 {\n    let slot = m.get(k);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    k += 1;\n  }\n  acc + m.len()\n}\nfn main() -> i32 {\n  churn(8000) + churn(8000)\n}\n',
     "TWICE",
     { }],
   // The packed tag's WEAK-RETIRE law (packaudit): a weak handle over a
@@ -4583,7 +4583,7 @@ fn main() -> i32 {
   // died inside weak_new answer None and retire every churn iteration, and
   // TWICE re-entry recycles the retired 16/24-byte classes across runs.
   ["mem/enum-tag-weak-retire",
-    'enum Frame { Empty, Node(string, i32), Big(i64) }\nfn pick(i: i32) -> Frame {\n  if (i & 3) == 0 { Frame::Big(9000000000i64 + i as i64) }\n  else if (i & 3) == 1 { Frame::Node("node", i) }\n  else { Frame::Empty }\n}\nfn churn(n: i32) -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    if (i & 1) == 0 {\n      let f = pick(i);\n      let w = weak_new(f);\n      acc += match weak_upgrade(w) {\n        Some(frame) => match frame {\n          Frame::Empty => 1,\n          Frame::Node(s, v) => str_len(s) + v,\n          Frame::Big(v) => if v > 8000000000i64 { 7 } else { 70 },\n        },\n        None => 900,\n      };\n    } else {\n      let w = weak_new(pick(i));\n      acc += match weak_upgrade(w) {\n        Some(_) => 9000,\n        None => 2,\n      };\n    }\n    i += 1;\n  }\n  acc\n}\nfn main() -> i32 { churn(4000) + churn(4000) }\n',
+    'enum Frame { Empty, Node(string, i32), Big(i64) }\nfn pick(i: i32) -> Frame {\n  if (i & 3) == 0 { Frame.Big(9000000000i64 + i as i64) }\n  else if (i & 3) == 1 { Frame.Node("node", i) }\n  else { Frame.Empty }\n}\nfn churn(n: i32) -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    if (i & 1) == 0 {\n      let f = pick(i);\n      let w = weak_new(f);\n      acc += match weak_upgrade(w) {\n        Some(frame) => match frame {\n          Frame.Empty => 1,\n          Frame.Node(s, v) => str_len(s) + v,\n          Frame.Big(v) => if v > 8000000000i64 { 7 } else { 70 },\n        },\n        None => 900,\n      };\n    } else {\n      let w = weak_new(pick(i));\n      acc += match weak_upgrade(w) {\n        Some(_) => 9000,\n        None => 2,\n      };\n    }\n    i += 1;\n  }\n  acc\n}\nfn main() -> i32 { churn(4000) + churn(4000) }\n',
     "TWICE",
     { }],
   // Deferred initialization: reads before the initializing assignment are
@@ -4627,7 +4627,7 @@ fn main() -> i32 {
   // riding annotations, returns and arguments), while `{}` under a Set
   // annotation is a pointed type error — the empty set is Set.new() only.
   ["cov/lit/empty-array-sites",
-    'fn make() -> Array[string] {\n  return [];\n}\nfn take(xs: Array[i64]) -> i32 {\n  xs.len()\n}\nfn main() -> i32 {\n  let a: Array[i32] = [];\n  a.push(41);\n  let s = make();\n  s.push("x");\n  let mut n = take([]);\n  n += take([1i64, 2i64]);\n  return a.len() * 1000 + s.len() * 100 + n;\n}\n',
+    'fn make() -> Array[string] {\n  return [];\n}\nfn take(xs: Array[i64]) -> i32 {\n  xs.len()\n}\nfn main() -> i32 {\n  let mut a: Array[i32] = [];\n  a.push(41);\n  let mut s = make();\n  s.push("x");\n  let mut n = take([]);\n  n += take([1i64, 2i64]);\n  return a.len() * 1000 + s.len() * 100 + n;\n}\n',
     "", 1102],
   ["cov/lit/empty-set-is-not-braces",
     'fn main() -> i32 {\n  let s: Set[i32] = {};\n  return 0;\n}\n',
@@ -4762,7 +4762,7 @@ fn main() -> i32 {
   // Bytes.new(n) clamps: the counts below the 8-byte starter (0, negative,
   // 1, 7) behave exactly like the plain form — one shared checksum, one len.
   ["cov/bytes/new-clamp-edges",
-    'fn fill(n: i32) -> i64 {\n  let b: Bytes = Bytes.new(n);\n  let mut i = 0;\n  while i < 9 {\n    b.push(i % 251);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  for x in b {\n    s += x as i64;\n  }\n  return s * 100 + b.len() as i64;\n}\nfn main() -> i32 {\n  let a = fill(0);\n  let b = fill(0 - 1);\n  let c = fill(1);\n  let d = fill(7);\n  if a == b && b == c && c == d {\n    return 1;\n  }\n  return 0;\n}\n',
+    'fn fill(n: i32) -> i64 {\n  let mut b: Bytes = Bytes.new(n);\n  let mut i = 0;\n  while i < 9 {\n    b.push(i % 251);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  for x in b {\n    s += x as i64;\n  }\n  return s * 100 + b.len() as i64;\n}\nfn main() -> i32 {\n  let a = fill(0);\n  let mut b = fill(0 - 1);\n  let c = fill(1);\n  let d = fill(7);\n  if a == b && b == c && c == d {\n    return 1;\n  }\n  return 0;\n}\n',
     "", 1],
   // The wrap law through every spelling: the store keeps the value's low
   // eight bits — 256 -> 0, 300 -> 44, -1 -> 255, compound += wraps
@@ -4780,7 +4780,7 @@ fn main() -> i32 {
   // range (same final state), and its value law is the same low-8-bits
   // store.
   ["cov/bytes/set-unchecked-law",
-    'fn fill(hatch: bool) -> i32 {\n  let b: Bytes = Bytes.new(16);\n  b.push(1);\n  b.push(2);\n  if hatch {\n    b.setUnchecked(0, 10);\n    b.setUnchecked(1, 20);\n  } else {\n    b.set(0, 10);\n    b.set(1, 20);\n  }\n  return b[0] * 100 + b[1];\n}\nfn main() -> i32 {\n  let viaSet = fill(false);\n  let viaHatch = fill(true);\n  if viaSet != viaHatch {\n    return 1;\n  }\n  return viaSet * 10;\n}\n',
+    'fn fill(hatch: bool) -> i32 {\n  let mut b: Bytes = Bytes.new(16);\n  b.push(1);\n  b.push(2);\n  if hatch {\n    b.setUnchecked(0, 10);\n    b.setUnchecked(1, 20);\n  } else {\n    b.set(0, 10);\n    b.set(1, 20);\n  }\n  return b[0] * 100 + b[1];\n}\nfn main() -> i32 {\n  let viaSet = fill(false);\n  let viaHatch = fill(true);\n  if viaSet != viaHatch {\n    return 1;\n  }\n  return viaSet * 10;\n}\n',
     "", 10200],
 
   // ---- optimizer recognition: the perf claims stay structurally true ----
@@ -4803,10 +4803,10 @@ fn main() -> i32 {
   // memory.fill against the twin's store loop (measured 2026-12-17, contended
   // box; pages and bytes are deterministic so the number is exact).
   ["opt/bulkfill-fires",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
       maxBodyDelta: 0, wantTwinBytesMore: 20 }],
   // The computed-fill pre-sizing rewrite (presize.ts): a fresh array + a
   // counting push loop storing one COMPUTED scalar per iteration becomes one
@@ -4824,10 +4824,10 @@ fn main() -> i32 {
   // so this probe pins presize alone; the unroll's own composition law rides
   // the presize test suite's value-identity twin).
   ["opt/presize-fires",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 2 - 1);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 2 - 1);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let bound = len;\n  let mut i = 0;\n  while i < bound {\n    a.push(i * 2 - 1);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let bound = len;\n  let mut i = 0;\n  while i < bound {\n    a.push(i * 2 - 1);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
       maxBodyDelta: -1 }],
   // Induction-address strength reduction: the affine site (`a.get(i)`, hoist
   // claimed, index m*i+R) reads one address register; the twin's index is
@@ -4835,10 +4835,10 @@ fn main() -> i32 {
   // address chain stays and it carries the extra index computation besides.
   // The array is all zeros either way, so the sums agree exactly.
   ["opt/strength-fires",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get((i * 7) % 200);\n  }\n  return sum;\n}\n',
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get((i * 7) % 200);\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0, wantTwinBytesMore: 16 }],
   // The frozen-copy law (strength.ts): a write-once copy of the induction
   // created BEFORE the loop (`let j = i`) snapped the induction's ENTRY
@@ -4848,7 +4848,7 @@ fn main() -> i32 {
   // the induction's rate: this program then read a[1],a[2],a[3] (60) instead
   // of a[1] three times (30).
   ["opt/strength-frozen-copy-refused",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(6);\n  let mut i = 1;\n  let j = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(j);\n    i += 1;\n  }\n  s\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(6);\n  let mut i = 1;\n  let j = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(j);\n    i += 1;\n  }\n  s\n}\n',
     "", 30],
   // The frozen base in a COMBINATION index (`a.get(base + i)`): the base
   // atom stays a loop-invariant prologue term while only `i` steps, so the
@@ -4856,7 +4856,7 @@ fn main() -> i32 {
   // into the live induction and walk at 2x from the entry, reading past the
   // true indices: this program must read a[2],a[3],a[4] = 90.
   ["opt/strength-frozen-base-value",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(6);\n  let mut i = 1;\n  let base = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(base + i);\n    i += 1;\n  }\n  s\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(6);\n  let mut i = 1;\n  let base = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(base + i);\n    i += 1;\n  }\n  s\n}\n',
     "", 90],
   // The perf half of the frozen-base case, pinned structurally: the frozen
   // atom must keep the site ELIGIBLE — the combination's register fires and
@@ -4864,7 +4864,7 @@ fn main() -> i32 {
   // refuses frozen atoms (behaviorally safe — the value probe above stays
   // green) would silently drop the walk; this shape check catches it.
   ["opt/strength-frozen-base-irshape",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(6);\n  let mut i = 1;\n  let base = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(base + i);\n    i += 1;\n  }\n  s\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(6);\n  let mut i = 1;\n  let base = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(base + i);\n    i += 1;\n  }\n  s\n}\n',
     "IRSHAPE",
     { run: (ir, expect) => {
         const main = ir.funcs.find((f) => f.name === "main");
@@ -4896,10 +4896,10 @@ fn main() -> i32 {
   // elision+strength work instead of mixing in the unroll's duplication
   // (measured gap 214 bytes with both unrolled; pinned at 150).
   ["opt/forin-recognized",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for v in a {\n    sum += v;\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for v in a {\n    sum += v;\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  let n = 200;\n  let mut k = 0;\n  while k < n {\n    sum += a.get((k * 7) % 200);\n    k += 1;\n  }\n  return sum;\n}\n',
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  let n = 200;\n  let mut k = 0;\n  while k < n {\n    sum += a.get((k * 7) % 200);\n    k += 1;\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0, wantTwinBytesMore: 150 }],
 
   // The const-bound range loop: `for i in 0..200` elides through the build
@@ -4909,10 +4909,10 @@ fn main() -> i32 {
   // is structural — same body count, the twin's `| 0` spelling refusing —
   // with the rename itself pinned by the bounds suite.
   ["opt/for-range-recognized",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i | 0);\n  }\n  return sum;\n}\n',
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i | 0);\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0 }],
   // The zip conjunction: `k < a.len() && k < b.len()` lowers to a
   // short-circuit `if` in the condition block, and the min law it implies —
@@ -4922,10 +4922,10 @@ fn main() -> i32 {
   // (measured gap 60 bytes; pinned at 40). The POST-step refusal twin is the
   // trap probe in the bounds suite, which must still trap.
   ["opt/zip-fires",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k) + b.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k) + b.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k | 0) + b.get(k | 0);\n    k += 1;\n  }\n  return sum;\n}\n',
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k | 0) + b.get(k | 0);\n    k += 1;\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0, wantTwinBytesMore: 40 }],
   // The length-read collapse (hoist.ts): a condition-spelled
   // `while k < a.len()` qualifies the header-neutrality hoist, and the
@@ -4937,7 +4937,7 @@ fn main() -> i32 {
   // collapse stopped firing (the per-iteration call is back: silent perf
   // rot) or the comparison drifted off the hoisted word (a miscompile).
   ["opt/condlen-collapse-irshape",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() {\n    sum += a.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() {\n    sum += a.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
     "IRSHAPE",
     { run: (ir, expect) => {
         const main = ir.funcs.find((f) => f.name === "main");
@@ -4973,7 +4973,7 @@ fn main() -> i32 {
   // live length every iteration. A red means the refusal stopped working —
   // the collapse firing here would freeze a length the loop grows.
   ["opt/condlen-push-keeps-call",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() {\n    sum += a.get(k);\n    if sum > 1000000 {\n      a.push(1);\n    }\n    k += 1;\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() {\n    sum += a.get(k);\n    if sum > 1000000 {\n      a.push(1);\n    }\n    k += 1;\n  }\n  return sum;\n}\n',
     "IRSHAPE",
     { run: (ir, expect) => {
         const main = ir.funcs.find((f) => f.name === "main");
@@ -5013,7 +5013,7 @@ fn main() -> i32 {
   // The channel shape is the fill loops' (state >> 16) & 255 with the 16
   // produced into a temp the pair fold cannot serve (non-commutative rhs).
   ["opt/const-use-fires",
-    'fn channel(state: i32) -> i32 { (state >> 16) & 255 }\nfn fill(len: i32, seed: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut state = seed;\n  let mut i = 0;\n  while i < len {\n    state = state * 1664525 + 1013904223;\n    buf.push((state >> 16 & 255) as byte);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len { s += buf.get(j) as i64; j += 1; }\n  s\n}\nfn main() -> i32 {\n  let b: Bytes = Bytes.new();\n  b.push(1);\n  b.set(0, 300);\n  let xs: Array[i32] = Array.new();\n  xs.push(5); xs.push(6);\n  xs.set(1, 80);\n  return channel(-1214321559) * 100000 + (b.get(0) as i32) * 1000 + xs.get(1) + fill(10, 42) as i32 % 97;\n}\n',
+    'fn channel(state: i32) -> i32 { (state >> 16) & 255 }\nfn fill(len: i32, seed: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut state = seed;\n  let mut i = 0;\n  while i < len {\n    state = state * 1664525 + 1013904223;\n    buf.push((state >> 16 & 255) as byte);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len { s += buf.get(j) as i64; j += 1; }\n  s\n}\nfn main() -> i32 {\n  let mut b: Bytes = Bytes.new();\n  b.push(1);\n  b.set(0, 300);\n  let mut xs: Array[i32] = Array.new();\n  xs.push(5); xs.push(6);\n  xs.set(1, 80);\n  return channel(-1214321559) * 100000 + (b.get(0) as i32) * 1000 + xs.get(1) + fill(10, 42) as i32 % 97;\n}\n',
     "", 15844108],
   // Set/setBytes value reposition (the perfcoal3 lane): the store's value
   // operand is the tip of a straight-line single-use chain (the mask
@@ -5083,10 +5083,10 @@ fn main() -> i32 {
   // BOTH sides (they are orthogonal levers), so the gap here isolates the
   // unroll. Measured gap 147 bytes; pinned at 100.
   ["opt/tap-unroll-fires",
-    'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    'fn sum(n: i32) -> i64 {\n  let mut a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "OPT",
     { twin:
-        'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    if k == 2147483647 {\n      break;\n    }\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+        'fn sum(n: i32) -> i64 {\n  let mut a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    if k == 2147483647 {\n      break;\n    }\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
       // wantSelfBytesMore re-taken 2026-12-19 (const-at-use inlining): the
       // fold removes a const+set+get round-trip per constant site, and the
       // unrolled side carries far more of them (32 tap copies) than the
@@ -5112,7 +5112,7 @@ fn main() -> i32 {
   // deletes beyond its proof (the creation check vanished: a miscompile).
   // The kept-check twin's live trap is bounds/slice-poststep-traps above.
   ["opt/slicebounds-irshape",
-    'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(3); a.push(1); a.push(4); a.push(1);\n  let s = a[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n  }\n  acc * 10 + s.len()\n}\n',
+    'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(3); a.push(1); a.push(4); a.push(1);\n  let s = a[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n  }\n  acc * 10 + s.len()\n}\n',
     "IRSHAPE",
     { run: (ir, expect) => {
         const main = ir.funcs.find((f) => f.name === "main");
@@ -5251,10 +5251,10 @@ fn main() -> i32 {
   // Both sides answer the same checksum with zero leaks; the fused side must
   // be measurably smaller code (measured gap 225 bytes; pinned at 100).
   ["opt/accfuse-fires",
-    'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(3); xs.push(5); xs.push(7);\n  let mut acc: i32 = 0;\n  acc += xs.get(0);\n  acc += xs.get(1);\n  acc += xs.get(2);\n  return acc;\n}\n',
+    'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(3); xs.push(5); xs.push(7);\n  let mut acc: i32 = 0;\n  acc += xs.get(0);\n  acc += xs.get(1);\n  acc += xs.get(2);\n  return acc;\n}\n',
     "OPT",
     { twin:
-        'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(3); xs.push(5); xs.push(7); xs.push(0); xs.push(0);\n  let mut acc: i32 = 0;\n  let mut n: i32 = 0;\n  acc += xs.get(0);\n  n += xs.get(3);\n  acc += xs.get(1);\n  n += xs.get(4);\n  acc += xs.get(2);\n  return acc + n;\n}\n',
+        'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(3); xs.push(5); xs.push(7); xs.push(0); xs.push(0);\n  let mut acc: i32 = 0;\n  let mut n: i32 = 0;\n  acc += xs.get(0);\n  n += xs.get(3);\n  acc += xs.get(1);\n  n += xs.get(4);\n  acc += xs.get(2);\n  return acc + n;\n}\n',
       maxBodyDelta: 0, wantTwinBytesMore: 100 }],
   // The INTER-ACCUMULATOR transfer law: `a = a + x; s = s + a` matches the
   // next-member shape through the commutative rhs, but the run's last kept
@@ -5266,13 +5266,13 @@ fn main() -> i32 {
   // demands 56*10+6 = 126 — recorded here so the refusal is a claim, not a
   // memory.
   ["opt/acc-transfer-refused",
-    'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(2); xs.push(2); xs.push(2);\n  let mut a: i32 = 0;\n  let mut s: i32 = 0;\n  a += xs.get(0);\n  s += a;\n  a += xs.get(1);\n  s += a;\n  a += xs.get(2);\n  s += a;\n  return s * 10 + a;\n}\n',
+    'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(2); xs.push(2); xs.push(2);\n  let mut a: i32 = 0;\n  let mut s: i32 = 0;\n  a += xs.get(0);\n  s += a;\n  a += xs.get(1);\n  s += a;\n  a += xs.get(2);\n  s += a;\n  return s * 10 + a;\n}\n',
     "", 126],
   // The interleaved-accumulators refusal, as a value: three chains stepping
   // in alternation keep every set/get round-trip (the span law refuses each
   // chain), so the answers are the un-fused arithmetic — n=3, s=9.
   ["opt/acc-interleave-refused",
-    'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(3); xs.push(1); xs.push(3); xs.push(1); xs.push(3);\n  let mut n: i32 = 0;\n  let mut s: i32 = 0;\n  n += xs.get(0);\n  s += xs.get(1);\n  n += xs.get(2);\n  s += xs.get(3);\n  n += xs.get(4);\n  s += xs.get(5);\n  return n * 10 + s;\n}\n',
+    'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(3); xs.push(1); xs.push(3); xs.push(1); xs.push(3);\n  let mut n: i32 = 0;\n  let mut s: i32 = 0;\n  n += xs.get(0);\n  s += xs.get(1);\n  n += xs.get(2);\n  s += xs.get(3);\n  n += xs.get(4);\n  s += xs.get(5);\n  return n * 10 + s;\n}\n',
     "", 39],
   // The while-condition inversion (emit plan invertCmp): the if-less while's
   // condition producer emits inverted so the branch test drops its
@@ -5284,10 +5284,10 @@ fn main() -> i32 {
   // 23 bytes; pinned at 12). A red means the inversion stopped firing or a
   // float comparison started inverting (the NaN law broke).
   ["opt/condinvert-fires",
-    'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(10);\n  let mut i: i32 = 0;\n  let mut t: i32 = 0;\n  while i < xs.get(0) {\n    t += 1;\n    i += 1;\n  }\n  return t;\n}\n',
+    'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(10);\n  let mut i: i32 = 0;\n  let mut t: i32 = 0;\n  while i < xs.get(0) {\n    t += 1;\n    i += 1;\n  }\n  return t;\n}\n',
     "OPT",
     { twin:
-        'fn main() -> i32 {\n  let xs: Array[f32] = Array.new();\n  xs.push(10.0);\n  let mut i: f32 = 0.0;\n  let mut t: i32 = 0;\n  while i < xs.get(0) {\n    t += 1;\n    i += 1.0;\n  }\n  return t;\n}\n',
+        'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  xs.push(10.0);\n  let mut i: f32 = 0.0;\n  let mut t: i32 = 0;\n  while i < xs.get(0) {\n    t += 1;\n    i += 1.0;\n  }\n  return t;\n}\n',
       maxBodyDelta: 0, wantTwinBytesMore: 12 }],
   // The NaN half of the inversion law, as a value: a while whose float-lt
   // condition is NaN at entry answers zero trips (NaN < 3.0 is false, the
@@ -5295,7 +5295,7 @@ fn main() -> i32 {
   // the float lt would spin until the program's own guard trips and answer
   // 5 — red.
   ["opt/condinvert-nan-refused",
-    'fn main() -> i32 {\n  let xs: Array[f32] = Array.new();\n  xs.push(0.0);\n  let nan: f32 = 0.0 / xs.get(0);\n  let mut t: i32 = 0;\n  while nan < 3.0 {\n    t += 1;\n    if t > 5 { break; }\n  }\n  return t;\n}\n',
+    'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  xs.push(0.0);\n  let nan: f32 = 0.0 / xs.get(0);\n  let mut t: i32 = 0;\n  while nan < 3.0 {\n    t += 1;\n    if t > 5 { break; }\n  }\n  return t;\n}\n',
     "", 0],
   ["opt/constprop-folds",
     'fn pi() -> f64 { 3.141592653589793 }\nfn deg2rad() -> f64 { 360.0 * pi() / 180.0 }\nfn main() -> i32 {\n  let mut x = 0.0;\n  let mut i = 0;\n  while i < 1000 { x += deg2rad(); i += 1; }\n  x as i32\n}\n',
@@ -5345,7 +5345,7 @@ fn main() -> i32 {
         expect(writersOnly, [], "no writer-only f64 consts (the orphan cleanup ran), got " + JSON.stringify(writersOnly));
       } }],
   ["opt/walker-share-irshape",
-    'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    'fn sum(n: i32) -> i64 {\n  let mut a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "IRSHAPE",
     { run: (ir, expect) => {
         // The perf12 computed-fill pre-sizing pass rewrites the fill loop's
@@ -5393,10 +5393,10 @@ fn main() -> i32 {
   // gap mixes the type difference with the rewrite. (The expansion's own
   // byte cost is small: fir's two push sites measure +96 bytes.)
   ["opt/push-inline-fires",
-    'fn fill(n: i32) -> i64 {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i * 3);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j) as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    'fn fill(n: i32) -> i64 {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i * 3);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j) as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "OPT",
     { twin:
-        'fn fill(n: i32) -> i64 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push("x" + "y");\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j).len() as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+        'fn fill(n: i32) -> i64 {\n  let mut a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push("x" + "y");\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j).len() as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
       maxBodyDelta: 0 }],
   // The SIMD operand-copy fold (coalescing x std/simd): every v128/scalar
   // operand temp is a write-once loadLocal copy the coalescing pass renames
@@ -5488,10 +5488,10 @@ fn main() -> i32 {
   // means the recognizer stopped firing (silent perf rot) or fired on the
   // wrong shape (a miscompile the checksum catches).
   ["opt/bytecopy-fires",
-    'fn main() -> i32 {\n  let inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  let rowBytes = 50;\n  let rowStart = 0;\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < 50 {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  return bad;\n}\n',
+    'fn main() -> i32 {\n  let mut inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let mut cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  let rowBytes = 50;\n  let rowStart = 0;\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < 50 {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  return bad;\n}\n',
     "OPT",
     { twin:
-        'fn copy(inflated: Bytes, cur: Bytes, rowBytes: i32, rowStart: i32) -> i32 {\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < rowBytes {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  bad\n}\nfn main() -> i32 {\n  let inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  return copy(inflated, cur, 50, 0);\n}\n',
+        'fn copy(inflated: Bytes, mut cur: Bytes, rowBytes: i32, rowStart: i32) -> i32 {\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < rowBytes {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  bad\n}\nfn main() -> i32 {\n  let mut inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let mut cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  return copy(inflated, cur, 50, 0);\n}\n',
       maxBodyDelta: 1, wantTwinBytesMore: 40 }],
   // The overlap-safety behavior probe: the one direction where memmove and
   // the ascending scalar loop DIFFER — destination window above the source
@@ -5503,10 +5503,10 @@ fn main() -> i32 {
   // helper's branch law drifted from the scalar twin (a miscompile memmove
   // would hide, since the memmove direction agrees either way).
   ["opt/bytecopy-overlap",
-    'fn main() -> i32 {\n  let buf = Bytes.new();\n  let mut k = 0;\n  while k < 64 {\n    buf.push(k as byte);\n    k += 1;\n  }\n  let mut i = 0;\n  while i < 32 {\n    buf[i + 4] = buf[i];\n    i += 1;\n  }\n  let mut acc = 0;\n  let mut j = 0;\n  while j < 64 {\n    acc += buf[j] as i32;\n    j += 1;\n  }\n  return acc;\n}\n',
+    'fn main() -> i32 {\n  let mut buf = Bytes.new();\n  let mut k = 0;\n  while k < 64 {\n    buf.push(k as byte);\n    k += 1;\n  }\n  let mut i = 0;\n  while i < 32 {\n    buf[i + 4] = buf[i];\n    i += 1;\n  }\n  let mut acc = 0;\n  let mut j = 0;\n  while j < 64 {\n    acc += buf[j] as i32;\n    j += 1;\n  }\n  return acc;\n}\n',
     "OPT",
     { twin:
-        'fn smear(buf: Bytes, n: i32) -> i32 {\n  let mut i = 0;\n  while i < n {\n    buf[i + 4] = buf[i];\n    i += 1;\n  }\n  let mut acc = 0;\n  let mut j = 0;\n  while j < 64 {\n    acc += buf[j] as i32;\n    j += 1;\n  }\n  acc\n}\nfn main() -> i32 {\n  let buf = Bytes.new();\n  let mut k = 0;\n  while k < 64 {\n    buf.push(k as byte);\n    k += 1;\n  }\n  return smear(buf, 32);\n}\n',
+        'fn smear(mut buf: Bytes, n: i32) -> i32 {\n  let mut i = 0;\n  while i < n {\n    buf[i + 4] = buf[i];\n    i += 1;\n  }\n  let mut acc = 0;\n  let mut j = 0;\n  while j < 64 {\n    acc += buf[j] as i32;\n    j += 1;\n  }\n  acc\n}\nfn main() -> i32 {\n  let mut buf = Bytes.new();\n  let mut k = 0;\n  while k < 64 {\n    buf.push(k as byte);\n    k += 1;\n  }\n  return smear(buf, 32);\n}\n',
       maxBodyDelta: 1, wantTwinBytesMore: 40 }],
   // The bulk-copy fire's IR shape: the rewrite replaces the loop with ONE
   // borrowed runtime call — borrowArgs (receivers and the fill value read
@@ -5516,7 +5516,7 @@ fn main() -> i32 {
   // emitted call shape drifted (the borrow law is what the balance verifier
   // and the emitter's dup logic lean on).
   ["opt/bytecopy-irshape",
-    'fn main() -> i32 {\n  let inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  let rowBytes = 50;\n  let rowStart = 0;\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < 50 {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  return bad;\n}\n',
+    'fn main() -> i32 {\n  let mut inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let mut cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  let rowBytes = 50;\n  let rowStart = 0;\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < 50 {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  return bad;\n}\n',
     "IRSHAPE",
     { run: (ir, expect) => {
         const copies = [];
@@ -5662,7 +5662,7 @@ fn main() -> i32 {
   // (the live counter is per-instance), and the linear memories are distinct
   // objects — no shared mutable state anywhere.
   ["interop/two-instances-independent",
-    'pub fn greet() -> string { "lit-base" + "!" }\npub fn stamp(a: Array[byte]) -> i32 { a.set(0, 77); a.get(0) as i32 + a.len() }\nfn main() -> i32 { 0 }\n',
+    'pub fn greet() -> string { "lit-base" + "!" }\npub fn stamp(mut a: Array[byte]) -> i32 { a.set(0, 77); a.get(0) as i32 + a.len() }\nfn main() -> i32 { 0 }\n',
     "INSTANCES",
     { run: (a, b) => {
         const ga = a.readText(a.ex.greet());
@@ -5819,7 +5819,7 @@ fn lcgValue(seed: i32, i: i32) -> f32 {
 }
 
 fn mkArr(n: i32, seed: i32) -> Array[f32] {
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < n {
     out.push(lcgValue(seed, i));
@@ -5828,14 +5828,14 @@ fn mkArr(n: i32, seed: i32) -> Array[f32] {
   out
 }
 
-fn asMat(arr: Array[f32], n: i32) -> nn::Matrix {
-  match nn::ofShape(1, n, arr) {
-    Result::Ok(m) => m,
-    Result::Err(_) => nn::Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+fn asMat(arr: Array[f32], n: i32) -> nn.Matrix {
+  match nn.ofShape(1, n, arr) {
+    Result.Ok(m) => m,
+    Result.Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
   }
 }
 
-fn cellDev(m: nn::Matrix, a: Array[f32], b: Array[f32], which: i32) -> i32 {
+fn cellDev(m: nn.Matrix, a: Array[f32], b: Array[f32], which: i32) -> i32 {
   let mut dev = 0;
   let mut i = 0;
   let k: f32 = 0.7071067811865476;
@@ -5865,34 +5865,34 @@ fn main() -> i32 {
     let b = mkArr(n, 987654321);
     let ma = asMat(a, n);
     let mb = asMat(b, n);
-    match nn::add(ma, mb) {
-      Result::Ok(m) => { dev += cellDev(m, a, b, 0); }
-      Result::Err(_) => { dev += 1000; }
+    match nn.add(ma, mb) {
+      Result.Ok(m) => { dev += cellDev(m, a, b, 0); }
+      Result.Err(_) => { dev += 1000; }
     }
-    match nn::sub(ma, mb) {
-      Result::Ok(m) => { dev += cellDev(m, a, b, 1); }
-      Result::Err(_) => { dev += 1000; }
+    match nn.sub(ma, mb) {
+      Result.Ok(m) => { dev += cellDev(m, a, b, 1); }
+      Result.Err(_) => { dev += 1000; }
     }
-    match nn::hadamard(ma, mb) {
-      Result::Ok(m) => { dev += cellDev(m, a, b, 2); }
-      Result::Err(_) => { dev += 1000; }
+    match nn.hadamard(ma, mb) {
+      Result.Ok(m) => { dev += cellDev(m, a, b, 2); }
+      Result.Err(_) => { dev += 1000; }
     }
-    dev += cellDev(nn::scale(ma, 0.7071067811865476), a, b, 3);
+    dev += cellDev(nn.scale(ma, 0.7071067811865476), a, b, 3);
     n += 1;
   }
   let big = mkArr(1001, 424242424);
   let b2 = mkArr(1001, 987654321);
   let m = asMat(big, 1001);
   let mb = asMat(b2, 1001);
-  match nn::add(m, mb) {
-    Result::Ok(added) => {
+  match nn.add(m, mb) {
+    Result.Ok(added) => {
       let mut i = 0;
       while i < 1001 {
         if added.data[i].toBits() != (big[i] + b2[i]).toBits() { dev += 1; }
         i += 1;
       }
     }
-    Result::Err(_) => { dev += 1000; }
+    Result.Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -5925,7 +5925,7 @@ fn lcgValue(seed: i32, i: i32) -> f32 {
 }
 
 fn mkArr(n: i32, seed: i32) -> Array[f32] {
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < n {
     out.push(lcgValue(seed, i));
@@ -5934,10 +5934,10 @@ fn mkArr(n: i32, seed: i32) -> Array[f32] {
   out
 }
 
-fn asMat(arr: Array[f32], n: i32) -> nn::Matrix {
-  match nn::ofShape(1, n, arr) {
-    Result::Ok(m) => m,
-    Result::Err(_) => nn::Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+fn asMat(arr: Array[f32], n: i32) -> nn.Matrix {
+  match nn.ofShape(1, n, arr) {
+    Result.Ok(m) => m,
+    Result.Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
   }
 }
 
@@ -5951,18 +5951,18 @@ fn sgdDev(n: i32) -> i32 {
   let lr: f32 = 0.01;
   let mu: f32 = 0.9;
   let mut dev = 0;
-  match nn::sgdStep(p, pg, lr) {
-    Result::Ok(out) => {
+  match nn.sgdStep(p, pg, lr) {
+    Result.Ok(out) => {
       let mut i = 0;
       while i < n {
         if out.data[i].toBits() != (a[i] - lr * g[i]).toBits() { dev += 1; }
         i += 1;
       }
     }
-    Result::Err(_) => { dev += 1000; }
+    Result.Err(_) => { dev += 1000; }
   }
-  match nn::sgdMomentumStep(p, pg, pv, lr, mu) {
-    Result::Ok(pair) => {
+  match nn.sgdMomentumStep(p, pg, pv, lr, mu) {
+    Result.Ok(pair) => {
       let (nextP, nextV) = pair;
       let mut i = 0;
       while i < n {
@@ -5972,7 +5972,7 @@ fn sgdDev(n: i32) -> i32 {
         i += 1;
       }
     }
-    Result::Err(_) => { dev += 1000; }
+    Result.Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -5985,12 +5985,12 @@ fn main() -> i32 {
   let a = mkArr(1001, 123456789);
   let g = mkArr(1001, 987654321);
   let v = mkArr(1001, 555555555);
-  let first = nn::sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
-  let second = nn::sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
+  let first = nn.sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
+  let second = nn.sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
   match first {
-    Result::Ok(f) => {
+    Result.Ok(f) => {
       match second {
-        Result::Ok(s2) => {
+        Result.Ok(s2) => {
           let (fp, fv) = f;
           let (sp, sv) = s2;
           let mut i = 0;
@@ -6001,10 +6001,10 @@ fn main() -> i32 {
             i += 1;
           }
         }
-        Result::Err(_) => { dev += 1000; }
+        Result.Err(_) => { dev += 1000; }
       }
     }
-    Result::Err(_) => { dev += 1000; }
+    Result.Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -6038,7 +6038,7 @@ fn lcgValue(seed: i32, i: i32) -> f32 {
 }
 
 fn mkArr(n: i32, seed: i32) -> Array[f32] {
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < n {
     out.push(lcgValue(seed, i));
@@ -6047,10 +6047,10 @@ fn mkArr(n: i32, seed: i32) -> Array[f32] {
   out
 }
 
-fn asMat(arr: Array[f32], rows: i32, cols: i32) -> nn::Matrix {
-  match nn::ofShape(rows, cols, arr) {
-    Result::Ok(m) => m,
-    Result::Err(_) => nn::Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+fn asMat(arr: Array[f32], rows: i32, cols: i32) -> nn.Matrix {
+  match nn.ofShape(rows, cols, arr) {
+    Result.Ok(m) => m,
+    Result.Err(_) => nn.Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
   }
 }
 
@@ -6059,8 +6059,8 @@ fn dbDev(inRows: i32, inCols: i32, outCols: i32, seedBase: i32) -> i32 {
   let weights = asMat(mkArr(inCols * outCols, seedBase + 1), inCols, outCols);
   let gradOut = asMat(mkArr(inRows * outCols, seedBase + 2), inRows, outCols);
   let mut dev = 0;
-  match nn::denseBackward(input, weights, gradOut) {
-    Result::Ok(triple) => {
+  match nn.denseBackward(input, weights, gradOut) {
+    Result.Ok(triple) => {
       let (dW, db, dX) = triple;
       if dW.rows != inCols || dW.cols != outCols { dev += 1000; }
       if dX.rows != inRows || dX.cols != inCols { dev += 1000; }
@@ -6078,7 +6078,7 @@ fn dbDev(inRows: i32, inCols: i32, outCols: i32, seedBase: i32) -> i32 {
         j += 1;
       }
     }
-    Result::Err(_) => { dev += 1000; }
+    Result.Err(_) => { dev += 1000; }
   }
   dev
 }
@@ -6102,23 +6102,23 @@ fn main() -> i32 {
   ["std-law/fmt-fixed-snap-law", "STDDEP " + `import "std/fmt";
 
 fn main() -> i32 {
-  let mut f = fmt::spec();
+  let mut f = fmt.spec();
   f.prec = 2;
-  println(fmt::f64(0 - 0.001, f));
-  println(fmt::fixed(0 - 0.001, 2));
-  println(fmt::f64(0 - 1.5, f));
-  println(fmt::fixed(0 - 1.5, 2));
-  println(fmt::fixed(0 - 0.5, 0));
-  println(fmt::fixed(0 - 0.4, 0));
-  println(fmt::fixed(0.0, 2));
-  println(fmt::fixed(0.0 * -1.0, 2));
-  println(fmt::fixed(1234.5678, 2));
-  println(fmt::fixed(1e21, 2));
-  println(fmt::fixed(3.14159, 0));
-  println(fmt::fixed(0.5, 27));
-  println(fmt::fixed(0.0 / 0.0, 2));
-  println(fmt::fixed(1.0 / 0.0, 2));
-  println(fmt::fixed(-1.0 / 0.0, 2));
+  println(fmt.f64(0 - 0.001, f));
+  println(fmt.fixed(0 - 0.001, 2));
+  println(fmt.f64(0 - 1.5, f));
+  println(fmt.fixed(0 - 1.5, 2));
+  println(fmt.fixed(0 - 0.5, 0));
+  println(fmt.fixed(0 - 0.4, 0));
+  println(fmt.fixed(0.0, 2));
+  println(fmt.fixed(0.0 * -1.0, 2));
+  println(fmt.fixed(1234.5678, 2));
+  println(fmt.fixed(1e21, 2));
+  println(fmt.fixed(3.14159, 0));
+  println(fmt.fixed(0.5, 27));
+  println(fmt.fixed(0.0 / 0.0, 2));
+  println(fmt.fixed(1.0 / 0.0, 2));
+  println(fmt.fixed(-1.0 / 0.0, 2));
   0
 }
 `, "-0.00\n0.00\n-1.50\n-1.50\n-1\n0\n0.00\n0.00\n1234.57\n1000000000000000000000.00\n3\n0.500000000000000000000000000\nnan\ninf\n-inf\n", 0],
@@ -6140,7 +6140,7 @@ import "std/bytesio";
 fn main() -> i32 {
   // '0' '9' ':' '/' 'a' 'A' \` 0xFF '_' '{' '[' '@' 'G'
   // \\t \\n \\r ' ' \\v \\f — then one past the end: the EOF ride.
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(0x30);
   b.push(0x39);
   b.push(0x3A);
@@ -6166,11 +6166,11 @@ fn main() -> i32 {
   let mut ws = "";
   let mut i = 0;
   while i <= b.len() {
-    let c = bytesio::peek(b, i) as byte as char;
-    if text::isAsciiDigit(c) { dg += "1"; } else { dg += "0"; }
-    if text::isAsciiAlpha(c) { al += "1"; } else { al += "0"; }
-    if text::isAsciiHex(c) { hx += "1"; } else { hx += "0"; }
-    if text::isAsciiWhitespace(c) { ws += "1"; } else { ws += "0"; }
+    let c = bytesio.peek(b, i) as byte as char;
+    if text.isAsciiDigit(c) { dg += "1"; } else { dg += "0"; }
+    if text.isAsciiAlpha(c) { al += "1"; } else { al += "0"; }
+    if text.isAsciiHex(c) { hx += "1"; } else { hx += "0"; }
+    if text.isAsciiWhitespace(c) { ws += "1"; } else { ws += "0"; }
     i += 1;
   }
   println("dg=\${dg}");
@@ -6185,10 +6185,10 @@ fn main() -> i32 {
   let mut an = "";
   i = 0;
   while i <= b.len() {
-    let c = bytesio::peek(b, i) as byte as char;
-    if text::isAsciiUpper(c) { up += "1"; } else { up += "0"; }
-    if text::isAsciiLower(c) { lo += "1"; } else { lo += "0"; }
-    if text::isAsciiAlnum(c) { an += "1"; } else { an += "0"; }
+    let c = bytesio.peek(b, i) as byte as char;
+    if text.isAsciiUpper(c) { up += "1"; } else { up += "0"; }
+    if text.isAsciiLower(c) { lo += "1"; } else { lo += "0"; }
+    if text.isAsciiAlnum(c) { an += "1"; } else { an += "0"; }
     i += 1;
   }
   println("up=\${up}");
@@ -6199,8 +6199,8 @@ fn main() -> i32 {
   let mut sd = "";
   let mut sa = "";
   for c in "a9:Aé" {
-    if text::isAsciiDigit(c) { sd += "1"; } else { sd += "0"; }
-    if text::isAsciiAlpha(c) { sa += "1"; } else { sa += "0"; }
+    if text.isAsciiDigit(c) { sd += "1"; } else { sd += "0"; }
+    if text.isAsciiAlpha(c) { sa += "1"; } else { sa += "0"; }
   }
   println("cs dg=\${sd}");
   println("cs al=\${sa}");
@@ -6223,10 +6223,10 @@ fn main() -> i32 {
 fn main() -> i32 {
   let paragraph = "rho はコンパイラで wasm を出力する";
   // One column per character, the caller's measurer spelled inline.
-  println(text::join(text::lineBreaks(paragraph, 10, fn(s) => s.charsCount()), "|"));
+  println(text.join(text.lineBreaks(paragraph, 10, fn(s) => s.charsCount()), "|"));
   // The termination law: a width smaller than one CJK character answers
   // the characters, never an infinite loop, chunks may exceed maxWidth.
-  println(text::join(text::lineBreaks(paragraph, 3, fn(s) => s.charsCount()), "|"));
+  println(text.join(text.lineBreaks(paragraph, 3, fn(s) => s.charsCount()), "|"));
   0
 }
 `, "rho はコンパイラ|で wasm を出力|する\nrho|はコン|パイラ|で|wasm|を出力|する\n", 0],
@@ -6258,39 +6258,39 @@ fn show(a: Array[string]) -> string {
 
 fn main() -> i32 {
   // replaceFirst: one splice, then the scan stops there.
-  if text::replaceFirst("a,b,c", ",", ";") != "a;b,c" { return 1; }
-  if text::replaceFirst("aaa", "a", "ab") != "abaa" { return 2; }
-  if text::replaceFirst("aaa", "aaa", "aaa") != "aaa" { return 3; }
-  if text::replaceFirst("rho", "x", "y") != "rho" { return 4; }
-  if text::replaceFirst("rho", "", "-") != "rho" { return 5; }
-  if text::replaceFirst("héllo", "l", "L") != "héLlo" { return 6; }
+  if text.replaceFirst("a,b,c", ",", ";") != "a;b,c" { return 1; }
+  if text.replaceFirst("aaa", "a", "ab") != "abaa" { return 2; }
+  if text.replaceFirst("aaa", "aaa", "aaa") != "aaa" { return 3; }
+  if text.replaceFirst("rho", "x", "y") != "rho" { return 4; }
+  if text.replaceFirst("rho", "", "-") != "rho" { return 5; }
+  if text.replaceFirst("héllo", "l", "L") != "héLlo" { return 6; }
   // splitN: the budget caps the cuts, the remainder rides whole.
-  if show(text::splitN("a,b,c,d", ",", 3)) != "[a,b,c,d]" { return 7; }
-  if show(text::splitN("a,b,c", ",", 2)) != "[a,b,c]" { return 8; }
-  if show(text::splitN("a,b,c", ",", 1)) != "[a,b,c]" { return 9; }
-  if text::splitN("a,b,c", ",", 0).len() != 0 { return 10; }
-  if text::splitN("a,b,c", ",", 0 - 1).len() != 0 { return 11; }
-  if show(text::splitN("a,", ",", 2)) != "[a,]" { return 12; }
-  if show(text::splitN("abc", "", 2)) != "[abc]" { return 13; }
+  if show(text.splitN("a,b,c,d", ",", 3)) != "[a,b,c,d]" { return 7; }
+  if show(text.splitN("a,b,c", ",", 2)) != "[a,b,c]" { return 8; }
+  if show(text.splitN("a,b,c", ",", 1)) != "[a,b,c]" { return 9; }
+  if text.splitN("a,b,c", ",", 0).len() != 0 { return 10; }
+  if text.splitN("a,b,c", ",", 0 - 1).len() != 0 { return 11; }
+  if show(text.splitN("a,", ",", 2)) != "[a,]" { return 12; }
+  if show(text.splitN("abc", "", 2)) != "[abc]" { return 13; }
   // splitOnce: the first cut as a pair; the empty separator cuts at 0.
-  match text::splitOnce("k=v=w", "=") {
-    Option::Some((k, v)) => {
+  match text.splitOnce("k=v=w", "=") {
+    Option.Some((k, v)) => {
       if k != "k" || v != "v=w" { return 14; }
     },
-    Option::None => { return 14; },
+    Option.None => { return 14; },
   }
-  if text::splitOnce("a,", ",").isNone() { return 15; }
-  if text::splitOnce("plain", "").isNone() { return 16; }
-  if text::splitOnce("no-sep", "=").isSome() { return 17; }
-  if text::splitOnce("", ",").isSome() { return 18; }
+  if text.splitOnce("a,", ",").isNone() { return 15; }
+  if text.splitOnce("plain", "").isNone() { return 16; }
+  if text.splitOnce("no-sep", "=").isSome() { return 17; }
+  if text.splitOnce("", ",").isSome() { return 18; }
   // editDistance: the unit cost law — symmetric, char-indexed, the
   // transposition two operations, the empty side the other's count.
-  if text::editDistance("kitten", "sitting") != 3 { return 19; }
-  if text::editDistance("sitting", "kitten") != 3 { return 20; }
-  if text::editDistance("ab", "ba") != 2 { return 21; }
-  if text::editDistance("", "abc") != 3 { return 22; }
-  if text::editDistance("héllo", "héllo") != 0 { return 23; }
-  if text::editDistance("漢字テスト", "漢字トスト") != 1 { return 24; }
+  if text.editDistance("kitten", "sitting") != 3 { return 19; }
+  if text.editDistance("sitting", "kitten") != 3 { return 20; }
+  if text.editDistance("ab", "ba") != 2 { return 21; }
+  if text.editDistance("", "abc") != 3 { return 22; }
+  if text.editDistance("héllo", "héllo") != 0 { return 23; }
+  if text.editDistance("漢字テスト", "漢字トスト") != 1 { return 24; }
   0
 }
 `, "", 0],
@@ -6306,45 +6306,45 @@ fn main() -> i32 {
   // objects.
   ["std-law/parse-error-positions-leakfree", "STDDEP " + `import "std/parse";
 
-fn at(r: Result[i32, parse::ParseErr]) -> string {
+fn at(r: Result[i32, parse.ParseErr]) -> string {
   match r {
-    Result::Ok(v) => "ok \${v}",
-    Result::Err(e) => "\${e.msg}@\${e.pos}",
+    Result.Ok(v) => "ok \${v}",
+    Result.Err(e) => "\${e.msg}@\${e.pos}",
   }
 }
 
-fn at64(r: Result[i64, parse::ParseErr]) -> string {
+fn at64(r: Result[i64, parse.ParseErr]) -> string {
   match r {
-    Result::Ok(v) => "ok \${v}",
-    Result::Err(e) => "\${e.msg}@\${e.pos}",
+    Result.Ok(v) => "ok \${v}",
+    Result.Err(e) => "\${e.msg}@\${e.pos}",
   }
 }
 
 fn main() -> i32 {
   // Shape baseline: the offending character's index.
-  println(at(parse::parseI32("12x")));
+  println(at(parse.parseI32("12x")));
   // Range errors name the digit that crossed the limit.
-  println(at(parse::parseI32("2147483648")));
-  println(at(parse::parseI32("-2147483649")));
-  println(at(parse::parseI32In("-80000001", 16)));
-  println(at64(parse::parseI64("9223372036854775808")));
-  println(at64(parse::parseI64("-9223372036854775809")));
-  println(at64(parse::parseI64In("ffffffffffffffff", 16)));
+  println(at(parse.parseI32("2147483648")));
+  println(at(parse.parseI32("-2147483649")));
+  println(at(parse.parseI32In("-80000001", 16)));
+  println(at64(parse.parseI64("9223372036854775808")));
+  println(at64(parse.parseI64("-9223372036854775809")));
+  println(at64(parse.parseI64In("ffffffffffffffff", 16)));
   // Mid-run overflow: the scan stops at the crossing digit; the digits
   // after it, and any junk following them, are never examined.
-  println(at64(parse::parseI64("99999999999999999999")));
-  println(at64(parse::parseI64("99999999999999999999x")));
+  println(at64(parse.parseI64("99999999999999999999")));
+  println(at64(parse.parseI64("99999999999999999999x")));
   // Shape errors keep their positions.
-  println(at(parse::parseI32("")));
-  println(at(parse::parseI32("+")));
-  println(at(parse::parseI32In("ffg", 16)));
+  println(at(parse.parseI32("")));
+  println(at(parse.parseI32("+")));
+  println(at(parse.parseI32In("ffg", 16)));
   // Float overflow is a value, not an error: no pos exists.
-  match parse::parseF64("1e999") {
-    Result::Ok(v) => println("ok \${v}"),
-    Result::Err(e) => println("err \${e.msg}@\${e.pos}"),
+  match parse.parseF64("1e999") {
+    Result.Ok(v) => println("ok \${v}"),
+    Result.Err(e) => println("err \${e.msg}@\${e.pos}"),
   }
   // The leak-law churn: a corpus through the whole conversion surface.
-  let corpus: Array[string] = Array.new();
+  let mut corpus: Array[string] = Array.new();
   corpus.push("0");
   corpus.push("-2147483648");
   corpus.push("2147483647");
@@ -6361,21 +6361,21 @@ fn main() -> i32 {
   while i < 300 {
     let mut k = 0;
     while k < corpus.len() {
-      if !parse::parseI32(corpus[k]).isOk() {
+      if !parse.parseI32(corpus[k]).isOk() {
         hits += 1;
       }
-      if !parse::parseI64(corpus[k]).isOk() {
+      if !parse.parseI64(corpus[k]).isOk() {
         hits += 1;
       }
-      hits += match parse::parseF64(corpus[k]) {
-        Result::Ok(v) => {
+      hits += match parse.parseF64(corpus[k]) {
+        Result.Ok(v) => {
           if v > 1e308 {
             1
           } else {
             0
           }
         },
-        Result::Err(_) => 0,
+        Result.Err(_) => 0,
       };
       k += 1;
     }
@@ -6404,7 +6404,7 @@ fn main() -> i32 {
   // and windows group what PASSES the filter, the take bound ends the
   // stream mid-run while chain's tail rides whole, zip pairs ys[k] with
   // the k-th survivor and stops at the shorter side, flatten bounds the
-  // pieces. The eager twins (arrays::zip/concat/flatten, filter-then-loop)
+  // pieces. The eager twins (arrays.zip/concat/flatten, filter-then-loop)
   // answer element for element the same, and the leak counter reads zero.
   ["std-law/iter-lazy-producers-leakfree", "STDDEP " + `import "std/iter";
 import "std/arrays";
@@ -6433,37 +6433,37 @@ fn main() -> i32 {
   let rows: Array[Array[i32]] = [[1, 2], [3], none, [4]];
   let tail: Array[i32] = [9, 7];
   // enumerate: the SURVIVOR indices — 0:4 1:2 2:8, not the raw slots.
-  let ps = iter::lazy(xs).filter(isEven).enumerate();
+  let ps = iter.lazy(xs).filter(isEven).enumerate();
   if ps.len() != 3 || ps[0].0 != 0 || ps[0].1 != 4 || ps[1].0 != 1 || ps[1].1 != 2 || ps[2].0 != 2 || ps[2].1 != 8 {
     return 1;
   }
-  if iter::lazy(xs).filter(isEven).take(2).enumerate().len() != 2 { return 2; }
+  if iter.lazy(xs).filter(isEven).take(2).enumerate().len() != 2 { return 2; }
   // chunks of the survivors; the take bound ends the stream mid-run.
-  let cs = iter::lazy(xs).filter(isEven).chunks(2);
+  let cs = iter.lazy(xs).filter(isEven).chunks(2);
   if cs.len() != 2 || show(cs[0]) != "4 2" || show(cs[1]) != "8" { return 3; }
-  if iter::lazy(xs).filter(isEven).take(2).chunks(2).len() != 1 { return 4; }
-  if iter::lazy(xs).chunks(0).len() != 0 { return 5; }
+  if iter.lazy(xs).filter(isEven).take(2).chunks(2).len() != 1 { return 4; }
+  if iter.lazy(xs).chunks(0).len() != 0 { return 5; }
   // windows: survivors - n + 1, none when the chain yields fewer than n.
-  if iter::lazy(xs).windows(2).len() != 6 { return 6; }
-  if iter::lazy(xs).windows(9).len() != 0 { return 7; }
-  if iter::lazy(xs).filter(isEven).windows(2).len() != 2 { return 8; }
+  if iter.lazy(xs).windows(2).len() != 6 { return 6; }
+  if iter.lazy(xs).windows(9).len() != 0 { return 7; }
+  if iter.lazy(xs).filter(isEven).windows(2).len() != 2 { return 8; }
   // chain: the tail rides whole past the take bound (concat's law).
-  if show(iter::lazy(xs).filter(isEven).take(2).chain(tail)) != "4 2 9 7" { return 9; }
-  if show(arrays::concat(iter::filter(xs, isEven), tail))
-    != show(iter::lazy(xs).filter(isEven).chain(tail)) { return 10; }
+  if show(iter.lazy(xs).filter(isEven).take(2).chain(tail)) != "4 2 9 7" { return 9; }
+  if show(arrays.concat(iter.filter(xs, isEven), tail))
+    != show(iter.lazy(xs).filter(isEven).chain(tail)) { return 10; }
   // zip: survivor-positional, the shorter side ends the walk.
-  let zp = iter::lazyZip(iter::lazy(xs).filter(isEven), names);
+  let zp = iter.lazyZip(iter.lazy(xs).filter(isEven), names);
   if zp.len() != 3 || zp[0].0 != 4 || zp[0].1 != "a" || zp[2].1 != "c" { return 11; }
-  if iter::lazyZip(iter::lazy(xs), Array.new()).len() != 0 { return 12; }
-  if iter::lazyZip(iter::lazy(xs).filter(isEven), ["x"]).len() != 1 { return 13; }
+  if iter.lazyZip(iter.lazy(xs), Array.new()).len() != 0 { return 12; }
+  if iter.lazyZip(iter.lazy(xs).filter(isEven), ["x"]).len() != 1 { return 13; }
   // flatten: the pieces whole, take bounds the PIECES, the empty piece
   // contributes nothing.
-  if show(iter::lazyFlatten(iter::lazy(rows))) != "1 2 3 4" { return 14; }
-  if show(iter::lazyFlatten(iter::lazy(rows).take(2))) != "1 2 3" { return 15; }
-  if show(arrays::flatten(rows)) != show(iter::lazyFlatten(iter::lazy(rows))) { return 16; }
+  if show(iter.lazyFlatten(iter.lazy(rows))) != "1 2 3 4" { return 14; }
+  if show(iter.lazyFlatten(iter.lazy(rows).take(2))) != "1 2 3" { return 15; }
+  if show(arrays.flatten(rows)) != show(iter.lazyFlatten(iter.lazy(rows))) { return 16; }
   // The same view value answers twice identically — the counter is the
   // walk's, never a closure cell.
-  let reused = iter::lazy(xs).windows(2);
+  let reused = iter.lazy(xs).windows(2);
   if reused.len() != reused.len() { return 17; }
   0
 }
@@ -6487,7 +6487,7 @@ fn main() -> i32 {
   // twin's size/checksum), and the site driver's @@-marked base64 PNGs
   // the landing page embeds — each compiled as a real multi-file
   // project, each leak-free.
-  ["imgkit/pipeline-law", "SHOWCASE imgkit pipeline_api", "A.quant ok\nA.combine-id ok\nA.combine ok\nA.blend-id ok\nA.blend ok\nA.lerp ok\nA.mid ok\nA.pixel ok\nT.rot-square ok\nT.rot-90 ok\nT.scale ok\nT.trans ok\nT.compose ok\nZ.cover ok\nZ.blend ok\nG.exact ok\nG.dir ok\nW.nonzero ok\nW.evenodd ok\nW.seam ok\nE.area ok\nE.shape ok\nS.band ok\nS.cap ok\nCR true\nDET true\nR.layer a shape needs a layer above it (write 'layer' first) @19 L2\nR.head the scene starts with 'canvas W H', not 'layer' @0 L1\nR.op op out of range (0..1) @54 L3\nR.dup duplicate attribute 'fill' @51 L3\nR.attr unknown attribute 'fills' (a shape's attrs: fill op rule rot scale trans stroke cap join limit) @38 L3\nR.line unknown line 'circle' (the scene's lines: canvas layer rect ellipse ngon star poly line) @25 L3\nR.hex bad fill: a color is #rgb or #rrggbb @46 L3\nR.openfill an open line takes no fill (a closed path fills nothing) @25 L3\nR.nothing a shape paints nothing: give it 'fill' or 'stroke' @25 L3\nR.ngon ngon n must be at least 3 @36 L3\nR.canvas2 canvas twice (one scene, one canvas) @19 L2\nR.num 'abc' is not a number @30 L3\nR.pair poly wants at least 3 x,y points @30 L3\nR.strokegrad a stroke takes a solid color (the svg subset strokes no gradients) @47 L3\nR.empty the scene has no canvas (start with 'canvas W H') @0 L1\nR.positive rect w and h must be positive @34 L3\n", 0],
+  ["imgkit/pipeline-law", "SHOWCASE imgkit pipeline_api", "A.quant ok\nA.combine-id ok\nA.combine ok\nA.blend-id ok\nA.blend ok\nA.lerp ok\nA.mid ok\nA.pixel ok\nT.rot-square ok\nT.rot-90 ok\nT.scale ok\nT.trans ok\nT.compose ok\nZ.cover ok\nZ.blend ok\nG.exact ok\nG.dir ok\nW.nonzero ok\nW.evenodd ok\nW.seam ok\nE.area ok\nE.shape ok\nS.band ok\nS.cap ok\nCR true\nDET true\nR.layer a shape needs a layer above it (write 'layer' first) @19 L2\nR.head the scene starts with 'canvas W H', not 'layer' @0 L1\nR.op op out of range (0.0..1.0) @54 L3\nR.dup duplicate attribute 'fill' @51 L3\nR.attr unknown attribute 'fills' (a shape's attrs: fill op rule rot scale trans stroke cap join limit) @38 L3\nR.line unknown line 'circle' (the scene's lines: canvas layer rect ellipse ngon star poly line) @25 L3\nR.hex bad fill: a color is #rgb or #rrggbb @46 L3\nR.openfill an open line takes no fill (a closed path fills nothing) @25 L3\nR.nothing a shape paints nothing: give it 'fill' or 'stroke' @25 L3\nR.ngon ngon n must be at least 3 @36 L3\nR.canvas2 canvas twice (one scene, one canvas) @19 L2\nR.num 'abc' is not a number @30 L3\nR.pair poly wants at least 3 x,y points @30 L3\nR.strokegrad a stroke takes a solid color (the svg subset strokes no gradients) @47 L3\nR.empty the scene has no canvas (start with 'canvas W H') @0 L1\nR.positive rect w and h must be positive @34 L3\n", 0],
   ["imgkit/pipeline-law", "SHOWCASE imgkit pipeline_api", "A.quant ok\nA.combine-id ok\nA.combine ok\nA.blend-id ok\nA.blend ok\nA.lerp ok\nA.mid ok\nA.pixel ok\nT.rot-square ok\nT.rot-90 ok\nT.scale ok\nT.trans ok\nT.compose ok\nZ.cover ok\nZ.blend ok\nG.exact ok\nG.dir ok\nW.nonzero ok\nW.evenodd ok\nW.seam ok\nE.area ok\nE.shape ok\nS.band ok\nS.cap ok\nCR true\nDET true\nR.layer a shape needs a layer above it (write 'layer' first) @19 L2\nR.head the scene starts with 'canvas W H', not 'layer' @0 L1\nR.op op out of range (0.0..1.0) @54 L3\nR.dup duplicate attribute 'fill' @51 L3\nR.attr unknown attribute 'fills' (a shape's attrs: fill op rule rot scale trans stroke cap join limit) @38 L3\nR.line unknown line 'circle' (the scene's lines: canvas layer rect ellipse ngon star poly line) @25 L3\nR.hex bad fill: a color is #rgb or #rrggbb @46 L3\nR.openfill an open line takes no fill (a closed path fills nothing) @25 L3\nR.nothing a shape paints nothing: give it 'fill' or 'stroke' @25 L3\nR.ngon ngon n must be at least 3 @36 L3\nR.canvas2 canvas twice (one scene, one canvas) @19 L2\nR.num 'abc' is not a number @30 L3\nR.pair poly wants at least 3 x,y points @30 L3\nR.strokegrad a stroke takes a solid color (the svg subset strokes no gradients) @47 L3\nR.empty the scene has no canvas (start with 'canvas W H') @0 L1\nR.positive rect w and h must be positive @34 L3\n", 0],
   ["imgkit/site-art-no-leak", "SHOWCASE imgkit site_art", "@@nightlaunch 480x680\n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\n@@dunes 640x400\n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\n@@orbit 512x512\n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\n@@kitcard 480x320\niVBORw0KGgoAAAANSUhEUgAAAeAAAAFACAIAAADrqjgsAAAQhUlEQVR4Ae3cyZIc13WAYT8IA2MD6NDONj3IlGHYsmyJEicRJMUJHESR4gCO4iTOFCnJg0y/gB6CW7+EN954y/DCC2/MCO+dXUUkCp3VndWZee85VflFfBstUMmre+8fJ6q78w/+73//G4CEBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZISaICkBBogKYEGSEqgAZJKF+jb9q4AhAgPoEADrBceQIEGWC88gAINsF54ALMHGoAlgQZISqABkhJogKQEGiApgQZISqABkhJogKQEGiApgQZISqABkhJogKQEGiApgQZISqABkhJogKQEGiApgQZISqABkhJogKQEGiApgQZISqABkhJogKQEGiApgQZISqABkhJogKQEGiApgQZISqABkhJogKQEGiApgQZISqABkhJogKQEGiApgQZISqABkhJogKQEGiApgQZISqABkhJogKTSBfp//us/toJV5GEVecxhFTUJtINoFSlYRR7hGWwJtINoFSlYRR7hGWwJtINoFSlYRR7hGWwJtINoFSlYRR7hGWwJtINoFSlYRR7hGWwJtINoFSlYRR7hGWwJtINoFSdz/Y5rjW1fxW7sRcgqatrWQH919fIhqbYw/ITlXMXXX97e2PZVCPTMV1HTVga6W+ejOIhJVrFM86ptXMWSQM98FTXteKDLVXsOB3Gqp3TrPG2ja+7Fss4lGu1E5RGewdYcAz1JtedwEMd//lFpnjbTNfdiZwJ9296VxuQfO4d7UZNAD6z2HA7imE/eJM1TZbrmXgh0qlUUEp7BlkAPbPQcDuKwzzxpmsdnutperNZ58kbXPFHLOpdo9BzuRU0CnTfQF9995+Lbb114880Lr79x4dXXL7z86t6Lr+w9f33vuZfO/+yFnNdpTJ0HN7paFHYj0Kt1nrzR1VZRVHgGWwKdK9CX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\n", 0],
 
@@ -6509,22 +6509,22 @@ fn main() -> i32 {
   ["std-law/csv-quoted-grammar", "STDDEP " + `import "std/csv";
 
 fn doc(s: string) -> Bytes {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   for c in s {
     b.push(c as i32);
   }
   b
 }
 
-fn field(src: Bytes, p: csv::CsvPlan, r: i32, f: i32) -> string {
-  match string::from_bytes(csv::fieldBytes(src, p, r, f)) {
+fn field(src: Bytes, p: csv.CsvPlan, r: i32, f: i32) -> string {
+  match string.from_bytes(csv.fieldBytes(src, p, r, f)) {
     Some(s) => s,
     None => "?",
   }
 }
 
 fn show(b: Bytes) -> string {
-  match string::from_bytes(b) {
+  match string.from_bytes(b) {
     Some(s) => s,
     None => "?",
   }
@@ -6534,96 +6534,96 @@ fn main() -> i32 {
   // A quoted field carries a comma, an escaped quote and a newline; the
   // record after it stays aligned.
   let quoted = doc("a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n");
-  match csv::parse(quoted) {
-    Result::Ok(p) => {
-      if csv::recordCount(p) != 2 { return 1; }
-      if csv::fieldCount(p, 0) != 3 { return 2; }
+  match csv.parse(quoted) {
+    Result.Ok(p) => {
+      if csv.recordCount(p) != 2 { return 1; }
+      if csv.fieldCount(p, 0) != 3 { return 2; }
       if field(quoted, p, 0, 0) != "a" { return 3; }
       if field(quoted, p, 0, 1) != "b,c\\"x\\nl" { return 4; }
       if field(quoted, p, 0, 2) != "d" { return 5; }
       if field(quoted, p, 1, 2) != "3" { return 6; }
       // The writer re-emits the canonical quoting of the same document.
-      if show(csv::writeCsv(quoted, p)) != "a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n" { return 7; }
+      if show(csv.writeCsv(quoted, p)) != "a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n" { return 7; }
     },
-    Result::Err(_) => { return 8; },
+    Result.Err(_) => { return 8; },
   }
   // A blank line between records is a record with one empty field.
   let blank = doc("a\\n\\n1\\n");
-  match csv::parse(blank) {
-    Result::Ok(p) => {
-      if csv::recordCount(p) != 3 || csv::fieldCount(p, 1) != 1 { return 9; }
+  match csv.parse(blank) {
+    Result.Ok(p) => {
+      if csv.recordCount(p) != 3 || csv.fieldCount(p, 1) != 1 { return 9; }
       if field(blank, p, 1, 0) != "" { return 10; }
     },
-    Result::Err(_) => { return 11; },
+    Result.Err(_) => { return 11; },
   }
   // A trailing comma ends the record with an empty final field; empty
   // input parses to zero records.
   let trail = doc("a,b\\n1,\\n");
-  match csv::parse(trail) {
-    Result::Ok(p) => {
-      if csv::recordCount(p) != 2 || csv::fieldCount(p, 1) != 2 { return 12; }
+  match csv.parse(trail) {
+    Result.Ok(p) => {
+      if csv.recordCount(p) != 2 || csv.fieldCount(p, 1) != 2 { return 12; }
       if field(trail, p, 1, 1) != "" { return 13; }
     },
-    Result::Err(_) => { return 14; },
+    Result.Err(_) => { return 14; },
   }
-  match csv::parse(doc("")) {
-    Result::Ok(p) => { if csv::recordCount(p) != 0 { return 15; } },
-    Result::Err(_) => { return 16; },
+  match csv.parse(doc("")) {
+    Result.Ok(p) => { if csv.recordCount(p) != 0 { return 15; } },
+    Result.Err(_) => { return 16; },
   }
   // The BOM is skipped and the byte offsets still count from the document
   // start — fieldBytes answers through the mark (the mark itself pushed
   // as its three real bytes).
-  let bom = Bytes.new();
+  let mut bom = Bytes.new();
   bom.push(0xEF);
   bom.push(0xBB);
   bom.push(0xBF);
   for c in "a,b\\n1,2\\n" {
     bom.push(c as i32);
   }
-  match csv::parse(bom) {
-    Result::Ok(p) => {
-      if csv::recordCount(p) != 2 { return 17; }
+  match csv.parse(bom) {
+    Result.Ok(p) => {
+      if csv.recordCount(p) != 2 { return 17; }
       if field(bom, p, 0, 0) != "a" || field(bom, p, 1, 1) != "2" { return 18; }
     },
-    Result::Err(_) => { return 19; },
+    Result.Err(_) => { return 19; },
   }
   // STRICTNESS: a quote inside an unquoted field, garbage after a closing
   // quote, an unterminated field — each a positioned error, never a trap.
-  match csv::parse(doc("a,b\\"c\\n")) {
-    Result::Ok(_) => { return 20; },
-    Result::Err(e) => {
+  match csv.parse(doc("a,b\\"c\\n")) {
+    Result.Ok(_) => { return 20; },
+    Result.Err(e) => {
       if e.msg != "unexpected '\\"' in unquoted field" || e.line != 1 || e.col != 4 { return 21; }
     },
   }
-  match csv::parse(doc("a,\\"x\\"y\\n")) {
-    Result::Ok(_) => { return 22; },
-    Result::Err(e) => {
+  match csv.parse(doc("a,\\"x\\"y\\n")) {
+    Result.Ok(_) => { return 22; },
+    Result.Err(e) => {
       if e.msg != "unexpected text after closing quote" || e.col != 6 { return 23; }
     },
   }
-  match csv::parse(doc("a,\\"x\\n")) {
-    Result::Ok(_) => { return 24; },
-    Result::Err(e) => {
+  match csv.parse(doc("a,\\"x\\n")) {
+    Result.Ok(_) => { return 24; },
+    Result.Err(e) => {
       if e.msg != "unterminated quoted field" || e.line != 1 || e.col != 3 { return 25; }
     },
   }
   // A record deviating from the header's field count is an error NAMING
   // ITS ROW (complete-document-or-nothing for a caller that prints on Ok).
-  match csv::parse(doc("a,b\\n1\\n")) {
-    Result::Ok(_) => { return 26; },
-    Result::Err(e) => {
+  match csv.parse(doc("a,b\\n1\\n")) {
+    Result.Ok(_) => { return 26; },
+    Result.Err(e) => {
       if e.msg != "row 2 has 1 fields, header has 2" || e.line != 2 || e.col != 1 { return 27; }
     },
   }
   // The churn law: 200 parse/field/writer rounds end leak-free.
   let mut i = 0;
   while i < 200 {
-    match csv::parse(quoted) {
-      Result::Ok(p) => {
+    match csv.parse(quoted) {
+      Result.Ok(p) => {
         if field(quoted, p, 0, 1) != "b,c\\"x\\nl" { return 28; }
-        if show(csv::writeCsv(quoted, p)) != "a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n" { return 29; }
+        if show(csv.writeCsv(quoted, p)) != "a,\\"b,c\\"\\"x\\nl\\",d\\n1,2,3\\n" { return 29; }
       },
-      Result::Err(_) => { return 30; },
+      Result.Err(_) => { return 30; },
     }
     i += 1;
   }
@@ -6640,21 +6640,21 @@ fn main() -> i32 {
   // answer positioned IniErrs.
   ["std-law/ini-dup-key-quoting", "STDDEP " + `import "std/ini";
 
-fn cat(b: Bytes, s: string) {
+fn cat(mut b: Bytes, s: string) {
   for c in s {
     b.push(c as i32);
   }
 }
 
-fn show(b: Bytes) -> string {
-  match string::from_bytes(b) {
+fn show(mut b: Bytes) -> string {
+  match string.from_bytes(b) {
     Some(s) => s,
     None => "?",
   }
 }
 
 fn iniDoc() -> Bytes {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   cat(b, "top = before\\n");
   cat(b, "[one]\\n");
   cat(b, "k = first\\n");
@@ -6673,32 +6673,32 @@ fn iniDoc() -> Bytes {
 
 fn main() -> i32 {
   let src = iniDoc();
-  match ini::parse(src) {
-    Result::Ok(p) => {
+  match ini.parse(src) {
+    Result.Ok(p) => {
       // Three sections: "" (keys before any header land there, first),
       // then one, then two.
       if p.secNameStart.len() != 3 { return 1; }
       if p.secItems[0].len() != 1 { return 2; }
-      if show(ini::keyBytes(src, p, 0, 0)) != "top" { return 3; }
-      if show(ini::valueBytes(src, p, 0, 0)) != "before" { return 4; }
+      if show(ini.keyBytes(src, p, 0, 0)) != "top" { return 3; }
+      if show(ini.valueBytes(src, p, 0, 0)) != "before" { return 4; }
       // The reopened section merged into its first position; the
       // duplicate key kept its FIRST slot and took the LAST value.
       if p.secItems[1].len() != 3 { return 5; }
-      if show(ini::keyBytes(src, p, 1, 0)) != "k" { return 6; }
-      if show(ini::valueBytes(src, p, 1, 0)) != "last" { return 7; }
+      if show(ini.keyBytes(src, p, 1, 0)) != "k" { return 6; }
+      if show(ini.valueBytes(src, p, 1, 0)) != "last" { return 7; }
       // Single quotes: no escape processing, the backslash is data.
-      let raw = ini::valueBytes(src, p, 1, 1);
+      let raw = ini.valueBytes(src, p, 1, 1);
       if raw.len() != 6 || raw[2] != 0x5C { return 8; }
-      if show(ini::keyBytes(src, p, 1, 1)) != "path" { return 9; }
-      if show(ini::keyBytes(src, p, 1, 2)) != "cmd" { return 10; }
-      let semi = ini::valueBytes(src, p, 1, 2);
+      if show(ini.keyBytes(src, p, 1, 1)) != "path" { return 9; }
+      if show(ini.keyBytes(src, p, 1, 2)) != "cmd" { return 10; }
+      let semi = ini.valueBytes(src, p, 1, 2);
       if semi.len() != 2 || semi[0] != 0x3B { return 11; }
       // The double-quoted \\n unescaped to one real newline byte.
-      let msg = ini::valueBytes(src, p, 2, 0);
+      let msg = ini.valueBytes(src, p, 2, 0);
       if msg.len() != 3 || msg[1] != 0x0A { return 12; }
       // writeIni re-quotes what would not survive: the ';' value comes
       // back double-quoted, and the whole document round-trips.
-      let out = ini::writeIni(src, p);
+      let out = ini.writeIni(src, p);
       let mut sawQuotedSemi = false;
       let mut i = 0;
       while i + 1 < out.len() {
@@ -6708,46 +6708,46 @@ fn main() -> i32 {
         i += 1;
       }
       if !sawQuotedSemi { return 13; }
-      match ini::parse(out) {
-        Result::Ok(p2) => {
-          if show(ini::valueBytes(out, p2, 1, 0)) != "last" { return 14; }
-          if show(ini::valueBytes(out, p2, 1, 2)) != ";x" { return 15; }
-          let m2 = ini::valueBytes(out, p2, 2, 0);
+      match ini.parse(out) {
+        Result.Ok(p2) => {
+          if show(ini.valueBytes(out, p2, 1, 0)) != "last" { return 14; }
+          if show(ini.valueBytes(out, p2, 1, 2)) != ";x" { return 15; }
+          let m2 = ini.valueBytes(out, p2, 2, 0);
           if m2.len() != 3 || m2[1] != 0x0A { return 16; }
         },
-        Result::Err(_) => { return 17; },
+        Result.Err(_) => { return 17; },
       }
     },
-    Result::Err(_) => { return 18; },
+    Result.Err(_) => { return 18; },
   }
   // Malformed lines answer positioned errors: a line with no '=', text
   // after a closing quote, an empty section name.
-  match ini::parse("justkey\\n".intoBytes()) {
-    Result::Ok(_) => { return 19; },
-    Result::Err(e) => {
+  match ini.parse("justkey\\n".intoBytes()) {
+    Result.Ok(_) => { return 19; },
+    Result.Err(e) => {
       if e.msg != "expected '='" || e.line != 1 { return 20; }
     },
   }
-  match ini::parse("a = \\"x\\" y\\n".intoBytes()) {
-    Result::Ok(_) => { return 21; },
-    Result::Err(e) => {
+  match ini.parse("a = \\"x\\" y\\n".intoBytes()) {
+    Result.Ok(_) => { return 21; },
+    Result.Err(e) => {
       if e.msg != "unexpected text after value" { return 22; }
     },
   }
-  match ini::parse("[]\\n".intoBytes()) {
-    Result::Ok(_) => { return 23; },
-    Result::Err(e) => {
+  match ini.parse("[]\\n".intoBytes()) {
+    Result.Ok(_) => { return 23; },
+    Result.Err(e) => {
       if e.msg != "empty section name" { return 24; }
     },
   }
   // The churn law: 200 parse/access rounds end leak-free.
   let mut i = 0;
   while i < 200 {
-    match ini::parse(src) {
-      Result::Ok(p) => {
-        if show(ini::valueBytes(src, p, 1, 0)) != "last" { return 25; }
+    match ini.parse(src) {
+      Result.Ok(p) => {
+        if show(ini.valueBytes(src, p, 1, 0)) != "last" { return 25; }
       },
-      Result::Err(_) => { return 26; },
+      Result.Err(_) => { return 26; },
     }
     i += 1;
   }
@@ -6763,7 +6763,7 @@ fn main() -> i32 {
   // input round-trips both ways, 200 rounds leak-free.
   ["std-law/hex-strict-decode", "STDDEP " + `import "std/hex";
 
-fn pushAll(b: Bytes, vals: Array[i32]) {
+fn pushAll(mut b: Bytes, vals: Array[i32]) {
   for v in vals {
     b.push(v);
   }
@@ -6772,69 +6772,69 @@ fn pushAll(b: Bytes, vals: Array[i32]) {
 fn main() -> i32 {
   let mut b = Bytes.new();
   pushAll(b, [0x00, 0xDE, 0xAD, 0xBE, 0xEF, 0xFF]);
-  if hex::encode(b, false) != "00deadbeefff" { return 1; }
-  if hex::encode(b, true) != "00DEADBEEFFF" { return 2; }
+  if hex.encode(b, false) != "00deadbeefff" { return 1; }
+  if hex.encode(b, true) != "00DEADBEEFFF" { return 2; }
   // encodeStr hexes the UTF-8 bytes: same text, same answer either way.
-  if hex::encodeStr("héllo", false) != hex::encode("héllo".intoBytes(), false) { return 3; }
-  if hex::encodeStr("é", false) != "c3a9" { return 4; }
+  if hex.encodeStr("héllo", false) != hex.encode("héllo".intoBytes(), false) { return 3; }
+  if hex.encodeStr("é", false) != "c3a9" { return 4; }
   // Decoding accepts either case per digit, mixed freely.
-  match hex::decode("Ff0a") {
-    Result::Ok(d) => {
+  match hex.decode("Ff0a") {
+    Result.Ok(d) => {
       if d.len() != 2 || d[0] != 0xFF || d[1] != 0x0A { return 5; }
     },
-    Result::Err(_) => { return 6; },
+    Result.Err(_) => { return 6; },
   }
   // Odd length fails at charsCount — where the missing digit would sit.
-  match hex::decode("abc") {
-    Result::Ok(_) => { return 7; },
-    Result::Err(e) => {
+  match hex.decode("abc") {
+    Result.Ok(_) => { return 7; },
+    Result.Err(e) => {
       if e.msg != "odd length" || e.pos != 3 { return 8; }
     },
   }
   // A non-hex digit fails at its own character index.
-  match hex::decode("zz") {
-    Result::Ok(_) => { return 9; },
-    Result::Err(e) => {
+  match hex.decode("zz") {
+    Result.Ok(_) => { return 9; },
+    Result.Err(e) => {
       if e.msg != "invalid hex digit" || e.pos != 0 { return 10; }
     },
   }
   // The invalid digit needs an even length (odd length answers first,
   // at charsCount): the space at index 2 is the offender.
-  match hex::decode("aa z") {
-    Result::Ok(_) => { return 11; },
-    Result::Err(e) => {
+  match hex.decode("aa z") {
+    Result.Ok(_) => { return 11; },
+    Result.Err(e) => {
       if e.msg != "invalid hex digit" || e.pos != 2 { return 12; }
     },
   }
   // The digit table: both sides of every range, either case; the
   // characters just outside answer -1.
-  if hex::digitVal('0' as i32) != 0 || hex::digitVal('9' as i32) != 9 { return 13; }
-  if hex::digitVal('A' as i32) != 10 || hex::digitVal('F' as i32) != 15 { return 14; }
-  if hex::digitVal('a' as i32) != 10 || hex::digitVal('f' as i32) != 15 { return 15; }
-  if hex::digitVal('g' as i32) != -1 || hex::digitVal('/' as i32) != -1 || hex::digitVal(':' as i32) != -1 { return 16; }
+  if hex.digitVal('0' as i32) != 0 || hex.digitVal('9' as i32) != 9 { return 13; }
+  if hex.digitVal('A' as i32) != 10 || hex.digitVal('F' as i32) != 15 { return 14; }
+  if hex.digitVal('a' as i32) != 10 || hex.digitVal('f' as i32) != 15 { return 15; }
+  if hex.digitVal('g' as i32) != -1 || hex.digitVal('/' as i32) != -1 || hex.digitVal(':' as i32) != -1 { return 16; }
   // The whole literal only: "0x" prefixes fail like any bad digit.
-  match hex::decode("0xFF") {
-    Result::Ok(_) => { return 17; },
-    Result::Err(e) => {
+  match hex.decode("0xFF") {
+    Result.Ok(_) => { return 17; },
+    Result.Err(e) => {
       if e.pos != 1 { return 18; }
     },
   }
   // Round trips in both directions, empty included, under churn.
   let mut i = 0;
   while i < 200 {
-    let s = hex::encode(b, i % 2 == 0);
-    match hex::decode(s) {
-      Result::Ok(back) => {
+    let s = hex.encode(b, i % 2 == 0);
+    match hex.decode(s) {
+      Result.Ok(back) => {
         if back != b { return 19; }
       },
-      Result::Err(_) => { return 20; },
+      Result.Err(_) => { return 20; },
     }
     i += 1;
   }
-  if hex::encode(Bytes.new(), false) != "" { return 21; }
-  match hex::decode("") {
-    Result::Ok(d) => { if d.len() != 0 { return 22; } },
-    Result::Err(_) => { return 23; },
+  if hex.encode(Bytes.new(), false) != "" { return 21; }
+  match hex.decode("") {
+    Result.Ok(d) => { if d.len() != 0 { return 22; } },
+    Result.Err(_) => { return 23; },
   }
   0
 }
@@ -6851,54 +6851,54 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   // Zero is the empty array; a negative i64 yields the zero magnitude.
-  if bigint::fromI64(0).len() != 0 { return 1; }
-  if bigint::fromI64(-5).len() != 0 { return 2; }
+  if bigint.fromI64(0).len() != 0 { return 1; }
+  if bigint.fromI64(-5).len() != 0 { return 2; }
   // Value order over limb count: 1 < 2^100 even though 2^100 has the
   // longer array.
-  let one = bigint::fromI64(1);
-  let big = bigint::pow2(100);
-  if bigint::compare(one, big) != -1 { return 3; }
-  if bigint::compare(big, one) != 1 { return 4; }
-  if bigint::compare(big, big) != 0 { return 5; }
+  let one = bigint.fromI64(1);
+  let big = bigint.pow2(100);
+  if bigint.compare(one, big) != -1 { return 3; }
+  if bigint.compare(big, one) != 1 { return 4; }
+  if bigint.compare(big, big) != 0 { return 5; }
   // 2^100 exact — a value no i64 can hold.
-  if bigint::toDecimalString(big) != "1267650600228229401496703205376" { return 6; }
+  if bigint.toDecimalString(big) != "1267650600228229401496703205376" { return 6; }
   // add carries every bit: 2^100 + 2^100 IS 2^101.
-  if bigint::compare(bigint::add(big, big), bigint::pow2(101)) != 0 { return 7; }
+  if bigint.compare(bigint.add(big, big), bigint.pow2(101)) != 0 { return 7; }
   // sub below zero answers the ZERO magnitude; a - a trims to it too.
-  if bigint::sub(one, big).len() != 0 { return 8; }
-  if bigint::sub(big, big).len() != 0 { return 9; }
+  if bigint.sub(one, big).len() != 0 { return 8; }
+  if bigint.sub(big, big).len() != 0 { return 9; }
   // mul carries every bit: 20! exact through the loop.
   let mut f = one;
   let mut k = 2;
   while k <= 20 {
-    f = bigint::mul(f, bigint::fromI64(k as i64));
+    f = bigint.mul(f, bigint.fromI64(k as i64));
     k += 1;
   }
-  if bigint::toDecimalString(f) != "2432902008176640000" { return 10; }
+  if bigint.toDecimalString(f) != "2432902008176640000" { return 10; }
   // fromDecimalString round-trips and refuses non-decimal text.
-  match bigint::fromDecimalString("2432902008176640000") {
+  match bigint.fromDecimalString("2432902008176640000") {
     Some(v) => {
-      if bigint::toDecimalString(v) != "2432902008176640000" { return 11; }
+      if bigint.toDecimalString(v) != "2432902008176640000" { return 11; }
     },
     None => { return 12; },
   }
-  match bigint::fromDecimalString("12x3") {
+  match bigint.fromDecimalString("12x3") {
     Some(_) => { return 13; },
     None => {},
   }
   // divmodSmall: 2^100 / 10 floor with remainder 6, quotient exact.
-  let dm = bigint::divmodSmall(big, 10i64);
+  let dm = bigint.divmodSmall(big, 10i64);
   if dm.1 != 6 { return 14; }
-  if bigint::toDecimalString(dm.0) != "126765060022822940149670320537" { return 15; }
+  if bigint.toDecimalString(dm.0) != "126765060022822940149670320537" { return 15; }
   // Out of the divisor domain: (zero, 0), never a trap.
-  let bad = bigint::divmodSmall(big, 0i64);
+  let bad = bigint.divmodSmall(big, 0i64);
   if bad.0.len() != 0 || bad.1 != 0 { return 16; }
   // toI64 answers None past i64, Some inside it.
-  match bigint::toI64(big) {
+  match bigint.toI64(big) {
     Some(_) => { return 17; },
     None => {},
   }
-  match bigint::toI64(f) {
+  match bigint.toI64(f) {
     Some(v) => { if v != 2432902008176640000 { return 18; } },
     None => { return 19; },
   }
@@ -6907,10 +6907,10 @@ fn main() -> i32 {
   let mut acc = one;
   let mut i = 0;
   while i < 200 {
-    acc = bigint::mul(acc, bigint::fromI64(2));
+    acc = bigint.mul(acc, bigint.fromI64(2));
     i += 1;
   }
-  if bigint::compare(acc, bigint::pow2(200)) != 0 { return 20; }
+  if bigint.compare(acc, bigint.pow2(200)) != 0 { return 20; }
   0
 }
 `, "", 0],
@@ -6926,89 +6926,89 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   // MSB-first: 101 then 11111111 packs as A0 FF.
-  let w2 = bits::putBitsMSB(bits::putBitsMSB(bits::writerMSB(), 5, 3), 255, 8);
-  if bits::bitTell(w2) != 11 { return 1; }
-  let out = bits::flushBits(w2);
+  let w2 = bits.putBitsMSB(bits.putBitsMSB(bits.writerMSB(), 5, 3), 255, 8);
+  if bits.bitTell(w2) != 11 { return 1; }
+  let out = bits.flushBits(w2);
   if out.len() != 2 || out[0] != 0xBF || out[1] != 0xE0 { return 2; }
   // Reading walks the same order, cursor advancing with the value.
-  match bits::readBitsMSB(out, 0, 3) {
-    Result::Ok(t) => {
+  match bits.readBitsMSB(out, 0, 3) {
+    Result.Ok(t) => {
       if t.0 != 5 || t.1 != 3 { return 3; }
     },
-    Result::Err(_) => { return 4; },
+    Result.Err(_) => { return 4; },
   }
-  match bits::readBitsMSB(out, 3, 8) {
-    Result::Ok(t) => {
+  match bits.readBitsMSB(out, 3, 8) {
+    Result.Ok(t) => {
       if t.0 != 255 || t.1 != 11 { return 5; }
     },
-    Result::Err(_) => { return 6; },
+    Result.Err(_) => { return 6; },
   }
   // LSB-first: the same value lands mirrored, flush pads the HIGH bits.
-  let lout = bits::flushBits(bits::putBitsLSB(bits::writerLSB(), 5, 3));
+  let lout = bits.flushBits(bits.putBitsLSB(bits.writerLSB(), 5, 3));
   if lout.len() != 1 || lout[0] != 0x05 { return 7; }
-  match bits::readBitsLSB(lout, 0, 3) {
-    Result::Ok(t) => {
+  match bits.readBitsLSB(lout, 0, 3) {
+    Result.Ok(t) => {
       if t.0 != 5 { return 8; }
     },
-    Result::Err(_) => { return 9; },
+    Result.Err(_) => { return 9; },
   }
   // The mask law: only v's low 4 bits reach the buffer (0xDF -> F0).
-  let mout = bits::flushBits(bits::putBitsMSB(bits::writerMSB(), 0xDF, 4));
+  let mout = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), 0xDF, 4));
   if mout.len() != 1 || mout[0] != 0xF0 { return 10; }
   // n = 0 writes nothing at all.
-  let z = bits::putBitsMSB(bits::writerMSB(), 255, 0);
-  if bits::bitTell(z) != 0 || bits::flushBits(z).len() != 0 { return 11; }
+  let z = bits.putBitsMSB(bits.writerMSB(), 255, 0);
+  if bits.bitTell(z) != 0 || bits.flushBits(z).len() != 0 { return 11; }
   // A 12-bit put IS the one-bit-at-a-time sequence (the spill law).
-  let wout = bits::flushBits(bits::putBitsMSB(bits::writerMSB(), 0x9DE, 12));
+  let wout = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), 0x9DE, 12));
   if wout.len() != 2 || wout[0] != 0x9D || wout[1] != 0xE0 { return 12; }
-  let mut bitByBit = bits::writerMSB();
+  let mut bitByBit = bits.writerMSB();
   let mut k = 11;
   while k >= 0 {
-    bitByBit = bits::putBitsMSB(bitByBit, (0x9DE >> k) & 1, 1);
+    bitByBit = bits.putBitsMSB(bitByBit, (0x9DE >> k) & 1, 1);
     k -= 1;
   }
-  let bout = bits::flushBits(bitByBit);
+  let bout = bits.flushBits(bitByBit);
   if bout.len() != 2 || bout[0] != wout[0] || bout[1] != wout[1] { return 13; }
   // 33..64 bits ride the 64-bit spellings, masked to their width.
-  let qout = bits::flushBits(bits::putBits64MSB(bits::writerMSB(), 0x123456789Ai64, 36));
+  let qout = bits.flushBits(bits.putBits64MSB(bits.writerMSB(), 0x123456789Ai64, 36));
   if qout.len() != 5 { return 14; }
-  match bits::readBits64MSB(qout, 0, 36) {
-    Result::Ok(t) => {
+  match bits.readBits64MSB(qout, 0, 36) {
+    Result.Ok(t) => {
       if t.0 != 0x23456789Ai64 || t.1 != 36 { return 15; }
     },
-    Result::Err(_) => { return 16; },
+    Result.Err(_) => { return 16; },
   }
-  match bits::readBitsMSB(qout, 0, 32) {
-    Result::Ok(t) => {
+  match bits.readBitsMSB(qout, 0, 32) {
+    Result.Ok(t) => {
       if t.0 != 0x23456789 { return 17; }
     },
-    Result::Err(_) => { return 18; },
+    Result.Err(_) => { return 18; },
   }
   // No function traps: a read past the end — or at a negative cursor —
   // fails "exhausted" at the bitPos it was asked at.
-  match bits::readBitsMSB(out, 16, 1) {
-    Result::Ok(_) => { return 19; },
-    Result::Err(e) => {
+  match bits.readBitsMSB(out, 16, 1) {
+    Result.Ok(_) => { return 19; },
+    Result.Err(e) => {
       if e.msg != "exhausted" || e.pos != 16 { return 20; }
     },
   }
-  match bits::readBitsMSB(out, -1, 1) {
-    Result::Ok(_) => { return 21; },
-    Result::Err(e) => {
+  match bits.readBitsMSB(out, -1, 1) {
+    Result.Ok(_) => { return 21; },
+    Result.Err(e) => {
       if e.msg != "exhausted" { return 22; }
     },
   }
   // The helpers: remaining bits to the buffer end, next byte boundary.
-  if bits::bitRemaining(qout, 5) != 35 { return 23; }
-  if bits::bitsAlign(5) != 8 || bits::bitsAlign(8) != 8 { return 24; }
+  if bits.bitRemaining(qout, 5) != 35 { return 23; }
+  if bits.bitsAlign(5) != 8 || bits.bitsAlign(8) != 8 { return 24; }
   // Churn: 300 put/flush/read rounds of a 16-bit counter, leak-free.
   let mut i = 0;
   let mut sum = 0;
   while i < 300 {
-    let ob = bits::flushBits(bits::putBitsMSB(bits::writerMSB(), i, 16));
-    match bits::readBitsMSB(ob, 0, 16) {
-      Result::Ok(t) => { sum += t.0; },
-      Result::Err(_) => { return 25; },
+    let ob = bits.flushBits(bits.putBitsMSB(bits.writerMSB(), i, 16));
+    match bits.readBitsMSB(ob, 0, 16) {
+      Result.Ok(t) => { sum += t.0; },
+      Result.Err(_) => { return 25; },
     }
     i += 1;
   }
@@ -7028,52 +7028,52 @@ fn main() -> i32 {
   ["std-law/bitset-trim-universe", "STDDEP " + `import "std/bitset";
 
 fn main() -> i32 {
-  let s0 = bitset::new();
-  if !bitset::isEmpty(s0) || bitset::count(s0) != 0 { return 1; }
+  let s0 = bitset.new();
+  if !bitset.isEmpty(s0) || bitset.count(s0) != 0 { return 1; }
   // Words grow by whole zero words: bits 0, 65, 130 span three words.
-  let s1 = bitset::set(bitset::set(bitset::set(s0, 0), 65), 130);
-  if bitset::count(s1) != 3 || bitset::allocatedWords(s1) != 3 { return 2; }
+  let s1 = bitset.set(bitset.set(bitset.set(s0, 0), 65), 130);
+  if bitset.count(s1) != 3 || bitset.allocatedWords(s1) != 3 { return 2; }
   // TRIMMED: clearing the high bits shrinks the allocation back to one.
-  let s2 = bitset::clear(bitset::clear(s1, 130), 65);
-  if bitset::count(s2) != 1 || bitset::allocatedWords(s2) != 1 { return 3; }
+  let s2 = bitset.clear(bitset.clear(s1, 130), 65);
+  if bitset.count(s2) != 1 || bitset.allocatedWords(s2) != 1 { return 3; }
   // Structural equality on the trimmed arrays.
-  let t1 = bitset::set(bitset::set(bitset::new(), 0), 65);
-  let t2 = bitset::set(bitset::set(bitset::new(), 0), 65);
+  let t1 = bitset.set(bitset.set(bitset.new(), 0), 65);
+  let t2 = bitset.set(bitset.set(bitset.new(), 0), 65);
   if t1 != t2 { return 4; }
   // THE UNIVERSE LAW: complement(empty) is empty; complement of
   // {0,1,2} flips exactly the allocated window (bits 3..63 = 61 bits).
-  if !bitset::isEmpty(bitset::complement(bitset::new())) { return 5; }
-  let three = bitset::set(bitset::set(bitset::set(bitset::new(), 0), 1), 2);
-  let c3 = bitset::complement(three);
-  if bitset::count(c3) != 61 { return 6; }
-  if !bitset::test(c3, 5) || bitset::test(c3, 0) { return 7; }
+  if !bitset.isEmpty(bitset.complement(bitset.new())) { return 5; }
+  let three = bitset.set(bitset.set(bitset.set(bitset.new(), 0), 1), 2);
+  let c3 = bitset.complement(three);
+  if bitset.count(c3) != 61 { return 6; }
+  if !bitset.test(c3, 5) || bitset.test(c3, 0) { return 7; }
   // NEGATIVE INDICES never trap: test is false, set/flip leave the
   // bitset unchanged, ranges clamp their low end.
-  if bitset::test(s1, -1) { return 8; }
-  let neg = bitset::flip(bitset::set(s0, 3), -7);
-  if neg != bitset::set(s0, 3) { return 9; }
-  let rng = bitset::setRange(bitset::new(), -3, 2);
-  if bitset::count(rng) != 2 || !bitset::test(rng, 0) || !bitset::test(rng, 1) { return 10; }
+  if bitset.test(s1, -1) { return 8; }
+  let neg = bitset.flip(bitset.set(s0, 3), -7);
+  if neg != bitset.set(s0, 3) { return 9; }
+  let rng = bitset.setRange(bitset.new(), -3, 2);
+  if bitset.count(rng) != 2 || !bitset.test(rng, 0) || !bitset.test(rng, 1) { return 10; }
   // setRange grows to cover hi - 1: bits 10..69 span two words.
-  let sr = bitset::setRange(bitset::new(), 10, 70);
-  if bitset::count(sr) != 60 || bitset::allocatedWords(sr) != 2 { return 11; }
+  let sr = bitset.setRange(bitset.new(), 10, 70);
+  if bitset.count(sr) != 60 || bitset.allocatedWords(sr) != 2 { return 11; }
   // Set operations return NEW bitsets; neither argument is modified.
-  let a = bitset::set(bitset::set(bitset::new(), 1), 2);
-  let b = bitset::set(bitset::set(bitset::new(), 2), 3);
-  let u = bitset::union(a, b);
-  let x = bitset::intersection(a, b);
-  let df = bitset::difference(a, b);
-  if bitset::count(u) != 3 || bitset::count(x) != 1 || bitset::count(df) != 1 { return 12; }
-  if a != bitset::set(bitset::set(bitset::new(), 1), 2) { return 13; }
-  if b != bitset::set(bitset::set(bitset::new(), 2), 3) { return 14; }
+  let a = bitset.set(bitset.set(bitset.new(), 1), 2);
+  let b = bitset.set(bitset.set(bitset.new(), 2), 3);
+  let u = bitset.union(a, b);
+  let x = bitset.intersection(a, b);
+  let df = bitset.difference(a, b);
+  if bitset.count(u) != 3 || bitset.count(x) != 1 || bitset.count(df) != 1 { return 12; }
+  if a != bitset.set(bitset.set(bitset.new(), 1), 2) { return 13; }
+  if b != bitset.set(bitset.set(bitset.new(), 2), 3) { return 14; }
   // bits() answers the indices ASCENDING — the iteration story.
-  let idx = bitset::bits(u);
+  let idx = bitset.bits(u);
   if idx.len() != 3 || idx[0] != 1 || idx[1] != 2 || idx[2] != 3 { return 15; }
   // Churn: complement ∩ the set itself is empty, 200 rounds, leak-free.
   let mut i = 0;
   while i < 200 {
-    let p = bitset::setRange(bitset::new(), i, i + 64);
-    if !bitset::isEmpty(bitset::intersection(bitset::complement(p), p)) { return 16; }
+    let p = bitset.setRange(bitset.new(), i, i + 64);
+    if !bitset.isEmpty(bitset.intersection(bitset.complement(p), p)) { return 16; }
     i += 1;
   }
   0
@@ -7106,7 +7106,7 @@ fn eqArr(a: Array[i32], b: Array[i32]) -> bool {
 }
 
 fn main() -> i32 {
-  let d0 = deque::from([1, 2, 3, 4]);
+  let d0 = deque.from([1, 2, 3, 4]);
   if d0.len() != 4 || d0.capacity() != 4 { return 1; }
   // The ring wraps: head moves to 2, the back walks off the end of the
   // four slots and lands at index 0.
@@ -7127,7 +7127,7 @@ fn main() -> i32 {
   if !eqArr(d.toFrontArray(), [0, 3, 4, 5, 6]) { return 7; }
   // Growth across the doublings keeps the front-to-back order; ten
   // pushes from capacity 4 land on 16 (amortized O(1), never shrinks).
-  let mut d2 = deque::new(0);
+  let mut d2 = deque.new(0);
   let mut i = 1;
   while i <= 10 {
     d2.pushBack(i);
@@ -7136,7 +7136,7 @@ fn main() -> i32 {
   if !eqArr(d2.toFrontArray(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) { return 8; }
   if d2.capacity() != 16 { return 9; }
   // The empty ends answer None and leave the deque unchanged.
-  let mut e = deque::new(0);
+  let mut e = deque.new(0);
   match e.popFront() {
     Some(_) => { return 10; },
     None => {},
@@ -7147,21 +7147,21 @@ fn main() -> i32 {
   }
   if !e.isEmpty() { return 12; }
   // One storage: the value copied before the push sees it too.
-  let mut h = deque::from([1, 2]);
+  let mut h = deque.from([1, 2]);
   let alias = h;
   h.pushBack(9);
   if !eqArr(alias.toFrontArray(), [1, 2, 9]) { return 13; }
   // The drain spells while-let over the Option pops, front to back.
-  let mut dd = deque::from([7, 8, 9]);
+  let mut dd = deque.from([7, 8, 9]);
   let mut sum = 0;
-  while let Option::Some(v) = dd.popFront() {
+  while let Option.Some(v) = dd.popFront() {
     sum += v;
   }
   if sum != 24 || !dd.isEmpty() { return 14; }
   // Churn: 300 rounds pushing and popping across the wrap, leak-free.
   let mut r = 0;
   while r < 300 {
-    let mut q = deque::new(0);
+    let mut q = deque.new(0);
     let mut k = 0;
     while k < 6 {
       q.pushBack(k);
@@ -7190,71 +7190,71 @@ fn lessInt(a: i32, b: i32) -> bool {
 }
 
 fn main() -> i32 {
-  let m0 = omap::omapNew(0, lessInt);
-  if omap::omapLen(m0) != 0 { return 1; }
+  let m0 = omap.omapNew(0, lessInt);
+  if omap.omapLen(m0) != 0 { return 1; }
   // Insertion order 5, 1, 4 — the keys iterate in KEY order.
-  let m1 = omap::omapInsert(omap::omapInsert(omap::omapInsert(m0, 5, 50), 1, 10), 4, 40);
-  let ks = omap::omapKeys(m1);
+  let m1 = omap.omapInsert(omap.omapInsert(omap.omapInsert(m0, 5, 50), 1, 10), 4, 40);
+  let ks = omap.omapKeys(m1);
   if ks.len() != 3 || ks[0] != 1 || ks[1] != 4 || ks[2] != 5 { return 2; }
-  let vs = omap::omapValues(m1);
+  let vs = omap.omapValues(m1);
   if vs.len() != 3 || vs[0] != 10 || vs[1] != 40 || vs[2] != 50 { return 3; }
-  match omap::omapGet(m1, 4) {
+  match omap.omapGet(m1, 4) {
     Some(v) => { if v != 40 { return 4; } },
     None => { return 5; },
   }
-  match omap::omapGet(m1, 99) {
+  match omap.omapGet(m1, 99) {
     Some(_) => { return 6; },
     None => {},
   }
   // THE STORAGE LAW, replace half: the insert of a present key replaces
   // IN PLACE — the old map value sees the replacement, no new entry.
-  let m2 = omap::omapInsert(m1, 4, 44);
-  match omap::omapGet(m1, 4) {
+  let m2 = omap.omapInsert(m1, 4, 44);
+  match omap.omapGet(m1, 4) {
     Some(v) => { if v != 44 { return 7; } },
     None => { return 8; },
   }
-  if omap::omapLen(m1) != 3 { return 9; }
+  if omap.omapLen(m1) != 3 { return 9; }
   // THE STORAGE LAW, snapshot half: a NEW key copies the arrays — the
   // old map value keeps its old content.
-  let m3 = omap::omapInsert(m2, 9, 90);
-  match omap::omapGet(m2, 9) {
+  let m3 = omap.omapInsert(m2, 9, 90);
+  match omap.omapGet(m2, 9) {
     Some(_) => { return 10; },
     None => {},
   }
-  if omap::omapLen(m2) != 3 || omap::omapLen(m3) != 4 { return 11; }
+  if omap.omapLen(m2) != 3 || omap.omapLen(m3) != 4 { return 11; }
   // Remove of an ABSENT key returns the map unchanged; remove of a
   // PRESENT key snapshots too.
-  let m4 = omap::omapRemove(m3, 77);
-  if omap::omapLen(m4) != 4 { return 12; }
-  let m5 = omap::omapRemove(m3, 4);
-  match omap::omapGet(m3, 4) {
+  let m4 = omap.omapRemove(m3, 77);
+  if omap.omapLen(m4) != 4 { return 12; }
+  let m5 = omap.omapRemove(m3, 4);
+  match omap.omapGet(m3, 4) {
     Some(v) => { if v != 44 { return 13; } },
     None => { return 14; },
   }
-  match omap::omapGet(m5, 4) {
+  match omap.omapGet(m5, 4) {
     Some(_) => { return 15; },
     None => {},
   }
   // min/max ride the ordering; the bounds land on the sorted slots.
-  match omap::omapMin(m5) {
+  match omap.omapMin(m5) {
     Some(p) => {
       if p.0 != 1 || p.1 != 10 { return 16; }
     },
     None => { return 17; },
   }
-  match omap::omapMax(m5) {
+  match omap.omapMax(m5) {
     Some(p) => {
       if p.0 != 9 || p.1 != 90 { return 18; }
     },
     None => { return 19; },
   }
-  if omap::omapLowerBound(m5, 5) != 1 || omap::omapUpperBound(m5, 5) != 2 { return 20; }
-  if omap::omapLowerBound(m5, 0) != 0 || omap::omapLowerBound(m5, 100) != 3 { return 21; }
+  if omap.omapLowerBound(m5, 5) != 1 || omap.omapUpperBound(m5, 5) != 2 { return 20; }
+  if omap.omapLowerBound(m5, 0) != 0 || omap.omapLowerBound(m5, 100) != 3 { return 21; }
   // A duplicate insert REPLACES the value and keeps the position.
-  let m6 = omap::omapInsert(m5, 9, 99);
-  let ks6 = omap::omapKeys(m6);
+  let m6 = omap.omapInsert(m5, 9, 99);
+  let ks6 = omap.omapKeys(m6);
   if ks6.len() != 3 || ks6[2] != 9 { return 22; }
-  match omap::omapGet(m6, 9) {
+  match omap.omapGet(m6, 9) {
     Some(v) => { if v != 99 { return 23; } },
     None => { return 24; },
   }
@@ -7262,10 +7262,10 @@ fn main() -> i32 {
   let mut m = m6;
   let mut i = 0;
   while i < 200 {
-    m = omap::omapInsert(m, i, i * 2);
+    m = omap.omapInsert(m, i, i * 2);
     i += 1;
   }
-  if omap::omapLen(m) != 200 { return 25; }
+  if omap.omapLen(m) != 200 { return 25; }
   0
 }
 `, "", 0],
@@ -7283,7 +7283,7 @@ fn lessInt(a: i32, b: i32) -> bool {
 }
 
 fn main() -> i32 {
-  let mut h = pqueue::new(lessInt);
+  let mut h = pqueue.new(lessInt);
   if !h.isEmpty() { return 1; }
   h.push(5);
   h.push(3);
@@ -7300,7 +7300,7 @@ fn main() -> i32 {
   // The drain pops ascending.
   let mut last = 0;
   let mut n = 0;
-  while let Option::Some(v) = h.pop() {
+  while let Option.Some(v) = h.pop() {
     if n > 0 && v <= last { return 5; }
     last = v;
     n += 1;
@@ -7313,7 +7313,7 @@ fn main() -> i32 {
   }
   if !h.isEmpty() { return 8; }
   // One storage: the value copied before the push sees it.
-  let mut h2 = pqueue::new(lessInt);
+  let mut h2 = pqueue.new(lessInt);
   h2.push(4);
   let alias = h2;
   h2.push(0);
@@ -7322,7 +7322,7 @@ fn main() -> i32 {
     None => { return 10; },
   }
   // Churn: 500 seeded pushes (duplicates included) drain non-decreasing.
-  let mut big = pqueue::new(lessInt);
+  let mut big = pqueue.new(lessInt);
   let mut i = 0;
   while i < 500 {
     big.push((i * 7919) % 503);
@@ -7330,7 +7330,7 @@ fn main() -> i32 {
   }
   let mut prev = -1;
   let mut count = 0;
-  while let Option::Some(v) = big.pop() {
+  while let Option.Some(v) = big.pop() {
     if count > 0 && v < prev { return 11; }
     prev = v;
     count += 1;
@@ -7354,7 +7354,7 @@ import "std/random";
 fn main() -> i32 {
   // A passing run: attempts == iterations, no failure recorded.
   let always = fn(v: i32) -> bool { v == v };
-  let r1 = props::check(always, props::genI32(), 20, 42);
+  let r1 = props.check(always, props.genI32(), 20, 42);
   if !r1.pass || r1.attempts != 20 { return 1; }
   match r1.failure {
     Some(_) => { return 2; },
@@ -7363,7 +7363,7 @@ fn main() -> i32 {
   // The failing run: prop v >= 0 fails on the first negative draw, and the
   // report carries the failing draw itself with attempts < iterations.
   let nonneg = fn(v: i32) -> bool { v >= 0 };
-  let f1 = props::check(nonneg, props::genI32(), 40, 7);
+  let f1 = props.check(nonneg, props.genI32(), 40, 7);
   if f1.pass || f1.attempts > 40 { return 3; }
   let failedV = match f1.failure {
     Some(v) => v,
@@ -7379,12 +7379,12 @@ fn main() -> i32 {
   }
   // Same seed, same values: replay the seeded stream by hand — the
   // first negative draw of xoshiro256new(7) IS the failure value.
-  let mut st = random::xoshiro256new(7);
+  let mut st = random.xoshiro256new(7);
   let mut replay = 0;
   let mut found = false;
   let mut i = 0;
   while i < 40 && !found {
-    let p = random::nextXo(st);
+    let p = random.nextXo(st);
     st = p.0;
     let v = p.1 as i32;
     if v < 0 {
@@ -7395,7 +7395,7 @@ fn main() -> i32 {
   }
   if !found || replay != failedV { return 8; }
   // The whole report is reproducible: run it again, same everything.
-  let f2 = props::check(nonneg, props::genI32(), 40, 7);
+  let f2 = props.check(nonneg, props.genI32(), 40, 7);
   if f2.pass || f2.attempts != f1.attempts { return 9; }
   match f2.failure {
     Some(v) => { if v != failedV { return 10; } },
@@ -7407,7 +7407,7 @@ fn main() -> i32 {
   }
   // A different seed answers a different stream; when it too fails, the
   // shrink law holds there as well.
-  let f3 = props::check(nonneg, props::genI32(), 40, 8);
+  let f3 = props.check(nonneg, props.genI32(), 40, 8);
   if !f3.pass {
     match f3.shrunk {
       Some(v) => { if v != -1 { return 14; } },
@@ -7417,7 +7417,7 @@ fn main() -> i32 {
   // Bytes shrink toward empty: a too-long buffer lands at exactly three
   // bytes (the shortest length the prop still refuses).
   let shortEnough = fn(b: Bytes) -> bool { b.len() <= 2 };
-  let fb = props::check(shortEnough, props::genBytes(), 30, 11);
+  let fb = props.check(shortEnough, props.genBytes(), 30, 11);
   if !fb.pass {
     match fb.shrunk {
       Some(b) => {
@@ -7465,7 +7465,7 @@ fn cmpDesc(a: i32, b: i32) -> i32 {
 fn main() -> i32 {
   // STABILITY: ties keep their input order.
   let pairs: Array[(i32, i32)] = [(1, 100), (0, 101), (1, 102), (0, 103), (1, 104)];
-  let sorted = sort::sortBy(pairs, lessKey);
+  let sorted = sort.sortBy(pairs, lessKey);
   if sorted.len() != 5 { return 1; }
   if sorted[0].1 != 101 || sorted[1].1 != 103 { return 2; }
   if sorted[2].1 != 100 || sorted[3].1 != 102 || sorted[4].1 != 104 { return 3; }
@@ -7473,43 +7473,43 @@ fn main() -> i32 {
   if pairs[0].1 != 100 || pairs[1].1 != 101 || pairs[4].1 != 104 { return 4; }
   // byCmp: the sign closure answers negative when a orders first —
   // descending here — through the same stable merge.
-  let desc = sort::byCmp([5, 1, 4, 2, 3], cmpDesc);
+  let desc = sort.byCmp([5, 1, 4, 2, 3], cmpDesc);
   if desc[0] != 5 || desc[1] != 4 || desc[2] != 3 || desc[3] != 2 || desc[4] != 1 { return 5; }
   // The searches: lowerBound the first equivalent slot, upperBound one
   // past the last; binarySearch hits the only slot of a dup-free array
   // and answers None for an absent key.
   let dup: Array[i32] = [1, 2, 2, 2, 3];
-  if sort::lowerBound(dup, 2, fn(a, b) => a < b) != 1 { return 6; }
-  if sort::upperBound(dup, 2, fn(a, b) => a < b) != 4 { return 7; }
+  if sort.lowerBound(dup, 2, fn(a, b) => a < b) != 1 { return 6; }
+  if sort.upperBound(dup, 2, fn(a, b) => a < b) != 4 { return 7; }
   let uni: Array[i32] = [1, 3, 5, 7];
-  match sort::binarySearch(uni, 5, fn(a, b) => a < b) {
+  match sort.binarySearch(uni, 5, fn(a, b) => a < b) {
     Some(ix) => { if ix != 2 { return 8; } },
     None => { return 9; },
   }
-  match sort::binarySearch(uni, 4, fn(a, b) => a < b) {
+  match sort.binarySearch(uni, 4, fn(a, b) => a < b) {
     Some(_) => { return 10; },
     None => {},
   }
   // Empty in, empty out; searches on empty never trap.
-  if sort::lowerBound([], 1, fn(a, b) => a < b) != 0 { return 11; }
-  if sort::upperBound([], 1, fn(a, b) => a < b) != 0 { return 12; }
-  match sort::binarySearch([], 1, fn(a, b) => a < b) {
+  if sort.lowerBound([], 1, fn(a, b) => a < b) != 0 { return 11; }
+  if sort.upperBound([], 1, fn(a, b) => a < b) != 0 { return 12; }
+  match sort.binarySearch([], 1, fn(a, b) => a < b) {
     Some(_) => { return 13; },
     None => {},
   }
   // dedupAdjacent compacts runs to one; reverse is the one permutation.
-  let d = sort::dedupAdjacent([1, 1, 2, 2, 2, 3], fn(a, b) => a == b);
+  let d = sort.dedupAdjacent([1, 1, 2, 2, 2, 3], fn(a, b) => a == b);
   if d.len() != 3 || d[0] != 1 || d[1] != 2 || d[2] != 3 { return 14; }
-  let rv = sort::reverse([1, 2, 3]);
+  let rv = sort.reverse([1, 2, 3]);
   if rv[0] != 3 || rv[1] != 2 || rv[2] != 1 { return 15; }
   // The TWO in-place exceptions answer the touched count and are seen
   // through a copied value (shared storage).
   let mut f: Array[i32] = [0, 0, 0, 0];
   let alias = f;
-  let touched = sort::fill(f, 9, 1, 3);
+  let touched = sort.fill(f, 9, 1, 3);
   if touched != 2 || alias[1] != 9 || alias[2] != 9 || alias[0] != 0 { return 16; }
   let mut g: Array[i32] = [1, 2, 3, 4, 5];
-  let kept = sort::retain(g, fn(v) => v % 2 == 1);
+  let kept = sort.retain(g, fn(v) => v % 2 == 1);
   if kept != 3 || g[0] != 1 || g[1] != 3 || g[2] != 5 { return 17; }
   // Churn: 40 fresh 200-element sorts, each exact and leak-free.
   let mut r = 0;
@@ -7520,7 +7520,7 @@ fn main() -> i32 {
       a.push((i * 977 + r * 13) % 503);
       i += 1;
     }
-    let s2 = sort::sortBy(a, fn(x, y) => x < y);
+    let s2 = sort.sortBy(a, fn(x, y) => x < y);
     if s2.len() != 200 { return 18; }
     let mut k = 1;
     while k < s2.len() {
@@ -7545,37 +7545,37 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   let nan = 0.0 / 0.0;
-  let s0 = test::suiteNew();
-  if test::failed(s0) || test::exitCode(s0) != 0 { return 1; }
+  let s0 = test.suiteNew();
+  if test.failed(s0) || test.exitCode(s0) != 0 { return 1; }
   // Checks thread the suite value; passing answers stay silent.
-  let s1 = test::eqI32(s0, "add", 4, 2 + 2);
-  let s2 = test::eqStr(s1, "text", "abc", "a" + "bc");
-  if test::failed(s2) || test::checked(s2) != 2 || test::report(s2) != "" { return 2; }
+  let s1 = test.eqI32(s0, "add", 4, 2 + 2);
+  let s2 = test.eqStr(s1, "text", "abc", "a" + "bc");
+  if test.failed(s2) || test.checked(s2) != 2 || test.report(s2) != "" { return 2; }
   // THE F64 LAWS: +0 == -0 as IEEE says; the two NaN spellings pass the
   // equality check; infinity equals itself.
-  let s3 = test::eqF64(s2, "zero signs", 0.0, -0.0);
-  let s4 = test::eqF64(s3, "nan==nan", nan, nan);
-  let s5 = test::eqF64(s4, "inf", 1.0 / 0.0, 1.0 / 0.0);
-  if test::failed(s5) || test::checked(s5) != 5 { return 3; }
+  let s3 = test.eqF64(s2, "zero signs", 0.0, -0.0);
+  let s4 = test.eqF64(s3, "nan==nan", nan, nan);
+  let s5 = test.eqF64(s4, "inf", 1.0 / 0.0, 1.0 / 0.0);
+  if test.failed(s5) || test.checked(s5) != 5 { return 3; }
   // THE ALIASING LAW: take a view BEFORE the failing check — it shares
   // the failures array, and the checks counter stays a per-view value.
   let early = s4;
-  let s6 = test::eqF64(s5, "off by two", 1.0, 2.0);
-  if !test::failed(s6) || test::exitCode(s6) != 1 { return 4; }
-  if test::checked(s6) != 6 { return 5; }
+  let s6 = test.eqF64(s5, "off by two", 1.0, 2.0);
+  if !test.failed(s6) || test.exitCode(s6) != 1 { return 4; }
+  if test.checked(s6) != 6 { return 5; }
   // The early view saw the failure (shared array) at its OWN count.
-  if !test::failed(early) { return 6; }
-  if test::checked(early) != 4 { return 7; }
+  if !test.failed(early) { return 6; }
+  if test.checked(early) != 4 { return 7; }
   // The failure line spells the label, want and got (shortest floats).
-  if test::report(s6) != "off by two: want 1.0, got 2.0" { return 8; }
+  if test.report(s6) != "off by two: want 1.0, got 2.0" { return 8; }
   // The suite composes: both failures sit in one run, newline-joined,
   // and the run never stopped.
-  let s7 = test::isTrue(test::eqI32(s6, "still counting", 2, 2), "cond", false);
-  if test::checked(s7) != 8 { return 9; }
-  if test::report(s7) != "off by two: want 1.0, got 2.0\\ncond: want true, got false" { return 10; }
+  let s7 = test.isTrue(test.eqI32(s6, "still counting", 2, 2), "cond", false);
+  if test.checked(s7) != 8 { return 9; }
+  if test.report(s7) != "off by two: want 1.0, got 2.0\\ncond: want true, got false" { return 10; }
   // eqF64 still refuses genuinely different values.
-  let s8 = test::eqF64(s7, "distinct", 1.5, 2.5);
-  if !test::failed(s8) { return 11; }
+  let s8 = test.eqF64(s7, "distinct", 1.5, 2.5);
+  if !test.failed(s8) { return 11; }
   0
 }
 `, "", 0],
@@ -7595,107 +7595,107 @@ fn main() -> i32 {
 
 fn main() -> i32 {
   // THE LEAP RULE.
-  if !time::isLeapYear(2000) || !time::isLeapYear(2400) || !time::isLeapYear(2024) { return 1; }
-  if time::isLeapYear(1900) || time::isLeapYear(2100) || time::isLeapYear(2023) { return 2; }
-  if time::daysInMonth(2000, 2) != 29 || time::daysInMonth(1900, 2) != 28 { return 3; }
-  if time::daysInMonth(2026, 12) != 31 || time::daysInMonth(2023, 4) != 30 { return 4; }
+  if !time.isLeapYear(2000) || !time.isLeapYear(2400) || !time.isLeapYear(2024) { return 1; }
+  if time.isLeapYear(1900) || time.isLeapYear(2100) || time.isLeapYear(2023) { return 2; }
+  if time.daysInMonth(2000, 2) != 29 || time.daysInMonth(1900, 2) != 28 { return 3; }
+  if time.daysInMonth(2026, 12) != 31 || time.daysInMonth(2023, 4) != 30 { return 4; }
   // Hinnant's era-based conversions, exact both ways, negatives in.
-  if time::daysFromCivil(1970, 1, 1) != 0 { return 5; }
-  let c0 = time::civilFromDays(0);
+  if time.daysFromCivil(1970, 1, 1) != 0 { return 5; }
+  let c0 = time.civilFromDays(0);
   if c0.0 != 1970 || c0.1 != 1 || c0.2 != 1 { return 6; }
-  let cm = time::civilFromDays(-1);
+  let cm = time.civilFromDays(-1);
   if cm.0 != 1969 || cm.1 != 12 || cm.2 != 31 { return 7; }
-  if time::daysFromCivil(1969, 12, 31) != -1 { return 8; }
-  let c1 = time::civilFromDays(11017);
+  if time.daysFromCivil(1969, 12, 31) != -1 { return 8; }
+  let c1 = time.civilFromDays(11017);
   if c1.0 != 2000 || c1.1 != 3 || c1.2 != 1 { return 9; }
-  if time::daysFromCivil(2000, 3, 1) != 11017 { return 10; }
+  if time.daysFromCivil(2000, 3, 1) != 11017 { return 10; }
   // Far past the 1900..2100 window, both directions.
-  let far = time::daysFromCivil(2920, 5, 18);
-  let cb = time::civilFromDays(far);
+  let far = time.daysFromCivil(2920, 5, 18);
+  let cb = time.civilFromDays(far);
   if cb.0 != 2920 || cb.1 != 5 || cb.2 != 18 { return 11; }
   // dayAndWall floors: -1s is 1969-12-31T23:59:59.
-  let dw = time::dayAndWall(-1);
+  let dw = time.dayAndWall(-1);
   if dw.0 != -1 || dw.1 != 86399 { return 12; }
-  let dw2 = time::dayAndWall(86400);
+  let dw2 = time.dayAndWall(86400);
   if dw2.0 != 1 || dw2.1 != 0 { return 13; }
   // RFC 3339 out: the fraction only when nonzero, always three digits.
-  if time::formatRfc3339(0, 0) != "1970-01-01T00:00:00Z" { return 14; }
-  if time::formatRfc3339(1000000000, 0) != "2001-09-09T01:46:40Z" { return 15; }
-  if time::formatRfc3339(1000000000, 500) != "2001-09-09T01:46:40.500Z" { return 16; }
+  if time.formatRfc3339(0, 0) != "1970-01-01T00:00:00Z" { return 14; }
+  if time.formatRfc3339(1000000000, 0) != "2001-09-09T01:46:40Z" { return 15; }
+  if time.formatRfc3339(1000000000, 500) != "2001-09-09T01:46:40.500Z" { return 16; }
   // The offset form: local = instant + offset, whole minutes only.
-  if time::formatRfc3339Offset(0, 0, 7200) != "1970-01-01T02:00:00+02:00" { return 17; }
-  if time::formatRfc3339Offset(0, 0, -3600) != "1969-12-31T23:00:00-01:00" { return 18; }
-  if time::formatRfc3339Offset(0, 0, 7261) != "" { return 19; }
+  if time.formatRfc3339Offset(0, 0, 7200) != "1970-01-01T02:00:00+02:00" { return 17; }
+  if time.formatRfc3339Offset(0, 0, -3600) != "1969-12-31T23:00:00-01:00" { return 18; }
+  if time.formatRfc3339Offset(0, 0, 7261) != "" { return 19; }
   // Strict parse: one- and two-digit fractions pad to milliseconds,
   // comma or dot, T or t, Z or z; the offset rides along.
-  match time::parseRfc3339("2001-09-09T01:46:40.5Z") {
-    Result::Ok(t) => {
+  match time.parseRfc3339("2001-09-09T01:46:40.5Z") {
+    Result.Ok(t) => {
       if t.0 != 1000000000 || t.1 != 500 { return 20; }
     },
-    Result::Err(_) => { return 21; },
+    Result.Err(_) => { return 21; },
   }
-  match time::parseRfc3339("2001-09-09t01:46:40,25z") {
-    Result::Ok(t) => {
+  match time.parseRfc3339("2001-09-09t01:46:40,25z") {
+    Result.Ok(t) => {
       if t.0 != 1000000000 || t.1 != 250 { return 22; }
     },
-    Result::Err(_) => { return 23; },
+    Result.Err(_) => { return 23; },
   }
-  match time::parseRfc3339("1970-01-01T02:00:00+02:00") {
-    Result::Ok(t) => {
+  match time.parseRfc3339("1970-01-01T02:00:00+02:00") {
+    Result.Ok(t) => {
       if t.0 != 0 || t.1 != 0 { return 24; }
     },
-    Result::Err(_) => { return 25; },
+    Result.Err(_) => { return 25; },
   }
   // Real calendar validation: Feb 30 named, hour 24 refused, the leap
   // second refused.
-  match time::parseRfc3339("2021-02-30T00:00:00Z") {
-    Result::Ok(_) => { return 26; },
-    Result::Err(e) => {
+  match time.parseRfc3339("2021-02-30T00:00:00Z") {
+    Result.Ok(_) => { return 26; },
+    Result.Err(e) => {
       if e.msg != "bad day" { return 27; }
     },
   }
-  match time::parseRfc3339("2021-01-01T24:00:00Z") {
-    Result::Ok(_) => { return 28; },
-    Result::Err(_) => {},
+  match time.parseRfc3339("2021-01-01T24:00:00Z") {
+    Result.Ok(_) => { return 28; },
+    Result.Err(_) => {},
   }
-  match time::parseRfc3339("1990-12-31T23:59:60Z") {
-    Result::Ok(_) => { return 29; },
-    Result::Err(_) => {},
+  match time.parseRfc3339("1990-12-31T23:59:60Z") {
+    Result.Ok(_) => { return 29; },
+    Result.Err(_) => {},
   }
   // DURATION: checked arithmetic None at the i64 ends, saturating clamps.
-  let big = time::ofSeconds(9223372036854775807i64);
-  match time::addChecked(big, time::ofSeconds(1)) {
+  let big = time.ofSeconds(9223372036854775807i64);
+  match time.addChecked(big, time.ofSeconds(1)) {
     Some(_) => { return 30; },
     None => {},
   }
-  let sat = time::addSat(big, time::ofSeconds(1));
+  let sat = time.addSat(big, time.ofSeconds(1));
   if sat.seconds != 9223372036854775807i64 { return 31; }
   // mulChecked's documented bound: |k| <= 1e9 accepted, larger None.
-  match time::mulChecked(time::ofSeconds(1), 1000000000) {
+  match time.mulChecked(time.ofSeconds(1), 1000000000) {
     Some(_) => {},
     None => { return 32; },
   }
-  match time::mulChecked(time::ofSeconds(1), 1000000001) {
+  match time.mulChecked(time.ofSeconds(1), 1000000001) {
     Some(_) => { return 33; },
     None => {},
   }
   // divModBy floors: -90s by 60s units is -2 pieces plus 30s (the
   // remainder always in [0, unit)); unit 0 answers (0, d), never a trap.
-  let dm = time::divModBy(time::ofSeconds(-90), 60);
+  let dm = time.divModBy(time.ofSeconds(-90), 60);
   if dm.0 != -2 || dm.1.seconds != 30 { return 34; }
-  let dm0 = time::divModBy(time::ofSeconds(90), 0);
+  let dm0 = time.divModBy(time.ofSeconds(90), 0);
   if dm0.0 != 0 || dm0.1.seconds != 90 { return 35; }
   // Churn: 200 format/parse round trips (fraction and none), leak-free.
   let base: i64 = 1760000000;
   let mut i = 0;
   while i < 200 {
     let ms = if i % 2 == 0 { 123 } else { 0 };
-    let stamp = time::formatRfc3339(base + i as i64, ms);
-    match time::parseRfc3339(stamp) {
-      Result::Ok(t) => {
+    let stamp = time.formatRfc3339(base + i as i64, ms);
+    match time.parseRfc3339(stamp) {
+      Result.Ok(t) => {
         if t.0 != base + i as i64 || t.1 != ms { return 36; }
       },
-      Result::Err(_) => { return 37; },
+      Result.Err(_) => { return 37; },
     }
     i += 1;
   }
@@ -7717,27 +7717,27 @@ fn main() -> i32 {
   // with nonzero low bits (they must survive: 16-bit samples ARE the
   // top half), and zero.
   let samples: Array[i32] = [-2147483647 - 1, 0x7FFF0000, 0x12340000, 0];
-  let file = wav::write(8000, 2, 16, samples);
+  let file = wav.write(8000, 2, 16, samples);
   // The canonical writer: RIFF...WAVE, nothing else.
   if file[0] != 0x52 || file[1] != 0x49 || file[2] != 0x46 || file[3] != 0x46 { return 1; }
   if file[8] != 0x57 || file[9] != 0x41 || file[10] != 0x56 || file[11] != 0x45 { return 2; }
-  match wav::read(file) {
-    Result::Ok(d) => {
+  match wav.read(file) {
+    Result.Ok(d) => {
       if d.channels != 2 || d.sampleRate != 8000 || d.bits != 16 { return 3; }
-      if d.samples.len() != 4 || wav::frameCount(d) != 2 { return 4; }
+      if d.samples.len() != 4 || wav.frameCount(d) != 2 { return 4; }
       let mut i = 0;
       while i < 4 {
         if d.samples[i] != samples[i] { return 5; }
         i += 1;
       }
     },
-    Result::Err(_) => { return 6; },
+    Result.Err(_) => { return 6; },
   }
   // 8-bit rides the (b - 128) << 24 law: the left-aligned samples round
   // trip bit-exactly through the unsigned bytes.
   let s8: Array[i32] = [0, 127 << 24, -128 << 24];
-  match wav::read(wav::write(44100, 1, 8, s8)) {
-    Result::Ok(d) => {
+  match wav.read(wav.write(44100, 1, 8, s8)) {
+    Result.Ok(d) => {
       if d.bits != 8 || d.channels != 1 || d.sampleRate != 44100 { return 7; }
       let mut i = 0;
       while i < 3 {
@@ -7745,21 +7745,21 @@ fn main() -> i32 {
         i += 1;
       }
     },
-    Result::Err(_) => { return 9; },
+    Result.Err(_) => { return 9; },
   }
   // 24-bit: v << 8, round trip exact for low-24-zero samples.
   let s24: Array[i32] = [0x12345600, -2147483647 - 1];
-  match wav::read(wav::write(8000, 1, 24, s24)) {
-    Result::Ok(d) => {
+  match wav.read(wav.write(8000, 1, 24, s24)) {
+    Result.Ok(d) => {
       if d.bits != 24 || d.samples.len() != 2 { return 10; }
       if d.samples[0] != s24[0] || d.samples[1] != s24[1] { return 11; }
     },
-    Result::Err(_) => { return 12; },
+    Result.Err(_) => { return 12; },
   }
   // 32-bit: identity for every value.
   let s32: Array[i32] = [2147483647, -2147483647 - 1, 0x01020304, -1];
-  match wav::read(wav::write(8000, 1, 32, s32)) {
-    Result::Ok(d) => {
+  match wav.read(wav.write(8000, 1, 32, s32)) {
+    Result.Ok(d) => {
       if d.bits != 32 { return 13; }
       let mut i = 0;
       while i < 4 {
@@ -7767,13 +7767,13 @@ fn main() -> i32 {
         i += 1;
       }
     },
-    Result::Err(_) => { return 15; },
+    Result.Err(_) => { return 15; },
   }
   // STRICTNESS: not a riff, and too short to even carry the header —
   // each a positioned WavErr, never a trap.
-  match wav::read("nope".intoBytes()) {
-    Result::Ok(_) => { return 16; },
-    Result::Err(e) => {
+  match wav.read("nope".intoBytes()) {
+    Result.Ok(_) => { return 16; },
+    Result.Err(e) => {
       if e.msg != "not a riff file" || e.pos != 0 { return 17; }
     },
   }
@@ -7783,16 +7783,16 @@ fn main() -> i32 {
     short.push(0x52);
     i += 1;
   }
-  match wav::read(short) {
-    Result::Ok(_) => { return 18; },
-    Result::Err(_) => {},
+  match wav.read(short) {
+    Result.Ok(_) => { return 18; },
+    Result.Err(_) => {},
   }
   // Churn: 100 write/read rounds stay leak-free.
   let mut r = 0;
   while r < 100 {
-    match wav::read(wav::write(8000, 2, 16, samples)) {
-      Result::Ok(_) => {},
-      Result::Err(_) => { return 19; },
+    match wav.read(wav.write(8000, 2, 16, samples)) {
+      Result.Ok(_) => {},
+      Result.Err(_) => { return 19; },
     }
     r += 1;
   }
@@ -7813,48 +7813,48 @@ import "std/time";
 fn main() -> i32 {
   // THE INSTANT LAW: readings in hand from atMs, compared only through
   // the helpers; the difference is exact both ways.
-  let a = clock::atMs(1000.0);
-  let b = clock::atMs(2500.0);
-  if clock::betweenMs(a, b) != 1500.0 { return 1; }
-  if clock::betweenMs(b, a) != -1500.0 { return 2; }
-  if clock::betweenMs(a, b) + clock::betweenMs(b, a) != 0.0 { return 3; }
-  if clock::betweenMs(a, a) != 0.0 { return 4; }
+  let a = clock.atMs(1000.0);
+  let b = clock.atMs(2500.0);
+  if clock.betweenMs(a, b) != 1500.0 { return 1; }
+  if clock.betweenMs(b, a) != -1500.0 { return 2; }
+  if clock.betweenMs(a, b) + clock.betweenMs(b, a) != 0.0 { return 3; }
+  if clock.betweenMs(a, a) != 0.0 { return 4; }
   // The host's monotonic clock: a later reading is never earlier;
   // sinceMs reads the clock once and subtracts.
-  let t0 = clock::now();
-  let t1 = clock::now();
-  if clock::betweenMs(t0, t1) < 0.0 { return 5; }
-  if clock::sinceMs(t0) < 0.0 { return 6; }
+  let t0 = clock.now();
+  let t1 = clock.now();
+  if clock.betweenMs(t0, t1) < 0.0 { return 5; }
+  if clock.sinceMs(t0) < 0.0 { return 6; }
   // since answers a canonical Duration, never negative.
-  let d = clock::since(t0);
+  let d = clock.since(t0);
   if d.seconds < 0 { return 7; }
   // toDuration splits whole seconds from milliseconds.
-  let td = clock::toDuration(1500.0);
+  let td = clock.toDuration(1500.0);
   if td.seconds != 1 || td.nanos != 500000000 { return 8; }
   // THE WALL VIEW: whole milliseconds since the epoch; the stamp is the
   // std/time formatter's answer for that instant, fraction only when
   // nonzero — and it parses back to the same moment.
-  let now = clock::epochMs();
+  let now = clock.epochMs();
   if now < 1600000000000 { return 9; }
-  if clock::epochRfc3339(0) != "1970-01-01T00:00:00Z" { return 10; }
-  if clock::epochRfc3339(1600000000123) != "2020-09-13T12:26:40.123Z" { return 11; }
-  if clock::epochRfc3339(1600000000000) != "2020-09-13T12:26:40Z" { return 12; }
-  match time::parseRfc3339(clock::epochRfc3339(now)) {
-    Result::Ok(t) => {
+  if clock.epochRfc3339(0) != "1970-01-01T00:00:00Z" { return 10; }
+  if clock.epochRfc3339(1600000000123) != "2020-09-13T12:26:40.123Z" { return 11; }
+  if clock.epochRfc3339(1600000000000) != "2020-09-13T12:26:40Z" { return 12; }
+  match time.parseRfc3339(clock.epochRfc3339(now)) {
+    Result.Ok(t) => {
       let frac = now % 1000;
       if t.0 != now / 1000 || t.1 != frac as i32 { return 13; }
     },
-    Result::Err(_) => { return 14; },
+    Result.Err(_) => { return 14; },
   }
   // nowRfc3339 is the wall reading of now: parsing it back lands within
   // two seconds of the epoch reading taken beside it (a wall clock may
   // step; the margin only absorbs the read boundary).
-  match time::parseRfc3339(clock::nowRfc3339()) {
-    Result::Ok(t) => {
+  match time.parseRfc3339(clock.nowRfc3339()) {
+    Result.Ok(t) => {
       let diff = t.0 - now / 1000;
       if diff < -2 || diff > 2 { return 15; }
     },
-    Result::Err(_) => { return 16; },
+    Result.Err(_) => { return 16; },
   }
   0
 }
@@ -7874,7 +7874,7 @@ fn main() -> i32 {
   // THE CALL-COUNT LAW: five default batches, exactly iters calls each.
   let mut calls = 0;
   let body = fn() -> unit { calls += 1; };
-  let r = bench::bench("probe", 20, body);
+  let r = bench.bench("probe", 20, body);
   if calls != 100 { return 1; }
   if r.batches != 5 || r.iters != 20 || r.name != "probe" { return 2; }
   // THE SPAN LAWS: every span >= 0, the minimum never above the lower
@@ -7883,21 +7883,21 @@ fn main() -> i32 {
   if r.minMs > r.medianMs { return 4; }
   if r.totalMs < r.medianMs { return 5; }
   // nsPerOp: the documented scaling, recomputed bit-exactly.
-  if bench::nsPerOpMin(r) != r.minMs * 1000000.0 / 20.0 { return 6; }
-  if bench::nsPerOpMedian(r) != r.medianMs * 1000000.0 / 20.0 { return 7; }
+  if bench.nsPerOpMin(r) != r.minMs * 1000000.0 / 20.0 { return 6; }
+  if bench.nsPerOpMedian(r) != r.medianMs * 1000000.0 / 20.0 { return 7; }
   // benchBatches spells the batch count: 3 x 7 = 21 calls.
   let mut calls2 = 0;
   let body2 = fn() -> unit { calls2 += 1; };
-  let r2 = bench::benchBatches("batched", 3, 7, body2);
+  let r2 = bench.benchBatches("batched", 3, 7, body2);
   if calls2 != 21 || r2.batches != 3 || r2.iters != 7 { return 8; }
   // Counts below 1 run as 1 — one batch of one call.
   let mut calls3 = 0;
   let body3 = fn() -> unit { calls3 += 1; };
-  let r3 = bench::benchBatches("coerced", 0, 0, body3);
+  let r3 = bench.benchBatches("coerced", 0, 0, body3);
   if calls3 != 1 || r3.batches != 1 || r3.iters != 1 { return 9; }
   // summarize renders one plain line naming the counts (the spans are
   // the machine's; the prefix is not).
-  let line = bench::summarize(r);
+  let line = bench.summarize(r);
   let pre = "probe: batches=5 iters=20 min=";
   let cs = line.chars();
   let pcs = pre.chars();
@@ -7923,28 +7923,28 @@ fn main() -> i32 {
 fn main() -> i32 {
   // Splat is the only scalar-to-vector constructor; the lane reads are
   // the immediate-index methods.
-  let a = simd::i32x4Splat(10);
-  let b = simd::i32x4Splat(3);
-  let sum = simd::i32x4Add(a, b);
+  let a = simd.i32x4Splat(10);
+  let b = simd.i32x4Splat(3);
+  let sum = simd.i32x4Add(a, b);
   if sum.i32x4ExtractLane(0) != 13 || sum.i32x4ExtractLane(3) != 13 { return 1; }
-  let prod = simd::i32x4Mul(a, b);
+  let prod = simd.i32x4Mul(a, b);
   if prod.i32x4ExtractLane(1) != 30 { return 2; }
-  let dif = simd::i32x4Sub(a, b);
+  let dif = simd.i32x4Sub(a, b);
   if dif.i32x4ExtractLane(2) != 7 { return 3; }
   // Bitwise lanes.
-  let m = simd::i32x4Splat(0xF0F0);
-  let n = simd::i32x4Splat(0x0FF0);
-  if simd::i32x4And(m, n).i32x4ExtractLane(0) != 0x00F0 { return 4; }
-  if simd::i32x4Or(m, n).i32x4ExtractLane(0) != 0xFFF0 { return 5; }
-  if simd::i32x4Xor(m, n).i32x4ExtractLane(0) != 0xFF00 { return 6; }
+  let m = simd.i32x4Splat(0xF0F0);
+  let n = simd.i32x4Splat(0x0FF0);
+  if simd.i32x4And(m, n).i32x4ExtractLane(0) != 0x00F0 { return 4; }
+  if simd.i32x4Or(m, n).i32x4ExtractLane(0) != 0xFFF0 { return 5; }
+  if simd.i32x4Xor(m, n).i32x4ExtractLane(0) != 0xFF00 { return 6; }
   // f32 lanes: exact through toBits (no float equality in the check).
-  let x = simd::f32x4Splat(2.0);
-  let y = simd::f32x4Splat(0.5);
-  let q = simd::f32x4Div(x, y);
+  let x = simd.f32x4Splat(2.0);
+  let y = simd.f32x4Splat(0.5);
+  let q = simd.f32x4Div(x, y);
   if (q.f32x4ExtractLane(0) as i32) != 4 { return 7; }
-  let r = simd::f32x4Sqrt(simd::f32x4Splat(16.0));
+  let r = simd.f32x4Sqrt(simd.f32x4Splat(16.0));
   if (r.f32x4ExtractLane(1) as i32) != 4 { return 8; }
-  let neg = simd::f32x4Neg(simd::f32x4Splat(1.5));
+  let neg = simd.f32x4Neg(simd.f32x4Splat(1.5));
   if (neg.f32x4ExtractLane(2) as i32) != -1 { return 9; }
   // The window spellings over an Array[i32]: store, load back.
   let mut xs: Array[i32] = Array.new();
@@ -7953,8 +7953,8 @@ fn main() -> i32 {
     xs.push(i);
     i += 1;
   }
-  simd::storeI32x4(xs, 4, simd::i32x4Splat(99));
-  let back = simd::loadI32x4(xs, 4);
+  simd.storeI32x4(xs, 4, simd.i32x4Splat(99));
+  let back = simd.loadI32x4(xs, 4);
   if back.i32x4ExtractLane(0) != 99 || xs[4] != 99 || xs[7] != 99 { return 10; }
   if xs[3] != 3 || xs.get(3) != 3 { return 11; }
   // The Bytes windows at a byte index (unaligned lands fine).
@@ -7964,8 +7964,8 @@ fn main() -> i32 {
     bs.push(0);
     k += 1;
   }
-  simd::storeBytesI32x4(bs, 4, simd::i32x4Splat(7));
-  let bb = simd::loadBytesI32x4(bs, 4);
+  simd.storeBytesI32x4(bs, 4, simd.i32x4Splat(7));
+  let bb = simd.loadBytesI32x4(bs, 4);
   if bb.i32x4ExtractLane(1) != 7 { return 12; }
   if bs[4] != 7 || bs[5] != 0 || bs[8] != 7 || bs[12] != 7 || bs[16] != 7 || bs[20] != 0 { return 13; }
   0
@@ -7979,21 +7979,21 @@ fn main() -> i32 {
   // pushed element (no call-counting closure machinery beyond a light fn).
   // `for x in lo..hi`: both bounds evaluate exactly once before the loop.
   // The sum is 0+1+2 = 6, two pushes (lo, hi) -> 302.
-  ["evalorder/range-bounds-once", 'fn main() -> i32 {\n  let calls: Array[i32] = Array.new();\n  let lo = fn() -> i32 { calls.push(1); 0 };\n  let hi = fn() -> i32 { calls.push(1); 3 };\n  let mut s = 0;\n  for x in lo()..hi() {\n    s += x;\n  }\n  return s * 100 + calls.len();\n}\n', "", 302],
+  ["evalorder/range-bounds-once", 'fn main() -> i32 {\n  let mut calls: Array[i32] = Array.new();\n  let lo = fn() -> i32 { calls.push(1); 0 };\n  let hi = fn() -> i32 { calls.push(1); 3 };\n  let mut s = 0;\n  for x in lo()..hi() {\n    s += x;\n  }\n  return s * 100 + calls.len();\n}\n', "", 302],
   // A match evaluates its scrutinee once: the arms read the value, they do
   // not re-run the expression. arm 7 taken, one call -> 21.
-  ["evalorder/match-scrutinee-once", 'fn main() -> i32 {\n  let calls: Array[i32] = Array.new();\n  let mk = fn() -> i32 { calls.push(1); 7 };\n  let v = match mk() {\n    0 => 1,\n    7 => 2,\n    _ => 3,\n  };\n  return v * 10 + calls.len();\n}\n', "", 21],
+  ["evalorder/match-scrutinee-once", 'fn main() -> i32 {\n  let mut calls: Array[i32] = Array.new();\n  let mk = fn() -> i32 { calls.push(1); 7 };\n  let v = match mk() {\n    0 => 1,\n    7 => 2,\n    _ => 3,\n  };\n  return v * 10 + calls.len();\n}\n', "", 21],
   // Set iteration visits ONE snapshot of the live elements: adds and the
   // removal of the current element inside the body cannot extend or shift
   // what the running loop visits. Three original elements -> 3.
-  ["evalorder/set-mutation-trap", 'fn main() -> i32 {\n  let s: Set[i32] = Set.new();\n  s.add(1);\n  s.add(2);\n  s.add(3);\n  let mut n = 0;\n  for x in s {\n    n += 1;\n    s.add(100 + n);\n    s.remove(x);\n  }\n  return n;\n}\n',
+  ["evalorder/set-mutation-trap", 'fn main() -> i32 {\n  let mut s: Set[i32] = Set.new();\n  s.add(1);\n  s.add(2);\n  s.add(3);\n  let mut n = 0;\n  for x in s {\n    n += 1;\n    s.add(100 + n);\n    s.remove(x);\n  }\n  return n;\n}\n',
     "TRAP-KIND", { kind: 11, index: 3, length: 5, msg: "map changed during iteration" }],
   // Array iteration reads the element count once at loop entry: pushes
   // inside the body do not extend the walk. 1+2+3 = 6, 3+3 elements -> 606.
-  ["evalorder/array-count-once-at-entry", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  let mut n = 0;\n  for x in a {\n    n += x;\n    a.push(10 * x);\n  }\n  return n * 100 + a.len();\n}\n', "", 606],
+  ["evalorder/array-count-once-at-entry", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  let mut n = 0;\n  for x in a {\n    n += x;\n    a.push(10 * x);\n  }\n  return n * 100 + a.len();\n}\n', "", 606],
   // Bytes iteration: the same count-once law ("like for arrays"). Bytes are
   // pushed inside the body and the walk stays at the entry length.
-  ["evalorder/bytes-count-once-at-entry", 'fn main() -> i32 {\n  let b = Bytes.new();\n  b.push(1);\n  b.push(2);\n  b.push(3);\n  let mut n = 0;\n  for v in b {\n    n += v as i32;\n    b.push(10);\n  }\n  return n * 100 + b.len();\n}\n', "", 606],
+  ["evalorder/bytes-count-once-at-entry", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(1);\n  b.push(2);\n  b.push(3);\n  let mut n = 0;\n  for v in b {\n    n += v as i32;\n    b.push(10);\n  }\n  return n * 100 + b.len();\n}\n', "", 606],
   // Shadowing: the new binding's initializer evaluates in the OLD scope, so
   // a closure written there captures the shadowed binding. get() reads x=1,
   // the new x is 2 -> 12.
@@ -8001,42 +8001,42 @@ fn main() -> i32 {
   // An immutable capture of a mutable collection takes a second owning
   // reference to the SAME table: a set/push through the closure is visible
   // through the outer binding. got=5, both reads 5, one element -> 551.
-  ["closure/immutable-capture-aliases-table", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let put = fn(k: string, v: i32) -> i32 { m.set(k, v); 0 };\n  put("a", 5);\n  let got = match m.get("a") {\n    Some(v) => v,\n    None => 0,\n  };\n  let xs: Array[i32] = Array.new();\n  let push1 = fn(v: i32) -> i32 { xs.push(v); 0 };\n  push1(7);\n  return got * 100 + m.get("a").unwrapOr(0) * 10 + xs.len();\n}\n', "", 551],
+  ["closure/immutable-capture-aliases-table", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  let put = fn(k: string, v: i32) -> i32 { m.set(k, v); 0 };\n  put("a", 5);\n  let got = match m.get("a") {\n    Some(v) => v,\n    None => 0,\n  };\n  let mut xs: Array[i32] = Array.new();\n  let push1 = fn(v: i32) -> i32 { xs.push(v); 0 };\n  push1(7);\n  return got * 100 + m.get("a").unwrapOr(0) * 10 + xs.len();\n}\n', "", 551],
 
-["modsurf/pub-surface-import", 'MODSURF import "lib";\n\nfn main() -> i32 {\n  let m = lib::Meter { v: 7 };\n  let u = lib::Unit::M;\n  let rendered = match u { lib::Unit::M => m.labeled(), lib::Unit::Cm => 0 };\n  let scaled = lib::scaled(5);\n  println("${lib::SCALE} ${rendered} ${scaled}");\n  return lib::SCALE + rendered + scaled;\n}\n', "3 7 15\n", 25],
-["pub/root-surface-kinds", 'pub struct Pt {\n  x: i32\n}\npub enum Side {\n  L,\n  R(i32)\n}\npub trait Spot {\n  fn at(self) -> i32;\n}\npub const K: i32 = 4;\nimpl Spot for Pt {\n  fn at(self) -> i32 {\n    self.x\n  }\n}\nfn main() -> i32 {\n  let p = Pt { x: 6 };\n  let hit = match Side::R(2) {\n    Side::L => 0,\n    Side::R(n) => n,\n  };\n  return p.at() * K + hit;\n}\n', "", 26],
+["modsurf/pub-surface-import", 'MODSURF import "lib";\n\nfn main() -> i32 {\n  let m = lib.Meter { v: 7 };\n  let u = lib.Unit.M;\n  let rendered = match u { lib.Unit.M => m.labeled(), lib.Unit.Cm => 0 };\n  let scaled = lib.scaled(5);\n  println("${lib.SCALE} ${rendered} ${scaled}");\n  return lib.SCALE + rendered + scaled;\n}\n', "3 7 15\n", 25],
+["pub/root-surface-kinds", 'pub struct Pt {\n  x: i32\n}\npub enum Side {\n  L,\n  R(i32)\n}\npub trait Spot {\n  fn at(self) -> i32;\n}\npub const K: i32 = 4;\nimpl Spot for Pt {\n  fn at(self) -> i32 {\n    self.x\n  }\n}\nfn main() -> i32 {\n  let p = Pt { x: 6 };\n  let hit = match Side.R(2) {\n    Side.L => 0,\n    Side.R(n) => n,\n  };\n  return p.at() * K + hit;\n}\n', "", 26],
 ["err/from-bridge-std", "STDDEP " + `import "std/geom";
 import "std/image";
 import "std/svg";
 
 enum AppErr {
-  Svg(svg::SvgErr),
+  Svg(svg.SvgErr),
 }
 
-impl From[svg::SvgErr] for AppErr {
-  fn from(e: svg::SvgErr) -> AppErr {
-    return AppErr::Svg(e);
+impl From[svg.SvgErr] for AppErr {
+  fn from(e: svg.SvgErr) -> AppErr {
+    return AppErr.Svg(e);
   }
 }
 
 fn render() -> Result[i32, AppErr] {
-  let fill = svg::SvgFill {
-    transform: geom::matScale(1.0e308, 1.0e308),
-    rule: geom::FillRule::Nonzero,
+  let fill = svg.SvgFill {
+    transform: geom.matScale(1.0e308, 1.0e308),
+    rule: geom.FillRule.Nonzero,
     tol: 0.25,
     r: 200,
     g: 20,
     b: 60,
   };
-  let n = svg::fillPath(image::newImage(6, 6), "M 3 1 L 4 1 L 4 4 Z", fill)?;
-  return Result::Ok(n);
+  let n = svg.fillPath(image.newImage(6, 6), "M 3 1 L 4 1 L 4 4 Z", fill)?;
+  return Result.Ok(n);
 }
 
 fn main() -> i32 {
   match render() {
-    Result::Ok(n) => println("painted \${n}"),
-    Result::Err(AppErr::Svg(svg::SvgErr::BadArgs(m, p))) => println("refused \${m}@\${p}"),
-    Result::Err(_) => println("refused other"),
+    Result.Ok(n) => println("painted \${n}"),
+    Result.Err(AppErr.Svg(svg.SvgErr.BadArgs(m, p))) => println("refused \${m}@\${p}"),
+    Result.Err(_) => println("refused other"),
   }
   0
 }
@@ -8044,31 +8044,31 @@ fn main() -> i32 {
 ["random/rng-object-equivalence", "STDDEP " + `import "std/random";
 
 fn main() -> i32 {
-  let mut r = random::new(424242);
-  let mut x = random::xoshiro256new(424242);
+  let mut r = random.new(424242);
+  let mut x = random.xoshiro256new(424242);
   let mut i = 0;
   while i < 2000 {
     let a = r.nextInt(0, 1000000);
-    let p = random::nextIntIn(x, 0, 1000000);
+    let p = random.nextIntIn(x, 0, 1000000);
     x = p.0;
     if a != p.1 { return 1; }
     let b = r.nextF64();
-    let q = random::nextF64(x);
+    let q = random.nextF64(x);
     x = q.0;
     if b != q.1 { return 2; }
     let g = r.nextGauss();
-    let gp = random::nextGauss(x);
+    let gp = random.nextGauss(x);
     x = gp.0;
     if g != gp.1 { return 3; }
     i += 1;
   }
   let snap = r.save();
   let a = r.nextInt(0, 100);
-  let p4 = random::nextIntIn(x, 0, 100);
+  let p4 = random.nextIntIn(x, 0, 100);
   x = p4.0;
-  let mut r2 = random::restore(snap);
+  let mut r2 = random.restore(snap);
   let b = r2.nextInt(0, 100);
-  let p = random::nextIntIn(snap, 0, 100);
+  let p = random.nextIntIn(snap, 0, 100);
   if a != b || a != p.1 || a != p4.1 { return 4; }
   let n = 5000;
   let mut xs: Array[i32] = Array.new();
@@ -8079,16 +8079,16 @@ fn main() -> i32 {
     ys.push(i);
     i += 1;
   }
-  let obj = random::shuffle(r.save(), xs);
-  r = random::restore(obj.state);
-  let pure = random::shuffle(x, ys);
+  let obj = random.shuffle(r.save(), xs);
+  r = random.restore(obj.state);
+  let pure = random.shuffle(x, ys);
   i = 0;
   while i < n {
     if obj.items[i] != pure.items[i] { return 5; }
     i += 1;
   }
   let on = r.nextInt(0, 1000000000);
-  let pn = random::nextIntIn(pure.state, 0, 1000000000);
+  let pn = random.nextIntIn(pure.state, 0, 1000000000);
   if on != pn.1 { return 6; }
   0
 }
@@ -8122,7 +8122,7 @@ fn main() -> i32 {
   // spells: dot(3,4)=25 -> 250, unit()=7, variant B -> 200. The bare stem
   // would be the collision (alias/collision-reject pins that); the aliases
   // make the pair legal.
-  ["alias/two-same-stem-run", 'ALIAS import "a/util.rho" as ua;\nimport "b/util.rho" as ub;\nfn main() -> i32 {\n  let p = ua::Point { x: 3, y: 4 };\n  return ua::dot(p, p) * 10 + ub::unit() + match ua::Kind::B { ua::Kind::A => 1, ua::Kind::B => 2 } * 100;\n}\n', "", 457],
+  ["alias/two-same-stem-run", 'ALIAS import "a/util.rho" as ua;\nimport "b/util.rho" as ub;\nfn main() -> i32 {\n  let p = ua.Point { x: 3, y: 4 };\n  return ua.dot(p, p) * 10 + ub.unit() + match ua.Kind.B { ua.Kind.A => 1, ua.Kind.B => 2 } * 100;\n}\n', "", 457],
   // The same two units imported by their bare stems in one file: one error,
   // naming both lines and the `as` fix — the per-file collision law.
   ["alias/collision-reject", 'ALIAS-COLLIDE both bind the module name \'util\'|import "a/util.rho";\nimport "b/util.rho";\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
@@ -8210,7 +8210,7 @@ fn main() -> i32 {
   // A zero COUNT is empty; the one-argument CAPACITY forms keep their clamp
   // (a hint clamps, a length traps) — both laws side by side.
   ["array/new-fill-count-zero-and-clamp",
-    'fn main() -> i32 {\n  let empty: Array[i32] = Array.new(0, 5);\n  let hinted: Array[i32] = Array.new(0 - 5);\n  hinted.push(3);\n  let bempty = Bytes.new(0, 7);\n  let bhinted = Bytes.new(0 - 5);\n  bhinted.push(3);\n  return (empty.len() + bempty.len()) * 10 + hinted.len() + bhinted.len();\n}\n',
+    'fn main() -> i32 {\n  let empty: Array[i32] = Array.new(0, 5);\n  let mut hinted: Array[i32] = Array.new(0 - 5);\n  hinted.push(3);\n  let bempty = Bytes.new(0, 7);\n  let mut bhinted = Bytes.new(0 - 5);\n  bhinted.push(3);\n  return (empty.len() + bempty.len()) * 10 + hinted.len() + bhinted.len();\n}\n',
     "", 2],
 
   // std/io's driver law table: the exact stdout the io probe pins (the
@@ -8251,26 +8251,26 @@ fn main() -> i32 {
 import "std/io";
 import "std/hex";
 
-fn checkL(v: Result[i64, codec::CdcErr], want: i64, code: i32) -> i32 {
+fn checkL(v: Result[i64, codec.CdcErr], want: i64, code: i32) -> i32 {
   match v {
-    Result::Ok(x) => {
+    Result.Ok(x) => {
       if x != want { return code; }
     },
-    Result::Err(_) => { return code; },
+    Result.Err(_) => { return code; },
   }
   0
 }
 
 fn main() -> i32 {
-  let mut e = codec::encoder();
+  let mut e = codec.encoder();
   e.rawUvarint(0);
   e.rawUvarint(127);
   e.rawUvarint(128);
   e.rawUvarint(16384);
   e.rawUvarint(0 - 1i64);
-  if hex::encode(e.intoBytes(), false) != "007f8001808001ffffffffffffffffff01" { return 1; }
-  let mut r = io::overBytes(e.intoBytes());
-  let mut d = codec::decoder(r);
+  if hex.encode(e.intoBytes(), false) != "007f8001808001ffffffffffffffffff01" { return 1; }
+  let mut r = io.overBytes(e.intoBytes());
+  let mut d = codec.decoder(r);
   let c = checkL(d.uvarint(), 0, 2);
   if c != 0 { return c; }
   let c = checkL(d.uvarint(), 127, 3);
@@ -8281,14 +8281,14 @@ fn main() -> i32 {
   if c != 0 { return c; }
   let c = checkL(d.uvarint(), 0 - 1i64, 6);
   if c != 0 { return c; }
-  let mut e2 = codec::encoder();
+  let mut e2 = codec.encoder();
   e2.rawSvarint(0);
   e2.rawSvarint(0 - 1i64);
   e2.rawSvarint(64);
   e2.rawSvarint(0 - 9223372036854775807i64 - 1);
-  if hex::encode(e2.intoBytes(), false) != "007fc0008080808080808080807f" { return 7; }
-  let mut r2 = io::overBytes(e2.intoBytes());
-  let mut d2 = codec::decoder(r2);
+  if hex.encode(e2.intoBytes(), false) != "007fc0008080808080808080807f" { return 7; }
+  let mut r2 = io.overBytes(e2.intoBytes());
+  let mut d2 = codec.decoder(r2);
   let c = checkL(d2.svarint(), 0, 8);
   if c != 0 { return c; }
   let c = checkL(d2.svarint(), 0 - 1i64, 9);
@@ -8298,46 +8298,46 @@ fn main() -> i32 {
   let c = checkL(d2.svarint(), 0 - 9223372036854775807i64 - 1, 11);
   if c != 0 { return c; }
   // The tagged round trip over every wire type.
-  let mut e3 = codec::encoder();
+  let mut e3 = codec.encoder();
   let _ = e3.varint(1, 1337);
   let _ = e3.svarint(2, 0 - 2);
   let _ = e3.text(3, "temp");
   let _ = e3.fixed32(4, 3300);
   let _ = e3.fixed64(5, 1234567890123i64);
-  let mut r3 = io::overBytes(e3.intoBytes());
-  let mut d3 = codec::decoder(r3);
+  let mut r3 = io.overBytes(e3.intoBytes());
+  let mut d3 = codec.decoder(r3);
   let c = checkL(d3.uvarintField(1), 1337, 12);
   if c != 0 { return c; }
   let c = checkL(d3.svarintField(2), 0 - 2, 13);
   if c != 0 { return c; }
   match d3.bytesField(3) {
-    Result::Ok(b) => {
+    Result.Ok(b) => {
       if b.len() != 4 { return 14; }
     },
-    Result::Err(_) => { return 14; },
+    Result.Err(_) => { return 14; },
   }
   match d3.fixed32Field(4) {
-    Result::Ok(v) => { if v != 3300 { return 15; } },
-    Result::Err(_) => { return 15; },
+    Result.Ok(v) => { if v != 3300 { return 15; } },
+    Result.Err(_) => { return 15; },
   }
   let c = checkL(d3.fixed64Field(5), 1234567890123i64, 16);
   if c != 0 { return c; }
   match d3.tag() {
-    Result::Ok(Option::None) => {},
+    Result.Ok(Option.None) => {},
     _ => { return 17; },
   }
   // The refusal ladder: every case positioned, nothing trapping.
-  let mut e4 = codec::encoder();
-  if let Result::Ok(_) = e4.writeTag(0, codec::WIRE_VARINT) { return 18; }
+  let mut e4 = codec.encoder();
+  if let Result.Ok(_) = e4.writeTag(0, codec.WIRE_VARINT) { return 18; }
   // The encoder writes the wire type it is told (the caller's law: the
   // WIRE_* constants); the DECODER refuses the ones the scheme does not
   // define.
-  let mut e5 = codec::encoder();
-  if let Result::Err(_) = e5.writeTag(1, 7) { return 19; }
-  let mut r8 = io::overBytes(e5.intoBytes());
-  let mut d8 = codec::decoder(r8);
+  let mut e5 = codec.encoder();
+  if let Result.Err(_) = e5.writeTag(1, 7) { return 19; }
+  let mut r8 = io.overBytes(e5.intoBytes());
+  let mut d8 = codec.decoder(r8);
   match d8.tag() {
-    Result::Err(codec::CdcErr::BadTag(_, 0)) => {},
+    Result.Err(codec.CdcErr.BadTag(_, 0)) => {},
     _ => { return 19; },
   }
   let mut raw = Bytes.new();
@@ -8346,10 +8346,10 @@ fn main() -> i32 {
     raw.push(0x80);
     i += 1;
   }
-  let mut r4 = io::overBytes(raw);
-  let mut d4 = codec::decoder(r4);
+  let mut r4 = io.overBytes(raw);
+  let mut d4 = codec.decoder(r4);
   match d4.uvarint() {
-    Result::Err(codec::CdcErr::Overlong(0)) => {},
+    Result.Err(codec.CdcErr.Overlong(0)) => {},
     _ => { return 20; },
   }
   let mut raw2 = Bytes.new();
@@ -8359,10 +8359,10 @@ fn main() -> i32 {
     i2 += 1;
   }
   raw2.push(0x7E);
-  let mut r5 = io::overBytes(raw2);
-  let mut d5 = codec::decoder(r5);
+  let mut r5 = io.overBytes(raw2);
+  let mut d5 = codec.decoder(r5);
   match d5.uvarint() {
-    Result::Err(codec::CdcErr::Overlong(0)) => {},
+    Result.Err(codec.CdcErr.Overlong(0)) => {},
     _ => { return 21; },
   }
   let mut raw3 = Bytes.new();
@@ -8372,21 +8372,21 @@ fn main() -> i32 {
     i3 += 1;
   }
   raw3.push(0x40);
-  let mut r6 = io::overBytes(raw3);
-  let mut d6 = codec::decoder(r6);
+  let mut r6 = io.overBytes(raw3);
+  let mut d6 = codec.decoder(r6);
   match d6.svarint() {
-    Result::Err(codec::CdcErr::Overlong(0)) => {},
+    Result.Err(codec.CdcErr.Overlong(0)) => {},
     _ => { return 22; },
   }
   // The hostile length: a length-delimited field whose varint claims
   // far more than the message holds, refused before anything is pulled.
-  let mut e6 = codec::encoder();
-  if let Result::Err(_) = e6.writeTag(2, codec::WIRE_LEN) { return 23; }
+  let mut e6 = codec.encoder();
+  if let Result.Err(_) = e6.writeTag(2, codec.WIRE_LEN) { return 23; }
   e6.rawUvarint(5000);
-  let mut r7 = io::overBytes(e6.intoBytes());
-  let mut d7 = codec::decoder(r7);
+  let mut r7 = io.overBytes(e6.intoBytes());
+  let mut d7 = codec.decoder(r7);
   match d7.bytesField(2) {
-    Result::Err(codec::CdcErr::Truncated(1)) => {},
+    Result.Err(codec.CdcErr.Truncated(1)) => {},
     _ => { return 24; },
   }
   0
@@ -8415,51 +8415,51 @@ fn recording() -> Array[i32] {
 
 fn main() -> i32 {
   let rec = recording();
-  let wire = Bytes.new(rec.len());
+  let mut wire = Bytes.new(rec.len());
   for b in rec {
     wire.push(b);
   }
   if wire.len() != 36 { return 1; }
-  let mut r = io::overBytes(wire);
+  let mut r = io.overBytes(wire);
   let got = match r.readUntil(0) {
-    Result::Ok(f) => f,
-    Result::Err(_) => { return 2; },
+    Result.Ok(f) => f,
+    Result.Err(_) => { return 2; },
   };
-  let payload = match codec::unframeCrc32(got) {
-    Result::Ok(payload) => payload,
-    Result::Err(_) => { return 3; },
+  let payload = match codec.unframeCrc32(got) {
+    Result.Ok(payload) => payload,
+    Result.Err(_) => { return 3; },
   };
   if payload.len() != 30 { return 4; }
-  let mut pr = io::overBytes(payload);
-  let mut d = codec::decoder(pr);
+  let mut pr = io.overBytes(payload);
+  let mut d = codec.decoder(pr);
   let seq = match d.uvarintField(1) {
-    Result::Ok(v) => v,
-    Result::Err(_) => { return 5; },
+    Result.Ok(v) => v,
+    Result.Err(_) => { return 5; },
   };
   if seq != 1337 { return 6; }
   let flags = match d.uvarintField(2) {
-    Result::Ok(v) => v,
-    Result::Err(_) => { return 7; },
+    Result.Ok(v) => v,
+    Result.Err(_) => { return 7; },
   };
   if flags != 7 { return 8; }
   let label = match d.bytesField(3) {
-    Result::Ok(b) => b,
-    Result::Err(_) => { return 9; },
+    Result.Ok(b) => b,
+    Result.Err(_) => { return 9; },
   };
   if label.len() != 4 || label[0] != 116 { return 10; }
   let mv = match d.fixed32Field(4) {
-    Result::Ok(v) => v,
-    Result::Err(_) => { return 11; },
+    Result.Ok(v) => v,
+    Result.Err(_) => { return 11; },
   };
   if mv != 3300 { return 12; }
   let us = match d.fixed64Field(5) {
-    Result::Ok(v) => v,
-    Result::Err(_) => { return 13; },
+    Result.Ok(v) => v,
+    Result.Err(_) => { return 13; },
   };
   if us != 1234567890123i64 { return 14; }
   let pad = match d.bytesField(6) {
-    Result::Ok(b) => b,
-    Result::Err(_) => { return 15; },
+    Result.Ok(b) => b,
+    Result.Err(_) => { return 15; },
   };
   if pad.len() != 3 || pad[0] != 0 || pad[1] != 200 || pad[2] != 0 { return 16; }
   // The hostile half: every truncation refused, positioned, and the
@@ -8474,11 +8474,11 @@ fn main() -> i32 {
       k += 1;
     }
     match decodePrefix(prefix) {
-      Option::Some(p) => {
+      Option.Some(p) => {
         if p < 0 || p > t { return 17; }
         refused += 1;
       },
-      Option::None => { return 18; },
+      Option.None => { return 18; },
     }
     t += 1;
   }
@@ -8494,8 +8494,8 @@ fn main() -> i32 {
     k += 1;
   }
   match decodePrefix(bad) {
-    Option::Some(_) => {},
-    Option::None => { return 20; },
+    Option.Some(_) => {},
+    Option.None => { return 20; },
   }
   0
 }
@@ -8504,36 +8504,36 @@ fn main() -> i32 {
 // harness): the frame through readUntil, unframeCrc32 and the six typed
 // field reads, None only when everything decoded.
 fn decodePrefix(wire: Bytes) -> Option[i32] {
-  let mut r = io::overBytes(wire);
+  let mut r = io.overBytes(wire);
   let got = match r.readUntil(0) {
-    Result::Err(e) => { return Option::Some(io::errPos(e)); },
-    Result::Ok(f) => f,
+    Result.Err(e) => { return Option.Some(io.errPos(e)); },
+    Result.Ok(f) => f,
   };
-  let payload = match codec::unframeCrc32(got) {
-    Result::Ok(payload) => payload,
-    Result::Err(e) => { return Option::Some(codec::errPos(e)); },
+  let payload = match codec.unframeCrc32(got) {
+    Result.Ok(payload) => payload,
+    Result.Err(e) => { return Option.Some(codec.errPos(e)); },
   };
-  let mut pr = io::overBytes(payload);
-  let mut d = codec::decoder(pr);
-  if let Result::Err(e) = d.uvarintField(1) {
-    return Option::Some(codec::errPos(e));
+  let mut pr = io.overBytes(payload);
+  let mut d = codec.decoder(pr);
+  if let Result.Err(e) = d.uvarintField(1) {
+    return Option.Some(codec.errPos(e));
   }
-  if let Result::Err(e) = d.uvarintField(2) {
-    return Option::Some(codec::errPos(e));
+  if let Result.Err(e) = d.uvarintField(2) {
+    return Option.Some(codec.errPos(e));
   }
-  if let Result::Err(e) = d.bytesField(3) {
-    return Option::Some(codec::errPos(e));
+  if let Result.Err(e) = d.bytesField(3) {
+    return Option.Some(codec.errPos(e));
   }
-  if let Result::Err(e) = d.fixed32Field(4) {
-    return Option::Some(codec::errPos(e));
+  if let Result.Err(e) = d.fixed32Field(4) {
+    return Option.Some(codec.errPos(e));
   }
-  if let Result::Err(e) = d.fixed64Field(5) {
-    return Option::Some(codec::errPos(e));
+  if let Result.Err(e) = d.fixed64Field(5) {
+    return Option.Some(codec.errPos(e));
   }
-  if let Result::Err(e) = d.bytesField(6) {
-    return Option::Some(codec::errPos(e));
+  if let Result.Err(e) = d.bytesField(6) {
+    return Option.Some(codec.errPos(e));
   }
-  Option::None
+  Option.None
 }
 `, "", 0],
 
@@ -8620,63 +8620,63 @@ fn decodePrefix(wire: Bytes) -> Option[i32] {
   ["decimal/money-laws-leakfree", "STDDEP " + `import "std/decimal";
 
 fn main() -> i32 {
-  let a = decimal::fromString("0.1").0;
-  let b = decimal::fromString("0.2").0;
-  let c = decimal::fromString("0.3").0;
+  let a = decimal.fromString("0.1").0;
+  let b = decimal.fromString("0.2").0;
+  let c = decimal.fromString("0.3").0;
   if a + b != c { return 1; }
-  println(decimal::toDecimalString(a + b));
-  let d = decimal::fromString("-17014118346046923173168730371588410.5727").0;
-  let back = decimal::fromString(decimal::toDecimalString(d)).0;
+  println(decimal.toDecimalString(a + b));
+  let d = decimal.fromString("-17014118346046923173168730371588410.5727").0;
+  let back = decimal.fromString(decimal.toDecimalString(d)).0;
   if back != d { return 2; }
-  println(decimal::toDecimalString(d));
-  if decimal::fromString("1.0").0 != decimal::fromString("1.00").0 { return 3; }
-  println(decimal::compare(decimal::fromString("1.0").0, decimal::fromString("1.00").0));
-  if decimal::toF64(decimal::fromString("0.1").0) != 0.1 { return 4; }
-  println(decimal::toF64(decimal::fromString("-12.75").0));
+  println(decimal.toDecimalString(d));
+  if decimal.fromString("1.0").0 != decimal.fromString("1.00").0 { return 3; }
+  println(decimal.compare(decimal.fromString("1.0").0, decimal.fromString("1.00").0));
+  if decimal.toF64(decimal.fromString("0.1").0) != 0.1 { return 4; }
+  println(decimal.toF64(decimal.fromString("-12.75").0));
   0
 }
 `, "0.3\n-17014118346046923173168730371588410.5727\n0\n-12.75\n", 0],
   ["decimal/overflow-law-leakfree", "STDDEP " + `import "std/decimal";
 
 fn main() -> i32 {
-  let mx = decimal::fromString("170141183460469231731687303715884105727").0;
-  let one = decimal::fromI64(1);
-  println(decimal::toDecimalString(decimal::add(mx, one)));
-  println(decimal::toDecimalString(decimal::sub(one, mx)));
-  println(decimal::toDecimalString(decimal::add(decimal::fromString("860000000000000000000000000000000000.00").0, decimal::fromString("860000000000000000000000000000000000.00").0)));
-  println(decimal::toDecimalString(decimal::div(mx, decimal::fromI64(0), 2, decimal::Round::HalfAway)));
-  println(decimal::toDecimalString(decimal::div(decimal::fromI64(0), decimal::fromI64(0), 2, decimal::Round::HalfAway)));
-  println(decimal::toDecimalString(decimal::mul(decimal::fromString("1.000000000000000001").0, decimal::fromString("3.000000000000000002").0)));
+  let mx = decimal.fromString("170141183460469231731687303715884105727").0;
+  let one = decimal.fromI64(1);
+  println(decimal.toDecimalString(decimal.add(mx, one)));
+  println(decimal.toDecimalString(decimal.sub(one, mx)));
+  println(decimal.toDecimalString(decimal.add(decimal.fromString("860000000000000000000000000000000000.00").0, decimal.fromString("860000000000000000000000000000000000.00").0)));
+  println(decimal.toDecimalString(decimal.div(mx, decimal.fromI64(0), 2, decimal.Round.HalfAway)));
+  println(decimal.toDecimalString(decimal.div(decimal.fromI64(0), decimal.fromI64(0), 2, decimal.Round.HalfAway)));
+  println(decimal.toDecimalString(decimal.mul(decimal.fromString("1.000000000000000001").0, decimal.fromString("3.000000000000000002").0)));
   0
 }
 `, "170141183460469231731687303715884105727\n-170141183460469231731687303715884105726\n1720000000000000000000000000000000000.0\n170141183460469231731687303715884105727\n0.00\n3.000000000000000005\n", 0],
   ["decimal/rounding-modes-leakfree", "STDDEP " + `import "std/decimal";
 
 fn main() -> i32 {
-  let h = decimal::Round::HalfAway;
-  let e = decimal::Round::Banker;
-  println(decimal::toDecimalString(decimal::div(decimal::fromI64(1), decimal::fromI64(8), 2, h)));
-  println(decimal::toDecimalString(decimal::div(decimal::fromI64(1), decimal::fromI64(8), 2, e)));
-  println(decimal::toDecimalString(decimal::quantize(decimal::fromString("2.5").0, 0, e)));
-  println(decimal::toDecimalString(decimal::quantize(decimal::fromString("3.5").0, 0, e)));
-  println(decimal::toDecimalString(decimal::quantize(decimal::fromString("1.005").0, 2, h)));
-  println(decimal::toDecimalString(decimal::trunc(decimal::fromString("-1.9").0)));
-  println(decimal::toDecimalString(decimal::round(decimal::fromString("-0.5").0, h)));
+  let h = decimal.Round.HalfAway;
+  let e = decimal.Round.Banker;
+  println(decimal.toDecimalString(decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, h)));
+  println(decimal.toDecimalString(decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, e)));
+  println(decimal.toDecimalString(decimal.quantize(decimal.fromString("2.5").0, 0, e)));
+  println(decimal.toDecimalString(decimal.quantize(decimal.fromString("3.5").0, 0, e)));
+  println(decimal.toDecimalString(decimal.quantize(decimal.fromString("1.005").0, 2, h)));
+  println(decimal.toDecimalString(decimal.trunc(decimal.fromString("-1.9").0)));
+  println(decimal.toDecimalString(decimal.round(decimal.fromString("-0.5").0, h)));
   0
 }
 `, "0.13\n0.12\n2\n4\n1.01\n-1\n-1\n", 0],
   ["decimal/parse-refusals-leakfree", "STDDEP " + `import "std/decimal";
 
 fn main() -> i32 {
-  let e1 = decimal::fromString("12x3").1.unwrap();
+  let e1 = decimal.fromString("12x3").1.unwrap();
   println("\${e1.msg}@\${e1.pos}");
-  let e2 = decimal::fromString("0.1234567890123456789").1.unwrap();
+  let e2 = decimal.fromString("0.1234567890123456789").1.unwrap();
   println("\${e2.msg}@\${e2.pos}");
-  let e3 = decimal::fromString("200000000000000000000000000000000000000").1.unwrap();
+  let e3 = decimal.fromString("200000000000000000000000000000000000000").1.unwrap();
   println("\${e3.msg}@\${e3.pos}");
-  let e4 = decimal::fromString("-.5").1.unwrap();
+  let e4 = decimal.fromString("-.5").1.unwrap();
   println("\${e4.msg}@\${e4.pos}");
-  println(decimal::toDecimalString(decimal::fromString("+007.250").0));
+  println(decimal.toDecimalString(decimal.fromString("+007.250").0));
   0
 }
 `, "unexpected character@2\ntoo many fraction digits@20\nvalue out of range@38\nexpected a digit@1\n7.250\n", 0],
@@ -8720,9 +8720,9 @@ fn main() -> i32 {
 import "std/math";
 
 fn main() -> i32 {
-  let rotZ = linalg::mat4FromEulerXYZ(0.0, 0.0, math::pi() / 2.0);
-  let m64 = rotZ * linalg::mat4Translate(1.0, 2.0, 3.0);
-  let m = linalg::Mat4[f32] {
+  let rotZ = linalg.mat4FromEulerXYZ(0.0, 0.0, math.pi() / 2.0);
+  let m64 = rotZ * linalg.mat4Translate(1.0, 2.0, 3.0);
+  let m = linalg.Mat4[f32] {
     m00: m64.m00 as f32, m10: m64.m10 as f32, m20: m64.m20 as f32, m30: m64.m30 as f32,
     m01: m64.m01 as f32, m11: m64.m11 as f32, m21: m64.m21 as f32, m31: m64.m31 as f32,
     m02: m64.m02 as f32, m12: m64.m12 as f32, m22: m64.m22 as f32, m32: m64.m32 as f32,
@@ -8735,7 +8735,7 @@ fn main() -> i32 {
   let mut i = 0;
   let mut sum = 0.0;
   while i + 3 <= n * 3 {
-    let v = linalg::Vec3[f32] { x: pts[i], y: pts[i + 1], z: pts[i + 2] };
+    let v = linalg.Vec3[f32] { x: pts[i], y: pts[i + 1], z: pts[i + 2] };
     let t = m.mulPoint3(v);
     pts[i] = t.x;
     pts[i + 1] = t.y;
@@ -8752,22 +8752,22 @@ fn main() -> i32 {
   ["linalg/inverse-identity-bits", "STDDEP " + `import "std/linalg";
 
 fn main() -> i32 {
-  let m3 = linalg::mat3Scaling(2.0, 4.0, 8.0);
-  let i3 = m3.inverseOr(linalg::mat3Identity[f64]());
-  if ((i3 * m3) == linalg::mat3Identity[f64]()) != true { return 1; }
-  if ((m3 * i3) == linalg::mat3Identity[f64]()) != true { return 2; }
-  let row = linalg::Mat3[f64] {
+  let m3 = linalg.mat3Scaling(2.0, 4.0, 8.0);
+  let i3 = m3.inverseOr(linalg.mat3Identity[f64]());
+  if ((i3 * m3) == linalg.mat3Identity[f64]()) != true { return 1; }
+  if ((m3 * i3) == linalg.mat3Identity[f64]()) != true { return 2; }
+  let row = linalg.Mat3[f64] {
     m00: 1.0, m10: 2.0, m20: 3.0,
     m01: 2.0, m11: 4.0, m21: 6.0,
     m02: 0.5, m12: 1.0, m22: 1.5,
   };
   if row.det() != 0.0 { return 3; }
   if row.inverseOr(m3).m00 != 2.0 { return 4; }
-  let t4 = linalg::mat4Translate(2.0, 4.0, 6.0);
-  let i4 = t4.inverseOr(linalg::mat4Identity[f64]());
-  if ((i4 * t4) == linalg::mat4Identity[f64]()) != true { return 5; }
+  let t4 = linalg.mat4Translate(2.0, 4.0, 6.0);
+  let i4 = t4.inverseOr(linalg.mat4Identity[f64]());
+  if ((i4 * t4) == linalg.mat4Identity[f64]()) != true { return 5; }
   if i4.m03 != -2.0 { return 6; }
-  let sing = linalg::Mat4[f64] {
+  let sing = linalg.Mat4[f64] {
     m00: 1.0, m10: 0.0, m20: 0.0, m30: 0.0,
     m01: 0.0, m11: 1.0, m21: 0.0, m31: 0.0,
     m02: 1.0, m12: 2.0, m22: 3.0, m32: 0.0,
@@ -8781,12 +8781,12 @@ fn main() -> i32 {
   ["linalg/quat-sandwich-exact", "STDDEP " + `import "std/linalg";
 
 fn main() -> i32 {
-  let id = linalg::quatIdentity[f64]();
-  let p = linalg::Vec3[f64] { x: 1.0, y: -2.0, z: 3.5 };
+  let id = linalg.quatIdentity[f64]();
+  let p = linalg.Vec3[f64] { x: 1.0, y: -2.0, z: 3.5 };
   let same = id.rotate(p);
   if same.x != 1.0 || same.y != -2.0 || same.z != 3.5 { return 1; }
   // The double cover: -q rotates like q.
-  let q = linalg::Quat[f64] { x: 0.5, y: -0.5, z: 0.5, w: 0.5 };
+  let q = linalg.Quat[f64] { x: 0.5, y: -0.5, z: 0.5, w: 0.5 };
   let a = q.rotate(p);
   let b = (-q).rotate(p);
   if a.x != b.x || a.y != b.y || a.z != b.z { return 2; }
@@ -8800,8 +8800,8 @@ fn main() -> i32 {
   if unit.w != 1.0 { return 5; }
   // Hamilton composition applies the right operand first: (q1 * q2).rotate(p)
   // equals q1.rotate(q2.rotate(p)) for these exact halves.
-  let q1 = linalg::Quat[f64] { x: 0.5, y: 0.5, z: 0.5, w: 0.5 };
-  let q2 = linalg::Quat[f64] { x: -0.5, y: 0.5, z: -0.5, w: 0.5 };
+  let q1 = linalg.Quat[f64] { x: 0.5, y: 0.5, z: 0.5, w: 0.5 };
+  let q2 = linalg.Quat[f64] { x: -0.5, y: 0.5, z: -0.5, w: 0.5 };
   let lhs = (q1 * q2).rotate(p);
   let rhs = q1.rotate(q2.rotate(p));
   if lhs.x != rhs.x || lhs.y != rhs.y || lhs.z != rhs.z { return 6; }
@@ -8816,64 +8816,64 @@ fn main() -> i32 {
   ["linalg/ray-hit-table", "STDDEP " + `import "std/linalg";
 
 fn main() -> i32 {
-  let box3 = linalg::Aabb[f64] {
-    min: linalg::Vec3[f64] { x: -1.0, y: -1.0, z: -1.0 },
-    max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+  let box3 = linalg.Aabb[f64] {
+    min: linalg.Vec3[f64] { x: -1.0, y: -1.0, z: -1.0 },
+    max: linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
   };
-  let ray = linalg::Ray[f64] {
-    origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
-    dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+  let ray = linalg.Ray[f64] {
+    origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+    dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
-  match linalg::aabbRayHit(ray, box3) {
-    Option::Some(t) => {
+  match linalg.aabbRayHit(ray, box3) {
+    Option.Some(t) => {
       if t != 4.0 { return 1; }
     },
-    Option::None => { return 2; },
+    Option.None => { return 2; },
   }
-  let side = linalg::Ray[f64] {
-    origin: linalg::Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
-    dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+  let side = linalg.Ray[f64] {
+    origin: linalg.Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
+    dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
-  match linalg::aabbRayHit(side, box3) {
-    Option::None => {},
-    Option::Some(_) => { return 3; },
+  match linalg.aabbRayHit(side, box3) {
+    Option.None => {},
+    Option.Some(_) => { return 3; },
   }
-  let inside = linalg::Ray[f64] {
-    origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
-    dir: linalg::Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 },
+  let inside = linalg.Ray[f64] {
+    origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+    dir: linalg.Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 },
   };
-  match linalg::aabbRayHit(inside, box3) {
-    Option::Some(t) => {
+  match linalg.aabbRayHit(inside, box3) {
+    Option.Some(t) => {
       if t != 0.0 { return 4; }
     },
-    Option::None => { return 5; },
+    Option.None => { return 5; },
   }
-  let sph = linalg::Sphere[f64] { center: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, radius: 2.0 };
-  match linalg::sphereRayHit(ray, sph) {
-    Option::Some(t) => {
+  let sph = linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, radius: 2.0 };
+  match linalg.sphereRayHit(ray, sph) {
+    Option.Some(t) => {
       if t != 3.0 { return 6; }
     },
-    Option::None => { return 7; },
+    Option.None => { return 7; },
   }
-  match linalg::sphereRayHit(inside, sph) {
-    Option::Some(t) => {
+  match linalg.sphereRayHit(inside, sph) {
+    Option.Some(t) => {
       if t != 2.0 { return 8; }
     },
-    Option::None => { return 9; },
+    Option.None => { return 9; },
   }
-  let miss = linalg::Ray[f64] {
-    origin: linalg::Vec3[f64] { x: 0.0, y: 5.0, z: 5.0 },
-    dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+  let miss = linalg.Ray[f64] {
+    origin: linalg.Vec3[f64] { x: 0.0, y: 5.0, z: 5.0 },
+    dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
-  match linalg::sphereRayHit(miss, sph) {
-    Option::None => {},
-    Option::Some(_) => { return 10; },
+  match linalg.sphereRayHit(miss, sph) {
+    Option.None => {},
+    Option.Some(_) => { return 10; },
   }
-  if linalg::sphereContains(sph, linalg::Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 }) != true { return 11; }
-  if linalg::sphereContains(sph, linalg::Vec3[f64] { x: 2.5, y: 0.0, z: 0.0 }) != false { return 12; }
-  let un = linalg::aabbUnion(box3, linalg::Aabb[f64] {
-    min: linalg::Vec3[f64] { x: 0.0, y: -3.0, z: 0.0 },
-    max: linalg::Vec3[f64] { x: 3.0, y: 2.0, z: 4.0 },
+  if linalg.sphereContains(sph, linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 }) != true { return 11; }
+  if linalg.sphereContains(sph, linalg.Vec3[f64] { x: 2.5, y: 0.0, z: 0.0 }) != false { return 12; }
+  let un = linalg.aabbUnion(box3, linalg.Aabb[f64] {
+    min: linalg.Vec3[f64] { x: 0.0, y: -3.0, z: 0.0 },
+    max: linalg.Vec3[f64] { x: 3.0, y: 2.0, z: 4.0 },
   });
   if un.min.x != -1.0 || un.min.y != -3.0 || un.max.z != 4.0 { return 13; }
   0

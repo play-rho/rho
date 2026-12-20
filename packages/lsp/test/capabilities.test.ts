@@ -286,7 +286,7 @@ describe("semantic tokens", () => {
       "",
       "fn main() -> i32 {",
       "  let v = make();",
-      "  let t = Tone::High;",
+      "  let t = Tone.High;",
       "  v.a + 0",
       "}",
       "",
@@ -312,8 +312,8 @@ describe("semantic tokens", () => {
     // The call site resolves to the declaration.
     assert.equal(at(9, 10)?.type, "function", "`make()` callee");
     // The qualified variant: enum, member.
-    assert.equal(at(10, 10)?.type, "enum", "`Tone::High` enum segment");
-    assert.equal(at(10, 16)?.type, "enumMember", "`Tone::High` variant segment");
+    assert.equal(at(10, 10)?.type, "enum", "`Tone.High` enum segment");
+    assert.equal(at(10, 15)?.type, "enumMember", "`Tone.High` variant segment");
     // Field access reads as a property, the receiver as a variable.
     assert.equal(at(11, 2)?.type, "variable", "`v.a` receiver");
     assert.equal(at(11, 4)?.type, "property", "`v.a` field");
@@ -337,7 +337,7 @@ describe("semantic tokens", () => {
         'import "vec.rho";',
         "",
         "fn main() -> i32 {",
-        "  let c = vec::Cell { value: 3 };",
+        "  let c = vec.Cell { value: 3 };",
         "  c.value",
         "}",
         "",
@@ -357,8 +357,8 @@ describe("semantic tokens", () => {
       const at = (line: number, character: number): DecodedToken =>
         tokens.find((t) => t.line === line && t.character === character)!;
       assert.equal(at(3, 10)?.type, "namespace", "`vec` is a namespace");
-      assert.equal(at(3, 15)?.type, "struct", "the imported struct");
-      assert.equal(at(3, 22)?.type, "property", "the literal field");
+      assert.equal(at(3, 14)?.type, "struct", "the imported struct");
+      assert.equal(at(3, 21)?.type, "property", "the literal field");
       const maximumLine = Math.max(...tokens.map((t) => t.line));
       assert.ok(maximumLine <= 5, "the requested document only: nothing past its own last line");
     } finally {
@@ -656,8 +656,8 @@ describe("code actions", () => {
     const source = [
       "enum Json { good_value, Int(i64) }",
       "fn main() -> i32 {",
-      "  let j = Json::good_value;",
-      "  match j { Json::good_value => 1, Json::Int(_) => 2 }",
+      "  let j = Json.good_value;",
+      "  match j { Json.good_value => 1, Json.Int(_) => 2 }",
       "}",
       "",
     ].join("\n");
@@ -669,7 +669,7 @@ describe("code actions", () => {
     assert.equal(edits.length, 3, "the declaration and both qualified uses");
     const fixed = applyEdits(source, edits);
     assert.ok(fixed.includes("enum Json { GoodValue, Int(i64) }"), `the member renames: ${JSON.stringify(fixed)}`);
-    assert.ok(fixed.includes("Json::GoodValue"), "the qualified uses rename, the enum stays");
+    assert.ok(fixed.includes("Json.GoodValue"), "the qualified uses rename, the enum stays");
     h.notify("textDocument/didChange", {
       textDocument: { uri, version: 2 },
       contentChanges: [{ text: fixed }],
@@ -754,7 +754,7 @@ describe("code actions", () => {
       assert.deepEqual(applyEdits(withoutImport, edits), [
         'import "vec.rho";',
         "fn main() -> i32 {",
-        "  vec::make(1, 2)",
+        "  vec.make(1, 2)",
         "}",
         "",
       ].join("\n"));
@@ -772,7 +772,7 @@ describe("code actions", () => {
       edits = fix!.edit.changes[uri]!;
       const spliced = applyEdits(withImport, edits);
       assert.match(spliced, /^import "side\.rho";\nimport "vec\.rho";\n\nfn main/, "inserted after the last import");
-      assert.match(spliced, /vec::make\(1, 2\)/, "the use is qualified through the imported module");
+      assert.match(spliced, /vec.make\(1, 2\)/, "the use is qualified through the imported module");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -848,9 +848,9 @@ describe("watched files", () => {
     const cPath = join(dir, "c.rho");
     writeFileSync(cPath, "pub fn deep() -> i32 { 7 }\n");
     const vecPath = join(dir, "vec.rho");
-    writeFileSync(vecPath, 'import "c.rho";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + c::deep()\n}\n');
+    writeFileSync(vecPath, 'import "c.rho";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + c.deep()\n}\n');
     const mainPath = join(dir, "main.rho");
-    const main = ['import "vec.rho";', "", "fn main() -> i32 {", "  vec::make(1, 2)", "}", ""].join("\n");
+    const main = ['import "vec.rho";', "", "fn main() -> i32 {", "  vec.make(1, 2)", "}", ""].join("\n");
     writeFileSync(mainPath, main);
     return {
       dir,
@@ -892,7 +892,7 @@ describe("watched files", () => {
       );
 
       // The direct dependency heals: the importer clears.
-      const healthyVec = 'import "c.rho";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + c::deep()\n}\n';
+      const healthyVec = 'import "c.rho";\n\npub fn make(x: i32, y: i32) -> i32 {\n  x + y + c.deep()\n}\n';
       writeFileSync(vecPath, healthyVec);
       h.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: vecUri, type: 2 }] });
       assert.equal(h.publishCount(uri), 4);
@@ -1205,7 +1205,7 @@ describe("workspace symbols", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let c = vec::Cell { value: vec::make(2) };",
+      "  let c = vec.Cell { value: vec.make(2) };",
       "  c.value",
       "}",
       "",
@@ -1255,7 +1255,7 @@ describe("workspace symbols", () => {
       // A second open document importing the same module: the module's
       // symbols must not appear twice.
       const secondPath = join(dir, "second.rho");
-      const second = ['import "vec.rho";', "", "fn second() -> i32 {", "  vec::make(1)", "}", ""].join("\n");
+      const second = ['import "vec.rho";', "", "fn second() -> i32 {", "  vec.make(1)", "}", ""].join("\n");
       writeFileSync(secondPath, second);
       h.open(pathToFileURL(secondPath).href, second);
 

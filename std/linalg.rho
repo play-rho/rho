@@ -76,8 +76,8 @@
 /// fn main() -> i32 {
 ///   // A quarter turn about Z carries the x basis to the y axis (cos(pi/2)
 ///   // is 6.12e-17 in f64, not zero — the matrix carries the exact trig).
-///   let v = linalg::Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 };
-///   let r = linalg::mat4RotateZ(1.5707963267948966);
+///   let v = linalg.Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 };
+///   let r = linalg.mat4RotateZ(1.5707963267948966);
 ///   let t = r.mulDir3(v);
 ///   println("${t.x} ${t.y}");
 ///   0
@@ -164,7 +164,7 @@ impl Vec2[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec2[f64] { x: 3.0, y: 4.0 };
+  ///   let a = linalg.Vec2[f64] { x: 3.0, y: 4.0 };
   ///   println("${a.dot(a)}");
   ///   0
   /// }
@@ -184,7 +184,7 @@ impl Vec2[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec2[f64] { x: 3.0, y: 4.0 };
+  ///   let a = linalg.Vec2[f64] { x: 3.0, y: 4.0 };
   ///   println("${a.lengthSq()}");
   ///   0
   /// }
@@ -204,7 +204,7 @@ impl Vec2[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec2[f64] { x: 3.0, y: 4.0 };
+  ///   let a = linalg.Vec2[f64] { x: 3.0, y: 4.0 };
   ///   println("${a.length()}");
   ///   0
   /// }
@@ -227,9 +227,9 @@ impl Vec2[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let n = linalg::Vec2[f64] { x: 0.0, y: 2.0 }.normalize();
+  ///   let n = linalg.Vec2[f64] { x: 0.0, y: 2.0 }.normalize();
   ///   println("${n.x} ${n.y}");
-  ///   println("${linalg::Vec2[f64] { x: 0.0, y: 0.0 }.normalize().y}");
+  ///   println("${linalg.Vec2[f64] { x: 0.0, y: 0.0 }.normalize().y}");
   ///   0
   /// }
   /// ```
@@ -255,8 +255,8 @@ impl Vec2[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec2[f64] { x: 1.0, y: 2.0 };
-  ///   let b = linalg::Vec2[f64] { x: 5.0, y: 10.0 };
+  ///   let a = linalg.Vec2[f64] { x: 1.0, y: 2.0 };
+  ///   let b = linalg.Vec2[f64] { x: 5.0, y: 10.0 };
   ///   let m = a.lerp(b, 0.25);
   ///   println("${m.x} ${m.y}");
   ///   0
@@ -276,8 +276,8 @@ impl Vec2[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec2[f64] { x: 1.0, y: 2.0 };
-  ///   let b = linalg::Vec2[f64] { x: 4.0, y: 6.0 };
+  ///   let a = linalg.Vec2[f64] { x: 1.0, y: 2.0 };
+  ///   let b = linalg.Vec2[f64] { x: 4.0, y: 6.0 };
   ///   println("${a.distance(b)}");
   ///   0
   /// }
@@ -356,8 +356,8 @@ impl Vec3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 };
-  ///   let b = linalg::Vec3[f64] { x: 4.0, y: 5.0, z: 6.0 };
+  ///   let a = linalg.Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 };
+  ///   let b = linalg.Vec3[f64] { x: 4.0, y: 5.0, z: 6.0 };
   ///   println("${a.dot(b)}");
   ///   0
   /// }
@@ -380,8 +380,8 @@ impl Vec3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let x = linalg::Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 };
-  ///   let y = linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 };
+  ///   let x = linalg.Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 };
+  ///   let y = linalg.Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 };
   ///   let z = x.cross(y);
   ///   println("${z.x} ${z.y} ${z.z}");
   ///   0
@@ -405,7 +405,7 @@ impl Vec3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 2.0 };
+  ///   let a = linalg.Vec3[f64] { x: 1.0, y: 2.0, z: 2.0 };
   ///   println("${a.lengthSq()}");
   ///   0
   /// }
@@ -425,7 +425,7 @@ impl Vec3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 2.0 };
+  ///   let a = linalg.Vec3[f64] { x: 1.0, y: 2.0, z: 2.0 };
   ///   println("${a.length()}");
   ///   0
   /// }
@@ -445,7 +445,7 @@ impl Vec3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let n = linalg::Vec3[f64] { x: 3.0, y: 0.0, z: 4.0 }.normalize();
+  ///   let n = linalg.Vec3[f64] { x: 3.0, y: 0.0, z: 4.0 }.normalize();
   ///   println("${n.x} ${n.y} ${n.z}");
   ///   0
   /// }
@@ -469,8 +469,8 @@ impl Vec3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 };
-  ///   let b = linalg::Vec3[f64] { x: 5.0, y: 6.0, z: 7.0 };
+  ///   let a = linalg.Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 };
+  ///   let b = linalg.Vec3[f64] { x: 5.0, y: 6.0, z: 7.0 };
   ///   let m = a.lerp(b, 0.5);
   ///   println("${m.x} ${m.y} ${m.z}");
   ///   0
@@ -490,8 +490,8 @@ impl Vec3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec3[f64] { x: 2.0, y: 3.0, z: 6.0 };
-  ///   let b = linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 };
+  ///   let a = linalg.Vec3[f64] { x: 2.0, y: 3.0, z: 6.0 };
+  ///   let b = linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 };
   ///   println("${a.distance(b)}");
   ///   0
   /// }
@@ -515,8 +515,8 @@ impl Vec3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let i = linalg::Vec3[f64] { x: 1.0, y: -1.0, z: 0.0 };
-  ///   let n = linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 };
+  ///   let i = linalg.Vec3[f64] { x: 1.0, y: -1.0, z: 0.0 };
+  ///   let n = linalg.Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 };
   ///   let r = i.reflect(n);
   ///   println("${r.x} ${r.y} ${r.z}");
   ///   0
@@ -595,7 +595,7 @@ impl Vec4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   let a = linalg.Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
   ///   println("${a.dot(a)}");
   ///   0
   /// }
@@ -614,7 +614,7 @@ impl Vec4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
+  ///   let a = linalg.Vec4[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
   ///   println("${a.lengthSq()}");
   ///   0
   /// }
@@ -633,7 +633,7 @@ impl Vec4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
+  ///   let a = linalg.Vec4[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
   ///   println("${a.length()}");
   ///   0
   /// }
@@ -653,7 +653,7 @@ impl Vec4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let n = linalg::Vec4[f64] { x: 0.0, y: 0.0, z: 3.0, w: 4.0 }.normalize();
+  ///   let n = linalg.Vec4[f64] { x: 0.0, y: 0.0, z: 3.0, w: 4.0 }.normalize();
   ///   println("${n.z} ${n.w}");
   ///   0
   /// }
@@ -676,8 +676,8 @@ impl Vec4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
-  ///   let b = linalg::Vec4[f64] { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
+  ///   let a = linalg.Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   let b = linalg.Vec4[f64] { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
   ///   let m = a.lerp(b, 0.5);
   ///   println("${m.x} ${m.w}");
   ///   0
@@ -696,7 +696,7 @@ impl Vec4[T] {
 /// rotation, a scale, a normal matrix. THE STORAGE LAW holds field for
 /// field: `m00, m10, m20` (column 0) are declared first, `m03`-shaped
 /// translation does not exist here. Built by `mat3Identity`,
-/// `mat3Scaling`, `quat.toMat3()` or a literal; applied with `mulVec`
+/// `mat3Scaling`, `Quat.toMat3()` or a literal; applied with `mulVec`
 /// (or the operators: `m1 * m2` composes, `Eq` compares field-wise).
 pub value struct Mat3[T] {
   m00: T,
@@ -755,8 +755,8 @@ impl Mat3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::mat3Scaling(2.0, 3.0, 4.0);
-  ///   let v = m.mulVec(linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+  ///   let m = linalg.mat3Scaling(2.0, 3.0, 4.0);
+  ///   let v = m.mulVec(linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
   ///   println("${v.x} ${v.y} ${v.z}");
   ///   0
   /// }
@@ -781,7 +781,7 @@ impl Mat3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::mat3Scaling(2.0, 3.0, 4.0);
+  ///   let m = linalg.mat3Scaling(2.0, 3.0, 4.0);
   ///   println("${m.det()}");
   ///   0
   /// }
@@ -804,7 +804,7 @@ impl Mat3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::Mat3[f64] {
+  ///   let m = linalg.Mat3[f64] {
   ///     m00: 1.0, m10: 2.0, m20: 3.0,
   ///     m01: 4.0, m11: 5.0, m21: 6.0,
   ///     m02: 7.0, m12: 8.0, m22: 9.0,
@@ -846,9 +846,9 @@ impl Mat3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::mat3Scaling(2.0, 4.0, 8.0);
-  ///   let i = m.inverseOr(linalg::mat3Identity[f64]());
-  ///   let v = i.mulVec(linalg::Vec3[f64] { x: 8.0, y: 8.0, z: 8.0 });
+  ///   let m = linalg.mat3Scaling(2.0, 4.0, 8.0);
+  ///   let i = m.inverseOr(linalg.mat3Identity[f64]());
+  ///   let v = i.mulVec(linalg.Vec3[f64] { x: 8.0, y: 8.0, z: 8.0 });
   ///   println("${v.x} ${v.y} ${v.z}");
   ///   0
   /// }
@@ -877,7 +877,7 @@ impl Mat3[T] {
   }
 
   /// The rotation the matrix carries, as a unit quaternion — the "back"
-  /// side of `quat.toMat3()` (Shepperd's branch-on-largest-diagonal form:
+  /// side of `Quat.toMat3()` (Shepperd's branch-on-largest-diagonal form:
   /// the trace branch when `m00 + m11 + m22 > 0`, otherwise the largest
   /// diagonal picks the pivot). The answer is a unit quaternion (length
   /// within a few ulp of 1) whose `rotate` agrees with `mulVec` to the
@@ -891,7 +891,7 @@ impl Mat3[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::Mat3[f64] {
+  ///   let m = linalg.Mat3[f64] {
   ///     m00: 0.0, m10: 1.0, m20: 0.0,
   ///     m01: -1.0, m11: 0.0, m21: 0.0,
   ///     m02: 0.0, m12: 0.0, m22: 1.0,
@@ -1033,8 +1033,8 @@ impl Mat4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::mat4Translate(1.0, 2.0, 3.0);
-  ///   let v = m.mulVec4(linalg::Vec4[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
+  ///   let m = linalg.mat4Translate(1.0, 2.0, 3.0);
+  ///   let v = m.mulVec4(linalg.Vec4[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
   ///   println("${v.x} ${v.y} ${v.z} ${v.w}");
   ///   0
   /// }
@@ -1062,8 +1062,8 @@ impl Mat4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::mat4Translate(10.0, 0.0, 0.0);
-  ///   let p = m.mulPoint3(linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+  ///   let m = linalg.mat4Translate(10.0, 0.0, 0.0);
+  ///   let p = m.mulPoint3(linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
   ///   println("${p.x} ${p.y} ${p.z}");
   ///   0
   /// }
@@ -1092,8 +1092,8 @@ impl Mat4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::mat4Translate(10.0, 0.0, 0.0);
-  ///   let d = m.mulDir3(linalg::Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
+  ///   let m = linalg.mat4Translate(10.0, 0.0, 0.0);
+  ///   let d = m.mulDir3(linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
   ///   println("${d.x} ${d.y} ${d.z}");
   ///   0
   /// }
@@ -1118,7 +1118,7 @@ impl Mat4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::mat4Scaling(2.0, 3.0, 4.0);
+  ///   let m = linalg.mat4Scaling(2.0, 3.0, 4.0);
   ///   println("${m.det()}");
   ///   0
   /// }
@@ -1191,7 +1191,7 @@ impl Mat4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::mat4Translate(1.0, 2.0, 3.0);
+  ///   let m = linalg.mat4Translate(1.0, 2.0, 3.0);
   ///   let t = m.transpose();
   ///   println("${t.m30} ${t.m31} ${t.m32} ${t.m03}");
   ///   0
@@ -1235,9 +1235,9 @@ impl Mat4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::mat4Translate(10.0, 20.0, 30.0);
-  ///   let i = m.inverseOr(linalg::mat4Identity[f64]());
-  ///   let p = i.mulPoint3(linalg::Vec3[f64] { x: 10.0, y: 20.0, z: 30.0 });
+  ///   let m = linalg.mat4Translate(10.0, 20.0, 30.0);
+  ///   let i = m.inverseOr(linalg.mat4Identity[f64]());
+  ///   let p = i.mulPoint3(linalg.Vec3[f64] { x: 10.0, y: 20.0, z: 30.0 });
   ///   println("${p.x} ${p.y} ${p.z}");
   ///   0
   /// }
@@ -1460,7 +1460,7 @@ impl Mat4[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::mat4Scaling(2.0, 3.0, 4.0);
+  ///   let m = linalg.mat4Scaling(2.0, 3.0, 4.0);
   ///   let r = m.toMat3();
   ///   println("${r.m00} ${r.m11} ${r.m22}");
   ///   0
@@ -1547,7 +1547,7 @@ impl Quat[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   let q = linalg.Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
   ///   let c = q.conjugate();
   ///   println("${c.x} ${c.y} ${c.z} ${c.w}");
   ///   0
@@ -1569,7 +1569,7 @@ impl Quat[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   let q = linalg.Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
   ///   println("${q.lengthSq()}");
   ///   0
   /// }
@@ -1588,7 +1588,7 @@ impl Quat[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
+  ///   let q = linalg.Quat[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
   ///   println("${q.length()}");
   ///   0
   /// }
@@ -1608,7 +1608,7 @@ impl Quat[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let q = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 3.0, w: 4.0 }.normalize();
+  ///   let q = linalg.Quat[f64] { x: 0.0, y: 0.0, z: 3.0, w: 4.0 }.normalize();
   ///   println("${q.z} ${q.w}");
   ///   0
   /// }
@@ -1633,8 +1633,8 @@ impl Quat[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
-  ///   let i = q.inverseOr(linalg::quatIdentity[f64]());
+  ///   let q = linalg.Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   let i = q.inverseOr(linalg.quatIdentity[f64]());
   ///   println("${i.x} ${i.w}");
   ///   0
   /// }
@@ -1663,8 +1663,8 @@ impl Quat[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let q = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
-  ///   let p = q.rotate(linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 });
+  ///   let q = linalg.Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+  ///   let p = q.rotate(linalg.Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 });
   ///   println("${p.x} ${p.y} ${p.z}");
   ///   0
   /// }
@@ -1704,9 +1704,9 @@ impl Quat[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let q = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
-  ///   let r = linalg::quatFromAxisAngle(
-  ///     linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
+  ///   let q = linalg.Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+  ///   let r = linalg.quatFromAxisAngle(
+  ///     linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
   ///     3.141592653589793,
   ///   );
   ///   let s = q.slerp(r, 0.5);
@@ -1740,10 +1740,10 @@ impl Quat[T] {
       };
       return l.normalize();
     }
-    let omega = math::acos(cosOmega as f64);
-    let so = math::sin(omega);
-    let w0 = (math::sin((1.0 - t) as f64 * omega) / so) as T;
-    let w1 = (math::sin(t as f64 * omega) / so) as T;
+    let omega = math.acos(cosOmega as f64);
+    let so = math.sin(omega);
+    let w0 = (math.sin((1.0 - t) as f64 * omega) / so) as T;
+    let w1 = (math.sin(t as f64 * omega) / so) as T;
     let bb = if flip {
       -b
     } else {
@@ -1770,7 +1770,7 @@ impl Quat[T] {
   /// import "std/linalg";
   ///
   /// fn main() -> i32 {
-  ///   let m = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }.toMat3();
+  ///   let m = linalg.Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }.toMat3();
   ///   println("${m.m00} ${m.m11} ${m.m22}");
   ///   0
   /// }
@@ -1811,7 +1811,7 @@ impl Quat[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat3Identity[f64]();
+///   let m = linalg.mat3Identity[f64]();
 ///   println("${m.m00} ${m.m11} ${m.m22}");
 ///   0
 /// }
@@ -1841,7 +1841,7 @@ pub fn mat3Identity[T]() -> Mat3[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat3Scaling(2.0, 3.0, 4.0);
+///   let m = linalg.mat3Scaling(2.0, 3.0, 4.0);
 ///   println("${m.m00} ${m.m11} ${m.m22}");
 ///   0
 /// }
@@ -1860,7 +1860,7 @@ pub fn mat3Scaling[T](sx: T, sy: T, sz: T) -> Mat3[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4Identity[f64]();
+///   let m = linalg.mat4Identity[f64]();
 ///   println("${m.m00} ${m.m11} ${m.m22} ${m.m33}");
 ///   0
 /// }
@@ -1897,7 +1897,7 @@ pub fn mat4Identity[T]() -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4Translate(5.0, 6.0, 7.0);
+///   let m = linalg.mat4Translate(5.0, 6.0, 7.0);
 ///   println("${m.m03} ${m.m13} ${m.m23}");
 ///   0
 /// }
@@ -1933,8 +1933,8 @@ pub fn mat4Translate[T](tx: T, ty: T, tz: T) -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4Scaling(2.0, 3.0, 4.0);
-///   let v = m.mulPoint3(linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+///   let m = linalg.mat4Scaling(2.0, 3.0, 4.0);
+///   let v = m.mulPoint3(linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
 ///   println("${v.x} ${v.y} ${v.z}");
 ///   0
 /// }
@@ -1975,7 +1975,7 @@ pub fn mat4Scaling[T](sx: T, sy: T, sz: T) -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4RotateX(0.0);
+///   let m = linalg.mat4RotateX(0.0);
 ///   println("${m.m11} ${m.m22}");
 ///   0
 /// }
@@ -1983,8 +1983,8 @@ pub fn mat4Scaling[T](sx: T, sy: T, sz: T) -> Mat4[T] {
 ///
 /// Prints `1 1` — the zero turn is the identity, exact.
 pub fn mat4RotateX[T](rad: T) -> Mat4[T] {
-  let s = math::sin(rad as f64) as T;
-  let c = math::cos(rad as f64) as T;
+  let s = math.sin(rad as f64) as T;
+  let c = math.cos(rad as f64) as T;
   Mat4[T] {
     m00: 1.0,
     m10: 0.0,
@@ -2015,7 +2015,7 @@ pub fn mat4RotateX[T](rad: T) -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4RotateY(0.0);
+///   let m = linalg.mat4RotateY(0.0);
 ///   println("${m.m00} ${m.m22}");
 ///   0
 /// }
@@ -2023,8 +2023,8 @@ pub fn mat4RotateX[T](rad: T) -> Mat4[T] {
 ///
 /// Prints `1 1`.
 pub fn mat4RotateY[T](rad: T) -> Mat4[T] {
-  let s = math::sin(rad as f64) as T;
-  let c = math::cos(rad as f64) as T;
+  let s = math.sin(rad as f64) as T;
+  let c = math.cos(rad as f64) as T;
   Mat4[T] {
     m00: c,
     m10: 0.0,
@@ -2055,7 +2055,7 @@ pub fn mat4RotateY[T](rad: T) -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4RotateZ(0.0);
+///   let m = linalg.mat4RotateZ(0.0);
 ///   println("${m.m00} ${m.m11}");
 ///   0
 /// }
@@ -2063,8 +2063,8 @@ pub fn mat4RotateY[T](rad: T) -> Mat4[T] {
 ///
 /// Prints `1 1`.
 pub fn mat4RotateZ[T](rad: T) -> Mat4[T] {
-  let s = math::sin(rad as f64) as T;
-  let c = math::cos(rad as f64) as T;
+  let s = math.sin(rad as f64) as T;
+  let c = math.cos(rad as f64) as T;
   Mat4[T] {
     m00: c,
     m10: s,
@@ -2096,7 +2096,7 @@ pub fn mat4RotateZ[T](rad: T) -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4RotateAxis(linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, 1.0);
+///   let m = linalg.mat4RotateAxis(linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, 1.0);
 ///   println("${m.m00}");
 ///   0
 /// }
@@ -2108,8 +2108,8 @@ pub fn mat4RotateAxis[T](axis: Vec3[T], rad: T) -> Mat4[T] {
     return mat4Identity[T]();
   }
   let n = axis.normalize();
-  let s = math::sin(rad as f64) as T;
-  let c = math::cos(rad as f64) as T;
+  let s = math.sin(rad as f64) as T;
+  let c = math.cos(rad as f64) as T;
   let t = 1.0 - c;
   let tx = t * n.x;
   let ty = t * n.y;
@@ -2151,7 +2151,7 @@ pub fn mat4RotateAxis[T](axis: Vec3[T], rad: T) -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4FromEulerXYZ(0.0, 0.0, 0.0);
+///   let m = linalg.mat4FromEulerXYZ(0.0, 0.0, 0.0);
 ///   println("${m.m00} ${m.m33}");
 ///   0
 /// }
@@ -2179,12 +2179,12 @@ pub fn mat4FromEulerXYZ[T](rx: T, ry: T, rz: T) -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4LookAt(
-///     linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
-///     linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
-///     linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 },
+///   let m = linalg.mat4LookAt(
+///     linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+///     linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+///     linalg.Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 },
 ///   );
-///   let at = m.mulPoint3(linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 });
+///   let at = m.mulPoint3(linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 });
 ///   println("${at.x} ${at.y} ${at.z}");
 ///   0
 /// }
@@ -2238,7 +2238,7 @@ pub fn mat4LookAt[T](eye: Vec3[T], center: Vec3[T], up: Vec3[T]) -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4Perspective(1.5707963267948966, 1.0, 1.0, 3.0);
+///   let m = linalg.mat4Perspective(1.5707963267948966, 1.0, 1.0, 3.0);
 ///   println("${m.m00} ${m.m22} ${m.m23} ${m.m32}");
 ///   0
 /// }
@@ -2248,7 +2248,7 @@ pub fn mat4LookAt[T](eye: Vec3[T], center: Vec3[T], up: Vec3[T]) -> Mat4[T] {
 /// x slot, and the near/far pair puts -2, -3, -1 in the depth slots, all
 /// exact for near 1 far 3.
 pub fn mat4Perspective[T](fovYRad: T, aspect: T, near: T, far: T) -> Mat4[T] {
-  let f = 1.0 / math::tan(fovYRad as f64 / 2.0) as T;
+  let f = 1.0 / math.tan(fovYRad as f64 / 2.0) as T;
   Mat4[T] {
     m00: f / aspect,
     m10: 0.0,
@@ -2281,7 +2281,7 @@ pub fn mat4Perspective[T](fovYRad: T, aspect: T, near: T, far: T) -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4Ortho(-1.0, 1.0, -1.0, 1.0, -1.0, 1.0);
+///   let m = linalg.mat4Ortho(-1.0, 1.0, -1.0, 1.0, -1.0, 1.0);
 ///   println("${m.m00} ${m.m11} ${m.m22} ${m.m33}");
 ///   0
 /// }
@@ -2324,7 +2324,7 @@ pub fn mat4Ortho[T](left: T, right: T, bottom: T, top: T, near: T, far: T) -> Ma
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4FromQuat(linalg::quatIdentity[f64](), 4.0, 5.0, 6.0);
+///   let m = linalg.mat4FromQuat(linalg.quatIdentity[f64](), 4.0, 5.0, 6.0);
 ///   println("${m.m00} ${m.m03} ${m.m13} ${m.m23}");
 ///   0
 /// }
@@ -2363,7 +2363,7 @@ pub fn mat4FromQuat[T](q: Quat[T], tx: T, ty: T, tz: T) -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let m = linalg::mat4FromMat3(linalg::mat3Scaling(2.0, 2.0, 2.0), 1.0, 0.0, 0.0);
+///   let m = linalg.mat4FromMat3(linalg.mat3Scaling(2.0, 2.0, 2.0), 1.0, 0.0, 0.0);
 ///   println("${m.m00} ${m.m03} ${m.m33}");
 ///   0
 /// }
@@ -2402,7 +2402,7 @@ pub fn mat4FromMat3[T](r: Mat3[T], tx: T, ty: T, tz: T) -> Mat4[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let q = linalg::quatIdentity[f64]();
+///   let q = linalg.quatIdentity[f64]();
 ///   println("${q.x} ${q.y} ${q.z} ${q.w}");
 ///   0
 /// }
@@ -2425,8 +2425,8 @@ pub fn quatIdentity[T]() -> Quat[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let q = linalg::quatFromAxisAngle(
-///     linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
+///   let q = linalg.quatFromAxisAngle(
+///     linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
 ///     0.0,
 ///   );
 ///   println("${q.x} ${q.w}");
@@ -2441,8 +2441,8 @@ pub fn quatFromAxisAngle[T](axis: Vec3[T], rad: T) -> Quat[T] {
     return quatIdentity[T]();
   }
   let half = rad / 2.0;
-  let s = math::sin(half as f64) as T;
-  let c = math::cos(half as f64) as T;
+  let s = math.sin(half as f64) as T;
+  let c = math.cos(half as f64) as T;
   Quat[T] { x: n.x * s, y: n.y * s, z: n.z * s, w: c }
 }
 
@@ -2476,15 +2476,15 @@ pub value struct Ray[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let a = linalg::Aabb[f64] {
-///     min: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
-///     max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+///   let a = linalg.Aabb[f64] {
+///     min: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+///     max: linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
 ///   };
-///   let b = linalg::Aabb[f64] {
-///     min: linalg::Vec3[f64] { x: -2.0, y: 0.5, z: 0.0 },
-///     max: linalg::Vec3[f64] { x: 0.5, y: 3.0, z: 1.0 },
+///   let b = linalg.Aabb[f64] {
+///     min: linalg.Vec3[f64] { x: -2.0, y: 0.5, z: 0.0 },
+///     max: linalg.Vec3[f64] { x: 0.5, y: 3.0, z: 1.0 },
 ///   };
-///   let u = linalg::aabbUnion(a, b);
+///   let u = linalg.aabbUnion(a, b);
 ///   println("${u.min.x} ${u.max.x} ${u.max.y}");
 ///   0
 /// }
@@ -2507,12 +2507,12 @@ pub fn aabbUnion[T](a: Aabb[T], b: Aabb[T]) -> Aabb[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let b = linalg::Aabb[f64] {
-///     min: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
-///     max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+///   let b = linalg.Aabb[f64] {
+///     min: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+///     max: linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
 ///   };
-///   let inside = linalg::aabbContains(b, linalg::Vec3[f64] { x: 1.0, y: 0.5, z: 0.5 });
-///   let outside = linalg::aabbContains(b, linalg::Vec3[f64] { x: 1.5, y: 0.5, z: 0.5 });
+///   let inside = linalg.aabbContains(b, linalg.Vec3[f64] { x: 1.0, y: 0.5, z: 0.5 });
+///   let outside = linalg.aabbContains(b, linalg.Vec3[f64] { x: 1.5, y: 0.5, z: 0.5 });
 ///   println("${inside} ${outside}");
 ///   0
 /// }
@@ -2542,19 +2542,19 @@ pub fn aabbContains[T](b: Aabb[T], p: Vec3[T]) -> bool {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let b = linalg::Aabb[f64] {
-///     min: linalg::Vec3[f64] { x: -1.0, y: -1.0, z: -1.0 },
-///     max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+///   let b = linalg.Aabb[f64] {
+///     min: linalg.Vec3[f64] { x: -1.0, y: -1.0, z: -1.0 },
+///     max: linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
 ///   };
-///   let r = linalg::Ray[f64] {
-///     origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
-///     dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+///   let r = linalg.Ray[f64] {
+///     origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+///     dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
 ///   };
-///   let hit = linalg::aabbRayHit(r, b);
-///   let miss = linalg::aabbRayHit(
-///     linalg::Ray[f64] {
-///       origin: linalg::Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
-///       dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+///   let hit = linalg.aabbRayHit(r, b);
+///   let miss = linalg.aabbRayHit(
+///     linalg.Ray[f64] {
+///       origin: linalg.Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
+///       dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
 ///     },
 ///     b,
 ///   );
@@ -2627,14 +2627,14 @@ pub fn aabbRayHit[T](r: Ray[T], b: Aabb[T]) -> Option[T] {
     }
   }
   if !hit || !(tNear <= tFar) || tFar < 0.0 {
-    return Option::None;
+    return Option.None;
   }
   let t = if tNear < 0.0 {
     0.0
   } else {
     tNear
   };
-  Option::Some(t)
+  Option.Some(t)
 }
 
 /// A bounding sphere over any float: `center` and `radius` — the radius is
@@ -2653,12 +2653,12 @@ pub value struct Sphere[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let s = linalg::Sphere[f64] {
-///     center: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+///   let s = linalg.Sphere[f64] {
+///     center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
 ///     radius: 2.0,
 ///   };
-///   let on = linalg::sphereContains(s, linalg::Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
-///   let off = linalg::sphereContains(s, linalg::Vec3[f64] { x: 3.0, y: 0.0, z: 0.0 });
+///   let on = linalg.sphereContains(s, linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
+///   let off = linalg.sphereContains(s, linalg.Vec3[f64] { x: 3.0, y: 0.0, z: 0.0 });
 ///   println("${on} ${off}");
 ///   0
 /// }
@@ -2685,15 +2685,15 @@ pub fn sphereContains[T](s: Sphere[T], p: Vec3[T]) -> bool {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let s = linalg::Sphere[f64] {
-///     center: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+///   let s = linalg.Sphere[f64] {
+///     center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
 ///     radius: 2.0,
 ///   };
-///   let r = linalg::Ray[f64] {
-///     origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
-///     dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+///   let r = linalg.Ray[f64] {
+///     origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+///     dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
 ///   };
-///   let t = linalg::sphereRayHit(r, s);
+///   let t = linalg.sphereRayHit(r, s);
 ///   println("${t.isSome()}");
 ///   0
 /// }
@@ -2706,18 +2706,18 @@ pub fn sphereRayHit[T](r: Ray[T], s: Sphere[T]) -> Option[T] {
   let c = oc.dot(oc) - s.radius * s.radius;
   let disc = b * b - c;
   if disc < 0.0 {
-    return Option::None;
+    return Option.None;
   }
   let sq = disc.sqrt();
   let t0 = -b - sq;
   if t0 >= 0.0 {
-    return Option::Some(t0);
+    return Option.Some(t0);
   }
   let t1 = -b + sq;
   if t1 >= 0.0 {
-    return Option::Some(t1);
+    return Option.Some(t1);
   }
-  Option::None
+  Option.None
 }
 
 // -------------------------------------------------------- half floats --
@@ -2740,8 +2740,8 @@ pub fn sphereRayHit[T](r: Ray[T], s: Sphere[T]) -> Option[T] {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let one = linalg::f32ToF16Bits(1.0);
-///   let inf = linalg::f32ToF16Bits(100000.0);
+///   let one = linalg.f32ToF16Bits(1.0);
+///   let inf = linalg.f32ToF16Bits(100000.0);
 ///   println("${one} ${inf}");
 ///   0
 /// }
@@ -2823,8 +2823,8 @@ pub fn f32ToF16Bits(v: f32) -> i32 {
 /// import "std/linalg";
 ///
 /// fn main() -> i32 {
-///   let v = linalg::f16BitsToF32(0x3C00);
-///   let sub = linalg::f16BitsToF32(0x0001);
+///   let v = linalg.f16BitsToF32(0x3C00);
+///   let sub = linalg.f16BitsToF32(0x0001);
 ///   println("${v} ${sub}");
 ///   0
 /// }

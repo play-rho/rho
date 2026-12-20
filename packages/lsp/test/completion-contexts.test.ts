@@ -16,7 +16,7 @@ import {
  * The context-shaped completions and the overload-aware signature help:
  * a match arm's pattern slot offers the scrutinee's variants first (the
  * checker's own type answer, builtin Option/Result included), an
- * `Option::`/`Result::` qualifier offers its constructors, an import
+ * `Option.`/`Result.` qualifier offers its constructors, an import
  * declaration's path string completes the std units and the sibling files
  * the build resolves (the one string position that is a name, not prose),
  * and signature help activates the overload member the written argument's
@@ -92,7 +92,7 @@ describe("match arm completions", () => {
     "}",
     "",
     "fn main() -> i32 {",
-    "  let h = Hue::Green(1, \"a\");",
+    "  let h = Hue.Green(1, \"a\");",
     "  let w = match h {",
     "    ",
     "  };",
@@ -110,7 +110,7 @@ describe("match arm completions", () => {
     // payload signature as the detail.
     assert.equal(items[0]!.label, "Red");
     assert.equal(items[1]!.label, "Green");
-    assert.match(items[1]!.detail ?? "", /Hue::Green\(i32, string\)/);
+    assert.match(items[1]!.detail ?? "", /Hue.Green\(i32, string\)/);
     const ranks = items.slice(0, 2).map((i) => i.sortText?.charAt(0));
     assert.deepEqual(ranks, ["0", "0"], "the variants ride the reason-the-cursor-is-here rank");
   });
@@ -155,7 +155,7 @@ describe("match arm completions", () => {
     const items = completionItems(h, uri, positionOf(source, "    \n  };", 4));
     const labels = items.slice(0, 2).map((i) => i.label);
     assert.deepEqual(labels, ["Some", "None"], "the builtin constructors lead");
-    assert.match(items[0]!.detail ?? "", /Option::Some\(T\)/);
+    assert.match(items[0]!.detail ?? "", /Option.Some\(T\)/);
   });
 });
 
@@ -163,37 +163,37 @@ describe("builtin enum qualifier completions", () => {
   const h = createHarness();
   const uri = "file:///workspace/ctor-qualifier.rho";
 
-  it("`Option::` offers Some and None with their generic payloads", () => {
+  it("`Option.` offers Some and None with their generic payloads", () => {
     const source = [
       "fn main() -> i32 {",
-      "  let o = Option::None;",
+      "  let o = Option.None;",
       "  0",
       "}",
     ].join("\n");
     h.open(uri, source);
-    const items = completionItems(h, uri, positionOf(source, "Option::None;", 8));
+    const items = completionItems(h, uri, positionOf(source, "Option.None;", 7));
     assert.deepEqual(
       items.slice(0, 2).map((i) => i.label),
       ["Some", "None"],
     );
-    assert.match(items[0]!.detail ?? "", /Option::Some\(T\)/);
-    assert.equal(items[1]!.detail, "Option::None");
+    assert.match(items[0]!.detail ?? "", /Option.Some\(T\)/);
+    assert.equal(items[1]!.detail, "Option.None");
   });
 
-  it("`Result::` offers Ok and Err", () => {
+  it("`Result.` offers Ok and Err", () => {
     const source = [
       "fn main() -> i32 {",
-      "  let r = Result::Ok(1);",
+      "  let r = Result.Ok(1);",
       "  0",
       "}",
     ].join("\n");
     h.open(uri, source);
-    const items = completionItems(h, uri, positionOf(source, "Result::Ok(1);", 8));
+    const items = completionItems(h, uri, positionOf(source, "Result.Ok(1);", 7));
     assert.deepEqual(
       items.slice(0, 2).map((i) => i.label),
       ["Ok", "Err"],
     );
-    assert.match(items[1]!.detail ?? "", /Result::Err\(E\)/);
+    assert.match(items[1]!.detail ?? "", /Result.Err\(E\)/);
   });
 });
 
@@ -259,14 +259,14 @@ describe("import path completions", () => {
   });
 
   it("the completed import compiles: the sibling's fn is reachable", () => {
-    const text = 'import "helper.rho";\n\nfn main() -> i32 { return helper::double(2); }\n';
+    const text = 'import "helper.rho";\n\nfn main() -> i32 { return helper.double(2); }\n';
     open(text);
     const published = h.request("textDocument/hover", {
       textDocument: { uri },
-      position: positionOf(text, "helper::double(2)", "helper::dou".length),
+      position: positionOf(text, "helper.double(2)", "helper.dou".length),
     }) as { contents: { value: string } } | null;
     assert.ok(published !== null, "the imported fn resolves");
-    assert.match(published.contents.value, /fn helper::double/, "the imported fn resolves with its module-qualified signature");
+    assert.match(published.contents.value, /fn helper.double/, "the imported fn resolves with its module-qualified signature");
   });
 });
 

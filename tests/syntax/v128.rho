@@ -3,23 +3,23 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let a = 1.0f32.f32x4Splat();
   let b = 2.0f32.f32x4Splat();
   let sum = a.f32x4Add(b);
   let lane0 = sum.f32x4ExtractLane(0);
   let lane3 = sum.f32x4ExtractLane(3);
-  let s = test::eqF64(
+  let s = test.eqF64(
     s,
     "per-lane arithmetic follows the scalar law lane for lane",
     3.0,
     lane0 as f64,
   );
-  let s = test::eqF64(s, "every lane computes what its scalar twin computes", 3.0, lane3 as f64);
+  let s = test.eqF64(s, "every lane computes what its scalar twin computes", 3.0, lane3 as f64);
 
   let mins = a.f32x4Min(b);
-  let s = test::eqF64(
+  let s = test.eqF64(
     s,
     "f32x4Min keeps the scalar min law per lane",
     1.0,
@@ -28,22 +28,22 @@ fn main() -> i32 {
 
   let i = 7i32.i32x4Splat();
   let lanes = i.i32x4Add(1i32.i32x4Splat());
-  let s = test::eqI32(s, "the i32x4 family carries integer lanes", 8, lanes.i32x4ExtractLane(1));
+  let s = test.eqI32(s, "the i32x4 family carries integer lanes", 8, lanes.i32x4ExtractLane(1));
 
   let replaced = a.f32x4ReplaceLane(2, 9.0f32);
-  let s = test::eqF64(
+  let s = test.eqF64(
     s,
     "ReplaceLane writes one lane and copies the rest",
     9.0,
     replaced.f32x4ExtractLane(2) as f64,
   );
-  let s = test::eqF64(
+  let s = test.eqF64(
     s,
     "the other lanes keep their values",
     1.0,
     replaced.f32x4ExtractLane(0) as f64,
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

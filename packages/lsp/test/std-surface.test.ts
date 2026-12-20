@@ -16,7 +16,7 @@ import {
 import { builtinStdRoot } from "@play-rho/cli/std";
 
 /**
- * The module-surface editor experience: `mod::` completes an imported
+ * The module-surface editor experience: `mod.` completes an imported
  * project module's pub exports (and a qualified enum's variants), the
  * builtin std units complete through the server's disk hook even before
  * their import exists, a module name that fails to resolve gets the
@@ -142,12 +142,12 @@ const VEC_MODULE = [
 ].join("\n");
 
 describe("module-surface completions for project modules", () => {
-  it("a `vec::` position offers the imported module's pub exports with signatures", () => {
+  it("a `vec.` position offers the imported module's pub exports with signatures", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-surface-"));
     try {
       writeFileSync(join(dir, "vec.rho"), VEC_MODULE);
       const mainPath = join(dir, "main.rho");
-      const source = ['import "vec.rho";', "", "fn main() -> i32 {", "  vec::", "}", ""].join("\n");
+      const source = ['import "vec.rho";', "", "fn main() -> i32 {", "  vec.", "}", ""].join("\n");
       writeFileSync(mainPath, source);
       const uri = pathToFileURL(mainPath).href;
 
@@ -155,7 +155,9 @@ describe("module-surface completions for project modules", () => {
       h.open(uri, source);
       const items = h.request("textDocument/completion", {
         textDocument: { uri },
-        position: after(source, "vec::"),
+        // The two-space prefix keeps the caret out of the import string's
+        // "vec.rho", which also contains the needle's first three characters.
+        position: after(source, "  vec."),
       }) as CompletionItem[];
 
       const labels = items.map((item) => item.label);
@@ -173,7 +175,7 @@ describe("module-surface completions for project modules", () => {
 
       const make = items.find((item) => item.label === "make")!;
       assert.equal(make.kind, 3 /* Function */);
-      assert.match(make.detail ?? "", /fn vec::make\(x: i32, y: i32\) -> i32/, `got: ${make.detail}`);
+      assert.match(make.detail ?? "", /fn vec.make\(x: i32, y: i32\) -> i32/, `got: ${make.detail}`);
       const vec3 = items.find((item) => item.label === "Vec3")!;
       assert.equal(vec3.kind, 22 /* Struct */);
       assert.match(vec3.detail ?? "", /x: i32/, "the struct's fields show");
@@ -185,7 +187,7 @@ describe("module-surface completions for project modules", () => {
     }
   });
 
-  it("a qualified enum completes its variants (`vec::Color::`)", () => {
+  it("a qualified enum completes its variants (`vec.Color.`)", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-surface-enum-"));
     try {
       writeFileSync(join(dir, "vec.rho"), VEC_MODULE);
@@ -194,7 +196,7 @@ describe("module-surface completions for project modules", () => {
         'import "vec.rho";',
         "",
         "fn main() -> i32 {",
-        "  let c = vec::Color::",
+        "  let c = vec.Color.",
         "  0",
         "}",
         "",
@@ -206,7 +208,7 @@ describe("module-surface completions for project modules", () => {
       h.open(uri, source);
       const items = h.request("textDocument/completion", {
         textDocument: { uri },
-        position: after(source, "vec::Color::"),
+        position: after(source, "vec.Color."),
       }) as CompletionItem[];
 
       const labels = items.map((item) => item.label);
@@ -222,9 +224,9 @@ describe("module-surface completions for project modules", () => {
     try {
       writeFileSync(join(dir, "vec.rho"), VEC_MODULE);
       const mainPath = join(dir, "main.rho");
-      // No import of vec: `vec::` is not a module surface (the checker says
+      // No import of vec: `vec.` is not a module surface (the checker says
       // unknown enum), so the general list answers.
-      const source = ["fn main() -> i32 {", "  vec::", "}", ""].join("\n");
+      const source = ["fn main() -> i32 {", "  vec.", "}", ""].join("\n");
       writeFileSync(mainPath, source);
       const uri = pathToFileURL(mainPath).href;
 
@@ -232,7 +234,7 @@ describe("module-surface completions for project modules", () => {
       h.open(uri, source);
       const items = h.request("textDocument/completion", {
         textDocument: { uri },
-        position: after(source, "vec::"),
+        position: after(source, "vec."),
       }) as CompletionItem[];
       assert.deepEqual(
         items.filter((item) => item.label === "make"),
@@ -246,7 +248,7 @@ describe("module-surface completions for project modules", () => {
 });
 
 describe("module-surface completions for builtin std units", () => {
-  it("a `json::` position offers the unit's exports before any import exists", () => {
+  it("a `json.` position offers the unit's exports before any import exists", () => {
     if (builtinStdRoot() === null) {
       console.log("skipped: this CLI install ships no std directory");
       return;
@@ -254,7 +256,7 @@ describe("module-surface completions for builtin std units", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-std-"));
     try {
       const mainPath = join(dir, "main.rho");
-      const source = ["fn main() -> i32 {", "  json::", "}", ""].join("\n");
+      const source = ["fn main() -> i32 {", "  json.", "}", ""].join("\n");
       writeFileSync(mainPath, source);
       const uri = pathToFileURL(mainPath).href;
 
@@ -262,7 +264,7 @@ describe("module-surface completions for builtin std units", () => {
       h.open(uri, source);
       const items = h.request("textDocument/completion", {
         textDocument: { uri },
-        position: after(source, "json::"),
+        position: after(source, "json."),
       }) as CompletionItem[];
 
       const labels = items.map((item) => item.label);
@@ -274,7 +276,7 @@ describe("module-surface completions for builtin std units", () => {
       assert.equal(parse.kind, 3 /* Function */);
       assert.match(
         parse.detail ?? "",
-        /fn parse\(text: Bytes\)/,
+        /fn parse\(doc: Bytes\)/,
         `the signature is the unit's own: ${parse.detail}`,
       );
       const json = items.find((item) => item.label === "Json")!;
@@ -292,7 +294,7 @@ describe("module-surface completions for builtin std units", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-std-prose-"));
     try {
       const mainPath = join(dir, "main.rho");
-      const source = ["fn main() -> i32 {", "  // json:: is great", "  0", "}", ""].join("\n");
+      const source = ["fn main() -> i32 {", "  // json. is great", "  0", "}", ""].join("\n");
       writeFileSync(mainPath, source);
       const uri = pathToFileURL(mainPath).href;
 
@@ -310,7 +312,7 @@ describe("module-surface completions for builtin std units", () => {
 });
 
 describe("the std-tier import fixes", () => {
-  it("an unimported `json::` use gets `import \"std/json\";` and the program compiles after", () => {
+  it("an unimported `json.` use gets `import \"std/json\";` and the program compiles after", () => {
     if (builtinStdRoot() === null) {
       console.log("skipped: this CLI install ships no std directory");
       return;
@@ -320,8 +322,8 @@ describe("the std-tier import fixes", () => {
       const mainPath = join(dir, "main.rho");
       const source = [
         "fn main() -> i32 {",
-        "  let v = json::parse(Bytes.new());",
-        "  let d = json::depth(json::Json::Null);",
+        "  let v = json.parse(Bytes.new());",
+        "  let d = json.depth(json.Json.Null);",
         "  d",
         "}",
         "",
@@ -339,7 +341,7 @@ describe("the std-tier import fixes", () => {
         ),
         "the forgotten-import diagnostic publishes with the pointed message",
       );
-      const actions = actionsOver(h, uri, source, "json::parse");
+      const actions = actionsOver(h, uri, source, "json.parse");
       const fix = actions.find((action) => action.title === 'Import "std/json"');
       assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
       const edits = fix!.edit.changes[uri]!;
@@ -370,13 +372,13 @@ describe("the std-tier import fixes", () => {
     try {
       writeFileSync(join(dir, "json.rho"), "pub fn local() -> i32 {\n  1\n}\n");
       const mainPath = join(dir, "main.rho");
-      const source = ["fn main() -> i32 {", "  json::local()", "}", ""].join("\n");
+      const source = ["fn main() -> i32 {", "  json.local()", "}", ""].join("\n");
       writeFileSync(mainPath, source);
       const uri = pathToFileURL(mainPath).href;
 
       const h = createHarness();
       h.open(uri, source);
-      const actions = actionsOver(h, uri, source, "json::local");
+      const actions = actionsOver(h, uri, source, "json.local");
       const fix = actions.find((action) => action.title === 'Import "json.rho"');
       assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
       const fixed = applyEdits(source, fix!.edit.changes[uri]!);
@@ -403,7 +405,7 @@ describe("the std-tier import fixes", () => {
         'import "std/json";',
         "",
         "fn main() -> i32 {",
-        "  json::nope()",
+        "  json.nope()",
         "}",
         "",
       ].join("\n");
@@ -412,16 +414,16 @@ describe("the std-tier import fixes", () => {
       const h = createHarness();
       h.open(uri, imported);
       assert.ok(
-        h.lastDiagnostics(uri)!.diagnostics.some((d) => d.message.includes("json::nope")),
+        h.lastDiagnostics(uri)!.diagnostics.some((d) => d.message.includes("json.nope")),
         "the member typo publishes",
       );
       assert.deepEqual(
-        actionsOver(h, uri, imported, "json::nope").filter((a) => a.title.startsWith("Import")),
+        actionsOver(h, uri, imported, "json.nope").filter((a) => a.title.startsWith("Import")),
         [],
         "the module resolves; the member does not — no import repairs it",
       );
 
-      const typo = ["enum Json { Red }", "fn main() -> i32 {", "  let x = Json::Redd;", "  0", "}", ""].join("\n");
+      const typo = ["enum Json { Red }", "fn main() -> i32 {", "  let x = Json.Redd;", "  0", "}", ""].join("\n");
       h.notify("textDocument/didChange", {
         textDocument: { uri, version: 2 },
         contentChanges: [{ text: typo }],
@@ -431,7 +433,7 @@ describe("the std-tier import fixes", () => {
         "the variant typo publishes",
       );
       assert.deepEqual(
-        actionsOver(h, uri, typo, "Json::Redd").filter((a) => a.title.startsWith("Import")),
+        actionsOver(h, uri, typo, "Json.Redd").filter((a) => a.title.startsWith("Import")),
         [],
         "a declared enum's typo is not a missing module",
       );
@@ -448,7 +450,7 @@ describe("the std-tier import fixes", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-stdfix-path-"));
     try {
       const mainPath = join(dir, "main.rho");
-      const source = ['import "json";', "", "fn main() -> i32 {", "  json::depth(json::Json::Null)", "}", ""].join("\n");
+      const source = ['import "json";', "", "fn main() -> i32 {", "  json.depth(json.Json.Null)", "}", ""].join("\n");
       writeFileSync(mainPath, source);
       const uri = pathToFileURL(mainPath).href;
 
@@ -588,8 +590,8 @@ describe("the preferred code action", () => {
  * offers — beneath the receiver's own methods — the imported modules' free
  * functions whose first parameter accepts the receiver, spelled as the full
  * callable form with the receiver as the first argument. The discovery
- * surface for the method-style call law: picking `text::split` after `s.`
- * writes `text::split(s, sep)` with the separator selected.
+ * surface for the method-style call law: picking `text.split` after `s.`
+ * writes `text.split(s, sep)` with the separator selected.
  */
 describe("qualified hovers carry the declaring file's doc comment", () => {
   function hoverFence(value: string, label: string): string {
@@ -610,7 +612,7 @@ describe("qualified hovers carry the declaring file's doc comment", () => {
         'import "std/text";',
         "",
         "fn main() -> i32 {",
-        '  let parts = text::split("a,b", ",");',
+        '  let parts = text.split("a,b", ",");',
         "  println(parts[0]);",
         "  0",
         "}",
@@ -623,12 +625,12 @@ describe("qualified hovers carry the declaring file's doc comment", () => {
       h.open(uri, source);
       const resp = h.request("textDocument/hover", {
         textDocument: { uri },
-        position: after(source, "text::split"),
+        position: after(source, "text.split"),
       }) as { contents: { value: string } } | null;
       assert.ok(resp !== null, "the qualified std fn hovers");
       assert.match(
-        hoverFence(resp.contents.value, "text::split"),
-        /fn text::split\(s: string, sep: string\) -> Array\[string\]/,
+        hoverFence(resp.contents.value, "text.split"),
+        /fn text.split\(s: string, sep: string\) -> Array\[string\]/,
       );
       assert.match(
         resp.contents.value,
@@ -662,8 +664,8 @@ describe("qualified hovers carry the declaring file's doc comment", () => {
         'import "lib.rho";',
         "",
         "fn main() -> i32 {",
-        "  let a = lib::add(1, 2);",
-        "  let b = lib::plain(1, 2);",
+        "  let a = lib.add(1, 2);",
+        "  let b = lib.plain(1, 2);",
         "  println(a + b);",
         "  0",
         "}",
@@ -676,18 +678,18 @@ describe("qualified hovers carry the declaring file's doc comment", () => {
       h.open(uri, source);
       const addHover = h.request("textDocument/hover", {
         textDocument: { uri },
-        position: after(source, "lib::add"),
+        position: after(source, "lib.add"),
       }) as { contents: { value: string } } | null;
       assert.ok(addHover !== null);
       assert.match(addHover.contents.value, /Adds two numbers, the project way\./);
       const plainHover = h.request("textDocument/hover", {
         textDocument: { uri },
-        position: after(source, "lib::plain"),
+        position: after(source, "lib.plain"),
       }) as { contents: { value: string } } | null;
       assert.ok(plainHover !== null);
       assert.match(
-        hoverFence(plainHover.contents.value, "lib::plain"),
-        /fn lib::plain\(a: i32, b: i32\) -> i32/,
+        hoverFence(plainHover.contents.value, "lib.plain"),
+        /fn lib.plain\(a: i32, b: i32\) -> i32/,
       );
       assert.doesNotMatch(
         plainHover.contents.value,
@@ -701,7 +703,7 @@ describe("qualified hovers carry the declaring file's doc comment", () => {
 });
 
 describe("dot completion offers the imported units' callable fns", () => {
-  it("a string receiver lists text:: fns below its methods, inserted as the full call", () => {
+  it("a string receiver lists text. fns below its methods, inserted as the full call", () => {
     if (builtinStdRoot() === null) {
       console.log("skipped: this CLI install ships no std directory");
       return;
@@ -731,28 +733,28 @@ describe("dot completion offers the imported units' callable fns", () => {
       }) as CompletionItem[];
 
       const labels = items.map((item) => item.label);
-      assert.ok(labels.includes("text::split"), `the callable std fns surface: ${labels.join(", ")}`);
+      assert.ok(labels.includes("text.split"), `the callable std fns surface: ${labels.join(", ")}`);
       assert.ok(labels.includes("len"), "the receiver's own methods stay");
       assert.ok(
-        labels.indexOf("len") < labels.indexOf("text::split"),
+        labels.indexOf("len") < labels.indexOf("text.split"),
         "the receiver's methods list before the callable fns",
       );
       assert.ok(
-        items.every((item) => !item.label.startsWith("text::") || (item.sortText ?? "").startsWith("~")),
+        items.every((item) => !item.label.startsWith("text.") || (item.sortText ?? "").startsWith("~")),
         "the std fns rank after every plain-labeled method",
       );
-      const split = items.find((item) => item.label === "text::split")!;
+      const split = items.find((item) => item.label === "text.split")!;
       assert.equal(split.kind, 3 /* Function */);
       assert.equal(split.filterText, "split", "the bare name matches the typed prefix");
       assert.match(
         split.detail ?? "",
-        /fn text::split\(s: string, sep: string\) -> Array\[string\]/,
+        /fn text.split\(s: string, sep: string\) -> Array\[string\]/,
         `the fn's own signature: ${split.detail}`,
       );
       assert.equal(split.insertTextFormat, 2 /* snippet */);
       assert.equal(
         split.insertText,
-        "text::split(s, ${1:sep})$0",
+        "text.split(s, ${1:sep})$0",
         "the receiver is the written first argument, the rest are tab stops",
       );
     } finally {
@@ -793,10 +795,10 @@ describe("dot completion offers the imported units' callable fns", () => {
       // splitN/splitOnce with the 1.9 limited seam forms — and the
       // filter works on bare names, so all four surface.
       assert.deepEqual(items.map((item) => item.label), [
-        "text::split",
-        "text::splitN",
-        "text::splitOnce",
-        "text::splitWhitespace",
+        "text.split",
+        "text.splitN",
+        "text.splitOnce",
+        "text.splitWhitespace",
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -832,19 +834,19 @@ describe("dot completion offers the imported units' callable fns", () => {
         position: after(source, "xs."),
       }) as CompletionItem[];
       const labels = items.map((item) => item.label);
-      assert.ok(labels.includes("iter::map"), `the generic iter fns surface: ${labels.join(", ")}`);
-      const map = items.find((item) => item.label === "iter::map")!;
+      assert.ok(labels.includes("iter.map"), `the generic iter fns surface: ${labels.join(", ")}`);
+      const map = items.find((item) => item.label === "iter.map")!;
       assert.match(
         map.detail ?? "",
         /xs: Array\[string\]/,
         `the receiver's element substitutes into the shown signature: ${map.detail}`,
       );
       assert.ok(
-        !labels.includes("iter::sum"),
+        !labels.includes("iter.sum"),
         "a fn whose first parameter is Array[i32] refuses an Array[string] receiver",
       );
       assert.ok(
-        !labels.some((label) => label.startsWith("math::")),
+        !labels.some((label) => label.startsWith("math.")),
         "an unimported unit's fns stay out",
       );
     } finally {
@@ -883,11 +885,11 @@ describe("dot completion offers the imported units' callable fns", () => {
       }) as CompletionItem[];
       const labels = items.map((item) => item.label);
       assert.ok(
-        !labels.some((label) => label.startsWith("math::")),
+        !labels.some((label) => label.startsWith("math.")),
         `the f64-taking math fns refuse a string receiver: ${labels.join(", ")}`,
       );
       assert.ok(
-        !labels.includes("text::isAsciiDigit"),
+        !labels.includes("text.isAsciiDigit"),
         "a char-taking fn refuses a string receiver",
       );
       assert.ok(labels.includes("len"), "the string methods are the whole typed surface");
@@ -917,7 +919,7 @@ describe("dot completion offers the imported units' callable fns", () => {
         'import "lib.rho";',
         "",
         "fn main() -> i32 {",
-        "  let v = lib::Vec3 { x: 1, y: 2, z: 3 };",
+        "  let v = lib.Vec3 { x: 1, y: 2, z: 3 };",
         "  let n = v.le",
         "  println(n);",
         "  0",
@@ -933,11 +935,11 @@ describe("dot completion offers the imported units' callable fns", () => {
         textDocument: { uri },
         position: after(source, "v.le"),
       }) as CompletionItem[];
-      const length = items.find((item) => item.label === "lib::length");
+      const length = items.find((item) => item.label === "lib.length");
       assert.ok(length !== undefined, `the fn taking Vec3 first surfaces: ${items.map((i) => i.label).join(", ")}`);
-      assert.match(length.detail ?? "", /fn lib::length\(v: lib::Vec3\) -> i32/);
-      assert.equal(length.insertText, "lib::length(v)$0", "the receiver fills the first argument");
-      const others = items.filter((item) => item.label.startsWith("lib::") && item.label !== "lib::length");
+      assert.match(length.detail ?? "", /fn lib.length\(v: lib.Vec3\) -> i32/);
+      assert.equal(length.insertText, "lib.length(v)$0", "the receiver fills the first argument");
+      const others = items.filter((item) => item.label.startsWith("lib.") && item.label !== "lib.length");
       assert.deepEqual(others, [], "a fn taking another type stays out");
     } finally {
       rmSync(dir, { recursive: true, force: true });

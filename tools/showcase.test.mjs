@@ -210,24 +210,24 @@ import "mp/layout";
 
 // Parse one vocabulary item, lay it out, and report whether real ink
 // came out (a box of positive width).
-fn check(f: glyphs::Font, src: string) -> string {
-  match parse::parse(src) {
-    Result::Ok(n) => {
-      let l = layout::lay(f, n, 1.0);
+fn check(f: glyphs.Font, src: string) -> string {
+  match parse.parse(src) {
+    Result.Ok(n) => {
+      let l = layout.lay(f, n, 1.0);
       if l.wid > 0.0 {
         "ok"
       } else {
         "DEAD"
       }
     },
-    Result::Err(_) => {
+    Result.Err(_) => {
       "REFUSED"
     },
   }
 }
 
 fn main() -> i32 {
-  let f = glyphs::fontNew();
+  let f = glyphs.fontNew();
   let cases: Array[string] = [{{CASES}}];
   let mut bad = 0;
   for c in cases {

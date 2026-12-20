@@ -11,22 +11,22 @@ import "../../../std/wav.rho";
 
 fn main() -> i32 {
   let samples: Array[i32] = [-3500, -2500, -1000, 0, 1000, 2000, 3000, 3500];
-  let w = wav::write(8000, 1, 32, samples);
+  let w = wav.write(8000, 1, 32, samples);
   println("32-bit mono, 8 frames -> ${w.len()} bytes (44-byte header + ${w.len() - 44} data)");
-  match wav::read(w) {
-    Result::Ok(d) => {
-      println("read ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${wav::frameCount(d)}, first=${d.samples[0]} last=${d.samples[wav::frameCount(d) - 1]}");
-      let again = wav::write(d.sampleRate, d.channels, d.bits, d.samples);
+  match wav.read(w) {
+    Result.Ok(d) => {
+      println("read ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${wav.frameCount(d)}, first=${d.samples[0]} last=${d.samples[wav.frameCount(d) - 1]}");
+      let again = wav.write(d.sampleRate, d.channels, d.bits, d.samples);
       println("write-read-write stable = ${again == w}");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("read refused: ${e.msg}@${e.pos}");
       return 1;
     },
   }
 
   let tiny: Array[i32] = [1, 2, 3];
-  let w8 = wav::write(8000, 1, 8, tiny);
+  let w8 = wav.write(8000, 1, 8, tiny);
   println("8-bit mono, 3 samples -> ${w8.len()} bytes (odd data size pads to even)");
   0
 }

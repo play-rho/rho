@@ -14,7 +14,7 @@
 // members follow std/json's last-value law, and every member law that
 // refuses does so positioned — the exact line, what was wrong, the
 // offending text. The first bad line fails the whole document:
-// complete-or-nothing, the same culture as csv::parse, so a caller never
+// complete-or-nothing, the same culture as csv.parse, so a caller never
 // summarizes half an input.
 //
 // A blank line is not an object and refuses like any other line: a JSONL
@@ -42,104 +42,104 @@ pub fn lineErrMsg(e: LineErr) -> string {
 
 // The one refusal shape of this reader, spelled once so every member law
 // below reads as `return bad(no, "...")`.
-fn bad(no: i32, m: string) -> Result[model::Event, LineErr] {
-  Result::Err(LineErr { line: no, msg: m })
+fn bad(no: i32, m: string) -> Result[model.Event, LineErr] {
+  Result.Err(LineErr { line: no, msg: m })
 }
 
 // Parse the whole array of lines; the first refusal answers `Err`.
-pub fn parseJsonl(lines: Array[string]) -> Result[Array[model::Event], LineErr] {
-  let mut events: Array[model::Event] = Array.new();
+pub fn parseJsonl(lines: Array[string]) -> Result[Array[model.Event], LineErr] {
+  let mut events: Array[model.Event] = Array.new();
   let mut i = 0;
   while i < lines.len() {
     match eventOf(lines[i], i + 1) {
-      Result::Ok(ev) => {
+      Result.Ok(ev) => {
         events.push(ev);
       },
-      Result::Err(e) => return Result::Err(e),
+      Result.Err(e) => return Result.Err(e),
     }
     i += 1;
   }
-  Result::Ok(events)
+  Result.Ok(events)
 }
 
 // One line to one event; `no` is the line's 1-based number.
-fn eventOf(line: string, no: i32) -> Result[model::Event, LineErr] {
-  match json::parse(line.intoBytes()) {
-    Result::Err(e) => {
-      Result::Err(LineErr { line: no, msg: "not one JSON object: ${e.msg} at byte ${e.pos}" })
+fn eventOf(line: string, no: i32) -> Result[model.Event, LineErr] {
+  match json.parse(line.intoBytes()) {
+    Result.Err(e) => {
+      Result.Err(LineErr { line: no, msg: "not one JSON object: ${e.msg} at byte ${e.pos}" })
     },
-    Result::Ok(v) => fields(v, no),
+    Result.Ok(v) => fields(v, no),
   }
 }
 
 // Walk the object's members into an Event, in the header's member order.
-fn fields(v: json::Json, no: i32) -> Result[model::Event, LineErr] {
+fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   // ts: required; a string rides the model's timestamp law, an integer
   // is epoch seconds, anything else refuses.
-  let tsv = json::get(v, "ts");
-  let ts: (i64, i32) = match tsv.unwrapOr(json::Json::Null) {
-    json::Json::Str(b) => match string::from_bytes(b) {
-      Option::Some(s) => match model::tsParse(s) {
-        Result::Ok(t) => t,
-        Result::Err(e) => return bad(no, "bad ts '${e.text}': ${e.msg}"),
+  let tsv = json.get(v, "ts");
+  let ts: (i64, i32) = match tsv.unwrapOr(json.Json.Null) {
+    json.Json.Str(b) => match string.from_bytes(b) {
+      Option.Some(s) => match model.tsParse(s) {
+        Result.Ok(t) => t,
+        Result.Err(e) => return bad(no, "bad ts '${e.text}': ${e.msg}"),
       },
-      Option::None => return bad(no, "ts must be a string or an integer"),
+      Option.None => return bad(no, "ts must be a string or an integer"),
     },
-    json::Json::Int(secs) => (secs, 0),
+    json.Json.Int(secs) => (secs, 0),
     _ => return bad(no, "missing or mistyped member 'ts'"),
   };
 
   // level: required; the ladder, case-insensitive.
-  let lv = json::get(v, "level");
-  let lvlText: Option[string] = match lv.unwrapOr(json::Json::Null) {
-    json::Json::Str(b) => string::from_bytes(b),
-    _ => Option::None,
+  let lv = json.get(v, "level");
+  let lvlText: Option[string] = match lv.unwrapOr(json.Json.Null) {
+    json.Json.Str(b) => string.from_bytes(b),
+    _ => Option.None,
   };
   let level = match lvlText {
-    Option::Some(s) => match model::levelParse(s) {
-      Result::Ok(l) => l,
-      Result::Err(raw) => return bad(no, "unknown level '${raw}'"),
+    Option.Some(s) => match model.levelParse(s) {
+      Result.Ok(l) => l,
+      Result.Err(raw) => return bad(no, "unknown level '${raw}'"),
     },
-    Option::None => return bad(no, "missing or mistyped member 'level'"),
+    Option.None => return bad(no, "missing or mistyped member 'level'"),
   };
 
   // msg: required.
-  let mv = json::get(v, "msg");
-  let msg: Option[string] = match mv.unwrapOr(json::Json::Null) {
-    json::Json::Str(b) => string::from_bytes(b),
-    _ => Option::None,
+  let mv = json.get(v, "msg");
+  let msg: Option[string] = match mv.unwrapOr(json.Json.Null) {
+    json.Json.Str(b) => string.from_bytes(b),
+    _ => Option.None,
   };
   let msg = match msg {
-    Option::Some(s) => s,
-    Option::None => return bad(no, "missing or mistyped member 'msg'"),
+    Option.Some(s) => s,
+    Option.None => return bad(no, "missing or mistyped member 'msg'"),
   };
 
   // service: optional; "-" when the input named none.
-  let sv = json::get(v, "service");
-  let svc = match sv.unwrapOr(json::Json::Null) {
-    json::Json::Str(b) => match string::from_bytes(b) {
-      Option::Some(s) => s,
-      Option::None => return bad(no, "service must be a string"),
+  let sv = json.get(v, "service");
+  let svc = match sv.unwrapOr(json.Json.Null) {
+    json.Json.Str(b) => match string.from_bytes(b) {
+      Option.Some(s) => s,
+      Option.None => return bad(no, "service must be a string"),
     },
-    json::Json::Null => "-",
+    json.Json.Null => "-",
     _ => return bad(no, "service must be a string"),
   };
 
   // dur_ms: optional; an integer, strictly (a float refuses — a
   // duration that arrives as 12.5 is a producer bug, not a rounding
   // opportunity).
-  let dv = json::get(v, "dur_ms");
-  let mut dur: Option[i64] = Option::None;
-  match dv.unwrapOr(json::Json::Null) {
-    json::Json::Null => {},
-    json::Json::Int(ms) => {
+  let dv = json.get(v, "dur_ms");
+  let mut dur: Option[i64] = Option.None;
+  match dv.unwrapOr(json.Json.Null) {
+    json.Json.Null => {},
+    json.Json.Int(ms) => {
       if ms < 0 {
         return bad(no, "dur_ms must be a non-negative integer");
       }
-      dur = Option::Some(ms);
+      dur = Option.Some(ms);
     },
     _ => return bad(no, "dur_ms must be a non-negative integer"),
   }
 
-  Result::Ok(model::Event { secs: ts.0, millis: ts.1, level: level, svc: svc, msg: msg, dur: dur })
+  Result.Ok(model.Event { secs: ts.0, millis: ts.1, level: level, svc: svc, msg: msg, dur: dur })
 }

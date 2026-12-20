@@ -20,8 +20,8 @@ enum Tree[T] {
 // Type parameters are inferred from the arguments at each call.
 fn depth[T](t: Tree[T]) -> i32 {
   match t {
-    Tree::Leaf(_) => 1,
-    Tree::Fork(l, r) => {
+    Tree.Leaf(_) => 1,
+    Tree.Fork(l, r) => {
       let dl = depth(l);
       let dr = depth(r);
       if dl > dr {
@@ -38,7 +38,7 @@ fn main() -> i32 {
   let q = p.swapped();
 
   // No type arguments at call sites: `depth` sees `Tree[i32]` on its own.
-  let t: Tree[i32] = Tree::Fork(Tree::Leaf(1), Tree::Fork(Tree::Leaf(2), Tree::Leaf(3)));
+  let t: Tree[i32] = Tree.Fork(Tree.Leaf(1), Tree.Fork(Tree.Leaf(2), Tree.Leaf(3)));
 
   p.b + q.b + depth(t)
 }

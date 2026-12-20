@@ -354,7 +354,7 @@ describe("hover and definition on never-covered declaration kinds", () => {
       textDocument: { uri: FIXTURE_URI },
       position: posOf(FIXTURE, "Red"),
     })!.result as Hover;
-    assert.match(variant.contents.value, /Color::Red/);
+    assert.match(variant.contents.value, /Color.Red/);
   });
 
   it("hovers a fn declaration's own name", () => {
@@ -389,7 +389,7 @@ describe("hover and definition on never-covered declaration kinds", () => {
     const h = harness();
     open(h.server, FIXTURE_URI, FIXTURE);
     const useStruct =
-      FIXTURE + "\n" + "fn use_it() -> i32 {\n  let p = Point { x: 1, y: 2 };\n  let c = Color::Green(3);\n  p.x + p.y + match c { Green(v) => v, Red => 0 }\n}\n";
+      FIXTURE + "\n" + "fn use_it() -> i32 {\n  let p = Point { x: 1, y: 2 };\n  let c = Color.Green(3);\n  p.x + p.y + match c { Green(v) => v, Red => 0 }\n}\n";
     const uri2 = "file:///workspace/uses.rho";
     open(h.server, uri2, useStruct);
     // "Point" in the struct literal (its first use after the declaration).
@@ -402,7 +402,7 @@ describe("hover and definition on never-covered declaration kinds", () => {
     assert.equal(loc.uri, uri2);
     assert.deepEqual(loc.range.start, { line: 0, character: 7 });
 
-    // "Green" in Color::Green(...) usage.
+    // "Green" in Color.Green(...) usage.
     const defVariant = request(h.server, "textDocument/definition", {
       textDocument: { uri: uri2 },
       position: posOf(useStruct, "Green(3)"),

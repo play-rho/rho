@@ -9,15 +9,15 @@ import "comb.rho";
 import "std/bigint";
 
 fn main() -> i32 {
-  println("pick 6 of 49  : ${comb::text(49, 6)} ways, 1 in ${comb::text(49, 6)}");
-  println("pick 5 of 90  : ${comb::text(90, 5)} ways, 1 in ${comb::text(90, 5)}");
-  println("pick 33 of 67 : ${comb::text(67, 33)} ways - past any machine word");
+  println("pick 6 of 49  : ${comb.text(49, 6)} ways, 1 in ${comb.text(49, 6)}");
+  println("pick 5 of 90  : ${comb.text(90, 5)} ways, 1 in ${comb.text(90, 5)}");
+  println("pick 33 of 67 : ${comb.text(67, 33)} ways - past any machine word");
 
   // The headline count fits today, and the unit says so itself: toI64
   // answers Some only while the value is in range.
-  let classic = comb::binom(49, 6);
-  match bigint::toI64(classic) {
-    Option::Some(exact) => exact as i32,
-    Option::None => -1,
+  let classic = comb.binom(49, 6);
+  match bigint.toI64(classic) {
+    Option.Some(exact) => exact as i32,
+    Option.None => -1,
   }
 }

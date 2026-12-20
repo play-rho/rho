@@ -17,14 +17,14 @@ import "../../std/video.rho";
 import "../../std/wav.rho";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test::Suite, label: string, want: string, got: string) -> test::Suite {
-  let s = test::eqStr(s, label, want, got);
+fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
+  let s = test.eqStr(s, label, want, got);
   print(got);
   s
 }
 
 // The design doc example's opaque green painter, over a whole canvas.
-fn paintGreen(mut canvas: image::Rgba) {
+fn paintGreen(mut canvas: image.Rgba) {
   let mut y = 0;
   while y < canvas.h {
     let mut x = 0;
@@ -44,21 +44,21 @@ fn exAudioMix() -> string {
   let mut out = "";
   let sa: Array[f32] = [0.8];
   let sb: Array[f32] = [0.7];
-  let a = audio::Clip { samples: sa, rate: 8000, channels: 1 };
-  let b = audio::Clip { samples: sb, rate: 8000, channels: 1 };
-  match audio::mix(a, b) {
-    Result::Ok(m) => {
+  let a = audio.Clip { samples: sa, rate: 8000, channels: 1 };
+  let b = audio.Clip { samples: sb, rate: 8000, channels: 1 };
+  match audio.mix(a, b) {
+    Result.Ok(m) => {
       out += "${m.samples[0]}\n";
-      match audio::applyGain(m, 0.5) {
-        Result::Ok(g) => {
+      match audio.applyGain(m, 0.5) {
+        Result.Ok(g) => {
           out += "${g.samples[0]}\n";
         },
-        Result::Err(_) => {
+        Result.Err(_) => {
           out += "refused\n";
         },
       }
     },
-    Result::Err(_) => {
+    Result.Err(_) => {
       out += "refused\n";
     },
   }
@@ -67,18 +67,18 @@ fn exAudioMix() -> string {
 
 fn exAudioRms() -> string {
   let mut out = "";
-  match audio::sine(440.0, 0.125, 8000) {
-    Result::Ok(tone) => {
-      match audio::rms(tone) {
-        Result::Ok(v) => {
+  match audio.sine(440.0, 0.125, 8000) {
+    Result.Ok(tone) => {
+      match audio.rms(tone) {
+        Result.Ok(v) => {
           out += "${v}\n";
         },
-        Result::Err(_) => {
+        Result.Err(_) => {
           out += "no reading\n";
         },
       }
     },
-    Result::Err(_) => {
+    Result.Err(_) => {
       out += "refused\n";
     },
   }
@@ -87,28 +87,28 @@ fn exAudioRms() -> string {
 
 fn exDesignBlend() -> string {
   let mut out = "";
-  let mut src = color::withAlpha(color::Color { r: 200, g: 10, b: 10 }, 128);
-  let dst = color::withAlpha(color::Color { r: 10, g: 50, b: 60 }, 255);
-  let normal = design::blendPx(design::BlendMode::Normal, src, dst);
+  let mut src = color.withAlpha(color.Color { r: 200, g: 10, b: 10 }, 128);
+  let dst = color.withAlpha(color.Color { r: 10, g: 50, b: 60 }, 255);
+  let normal = design.blendPx(design.BlendMode.Normal, src, dst);
   out += "${normal.r},${normal.g},${normal.b},${normal.a}\n";
-  let a = color::withAlpha(color::Color { r: 100, g: 0, b: 0 }, 255);
-  let b = color::withAlpha(color::Color { r: 200, g: 200, b: 0 }, 255);
-  let diff = design::blendPx(design::BlendMode::Difference, a, b);
+  let a = color.withAlpha(color.Color { r: 100, g: 0, b: 0 }, 255);
+  let b = color.withAlpha(color.Color { r: 200, g: 200, b: 0 }, 255);
+  let diff = design.blendPx(design.BlendMode.Difference, a, b);
   out += "${diff.r},${diff.g},${diff.b},${diff.a}\n";
   out
 }
 
 fn exDesignComposite() -> string {
   let mut out = "";
-  let mut bottom = design::layerNew(2, 2);
+  let mut bottom = design.layerNew(2, 2);
   paintGreen(bottom.canvas);
-  let under = design::layerNew(2, 2);
-  match design::composite([under, bottom], 2, 2) {
-    Result::Ok(surface) => {
+  let under = design.layerNew(2, 2);
+  match design.composite([under, bottom], 2, 2) {
+    Result.Ok(surface) => {
       out += "${surface.pixels[0]},${surface.pixels[1]},${surface.pixels[2]},${surface.pixels[3]}\n";
     },
-    Result::Err(e) => {
-      out += design::errMsg(e) + "\n";
+    Result.Err(e) => {
+      out += design.errMsg(e) + "\n";
     },
   }
   out
@@ -116,7 +116,7 @@ fn exDesignComposite() -> string {
 
 fn exDesignDrawImage() -> string {
   let mut out = "";
-  let mut src = image::rgbaNew(3, 2);
+  let mut src = image.rgbaNew(3, 2);
   let mut i = 0;
   while i < 3 * 2 {
     src.pixels[i * 4] = (i * 29 + 11) % 256;
@@ -125,14 +125,14 @@ fn exDesignDrawImage() -> string {
     src.pixels[i * 4 + 3] = 255;
     i += 1;
   }
-  let dst = image::rgbaNew(3, 2);
-  match design::drawImage(dst, src, geom::matIdentity()) {
-    Result::Ok(n) => {
-      let copied = n == 6 && image::rgbaPixelsEqual(dst, src);
+  let dst = image.rgbaNew(3, 2);
+  match design.drawImage(dst, src, geom.matIdentity()) {
+    Result.Ok(n) => {
+      let copied = n == 6 && image.rgbaPixelsEqual(dst, src);
       out += "${copied}\n";
     },
-    Result::Err(e) => {
-      out += design::errMsg(e) + "\n";
+    Result.Err(e) => {
+      out += design.errMsg(e) + "\n";
     },
   }
   out
@@ -142,24 +142,24 @@ fn exDspFft() -> string {
   let mut out = "";
   let re: Array[f64] = [0.0, 1.0, 0.0, 0.0 - 1.0];
   let im: Array[f64] = [0.0, 0.0, 0.0, 0.0];
-  match dsp::fft(re, im) {
-    Result::Ok(_) => {},
-    Result::Err(e) => {
+  match dsp.fft(re, im) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
       return "fft err: ${e.msg}\n";
     },
   }
-  match dsp::magnitude(re, im) {
-    Result::Ok(mag) => {
+  match dsp.magnitude(re, im) {
+    Result.Ok(mag) => {
       out += "${mag[1]}\n";
       out += "${mag[2]}\n";
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       return "magnitude err: ${e.msg}\n";
     },
   }
-  match dsp::ifft(re, im) {
-    Result::Ok(_) => {},
-    Result::Err(e) => {
+  match dsp.ifft(re, im) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
       return "ifft err: ${e.msg}\n";
     },
   }
@@ -169,7 +169,7 @@ fn exDspFft() -> string {
 
 fn exDspConvolve() -> string {
   let mut out = "";
-  let c = dsp::convolve([1.0, 2.0], [3.0, 4.0, 5.0]);
+  let c = dsp.convolve([1.0, 2.0], [3.0, 4.0, 5.0]);
   out += "${c.len()}\n";
   out += "${c[0]} ${c[1]} ${c[2]} ${c[3]}\n";
   out
@@ -177,27 +177,27 @@ fn exDspConvolve() -> string {
 
 fn exImageAlpha() -> string {
   let mut out = "";
-  out += "${image::alphaOf(0.5)}\n";
-  out += "${image::combineAlpha(255, 190)}\n";
+  out += "${image.alphaOf(0.5)}\n";
+  out += "${image.combineAlpha(255, 190)}\n";
   out
 }
 
 fn exImageRoundTrip() -> string {
   let mut out = "";
-  let mut img = image::newImage(2, 1);
+  let mut img = image.newImage(2, 1);
   img.pixels[0] = 255;
   img.pixels[1] = 128;
   img.pixels[2] = 0;
   img.pixels[3] = 10;
   img.pixels[4] = 20;
   img.pixels[5] = 30;
-  match image::decodePng(image::encodePng(img)) {
-    Result::Ok(back) => {
-      let same = image::pixelsEqual(img, back);
+  match image.decodePng(image.encodePng(img)) {
+    Result.Ok(back) => {
+      let same = image.pixelsEqual(img, back);
       out += "${same}\n";
     },
-    Result::Err(e) => {
-      out += image::errMsg(e) + "\n";
+    Result.Err(e) => {
+      out += image.errMsg(e) + "\n";
     },
   }
   out
@@ -205,33 +205,33 @@ fn exImageRoundTrip() -> string {
 
 fn exImageGray() -> string {
   let mut out = "";
-  let mut img = image::newImage(1, 1);
+  let mut img = image.newImage(1, 1);
   img.pixels[0] = 100;
   img.pixels[1] = 20;
   img.pixels[2] = 10;
-  let g = image::toGray(img);
+  let g = image.toGray(img);
   out += "${g.pixels[0]} ${g.pixels[1]} ${g.pixels[2]}\n";
   out
 }
 
 fn exSvgFill() -> string {
   let mut out = "";
-  let img = image::newImage(4, 4);
-  let fill = svg::SvgFill {
-    transform: geom::matIdentity(),
-    rule: geom::FillRule::Nonzero,
+  let img = image.newImage(4, 4);
+  let fill = svg.SvgFill {
+    transform: geom.matIdentity(),
+    rule: geom.FillRule.Nonzero,
     tol: 0.25,
     r: 255,
     g: 0,
     b: 0,
   };
-  match svg::fillPath(img, "M1 1H3V3Z", fill) {
-    Result::Ok(painted) => {
+  match svg.fillPath(img, "M1 1H3V3Z", fill) {
+    Result.Ok(painted) => {
       out += "${painted}\n";
       out += "${img.pixels[15]} ${img.pixels[16]} ${img.pixels[17]}\n";
     },
-    Result::Err(e) => {
-      return "svg err: ${svg::errMsg(e)}\n";
+    Result.Err(e) => {
+      return "svg err: ${svg.errMsg(e)}\n";
     },
   }
   out
@@ -239,7 +239,7 @@ fn exSvgFill() -> string {
 
 fn exVideoY4m() -> string {
   let mut out = "";
-  let spec = video::Y4mSpec {
+  let spec = video.Y4mSpec {
     width: 2,
     height: 1,
     rateNum: 30,
@@ -254,30 +254,30 @@ fn exVideoY4m() -> string {
   y1.push(255);
   y1.push(255);
   let zero = Bytes.new();
-  let f0 = video::Y4mFrame { y: y0, u: zero, v: zero };
-  let f1 = video::Y4mFrame { y: y1, u: zero, v: zero };
-  let frames: Array[video::Y4mFrame] = [f0, f1];
-  match video::write(spec, frames) {
-    Result::Ok(data) => {
-      match video::read(data) {
-        Result::Ok(v) => {
-          out += "${video::frameCount(v)}\n";
-          match video::yPlane(v, 1) {
-            Result::Ok(p) => {
-              out += "${video::meanLuma(p)}\n";
+  let f0 = video.Y4mFrame { y: y0, u: zero, v: zero };
+  let f1 = video.Y4mFrame { y: y1, u: zero, v: zero };
+  let frames: Array[video.Y4mFrame] = [f0, f1];
+  match video.write(spec, frames) {
+    Result.Ok(data) => {
+      match video.read(data) {
+        Result.Ok(v) => {
+          out += "${video.frameCount(v)}\n";
+          match video.yPlane(v, 1) {
+            Result.Ok(p) => {
+              out += "${video.meanLuma(p)}\n";
             },
-            Result::Err(e) => {
+            Result.Err(e) => {
               out += "${e.msg}\n";
             },
           }
-          out += "${video::motionScore(v)}\n";
+          out += "${video.motionScore(v)}\n";
         },
-        Result::Err(e) => {
+        Result.Err(e) => {
           return "read err: ${e.msg}\n";
         },
       }
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       return "write err: ${e.msg}\n";
     },
   }
@@ -286,14 +286,14 @@ fn exVideoY4m() -> string {
 
 fn exWavRoundTrip() -> string {
   let mut out = "";
-  let data = wav::write(8000, 1, 16, [8192 << 16, 0 - (8192 << 16)]);
-  match wav::read(data) {
-    Result::Ok(w) => {
+  let data = wav.write(8000, 1, 16, [8192 << 16, 0 - (8192 << 16)]);
+  match wav.read(data) {
+    Result.Ok(w) => {
       out += "${w.channels}\n";
       out += "${w.samples[0]} ${w.samples[1]}\n";
       out += "${w.samples[0] >> 16} ${w.samples[1] >> 16}\n";
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       return "wav err: ${e.msg}\n";
     },
   }
@@ -301,22 +301,22 @@ fn exWavRoundTrip() -> string {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
-  let s = check(s, "audio::mix", "1.0\n0.5\n", exAudioMix());
-  let s = check(s, "audio::rms", "0.70710677\n", exAudioRms());
-  let s = check(s, "design::blendPx", "105,30,35,255\n100,200,0,255\n", exDesignBlend());
-  let s = check(s, "design::composite", "0,255,0,255\n", exDesignComposite());
-  let s = check(s, "design::drawImage", "true\n", exDesignDrawImage());
-  let s = check(s, "dsp::fft/ifft", "2.0\n0.0\n0.0 1.0 0.0 -1.0\n", exDspFft());
-  let s = check(s, "dsp::convolve", "4\n3.0 10.0 13.0 10.0\n", exDspConvolve());
-  let s = check(s, "image::alphaOf", "128\n190\n", exImageAlpha());
-  let s = check(s, "image::encodePng", "true\n", exImageRoundTrip());
-  let s = check(s, "image::toGray", "42 42 42\n", exImageGray());
-  let s = check(s, "svg::fillPath", "3\n255 0 0\n", exSvgFill());
-  let s = check(s, "video::write/read", "2\n255.0\n255.0\n", exVideoY4m());
-  let s = check(s, "wav::write/read", "1\n536870912 -536870912\n8192 -8192\n", exWavRoundTrip());
-  if test::failed(s) {
-    println(test::report(s));
+  let s = test.suiteNew();
+  let s = check(s, "audio.mix", "1.0\n0.5\n", exAudioMix());
+  let s = check(s, "audio.rms", "0.70710677\n", exAudioRms());
+  let s = check(s, "design.blendPx", "105,30,35,255\n100,200,0,255\n", exDesignBlend());
+  let s = check(s, "design.composite", "0,255,0,255\n", exDesignComposite());
+  let s = check(s, "design.drawImage", "true\n", exDesignDrawImage());
+  let s = check(s, "dsp.fft/ifft", "2.0\n0.0\n0.0 1.0 0.0 -1.0\n", exDspFft());
+  let s = check(s, "dsp.convolve", "4\n3.0 10.0 13.0 10.0\n", exDspConvolve());
+  let s = check(s, "image.alphaOf", "128\n190\n", exImageAlpha());
+  let s = check(s, "image.encodePng", "true\n", exImageRoundTrip());
+  let s = check(s, "image.toGray", "42 42 42\n", exImageGray());
+  let s = check(s, "svg.fillPath", "3\n255 0 0\n", exSvgFill());
+  let s = check(s, "video.write/read", "2\n255.0\n255.0\n", exVideoY4m());
+  let s = check(s, "wav.write/read", "1\n536870912 -536870912\n8192 -8192\n", exWavRoundTrip());
+  if test.failed(s) {
+    println(test.report(s));
   }
-  test::exitCode(s)
+  test.exitCode(s)
 }

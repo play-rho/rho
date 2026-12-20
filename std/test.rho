@@ -5,13 +5,13 @@
 /// threaded through every call (random.rho's state-passing style): take the
 /// suite in, get the advanced suite back, assign to advance it.
 ///
-///   let s = test::suiteNew();
-///   let s = test::eqI32(s, "add small", 4, add(2, 2));
-///   let s = test::approxF64(s, "norm", 1.0, x, 4, 1e-12);
-///   if test::failed(s) {
-///     println(test::report(s));
+///   let s = test.suiteNew();
+///   let s = test.eqI32(s, "add small", 4, add(2, 2));
+///   let s = test.approxF64(s, "norm", 1.0, x, 4, 1e-12);
+///   if test.failed(s) {
+///     println(test.report(s));
 ///   }
-///   return test::exitCode(s);   // main's result is the process exit status
+///   return test.exitCode(s);   // main's result is the process exit status
 ///
 /// Every check records its failures into the suite and answers the advanced
 /// value; a check NEVER traps and NEVER stops the run, so one program run can
@@ -83,13 +83,13 @@
 ///   // A check records and CONTINUES — one program run counts every
 ///   // failure, not just the first — and main returns the suite's exit
 ///   // status as its own.
-///   let s = test::suiteNew();
-///   let s = test::eqI32(s, "add", 3, 4);
-///   let s = test::eqI32(s, "add ok", 2, 2);
-///   println(test::report(s));
-///   println(test::checked(s));
-///   println(test::failed(s));
-///   println(test::exitCode(s));
+///   let s = test.suiteNew();
+///   let s = test.eqI32(s, "add", 3, 4);
+///   let s = test.eqI32(s, "add ok", 2, 2);
+///   println(test.report(s));
+///   println(test.checked(s));
+///   println(test.failed(s));
+///   println(test.exitCode(s));
 ///   0
 /// }
 /// ```
@@ -234,7 +234,7 @@ pub fn eqF64(s: Suite, label: string, want: f64, got: f64) -> Suite {
 /// whose magnitudes sum past 2^63 - 1.
 pub fn ulpDiff64(a: f64, b: f64) -> Option[i64] {
   if a != a || b != b {
-    return Option::None;
+    return Option.None;
   }
   let ba = a.toBits();
   let bb = b.toBits();
@@ -261,14 +261,14 @@ pub fn ulpDiff64(a: f64, b: f64) -> Option[i64] {
       d = sum;
     }
   }
-  let some: Option[i64] = Option::Some(d);
+  let some: Option[i64] = Option.Some(d);
   some
 }
 
 /// The approximate-equality law of the module header: NaN never passes, `==`
 /// passes, the absTol escape passes, and otherwise the ulp distance decides.
 /// The knobs default to `approx`'s own reading — 4 ulp, no absolute
-/// tolerance — so `test::approxF64(want, got)` is the ordinary near-equality
+/// tolerance — so `test.approxF64(want, got)` is the ordinary near-equality
 /// question.
 pub fn approxF64(a: f64, b: f64, maxUlps: i64 = 4, absTol: f64 = 0.0) -> bool {
   if a != a || b != b {
@@ -290,8 +290,8 @@ pub fn approxF64(a: f64, b: f64, maxUlps: i64 = 4, absTol: f64 = 0.0) -> bool {
     return true;
   }
   match ulpDiff64(a, b) {
-    Option::Some(d) => d <= maxUlps,
-    Option::None => false,
+    Option.Some(d) => d <= maxUlps,
+    Option.None => false,
   }
 }
 
@@ -308,10 +308,10 @@ pub fn approxF64(a: f64, b: f64, maxUlps: i64 = 4, absTol: f64 = 0.0) -> bool {
 /// fn main() -> i32 {
 ///   // The ulp budget passes one neighbor double and refuses a tighter
 ///   // one; the recorded failure line carries the ulp count.
-///   println(test::approxF64(1.0, 1.0000000000000002, 4, 0.0));
-///   println(test::approxF64(1.0, 1.0000000000000002, 0, 0.0));
-///   let s = test::approx(test::suiteNew(), "near", 1.0, 1.0000000000000002, 0, 0.0);
-///   println(test::report(s));
+///   println(test.approxF64(1.0, 1.0000000000000002, 4, 0.0));
+///   println(test.approxF64(1.0, 1.0000000000000002, 0, 0.0));
+///   let s = test.approx(test.suiteNew(), "near", 1.0, 1.0000000000000002, 0, 0.0);
+///   println(test.report(s));
 ///   0
 /// }
 /// ```
@@ -334,7 +334,7 @@ pub fn approx(
     return record(s, "${label}: want ${want}, got ${got}");
   }
   match ulpDiff64(want, got) {
-    Option::Some(d) => record(s, "${label}: want ${want}, got ${got} (off by ${d} ulp)"),
-    Option::None => record(s, "${label}: want ${want}, got ${got}"),
+    Option.Some(d) => record(s, "${label}: want ${want}, got ${got} (off by ${d} ulp)"),
+    Option.None => record(s, "${label}: want ${want}, got ${got}"),
   }
 }

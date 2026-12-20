@@ -192,7 +192,7 @@ function refCopysign32(aBits: number, bBits: number): number {
 
 // ---- rho-side literal spellings ---------------------------------------------
 
-/** The signed i64 spelling of a 64-bit pattern (i64::MIN via the subtraction idiom). */
+/** The signed i64 spelling of a 64-bit pattern (i64.MIN via the subtraction idiom). */
 function i64Lit(b: bigint): string {
   const s = BigInt.asIntN(64, b);
   return s === -9223372036854775808n ? "-9223372036854775807i64 - 1" : `${s}i64`;

@@ -122,8 +122,8 @@ describe("rho projects", () => {
         [
           '// `println` is builtin, and "${expr}" interpolates any value with Show.',
           "// The toolchain's std is a builtin dependency: `import \"std/fmt\";` pulls",
-          '// a unit in (the ".rho" spelling works too), and its items — fmt::str,',
-          "// fmt::f64, the width/precision Spec — are used qualified. A relative",
+          '// a unit in (the ".rho" spelling works too), and its items — fmt.str,',
+          "// fmt.f64, the width/precision Spec — are used qualified. A relative",
           "// import stays yours: it resolves against this file's directory.",
           "",
           "fn main() -> i32 {",
@@ -309,7 +309,7 @@ describe("rho projects", () => {
       const project = join(dir, "stdwt");
       writeFileSync(
         join(project, "src", "main.rho"),
-        'import "std/fmt";\n\nfn main() -> i32 {\n  println(fmt::i32(7, fmt::spec()));\n  0\n}\n',
+        'import "std/fmt";\n\nfn main() -> i32 {\n  println(fmt.i32(7, fmt.spec()));\n  0\n}\n',
       );
       const built = rhoIn(project, "build");
       assert.equal(built.status, 0, built.stderr);
@@ -334,7 +334,7 @@ describe("rho projects", () => {
       // dependency, and the external engine runs what it compiled.
       writeFileSync(
         join(dir, "one.rho"),
-        'import "std/fmt";\n\nfn main() -> i32 {\n  let mut spec = fmt::spec();\n  spec.prec = 0;\n  println(fmt::str("one with std", spec));\n  9\n}\n',
+        'import "std/fmt";\n\nfn main() -> i32 {\n  let mut spec = fmt.spec();\n  spec.prec = 0;\n  println(fmt.str("one with std", spec));\n  9\n}\n',
       );
       const result = rhoIn(dir, "run", "one.rho", "--wasmtime");
       assert.equal(result.status, 9, result.stderr);
@@ -345,7 +345,7 @@ describe("rho projects", () => {
     inScratch((dir) => {
       writeFileSync(
         join(dir, "std.test.rho"),
-        '// title: std under wasmtime\nimport "std/fmt";\nfn main() -> i32 {\n  assert(fmt::i32(3, fmt::spec()).len() == 1, "len");\n  0\n}\n',
+        '// title: std under wasmtime\nimport "std/fmt";\nfn main() -> i32 {\n  assert(fmt.i32(3, fmt.spec()).len() == 1, "len");\n  0\n}\n',
       );
       const result = rhoIn(dir, "test", "--wasmtime");
       assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -569,7 +569,7 @@ describe("rho projects", () => {
       );
       writeFileSync(
         join(project, "src", "main.rho"),
-        'import "vector.rho";\n\nfn main() -> i32 {\n  let p = vector::Point { x: 20, y: 22 };\n  println("${vector::sum(p)}");\n  return vector::sum(p);\n}\n',
+        'import "vector.rho";\n\nfn main() -> i32 {\n  let p = vector.Point { x: 20, y: 22 };\n  println("${vector.sum(p)}");\n  return vector.sum(p);\n}\n',
       );
       assert.equal(rhoIn(project, "run").status, 42);
 
@@ -647,7 +647,7 @@ describe("rho check's file-argument shapes", () => {
     );
     writeFileSync(
       join(project, "src", "main.rho"),
-      'import "lib.rho";\n\nfn main() -> i32 {\n  let i = lib::mk(3);\n  i.n\n}\n',
+      'import "lib.rho";\n\nfn main() -> i32 {\n  let i = lib.mk(3);\n  i.n\n}\n',
     );
     return project;
   }
@@ -671,7 +671,7 @@ describe("rho check's file-argument shapes", () => {
       const project = scaffoldProject(dir);
       writeFileSync(
         join(project, "src", "probe.test.rho"),
-        'import "lib.rho";\n\nfn main() -> i32 {\n  let i = lib::mk(2);\n  i.n\n}\n',
+        'import "lib.rho";\n\nfn main() -> i32 {\n  let i = lib.mk(2);\n  i.n\n}\n',
       );
       const entry = rhoIn(project, "check", join("src", "main.rho"));
       assert.equal(entry.status, 0, entry.stderr);
@@ -697,7 +697,7 @@ describe("rho check's file-argument shapes", () => {
       assert.equal(broken.status, 1);
       assert.match(
         broken.stderr,
-        new RegExp(`${join("src", "lonemod\\.rho")}:6:\\d+: error\\[E0200\\]: struct 'lonemod::Gadget' has no field 'extra'`),
+        new RegExp(`${join("src", "lonemod\\.rho")}:6:\\d+: error\\[E0200\\]: struct 'lonemod.Gadget' has no field 'extra'`),
       );
       assert.match(broken.stderr, new RegExp(`1 error in 1 file:\\n  ${join("src", "lonemod.rho")}: 1\\n`));
       // --diagnostics json reports the same shape, addressed to the module.

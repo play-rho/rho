@@ -73,13 +73,13 @@
 ///
 /// fn main() -> i32 {
 ///   // The decomposed spelling composes to the precomposed é — one scalar.
-///   let e = unicode::nfc("e\u{0301}");
+///   let e = unicode.nfc("e\u{0301}");
 ///   println("${e.charsCount()}");
 ///   // Extended grapheme clusters: the family emoji is one, the regional
 ///   // pair one, and a combining mark rides its base — three clusters.
-///   println("${unicode::graphemeCount("👨‍👩‍👧🇫🇷e\u{0301}")}");
+///   println("${unicode.graphemeCount("👨‍👩‍👧🇫🇷e\u{0301}")}");
 ///   // East Asian width: each wide character answers two columns.
-///   println("${unicode::columnWidth("漢字")}");
+///   println("${unicode.columnWidth("漢字")}");
 ///   0
 /// }
 /// ```
@@ -432,12 +432,12 @@ fn stringOf(cps: Array[i32]) -> string {
   let b = Bytes.new();
   let mut i = 0;
   while i < cps.len() {
-    text::utf8Push(b, cps[i]);
+    text.utf8Push(b, cps[i]);
     i += 1;
   }
-  match string::from_bytes(b) {
-    Option::Some(s) => s,
-    Option::None => "",
+  match string.from_bytes(b) {
+    Option.Some(s) => s,
+    Option.None => "",
   }
 }
 
@@ -457,9 +457,9 @@ fn stringOf(cps: Array[i32]) -> string {
 /// fn main() -> i32 {
 ///   // The precomposed é decomposes to "e" + U+0301 (two characters), and
 ///   // composing the pair back answers one character again.
-///   let s = unicode::nfd("\u{00E9}");
+///   let s = unicode.nfd("\u{00E9}");
 ///   println(s.charsCount());
-///   println(unicode::nfc(s).charsCount());
+///   println(unicode.nfc(s).charsCount());
 ///   0
 /// }
 /// ```
@@ -485,10 +485,10 @@ pub fn nfd(s: string) -> string {
 /// fn main() -> i32 {
 ///   // "e" + U+0301 composes to the precomposed é; the Hangul syllable is
 ///   // the same law algorithmically (L + V + T back to one syllable).
-///   println(unicode::nfc("e\u{0301}").charsCount());
-///   let jamo = unicode::nfd("\u{AC01}");
+///   println(unicode.nfc("e\u{0301}").charsCount());
+///   let jamo = unicode.nfd("\u{AC01}");
 ///   println(jamo.charsCount());
-///   println(unicode::nfc(jamo).charsCount());
+///   println(unicode.nfc(jamo).charsCount());
 ///   0
 /// }
 /// ```
@@ -609,7 +609,7 @@ fn breakable(
 /// fn main() -> i32 {
 ///   // "e" + U+0301 is ONE cluster (the mark never leaves its base) and
 ///   // the two-person emoji is one cluster through its ZWJ.
-///   let starts = unicode::graphemeStarts("e\u{0301}b\u{1F468}\u{200D}\u{1F469}");
+///   let starts = unicode.graphemeStarts("e\u{0301}b\u{1F468}\u{200D}\u{1F469}");
 ///   println(starts.len());
 ///   0
 /// }
@@ -669,7 +669,7 @@ pub fn graphemeStarts(s: string) -> Array[i32] {
 /// fn main() -> i32 {
 ///   // The family emoji is ONE cluster; the flag is ONE cluster; the
 ///   // combining mark rides its base.
-///   let g = unicode::graphemes("\u{1F468}\u{200D}\u{1F469}\u{1F1EB}\u{1F1F7}e\u{0301}");
+///   let g = unicode.graphemes("\u{1F468}\u{200D}\u{1F469}\u{1F1EB}\u{1F1F7}e\u{0301}");
 ///   println(g.len());
 ///   println(g[2]);
 ///   0
@@ -711,9 +711,9 @@ pub fn graphemes(s: string) -> Array[string] {
 ///
 /// fn main() -> i32 {
 ///   // The flag is ONE cluster (the RI pair law), the family emoji ONE.
-///   println(unicode::graphemeCount("\u{1F1EB}\u{1F1F7}"));
-///   println(unicode::graphemeCount("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"));
-///   println(unicode::graphemeCount(""));
+///   println(unicode.graphemeCount("\u{1F1EB}\u{1F1F7}"));
+///   println(unicode.graphemeCount("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"));
+///   println(unicode.graphemeCount(""));
 ///   0
 /// }
 /// ```
@@ -723,18 +723,18 @@ pub fn graphemeCount(s: string) -> i32 {
   graphemeStarts(s).len()
 }
 
-// The char-slice builder over text::utf8Push — a run of chars back to one
+// The char-slice builder over text.utf8Push — a run of chars back to one
 // string (the grapheme cutter's piece assembler).
 fn stringOfChars(cs: Array[char]) -> string {
   let b = Bytes.new();
   let mut i = 0;
   while i < cs.len() {
-    text::utf8Push(b, cs[i] as i32);
+    text.utf8Push(b, cs[i] as i32);
     i += 1;
   }
-  match string::from_bytes(b) {
-    Option::Some(s) => s,
-    Option::None => "",
+  match string.from_bytes(b) {
+    Option.Some(s) => s,
+    Option.None => "",
   }
 }
 
@@ -753,11 +753,11 @@ fn stringOfChars(cs: Array[char]) -> string {
 ///
 /// fn main() -> i32 {
 ///   // 漢 and 😀 are wide; A and é are not; Ａ (fullwidth) is.
-///   println(unicode::isWideChar('漢'));
-///   println(unicode::isWideChar('\u{1F600}'));
-///   println(unicode::isWideChar('A'));
-///   println(unicode::isWideChar('é'));
-///   println(unicode::isWideChar('Ａ'));
+///   println(unicode.isWideChar('漢'));
+///   println(unicode.isWideChar('\u{1F600}'));
+///   println(unicode.isWideChar('A'));
+///   println(unicode.isWideChar('é'));
+///   println(unicode.isWideChar('Ａ'));
 ///   0
 /// }
 /// ```
@@ -779,9 +779,9 @@ pub fn isWideChar(c: char) -> bool {
 ///
 /// fn main() -> i32 {
 ///   // The ideograph is two cells, the Latin letter one, the emoji two.
-///   println(unicode::columnWidth("漢A"));
-///   println(unicode::columnWidth("\u{1F600}x"));
-///   println(unicode::columnWidth(""));
+///   println(unicode.columnWidth("漢A"));
+///   println(unicode.columnWidth("\u{1F600}x"));
+///   println(unicode.columnWidth(""));
 ///   0
 /// }
 /// ```

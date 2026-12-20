@@ -46,7 +46,7 @@
 // path.
 //
 // Deterministic behavior: every function is a pure function of its
-// arguments (math::cos/sin within 1 ulp on the validated domain,
+// arguments (math.cos/sin within 1 ulp on the validated domain,
 // deterministic run for run); no input traps — malformed values are the
 // parser's refusals, and every curve call answers a Result the callers
 // propagate; every run is leak-free.
@@ -73,19 +73,19 @@ pub enum ShapeKind {
 /// strokes carry a solid color — a gradient stroke is out of imgkit's
 /// scope, stated here rather than half-supported).
 pub struct Style {
-  fill: color::Paint,
+  fill: color.Paint,
   filled: bool,
   op: f64,
-  rule: geom::FillRule,
+  rule: geom.FillRule,
   rot: f64,
   sx: f64,
   sy: f64,
   dx: f64,
   dy: f64,
   strokeW: f64,
-  stroke: color::Rgb,
-  cap: geom::LineCap,
-  join: geom::LineJoin,
+  stroke: color.Rgb,
+  cap: geom.LineCap,
+  join: geom.LineJoin,
   miter: f64,
 }
 
@@ -107,7 +107,7 @@ pub struct Layer {
 pub struct Scene {
   w: i32,
   h: i32,
-  bg: color::Paint,
+  bg: color.Paint,
   layers: Array[Layer],
 }
 
@@ -118,25 +118,25 @@ pub struct Scene {
 /// default is one zero-arg function.)
 pub fn styleDefault() -> Style {
   Style {
-    fill: color::Paint::Solid(color::Rgb { r: 0, g: 0, b: 0 }),
+    fill: color.Paint.Solid(color.Rgb { r: 0, g: 0, b: 0 }),
     filled: false,
     op: 1.0,
-    rule: geom::FillRule::Nonzero,
+    rule: geom.FillRule.Nonzero,
     rot: 0.0,
     sx: 1.0,
     sy: 1.0,
     dx: 0.0,
     dy: 0.0,
     strokeW: 0.0,
-    stroke: color::Rgb { r: 0, g: 0, b: 0 },
-    cap: geom::LineCap::Butt,
-    join: geom::LineJoin::Miter,
+    stroke: color.Rgb { r: 0, g: 0, b: 0 },
+    cap: geom.LineCap.Butt,
+    join: geom.LineJoin.Miter,
     miter: 4.0,
   }
 }
 
 /// A fresh scene: the canvas size and background, no layers yet.
-pub fn sceneNew(w: i32, h: i32, bg: color::Paint) -> Scene {
+pub fn sceneNew(w: i32, h: i32, bg: color.Paint) -> Scene {
   Scene { w: w, h: h, bg: bg, layers: Array.new() }
 }
 
@@ -177,37 +177,37 @@ fn kappa() -> f64 {
 /// A shape's outline in USER coordinates (THE OUTLINE).
 pub fn userPath(kind: ShapeKind) -> Path {
   match kind {
-    ShapeKind::Rect(x, y, w, h) => {
+    ShapeKind.Rect(x, y, w, h) => {
       let mut p = pathOf(x, y, true);
-      p.segs.push(Seg::Ln(x + w, y));
-      p.segs.push(Seg::Ln(x + w, y + h));
-      p.segs.push(Seg::Ln(x, y + h));
+      p.segs.push(Seg.Ln(x + w, y));
+      p.segs.push(Seg.Ln(x + w, y + h));
+      p.segs.push(Seg.Ln(x, y + h));
       p
     },
-    ShapeKind::Ellipse(cx, cy, rx, ry) => {
+    ShapeKind.Ellipse(cx, cy, rx, ry) => {
       // Four cubics through kappa, starting at (cx+rx, cy) and walking
       // the circle counterclockwise in y-up terms — clockwise on the
       // y-down canvas, the winding a scanline fill does not care about.
       let k = kappa();
       let mut p = pathOf(cx + rx, cy, true);
-      p.segs.push(Seg::Cv(cx + rx, cy + k * ry, cx + k * rx, cy + ry, cx, cy + ry));
-      p.segs.push(Seg::Cv(cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy));
-      p.segs.push(Seg::Cv(cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry));
-      p.segs.push(Seg::Cv(cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy));
+      p.segs.push(Seg.Cv(cx + rx, cy + k * ry, cx + k * rx, cy + ry, cx, cy + ry));
+      p.segs.push(Seg.Cv(cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy));
+      p.segs.push(Seg.Cv(cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry));
+      p.segs.push(Seg.Cv(cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy));
       p
     },
-    ShapeKind::Ngon(cx, cy, r, n) => {
+    ShapeKind.Ngon(cx, cy, r, n) => {
       ngonPath(cx, cy, r, r, n, false)
     },
-    ShapeKind::Star(cx, cy, rOut, rIn, n) => {
+    ShapeKind.Star(cx, cy, rOut, rIn, n) => {
       ngonPath(cx, cy, rOut, rIn, n, true)
     },
-    ShapeKind::Points(pts, closed) => {
+    ShapeKind.Points(pts, closed) => {
       let mut p = pathOf(pts[0], pts[1], closed);
       let mut i = 1;
       let n = pts.len() / 2;
       while i < n {
-        p.segs.push(Seg::Ln(pts[i * 2], pts[i * 2 + 1]));
+        p.segs.push(Seg.Ln(pts[i * 2], pts[i * 2 + 1]));
         i += 1;
       }
       p
@@ -219,10 +219,10 @@ pub fn userPath(kind: ShapeKind) -> Path {
 // vertices walking from straight up (angle -pi/2 on the y-down canvas),
 // the star alternating outer/inner each half step.
 fn ngonPath(cx: f64, cy: f64, rA: f64, rB: f64, n: i32, star: bool) -> Path {
-  let halfPi = math::pi() / 2.0;
+  let halfPi = math.pi() / 2.0;
   let start = 0.0 - halfPi;
-  let step = math::pi() * 2.0 / n as f64;
-  let mut p = pathOf(cx + rA * math::cos(start), cy + rA * math::sin(start), true);
+  let step = math.pi() * 2.0 / n as f64;
+  let mut p = pathOf(cx + rA * math.cos(start), cy + rA * math.sin(start), true);
   let total = if star {
     n * 2
   } else {
@@ -244,7 +244,7 @@ fn ngonPath(cx: f64, cy: f64, rA: f64, rB: f64, n: i32, star: bool) -> Path {
     } else {
       rA
     };
-    p.segs.push(Seg::Ln(cx + r * math::cos(a), cy + r * math::sin(a)));
+    p.segs.push(Seg.Ln(cx + r * math.cos(a), cy + r * math.sin(a)));
     k += 1;
   }
   p
@@ -255,12 +255,12 @@ fn ngonPath(cx: f64, cy: f64, rA: f64, rB: f64, n: i32, star: bool) -> Path {
 /// center for a point run.
 pub fn shapeCenter(kind: ShapeKind) -> (f64, f64) {
   match kind {
-    ShapeKind::Rect(x, y, w, h) => (x + w / 2.0, y + h / 2.0),
-    ShapeKind::Ellipse(cx, cy, _, _) => (cx, cy),
-    ShapeKind::Ngon(cx, cy, _, _) => (cx, cy),
-    ShapeKind::Star(cx, cy, _, _, _) => (cx, cy),
-    ShapeKind::Points(pts, _) => {
-      let b = geom::polyBbox(pts);
+    ShapeKind.Rect(x, y, w, h) => (x + w / 2.0, y + h / 2.0),
+    ShapeKind.Ellipse(cx, cy, _, _) => (cx, cy),
+    ShapeKind.Ngon(cx, cy, _, _) => (cx, cy),
+    ShapeKind.Star(cx, cy, _, _, _) => (cx, cy),
+    ShapeKind.Points(pts, _) => {
+      let b = geom.polyBbox(pts);
       ((b.minX + b.maxX) / 2.0, (b.minY + b.maxY) / 2.0)
     },
   }
@@ -269,35 +269,35 @@ pub fn shapeCenter(kind: ShapeKind) -> (f64, f64) {
 /// The one Mat2d a shape draws through (THE TRANSFORM in the header):
 /// `T(cx+dx, cy+dy) * R(rot) * S(sx, sy) * T(-cx, -cy)`, the innermost
 /// applying first, `rot` in DEGREES.
-pub fn shapeTransform(kind: ShapeKind, st: Style) -> geom::Mat2d {
+pub fn shapeTransform(kind: ShapeKind, st: Style) -> geom.Mat2d {
   let c = shapeCenter(kind);
   // rot is the DSL's DEGREES; matRotateRad takes radians, so the
   // pipeline converts at the one place degrees exist.
-  let rad = st.rot * math::pi() / 180.0;
-  let back = geom::matCompose(
-    geom::matRotateRad(rad),
-    geom::matCompose(geom::matScale(st.sx, st.sy), geom::matTranslate(0.0 - c.0, 0.0 - c.1)),
+  let rad = st.rot * math.pi() / 180.0;
+  let back = geom.matCompose(
+    geom.matRotateRad(rad),
+    geom.matCompose(geom.matScale(st.sx, st.sy), geom.matTranslate(0.0 - c.0, 0.0 - c.1)),
   );
-  geom::matCompose(geom::matTranslate(c.0 + st.dx, c.1 + st.dy), back)
+  geom.matCompose(geom.matTranslate(c.0 + st.dx, c.1 + st.dy), back)
 }
 
 /// Every point of a path through `m`: the start point and each segment's
 /// points (a cubic's control points transform with its ends — the
 /// affine-closed property the whole transform story leans on).
-pub fn transformPath(m: geom::Mat2d, p: Path) -> Path {
-  let s = geom::matApply(m, p.x0, p.y0);
+pub fn transformPath(m: geom.Mat2d, p: Path) -> Path {
+  let s = geom.matApply(m, p.x0, p.y0);
   let mut out = pathOf(s.0, s.1, p.closed);
   for seg in p.segs {
     match seg {
-      Seg::Ln(x, y) => {
-        let q = geom::matApply(m, x, y);
-        out.segs.push(Seg::Ln(q.0, q.1));
+      Seg.Ln(x, y) => {
+        let q = geom.matApply(m, x, y);
+        out.segs.push(Seg.Ln(q.0, q.1));
       },
-      Seg::Cv(x1, y1, x2, y2, x, y) => {
-        let q1 = geom::matApply(m, x1, y1);
-        let q2 = geom::matApply(m, x2, y2);
-        let q = geom::matApply(m, x, y);
-        out.segs.push(Seg::Cv(q1.0, q1.1, q2.0, q2.1, q.0, q.1));
+      Seg.Cv(x1, y1, x2, y2, x, y) => {
+        let q1 = geom.matApply(m, x1, y1);
+        let q2 = geom.matApply(m, x2, y2);
+        let q = geom.matApply(m, x, y);
+        out.segs.push(Seg.Cv(q1.0, q1.1, q2.0, q2.1, q.0, q.1));
       },
     }
   }
@@ -309,7 +309,7 @@ pub fn transformPath(m: geom::Mat2d, p: Path) -> Path {
 /// flattener at `tol` (its own chord law; the first point of each arc is
 /// the previous point and is not repeated). A `Cv` whose flatten refuses
 /// propagates the refusal — the caller's Result, no silent drop.
-pub fn flattenPath(p: Path, tol: f64) -> Result[Array[f64], geom::GeomErr] {
+pub fn flattenPath(p: Path, tol: f64) -> Result[Array[f64], geom.GeomErr] {
   let mut out: Array[f64] = Array.new();
   out.push(p.x0);
   out.push(p.y0);
@@ -317,18 +317,18 @@ pub fn flattenPath(p: Path, tol: f64) -> Result[Array[f64], geom::GeomErr] {
   let mut cy = p.y0;
   for seg in p.segs {
     match seg {
-      Seg::Ln(x, y) => {
+      Seg.Ln(x, y) => {
         out.push(x);
         out.push(y);
         cx = x;
         cy = y;
       },
-      Seg::Cv(x1, y1, x2, y2, x, y) => {
-        match geom::flattenCubic((cx, cy), (x1, y1), (x2, y2), (x, y), tol) {
-          Result::Err(e) => {
-            return Result::Err(e);
+      Seg.Cv(x1, y1, x2, y2, x, y) => {
+        match geom.flattenCubic((cx, cy), (x1, y1), (x2, y2), (x, y), tol) {
+          Result.Err(e) => {
+            return Result.Err(e);
           },
-          Result::Ok(arc) => {
+          Result.Ok(arc) => {
             // The arc includes both endpoints; the start is already in.
             let mut k = 1;
             let m = arc.len() / 2;
@@ -344,14 +344,14 @@ pub fn flattenPath(p: Path, tol: f64) -> Result[Array[f64], geom::GeomErr] {
       },
     }
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// The device path a shape paints and emits: user outline, transformed,
 /// flattened at `tol` device pixels (THE DEVICE PATH). The painter's
 /// coverage mask and the SVG emitter's `d` both come from here, so the
 /// two artifacts cannot drift.
-pub fn devicePath(kind: ShapeKind, st: Style, tol: f64) -> Result[Array[f64], geom::GeomErr] {
+pub fn devicePath(kind: ShapeKind, st: Style, tol: f64) -> Result[Array[f64], geom.GeomErr] {
   let m = shapeTransform(kind, st);
   flattenPath(transformPath(m, userPath(kind)), tol)
 }
@@ -367,7 +367,7 @@ pub fn deviceSegs(kind: ShapeKind, st: Style) -> Path {
 /// `line` stays open and strokes only).
 pub fn isClosed(kind: ShapeKind) -> bool {
   match kind {
-    ShapeKind::Points(_, closed) => closed,
+    ShapeKind.Points(_, closed) => closed,
     _ => true,
   }
 }

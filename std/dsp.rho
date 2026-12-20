@@ -56,13 +56,13 @@
 ///   // bin 3. ifft is the inverse — the samples come back bit-exact.
 ///   let re: Array[f64] = [0.0, 1.0, 0.0, 0.0 - 1.0];
 ///   let im: Array[f64] = [0.0, 0.0, 0.0, 0.0];
-///   dsp::fft(re, im).mapErr(fn(e) => e.msg)?;
-///   let mag = dsp::magnitude(re, im).mapErr(fn(e) => e.msg)?;
+///   dsp.fft(re, im).mapErr(fn(e) => e.msg)?;
+///   let mag = dsp.magnitude(re, im).mapErr(fn(e) => e.msg)?;
 ///   println(mag[1]);
 ///   println(mag[2]);
-///   dsp::ifft(re, im).mapErr(fn(e) => e.msg)?;
+///   dsp.ifft(re, im).mapErr(fn(e) => e.msg)?;
 ///   println("${re[0]} ${re[1]} ${re[2]} ${re[3]}");
-///   Result::Ok(0)
+///   Result.Ok(0)
 /// }
 /// ```
 
@@ -75,15 +75,15 @@ pub struct DspErr {
 }
 
 fn fail(msg: string) -> Result[unit, DspErr] {
-  Result::Err(DspErr { msg })
+  Result.Err(DspErr { msg })
 }
 
 fn failF(msg: string) -> Result[Array[f64], DspErr] {
-  Result::Err(DspErr { msg })
+  Result.Err(DspErr { msg })
 }
 
 fn failQ(msg: string) -> Result[Biquad, DspErr] {
-  Result::Err(DspErr { msg })
+  Result.Err(DspErr { msg })
 }
 
 // True when n carries exactly one set bit (n >= 1 counts: 2^0).
@@ -98,14 +98,14 @@ fn isPow2(n: i32) -> bool {
 fn runFft(mut re: Array[f64], mut im: Array[f64], sign: i32) {
   let n = re.len();
   let half = n / 2;
-  let step = sign as f64 * -2.0 * math::acos(-1.0) / n as f64;
+  let step = sign as f64 * -2.0 * math.acos(-1.0) / n as f64;
   let mut twRe: Array[f64] = Array.new();
   let mut twIm: Array[f64] = Array.new();
   let mut k = 0;
   while k < half {
     let ang = step * k as f64;
-    twRe.push(math::cos(ang));
-    twIm.push(math::sin(ang));
+    twRe.push(math.cos(ang));
+    twIm.push(math.sin(ang));
     k += 1;
   }
   let mut j = 0;
@@ -164,7 +164,7 @@ fn checkPair(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
   if !isPow2(n) {
     return fail("length must be a power of two");
   }
-  Result::Ok(())
+  Result.Ok(())
 }
 
 /// The forward DFT, in place: bin k of the spectrum lands in re[k]/im[k].
@@ -177,7 +177,7 @@ fn checkPair(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
 pub fn fft(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
   checkPair(re, im)?;
   runFft(re, im, 1);
-  Result::Ok(())
+  Result.Ok(())
 }
 
 /// The inverse DFT, in place: the same kernel over conjugated twiddles
@@ -193,7 +193,7 @@ pub fn ifft(mut re: Array[f64], mut im: Array[f64]) -> Result[unit, DspErr] {
     im.set(i, im[i] / n);
     i += 1;
   }
-  Result::Ok(())
+  Result.Ok(())
 }
 
 /// The symmetric Hann window, w[k] = 0.5 * (1 - cos(2*pi*k / (n - 1))):
@@ -209,10 +209,10 @@ pub fn hann(n: i32) -> Array[f64] {
     return out;
   }
   let denom = n as f64 - 1.0;
-  let twoPi = 2.0 * math::acos(-1.0);
+  let twoPi = 2.0 * math.acos(-1.0);
   let mut k = 0;
   while k < n {
-    out.push(0.5 * (1.0 - math::cos(twoPi * k as f64 / denom)));
+    out.push(0.5 * (1.0 - math.cos(twoPi * k as f64 / denom)));
     k += 1;
   }
   out
@@ -227,10 +227,10 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
   let mut out: Array[f64] = Array.new();
   let mut i = 0;
   while i < re.len() {
-    out.push(math::sqrt(re[i] * re[i] + im[i] * im[i]));
+    out.push(math.sqrt(re[i] * re[i] + im[i] * im[i]));
     i += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// The direct real convolution: out[n] = sum_k a[k] * b[n - k], length
@@ -245,7 +245,7 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
 /// fn main() -> i32 {
 ///   // The full convolution of a length-2 signal with a length-3
 ///   // kernel answers 2 + 3 - 1 samples, taps summed exactly.
-///   let c = dsp::convolve([1.0, 2.0], [3.0, 4.0, 5.0]);
+///   let c = dsp.convolve([1.0, 2.0], [3.0, 4.0, 5.0]);
 ///   println(c.len());
 ///   println("${c[0]} ${c[1]} ${c[2]} ${c[3]}");
 ///   0
@@ -301,9 +301,9 @@ fn biquadCoeffs(sampleRate: f64, cutoffHz: f64, q: f64, high: bool) -> Result[Bi
   if q <= 0.0 {
     return failQ("q must be positive");
   }
-  let w0 = 2.0 * math::acos(-1.0) * cutoffHz / sampleRate;
-  let cw = math::cos(w0);
-  let alpha = math::sin(w0) / (2.0 * q);
+  let w0 = 2.0 * math.acos(-1.0) * cutoffHz / sampleRate;
+  let cw = math.cos(w0);
+  let alpha = math.sin(w0) / (2.0 * q);
   let a0 = 1.0 + alpha;
   let bb0 = if high {
     (1.0 + cw) * 0.5
@@ -315,7 +315,7 @@ fn biquadCoeffs(sampleRate: f64, cutoffHz: f64, q: f64, high: bool) -> Result[Bi
   } else {
     1.0 - cw
   };
-  Result::Ok(
+  Result.Ok(
     Biquad { b0: bb0 / a0, b1: bb1 / a0, b2: bb0 / a0, a1: -2.0 * cw / a0, a2: (1.0 - alpha) / a0 },
   )
 }

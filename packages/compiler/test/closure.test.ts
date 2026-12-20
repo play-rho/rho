@@ -296,14 +296,14 @@ describe("closures: method values", () => {
       impl Slot {
         fn take(self) -> i32 {
           match self {
-            Slot::Held(v) => v,
+            Slot.Held(v) => v,
           }
         }
       }
       fn main() -> i32 {
         let t = 3;
         let g = t.greet;
-        let e = Slot::Held(39);
+        let e = Slot.Held(39);
         let k = e.take;
         g().len() + k()
       }
@@ -646,8 +646,8 @@ describe("closures: function types in every type position", () => {
         }
       }
       fn main() -> i32 {
-        run(Op::Map(fn(x: i32) -> i32 { return x * 10; }), 4)
-          + run(Op::Id, 7)
+        run(Op.Map(fn(x: i32) -> i32 { return x * 10; }), 4)
+          + run(Op.Id, 7)
       }
     `);
     assert.equal(value, 47);
@@ -1185,10 +1185,10 @@ describe("closures meet generics", () => {
       }
 
       fn main() -> i32 {
-        let c = Cmd::Run(fn(x: i32) -> i32 { return x * 7; }, 6);
+        let c = Cmd.Run(fn(x: i32) -> i32 { return x * 7; }, 6);
         match c {
-          Cmd::Run(f, v) => { return f(v); }
-          Cmd::Skip => { return 0; }
+          Cmd.Run(f, v) => { return f(v); }
+          Cmd.Skip => { return 0; }
         }
       }
     `);
@@ -1203,8 +1203,8 @@ describe("closures meet generics", () => {
         let mut m: Map[string, (i32) -> i32] = map_new();
         m.set("d", double);
         match m.get("d") {
-          Option::Some(f) => { return f(21); }
-          Option::None => { return 0; }
+          Option.Some(f) => { return f(21); }
+          Option.None => { return 0; }
         }
       }
     `);

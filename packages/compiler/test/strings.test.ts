@@ -576,12 +576,12 @@ describe("strings: string <-> bytes conversions", () => {
   // The strict law: None unless the buffer is well-formed RFC 3629 UTF-8 —
   // no overlong forms, no surrogate halves, nothing above U+10FFFF, no
   // truncated sequence at the end. The empty buffer is Some("").
-  it("string::from_bytes accepts ASCII, all multibyte widths and the empty buffer", async () => {
+  it("string.from_bytes accepts ASCII, all multibyte widths and the empty buffer", async () => {
     await runMain(
       `
       fn main() -> i32 {
         let mut a = bytes_new();
-        match string::from_bytes(a) {
+        match string.from_bytes(a) {
           Some(s) => {
             if s != "" || s.len() != 0 {
               return 1;
@@ -594,7 +594,7 @@ describe("strings: string <-> bytes conversions", () => {
         let mut b = bytes_new();
         b.push(72);
         b.push(105);
-        match string::from_bytes(b) {
+        match string.from_bytes(b) {
           Some(s) => {
             if s != "Hi" {
               return 3;
@@ -614,7 +614,7 @@ describe("strings: string <-> bytes conversions", () => {
         c.push(0x9f);
         c.push(0x98);
         c.push(0x80);
-        match string::from_bytes(c) {
+        match string.from_bytes(c) {
           Some(s) => {
             if s != "é€😀" {
               return 5;
@@ -630,11 +630,11 @@ describe("strings: string <-> bytes conversions", () => {
     );
   });
 
-  it("string::from_bytes rejects overlong forms, surrogates, out-of-range and truncation", async () => {
+  it("string.from_bytes rejects overlong forms, surrogates, out-of-range and truncation", async () => {
     await runMain(
       `
       fn check(b: Bytes) -> i32 {
-        match string::from_bytes(b) {
+        match string.from_bytes(b) {
           Some(_) => {
             return 0;
           }
@@ -682,11 +682,11 @@ describe("strings: string <-> bytes conversions", () => {
   // (C0 80 -> two), a byte that breaks a pending sequence reprocesses as a
   // fresh lead (ED A0 80 -> three), and a truncated-but-well-formed prefix
   // at the end is one replacement for the whole pending sequence.
-  it("string::from_bytes_lossy replaces per the maximal-subsequence rule", async () => {
+  it("string.from_bytes_lossy replaces per the maximal-subsequence rule", async () => {
     await runMain(
       `
       fn lossyLen(b: Bytes) -> i32 {
-        return string::from_bytes_lossy(b).len();
+        return string.from_bytes_lossy(b).len();
       }
       fn main() -> i32 {
         let mut c080 = bytes_new();
@@ -705,19 +705,19 @@ describe("strings: string <-> bytes conversions", () => {
         mixed.push(0xc0);
         mixed.push(0x80);
         mixed.push(98);
-        let clean = lossyLen(mixed) * 100 + string::from_bytes_lossy(bytes_new()).len();
+        let clean = lossyLen(mixed) * 100 + string.from_bytes_lossy(bytes_new()).len();
         return lossyLen(c080) * 1000 + lossyLen(eda080) * 100 + lossyLen(truncated) * 10 + clean;
       }`,
       7730,
     );
   });
 
-  it("string::from_bytes_lossy passes well-formed text through byte-for-byte", async () => {
+  it("string.from_bytes_lossy passes well-formed text through byte-for-byte", async () => {
     await runMain(
       `
       fn main() -> i32 {
         let s = "héllo 😀";
-        let t = string::from_bytes_lossy(s.intoBytes());
+        let t = string.from_bytes_lossy(s.intoBytes());
         if t != s {
           return 1;
         }
@@ -741,7 +741,7 @@ describe("strings: string <-> bytes conversions", () => {
         if b.get(1) != 0xc3 {
           return 2;
         }
-        match string::from_bytes(b) {
+        match string.from_bytes(b) {
           Some(t) => {
             if t != "héllo 😀" {
               return 3;
@@ -764,11 +764,11 @@ describe("strings: string <-> bytes conversions", () => {
 
   // The qualified spelling the builtins doc prints compiles and agrees with
   // the method form byte for byte (same str_into_bytes builtin underneath).
-  it("string::intoBytes is the qualified spelling of the method form", async () => {
+  it("string.intoBytes is the qualified spelling of the method form", async () => {
     await runMain(
       `
       fn main() -> i32 {
-        let qualified = string::intoBytes("hi");
+        let qualified = string.intoBytes("hi");
         let s = "hi";
         let method = s.intoBytes();
         if qualified.len() != method.len() {
@@ -781,7 +781,7 @@ describe("strings: string <-> bytes conversions", () => {
           }
           i += 1;
         }
-        if string::intoBytes("").len() != 0 {
+        if string.intoBytes("").len() != 0 {
           return 3;
         }
         return qualified.len();
@@ -790,10 +790,10 @@ describe("strings: string <-> bytes conversions", () => {
     );
   });
 
-  it("rejects string::intoBytes with wrong arity or a bytes argument", () => {
+  it("rejects string.intoBytes with wrong arity or a bytes argument", () => {
     reject(
       `fn main() -> i32 {
-        match string::intoBytes() {
+        match string.intoBytes() {
           Some(_) => {
             return 1;
           }
@@ -802,23 +802,23 @@ describe("strings: string <-> bytes conversions", () => {
           }
         }
       }`,
-      "string::intoBytes expects 1 argument",
+      "string.intoBytes expects 1 argument",
     );
     reject(
       `fn main() -> i32 {
         let mut b = bytes_new();
         b.push(65);
-        return string::intoBytes(b).len();
+        return string.intoBytes(b).len();
       }`,
-      "string::intoBytes string",
+      "string.intoBytes string",
     );
   });
 
-  it("rejects string::from_bytes on a string argument and from_bytes with wrong arity", () => {
+  it("rejects string.from_bytes on a string argument and from_bytes with wrong arity", () => {
     reject(
       `fn main() -> i32 {
         let s = "x";
-        match string::from_bytes(s) {
+        match string.from_bytes(s) {
           Some(_) => {
             return 1;
           }
@@ -827,11 +827,11 @@ describe("strings: string <-> bytes conversions", () => {
           }
         }
       }`,
-      "string::from_bytes bytes",
+      "string.from_bytes bytes",
     );
     reject(
       `fn main() -> i32 {
-        match string::from_bytes() {
+        match string.from_bytes() {
           Some(_) => {
             return 1;
           }
@@ -840,7 +840,7 @@ describe("strings: string <-> bytes conversions", () => {
           }
         }
       }`,
-      "string::from_bytes expects 1 argument",
+      "string.from_bytes expects 1 argument",
     );
     reject(
       `fn main() -> i32 {

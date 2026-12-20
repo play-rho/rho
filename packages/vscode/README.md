@@ -43,13 +43,13 @@ extension starts and talks to over stdio)
   receiver has no method but exactly one imported unit ships the name as a
   free function, the E0206 refusal carries a one-click rewrite of the dot
   call into the qualified call with the receiver first
-  (`b.split(44)` → `text::split(b, 44)`); an impl block that misses trait
+  (`b.split(44)` → `text.split(b, 44)`); an impl block that misses trait
   methods gets an **Implement the N missing methods** action whose stub
   bodies compile.
 - Hover: signatures for functions, fields, variants and built-ins; a `std`
   unit's fn carries the unit's doc comment with it.
 - Go to Definition — within a file, to imported modules, and into the files
-  that declare a qualified item (`vec::Vec3`, `geom::Color::Red`).
+  that declare a qualified item (`vec.Vec3`, `geom.Color.Red`).
 - Find All References across the project's files.
 - Rename (F2) with prepare support, across the whole project.
 - Highlight Occurrences, with reads and writes told apart.
@@ -57,7 +57,7 @@ extension starts and talks to over stdio)
   imported items; traits are offered where a `dyn Trait` type is expected.
   After a dot, an imported unit's fns whose first parameter accepts the
   receiver are offered as the qualified call with the receiver pre-filled
-  (`s.` with `import "std/text";` offers `text::split(s, sep)`) — the
+  (`s.` with `import "std/text";` offers `text.split(s, sep)`) — the
   discovery path for the method-call spelling.
 - Outline (symbol view) for functions, structs with their fields, enums with
   their variants, traits and impl blocks.

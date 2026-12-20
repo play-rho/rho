@@ -6,7 +6,7 @@
  *   resolves relative to the importing file's directory; the module's NAME is
  *   the file's stem, or the alias the import spells (`import "std/json" as
  *   j;` names it `j` in this file). A name must be a usable identifier (not
- *   a keyword, not `Option`/`Result`, which would hijack built-in `::`
+ *   a keyword, not `Option`/`Result`, which would hijack built-in `.`
  *   paths), and an alias must not collide with a top-level item of its file.
  * - Module names live PER FILE: the same name can bind differently in
  *   different files, two files with the same stem import side by side (under
@@ -16,8 +16,8 @@
  *   (the stem, disambiguated with a `$N` suffix when distinct files share
  *   it) — the merged program's mangled item names are built from it, so the
  *   flattening below stays collision-free.
- * - Every imported item is used QUALIFIED: `vector::Item` for types/enums/
- *   traits/structs, `vector::fn_name(...)` for functions. There is no flat
+ * - Every imported item is used QUALIFIED: `vector.Item` for types/enums/
+ *   traits/structs, `vector.fn_name(...)` for functions. There is no flat
  *   re-export, and transitive imports are not re-exported either — each file
  *   imports what it uses.
  * - Cycles are a compile error naming the chain (`circular import: a -> b -> a`).
@@ -62,10 +62,10 @@
  *   and the circular-import diagnosis covers those across boundaries too.
  *
  * Implementation shape: the modules are flattened into ONE `Module` AST.
- * Every top-level item of module `m` is renamed to `m::Name`; references
+ * Every top-level item of module `m` is renamed to `m.Name`; references
  * inside `m` to its own items are rewritten to the mangled form, and
- * qualified references `m::Name` written in other files already carry that
- * form once their `::` segments are joined. Because imported items exist only
+ * qualified references `m.Name` written in other files already carry that
+ * form once their `.` segments are joined. Because imported items exist only
  * under mangled names, an unqualified reference can never reach another
  * module's item: nothing is re-exported, implicitly or otherwise. The
  * downstream stages (checker, lower, rc, emit) see a single flat module and
@@ -78,6 +78,7 @@
 
 import {
   BlockExpr,
+  DestructurePattern,
   Expr,
   FnDecl,
   ImplDecl,
@@ -95,7 +96,7 @@ import { lintModule, lintVoiceFor, type LintOptions } from "./lints.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { Diagnostic, Span, makeError } from "./span.js";
+import { Diagnostic, Span, makeError, makeWarning } from "./span.js";
 
 /** How a compile call resolves imports. Absent `resolve` keeps single-file behavior. */
 export interface ProjectOptions {
@@ -183,7 +184,7 @@ export interface ProjectImportInfo {
   /**
    * The name the import binds in its file: the alias when one is spelled,
    * else the path's stem. This is the name qualified references in the
-   * importing file are written against (`j::parse`).
+   * importing file are written against (`j.parse`).
    */
   name: string;
   /** The alias as written (`j` of `import "std/json" as j;`), when spelled. */
@@ -197,7 +198,7 @@ export interface ProjectModuleInfo {
   /**
    * The module's internal name: the file's stem, kept unique project-wide
    * with a `$N` suffix when distinct files share a stem. It prefixes the
-   * merged program's mangled item names (`vector::Item`) — the root file's
+   * merged program's mangled item names (`vector.Item`) — the root file's
    * own items stay unqualified. The name an importing FILE writes is its
    * own binding (the import's alias or the stem); see ProjectImportInfo.
    */
@@ -272,7 +273,7 @@ export interface ProjectCheck {
 
 const MODULE_EXT = ".rho";
 
-/** Keywords: a module stem must not be one, or `stem::item` cannot parse. */
+/** Keywords: a module stem must not be one, or `stem.item` cannot parse. */
 const KEYWORD_MODULE_NAMES = new Set([
   "fn", "let", "mut", "struct", "enum", "match", "if", "else", "while",
   "return", "break", "continue", "true", "false", "pub", "import", "trait",
@@ -280,7 +281,7 @@ const KEYWORD_MODULE_NAMES = new Set([
 ]);
 
 /**
- * Module names that would hijack built-in `::` paths. Stems face the whole
+ * Module names that would hijack built-in `.` paths. Stems face the whole
  * set (a file named `as.rho` cannot bind a nameable module); aliases face it
  * too, though the parser already refuses the keyword spellings — the
  * identifier expectation after `as` cannot accept an `As`/`Fn`/… token.
@@ -364,6 +365,10 @@ function shiftDiagnostic(diag: Diagnostic, base: number): Diagnostic {
 
 function errorAt(diags: Diagnostic[], message: string, span: Span, code = "E0210"): void {
   diags.push(makeError(message, span, code));
+}
+
+function warnAt(diags: Diagnostic[], message: string, span: Span, code?: string): void {
+  diags.push(makeWarning(message, span, code));
 }
 
 // ----------------------------------------------------------------------
@@ -530,7 +535,7 @@ function loadOne(
 
   const scope: ModuleScope = {
     name,
-    prefix: isRoot || name === "" ? "" : `${name}::`,
+    prefix: isRoot || name === "" ? "" : `${name}.`,
     imports: new Map(),
     types: new Set(),
     fns: new Set(),
@@ -629,6 +634,19 @@ function loadOne(
         errorAt(
           state.diagnostics,
           `import '${decl.path}': module name '${moduleName}' is reserved; rename the file`,
+          decl.span,
+        );
+        scope.failedImports.add(localName);
+        continue;
+      }
+      // One name, one meaning per file: with `.` the only separator, a name
+      // bound as both a module and a type makes `X.item` ambiguous (a field
+      // walk on the type vs the module's item). The import is where the
+      // collision is reported; the alias is the fix.
+      if (scope.types.has(moduleName) || scope.traits.has(moduleName)) {
+        errorAt(
+          state.diagnostics,
+          `import '${decl.path}': module name '${moduleName}' collides with a top-level ${scope.types.has(moduleName) ? "type" : "trait"} of this file — a name cannot be both a module and a type; import it under an alias — for example import "${decl.path}" as ${moduleName}Mod`,
           decl.span,
         );
         scope.failedImports.add(localName);
@@ -790,7 +808,7 @@ function validateImportPath(path: string): string | undefined {
 interface ModuleScope {
   /** The module's internal name; "" for the root file. */
   name: string;
-  /** The rename prefix: "" for the root, otherwise `${name}::`. */
+  /** The rename prefix: "" for the root, otherwise `${name}.`. */
   prefix: string;
   /**
    * This file's module bindings: the name its imports WRITE (alias or stem)
@@ -823,6 +841,16 @@ interface RewriteContext {
   scope: ModuleScope;
   /** Driver diagnostics collected while rewriting (composite coordinates). */
   diagnostics: Diagnostic[];
+  /**
+   * Bindings of this file whose name is also an imported module's local
+   * name, with the binding's own name span (first declaration wins). The
+   * shadowing lint (W0208) reads it: a local binding wins the fixed
+   * resolution order over the module, so every later `mod.` use in the file
+   * silently reads the binding — the lint points at the import alias fix.
+   */
+  shadowBindings: Map<string, Span>;
+  /** The `mod.` uses a shadow turned into binding reads, with their spans. */
+  shadowedModuleUses: Map<string, Span[]>;
 }
 
 // ----------------------------------------------------------------------
@@ -832,7 +860,7 @@ interface RewriteContext {
 /**
  * Rewrite one module's items so the merged single `Module` resolves the way
  * the per-file law requires:
- * - this module's own top-level items become `name::item` (no-op for the root);
+ * - this module's own top-level items become `name.item` (no-op for the root);
  * - qualified references through imported modules join into that form — the
  *   written head (alias or stem) resolves through this file's import map to
  *   the loaded module's internal name, in expressions AND in every type,
@@ -842,7 +870,12 @@ interface RewriteContext {
  *   the flat table correctly reports them undefined — nothing is re-exported.
  */
 function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnostic[]): Item[] {
-  const ctx: RewriteContext = { scope, diagnostics };
+  const ctx: RewriteContext = {
+    scope,
+    diagnostics,
+    shadowBindings: new Map(),
+    shadowedModuleUses: new Map(),
+  };
   const out: Item[] = [];
   for (const item of items) {
     if (item.kind === "ImportDecl") continue; // consumed by the loader
@@ -862,7 +895,7 @@ function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnosti
       out.push(item);
     } else if (item.kind === "ConstDecl") {
       // A constant is a module-scope name like a function's: it gains the
-      // mangled name (`module::NAME`), its type rewrites like any type
+      // mangled name (`module.NAME`), its type rewrites like any type
       // position, and its initializer rewrites like any expression body —
       // including references to this module's own fns and constants.
       if (scope.prefix !== "") item.name = scope.prefix + item.name;
@@ -888,7 +921,33 @@ function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnosti
       out.push(item);
     }
   }
+  emitShadowLints(ctx);
   return out;
+}
+
+/**
+ * The module-shadowing lint (W0208). `.` is the one path separator and the
+ * fixed resolution order answers a local binding before any type or module,
+ * so a binding named like an imported module quietly captures every later
+ * `mod.` chain in its scope. One warning per name, pointed at the binding:
+ * the fix is an import alias, which keeps both meanings spelled apart
+ * (`import "json.rho" as j`). The uses are collected while the reference
+ * rewrite walks — a shadowed module-head path is the exact shape the lint
+ * exists for.
+ */
+function emitShadowLints(ctx: RewriteContext): void {
+  for (const [name, uses] of ctx.shadowedModuleUses) {
+    const bindingSpan = ctx.shadowBindings.get(name);
+    if (bindingSpan === undefined || uses.length === 0) continue;
+    const usesWord =
+      uses.length === 1 ? "one later use" : `${uses.length} later uses`;
+    warnAt(
+      ctx.diagnostics,
+      `'${name}' shadows the imported module '${name}' — ${usesWord} of '${name}.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "${name}${MODULE_EXT}" as ${name}Mod') and spell its uses through the alias`,
+      bindingSpan,
+      "W0211",
+    );
+  }
 }
 
 /**
@@ -899,7 +958,7 @@ function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnosti
  * checker reports it, or the not-imported law already did.
  */
 function rewriteQualifiedHead(name: string, ctx: RewriteContext): string {
-  const cut = name.indexOf("::");
+  const cut = name.indexOf(".");
   if (cut <= 0) return name;
   const bound = ctx.scope.imports.get(name.slice(0, cut));
   return bound === undefined ? name : `${bound}${name.slice(cut)}`;
@@ -915,7 +974,7 @@ function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
 function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
   rewriteTypeExpr(decl.targetType, ctx);
   if (decl.traitName !== undefined) {
-    if (!decl.traitName.includes("::") && ctx.scope.traits.has(decl.traitName)) {
+    if (!decl.traitName.includes(".") && ctx.scope.traits.has(decl.traitName)) {
       decl.traitName = ctx.scope.prefix + decl.traitName;
     } else {
       decl.traitName = rewriteQualifiedHead(decl.traitName, ctx);
@@ -932,12 +991,12 @@ function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): vo
   // A bound names this module's traits the same way an impl header does: the
   // trait itself gains the module prefix during the merge, so an unqualified
   // bound must be prefixed too or it dangles after the merge. A qualified
-  // bound (`j::Shape`) resolves through the import map like any qualified
+  // bound (`j.Shape`) resolves through the import map like any qualified
   // name.
   if (ctx.scope.prefix !== "" && decl.typeParamBounds !== undefined) {
     for (const bound of decl.typeParamBounds) {
       for (const trait of bound.traits) {
-        if (!trait.name.includes("::") && ctx.scope.traits.has(trait.name)) {
+        if (!trait.name.includes(".") && ctx.scope.traits.has(trait.name)) {
           trait.name = ctx.scope.prefix + trait.name;
         } else {
           trait.name = rewriteQualifiedHead(trait.name, ctx);
@@ -949,18 +1008,56 @@ function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): vo
   for (const param of decl.params) {
     rewriteTypeExpr(param.type, ctx);
     shadowed.add(param.name);
+    noteShadowBindings(ctx, [[param.name, param.nameSpan]]);
   }
   if (decl.returnType !== undefined) rewriteTypeExpr(decl.returnType, ctx);
   rewriteBlock(decl.body, ctx, shadowed);
 }
 
+/**
+ * Record bindings that may shadow an imported module's local name, for the
+ * W0208 shadowing lint: `name -> span` pairs, first declaration wins.
+ */
+function noteShadowBindings(ctx: RewriteContext, pairs: Array<[string, Span]>): void {
+  for (const [name, span] of pairs) {
+    if (ctx.scope.imports.has(name) && !ctx.shadowBindings.has(name)) {
+      ctx.shadowBindings.set(name, span);
+    }
+  }
+}
+
+/** A destructuring pattern's element bindings, recursively. */
+function destructureBindSpans(pattern: DestructurePattern, into: Map<string, Span>): void {
+  for (const elem of pattern.elems) {
+    if (elem.kind === "name") {
+      if (!into.has(elem.name)) into.set(elem.name, elem.nameSpan);
+    } else {
+      destructureBindSpans(elem.pattern, into);
+    }
+  }
+}
+
+/** The pattern walk `patternBinds` does, recording each binding's name span. */
+function patternBindSpans(pattern: Pattern, into: Map<string, Span>): void {
+  switch (pattern.kind) {
+    case "IdentPat":
+      if (!into.has(pattern.name)) into.set(pattern.name, pattern.span);
+      return;
+    case "VariantPat":
+      for (const field of pattern.fields) patternBindSpans(field, into);
+      return;
+    default:
+      return;
+  }
+}
+
 /** Rewrite a type expression's named types to this module's mangled form. */
 function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
   if (te.kind === "NamedType") {
-    // A qualified name is written against another module (`vector::Item`,
-    // `j::Vec3`): its module head resolves through this file's import map —
+    // A qualified name is written against another module (`vector.Item`,
+    // `j.Vec3`): its module head resolves through this file's import map —
     // an unqualified name is this module's own item when declared here.
-    if (te.name.includes("::")) {
+    if (te.name.includes(".")) {
       te.name = rewriteQualifiedHead(te.name, ctx);
     } else if (ctx.scope.types.has(te.name) && ctx.scope.prefix !== "") {
       te.name = ctx.scope.prefix + te.name;
@@ -970,9 +1067,9 @@ function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
   }
   // `dyn Trait` names a trait the same way an impl header does: an
   // unqualified name of this module's trait gains the module prefix; a
-  // qualified one (`j::Shape`) resolves through the import map.
+  // qualified one (`j.Shape`) resolves through the import map.
   if (te.kind === "DynTypeExpr") {
-    if (!te.name.includes("::") && ctx.scope.traits.has(te.name) && ctx.scope.prefix !== "") {
+    if (!te.name.includes(".") && ctx.scope.traits.has(te.name) && ctx.scope.prefix !== "") {
       te.name = ctx.scope.prefix + te.name;
     } else {
       te.name = rewriteQualifiedHead(te.name, ctx);
@@ -1011,6 +1108,15 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       rewriteExpr(stmt.init, ctx, shadowed);
       if (stmt.type !== undefined) rewriteTypeExpr(stmt.type, ctx);
       shadowed.add(stmt.name);
+      // A destructuring let binds its element names too — `let (text, n) = t;`
+      // makes `text.` a chain over the binding, and the fixed order's first
+      // answer (a local wins) needs the name in this set.
+      const boundSpans = new Map<string, Span>([[stmt.name, stmt.nameSpan]]);
+      if (stmt.destructure !== undefined) {
+        destructureBindSpans(stmt.destructure, boundSpans);
+        for (const name of boundSpans.keys()) shadowed.add(name);
+      }
+      noteShadowBindings(ctx, [...boundSpans]);
       return;
     }
     case "AssignStmt": {
@@ -1034,6 +1140,9 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
         rewritePattern(stmt.letPattern, ctx);
         const inner = new Set(shadowed);
         patternBinds(stmt.letPattern, inner);
+        const boundSpans = new Map<string, Span>();
+        patternBindSpans(stmt.letPattern, boundSpans);
+        noteShadowBindings(ctx, [...boundSpans]);
         rewriteExpr(stmt.cond, ctx, shadowed);
         rewriteBlock(stmt.body, ctx, inner);
         return;
@@ -1061,6 +1170,12 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       // same way the element name does, or a body reference to it is
       // rewritten to a mangled fn the loop binding hides.
       if (stmt.indexName !== undefined) inner.add(stmt.indexName);
+      const boundSpans = new Map<string, Span>([[stmt.name, stmt.nameSpan]]);
+      if (stmt.indexName !== undefined && stmt.indexNameSpan !== undefined) {
+        boundSpans.set(stmt.indexName, stmt.indexNameSpan);
+      }
+      if (stmt.destructure !== undefined) destructureBindSpans(stmt.destructure, boundSpans);
+      noteShadowBindings(ctx, [...boundSpans]);
       rewriteBlock(stmt.body, ctx, inner);
       return;
     }
@@ -1106,12 +1221,12 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       }
       return;
     case "PathExpr":
-      rewritePathExpr(expr, ctx);
+      rewritePathExpr(expr, ctx, shadowed);
       return;
     case "CallExpr":
       rewriteExpr(expr.callee, ctx, shadowed);
       // Explicit type arguments are type positions too: a qualified type
-      // inside the list (`deque::new[Job](j)`) rewrites like any annotation.
+      // inside the list (`deque.new[Job](j)`) rewrites like any annotation.
       if (expr.typeArgs !== undefined) {
         for (const te of expr.typeArgs) rewriteTypeExpr(te, ctx);
       }
@@ -1120,10 +1235,10 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
     case "IndexExpr":
       // An index read `obj[i]` (the sugar's node): both the indexed
       // expression and the index itself are ordinary expression positions —
-      // `lib::make()[0]` indexes an imported module's call result and
-      // `xs[lib::pick(i)]` carries a qualified path inside the brackets —
+      // `lib.make()[0]` indexes an imported module's call result and
+      // `xs[lib.pick(i)]` carries a qualified path inside the brackets —
       // so both sides must ride the same walk as every other expression,
-      // or the checker sees the unrewritten `lib::make` path and reports
+      // or the checker sees the unrewritten `lib.make` path and reports
       // "unknown enum 'lib'".
       rewriteExpr(expr.object, ctx, shadowed);
       rewriteExpr(expr.index, ctx, shadowed);
@@ -1146,7 +1261,7 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       rewriteExpr(expr.expr, ctx, shadowed);
       return;
     case "StructLitExpr":
-      rewriteStructLit(expr, ctx);
+      rewriteStructLit(expr, ctx, shadowed);
       return;
     case "BlockExpr":
       rewriteBlock(expr, ctx, new Set(shadowed));
@@ -1160,6 +1275,9 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
         rewritePattern(expr.letPattern, ctx);
         const inner = new Set(shadowed);
         patternBinds(expr.letPattern, inner);
+        const boundSpans = new Map<string, Span>();
+        patternBindSpans(expr.letPattern, boundSpans);
+        noteShadowBindings(ctx, [...boundSpans]);
         rewriteExpr(expr.cond, ctx, shadowed);
         rewriteBlock(expr.thenBranch, ctx, inner);
       } else {
@@ -1177,16 +1295,22 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
         rewritePattern(arm.pattern, ctx);
         const inner = new Set(shadowed);
         patternBinds(arm.pattern, inner);
+        const boundSpans = new Map<string, Span>();
+        patternBindSpans(arm.pattern, boundSpans);
+        noteShadowBindings(ctx, [...boundSpans]);
         rewriteExpr(arm.body, ctx, inner);
       }
       return;
     }
     case "ClosureExpr": {
       const inner = new Set(shadowed);
+      const boundSpans = new Map<string, Span>();
       for (const param of expr.params) {
         rewriteTypeExpr(param.type, ctx);
         inner.add(param.name);
+        boundSpans.set(param.name, param.nameSpan);
       }
+      noteShadowBindings(ctx, [...boundSpans]);
       rewriteTypeExpr(expr.returnType, ctx);
       rewriteBlock(expr.body, ctx, inner);
       return;
@@ -1221,30 +1345,33 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
   }
 }
 
-function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext): void {
-  if (!expr.name.includes("::") && ctx.scope.types.has(expr.name) && ctx.scope.prefix !== "") {
+function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext, shadowed: Set<string>): void {
+  if (!expr.name.includes(".") && ctx.scope.types.has(expr.name) && ctx.scope.prefix !== "") {
     expr.name = ctx.scope.prefix + expr.name;
   } else {
-    // A qualified literal head (`j::Vec3 { ... }`) resolves through this
+    // A qualified literal head (`j.Vec3 { ... }`) resolves through this
     // file's import map like any qualified name.
     expr.name = rewriteQualifiedHead(expr.name, ctx);
   }
   if (expr.typeArgs !== undefined) {
     for (const te of expr.typeArgs) rewriteTypeExpr(te, ctx);
   }
-  for (const field of expr.fields) rewriteExpr(field.value, ctx, new Set());
-  if (expr.base !== undefined) rewriteExpr(expr.base, ctx, new Set());
+  // The field values are ordinary expression positions in the enclosing
+  // scope: a bare head there (`fill: scene.bg` under a `scene` parameter)
+  // answers to the same shadow set as every other expression.
+  for (const field of expr.fields) rewriteExpr(field.value, ctx, shadowed);
+  if (expr.base !== undefined) rewriteExpr(expr.base, ctx, shadowed);
 }
 
 /** Rewrite a pattern's enum references (module-qualified or own-module). */
 function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
   if (pattern.kind !== "VariantPat") return;
   if (pattern.enumName !== undefined) {
-    if (pattern.enumName.includes("::")) {
-      const head = pattern.enumName.split("::")[0]!;
+    if (pattern.enumName.includes(".")) {
+      const head = pattern.enumName.split(".")[0]!;
       const bound = ctx.scope.imports.get(head);
       if (bound !== undefined) {
-        // `j::Color::Red` under the alias: the enum head joins the bound
+        // `j.Color.Red` under the alias: the enum head joins the bound
         // module's internal name so the merged table answers.
         pattern.enumName = `${bound}${pattern.enumName.slice(head.length)}`;
       } else if (ctx.scope.allModuleNames.has(head)) {
@@ -1270,46 +1397,76 @@ function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
 }
 
 /**
- * Rewrite a `::` path expression. The first segment — the name this file
- * WRITES, alias or stem — decides:
+ * Rewrite a `.` path expression. The first segment — the name this file
+ * WRITES, alias or stem — decides, under the fixed resolution order:
+ * - a local binding of the head wins FIRST (the checker reads the chain as a
+ *   field walk); when the head is also an imported module's name the shadow
+ *   is recorded for the W0208 lint, because every such use silently reads
+ *   the binding;
  * - a module this file imports → resolve through the import map and join
- *   into the mangled item name (`vector::helper` used as a value,
- *   `vector::Color::Red` as a variant);
- * - this module's own enum name → prefix it (the ordinary `Color::Red`);
+ *   into the mangled item name (`vector.helper` used as a value,
+ *   `vector.Color.Red` as a variant);
+ * - this module's own enum name → prefix it (the ordinary `Color.Red`);
  * - any other module stem that exists in the project → "not imported" (the
  *   no-re-export law); anything else is left for the checker to report, which
  *   keeps the single-file "unknown enum 'X'" message for plain typos.
  */
-function rewritePathExpr(expr: Extract<Expr, { kind: "PathExpr" }>, ctx: RewriteContext): void {
+function rewritePathExpr(
+  expr: Extract<Expr, { kind: "PathExpr" }>,
+  ctx: RewriteContext,
+  shadowed: Set<string>,
+): void {
   const segments = expr.segments;
   const head = segments[0]!;
   if (segments.length < 2) return;
 
+  // The fixed order's first answer: a local binding of the head. The chain
+  // is field/method access on it and reaches the checker unrewritten (its
+  // local-head desugar reads it); if the name is ALSO a module this file
+  // imports, the shadow is lint material.
+  if (shadowed.has(head)) {
+    if (ctx.scope.imports.has(head)) {
+      const uses = ctx.shadowedModuleUses.get(head);
+      if (uses !== undefined) uses.push(expr.span);
+      else ctx.shadowedModuleUses.set(head, [expr.span]);
+    }
+    return;
+  }
+
   const bound = ctx.scope.imports.get(head);
   if (bound !== undefined) {
     if (segments.length === 2) {
-      // `vector::helper` used as a value: an IdentExpr with the mangled name
+      // `vector.helper` used as a value: an IdentExpr with the mangled name
       // — the written head resolves through the import map first, so an
       // alias joins the bound module's internal name. Rewritten in place
       // (the node's parents hold it by identity); the leftover `segments`
       // field is emptied and dropped.
       const record = expr as unknown as Record<string, unknown>;
       record.kind = "IdentExpr";
-      record.name = `${bound}::${segments[1]}`;
+      record.name = `${bound}.${segments[1]}`;
       delete record.segments;
+      delete record.segmentSpans;
       return;
     }
     if (segments.length === 3) {
-      // `vector::Color::Red` — collapse the module into the enum name.
-      segments[0] = `${bound}::${segments[1]}`;
+      // `vector.Color.Red` — collapse the module into the enum name.
+      segments[0] = `${bound}.${segments[1]}`;
       segments.splice(1, 1);
       return;
     }
     errorAt(
       ctx.diagnostics,
-      `path '${segments.join("::")}' has too many segments; at most module::Type::Variant is supported`,
+      `path '${segments.join(".")}' has too many segments; at most module.Type.Variant is supported`,
       expr.span,
     );
+    return;
+  }
+
+  // A top-level constant of this file as a chain's head (`LABEL.len()`):
+  // the head joins the module's mangled name exactly like a type head, so
+  // the merged constant table answers the desugared field chain.
+  if (ctx.scope.consts.has(head)) {
+    if (ctx.scope.prefix !== "") segments[0] = ctx.scope.prefix + head;
     return;
   }
 
@@ -1318,9 +1475,18 @@ function rewritePathExpr(expr: Extract<Expr, { kind: "PathExpr" }>, ctx: Rewrite
       if (ctx.scope.prefix !== "") segments[0] = ctx.scope.prefix + head;
       return;
     }
+    if (segments.length === 3) {
+      // `Type.Variant.method` — the constructor-prefix chain (the checker's
+      // splitCtorHeadChain splits it and walks the rest as a method read).
+      // The driver holds no variant table, so the shape passes through and
+      // the checker adjudicates: a variant head splits; anything else keeps
+      // the too-many-segments voice there.
+      if (ctx.scope.prefix !== "") segments[0] = ctx.scope.prefix + head;
+      return;
+    }
     errorAt(
       ctx.diagnostics,
-      `path '${segments.join("::")}' has too many segments; at most module::Type::Variant is supported`,
+      `path '${segments.join(".")}' has too many segments; at most module.Type.Variant is supported`,
       expr.span,
     );
     return;
@@ -1337,6 +1503,7 @@ function rewritePathExpr(expr: Extract<Expr, { kind: "PathExpr" }>, ctx: Rewrite
     const record = expr as unknown as Record<string, unknown>;
     record.kind = "ErrorExpr";
     delete record.segments;
+    delete record.segmentSpans;
     return;
   }
 
@@ -1348,6 +1515,7 @@ function rewritePathExpr(expr: Extract<Expr, { kind: "PathExpr" }>, ctx: Rewrite
     const record = expr as unknown as Record<string, unknown>;
     record.kind = "ErrorExpr";
     delete record.segments;
+    delete record.segmentSpans;
   }
 }
 
@@ -1442,7 +1610,7 @@ export function locateDiagnostic(
  * Built from the host's unit enumeration; a head two units both offer gets
  * the empty string (no one-answer import, so no hint), and a dependency
  * whose root holds exactly one unit also answers under its own route name
- * (`geom::helper` points at `import "geom/vec";`). Undefined when the host
+ * (`geom.helper` points at `import "geom/vec";`). Undefined when the host
  * enumerated nothing — the plain unknown-name wording stands.
  */
 export function unitImportHints(

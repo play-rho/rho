@@ -5,10 +5,10 @@ import "util.rho";
 
 // Area of a triangle, clamped into a sane range.
 pub fn triangle(base: i32, height: i32) -> i32 {
-  util::clamp(base * height / 2, 0, 1_000_000)
+  util.clamp(base * height / 2, 0, 1_000_000)
 }
 
 // Area of a rectangle.
 pub fn rect(base: i32, height: i32) -> i32 {
-  util::clamp(base * height, 0, 1_000_000)
+  util.clamp(base * height, 0, 1_000_000)
 }

@@ -17,8 +17,8 @@
 /// are builtin methods, the receiver's vocabulary wins the dot-call. This
 /// unit is the home for the WIDTHS the builtin vocabulary does not cover —
 /// every i32 form lives only here — and for the free spellings an
-/// operator-shaped call site wants (`checked::add64(a, b)` beside
-/// `checked::add(a, b)` reads as one family). The i64 checked forms
+/// operator-shaped call site wants (`checked.add64(a, b)` beside
+/// `checked.add(a, b)` reads as one family). The i64 checked forms
 /// delegate to the builtin methods (one tail call, the Option is the
 /// result); neither spelling re-exports the other.
 ///
@@ -67,12 +67,12 @@
 /// fn main() -> i32 {
 ///   // Some of the mathematical result when it fits the width, None when
 ///   // it does not — these forms make the overflow an explicit value.
-///   if let Option::Some(sum) = checked::add(2147483646, 1) {
+///   if let Option.Some(sum) = checked.add(2147483646, 1) {
 ///     println(sum);
 ///   }
-///   match checked::add(2147483647, 1) {
-///     Option::Some(v) => println(v),
-///     Option::None => println("none"),
+///   match checked.add(2147483647, 1) {
+///     Option.Some(v) => println(v),
+///     Option.None => println("none"),
 ///   }
 ///   0
 /// }
@@ -86,9 +86,9 @@
 pub fn add(a: i32, b: i32) -> Option[i32] {
   let p = a as i64 + b as i64;
   if p < -2147483648i64 || p > 2147483647i64 {
-    Option::None
+    Option.None
   } else {
-    Option::Some(p as i32)
+    Option.Some(p as i32)
   }
 }
 
@@ -96,9 +96,9 @@ pub fn add(a: i32, b: i32) -> Option[i32] {
 pub fn sub(a: i32, b: i32) -> Option[i32] {
   let p = a as i64 - b as i64;
   if p < -2147483648i64 || p > 2147483647i64 {
-    Option::None
+    Option.None
   } else {
-    Option::Some(p as i32)
+    Option.Some(p as i32)
   }
 }
 
@@ -106,9 +106,9 @@ pub fn sub(a: i32, b: i32) -> Option[i32] {
 pub fn mul(a: i32, b: i32) -> Option[i32] {
   let p = a as i64 * b as i64;
   if p < -2147483648i64 || p > 2147483647i64 {
-    Option::None
+    Option.None
   } else {
-    Option::Some(p as i32)
+    Option.Some(p as i32)
   }
 }
 
@@ -123,17 +123,17 @@ pub fn mul(a: i32, b: i32) -> Option[i32] {
 /// fn main() -> i32 {
 ///   // The zero divisor and the MIN / -1 corner are explicit Nones;
 ///   // every other pair answers the quotient.
-///   if let Option::Some(q) = checked::div(-21, -3) {
+///   if let Option.Some(q) = checked.div(-21, -3) {
 ///     println(q);
 ///   }
-///   match checked::div(1, 0) {
-///     Option::Some(v) => println(v),
-///     Option::None => println("none"),
+///   match checked.div(1, 0) {
+///     Option.Some(v) => println(v),
+///     Option.None => println("none"),
 ///   }
 ///   let min = -2147483647 - 1;
-///   match checked::div(min, -1) {
-///     Option::Some(v) => println(v),
-///     Option::None => println("none"),
+///   match checked.div(min, -1) {
+///     Option.Some(v) => println(v),
+///     Option.None => println("none"),
 ///   }
 ///   0
 /// }
@@ -142,9 +142,9 @@ pub fn mul(a: i32, b: i32) -> Option[i32] {
 /// Prints `7`, then `none` twice — the zero divisor, and the MIN / -1 corner.
 pub fn div(a: i32, b: i32) -> Option[i32] {
   if b == 0 || a == -2147483647 - 1 && b == -1 {
-    Option::None
+    Option.None
   } else {
-    Option::Some(a / b)
+    Option.Some(a / b)
   }
 }
 
@@ -152,9 +152,9 @@ pub fn div(a: i32, b: i32) -> Option[i32] {
 /// `MIN % -1` is 0 here, the wasm rem_s answer.
 pub fn rem(a: i32, b: i32) -> Option[i32] {
   if b == 0 {
-    Option::None
+    Option.None
   } else {
-    Option::Some(a % b)
+    Option.Some(a % b)
   }
 }
 
@@ -178,9 +178,9 @@ pub fn mul64(a: i64, b: i64) -> Option[i64] {
 /// `MIN / -1` — the one division the raw `/` traps on.
 pub fn div64(a: i64, b: i64) -> Option[i64] {
   if b == 0i64 || a == -9223372036854775807i64 - 1 && b == -1i64 {
-    Option::None
+    Option.None
   } else {
-    Option::Some(a / b)
+    Option.Some(a / b)
   }
 }
 
@@ -188,9 +188,9 @@ pub fn div64(a: i64, b: i64) -> Option[i64] {
 /// `MIN % -1` is 0 here, the wasm rem_s answer.
 pub fn rem64(a: i64, b: i64) -> Option[i64] {
   if b == 0i64 {
-    Option::None
+    Option.None
   } else {
-    Option::Some(a % b)
+    Option.Some(a % b)
   }
 }
 
@@ -304,9 +304,9 @@ pub fn wrappingMul64(a: i64, b: i64) -> i64 {
 /// fn main() -> i32 {
 ///   // Overflow clamps to the nearest edge of the width instead of
 ///   // wrapping: above to MAX, below to MIN. In range, the sum itself.
-///   println(checked::saturatingAdd(2147483647, 1));
+///   println(checked.saturatingAdd(2147483647, 1));
 ///   let min = -2147483647 - 1;
-///   println(checked::saturatingAdd(min, min));
+///   println(checked.saturatingAdd(min, min));
 ///   0
 /// }
 /// ```

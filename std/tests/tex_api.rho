@@ -166,7 +166,7 @@ fn lineNums(nodes: Array[i64], start: i32, step: i32) -> (i64, i64, i64, i64, i6
 // The line's badness and the demerits replay (the same law the DP's
 // fact pass pins with), so greedy's total is apples to apples.
 fn lineFacts(
-  t: tex::Typeset,
+  t: tex.Typeset,
   nodes: Array[i64],
   step: i32,
   nums: (i64, i64, i64, i64, i64, i64),
@@ -179,14 +179,14 @@ fn lineFacts(
     if nums.2 > 0 || nums.3 > 0 || nums.4 > 0 {
       b = 0;
     } else {
-      b = tex::badness(short, nums.1);
+      b = tex.badness(short, nums.1);
     }
   } else {
     if -short > nums.5 {
       b = 10001;
       over = 1;
     } else {
-      b = tex::badness(-short, nums.5);
+      b = tex.badness(-short, nums.5);
     }
   }
   let k = kindOf(nodes, step);
@@ -239,7 +239,7 @@ struct Greedy {
 // invisible to it — hyphenation is exactly the edge the DP holds over
 // this foil. THE REFERENCE the DP must beat: the test's own
 // re-implementation, never a public API.
-fn greedyBreaks(t: tex::Typeset, nodes: Array[i64]) -> Greedy {
+fn greedyBreaks(t: tex.Typeset, nodes: Array[i64]) -> Greedy {
   let n = nodes.len() / 7 - 1;
   let mut out = Greedy { at: Array.new(), bad: Array.new(), over: Array.new(), total: 0 };
   let mut start = 0;
@@ -309,7 +309,7 @@ fn greedySummary(name: string, g: Greedy) -> string {
 
 fn main() -> i32 {
   // The badness law, tex.web integer-exact.
-  println("badness t0=${tex::badness(0, 1234)} inf=${tex::badness(1234, 0)} b100=${tex::badness(65536, 65536)} b800=${tex::badness(131072, 65536)} binf=${tex::badness(983040, 65536)} shrink=${tex::badness(-65536, 65536)}");
+  println("badness t0=${tex.badness(0, 1234)} inf=${tex.badness(1234, 0)} b100=${tex.badness(65536, 65536)} b800=${tex.badness(131072, 65536)} binf=${tex.badness(983040, 65536)} shrink=${tex.badness(-65536, 65536)}");
 
   // Liang's patterns, TeX's own answers (the exception words pin their
   // listed points; "project" pins NONE — the list's unhyphenated words).
@@ -328,42 +328,42 @@ fn main() -> i32 {
   let w13 = "compiler";
   let w14 = "pattern";
   let w15 = "WebAssembly,";
-  println("hyph a=${hyphen::hyphenate(w1)} b=${hyphen::hyphenate(w2)} c=${hyphen::hyphenate(w3)} d=${hyphen::hyphenate(w4)} e=${hyphen::hyphenate(w5)} f=${hyphen::hyphenate(w6)} g=${hyphen::hyphenate(w7)} h=${hyphen::hyphenate(w8)} i=${hyphen::hyphenate(w9)} j=${hyphen::hyphenate(w10)} k=${hyphen::hyphenate(w11)} l=${hyphen::hyphenate(w12)} m=${hyphen::hyphenate(w13)} n=${hyphen::hyphenate(w14)} o=${hyphen::hyphenate(w15)}");
+  println("hyph a=${hyphen.hyphenate(w1)} b=${hyphen.hyphenate(w2)} c=${hyphen.hyphenate(w3)} d=${hyphen.hyphenate(w4)} e=${hyphen.hyphenate(w5)} f=${hyphen.hyphenate(w6)} g=${hyphen.hyphenate(w7)} h=${hyphen.hyphenate(w8)} i=${hyphen.hyphenate(w9)} j=${hyphen.hyphenate(w10)} k=${hyphen.hyphenate(w11)} l=${hyphen.hyphenate(w12)} m=${hyphen.hyphenate(w13)} n=${hyphen.hyphenate(w14)} o=${hyphen.hyphenate(w15)}");
 
-  let data = match base64::decode(fixtureB64()) {
-    Result::Err(e) => {
+  let data = match base64.decode(fixtureB64()) {
+    Result.Err(e) => {
       println("b64 err ${e.msg}");
       return 1;
     },
-    Result::Ok(d) => d,
+    Result.Ok(d) => d,
   };
-  let face = match font::faceNew(data) {
-    Result::Err(e) => {
-      println("face err ${font::errMsg(e)}");
+  let face = match font.faceNew(data) {
+    Result.Err(e) => {
+      println("face err ${font.errMsg(e)}");
       return 1;
     },
-    Result::Ok(fc) => fc,
+    Result.Ok(fc) => fc,
   };
-  let f = match tex::fontNew(face, 10.0) {
-    Result::Err(e) => {
-      println("font err ${tex::errMsg(e)}");
+  let f = match tex.fontNew(face, 10.0) {
+    Result.Err(e) => {
+      println("font err ${tex.errMsg(e)}");
       return 1;
     },
-    Result::Ok(tf) => tf,
+    Result.Ok(tf) => tf,
   };
   println("font upem=${f.upem} asc=${f.asc} desc=${f.desc} space=${f.spaceW} stretch=${f.spaceStretch} shrink=${f.spaceShrink} extra=${f.extraSpace} hyphen=${f.hyphenW}");
 
-  let t = match tex::typesetNew(f, 300.0, 120.0) {
-    Result::Err(e) => {
-      println("typeset err ${tex::errMsg(e)}");
+  let t = match tex.typesetNew(f, 300.0, 120.0) {
+    Result.Err(e) => {
+      println("typeset err ${tex.errMsg(e)}");
       return 1;
     },
-    Result::Ok(ts) => ts,
+    Result.Ok(ts) => ts,
   };
 
   // The assembly: node kind counts and every interword glue the space
   // factor produces for "Hi ho. Well?".
-  let snodes = tex::paraOf(t, "Hi ho. Well?");
+  let snodes = tex.paraOf(t, "Hi ho. Well?");
   let mut nc = 0;
   let mut ng = 0;
   let mut nk = 0;
@@ -405,20 +405,20 @@ fn main() -> i32 {
   println("nodes c=${nc} g=${ng} k=${nk} p=${np} d=${nd} box=${nb} spaces=${glues}");
 
   // The golden paragraph: the DP's chosen breaks, line by line.
-  let nodes = tex::paraOf(t, goldenText());
-  let b = match tex::breakPara(t, nodes) {
-    Result::Err(e) => {
-      println("break err ${tex::errMsg(e)}");
+  let nodes = tex.paraOf(t, goldenText());
+  let b = match tex.breakPara(t, nodes) {
+    Result.Err(e) => {
+      println("break err ${tex.errMsg(e)}");
       return 1;
     },
-    Result::Ok(br) => br,
+    Result.Ok(br) => br,
   };
   let mut k = 0;
   while k < b.at.len() {
     println("L${k} at=${b.at[k]} bad=${b.bad[k]} dem=${b.dem[k]} over=${b.over[k]}");
     k += 1;
   }
-  println("kp lines=${b.at.len()} over=${tex::overfullCount(b)} total=${b.total}");
+  println("kp lines=${b.at.len()} over=${tex.overfullCount(b)} total=${b.total}");
 
   // The reference: greedy first-fit over the same node run.
   let g = greedyBreaks(t, nodes);
@@ -426,20 +426,20 @@ fn main() -> i32 {
 
   // The narrow measure: "WebAssembly," alone is wider than 64 pt, so
   // first-fit must overflow where the DP hyphenates.
-  let tn = match tex::typesetNew(f, 64.0, 120.0) {
-    Result::Err(e) => {
-      println("typeset err ${tex::errMsg(e)}");
+  let tn = match tex.typesetNew(f, 64.0, 120.0) {
+    Result.Err(e) => {
+      println("typeset err ${tex.errMsg(e)}");
       return 1;
     },
-    Result::Ok(ts) => ts,
+    Result.Ok(ts) => ts,
   };
-  let nnodes = tex::paraOf(tn, goldenText());
-  let nb2 = match tex::breakPara(tn, nnodes) {
-    Result::Err(e) => {
-      println("break err ${tex::errMsg(e)}");
+  let nnodes = tex.paraOf(tn, goldenText());
+  let nb2 = match tex.breakPara(tn, nnodes) {
+    Result.Err(e) => {
+      println("break err ${tex.errMsg(e)}");
       return 1;
     },
-    Result::Ok(br) => br,
+    Result.Ok(br) => br,
   };
   let mut discs = 0;
   let mut ni = 0;
@@ -449,42 +449,42 @@ fn main() -> i32 {
     }
     ni += 1;
   }
-  println("kp-narrow lines=${nb2.at.len()} over=${tex::overfullCount(nb2)} total=${nb2.total} discs=${discs}");
+  println("kp-narrow lines=${nb2.at.len()} over=${tex.overfullCount(nb2)} total=${nb2.total} discs=${discs}");
   let gn = greedyBreaks(tn, nnodes);
   println("${greedySummary("greedy-narrow", gn)}");
 
   // The exact geometry.
-  let laid = match tex::layout(t, nodes, b) {
-    Result::Err(e) => {
-      println("layout err ${tex::errMsg(e)}");
+  let laid = match tex.layout(t, nodes, b) {
+    Result.Err(e) => {
+      println("layout err ${tex.errMsg(e)}");
       return 1;
     },
-    Result::Ok(l) => l,
+    Result.Ok(l) => l,
   };
-  println("laid glyphs=${laid.cp.len()} width=${fmt::fixed(laid.width, 2)} height=${fmt::fixed(laid.height, 2)} total=${laid.totalDemerits}");
+  println("laid glyphs=${laid.cp.len()} width=${fmt.fixed(laid.width, 2)} height=${fmt.fixed(laid.height, 2)} total=${laid.totalDemerits}");
   let mut ys = "";
   k = 0;
   while k < laid.lineY.len() {
-    ys = "${ys} ${fmt::fixed(laid.lineY[k], 2)}";
+    ys = "${ys} ${fmt.fixed(laid.lineY[k], 2)}";
     k += 1;
   }
   println("ys${ys}");
   let mut xs = "";
   let mut gi = 0;
   while gi < 8 && gi < laid.lineStart[0] {
-    xs = "${xs} ${fmt::fixed(laid.x[gi], 2)}";
+    xs = "${xs} ${fmt.fixed(laid.x[gi], 2)}";
     gi += 1;
   }
   println("x0${xs}");
-  println("y0=${fmt::fixed(laid.y[0], 2)}");
+  println("y0=${fmt.fixed(laid.y[0], 2)}");
 
   // Document flow and the ink.
-  let doc = match tex::layoutDoc(t, goldenText()) {
-    Result::Err(e) => {
-      println("doc err ${tex::errMsg(e)}");
+  let doc = match tex.layoutDoc(t, goldenText()) {
+    Result.Err(e) => {
+      println("doc err ${tex.errMsg(e)}");
       return 1;
     },
-    Result::Ok(l) => l,
+    Result.Ok(l) => l,
   };
   let mut page = 0;
   k = 0;
@@ -494,11 +494,11 @@ fn main() -> i32 {
     }
     k += 1;
   }
-  println("doc lines=${doc.lineStart.len()} pages=${page + 1} height=${fmt::fixed(doc.height, 2)} total=${doc.totalDemerits}");
-  let svg = tex::svgOf(t, doc, 0, 24.0);
-  let svg2 = tex::svgOf(t, doc, 0, 24.0);
-  let paths = countPaths(svg, 0);
-  println("svg len=${svg.len()} stable=${svg == svg2} paths=${paths}");
+  println("doc lines=${doc.lineStart.len()} pages=${page + 1} height=${fmt.fixed(doc.height, 2)} total=${doc.totalDemerits}");
+  let svgText = tex.svgOf(t, doc, 0, 24.0);
+  let svgText2 = tex.svgOf(t, doc, 0, 24.0);
+  let paths = countPaths(svgText, 0);
+  println("svg len=${svgText.len()} stable=${svgText == svgText2} paths=${paths}");
   0
 }
 
@@ -506,21 +506,21 @@ fn main() -> i32 {
 // A loop, not recursion: a full page's glyph outlines number in the
 // hundreds, and one frame per path would spend the build's stack budget
 // on bookkeeping (every other leg of this driver is a loop already).
-fn countPaths(svg: string, from: i32) -> i32 {
+fn countPaths(doc: string, from: i32) -> i32 {
   let mut count = 0;
-  let mut at = indexOfFrom(svg, "<path d=\"", from);
+  let mut at = indexOfFrom(doc, "<path d=\"", from);
   while at >= 0 {
     let dStart = at + 9;
-    let dEnd = indexOfFrom(svg, "\"", dStart);
-    let d = sliceStr(svg, dStart, dEnd);
-    match svg::pathPoly(d, geom::matIdentity(), 0.25) {
-      Result::Err(e) => {
-        println("BAD PATH at ${at}: ${svg::errMsg(e)}");
+    let dEnd = indexOfFrom(doc, "\"", dStart);
+    let d = sliceStr(doc, dStart, dEnd);
+    match svg.pathPoly(d, geom.matIdentity(), 0.25) {
+      Result.Err(e) => {
+        println("BAD PATH at ${at}: ${svg.errMsg(e)}");
       },
-      Result::Ok(_) => {},
+      Result.Ok(_) => {},
     }
     count += 1;
-    at = indexOfFrom(svg, "<path d=\"", dEnd);
+    at = indexOfFrom(doc, "<path d=\"", dEnd);
   }
   count
 }

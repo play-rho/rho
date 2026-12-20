@@ -5,9 +5,9 @@
 import "../hex.rho";
 import "../text.rho";
 
-fn show16(r: Result[Array[i32], text::Utf16Err]) -> string {
+fn show16(r: Result[Array[i32], text.Utf16Err]) -> string {
   match r {
-    Result::Ok(cps) => {
+    Result.Ok(cps) => {
       let mut out = "ok ";
       let mut i = 0;
       while i < cps.len() {
@@ -19,20 +19,20 @@ fn show16(r: Result[Array[i32], text::Utf16Err]) -> string {
       }
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
   }
 }
 
-fn showL1(r: Result[Bytes, text::Latin1Err]) -> string {
+fn showL1(r: Result[Bytes, text.Latin1Err]) -> string {
   match r {
-    Result::Ok(b) => {
-      let out = "ok " + hex::encode(b, false);
+    Result.Ok(b) => {
+      let out = "ok " + hex.encode(b, false);
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -52,7 +52,7 @@ fn cpsOf(s: string) -> Array[i32] {
 }
 
 fn unitsJoined(s: string) -> string {
-  let us = text::utf16Units(s);
+  let us = text.utf16Units(s);
   let mut out = "";
   let mut i = 0;
   while i < us.len() {
@@ -77,34 +77,34 @@ fn main() -> i32 {
   println("rtEmoji=${rt16("😀🙂")}");
   // Hand-built surrogate pairs decode to the astral scalar.
   let mut pair: Array[i32] = [0xD83D, 0xDE00];
-  println(show16(text::utf16ToCodePoints(pair)));
+  println(show16(text.utf16ToCodePoints(pair)));
   // The strict lone-surrogate rejections, at the offending unit's index.
   let mut loneHigh: Array[i32] = Array.new();
   loneHigh.push(0xD800);
-  println(show16(text::utf16ToCodePoints(loneHigh)));
+  println(show16(text.utf16ToCodePoints(loneHigh)));
   let mut highThenAscii: Array[i32] = [0xD800, 0x41];
-  println(show16(text::utf16ToCodePoints(highThenAscii)));
+  println(show16(text.utf16ToCodePoints(highThenAscii)));
   let mut highThenHigh: Array[i32] = [0xD800, 0xD801];
-  println(show16(text::utf16ToCodePoints(highThenHigh)));
+  println(show16(text.utf16ToCodePoints(highThenHigh)));
   let mut asciiThenLow: Array[i32] = [0x41, 0xDC00];
-  println(show16(text::utf16ToCodePoints(asciiThenLow)));
+  println(show16(text.utf16ToCodePoints(asciiThenLow)));
   let mut loneLow: Array[i32] = Array.new();
   loneLow.push(0xDC00);
-  println(show16(text::utf16ToCodePoints(loneLow)));
+  println(show16(text.utf16ToCodePoints(loneLow)));
   let mut trailHigh: Array[i32] = [0x41, 0xD800];
-  println(show16(text::utf16ToCodePoints(trailHigh)));
+  println(show16(text.utf16ToCodePoints(trailHigh)));
   // utf16Self: a well-formed string is its own UTF-16 round trip.
   println("self=${self16("héllo 😀 中")}");
   // Latin-1 encode vectors: one byte per code point, U+00FF included.
-  println(showL1(text::latin1Encode("héllo")));
-  println(showL1(text::latin1Encode("ÿ")));
-  println(showL1(text::latin1Encode("À\u{1}")));
-  println(showL1(text::latin1Encode("")));
+  println(showL1(text.latin1Encode("héllo")));
+  println(showL1(text.latin1Encode("ÿ")));
+  println(showL1(text.latin1Encode("À\u{1}")));
+  println(showL1(text.latin1Encode("")));
   // The rejection rule: code points above U+00FF, at the char index.
-  println(showL1(text::latin1Encode("€")));
-  println(showL1(text::latin1Encode("a€")));
-  println(showL1(text::latin1Encode("中")));
-  println(showL1(text::latin1Encode("a😀b")));
+  println(showL1(text.latin1Encode("€")));
+  println(showL1(text.latin1Encode("a€")));
+  println(showL1(text.latin1Encode("中")));
+  println(showL1(text.latin1Encode("a😀b")));
   // Decode is total and exact: bytes rebuild the string.
   let mut raw = Bytes.new();
   raw.push(0x68);
@@ -112,7 +112,7 @@ fn main() -> i32 {
   raw.push(0x6C);
   raw.push(0x6C);
   raw.push(0x6F);
-  println("dec=${text::latin1Decode(raw) == "héllo"}");
+  println("dec=${text.latin1Decode(raw) == "héllo"}");
   // The encode/decode round trip on accepted input, boundary chars in.
   println("l1=${l1rt("héllo Àÿ 12")}");
   let mut all = Bytes.new();
@@ -121,12 +121,12 @@ fn main() -> i32 {
     all.push(v);
     v += 1;
   }
-  let back = text::latin1Decode(all);
-  match text::latin1Encode(back) {
-    Result::Ok(b) => {
+  let back = text.latin1Decode(all);
+  match text.latin1Encode(back) {
+    Result.Ok(b) => {
       println("l1all=${b == all}");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("l1all=err ${e.msg}");
     },
   }
@@ -135,22 +135,22 @@ fn main() -> i32 {
 
 // Round-trip helpers (unwrap the Results before comparing).
 fn rt16(s: string) -> bool {
-  match text::utf16ToCodePoints(text::utf16Units(s)) {
-    Result::Ok(cps) => cps == cpsOf(s),
-    Result::Err(_) => false,
+  match text.utf16ToCodePoints(text.utf16Units(s)) {
+    Result.Ok(cps) => cps == cpsOf(s),
+    Result.Err(_) => false,
   }
 }
 
 fn self16(s: string) -> bool {
-  match text::utf16Self(s) {
-    Result::Ok(cps) => cps == cpsOf(s),
-    Result::Err(_) => false,
+  match text.utf16Self(s) {
+    Result.Ok(cps) => cps == cpsOf(s),
+    Result.Err(_) => false,
   }
 }
 
 fn l1rt(s: string) -> bool {
-  match text::latin1Encode(s) {
-    Result::Ok(b) => text::latin1Decode(b) == s,
-    Result::Err(_) => false,
+  match text.latin1Encode(s) {
+    Result.Ok(b) => text.latin1Decode(b) == s,
+    Result.Err(_) => false,
   }
 }

@@ -253,7 +253,7 @@ function missingDocLints(input: LintModuleInput): Diagnostic[] {
   // The module arrives in the driver's composite coordinates (its spans
   // shifted by `base`), but every comment run and every source slice this
   // pass reads lives in the file's own coordinates — a merged item's NAME
-  // is the rewritten `module::name`, so the written spelling comes from the
+  // is the rewritten `module.name`, so the written spelling comes from the
   // name span's slice, and the doc-run walk anchors on the de-shifted
   // declaration start. Diagnostics and fix edits carry composite offsets.
   const comments = scanComments(source);

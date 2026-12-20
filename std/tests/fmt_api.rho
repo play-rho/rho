@@ -7,187 +7,187 @@
 import "../fmt.rho";
 
 fn main() -> i32 {
-  let mut s = fmt::spec();
+  let mut s = fmt.spec();
 
   // Integers: radix, signs, width, zero padding, left alignment.
-  println(fmt::i32(42, s));
-  println(fmt::i32(0, s));
-  println(fmt::i32(0 - 42, s));
-  println(fmt::i64(9223372036854775807i64, s));
-  println(fmt::i64(-9223372036854775807i64 - 1, s));
+  println(fmt.i32(42, s));
+  println(fmt.i32(0, s));
+  println(fmt.i32(0 - 42, s));
+  println(fmt.i64(9223372036854775807i64, s));
+  println(fmt.i64(-9223372036854775807i64 - 1, s));
   s.radix = 16;
-  println(fmt::i32(0 - 255, s));
-  println(fmt::i32(3735928559, s));
+  println(fmt.i32(0 - 255, s));
+  println(fmt.i32(3735928559, s));
   s.upper = true;
-  println(fmt::i32(48879, s));
+  println(fmt.i32(48879, s));
   s.radix = 2;
-  println(fmt::i32(5, s));
-  println(fmt::i32(0 - 5, s));
+  println(fmt.i32(5, s));
+  println(fmt.i32(0 - 5, s));
   s.radix = 8;
-  println(fmt::i32(8, s));
+  println(fmt.i32(8, s));
   s.radix = 7;
-  println(fmt::i32(8, s));
+  println(fmt.i32(8, s));
   s.radix = 10;
   s.plus = true;
-  println(fmt::i32(7, s));
-  println(fmt::i32(0 - 7, s));
+  println(fmt.i32(7, s));
+  println(fmt.i32(0 - 7, s));
   s.plus = false;
   s.width = 6;
-  println("[${fmt::i32(42, s)}]");
-  println("[${fmt::i32(0 - 42, s)}]");
-  println("[${fmt::i32(1234567, s)}]");
+  println("[${fmt.i32(42, s)}]");
+  println("[${fmt.i32(0 - 42, s)}]");
+  println("[${fmt.i32(1234567, s)}]");
   s.zero = true;
-  println("[${fmt::i32(42, s)}]");
-  println("[${fmt::i32(0 - 42, s)}]");
+  println("[${fmt.i32(42, s)}]");
+  println("[${fmt.i32(0 - 42, s)}]");
   s.left = true;
-  println("[${fmt::i32(42, s)}]");
-  println("[${fmt::i32(0 - 42, s)}]");
+  println("[${fmt.i32(42, s)}]");
+  println("[${fmt.i32(0 - 42, s)}]");
   s.left = false;
   s.zero = false;
   s.width = 0;
 
   // f64 fixed: the rounding and tie law (Node spellings).
-  let mut f = fmt::spec();
-  println(fmt::f64(3.141592653589793, f));
+  let mut f = fmt.spec();
+  println(fmt.f64(3.141592653589793, f));
   f.prec = 2;
-  println(fmt::f64(3.141592653589793, f));
-  println(fmt::f64(2.5, f));
-  println(fmt::f64(0 - 2.5, f));
-  println(fmt::f64(0.5, f));
-  println(fmt::f64(0.125, f));
-  println(fmt::f64(0 - 0.125, f));
-  println(fmt::f64(0.1875, f));
-  println(fmt::f64(0 - 0.1875, f));
-  println(fmt::f64(2.675, f));
-  println(fmt::f64(1.005, f));
-  println(fmt::f64(0 - 1.005, f));
-  println(fmt::f64(1e21, f));
-  println(fmt::f64(1e21, fmt::spec()));
-  println(fmt::f64(5e-324, f));
-  println(fmt::f64(0 - 1e-7, f));
-  println(fmt::f64(0 - 0.0, f));
+  println(fmt.f64(3.141592653589793, f));
+  println(fmt.f64(2.5, f));
+  println(fmt.f64(0 - 2.5, f));
+  println(fmt.f64(0.5, f));
+  println(fmt.f64(0.125, f));
+  println(fmt.f64(0 - 0.125, f));
+  println(fmt.f64(0.1875, f));
+  println(fmt.f64(0 - 0.1875, f));
+  println(fmt.f64(2.675, f));
+  println(fmt.f64(1.005, f));
+  println(fmt.f64(0 - 1.005, f));
+  println(fmt.f64(1e21, f));
+  println(fmt.f64(1e21, fmt.spec()));
+  println(fmt.f64(5e-324, f));
+  println(fmt.f64(0 - 1e-7, f));
+  println(fmt.f64(0 - 0.0, f));
   f.prec = 0;
-  println(fmt::f64(8.5, f));
-  println(fmt::f64(0 - 8.5, f));
-  println(fmt::f64(123456789.123, f));
+  println(fmt.f64(8.5, f));
+  println(fmt.f64(0 - 8.5, f));
+  println(fmt.f64(123456789.123, f));
   f.prec = 27;
-  println(fmt::f64(123456789.123, f));
-  println(fmt::f64(0.1, f));
+  println(fmt.f64(123456789.123, f));
+  println(fmt.f64(0.1, f));
   f.prec = 40;
-  println(fmt::f64(0.5, f));
+  println(fmt.f64(0.5, f));
   f.prec = 0 - 3;
-  println(fmt::f64(2.75, f));
+  println(fmt.f64(2.75, f));
 
   // Width and the zero/left interplay for floats; plus flag with f64.
-  let mut fw = fmt::spec();
+  let mut fw = fmt.spec();
   fw.prec = 2;
   fw.width = 12;
-  println("[${fmt::f64(3.5, fw)}]");
+  println("[${fmt.f64(3.5, fw)}]");
   fw.zero = true;
-  println("[${fmt::f64(3.5, fw)}]");
-  println("[${fmt::f64(0 - 3.5, fw)}]");
+  println("[${fmt.f64(3.5, fw)}]");
+  println("[${fmt.f64(0 - 3.5, fw)}]");
   fw.plus = true;
-  println("[${fmt::f64(3.5, fw)}]");
+  println("[${fmt.f64(3.5, fw)}]");
   fw.left = true;
-  println("[${fmt::f64(3.5, fw)}]");
+  println("[${fmt.f64(3.5, fw)}]");
   fw.left = false;
   fw.zero = false;
   fw.plus = false;
 
   // nan / inf spellings and their padding.
-  println(fmt::f64(0.0 / 0.0, fw));
-  println(fmt::f64(1.0 / 0.0, fw));
-  println(fmt::f64(-1.0 / 0.0, fw));
+  println(fmt.f64(0.0 / 0.0, fw));
+  println(fmt.f64(1.0 / 0.0, fw));
+  println(fmt.f64(-1.0 / 0.0, fw));
   fw.width = 8;
-  println("[${fmt::f64(1.0 / 0.0, fw)}]");
+  println("[${fmt.f64(1.0 / 0.0, fw)}]");
   fw.zero = true;
-  println("[${fmt::f64(1.0 / 0.0, fw)}]");
+  println("[${fmt.f64(1.0 / 0.0, fw)}]");
   fw.width = 0;
   fw.zero = false;
   fw.plus = true;
-  println(fmt::f64(1.0 / 0.0, fw));
+  println(fmt.f64(1.0 / 0.0, fw));
 
   // Strings: alignment, width, truncation (multibyte safe).
-  let mut t = fmt::spec();
-  println("[${fmt::str("abc", t)}]");
+  let mut t = fmt.spec();
+  println("[${fmt.str("abc", t)}]");
   t.width = 6;
-  println("[${fmt::str("abc", t)}]");
+  println("[${fmt.str("abc", t)}]");
   t.left = true;
-  println("[${fmt::str("abc", t)}]");
+  println("[${fmt.str("abc", t)}]");
   t.left = false;
   t.prec = 2;
-  println("[${fmt::str("abcdef", t)}]");
-  println("[${fmt::str("héllo 😀", t)}]");
-  println("[${fmt::str("héllo", t)}]");
+  println("[${fmt.str("abcdef", t)}]");
+  println("[${fmt.str("héllo 😀", t)}]");
+  println("[${fmt.str("héllo", t)}]");
   t.prec = 10;
-  println("[${fmt::str("hi", t)}]");
+  println("[${fmt.str("hi", t)}]");
   t.zero = true;
-  println("[${fmt::str("ab", t)}]");
+  println("[${fmt.str("ab", t)}]");
 
   // f64Exp: the toExponential law — ties away from zero both signs, the
   // carry at the top, the smallest subnormal, the zeros unsigned, the
   // exponent spelling (always a sign, never padded).
-  let mut e = fmt::spec();
-  println(fmt::f64Exp(1.0625, e));
+  let mut e = fmt.spec();
+  println(fmt.f64Exp(1.0625, e));
   e.prec = 3;
-  println(fmt::f64Exp(1.0625, e));
-  println(fmt::f64Exp(0 - 1.0625, e));
-  println(fmt::f64Exp(9.99, e));
+  println(fmt.f64Exp(1.0625, e));
+  println(fmt.f64Exp(0 - 1.0625, e));
+  println(fmt.f64Exp(9.99, e));
   e.prec = 2;
-  println(fmt::f64Exp(0.125, e));
-  println(fmt::f64Exp(1.5e-320, e));
-  println(fmt::f64Exp(0.3, e));
+  println(fmt.f64Exp(0.125, e));
+  println(fmt.f64Exp(1.5e-320, e));
+  println(fmt.f64Exp(0.3, e));
   e.prec = 1;
-  println(fmt::f64Exp(9.99, e));
-  println(fmt::f64Exp(0.009, e));
+  println(fmt.f64Exp(9.99, e));
+  println(fmt.f64Exp(0.009, e));
   e.prec = 0;
-  println(fmt::f64Exp(9.95, e));
-  println(fmt::f64Exp(2.5, e));
-  println(fmt::f64Exp(0 - 2.5, e));
-  println(fmt::f64Exp(5e-324, e));
-  println(fmt::f64Exp(1e100, e));
-  println(fmt::f64Exp(1e21, e));
-  println(fmt::f64Exp(0.0, e));
-  println(fmt::f64Exp(0 - 0.0, e));
+  println(fmt.f64Exp(9.95, e));
+  println(fmt.f64Exp(2.5, e));
+  println(fmt.f64Exp(0 - 2.5, e));
+  println(fmt.f64Exp(5e-324, e));
+  println(fmt.f64Exp(1e100, e));
+  println(fmt.f64Exp(1e21, e));
+  println(fmt.f64Exp(0.0, e));
+  println(fmt.f64Exp(0 - 0.0, e));
   e.prec = 2;
-  println(fmt::f64Exp(0.0, e));
-  println(fmt::f64Exp(0 - 1e-7, e));
-  println(fmt::f64Exp(0.0 / 0.0, e));
-  println(fmt::f64Exp(1.0 / 0.0, e));
-  println(fmt::f64Exp(-1.0 / 0.0, e));
+  println(fmt.f64Exp(0.0, e));
+  println(fmt.f64Exp(0 - 1e-7, e));
+  println(fmt.f64Exp(0.0 / 0.0, e));
+  println(fmt.f64Exp(1.0 / 0.0, e));
+  println(fmt.f64Exp(-1.0 / 0.0, e));
   e.prec = 40;
-  println(fmt::f64Exp(0.5, e));
+  println(fmt.f64Exp(0.5, e));
   e.prec = 27;
-  println(fmt::f64Exp(3.141592653589793, e));
+  println(fmt.f64Exp(3.141592653589793, e));
 
   // f64Exp: width, zero padding after the sign, plus, upper E, and the
   // nan/inf padding law (spaces only, like the fixed form).
-  let mut ew = fmt::spec();
+  let mut ew = fmt.spec();
   ew.prec = 2;
   ew.width = 12;
-  println("[${fmt::f64Exp(1.5, ew)}]");
+  println("[${fmt.f64Exp(1.5, ew)}]");
   ew.zero = true;
-  println("[${fmt::f64Exp(1.5, ew)}]");
-  println("[${fmt::f64Exp(0 - 1.5, ew)}]");
+  println("[${fmt.f64Exp(1.5, ew)}]");
+  println("[${fmt.f64Exp(0 - 1.5, ew)}]");
   ew.plus = true;
-  println("[${fmt::f64Exp(1.5, ew)}]");
+  println("[${fmt.f64Exp(1.5, ew)}]");
   ew.left = true;
-  println("[${fmt::f64Exp(1.5, ew)}]");
+  println("[${fmt.f64Exp(1.5, ew)}]");
   ew.left = false;
   ew.zero = false;
   ew.plus = false;
   ew.upper = true;
-  println(fmt::f64Exp(1.5, ew));
-  println(fmt::f64Exp(1e21, ew));
+  println(fmt.f64Exp(1.5, ew));
+  println(fmt.f64Exp(1e21, ew));
   ew.upper = false;
   ew.width = 8;
-  println("[${fmt::f64Exp(1.0 / 0.0, ew)}]");
+  println("[${fmt.f64Exp(1.0 / 0.0, ew)}]");
   ew.zero = true;
-  println("[${fmt::f64Exp(0.0 / 0.0, ew)}]");
+  println("[${fmt.f64Exp(0.0 / 0.0, ew)}]");
   ew.width = 0;
   ew.zero = false;
   ew.prec = 6;
-  println(fmt::f64Exp(6.02e23, ew));
+  println(fmt.f64Exp(6.02e23, ew));
 
   // fixed: the emitter's fixed-decimal form (module header, THE
   // FIXED-DECIMAL LAW). toFixed's exact digits plus the -0 snap: a
@@ -195,41 +195,41 @@ fn main() -> i32 {
   // rounds away first, -0.0 is unsigned, nan/inf print bare, the
   // precision clamps into 0..=27, and the honest fixed form has no
   // exponential cutoff.
-  println(fmt::fixed(0 - 0.001, 2)); // the snap: "0.00", never "-0.00"
-  println(fmt::fixed(0 - 1.5, 2)); // an ordinary negative keeps its sign
-  println(fmt::fixed(2.675, 2)); // toFixed's digits: the double sits below the half
-  println(fmt::fixed(0.125, 2)); // the dyadic tie rounds away from zero
-  println(fmt::fixed(0 - 0.125, 2)); // both signs
-  println(fmt::fixed(0 - 0.5, 0)); // the tie survives the snap: "-1"
-  println(fmt::fixed(0 - 0.4, 0)); // a rounded zero at 0 decimals snaps: "0"
-  println(fmt::fixed(0.0, 2)); // exact zero is unsigned
-  println(fmt::fixed(0.0 * -1.0, 2)); // IEEE -0.0 is not negative
-  println(fmt::fixed(1234.5678, 2)); // carries at the hundredths digit
-  println(fmt::fixed(1e21, 2)); // the fixed form has no exponential cutoff
-  println(fmt::fixed(3.14159, 0)); // 0 decimals: "3"
-  println(fmt::fixed(0.5, 27)); // the clamped domain's top: 27 decimals
-  println(fmt::fixed(0.0 / 0.0, 2)); // nan
-  println(fmt::fixed(1.0 / 0.0, 2)); // inf
-  println(fmt::fixed(-1.0 / 0.0, 2)); // -inf
+  println(fmt.fixed(0 - 0.001, 2)); // the snap: "0.00", never "-0.00"
+  println(fmt.fixed(0 - 1.5, 2)); // an ordinary negative keeps its sign
+  println(fmt.fixed(2.675, 2)); // toFixed's digits: the double sits below the half
+  println(fmt.fixed(0.125, 2)); // the dyadic tie rounds away from zero
+  println(fmt.fixed(0 - 0.125, 2)); // both signs
+  println(fmt.fixed(0 - 0.5, 0)); // the tie survives the snap: "-1"
+  println(fmt.fixed(0 - 0.4, 0)); // a rounded zero at 0 decimals snaps: "0"
+  println(fmt.fixed(0.0, 2)); // exact zero is unsigned
+  println(fmt.fixed(0.0 * -1.0, 2)); // IEEE -0.0 is not negative
+  println(fmt.fixed(1234.5678, 2)); // carries at the hundredths digit
+  println(fmt.fixed(1e21, 2)); // the fixed form has no exponential cutoff
+  println(fmt.fixed(3.14159, 0)); // 0 decimals: "3"
+  println(fmt.fixed(0.5, 27)); // the clamped domain's top: 27 decimals
+  println(fmt.fixed(0.0 / 0.0, 2)); // nan
+  println(fmt.fixed(1.0 / 0.0, 2)); // inf
+  println(fmt.fixed(-1.0 / 0.0, 2)); // -inf
 
   // roundHalfAway: the DECIMAL reading (module header, THE DECIMAL
   // ROUNDING LAW). The shortest round-trip decimal rounds at the digit,
   // half away from zero, and the answer is the f64 nearest to it — the
   // decimal calculator's answer where the template shows the binary one.
-  println(fmt::roundHalfAway(2.675, 2)); // 2.68 where the template shows 2.67
-  println(fmt::roundHalfAway(-2.675, 2)); // both signs
-  println(fmt::roundHalfAway(0.125, 2)); // a dyadic tie rounds away: 0.13
-  println(fmt::roundHalfAway(1.005, 2) * 100.0); // 101: the decimal 1.005 at 2 is 1.01
-  println(fmt::roundHalfAway(123456789.987654321, 4)); // 123456789.9877
-  println(fmt::roundHalfAway(0.000123456789, 9)); // 0.000123457
-  println(fmt::roundHalfAway(1e21, 2)); // a whole value passes through
-  println(fmt::roundHalfAway(-0.5, 0)); // the tie rounds away: -1
-  println(fmt::roundHalfAway(-0.4, 0)); // a rounded zero: -0.0 keeps its sign
-  println(fmt::roundHalfAway(-0.0, 2)); // negative zero passes through
-  println(fmt::roundHalfAway(2.5, 0)); // the half rounds away: 3
-  println(fmt::roundHalfAway(0.0 / 0.0, 2)); // nan
-  println(fmt::roundHalfAway(1.0 / 0.0, 2)); // inf
-  println(fmt::roundHalfAway(-1.0 / 0.0, 2)); // -inf
-  println(fmt::roundHalfAway(3.14159, 30)); // the clamped domain's top
+  println(fmt.roundHalfAway(2.675, 2)); // 2.68 where the template shows 2.67
+  println(fmt.roundHalfAway(-2.675, 2)); // both signs
+  println(fmt.roundHalfAway(0.125, 2)); // a dyadic tie rounds away: 0.13
+  println(fmt.roundHalfAway(1.005, 2) * 100.0); // 101: the decimal 1.005 at 2 is 1.01
+  println(fmt.roundHalfAway(123456789.987654321, 4)); // 123456789.9877
+  println(fmt.roundHalfAway(0.000123456789, 9)); // 0.000123457
+  println(fmt.roundHalfAway(1e21, 2)); // a whole value passes through
+  println(fmt.roundHalfAway(-0.5, 0)); // the tie rounds away: -1
+  println(fmt.roundHalfAway(-0.4, 0)); // a rounded zero: -0.0 keeps its sign
+  println(fmt.roundHalfAway(-0.0, 2)); // negative zero passes through
+  println(fmt.roundHalfAway(2.5, 0)); // the half rounds away: 3
+  println(fmt.roundHalfAway(0.0 / 0.0, 2)); // nan
+  println(fmt.roundHalfAway(1.0 / 0.0, 2)); // inf
+  println(fmt.roundHalfAway(-1.0 / 0.0, 2)); // -inf
+  println(fmt.roundHalfAway(3.14159, 30)); // the clamped domain's top
   0
 }

@@ -43,23 +43,23 @@ fn bytesOf(s: string) -> Bytes {
 
 fn main() -> i32 {
   // CRC-32 published vectors.
-  println(hash::u32Hex(hash::crc32("123456789")));
-  println(hash::u32Hex(hash::crc32("")));
-  println(hash::u32Hex(hash::crc32("a")));
-  println(hash::u32Hex(hash::crc32("The quick brown fox jumps over the lazy dog")));
-  println(hash::u32Hex(hash::crc32("hello")));
+  println(hash.u32Hex(hash.crc32("123456789")));
+  println(hash.u32Hex(hash.crc32("")));
+  println(hash.u32Hex(hash.crc32("a")));
+  println(hash.u32Hex(hash.crc32("The quick brown fox jumps over the lazy dog")));
+  println(hash.u32Hex(hash.crc32("hello")));
 
   // FNV-1a 32 published vectors.
-  println(hash::u32Hex(hash::fnv1a32("")));
-  println(hash::u32Hex(hash::fnv1a32("a")));
-  println(hash::u32Hex(hash::fnv1a32("foobar")));
-  println(hash::u32Hex(hash::fnv1a32("hello")));
+  println(hash.u32Hex(hash.fnv1a32("")));
+  println(hash.u32Hex(hash.fnv1a32("a")));
+  println(hash.u32Hex(hash.fnv1a32("foobar")));
+  println(hash.u32Hex(hash.fnv1a32("hello")));
 
   // FNV-1a 64 published vectors.
-  println(hash::u64Hex(hash::fnv1a64("")));
-  println(hash::u64Hex(hash::fnv1a64("a")));
-  println(hash::u64Hex(hash::fnv1a64("foobar")));
-  println(hash::u64Hex(hash::fnv1a64("hello")));
+  println(hash.u64Hex(hash.fnv1a64("")));
+  println(hash.u64Hex(hash.fnv1a64("a")));
+  println(hash.u64Hex(hash.fnv1a64("foobar")));
+  println(hash.u64Hex(hash.fnv1a64("hello")));
 
   // Bytes entry points agree with the string entry points on the same
   // bytes: "héllo 😀" is h, c3 a9, l, l, o, space, then f0 9f 98 80 for
@@ -76,60 +76,60 @@ fn main() -> i32 {
   raw.push(0x9F);
   raw.push(0x98);
   raw.push(0x80);
-  println(hash::u32Hex(hash::crc32Bytes(raw)));
-  println(hash::u64Hex(hash::fnv1a64Bytes(raw)));
-  println(hash::u32Hex(hash::crc32("héllo 😀")));
-  println(hash::u64Hex(hash::fnv1a64("héllo 😀")));
-  println(hash::u32Hex(hash::fnv1a32Bytes(raw)));
+  println(hash.u32Hex(hash.crc32Bytes(raw)));
+  println(hash.u64Hex(hash.fnv1a64Bytes(raw)));
+  println(hash.u32Hex(hash.crc32("héllo 😀")));
+  println(hash.u64Hex(hash.fnv1a64("héllo 😀")));
+  println(hash.u32Hex(hash.fnv1a32Bytes(raw)));
 
   // Empty Bytes input: FNV stays at the offset basis, CRC folds to 0.
-  println(hash::u64Hex(hash::fnv1a64Bytes(Bytes.new())));
-  println(hash::u32Hex(hash::crc32Bytes(Bytes.new())));
+  println(hash.u64Hex(hash.fnv1a64Bytes(Bytes.new())));
+  println(hash.u32Hex(hash.crc32Bytes(Bytes.new())));
 
   // Hex helpers: unsigned spelling of the largest values, and the sign-bit
   // i64 spelling (0x8000000000000000 — the one boundary value below -1 the
   // unsigned rendering must get right).
-  println(hash::u32Hex(-1));
-  println(hash::u64Hex(-1));
-  println(hash::u32Hex(1));
-  println(hash::u64Hex(0i64 - 9223372036854775807i64 - 1i64));
+  println(hash.u32Hex(-1));
+  println(hash.u64Hex(-1));
+  println(hash.u32Hex(1));
+  println(hash.u64Hex(0i64 - 9223372036854775807i64 - 1i64));
 
   // The seed at the other 64-bit boundary: an all-ones seed over the empty
   // input (the pinned seeds so far were small-positive and the splitmix
   // gamma).
-  println(hash::u64Hex(hash::xxh64Seed(bytesOf(""), -1i64)));
+  println(hash.u64Hex(hash.xxh64Seed(bytesOf(""), -1i64)));
 
   // Adler-32: the zlib check value and the canonical small vectors, over
   // the same bytes through the single Bytes entry point.
-  println(hash::u32Hex(hash::adler32(bytesOf("123456789"))));
-  println(hash::u32Hex(hash::adler32(Bytes.new())));
-  println(hash::u32Hex(hash::adler32(bytesOf("a"))));
-  println(hash::u32Hex(hash::adler32(bytesOf("Wikipedia"))));
-  println(hash::u32Hex(hash::adler32(raw)));
+  println(hash.u32Hex(hash.adler32(bytesOf("123456789"))));
+  println(hash.u32Hex(hash.adler32(Bytes.new())));
+  println(hash.u32Hex(hash.adler32(bytesOf("a"))));
+  println(hash.u32Hex(hash.adler32(bytesOf("Wikipedia"))));
+  println(hash.u32Hex(hash.adler32(raw)));
 
   // XXH64: the published empty-input vector, the string and Bytes paths on
   // the same bytes, and two seeded runs (a small positive seed and the
   // splitmix64 gamma as a negative-spelled i64).
-  println(hash::u64Hex(hash::xxh64(bytesOf(""))));
-  println(hash::u64Hex(hash::xxh64Str("")));
-  println(hash::u64Hex(hash::xxh64Str("a")));
-  println(hash::u64Hex(hash::xxh64Str("abc")));
-  println(hash::u64Hex(hash::xxh64Str("hello")));
-  println(hash::u64Hex(hash::xxh64(raw)));
-  println(hash::u64Hex(hash::xxh64Str("héllo 😀")));
-  println(hash::u64Hex(hash::xxh64Seed(bytesOf(""), 0x1234)));
-  println(hash::u64Hex(hash::xxh64Seed(bytesOf("abc"), -7046029254386353131i64)));
+  println(hash.u64Hex(hash.xxh64(bytesOf(""))));
+  println(hash.u64Hex(hash.xxh64Str("")));
+  println(hash.u64Hex(hash.xxh64Str("a")));
+  println(hash.u64Hex(hash.xxh64Str("abc")));
+  println(hash.u64Hex(hash.xxh64Str("hello")));
+  println(hash.u64Hex(hash.xxh64(raw)));
+  println(hash.u64Hex(hash.xxh64Str("héllo 😀")));
+  println(hash.u64Hex(hash.xxh64Seed(bytesOf(""), 0x1234)));
+  println(hash.u64Hex(hash.xxh64Seed(bytesOf("abc"), -7046029254386353131i64)));
 
   // CRC-64/ECMA-182 (MSB-first, init ~0, final XOR ~0 - the module header
   // documents the conditioning and the check-value caveat): the canonical
   // input under THIS module's conditioning, the empty input folding back to
   // 0, and the Bytes / string twins on the same bytes.
-  println(hash::u64Hex(hash::crc64Str("123456789")));
-  println(hash::u64Hex(hash::crc64Str("")));
-  println(hash::u64Hex(hash::crc64Str("a")));
-  println(hash::u64Hex(hash::crc64Str("hello")));
-  println(hash::u64Hex(hash::crc64(raw)));
-  println(hash::u64Hex(hash::crc64Str("héllo 😀")));
+  println(hash.u64Hex(hash.crc64Str("123456789")));
+  println(hash.u64Hex(hash.crc64Str("")));
+  println(hash.u64Hex(hash.crc64Str("a")));
+  println(hash.u64Hex(hash.crc64Str("hello")));
+  println(hash.u64Hex(hash.crc64(raw)));
+  println(hash.u64Hex(hash.crc64Str("héllo 😀")));
 
   // SipHash-2-4: the published reference vectors (key 00 01 .. 0f, inputs
   // of 0..14 bytes holding 00..0e), then the Bytes / string twins on the
@@ -144,23 +144,23 @@ fn main() -> i32 {
       sb.push(si);
       si += 1;
     }
-    println(hash::u64Hex(hash::siphash24(sb, sk0, sk1)));
+    println(hash.u64Hex(hash.siphash24(sb, sk0, sk1)));
     sn += 1;
   }
-  println(hash::u64Hex(hash::siphash24Str("", sk0, sk1)));
-  println(hash::u64Hex(hash::siphash24Str("héllo 😀", sk0, sk1)));
-  println(hash::u64Hex(hash::siphash24(raw, sk0, sk1)));
-  println(hash::u64Hex(hash::siphash24Str("hello", 1i64, 2i64)));
+  println(hash.u64Hex(hash.siphash24Str("", sk0, sk1)));
+  println(hash.u64Hex(hash.siphash24Str("héllo 😀", sk0, sk1)));
+  println(hash.u64Hex(hash.siphash24(raw, sk0, sk1)));
+  println(hash.u64Hex(hash.siphash24Str("hello", 1i64, 2i64)));
 
-  // The fixed-width hex spellings agree: hash::u32Hex/u64Hex are one line
-  // over hex::encodeI32(v, 8, false)/encodeI64(v, 16, false), so both
+  // The fixed-width hex spellings agree: hash.u32Hex/u64Hex are one line
+  // over hex.encodeI32(v, 8, false)/encodeI64(v, 16, false), so both
   // spellings print the same digits on every corner (zero, one, the all
   // -1s patterns, the sign bit, and the digest-shaped values).
   let i32Corners = [0, 1, 0 - 1, 0x7F, 0xE40C292C, 0x7FFFFFFF, 0 - 2147483647 - 1];
   let mut ci = 0;
   while ci < i32Corners.len() {
-    let hv = hash::u32Hex(i32Corners[ci]);
-    let hx = hex::encodeI32(i32Corners[ci], 8, false);
+    let hv = hash.u32Hex(i32Corners[ci]);
+    let hx = hex.encodeI32(i32Corners[ci], 8, false);
     println("u32 ${hv} ${hx} ${hv == hx}");
     ci += 1;
   }
@@ -174,8 +174,8 @@ fn main() -> i32 {
   ];
   ci = 0;
   while ci < i64Corners.len() {
-    let hv = hash::u64Hex(i64Corners[ci]);
-    let hx = hex::encodeI64(i64Corners[ci], 16, false);
+    let hv = hash.u64Hex(i64Corners[ci]);
+    let hx = hex.encodeI64(i64Corners[ci], 16, false);
     println("u64 ${hv} ${hx} ${hv == hx}");
     ci += 1;
   }

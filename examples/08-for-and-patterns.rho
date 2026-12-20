@@ -8,15 +8,15 @@ enum Tree {
 // `match` takes the variants apart; the arms must cover every variant.
 fn sum(t: Tree) -> i32 {
   match t {
-    Tree::Tip => 0,
-    Tree::Fork(left, value, right) => sum(left) + value + sum(right),
+    Tree.Tip => 0,
+    Tree.Fork(left, value, right) => sum(left) + value + sum(right),
   }
 }
 
 fn main() -> i32 {
-  let left: Tree = Tree::Fork(Tree::Tip, 2, Tree::Tip);
-  let right: Tree = Tree::Fork(Tree::Tip, 4, Tree::Tip);
-  let tree: Tree = Tree::Fork(left, 3, right);
+  let left: Tree = Tree.Fork(Tree.Tip, 2, Tree.Tip);
+  let right: Tree = Tree.Fork(Tree.Tip, 4, Tree.Tip);
+  let tree: Tree = Tree.Fork(left, 3, right);
   let mut total = sum(tree);
 
   // `1..5` counts 1, 2, 3, 4; `1..=5` would include the end as well.

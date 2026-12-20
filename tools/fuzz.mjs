@@ -44,16 +44,16 @@
 //           update (`P { x: 7, ..base }` subsets, base-only copies, a base
 //           as call, the copy law under a later base write, the generic
 //           spellings), `c as string` + `s += c` UTF-8 byte laws, and
-//           math::pi()/e() through a std import (comparisons, truncation
+//           math.pi()/e() through a std import (comparisons, truncation
 //           folds, exact sqrt/pow) — plus the cov8 shapes: interpolation
 //           format specs (`${v:+8.2}` — the knob grammar under
-//           std/fmt::Spec's law, each site's exact bytes pinned by a
+//           std/fmt.Spec's law, each site's exact bytes pinned by a
 //           differential-validated mirror), the `loop` construct (plain,
 //           labeled, continue-on-label, the diverging tail a checker proves,
 //           nested in a for), slice views beyond the first window (computed
 //           bounds, Bytes roots, re-slice chains, Slice[T] parameters, the
 //           kernel per-iteration re-slice idiom), and the std call surface
-//           (sort::byCmp/sortBy/binarySearch/fill/retain over light
+//           (sort.byCmp/sortBy/binarySearch/fill/retain over light
 //           closures, plus the arrays/iter/text combinators — one focused
 //           generator per draw, mirror-checked) — plus the cov9 families:
 //           value structs and `[T; N]` fixed arrays (the data-layout trio's
@@ -352,7 +352,7 @@ function genMatchProgram(r) {
       : binds.length === 1
         ? `(b0 * ${r.int(2, 5)} + ${k})`
         : `(${binds.join(" + ")} + ${k})`;
-    const pat = `${eName}::${v.name}(${binds.join(", ")})`;
+    const pat = `${eName}.${v.name}(${binds.join(", ")})`;
     return { pat, rhs };
   };
   const arms = [];
@@ -373,7 +373,7 @@ function genMatchProgram(r) {
   const ctor = (v) => {
     const n = v.arity === 0 ? 0 : v.arity;
     const vals = Array.from({ length: n }, () => r.int(0, 220));
-    return vals.length === 0 ? `${eName}::${v.name}` : `${eName}::${v.name}(${vals.join(", ")})`;
+    return vals.length === 0 ? `${eName}.${v.name}` : `${eName}.${v.name}(${vals.join(", ")})`;
   };
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
   if (r.chance(0.5)) {
@@ -887,11 +887,11 @@ function genQuestionProgram(r) {
   const lim = r.int(5, 40);
   let s = "";
   if (stringErr) {
-    s += `fn step(n: i32) -> Result[i32, string] {\n  if n > ${lim} {\n    return Result::Err("too big");\n  }\n  Result::Ok(n * ${k} + 1)\n}\n`;
+    s += `fn step(n: i32) -> Result[i32, string] {\n  if n > ${lim} {\n    return Result.Err("too big");\n  }\n  Result.Ok(n * ${k} + 1)\n}\n`;
   } else {
     const withPayload = r.chance(0.5);
     s += `enum Fail {\n  Bad,\n${withPayload ? "  Worse(i32),\n" : ""}}\n`;
-    s += `fn step(n: i32) -> Result[i32, Fail] {\n  if n > ${lim} {\n    return Result::Err(Fail::Bad);\n  }\n${withPayload ? `  if n < 0 {\n    return Result::Err(Fail::Worse(n));\n  }\n` : ""}  Result::Ok(n * ${k} + 1)\n}\n`;
+    s += `fn step(n: i32) -> Result[i32, Fail] {\n  if n > ${lim} {\n    return Result.Err(Fail.Bad);\n  }\n${withPayload ? `  if n < 0 {\n    return Result.Err(Fail.Worse(n));\n  }\n` : ""}  Result.Ok(n * ${k} + 1)\n}\n`;
   }
   const steps = r.int(2, 3);
   s += `fn run(n: i32) -> Result[i32, ${errType}] {\n`;
@@ -899,11 +899,11 @@ function genQuestionProgram(r) {
   for (let i = 0; i < steps; i++) {
     s += `  let ${names[i]} = step(${i === 0 ? "n" : names[i - 1]})?;\n`;
   }
-  s += `  Result::Ok(${names.slice(0, steps).join(" + ")})\n}\n`;
+  s += `  Result.Ok(${names.slice(0, steps).join(" + ")})\n}\n`;
   const n0 = r.int(-4, 20);
   const n1 = r.int(-4, 20);
-  let main = `fn main() -> i32 {\n  let v = match run(${n0}) {\n    Result::Ok(v) => v % 1000,\n    Result::Err(_) => -1,\n  };\n`;
-  main += `  let v2 = match run(${n1}) {\n    Result::Ok(v) => v % 1000,\n    Result::Err(_) => -2,\n  };\n  return v + v2;\n}\n`;
+  let main = `fn main() -> i32 {\n  let v = match run(${n0}) {\n    Result.Ok(v) => v % 1000,\n    Result.Err(_) => -1,\n  };\n`;
+  main += `  let v2 = match run(${n1}) {\n    Result.Ok(v) => v % 1000,\n    Result.Err(_) => -2,\n  };\n  return v + v2;\n}\n`;
   return sprinkleComment(r, s + main);
 }
 
@@ -1475,7 +1475,7 @@ function genOverloadProgram(r) {
 //   - `'c' as string` builds the scalar's UTF-8 bytes; `s += c` appends a
 //     bare char in place (`s + c` is refused, never emitted).
 //   - a user variant named Some/None/Ok/Err shadows the built-ins for bare
-//     ctor spelling ONLY inside its own unit (there Option::Some carries the
+//     ctor spelling ONLY inside its own unit (there Option.Some carries the
 //     builtin; expected type cannot bring the bare name back); foreign units
 //     keep bare = builtin and must qualify the foreign enum's own variants.
 
@@ -1493,7 +1493,7 @@ function genIfLetProgram(r) {
   const m1 = r.int(2, 5);
   const midC = r.int(20, 29);
   main += `  let oA: Option[i32] = ${optSome ? `Some(${someVal})` : "None"};\n`;
-  main += `  let rA: Result[i32, string] = ${resOk ? `Result::Ok(${okVal})` : 'Result::Err("gone")'};\n`;
+  main += `  let rA: Result[i32, string] = ${resOk ? `Result.Ok(${okVal})` : 'Result.Err("gone")'};\n`;
   main += `  let vA = if let Some(x) = oA {\n    x * ${m1} + 1\n  } else if let Ok(y) = rA {\n    y\n`;
   if (midBool) {
     main += `  } else if ${r.int(30, 40)} > ${r.int(1, 29)} {\n    ${midC}\n`;
@@ -1645,10 +1645,10 @@ function genResultMainProgram(r) {
   const floor = -(r.int(0, 8));
   let s = "";
   if (stringErr) {
-    s += `fn step(n: i32) -> Result[i32, string] {\n  if n > ${lim} {\n    return Result::Err("too big");\n  }\n  if n < ${floor} {\n    return Result::Err("too small");\n  }\n  Result::Ok(n * ${k} + 1)\n}\n`;
+    s += `fn step(n: i32) -> Result[i32, string] {\n  if n > ${lim} {\n    return Result.Err("too big");\n  }\n  if n < ${floor} {\n    return Result.Err("too small");\n  }\n  Result.Ok(n * ${k} + 1)\n}\n`;
   } else {
     s += `enum Fail {\n  Bad,\n  Worse(i32),\n}\n`;
-    s += `fn step(n: i32) -> Result[i32, Fail] {\n  if n > ${lim} {\n    return Result::Err(Fail::Bad);\n  }\n  if n < ${floor} {\n    return Result::Err(Fail::Worse(n));\n  }\n  Result::Ok(n * ${k} + 1)\n}\n`;
+    s += `fn step(n: i32) -> Result[i32, Fail] {\n  if n > ${lim} {\n    return Result.Err(Fail.Bad);\n  }\n  if n < ${floor} {\n    return Result.Err(Fail.Worse(n));\n  }\n  Result.Ok(n * ${k} + 1)\n}\n`;
   }
   const n0 = r.int(1, 20);
   const a = n0 * k + 1;
@@ -1667,7 +1667,7 @@ function genResultMainProgram(r) {
     ifLetAdd = (t * k + 1) % 1000;
     s += `  if let Ok(v) = step(t) {\n    t += v % 1000;\n  }\n`;
   }
-  s += `  Result::Ok(t)\n}\n`;
+  s += `  Result.Ok(t)\n}\n`;
   return { src: sprinkleComment(r, s), expect: t + ifLetAdd };
 }
 
@@ -1696,23 +1696,23 @@ function genOptMethodsProgram(r) {
     } else if (site === "resultOk") {
       const ok = r.chance(0.5);
       const k2 = r.int(1, 9);
-      main += `  let rInt: Result[i32, string] = ${ok ? `Result::Ok(${k2})` : 'Result::Err("msg")'};\n`;
+      main += `  let rInt: Result[i32, string] = ${ok ? `Result.Ok(${k2})` : 'Result.Err("msg")'};\n`;
       main += `  if rInt.isOk() {\n    x0 += rInt.unwrapOr(0) * 10;\n  } else {\n    x0 += 7;\n  }\n`;
       x0 += ok ? k2 * 10 : 7;
     } else if (site === "mapErr") {
-      // The receiver is a typed local: a bare `Result::Ok(k)` spells no E,
+      // The receiver is a typed local: a bare `Result.Ok(k)` spells no E,
       // and the chained mapErr fns cannot infer it. The remapped payload is
       // observed through a match, not unwrapOr — on an Err, unwrapOr answers
       // the FALLBACK and the remap would stay unobservable.
       const ok = r.chance(0.4);
       const word = r.pick(["abc", "oops", "z"]);
       const k4 = r.int(2, 8);
-      main += `  let rErr: Result[i32, string] = ${ok ? `Result::Ok(${k4})` : `Result::Err("${word}")`};\n`;
-      main += `  x0 += match rErr.mapErr(fn(e: string) -> i32 { e.len() }).mapErr(fn(n: i32) -> i32 { n * 3 }) {\n    Result::Ok(v) => v,\n    Result::Err(code) => code,\n  };\n`;
+      main += `  let rErr: Result[i32, string] = ${ok ? `Result.Ok(${k4})` : `Result.Err("${word}")`};\n`;
+      main += `  x0 += match rErr.mapErr(fn(e: string) -> i32 { e.len() }).mapErr(fn(n: i32) -> i32 { n * 3 }) {\n    Result.Ok(v) => v,\n    Result.Err(code) => code,\n  };\n`;
       x0 += ok ? k4 : word.length * 3;
     } else if (site === "andThenRes") {
       const t6 = r.int(3, 12);
-      main += `  x0 += Result::Ok(${k}).andThen(fn(x: i32) -> Result[i32, string] { if x > ${t6} { Result::Ok(x + 1) } else { Result::Err("small") } }).unwrapOr(0);\n`;
+      main += `  x0 += Result.Ok(${k}).andThen(fn(x: i32) -> Result[i32, string] { if x > ${t6} { Result.Ok(x + 1) } else { Result.Err("small") } }).unwrapOr(0);\n`;
       x0 += k > t6 ? k + 1 : 0;
     } else if (site === "mapGet") {
       const has = r.chance(0.6);
@@ -1759,7 +1759,7 @@ function genOptMethodsProgram(r) {
       // loop replays both spellings per iteration. The bare `None` under a
       // string instantiation must answer the string fallback, under i32 the
       // numeric one.
-      s += `fn pickOpt[T](o: Option[T], fb: T) -> T {\n  match o {\n    Option::Some(v) => v,\n    None => fb,\n  }\n}\n`;
+      s += `fn pickOpt[T](o: Option[T], fb: T) -> T {\n  match o {\n    Option.Some(v) => v,\n    None => fb,\n  }\n}\n`;
       const iters = r.int(2, 5);
       main += `  let mut acc = 0;\n  let sn: Option[string] = None;\n  let mut j = 0;\n  while j < ${iters} {\n    acc += pickOpt(Some(j), -1);\n    acc += pickOpt(None, 1);\n    acc += pickOpt(sn, "ab").len();\n    j += 1;\n  }\n  x0 += acc;\n`;
       for (let j = 0; j < iters; j++) x0 += j + 1 + 2;
@@ -1769,7 +1769,7 @@ function genOptMethodsProgram(r) {
         main += `  if oInt.isNone() {\n    x0 += 31;\n  }\n`;
         x0 += !present ? 31 : 0;
       } else {
-        main += `  if Result::Err("no").isErr() {\n    x0 += 41;\n  }\n`;
+        main += `  if Result.Err("no").isErr() {\n    x0 += 41;\n  }\n`;
         x0 += 41;
       }
     }
@@ -1879,21 +1879,21 @@ function genCharStringProgram(r) {
   return { src: sprinkleComment(r, main), expect: x0 };
 }
 
-/** math::pi()/e() through a std import: comparisons, truncation folds, exact sqrt/pow, and pi inside a loop. Compiled through compileProject with the std resolver. */
+/** math.pi()/e() through a std import: comparisons, truncation folds, exact sqrt/pow, and pi inside a loop. Compiled through compileProject with the std resolver. */
 function genMathProgram(r) {
   let main = `import "../math.rho";\n\nfn main() -> i32 {\n  let mut acc = 0;\n`;
   let x0 = 0;
-  main += `  let p = math::pi();\n  let e = math::e();\n`;
+  main += `  let p = math.pi();\n  let e = math.e();\n`;
   main += `  if p > 3.14 && p < 3.15 {\n    acc += 1;\n  }\n  if e > 2.71 && e < 2.72 {\n    acc += 2;\n  }\n`;
   x0 += 3;
   main += `  acc += (p * 10.0) as i32;\n  acc += (e * 10.0) as i32;\n`;
   x0 += 31 + 27;
   const sq = r.pick([0, 1, 4, 9, 16, 25]);
-  main += `  acc += math::sqrt(${sq}.0) as i32;\n`;
+  main += `  acc += math.sqrt(${sq}.0) as i32;\n`;
   x0 += Math.floor(Math.sqrt(sq));
   if (r.chance(0.6)) {
     const pk = r.int(2, 10);
-    main += `  acc += math::pow(2.0, ${pk}.0) as i32;\n`;
+    main += `  acc += math.pow(2.0, ${pk}.0) as i32;\n`;
     x0 += 2 ** pk;
   }
   if (r.chance(0.5)) {
@@ -1911,7 +1911,7 @@ function genMathProgram(r) {
  * foreign enum variants are only ever constructed qualified, and — when the
  * shadow switch is on — store.rho declares a user enum whose Some/None
  * shadow the built-ins THERE: bare `Some(flag)` builds the user variant
- * while `Option::Some` carries the builtin in that same unit, and main's
+ * while `Option.Some` carries the builtin in that same unit, and main's
  * bare spellings stay builtin (a foreign shadow neither hijacks nor hides).
  */
 function genCrossUnitProject(r) {
@@ -1962,14 +1962,14 @@ function genCrossUnitProject(r) {
     "pub fn weigh(flag: Result[bool, i32], n: Option[i32]) -> i32 {",
     "  let mut acc = n.unwrapOr(7);",
     "  match flag {",
-    "    Result::Ok(b) => {",
+    "    Result.Ok(b) => {",
     "      if b {",
     "        acc += 10;",
     "      } else {",
     "        acc += 20;",
     "      }",
     "    }",
-    "    Result::Err(code) => { acc += code; }",
+    "    Result.Err(code) => { acc += code; }",
     "  }",
     "  acc",
     "}",
@@ -1977,7 +1977,7 @@ function genCrossUnitProject(r) {
   ].join("\n");
   if (shadow) {
     // The owning unit's bare Some/None build the USER variant; the builtin
-    // option there must spell Option::Some (expected type cannot bring the
+    // option there must spell Option.Some (expected type cannot bring the
     // bare name back once a visible user variant carries it).
     store += [
       "pub enum Maybe {",
@@ -1987,17 +1987,17 @@ function genCrossUnitProject(r) {
       "",
       "pub fn shadowPick(flag: bool) -> i32 {",
       "  let m: Maybe = Some(flag);",
-      "  let quiet: Option[bool] = Option::Some(false);",
+      "  let quiet: Option[bool] = Option.Some(false);",
       "  let mut acc = 0;",
       "  if quiet.unwrapOr(true) {",
       "    acc += 1;",
       "  }",
       "  match m {",
-      "    Maybe::Some(b) => {",
+      "    Maybe.Some(b) => {",
       "      let bonus = if b { 40 } else { 41 };",
       "      acc += bonus;",
       "    }",
-      "    Maybe::None => { acc += 42; }",
+      "    Maybe.None => { acc += 42; }",
       "  }",
       "  acc",
       "}",
@@ -2006,45 +2006,45 @@ function genCrossUnitProject(r) {
   }
   let main = ['import "box.rho";', 'import "store.rho";', "", "enum Own {", "  V(Option[i32]),", "  W,", "}", "", "fn main() -> i32 {", "  let mut x0 = 0;"].join("\n") + "\n";
   // Foreign struct literal: bare builtin ctors against the unit's field types.
-  main += `  let b = box::Box { label: Some("${lbl}"), n: Some(${boxN}) };\n`;
+  main += `  let b = box.Box { label: Some("${lbl}"), n: Some(${boxN}) };\n`;
   main += `  x0 += b.label.unwrapOr("").len() * 50 + b.n.unwrapOr(0);\n`;
   x0 += lbl.length * 50 + boxN;
   // Foreign fn call with bare builtin args.
-  main += `  x0 += box::lift(Some("${lbl}"), None) / 100;\n`;
+  main += `  x0 += box.lift(Some("${lbl}"), None) / 100;\n`;
   x0 += Math.floor((lbl.length * 100 + 7) / 100);
   // Foreign enum variants: qualified paths, bare builtin payloads inside.
   const cellVal = halfOk ? `Half(Ok(${halfK}))` : `Half(Err("${halfWord}"))`;
-  main += `  let c = box::Cell::Full(Some(${cellV}));\n`;
-  main += `  let h = box::Cell::${cellVal};\n`;
-  main += `  x0 += match c {\n    box::Cell::Full(o) => o.unwrapOr(0) * 10,\n    box::Cell::Half(_) => 1,\n    box::Cell::Empty => 100,\n  };\n`;
+  main += `  let c = box.Cell.Full(Some(${cellV}));\n`;
+  main += `  let h = box.Cell.${cellVal};\n`;
+  main += `  x0 += match c {\n    box.Cell.Full(o) => o.unwrapOr(0) * 10,\n    box.Cell.Half(_) => 1,\n    box.Cell.Empty => 100,\n  };\n`;
   x0 += cellV * 10;
-  main += `  x0 += match h {\n    box::Cell::Full(o) => o.unwrapOr(0),\n    box::Cell::Half(rr) => rr.map(fn(v: i32) -> i32 { v + 1 }).unwrapOr(${halfWord.length}),\n    box::Cell::Empty => 1000,\n  };\n`;
+  main += `  x0 += match h {\n    box.Cell.Full(o) => o.unwrapOr(0),\n    box.Cell.Half(rr) => rr.map(fn(v: i32) -> i32 { v + 1 }).unwrapOr(${halfWord.length}),\n    box.Cell.Empty => 1000,\n  };\n`;
   x0 += halfOk ? halfK + 1 : halfWord.length;
-  main += `  x0 += match box::Cell::Empty {\n    box::Cell::Full(_) => 1,\n    box::Cell::Half(_) => 2,\n    box::Cell::Empty => 3,\n  };\n`;
+  main += `  x0 += match box.Cell.Empty {\n    box.Cell.Full(_) => 1,\n    box.Cell.Half(_) => 2,\n    box.Cell.Empty => 3,\n  };\n`;
   x0 += 3;
   // store: flat builtin ctors as args, struct literal, nested Option payload.
   const slotF = slotFlag.startsWith("Ok(true)") ? 10 : slotFlag.startsWith("Ok(false)") ? 20 : Number(slotFlag.slice(4, -1));
   const slotNv = slotN === "None" ? 7 : Number(slotN.slice(5, -1));
-  main += `  x0 += store::weigh(${slotFlag}, ${slotN});\n`;
+  main += `  x0 += store.weigh(${slotFlag}, ${slotN});\n`;
   x0 += slotNv + slotF;
-  main += `  let sl = store::Slot { flag: ${slotFlag}, n: ${slotN} };\n  let _ = sl;\n`;
-  main += `  let it = store::Item::Nested(Some(Some(${nestedV}i64)));\n`;
-  main += `  if let store::Item::Nested(oo) = it {\n    if let Some(inner) = oo {\n      if let Some(v) = inner {\n        x0 += v as i32;\n      } else {\n        x0 += 1;\n      }\n    } else {\n      x0 += 2;\n    }\n  } else {\n    x0 += 4;\n  }\n`;
+  main += `  let sl = store.Slot { flag: ${slotFlag}, n: ${slotN} };\n  let _ = sl;\n`;
+  main += `  let it = store.Item.Nested(Some(Some(${nestedV}i64)));\n`;
+  main += `  if let store.Item.Nested(oo) = it {\n    if let Some(inner) = oo {\n      if let Some(v) = inner {\n        x0 += v as i32;\n      } else {\n        x0 += 1;\n      }\n    } else {\n      x0 += 2;\n    }\n  } else {\n    x0 += 4;\n  }\n`;
   x0 += nestedV;
   const twoWord = "t2";
-  main += `  let it2 = store::Item::Two(${twoOk ? `Ok("${twoWord}")` : "Err(3)"});\n`;
-  main += `  x0 += match it2 {\n    store::Item::One(bv) => if bv.unwrapOr(true) { 1 } else { 2 },\n    store::Item::Nested(_) => 3,\n    store::Item::Two(rr) => rr.unwrapOr("zzz").len(),\n  };\n`;
+  main += `  let it2 = store.Item.Two(${twoOk ? `Ok("${twoWord}")` : "Err(3)"});\n`;
+  main += `  x0 += match it2 {\n    store.Item.One(bv) => if bv.unwrapOr(true) { 1 } else { 2 },\n    store.Item.Nested(_) => 3,\n    store.Item.Two(rr) => rr.unwrapOr("zzz").len(),\n  };\n`;
   x0 += twoOk ? twoWord.length : 3;
   // Own-unit enum: bare call-shaped ctor with a nested bare builtin, plus
   // the qualified spelling for the zero-payload variant.
   main += `  let own = V(Some(${ownV}));\n`;
-  main += `  x0 += match own {\n    Own::V(o) => o.unwrapOr(0),\n    Own::W => 500,\n  };\n`;
+  main += `  x0 += match own {\n    Own.V(o) => o.unwrapOr(0),\n    Own.W => 500,\n  };\n`;
   x0 += ownV;
-  main += `  x0 += match Own::W {\n    Own::V(_) => 1,\n    Own::W => 4,\n  };\n`;
+  main += `  x0 += match Own.W {\n    Own.V(_) => 1,\n    Own.W => 4,\n  };\n`;
   x0 += 4;
   if (shadow) {
-    main += `  x0 += store::shadowPick(${shadowFlag});\n`;
-    // quiet is Option::Some(false), so the unwrapOr(true) guard adds nothing;
+    main += `  x0 += store.shadowPick(${shadowFlag});\n`;
+    // quiet is Option.Some(false), so the unwrapOr(true) guard adds nothing;
     // the bonus is the only contribution.
     x0 += shadowFlag ? 40 : 41;
   }
@@ -2425,9 +2425,9 @@ function genFromChainProgram(r) {
   const errAdd = r.int(3, 30);
   let s = `enum NetErr {\n  Denied,\n}\n`;
   s += `enum AppErr {\n  Wrapped(NetErr),\n}\n`;
-  s += `impl From[NetErr] for AppErr {\n  fn from(e: NetErr) -> AppErr {\n    return AppErr::Wrapped(e);\n  }\n}\n`;
-  s += `fn load(n: i32) -> Result[i32, NetErr] {\n  if n > ${lim} {\n    return Result::Err(NetErr::Denied);\n  }\n  Result::Ok(n * ${k} + 1)\n}\n`;
-  s += `fn run(n: i32) -> Result[i32, AppErr] {\n  let v = load(n)?;\n  let w = load(v)?;\n  Result::Ok(v + w)\n}\n`;
+  s += `impl From[NetErr] for AppErr {\n  fn from(e: NetErr) -> AppErr {\n    return AppErr.Wrapped(e);\n  }\n}\n`;
+  s += `fn load(n: i32) -> Result[i32, NetErr] {\n  if n > ${lim} {\n    return Result.Err(NetErr.Denied);\n  }\n  Result.Ok(n * ${k} + 1)\n}\n`;
+  s += `fn run(n: i32) -> Result[i32, AppErr] {\n  let v = load(n)?;\n  let w = load(v)?;\n  Result.Ok(v + w)\n}\n`;
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
   let x0 = 0;
   const ns = [r.int(-4, 20), r.int(-4, 20)];
@@ -2445,7 +2445,7 @@ function genFromChainProgram(r) {
       }
     }
     const add = ok ? (v % 1000) + 1 : errAdd;
-    main += `  match run(${n}) {\n    Result::Ok(v) => { x0 += v % 1000 + 1; }\n    Result::Err(_) => { x0 += ${errAdd}; }\n  }\n`;
+    main += `  match run(${n}) {\n    Result.Ok(v) => { x0 += v % 1000 + 1; }\n    Result.Err(_) => { x0 += ${errAdd}; }\n  }\n`;
     x0 += add;
   }
   main += `  return x0;\n}\n`;
@@ -2550,7 +2550,7 @@ function genPunningProgram(r) {
 // ---------- cov8 focused generators (format specs, loop, std calls) ----------
 // Three families for the post-cov7 surfaces nothing generated yet: format
 // specs in interpolation (`${v:+8.2}` — the knob grammar only rode the classic
-// surface (sort::byCmp over light closures plus the arrays/iter/text units
+// surface (sort.byCmp over light closures plus the arrays/iter/text units
 // the multi and inflate legs touched but gen mode never did). Every shape
 // here was differential-verified against the real compiler before it was
 // added:
@@ -2828,7 +2828,7 @@ function lowerBoundMirror(a, v, less) {
 }
 
 /**
- * The std call surface: sort::byCmp / sortBy / reverse / dedupAdjacent /
+ * The std call surface: sort.byCmp / sortBy / reverse / dedupAdjacent /
  * lowerBound / upperBound / binarySearch / fill / retain over light closures,
  * plus whichever of arrays / iter / text the draw picked (concat, slice,
  * repeat, range; map, filter, fold, sum, take, drop, maxBy, position,
@@ -2849,10 +2849,10 @@ function genStdProgram(r) {
     const asc = sortMirror(xs, (a, b) => a - b < 0);
     const desc = sortMirror(xs, (a, b) => b - a < 0);
     const sorted = sortMirror(xs, (a, b) => a < b);
-    main += `  let asc = sort::byCmp(xs, fn(a, b) => a - b);\n  let desc = sort::byCmp(xs, fn(a, b) => b - a);\n`;
+    main += `  let asc = sort.byCmp(xs, fn(a, b) => a - b);\n  let desc = sort.byCmp(xs, fn(a, b) => b - a);\n`;
     main += `  x0 += asc[0] * 100 + asc[asc.len() - 1] + desc[0] * 10;\n`;
     x0 += asc[0] * 100 + asc[asc.length - 1] + desc[0] * 10;
-    main += `  let sorted = sort::sortBy(xs, fn(a, b) => a < b);\n  let ded = sort::dedupAdjacent(sorted, fn(a, b) => a == b);\n`;
+    main += `  let sorted = sort.sortBy(xs, fn(a, b) => a < b);\n  let ded = sort.dedupAdjacent(sorted, fn(a, b) => a == b);\n`;
     main += `  x0 += sorted[0] + sorted[sorted.len() - 1] + ded.len();\n`;
     const uniq = new Set(sorted);
     x0 += sorted[0] + sorted[sorted.length - 1] + uniq.size;
@@ -2870,24 +2870,24 @@ function genStdProgram(r) {
     const ubIn = ub(sorted, vIn);
     const hitIn = lbIn < sorted.length && sorted[lbIn] === vIn ? lbIn : -1;
     const hitAny = lbAny < sorted.length && sorted[lbAny] === vAny ? lbAny : -1;
-    main += `  let lbIn = sort::lowerBound(sorted, ${vIn}, fn(a, b) => a < b);\n  let ubIn = sort::upperBound(sorted, ${vIn}, fn(a, b) => a < b);\n`;
-    main += `  match sort::binarySearch(sorted, ${vIn}, fn(a, b) => a < b) {\n    Some(i) => { x0 += i * 10 + 1; }\n    None => { x0 += 2; }\n  }\n`;
+    main += `  let lbIn = sort.lowerBound(sorted, ${vIn}, fn(a, b) => a < b);\n  let ubIn = sort.upperBound(sorted, ${vIn}, fn(a, b) => a < b);\n`;
+    main += `  match sort.binarySearch(sorted, ${vIn}, fn(a, b) => a < b) {\n    Some(i) => { x0 += i * 10 + 1; }\n    None => { x0 += 2; }\n  }\n`;
     x0 += (hitIn >= 0 ? hitIn * 10 + 1 : 2);
-    main += `  match sort::binarySearch(sorted, ${vAny}, fn(a, b) => a < b) {\n    Some(i) => { x0 += i * 10 + 3; }\n    None => { x0 += 4; }\n  }\n`;
+    main += `  match sort.binarySearch(sorted, ${vAny}, fn(a, b) => a < b) {\n    Some(i) => { x0 += i * 10 + 3; }\n    None => { x0 += 4; }\n  }\n`;
     x0 += (hitAny >= 0 ? hitAny * 10 + 3 : 4);
     main += `  x0 += lbIn + ubIn;\n`;
     x0 += lbIn + ubIn;
     // reverse is a new array; fill/retain compact a copy in place.
     const rev = xs.slice().reverse();
-    main += `  let rev = sort::reverse(xs);\n  x0 += rev[0] + rev[rev.len() - 1];\n`;
+    main += `  let rev = sort.reverse(xs);\n  x0 += rev[0] + rev[rev.len() - 1];\n`;
     x0 += rev[0] + rev[rev.length - 1];
     // fill overwrites [1, 3) of a 4-slot copy in place and answers 2.
     const fv = r.int(1, 9);
-    main += `  let mut filled: Array[i32] = [0, 0, 0, 0];\n  let n = sort::fill(filled, ${fv}, 1, 3);\n  x0 += n + filled[1] + filled[3];\n`;
+    main += `  let mut filled: Array[i32] = [0, 0, 0, 0];\n  let n = sort.fill(filled, ${fv}, 1, 3);\n  x0 += n + filled[1] + filled[3];\n`;
     x0 += 2 + fv + 0;
     const parity = r.chance(0.5) ? 0 : 1;
     const kept = xs.filter((v) => v % 2 === parity);
-    main += `  let mut toKeep: Array[i32] = [${xs.join(", ")}];\n  let kept = sort::retain(toKeep, fn(x) => x % 2 == ${parity});\n  x0 += kept + toKeep.len();\n`;
+    main += `  let mut toKeep: Array[i32] = [${xs.join(", ")}];\n  let kept = sort.retain(toKeep, fn(x) => x % 2 == ${parity});\n  x0 += kept + toKeep.len();\n`;
     x0 += kept.length + kept.length;
     // byCmp over a struct through its field: the sign convention on records.
     if (r.chance(0.5)) {
@@ -2895,7 +2895,7 @@ function genStdProgram(r) {
       src += `struct Pt {\n  x: i32,\n  y: i32,\n}\n`;
       main += `  let pts: Array[Pt] = [${pts.map((p) => `Pt { x: ${p.x}, y: ${p.y} }`).join(", ")}];\n`;
       const byX = sortMirror(pts, (a, b) => a.x - b.x < 0);
-      main += `  let byX = sort::byCmp(pts, fn(a, b) => a.x - b.x);\n  x0 += byX[0].x * 10 + byX[2].y;\n`;
+      main += `  let byX = sort.byCmp(pts, fn(a, b) => a.x - b.x);\n  x0 += byX[0].x * 10 + byX[2].y;\n`;
       x0 += byX[0].x * 10 + byX[2].y;
     }
   }
@@ -2903,110 +2903,110 @@ function genStdProgram(r) {
     const a2 = Array.from({ length: r.int(1, 3) }, () => r.int(0, 9));
     const b2 = Array.from({ length: r.int(1, 3) }, () => r.int(10, 19));
     const cat = [...a2, ...b2];
-    main += `  let p2: Array[i32] = [${a2.join(", ")}];\n  let q2: Array[i32] = [${b2.join(", ")}];\n  let cat = arrays::concat(p2, q2);\n`;
+    main += `  let p2: Array[i32] = [${a2.join(", ")}];\n  let q2: Array[i32] = [${b2.join(", ")}];\n  let cat = arrays.concat(p2, q2);\n`;
     main += `  x0 += cat.len() + cat[0] + cat[cat.len() - 1];\n`;
     x0 += cat.length + cat[0] + cat[cat.length - 1];
     const sl0 = r.int(0, Math.max(0, xs.length - 1));
     const sl1 = r.int(sl0 + 1, xs.length);
     const slic = xs.slice(sl0, sl1);
-    main += `  let sl = arrays::slice(xs, ${sl0}, ${sl1});\n  x0 += sl.len()${slic.length > 0 ? " + sl[0]" : ""};\n`;
+    main += `  let sl = arrays.slice(xs, ${sl0}, ${sl1});\n  x0 += sl.len()${slic.length > 0 ? " + sl[0]" : ""};\n`;
     x0 += slic.length + (slic.length > 0 ? slic[0] : 0);
     const repN = r.int(1, 4);
     const repV = r.int(1, 9);
-    main += `  let rep = arrays::repeat(${repV}, ${repN});\n  x0 += rep.len() * ${repV};\n`;
+    main += `  let rep = arrays.repeat(${repV}, ${repN});\n  x0 += rep.len() * ${repV};\n`;
     x0 += repN * repV;
     const rg0 = r.int(0, 3);
     const rgStep = r.pick([1, 2, 3]);
     const rng = [];
     for (let v = rg0; v < rg0 + 5; v += rgStep) rng.push(v);
-    main += `  let rng = arrays::range(${rg0}, ${rg0 + 5}, ${rgStep});\n  x0 += rng.len()${rng.length > 0 ? " + rng[0]" : ""};\n`;
+    main += `  let rng = arrays.range(${rg0}, ${rg0 + 5}, ${rgStep});\n  x0 += rng.len()${rng.length > 0 ? " + rng[0]" : ""};\n`;
     x0 += rng.length + (rng.length > 0 ? rng[0] : 0);
     const cp = xs.slice();
-    main += `  let cp = arrays::copyOf(xs);\n  x0 += cp.len();\n`;
+    main += `  let cp = arrays.copyOf(xs);\n  x0 += cp.len();\n`;
     x0 += cp.length;
   }
   if (units.includes("iter")) {
     const k = r.int(2, 5);
     const mapped = xs.map((v) => v * k + 1);
-    main += `  let doubled = iter::map(xs, fn(x) => x * ${k} + 1);\n  x0 += doubled[0] + doubled[doubled.len() - 1];\n`;
+    main += `  let doubled = iter.map(xs, fn(x) => x * ${k} + 1);\n  x0 += doubled[0] + doubled[doubled.len() - 1];\n`;
     x0 += mapped[0] + mapped[mapped.length - 1];
     const parity = r.chance(0.5) ? 0 : 1;
     const filtered = xs.filter((v) => v % 2 === parity);
-    main += `  let evens = iter::filter(xs, fn(x) => x % 2 == ${parity});\n  x0 += evens.len() + iter::sum(evens);\n`;
+    main += `  let evens = iter.filter(xs, fn(x) => x % 2 == ${parity});\n  x0 += evens.len() + iter.sum(evens);\n`;
     x0 += filtered.length + filtered.reduce((s0, v) => s0 + v, 0);
     const folded = xs.reduce((s0, v) => s0 + v, 0);
-    main += `  x0 += iter::fold(xs, 0, fn(a, x) => a + x) + iter::sum(xs);\n`;
+    main += `  x0 += iter.fold(xs, 0, fn(a, x) => a + x) + iter.sum(xs);\n`;
     x0 += folded + xs.reduce((s0, v) => s0 + v, 0);
     const cnt = xs.filter((v) => v > 10).length;
-    main += `  x0 += iter::count(xs, fn(x) => x > 10);\n`;
+    main += `  x0 += iter.count(xs, fn(x) => x > 10);\n`;
     x0 += cnt;
     const anyBig = xs.some((v) => v > 30);
-    main += `  if iter::any(xs, fn(x) => x > 30) == ${anyBig} {\n    x0 += 1;\n  }\n`;
+    main += `  if iter.any(xs, fn(x) => x > 30) == ${anyBig} {\n    x0 += 1;\n  }\n`;
     x0 += 1;
     const allPos = xs.every((v) => v >= 0);
-    main += `  if iter::all(xs, fn(x) => x >= 0) == ${allPos} {\n    x0 += 2;\n  }\n`;
+    main += `  if iter.all(xs, fn(x) => x >= 0) == ${allPos} {\n    x0 += 2;\n  }\n`;
     x0 += 2;
     const posT = xs.findIndex((v) => v > 25);
-    main += `  match iter::position(xs, fn(x) => x > 25) {\n    Some(i) => { x0 += i + 1; }\n    None => { x0 += 7; }\n  }\n`;
+    main += `  match iter.position(xs, fn(x) => x > 25) {\n    Some(i) => { x0 += i + 1; }\n    None => { x0 += 7; }\n  }\n`;
     x0 += posT >= 0 ? posT + 1 : 7;
     const takeN = r.int(1, xs.length);
     const taken = xs.slice(0, takeN);
-    main += `  let taken = iter::take(xs, ${takeN});\n  x0 += taken.len() + taken[taken.len() - 1];\n`;
+    main += `  let taken = iter.take(xs, ${takeN});\n  x0 += taken.len() + taken[taken.len() - 1];\n`;
     x0 += taken.length + taken[taken.length - 1];
     const dropN = r.int(0, xs.length - 1);
     const dropped = xs.slice(dropN);
-    main += `  let dropped = iter::drop(xs, ${dropN});\n  x0 += dropped.len()${dropped.length > 0 ? " + dropped[0]" : ""};\n`;
+    main += `  let dropped = iter.drop(xs, ${dropN});\n  x0 += dropped.len()${dropped.length > 0 ? " + dropped[0]" : ""};\n`;
     x0 += dropped.length + (dropped.length > 0 ? dropped[0] : 0);
     const mx = xs.reduce((m, v) => (m === -1 || m < v ? v : m), -1);
-    main += `  match iter::maxBy(xs, fn(a, b) => a < b) {\n    Some(v) => { x0 += v; }\n    None => { x0 += 9; }\n  }\n`;
+    main += `  match iter.maxBy(xs, fn(a, b) => a < b) {\n    Some(v) => { x0 += v; }\n    None => { x0 += 9; }\n  }\n`;
     x0 += mx;
     let side = 0;
     xs.forEach((v) => { side += v; });
-    main += `  let mut side = 0;\n  iter::forEach(xs, fn(x: i32) -> unit { side += x; });\n  x0 += side;\n`;
+    main += `  let mut side = 0;\n  iter.forEach(xs, fn(x: i32) -> unit { side += x; });\n  x0 += side;\n`;
     x0 += side;
   }
   if (units.includes("text")) {
     const word = r.pick(["  padded  ", "Hello Wide", "aXbXc"]);
     main += `  let s3 = ${JSON.stringify(word)};\n`;
     const trimmed = word.trim();
-    main += `  x0 += text::trim(s3).len() * 10;\n`;
+    main += `  x0 += text.trim(s3).len() * 10;\n`;
     x0 += trimmed.length * 10;
     const sep = r.pick([",", " "]);
     const hay = ["ab", "cd", "ef"].join(sep);
     const parts = hay.split(sep);
-    main += `  let parts = text::split(${JSON.stringify(hay)}, ${JSON.stringify(sep)});\n  x0 += parts.len() + parts[parts.len() - 1].len();\n`;
+    main += `  let parts = text.split(${JSON.stringify(hay)}, ${JSON.stringify(sep)});\n  x0 += parts.len() + parts[parts.len() - 1].len();\n`;
     x0 += parts.length + parts[parts.length - 1].length;
     const joined = parts.join("-");
-    main += `  x0 += text::join(parts, "-").len();\n`;
+    main += `  x0 += text.join(parts, "-").len();\n`;
     x0 += joined.length;
     const padW = word.length + r.int(1, 4);
     const padChar = r.pick([".", "0", " "]);
     const ps = word.padStart(padW, padChar);
     const pe = word.padEnd(padW, padChar);
-    main += `  x0 += text::padStart(s3, ${padW}, '${padChar}').len() + text::padEnd(s3, ${padW}, '${padChar}').len();\n`;
+    main += `  x0 += text.padStart(s3, ${padW}, '${padChar}').len() + text.padEnd(s3, ${padW}, '${padChar}').len();\n`;
     x0 += ps.length + pe.length;
     const repN = r.int(1, 3);
-    main += `  x0 += text::repeat("xy", ${repN}).len();\n`;
+    main += `  x0 += text.repeat("xy", ${repN}).len();\n`;
     x0 += "xy".repeat(repN).length;
     // replaceAll over the word's X separator; the mirror is JS split/join.
     if (word.includes("X")) {
       const from = r.pick(["zz", "-"]);
       const replaced = word.split("X").join(from);
-      main += `  x0 += text::replaceAll(s3, "X", ${JSON.stringify(from)}).len();\n`;
+      main += `  x0 += text.replaceAll(s3, "X", ${JSON.stringify(from)}).len();\n`;
       x0 += replaced.length;
     }
     const preOk = word.startsWith(" ");
-    main += `  if text::startsWith(s3, " ") == ${preOk} {\n    x0 += 3;\n  }\n`;
+    main += `  if text.startsWith(s3, " ") == ${preOk} {\n    x0 += 3;\n  }\n`;
     x0 += 3;
     const sufOk = word.endsWith("c");
-    main += `  if text::endsWith(s3, "c") == ${sufOk} {\n    x0 += 5;\n  }\n`;
+    main += `  if text.endsWith(s3, "c") == ${sufOk} {\n    x0 += 5;\n  }\n`;
     x0 += 5;
     const needle = r.pick(["l", "Wide", "qq"]);
     const at = word.indexOf(needle);
-    main += `  match text::indexOf(s3, ${JSON.stringify(needle)}) {\n    Some(i) => { x0 += i; }\n    None => { x0 += 11; }\n  }\n`;
+    main += `  match text.indexOf(s3, ${JSON.stringify(needle)}) {\n    Some(i) => { x0 += i; }\n    None => { x0 += 11; }\n  }\n`;
     x0 += at >= 0 ? at : 11;
     const cmp = word < "m" ? -1 : word > "m" ? 1 : 0;
-    main += `  x0 += text::compare(s3, "m");\n`;
+    main += `  x0 += text.compare(s3, "m");\n`;
     x0 += cmp;
   }
   main += `  return x0;\n}\n`;
@@ -3190,8 +3190,8 @@ function genDynClosureProgram(r) {
  * builtin receiver surface has no such method falls through to an imported
  * unit's free function. Both spellings appear in one program — the sugar
  * site and its qualified twin fold side by side, so a resolution that picks
- * a different member than `text::trim(s)` shows in the value. The pool only
- * draws names unique across the drawn units (a generic like arrays::repeat
+ * a different member than `text.trim(s)` shows in the value. The pool only
+ * draws names unique across the drawn units (a generic like arrays.repeat
  * fits ANY receiver, so `repeat` is never sugared); the rare ambiguity coin
  * emits the E0205 shape deliberately and drops the mirror (a clean
  * rejection is the expected outcome; a crash is the bug).
@@ -3230,7 +3230,7 @@ function genSugarProgram(r) {
   for (const site of sites) {
     if (site === "trim") {
       const t = sWord.trim();
-      main += `  let t1 = s.trim();\n  let t2 = text::trim(s);\n  x0 += t1.len() * 100 + t2.len();\n`;
+      main += `  let t1 = s.trim();\n  let t2 = text.trim(s);\n  x0 += t1.len() * 100 + t2.len();\n`;
       x0 += t.length * 100 + t.length;
     } else if (site === "split") {
       const sep = sWord.includes("-") ? "-" : " ";
@@ -3267,7 +3267,7 @@ function genSugarProgram(r) {
       main += `  let kept = xs.filter(fn(v) => v % 2 == ${parity});\n  x0 += kept.len();\n`;
       x0 += kept.length;
     } else if (site === "sum") {
-      main += `  x0 += xs.sum() + iter::sum(xs);\n`;
+      main += `  x0 += xs.sum() + iter.sum(xs);\n`;
       x0 += xs.reduce((t, v) => t + v, 0) * 2;
     } else if (site === "count") {
       const cnt = xs.filter((v) => v > 10).length;
@@ -3439,17 +3439,17 @@ function genDepProject(r) {
     "  y: i32,",
     "}",
     "pub fn sum(p: Point) -> i32 {",
-    "  p.x + p.y + core::depth()",
+    "  p.x + p.y + core.depth()",
     "}",
   ].join("\n")]);
   const scaleK = r.int(2, 4);
-  files.push(["/proj/vendor/geomlib/scale.rho", `import "inner2/one.rho";\n\npub fn scale(v: i32) -> i32 {\n  v * ${scaleK} + one::one()\n}\n`]);
+  files.push(["/proj/vendor/geomlib/scale.rho", `import "inner2/one.rho";\n\npub fn scale(v: i32) -> i32 {\n  v * ${scaleK} + one.one()\n}\n`]);
   files.push(["/proj/vendor/geomlib/inner2/one.rho", `pub fn one() -> i32 {\n  1\n}\n`]);
   // The root project's sibling module — it routes dep imports too.
   files.push(["/proj/src/util.rho", [
     'import "geomlib/inner/core.rho";',
     "pub fn twice() -> i32 {",
-    "  core::depth() * 2",
+    "  core.depth() * 2",
     "}",
   ].join("\n")]);
   // main.rho: the entry file the manifest names. The dep route, the deep
@@ -3461,8 +3461,8 @@ function genDepProject(r) {
     'import "util.rho";',
     "",
     "fn main() -> i32 {",
-    `  let p = shape::Point { x: ${px}, y: ${py} };`,
-    "  let total = shape::sum(p) + util::twice() + scale::scale(2);",
+    `  let p = shape.Point { x: ${px}, y: ${py} };`,
+    "  let total = shape.sum(p) + util.twice() + scale.scale(2);",
     "  total",
     "}",
   ].join("\n");
@@ -3513,7 +3513,7 @@ function genDepProject(r) {
       "  y: i32,",
       "}",
       "pub fn sum(p: Point) -> i32 {",
-      "  p.x + p.y + core::depth()",
+      "  p.x + p.y + core.depth()",
       "}",
       "fn main() -> i32 {",
       "  0",
@@ -3544,7 +3544,7 @@ function genDepProject(r) {
 // mut-self methods, From/? chains, light closures, indexed field writes,
 // punning, 22 points) rescale every existing family's share slightly
 // without changing the table's shape. The cov8 families (format specs,
-// `loop`, std calls — sort::byCmp with arrays/iter/text, 11 points) are
+// `loop`, std calls — sort.byCmp with arrays/iter/text, 11 points) are
 // funded by the classic soup again (9 -> 5), keeping the table's shape and
 // the wall time flat while the newest surfaces each get a focused,
 // mirror-checked family. The cov9 families (value structs + fixed arrays 3,
@@ -3790,20 +3790,20 @@ import "../hash.rho";
 import "../inflate.rho";
 
 fn dec64(s: string) -> Bytes {
-  match base64::decode(s) {
-    Result::Ok(b) => b,
-    Result::Err(_) => {
+  match base64.decode(s) {
+    Result.Ok(b) => b,
+    Result.Err(_) => {
       Bytes.new()
     },
   }
 }
 
 fn main() -> i32 {
-  match inflate::inflate${wrapper === "raw" ? "Raw" : wrapper === "zlib" ? "Zlib" : "Gzip"}(dec64("${buf.toString("base64")}")) {
-    Result::Ok(b) => {
-      println("ok len=\${b.len()} crc=\${hash::u32Hex(hash::crc32Bytes(b))}");
+  match inflate.inflate${wrapper === "raw" ? "Raw" : wrapper === "zlib" ? "Zlib" : "Gzip"}(dec64("${buf.toString("base64")}")) {
+    Result.Ok(b) => {
+      println("ok len=\${b.len()} crc=\${hash.u32Hex(hash.crc32Bytes(b))}");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("err \${e.msg}@\${e.pos}");
     },
   }
@@ -3886,7 +3886,7 @@ function genI32ExprSafe(r, depth) {
 
 // ---------- mutation ----------
 const INSERT_POOL = ["}", "{", "(", ")", ";", ",", "fn", "let", "mut", "if", "else", "match",
-  "while", "for", "in", "return", "0", "1", '"s"', "x", "+", "-", "*", "==", "->", ":", "::",
+  "while", "for", "in", "return", "0", "1", '"s"', "x", "+", "-", "*", "==", "->", ":", ".",
   "i32", "string", "// c", "/* c */", "${1}", "${1:.2}", "${1:x}", ":", "trait", "impl", "self",
   // The cov8 tokens: the new-surface spellings a plain token op would take
   // ages to stumble onto — range dots (both inclusivities), the light-closure
@@ -4153,7 +4153,7 @@ function genStress(r) {
     }
     case 7: { // wide else-if-let chain: the flat chain spelling, n arms deep
       let s = "fn main() -> i32 {\n";
-      s += '  let r: Result[i32, string] = Result::Err("miss");\n  let mut acc = 0;\n';
+      s += '  let r: Result[i32, string] = Result.Err("miss");\n  let mut acc = 0;\n';
       s += "  if let Ok(v0) = r {\n    acc += v0;\n";
       for (let i = 1; i < Math.min(n, 60); i++) s += `  } else if let Ok(v${i}) = r {\n    acc += v${i};\n`;
       s += "  } else {\n    acc += 7;\n  }\n  return acc;\n}\n";
@@ -4221,7 +4221,7 @@ function genStdProject(r) {
     const sorted = sortMirror(vals, (a, b) => a < b);
     helpers.push([
       "pub fn orderer(a: Array[i32]) -> i32 {",
-      "  let sorted = sort::sortBy(a, fn(x, y) => x < y);",
+      "  let sorted = sort.sortBy(a, fn(x, y) => x < y);",
       "  sorted[0] + sorted[sorted.len() - 1]",
       "}",
       "",
@@ -4233,8 +4233,8 @@ function genStdProject(r) {
     const sum = vals.reduce((s0, v) => s0 + w32(w32(v * k) + 1), 0);
     helpers.push([
       "pub fn shifter(a: Array[i32]) -> i32 {",
-      `  let up = iter::map(a, fn(x) => x * ${k} + 1);`,
-      "  iter::sum(up)",
+      `  let up = iter.map(a, fn(x) => x * ${k} + 1);`,
+      "  iter.sum(up)",
       "}",
       "",
     ].join("\n"));
@@ -4243,8 +4243,8 @@ function genStdProject(r) {
   if (units.includes("arrays")) {
     helpers.push([
       "pub fn padded(a: Array[i32]) -> i32 {",
-      "  let rep = arrays::repeat(a[0], 3);",
-      "  rep.len() + arrays::slice(a, 0, 1).len()",
+      "  let rep = arrays.repeat(a[0], 3);",
+      "  rep.len() + arrays.slice(a, 0, 1).len()",
       "}",
       "",
     ].join("\n"));
@@ -4253,7 +4253,7 @@ function genStdProject(r) {
   if (units.includes("text")) {
     helpers.push([
       "pub fn framed(w: string) -> i32 {",
-      `  text::padStart(w, ${padW}, '.').len() + text::trim(w).len()`,
+      `  text.padStart(w, ${padW}, '.').len() + text.trim(w).len()`,
       "}",
       "",
     ].join("\n"));
@@ -4262,10 +4262,10 @@ function genStdProject(r) {
   let main = 'import "lib.rho";\n\nfn main() -> i32 {\n';
   main += `  let xs: Array[i32] = [${vals.join(", ")}];\n`;
   main += `  let word = ${JSON.stringify(word)};\n  let mut x0 = 0;\n`;
-  if (units.includes("sort")) main += `  x0 += lib::orderer(xs);\n`;
-  if (units.includes("iter")) main += `  x0 += lib::shifter(xs);\n`;
-  if (units.includes("arrays")) main += `  x0 += lib::padded(xs);\n`;
-  if (units.includes("text")) main += `  x0 += lib::framed(word);\n`;
+  if (units.includes("sort")) main += `  x0 += lib.orderer(xs);\n`;
+  if (units.includes("iter")) main += `  x0 += lib.shifter(xs);\n`;
+  if (units.includes("arrays")) main += `  x0 += lib.padded(xs);\n`;
+  if (units.includes("text")) main += `  x0 += lib.framed(word);\n`;
   main += `  return x0;\n}\n`;
   return {
     files: [
@@ -4300,7 +4300,7 @@ function genMulti(r) {
   for (let i = 0; i < nFiles; i++) {
     let f = "";
     if (i > 0) f += `import "${names[i - 1]}.rho";\n`;
-    f += `fn v${i}() -> i32 {\n  return ${r.int(1, 20)}${i > 0 ? ` + ${names[i - 1]}::v${i - 1}()` : ""};\n}\n`;
+    f += `fn v${i}() -> i32 {\n  return ${r.int(1, 20)}${i > 0 ? ` + ${names[i - 1]}.v${i - 1}()` : ""};\n}\n`;
     // An occasional comment gives the formatter oracle real material here:
     // the never-lose-a-comment law applies to every file of a project.
     f = sprinkleComment(r, f);
@@ -4312,7 +4312,7 @@ function genMulti(r) {
   let mainCalls = "";
   for (let i = 0; i < nFiles; i++) {
     mainImports += `import "${names[i]}.rho";\n`;
-    mainCalls += `  let _ = ${names[i]}::v${i}();\n`;
+    mainCalls += `  let _ = ${names[i]}.v${i}();\n`;
   }
   files.push(["main.rho", sprinkleComment(r, `${mainImports}fn main() -> i32 {\n${mainCalls}  return 0;\n}\n`)]);
   return files;
@@ -4321,8 +4321,8 @@ function genMulti(r) {
 /**
  * The module-qualified surfaces of a project: `vec.rho` declares a plain
  * struct, a generic struct and an overload pair; main constructs through
- * the path in both literal spellings (`vec::Point { ... }`,
- * `vec::Pair[i32] { ... }`), annotates with a qualified generic type, and
+ * the path in both literal spellings (`vec.Point { ... }`,
+ * `vec.Pair[i32] { ... }`), annotates with a qualified generic type, and
  * calls both overload members qualified. Every value folds into main's
  * return so the run oracle still pins the whole graph; the structs drop at
  * scope exit, so the leak check stays at zero.
@@ -4366,11 +4366,11 @@ function genQualifiedProject(r) {
     'import "vec.rho";',
     "",
     "fn main() -> i32 {",
-    `  let p = vec::Point { x: ${x}, y: ${y} };`,
-    `  let pr = vec::Pair[i32] { a: ${a}, b: ${b} };`,
-    `  let ps: vec::Pair[string] = vec::Pair[string] { a: "${s1}", b: "${s2}" };`,
+    `  let p = vec.Point { x: ${x}, y: ${y} };`,
+    `  let pr = vec.Pair[i32] { a: ${a}, b: ${b} };`,
+    `  let ps: vec.Pair[string] = vec.Pair[string] { a: "${s1}", b: "${s2}" };`,
     "  let _ = pr.a + pr.b;",
-    `  return vec::g(p) * 100000 + vec::g(${a}, ${b}) * 100 + vec::len2(ps) + vec::take[i32](${a});`,
+    `  return vec.g(p) * 100000 + vec.g(${a}, ${b}) * 100 + vec.len2(ps) + vec.take[i32](${a});`,
     "}",
     "",
   ].join("\n");
@@ -4556,7 +4556,7 @@ function runCompiledWorker(wasm, label, seed, mode, src) {
 // the same reading every run, so the nondeterminism oracle (same stdout,
 // same main()) keeps its meaning and no run depends on the wall clock.
 // Fields ride rhoClockGroupFor's law: the exact field name the section
-// spells, or the plain name after its `file::` qualifier.
+// spells, or the plain name after its `file.` qualifier.
 function deterministicClockImports(wasm) {
   const group = rhoClockGroupFor(wasm);
   if (group === undefined) return undefined;
@@ -4926,7 +4926,7 @@ const SURFACE_CHECKS = [
   ["base-only ..base", (s) => /\{\s*\.\.\s*[A-Za-z_]/.test(s)],
   ["char as string", (s) => /\bas string\b/.test(s)],
   ["string += char", (s) => /\+=\s*c\d+\s*;/.test(s)],
-  ["math::pi/e", (s) => /math::(?:pi|e)\(\)/.test(s)],
+  ["math.pi/e", (s) => /math\.(?:pi|e)\(\)/.test(s)],
   ["raw C0 in a literal", (s) => /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s)],
   ["one-line-written if", (s) => /\{\s*[^{}\n]*\s*\}\s*else\s*\{/.test(s)],
   // The cov7 surfaces (finding 2): each names the generator family that
@@ -4939,10 +4939,10 @@ const SURFACE_CHECKS = [
   ["indexed field write", (s) => /\[\d+\]\.\w+ = /.test(s)],
   ["punned field", (s) => /\{ \w+, /.test(s)],
   // The cov8 surfaces: format specs in interpolation, the `loop` construct,
-  // sort::byCmp, and the new std units' imports from a gen program.
+  // sort.byCmp, and the new std units' imports from a gen program.
   ["format spec", (s) => /\$\{[^}\n]*:[^}\n]+\}/.test(s)],
   ["loop", (s) => /\bloop \{/.test(s)],
-  ["sort::byCmp", (s) => /sort::byCmp\(/.test(s)],
+  ["sort.byCmp", (s) => /sort.byCmp\(/.test(s)],
   ["std arrays/iter/text/sort import", (s) => /import "\.\.\/(?:arrays|iter|text|sort)\.rho"/.test(s)],
   // The cov9 surfaces: each names the generator family that emits it.
   ["value struct", (s) => /\bvalue struct\b/.test(s)],
@@ -4966,7 +4966,7 @@ function runEmitRate(n) {
     }],
     ["bare+qualified builtin ctors mixed", (files) => {
       const joined = files.map(([, src]) => src).join("\n");
-      return /(?<!::)\b(?:Some|None|Ok|Err)\b/.test(joined) && /(?:Option|Result)::(?:Some|None|Ok|Err)/.test(joined);
+      return /(?<!\.)\b(?:Some|None|Ok|Err)\b/.test(joined) && /(?:Option|Result)\.(?:Some|None|Ok|Err)/.test(joined);
     }],
     // The cov9 surface: a dependency-scoped project, its files keyed by
     // rooted display paths under a vendor tree.

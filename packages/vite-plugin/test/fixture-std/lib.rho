@@ -1,8 +1,8 @@
 import "std/hex";
 
-// The imported module: its items are used qualified (lib::tagged), and its
+// The imported module: its items are used qualified (lib.tagged), and its
 // own std import rides the same builtin dependency.
 pub fn tagged(s: string) -> string {
-  let hexed = hex::encodeStr(s, false);
+  let hexed = hex.encodeStr(s, false);
   "[${hexed}]"
 }

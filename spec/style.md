@@ -16,7 +16,7 @@ through `rho build --web`.
 - **Acronyms do not shout.** The whole acronym capitalizes once, like
   an ordinary word: `CsvErr`, `Json`, `Wav`, `Base64Err` — never
   `CSVErr`, `JSON`, `WAV`.
-- **Enum members are `PascalCase`**: `Json::Null`, `Json::Int(i64)`.
+- **Enum members are `PascalCase`**: `Json.Null`, `Json.Int(i64)`.
 - **Functions, methods and every local binding are `camelCase`**:
   `isAsciiDigit`, `sampleRate`. Underscores are not separators inside
   names; they appear only where the language itself writes `self`.
@@ -28,7 +28,7 @@ through `rho build --web`.
 - **Files and modules are lower-case and concise, one word where one
   word will do**: `json.rho`, `bitset.rho`, `bytesio.rho`. The file's
   stem is the module's name — it is what `import "std/json";` names and
-  what `vector::Item` qualifies through.
+  what `vector.Item` qualifies through.
 - Two names the language writes for you stay as they are: `self` and
   the builtin constructor spellings (`Array.new()`, `Map.new()`,
   `Set.new()`, `Bytes.new()` — prefer these over the legacy bare
@@ -70,7 +70,7 @@ through `rho build --web`.
   exactly as written, never dropping or moving one.
 - Each file imports what it uses; there is no re-export, and import
   cycles are compile errors. Anything another file should reach is
-  `pub` and qualified at the use site (`geom::Vec::scale`).
+  `pub` and qualified at the use site (`geom.Vec.scale`).
 
 ## Errors
 
@@ -81,7 +81,7 @@ through `rho build --web`.
   is a `pub` enum the caller can match: an error a caller cannot name is
   an error it cannot handle. Variants are positioned — wherever a
   position exists, a variant carries it next to the reason
-  (`SvgErr::Malformed(reason, pos)`), so a report can point at the
+  (`SvgErr.Malformed(reason, pos)`), so a report can point at the
   offending byte without re-deriving it. Variant members name the
   failure, not the place it was found: `BadSignature`, `Truncated`,
   `Unsupported` — the position is the payload's second half, and a
@@ -91,7 +91,7 @@ through `rho build --web`.
   impls, so a call site writes the call and a `?` and the source error
   lands in the enclosing function's own error type — no per-site
   `mapErr`, no hand-rolled `match … { Err(e) => return Err(…) }` ladder.
-  std/svg declares `From[geom::GeomErr] for SvgErr` once at the unit's
+  std/svg declares `From[geom.GeomErr] for SvgErr` once at the unit's
   top and its five geometry crossings read as plain calls. The exception
   is the crossing that genuinely enriches the failure with context the
   bridge cannot know — std/pdf names the codepoint a glyph failed at —
@@ -143,7 +143,7 @@ through `rho build --web`.
   carrying `Show` — write `impl Show for T` once and every print site
   and interpolation inherits it; a bespoke layout belongs in that impl,
   not re-rolled at each call.
-- **Sort by sign, not by reflex.** `sort::byCmp(xs, fn(a, b) => a - b)` —
+- **Sort by sign, not by reflex.** `sort.byCmp(xs, fn(a, b) => a - b)` —
   the closure answers a sign, negative when `a` comes first: `a - b`
   sorts ascending, `b - a` descending, and a multi-key comparator
   subtracts the keys in sort order. The reflexive `b - a` is right
@@ -154,7 +154,7 @@ through `rho build --web`.
   a method that mutates through it declares `mut self` — the one
   borrowed slot, so the compiler already guards the caller's side. An
   operation that is not the type's own is a free function in the module
-  that owns it (`sort::byCmp(xs, …)`), not a method bolted on for
+  that owns it (`sort.byCmp(xs, …)`), not a method bolted on for
   syntax.
 
 ## Doc comments and module headers
@@ -253,16 +253,16 @@ through `rho build --web`.
 - An object stored into a slot of itself is checked by the language
   server's lint, warning `W0206`: an assignment or `push` that puts a
   struct value into a field, element or buffer of that same object
-  (`a.next = Option::Some(a);`, `a.kids.push(a);`) — a reference cycle the
+  (`a.next = Option.Some(a);`, `a.kids.push(a);`) — a reference cycle the
   reference counter cannot free, since the object is reachable from itself
   and its strong count never reaches zero. The warning names the remedy
   for back-references: keep one side `weak` (`weak_new` to store,
   `weak_upgrade` to read), or remove the self-reference.
-- The lint's edges: a chain step stays quiet (`a.next = Option::Some(b)`
+- The lint's edges: a chain step stays quiet (`a.next = Option.Some(b)`
   stores another object), as do a field write-back that only reads the
   receiver (`r.acc = r.acc | bit`), the `weak` spelling, a self-referential
   type definition (a `Tree` enum with `Fork(Tree[T], Tree[T])`, a
-  `Json::Arr(Array[Json])` payload — a value tree cannot tie a knot
+  `Json.Arr(Array[Json])` payload — a value tree cannot tie a knot
   without one of the mutating stores), and the two-step mutual cycle
   (`a.next = Some(b); b.next = Some(a);`) — that needs cross-statement
   flow the lint does not attempt; the exit-time leak check

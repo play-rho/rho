@@ -3,32 +3,32 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let mut x = 2;
   x += 3;
-  let s = test::eqI32(s, "+=", 5, x);
+  let s = test.eqI32(s, "+=", 5, x);
   x -= 2;
-  let s = test::eqI32(s, "-=", 3, x);
+  let s = test.eqI32(s, "-=", 3, x);
   x *= 4;
-  let s = test::eqI32(s, "*=", 12, x);
+  let s = test.eqI32(s, "*=", 12, x);
   x /= 5;
-  let s = test::eqI32(s, "/= truncates toward zero", 2, x);
+  let s = test.eqI32(s, "/= truncates toward zero", 2, x);
   x %= 2;
-  let s = test::eqI32(s, "%=", 0, x);
+  let s = test.eqI32(s, "%=", 0, x);
 
   let mut b = 6;
   b &= 3;
-  let s = test::eqI32(s, "&=", 2, b);
+  let s = test.eqI32(s, "&=", 2, b);
   b |= 12;
-  let s = test::eqI32(s, "|=", 14, b);
+  let s = test.eqI32(s, "|=", 14, b);
   b ^= 5;
-  let s = test::eqI32(s, "^=", 11, b);
+  let s = test.eqI32(s, "^=", 11, b);
   b <<= 2;
-  let s = test::eqI32(s, "<<=", 44, b);
+  let s = test.eqI32(s, "<<=", 44, b);
   b >>= 1;
-  let s = test::eqI32(s, ">>=", 22, b);
+  let s = test.eqI32(s, ">>=", 22, b);
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

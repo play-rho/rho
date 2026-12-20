@@ -6,7 +6,7 @@
 // parsing story end to end (the same story the language's own tools
 // live in), and a text format gives the tests malformed inputs to
 // refuse with positions. The builder-shaped alternative is one
-// struct-literal away for rho callers (`shapes::Style { .. }` is the
+// struct-literal away for rho callers (`shapes.Style { .. }` is the
 // public model the parser fills).
 //
 // THE FORMAT.
@@ -90,7 +90,7 @@ pub fn errPos(e: SceneErr) -> i32 {
 
 // failE builds every Err the parser answers (the one constructor the
 // positioned-error law funnels through); call sites wrap it in
-// Result::Err, since rho infers type parameters from parameters only —
+// Result.Err, since rho infers type parameters from parameters only —
 // the survey row this file is honest about.
 fn failE(msg: string, line: i32, pos: i32) -> SceneErr {
   SceneErr { msg: msg, line: line, pos: pos }
@@ -217,18 +217,18 @@ fn isNumToken(s: string) -> bool {
 // over imgkit's already-validated token shape).
 fn numAt(ts: Array[Tok], k: i32, want: string, lineNo: i32, ln: Line) -> Result[f64, SceneErr] {
   if k >= ts.len() {
-    return Result::Err(failTokE("expected ${want}", lineNo, ln, ts[ts.len() - 1]));
+    return Result.Err(failTokE("expected ${want}", lineNo, ln, ts[ts.len() - 1]));
   }
   let t = ts[k];
   if !isNumToken(t.s) {
-    return Result::Err(failTokE("'${t.s}' is not a number", lineNo, ln, t));
+    return Result.Err(failTokE("'${t.s}' is not a number", lineNo, ln, t));
   }
-  match parse::parseF64(t.s) {
-    Result::Err(_) => {
-      Result::Err(failTokE("'${t.s}' is not a number", lineNo, ln, t))
+  match parse.parseF64(t.s) {
+    Result.Err(_) => {
+      Result.Err(failTokE("'${t.s}' is not a number", lineNo, ln, t))
     },
-    Result::Ok(v) => {
-      Result::Ok(v)
+    Result.Ok(v) => {
+      Result.Ok(v)
     },
   }
 }
@@ -237,15 +237,15 @@ fn numAt(ts: Array[Tok], k: i32, want: string, lineNo: i32, ln: Line) -> Result[
 // (std/parse's exact integer law).
 fn intAt(ts: Array[Tok], k: i32, want: string, lineNo: i32, ln: Line) -> Result[i32, SceneErr] {
   if k >= ts.len() {
-    return Result::Err(failTokE("expected ${want}", lineNo, ln, ts[ts.len() - 1]));
+    return Result.Err(failTokE("expected ${want}", lineNo, ln, ts[ts.len() - 1]));
   }
   let t = ts[k];
-  match parse::parseI32(t.s) {
-    Result::Err(_) => {
-      Result::Err(failTokE("'${t.s}' is not an integer", lineNo, ln, t))
+  match parse.parseI32(t.s) {
+    Result.Err(_) => {
+      Result.Err(failTokE("'${t.s}' is not an integer", lineNo, ln, t))
     },
-    Result::Ok(v) => {
-      Result::Ok(v)
+    Result.Ok(v) => {
+      Result.Ok(v)
     },
   }
 }
@@ -261,14 +261,14 @@ fn rangedAt(
   ln: Line,
 ) -> Result[f64, SceneErr] {
   match numAt(ts, k, want, lineNo, ln) {
-    Result::Err(e) => {
-      Result::Err(e)
+    Result.Err(e) => {
+      Result.Err(e)
     },
-    Result::Ok(v) => {
+    Result.Ok(v) => {
       if v < lo || v > hi {
-        Result::Err(failTokE("${want} out of range (${lo}..${hi})", lineNo, ln, ts[k]))
+        Result.Err(failTokE("${want} out of range (${lo}..${hi})", lineNo, ln, ts[k]))
       } else {
-        Result::Ok(v)
+        Result.Ok(v)
       }
     },
   }
@@ -276,14 +276,14 @@ fn rangedAt(
 
 // ------------------------------------------------------------- parse --
 
-/// Parse one scene (THE FORMAT at the header). `Result::Ok` carries the
-/// whole document; `Result::Err` carries THE REFUSALS' positioned error.
-pub fn parseScene(text: string) -> Result[shapes::Scene, SceneErr] {
+/// Parse one scene (THE FORMAT at the header). `Result.Ok` carries the
+/// whole document; `Result.Err` carries THE REFUSALS' positioned error.
+pub fn parseScene(text: string) -> Result[shapes.Scene, SceneErr] {
   let lines = splitLines(text);
-  let mut scene = shapes::Scene {
+  let mut scene = shapes.Scene {
     w: 0,
     h: 0,
-    bg: color::Paint::Solid(color::Rgb { r: 0, g: 0, b: 0 }),
+    bg: color.Paint.Solid(color.Rgb { r: 0, g: 0, b: 0 }),
     layers: Array.new(),
   };
   let mut sawCanvas = false;
@@ -303,30 +303,30 @@ pub fn parseScene(text: string) -> Result[shapes::Scene, SceneErr] {
       // The first meaningful line is the canvas, whatever it says.
       if head == "canvas" {
         match parseCanvas(ts, thisLine, ln) {
-          Result::Err(e) => {
-            return Result::Err(e);
+          Result.Err(e) => {
+            return Result.Err(e);
           },
-          Result::Ok(sc) => {
+          Result.Ok(sc) => {
             scene = sc;
             sawCanvas = true;
           },
         }
       } else {
-        return Result::Err(
+        return Result.Err(
           failTokE("the scene starts with 'canvas W H', not '${head}'", thisLine, ln, ts[0]),
         );
       }
       continue;
     }
     if head == "canvas" {
-      return Result::Err(failTokE("canvas twice (one scene, one canvas)", thisLine, ln, ts[0]));
+      return Result.Err(failTokE("canvas twice (one scene, one canvas)", thisLine, ln, ts[0]));
     }
     if head == "layer" {
       match parseLayer(ts, thisLine, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(layer) => {
+        Result.Ok(layer) => {
           scene.layers.push(layer);
           sawLayer = true;
         },
@@ -336,25 +336,25 @@ pub fn parseScene(text: string) -> Result[shapes::Scene, SceneErr] {
     if head == "rect" || head == "ellipse" || head == "ngon" || head == "star" || head == "poly" ||
       head == "line" {
       if !sawLayer {
-        return Result::Err(
+        return Result.Err(
           failTokE("a shape needs a layer above it (write 'layer' first)", thisLine, ln, ts[0]),
         );
       }
       match parseShape(head, ts, thisLine, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(shape) => {
+        Result.Ok(shape) => {
           let li = scene.layers.len() - 1;
           let cur = scene.layers[li];
-          let mut next = shapes::Layer { op: cur.op, shapes: cur.shapes };
+          let mut next = shapes.Layer { op: cur.op, shapes: cur.shapes };
           next.shapes.push(shape);
           scene.layers[li] = next;
         },
       }
       continue;
     }
-    return Result::Err(
+    return Result.Err(
       failTokE(
         "unknown line '${head}' (the scene's lines: canvas layer rect ellipse ngon star poly line)",
         thisLine,
@@ -364,14 +364,14 @@ pub fn parseScene(text: string) -> Result[shapes::Scene, SceneErr] {
     );
   }
   if !sawCanvas {
-    return Result::Err(failE("the scene has no canvas (start with 'canvas W H')", 1, 0));
+    return Result.Err(failE("the scene has no canvas (start with 'canvas W H')", 1, 0));
   }
   if !sawLayer {
-    return Result::Err(
+    return Result.Err(
       failE("the scene has no layers (write 'layer' before its shapes)", lineNo, textLen(text)),
     );
   }
-  Result::Ok(scene)
+  Result.Ok(scene)
 }
 
 // The CHARACTER length of `text` (the tail-failure offset the empty
@@ -383,39 +383,37 @@ fn textLen(text: string) -> i32 {
 // `canvas W H [#paint]` — the sizes 1..8192 (a bound a design wants and
 // the golden canvases obey), the paint optional (the default ground is
 // solid black).
-fn parseCanvas(ts: Array[Tok], lineNo: i32, ln: Line) -> Result[shapes::Scene, SceneErr] {
+fn parseCanvas(ts: Array[Tok], lineNo: i32, ln: Line) -> Result[shapes.Scene, SceneErr] {
   if ts.len() < 3 {
-    return Result::Err(failTokE("canvas takes W H", lineNo, ln, ts[ts.len() - 1]));
+    return Result.Err(failTokE("canvas takes W H", lineNo, ln, ts[ts.len() - 1]));
   }
   let w = intAt(ts, 1, "a width", lineNo, ln)?;
   let h = intAt(ts, 2, "a height", lineNo, ln)?;
   if w < 1 || w > 8192 || h < 1 || h > 8192 {
-    return Result::Err(failTokE("canvas size out of range (1..8192)", lineNo, ln, ts[1]));
+    return Result.Err(failTokE("canvas size out of range (1..8192)", lineNo, ln, ts[1]));
   }
-  let mut bg = color::Paint::Solid(color::Rgb { r: 0, g: 0, b: 0 });
+  let mut bg = color.Paint.Solid(color.Rgb { r: 0, g: 0, b: 0 });
   if ts.len() > 3 {
     if ts.len() > 4 {
-      return Result::Err(
+      return Result.Err(
         failTokE("unexpected '${ts[4].s}' after the canvas line", lineNo, ln, ts[4]),
       );
     }
-    match color::parsePaint(ts[3].s) {
-      Result::Err(e) => {
-        return Result::Err(
-          failE("bad canvas color: ${e.msg}", lineNo, ln.start + ts[3].col + e.at),
-        );
+    match color.parsePaint(ts[3].s) {
+      Result.Err(e) => {
+        return Result.Err(failE("bad canvas color: ${e.msg}", lineNo, ln.start + ts[3].col + e.at));
       },
-      Result::Ok(p) => {
+      Result.Ok(p) => {
         bg = p;
       },
     }
   }
-  Result::Ok(shapes::sceneNew(w, h, bg))
+  Result.Ok(shapes.sceneNew(w, h, bg))
 }
 
 // `layer [op F]` — one z-order band.
-fn parseLayer(ts: Array[Tok], lineNo: i32, ln: Line) -> Result[shapes::Layer, SceneErr] {
-  let mut layer = shapes::layerNew();
+fn parseLayer(ts: Array[Tok], lineNo: i32, ln: Line) -> Result[shapes.Layer, SceneErr] {
+  let mut layer = shapes.layerNew();
   let mut sawOp = false;
   let mut k = 1;
   let n = ts.len();
@@ -423,25 +421,25 @@ fn parseLayer(ts: Array[Tok], lineNo: i32, ln: Line) -> Result[shapes::Layer, Sc
     let t = ts[k];
     if t.s == "op" {
       if sawOp {
-        return Result::Err(failTokE("duplicate attribute 'op'", lineNo, ln, t));
+        return Result.Err(failTokE("duplicate attribute 'op'", lineNo, ln, t));
       }
       sawOp = true;
       match rangedAt(ts, k + 1, "op", 0.0, 1.0, lineNo, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(v) => {
-          layer = shapes::Layer { op: v, shapes: layer.shapes };
+        Result.Ok(v) => {
+          layer = shapes.Layer { op: v, shapes: layer.shapes };
         },
       }
       k += 2;
     } else {
-      return Result::Err(
+      return Result.Err(
         failTokE("unknown attribute '${t.s}' (a layer's attrs: op)", lineNo, ln, t),
       );
     }
   }
-  Result::Ok(layer)
+  Result.Ok(layer)
 }
 
 // One shape line: the positional parameters its kind takes, then the
@@ -451,7 +449,7 @@ fn parseShape(
   ts: Array[Tok],
   lineNo: i32,
   ln: Line,
-) -> Result[shapes::Shape, SceneErr] {
+) -> Result[shapes.Shape, SceneErr] {
   let mut k = 1;
   if kind == "rect" {
     let x = numAt(ts, 1, "x", lineNo, ln)?;
@@ -459,9 +457,9 @@ fn parseShape(
     let w = numAt(ts, 3, "w", lineNo, ln)?;
     let h = numAt(ts, 4, "h", lineNo, ln)?;
     if !(w > 0.0) || !(h > 0.0) {
-      return Result::Err(failTokE("rect w and h must be positive", lineNo, ln, ts[3]));
+      return Result.Err(failTokE("rect w and h must be positive", lineNo, ln, ts[3]));
     }
-    return finishShape(shapes::ShapeKind::Rect(x, y, w, h), ts, 5, lineNo, ln);
+    return finishShape(shapes.ShapeKind.Rect(x, y, w, h), ts, 5, lineNo, ln);
   }
   if kind == "ellipse" {
     let cx = numAt(ts, 1, "cx", lineNo, ln)?;
@@ -469,9 +467,9 @@ fn parseShape(
     let rx = numAt(ts, 3, "rx", lineNo, ln)?;
     let ry = numAt(ts, 4, "ry", lineNo, ln)?;
     if !(rx > 0.0) || !(ry > 0.0) {
-      return Result::Err(failTokE("ellipse rx and ry must be positive", lineNo, ln, ts[3]));
+      return Result.Err(failTokE("ellipse rx and ry must be positive", lineNo, ln, ts[3]));
     }
-    return finishShape(shapes::ShapeKind::Ellipse(cx, cy, rx, ry), ts, 5, lineNo, ln);
+    return finishShape(shapes.ShapeKind.Ellipse(cx, cy, rx, ry), ts, 5, lineNo, ln);
   }
   if kind == "ngon" {
     let cx = numAt(ts, 1, "cx", lineNo, ln)?;
@@ -479,12 +477,12 @@ fn parseShape(
     let r = numAt(ts, 3, "r", lineNo, ln)?;
     let nPts = intAt(ts, 4, "n", lineNo, ln)?;
     if !(r > 0.0) {
-      return Result::Err(failTokE("ngon r must be positive", lineNo, ln, ts[3]));
+      return Result.Err(failTokE("ngon r must be positive", lineNo, ln, ts[3]));
     }
     if nPts < 3 {
-      return Result::Err(failTokE("ngon n must be at least 3", lineNo, ln, ts[4]));
+      return Result.Err(failTokE("ngon n must be at least 3", lineNo, ln, ts[4]));
     }
-    return finishShape(shapes::ShapeKind::Ngon(cx, cy, r, nPts), ts, 5, lineNo, ln);
+    return finishShape(shapes.ShapeKind.Ngon(cx, cy, r, nPts), ts, 5, lineNo, ln);
   }
   if kind == "star" {
     let cx = numAt(ts, 1, "cx", lineNo, ln)?;
@@ -493,12 +491,12 @@ fn parseShape(
     let rIn = numAt(ts, 4, "rIn", lineNo, ln)?;
     let nPts = intAt(ts, 5, "n", lineNo, ln)?;
     if !(rOut > 0.0) || !(rIn > 0.0) {
-      return Result::Err(failTokE("star radii must be positive", lineNo, ln, ts[3]));
+      return Result.Err(failTokE("star radii must be positive", lineNo, ln, ts[3]));
     }
     if nPts < 3 {
-      return Result::Err(failTokE("star n must be at least 3", lineNo, ln, ts[5]));
+      return Result.Err(failTokE("star n must be at least 3", lineNo, ln, ts[5]));
     }
-    return finishShape(shapes::ShapeKind::Star(cx, cy, rOut, rIn, nPts), ts, 6, lineNo, ln);
+    return finishShape(shapes.ShapeKind.Star(cx, cy, rOut, rIn, nPts), ts, 6, lineNo, ln);
   }
   // poly / line: the flat interleaved point run, then the shared tail.
   let wantMin = if kind == "poly" {
@@ -531,20 +529,20 @@ fn parseShape(
     let xTok = subTok(t, 0, comma);
     let yTok = subTok(t, comma + 1, m);
     if !isNumToken(xTok.s) || !isNumToken(yTok.s) {
-      return Result::Err(failTokE("'${t.s}' is not an x,y pair", lineNo, ln, t));
+      return Result.Err(failTokE("'${t.s}' is not an x,y pair", lineNo, ln, t));
     }
-    let x = parse::parseF64(xTok.s);
-    let y = parse::parseF64(yTok.s);
+    let x = parse.parseF64(xTok.s);
+    let y = parse.parseF64(yTok.s);
     match x {
-      Result::Err(_) => {
-        return Result::Err(failTokE("'${t.s}' is not an x,y pair", lineNo, ln, t));
+      Result.Err(_) => {
+        return Result.Err(failTokE("'${t.s}' is not an x,y pair", lineNo, ln, t));
       },
-      Result::Ok(xv) => {
+      Result.Ok(xv) => {
         match y {
-          Result::Err(_) => {
-            return Result::Err(failTokE("'${t.s}' is not an x,y pair", lineNo, ln, t));
+          Result.Err(_) => {
+            return Result.Err(failTokE("'${t.s}' is not an x,y pair", lineNo, ln, t));
           },
-          Result::Ok(yv) => {
+          Result.Ok(yv) => {
             pts.push(xv);
             pts.push(yv);
           },
@@ -560,11 +558,9 @@ fn parseShape(
     } else {
       n - 1
     };
-    return Result::Err(
-      failTokE("${kind} wants at least ${wantMin} x,y points", lineNo, ln, ts[at]),
-    );
+    return Result.Err(failTokE("${kind} wants at least ${wantMin} x,y points", lineNo, ln, ts[at]));
   }
-  finishShape(shapes::ShapeKind::Points(pts, kind == "poly"), ts, k, lineNo, ln)
+  finishShape(shapes.ShapeKind.Points(pts, kind == "poly"), ts, k, lineNo, ln)
 }
 
 // A slice of token `t`'s text as a fresh token, columns preserved: the
@@ -583,13 +579,13 @@ fn subTok(t: Tok, from: i32, to: i32) -> Tok {
 // The shared attribute loop and final laws: every attr at most once, the
 // open-line and paints-nothing laws at the end.
 fn finishShape(
-  kind: shapes::ShapeKind,
+  kind: shapes.ShapeKind,
   ts: Array[Tok],
   from: i32,
   lineNo: i32,
   ln: Line,
-) -> Result[shapes::Shape, SceneErr] {
-  let base = shapes::styleDefault();
+) -> Result[shapes.Shape, SceneErr] {
+  let base = shapes.styleDefault();
   let mut st = base;
   // The one seen-flag per attribute: the duplicates refuse at the
   // second spelling.
@@ -609,18 +605,18 @@ fn finishShape(
     let t = ts[k];
     if t.s == "fill" {
       if seenFill {
-        return Result::Err(failTokE("duplicate attribute 'fill'", lineNo, ln, t));
+        return Result.Err(failTokE("duplicate attribute 'fill'", lineNo, ln, t));
       }
       seenFill = true;
       if k + 1 >= n {
-        return Result::Err(failTokE("expected a color after 'fill'", lineNo, ln, t));
+        return Result.Err(failTokE("expected a color after 'fill'", lineNo, ln, t));
       }
-      match color::parsePaint(ts[k + 1].s) {
-        Result::Err(e) => {
-          return Result::Err(failE("bad fill: ${e.msg}", lineNo, ln.start + ts[k + 1].col + e.at));
+      match color.parsePaint(ts[k + 1].s) {
+        Result.Err(e) => {
+          return Result.Err(failE("bad fill: ${e.msg}", lineNo, ln.start + ts[k + 1].col + e.at));
         },
-        Result::Ok(p) => {
-          st = shapes::Style { fill: p, filled: true, ..st };
+        Result.Ok(p) => {
+          st = shapes.Style { fill: p, filled: true, ..st };
         },
       }
       k += 2;
@@ -628,15 +624,15 @@ fn finishShape(
     }
     if t.s == "op" {
       if seenOp {
-        return Result::Err(failTokE("duplicate attribute 'op'", lineNo, ln, t));
+        return Result.Err(failTokE("duplicate attribute 'op'", lineNo, ln, t));
       }
       seenOp = true;
       match rangedAt(ts, k + 1, "op", 0.0, 1.0, lineNo, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(v) => {
-          st = shapes::Style { op: v, ..st };
+        Result.Ok(v) => {
+          st = shapes.Style { op: v, ..st };
         },
       }
       k += 2;
@@ -644,21 +640,21 @@ fn finishShape(
     }
     if t.s == "rule" {
       if seenRule {
-        return Result::Err(failTokE("duplicate attribute 'rule'", lineNo, ln, t));
+        return Result.Err(failTokE("duplicate attribute 'rule'", lineNo, ln, t));
       }
       seenRule = true;
       match wordAt(ts, k + 1, "a rule", lineNo, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(w) => {
+        Result.Ok(w) => {
           if w == "nonzero" {
-            st = shapes::Style { rule: geom::FillRule::Nonzero, ..st };
+            st = shapes.Style { rule: geom.FillRule.Nonzero, ..st };
           } else {
             if w == "evenodd" {
-              st = shapes::Style { rule: geom::FillRule::EvenOdd, ..st };
+              st = shapes.Style { rule: geom.FillRule.EvenOdd, ..st };
             } else {
-              return Result::Err(
+              return Result.Err(
                 failTokE("rule is nonzero or evenodd, not '${w}'", lineNo, ln, ts[k + 1]),
               );
             }
@@ -670,15 +666,15 @@ fn finishShape(
     }
     if t.s == "rot" {
       if seenRot {
-        return Result::Err(failTokE("duplicate attribute 'rot'", lineNo, ln, t));
+        return Result.Err(failTokE("duplicate attribute 'rot'", lineNo, ln, t));
       }
       seenRot = true;
       match numAt(ts, k + 1, "rot", lineNo, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(v) => {
-          st = shapes::Style { rot: v, ..st };
+        Result.Ok(v) => {
+          st = shapes.Style { rot: v, ..st };
         },
       }
       k += 2;
@@ -686,27 +682,27 @@ fn finishShape(
     }
     if t.s == "scale" {
       if seenScale {
-        return Result::Err(failTokE("duplicate attribute 'scale'", lineNo, ln, t));
+        return Result.Err(failTokE("duplicate attribute 'scale'", lineNo, ln, t));
       }
       seenScale = true;
       match numAt(ts, k + 1, "sx", lineNo, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(sx) => {
+        Result.Ok(sx) => {
           // One number scales uniformly; a second scales y its own way.
           if k + 2 < n && isNumToken(ts[k + 2].s) {
             match numAt(ts, k + 2, "sy", lineNo, ln) {
-              Result::Err(e) => {
-                return Result::Err(e);
+              Result.Err(e) => {
+                return Result.Err(e);
               },
-              Result::Ok(sy) => {
-                st = shapes::Style { sx: sx, sy: sy, ..st };
+              Result.Ok(sy) => {
+                st = shapes.Style { sx: sx, sy: sy, ..st };
               },
             }
             k += 3;
           } else {
-            st = shapes::Style { sx: sx, sy: sx, ..st };
+            st = shapes.Style { sx: sx, sy: sx, ..st };
             k += 2;
           }
         },
@@ -715,20 +711,20 @@ fn finishShape(
     }
     if t.s == "trans" {
       if seenTrans {
-        return Result::Err(failTokE("duplicate attribute 'trans'", lineNo, ln, t));
+        return Result.Err(failTokE("duplicate attribute 'trans'", lineNo, ln, t));
       }
       seenTrans = true;
       match numAt(ts, k + 1, "dx", lineNo, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(dx) => {
+        Result.Ok(dx) => {
           match numAt(ts, k + 2, "dy", lineNo, ln) {
-            Result::Err(e) => {
-              return Result::Err(e);
+            Result.Err(e) => {
+              return Result.Err(e);
             },
-            Result::Ok(dy) => {
-              st = shapes::Style { dx: dx, dy: dy, ..st };
+            Result.Ok(dy) => {
+              st = shapes.Style { dx: dx, dy: dy, ..st };
             },
           }
         },
@@ -738,30 +734,30 @@ fn finishShape(
     }
     if t.s == "stroke" {
       if seenStroke {
-        return Result::Err(failTokE("duplicate attribute 'stroke'", lineNo, ln, t));
+        return Result.Err(failTokE("duplicate attribute 'stroke'", lineNo, ln, t));
       }
       seenStroke = true;
       match numAt(ts, k + 1, "a width", lineNo, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(w) => {
+        Result.Ok(w) => {
           if !(w > 0.0) {
-            return Result::Err(failTokE("stroke width must be positive", lineNo, ln, ts[k + 1]));
+            return Result.Err(failTokE("stroke width must be positive", lineNo, ln, ts[k + 1]));
           }
           if k + 2 >= n {
-            return Result::Err(failTokE("expected a color after the stroke width", lineNo, ln, t));
+            return Result.Err(failTokE("expected a color after the stroke width", lineNo, ln, t));
           }
-          match color::parsePaint(ts[k + 2].s) {
-            Result::Err(e) => {
-              return Result::Err(
+          match color.parsePaint(ts[k + 2].s) {
+            Result.Err(e) => {
+              return Result.Err(
                 failE("bad stroke color: ${e.msg}", lineNo, ln.start + ts[k + 2].col + e.at),
               );
             },
-            Result::Ok(p) => {
+            Result.Ok(p) => {
               match p {
-                color::Paint::Linear(_, _, _) => {
-                  return Result::Err(
+                color.Paint.Linear(_, _, _) => {
+                  return Result.Err(
                     failTokE(
                       "a stroke takes a solid color (the svg subset strokes no gradients)",
                       lineNo,
@@ -770,8 +766,8 @@ fn finishShape(
                     ),
                   );
                 },
-                color::Paint::Solid(c) => {
-                  st = shapes::Style { strokeW: w, stroke: c, ..st };
+                color.Paint.Solid(c) => {
+                  st = shapes.Style { strokeW: w, stroke: c, ..st };
                 },
               }
             },
@@ -783,24 +779,24 @@ fn finishShape(
     }
     if t.s == "cap" {
       if seenCap {
-        return Result::Err(failTokE("duplicate attribute 'cap'", lineNo, ln, t));
+        return Result.Err(failTokE("duplicate attribute 'cap'", lineNo, ln, t));
       }
       seenCap = true;
       match wordAt(ts, k + 1, "a cap", lineNo, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(w) => {
+        Result.Ok(w) => {
           if w == "butt" {
-            st = shapes::Style { cap: geom::LineCap::Butt, ..st };
+            st = shapes.Style { cap: geom.LineCap.Butt, ..st };
           } else {
             if w == "round" {
-              st = shapes::Style { cap: geom::LineCap::Round, ..st };
+              st = shapes.Style { cap: geom.LineCap.Round, ..st };
             } else {
               if w == "square" {
-                st = shapes::Style { cap: geom::LineCap::Square, ..st };
+                st = shapes.Style { cap: geom.LineCap.Square, ..st };
               } else {
-                return Result::Err(
+                return Result.Err(
                   failTokE("cap is butt, round or square, not '${w}'", lineNo, ln, ts[k + 1]),
                 );
               }
@@ -813,24 +809,24 @@ fn finishShape(
     }
     if t.s == "join" {
       if seenJoin {
-        return Result::Err(failTokE("duplicate attribute 'join'", lineNo, ln, t));
+        return Result.Err(failTokE("duplicate attribute 'join'", lineNo, ln, t));
       }
       seenJoin = true;
       match wordAt(ts, k + 1, "a join", lineNo, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(w) => {
+        Result.Ok(w) => {
           if w == "miter" {
-            st = shapes::Style { join: geom::LineJoin::Miter, ..st };
+            st = shapes.Style { join: geom.LineJoin.Miter, ..st };
           } else {
             if w == "round" {
-              st = shapes::Style { join: geom::LineJoin::Round, ..st };
+              st = shapes.Style { join: geom.LineJoin.Round, ..st };
             } else {
               if w == "bevel" {
-                st = shapes::Style { join: geom::LineJoin::Bevel, ..st };
+                st = shapes.Style { join: geom.LineJoin.Bevel, ..st };
               } else {
-                return Result::Err(
+                return Result.Err(
                   failTokE("join is miter, round or bevel, not '${w}'", lineNo, ln, ts[k + 1]),
                 );
               }
@@ -843,30 +839,30 @@ fn finishShape(
     }
     if t.s == "limit" {
       if seenLimit {
-        return Result::Err(failTokE("duplicate attribute 'limit'", lineNo, ln, t));
+        return Result.Err(failTokE("duplicate attribute 'limit'", lineNo, ln, t));
       }
       seenLimit = true;
       match numAt(ts, k + 1, "limit", lineNo, ln) {
-        Result::Err(e) => {
-          return Result::Err(e);
+        Result.Err(e) => {
+          return Result.Err(e);
         },
-        Result::Ok(v) => {
+        Result.Ok(v) => {
           if v < 0.0 {
-            return Result::Err(failTokE("limit must be non-negative", lineNo, ln, ts[k + 1]));
+            return Result.Err(failTokE("limit must be non-negative", lineNo, ln, ts[k + 1]));
           }
-          st = shapes::Style { miter: v, ..st };
+          st = shapes.Style { miter: v, ..st };
         },
       }
       k += 2;
       continue;
     }
-    return Result::Err(failTokE("unknown attribute '${t.s}' (a shape's attrs: fill op rule rot scale trans stroke cap join limit)", lineNo, ln, t));
+    return Result.Err(failTokE("unknown attribute '${t.s}' (a shape's attrs: fill op rule rot scale trans stroke cap join limit)", lineNo, ln, t));
   }
   // The kind's own final laws, then the shape.
   match kind {
-    shapes::ShapeKind::Points(_, closed) => {
+    shapes.ShapeKind.Points(_, closed) => {
       if !closed && seenFill {
-        return Result::Err(
+        return Result.Err(
           failTokE("an open line takes no fill (a closed path fills nothing)", lineNo, ln, ts[0]),
         );
       }
@@ -874,17 +870,17 @@ fn finishShape(
     _ => {},
   }
   if !st.filled && !(st.strokeW > 0.0) {
-    return Result::Err(
+    return Result.Err(
       failTokE("a shape paints nothing: give it 'fill' or 'stroke'", lineNo, ln, ts[0]),
     );
   }
-  Result::Ok(shapes::Shape { kind: kind, style: st })
+  Result.Ok(shapes.Shape { kind: kind, style: st })
 }
 
 // One bare word at token `k` (the rule/cap/join values).
 fn wordAt(ts: Array[Tok], k: i32, want: string, lineNo: i32, ln: Line) -> Result[string, SceneErr] {
   if k >= ts.len() {
-    return Result::Err(failTokE("expected ${want}", lineNo, ln, ts[ts.len() - 1]));
+    return Result.Err(failTokE("expected ${want}", lineNo, ln, ts[ts.len() - 1]));
   }
-  Result::Ok(ts[k].s)
+  Result.Ok(ts[k].s)
 }

@@ -260,7 +260,7 @@ describe("build report: pool, imports and multi-file units", () => {
   });
 
   it("a two-file project resolves every function's declaration offset into its own unit", () => {
-    const mainSource = `import "vec.rho" as v;\nfn main() -> i32 {\n  let a = v::make(3);\n  let mut i = 0;\n  let mut acc = 0;\n  while i < a.len() {\n    acc += a.get(i);\n    i += 1;\n  }\n  acc\n}\n`;
+    const mainSource = `import "vec.rho" as v;\nfn main() -> i32 {\n  let a = v.make(3);\n  let mut i = 0;\n  let mut acc = 0;\n  while i < a.len() {\n    acc += a.get(i);\n    i += 1;\n  }\n  acc\n}\n`;
     const vecSource = `pub fn make(n: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    a.push(i * 2);\n    acc += i;\n    i += 1;\n  }\n  let mut j = 0;\n  while j < n {\n    a.set(j, a.get(j) + acc);\n    j += 1;\n  }\n  a\n}\n`;
     const sink: { report?: EmitReport } = {};
     const result = compileProject(mainSource, {
@@ -271,13 +271,13 @@ describe("build report: pool, imports and multi-file units", () => {
     assert.ok(result.result.ok && sink.report, `the project must compile: ${result.result.diagnostics[0]?.message ?? ""}`);
     const mainMod = result.modules[0]!;
     const vecMod = result.modules[1]!;
-    const make = sink.report.functions.find((f) => f.name === "vec::make")!;
+    const make = sink.report.functions.find((f) => f.name === "vec.make")!;
     assert.ok(make, "the imported unit's function is named");
     assert.ok(make.declOffset !== undefined && make.declOffset >= vecMod.base, "its declaration offset sits in the vec unit");
     const main = sink.report.functions.find((f) => f.name === "main")!;
     assert.ok(main.declOffset !== undefined && main.declOffset >= mainMod.base && main.declOffset < vecMod.base);
-    // The chain crosses units: vec::make is kept by a call from the root's main.
-    assert.equal(make.keptChain!.at(-1), "vec::make (called by main)");
+    // The chain crosses units: vec.make is kept by a call from the root's main.
+    assert.equal(make.keptChain!.at(-1), "vec.make (called by main)");
   });
 });
 

@@ -4,7 +4,7 @@ fn main() -> i32 {
   // One colon after the expression starts a format spec: the alignment
   // letter `<` `>` `^`, the flags `+` `0` `,` `#`, a literal or `${expr}`
   // width, `.prec`, then the type letter e/E/x/X/o/b/d — read left to
-  // right, each knob std/fmt::Spec's own law. A `::` path call inside
+  // right, each knob std/fmt.Spec's own law. A `::` path call inside
   // the braces is never a spec.
   let pi = 3.14159;
   let mask = 255;

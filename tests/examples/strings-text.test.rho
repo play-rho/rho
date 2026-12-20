@@ -64,8 +64,8 @@ fn caseMapLinesEx49() -> string {
   let fixed = up.upper() == up;
   let mut out = "upper: ${up}";
   out += "\nlower: ${low}";
-  out += "\ntext::toUpper: ${s.toUpper()}";
-  out += "\nlower(upper(s)) == case::lower(s): ${low == s.lower()} fixed=${fixed}";
+  out += "\ntext.toUpper: ${s.toUpper()}";
+  out += "\nlower(upper(s)) == case.lower(s): ${low == s.lower()} fixed=${fixed}";
   out
 }
 
@@ -88,15 +88,15 @@ fn caseMapEx49() -> i32 {
 // The example's exact printed lines, built the same way its main builds them.
 fn hexLinesEx57() -> string {
   let payload = "rho".intoBytes();
-  let lower = hex::encode(payload, false);
-  let upper = hex::encodeStr("rho", true);
+  let lower = hex.encode(payload, false);
+  let upper = hex.encodeStr("rho", true);
   let mut out = "lower ${lower} upper ${upper}";
   let mut back = "".intoBytes();
-  match hex::decode(upper) {
-    Result::Ok(b) => {
+  match hex.decode(upper) {
+    Result.Ok(b) => {
       back = b;
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out += "\nunexpected rejection: ${e.msg}";
       return out;
     },
@@ -104,20 +104,20 @@ fn hexLinesEx57() -> string {
   out += "\nround trip: ${back.len()} bytes back, byte for byte: ${back == payload}";
   let aCode = "a".chars()[0] as i32;
   let gCode = "G".chars()[0] as i32;
-  out += "\ndigitVal('a')=${hex::digitVal(aCode)} digitVal('G')=${hex::digitVal(gCode)} digitChar(10,upper)=${hex::digitChar(10, true)} ('A')";
-  match hex::decode("7r68") {
-    Result::Ok(_) => {
+  out += "\ndigitVal('a')=${hex.digitVal(aCode)} digitVal('G')=${hex.digitVal(gCode)} digitChar(10,upper)=${hex.digitChar(10, true)} ('A')";
+  match hex.decode("7r68") {
+    Result.Ok(_) => {
       out += "\n'7r68' decoded?!";
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out += "\nrejected \"7r68\": ${e.msg} at ${e.pos}";
     },
   }
-  match hex::decode("726") {
-    Result::Ok(_) => {
+  match hex.decode("726") {
+    Result.Ok(_) => {
       out += "\n'726' decoded?!";
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out += "\nrejected \"726\": ${e.msg} at ${e.pos}";
     },
   }
@@ -126,16 +126,16 @@ fn hexLinesEx57() -> string {
 
 fn hexEx57() -> i32 {
   let payload = "rho".intoBytes();
-  let upper = hex::encodeStr("rho", true);
+  let upper = hex.encodeStr("rho", true);
   let mut back = "".intoBytes();
-  match hex::decode(upper) {
-    Result::Ok(b) => {
+  match hex.decode(upper) {
+    Result.Ok(b) => {
       back = b;
     },
-    Result::Err(_) => {},
+    Result.Err(_) => {},
   };
   let aCode = "a".chars()[0] as i32;
-  0x72 + back.len() as i32 * 5 + hex::digitVal(aCode)
+  0x72 + back.len() as i32 * 5 + hex.digitVal(aCode)
 }
 
 // --- 70-text-encodings.rho: UTF-8 streaming, UTF-16 pairs, Latin-1 ---
@@ -195,25 +195,25 @@ fn encodingsLinesEx70() -> string {
   let units16 = units.len();
   let mut out = "${chars} chars, ${bytes} utf-8 bytes, ${units16} utf-16 units";
   let wire = s.intoBytes();
-  let mut feed = text::utf8FeedNew();
-  let p1 = text::utf8FeedPush(feed, takeEx70(wire, 0, 4));
+  let mut feed = text.utf8FeedNew();
+  let p1 = text.utf8FeedPush(feed, takeEx70(wire, 0, 4));
   feed = p1.feed;
-  let p2 = text::utf8FeedPush(feed, takeEx70(wire, 4, wire.len() - 4));
+  let p2 = text.utf8FeedPush(feed, takeEx70(wire, 4, wire.len() - 4));
   feed = p2.feed;
   let got1 = p1.cps.len();
   let got2 = p2.cps.len();
-  let done = text::utf8FeedFinish(feed);
+  let done = text.utf8FeedFinish(feed);
   let clean = done.err.isNone();
   out += "\nsplit feed: ${got1} + ${got2} code points, clean finish";
   let mut lone = Bytes.new();
   lone.push(0xC0);
-  let refused = text::utf8FeedPush(text::utf8FeedNew(), lone);
+  let refused = text.utf8FeedPush(text.utf8FeedNew(), lone);
   let mut badLine = "none";
   if let Some(e) = refused.err {
     badLine = "${e.msg} at ${e.pos}";
   }
   out += "\na lone 0xC0: ${badLine}";
-  let folded = text::utf16ToCodePoints(units);
+  let folded = text.utf16ToCodePoints(units);
   let mut astral = 0;
   if let Ok(cps) = folded {
     astral = cps[6];
@@ -237,7 +237,7 @@ fn encodingsLinesEx70() -> string {
 fn encodingsEx70() -> i32 {
   let s = "Café α😀42";
   let units = s.utf16Units();
-  let folded = text::utf16ToCodePoints(units);
+  let folded = text.utf16ToCodePoints(units);
   let mut astral = 0;
   if let Ok(cps) = folded {
     astral = cps[6];
@@ -294,30 +294,25 @@ fn formatSpecsEx81() -> i32 {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqI32(s, "11-printing: main() (rho 3 chars x 3 rings)", 9, printingEx11());
-  let s = test::eqStr(s, "11-printing: printed lines", "2 + 3 = 5\nrho 1.5 true A 255 8192\n[rho, wasm, rocks]\n[\"rho\", \"wasm\", \"rocks\"]\n[\"rho\", \"wasm\", \"rocks\"] has 3 strings\n3 x rings", printingLinesEx11());
+  let s = test.eqI32(s, "11-printing: main() (rho 3 chars x 3 rings)", 9, printingEx11());
+  let s = test.eqStr(s, "11-printing: printed lines", "2 + 3 = 5\nrho 1.5 true A 255 8192\n[rho, wasm, rocks]\n[\"rho\", \"wasm\", \"rocks\"]\n[\"rho\", \"wasm\", \"rocks\"] has 3 strings\n3 x rings", printingLinesEx11());
 
-  let s = test::eqI32(s, "20-strings: gap 4 x100 + seen 7 + wide 20 + 233 + 0", 660, stringsEx20());
+  let s = test.eqI32(s, "20-strings: gap 4 x100 + seen 7 + wide 20 + 233 + 0", 660, stringsEx20());
 
-  let s = test::eqI32(s, "49-case-map: 13 characters changed by upper", 13, caseMapEx49());
-  let s = test::eqStr(s, "49-case-map: printed lines", "upper: HÉLLO WÖRLD — Ο Ω Я Ж Ü 42.\nlower: héllo wörld — ο ω я ж ü 42.\ntext::toUpper: HÉLLO WÖRLD — ο ω Я ж Ü 42.\nlower(upper(s)) == case::lower(s): true fixed=true", caseMapLinesEx49());
+  let s = test.eqI32(s, "49-case-map: 13 characters changed by upper", 13, caseMapEx49());
+  let s = test.eqStr(s, "49-case-map: printed lines", "upper: HÉLLO WÖRLD — Ο Ω Я Ж Ü 42.\nlower: héllo wörld — ο ω я ж ü 42.\ntext.toUpper: HÉLLO WÖRLD — ο ω Я ж Ü 42.\nlower(upper(s)) == case.lower(s): true fixed=true", caseMapLinesEx49());
 
-  let s = test::eqI32(s, "57-hex: 0x72 + 3 bytes x5 + digitVal 10", 139, hexEx57());
-  let s = test::eqStr(s, "57-hex: printed lines", "lower 72686f upper 72686F\nround trip: 3 bytes back, byte for byte: true\ndigitVal('a')=10 digitVal('G')=-1 digitChar(10,upper)=65 ('A')\nrejected \"7r68\": invalid hex digit at 1\nrejected \"726\": odd length at 3", hexLinesEx57());
+  let s = test.eqI32(s, "57-hex: 0x72 + 3 bytes x5 + digitVal 10", 139, hexEx57());
+  let s = test.eqStr(s, "57-hex: printed lines", "lower 72686f upper 72686F\nround trip: 3 bytes back, byte for byte: true\ndigitVal('a')=10 digitVal('G')=-1 digitChar(10,upper)=65 ('A')\nrejected \"7r68\": invalid hex digit at 1\nrejected \"726\": odd length at 3", hexLinesEx57());
 
-  let s = test::eqI32(
-    s,
-    "70-text-encodings: U+1F600 folded from the pair",
-    128512,
-    encodingsEx70(),
-  );
-  let s = test::eqStr(s, "70-text-encodings: printed lines", "9 chars, 14 utf-8 bytes, 10 utf-16 units\nsplit feed: 3 + 6 code points, clean finish\na lone 0xC0: invalid lead byte at 0\nunit 6 = D83D, unit 7 = DE00\none code point 1F600 from the pair\nlatin-1: \"Café\" encodes 4 bytes, decodes to \"Café\"\nthe full line rejects at char 5: code point above U+00FF", encodingsLinesEx70());
+  let s = test.eqI32(s, "70-text-encodings: U+1F600 folded from the pair", 128512, encodingsEx70());
+  let s = test.eqStr(s, "70-text-encodings: printed lines", "9 chars, 14 utf-8 bytes, 10 utf-16 units\nsplit feed: 3 + 6 code points, clean finish\na lone 0xC0: invalid lead byte at 0\nunit 6 = D83D, unit 7 = DE00\none code point 1F600 from the pair\nlatin-1: \"Café\" encodes 4 bytes, decodes to \"Café\"\nthe full line rejects at char 5: code point above U+00FF", encodingsLinesEx70());
 
-  let s = test::eqI32(s, "81-format-specs: every spec compares equal", 0, formatSpecsEx81());
-  let s = test::eqStr(s, "81-format-specs: printed lines", "|3.14|00003.14|+3.14|\n|0.00|     +42|héllo  |  héllo| héllo |hél  |\n|1,234,567|0xff|377|11111111|\n|1e21|1E21|1.23e4|    42|\ntelemetry ok", formatSpecLinesEx81());
+  let s = test.eqI32(s, "81-format-specs: every spec compares equal", 0, formatSpecsEx81());
+  let s = test.eqStr(s, "81-format-specs: printed lines", "|3.14|00003.14|+3.14|\n|0.00|     +42|héllo  |  héllo| héllo |hél  |\n|1,234,567|0xff|377|11111111|\n|1e21|1E21|1.23e4|    42|\ntelemetry ok", formatSpecLinesEx81());
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

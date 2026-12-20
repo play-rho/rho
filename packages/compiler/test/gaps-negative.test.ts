@@ -147,7 +147,7 @@ describe("never-fired refusal diagnostics", () => {
         "impl Show for Box { fn show(self) -> string { return \"b\"; } }",
         "fn main() -> i32 { let d: dyn Show = Box { }; let s = d.show(1); return 0; }",
       ].join("\n"),
-      { message: "method 'Show::show' expects 0 argument(s), found 1", code: "E0206" },
+      { message: "method 'Show.show' expects 0 argument(s), found 1", code: "E0206" },
     );
   });
 });

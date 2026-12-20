@@ -3,7 +3,7 @@
 `demo/tools/json/` is the std/json unit's showcase and fixture home.
 `main.rho` is the showcase root: it builds a demo document from one
 string literal taken to bytes with `intoBytes`, parses it, prints the
-canonical serialization (through `string::from_bytes`), re-parses and
+canonical serialization (through `string.from_bytes`), re-parses and
 compares (the round-trip law), walks a 600-deep document, and shows a
 positioned parse error. `json.test.rho` is the in-rho fixture suite:
 every fixture is checked both ways (parse → serialize → re-parse must

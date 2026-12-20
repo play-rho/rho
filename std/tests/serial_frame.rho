@@ -70,58 +70,58 @@ fn main() -> i32 {
   // THE DECODE. Three steps, no index arithmetic: read the delimited
   // frame, verify and de-frame it, then walk the payload's tagged
   // fields with typed reads.
-  let mut r = io::overBytes(wire);
+  let mut r = io.overBytes(wire);
   match r.readUntil(0) {
-    Result::Err(e) => {
-      println("frame refused: ${io::errMsg(e)}");
+    Result.Err(e) => {
+      println("frame refused: ${io.errMsg(e)}");
       return 1;
     },
-    Result::Ok(frame) => {
-      match codec::unframeCrc32(frame) {
-        Result::Err(e) => {
-          println("checksum refused: ${codec::errMsg(e)} at ${codec::errPos(e)}");
+    Result.Ok(frame) => {
+      match codec.unframeCrc32(frame) {
+        Result.Err(e) => {
+          println("checksum refused: ${codec.errMsg(e)} at ${codec.errPos(e)}");
           return 1;
         },
-        Result::Ok(payload) => {
-          let mut pr = io::overBytes(payload);
-          let mut d = codec::decoder(pr);
+        Result.Ok(payload) => {
+          let mut pr = io.overBytes(payload);
+          let mut d = codec.decoder(pr);
           match d.uvarintField(1) {
-            Result::Err(e) => {
-              println("field 1 refused: ${codec::errMsg(e)}");
+            Result.Err(e) => {
+              println("field 1 refused: ${codec.errMsg(e)}");
               return 1;
             },
-            Result::Ok(seq) => {
+            Result.Ok(seq) => {
               match d.uvarintField(2) {
-                Result::Err(e) => {
-                  println("field 2 refused: ${codec::errMsg(e)}");
+                Result.Err(e) => {
+                  println("field 2 refused: ${codec.errMsg(e)}");
                   return 1;
                 },
-                Result::Ok(flags) => {
+                Result.Ok(flags) => {
                   match d.bytesField(3) {
-                    Result::Err(e) => {
-                      println("field 3 refused: ${codec::errMsg(e)}");
+                    Result.Err(e) => {
+                      println("field 3 refused: ${codec.errMsg(e)}");
                       return 1;
                     },
-                    Result::Ok(label) => {
+                    Result.Ok(label) => {
                       match d.fixed32Field(4) {
-                        Result::Err(e) => {
-                          println("field 4 refused: ${codec::errMsg(e)}");
+                        Result.Err(e) => {
+                          println("field 4 refused: ${codec.errMsg(e)}");
                           return 1;
                         },
-                        Result::Ok(mv) => {
+                        Result.Ok(mv) => {
                           match d.fixed64Field(5) {
-                            Result::Err(e) => {
-                              println("field 5 refused: ${codec::errMsg(e)}");
+                            Result.Err(e) => {
+                              println("field 5 refused: ${codec.errMsg(e)}");
                               return 1;
                             },
-                            Result::Ok(us) => {
+                            Result.Ok(us) => {
                               match d.bytesField(6) {
-                                Result::Err(e) => {
-                                  println("field 6 refused: ${codec::errMsg(e)}");
+                                Result.Err(e) => {
+                                  println("field 6 refused: ${codec.errMsg(e)}");
                                   return 1;
                                 },
-                                Result::Ok(pad) => {
-                                  println("seq=${seq} flags=${flags} label=${string::from_bytes(label).unwrapOr("?")} mv=${mv} us=${us} pad=${pad.len()}");
+                                Result.Ok(pad) => {
+                                  println("seq=${seq} flags=${flags} label=${string.from_bytes(label).unwrapOr("?")} mv=${mv} us=${us} pad=${pad.len()}");
                                   println(
                                     "payload=${payload.len()} wire=${wire.len()} at=${r.position()}",
                                   );
@@ -144,12 +144,12 @@ fn main() -> i32 {
   // The end law: after one frame the reader is at the delimiter's far
   // side; the next scan refuses at the exhausted cursor.
   match r.readUntil(0) {
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       println("second frame BAD");
       return 1;
     },
-    Result::Err(e) => {
-      println("next=${io::errMsg(e)}@${io::errPos(e)}");
+    Result.Err(e) => {
+      println("next=${io.errMsg(e)}@${io.errPos(e)}");
     },
   }
   // THE HOSTILE HALF. The recording truncated at every byte position:
@@ -167,13 +167,13 @@ fn main() -> i32 {
       k += 1;
     }
     match decodeAll(prefix) {
-      Option::Some(p) => {
+      Option.Some(p) => {
         refused += 1;
         if p >= 0 && p <= t {
           positioned += 1;
         }
       },
-      Option::None => {
+      Option.None => {
         println("BAD prefix ${t}");
         return 1;
       },
@@ -194,11 +194,11 @@ fn main() -> i32 {
     k += 1;
   }
   match decodeAll(bad) {
-    Option::None => {
+    Option.None => {
       println("corrupt BAD");
       return 1;
     },
-    Option::Some(p) => {
+    Option.Some(p) => {
       println("corrupt refused at ${p}");
     },
   }
@@ -209,34 +209,34 @@ fn main() -> i32 {
 // The whole decode path over one wire buffer: None when the message
 // decoded whole through every typed field, Some(errPos) at the refusal.
 fn decodeAll(wire: Bytes) -> Option[i32] {
-  let mut r = io::overBytes(wire);
+  let mut r = io.overBytes(wire);
   match r.readUntil(0) {
-    Result::Err(e) => Option::Some(io::errPos(e)),
-    Result::Ok(frame) => {
-      match codec::unframeCrc32(frame) {
-        Result::Err(e) => Option::Some(codec::errPos(e)),
-        Result::Ok(payload) => {
-          let mut pr = io::overBytes(payload);
-          let mut d = codec::decoder(pr);
-          if let Result::Err(e) = d.uvarintField(1) {
-            return Option::Some(codec::errPos(e));
+    Result.Err(e) => Option.Some(io.errPos(e)),
+    Result.Ok(frame) => {
+      match codec.unframeCrc32(frame) {
+        Result.Err(e) => Option.Some(codec.errPos(e)),
+        Result.Ok(payload) => {
+          let mut pr = io.overBytes(payload);
+          let mut d = codec.decoder(pr);
+          if let Result.Err(e) = d.uvarintField(1) {
+            return Option.Some(codec.errPos(e));
           }
-          if let Result::Err(e) = d.uvarintField(2) {
-            return Option::Some(codec::errPos(e));
+          if let Result.Err(e) = d.uvarintField(2) {
+            return Option.Some(codec.errPos(e));
           }
-          if let Result::Err(e) = d.bytesField(3) {
-            return Option::Some(codec::errPos(e));
+          if let Result.Err(e) = d.bytesField(3) {
+            return Option.Some(codec.errPos(e));
           }
-          if let Result::Err(e) = d.fixed32Field(4) {
-            return Option::Some(codec::errPos(e));
+          if let Result.Err(e) = d.fixed32Field(4) {
+            return Option.Some(codec.errPos(e));
           }
-          if let Result::Err(e) = d.fixed64Field(5) {
-            return Option::Some(codec::errPos(e));
+          if let Result.Err(e) = d.fixed64Field(5) {
+            return Option.Some(codec.errPos(e));
           }
-          if let Result::Err(e) = d.bytesField(6) {
-            return Option::Some(codec::errPos(e));
+          if let Result.Err(e) = d.bytesField(6) {
+            return Option.Some(codec.errPos(e));
           }
-          Option::None
+          Option.None
         },
       }
     },

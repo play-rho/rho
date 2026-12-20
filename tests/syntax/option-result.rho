@@ -3,33 +3,28 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let some: Option[i32] = Some(3);
   let none: Option[i32] = None;
-  let s = test::eqBool(s, "isSome reads the variant tag", true, some.isSome());
-  let s = test::eqBool(s, "isNone is the other tag", true, none.isNone());
-  let s = test::eqBool(
-    s,
-    "the receiver keeps its value after a tag read",
-    true,
-    some.unwrap() == 3,
-  );
+  let s = test.eqBool(s, "isSome reads the variant tag", true, some.isSome());
+  let s = test.eqBool(s, "isNone is the other tag", true, none.isNone());
+  let s = test.eqBool(s, "the receiver keeps its value after a tag read", true, some.unwrap() == 3);
 
   let ok: Result[i32, string] = Ok(9);
   let err: Result[i32, string] = Err("gone");
-  let s = test::eqBool(s, "isOk reads the ok tag", true, ok.isOk());
-  let s = test::eqBool(s, "isErr reads the error tag", true, err.isErr());
+  let s = test.eqBool(s, "isOk reads the ok tag", true, ok.isOk());
+  let s = test.eqBool(s, "isErr reads the error tag", true, err.isErr());
 
-  let s = test::eqI32(s, "match takes the variants apart", 12, match some {
+  let s = test.eqI32(s, "match takes the variants apart", 12, match some {
     Some(v) => v * 4,
     None => 0,
   });
-  let s = test::eqStr(s, "a Result's error payload rides the Err variant", "gone", match err {
+  let s = test.eqStr(s, "a Result's error payload rides the Err variant", "gone", match err {
     Ok(_) => "ok",
     Err(e) => e,
   });
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

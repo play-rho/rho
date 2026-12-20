@@ -5,14 +5,14 @@
  * mini-grammar is scoped to exactly those knobs). Nothing here re-implements a
  * second formatting law — each helper mirrors one documented std/fmt law:
  *
- * - `rho_fmt_f64_fixed(v, prec)` and the f32 twin are std/fmt::fixed's exact
+ * - `rho_fmt_f64_fixed(v, prec)` and the f32 twin are std/fmt.fixed's exact
  *   twins: one rounding of the true m * 2^e expansion at the final decimal
  *   digit (ties away from zero, the rounding run over exact multi-limb
  *   arithmetic like fmt_float's), the emitter's SNAP (a rounded-zero
  *   magnitude loses its minus), nan/inf/-inf bare. No padding — Spec's
  *   padding is `rho_fmt_pad`'s law, and the lowering composes the two.
  * - `rho_fmt_i32_spec` / `rho_fmt_i64_spec` / `rho_fmt_byte_spec` are
- *   std/fmt::i64's law: values print SIGNED in every radix (-255 in hex is
+ *   std/fmt.i64's law: values print SIGNED in every radix (-255 in hex is
  *   "-ff", never "ffffff01"; `byte` rides the unsigned 0..255 spelling),
  *   '+' exactly when no '-' was written, zeros go AFTER the sign, `upper`
  *   affects only the hex letters, a radix outside {2, 8, 16} behaves as 10,
@@ -22,7 +22,7 @@
  *   (numbers only — the nan/inf bodies keep spaces, Spec's own exception),
  *   and `+` prepends a plus to a finite body that carries no '-'. Width is
  *   counted in characters, so a padded multibyte char still fills the width.
- * - `rho_fmt_str_spec(s, prec, width, flags)` is std/fmt::str: a positive
+ * - `rho_fmt_str_spec(s, prec, width, flags)` is std/fmt.str: a positive
  *   `prec` truncates from the left edge to that many characters (a truncated
  *   string never splits a code point; an invalid byte counts as one
  *   character), then spaces pad. The number knobs never reach it.
@@ -223,7 +223,7 @@ function bigDivModSmallBody(): Uint8Array {
 }
 
 // ---------------------------------------------------------------------------
-// The exact fixed path (std/fmt::fixed's twins)
+// The exact fixed path (std/fmt.fixed's twins)
 // ---------------------------------------------------------------------------
 
 /** How one floating-point width is taken apart for the fixed path. */
@@ -235,7 +235,7 @@ const F32_ABS = 0x7fffffffn;
 const F32_SPECIAL = 0x7f800000n;
 
 /**
- * Build `rho_fmt_f64_fixed(v, prec)` or the f32 twin: std/fmt::fixed's exact
+ * Build `rho_fmt_f64_fixed(v, prec)` or the f32 twin: std/fmt.fixed's exact
  * spelling, sign included, no padding.
  */
 function fixedFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
@@ -555,7 +555,7 @@ function fixedFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
 }
 
 // ---------------------------------------------------------------------------
-// The integer spec formatters (std/fmt::i64's law)
+// The integer spec formatters (std/fmt.i64's law)
 // ---------------------------------------------------------------------------
 
 /**
@@ -872,11 +872,11 @@ function intSpecBody(indexOf: IndexOf, wide: boolean, unsigned: boolean): Uint8A
 }
 
 // ---------------------------------------------------------------------------
-// The exact exponent path (`e` / `E` with a precision: std/fmt::f64Exp's twin)
+// The exact exponent path (`e` / `E` with a precision: std/fmt.f64Exp's twin)
 // ---------------------------------------------------------------------------
 
 /**
- * Build `rho_fmt_f64_exp(v, prec)` or the f32 twin: std/fmt::f64Exp's exact
+ * Build `rho_fmt_f64_exp(v, prec)` or the f32 twin: std/fmt.f64Exp's exact
  * spelling — `d.ddde` with exactly `prec` digits after the point, the
  * exponent letter carrying no `+` on positive exponents and no zero padding
  * (`1e21`, `1.5e-7`), sign included, no padding here (the lowering composes
@@ -985,7 +985,7 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
   };
 
   /** `t` holds G: is |v| = f * 2^e2 >= 10^G? Exact, by cross-multiplying
-   * the powers that make the comparison whole-integer (std/fmt::gePow10).
+   * the powers that make the comparison whole-integer (std/fmt.gePow10).
    * Leaves the answer on the stack. */
   function gePow10(): void {
     b.get("t").i32(0).i32GeS().ifI32(
@@ -1103,7 +1103,7 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
     b.get("ptr");
     b.ret();
   });
-  // Zero (either sign) prints unsigned, like std/fmt::f64Exp's law.
+  // Zero (either sign) prints unsigned, like std/fmt.f64Exp's law.
   b.get("all").i64(abs).i64And().i64Eqz();
   b.if_(() => {
     b.get("prec").i32(0).i32LtS().ifI32(() => b.i32(0), () => b.get("prec")).set("p");
@@ -1154,7 +1154,7 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
 
   // --------------------------------- g: the exact decimal exponent of |v|
   // 10^g <= |v| < 10^(g+1), decided by exact bignum comparisons against
-  // powers of ten (std/fmt::decimalExp's law), never by the float estimate.
+  // powers of ten (std/fmt.decimalExp's law), never by the float estimate.
   b.get("e2").i32(mantHigh).i32Add().i32(30103).i32Mul().set("t");
   b.get("t").i32(100000).i32DivS().set("g");
   b.get("t").i32(100000).i32RemS().i32(0).i32Ne().get("t").i32(0).i32LtS().i32And().if_(() => {
@@ -1459,7 +1459,7 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
 }
 
 // ---------------------------------------------------------------------------
-// The string-level pad and truncation (Spec's pad / std/fmt::str laws)
+// The string-level pad and truncation (Spec's pad / std/fmt.str laws)
 // ---------------------------------------------------------------------------
 
 /**

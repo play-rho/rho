@@ -16,26 +16,26 @@ fn grade(n: i32) -> string {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqStr(s, "else if chains test in order", "mid", grade(73));
-  let s = test::eqStr(s, "the else arm answers when nothing above matched", "low", grade(4));
+  let s = test.eqStr(s, "else if chains test in order", "mid", grade(73));
+  let s = test.eqStr(s, "the else arm answers when nothing above matched", "low", grade(4));
 
   let classified = if 7 % 2 == 1 { "odd" } else { "even" };
-  let s = test::eqStr(s, "an if expression is a value", "odd", classified);
+  let s = test.eqStr(s, "an if expression is a value", "odd", classified);
 
   let blockValue = {
     let doubled = 21 * 2;
     doubled + 1
   };
-  let s = test::eqI32(s, "a block expression answers its tail", 43, blockValue);
+  let s = test.eqI32(s, "a block expression answers its tail", 43, blockValue);
 
   let mut sideEffect = 0;
   if sideEffect == 0 {
     sideEffect = 9;
   }
-  let s = test::eqI32(s, "an if without else runs its branch for the effects", 9, sideEffect);
+  let s = test.eqI32(s, "an if without else runs its branch for the effects", 9, sideEffect);
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

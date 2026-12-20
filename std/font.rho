@@ -36,13 +36,13 @@
 /// each (p0, control, p1) in `segs`, with `ringEnds` carrying each
 /// contour's cumulative END segment index. A LINE is spelled as the
 /// degenerate quad whose control point sits on the chord's midpoint, so
-/// every segment flattens through `geom::flattenQuad` unchanged — lines
+/// every segment flattens through `geom.flattenQuad` unchanged — lines
 /// are exactly their chords under the flattener's own distance law.
 /// `pathPoly` walks a whole `Path` through that flattener at a caller
-/// tolerance into a `geom::Poly`, which `geom::fillRings` paints straight
+/// tolerance into a `geom.Poly`, which `geom.fillRings` paints straight
 /// onto a std/image canvas: outline, then flattened polygon, then fill,
 /// with no glue between the units (the chain the showcases need). Scaling
-/// to a canvas stays the caller's `geom::Mat2d` (the y-down flip is
+/// to a canvas stays the caller's `geom.Mat2d` (the y-down flip is
 /// `matScale(s, -s)` — the same law std/svg renders under).
 ///
 /// THE METRICS. `metrics(face, size)` scales `hhea`'s line into pixels:
@@ -77,19 +77,19 @@
 /// // each unit's error lifted by a From bridge (the `?` operator's
 /// // conversion).
 /// enum AppErr {
-///   Base64(base64::Base64Err),
-///   Font(font::FontErr),
+///   Base64(base64.Base64Err),
+///   Font(font.FontErr),
 /// }
 ///
-/// impl From[base64::Base64Err] for AppErr {
-///   fn from(e: base64::Base64Err) -> AppErr {
-///     return AppErr::Base64(e);
+/// impl From[base64.Base64Err] for AppErr {
+///   fn from(e: base64.Base64Err) -> AppErr {
+///     return AppErr.Base64(e);
 ///   }
 /// }
 ///
-/// impl From[font::FontErr] for AppErr {
-///   fn from(e: font::FontErr) -> AppErr {
-///     return AppErr::Font(e);
+/// impl From[font.FontErr] for AppErr {
+///   fn from(e: font.FontErr) -> AppErr {
+///     return AppErr.Font(e);
 ///   }
 /// }
 ///
@@ -97,13 +97,13 @@
 ///   // faceNew bounds-checks every table against the whole file before
 ///   // anything answers; metrics scales hhea's line by size/unitsPerEm;
 ///   // advance and kern answer FONT UNITS — scale at the call site.
-///   let data = base64::decode(fixtureB64())?;
-///   let face = font::faceNew(data)?;
-///   let m = font::metrics(face, 16.0);
+///   let data = base64.decode(fixtureB64())?;
+///   let face = font.faceNew(data)?;
+///   let m = font.metrics(face, 16.0);
 ///   println("${m.asc} ${m.desc} ${m.adv}");
-///   println(font::advance(face, 65));
-///   println(font::kern(face, 65, 66));
-///   Result::Ok(0)
+///   println(font.advance(face, 65));
+///   println(font.kern(face, 65, 66));
+///   Result.Ok(0)
 /// }
 /// ```
 
@@ -161,17 +161,17 @@ pub enum FontErr {
 /// The short reason of the failure, whatever its class.
 pub fn errMsg(e: FontErr) -> string {
   match e {
-    FontErr::BadMagic(m) => m,
-    FontErr::Collection(m) => m,
-    FontErr::AppleTrue(m) => m,
-    FontErr::CffOutlines(m) => m,
-    FontErr::Truncated(m) => m,
-    FontErr::MissingTable(m) => m,
-    FontErr::BadTable(m) => m,
-    FontErr::Cmap(m) => m,
-    FontErr::NoGlyph(m) => m,
-    FontErr::Composite(m) => m,
-    FontErr::KernFormat(m) => m,
+    FontErr.BadMagic(m) => m,
+    FontErr.Collection(m) => m,
+    FontErr.AppleTrue(m) => m,
+    FontErr.CffOutlines(m) => m,
+    FontErr.Truncated(m) => m,
+    FontErr.MissingTable(m) => m,
+    FontErr.BadTable(m) => m,
+    FontErr.Cmap(m) => m,
+    FontErr.NoGlyph(m) => m,
+    FontErr.Composite(m) => m,
+    FontErr.KernFormat(m) => m,
   }
 }
 
@@ -196,17 +196,17 @@ fn tagStr(b: Bytes, pos: i32) -> string {
 // One unsigned byte inside the span `what` at [off, off + len).
 fn u8In(b: Bytes, what: string, off: i32, len: i32, pos: i32) -> Result[i32, FontErr] {
   if pos < off || len - (pos - off) < 1 {
-    return Result::Err(FontErr::Truncated("${what}: a field reads past the span's end"));
+    return Result.Err(FontErr.Truncated("${what}: a field reads past the span's end"));
   }
-  Result::Ok(b[pos])
+  Result.Ok(b[pos])
 }
 
 // One unsigned 16-bit big-endian field inside the span `what`.
 fn u16In(b: Bytes, what: string, off: i32, len: i32, pos: i32) -> Result[i32, FontErr] {
   if pos < off || len - (pos - off) < 2 {
-    return Result::Err(FontErr::Truncated("${what}: a field reads past the span's end"));
+    return Result.Err(FontErr.Truncated("${what}: a field reads past the span's end"));
   }
-  Result::Ok(bytesio::loadBE(b, pos, 2) as i32)
+  Result.Ok(bytesio.loadBE(b, pos, 2) as i32)
 }
 
 // One signed 16-bit big-endian field inside the span `what`.
@@ -217,7 +217,7 @@ fn i16In(b: Bytes, what: string, off: i32, len: i32, pos: i32) -> Result[i32, Fo
   } else {
     v
   };
-  Result::Ok(sv)
+  Result.Ok(sv)
 }
 
 // One signed byte (the composite args' byte form).
@@ -228,7 +228,7 @@ fn i8In(b: Bytes, what: string, off: i32, len: i32, pos: i32) -> Result[i32, Fon
   } else {
     v
   };
-  Result::Ok(sv)
+  Result.Ok(sv)
 }
 
 // One unsigned 32-bit big-endian field inside the span `what`. The i32
@@ -237,9 +237,9 @@ fn i8In(b: Bytes, what: string, off: i32, len: i32, pos: i32) -> Result[i32, Fon
 // of the validated domain and says so as Truncated).
 fn u32In(b: Bytes, what: string, off: i32, len: i32, pos: i32) -> Result[i32, FontErr] {
   if pos < off || len - (pos - off) < 4 {
-    return Result::Err(FontErr::Truncated("${what}: a field reads past the span's end"));
+    return Result.Err(FontErr.Truncated("${what}: a field reads past the span's end"));
   }
-  Result::Ok(bytesio::loadBE(b, pos, 4) as i32)
+  Result.Ok(bytesio.loadBE(b, pos, 4) as i32)
 }
 
 // --------------------------------------------------------------- face --
@@ -289,7 +289,7 @@ fn loadKern(
   mut kernV: Array[i32],
 ) -> Result[i32, FontErr] {
   if len < 4 {
-    return Result::Err(FontErr::Truncated("the 'kern' table holds ${len} bytes, need 4"));
+    return Result.Err(FontErr.Truncated("the 'kern' table holds ${len} bytes, need 4"));
   }
   let nTables = u16In(b, "'kern'", off, len, off + 2)?;
   let mut walk = off + 4;
@@ -298,19 +298,19 @@ fn loadKern(
     let ver = u16In(b, "'kern'", off, len, walk)?;
     let subLen = u16In(b, "'kern'", off, len, walk + 2)?;
     if ver != 0 {
-      return Result::Err(
-        FontErr::KernFormat("kern subtable ${t} has format ${ver} — v1 reads format 0 pairs only"),
+      return Result.Err(
+        FontErr.KernFormat("kern subtable ${t} has format ${ver} — v1 reads format 0 pairs only"),
       );
     }
     if subLen <= 0 || len - (walk - off) < subLen {
-      return Result::Err(FontErr::Truncated("kern subtable ${t} runs past the table"));
+      return Result.Err(FontErr.Truncated("kern subtable ${t} runs past the table"));
     }
     let cov = u16In(b, "'kern'", off, len, walk + 4)?;
     // Format 0's pair records: nPairs then 6-byte rows.
     let nPairs = u16In(b, "'kern'", off, len, walk + 6)?;
     if 14 + nPairs * 6 > subLen {
-      return Result::Err(
-        FontErr::Truncated("kern subtable ${t}'s ${nPairs} pairs run past its ${subLen} bytes"),
+      return Result.Err(
+        FontErr.Truncated("kern subtable ${t}'s ${nPairs} pairs run past its ${subLen} bytes"),
       );
     }
     if cov & 0x0001 != 0 {
@@ -326,7 +326,7 @@ fn loadKern(
     walk += subLen;
     t += 1;
   }
-  Result::Ok(0)
+  Result.Ok(0)
 }
 
 /// Parse a face from font bytes. `Face` owns a copy of `data` — nothing
@@ -342,38 +342,36 @@ fn loadKern(
 /// trap.
 pub fn faceNew(data: Bytes) -> Result[Face, FontErr] {
   if data.len() < 12 {
-    return Result::Err(FontErr::Truncated("truncated sfnt header: ${data.len()} bytes, need 12"));
+    return Result.Err(FontErr.Truncated("truncated sfnt header: ${data.len()} bytes, need 12"));
   }
-  let magic = bytesio::loadBE(data, 0, 4) as i32;
+  let magic = bytesio.loadBE(data, 0, 4) as i32;
   if magic == 0x4f54544f {
     // 'OTTO'
-    return Result::Err(
-      FontErr::CffOutlines("the 'OTTO' sfnt version carries CFF outlines — CFF is outside v1"),
+    return Result.Err(
+      FontErr.CffOutlines("the 'OTTO' sfnt version carries CFF outlines — CFF is outside v1"),
     );
   }
   if magic == 0x74727565 {
     // 'true'
-    return Result::Err(
-      FontErr::AppleTrue("the 'true' sfnt version tag (Apple) is refused — 0x00010000 expected"),
+    return Result.Err(
+      FontErr.AppleTrue("the 'true' sfnt version tag (Apple) is refused — 0x00010000 expected"),
     );
   }
   if magic == 0x74746366 {
     // 'ttcf'
-    return Result::Err(
-      FontErr::Collection(
-        "a 'ttcf' font collection is not one face — hand one member's bytes over",
-      ),
+    return Result.Err(
+      FontErr.Collection("a 'ttcf' font collection is not one face — hand one member's bytes over"),
     );
   }
   if magic != 0x00010000 {
-    return Result::Err(
-      FontErr::BadMagic("unknown sfnt version '${tagStr(data, 0)}' — 0x00010000 expected"),
+    return Result.Err(
+      FontErr.BadMagic("unknown sfnt version '${tagStr(data, 0)}' — 0x00010000 expected"),
     );
   }
-  let numTables = bytesio::loadBE(data, 4, 2) as i32;
+  let numTables = bytesio.loadBE(data, 4, 2) as i32;
   if 12 + numTables * 16 > data.len() {
-    return Result::Err(
-      FontErr::Truncated(
+    return Result.Err(
+      FontErr.Truncated(
         "the table directory (${numTables} entries) runs past the ${data.len()} byte file",
       ),
     );
@@ -400,11 +398,11 @@ pub fn faceNew(data: Bytes) -> Result[Face, FontErr] {
   while i < numTables {
     let at = 12 + i * 16;
     let tag = tagStr(data, at);
-    let off = bytesio::loadBE(data, at + 8, 4) as i32;
-    let len = bytesio::loadBE(data, at + 12, 4) as i32;
+    let off = bytesio.loadBE(data, at + 8, 4) as i32;
+    let len = bytesio.loadBE(data, at + 12, 4) as i32;
     if off < 0 || len < 0 || off as i64 + len as i64 > data.len() as i64 {
-      return Result::Err(
-        FontErr::Truncated(
+      return Result.Err(
+        FontErr.Truncated(
           "the '${tag}' table at ${off}+${len} runs past the ${data.len()} byte file",
         ),
       );
@@ -452,41 +450,41 @@ pub fn faceNew(data: Bytes) -> Result[Face, FontErr] {
   }
   // The required-table law: kern is the only optional one (THE SUBSET).
   if headOff < 0 {
-    return Result::Err(FontErr::MissingTable("the 'head' table is missing"));
+    return Result.Err(FontErr.MissingTable("the 'head' table is missing"));
   }
   if hheaOff < 0 {
-    return Result::Err(FontErr::MissingTable("the 'hhea' table is missing"));
+    return Result.Err(FontErr.MissingTable("the 'hhea' table is missing"));
   }
   if maxpOff < 0 {
-    return Result::Err(FontErr::MissingTable("the 'maxp' table is missing"));
+    return Result.Err(FontErr.MissingTable("the 'maxp' table is missing"));
   }
   if hmtxOff < 0 {
-    return Result::Err(FontErr::MissingTable("the 'hmtx' table is missing"));
+    return Result.Err(FontErr.MissingTable("the 'hmtx' table is missing"));
   }
   if cmapOff < 0 {
-    return Result::Err(FontErr::MissingTable("the 'cmap' table is missing"));
+    return Result.Err(FontErr.MissingTable("the 'cmap' table is missing"));
   }
   if locaOff < 0 {
-    return Result::Err(FontErr::MissingTable("the 'loca' table is missing"));
+    return Result.Err(FontErr.MissingTable("the 'loca' table is missing"));
   }
   if glyfOff < 0 {
-    return Result::Err(FontErr::MissingTable("the 'glyf' table is missing"));
+    return Result.Err(FontErr.MissingTable("the 'glyf' table is missing"));
   }
   // head: 54 bytes; unitsPerEm at +18, indexToLocFormat at +50.
   if headLen < 54 {
-    return Result::Err(FontErr::Truncated("the 'head' table holds ${headLen} bytes, need 54"));
+    return Result.Err(FontErr.Truncated("the 'head' table holds ${headLen} bytes, need 54"));
   }
   let unitsPerEm = u16In(data, "'head'", headOff, headLen, headOff + 18)?;
   if unitsPerEm <= 0 {
-    return Result::Err(FontErr::BadTable("unitsPerEm ${unitsPerEm} is not positive"));
+    return Result.Err(FontErr.BadTable("unitsPerEm ${unitsPerEm} is not positive"));
   }
   let locaForm = i16In(data, "'head'", headOff, headLen, headOff + 50)?;
   if locaForm != 0 && locaForm != 1 {
-    return Result::Err(FontErr::BadTable("indexToLocFormat ${locaForm} is neither 0 nor 1"));
+    return Result.Err(FontErr.BadTable("indexToLocFormat ${locaForm} is neither 0 nor 1"));
   }
   // hhea: 36 bytes; the line trio at +4, numberOfHMetrics at +34.
   if hheaLen < 36 {
-    return Result::Err(FontErr::Truncated("the 'hhea' table holds ${hheaLen} bytes, need 36"));
+    return Result.Err(FontErr.Truncated("the 'hhea' table holds ${hheaLen} bytes, need 36"));
   }
   let asc = i16In(data, "'hhea'", hheaOff, hheaLen, hheaOff + 4)?;
   let desc = i16In(data, "'hhea'", hheaOff, hheaLen, hheaOff + 6)?;
@@ -494,19 +492,17 @@ pub fn faceNew(data: Bytes) -> Result[Face, FontErr] {
   let numH = u16In(data, "'hhea'", hheaOff, hheaLen, hheaOff + 34)?;
   // maxp: 6 bytes minimum; numGlyphs at +4.
   if maxpLen < 6 {
-    return Result::Err(FontErr::Truncated("the 'maxp' table holds ${maxpLen} bytes, need 6"));
+    return Result.Err(FontErr.Truncated("the 'maxp' table holds ${maxpLen} bytes, need 6"));
   }
   let numGlyphs = u16In(data, "'maxp'", maxpOff, maxpLen, maxpOff + 4)?;
   if numH > numGlyphs {
-    return Result::Err(
-      FontErr::BadTable("numberOfHMetrics ${numH} exceeds numGlyphs ${numGlyphs}"),
-    );
+    return Result.Err(FontErr.BadTable("numberOfHMetrics ${numH} exceeds numGlyphs ${numGlyphs}"));
   }
   // hmtx: numberOfHMetrics 4-byte records plus the tail's 2-byte lsbs.
   let hmtxNeed = 4 * numH + 2 * (numGlyphs - numH);
   if hmtxLen < hmtxNeed {
-    return Result::Err(
-      FontErr::Truncated("the 'hmtx' table holds ${hmtxLen} bytes, its metrics need ${hmtxNeed}"),
+    return Result.Err(
+      FontErr.Truncated("the 'hmtx' table holds ${hmtxLen} bytes, its metrics need ${hmtxNeed}"),
     );
   }
   // loca: numGlyphs + 1 offsets, 2 or 4 bytes each.
@@ -516,14 +512,14 @@ pub fn faceNew(data: Bytes) -> Result[Face, FontErr] {
     2 * (numGlyphs + 1)
   };
   if locaLen < locaNeed {
-    return Result::Err(
-      FontErr::Truncated(
+    return Result.Err(
+      FontErr.Truncated(
         "the 'loca' table holds ${locaLen} bytes, ${numGlyphs}+1 entries need ${locaNeed}",
       ),
     );
   }
   if cmapLen < 4 {
-    return Result::Err(FontErr::Truncated("the 'cmap' table holds ${cmapLen} bytes, need 4"));
+    return Result.Err(FontErr.Truncated("the 'cmap' table holds ${cmapLen} bytes, need 4"));
   }
   // The kern pairs load eagerly so `kern`'s lookup stays a plain scan and
   // a hostile subtable refuses the face at parse time (THE SUBSET).
@@ -533,7 +529,7 @@ pub fn faceNew(data: Bytes) -> Result[Face, FontErr] {
   if kernOff >= 0 {
     let _ = loadKern(data, kernOff, kernLen, kernL, kernR, kernV)?;
   }
-  Result::Ok(
+  Result.Ok(
     Face {
       data: data,
       numGlyphs: numGlyphs,
@@ -572,7 +568,7 @@ fn cmap4(face: Face, codepoint: i32, sub: i32) -> Result[i32, FontErr] {
   let segX2 = u16In(face.data, what, off, len, sub + 6)?;
   let seg = segX2 / 2;
   if seg <= 0 {
-    return Result::Err(FontErr::Cmap("the format 4 subtable declares 0 segments"));
+    return Result.Err(FontErr.Cmap("the format 4 subtable declares 0 segments"));
   }
   let endBase = sub + 14;
   let startBase = endBase + segX2 + 2; // past the reservedPad
@@ -594,18 +590,18 @@ fn cmap4(face: Face, codepoint: i32, sub: i32) -> Result[i32, FontErr] {
     i += 1;
   }
   if found < 0 {
-    return Result::Ok(-1);
+    return Result.Ok(-1);
   }
   let rangeOff = u16In(face.data, what, off, len, rangeBase + 2 * found)?;
   if rangeOff == 0 {
     let delta = i16In(face.data, what, off, len, deltaBase + 2 * found)?;
-    return Result::Ok(codepoint + delta & 0xFFFF);
+    return Result.Ok(codepoint + delta & 0xFFFF);
   }
   // The idRangeOffset path: the glyph array's base is the rangeOffset
   // WORD's own address — the spec's self-referential law.
   let start = u16In(face.data, what, off, len, startBase + 2 * found)?;
   let gAt = rangeBase + 2 * found + rangeOff + 2 * (codepoint - start);
-  Result::Ok(u16In(face.data, what, off, len, gAt)?)
+  Result.Ok(u16In(face.data, what, off, len, gAt)?)
 }
 
 // The format 12 walk: sorted (start, end, startGlyph) groups, binary
@@ -617,8 +613,8 @@ fn cmap12(face: Face, codepoint: i32, sub: i32) -> Result[i32, FontErr] {
   let nGroups = u32In(face.data, what, off, len, sub + 12)?;
   let groups = sub + 16;
   if nGroups < 0 || 12 * nGroups > len - (groups - off) {
-    return Result::Err(
-      FontErr::Truncated("the format 12 groups (${nGroups}) run past the cmap table"),
+    return Result.Err(
+      FontErr.Truncated("the format 12 groups (${nGroups}) run past the cmap table"),
     );
   }
   let mut lo: i32 = 0;
@@ -635,11 +631,11 @@ fn cmap12(face: Face, codepoint: i32, sub: i32) -> Result[i32, FontErr] {
         lo = mid + 1;
       } else {
         let base = u32In(face.data, what, off, len, rec + 8)?;
-        return Result::Ok(base + (codepoint - start));
+        return Result.Ok(base + (codepoint - start));
       }
     }
   }
-  Result::Ok(-1)
+  Result.Ok(-1)
 }
 
 // The glyph index a codepoint maps to, through the cmap: the best
@@ -650,10 +646,10 @@ fn glyphIndex(face: Face, codepoint: i32) -> Result[i32, FontErr] {
   let len = face.cmapLen;
   let n = u16In(face.data, "'cmap'", off, len, off + 2)?;
   if n <= 0 {
-    return Result::Err(FontErr::Cmap("the cmap table lists no subtables"));
+    return Result.Err(FontErr.Cmap("the cmap table lists no subtables"));
   }
   if 4 + n * 8 > len {
-    return Result::Err(FontErr::Truncated("the cmap directory (${n} records) runs past the table"));
+    return Result.Err(FontErr.Truncated("the cmap directory (${n} records) runs past the table"));
   }
   // The record scan: remember the first format 12 and the first format 4
   // subtable; 12 wins when both exist (the Unicode full-repertoire
@@ -666,7 +662,7 @@ fn glyphIndex(face: Face, codepoint: i32) -> Result[i32, FontErr] {
     let subOff = u32In(face.data, "'cmap'", off, len, rec + 4)?;
     let at = off + subOff;
     if subOff < 0 || at < off || len - (at - off) < 2 {
-      return Result::Err(FontErr::Cmap("cmap subtable ${i} sits outside the cmap table"));
+      return Result.Err(FontErr.Cmap("cmap subtable ${i} sits outside the cmap table"));
     }
     let fmt = u16In(face.data, "'cmap'", off, len, at)?;
     if fmt == 12 && bestFmt < 12 {
@@ -681,7 +677,7 @@ fn glyphIndex(face: Face, codepoint: i32) -> Result[i32, FontErr] {
     i += 1;
   }
   if best < 0 {
-    return Result::Err(FontErr::Cmap("no format 4 or format 12 cmap subtable found"));
+    return Result.Err(FontErr.Cmap("no format 4 or format 12 cmap subtable found"));
   }
   if bestFmt == 12 {
     cmap12(face, codepoint, best)
@@ -705,8 +701,8 @@ fn advanceById(face: Face, gid: i32) -> f64 {
     face.numHMetrics - 1
   };
   match u16In(face.data, "'hmtx'", face.hmtxOff, face.hmtxLen, face.hmtxOff + 4 * i) {
-    Result::Err(_) => 0.0,
-    Result::Ok(v) => v as f64,
+    Result.Err(_) => 0.0,
+    Result.Ok(v) => v as f64,
   }
 }
 
@@ -717,8 +713,8 @@ fn advanceById(face: Face, gid: i32) -> f64 {
 /// cmap like any other codepoint. Never traps.
 pub fn advance(face: Face, codepoint: i32) -> f64 {
   let gid = match glyphIndex(face, codepoint) {
-    Result::Err(_) => -1,
-    Result::Ok(v) => v,
+    Result.Err(_) => -1,
+    Result.Ok(v) => v,
   };
   advanceById(face, gid)
 }
@@ -733,12 +729,12 @@ pub fn kern(face: Face, left: i32, right: i32) -> f64 {
     return 0.0;
   }
   let lg = match glyphIndex(face, left) {
-    Result::Err(_) => -1,
-    Result::Ok(v) => v,
+    Result.Err(_) => -1,
+    Result.Ok(v) => v,
   };
   let rg = match glyphIndex(face, right) {
-    Result::Err(_) => -1,
-    Result::Ok(v) => v,
+    Result.Err(_) => -1,
+    Result.Ok(v) => v,
   };
   let n = face.kernL.len();
   let mut i = 0;
@@ -794,9 +790,9 @@ pub fn metrics(face: Face, size: f64) -> Metrics {
 /// `ringEnds` carrying each contour's cumulative END segment index (ring
 /// k owns segments `ringEnds[k - 1] .. ringEnds[k]`). A LINE is the
 /// degenerate quad whose control point sits on the chord's midpoint, so
-/// every segment flattens through `geom::flattenQuad` unchanged
+/// every segment flattens through `geom.flattenQuad` unchanged
 /// (`pathPoly` is that walk). Coordinates are FONT UNITS, y-up, baseline
-/// origin — scale and flip through a `geom::Mat2d` at the caller.
+/// origin — scale and flip through a `geom.Mat2d` at the caller.
 /// Treat the fields as read-only (the Face law).
 pub struct Path {
   segs: Array[f64],
@@ -808,20 +804,20 @@ pub fn pathSegCount(path: Path) -> i32 {
   path.segs.len() / 6
 }
 
-/// The walk itself: every segment flattens through `geom::flattenQuad`
+/// The walk itself: every segment flattens through `geom.flattenQuad`
 /// at `tol`, every flattened point crosses `m` (std/geom's `Mat2d`) on
-/// its way into the ring, and the rings land in a `geom::Poly` ready for
-/// `geom::fillRings` — so a typesetter goes `glyphPath` -> `pathPolyT`
+/// its way into the ring, and the rings land in a `geom.Poly` ready for
+/// `geom.fillRings` — so a typesetter goes `glyphPath` -> `pathPolyT`
 /// (the y-down flip is `matCompose(matTranslate(0, h), matScale(s, -s))`)
 /// -> fill with nothing between; `pathPoly` is this walk under the
 /// identity. The flattening tolerance is in DEVICE pixels (the tolerance
 /// the transformed chords are held to) — the same law std/svg's renderer
 /// states. Contours close themselves (the walk ends every ring at its
 /// start point), so the fill's implicit closure joins a point to itself
-/// and paints nothing. `GeomErr::BadArgs` on a non-finite control point
+/// and paints nothing. `GeomErr.BadArgs` on a non-finite control point
 /// or a non-positive or non-finite tolerance (the flattener's own law —
 /// a Path the parser built always carries finite integers).
-pub fn pathPolyT(path: Path, m: geom::Mat2d, tol: f64) -> Result[geom::Poly, geom::GeomErr] {
+pub fn pathPolyT(path: Path, m: geom.Mat2d, tol: f64) -> Result[geom.Poly, geom.GeomErr] {
   let mut xy: Array[f64] = Array.new();
   let mut ends: Array[i32] = Array.new();
   let mut segAt = 0;
@@ -837,14 +833,14 @@ pub fn pathPolyT(path: Path, m: geom::Mat2d, tol: f64) -> Result[geom::Poly, geo
       let cy = path.segs[segAt * 6 + 3];
       let p1x = path.segs[segAt * 6 + 4];
       let p1y = path.segs[segAt * 6 + 5];
-      let pts = geom::flattenQuad((p0x, p0y), (cx, cy), (p1x, p1y), tol)?;
+      let pts = geom.flattenQuad((p0x, p0y), (cx, cy), (p1x, p1y), tol)?;
       let mut i = if first {
         0
       } else {
         2
       };
       while i < pts.len() {
-        let t = geom::matApply(m, pts[i], pts[i + 1]);
+        let t = geom.matApply(m, pts[i], pts[i + 1]);
         xy.push(t.0);
         xy.push(t.1);
         i += 2;
@@ -855,16 +851,16 @@ pub fn pathPolyT(path: Path, m: geom::Mat2d, tol: f64) -> Result[geom::Poly, geo
     ends.push(xy.len() / 2);
     ring += 1;
   }
-  Result::Ok(geom::Poly { xy: xy, ringEnds: ends })
+  Result.Ok(geom.Poly { xy: xy, ringEnds: ends })
 }
 
-/// The path as a fillable `geom::Poly` — one ring per contour, every
+/// The path as a fillable `geom.Poly` — one ring per contour, every
 /// segment flattened at `tol` under the identity map (`pathPolyT` is the
 /// walk and its transformed generalization; this is the
 /// outline -> flattened polygon -> fill chain with no glue). The
 /// refusal law is `pathPolyT`'s.
-pub fn pathPoly(path: Path, tol: f64) -> Result[geom::Poly, geom::GeomErr] {
-  pathPolyT(path, geom::matIdentity(), tol)
+pub fn pathPoly(path: Path, tol: f64) -> Result[geom.Poly, geom.GeomErr] {
+  pathPolyT(path, geom.matIdentity(), tol)
 }
 
 // ---------------------------------------------------------------- glyf --
@@ -876,14 +872,14 @@ pub fn pathPoly(path: Path, tol: f64) -> Result[geom::Poly, geom::GeomErr] {
 pub fn glyphPath(face: Face, codepoint: i32) -> Result[Path, FontErr] {
   let gid = glyphIndex(face, codepoint)?;
   if gid < 0 {
-    return Result::Err(FontErr::NoGlyph("U+${codepoint} maps to no glyph in the cmap"));
+    return Result.Err(FontErr.NoGlyph("U+${codepoint} maps to no glyph in the cmap"));
   }
   if gid >= face.numGlyphs {
     // The mapping itself is the malformed thing here (a corrupt cmap or
     // a wrong numGlyphs), so this is the Cmap variant — glyphPathById's
     // direct-id twin refuses BadTable.
-    return Result::Err(
-      FontErr::Cmap(
+    return Result.Err(
+      FontErr.Cmap(
         "the cmap maps U+${codepoint} to glyph ${gid} beyond numGlyphs ${face.numGlyphs}",
       ),
     );
@@ -896,7 +892,7 @@ pub fn glyphPath(face: Face, codepoint: i32) -> Result[Path, FontErr] {
 /// outside numGlyphs is `BadTable`.
 pub fn glyphPathById(face: Face, gid: i32) -> Result[Path, FontErr] {
   if gid < 0 || gid >= face.numGlyphs {
-    return Result::Err(FontErr::BadTable("glyph ${gid} lies outside numGlyphs ${face.numGlyphs}"));
+    return Result.Err(FontErr.BadTable("glyph ${gid} lies outside numGlyphs ${face.numGlyphs}"));
   }
   // The cycle law's visited set: true while gid is on the component
   // chain being built, cleared on the way up — a diamond passes, a loop
@@ -927,23 +923,23 @@ fn glyphSpan(face: Face, gid: i32) -> Result[(i32, i32), FontErr] {
     u16In(face.data, "'loca'", face.locaOff, face.locaLen, face.locaOff + 2 * (gid + 1))? * 2
   };
   if next < a {
-    return Result::Err(FontErr::BadTable("glyph ${gid}: the loca offsets run backwards"));
+    return Result.Err(FontErr.BadTable("glyph ${gid}: the loca offsets run backwards"));
   }
   if next > face.glyfLen {
-    return Result::Err(FontErr::Truncated("glyph ${gid}'s data runs past the glyf table"));
+    return Result.Err(FontErr.Truncated("glyph ${gid}'s data runs past the glyf table"));
   }
-  Result::Ok((a, next - a))
+  Result.Ok((a, next - a))
 }
 
 // The recursive outline builder: one glyph id to a Path, following
 // composite components with the visited set and the depth cap.
 fn buildGid(face: Face, gid: i32, mut seen: Array[bool], depth: i32) -> Result[Path, FontErr] {
   if depth > 8 {
-    return Result::Err(FontErr::Composite("glyph ${gid}'s composites nest past 8"));
+    return Result.Err(FontErr.Composite("glyph ${gid}'s composites nest past 8"));
   }
   let (off, len) = glyphSpan(face, gid)?;
   if len == 0 {
-    return Result::Ok(Path { segs: Array.new(), ringEnds: Array.new() });
+    return Result.Ok(Path { segs: Array.new(), ringEnds: Array.new() });
   }
   let base = face.glyfOff + off;
   let nc = i16In(face.data, "glyph ${gid}", face.glyfOff, face.glyfLen, base)?;
@@ -953,7 +949,7 @@ fn buildGid(face: Face, gid: i32, mut seen: Array[bool], depth: i32) -> Result[P
     if nc == -1 {
       parseComposite(face, gid, base, len, seen, depth)
     } else {
-      Result::Err(FontErr::BadTable("glyph ${gid} declares ${nc} contours"))
+      Result.Err(FontErr.BadTable("glyph ${gid} declares ${nc} contours"))
     }
   }
 }
@@ -1115,11 +1111,11 @@ fn parseSimple(face: Face, gid: i32, base: i32, len: i32, nc: i32) -> Result[Pat
   let g = "glyph ${gid}";
   if nc == 0 {
     // A span with no contours: the legal empty shape.
-    return Result::Ok(Path { segs: Array.new(), ringEnds: Array.new() });
+    return Result.Ok(Path { segs: Array.new(), ringEnds: Array.new() });
   }
   let endsAt = base + 10;
   if 10 + 2 * nc + 2 > len {
-    return Result::Err(FontErr::Truncated("${g}'s contour ends run past its data"));
+    return Result.Err(FontErr.Truncated("${g}'s contour ends run past its data"));
   }
   // The contour ends: cumulative point indices, non-decreasing.
   let mut ends: Array[i32] = Array.new(nc);
@@ -1128,7 +1124,7 @@ fn parseSimple(face: Face, gid: i32, base: i32, len: i32, nc: i32) -> Result[Pat
   while i < nc {
     let e = u16In(face.data, g, base, len, endsAt + 2 * i)?;
     if e < prev {
-      return Result::Err(FontErr::BadTable("${g}'s contour ends are not monotonic"));
+      return Result.Err(FontErr.BadTable("${g}'s contour ends are not monotonic"));
     }
     ends.push(e);
     prev = e;
@@ -1151,7 +1147,7 @@ fn parseSimple(face: Face, gid: i32, base: i32, len: i32, nc: i32) -> Result[Pat
       let mut k = 0;
       while k < count + 1 {
         if have >= nPts {
-          return Result::Err(FontErr::BadTable("${g}'s flag repeats overshoot ${nPts} points"));
+          return Result.Err(FontErr.BadTable("${g}'s flag repeats overshoot ${nPts} points"));
         }
         flags.push(f);
         have += 1;
@@ -1224,7 +1220,7 @@ fn parseSimple(face: Face, gid: i32, base: i32, len: i32, nc: i32) -> Result[Pat
     start = end + 1;
     c += 1;
   }
-  Result::Ok(Path { segs: segs, ringEnds: ringEnds })
+  Result.Ok(Path { segs: segs, ringEnds: ringEnds })
 }
 
 // The composite glyph outline: components with xy offsets and F2Dot14
@@ -1251,15 +1247,15 @@ fn parseComposite(
     let flags = u16In(face.data, g, base, len, at)?;
     let comp = u16In(face.data, g, base, len, at + 2)?;
     if comp >= face.numGlyphs {
-      return Result::Err(
-        FontErr::BadTable(
+      return Result.Err(
+        FontErr.BadTable(
           "${g}'s component references glyph ${comp} beyond numGlyphs ${face.numGlyphs}",
         ),
       );
     }
     if seen[comp] {
-      return Result::Err(
-        FontErr::Composite("${g}'s component chain returns to glyph ${comp} — a composite cycle"),
+      return Result.Err(
+        FontErr.Composite("${g}'s component chain returns to glyph ${comp} — a composite cycle"),
       );
     }
     seen[comp] = true;
@@ -1277,12 +1273,12 @@ fn parseComposite(
       at += 6;
     }
     if flags & 0x0002 == 0 {
-      return Result::Err(
-        FontErr::Composite("${g} anchors a component by point index — v1 reads xy offsets only"),
+      return Result.Err(
+        FontErr.Composite("${g} anchors a component by point index — v1 reads xy offsets only"),
       );
     }
     if flags & 0x0800 != 0 {
-      return Result::Err(FontErr::Composite("${g} scales its component offsets — outside v1"));
+      return Result.Err(FontErr.Composite("${g} scales its component offsets — outside v1"));
     }
     // The transform: exactly one of SCALE (a = d), XY_SCALE, TWO_BY_TWO;
     // none set is the identity. F2Dot14: the i16 over 16384 — exact
@@ -1320,7 +1316,7 @@ fn parseComposite(
       at += 8;
     }
     if kinds > 1 {
-      return Result::Err(FontErr::BadTable("${g}'s component sets several transform flags"));
+      return Result.Err(FontErr.BadTable("${g}'s component sets several transform flags"));
     }
     // The component's own outline, then the affine into this frame.
     let sub = buildGid(face, comp, seen, depth + 1)?;
@@ -1354,5 +1350,5 @@ fn parseComposite(
       more = false;
     }
   }
-  Result::Ok(Path { segs: segs, ringEnds: ringEnds })
+  Result.Ok(Path { segs: segs, ringEnds: ringEnds })
 }

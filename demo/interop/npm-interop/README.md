@@ -154,8 +154,8 @@ picks the closest candidate from the host's distances). The namespace is
 the wasm import MODULE (`pluralize`, `leven`); the declared name is the
 import FIELD. Because the externs live in an imported unit rather than
 the program root, each field carries the unit prefix — the compiled
-module imports `pluralize.words::pluralizeRaw` — the same
-disambiguation std/clock's `clock::monotonicMs` rides.
+module imports `pluralize.words.pluralizeRaw` — the same
+disambiguation std/clock's `clock.monotonicMs` rides.
 
 `words/src/main.rho` puts the report in a `pub fn report()` and keeps
 `fn main()` as a one-line caller for `rho run`. The split is load
@@ -177,11 +177,11 @@ keys and value types the consumer must supply:
 ```ts
 export interface AppRhoImports {
   "pluralize": {
-    "words::pluralizeRaw"(word: string, count: number): string | null;
-    "words::singularRaw"(word: string): string | null;
+    "words.pluralizeRaw"(word: string, count: number): string | null;
+    "words.singularRaw"(word: string): string | null;
   };
   "leven": {
-    "words::distanceRaw"(a: string, b: string): number;
+    "words.distanceRaw"(a: string, b: string): number;
   };
 }
 ```
@@ -205,10 +205,10 @@ collects the program's stdout through the glue's `write` callback:
 ```js
 imports: {
   pluralize: {
-    "words::pluralizeRaw": (word, count) => pluralize(word, count),
-    "words::singularRaw": (word) => pluralize.singular(word),
+    "words.pluralizeRaw": (word, count) => pluralize(word, count),
+    "words.singularRaw": (word) => pluralize.singular(word),
   },
-  leven: { "words::distanceRaw": (a, b) => leven(a, b) },
+  leven: { "words.distanceRaw": (a, b) => leven(a, b) },
 },
 ```
 
@@ -224,7 +224,7 @@ nearest: achieve (distance 2)
 report() -> 0
 liveObjects() -> 0
 pinned rho output: 4/4 lines, exact
-missing npm fn refused: load: this module imports "leven.words::distanceRaw" — supply it via options.imports
+missing npm fn refused: load: this module imports "leven.words.distanceRaw" — supply it via options.imports
 ```
 
 Real data crossed both ways: i32 counts and noun strings went OUT;
@@ -287,11 +287,11 @@ node_modules and `rho run` through the real CLI):
 
 ```
 == rho-demo-cipher: a rho project importing an npm rho source package ==
-caesar::encode("attack at dawn", 3) = dwwdfn dw gdzq
-caesar::decode(that, 3) = attack at dawn
+caesar.encode("attack at dawn", 3) = dwwdfn dw gdzq
+caesar.decode(that, 3) = attack at dawn
 caesar round trip = rho to the rescue
-roman::toRoman(2026) = MMXXVI
-roman::fromRoman("XLII") = 42
+roman.toRoman(2026) = MMXXVI
+roman.fromRoman("XLII") = 42
 fromRoman(toRoman(41)) = 41
 ```
 

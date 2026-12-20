@@ -16,14 +16,14 @@ import "std/random";
 // plus the value (None/None overflow counts as commuting too).
 fn key(o: Option[i32]) -> (bool, i32) {
   match o {
-    Option::Some(v) => (true, v),
-    Option::None => (false, 0),
+    Option.Some(v) => (true, v),
+    Option.None => (false, 0),
   }
 }
 
 // A law that holds for every i32 pair: checked addition commutes.
 fn commutes(p: (i32, i32)) -> bool {
-  key(checked::add(p.0, p.1)) == key(checked::add(p.1, p.0))
+  key(checked.add(p.0, p.1)) == key(checked.add(p.1, p.0))
 }
 
 fn smallOnly(x: i32) -> bool {
@@ -32,8 +32,8 @@ fn smallOnly(x: i32) -> bool {
 
 // A hand-written generator is the same two closures the built-ins use:
 // draw from the seeded stream (1000..2023 only), shrink toward a floor.
-fn bigOnly(state: random::Xo, size: i32) -> (random::Xo, i32) {
-  let p = random::nextXo(state);
+fn bigOnly(state: random.Xo, size: i32) -> (random.Xo, i32) {
+  let p = random.nextXo(state);
   (p.0, 1000 + (p.1 & 1023) as i32)
 }
 
@@ -49,21 +49,11 @@ fn halve(v: i32) -> Array[i32] {
 fn main() -> i32 {
   // genPair composes two generators, so a two-argument law gets a pair
   // generator that shrinks per component.
-  let i = props::genI32();
-  let ok = props::check(
-    commutes,
-    props::genPair(i.draw, i.shrink, i.draw, i.shrink),
-    200,
-    20261217,
-  );
+  let i = props.genI32();
+  let ok = props.check(commutes, props.genPair(i.draw, i.shrink, i.draw, i.shrink), 200, 20261217);
   println("add commutes: pass=${ok.pass} in ${ok.attempts} draws");
 
-  let bad = props::check(
-    smallOnly,
-    props::Gen[i32] { draw: bigOnly, shrink: halve },
-    200,
-    20261217,
-  );
+  let bad = props.check(smallOnly, props.Gen[i32] { draw: bigOnly, shrink: halve }, 200, 20261217);
   println("every draw is big: pass=${bad.pass} at draw ${bad.attempts}");
   println("first failure: ${bad.failure.unwrapOr(0)}, shrunk to: ${bad.shrunk.unwrapOr(0)}");
   println("the shrunk case still fails: ${!smallOnly(bad.shrunk.unwrapOr(0))}");

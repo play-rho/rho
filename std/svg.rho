@@ -7,11 +7,11 @@
 /// relative twins — moveto, lineto, the horizontal and vertical shorthands,
 /// the two bezier families with their smooth continuations, the elliptical
 /// arc, and closepath. NOTHING ELSE, and nothing silently: any other
-/// letter parses as a pointed `SvgErr::Unsupported` naming the letter and
+/// letter parses as a pointed `SvgErr.Unsupported` naming the letter and
 /// its character position, and the renderer refuses — never a guessed
 /// shape, never a silently wrong output. No <text>, no gradients, no
 /// transform attribute (the caller carries the transform in std/geom's
-/// `Mat2d`), no fill-rule attribute (the caller picks `geom::FillRule`).
+/// `Mat2d`), no fill-rule attribute (the caller picks `geom.FillRule`).
 ///
 /// THE GRAMMAR. Numbers follow the SVG number syntax exactly: an optional
 /// sign, digits with an optional fraction, an optional exponent — and the
@@ -70,11 +70,11 @@
 /// letter: the geometry the numbers describe is not representable, and
 /// the unit never answers a guessed shape.
 ///
-/// THE RENDER. `fillPath` = parse + transform + flatten (`geom::flattenQuad`
-/// / `flattenCubic` at the caller's tolerance) + `geom::fillRings` (the
+/// THE RENDER. `fillPath` = parse + transform + flatten (`geom.flattenQuad`
+/// / `flattenCubic` at the caller's tolerance) + `geom.fillRings` (the
 /// caller's fill rule and color). `strokePath` = the same walk with the
 /// subpaths kept open and their Z state recorded, then every subpath's
-/// outline built through `geom::strokeOutline` at the recipe's width. The
+/// outline built through `geom.strokeOutline` at the recipe's width. The
 /// stroke width is a DEVICE width — the same law `tol` follows: a
 /// transformed path strokes at the width given, not a scaled one (the
 /// canvas-transform model; SVG's own user-unit stroke scaling is
@@ -111,20 +111,20 @@
 ///   // closes; fillPath rasterizes the ring and answers the painted
 ///   // pixel count (the unit square [1,3]x[1,3] covers three pixels
 ///   // under the sampling rule).
-///   let img = image::newImage(4, 4);
-///   let fill = svg::SvgFill {
-///     transform: geom::matIdentity(),
-///     rule: geom::FillRule::Nonzero,
+///   let img = image.newImage(4, 4);
+///   let fill = svg.SvgFill {
+///     transform: geom.matIdentity(),
+///     rule: geom.FillRule.Nonzero,
 ///     tol: 0.25,
 ///     r: 255,
 ///     g: 0,
 ///     b: 0,
 ///   };
-///   let painted = svg::fillPath(img, "M1 1H3V3Z", fill).mapErr(fn(e) => svg::errMsg(e))?;
+///   let painted = svg.fillPath(img, "M1 1H3V3Z", fill).mapErr(fn(e) => svg.errMsg(e))?;
 ///   println(painted);
 ///   // Pixel (1, 1) rides the buffer as three bytes: red, green, blue.
 ///   println("${img.pixels[15]} ${img.pixels[16]} ${img.pixels[17]}");
-///   Result::Ok(0)
+///   Result.Ok(0)
 /// }
 /// ```
 
@@ -146,9 +146,9 @@ pub enum SvgErr {
 /// The short reason of the failure, whatever its class.
 pub fn errMsg(e: SvgErr) -> string {
   match e {
-    SvgErr::Unsupported(m, _) => m,
-    SvgErr::Malformed(m, _) => m,
-    SvgErr::BadArgs(m, _) => m,
+    SvgErr.Unsupported(m, _) => m,
+    SvgErr.Malformed(m, _) => m,
+    SvgErr.BadArgs(m, _) => m,
   }
 }
 
@@ -156,9 +156,9 @@ pub fn errMsg(e: SvgErr) -> string {
 /// argument-level refusals).
 pub fn errPos(e: SvgErr) -> i32 {
   match e {
-    SvgErr::Unsupported(_, p) => p,
-    SvgErr::Malformed(_, p) => p,
-    SvgErr::BadArgs(_, p) => p,
+    SvgErr.Unsupported(_, p) => p,
+    SvgErr.Malformed(_, p) => p,
+    SvgErr.BadArgs(_, p) => p,
   }
 }
 
@@ -167,20 +167,20 @@ pub fn errPos(e: SvgErr) -> i32 {
 /// conversion (spec/style.md's error convention) — the geometry reason
 /// rides a `BadArgs` whose position is 0, the argument-level spelling,
 /// so `errMsg`/`errPos` read a bridged refusal like any other.
-impl From[geom::GeomErr] for SvgErr {
-  fn from(e: geom::GeomErr) -> SvgErr {
-    return SvgErr::BadArgs(geom::errMsg(e), 0);
+impl From[geom.GeomErr] for SvgErr {
+  fn from(e: geom.GeomErr) -> SvgErr {
+    return SvgErr.BadArgs(geom.errMsg(e), 0);
   }
 }
 
 /// The paint recipe `fillPath` renders with: the device transform (an
-/// identity `geom::Mat2d` draws the path's own coordinates), the fill rule,
+/// identity `geom.Mat2d` draws the path's own coordinates), the fill rule,
 /// the flattening tolerance in DEVICE pixels (`geom`'s flattening law —
 /// 0.25 is a good screen-quality default), and the fill color, clamped
 /// into 0..255 per channel like every geom fill.
 pub struct SvgFill {
-  transform: geom::Mat2d,
-  rule: geom::FillRule,
+  transform: geom.Mat2d,
+  rule: geom.FillRule,
   tol: f64,
   r: i32,
   g: i32,
@@ -195,11 +195,11 @@ pub struct SvgFill {
 /// like every geom fill. The outline paints with the nonzero rule — the
 /// stroke law, not a choice.
 pub struct SvgStroke {
-  transform: geom::Mat2d,
+  transform: geom.Mat2d,
   tol: f64,
   width: f64,
-  cap: geom::LineCap,
-  join: geom::LineJoin,
+  cap: geom.LineCap,
+  join: geom.LineJoin,
   miterLimit: f64,
   r: i32,
   g: i32,
@@ -220,7 +220,7 @@ pub struct Subpaths {
 
 // ------------------------------------------------------------ scanner --
 
-// SVG whitespace: space, tab, CR, LF, FF. NOT text::isAsciiWhitespace's
+// SVG whitespace: space, tab, CR, LF, FF. NOT text.isAsciiWhitespace's
 // set — that predicate takes the four layout characters (space, \t, \n,
 // \r) and leaves out FF, which SVG's grammar counts as whitespace — so
 // the unit keeps its own five-character test.
@@ -277,7 +277,7 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
   let n = cs.len();
   let start = skipSep(cs, pos);
   if start >= n {
-    return Result::Err(SvgErr::Malformed("missing number", start));
+    return Result.Err(SvgErr.Malformed("missing number", start));
   }
   let mut p = start;
   let mut neg = false;
@@ -317,7 +317,7 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
     }
   }
   if nInt == 0 && nFrac == 0 {
-    return Result::Err(SvgErr::Malformed("bad number", start));
+    return Result.Err(SvgErr.Malformed("bad number", start));
   }
   let mut v = intPart + fracPart / fracScale;
   // The exponent: e/E, optional sign, REQUIRED digits — "1e" refuses at
@@ -346,7 +346,7 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
       q += 1;
     }
     if nExp == 0 {
-      return Result::Err(SvgErr::Malformed("bad number exponent", p));
+      return Result.Err(SvgErr.Malformed("bad number exponent", p));
     }
     let mut e = exp;
     let mut pw = 1.0;
@@ -369,9 +369,9 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
     v = -v;
   }
   if !finOk(v) {
-    return Result::Err(SvgErr::Malformed("non-finite number", start));
+    return Result.Err(SvgErr.Malformed("non-finite number", start));
   }
-  Result::Ok((v, p))
+  Result.Ok((v, p))
 }
 
 // One x-y pair at (or after) `pos`: both numbers, separated by whitespace
@@ -380,7 +380,7 @@ fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
 fn readPair(cs: Array[char], pos: i32) -> Result[(f64, f64, i32), SvgErr] {
   let x = readNumber(cs, pos)?;
   let y = readNumber(cs, x.1)?;
-  Result::Ok((x.0, y.0, y.1))
+  Result.Ok((x.0, y.0, y.1))
 }
 
 // One arc flag at (or after) `pos`: the grammar's token is the single
@@ -390,23 +390,23 @@ fn readPair(cs: Array[char], pos: i32) -> Result[(f64, f64, i32), SvgErr] {
 fn readFlag(cs: Array[char], pos: i32) -> Result[(bool, i32), SvgErr] {
   let start = skipSep(cs, pos);
   if start >= cs.len() {
-    return Result::Err(SvgErr::Malformed("missing arc flag", start));
+    return Result.Err(SvgErr.Malformed("missing arc flag", start));
   }
   let c = cs[start] as i32;
   if c == 48 {
-    Result::Ok((false, start + 1))
+    Result.Ok((false, start + 1))
   } else {
     if c == 49 {
-      Result::Ok((true, start + 1))
+      Result.Ok((true, start + 1))
     } else {
-      Result::Err(SvgErr::Malformed("arc flag must be 0 or 1", start))
+      Result.Err(SvgErr.Malformed("arc flag must be 0 or 1", start))
     }
   }
 }
 
 // Push (x, y) transformed into device space onto the ring run.
-fn pushPt(mut xy: Array[f64], m: geom::Mat2d, x: f64, y: f64) {
-  let p = geom::matApply(m, x, y);
+fn pushPt(mut xy: Array[f64], m: geom.Mat2d, x: f64, y: f64) {
+  let p = geom.matApply(m, x, y);
   xy.push(p.0);
   xy.push(p.1);
 }
@@ -419,7 +419,7 @@ fn pushPt(mut xy: Array[f64], m: geom::Mat2d, x: f64, y: f64) {
 // was checked finite, the tolerance checked at entry), kept total.
 fn appendCubic(
   mut xy: Array[f64],
-  m: geom::Mat2d,
+  m: geom.Mat2d,
   cx: f64,
   cy: f64,
   x1: f64,
@@ -430,23 +430,23 @@ fn appendCubic(
   y: f64,
   tol: f64,
 ) -> Result[i32, SvgErr] {
-  let p0 = geom::matApply(m, cx, cy);
-  let q1 = geom::matApply(m, x1, y1);
-  let q2 = geom::matApply(m, x2, y2);
-  let p3 = geom::matApply(m, x, y);
-  let pts = geom::flattenCubic(p0, q1, q2, p3, tol)?;
+  let p0 = geom.matApply(m, cx, cy);
+  let q1 = geom.matApply(m, x1, y1);
+  let q2 = geom.matApply(m, x2, y2);
+  let p3 = geom.matApply(m, x, y);
+  let pts = geom.flattenCubic(p0, q1, q2, p3, tol)?;
   let mut k = 2;
   while k < pts.len() {
     xy.push(pts[k]);
     k += 1;
   }
-  Result::Ok(pts.len() / 2 - 1)
+  Result.Ok(pts.len() / 2 - 1)
 }
 
 // One quadratic segment, the same law as appendCubic.
 fn appendQuad(
   mut xy: Array[f64],
-  m: geom::Mat2d,
+  m: geom.Mat2d,
   cx: f64,
   cy: f64,
   x1: f64,
@@ -455,16 +455,16 @@ fn appendQuad(
   y: f64,
   tol: f64,
 ) -> Result[i32, SvgErr] {
-  let p0 = geom::matApply(m, cx, cy);
-  let q1 = geom::matApply(m, x1, y1);
-  let p2 = geom::matApply(m, x, y);
-  let pts = geom::flattenQuad(p0, q1, p2, tol)?;
+  let p0 = geom.matApply(m, cx, cy);
+  let q1 = geom.matApply(m, x1, y1);
+  let p2 = geom.matApply(m, x, y);
+  let pts = geom.flattenQuad(p0, q1, p2, tol)?;
   let mut k = 2;
   while k < pts.len() {
     xy.push(pts[k]);
     k += 1;
   }
-  Result::Ok(pts.len() / 2 - 1)
+  Result.Ok(pts.len() / 2 - 1)
 }
 
 // One elliptical arc segment (A a), per THE ARC in the module header: the
@@ -476,7 +476,7 @@ fn appendQuad(
 // endpoints distinct (the caller applies the omission and lineto laws).
 fn appendArc(
   xy: Array[f64],
-  m: geom::Mat2d,
+  m: geom.Mat2d,
   cx: f64,
   cy: f64,
   rxIn: f64,
@@ -499,9 +499,9 @@ fn appendArc(
   } else {
     ryIn
   };
-  let phi = rotDeg * math::pi() / 180.0;
-  let cosP = math::cos(phi);
-  let sinP = math::sin(phi);
+  let phi = rotDeg * math.pi() / 180.0;
+  let cosP = math.cos(phi);
+  let sinP = math.sin(phi);
   // Step 1: the chord's midpoint coordinates in the ellipse's own frame.
   let dx2 = (cx - x) / 2.0;
   let dy2 = (cy - y) / 2.0;
@@ -543,25 +543,25 @@ fn appendArc(
   let uy = (y1p - cYp) / ry;
   let vx = (-x1p - cXp) / rx;
   let vy = (-y1p - cYp) / ry;
-  let th1 = math::atan2(uy, ux);
-  let mut dth = math::atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  let th1 = math.atan2(uy, ux);
+  let mut dth = math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
   if !sweep && dth > 0.0 {
-    dth = dth - 2.0 * math::pi();
+    dth = dth - 2.0 * math.pi();
   }
   if sweep && dth < 0.0 {
-    dth = dth + 2.0 * math::pi();
+    dth = dth + 2.0 * math.pi();
   }
   // The representable-range refusal: an absurd radius beside an absurd
   // coordinate can overflow the arithmetic above; the geometry is not
   // representable and the unit refuses at the arc letter (THE ARC law) —
   // never a non-finite point slipped into a ring.
   if !finOk(rx) || !finOk(ry) || !finOk(cX) || !finOk(cY) || !finOk(th1) || !finOk(dth) {
-    return Result::Err(SvgErr::Malformed("arc out of representable range", letter));
+    return Result.Err(SvgErr.Malformed("arc out of representable range", letter));
   }
   // The exact cubic splitting: a slice of the elliptical parameterization
   // is exactly a cubic bezier (k = 4/3 tan(span/4)), so the arc walks
   // into at most ceil(|dth| / 90deg) slices and each rides appendCubic.
-  let halfPi = math::pi() / 2.0;
+  let halfPi = math.pi() / 2.0;
   let aDth = if dth < 0.0 {
     -dth
   } else {
@@ -575,7 +575,7 @@ fn appendArc(
     n = 1;
   }
   let span = dth / n as f64;
-  let k = 4.0 / 3.0 * math::tan(span / 4.0);
+  let k = 4.0 / 3.0 * math.tan(span / 4.0);
   // The declared endpoints stay bit-exact ring joints: the first slice's
   // anchor is the walk's current point and the last slice's end is the
   // arc's declared endpoint, the trig's re-derivation of them shifted
@@ -585,10 +585,10 @@ fn appendArc(
   while i <= n {
     let ta = th1 + span * (i - 1) as f64;
     let tb = th1 + span * i as f64;
-    let cta = math::cos(ta);
-    let sta = math::sin(ta);
-    let ctb = math::cos(tb);
-    let stb = math::sin(tb);
+    let cta = math.cos(ta);
+    let sta = math.sin(ta);
+    let ctb = math.cos(tb);
+    let stb = math.sin(tb);
     let pax = cX + rx * cta * cosP - ry * sta * sinP;
     let pay = cY + rx * cta * sinP + ry * sta * cosP;
     let dax = -rx * sta * cosP - ry * cta * sinP;
@@ -624,27 +624,27 @@ fn appendArc(
     total += appendCubic(xy, m, ax, ay, c1x, c1y, c2x, c2y, bx, by, tol)?;
     i += 1;
   }
-  Result::Ok(total)
+  Result.Ok(total)
 }
 
 // The ring open at (cx, cy): a drawing command with no ring running starts
 // one at the current point (THE WALK law — after a Z that is the closed
 // subpath's start, at the path's head it is (0, 0)).
-fn openRing(xy: Array[f64], m: geom::Mat2d, cx: f64, cy: f64, ringOpen: bool) -> bool {
+fn openRing(xy: Array[f64], m: geom.Mat2d, cx: f64, cy: f64, ringOpen: bool) -> bool {
   if !ringOpen {
     pushPt(xy, m, cx, cy);
   }
   true
 }
 
-/// Walk a `d` attribute into a `geom::Poly` — one ring per subpath, every
+/// Walk a `d` attribute into a `geom.Poly` — one ring per subpath, every
 /// point already transformed into device space — without painting. THE
 /// SUBSET, THE GRAMMAR and THE WALK in the module header carry the laws.
 /// `Unsupported`/`Malformed` name the exact character; `BadArgs` refuses a
 /// non-positive or non-finite `tol` (the argument level, pos 0).
-pub fn pathPoly(d: string, transform: geom::Mat2d, tol: f64) -> Result[geom::Poly, SvgErr] {
+pub fn pathPoly(d: string, transform: geom.Mat2d, tol: f64) -> Result[geom.Poly, SvgErr] {
   let sp = walkSubpaths(d, transform, tol)?;
-  Result::Ok(geom::Poly { xy: sp.xy, ringEnds: sp.ends })
+  Result.Ok(geom.Poly { xy: sp.xy, ringEnds: sp.ends })
 }
 
 /// Walk a `d` attribute into the open subpaths a stroke needs: the same
@@ -653,7 +653,7 @@ pub fn pathPoly(d: string, transform: geom::Mat2d, tol: f64) -> Result[geom::Pol
 /// closed subpath strokes with joins all around and no caps. THE ARC and
 /// THE RENDER in the module header carry the laws; the refusals are
 /// `pathPoly`'s.
-pub fn pathStrokes(d: string, transform: geom::Mat2d, tol: f64) -> Result[Subpaths, SvgErr] {
+pub fn pathStrokes(d: string, transform: geom.Mat2d, tol: f64) -> Result[Subpaths, SvgErr] {
   walkSubpaths(d, transform, tol)
 }
 
@@ -661,9 +661,9 @@ pub fn pathStrokes(d: string, transform: geom::Mat2d, tol: f64) -> Result[Subpat
 // `xy`, its cumulative end in `ends`, its Z state in `closed`; the fills
 // wrap the first two into a Poly (the implicit closing is the fills' own
 // law), the stroke walks all three.
-fn walkSubpaths(d: string, transform: geom::Mat2d, tol: f64) -> Result[Subpaths, SvgErr] {
+fn walkSubpaths(d: string, transform: geom.Mat2d, tol: f64) -> Result[Subpaths, SvgErr] {
   if !(tol > 0.0) || !finOk(tol) {
-    return Result::Err(SvgErr::BadArgs("tolerance must be positive and finite", 0));
+    return Result.Err(SvgErr.BadArgs("tolerance must be positive and finite", 0));
   }
   let cs = d.chars();
   let n = cs.len();
@@ -1207,12 +1207,10 @@ fn walkSubpaths(d: string, transform: geom::Mat2d, tol: f64) -> Result[Subpaths,
                         // A letter outside THE SUBSET: the pointed refusal
                         // THE SUBSET promises — named, never guessed.
                         let ch = cs[letter];
-                        return Result::Err(
-                          SvgErr::Unsupported("unsupported command ${ch}", letter),
-                        );
+                        return Result.Err(SvgErr.Unsupported("unsupported command ${ch}", letter));
                       } else {
                         let ch = cs[letter];
-                        return Result::Err(SvgErr::Malformed("unexpected character ${ch}", letter));
+                        return Result.Err(SvgErr.Malformed("unexpected character ${ch}", letter));
                       }
                     }
                   }
@@ -1229,7 +1227,7 @@ fn walkSubpaths(d: string, transform: geom::Mat2d, tol: f64) -> Result[Subpaths,
     ends.push(xy.len() / 2);
     closedFlags.push(false);
   }
-  Result::Ok(Subpaths { xy: xy, ends: ends, closed: closedFlags })
+  Result.Ok(Subpaths { xy: xy, ends: ends, closed: closedFlags })
 }
 
 // One A/a segment's append decision, shared by the first and repeated
@@ -1239,7 +1237,7 @@ fn walkSubpaths(d: string, transform: geom::Mat2d, tol: f64) -> Result[Subpaths,
 // its flattened slices. Answers the ring-open state.
 fn arcSegment(
   xy: Array[f64],
-  m: geom::Mat2d,
+  m: geom.Mat2d,
   cx: f64,
   cy: f64,
   rx: f64,
@@ -1256,14 +1254,14 @@ fn arcSegment(
   if rx == 0.0 || ry == 0.0 {
     let ro = openRing(xy, m, cx, cy, ringOpen);
     pushPt(xy, m, x, y);
-    Result::Ok(ro)
+    Result.Ok(ro)
   } else {
     if x == cx && y == cy {
-      Result::Ok(ringOpen)
+      Result.Ok(ringOpen)
     } else {
       let ro = openRing(xy, m, cx, cy, ringOpen);
       appendArc(xy, m, cx, cy, rx, ry, rot, largeArc, sweep, x, y, tol, letter)?;
-      Result::Ok(ro)
+      Result.Ok(ro)
     }
   }
 }
@@ -1273,7 +1271,7 @@ fn arcSegment(
 // current point (2*current - ctrl); any other command means "the current
 // point itself".
 /// Parse (THE RENDER pipeline's first half) and paint: the path walk
-/// completes entirely, then `geom::fillRings` paints the rings with the
+/// completes entirely, then `geom.fillRings` paints the rings with the
 /// fill's rule and color. The image's pixel buffer mutates in place; a
 /// refused path never leaves it half-painted. Answers the number of
 /// pixels written.
@@ -1281,13 +1279,13 @@ fn arcSegment(
 /// # Example
 ///
 /// Prints `3` — the unit square's painted pixels — then `255 0 0`, pixel (1, 1)'s three bytes.
-pub fn fillPath(img: image::Image, d: string, fill: SvgFill) -> Result[i32, SvgErr] {
+pub fn fillPath(img: image.Image, d: string, fill: SvgFill) -> Result[i32, SvgErr] {
   if img.width < 1 || img.height < 1 {
-    return Result::Err(SvgErr::BadArgs("fill needs a non-empty image", 0));
+    return Result.Err(SvgErr.BadArgs("fill needs a non-empty image", 0));
   }
   let poly = pathPoly(d, fill.transform, fill.tol)?;
-  let painted = geom::fillRings(img, poly, fill.rule, fill.r, fill.g, fill.b)?;
-  Result::Ok(painted)
+  let painted = geom.fillRings(img, poly, fill.rule, fill.r, fill.g, fill.b)?;
+  Result.Ok(painted)
 }
 
 /// Parse (THE RENDER pipeline's stroke half) and stroke: the path walk
@@ -1302,18 +1300,18 @@ pub fn fillPath(img: image::Image, d: string, fill: SvgFill) -> Result[i32, SvgE
 /// writes law). The argument-level refusals mirror `fillPath`'s, plus
 /// the stroke recipe's own (a non-positive width, a negative miter
 /// limit, an outline the recipe's own numbers overflow).
-pub fn strokePath(img: image::Image, d: string, s: SvgStroke) -> Result[i32, SvgErr] {
+pub fn strokePath(img: image.Image, d: string, s: SvgStroke) -> Result[i32, SvgErr] {
   if img.width < 1 || img.height < 1 {
-    return Result::Err(SvgErr::BadArgs("stroke needs a non-empty image", 0));
+    return Result.Err(SvgErr.BadArgs("stroke needs a non-empty image", 0));
   }
   if !(s.width > 0.0) || !finOk(s.width) {
-    return Result::Err(SvgErr::BadArgs("width must be positive and finite", 0));
+    return Result.Err(SvgErr.BadArgs("width must be positive and finite", 0));
   }
   if !finOk(s.miterLimit) || s.miterLimit < 0.0 {
-    return Result::Err(SvgErr::BadArgs("miter limit must be non-negative and finite", 0));
+    return Result.Err(SvgErr.BadArgs("miter limit must be non-negative and finite", 0));
   }
   if !(s.tol > 0.0) || !finOk(s.tol) {
-    return Result::Err(SvgErr::BadArgs("tolerance must be positive and finite", 0));
+    return Result.Err(SvgErr.BadArgs("tolerance must be positive and finite", 0));
   }
   let sp = walkSubpaths(d, s.transform, s.tol)?;
   let nPts = sp.xy.len() / 2;
@@ -1321,7 +1319,7 @@ pub fn strokePath(img: image::Image, d: string, s: SvgStroke) -> Result[i32, Svg
   // one pixel moves (THE RENDER's no-half-paint law — a miter tip
   // past f64's range lands here as an infinite point, and the fill's
   // own refusal would come too late for the earlier subpaths).
-  let mut outlines: Array[geom::Poly] = Array.new();
+  let mut outlines: Array[geom.Poly] = Array.new();
   let mut start = 0;
   let mut k = 0;
   while k < sp.ends.len() {
@@ -1342,7 +1340,7 @@ pub fn strokePath(img: image::Image, d: string, s: SvgStroke) -> Result[i32, Svg
         sub.push(sp.xy[i]);
         i += 1;
       }
-      let poly = geom::strokeOutline(
+      let poly = geom.strokeOutline(
         sub,
         sp.closed[k],
         s.width,
@@ -1354,7 +1352,7 @@ pub fn strokePath(img: image::Image, d: string, s: SvgStroke) -> Result[i32, Svg
       let mut j = 0;
       while j < poly.xy.len() {
         if !finOk(poly.xy[j]) {
-          return Result::Err(SvgErr::BadArgs("stroke outline not representable", 0));
+          return Result.Err(SvgErr.BadArgs("stroke outline not representable", 0));
         }
         j += 1;
       }
@@ -1367,8 +1365,8 @@ pub fn strokePath(img: image::Image, d: string, s: SvgStroke) -> Result[i32, Svg
   let mut total = 0;
   let mut p = 0;
   while p < outlines.len() {
-    total += geom::fillRings(img, outlines.get(p), geom::FillRule::Nonzero, s.r, s.g, s.b)?;
+    total += geom.fillRings(img, outlines.get(p), geom.FillRule.Nonzero, s.r, s.g, s.b)?;
     p += 1;
   }
-  Result::Ok(total)
+  Result.Ok(total)
 }

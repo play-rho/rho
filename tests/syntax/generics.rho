@@ -24,34 +24,34 @@ enum Stack[T] {
 
 fn depth[T](s: Stack[T]) -> i32 {
   match s {
-    Stack::Top(_, rest) => 1 + depth(rest),
-    Stack::Bottom => 0,
+    Stack.Top(_, rest) => 1 + depth(rest),
+    Stack.Bottom => 0,
   }
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqI32(s, "a generic function instantiates per call site", 5, id(5));
-  let s = test::eqStr(s, "the same name is its own copy per type", "five", id("five"));
+  let s = test.eqI32(s, "a generic function instantiates per call site", 5, id(5));
+  let s = test.eqStr(s, "the same name is its own copy per type", "five", id("five"));
 
   let p = Pair[bool] { first: true, second: false };
-  let s = test::eqBool(
+  let s = test.eqBool(
     s,
     "a generic inherent impl method returns its own type",
     false,
     p.swapped().first,
   );
 
-  let deep: Stack[i32] = Stack::Top(3, Stack::Top(2, Stack::Top(1, Stack::Bottom)));
-  let s = test::eqI32(s, "generic enums recurse like any enum", 3, depth(deep));
+  let deep: Stack[i32] = Stack.Top(3, Stack.Top(2, Stack.Top(1, Stack.Bottom)));
+  let s = test.eqI32(s, "generic enums recurse like any enum", 3, depth(deep));
 
-  let deeper: Stack[string] = Stack::Top(
+  let deeper: Stack[string] = Stack.Top(
     "a",
-    Stack::Top("b", Stack::Top("c", Stack::Top("d", Stack::Bottom))),
+    Stack.Top("b", Stack.Top("c", Stack.Top("d", Stack.Bottom))),
   );
-  let s = test::eqI32(s, "monomorphic self-recursion compiles per instantiation", 4, depth(deeper));
+  let s = test.eqI32(s, "monomorphic self-recursion compiles per instantiation", 4, depth(deeper));
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

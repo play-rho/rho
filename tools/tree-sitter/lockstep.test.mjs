@@ -158,7 +158,7 @@ describe("tree-sitter rho lockstep", () => {
     // construct the corpus has not reached yet, this goes red here.
     const guards = [
       ["struct literal with punning and update", 'fn f() -> i32 {\n  let base = Point { x: 1, y: 2 };\n  let p = Point { x: 3, ..base };\n  p.x + p.y\n}\nstruct Point {\n  x: i32,\n  y: i32,\n}\n'],
-      ["legacy :: path and variant pattern", 'enum R {\n  Ok(i32),\n  Bad,\n}\nfn f(r: R) -> i32 {\n  match r {\n    R::Ok(v) => v,\n    R::Bad => 0,\n  }\n}\n'],
+      ["dotted path and variant pattern", 'enum R {\n  Ok(i32),\n  Bad,\n}\nfn f(r: R) -> i32 {\n  match r {\n    R.Ok(v) => v,\n    R.Bad => 0,\n  }\n}\n'],
       ["current . path in expressions", 'fn f(s: string) -> i32 {\n  s.len()\n}\n'],
       ["string interpolation with format spec", 'fn f(v: f64) -> string {\n  "${v:.2} and ${v:08}"\n}\n'],
       ["generics with bounds", 'struct Box[T: Draw + Hashable] {\n  item: T,\n}\ntrait Draw {\n  fn draw(self) -> string;\n}\n'],

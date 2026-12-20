@@ -18,51 +18,51 @@ import "../shared/srcin.rho";
 
 // Parse one INI source, check the exact line it must produce, and print
 // it: the JSON document or the positioned diagnostic.
-fn jsonCase(s: test::Suite, label: string, want: string, src: Bytes) -> test::Suite {
-  let r = ini::parse(src);
+fn jsonCase(s: test.Suite, label: string, want: string, src: Bytes) -> test.Suite {
+  let r = ini.parse(src);
   let mut out = "";
   match r {
-    Result::Ok(plan) => {
+    Result.Ok(plan) => {
       out = "ok";
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out = "err ${e.line}:${e.col}: ${e.msg}";
     },
   }
   let line = "${label}: ${out}";
-  let s = test::eqStr(s, label, want, line);
+  let s = test.eqStr(s, label, want, line);
   println(line);
   s
 }
 
 // Parse and render the normalized INI form, checked the same way.
-fn iniCase(s: test::Suite, label: string, want: string, src: Bytes) -> test::Suite {
-  let r = ini::parse(src);
+fn iniCase(s: test.Suite, label: string, want: string, src: Bytes) -> test.Suite {
+  let r = ini.parse(src);
   let mut out = "";
   match r {
-    Result::Ok(plan) => {
+    Result.Ok(plan) => {
       out = "ok";
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       out = "err ${e.line}:${e.col}: ${e.msg}";
     },
   }
   let line = "${label}: ${out}";
-  let s = test::eqStr(s, label, want, line);
+  let s = test.eqStr(s, label, want, line);
   println(line);
   s
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   // A. The document, through both outputs: sections, top-level keys,
   // quoting, escapes (known, and literal unknown), single quotes,
   // trimmed spaces, comments.
   let linesA: Array[string] = ["# config\nname = rho\nport = 8080\n\n[server]\nhost = example.com\npaths = \"C:\\\\Program Files\\rho;C:\\bin\"\nmulti = \"line1\\nline2\"\nplain = 'no \\n escapes'\n"];
-  let tA = srcin::buildSrc(linesA);
-  let ra = ini::parse(tA.src);
-  let mut planA = ini::IniPlan {
+  let tA = srcin.buildSrc(linesA);
+  let ra = ini.parse(tA.src);
+  let mut planA = ini.IniPlan {
     segs: Array.new(),
     valStart: Array.new(),
     valEnd: Array.new(),
@@ -74,26 +74,26 @@ fn main() -> i32 {
   };
   let mut gotA = false;
   match ra {
-    Result::Ok(p) => {
+    Result.Ok(p) => {
       planA = p;
       gotA = true;
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("A err: ${e.line}:${e.col}: ${e.msg}");
     },
   }
   let parseLineA = "A parses: ${gotA}";
-  let s = test::eqStr(s, "A parses", "A parses: true", parseLineA);
+  let s = test.eqStr(s, "A parses", "A parses: true", parseLineA);
   println(parseLineA);
   let mut docA = "";
   if gotA {
-    if let Option::Some(doc) = string::from_bytes(ini::writeJson(tA.src, planA)) {
+    if let Option.Some(doc) = string.from_bytes(ini.writeJson(tA.src, planA)) {
       docA = doc;
     }
   }
   // The std writer's bytes are the document, trailing newline included;
   // the check pins them and print adds none.
-  let s = test::eqStr(s, "A document", "{\"\":{\"name\":\"rho\",\"port\":\"8080\"},\"server\":{\"host\":\"example.com\",\"paths\":\"C:\\\\Program Files\\rho;C:\\\\bin\",\"multi\":\"line1\\nline2\",\"plain\":\"no \\\\n escapes\"}}\n", docA);
+  let s = test.eqStr(s, "A document", "{\"\":{\"name\":\"rho\",\"port\":\"8080\"},\"server\":{\"host\":\"example.com\",\"paths\":\"C:\\\\Program Files\\rho;C:\\\\bin\",\"multi\":\"line1\\nline2\",\"plain\":\"no \\\\n escapes\"}}\n", docA);
   print(docA);
 
   // B. Errors, each with its position.
@@ -133,9 +133,9 @@ fn main() -> i32 {
   // reopened section merges into its first position — pinned by both
   // output forms below.
   let linesC: Array[string] = ["k = one\n[a]\nx = 1\n[b]\ny = 2\n[a]\nk = two\nx = 3\n"];
-  let tC = srcin::buildSrc(linesC);
-  let rc = ini::parse(tC.src);
-  let mut planC = ini::IniPlan {
+  let tC = srcin.buildSrc(linesC);
+  let rc = ini.parse(tC.src);
+  let mut planC = ini.IniPlan {
     segs: Array.new(),
     valStart: Array.new(),
     valEnd: Array.new(),
@@ -147,47 +147,47 @@ fn main() -> i32 {
   };
   let mut gotC = false;
   match rc {
-    Result::Ok(p) => {
+    Result.Ok(p) => {
       planC = p;
       gotC = true;
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("C err: ${e.line}:${e.col}: ${e.msg}");
     },
   }
   let parseLineC = "C parses: ${gotC}";
-  let s = test::eqStr(s, "C parses", "C parses: true", parseLineC);
+  let s = test.eqStr(s, "C parses", "C parses: true", parseLineC);
   println(parseLineC);
   let mut docC = "";
   let mut iniC = "";
   if gotC {
-    if let Option::Some(doc) = string::from_bytes(ini::writeJson(tC.src, planC)) {
+    if let Option.Some(doc) = string.from_bytes(ini.writeJson(tC.src, planC)) {
       docC = doc;
     }
-    if let Option::Some(doc) = string::from_bytes(ini::writeIni(tC.src, planC)) {
+    if let Option.Some(doc) = string.from_bytes(ini.writeIni(tC.src, planC)) {
       iniC = doc;
     }
   }
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "C document",
     "{\"\":{\"k\":\"one\"},\"a\":{\"x\":\"3\",\"k\":\"two\"},\"b\":{\"y\":\"2\"}}\n",
     docC,
   );
   print(docC);
-  let s = test::eqStr(s, "C ini", "k = one\n[a]\nx = 3\nk = two\n[b]\ny = 2\n", iniC);
+  let s = test.eqStr(s, "C ini", "k = one\n[a]\nx = 3\nk = two\n[b]\ny = 2\n", iniC);
   print(iniC);
 
   // D. The output format, checked against the real JSON library: the
   // document shape reparses and round-trips byte-exactly.
   let doc = "{\"\":{\"k\":\"v\"},\"s\":{\"n\":\"1\"}}";
-  let rt = json::parse(doc.intoBytes());
+  let rt = json.parse(doc.intoBytes());
   let mut rtOk = false;
-  if let Result::Ok(v) = rt {
-    rtOk = json::bytesEqual(json::serialize(v), doc.intoBytes());
+  if let Result.Ok(v) = rt {
+    rtOk = json.bytesEqual(json.serialize(v), doc.intoBytes());
   }
   let rtLine = "format reparses and round-trips: ${rtOk}";
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "format reparses and round-trips",
     "format reparses and round-trips: true",
@@ -197,8 +197,8 @@ fn main() -> i32 {
 
   // The failure lines name the broken check and both sides of it; `rho
   // test` shows them under the failing result line.
-  if test::failed(s) {
-    println(test::report(s));
+  if test.failed(s) {
+    println(test.report(s));
   }
-  test::exitCode(s)
+  test.exitCode(s)
 }

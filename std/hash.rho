@@ -82,8 +82,8 @@
 ///   // Empty input absorbs no bytes: the digest IS the offset basis.
 ///   // The string and Bytes entry points digest the same UTF-8 bytes,
 ///   // so the same text hashes identically through either one.
-///   println(hash::u32Hex(hash::fnv1a32("")));
-///   println(hash::u32Hex(hash::fnv1a32("hello")));
+///   println(hash.u32Hex(hash.fnv1a32("")));
+///   println(hash.u32Hex(hash.fnv1a32("hello")));
 ///   0
 /// }
 /// ```
@@ -102,15 +102,15 @@ import "text.rho";
 /// digits, so the width floor always answers exactly eight, lower case.
 /// The hash driver pins the two spellings agreeing on the corner values.
 pub fn u32Hex(v: i32) -> string {
-  hex::encodeI32(v, 8, false)
+  hex.encodeI32(v, 8, false)
 }
 
 /// `v` as unsigned 64-bit hexadecimal, 16 lower-case digits, most
-/// significant first — one line over `hex::encodeI64(v, 16, false)`, the
+/// significant first — one line over `hex.encodeI64(v, 16, false)`, the
 /// same fixed-width agreement law as u32Hex (a 64-bit pattern is never
 /// wider than sixteen digits).
 pub fn u64Hex(mut v: i64) -> string {
-  hex::encodeI64(v, 16, false)
+  hex.encodeI64(v, 16, false)
 }
 
 // The bytes of `s`: its UTF-8 encoding, character by character.
@@ -119,7 +119,7 @@ fn stringBytes(s: string) -> Bytes {
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    text::utf8Push(out, cs[i] as i32);
+    text.utf8Push(out, cs[i] as i32);
     i += 1;
   }
   out
@@ -249,8 +249,8 @@ fn crcTable() -> Array[i32] {
 ///   // The canonical specification to the bit: the standard published
 ///   // vector. Empty input's init is fully XOR-folded back out, so the
 ///   // empty digest is 0.
-///   println(hash::u32Hex(hash::crc32("123456789")));
-///   println(hash::u32Hex(hash::crc32("")));
+///   println(hash.u32Hex(hash.crc32("123456789")));
+///   println(hash.u32Hex(hash.crc32("")));
 ///   0
 /// }
 /// ```
@@ -449,7 +449,7 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
 /// fn main() -> i32 {
 ///   // The empty input with seed 0: seed + prime645, no bytes absorbed,
 ///   // avalanche — the spec's own constant.
-///   println(hash::u64Hex(hash::xxh64(Bytes.new())));
+///   println(hash.u64Hex(hash.xxh64(Bytes.new())));
 ///   0
 /// }
 /// ```

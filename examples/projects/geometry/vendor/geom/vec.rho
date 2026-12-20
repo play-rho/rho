@@ -4,7 +4,7 @@
 // manifest maps the dependency name `geom` to the directory holding
 // this rho.toml, so an import written "geom/vec.rho" loads this file
 // under the module name `vec`. Everything public is reached qualified
-// from outside (`vec::Vec2`, `vec::dot`); nothing is re-exported
+// from outside (`vec.Vec2`, `vec.dot`); nothing is re-exported
 // through importers.
 
 pub struct Vec2 {

@@ -646,13 +646,13 @@ describe("createLanguageService rename", () => {
       "",
       "fn shade(c: Color) -> i32 {",
       "  match c {",
-      "    Color::Red => 0,",
-      "    Color::Rgb(r, g) => r + g,",
+      "    Color.Red => 0,",
+      "    Color.Rgb(r, g) => r + g,",
       "  }",
       "}",
       "",
       "fn main() -> i32 {",
-      "  shade(Color::Red)",
+      "  shade(Color.Red)",
       "}",
       "",
     ].join("\n");
@@ -665,10 +665,10 @@ describe("createLanguageService rename", () => {
       recolored = recolored.slice(0, edit.start) + edit.text + recolored.slice(edit.end);
     }
     assert.match(recolored, /  Crimson,/);
-    assert.match(recolored, /Color::Crimson => 0,/);
-    assert.match(recolored, /shade\(Color::Crimson\)/);
+    assert.match(recolored, /Color.Crimson => 0,/);
+    assert.match(recolored, /shade\(Color.Crimson\)/);
 
-    const bound = service.rename(variantProgram, 9, 16, "rr"); // `r` in the pattern
+    const bound = service.rename(variantProgram, 9, 15, "rr"); // `r` in the pattern
     assert.ok(bound !== undefined && "edits" in bound);
     assert.deepEqual(
       bound.edits.map((edit) => variantProgram.slice(edit.start, edit.end)),
@@ -874,7 +874,7 @@ describe("createLanguageService receiver methods", () => {
     "fn main() -> i32 {",
     "  let c = Counter { n: 1 };",
     "  let d = c.bump();",
-    "  let col: Color = Color::Red;",
+    "  let col: Color = Color.Red;",
     "  let m = col.mix(col);",
     "  let s = \"abc\";",
     "  let sl = s.len();",
@@ -943,19 +943,19 @@ describe("createLanguageService receiver methods", () => {
     assert.equal(arrayItems[5]!.detail, "fn setUnchecked(index: i32, value: i32) -> unit");
   });
 
-  it("offers enum impl methods after a dot and the variants after '::'", () => {
+  it("offers enum impl methods after a dot and the variants after '.'", () => {
     const mixLine = 25; // `  let m = col.mix(col);`
     const items = service.completions(PROGRAM, mixLine, afterDot(mixLine, "col"));
     assert.deepEqual(items.map((item) => item.label), ["mix"]);
     assert.equal(items[0]!.kind, "method");
     assert.equal(items[0]!.detail, "fn mix(other: Color) -> Color");
 
-    const variantLine = 24; // `  let col: Color = Color::Red;`
-    // The caret sits right after the `::`, as if the variant were mid-typing.
+    const variantLine = 24; // `  let col: Color = Color.Red;`
+    // The caret sits right after the `.`, as if the variant were mid-typing.
     const variants = service.completions(
       PROGRAM,
       variantLine,
-      PROGRAM.split("\n")[23]!.indexOf("Color::") + 8,
+      PROGRAM.split("\n")[23]!.indexOf("Color.") + 7,
     );
     assert.deepEqual(variants.map((item) => item.label), ["Red"]);
     assert.equal(variants[0]!.kind, "enumMember");

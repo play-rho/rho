@@ -16,7 +16,7 @@
 ///
 /// ORDER. The ordering is the caller's predicate closure `less(a, b)` (true
 /// exactly when `a` orders strictly before `b`), the same ordering
-/// `sort::sortBy` and `pqueue::new` take; it is stored in the map value at
+/// `sort.sortBy` and `pqueue.new` take; it is stored in the map value at
 /// construction, so every later operation uses the same ordering. `less`
 /// must be a STRICT WEAK ORDERING
 /// (irreflexive, transitive, with a transitive equivalence): anything else
@@ -25,11 +25,11 @@
 /// iteration order may not be sorted — but nothing ever traps.
 ///
 /// SHAPE. Two parallel arrays, `ks` (the keys, always sorted by `less`) and
-/// `vs` (the values, same slot). Lookup is `sort::lowerBound`, O(log n)
+/// `vs` (the values, same slot). Lookup is `sort.lowerBound`, O(log n)
 /// comparisons; a key is PRESENT exactly when the lower-bound slot is inside
 /// the array and its key is equivalent to the search key (neither `less`
 /// direction holds — the only equality a closure ordering can express).
-/// `sort::lowerBound` and `sort::upperBound` coincide for a map (keys are
+/// `sort.lowerBound` and `sort.upperBound` coincide for a map (keys are
 /// unique), so both give the key's slot when present and the insertion slot
 /// when absent.
 ///
@@ -43,7 +43,7 @@
 ///   (there is no splice for a flat array), so the old map value keeps its
 ///   old content — the honest snapshot cost of a sorted flat array.
 /// Either way the returned map is the value to keep using:
-///     let m = omap::omapInsert(m, k, v);
+///     let m = omap.omapInsert(m, k, v);
 /// Duplicate-key insert REPLACES the value and keeps the entry's POSITION
 /// (and its stored key — equivalent keys are indistinguishable by `less`).
 /// Removing an ABSENT key returns the map unchanged. No function ever traps.
@@ -59,7 +59,7 @@
 /// parameter that appears in no parameter type, and `V` appears only in the
 /// map's value type, so without explicit type arguments the value type
 /// rides in on a value — `omapNew("", less)` is an `Omap[i32, string]`,
-/// exactly `deque::new`'s law. A call site can also pin the instantiation
+/// exactly `deque.new`'s law. A call site can also pin the instantiation
 /// with the explicit list (`omapNew[i32, string]("", less)`).
 ///
 /// Deterministic behavior: every operation is exact and deterministic;
@@ -79,8 +79,8 @@
 ///   // The sample rides in on the value type (string here), the ordering
 ///   // on the key type (i32); the map starts empty and every later
 ///   // operation keeps the `less` it was built with.
-///   let m = omap::omapNew("", lessInt);
-///   println(omap::omapLen(m));
+///   let m = omap.omapNew("", lessInt);
+///   println(omap.omapLen(m));
 ///   0
 /// }
 /// ```
@@ -179,11 +179,11 @@ fn slotHas[K, V](mut m: Omap[K, V], idx: i32, k: K) -> bool {
 /// fn main() -> i32 {
 ///   // The snapshot pairs iterate in KEY order, whatever the insert
 ///   // order was; min answers the first pair under the same ordering.
-///   let m = omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 5, "apple"), 2, "pear");
-///   for (k, v) in omap::omapPairs(m) {
+///   let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 5, "apple"), 2, "pear");
+///   for (k, v) in omap.omapPairs(m) {
 ///     println("${k} ${v}");
 ///   }
-///   if let Option::Some((minK, _)) = omap::omapMin(m) {
+///   if let Option.Some((minK, _)) = omap.omapMin(m) {
 ///     println("min ${minK}");
 ///   }
 ///   0
@@ -192,7 +192,7 @@ fn slotHas[K, V](mut m: Omap[K, V], idx: i32, k: K) -> bool {
 ///
 /// Prints `2 pear`, `5 apple`, then `min 2` — key order, whatever the insert order was.
 pub fn omapInsert[K, V](mut m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
-  let idx = sort::lowerBound(m.ks, k, m.less);
+  let idx = sort.lowerBound(m.ks, k, m.less);
   if slotHas(m, idx, k) {
     m.vs[idx] = v;
     return Omap { ks: m.ks, vs: m.vs, less: m.less };
@@ -240,14 +240,14 @@ pub fn omapInsert[K, V](mut m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
 /// fn main() -> i32 {
 ///   // Present and absent keys answer Some and None; absence is a value,
 ///   // never a trap.
-///   let m = omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 7, "apple"), 2, "pear");
-///   match omap::omapGet(m, 7) {
-///     Option::Some(v) => println(v),
-///     Option::None => println("none"),
+///   let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 7, "apple"), 2, "pear");
+///   match omap.omapGet(m, 7) {
+///     Option.Some(v) => println(v),
+///     Option.None => println("none"),
 ///   }
-///   match omap::omapGet(m, 9) {
-///     Option::Some(v) => println(v),
-///     Option::None => println("none"),
+///   match omap.omapGet(m, 9) {
+///     Option.Some(v) => println(v),
+///     Option.None => println("none"),
 ///   }
 ///   0
 /// }
@@ -255,12 +255,12 @@ pub fn omapInsert[K, V](mut m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
 ///
 /// Prints `apple`, then `none`.
 pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
-  let none: Option[V] = Option::None;
-  let idx = sort::lowerBound(m.ks, k, m.less);
+  let none: Option[V] = Option.None;
+  let idx = sort.lowerBound(m.ks, k, m.less);
   if !slotHas(m, idx, k) {
     return none;
   }
-  let some: Option[V] = Option::Some(m.vs[idx]);
+  let some: Option[V] = Option.Some(m.vs[idx]);
   some
 }
 
@@ -288,19 +288,19 @@ pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
 ///   // The counting read: insert returns the updated map, so one call
 ///   // per sighting files the score — the fallback stands in for the
 ///   // miss the first sighting takes.
-///   let mut m = omap::omapNew(0, lessInt);
+///   let mut m = omap.omapNew(0, lessInt);
 ///   for id in [7, 2, 7, 5, 7] {
-///     m = omap::omapInsert(m, id, omap::omapGetOr(m, id, 0) + 1);
+///     m = omap.omapInsert(m, id, omap.omapGetOr(m, id, 0) + 1);
 ///   }
-///   println("${omap::omapGetOr(m, 7, 0 - 1)} ${omap::omapGetOr(m, 2, 0 - 1)}");
-///   println("${omap::omapGetOr(m, 9, 0 - 1)}");
+///   println("${omap.omapGetOr(m, 7, 0 - 1)} ${omap.omapGetOr(m, 2, 0 - 1)}");
+///   println("${omap.omapGetOr(m, 9, 0 - 1)}");
 ///   0
 /// }
 /// ```
 ///
 /// Prints `3 1`, then `-1` — the absent key reads as the fallback.
 pub fn omapGetOr[K, V](m: Omap[K, V], k: K, fallback: V) -> V {
-  let idx = sort::lowerBound(m.ks, k, m.less);
+  let idx = sort.lowerBound(m.ks, k, m.less);
   if slotHas(m, idx, k) {
     m.vs[idx]
   } else {
@@ -337,15 +337,15 @@ pub fn omapGetOr[K, V](m: Omap[K, V], k: K, fallback: V) -> V {
 /// fn main() -> i32 {
 ///   // The presence test without carrying the value out: present and
 ///   // absent keys answer true and false, never a trap.
-///   let m = omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 7, "apple"), 2, "pear");
-///   println("${omap::omapHas(m, 7)} ${omap::omapHas(m, 9)}");
+///   let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 7, "apple"), 2, "pear");
+///   println("${omap.omapHas(m, 7)} ${omap.omapHas(m, 9)}");
 ///   0
 /// }
 /// ```
 ///
 /// Prints `true false`.
 pub fn omapHas[K, V](m: Omap[K, V], k: K) -> bool {
-  let idx = sort::lowerBound(m.ks, k, m.less);
+  let idx = sort.lowerBound(m.ks, k, m.less);
   slotHas(m, idx, k)
 }
 
@@ -379,12 +379,12 @@ pub fn omapHas[K, V](m: Omap[K, V], k: K) -> bool {
 /// fn main() -> i32 {
 ///   // Removing an absent key is the documented no-op; removing a
 ///   // present one keeps the rest in key order.
-///   let m = omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 3, "c"), 7, "g");
-///   let gone = omap::omapRemove(omap::omapRemove(m, 3), 99);
-///   println(omap::omapLen(gone));
-///   match omap::omapGet(gone, 3) {
-///     Option::Some(_) => println("some"),
-///     Option::None => println("none"),
+///   let m = omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 3, "c"), 7, "g");
+///   let gone = omap.omapRemove(omap.omapRemove(m, 3), 99);
+///   println(omap.omapLen(gone));
+///   match omap.omapGet(gone, 3) {
+///     Option.Some(_) => println("some"),
+///     Option.None => println("none"),
 ///   }
 ///   0
 /// }
@@ -392,7 +392,7 @@ pub fn omapHas[K, V](m: Omap[K, V], k: K) -> bool {
 ///
 /// Prints `1`, then `none` — removing an absent key is the documented no-op.
 pub fn omapRemove[K, V](m: Omap[K, V], k: K) -> Omap[K, V] {
-  let idx = sort::lowerBound(m.ks, k, m.less);
+  let idx = sort.lowerBound(m.ks, k, m.less);
   if !slotHas(m, idx, k) {
     return m;
   }
@@ -455,7 +455,7 @@ pub fn omapValues[K, V](m: Omap[K, V]) -> Array[V] {
 /// # Returns
 ///
 /// - the entries, sorted by key, in a fresh array — the iteration story of
-///   this module, `for (k, v) in omap::omapPairs(m)`
+///   this module, `for (k, v) in omap.omapPairs(m)`
 pub fn omapPairs[K, V](m: Omap[K, V]) -> Array[(K, V)] {
   let mut out: Array[(K, V)] = Array.new();
   let n = m.ks.len();
@@ -469,7 +469,7 @@ pub fn omapPairs[K, V](m: Omap[K, V]) -> Array[(K, V)] {
 
 /// First slot whose key does NOT order strictly before `k` — the key's own
 /// slot when present, otherwise where `k` would insert (the
-/// `sort::lowerBound` law, O(log n) comparisons; 0 on an empty map). For a
+/// `sort.lowerBound` law, O(log n) comparisons; 0 on an empty map). For a
 /// map the keys are unique, so this always equals omapUpperBound.
 ///
 /// # Params
@@ -481,11 +481,11 @@ pub fn omapPairs[K, V](m: Omap[K, V]) -> Array[(K, V)] {
 ///
 /// - the lower-bound slot in 0..len inclusive of the end
 pub fn omapLowerBound[K, V](m: Omap[K, V], k: K) -> i32 {
-  sort::lowerBound(m.ks, k, m.less)
+  sort.lowerBound(m.ks, k, m.less)
 }
 
 /// First slot whose key orders strictly after `k` — for a map's unique keys
-/// the same slot omapLowerBound gives (the `sort::upperBound` law).
+/// the same slot omapLowerBound gives (the `sort.upperBound` law).
 ///
 /// # Params
 ///
@@ -496,7 +496,7 @@ pub fn omapLowerBound[K, V](m: Omap[K, V], k: K) -> i32 {
 ///
 /// - the upper-bound slot in 0..len inclusive of the end
 pub fn omapUpperBound[K, V](m: Omap[K, V], k: K) -> i32 {
-  sort::upperBound(m.ks, k, m.less)
+  sort.upperBound(m.ks, k, m.less)
 }
 
 /// The (key, value) entry sitting at slot `i` of the key-sorted arrays —
@@ -530,28 +530,28 @@ pub fn omapUpperBound[K, V](m: Omap[K, V], k: K) -> i32 {
 ///   // The range scan the bounds bracket: keys 3..8 — lowerBound lands
 ///   // on 5, upperBound just past 7 — read slot by slot, no whole-map
 ///   // copy. Slot 9 is past the end and answers None.
-///   let m = omap::omapInsert(omap::omapInsert(omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 2, "b"), 5, "e"), 7, "g"), 9, "i");
-///   let lo = omap::omapLowerBound(m, 3);
-///   let hi = omap::omapUpperBound(m, 8);
+///   let m = omap.omapInsert(omap.omapInsert(omap.omapInsert(omap.omapInsert(omap.omapNew("", lessInt), 2, "b"), 5, "e"), 7, "g"), 9, "i");
+///   let lo = omap.omapLowerBound(m, 3);
+///   let hi = omap.omapUpperBound(m, 8);
 ///   let mut i = lo;
 ///   while i < hi {
-///     if let Option::Some((k, v)) = omap::omapAt(m, i) {
+///     if let Option.Some((k, v)) = omap.omapAt(m, i) {
 ///       println("${k} ${v}");
 ///     }
 ///     i += 1;
 ///   }
-///   println(omap::omapAt(m, 9).isNone());
+///   println(omap.omapAt(m, 9).isNone());
 ///   0
 /// }
 /// ```
 ///
 /// Prints `5 e`, `7 g`, then `true` — the bracketed range, slot by slot.
 pub fn omapAt[K, V](m: Omap[K, V], i: i32) -> Option[(K, V)] {
-  let none: Option[(K, V)] = Option::None;
+  let none: Option[(K, V)] = Option.None;
   if i < 0 || i >= m.ks.len() {
     return none;
   }
-  let some: Option[(K, V)] = Option::Some((m.ks[i], m.vs[i]));
+  let some: Option[(K, V)] = Option.Some((m.ks[i], m.vs[i]));
   some
 }
 
@@ -566,11 +566,11 @@ pub fn omapAt[K, V](m: Omap[K, V], i: i32) -> Option[(K, V)] {
 ///
 /// - `Some((key, value))` for the least key, `None` when empty
 pub fn omapMin[K, V](m: Omap[K, V]) -> Option[(K, V)] {
-  let none: Option[(K, V)] = Option::None;
+  let none: Option[(K, V)] = Option.None;
   if m.ks.len() == 0 {
     return none;
   }
-  let some: Option[(K, V)] = Option::Some((m.ks[0], m.vs[0]));
+  let some: Option[(K, V)] = Option.Some((m.ks[0], m.vs[0]));
   some
 }
 
@@ -585,11 +585,11 @@ pub fn omapMin[K, V](m: Omap[K, V]) -> Option[(K, V)] {
 ///
 /// - `Some((key, value))` for the greatest key, `None` when empty
 pub fn omapMax[K, V](m: Omap[K, V]) -> Option[(K, V)] {
-  let none: Option[(K, V)] = Option::None;
+  let none: Option[(K, V)] = Option.None;
   let n = m.ks.len();
   if n == 0 {
     return none;
   }
-  let some: Option[(K, V)] = Option::Some((m.ks[n - 1], m.vs[n - 1]));
+  let some: Option[(K, V)] = Option.Some((m.ks[n - 1], m.vs[n - 1]));
   some
 }

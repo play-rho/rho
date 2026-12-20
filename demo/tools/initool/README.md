@@ -105,9 +105,9 @@ $ echo $?
   — keys as ranges, values as segment lists where an escape becomes a
   marker — so unescaping and printing materialize nothing and both
   passes stay linear. Printing is std/ini's own writers
-  (`ini::writeJson` for main.rho, `ini::writeIni` for wmain.rho)
+  (`ini.writeJson` for main.rho, `ini.writeIni` for wmain.rho)
   walked over the plan; the root renders their `Bytes` with
-  `string::from_bytes`.
+  `string.from_bytes`.
 - **Items hang off sections as index lists**, which is what lets a
   reopened section append and a duplicate key update its value in
   place without moving anything.

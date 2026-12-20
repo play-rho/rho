@@ -10,7 +10,7 @@
 ///
 /// THE CLIP. A `Clip` carries the interleaved samples (frame k's channel c
 /// at index k * channels + c), the sample rate in Hz, and the channel
-/// count — the audio-domain twin of `wav::WavData`, whose i32-normalized
+/// count — the audio-domain twin of `wav.WavData`, whose i32-normalized
 /// lane it bridges. Frames are the unit of time everywhere a length of
 /// time appears (fades, ADSR, the echo delay), so a stereo clip's
 /// channels always move together.
@@ -23,7 +23,7 @@
 /// frequency at or above Nyquist, a width `toWav` does not take, an
 /// output length past the i32 frame domain — answers
 /// `BadParams` last. `fromWav` is the one infallible entry (it accepts
-/// exactly what `wav::read` produced, including an empty data chunk,
+/// exactly what `wav.read` produced, including an empty data chunk,
 /// which every other function then refuses).
 ///
 /// THE BRIDGES. Nothing here re-parses a wave file or re-implements a
@@ -54,17 +54,17 @@
 ///   // gain at half clips nothing.
 ///   let sa: Array[f32] = [0.8];
 ///   let sb: Array[f32] = [0.7];
-///   let a = audio::Clip { samples: sa, rate: 8000, channels: 1 };
-///   let b = audio::Clip { samples: sb, rate: 8000, channels: 1 };
-///   match audio::mix(a, b) {
-///     Result::Ok(m) => {
+///   let a = audio.Clip { samples: sa, rate: 8000, channels: 1 };
+///   let b = audio.Clip { samples: sb, rate: 8000, channels: 1 };
+///   match audio.mix(a, b) {
+///     Result.Ok(m) => {
 ///       println(m.samples[0]);
-///       match audio::applyGain(m, 0.5) {
-///         Result::Ok(g) => println(g.samples[0]),
-///         Result::Err(_) => println("refused"),
+///       match audio.applyGain(m, 0.5) {
+///         Result.Ok(g) => println(g.samples[0]),
+///         Result.Err(_) => println("refused"),
 ///       }
 ///     },
-///     Result::Err(_) => println("refused"),
+///     Result.Err(_) => println("refused"),
 ///   }
 ///   0
 /// }
@@ -97,9 +97,9 @@ pub enum AudioErr {
 /// can hit is the size law (a length that is not a power of two), which
 /// this unit spells `BadParams` — so the bridge answers every dsp
 /// refusal there.
-impl From[dsp::DspErr] for AudioErr {
-  fn from(e: dsp::DspErr) -> AudioErr {
-    return AudioErr::BadParams;
+impl From[dsp.DspErr] for AudioErr {
+  fn from(e: dsp.DspErr) -> AudioErr {
+    return AudioErr.BadParams;
   }
 }
 
@@ -120,15 +120,15 @@ fn clamp1(v: f32) -> f32 {
 // least 1. The order is the error law's: EmptyBuffer, then BadParams.
 fn checkOne(c: Clip) -> Result[unit, AudioErr] {
   if c.samples.len() == 0 {
-    return Result::Err(AudioErr::EmptyBuffer);
+    return Result.Err(AudioErr.EmptyBuffer);
   }
   if c.rate < 1 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   if c.channels < 1 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
-  Result::Ok(())
+  Result.Ok(())
 }
 
 // Two clips' shared health: each one healthy, the same rate (else
@@ -137,12 +137,12 @@ fn checkPair(a: Clip, b: Clip) -> Result[unit, AudioErr] {
   checkOne(a)?;
   checkOne(b)?;
   if a.rate != b.rate {
-    return Result::Err(AudioErr::RateMismatch);
+    return Result.Err(AudioErr.RateMismatch);
   }
   if a.channels != b.channels {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
-  Result::Ok(())
+  Result.Ok(())
 }
 
 // The frame count of a clip: samples.len() / channels.
@@ -154,13 +154,13 @@ fn frames(c: Clip) -> i32 {
 // least 2 (a ramp needs two ends) and at most the clip's frames.
 fn fadeFrames(seconds: f32, rate: i32, n: i32) -> Result[i32, AudioErr] {
   if seconds < 0.0 || rate < 1 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let m = (seconds as f64 * rate as f64) as i32;
   if m < 2 || m > n {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
-  Result::Ok(m)
+  Result.Ok(m)
 }
 
 /// Mix two clips sample-wise: frame k's channel c becomes the sum of the
@@ -174,7 +174,7 @@ fn fadeFrames(seconds: f32, rate: i32, n: i32) -> Result[i32, AudioErr] {
 pub fn mix(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
   checkPair(a, b)?;
   if a.samples.len() != b.samples.len() {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let mut out: Array[f32] = Array.new();
   let mut i = 0;
@@ -182,7 +182,7 @@ pub fn mix(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
     out.push(clamp1(a.samples[i] + b.samples[i]));
     i += 1;
   }
-  Result::Ok(Clip { samples: out, rate: a.rate, channels: a.channels })
+  Result.Ok(Clip { samples: out, rate: a.rate, channels: a.channels })
 }
 
 /// Mix `src` into `dst` in place: the same sum-with-clamp law as mix,
@@ -190,14 +190,14 @@ pub fn mix(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
 pub fn mixInto(mut dst: Clip, src: Clip) -> Result[unit, AudioErr] {
   checkPair(dst, src)?;
   if dst.samples.len() != src.samples.len() {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let mut i = 0;
   while i < dst.samples.len() {
     dst.samples.set(i, clamp1(dst.samples[i] + src.samples[i]));
     i += 1;
   }
-  Result::Ok(())
+  Result.Ok(())
 }
 
 /// Downmix a stereo clip to mono by averaging the two channels of every
@@ -205,7 +205,7 @@ pub fn mixInto(mut dst: Clip, src: Clip) -> Result[unit, AudioErr] {
 pub fn toMono(c: Clip) -> Result[Clip, AudioErr] {
   checkOne(c)?;
   if c.channels != 2 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let mut out: Array[f32] = Array.new();
   let mut i = 0;
@@ -213,7 +213,7 @@ pub fn toMono(c: Clip) -> Result[Clip, AudioErr] {
     out.push(clamp1((c.samples[i] + c.samples[i + 1]) * 0.5));
     i += 2;
   }
-  Result::Ok(Clip { samples: out, rate: c.rate, channels: 1 })
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: 1 })
 }
 
 /// Duplicate a mono clip into stereo: every frame's sample rides both
@@ -221,7 +221,7 @@ pub fn toMono(c: Clip) -> Result[Clip, AudioErr] {
 pub fn toStereo(c: Clip) -> Result[Clip, AudioErr] {
   checkOne(c)?;
   if c.channels != 1 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let mut out: Array[f32] = Array.new();
   let mut i = 0;
@@ -230,17 +230,17 @@ pub fn toStereo(c: Clip) -> Result[Clip, AudioErr] {
     out.push(c.samples[i]);
     i += 1;
   }
-  Result::Ok(Clip { samples: out, rate: c.rate, channels: 2 })
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: 2 })
 }
 
 /// Pack two channel arrays into one interleaved stream: out[k * 2] =
 /// l[k], out[k * 2 + 1] = r[k]. Unequal lengths are a `BadParams`.
 pub fn interleave(l: Array[f32], r: Array[f32]) -> Result[Array[f32], AudioErr] {
   if l.len() == 0 || r.len() == 0 {
-    return Result::Err(AudioErr::EmptyBuffer);
+    return Result.Err(AudioErr.EmptyBuffer);
   }
   if l.len() != r.len() {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let mut out: Array[f32] = Array.new();
   let mut i = 0;
@@ -249,17 +249,17 @@ pub fn interleave(l: Array[f32], r: Array[f32]) -> Result[Array[f32], AudioErr] 
     out.push(r[i]);
     i += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// Unpack an interleaved stereo stream into its two channel arrays (the
 /// twin of interleave). An odd length is a `BadParams`.
 pub fn deinterleave(packed: Array[f32]) -> Result[(Array[f32], Array[f32]), AudioErr] {
   if packed.len() == 0 {
-    return Result::Err(AudioErr::EmptyBuffer);
+    return Result.Err(AudioErr.EmptyBuffer);
   }
   if packed.len() % 2 != 0 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let mut l: Array[f32] = Array.new();
   let mut r: Array[f32] = Array.new();
@@ -269,7 +269,7 @@ pub fn deinterleave(packed: Array[f32]) -> Result[(Array[f32], Array[f32]), Audi
     r.push(packed[i + 1]);
     i += 2;
   }
-  Result::Ok((l, r))
+  Result.Ok((l, r))
 }
 
 /// Multiply every sample by `gain`, clamping into [-1, 1]; a fresh clip
@@ -282,7 +282,7 @@ pub fn applyGain(c: Clip, gain: f32) -> Result[Clip, AudioErr] {
     out.push(clamp1(c.samples[i] * gain));
     i += 1;
   }
-  Result::Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
 }
 
 /// Scale the clip so its peak magnitude lands exactly on 1.0 (a fresh
@@ -292,7 +292,7 @@ pub fn normalize(c: Clip) -> Result[Clip, AudioErr] {
   checkOne(c)?;
   let p = peak(c)?;
   if p == 0.0 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let mut out: Array[f32] = Array.new();
   let mut i = 0;
@@ -300,7 +300,7 @@ pub fn normalize(c: Clip) -> Result[Clip, AudioErr] {
     out.push(clamp1(c.samples[i] / p));
     i += 1;
   }
-  Result::Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
 }
 
 /// A linear fade-in over the first `seconds` of frames: frame k's factor
@@ -324,7 +324,7 @@ pub fn fadeIn(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
     out.push(clamp1((c.samples[s] as f64 * factor) as f32));
     s += 1;
   }
-  Result::Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
 }
 
 /// The mirror of fadeIn over the LAST `seconds` of frames: the signal
@@ -347,7 +347,7 @@ pub fn fadeOut(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
     out.push(clamp1((c.samples[s] as f64 * factor) as f32));
     s += 1;
   }
-  Result::Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
 }
 
 /// An exponential fade-in: frame k's factor is exp(ln(10^-3) * (1 - t))
@@ -358,20 +358,20 @@ pub fn fadeInExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
   checkOne(c)?;
   let n = frames(c);
   let m = fadeFrames(seconds, c.rate, n)?;
-  let floor = math::ln(0.001);
+  let floor = math.ln(0.001);
   let mut out: Array[f32] = Array.new();
   let mut s = 0;
   while s < c.samples.len() {
     let f = s / c.channels;
     let factor = if f < m {
-      math::exp(floor * (1.0 - f as f64 / (m - 1) as f64))
+      math.exp(floor * (1.0 - f as f64 / (m - 1) as f64))
     } else {
       1.0
     };
     out.push(clamp1((c.samples[s] as f64 * factor) as f32));
     s += 1;
   }
-  Result::Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
 }
 
 /// The mirror of fadeInExp over the LAST `seconds` of frames: the factor
@@ -381,7 +381,7 @@ pub fn fadeOutExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
   checkOne(c)?;
   let n = frames(c);
   let m = fadeFrames(seconds, c.rate, n)?;
-  let floor = math::ln(0.001);
+  let floor = math.ln(0.001);
   let mut out: Array[f32] = Array.new();
   let mut s = 0;
   while s < c.samples.len() {
@@ -390,12 +390,12 @@ pub fn fadeOutExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
     let factor = if rel < 0 {
       1.0
     } else {
-      math::exp(floor * (rel as f64 / (m - 1) as f64))
+      math.exp(floor * (rel as f64 / (m - 1) as f64))
     };
     out.push(clamp1((c.samples[s] as f64 * factor) as f32));
     s += 1;
   }
-  Result::Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
 }
 
 /// The root-mean-square of every sample (all channels folded): the
@@ -412,14 +412,14 @@ pub fn fadeOutExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
 ///   // exact arithmetic over generated samples, and the tone's phase is
 ///   // a function of the absolute sample index (a cut of a tone
 ///   // continues the phase of the next).
-///   match audio::sine(440.0, 0.125, 8000) {
-///     Result::Ok(tone) => {
-///       match audio::rms(tone) {
-///         Result::Ok(v) => println(v),
-///         Result::Err(_) => println("no reading"),
+///   match audio.sine(440.0, 0.125, 8000) {
+///     Result.Ok(tone) => {
+///       match audio.rms(tone) {
+///         Result.Ok(v) => println(v),
+///         Result.Err(_) => println("no reading"),
 ///       }
 ///     },
-///     Result::Err(_) => println("refused"),
+///     Result.Err(_) => println("refused"),
 ///   }
 ///   0
 /// }
@@ -435,7 +435,7 @@ pub fn rms(c: Clip) -> Result[f32, AudioErr] {
     acc += x * x;
     i += 1;
   }
-  Result::Ok(math::sqrt(acc / c.samples.len() as f64) as f32)
+  Result.Ok(math.sqrt(acc / c.samples.len() as f64) as f32)
 }
 
 /// The level in dBFS: 20 * log10 of the f64 rms, stored as f32. A silent
@@ -449,11 +449,11 @@ pub fn dbfs(c: Clip) -> Result[f32, AudioErr] {
     acc += x * x;
     i += 1;
   }
-  let r = math::sqrt(acc / c.samples.len() as f64);
+  let r = math.sqrt(acc / c.samples.len() as f64);
   if r == 0.0 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
-  Result::Ok((20.0 * math::log10(r)) as f32)
+  Result.Ok((20.0 * math.log10(r)) as f32)
 }
 
 /// The greatest magnitude in the clip (all channels folded). An empty
@@ -474,7 +474,7 @@ pub fn peak(c: Clip) -> Result[f32, AudioErr] {
     }
     i += 1;
   }
-  Result::Ok(best)
+  Result.Ok(best)
 }
 
 /// Resample to `toRate` Hz by linear interpolation — the quality law is
@@ -490,7 +490,7 @@ pub fn peak(c: Clip) -> Result[f32, AudioErr] {
 pub fn resample(c: Clip, toRate: i32) -> Result[Clip, AudioErr] {
   checkOne(c)?;
   if toRate < 1 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let n = frames(c);
   // The true output length, computed in i64: a call whose answer
@@ -498,7 +498,7 @@ pub fn resample(c: Clip, toRate: i32) -> Result[Clip, AudioErr] {
   // the plain cast would wrap it into a small or negative length.
   let nOut64 = n as i64 * toRate as i64 / c.rate as i64;
   if nOut64 > 2147483647i64 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let nOut = nOut64 as i32;
   let mut out: Array[f32] = Array.new();
@@ -521,7 +521,7 @@ pub fn resample(c: Clip, toRate: i32) -> Result[Clip, AudioErr] {
     }
     k += 1;
   }
-  Result::Ok(Clip { samples: out, rate: toRate, channels: c.channels })
+  Result.Ok(Clip { samples: out, rate: toRate, channels: c.channels })
 }
 
 /// Join two clips end to end: `a`'s frames then `b`'s, at `a`'s rate and
@@ -540,7 +540,7 @@ pub fn concat(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
     out.push(b.samples[j]);
     j += 1;
   }
-  Result::Ok(Clip { samples: out, rate: a.rate, channels: a.channels })
+  Result.Ok(Clip { samples: out, rate: a.rate, channels: a.channels })
 }
 
 /// One full-scale sine tone: frame k is sin(2*pi * hz * k / rate), a
@@ -552,13 +552,13 @@ pub fn sine(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
   toneArgs(hz, seconds, rate)?;
   let n = (seconds as f64 * rate as f64) as i32;
   let mut xs: Array[f32] = Array.new();
-  let twoPi = 2.0 * math::acos(-1.0);
+  let twoPi = 2.0 * math.acos(-1.0);
   let mut k = 0;
   while k < n {
-    xs.push(math::sin(twoPi * hz as f64 * k as f64 / rate as f64) as f32);
+    xs.push(math.sin(twoPi * hz as f64 * k as f64 / rate as f64) as f32);
     k += 1;
   }
-  Result::Ok(Clip { samples: xs, rate, channels: 1 })
+  Result.Ok(Clip { samples: xs, rate, channels: 1 })
 }
 
 /// One full-scale square tone: +1 for the first half of every cycle,
@@ -578,7 +578,7 @@ pub fn square(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
     });
     k += 1;
   }
-  Result::Ok(Clip { samples: xs, rate, channels: 1 })
+  Result.Ok(Clip { samples: xs, rate, channels: 1 })
 }
 
 /// One full-scale rising sawtooth: 2 * phase - 1 over the absolute phase
@@ -594,7 +594,7 @@ pub fn saw(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
     xs.push((2.0 * phase - 1.0) as f32);
     k += 1;
   }
-  Result::Ok(Clip { samples: xs, rate, channels: 1 })
+  Result.Ok(Clip { samples: xs, rate, channels: 1 })
 }
 
 /// One full-scale triangle: 1 - 4 * |phase - 0.5| over the absolute
@@ -616,7 +616,7 @@ pub fn triangle(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
     }) as f32);
     k += 1;
   }
-  Result::Ok(Clip { samples: xs, rate, channels: 1 })
+  Result.Ok(Clip { samples: xs, rate, channels: 1 })
 }
 
 // The generators' shared argument law: a positive rate, a frequency
@@ -624,15 +624,15 @@ pub fn triangle(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
 // frame.
 fn toneArgs(hz: f32, seconds: f32, rate: i32) -> Result[unit, AudioErr] {
   if rate < 1 || seconds <= 0.0 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   if (seconds as f64 * rate as f64) as i32 < 1 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   if hz <= 0.0 || hz as f64 >= rate as f64 * 0.5 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
-  Result::Ok(())
+  Result.Ok(())
 }
 
 // The absolute phase of frame k: hz * k / rate, fractional part only
@@ -663,14 +663,14 @@ pub fn applyAdsr(
 ) -> Result[Clip, AudioErr] {
   checkOne(c)?;
   if attack < 0.0 || decay < 0.0 || release < 0.0 || sustain < 0.0 || sustain > 1.0 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let a = framesOf(attack as f64, c.rate);
   let d = framesOf(decay as f64, c.rate);
   let r = framesOf(release as f64, c.rate);
   let n = frames(c);
   if a < 1 || d < 1 || r < 1 || a + d + r > n {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let mut out: Array[f32] = Array.new();
   let mut s = 0;
@@ -696,7 +696,7 @@ pub fn applyAdsr(
     out.push(clamp1((c.samples[s] as f64 * factor) as f32));
     s += 1;
   }
-  Result::Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
 }
 
 /// A feedback echo: the input, then four taps riding at `delaySeconds`
@@ -708,11 +708,11 @@ pub fn applyAdsr(
 pub fn echo(c: Clip, delaySeconds: f32, feedback: f32) -> Result[Clip, AudioErr] {
   checkOne(c)?;
   if delaySeconds < 0.0 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let d = framesOf(delaySeconds as f64, c.rate);
   if d < 1 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let fb = clamp1(feedback);
   let n = c.samples.len();
@@ -737,10 +737,10 @@ pub fn echo(c: Clip, delaySeconds: f32, feedback: f32) -> Result[Clip, AudioErr]
     }
     k += 1;
   }
-  Result::Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
 }
 
-/// Soft saturation: every sample becomes math::tanh of itself (computed
+/// Soft saturation: every sample becomes math.tanh of itself (computed
 /// in f64, stored as f32) — small signals pass nearly untouched, loud
 /// ones fold gently toward the edges, and the answer stays inside
 /// (-1, 1) by construction.
@@ -749,17 +749,17 @@ pub fn softClip(c: Clip) -> Result[Clip, AudioErr] {
   let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < c.samples.len() {
-    out.push(math::tanh(c.samples[i] as f64) as f32);
+    out.push(math.tanh(c.samples[i] as f64) as f32);
     i += 1;
   }
-  Result::Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
+  Result.Ok(Clip { samples: out, rate: c.rate, channels: c.channels })
 }
 
 /// Convert std/wav's i32-normalized samples (the left-aligned lane every
 /// bit width shares) into this unit's f32 domain: sample = v / 2^31, so
 /// the negative full scale lands exactly on -1.0 and the positive side
 /// sits within an f32 rounding of +1. Infallible.
-pub fn fromWav(d: wav::WavData) -> Clip {
+pub fn fromWav(d: wav.WavData) -> Clip {
   let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < d.samples.len() {
@@ -771,7 +771,7 @@ pub fn fromWav(d: wav::WavData) -> Clip {
 
 /// The lane twin of fromWav: every sample clamped into [-1, 1], scaled
 /// by 2147483647 and truncated toward zero into the i32 lane
-/// `wav::write` takes. An empty clip is an `EmptyBuffer`.
+/// `wav.write` takes. An empty clip is an `EmptyBuffer`.
 pub fn toWavSamples(c: Clip) -> Result[Array[i32], AudioErr] {
   checkOne(c)?;
   let mut out: Array[i32] = Array.new();
@@ -780,27 +780,27 @@ pub fn toWavSamples(c: Clip) -> Result[Array[i32], AudioErr] {
     out.push((clamp1(c.samples[i]) as f64 * 2147483647.0) as i32);
     i += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// Encode a clip as a canonical PCM wave at `bits` wide (8, 16, 24 or
 /// 32), riding std/wav's writer: the samples cross the i32 lane through
-/// toWavSamples and the bytes come back exactly as `wav::write` emits
+/// toWavSamples and the bytes come back exactly as `wav.write` emits
 /// them. Any other width is a `BadParams`; a sample count that does not
 /// decompose into whole frames is one too.
 pub fn toWav(c: Clip, bits: i32) -> Result[Bytes, AudioErr] {
   checkOne(c)?;
   if bits != 8 && bits != 16 && bits != 24 && bits != 32 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   if c.samples.len() % c.channels != 0 {
-    return Result::Err(AudioErr::BadParams);
+    return Result.Err(AudioErr.BadParams);
   }
   let lane = toWavSamples(c)?;
-  Result::Ok(wav::write(c.rate, c.channels, bits, lane))
+  Result.Ok(wav.write(c.rate, c.channels, bits, lane))
 }
 
-// The dsp crossings ride the From[dsp::DspErr] bridge at the unit's top
+// The dsp crossings ride the From[dsp.DspErr] bridge at the unit's top
 // (the module header answers dsp's one reachable refusal — the size law —
 // as `BadParams`), so each call site writes the call and a `?`.
 
@@ -818,6 +818,6 @@ pub fn spectrum(c: Clip) -> Result[Array[f64], AudioErr] {
     im.push(0.0);
     i += 1;
   }
-  dsp::fft(re, im)?;
-  Result::Ok(dsp::magnitude(re, im)?)
+  dsp.fft(re, im)?;
+  Result.Ok(dsp.magnitude(re, im)?)
 }

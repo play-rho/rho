@@ -206,19 +206,19 @@ fn main() -> i32 {
 
   // The ordered map: std/omap keeps ITS keys under the comparison given,
   // and every walk answers that order.
-  let mut ranked = omap::omapNew[string, i32](0, fn(a: string, b: string) -> bool {
-    text::compare(a, b) < 0
+  let mut ranked = omap.omapNew[string, i32](0, fn(a: string, b: string) -> bool {
+    text.compare(a, b) < 0
   });
-  ranked = omap::omapInsert(ranked, "durian", 4);
-  ranked = omap::omapInsert(ranked, "apple", 1);
-  ranked = omap::omapInsert(ranked, "kiwi", 3);
-  ranked = omap::omapInsert(ranked, "banana", 2);
+  ranked = omap.omapInsert(ranked, "durian", 4);
+  ranked = omap.omapInsert(ranked, "apple", 1);
+  ranked = omap.omapInsert(ranked, "kiwi", 3);
+  ranked = omap.omapInsert(ranked, "banana", 2);
   let mut inKeyOrder = "";
-  for (k, v) in omap::omapPairs(ranked) {
+  for (k, v) in omap.omapPairs(ranked) {
     inKeyOrder += "${k}=${v} ";
   }
   println("omap : ${inKeyOrder}");
-  m.len() * 100 + omap::omapLen(ranked)
+  m.len() * 100 + omap.omapLen(ranked)
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>

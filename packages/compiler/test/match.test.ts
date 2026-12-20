@@ -54,14 +54,14 @@ describe("match: multi-payload variants", () => {
 
       fn describe(e: E) -> i32 {
         match e {
-          E::Two(a, b) => a * 100 + b,
-          E::One(x) => x,
-          E::Empty => -1,
+          E.Two(a, b) => a * 100 + b,
+          E.One(x) => x,
+          E.Empty => -1,
         }
       }
 
       fn main() -> i32 {
-        describe(E::Two(3, 21)) * 1000 + describe(E::One(7)) * 10 + describe(E::Empty)
+        describe(E.Two(3, 21)) * 1000 + describe(E.One(7)) * 10 + describe(E.Empty)
       }
     `);
     // Two(3,21) = 321, One(7) = 7, Empty = -1 => 321000 + 70 - 1 = 321069
@@ -111,28 +111,28 @@ describe("match: multi-payload variants", () => {
       enum Shape { Dot, Bar(string, i32), Wide(i64), Nest(Option[i32]) }
 
       fn none() -> Option[i32] {
-        Option::None
+        Option.None
       }
 
       fn label(s: Shape) -> i32 {
         match s {
-          Shape::Dot => 1,
-          Shape::Bar(text, n) => n + str_len(text) * 10,
-          Shape::Wide(v) => if v > 7_000_000_000i64 { 300 } else { 301 },
-          Shape::Nest(o) => if o.isSome() { 400 + o.unwrapOr(-7) } else { 499 },
+          Shape.Dot => 1,
+          Shape.Bar(text, n) => n + str_len(text) * 10,
+          Shape.Wide(v) => if v > 7_000_000_000i64 { 300 } else { 301 },
+          Shape.Nest(o) => if o.isSome() { 400 + o.unwrapOr(-7) } else { 499 },
         }
       }
 
       fn main() -> i32 {
-        let mut s = Shape::Dot;
+        let mut s = Shape.Dot;
         let mut acc = label(s);
-        s = Shape::Bar("abc", 5);
+        s = Shape.Bar("abc", 5);
         acc += label(s);
-        s = Shape::Wide(8_000_000_000i64);
+        s = Shape.Wide(8_000_000_000i64);
         acc += label(s);
-        s = Shape::Nest(none());
+        s = Shape.Nest(none());
         acc += label(s);
-        s = Shape::Nest(Some(23));
+        s = Shape.Nest(Some(23));
         acc += label(s);
         // Churn the wrapper class: every arm allocates, drops and leaves the
         // block for the next iteration's different variant.
@@ -142,9 +142,9 @@ describe("match: multi-payload variants", () => {
           if a.isSome() { acc += 1; }
           let b = none();
           if b.isNone() { acc += 1; }
-          let r = Result::Ok(i);
+          let r = Result.Ok(i);
           if r.isOk() { acc += 1; }
-          let e = Result::Err("x");
+          let e = Result.Err("x");
           if e.isErr() { acc += 1; }
           i += 1;
         }
@@ -162,15 +162,15 @@ describe("match: multi-payload variants", () => {
 
       fn pick(p: Pair) -> i32 {
         match p {
-          Pair::Two(s, n) => n + str_len(s),
-          Pair::None => 0,
+          Pair.Two(s, n) => n + str_len(s),
+          Pair.None => 0,
         }
       }
 
       fn main() -> i32 {
-        let a = Pair::Two("hello", 40);
-        let b = Pair::None;
-        pick(a) * 100 + pick(b) + pick(Pair::Two("", 5))
+        let a = Pair.Two("hello", 40);
+        let b = Pair.None;
+        pick(a) * 100 + pick(b) + pick(Pair.Two("", 5))
       }
     `);
     // 45 * 100 + 0 + 5 = 4505
@@ -184,20 +184,20 @@ describe("match: multi-payload variants", () => {
 
       fn joined_len(n: Names) -> i32 {
         match n {
-          Names::Both(a, b) => str_len(a) + str_len(b),
-          Names::Neither => 0,
+          Names.Both(a, b) => str_len(a) + str_len(b),
+          Names.Neither => 0,
         }
       }
 
       fn first(n: Names) -> string {
         match n {
-          Names::Both(a, _) => a,
-          Names::Neither => "x",
+          Names.Both(a, _) => a,
+          Names.Neither => "x",
         }
       }
 
       fn main() -> i32 {
-        let n = Names::Both("alpha", "beta!");
+        let n = Names.Both("alpha", "beta!");
         let f = first(n);
         joined_len(n) * 100 + str_len(f)
       }
@@ -211,7 +211,7 @@ describe("match: multi-payload variants", () => {
     const ctor = errorsOf(`
       enum E { Two(i32, i32), None }
       fn main() -> i32 {
-        let e = E::Two(1);
+        let e = E.Two(1);
         0
       }
     `);
@@ -221,8 +221,8 @@ describe("match: multi-payload variants", () => {
       enum E { Two(i32, i32), None }
       fn f(e: E) -> i32 {
         match e {
-          E::Two(a) => a,
-          E::None => 0,
+          E.Two(a) => a,
+          E.None => 0,
         }
       }
       fn main() -> i32 { 0 }
@@ -458,12 +458,12 @@ describe("match: literal scrutinees", () => {
       enum E { A(i32), B }
       fn f(e: E) -> i32 {
         match e {
-          E::A(x) => x,
-          E::A(y) => y,
-          E::B => 2,
+          E.A(x) => x,
+          E.A(y) => y,
+          E.B => 2,
         }
       }
-      fn main() -> i32 { f(E::A(1)) }
+      fn main() -> i32 { f(E.A(1)) }
     `);
     assert.ok(dupVariant.warnings.some((w) => w.includes("unreachable match arm")));
     assert.equal(dupVariant.errors.length, 0);
@@ -473,12 +473,12 @@ describe("match: literal scrutinees", () => {
       enum E { A(i32), B }
       fn f(e: E) -> i32 {
         match e {
-          E::A(5) => 50,
-          E::A(x) => x,
-          E::B => 2,
+          E.A(5) => 50,
+          E.A(x) => x,
+          E.B => 2,
         }
       }
-      fn main() -> i32 { f(E::A(6)) }
+      fn main() -> i32 { f(E.A(6)) }
     `);
     assert.equal(refined.ok, true);
     assert.equal(refined.warnings.length, 0);
@@ -542,11 +542,11 @@ describe("match: unreachable arm analysis", () => {
       enum Opt { Some(i32), None }
       fn f(o: Opt) -> i32 {
         match o {
-          Opt::Some(_) | None => 1,
-          Opt::Some(3) => 2,
+          Opt.Some(_) | None => 1,
+          Opt.Some(3) => 2,
         }
       }
-      fn main() -> i32 { f(Opt::Some(3)) }
+      fn main() -> i32 { f(Opt.Some(3)) }
     `);
     assert.equal(ok, true, JSON.stringify(errors));
     assert.deepEqual(warnings, ["unreachable match arm"]);
@@ -574,11 +574,11 @@ describe("match: unreachable arm analysis", () => {
       enum Opt { Some(i32), None }
       fn f(o: Opt) -> i32 {
         match o {
-          Opt::Some(_) | None => 1,
+          Opt.Some(_) | None => 1,
           _ => 2,
         }
       }
-      fn main() -> i32 { f(Opt::None) }
+      fn main() -> i32 { f(Opt.None) }
     `);
     assert.equal(ok, true, JSON.stringify(errors));
     assert.deepEqual(warnings, ["unreachable match arm"]);
@@ -589,23 +589,23 @@ describe("match: unreachable arm analysis", () => {
       enum E { A(i32), B }
       fn f(e: E) -> i32 {
         match e {
-          E::A(5) => 50,
-          E::A(5) => 55,
-          E::A(6) => 60,
-          E::B => 2,
-          E::A(_) => 0,
+          E.A(5) => 50,
+          E.A(5) => 55,
+          E.A(6) => 60,
+          E.B => 2,
+          E.A(_) => 0,
         }
       }
-      fn main() -> i32 { f(E::A(5)) }
+      fn main() -> i32 { f(E.A(5)) }
     `;
     const warns = warningsWithSpans(source);
     assert.equal(warns.length, 1, JSON.stringify(warns));
     assert.equal(warns[0]!.message, "unreachable match arm");
-    // The warning sits on the second `E::A(5)` pattern, not the first.
-    const armStart = source.indexOf("E::A(5) => 55");
+    // The warning sits on the second `E.A(5)` pattern, not the first.
+    const armStart = source.indexOf("E.A(5) => 55");
     assert.ok(
-      warns[0]!.start >= armStart && warns[0]!.end <= armStart + "E::A(5) => 55".length,
-      `warning span ${warns[0]!.start}..${warns[0]!.end} is not on the second E::A(5) arm`,
+      warns[0]!.start >= armStart && warns[0]!.end <= armStart + "E.A(5) => 55".length,
+      `warning span ${warns[0]!.start}..${warns[0]!.end} is not on the second E.A(5) arm`,
     );
   });
 });
@@ -619,16 +619,16 @@ describe("match: nested patterns", () => {
 
       fn depth(t: Top) -> i32 {
         match t {
-          Top::Hold(Mid::Wrap(Leaf::V(s))) => str_len(s) + 100,
-          Top::Hold(_) => 250,
-          Top::Nothing => 400,
+          Top.Hold(Mid.Wrap(Leaf.V(s))) => str_len(s) + 100,
+          Top.Hold(_) => 250,
+          Top.Nothing => 400,
         }
       }
 
       fn main() -> i32 {
-        depth(Top::Hold(Mid::Wrap(Leaf::V("abcd")))) * 10
-          + depth(Top::Hold(Mid::Wrap(Leaf::Tip)))
-          + depth(Top::Nothing)
+        depth(Top.Hold(Mid.Wrap(Leaf.V("abcd")))) * 10
+          + depth(Top.Hold(Mid.Wrap(Leaf.Tip)))
+          + depth(Top.Nothing)
       }
     `);
     // 104 * 10 + 250 + 400 = 1690
@@ -644,16 +644,16 @@ describe("match: nested patterns", () => {
 
       fn unwrapped(t: Top) -> string {
         match t {
-          Top::Hold(Mid::Wrap(Leaf::V(s))) => s,
-          Top::Hold(_) => "fallback",
-          Top::Nothing => "nothing",
+          Top.Hold(Mid.Wrap(Leaf.V(s))) => s,
+          Top.Hold(_) => "fallback",
+          Top.Nothing => "nothing",
         }
       }
 
       fn main() -> i32 {
-        let a = unwrapped(Top::Hold(Mid::Wrap(Leaf::V("hello"))));
-        let b = unwrapped(Top::Hold(Mid::Slot));
-        let c = unwrapped(Top::Nothing);
+        let a = unwrapped(Top.Hold(Mid.Wrap(Leaf.V("hello"))));
+        let b = unwrapped(Top.Hold(Mid.Slot));
+        let c = unwrapped(Top.Nothing);
         str_len(a) * 100 + str_len(b) * 10 + str_len(c)
       }
     `);
@@ -669,18 +669,18 @@ describe("match: nested patterns", () => {
 
       fn f(o: Outer) -> i32 {
         match o {
-          Outer::W(Inner::A(5)) => 1,
-          Outer::W(Inner::A(n)) => n,
-          Outer::W(_) => 100,
-          Outer::Z => 200,
+          Outer.W(Inner.A(5)) => 1,
+          Outer.W(Inner.A(n)) => n,
+          Outer.W(_) => 100,
+          Outer.Z => 200,
         }
       }
 
       fn main() -> i32 {
-        f(Outer::W(Inner::A(5))) * 1000
-          + f(Outer::W(Inner::A(42))) * 10
-          + f(Outer::W(Inner::B))
-          + f(Outer::Z)
+        f(Outer.W(Inner.A(5))) * 1000
+          + f(Outer.W(Inner.A(42))) * 10
+          + f(Outer.W(Inner.B))
+          + f(Outer.Z)
       }
     `);
     // 1000 + 420 + 100 + 200 = 1720
@@ -688,20 +688,20 @@ describe("match: nested patterns", () => {
     assert.equal(liveObjects, 0);
   });
 
-  it("matches a string literal nested in Option::Some without consuming the scrutinee on mismatch", async () => {
+  it("matches a string literal nested in Option.Some without consuming the scrutinee on mismatch", async () => {
     const { value, liveObjects } = await runMain(`
       fn f(o: Option[string]) -> i32 {
         match o {
-          Option::Some("x") => 1,
-          Option::Some(s) => str_len(s),
-          Option::None => 0,
+          Option.Some("x") => 1,
+          Option.Some(s) => str_len(s),
+          Option.None => 0,
         }
       }
 
       fn main() -> i32 {
-        f(Option::Some("x")) * 100
-          + f(Option::Some("abcd")) * 10
-          + f(Option::None)
+        f(Option.Some("x")) * 100
+          + f(Option.Some("abcd")) * 10
+          + f(Option.None)
       }
     `);
     // 100 + 40 + 0 = 140 (the failing literal arm must not disturb the payload)
@@ -727,7 +727,7 @@ describe("match: nested patterns", () => {
       enum Outer { W(Inner), Z }
       fn f(o: Outer) -> i32 {
         match o {
-          Outer::W(7) => 1,
+          Outer.W(7) => 1,
           _ => 0,
         }
       }
@@ -742,19 +742,19 @@ describe("match: nested patterns", () => {
 
       fn main() -> i32 {
         let events: Array[Ev] = array_new();
-        array_push(events, Ev::Add("a", 1));
-        array_push(events, Ev::Add("bb", 2));
-        array_push(events, Ev::Skip);
-        array_push(events, Ev::Add("ccc", 3));
-        array_push(events, Ev::End);
+        array_push(events, Ev.Add("a", 1));
+        array_push(events, Ev.Add("bb", 2));
+        array_push(events, Ev.Skip);
+        array_push(events, Ev.Add("ccc", 3));
+        array_push(events, Ev.End);
         let mut total = 0;
         let mut i = 0;
         while i < 5 {
           let e = array_get(events, i);
           total += match e {
-            Ev::Add(name, n) => str_len(name) * n,
-            Ev::Skip => { i += 1; continue; }
-            Ev::End => { break; }
+            Ev.Add(name, n) => str_len(name) * n,
+            Ev.Skip => { i += 1; continue; }
+            Ev.End => { break; }
           };
           i += 1;
         }
@@ -772,20 +772,20 @@ describe("match: nested patterns", () => {
 
       fn find_text(f: File, needle: i32) -> i32 {
         match f {
-          File::Text(s) => {
+          File.Text(s) => {
             if str_len(s) > needle {
               return str_len(s);
             }
             0
           }
-          File::Binary => -1,
+          File.Binary => -1,
         }
       }
 
       fn main() -> i32 {
-        find_text(File::Text("abcdefgh"), 3) * 10
-          + find_text(File::Text("ab"), 3)
-          + find_text(File::Binary, 3)
+        find_text(File.Text("abcdefgh"), 3) * 10
+          + find_text(File.Text("ab"), 3)
+          + find_text(File.Binary, 3)
       }
     `);
     // 8 * 10 + 0 + -1 = 79
@@ -800,18 +800,18 @@ describe("match: nested patterns", () => {
 
       fn score(r: Rec) -> i32 {
         match r {
-          Rec::Row(inner, tag, n) => match inner {
-            Inner::Val(v) => v + str_len(tag) + n,
-            Inner::Zero => 0,
+          Rec.Row(inner, tag, n) => match inner {
+            Inner.Val(v) => v + str_len(tag) + n,
+            Inner.Zero => 0,
           },
-          Rec::Nil => -1,
+          Rec.Nil => -1,
         }
       }
 
       fn main() -> i32 {
-        score(Rec::Row(Inner::Val(10), "abc", 5)) * 10
-          + score(Rec::Row(Inner::Zero, "", 99)) * 100
-          + score(Rec::Nil)
+        score(Rec.Row(Inner.Val(10), "abc", 5)) * 10
+          + score(Rec.Row(Inner.Zero, "", 99)) * 100
+          + score(Rec.Nil)
       }
     `);
     // 18 * 10 + 0 * 100 - 1 = 179
@@ -826,8 +826,8 @@ describe("match: exhaustiveness", () => {
       enum Color { Red, Green, Blue }
       fn code(c: Color) -> i32 {
         match c {
-          Color::Red => 1,
-          Color::Green => 2,
+          Color.Red => 1,
+          Color.Green => 2,
         }
       }
       fn main() -> i32 { 0 }
@@ -840,11 +840,11 @@ describe("match: exhaustiveness", () => {
       enum E { A(i32), B }
       fn f(e: E) -> i32 {
         match e {
-          E::A(5) => 1,
-          E::B => 2,
+          E.A(5) => 1,
+          E.B => 2,
         }
       }
-      fn main() -> i32 { f(E::B) }
+      fn main() -> i32 { f(E.B) }
     `);
     assert.ok(msgs.some((m) => m.includes("not exhaustive") && m.includes("'A'")));
 
@@ -853,12 +853,12 @@ describe("match: exhaustiveness", () => {
       enum E { A(i32), B }
       fn f(e: E) -> i32 {
         match e {
-          E::A(5) => 1,
-          E::A(x) => x,
-          E::B => 2,
+          E.A(5) => 1,
+          E.A(x) => x,
+          E.B => 2,
         }
       }
-      fn main() -> i32 { f(E::B) }
+      fn main() -> i32 { f(E.B) }
     `);
     assert.equal(fixed.ok, true, JSON.stringify(fixed.diagnostics));
   });
@@ -868,8 +868,8 @@ describe("match: exhaustiveness", () => {
       enum E { Two(i32, string), None }
       fn f(e: E) -> i32 {
         match e {
-          E::Two(1, _) => 1,
-          E::None => 0,
+          E.Two(1, _) => 1,
+          E.None => 0,
         }
       }
       fn main() -> i32 { 0 }
@@ -880,8 +880,8 @@ describe("match: exhaustiveness", () => {
       enum E { Two(i32, string), None }
       fn f(e: E) -> i32 {
         match e {
-          E::Two(_, _) => 1,
-          E::None => 0,
+          E.Two(_, _) => 1,
+          E.None => 0,
         }
       }
       fn main() -> i32 { 0 }
@@ -894,10 +894,10 @@ describe("match: exhaustiveness", () => {
       enum Only { Just(i32, i32) }
       fn f(o: Only) -> i32 {
         match o {
-          Only::Just(a, b) => a + b,
+          Only.Just(a, b) => a + b,
         }
       }
-      fn main() -> i32 { f(Only::Just(2, 3)) }
+      fn main() -> i32 { f(Only.Just(2, 3)) }
     `);
     assert.equal(single.ok, true, JSON.stringify(single.diagnostics));
 
@@ -906,8 +906,8 @@ describe("match: exhaustiveness", () => {
       enum Outer { W(Inner), Z }
       fn f(o: Outer) -> i32 {
         match o {
-          Outer::W(Inner::A(n)) => n,
-          Outer::Z => 0,
+          Outer.W(Inner.A(n)) => n,
+          Outer.Z => 0,
         }
       }
       fn main() -> i32 { 0 }
@@ -923,13 +923,13 @@ describe("match: or-patterns", () => {
 
       fn twice(e: E) -> i32 {
         match e {
-          E::A(x) | E::B(x) => x * 2,
-          E::C => -1,
+          E.A(x) | E.B(x) => x * 2,
+          E.C => -1,
         }
       }
 
       fn main() -> i32 {
-        twice(E::A(10)) * 100 + twice(E::B(7)) * 10 + twice(E::C)
+        twice(E.A(10)) * 100 + twice(E.B(7)) * 10 + twice(E.C)
       }
     `);
     // 20 * 100 + 14 * 10 - 1 = 2139
@@ -943,15 +943,15 @@ describe("match: or-patterns", () => {
 
       fn pick(e: E) -> string {
         match e {
-          E::A(s) | E::B(s) => s,
-          E::C => "zz",
+          E.A(s) | E.B(s) => s,
+          E.C => "zz",
         }
       }
 
       fn main() -> i32 {
-        let a = pick(E::A("ab"));
-        let b = pick(E::B("cdef"));
-        let c = pick(E::C);
+        let a = pick(E.A("ab"));
+        let b = pick(E.B("cdef"));
+        let c = pick(E.C);
         str_len(a) * 100 + str_len(b) * 10 + str_len(c) - 2
       }
     `);
@@ -966,15 +966,15 @@ describe("match: or-patterns", () => {
 
       fn f(e: E) -> i32 {
         match e {
-          E::Pair(s, 1) | E::Pair(s, 2) => str_len(s) * 10,
-          E::Pair(_, _) => 7,
-          E::None2 => 0,
+          E.Pair(s, 1) | E.Pair(s, 2) => str_len(s) * 10,
+          E.Pair(_, _) => 7,
+          E.None2 => 0,
         }
       }
 
       fn main() -> i32 {
-        f(E::Pair("abcd", 2)) * 1000 + f(E::Pair("xy", 1)) * 100
-          + f(E::None2) * 10 + f(E::Pair("zz", 3))
+        f(E.Pair("abcd", 2)) * 1000 + f(E.Pair("xy", 1)) * 100
+          + f(E.None2) * 10 + f(E.Pair("zz", 3))
       }
     `);
     // 40 * 1000 + 20 * 100 + 0 + 7 = 42007; the "abcd" binding bound by the
@@ -1009,13 +1009,13 @@ describe("match: or-patterns", () => {
 
       fn f(o: Outer) -> i32 {
         match o {
-          Outer::W(Inner::P(x) | Inner::Q(x)) => x + 1,
-          Outer::Z => 0,
+          Outer.W(Inner.P(x) | Inner.Q(x)) => x + 1,
+          Outer.Z => 0,
         }
       }
 
       fn main() -> i32 {
-        f(Outer::W(Inner::P(4))) * 10 + f(Outer::W(Inner::Q(5))) + f(Outer::Z)
+        f(Outer.W(Inner.P(4))) * 10 + f(Outer.W(Inner.Q(5))) + f(Outer.Z)
       }
     `);
     // 5 * 10 + 6 + 0 = 56; the or-pattern covers both Inner variants, so the
@@ -1027,9 +1027,9 @@ describe("match: or-patterns", () => {
       enum Outer { W(Inner), Z }
       fn f(o: Outer) -> i32 {
         match o {
-          Outer::W(Inner::P(x) | Inner::Q(x)) => x,
-          Outer::W(_) => 100,
-          Outer::Z => 0,
+          Outer.W(Inner.P(x) | Inner.Q(x)) => x,
+          Outer.W(_) => 100,
+          Outer.Z => 0,
         }
       }
       fn main() -> i32 { 0 }
@@ -1046,14 +1046,14 @@ describe("match: or-patterns", () => {
 
       fn f(e: E) -> i32 {
         match e {
-          E::V(1..=3 | 10..=30) => 1,
-          E::V(_) => 2,
-          E::N => 3,
+          E.V(1..=3 | 10..=30) => 1,
+          E.V(_) => 2,
+          E.N => 3,
         }
       }
 
       fn main() -> i32 {
-        f(E::V(2)) * 100 + f(E::V(15)) * 10 + f(E::V(5)) + f(E::N) - 2
+        f(E.V(2)) * 100 + f(E.V(15)) * 10 + f(E.V(5)) + f(E.N) - 2
       }
     `);
     // 100 + 10 + 2 + 3 - 2 = 113
@@ -1078,8 +1078,8 @@ describe("match: or-patterns", () => {
       enum E { A(i32), B(string), C }
       fn f(e: E) -> i32 {
         match e {
-          E::A(x) | E::B(y) => 1,
-          E::C => 0,
+          E.A(x) | E.B(y) => 1,
+          E.C => 0,
         }
       }
       fn main() -> i32 { 0 }
@@ -1093,8 +1093,8 @@ describe("match: or-patterns", () => {
       enum E { A(i32), B(string), C }
       fn f(e: E) -> i32 {
         match e {
-          E::A(x) | E::B(x) => 1,
-          E::C => 0,
+          E.A(x) | E.B(x) => 1,
+          E.C => 0,
         }
       }
       fn main() -> i32 { 0 }
@@ -1108,7 +1108,7 @@ describe("match: or-patterns", () => {
       enum E { A(i32), B }
       fn f(e: E) -> i32 {
         match e {
-          E::A(x) | E::B => x,
+          E.A(x) | E.B => x,
         }
       }
       fn main() -> i32 { 0 }
@@ -1142,14 +1142,14 @@ describe("match: guards", () => {
 
       fn f(e: E) -> i32 {
         match e {
-          E::S(s) if str_len(s) > 3 => 100,
-          E::S(s) => str_len(s),
-          E::N => 0,
+          E.S(s) if str_len(s) > 3 => 100,
+          E.S(s) => str_len(s),
+          E.N => 0,
         }
       }
 
       fn main() -> i32 {
-        f(E::S("abcdef")) * 10 + f(E::S("ab")) + f(E::N)
+        f(E.S("abcdef")) * 10 + f(E.S("ab")) + f(E.N)
       }
     `);
     // 100 * 10 + 2 + 0 = 1002
@@ -1163,14 +1163,14 @@ describe("match: guards", () => {
 
       fn f(e: E) -> i32 {
         match e {
-          E::A(x) | E::B(x) if x > 5 => 100,
-          E::A(x) | E::B(x) => x,
-          E::C => 0,
+          E.A(x) | E.B(x) if x > 5 => 100,
+          E.A(x) | E.B(x) => x,
+          E.C => 0,
         }
       }
 
       fn main() -> i32 {
-        f(E::A(9)) * 1000 + f(E::B(2)) * 10 + f(E::C)
+        f(E.A(9)) * 1000 + f(E.B(2)) * 10 + f(E.C)
       }
     `);
     // 100 * 1000 + 2 * 10 + 0 = 100020
@@ -1197,8 +1197,8 @@ describe("match: guards", () => {
       enum E { A, B }
       fn f(e: E) -> i32 {
         match e {
-          E::A if true => 1,
-          E::B if true => 2,
+          E.A if true => 1,
+          E.B if true => 2,
         }
       }
       fn main() -> i32 { 0 }
@@ -1305,13 +1305,13 @@ describe("match: struct patterns", () => {
 
       fn area(s: Shape) -> i32 {
         match s {
-          Shape::Pt(Point { x, y }) => x * y,
-          Shape::Other => 0,
+          Shape.Pt(Point { x, y }) => x * y,
+          Shape.Other => 0,
         }
       }
 
       fn main() -> i32 {
-        area(Shape::Pt(Point { x: 4, y: 5 })) + area(Shape::Other)
+        area(Shape.Pt(Point { x: 4, y: 5 })) + area(Shape.Other)
       }
     `);
     assert.equal(value, 20);
@@ -1537,8 +1537,8 @@ describe("match: struct rest patterns", () => {
 
       fn f(s: Shape) -> i32 {
         match s {
-          Shape::Pt(Wrap { p: Point { x, .. }, .. }) => x,
-          Shape::Other => 0,
+          Shape.Pt(Wrap { p: Point { x, .. }, .. }) => x,
+          Shape.Other => 0,
         }
       }
 
@@ -1549,8 +1549,8 @@ describe("match: struct rest patterns", () => {
       }
 
       fn main() -> i32 {
-        f(Shape::Pt(Wrap { p: Point { x: 8, y: 99 }, tag: 5 })) * 1000
-          + f(Shape::Other) * 100
+        f(Shape.Pt(Wrap { p: Point { x: 8, y: 99 }, tag: 5 })) * 1000
+          + f(Shape.Other) * 100
           + g(Wrap { p: Point { x: 1, y: 4 }, tag: 2 })
       }
     `);
@@ -1814,8 +1814,8 @@ describe("match: range patterns", () => {
       enum E { V(i32), N }
       fn f(e: E) -> i32 {
         match e {
-          E::V(0..=9) => 1,
-          E::N => 2,
+          E.V(0..=9) => 1,
+          E.N => 2,
         }
       }
       fn main() -> i32 { 0 }
@@ -1956,21 +1956,21 @@ describe("match: formatter", () => {
     const { value, liveObjects } = await runMain(`
       fn inner(flag: bool) -> Result[i32, string] {
         if flag {
-          Result::Ok(21)
+          Result.Ok(21)
         } else {
-          Result::Err("bad input")
+          Result.Err("bad input")
         }
       }
 
       fn outer(flag: bool) -> Result[i32, string] {
         let v = inner(flag)?;
-        Result::Ok(v * 2)
+        Result.Ok(v * 2)
       }
 
       fn describe(r: Result[i32, string]) -> i32 {
         match r {
-          Result::Ok(n) => n,
-          Result::Err(msg) => str_len(msg),
+          Result.Ok(n) => n,
+          Result.Err(msg) => str_len(msg),
         }
       }
 
@@ -1989,8 +1989,8 @@ describe("match: formatter", () => {
 
       fn upgrade_val(w: weak[Node]) -> i32 {
         match weak_upgrade(w) {
-          Option::Some(n) => n.val,
-          Option::None => -1,
+          Option.Some(n) => n.val,
+          Option.None => -1,
         }
       }
 
@@ -2014,12 +2014,12 @@ describe("match: formatter", () => {
         let mut m: Map[string, i32] = map_new();
         map_set(m, "k", 7);
         let hit = match map_get(m, "k") {
-          Option::Some(v) => v,
-          Option::None => 0,
+          Option.Some(v) => v,
+          Option.None => 0,
         };
         let miss = match map_get(m, "nope") {
-          Option::Some(v) => v,
-          Option::None => 30,
+          Option.Some(v) => v,
+          Option.None => 30,
         };
         hit * 10 + miss
       }
@@ -2039,29 +2039,29 @@ enum Two { Pair(i32, i32), One(i32), Nil }
 fn pick(o: Outer) -> i32 {
   match o {
     // nested arm
-    Outer::W(Inner::A(n)) => n, // trailing
-    Outer::W(_) => 100,
-    Outer::Z => 200,
+    Outer.W(Inner.A(n)) => n, // trailing
+    Outer.W(_) => 100,
+    Outer.Z => 200,
   }
 }
 
 fn sum(t: Two) -> i32 {
   match t {
-    Two::Pair(a, b) => a + b,
-    /* block in arm */ Two::One(x) => x,
-    Two::Nil => 0,
+    Two.Pair(a, b) => a + b,
+    /* block in arm */ Two.One(x) => x,
+    Two.Nil => 0,
   }
 }
 
 fn main() -> i32 {
-  sum(Two::Pair(1, 2)) + pick(Outer::W(Inner::A(9)))
+  sum(Two.Pair(1, 2)) + pick(Outer.W(Inner.A(9)))
 }
 `;
     const once = format(src);
     const twice = format(once);
     assert.equal(twice, once, "format must be idempotent");
-    assert.ok(once.includes("Two::Pair(a, b)"), "multi-payload pattern must print");
-    assert.ok(once.includes("Outer::W(Inner::A(n))"), "nested pattern must print");
+    assert.ok(once.includes("Two.Pair(a, b)"), "multi-payload pattern must print");
+    assert.ok(once.includes("Outer.W(Inner.A(n))"), "nested pattern must print");
     for (const comment of ["// leading comment", "// nested arm", "// trailing", "/* block in arm */"]) {
       assert.ok(once.includes(comment), `comment must survive: ${comment}`);
     }
@@ -2073,7 +2073,7 @@ fn main() -> i32 {
     const src = `enum E { A }
 fn f(e: E) -> i32 {
   match e {
-    E::A => /* odd */ 1,
+    E.A => /* odd */ 1,
   }
 }
 fn main() -> i32 { 0 }
@@ -2089,9 +2089,9 @@ enum E { A(i32), B(i32), C }
 fn f(e: E, p: Point) -> i32 {
   match e {
     // or with shared binding
-    E::A(x) | E::B(x) if x > 10 => x, // trailing
-    E::A(x) | E::B(x) => x - 1,
-    E::C => 0,
+    E.A(x) | E.B(x) if x > 10 => x, // trailing
+    E.A(x) | E.B(x) => x - 1,
+    E.C => 0,
   }
 }
 
@@ -2109,13 +2109,13 @@ fn g(n: i32, c: char, p: Point) -> i32 {
 }
 
 fn main() -> i32 {
-  f(E::B(20), Point { x: 1, y: 2 }) + g(3, 'q', Point { x: 4, y: 5 })
+  f(E.B(20), Point { x: 1, y: 2 }) + g(3, 'q', Point { x: 4, y: 5 })
 }
 `;
     const once = format(src);
     const twice = format(once);
     assert.equal(twice, once, "format must be idempotent");
-    assert.ok(once.includes("E::A(x) | E::B(x) if x > 10 => x"), "or-pattern with guard must print");
+    assert.ok(once.includes("E.A(x) | E.B(x) if x > 10 => x"), "or-pattern with guard must print");
     assert.ok(once.includes("1..=5"), "inclusive range must print");
     assert.ok(once.includes("6..9"), "exclusive range must print");
     assert.ok(once.includes("'a'..='m'"), "char range must print");
@@ -2139,8 +2139,8 @@ describe("match: pattern diagnostic messages are pinned", () => {
 
   it("a payload variant without a binding is rejected with the fix", () => {
     expectPatternError(
-      "enum E { Has(i32), U } fn main() { match E::Has(1) { Has => (), _ => () } }",
-      "variant 'E::Has' has a payload; use 'Has(binding)'",
+      "enum E { Has(i32), U } fn main() { match E.Has(1) { Has => (), _ => () } }",
+      "variant 'E.Has' has a payload; use 'Has(binding)'",
     );
   });
 
@@ -2221,20 +2221,20 @@ describe("match: pattern diagnostic messages are pinned", () => {
 
   it("variant patterns name their enum and payload shape", () => {
     expectPatternError(
-      "enum E1 { A } enum E2 { B } fn main() { match E1::A { E2::B => (), _ => () } }",
+      "enum E1 { A } enum E2 { B } fn main() { match E1.A { E2.B => (), _ => () } }",
       "pattern refers to enum 'E2' but scrutinee is 'E1'",
     );
     expectPatternError(
-      "enum E { A } fn main() { match E::A { E::B => (), _ => () } }",
+      "enum E { A } fn main() { match E.A { E.B => (), _ => () } }",
       "enum 'E' has no variant 'B'",
     );
     expectPatternError(
-      "enum E { A } fn main() { match E::A { A(x) => (), _ => () } }",
-      "variant 'E::A' has no payload",
+      "enum E { A } fn main() { match E.A { A(x) => (), _ => () } }",
+      "variant 'E.A' has no payload",
     );
     expectPatternError(
-      "enum E { Has(i32) } fn main() { match E::Has(1) { E::Has => (), _ => () } }",
-      "variant 'E::Has' expects 1 pattern(s), found 0",
+      "enum E { Has(i32) } fn main() { match E.Has(1) { E.Has => (), _ => () } }",
+      "variant 'E.Has' expects 1 pattern(s), found 0",
     );
   });
 });
@@ -2337,7 +2337,7 @@ ${arms}
     for (let k = 0; k < 600; k++) types += `  K${k}(i32),\n`;
     types += "}\n";
     let arms = "";
-    for (let k = 0; k < 600; k++) arms += `    Big::K${k}(x) => x + ${k},\n`;
+    for (let k = 0; k < 600; k++) arms += `    Big.K${k}(x) => x + ${k},\n`;
     const { value, liveObjects } = await runMain(`
       ${types}
       fn g(e: Big) -> i32 {
@@ -2346,7 +2346,7 @@ ${arms}
         }
       }
       fn main() -> i32 {
-        g(Big::K0(1)) + g(Big::K599(2)) + g(Big::K250(3))
+        g(Big.K0(1)) + g(Big.K599(2)) + g(Big.K250(3))
       }
     `);
     assert.equal(value, 1 + 601 + 253);
@@ -2358,7 +2358,7 @@ ${arms}
     for (let k = 0; k < 600; k++) types += `  K${k}(i32),\n`;
     types += "}\n";
     let arms = "";
-    for (let k = 0; k < 600; k++) arms += `    Big::K${k}(x) => x + ${k},\n`;
+    for (let k = 0; k < 600; k++) arms += `    Big.K${k}(x) => x + ${k},\n`;
     const { value, liveObjects } = await runMain(`
       ${types}
       fn g(e: Big) -> i32 {
@@ -2370,9 +2370,9 @@ ${arms}
         let mut total = 0;
         let mut i = 0;
         while i < 300 {
-          total += g(Big::K0(i));
-          total += g(Big::K299(i));
-          total += g(Big::K599(i));
+          total += g(Big.K0(i));
+          total += g(Big.K299(i));
+          total += g(Big.K599(i));
           i += 1;
         }
         return total;
@@ -2482,12 +2482,12 @@ describe("match: statement match with diverging arms in a non-i32 fn", () => {
 
       fn unwrap(o: Opt) -> i64 {
         match o {
-          Opt::Some(v) => { return v; },
-          Opt::None => { return -1; }
+          Opt.Some(v) => { return v; },
+          Opt.None => { return -1; }
         }
       }
 
-      fn main() -> i64 { return unwrap(Opt::Some(41)) + 1; }
+      fn main() -> i64 { return unwrap(Opt.Some(41)) + 1; }
     `);
     assert.equal(value, 42n);
     assert.equal(liveObjects, 0);
@@ -2499,14 +2499,14 @@ describe("match: statement match with diverging arms in a non-i32 fn", () => {
 
       fn unwrap(o: Opt) -> i64 {
         match o {
-          Opt::Some(v) if v > 100 => { return v - 1; },
-          Opt::Some(v) => { return v; },
-          Opt::None => { return -1; }
+          Opt.Some(v) if v > 100 => { return v - 1; },
+          Opt.Some(v) => { return v; },
+          Opt.None => { return -1; }
         }
       }
 
       fn main() -> i64 {
-        return unwrap(Opt::Some(200)) * 100 + unwrap(Opt::Some(7)) + unwrap(Opt::None) + 10000;
+        return unwrap(Opt.Some(200)) * 100 + unwrap(Opt.Some(7)) + unwrap(Opt.None) + 10000;
       }
     `);
     // 199 * 100 + 7 + (-1) + 10000 = 29906
@@ -2517,8 +2517,8 @@ describe("match: statement match with diverging arms in a non-i32 fn", () => {
 
 describe("match: joint (column-wise) exhaustiveness", () => {
   // Nested constructor patterns cover a variant jointly: two arms of
-  // `Outer::W` with complementary `Inner` payloads cover W's payload column
-  // exactly like `Outer::W(_)` would, and struct patterns cover their field
+  // `Outer.W` with complementary `Inner` payloads cover W's payload column
+  // exactly like `Outer.W(_)` would, and struct patterns cover their field
   // columns jointly too. The single-arm form reported these as missing
   // variants; the joint form proves the coverage. Everything that may fall
   // through — guards, ranges, float literals — still counts for nothing.
@@ -2529,13 +2529,13 @@ describe("match: joint (column-wise) exhaustiveness", () => {
       enum Outer { W(Inner), Z }
       fn pick(o: Outer) -> i32 {
         match o {
-          Outer::W(Inner::A) => 10,
-          Outer::W(Inner::B) => 20,
-          Outer::Z => 30,
+          Outer.W(Inner.A) => 10,
+          Outer.W(Inner.B) => 20,
+          Outer.Z => 30,
         }
       }
       fn main() -> i32 {
-        pick(Outer::W(Inner::A)) + pick(Outer::W(Inner::B)) + pick(Outer::Z)
+        pick(Outer.W(Inner.A)) + pick(Outer.W(Inner.B)) + pick(Outer.Z)
       }
     `;
     const { value } = await runMain(source);
@@ -2547,10 +2547,10 @@ describe("match: joint (column-wise) exhaustiveness", () => {
       enum Inner { A, B }
       enum Outer { W(Inner), Z }
       fn main() -> i32 {
-        let o = Outer::W(Inner::B);
+        let o = Outer.W(Inner.B);
         match o {
-          Outer::W(Inner::A) | Outer::W(Inner::B) => 1,
-          Outer::Z => 2,
+          Outer.W(Inner.A) | Outer.W(Inner.B) => 1,
+          Outer.Z => 2,
         }
       }
     `;
@@ -2563,10 +2563,10 @@ describe("match: joint (column-wise) exhaustiveness", () => {
       enum Inner { A, B }
       struct S { e: Inner, n: i32 }
       fn main() -> i32 {
-        let s = S { e: Inner::B, n: 5 };
+        let s = S { e: Inner.B, n: 5 };
         match s {
-          S { e: Inner::A, .. } => 1,
-          S { e: Inner::B, .. } => s.n,
+          S { e: Inner.A, .. } => 1,
+          S { e: Inner.B, .. } => s.n,
         }
       }
     `;
@@ -2579,10 +2579,10 @@ describe("match: joint (column-wise) exhaustiveness", () => {
       enum Inner { A, B }
       enum Outer { W(Inner), Z }
       fn main() -> i32 {
-        let o = Outer::W(Inner::A);
+        let o = Outer.W(Inner.A);
         match o {
-          Outer::W(Inner::A) => 1,
-          Outer::Z => 3,
+          Outer.W(Inner.A) => 1,
+          Outer.Z => 3,
         }
       }
     `);
@@ -2596,14 +2596,14 @@ describe("match: joint (column-wise) exhaustiveness", () => {
       enum Inner { A, B, C }
       enum Outer { W(Inner), Z }
       fn eq(a: Inner, b: Inner) -> bool {
-        match a { Inner::A => match b { Inner::A => true, _ => false }, _ => false }
+        match a { Inner.A => match b { Inner.A => true, _ => false }, _ => false }
       }
       fn main() -> i32 {
-        let o = Outer::W(Inner::A);
+        let o = Outer.W(Inner.A);
         match o {
-          Outer::W(Inner::A) => 1,
-          Outer::W(x) if eq(x, Inner::B) => 2,
-          Outer::Z => 3,
+          Outer.W(Inner.A) => 1,
+          Outer.W(x) if eq(x, Inner.B) => 2,
+          Outer.Z => 3,
         }
       }
     `);

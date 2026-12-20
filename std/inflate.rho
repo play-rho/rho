@@ -4,7 +4,7 @@
 /// THE DECODER. The raw DEFLATE core (RFC 1951) handles all three block
 /// types: stored (BTYPE 00), fixed-Huffman (01) and dynamic-Huffman (10).
 /// Huffman tables are canonical, decoded with the count/offset method of
-/// Mark Adler's reference `puff.c`: `count[len]` codes of each length,
+/// Mark Adler's reference `puff` decoder: `count[len]` codes of each length,
 /// `symbol[]` the symbols sorted by (length, symbol); a symbol decodes bit
 /// by bit in at most 15 steps with no lookup table. LZ77 back-references
 /// copy byte by byte straight out of the output buffer, so overlapping
@@ -57,7 +57,7 @@
 /// bit. Every encoder function is total — no error cases exist, nothing
 /// traps — and every round-trip claim is checked twice: through this
 /// module's own decoder and through Node's zlib (the tests feed each
-/// compressed byte stream to `zlib.inflateSync` and require the input
+/// compressed byte stream to zlib's `inflateSync` and require the input
 /// back, then feed Node-compressed streams to the decoders here).
 ///
 /// MEASURED (2026-12-13, Node 24.1.0 / V8 on an Apple M4 Pro, arm64, through
@@ -101,10 +101,10 @@
 ///   // (MTIME 0, OS 255); the decoder is its bit-exact inverse and
 ///   // refuses anything hidden after the member's trailer.
 ///   let src = "hello hello hello deflate".intoBytes();
-///   let g = inflate::gzipCompress(src);
-///   match inflate::inflateGzip(g) {
-///     Result::Ok(back) => println(bytesEq(src, back)),
-///     Result::Err(e) => println("${e.msg} at ${e.pos}"),
+///   let g = inflate.gzipCompress(src);
+///   match inflate.inflateGzip(g) {
+///     Result.Ok(back) => println(bytesEq(src, back)),
+///     Result.Err(e) => println("${e.msg} at ${e.pos}"),
 ///   }
 ///   let mut bad = Bytes.new();
 ///   let mut i = 0;
@@ -113,9 +113,9 @@
 ///     i += 1;
 ///   }
 ///   bad.push(0);
-///   match inflate::inflateGzip(bad) {
-///     Result::Ok(_) => println("ok"),
-///     Result::Err(e) => println(e.msg),
+///   match inflate.inflateGzip(bad) {
+///     Result.Ok(_) => println("ok"),
+///     Result.Err(e) => println(e.msg),
 ///   }
 ///   0
 /// }
@@ -246,7 +246,7 @@ fn buildHuff(
     left = left << 1;
     left = left - count[len];
     if left < 0 {
-      return Result::Err(InflateErr { msg: overMsg, pos });
+      return Result.Err(InflateErr { msg: overMsg, pos });
     }
     if count[len] > 0 {
       maxLen = len;
@@ -256,7 +256,7 @@ fn buildHuff(
   if left > 0 {
     let singleEscape = !isCodeTable && maxLen == 1 && count[1] == 1 && total == 1;
     if !singleEscape {
-      return Result::Err(InflateErr { msg: incompleteMsg, pos });
+      return Result.Err(InflateErr { msg: incompleteMsg, pos });
     }
   }
   // First code offset per length.
@@ -288,7 +288,7 @@ fn buildHuff(
     }
     i += 1;
   }
-  Result::Ok(Huff { count: count, symbol: symbol })
+  Result.Ok(Huff { count: count, symbol: symbol })
 }
 
 // The fixed literal/length table (RFC 1951 3.2.6): 0..143 are 8 bits,
@@ -314,8 +314,8 @@ fn fixedLit() -> Huff {
   }
   let built = buildHuff(lengths, 288, false, "", "", 0);
   match built {
-    Result::Ok(h) => h,
-    Result::Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
+    Result.Ok(h) => h,
+    Result.Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
   }
 }
 
@@ -330,8 +330,8 @@ fn fixedDist() -> Huff {
   }
   let built = buildHuff(lengths, 32, false, "", "", 0);
   match built {
-    Result::Ok(h) => h,
-    Result::Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
+    Result.Ok(h) => h,
+    Result.Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
   }
 }
 
@@ -549,9 +549,9 @@ fn doCodes(r0: BitR, mut out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, Infl
     }
   }
   if err != "" {
-    Result::Err(InflateErr { msg: err, pos: r.pos })
+    Result.Err(InflateErr { msg: err, pos: r.pos })
   } else {
-    Result::Ok(r)
+    Result.Ok(r)
   }
 }
 
@@ -559,16 +559,16 @@ fn doCodes(r0: BitR, mut out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, Infl
 fn doStored(r0: BitR, mut out: Bytes) -> Result[BitR, InflateErr] {
   let mut r = byteAlign(r0);
   if r.pos + 4 > r.b.len() {
-    return Result::Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
+    return Result.Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
   }
   let ln = r.b[r.pos] | r.b[r.pos + 1] << 8;
   let nl = r.b[r.pos + 2] | r.b[r.pos + 3] << 8;
   r.pos += 4;
   if ln ^ 0xFFFF != nl {
-    return Result::Err(InflateErr { msg: "invalid stored block lengths", pos: r.pos });
+    return Result.Err(InflateErr { msg: "invalid stored block lengths", pos: r.pos });
   }
   if r.pos + ln > r.b.len() {
-    return Result::Err(InflateErr { msg: "stored block overruns the input", pos: r.pos });
+    return Result.Err(InflateErr { msg: "stored block overruns the input", pos: r.pos });
   }
   let mut i = 0;
   while i < ln {
@@ -576,7 +576,7 @@ fn doStored(r0: BitR, mut out: Bytes) -> Result[BitR, InflateErr] {
     i += 1;
   }
   r.pos += ln;
-  Result::Ok(r)
+  Result.Ok(r)
 }
 
 // One fixed-Huffman block: the two RFC tables, then the shared LZ loop.
@@ -595,13 +595,13 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
   let hclenP = take(r, 4);
   r = hclenP.1;
   if r.bad {
-    return Result::Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
+    return Result.Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
   }
   let hlit = 257 + hlitP.0;
   let hdist = 1 + hdistP.0;
   let hclen = 4 + hclenP.0;
   if hlit > 286 || hdist > 30 {
-    return Result::Err(InflateErr { msg: "too many length or distance symbols", pos: r.pos });
+    return Result.Err(InflateErr { msg: "too many length or distance symbols", pos: r.pos });
   }
   // The code-length code's own lengths, in the fixed transmission order.
   let order = clcOrder();
@@ -619,7 +619,7 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
     i += 1;
   }
   if r.bad {
-    return Result::Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
+    return Result.Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
   }
   let clc = buildHuff(
     clens,
@@ -698,7 +698,7 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
     }
   }
   if err != "" {
-    return Result::Err(InflateErr { msg: err, pos: r.pos });
+    return Result.Err(InflateErr { msg: err, pos: r.pos });
   }
   // Split into the literal/length and distance tables and build them.
   let mut litLens: Array[i32] = Array.new();
@@ -783,10 +783,10 @@ fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
       if btype == 0 {
         let done = doStored(r, out);
         match done {
-          Result::Ok(nr) => {
+          Result.Ok(nr) => {
             r = nr;
           },
-          Result::Err(e) => {
+          Result.Err(e) => {
             err = e.msg;
           },
         }
@@ -794,10 +794,10 @@ fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
         if btype == 1 {
           let done = doFixed(r, out);
           match done {
-            Result::Ok(nr) => {
+            Result.Ok(nr) => {
               r = nr;
             },
-            Result::Err(e) => {
+            Result.Err(e) => {
               err = e.msg;
             },
           }
@@ -805,10 +805,10 @@ fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
           if btype == 2 {
             let done = doDynamic(r, out);
             match done {
-              Result::Ok(nr) => {
+              Result.Ok(nr) => {
                 r = nr;
               },
-              Result::Err(e) => {
+              Result.Err(e) => {
                 err = e.msg;
               },
             }
@@ -820,17 +820,17 @@ fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
     }
   }
   if err != "" {
-    return Result::Err(InflateErr { msg: err, pos: r.pos });
+    return Result.Err(InflateErr { msg: err, pos: r.pos });
   }
   let aligned = byteAlign(r);
-  Result::Ok(aligned.pos)
+  Result.Ok(aligned.pos)
 }
 
 /// Raw DEFLATE (RFC 1951), no wrapper, no check values.
 pub fn inflateRaw(data: Bytes) -> Result[Bytes, InflateErr] {
   let mut out = Bytes.new();
   inflateInto(atStart(data, 0), out)?;
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 // ----------------------------------------------------------------- zlib --
@@ -838,35 +838,35 @@ pub fn inflateRaw(data: Bytes) -> Result[Bytes, InflateErr] {
 /// zlib (RFC 1950): the two-byte header, raw deflate, big-endian Adler-32.
 pub fn inflateZlib(data: Bytes) -> Result[Bytes, InflateErr] {
   if data.len() < 2 {
-    return Result::Err(InflateErr { msg: "truncated zlib header", pos: data.len() });
+    return Result.Err(InflateErr { msg: "truncated zlib header", pos: data.len() });
   }
   let cmf = data[0];
   let flg = data[1];
   if cmf & 0x0F != 8 {
-    return Result::Err(InflateErr { msg: "bad compression method", pos: 0 });
+    return Result.Err(InflateErr { msg: "bad compression method", pos: 0 });
   }
   if cmf >> 4 > 7 {
-    return Result::Err(InflateErr { msg: "invalid window size", pos: 0 });
+    return Result.Err(InflateErr { msg: "invalid window size", pos: 0 });
   }
   if (cmf * 256 + flg) % 31 != 0 {
-    return Result::Err(InflateErr { msg: "invalid header check", pos: 1 });
+    return Result.Err(InflateErr { msg: "invalid header check", pos: 1 });
   }
   if flg & 0x20 != 0 {
-    return Result::Err(InflateErr { msg: "preset dictionary not supported", pos: 1 });
+    return Result.Err(InflateErr { msg: "preset dictionary not supported", pos: 1 });
   }
   let mut out = Bytes.new();
   let end = inflateInto(atStart(data, 2), out)?;
   if end + 4 > data.len() {
-    return Result::Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
+    return Result.Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
   }
   let want = data[end] << 24 | data[end + 1] << 16 | data[end + 2] << 8 | data[end + 3];
-  if hash::adler32(out) != want {
-    return Result::Err(InflateErr { msg: "bad adler-32 checksum", pos: end });
+  if hash.adler32(out) != want {
+    return Result.Err(InflateErr { msg: "bad adler-32 checksum", pos: end });
   }
   if end + 4 != data.len() {
-    return Result::Err(InflateErr { msg: "trailing data after stream", pos: end + 4 });
+    return Result.Err(InflateErr { msg: "trailing data after stream", pos: end + 4 });
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 // ----------------------------------------------------------------- gzip --
@@ -879,9 +879,9 @@ fn skipZeroField(data: Bytes, pos: i32, what: string) -> Result[i32, InflateErr]
     p += 1;
   }
   if p >= data.len() {
-    return Result::Err(InflateErr { msg: what, pos: data.len() });
+    return Result.Err(InflateErr { msg: what, pos: data.len() });
   }
-  Result::Ok(p + 1)
+  Result.Ok(p + 1)
 }
 
 /// gzip (RFC 1952): the header with its optional fields (FEXTRA, FNAME,
@@ -892,29 +892,29 @@ fn skipZeroField(data: Bytes, pos: i32, what: string) -> Result[i32, InflateErr]
 /// Prints `true` — the round trip is bit-exact — then `trailing data after stream`.
 pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
   if data.len() < 10 {
-    return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+    return Result.Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
   }
   if data[0] != 0x1F || data[1] != 0x8B {
-    return Result::Err(InflateErr { msg: "bad gzip magic", pos: 0 });
+    return Result.Err(InflateErr { msg: "bad gzip magic", pos: 0 });
   }
   if data[2] != 8 {
-    return Result::Err(InflateErr { msg: "bad compression method", pos: 2 });
+    return Result.Err(InflateErr { msg: "bad compression method", pos: 2 });
   }
   let flg = data[3];
   if flg & 0xE0 != 0 {
-    return Result::Err(InflateErr { msg: "unknown header flags", pos: 3 });
+    return Result.Err(InflateErr { msg: "unknown header flags", pos: 3 });
   }
   // MTIME (4), XFL, OS are skipped: timestamps and host ids never affect
   // the decoded bytes.
   let mut pos = 10;
   if flg & 0x04 != 0 {
     if pos + 2 > data.len() {
-      return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+      return Result.Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
     }
     let xlen = data[pos] | data[pos + 1] << 8;
     pos += 2 + xlen;
     if pos > data.len() {
-      return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+      return Result.Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
     }
   }
   if flg & 0x08 != 0 {
@@ -927,7 +927,7 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
   }
   if flg & 0x02 != 0 {
     if pos + 2 > data.len() {
-      return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+      return Result.Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
     }
     let want = data[pos] | data[pos + 1] << 8;
     // CRC-32 of everything before the field itself, folded to 16 bits.
@@ -937,29 +937,29 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
       hb.push(data[hi]);
       hi += 1;
     }
-    let got = hash::crc32Bytes(hb) & 0xFFFF;
+    let got = hash.crc32Bytes(hb) & 0xFFFF;
     if got != want {
-      return Result::Err(InflateErr { msg: "bad gzip header crc", pos });
+      return Result.Err(InflateErr { msg: "bad gzip header crc", pos });
     }
     pos += 2;
   }
   let mut out = Bytes.new();
   let end = inflateInto(atStart(data, pos), out)?;
   if end + 8 > data.len() {
-    return Result::Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
+    return Result.Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
   }
   let crc = data[end] | data[end + 1] << 8 | data[end + 2] << 16 | data[end + 3] << 24;
-  if hash::crc32Bytes(out) != crc {
-    return Result::Err(InflateErr { msg: "bad crc-32 checksum", pos: end });
+  if hash.crc32Bytes(out) != crc {
+    return Result.Err(InflateErr { msg: "bad crc-32 checksum", pos: end });
   }
   let isize = data[end + 4] | data[end + 5] << 8 | data[end + 6] << 16 | data[end + 7] << 24;
   if out.len() as i64 & 0xFFFFFFFFi64 != isize as i64 & 0xFFFFFFFFi64 {
-    return Result::Err(InflateErr { msg: "bad isize", pos: end + 4 });
+    return Result.Err(InflateErr { msg: "bad isize", pos: end + 4 });
   }
   if end + 8 != data.len() {
-    return Result::Err(InflateErr { msg: "trailing data after stream", pos: end + 8 });
+    return Result.Err(InflateErr { msg: "trailing data after stream", pos: end + 8 });
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 // ------------------------------------------------- stored-block writing --
@@ -971,8 +971,8 @@ pub fn zlibCompressStored(data: Bytes) -> Bytes {
   // CM = 8, CINFO = 7; FLG = 0x01 makes (CMF*256 + FLG) % 31 == 0.
   out.push(0x78);
   out.push(0x01);
-  bytesio::extendFrom(out, body);
-  let a = hash::adler32(data);
+  bytesio.extendFrom(out, body);
+  let a = hash.adler32(data);
   out.push(a.shr_u(24));
   out.push(a.shr_u(16));
   out.push(a.shr_u(8));
@@ -996,8 +996,8 @@ pub fn gzipCompressStored(data: Bytes) -> Bytes {
   out.push(0);
   out.push(0);
   out.push(0xFF);
-  bytesio::extendFrom(out, body);
-  let c = hash::crc32Bytes(data);
+  bytesio.extendFrom(out, body);
+  let c = hash.crc32Bytes(data);
   out.push(c & 0xFF);
   out.push(c.shr_u(8));
   out.push(c.shr_u(16));
@@ -1817,8 +1817,8 @@ pub fn zlibCompress(data: Bytes) -> Bytes {
   let mut out: Bytes = Bytes.new(body.len() + 6);
   out.push(0x78);
   out.push(0x01);
-  bytesio::extendFrom(out, body);
-  let a = hash::adler32(data);
+  bytesio.extendFrom(out, body);
+  let a = hash.adler32(data);
   out.push(a.shr_u(24));
   out.push(a.shr_u(16));
   out.push(a.shr_u(8));
@@ -1842,8 +1842,8 @@ pub fn gzipCompress(data: Bytes) -> Bytes {
   out.push(0);
   out.push(0);
   out.push(0xFF);
-  bytesio::extendFrom(out, body);
-  let c = hash::crc32Bytes(data);
+  bytesio.extendFrom(out, body);
+  let c = hash.crc32Bytes(data);
   out.push(c & 0xFF);
   out.push(c.shr_u(8));
   out.push(c.shr_u(16));

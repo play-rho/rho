@@ -225,7 +225,7 @@ describe("rho lint reports and exits", () => {
           "///",
           "/// ```rho",
           "/// fn main() -> i32 {",
-          '///   let _ = metric::id(1);',
+          '///   let _ = metric.id(1);',
           "///   0",
           "/// }",
           "/// ```",

@@ -125,9 +125,9 @@ describe("tuples: literals, field access, types", () => {
         for t in s {
           sum += t.0 + t.1;
         }
-        match Shape::Point((8, 9)) {
-          Shape::Point(pt) => { sum += pt.0 * pt.1; }
-          Shape::Origin => {}
+        match Shape.Point((8, 9)) {
+          Shape.Point(pt) => { sum += pt.0 * pt.1; }
+          Shape.Origin => {}
         }
         return h.pair.0 + h.pair.1.len() + sum + p.a.0 + p.b.1.len();
       }

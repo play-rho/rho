@@ -24,7 +24,7 @@ import {
  *   examples/16), an array or set or map literal, and a struct
  *   declaration's own body. The qualified head is the corpus's most common
  *   shape — examples/34, 37, 38, 43 and 45 build every column as
- *   `fmt::Spec { width: 9, prec: 2, ..fmt::spec() }` — pinned with a real
+ *   `fmt.Spec { width: 9, prec: 2, ..fmt.spec() }` — pinned with a real
  *   project file so the merged tables resolve it exactly as they resolve
  *   std/fmt.
  * - Method completions on user types: a struct receiver offers its fields
@@ -35,10 +35,10 @@ import {
  *   impl method callable (`pub` on methods is inert notation, there is no
  *   private set), so the list filters nothing.
  * - Hover for enum constructors and methods: bare and qualified builtin
- *   ctors (`Some(7)`, `Option::Some`, `Option::None`, `Result::Err` —
+ *   ctors (`Some(7)`, `Option.Some`, `Option.None`, `Result.Err` —
  *   examples/03 and 45), bare and qualified user variants, the checker's
  *   own shadow gate (a user `Some` hovers the user variant while
- *   `Option::Some` stays builtin), a builtin variant pattern's name, and a
+ *   `Option.Some` stays builtin), a builtin variant pattern's name, and a
  *   method call's name with the checker's signature and the method's doc
  *   comment.
  * - Signature help for user methods: the same request path the builtin
@@ -291,7 +291,7 @@ describe("set and map literal braces carry no struct name, so no field surface f
   });
 });
 
-describe("struct-literal field completions on a qualified head (the fmt::Spec corpus shape)", () => {
+describe("struct-literal field completions on a qualified head (the fmt.Spec corpus shape)", () => {
   const SPEC_MODULE = [
     "/// The formatting spec: every knob a column needs.",
     "pub struct Spec {",
@@ -315,8 +315,8 @@ describe("struct-literal field completions on a qualified head (the fmt::Spec co
         'import "spec.rho";',
         "",
         "fn main() -> i32 {",
-        "  let lenCol = spec::Spec { width: 9, left: true, ..spec::defaults() };",
-        "  let tCol = spec::Spec { width: 8, ..spec::defaults() };",
+        "  let lenCol = spec.Spec { width: 9, left: true, ..spec.defaults() };",
+        "  let tCol = spec.Spec { width: 8, ..spec.defaults() };",
         "  let _ = (lenCol, tCol);",
         "  0",
         "}",
@@ -336,10 +336,10 @@ describe("struct-literal field completions on a qualified head (the fmt::Spec co
         `the corpus-shaped program compiles: ${published.diagnostics.map((d) => d.message).join("; ")}`,
       );
 
-      const head = completionsAt(h, uri, MAIN, "let lenCol = spec::Spec { ");
-      assert.deepEqual(labelsOf(head), ["width", "prec", "left"], "the merged tables resolve `spec::Spec`");
+      const head = completionsAt(h, uri, MAIN, "let lenCol = spec.Spec { ");
+      assert.deepEqual(labelsOf(head), ["width", "prec", "left"], "the merged tables resolve `spec.Spec`");
       assert.equal(head.find((item) => item.label === "width")!.detail, "i32");
-      const after = completionsAt(h, uri, MAIN, "let lenCol = spec::Spec { width: 9, left: true, ");
+      const after = completionsAt(h, uri, MAIN, "let lenCol = spec.Spec { width: 9, left: true, ");
       assert.deepEqual(labelsOf(after), ["prec"], "the listed fields are omitted, the update's own remain");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -410,7 +410,7 @@ const METHODS_SOURCE = [
   "fn main() -> i32 {",
   "  let r = Rect { w: 3.0, h: 4.0 };",
   "  let a = r.area() as i32;",
-  "  let s = Shape::Box(1.0, 2.0);",
+  "  let s = Shape.Box(1.0, 2.0);",
   "  let k = s.kind();",
   "  a + k",
   "}",
@@ -500,11 +500,11 @@ const VARIANTS_SOURCE = [
   "enum Maybe { Some(bool), None }",
   "",
   "fn main() -> i32 {",
-  "  let a = Option::Some(5);",
-  "  let b = Option::None;",
+  "  let a = Option.Some(5);",
+  "  let b = Option.None;",
   "  let c = Some(true);",
-  "  let d = Result::Err(\"x\");",
-  "  let e = Color::Rgb(1, 2, 3);",
+  "  let d = Result.Err(\"x\");",
+  "  let e = Color.Rgb(1, 2, 3);",
   "  let g = Named(\"y\");",
   "  let v = match a {",
   "    Some(x) => x,",
@@ -538,34 +538,34 @@ describe("hover for enum constructors and variants", () => {
     inner.open(uri, source);
     // ON `Some` in `let a = Some(7);`.
     const some = hoverAt(inner, uri, source, "= Some(", 2);
-    assert.match(some.contents.value, /Option::Some\(i32\)/);
+    assert.match(some.contents.value, /Option.Some\(i32\)/);
     // ON `Ok` in `let b = Ok(2);`.
     const ok = hoverAt(inner, uri, source, "= Ok(", 2);
-    assert.match(ok.contents.value, /Result::Ok\(i32\)/);
+    assert.match(ok.contents.value, /Result.Ok\(i32\)/);
   });
 
   it("a qualified builtin constructor hovers, nullary and payload-bearing alike", () => {
-    // ON `Some` in `Option::Some(5);`.
-    const some = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "Option::Some(", 2);
-    assert.match(some.contents.value, /Option::Some\(i32\)/);
-    // ON `None` in `Option::None;`.
-    const none = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "Option::None", 1);
-    assert.match(none.contents.value, /Option::None/);
-    // ON `Err` in `Result::Err("x");`.
-    const err = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, 'Result::Err(', 2);
-    assert.match(err.contents.value, /Result::Err\(string\)/);
+    // ON `Some` in `Option.Some(5);`.
+    const some = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "Option.Some(", 2);
+    assert.match(some.contents.value, /Option.Some\(i32\)/);
+    // ON `None` in `Option.None;`.
+    const none = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "Option.None", 1);
+    assert.match(none.contents.value, /Option.None/);
+    // ON `Err` in `Result.Err("x");`.
+    const err = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, 'Result.Err(', 2);
+    assert.match(err.contents.value, /Result.Err\(string\)/);
   });
 
   it("a bare user variant names its payloads and its enum", () => {
     // ON `Named` in `let g = Named("y");`.
     const named = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, '= Named(', 2);
-    assert.match(named.contents.value, /Color::Named\(string\)/);
+    assert.match(named.contents.value, /Color.Named\(string\)/);
   });
 
   it("a qualified user variant hovers like the bare one", () => {
-    // ON `Rgb` in `Color::Rgb(1, 2, 3);`.
-    const rgb = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "Color::Rgb(", 2);
-    assert.match(rgb.contents.value, /Color::Rgb\(i32, i32, i32\)/);
+    // ON `Rgb` in `Color.Rgb(1, 2, 3);`.
+    const rgb = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "Color.Rgb(", 2);
+    assert.match(rgb.contents.value, /Color.Rgb\(i32, i32, i32\)/);
   });
 
   it("a bare user variant ctor call hovers like the qualified one", () => {
@@ -578,22 +578,22 @@ describe("hover for enum constructors and variants", () => {
     inner.open(uri, source);
     // ON `Rgb` in `let h = Rgb(9, 9, 9);`.
     const rgb = hoverAt(inner, uri, source, "= Rgb(", 2);
-    assert.match(rgb.contents.value, /Color::Rgb\(i32, i32, i32\)/);
+    assert.match(rgb.contents.value, /Color.Rgb\(i32, i32, i32\)/);
   });
 
-  it("the checker's shadow gate decides: a user `Some` hovers the user variant, `Option::Some` stays builtin", () => {
+  it("the checker's shadow gate decides: a user `Some` hovers the user variant, `Option.Some` stays builtin", () => {
     // The corpus's own shadow law (the fuzzer's multi-unit gate): the bare
     // spelling builds the file's variant, the qualified one the builtin.
     const bare = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "= Some(", 2);
-    assert.match(bare.contents.value, /Maybe::Some\(bool\)/);
-    const qualified = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "Option::Some(", 2);
-    assert.match(qualified.contents.value, /Option::Some\(i32\)/);
+    assert.match(bare.contents.value, /Maybe.Some\(bool\)/);
+    const qualified = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "Option.Some(", 2);
+    assert.match(qualified.contents.value, /Option.Some\(i32\)/);
   });
 
   it("a builtin variant pattern's name hovers with its payload", () => {
     // ON `Some` in the match arm's pattern.
     const some = hoverAt(h, VARIANTS_URI, VARIANTS_SOURCE, "    Some(", 2);
-    assert.match(some.contents.value, /Option::Some\(i32\)/);
+    assert.match(some.contents.value, /Option.Some\(i32\)/);
   });
 });
 
@@ -637,7 +637,7 @@ describe("hover for a method call's name", () => {
   it("a builtin method's name hovers with its signature and documentation", () => {
     const source = [
       "fn main() -> i32 {",
-      "  let m: Option[i32] = Option::Some(5);",
+      "  let m: Option[i32] = Option.Some(5);",
       "  let v = m.unwrapOr(0);",
       "  v",
       "}",

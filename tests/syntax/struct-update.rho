@@ -19,22 +19,22 @@ fn defaults() -> Spec {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let tuned = Spec { prec: 3, ..defaults() };
-  let s = test::eqI32(s, "a listed init overrides the base", 3, tuned.prec);
-  let s = test::eqI32(s, "every unlisted field copies field-wise", 8, tuned.width);
-  let s = test::eqStr(s, "the base is read, never consumed", "std", tuned.name);
+  let s = test.eqI32(s, "a listed init overrides the base", 3, tuned.prec);
+  let s = test.eqI32(s, "every unlisted field copies field-wise", 8, tuned.width);
+  let s = test.eqStr(s, "the base is read, never consumed", "std", tuned.name);
 
   let copied = Spec { ..tuned };
-  let s = test::eqStr(s, "no listed fields is the plain field-wise copy", "std", copied.name);
+  let s = test.eqStr(s, "no listed fields is the plain field-wise copy", "std", copied.name);
 
   let x = 1;
   let y = 2;
   let v = Vec3 { x, y, z: 9 };
-  let s = test::eqI32(s, "a punned field means field: field", 1, v.x);
-  let s = test::eqI32(s, "punned and longhand mix in one literal", 11, v.y + v.z);
+  let s = test.eqI32(s, "a punned field means field: field", 1, v.x);
+  let s = test.eqI32(s, "punned and longhand mix in one literal", 11, v.y + v.z);
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

@@ -66,8 +66,8 @@ node --test tools/imgkit.test.mjs          # the pinned suite (see below)
   coverage surface beside this pipeline without touching it: the alpha
   laws moved verbatim into std are pinned equal to color.rho's own
   spellings, the hard compositor's seam-law bytes are pinned, and the
-  SAME device paths then go through `geom::fillRingsCov` into
-  `image::Mask`s, composite over each other through `image::maskOnto`
+  SAME device paths then go through `geom.fillRingsCov` into
+  `image.Mask`s, composite over each other through `image.maskOnto`
   on an RGBA canvas, and round-trip through the RGBA PNG codec with
   alpha intact — the exact quarter-grid coverage bytes and the exact
   blends, hand-recomputed and pinned.

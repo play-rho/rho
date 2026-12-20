@@ -124,7 +124,7 @@ const HELP_RUN_STDIN =
   "rho run: stdin is streamed to the program as readLine() pulls it, so a producer may keep the pipe open; from a terminal, press Ctrl-D to end interactive input.";
 /** The `rho run --extern` paragraph. */
 const HELP_RUN_EXTERN =
-  "rho run --extern [<namespace>=]<module.mjs>: provides the host functions a program's extern declarations import. The ES module loads by its path (against the working directory); its default export, when an object, is the namespace's function table, otherwise its named exports are. An extern binds the export named after it — an extern declared in an imported file binds the plain name too (its file:: qualification is rho-internal); an export spelled with the exact wasm field wins. Functions are raw wasm imports: i32/f32/f64 arrive as JS numbers, i64 as BigInt, the return crosses back the same way; a rich string/Bytes extern crosses as the heap pointer, so a shim implements the boundary's borrow/alloc law itself. Repeat the flag per namespace; a namespace spelled alone is 'env'; 'wasi_snapshot_preview1' and 'rho' are rho run's own and refuse the flag; a wanted function no shim exports is an error naming the wanted pairs. --extern applies to the in-process engine only; --wasmtime cannot link host functions (and refuses a clock-reading module up front, naming the pairs).";
+  "rho run --extern [<namespace>=]<module.mjs>: provides the host functions a program's extern declarations import. The ES module loads by its path (against the working directory); its default export, when an object, is the namespace's function table, otherwise its named exports are. An extern binds the export named after it — an extern declared in an imported file binds the plain name too (its file. qualification is rho-internal); an export spelled with the exact wasm field wins. Functions are raw wasm imports: i32/f32/f64 arrive as JS numbers, i64 as BigInt, the return crosses back the same way; a rich string/Bytes extern crosses as the heap pointer, so a shim implements the boundary's borrow/alloc law itself. Repeat the flag per namespace; a namespace spelled alone is 'env'; 'wasi_snapshot_preview1' and 'rho' are rho run's own and refuse the flag; a wanted function no shim exports is an error naming the wanted pairs. --extern applies to the in-process engine only; --wasmtime cannot link host functions (and refuses a clock-reading module up front, naming the pairs).";
 /** The built-in clock paragraph. */
 const HELP_RUN_CLOCK =
   "rho run's built-in 'rho_clock' namespace carries monotonicMs and wallEpochMs — exactly the pair std/clock wraps (monotonic from the process's performance clock, wall from the epoch clock) — so a clock-reading program runs with no flag; '--extern rho_clock=<module.mjs>' replaces it wholesale.";
@@ -188,7 +188,7 @@ const HELP_PATH_DEPS =
   'Path dependencies: a [dependencies] table in rho.toml maps a name to a directory inside the project (geom = "vendor/geom"; a dependency may carry its own rho.toml, transitive paths included, and must stay inside its declaring project). An import names the dependency explicitly as its first path segment: import "geom/vec.rho" resolves against the importing file\'s directory first, then that dependency\'s root — an import both could answer is an error naming both. There is no registry, no git resolution and no lockfile: a path dependency is vendored into the project, an { npm = "..." } dependency is fetched by npm, and the toolchain itself never fetches. The toolchain\'s std is a builtin dependency: import "std/json"; resolves the unit the installed rho ships (an explicit [dependencies] std = ... overrides it). rho package ships the used dependency sources at their project-relative paths, so the archive mirrors vendor/...; unused dependency files are left out.';
 /** The imports paragraph. */
 const HELP_IMPORTS =
-  'Imports resolve relative to the importing file on disk: import "vector.rho" and the extension-less import "vector" name the same file, and every imported item is used qualified (vector::Item).';
+  'Imports resolve relative to the importing file on disk: import "vector.rho" and the extension-less import "vector" name the same file, and every imported item is used qualified (vector.Item).';
 /** The exit-status contract every command keeps. */
 const HELP_EXIT =
   "Exit status: 0 on success, 1 on every refusal — an unknown command or flag, a file that cannot be read, a compiled module named to a source-only command ('rho build', 'rho check', 'rho doc', 'rho fmt'), a compile or check failure, failing tests, a scaffold refused for a non-empty target, rho fmt --check or --diff over a file that would change, rho fmt over a file whose comments the formatter cannot place, and rho lint while any finding stands (fixed-everything --fix runs exit 0; a finding without a mechanical fix leaves its file untouched and keeps the 1). rho run exits with the status main() returned, truncated to the low byte (0 for a unit main); --wasmtime exits with wasmtime's own status for the module.";
@@ -1999,7 +1999,7 @@ async function runMainText(
   // The built-in rho_clock clock binds under a test run exactly as it does
   // under `rho run`: the pair std/clock wraps is the host's own performance
   // and epoch clocks, bound under every spelling the wasm declares (a
-  // std/clock extern arrives qualified — `clock::monotonicMs` — and the
+  // std/clock extern arrives qualified — `clock.monotonicMs` — and the
   // plain spelling is a program's own declaration), so a clock-reading
   // suite runs with no flag. Anything past the covered names still refuses
   // with the missing-import line.
@@ -2168,7 +2168,7 @@ function parseExternSpecs(values: string[]): ExternSpec[] {
  * shape a `.mjs` hosting a whole table in one binding uses), that object is
  * the namespace's table, otherwise the module's named exports ARE the table.
  * Only callable entries enter the table. Binding to the module's declared
- * imports — including the `file::name` field spelling an extern declared in
+ * imports — including the `file.name` field spelling an extern declared in
  * an imported file carries — is `externGroupsFor`'s law below.
  */
 async function externShims(specs: ExternSpec[]): Promise<WebAssembly.Imports> {
@@ -2212,10 +2212,10 @@ async function externShims(specs: ExternSpec[]): Promise<WebAssembly.Imports> {
  * Bind the loaded `--extern` tables to the module's declared imports. THE
  * MAPPING LAW, pinned: an extern is provided by the shim export named after
  * it; an extern declared in an IMPORTED file reaches the shim under its own
- * name too — the `file::` qualification is rho-internal (it keeps two files'
+ * name too — the `file.` qualification is rho-internal (it keeps two files'
  * same-named externs from colliding in the wasm import section) and is
- * stripped for the lookup, so `env.lib::scale` binds the shim's `scale`. An
- * export spelled with the exact wasm field (`export { scale as "lib::scale"
+ * stripped for the lookup, so `env.lib.scale` binds the shim's `scale`. An
+ * export spelled with the exact wasm field (`export { scale as "lib.scale"
  * }`) wins over the plain name, giving a shim a way to tell two files'
  * externs apart.
  *
@@ -2246,8 +2246,8 @@ function externGroupsFor(
     const fn =
       typeof group[imp.name] === "function"
         ? group[imp.name]
-        : imp.name.includes("::")
-          ? group[imp.name.slice(imp.name.lastIndexOf("::") + 2)]
+        : imp.name.includes(".")
+          ? group[imp.name.slice(imp.name.lastIndexOf(".") + 1)]
           : undefined;
     if (typeof fn !== "function") {
       missing.push(`${imp.module}.${imp.name}`);

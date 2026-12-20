@@ -11,15 +11,15 @@ import "parse.rho";
 /// and a parse failure is wrapped with the stage where it surfaced.
 pub enum NetErr {
   Offline(string),
-  BadAt(parse::ParseErr, i32),
+  BadAt(parse.ParseErr, i32),
 }
 
 /// The conversion `?` consults: an inner `ParseErr` becomes the wrapped
 /// app error, carrying the stage tag 1. One conversion per pair, written
 /// once, next to the enum it widens.
-impl From[parse::ParseErr] for NetErr {
-  fn from(e: parse::ParseErr) -> NetErr {
-    return NetErr::BadAt(e, 1);
+impl From[parse.ParseErr] for NetErr {
+  fn from(e: parse.ParseErr) -> NetErr {
+    return NetErr.BadAt(e, 1);
   }
 }
 
@@ -33,8 +33,8 @@ pub fn fetch(s: string) -> Result[i32, NetErr] {
     head = c;
   }
   if head == 'd' {
-    return Result::Err(NetErr::Offline(s));
+    return Result.Err(NetErr.Offline(s));
   }
-  let v = parse::parseHead(s)?;
-  return Result::Ok(v);
+  let v = parse.parseHead(s)?;
+  return Result.Ok(v);
 }

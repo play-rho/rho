@@ -83,7 +83,7 @@
 /// group or a dangling $ is a positioned RegexErr, never a silent splice.
 ///
 /// THE TEXT SEAM. One home per operation: the plain-string spellings
-/// (`text::split` on a literal separator, `text::replaceAll` of one
+/// (`text.split` on a literal separator, `text.replaceAll` of one
 /// literal substring by another) live in std/text; the pattern-taking
 /// spellings of the same names live HERE, because they need the engine —
 /// split yields the pieces between matches of a compiled Regex, and
@@ -121,21 +121,21 @@
 ///   // pass, the search linear — and the refusals are exactly the
 ///   // features that would force backtracking. Captures come back as
 ///   // Options over character-index spans.
-///   match regex::compile("(\\w+)=(\\w+)") {
-///     Result::Ok(re) => {
-///       if let Option::Some(m) = regex::find(re, "  key=val  ") {
-///         if let Option::Some(g1) = regex::group(m, 1) {
-///           if let Option::Some(g2) = regex::group(m, 2) {
+///   match regex.compile("(\\w+)=(\\w+)") {
+///     Result.Ok(re) => {
+///       if let Option.Some(m) = regex.find(re, "  key=val  ") {
+///         if let Option.Some(g1) = regex.group(m, 1) {
+///           if let Option.Some(g2) = regex.group(m, 2) {
 ///             println("${g1}=${g2}");
 ///           }
 ///         }
 ///       }
 ///     },
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
-///   match regex::compile("(a)\\1") {
-///     Result::Ok(_) => println("ok"),
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match regex.compile("(a)\\1") {
+///     Result.Ok(_) => println("ok"),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -346,15 +346,15 @@ enum EscOut {
 // letter is `unknown escape`.
 fn readEscape(pat: Array[char], pos: i32) -> Result[(EscOut, i32), RegexErr] {
   if pos + 1 >= pat.len() {
-    return Result::Err(failErr("trailing backslash", pos));
+    return Result.Err(failErr("trailing backslash", pos));
   }
   let c = pat[pos + 1];
   let v = c as i32;
   if v >= 0x30 && v <= 0x39 {
     if v == 0x30 {
-      return Result::Ok((EscOut::Ch('\0'), pos + 2));
+      return Result.Ok((EscOut.Ch('\0'), pos + 2));
     }
-    return Result::Err(
+    return Result.Err(
       failErr(
         "backreferences are not supported: the engine is a linear-time NFA (no backtracking)",
         pos,
@@ -363,35 +363,35 @@ fn readEscape(pat: Array[char], pos: i32) -> Result[(EscOut, i32), RegexErr] {
   }
   if v >= 0x41 && v <= 0x5A || v >= 0x61 && v <= 0x7A {
     match c {
-      'd' => Result::Ok((EscOut::Ranges(digitRanges()), pos + 2)),
-      'D' => Result::Ok((EscOut::Ranges(complementRanges(digitRanges())), pos + 2)),
-      'w' => Result::Ok((EscOut::Ranges(wordRanges()), pos + 2)),
-      'W' => Result::Ok((EscOut::Ranges(complementRanges(wordRanges())), pos + 2)),
-      's' => Result::Ok((EscOut::Ranges(spaceRanges()), pos + 2)),
-      'S' => Result::Ok((EscOut::Ranges(complementRanges(spaceRanges())), pos + 2)),
-      'n' => Result::Ok((EscOut::Ch('\n'), pos + 2)),
-      't' => Result::Ok((EscOut::Ch('\t'), pos + 2)),
-      'r' => Result::Ok((EscOut::Ch('\r'), pos + 2)),
-      'f' => Result::Ok((EscOut::Ch('\u{c}'), pos + 2)),
-      'v' => Result::Ok((EscOut::Ch('\u{b}'), pos + 2)),
-      'a' => Result::Ok((EscOut::Ch('\u{7}'), pos + 2)),
-      'b' => Result::Err(failErr("word boundary is not supported: ^ and $ are the only anchors", pos)),
-      'B' => Result::Err(failErr("word boundary is not supported: ^ and $ are the only anchors", pos)),
-      'x' => Result::Err(failErr("hex escapes are out of scope 0.1.x", pos)),
-      'u' => Result::Err(failErr("hex escapes are out of scope 0.1.x", pos)),
+      'd' => Result.Ok((EscOut.Ranges(digitRanges()), pos + 2)),
+      'D' => Result.Ok((EscOut.Ranges(complementRanges(digitRanges())), pos + 2)),
+      'w' => Result.Ok((EscOut.Ranges(wordRanges()), pos + 2)),
+      'W' => Result.Ok((EscOut.Ranges(complementRanges(wordRanges())), pos + 2)),
+      's' => Result.Ok((EscOut.Ranges(spaceRanges()), pos + 2)),
+      'S' => Result.Ok((EscOut.Ranges(complementRanges(spaceRanges())), pos + 2)),
+      'n' => Result.Ok((EscOut.Ch('\n'), pos + 2)),
+      't' => Result.Ok((EscOut.Ch('\t'), pos + 2)),
+      'r' => Result.Ok((EscOut.Ch('\r'), pos + 2)),
+      'f' => Result.Ok((EscOut.Ch('\u{c}'), pos + 2)),
+      'v' => Result.Ok((EscOut.Ch('\u{b}'), pos + 2)),
+      'a' => Result.Ok((EscOut.Ch('\u{7}'), pos + 2)),
+      'b' => Result.Err(failErr("word boundary is not supported: ^ and $ are the only anchors", pos)),
+      'B' => Result.Err(failErr("word boundary is not supported: ^ and $ are the only anchors", pos)),
+      'x' => Result.Err(failErr("hex escapes are out of scope 0.1.x", pos)),
+      'u' => Result.Err(failErr("hex escapes are out of scope 0.1.x", pos)),
       _ => {
         let msg = "unknown escape '${c}'";
-        Result::Err(failErr(msg, pos))
+        Result.Err(failErr(msg, pos))
       },
     }
   } else {
     // ASCII punctuation escapes to its literal; anything else (a
     // non-ASCII character after the backslash) is refused too.
     if v >= 0x21 && v <= 0x7E {
-      Result::Ok((EscOut::Ch(c), pos + 2))
+      Result.Ok((EscOut.Ch(c), pos + 2))
     } else {
       let msg = "unknown escape '${c}'";
-      Result::Err(failErr(msg, pos))
+      Result.Err(failErr(msg, pos))
     }
   }
 }
@@ -446,7 +446,7 @@ fn finishAlt(frames: Array[PFrame]) {
 // left-associated Cat.
 fn catFold(mut items: Array[Ast]) -> Ast {
   if items.len() == 0 {
-    return Ast::Empty;
+    return Ast.Empty;
   }
   if items.len() == 1 {
     return items[0];
@@ -454,7 +454,7 @@ fn catFold(mut items: Array[Ast]) -> Ast {
   let mut acc = items[0];
   let mut i = 1;
   while i < items.len() {
-    acc = Ast::Cat(acc, items[i]);
+    acc = Ast.Cat(acc, items[i]);
     i += 1;
   }
   acc
@@ -462,12 +462,12 @@ fn catFold(mut items: Array[Ast]) -> Ast {
 
 fn altFold(alts: Array[Ast]) -> Ast {
   if alts.len() == 0 {
-    return Ast::Empty;
+    return Ast.Empty;
   }
   if alts.len() == 1 {
     return alts[0];
   }
-  Ast::Alt(alts)
+  Ast.Alt(alts)
 }
 
 // ------------------------------------------------------------- parser --
@@ -495,7 +495,7 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
     match c {
       '(' => {
         if frames.len() > maxDepth() {
-          return Result::Err(failErr("pattern nesting too deep (max 100)", pos));
+          return Result.Err(failErr("pattern nesting too deep (max 100)", pos));
         }
         let capturing = parenKind(pat, pos)?;
         let slot = if capturing {
@@ -514,13 +514,13 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
       },
       ')' => {
         if frames.len() == 1 {
-          return Result::Err(failErr("unmatched closing parenthesis", pos));
+          return Result.Err(failErr("unmatched closing parenthesis", pos));
         }
         finishAlt(frames);
         let f = frames.pop();
         let inner = altFold(f.alts);
         let outer = if f.slot >= 0 {
-          Ast::Group(inner, f.slot)
+          Ast.Group(inner, f.slot)
         } else {
           inner
         };
@@ -543,19 +543,19 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
       },
       '.' => {
         let mut p = topFrame(frames);
-        p.cat.push(Ast::Any);
+        p.cat.push(Ast.Any);
         pos += 1;
         justQuant = false;
       },
       '^' => {
         let mut p = topFrame(frames);
-        p.cat.push(Ast::Start);
+        p.cat.push(Ast.Start);
         pos += 1;
         justQuant = false;
       },
       '$' => {
         let mut p = topFrame(frames);
-        p.cat.push(Ast::End);
+        p.cat.push(Ast.End);
         pos += 1;
         justQuant = false;
       },
@@ -579,12 +579,12 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
         let esc = readEscape(pat, pos)?;
         let mut p = topFrame(frames);
         match esc.0 {
-          EscOut::Ch(ch) => {
-            p.cat.push(Ast::Char(ch));
+          EscOut.Ch(ch) => {
+            p.cat.push(Ast.Char(ch));
           },
-          EscOut::Ranges(ranges) => {
+          EscOut.Ranges(ranges) => {
             classes.push(ClassDef { negated: false, ranges: normalizeRanges(ranges) });
-            p.cat.push(Ast::Class(classes.len() - 1));
+            p.cat.push(Ast.Class(classes.len() - 1));
           },
         }
         pos = esc.1;
@@ -592,7 +592,7 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
       },
       _ => {
         let mut p = topFrame(frames);
-        p.cat.push(Ast::Char(c));
+        p.cat.push(Ast.Char(c));
         pos += 1;
         justQuant = false;
       },
@@ -600,34 +600,34 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
   }
   if frames.len() != 1 {
     let mut f = frames[1];
-    return Result::Err(failErr("unclosed group", f.openPos));
+    return Result.Err(failErr("unclosed group", f.openPos));
   }
   // Close the top frame, emit, and wire the final chain.
   finishAlt(frames);
   let top = frames.pop();
   let ast = altFold(top.alts);
   let mut prog: Array[Inst] = Array.new();
-  prog.push(Inst::Save(0));
+  prog.push(Inst.Save(0));
   let mut f = emitAst(prog, ast, n)?;
   let mut outs = f.outs;
   if outs.len() == 0 {
-    let j = emit1(prog, Inst::Jmp(0), n)?;
+    let j = emit1(prog, Inst.Jmp(0), n)?;
     let fresh: Array[i32] = [j * 2];
     outs = fresh;
   }
-  let save1 = emit1(prog, Inst::Save(1), n)?;
+  let save1 = emit1(prog, Inst.Save(1), n)?;
   patchAll(prog, outs, save1);
-  emit1(prog, Inst::Match, n)?;
+  emit1(prog, Inst.Match, n)?;
   // The anchored fast path: the program's first non-Save instruction is
   // the start assertion, so the search seeds only position 0.
   let mut pc = 0;
   let mut anchored = false;
   while pc < prog.len() {
     match prog[pc] {
-      Inst::Save(_) => {
+      Inst.Save(_) => {
         pc += 1;
       },
-      Inst::AssertStart => {
+      Inst.AssertStart => {
         anchored = true;
         pc = prog.len();
       },
@@ -636,7 +636,7 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
       },
     }
   }
-  Result::Ok(Regex { prog: prog, classes: classes, nGroups: nGroups, anchored: anchored })
+  Result.Ok(Regex { prog: prog, classes: classes, nGroups: nGroups, anchored: anchored })
 }
 
 // The `(` dispatch: capturing, non-capturing (?:, or the refusals the
@@ -645,32 +645,32 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
 fn parenKind(pat: Array[char], pos: i32) -> Result[bool, RegexErr] {
   let n = pat.len();
   if pos + 1 >= n || pat[pos + 1] != '?' {
-    return Result::Ok(true);
+    return Result.Ok(true);
   }
   if pos + 2 >= n {
-    return Result::Err(failErr("unclosed group", pos));
+    return Result.Err(failErr("unclosed group", pos));
   }
   let c2 = pat[pos + 2];
   if c2 == '=' || c2 == '!' {
-    return Result::Err(
+    return Result.Err(
       failErr("lookaround is not supported: the engine is a linear-time NFA (no lookaround)", pos),
     );
   }
   if c2 == '<' {
     if pos + 3 < n && (pat[pos + 3] == '=' || pat[pos + 3] == '!') {
-      return Result::Err(
+      return Result.Err(
         failErr(
           "lookaround is not supported: the engine is a linear-time NFA (no lookaround)",
           pos,
         ),
       );
     }
-    return Result::Err(failErr("named groups are out of scope 0.1.x", pos));
+    return Result.Err(failErr("named groups are out of scope 0.1.x", pos));
   }
   if c2 != ':' {
-    return Result::Err(failErr("inline flags are out of scope 0.1.x", pos));
+    return Result.Err(failErr("inline flags are out of scope 0.1.x", pos));
   }
-  Result::Ok(false)
+  Result.Ok(false)
 }
 
 // The quantifier characters: `*` `+` `?` and the {n,m} brace form, each
@@ -686,38 +686,38 @@ fn applyQuantChar(
     // The quantifier just applied owns this position: '?' is its lazy
     // marker, any other quantifier character is a double.
     if c != '?' {
-      return Result::Err(failErr("double quantifier", pos));
+      return Result.Err(failErr("double quantifier", pos));
     }
     let mut f = topFrame(frames);
     if f.cat.len() == 0 {
-      return Result::Err(failErr("double quantifier", pos));
+      return Result.Err(failErr("double quantifier", pos));
     }
     let child = f.cat.pop();
     match child {
-      Ast::Repeat(inner, mn, mx, _) => {
-        f.cat.push(Ast::Repeat(inner, mn, mx, true));
+      Ast.Repeat(inner, mn, mx, _) => {
+        f.cat.push(Ast.Repeat(inner, mn, mx, true));
       },
       _ => {
-        return Result::Err(failErr("double quantifier", pos));
+        return Result.Err(failErr("double quantifier", pos));
       },
     }
-    return Result::Ok(pos + 1);
+    return Result.Ok(pos + 1);
   }
   if c == '?' {
     applyQuant(frames, 0, 1, pos)?;
-    return Result::Ok(pos + 1);
+    return Result.Ok(pos + 1);
   }
   if c == '*' {
     applyQuant(frames, 0, -1, pos)?;
-    return Result::Ok(pos + 1);
+    return Result.Ok(pos + 1);
   }
   if c == '+' {
     applyQuant(frames, 1, -1, pos)?;
-    return Result::Ok(pos + 1);
+    return Result.Ok(pos + 1);
   }
   let brace = parseBrace(pat, pos)?;
   applyQuant(frames, brace.0, brace.1, pos)?;
-  Result::Ok(brace.2)
+  Result.Ok(brace.2)
 }
 
 // Apply min..max to the current alternative's last item. Anchors refuse
@@ -725,20 +725,20 @@ fn applyQuantChar(
 fn applyQuant(frames: Array[PFrame], min: i32, max: i32, pos: i32) -> Result[unit, RegexErr] {
   let mut f = topFrame(frames);
   if f.cat.len() == 0 {
-    return Result::Err(failErr("quantifier with nothing to repeat", pos));
+    return Result.Err(failErr("quantifier with nothing to repeat", pos));
   }
   let child = f.cat.pop();
   match child {
-    Ast::Start => {
-      return Result::Err(failErr("quantifier cannot apply to an anchor", pos));
+    Ast.Start => {
+      return Result.Err(failErr("quantifier cannot apply to an anchor", pos));
     },
-    Ast::End => {
-      return Result::Err(failErr("quantifier cannot apply to an anchor", pos));
+    Ast.End => {
+      return Result.Err(failErr("quantifier cannot apply to an anchor", pos));
     },
     _ => {},
   }
-  f.cat.push(Ast::Repeat(child, min, max, false));
-  Result::Ok(())
+  f.cat.push(Ast.Repeat(child, min, max, false));
+  Result.Ok(())
 }
 
 // The {n} {n,} {n,m} brace form. `{}, {,m}, {2,1` and n > m are all the
@@ -747,25 +747,25 @@ fn parseBrace(pat: Array[char], pos: i32) -> Result[(i32, i32, i32), RegexErr] {
   let n = pat.len();
   let minD = readCount(pat, pos + 1, pos)?;
   if minD.0 < 0 {
-    return Result::Err(failErr("bad repetition range", pos));
+    return Result.Err(failErr("bad repetition range", pos));
   }
   let mut i = minD.1;
   let min = minD.0;
   if i < n && pat[i] == '}' {
-    return Result::Ok((min, min, i + 1));
+    return Result.Ok((min, min, i + 1));
   }
   if i < n && pat[i] == ',' {
     let maxD = readCount(pat, i + 1, pos)?;
     if maxD.1 < n && pat[maxD.1] == '}' {
       let max = maxD.0;
       if max != -1 && min > max {
-        return Result::Err(failErr("bad repetition range", pos));
+        return Result.Err(failErr("bad repetition range", pos));
       }
-      return Result::Ok((min, max, maxD.1 + 1));
+      return Result.Ok((min, max, maxD.1 + 1));
     }
-    return Result::Err(failErr("bad repetition range", pos));
+    return Result.Err(failErr("bad repetition range", pos));
   }
-  Result::Err(failErr("bad repetition range", pos))
+  Result.Err(failErr("bad repetition range", pos))
 }
 
 // One decimal run starting at `pos`; (-1, pos) when the first character
@@ -775,7 +775,7 @@ fn parseBrace(pat: Array[char], pos: i32) -> Result[(i32, i32, i32), RegexErr] {
 fn readCount(pat: Array[char], pos: i32, bracePos: i32) -> Result[(i32, i32), RegexErr] {
   let n = pat.len();
   if pos >= n || pat[pos] < '0' || pat[pos] > '9' {
-    return Result::Ok((-1, pos));
+    return Result.Ok((-1, pos));
   }
   let mut v = 0;
   let mut i = pos;
@@ -786,9 +786,9 @@ fn readCount(pat: Array[char], pos: i32, bracePos: i32) -> Result[(i32, i32), Re
     i += 1;
   }
   if v > maxRepeat() {
-    return Result::Err(failErr("repetition count too large", bracePos));
+    return Result.Err(failErr("repetition count too large", bracePos));
   }
-  Result::Ok((v, i))
+  Result.Ok((v, i))
 }
 
 // One [...] class: leading ^ negates, items are literals, escapes or
@@ -807,16 +807,16 @@ fn parseClass(
     pos += 1;
   }
   if pos >= n {
-    return Result::Err(failErr("unclosed character class", start));
+    return Result.Err(failErr("unclosed character class", start));
   }
   if pat[pos] == ']' {
-    return Result::Err(failErr("empty character class", start));
+    return Result.Err(failErr("empty character class", start));
   }
   let mut ranges: Array[CharRange] = Array.new();
   let mut running = true;
   while running {
     if pos >= n {
-      return Result::Err(failErr("unclosed character class", start));
+      return Result.Err(failErr("unclosed character class", start));
     }
     if pat[pos] == ']' {
       running = false;
@@ -829,27 +829,27 @@ fn parseClass(
       let second = after + 1 < n && pat[after + 1] != ']';
       if !isChItem(item.0) && dash && second {
         // A shorthand class cannot be a range boundary ([\d-z]).
-        return Result::Err(failErr("bad character range", after));
+        return Result.Err(failErr("bad character range", after));
       }
       if isChItem(item.0) && dash && second {
         let lo = chCp(item.0);
         let hi2 = readClassItem(pat, after + 1)?;
         if !isChItem(hi2.0) {
-          return Result::Err(failErr("bad character range", after));
+          return Result.Err(failErr("bad character range", after));
         }
         let hi = chCp(hi2.0);
         if lo > hi {
-          return Result::Err(failErr("bad character range", after));
+          return Result.Err(failErr("bad character range", after));
         }
         ranges.push(CharRange { lo: lo, hi: hi });
         pos = hi2.1;
       } else {
         match item.0 {
-          EscOut::Ch(ch) => {
+          EscOut.Ch(ch) => {
             let cp = ch as i32;
             ranges.push(CharRange { lo: cp, hi: cp });
           },
-          EscOut::Ranges(list) => {
+          EscOut.Ranges(list) => {
             let mut k = 0;
             while k < list.len() {
               ranges.push(list[k]);
@@ -862,7 +862,7 @@ fn parseClass(
     }
   }
   classes.push(ClassDef { negated: negated, ranges: normalizeRanges(ranges) });
-  Result::Ok((Ast::Class(classes.len() - 1), pos + 1))
+  Result.Ok((Ast.Class(classes.len() - 1), pos + 1))
 }
 
 // One item inside a class at `pos`: an escape (via readEscape) or a
@@ -872,21 +872,21 @@ fn readClassItem(pat: Array[char], pos: i32) -> Result[(EscOut, i32), RegexErr] 
   if pat[pos] == '\\' {
     readEscape(pat, pos)
   } else {
-    Result::Ok((EscOut::Ch(pat[pos]), pos + 1))
+    Result.Ok((EscOut.Ch(pat[pos]), pos + 1))
   }
 }
 
 fn isChItem(e: EscOut) -> bool {
   match e {
-    EscOut::Ch(_) => true,
-    EscOut::Ranges(_) => false,
+    EscOut.Ch(_) => true,
+    EscOut.Ranges(_) => false,
   }
 }
 
 fn chCp(e: EscOut) -> i32 {
   match e {
-    EscOut::Ch(ch) => ch as i32,
-    EscOut::Ranges(_) => -1,
+    EscOut.Ch(ch) => ch as i32,
+    EscOut.Ranges(_) => -1,
   }
 }
 
@@ -898,15 +898,15 @@ fn patchAt(mut prog: Array[Inst], site: i32, target: i32) {
   let idx = site / 2;
   let slot = site % 2;
   match prog[idx] {
-    Inst::Split(a, b) => {
+    Inst.Split(a, b) => {
       if slot == 0 {
-        prog[idx] = Inst::Split(target, b);
+        prog[idx] = Inst.Split(target, b);
       } else {
-        prog[idx] = Inst::Split(a, target);
+        prog[idx] = Inst.Split(a, target);
       }
     },
-    Inst::Jmp(_) => {
-      prog[idx] = Inst::Jmp(target);
+    Inst.Jmp(_) => {
+      prog[idx] = Inst.Jmp(target);
     },
     _ => {},
   }
@@ -924,10 +924,10 @@ fn patchAll(prog: Array[Inst], sites: Array[i32], target: i32) {
 // where the cap error points (the whole pattern's doing).
 fn emit1(mut prog: Array[Inst], inst: Inst, patLen: i32) -> Result[i32, RegexErr] {
   if prog.len() >= progCap() {
-    return Result::Err(failErr("program too large (10000 instruction cap)", patLen));
+    return Result.Err(failErr("program too large (10000 instruction cap)", patLen));
   }
   prog.push(inst);
-  Result::Ok(prog.len() - 1)
+  Result.Ok(prog.len() - 1)
 }
 
 // One emitted fragment: its entry instruction and the pending jump
@@ -940,16 +940,16 @@ struct Frag {
 
 fn emitAst(mut prog: Array[Inst], a: Ast, patLen: i32) -> Result[Frag, RegexErr] {
   match a {
-    Ast::Empty => {
+    Ast.Empty => {
       let f = Frag { entry: prog.len(), outs: Array.new() };
-      Result::Ok(f)
+      Result.Ok(f)
     },
-    Ast::Char(c) => emitSimple(prog, Inst::Char(c), patLen),
-    Ast::Any => emitSimple(prog, Inst::Any, patLen),
-    Ast::Class(k) => emitSimple(prog, Inst::Class(k), patLen),
-    Ast::Start => emitSimple(prog, Inst::AssertStart, patLen),
-    Ast::End => emitSimple(prog, Inst::AssertEnd, patLen),
-    Ast::Cat(x, y) => {
+    Ast.Char(c) => emitSimple(prog, Inst.Char(c), patLen),
+    Ast.Any => emitSimple(prog, Inst.Any, patLen),
+    Ast.Class(k) => emitSimple(prog, Inst.Class(k), patLen),
+    Ast.Start => emitSimple(prog, Inst.AssertStart, patLen),
+    Ast.End => emitSimple(prog, Inst.AssertEnd, patLen),
+    Ast.Cat(x, y) => {
       // The left spine is walked iteratively so a long literal run
       // cannot overflow the emit stack; its length is what the
       // instruction cap bounds instead.
@@ -959,7 +959,7 @@ fn emitAst(mut prog: Array[Inst], a: Ast, patLen: i32) -> Result[Frag, RegexErr]
       let mut walking = true;
       while walking {
         match curAst {
-          Ast::Cat(l, r) => {
+          Ast.Cat(l, r) => {
             parts.push(r);
             curAst = l;
           },
@@ -982,27 +982,27 @@ fn emitAst(mut prog: Array[Inst], a: Ast, patLen: i32) -> Result[Frag, RegexErr]
         }
         outs = f.outs;
       }
-      Result::Ok(Frag { entry: entry, outs: outs })
+      Result.Ok(Frag { entry: entry, outs: outs })
     },
-    Ast::Alt(list) => emitAlt(prog, list, patLen),
-    Ast::Group(child, slot) => {
+    Ast.Alt(list) => emitAlt(prog, list, patLen),
+    Ast.Group(child, slot) => {
       if slot >= 0 {
-        let s0 = emit1(prog, Inst::Save(slot), patLen)?;
+        let s0 = emit1(prog, Inst.Save(slot), patLen)?;
         let f = emitAst(prog, child, patLen)?;
-        let s1 = emit1(prog, Inst::Save(slot + 1), patLen)?;
+        let s1 = emit1(prog, Inst.Save(slot + 1), patLen)?;
         patchAll(prog, f.outs, s1);
-        Result::Ok(Frag { entry: s0, outs: Array.new() })
+        Result.Ok(Frag { entry: s0, outs: Array.new() })
       } else {
         emitAst(prog, child, patLen)
       }
     },
-    Ast::Repeat(child, mn, mx, lazy) => emitRepeat(prog, child, mn, mx, lazy, patLen),
+    Ast.Repeat(child, mn, mx, lazy) => emitRepeat(prog, child, mn, mx, lazy, patLen),
   }
 }
 
 fn emitSimple(mut prog: Array[Inst], inst: Inst, patLen: i32) -> Result[Frag, RegexErr] {
   let at = emit1(prog, inst, patLen)?;
-  Result::Ok(Frag { entry: at, outs: Array.new() })
+  Result.Ok(Frag { entry: at, outs: Array.new() })
 }
 
 // Alternation, entry-first: the k-1 chain splits are emitted before any
@@ -1015,7 +1015,7 @@ fn emitAlt(mut prog: Array[Inst], list: Array[Ast], patLen: i32) -> Result[Frag,
   let mut splits: Array[i32] = Array.new();
   let mut i = 0;
   while i < k - 1 {
-    let sp = emit1(prog, Inst::Split(0, 0), patLen)?;
+    let sp = emit1(prog, Inst.Split(0, 0), patLen)?;
     splits.push(sp);
     i += 1;
   }
@@ -1027,7 +1027,7 @@ fn emitAlt(mut prog: Array[Inst], list: Array[Ast], patLen: i32) -> Result[Frag,
     entries.push(f.entry);
     let mut outs = f.outs;
     if outs.len() == 0 {
-      let j = emit1(prog, Inst::Jmp(0), patLen)?;
+      let j = emit1(prog, Inst.Jmp(0), patLen)?;
       let fresh: Array[i32] = [j * 2];
       outs = fresh;
     }
@@ -1045,10 +1045,10 @@ fn emitAlt(mut prog: Array[Inst], list: Array[Ast], patLen: i32) -> Result[Frag,
     } else {
       entries[k - 1]
     };
-    prog[splits[i]] = Inst::Split(entries[i], secondTarget);
+    prog[splits[i]] = Inst.Split(entries[i], secondTarget);
     i += 1;
   }
-  Result::Ok(Frag { entry: splits[0], outs: allOuts })
+  Result.Ok(Frag { entry: splits[0], outs: allOuts })
 }
 
 // Repeat. Star: [Jmp][body][Split] — the Jmp enters the split (whose
@@ -1069,29 +1069,29 @@ fn emitRepeat(
   patLen: i32,
 ) -> Result[Frag, RegexErr] {
   if n == 0 && m == 0 {
-    let j = emit1(prog, Inst::Jmp(0), patLen)?;
+    let j = emit1(prog, Inst.Jmp(0), patLen)?;
     let outs: Array[i32] = [j * 2];
-    Result::Ok(Frag { entry: j, outs: outs })
+    Result.Ok(Frag { entry: j, outs: outs })
   } else {
     if m == -1 && n == 0 {
-      let j = emit1(prog, Inst::Jmp(0), patLen)?;
+      let j = emit1(prog, Inst.Jmp(0), patLen)?;
       let f = emitAst(prog, child, patLen)?;
-      let sp = emit1(prog, Inst::Split(0, 0), patLen)?;
+      let sp = emit1(prog, Inst.Split(0, 0), patLen)?;
       patchAll(prog, f.outs, sp);
       prog[sp] = wrapSplit(sp, f.entry, lazy);
       patchAt(prog, j * 2, sp);
-      Result::Ok(Frag { entry: j, outs: Array.new() })
+      Result.Ok(Frag { entry: j, outs: Array.new() })
     } else {
       if m == -1 {
         let head = emitCopies(prog, child, n, patLen)?;
-        let j = emit1(prog, Inst::Jmp(0), patLen)?;
+        let j = emit1(prog, Inst.Jmp(0), patLen)?;
         patchAll(prog, head.1, j);
         let f = emitAst(prog, child, patLen)?;
-        let sp = emit1(prog, Inst::Split(0, 0), patLen)?;
+        let sp = emit1(prog, Inst.Split(0, 0), patLen)?;
         patchAll(prog, f.outs, sp);
         prog[sp] = wrapSplit(sp, f.entry, lazy);
         patchAt(prog, j * 2, sp);
-        Result::Ok(Frag { entry: head.0, outs: Array.new() })
+        Result.Ok(Frag { entry: head.0, outs: Array.new() })
       } else {
         let head = emitCopies(prog, child, n, patLen)?;
         let mut entry = head.0;
@@ -1100,16 +1100,16 @@ fn emitRepeat(
         let mut exits: Array[i32] = Array.new();
         let mut k = 0;
         while k < cnt {
-          let sp = emit1(prog, Inst::Split(0, 0), patLen)?;
+          let sp = emit1(prog, Inst.Split(0, 0), patLen)?;
           if entry == -1 {
             entry = sp;
           }
           patchAll(prog, outs, sp);
           let f = emitAst(prog, child, patLen)?;
           prog[sp] = if lazy {
-            Inst::Split(0, f.entry)
+            Inst.Split(0, f.entry)
           } else {
-            Inst::Split(f.entry, 0)
+            Inst.Split(f.entry, 0)
           };
           exits.push(exitSite(sp, lazy));
           outs = f.outs;
@@ -1126,7 +1126,7 @@ fn emitRepeat(
           merged.push(outs[q]);
           q += 1;
         }
-        Result::Ok(Frag { entry: entry, outs: merged })
+        Result.Ok(Frag { entry: entry, outs: merged })
       }
     }
   }
@@ -1136,9 +1136,9 @@ fn emitRepeat(
 // lazy the exit (which falls to sp + 1, right past the split).
 fn wrapSplit(sp: i32, bodyEntry: i32, lazy: bool) -> Inst {
   if lazy {
-    Inst::Split(sp + 1, bodyEntry)
+    Inst.Split(sp + 1, bodyEntry)
   } else {
-    Inst::Split(bodyEntry, sp + 1)
+    Inst.Split(bodyEntry, sp + 1)
   }
 }
 
@@ -1172,7 +1172,7 @@ fn emitCopies(
     outs = f.outs;
     i += 1;
   }
-  Result::Ok((entry, outs))
+  Result.Ok((entry, outs))
 }
 
 // -------------------------------------------------------------- search --
@@ -1307,30 +1307,30 @@ fn route(
   while stack.len() > 0 && sc.cell[1] == 0 {
     let pc = stack.pop();
     match prog[pc] {
-      Inst::Split(x, y) => {
+      Inst.Split(x, y) => {
         // Push y first: the stack pops x before y, so the first arm's
         // whole subtree is explored before the second — the priority
         // order the greedy/lazy law rides on.
         pushThread(gen, caps, stack, nslots, y, pc, -1, -1, stamp);
         pushThread(gen, caps, stack, nslots, x, pc, -1, -1, stamp);
       },
-      Inst::Jmp(t) => {
+      Inst.Jmp(t) => {
         pushThread(gen, caps, stack, nslots, t, pc, -1, -1, stamp);
       },
-      Inst::Save(k) => {
+      Inst.Save(k) => {
         pushThread(gen, caps, stack, nslots, pc + 1, pc, k, pos, stamp);
       },
-      Inst::AssertStart => {
+      Inst.AssertStart => {
         if pos == 0 {
           pushThread(gen, caps, stack, nslots, pc + 1, pc, -1, -1, stamp);
         }
       },
-      Inst::AssertEnd => {
+      Inst.AssertEnd => {
         if pos == n {
           pushThread(gen, caps, stack, nslots, pc + 1, pc, -1, -1, stamp);
         }
       },
-      Inst::Match => {
+      Inst.Match => {
         if nslots > 0 {
           let base = pc * nslots;
           let mut k = 0;
@@ -1355,9 +1355,9 @@ fn route(
 // Does the consuming instruction at pc match character `c`?
 fn instMatches(prog: Array[Inst], classes: Array[ClassDef], pc: i32, c: char) -> bool {
   match prog[pc] {
-    Inst::Char(x) => c == x,
-    Inst::Any => c != '\n',
-    Inst::Class(k) => classMatches(classes[k], c as i32),
+    Inst.Char(x) => c == x,
+    Inst.Any => c != '\n',
+    Inst.Class(k) => classMatches(classes[k], c as i32),
     _ => false,
   }
 }
@@ -1551,9 +1551,9 @@ pub fn find(re: Regex, s: string) -> Option[Match] {
   // minimum, and the drain's upgrades (the same pass findAll uses) are
   // what make it leftmost-first. isMatch is the only stop-at-first user.
   if scanOnce(re, cs, n, 0, false, sc) {
-    Option::Some(toMatch(sc, s))
+    Option.Some(toMatch(sc, s))
   } else {
-    Option::None
+    Option.None
   }
 }
 
@@ -1598,14 +1598,14 @@ pub fn groupCount(m: Match) -> i32 {
 pub fn group(m: Match, i: i32) -> Option[string] {
   let nG = groupCount(m);
   if i < 0 || i > nG {
-    return Option::None;
+    return Option.None;
   }
   let s = m.caps[i * 2];
   let e = m.caps[i * 2 + 1];
   if s < 0 || e < s {
-    return Option::None;
+    return Option.None;
   }
-  Option::Some(text::substring(m.text, s, e))
+  Option.Some(text.substring(m.text, s, e))
 }
 
 /// The pieces of `s` between consecutive matches of `re`, empty pieces
@@ -1622,29 +1622,29 @@ pub fn group(m: Match, i: i32) -> Option[string] {
 ///   // findAll scans non-overlapping and, after an EMPTY match, advances
 ///   // one character: a* against "aba" is ["a", "", "a", ""]. replaceAll
 ///   // expands $0 to the whole match ($$ is a literal dollar).
-///   match regex::compile("a*") {
-///     Result::Ok(re) => {
-///       let ms = regex::findAll(re, "aba");
+///   match regex.compile("a*") {
+///     Result.Ok(re) => {
+///       let ms = regex.findAll(re, "aba");
 ///       let mut pieces: Array[string] = Array.new();
 ///       let mut i = 0;
 ///       while i < ms.len() {
-///         if let Option::Some(t) = regex::group(ms[i], 0) {
+///         if let Option.Some(t) = regex.group(ms[i], 0) {
 ///           pieces.push("\"${t}\"");
 ///         }
 ///         i += 1;
 ///       }
-///       println(text::join(pieces, "|"));
+///       println(text.join(pieces, "|"));
 ///     },
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
-///   match regex::compile("o") {
-///     Result::Ok(re) => {
-///       match regex::replaceAll(re, "foo boo", "<$0>") {
-///         Result::Ok(s) => println(s),
-///         Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   match regex.compile("o") {
+///     Result.Ok(re) => {
+///       match regex.replaceAll(re, "foo boo", "<$0>") {
+///         Result.Ok(s) => println(s),
+///         Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///       }
 ///     },
-///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///     Result.Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -1674,13 +1674,13 @@ pub fn replaceFirst(re: Regex, s: string, replacement: string) -> Result[string,
   let n = cs.len();
   let sc = newScratch(re);
   if !scanOnce(re, cs, n, 0, false, sc) {
-    return Result::Ok(s);
+    return Result.Ok(s);
   }
   let m = toMatch(sc, s);
   let exp = expand(re, m, replacement, cs)?;
   // The splices build from the ONE snapshot the scan already decoded —
   // per splice the cost is the piece, not the whole text.
-  Result::Ok(sliceOf(cs, 0, m.start) + exp + sliceOf(cs, m.end, n))
+  Result.Ok(sliceOf(cs, 0, m.start) + exp + sliceOf(cs, m.end, n))
 }
 
 /// Every match of `re` in `s` replaced by the expanded replacement,
@@ -1705,7 +1705,7 @@ pub fn replaceAll(re: Regex, s: string, replacement: string) -> Result[string, R
     i += 1;
   }
   out += sliceOf(cs, last, n);
-  Result::Ok(out)
+  Result.Ok(out)
 }
 
 /// The characters cs[lo..hi) as text — the snapshot law behind split's
@@ -1735,7 +1735,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
     let c = cs[i];
     if c == '$' {
       if i + 1 >= cs.len() {
-        return Result::Err(
+        return Result.Err(
           failErr("dangling '$' in replacement (write $$ for a literal dollar)", i),
         );
       }
@@ -1757,7 +1757,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
           }
           if v > nG {
             let msg = "unknown group reference $${v}";
-            return Result::Err(failErr(msg, i));
+            return Result.Err(failErr(msg, i));
           }
           // The group's span read straight from the match's caps: an
           // unset group (negative start, or end behind start) expands
@@ -1769,7 +1769,7 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
           }
           i = j;
         } else {
-          return Result::Err(failErr("unknown group reference", i));
+          return Result.Err(failErr("unknown group reference", i));
         }
       }
     } else {
@@ -1777,5 +1777,5 @@ fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result
       i += 1;
     }
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }

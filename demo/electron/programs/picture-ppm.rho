@@ -16,7 +16,7 @@
 import "std/image";
 
 fn main() -> i32 {
-  let mut img = image::newImage(8, 8);
+  let mut img = image.newImage(8, 8);
   for y in 0..8 {
     for x in 0..8 {
       let at = (y * 8 + x) * 3;
@@ -25,7 +25,7 @@ fn main() -> i32 {
       img.pixels[at + 2] = 33 + (x + y) * 6 % 94;
     }
   }
-  let ppm = image::writePpm(img);
+  let ppm = image.writePpm(img);
   for b in ppm {
     print(b as byte as char);
   }

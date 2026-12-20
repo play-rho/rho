@@ -23,8 +23,8 @@ when this file and a unit disagree, the unit's pins decide.
   the unit that owns the law (`math` for the integer clamp/abs/min/max
   family, `hex` for the fixed-width nibble loop, `image` for the alpha
   laws), and callers import it instead of carrying a private copy. A
-  private helper with a differing accepted set (e.g. `svg::isWsp` takes
-  FF where `text::isAsciiWhitespace` does not) stays private, with a
+  private helper with a differing accepted set (e.g. `svg.isWsp` takes
+  FF where `text.isAsciiWhitespace` does not) stays private, with a
   comment saying why.
 
 ## Naming
@@ -48,8 +48,8 @@ keeps its shape. A new unit chooses up front:
 
 1. **The single struct** — `pub struct XErr { msg: string, pos: i32 }`
    (line-oriented grammars carry `line`/`col` instead of `pos`:
-   `csv::CsvErr`, `ini::IniErr`; message-only failures drop the
-   location: `dsp::DspErr`). Choose this when every failure is the same
+   `csv.CsvErr`, `ini.IniErr`; message-only failures drop the
+   location: `dsp.DspErr`). Choose this when every failure is the same
    kind of thing — a positioned refusal where `msg` names it and the
    location points at the offending byte — and callers only ever print
    it. Units in this shape: base64, bytesio, color, csv, dsp, hex,
@@ -68,7 +68,7 @@ keeps its shape. A new unit chooses up front:
    design, font, geom, image, nn, pdf, svg.
 
 Either way the contract is the same: no input traps — a failure is a
-`Result::Err` payload, the message is a short reason, and the driver
+`Result.Err` payload, the message is a short reason, and the driver
 pins every error path's exact wording.
 
 ## Versioning and deprecation

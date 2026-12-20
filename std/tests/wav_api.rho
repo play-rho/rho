@@ -6,13 +6,13 @@
 import "../base64.rho";
 import "../wav.rho";
 
-fn showW(r: Result[wav::WavData, wav::WavErr]) -> string {
+fn showW(r: Result[wav.WavData, wav.WavErr]) -> string {
   match r {
-    Result::Ok(d) => {
-      let out = "ok ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${wav::frameCount(d)}";
+    Result.Ok(d) => {
+      let out = "ok ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${wav.frameCount(d)}";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let mut out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -20,9 +20,9 @@ fn showW(r: Result[wav::WavData, wav::WavErr]) -> string {
 }
 
 fn dec64(s: string) -> Bytes {
-  match base64::decode(s) {
-    Result::Ok(b) => b,
-    Result::Err(_) => {
+  match base64.decode(s) {
+    Result.Ok(b) => b,
+    Result.Err(_) => {
       Bytes.new()
     },
   }
@@ -123,9 +123,9 @@ fn lcgSamples(n: i32) -> Array[i32] {
 fn main() -> i32 {
   // The real fixture: canonical RIFF/WAVE/fmt/data, stereo 16-bit 8 kHz.
   let fx = dec64("UklGRnwCAABXQVZFZm10IBAAAAABAAIAQB8AAAB9AAAEABAAZGF0YVgCAAAAgACA/3//fwAAAAD/////TDSpJLHEIgJLiZoWHyK4c90dphGZrTBMiR2Qn1K9Asr/Uvb4ufJ5YOPRK3kdl+aUXHHUcx0Xp3NbY0HI0cjbWKz0kU656OKIvkGE+ml5l9QxbB5Q8nFNRSSdAYYQZ4qMPOCIcRWbhrN1o6MYmCBhRqhndYXceyj34O2vNwLvhnRd7apP71xK8GQeR0/7bpyRzCWHDF9p/85JrekxW9oGbHe0h2gqENaWpubvB6YBX2FogcLnuxVZktsXD6+N9QCKtz5tvWlVkLYW7dqJbWCA1AceVhP2Mn720f4/v8yPLREHtmvBD7yhhlCPB+rhLZbt8xcyddF5dBAleFk4CqsD4BIVUElA8u7VrUc1+1ZX+QI4tAXNz9kCxZKO+6X7K7ngRNete930HntKXeQ930S/LqEQPqQ1qa84lPGFOREKRXnHqM7Aiz+axACUUtBOCcC+udMMPgTVwz9mpRa6f39g+4YWxLKs/IfobNx9XjiSkqTK3F2H/xBDzgKzjHQ5OYAULT5dDWM1zXTnAyYS79eN5eHz4garB/hnJNiHK/GG2z0mfiielAETv45ky4KFDccKx3kIzUmKaZBGN2YHG4tqLJwldTTgt8BUO5Wrpc/QGJEIGP9j3cDbOqQHR4bpauNAeiRSkawd+mqIGcW9XloWWe5wtr8pWlc6OUUKbE9+vPdsu49XGpepTtIR2EuHrRkXhs/cLbG7o7G+YE2y/38uWdwruvsNV3PUM+tk/lvIN8OZ1+BFuDFGg7HvcHhsvS5p9WcitCiPwcg=");
-  match wav::read(fx) {
-    Result::Ok(d) => {
-      println(showW(Result::Ok(d)));
+  match wav.read(fx) {
+    Result.Ok(d) => {
+      println(showW(Result.Ok(d)));
       // The first 12 samples, pinned against the fixture's own values.
       let mut head = "";
       let mut i = 0;
@@ -146,40 +146,40 @@ fn main() -> i32 {
       }
       println("sum=${sum}");
       // write -> read -> write: byte-exact both hops at 16 bits.
-      let back = wav::write(d.sampleRate, d.channels, d.bits, d.samples);
+      let back = wav.write(d.sampleRate, d.channels, d.bits, d.samples);
       println("wtw=${back == fx}");
-      match wav::read(back) {
-        Result::Ok(d2) => {
+      match wav.read(back) {
+        Result.Ok(d2) => {
           println("samples=${d2.samples == d.samples}");
-          println("wtw2=${wav::write(d2.sampleRate, d2.channels, d2.bits, d2.samples) == back}");
+          println("wtw2=${wav.write(d2.sampleRate, d2.channels, d2.bits, d2.samples) == back}");
         },
-        Result::Err(e) => {
+        Result.Err(e) => {
           println("re-read err ${e.msg}");
         },
       }
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("err ${e.msg}@${e.pos}");
     },
   }
   // Synthetic round-trips at every width: 8, 24, 32, plus the 16-bit
   // exactness law, all write -> read -> write bit-exact.
   let s100 = lcgSamples(100);
-  let w8 = wav::write(44100, 1, 8, s100);
-  match wav::read(w8) {
-    Result::Ok(d) => {
-      println("rt8=${d.samples == s100} bytes=${wav::write(d.sampleRate, d.channels, d.bits, d.samples) == w8}");
+  let w8 = wav.write(44100, 1, 8, s100);
+  match wav.read(w8) {
+    Result.Ok(d) => {
+      println("rt8=${d.samples == s100} bytes=${wav.write(d.sampleRate, d.channels, d.bits, d.samples) == w8}");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("rt8=err ${e.msg}@${e.pos}");
     },
   }
-  let w24 = wav::write(22050, 2, 24, s100);
-  match wav::read(w24) {
-    Result::Ok(d) => {
-      println("rt24=${d.samples == s100} bytes=${wav::write(d.sampleRate, d.channels, d.bits, d.samples) == w24}");
+  let w24 = wav.write(22050, 2, 24, s100);
+  match wav.read(w24) {
+    Result.Ok(d) => {
+      println("rt24=${d.samples == s100} bytes=${wav.write(d.sampleRate, d.channels, d.bits, d.samples) == w24}");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("rt24=err ${e.msg}@${e.pos}");
     },
   }
@@ -191,34 +191,34 @@ fn main() -> i32 {
     s32.push(seed);
     i += 1;
   }
-  let w32 = wav::write(48000, 1, 32, s32);
-  match wav::read(w32) {
-    Result::Ok(d) => {
-      println("rt32=${d.samples == s32} bytes=${wav::write(d.sampleRate, d.channels, d.bits, d.samples) == w32}");
+  let w32 = wav.write(48000, 1, 32, s32);
+  match wav.read(w32) {
+    Result.Ok(d) => {
+      println("rt32=${d.samples == s32} bytes=${wav.write(d.sampleRate, d.channels, d.bits, d.samples) == w32}");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("rt32=err ${e.msg}@${e.pos}");
     },
   }
   // The odd-size pad: 99 mono 8-bit samples pad the data chunk to even.
   let s99 = lcgSamples(99);
-  let w99 = wav::write(8000, 1, 8, s99);
-  match wav::read(w99) {
-    Result::Ok(d) => {
-      println("rt99=${d.samples == s99} bytes=${wav::write(d.sampleRate, d.channels, d.bits, d.samples) == w99}");
+  let w99 = wav.write(8000, 1, 8, s99);
+  match wav.read(w99) {
+    Result.Ok(d) => {
+      println("rt99=${d.samples == s99} bytes=${wav.write(d.sampleRate, d.channels, d.bits, d.samples) == w99}");
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("rt99=err ${e.msg}@${e.pos}");
     },
   }
   // The strict malformed-header law, one clean error each.
   // wrong RIFF magic
-  println(showW(wav::read(withByte(fx, 1, 0x58))));
+  println(showW(wav.read(withByte(fx, 1, 0x58))));
   // wrong WAVE form type
-  println(showW(wav::read(withByte(fx, 8, 0x41))));
+  println(showW(wav.read(withByte(fx, 8, 0x41))));
   // RIFF size overruns the file
   let bigRiff = concat(concat(ascii("RIFF"), le32(2147483647)), skipN(fx, 8));
-  println(showW(wav::read(bigRiff)));
+  println(showW(wav.read(bigRiff)));
   // data before fmt
   let badOrder = concat(
     concat(ascii("RIFF"), le32(40)),
@@ -227,36 +227,36 @@ fn main() -> i32 {
       concat(concat(ascii("data"), le32(4)), concat(le32(0), concat(ascii("fmt "), fmtBody()))),
     ),
   );
-  println(showW(wav::read(badOrder)));
+  println(showW(wav.read(badOrder)));
   // missing fmt
   let noFmt = concat(
     concat(ascii("RIFF"), le32(16)),
     concat(ascii("WAVE"), concat(concat(ascii("data"), le32(4)), le32(0))),
   );
-  println(showW(wav::read(noFmt)));
+  println(showW(wav.read(noFmt)));
   // missing data
   let fmtOnly = concat(
     concat(ascii("RIFF"), le32(28)),
     concat(ascii("WAVE"), concat(ascii("fmt "), fmtBody())),
   );
-  println(showW(wav::read(fmtOnly)));
+  println(showW(wav.read(fmtOnly)));
   // bad block align: 1 instead of 4
-  println(showW(wav::read(withByte(fx, 32, 1))));
+  println(showW(wav.read(withByte(fx, 32, 1))));
   // bad byte rate: 0x3F stored over the top byte of 32000
-  println(showW(wav::read(withByte(fx, 31, 0x3F))));
+  println(showW(wav.read(withByte(fx, 31, 0x3F))));
   // unsupported bit width: 12
-  println(showW(wav::read(withByte(fx, 34, 12))));
+  println(showW(wav.read(withByte(fx, 34, 12))));
   // unsupported format code: 3 (float)
-  println(showW(wav::read(withByte(fx, 20, 3))));
+  println(showW(wav.read(withByte(fx, 20, 3))));
   // bad channel count: 0
-  println(showW(wav::read(withByte(fx, 22, 0))));
+  println(showW(wav.read(withByte(fx, 22, 0))));
   // truncated sample data: 517 bytes is not whole frames
-  println(showW(wav::read(withByte(fx, 40, 5))));
+  println(showW(wav.read(withByte(fx, 40, 5))));
   // chunk overruns the file: fmt size 0xFF10
-  println(showW(wav::read(withByte(fx, 17, 255))));
+  println(showW(wav.read(withByte(fx, 17, 255))));
   // bytes after the RIFF container
   let trailing = concat(fx, le32(0));
-  println(showW(wav::read(trailing)));
+  println(showW(wav.read(trailing)));
   0
 }
 

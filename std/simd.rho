@@ -40,7 +40,7 @@
 /// THE ARITHMETIC. f32x4 add/sub/mul/div/min/max/abs/neg/sqrt are the scalar
 /// IEEE methods applied per lane; min/max keep the wasm zero/NaN law the
 /// scalar methods pin. i32x4 add/sub/mul wrap per lane like scalar i32; the
-/// bit ops are the lane-blind v128.and/or/xor. The one determinism note:
+/// bit ops are the lane-blind and/or/xor on v128. The one determinism note:
 /// reassociating a sum ACROSS lanes or over a loop rounds differently from
 /// the scalar left-to-right order — a reassociated SIMD sum is not
 /// bit-identical to its scalar twin, and code that needs the exact scalar
@@ -60,10 +60,10 @@
 ///   // Splat is the only scalar-to-vector constructor; the lane reads
 ///   // are compile-time literals on the value itself (the wasm
 ///   // immediate). The arithmetic is the scalar IEEE method per lane.
-///   let twos = simd::f32x4Splat(2.0);
+///   let twos = simd.f32x4Splat(2.0);
 ///   println("${twos.f32x4ExtractLane(0)} ${twos.f32x4ExtractLane(1)} ${twos.f32x4ExtractLane(2)} ${twos.f32x4ExtractLane(3)}");
-///   let x = simd::loadF32x4([1.0, 2.0, 3.0, 4.0], 0);
-///   let sq = simd::f32x4Mul(x, x);
+///   let x = simd.loadF32x4([1.0, 2.0, 3.0, 4.0], 0);
+///   let sq = simd.f32x4Mul(x, x);
 ///   println("${sq.f32x4ExtractLane(0)} ${sq.f32x4ExtractLane(1)} ${sq.f32x4ExtractLane(2)} ${sq.f32x4ExtractLane(3)}");
 ///   0
 /// }
@@ -151,7 +151,7 @@ pub fn i32x4Mul(a: V128, b: V128) -> V128 {
   a.i32x4Mul(b)
 }
 
-/// Lane-wise bitwise AND (the lane-blind 128-bit `v128.and`).
+/// Lane-wise bitwise AND (the lane-blind 128-bit bitwise and).
 pub fn i32x4And(a: V128, b: V128) -> V128 {
   a.i32x4And(b)
 }
@@ -183,9 +183,9 @@ pub fn i32x4Xor(a: V128, b: V128) -> V128 {
 ///   // The window moves four lanes in one instruction: load two
 ///   // windows, add lane-wise, store the window back into the array.
 ///   let a: Array[f32] = [1.0, 2.0, 3.0, 4.0, 10.0, 20.0, 30.0, 40.0];
-///   let x = simd::loadF32x4(a, 0);
-///   let y = simd::loadF32x4(a, 4);
-///   simd::storeF32x4(a, 0, simd::f32x4Add(x, y));
+///   let x = simd.loadF32x4(a, 0);
+///   let y = simd.loadF32x4(a, 4);
+///   simd.storeF32x4(a, 0, simd.f32x4Add(x, y));
 ///   println("${a[0]} ${a[1]} ${a[2]} ${a[3]}");
 ///   0
 /// }

@@ -1,12 +1,12 @@
 /**
- * Module-qualified struct literals: `vector::Point { x: 1, y: 2 }` and the
- * generic spelling with explicit type arguments `vector::Pair[i32] { ... }`,
+ * Module-qualified struct literals: `vector.Point { x: 1, y: 2 }` and the
+ * generic spelling with explicit type arguments `vector.Pair[i32] { ... }`,
  * compiled through the real multi-file pipeline and executed.
  *
  * The law under test (spec/overview.md's generics section: "struct literals
  * may spell them out") holds through a module path exactly as it does for a
  * same-module literal — and the refusal law stays intact: a `[...]` that is
- * NOT followed by a struct literal (`vector::g[i32](1)`) lands on the
+ * NOT followed by a struct literal (`vector.g[i32](1)`) lands on the
  * checker's targeted voice — the list reads as an explicit type-argument
  * list, and an overload set is one callee it cannot mean (E0220) — never a
  * silent misparse.
@@ -52,8 +52,8 @@ describe("module-qualified struct literals", () => {
         'import "vector.rho";',
         "",
         "fn main() -> i32 {",
-        "  let p = vector::Point { x: 3, y: 4 };",
-        "  vector::g(p)",
+        "  let p = vector.Point { x: 3, y: 4 };",
+        "  vector.g(p)",
         "}",
         "",
       ].join("\n"),
@@ -71,8 +71,8 @@ describe("module-qualified struct literals", () => {
         'import "vector.rho";',
         "",
         "fn main() -> i32 {",
-        "  let p = vector::Pair[i32] { a: 7, b: 9 };",
-        "  let q: vector::Pair[string] = vector::Pair[string] { a: \"ab\", b: \"c\" };",
+        "  let p = vector.Pair[i32] { a: 7, b: 9 };",
+        "  let q: vector.Pair[string] = vector.Pair[string] { a: \"ab\", b: \"c\" };",
         "  p.a * 100 + p.b + q.a.len() * 10 + q.b.len()",
         "}",
         "",
@@ -92,8 +92,8 @@ describe("module-qualified struct literals", () => {
         'import "vector.rho";',
         "",
         "fn main() -> i32 {",
-        "  let p = vector::Point { x: 1, y: 2 };",
-        "  vector::g(p) * 1000 + vector::g(5, 6)",
+        "  let p = vector.Point { x: 1, y: 2 };",
+        "  vector.g(p) * 1000 + vector.g(5, 6)",
         "}",
         "",
       ].join("\n"),
@@ -112,7 +112,7 @@ describe("module-qualified struct literals", () => {
         'import "vector.rho";',
         "",
         "fn main() -> i32 {",
-        "  vector::g[i32](1)",
+        "  vector.g[i32](1)",
         "}",
         "",
       ].join("\n"),
@@ -133,7 +133,7 @@ describe("module-qualified struct literals", () => {
         'import "vector.rho";',
         "",
         "fn main() -> i32 {",
-        "  let p = vector::Ghost[i32] { a: 1 };",
+        "  let p = vector.Ghost[i32] { a: 1 };",
         "  0",
         "}",
         "",
@@ -142,7 +142,7 @@ describe("module-qualified struct literals", () => {
     );
     assert.equal(project.result.ok, false);
     assert.ok(
-      project.result.diagnostics.some((d) => d.message.includes("vector::Ghost")),
+      project.result.diagnostics.some((d) => d.message.includes("vector.Ghost")),
       `the error names the qualified type, got: ${JSON.stringify(project.result.diagnostics.map((d) => d.message))}`,
     );
   });
@@ -152,14 +152,14 @@ describe("module-qualified struct literals", () => {
       'import "vector.rho";',
       "",
       "fn main() -> i32 {",
-      "  let p = vector::Pair[i32] { a: 7, b: 9 };",
+      "  let p = vector.Pair[i32] { a: 7, b: 9 };",
       "  p.a + p.b",
       "}",
       "",
     ].join("\n");
     const formatted = formatResult(src);
     assert.equal(formatted.unplacedComments, 0);
-    assert.match(formatted.text, /vector::Pair\[i32\] \{ a: 7, b: 9 \}/);
+    assert.match(formatted.text, /vector.Pair\[i32\] \{ a: 7, b: 9 \}/);
     const again = compileProject(formatted.text, { resolve: files({ "vector.rho": VECTOR }) });
     assert.equal(again.result.ok, true, JSON.stringify(again.result.diagnostics));
   });

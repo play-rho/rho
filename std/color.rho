@@ -20,7 +20,7 @@
 /// strict face: a leading `#`, then 3, 6 or 8 hex digits, or a positioned
 /// refusal. The `AA` form is the alpha-preserving face: `fromHexRgba`
 /// answers the `Rgba` pair below, while `fromHex` itself keeps the color
-/// and DROPS the alpha byte — the documented law, std/image::decodePng's
+/// and DROPS the alpha byte — the documented law, std/image.decodePng's
 /// own ("a transparent pixel keeps its own color"); a file that must keep
 /// the byte parses through `fromHexRgba`. `toHex` spells the canonical
 /// lower-case `#RRGGBB` back, `toHexRgba` the `#RRGGBBAA` form; parsing
@@ -97,7 +97,7 @@
 /// per pixel through std/image's alpha laws — the quantize (`alphaOf`),
 /// the compose (`combineAlpha`) and the one channel step (`blendChannel`)
 /// live THERE, one home per law in this repo; this unit re-exports
-/// nothing, so a caller naming the arithmetic writes `image::`. The
+/// nothing, so a caller naming the arithmetic writes `image.`. The
 /// price of the reuse is std/image's presence in the importing module —
 /// imports join per unit (the trade the one-source-of-truth law buys
 /// with it).
@@ -109,24 +109,24 @@
 ///
 /// fn main() -> i32 {
 ///   // The named constants are total; the parser is the Result side.
-///   println(color::toHex(color::red()));
+///   println(color.toHex(color.red()));
 ///   // Any accepted spelling parses to the same color; toHex spells
 ///   // the canonical lower-case form back.
-///   match color::fromHex("#Ff00Ff") {
-///     Result::Err(_) => {
+///   match color.fromHex("#Ff00Ff") {
+///     Result.Err(_) => {
 ///       return 1;
 ///     },
-///     Result::Ok(f) => {
-///       println(color::toHex(f));
+///     Result.Ok(f) => {
+///       println(color.toHex(f));
 ///     },
 ///   }
 ///   // mix blends at t 0..255 fixed point: red halfway onto navy.
-///   let navy = color::fromHsl(240, 255, 64);
-///   println(color::toHex(color::mix(color::red(), navy, 128)));
+///   let navy = color.fromHsl(240, 255, 64);
+///   println(color.toHex(color.mix(color.red(), navy, 128)));
 ///   // The WCAG contrast ratio scaled by 100: black against white is 21.0.
-///   println("${color::contrast(color::black(), color::white())}");
+///   println("${color.contrast(color.black(), color.white())}");
 ///   // Terminal colors: pure red answers the base palette's bright red.
-///   println("${color::ansi256(color::red())}");
+///   println("${color.ansi256(color.red())}");
 ///   0
 /// }
 /// ```
@@ -183,15 +183,15 @@ pub struct Color {
 /// the unit's one range refusal, never a silent clamp.
 pub fn rgb(r: i32, g: i32, b: i32) -> Result[Color, ColorErr] {
   if r < 0 || r > 255 {
-    return Result::Err(ColorErr { msg: "red outside 0..255", pos: 0 });
+    return Result.Err(ColorErr { msg: "red outside 0..255", pos: 0 });
   }
   if g < 0 || g > 255 {
-    return Result::Err(ColorErr { msg: "green outside 0..255", pos: 1 });
+    return Result.Err(ColorErr { msg: "green outside 0..255", pos: 1 });
   }
   if b < 0 || b > 255 {
-    return Result::Err(ColorErr { msg: "blue outside 0..255", pos: 2 });
+    return Result.Err(ColorErr { msg: "blue outside 0..255", pos: 2 });
   }
-  Result::Ok(Color { r, g, b })
+  Result.Ok(Color { r, g, b })
 }
 
 /// CSS base 16: aqua, #00ffff.
@@ -319,8 +319,8 @@ pub fn sky() -> Color {
 // One 0..255 channel as its two lower-case hex digits, through
 // std/hex's digitChar (one hex-digit law in this repo).
 fn byteHex(v: i32) -> string {
-  let hi = hex::digitChar(v >> 4 & 0xF) as byte as char;
-  let lo = hex::digitChar(v & 0xF) as byte as char;
+  let hi = hex.digitChar(v >> 4 & 0xF) as byte as char;
+  let lo = hex.digitChar(v & 0xF) as byte as char;
   "${hi}${lo}"
 }
 
@@ -345,10 +345,10 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
   let cs = s.chars();
   let n = cs.len();
   if n < 1 || cs[0] != '#' {
-    return Result::Err(ColorErr { msg: "missing '#'", pos: 0 });
+    return Result.Err(ColorErr { msg: "missing '#'", pos: 0 });
   }
   if n != 4 && n != 7 && n != 9 {
-    return Result::Err(ColorErr { msg: "bad hex length", pos: n });
+    return Result.Err(ColorErr { msg: "bad hex length", pos: n });
   }
   let digits = n - 1;
   let mut vals: Array[i32] = Array.new(4);
@@ -356,9 +356,9 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
     // #RGB: one digit per channel, doubled (the CSS shorthand law).
     let mut i = 0;
     while i < 3 {
-      let d = hex::digitVal(cs[i + 1] as i32);
+      let d = hex.digitVal(cs[i + 1] as i32);
       if d < 0 {
-        return Result::Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
+        return Result.Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
       }
       vals.push(d << 4 | d);
       i += 1;
@@ -367,13 +367,13 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
     // #RRGGBB / #RRGGBBAA: two digits per channel, high nibble first.
     let mut i = 0;
     while i < digits {
-      let hi = hex::digitVal(cs[i + 1] as i32);
+      let hi = hex.digitVal(cs[i + 1] as i32);
       if hi < 0 {
-        return Result::Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
+        return Result.Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
       }
-      let lo = hex::digitVal(cs[i + 2] as i32);
+      let lo = hex.digitVal(cs[i + 2] as i32);
       if lo < 0 {
-        return Result::Err(ColorErr { msg: "invalid hex digit", pos: i + 2 });
+        return Result.Err(ColorErr { msg: "invalid hex digit", pos: i + 2 });
       }
       vals.push(hi << 4 | lo);
       i += 2;
@@ -384,17 +384,17 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
   } else {
     255
   };
-  Result::Ok(Rgba { r: vals[0], g: vals[1], b: vals[2], a: a })
+  Result.Ok(Rgba { r: vals[0], g: vals[1], b: vals[2], a: a })
 }
 
 /// Parse `#RGB`, `#RRGGBB` or `#RRGGBBAA` into the color. The alpha
 /// byte of the 9-digit form is DROPPED — the documented law
-/// (std/image::decodePng's own); the alpha-preserving face is
+/// (std/image.decodePng's own); the alpha-preserving face is
 /// `fromHexRgba`. The refusal voices are the module header's THE HEX,
 /// each with its exact position.
 pub fn fromHex(s: string) -> Result[Color, ColorErr] {
   let p = parseHex(s)?;
-  Result::Ok(Color { r: p.r, g: p.g, b: p.b })
+  Result.Ok(Color { r: p.r, g: p.g, b: p.b })
 }
 
 /// Parse `#RGB`, `#RRGGBB` or `#RRGGBBAA` with the alpha KEPT: the 3
@@ -447,7 +447,7 @@ pub fn toHsl(c: Color) -> Hsl {
   }
   // The saturation: chroma over the headroom the lightness leaves,
   // round-half-up — the denominator is 1..255 exactly when d > 0.
-  let denom = 255 - math::abs(sum - 255);
+  let denom = 255 - math.abs(sum - 255);
   let s = (d * 255 * 2 + denom) / (2 * denom);
   // The hue: the max channel's sextant, the fraction round-half-up.
   // Ties read r, then g, then b (the documented order).
@@ -478,9 +478,9 @@ pub fn toHsl(c: Color) -> Hsl {
 /// rounding-closed, not an involution, and the suite pins the drift.
 pub fn fromHsl(h: i32, s: i32, l: i32) -> Color {
   let hh = (h % 360 + 360) % 360;
-  let ss = math::clamp(s, 0, 255);
-  let ll = math::clamp(l, 0, 255);
-  let c = ((255 - math::abs(2 * ll - 255)) * ss + 127) / 255;
+  let ss = math.clamp(s, 0, 255);
+  let ll = math.clamp(l, 0, 255);
+  let c = ((255 - math.abs(2 * ll - 255)) * ss + 127) / 255;
   let sector = hh / 60;
   let rem = hh - sector * 60;
   let x = if sector % 2 == 0 {
@@ -520,7 +520,7 @@ pub fn fromHsl(h: i32, s: i32, l: i32) -> Color {
 /// std/image's blend family. `t` 0 answers `a` bit for bit and `t` 255
 /// answers `b` bit for bit, exactly.
 pub fn mix(a: Color, b: Color, t: i32) -> Color {
-  let tt = math::clamp(t, 0, 255);
+  let tt = math.clamp(t, 0, 255);
   Color {
     r: (a.r * (255 - tt) + b.r * tt + 127) / 255,
     g: (a.g * (255 - tt) + b.g * tt + 127) / 255,
@@ -813,8 +813,8 @@ fn lumOf(lin: Array[i32], r: i32, g: i32, b: i32) -> i32 {
 /// written outside the constructor's range law could trap the lookup.
 pub fn contrast(a: Color, b: Color) -> i32 {
   let lin = linTable();
-  let la = lumOf(lin, math::clamp(a.r, 0, 255), math::clamp(a.g, 0, 255), math::clamp(a.b, 0, 255));
-  let lb = lumOf(lin, math::clamp(b.r, 0, 255), math::clamp(b.g, 0, 255), math::clamp(b.b, 0, 255));
+  let la = lumOf(lin, math.clamp(a.r, 0, 255), math.clamp(a.g, 0, 255), math.clamp(a.b, 0, 255));
+  let lb = lumOf(lin, math.clamp(b.r, 0, 255), math.clamp(b.g, 0, 255), math.clamp(b.b, 0, 255));
   // The lighter numerator, the darker denominator; the 5% reflection
   // offset is 127500 on the accumulator's scale. The round-half-up of
   // (hi + 127500) * 100 / (lo + 127500) is one integer divide.
@@ -934,11 +934,11 @@ pub struct Rgba {
 /// The color with `a` as its alpha byte, clamped into 0..255 — the
 /// alpha-preserving face of a color (0 transparent, 255 opaque).
 pub fn withAlpha(c: Color, a: i32) -> Rgba {
-  Rgba { r: c.r, g: c.g, b: c.b, a: math::clamp(a, 0, 255) }
+  Rgba { r: c.r, g: c.g, b: c.b, a: math.clamp(a, 0, 255) }
 }
 
 /// The color the pixel carries, its alpha byte DROPPED — the flatten's
-/// honest loss (std/image::imageFromRgba's law at pixel scale); the
+/// honest loss (std/image.imageFromRgba's law at pixel scale); the
 /// alpha-preserving path keeps the `Rgba` whole.
 pub fn toColor(p: Rgba) -> Color {
   Color { r: p.r, g: p.g, b: p.b }
@@ -947,18 +947,18 @@ pub fn toColor(p: Rgba) -> Color {
 /// THE ALPHA LAWS live in std/image (the quantize `alphaOf`, the compose
 /// `combineAlpha`, the one source-over channel step `blendChannel` —
 /// module header's THE ALPHA PAIR); this unit re-exports none of them,
-/// so overPx composes through the `image::` spellings directly.
+/// so overPx composes through the `image.` spellings directly.
 ///
 /// Source-over at pixel scale: `src` blends onto `dst` through
-/// `image::blendChannel` — the channels at `src`'s own alpha, the coverage
-/// through `image::blendChannel(255, dst.a, ea)`. An opaque `src` replaces
+/// `image.blendChannel` — the channels at `src`'s own alpha, the coverage
+/// through `image.blendChannel(255, dst.a, ea)`. An opaque `src` replaces
 /// `dst` bit for bit; a fully transparent one leaves it untouched.
 pub fn overPx(src: Rgba, dst: Rgba) -> Rgba {
-  let sa = math::clamp(src.a, 0, 255);
+  let sa = math.clamp(src.a, 0, 255);
   Rgba {
-    r: image::blendChannel(src.r, dst.r, sa),
-    g: image::blendChannel(src.g, dst.g, sa),
-    b: image::blendChannel(src.b, dst.b, sa),
-    a: image::blendChannel(255, dst.a, sa),
+    r: image.blendChannel(src.r, dst.r, sa),
+    g: image.blendChannel(src.g, dst.g, sa),
+    b: image.blendChannel(src.b, dst.b, sa),
+    a: image.blendChannel(255, dst.a, sa),
   }
 }

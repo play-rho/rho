@@ -429,7 +429,7 @@ describe("value structs: `value` stays a contextual keyword", () => {
       }
       fn main() -> i32 {
         let value = fill(2, 5);
-        let o = Opt::Some(value);
+        let o = Opt.Some(value);
         let doubled = match o { Some(value) => value * 2, None => 0 };
         doubled
       }

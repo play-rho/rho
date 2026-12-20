@@ -6,7 +6,7 @@
 // per type (alignment, zero fill, plus, grouping, radix prefix and radix
 // types, the exponent types, the fixed precision with its binary-value
 // rounding, the string cut), the dynamic width and precision taken from an
-// i32 expression, and the decimal reading `fmt::roundHalfAway` answers
+// i32 expression, and the decimal reading `fmt.roundHalfAway` answers
 // where the template shows the binary one.
 
 import "std/fmt";
@@ -70,16 +70,16 @@ fn defaultFloatLines() -> string {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "the default float text switches at the -4 and 16 exponents",
     "0.0001\n1e-5\n1000000000000000.0\n1e16\n2.0\n3.5\n0.0\n-0.0\n1e21\n-1.5e-7\n",
     defaultFloatLines(),
   );
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "the spec knobs pin exactly across the types",
     "|   7|   7|  7  | 7  ||ab  |  ab| ab  |true  |  x  |" + "|00000042|-0000042|+0.00| +0.00|" +
@@ -92,7 +92,7 @@ fn main() -> i32 {
     specLines(),
   );
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "a dynamic width and precision come from i32 expressions",
     "[     7][ab        ][3.14][1.235e4]",
@@ -102,21 +102,21 @@ fn main() -> i32 {
   // The decimal reading rounds the shortest decimal at the digit, ties
   // away from zero — where the template's one rounding at the final digit
   // shows the binary truth (2.675 is really 2.67499...).
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
-    "fmt::roundHalfAway answers the decimal reading",
+    "fmt.roundHalfAway answers the decimal reading",
     "2.67\n2.68\n-1.0\n101.0\n",
-    "${2.675:.2}\n${fmt::roundHalfAway(2.675, 2)}\n" +
-      "${fmt::roundHalfAway(-0.5, 0)}\n${fmt::roundHalfAway(1.005, 2) * 100.0}\n",
+    "${2.675:.2}\n${fmt.roundHalfAway(2.675, 2)}\n" +
+      "${fmt.roundHalfAway(-0.5, 0)}\n${fmt.roundHalfAway(1.005, 2) * 100.0}\n",
   );
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "a no-op spec stays byte-identical to the plain form",
     "42\n42\n",
     "${42}\n${42:d}\n",
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

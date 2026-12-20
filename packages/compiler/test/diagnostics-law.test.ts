@@ -79,7 +79,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0211 for warnings, E0222 for the checker", () => {    // The first free slot of a block IS its documented next code; the pin
+  it("each open block's documented next code is its first free slot: W0212 for warnings, E0222 for the checker", () => {    // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
     // The compiler's warning rows ran through W0202 (the deprecation lint),
@@ -87,8 +87,9 @@ describe("diagnostics numbering law", () => {
     // through W0206 (camelCase, discarded result, float equality, reference
     // cycles), the checker's struct-reference-cycle lint took W0207, and
     // the lint command's voice took W0208-W0210 (the two documentation-
-    // coverage lints and the manual-index-loop lint), so the warning
-    // block's next family takes W0211; the checker block ran through
+    // coverage lints and the manual-index-loop lint), and the project
+    // driver's module-shadowing warning took W0211, so the warning block's
+    // next family takes W0212; the checker block ran through
     // E0221 (the drop hook's impl law), so its next family takes E0222 —
     // and the reserved E03xx/E04xx blocks take none until a design opens
     // them.
@@ -112,7 +113,7 @@ describe("diagnostics numbering law", () => {
         `${block}: the documented next code must be the block's first free slot`,
       );
     }
-    assert.equal(documented.get("W02"), "W0211");
+    assert.equal(documented.get("W02"), "W0212");
     assert.equal(documented.get("E02"), "E0222");
   });
 

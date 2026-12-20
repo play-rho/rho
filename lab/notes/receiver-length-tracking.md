@@ -85,9 +85,9 @@ are the mutators themselves), diagnosed per enclosing loop:
 | strict-allow-list poisons: `allocEnum` 483, `allocStruct` 267, `storeField` 48, `callIndirect` 48, `concatN` 32, `simdSplat` 22 | 900 | 11.7% | allocations and typed field stores ARE provably header-neutral (hoist.ts's comment says so and refuses them anyway: "the win does not need them"); `callIndirect` and `simdSplat`-through-heap stay refused |
 | owned site (`borrowRecv` false): the call drops its receiver in the loop | 396 | 5.2% | no — a hoisted pointer read past that drop is use-after-free |
 | receiver dropped inside the loop (last-use moves) | 380 | 5.0% | no — object identity dies mid-loop |
-| receiver rebound inside the loop (`b = b.sub(...)` in `json::parseValue`) | 81 | 1.1% | no — a different object every iteration |
+| receiver rebound inside the loop (`b = b.sub(...)` in `json.parseValue`) | 81 | 1.1% | no — a different object every iteration |
 | other runtime calls (eq 48, print 21, `rho_str_chars` 8, map_get 2) | 79 | 1.0% | no — arbitrary or fresh-allocating |
-| **dup-temp of a loop-invariant outer** (`inflate::buildHuff`/`canonCodes`/`dynamicFrom`'s `lengths[i]`, `geom::fillRingsCov`) | **32** | 0.4% | **yes** — see below |
+| **dup-temp of a loop-invariant outer** (`inflate.buildHuff`/`canonCodes`/`dynamicFrom`'s `lengths[i]`, `geom.fillRingsCov`) | **32** | 0.4% | **yes** — see below |
 
 The one shape the mission's lever could still take — and the shape's whole
 residue — is the last row. The site's receiver local is written inside the
@@ -114,8 +114,8 @@ lands it; the numbers say how big the prize is, not that it is free.
   header-neutral kinds (`allocStruct`/`allocEnum`/`allocDyn`/`allocClosure`,
   `concatN`, `storeField`/`dropField`) plus fresh-or-own-header-only calls
   (`rho_*_new*`, `rho_bytes_new_cap`, `rho_str_chars`, `rho_str_concat*`):
-  **1256 pairs** qualify (top sites: `json::parseValue` 12, `bitset` main 11,
-  `nn::sgdMomentumStep` 10, `image::maskOnto` 9). Soundness note: hoist.ts's
+  **1256 pairs** qualify (top sites: `json.parseValue` 12, `bitset` main 11,
+  `nn.sgdMomentumStep` 10, `image.maskOnto` 9). Soundness note: hoist.ts's
   module comment already carries the argument for allocations ("a fresh object
   has no aliases") — the pass refuses them for economy, not out of doubt.
 - **Stage C — per-receiver scan**: refuse only what can actually touch *this*

@@ -1,6 +1,6 @@
 /**
  * Multi-file programs: `import "vector.rho";` with qualified access
- * (`vector::Item`, `vector::fn(...)`), compiled through the real pipeline
+ * (`vector.Item`, `vector.fn(...)`), compiled through the real pipeline
  * with an in-memory resolver.
  *
  * The law under test:
@@ -89,11 +89,11 @@ describe("multi-file: qualified access", () => {
       `
       import "vector.rho";
       fn main() -> i32 {
-        let p = vector::Point { x: 20, y: 22 };
-        let s = vector::Shape::Square(4);
-        let a = vector::area(s);
-        println("\${vector::sum(p)} \${a}");
-        return vector::sum(p) + a;
+        let p = vector.Point { x: 20, y: 22 };
+        let s = vector.Shape.Square(4);
+        let a = vector.area(s);
+        println("\${vector.sum(p)} \${a}");
+        return vector.sum(p) + a;
       }
       `,
       {
@@ -108,8 +108,8 @@ describe("multi-file: qualified access", () => {
         }
         fn area(s: Shape) -> i32 {
           match s {
-            Shape::Circle(r) => 3 * r * r,
-            Shape::Square(side) => side * side,
+            Shape.Circle(r) => 3 * r * r,
+            Shape.Square(side) => side * side,
           }
         }
         `,
@@ -124,7 +124,7 @@ describe("multi-file: qualified access", () => {
       `
       import "num.rho";
       fn main() -> i32 {
-        let f = num::twice;
+        let f = num.twice;
         return f(21);
       }
       `,
@@ -142,10 +142,10 @@ describe("multi-file: qualified access", () => {
       `
       import "geo.rho";
       fn main() -> i32 {
-        let p: geo::Point = geo::make(3, 4);
+        let p: geo.Point = geo.make(3, 4);
         return p.len();
       }
-      impl geo::Point {
+      impl geo.Point {
         fn len(self) -> i32 {
           return self.x + self.y;
         }
@@ -177,12 +177,12 @@ describe("multi-file: pub marks the module's surface", () => {
       `
       import "lib.rho";
       fn main() -> i32 {
-        let m = lib::Meter { v: 7 };
-        let u = lib::Unit::M;
-        let rendered = match u { lib::Unit::M => m.labeled(), lib::Unit::Cm => 0 };
-        let scaled = lib::scaled(5);
-        println("\${lib::SCALE} \${rendered} \${scaled}");
-        return lib::SCALE + rendered + scaled;
+        let m = lib.Meter { v: 7 };
+        let u = lib.Unit.M;
+        let rendered = match u { lib.Unit.M => m.labeled(), lib.Unit.Cm => 0 };
+        let scaled = lib.scaled(5);
+        println("\${lib.SCALE} \${rendered} \${scaled}");
+        return lib.SCALE + rendered + scaled;
       }
       `,
       {
@@ -267,8 +267,8 @@ describe("multi-file: generics across modules", () => {
       `
       import "boxes.rho";
       fn main() -> i64 {
-        let a = boxes::pick(41, 0);
-        let b = boxes::pick(21i64, 0i64);
+        let a = boxes.pick(41, 0);
+        let b = boxes.pick(21i64, 0i64);
         return a as i64 + b;
       }
       `,
@@ -289,14 +289,14 @@ describe("multi-file: generics across modules", () => {
       `
       import "outer.rho";
       fn main() -> i32 {
-        return outer::wrap(42);
+        return outer.wrap(42);
       }
       `,
       {
         "outer.rho": `
         import "inner.rho";
         fn wrap(x: i32) -> i32 {
-          return inner::id(x) + inner::id(1);
+          return inner.id(x) + inner.id(1);
         }
         `,
         "inner.rho": `
@@ -316,7 +316,7 @@ describe("multi-file: module scoping", () => {
       import "b.rho";
       fn helper() -> i32 { return 100; }
       fn main() -> i32 {
-        return a::helper() + b::helper() + helper();
+        return a.helper() + b.helper() + helper();
       }
       `,
       {
@@ -325,8 +325,8 @@ describe("multi-file: module scoping", () => {
         enum Fruit { Apple, Pear }
         fn which(f: Fruit) -> i32 {
           match f {
-            Fruit::Apple => 1,
-            Fruit::Pear => 2,
+            Fruit.Apple => 1,
+            Fruit.Pear => 2,
           }
         }
         `,
@@ -345,7 +345,7 @@ describe("multi-file: module scoping", () => {
       `
       import "a.rho";
       fn main() -> i32 {
-        match a::which2() {
+        match a.which2() {
           Apple => 1,
           Pear => 2,
         }
@@ -354,7 +354,7 @@ describe("multi-file: module scoping", () => {
       {
         "a.rho": `
         enum Fruit { Apple, Pear }
-        fn which2() -> Fruit { return Fruit::Apple; }
+        fn which2() -> Fruit { return Fruit.Apple; }
         `,
       },
       "unknown variant 'Apple'",
@@ -366,16 +366,16 @@ describe("multi-file: module scoping", () => {
       `
       import "a.rho";
       fn main() -> i32 {
-        match a::which2() {
-          a::Fruit::Apple => 1,
-          a::Fruit::Pear => 2,
+        match a.which2() {
+          a.Fruit.Apple => 1,
+          a.Fruit.Pear => 2,
         }
       }
       `,
       {
         "a.rho": `
         enum Fruit { Apple, Pear }
-        fn which2() -> Fruit { return Fruit::Pear; }
+        fn which2() -> Fruit { return Fruit.Pear; }
         `,
       },
     );
@@ -387,13 +387,13 @@ describe("multi-file: module scoping", () => {
       `
       import "vector.rho";
       fn main() -> i32 {
-        return math::add(1, 2);
+        return math.add(1, 2);
       }
       `,
       {
         "vector.rho": `
         import "math.rho";
-        fn len() -> i32 { return math::add(0, 0); }
+        fn len() -> i32 { return math.add(0, 0); }
         `,
         "math.rho": `
         fn add(a: i32, b: i32) -> i32 { return a + b; }
@@ -428,7 +428,7 @@ describe("multi-file: resolution", () => {
       import "vector.rho";
       import "./vector.rho";
       fn main() -> i32 {
-        return vector::value();
+        return vector.value();
       }
       `,
       {
@@ -473,17 +473,17 @@ describe("multi-file: resolution", () => {
       `
       import "a.rho";
       fn main() -> i32 {
-        return a::deep();
+        return a.deep();
       }
       `,
       {
         "a.rho": `
         import "b.rho";
-        fn deep() -> i32 { return b::deeper() + 1; }
+        fn deep() -> i32 { return b.deeper() + 1; }
         `,
         "b.rho": `
         import "c.rho";
-        fn deeper() -> i32 { return c::deepest() + 10; }
+        fn deeper() -> i32 { return c.deepest() + 10; }
         `,
         "c.rho": `
         fn deepest() -> i32 { return 100; }
@@ -514,7 +514,7 @@ describe("multi-file: resolution", () => {
       `
       import "vector";
       fn main() -> i32 {
-        return vector::value();
+        return vector.value();
       }
       `,
       {
@@ -533,7 +533,7 @@ describe("multi-file: resolution", () => {
       import "vector.rho";
       import "vector";
       fn main() -> i32 {
-        return vector::value();
+        return vector.value();
       }
       `,
       {
@@ -558,7 +558,7 @@ describe("multi-file: resolution", () => {
 
   it("reports a module's diagnostics prefixed with its path", () => {
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 { return lib::f(); }\n',
+      'import "lib.rho";\nfn main() -> i32 { return lib.f(); }\n',
       { resolve: files({ "lib.rho": "fn f() -> string { return 1; }\n" }) },
     );
     assert.equal(project.result.ok, false);
@@ -600,7 +600,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
           Some(b) => b.len(),
           None => -1,
         };
-        let s = helper::filled();
+        let s = helper.filled();
         let tagX = match s.tag {
           Some(p) => p.x,
           None => -100,
@@ -632,7 +632,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
     // The old bug was a compile ERROR, so its absence is provable at the
     // diagnostic level, not just by running: the same project must check
     // with not a single diagnostic — no form of the historical
-    // misresolution message (`payload 1 of 'Option[..]::Some': expected
+    // misresolution message (`payload 1 of 'Option[..].Some': expected
     // ..., found ...`) may exist.
     const checked = checkProject(mainSource, { resolve: files(units) });
     assert.deepEqual(checked.check.diagnostics, []);
@@ -646,19 +646,19 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
       fn main() -> i32 {
         let mut xs: Array[byte] = Array.new();
         xs.push(3 as byte);
-        let a = match u::firstTail(xs) {
+        let a = match u.firstTail(xs) {
           Some(b) => b.len(),
           None => -1,
         };
-        let b = match m::mark(true) {
+        let b = match m.mark(true) {
           Some(k) => k.at,
           None => -1,
         };
-        let c = match m::mark(false) {
+        let c = match m.mark(false) {
           Some(_) => -1,
           None => 42,
         };
-        let d = match u::firstTail(Array.new()) {
+        let d = match u.firstTail(Array.new()) {
           Some(_) => -1,
           None => 7,
         };
@@ -693,8 +693,8 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
       import "shared.rho";
       import "extra.rho";
       fn main() -> i32 {
-        let o = shared::make(3, 4);
-        return extra::getX(o) + match o {
+        let o = shared.make(3, 4);
+        return extra.getX(o) + match o {
           Some(p) => p.y,
           None => 0,
         };
@@ -709,7 +709,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
       `,
       "extra.rho": `
       import "shared.rho";
-      pub fn getX(o: Option[shared::Pt]) -> i32 {
+      pub fn getX(o: Option[shared.Pt]) -> i32 {
         match o {
           Some(p) => p.x,
           None => -1,
@@ -723,9 +723,9 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
     const project = checkProject(main, { resolve: files(map) });
     const defs = new Set<unknown>();
     for (const info of project.check.enumCtors.values()) {
-      if (info.def.name === "Option[shared::Pt]") defs.add(info.def);
+      if (info.def.name === "Option[shared.Pt]") defs.add(info.def);
     }
-    assert.equal(defs.size, 1, "one shared instantiation for Option[shared::Pt]");
+    assert.equal(defs.size, 1, "one shared instantiation for Option[shared.Pt]");
   });
 
   it("a user enum's Some/None in one module neither hijacks nor hides another's bare names", async () => {
@@ -755,11 +755,11 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
           Some(v) => v,
           None => 5,
         };
-        let d = match other::value() {
-          other::Answer::Some(v) => v,
-          other::Answer::None => 0,
+        let d = match other.value() {
+          other.Answer.Some(v) => v,
+          other.Answer.None => 0,
         };
-        let e = other::unwrapOr(other::none(), 3);
+        let e = other.unwrapOr(other.none(), 3);
         return a + b * 100 + c * 10000 + d * 1000000 + e * 10000000;
       }
       `,
@@ -774,7 +774,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
         pub fn none() -> Answer {
           // A payload-less user variant has no bare expression spelling —
           // only the constructor call does — so this arm stays qualified.
-          return Answer::None;
+          return Answer.None;
         }
         pub fn unwrapOr(a: Answer, d: i32) -> i32 {
           match a {
@@ -795,8 +795,8 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
     // index, a bare Some whose caller expects Option[Array[byte]] must be
     // refused FOR THE CALLER'S payload. The old gate refused it too, but
     // through the foreign instantiation — it resolved the call against
-    // `Option[helper::Point]` and reported
-    // `payload 1 of 'Option[helper::Point]::Some': expected 'helper::Point', found 'i32'`,
+    // `Option[helper.Point]` and reported
+    // `payload 1 of 'Option[helper.Point].Some': expected 'helper.Point', found 'i32'`,
     // blaming a type the caller never wrote. The refusal must speak in the
     // expected type's terms and must not mention the foreign one.
     const project = compileProject(
@@ -824,14 +824,14 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
       `expected the caller's payload to be blamed, got: ${errors[0]!.message}`,
     );
     assert.ok(
-      !errors[0]!.message.includes("helper::Point"),
+      !errors[0]!.message.includes("helper.Point"),
       `the foreign instantiation must not appear in the diagnostic, got: ${errors[0]!.message}`,
     );
   });
 
   it("a foreign user enum's Some is not constructible bare from another unit", () => {
-    // The hide face: `other::Answer`'s Some/None are module-scoped, so from
-    // the root a bare `Some(9)` against an `other::Answer` expectation must
+    // The hide face: `other.Answer`'s Some/None are module-scoped, so from
+    // the root a bare `Some(9)` against an `other.Answer` expectation must
     // be refused — the bare name builds Option[i32], which is not the
     // foreign enum. (Before the visibility filter a foreign user enum
     // leaked into every other unit's shadow decision; this pins the
@@ -840,12 +840,12 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
       `
       import "other.rho";
       fn main() -> i32 {
-        let bad: other::Answer = Some(9);
+        let bad: other.Answer = Some(9);
         return 0;
       }
       `,
       { "other.rho": `pub enum Answer { Some(i32), None }` },
-      "expected 'other::Answer', found 'Option[i32]'",
+      "expected 'other.Answer', found 'Option[i32]'",
     );
   });
 
@@ -901,7 +901,7 @@ describe("multi-file: main ownership", () => {
     const project = compileProject(
       `
       import "lib.rho";
-      fn main() -> i32 { return lib::f(); }
+      fn main() -> i32 { return lib.f(); }
       `,
       {
         resolve: files({
@@ -927,7 +927,7 @@ describe("multi-file: main ownership", () => {
     const { value } = await runProject(
       `
       import "pure.rho";
-      fn main() -> i32 { return pure::answer(); }
+      fn main() -> i32 { return pure.answer(); }
       `,
       {
         "pure.rho": "fn answer() -> i32 { return 42; }\n",
@@ -941,7 +941,7 @@ describe("multi-file: main ownership", () => {
       `
       import "pure.rho";
       fn main() -> i64 {
-        let s = pure::sum_to(10);
+        let s = pure.sum_to(10);
         return s;
       }
       `,
@@ -1069,11 +1069,11 @@ describe("multi-file: import diagnostics are pinned", () => {
     );
   });
 
-  it("module paths are bounded at module::Type::Variant", () => {
+  it("module paths are bounded at module.Type.Variant", () => {
     expectProjectError(
-      'import "vector.rho";\nfn main() -> i32 { vector::one::two::three; }',
+      'import "vector.rho";\nfn main() -> i32 { vector.one.two.three; }',
       { "vector.rho": "pub fn one() -> i32 { 1 }" },
-      "path 'vector::one::two::three' has too many segments; at most module::Type::Variant is supported",
+      "path 'vector.one.two.three' has too many segments; at most module.Type.Variant is supported",
     );
   });
 });
@@ -1096,12 +1096,12 @@ describe("multi-file: import aliases", () => {
       import "a/vec.rho" as va;
       import "b/vec.rho" as vb;
       fn main() -> i32 {
-        let p = va::Point { x: 20, y: 22 };
-        let q = vb::Point { x: 3, y: 4 };
-        let s = va::Shape::Square(4);
-        return va::sum(p) * 100 + vb::sum(q) * 10 + va::area(s) + match s {
-          va::Shape::Square(n) => n,
-          va::Shape::Circle(_) => 0,
+        let p = va.Point { x: 20, y: 22 };
+        let q = vb.Point { x: 3, y: 4 };
+        let s = va.Shape.Square(4);
+        return va.sum(p) * 100 + vb.sum(q) * 10 + va.area(s) + match s {
+          va.Shape.Square(n) => n,
+          va.Shape.Circle(_) => 0,
         };
       }
       `,
@@ -1111,7 +1111,7 @@ describe("multi-file: import aliases", () => {
         pub enum Shape { Circle(i32), Square(i32) }
         pub fn sum(p: Point) -> i32 { return p.x + p.y; }
         pub fn area(s: Shape) -> i32 {
-          return match s { Shape::Circle(r) => 3 * r * r, Shape::Square(n) => n };
+          return match s { Shape.Circle(r) => 3 * r * r, Shape.Square(n) => n };
         }
         `,
         "b/vec.rho": `
@@ -1128,13 +1128,13 @@ describe("multi-file: import aliases", () => {
     const { value, live } = await runProject(
       `
       import "mid.rho";
-      fn main() -> i32 { return mid::pick(); }
+      fn main() -> i32 { return mid.pick(); }
       `,
       {
         "mid.rho": `
         import "a/util.rho" as util;
         import "b/util.rho" as other;
-        pub fn pick() -> i32 { return util::one() * 10 + other::two(); }
+        pub fn pick() -> i32 { return util.one() * 10 + other.two(); }
         `,
         "a/util.rho": "pub fn one() -> i32 { return 1; }",
         "b/util.rho": "pub fn two() -> i32 { return 2; }",
@@ -1149,7 +1149,7 @@ describe("multi-file: import aliases", () => {
       `
       import "a/util.rho";
       import "a/util.rho" as again;
-      fn main() -> i32 { return util::one() + again::one(); }
+      fn main() -> i32 { return util.one() + again.one(); }
       `,
       { "a/util.rho": "pub fn one() -> i32 { return 1; }" },
     );
@@ -1161,7 +1161,7 @@ describe("multi-file: import aliases", () => {
     const { value, live } = await runProject(
       `
       import "my-tools.rho" as tools;
-      fn main() -> i32 { return tools::answer(); }
+      fn main() -> i32 { return tools.answer(); }
       `,
       { "my-tools.rho": "pub fn answer() -> i32 { return 42; }" },
     );
@@ -1179,12 +1179,12 @@ describe("multi-file: import aliases", () => {
 describe("multi-file: cascade attribution", () => {
   it("a module's signature failure names itself on the importing file's lost binding", () => {
     const checked = checkProject(
-      'import "events.rho";\n\nfn main() -> i32 {\n  match events::load() {\n    events::Loaded(evs) => evs,\n    events::Empty => 0,\n  }\n}\n',
+      'import "events.rho";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => evs,\n    events.Empty => 0,\n  }\n}\n',
       {
         path: "main.rho",
         resolve: files({
           "events.rho":
-            "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event::Empty;\n}\n",
+            "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event.Empty;\n}\n",
         }),
       },
     );
@@ -1208,12 +1208,12 @@ describe("multi-file: cascade attribution", () => {
     // never sees a tuple, declares nothing, and its later uses are attributed
     // to the module's own error — still nothing suppressed.
     const checked = checkProject(
-      'import "events.rho";\n\nfn main() -> i32 {\n  let (a, b) = events::load();\n  a + b\n}\n',
+      'import "events.rho";\n\nfn main() -> i32 {\n  let (a, b) = events.load();\n  a + b\n}\n',
       {
         path: "main.rho",
         resolve: files({
           "events.rho":
-            "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event::Empty;\n}\n",
+            "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event.Empty;\n}\n",
         }),
       },
     );
@@ -1238,12 +1238,12 @@ describe("multi-file: cascade attribution", () => {
     // The write-side shape across files: the assignment target walk — not
     // just the read side — answers to the module's error.
     const checked = checkProject(
-      'import "events.rho";\n\nfn main() -> i32 {\n  match events::load() {\n    events::Loaded(evs) => { evs = 1; 0 },\n    events::Empty => 0,\n  }\n}\n',
+      'import "events.rho";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => { evs = 1; 0 },\n    events.Empty => 0,\n  }\n}\n',
       {
         path: "main.rho",
         resolve: files({
           "events.rho":
-            "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event::Empty;\n}\n",
+            "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event.Empty;\n}\n",
         }),
       },
     );
@@ -1303,7 +1303,7 @@ describe("multi-file: the builtin std dependency", () => {
       `
       import "std/json";
       fn main() -> i32 {
-        return json::parse("[3, 14]".intoBytes());
+        return json.parse("[3, 14]".intoBytes());
       }
       `,
       {
@@ -1333,7 +1333,7 @@ describe("multi-file: the builtin std dependency", () => {
       `
       import "std/json.rho";
       fn main() -> i32 {
-        return json::parse("[]".intoBytes());
+        return json.parse("[]".intoBytes());
       }
       `,
       {
@@ -1397,12 +1397,12 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
       `
       import "shapes.rho";
       struct Square { s: i32 }
-      impl shapes::Describe for Square {
+      impl shapes.Describe for Square {
         fn describe(self) -> i32 { return self.s * 2; }
       }
       fn main() -> i32 {
         let sq = Square { s: 10 };
-        return shapes::render(Square { s: 3 }) + sq.describe();
+        return shapes.render(Square { s: 3 }) + sq.describe();
       }
       `,
       {
@@ -1421,7 +1421,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
 
   it("closures, while loops, if/else, unary and field reads rewrite inside a module", async () => {
     const { value } = await runProject(
-      'import "lib.rho";\nfn main() -> i32 { return lib::run(5); }\n',
+      'import "lib.rho";\nfn main() -> i32 { return lib.run(5); }\n',
       {
         "lib.rho": `
         fn run(n: i32) -> i32 {
@@ -1447,7 +1447,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
 
   it("a function type annotation rewrites inside a module", async () => {
     const { value } = await runProject(
-      'import "apply.rho";\nfn main() -> i32 { return apply::run(fn(x: i32) -> i32 { return x + 1; }, 5); }\n',
+      'import "apply.rho";\nfn main() -> i32 { return apply.run(fn(x: i32) -> i32 { return x + 1; }, 5); }\n',
       {
         "apply.rho": `fn run(f: (i32) -> i32, v: i32) -> i32 { return f(v); }\n`,
       },
@@ -1461,15 +1461,15 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
       import "lib.rho";
       fn main() -> i32 {
         // The indexed expression is an imported module's call result.
-        let first = lib::make()[0];
+        let first = lib.make()[0];
         // The path sits inside the brackets.
         let mut xs: Array[i32] = array_new();
         xs.push(10);
         xs.push(20);
-        let picked = xs[lib::pick(1)];
+        let picked = xs[lib.pick(1)];
         // The same two positions on an index WRITE (and its compound form).
-        xs[lib::pick(0)] = 30;
-        xs[1] += lib::pick(2);
+        xs[lib.pick(0)] = 30;
+        xs[1] += lib.pick(2);
         return first + picked + xs[0] + xs[1];
       }
       `,
@@ -1490,7 +1490,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
 
   it("a for loop's index binding shadows this module's fns inside its body", async () => {
     const { value } = await runProject(
-      'import "lib.rho";\nfn main() -> i32 { return lib::sum(); }\n',
+      'import "lib.rho";\nfn main() -> i32 { return lib.sum(); }\n',
       {
         // Inside sum's body the `for i, v in ...` loop binds `i`; the bare
         // `i` references below must read the loop index, NOT the module's
@@ -1516,10 +1516,10 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
 
   it("a module-qualified variant pattern from a module this file did not import is an error", () => {
     expectProjectError(
-      'import "mid.rho";\nimport "leaf.rho";\nfn main() -> i32 { return mid::go(); }\n',
+      'import "mid.rho";\nimport "leaf.rho";\nfn main() -> i32 { return mid.go(); }\n',
       {
         // mid sees leaf loaded in the project but does not import it itself.
-        "mid.rho": `fn go() -> i32 { let e = leaf::E::A; return match e { leaf::E::A => 1 }; }\n`,
+        "mid.rho": `fn go() -> i32 { let e = leaf.E.A; return match e { leaf.E.A => 1 }; }\n`,
         "leaf.rho": "enum E { A }\n",
       },
       'module \'leaf\' is not imported here; imports are not re-exported, add import "leaf.rho" to this file',
@@ -1529,9 +1529,9 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
   it("a nested ../ import joins into a display path and resolves against the parent dir", async () => {
     // The resolver receives the path as written ("../lib.rho"), like a disk
     // reader would; display paths are joined lexically for diagnostics.
-    const project = compileProject('import "sub/x.rho";\nfn main() -> i32 { return x::go(); }\n', {
+    const project = compileProject('import "sub/x.rho";\nfn main() -> i32 { return x.go(); }\n', {
       resolve: (path) => {
-        if (path === "sub/x.rho") return 'import "../lib.rho";\nfn go() -> i32 { return lib::go() + 1; }\n';
+        if (path === "sub/x.rho") return 'import "../lib.rho";\nfn go() -> i32 { return lib.go() + 1; }\n';
         if (path === "../lib.rho" || path === "lib.rho") return "fn go() -> i32 { return 2; }\n";
         return null;
       },
@@ -1557,9 +1557,9 @@ describe("module-file rewrite edges (2026 audit)", () => {
          let mut xs: Array[i32] = array_new();
          xs.push(3);
          xs.push(4);
-         let t = aux::open(Result::Ok(5));
-         let unwrapped = match t { Result::Ok(v) => v, Result::Err(_) => 0 };
-         aux::sum(xs) + aux::floor(2.9) + unwrapped + aux::lit()
+         let t = aux.open(Result.Ok(5));
+         let unwrapped = match t { Result.Ok(v) => v, Result.Err(_) => 0 };
+         aux.sum(xs) + aux.floor(2.9) + unwrapped + aux.lit()
        }`,
       {
         "aux.rho": `pub trait Hello { fn hi(self) -> i32; }
@@ -1572,7 +1572,7 @@ pub fn sum(xs: Array[i32]) -> i32 {
   t
 }
 pub fn floor(f: f64) -> i32 { f as i32 }
-pub fn open(r: Result[i32, string]) -> Result[i32, string] { let v = r?; Result::Ok(v + 1) }
+pub fn open(r: Result[i32, string]) -> Result[i32, string] { let v = r?; Result.Ok(v + 1) }
 pub struct Pt { x: i32, y: i32 }
 pub fn lit() -> i32 {
   let p = Pt { x: 2, y: 3 };
@@ -1591,7 +1591,7 @@ pub fn lit() -> i32 {
     const { value } = await runProject(
       `import "aux.rho";
        fn main() -> i32 {
-         let pair = (aux::five, aux::six);
+         let pair = (aux.five, aux.six);
          pair.0() + pair.1()
        }`,
       {
@@ -1623,8 +1623,8 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
         let o: Option[char] = Some('z');
         let x = match r { Ok(v) => v, Err(_) => -1 };
         let y = match o { Some(c) => c as i32, None => -1 };
-        let q = match a::pick() { a::Verdict::Ok(n) => n, a::Verdict::Bad => 0 };
-        let w = match b::maybe() { b::Cell::Some(c) => c as i32, b::Cell::None => 0 };
+        let q = match a.pick() { a.Verdict.Ok(n) => n, a.Verdict.Bad => 0 };
+        let w = match b.maybe() { b.Cell.Some(c) => c as i32, b.Cell.None => 0 };
         x + y + q + w
       }
       `,
@@ -1687,7 +1687,7 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
     // The shadow order's other corner, same file: `functions.has(name)`
     // short-circuits the builtin gate, so `Some(...)` CALLS go to the user
     // fn (even under an Option expectation — the honest escape is the
-    // qualified `Option::Some`), while PATTERN matching never consults the
+    // qualified `Option.Some`), while PATTERN matching never consults the
     // fn table and keeps binding Option's variant.
     const { value, live } = await runProject(
       `
@@ -1697,7 +1697,7 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
         let mut m: Map[string, i32] = Map.new();
         m.set("k", 5);
         let b = match m.get("k") { Some(v) => v, None => 0 };
-        let c: Option[i32] = Option::Some(4);
+        let c: Option[i32] = Option.Some(4);
         a + b + c.unwrapOr(0)
       }
       `,
@@ -1734,7 +1734,7 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
         let mut acc = 0;
         for x in xs { acc += x.unwrapOr(0); }
         let raw: Array[Option[i32]] = [None, Some(9)];
-        let s = h::Slot { tag: Some("hello") };
+        let s = h.Slot { tag: Some("hello") };
         acc + raw.get(1).unwrapOr(0) + match s.tag { Some(t) => t.charsCount(), None => 0 }
       }
       `,
@@ -1762,12 +1762,12 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
         match r { Some(Ok(v)) => v, Some(Err(_)) => -1, None => -2 }
       }
       fn main() -> i32 {
-        let s = h::Slot { tag: Some(h::Point { x: 4, y: 5 }) };
+        let s = h.Slot { tag: Some(h.Point { x: 4, y: 5 }) };
         let a = match s.tag { Some(p) => p.x + p.y, None => -1 };
         let b = flatten(Some(Ok(7)));
         let c = flatten(Some(Err("e")));
         let d = flatten(None);
-        let deep = h::wrap(Ok(Some(3)));
+        let deep = h.wrap(Ok(Some(3)));
         let e = match deep { Ok(Some(v)) => v, _ => -3 };
         a * 1000 + b * 100 + c + d + e * 10
       }
@@ -1792,7 +1792,7 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
         match r { Some(Ok(v)) => v, Some(Err(_)) => -1, None => -2 }
       }
       fn main() -> i32 {
-        let deep = h::wrap(Ok(Some(3)));
+        let deep = h.wrap(Ok(Some(3)));
         match deep { Ok(Some(v)) => v, _ => -3 }
       }
       `,
@@ -1805,4 +1805,109 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
     );
     assert.deepEqual(checked.check.diagnostics, []);
   });
+
+describe("multi-file: the fixed resolution order around module names", () => {
+  const files = (m: Record<string, string>) => (candidate: string) => m[candidate] ?? null;
+
+  it("warns when a binding shadows an imported module the file uses later, naming the alias fix", () => {
+    const checked = checkProject(
+      `
+      import "lib.rho";
+      fn main() -> i32 {
+        let lib = lib.make();
+        let _ = lib.used();
+        0
+      }
+      `,
+      { resolve: files({
+        "lib.rho": `
+        pub struct Box { n: i32 }
+        pub fn make() -> Box { Box { n: 7 } }
+        pub fn used(self: Box) -> i32 { self.n }
+        `,
+      }) },
+    );
+    assert.equal(checked.check.ok, true, "the shadow is a warning, not a refusal");
+    const lint = checked.check.diagnostics.find((d) => d.code === "W0211");
+    assert.ok(lint !== undefined, JSON.stringify(checked.check.diagnostics));
+    assert.equal(lint.severity, "warning");
+    assert.match(lint.message, /'lib' shadows the imported module 'lib'/);
+    assert.match(lint.message, /import "lib\.rho" as libMod/);
+    // The initializer's own `lib.make` is not a shadowed use: the warning
+    // counts the later use, not the initializer.
+    assert.match(lint.message, /one later use/);
+  });
+
+  it("a name that is both a module and a type in one file is an error at the import", () => {
+    const checked = checkProject(
+      `
+      import "json.rho";
+      struct json { x: i32 }
+      fn main() -> i32 {
+        let _ = json.go();
+        0
+      }
+      `,
+      { resolve: files({ "json.rho": "pub fn go() -> i32 { 5 }" }) },
+    );
+    assert.equal(checked.check.ok, false);
+    const hit = checked.check.diagnostics.find((d) => d.message.includes("collides with a top-level type"));
+    assert.ok(hit !== undefined, JSON.stringify(checked.check.diagnostics));
+    assert.match(hit.message, /import "json\.rho" as jsonMod/);
+  });
+
+  it("a local binding wins the fixed order: the shadowed chain reads the binding's fields", () => {
+    const checked = checkProject(
+      `
+      import "lib.rho";
+      fn main() -> i32 {
+        let lib = lib.make();
+        let _ = lib.used();
+        0
+      }
+      `,
+      { resolve: files({
+        "lib.rho": `
+        pub struct Box { n: i32 }
+        pub fn make() -> Box { Box { n: 7 } }
+        pub fn used(self: Box) -> i32 { self.n }
+        `,
+      }) },
+    );
+    // The later `lib.used()` resolved as the METHOD on the binding (the
+    // first answer of the fixed order), not as a module item — the program
+    // compiles clean apart from the shadow warning.
+    const errors = checked.check.diagnostics.filter((d) => d.severity === "error");
+    assert.deepEqual(errors, []);
+  });
+
+  it("module items ride dot chains in every position: calls, types, patterns", () => {
+    const checked = checkProject(
+      `
+      import "vec.rho";
+      fn main() -> i32 {
+        let v = vec.make(1, 2);
+        let p: vec.Point = v;
+        let area = match p.kind { vec.Kind.Square => 1, vec.Kind.Circle => 2 };
+        print(vec.label(area));
+        0
+      }
+      `,
+      { resolve: files({
+        "vec.rho": `
+        pub enum Kind { Square, Circle }
+        pub struct Point { kind: Kind }
+        pub fn make(_x: i32, _y: i32) -> Point { Point { kind: Kind.Square } }
+        pub fn label(n: i32) -> string { "area" }
+        `,
+      }) },
+    );
+    assert.deepEqual(
+      checked.check.diagnostics.filter((d) => d.severity === "error"),
+      [],
+      JSON.stringify(checked.check.diagnostics),
+    );
+  });
+});
+
 });

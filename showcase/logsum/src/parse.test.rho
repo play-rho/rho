@@ -15,16 +15,16 @@ import "readin.rho";
 // The one-case runner each refusal check rides on: a document of one
 // (or a whole) reader verdict as text, "ok" when it parsed.
 fn jsonlVerdict(lines: Array[string]) -> string {
-  match jsonl::parseJsonl(lines) {
-    Result::Ok(_) => "ok",
-    Result::Err(e) => jsonl::lineErrMsg(e),
+  match jsonl.parseJsonl(lines) {
+    Result.Ok(_) => "ok",
+    Result.Err(e) => jsonl.lineErrMsg(e),
   }
 }
 
 fn csvVerdict(lines: Array[string]) -> string {
-  match csvlog::parseCsvLog(lines) {
-    Result::Ok(_) => "ok",
-    Result::Err(e) => csvlog::errText(e),
+  match csvlog.parseCsvLog(lines) {
+    Result.Ok(_) => "ok",
+    Result.Err(e) => csvlog.errText(e),
   }
 }
 
@@ -34,11 +34,11 @@ fn ladderText() -> string {
   let mut out = "";
   let raws: Array[string] = ["info", "FaTaL", "urgent!", ""];
   for raw in raws {
-    match model::levelParse(raw) {
-      Result::Ok(l) => {
-        out += "ok=${model::levelName(l)} ";
+    match model.levelParse(raw) {
+      Result.Ok(l) => {
+        out += "ok=${model.levelName(l)} ";
       },
-      Result::Err(text) => {
+      Result.Err(text) => {
         out += "err=${text} ";
       },
     }
@@ -58,11 +58,11 @@ fn tsText() -> string {
     "2026-02-30T00:00:00Z",
   ];
   for c in cases {
-    match model::tsParse(c) {
-      Result::Ok(pair) => {
+    match model.tsParse(c) {
+      Result.Ok(pair) => {
         out += "ok=${pair.0}+${pair.1} ";
       },
-      Result::Err(e) => {
+      Result.Err(e) => {
         out += "err=${e.text}: ${e.msg} ";
       },
     }
@@ -78,22 +78,22 @@ fn goldenJsonl() -> Array[string] {
 
 fn durText(d: Option[i64]) -> string {
   match d {
-    Option::Some(ms) => "${ms}ms",
-    Option::None => "none",
+    Option.Some(ms) => "${ms}ms",
+    Option.None => "none",
   }
 }
 
 // The three golden lines, field by field, in order.
 fn jsonlFields() -> string {
-  match jsonl::parseJsonl(goldenJsonl()) {
-    Result::Ok(evs) => {
+  match jsonl.parseJsonl(goldenJsonl()) {
+    Result.Ok(evs) => {
       let mut out = "";
       for ev in evs {
-        out += "${ev.secs}+${ev.millis} ${model::levelName(ev.level)} ${ev.svc} \"${ev.msg}\" ${durText(ev.dur)}; ";
+        out += "${ev.secs}+${ev.millis} ${model.levelName(ev.level)} ${ev.svc} \"${ev.msg}\" ${durText(ev.dur)}; ";
       }
       out
     },
-    Result::Err(e) => "err ${jsonl::lineErrMsg(e)}",
+    Result.Err(e) => "err ${jsonl.lineErrMsg(e)}",
   }
 }
 
@@ -122,16 +122,16 @@ fn crlfJsonl() -> string {
   let lines: Array[string] = [
     "{\"ts\":\"2026-12-19T10:31:00Z\",\"level\":\"info\",\"msg\":\"crlf\"}\r",
   ];
-  match jsonl::parseJsonl(lines) {
-    Result::Ok(evs) => "${evs.len()} events, msg=${evs[0].msg}",
-    Result::Err(e) => "err ${jsonl::lineErrMsg(e)}",
+  match jsonl.parseJsonl(lines) {
+    Result.Ok(evs) => "${evs.len()} events, msg=${evs[0].msg}",
+    Result.Err(e) => "err ${jsonl.lineErrMsg(e)}",
   }
 }
 
 // --- readin: the byte image ---
 
 fn imageText() -> string {
-  let src = readin::imageOf(["a,b", "c"]);
+  let src = readin.imageOf(["a,b", "c"]);
   let mut out = "len=${src.len()} ";
   for b in src {
     out += "${b},";
@@ -150,15 +150,15 @@ fn goldenCsv() -> Array[string] {
 }
 
 fn csvFields() -> string {
-  match csvlog::parseCsvLog(goldenCsv()) {
-    Result::Ok(evs) => {
+  match csvlog.parseCsvLog(goldenCsv()) {
+    Result.Ok(evs) => {
       let mut out = "";
       for ev in evs {
-        out += "${ev.secs}+${ev.millis} ${model::levelName(ev.level)} ${ev.svc} \"${ev.msg}\" ${durText(ev.dur)}; ";
+        out += "${ev.secs}+${ev.millis} ${model.levelName(ev.level)} ${ev.svc} \"${ev.msg}\" ${durText(ev.dur)}; ";
       }
       out
     },
-    Result::Err(e) => "err ${csvlog::errText(e)}",
+    Result.Err(e) => "err ${csvlog.errText(e)}",
   }
 }
 
@@ -210,60 +210,60 @@ fn csvRefusals() -> string {
 // An empty document reads as zero records — the empty run's reader
 // half (the entry special-cases the empty input before detection).
 fn emptyCsv() -> string {
-  match csvlog::parseCsvLog([]) {
-    Result::Ok(evs) => "${evs.len()} events",
-    Result::Err(e) => "err ${csvlog::errText(e)}",
+  match csvlog.parseCsvLog([]) {
+    Result.Ok(evs) => "${evs.len()} events",
+    Result.Err(e) => "err ${csvlog.errText(e)}",
   }
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "the ladder parses case-insensitively and refuses with the raw text",
     "ok=INFO ok=FATAL err=urgent! err= ",
     ladderText(),
   );
 
-  let s = test::eqStr(s, "the timestamp law: RFC 3339 with millis, integer epochs, positioned refusals", "ok=1797676282+500 ok=1797676260+0 ok=2026+0 err=not a time: bad year err=2026-02-30T00:00:00Z: bad day ", tsText());
+  let s = test.eqStr(s, "the timestamp law: RFC 3339 with millis, integer epochs, positioned refusals", "ok=1797676282+500 ok=1797676260+0 ok=2026+0 err=not a time: bad year err=2026-02-30T00:00:00Z: bad day ", tsText());
 
-  let s = test::eqStr(s, "JSONL records: millis, epoch ts, service default, unknown member ignored, padding tolerated", "1797676282+500 WARN api \"slow query 812ms\" 812ms; 1797676260+0 INFO - \"no service, no duration\" none; 1797676320+0 DEBUG - \"padded\" none; ", jsonlFields());
+  let s = test.eqStr(s, "JSONL records: millis, epoch ts, service default, unknown member ignored, padding tolerated", "1797676282+500 WARN api \"slow query 812ms\" 812ms; 1797676260+0 INFO - \"no service, no duration\" none; 1797676320+0 DEBUG - \"padded\" none; ", jsonlFields());
 
-  let s = test::eqStr(s, "JSONL refusals: every shape positions at its line with its reason", "line 1: not one JSON object: unexpected end of input at byte 0; line 1: not one JSON object: invalid literal at byte 0; line 1: missing or mistyped member 'ts'; line 1: missing or mistyped member 'level'; line 1: missing or mistyped member 'msg'; line 1: dur_ms must be a non-negative integer; line 1: unknown level 'URGENT'; line 1: dur_ms must be a non-negative integer; ", jsonlRefusals());
+  let s = test.eqStr(s, "JSONL refusals: every shape positions at its line with its reason", "line 1: not one JSON object: unexpected end of input at byte 0; line 1: not one JSON object: invalid literal at byte 0; line 1: missing or mistyped member 'ts'; line 1: missing or mistyped member 'level'; line 1: missing or mistyped member 'msg'; line 1: dur_ms must be a non-negative integer; line 1: unknown level 'URGENT'; line 1: dur_ms must be a non-negative integer; ", jsonlRefusals());
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "a CRLF line ending rides the JSON whitespace law",
     "1 events, msg=crlf",
     crlfJsonl(),
   );
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "the byte image: lines rejoined with LF",
     "len=6 97,44,98,10,99,10,",
     imageText(),
   );
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "CSV records: case-insensitive header, quoted comma, epoch ts, empty cells",
     "1797670804+0 INFO web \"GET /health 200, fast\" 4ms; 1797676260+0 INFO - \"epoch row\" none; ",
     csvFields(),
   );
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "a record after a two-line quoted field reports its own start line",
     "line 4 (row 3) column 'level': unknown level 'URGENT'",
     multilineCsv(),
   );
 
-  let s = test::eqStr(s, "CSV refusals: missing column, ragged record, bad cell, unknown level", "line 1 (row 1) column 'msg': the header names no 'msg' column; line 3:1: row 3 has 2 fields, header has 3; line 3 (row 3) column 'dur_ms': dur_ms must be a non-negative integer; line 2 (row 2) column 'level': unknown level 'FATAL?'; ", csvRefusals());
+  let s = test.eqStr(s, "CSV refusals: missing column, ragged record, bad cell, unknown level", "line 1 (row 1) column 'msg': the header names no 'msg' column; line 3:1: row 3 has 2 fields, header has 3; line 3 (row 3) column 'dur_ms': dur_ms must be a non-negative integer; line 2 (row 2) column 'level': unknown level 'FATAL?'; ", csvRefusals());
 
-  let s = test::eqStr(s, "an empty document is zero records", "0 events", emptyCsv());
+  let s = test.eqStr(s, "an empty document is zero records", "0 events", emptyCsv());
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

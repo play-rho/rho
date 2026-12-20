@@ -109,7 +109,7 @@ export function toCmCompletion(item: ServiceCompletion): Completion {
       snippet(toCmSnippetTemplate(template, indent))(view, completion, from, to);
     };
   } else if (item.additionalEdits !== undefined && item.additionalEdits.length > 0) {
-    // The auto-import items: the picked spelling (`vec::make`) goes in the
+    // The auto-import items: the picked spelling (`vec.make`) goes in the
     // typed word's place, and the import line the spelling needs lands with
     // it, in the same transaction (the insertion sits at the top of the
     // document, so the edit order is already the document order).
@@ -138,7 +138,7 @@ function wordBefore(context: CompletionContext): { from: number; text: string } 
 
 /**
  * The completion source. The service answers for the position — including
- * member completions after `.` and enum variants after `::` — and CodeMirror
+ * member completions after `.` and enum variants after `.` — and CodeMirror
  * filters the result against the identifier being typed. `siblings`, when
  * given, are the project's other tabs, whose pub exports join the list as
  * auto-imports. The popup is auto-triggered by typing (`autocompletion`'s
@@ -171,7 +171,7 @@ export function rhoCompletionSource(
       from,
       options,
       // Re-answer only while the typed text stays a plain identifier: the
-      // position's completions change across `.`, `::` and string contexts.
+      // position's completions change across `.`, `.` and string contexts.
       validFor: /^[A-Za-z0-9_$]*$/,
     };
   };

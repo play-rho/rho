@@ -44,23 +44,23 @@ fn main() -> i32 {
     Rec { key: 2, tag: 2 },
     Rec { key: 1, tag: 3 },
   ];
-  line("stable", tagsOf(sort::sortBy(xs, lessKey)));
+  line("stable", tagsOf(sort.sortBy(xs, lessKey)));
 
   // Empty and single.
   let empty: Array[Rec] = Array.new();
-  line("empty", tagsOf(sort::sortBy(empty, lessKey)));
+  line("empty", tagsOf(sort.sortBy(empty, lessKey)));
   let single: Array[Rec] = [Rec { key: 5, tag: 9 }];
-  line("single", tagsOf(sort::sortBy(single, lessKey)));
-  line("sorted-len", "${sort::sortBy(xs, lessKey).len()}");
+  line("single", tagsOf(sort.sortBy(single, lessKey)));
+  line("sorted-len", "${sort.sortBy(xs, lessKey).len()}");
 
   // Descending integers: exact ordering, empty and single included.
   let mut ns: Array[i32] = [3, 1, 2];
-  let d = sort::sortBy(ns, lessDesc);
+  let d = sort.sortBy(ns, lessDesc);
   println("desc=${d[0]}${d[1]}${d[2]}");
-  let de = sort::sortBy(Array.new(), lessDesc);
+  let de = sort.sortBy(Array.new(), lessDesc);
   println("desc-empty=${de.len()}");
   let one: Array[i32] = [7];
-  let d1 = sort::sortBy(one, lessDesc);
+  let d1 = sort.sortBy(one, lessDesc);
   println("desc-single=${d1[0]}");
 
   // lowerBound / upperBound on a sorted array 10 20 20 30.
@@ -68,47 +68,47 @@ fn main() -> i32 {
   let lt = fn(a: i32, b: i32) -> bool {
     a < b
   };
-  println("lb20=${sort::lowerBound(sorted, 20, lt)} ub20=${sort::upperBound(sorted, 20, lt)}");
-  println("lb25=${sort::lowerBound(sorted, 25, lt)} ub20miss=${sort::upperBound(sorted, 25, lt)}");
-  println("lb5=${sort::lowerBound(sorted, 5, lt)} ub35=${sort::upperBound(sorted, 35, lt)}");
-  println("lb-empty=${sort::lowerBound(Array.new(), 1, lt)} ub-empty=${sort::upperBound(Array.new(), 1, lt)}");
+  println("lb20=${sort.lowerBound(sorted, 20, lt)} ub20=${sort.upperBound(sorted, 20, lt)}");
+  println("lb25=${sort.lowerBound(sorted, 25, lt)} ub20miss=${sort.upperBound(sorted, 25, lt)}");
+  println("lb5=${sort.lowerBound(sorted, 5, lt)} ub35=${sort.upperBound(sorted, 35, lt)}");
+  println("lb-empty=${sort.lowerBound(Array.new(), 1, lt)} ub-empty=${sort.upperBound(Array.new(), 1, lt)}");
 
   // binarySearch: the first index of an equal element; a miss (a value
   // between elements, below all, above all) and the empty array answer none.
-  println("bs20=${showOpt(sort::binarySearch(sorted, 20, lt))}");
-  println("bs25=${showOpt(sort::binarySearch(sorted, 25, lt))}");
-  println("bs5=${showOpt(sort::binarySearch(sorted, 5, lt))}");
-  println("bs35=${showOpt(sort::binarySearch(sorted, 35, lt))}");
-  println("bs-empty=${showOpt(sort::binarySearch(Array.new(), 1, lt))}");
+  println("bs20=${showOpt(sort.binarySearch(sorted, 20, lt))}");
+  println("bs25=${showOpt(sort.binarySearch(sorted, 25, lt))}");
+  println("bs5=${showOpt(sort.binarySearch(sorted, 5, lt))}");
+  println("bs35=${showOpt(sort.binarySearch(sorted, 35, lt))}");
+  println("bs-empty=${showOpt(sort.binarySearch(Array.new(), 1, lt))}");
   let mut ones: Array[i32] = [5, 5, 5];
-  println("ones=${sort::lowerBound(ones, 5, lt)}..${sort::upperBound(ones, 5, lt)}");
-  println("bs-ones=${showOpt(sort::binarySearch(ones, 5, lt))}");
+  println("ones=${sort.lowerBound(ones, 5, lt)}..${sort.upperBound(ones, 5, lt)}");
+  println("bs-ones=${showOpt(sort.binarySearch(ones, 5, lt))}");
 
   // dedupAdjacent with an equality closure; empty, single, all-equal.
   let eq = fn(a: i32, b: i32) -> bool {
     a == b
   };
   let mut dups: Array[i32] = [1, 1, 2, 2, 2, 3];
-  let dd = sort::dedupAdjacent(dups, eq);
+  let dd = sort.dedupAdjacent(dups, eq);
   println("dedup=${dd[0]}${dd[1]}${dd[2]} len=${dd.len()}");
-  println("dedup-empty=${sort::dedupAdjacent(Array.new(), eq).len()}");
-  println("dedup-single=${sort::dedupAdjacent(one, eq)[0]}");
-  let ddd = sort::dedupAdjacent(ones, eq);
+  println("dedup-empty=${sort.dedupAdjacent(Array.new(), eq).len()}");
+  println("dedup-single=${sort.dedupAdjacent(one, eq)[0]}");
+  let ddd = sort.dedupAdjacent(ones, eq);
   println("dedup-all=${ddd[0]} len=${ddd.len()}");
 
   // reverse: even, odd, empty, single.
-  let r = sort::reverse(ns);
+  let r = sort.reverse(ns);
   println("rev=${r[0]}${r[1]}${r[2]}");
-  let r1 = sort::reverse(one);
+  let r1 = sort.reverse(one);
   println("rev-single=${r1[0]}");
-  println("rev-empty=${sort::reverse(Array.new()).len()}");
+  println("rev-empty=${sort.reverse(Array.new()).len()}");
 
   // fill: full, partial, clamped, inverted -> 0 writes.
   let mut f: Array[i32] = [0, 0, 0];
-  println("fill-all=${sort::fill(f, 9, 0, 3)} v=${f[0]}${f[1]}${f[2]}");
-  println("fill-part=${sort::fill(f, 5, 1, 2)} v=${f[0]}${f[1]}${f[2]}");
-  println("fill-clamp=${sort::fill(f, 7, -3, 99)} v=${f[0]}${f[1]}${f[2]}");
-  println("fill-inverted=${sort::fill(f, 1, 2, 1)} v=${f[0]}${f[1]}${f[2]}");
+  println("fill-all=${sort.fill(f, 9, 0, 3)} v=${f[0]}${f[1]}${f[2]}");
+  println("fill-part=${sort.fill(f, 5, 1, 2)} v=${f[0]}${f[1]}${f[2]}");
+  println("fill-clamp=${sort.fill(f, 7, -3, 99)} v=${f[0]}${f[1]}${f[2]}");
+  println("fill-inverted=${sort.fill(f, 1, 2, 1)} v=${f[0]}${f[1]}${f[2]}");
 
   // retain: stable in-place compaction, the count back, the aliased copy
   // sharing the compaction (the documented fill-style aliasing law).
@@ -117,17 +117,17 @@ fn main() -> i32 {
   };
   let mut r1: Array[i32] = [1, 7, 2, 7, 3, 7, 4];
   println(
-    "retain=${sort::retain(r1, keepOdd)} v=${r1[0]}${r1[1]}${r1[2]}${r1[3]}${r1[4]} len=${r1.len()}",
+    "retain=${sort.retain(r1, keepOdd)} v=${r1[0]}${r1[1]}${r1[2]}${r1[3]}${r1[4]} len=${r1.len()}",
   );
   let mut al: Array[i32] = [9, 8, 7];
   let alias = al;
-  println("retain-alias=${sort::retain(al, keepOdd)} alias-len=${alias.len()}");
-  println("retain-empty=${sort::retain(Array.new(), keepOdd)}");
+  println("retain-alias=${sort.retain(al, keepOdd)} alias-len=${alias.len()}");
+  println("retain-empty=${sort.retain(Array.new(), keepOdd)}");
   let keepEven = fn(v: i32) -> bool {
     v % 2 == 0
   };
-  println("retain-none=${sort::retain(ones, keepEven)} len=${ones.len()}");
-  println("retain-all=${sort::retain(sorted, keepEven)} len=${sorted.len()}");
+  println("retain-none=${sort.retain(ones, keepEven)} len=${ones.len()}");
+  println("retain-all=${sort.retain(sorted, keepEven)} len=${sorted.len()}");
 
   // Retention is stable: surviving records keep their input order.
   let mut rs: Array[Rec] = Array.new();
@@ -138,19 +138,19 @@ fn main() -> i32 {
   let keepEvenKey = fn(v: Rec) -> bool {
     v.key % 2 == 0
   };
-  println("retain-stable=${sort::retain(rs, keepEvenKey)} tags=${tagsOf(rs)}");
+  println("retain-stable=${sort.retain(rs, keepEvenKey)} tags=${tagsOf(rs)}");
 
   // byCmp: the Cmp SIGN convention (negative = a first) — the same stable
   // merge sort over a sign closure, so the "b minus a" reflex writes the
   // descending order it means. One comparator, two directions: flip the
   // subtraction, keep the sort.
   let mut bs: Array[i32] = [3, 1, 2];
-  let asc = sort::byCmp(bs, fn(a, b) => a - b);
-  let desc = sort::byCmp(bs, fn(a, b) => b - a);
+  let asc = sort.byCmp(bs, fn(a, b) => a - b);
+  let desc = sort.byCmp(bs, fn(a, b) => b - a);
   println("bycmp-asc=${asc[0]}${asc[1]}${asc[2]} desc=${desc[0]}${desc[1]}${desc[2]}");
-  println("bycmp-empty=${sort::byCmp(Array.new(), fn(a: i32, b: i32) -> i32 { a - b }).len()}");
+  println("bycmp-empty=${sort.byCmp(Array.new(), fn(a: i32, b: i32) -> i32 { a - b }).len()}");
   // Stability holds through the sign form: equal keys keep input order.
-  println("bycmp-stable=${tagsOf(sort::byCmp(xs, fn(a, b) => a.key - b.key))}");
+  println("bycmp-stable=${tagsOf(sort.byCmp(xs, fn(a, b) => a.key - b.key))}");
 
   // concat/slice/copyOf live in std/arrays (one home per function); the
   // construction-and-combination laws run in std/tests/arrays_api.rho.

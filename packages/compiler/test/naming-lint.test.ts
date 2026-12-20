@@ -108,14 +108,14 @@ describe("naming lint W0201: the warning fires", () => {
 
   it("a shouting enum member warns", () => {
     expectWarning(
-      "enum Json { NULL, Int(i64) }\nfn main() -> i32 { let j = Json::NULL; match j { Json::NULL => 0, Json::Int(_) => 1 } }",
+      "enum Json { NULL, Int(i64) }\nfn main() -> i32 { let j = Json.NULL; match j { Json.NULL => 0, Json.Int(_) => 1 } }",
       "'NULL' is not PascalCase — enum members capitalize per word, acronyms included, per spec/style.md's naming laws (write 'Null')",
     );
   });
 
   it("a lower-case enum member warns", () => {
     expectWarning(
-      "enum Json { null, Int(i64) }\nfn main() -> i32 { let j = Json::null; match j { Json::null => 0, Json::Int(_) => 1 } }",
+      "enum Json { null, Int(i64) }\nfn main() -> i32 { let j = Json.null; match j { Json.null => 0, Json.Int(_) => 1 } }",
       "'null' is not PascalCase — enum members capitalize per word, acronyms included, per spec/style.md's naming laws (write 'Null')",
     );
   });
@@ -193,7 +193,7 @@ describe("naming lint W0201: the warning fires", () => {
 
   it("a merged project warns once per declaration and cites the bare name", () => {
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 { return lib::lib_total(1); }',
+      'import "lib.rho";\nfn main() -> i32 { return lib.lib_total(1); }',
       {
         resolve: (path) =>
           path === "lib.rho"
@@ -238,10 +238,10 @@ describe("naming lint W0201: clean code stays silent", () => {
           total += digitValue;
         }
         let parser = CsvParser { id: okLocal + total };
-        let j = JsonState::Int(parser.cost());
+        let j = JsonState.Int(parser.cost());
         match j {
-          JsonState::Null => 0,
-          JsonState::Int(v) => v,
+          JsonState.Null => 0,
+          JsonState.Int(v) => v,
         };
         return classifyToken("x") + parser.cost();
       }

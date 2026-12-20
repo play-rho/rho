@@ -21,8 +21,8 @@
  *   inlay hints, and the style lints' warnings (W0204, W0205),
  * - the imported std units sort and iter surface their real fns: member
  *   completion on a typed array value answers the builtin Array methods,
- *   `sort::` offers byCmp with its generic signature, `iter::` offers the
- *   combinators, and hover on `sort::byCmp` carries the generic signature
+ *   `sort.` offers byCmp with its generic signature, `iter.` offers the
+ *   combinators, and hover on `sort.byCmp` carries the generic signature
  *   and the module's sign-law doc comment,
  * - the method-sugar discovery: after a dot on a string receiver the
  *   imported unit's fns arrive as the qualified call with the receiver
@@ -809,7 +809,7 @@ function run() {
     }
 
     // ---------------------------------------------------------------------
-    // Std units, through the language server: `json::` completes the unit's
+    // Std units, through the language server: `json.` completes the unit's
     // exports with their signatures before the import exists, and an
     // unresolved `import "json";` gets the `import "std/json";` fix that
     // re-checks clean against the toolchain's std.
@@ -826,11 +826,11 @@ function run() {
       "the std-use fixture's diagnostics",
       () => vscode.languages.getDiagnostics(stdUseUri).some((d) => d.source === "rho"),
     );
-    // The `json::` position — the module surface answers from the server's
+    // The `json.` position — the module surface answers from the server's
     // std hook even though `json` names no enum and no imported module.
     const surfaceLine = stdUseDoc.lineAt(3);
-    const surfaceChar = surfaceLine.text.indexOf("json::") + "json::".length;
-    assert.ok(surfaceChar > 6, "the fixture's `json::` is on line 3");
+    const surfaceChar = surfaceLine.text.indexOf("json.") + "json.".length;
+    assert.ok(surfaceChar > 6, "the fixture's `json.` is on line 3");
     const surface = await vscode.commands.executeCommand(
       "vscode.executeCompletionItemProvider",
       stdUseUri,
@@ -838,10 +838,10 @@ function run() {
     );
     const surfaceItems = Array.isArray(surface) ? surface : (surface && surface.items) || [];
     const parseItem = surfaceItems.find((item) => item.label === "parse");
-    assert.ok(parseItem, `the unit's fns complete after json:: (got: ${surfaceItems.map((i) => i.label).join(", ") || "nothing"})`);
+    assert.ok(parseItem, `the unit's fns complete after json. (got: ${surfaceItems.map((i) => i.label).join(", ") || "nothing"})`);
     assert.match(
       typeof parseItem.detail === "string" ? parseItem.detail : "",
-      /fn json::parse\(text: Bytes\)/,
+      /fn json.parse\(text: Bytes\)/,
       `the imported unit's surface carries the resolved signature (got: ${JSON.stringify(parseItem.detail)})`,
     );
 
@@ -857,8 +857,8 @@ function run() {
       () => vscode.languages.getDiagnostics(stdSurfaceUri).some((d) => d.source === "rho"),
     );
     const hookLine = stdSurfaceDoc.lineAt(1);
-    const hookChar = hookLine.text.indexOf("json::") + "json::".length;
-    assert.ok(hookChar > 6, "the fixture's `json::` is on line 1");
+    const hookChar = hookLine.text.indexOf("json.") + "json.".length;
+    assert.ok(hookChar > 6, "the fixture's `json.` is on line 1");
     const hooked = await vscode.commands.executeCommand(
       "vscode.executeCompletionItemProvider",
       stdSurfaceUri,
@@ -899,9 +899,9 @@ function run() {
 
     // ---------------------------------------------------------------------
     // The std sort/iter units in the real editor: member completion on the
-    // typed array value answers the builtin Array surface, `sort::` offers
+    // typed array value answers the builtin Array surface, `sort.` offers
     // the unit's real fns (byCmp among them, its generic signature spelled),
-    // `iter::` offers the combinators, and hover on `sort::byCmp` carries
+    // `iter.` offers the combinators, and hover on `sort.byCmp` carries
     // the generic signature plus the module's sign-law doc comment — the
     // merged module answering through the extension's pass-through.
     // ---------------------------------------------------------------------
@@ -929,11 +929,11 @@ function run() {
       );
     }
 
-    // The imported unit's surface: `sort::` offers byCmp with the generic
+    // The imported unit's surface: `sort.` offers byCmp with the generic
     // signature spelled — the checker keys only the monomorphized instances,
     // so the written type parameters are the honest answer.
     const sortColonLine = sortDoc.lineAt(7);
-    const sortColonChar = sortColonLine.text.indexOf("sort::") + "sort::".length;
+    const sortColonChar = sortColonLine.text.indexOf("sort.") + "sort.".length;
     const sortList = await vscode.commands.executeCommand(
       "vscode.executeCompletionItemProvider",
       sortUri,
@@ -941,16 +941,16 @@ function run() {
     );
     const sortItems = Array.isArray(sortList) ? sortList : (sortList && sortList.items) || [];
     const byCmp = sortItems.find((item) => item.label === "byCmp");
-    assert.ok(byCmp, `the sort:: surface offers byCmp (got: ${sortItems.map((i) => i.label).join(", ") || "nothing"})`);
+    assert.ok(byCmp, `the sort. surface offers byCmp (got: ${sortItems.map((i) => i.label).join(", ") || "nothing"})`);
     assert.match(
       typeof byCmp.detail === "string" ? byCmp.detail : "",
-      /pub fn sort::byCmp\[T\]\(a: Array\[T\], cmp: \(T, T\) -> i32\) -> Array\[T\]/,
+      /pub fn sort.byCmp\[T\]\(a: Array\[T\], cmp: \(T, T\) -> i32\) -> Array\[T\]/,
       `byCmp's detail carries the generic signature (got: ${JSON.stringify(byCmp.detail)})`,
     );
 
-    // The sibling unit: `iter::` offers the combinators.
+    // The sibling unit: `iter.` offers the combinators.
     const iterColonLine = sortDoc.lineAt(8);
-    const iterColonChar = iterColonLine.text.indexOf("iter::") + "iter::".length;
+    const iterColonChar = iterColonLine.text.indexOf("iter.") + "iter.".length;
     const iterList = await vscode.commands.executeCommand(
       "vscode.executeCompletionItemProvider",
       sortUri,
@@ -961,7 +961,7 @@ function run() {
     for (const expected of ["map", "fold", "sum"]) {
       assert.ok(
         iterLabels.includes(expected),
-        `the iter:: surface should offer '${expected}' (got: ${iterLabels.join(", ") || "nothing"})`,
+        `the iter. surface should offer '${expected}' (got: ${iterLabels.join(", ") || "nothing"})`,
       );
     }
 
@@ -977,14 +977,14 @@ function run() {
     );
     assert.ok(
       Array.isArray(byCmpHovers) && byCmpHovers.length > 0,
-      `hover answers on sort::byCmp (got: ${JSON.stringify(byCmpHovers)})`,
+      `hover answers on sort.byCmp (got: ${JSON.stringify(byCmpHovers)})`,
     );
     const byCmpHoverText = byCmpHovers[0].contents
       .map((entry) => (typeof entry === "string" ? entry : entry.value))
       .join("\n");
     assert.match(
       byCmpHoverText,
-      /\(function\) pub fn sort::byCmp\[T\]\(a: Array\[T\], cmp: \(T, T\) -> i32\) -> Array\[T\]/,
+      /\(function\) pub fn sort.byCmp\[T\]\(a: Array\[T\], cmp: \(T, T\) -> i32\) -> Array\[T\]/,
       `the hover carries the generic signature: ${byCmpHoverText.slice(0, 200)}`,
     );
     assert.match(byCmpHoverText, /Cmp SIGN convention|sign law/, "the hover carries the sign-law doc");
@@ -1022,19 +1022,19 @@ function run() {
       new vscode.Position(4, stdSugarDotChar),
     );
     const stdSugarItems = Array.isArray(stdSugarList) ? stdSugarList : (stdSugarList && stdSugarList.items) || [];
-    const stdSugarSplit = stdSugarItems.find((item) => item.label === "text::split");
+    const stdSugarSplit = stdSugarItems.find((item) => item.label === "text.split");
     assert.ok(
       stdSugarSplit,
       `the sugar item should be offered after s. (got: ${stdSugarItems.map((i) => i.label).join(", ") || "nothing"})`,
     );
     assert.match(
       typeof stdSugarSplit.detail === "string" ? stdSugarSplit.detail : "",
-      /fn text::split\(s: string, sep: string\) -> Array\[string\]/,
+      /fn text.split\(s: string, sep: string\) -> Array\[string\]/,
       `the qualified signature rides in detail (got: ${JSON.stringify(stdSugarSplit.detail)})`,
     );
     const stdSugarInsert = stdSugarSplit.insertText;
     assert.ok(stdSugarInsert && typeof stdSugarInsert.value === "string", "the pre-filled call is a snippet");
-    assert.equal(stdSugarInsert.value, "text::split(s, ${1:sep})$0");
+    assert.equal(stdSugarInsert.value, "text.split(s, ${1:sep})$0");
     const stdSugarSplitCol = stdSugarDoc.lineAt(4).text.indexOf("split");
     assert.ok(stdSugarSplitCol > 0, "the fixture spells split on line 4");
     const stdSugarHovers = await vscode.commands.executeCommand(
@@ -1049,7 +1049,7 @@ function run() {
     const stdSugarHoverText = stdSugarHovers[0].contents
       .map((entry) => (typeof entry === "string" ? entry : entry.value))
       .join("\n");
-    assert.match(stdSugarHoverText, /\(function\) fn text::split\(s: string, sep: string\) -> Array\[string\]/);
+    assert.match(stdSugarHoverText, /\(function\) fn text.split\(s: string, sep: string\) -> Array\[string\]/);
     assert.match(stdSugarHoverText, /Split `s` on every occurrence/, "the unit's doc comment rides along");
 
     // ---------------------------------------------------------------------
@@ -1138,11 +1138,11 @@ function run() {
       qualifiedRewrite,
       `the rewrite is offered (got: ${(Array.isArray(qualifiedActions) ? qualifiedActions : []).map((a) => a.title).join(" | ") || "nothing"})`,
     );
-    assert.match(qualifiedRewrite.title, /'text::split\(b, \.\.\.\)'/, "the hint's spelling rides in the title");
+    assert.match(qualifiedRewrite.title, /'text.split\(b, \.\.\.\)'/, "the hint's spelling rides in the title");
     assert.ok(await vscode.workspace.applyEdit(qualifiedRewrite.edit), "the rewrite applies");
     await until(
       "the rewritten call to land in the document",
-      () => qualifiedDoc.getText().includes("text::split(b, 44);"),
+      () => qualifiedDoc.getText().includes("text.split(b, 44);"),
     );
     await until(
       "the no-method voice to be gone, the qualified call's own verdict standing",
@@ -1150,7 +1150,7 @@ function run() {
         const messages = vscode.languages.getDiagnostics(qualifiedUri).map((d) => d.message);
         return (
           messages.every((m) => !/has no method/.test(m)) &&
-          messages.some((m) => /argument 1 of 'text::split'/.test(m))
+          messages.some((m) => /argument 1 of 'text.split'/.test(m))
         );
       },
     );

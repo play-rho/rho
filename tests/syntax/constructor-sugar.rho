@@ -3,26 +3,26 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let xs: Array[i32] = Array.new();
-  let s = test::eqI32(s, "the static spelling is the plain builtin", 0, xs.len());
+  let s = test.eqI32(s, "the static spelling is the plain builtin", 0, xs.len());
   let m: Map[string, i32] = Map.new();
-  let s = test::eqI32(s, "each collection type carries its own new", 0, m.len());
+  let s = test.eqI32(s, "each collection type carries its own new", 0, m.len());
   let st: Set[string] = Set.new();
-  let s = test::eqI32(s, "the empty set has no literal; write Set.new()", 0, st.len());
+  let s = test.eqI32(s, "the empty set has no literal; write Set.new()", 0, st.len());
   let b = Bytes.new();
-  let s = test::eqI32(s, "Bytes.new() is the empty buffer", 0, b.len());
+  let s = test.eqI32(s, "Bytes.new() is the empty buffer", 0, b.len());
 
   let mut sized = Array.new(64);
-  let s = test::eqI32(s, "Array.new(n) is empty: capacity, not length", 0, sized.len());
+  let s = test.eqI32(s, "Array.new(n) is empty: capacity, not length", 0, sized.len());
   sized.push(1);
   sized.push(2);
-  let s = test::eqI32(s, "the pre-sized buffer still grows by the same law", 2, sized.len());
+  let s = test.eqI32(s, "the pre-sized buffer still grows by the same law", 2, sized.len());
 
   let mut hinted: Map[i32, i32] = Map.new(256);
   hinted.set(1, 10);
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "a Map capacity hint changes sizing, never behavior",
     10,
@@ -30,12 +30,12 @@ fn main() -> i32 {
   );
   let mut setHinted: Set[i32] = Set.new(64);
   setHinted.add(3);
-  let s = test::eqBool(s, "a Set hint answers the same membership", true, setHinted.has(3));
+  let s = test.eqBool(s, "a Set hint answers the same membership", true, setHinted.has(3));
 
   let mut bytes = Bytes.new(16);
   bytes.push(255);
-  let s = test::eqI32(s, "Bytes.new(n) preallocates for n appends", 255, bytes.get(0));
+  let s = test.eqI32(s, "Bytes.new(n) preallocates for n appends", 255, bytes.get(0));
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

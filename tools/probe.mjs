@@ -10,7 +10,7 @@ const probes = [
   ["string-eq", 'fn main() -> i32 { if "ab" == "ab" { return 1; } return 0; }'],
   ["match-i32-lit", 'fn main() -> i32 { let x = 2; match x { 1 => { return 10; }, 2 => { return 20; }, _ => { return 30; } } }'],
   ["match-char-lit", "fn main() -> i32 { let c = 'b'; match c { 'a' => { return 1; }, 'b' => { return 2; }, _ => { return 3; } } }"],
-  ["match-nested", "enum Inner { A(i32), B } enum Outer { W(Inner), Z } fn main() -> i32 { let o = Outer::W(Inner::A(5)); match o { Outer::W(Inner::A(n)) => { return n; }, Outer::W(Inner::B) => { return 0; }, Outer::Z => { return 0; } } }"],
+  ["match-nested", "enum Inner { A(i32), B } enum Outer { W(Inner), Z } fn main() -> i32 { let o = Outer.W(Inner.A(5)); match o { Outer.W(Inner.A(n)) => { return n; }, Outer.W(Inner.B) => { return 0; }, Outer.Z => { return 0; } } }"],
   ["match-string-lit", 'fn main() -> i32 { let s = "hi"; match s { "hi" => { return 1; }, _ => { return 2; } } }'],
   ["byte-add", `fn main() -> i32 { let b: byte = 200; let c: byte = 100; let d = b + c; print("${D}{d}"); return 0; }`],
   ["for-loop", "fn main() -> i32 { let mut s = 0; for x in 0..5 { s += x; } return s; }"],
@@ -22,8 +22,8 @@ const probes = [
   ["generic-fn", "fn id[T](x: T) -> T { return x; } fn main() -> i32 { return id(5); }"],
   ["import", "import std.io; fn main() -> i32 { return 0; }"],
   ["as-cast", "fn main() -> i64 { let x: i32 = 5; return x as i64 }"],
-  ["multi-payload", "enum E { Two(i32, i32), One(i32) } fn main() -> i32 { match E::Two(1, 2) { E::Two(a, b) => { return a + b; }, E::One(v) => { return v; } } }"],
-  ["option-map-get", 'fn main() -> i32 { let m: Map[string, i32] = Map.new(); m.set("k", 9); match m.get("k") { Option::Some(v) => { return v; }, Option::None => { return 0; } } }'],
+  ["multi-payload", "enum E { Two(i32, i32), One(i32) } fn main() -> i32 { match E.Two(1, 2) { E.Two(a, b) => { return a + b; }, E.One(v) => { return v; } } }"],
+  ["option-map-get", 'fn main() -> i32 { let m: Map[string, i32] = Map.new(); m.set("k", 9); match m.get("k") { Option.Some(v) => { return v; }, Option.None => { return 0; } } }'],
 ];
 
 let pass = 0, fail = 0, compileFail = 0;

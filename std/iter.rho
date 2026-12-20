@@ -8,7 +8,7 @@
 /// design, and rho's deterministic reference counting releases each
 /// intermediate array exactly when its last reference dies (the driver's
 /// leak check pins zero live objects through chained pipelines). A
-/// pipeline `iter::map(iter::filter(xs, p), f)` costs one intermediate
+/// pipeline `iter.map(iter.filter(xs, p), f)` costs one intermediate
 /// array per stage; when a hand-rolled single loop would beat that, write
 /// the loop or reach for the lazy view below — the combinators buy
 /// clarity, not magic.
@@ -34,7 +34,7 @@
 /// EAGER OR LAZY. The free functions above are the tool when the answer
 /// ARRAY is the product — kept, reused, indexed, or consumed more than
 /// once — and when the pipeline is short enough that clarity is the whole
-/// job. The lazy view (`iter::lazy`, the `Lazy[T, U]` struct at the bottom
+/// job. The lazy view (`iter.lazy`, the `Lazy[T, U]` struct at the bottom
 /// of this unit) is the tool when ONE consumer walks a big input once:
 /// `.filter(p).map(g).take(n)` compose by wrapping (each wrap allocates
 /// one small struct, never an array of elements) and the terminal
@@ -81,7 +81,7 @@
 /// half is std/sort (sortBy, the binary searches, dedup, reverse,
 /// fill/retain) and construction-and-combination is std/arrays (concat,
 /// slice, copyOf, repeat, range, joinChars). Reverse in particular names
-/// `sort::reverse` — reversing is an ordering change, and this unit
+/// `sort.reverse` — reversing is an ordering change, and this unit
 /// carries no second spelling of it.
 ///
 /// SUM AND THE EXTREMES, scoped honestly: rho's numeric towers have no
@@ -103,12 +103,12 @@
 ///   // Eager combinators: map allocates its answer, filter compacts
 ///   // stably, and a chained pipeline costs one intermediate array —
 ///   // released exactly when its last reference dies.
-///   let squares = iter::map([1, 2, 3, 4], fn(x) => x * x);
-///   let even = iter::filter(squares, fn(v) => v % 2 == 0);
+///   let squares = iter.map([1, 2, 3, 4], fn(x) => x * x);
+///   let even = iter.filter(squares, fn(v) => v % 2 == 0);
 ///   for v in even {
 ///     println(v);
 ///   }
-///   println(iter::sum(even));
+///   println(iter.sum(even));
 ///   0
 /// }
 /// ```
@@ -134,7 +134,7 @@ pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
 /// The elements of `xs` that `keep` accepts, in input order, as a NEW array.
 /// `keep` is called exactly len(xs) times, in index order; filter(empty, p)
 /// is empty. The stable-compaction twin that mutates in place is
-/// std/sort::retain.
+/// std/sort.retain.
 pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
   let mut out: Array[T] = Array.new();
   let n = xs.len();
@@ -162,9 +162,9 @@ pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
 /// fn main() -> i32 {
 ///   // Left to right across the elements; the empty array answers init
 ///   // with combine never called.
-///   println(iter::fold([10, 20, 30], 0, fn(acc, v) => acc + v));
+///   println(iter.fold([10, 20, 30], 0, fn(acc, v) => acc + v));
 ///   let none: Array[i32] = Array.new();
-///   println(iter::fold(none, 0, fn(acc, v) => acc + v));
+///   println(iter.fold(none, 0, fn(acc, v) => acc + v));
 ///   0
 /// }
 /// ```
@@ -256,9 +256,9 @@ pub fn sumF64(xs: Array[f64]) -> f64 {
 /// fn main() -> i32 {
 ///   // The largest element; the empty array answers None, never 0 —
 ///   // inventing a number would lie.
-///   println("${iter::max([3, 5, 2]).unwrapOr(0 - 1)}");
+///   println("${iter.max([3, 5, 2]).unwrapOr(0 - 1)}");
 ///   let none: Array[i32] = Array.new();
-///   println("${iter::max(none).isNone()}");
+///   println("${iter.max(none).isNone()}");
 ///   0
 /// }
 /// ```
@@ -267,7 +267,7 @@ pub fn sumF64(xs: Array[f64]) -> f64 {
 pub fn max(xs: Array[i32]) -> Option[i32] {
   let n = xs.len();
   if n == 0 {
-    return Option::None;
+    return Option.None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -278,7 +278,7 @@ pub fn max(xs: Array[i32]) -> Option[i32] {
     }
     i += 1;
   }
-  Option::Some(best)
+  Option.Some(best)
 }
 
 /// The largest element of `xs`, the i64 spelling — the i32 walk's exact
@@ -286,7 +286,7 @@ pub fn max(xs: Array[i32]) -> Option[i32] {
 pub fn maxI64(xs: Array[i64]) -> Option[i64] {
   let n = xs.len();
   if n == 0 {
-    return Option::None;
+    return Option.None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -297,7 +297,7 @@ pub fn maxI64(xs: Array[i64]) -> Option[i64] {
     }
     i += 1;
   }
-  Option::Some(best)
+  Option.Some(best)
 }
 
 /// The largest element of `xs`, the f64 spelling — the NaN comparison law
@@ -305,7 +305,7 @@ pub fn maxI64(xs: Array[i64]) -> Option[i64] {
 pub fn maxF64(xs: Array[f64]) -> Option[f64] {
   let n = xs.len();
   if n == 0 {
-    return Option::None;
+    return Option.None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -316,7 +316,7 @@ pub fn maxF64(xs: Array[f64]) -> Option[f64] {
     }
     i += 1;
   }
-  Option::Some(best)
+  Option.Some(best)
 }
 
 /// The smallest element of `xs`, the i32 spelling — None for an empty
@@ -324,7 +324,7 @@ pub fn maxF64(xs: Array[f64]) -> Option[f64] {
 pub fn min(xs: Array[i32]) -> Option[i32] {
   let n = xs.len();
   if n == 0 {
-    return Option::None;
+    return Option.None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -335,7 +335,7 @@ pub fn min(xs: Array[i32]) -> Option[i32] {
     }
     i += 1;
   }
-  Option::Some(best)
+  Option.Some(best)
 }
 
 /// The smallest element of `xs`, the i64 spelling — the i32 walk's exact
@@ -343,7 +343,7 @@ pub fn min(xs: Array[i32]) -> Option[i32] {
 pub fn minI64(xs: Array[i64]) -> Option[i64] {
   let n = xs.len();
   if n == 0 {
-    return Option::None;
+    return Option.None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -354,7 +354,7 @@ pub fn minI64(xs: Array[i64]) -> Option[i64] {
     }
     i += 1;
   }
-  Option::Some(best)
+  Option.Some(best)
 }
 
 /// The smallest element of `xs`, the f64 spelling — the NaN comparison law
@@ -362,7 +362,7 @@ pub fn minI64(xs: Array[i64]) -> Option[i64] {
 pub fn minF64(xs: Array[f64]) -> Option[f64] {
   let n = xs.len();
   if n == 0 {
-    return Option::None;
+    return Option.None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -373,7 +373,7 @@ pub fn minF64(xs: Array[f64]) -> Option[f64] {
     }
     i += 1;
   }
-  Option::Some(best)
+  Option.Some(best)
 }
 
 /// The element of `xs` that orders strictly after every other, under the
@@ -398,13 +398,13 @@ pub fn minF64(xs: Array[f64]) -> Option[f64] {
 ///   // The FIRST of equal maxima keeps the seat: "aa" and "bb" tie on
 ///   // length, and the walk moves only on a strictly-greater test.
 ///   let words: Array[string] = ["aa", "bb", "c"];
-///   if let Option::Some(longest) = iter::maxBy(words, shorter) {
+///   if let Option.Some(longest) = iter.maxBy(words, shorter) {
 ///     println(longest);
 ///   }
 ///   let none: Array[string] = Array.new();
-///   match iter::maxBy(none, shorter) {
-///     Option::Some(_) => println("some"),
-///     Option::None => println("none"),
+///   match iter.maxBy(none, shorter) {
+///     Option.Some(_) => println("some"),
+///     Option.None => println("none"),
 ///   }
 ///   0
 /// }
@@ -414,7 +414,7 @@ pub fn minF64(xs: Array[f64]) -> Option[f64] {
 pub fn maxBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
   let n = xs.len();
   if n == 0 {
-    return Option::None;
+    return Option.None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -426,7 +426,7 @@ pub fn maxBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
     }
     i += 1;
   }
-  Option::Some(best)
+  Option.Some(best)
 }
 
 /// The element of `xs` that orders strictly before every other, under the
@@ -435,7 +435,7 @@ pub fn maxBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
 pub fn minBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
   let n = xs.len();
   if n == 0 {
-    return Option::None;
+    return Option.None;
   }
   let mut best = xs[0];
   let mut i = 1;
@@ -447,7 +447,7 @@ pub fn minBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
     }
     i += 1;
   }
-  Option::Some(best)
+  Option.Some(best)
 }
 
 /// How many elements of `xs` satisfy `keep` — contains's walk with a
@@ -504,11 +504,11 @@ pub fn position[T](xs: Array[T], pred: (T) -> bool) -> Option[i32] {
   let mut i = 0;
   while i < n {
     if pred(xs[i]) {
-      return Option::Some(i);
+      return Option.Some(i);
     }
     i += 1;
   }
-  Option::None
+  Option.None
 }
 
 /// The FIRST element satisfying `pred`, in an Option; None when nothing
@@ -537,10 +537,10 @@ pub fn position[T](xs: Array[T], pred: (T) -> bool) -> Option[i32] {
 ///     Row { id: 7, name: "Mara" },
 ///     Row { id: 2, name: "Jules" },
 ///   ];
-///   if let Option::Some(r) = iter::find(roster, fn(r) => r.id == 7) {
+///   if let Option.Some(r) = iter.find(roster, fn(r) => r.id == 7) {
 ///     println(r.name);
 ///   }
-///   let miss = iter::find(roster, fn(r) => r.id == 9);
+///   let miss = iter.find(roster, fn(r) => r.id == 9);
 ///   println("${miss.isNone()}");
 ///   0
 /// }
@@ -553,15 +553,15 @@ pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
   while i < n {
     let v = xs[i];
     if pred(v) {
-      return Option::Some(v);
+      return Option.Some(v);
     }
     i += 1;
   }
-  Option::None
+  Option.None
 }
 
 /// Each element of `xs` through `f`, every answer array concatenated in
-/// input order, as one NEW array — `map` then `arrays::flatten` answered
+/// input order, as one NEW array — `map` then `arrays.flatten` answered
 /// in a single walk, with no array-of-arrays intermediate allocated or
 /// released. The flatMap shape: each row contributing a run of values
 /// (a number expanding to its range, a word splitting into its pieces),
@@ -578,7 +578,7 @@ pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
 ///   // Each number expands to its own run (range(0, n, 1)); the runs
 ///   // concatenate in input order and the empty run contributes
 ///   // nothing — no array-of-arrays survives the call.
-///   let runs = iter::flatMap([2, 3, 0], fn(n) => arrays::range(0, n, 1));
+///   let runs = iter.flatMap([2, 3, 0], fn(n) => arrays.range(0, n, 1));
 ///   let mut out = "";
 ///   for v in runs {
 ///     if out.len() > 0 {
@@ -587,7 +587,7 @@ pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
 ///     out += "${v}";
 ///   }
 ///   println(out);
-///   println(iter::flatMap([3, 1], fn(n) => arrays::repeat(9, n)).len());
+///   println(iter.flatMap([3, 1], fn(n) => arrays.repeat(9, n)).len());
 ///   0
 /// }
 /// ```
@@ -610,7 +610,7 @@ pub fn flatMap[T, U](xs: Array[T], f: (T) -> Array[U]) -> Array[U] {
   out
 }
 
-/// The first `n` elements of `xs`, as a NEW array — arrays::slice(xs, 0, n)
+/// The first `n` elements of `xs`, as a NEW array — arrays.slice(xs, 0, n)
 /// with the same clamp law: a negative n answers empty, an n past the end
 /// answers a copy of everything. The input is never touched.
 pub fn take[T](xs: Array[T], n: i32) -> Array[T] {
@@ -740,10 +740,10 @@ pub struct Lazy[T, U] {
 ///   // doubles the evens, and no intermediate array exists anywhere —
 ///   // sum answers 8+4+16 without materializing either stage.
 ///   let xs = [3, 1, 4, 1, 5, 2, 8];
-///   let total = iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 })
+///   let total = iter.lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 })
 ///     .map(fn(v: i32) -> i32 { v * 2 }).sum();
 ///   println("${total}");
-///   let doubled = iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 })
+///   let doubled = iter.lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 })
 ///     .map(fn(v: i32) -> i32 { v * 2 }).collect();
 ///   let mut line = "";
 ///   let mut i = 0;
@@ -757,7 +757,7 @@ pub struct Lazy[T, U] {
 ///   println(line);
 ///   // take bounds the SURVIVORS: the first two evens, not the first two
 ///   // raw slots — the walk stops once the bound is met.
-///   println("${iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 }).take(2).count()}");
+///   println("${iter.lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 }).take(2).count()}");
 ///   0
 /// }
 /// ```
@@ -779,7 +779,7 @@ pub fn lazy[T](xs: Array[T]) -> Lazy[T, T] {
 /// parameters, the language boundary this unit documents (see the lazy
 /// view's block comment) — so the one stage that changes the element type
 /// is a free function, and the chain it sits in reads
-/// `lazyMap(iter::lazy(rows).filter(p), fn(r) => r.score).sum()`. `g` composes
+/// `lazyMap(iter.lazy(rows).filter(p), fn(r) => r.score).sum()`. `g` composes
 /// onto whatever map stage `v` already carries (written order = application
 /// order); filters keep testing the RAW element (the view's own law).
 pub fn lazyMap[T, U, V](v: Lazy[T, U], g: (U) -> V) -> Lazy[T, V] {
@@ -1040,11 +1040,11 @@ impl Lazy[T, U] {
     while i < n && (limit < 0 || seen < limit) {
       let x = data[i];
       if keep(x) {
-        return Option::Some(f(x));
+        return Option.Some(f(x));
       }
       i += 1;
     }
-    Option::None
+    Option.None
   }
 
   /// The surviving elements joined with `sep`, one string — the fused
@@ -1114,7 +1114,7 @@ impl Lazy[T, U] {
   /// fn main() -> i32 {
   ///   // The odd survivors numbered in output order: 0 and 1 — not the
   ///   // raw slots 1 and 3 the odds sit at (the view's own law).
-  ///   for (i, v) in iter::lazy([10, 21, 32, 43])
+  ///   for (i, v) in iter.lazy([10, 21, 32, 43])
   ///     .filter(fn(v: i32) -> bool { v % 2 == 1 }).enumerate() {
   ///     println("${i}: ${v}");
   ///   }
@@ -1176,7 +1176,7 @@ impl Lazy[T, U] {
   /// fn main() -> i32 {
   ///   // Runs of two over the whole root; the tail chunk holds the
   ///   // remainder — five survivors, so the last run carries one.
-  ///   for c in iter::lazy([1, 2, 3, 4, 5]).chunks(2) {
+  ///   for c in iter.lazy([1, 2, 3, 4, 5]).chunks(2) {
   ///     println(show(c));
   ///   }
   ///   0
@@ -1251,7 +1251,7 @@ impl Lazy[T, U] {
   /// fn main() -> i32 {
   ///   // Windows of two overlap by one: each element but the first and
   ///   // last appears in two windows, and each window is its own array.
-  ///   for w in iter::lazy([1, 2, 3]).windows(2) {
+  ///   for w in iter.lazy([1, 2, 3]).windows(2) {
   ///     println(show(w));
   ///   }
   ///   0
@@ -1298,7 +1298,7 @@ impl Lazy[T, U] {
   }
 
   /// The survivors followed by `more`'s elements, as one NEW array — the
-  /// fused walk's chain shape (arrays::concat's law at the exit: the
+  /// fused walk's chain shape (arrays.concat's law at the exit: the
   /// answer never aliases either side, and the inputs are never touched).
   /// The take bound bounds the SURVIVORS only — `take(2).chain(more)`
   /// answers two survivors plus all of `more` — because the bound is the
@@ -1313,7 +1313,7 @@ impl Lazy[T, U] {
   /// fn main() -> i32 {
   ///   // The evens, then the appended tail; take(1) bounds the survivor
   ///   // side only — the tail rides whole.
-  ///   let out = iter::lazy([1, 2, 3, 4])
+  ///   let out = iter.lazy([1, 2, 3, 4])
   ///     .filter(fn(v: i32) -> bool { v % 2 == 0 }).take(1).chain([9, 7]);
   ///   let mut line = "";
   ///   let mut i = 0;
@@ -1375,7 +1375,7 @@ impl Lazy[T, U] {
 /// `seen` — the same counter the bound checks — is the pair index, which
 /// is what makes the pairing SURVIVOR-positional: `.filter(p)` then zip
 /// pairs ys[0] with the first element that PASSES, not the first raw
-/// slot. The eager twin over materialized arrays is arrays::zip; here the
+/// slot. The eager twin over materialized arrays is arrays.zip; here the
 /// survivor side never becomes an array.
 ///
 /// # Example
@@ -1387,7 +1387,7 @@ impl Lazy[T, U] {
 ///   // The evens paired with the names: the k-th SURVIVOR takes ys[k],
 ///   // and the third name rides nowhere — the shorter side ends the walk.
 ///   let names: Array[string] = ["ana", "bo", "cy"];
-///   for (v, name) in iter::lazyZip(iter::lazy([1, 2, 3, 4])
+///   for (v, name) in iter.lazyZip(iter.lazy([1, 2, 3, 4])
 ///     .filter(fn(v: i32) -> bool { v % 2 == 0 }), names) {
 ///     println("${v}=${name}");
 ///   }
@@ -1419,14 +1419,14 @@ pub fn lazyZip[T, U, V](v: Lazy[T, U], ys: Array[V]) -> Array[(U, V)] {
 
 /// The lazy flatten: the elements of each surviving PIECE, in piece
 /// order, as one NEW array — the fused walk's flatten shape
-/// (arrays::flatten's law at the exit: one level of nesting removed, an
+/// (arrays.flatten's law at the exit: one level of nesting removed, an
 /// empty piece contributes nothing, the pieces never touched). The view's
 /// element type is the piece type `Array[W]`; the take bound bounds the
 /// PIECES (the chain's yield), not the inner elements — `take(2)`
 /// flattens the first two pieces whole. A FREE FUNCTION for lazyMap's
 /// clause: naming the piece type inside `Array[W]` needs a type parameter
 /// the fluent chain cannot declare. The eager twin over materialized
-/// pieces is arrays::flatten(collect()); here the pieces are visited one
+/// pieces is arrays.flatten(collect()); here the pieces are visited one
 /// fused walk at a time and the survivor side never materializes.
 ///
 /// # Example
@@ -1452,8 +1452,8 @@ pub fn lazyZip[T, U, V](v: Lazy[T, U], ys: Array[V]) -> Array[(U, V)] {
 ///   // nothing, and take(2) bounds the PIECES — the first two rows whole.
 ///   let none: Array[i32] = Array.new();
 ///   let rows: Array[Array[i32]] = [[1, 2], [3], none, [4]];
-///   println(show(iter::lazyFlatten(iter::lazy(rows))));
-///   println(show(iter::lazyFlatten(iter::lazy(rows).take(2))));
+///   println(show(iter.lazyFlatten(iter.lazy(rows))));
+///   println(show(iter.lazyFlatten(iter.lazy(rows).take(2))));
 ///   0
 /// }
 /// ```

@@ -20,8 +20,8 @@ fn lookup(all: Slice[byte], want: i32) -> string {
   let mut r = 0;
   while r < records {
     let rec = all[r * 8..r * 8 + 8];
-    if record::idAt(rec) == want {
-      return "qty ${record::qtyAt(rec)}, weight ${record::weightAt(rec)}";
+    if record.idAt(rec) == want {
+      return "qty ${record.qtyAt(rec)}, weight ${record.weightAt(rec)}";
     }
     r += 1;
   }
@@ -31,25 +31,25 @@ fn lookup(all: Slice[byte], want: i32) -> string {
 fn main() -> i32 {
   // The ledger: six parts appended through the library's encoder.
   let buf: Bytes = Bytes.new();
-  record::append(buf, 1001, 3, 550);
-  record::append(buf, 1002, 12, 40);
-  record::append(buf, 1003, 1, 2100);
-  record::append(buf, 1004, 7, 125);
-  record::append(buf, 1005, 2, 990);
-  record::append(buf, 1006, 30, 15);
+  record.append(buf, 1001, 3, 550);
+  record.append(buf, 1002, 12, 40);
+  record.append(buf, 1003, 1, 2100);
+  record.append(buf, 1004, 7, 125);
+  record.append(buf, 1005, 2, 990);
+  record.append(buf, 1006, 30, 15);
 
   // The whole-buffer reads happen before the move: count and the
   // library's weight walk take the buffer, the root view below takes
   // the ownership, and after the move the buffer's name answers reads
   // only (E0200 refuses writes).
-  let records = record::count(buf);
-  let storeWeight = record::totalWeight(buf);
+  let records = record.count(buf);
+  let storeWeight = record.totalWeight(buf);
   let all = buf[0..buf.len()];
 
   println("ledger: ${records} records, ${all.len()} bytes");
-  let idCol = fmt::Spec { width: 4, ..fmt::spec() };
-  let qtyCol = fmt::Spec { width: 2, ..fmt::spec() };
-  let weightCol = fmt::Spec { width: 4, ..fmt::spec() };
+  let idCol = fmt.Spec { width: 4, ..fmt.spec() };
+  let qtyCol = fmt.Spec { width: 2, ..fmt.spec() };
+  let weightCol = fmt.Spec { width: 4, ..fmt.spec() };
   println("   id qty  weight");
   let mut totalQty = 0;
   let mut reportWeight = 0i64;
@@ -58,10 +58,10 @@ fn main() -> i32 {
   let mut r = 0;
   while r < records {
     let rec = all[r * 8..r * 8 + 8];
-    let id = record::idAt(rec);
-    let qty = record::qtyAt(rec);
-    let weight = record::weightAt(rec);
-    println("${fmt::i32(id, idCol)} ${fmt::i32(qty, qtyCol)} ${fmt::i32(weight, weightCol)}");
+    let id = record.idAt(rec);
+    let qty = record.qtyAt(rec);
+    let weight = record.weightAt(rec);
+    println("${fmt.i32(id, idCol)} ${fmt.i32(qty, qtyCol)} ${fmt.i32(weight, weightCol)}");
     totalQty += qty;
     reportWeight += weight as i64;
     if weight > heavyWeight {

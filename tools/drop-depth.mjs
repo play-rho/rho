@@ -13,9 +13,9 @@ enum List {
 }
 
 fn main() -> i32 {
-  let mut list: List = List::Nil;
+  let mut list: List = List.Nil;
   for i in 0..${n} {
-    list = List::Cons(i, list);
+    list = List.Cons(i, list);
   }
   return 0;
 }

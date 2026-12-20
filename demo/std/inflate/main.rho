@@ -8,10 +8,10 @@
 
 import "../../../std/inflate.rho";
 
-fn inflateOk(r: Result[Bytes, inflate::InflateErr], want: Bytes) -> bool {
+fn inflateOk(r: Result[Bytes, inflate.InflateErr], want: Bytes) -> bool {
   match r {
-    Result::Ok(b) => b == want,
-    Result::Err(_) => false,
+    Result.Ok(b) => b == want,
+    Result.Err(_) => false,
   }
 }
 
@@ -27,10 +27,10 @@ fn docBytes() -> Bytes {
 
 fn main() -> i32 {
   let doc = docBytes();
-  let z = inflate::zlibCompress(doc);
-  let g = inflate::gzipCompress(doc);
-  let raw = inflate::deflateRaw(doc);
+  let z = inflate.zlibCompress(doc);
+  let g = inflate.gzipCompress(doc);
+  let raw = inflate.deflateRaw(doc);
   println("doc ${doc.len()} bytes -> zlib ${z.len()}, gzip ${g.len()}");
-  println("zlib round trip ${inflateOk(inflate::inflateZlib(z), doc)}, gzip round trip ${inflateOk(inflate::inflateGzip(g), doc)}, raw round trip ${inflateOk(inflate::inflateRaw(raw), doc)}");
+  println("zlib round trip ${inflateOk(inflate.inflateZlib(z), doc)}, gzip round trip ${inflateOk(inflate.inflateGzip(g), doc)}, raw round trip ${inflateOk(inflate.inflateRaw(raw), doc)}");
   0
 }

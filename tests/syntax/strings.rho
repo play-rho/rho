@@ -3,22 +3,22 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let greeting = "hei" + "s";
-  let s = test::eqStr(s, "+ concatenates two strings", "heis", greeting);
-  let s = test::eqBool(s, "== compares by content", true, greeting == "heis");
+  let s = test.eqStr(s, "+ concatenates two strings", "heis", greeting);
+  let s = test.eqBool(s, "== compares by content", true, greeting == "heis");
 
-  let s = test::eqI32(s, "len counts bytes, not scalars", 6, "héllo".len());
-  let s = test::eqI32(s, "charsCount counts characters", 5, "héllo".charsCount());
+  let s = test.eqI32(s, "len counts bytes, not scalars", 6, "héllo".len());
+  let s = test.eqI32(s, "charsCount counts characters", 5, "héllo".charsCount());
 
   let chars = "héllo".chars();
-  let s = test::eqI32(s, "chars() snapshots the scalars as an array", 5, chars.len());
-  let s = test::eqBool(s, "the first char is the first scalar", true, chars.get(0) == 'h');
+  let s = test.eqI32(s, "chars() snapshots the scalars as an array", 5, chars.len());
+  let s = test.eqBool(s, "the first char is the first scalar", true, chars.get(0) == 'h');
 
-  let s = test::eqBool(s, "charAt answers Some in range", true, "abc".charAt(1).isSome());
-  let s = test::eqBool(s, "charAt answers None out of range", true, "abc".charAt(9).isNone());
-  let s = test::eqBool(
+  let s = test.eqBool(s, "charAt answers Some in range", true, "abc".charAt(1).isSome());
+  let s = test.eqBool(s, "charAt answers None out of range", true, "abc".charAt(9).isNone());
+  let s = test.eqBool(
     s,
     "charAt indexes characters, not bytes",
     true,
@@ -27,10 +27,10 @@ fn main() -> i32 {
 
   let mut word = "héllo";
   word += "!";
-  let s = test::eqStr(s, "+= appends a string in place", "héllo!", word);
+  let s = test.eqStr(s, "+= appends a string in place", "héllo!", word);
   word += '!';
-  let s = test::eqStr(s, "a bare char appends its UTF-8 bytes", "héllo!!", word);
+  let s = test.eqStr(s, "a bare char appends its UTF-8 bytes", "héllo!!", word);
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

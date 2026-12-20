@@ -163,15 +163,15 @@ const SOURCE = [
   "  let mut p = Point { x: 1, y: 2 };",
   "  p.x = 5;",
   "  let nested = match w {",
-  "    Wrap::One((n, s)) => n + s.len(),",
+  "    Wrap.One((n, s)) => n + s.len(),",
   "  };",
   "  let viewed = match c {",
-  "    Color::Rgb(pt, mt) => render(pt) + mt.tag.len(),",
-  "    Color::Red => 0,",
+  "    Color.Rgb(pt, mt) => render(pt) + mt.tag.len(),",
+  "    Color.Red => 0,",
   "  };",
   "  let m = match c {",
-  "    Color::Red => 1,",
-  "    Color::Rgb(a, b) => a.x + b.tag.len(),",
+  "    Color.Red => 1,",
+  "    Color.Rgb(a, b) => a.x + b.tag.len(),",
   "  };",
   "  p.x + nested + viewed + m",
   "}",
@@ -244,7 +244,7 @@ describe("LSP statement and pattern contexts (2026 audit)", () => {
   });
 
   it("types the bindings of a tuple pattern inside a variant pattern", () => {
-    // Wrap::One((n, s)): the tuple element bindings resolve through the
+    // Wrap.One((n, s)): the tuple element bindings resolve through the
     // checker's pattern info, one slot per positional field.
     assert.match(hoverText(hoverAt(h, URI, SOURCE, "n + s.len", "(n, s) => n"), "tuple slot n"), /\bi32\b/);
     assert.match(hoverText(hoverAt(h, URI, SOURCE, "s.len()", "(n, s) =>"), "tuple slot s"), /\bstring\b/);
@@ -392,12 +392,12 @@ const MAIN_LINES = [
   'import "vec.rho";',
   "",
   "fn main() -> i32 {",
-  "  let e = vec::Color::Green(7);",
+  "  let e = vec.Color.Green(7);",
   "  let m = match e {",
-  "    vec::Color::Red => 0,",
-  "    vec::Color::Green(k) => k,",
+  "    vec.Color.Red => 0,",
+  "    vec.Color.Green(k) => k,",
   "  };",
-  "  let v = vec::Vec3 { a: 1 };",
+  "  let v = vec.Vec3 { a: 1 };",
   "  m + v.a",
   "}",
 ].join("\n");
@@ -433,13 +433,13 @@ describe("LSP cross-file qualified variant patterns", () => {
     try {
       h.open(uri, MAIN_LINES);
       const lines = vecSource.split("\n");
-      // The value position `vec::Color::Green(7)`.
-      const moduleSeg = defAt(h, uri, main, "vec::Color::Green(7)", "let e = ");
+      // The value position `vec.Color.Green(7)`.
+      const moduleSeg = defAt(h, uri, main, "vec.Color.Green(7)", "let e = ");
       assert.ok(moduleSeg !== null, "the module segment must resolve");
       assert.equal(moduleSeg.uri, vecUri, "the module segment lands in vec.rho");
       assert.deepEqual(moduleSeg.range.start, { line: 0, character: 0 }, "the module target is the file head");
 
-      const enumSeg = defAt(h, uri, main, "Color::Green(7)", "let e = ");
+      const enumSeg = defAt(h, uri, main, "Color.Green(7)", "let e = ");
       assert.ok(enumSeg !== null);
       assert.equal(enumSeg.uri, vecUri);
       assert.equal(lines[enumSeg.range.start.line], "enum Color {");
@@ -449,12 +449,12 @@ describe("LSP cross-file qualified variant patterns", () => {
       assert.equal(variantSeg.uri, vecUri);
       assert.equal(lines[variantSeg.range.start.line], "  Green(i32),");
 
-      // The pattern position `vec::Color::Green(k)` resolves the same way.
-      const patVariant = defAt(h, uri, main, "Green(k)", "    vec::Color::");
+      // The pattern position `vec.Color.Green(k)` resolves the same way.
+      const patVariant = defAt(h, uri, main, "Green(k)", "    vec.Color.");
       assert.ok(patVariant !== null);
       assert.equal(patVariant.uri, vecUri);
       assert.equal(lines[patVariant.range.start.line], "  Green(i32),");
-      const patEnum = defAt(h, uri, main, "Color::Green(k)", "    vec::");
+      const patEnum = defAt(h, uri, main, "Color.Green(k)", "    vec.");
       assert.ok(patEnum !== null);
       assert.equal(lines[patEnum.range.start.line], "enum Color {");
     } finally {
@@ -467,11 +467,11 @@ describe("LSP cross-file qualified variant patterns", () => {
     const { dir, uri, main } = withProject();
     try {
       h.open(uri, MAIN_LINES);
-      assert.equal(hoverText(hoverAt(h, uri, main, "vec::Color::Green(k)", "    vec::"), "module segment"), "(module) vec");
+      assert.equal(hoverText(hoverAt(h, uri, main, "vec.Color.Green(k)", "    vec."), "module segment"), "(module) vec");
       // Hovering the enum segment names the variant's signature, the same
       // rendering the variant segment shows.
-      assert.equal(hoverText(hoverAt(h, uri, main, "Color::Green(k)", "    vec::"), "enum segment"), "(variant) vec::Color::Green(i32)");
-      assert.equal(hoverText(hoverAt(h, uri, main, "Green(k)", "    vec::Color::"), "variant segment"), "(variant) vec::Color::Green(i32)");
+      assert.equal(hoverText(hoverAt(h, uri, main, "Color.Green(k)", "    vec."), "enum segment"), "(variant) vec.Color.Green(i32)");
+      assert.equal(hoverText(hoverAt(h, uri, main, "Green(k)", "    vec.Color."), "variant segment"), "(variant) vec.Color.Green(i32)");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

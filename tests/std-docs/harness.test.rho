@@ -4,7 +4,7 @@
 // `ex*` function rebuilds one doc example's exact stdout in code, the suite
 // pins it with eqStr, and the line prints after the check — the expectation
 // lives in code, never in a comment header. std/bench's example reads the
-// host clock inside bench::bench, so `rho test`'s deterministic engine
+// host clock inside bench.bench, so `rho test`'s deterministic engine
 // cannot run it; the Node doc-examples leg supplies the clock group there
 // and pins the example's exact laws (a non-negative min no greater than the
 // median, the requested work — never a wall number).
@@ -13,23 +13,23 @@ import "../../std/props.rho";
 import "../../std/test.rho";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test::Suite, label: string, want: string, got: string) -> test::Suite {
-  let s = test::eqStr(s, label, want, got);
+fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
+  let s = test.eqStr(s, label, want, got);
   print(got);
   s
 }
 
 fn exPropsCheck() -> string {
   let mut out = "";
-  let r = props::check(fn(v) => v >= 0, props::genI32(), 200, 42);
+  let r = props.check(fn(v) => v >= 0, props.genI32(), 200, 42);
   if r.pass {
     out += "pass\n";
   } else {
     out += "fail\n";
-    if let Option::Some(v) = r.failure {
+    if let Option.Some(v) = r.failure {
       out += "${v}\n";
     }
-    if let Option::Some(v) = r.shrunk {
+    if let Option.Some(v) = r.shrunk {
       out += "${v}\n";
     }
   }
@@ -38,37 +38,37 @@ fn exPropsCheck() -> string {
 
 fn exTestEqI32() -> string {
   let mut out = "";
-  let s = test::suiteNew();
-  let s = test::eqI32(s, "add", 3, 4);
-  let s = test::eqI32(s, "add ok", 2, 2);
-  out += test::report(s) + "\n";
-  out += "${test::checked(s)}\n";
-  out += "${test::failed(s)}\n";
-  out += "${test::exitCode(s)}\n";
+  let s = test.suiteNew();
+  let s = test.eqI32(s, "add", 3, 4);
+  let s = test.eqI32(s, "add ok", 2, 2);
+  out += test.report(s) + "\n";
+  out += "${test.checked(s)}\n";
+  out += "${test.failed(s)}\n";
+  out += "${test.exitCode(s)}\n";
   out
 }
 
 fn exTestApprox() -> string {
   let mut out = "";
-  out += "${test::approxF64(1.0, 1.0000000000000002, 4, 0.0)}\n";
-  out += "${test::approxF64(1.0, 1.0000000000000002, 0, 0.0)}\n";
-  let s = test::approx(test::suiteNew(), "near", 1.0, 1.0000000000000002, 0, 0.0);
-  out += test::report(s) + "\n";
+  out += "${test.approxF64(1.0, 1.0000000000000002, 4, 0.0)}\n";
+  out += "${test.approxF64(1.0, 1.0000000000000002, 0, 0.0)}\n";
+  let s = test.approx(test.suiteNew(), "near", 1.0, 1.0000000000000002, 0, 0.0);
+  out += test.report(s) + "\n";
   out
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
-  let s = check(s, "props::check shrinks", "fail\n-487825820\n-1\n", exPropsCheck());
-  let s = check(s, "test::eqI32 continues", "add: want 3, got 4\n2\ntrue\n1\n", exTestEqI32());
+  let s = test.suiteNew();
+  let s = check(s, "props.check shrinks", "fail\n-487825820\n-1\n", exPropsCheck());
+  let s = check(s, "test.eqI32 continues", "add: want 3, got 4\n2\ntrue\n1\n", exTestEqI32());
   let s = check(
     s,
-    "test::approxF64 ulps",
+    "test.approxF64 ulps",
     "true\nfalse\nnear: want 1.0, got 1.0000000000000002 (off by 1 ulp)\n",
     exTestApprox(),
   );
-  if test::failed(s) {
-    println(test::report(s));
+  if test.failed(s) {
+    println(test.report(s));
   }
-  test::exitCode(s)
+  test.exitCode(s)
 }

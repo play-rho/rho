@@ -21,7 +21,7 @@
   `#`、宽度、`.prec`、类型），每个元素至多一次，放错位置即在其字符处
   报 E0100，检查器拒绝每个类型不接受的说法（E0200）：对 `bool` 用
   `,`、`#` 没有进制类型、动态部分不是 `i32`。与之同来的还有
-  **`fmt::roundHalfAway(v, digits)`**——回答眼睛问的十进制问题：能读
+  **`fmt.roundHalfAway(v, digits)`**——回答眼睛问的十进制问题：能读
   回 `v` 的最短十进制——正是模板拼出的数字——在该数位上舍入，平局
   远离零，结果是最接近该十进制的 f64（`roundHalfAway(2.675, 2)` 是
   `2.68`，而 `${2.675:.2}` 是 `2.67`，因为二进制的 2.675 其实是
@@ -119,10 +119,10 @@
   没有 derive，没有属性语法（第 32 条的答案，用于第 37 条）。两个
   trait 就住在 `Json` 类型旁边：`trait ToJson { fn toJson(self) -> Json; }`
   与 `trait FromJson`，后者唯一的方法是一个像 `From` 那样的转换函数——
-  impl 头命名类型（`impl json::FromJson for P`），`fn fromJson(v: Json) ->
+  impl 头命名类型（`impl json.FromJson for P`），`fn fromJson(v: Json) ->
   Result[P, JErr]` 不收 `self`。一次 `.toJson()` 调用、一个限定名界限
-  （`T: json::ToJson` / `T: json::FromJson`——类型参数界限现在可以解析
-  带模块限定的 trait 名，沿用每个导入类型的法律）、一次 `dyn json::ToJson`
+  （`T: json.ToJson` / `T: json.FromJson`——类型参数界限现在可以解析
+  带模块限定的 trait 名，沿用每个导入类型的法律）、一次 `dyn json.ToJson`
   转换、或新的读取入口 `json.parseAs[T](text)`——parse 加解码，一次
   调用——都会在程序第一次需要它时为具体类型就地合成编译器提供的 impl，
   每个类型一个函数，从不需要的类型分文不付。用户的 impl（两个 trait
@@ -143,7 +143,7 @@
   递归形状会终止（转换的签名先于其体检查注册，于是穿过 `Option` 的
   `Chain` 按名字解析自己的嵌套需求）。例 39 的管线变成了这次往返：
   CSV 表进来，规范化 JSON 数组出去，文档读回它来自的记录并做不动点
-  校验——手写的 `Json::Obj` 成员消失了。由
+  校验——手写的 `Json.Obj` 成员消失了。由
   `tests/language/json-synthesis.test.rho`、编译器套件的
   `json-synthesis.test.ts` 与七个新的 `json/*` claimcheck 探针
   （docs/status.md 的 `## json` 节）钉住；spec/overview 的
@@ -162,7 +162,7 @@
   ——绝不陷阱、绝不回绕、任何算术调用都不会失败。表面：
   `fromI64` 与 `fromI64Scaled`（分的构造器）、带标度合成的
   `add`/`sub`/`mul`（mul 落在标度之和、封顶 18）、接受
-  `Round::HalfAway`（平局远离零）或 `Round::Banker`（平局取偶）的
+  `Round.HalfAway`（平局远离零）或 `Round.Banker`（平局取偶）的
   `div` 与 `quantize`、向零的 `trunc` 与 `round`、带值相等性的
   `compare`（`impl Eq` 对齐标度，`0.1 + 0.2 == 0.3` 照字面成立；
   `impl Add`/`Sub`/`Mul`/`Cmp` 让金额读作数学）、`fromString`——严格的
@@ -379,7 +379,7 @@
   `Array.new(count, fill)` 是长度为 `count` 的数组，每个槽位都持有同一个
   只求值一次的值，因此 `fill` 的类型必须是值语义或不可变的——标量、
   `byte`、`char`、`bool`、`string`、元组与枚举（`Array.new(n,
-  Option::None)` 完全合法：各槽位共享同一个对象，而这些类型没有谁能被
+  Option.None)` 完全合法：各槽位共享同一个对象，而这些类型没有谁能被
   就地修改）。可变引用类型——结构体、`Array`、`Map`、`Set`、`Bytes`、
   `dyn`——会被拒绝，并点名修复写法：`'Point' is a mutable reference
   type: every slot would alias one object; build the elements with
@@ -452,7 +452,7 @@
   把第 k 个幸存者与 `ys[k]` 配对并在较短一侧停止，`lazyFlatten(v)` 按
   片序回答各片的元素，`take` 约束的是片。分配法则依旧——产物自己的
   数组是唯一的堆流量，管线从不物化——每个答案都与急切孪生
-  （`arrays::zip`/`concat`/`flatten`、先过滤后循环）并排钉在驱动里，
+  （`arrays.zip`/`concat`/`flatten`、先过滤后循环）并排钉在驱动里，
   chunks/windows 由 `tools/std.test.mjs` 的 JS 切片谕示重算；新文档示例
   随 collections std-docs 套件落地，claimcheck 探针
   （`std-law/iter-lazy-producers-leakfree`）把整条法则经真实管线
@@ -508,7 +508,7 @@
   0x00 分隔符上的 COBS 字节填充（每 254 字节至多一字开销、无转义，
   帧恰好就是 `readUntil(0)` 交出的序列），以及 std/hash 上的 CRC-32
   校验和成帧（校验和对原始载荷计算，先验证后作答）。每次解码都骑
-  `From[io::IoErr]` 桥，报告失败**元素**的起点；编码器与解码器是
+  `From[io.IoErr]` 桥，报告失败**元素**的起点；编码器与解码器是
   `Encoder`/`Decoder` 的 `mut self` 方法（自由函数的参数拼不出
   `mut`），成帧半区是对整缓冲区的全函数。验收：一帧录制的串口帧
   ——固定的 36 字节序列、按 UART 链路原样携带、由
@@ -545,11 +545,11 @@
 - **`std/securerandom` —— 经一个 extern 读取宿主的安全字节源** ——
   `secureBytes(n)`，即 `std/random` 明言拒绝伪造的能力：单元声明
   `rho_securerandom` 的 extern，只裹一条法则——`n <= 0` 不经宿主调用、直接
-  钳制为空 Bytes（`arrays::repeat` 声明的钳制法则）。它记录的两个宿主是浏览器的
+  钳制为空 Bytes（`arrays.repeat` 声明的钳制法则）。它记录的两个宿主是浏览器的
   `crypto.getRandomValues`（Web Cryptography API）与 Node 的 `crypto.randomBytes`；
   其它宿主自绑自己的组——`rho run --extern rho_securerandom=<shim.mjs>`，或
   携带 `{ rho_securerandom: ... }` 的导入对象（raw 形式绑定 wasm 字段，拼法为
-  `securerandom::secureBytesHost`；宿主加载器在缺 plain 名时都会剥去 `file::`
+  `securerandom.secureBytesHost`；宿主加载器在缺 plain 名时都会剥去 `file.`
   限定）。拒绝法则：`rho run` 默认不绑 securerandom 组，没有该能力的宿主会在
   实例化时失败，缺失导入的错误点名 `rho_securerandom`——绝不静默降级成弱流、
   绝不回零、绝不退化为伪随机；只导入而不取数的模块则完全不携带该导入（死
@@ -580,11 +580,11 @@
   枚举构造器默认在非导出函数上依然合法，E0201）。签名帮助点名带
   默认的参数并显示其值（`fn pad(s: string, width: i32 = 8) -> string`）；
   悬停与 `rho doc` 按所写声明镜像。std 收拢了它的第一批旋钮位：
-  `hex::digitChar(d, upper = false)`、
-  `hex::encodeI32(v, digits = 8, upper = false)`、
-  `hex::encodeI64(v, digits = 16, upper = false)`，以及
-  `test::approxF64(a, b, maxUlps = 4, absTol = 0.0)` /
-  `test::approx(s, label, want, got, maxUlps = 4, absTol = 0.0)`——
+  `hex.digitChar(d, upper = false)`、
+  `hex.encodeI32(v, digits = 8, upper = false)`、
+  `hex.encodeI64(v, digits = 16, upper = false)`，以及
+  `test.approxF64(a, b, maxUlps = 4, absTol = 0.0)` /
+  `test.approx(s, label, want, got, maxUlps = 4, absTol = 0.0)`——
   原来拼写 `false`/`8`/`16`/`4, 0.0` 的调用点省略它们。
 
 - **指南开讲现代表面：工作中的切片、惰性视图与经 `dyn` 的派发** ——
@@ -601,32 +601,32 @@
   `dyn` 的法则就写在旁边的段落里。集合与 trait 两节配上对应的段落
   （中英双语，与每节相同的键法则），指南自己的钉如实移动：页上
   43 张卡片、43 个 playground 链接、433 个去重后的深链载荷。
-- **`bytesio::repeat(value, count)` —— n 个同一取值字节的构建器** ——
+- **`bytesio.repeat(value, count)` —— n 个同一取值字节的构建器** ——
   线格式反复手写的平面填充：一个全新的 `Bytes`，每个字节都持有
   `value` 的低 8 位（`value & 0xFF`，与写入器同一掩码法则——
   `writeU8(buf, v)` 就是 `repeat(v, 1)` 的单字节孪生），`count` 为零
-  或负数时回答空缓冲（`arrays::repeat` 声明的钳制法则，
+  或负数时回答空缓冲（`arrays.repeat` 声明的钳制法则，
   `Bytes.new(count)` 的容量下限照常生效）。促成它的清点在
   `42-video-motion.rho`、`63-video-write.rho` 和 video 单元自己的驱动
   里数到了同一个 `fn fill(n, value) -> Bytes` push 循环——三者构建的
   都是 Y4M 的色度平面——如今每个现场都是一次调用。单元升到 1.4.0，
   模块头的 append-only 段落点名了这个新起点，bytesio 驱动钉住填充、
   掩码（261 落成 5，-1 落成 255）与两个钳制分支。
-- **`hex::encodeI32` / `hex::encodeI64` —— 一个整数的无符号位型转十六
+- **`hex.encodeI32` / `hex.encodeI64` —— 一个整数的无符号位型转十六
   进制** —— 半字节循环反复重造的单字拼写：`v` 的无符号位型转十六
   进制，最高半字节在前，左侧补零到至少 `digits` 位（下限而非上限——
-  正是 `text::padStart` 的法则；答案永不为空，零编码为 "0"），大小写
+  正是 `text.padStart` 的法则；答案永不为空，零编码为 "0"），大小写
   由 `upper` 选择，与本单元其余编码器一致。促成它的清点数到了
   `70-text-encodings.rho`（UTF-16 单元四位数、码点最窄宽度）、
   `73-bytesio-format.rho`（单字节两位数）、两个示例的测试钉，以及在
-  同一套算术上拼出的定宽摘要对 `std/hash::u32Hex`/`u64Hex`——一个
+  同一套算术上拼出的定宽摘要对 `std/hash.u32Hex`/`u64Hex`——一个
   函数如今全部覆盖，使之成立的是无符号位型法则：负 i32 是它的补码位
-  （`encodeI32(0 - 1, 8, false)` 是 "ffffffff"），与 `bits::u32Decimal`
+  （`encodeI32(0 - 1, 8, false)` 是 "ffffffff"），与 `bits.u32Decimal`
   以十进制打印的是同一个视图，64 位孪生回答摘要宽度
   （`encodeI64(0 - 1i64, 16, false)` 是 "ffffffffffffffff"）。单元升到
   1.2.0；codec 驱动钉住单字拼写、两个下限分支、各种请求下的零、
-  `INT_MIN` 与 `i64::MIN` 的无符号视图，以及同一字的大小写。
-- **`omap::omapGetOr(m, k, fallback)` —— omap* 语感下的内建 Map
+  `INT_MIN` 与 `i64.MIN` 的无符号视图，以及同一字的大小写。
+- **`omap.omapGetOr(m, k, fallback)` —— omap* 语感下的内建 Map
   `getOr`** —— `k` 处的值，无等价键时回答 `fallback`，一次调用承载
   计数读取反复逐行拼写的 `omapGet(m, k).unwrapOr(fb)` 法则（排行榜的
   累计分就是那个形态）。与单元其余部分同一等价法则——恰当下界槽位
@@ -635,11 +635,11 @@
   没有惰性实参；文档如实说明）。单元升到 1.2.0，延续其头部自 1.1 起
   记录的对齐计划；omap 驱动钉住计数循环、每个命中分支，以及未命中与
   空映射的回退。
-- **`json::getOr` / `json::atOr` —— 树上的回退读取** —— 内建 Map 的
+- **`json.getOr` / `json.atOr` —— 树上的回退读取** —— 内建 Map 的
   `getOr` 法则搬到 JSON：`getOr(doc, key, fallback)` 回答 `key` 下的
   值（字符串键，`get` 自己的查找与重复键法则），`atOr(arr, i,
   fallback)` 回答 `i` 处的元素（`at` 自己的边界法则），未命中时回答
-  调用者的值——`getOr(doc, "absent", json::Json::Null)` 把一次路径
+  调用者的值——`getOr(doc, "absent", json.Json.Null)` 把一次路径
   读取变成一个值，其后的每个形态问题都以 None 作答，现场无需逐点
   match。促成它的清点数到了文档遍历反复手写的同一个 Option 舞步助手
   （`69-json.rho` 的 `value()` 与它的钉就是那个形态），与 `Map.getOr`
@@ -660,7 +660,7 @@
   是调用点会陷入陷阱的边界分配失败报告。签名来自模块 `rho_abi` 段的导入
   表，表覆盖到的每个声明 extern 各得一个包装器（字段查找沿用
   `rho run --extern` 的法则：先查精确的 wasm 字段名，再查导入文件里的
-  extern 去掉 `file::` 限定后的裸名），于是没有声明对应的表项会被忽略，
+  extern 去掉 `file.` 限定后的裸名），于是没有声明对应的表项会被忽略，
   而模块声明了、表却没覆盖的 extern 保持未绑定，得到点名式的缺失导入
   错误——这份配对清单现在会排除类型化表真正覆盖的配对，而不是把未覆盖
   命名空间里的每一对都列出来。富结果只要不是自然形态就是一个指名
@@ -737,8 +737,8 @@
   占首槽的调用、缺模块时点名补救的拒绝，以及新的声明文本。
 - **`rho init` 的脚手架读起来就是这门语言自己的代码** —— 生成的 `src/main.rho` 以现在的写法
   打印：内建 `println` 配普通字符串（`println("hello, world")`），不再是插
-  值问世之前的权宜之计（`let mut spec = fmt::spec(); spec.prec = 0;
-  println(fmt::str("hello, world", spec))`），其正文注释教的是 Spec 默认精
+  值问世之前的权宜之计（`let mut spec = fmt.spec(); spec.prec = 0;
+  println(fmt.str("hello, world", spec))`），其正文注释教的是 Spec 默认精
   度对普通字符串的截断——字符串插值早已解决的老问题。导入教学保留为头部注
   释（std 是内建依赖、其条目以限定名使用、相对导入按本文件所在目录解析）；
   程序的可观察行为不变（`rho run` 打印 `hello, world`，冒烟测试开箱即绿），
@@ -759,7 +759,7 @@
   共用的基准校验器）。
 - **语言服务器的跨文件接缝：声明单元的其余导入方、按名检索 std 表面、工具链
   std 对重命名只读** —— references 与 rename 的反向行走改以"声明单元"为钥，
-  而非打开的文档：在 main.rho 的使用点上重命名 `lib::helper`，现在连
+  而非打开的文档：在 main.rho 的使用点上重命名 `lib.helper`，现在连
   main.rho 的兄弟导入方（同样导入 lib.rho 的 other.rho）一起改（旧实现会漏
   掉它们、留下编译不过的工程）；导入方候选来自三个有界、按路径去重的集合
   ——声明文件所在目录及其项目树、会话中打开的文档（无工作区根时，依赖单元
@@ -767,7 +767,7 @@
   项目里的磁盘导入方）——每个候选仍须通过最终裁决（其项目检查必须真正加载
   声明文件），并预先过滤到真实的导入行（`import "std/text"` 命中，文档注释
   的提及或 `mytext.rho` 永不命中），与正向检查同一份备忘缓存。std 单元双向
-  参与：从主文件对 `text::toUpper` 的 references 抵达 std 源文件里的声明与
+  参与：从主文件对 `text.toUpper` 的 references 抵达 std 源文件里的声明与
   项目里的其余导入方；从打开的 std 单元声明的 references 抵达会话中的导入
   方。重命名永不修改工具链自带的 std：宿主注册的依赖根（内建 std）中的声明
   拒绝弹出重命名框并以拒绝信息点名出路，而 vendored std
@@ -808,12 +808,12 @@
   接数据指针读取）回答三路符号，每个运算符只读它与零的关系。混合类型操
   作数是指点明确的拒绝（`cannot compare values of type 'Bytes' and 'i32'
   with '<'`），聚合类型保持只等——`Array[T]` 与元组的排序照旧拒绝，原样
-  不变。`std/json::bytesCompare` 保留签名、手写循环消亡：函数体现在从运
+  不变。`std/json.bytesCompare` 保留签名、手写循环消亡：函数体现在从运
   算符读出，序列化器的规范键序逐字节不变（std 123/123；新表面逐一算子钉
-  死：前缀并列、双空、0x80+ 字节、拒绝信息，以及 `sort::sortBy` 对
+  死：前缀并列、双空、0x80+ 字节、拒绝信息，以及 `sort.sortBy` 对
   `Array[Bytes]` 的端到端排序）。
 - **std/iter 1.4：惰性视图——每个元素零分配的组合器** ——
-  `iter::lazy(xs)` 把数组包进一个 `Lazy[T, U]` 结构，整条管线都在字段里
+  `iter.lazy(xs)` 把数组包进一个 `Lazy[T, U]` 结构，整条管线都在字段里
   （根数组、filter 与 map 两个阶段闭包、两个在位标志、`take` 的存活上
   限）；`.filter(p)` / `.map(g)` / `.take(n)` 以重建该结构的方式组合（每
   次包裹一次小分配，只有同类第二阶段组合时才分配一个闭包——绝不分配元素
@@ -827,7 +827,7 @@
   试原始元素（即使写在 map 之后——"测映射值"的读法留给 eager 孪生拼
   写）、`.map` 按书写顺序组合、`.take` 限定存活元素、视图持有根数组且从
   不改动它，驱动里每条答案都与 eager 孪生并列钉死。跨元素类型的投影是自
-  由函数 `iter::lazyMap[T, U, V]`（泛型 impl 的方法无法自带类型参数——单
+  由函数 `iter.lazyMap[T, U, V]`（泛型 impl 的方法无法自带类型参数——单
   元文档记录了这条语言边界与另外两条：不能部分实例化 impl，以及迫使"休
   眠恒等"设计的分支合流法则）。实测（lab/notes/std-iter-lazy.md，带吵闹
   机器警示）：100k i32 上 filter+map+sum——峰值页数与手写循环相同、管线
@@ -835,17 +835,17 @@
   函数值走间接调用（编译器去虚化杠杆，已记入路线图）。基准三件套与运行
   器在 `lab/iterlazy/`，记录在 `lab/results/lane-stditerlazy.json`。
 - **编辑器答上解析器丢掉的那个点，无方法提示亲手执行自己的药方** —— 在实参
-  列表内部敲下的点（编辑中的 `text::contains(s.trim()., "x")`）此前只能补全
+  列表内部敲下的点（编辑中的 `text.contains(s.trim()., "x")`）此前只能补全
   出通用关键字列表：解析器对点所在的语句恢复不出任何东西，也就没有可读接收
   者类型的字段访问。语言服务端现在对改写过的源码副本再检查一次——点号之后
   紧随一个占位成员名、已敲出的部分前缀被舍弃、点号及之前的每个跨度原样保留
   ——再检查沿用该文档自己的导入解析，接收者类型直接读自检查器自己的表；修
   复后的位置给出的答案与完好位置完全一致（接收者自身的方法面、排在其下的导
   入单元可调用函数、已敲前缀的过滤——泛型调用接收者也在内：实参列表里的
-  `iter::map(xs, fn(t) => t.len()).` 会给出 Array[i32] 的方法，`iter::sum`
+  `iter.map(xs, fn(t) => t.len()).` 会给出 Array[i32] 的方法，`iter.sum`
   以整调用形式在列）。方法糖拒绝也带来其提示所暗示的修复：提示点名恰好一个
-  导入单元自由函数的 E0206 拒绝（`'text::split' is a free function of an
-  imported unit; call it qualified with the receiver first: 'text::split(b,
+  导入单元自由函数的 E0206 拒绝（`'text.split' is a free function of an
+  imported unit; call it qualified with the receiver first: 'text.split(b,
   ...)'`）如今带上快速修复，把点调用改写成那个限定调用——接收者成为实参
   1，已写实参顺次跟随——而复数提示（多个单元都提供该名：属歧义，非机械选择）
   与改写无法原样搬移的接收者（调用结果、提示中的省略号拼法）依旧不给修复。
@@ -890,7 +890,7 @@
 - **语言服务器补上日常驾驶的缺口** —— std 函数的悬停把单元的文档注释带
   到签名上方（普通函数路径曾只有裸签名）；点号补全列出首参能接收该接收
   者的导入单元 pub 函数——签名代入类型实参、片段直接插入带接收者预填的
-  完整调用（`text::split(s, sep)`）——std 表面与方法 sugar 拼法一起可发
+  完整调用（`text.split(s, sep)`）——std 表面与方法 sugar 拼法一起可发
   现；导入文件的诊断按各自 URI 与坐标发布（问题面板把损坏文件列在它自
   己名下），并带所有权法则：打开的导入文件不被根文档的磁盘走查覆盖，导
   入被修、被删或根文档关闭时清除陈旧发布。逐次编辑的语义 token 刷新同
@@ -900,7 +900,7 @@
 - **方法调用 sugar 解析到导入的 std** —— 接收者自身表面（内建、impl、
   trait 方法、枚举词汇表）答不上的调用 `recv.name(args)` 解析到导入单元里
   首参能接收该接收者的同名自由函数：作用域里有 `import "std/text";` 时，
-  `s.contains(needle)` 调用 `text::contains(s, needle)`；对 std/iter 的
+  `s.contains(needle)` 调用 `text.contains(s, needle)`；对 std/iter 的
   `xs.map(fn(x) => x * 2)` 像任何调用一样从接收者推断泛型实例。接收者自身
   的表面永远赢，根文件函数绝不入候选，重载集走既有机器逐调用点解析，两个
   单元都适配同名时是点名两处签名的 E0205 歧义。sugar 能直接接手的接收者
@@ -950,17 +950,17 @@
   float 或 string 实参是指点明确的 E0200 统一拒绝，错元数是 E0206——
   不隐式加宽，无混合符号比较。常量折叠覆盖两种宽度的四个比较（折叠对
   指令逐位精确）。
-- **工效修复落地** —— `Option[T]::unwrap()` 成为陷阱式内建
+- **工效修复落地** —— `Option[T].unwrap()` 成为陷阱式内建
   （Some 回答载荷，None 结束运行并留下指名操作的 kind-8 陷阱记录；仅方法
   形式，Result 保留 unwrapOr 词汇）；`?` 现在骑上返回 Option 的函数里的
   `Option[T]` —— Some 解包为 v，None 返回 None，不经 From，在返回 Result
   的函数里骑 Option（及反向）依旧拒绝，消息同时点名两种类型；忘写的 std
-  或依赖导入终于直说 —— 不导入就写 `text::split(...)` 得到
+  或依赖导入终于直说 —— 不导入就写 `text.split(...)` 得到
   `unknown name 'text' — std/text exists but is not imported; add 'import
   "std/text";'`（修法本身是主消息；拼写错误保持朴素的 unknown 措辞，
   LSP/playground 的导入 quickfix 两种口音都收）；字符串 `<` 的拒绝消息指
-  出路（`import "std/text"` 之下的 `text::compare(a, b)`）；
-  `sort::byCmp(items, cmp)` 按 Cmp 符号法则排序（负 = a 在前，`impl
+  出路（`import "std/text"` 之下的 `text.compare(a, b)`）；
+  `sort.byCmp(items, cmp)` 按 Cmp 符号法则排序（负 = a 在前，`impl
   Cmp`/Rust `sort_by` 法则），"b 减 a" 的手顺写出来就是想要的降序 ——
   std/sort 1.5.0，稳定性在符号形式下钉死。
 - **Result main 失败时的错误载荷按值渲染，而不只是变体名** —— 失败行按
@@ -980,7 +980,7 @@
   `h.pop() -> Option[T]`、`d.pushFront/pushBack/popFront/popBack`——走在
   mut 位点法则之下（根上 `let mut`）；读者（`peek`、`len`、`isEmpty`、
   `front`、`back`、`capacity`、`toFrontArray`）取普通 `self`；pop 直接
-  回答元素，排空写成 `while let Option::Some(v) = h.pop()`。一操作一个
+  回答元素，排空写成 `while let Option.Some(v) = h.pop()`。一操作一个
   家：自由拼法删除而非转交（pqueue 1.1.0、deque 1.1.0），别名法则统一为
   mut 方法法则——改动经每一个别名可见，旧值版本制下"经一个绑定的 pop
   会静默清掉另一绑定的槽位"的皱褶不复存在。`Vec`/`Array` 内建方法保持
@@ -1003,7 +1003,7 @@
   fuzz 语法长出七个浅家族（切片视图、用户 Show 打印、mut-self 方法、
   From/? 链、轻闭包、索引字段写、字段 punning）。
 - **文档注释变得强大** —— 任何文档注释里指名真实条目的反引号片段都交叉
-  链接到它的页面锚点（三种引用形状：`std/<unit>`、`unit::item`、裸的同
+  链接到它的页面锚点（三种引用形状：`std/<unit>`、`unit.item`、裸的同
   单元名字），链接完整性测试对解析不了的片段构建即失败；`# Params` /
   `# Returns` / `# Errors` / `# Panics` 小节在条目上渲染为定义列表，在
   `rho doc` 与 LSP hover 里仍是可读的条目列表；搜索索引长出以名字与签名
@@ -1018,12 +1018,12 @@
   包根；安装是 npm 的事，编译器从不抓取，缺安装即清单错误并指名命令）。
 - **闭包参数在新手最先写的地方会推断了** —— 轻闭包 `fn(x) => x * 2` 在
   两类位置上从期望的 fn 类型拿到参数类型：内建枚举方法路径
-  （`Result::mapErr`、`Option::map`/`andThen`）与泛型调用点——非闭包实参
+  （`Result.mapErr`、`Option.map`/`andThen`）与泛型调用点——非闭包实参
   先把类型参数绑住，被推迟的闭包再读替换后的参数类型。什么都绑不住的
   参数保持诚实的墙，话术现在指向显式类型实参这颗阀门。
 - **std/pdf —— rho 会写 PDF 了** —— 文档构造器（页、矢量操作、三位小数
   拼写、在参数序号处拒绝）、`drawText`（base-14 Helvetica 快路径文本，
-  Latin-1/WinAnsi 映射法则）、`drawTextGlyphs`（走 `font::glyphPath` 的
+  Latin-1/WinAnsi 映射法则）、`drawTextGlyphs`（走 `font.glyphPath` 的
   诚实文本，advance+kern 笔距推进）与 `writePdf` 的确定性字节精确 xref
   布局。验证是真的：qpdf `--check` 干净，pdftotext 提取快路径文本而提不出
   字形轮廓文本，每个钉住的输出都与独立的孪生写入器逐字节对过。
@@ -1033,18 +1033,18 @@
   token（明暗双色）、新 chrome（顶栏、分组导航、抽屉、页脚），以及在新
   体系中重写且 zh 面完好的着陆页。
 - **一个 std 函数一个家** —— 兼容别名层在 npm 发布冻结它之前删除：
-  `sort::concat/slice/copyOf` → `arrays::*`、`iter::reverse` →
-  `sort::reverse`、`color::alphaOf/combineAlpha/blendChannel` → `image::*`
+  `sort.concat/slice/copyOf` → `arrays.*`、`iter.reverse` →
+  `sort.reverse`、`color.alphaOf/combineAlpha/blendChannel` → `image.*`
   （版本按 break-rides-minor 法则：sort 1.4.0、iter 1.1.0、color 1.1.0）。
-  `regex::split/replaceAll` 被判定不是别名——它们收一个模式，正是 regex
+  `regex.split/replaceAll` 被判定不是别名——它们收一个模式，正是 regex
   保留的操作。
 - **调用点显式类型实参：`id[i32](5)`、`Map.new[K, V]()`、
-  `Result::Err[T, E](e)`** —— 命名的被调用者（裸 `f`、模块路径、枚举变体
+  `Result.Err[T, E](e)`** —— 命名的被调用者（裸 `f`、模块路径、枚举变体
   构造器或内建构造糖）可在调用的 `(` 之前携带 `[T, U]` 列表；它按位置映射
   到被调用者的类型参数上，且可以是它们的前缀——每个写出的实参被固定，
   尾部继续从调用实参推断，调用方的期望依旧不绑任何东西。这解锁零样本
   构造器（`newStack[i64]()`、`Map.new[string, i32]()`、`Array.new[T](n)`、
-  `Result::Err[i32, string](e)`、`Option::None[i32]()`）。解析从不改写
+  `Result.Err[i32, string](e)`、`Option.None[i32]()`）。解析从不改写
   索引形状——仅当列表拼出类型且紧跟 `(` 时才消费，所以 `a[i]`、
   `xs[a..b]` 与 `fns[0](x)` 保持原义——列表不能意指的每个被调用者都在新
   E0220 家族里拒绝，指名它是什么、能用的拼法是什么。
@@ -1054,10 +1054,10 @@
 - **ParseErr.pos 指名跨过的那一位数字** —— 整数越界现在报告第一个使其
   无可表示值的数字（"2147483648" 停在下标 9，"-2147483649" 停在 10），
   经对独立 BigInt 参照的 3788 输入差分扫描验证。
-- **std/text 学会折行** —— `text::breakPoints` 在精选的 UAX #14 子集下
+- **std/text 学会折行** —— `text.breakPoints` 在精选的 UAX #14 子集下
   回答裸的"之前可断"位置（每个空格串在其末尾一个机会，Han/平假名/片假名
   连续段内每一对，CJK 与拉丁相遇的文种行边界），禁则守卫否决 13 个开括号
-  之后与 27 个闭括号之前的断点；`text::lineBreaks(text, maxWidth, measure)`
+  之后与 27 个闭括号之前的断点；`text.lineBreaks(text, maxWidth, measure)`
   在这些块上贪心首适应，带调用方提供的量测器（字符网格，或真实排版用的
   std/font advance+kern），尾部 ASCII 空白被削去，超宽的不可断块独占一行
   ——绝不丢弃、绝不劈开。text 1.6.0。
@@ -1095,13 +1095,13 @@
   字符下标，绝不对敌意字节陷阱）、整数 HSL 对（四舍五入、360 回绕）、
   t 取 0..255 的定点 `mix(a, b, t)`、WCAG 对比度 x100（黑白恰为 2100），
   以及其 base 16 直接读自具名常量的终端 `ansi256`/`ansi16` 最近匹配法则。
-- **字符串插值里的格式规约（`"${expr:spec}"`）** —— 逐旋钮的 std/fmt::Spec
+- **字符串插值里的格式规约（`"${expr:spec}"`）** —— 逐旋钮的 std/fmt.Spec
   语义：浮点上 `.N` 是精确定点形（对二进制值远离零取整——`0.125:.2` 是
   `0.13`、`2.675:.2` 是 `2.67`、`-0.001:.2` 打印 `0.00`），字符串上是按
   字符的安全截断；`N` 是最小宽度（数字右对齐、字符串/`bool`/`char`
   左对齐），`<` 强制左，`0` 在符号后补零（`-42:08` 是 `-0000042`），`+`
   恰好给不打印 `-` 的体加前缀，`x`/`X`/`o`/`b`/`d` 选进制。旋钮按 Rust
-  顺序从左向右读；`::` 路径调用与结构体字面量的字段冒号绝不被读成规约；
+  顺序从左向右读；`.` 路径调用与结构体字面量的字段冒号绝不被读成规约；
   坏语法在编译期拒绝（E0100），不适用于表达式类型的规约在类型检查拒绝
   （E0200），既无内建形式也无 `Show` impl 的堆类型保持点名该 trait 的
   指名拒绝。
@@ -1133,7 +1133,7 @@
   拒绝。`return` 可以是不带花括号的 match 分支体，且可证明发散的分支不向
   汇合贡献类型。顶层常量：`const NAME: T = EXPR;`（注解必需；`pub` 接受
   且无效——常量没有可导出的运行期存在；初始化表达式必须是标量字面量并
-  遵守注解；每个使用点内联字面量；常量混编为 `module::NAME` 并走普通导入
+  遵守注解；每个使用点内联字面量；常量混编为 `module.NAME` 并走普通导入
   法则）。E0217 是新家族；LSP 长出关键字、整形片段、常量 hover/补全/
   大纲符号、导航、重命名与 workspace 符号。
 - **bench 页：rho 对 JavaScript，在你的浏览器里实时跑** —— 实验室的四个
@@ -1182,11 +1182,11 @@
   经 `errMsg` 回答指名的 `FontErr`——绝不陷阱。API：`faceNew(data) ->
   Result[Face, FontErr]`、`glyphPath(face, codepoint)` 与 `glyphPathById`、
   `metrics(face, size)`、字体单位的 `advance`/`kern`，以及 `pathPoly`/
-  `pathPolyT`——Path 经 `geom::flattenQuad` 展平为可直接喂给
-  `geom::fillRings` 的 `geom::Poly`。
+  `pathPolyT`——Path 经 `geom.flattenQuad` 展平为可直接喂给
+  `geom.fillRings` 的 `geom.Poly`。
 - **std/geom + std/svg：弧线与描边** —— std/geom 的
   `strokeOutline`/`strokePath` 把一条折线转成描边覆盖的填充轮廓：开放路径
-  两端的 `LineCap::Butt/Round/Square`、每个角的 `LineJoin::Miter/Round/
+  两端的 `LineCap.Butt/Round/Square`、每个角的 `LineJoin.Miter/Round/
   Bevel`、SVG 的 miter 上限法则，以及零长子路径法则（butt 无、round 圆盘、
   square 方块）。std/svg 的 `A`/`a` 加入子集——W3C 端点到圆心转换（相同
   端点省略该段、零半径退化为 lineto、负半径取绝对值、越界半径按附录
@@ -1218,7 +1218,7 @@
   新鲜单字符字符串，`s += c` 原位追加裸 `char`（摊销的，无中间单值字符串）。
   `+` 保持仅限字符串：`s + c` 被拒并点名两个可行拼法。
 - **LSP lint 语出 W0206：直接引用环** —— 把结构体值存进自身槽位的赋值或
-  `push`（`a.next = Option::Some(a);`、`a.kids.push(a);`）是引用计数无法
+  `push`（`a.next = Option.Some(a);`、`a.kids.push(a);`）是引用计数无法
   释放的引用环，该形状现在在写入处被检查；消息点名修法——一侧改用
   `weak`（`weak_new`/`weak_upgrade`）或移除自引用。正当形状按声明的理由
   保持安静：链式步进、字段写回、`weak` 拼法、自引用类型定义，以及两步
@@ -1264,8 +1264,8 @@
   单元版本与弃用阶梯，`tools/release-gate.mjs` 以硬性绝不发布法则跑全套。
   workflow 长出第五个公共包（`@play-rho/vite-plugin`），/bench 页发布诚实
   的引擎记录。
-- **示例：`fmt::spec()` 的列设置之舞消失** —— 五个表格示例现在每列拼一条
-  不可变结构体更新——`let col = fmt::Spec { prec: 4, ..fmt::spec() };`——
+- **示例：`fmt.spec()` 的列设置之舞消失** —— 五个表格示例现在每列拼一条
+  不可变结构体更新——`let col = fmt.Spec { prec: 4, ..fmt.spec() };`——
   乘结构体更新语法；打印字节照旧钉死。具名/关键字实参经权衡后拒绝承担此
   重负。
 - **TypeScript 边界上的 i64 是 `bigint`，由测量决定并钉死** ——
@@ -1292,7 +1292,7 @@
   描边——子集之外的任何东西都解析为指名的 `SvgErr`（`Unsupported` 点名
   字母、`Malformed` 点名字符、`errPos` 给出 `d` 内下标），绝不猜测形状，
   且路径行走完全结束后才动第一个像素。新单元，1.0.0。
-- **std/video 写出 y4m** —— `video::write(spec, frames)` 恰好发射一条规范
+- **std/video 写出 y4m** —— `video.write(spec, frames)` 恰好发射一条规范
   流：按 ffmpeg 自己的参数顺序排的头行（对 ffmpeg 生成的文件逐字节验证），
   随后每帧一条裸 `FRAME` 行加平面字节。颜色标签是读取器接受的两种
   （C420mpeg2、Cmono）；site 变体重写为 C420mpeg2——重写不携带的头细节
@@ -1354,7 +1354,7 @@
   （完整的无符号十进制文本）。静默回绕算术法则不动。
 - **`std/case`** —— 新单元，承载字节转换够不到的字母块上 Unicode 的简单
   一对一大小写映射（Latin-1 Supplement、Latin Extended-A/B、希腊与科普特、
-  西里尔）。`case::upper` 与 `case::lower` 对表二分；完整映射不是一对一的
+  西里尔）。`case.upper` 与 `case.lower` 对表二分；完整映射不是一对一的
   字符（ß、多字符情形）与块外的一切原样通过。该单元刻意可选加入：目标
   表乘在字符串字面量里，把它们留在 `std/text` 之外，文本导入者的未用导入
   DCE 预算毫发无损。
@@ -1534,10 +1534,10 @@
   `b.getUnchecked(i)`：与 `b.set(i, v)` 相同的形状与值法则（i32 存低八
   位），不发射检查，越界在沙箱内未定义，与 Array 对的契约一样记载在案。
 - **std 去重集** —— demo 工具与 std 单元一直私自手搓的助手成为已发布
-  API，各自的孪生删除：`text::utf8Width` 与 `text::utf8Push`、
-  `bytesio::bomSkip` 与 `bytesio::peek`（下标 i 处的字节，越界答 −1——
-  bytesio 的无陷阱法则）、已发布的 `hex::digitVal`/`hex::digitChar`，以及
-  `text::isAsciiDigit`/`isAsciiHex`/`isAsciiWhitespace`——空白法则刻意是
+  API，各自的孪生删除：`text.utf8Width` 与 `text.utf8Push`、
+  `bytesio.bomSkip` 与 `bytesio.peek`（下标 i 处的字节，越界答 −1——
+  bytesio 的无陷阱法则）、已发布的 `hex.digitVal`/`hex.digitChar`，以及
+  `text.isAsciiDigit`/`isAsciiHex`/`isAsciiWhitespace`——空白法则刻意是
   四字符的 JSON/词法布局集，不是六字符的 trim 规则。
 - **`@play-rho/vite-plugin`：在 vite 应用里直接导入 `.rho` 文件** —— 每个
   `.rho` 导入在构建期以 CLI 所用的同一项目解析编译，wasm 二进制作为构建
@@ -1716,9 +1716,9 @@
   BMP）与 `\u{...}`（一至六位十六进制，全范围）。转义必须指名 Unicode
   标量值：代理半区与 U+10FFFF 之上的一切都是编译错误，span 覆盖转义扫到
   之处，紧挨着畸形形状。两种形式在插值与字符字面量中都可用。
-- **字符串与字节互换** —— `string::from_bytes(b)` 把 `Bytes` 缓冲按
+- **字符串与字节互换** —— `string.from_bytes(b)` 把 `Bytes` 缓冲按
   UTF-8 解码并回答 `Option[string]`（除非良构 RFC 3629 否则 None）；
-  `string::from_bytes_lossy(b)` 总是构建字符串，按 MAXIMAL 病态子序列
+  `string.from_bytes_lossy(b)` 总是构建字符串，按 MAXIMAL 病态子序列
   各替换一次 U+FFFD（WHATWG / Unicode 建议实践）；`s.intoBytes()` 把字符
   串字节移动进恰好长度的新鲜 `Bytes` 并消费该字符串。三者都消费输入。
 - **转换表补齐** —— `byte as f32` 与 `byte as f64` 有了定义，乘无符号
@@ -1764,7 +1764,7 @@
   保留。
 - **match 穷尽性跨分支的嵌套模式联合判定** —— 变体被覆盖当某个无守卫
   分支命中它且每个载荷列被联合覆盖，于是带互补 `Inner` 载荷的两臂与
-  `Outer::Z` 并列即为穷尽（逐臂测试曾要求一个模式覆盖全类型）。结构体
+  `Outer.Z` 并列即为穷尽（逐臂测试曾要求一个模式覆盖全类型）。结构体
   被匹配值的 match 走同一机制。守卫、范围与浮点字面量绝不贡献，对抗形状
   上递归预算回答"未证明"。
 - **可被宿主调用的模块** —— 根模块的 `pub fn` 以其自己的名字编译为 wasm
@@ -1880,12 +1880,12 @@
 - **`std/sort` 长出两个集合役马** —— `retain(a, keep)` 原位紧缩（稳定，
   与 `sortBy` 完全一致；拷贝出的数组值按记载的集合别名法则共享紧缩），
   `concat(a, b)` 追加进新数组、双输入原封不动，`slice(a, start, end)` 按
-  `text::substring` 的同款边界法则拷贝收敛子区间。单元版本升至 1.1.0
+  `text.substring` 的同款边界法则拷贝收敛子区间。单元版本升至 1.1.0
   （fmt 同升）。
 - **模块×WASI 故事的 std 侧在每个腿上钉住** —— 一个导入 `std/json` 的
   程序的同一批字节四种方式运行（两条 wasmtime 路径、node:wasi、浏览器
   shim），stdout 与退出状态相同；诚实的拒绝钉住（`--oom-hook` 构建在
-  裸 wasmtime 下无法加载，点名 `rho::oom`）；vite 插件的 `stdRoot` 模式
+  裸 wasmtime 下无法加载，点名 `rho.oom`）；vite 插件的 `stdRoot` 模式
   也在 dev-server 路径上钉住。
 - **基准数字一条命令、一条数据路** —— `pnpm bench` 写
   `lab/results/baseline.json`、留一份带日期副本、刷新预构建 Rust 模块；
@@ -1916,10 +1916,10 @@
   `isAsciiAlpha` 加入。字节层扫描器在解释点以 `c as byte as char` 转换
   其窥视字节：拼作 -1 的 EOF 乘低 8 位落到 U+00FF，不属于任何接受集，每条
   记载的答案在转换后幸存。
-- **std/fmt::fixed(v, decimals)**（fmt 1.1.0 → 1.2.0，加法）—— 小数点后
+- **std/fmt.fixed(v, decimals)**（fmt 1.1.0 → 1.2.0，加法）—— 小数点后
   恰好 `decimals` 位，远离零平局，对 toFixed 逐位精确，带定点路径刻意
   缺失的那条法则——THE SNAP：舍入后幅值为零的值丢掉负号，-0.001 在 2 位
-  小数处是 "0.00"，绝不是 "-0.00"。不搭 Spec；`fmt::f64` 本身不动（它的
+  小数处是 "0.00"，绝不是 "-0.00"。不搭 Spec；`fmt.f64` 本身不动（它的
   "-0.00" 拼法就是 toFixed 的）。
 - **结构体字面量中的字段 punning** —— `P { x, y }` 成为语言形式：裸
   标识符字段意为 `field: field`，字段名绑到作用域内同名值。punning 在
@@ -1934,7 +1934,7 @@
   措辞）。Array 方法表面长出 `insert(at, v)`、`removeAt(at)` -> T、
   `contains(v)`/`indexOf(v)`、`first()`/`last()` -> Option[T]、`clear()`
   与 `truncate(n)`（收敛，绝不陷阱）。std 侧：std/arrays 1.0.0
-  （concat/slice/copyOf 自 std/sort 1.2.0 → 1.3.0 迁出，三条 `sort::`
+  （concat/slice/copyOf 自 std/sort 1.2.0 → 1.3.0 迁出，三条 `sort.`
   拼法保留为转交别名，另加 `repeat`、钉死步进法则的 `range`——步 0 答
   空、端点排除——与 `joinChars`），std/iter 1.0.0（Array[T] 上的急切
   组合器：map/filter/fold、三个具体求和、带首同法则的 maxBy/minBy、
@@ -2100,10 +2100,10 @@
   属于 `main` 和示例；失败行由编译器合成的 `Show` 打印——`error:
   Font(Truncated("…")) at example.rho:29:9`，变体名、载荷与位置。落地到
   仍在手写跨越的单元：std/svg 在顶部声明一次
-  `From[geom::GeomErr] for SvgErr`，五处几何跨越点读起来就是普通的调用；
-  std/design 以同样的方式把 `GeomErr` 桥进 `DesignErr::GeomErr`（四处）；
+  `From[geom.GeomErr] for SvgErr`，五处几何跨越点读起来就是普通的调用；
+  std/design 以同样的方式把 `GeomErr` 桥进 `DesignErr.GeomErr`（四处）；
   std/image 的 IDAT 解压与 std/audio 的 dsp 跨越丢掉手写的包装助手，换
-  成桥（`From[InflateErr] for ImageErr`、`From[dsp::DspErr] for
+  成桥（`From[InflateErr] for ImageErr`、`From[dsp.DspErr] for
   AudioErr`——频谱调用唯一可能撞上的 dsp 拒绝是尺寸法则，这里答作
   `BadParams`）；每个拒绝与包装助手写的逐字节相同，design 与 svg 的
   驱动新增桥接拒绝探针（一个非有限坐标在 std/geom 内部被拒，落成包装
@@ -2362,7 +2362,7 @@
   （峰值线性内存 fir 685 → 257 页、fnv 45 → 17）；均匀常量填充保留其一
   指令 `memory.fill`，识别不能证明的每种形状保留其 push。
 - **std 源码把位工作拼写为编译器的整数位内建** —— 凡旧形式是某条内建的
-  精确手工模拟处（bitset::count 的 `popcount`、hash 与 random 各轮步的
+  精确手工模拟处（bitset.count 的 `popcount`、hash 与 random 各轮步的
   `shr_u`/`rotl`、字节写入器推 `shr_u(k)` 抽取）；摘要、流与生成文件由
   既有套件钉住不变。
 - **网站上每个可运行的 rho 代码卡都在 playground 打开** —— 每张卡的
@@ -2372,7 +2372,7 @@
 - **展示示例达到质量标准** —— 每个文件都有"说清它教什么的标题、单主题形状、
   地道的 std 用法"；Result-match 金字塔坍缩为 `?` 链（main 不能返回
   `Result`，示例改为教那个形状）；防御性的 `0 - 1` /
-  `math::acos(0.0 - 1.0)` 拼法处处消失（`-1` 与 `-1.0` 能编译）；除随
+  `math.acos(0.0 - 1.0)` 拼法处处消失（`-1` 与 `-1.0` 能编译）；除随
   重写重新推导的 expect（`02`、`20`）外输出逐字节相同。
 - **`rho_abi` 自定义节携带每个导出函数的源参数名，生成的 TypeScript
   表面拼写它们（ABI 版本 2）** —— raw 声明、ES 模块 glue 的声明与
@@ -2385,7 +2385,7 @@
   ——从 workspace 根 package.json 推导。
 - **std 库的 API 文档补齐，并保持如此** —— 25 个单元里曾有
   65 个空文档格（std/checked 的全部算术表面、编解码器与解析器的错误形状、
-  值形状、`text::compare`、`bytesio::loadBE`）；每个格子现在都带精确的
+  值形状、`text.compare`、`bytesio.loadBE`）；每个格子现在都带精确的
   `///` 行，trait 与 impl 方法携带自己的 doc 字段，`tools/std-doc.test.mjs`
   对任何空的 pub 表面文档格失败。
 - **playground 把标准库当作始终可导入** —— 敲下 `import "std/json";` 的
@@ -2452,10 +2452,10 @@
   属性保持 `"RhoError"`。调用方：`load` → `loadApp`，错误类 →
   `AppRhoError`。尚无已发布之物，所以这是干净断裂，不是弃用周期。
 - **std 清理，行为一致且驱动钉死** —— fmt 与 props 穿过
-  std/text 的 substring 剪裁（私有拷贝删除）、text::padStart 重复其填充
+  std/text 的 substring 剪裁（私有拷贝删除）、text.padStart 重复其填充
   列一次、dsp 的 fft/ifft 与 parse 的 parseI32/parseI32In 用 `?`、
   omapKeys 与 omapValues 以 for-in 迭代、bigint 的裸 `Some` 位点拼写
-  `Option::Some`。
+  `Option.Some`。
 - **批量拷贝/填充识别** —— 函数体在已证边界之下于两个字节集合之间移动
   字节的计数循环变为一条 `memory.copy`，存一条循环不变字节的计数循环变为
   一条 `memory.fill`；两者只在位点携带边界消去的 `_unchecked` 名处触发，
@@ -2492,9 +2492,9 @@
 - **五个 snake_case 内建方法拼法改为 camelCase，旧拼法无人应答** ——
   `char_at` → `charAt`、`chars_count` → `charsCount`、`is_nan` →
   `isNaN`、`is_infinite` → `isInfinite`、`into_bytes` → `intoBytes`（限定
-  形式随行：`string::intoBytes`）。破坏性，无别名——尚无已发布之物。裸
+  形式随行：`string.intoBytes`）。破坏性，无别名——尚无已发布之物。裸
   snake 内建（`str_len`、`array_new` 等）保持为接受的别名，
-  `is_finite`/`is_normal` 暂保其方法拼法。`bytesio::BIOErr` 改为
+  `is_finite`/`is_normal` 暂保其方法拼法。`bytesio.BIOErr` 改为
   `BioErr`，std/props 的 `text_sub` 改为 `textSub`，示例的 snake 助手
   跟进。
 - **检查器说风格指南的话：警告 W0201** —— 函数、方法、参数或局部名内
@@ -2513,7 +2513,7 @@
   但绝非崭新——每次陷阱恰好滞留一个对象，trap/reuse 循环间页面绝不增长；
   同一模块的两个实例互不共享；无 main 的库构建什么都不导入。
   `instantiateRho` 如今在 `tsc --strict` 下直接接受 `compile(...).wasm`。
-- **`Bytes` 有了 extend：`bytesio::extendFrom(dst, src)`** —— 一次调用
+- **`Bytes` 有了 extend：`bytesio.extendFrom(dst, src)`** —— 一次调用
   把 `src` 的每个字节追加进 `dst`，`writeBytes` 改名为它（同实参序、同
   拷贝法则）。长度只读一次，别名因此有定义：`extendFrom(b, b)` 追加原始
   内容的一份拷贝，`b` 最终持有旧字节两遍。
@@ -2525,11 +2525,11 @@
   （`@play-rho/compiler/diagnostics`），playground 为每条诊断标码，
   LSP 发布的诊断端到端携带码。
 - **已知尺寸的 `Bytes` 构建器预分配** —— inflate 的存储块写入器精确
-  定尺寸输出，`wav::write` 定尺寸 `44 + data + pad`，三个 UTF-8 编码器以
+  定尺寸输出，`wav.write` 定尺寸 `44 + data + pad`，三个 UTF-8 编码器以
   字符数作下界预留；各处输出字节不变，动的是峰值内存。
 - **未用的 std 导入只拖依赖保有的字符串字面量，不拖代码** —— tree-
   shaking 法则成立，但无调用的 `import "hash.rho";` 保有 hash 对 `text`
-  字面量池的牵拉（长出 `text::utf8Push` 依赖的三个模块每未用导入约
+  字面量池的牵拉（长出 `text.utf8Push` 依赖的三个模块每未用导入约
   +0.3 KB）。
 - **std 说着它发行的惯用语** —— `?` 分支、推迟初始化、
   直接返回、json 的 parseLit 坍缩进它为之而建的元数重载；六个出生以来
@@ -2545,7 +2545,7 @@
 - **类型检查器的消息说用户的话** —— 块诊断点名其上下文
   （`else branch: expected 'i32', found 'string'`）、不可变赋值给出具体
   改写（`change its declaration to 'let mut x'`）、非穷尽 match 携带
-  `'_ =>;` 提示，非枚举上的 `Name::Variant` 解释 `::` 法则。消息码、
+  `'_ =>;` 提示，非枚举上的 `Name.Variant` 解释 `.` 法则。消息码、
   span 与严重度未动。
 - **两个优化器 pass 加入后端** —— 归纳地址强度削减（每位点一个 i32
   地址寄存器，架在仿形 `m * i + R` 上，起始值必须支配循环）与批量填充
@@ -2665,7 +2665,7 @@
   'self'`——恢复如今尊重写下的意图（接收器按 `fn` 前那个 `mut` 声明的
   `mut self` 解析），唯一的一条错误教拼法：`a mutating method is
   spelled on its receiver: write 'fn bump(mut self)'`。穿过失败导入的
-  使用（`import "vec.rho";` 未解析后的 `vec::sum(...)`）曾在点名该导入
+  使用（`import "vec.rho";` 未解析后的 `vec.sum(...)`）曾在点名该导入
   的 E0211 之后再报一次 `unknown enum 'vec'`——驱动器记下失败导入的
   模块名并将其限定使用置空（E0212 的歧义导入同样）。同一次审计还带来
   两个诚实报告的修复：拼错的 match 臂变体（`Reed` 误作 `Red`）曾把其后
@@ -2677,8 +2677,8 @@
   1 downstream)` 而不是三堵墙。钉子遍布质量语料的单根因用例与级联归因
   describe。
 - **`std/hash` 的定宽十六进制拼写变成 `std/hex` 之上一行** ——
-  `u32Hex`/`u64Hex` 重写为 `hex::encodeI32(v, 8, false)` /
-  `hex::encodeI64(v, 16, false)`：与过去打印的完全相同的数字——八位、
+  `u32Hex`/`u64Hex` 重写为 `hex.encodeI32(v, 8, false)` /
+  `hex.encodeI64(v, 16, false)`：与过去打印的完全相同的数字——八位、
   十六位小写十六进制，最高位在前——如今由 hex 1.2.0 起拥有半字节循环
   的那个家来拼（32 位位型不会宽过八位，所以宽度下限总是恰好回答摘要
   宽度；64 位位型在十六位上同理）。输出逐字节相同，hash 驱动如今钉住
@@ -2688,7 +2688,7 @@
 
 ### 弃用
 
-- **`json::bytesEqual` / `json::bytesCompare` 弃用；语言自己的 `Bytes`
+- **`json.bytesEqual` / `json.bytesCompare` 弃用；语言自己的 `Bytes`
   运算符才是等值与序的拼法** —— 自 `Bytes` 获得全序以来，两个函数
   承载的法则就归内建所有：`==`/`!=` 是逐字节结构等值（先比长度再逐
   字节走，容量与构造历史不参与），`<` 及其同侪是按无符号字节的字典
@@ -2703,27 +2703,27 @@
 
 ### 修复
 
-- **指向真实模块的错误 `::` 路径用错误的种类指责模块——模块头上报
-  `unknown enum 'vec'`，`unknown type 'vec::Point'` 不带任何治愈，而
-  模式里的 `vec::Red` 会声称缺少一个文件里早已存在的 import** ——
+- **指向真实模块的错误 `.` 路径用错误的种类指责模块——模块头上报
+  `unknown enum 'vec'`，`unknown type 'vec.Point'` 不带任何治愈，而
+  模式里的 `vec.Red` 会声称缺少一个文件里早已存在的 import** ——
   命名缺失项的解析行如今先问这个名字到底是什么，再叫它未知。头是
-  构建中真实模块的 `::` 路径（`vec::Point`、`vec::Wrong::Red`、结构
-  字面量 `vec::Wrong { … }`）不再把模块拉进责任：诊断说出模块缺什么
+  构建中真实模块的 `.` 路径（`vec.Point`、`vec.Wrong.Red`、结构
+  字面量 `vec.Wrong { … }`）不再把模块拉进责任：诊断说出模块缺什么
   —— `module 'vec' has no type 'Point'`、`module 'vec' has no enum
   'Wrong'`、`module 'vec' has no struct 'Wrong'` —— did-you-mean 在
   该模块自己的名字池上运行，并回答用户可以直接粘贴的完整路径
-  （`vec::Iten` 建议 `vec::Item`）；尾段存在但种类不对时直说
-  （`'vec::helper' is a function, not a type`）。跳过类型层级的模式
-  （`vec::Red`）如今说明头是模块，并在恰好一个枚举承载该变体时点名
+  （`vec.Iten` 建议 `vec.Item`）；尾段存在但种类不对时直说
+  （`'vec.helper' is a function, not a type`）。跳过类型层级的模式
+  （`vec.Red`）如今说明头是模块，并在恰好一个枚举承载该变体时点名
   （`'vec' is a module, not an enum: the variant lives at
-  'vec::Color::Red'`）——取代了那条在其最常触发的场景里本来就是假
+  'vec.Color.Red'`）——取代了那条在其最常触发的场景里本来就是假
   话的遗忘 import 措辞：import 早已在场。出现在类型或结构位置的裸模
   块名直说身份（`'vec' is a module, not a type`、`'vec' is a module,
   not a struct`），同样的诚实也抵达非模块的限定符：结构或 trait 被
   写在枚举位置（`'Point' is a struct, not an enum`），枚举被按结构字
   面量构建（`'Color' is an enum, not a struct`）。没有任何表应答的头
   保持平白措辞——`unknown enum 'Widget'`、`unknown type
-  'nosuch::Point'`——拼写错误得不到模块故事，make/main 的铁律在新
+  'nosuch.Point'`——拼写错误得不到模块故事，make/main 的铁律在新
   池上依旧成立（没有一个编辑距离之邻的短尾段得不到 did-you-mean）。
   E 码与 span 不变；编译器的 diagnostics-quality 语料钉住每一条新行，
   包括反假提示的对照。
@@ -2773,7 +2773,7 @@
   钉住该转义拼出的编译层法则：`"a\${b}"` 编译通过，其运行时值就是
   `a${b}` 这五个字符。
 
-- **`time::isNegative` 把每个正的亚秒时长读成负数——负载下的时钟钉
+- **`time.isNegative` 把每个正的亚秒时长读成负数——负载下的时钟钉
   测试闪失，根因查明并修复** —— 文档写的是"严格早于零"，但函数体在
   `seconds == 0 && nanos > 0` 时回答 true，而这在规范形里（符号只活在
   秒上，纳秒恒为 `0..1e9-1`）恰恰是严格为正的亚秒时长：`ofMillis(3)`
@@ -2785,7 +2785,7 @@
   约 0.5% 的运行里答 false，而每一次插桩读取都保持单调——约 1e9 次
   `performance.now()` 调用（负载与空闲）零倒退，对 `mach_absolute_time`、
   `CLOCK_MONOTONIC`、`CLOCK_MONOTONIC_RAW` 的 C 探针同样零倒退，且每个
-  失败运行携带的测量跨度都是正的：`clock::since(t2)` 截断到整毫秒，
+  失败运行携带的测量跨度都是正的：`clock.since(t2)` 截断到整毫秒，
   任何落在 `[1ms, 1s)` 的跨度都会构建出一个正的亚秒 Duration，踩中
   这个 bug，让钉子的 `isNegative(...) == false` 答出 false。空闲机器
   在那里多半不足 1 ms（跨度截断成零 Duration，bug 碰不到它——空闲
@@ -2936,7 +2936,7 @@
 - **重命名、高亮、hover 与定义如今看见字符串插值内的标识符读取** ——
   `"${x}"` 折叠为一条词法 token，出现行走从不深入字面量的解析部分，于是
   重命名插值里使用的绑定会把旧名留在字符串里、重命名后的程序编译失败。
-- **内建参考打印过一个编译不了的拼法** —— `string::intoBytes(s)` 被记载
+- **内建参考打印过一个编译不了的拼法** —— `string.intoBytes(s)` 被记载
   为限定调用，而检查器的限定调用兜底只覆盖 `from_bytes` 一对；兜底如今
   也覆盖 `intoBytes`。
 - **四个复杂度与栈安全修复** —— 结构体字面量字段匹配是 O(F^2)（16,000
@@ -2980,9 +2980,9 @@
   该 bug 在描边落地后幸存的原因。
 - **调用结果上的方法 sugar 在调用的闭包实参只带风格警告时不再拒绝** ——
   重查关口曾按整诊断增量读闭包的检查，闭包参数上的 W0201 命名 lint（或
-  体内的 W0202 弃用 lint）于是被当作脏检查：`iter::map(xs, fn(snake_x) =>
+  体内的 W0202 弃用 lint）于是被当作脏检查：`iter.map(xs, fn(snake_x) =>
   snake_x * 2).sum()` 曾以 E0206「改为限定调用」提示失败，而写成限定的
-  孪生 `iter::sum(iter::map(xs, fn(snake_x) => snake_x * 2))` 照常编译——
+  孪生 `iter.sum(iter.map(xs, fn(snake_x) => snake_x * 2))` 照常编译——
   非泛型调用接收者同样被拒，这正是它看似泛型 bug 的原因。关口如今只数
   错误（警告从不拒绝——风格 lint 不是拒绝，一次诊断一个根因框架早已写明
   的法则），最后两个未按键的警告（弃值的 `if`、不可达 match 臂）变成像
@@ -3074,7 +3074,7 @@
   - 输入：经 WASI preview1 `fd_read` 的 `read_line()`——每次调用一行
     stdin，换行（及其前的回车）被剥掉，输入结束为空字符串。
   - 多文件程序：`import "vector.rho";` 相对导入文件的目录拉入文件；
-    文件词干命名模块，每个被导入的项都限定使用（`vector::Item`）。
+    文件词干命名模块，每个被导入的项都限定使用（`vector.Item`）。
     什么都不再导出——传递性的也不行；循环是点名链条的编译错误；根文件
     拥有 `main`。
   - 入口点被验证：`main` 不带参数并返回 `i32`、`i64` 或 `unit`；没有

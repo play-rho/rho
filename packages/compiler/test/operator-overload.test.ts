@@ -166,13 +166,13 @@ describe("operator overloading: arithmetic traits", () => {
       impl Add for Amount {
         fn add(self, other: Amount) -> Amount {
           match self {
-            Amount::Val(v) => {
+            Amount.Val(v) => {
               match other {
-                Amount::Val(w) => { return Amount::Val(v + w); }
-                Amount::Zero => { return Amount::Val(v); }
+                Amount.Val(w) => { return Amount.Val(v + w); }
+                Amount.Zero => { return Amount.Val(v); }
               }
             }
-            Amount::Zero => {
+            Amount.Zero => {
               return other;
             }
           }
@@ -180,12 +180,12 @@ describe("operator overloading: arithmetic traits", () => {
       }
       fn total(a: Amount) -> i32 {
         match a {
-          Amount::Val(v) => { return v; }
-          Amount::Zero => { return 0; }
+          Amount.Val(v) => { return v; }
+          Amount.Zero => { return 0; }
         }
       }
       fn main() -> i32 {
-        return total(Amount::Val(4) + Amount::Zero) * 10 + total(Amount::Zero + Amount::Val(3));
+        return total(Amount.Val(4) + Amount.Zero) * 10 + total(Amount.Zero + Amount.Val(3));
       }
     `,
       43,
@@ -422,12 +422,12 @@ describe("operator overloading: Cmp", () => {
       impl Cmp for Amount {
         fn cmp(self, other: Amount) -> i32 {
           let a = match self {
-            Amount::Val(v) => v,
-            Amount::Zero => 0
+            Amount.Val(v) => v,
+            Amount.Zero => 0
           };
           let b = match other {
-            Amount::Val(v) => v,
-            Amount::Zero => 0
+            Amount.Val(v) => v,
+            Amount.Zero => 0
           };
           if a < b { return -1; }
           if a > b { return 1; }
@@ -435,8 +435,8 @@ describe("operator overloading: Cmp", () => {
         }
       }
       fn main() -> i32 {
-        let a = Amount::Val(3);
-        let z = Amount::Zero;
+        let a = Amount.Val(3);
+        let z = Amount.Zero;
         if a > z && !(a < z) && z <= a {
           return 1;
         }

@@ -136,7 +136,7 @@ async function runSnippet(source, needs, externs) {
  */
 const moduleSnippets = new Map();
 async function moduleSnippetOf(pagePath, cards, name) {
-  const key = `${pagePath}::${name}`;
+  const key = `${pagePath}.${name}`;
   if (!moduleSnippets.has(key)) {
     const card = cards.find((c) => new RegExp(`data-name="${name}"`).test(c.head));
     assert.ok(card, `no module snippet card named '${name}'`);

@@ -69,11 +69,11 @@ describe("enum tag packing: the audit's consumer probes", () => {
     const { value, liveObjects } = await runMain(`
       enum Lo { A(byte, i64, byte), B(i64, byte) }
       fn main() -> i64 {
-        let a = Lo::A(7, 1_000_000_003i64, 9);
-        let b = Lo::B(-2_000_000_005i64, 4);
+        let a = Lo.A(7, 1_000_000_003i64, 9);
+        let b = Lo.B(-2_000_000_005i64, 4);
         let mut acc = 0i64;
-        match a { Lo::A(x, y, z) => { acc += (x as i64) * 1000000 + y * 10 + (z as i64); } _ => { acc += 1; } }
-        match b { Lo::B(y, x) => { acc += y * 100 + (x as i64); } _ => { acc += 1; } }
+        match a { Lo.A(x, y, z) => { acc += (x as i64) * 1000000 + y * 10 + (z as i64); } _ => { acc += 1; } }
+        match b { Lo.B(y, x) => { acc += y * 100 + (x as i64); } _ => { acc += 1; } }
         acc
       }
     `);
@@ -125,7 +125,7 @@ describe("enum tag packing: the audit's consumer probes", () => {
       fn main() -> i32 {
         let mut m: Map[string, Option[i32]] = Map.new();
         m.set("hit", Some(41));
-        m.set("miss", Option::None);
+        m.set("miss", Option.None);
         let mut acc = 0;
         match m.get("hit") {
           Some(inner) => match inner { Some(v) => { acc += v; } None => { acc += 1000; } },
@@ -157,17 +157,17 @@ describe("enum tag packing: the audit's consumer probes", () => {
     // heap; a correct one reuses it with a fresh packed tag word.
     const { value, liveObjects } = await runMain(`
       enum Shape { Dot, Bar(string, i32), Wide(i64) }
-      fn makeBig() -> Shape { return Shape::Wide(9_000_000_000i64); }
-      fn makeDead() -> Shape { return Shape::Bar("abc", 5); }
+      fn makeBig() -> Shape { return Shape.Wide(9_000_000_000i64); }
+      fn makeDead() -> Shape { return Shape.Bar("abc", 5); }
       fn main() -> i32 {
         // Alive: the strong stays owned, upgrade sees Some, the wide slot reads.
-        let s = Shape::Wide(8_500_000_000i64);
+        let s = Shape.Wide(8_500_000_000i64);
         let w = weak_new(s);
         let mut acc = match weak_upgrade(w) {
           Some(shape) => match shape {
-            Shape::Dot => 1,
-            Shape::Bar(t, n) => n + str_len(t) * 10,
-            Shape::Wide(v) => if v > 8_000_000_000i64 { 3 + 10 } else { 3 + 20 },
+            Shape.Dot => 1,
+            Shape.Bar(t, n) => n + str_len(t) * 10,
+            Shape.Wide(v) => if v > 8_000_000_000i64 { 3 + 10 } else { 3 + 20 },
           },
           None => 99,
         };
@@ -186,9 +186,9 @@ describe("enum tag packing: the audit's consumer probes", () => {
         // Churn the retired classes: fresh packed tags land in reused blocks.
         let mut i = 0;
         while i < 40 {
-          let again = Shape::Wide(1_000_000i64 + i as i64);
+          let again = Shape.Wide(1_000_000i64 + i as i64);
           match again {
-            Shape::Wide(v) => { acc += if v == 1_000_000i64 + i as i64 { 1 } else { 5000 + (v as i32) }; }
+            Shape.Wide(v) => { acc += if v == 1_000_000i64 + i as i64 { 1 } else { 5000 + (v as i32) }; }
             _ => { acc += 6000; }
           }
           i += 1;
@@ -208,7 +208,7 @@ describe("enum tag packing: the audit's consumer probes", () => {
     // empty arm.
     const { value, liveObjects } = await runMain(`
       fn half(v: i64) -> Option[i64] {
-        if v % 2 == 0 { Some(v / 2) } else { Option::None }
+        if v % 2 == 0 { Some(v / 2) } else { Option.None }
       }
       fn chain(v: i64) -> Option[i64] {
         let a = half(v)?;
@@ -216,24 +216,24 @@ describe("enum tag packing: the audit's consumer probes", () => {
         Some(b)
       }
       fn div(a: i64, b: i64) -> Result[i64, string] {
-        if b == 0 { Result::Err("zero") } else { Result::Ok(a / b) }
+        if b == 0 { Result.Err("zero") } else { Result.Ok(a / b) }
       }
       fn rchain(a: i64, b: i64) -> Result[i64, string] {
         let q = div(a, b)?;
         let q2 = div(q, 2i64)?;
-        Result::Ok(q2)
+        Result.Ok(q2)
       }
       fn main() -> i32 {
         let mut acc = 0;
         acc += chain(80).unwrapOr(-1i64) as i32;         // 20
         acc += chain(81).unwrapOr(-1i64) as i32;         // -1 (None ride)
         match rchain(100, 4) {
-          Result::Ok(v) => { acc += v as i32; }           // 12
-          Result::Err(e) => { acc += str_len(e); }
+          Result.Ok(v) => { acc += v as i32; }           // 12
+          Result.Err(e) => { acc += str_len(e); }
         }
         match rchain(100, 0) {
-          Result::Ok(v) => { acc += v as i32; }
-          Result::Err(e) => { acc += str_len(e) * 100; }  // 400
+          Result.Ok(v) => { acc += v as i32; }
+          Result.Err(e) => { acc += str_len(e) * 100; }  // 400
         }
         acc
       }
@@ -255,17 +255,17 @@ describe("enum tag packing: the audit's consumer probes", () => {
       }
       fn describe(m: Mixed) -> i64 {
         match m {
-          Mixed::M0(n) => n as i64,
-          Mixed::M256(v) => v,
-          Mixed::M257(x, s) => x as i64 * 1000 + str_len(s) as i64,
+          Mixed.M0(n) => n as i64,
+          Mixed.M256(v) => v,
+          Mixed.M257(x, s) => x as i64 * 1000 + str_len(s) as i64,
           _ => -1,
         }
       }
       fn main() -> i64 {
         let mut acc = 0i64;
-        acc += describe(Mixed::M0(7));
-        acc += describe(Mixed::M256(123456789i64)) * 10;
-        acc += describe(Mixed::M257(2.5, "abcd")) * 100;
+        acc += describe(Mixed.M0(7));
+        acc += describe(Mixed.M256(123456789i64)) * 10;
+        acc += describe(Mixed.M257(2.5, "abcd")) * 100;
         acc
       }
     `;

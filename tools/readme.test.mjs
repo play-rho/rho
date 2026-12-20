@@ -96,12 +96,12 @@ const BLOCK_RESULTS = [
   },
   {
     name: "divide",
-    marker: 'return Result::Err("division by zero");',
+    marker: 'return Result.Err("division by zero");',
     value: "42",
   },
   {
     name: "tree sum",
-    marker: "Tree::Fork(left, value, right) => sum(left) + value + sum(right)",
+    marker: "Tree.Fork(left, value, right) => sum(left) + value + sum(right)",
     value: "30",
   },
   {
@@ -132,12 +132,12 @@ const BLOCK_RESULTS = [
   },
   {
     name: "std/json parse walk",
-    marker: 'json::parse("[2, 40, 800]".intoBytes())',
+    marker: 'json.parse("[2, 40, 800]".intoBytes())',
     value: "842",
   },
   {
     name: "std/test suite",
-    marker: 'test::eqI32(s, "2 + 3", 5, 2 + 3);',
+    marker: 'test.eqI32(s, "2 + 3", 5, 2 + 3);',
     value: "0",
     stdout: "2 + 3 = 5\n",
   },

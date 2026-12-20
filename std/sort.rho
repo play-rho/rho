@@ -50,7 +50,7 @@
 ///   // Stability: the two records keyed 2 keep their input order —
 ///   // (2, "a") stays before (2, "c").
 ///   let xs: Array[(i32, string)] = [(2, "a"), (1, "b"), (2, "c")];
-///   for p in sort::sortBy(xs, byKey) {
+///   for p in sort.sortBy(xs, byKey) {
 ///     println("${p.0} ${p.1}");
 ///   }
 ///   0
@@ -158,8 +158,8 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
 ///   // a - b is negative when a is smaller (ascending), b - a answers
 ///   // descending — no `less` re-derivation to get backwards.
 ///   let xs: Array[i32] = [3, 1, 2];
-///   let asc = sort::byCmp(xs, fn(a, b) => a - b);
-///   let desc = sort::byCmp(xs, fn(a, b) => b - a);
+///   let asc = sort.byCmp(xs, fn(a, b) => a - b);
+///   let desc = sort.byCmp(xs, fn(a, b) => b - a);
 ///   println("${asc[0]} ${asc[1]} ${asc[2]}");
 ///   println("${desc[0]} ${desc[1]} ${desc[2]}");
 ///   0
@@ -190,11 +190,11 @@ pub fn byCmp[T](a: Array[T], cmp: (T, T) -> i32) -> Array[T] {
 ///   // before any equals); upperBound: just past the last equal one.
 ///   // binarySearch answers the hit itself — None when absent.
 ///   let a: Array[i32] = [1, 3, 3, 7];
-///   println(sort::lowerBound(a, 3, lessInt));
-///   println(sort::upperBound(a, 3, lessInt));
-///   match sort::binarySearch(a, 5, lessInt) {
-///     Option::Some(_) => println("some"),
-///     Option::None => println("none"),
+///   println(sort.lowerBound(a, 3, lessInt));
+///   println(sort.upperBound(a, 3, lessInt));
+///   match sort.binarySearch(a, 5, lessInt) {
+///     Option.Some(_) => println("some"),
+///     Option.None => println("none"),
 ///   }
 ///   0
 /// }
@@ -239,7 +239,7 @@ pub fn upperBound[T](a: Array[T], v: T, less: (T, T) -> bool) -> i32 {
 // `v` — equality is the ordering's own law: neither `less(e, v)` nor
 // `less(v, e)`. When `v` occurs, the FIRST such index comes back (the same
 // position lowerBound answers), so `binarySearch` composes with `upperBound`
-// for a run of equals. `Option::None` when `v` does not occur (including the
+// for a run of equals. `Option.None` when `v` does not occur (including the
 // empty array). O(log n) comparisons, exact.
 /// An index in the sorted `a` whose element equals `v` (equality is the
 /// ordering's own law: neither side less). The FIRST such index, so it
@@ -248,10 +248,10 @@ pub fn binarySearch[T](a: Array[T], v: T, less: (T, T) -> bool) -> Option[i32] {
   let lo = lowerBound(a, v, less);
   if lo < a.len() {
     if !less(a[lo], v) && !less(v, a[lo]) {
-      return Option::Some(lo);
+      return Option.Some(lo);
     }
   }
-  Option::None
+  Option.None
 }
 
 // Remove CONSECUTIVE duplicates into a NEW array: an element is kept exactly
@@ -313,10 +313,10 @@ pub fn reverse[T](mut a: Array[T]) -> Array[T] {
 ///   // overwrites the range in place, retain compacts the keepers to
 ///   // the front in place — both return the touched count.
 ///   let a: Array[i32] = [0, 1, 2, 4];
-///   println(sort::fill(a, 9, 1, 3));
+///   println(sort.fill(a, 9, 1, 3));
 ///   println("${a[0]} ${a[1]} ${a[2]} ${a[3]}");
 ///   let b: Array[i32] = [3, 6, 5, 8];
-///   let kept = sort::retain(b, even);
+///   let kept = sort.retain(b, even);
 ///   println("${b[0]} ${b[1]} (kept ${kept})");
 ///   0
 /// }

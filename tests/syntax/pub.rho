@@ -9,11 +9,11 @@ pub fn visible(x: i32) -> i32 {
 const HIDDEN: i32 = 7;
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqI32(s, "a pub fn in the root file exports to the host", 8, visible(4));
-  let s = test::eqI32(s, "the module's own code uses every name plainly", 14, visible(HIDDEN));
+  let s = test.eqI32(s, "a pub fn in the root file exports to the host", 8, visible(4));
+  let s = test.eqI32(s, "the module's own code uses every name plainly", 14, visible(HIDDEN));
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

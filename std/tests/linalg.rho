@@ -18,7 +18,7 @@ fn b32(v: f32) -> i32 {
 }
 
 // One Vec3[f64] printed in the shortest form, x y z.
-fn s3(v: linalg::Vec3[f64]) -> string {
+fn s3(v: linalg.Vec3[f64]) -> string {
   "${v.x} ${v.y} ${v.z}"
 }
 
@@ -37,10 +37,10 @@ fn sumFlat(pts: Array[f32]) -> f64 {
 // transform by the matrix (translation + scale + rotation, the mulPoint3
 // shape a render loop uses), write three f32s back. One frame over n
 // vertices; every operation compiles to locals — nothing to allocate.
-fn transformFrame(mut pts: Array[f32], m: linalg::Mat4[f32], n: i32) -> f64 {
+fn transformFrame(mut pts: Array[f32], m: linalg.Mat4[f32], n: i32) -> f64 {
   let mut i = 0;
   while i + 3 <= n * 3 {
-    let v = linalg::Vec3[f32] { x: pts[i], y: pts[i + 1], z: pts[i + 2] };
+    let v = linalg.Vec3[f32] { x: pts[i], y: pts[i + 1], z: pts[i + 2] };
     let t = m.mulPoint3(v);
     pts[i] = t.x;
     pts[i + 1] = t.y;
@@ -52,8 +52,8 @@ fn transformFrame(mut pts: Array[f32], m: linalg::Mat4[f32], n: i32) -> f64 {
 
 fn main() -> i32 {
   // -- Vec2/Vec3/Vec4 operator laws, f32 (bit patterns) ------------------
-  let a2 = linalg::Vec2[f32] { x: 1.5, y: -2.5 };
-  let b2 = linalg::Vec2[f32] { x: 0.25, y: 4.0 };
+  let a2 = linalg.Vec2[f32] { x: 1.5, y: -2.5 };
+  let b2 = linalg.Vec2[f32] { x: 0.25, y: 4.0 };
   let sum2 = a2 + b2;
   let dif2 = a2 - b2;
   let scaled2 = a2 * 2.0f32;
@@ -64,37 +64,37 @@ fn main() -> i32 {
   println("v2acc=${b32(acc2.x)} ${b32(acc2.y)} eq=${acc2 == b2 + a2} div=${b32((a2 / 2.0f32).y)}");
 
   // -- Vec3 f64: the exact algebra ---------------------------------------
-  let a3 = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 };
-  let b3 = linalg::Vec3[f64] { x: -4.0, y: 0.5, z: 2.0 };
+  let a3 = linalg.Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 };
+  let b3 = linalg.Vec3[f64] { x: -4.0, y: 0.5, z: 2.0 };
   let d3 = a3.dot(b3);
   let c3 = a3.cross(b3);
   println("v3dot=${d3} cross=${s3(c3)} sub=${s3(a3 - b3)} neg=${s3(-a3)}");
-  let n3 = linalg::Vec3[f64] { x: 3.0, y: 0.0, z: 4.0 };
+  let n3 = linalg.Vec3[f64] { x: 3.0, y: 0.0, z: 4.0 };
   println(
     "v3len=${n3.length()} lenSq=${n3.lengthSq()} norm=${s3(n3.normalize())} dist=${n3.distance(a3)}",
   );
-  let r = linalg::Vec3[f64] { x: 1.0, y: -1.0, z: 0.0 }.reflect(
-    linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 },
+  let r = linalg.Vec3[f64] { x: 1.0, y: -1.0, z: 0.0 }.reflect(
+    linalg.Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 },
   );
   println("v3reflect=${s3(r)}");
   let l0 = a3.lerp(b3, 0.0);
   let l1 = a3.lerp(b3, 1.0);
   let lm = a3.lerp(b3, 0.25);
   println("v3lerp=${l0 == a3} ${l1 == b3} ${lm.x} ${lm.y} ${lm.z}");
-  let z3 = linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 };
+  let z3 = linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 };
   println("v3zero=${z3 == z3.normalize()}");
 
   // -- Vec4 f32 bits ------------------------------------------------------
-  let a4 = linalg::Vec4[f32] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
-  let b4 = linalg::Vec4[f32] { x: 0.5, y: 0.5, z: 0.5, w: 0.5 };
+  let a4 = linalg.Vec4[f32] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  let b4 = linalg.Vec4[f32] { x: 0.5, y: 0.5, z: 0.5, w: 0.5 };
   println("v4=${b32((a4 + b4).w)} ${b32((a4 - b4).z)} ${b32((a4 * 0.5f32).x)} ${b32((a4 / 2.0f32).y)} ${b32((-a4).w)} eq=${a4 == a4 + b4 - b4}");
 
   // -- Mat3: apply, det, transpose, exact inverse, singular, toQuat -------
-  let m3s = linalg::mat3Scaling(2.0, 4.0, 8.0);
-  let i3 = m3s.inverseOr(linalg::mat3Identity[f64]());
-  let v3 = m3s.mulVec(linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+  let m3s = linalg.mat3Scaling(2.0, 4.0, 8.0);
+  let i3 = m3s.inverseOr(linalg.mat3Identity[f64]());
+  let v3 = m3s.mulVec(linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
   println("m3apply=${s3(v3)} det=${m3s.det()} inv=${s3(i3.mulVec(v3))}");
-  let sing3 = linalg::Mat3[f64] {
+  let sing3 = linalg.Mat3[f64] {
     m00: 1.0,
     m10: 2.0,
     m20: 3.0,
@@ -109,7 +109,7 @@ fn main() -> i32 {
   println(
     "m3transpose=${m3t.m01} ${m3t.m12} sing=${sing3.det() == 0.0} fb=${sing3.inverseOr(m3s).m00}",
   );
-  let rotZ3 = linalg::Mat3[f64] {
+  let rotZ3 = linalg.Mat3[f64] {
     m00: 0.0,
     m10: 1.0,
     m20: 0.0,
@@ -124,13 +124,13 @@ fn main() -> i32 {
   println("m3toquat=${qid.x} ${qid.y} ${qid.z} ${qid.w}");
 
   // -- Mat4: the three applications ---------------------------------------
-  let t4 = linalg::mat4Translate(10.0, 20.0, 30.0);
-  let mv = t4.mulVec4(linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 1.0 });
-  let mp = t4.mulPoint3(linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 });
-  let md = t4.mulDir3(linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 });
+  let t4 = linalg.mat4Translate(10.0, 20.0, 30.0);
+  let mv = t4.mulVec4(linalg.Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 1.0 });
+  let mp = t4.mulPoint3(linalg.Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 });
+  let md = t4.mulDir3(linalg.Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 });
   println("m4mv4=${mv.x} ${mv.y} ${mv.z} ${mv.w} m4pt=${s3(mp)} m4dir=${s3(md)}");
   // The perspective divide the point application carries: w' = 2 halves.
-  let half4 = linalg::Mat4[f64] {
+  let half4 = linalg.Mat4[f64] {
     m00: 2.0,
     m10: 0.0,
     m20: 0.0,
@@ -148,16 +148,16 @@ fn main() -> i32 {
     m23: 0.0,
     m33: 2.0,
   };
-  println("m4w=${s3(half4.mulPoint3(linalg::Vec3[f64] { x: 4.0, y: 4.0, z: 4.0 }))}");
+  println("m4w=${s3(half4.mulPoint3(linalg.Vec3[f64] { x: 4.0, y: 4.0, z: 4.0 }))}");
 
   // -- Mat4: det, the exact-inverse identity check, singular --------------
-  let i4 = t4.inverseOr(linalg::mat4Identity[f64]());
+  let i4 = t4.inverseOr(linalg.mat4Identity[f64]());
   let ident4 = i4 * t4;
-  let i4b = half4.inverseOr(linalg::mat4Identity[f64]());
+  let i4b = half4.inverseOr(linalg.mat4Identity[f64]());
   println(
-    "m4det=${t4.det()} ${half4.det()} inv=${ident4 == linalg::mat4Identity[f64]()} ${i4b.m00}",
+    "m4det=${t4.det()} ${half4.det()} inv=${ident4 == linalg.mat4Identity[f64]()} ${i4b.m00}",
   );
-  let sing4 = linalg::Mat4[f64] {
+  let sing4 = linalg.Mat4[f64] {
     m00: 1.0,
     m10: 0.0,
     m20: 0.0,
@@ -178,69 +178,66 @@ fn main() -> i32 {
   println("m4sing=${sing4.det() == 0.0} fb=${sing4.inverseOr(t4).m03}");
 
   // -- The composition law, bit-exact -------------------------------------
-  let e = linalg::mat4FromEulerXYZ(0.3, 0.5, 0.7);
-  let comp = linalg::mat4RotateZ(0.7) * linalg::mat4RotateY(0.5) * linalg::mat4RotateX(0.3);
-  let p0 = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 1.0 };
+  let e = linalg.mat4FromEulerXYZ(0.3, 0.5, 0.7);
+  let comp = linalg.mat4RotateZ(0.7) * linalg.mat4RotateY(0.5) * linalg.mat4RotateX(0.3);
+  let p0 = linalg.Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 1.0 };
   let lhs = (t4 * comp).mulVec4(p0);
   let rhs = t4.mulVec4(comp.mulVec4(p0));
   println("m4assoc=${lhs == rhs} euler=${e == comp}");
 
   // -- The quarter turns: the twin recomputes sin/cos per formula ---------
-  let qx = linalg::mat4RotateX(math::pi() / 2.0);
-  let qy = linalg::mat4RotateY(math::pi() / 2.0);
-  let qz = linalg::mat4RotateZ(math::pi() / 2.0);
+  let qx = linalg.mat4RotateX(math.pi() / 2.0);
+  let qy = linalg.mat4RotateY(math.pi() / 2.0);
+  let qz = linalg.mat4RotateZ(math.pi() / 2.0);
   println("rotx=${qx.m11} ${qx.m12} ${qx.m21} ${qx.m22}");
   println("roty=${qy.m00} ${qy.m02} ${qy.m20} ${qy.m22}");
   println("rotz=${qz.m00} ${qz.m01} ${qz.m10} ${qz.m11}");
-  let ra = linalg::mat4RotateAxis(linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 2.0 }, math::pi() / 2.0);
-  let ra0 = linalg::mat4RotateAxis(linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, 1.0);
-  println("rotaxis=${ra.m00} ${ra.m01} ${ra.m10} zero=${ra0 == linalg::mat4Identity[f64]()}");
+  let ra = linalg.mat4RotateAxis(linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 2.0 }, math.pi() / 2.0);
+  let ra0 = linalg.mat4RotateAxis(linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, 1.0);
+  println("rotaxis=${ra.m00} ${ra.m01} ${ra.m10} zero=${ra0 == linalg.mat4Identity[f64]()}");
 
   // -- lookAt: the canonical frame, the eye mapping, the degenerates ------
-  let la = linalg::mat4LookAt(
-    linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
-    linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
-    linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 },
+  let la = linalg.mat4LookAt(
+    linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+    linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+    linalg.Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 },
   );
-  let eye = la.mulPoint3(linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 });
-  let ahead = la.mulPoint3(linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 3.0 });
-  let d1 = linalg::mat4LookAt(
-    linalg::Vec3[f64] { x: 2.0, y: 2.0, z: 2.0 },
-    linalg::Vec3[f64] { x: 2.0, y: 2.0, z: 2.0 },
-    linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 },
+  let eye = la.mulPoint3(linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 });
+  let ahead = la.mulPoint3(linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 3.0 });
+  let d1 = linalg.mat4LookAt(
+    linalg.Vec3[f64] { x: 2.0, y: 2.0, z: 2.0 },
+    linalg.Vec3[f64] { x: 2.0, y: 2.0, z: 2.0 },
+    linalg.Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 },
   );
-  let d2 = linalg::mat4LookAt(
-    linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
-    linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
-    linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 3.0 },
+  let d2 = linalg.mat4LookAt(
+    linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+    linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+    linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 3.0 },
   );
   println("lookat=${la.m00} ${la.m11} ${la.m22} ${la.m23} eye=${s3(eye)} ahead=${s3(ahead)}");
-  println("lookatdegen=${d1 == linalg::mat4Identity[f64]()} ${d2 == linalg::mat4Identity[f64]()}");
+  println("lookatdegen=${d1 == linalg.mat4Identity[f64]()} ${d2 == linalg.mat4Identity[f64]()}");
 
   // -- perspective: the exact 90-degree entries, the ndc ends, the twin's
   //    45-degree fov -------------------------------------------------------
-  let p90 = linalg::mat4Perspective(1.5707963267948966, 1.0, 1.0, 3.0);
-  let npt = p90.mulVec4(linalg::Vec4[f64] { x: 0.0, y: 0.0, z: -1.0, w: 1.0 });
-  let fpt = p90.mulVec4(linalg::Vec4[f64] { x: 0.0, y: 0.0, z: -3.0, w: 1.0 });
+  let p90 = linalg.mat4Perspective(1.5707963267948966, 1.0, 1.0, 3.0);
+  let npt = p90.mulVec4(linalg.Vec4[f64] { x: 0.0, y: 0.0, z: -1.0, w: 1.0 });
+  let fpt = p90.mulVec4(linalg.Vec4[f64] { x: 0.0, y: 0.0, z: -3.0, w: 1.0 });
   println(
     "persp=${p90.m00} ${p90.m22} ${p90.m23} ${p90.m32} ndc=${npt.z / npt.w} ${fpt.z / fpt.w}",
   );
-  let p45 = linalg::mat4Perspective(math::pi() / 4.0, 2.0, 0.5, 10.0);
+  let p45 = linalg.mat4Perspective(math.pi() / 4.0, 2.0, 0.5, 10.0);
   println("persp45=${p45.m00} ${p45.m11} ${p45.m22} ${p45.m23}");
 
   // -- ortho: the symmetric cube, the shifted box -------------------------
-  let ou = linalg::mat4Ortho(-1.0, 1.0, -1.0, 1.0, -1.0, 1.0);
-  let osh = linalg::mat4Ortho(0.0, 2.0, 0.0, 4.0, 1.0, 3.0);
+  let ou = linalg.mat4Ortho(-1.0, 1.0, -1.0, 1.0, -1.0, 1.0);
+  let osh = linalg.mat4Ortho(0.0, 2.0, 0.0, 4.0, 1.0, 3.0);
   println("ortho=${ou.m00} ${ou.m11} ${ou.m22} ${ou.m33} ${ou.m03} shift=${osh.m00} ${osh.m03} ${osh.m11} ${osh.m13} ${osh.m22} ${osh.m23}");
 
   // -- quaternions: hamilton, rotate, toMat3, toQuat, slerp ---------------
-  let id = linalg::quatIdentity[f64]();
-  let pz = linalg::quatFromAxisAngle(
-    linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
-    math::pi() / 2.0,
-  );
+  let id = linalg.quatIdentity[f64]();
+  let pz = linalg.quatFromAxisAngle(linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 }, math.pi() / 2.0);
   let rotId = id.rotate(a3);
-  let rotZ = pz.rotate(linalg::Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 });
+  let rotZ = pz.rotate(linalg.Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 });
   println("qid=${id.x} ${id.w} rotid=${rotId == a3} rotz=${s3(rotZ)}");
   let half2 = pz * pz;
   let conj = pz.conjugate();
@@ -250,7 +247,7 @@ fn main() -> i32 {
   println("qtom3=${mz.m00} ${mz.m01} ${mz.m10} ${mz.m11}");
   let back = mz.toQuat();
   println("m3toq=${back.x} ${back.z} ${back.w}");
-  let nu = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 3.0, w: 4.0 };
+  let nu = linalg.Quat[f64] { x: 0.0, y: 0.0, z: 3.0, w: 4.0 };
   println("qlen=${nu.length()} ${nu.lengthSq()} n=${nu.normalize().z} ${nu.normalize().w}");
   let s0 = id.slerp(pz, 0.0);
   let s1 = id.slerp(pz, 1.0);
@@ -260,104 +257,101 @@ fn main() -> i32 {
   println("qslerpflip=${sa.x} ${sa.z} ${sa.w}");
 
   // -- model matrices from quats and Mat3s --------------------------------
-  let mq = linalg::mat4FromQuat(pz, 1.0, 2.0, 3.0);
-  let mm = linalg::mat4FromMat3(pz.toMat3(), 1.0, 2.0, 3.0);
+  let mq = linalg.mat4FromQuat(pz, 1.0, 2.0, 3.0);
+  let mm = linalg.mat4FromMat3(pz.toMat3(), 1.0, 2.0, 3.0);
   println("m4fromq=${mq == mm} ${mq.m03} ${mq.m13} ${mq.m33}");
 
   // -- bounds and rays -----------------------------------------------------
-  let bx = linalg::Aabb[f64] {
-    min: linalg::Vec3[f64] { x: -1.0, y: -1.0, z: -1.0 },
-    max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+  let bx = linalg.Aabb[f64] {
+    min: linalg.Vec3[f64] { x: -1.0, y: -1.0, z: -1.0 },
+    max: linalg.Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
   };
-  let by = linalg::Aabb[f64] {
-    min: linalg::Vec3[f64] { x: 0.0, y: -3.0, z: 0.0 },
-    max: linalg::Vec3[f64] { x: 3.0, y: 2.0, z: 4.0 },
+  let by = linalg.Aabb[f64] {
+    min: linalg.Vec3[f64] { x: 0.0, y: -3.0, z: 0.0 },
+    max: linalg.Vec3[f64] { x: 3.0, y: 2.0, z: 4.0 },
   };
-  let un = linalg::aabbUnion(bx, by);
+  let un = linalg.aabbUnion(bx, by);
   println("aabb=${un.min.x} ${un.min.y} ${un.max.x} ${un.max.y} ${un.max.z}");
-  let pin = linalg::aabbContains(bx, linalg::Vec3[f64] { x: 1.0, y: -1.0, z: 0.5 });
-  let pout = linalg::aabbContains(bx, linalg::Vec3[f64] { x: 1.5, y: 0.0, z: 0.0 });
+  let pin = linalg.aabbContains(bx, linalg.Vec3[f64] { x: 1.0, y: -1.0, z: 0.5 });
+  let pout = linalg.aabbContains(bx, linalg.Vec3[f64] { x: 1.5, y: 0.0, z: 0.0 });
   println("aabbpt=${pin} ${pout}");
-  let ray = linalg::Ray[f64] {
-    origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
-    dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+  let ray = linalg.Ray[f64] {
+    origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+    dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
-  let rayMiss = linalg::Ray[f64] {
-    origin: linalg::Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
-    dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+  let rayMiss = linalg.Ray[f64] {
+    origin: linalg.Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
+    dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
   };
-  let rayBack = linalg::Ray[f64] {
-    origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
-    dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
+  let rayBack = linalg.Ray[f64] {
+    origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+    dir: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
   };
   let mut boxT = -1.0;
   let mut boxMiss = false;
   let mut boxBehind = false;
-  match linalg::aabbRayHit(ray, bx) {
-    Option::Some(t) => {
+  match linalg.aabbRayHit(ray, bx) {
+    Option.Some(t) => {
       boxT = t;
     },
-    Option::None => {
+    Option.None => {
       boxMiss = true;
     },
   }
-  match linalg::aabbRayHit(rayMiss, bx) {
-    Option::None => {
+  match linalg.aabbRayHit(rayMiss, bx) {
+    Option.None => {
       boxMiss = true;
     },
-    Option::Some(_) => {},
+    Option.Some(_) => {},
   }
-  match linalg::aabbRayHit(rayBack, bx) {
-    Option::None => {
+  match linalg.aabbRayHit(rayBack, bx) {
+    Option.None => {
       boxBehind = true;
     },
-    Option::Some(_) => {},
+    Option.Some(_) => {},
   }
   println("raybox=${boxT} miss=${boxMiss} behind=${boxBehind}");
   // The origin inside: the near t clamps to 0.
-  let rayIn = linalg::Ray[f64] {
-    origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
-    dir: linalg::Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 },
+  let rayIn = linalg.Ray[f64] {
+    origin: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+    dir: linalg.Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 },
   };
   let mut inT = -7.0;
-  match linalg::aabbRayHit(rayIn, bx) {
-    Option::Some(t) => {
+  match linalg.aabbRayHit(rayIn, bx) {
+    Option.Some(t) => {
       inT = t;
     },
-    Option::None => {},
+    Option.None => {},
   }
   println("rayboxin=${inT}");
-  let sph = linalg::Sphere[f64] {
-    center: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
-    radius: 2.0,
-  };
+  let sph = linalg.Sphere[f64] { center: linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, radius: 2.0 };
   let mut sphT = -1.0;
   let mut sphMiss = false;
-  match linalg::sphereRayHit(ray, sph) {
-    Option::Some(t) => {
+  match linalg.sphereRayHit(ray, sph) {
+    Option.Some(t) => {
       sphT = t;
     },
-    Option::None => {
+    Option.None => {
       sphMiss = true;
     },
   }
   let mut sphInT = -1.0;
-  match linalg::sphereRayHit(rayIn, sph) {
-    Option::Some(t) => {
+  match linalg.sphereRayHit(rayIn, sph) {
+    Option.Some(t) => {
       sphInT = t;
     },
-    Option::None => {},
+    Option.None => {},
   }
-  let onS = linalg::sphereContains(sph, linalg::Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
-  let offS = linalg::sphereContains(sph, linalg::Vec3[f64] { x: 2.1, y: 0.0, z: 0.0 });
+  let onS = linalg.sphereContains(sph, linalg.Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
+  let offS = linalg.sphereContains(sph, linalg.Vec3[f64] { x: 2.1, y: 0.0, z: 0.0 });
   println("raysph=${sphT} miss=${sphMiss} in=${sphInT} has=${onS} ${offS}");
 
   // -- half floats: the corners, bit-exact --------------------------------
-  println("f16=${linalg::f32ToF16Bits(1.0)} ${linalg::f32ToF16Bits(-1.0)} ${linalg::f32ToF16Bits(0.5)} ${linalg::f32ToF16Bits(2.0)} ${linalg::f32ToF16Bits(65504.0)}");
-  println("f16ovf=${linalg::f32ToF16Bits(65520.0)} ${linalg::f32ToF16Bits(100000.0)} ${linalg::f32ToF16Bits(-100000.0)}");
-  println("f16sub=${linalg::f32ToF16Bits(5.9604644775390625e-8)} ${linalg::f32ToF16Bits(1.0e-7)} ${linalg::f32ToF16Bits(1.0e-40)} ${linalg::f32ToF16Bits(-0.0)}");
-  println("f16nan=${linalg::f32ToF16Bits(0.0 / 0.0)}");
-  println("f16back=${linalg::f16BitsToF32(0x3C00)} ${linalg::f16BitsToF32(0x0001)} ${linalg::f16BitsToF32(0x7C00)} ${linalg::f16BitsToF32(0xFC00)}");
+  println("f16=${linalg.f32ToF16Bits(1.0)} ${linalg.f32ToF16Bits(-1.0)} ${linalg.f32ToF16Bits(0.5)} ${linalg.f32ToF16Bits(2.0)} ${linalg.f32ToF16Bits(65504.0)}");
+  println("f16ovf=${linalg.f32ToF16Bits(65520.0)} ${linalg.f32ToF16Bits(100000.0)} ${linalg.f32ToF16Bits(-100000.0)}");
+  println("f16sub=${linalg.f32ToF16Bits(5.9604644775390625e-8)} ${linalg.f32ToF16Bits(1.0e-7)} ${linalg.f32ToF16Bits(1.0e-40)} ${linalg.f32ToF16Bits(-0.0)}");
+  println("f16nan=${linalg.f32ToF16Bits(0.0 / 0.0)}");
+  println("f16back=${linalg.f16BitsToF32(0x3C00)} ${linalg.f16BitsToF32(0x0001)} ${linalg.f16BitsToF32(0x7C00)} ${linalg.f16BitsToF32(0xFC00)}");
   let mut f16rt = true;
   let rtCases: Array[f32] = [
     0.0,
@@ -366,13 +360,13 @@ fn main() -> i32 {
     0.5,
     2.0,
     2048.0,
-    linalg::f16BitsToF32(0x0001) * 3.0f32,
+    linalg.f16BitsToF32(0x0001) * 3.0f32,
     65504.0,
   ];
   let mut k = 0;
   while k < rtCases.len() {
-    let h = linalg::f32ToF16Bits(rtCases[k]);
-    if linalg::f16BitsToF32(h) != rtCases[k] {
+    let h = linalg.f32ToF16Bits(rtCases[k]);
+    if linalg.f16BitsToF32(h) != rtCases[k] {
       f16rt = false;
     }
     k += 1;
@@ -380,9 +374,9 @@ fn main() -> i32 {
   println("f16rt=${f16rt}");
 
   // -- the acceptance loop: 100 000 vertices, one frame -------------------
-  let frameM = linalg::mat4FromEulerXYZ(0.0, 0.0, math::pi() / 2.0) *
-    linalg::mat4Translate(1.0, 2.0, 3.0);
-  let frameM32 = linalg::Mat4[f32] {
+  let frameM = linalg.mat4FromEulerXYZ(0.0, 0.0, math.pi() / 2.0) *
+    linalg.mat4Translate(1.0, 2.0, 3.0);
+  let frameM32 = linalg.Mat4[f32] {
     m00: frameM.m00 as f32,
     m10: frameM.m10 as f32,
     m20: frameM.m20 as f32,

@@ -38,18 +38,18 @@ fn dft4Line() -> string {
   let mut re: Array[f64] = [1.0, 2.0, 3.0, 4.0];
   let mut im: Array[f64] = [0.0, 0.0, 0.0, 0.0];
   let mut ok = true;
-  match dsp::fft(re, im) {
-    Result::Ok(_) => {},
-    Result::Err(_) => {
+  match dsp.fft(re, im) {
+    Result.Ok(_) => {},
+    Result.Err(_) => {
       ok = false;
     },
   }
-  let mag = match dsp::magnitude(re, im) {
-    Result::Ok(m) => {
+  let mag = match dsp.magnitude(re, im) {
+    Result.Ok(m) => {
       let a = joinF64(m);
       a
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let b = "err: ${e.msg}";
       b
     },
@@ -63,9 +63,9 @@ fn deltaLine() -> string {
   let mut re: Array[f64] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
   let mut im: Array[f64] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
   let mut flat = true;
-  match dsp::fft(re, im) {
-    Result::Ok(_) => {},
-    Result::Err(_) => {
+  match dsp.fft(re, im) {
+    Result.Ok(_) => {},
+    Result.Err(_) => {
       flat = false;
     },
   }
@@ -87,13 +87,13 @@ fn deltaLine() -> string {
 fn sineLine() -> string {
   let n = 1024;
   let bin = 64;
-  let twoPi = 2.0 * math::acos(-1.0);
+  let twoPi = 2.0 * math.acos(-1.0);
   let mut re: Array[f64] = Array.new();
   let mut im: Array[f64] = Array.new();
-  let w = dsp::hann(n);
+  let w = dsp.hann(n);
   let mut k = 0;
   while k < n {
-    let v = math::sin(twoPi * bin as f64 * k as f64 / n as f64);
+    let v = math.sin(twoPi * bin as f64 * k as f64 / n as f64);
     re.push(v);
     im.push(0.0);
     k += 1;
@@ -101,17 +101,17 @@ fn sineLine() -> string {
   let mut bare = "err";
   let mut wLine = "err";
   let mut ok = true;
-  match dsp::fft(re, im) {
-    Result::Ok(_) => {},
-    Result::Err(e) => {
+  match dsp.fft(re, im) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
       let z = "err: ${e.msg}";
       bare = z;
       ok = false;
     },
   }
   if ok {
-    let m = match dsp::magnitude(re, im) {
-      Result::Ok(mags) => {
+    let m = match dsp.magnitude(re, im) {
+      Result.Ok(mags) => {
         let mut best = 0.0;
         let mut bestAt = -1;
         let mut i = 0;
@@ -134,7 +134,7 @@ fn sineLine() -> string {
         let a = "peak=${bestAt} mirror=${mirror} mag=${best} off=${offOk}";
         a
       },
-      Result::Err(e) => {
+      Result.Err(e) => {
         let b = "err: ${e.msg}";
         b
       },
@@ -146,23 +146,23 @@ fn sineLine() -> string {
   let mut wim: Array[f64] = Array.new();
   let mut t = 0;
   while t < n {
-    let v = math::sin(twoPi * bin as f64 * t as f64 / n as f64) * w[t];
+    let v = math.sin(twoPi * bin as f64 * t as f64 / n as f64) * w[t];
     wre.push(v);
     wim.push(0.0);
     t += 1;
   }
   let mut wOk = true;
-  match dsp::fft(wre, wim) {
-    Result::Ok(_) => {},
-    Result::Err(e) => {
+  match dsp.fft(wre, wim) {
+    Result.Ok(_) => {},
+    Result.Err(e) => {
       let z = "err: ${e.msg}";
       wLine = z;
       wOk = false;
     },
   }
   if wOk {
-    let m = match dsp::magnitude(wre, wim) {
-      Result::Ok(mags) => {
+    let m = match dsp.magnitude(wre, wim) {
+      Result.Ok(mags) => {
         let mut best = 0.0;
         let mut bestAt = -1;
         let mut i = 0;
@@ -177,7 +177,7 @@ fn sineLine() -> string {
         let c = "${bestAt},${mirror}";
         c
       },
-      Result::Err(e) => {
+      Result.Err(e) => {
         let d = "err: ${e.msg}";
         d
       },
@@ -215,15 +215,15 @@ fn roundtripLine() -> string {
   let mut dev = 0.0;
   let mut specSum = 0.0;
   let mut ok = true;
-  match dsp::fft(re, im) {
-    Result::Ok(_) => {},
-    Result::Err(_) => {
+  match dsp.fft(re, im) {
+    Result.Ok(_) => {},
+    Result.Err(_) => {
       ok = false;
     },
   }
   if ok {
-    let m = match dsp::magnitude(re, im) {
-      Result::Ok(mags) => {
+    let m = match dsp.magnitude(re, im) {
+      Result.Ok(mags) => {
         let mut acc = 0.0;
         let mut k = 0;
         while k < n {
@@ -233,7 +233,7 @@ fn roundtripLine() -> string {
         let a = acc;
         a
       },
-      Result::Err(_) => {
+      Result.Err(_) => {
         ok = false;
         let b = 0.0;
         b
@@ -242,9 +242,9 @@ fn roundtripLine() -> string {
     specSum = m;
   }
   if ok {
-    match dsp::ifft(re, im) {
-      Result::Ok(_) => {},
-      Result::Err(_) => {
+    match dsp.ifft(re, im) {
+      Result.Ok(_) => {},
+      Result.Err(_) => {
         ok = false;
       },
     }
@@ -276,7 +276,7 @@ fn roundtripLine() -> string {
 fn convLine() -> string {
   let a: Array[f64] = [1.0, 2.0, 3.0];
   let b: Array[f64] = [0.0, 1.0, 0.5];
-  let known = dsp::convolve(a, b);
+  let known = dsp.convolve(a, b);
   let na = 40;
   let nb = 25;
   let mut x: Array[f64] = Array.new();
@@ -296,7 +296,7 @@ fn convLine() -> string {
     y.push(r.0);
     j += 1;
   }
-  let got = dsp::convolve(x, y);
+  let got = dsp.convolve(x, y);
   let mut dev = 0.0;
   let mut p = 0;
   while p < na + nb - 1 {
@@ -316,8 +316,8 @@ fn convLine() -> string {
     }
     p += 1;
   }
-  let sw = dsp::convolve(x, y);
-  let sc = dsp::convolve(y, x);
+  let sw = dsp.convolve(x, y);
+  let sc = dsp.convolve(y, x);
   let mut commutes = true;
   let mut q = 0;
   while q < na + nb - 1 {
@@ -327,7 +327,7 @@ fn convLine() -> string {
     q += 1;
   }
   let kernel: Array[f64] = [2.0];
-  let scaled = dsp::convolve(x, kernel);
+  let scaled = dsp.convolve(x, kernel);
   let mut scaleOk = scaled.len() == na;
   let mut r2 = 0;
   while r2 < na {
@@ -342,8 +342,8 @@ fn convLine() -> string {
 
 // hann: the pinned size-8 values, and the size-1024 mean at (n-1)/(2n).
 fn hannLine() -> string {
-  let w = dsp::hann(8);
-  let big = dsp::hann(1024);
+  let w = dsp.hann(8);
+  let big = dsp.hann(1024);
   let mut mean = 0.0;
   let mut i = 0;
   while i < big.len() {
@@ -358,15 +358,15 @@ fn hannLine() -> string {
 }
 
 // |H(e^jw)| read off a Biquad's coefficients at angle w.
-fn freqGain(f: dsp::Biquad, w: f64) -> f64 {
-  let c = math::cos(w);
-  let s = math::sin(w);
+fn freqGain(f: dsp.Biquad, w: f64) -> f64 {
+  let c = math.cos(w);
+  let s = math.sin(w);
   let cos2 = c * c - s * s;
   let nr = f.b0 + f.b1 * c + f.b2 * cos2;
   let ni = 0.0 - f.b1 * s - f.b2 * 2.0 * c * s;
   let dr = 1.0 + f.a1 * c + f.a2 * cos2;
   let di = 0.0 - f.a1 * s - f.a2 * 2.0 * c * s;
-  math::sqrt((nr * nr + ni * ni) / (dr * dr + di * di))
+  math.sqrt((nr * nr + ni * ni) / (dr * dr + di * di))
 }
 
 // The RBJ biquads: the impulse response starts at exactly b0, the DC gain
@@ -374,23 +374,23 @@ fn freqGain(f: dsp::Biquad, w: f64) -> f64 {
 // the high-pass gain at Nyquist is 1, and both gains at the cutoff
 // frequency are 1/sqrt(2) — all read off the coefficients.
 fn biquadLine() -> string {
-  let halfPi = math::acos(-1.0) * 0.5;
-  let pi = math::acos(-1.0);
-  let lp = dsp::lowPass(8000.0, 2000.0, 0.7071067811865476);
-  let hp = dsp::highPass(8000.0, 2000.0, 0.7071067811865476);
+  let halfPi = math.acos(-1.0) * 0.5;
+  let pi = math.acos(-1.0);
+  let lp = dsp.lowPass(8000.0, 2000.0, 0.7071067811865476);
+  let hp = dsp.highPass(8000.0, 2000.0, 0.7071067811865476);
   let mut out = "biquad err";
   match lp {
-    Result::Ok(f) => {
+    Result.Ok(f) => {
       match hp {
-        Result::Ok(g) => {
+        Result.Ok(g) => {
           let mut impulse: Array[f64] = [1.0];
           let mut i = 1;
           while i < 512 {
             impulse.push(0.0);
             i += 1;
           }
-          let y = dsp::biquadApply(f, impulse);
-          let z = dsp::biquadApply(g, impulse);
+          let y = dsp.biquadApply(f, impulse);
+          let z = dsp.biquadApply(g, impulse);
           let mut sum = 0.0;
           let mut sumZ = 0.0;
           let mut j = 0;
@@ -408,13 +408,13 @@ fn biquadLine() -> string {
           let a = "biquad y0=${y0} dcLp=${dcLp} dcHp=${dcHp} fcLp=${fcLp} fcHp=${fcHp} nyq=${nyq}";
           out = a;
         },
-        Result::Err(e) => {
+        Result.Err(e) => {
           let b = "biquad hp err: ${e.msg}";
           out = b;
         },
       }
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let c = "biquad lp err: ${e.msg}";
       out = c;
     },
@@ -433,53 +433,53 @@ fn errLine(msg: string) -> string {
 fn errorsLine() -> string {
   let bad: Array[f64] = [1.0, 2.0, 3.0];
   let badIm: Array[f64] = [0.0, 0.0, 0.0];
-  let notPow2 = pairErrLine(dsp::fft(bad, badIm));
+  let notPow2 = pairErrLine(dsp.fft(bad, badIm));
   let short: Array[f64] = [1.0, 2.0];
-  let mismatch = pairErrLine(dsp::fft(short, badIm));
+  let mismatch = pairErrLine(dsp.fft(short, badIm));
   let untouched = bad[0] == 1.0 && bad[1] == 2.0 && bad[2] == 3.0 && badIm[0] == 0.0 &&
     badIm[2] == 0.0;
-  let magMismatch = match dsp::magnitude(short, badIm) {
-    Result::Ok(_) => {
+  let magMismatch = match dsp.magnitude(short, badIm) {
+    Result.Ok(_) => {
       let out = "ok";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       errLine(e.msg)
     },
   };
-  let e1 = match dsp::lowPass(0.0, 100.0, 1.0) {
-    Result::Ok(_) => {
+  let e1 = match dsp.lowPass(0.0, 100.0, 1.0) {
+    Result.Ok(_) => {
       let out = "ok";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       errLine(e.msg)
     },
   };
-  let e2 = match dsp::lowPass(8000.0, 4000.0, 1.0) {
-    Result::Ok(_) => {
+  let e2 = match dsp.lowPass(8000.0, 4000.0, 1.0) {
+    Result.Ok(_) => {
       let out = "ok";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       errLine(e.msg)
     },
   };
-  let e3 = match dsp::highPass(8000.0, -10.0, 1.0) {
-    Result::Ok(_) => {
+  let e3 = match dsp.highPass(8000.0, -10.0, 1.0) {
+    Result.Ok(_) => {
       let out = "ok";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       errLine(e.msg)
     },
   };
-  let e4 = match dsp::highPass(8000.0, 2000.0, 0.0) {
-    Result::Ok(_) => {
+  let e4 = match dsp.highPass(8000.0, 2000.0, 0.0) {
+    Result.Ok(_) => {
       let out = "ok";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       errLine(e.msg)
     },
   };
@@ -488,13 +488,13 @@ fn errorsLine() -> string {
 }
 
 // The fft/ifft error line: "ok" or "err: <message>".
-fn pairErrLine(r: Result[unit, dsp::DspErr]) -> string {
+fn pairErrLine(r: Result[unit, dsp.DspErr]) -> string {
   match r {
-    Result::Ok(_) => {
+    Result.Ok(_) => {
       let out = "ok";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       errLine(e.msg)
     },
   }

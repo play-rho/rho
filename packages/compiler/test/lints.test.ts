@@ -127,7 +127,7 @@ describe("W0208 missing-doc", () => {
   });
 
   it("a dependency module's pub items never warn: the author's compile is not the importer's", () => {
-    const project = check('import "geom/util.rho";\nfn main() -> i32 { geom::util::helper() }', {
+    const project = check('import "geom/util.rho";\nfn main() -> i32 { geom.util.helper() }', {
       lints: LINTS,
       scopes: [{ dir: "/work", dependencies: [{ name: "geom", root: "/deps/geom" }] }],
       resolve: (candidate: string) =>

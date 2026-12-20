@@ -149,7 +149,7 @@ describe("the TextMate grammar under the real tokenizer engine", () => {
     const source = [
       "match value {",
       "  0..3 => 0,",
-      "  Tree::Fork(left, v, right) => 1,",
+      "  Tree.Fork(left, v, right) => 1,",
       "  _ => 2,",
       "}",
     ].join("\n");
@@ -158,7 +158,7 @@ describe("the TextMate grammar under the real tokenizer engine", () => {
     assertScope(tokens, "0", "constant.numeric.integer.rho");
     assertScope(tokens, "3", "constant.numeric.integer.rho");
     assertScope(tokens, "Tree", "entity.name.type.rho");
-    assertScope(tokens, "::", "punctuation.accessor.double-colon.rho");
+    assertScope(tokens, ".", "punctuation.accessor.dot.rho");
     assertScope(tokens, "Fork", "entity.name.type.rho");
     assertScope(tokens, "=>", "keyword.operator.arrow.rho");
     assertUnscoped(tokens, "left");

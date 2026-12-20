@@ -354,8 +354,8 @@ describe("i64 values in collections", () => {
       }
       fn main() -> i64 {
         let mut a: Array[Hold] = array_new();
-        a.push(Hold::Big(4294967297i64));
-        a.push(Hold::Small(7));
+        a.push(Hold.Big(4294967297i64));
+        a.push(Hold.Small(7));
         let mut s: i64 = 0;
         for h in a {
           match h {

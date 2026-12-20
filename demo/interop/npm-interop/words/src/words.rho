@@ -14,7 +14,7 @@
 // (`"pluralize"`, `"leven"`) is the wasm import MODULE and the declared
 // name is the import FIELD. Because these declarations live in an
 // imported unit (not the program root), each field carries the unit's
-// prefix: `words::pluralizeRaw` and friends — two units could declare
+// prefix: `words.pluralizeRaw` and friends — two units could declare
 // same-named externs without colliding, and the generated glue's imports
 // interface spells the exact keys and value types the consumer must
 // supply. Every signature keeps to the boundary value set, and the HOST

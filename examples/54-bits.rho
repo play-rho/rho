@@ -10,44 +10,44 @@ import "std/bits";
 // there. readBits returns the value AND the advanced cursor; it fails
 // without touching the cursor when fewer than n bits remain.
 fn msbAt(b: Bytes, pos: i32, n: i32) -> i32 {
-  match bits::readBitsMSB(b, pos, n) {
-    Result::Ok((v, _)) => v,
-    Result::Err(_) => -1,
+  match bits.readBitsMSB(b, pos, n) {
+    Result.Ok((v, _)) => v,
+    Result.Err(_) => -1,
   }
 }
 
 fn lsbAt(b: Bytes, pos: i32, n: i32) -> i32 {
-  match bits::readBitsLSB(b, pos, n) {
-    Result::Ok((v, _)) => v,
-    Result::Err(_) => -1,
+  match bits.readBitsLSB(b, pos, n) {
+    Result.Ok((v, _)) => v,
+    Result.Err(_) => -1,
   }
 }
 
 fn main() -> i32 {
   // MSB-first: bit n-1 of each field goes on the wire first, so the
   // fields read left to right like a hexadecimal dump.
-  let mut w = bits::writerMSB();
-  w = bits::putBitsMSB(w, 5, 3);
-  w = bits::putBitsMSB(w, 300, 12);
-  w = bits::putBitsMSB(w, 1, 1);
+  let mut w = bits.writerMSB();
+  w = bits.putBitsMSB(w, 5, 3);
+  w = bits.putBitsMSB(w, 300, 12);
+  w = bits.putBitsMSB(w, 1, 1);
   // 3 + 12 + 1 = 16 bits: two whole bytes, nothing padded.
-  let msb = bits::flushBits(w);
+  let msb = bits.flushBits(w);
   println("msb wire: ${msb[0] as i32} ${msb[1] as i32} (${msb.len()} bytes)");
   println("msb reads at 0, 3, 15: ${msbAt(msb, 0, 3)} ${msbAt(msb, 3, 12)} ${msbAt(msb, 15, 1)}");
 
   // A read past the end answers the -1 sentinel; the clamped helper
   // says how many bits are still readable at a position.
   let gone = msbAt(msb, 16, 1);
-  println("read past the end: ${gone}, ${bits::bitRemaining(msb, 8)} bits left at position 8");
+  println("read past the end: ${gone}, ${bits.bitRemaining(msb, 8)} bits left at position 8");
 
   // The LSB-first twin writes bit 0 of each field first: the same
   // fields land as different bytes, and only the LSB reader gets them
   // back. A byte boundary means the same thing in both orders.
-  let mut l = bits::writerLSB();
-  l = bits::putBitsLSB(l, 5, 3);
-  l = bits::putBitsLSB(l, 300, 12);
-  l = bits::putBitsLSB(l, 1, 1);
-  let lsb = bits::flushBits(l);
+  let mut l = bits.writerLSB();
+  l = bits.putBitsLSB(l, 5, 3);
+  l = bits.putBitsLSB(l, 300, 12);
+  l = bits.putBitsLSB(l, 1, 1);
+  let lsb = bits.flushBits(l);
   println("lsb wire: ${lsb[0] as i32} ${lsb[1] as i32} (${lsb.len()} bytes)");
   println("lsb reads at 0, 3, 15: ${lsbAt(lsb, 0, 3)} ${lsbAt(lsb, 3, 12)} ${lsbAt(lsb, 15, 1)}");
 

@@ -112,7 +112,7 @@ describe("arm-return: the never-observed type law", () => {
 
   it("exhaustiveness still refuses with a diverging arm present", () => {
     const result = check(
-      "enum E { A, B }\nfn f(e: E) -> i32 {\n  let v = match e {\n    E::A => return 1,\n  };\n  v\n}\nfn main() -> i32 { 0 }\n",
+      "enum E { A, B }\nfn f(e: E) -> i32 {\n  let v = match e {\n    E.A => return 1,\n  };\n  v\n}\nfn main() -> i32 { 0 }\n",
     );
     assert.ok(
       result.diagnostics.some((d) => d.message.includes("match is not exhaustive")),

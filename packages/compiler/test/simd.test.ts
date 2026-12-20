@@ -869,9 +869,9 @@ describe("std/simd wrappers", () => {
       'import "simd.rho";',
       "",
       "fn main() -> i32 {",
-      "  let a = simd::f32x4Splat(3.0);",
-      "  let b = simd::f32x4Splat(4.0);",
-      "  let s = simd::f32x4Add(a, b);",
+      "  let a = simd.f32x4Splat(3.0);",
+      "  let b = simd.f32x4Splat(4.0);",
+      "  let s = simd.f32x4Add(a, b);",
       "  println(s.f32x4ExtractLane(1));",
       "  return 0;",
       "}",
@@ -880,14 +880,14 @@ describe("std/simd wrappers", () => {
       resolve: (p) => (p === "simd.rho" ? unit : null),
     });
     assert.equal(project.result.ok, true, project.result.diagnostics.map((d) => d.message).join("; "));
-    // No call may name a simd:: wrapper anywhere in the merged module's IR:
+    // No call may name a simd wrapper anywhere in the merged module's IR:
     // every wrapper one-liner inlined into its callers, and the dead callees
     // drop out of the emitted module.
     let wrapperCalls = 0;
     for (const fn of project.result.ir!.funcs) {
       const walk = (instrs: { k: string; func?: string }[]): void => {
         for (const ins of instrs) {
-          if (ins.k === "call" && ins.func?.startsWith("simd::")) wrapperCalls += 1;
+          if (ins.k === "call" && ins.func?.startsWith("simd.")) wrapperCalls += 1;
         }
       };
       walk(fn.body as never);
@@ -912,9 +912,9 @@ describe("std/simd wrappers", () => {
       "  let n = samples.len();",
       "  let mut p = 0;",
       "  while p < n - 4 {",
-      "    let c = simd::loadF32x4(coeffs, p);",
-      "    let s = simd::loadF32x4(samples, p);",
-      "    let m = simd::f32x4Mul(c, s);",
+      "    let c = simd.loadF32x4(coeffs, p);",
+      "    let s = simd.loadF32x4(samples, p);",
+      "    let m = simd.f32x4Mul(c, s);",
       "    acc = acc + m.f32x4ExtractLane(0) + m.f32x4ExtractLane(1) + m.f32x4ExtractLane(2) + m.f32x4ExtractLane(3);",
       "    p = p + 1;",
       "  }",

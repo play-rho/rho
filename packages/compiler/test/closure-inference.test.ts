@@ -3,7 +3,7 @@
  * builtin enum methods (`map`/`mapErr`/`andThen` — the parameter comes from
  * the payload or error type, the return from the body) and generic call sites
  * (the declared fn parameter's scheme with the call's bindings substituted —
- * `iter::map`'s `(T) -> U` reads `(i32) -> ?`, and the closure's body is what
+ * `iter.map`'s `(T) -> U` reads `(i32) -> ?`, and the closure's body is what
  * binds U). Before this the expected type reached light closures only from an
  * annotated let, a return position or a concrete fn-typed parameter, and all
  * of these refused with E0207.
@@ -108,9 +108,9 @@ describe("light closures at generic call sites (std)", () => {
   it("the mapErr repro: the error parameter infers from Result's E, run-pinned", async () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn main() -> i32 {
-        match parse::parseI32("42").mapErr(fn(e) => "bad") {
-          Result::Ok(v) => v,
-          Result::Err(msg) => if msg == "bad" { -1 } else { -2 },
+        match parse.parseI32("42").mapErr(fn(e) => "bad") {
+          Result.Ok(v) => v,
+          Result.Err(msg) => if msg == "bad" { -1 } else { -2 },
         }
       }
     `);
@@ -120,16 +120,16 @@ describe("light closures at generic call sites (std)", () => {
   it("mapErr's closure really runs on an Err: the body read the inferred e's field", async () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn main() -> i32 {
-        match parse::parseI32("x").mapErr(fn(e) => e.pos) {
-          Result::Ok(_) => -1,
-          Result::Err(pos) => pos,
+        match parse.parseI32("x").mapErr(fn(e) => e.pos) {
+          Result.Ok(_) => -1,
+          Result.Err(pos) => pos,
         }
       }
     `);
-    assert.equal(value, 0, "'x' fails at character 0 (parse::parseI32's documented pos)");
+    assert.equal(value, 0, "'x' fails at character 0 (parse.parseI32's documented pos)");
   });
 
-  it("the iter::map repro: element type from the array, return from the body", async () => {
+  it("the iter.map repro: element type from the array, return from the body", async () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn show(xs: Array[i32]) -> i32 {
         let mut acc = 0;
@@ -138,7 +138,7 @@ describe("light closures at generic call sites (std)", () => {
       }
 
       fn main() -> i32 {
-        show(iter::map([1, 2, 3], fn(x) => x * 2))
+        show(iter.map([1, 2, 3], fn(x) => x * 2))
       }
     `);
     assert.equal(value, 246);
@@ -153,7 +153,7 @@ describe("light closures at generic call sites (std)", () => {
       }
 
       fn main() -> i32 {
-        show(sort::sortBy([3, 1, 2], fn(x, y) => x < y))
+        show(sort.sortBy([3, 1, 2], fn(x, y) => x < y))
       }
     `);
     assert.equal(value, 123);
@@ -162,7 +162,7 @@ describe("light closures at generic call sites (std)", () => {
   it("a two-parameter light closure folds: A and T both bound by the earlier arguments", async () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn main() -> i32 {
-        iter::fold([1, 2, 3, 4], 10, fn(acc, v) => acc + v)
+        iter.fold([1, 2, 3, 4], 10, fn(acc, v) => acc + v)
       }
     `);
     assert.equal(value, 20);
@@ -171,7 +171,7 @@ describe("light closures at generic call sites (std)", () => {
   it("a closure returning a different type than its parameter: string -> i32 through map", async () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn main() -> i32 {
-        let lens = iter::map(["ab", "cdef"], fn(w) => w.len());
+        let lens = iter.map(["ab", "cdef"], fn(w) => w.len());
         let mut acc = 0;
         for v in lens { acc = acc * 10 + v; }
         acc
@@ -183,9 +183,9 @@ describe("light closures at generic call sites (std)", () => {
   it("the method path and the free-fn path in one chain: parseI32(...).map(fn(v) => v * 2)", async () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn main() -> i32 {
-        match parse::parseI32("21").map(fn(v) => v * 2) {
-          Result::Ok(v) => v,
-          Result::Err(_) => -1,
+        match parse.parseI32("21").map(fn(v) => v * 2) {
+          Result.Ok(v) => v,
+          Result.Err(_) => -1,
         }
       }
     `);
@@ -206,14 +206,14 @@ describe("light closures at generic call sites (std)", () => {
 
   it("andThen takes a light closure whose body returns the same enum shape", async () => {
     const value = await runWithStd(`${STD_IMPORTS}
-      fn scale(v: i32) -> Result[i32, parse::ParseErr] {
-        Result::Ok(v * 6)
+      fn scale(v: i32) -> Result[i32, parse.ParseErr] {
+        Result.Ok(v * 6)
       }
 
       fn main() -> i32 {
-        match parse::parseI32("7").andThen(fn(v) => scale(v)) {
-          Result::Ok(v) => v,
-          Result::Err(_) => -1,
+        match parse.parseI32("7").andThen(fn(v) => scale(v)) {
+          Result.Ok(v) => v,
+          Result.Err(_) => -1,
         }
       }
     `);
@@ -223,14 +223,14 @@ describe("light closures at generic call sites (std)", () => {
   it("mapErr inside a ? chain: the closure's return completes the Result the ? unwraps", async () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn work() -> Result[i32, string] {
-        let v = parse::parseI32("42").mapErr(fn(e) => "bad")?;
-        Result::Ok(v)
+        let v = parse.parseI32("42").mapErr(fn(e) => "bad")?;
+        Result.Ok(v)
       }
 
       fn main() -> i32 {
         match work() {
-          Result::Ok(v) => v,
-          Result::Err(_) => -1,
+          Result.Ok(v) => v,
+          Result.Err(_) => -1,
         }
       }
     `);
@@ -313,8 +313,8 @@ describe("light closures at generic call sites (user generics)", () => {
   it("explicit annotations still win at a generic site: the typed form pins U itself", async () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn main() -> i64 {
-        let xs = iter::map([1, 2, 3], fn(x: i32) -> i64 { x as i64 * 1000000000000 });
-        iter::sumI64(xs)
+        let xs = iter.map([1, 2, 3], fn(x: i32) -> i64 { x as i64 * 1000000000000 });
+        iter.sumI64(xs)
       }
     `);
     assert.equal(value, 6000000000000n);
@@ -465,7 +465,7 @@ describe("light closures: the honest walls stay pointed", () => {
     expectStdError(
       `${STD_IMPORTS}
       fn main() -> i32 {
-        let xs = iter::map([1, 2, 3], fn(a, b) => a);
+        let xs = iter.map([1, 2, 3], fn(a, b) => a);
         0
       }
       `,
@@ -478,7 +478,7 @@ describe("light closures: the honest walls stay pointed", () => {
     expectStdError(
       `${STD_IMPORTS}
       fn main() -> i32 {
-        let ys = sort::sortBy([3, 1, 2], fn(x) => true);
+        let ys = sort.sortBy([3, 1, 2], fn(x) => true);
         0
       }
       `,
@@ -491,9 +491,9 @@ describe("light closures: the honest walls stay pointed", () => {
     expectStdError(
       `${STD_IMPORTS}
       fn main() -> i32 {
-        match parse::parseI32("42").mapErr(fn(a, b) => "x") {
-          Result::Ok(v) => v,
-          Result::Err(_) => -1,
+        match parse.parseI32("42").mapErr(fn(a, b) => "x") {
+          Result.Ok(v) => v,
+          Result.Err(_) => -1,
         }
       }
       `,
@@ -534,7 +534,7 @@ describe("light closures: the honest walls stay pointed", () => {
     const project = compileProject(
       `${STD_IMPORTS}
       fn main() -> i32 {
-        let xs = iter::map([1, 2, 3], fn(x: string) -> i32 { return 1; });
+        let xs = iter.map([1, 2, 3], fn(x: string) -> i32 { return 1; });
         0
       }
       `,
@@ -553,7 +553,7 @@ describe("light closures: the honest walls stay pointed", () => {
     expectStdError(
       `${STD_IMPORTS}
       fn main() -> i32 {
-        let fs = iter::map([1, 2, 3], fn(x) => fn(y) => x + y);
+        let fs = iter.map([1, 2, 3], fn(x) => fn(y) => x + y);
         0
       }
       `,
@@ -566,13 +566,13 @@ describe("light closures: the honest walls stay pointed", () => {
     expectStdError(
       `${STD_IMPORTS}
       fn main() -> i32 {
-        match parse::parseI32("42").mapErr(42) {
-          Result::Ok(v) => v,
-          Result::Err(_) => -1,
+        match parse.parseI32("42").mapErr(42) {
+          Result.Ok(v) => v,
+          Result.Err(_) => -1,
         }
       }
       `,
-      "method 'mapErr' takes a function 'parse::ParseErr -> R' (a closure or a first-class fn), found 'i32'",
+      "method 'mapErr' takes a function 'parse.ParseErr -> R' (a closure or a first-class fn), found 'i32'",
       "E0206",
     );
   });
@@ -581,7 +581,7 @@ describe("light closures: the honest walls stay pointed", () => {
     const project = compileProject(
       `${STD_IMPORTS}
       fn main() -> i32 {
-        let xs: Array[i32] = iter::map([1, 2, 3], fn(x) => "str");
+        let xs: Array[i32] = iter.map([1, 2, 3], fn(x) => "str");
         0
       }
       `,

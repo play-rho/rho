@@ -150,7 +150,7 @@ fn labelEx35(name: string) -> string {
 
 // Files every arrival into the heap and logs each landing, exactly as the
 // example's fileAll does — the printed lines are part of the pin.
-fn fileAllEx35(line: deque::Deque[JobEx35], q: pqueue::Heap[JobEx35], mut log: Array[string]) {
+fn fileAllEx35(line: deque.Deque[JobEx35], q: pqueue.Heap[JobEx35], mut log: Array[string]) {
   let mut cur = line;
   let mut h = q;
   while let Some(j) = cur.popFront() {
@@ -160,7 +160,7 @@ fn fileAllEx35(line: deque::Deque[JobEx35], q: pqueue::Heap[JobEx35], mut log: A
 }
 
 fn printQueueRunsEx35() -> (i32, Array[string]) {
-  let mut line = deque::new(JobEx35 { seq: 0, prio: 0, name: "" });
+  let mut line = deque.new(JobEx35 { seq: 0, prio: 0, name: "" });
   let arrivals: Array[JobEx35] = [
     JobEx35 { seq: 0, prio: 3, name: "backup" },
     JobEx35 { seq: 1, prio: 7, name: "render" },
@@ -171,7 +171,7 @@ fn printQueueRunsEx35() -> (i32, Array[string]) {
   for j in arrivals {
     line.pushBack(j);
   }
-  let mut q = pqueue::new(beforeEx35);
+  let mut q = pqueue.new(beforeEx35);
   let mut log: Array[string] = Array.new();
   fileAllEx35(line, q, log);
   let lateTail = JobEx35 { seq: 5, prio: 2, name: "archive" };
@@ -222,9 +222,9 @@ fn leaderboardEx38() -> (i32, string) {
     RowEx38 { id: 3, name: "Petr", pts: 0 },
     RowEx38 { id: 9, name: "Lena", pts: 0 },
   ];
-  let mut totals = omap::omapNew[i32, i32](0, fn(a, b) => a < b);
+  let mut totals = omap.omapNew[i32, i32](0, fn(a, b) => a < b);
   for r in roster {
-    totals = omap::omapInsert(totals, r.id, 0);
+    totals = omap.omapInsert(totals, r.id, 0);
   }
   let results: Array[(i32, i32)] = [
     (2, 10),
@@ -247,31 +247,31 @@ fn leaderboardEx38() -> (i32, string) {
     (2, 6),
   ];
   for rp in results {
-    if let Some(cur) = omap::omapGet(totals, rp.0) {
-      totals = omap::omapInsert(totals, rp.0, cur + rp.1);
+    if let Some(cur) = omap.omapGet(totals, rp.0) {
+      totals = omap.omapInsert(totals, rp.0, cur + rp.1);
     }
   }
   let mut labels: Array[string] = Array.new();
-  for (id, pts) in omap::omapPairs(totals) {
+  for (id, pts) in omap.omapPairs(totals) {
     labels.push("${id} ${nameOfEx38(roster, id)}");
   }
   let mut out = "roster  : ${labels.join(", ")}";
   let mut table: Array[RowEx38] = Array.new();
   for r in roster {
-    if let Some(pts) = omap::omapGet(totals, r.id) {
+    if let Some(pts) = omap.omapGet(totals, r.id) {
       table.push(RowEx38 { id: r.id, name: r.name, pts: pts });
     }
   }
-  let ranked = sort::sortBy(table, fn(a, b) => a.pts > b.pts);
-  let posCol = fmt::Spec { width: 3, left: true, ..fmt::spec() };
-  let ptsCol = fmt::Spec { width: 3, ..fmt::spec() };
-  let nameCol = fmt::Spec { width: 9, left: true, ..fmt::spec() };
+  let ranked = sort.sortBy(table, fn(a, b) => a.pts > b.pts);
+  let posCol = fmt.Spec { width: 3, left: true, ..fmt.spec() };
+  let ptsCol = fmt.Spec { width: 3, ..fmt.spec() };
+  let nameCol = fmt.Spec { width: 9, left: true, ..fmt.spec() };
   out += "\npos name       pts";
   let top = 4;
   let mut i = 0;
   while i < top {
     let r = ranked[i];
-    out += "\n${fmt::i32(i + 1, posCol)} ${fmt::str(r.name, nameCol)} ${fmt::i32(r.pts, ptsCol)}";
+    out += "\n${fmt.i32(i + 1, posCol)} ${fmt.str(r.name, nameCol)} ${fmt.i32(r.pts, ptsCol)}";
     i += 1;
   }
   let mut tie = "";
@@ -295,8 +295,8 @@ fn sortOnceLinesEx72() -> (i32, string) {
   let byTime = fn(a: i32, b: i32) -> bool {
     a < b
   };
-  let sorted = sort::sortBy(pings, byTime);
-  let line = text::join(iter::map(sorted, fn(t) => "${t}"), " ");
+  let sorted = sort.sortBy(pings, byTime);
+  let line = text.join(iter.map(sorted, fn(t) => "${t}"), " ");
   let first = "sorted: ${line}";
   let hit = match sorted.binarySearch(30, byTime) {
     Some(i) => "index ${i}",
@@ -370,17 +370,17 @@ fn ledgerEx85() -> (i32, string) {
     requests += n;
   }
   let mut out = "${requests} requests over ${hits.len()} routes, ${errors.getOr("orders", 0)} server errors";
-  let routes = sort::sortBy(hits.keys(), fn(a, b) => text::compare(a, b) < 0);
-  let routeCol = fmt::Spec { width: 6, left: true, ..fmt::spec() };
-  let hitsCol = fmt::Spec { width: 4, ..fmt::spec() };
-  let errCol = fmt::Spec { width: 3, ..fmt::spec() };
-  let avgCol = fmt::Spec { width: 4, ..fmt::spec() };
+  let routes = sort.sortBy(hits.keys(), fn(a, b) => text.compare(a, b) < 0);
+  let routeCol = fmt.Spec { width: 6, left: true, ..fmt.spec() };
+  let hitsCol = fmt.Spec { width: 4, ..fmt.spec() };
+  let errCol = fmt.Spec { width: 3, ..fmt.spec() };
+  let avgCol = fmt.Spec { width: 4, ..fmt.spec() };
   out += "\nroute   hits err  avg";
   for route in routes {
     let n = hits.getOr(route, 0);
     let errs = errors.getOr(route, 0);
     let avg = ms.getOr(route, 0i64) / n as i64;
-    out += "\n${fmt::str(route, routeCol)} ${fmt::i32(n, hitsCol)} ${fmt::i32(errs, errCol)} ${fmt::i64(avg, avgCol)}";
+    out += "\n${fmt.str(route, routeCol)} ${fmt.i32(n, hitsCol)} ${fmt.i32(errs, errCol)} ${fmt.i64(avg, avgCol)}";
   }
   let mut worst = "";
   let mut worstAvg = 0i64;
@@ -398,28 +398,28 @@ fn ledgerEx85() -> (i32, string) {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqI32(s, "04-collections: 42 + 100", 142, collectionsEx04());
+  let s = test.eqI32(s, "04-collections: 42 + 100", 142, collectionsEx04());
 
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "17-sets-bytes-maps: 2000 + 7 + 329 + 9 + 100 + 8",
     2453,
     setsBytesMapsEx17(),
   );
 
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "26-bounds-and-unchecked: three walks 84 + mirrored 56",
     140,
     boundsAndUncheckedEx26(),
   );
 
-  let s = test::eqI32(s, "27-indexing: squares 45 + bytes 37", 82, indexingEx27());
+  let s = test.eqI32(s, "27-indexing: squares 45 + bytes 37", 82, indexingEx27());
 
   let (prioSum, qlog) = printQueueRunsEx35();
-  let s = test::eqI32(s, "35-print-queue: priority sum of all 7 jobs", 37, prioSum);
+  let s = test.eqI32(s, "35-print-queue: priority sum of all 7 jobs", 37, prioSum);
   let mut wantQ = "queued : backup  prio 3";
   for line in [
     "queued : render  prio 7",
@@ -448,58 +448,58 @@ fn main() -> i32 {
     gotQ += qlog[qi];
     qi += 1;
   }
-  let s = test::eqStr(s, "35-print-queue: every logged line, in run order", wantQ, gotQ);
+  let s = test.eqStr(s, "35-print-queue: every logged line, in run order", wantQ, gotQ);
   for line in qlog {
     println(line);
   }
 
   let (uniqueCount, sortLines) = sortOnceLinesEx72();
-  let s = test::eqI32(s, "72-sort-once: five distinct timestamps", 5, uniqueCount);
-  let s = test::eqStr(s, "72-sort-once: printed lines", "sorted: 10 20 20 30 45 45 45 60\nsearch 30 -> index 3, search 35 -> miss\nwindow [20, 45): indices [1, 4), 3 pings\nthe 45 run: [4, 7), 3 hits\nunique timestamps: 5", sortLines);
+  let s = test.eqI32(s, "72-sort-once: five distinct timestamps", 5, uniqueCount);
+  let s = test.eqStr(s, "72-sort-once: printed lines", "sorted: 10 20 20 30 45 45 45 60\nsearch 30 -> index 3, search 35 -> miss\nwindow [20, 45): indices [1, 4), 3 pings\nthe 45 run: [4, 7), 3 hits\nunique timestamps: 5", sortLines);
   println(sortLines);
 
   let (lbValue, lbLines) = leaderboardEx38();
-  let s = test::eqI32(s, "38-leaderboard: the winner's total", 27, lbValue);
-  let s = test::eqStr(s, "38-leaderboard: printed lines", "roster  : 2 Jules, 3 Petr, 5 Ansel, 7 Mara, 9 Lena, 11 Tess\npos name       pts\n1   Tess       27\n2   Mara       25\n3   Ansel      25\n4   Jules      24\ntie    : Mara stays ahead of Ansel (both 25)", lbLines);
+  let s = test.eqI32(s, "38-leaderboard: the winner's total", 27, lbValue);
+  let s = test.eqStr(s, "38-leaderboard: printed lines", "roster  : 2 Jules, 3 Petr, 5 Ansel, 7 Mara, 9 Lena, 11 Tess\npos name       pts\n1   Tess       27\n2   Mara       25\n3   Ansel      25\n4   Jules      24\ntie    : Mara stays ahead of Ansel (both 25)", lbLines);
 
   let (ledgerValue, ledgerLines) = ledgerEx85();
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "85-route-ledger: the server-error count is main()'s answer",
     2,
     ledgerValue,
   );
-  let s = test::eqStr(s, "85-route-ledger: printed lines", "12 requests over 4 routes, 2 server errors\nroute   hits err  avg\ncart      1   0   22\nhealth    3   0    2\nitems     3   0   10\norders    5   2   44\nworst avg: orders at 44 ms over 5 hits\necho reads: 0 hits, 0 ms, 0 err", ledgerLines);
+  let s = test.eqStr(s, "85-route-ledger: printed lines", "12 requests over 4 routes, 2 server errors\nroute   hits err  avg\ncart      1   0   22\nhealth    3   0    2\nitems     3   0   10\norders    5   2   44\nworst avg: orders at 44 ms over 5 hits\necho reads: 0 hits, 0 ms, 0 err", ledgerLines);
   // The fallback laws, from both sides: a hit discards the fallback's
   // value, a miss answers it, and the argument ran on both reads.
   let calls: Array[i32] = [0];
   let mut probe: Map[string, i32] = Map.new();
   probe.set("hit", 5);
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "85-route-ledger: the hit answers the table's value",
     5,
     probe.getOr("hit", loudEx85(calls, 99)),
   );
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "85-route-ledger: the miss answers the fallback",
     99,
     probe.getOr("miss", loudEx85(calls, 99)),
   );
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "85-route-ledger: the fallback was evaluated on both reads",
     2,
     calls.get(0),
   );
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "85-route-ledger: an empty table answers the fallback",
     7,
     probe.getOr("anything", 7) - probe.getOr("other", 0),
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

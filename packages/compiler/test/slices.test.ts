@@ -565,7 +565,7 @@ describe("slices: the placement refusals (E0216)", () => {
       "collections cannot hold 'Slice[i32]'",
     );
     expectE0216(
-      sliceSrc("  let o: Option[Slice[i32]] = Option::None;\n  return 0;\n"),
+      sliceSrc("  let o: Option[Slice[i32]] = Option.None;\n  return 0;\n"),
       "enum variants cannot carry 'Slice[i32]'",
     );
     // The inferred construction rides the same law: a bare `Some(view)` /
@@ -1286,13 +1286,13 @@ describe("slices: the security review's hostile probes", () => {
     assert.equal(reversed.kind, 1);
     assert.equal(reversed.index, 3);
     assert.equal(reversed.length, 4);
-    // i32::MIN as the start: the signed compare sees the true value, no wrap.
+    // i32.MIN as the start: the signed compare sees the true value, no wrap.
     const minStart = await fpRecordOf(fpSrc("  let v = img.data[-2147483648..0];\n"));
     assert.deepEqual(
       { kind: minStart.kind, index: minStart.index, length: minStart.length },
       { kind: 1, index: -2147483648, length: 4 },
     );
-    // i32::MAX as the end.
+    // i32.MAX as the end.
     const maxEnd = await fpRecordOf(fpSrc("  let v = img.data[0..2147483647];\n"));
     assert.equal(maxEnd.kind, 1);
     assert.equal(maxEnd.index, 0);

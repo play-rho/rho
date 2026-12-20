@@ -4,7 +4,7 @@
 // REAL compiler and wasm, with every stdout line pinned exactly from the
 // Node side. Complements tools/std.test.mjs's happy-path drivers; the
 // contracts pinned here are the module headers' laws:
-//   - every unit reports a positioned Result::Err instead of trapping,
+//   - every unit reports a positioned Result.Err instead of trapping,
 //   - csv/ini skip a UTF-8 BOM (json does NOT — the BOM byte is a syntax
 //     error there), and raw CRLF in csv keeps the \r as field data
 //     (normalization is the caller's job),
@@ -269,7 +269,7 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
     // The last line closes at the module's end; the \n in the written
     // JSON is writeJson's own record separator. A NUL byte in a value is
     // data, and the writer's control-byte law escapes it \u0000 in the
-    // JSON (json::serialize's law, reached through ini's writer).
+    // JSON (json.serialize's law, reached through ini's writer).
     assert.equal(lines.i15, 'ok {"s":{"k":"v"}}\\n');
     assert.equal(lines.i16, 'ok {"s":{"k":"a\\u0000b"}}\\n');
   });
@@ -396,27 +396,27 @@ function tableOff(bytes, tag) {
 function fontHostileDriver(b64) {
   return (
     'import "../font.rho";\nimport "../base64.rho";\n\nfn main() -> i32 {\n' +
-    '  match base64::decode("' + b64 + '") {\n' +
-    "    Result::Err(_) => {\n      return 1;\n    },\n" +
-    "    Result::Ok(data) => {\n" +
-    "      match font::faceNew(data) {\n" +
-    "        Result::Err(e) => {\n" +
-    '          println("face=${font::errMsg(e)}");\n          println("glyphB=unreached");\n          println("glyphC=unreached");\n' +
+    '  match base64.decode("' + b64 + '") {\n' +
+    "    Result.Err(_) => {\n      return 1;\n    },\n" +
+    "    Result.Ok(data) => {\n" +
+    "      match font.faceNew(data) {\n" +
+    "        Result.Err(e) => {\n" +
+    '          println("face=${font.errMsg(e)}");\n          println("glyphB=unreached");\n          println("glyphC=unreached");\n' +
     "        },\n" +
-    "        Result::Ok(face) => {\n" +
+    "        Result.Ok(face) => {\n" +
     '          println("face=ok");\n' +
-    "          match font::glyphPath(face, 66) {\n" +
-    "            Result::Err(e) => {\n" +
-    '              println("glyphB=${font::errMsg(e)}");\n' +
+    "          match font.glyphPath(face, 66) {\n" +
+    "            Result.Err(e) => {\n" +
+    '              println("glyphB=${font.errMsg(e)}");\n' +
     "            },\n" +
-    "            Result::Ok(_) => {\n" +
+    "            Result.Ok(_) => {\n" +
     '              println("glyphB=ok");\n' +
     "            },\n          }\n" +
-    "          match font::glyphPath(face, 67) {\n" +
-    "            Result::Err(e) => {\n" +
-    '              println("glyphC=${font::errMsg(e)}");\n' +
+    "          match font.glyphPath(face, 67) {\n" +
+    "            Result.Err(e) => {\n" +
+    '              println("glyphC=${font.errMsg(e)}");\n' +
     "            },\n" +
-    "            Result::Ok(_) => {\n" +
+    "            Result.Ok(_) => {\n" +
     '              println("glyphC=ok");\n' +
     "            },\n          }\n" +
     "        },\n      }\n    },\n  }\n  0\n}\n"
@@ -612,52 +612,52 @@ it("a seeded mutation sweep of the fixture never traps and leaks nothing", async
   let src =
     'import "../font.rho";\nimport "../base64.rho";\nimport "../geom.rho";\nimport "../image.rho";\n\nfn main() -> i32 {\n';
   variants.forEach((v, i) => {
-    src += `  sweep(base64::decode("${toBase64(v)}"), ${i});\n`;
+    src += `  sweep(base64.decode("${toBase64(v)}"), ${i});\n`;
   });
   src +=
     "  0\n}\n\n" +
-    "fn sweep(r: Result[Bytes, base64::Base64Err], i: i32) {\n" +
+    "fn sweep(r: Result[Bytes, base64.Base64Err], i: i32) {\n" +
     "  match r {\n" +
-    "    Result::Err(_) => {\n" +
+    "    Result.Err(_) => {\n" +
     '      println("mut${i}=refused");\n' +
     "    },\n" +
-    "    Result::Ok(data) => {\n" +
-    "      match font::faceNew(data) {\n" +
-    "        Result::Err(_) => {\n" +
+    "    Result.Ok(data) => {\n" +
+    "      match font.faceNew(data) {\n" +
+    "        Result.Err(_) => {\n" +
     '          println("mut${i}=refused");\n' +
     "        },\n" +
-    "        Result::Ok(face) => {\n" +
+    "        Result.Ok(face) => {\n" +
     "          if deepOk(face) {\n" +
     '            println("mut${i}=clean");\n' +
     "          } else {\n" +
     '            println("mut${i}=partial");\n' +
     "          }\n" +
     "        },\n      }\n    },\n  }\n}\n\n" +
-    "fn deepOk(face: font::Face) -> bool {\n" +
-    "  match font::glyphPath(face, 65) {\n" +
-    "    Result::Err(_) => {\n" +
+    "fn deepOk(face: font.Face) -> bool {\n" +
+    "  match font.glyphPath(face, 65) {\n" +
+    "    Result.Err(_) => {\n" +
     "      return false;\n    },\n" +
-    "    Result::Ok(_) => {},\n  }\n" +
-    "  match font::glyphPath(face, 66) {\n" +
-    "    Result::Err(_) => {\n" +
+    "    Result.Ok(_) => {},\n  }\n" +
+    "  match font.glyphPath(face, 66) {\n" +
+    "    Result.Err(_) => {\n" +
     "      return false;\n    },\n" +
-    "    Result::Ok(_) => {},\n  }\n" +
-    "  match font::glyphPath(face, 67) {\n" +
-    "    Result::Err(_) => {\n" +
+    "    Result.Ok(_) => {},\n  }\n" +
+    "  match font.glyphPath(face, 67) {\n" +
+    "    Result.Err(_) => {\n" +
     "      return false;\n    },\n" +
-    "    Result::Ok(p) => {\n" +
-    "      match font::pathPolyT(p, geom::matScale(0.1, -0.1), 0.25) {\n" +
-    "        Result::Err(_) => {\n" +
+    "    Result.Ok(p) => {\n" +
+    "      match font.pathPolyT(p, geom.matScale(0.1, -0.1), 0.25) {\n" +
+    "        Result.Err(_) => {\n" +
     "          return false;\n        },\n" +
-    "        Result::Ok(poly) => {\n" +
-    "          let canvas = image::newImage(60, 56);\n" +
-    "          match geom::fillRings(canvas, poly, geom::FillRule::Nonzero, 255, 10, 10) {\n" +
-    "            Result::Err(_) => {\n" +
+    "        Result.Ok(poly) => {\n" +
+    "          let canvas = image.newImage(60, 56);\n" +
+    "          match geom.fillRings(canvas, poly, geom.FillRule.Nonzero, 255, 10, 10) {\n" +
+    "            Result.Err(_) => {\n" +
     "              return false;\n            },\n" +
-    "            Result::Ok(_) => {},\n          }\n" +
+    "            Result.Ok(_) => {},\n          }\n" +
     "        },\n      }\n    },\n  }\n" +
-    "  let _ = font::advance(face, 65);\n" +
-    "  let _ = font::kern(face, 65, 66);\n" +
+    "  let _ = font.advance(face, 65);\n" +
+    "  let _ = font.kern(face, 65, 66);\n" +
     "  true\n}\n";
   const out = await runDriver(src, join(root, "std", "tests", "font_fuzz_gen.rho"));
   const lines = out.split("\n").filter((l) => l !== "");
@@ -728,7 +728,7 @@ describe("std/color hostile input (the hex parser's hostile-spelling law)", () =
   });
 
   it("the total functions answer their clamped laws at the extremes, no traps", () => {
-    // mix clamps t: i32::MIN reads as 0 (the color bit for bit), i32::MAX
+    // mix clamps t: i32.MIN reads as 0 (the color bit for bit), i32.MAX
     // as 255.
     assert.equal(lines["t-min"], "#ff0000");
     assert.equal(lines["t-max"], "#0000ff");

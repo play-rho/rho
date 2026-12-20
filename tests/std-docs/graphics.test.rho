@@ -18,8 +18,8 @@ import "../../std/tex.rho";
 import "../../std/text.rho";
 
 // Run one doc example: check the exact output it must print, then print it.
-fn check(s: test::Suite, label: string, want: string, got: string) -> test::Suite {
-  let s = test::eqStr(s, label, want, got);
+fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
+  let s = test.eqStr(s, label, want, got);
   print(got);
   s
 }
@@ -31,39 +31,39 @@ fn fixtureB64() -> string {
 
 fn exColor() -> string {
   let mut out = "";
-  out += color::toHex(color::red()) + "\n";
-  match color::fromHex("#Ff00Ff") {
-    Result::Err(_) => {
+  out += color.toHex(color.red()) + "\n";
+  match color.fromHex("#Ff00Ff") {
+    Result.Err(_) => {
       return "parse failed\n";
     },
-    Result::Ok(f) => {
-      out += color::toHex(f) + "\n";
+    Result.Ok(f) => {
+      out += color.toHex(f) + "\n";
     },
   }
-  let navy = color::fromHsl(240, 255, 64);
-  out += color::toHex(color::mix(color::red(), navy, 128)) + "\n";
-  out += "${color::contrast(color::black(), color::white())}\n";
-  out += "${color::ansi256(color::red())}\n";
+  let navy = color.fromHsl(240, 255, 64);
+  out += color.toHex(color.mix(color.red(), navy, 128)) + "\n";
+  out += "${color.contrast(color.black(), color.white())}\n";
+  out += "${color.ansi256(color.red())}\n";
   out
 }
 
 fn exFontMetrics() -> string {
   let mut out = "";
-  match base64::decode(fixtureB64()) {
-    Result::Ok(data) => {
-      match font::faceNew(data) {
-        Result::Ok(face) => {
-          let m = font::metrics(face, 16.0);
+  match base64.decode(fixtureB64()) {
+    Result.Ok(data) => {
+      match font.faceNew(data) {
+        Result.Ok(face) => {
+          let m = font.metrics(face, 16.0);
           out += "${m.asc} ${m.desc} ${m.adv}\n";
-          out += "${font::advance(face, 65)}\n";
-          out += "${font::kern(face, 65, 66)}\n";
+          out += "${font.advance(face, 65)}\n";
+          out += "${font.kern(face, 65, 66)}\n";
         },
-        Result::Err(e) => {
-          return "font err: ${font::errMsg(e)}\n";
+        Result.Err(e) => {
+          return "font err: ${font.errMsg(e)}\n";
         },
       }
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       return "base64 err: ${e.msg}\n";
     },
   }
@@ -72,16 +72,16 @@ fn exFontMetrics() -> string {
 
 fn exGeomMat() -> string {
   let mut out = "";
-  let m = geom::matCompose(geom::matTranslate(10.0, 0.0), geom::matScale(2.0, 2.0));
-  let p = geom::matApply(m, 0.5, -2.0);
+  let m = geom.matCompose(geom.matTranslate(10.0, 0.0), geom.matScale(2.0, 2.0));
+  let p = geom.matApply(m, 0.5, -2.0);
   out += "${p.0} ${p.1}\n";
-  match geom::matInvert(m) {
-    Result::Ok(inv) => {
-      let q = geom::matApply(inv, p.0, p.1);
+  match geom.matInvert(m) {
+    Result.Ok(inv) => {
+      let q = geom.matApply(inv, p.0, p.1);
       out += "${q.0} ${q.1}\n";
     },
-    Result::Err(e) => {
-      out += geom::errMsg(e) + "\n";
+    Result.Err(e) => {
+      out += geom.errMsg(e) + "\n";
     },
   }
   out
@@ -89,8 +89,8 @@ fn exGeomMat() -> string {
 
 fn exGeomFlatten() -> string {
   let mut out = "";
-  match geom::flattenQuad((0.0, 0.0), (0.0, 1.0), (1.0, 1.0), 0.5) {
-    Result::Ok(pts) => {
+  match geom.flattenQuad((0.0, 0.0), (0.0, 1.0), (1.0, 1.0), 0.5) {
+    Result.Ok(pts) => {
       out += "${pts.len()}\n";
       let mut line = "";
       let mut i = 0;
@@ -103,8 +103,8 @@ fn exGeomFlatten() -> string {
       }
       out += line + "\n";
     },
-    Result::Err(e) => {
-      return "geom err: ${geom::errMsg(e)}\n";
+    Result.Err(e) => {
+      return "geom err: ${geom.errMsg(e)}\n";
     },
   }
   out
@@ -112,45 +112,45 @@ fn exGeomFlatten() -> string {
 
 fn exPdfContent() -> string {
   let mut out = "";
-  let doc = pdf::pdfNew();
-  match pdf::addPage(doc, 612.0, 792.0) {
-    Result::Err(_) => {
+  let doc = pdf.pdfNew();
+  match pdf.addPage(doc, 612.0, 792.0) {
+    Result.Err(_) => {
       return "addPage failed\n";
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::setFillRgb(doc, 0, color::navy()) {
-    Result::Err(_) => {
+  match pdf.setFillRgb(doc, 0, color.navy()) {
+    Result.Err(_) => {
       return "setFillRgb failed\n";
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::rect(doc, 0, 0.0, 0.0, 612.0, 792.0) {
-    Result::Err(_) => {
+  match pdf.rect(doc, 0, 0.0, 0.0, 612.0, 792.0) {
+    Result.Err(_) => {
       return "rect failed\n";
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::fill(doc, 0) {
-    Result::Err(_) => {
+  match pdf.fill(doc, 0) {
+    Result.Err(_) => {
       return "fill failed\n";
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  match pdf::drawText(doc, 0, 72.0, 720.0, 18.0, "Hello, PDF!") {
-    Result::Err(_) => {
+  match pdf.drawText(doc, 0, 72.0, 720.0, 18.0, "Hello, PDF!") {
+    Result.Err(_) => {
       return "drawText failed\n";
     },
-    Result::Ok(_) => {},
+    Result.Ok(_) => {},
   }
-  let pages = pdf::pageCount(doc);
+  let pages = pdf.pageCount(doc);
   out += "${pages} page\n";
-  match pdf::pageContent(doc, 0) {
-    Result::Err(_) => {
+  match pdf.pageContent(doc, 0) {
+    Result.Err(_) => {
       return "pageContent failed\n";
     },
-    Result::Ok(content) => {
-      let lines = text::split(content, "\n");
+    Result.Ok(content) => {
+      let lines = text.split(content, "\n");
       let mut i = 0;
       while i < lines.len() {
         if lines[i].len() > 0 {
@@ -165,41 +165,41 @@ fn exPdfContent() -> string {
 
 fn exTexBadness() -> string {
   let mut out = "";
-  out += "badness(65536, 65536) = ${tex::badness(65536, 65536)}\n";
-  match base64::decode(fixtureB64()) {
-    Result::Ok(data) => {
-      match font::faceNew(data) {
-        Result::Ok(face) => {
-          match tex::fontNew(face, 10.0) {
-            Result::Ok(f) => {
-              match tex::typesetNew(f, 60.0, 200.0) {
-                Result::Ok(t) => {
-                  let nodes = tex::paraOf(t, "A A A A A A A A A A A A");
-                  match tex::breakPara(t, nodes) {
-                    Result::Ok(b) => {
-                      out += "lines=${b.at.len()} overfull=${tex::overfullCount(b)}\n";
+  out += "badness(65536, 65536) = ${tex.badness(65536, 65536)}\n";
+  match base64.decode(fixtureB64()) {
+    Result.Ok(data) => {
+      match font.faceNew(data) {
+        Result.Ok(face) => {
+          match tex.fontNew(face, 10.0) {
+            Result.Ok(f) => {
+              match tex.typesetNew(f, 60.0, 200.0) {
+                Result.Ok(t) => {
+                  let nodes = tex.paraOf(t, "A A A A A A A A A A A A");
+                  match tex.breakPara(t, nodes) {
+                    Result.Ok(b) => {
+                      out += "lines=${b.at.len()} overfull=${tex.overfullCount(b)}\n";
                     },
-                    Result::Err(e) => {
-                      return "breakPara err: ${tex::errMsg(e)}\n";
+                    Result.Err(e) => {
+                      return "breakPara err: ${tex.errMsg(e)}\n";
                     },
                   }
                 },
-                Result::Err(e) => {
-                  return "typesetNew err: ${tex::errMsg(e)}\n";
+                Result.Err(e) => {
+                  return "typesetNew err: ${tex.errMsg(e)}\n";
                 },
               }
             },
-            Result::Err(e) => {
-              return "fontNew err: ${tex::errMsg(e)}\n";
+            Result.Err(e) => {
+              return "fontNew err: ${tex.errMsg(e)}\n";
             },
           }
         },
-        Result::Err(e) => {
-          return "faceNew err: ${font::errMsg(e)}\n";
+        Result.Err(e) => {
+          return "faceNew err: ${font.errMsg(e)}\n";
         },
       }
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       return "base64 err: ${e.msg}\n";
     },
   }
@@ -207,25 +207,20 @@ fn exTexBadness() -> string {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
   let s = check(s, "color hex/contrast", "#ff0000\n#ff00ff\n#7f0040\n2100\n9\n", exColor());
+  let s = check(s, "font.metrics/advance/kern", "12.8 -3.2 17.6\n600.0\n-100.0\n", exFontMetrics());
+  let s = check(s, "geom.matCompose", "11.0 -4.0\n0.5 -2.0\n", exGeomMat());
+  let s = check(s, "geom.flattenQuad", "6\n0.0 0.0 0.25 0.75 1.0 1.0\n", exGeomFlatten());
+  let s = check(s, "pdf.pageContent", "1 page\n0.000 0.000 0.502 rg\n0.000 0.000 612.000 792.000 re\nf\nBT\n/F1 18.000 Tf\n72.000 720.000 Td\n(Hello, PDF!) Tj\nET\n", exPdfContent());
   let s = check(
     s,
-    "font::metrics/advance/kern",
-    "12.8 -3.2 17.6\n600.0\n-100.0\n",
-    exFontMetrics(),
-  );
-  let s = check(s, "geom::matCompose", "11.0 -4.0\n0.5 -2.0\n", exGeomMat());
-  let s = check(s, "geom::flattenQuad", "6\n0.0 0.0 0.25 0.75 1.0 1.0\n", exGeomFlatten());
-  let s = check(s, "pdf::pageContent", "1 page\n0.000 0.000 0.502 rg\n0.000 0.000 612.000 792.000 re\nf\nBT\n/F1 18.000 Tf\n72.000 720.000 Td\n(Hello, PDF!) Tj\nET\n", exPdfContent());
-  let s = check(
-    s,
-    "tex::badness/breakPara",
+    "tex.badness/breakPara",
     "badness(65536, 65536) = 100\nlines=3 overfull=0\n",
     exTexBadness(),
   );
-  if test::failed(s) {
-    println(test::report(s));
+  if test.failed(s) {
+    println(test.report(s));
   }
-  test::exitCode(s)
+  test.exitCode(s)
 }

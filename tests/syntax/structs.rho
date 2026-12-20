@@ -18,16 +18,16 @@ struct Pair[T] {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
   let p = Point { x: 3, y: 4 };
-  let s = test::eqI32(s, "a struct literal names every field", 3, p.x);
-  let s = test::eqI32(s, "fields read by name", 4, p.y);
+  let s = test.eqI32(s, "a struct literal names every field", 3, p.x);
+  let s = test.eqI32(s, "fields read by name", 4, p.y);
 
   let mut moved = p;
   moved.x = 30;
-  let s = test::eqI32(s, "a let mut struct's fields write in place", 30, moved.x);
-  let s = test::eqI32(
+  let s = test.eqI32(s, "a let mut struct's fields write in place", 30, moved.x);
+  let s = test.eqI32(
     s,
     "struct assignment aliases one object: the write is visible through both",
     30,
@@ -35,20 +35,20 @@ fn main() -> i32 {
   );
 
   let frame = Frame { origin: p, scale: 2.5 };
-  let s = test::eqF64(s, "structs nest", 2.5, frame.scale);
-  let s = test::eqI32(s, "a nested field reads through the chain", 4, frame.origin.y);
+  let s = test.eqF64(s, "structs nest", 2.5, frame.scale);
+  let s = test.eqI32(s, "a nested field reads through the chain", 4, frame.origin.y);
 
   let swapped = Pair[string] { first: "a", second: "b" };
-  let s = test::eqStr(s, "a generic struct pins its T at the literal", "b", swapped.second);
+  let s = test.eqStr(s, "a generic struct pins its T at the literal", "b", swapped.second);
 
   let counted = Pair[i32] { first: 20, second: 22 };
-  let s = test::eqI32(
+  let s = test.eqI32(
     s,
     "another instantiation is its own monomorphic copy",
     42,
     counted.first + counted.second,
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

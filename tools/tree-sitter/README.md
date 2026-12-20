@@ -63,11 +63,12 @@ parser that no longer matches the grammar source.
 
 ## Editing notes (why the grammar is shaped the way it is)
 
-- **Both path separators.** rho's type and pattern positions continue a name
-  on `::` today (the legacy spelling the tree still carries); the current
-  `.` spelling lives in expression field chains, which the grammar models as
-  `field_expression`. When the `.`-migration lands in `parser.ts`, update
-  `_path_type` and the lockstep test will hold both sides honest.
+- **One path separator.** rho continues a name on `.` in every position:
+  type and pattern paths ride `_path_type`, the bare qualified spelling
+  (`Tree.Tip`) rides `qualified_path`, and expression chains ride the
+  field-expression tower, which the grammar models as `field_expression`.
+  The legacy `::` spelling is refused by the lexer (E0010) and has no token
+  in this grammar.
 - **Strings and interpolations.** `"${expr}"` is real structure: the body
   parses as an expression (braces ride the block rules), and the compile-time
   format spec `"${v:.2}"` is one `format_spec` token so queries can style it.

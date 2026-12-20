@@ -13,7 +13,7 @@ const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
  * ordinary rho programs whose `std/test` checks pin what the examples compute.
  * This leg is their fast-suite wiring — the same files `rho test tests/examples`
  * runs — compiled here with the builtin `std` dependency and held to three
- * laws: every check passes (a suite's `main` answers `test::exitCode`, 0 only
+ * laws: every check passes (a suite's `main` answers `test.exitCode`, 0 only
  * when every check passed), the run leaks nothing, and the source is in
  * canonical format.
  */
@@ -78,7 +78,7 @@ describe("example test suites (tests/examples/*.test.rho)", () => {
   for (const file of files) {
     it(`${file}: every check passes, leaks nothing, is formatter-clean`, async () => {
       const { source, result, live } = await runSuite(file);
-      assert.equal(result, 0, `${file}: test::exitCode must be 0 — a check failed`);
+      assert.equal(result, 0, `${file}: test.exitCode must be 0 — a check failed`);
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
       assert.equal(
         format(source),

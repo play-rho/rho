@@ -59,23 +59,23 @@ import "std/json";
 // Sum every Int in the document, deepest first — the walk every schema
 // reader starts from. Arr and Obj are the two recursive shapes; the
 // explicit stack keeps the depth bounded by memory, not by the wasm stack.
-fn sumInts(v: json::Json) -> i64 {
+fn sumInts(v: json.Json) -> i64 {
   let mut total = 0i64;
-  let mut stack: Array[json::Json] = Array.new();
+  let mut stack: Array[json.Json] = Array.new();
   stack.push(v);
   while stack.len() > 0 {
     let cur = stack[stack.len() - 1];
     stack.pop();
     match cur {
-      json::Json::Int(n) => {
+      json.Json.Int(n) => {
         total += n;
       },
-      json::Json::Arr(xs) => {
+      json.Json.Arr(xs) => {
         for x in xs {
           stack.push(x);
         }
       },
-      json::Json::Obj(members) => {
+      json.Json.Obj(members) => {
         for m in members {
           stack.push(m.val);
         }
@@ -89,26 +89,26 @@ fn sumInts(v: json::Json) -> i64 {
 fn main() -> i32 {
   // The document arrives as bytes — a file read, an HTTP body, a string.
   let doc = "{\"sku\": \"axe-7\", \"lots\": [2, 7, 4], \"meta\": {\"weight\": 12}}";
-  let parsed = json::parse(doc.intoBytes());
+  let parsed = json.parse(doc.intoBytes());
   let tree = match parsed {
-    Result::Ok(v) => v,
-    Result::Err(e) => {
-      eprintln("bad json: ${json::errMsg(e)} at ${json::errPos(e)}");
+    Result.Ok(v) => v,
+    Result.Err(e) => {
+      eprintln("bad json: ${json.errMsg(e)} at ${json.errPos(e)}");
       return 1;
     },
   };
 
   // A named field reads through get -> Option; a missing key is not an error.
   let sku = match tree.get("sku") {
-    Some(v) => json::asText(v).unwrapOr("?"),
+    Some(v) => json.asText(v).unwrapOr("?"),
     None => "?",
   };
-  let lots = tree.getOr("lots", json::Json::Null);
-  println("sku ${sku}, lots ${json::arrLen(lots)}, sum ${sumInts(tree)}");
+  let lots = tree.getOr("lots", json.Json.Null);
+  println("sku ${sku}, lots ${json.arrLen(lots)}, sum ${sumInts(tree)}");
 
   // Canonical serialization: serialize(parse(text)) is a fixed point.
-  println(json::serializeText(tree));
-  sumInts(tree) as i32 + json::depth(tree)
+  println(json.serializeText(tree));
+  sumInts(tree) as i32 + json.depth(tree)
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
@@ -145,28 +145,28 @@ import "std/json";
 // csvjson tool prints — the first record as "header", the rest as rows.
 fn main() -> i32 {
   let doc = "sku,qty\naxe-7,2\nsaw,1\n".intoBytes();
-  let parsed = csv::parse(doc);
+  let parsed = csv.parse(doc);
   let plan = match parsed {
-    Result::Ok(p) => p,
-    Result::Err(e) => {
+    Result.Ok(p) => p,
+    Result.Err(e) => {
       eprintln("bad csv: ${e.msg} at line ${e.line}");
       return 1;
     },
   };
 
-  let records = csv::recordCount(plan);
-  let out = csv::writeJson(doc, plan);
-  print(string::from_bytes(out).unwrapOr(""));
+  let records = csv.recordCount(plan);
+  let out = csv.writeJson(doc, plan);
+  print(string.from_bytes(out).unwrapOr(""));
 
   // The CSV text and the JSON document agree as data: parse the JSON
   // back and the row count matches the CSV records minus the header.
-  let text = string::from_bytes(out).unwrapOr("");
-  let back = json::parse(text.intoBytes()).unwrapOr(json::Json::Null);
-  let rows = back.getOr("rows", json::Json::Null);
-  if json::arrLen(rows) == records - 1 {
-    println("${records} records -> header + ${json::arrLen(rows)} rows");
+  let text = string.from_bytes(out).unwrapOr("");
+  let back = json.parse(text.intoBytes()).unwrapOr(json.Json.Null);
+  let rows = back.getOr("rows", json.Json.Null);
+  if json.arrLen(rows) == records - 1 {
+    println("${records} records -> header + ${json.arrLen(rows)} rows");
   }
-  json::arrLen(rows) * 10 + csv::fieldCount(plan, 0)
+  json.arrLen(rows) * 10 + csv.fieldCount(plan, 0)
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
@@ -233,8 +233,8 @@ fn main() -> i32 {
 
   // Two digests over the same bytes: CRC-32 for the quick check, xxHash-64
   // when the volume is large and the collision odds matter.
-  let crc = hash::crc32Bytes(contents);
-  let xx = hash::xxh64(contents);
+  let crc = hash.crc32Bytes(contents);
+  let xx = hash.xxh64(contents);
   let recordedCrc = 0x28c3debf;
   let recordedXx = 0x4d32a62b7b695236i64;
 
@@ -242,13 +242,13 @@ fn main() -> i32 {
   // comparison, never silently passes.
   let crcOk = crc == recordedCrc;
   let xxOk = xx == recordedXx;
-  println("crc32 = ${hash::u32Hex(crc)} (recorded ${crcOk})");
-  println("xxh64 = ${hash::u64Hex(xx)} (recorded ${xxOk})");
+  println("crc32 = ${hash.u32Hex(crc)} (recorded ${crcOk})");
+  println("xxh64 = ${hash.u64Hex(xx)} (recorded ${xxOk})");
 
   // One byte moved in the file, one digest moves: the same check over
   // the edited text refuses it.
   let modified = "the trick brown fox jumps over the lazy dog\n".intoBytes();
-  let modifiedOk = hash::crc32Bytes(modified) == recordedCrc;
+  let modifiedOk = hash.crc32Bytes(modified) == recordedCrc;
   println("modified still matches: ${modifiedOk}");
   if crcOk && xxOk && !modifiedOk {
     1
@@ -293,43 +293,43 @@ import "std/io";
 // unframes, checks the checksum, and reads the varints back.
 fn main() -> i32 {
   // Encode: key 0x08 (field 1, wire type 0), then 1337 as LEB128.
-  let mut e = codec::encoder();
+  let mut e = codec.encoder();
   let keyed = e.varint(1, 1337);
   let payload = match keyed {
-    Result::Ok(_) => e.intoBytes(),
-    Result::Err(err) => {
-      eprintln("encode failed: ${codec::errMsg(err)}");
+    Result.Ok(_) => e.intoBytes(),
+    Result.Err(err) => {
+      eprintln("encode failed: ${codec.errMsg(err)}");
       return 1;
     },
   };
-  let frame = codec::frameCrc32(payload);
-  println("frame: ${hex::encode(frame, false)}");
+  let frame = codec.frameCrc32(payload);
+  println("frame: ${hex.encode(frame, false)}");
 
   // Decode: unframe undoes the stuffing and verifies the checksum before
   // it answers; the payload then walks back through the Decoder, one
   // tagged field at a time.
-  let back = match codec::unframeCrc32(frame) {
-    Result::Ok(p) => p,
-    Result::Err(err) => {
-      eprintln("frame refused: ${codec::errMsg(err)} at ${codec::errPos(err)}");
+  let back = match codec.unframeCrc32(frame) {
+    Result.Ok(p) => p,
+    Result.Err(err) => {
+      eprintln("frame refused: ${codec.errMsg(err)} at ${codec.errPos(err)}");
       return 1;
     },
   };
-  let mut d = codec::decoder(io::overBytes(back));
+  let mut d = codec.decoder(io.overBytes(back));
   let mut key = 0i64;
   let mut value = 0i64;
   let mut failed = false;
   while !d.exhausted() {
     match d.tag() {
-      Result::Ok(Some(t)) => {
+      Result.Ok(Some(t)) => {
         if t.wire == 0 {
           match d.uvarint() {
-            Result::Ok(v) => {
+            Result.Ok(v) => {
               key = t.id as i64;
               value = v;
             },
-            Result::Err(err) => {
-              eprintln("varint refused: ${codec::errMsg(err)}");
+            Result.Err(err) => {
+              eprintln("varint refused: ${codec.errMsg(err)}");
               failed = true;
             },
           }
@@ -340,11 +340,11 @@ fn main() -> i32 {
           }
         }
       },
-      Result::Ok(None) => {
+      Result.Ok(None) => {
         failed = true;
       },
-      Result::Err(err) => {
-        eprintln("tag refused: ${codec::errMsg(err)}");
+      Result.Err(err) => {
+        eprintln("tag refused: ${codec.errMsg(err)}");
         failed = true;
       },
     }
@@ -396,7 +396,7 @@ fn main() -> i32 {
   // std/text splits the corpus into words in one call — splitWhitespace
   // treats runs of non-space as the tokens; the map counts through the
   // fallback a lookup spells.
-  for word in text::splitWhitespace(corpus) {
+  for word in text.splitWhitespace(corpus) {
     counts.set(word, counts.getOr(word, 0) + 1);
   }
 

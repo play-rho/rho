@@ -56,12 +56,12 @@
 ///   // scale spans the full range): 8192 at 16 bits is 8192 << 16, the
 ///   // round trip is bit-exact, and shifting back down at the call site
 ///   // reads the 16-bit view.
-///   let data = wav::write(8000, 1, 16, [8192 << 16, 0 - (8192 << 16)]);
-///   let w = wav::read(data).mapErr(fn(e) => e.msg)?;
+///   let data = wav.write(8000, 1, 16, [8192 << 16, 0 - (8192 << 16)]);
+///   let w = wav.read(data).mapErr(fn(e) => e.msg)?;
 ///   println(w.channels);
 ///   println("${w.samples[0]} ${w.samples[1]}");
 ///   println("${w.samples[0] >> 16} ${w.samples[1] >> 16}");
-///   Result::Ok(0)
+///   Result.Ok(0)
 /// }
 /// ```
 
@@ -105,7 +105,7 @@ fn fourCc(b: Bytes, i: i32, s: string) -> bool {
 }
 
 fn fail(msg: string, pos: i32) -> Result[WavData, WavErr] {
-  Result::Err(WavErr { msg, pos })
+  Result.Err(WavErr { msg, pos })
 }
 
 // The number of bytes one sample occupies at `bits` wide; 0 for widths
@@ -279,7 +279,7 @@ pub fn read(data: Bytes) -> Result[WavData, WavErr] {
   if end != data.len() {
     return fail("trailing data after the riff file", end);
   }
-  Result::Ok(
+  Result.Ok(
     WavData {
       channels: channels,
       sampleRate: rate,

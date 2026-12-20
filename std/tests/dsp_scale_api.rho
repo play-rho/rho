@@ -85,16 +85,16 @@ fn scaleLine() -> string {
     j += 1;
   }
   let mut ok = true;
-  match dsp::fft(re, im) {
-    Result::Ok(_) => {},
-    Result::Err(_) => {
+  match dsp.fft(re, im) {
+    Result.Ok(_) => {},
+    Result.Err(_) => {
       ok = false;
     },
   }
   let mut specSum = 0.0;
   if ok {
-    let m = match dsp::magnitude(re, im) {
-      Result::Ok(mags) => {
+    let m = match dsp.magnitude(re, im) {
+      Result.Ok(mags) => {
         let mut acc = 0.0;
         let mut k = 0;
         while k < n {
@@ -103,7 +103,7 @@ fn scaleLine() -> string {
         }
         acc
       },
-      Result::Err(_) => {
+      Result.Err(_) => {
         ok = false;
         0.0
       },
@@ -111,9 +111,9 @@ fn scaleLine() -> string {
     specSum = m;
   }
   if ok {
-    match dsp::ifft(re, im) {
-      Result::Ok(_) => {},
-      Result::Err(_) => {
+    match dsp.ifft(re, im) {
+      Result.Ok(_) => {},
+      Result.Err(_) => {
         ok = false;
       },
     }
@@ -145,26 +145,26 @@ fn scaleLine() -> string {
 fn sineLine() -> string {
   let n = 65536;
   let bin = 1024;
-  let twoPi = 2.0 * math::acos(-1.0);
+  let twoPi = 2.0 * math.acos(-1.0);
   let mut re: Array[f64] = Array.new();
   let mut im: Array[f64] = Array.new();
   let mut k = 0;
   while k < n {
-    re.push(math::sin(twoPi * bin as f64 * k as f64 / n as f64));
+    re.push(math.sin(twoPi * bin as f64 * k as f64 / n as f64));
     im.push(0.0);
     k += 1;
   }
   let mut ok = true;
-  match dsp::fft(re, im) {
-    Result::Ok(_) => {},
-    Result::Err(_) => {
+  match dsp.fft(re, im) {
+    Result.Ok(_) => {},
+    Result.Err(_) => {
       ok = false;
     },
   }
   let mut out = "sine err";
   if ok {
-    let m = match dsp::magnitude(re, im) {
-      Result::Ok(mags) => {
+    let m = match dsp.magnitude(re, im) {
+      Result.Ok(mags) => {
         let mut best = 0.0;
         let mut bestAt = -1;
         let mut i = 0;
@@ -187,7 +187,7 @@ fn sineLine() -> string {
         let a = "sine peak=${bestAt} mirror=${mirror} mag=${best} off=${offOk}";
         a
       },
-      Result::Err(_) => {
+      Result.Err(_) => {
         let b = "sine err";
         b
       },
@@ -206,9 +206,9 @@ fn errorsLine() -> string {
   let mut badIm: Array[f64] = Array.new();
   let mut badOrig: Array[f64] = Array.new();
   fillSignal(badRe, badIm, badOrig, nBad, 24681357);
-  let notPow2 = match dsp::fft(badRe, badIm) {
-    Result::Ok(_) => "ok (unexpected)",
-    Result::Err(e) => {
+  let notPow2 = match dsp.fft(badRe, badIm) {
+    Result.Ok(_) => "ok (unexpected)",
+    Result.Err(e) => {
       let untouched = eqF64(badRe, badOrig) && allZero(badIm);
       let a = "err: ${e.msg} untouched=${untouched}";
       a
@@ -218,9 +218,9 @@ fn errorsLine() -> string {
   let mut bigIm: Array[f64] = Array.new();
   let mut bigOrig: Array[f64] = Array.new();
   fillSignal(bigRe, bigIm, bigOrig, 65536, 13572468);
-  let mismatch = match dsp::fft(bigRe, badIm) {
-    Result::Ok(_) => "ok (unexpected)",
-    Result::Err(e) => {
+  let mismatch = match dsp.fft(bigRe, badIm) {
+    Result.Ok(_) => "ok (unexpected)",
+    Result.Err(e) => {
       let untouched = eqF64(bigRe, bigOrig) && allZero(badIm);
       let a = "err: ${e.msg} untouched=${untouched}";
       a

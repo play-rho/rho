@@ -13,7 +13,7 @@ fn main() -> i32 {
   // The one scalar-to-vector constructor: a splat. Any lane of a splat
   // reads the broadcast value back.
   let two: f32 = 2.0;
-  let scale = simd::f32x4Splat(two);
+  let scale = simd.f32x4Splat(two);
   let fromScale = scale.f32x4ExtractLane(2);
 
   // The four-lane walk: load a window of four elements with one read,

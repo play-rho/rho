@@ -6,26 +6,26 @@ import "../bits.rho";
 import "../bytesio.rho";
 import "../hex.rho";
 
-fn show32(r: Result[(i32, i32), bytesio::BioErr]) -> string {
+fn show32(r: Result[(i32, i32), bytesio.BioErr]) -> string {
   match r {
-    Result::Ok((v, next)) => {
+    Result.Ok((v, next)) => {
       let out = "ok ${v}@${next}";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
   }
 }
 
-fn show64(r: Result[(i64, i32), bytesio::BioErr]) -> string {
+fn show64(r: Result[(i64, i32), bytesio.BioErr]) -> string {
   match r {
-    Result::Ok((v, next)) => {
+    Result.Ok((v, next)) => {
       let out = "ok ${v}@${next}";
       out
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       let out = "err ${e.msg}@${e.pos}";
       out
     },
@@ -43,106 +43,106 @@ fn main() -> i32 {
   b.push(0x56);
   b.push(0x78);
   b.push(0x9A);
-  println("rem=${bits::bitRemaining(b, 0)} rem13=${bits::bitRemaining(b, 13)} rem65=${bits::bitRemaining(b, 65)} rem99=${bits::bitRemaining(b, 99)}");
-  println("align0=${bits::bitsAlign(0)} align5=${bits::bitsAlign(5)} align8=${bits::bitsAlign(8)} alignneg=${bits::bitsAlign(0 - 3)}");
+  println("rem=${bits.bitRemaining(b, 0)} rem13=${bits.bitRemaining(b, 13)} rem65=${bits.bitRemaining(b, 65)} rem99=${bits.bitRemaining(b, 99)}");
+  println("align0=${bits.bitsAlign(0)} align5=${bits.bitsAlign(5)} align8=${bits.bitsAlign(8)} alignneg=${bits.bitsAlign(0 - 3)}");
 
   // MSB reads: the first byte 0x0F = 00001111.
-  println("m1_0=${show32(bits::readBitsMSB(b, 0, 1))}");
-  println("m4_0=${show32(bits::readBitsMSB(b, 0, 4))}");
-  println("m8_0=${show32(bits::readBitsMSB(b, 0, 8))}");
-  println("m8_4=${show32(bits::readBitsMSB(b, 4, 8))}");
-  println("m32_0=${show32(bits::readBitsMSB(b, 0, 32))}");
-  println("m32_7=${show32(bits::readBitsMSB(b, 7, 32))}");
-  println("m31_9=${show32(bits::readBitsMSB(b, 9, 31))}");
-  println("m0=${show32(bits::readBitsMSB(b, 12, 0))}");
+  println("m1_0=${show32(bits.readBitsMSB(b, 0, 1))}");
+  println("m4_0=${show32(bits.readBitsMSB(b, 0, 4))}");
+  println("m8_0=${show32(bits.readBitsMSB(b, 0, 8))}");
+  println("m8_4=${show32(bits.readBitsMSB(b, 4, 8))}");
+  println("m32_0=${show32(bits.readBitsMSB(b, 0, 32))}");
+  println("m32_7=${show32(bits.readBitsMSB(b, 7, 32))}");
+  println("m31_9=${show32(bits.readBitsMSB(b, 9, 31))}");
+  println("m0=${show32(bits.readBitsMSB(b, 12, 0))}");
 
   // LSB reads of the same bytes: bit 0 first.
-  println("l1_0=${show32(bits::readBitsLSB(b, 0, 1))}");
-  println("l4_0=${show32(bits::readBitsLSB(b, 0, 4))}");
-  println("l8_0=${show32(bits::readBitsLSB(b, 0, 8))}");
-  println("l8_4=${show32(bits::readBitsLSB(b, 4, 8))}");
-  println("l32_0=${show32(bits::readBitsLSB(b, 0, 32))}");
-  println("l32_7=${show32(bits::readBitsLSB(b, 7, 32))}");
+  println("l1_0=${show32(bits.readBitsLSB(b, 0, 1))}");
+  println("l4_0=${show32(bits.readBitsLSB(b, 0, 4))}");
+  println("l8_0=${show32(bits.readBitsLSB(b, 0, 8))}");
+  println("l8_4=${show32(bits.readBitsLSB(b, 4, 8))}");
+  println("l32_0=${show32(bits.readBitsLSB(b, 0, 32))}");
+  println("l32_7=${show32(bits.readBitsLSB(b, 7, 32))}");
 
   // 64-bit reads: 39-bit single-load limit and the split path beyond.
-  println("m39_0=${show64(bits::readBits64MSB(b, 0, 39))}");
-  println("m40_0=${show64(bits::readBits64MSB(b, 0, 40))}");
-  println("m64_0=${show64(bits::readBits64MSB(b, 0, 64))}");
-  println("m64_3=${show64(bits::readBits64MSB(b, 3, 61))}");
-  println("m64_end=${show64(bits::readBits64MSB(b, 0, 63))}");
-  println("l39_0=${show64(bits::readBits64LSB(b, 0, 39))}");
-  println("l40_0=${show64(bits::readBits64LSB(b, 0, 40))}");
-  println("l64_0=${show64(bits::readBits64LSB(b, 0, 64))}");
-  println("l64_3=${show64(bits::readBits64LSB(b, 3, 61))}");
+  println("m39_0=${show64(bits.readBits64MSB(b, 0, 39))}");
+  println("m40_0=${show64(bits.readBits64MSB(b, 0, 40))}");
+  println("m64_0=${show64(bits.readBits64MSB(b, 0, 64))}");
+  println("m64_3=${show64(bits.readBits64MSB(b, 3, 61))}");
+  println("m64_end=${show64(bits.readBits64MSB(b, 0, 63))}");
+  println("l39_0=${show64(bits.readBits64LSB(b, 0, 39))}");
+  println("l40_0=${show64(bits.readBits64LSB(b, 0, 40))}");
+  println("l64_0=${show64(bits.readBits64LSB(b, 0, 64))}");
+  println("l64_3=${show64(bits.readBits64LSB(b, 3, 61))}");
 
   // Exhausted and invalid: every failure names the asking position.
-  println("mexh=${show32(bits::readBitsMSB(b, 57, 8))}");
-  println("mexh64=${show64(bits::readBits64MSB(b, 1, 64))}");
-  println("lexh=${show32(bits::readBitsLSB(b, 64, 1))}");
-  println("mneg=${show32(bits::readBitsMSB(b, 0 - 1, 4))}");
-  println("mwide=${show32(bits::readBitsMSB(b, 0, 33))}");
-  println("mwide64=${show64(bits::readBits64MSB(b, 0, 65))}");
-  println("mwide0=${show32(bits::readBitsMSB(b, 0, 0 - 2))}");
+  println("mexh=${show32(bits.readBitsMSB(b, 57, 8))}");
+  println("mexh64=${show64(bits.readBits64MSB(b, 1, 64))}");
+  println("lexh=${show32(bits.readBitsLSB(b, 64, 1))}");
+  println("mneg=${show32(bits.readBitsMSB(b, 0 - 1, 4))}");
+  println("mwide=${show32(bits.readBitsMSB(b, 0, 33))}");
+  println("mwide64=${show64(bits.readBits64MSB(b, 0, 65))}");
+  println("mwide0=${show32(bits.readBitsMSB(b, 0, 0 - 2))}");
 
   // Writer accounting: spill bits and the tell include pending bits.
-  let mut w = bits::writerMSB();
-  println("tell0=${bits::bitTell(w)} spill0=${bits::spillBits(w)}");
-  w = bits::putBitsMSB(w, 6, 4);
-  println("tell4=${bits::bitTell(w)} spill4=${bits::spillBits(w)}");
-  w = bits::putBitsMSB(w, 10, 4);
-  println("tell8=${bits::bitTell(w)} spill8=${bits::spillBits(w)}");
-  let b8 = bits::flushBits(w);
-  println("bytes8=${hex::encode(b8, false)}");
+  let mut w = bits.writerMSB();
+  println("tell0=${bits.bitTell(w)} spill0=${bits.spillBits(w)}");
+  w = bits.putBitsMSB(w, 6, 4);
+  println("tell4=${bits.bitTell(w)} spill4=${bits.spillBits(w)}");
+  w = bits.putBitsMSB(w, 10, 4);
+  println("tell8=${bits.bitTell(w)} spill8=${bits.spillBits(w)}");
+  let b8 = bits.flushBits(w);
+  println("bytes8=${hex.encode(b8, false)}");
 
   // MSB flush padding: a 5-bit partial byte pads on the LOW side.
-  let mut wm = bits::writerMSB();
-  wm = bits::putBitsMSB(wm, 0b10110, 5);
-  println("msbpad=${hex::encode(bits::flushBits(wm), false)}");
+  let mut wm = bits.writerMSB();
+  wm = bits.putBitsMSB(wm, 0b10110, 5);
+  println("msbpad=${hex.encode(bits.flushBits(wm), false)}");
 
   // LSB flush padding: the same 5 bits pad on the HIGH side.
-  let mut wl = bits::writerLSB();
-  wl = bits::putBitsLSB(wl, 0b10110, 5);
-  println("lsbpad=${hex::encode(bits::flushBits(wl), false)}");
+  let mut wl = bits.writerLSB();
+  wl = bits.putBitsLSB(wl, 0b10110, 5);
+  println("lsbpad=${hex.encode(bits.flushBits(wl), false)}");
 
   // Zero-width puts write nothing.
-  let mut wz = bits::writerMSB();
-  wz = bits::putBitsMSB(wz, 12345, 0);
-  wz = bits::putBitsLSB(wz, 12345, 0);
-  println("zeroput=${hex::encode(bits::flushBits(wz), false)}");
+  let mut wz = bits.writerMSB();
+  wz = bits.putBitsMSB(wz, 12345, 0);
+  wz = bits.putBitsLSB(wz, 12345, 0);
+  println("zeroput=${hex.encode(bits.flushBits(wz), false)}");
 
   // Round trip of an exact 64-bit pattern through both orders: one 64-bit
   // put each, read back both ways.
-  let mut wr = bits::writerMSB();
-  wr = bits::putBits64MSB(wr, 0x7FFFFFFFFFFFFFFFi64 + 2, 64);
-  let br = bits::flushBits(wr);
-  println("rt64m=${show64(bits::readBits64MSB(br, 0, 64))}");
-  println("rt64m33=${show64(bits::readBits64MSB(br, 0, 33))}");
-  let mut wr2 = bits::writerMSB();
-  wr2 = bits::putBits64LSB(wr2, 0x7FFFFFFFFFFFFFFFi64 + 2, 64);
-  let br2 = bits::flushBits(wr2);
-  println("rt64l=${show64(bits::readBits64LSB(br2, 0, 64))}");
-  println("rt64lhex=${hex::encode(br2, false)}");
+  let mut wr = bits.writerMSB();
+  wr = bits.putBits64MSB(wr, 0x7FFFFFFFFFFFFFFFi64 + 2, 64);
+  let br = bits.flushBits(wr);
+  println("rt64m=${show64(bits.readBits64MSB(br, 0, 64))}");
+  println("rt64m33=${show64(bits.readBits64MSB(br, 0, 33))}");
+  let mut wr2 = bits.writerMSB();
+  wr2 = bits.putBits64LSB(wr2, 0x7FFFFFFFFFFFFFFFi64 + 2, 64);
+  let br2 = bits.flushBits(wr2);
+  println("rt64l=${show64(bits.readBits64LSB(br2, 0, 64))}");
+  println("rt64lhex=${hex.encode(br2, false)}");
 
   // Masking law: only the low n bits of v are written.
-  let mut wk = bits::writerMSB();
-  wk = bits::putBitsMSB(wk, 0x321, 5);
-  println("mask5=${hex::encode(bits::flushBits(wk), false)}");
-  let mut wk2 = bits::writerLSB();
-  wk2 = bits::putBitsLSB(wk2, 0 - 1, 3);
-  println("maskneg=${hex::encode(bits::flushBits(wk2), false)}");
+  let mut wk = bits.writerMSB();
+  wk = bits.putBitsMSB(wk, 0x321, 5);
+  println("mask5=${hex.encode(bits.flushBits(wk), false)}");
+  let mut wk2 = bits.writerLSB();
+  wk2 = bits.putBitsLSB(wk2, 0 - 1, 3);
+  println("maskneg=${hex.encode(bits.flushBits(wk2), false)}");
 
   // Alignment skip in use: read 3 bits, align, read a whole byte.
-  let mut wa = bits::writerMSB();
-  wa = bits::putBitsMSB(wa, 0b101, 3);
-  wa = bits::putBitsMSB(wa, 0xAB, 8);
-  let ba = bits::flushBits(wa);
-  let r3 = bits::readBitsMSB(ba, 0, 3);
+  let mut wa = bits.writerMSB();
+  wa = bits.putBitsMSB(wa, 0b101, 3);
+  wa = bits.putBitsMSB(wa, 0xAB, 8);
+  let ba = bits.flushBits(wa);
+  let r3 = bits.readBitsMSB(ba, 0, 3);
   let v3 = match r3 {
-    Result::Ok((v, _)) => v,
-    Result::Err(_) => 0 - 1,
+    Result.Ok((v, _)) => v,
+    Result.Err(_) => 0 - 1,
   };
-  let aligned = bits::bitsAlign(3);
-  println("al=${v3}@${aligned} byte=${show32(bits::readBitsMSB(ba, aligned, 8))}");
+  let aligned = bits.bitsAlign(3);
+  println("al=${v3}@${aligned} byte=${show32(bits.readBitsMSB(ba, aligned, 8))}");
 
   // Unsigned views: the language's ordering methods answer over the bit
   // patterns (MIN as a pattern is 2^31, ABOVE 1 — the one the signed
@@ -151,7 +151,7 @@ fn main() -> i32 {
   let um = 0 - 1;
   println("ucmp=${um.ucmp(0)},${0.ucmp(um)},${um.ucmp(um)},${(-1i64).ucmp(0i64)},${0i64.ucmp(-1i64)},${5i64.ucmp(5i64)}");
   println("ult=${um.ult(0)},${um.ule(um)},${um.ugt(0)},${um.uge(0 - 2)},${(0x80000000i32).ugt(1)},${(-1i64).ult(0i64)}");
-  println("u32=${bits::u32Decimal(um)},${bits::u32Decimal(0x80000000i32)},${bits::u32Decimal(42)},${bits::u32Decimal(1999999999)},${bits::u32Decimal(2000000000)}");
-  println("u64=${bits::u64Decimal(0 - 1i64)},${bits::u64Decimal(0 - 9223372036854775807i64 - 1)},${bits::u64Decimal(123456789i64)},${bits::u64Decimal(1999999999999999999i64)},${bits::u64Decimal(2000000000000000000i64)}");
+  println("u32=${bits.u32Decimal(um)},${bits.u32Decimal(0x80000000i32)},${bits.u32Decimal(42)},${bits.u32Decimal(1999999999)},${bits.u32Decimal(2000000000)}");
+  println("u64=${bits.u64Decimal(0 - 1i64)},${bits.u64Decimal(0 - 9223372036854775807i64 - 1)},${bits.u64Decimal(123456789i64)},${bits.u64Decimal(1999999999999999999i64)},${bits.u64Decimal(2000000000000000000i64)}");
   0
 }

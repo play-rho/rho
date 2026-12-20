@@ -25,9 +25,9 @@ impl Show for P {
 }
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::eqStr(
+  let s = test.eqStr(
     s,
     "a user impl replaces the default printer",
     "P<1,2>",
@@ -35,7 +35,7 @@ fn main() -> i32 {
   );
 
   let q = Q { a: 3, b: 4 };
-  let s = test::eqBool(
+  let s = test.eqBool(
     s,
     "the default renders a struct in declaration shape",
     true,
@@ -43,10 +43,10 @@ fn main() -> i32 {
   );
 
   let values = [1, 2, 3];
-  let s = test::eqBool(s, "an array renders in brackets", true, "${values}".contains("[1, 2, 3]"));
+  let s = test.eqBool(s, "an array renders in brackets", true, "${values}".contains("[1, 2, 3]"));
 
-  let tagged = Color::Mix(1, 2);
-  let s = test::eqBool(
+  let tagged = Color.Mix(1, 2);
+  let s = test.eqBool(
     s,
     "an enum renders the variant's source shape",
     true,
@@ -54,7 +54,7 @@ fn main() -> i32 {
   );
 
   let opt: Option[i32] = Some(3);
-  let s = test::eqBool(
+  let s = test.eqBool(
     s,
     "Option renders Some(3) and None bare",
     true,
@@ -63,13 +63,13 @@ fn main() -> i32 {
 
   let mut bytes = Bytes.new();
   bytes.push(171);
-  let s = test::eqBool(
+  let s = test.eqBool(
     s,
     "Bytes render 0x-prefixed lowercase hex",
     true,
     "${bytes}".contains("0xab"),
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

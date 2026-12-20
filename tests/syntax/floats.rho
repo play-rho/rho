@@ -3,19 +3,19 @@
 import "std/test";
 
 fn main() -> i32 {
-  let s = test::suiteNew();
+  let s = test.suiteNew();
 
-  let s = test::approx(s, "sqrt is correctly rounded", 3.0, 9.0.sqrt(), 4, 1e-12);
-  let s = test::eqF64(s, "abs drops the sign", 2.5, (-2.5).abs());
-  let s = test::eqF64(s, "floor rounds down", 2.0, 2.7.floor());
-  let s = test::eqF64(s, "ceil rounds up", 3.0, 2.1.ceil());
-  let s = test::eqF64(s, "trunc cuts toward zero", 2.0, 2.9.trunc());
-  let s = test::eqF64(s, "nearest rounds ties to even", 2.0, 2.5.nearest());
-  let s = test::eqF64(s, "nearest rounds the other tie to even too", 4.0, 3.5.nearest());
+  let s = test.approx(s, "sqrt is correctly rounded", 3.0, 9.0.sqrt(), 4, 1e-12);
+  let s = test.eqF64(s, "abs drops the sign", 2.5, (-2.5).abs());
+  let s = test.eqF64(s, "floor rounds down", 2.0, 2.7.floor());
+  let s = test.eqF64(s, "ceil rounds up", 3.0, 2.1.ceil());
+  let s = test.eqF64(s, "trunc cuts toward zero", 2.0, 2.9.trunc());
+  let s = test.eqF64(s, "nearest rounds ties to even", 2.0, 2.5.nearest());
+  let s = test.eqF64(s, "nearest rounds the other tie to even too", 4.0, 3.5.nearest());
 
-  let s = test::eqF64(s, "min follows the wasm law", 1.0, 1.0.min(2.0));
-  let s = test::eqF64(s, "max follows the wasm law", 2.0, 1.0.max(2.0));
-  let s = test::eqF64(
+  let s = test.eqF64(s, "min follows the wasm law", 1.0, 1.0.min(2.0));
+  let s = test.eqF64(s, "max follows the wasm law", 2.0, 1.0.max(2.0));
+  let s = test.eqF64(
     s,
     "copysign takes the sign from the second operand",
     -3.0,
@@ -23,13 +23,13 @@ fn main() -> i32 {
   );
 
   let zero = 0.0.min(-0.0);
-  let s = test::eqBool(
+  let s = test.eqBool(
     s,
     "signed zeros order by sign under min",
     true,
     zero == 0.0 && 1.0 / zero < 0.0,
   );
 
-  println(test::report(s));
-  test::exitCode(s)
+  println(test.report(s));
+  test.exitCode(s)
 }

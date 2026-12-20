@@ -165,7 +165,7 @@ describe("dts: generateDeclarations", () => {
       "  note(9);",
       "  if fetch(bytes_new()).len() != 0 { return 3; }",
       "  if rows().len() != 0 { return 4; }",
-      "  m::noop2(array_new());",
+      "  m.noop2(array_new());",
       "  0",
       "}",
       "",
@@ -184,7 +184,7 @@ describe("dts: generateDeclarations", () => {
     assert.ok(generated.text.includes('    "note"(n: number): void;'), "unit result: void");
     assert.ok(generated.text.includes('    "flip"(t: boolean): boolean;'), "bool maps through the scalar row");
     // A module-qualified field is a quoted property, not an identifier.
-    assert.ok(generated.text.includes('    "m::drop_one"(a: number): void;'), "qualified field");
+    assert.ok(generated.text.includes('    "m.drop_one"(a: number): void;'), "qualified field");
     // The law comment names the borrow and the alloc contract.
     assert.ok(generated.text.includes("BORROWED for the call only"), "the borrow law");
     assert.ok(generated.text.includes("rho_abi_alloc"), "the alloc law");
@@ -208,7 +208,7 @@ describe("dts: generateDeclarations", () => {
         'import "m.rho";',
         "fn main() -> i32 {",
         "  note(question());",
-        "  m::noop(question());",
+        "  m.noop(question());",
         "  0",
         "}",
         "",
@@ -224,7 +224,7 @@ describe("dts: generateDeclarations", () => {
     assert.ok(generated.text.includes('  "my.host": {'), "the dotted module key stays whole");
     assert.ok(generated.text.includes('    "note"(ch: number): void;'), "char param as number, unit as void");
     assert.ok(generated.text.includes('    "question"(): number;'), "char result as number");
-    assert.ok(generated.text.includes('    "m::noop"(c: number): number;'), "qualified field under its own module key");
+    assert.ok(generated.text.includes('    "m.noop"(c: number): number;'), "qualified field under its own module key");
   });
 
   it("returns undefined for a module without a readable rho_abi section", () => {

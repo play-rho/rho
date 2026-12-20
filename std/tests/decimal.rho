@@ -26,7 +26,7 @@ fn pick(draw: i32, n: i32) -> i32 {
 // four rides the exact i128 spelling (39 digits — the parseable edge);
 // otherwise 1..38 digits with a nonzero lead. The scale draw is uniform
 // over 0..=18.
-fn randDec(seed0: i32) -> (i32, decimal::Dec) {
+fn randDec(seed0: i32) -> (i32, decimal.Dec) {
   let mut s = seed0;
   let d1 = lcg(s);
   s = d1;
@@ -69,25 +69,25 @@ fn randDec(seed0: i32) -> (i32, decimal::Dec) {
         digits.substring(digits.len() - scale, digits.len());
     }
   }
-  let parsed = decimal::fromString(text);
+  let parsed = decimal.fromString(text);
   let pair = (s, parsed.0);
   pair
 }
 
-fn modeOf(k: i32) -> decimal::Round {
+fn modeOf(k: i32) -> decimal.Round {
   if k % 2 == 0 {
-    decimal::Round::HalfAway
+    decimal.Round.HalfAway
   } else {
-    decimal::Round::Banker
+    decimal.Round.Banker
   }
 }
 
 fn main() -> i32 {
   // ------------------------------------------------------- the money laws
-  let a = decimal::fromString("0.1").0;
-  let b = decimal::fromString("0.2").0;
-  let c = decimal::fromString("0.3").0;
-  println("law01=" + decimal::toDecimalString(a + b));
+  let a = decimal.fromString("0.1").0;
+  let b = decimal.fromString("0.2").0;
+  let c = decimal.fromString("0.3").0;
+  println("law01=" + decimal.toDecimalString(a + b));
   println("law02=" + "${a + b == c}");
   // The round trip is a fixed point: spelling in, spelling out, scale kept.
   let mut rtAll = true;
@@ -102,90 +102,90 @@ fn main() -> i32 {
   spellings.push("12345678901234567890.123456789");
   let mut si = 0;
   while si < spellings.len() {
-    let d = decimal::fromString(spellings[si]).0;
-    let back = decimal::fromString(decimal::toDecimalString(d)).0;
+    let d = decimal.fromString(spellings[si]).0;
+    let back = decimal.fromString(decimal.toDecimalString(d)).0;
     if !(back == d) {
       rtAll = false;
     }
-    if decimal::toDecimalString(back) != spellings[si] {
+    if decimal.toDecimalString(back) != spellings[si] {
       rtAll = false;
     }
     si += 1;
   }
   println("law03=" + "${rtAll}");
-  println("law04=" + decimal::toDecimalString(decimal::fromString("0.10").0));
+  println("law04=" + decimal.toDecimalString(decimal.fromString("0.10").0));
 
   // -------------------------------------------------------- constructors
-  println("ctor01=" + decimal::toDecimalString(decimal::fromI64(0)));
-  println("ctor02=" + decimal::toDecimalString(decimal::fromI64(-9223372036854775807i64 - 1)));
-  println("ctor03=" + decimal::toDecimalString(decimal::fromI64(9223372036854775807i64)));
-  println("ctor04=" + decimal::toDecimalString(decimal::fromI64Scaled(12345, 2)));
-  println("ctor05=" + decimal::toDecimalString(decimal::fromI64Scaled(-1, 18)));
-  println("ctor06=" + decimal::toDecimalString(decimal::fromI64Scaled(5, 25)));
-  println("ctor07=" + decimal::toDecimalString(decimal::fromI64Scaled(9223372036854775807i64, 18)));
+  println("ctor01=" + decimal.toDecimalString(decimal.fromI64(0)));
+  println("ctor02=" + decimal.toDecimalString(decimal.fromI64(-9223372036854775807i64 - 1)));
+  println("ctor03=" + decimal.toDecimalString(decimal.fromI64(9223372036854775807i64)));
+  println("ctor04=" + decimal.toDecimalString(decimal.fromI64Scaled(12345, 2)));
+  println("ctor05=" + decimal.toDecimalString(decimal.fromI64Scaled(-1, 18)));
+  println("ctor06=" + decimal.toDecimalString(decimal.fromI64Scaled(5, 25)));
+  println("ctor07=" + decimal.toDecimalString(decimal.fromI64Scaled(9223372036854775807i64, 18)));
 
   // ------------------------------------------------- mixed-scale arithmetic
   println(
     "op01=" +
-      decimal::toDecimalString(
-        decimal::add(decimal::fromString("1.10").0, decimal::fromString("0.3").0),
+      decimal.toDecimalString(
+        decimal.add(decimal.fromString("1.10").0, decimal.fromString("0.3").0),
       ),
   );
   println(
     "op02=" +
-      decimal::toDecimalString(
-        decimal::sub(decimal::fromString("1.10").0, decimal::fromString("0.3").0),
+      decimal.toDecimalString(
+        decimal.sub(decimal.fromString("1.10").0, decimal.fromString("0.3").0),
       ),
   );
   println(
     "op03=" +
-      decimal::toDecimalString(
-        decimal::sub(decimal::fromString("0.3").0, decimal::fromString("1.10").0),
+      decimal.toDecimalString(
+        decimal.sub(decimal.fromString("0.3").0, decimal.fromString("1.10").0),
       ),
   );
   println(
     "op04=" +
-      decimal::toDecimalString(
-        decimal::add(decimal::fromString("1.5").0, decimal::fromString("-1.5").0),
+      decimal.toDecimalString(
+        decimal.add(decimal.fromString("1.5").0, decimal.fromString("-1.5").0),
       ),
   );
   println(
     "op05=" +
-      decimal::toDecimalString(
-        decimal::mul(decimal::fromString("19.99").0, decimal::fromString("1.0825").0),
+      decimal.toDecimalString(
+        decimal.mul(decimal.fromString("19.99").0, decimal.fromString("1.0825").0),
       ),
   );
   println(
     "op06=" +
-      decimal::toDecimalString(
-        decimal::mul(decimal::fromString("-2.50").0, decimal::fromString("4").0),
+      decimal.toDecimalString(
+        decimal.mul(decimal.fromString("-2.50").0, decimal.fromString("4").0),
       ),
   );
   println(
     "op07=" +
-      decimal::toDecimalString(
-        decimal::mul(decimal::fromString("-2.50").0, decimal::fromString("-4").0),
+      decimal.toDecimalString(
+        decimal.mul(decimal.fromString("-2.50").0, decimal.fromString("-4").0),
       ),
   );
   println(
     "op08=" +
-      decimal::toDecimalString(decimal::mul(decimal::fromI64Scaled(105, 2), decimal::fromI64(3))),
+      decimal.toDecimalString(decimal.mul(decimal.fromI64Scaled(105, 2), decimal.fromI64(3))),
   );
   println(
     "op09=" +
-      decimal::toDecimalString(
-        decimal::add(
-          decimal::fromString("0.000000000000000001").0,
-          decimal::fromString("99999999999999999999999999999999999999").0,
+      decimal.toDecimalString(
+        decimal.add(
+          decimal.fromString("0.000000000000000001").0,
+          decimal.fromString("99999999999999999999999999999999999999").0,
         ),
       ),
   );
   println(
     "op10=" +
-      decimal::toDecimalString(
-        decimal::sub(
-          decimal::fromString("170141183460469231731687303715884105727").0,
-          decimal::fromString("0.5").0,
+      decimal.toDecimalString(
+        decimal.sub(
+          decimal.fromString("170141183460469231731687303715884105727").0,
+          decimal.fromString("0.5").0,
         ),
       ),
   );
@@ -193,299 +193,277 @@ fn main() -> i32 {
   // --------------------------------------------- the two modes at the ties
   println(
     "tie01=" +
-      decimal::toDecimalString(
-        decimal::div(decimal::fromI64(10), decimal::fromI64(4), 0, decimal::Round::HalfAway),
+      decimal.toDecimalString(
+        decimal.div(decimal.fromI64(10), decimal.fromI64(4), 0, decimal.Round.HalfAway),
       ),
   );
   println(
     "tie02=" +
-      decimal::toDecimalString(
-        decimal::div(decimal::fromI64(10), decimal::fromI64(4), 0, decimal::Round::Banker),
+      decimal.toDecimalString(
+        decimal.div(decimal.fromI64(10), decimal.fromI64(4), 0, decimal.Round.Banker),
       ),
   );
   println(
     "tie03=" +
-      decimal::toDecimalString(
-        decimal::div(decimal::fromI64(1), decimal::fromI64(8), 2, decimal::Round::HalfAway),
+      decimal.toDecimalString(
+        decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, decimal.Round.HalfAway),
       ),
   );
   println(
     "tie04=" +
-      decimal::toDecimalString(
-        decimal::div(decimal::fromI64(1), decimal::fromI64(8), 2, decimal::Round::Banker),
+      decimal.toDecimalString(
+        decimal.div(decimal.fromI64(1), decimal.fromI64(8), 2, decimal.Round.Banker),
       ),
   );
   println(
     "tie05=" +
-      decimal::toDecimalString(
-        decimal::div(decimal::fromI64(1), decimal::fromI64(4), 1, decimal::Round::HalfAway),
+      decimal.toDecimalString(
+        decimal.div(decimal.fromI64(1), decimal.fromI64(4), 1, decimal.Round.HalfAway),
       ),
   );
   println(
     "tie06=" +
-      decimal::toDecimalString(
-        decimal::div(decimal::fromI64(1), decimal::fromI64(4), 1, decimal::Round::Banker),
+      decimal.toDecimalString(
+        decimal.div(decimal.fromI64(1), decimal.fromI64(4), 1, decimal.Round.Banker),
       ),
   );
   println(
     "tie07=" +
-      decimal::toDecimalString(
-        decimal::div(
-          decimal::fromString("-1.5").0,
-          decimal::fromI64(1),
-          0,
-          decimal::Round::HalfAway,
-        ),
+      decimal.toDecimalString(
+        decimal.div(decimal.fromString("-1.5").0, decimal.fromI64(1), 0, decimal.Round.HalfAway),
       ),
   );
   println(
     "tie08=" +
-      decimal::toDecimalString(
-        decimal::div(decimal::fromString("-1.5").0, decimal::fromI64(1), 0, decimal::Round::Banker),
+      decimal.toDecimalString(
+        decimal.div(decimal.fromString("-1.5").0, decimal.fromI64(1), 0, decimal.Round.Banker),
       ),
   );
   println(
     "tie09=" +
-      decimal::toDecimalString(
-        decimal::div(
-          decimal::fromString("1.005").0,
-          decimal::fromString("1000").0,
+      decimal.toDecimalString(
+        decimal.div(
+          decimal.fromString("1.005").0,
+          decimal.fromString("1000").0,
           6,
-          decimal::Round::HalfAway,
+          decimal.Round.HalfAway,
         ),
       ),
   );
   println(
     "tie10=" +
-      decimal::toDecimalString(
-        decimal::quantize(decimal::fromString("2.5").0, 0, decimal::Round::Banker),
+      decimal.toDecimalString(
+        decimal.quantize(decimal.fromString("2.5").0, 0, decimal.Round.Banker),
       ),
   );
   println(
     "tie11=" +
-      decimal::toDecimalString(
-        decimal::quantize(decimal::fromString("3.5").0, 0, decimal::Round::Banker),
+      decimal.toDecimalString(
+        decimal.quantize(decimal.fromString("3.5").0, 0, decimal.Round.Banker),
       ),
   );
   println(
     "tie12=" +
-      decimal::toDecimalString(
-        decimal::quantize(decimal::fromString("-2.5").0, 0, decimal::Round::Banker),
+      decimal.toDecimalString(
+        decimal.quantize(decimal.fromString("-2.5").0, 0, decimal.Round.Banker),
       ),
   );
   println(
     "tie13=" +
-      decimal::toDecimalString(
-        decimal::quantize(decimal::fromString("0.0005").0, 3, decimal::Round::Banker),
+      decimal.toDecimalString(
+        decimal.quantize(decimal.fromString("0.0005").0, 3, decimal.Round.Banker),
       ),
   );
   println(
     "tie14=" +
-      decimal::toDecimalString(
-        decimal::quantize(decimal::fromString("0.0015").0, 3, decimal::Round::Banker),
+      decimal.toDecimalString(
+        decimal.quantize(decimal.fromString("0.0015").0, 3, decimal.Round.Banker),
       ),
   );
 
   // -------------------------------------------- quantize, trunc and round
   println(
     "qt01=" +
-      decimal::toDecimalString(decimal::quantize(decimal::fromI64(3), 2, decimal::Round::HalfAway)),
+      decimal.toDecimalString(decimal.quantize(decimal.fromI64(3), 2, decimal.Round.HalfAway)),
   );
   println(
     "qt02=" +
-      decimal::toDecimalString(
-        decimal::quantize(decimal::fromString("1.23456").0, 2, decimal::Round::HalfAway),
+      decimal.toDecimalString(
+        decimal.quantize(decimal.fromString("1.23456").0, 2, decimal.Round.HalfAway),
       ),
   );
   println(
     "qt03=" +
-      decimal::toDecimalString(
-        decimal::quantize(decimal::fromString("1.235").0, 2, decimal::Round::Banker),
+      decimal.toDecimalString(
+        decimal.quantize(decimal.fromString("1.235").0, 2, decimal.Round.Banker),
       ),
   );
   println(
     "qt04=" +
-      decimal::toDecimalString(
-        decimal::quantize(decimal::fromString("-1.23456").0, 2, decimal::Round::HalfAway),
+      decimal.toDecimalString(
+        decimal.quantize(decimal.fromString("-1.23456").0, 2, decimal.Round.HalfAway),
       ),
   );
   println(
     "qt05=" +
-      decimal::toDecimalString(
-        decimal::quantize(
-          decimal::fromString("12.345678901234567890").0,
-          18,
-          decimal::Round::HalfAway,
-        ),
+      decimal.toDecimalString(
+        decimal.quantize(decimal.fromString("12.345678901234567890").0, 18, decimal.Round.HalfAway),
       ),
   );
-  println("tr01=" + decimal::toDecimalString(decimal::trunc(decimal::fromString("-1.9").0)));
-  println("tr02=" + decimal::toDecimalString(decimal::trunc(decimal::fromString("1.9").0)));
-  println("tr03=" + decimal::toDecimalString(decimal::trunc(decimal::fromString("0.99").0)));
-  println("tr04=" + decimal::toDecimalString(decimal::trunc(decimal::fromString("-0.99").0)));
-  println("tr05=" + decimal::toDecimalString(decimal::trunc(decimal::fromString("12").0)));
+  println("tr01=" + decimal.toDecimalString(decimal.trunc(decimal.fromString("-1.9").0)));
+  println("tr02=" + decimal.toDecimalString(decimal.trunc(decimal.fromString("1.9").0)));
+  println("tr03=" + decimal.toDecimalString(decimal.trunc(decimal.fromString("0.99").0)));
+  println("tr04=" + decimal.toDecimalString(decimal.trunc(decimal.fromString("-0.99").0)));
+  println("tr05=" + decimal.toDecimalString(decimal.trunc(decimal.fromString("12").0)));
   println(
     "rd01=" +
-      decimal::toDecimalString(
-        decimal::round(decimal::fromString("0.5").0, decimal::Round::HalfAway),
-      ),
+      decimal.toDecimalString(decimal.round(decimal.fromString("0.5").0, decimal.Round.HalfAway)),
   );
   println(
     "rd02=" +
-      decimal::toDecimalString(
-        decimal::round(decimal::fromString("0.5").0, decimal::Round::Banker),
-      ),
+      decimal.toDecimalString(decimal.round(decimal.fromString("0.5").0, decimal.Round.Banker)),
   );
   println(
     "rd03=" +
-      decimal::toDecimalString(
-        decimal::round(decimal::fromString("1.5").0, decimal::Round::Banker),
-      ),
+      decimal.toDecimalString(decimal.round(decimal.fromString("1.5").0, decimal.Round.Banker)),
   );
   println(
     "rd04=" +
-      decimal::toDecimalString(
-        decimal::round(decimal::fromString("-0.5").0, decimal::Round::HalfAway),
-      ),
+      decimal.toDecimalString(decimal.round(decimal.fromString("-0.5").0, decimal.Round.HalfAway)),
   );
   println(
     "rd05=" +
-      decimal::toDecimalString(
-        decimal::round(decimal::fromString("-0.5").0, decimal::Round::Banker),
-      ),
+      decimal.toDecimalString(decimal.round(decimal.fromString("-0.5").0, decimal.Round.Banker)),
   );
 
   // ------------------------------------------------------------- compare
   println(
-    "cmp01=" + "${decimal::compare(decimal::fromString("0.10").0, decimal::fromString("0.1").0)}",
+    "cmp01=" + "${decimal.compare(decimal.fromString("0.10").0, decimal.fromString("0.1").0)}",
   );
   println(
-    "cmp02=" + "${decimal::compare(decimal::fromString("0.1").0, decimal::fromString("0.2").0)}",
+    "cmp02=" + "${decimal.compare(decimal.fromString("0.1").0, decimal.fromString("0.2").0)}",
   );
   println(
-    "cmp03=" + "${decimal::compare(decimal::fromString("-0.2").0, decimal::fromString("0.1").0)}",
+    "cmp03=" + "${decimal.compare(decimal.fromString("-0.2").0, decimal.fromString("0.1").0)}",
   );
-  println(
-    "cmp04=" + "${decimal::compare(decimal::fromString("-2").0, decimal::fromString("-1").0)}",
-  );
+  println("cmp04=" + "${decimal.compare(decimal.fromString("-2").0, decimal.fromString("-1").0)}");
   println(
     "cmp05=" +
-      "${decimal::compare(decimal::fromString("1").0, decimal::fromString("0.999999999999999999999999999999999999999").0)}",
+      "${decimal.compare(decimal.fromString("1").0, decimal.fromString("0.999999999999999999999999999999999999999").0)}",
   );
   println(
-    "cmp06=" + "${decimal::compare(decimal::fromString("0").0, decimal::fromString("-0.00").0)}",
+    "cmp06=" + "${decimal.compare(decimal.fromString("0").0, decimal.fromString("-0.00").0)}",
   );
   println(
     "cmp07=" +
-      "${decimal::compare(decimal::fromString("2").0, decimal::fromString("1.999999999999999999999999999999999999999").0)}",
+      "${decimal.compare(decimal.fromString("2").0, decimal.fromString("1.999999999999999999999999999999999999999").0)}",
   );
-  println("cmp08=" + "${decimal::fromString("1.0").0 == decimal::fromString("1.00").0}");
+  println("cmp08=" + "${decimal.fromString("1.0").0 == decimal.fromString("1.00").0}");
 
   // -------------------------------------------------- fmtParts and toF64
-  let p1 = decimal::fmtParts(decimal::fromString("-1234567.50").0, true);
+  let p1 = decimal.fmtParts(decimal.fromString("-1234567.50").0, true);
   println("fp01=${p1.0}|${p1.1}|${p1.2}");
-  let p2 = decimal::fmtParts(decimal::fromString("42.00").0, true);
+  let p2 = decimal.fmtParts(decimal.fromString("42.00").0, true);
   println("fp02=${p2.0}|${p2.1}|${p2.2}");
-  let p3 = decimal::fmtParts(decimal::fromString("1234567.5").0, false);
+  let p3 = decimal.fmtParts(decimal.fromString("1234567.5").0, false);
   println("fp03=${p3.0}|${p3.1}|${p3.2}");
-  let p4 = decimal::fmtParts(decimal::fromString("0.00").0, true);
+  let p4 = decimal.fmtParts(decimal.fromString("0.00").0, true);
   println("fp04=${p4.0}|${p4.1}|${p4.2}");
-  let p5 = decimal::fmtParts(decimal::fromString("-5").0, true);
+  let p5 = decimal.fmtParts(decimal.fromString("-5").0, true);
   println("fp05=${p5.0}|${p5.1}|${p5.2}");
-  println("f6401=" + "${decimal::toF64(decimal::fromString("0.1").0)}");
-  println("f6402=" + "${decimal::toF64(decimal::fromString("0.2").0)}");
-  println("f6403=" + "${decimal::toF64(decimal::fromString("-12.75").0)}");
-  println("f6404=" + "${decimal::toF64(decimal::fromString("1000000000000000000000000000000").0)}");
-  println("f6405=" + "${decimal::toF64(decimal::fromString("0.000000000000000001").0)}");
+  println("f6401=" + "${decimal.toF64(decimal.fromString("0.1").0)}");
+  println("f6402=" + "${decimal.toF64(decimal.fromString("0.2").0)}");
+  println("f6403=" + "${decimal.toF64(decimal.fromString("-12.75").0)}");
+  println("f6404=" + "${decimal.toF64(decimal.fromString("1000000000000000000000000000000").0)}");
+  println("f6405=" + "${decimal.toF64(decimal.fromString("0.000000000000000001").0)}");
   println(
-    "f6406=" +
-      "${decimal::toF64(decimal::fromString("170141183460469231731687303715884105727").0)}",
+    "f6406=" + "${decimal.toF64(decimal.fromString("170141183460469231731687303715884105727").0)}",
   );
-  println("f6407=" + "${decimal::toF64(decimal::fromString("1.5").0) == 1.5}");
-  println("f6408=" + "${decimal::toF64(decimal::fromString("0.3").0) == 0.1 + 0.2}");
+  println("f6407=" + "${decimal.toF64(decimal.fromString("1.5").0) == 1.5}");
+  println("f6408=" + "${decimal.toF64(decimal.fromString("0.3").0) == 0.1 + 0.2}");
 
   // ---------------------------------------------------------- the refusals
-  let r1 = decimal::fromString("");
+  let r1 = decimal.fromString("");
   let e1 = r1.1.unwrap();
   println("err01=${e1.msg}@${e1.pos}");
-  let e2 = decimal::fromString("+").1.unwrap();
+  let e2 = decimal.fromString("+").1.unwrap();
   println("err02=${e2.msg}@${e2.pos}");
-  let e3 = decimal::fromString("12x3").1.unwrap();
+  let e3 = decimal.fromString("12x3").1.unwrap();
   println("err03=${e3.msg}@${e3.pos}");
-  let e4 = decimal::fromString("5.").1.unwrap();
+  let e4 = decimal.fromString("5.").1.unwrap();
   println("err04=${e4.msg}@${e4.pos}");
-  let e5 = decimal::fromString(".5").1.unwrap();
+  let e5 = decimal.fromString(".5").1.unwrap();
   println("err05=${e5.msg}@${e5.pos}");
-  let e6 = decimal::fromString(" 1").1.unwrap();
+  let e6 = decimal.fromString(" 1").1.unwrap();
   println("err06=${e6.msg}@${e6.pos}");
-  let e7 = decimal::fromString("1.2.3").1.unwrap();
+  let e7 = decimal.fromString("1.2.3").1.unwrap();
   println("err07=${e7.msg}@${e7.pos}");
-  let e8 = decimal::fromString("-").1.unwrap();
+  let e8 = decimal.fromString("-").1.unwrap();
   println("err08=${e8.msg}@${e8.pos}");
-  let e9 = decimal::fromString("0.1234567890123456789").1.unwrap();
+  let e9 = decimal.fromString("0.1234567890123456789").1.unwrap();
   println("err09=${e9.msg}@${e9.pos}");
-  let e10 = decimal::fromString("999999999999999999999999999999999999999").1.unwrap();
+  let e10 = decimal.fromString("999999999999999999999999999999999999999").1.unwrap();
   println("err10=${e10.msg}@${e10.pos}");
   // 39 digits under the bound parses; 2e38 refuses at the digit where the
   // accumulated magnitude first cannot fit (the 39th digit's byte).
-  let e11 = decimal::fromString("200000000000000000000000000000000000000").1.unwrap();
+  let e11 = decimal.fromString("200000000000000000000000000000000000000").1.unwrap();
   println("err11=${e11.msg}@${e11.pos}");
-  let e12 = decimal::fromString("0.200000000000000000000000000000000000000009").1.unwrap();
+  let e12 = decimal.fromString("0.200000000000000000000000000000000000000009").1.unwrap();
   println("err12=${e12.msg}@${e12.pos}");
   // Accepts the strict grammar spelled every legal way.
-  println("ok01=" + decimal::toDecimalString(decimal::fromString("+7.25").0));
-  println("ok02=" + decimal::toDecimalString(decimal::fromString("007").0));
-  println("ok03=" + decimal::toDecimalString(decimal::fromString("-0.030").0));
-  println("ok04=" + decimal::toDecimalString(decimal::fromString("0.000000000000000000").0));
+  println("ok01=" + decimal.toDecimalString(decimal.fromString("+7.25").0));
+  println("ok02=" + decimal.toDecimalString(decimal.fromString("007").0));
+  println("ok03=" + decimal.toDecimalString(decimal.fromString("-0.030").0));
+  println("ok04=" + decimal.toDecimalString(decimal.fromString("0.000000000000000000").0));
   println(
     "ok05=" +
-      decimal::toDecimalString(decimal::fromString("100000000000000000000000000000000000009").0),
+      decimal.toDecimalString(decimal.fromString("100000000000000000000000000000000000009").0),
   );
 
   // -------------------------------------------------- the overflow corners
-  let mx = decimal::fromString("170141183460469231731687303715884105727").0;
-  let one = decimal::fromI64(1);
-  println("sat01=" + decimal::toDecimalString(decimal::add(mx, one)));
-  println("sat02=" + decimal::toDecimalString(decimal::sub(one, mx)));
+  let mx = decimal.fromString("170141183460469231731687303715884105727").0;
+  let one = decimal.fromI64(1);
+  println("sat01=" + decimal.toDecimalString(decimal.add(mx, one)));
+  println("sat02=" + decimal.toDecimalString(decimal.sub(one, mx)));
   println(
-    "sat03=" + decimal::toDecimalString(decimal::add(decimal::sub(decimal::fromI64(0), mx), one)),
+    "sat03=" + decimal.toDecimalString(decimal.add(decimal.sub(decimal.fromI64(0), mx), one)),
   );
   println(
     "sat04=" +
-      decimal::toDecimalString(decimal::div(mx, decimal::fromI64(0), 2, decimal::Round::HalfAway)),
+      decimal.toDecimalString(decimal.div(mx, decimal.fromI64(0), 2, decimal.Round.HalfAway)),
   );
   println(
     "sat05=" +
-      decimal::toDecimalString(
-        decimal::div(decimal::fromI64(0), decimal::fromI64(0), 2, decimal::Round::HalfAway),
+      decimal.toDecimalString(
+        decimal.div(decimal.fromI64(0), decimal.fromI64(0), 2, decimal.Round.HalfAway),
       ),
   );
   println(
     "sat06=" +
-      decimal::toDecimalString(
-        decimal::div(
-          decimal::sub(decimal::fromI64(0), mx),
-          decimal::fromI64(0),
+      decimal.toDecimalString(
+        decimal.div(
+          decimal.sub(decimal.fromI64(0), mx),
+          decimal.fromI64(0),
           0,
-          decimal::Round::HalfAway,
+          decimal.Round.HalfAway,
         ),
       ),
   );
   // Trailing zeros pay the fare: the scale drops, the value stays exact.
-  let wide = decimal::fromString("860000000000000000000000000000000000.00").0;
-  println("sat07=" + decimal::toDecimalString(decimal::add(wide, wide)));
+  let wide = decimal.fromString("860000000000000000000000000000000000.00").0;
+  println("sat07=" + decimal.toDecimalString(decimal.add(wide, wide)));
   // mul's scale composition past 18 truncates the sub-resolution digits.
-  let na = decimal::fromString("1.000000000000000001").0;
-  let nb = decimal::fromString("3.000000000000000002").0;
-  println("sat08=" + decimal::toDecimalString(decimal::mul(na, nb)));
-  let x = decimal::fromString("99999999999999999999.999999999999999999").0;
-  println("sat09=" + decimal::toDecimalString(decimal::mul(x, x)));
+  let na = decimal.fromString("1.000000000000000001").0;
+  let nb = decimal.fromString("3.000000000000000002").0;
+  println("sat08=" + decimal.toDecimalString(decimal.mul(na, nb)));
+  let x = decimal.fromString("99999999999999999999.999999999999999999").0;
+  println("sat09=" + decimal.toDecimalString(decimal.mul(x, x)));
   println(
     "sat10=" +
-      decimal::toDecimalString(
-        decimal::mul(
-          decimal::fromString("0.999999999999999999").0,
-          decimal::fromString("0.999999999999999999").0,
+      decimal.toDecimalString(
+        decimal.mul(
+          decimal.fromString("0.999999999999999999").0,
+          decimal.fromString("0.999999999999999999").0,
         ),
       ),
   );
@@ -500,36 +478,29 @@ fn main() -> i32 {
     let rb = randDec(seed);
     seed = rb.0;
     let bv = rb.1;
-    println("g${at}a=" + decimal::toDecimalString(decimal::add(av, bv)));
-    println("g${at}s=" + decimal::toDecimalString(decimal::sub(av, bv)));
-    println("g${at}m=" + decimal::toDecimalString(decimal::mul(av, bv)));
-    println("g${at}c=" + "${decimal::compare(av, bv)}");
+    println("g${at}a=" + decimal.toDecimalString(decimal.add(av, bv)));
+    println("g${at}s=" + decimal.toDecimalString(decimal.sub(av, bv)));
+    println("g${at}m=" + decimal.toDecimalString(decimal.mul(av, bv)));
+    println("g${at}c=" + "${decimal.compare(av, bv)}");
     let d1 = lcg(seed);
     seed = d1;
     let dk = pick(d1, 7);
-    println(
-      "g${at}dh=" + decimal::toDecimalString(decimal::div(av, bv, dk, decimal::Round::HalfAway)),
-    );
-    println(
-      "g${at}db=" + decimal::toDecimalString(decimal::div(av, bv, dk, decimal::Round::Banker)),
-    );
+    println("g${at}dh=" + decimal.toDecimalString(decimal.div(av, bv, dk, decimal.Round.HalfAway)));
+    println("g${at}db=" + decimal.toDecimalString(decimal.div(av, bv, dk, decimal.Round.Banker)));
     let d2 = lcg(seed);
     seed = d2;
     let qk = pick(d2, 19);
     println(
-      "g${at}qh=" + decimal::toDecimalString(decimal::quantize(av, qk, decimal::Round::HalfAway)),
+      "g${at}qh=" + decimal.toDecimalString(decimal.quantize(av, qk, decimal.Round.HalfAway)),
     );
-    println(
-      "g${at}qb=" + decimal::toDecimalString(decimal::quantize(av, qk, decimal::Round::Banker)),
-    );
-    println("g${at}t=" + decimal::toDecimalString(decimal::trunc(av)));
+    println("g${at}qb=" + decimal.toDecimalString(decimal.quantize(av, qk, decimal.Round.Banker)));
+    println("g${at}t=" + decimal.toDecimalString(decimal.trunc(av)));
     let d3 = lcg(seed);
     seed = d3;
-    println("g${at}r=" + decimal::toDecimalString(decimal::round(bv, modeOf(pick(d3, 2)))));
-    let back = decimal::fromString(decimal::toDecimalString(av)).0;
+    println("g${at}r=" + decimal.toDecimalString(decimal.round(bv, modeOf(pick(d3, 2)))));
+    let back = decimal.fromString(decimal.toDecimalString(av)).0;
     println(
-      "g${at}rt=" +
-        "${back == av && decimal::toDecimalString(back) == decimal::toDecimalString(av)}",
+      "g${at}rt=" + "${back == av && decimal.toDecimalString(back) == decimal.toDecimalString(av)}",
     );
     at += 1;
   }

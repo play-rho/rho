@@ -106,8 +106,8 @@ describe("LSP hover: one fixture per context kind", () => {
     "",
     "fn main() -> i32 {",
     "  let v: Point = Point { x: 1, label: \"a\" };",
-    "  let c: Color = Color::Red;",
-    "  let e = Color::Green(7, \"b\");",
+    "  let c: Color = Color.Red;",
+    "  let e = Color.Green(7, \"b\");",
     "  let n = match e {",
     "    Red => 0,",
     "    Green(k, s) => k + s.len() as i32,",
@@ -115,8 +115,8 @@ describe("LSP hover: one fixture per context kind", () => {
     "  let f: f64 = 2.0;",
     "  let r = f.sqrt();",
     "  let q = match c {",
-    "    Color::Red => 1,",
-    "    Color::Green(k, s) => k + s.len() as i32,",
+    "    Color.Red => 1,",
+    "    Color.Green(k, s) => k + s.len() as i32,",
     "  };",
     "  return v.x + n + q + r as i32;",
     "}",
@@ -139,7 +139,7 @@ describe("LSP hover: one fixture per context kind", () => {
   });
 
   it("a variant declaration shows the enum-qualified constructor", () => {
-    assert.equal(hoverAt("Green(i32, string),", "  Red,"), "Color::Green(i32, string)");
+    assert.equal(hoverAt("Green(i32, string),", "  Red,"), "Color.Green(i32, string)");
   });
 
   it("a trait declaration shows the one-line trait signature", () => {
@@ -161,11 +161,11 @@ describe("LSP hover: one fixture per context kind", () => {
   });
 
   it("a bare variant pattern names the constructor with its payload types", () => {
-    assert.equal(hoverAt("Green(k, s)", "    Red => 0,"), "Color::Green(i32, string)");
+    assert.equal(hoverAt("Green(k, s)", "    Red => 0,"), "Color.Green(i32, string)");
   });
 
   it("the enum name of a qualified pattern shows the enum declaration", () => {
-    assert.equal(hoverAt("Color::Green(k, s)", "    Color::Red => 1,"), "enum Color {\n  Red,\n  Green(i32, string),\n}");
+    assert.equal(hoverAt("Color.Green(k, s)", "    Color.Red => 1,"), "enum Color {\n  Red,\n  Green(i32, string),\n}");
   });
 
   it("a float method hover spells the receiver's own type", () => {
@@ -307,7 +307,7 @@ describe("LSP hover: broken documents fall back to the parsed declarations", () 
   });
 
   it("a bare variant in a value position falls through to the variant table", () => {
-    assert.equal(hoverAt("Cold;", "let c = "), "Hue::Cold");
+    assert.equal(hoverAt("Cold;", "let c = "), "Hue.Cold");
   });
 
   it("a struct literal of an undeclared struct hovers nothing", () => {
@@ -351,13 +351,13 @@ describe("LSP hover: the merged project tables", () => {
         "import \"vec.rho\";",
         "",
         "fn main() -> i32 {",
-        "  let v: vec::Vec3 = vec::Vec3 { a: 1, b: 2 };",
-        "  let e = vec::Color::Red;",
-  "  let e2: vec::Color = e;",
-        "  let n = vec::make(1, 2);",
+        "  let v: vec.Vec3 = vec.Vec3 { a: 1, b: 2 };",
+        "  let e = vec.Color.Red;",
+  "  let e2: vec.Color = e;",
+        "  let n = vec.make(1, 2);",
               "  let m = match e {",
-        "    vec::Color::Red => 1,",
-        "    vec::Color::Green(k) => k,",
+        "    vec.Color.Red => 1,",
+        "    vec.Color.Green(k) => k,",
         "  };",
         "  n + v.a + m",
         "}",
@@ -371,33 +371,33 @@ describe("LSP hover: the merged project tables", () => {
         hoverText(h.hover(uri, positionOf(MAIN, needle, from)), needle);
 
       // The module segment of a qualified TYPE: names the imported file.
-      const moduleHoverRaw = h.hover(uri, positionOf(MAIN, "vec::Vec3 =", "let v: "))!;
+      const moduleHoverRaw = h.hover(uri, positionOf(MAIN, "vec.Vec3 =", "let v: "))!;
       assert.ok(moduleHoverRaw !== null);
       assert.match(moduleHoverRaw.contents.value, /\(module\) vec/);
       assert.match(moduleHoverRaw.contents.value, /imported from ".*vec\.rho"/);
 
       // The qualified struct: one line naming the item and its fields.
-      assert.equal(hoverAt("Vec3 =", "let v: vec::"), "(struct) vec::Vec3 { a: i32, b: i32 }");
+      assert.equal(hoverAt("Vec3 =", "let v: vec."), "(struct) vec.Vec3 { a: i32, b: i32 }");
 
       // The module segment of a qualified struct literal.
-      assert.match(hoverAt("vec::Vec3 {", "= vec::"), /\(module\) vec/);
+      assert.match(hoverAt("vec.Vec3 {", "= vec."), /\(module\) vec/);
 
       // A qualified enum in a TYPE position (no variant named): the whole
       // variant list, names only.
-      assert.equal(hoverAt("Color = e;", "let e2: vec::"), "(enum) vec::Color { Red, Green }");
+      assert.equal(hoverAt("Color = e;", "let e2: vec."), "(enum) vec.Color { Red, Green }");
 
       // The variant of a qualified value: the constructor text.
-      assert.equal(hoverAt("Red;", "let e = vec::Color::"), "(variant) vec::Color::Red");
+      assert.equal(hoverAt("Red;", "let e = vec.Color."), "(variant) vec.Color.Red");
 
       // The qualified generic function: its full signature.
       assert.equal(
-        hoverAt("make(1, 2)", "let n = vec::"),
-        "(function) fn vec::make(x: i32, y: i32) -> i32",
+        hoverAt("make(1, 2)", "let n = vec."),
+        "(function) fn vec.make(x: i32, y: i32) -> i32",
       );
 
       // In a pattern: the module segment and the variant both resolve.
-      assert.match(hoverAt("vec::Color::Red =>", "    "), /\(module\) vec/);
-      assert.equal(hoverAt("Red =>", "    vec::Color::"), "(variant) vec::Color::Red");
+      assert.match(hoverAt("vec.Color.Red =>", "    "), /\(module\) vec/);
+      assert.equal(hoverAt("Red =>", "    vec.Color."), "(variant) vec.Color.Red");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -412,7 +412,7 @@ describe("LSP hover: the merged project tables", () => {
         "import \"vec.rho\";",
         "",
         "fn main() -> i32 {",
-        "  let n = vec::make(1, 2);",
+        "  let n = vec.make(1, 2);",
         "  n",
         "}",
       ].join("\n");
@@ -427,14 +427,14 @@ describe("LSP hover: the merged project tables", () => {
         "import \"vec.rho\";",
         "",
         "fn main() -> i32 {",
-        "  let n = vec::absent(1);",
+        "  let n = vec.absent(1);",
         "  n",
         "}",
       ].join("\n");
       const brokenUri = pathToFileURL(join(dir, "broken.rho")).href;
       writeFileSync(join(dir, "broken.rho"), BROKEN + "\n");
       h.open(brokenUri, BROKEN);
-      assert.equal(h.hover(brokenUri, positionOf(BROKEN, "absent(", "let n = vec::")), null);
+      assert.equal(h.hover(brokenUri, positionOf(BROKEN, "absent(", "let n = vec.")), null);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -486,13 +486,13 @@ describe("hover: closures and the new fn-value shapes", () => {
     "",
     "fn take(f: (i32) -> E2) -> i32 {",
     "  return match f(1) {",
-    "    E2::A(x) => x,",
+    "    E2.A(x) => x,",
     "  };",
     "}",
     "",
     "fn main() -> i32 {",
     "  let _a = apply(fn(p, q) => p < q, 1, 2);",
-    "  let _b = take(E2::A);",
+    "  let _b = take(E2.A);",
     "  return 0;",
     "}",
   ].join("\n");
@@ -511,7 +511,7 @@ describe("hover: closures and the new fn-value shapes", () => {
   });
 
   it("a variant pattern and a ctor call keep their variant-signature hover", () => {
-    assert.equal(hoverAt("A(x)", "match "), "E2::A(i32)");
+    assert.equal(hoverAt("A(x)", "match "), "E2.A(i32)");
   });
 });
 

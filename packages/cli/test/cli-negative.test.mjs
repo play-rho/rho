@@ -114,7 +114,7 @@ describe("CLI refusal paths", () => {
       const project = join(dir, "proj");
       mkdirSync(project, { recursive: true });
       writeFileSync(join(project, "rho.toml"), '[package]\nname = "proj"\nversion = "0.1.0"\nentry = "main.rho"\n');
-      writeFileSync(join(project, "main.rho"), 'import "../lib.rho";\nfn main() -> i32 { lib::lib() }\n');
+      writeFileSync(join(project, "main.rho"), 'import "../lib.rho";\nfn main() -> i32 { lib.lib() }\n');
       writeFileSync(join(dir, "lib.rho"), "pub fn lib() -> i32 { 1 }\n");
       const result = rhoIn(project, "package");
       assert.equal(result.status, 1);
@@ -133,7 +133,7 @@ describe("CLI refusal paths", () => {
       // The module stem stays a valid identifier; only the directory makes
       // the archive entry name non-ASCII, which is what the zip writer pins.
       mkdirSync(join(project, "dép"), { recursive: true });
-      writeFileSync(join(project, "main.rho"), 'import "dép/ok.rho";\nfn main() -> i32 { ok::lib() }\n');
+      writeFileSync(join(project, "main.rho"), 'import "dép/ok.rho";\nfn main() -> i32 { ok.lib() }\n');
       writeFileSync(join(project, "dép", "ok.rho"), "pub fn lib() -> i32 { 1 }\n");
       const result = rhoIn(project, "package");
       assert.equal(result.status, 1);
@@ -289,7 +289,7 @@ describe("CLI refusal paths", () => {
 });
 
 describe("CLI runtime trap reports and remaining read/render edges (round three)", () => {
-  // trapWhat's arms the earlier suites never reached: Option::unwrap on None
+  // trapWhat's arms the earlier suites never reached: Option.unwrap on None
   // (the fixed-pool message, no operand), and a Result main's Err on both
   // `rho run` (the module prints the pointed line itself; the host adds
   // nothing) and `rho test` (the generic trapWhat voice names the family).
@@ -298,7 +298,7 @@ describe("CLI runtime trap reports and remaining read/render edges (round three)
       const file = join(dir, "none.rho");
       writeFileSync(
         file,
-        "fn main() -> i32 {\n  let o: Option[i32] = Option::None;\n  let v = o.unwrap();\n  return v;\n}\n",
+        "fn main() -> i32 {\n  let o: Option[i32] = Option.None;\n  let v = o.unwrap();\n  return v;\n}\n",
       );
       const result = rho("run", file);
       assert.equal(result.status, 1);
@@ -310,7 +310,7 @@ describe("CLI runtime trap reports and remaining read/render edges (round three)
       const file = join(dir, "reserr.rho");
       writeFileSync(
         file,
-        'fn main() -> Result[i32, string] {\n  print("about to fail");\n  return Result::Err("boom");\n}\n',
+        'fn main() -> Result[i32, string] {\n  print("about to fail");\n  return Result.Err("boom");\n}\n',
       );
       const result = rho("run", file);
       assert.equal(result.status, 1);
@@ -322,7 +322,7 @@ describe("CLI runtime trap reports and remaining read/render edges (round three)
     inScratch((dir) => {
       writeFileSync(
         join(dir, "reserr.test.rho"),
-        '// title: reserr boom\nfn main() -> Result[i32, string] {\n  return Result::Err("boom");\n}\n',
+        '// title: reserr boom\nfn main() -> Result[i32, string] {\n  return Result.Err("boom");\n}\n',
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);

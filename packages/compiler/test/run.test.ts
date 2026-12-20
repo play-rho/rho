@@ -160,7 +160,7 @@ describe("run: the host law", () => {
     const ran = await run(
       `
       import "vector.rho";
-      fn main() -> i32 { vector::sum(3, 4) }
+      fn main() -> i32 { vector.sum(3, 4) }
     `,
       {
         path: "main.rho",
@@ -241,7 +241,7 @@ describe("run: the failure law", () => {
     const ran = await run(
       `
       fn main() -> Result[i32, string] {
-        Result::Err("the file is missing")
+        Result.Err("the file is missing")
       }
     `,
     );
@@ -255,7 +255,7 @@ describe("run: the failure law", () => {
     const ran = await run(
       `
       fn main() -> Result[i32, string] {
-        Result::Ok(9)
+        Result.Ok(9)
       }
     `,
     );
@@ -268,7 +268,7 @@ describe("run: the failure law", () => {
     const ran = await run(
       `
       import "lib.rho";
-      fn main() -> i32 { lib::boom() }
+      fn main() -> i32 { lib.boom() }
     `,
       {
         path: "main.rho",

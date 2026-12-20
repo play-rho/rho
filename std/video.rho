@@ -82,7 +82,7 @@
 ///   // plane length before the first byte; the reader is its strict
 ///   // inverse, and motionScore is the mean absolute luma step across
 ///   // frames — all-black to all-white here.
-///   let spec = video::Y4mSpec { width: 2, height: 1, rateNum: 30, rateDen: 1, mono: true, progressive: true };
+///   let spec = video.Y4mSpec { width: 2, height: 1, rateNum: 30, rateDen: 1, mono: true, progressive: true };
 ///   let mut y0 = Bytes.new();
 ///   y0.push(0);
 ///   y0.push(0);
@@ -90,18 +90,18 @@
 ///   y1.push(255);
 ///   y1.push(255);
 ///   let zero = Bytes.new();
-///   let f0 = video::Y4mFrame { y: y0, u: zero, v: zero };
-///   let f1 = video::Y4mFrame { y: y1, u: zero, v: zero };
-///   let frames: Array[video::Y4mFrame] = [f0, f1];
-///   let data = video::write(spec, frames).mapErr(fn(e) => e.msg)?;
-///   let v = video::read(data).mapErr(fn(e) => e.msg)?;
-///   println(video::frameCount(v));
-///   match video::yPlane(v, 1) {
-///     Result::Ok(p) => println(video::meanLuma(p)),
-///     Result::Err(e) => println(e.msg),
+///   let f0 = video.Y4mFrame { y: y0, u: zero, v: zero };
+///   let f1 = video.Y4mFrame { y: y1, u: zero, v: zero };
+///   let frames: Array[video.Y4mFrame] = [f0, f1];
+///   let data = video.write(spec, frames).mapErr(fn(e) => e.msg)?;
+///   let v = video.read(data).mapErr(fn(e) => e.msg)?;
+///   println(video.frameCount(v));
+///   match video.yPlane(v, 1) {
+///     Result.Ok(p) => println(video.meanLuma(p)),
+///     Result.Err(e) => println(e.msg),
 ///   }
-///   println(video::motionScore(v));
-///   Result::Ok(0)
+///   println(video.motionScore(v));
+///   Result.Ok(0)
 /// }
 /// ```
 
@@ -159,11 +159,11 @@ pub struct Y4mFrame {
 }
 
 fn fail(msg: string, pos: i32) -> Result[Y4m, Y4mErr] {
-  Result::Err(Y4mErr { msg, pos })
+  Result.Err(Y4mErr { msg, pos })
 }
 
 fn failIdx(msg: string) -> Result[Array[byte], Y4mErr] {
-  Result::Err(Y4mErr { msg, pos: 0 })
+  Result.Err(Y4mErr { msg, pos: 0 })
 }
 
 // The ASCII byte value at i, or -1 past the end.
@@ -388,7 +388,7 @@ pub fn read(data: Bytes) -> Result[Y4m, Y4mErr] {
     pos += step;
     count += 1;
   }
-  Result::Ok(
+  Result.Ok(
     Y4m {
       width: w,
       height: h,
@@ -437,7 +437,7 @@ pub fn yPlane(v: Y4m, frame: i32) -> Result[Array[byte], Y4mErr] {
   }
   let px = v.width * v.height;
   match planeOf(v, frame, 0, px) {
-    Some(p) => Result::Ok(p),
+    Some(p) => Result.Ok(p),
     None => failIdx("frame out of range"),
   }
 }
@@ -513,7 +513,7 @@ pub fn motionScore(v: Y4m) -> f64 {
 // ------------------------------------------------------------- writer --
 
 fn failWrite(msg: string) -> Result[Bytes, Y4mErr] {
-  Result::Err(Y4mErr { msg, pos: 0 })
+  Result.Err(Y4mErr { msg, pos: 0 })
 }
 
 // The canonical header line: W H F Ip C, the parameter order ffmpeg's y4m
@@ -593,17 +593,17 @@ pub fn write(spec: Y4mSpec, frames: Array[Y4mFrame]) -> Result[Bytes, Y4mErr] {
   }
   let marker = "FRAME\n".intoBytes();
   let out: Bytes = Bytes.new(total as i32);
-  bytesio::extendFrom(out, header);
+  bytesio.extendFrom(out, header);
   let mut k = 0;
   while k < frames.len() {
     let f = frames[k];
-    bytesio::extendFrom(out, marker);
-    bytesio::extendFrom(out, f.y);
+    bytesio.extendFrom(out, marker);
+    bytesio.extendFrom(out, f.y);
     if !spec.mono {
-      bytesio::extendFrom(out, f.u);
-      bytesio::extendFrom(out, f.v);
+      bytesio.extendFrom(out, f.u);
+      bytesio.extendFrom(out, f.v);
     }
     k += 1;
   }
-  Result::Ok(out)
+  Result.Ok(out)
 }

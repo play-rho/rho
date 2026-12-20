@@ -21,7 +21,7 @@ fn main() -> i32 {
   let bright = 220;
 
   // The frames: a walking block, deterministic integer math only.
-  let mut clip: Array[video::Y4mFrame] = Array.new();
+  let mut clip: Array[video.Y4mFrame] = Array.new();
   let mut k = 0;
   while k < frames {
     let bx = k * 2;
@@ -41,51 +41,51 @@ fn main() -> i32 {
     }
     // Neutral 4:2:0 chroma: gray sits at 128.
     clip.push(
-      video::Y4mFrame {
+      video.Y4mFrame {
         y: y,
-        u: fill(video::chromaSize(w, h), 128),
-        v: fill(video::chromaSize(w, h), 128),
+        u: fill(video.chromaSize(w, h), 128),
+        v: fill(video.chromaSize(w, h), 128),
       },
     );
     k += 1;
   }
 
-  match video::write(
-    video::Y4mSpec { width: w, height: h, rateNum: 12, rateDen: 1, mono: false, progressive: true },
+  match video.write(
+    video.Y4mSpec { width: w, height: h, rateNum: 12, rateDen: 1, mono: false, progressive: true },
     clip,
   ) {
-    Result::Ok(stream) => {
+    Result.Ok(stream) => {
       println("wrote ${frames} frames into ${stream.len()} bytes");
       println("header ${headerOf(stream)}");
-      match video::read(stream) {
-        Result::Ok(clipIn) => {
+      match video.read(stream) {
+        Result.Ok(clipIn) => {
           println(
-            "read back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${video::frameCount(clipIn)} frames, ${if clipIn.mono {
+            "read back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${video.frameCount(clipIn)} frames, ${if clipIn.mono {
               "mono"
             } else {
               "4:2:0"
             }}",
           );
-          match video::yPlane(clipIn, 3) {
-            Result::Ok(plane) => {
-              println("frame 3 mean luma ${video::meanLuma(plane)}");
+          match video.yPlane(clipIn, 3) {
+            Result.Ok(plane) => {
+              println("frame 3 mean luma ${video.meanLuma(plane)}");
             },
-            Result::Err(e) => {
+            Result.Err(e) => {
               println("plane read failed: ${e.msg}");
               return -1;
             },
           }
-          println("motion score ${video::motionScore(clipIn)}");
+          println("motion score ${video.motionScore(clipIn)}");
           println("checksum ${checksum(stream)}");
-          video::frameCount(clipIn)
+          video.frameCount(clipIn)
         },
-        Result::Err(e) => {
+        Result.Err(e) => {
           println("read failed: ${e.msg} at ${e.pos}");
           -1
         },
       }
     },
-    Result::Err(e) => {
+    Result.Err(e) => {
       println("write failed: ${e.msg} at ${e.pos}");
       -1
     },
@@ -115,7 +115,7 @@ fn headerOf(stream: Bytes) -> string {
     head.push(stream[i]);
     i += 1;
   }
-  match string::from_bytes(head) {
+  match string.from_bytes(head) {
     Some(s) => s,
     None => "?",
   }
@@ -124,5 +124,5 @@ fn headerOf(stream: Bytes) -> string {
 // FNV-1a-32 over the stream, masked to 31 bits at the print: the pin
 // that says the bytes are what they say.
 fn checksum(stream: Bytes) -> i32 {
-  hash::fnv1a32Bytes(stream) & 2147483647
+  hash.fnv1a32Bytes(stream) & 2147483647
 }

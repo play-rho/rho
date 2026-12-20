@@ -505,8 +505,8 @@ const I64_VALUES = [
   0n,
   1n,
   -1n,
-  (1n << 63n) - 1n, // i64::MAX
-  -(1n << 63n), // i64::MIN
+  (1n << 63n) - 1n, // i64.MAX
+  -(1n << 63n), // i64.MIN
   1n << 32n,
   1234567890123456789n,
 ];
@@ -809,11 +809,11 @@ describe("reliability: reproducible builds", () => {
 
   it("a multi-file project compiles byte-identically twice", () => {
     const build = () =>
-      compileProjectOk('import "util.rho";\n\nfn main() -> i32 {\n  util::twice(21) + util::half(util::ten())\n}\n', {
+      compileProjectOk('import "util.rho";\n\nfn main() -> i32 {\n  util.twice(21) + util.half(util.ten())\n}\n', {
         path: "/virtual/main.rho",
         resolve: (p) =>
           p === "util.rho"
-            ? 'import "depth.rho";\n\npub fn twice(x: i32) -> i32 {\n  x * 2\n}\n\npub fn half(x: i32) -> i32 {\n  depth::halve(x)\n}\n\npub fn ten() -> i32 {\n  10\n}\n'
+            ? 'import "depth.rho";\n\npub fn twice(x: i32) -> i32 {\n  x * 2\n}\n\npub fn half(x: i32) -> i32 {\n  depth.halve(x)\n}\n\npub fn ten() -> i32 {\n  10\n}\n'
             : p === "depth.rho"
               ? "pub fn halve(x: i32) -> i32 {\n  x / 2\n}\n"
               : null,
@@ -829,13 +829,13 @@ describe("reliability: reproducible builds", () => {
 
 fn fold[T, R](s: Shape[T], f: (T) -> R, g: (R, R) -> R) -> R {
   match s {
-    Shape::Tip(v) => f(v),
-    Shape::Node(l, r) => g(fold(l, f, g), fold(r, f, g)),
+    Shape.Tip(v) => f(v),
+    Shape.Node(l, r) => g(fold(l, f, g), fold(r, f, g)),
   }
 }
 
 fn main() -> i32 {
-  let t: Shape[i32] = Shape::Node(Shape::Tip(3), Shape::Node(Shape::Tip(4), Shape::Tip(5)));
+  let t: Shape[i32] = Shape.Node(Shape.Tip(3), Shape.Node(Shape.Tip(4), Shape.Tip(5)));
   let add = fn(a: i32, b: i32) -> i32 {
     a + b
   };

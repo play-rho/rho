@@ -130,7 +130,7 @@ function project(): Project {
     'import "lib.rho";',
     "",
     "fn main() -> i32 {",
-    "  lib::helper(1) + lib::helper(2)",
+    "  lib.helper(1) + lib.helper(2)",
     "}",
     "",
   ].join("\n");
@@ -230,7 +230,7 @@ describe("the per-document analysis memo", () => {
     try {
       const h = createHarness();
       h.open(p.mainUri, p.main);
-      const broken1 = `import "lib.rho";\nfn main() -> i32 {\n  let x: i32 = "no";\n  lib::helper(1)\n}\n`;
+      const broken1 = `import "lib.rho";\nfn main() -> i32 {\n  let x: i32 = "no";\n  lib.helper(1)\n}\n`;
       h.change(p.mainUri, 2, broken1);
       const first = h.lastDiagnostics(p.mainUri)?.diagnostics ?? [];
       assert.equal(first.length, 1, "the local type error publishes");
@@ -286,7 +286,7 @@ describe("the per-document analysis memo", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-cache-"));
     try {
       const lib = ["pub fn helper(x: i32) -> i32 {", "  x + 1", "}", ""].join("\n");
-      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::helper(1)\n}\n';
+      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib.helper(1)\n}\n';
       const libPath = join(dir, "lib.rho");
       const mainPath = join(dir, "main.rho");
       writeFileSync(mainPath, main);
@@ -330,7 +330,7 @@ describe("the per-document analysis memo", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-cache-"));
     try {
       const lib = ["pub fn helper(x: i32) -> i32 {", "  x + 1", "}", ""].join("\n");
-      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::helper(1)\n}\n';
+      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib.helper(1)\n}\n';
       const libPath = join(dir, "lib.rho");
       const mainPath = join(dir, "main.rho");
       writeFileSync(mainPath, main);
@@ -375,7 +375,7 @@ describe("the per-document analysis memo", () => {
     try {
       const good = ["pub fn helper(x: i32) -> i32 {", "  x + 1", "}", ""].join("\n");
       const broken = 'pub fn helper(x: i32) -> i32 {\n  "no"\n}\n';
-      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::helper(1)\n}\n';
+      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib.helper(1)\n}\n';
       const libPath = join(dir, "lib.rho");
       const mainPath = join(dir, "main.rho");
       writeFileSync(mainPath, main);
@@ -427,7 +427,7 @@ describe("the per-document analysis memo", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-cache-"));
     try {
       const lib = ["pub fn helper(x: i32) -> i32 {", "  x + 1", "}", ""].join("\n");
-      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::helper(1)\n}\n';
+      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib.helper(1)\n}\n';
       const libPath = join(dir, "lib.rho");
       const mainPath = join(dir, "main.rho");
       writeFileSync(mainPath, main);
@@ -499,8 +499,8 @@ describe("the candidate importer check memo", () => {
 
       // The importer gains a third use on disk; the next request must see it.
       const grown = p.main.replace(
-        "lib::helper(1) + lib::helper(2)",
-        "lib::helper(1) + lib::helper(2) + lib::helper(3)",
+        "lib.helper(1) + lib.helper(2)",
+        "lib.helper(1) + lib.helper(2) + lib.helper(3)",
       );
       writeFileSync(p.mainPath, grown);
       bumpMtime(p.mainPath);

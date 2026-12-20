@@ -97,9 +97,9 @@
 
 ; ---- Variant and module paths ------------------------------------------------------
 
-; A qualified path in a pattern reads as an enum variant; in an expression it
-; is a module-qualified item. Both style their segments so the legacy `::`
-; paths and the field-chained `.` paths read the same.
+; A qualified path in a pattern reads as an enum variant, and a
+; module-qualified struct literal's name keeps the same face; expression
+; chains ride the field-expression tower, whose tail styles as a property.
 (variant_pattern (identifier) @constructor)
 (qualified_path (identifier) @constructor)
 (enum_variant name: (identifier) @constructor)

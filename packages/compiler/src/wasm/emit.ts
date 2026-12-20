@@ -4664,8 +4664,8 @@ function emitRhoStrCharsCountBody(): Uint8Array {
 
 /**
  * Emit `rho_str_from_bytes(b: i32, strict: i32, optTypeId: i32, optSize: i32)
- * -> i32`: the ONE UTF-8 decoder behind `string::from_bytes` and
- * `string::from_bytes_lossy` — a byte-at-a-time WHATWG/Unicode state machine
+ * -> i32`: the ONE UTF-8 decoder behind `string.from_bytes` and
+ * `string.from_bytes_lossy` — a byte-at-a-time WHATWG/Unicode state machine
  * writing decoded bytes into a fresh `Bytes` buffer through `rho_bytes_push`
  * (growth handled by the buffer itself; the byte loop calls `rho_dup` +
  * the owned push so the buffer's ownership stays balanced — see `pushByte`
@@ -5859,8 +5859,8 @@ function emitRhoWeakNewBody(): Uint8Array {
 
 /**
  * Emit `rho_weak_upgrade(ptr: i32, optTypeId: i32, optSize: i32) -> i32`:
- * If ptr != 0 && strong_rc > 0: dup strong_rc, return Option::Some(ptr).
- * Else: return Option::None.
+ * If ptr != 0 && strong_rc > 0: dup strong_rc, return Option.Some(ptr).
+ * Else: return Option.None.
  * Always calls rho_weak_drop(ptr) to consume the argument.
  */
 function emitRhoWeakUpgradeBody(): Uint8Array {
@@ -12418,7 +12418,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       calls: ["rho_drop"],
       body: () => emitRhoStrCharsCountBody(),
     },
-    // string::from_bytes / string::from_bytes_lossy: one decoder, two laws —
+    // string.from_bytes / string.from_bytes_lossy: one decoder, two laws —
     // strict=1 answers Option[string] (None on any ill-formed byte), strict=0
     // always builds the U+FFFD-replaced string. param 2/3 carry the
     // Option[string] type id and size for the strict path (zeros on lossy).

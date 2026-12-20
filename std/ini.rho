@@ -16,7 +16,7 @@
 ///
 /// KEYS. Text up to the first `=`, trimmed, non-empty. A line with no `=`
 /// is an error. Duplicate keys within a section: the LAST value wins and
-/// the FIRST position is kept — the same canonical law `json::parse`
+/// the FIRST position is kept — the same canonical law `json.parse`
 /// applies to object members.
 ///
 /// VALUES, after trimming leading spaces: a `"..."` form where the
@@ -53,7 +53,7 @@
 /// `writeIni` emits the normalized INI form: keys and section names raw
 /// (they were trimmed at parse), one blank-free `key = value` per line,
 /// sections in first-seen order. (A twin document model, the same plan
-/// shape `csv::CsvPlan` carries for RFC 4180 text.) A value is written
+/// shape `csv.CsvPlan` carries for RFC 4180 text.) A value is written
 /// raw when provably
 /// safe — printable, no `"`, `\`, `;`, `#`, `[`, no leading/trailing
 /// space — and quoted otherwise, with `"` and `\` escaped and the five
@@ -71,7 +71,7 @@
 /// import "std/ini";
 ///
 /// fn show(b: Bytes) -> string {
-///   string::from_bytes(b).unwrapOr("?")
+///   string.from_bytes(b).unwrapOr("?")
 /// }
 ///
 /// fn main() -> i32 {
@@ -80,12 +80,12 @@
 ///   // Comments and blank lines are skipped; a reopened section merges
 ///   // into its first position.
 ///   let doc = "; config\n[a]\npath = \"C:\\\\temp\"\n\n[b]\nx = 1\n".intoBytes();
-///   match ini::parse(doc) {
-///     Result::Ok(p) => {
+///   match ini.parse(doc) {
+///     Result.Ok(p) => {
 ///       println("${p.secItems.len()} sections");
-///       println(show(ini::valueBytes(doc, p, 0, 0)));
+///       println(show(ini.valueBytes(doc, p, 0, 0)));
 ///     },
-///     Result::Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
+///     Result.Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -115,13 +115,13 @@ pub struct IniPlan {
 }
 
 fn fail(msg: string, line: i32, col: i32) -> Result[IniPlan, IniErr] {
-  Result::Err(IniErr { msg, line, col })
+  Result.Err(IniErr { msg, line, col })
 }
 
 // ------------------------------------------------------------- helpers --
 
 // Exactly space and tab: an INI line's horizontal padding. NOT
-// text::isAsciiWhitespace's set — that predicate also takes \n and \r,
+// text.isAsciiWhitespace's set — that predicate also takes \n and \r,
 // which a line-range trim must never eat: the ranges it trims are
 // line-bounded (a \r directly before the \n is the line terminator,
 // already excluded by the scanner), so \n and \r have no business in
@@ -192,7 +192,7 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 
 /// Parse the source into an `IniPlan`: `[section]` headers, `key = value`
 /// items, whole-line `;`/`#` comments, keys before any header under the ""
-/// section. `Result::Err(IniErr)` carries the message and the 1-based line
+/// section. `Result.Err(IniErr)` carries the message and the 1-based line
 /// and byte column of the offending byte; nothing traps.
 ///
 /// # Params
@@ -201,7 +201,7 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 ///
 /// # Returns
 ///
-/// - `Result::Ok(plan)` for a complete document, `Result::Err(IniErr)` for
+/// - `Result.Ok(plan)` for a complete document, `Result.Err(IniErr)` for
 ///   the first offending byte — complete-document-or-nothing, never a trap
 ///
 /// # Errors
@@ -226,7 +226,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
     secItems: Array.new(),
   };
 
-  let mut pos = bytesio::bomSkip(src);
+  let mut pos = bytesio.bomSkip(src);
   let mut line = 1;
   // The section items file into: -1 while only "" exists and no
   // top-level key has opened it, else the section's index.
@@ -513,7 +513,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
   if err != "" {
     return fail(err, errLine, errCol);
   }
-  Result::Ok(plan)
+  Result.Ok(plan)
 }
 
 // -------------------------------------------------------------- access --
@@ -594,19 +594,19 @@ pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
 /// import "std/ini";
 ///
 /// fn show(b: Bytes) -> string {
-///   string::from_bytes(b).unwrapOr("?")
+///   string.from_bytes(b).unwrapOr("?")
 /// }
 ///
 /// fn main() -> i32 {
 ///   // keyBytes reads the key raw; valueBytes unescapes the quoted
 ///   // value, so the \n in the document prints as a real newline.
 ///   let doc = "[a]\nx = \"one\\ntwo\"\n".intoBytes();
-///   match ini::parse(doc) {
-///     Result::Ok(p) => {
-///       println(show(ini::keyBytes(doc, p, 0, 0)));
-///       println(show(ini::valueBytes(doc, p, 0, 0)));
+///   match ini.parse(doc) {
+///     Result.Ok(p) => {
+///       println(show(ini.keyBytes(doc, p, 0, 0)));
+///       println(show(ini.valueBytes(doc, p, 0, 0)));
 ///     },
-///     Result::Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
+///     Result.Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -662,8 +662,8 @@ fn pushEscapedByte(mut out: Bytes, c: i32) {
               } else {
                 if c < 0x20 {
                   pushStr(out, "\\u00");
-                  out.push(hex::digitChar(c >> 4 & 0xF));
-                  out.push(hex::digitChar(c & 0xF));
+                  out.push(hex.digitChar(c >> 4 & 0xF));
+                  out.push(hex.digitChar(c & 0xF));
                 } else {
                   out.push(c);
                 }
@@ -723,8 +723,8 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
 /// The JSON document the initool tool prints: section name to object of
 /// key to string value, sections in first-seen order, "" first (it can
 /// only precede other sections), one line ending in a newline. An empty
-/// document is `{}\n`. The output reparses with `json::parse` to the same
-/// sections, under the same escaping law `json::serialize` applies.
+/// document is `{}\n`. The output reparses with `json.parse` to the same
+/// sections, under the same escaping law `json.serialize` applies.
 ///
 /// # Params
 ///
@@ -742,14 +742,14 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
 ///
 /// fn main() -> i32 {
 ///   // Section to object of key to string value, one line: the same
-///   // shape `json::parse` reads back to the same sections.
+///   // shape `json.parse` reads back to the same sections.
 ///   let doc = "[a]\nx = 1\n".intoBytes();
-///   match ini::parse(doc) {
-///     Result::Ok(p) => {
-///       let out = ini::writeJson(doc, p);
-///       print(string::from_bytes(out).unwrapOr(""));
+///   match ini.parse(doc) {
+///     Result.Ok(p) => {
+///       let out = ini.writeJson(doc, p);
+///       print(string.from_bytes(out).unwrapOr(""));
 ///     },
-///     Result::Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
+///     Result.Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }
 ///   0
 /// }
@@ -943,12 +943,12 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
 ///   // `key = value` per line. Parsing its output yields the same
 ///   // document, and writing that parse is byte-identical.
 ///   let doc = "; comment\n[a]\nx = 1\n\n[b]\ny = 2\n".intoBytes();
-///   match ini::parse(doc) {
-///     Result::Ok(p) => {
-///       let out = ini::writeIni(doc, p);
-///       print(string::from_bytes(out).unwrapOr(""));
+///   match ini.parse(doc) {
+///     Result.Ok(p) => {
+///       let out = ini.writeIni(doc, p);
+///       print(string.from_bytes(out).unwrapOr(""));
 ///     },
-///     Result::Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
+///     Result.Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }
 ///   0
 /// }

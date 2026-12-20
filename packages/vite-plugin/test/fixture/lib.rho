@@ -1,5 +1,5 @@
 // lib.rho — the imported module. The project driver flattens it into the
-// app: its items are used qualified (lib::answer), and a problem here is
+// app: its items are used qualified (lib.answer), and a problem here is
 // reported on this file's own lines.
 pub fn answer() -> i32 {
   12

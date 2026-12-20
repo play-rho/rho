@@ -81,7 +81,7 @@ fn main() -> i32 {
     };
     let (lo, hi, mean) = pageStats(all[done..end]);
     pages += 1;
-    println("page ${pages}: ${end - done} h, mean ${fmt::fixed(mean, 1)}, low ${fmt::fixed(lo, 1)}, high ${fmt::fixed(hi, 1)}");
+    println("page ${pages}: ${end - done} h, mean ${fmt.fixed(mean, 1)}, low ${fmt.fixed(lo, 1)}, high ${fmt.fixed(hi, 1)}");
     done = end;
   }
 
@@ -99,7 +99,7 @@ fn main() -> i32 {
     w += 1;
   }
   println(
-    "best ${WINDOW} h window: hours ${best}-${best + WINDOW}, mean ${fmt::fixed(bestMean, 1)}",
+    "best ${WINDOW} h window: hours ${best}-${best + WINDOW}, mean ${fmt.fixed(bestMean, 1)}",
   );
 
   // The empty range is legal: a view of nothing, len 0.
