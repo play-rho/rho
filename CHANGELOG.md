@@ -8,6 +8,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the loop-invariant hoist resolves the compound-index form's dup-temp
+  receiver to its invariant source** — `counts[b] += 1` in a loop lowers the
+  receiver to a per-iteration `dup` of the outer table, and the hoist scan
+  refused the temp wholesale, so the compound form kept re-reading its
+  receiver's header words on every iteration. The scan now records each dup
+  (destination -> sources): a receiver whose only in-loop writes are dups of
+  one never-written, never-dropped heap local names that local's object for
+  the whole loop, the prologue reads the source's length and data pointer
+  instead of the temp's, and the borrowed-site demand relaxes for resolved
+  receivers only (the form's owned write-back drops the per-iteration temp
+  while the source keeps the object pinned; an unresolved receiver's drop
+  would still refuse). Values are bit-identical — the hoisted words equal
+  what a per-access load through the temp read, and no bounds check is
+  removed — so the same failing index reports the same length and offset as
+  before. The corpus census (161 units collected, 126 compiled) counts the
+  refused class at 248 (site, loop) pairs across 122 unit/function rows
+  (`text.editDistance`, the image histograms, `audio.echo`,
+  `inflate.buildHuff`/`canonCodes`/`dynamicFrom` among them), all resolved
+  to zero; the four reference kernels compile byte-identical (the survey's
+  banked verdict holds — `lab/notes/receiver-length-tracking.md`), a
+  dedicated compound-form histogram kernel (`lab/rcvlen-kernel.rho`) shows
+  the magnitude on the engine that still pays the loads — wasmtime 40.0.0
+  -13% net of the spawn floor, byte-identical fir control ±6% on the same
+  windows — V8 between parity and -25% across windows (its own wasm load
+  elimination sometimes absorbs the reads), and total corpus compile time is
+  unchanged (ratios 0.958-1.017 under parallel load). The census A/B and
+  method live in `lab/rcvlen-census.mjs` / `lab/rcvlen-ab.mjs` / 
+  `lab/results/rcvlen-dup-temp.json`; the hoist pins carry the resolution
+  (the dup-fed sites annotate onto the source's pair, the loadField names
+  the source, and a rebound-source twin keeps per-iteration loads).
 - **the playground's std picker marks the units it can run** — the
   capability matrix's inference now answers the browser playground's unit
   list. The site's build step renders the std tree through the capability

@@ -46,6 +46,21 @@
  * an owned site drops the receiver inside the loop, and a hoisted pointer
  * read past that drop is use-after-free.
  *
+ * One receiver shape gets a one-hop resolution: a temp written inside the
+ * loop ONLY by `dup`s of a single loop-invariant local names that local's
+ * object for the whole loop — the compound index form (`a[i] += v`) lowers
+ * its receiver to exactly such a per-iteration dup temp, and the scan's
+ * every-dst-write rule refused it wholesale. The dup's source is pinned by
+ * its own local, so its header words cannot change (the loop scan's
+ * header-neutrality proof already covers every object) and cannot die (the
+ * source is never dropped in the loop); the pass reads ITS hoisted pair at
+ * the prologue and annotates the temp's sites with it. The temp's own
+ * per-iteration drops are then harmless — including an owned site's
+ * write-back drop (the compound form's set consumes the temp), which lands
+ * on the temp while the source keeps the object alive — so the borrowed-site
+ * demand relaxes to exactly the unresolved receivers, whose drop would kill
+ * the object the hoisted words still name.
+ *
  * Correctness of the values is what makes the transform observation-free:
  * the hoisted words equal what a per-access load would have read on every
  * iteration, so results are bit-identical and a failing bounds check reports
@@ -134,6 +149,10 @@ interface LoopScan {
   sites: { instr: Extract<IrInstr, { k: "call" }>; recv: number }[];
   /** Locals stored or declared inside the loop (receiver candidates die). */
   written: Set<number>;
+  /** The `written` locals a `dup` did NOT write (variant writes, resolved never). */
+  otherWritten: Set<number>;
+  /** Dup writes seen in the loop: the destination -> the set of its sources. */
+  dupSrcs: Map<number, Set<number>>;
   /** Locals an rc `drop` releases inside the loop. */
   dropped: Set<number>;
   /** False when any instruction outside the allow-list appeared. */
@@ -156,9 +175,13 @@ function scanLoop(instrs: IrInstr[], scan: LoopScan, userFns: Set<string>): void
     // receiver to a `dup` into a fresh temp inside the loop) and every other
     // expression temp also come alive here — a receiver written by ANY
     // instruction of the loop is loop-variant and must not have its header
-    // words read before the loop.
+    // words read before the loop. Dup writes are recorded apart (destination
+    // -> sources) so `hoistLoop` can resolve the one shape the header
+    // comment's one-hop resolution covers; every other write kind stays a
+    // hard variant.
     if ("dst" in instr && typeof instr.dst === "number") {
       scan.written.add(instr.dst);
+      if (instr.k !== "dup") scan.otherWritten.add(instr.dst);
     }
     switch (instr.k) {
       case "call":
@@ -189,7 +212,10 @@ function scanLoop(instrs: IrInstr[], scan: LoopScan, userFns: Set<string>): void
         scan.written.add(instr.dst);
         break;
       case "declareLocal":
+        // Declared locals have no `dst` field; their declaration is a real
+        // (never-resolvable) write of the local.
         scan.written.add(instr.local);
+        scan.otherWritten.add(instr.local);
         break;
       case "drop":
         scan.dropped.add(instr.local);
@@ -207,10 +233,15 @@ function scanLoop(instrs: IrInstr[], scan: LoopScan, userFns: Set<string>): void
       // arithmetic and casts touch only wasm locals; `dup`/`dupReg` bump a
       // refcount; reads (field, payload, tag, static string) consume nothing;
       // return/brk/continue/unreachable/leaveBlock only move control.
+      case "dup": {
+        let srcs = scan.dupSrcs.get(instr.dst);
+        if (srcs === undefined) scan.dupSrcs.set(instr.dst, (srcs = new Set()));
+        srcs.add(instr.src);
+        break;
+      }
       case "const":
       case "loadStaticString":
       case "loadLocal":
-      case "dup":
       case "binop":
       case "unop":
       case "convert":
@@ -293,6 +324,30 @@ export function hoistInvariantAccess(module: IrModule): void {
 }
 
 /**
+ * The one loop-invariant local a receiver temp names, when the loop gives it
+ * only `dup` writes of a single invariant source: every dup of that source
+ * copies the same reference, so the temp names the source's object at every
+ * point of the loop, the source's header words are invariant (the loop scan's
+ * header-neutrality proof covers every object), and the source — never
+ * written and never dropped inside the loop — keeps the object pinned from
+ * before the prologue's read to the loop's last site. Anything else (a
+ * non-dup write, two dup sources, a source the loop writes or drops, a
+ * non-heap or slot-less source) refuses the resolution and the receiver dies
+ * under the plain law.
+ */
+function resolveDupSource(recv: number, scan: LoopScan, fn: IrFunc): number | undefined {
+  if (scan.otherWritten.has(recv)) return undefined;
+  const srcs = scan.dupSrcs.get(recv);
+  if (srcs === undefined || srcs.size !== 1) return undefined;
+  const src = [...srcs][0]!;
+  if (src === recv) return undefined;
+  if (scan.written.has(src) || scan.dropped.has(src)) return undefined;
+  const local = fn.locals[src];
+  if (local === undefined || !local.heap || local.wasm === "none") return undefined;
+  return src;
+}
+
+/**
  * Hoist one loop's invariant access operands, splicing the prologue loads
  * before the loop in its parent list. Sites an inner loop already claimed
  * (they carry hoisted operands) are skipped here.
@@ -304,29 +359,48 @@ function hoistLoop(
   pos: number,
   userFns: Set<string>,
 ): void {
-  const scan: LoopScan = { sites: [], written: new Set(), dropped: new Set(), clean: true };
+  const scan: LoopScan = {
+    sites: [],
+    written: new Set(),
+    otherWritten: new Set(),
+    dupSrcs: new Map(),
+    dropped: new Set(),
+    clean: true,
+  };
   scanLoop(loop.condInstrs, scan, userFns);
   scanLoop(loop.body, scan, userFns);
   if (!scan.clean) return;
 
   // Group the sites per receiver and keep the locals that qualify: never
-  // written or dropped inside the loop, a heap object with a wasm slot,
-  // borrowed at every access (no per-access receiver drop), and not already
-  // claimed by an enclosing-of-it inner loop's hoist.
+  // written or dropped inside the loop (a dup-temp receiver resolves one hop
+  // to its single invariant dup source, whose words the prologue reads
+  // instead), a heap object with a wasm slot, no receiver drop inside the
+  // loop on the object the hoisted words name, and not already claimed by an
+  // enclosing-of-it inner loop's hoist. The borrowed-site demand stays for
+  // unresolved receivers — their own drop would kill the object while the
+  // hoisted words still name it — and relaxes for a resolved one, whose
+  // per-site drop (the compound form's owned write-back) lands on the temp
+  // while the source local keeps the object alive.
   const byRecv = new Map<number, Extract<IrInstr, { k: "call" }>[]>();
   for (const { instr: site, recv } of scan.sites) {
     if (site.hoistedLen !== undefined || site.hoistedPtr !== undefined) continue;
-    if (scan.written.has(recv) || scan.dropped.has(recv)) continue;
-    const local = fn.locals[recv];
+    let pinned = recv;
+    if (scan.written.has(recv)) {
+      const src = resolveDupSource(recv, scan, fn);
+      if (src === undefined) continue;
+      pinned = src;
+    }
+    if (scan.dropped.has(pinned)) continue;
+    const local = fn.locals[pinned];
     if (local === undefined || !local.heap || local.wasm === "none") continue;
-    if (site.borrowRecv !== true) continue;
-    let sites = byRecv.get(recv);
-    if (sites === undefined) byRecv.set(recv, (sites = []));
+    if (site.borrowRecv !== true && pinned === recv) continue;
+    let sites = byRecv.get(pinned);
+    if (sites === undefined) byRecv.set(pinned, (sites = []));
     sites.push(site);
   }
 
   const prologue: IrInstr[] = [];
-  for (const [recv, sites] of byRecv) {
+  for (const [pinned, sites] of byRecv) {
     const needsLen = sites.some((s) => readsLen(s.func));
     const needsPtr = sites.some((s) => readsPtr(s.func));
     const hoisted: { len?: number; ptr?: number } = {};
@@ -343,7 +417,7 @@ function hoistLoop(
         isTemp: false,
       };
       fn.locals.push(temp);
-      prologue.push({ k: "loadField", dst: temp.index, local: recv, offset, wasm: "i32", heap: false });
+      prologue.push({ k: "loadField", dst: temp.index, local: pinned, offset, wasm: "i32", heap: false });
       return temp.index;
     };
     // Length first: the bounds-check hot path compares against it.
