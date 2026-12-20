@@ -5,8 +5,9 @@
  * - `tools/syntax-index.test.mjs` compiles and runs every file and holds the
  *   keywords against the prose that documents them (todo item 0's law);
  * - the site build (`packages/site/prepare.mjs`) generates the cheat sheet's
- *   syntax section from it — one row per entry, grouped — so a construct that
- *   joins the language and the inventory cannot miss the cheat sheet's page:
+ *   syntax section from it, and `tools/gen-syntax-reference.mjs` generates
+ *   `spec/reference/syntax.md` — one row per entry, grouped — so a construct
+ *   that joins the language and the inventory cannot miss either surface:
  *   the row exists by construction, and an entry without `spellings` fails
  *   here.
  *
@@ -20,7 +21,8 @@
  *   it must appear in the file's `// title:` line);
  * - `readme` — keywords that must appear in README.md (empty when the
  *   construct is not showcased there);
- * - `sections` — the overview `###` headings the file covers.
+ * - `sections` — the reference `###` headings (spec/reference/*.md) the
+ *   file covers.
  */
 export const SYNTAX_INVENTORY = [
   // --- bindings -----------------------------------------------------------

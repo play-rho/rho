@@ -73,8 +73,7 @@
             </ol>
           </li>
           <li class="spec-outline-top"><a href="#safety">6 · Safety, stated precisely</a></li>
-          <li class="spec-outline-top"><a href="#road-ahead">7 · Roadmap</a></li>
-          <li class="spec-outline-top"><a href="#modules">8 · Modules and WASI</a>
+          <li class="spec-outline-top"><a href="#modules">7 · Modules and WASI</a>
             <ol>
               <li><a href="#modules-from-project">From project to module</a></li>
               <li><a href="#modules-imports">What a module imports</a></li>
@@ -2642,9 +2641,10 @@ fn main() -&gt; i32 {
         <section class="spec-stop" id="safety">
           <h2>6 · Safety, stated precisely</h2>
           <p>
-            This section is the page's own: <code>spec/overview.md</code> states these laws where
-            each belongs (the pipeline, the boundary, the runtime); they are collected here,
-            unchanged, because hosts and embedders read them as one contract.
+            This section is the page's own: the spec states these laws where each belongs (the
+            reference sections, the pipeline and boundary under <code>spec/internals/</code>);
+            they are collected here, unchanged, because hosts and embedders read them as one
+            contract.
           </p>
           <p>What is guaranteed — each claim pinned by tests that fail if it stops holding:</p>
           <ul class="spec-list">
@@ -2718,32 +2718,8 @@ fn main() -&gt; i32 {
           </ul>
         </section>
 
-        <section class="spec-stop" id="road-ahead">
-          <h2>7 · Roadmap</h2>
-          <ul class="spec-list">
-            <li>
-              <strong>0.1: close the gaps.</strong> Output, strings, generic types, closures,
-              <code>for</code> loops, multi-file programs, tuples, the predefined operator traits,
-              <code>for</code> directly over a <code>Map</code>, and <code>dyn Trait</code> trait
-              objects have landed, each with its tests; the CLI grew manifest-based projects
-              (<code>rho init</code>, <code>rho package</code>) with path dependencies, the language
-              grew indexing sugar, loop labels and <code>for</code> with an index, and the packages
-              are prepared for npm (the pack-level release gate proves the installed flow;
-              publishing awaits the owner's word).
-            </li>
-            <li>
-              <strong>Self-hosting is a long-term option, not the 0.2 goal.</strong> The
-              "compile rho with rho" plan is retired: a self-hosted compiler is a wasm program
-              with its own start-up, size and iteration costs, traded against the property the
-              toolchain is built on — the whole toolchain runs anywhere JavaScript runs. The
-              option is re-evaluated against the browser-compiler property once the WebAssembly
-              story meets the release gates (<code>spec/charter.md</code>).
-            </li>
-          </ul>
-        </section>
-
         <section class="spec-stop" id="modules">
-          <h2>8 · Modules and WASI</h2>
+          <h2>7 · Modules and WASI</h2>
           <p>
             A compiled rho module is one standard WebAssembly module with linear memory. It
             interacts with the world through exactly two channels: the WASI preview1 calls its own

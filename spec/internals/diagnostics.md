@@ -1,0 +1,130 @@
+# Diagnostics
+
+<!-- Generated pins: tools/errors-page.test.mjs re-renders docs/errors.md
+     from the same registry, and the compiler's census
+     (packages/compiler/test/diagnostics-codes.test.ts) holds this section's
+     codes to exactly the allocated set. -->
+
+Every diagnostic carries a stable code, a source span, a severity (`error` or
+`warning`) and a plain-English message. Codes are grouped by phase into blocks, and
+inside a block each family of errors holds exactly one code — the compiler's own
+table (`@play-rho/compiler/diagnostics`) is the single source of truth for the set,
+and a census test fails the build the moment the compiled diagnostic surface, this
+table and the two spec pages disagree.
+
+The table is the code registry: each row carries the code, a stable short name
+(kebab-case), the phase, the family, a summary of what the family covers, the rule
+behind the code (its cause), the repair (its fix), a representative message, and a
+minimal reproducer — a rho snippet the census compiles and holds to raising exactly
+its code. The generated errors page (`docs/errors.md`, rendered from the registry
+by `tools/gen-errors-page.mjs`) carries one anchor per code with the same text and
+the reproducer's compiled output; the census fails the build when the page drifts
+from the registry. Every code is reachable from every surface: `rho --explain E0200`
+prints the row in the terminal, `rho check` names the page's anchor under each code
+it reports (`docs/errors.md#E0200`), and the language server attaches the same
+anchor to every published diagnostic as the code's "more information" link.
+
+The allocation policy:
+
+- Codes are grouped by phase into blocks: `E0001`–`E0010` lexing, `E0100` parsing,
+  `E02xx` type checking and the project driver, `E03xx` capabilities and features
+  (a use under a build without the capability — reserved, nothing allocated yet),
+  `E04xx` reserved for future families, `E0900` emission, `W02xx` checker warnings
+  and style lints.
+- Inside a block each family holds one code, allocated contiguously: the next new
+  family takes the next unallocated number in its block, and numbers are never
+  reused or skipped, so a block stays gap-free: the checker block is fully
+  allocated through `E0222` (E0217 the top-level-constant family, E0218 the
+  one-mutability-law family (writes through a binding: `mut self`, the
+  builtin mutators, index writes), E0219 the From conversion impls family, E0220 the
+  explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
+  trait impl membership family, E0223 the inline-enum placements family (the
+  carriers that would box an enum on the inline layout)), and the next
+  checker family takes the next number after the highest allocated one (the
+  designed-not-shipped sections reserve their refusal codes in their own
+  text — design text, not allocations).
+- Rule for extension: a new rule takes a new family code (the next free number of
+  its phase's block); a code is never reused; a message joins an existing code
+  only when the fix is identical; and the registry entry lands in the commit
+  that adds the raise site — the census fails the build on a raise site without
+  a row, on a row missing any field, and on a reproducer that no longer raises
+  its code.
+- `E0200` is the checker's fallback voice: the general type/binding errors, and
+  anything a raise site does not place in a family. Every other checker family owns
+  its code outright, and every raise site carries exactly one family code (or the
+  fallback).
+- `E0008` is phase-wide, not a family: it is the truncation note any phase appends
+  when it stops reporting. `W0200` is the warnings' fallback voice, `W0201` names
+  the naming-style lint and `W0202` the deprecation lint for the legacy bare
+  constructor builtins, and a message is pinned by at least one test. Lints keep
+  landing in `W02xx` under the same rules — the next lint family takes the next
+  free warning number. `rho lint` runs the `W02xx` set as a first-class command — `rho lint [paths] [--fix] [--list]` — applying every mechanical fix in place under the formatter's never-lose-a-comment law.
+
+| code | phase | family | covers |
+|---|---|---|---|
+| `E0001` | lexer | comment scanning | unterminated block comment |
+| `E0002` | lexer | radix literals | malformed hex/binary literal: missing digits or an invalid digit run |
+| `E0003` | lexer | float literals | an exponent with no digits |
+| `E0004` | lexer | literal suffixes | unknown numeric literal suffix |
+| `E0005` | lexer | string escapes | malformed escape sequence in a string literal |
+| `E0006` | lexer | string literals | unterminated string literal |
+| `E0007` | lexer | character literals | bad escape, empty, multi-character or unterminated char literal |
+| `E0008` | all phases | report limit | truncation note appended when a phase stops reporting (see below) |
+| `E0009` | lexer | unknown characters | a character that starts no token |
+| `E0010` | lexer | path separators | a double-colon path separator spelled in source — `.` is the one separator, and the pointed error names the dot fix |
+| `E0100` | parser | syntax | every syntax error — `expected X, found Y`, misplaced tokens, nesting overflow |
+| `E0200` | type checker | types & bindings (fallback) | general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched |
+| `E0201` | type checker | export boundary | a `pub fn` export violates the export contract |
+| `E0202` | type checker | extern boundary | an `extern` declaration violates the host ABI boundary |
+| `E0203` | type checker | deferred init | use of a deferred binding before its initializing assignment |
+| `E0204` | type checker | match & patterns | match scrutinee/guard/arm errors, non-exhaustive matches, unreachable or malformed patterns, destructuring |
+| `E0205` | type checker | calls & overloads | call errors: not-callable values, undefined functions, argument counts and types, overload resolution, builtin and enum-constructor calls |
+| `E0206` | type checker | traits, impls & methods | trait declarations and bounds, impl conformance, `dyn` trait objects, method resolution, operator-overload impls |
+| `E0207` | type checker | generics & inference | type parameters and type arguments, inference failures, runaway/limit-bounded generic instantiation |
+| `E0208` | type checker | closures & captures | closure rules: capture/move violations into closures and method values, closure return and parameter errors |
+| `E0209` | type checker | modules & paths | checker-level module rules: unsupported imports, malformed `A.B.C` paths |
+| `E0210` | project driver | import paths & module names | empty, absolute, a stem that is no usable identifier, reserved or duplicate module names, imports in non-root files, a `main` in an imported file |
+| `E0211` | project driver | unresolved imports | an import cannot be resolved to a file: the candidate law answered nothing |
+| `E0212` | project driver | ambiguous imports | an import resolves to more than one candidate file (several locations or spellings answered) |
+| `E0213` | type checker | build feature gates | a use of a capability the build's `[build].features` list does not provide: the SIMD builtin surface under a list omitting `simd` (the bare `simd = false` key is a deprecated alias) refuses every SIMD call at its site, and a stated `#[requires(...)]` contract refuses at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's `#![requires(...)]` at the attribute; the message names the feature and the flag. A `cfg`'d-out name is NOT here: it is the ordinary undefined-name error (E0205/E0206) naming the variant |
+| `E0214` | type checker | value-type placements | a `value struct` — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `Weak[T]`, the `pub fn` export or `extern` boundary (function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, `[T; 0]`) — or the fill constructors' sharing law (`Array.new(count, fill)`'s fill and the `[v; N]` repeat literal's value refuse a mutable reference type: every slot would alias one object; the diagnostic names the tabulate spelling as the fix); each diagnostic names its carrier and the workaround |
+| `E0215` | type checker | fixed-array indexing | a fixed array indexed by anything but a compile-time integer literal in `0..N`: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names `for v in arr` and `arr.toArray()` as the carriers for iteration and computed positions) — on reads and element writes alike |
+| `E0216` | type checker | slice laws | a slice view used where its borrowing three-i32 representation cannot travel — a return whose view does not root at the returning function's parameters (the phase-2 parameter law: module functions, inherent methods and overloads return views over a parameter, and a temporary owner argument refuses at the call site; closures, fn values, trait requirements and impls keep the outright refusal), a closure capture or method value, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `Weak[T]` inner, a struct or tuple field, `Slice[T]` as a slice element (no creator), the `pub fn` export or `extern` boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an `Array[T]`/`Bytes` binding (directly or over a field path rooted at one) or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would take a second root view of a moved binding), a second live view over the same field path (one field path yields one root view), or assigned into a binding whose scope is shallower than the owner's (the outlives law — a binding view would dangle after the owner's drop, a field-path view outlives its creating scope) |
+| `E0217` | type checker | top-level constants | a `const` declaration breaks the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading `-` on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved `rho_` name |
+| `E0218` | type checker | mutating methods (`mut self`) | the mut-self refusal family: `mut self` on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of `self` in a mut body; an assignment to `self` inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround |
+| `E0219` | type checker | From conversion impls | an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (`From[E]`), the target after `for` must be a concrete user struct or enum, the block must carry exactly one method `fn from(e: E) -> F` with no `self`, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user `trait From` declaration is refused — the name is the compiler's |
+| `E0220` | type checker | explicit type arguments | a call site's explicit type-argument list (`f[T](x)`, `mod.f[T](x)`, `Map.new[K, V]()`, `Result.Err[T, E](e)`) misfits its callee: the list is longer than the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling) |
+| `E0221` | type checker | the drop hook (`impl Drop`) | an `impl Drop for S` — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — breaking its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled `fn drop(mut self)` with no other parameters and no return value (the plain-`self` spelling would hand the hook an owned reference and release the object the walk still owns); the generic-parameter impl form is refused (each instantiation names its own impl), and `dyn Drop` has no trait-object form (E0206 — the vtable forwards the payload by value) |
+| `E0222` | type checker | trait impl membership | a trait impl declares a method the trait does not require — the trait is the whole contract, an impl carries exactly the trait's requirements and nothing else (the operator traits' one method, From's `from`, Show's `show`, the json tree's `toJson`/`fromJson`), so the extra method is refused at the impl (concrete and generic alike), is not registered on the type, and a call site spelling it reads the ordinary no-method diagnostic (E0206) |
+| `E0223` | type checker | inline enums | an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a dynamic collection element (Array, Map or Set slots are reference-sized words; the inline array layout has not landed yet), a closure capture (the environment stores reference-sized slots), a `dyn Trait` box (the box stores one reference), or an export/extern boundary (the host ABI carries single values and heap pointers); the boxing alternative — a plain struct holding the value — is named in every message |
+| `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
+| `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
+| `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
+| `W0202` | type checker | deprecation | a deprecated builtin alias: the legacy bare constructor spellings `array_new`/`map_new`/`set_new`/`bytes_new`, which the `Type.new()` sugar (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) replaces — the aliases resolve only inside the standard library's own files (elsewhere the name refuses, E0205, with the sugar named), so the lint's voice is the std tree's |
+| `W0203` | language server | camelCase law | a value or function name that starts uppercase — the camelCase law of the style guide, served by the language server's lint voice over the open buffer |
+| `W0204` | language server | discarded statement values | an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's `if`-without-else warning over the other statement shapes |
+| `W0205` | language server | float equality | exact `==`/`!=` between two computed float operands, where rounding makes equality almost never hold |
+| `W0206` | language server | reference cycles | a store that ties a reference-counted object to itself — the one self-reference the write site can check; reference counting cannot free a cycle |
+| `W0207` | type checker | struct reference cycles | the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field — instances linked through mutual strong fields can form a cycle reference counting cannot free; the diagnostic names the back edge to make `Weak[B]` |
+| `W0208` | documentation | missing doc paragraphs | a `pub` item — fn, struct, enum, trait or const — with no `///` paragraph directly above it; the lints ride `rho lint` and the language server, never a plain compile, and the fix inserts a skeleton |
+| `W0209` | documentation | module example coverage | a std unit whose header `///` run carries no fenced `rho` example — the tested-examples law compiles and runs the block; the std suite gates on it |
+| `W0210` | style lint | manual index loops | a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling; `rho lint --fix` rewrites the provably safe shapes |
+| `W0211` | project driver | module shadowing | a local binding named like an imported module — the fixed resolution order answers the binding first, so the file's later `mod.` chains read the binding; the diagnostic names the import-alias fix |
+| `W0212` | type checker | redundant widening casts | a scalar cast the implicit widening absorbs — the value already widens to (or already carries) the cast's target where it flows (a slot, a binary operand, a comparison); the lint rides `rho lint` and the language server, and the fix deletes the `as T` text |
+
+A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
+diagnostics; stopped reporting after 100"), so pathological input produces a bounded
+report and a bounded run. Messages follow one style: sentence case, identifiers and
+types in single quotes, `expected X, found Y` for syntax, and a repair hint wherever
+the fix is not obvious from the span. Message wording never changes a code's family,
+and renumbering keeps messages byte-identical — the pins assert both.
+
+The CLI's `--diagnostics json` (on `rho build` and `rho check`) prints the report as a
+JSON array (file, line, col, severity, code, message); a diagnostic the compiler proved
+derivative of an earlier error also carries `"downstream": true` — additive, the list
+never filtered — and a failed `rho check` closes with a per-file tally on stderr whose
+header splits the count when followers exist (`2 errors in 2 files (1 root, 1
+downstream)`). The pretty `rho check` report also closes with one note per distinct
+code — `note: E0200 type-error — docs/errors.md#E0200 (rho --explain E0200)` — the
+anchor of the generated errors page, and `rho --explain <CODE>` prints the registry
+row itself (summary, cause, fix, example, reproducer and the same link).

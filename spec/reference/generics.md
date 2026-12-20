@@ -1,0 +1,274 @@
+# Generics and traits
+
+The parametric surface: generic declarations and their per-instantiation
+law, explicit type arguments, the predefined operator traits and their
+overload law, function overload sets, default parameter values, and `dyn
+Trait` dynamic dispatch. Every `###` heading here is covered by one runnable
+index program under `tests/syntax/` (compiled, run and leak-checked by
+`tools/syntax-index.test.mjs`). The section's rules name their diagnostic
+families inline — E0205 (calls and overloads), E0206 (traits, impls and
+methods), E0207 (generics and inference), E0219 (From conversion impls),
+E0220 (explicit type arguments), E0222 (trait impl membership); the registry
+— one row per code, the single source of truth — is
+`spec/internals/diagnostics.md`.
+
+### Operator overloading
+
+Thirteen operator traits are predefined by the compiler — `Add`, `Sub`, `Mul`, `Div`,
+`Rem` (binary arithmetic), `Neg` (unary minus), `BitAnd`, `BitOr`, `BitXor`, `Shl`,
+`Shr` (bitwise and shifts), `Eq` (`==`/`!=`) and `Cmp` (`<`, `<=`, `>`, `>=`) — so an
+impl needs no trait declaration:
+
+```rho
+impl Add for Vec2 {
+  fn add(self, other: Vec2) -> Vec2 { ... }
+}
+```
+
+- The laws, one per trait: `+` → `add`, `-` → `sub`, `*` → `mul`, `/` → `div`, `%` →
+  `rem`, unary `-` → `neg` (one parameter), `&` → `bitand`, `|` → `bitor`, `^` →
+  `bxor`, `<<` → `shl`, `>>` → `shr`, and both `==` and `!=` → `eq` (returning `bool`;
+  `!=` is the negation of the same method). Each binary method takes the left operand as
+  `self` and the right operand as its second parameter, and returns the type (`Self` in
+  the trait's declaration, `bool` for `Eq`).
+- `Cmp` provides all four ordering operators from one method, `cmp(self, other: T) ->
+  i32`, Rust-shaped: the method returns a negative value when `self` orders before
+  `other`, zero when they tie, and a positive value when it orders after. A `-1/0/1`
+  discipline is recommended but not enforced — the operators compare only the sign, so
+  `self.tenths - other.tenths` is a valid `cmp`. `a < b` is `a.cmp(b) < 0`, and the
+  other three operators compare against `0` the same way — the
+  expression's type is `bool`, and only these four operators route through `Cmp`
+  (`==`/`!=` stay on `Eq`). Tuples are equality-only: ordering on a tuple stays
+  rejected, and ordering a named struct is what an `impl Cmp` is for.
+- The traits cannot be re-declared (`trait Add` is a duplicate-definition error), an
+  impl must supply the trait's method with the trait's shape (the ordinary trait
+  completeness checks), and an inherent method of the same name does not satisfy the
+  operator — the trait is the contract.
+- Dispatch is compile-time and monomorphized, exactly like a trait-method call: the
+  operator expression lowers to a direct call of the impl's mangled method. It applies
+  to user structs and enums, including generic trait impls (`impl Add for Box[T]`)
+  materialized per instantiation, and operators inside a generic body are re-checked
+  per instantiation, so a `T: Add` bound admits `a + b` on the parameter (and `T: Cmp`
+  admits `a < b`). Primitive types keep their built-in operators: an operator-trait
+  impl targeting a primitive is rejected, so nothing can shadow the built-ins.
+- Compound assignment rides the same traits: when the place's type has the matching
+  impl, `x += y`, `x -= y`, `x *= y`, `x /= y`, `x %= y`, `x &= y`, `x |= y`, `x ^= y`,
+  `x <<= y` and `x >>= y` lower to the binary operator's impl call with the result
+  assigned back — the same law as `x = x + y` (the old value drops, the new binds) and
+  the same mutability law as plain assignment (`x` must be `let mut`, a struct field's
+  root must be, and the impl method takes `self` by value). This holds for a plain
+  local, a struct field (`h.acc += v`) and a captured `let mut` (the write goes through
+  the shared cell). Primitives and strings keep their builtin fast paths: numeric
+  compound assignment stays a machine op, and string `+=` keeps its in-place fold —
+  a trait impl can never shadow them. A user type without the impl gets a pointed
+  diagnostic (`type 'V' has no impl of 'Add'; 'x += y' needs one`), as does an
+  ordering operator on a type without `impl Cmp`.
+
+### Generics
+
+- `struct Pair[T]`, `enum Tree[T]` (recursion included) and `fn id[T](x: T) -> T` are
+  written by the programmer; `impl Pair[T] { ... }` defines generic inherent methods.
+- Type arguments are inferred — from call arguments or annotations — and may be
+  pinned explicitly at a call site: a named callee (`f`, `mod.f`, an enum's variant
+  constructor, or the builtin constructor sugar) may carry a `[T, U]` list before the
+  call's `(` — `id[i32](5)`, `deque.new[i32](0)`, `Map.new[string, i32]()`,
+  `Result.Err[i32, string](e)`, `Tree.Leaf[i32]()`. The list maps positionally onto
+  the callee's type parameters and may be a prefix of them: every written argument is
+  fixed (an argument that infers something else is refused, naming the pin), the tail
+  keeps inferring from the call arguments, and the caller's expectation still never
+  binds anything. This is what unlocks zero-sample constructors — a `fn new[T]() ->
+  Deque[T]` needs the list to say `T`, because no argument carries it
+  (`deque.new[i32]()`, `Map.new[K, V]()`). A list that does not spell types (or is
+  not followed by `(`) stays an index/slice postfix; the checker refuses the list on
+  every callee it cannot mean (E0220: a non-generic function, an overload set, a
+  method, a concrete enum's variant, a plain value — with the spelling that works).
+  Struct literals spell them out (`Pair[i32] { ... }`) as before.
+- A type parameter that no parameter type mentions is legal since the list exists
+  (no argument could infer it, so every call site must pass it explicitly); any use
+  that leaves one uninferred is refused at the call site, naming the valve.
+- Each instantiation is a separate monomorphic copy, type-checked when first needed —
+  a method body that only works for numbers is not checked until it is called with
+  numbers. A generic function that is never called is not checked at all.
+- Monomorphic self-recursion compiles (the same `T` is the same instance); calling it
+  without a base case traps at run time once the charged stack passes the build's
+  budget — rho's own check, not the engine's (the stack budget, the
+modules section).
+  Recursion that keeps
+  instantiating new types is stopped by the checker at depth 64 with an error naming
+  the type.
+
+### Function overloads
+
+- Several `fn` declarations sharing a name inside one module form an overload set
+  (an impl method never joins — its name stays unique per type). A call resolves
+  at compile time: the candidates with the call's argument count first, then each
+  candidate ranks by how its parameters take the arguments — 0 for an exact
+  parameter type (a literal's re-inference counts as exact), 1 when a slot takes
+  the argument only through the lossless widening — and the best rank wins: an
+  exact member beats a widening one (`f(x)` with `x: i32` and members `f(i32)` /
+  `f(i64)` calls `f(i32)` with no cast), while two members both reachable only by
+  widening share the best rank and the call is an ambiguity error, not a silent
+  pick. Nothing dispatches at run time: each member
+  lowers to its own internal function and every call site emits a direct call of
+  the member it resolved to.
+- The first declared member keeps the plain name (`f`); every later member takes
+  a `$`-mangled internal name derived mechanically from its parameter types —
+  `f$i64`, `f$(i64, string)`, `f$Array[i32]` — the spellings types print with,
+  `$`-separated. `$` cannot occur in a rho identifier, so a mangled name never
+  collides with a declared function, and two members with different parameter
+  lists always mangle differently. The wasm `name` section carries these
+  human-readable names; a member the inliner folds into its caller leaves no
+  name behind, exactly like any small function.
+- Literal arguments re-infer per candidate. When ONE candidate has the call's
+  arity, its parameter types drive the arguments like a lone function's
+  (`[1, 2]` under an `Array[i64]` parameter pushes i64 elements). When SEVERAL
+  candidates share the arity, the arguments check context-free, each literal
+  taking its own defaults, and a candidate is accepted when every argument either
+  equals its parameter type in type or is a type-less literal form that
+  re-infers under the parameter: an unsuffixed integer literal
+  (`i32`/`i64`/`byte` within the target's range, `f32`/`f64` freely — a negated
+  integer literal (`-1`) never re-infers to `byte`: it keeps its signed type, so a
+  lone `byte` member refuses it, while the explicit `let b: byte = -1` wrap law is
+  unchanged), an
+  unsuffixed float, a collection or tuple literal whose elements re-infer
+  likewise, and a bare `None` (any `Option[_]`). A light `=>` closure argument
+  is one such form: it accepts a member whose fn parameter takes its arity, and
+  reads its parameter types (and return type) from that winning member — so
+  another argument can be what picks (`run(fn(x) => x * 2, 21i64)` calls the
+  i64 member with `x` an i64). A closure that fits two members is ambiguous
+  like any literal that fits two candidates; one whose arity fits no member's
+  fn parameter refuses the call, naming the parameter list. Exactly one accepted
+  candidate
+  wins; none, or more than one, is an error. Two ambiguity consequences: an
+  unsuffixed literal that fits two numeric candidates is ambiguous (`f(1)` over
+  `f(i32)` and `f(i64)` — write `1i32`, or annotate a binding first), and so is
+  an empty `[]` between an `Array[i32]` and an `Array[i64]` member. A literal
+  that mixes its defaults with explicit types (`[1, 2i64]`) reports the
+  mismatch at the element, exactly as the same literal would as a generic
+  call's argument. A constructor call (`Some(1)`) or a struct literal carries
+  its own types, so it matches exactly — no re-inference across candidates.
+- The boundaries, each with its own diagnostic:
+  - a set never mixes with a generic fn — a generic monomorphizes per call
+    site, so its name is unique;
+  - an `extern` cannot join a set from either side — it imports one fixed host
+    function, so same-named functions have nothing to dispatch between;
+  - impl methods are not overloadable — a call dispatches on the receiver's
+    type, so a method name is unique per type;
+  - two declarations with the same arity and parameter types are a redefinition,
+    not an overload — the return type cannot distinguish members, because
+    resolution looks only at the arguments;
+  - a `pub fn` never joins a set: an export is one un-mangled name in the
+    module ABI — the `rho_abi` section, the generated `.d.ts` and `rho doc`
+    each carry one signature per export — so a second spelling would need name
+    mangling across every consumer of the module. A deliberate 0.1.x
+    boundary: pub names stay unique, overloading is for private helpers.
+    The rejection is a compile error on both members' orders, and `rho doc`
+    (which renders the pub surface from the AST without running the checker)
+    refuses the same files under the same message;
+  - a bare set name used as a value (`let g = f;`) is rejected — there is no
+    single function to wrap, and rho has no call-site pick syntax; call the
+    name with arguments instead;
+  - a set member (either side of the join) cannot carry a trailing default
+    parameter — resolution reads only the written arguments, so a default
+    inside a set would never fill (see the section below); one function whose
+    trailing parameters carry defaults serves the arities an overload pair
+    would spell.
+- An internal set is invisible to the module's ABI: exports come only from
+  `pub fns`, which cannot join a set, so `rho build --dts`, `rho doc` and the
+  `rho_abi` section of an overload-using program are byte-identical to the
+  same program with the members named apart.
+
+### Default parameter values
+
+- A trailing parameter of a `fn` declaration may carry a default, `= expr`:
+  `fn pad(s: string, width: i32 = 8)`. A call may omit the argument, and the
+  CALL SITE fills the slot by evaluating the default expression there — no
+  hidden thunk, no wrapper function: the expression is compiled into every
+  omitting call site, exactly like a written argument, so a defaulted string
+  literal allocates a fresh object per omitting call and the ordinary
+  copy/move law (and the reference-counting discipline) holds unchanged.
+  Once one parameter carries a default, every parameter after it must too:
+  defaults are trailing, and the parser refuses a required parameter that
+  follows one. The receiver never takes one (`self` is written by every
+  call).
+- The constant law (E0200): the default expression must name one compile-time
+  value — a literal (an int, float, bool, char or string literal, or a leading
+  `-` on a numeric literal), a `const` item (bare or module-qualified), or an
+  enum constructor (a unit variant, or a payload variant whose every payload
+  argument is itself constant). Anything with a side effect or a runtime-only
+  name — a call, a binding reference, an array literal — is refused: the
+  default is inlined into every omitting call site, so it must have one fixed
+  value to inline. The default also type-checks against its parameter's type
+  at the declaration (literals adapt exactly like a written argument, so
+  `width: i32 = 8` and `name: string = "rho"` both check where they are
+  written).
+- Generic functions take defaults, and the type check runs per call site
+  against the INSTANTIATED parameter type: `fn id[T](x: T, pad: i32 = 0)`
+  accepts `id(41)` and `id[string]("z", 1)`, and a call whose instantiation
+  contradicts the default (`id[string]("z")` — the `0` does not type as
+  `string`) refuses at that call site. A default that mentions one of the
+  function's type parameters is refused outright: it is one fixed constant
+  shared by every instantiation. A defaulted parameter participates in
+  inference like any other argument when its default is written concrete and
+  the call omits it.
+- Defaults never take part in overload resolution: resolution reads only the
+  written arguments (see the boundaries above), so an overload member —
+  either side of a join — cannot carry one. The same surface law keeps them
+  off trait requirements, trait impl methods (a call through the trait or a
+  `dyn` receiver reads the requirement, which carries none) and `extern`
+  declarations (the wasm import takes every parameter). Closures cannot even
+  spell them (the closure parameter grammar has no `=`). Inherent methods
+  take them normally; the receiver is never defaulted. Function TYPES carry
+  no defaults — a call through a fn-typed value (`(i32) -> i32`) always
+  passes every argument.
+- On an exported `pub fn` the declaration is honest in both directions: the
+  folded default VALUE rides the `rho_abi` section (ABI v4), the generated
+  `.d.ts` spells the parameter optional (`width?: number`) in the raw and the
+  glue flavor alike, and the glue's wrapper fills an omitted JS argument with
+  the same constant the rho source's call sites inline. An export's default
+  must fold to a scalar or a string — an enum-constructor default stays legal
+  on non-exported functions but has no boundary spelling (E0201). A direct
+  wasm host passes every slot; the raw `.d.ts` header names that law. Editor
+  surfaces name the defaulted parameter and show its value: signature help
+  reads `fn pad(s: string, width: i32 = 8) -> string`, and hover mirrors the
+  written declaration.
+
+### Dynamic dispatch: `dyn Trait`
+
+- `dyn Trait` is a first-class type whose values are trait objects: a heap box carrying a
+  per-(concrete type, trait) vtable pointer plus the concrete value as a strong
+  reference. A `dyn Shape` value is pointer-sized like a string or an array, participates
+  in reference counting like every other heap object, and dropping the box releases the
+  value inside it.
+- A concrete value becomes a trait object with an explicit upcast, `expr as dyn Trait`,
+  whenever `expr`'s type implements the trait and is heap-allocated (a struct, an enum or
+  a `string`). The same upcast happens implicitly wherever a value flows into a
+  `dyn Trait` position — an annotated binding, an assignment, an argument, a `return`,
+  a struct field, an enum payload, a collection element — so a `Circle` can be pushed
+  into an `Array[dyn Shape]` without a cast. Boxing follows the ordinary heap rules:
+  assignment takes a new reference and both bindings stay usable.
+- One array holds mixed impls, and `for s in shapes { s.area(); }` dispatches per
+  element. Method calls on a trait object go through the vtable: the entry is chosen by
+  the trait's method declaration order, and the call lands on the concrete impl of the
+  value inside the box. The receiver law matches static calls exactly — the call consumes
+  a reference to the box, the method sees the boxed value as `self`, further parameters
+  pass unchanged — and trait methods may take additional parameters.
+- A `dyn Trait` value satisfies its own trait's bound: `fn render[T: Shape](s: T)` accepts
+  a `dyn Shape` argument, and the `render[dyn Shape]` instantiation keeps dispatching
+  through the vtable inside its body. `Option[dyn Shape]`, `weak[dyn Shape]`, struct
+  fields and collection elements hold trait objects like any other heap value.
+- Not supported in 0.1:
+  - **Downcasting** — a trait object cannot be matched on or cast back to a concrete
+    type; there is no runtime type test.
+  - **Sub-trait upcasts** — `dyn Sub` cannot widen to `dyn Super`; a box is tied to one
+    trait.
+  - **Non-heap payloads** — the source type must be heap-allocated; a scalar cannot be
+    boxed even when a trait declares a method for it.
+  - **Dyn method values** — `d.area` without a call is rejected; a method value needs a
+    concrete receiver.
+- A trait whose method signatures stay concrete is dyn-safe by construction: trait
+  declarations cannot introduce type parameters, so a flat vtable — one slot per trait
+  method, in declaration order — covers the whole trait. A signature may name `Self`
+  (`fn join(self, other: Self) -> Self`), which only the implementing type can resolve:
+  such a trait — every predefined operator trait among them — has no trait object form in
+  0.1 (`dyn Join` is rejected) and is reached through a bound (`[T: Join]`) or an impl.

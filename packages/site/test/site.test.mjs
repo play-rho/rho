@@ -776,11 +776,10 @@ describe("built website", () => {
       // repository's release notes: CHANGELOG.md entries legitimately quote
       // older site sections ("Honest status") and past-status wording in
       // their historical prose; every other page stays under the ban in full.
-      // The spec page's "7 · Roadmap" section is NOT a violation: it is the
-      // port of spec/overview.md's own "## 6. Roadmap" — a two-bullet version
-      // plan (0.1 closed its gaps, 0.2 self-hosts) — and the port is pinned
-      // in the markdown-sources test below, like the safety section's. The
-      // word itself is therefore not banned; the diary shapes are.
+      // The version plan is not a page's job (the spec's Roadmap chapter left
+      // spec/overview.md in the reference split; spec/roadmap.md owns it), so
+      // the spec page carries no roadmap port. The word itself is therefore
+      // not banned; the diary shapes are.
       const banned =
         page === "changelog/index.html"
           ? []
@@ -977,29 +976,22 @@ describe("built website", () => {
       assert.ok(spec.includes(sentinel), `the spec safety section lost its sentinel: '${sentinel}'`);
     }
     assert.ok(spec.includes('id="safety"'), "the spec safety section anchor exists");
-    // The spec page's version-plan section is the overview.md's own Roadmap
-    // (the source document carries it; the page ports it) — pinned from both
-    // sides so a drift in either fails loudly.
-    const overview = readFileSync(join(SITE, "../../spec/overview.md"), "utf8");
-    assert.ok(overview.includes("## 6. Roadmap"), "the overview's roadmap section is the source of truth");
-    for (const sentinel of ["7 · Roadmap", "compile rho with rho"]) {
-      assert.ok(spec.includes(sentinel), `the spec roadmap port drifted from the overview: '${sentinel}'`);
-    }
-    // Every overview section has its page port. Each name appears in both
-    // files — the markdown heading and the page's section — so an overview
-    // section dropped from the page, or a page section the overview never
-    // had (the page-only Safety section aside, which carries its own
-    // provenance note), fails here.
-    for (const [mdHeading, pageSentinel] of [
-      ["### SIMD vectors: `V128`", "SIMD vectors: <code>V128</code>"],
-      ["### Collection literals and constructor sugar", "Collection literals and constructor sugar"],
-      ["### Function overloads", "Function overloads"],
-      ["### Documentation", "Documentation"],
-      ["### The formatter (`rho fmt`)", "The formatter (<code>rho fmt</code>)"],
-      ["## 7. Modules and WASI", "8 · Modules and WASI"],
+    // The spec page ports the reference split: each ported section names its
+    // markdown source — the reference section or internals file the split
+    // moved the overview's chapters into — and the page carries no roadmap
+    // port (spec/roadmap.md owns the version plan; the overview is the tour).
+    // Pinned from both sides so a drift in either fails loudly.
+    for (const [mdFile, mdHeading, pageSentinel] of [
+      ["spec/reference/types.md", "### SIMD vectors: `V128`", "SIMD vectors: <code>V128</code>"],
+      ["spec/reference/types.md", "### Collection literals and constructor sugar", "Collection literals and constructor sugar"],
+      ["spec/reference/generics.md", "### Function overloads", "Function overloads"],
+      ["spec/reference/modules.md", "### Documentation", "Documentation"],
+      ["spec/reference/formatting.md", "### The formatter (`rho fmt`)", "The formatter (<code>rho fmt</code>)"],
+      ["spec/internals/abi.md", "# The module boundary: exports, imports and WASI", "7 · Modules and WASI"],
     ]) {
-      assert.ok(overview.includes(mdHeading), `spec/overview.md lost the section '${mdHeading}'`);
-      assert.ok(spec.includes(pageSentinel), `the spec page lost the overview port '${pageSentinel}'`);
+      const source = readFileSync(join(SITE, "../..", mdFile), "utf8");
+      assert.ok(source.includes(mdHeading), `${mdFile} lost the section '${mdHeading}'`);
+      assert.ok(spec.includes(pageSentinel), `the spec page lost the port '${pageSentinel}'`);
     }
     assert.ok(
       spec.includes("This section is the page's own"),

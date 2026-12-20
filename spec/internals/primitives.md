@@ -69,7 +69,7 @@ The method surfaces, constructor sugar and statics above are the documented
 language — the compiler's `builtins-doc` tables carry them
 (`rho doc --builtins`, the website's API reference, the editors' hovers),
 and the runtime's own export names live in the ABI
-(`spec/overview.md`'s runtime section). Inside the standard library's own
+(`spec/internals/abi.md`, the module boundary). Inside the standard library's own
 files the bare spellings stay accepted for the runtime's own code; the
 deprecation lint (W0202) still prefers the `Type.new()` sugar there.
 
@@ -80,5 +80,5 @@ The lowercase `weak[T]` form refuses with a pointed error naming `Weak[T]`.
 `Weak.new(v)` takes the heap value; `w.upgrade()` answers `Option[T]` —
 `Some` of the object while its strong count is positive, `None` after the
 last strong reference dropped. The memory-model law (the weak count in the
-object header, the drop timing) is spec/overview.md's; the cycle lint's
-remedy text (W0207) names this surface.
+object header, the drop timing) is `spec/internals/memory.md`'s; the cycle
+lint's remedy text (W0207) names this surface.

@@ -106,9 +106,10 @@ structs, fixed arrays `[T; N]`, slices (`Slice[T]`), `mut self` methods,
 `Show` printers and top-level `const` round out the types. Printing goes out
 over WASI `fd_write`, a program can span files (`import "std/json";` names a
 standard-library unit, used qualified like any module), and `rho init`
-scaffolds a whole project. The [language overview](spec/overview.md) is the
-rule-by-rule reference; the [docs
-hub](https://play-rho.github.io/rho/docs/) teaches it with runnable cards.
+scaffolds a whole project. The [language overview](spec/overview.md) tours
+the language and maps the rule-by-rule reference (`spec/reference/`); the
+[docs hub](https://play-rho.github.io/rho/docs/) teaches it with runnable
+cards.
 
 Every fenced `rho` program in this file is compiled — and run, when it has a
 `main` — by the test suite, straight from this file; the results live in the

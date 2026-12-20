@@ -1,0 +1,161 @@
+# The compiler pipeline
+
+How a program becomes a module: the passes in order, what the emitter
+includes, and the analyses the emitter's loops run — constant folding and
+propagation, the trait-object representation, and tail-recursion
+elimination. These are contributor-facing laws: the language rules they
+serve live in `spec/reference/`, and the diagnostic registry they report
+through is `spec/internals/diagnostics.md`.
+
+```text
+Source (.rho)  — one file, or a project: the root plus every imported file
+  -> Lexer (tokens + spans, comments kept for the formatter)
+  -> Parser (AST with error recovery)
+  -> Project driver (resolve imports, route dependency imports, detect cycles, flatten modules into one AST)
+  -> Type Checker & Exhaustiveness Checker
+  -> Lowering to Mid-level IR
+  -> Tail-Recursion Pass (self and mutual tail calls -> loops)
+  -> User-Function Inlining (small callees splice into their callers)
+  -> Constant Folding/Propagation Pass (+ block-local GVN)
+  -> Bounds-Check Elision, then the loop passes (bulk fill/copy, fill
+     pre-sizing, LCG-group and 2x unrolling, access hoisting, address
+     strength reduction, temp coalescing)
+  -> RC Insertion Pass (dup/drop) + IR Balance Verifier
+  -> Wasm Binary Emitter (.wasm)
+```
+
+The emitted module carries only the runtime it uses. The emitter starts from
+what the lowered IR directly references (allocations, drops, the collection and
+text helpers a call site needs), pulls in helper dependencies transitively, and
+re-scans every included body at emit time so a drift can only fail the compile,
+never emit a dangling call. The same reachability walk covers user functions:
+a function nothing reachable calls — and closures whose creating code is
+unreachable — never reach the function or code sections, and the indirect-call
+table keeps only the slots reachable code can still name. A hello-world is
+~2.5 KB and a numeric kernel can be a few hundred bytes no matter how many
+unused helpers the source defines; every module exports `__rho_live_objects`, and a
+default build imports nothing at all in the `rho` namespace (the opt-in `rho.oom`
+hook is the sole exception, the module
+boundary (`spec/internals/abi.md`).
+
+### Constant folding and propagation
+
+*Landed 2026-12-18 (from the capability survey: the measured
+`x += k()` where `k() = 360.0 * pi() / 180.0` tax). The compiler suite's
+`constprop.test.ts` holds the pins below; `lab/constprop-bench.mjs` measures
+the survey shape precisely.*
+
+A dedicated IR pass sits directly after user-function inlining and before
+bounds-check elision — after inlining because inlining is what turns a
+named-constant function (`fn pi() -> f64 { 3.14159... }`) and a literal
+argument into local dataflow the pass can see; before elision because a
+folded index presents the range analysis a plain `const` producer its chase
+already understands, so folding can only strengthen the proofs downstream.
+It walks each function with explicit per-region tables and does four things:
+binds non-heap scalar locals to compile-time values (`const`, and the copies
+inlining leaves for literal arguments and literal returns); folds a pure
+operation whose every operand is known into the operation's exact result;
+computes a pure scalar operation twice computed with identical operand
+values in one region only once (GVN-lite, block-local); and removes the
+producer instructions its own rewrites orphaned (a bounded, seeded sweep —
+never a general dead-code pass). Dataflow through control flow is explicit:
+`if` arms run on clones of the entry table and merge at the join, where a
+local keeps a value only when both arms still carry the same one — a
+binding either arm killed joins as killed, never as the pre-branch value
+(the `if-join merge laws` pins in `constprop.test.ts`; a stale pre-branch
+binding folding a later read was a real miscompile the claimcheck's
+std/checked digit probes caught).
+
+The safety laws, each pinned: every folded value is bit-for-bit what the
+emitted wasm instruction answers — integers wrap, shift counts mask, byte
+results carry the masking law, floats fold only when every operand and the
+result are finite (a NaN or `+-Infinity` answer keeps the instruction; a
+NaN operand never folds through; `-1.0 * 0.0` folds to bit-exact `-0.0`);
+comparisons fold against any known operands because their result is a
+defined 0/1; casts mirror the emitter's convert table exactly
+(`trunc_sat` float-to-int, saturating float-to-`byte`, unsigned
+`byte`-to-float, bit-preserving `reinterpret`). Trap-shaped divisions are
+never folded: `/` or `%` by a constant zero, and `MIN / -1`, keep the
+binop, so the emitter's check still runs and the kind-3 trap record names
+the same operands; `MIN % -1` is not a trap (wasm defines it to 0) and
+folds. Only non-heap scalars are rewritten, so the RC discipline is
+untouched by construction and the balance verifier re-checks every module
+after the pass. A computation whose result feeds a `storeLocal` is never
+rewritten to a copy — the loop passes downstream match the counter's step
+spell one producer deep, and the spell survives verbatim. What the pass
+deliberately does not do: no branch elimination (an arm's calls may have
+effects it cannot see), no interprocedural purity analysis (an un-inlined
+call stays a call), no SIMD folding, no general dead-code elimination.
+
+### Trait object representation
+
+A `dyn Trait` value reuses the closure object shape. The box is a heap object with the
+8-byte RC header, a type tag that routes `rho_drop` at the single payload slot, a
+funcref-table slot at +12 — the first slot of the (concrete type, trait) vtable — and
+the boxed value as a strong reference from +16. The vtable occupies consecutive
+funcref-table slots, one per trait method in declaration order; slot base + i names a
+hoisted thunk `dyn$Trait$Type$method` that loads the box's payload and tail-forwards to
+the concrete impl method `Type__method`, so a dispatch is one slot load, an add, and a
+signature-checked `call_indirect`. Boxes of the same (concrete type, trait) pair share
+one vtable; the emitter's dead-code walk keeps exactly the slots reachable code can
+still name, like the closure bodies it already compacts. Because the box's type tag is
+the payload layout's id, dropping a box runs the ordinary capture-disposal law: the
+payload reference is released through its own type's tag, recursively, by the iterative
+drop walk.
+
+### Tail-recursion elimination (self and mutual)
+
+Because 0.1.x targets standard WebAssembly without the tail-call proposal, a
+tail call can only become a loop. After lowering, a dedicated pass rewrites
+every function whose recursive calls are ALL tail calls: the body is wrapped in
+one `while` loop and each self call is replaced by binding its arguments to the
+parameter locals followed by a jump back to the function entry. A run of N tail
+iterations therefore uses one stack frame instead of N; the depth proof is a
+tail-recursive count to 1,000,000 that completes where plain recursion overflows
+the stack. The same rewrite covers mutual tail recursion: a strongly-connected
+component of the module's direct-call graph where every member's calls to its
+fellow members (itself included) are tail calls eliminates into one hidden
+`$tco$…` trampoline — its parameters are the members' parameters concatenated
+plus a selector naming which member's body to run, the loop dispatches on the
+selector, and each cross-member tail call becomes the re-binding of the
+callee's parameter slots, a selector store, and the same back-edge. Each
+original function keeps its name, signature and export identity and becomes a
+thin entry wrapper that seeds the trampoline's slots at one ordinary call; a
+ping/pong run of 1,000,000 alternating tail calls completes in constant stack
+where the plain form traps at the depth limit. All members of an eliminated
+component share one return shape — a well-typed tail call forces the callee's
+return onto the caller's, and connectivity spreads it across the component.
+
+A call to the function itself qualifies as a tail call exactly when its result
+flows to the function's return value unchanged: `return f(...)`, the function's
+trailing expression, or the same position inside an `if`/`else` arm or a match's
+unguarded catch-all arm (`_ => f(...)`). A block-shaped match arm in tail
+position (`0 => { f(n - 1) }, ...`) also qualifies: the lowering suffix each
+non-final arm emits is recognized as a transparent skip under a provable
+flag-write discipline, and anything that does not match that exact shape keeps
+plain recursion. In every other match arm — literal, variant, struct or guarded
+— only the `return f(...)` form qualifies; an arm expression there stays a
+plain call. In a unit-returning function a trailing self call in statement
+position qualifies as well. Calls that do not qualify: a call under
+`+`/`*`/any further computation, a call inside a `while` body (that
+position loops, it does not return), and calls through function values.
+
+The qualification law is all-or-nothing per component: a component with any
+non-tail edge between its members — a call under further computation, a call
+inside a loop body, a re-binding the argument shapes cannot admit — keeps the
+depth bound everywhere. That is the honest wall of the 0.1.x lowering: the
+fallback stays correct, and a run that needs unbounded depth through such a
+component traps at the configured stack budget rather than misexecuting, while
+self-recursion inside its members still eliminates through the singleton path.
+
+The pass bails — leaving plain, correct recursion in place — when a
+parameter's value is captured by any closure created inside the function
+(disqualifying the whole component), when a call's argument shape cannot be
+re-bound safely, or when the transformed body would exceed 25,000 instructions
+(a machine-generated multi-thousand-arm match would otherwise collapse into one
+loop body past what engines instantiate as a single code object; the
+trampoline's bound sums its members' bodies). The rewrite keeps the RC
+discipline: re-binding
+a heap-typed parameter drops the reference it replaced, loop iterations release
+their own temporaries at the back-edge, and `verifyRcBalance` checks the
+transformed bodies — trampolines included — like any lowered loop.

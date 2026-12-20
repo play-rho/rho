@@ -1,0 +1,75 @@
+# The memory model
+
+The runtime's memory law: the object header, the allocator, and the drop
+walk. The language-facing consequences (what a `Weak[T]` sees, when a `Drop`
+hook runs, what the leak report counts) live in the reference sections —
+`spec/reference/types.md` for the value shapes and
+`spec/reference/modules.md` for the drop hook and the leak report; the RC
+pass that inserts and verifies the counts is a pipeline stage
+(`spec/internals/pipeline.md`).
+
+## The header and the counts
+
+Heap objects carry an 8-byte header (`strong_rc: u32`, `weak_rc: u32`), so
+`Weak[T]` needs no layout of its own. Reference counting (Perceus/ARC style)
+is inserted by a dedicated IR pass and verified by a balance checker before
+a module is emitted — the counts are proven, not trusted. Freeing a value
+walks its dying children iteratively: the runtime queues them on a drop
+stack grown from the heap, so dropping depth is bounded by linear memory,
+not by the embedder's call stack — a `Cons` chain millions of levels deep
+drops without a trap.
+
+## The allocator
+
+Freed memory is recycled, not abandoned: a block whose strong and weak
+counts both reach zero goes back to a size-class free list — power-of-two
+classes from 16 B to 2 GiB, one LIFO list per class, exact-class pops with
+no splitting — and the next allocation of the same class takes it back with
+its payload zeroed. The bump pointer therefore stops growing once the churn
+reaches steady state: a program's peak memory tracks its live set rather
+than its cumulative allocations, and reuses the same blocks in the same
+order on every run. Large requests beyond the class table, and buffers
+whose size the runtime cannot recover — like a scalar-array element buffer
+below the minimum class — are the documented exceptions: they are
+abandoned, never misclassified.
+
+Allocating past the linear memory limit imports nothing non-standard: the
+growth refusal compiles to a trap that carries the kind-2 failure record,
+so the module stays a plain WASI command (the abort law — every runtime
+allocation happens before the state changes it enables, and the abort ends
+the call — is `spec/reference/modules.md`'s, under Runtime failures).
+
+## The cycle collector and the whole-heap reset
+
+The **cycle collector** is the opt-in safety net for the shapes RC cannot reach.
+`cycle-collector = true` in `[build]` links every heap object into a registry (an
+eight-byte trailer per object, riding the allocator's size-class slack) and
+exports `rho_gc_collect() -> i32`, which runs Bacon–Rajan trial deletion over the
+whole heap in five passes — stale-entry unlink and buffered-count snapshot,
+internal-reference subtraction, root restoration for everything externally
+referenced, a garbage flood that counts each island's nodes, edges and connected
+components, and a once-only disposal pass. It answers the number of cycles freed
+(one independent ring per connected garbage island), it is full-heap and
+O(live + dead-since-last-collect), and it is idle-time work: legal whenever the
+program is not mid-call. A value the host holds across the call — a view, an
+unfreed rich result — carries a strong count no heap object owns, reads as an
+external reference, and survives. A `Drop` hook that runs during the disposal
+may allocate (its objects sit the pass out) but must not resurrect garbage, the
+standard finalizer law. RC still frees everything acyclic deterministically; the
+collector never runs by itself. The default (`false`) emits no trailer, no
+registry and no export — byte-identical to the plain shape.
+
+The **whole-heap reset** is the per-request tool for request-shaped workloads.
+`heap-reset = true` in `[build]` exports `rho_abi_reset() -> i32`, which drops
+every object in the registry — each `Drop` hook running exactly once, in
+registry order — then rewinds the allocator wholesale: the bump pointer back to
+the heap start, every free-list head emptied, the live counter and the registry
+zeroed, so a server handles each request in a fresh module state without
+re-instantiating. It answers the number of objects dropped. LEGAL ONLY WHILE THE
+HOST HOLDS NO VIEW: a reset drops objects the program cannot see anymore,
+including one the host holds a view over — the generated web glue refuses
+`reset()` while any view it handed out is live; a raw host upholds the law
+itself. The default (`false`) exports nothing — byte-identical to the plain
+shape. Either flag's build composes with `alloc-log` (the collector's disposal
+and the reset both retire the leak-report entries, so the table keeps counting
+exactly what `__rho_live_objects` counts).
