@@ -196,7 +196,7 @@ describe("@play-rho/webpack-plugin", () => {
       mkdirSync(dir, { recursive: true });
       writeFileSync(
         join(dir, "hexy.rho"),
-        'import "std/hex" as hex;\n\npub fn byteHex(v: i32) -> string { hex::encodeI32(v, 8, false) }\n\nfn main() -> i32 { 0 }\n',
+        'import "std/hex" as hex;\n\npub fn byteHex(v: i32) -> string { hex.encodeI32(v, 8, false) }\n\nfn main() -> i32 { 0 }\n',
       );
       writeFileSync(join(dir, "app.mjs"), 'import { byteHex } from "./hexy.rho";\nconsole.log(byteHex(255));\n');
       const outfile = join(out, "app.mjs");
@@ -225,7 +225,7 @@ describe("@play-rho/webpack-plugin", () => {
         ['[package]', 'name = "proj"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"', ""].join("\n"),
       );
       writeFileSync(join(dir, "vendor", "geom", "len.rho"), "pub fn len(x: i32, y: i32) -> i64 { ((x * x) + (y * y)) as f64.sqrt().ceil() as i64 }\n");
-      writeFileSync(join(dir, "src", "lib.rho"), 'import "geom/len" as len;\n\npub fn hypotInt(x: i32, y: i32) -> i64 { len::len(x, y) }\n\nfn main() -> i32 { 0 }\n');
+      writeFileSync(join(dir, "src", "lib.rho"), 'import "geom/len" as len;\n\npub fn hypotInt(x: i32, y: i32) -> i64 { len.len(x, y) }\n\nfn main() -> i32 { 0 }\n');
       writeFileSync(join(dir, "app.mjs"), 'import { hypotInt } from "./src/lib.rho";\nif (hypotInt(3, 4) !== 5n) process.exit(2);\nconsole.log("hypot:", hypotInt(3, 4));\n');
       const outfile = join(out, "app.mjs");
       const json = await webpackBuild(join(dir, "app.mjs"), out);
@@ -254,7 +254,7 @@ describe("@play-rho/webpack-plugin", () => {
         ['[package]', 'name = "proj"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"', ""].join("\n"),
       );
       writeFileSync(join(dir, "vendor", "geom", "len.rho"), "pub fn len(x: i32, y: i32) -> i64 { ((x * x) + (y * y)) as f64.sqrt().ceil() as i64 }\n");
-      writeFileSync(join(out, "elsewhere", "lib.rho"), 'import "geom/len" as len;\n\npub fn hypotInt(x: i32, y: i32) -> i64 { len::len(x, y) }\n\nfn main() -> i32 { 0 }\n');
+      writeFileSync(join(out, "elsewhere", "lib.rho"), 'import "geom/len" as len;\n\npub fn hypotInt(x: i32, y: i32) -> i64 { len.len(x, y) }\n\nfn main() -> i32 { 0 }\n');
       writeFileSync(join(out, "elsewhere", "app.mjs"), 'import { hypotInt } from "./lib.rho";\nif (hypotInt(6, 8) !== 10n) process.exit(2);\nconsole.log("pinned:", hypotInt(6, 8));\n');
 
       // Without the pin, "geom/len" has no scope table and the build fails.
