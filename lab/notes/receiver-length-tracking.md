@@ -1,6 +1,8 @@
 # Receiver-length tracking: the lever is already banked on every measured workload — the residue inventoried
 
-A doc-only inventory: no compiler change accompanies it. The candidate:
+A doc-only inventory when written (no compiler change accompanied it); the
+one provable residue it pinned has since landed — see the last row of
+section 2 and `lab/results/rcvlen-dup-temp.json`. The candidate:
 banked receiver-length tracking — cache a hot loop's
 receiver length/pointer in a local across method calls (`xs.len()`, `xs.get(i)`,
 `s.push(c)` in a loop) inside straight-line regions where the receiver cannot
@@ -92,16 +94,35 @@ are the mutators themselves), diagnosed per enclosing loop:
 The one shape the mission's lever could still take — and the shape's whole
 residue — is the last row. The site's receiver local is written inside the
 loop *only* by `dup`s from locals the loop never writes or drops, so it names
-one invariant object for the whole loop (`let l = lengths[i]` lowers the
-receiver to a per-iteration dup temp; hoist.ts's scan sees the temp as
-"written in the loop" and refuses the receiver). The proof is exactly
-hoist.ts's own aliasing-irrelevant argument moved one hop: the dup source is
-pinned by its own local, so its header words cannot change, and the site could
-read *its* hoisted pair. It unlocks 32 sites in 20 functions — all one-shot
-setup code (Huffman table construction runs ~530 loop iterations per image
-decode; the SVG ring setups run once). **Measured effect would be below noise
-on every workload this repo times, so it is not landed**; it is pinned here as
-the first candidate for any future hoist.ts work.
+one invariant object for the whole loop (the compound index form
+`a[i] += v` lowers its receiver to a per-iteration dup temp; hoist.ts's scan
+saw the temp as "written in the loop" and refused the receiver). The proof is
+exactly hoist.ts's own aliasing-irrelevant argument moved one hop: the dup
+source is pinned by its own local, so its header words cannot change, and the
+site could read *its* hoisted pair. The survey counted 32 sites in 20
+functions — all one-shot setup code (Huffman table construction runs ~530
+loop iterations per image decode; the SVG ring setups run once) — and left it
+pinned as the first candidate for any future hoist.ts work.
+
+**Landed.** The dup-temp resolution is hoist.ts's now: the scan records each
+dup (destination -> sources), a receiver whose only in-loop writes are dups
+of one never-written, never-dropped heap local resolves one hop to it, and
+the prologue reads the source's pair; the borrowed-site demand relaxes for
+resolved receivers (the compound form's owned write-back drops the temp, the
+source keeps the object pinned). The census on the grown corpus (161 units
+collected, 126 compiled) counts the class at **248 refused (site, loop)
+pairs** across 122 unit/function rows — `text.editDistance`, the image
+histograms, `audio.echo`, `inflate.buildHuff`/`canonCodes`/`dynamicFrom`
+among them — all resolved to zero, served +306 with the inner-claim cascade.
+The four reference kernels compile byte-identical on both compilers (the
+banked verdict holds on this base); the magnitude class rides a dedicated
+compound-form kernel (`lab/rcvlen-kernel.rho`): wasmtime 40.0.0 shows
+**-13% net of the spawn floor** on its 16.7M-iteration histogram loop (the
+byte-identical fir control sets a ±6% spawn-noise bar on the same windows),
+V8 windows ranged parity to -25% (its own wasm load elimination sometimes
+absorbs the reads), and compile time is unchanged. Full numbers, method and
+gates: `lab/results/rcvlen-dup-temp.json`; the re-runnable census is
+`lab/rcvlen-census.mjs`, the interleaved A/B `lab/rcvlen-ab.mjs`.
 
 ## 3. What would unlock the rest (simulated sizes)
 
@@ -146,10 +167,19 @@ goldens stand — no kernel changed, so there is no honest wall A/B to record.
 ## 5. Artifacts
 
 - `lab/scratch/receiver-length/count-ops.mjs` — the wasm2wat counting script
-  (established-convention ops; header-traffic census at any loop depth).
+  (established-convention ops; header-traffic census at any loop depth);
+  removed with the gitignored scratch tree (commit 4f19bca2), the numbers it
+  produced live on in the records.
 - `lab/scratch/receiver-length/survey-ir.mjs` — the IR survey (taxonomy + stage
-  simulation).
-- `lab/scratch/receiver-length/dump-fn.mjs` — single-function IR dumper used to pin
-  the dup-temp shape by hand.
+  simulation); removed with the scratch tree like its siblings.
+- `lab/scratch/receiver-length/dump-fn.mjs` — single-function IR dumper used to
+  pin the dup-temp shape by hand; removed with the scratch tree.
 - `lab/results/receiver-length-ops.json` — the machine-readable record: per-loop
   kernel tables, the census, the taxonomy, the stage simulations.
+- `lab/rcvlen-census.mjs` — the tracked re-runnable census (final-IR walk, the
+  pass's own refusal law per pair); drives `lab/results/rcvlen-*.json`'s A/B.
+- `lab/rcvlen-ab.mjs` — the tracked interleaved A/B (byte parity, V8 walls,
+  wasmtime spawns, compile time) over the base and post compilers.
+- `lab/rcvlen-kernel.rho` — the compound-form histogram kernel the A/B times.
+- `lab/results/rcvlen-dup-temp.json` — the landing record (census before/after,
+  the 122 dup-invariant rows, parity table, walls, engines, gates).
