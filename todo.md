@@ -3,7 +3,7 @@
 Status: pre-0.1.0. Nothing is published, so every item here may break syntax
 and semantics until the 0.1.0 freeze (spec/versions.md). This file lists gaps
 only: an item leaves it the day its acceptance is met. Of the first 51 items,
-48 have landed and 33 was folded into 55; their text is in this file's history
+49 have landed and 33 was folded into 55; their text is in this file's history
 (`git log -p -- todo.md`). Numbers are never reused.
 
 Working rules for every item:
@@ -68,26 +68,6 @@ default — each trades a pillar for speed.
 **Acceptance.** Every sub-item lands with a kernel or micro-benchmark in
 `lab/` showing the delta on the committed record, results bit-identical
 where the law says so.
-
-## 34. Capabilities — the marking's Chrome-leg pin
-
-**Stands.** Everything else of the item, landing whole at 98103584: the
-attribute grammar and the E0213 refusal; the inferred capability sets in
-the `rho_abi` section and `rho doc --capabilities`; the generated
-`docs/capabilities.md` matrix crossed with the engine matrix; std's
-`#[cfg(simd)]`/`#[cfg(not(simd))]` pairs bit-identical; and the
-playground marking — the generated per-unit index (io→[stream],
-log→[console], securerandom→[crypto], every other unit runnable from the
-empty import object) riding the site's prepare step, the badges rendered
-in the std list at mount and on language switch, the bilingual copy, and
-the fast-leg pins (content law, freshness, run behavior, copy parity).
-
-**Change.** One pin: the site's Chrome leg asserts the rendered marking —
-the std list's badge DOM (a needs-carrying unit shows its groups; a pure
-unit shows none), not just the data and copy the fast leg holds.
-
-**Acceptance.** The Chrome page test pins the badge markup against the
-generated index.
 
 ## 35. Host bindings — what remains
 
@@ -567,7 +547,7 @@ In flight
   51 packages/modules/units + #[export] (mods51a)      53 mode decides debug (mode53)
 
 Next, before more lanes pile in
-  56 the collector's state after a collect      34 the marking's Chrome-leg pin
+  56 the collector's state after a collect
 
 Then
   55 the packages (after 51) ──► 52 ABI (phases 1–3 after 51, 4–6 after 55)
