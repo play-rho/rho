@@ -111,6 +111,7 @@ import {
   typesEqual,
   groupTypeMembers,
   wideningTarget,
+  valueStructMembers,
 } from "./types.js";
 import { boundaryAbiValue, isArrayValue, isObjectValue } from "./abi.js";
 import { formatConstDefault } from "./format.js";
@@ -4557,7 +4558,13 @@ class Checker {
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (elem.kind === "error") return elem;
         if (!this.refuseHeapValue(elem, typeExpr.span, `Array[${typeName(elem)}] elements`)) return { kind: "error" };
-        if (!this.refuseValueStructPlacement(elem, typeExpr.span, "collection element")) return { kind: "error" };
+        // A value struct (or fixed array — the anonymous value struct) element
+        // RIDES an Array slot since the arrays went group-aware: the elements
+        // store inline in the array's own buffer, one packed group per
+        // element, no heap object and no RC word per element. The other
+        // group kinds keep their refusals: a slice cannot ride a slot it
+        // would outlive, an inline enum keeps its collection-element refusal.
+        if (!this.refuseGroupArrayElem(elem, typeExpr.span, `Array[${typeName(elem)}] elements`)) return { kind: "error" };
         return { kind: "array", elem };
       }
       if (typeExpr.name === "Map") {
@@ -4615,7 +4622,10 @@ class Checker {
         // The slice-element row fires first: Slice[Slice[...]] names its own
         // law (no creator) before the shared collection-element dispatch.
         if (!this.refuseSlicePlacement(elem, typeExpr.span, "slice element")) return { kind: "error" };
-        if (!this.refuseValueStructPlacement(elem, typeExpr.span, "collection element")) return { kind: "error" };
+        // The view's element law mirrors Array[T]'s: value structs ride the
+        // view too (the reads copy member-wise out of the owner's buffer),
+        // slices and inline enums keep their refusals.
+        if (!this.refuseGroupArrayElem(elem, typeExpr.span, `Slice[${typeName(elem)}] elements`)) return { kind: "error" };
         return this.ctx.sliceType(elem);
       }
       // A use site of a user-generic type: instantiate it (cached).
@@ -4935,6 +4945,22 @@ class Checker {
     };
     this.error(messages[carrier], span, "E0214");
     return false;
+  }
+
+  /**
+   * The collection element law for the GROUP-AWARE arrays: a value struct or
+   * fixed array element rides an `Array[T]` (and the `Slice[T]` view over it)
+   * INLINE — one packed group per element in the array's own buffer, no heap
+   * object and no RC word per element. The other group kinds keep the
+   * collection-element refusal: a slice cannot ride a slot it would outlive
+   * (its owner word names an array that may die first), and an inline enum
+   * keeps its own refusal. Heap-typed elements and tuples take the pointer
+   * families as before. Returns true when the element may ride the slot.
+   */
+  refuseGroupArrayElem(t: RhoType, span: Span, what: string): boolean {
+    if (isSlice(t)) return this.refuseSlicePlacement(t, span, "collection element");
+    if (isInlineEnum(t)) return this.refuseInlineEnumPlacement(t, span, "collection element");
+    return true;
   }
 
   /**
@@ -13281,13 +13307,12 @@ class Checker {
     if (isFixArray(recvType)) {
       const fa = recvType.def.fixArray!;
       if (methodName === "toArray" && expr.args.length === 0) {
-        // The heap copy can only exist when its element type itself may ride
-        // an Array slot: a fixed array (or value struct) element cannot —
-        // the same E0214 collection-element law, naming the carrier.
-        if (isValueStruct(fa.elem)) {
-          this.refuseValueStructPlacement(fa.elem, callee.fieldSpan, "collection element");
-          return { kind: "error" };
-        }
+        // The heap copy mirrors the element law of Array[T] itself: a value
+        // struct (or nested fixed array) element rides the heap array INLINE
+        // since the arrays went group-aware, so the copy works for every
+        // non-heap element the fixed array can hold. Heap-typed elements
+        // (impossible here — the eligibility law refuses them) would ride the
+        // pointer family's dup law.
         this.builtinCalls.set(expr, { kind: "fixarr_toArray", isMethod: true, typeArgs: [fa.elem] });
         return { kind: "array", elem: fa.elem };
       }
@@ -14858,7 +14883,7 @@ class Checker {
     if (!this.refuseHeapValue(elem, span, `array of '${typeName(elem)}' elements`)) {
       return { kind: "error" };
     }
-    if (!this.refuseValueStructPlacement(elem, span, "collection element")) {
+    if (!this.refuseGroupArrayElem(elem, span, `array of '${typeName(elem)}' elements`)) {
       return { kind: "error" };
     }
     return elem;
@@ -16549,7 +16574,10 @@ class Checker {
       return { kind: "error" };
     }
     this.refuseHeapValue(firstType, expr.elems[0]!.span, `array literal of '${typeName(firstType)}' elements`);
-    this.refuseValueStructPlacement(firstType, expr.elems[0]!.span, "collection element");
+    // The literal's law mirrors the Array[T] type law: a value struct (or
+    // fixed array) element rides the array INLINE; slices and inline enums
+    // keep the collection-element refusal.
+    this.refuseGroupArrayElem(firstType, expr.elems[0]!.span, "array literal of inline-group elements");
     for (let i = 1; i < expr.elems.length; i++) {
       const t = this.checkExpr(expr.elems[i]!, firstType);
       if (t.kind !== "error") {
@@ -19803,6 +19831,17 @@ function firstUnsupportedEqElem(t: RhoType): RhoType | undefined {
       // A slice compares through its element: Slice[T] == needs T ==, the
       // same law Array[T] == spells.
       if (t.def.slice !== undefined) return firstUnsupportedEqElem(t.def.slice.elem);
+      // A value struct (an inline group element, or the compared value
+      // itself in a nested carrier) supports the structural law member-wise
+      // — its fields are non-heap by the eligibility rule, so every member
+      // is a scalar or another group and recurses here.
+      if (t.def.value === true) {
+        for (const m of valueStructMembers(t.def)) {
+          const bad = firstUnsupportedEqElem(m.type);
+          if (bad !== undefined) return bad;
+        }
+        return undefined;
+      }
       if (!t.def.isTuple) return t;
       return firstUnsupportedTupleElem(t.def);
     }

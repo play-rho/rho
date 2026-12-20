@@ -164,6 +164,7 @@ import {
   valueStructMembers,
   wasmOf,
 } from "./types.js";
+import { groupArrayLayout } from "./grouparray.js";
 
 /**
  * Byte offset of a static pool string's UTF-8 data inside its object: the
@@ -331,6 +332,23 @@ function slotSuffix(type: RhoType | undefined): string {
 }
 
 /**
+ * Suffix for the ARRAY-ELEMENT helpers (`rho_array_new/get/set/push/pop` and
+ * friends): the scalar width suffixes as before, or the group family's `g` +
+ * width-letter suffix when the element is a value struct or fixed array —
+ * the inline form whose helpers carry real bodies with multi-value results
+ * (see grouparray.ts). Every `rho_array_*` call site names its helpers
+ * through this one function, so the scalar and the inline families can never
+ * drift apart at a call site.
+ */
+function arrayElemSuffix(type: RhoType | undefined): string {
+  if (type !== undefined) {
+    const layout = groupArrayLayout(type);
+    if (layout !== undefined) return layout.suffix;
+  }
+  return slotSuffix(type);
+}
+
+/**
  * Suffix for the hash-table helpers that depend only on the slot byte width —
  * `rho_map_new8` / `rho_map_has8` / `rho_map_remove8` and the snapshot `_v8`
  * table-stride marker. Both wide value types (i64, f64) share the one `8`
@@ -346,6 +364,7 @@ const I64_TYPE: RhoType = { kind: "prim", name: "i64", wasm: "i64", heap: false 
 const BYTE_TYPE: RhoType = { kind: "prim", name: "byte", wasm: "i32", heap: false };
 const CHAR_TYPE: RhoType = { kind: "prim", name: "char", wasm: "i32", heap: false };
 const F64_TYPE: RhoType = { kind: "prim", name: "f64", wasm: "f64", heap: false };
+const F32_TYPE: RhoType = { kind: "prim", name: "f32", wasm: "f32", heap: false };
 const STRING_TYPE: RhoType = { kind: "prim", name: "string", wasm: "i32", heap: true };
 const BYTES_TYPE: RhoType = { kind: "bytes" };
 
@@ -3436,9 +3455,9 @@ class Lowerer {
           this.emit({
             k: "call",
             dst: elem.index,
-            func: `rho_array_get${slotSuffix(elemType)}_unchecked`,
+            func: `rho_array_get${arrayElemSuffix(elemType)}_unchecked`,
             args: [owner.index, addr.index, heapFlag.index],
-            borrowRecv: true,
+            ...(groupArrayLayout(elemType) !== undefined ? {} : { borrowRecv: true as const }),
             resultConv: this.f32ResultConv(elemType),
             span: elemAccessSpan,
           });
@@ -3602,7 +3621,7 @@ class Lowerer {
       elemType = srcType.kind === "array" ? srcType.elem : varType;
       seqType = srcType;
       lenFunc = "rho_array_len";
-      getFunc = `rho_array_get${slotSuffix(elemType)}`;
+      getFunc = `rho_array_get${arrayElemSuffix(elemType)}`;
       getNeedsHeapFlag = true;
     }
 
@@ -5589,6 +5608,54 @@ class Lowerer {
   }
 
   /**
+   * Member-wise equality of two INLINE GROUP values (a value struct or fixed
+   * array stored in an array slot — `emitElemEqCompare`'s group case): one
+   * `groupGet` pair per flat member and a scalar compare each, folded with
+   * the same and-chain the tuple compare runs. A value struct carries no
+   * heap members, so every pair is one binop — no RC law rides the walk, and
+   * both sides are read in place (no copies move).
+   */
+  private emitGroupCompare(lhs: IrLocal, rhs: IrLocal, def: StructDef, dst: IrLocal): void {
+    const all = valueStructMembers(def);
+    let started = false;
+    for (let k = 0; k < all.length; k++) {
+      const m = all[k]!;
+      const memberType = m.wasm === "i64" ? I64_TYPE : m.wasm === "f32" ? F32_TYPE : m.wasm === "f64" ? F64_TYPE : I32_TYPE;
+      const l = this.newTemp(memberType, "geqL");
+      this.emit({ k: "groupGet", dst: l.index, src: lhs.index, member: k, wasm: m.wasm });
+      const r = this.newTemp(memberType, "geqR");
+      this.emit({ k: "groupGet", dst: r.index, src: rhs.index, member: k, wasm: m.wasm });
+      const target = started ? this.newTemp(BOOL_TYPE, "geqCmp") : dst;
+      this.emit({
+        k: "binop",
+        dst: target.index,
+        op: "eq",
+        wasm: m.wasm,
+        lhs: l.index,
+        rhs: r.index,
+      });
+      if (!started) {
+        started = true;
+        continue;
+      }
+      const both = this.newTemp(BOOL_TYPE, "geqAll");
+      this.emit({
+        k: "binop",
+        dst: both.index,
+        op: "and",
+        wasm: "i32",
+        lhs: dst.index,
+        rhs: target.index,
+      });
+      this.emit({ k: "loadLocal", dst: dst.index, src: both.index, wasm: "i32" });
+    }
+    if (!started) {
+      // An empty group compares as equal (nothing to disagree on).
+      this.emit({ k: "const", dst: dst.index, wasm: "i32", value: 1 });
+    }
+  }
+
+  /**
    * The per-element equality of `l` and `r` (element type `t`) into bool
    * local `dst` — the one compare law every builtin equality site shares
    * (`==` on `Array[T]`/`[T; N]`, the `contains`/`indexOf` searches). A
@@ -5620,6 +5687,14 @@ class Lowerer {
     }
     if (t.kind === "struct" && t.def.isTuple) {
       this.emitTupleCompare(l, r, t.def, dst);
+      return;
+    }
+    if (t.kind === "struct" && t.def.value === true && t.def.slice === undefined) {
+      // An inline group element (a value struct or fixed array stored in an
+      // array slot): member-wise group reads — no heap members exist in a
+      // value struct, so every pair is a plain scalar compare folded with
+      // the and-chain.
+      this.emitGroupCompare(l, r, t.def, dst);
       return;
     }
     const wasm = wasmOf(t);
@@ -5860,9 +5935,9 @@ class Lowerer {
     if (out.wasm === "none") {
       this.emit({
         k: "call",
-        func: `rho_array_get${slotSuffix(elem)}_unchecked`,
+        func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
         args: [owner.index, addr.index, heapFlag.index],
-        borrowRecv: true,
+        ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }),
         span,
       });
       return undefined;
@@ -5870,9 +5945,9 @@ class Lowerer {
     this.emit({
       k: "call",
       dst: out.index,
-      func: `rho_array_get${slotSuffix(elem)}_unchecked`,
+      func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
       args: [owner.index, addr.index, heapFlag.index],
-      borrowRecv: true,
+      ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }),
       resultConv: this.f32ResultConv(elem),
       span,
     });
@@ -5896,7 +5971,7 @@ class Lowerer {
     if (out.wasm === "none") {
       this.emit({
         k: "call",
-        func: `rho_array_get${slotSuffix(t)}`,
+        func: `rho_array_get${arrayElemSuffix(t)}`,
         args: [recv.index, idxArg.index, heapFlag.index],
       });
       return undefined;
@@ -5904,7 +5979,7 @@ class Lowerer {
     this.emit({
       k: "call",
       dst: out.index,
-      func: `rho_array_get${slotSuffix(t)}`,
+      func: `rho_array_get${arrayElemSuffix(t)}`,
       args: [recv.index, idxArg.index, heapFlag.index],
       resultConv: this.f32ResultConv(t),
     });
@@ -5933,7 +6008,7 @@ class Lowerer {
     const valArg = value ?? idxArg; // zero-width element: any i32 word fills the slot
     this.emit({
       k: "call",
-      func: `rho_array_set${slotSuffix(t)}`,
+      func: `rho_array_set${arrayElemSuffix(t)}`,
       args: [recv.index, idxArg.index, valArg.index, heapFlag.index],
       argConv: [undefined, undefined, this.f32ArgConv(t), undefined],
     });
@@ -7086,7 +7161,7 @@ class Lowerer {
           isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
           "arrTag",
         );
-        emitCall(`rho_array_new${slotSuffix(elem)}`, [tag.index]);
+        emitCall(`rho_array_new${arrayElemSuffix(elem)}`, [tag.index]);
         return;
       }
       case "array_new_cap": {
@@ -7100,7 +7175,7 @@ class Lowerer {
           isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
           "arrTag",
         );
-        emitCall(`rho_array_new_cap${slotSuffix(elem)}`, [tag.index, args[0]!.index]);
+        emitCall(`rho_array_new_cap${arrayElemSuffix(elem)}`, [tag.index, args[0]!.index]);
         return;
       }
       case "array_new_fill": {
@@ -7124,8 +7199,17 @@ class Lowerer {
         );
         const heapFill = elem !== undefined && isHeap(elem);
         const zero = value !== undefined ? value.index : this.emitZeroOf("i32", "fill.zero").index;
+        if (elem !== undefined && groupArrayLayout(elem) !== undefined) {
+          // The group fill: (tag, members..., n) — one allocation, every slot
+          // painted member-wise. The value's members ride the call flattened.
+          emitCall(
+            `rho_array_fill_val${arrayElemSuffix(elem)}`,
+            [tag.index, zero, count.index],
+          );
+          return;
+        }
         emitCall(
-          heapFill ? "rho_array_fill_val_h" : `rho_array_fill_val${slotSuffix(elem)}`,
+          heapFill ? "rho_array_fill_val_h" : `rho_array_fill_val${arrayElemSuffix(elem)}`,
           [tag.index, zero, count.index],
           [undefined, this.f32ArgConv(elem), undefined],
         );
@@ -7158,7 +7242,7 @@ class Lowerer {
           isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
           "arrTag",
         );
-        emitCall(`rho_array_new_cap${slotSuffix(elem)}`, [tag.index, count.index]);
+        emitCall(`rho_array_new_cap${arrayElemSuffix(elem)}`, [tag.index, count.index]);
         const counter = this.newTemp(I32_TYPE, "tab.i");
         const zero = this.emitConstI32(0, "tab.zero");
         this.emit({ k: "storeLocal", dst: counter.index, src: zero.index, wasm: "i32" });
@@ -7187,7 +7271,7 @@ class Lowerer {
           this.emitCallIndirect(env, [counter.index], [I32_TYPE], elem ?? I32_TYPE, item);
           this.emitLiteralCall(
             undefined,
-            `rho_array_push${slotSuffix(elem)}`,
+            `rho_array_push${arrayElemSuffix(elem)}`,
             [recv.index, item.index],
             [undefined, this.f32ArgConv(elem)],
           );
@@ -7202,7 +7286,7 @@ class Lowerer {
       case "array_push": {
         const args = evalArgs();
         emitCall(
-          `rho_array_push${slotSuffix(info.typeArgs?.[0])}`,
+          `rho_array_push${arrayElemSuffix(info.typeArgs?.[0])}`,
           args.map((a) => a.index),
           [undefined, this.f32ArgConv(info.typeArgs?.[0])],
         );
@@ -7211,7 +7295,7 @@ class Lowerer {
       case "array_pop": {
         const args = evalArgs();
         emitCall(
-          `rho_array_pop${slotSuffix(info.typeArgs?.[0])}`,
+          `rho_array_pop${arrayElemSuffix(info.typeArgs?.[0])}`,
           args.map((a) => a.index),
           undefined,
           this.f32ResultConv(info.typeArgs?.[0]),
@@ -7224,7 +7308,7 @@ class Lowerer {
         const elem = info.typeArgs?.[0];
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
         emitCall(
-          `rho_array_get${slotSuffix(elem)}`,
+          `rho_array_get${arrayElemSuffix(elem)}`,
           [...args.map((a) => a.index), heapFlag.index],
           undefined,
           this.f32ResultConv(elem),
@@ -7241,7 +7325,7 @@ class Lowerer {
         const elem = info.typeArgs?.[0];
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
         emitCall(
-          `rho_array_get${slotSuffix(elem)}_unchecked`,
+          `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
           [...args.map((a) => a.index), heapFlag.index],
           undefined,
           this.f32ResultConv(elem),
@@ -7254,7 +7338,7 @@ class Lowerer {
         const elem = info.typeArgs?.[0];
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
         emitCall(
-          `rho_array_set${slotSuffix(elem)}`,
+          `rho_array_set${arrayElemSuffix(elem)}`,
           [...args.map((a) => a.index), heapFlag.index],
           [undefined, undefined, this.f32ArgConv(elem)],
           undefined,
@@ -7267,7 +7351,7 @@ class Lowerer {
         const elem = info.typeArgs?.[0];
         const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
         emitCall(
-          `rho_array_set${slotSuffix(elem)}_unchecked`,
+          `rho_array_set${arrayElemSuffix(elem)}_unchecked`,
           [...args.map((a) => a.index), heapFlag.index],
           [undefined, undefined, this.f32ArgConv(elem)],
           undefined,
@@ -7305,7 +7389,13 @@ class Lowerer {
         // The element is non-heap (the eligibility law), so the tag is the
         // plain scalar array tag (the byte-packed one for `byte`).
         const tag = this.emitConstI32(isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG, "toArrayTag");
-        this.emitLiteralCall(dst, `rho_array_new${slotSuffix(elem)}`, [tag.index]);
+        this.emitLiteralCall(dst, `rho_array_new${arrayElemSuffix(elem)}`, [tag.index]);
+        // The per-push receiver rides the RESULT ARRAY's type — never the
+        // receiver's own. A fixed array is an inline GROUP, and a group-typed
+        // temp fed the heap array's reference would put the RC dup's tee on
+        // the group's first member slot (an f32/i32 word), an invalid module.
+        // The array type is the heap pointer the pushes read.
+        const arrType: RhoType = { kind: "array", elem };
         const all = valueStructMembers(recvDef);
         for (let i = 0; i < fa.n; i++) {
           const span = valueStructFieldSpan(recvDef, String(i));
@@ -7325,11 +7415,11 @@ class Lowerer {
           // The receiver read rides the same loadLocal shape an `a.push(v)`
           // call produces (see lowerArrayLit) so rc-insert folds the appends
           // the same way it folds a literal's.
-          const recvArg = this.newTemp(recvType, "toArrayRecv");
-          this.emit({ k: "loadLocal", dst: recvArg.index, src: dst.index, wasm: wasmOf(recvType) as WasmVal });
+          const recvArg = this.newTemp(arrType, "toArrayRecv");
+          this.emit({ k: "loadLocal", dst: recvArg.index, src: dst.index, wasm: wasmOf(arrType) as WasmVal });
           this.emitLiteralCall(
             undefined,
-            `rho_array_push${slotSuffix(elem)}`,
+            `rho_array_push${arrayElemSuffix(elem)}`,
             [recvArg.index, piece.index],
             [undefined, this.f32ArgConv(elem)],
           );
@@ -7363,7 +7453,7 @@ class Lowerer {
           this.emit({ k: "loadLocal", dst: pushVal.index, src: v.index, wasm: wasmOf(elem ?? BOOL_TYPE) as WasmVal });
         }
         emitCall(
-          `rho_array_push${slotSuffix(elem)}`,
+          `rho_array_push${arrayElemSuffix(elem)}`,
           [pushRecv.index, pushVal.index],
           [undefined, this.f32ArgConv(elem)],
         );
@@ -7464,12 +7554,12 @@ class Lowerer {
             ? {
                 k: "call",
                 dst: popped.index,
-                func: `rho_array_pop${slotSuffix(elem)}`,
+                func: `rho_array_pop${arrayElemSuffix(elem)}`,
                 args: [popRecv.index],
                 resultConv: this.f32ResultConv(elem),
                 span: expr.span,
               }
-            : { k: "call", func: `rho_array_pop${slotSuffix(elem)}`, args: [popRecv.index], span: expr.span };
+            : { k: "call", func: `rho_array_pop${arrayElemSuffix(elem)}`, args: [popRecv.index], span: expr.span };
         this.emit(popCall);
         return;
       }
@@ -7582,12 +7672,12 @@ class Lowerer {
               ? {
                   k: "call",
                   dst: popped.index,
-                  func: `rho_array_pop${slotSuffix(elem)}`,
+                  func: `rho_array_pop${arrayElemSuffix(elem)}`,
                   args: [popRecv.index],
                   resultConv: this.f32ResultConv(elem),
                   span: expr.span,
                 }
-              : { k: "call", func: `rho_array_pop${slotSuffix(elem)}`, args: [popRecv.index], span: expr.span };
+              : { k: "call", func: `rho_array_pop${arrayElemSuffix(elem)}`, args: [popRecv.index], span: expr.span };
           this.emit(popCall);
         });
         this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
@@ -7644,12 +7734,12 @@ class Lowerer {
               ? {
                   k: "call",
                   dst: popped.index,
-                  func: `rho_array_pop${slotSuffix(elem)}`,
+                  func: `rho_array_pop${arrayElemSuffix(elem)}`,
                   args: [popRecv.index],
                   resultConv: this.f32ResultConv(elem),
                   span: expr.span,
                 }
-              : { k: "call", func: `rho_array_pop${slotSuffix(elem)}`, args: [popRecv.index], span: expr.span };
+              : { k: "call", func: `rho_array_pop${arrayElemSuffix(elem)}`, args: [popRecv.index], span: expr.span };
           this.emit(popCall);
         });
         this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
@@ -7679,7 +7769,7 @@ class Lowerer {
         } else {
           const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
           emitCall(
-            `rho_array_get${slotSuffix(elem)}_unchecked`,
+            `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
             [owner.index, addr.index, heapFlag.index],
             undefined,
             this.f32ResultConv(elem),
@@ -7700,7 +7790,7 @@ class Lowerer {
         } else {
           const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
           emitCall(
-            `rho_array_set${slotSuffix(elem)}_unchecked`,
+            `rho_array_set${arrayElemSuffix(elem)}_unchecked`,
             [owner.index, addr.index, value.index, heapFlag.index],
             [undefined, undefined, this.f32ArgConv(elem)],
             undefined,
@@ -9121,7 +9211,7 @@ class Lowerer {
     if (info.kind === "array_get") {
       const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap").index;
-      call(`rho_array_get${slotSuffix(elem)}`, [heapFlag], undefined, this.f32ResultConv(elem));
+      call(`rho_array_get${arrayElemSuffix(elem)}`, [heapFlag], undefined, this.f32ResultConv(elem));
       return;
     }
     if (info.kind === "bytes_get") {
@@ -9152,8 +9242,8 @@ class Lowerer {
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
       const readCall: IrInstr =
         dst !== undefined && dst.wasm !== "none"
-          ? { k: "call", dst: dst.index, func: `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, resultConv: this.f32ResultConv(elem), span: expr.span }
-          : { k: "call", func: `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, span: expr.span };
+          ? { k: "call", dst: dst.index, func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), resultConv: this.f32ResultConv(elem), span: expr.span }
+          : { k: "call", func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), span: expr.span };
       this.emit(readCall);
       return;
     }
@@ -9260,8 +9350,8 @@ class Lowerer {
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
       const instr: IrInstr =
         dstLocal !== undefined
-          ? { k: "call", dst: dstLocal.index, func: `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, resultConv: this.f32ResultConv(elem), span: trapSpan }
-          : { k: "call", func: `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, span: trapSpan };
+          ? { k: "call", dst: dstLocal.index, func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), resultConv: this.f32ResultConv(elem), span: trapSpan }
+          : { k: "call", func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), span: trapSpan };
       this.emit(instr);
     };
     const write = (value: IrLocal, checked: boolean): void => {
@@ -9273,7 +9363,7 @@ class Lowerer {
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
       this.emit({
         k: "call",
-        func: `rho_array_set${slotSuffix(elem)}_unchecked`,
+        func: `rho_array_set${arrayElemSuffix(elem)}_unchecked`,
         args: [owner.index, addr.index, value.index, heapFlag.index],
         argConv: [undefined, undefined, this.f32ArgConv(elem)],
         borrowRecv: true,
@@ -9375,7 +9465,7 @@ class Lowerer {
       if (value === undefined) return;
       this.emit({
         k: "call",
-        func: `rho_array_set${slotSuffix(elem)}`,
+        func: `rho_array_set${arrayElemSuffix(elem)}`,
         args: [obj.index, idx.index, value.index, heapFlag.index],
         argConv: [undefined, undefined, this.f32ArgConv(elem)],
         span: trapSpan,
@@ -9393,7 +9483,7 @@ class Lowerer {
     this.emit({
       k: "call",
       dst: cur.index,
-      func: `rho_array_get${slotSuffix(elem)}`,
+      func: `rho_array_get${arrayElemSuffix(elem)}`,
       args: [obj.index, idx.index, heapFlag.index],
       // The read borrows the receiver instead of consuming it: the same
       // receiver temp is consumed afterwards by the write-back call below,
@@ -9413,7 +9503,7 @@ class Lowerer {
         this.emit({ k: "call", dst: result.index, func: method, args: [cur.index, rhs.index] });
         this.emit({
           k: "call",
-          func: `rho_array_set${slotSuffix(elem)}`,
+          func: `rho_array_set${arrayElemSuffix(elem)}`,
           args: [obj.index, idx.index, result.index, heapFlag.index],
           span: trapSpan,
         });
@@ -9429,7 +9519,7 @@ class Lowerer {
         const result = this.emitDivRemByConst(cur, d, irOp === "rem", elem);
         this.emit({
           k: "call",
-          func: `rho_array_set${slotSuffix(elem)}`,
+          func: `rho_array_set${arrayElemSuffix(elem)}`,
           args: [obj.index, idx.index, result.index, heapFlag.index],
           argConv: [undefined, undefined, this.f32ArgConv(elem)],
           span: trapSpan,
@@ -9449,7 +9539,7 @@ class Lowerer {
         this.emit({ k: "call", dst: result.index, func: elemScalar.func, args: [cur.index, arg.index] });
         this.emit({
           k: "call",
-          func: `rho_array_set${slotSuffix(elem)}`,
+          func: `rho_array_set${arrayElemSuffix(elem)}`,
           args: [obj.index, idx.index, result.index, heapFlag.index],
           argConv: [undefined, undefined, this.f32ArgConv(elem)],
           span: trapSpan,
@@ -9483,7 +9573,7 @@ class Lowerer {
     }
     this.emit({
       k: "call",
-      func: `rho_array_set${slotSuffix(elem)}`,
+      func: `rho_array_set${arrayElemSuffix(elem)}`,
       args: [obj.index, idx.index, result.index, heapFlag.index],
       argConv: [undefined, undefined, this.f32ArgConv(elem)],
       span: trapSpan,
@@ -10107,7 +10197,7 @@ class Lowerer {
       this.emit({
         k: "call",
         dst: temp.index,
-        func: `rho_array_get${slotSuffix(elem)}`,
+        func: `rho_array_get${arrayElemSuffix(elem)}`,
         args: [base, idx.index, heapFlag.index],
         // The receiver is the borrowed chain pointer (never consumed); the
         // result is the borrowed slot word (never dup'd): the whole read
@@ -10576,7 +10666,7 @@ class Lowerer {
       elemHeap ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
       "arrTag",
     );
-    this.emitLiteralCall(dst, `rho_array_new${slotSuffix(elem)}`, [tag.index]);
+    this.emitLiteralCall(dst, `rho_array_new${arrayElemSuffix(elem)}`, [tag.index]);
     for (const e of expr.elems) {
       // The receiver read rides the same loadLocal shape a method call's
       // `a.push(v)` produces, so rc-insert's borrowed-call rewrite sees the
@@ -10595,7 +10685,7 @@ class Lowerer {
       }
       this.emitLiteralCall(
         undefined,
-        `rho_array_push${slotSuffix(elem)}`,
+        `rho_array_push${arrayElemSuffix(elem)}`,
         [recv.index, value.index],
         [undefined, this.f32ArgConv(elem)],
       );
