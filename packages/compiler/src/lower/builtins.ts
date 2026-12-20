@@ -894,17 +894,20 @@ return class extends Base {
               heap: carryingSlot.heap,
             });
           }
-          const envArg = this.readLocal(args[1]!, "fnenv");
+          // Borrowed-env convention: the closure argument is read borrowed —
+          // the arg temp keeps its reference (released at frame end), the
+          // call neither dups nor releases.
+          const envArg = this.borrowedRead(args[1]!, "fnenv");
           if (envArg === undefined) return; // ill-typed callee (compile already failed)
           const callArgs = payloadArg !== undefined ? [payloadArg.index] : [];
           if (method === "andThen") {
             // The function's return IS the answer enum.
-            this.emitCallIndirect(envArg, callArgs, fnType!.params, fnType!.ret, dst);
+            this.emitCallIndirect(envArg, callArgs, fnType!.params, fnType!.ret, dst, 0, undefined, true);
             return;
           }
           const retUnit = wasmOf(fnType!.ret) === "none";
           const retTemp = retUnit ? undefined : this.newTemp(fnType!.ret, "mapRes");
-          this.emitCallIndirect(envArg, callArgs, fnType!.params, fnType!.ret, retTemp);
+          this.emitCallIndirect(envArg, callArgs, fnType!.params, fnType!.ret, retTemp, 0, undefined, true);
           this.emitAllocEnum(
             { def: resultEnum!.def, variantIndex: payloadTag, payloadTypes: [fnType!.ret] },
             dst,

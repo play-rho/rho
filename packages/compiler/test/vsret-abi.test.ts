@@ -454,6 +454,9 @@ describe("vsret ABI: the call and return byte streams", () => {
        fn apply(f: (i32) -> T, v: i32) -> T {
          let mut s = v;
          s += s + 1; s += s + 1; s += s + 1; s += s + 1;
+         s += s + 1; s += s + 1; s += s + 1; s += s + 1;
+         s += s + 1; s += s + 1; s += s + 1; s += s + 1;
+         s += s + 1; s += s + 1; s += s + 1; s += s + 1;
          f(s)
        }
        fn main() -> i32 {
