@@ -287,6 +287,20 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   on the same table while a loop iterates it is a
   kind-11 trap ("map changed during iteration") naming the loop. Keys are restricted to `string`, `i32`, `i64`, `byte`,
   `char`, `bool` and `Bytes`. A `Bytes` key hashes and compares by content, like a string
+  kind-9 trap ("map changed during iteration") naming the loop. Keys are KEY types:
+  `string`, `i32`, `i64`, `byte`, `char`, `bool` and `Bytes` — plus any tuple, struct
+  (`value struct` included) or enum whose every member is a key type, `Option` and
+  `Result` included. A composite key hashes and compares through a member walk the
+  compiler synthesizes for the type (strings and `Bytes` by content), and an insert
+  stores a deep copy, so mutating the caller's object afterwards leaves the entry
+  reachable only under its old content; iteration yields the stored copies. A type
+  with a user `impl Eq` is not a key — its equality and the table's field-walk hash
+  could disagree, and E0207 says so with the reason — and neither are floats (a
+  float's bit pattern is not its value), `dyn`, closures, `Array`/`Map`/`Set`,
+  `weak`, `Slice`, `V128` or a shape that reaches itself through its members. A
+  `value struct` key rides the table boxed member-wise (the `keys()` snapshot cannot
+  hold a group, so such a table iterates through `for` rather than `keys()`). A
+  `Bytes` key hashes and compares by content, like a string
   key; `Bytes` are mutable, so pushing to a key already in a table leaves the entry
   reachable only under its old content.
 - `Set[T]`: the same hash table under the same key restriction, with `add`, `has`,
@@ -308,7 +322,7 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   its own position). An empty `[]` with no expectation rides the same default
   `array_new()` has (`Array[i32]`), so the two spellings stay interchangeable.
 - A map literal `{k: v, ...}` builds a `Map[K, V]` — the key type follows the same
-  rule (context first, first key otherwise, hashable keys only), the value type
+  rule (context first, first key otherwise, key types only — the same law `Map`'s annotation has), the value type
   likewise. Entries insert in written order through the same operation `m.set(k, v)`
   performs, so a repeated key leaves the last write in the map. The empty `{}` is the
   empty map: under an expectation it takes that `Map[K, V]`, without one it rides
@@ -516,7 +530,8 @@ untouched: its result list stays one `i32`, its `return` one
 pointed E0214 diagnostic naming the carrier and the workaround: closure
 captures (the env object is a heap box) and the method-value twin of the
 same law, `dyn Trait` boxing (a dyn box stores one reference),
-`Array`/`Map`/`Set` elements and keys (slots are reference-sized words),
+`Array` elements and `Map`/`Set` values (slots are reference-sized words — a
+`value struct` still keys a table: the key law boxes the group member-wise),
 enum payloads (payload slots live inside a heap object's tagged layout —
 `Option[P]` and `Result[_, P]` included), `weak[T]` (a weak reference needs
 a heap object to point at), and the `pub fn` export / `extern` boundary
@@ -615,8 +630,9 @@ return law with `N` same-typed members, zero RC ops on the move. Refused,
 each with a pointed E0214 diagnostic naming the carrier and the workaround:
 closure captures, `dyn Trait` boxing (the printed
 `[T; N]` spelling reaches no impl header, so a composite carrying one is
-the refusable route), `Array`/`Map`/`Set` elements and keys (the message
-names `toArray()`), enum payloads, `weak[T]`, and the `pub fn` export /
+the refusable route), `Array` elements and `Map`/`Set` values (the message
+names `toArray()` — as a key the group is fine, riding the same member-wise
+boxing a `value struct` key does), enum payloads, `weak[T]`, and the `pub fn` export /
 `extern` boundary. Lowering adds no new IR shapes and no new runtime
 functions: the value-struct group shapes (`groupInit` for the literal,
 `groupGet`/`groupSet` for element and member traffic, the emitter's slot
@@ -769,7 +785,8 @@ Refusals, family E0216 (the trio's third code): a slice as a function's
 return type — including closures, methods and trait requirements (a
 callee's owner dies at return); as a closure capture or method-value
 receiver (the env object may outlive the owner's scope); a `dyn Trait`
-box; an `Array`/`Map`/`Set` element or key; an enum payload
+box; an `Array`/`Map`/`Set` element (a key is refused by the key law instead,
+E0207, naming the view's own reason); an enum payload
 (Option/Result included); a `weak[T]` inner; a struct or tuple field (a
 field lives as long as its containing object, which no one scope
 protects); `Slice[T]` itself as a slice element (an `Array[Slice[T]]` is

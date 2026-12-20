@@ -57,6 +57,7 @@ import {
   DynVtableEntry,
   EnumCtorInfo,
   FnValueInfo,
+  KeyHelperSet,
   MethodValueInfo,
   PatternInfo,
   VariantCtorValueInfo,
@@ -112,6 +113,7 @@ import {
   EnumType,
   FieldLayout,
   FnSignature,
+  ValueStructMember,
   FnType,
   MAP_KHEAP_TYPE_TAG,
   MAP_KVHEAP_TYPE_TAG,
@@ -3769,11 +3771,20 @@ class Lowerer {
           ? this.flatPairNames(stmt.destructure)
           : undefined;
       if (valType === undefined) {
-        // Set: the element rides the key field, owned for the iteration.
+        // Set: the element rides the key field, owned for the iteration. A
+        // `value struct` element unboxes: the walker hands back the staged
+        // box pointer and the binding assembles the group member-wise.
+        const keyKh = this.compositeKeyHelpers(keyType);
+        const keyIsBox = keyKh !== undefined && groupTypeMembers(keyType) !== undefined;
         const loopVar = this.makeLocal(keyType, stmt.name, false, false);
-        const elem = this.newTemp(keyType, "forElem");
+        const elem = this.newTemp(keyIsBox ? keyKh!.boxType : keyType, "forElem");
         this.emitTableWalkCall(this.tableEntryFunc("key", keyType), seqTemp, seqType, cursor, this.tableHeapFlag("key", keyType), elem, this.f32ResultConv(keyType));
-        this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
+        if (keyIsBox) {
+          this.emit({ k: "declareLocal", local: loopVar.index });
+          this.unboxCompositeKey(elem, keyType, keyKh!, loopVar, "forSet");
+        } else {
+          this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
+        }
         this.pushScope();
         this.declareInScope(stmt.name, loopVar);
         this.emitTableBody(stmt, ctx, jumpSites, ordinal);
@@ -3789,10 +3800,17 @@ class Lowerer {
         const bound: { name: string; local: IrLocal }[] = [];
         for (const [elemType, name, position] of fields) {
           if (name === undefined) continue;
-          const elem = this.newTemp(elemType, "forElem");
+          const elemKh = position === "key" ? this.compositeKeyHelpers(elemType) : undefined;
+          const elemIsBox = elemKh !== undefined && groupTypeMembers(elemType) !== undefined;
+          const elem = this.newTemp(elemIsBox ? elemKh!.boxType : elemType, "forElem");
           this.emitTableWalkCall(this.tableEntryFunc(position, elemType), seqTemp, seqType, cursor, this.tableHeapFlag(position, elemType), elem, this.f32ResultConv(elemType));
           const local = this.makeLocal(elemType, name, false, false);
-          this.emit({ k: "declareLocal", local: local.index, init: elem.index });
+          if (elemIsBox) {
+            this.emit({ k: "declareLocal", local: local.index });
+            this.unboxCompositeKey(elem, elemType, elemKh!, local, "forKv");
+          } else {
+            this.emit({ k: "declareLocal", local: local.index, init: elem.index });
+          }
           bound.push({ name, local });
         }
         this.pushScope();
@@ -3806,14 +3824,36 @@ class Lowerer {
         // releases it).
         const loopVar = this.makeLocal(varType, stmt.name, false, false);
         const pair = this.newTemp(varType, "forPair");
-        const kTemp = this.newTemp(keyType, "forKey");
+        const pairKeyKh = this.compositeKeyHelpers(keyType);
+        // A `value struct` key rides the box POINTER, not the group: the
+        // walker's word lands in a plain i32 temp the member reads deref.
+        const kTemp = this.newTemp(
+          pairKeyKh !== undefined && groupTypeMembers(keyType) !== undefined ? pairKeyKh.boxType : keyType,
+          "forKey",
+        );
         this.emitTableWalkCall(this.tableEntryFunc("key", keyType), seqTemp, seqType, cursor, this.tableHeapFlag("key", keyType), kTemp, this.f32ResultConv(keyType));
         const vTemp = this.newTemp(valType!, "forVal");
         this.emitTableWalkCall(this.tableEntryFunc("val", valType!), seqTemp, seqType, cursor, this.tableHeapFlag("val", valType!), vTemp, this.f32ResultConv(valType!));
         const pairDef = varType.kind === "struct" ? varType.def : undefined;
         const fields: IrFieldInit[] = [];
         if (pairDef !== undefined && wasmOf(keyType) !== "none") {
-          fields.push({ offset: pairDef.fields[0]?.offset ?? 12, src: kTemp.index, wasm: wasmOf(keyType) as WasmVal });
+          const pairKeyMembers = keyType !== undefined ? groupTypeMembers(keyType) : undefined;
+          if (pairKeyKh !== undefined && pairKeyMembers !== undefined) {
+            // The key embeds member-wise: the box pointer the walker handed
+            // back unboxes into the pair's own inline members — each member
+            // read at the box tuple's own field offset, written at the
+            // pair's field base plus the member's packed offset inside the
+            // group (the same relative law the field reads use).
+            const boxDef = (pairKeyKh.boxType as StructType).def;
+            const pairBase = pairDef.fields[0]?.offset ?? 12;
+            pairKeyMembers.forEach((slot: ValueStructMember, i: number) => {
+              const m = this.newTemp(slot.type, "forPair.key");
+              this.emit({ k: "loadField", dst: m.index, local: kTemp.index, offset: boxDef.fields[i]!.offset, wasm: wasmOf(slot.type) as WasmVal, heap: false });
+              fields.push({ offset: pairBase + slot.offset, src: m.index, wasm: wasmOf(slot.type) as WasmVal });
+            });
+          } else {
+            fields.push({ offset: pairDef.fields[0]?.offset ?? 12, src: kTemp.index, wasm: wasmOf(keyType) as WasmVal });
+          }
         }
         if (pairDef !== undefined && wasmOf(valType!) !== "none") {
           fields.push({ offset: pairDef.fields[1]?.offset ?? 16, src: vTemp.index, wasm: wasmOf(valType!) as WasmVal });
@@ -3925,7 +3965,11 @@ class Lowerer {
     const func = this.tableEntryFunc(position, t);
     // Only the word-width walkers take the flag (a byte element rides them
     // too — its table slot is a word). The 8-byte twins are always scalars.
-    return func === "rho_ht_key" || func === "rho_ht_val" ? (isHeap(t) ? 1 : 0) : undefined;
+    if (func !== "rho_ht_key" && func !== "rho_ht_val") return undefined;
+    // A composite key reads as heap even when its written type is a `value
+    // struct`: the slot stores the pointer to the staged (boxed) key object,
+    // so the walker hands back an owned reference either way.
+    return isHeap(t) || this.compositeKeyHelpers(t) !== undefined ? 1 : 0;
   }
 
   /**
@@ -6614,6 +6658,22 @@ class Lowerer {
     const isHeapFlag = (t: RhoType | undefined): number =>
       t !== undefined && isHeap(t) ? 1 : 0;
 
+    const keyHelpersOf = (t: RhoType | undefined): KeyHelperSet | undefined =>
+      this.compositeKeyHelpers(t);
+    const compositeKeyFlag = (t: RhoType | undefined): number => this.compositeKeyTableFlag(t);
+    const stagedCompositeKey = (
+      keyType: RhoType | undefined,
+      keyTemp: IrLocal | undefined,
+      label: string,
+    ): { key: IrLocal; kh: KeyHelperSet } | undefined =>
+      this.stageCompositeKey(keyType, keyTemp, label);
+    const stagedKeyHashEq = (
+      staged: { key: IrLocal; kh: KeyHelperSet },
+      label: string,
+    ): { h: IrLocal; eq: IrLocal } => this.stageCompositeHashEq(staged.key, staged.kh, label);
+    const stagedKeyClone = (staged: { key: IrLocal; kh: KeyHelperSet }, label: string): IrLocal =>
+      this.stageCompositeClone(staged.key, staged.kh, label);
+
     /**
      * Key arguments for the hash-table runtime, which takes every key as two
      * i32 params (lo, hi). i64 keys are split from their i64 local by the
@@ -7533,7 +7593,7 @@ class Lowerer {
         return;
       }
       case "map_new": {
-        const kHeap = isHeapFlag(info.typeArgs?.[0]);
+        const kHeap = compositeKeyFlag(info.typeArgs?.[0]);
         const vHeap = isHeapFlag(info.typeArgs?.[1]);
         const tagVal =
           kHeap && vHeap
@@ -7557,7 +7617,7 @@ class Lowerer {
         // map skips the doubling chain. The growth law below the hint is the
         // plain form's own.
         const args = evalArgs();
-        const kHeap = isHeapFlag(info.typeArgs?.[0]);
+        const kHeap = compositeKeyFlag(info.typeArgs?.[0]);
         const vHeap = isHeapFlag(info.typeArgs?.[1]);
         const tagVal =
           kHeap && vHeap
@@ -7574,6 +7634,27 @@ class Lowerer {
       case "map_set": {
         const args = evalArgs();
         // args = [m, k, v]; a unit value evaluates to no temp, store a dummy 0.
+        // A composite key stages first — the deep copy the table will own,
+        // the cached hash, the eq closure — then rides the `_c` variant as
+        // one heap pointer (see emitCompositeMapSetBody's contract).
+        const staged = stagedCompositeKey(info.typeArgs?.[0], args[1], "mapSet");
+        if (staged !== undefined) {
+          const value = args[2] ?? this.emitConstI32(0, "unitVal");
+          const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
+          const clone = stagedKeyClone(staged, "mapSet");
+          const { h, eq } = stagedKeyHashEq(staged, "mapSet");
+          emitCall(
+            `rho_map_set${slotSuffix(info.typeArgs?.[1])}_c`,
+            [args[0]!.index, clone.index, h.index, eq.index, value.index, vHeap.index],
+            [undefined, undefined, undefined, undefined, this.f32ArgConv(info.typeArgs?.[1]), undefined],
+            undefined,
+            // The mutating calls carry their site: the emitter stages it, and
+            // the helper records it in the table's modSite word — a Map/Set
+            // iteration trap names this line.
+            expr.span,
+          );
+          return;
+        }
         const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);
         const value = args[2] ?? this.emitConstI32(0, "unitVal");
         const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
@@ -7594,6 +7675,31 @@ class Lowerer {
       case "map_get": {
         const args = evalArgs();
         const opt = info.optionType!;
+        const staged = stagedCompositeKey(info.typeArgs?.[0], args[1], "mapGet");
+        if (staged !== undefined) {
+          const { h, eq } = stagedKeyHashEq(staged, "mapGet");
+          // An INLINE result Option takes the flat `_co` flavor — the
+          // (tag, value) pair lands in the destination group's own locals,
+          // exactly like the primitive-key path's `_o`.
+          if (opt.def.inline === true) {
+            emitCall(
+              `rho_map_get${slotSuffix(info.typeArgs?.[1])}_co`,
+              [args[0]!.index, staged.key.index, h.index, eq.index],
+              undefined,
+              this.f32ResultConv(info.typeArgs?.[1]),
+              expr.span,
+            );
+            return;
+          }
+          const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
+          const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
+          const optSize = this.emitConstI32(opt.def.size, "optSize");
+          emitCall(
+            `rho_map_get${slotSuffix(info.typeArgs?.[1])}_c`,
+            [args[0]!.index, staged.key.index, h.index, eq.index, vHeap.index, optTypeId.index, optSize.index],
+          );
+          return;
+        }
         const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);
         const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
         const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
@@ -7644,48 +7750,80 @@ class Lowerer {
         const args = evalArgs();
         if (dst === undefined || dst.wasm === "none") return;
         const opt = info.optionType!;
-        const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);
-        const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
-        const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
-        const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
+        const staged = stagedCompositeKey(info.typeArgs?.[0], args[1], "getOr");
         const optTemp = this.newTemp(opt, "getOrOpt");
-        if (opt.def.inline === true) {
-          const inlineConv =
-            key.conv.some((c) => c !== undefined)
-              ? [undefined, ...key.conv, undefined, undefined]
-              : undefined;
-          this.emit({
-            k: "call",
-            dst: optTemp.index,
-            func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}_o`,
-            args: [args[0]!.index, ...key.args, kStr.index, kHeap.index],
-            ...(inlineConv !== undefined ? { argConv: inlineConv } : {}),
-            ...(this.f32ResultConv(info.typeArgs?.[1]) !== undefined
-              ? { resultConv: this.f32ResultConv(info.typeArgs?.[1]) }
-              : {}),
-          });
+        if (staged !== undefined) {
+          // A composite key stages the stored-key clone, the walk hash and
+          // the eq closure; the `_c` body answers a boxed Option that the
+          // shared unwrapOr branch below unwraps. An INLINE result Option
+          // takes the flat `_co` flavor instead — the (tag, value) pair
+          // fills the group's own locals, and the shared unwrapOr branch
+          // reads member 0 the same way it does on the `_o` path.
+          const { h, eq } = stagedKeyHashEq(staged, "getOr");
+          if (opt.def.inline === true) {
+            this.emit({
+              k: "call",
+              dst: optTemp.index,
+              func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}_co`,
+              args: [args[0]!.index, staged.key.index, h.index, eq.index],
+              ...(this.f32ResultConv(info.typeArgs?.[1]) !== undefined
+                ? { resultConv: this.f32ResultConv(info.typeArgs?.[1]) }
+                : {}),
+            });
+          } else {
+            const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
+            const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
+            const optSize = this.emitConstI32(opt.def.size, "optSize");
+            this.emit({
+              k: "call",
+              dst: optTemp.index,
+              func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}_c`,
+              args: [args[0]!.index, staged.key.index, h.index, eq.index, vHeap.index, optTypeId.index, optSize.index],
+            });
+          }
         } else {
-          const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
-          const optSize = this.emitConstI32(opt.def.size, "optSize");
-          const argConv =
-            key.conv.some((c) => c !== undefined)
-              ? [undefined, ...key.conv, undefined, undefined, undefined, undefined, undefined]
-              : undefined;
-          this.emit({
-            k: "call",
-            dst: optTemp.index,
-            func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}`,
-            args: [
-              args[0]!.index,
-              ...key.args,
-              kStr.index,
-              kHeap.index,
-              vHeap.index,
-              optTypeId.index,
-              optSize.index,
-            ],
-            ...(argConv !== undefined ? { argConv } : {}),
-          });
+          const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);
+          const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
+          const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
+          const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
+          if (opt.def.inline === true) {
+            const inlineConv =
+              key.conv.some((c) => c !== undefined)
+                ? [undefined, ...key.conv, undefined, undefined]
+                : undefined;
+            this.emit({
+              k: "call",
+              dst: optTemp.index,
+              func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}_o`,
+              args: [args[0]!.index, ...key.args, kStr.index, kHeap.index],
+              ...(inlineConv !== undefined ? { argConv: inlineConv } : {}),
+              ...(this.f32ResultConv(info.typeArgs?.[1]) !== undefined
+                ? { resultConv: this.f32ResultConv(info.typeArgs?.[1]) }
+                : {}),
+            });
+          } else {
+            const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
+            const optSize = this.emitConstI32(opt.def.size, "optSize");
+            const argConv =
+              key.conv.some((c) => c !== undefined)
+                ? [undefined, ...key.conv, undefined, undefined, undefined, undefined, undefined]
+                : undefined;
+            this.emit({
+              k: "call",
+              dst: optTemp.index,
+              func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}`,
+              args: [
+                args[0]!.index,
+                ...key.args,
+                kStr.index,
+                kHeap.index,
+                vHeap.index,
+                optTypeId.index,
+                optSize.index,
+              ],
+              ...(argConv !== undefined ? { argConv } : {}),
+            });
+          }
         }
         // unwrapOr's branch: variant 0 carries the payload on Option.
         const tag = this.newTemp(I32_TYPE, "getOrTag");
@@ -7720,6 +7858,19 @@ class Lowerer {
       }
       case "map_has": {
         const args = evalArgs();
+        const staged = stagedCompositeKey(info.typeArgs?.[0], args[1], "mapHas");
+        if (staged !== undefined) {
+          const { h, eq } = stagedKeyHashEq(staged, "mapHas");
+          // The value width decides the table's slot stride, so `has` probes
+          // through the wide variant on Map[K, i64] and Map[K, f64] alike.
+          emitCall(`rho_map_has${wideSlotSuffix(info.typeArgs?.[1])}_c`, [
+            args[0]!.index,
+            staged.key.index,
+            h.index,
+            eq.index,
+          ]);
+          return;
+        }
         const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);
         const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
         const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
@@ -7734,6 +7885,19 @@ class Lowerer {
       }
       case "map_remove": {
         const args = evalArgs();
+        const staged = stagedCompositeKey(info.typeArgs?.[0], args[1], "mapRemove");
+        if (staged !== undefined) {
+          const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
+          const { h, eq } = stagedKeyHashEq(staged, "mapRemove");
+          emitCall(`rho_map_remove${wideSlotSuffix(info.typeArgs?.[1])}_c`, [
+            args[0]!.index,
+            staged.key.index,
+            h.index,
+            eq.index,
+            vHeap.index,
+          ]);
+          return;
+        }
         const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);
         const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
         const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
@@ -7776,7 +7940,7 @@ class Lowerer {
       }
       case "set_new": {
         const elem = info.typeArgs?.[0];
-        const tag = this.emitConstI32(isHeapFlag(elem) ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
+        const tag = this.emitConstI32(compositeKeyFlag(elem) === 1 ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
         emitCall("rho_set_new", [tag.index]);
         return;
       }
@@ -7785,12 +7949,19 @@ class Lowerer {
         // pre-sizes, the add/dedup/growth laws stay the plain form's own.
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
-        const tag = this.emitConstI32(isHeapFlag(elem) ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
+        const tag = this.emitConstI32(compositeKeyFlag(elem) === 1 ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
         emitCall("rho_set_new_cap", [tag.index, args[0]!.index]);
         return;
       }
       case "set_add": {
         const args = evalArgs();
+        const staged = stagedCompositeKey(info.typeArgs?.[0], args[1], "setAdd");
+        if (staged !== undefined) {
+          const clone = stagedKeyClone(staged, "setAdd");
+          const { h, eq } = stagedKeyHashEq(staged, "setAdd");
+          emitCall("rho_set_add_c", [args[0]!.index, clone.index, h.index, eq.index], undefined, undefined, expr.span);
+          return;
+        }
         const elem = emitKeyArgs(info.typeArgs?.[0], args[1]!);
         const eStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "eStr");
         const eHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "eHeap");
@@ -7803,6 +7974,12 @@ class Lowerer {
       }
       case "set_has": {
         const args = evalArgs();
+        const staged = stagedCompositeKey(info.typeArgs?.[0], args[1], "setHas");
+        if (staged !== undefined) {
+          const { h, eq } = stagedKeyHashEq(staged, "setHas");
+          emitCall("rho_set_has_c", [args[0]!.index, staged.key.index, h.index, eq.index]);
+          return;
+        }
         const elem = emitKeyArgs(info.typeArgs?.[0], args[1]!);
         const eStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "eStr");
         const eHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "eHeap");
@@ -7815,6 +7992,12 @@ class Lowerer {
       }
       case "set_remove": {
         const args = evalArgs();
+        const staged = stagedCompositeKey(info.typeArgs?.[0], args[1], "setRemove");
+        if (staged !== undefined) {
+          const { h, eq } = stagedKeyHashEq(staged, "setRemove");
+          emitCall("rho_set_remove_c", [args[0]!.index, staged.key.index, h.index, eq.index]);
+          return;
+        }
         const elem = emitKeyArgs(info.typeArgs?.[0], args[1]!);
         const eStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "eStr");
         const eHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "eHeap");
@@ -9966,6 +10149,142 @@ class Lowerer {
    * Hash-table key modes (same table as lowerBuiltinCall): 1 = string object,
    * 2 = Bytes object, 0 = any other primitive riding its raw words.
    */
+  /**
+   * The composite-key law's walks for one key type, or undefined on the
+   * scalar-key path: the checker's synthesis registered the three walks
+   * (hash, eq, clone) and the boxed key type (the composite itself, or the
+   * equivalent anonymous tuple a `value struct` boxes into) under both the
+   * written key type's name and the box's.
+   */
+  private compositeKeyHelpers(t: RhoType | undefined): KeyHelperSet | undefined {
+    if (t === undefined) return undefined;
+    return this.check.keyHelpers?.get(typeName(t));
+  }
+
+  /**
+   * The hash-table key flag one key type carries: a composite key is ALWAYS
+   * heap — the slot stores a pointer to the staged (cloned, boxed) key
+   * object — so the table's drop walk releases every entry's key and the
+   * type tag says key-heap even for a `value struct` key.
+   */
+  private compositeKeyTableFlag(t: RhoType | undefined): number {
+    return this.compositeKeyHelpers(t) !== undefined ? 1 : t !== undefined && isHeap(t) ? 1 : 0;
+  }
+
+  /**
+   * Stage a composite key for one table operation, from the temp the caller
+   * already made: a heap composite is the key as-is; a `value struct` boxes
+   * member-wise into the equivalent anonymous tuple (one groupGet per scalar
+   * member, one heap tuple the slot stores). The table only ever sees the
+   * boxed pointer, so every composite op's key rides ONE i32 argument.
+   */
+  private stageCompositeKey(
+    keyType: RhoType | undefined,
+    keyTemp: IrLocal | undefined,
+    label: string,
+  ): { key: IrLocal; kh: KeyHelperSet } | undefined {
+    const kh = this.compositeKeyHelpers(keyType);
+    if (kh === undefined || keyTemp === undefined) return undefined;
+    let key = keyTemp;
+    const members = keyType !== undefined ? groupTypeMembers(keyType) : undefined;
+    if (members !== undefined) {
+      // A group-shaped key — a value struct or an INLINE enum — rides the
+      // table as the equivalent tuple box: the group's members read out
+      // member-wise and land at the box tuple's own field offsets.
+      const boxDef = (kh.boxType as StructType).def;
+      const fields: IrFieldInit[] = [];
+      members.forEach((slot, i) => {
+        const m = this.newTemp(slot.type, `${label}.member`);
+        this.emit({ k: "groupGet", dst: m.index, src: keyTemp.index, member: i, wasm: wasmOf(slot.type) as WasmVal });
+        fields.push({ offset: boxDef.fields[i]!.offset, src: m.index, wasm: wasmOf(slot.type) as WasmVal });
+      });
+      const box = this.newTemp(kh.boxType, `${label}.box`);
+      this.emit({ k: "allocStruct", dst: box.index, typeId: boxDef.typeId, size: boxDef.size, fields });
+      key = box;
+    }
+    return { key, kh };
+  }
+
+  /**
+   * The hash and eq closure one composite table operation carries: the hash
+   * reads the staged key through the synthesized `__key_hash` (the callee
+   * consumes its own dup'd copy — the staging stays live for the clone), the
+   * eq closure allocates over the synthesized `__key_eq` (a capture-less
+   * fn-reference thunk the runtime dispatches through).
+   */
+  private stageCompositeHashEq(
+    key: IrLocal,
+    kh: KeyHelperSet,
+    label: string,
+  ): { h: IrLocal; eq: IrLocal } {
+    const h = this.newTemp(I32_TYPE, `${label}.hash`);
+    // The read rides a loadLocal copy: the hash call and the clone both
+    // consume the staging, so each takes its own dup'd reference (rc-insert
+    // makes the copy owned and the staging dies at scope end).
+    const arg = this.newTemp(I32_TYPE, `${label}.hashArg`);
+    this.emit({ k: "loadLocal", dst: arg.index, src: key.index, wasm: "i32" });
+    this.emit({ k: "call", dst: h.index, func: kh.hash, args: [arg.index] });
+    const eq = this.newTemp(kh.eqFnType, `${label}.eq`);
+    this.emitFnRefAlloc({ fnName: kh.eq, fnType: kh.eqFnType }, eq);
+    return { h, eq };
+  }
+
+  /**
+   * The deep copy one composite INSERT stages before the runtime call:
+   * `__key_clone` consumes a dup'd read of the staged key and the table
+   * stores the fresh copy, so a later write through the caller's reference
+   * cannot corrupt the entry.
+   */
+  private stageCompositeClone(key: IrLocal, kh: KeyHelperSet, label: string): IrLocal {
+    const clone = this.newTemp(kh.boxType, `${label}.clone`);
+    // The loadLocal copy law: the clone call consumes its own dup'd
+    // reference of the staged key (see stageCompositeHashEq).
+    const arg = this.newTemp(I32_TYPE, `${label}.cloneArg`);
+    this.emit({ k: "loadLocal", dst: arg.index, src: key.index, wasm: "i32" });
+    this.emit({ k: "call", dst: clone.index, func: kh.clone, args: [arg.index] });
+    return clone;
+  }
+
+  /**
+   * Unbox one composite table entry for a `value struct` key binding: the
+   * slot's key rides the anonymous tuple the operations stage, so the
+   * binding loads the tuple's fields (the box def's own offsets, all
+   * scalars) into fresh temps and assembles the destination group
+   * member-wise. The box temp stays owned by the caller — it dies at the
+   * iteration's scope end while the entry's stored copy keeps its own
+   * reference.
+   */
+  private unboxCompositeKey(box: IrLocal, keyType: RhoType, kh: KeyHelperSet, dst: IrLocal, label: string): void {
+    const boxDef = (kh.boxType as StructType).def;
+    const members: { src: number; wasm: WasmVal }[] = [];
+    const vsFields = groupTypeMembers(keyType)!;
+    vsFields.forEach((slot: ValueStructMember, i: number) => {
+      const m = this.newTemp(slot.type, `${label}.unbox`);
+      this.emit({ k: "loadField", dst: m.index, local: box.index, offset: boxDef.fields[i]!.offset, wasm: wasmOf(slot.type) as WasmVal, heap: false });
+      members.push({ src: m.index, wasm: wasmOf(slot.type) as WasmVal });
+    });
+    this.emit({ k: "groupInit", dst: dst.index, fields: members });
+  }
+
+  /**
+   * The full composite-key staging one literal insertion shares: box (a
+   * value struct's group), deep copy, cached hash, eq closure — the exact
+   * sequence the `set` builtin's composite path spells, factored for the
+   * literal lowerings that reach it from outside the builtin switch.
+   */
+  private stageLitCompositeKey(
+    kh: KeyHelperSet,
+    keyType: RhoType | undefined,
+    keyTemp: IrLocal,
+    label: string,
+  ): { clone: IrLocal; h: IrLocal; eq: IrLocal } | undefined {
+    const staged = this.stageCompositeKey(keyType, keyTemp, label);
+    if (staged === undefined) return undefined;
+    const clone = this.stageCompositeClone(staged.key, kh, label);
+    const { h, eq } = this.stageCompositeHashEq(staged.key, kh, label);
+    return { clone, h, eq };
+  }
+
   private litKeyMode(t: RhoType | undefined): number {
     if (t !== undefined && t.kind === "prim" && t.name === "string") return 1;
     if (t !== undefined && t.kind === "bytes") return 2;
@@ -10124,7 +10443,8 @@ class Lowerer {
       }
       return;
     }
-    const kHeap = key !== undefined && isHeap(key);
+    const kh = this.check.keyHelpers?.get(key !== undefined ? typeName(key) : "");
+    const kHeap = key !== undefined && (kh !== undefined || isHeap(key));
     const vHeap = val !== undefined && isHeap(val);
     const tagVal =
       kHeap && vHeap
@@ -10142,6 +10462,22 @@ class Lowerer {
       const keyTemp = this.evalToTemp(entry.key, "lit.key");
       const value = this.evalToTemp(entry.value, "lit.val");
       if (keyTemp === undefined || value === undefined) continue; // error recovery
+      // A composite key stages exactly like the `set` builtin: box (a value
+      // struct's group), deep copy, hash, eq closure — then the `_c` call.
+      const staged =
+        kh !== undefined
+          ? this.stageLitCompositeKey(kh, key, keyTemp, "lit")
+          : undefined;
+      if (staged !== undefined) {
+        const vHeapFlag = this.emitConstI32(vHeap ? 1 : 0, "vHeap");
+        this.emitLiteralCall(
+          undefined,
+          `rho_map_set${slotSuffix(val)}_c`,
+          [recv.index, staged.clone.index, staged.h.index, staged.eq.index, value.index, vHeapFlag.index],
+          [undefined, undefined, undefined, undefined, this.f32ArgConv(val), undefined],
+        );
+        continue;
+      }
       const keyArgs = this.litKeyArgs(key, keyTemp);
       const kStr = this.emitConstI32(this.litKeyMode(key), "kStr");
       const kHeapFlag = this.emitConstI32(kHeap ? 1 : 0, "kHeap");
@@ -10175,13 +10511,24 @@ class Lowerer {
       for (const e of expr.elems) this.evalExpr(e, undefined);
       return;
     }
-    const tag = this.emitConstI32(elem !== undefined && isHeap(elem) ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
+    const kh = this.compositeKeyHelpers(elem);
+    const tag = this.emitConstI32(kh !== undefined || (elem !== undefined && isHeap(elem)) ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
     this.emitLiteralCall(dst, "rho_set_new", [tag.index]);
     for (const e of expr.elems) {
       const recv = this.newTemp(type, "lit.recv");
       this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
       const value = this.evalToTemp(e, "lit.elem");
       if (value === undefined) continue; // error recovery
+      const staged = kh !== undefined ? this.stageLitCompositeKey(kh, elem, value, "lit") : undefined;
+      if (staged !== undefined) {
+        this.emitLiteralCall(undefined, "rho_set_add_c", [
+          recv.index,
+          staged.clone.index,
+          staged.h.index,
+          staged.eq.index,
+        ]);
+        continue;
+      }
       const keyArgs = this.litKeyArgs(elem, value);
       const eStr = this.emitConstI32(this.litKeyMode(elem), "eStr");
       const eHeap = this.emitConstI32(elem !== undefined && isHeap(elem) ? 1 : 0, "eHeap");

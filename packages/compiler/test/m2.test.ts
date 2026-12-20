@@ -734,13 +734,11 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
     }
   });
 
-  it("rejects unhashable Map keys and Set elements with a clear error", () => {
+  it("rejects non-key Map keys and Set elements with a clear error", () => {
     const cases: [string, string][] = [
-      ["Map[Point, i32]", "Point"],
       ["Map[f64, i32]", "f64"],
       ["Map[Array[i32], i32]", "Array[i32]"],
       ["Map[Map[i32, i32], i32]", "Map[i32, i32]"],
-      ["Set[Point]", "Point"],
       ["Set[weak[string]]", "weak[string]"],
       ["Set[unit]", "unit"],
     ];

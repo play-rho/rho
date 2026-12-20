@@ -591,16 +591,19 @@ describe("fixed arrays: the E0214 refusal set", () => {
       "fn main() -> i32 { let mut a: Array[[i32; 2]] = Array.new(); a.len() as i32 }",
       "collections cannot hold '[i32; 2]'",
     );
-    expectE0214(
+    // A fixed array KEYS a table now - it is an anonymous value struct whose
+    // members are the key walk's members (structural-keys.test.ts runs it).
+    const mapKey = check(
       "fn main() -> i32 { let mut m: Map[[i32; 2], i32] = Map.new(); m.len() as i32 }",
-      "collections cannot hold '[i32; 2]'",
     );
-    expectE0214(
+    assert.equal(mapKey.ok, true, JSON.stringify(mapKey.diagnostics));
+    const setElem = check(
       "fn main() -> i32 { let mut s: Set[[i32; 2]] = Set.new(); s.len() as i32 }",
-      "collections cannot hold '[i32; 2]'",
     );
-    // Without a '[T; N]' expectation a literal infers the heap Array, so the
-    // only route INTO a collection slot is the type position — refused above.
+    assert.equal(setElem.ok, true, JSON.stringify(setElem.diagnostics));
+    // The ELEMENT side keeps the E0214 law: an Array slot cannot hold the
+    // inline group, and without a '[T; N]' expectation a literal infers the
+    // heap Array, so the type position is the only route in - refused above.
   });
 
   it("carries fixed-array payloads in enums, boxed slots included", () => {

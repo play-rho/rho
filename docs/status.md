@@ -1083,3 +1083,11 @@ registry disagree, so the page cannot drift from the probes.
 - `linalg/inverse-identity-bits`
 - `linalg/quat-sandwich-exact`
 - `linalg/ray-hit-table`
+
+## keys
+
+- `keys/struct-key-law`
+- `keys/tuple-enum-option-keys`
+- `keys/bytes-member-deep-copy`
+- `keys/value-struct-key`
+- `keys/composite-literals`

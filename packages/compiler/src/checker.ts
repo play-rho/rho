@@ -108,6 +108,7 @@ import {
   structFieldIndex,
   typeName,
   typesEqual,
+  groupTypeMembers,
 } from "./types.js";
 import { boundaryAbiValue, isArrayValue, isObjectValue } from "./abi.js";
 import { formatConstDefault } from "./format.js";
@@ -436,6 +437,24 @@ export interface DynMethodInfo {
 export type ShowCallSite = { kind: "fn"; name: string } | { kind: "dyn"; methodIndex: number };
 
 /**
+ * One composite key type's synthesized table walks (see
+ * `Checker.ensureKeyHelpers`), exposed on `CheckResult` for the lowerer's
+ * Map/Set operations. `hash`/`eq`/`clone` name the three plain functions the
+ * synthesis registered; `boxType` is the heap key type the table stores —
+ * the composite itself, or the equivalent anonymous tuple for a `value
+ * struct` (a fixed array included), which every table operation boxes the
+ * group into so the slot's one key word carries a pointer like every other
+ * heap key; `eqFnType` types the fn value the probe takes for `eq`.
+ */
+export interface KeyHelperSet {
+  hash: string;
+  eq: string;
+  clone: string;
+  boxType: RhoType;
+  eqFnType: FnType;
+}
+
+/**
  * Definite-assignment answers for deferred bindings (`let x: T;`), recorded
  * where the checker's flow actually decided them as it walked each body: at
  * every read of a deferred binding, at its declaration, and at the target of
@@ -581,6 +600,13 @@ export interface CheckResult {
   showCalls: Map<Expr, ShowCallSite>;
   /** The types whose Show impl is a compiler-provided default printer. */
   showDefaults: Set<string>;
+  /**
+   * The composite key types' synthesized table walks (see `Checker.keyHelpersFor`),
+   * keyed by the boxed key type's `typeName`. The lowerer reads it at every
+   * Map/Set operation whose key names a composite: the entry carries the three
+   * walk functions and the boxed key type the operations stage.
+   */
+  keyHelpers: Map<string, KeyHelperSet>;
   /**
    * The `show` function a Result main's Err diagnostic renders its payload
    * through, when the error type carries Show (see `Checker.mainErrShow`);
@@ -2777,6 +2803,10 @@ class Checker {
    * reachability is the truth the set mirrors.
    */
   readonly showDefaults = new Set<string>();
+  /** The composite key walks (see `Checker.ensureKeyHelpers`), by boxed type name. */
+  readonly keyHelpersMap = new Map<string, KeyHelperSet>();
+  /** Fresh-local counter for the synthesized walk bodies (see `keyFresh`). */
+  private keyFreshCounter = 0;
   /**
    * The `show` function a `Result` main's Err diagnostic renders its payload
    * through, when the error type carries a Show impl (a user impl, or the
@@ -4376,9 +4406,18 @@ class Checker {
         const key = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         const val = this.resolveTypeExpr(typeExpr.typeArgs[1]!);
         if (key.kind === "error" || val.kind === "error") return { kind: "error" };
-        if (!this.refuseHeapValue(key, typeExpr.span, `Map[${typeName(key)}, ${typeName(val)}] keys`)) return { kind: "error" };
+        // The key side defers to the key-type law: a composite key boxes (a
+        // value struct or an inline enum boxes into the equivalent tuple the
+        // slot stores), so an accepted key skips the heap law — what the law
+        // refuses (a float member, a user impl Eq) still refuses, at the
+        // keyRefusal check below, with its own reason. The VALUE side keeps
+        // the unconditional heap law.
+        const keyTypeOk = this.keyRefusal(key, new Set<string>(), typeExpr.span) === undefined;
+        if (!keyTypeOk && !this.refuseHeapValue(key, typeExpr.span, `Map[${typeName(key)}, ${typeName(val)}] keys`)) return { kind: "error" };
         if (!this.refuseHeapValue(val, typeExpr.span, `Map[${typeName(key)}, ${typeName(val)}] values`)) return { kind: "error" };
-        if (!this.refuseValueStructPlacement(key, typeExpr.span, "collection element")) return { kind: "error" };
+        // A value struct MAY key a table (every operation boxes the group into
+        // the equivalent tuple the slot stores), but it still cannot ride an
+        // Array slot — the law the VALUE side keeps here.
         if (!this.refuseValueStructPlacement(val, typeExpr.span, "collection element")) return { kind: "error" };
         if (!this.checkHashable(key, "Map keys", typeExpr.span)) return { kind: "error" };
         return { kind: "map", key, val };
@@ -4390,8 +4429,11 @@ class Checker {
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (elem.kind === "error") return elem;
-        if (!this.refuseHeapValue(elem, typeExpr.span, `Set[${typeName(elem)}] elements`)) return { kind: "error" };
-        if (!this.refuseValueStructPlacement(elem, typeExpr.span, "collection element")) return { kind: "error" };
+        // The element IS the key: the same deferral — an accepted composite
+        // element boxes, the heap law only answers what the key-type law
+        // rejects.
+        const elemKeyOk = this.keyRefusal(elem, new Set<string>(), typeExpr.span) === undefined;
+        if (!elemKeyOk && !this.refuseHeapValue(elem, typeExpr.span, `Set[${typeName(elem)}] elements`)) return { kind: "error" };
         if (!this.checkHashable(elem, "Set elements", typeExpr.span)) return { kind: "error" };
         return { kind: "set", elem };
       }
@@ -4550,35 +4592,106 @@ class Checker {
   }
 
   /**
-   * Map keys and Set elements must be hashable: string, i32, i64, byte, char
-   * or bool. The runtime hashes the key's bytes and compares full keys, so
-   * anything without a fixed bit pattern (structs, enums, arrays, collections,
-   * floats' semantics aside, weak refs, unit) is rejected up front.
+   * Map keys and Set elements must be KEY types: the primitive leaves
+   * (string, i32, i64, byte, char, bool), `Bytes` (content-hashed like
+   * strings), or a composite — a tuple, a struct (`value struct` included) or
+   * an enum whose every member is itself a key type (`Option` and `Result`
+   * included). The table stores a deep copy of a composite key and the
+   * compiler synthesizes the hash, the equality and the copy walks for it
+   * (see `ensureKeyHelpers`), so anything without such a walk is refused up
+   * front, each with its reason: a float member (a float's bit pattern is not
+   * its value), a user `impl Eq` (the impl's equality and the field-walk hash
+   * could disagree), a self-referential shape (no bounded walk), `dyn`,
+   * closures, `Array`/`Map`/`Set`, `Weak`, `Slice`, `V128` and `unit`.
    */
   private checkHashable(t: RhoType, what: "Map keys" | "Set elements", span: Span): boolean {
-    if (t.kind === "error") return true; // poison: suppress cascading diagnostics
-    if (t.kind === "bytes") {
-      // Bytes hash and compare by content, exactly like string keys (the two
-      // objects share the len/data layout the table's text-key path reads).
+    const why = this.keyRefusal(t, new Set<string>(), span);
+    if (why === undefined) {
+      this.ensureKeyHelpers(t);
       return true;
     }
-    if (
-      t.kind === "prim" &&
-      (t.name === "string" ||
+    this.error(`${what}: ${why}`, span, "E0207");
+    return false;
+  }
+
+  /**
+   * Why `t` cannot key a hash table, or undefined when it can. The `visiting`
+   * set holds the composite names already being decided on this walk: a shape
+   * that reaches one of them again has no bounded hash walk (a `struct Node {
+   * next: Option<Node> }` key could cycle forever), so it is refused with its
+   * own reason rather than left to hang at runtime.
+   */
+  private keyRefusal(t: RhoType, visiting: Set<string>, span: Span): string | undefined {
+    if (t.kind === "error") return undefined; // poison: suppress cascading diagnostics
+    if (t.kind === "bytes") {
+      // Bytes hash and compare by content, exactly like string keys.
+      return undefined;
+    }
+    if (t.kind === "prim") {
+      if (
+        t.name === "string" ||
         t.name === "i32" ||
         t.name === "i64" ||
         t.name === "byte" ||
         t.name === "char" ||
-        t.name === "bool")
-    ) {
-      return true;
+        t.name === "bool"
+      ) {
+        return undefined;
+      }
+      if (t.name === "f32" || t.name === "f64") {
+        return `'${t.name}' cannot be hashed — a float's bit pattern is not its value (0.0 and -0.0 compare equal, NaN is not even equal to itself)`;
+      }
+      return `'${typeName(t)}' cannot be hashed`;
     }
-    this.error(
-      `${what} must be a primitive type like i32 or string; '${typeName(t)}' cannot be hashed`,
-      span,
-      "E0207",
-    );
-    return false;
+    if (t.kind === "array" || t.kind === "map" || t.kind === "set") {
+      return `'${typeName(t)}' cannot be hashed — a collection is not a fixed-size key (its elements change under the table)`;
+    }
+    if (t.kind === "weak") {
+      return `'${typeName(t)}' cannot be hashed — a weak reference can die while the entry lives`;
+    }
+    if (t.kind === "fn") {
+      return `'${typeName(t)}' cannot be hashed — a closure has no value identity`;
+    }
+    if (t.kind === "dyn") {
+      return `'${typeName(t)}' cannot be hashed — a trait object's equality lives behind its vtable, where the field walk cannot reach`;
+    }
+    if (t.kind === "struct" && isSlice(t)) {
+      return `'${typeName(t)}' cannot be hashed — a slice borrows its owner instead of owning its bytes`;
+    }
+    if (t.kind === "struct" || t.kind === "enum") {
+      const tName = typeName(t);
+      // The user-Eq wall: a type with `impl Eq` compares by the impl, while
+      // the table would hash it by the field walk — the two could disagree
+      // (hash-equal fields, impl-unequal values), so the type is not a key.
+      if (this.resolveOperatorImpl(t, "==", span) !== undefined) {
+        return `'${tName}' cannot be hashed — it carries a user 'impl Eq', so the table's field-walk hash and the impl's equality could disagree`;
+      }
+      if (visiting.has(tName)) {
+        return `'${tName}' cannot be hashed — the type reaches itself through its members, so the hash walk has no bound`;
+      }
+      visiting.add(tName);
+      let ok = true;
+      let reason: string | undefined;
+      const walk = (member: RhoType): void => {
+        if (!ok) return;
+        const why = this.keyRefusal(member, visiting, span);
+        if (why !== undefined) {
+          ok = false;
+          reason = why;
+        }
+      };
+      if (t.kind === "struct") {
+        for (const f of t.def.fields) walk(f.type);
+      } else {
+        for (const v of t.def.variants) for (const p of v.payloads) walk(p);
+      }
+      visiting.delete(tName);
+      if (ok) return undefined;
+      // The walk stops at the first offending member, so the message names
+      // the exact spot the fix goes to.
+      return `'${tName}' cannot be hashed — not every member is a key type${reason !== undefined ? ` (${reason})` : ""}`;
+    }
+    return `'${typeName(t)}' cannot be hashed`;
   }
 
   /**
@@ -9299,6 +9412,585 @@ class Checker {
   }
 
   // ------------------------------------------------------------------
+  // Synthesized composite-key walks (the Show precedent, item 8)
+  // ------------------------------------------------------------------
+
+  /**
+   * One composite key type's synthesized table walks, keyed by the BOXED key
+   * type's `typeName` in `Checker.keyHelpers`. `hash`/`eq`/`clone` name the
+   * three plain functions the synthesis registers; `boxType` is the heap key
+   * type the table stores — the composite itself, or the equivalent anonymous
+   * tuple for a `value struct` (every table operation boxes the group into
+   * that tuple, so the slot's one key word carries a pointer like every other
+   * heap key); `eqFnType` types the fn value the table probe takes for `eq`.
+   */
+  private keyHelpersFor(t: RhoType): KeyHelperSet | undefined {
+    const box = this.keyBoxType(t);
+    if (box === undefined) return undefined;
+    return this.keyHelpersMap.get(typeName(box));
+  }
+
+  /**
+   * The heap key type a table stores for `t`, or undefined when `t` is a leaf
+   * key (primitive or `Bytes`) needing no synthesized walks. A `value struct`
+   * (a fixed array included — it is one too) never rides a slot as itself:
+   * its group of locals boxes into the equivalent anonymous tuple, which the
+   * walks are synthesized over.
+   */
+  private keyBoxType(t: RhoType): StructType | EnumType | undefined {
+    if (t.kind === "struct") {
+      if (isSlice(t)) return undefined;
+      if (t.def.value === true) {
+        return this.ctx.tupleType(t.def.fields.map((f) => f.type));
+      }
+      return t;
+    }
+    if (t.kind === "enum") {
+      // An INLINE enum (EnumDef.inline) is a group of scalar locals, never
+      // a heap reference: like a value struct it boxes into the equivalent
+      // anonymous tuple the slot stores, and the walks run over that tuple.
+      if (t.def.inline === true) {
+        return this.ctx.tupleType(groupTypeMembers(t)!.map((m) => m.type));
+      }
+      return t;
+    }
+    return undefined;
+  }
+
+  /**
+   * Materialize the three table walks (`__key_hash`, `__key_eq`, `__key_clone`)
+   * for `t` when it is a composite key, registering each member's walks first —
+   * a body calls its nested composites' helpers by name, so their declarations
+   * must exist before the parent body is queued. Idempotent per boxed type.
+   */
+  private ensureKeyHelpers(t: RhoType): void {
+    const box = this.keyBoxType(t);
+    if (box === undefined) return;
+    const tName = typeName(box);
+    if (this.keyHelpersMap.has(tName) || this.keyHelpersMap.has(typeName(t))) {
+      // The walks already exist (another type instantiates the same box —
+      // `Option[i32]` and a `value struct` both box to `tuple(i32, i32)`);
+      // the raw written name may still be unregistered, and the lowerer
+      // looks the walks up by whatever spelling named the key.
+      const written = typeName(t);
+      const set = this.keyHelpersMap.get(tName);
+      if (written !== tName && set !== undefined && !this.keyHelpersMap.has(written)) {
+        this.keyHelpersMap.set(written, set);
+      }
+      return;
+    }
+    // Members first: the parent's bodies reference the nested helpers.
+    if (box.kind === "struct") {
+      for (const f of box.def.fields) this.ensureKeyHelpers(f.type);
+    } else {
+      for (const v of box.def.variants) for (const p of v.payloads) this.ensureKeyHelpers(p);
+    }
+    const hashName = `${tName}__key_hash`;
+    const eqName = `${tName}__key_eq`;
+    const cloneName = `${tName}__key_clone`;
+    if (hashName.length > Checker.MAX_MANGLED_NAME_LENGTH) return;
+    this.registerKeyHelper(
+      hashName,
+      [this.keySelfParam(box)],
+      { kind: "NamedType", name: "i32", typeArgs: [], span: showZeroSpan() },
+      box.kind === "struct" ? this.buildKeyHashStructDecl(box, hashName) : this.buildKeyHashEnumDecl(box, hashName),
+    );
+    this.registerKeyHelper(
+      eqName,
+      [this.keySelfParam(box, "a"), this.keySelfParam(box, "b")],
+      { kind: "NamedType", name: "bool", typeArgs: [], span: showZeroSpan() },
+      box.kind === "struct" ? this.buildKeyEqStructDecl(box, eqName) : this.buildKeyEqEnumDecl(box, eqName),
+    );
+    this.registerKeyHelper(
+      cloneName,
+      [this.keySelfParam(box)],
+      this.keyTypeExprFor(box),
+      box.kind === "struct" ? this.buildKeyCloneStructDecl(box, cloneName) : this.buildKeyCloneEnumDecl(box, cloneName),
+    );
+    const eqFnType: FnType = { kind: "fn", params: [box, box], ret: this.ctx.bool };
+    const set: KeyHelperSet = { hash: hashName, eq: eqName, clone: cloneName, boxType: box, eqFnType };
+    this.keyHelpersMap.set(tName, set);
+    // The written key type too, so the lowerer can look the walks up by
+    // whatever spelling named the key (a `value struct` boxes into the
+    // tuple; both names answer the same set).
+    const written = typeName(t);
+    if (written !== tName) this.keyHelpersMap.set(written, set);
+  }
+
+  /** Register one synthesized key walk as a plain (non-trait) function. */
+  private registerKeyHelper(name: string, params: Param[], returnType: TypeExpr, decl: FnDecl): void {
+    const sig: FnSignature = {
+      name,
+      nameSpan: decl.nameSpan,
+      params: params.map((p) => ({ name: p.name, type: this.resolveTypeExpr(p.type), nameSpan: p.nameSpan })),
+      returnType: this.resolveTypeExpr(returnType),
+      declSpan: decl.span,
+    };
+    // Register everywhere a user function registers, BEFORE the body is
+    // queued: nested walks (the body's own calls) may need this very
+    // declaration back.
+    this.functions.set(name, sig);
+    this.fnDecls.set(name, decl);
+    this.fnOrder.push(name);
+    this.pendingInstances.push({
+      mangled: name,
+      decl,
+      bindings: new Map<string, RhoType>(),
+      selfType: undefined,
+      paramBounds: undefined,
+      depth: this.instanceDepth + 1,
+    });
+  }
+
+  /** A synthesized walk's `self`-shaped parameter of `box`'s type. */
+  private keySelfParam(box: RhoType, name = "self"): Param {
+    return {
+      name,
+      nameSpan: showZeroSpan(),
+      type: this.keyTypeExprFor(box),
+      isSelf: name === "self",
+      span: showZeroSpan(),
+    };
+  }
+
+  /**
+   * The writable type expression resolving to a key type — `typeExprFor`'s
+   * law with one extension: a monomorphized generic struct spells its base
+   * name with the concrete arguments (`Pair[i32, string]`), the way the
+   * surface writes it, because the def's own mangled `name` is no surface
+   * form a type expression can name.
+   */
+  private keyTypeExprFor(type: RhoType): TypeExpr {
+    if (type.kind === "struct" && !type.def.isTuple && type.def.genericBase !== undefined) {
+      return {
+        kind: "NamedType",
+        name: type.def.genericBase,
+        typeArgs: (type.def.typeArgs ?? []).map((a) => this.keyTypeExprFor(a)),
+        span: showZeroSpan(),
+      };
+    }
+    return this.typeExprFor(type);
+  }
+
+  /** A fresh local name one walk body can own (`src`, `src2`, ...). */
+  private keyFresh(base: string): string {
+    const name = this.keyFreshCounter === 0 ? base : `${base}${this.keyFreshCounter}`;
+    this.keyFreshCounter += 1;
+    return name;
+  }
+
+  // The three walks' shapes, one rho program each:
+  //
+  //   hash(self)  — FNV-1a over the members: `h = (h ^ PIECE) * 16777619`
+  //                 per member, strings and Bytes through a byte loop (the
+  //                 same content law the table's own text keys follow),
+  //                 enums folding a distinct constant per variant first;
+  //   eq(a, b)    — member-wise `==` (leaves) and nested walks (composites),
+  //                 enums matching both sides variant against variant;
+  //   clone(self) — member-wise rebuild: a struct literal, a variant
+  //                 reconstruction; every nested composite through its own
+  //                 clone, Bytes through a byte copy, strings shared (they
+  //                 are immutable, so the table's copy cannot be corrupted).
+  //
+  // Equal keys fold the same member sequence, so they answer the same hash;
+  // distinct keys may fold together, and the probe's eq call settles them.
+
+  /** The `h` accumulator of a hash body: `let mut h = 2166136261;`. */
+  private keyHashAcc(): Stmt {
+    return {
+      kind: "LetStmt",
+      isMut: true,
+      name: "h",
+      nameSpan: showZeroSpan(),
+      init: { kind: "IntLitExpr", raw: "2166136261", value: 2166136261n, span: showZeroSpan() },
+      span: showZeroSpan(),
+    };
+  }
+
+  /** `h = (h ^ PIECE) * 16777619;` — one FNV fold of a hash body. */
+  private keyHashFold(piece: Expr): Stmt {
+    const z = showZeroSpan();
+    return {
+      kind: "AssignStmt",
+      target: { kind: "VarTarget", name: "h", span: z },
+      op: "=",
+      value: {
+        kind: "BinaryExpr",
+        op: "*",
+        left: {
+          kind: "BinaryExpr",
+          op: "^",
+          left: { kind: "IdentExpr", name: "h", span: z },
+          right: piece,
+          span: z,
+        },
+        right: { kind: "IntLitExpr", raw: "16777619", value: 16777619n, span: z },
+        span: z,
+      },
+      span: z,
+    };
+  }
+
+  /**
+   * The hash fold for one member of type `t` whose value reads as `member`
+   * (a field expression of the owner, a pattern binding, or — for a `value
+   * struct` member — the member's own field expression): scalars fold their
+   * value (an i64 in two 32-bit halves, a bool as its 0/1, byte and char
+   * through their widening casts), strings and Bytes fold their bytes in a
+   * loop, and a nested composite folds its own walk's answer. A `value
+   * struct` member expands into its members (read at the containing object's
+   * own offset) — the box exists only at the table operations, never inside
+   * a walk body.
+   */
+  private keyHashMember(member: Expr, t: RhoType): Stmt[] {
+    if (t.kind === "prim" && t.name === "bool") {
+      return [
+        this.keyHashFold({
+          kind: "IfExpr",
+          cond: member,
+          thenBranch: jBlock([], { kind: "IntLitExpr", raw: "1", value: 1n, span: showZeroSpan() }),
+          elseBranch: jBlock([], { kind: "IntLitExpr", raw: "0", value: 0n, span: showZeroSpan() }),
+          span: showZeroSpan(),
+        }),
+      ];
+    }
+    if (t.kind === "prim" && (t.name === "i32" || t.name === "byte" || t.name === "char")) {
+      return [this.keyHashFold(t.name === "i32" ? member : jCast(member, "i32"))];
+    }
+    if (t.kind === "prim" && t.name === "i64") {
+      // Two folds: the low half by the truncating cast, the high half shifted
+      // down first — equal 64-bit values fold the same two words in order.
+      return [
+        this.keyHashFold(jCast(member, "i32")),
+        this.keyHashFold(
+          jCast(
+            {
+              kind: "BinaryExpr",
+              op: ">>",
+              left: member,
+              right: { kind: "IntLitExpr", raw: "32", value: 32n, span: showZeroSpan() },
+              span: showZeroSpan(),
+            },
+            "i32",
+          ),
+        ),
+      ];
+    }
+    if (t.kind === "prim" && t.name === "string") {
+      return this.keyHashBytesLoop(jMethod(member, "intoBytes", []), true);
+    }
+    if (t.kind === "bytes") {
+      return this.keyHashBytesLoop(member, false);
+    }
+    if (t.kind === "struct" && t.def.value === true) {
+      const stmts: Stmt[] = [];
+      for (const f of t.def.fields) {
+        stmts.push(...this.keyHashMember(this.keyField(member, f.name), f.type));
+      }
+      return stmts;
+    }
+    const box = this.keyBoxType(t);
+    if (box === undefined) return [];
+    const helpers = this.keyHelpersMap.get(typeName(box))!;
+    return [this.keyHashFold(this.keyCall(helpers.hash, [member]))];
+  }
+
+  /** `OWNER.FIELD` — the member read one walk step spells. */
+  private keyField(owner: Expr, field: string): Expr {
+    return { kind: "FieldExpr", object: owner, field, fieldSpan: showZeroSpan(), span: showZeroSpan() };
+  }
+
+  /**
+   * The byte-fold loop one string or Bytes member's hash shares:
+   * `for srcByte in SOURCE { h = (h ^ (srcByte as i32)) * 16777619; }` —
+   * `let SRC = SOURCE;` first when the source is a call (a string's
+   * intoBytes() move), so the buffer evaluates once and the loop borrows the
+   * named binding. Locals take fresh names so several members' loops coexist
+   * in one body.
+   */
+  private keyHashBytesLoop(source: Expr, isCall: boolean): Stmt[] {
+    const z = showZeroSpan();
+    const stmts: Stmt[] = [];
+    let seq: Expr = source;
+    if (isCall) {
+      const srcName = this.keyFresh("src");
+      stmts.push(jLet(srcName, source));
+      seq = { kind: "IdentExpr", name: srcName, span: z };
+    }
+    stmts.push({
+      kind: "ForStmt",
+      name: "srcByte",
+      nameSpan: z,
+      iterable: { kind: "expr", expr: seq },
+      body: jBlock([this.keyHashFold(jCast({ kind: "IdentExpr", name: "srcByte", span: z }, "i32"))]),
+      span: z,
+    });
+    return stmts;
+  }
+
+  /** The struct hash body: fold every member in declaration order. */
+  private buildKeyHashStructDecl(box: StructType, name: string): FnDecl {
+    const self: Expr = { kind: "IdentExpr", name: "self", span: showZeroSpan() };
+    const stmts: Stmt[] = [this.keyHashAcc()];
+    for (const f of box.def.fields) stmts.push(...this.keyHashMember(this.keyField(self, f.name), f.type));
+    stmts.push(jReturn({ kind: "IdentExpr", name: "h", span: showZeroSpan() }));
+    return {
+      kind: "FnDecl",
+      isPub: false,
+      name,
+      nameSpan: showZeroSpan(),
+      params: [this.keySelfParam(box)],
+      returnType: { kind: "NamedType", name: "i32", typeArgs: [], span: showZeroSpan() },
+      body: jBlock(stmts),
+      span: showZeroSpan(),
+    };
+  }
+
+  /** The enum hash body: a per-variant fold of the tag constant, then payloads. */
+  private buildKeyHashEnumDecl(box: EnumType, name: string): FnDecl {
+    const def = box.def;
+    const base = def.genericBase ?? def.name;
+    const arms: MatchArm[] = def.variants.map((variant, vi) => {
+      const pattern = jVariantPat(
+        base,
+        variant.name,
+        variant.payloads.map((_p, pi) => jIdentPat(`a${pi}`)),
+      );
+      const stmts: Stmt[] = [
+        this.keyHashFold({ kind: "IntLitExpr", raw: String(vi), value: BigInt(vi), span: showZeroSpan() }),
+      ];
+      variant.payloads.forEach((p, pi) => {
+        stmts.push(
+          ...this.keyHashMember({ kind: "IdentExpr", name: `a${pi}`, span: showZeroSpan() }, p),
+        );
+      });
+      // The arm's value is the accumulator: every arm yields i32, so the
+      // match itself is the hash.
+      return jArm(pattern, jBlock(stmts, { kind: "IdentExpr", name: "h", span: showZeroSpan() }));
+    });
+    return {
+      kind: "FnDecl",
+      isPub: false,
+      name,
+      nameSpan: showZeroSpan(),
+      params: [this.keySelfParam(box)],
+      returnType: { kind: "NamedType", name: "i32", typeArgs: [], span: showZeroSpan() },
+      body: jBlock([this.keyHashAcc(), jReturn(jMatch({ kind: "IdentExpr", name: "self", span: showZeroSpan() }, arms))]),
+      span: showZeroSpan(),
+    };
+  }
+
+  /**
+   * The member-wise equality one `eq` body spells for two members whose
+   * values read as `aMember`/`bMember`: leaves compare with `==`, nested
+   * composites call their own walk, a `value struct` member expands into its
+   * members.
+   */
+  private keyEqMember(aMember: Expr, bMember: Expr, t: RhoType): Expr[] {
+    if (t.kind === "struct" && t.def.value === true) {
+      const parts: Expr[] = [];
+      for (const f of t.def.fields) {
+        parts.push(...this.keyEqMember(this.keyField(aMember, f.name), this.keyField(bMember, f.name), f.type));
+      }
+      return parts;
+    }
+    const box = this.keyBoxType(t);
+    if (box !== undefined) {
+      const helpers = this.keyHelpersMap.get(typeName(box))!;
+      return [this.keyCall(helpers.eq, [aMember, bMember])];
+    }
+    return [{ kind: "BinaryExpr", op: "==", left: aMember, right: bMember, span: showZeroSpan() }];
+  }
+
+  /** The struct eq body: every member equal, `&&`-joined. */
+  private buildKeyEqStructDecl(box: StructType, name: string): FnDecl {
+    const a: Expr = { kind: "IdentExpr", name: "a", span: showZeroSpan() };
+    const b: Expr = { kind: "IdentExpr", name: "b", span: showZeroSpan() };
+    let tail: Expr;
+    if (box.def.fields.length === 0) {
+      tail = { kind: "BoolLitExpr", value: true, span: showZeroSpan() };
+    } else {
+      let parts: Expr[] = [];
+      for (const f of box.def.fields) parts.push(...this.keyEqMember(this.keyField(a, f.name), this.keyField(b, f.name), f.type));
+      tail = parts.reduce((l, r) => ({
+        kind: "BinaryExpr",
+        op: "&&",
+        left: l,
+        right: r,
+        span: showZeroSpan(),
+      }));
+    }
+    return {
+      kind: "FnDecl",
+      isPub: false,
+      name,
+      nameSpan: showZeroSpan(),
+      params: [this.keySelfParam(box, "a"), this.keySelfParam(box, "b")],
+      returnType: { kind: "NamedType", name: "bool", typeArgs: [], span: showZeroSpan() },
+      body: jBlock([], tail),
+      span: showZeroSpan(),
+    };
+  }
+
+  /** The enum eq body: match both sides, equal variants compare payloads. */
+  private buildKeyEqEnumDecl(box: EnumType, name: string): FnDecl {
+    const def = box.def;
+    const base = def.genericBase ?? def.name;
+    const arms: MatchArm[] = def.variants.map((variant) => {
+      const pattern = jVariantPat(
+        base,
+        variant.name,
+        variant.payloads.map((_p, pi) => jIdentPat(`a${pi}`)),
+      );
+      const innerArms: MatchArm[] = def.variants.map((inner) => {
+        const innerPattern = jVariantPat(
+          base,
+          inner.name,
+          inner.payloads.map((_p, pi) => jIdentPat(`b${pi}`)),
+        );
+        let body: Expr;
+        if (inner.name !== variant.name) {
+          body = { kind: "BoolLitExpr", value: false, span: showZeroSpan() };
+        } else if (variant.payloads.length === 0) {
+          body = { kind: "BoolLitExpr", value: true, span: showZeroSpan() };
+        } else {
+          const parts = variant.payloads.map((p, pi) => this.keyEqMember(
+            { kind: "IdentExpr", name: `a${pi}`, span: showZeroSpan() },
+            { kind: "IdentExpr", name: `b${pi}`, span: showZeroSpan() },
+            p,
+          )).flat();
+          body = parts.reduce((l, r) => ({
+            kind: "BinaryExpr",
+            op: "&&",
+            left: l,
+            right: r,
+            span: showZeroSpan(),
+          }));
+        }
+        return jArm(innerPattern, body);
+      });
+      return jArm(pattern, jMatch({ kind: "IdentExpr", name: "b", span: showZeroSpan() }, innerArms));
+    });
+    return {
+      kind: "FnDecl",
+      isPub: false,
+      name,
+      nameSpan: showZeroSpan(),
+      params: [this.keySelfParam(box, "a"), this.keySelfParam(box, "b")],
+      returnType: { kind: "NamedType", name: "bool", typeArgs: [], span: showZeroSpan() },
+      body: jBlock([], jMatch({ kind: "IdentExpr", name: "a", span: showZeroSpan() }, arms)),
+      span: showZeroSpan(),
+    };
+  }
+
+  /**
+   * The member-wise clone one `clone` body spells for a member of type `t`
+   * read from `owner`: scalars copy, strings share (immutable), Bytes copy
+   * byte-wise through a block, nested composites call their own walk, and a
+   * `value struct` member rebuilds through its members.
+   */
+  private keyCloneMember(owner: Expr, t: RhoType): Expr {
+    if (t.kind === "bytes") {
+      // Deep copy: the only member kind whose content can mutate through
+      // another reference, so the table's copy must own its bytes.
+      const z = showZeroSpan();
+      const srcName = this.keyFresh("src");
+      const outName = this.keyFresh("out");
+      const iName = this.keyFresh("i");
+      const src = { kind: "IdentExpr" as const, name: srcName, span: z };
+      const out = { kind: "IdentExpr" as const, name: outName, span: z };
+      const i = { kind: "IdentExpr" as const, name: iName, span: z };
+      return jBlock([
+        jLet(srcName, owner),
+        jLetMut(outName, this.keyCall("Bytes.new", [])),
+        jLetMut(iName, { kind: "IntLitExpr", raw: "0", value: 0n, span: z }),
+        jWhile(
+          { kind: "BinaryExpr", op: "<", left: i, right: jMethod(src, "len", []), span: z },
+          jBlock([
+            { kind: "ExprStmt", expr: jMethod(out, "push", [jMethod(src, "get", [i])]), hasSemi: true, span: z },
+            { kind: "AssignStmt", target: { kind: "VarTarget", name: iName, span: z }, op: "+=", value: { kind: "IntLitExpr", raw: "1", value: 1n, span: z }, span: z },
+          ]),
+        ),
+      ], out);
+    }
+    if (t.kind === "struct" && t.def.value === true) {
+      return this.structLitFor(t.def, (f) => this.keyCloneMember({ kind: "FieldExpr", object: owner, field: f.name, fieldSpan: showZeroSpan(), span: showZeroSpan() }, f.type));
+    }
+    const box = this.keyBoxType(t);
+    if (box === undefined) return owner;
+    const helpers = this.keyHelpersMap.get(typeName(box))!;
+    return this.keyCall(helpers.clone, [owner]);
+  }
+
+  /** The struct clone body: rebuild field-wise. */
+  private buildKeyCloneStructDecl(box: StructType, name: string): FnDecl {
+    const self: Expr = { kind: "IdentExpr", name: "self", span: showZeroSpan() };
+    const tail =
+      box.def.isTuple === true
+        ? { kind: "TupleExpr" as const, elems: box.def.fields.map((f) => this.keyCloneMember(this.keyField(self, f.name), f.type)), span: showZeroSpan() }
+        : this.structLitFor(box.def, (f) => this.keyCloneMember(this.keyField(self, f.name), f.type));
+    return {
+      kind: "FnDecl",
+      isPub: false,
+      name,
+      nameSpan: showZeroSpan(),
+      params: [this.keySelfParam(box)],
+      returnType: this.typeExprFor(box),
+      body: jBlock([], tail),
+      span: showZeroSpan(),
+    };
+  }
+
+  /** The enum clone body: reconstruct the matched variant's payloads. */
+  private buildKeyCloneEnumDecl(box: EnumType, name: string): FnDecl {
+    const def = box.def;
+    const base = def.genericBase ?? def.name;
+    const arms: MatchArm[] = def.variants.map((variant) => {
+      const pattern = jVariantPat(
+        base,
+        variant.name,
+        variant.payloads.map((_p, pi) => jIdentPat(`a${pi}`)),
+      );
+      const body = this.keyCall(jPath(base, variant.name), variant.payloads.map((_p, pi) => this.keyCloneMember({ kind: "IdentExpr", name: `a${pi}`, span: showZeroSpan() }, _p)));
+      return jArm(pattern, body);
+    });
+    return {
+      kind: "FnDecl",
+      isPub: false,
+      name,
+      nameSpan: showZeroSpan(),
+      params: [this.keySelfParam(box)],
+      returnType: this.typeExprFor(box),
+      body: jBlock([], jMatch({ kind: "IdentExpr", name: "self", span: showZeroSpan() }, arms)),
+      span: showZeroSpan(),
+    };
+  }
+
+  /** A plain-name call expression (`T.__key_hash(x)`, `Bytes.new()`). */
+  private keyCall(callee: string | Expr, args: Expr[]): Expr {
+    const calleeExpr = typeof callee === "string"
+      ? callee.includes(".")
+        ? ({ kind: "PathExpr", segments: callee.split("."), span: showZeroSpan() } as Expr)
+        : ({ kind: "IdentExpr", name: callee, span: showZeroSpan() } as Expr)
+      : callee;
+    return { kind: "CallExpr", callee: calleeExpr, args, span: showZeroSpan() };
+  }
+
+  /** A struct literal for `def`, field values built per field. */
+  private structLitFor(def: StructDef, value: (f: { name: string; type: RhoType }) => Expr): Expr {
+    return {
+      kind: "StructLitExpr",
+      name: def.genericBase ?? def.name,
+      nameSpan: showZeroSpan(),
+      ...(def.genericBase !== undefined
+        ? { typeArgs: (def.typeArgs ?? []).map((a) => this.keyTypeExprFor(a)) }
+        : {}),
+      fields: def.fields.map((f) => ({ name: f.name, nameSpan: showZeroSpan(), value: value(f), span: showZeroSpan() })),
+      span: showZeroSpan(),
+    };
+  }
+
+  // ------------------------------------------------------------------
   // Synthesized ToJson / FromJson impls (the Show precedent, item 32/37)
   // ------------------------------------------------------------------
 
@@ -12595,8 +13287,15 @@ class Checker {
       }
       // keys()/values() materialize a snapshot array of the table's live
       // entries (slot order, i.e. hash-table order): iterating one is safe
-      // even when the body mutates the map.
+      // even when the body mutates the map. A value-struct key has no
+      // snapshot: the array's slots would have to hold the group, and the
+      // collection-element law refuses that placement — iterate the table
+      // itself instead (`for k in m` unboxes each entry's stored copy).
       if (methodName === "keys" && expr.args.length === 0) {
+        if (isValueStruct(recvType.key)) {
+          this.refuseValueStructPlacement(recvType.key, expr.span, "collection element");
+          return { kind: "error" };
+        }
         this.builtinCalls.set(expr, { kind: "map_keys", isMethod: true, typeArgs: [recvType.key, recvType.val] });
         return { kind: "array", elem: recvType.key };
       }
@@ -15388,10 +16087,16 @@ class Checker {
       const kt = this.checkExpr(entry.key, keyType);
       if (kt.kind === "error") continue;
       if (keyType === undefined) {
-        // The first key decides. Hashable keys only: a heap object other than
-        // a string or Bytes cannot ride the hash table, and unify reports it.
-        this.refuseHeapValue(kt, entry.key.span, `map literal '${typeName(kt)}' key`);
-        this.refuseValueStructPlacement(kt, entry.key.span, "collection element");
+        // The first key decides. Hashable keys only: the key-type law decides
+        // — an accepted composite key boxes (an inline enum into the
+        // equivalent tuple), so it skips the two placement laws; what the law
+        // refuses answers through refuseHeapValue/refuseValueStructPlacement
+        // or the keyRefusal walk the table instantiation runs.
+        const litKeyOk = this.keyRefusal(kt, new Set<string>(), entry.key.span) === undefined;
+        if (!litKeyOk) {
+          this.refuseHeapValue(kt, entry.key.span, `map literal '${typeName(kt)}' key`);
+          this.refuseValueStructPlacement(kt, entry.key.span, "collection element");
+        }
         keyType = kt;
       } else {
         this.unify(kt, keyType, entry.key.span, "map literal key");
@@ -15431,8 +16136,14 @@ class Checker {
       for (let i = 1; i < expr.elems.length; i++) this.checkExpr(expr.elems[i]!, undefined);
       return { kind: "error" };
     }
-    this.refuseHeapValue(firstType, expr.elems[0]!.span, `set literal of '${typeName(firstType)}' elements`);
-    this.refuseValueStructPlacement(firstType, expr.elems[0]!.span, "collection element");
+    // The element IS the key: an accepted composite element (the key-type
+    // law) boxes, so it skips the two placement laws; what the law refuses
+    // answers through them or the keyRefusal walk.
+    const setElemOk = this.keyRefusal(firstType, new Set<string>(), expr.elems[0]!.span) === undefined;
+    if (!setElemOk) {
+      this.refuseHeapValue(firstType, expr.elems[0]!.span, `set literal of '${typeName(firstType)}' elements`);
+      this.refuseValueStructPlacement(firstType, expr.elems[0]!.span, "collection element");
+    }
     for (let i = 1; i < expr.elems.length; i++) {
       const t = this.checkExpr(expr.elems[i]!, firstType);
       if (t.kind !== "error") {
@@ -19443,6 +20154,7 @@ export function checkModule(
     operatorCalls: checker.operatorCalls,
     showCalls: checker.showCalls,
     showDefaults: checker.showDefaults,
+    keyHelpers: checker.keyHelpersMap,
     mainErrShow: checker.mainErrShow,
     compoundAssignCalls: checker.compoundAssignCalls,
     overloadCalls: checker.overloadCalls,

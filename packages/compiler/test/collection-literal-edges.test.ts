@@ -231,22 +231,17 @@ describe("literals: the map key law", () => {
     );
   });
 
-  it("an unhashable key type is rejected with the hash rule named", () => {
-    // The annotation must spell the unhashable key type: with a hashable
-    // annotation the ordinary key type error fires instead (pinned above).
-    for (const [keyType, spelled] of [
-      ["f64", "'f64'"],
-      ["Array[i32]", "'Array[i32]'"],
-      ["Set[i32]", "'Set[i32]'"],
-      ["Map[i32, i32]", "'Map[i32, i32]'"],
-      ["(i32, i32)", "'(i32, i32)'"],
-    ] as const) {
+  it("an unhashable key type is rejected with the reason named", () => {
+    // The annotation must spell the unhashable key type: with a key-typed
+    // annotation the law accepts it (tuples, structs and enums of key types
+    // key tables now — see structural-keys.test.ts).
+    for (const keyType of ["f64", "Array[i32]", "Set[i32]", "Map[i32, i32]"]) {
       const diag = reject(
         `fn main() -> i32 { let m: Map[${keyType}, i32] = Map.new(); return 0; }`,
-        "Map keys must be a primitive type",
+        "Map keys:",
       );
       assert.ok(
-        diag.message.includes(`${spelled} cannot be hashed`),
+        diag.message.includes(`'${keyType}' cannot be hashed`),
         `key type ${keyType}: ${diag.message}`,
       );
     }

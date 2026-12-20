@@ -183,7 +183,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
     `);
     assert.equal(set.ok, false);
     assert.ok(
-      set.diagnostics.some((d) => d.message.includes("Set elements must be")),
+      set.diagnostics.some((d) => d.message.includes("Set elements:")),
       JSON.stringify(set.diagnostics),
     );
     const map = check(`
@@ -194,7 +194,7 @@ describe("f32 collections: word-slot ride with call-boundary bit-casts", () => {
     `);
     assert.equal(map.ok, false);
     assert.ok(
-      map.diagnostics.some((d) => d.message.includes("Map keys must be")),
+      map.diagnostics.some((d) => d.message.includes("Map keys:")),
       JSON.stringify(map.diagnostics),
     );
   });

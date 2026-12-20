@@ -1580,7 +1580,11 @@ fn main() -> i32 {
   ["tco/match-heap-param", 'enum E {\n  Leaf(i32),\n  Node(i32, E)\n}\nfn walk(e: E, acc: i32) -> i32 {\n  match e {\n    E.Leaf(_) => {\n      return acc;\n    }\n    E.Node(v, rest) => {\n      return walk(rest, acc + v);\n    }\n  }\n}\nfn main() -> i32 {\n  let e = E.Node(1, E.Node(2, E.Node(3, E.Leaf(4))));\n  return walk(e, 0);\n}\n', "", 6],
 
   // ---- legacy guards ----
-  ["legacy/map-key-reject", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let m: Map[P, i32] = Map.new();\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  // The legacy map-key refusal became item 8's composite-key law: a struct
+  // whose members are key types keys the table (boxed, walked, deep-copied).
+  // The refusal space lives in the keys/* probes (float members, user impl
+  // Eq, self-referential shapes).
+  ["legacy/map-key-reject", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let mut m: Map[P, i32] = Map.new();\n  m.set(P { x: 3 }, 9);\n  return m.getOr(P { x: 3 }, 0);\n}\n', "", 9],
   ["legacy/import-reject", 'import std.io;\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
 
   // ---- adversarial audit: lexer & literal laws ----
@@ -9100,5 +9104,33 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
+
+  // Structural Map/Set keys: the composite-key law through the real
+  // pipeline. Each probe compiles the synthesized per-type walks (hash, eq,
+  // clone) and runs the table operations; the leak check after every run is
+  // the live-object law (the staged clones and eq closures all die once).
+
+  // A struct key: insert, hit, member-distinguished miss, overwrite, remove,
+  // iterate; then the mutation law — the caller's object changed after the
+  // insert leaves the entry findable under its old content.
+  ["keys/struct-key-law", 'struct P {\n  x: i32,\n  y: i32,\n}\nfn main() -> i32 {\n  let mut m: Map[P, i32] = Map.new();\n  m.set(P { x: 1, y: 2 }, 10);\n  m.set(P { x: 3, y: 4 }, 20);\n  m.set(P { x: 1, y: 2 }, 11);\n  let hit = m.getOr(P { x: 1, y: 2 }, -1);\n  let miss = m.getOr(P { x: 1, y: 3 }, -1);\n  let mate = m.getOr(P { x: 3, y: 4 }, -1);\n  let had = m.remove(P { x: 1, y: 2 });\n  let mut walked = 0;\n  for kv in m {\n    walked += kv.1;\n  }\n  if hit != 11 || miss != -1 || mate != 20 || !had {\n    return 1;\n  }\n  if walked != 20 || m.len() != 1 {\n    return 2;\n  }\n  let mut p = P { x: 5, y: 6 };\n  m.set(p, 7);\n  p.x = 99;\n  if m.getOr(P { x: 5, y: 6 }, -1) != 7 {\n    return 3;\n  }\n  if m.getOr(p, -1) != -1 {\n    return 4;\n  }\n  0\n}\n', "", 0],
+
+  // Tuple, enum (payload and fieldless variants), Option and Result keys on
+  // one map family, wide-value tables included: the probe mixes narrow and
+  // i64 values so the composite ops run on both slot layouts.
+  ["keys/tuple-enum-option-keys", 'enum Shape {\n  Pt(i32, i32),\n  Ring(i32),\n  Unit,\n}\nfn main() -> i32 {\n  let mut t: Map[(i32, string), i32] = Map.new();\n  t.set((1, "a"), 10);\n  t.set((2, "b"), 20);\n  let tHit = t.getOr((1, "a"), -1);\n  let tMiss = t.getOr((1, "b"), -1);\n  let tHad = t.remove((1, "a"));\n  let mut e: Map[Shape, i32] = Map.new();\n  e.set(Shape.Pt(1, 2), 1);\n  e.set(Shape.Ring(9), 2);\n  e.set(Shape.Unit, 3);\n  let eSum = e.getOr(Shape.Pt(1, 2), 0) + e.getOr(Shape.Ring(9), 0) + e.getOr(Shape.Unit, 0) + e.getOr(Shape.Pt(2, 1), 0) + e.getOr(Shape.Ring(2), 0);\n  let mut o: Map[Option[i32], i32] = Map.new();\n  o.set(Option.None, 1);\n  o.set(Option.Some(5), 2);\n  let oSum = o.getOr(Option.None, 0) + o.getOr(Option.Some(5), 0) + o.getOr(Option.Some(6), 0);\n  let mut w: Map[(i32, i32), i64] = Map.new();\n  w.set((7, 8), 30i64);\n  let wHit = w.getOr((7, 8), 0i64) == 30i64 && w.remove((7, 8));\n  if tHit != 10 || tMiss != -1 || !tHad {\n    return 1;\n  }\n  if eSum != 6 || oSum != 3 || !wHit {\n    return 2;\n  }\n  0\n}\n', "", 0],
+
+  // A Bytes member copies deep: the stored key keeps its pre-mutation
+  // content, and the mutated content no longer matches.
+  ["keys/bytes-member-deep-copy", 'struct Tag {\n  name: string,\n  blob: Bytes,\n}\nfn main() -> i32 {\n  let mut m: Map[Tag, i32] = Map.new();\n  let mut b = Bytes.new();\n  b.push(1);\n  b.push(2);\n  m.set(Tag { name: "x", blob: b }, 7);\n  b.push(3);\n  let mut probe = Bytes.new();\n  probe.push(1);\n  probe.push(2);\n  let kept = m.getOr(Tag { name: "x", blob: probe }, -1);\n  let stale = m.getOr(Tag { name: "x", blob: b }, -1);\n  if kept == 7 && stale == -1 {\n    0\n  } else {\n    1\n  }\n}\n', "", 0],
+
+  // A value struct keys member-wise: set, getOr, whole-pair and flat pair
+  // iteration, remove, and a deduping set. The group boxes into the
+  // equivalent tuple at every operation, so the caller's members mutated
+  // after insertion miss exactly like a heap struct's do.
+  ["keys/value-struct-key", 'value struct V {\n  x: i32,\n  y: i32,\n}\nfn main() -> i32 {\n  let mut m: Map[V, i32] = Map.new();\n  let mut v = V { x: 1, y: 2 };\n  m.set(v, 5);\n  v.x = 77;\n  let got = m.getOr(V { x: 1, y: 2 }, -1);\n  let stale = m.getOr(v, -1);\n  let mut walked = 0;\n  for kv in m {\n    walked += kv.0.x + kv.0.y + kv.1;\n  }\n  let mut flat = 0;\n  for (k, val) in m {\n    flat += k.x + k.y + val;\n  }\n  let had = m.remove(V { x: 1, y: 2 });\n  let mut s: Set[V] = Set.new();\n  s.add(V { x: 1, y: 1 });\n  s.add(V { x: 1, y: 1 });\n  if got != 5 || stale != -1 || walked != 8 || flat != 8 || !had || s.len() != 1 {\n    return 1;\n  }\n  0\n}\n', "", 0],
+
+  // Map and set literals spell composite keys through the same staging.
+  ["keys/composite-literals", 'struct P {\n  x: i32,\n  y: i32,\n}\nenum E {\n  A,\n  B(i32),\n}\nfn main() -> i32 {\n  let m: Map[P, i32] = { P { x: 1, y: 2 }: 10, P { x: 3, y: 4 }: 20 };\n  let s: Set[E] = { E.A, E.B(1), E.B(1) };\n  let v = m.getOr(P { x: 3, y: 4 }, 0);\n  if v == 20 && s.len() == 2 && m.len() == 2 {\n    0\n  } else {\n    1\n  }\n}\n', "", 0],
 
 ];

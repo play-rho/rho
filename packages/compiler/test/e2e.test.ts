@@ -2947,14 +2947,11 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
     assert.equal(liveObjects, 0);
   });
 
-  it("map and set reject every non-hashable key with the same message shape", async () => {
+  it("map and set reject every non-key type with the reason named; composites of key types compile", async () => {
     for (const [key, what] of [
       ["f64", "'f64'"],
       ["f32", "'f32'"],
       ["Array[i32]", "'Array[i32]'"],
-      // Option[i32] refuses earlier as a collection element (E0223 — the
-      // inline-enum law), so the hashable-key row carries a boxed Option.
-      ["Result[i32, string]", "'Result[i32, string]'"],
       ["(i32) -> i32", undefined],
     ] as const) {
       const map = compile(`fn main() -> i32 { let m: Map[${key}, i32] = map_new(); return 0; }`);
@@ -2962,8 +2959,8 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
       assert.ok(
         map.diagnostics.some(
           (d) =>
-            d.message.startsWith("Map keys must be a primitive type like i32 or string; ") &&
-            d.message.endsWith(" cannot be hashed"),
+            d.message.startsWith("Map keys: ") &&
+            d.message.includes(" cannot be hashed"),
         ),
         `Map[${key}]: ${JSON.stringify(map.diagnostics)}`,
       );
@@ -2976,24 +2973,29 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
       const set = compile(`fn main() -> i32 { let s: Set[${key}] = set_new(); return 0; }`);
       assert.equal(set.ok, false, `Set[${key}] must not compile`);
       assert.ok(
-        set.diagnostics.some((d) => d.message.startsWith("Set elements must be a primitive type")),
+        set.diagnostics.some((d) => d.message.startsWith("Set elements: ")),
         JSON.stringify(set.diagnostics),
       );
     }
-    // A user struct and a user enum are equally unhashable, by name.
+    // A struct, an enum and Option over a key type are KEYS now: the table
+    // synthesizes the member walks. A struct with a user `impl Eq` stays
+    // refused, with the reason spelled.
     const struct = compile(
       "struct P { x: i32 }\nfn main() -> i32 { let m: Map[P, i32] = map_new(); return 0; }",
     );
-    assert.equal(struct.ok, false);
-    assert.ok(struct.diagnostics.some((d) => d.message.includes("'P' cannot be hashed")));
-    // A payload-less enum is INLINE now, so the map-key spelling refuses
-    // earlier as a collection element (E0223); the hashable-key law keeps a
-    // boxed enum for its pin.
+    assert.equal(struct.ok, true, JSON.stringify(struct.diagnostics));
     const enumKey = compile(
-      "enum E { A, B(string) }\nfn main() -> i32 { let m: Map[E, i32] = map_new(); return 0; }",
+      "enum E { A, B }\nfn main() -> i32 { let m: Map[E, i32] = map_new(); return 0; }",
     );
-    assert.equal(enumKey.ok, false);
-    assert.ok(enumKey.diagnostics.some((d) => d.message.includes("'E' cannot be hashed")));
+    assert.equal(enumKey.ok, true, JSON.stringify(enumKey.diagnostics));
+    const eq = compile(
+      "struct P { x: i32 }\nimpl Eq for P { fn eq(self, other: P) -> bool { return self.x == other.x; } }\nfn main() -> i32 { let m: Map[P, i32] = map_new(); return 0; }",
+    );
+    assert.equal(eq.ok, false);
+    assert.ok(
+      eq.diagnostics.some((d) => d.message.includes("'P' cannot be hashed") && d.message.includes("impl Eq")),
+      JSON.stringify(eq.diagnostics),
+    );
   });
 
   it("the rejected ends of the cast table carry their exact messages", async () => {

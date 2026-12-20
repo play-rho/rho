@@ -163,6 +163,7 @@
   重置计数器，陷阱后的重入依旧干净。
 
 ### 新增
+<<<<<<< ours
 - **诊断码注册表与生成的错误索引——每个代码都有解释，处处可达** ——
   编译器的诊断表现在是机器可读的注册表
   （`@play-rho/compiler/diagnostics`）：每个已分配代码一行，携带稳定短
@@ -230,6 +231,38 @@
   执持法则；能力清单把 canvas 归入其宿主组（docs/status.md 的
   `## canvas`、spec 的导入表面表与其新增的主机画布一节、指南的
   读宿主单元段落）。单元以 1.0.0 发布。
+=======
+- **结构化 `Map`/`Set` 键——用户类型经由编译器合成的遍历为表供键**——
+  键类型法则从六个原始叶子与 `Bytes` 扩大到每个成员都是键类型的复合
+  类型：元组、结构体（`value struct` 也在内）与枚举（`Option` 与
+  `Result` 也在内）。检查器在 `Map[K, V]`/`Set[K]` 注解处递归检查该
+  法则，并为每个键类型合成三个遍历（Show 合成的形状）：`T__key_hash`
+  （对成员做 FNV-1a，字符串与 `Bytes` 按内容，枚举先折叠每个变体一个
+  独立常量再折其载荷）、`T__key_eq`（逐成员 `==`，枚举按变体对变体
+  匹配）与 `T__key_clone`（逐成员重建；字符串共享、`Bytes` 逐字节
+  复制、嵌套复合体走自己的遍历）。`value struct` 键在每次操作时逐成员
+  装箱为等价的匿名元组——槽位的一个键字像其他堆键一样携带指针，类型
+  标签记为键-堆，让释放遍历回收暂存的拷贝；迭代（`for`）解箱进绑定，
+  而 `keys()` 拒绝快照（`Array` 装不下一个组）。每次插入深拷贝其键
+  （`T__key_clone`），因此之后经由调用者的引用写入不会损坏条目，表
+  释放后活跃对象计数归零。拒绝保持 E0207 并各自点名理由：用户
+  `impl Eq`（impl 的相等与表的字段遍历哈希可能不一致）、浮点成员
+  （浮点的位模式不是它的值）、`dyn`、闭包、`Array`/`Map`/`Set`、
+  `weak`、`Slice`、`V128`、`unit`，以及经成员回到自身的形状（没有
+  有界的遍历）。运行时新增 `*_c` 操作族（`rho_map_set_c`/`get_c`/
+  `has_c`/`remove_c`、`rho_set_add_c`/`has_c`/`remove_c`，以及宽值
+  孪生）：表操作接收预算好的哈希与一个 eq 闭包（`T__key_eq` 之上的
+  fn 引用 thunk），探针先比哈希、仅在哈希命中时才派发闭包——相等键
+  给出相等哈希，碰撞仍按内容解决。端到端钉住：
+  `tests/language/structural-keys.test.rho`（其 std/test 检查在元组、
+  结构体与枚举键上运行插入/查找/删除/迭代、变异法则、`Bytes` 深拷贝
+  与 value struct 表面）、`packages/compiler/test/structural-keys.test.ts`
+  （带理由的法则矩阵、合成去重、`keys()` 拒绝，以及
+  `__rho_live_objects()` 归零的运行时法则）、claimcheck 注册表的
+  `keys/*` 探针，以及旧"仅原始类型"措辞携带的键法则钉子的更新
+  （`spec/overview.md` 的集合一节拼写新法则；`docs/errors.md` 与
+  `docs/status.md` 已重新生成）。
+>>>>>>> theirs
 - **`@play-rho/webpack-plugin` —— webpack 构建加入打包器故事** ——
   `packages/webpack-plugin` 下的 loader + plugin 组合：插件注入一条
   `module.rules` 规则（`enforce: "pre"`）并承载项目级选项；loader 在构建

@@ -330,9 +330,10 @@ a probe apiece in the claimcheck record.
 
 Remaining:
 
-- Iterator types and hashable key support for user types in the core unit
-  (conversions live in `std/parse`, assertions in `std/test`, the `Option`/
-  `Result` method surface is in the language).
+- Iterator types in the core unit (structural key support for user types
+  landed: tuples, structs, `value struct`s and enums key tables through the
+  compiler's synthesized walks; conversions live in `std/parse`, assertions
+  in `std/test`, the `Option`/`Result` method surface is in the language).
 - A single-producer single-consumer ring buffer (it waits for threads).
 - Secure randomness through the host (`std/random` is deterministic seeded only,
   on purpose).

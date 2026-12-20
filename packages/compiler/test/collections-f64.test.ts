@@ -397,11 +397,11 @@ describe("f64 values in collections", () => {
   describe("f64 stays out of the hashable positions", () => {
     expectCheckError(
       `fn main() -> i32 { let s: Set[f64] = set_new(); 1 }`,
-      "Set elements must be a primitive type like i32 or string; 'f64' cannot be hashed",
+      "Set elements: 'f64' cannot be hashed — a float's bit pattern is not its value (0.0 and -0.0 compare equal, NaN is not even equal to itself)",
     );
     expectCheckError(
       `fn main() -> i32 { let m: Map[f64, i32] = map_new(); 1 }`,
-      "Map keys must be a primitive type like i32 or string; 'f64' cannot be hashed",
+      "Map keys: 'f64' cannot be hashed — a float's bit pattern is not its value (0.0 and -0.0 compare equal, NaN is not even equal to itself)",
     );
   });
 });

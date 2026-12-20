@@ -969,6 +969,28 @@ const FN_RHO_TRACE_PUSH = 59;
  */
 const FN_RHO_ALLOCLOG_PUT = 60;
 const FN_RHO_ALLOCLOG_REMOVE = 61;
+/**
+ * The composite-key hash-table operations (`*_c` below, appended so the
+ * existing ordinals never move): the structural-key law's variants, one per
+ * scalar-key twin. The key rides as ONE i32 — the heap object pointer the
+ * slot stores — with its cached hash and its eq closure as two more params
+ * (see emitCompositeKeyOpsDocs); the value keeps its width family, so the
+ * map set/get twins carry the narrow, i64 and f64 forms and has/remove carry
+ * the narrow and wide-slot-stride forms. Sets have only word slots.
+ */
+const FN_RHO_MAP_SET_C = 62;
+const FN_RHO_MAP_SET8_C = 63;
+const FN_RHO_MAP_SET8F_C = 64;
+const FN_RHO_MAP_GET_C = 65;
+const FN_RHO_MAP_GET8_C = 66;
+const FN_RHO_MAP_GET8F_C = 67;
+const FN_RHO_MAP_HAS_C = 68;
+const FN_RHO_MAP_HAS8_C = 69;
+const FN_RHO_MAP_REMOVE_C = 70;
+const FN_RHO_MAP_REMOVE8_C = 71;
+const FN_RHO_SET_ADD_C = 72;
+const FN_RHO_SET_HAS_C = 73;
+const FN_RHO_SET_REMOVE_C = 74;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -994,7 +1016,7 @@ function fidx(ord: number): number {
  * and the emitter's validation pass (a scan of every included body) fails
  * first when a body still references an excluded helper.
  */
-let rtMap = new Int32Array(62).fill(-1); // one entry per `runtimeDefs` entry
+let rtMap = new Int32Array(75).fill(-1); // one entry per `runtimeDefs` entry
 
 function rt(ord: number): number {
   const idx = rtMap[ord];
@@ -7307,8 +7329,22 @@ function emitHtLoadHeader(w: ByteWriter, L: HtInsertLocals): void {
  * (used <= 0.75 * cap), so the scan terminates. `wideTable` selects the
  * 24-byte wide-value slot stride (maps whose value is i64 or f64); the probe itself
  * only reads ctrl and the key, whose offsets are the same in both layouts.
+ *
+ * `composite` switches the probe to the structural-key law: the incoming key
+ * is a heap object pointer, the slot's key field holds the stored copy's
+ * pointer, and the full-key equality dispatches through the eq closure the
+ * caller staged — the answer still lands on the operand stack, exactly where
+ * emitKeyEq64 leaves it.
  */
-function emitHtProbe(w: ByteWriter, L: HtProbeLocals, kLo: number, kHi: number, isStr: number, wideTable: boolean): void {
+function emitHtProbe(
+  w: ByteWriter,
+  L: HtProbeLocals,
+  kLo: number,
+  kHi: number,
+  isStr: number,
+  wideTable: boolean,
+  composite?: { eqClo: number; stored: number; fnIdx: number; eqType: () => number },
+): void {
   const slotSize = wideTable ? HT_SLOT_SIZE8 : HT_SLOT_SIZE;
   w.byte(OP_LOCAL_GET).u32(L.h).byte(OP_LOCAL_GET).u32(L.cap).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(L.idx);
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(L.found);
@@ -7321,7 +7357,27 @@ function emitHtProbe(w: ByteWriter, L: HtProbeLocals, kLo: number, kHi: number, 
   // Cached hash match: compare the full keys before believing it.
   w.byte(OP_LOCAL_GET).u32(L.ctrl).byte(OP_LOCAL_GET).u32(L.h).byte(OP_I32_EQ);
   w.byte(OP_IF).byte(BLOCK_VOID);
-  emitKeyEq64(w, { slot: L.slot }, kLo, kHi, isStr);
+  if (composite !== undefined) {
+    // Structural-key equality: the stored key is a heap object pointer (the
+    // slot key field's low half) and the synthesized eq dispatches through
+    // the closure object the caller staged. The closure ABI hands the env
+    // OWNED (the thunk drops it on return), so the env rides one rho_dup;
+    // both keys ride owned references too (one rho_dup each — the eq
+    // function is a plain function whose parameters die at return, so the
+    // table's copy and the caller's copy each keep their own count).
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY).byte(OP_LOCAL_SET).u32(composite.stored);
+    w.byte(OP_LOCAL_GET).u32(composite.eqClo).byte(OP_I32_LOAD).u32(2).u32(CLOSURE_FN_SLOT_OFFSET).byte(OP_LOCAL_SET).u32(composite.fnIdx);
+    w.byte(OP_LOCAL_GET).u32(composite.eqClo).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    w.byte(OP_LOCAL_GET).u32(composite.stored).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    w.byte(OP_LOCAL_GET).u32(kLo).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    w.byte(OP_LOCAL_GET).u32(composite.eqClo);
+    w.byte(OP_LOCAL_GET).u32(composite.stored);
+    w.byte(OP_LOCAL_GET).u32(kLo);
+    w.byte(OP_LOCAL_GET).u32(composite.fnIdx);
+    w.byte(OP_CALL_INDIRECT).u32(composite.eqType()).byte(0x00); // table 0
+  } else {
+    emitKeyEq64(w, { slot: L.slot }, kLo, kHi, isStr);
+  }
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(L.found);
   w.byte(OP_BR).u32(3); // break: if(eq) < if(hash) < loop < block
@@ -8063,6 +8119,334 @@ function emitRhoSetRemoveBody(dropReceiver = true): Uint8Array {
     w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   }
   w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_END);
+  return w.bytes;
+}
+
+// ---------------------------------------------------------------------------
+// Composite-key hash-table operations (`*_c`, ordinals 62+).
+//
+// The structural-key law: the compiler stages every operation before it
+// reaches the runtime — the key's deep copy (`K.clone`, so a later write
+// through the caller's reference cannot corrupt the table), the cached hash
+// (`K.hash`, the synthesized member walk) and the eq closure (`K.eq` as a fn
+// value over a capture-less reference thunk). The runtime sees a heap object
+// pointer in the key field and everything else the scalar twins do: same
+// slot layout, same probe discipline (hash first, then the full-key eq —
+// here through the closure dispatch emitHtProbe carries), same growth, same
+// RC chain. The twins' key modes (raw words, string, Bytes) have no meaning
+// here and the key is ALWAYS heap, so the kStr/kHeap params disappear; the
+// eq closure is consumed like the receiver.
+//
+// Param layouts (the twins' layouts minus the dropped key params, the hash
+// and eq slots taking their place):
+//   set:        0=m 1=k 2=h 3=eq 4=v 5=vHeap
+//   get:        0=m 1=k 2=h 3=eq 4=vHeap 5=optTypeId 6=optSize
+//   has:        0=m 1=k 2=h 3=eq          (set_has shares the body)
+//   remove:     0=m 1=k 2=h 3=eq 4=vHeap  (set_remove: no vHeap)
+//   set_add:    0=s 1=e 2=h 3=eq
+// The eq dispatch's type — (env, key, key) -> i32, the reference thunk's
+// shape — interns at body-build time; the type section serializes after
+// every body, so the index is stable.
+// ---------------------------------------------------------------------------
+
+/** The (env, key, key) -> i32 closure-dispatch signature one `_c` body calls through. */
+function compositeEqCallType(types: TypeTable): number {
+  return types.intern([ValType.I32, ValType.I32, ValType.I32], [ValType.I32]);
+}
+
+/** Cache the caller's hash param, forcing it past the two slot sentinels. */
+function emitCompositeKeyHash(w: ByteWriter, hParam: number, dst: number): void {
+  w.byte(OP_LOCAL_GET).u32(hParam).byte(OP_LOCAL_SET).u32(dst);
+  w.byte(OP_LOCAL_GET).u32(dst).byte(OP_I32_CONST).s32(2).byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(2).byte(OP_LOCAL_SET).u32(dst);
+  w.byte(OP_END);
+}
+
+/** Drop the eq closure (param `eq`) and the receiver (param 0) — the shared tail. */
+function emitCompositeTail(w: ByteWriter, eq: number): void {
+  w.byte(OP_LOCAL_GET).u32(eq).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+}
+
+/** The stored-key/fn-index locals the composite probe needs, per body. */
+interface CompositeProbeLocals {
+  stored: number;
+  fnIdx: number;
+}
+
+/** Emit `rho_map_set_c(m, k, h, eq, v, vHeap)`; `v` rides `valueSlot`'s width. */
+function emitCompositeMapSetBody(valueSlot: SlotWidth, eqType: () => number): Uint8Array {
+  const vWide = valueSlot.size === 8;
+  // params: 0=m, 1=k, 2=h, 3=eq, 4=v (i32 | i64 | f64), 5=vHeap
+  // locals: 6=h, 7=cap, 8=data, 9=idx, 10=slot, 11=ctrl, 12=tomb, 13=found,
+  //         14=stored, 15=fnIdx, 16=newCap, 17=newData, 18=i, 19=used, 20=live,
+  //         21=j, 22=rslot, 23=rctrl, 24=dslot, 25=zero
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(20).fill(ValType.I32)));
+  const L: HtInsertLocals = {
+    obj: 0, h: 6, cap: 7, data: 8, idx: 9, slot: 10, ctrl: 11, tomb: 12, found: 13, eq: -1,
+    newCap: 16, newData: 17, i: 18, used: 19, live: 20, j: 21, rslot: 22, rctrl: 23, dslot: 24,
+  };
+  const probeLocals: CompositeProbeLocals = { stored: 14, fnIdx: 15 };
+
+  emitCompositeKeyHash(w, 2, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, L.h, L.h, vWide, { eqClo: 3, ...probeLocals, eqType });
+
+  // Found — the in-place update law: the slot keeps its control word, its
+  // STORED key (the copy the insert staged — the incoming deep copy dies)
+  // and its position; only the value word changes.
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  emitHtBumpMod(w, 0);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_LOCAL_GET).u32(4);
+  if (vWide) {
+    const st = storeOp(valueSlot.wasm);
+    w.byte(st.op).u32(st.align).u32(HT_SLOT_VAL);
+  } else {
+    w.byte(OP_I32_STORE).u32(2).u32(HT_SLOT_VAL);
+  }
+  emitCompositeTail(w, 3);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // Not found: grow first if an empty-slot insert would pass the load factor.
+  w.byte(OP_LOCAL_GET).u32(L.tomb).byte(OP_I32_CONST).s32(0).byte(OP_I32_LT_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitHtGrow(w, L, valueSlot);
+  w.byte(OP_END);
+
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(25);
+  emitHtWriteEntry(w, L, 1, 25, 4, valueSlot);
+  emitHtBumpMod(w, 0);
+  emitCompositeTail(w, 3);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_map_get_c(m, k, h, eq, vHeap, optTypeId, optSize) -> optPtr`. */
+function emitCompositeMapGetBody(valueSlot: SlotWidth, eqType: () => number): Uint8Array {
+  const vWide = valueSlot.size === 8;
+  // params: 0=m, 1=k, 2=h, 3=eq, 4=vHeap, 5=optTypeId, 6=optSize
+  // locals: 7=h, 8=cap, 9=data, 10=idx, 11=slot, 12=ctrl, 13=tomb, 14=found,
+  //         15=stored, 16=fnIdx, 17=opt, 18=val (slot width), 19=used
+  const w = new ByteWriter();
+  w.raw(encodeLocals(
+    vWide
+      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32]
+      : new Array(13).fill(ValType.I32),
+  ));
+  const L: HtInsertLocals = {
+    obj: 0, h: 7, cap: 8, data: 9, idx: 10, slot: 11, ctrl: 12, tomb: 13, found: 14, eq: -1,
+    used: 19, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+  };
+  const probeLocals: CompositeProbeLocals = { stored: 15, fnIdx: 16 };
+
+  // The Option allocates up front under the None packing (variant 1 in the
+  // tag word's high half).
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_CONST).s32(1 << 16);
+  w.byte(OP_I32_ADD); // typeId < 2^16, so add and or agree
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(17);
+
+  emitCompositeKeyHash(w, 2, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, L.h, L.h, vWide, { eqClo: 3, ...probeLocals, eqType });
+
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  if (vWide) {
+    const ld = loadOp(valueSlot.wasm);
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(ld.op).u32(ld.align).u32(HT_SLOT_VAL).byte(OP_LOCAL_SET).u32(18);
+  } else {
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_VAL).byte(OP_LOCAL_SET).u32(18);
+    // Heap value: bump its refcount; the table keeps its own. (An 8-byte
+    // value is always scalar, so the wide body omits this branch.)
+    w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(18).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    w.byte(OP_END);
+  }
+  // Some: tag word = optTypeId (variant 0), payload at +12 (an 8-byte value
+  // keeps its 8-aligned slot at +16, exactly what the layout lays out).
+  w.byte(OP_LOCAL_GET).u32(17).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(TYPE_TAG_OFFSET);
+  w.byte(OP_LOCAL_GET).u32(17).byte(OP_LOCAL_GET).u32(18);
+  if (vWide) {
+    const st = storeOp(valueSlot.wasm);
+    w.byte(st.op).u32(st.align).u32(16);
+  } else {
+    w.byte(OP_I32_STORE).u32(2).u32(12);
+  }
+  w.byte(OP_END);
+
+  // The key copy was handed over on every path; the closure and the receiver
+  // likewise.
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  emitCompositeTail(w, 3);
+  w.byte(OP_LOCAL_GET).u32(17).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_map_get_co(m, k, h, eq) -> (tag, value)` — the composite-key
+ * lookup's INLINE Option flavor (the result Option type is an inline enum,
+ * EnumDef.inline): the found/not-found answer is the flat tag word
+ * (0 = Some, 1 = None, the plain variant indexes) followed by the value
+ * itself, pushed as two wasm results the caller collects into the Option
+ * group's own consecutive locals. No allocation anywhere — the stored key
+ * clone was handed over, the eq closure and the receiver drop in the tail.
+ * The value is always a scalar on this flavor (an inline Option's payload
+ * is non-heap), so no dup and no vHeap parameter.
+ */
+function emitCompositeMapGetInlineBody(valueSlot: SlotWidth, eqType: () => number): Uint8Array {
+  const vWide = valueSlot.size === 8;
+  // params: 0=m, 1=k, 2=h, 3=eq
+  // locals: 4=h, 5=cap, 6=data, 7=idx, 8=slot, 9=ctrl, 10=tomb, 11=found,
+  //         12=stored, 13=fnIdx, 14=val (slot width), 15=used, 16=tag
+  const valLocal = 14;
+  const tagLocal = 16;
+  const w = new ByteWriter();
+  w.raw(encodeLocals(
+    vWide
+      ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, valTypeByte(valueSlot.wasm), ValType.I32, ValType.I32]
+      : new Array(13).fill(ValType.I32),
+  ));
+  const L: HtInsertLocals = {
+    obj: 0, h: 4, cap: 5, data: 6, idx: 7, slot: 8, ctrl: 9, tomb: 10, found: 11, eq: -1,
+    used: 15, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+  };
+  const probeLocals: CompositeProbeLocals = { stored: 12, fnIdx: 13 };
+
+  emitCompositeKeyHash(w, 2, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, L.h, L.h, vWide, { eqClo: 3, ...probeLocals, eqType });
+
+  if (vWide) {
+    const ld = loadOp(valueSlot.wasm);
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(ld.op).u32(ld.align).u32(HT_SLOT_VAL).byte(OP_LOCAL_SET).u32(valLocal);
+  } else {
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_VAL).byte(OP_LOCAL_SET).u32(valLocal);
+  }
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_LOCAL_GET).u32(L.found);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_SET).u32(tagLocal);
+  // The key copy was handed over on every path; the closure and the receiver
+  // likewise.
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  emitCompositeTail(w, 3);
+  w.byte(OP_LOCAL_GET).u32(tagLocal);
+  w.byte(OP_LOCAL_GET).u32(valLocal);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_map_has_c(m, k, h, eq) -> i32` (set_has shares the body). */
+function emitCompositeMapHasBody(wideTable: boolean, eqType: () => number): Uint8Array {
+  // params: 0=m, 1=k, 2=h, 3=eq
+  // locals: 4=h, 5=cap, 6=data, 7=idx, 8=slot, 9=ctrl, 10=tomb, 11=found,
+  //         12=stored, 13=fnIdx, 14=used
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(11).fill(ValType.I32)));
+  const L: HtInsertLocals = {
+    obj: 0, h: 4, cap: 5, data: 6, idx: 7, slot: 8, ctrl: 9, tomb: 10, found: 11, eq: -1,
+    used: 14, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+  };
+  const probeLocals: CompositeProbeLocals = { stored: 12, fnIdx: 13 };
+
+  emitCompositeKeyHash(w, 2, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, L.h, L.h, wideTable, { eqClo: 3, ...probeLocals, eqType });
+
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  emitCompositeTail(w, 3);
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_map_remove_c(m, k, h, eq, vHeap) -> i32` and its set twin
+ * `rho_set_remove_c(s, e, h, eq) -> i32`: the probe plus the removal — a
+ * present key's slot tombstones, its stored copy and its value release, len
+ * counts out, and only that path counts a mutation.
+ */
+function emitCompositeRemoveBody(wideTable: boolean, eqType: () => number, vHeap: number | null): Uint8Array {
+  // params: 0=m, 1=k, 2=h, 3=eq, (4=vHeap for the map form)
+  // locals from 4 (set) or 5 (map): h, cap, data, idx, slot, ctrl, tomb,
+  // found, stored, fnIdx, used
+  const base = vHeap === null ? 4 : 5;
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(11).fill(ValType.I32)));
+  const L: HtInsertLocals = {
+    obj: 0, h: base, cap: base + 1, data: base + 2, idx: base + 3, slot: base + 4, ctrl: base + 5,
+    tomb: base + 6, found: base + 7, eq: -1,
+    used: base + 10, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
+  };
+  const probeLocals: CompositeProbeLocals = { stored: base + 8, fnIdx: base + 9 };
+
+  emitCompositeKeyHash(w, 2, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, L.h, L.h, wideTable, { eqClo: 3, ...probeLocals, eqType });
+
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  // Only a PRESENT key's removal is a counted mutation: removing an absent
+  // key changes nothing, so it never trips a running loop.
+  emitHtBumpMod(w, 0);
+  // Release the entry's stored key copy (always a heap object) and value.
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  if (vHeap !== null && !wideTable) {
+    w.byte(OP_LOCAL_GET).u32(vHeap).byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_VAL).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+    w.byte(OP_END);
+  }
+  w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_CTRL);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
+  w.byte(OP_END);
+  // The incoming key copy was handed over on every path: always release it.
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  emitCompositeTail(w, 3);
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_set_add_c(s, e, h, eq)` — the insert-only table twin. */
+function emitCompositeSetAddBody(eqType: () => number): Uint8Array {
+  // params: 0=s, 1=e, 2=h, 3=eq
+  // locals: 4=h, 5=cap, 6=data, 7=idx, 8=slot, 9=ctrl, 10=tomb, 11=found,
+  //         12=stored, 13=fnIdx, 14=newCap, 15=newData, 16=i, 17=used, 18=live,
+  //         19=j, 20=rslot, 21=rctrl, 22=dslot, 23=zero
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(20).fill(ValType.I32)));
+  const L: HtInsertLocals = {
+    obj: 0, h: 4, cap: 5, data: 6, idx: 7, slot: 8, ctrl: 9, tomb: 10, found: 11, eq: -1,
+    newCap: 14, newData: 15, i: 16, used: 17, live: 18, j: 19, rslot: 20, rctrl: 21, dslot: 22,
+  };
+  const probeLocals: CompositeProbeLocals = { stored: 12, fnIdx: 13 };
+
+  emitCompositeKeyHash(w, 2, L.h);
+  emitHtLoadHeader(w, L);
+  emitHtProbe(w, L, 1, L.h, L.h, false, { eqClo: 3, ...probeLocals, eqType });
+
+  // Already present: the incoming copy dies, the table keeps its own.
+  w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  emitCompositeTail(w, 3);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  w.byte(OP_LOCAL_GET).u32(L.tomb).byte(OP_I32_CONST).s32(0).byte(OP_I32_LT_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitHtGrow(w, L, WORD_SLOT); // set elements ride the key field: always word slots
+  w.byte(OP_END);
+
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(23);
+  emitHtWriteEntry(w, L, 1, 23, null, WORD_SLOT);
+  // Only a NEW element is a counted mutation: adding an element the set
+  // already holds changes nothing, so it never trips a running loop.
+  emitHtBumpMod(w, 0);
+  emitCompositeTail(w, 3);
+  w.byte(OP_END);
   return w.bytes;
 }
 
@@ -12167,6 +12551,22 @@ const RUNTIME_DEPS: number[][] = [
   /* 59 __rho_trace_push */ [], // the bump path reports OOM through __rho_trap in trap mode (added below)
   /* 60 __rho_alloclog_put */ [], // its bump path adds __rho_trap in trap OOM mode (see fixedDeps)
   /* 61 __rho_alloclog_remove */ [], // pure table writes, calls nothing
+  /* 62 rho_map_set_c */ [1, 2, 5, 49], // dup/drop of the key copies, the growth step's raw alloc + free-list class
+  /* 63 rho_map_set8_c */ [1, 2, 5, 49],
+  /* 64 rho_map_set8f_c */ [1, 2, 5, 49],
+  /* 65 rho_map_get_c */ [0, 1, 2], // the Option's alloc, the heap-value dup, the key/receiver drops
+  /* 66 rho_map_get8_c */ [0, 1, 2],
+  /* 67 rho_map_get8f_c */ [0, 1, 2],
+  /* 68 rho_map_has_c */ [1, 2],
+  /* 69 rho_map_has8_c */ [1, 2],
+  /* 70 rho_map_remove_c */ [1, 2],
+  /* 71 rho_map_remove8_c */ [1, 2],
+  /* 72 rho_set_add_c */ [1, 2, 5, 49],
+  /* 73 rho_set_has_c */ [1, 2],
+  /* 74 rho_set_remove_c */ [1, 2],
+  /* 75 rho_map_get_co */ [1, 2], // the key/receiver drops and the closure tail; no alloc, no dup
+  /* 76 rho_map_get8_co */ [1, 2],
+  /* 77 rho_map_get8f_co */ [1, 2],
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -12599,6 +12999,33 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // removes every death (the fixedDeps closure below carries the edges).
     ["__rho_alloclog_put", [I, I, I], [], false],
     ["__rho_alloclog_remove", [I], [], false],
+    // Composite-key hash-table operations (ordinals 62+, appended so the
+    // existing ordinals never move): the structural-key law's variants. The
+    // key rides ONE i32 — the heap object pointer the slot stores (the
+    // lowerer staged the deep copy) — with its cached hash and its eq
+    // closure as two more params; the scalar twins' key modes (raw words,
+    // string, Bytes) have no meaning here, and the key is always heap, so
+    // the twins' kStr/kHeap params disappear. The value keeps the scalar
+    // family's width law: the set/get twins carry narrow, i64 (`8`) and f64
+    // (`8f`) forms, has/remove carry narrow and wide-slot-stride (`8`)
+    // forms, sets keep word slots. The eq closure is consumed (dropped) by
+    // every body, exactly like the receiver and the key.
+    ["rho_map_set_c", [I, I, I, I, I, I], [], false],
+    ["rho_map_set8_c", [I, I, I, I, J, I], [], false],
+    ["rho_map_set8f_c", [I, I, I, I, F, I], [], false],
+    ["rho_map_get_c", [I, I, I, I, I, I, I], [I], true],
+    ["rho_map_get8_c", [I, I, I, I, I, I, I], [I], true],
+    ["rho_map_get8f_c", [I, I, I, I, I, I, I], [I], true],
+    ["rho_map_has_c", [I, I, I, I], [I], true],
+    ["rho_map_has8_c", [I, I, I, I], [I], true],
+    ["rho_map_remove_c", [I, I, I, I, I], [I], true],
+    ["rho_map_remove8_c", [I, I, I, I, I], [I], true],
+    ["rho_set_add_c", [I, I, I, I], [], false],
+    ["rho_set_has_c", [I, I, I, I], [I], true],
+    ["rho_set_remove_c", [I, I, I, I], [I], true],
+    ["rho_map_get_co", [I, I, I, I], [I, I], true],
+    ["rho_map_get8_co", [I, I, I, I], [I, J], true],
+    ["rho_map_get8f_co", [I, I, I, I], [I, F], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -13601,6 +14028,30 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // The alloc-log side table (see the section comment above the emitters).
     emitRhoAllocLogPutBody,
     emitRhoAllocLogRemoveBody,
+    // The composite-key operations (see the section comment above the
+    // emitters). The eq dispatch's type interns at body-build time — the
+    // type section serializes after every body, so the index is stable —
+    // and the value width picks each map twin's body exactly like the
+    // scalar family's.
+    () => emitCompositeMapSetBody(WORD_SLOT, () => compositeEqCallType(types)),
+    () => emitCompositeMapSetBody(WIDE_SLOT, () => compositeEqCallType(types)),
+    () => emitCompositeMapSetBody(F64_SLOT, () => compositeEqCallType(types)),
+    () => emitCompositeMapGetBody(WORD_SLOT, () => compositeEqCallType(types)),
+    () => emitCompositeMapGetBody(WIDE_SLOT, () => compositeEqCallType(types)),
+    () => emitCompositeMapGetBody(F64_SLOT, () => compositeEqCallType(types)),
+    () => emitCompositeMapHasBody(false, () => compositeEqCallType(types)),
+    () => emitCompositeMapHasBody(true, () => compositeEqCallType(types)),
+    () => emitCompositeRemoveBody(false, () => compositeEqCallType(types), 4),
+    () => emitCompositeRemoveBody(true, () => compositeEqCallType(types), 4),
+    () => emitCompositeSetAddBody(() => compositeEqCallType(types)),
+    () => emitCompositeMapHasBody(false, () => compositeEqCallType(types)), // rho_set_has_c
+    () => emitCompositeRemoveBody(false, () => compositeEqCallType(types), null), // rho_set_remove_c
+    // The composite-key lookup's INLINE Option flavors (see the body's
+    // comment): the result Option type is an inline enum, so the found /
+    // not-found answer lands as the flat (tag, value) pair.
+    () => emitCompositeMapGetInlineBody(WORD_SLOT, () => compositeEqCallType(types)),
+    () => emitCompositeMapGetInlineBody(WIDE_SLOT, () => compositeEqCallType(types)),
+    () => emitCompositeMapGetInlineBody(F64_SLOT, () => compositeEqCallType(types)),
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");

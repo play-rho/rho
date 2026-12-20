@@ -509,13 +509,21 @@ describe("value structs: the E0214 refusal set", () => {
     );
   });
 
-  it("refuses Map keys/values and Set elements", () => {
-    expectE0214(
+  it("a value struct keys a table (boxed member-wise); values stay refused", () => {
+    // As a KEY the group is fine: every table operation boxes it into the
+    // equivalent anonymous tuple the slot stores (structural-keys.test.ts
+    // runs the whole law). As a VALUE it would ride an Array slot — the
+    // snapshot arrays and the heap value slots — so the E0214 law holds.
+    const key = check(
       "value struct P { x: i32 }\nfn main() -> i32 { let m: Map[P, i32] = Map.new(); 0 }",
-      "collections cannot hold 'P'",
     );
-    expectE0214(
+    assert.equal(key.ok, true, JSON.stringify(key.diagnostics));
+    const setElem = check(
       "value struct P { x: i32 }\nfn main() -> i32 { let s: Set[P] = Set.new(); 0 }",
+    );
+    assert.equal(setElem.ok, true, JSON.stringify(setElem.diagnostics));
+    expectE0214(
+      "value struct P { x: i32 }\nfn main() -> i32 { let m: Map[i32, P] = Map.new(); 0 }",
       "collections cannot hold 'P'",
     );
   });

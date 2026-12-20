@@ -206,6 +206,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the counter, so re-entry after a trap stays clean.
 
 ### Added
+<<<<<<< ours
 - **the diagnostic-code registry and the generated errors index — every
   code explained, reachable from everywhere** — the compiler's diagnostics
   table is now the machine-readable registry
@@ -298,6 +299,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (docs/status.md's `## canvas`, the spec's import-surface table and its
   new host-canvas section, the guide's host-reading-units paragraph).
   The unit ships at 1.0.0.
+=======
+- **structural `Map`/`Set` keys — user types key tables through the
+  compiler's synthesized walks** — the key-type law widens from the six
+  primitive leaves and `Bytes` to every composite whose members are key
+  types: tuples, structs (`value struct` included) and enums (`Option` and
+  `Result` included). The checker checks the law recursively at the
+  `Map[K, V]`/`Set[K]` annotation and synthesizes three walks per key type
+  (the Show synthesis's shape): `T__key_hash` (FNV-1a over the members,
+  strings and `Bytes` by content, an enum folding a distinct constant per
+  variant before its payloads), `T__key_eq` (member-wise `==`, enums
+  matching variant against variant) and `T__key_clone` (a member-wise
+  rebuild; strings shared, `Bytes` copied byte-wise, nested composites
+  through their own walks). A `value struct` key boxes member-wise into the
+  equivalent anonymous tuple at every operation — the slot's one key word
+  carries a pointer like every other heap key, the type tag says key-heap so
+  the disposal walk releases the staged copies, and iteration (`for`) unboxes
+  into the binding, while `keys()` refuses the snapshot (an `Array` cannot
+  hold the group). Each insert deep-copies its key (`T__key_clone`), so a
+  later write through the caller's reference cannot corrupt the entry, and
+  the live-object count returns to zero after the table drops. The refusals
+  keep E0207 and each name their reason: a user `impl Eq` (the impl's
+  equality and the field-walk hash could disagree), a float member (a
+  float's bit pattern is not its value), `dyn`, closures, `Array`/`Map`/`Set`,
+  `weak`, `Slice`, `V128`, `unit`, and a shape that reaches itself through
+  its members (no bounded walk). The runtime gains the `*_c` operation
+  family (`rho_map_set_c`/`get_c`/`has_c`/`remove_c`, `rho_set_add_c`/
+  `has_c`/`remove_c`, plus the wide-value twins): the table operations take
+  the precomputed hash and an eq closure (a fn-reference thunk over
+  `T__key_eq`), probe hash-first and dispatch the closure only on a hash
+  match — so equal keys answer equal hashes and collisions still resolve by
+  content. Pinned end to end: `tests/language/structural-keys.test.rho`
+  (the std/test suite whose checks run insert/lookup/remove/iterate over
+  tuple, struct and enum keys, the mutation law, the Bytes deep copy and the
+  value-struct surface), `packages/compiler/test/structural-keys.test.ts`
+  (the law matrix with reasons, the synthesis dedup, the `keys()` refusal,
+  and the runtime laws with `__rho_live_objects()` at zero), the claimcheck
+  registry's `keys/*` probes, and the updated key-law pins the old
+  primitive-only wording carried (`spec/overview.md`'s collections section
+  spells the new law; `docs/errors.md` and `docs/status.md` regenerated).
+>>>>>>> theirs
 - **`@play-rho/webpack-plugin` — the webpack build joins the bundler
   story** — a loader + plugin pair under `packages/webpack-plugin`: the
   plugin wires one `module.rules` entry (`enforce: "pre"`) and carries the
