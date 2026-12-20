@@ -1,0 +1,50 @@
+// Lab kernel (strascii lane): the charAt leg over an all-ASCII document —
+// the tip-compiler half of the decode-walk measurement. One `charAt(i)` per
+// character position across a full scan; the document's flag is set, so each
+// call answers with one bounds compare plus one byte load (the character
+// index is the byte index). Its UTF-8-heavy twin,
+// `lab/strascii-charat-mixed.rho`, spells the identical scan over a document
+// whose flag is clear, where every call decodes from byte 0 — the walk the
+// flag removes, measured on the same compiler instead of a hypothetical
+// unflagged build. The pair needs only today's compiler (charAt did not
+// exist as a method when the flag landed); `lab/strascii-ab.mjs` times the
+// twins interleaved and records the wall ratio beside the call and byte
+// counts so the per-call view stays honest.
+
+fn scan(s: string) -> i64 {
+  let n = s.charsCount();
+  let mut i = 0;
+  let mut acc: i64 = 0;
+  while i < n {
+    match s.charAt(i) {
+      Some(c) => {
+        let v = c as i32;
+        acc += v as i64;
+      },
+      None => {
+        acc += 1114111;
+      },
+    }
+    i += 1;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  let mut doc = "";
+  let mut k = 0;
+  while k < 93 {
+    doc += "the quick brown fox jumps over the lazy dog\n";
+    k += 1;
+  }
+  let mut acc: i64 = 0;
+  let mut r = 0;
+  while r < 400 {
+    let copy = doc;
+    acc += scan(copy);
+    r += 1;
+  }
+  println("charat-ascii ${acc}");
+  println("len ${doc.len()}");
+  0
+}
