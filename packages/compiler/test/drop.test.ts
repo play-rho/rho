@@ -469,8 +469,10 @@ describe("drop hooks: the byte-identity law", () => {
   // master f501a32c's compiler for these exact sources; a red here means
   // codegen moved for programs that carry no Drop impl — re-record only
   // after verifying the move is intended and hook-free shapes stay honest.
+  // ABI v6's capability list moved every pin +1 (an empty list is one count
+  // byte) and re-hashed them; the code sections are untouched.
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
-    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 454, sha256: "04ab77fa184058c000b1ee3a737b587a87e13971221ea8ff4159972821fec161" },
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 455, sha256: "8ceb35857a7910b0baa7f2acd5b0eb01c4585ad053de99d07772c88e5fe3796c" },
     {
       name: "structs",
       source: `struct Node { n: i32, next: Option[Node] }
@@ -490,8 +492,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5055,
-      sha256: "9269313bf8755dc1fb1ad368c4c27d77fecabd0e0f4ebc76bb7c0bf1cfa04afe",
+      bytes: 5056,
+      sha256: "86813c844bd41c0299da6fe00e299bfc0ccd8e96f63caa6f6b4398be2f3a9d66",
     },
     {
       name: "weak",
@@ -505,8 +507,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3325,
-      sha256: "67a89886daa4d5db5570b367de5d214aa6bd6bd61e916f0d510ef41e19cc3d5a",
+      bytes: 3326,
+      sha256: "dccc827b0aed64aa3740f5bcf0d16883f12de611f544e362789edaafae1aee86",
     },
     {
       name: "strings",
@@ -532,8 +534,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 6342,
-      sha256: "442749efe15b46e6ca39ca30866e6bafde46719a9643433ec7d1e623ab822ef4",
+      bytes: 6343,
+      sha256: "c877a18cd94db48f90303a34316b36edd2f05c1b5383f37e39bdbbc9d9b32c2e",
     },
   ];
 

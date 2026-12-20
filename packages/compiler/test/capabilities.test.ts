@@ -1,0 +1,339 @@
+/**
+ * The capability design's pins (todo 34): the conditional-compilation
+ * selection law (`#[cfg]` / `#[cfg(not)]` — the build compiles exactly the
+ * variants its features select, and a use of a dropped name is the ordinary
+ * undefined-name error naming the variant), the stated-contract law
+ * (`#[requires]` / `#![requires]` — the item stays defined under every
+ * build, and a build whose features lack the capability refuses the use
+ * with E0213 naming the capability and the flag), the capability inference
+ * (extern namespaces -> host groups, V128 -> simd, stated contracts ->
+ * recorded tiers), and the ABI v6 recording (features then capabilities in
+ * canonical order in the `rho_abi` section).
+ */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  compile,
+  compileProject,
+  parse,
+  inferSourceCapabilities,
+  SIMD_SURFACE_METHOD_NAMES,
+  enabledFeatures,
+  attributeSelects,
+  readRhoAbi,
+  readRhoAbiFeatures,
+  instantiateRho,
+  HOST_GROUP_NAMES,
+  WASM_FEATURES,
+  RHO_ABI_VERSION,
+} from "../src/index.js";
+
+/** Compile `source`, failing loudly on anything but a clean result. */
+function compileOk(source: string, build?: { features?: string[] }) {
+  const result = compile(source, build !== undefined ? { build } : undefined);
+  assert.equal(
+    result.ok,
+    true,
+    `compile failed: ${result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`,
+  );
+  return result;
+}
+
+describe("capabilities: the selection law", () => {
+  const TWO_ARMS = `#[cfg(simd)]
+fn pick() -> i32 { 1 }
+
+#[cfg(not(simd))]
+fn pick() -> i32 { 2 }
+
+fn main() -> i32 { pick() }
+`;
+
+  it("a simd build compiles the positive variant; a no-features build the negative one", async () => {
+    // main answers pick()'s value, so the run itself names the arm.
+    let instance = await instantiateRho(compileOk(TWO_ARMS, { features: ["simd"] }).wasm!.slice(), () => {});
+    assert.equal(Number((instance.exports.main as () => number)()), 1, "the simd arm runs");
+    instance = await instantiateRho(compileOk(TWO_ARMS, { features: [] }).wasm!.slice(), () => {});
+    assert.equal(Number((instance.exports.main as () => number)()), 2, "the baseline arm runs");
+    // The default build is the simd surface: the positive variant.
+    instance = await instantiateRho(compileOk(TWO_ARMS).wasm!.slice(), () => {});
+    assert.equal(Number((instance.exports.main as () => number)()), 1, "the default is the simd surface");
+  });
+
+  it("a use of a cfg'd-out name is the ordinary undefined-name error naming the variant", () => {
+    const gone = compile("#[cfg(simd)]\nfn fast() -> i32 { 1 }\nfn main() -> i32 { fast() }", {
+      build: { features: [] },
+    });
+    assert.equal(gone.ok, false);
+    const diag = gone.diagnostics.find((d) => d.code === "E0205");
+    assert.ok(diag, `expected an E0205, got: ${gone.diagnostics.map((d) => d.code).join(", ")}`);
+    assert.match(diag.message, /^undefined function 'fast'/);
+    assert.match(diag.message, /declared only under #\[cfg\(simd\)\], which this build does not select/);
+    assert.match(diag.message, /\[build\]\.features list omits 'simd'/);
+    // The default build selects the variant: the same program compiles.
+    compileOk("#[cfg(simd)]\nfn fast() -> i32 { 1 }\nfn main() -> i32 { fast() }");
+  });
+
+  it("an undefined variable through a dropped import names the import's variant", () => {
+    const { result } = compileProject('import "s.rho";\nfn main() -> i32 { let v = s.make(); 0 }', {
+      resolve: (p) => (p === "s.rho" ? "#[cfg(simd)]\npub fn make() -> i32 { 1 }" : null),
+      build: { features: [] },
+    });
+    assert.equal(result.ok, false);
+    const diag = result.diagnostics.find((d) => d.code === "E0205");
+    assert.ok(diag);
+    assert.match(diag.message, /declared only under #\[cfg\(simd\)\]/);
+    // The same project under a simd build compiles and runs clean.
+    const on = compileProject('import "s.rho";\nfn main() -> i32 { let v = s.make(); 0 }', {
+      resolve: (p) => (p === "s.rho" ? "#[cfg(simd)]\npub fn make() -> i32 { 1 }" : null),
+      build: { features: ["simd"] },
+    });
+    assert.equal(on.result.ok, true, on.result.diagnostics.map((d) => d.message).join("; "));
+  });
+
+  it("a use of a dropped method names the method's variant", () => {
+    const src = `struct W { x: i32 }
+impl W {
+  #[cfg(simd)]
+  fn n(self) -> i32 { 1 }
+}
+fn main() -> i32 { let w = W { x: 5 }; w.n(); 0 }`;
+    const gone = compile(src, { build: { features: [] } });
+    assert.equal(gone.ok, false);
+    const diag = gone.diagnostics.find((d) => d.code === "E0206");
+    assert.ok(diag);
+    assert.match(diag.message, /type 'W' has no method 'n'/);
+    assert.match(diag.message, /declared only under #\[cfg\(simd\)\]/);
+  });
+
+  it("a cfg'd-out type takes its impl with it; uses name the variant", () => {
+    const src = `#[cfg(simd)]
+struct Wide { n: i32 }
+impl Wide {
+  fn n(self) -> i32 { self.n }
+}
+fn main() -> i32 { let w = Wide { n: 3 }; 0 }`;
+    const gone = compile(src, { build: { features: [] } });
+    assert.equal(gone.ok, false);
+    const rows = gone.diagnostics.filter((d) => d.severity === "error");
+    // The impl never reaches the checker against its dropped target: the
+    // only errors are the use site's own rows (the type position and the
+    // struct literal), and EACH names the variant — no third cascade.
+    assert.equal(rows.length, 2, rows.map((d) => d.message).join("; "));
+    for (const row of rows) {
+      assert.match(row.message, /declared only under #\[cfg\(simd\)\], which this build does not select/);
+    }
+    compileOk(src, { features: ["simd"] });
+  });
+
+  it("stacked cfg attributes conjunct; two selected variants of one name stay a duplicate error", () => {
+    // Both arms cfg(simd): under a no-simd build both drop and the use
+    // names the variant; under a simd build both survive and the ordinary
+    // duplicate law refuses the program.
+    const both = "#[cfg(simd)]\nfn f() -> i32 { 1 }\n#[cfg(simd)]\nfn f() -> i32 { 2 }\nfn main() -> i32 { 0 }";
+    assert.equal(compile(both, { build: { features: [] } }).ok, true, "both dropped compiles");
+    const dup = compile(both);
+    assert.equal(dup.ok, false);
+    assert.ok(dup.diagnostics.some((d) => /already defined/.test(d.message)));
+  });
+});
+
+describe("capabilities: the stated-contract law (E0213)", () => {
+  it("a call whose function states an unmet #[requires] refuses, naming the capability and the flag", () => {
+    const off = compile("#[requires(simd)]\nfn fast() -> i32 { 1 }\nfn main() -> i32 { fast() }", {
+      build: { features: [] },
+    });
+    assert.equal(off.ok, false);
+    const diag = off.diagnostics.find((d) => d.code === "E0213");
+    assert.ok(diag, `expected an E0213, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
+    assert.match(diag.message, /'fast' states #\[requires\(simd\)\]/);
+    assert.match(diag.message, /does not provide 'simd'/);
+    assert.match(diag.message, /add "simd" to the build's \[build\]\.features list/);
+    // The contract met: the same program compiles, default surface included.
+    compileOk("#[requires(simd)]\nfn fast() -> i32 { 1 }\nfn main() -> i32 { fast() }");
+    compileOk("#[requires(simd)]\nfn fast() -> i32 { 1 }\nfn main() -> i32 { fast() }", {
+      features: ["simd"],
+    });
+  });
+
+  it("an unused stated contract compiles under a build that lacks it — the use is the refusal", () => {
+    // The declaration compiles: a library states contracts its consumers'
+    // builds must meet. DCE drops the never-called fn; nothing refuses.
+    compileOk("#[requires(threads)]\nfn scheduled() -> i32 { 7 }\nfn main() -> i32 { 0 }", {
+      features: [],
+    });
+  });
+
+  it("a first-class fn use and a method value are uses (E0213)", () => {
+    const fnValue = compile("#[requires(simd)]\nfn fast() -> i32 { 1 }\nfn main() -> i32 { let f = fast; 0 }", {
+      build: { features: [] },
+    });
+    assert.equal(fnValue.ok, false);
+    assert.ok(fnValue.diagnostics.some((d) => d.code === "E0213"));
+    const methodValue = compile(
+      "#[requires(simd)]\nstruct W { x: i32 }\nimpl W {\n  fn n(self) -> i32 { self.x }\n}\nfn main() -> i32 { let w = W { x: 1 }; let m = w.n; 0 }",
+      { build: { features: [] } },
+    );
+    assert.equal(methodValue.ok, false);
+    assert.ok(methodValue.diagnostics.some((d) => d.code === "E0213"));
+  });
+
+  it("a constant's contract refuses at the use that inlines it", () => {
+    const off = compile("#[requires(simd)]\nconst K: i32 = 5;\nfn main() -> i32 { println(\"${K}\"); 0 }", {
+      build: { features: [] },
+    });
+    assert.equal(off.ok, false);
+    assert.ok(off.diagnostics.some((d) => d.code === "E0213" && /K/.test(d.message)));
+    compileOk("#[requires(simd)]\nconst K: i32 = 5;\nfn main() -> i32 { 0 }", { features: [] });
+  });
+
+  it("a type item's contract refuses at the declaration — every use would carry the capability", () => {
+    const off = compile("#[requires(simd)]\nstruct Wide { n: i32 }\nfn main() -> i32 { 0 }", {
+      build: { features: [] },
+    });
+    assert.equal(off.ok, false);
+    const diag = off.diagnostics.find((d) => d.code === "E0213");
+    assert.ok(diag);
+    assert.match(diag.message, /struct 'Wide' states #\[requires\(simd\)\]/);
+    compileOk("#[requires(simd)]\nstruct Wide { n: i32 }\nfn main() -> i32 { 0 }");
+  });
+
+  it("a module contract (#![requires]) refuses the file before anything type-checks", () => {
+    const off = compile("#![requires(threads)]\nfn helper() -> i32 { 1 }\nfn main() -> i32 { helper() }", {
+      build: { features: [] },
+    });
+    assert.equal(off.ok, false);
+    const diag = off.diagnostics.find((d) => d.code === "E0213");
+    assert.ok(diag);
+    assert.match(diag.message, /this module states #!\[requires\(threads\)\]/);
+    assert.match(diag.message, /add "threads" to the build's \[build\]\.features list/);
+    // Met: the module compiles and records the tier.
+    const met = compileOk(
+      "#![requires(threads)]\nfn helper() -> i32 { 1 }\nfn main() -> i32 { helper() }",
+      { features: ["threads"] },
+    );
+    assert.deepEqual(readRhoAbi(met.wasm!)!.features, ["threads"]);
+  });
+
+  it("an imported module's contract refuses the project at the module's attribute", () => {
+    const { result } = compileProject('import "s.rho";\nfn main() -> i32 { 0 }', {
+      resolve: (p) => (p === "s.rho" ? "#![requires(threads)]\npub fn make() -> i32 { 1 }" : null),
+      build: { features: [] },
+    });
+    assert.equal(result.ok, false);
+    const diag = result.diagnostics.find((d) => d.code === "E0213");
+    assert.ok(diag);
+    assert.match(diag.message, /this module states #!\[requires\(threads\)\]/);
+    // Met under a threads build (and the tier rides the abi section).
+    const met = compileProject('import "s.rho";\nfn main() -> i32 { println("${s.make()}"); 0 }', {
+      resolve: (p) => (p === "s.rho" ? "#![requires(threads)]\npub fn make() -> i32 { 1 }" : null),
+      build: { features: ["threads"] },
+    });
+    assert.equal(met.result.ok, true, met.result.diagnostics.map((d) => d.message).join("; "));
+    assert.deepEqual(readRhoAbi(met.result.wasm!)!.features, ["threads"]);
+  });
+
+  it("the E0213 use-site law holds through an import: the call names the imported fn", () => {
+    const { result } = compileProject(
+      'import "s.rho";\nfn main() -> i32 { println("${s.fast()}"); 0 }',
+      {
+        resolve: (p) => (p === "s.rho" ? "#[requires(simd)]\npub fn fast() -> i32 { 1 }" : null),
+        build: { features: [] },
+      },
+    );
+    assert.equal(result.ok, false);
+    const diag = result.diagnostics.find((d) => d.code === "E0213");
+    assert.ok(diag);
+    assert.match(diag.message, /s\.fast/);
+    assert.match(diag.message, /#\[requires\(simd\)\]/);
+  });
+});
+
+describe("capabilities: the inference and the ABI v6 recording", () => {
+  it("a reachable rho_clock extern infers the clock host group; a pure module records none", () => {
+    const clock = compileOk(
+      'extern "rho_clock" fn monotonicMs() -> f64;\nfn main() -> i32 { let _t = monotonicMs(); 0 }',
+      { features: [] },
+    );
+    const abi = readRhoAbi(clock.wasm!)!;
+    assert.deepEqual(abi.features, []);
+    assert.deepEqual(abi.capabilities, ["rho_clock"]);
+    // The dead-extern law keeps its shape: an uncalled extern binds no
+    // import, so the capability set stays empty.
+    const dead = compileOk('extern "rho_clock" fn monotonicMs() -> f64;\nfn main() -> i32 { 0 }');
+    assert.deepEqual(readRhoAbi(dead.wasm!)!.capabilities, []);
+    const pure = compileOk("fn main() -> i32 { 0 }", { features: [] });
+    assert.deepEqual(readRhoAbi(pure.wasm!)!.capabilities, []);
+    assert.deepEqual(readRhoAbiFeatures(pure.wasm!), [], JSON.stringify(readRhoAbiFeatures(pure.wasm!)));
+  });
+
+  it("used v128 records the simd tier first; a stated contract joins after it", () => {
+    const used = compileOk(
+      "fn main() -> i32 {\n  let v = 1.0f32.f32x4Splat();\n  if v.f32x4ExtractLane(0) == 1.0 { 0 } else { 1 }\n}",
+    );
+    const abi = readRhoAbi(used.wasm!)!;
+    assert.deepEqual(abi.features, ["simd"]);
+    assert.deepEqual(abi.capabilities, ["simd"]);
+    const stated = compileOk(
+      "#[requires(threads)]\nfn scheduled() -> i32 { 1 }\n\nfn main() -> i32 {\n  let v = 1.0f32.f32x4Splat();\n  scheduled();\n  if v.f32x4ExtractLane(0) == 1.0 { 0 } else { 1 }\n}",
+      { features: ["simd", "threads"] },
+    );
+    assert.deepEqual(readRhoAbi(stated.wasm!)!.features, ["simd", "threads"]);
+    assert.deepEqual(readRhoAbi(stated.wasm!)!.capabilities, ["simd", "threads"]);
+  });
+
+  it("an unused stated contract on an exported fn still records its tier (the export keeps it)", () => {
+    // A pub fn of the root is an export root: DCE keeps it, and the
+    // contract it states must hold at instantiate exactly as a declared
+    // tier does — the host probes for it by name.
+    const kept = compileOk(
+      "#[requires(threads)]\npub fn scheduled() -> i32 { 7 }\nfn main() -> i32 { 0 }",
+      { features: [] },
+    );
+    assert.deepEqual(readRhoAbi(kept.wasm!)!.features, ["threads"]);
+    assert.deepEqual(readRhoAbi(kept.wasm!)!.capabilities, ["threads"]);
+  });
+
+  it("the capability list stays inside the canonical vocabulary", () => {
+    const abi = readRhoAbi(
+      compileOk(
+        'extern "rho_clock" fn monotonicMs() -> f64;\nfn main() -> i32 { let _t = monotonicMs(); 0 }',
+      ).wasm!,
+    )!;
+    for (const capability of abi.capabilities) {
+      assert.ok(
+        WASM_FEATURES.includes(capability as never) || HOST_GROUP_NAMES.includes(capability as never),
+        `unknown capability '${capability}' in the section`,
+      );
+    }
+    assert.equal(RHO_ABI_VERSION, 6, "ABI v6 is the capability-set version");
+  });
+
+  it("the source-level inference matches the abi recording on the same source", () => {
+    const src =
+      'extern "rho_clock" fn monotonicMs() -> f64;\nfn main() -> i32 {\n  let _t = monotonicMs();\n  let v = 2.0f32.f32x4Splat();\n  if v.f32x4ExtractLane(0) == 2.0 { 0 } else { 1 }\n}';
+    const inferred = inferSourceCapabilities(parse(src).module, SIMD_SURFACE_METHOD_NAMES);
+    assert.deepEqual(inferred.hostGroups, ["rho_clock"]);
+    assert.ok(inferred.features.includes("simd"));
+    const abi = readRhoAbi(compileOk(src).wasm!)!;
+    assert.ok(abi.capabilities.includes("rho_clock"));
+    assert.ok(abi.capabilities.includes("simd"));
+  });
+});
+
+describe("capabilities: the vocabulary helpers", () => {
+  it("enabledFeatures folds the deprecated simd alias onto the list law", () => {
+    assert.deepEqual(enabledFeatures(), ["simd"]);
+    assert.deepEqual(enabledFeatures({ features: ["threads"] }), ["threads"]);
+    assert.deepEqual(enabledFeatures({ features: [] }), []);
+    assert.deepEqual(enabledFeatures({ simd: false }), []);
+    assert.deepEqual(enabledFeatures({ simd: true }), ["simd"]);
+  });
+
+  it("attributeSelects answers cfg, never requires; stacked cfgs conjunct", () => {
+    assert.equal(attributeSelects({ attr: "cfg", negated: false, name: "simd" }, ["simd"]), true);
+    assert.equal(attributeSelects({ attr: "cfg", negated: false, name: "simd" }, []), false);
+    assert.equal(attributeSelects({ attr: "cfg", negated: true, name: "simd" }, []), true);
+    assert.equal(attributeSelects({ attr: "requires", negated: false, name: "threads" }, []), true);
+  });
+});

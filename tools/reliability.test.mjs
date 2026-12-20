@@ -1057,12 +1057,18 @@ function parseRhoAbi(payload) {
     const hasResult = b[cur.p++];
     return { params, paramNames, result: hasResult ? value() : undefined };
   };
-  const abi = { version: u32(), compilerVersion: str(), features: [], exports: [], imports: [] };
+  const abi = { version: u32(), compilerVersion: str(), features: [], capabilities: [], exports: [], imports: [] };
   // ABI v5: the module's wasm feature set — a u32 count, then that many
   // names, before the export table. A baseline module (no v128 in the code,
-  // no reserved tier declared) records none.
+  // no reserved tier declared or stated) records none.
   const featureCount = u32();
   for (let f = 0; f < featureCount; f++) abi.features.push(str());
+  // ABI v6: the module's capability set — a u32 count, then that many
+  // names: the feature list's tiers plus the built-in host groups among the
+  // import table's namespaces, in canonical order. A pure module records
+  // none.
+  const capabilityCount = u32();
+  for (let c = 0; c < capabilityCount; c++) abi.capabilities.push(str());
   const count = u32();
   for (let k = 0; k < count; k++) {
     const name = str();
@@ -1170,6 +1176,23 @@ describe("reliability: module metadata", () => {
       abi.exports.map((e) => e.name).sort(),
       [...WebAssembly.Module.exports(module).map((e) => e.name)].sort(),
     );
+    // ABI v6: this scalar-only module is pure — the empty capability set.
+    assert.deepEqual(abi.features, []);
+    assert.deepEqual(abi.capabilities, []);
+  });
+
+  it("the rho_abi section records the capability set: tiers then host groups", async () => {
+    // A module whose kept externs name the clock and whose code carries
+    // v128 records both, tier first, then the host group — the
+    // instantiate-time probe list and the capability page's row.
+    const { compile, readRhoAbi } = await import("../packages/compiler/dist/src/index.js");
+    const result = compile(
+      'extern "rho_clock" fn monotonicMs() -> f64;\n\nfn main() -> i32 {\n  let v = 1.0f32.f32x4Splat();\n  let _t = monotonicMs();\n  if v.f32x4ExtractLane(0) == 1.0 { 0 } else { 1 }\n}\n',
+    );
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const abi = readRhoAbi(result.wasm);
+    assert.deepEqual(abi.features, ["simd"]);
+    assert.deepEqual(abi.capabilities, ["simd", "rho_clock"]);
   });
 
   it("metadata included, the binary compiles byte-identically twice", () => {

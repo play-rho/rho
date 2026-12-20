@@ -1696,6 +1696,16 @@ export interface FnSignature {
    */
   extern?: { module: string; name: string; ordinal: number };
   /**
+   * The wasm tiers the declaration's own `#[requires(...)]` contract states
+   * (capabilities.ts carries the vocabulary). Set ONLY where the signature
+   * has no AST node riding `fnDecls` — the externs; every body-carrying
+   * function's contract is read off its `FnDecl.attributes` at the use site
+   * and in the lowering. The checker's E0213 enforces the contract at the
+   * uses, and the emitter records the kept functions' contracts into the
+   * `rho_abi` section's feature list.
+   */
+  requires?: string[];
+  /**
    * Present once a slice-returning function's body has been checked: the
    * indices of the parameters that are the ROOT OWNERS of the returned
    * views (the phase-2 slice-return law — a view may be returned only over

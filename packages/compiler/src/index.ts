@@ -4,6 +4,7 @@
  */
 
 import { parse, ParseResult } from "./parser.js";
+import type { FnDecl, Item } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
 import { eliminateTailRecursion } from "./tailrec.js";
@@ -22,6 +23,7 @@ import { coalesceTempLocals } from "./coalesce.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
+import { attributesSelect, enabledFeatures, firstFailingCfg } from "./capabilities.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol } from "./span.js";
 import {
   IrModule,
@@ -109,6 +111,26 @@ export { moduleAtOffset } from "./project.js";
  * modules are checked together (see `compileProject`). Without it the source
  * is checked as a single file, exactly as before — imports are rejected.
  */
+/**
+ * The name a single-file selection decision keys: the item's declared name
+ * when it has one (the mirror of the driver's selectionItemName; impl
+ * blocks have none, their methods key through the target type at the drop
+ * site).
+ */
+function singleFileItemName(item: Item): string | undefined {
+  switch (item.kind) {
+    case "FnDecl":
+    case "StructDecl":
+    case "EnumDecl":
+    case "TraitDecl":
+    case "ConstDecl":
+    case "ExternDecl":
+      return item.name;
+    default:
+      return undefined;
+  }
+}
+
 /** A path's file stem without directories (`std/hex.rho` -> `hex`). */
 function stemOf(path: string): string {
   const stripped = path.split(/[\\/]/).pop() ?? path;
@@ -119,6 +141,81 @@ function stemOf(path: string): string {
 export function check(source: string, opts?: ProjectOptions): CheckResult {
   if (opts?.resolve === undefined) {
     const parsed = parse(source);
+    // The build's selection law rides the single-file path exactly as the
+    // project driver applies it: a `#![requires(name)]` contract the build
+    // does not provide refuses the file (E0213 at the attribute), and a
+    // cfg'd-out item drops before anything type-checks, its name joining
+    // the dropped table so a use is the ordinary undefined-name error
+    // naming the variant.
+    const features = enabledFeatures(opts?.build);
+    const cfgDropped = new Map<string, string>();
+    let fileRefused = false;
+    const unmetContractNames: string[] = [];
+    for (const attr of parsed.module.attributes ?? []) {
+      if (attr.attr !== "requires") continue;
+      if (!features.includes(attr.name)) {
+        parsed.diagnostics.push(
+          makeError(
+            `this module states #![requires(${attr.name})] and this build does not provide it — add "${attr.name}" to the build's [build].features list, or drop the contract`,
+            attr.span,
+            "E0213",
+          ),
+        );
+        fileRefused = true;
+        if (!unmetContractNames.includes(attr.name)) unmetContractNames.push(attr.name);
+      }
+    }
+    const selectedItems: Item[] = [];
+    if (fileRefused) {
+      const note = `#![requires(${unmetContractNames.join(" ")})]`;
+      for (const item of parsed.module.items) {
+        const name = singleFileItemName(item);
+        if (name !== undefined) cfgDropped.set(name, note);
+      }
+    } else {
+      for (const item of parsed.module.items) {
+        if (item.kind === "ImplDecl") {
+          const target = item.targetType.kind === "NamedType" ? item.targetType.name : undefined;
+          // The impl's own run decides first: a cfg'd-out impl is the
+          // dropped variant of the whole block, and every method it carries
+          // joins the dropped table (keyed `T.m`) before the block
+          // disappears.
+          const implVariant = firstFailingCfg(item.attributes, features);
+          if (implVariant !== undefined) {
+            if (target !== undefined) {
+              for (const method of item.methods) {
+                cfgDropped.set(`${target}.${method.name}`, implVariant);
+              }
+            }
+            continue;
+          }
+          // A kept impl's methods select individually: a dropped method is
+          // the variant of `Type.method`.
+          const keptMethods: FnDecl[] = [];
+          for (const method of item.methods) {
+            if (!attributesSelect(method.attributes, features)) {
+              const variant = firstFailingCfg(method.attributes, features);
+              if (variant !== undefined && target !== undefined) {
+                cfgDropped.set(`${target}.${method.name}`, variant);
+              }
+              continue;
+            }
+            keptMethods.push(method);
+          }
+          item.methods = keptMethods;
+          selectedItems.push(item);
+          continue;
+        }
+        if (!attributesSelect(item.attributes, features)) {
+          const variant = firstFailingCfg(item.attributes, features);
+          const name = singleFileItemName(item);
+          if (variant !== undefined && name !== undefined) cfgDropped.set(name, variant);
+          continue;
+        }
+        selectedItems.push(item);
+      }
+      parsed.module.items = selectedItems;
+    }
     // The build's feature gates ride the single-file check stage too:
     // a build whose `features` list omits "simd" (the deprecated
     // `simd = false` spelling maps onto that law) rejects every SIMD
@@ -141,6 +238,8 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     const rootIsStd = isUnderAny(path, stdRoots);
     const checked = checkModule(parsed.module, parsed.diagnostics, {
       simdDisabled: !simdSurfaceEnabled(opts?.build),
+      features,
+      ...(cfgDropped.size > 0 ? { cfgDropped } : {}),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
       ...(rootIsStd ? { stdRanges: [{ start: 0, end: source.length }] } : {}),
     });
@@ -1002,6 +1101,9 @@ export type { CanvasSurface, CanvasSurfaceMaker } from "./canvas.js";
 export { RHO_WEBAUDIO_NAMESPACE, AUDIO_MIN_RATE, AUDIO_MAX_RATE, AUDIO_MAX_FRAMES, RENDER_QUANTUM, OfflineAudio, rhoWebAudioGroupFor, offlineAudioMaker, audioRegionBytes, webaudioWorkletProcessorSource } from "./webaudio.js";
 export type { AudioEngine, AudioEngineMaker } from "./webaudio.js";
 export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, readRhoAbiFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
+export { HOST_GROUP_NAMES, isHostGroupName, hostGroupLabel, enabledFeatures, DEFAULT_FEATURES, attributeSelects, attributesSelect, firstFailingCfg, statedRequires, cfgVariantSpelling, inferSourceCapabilities, recordedCapabilities, isCapabilityName } from "./capabilities.js";
+export type { HostGroupName } from "./capabilities.js";
+export { SIMD_SURFACE_METHOD_NAMES } from "./checker.js";
 export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";
 export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES, isObjectValue, isArrayValue } from "./abi.js";

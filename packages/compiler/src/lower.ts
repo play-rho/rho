@@ -67,6 +67,7 @@ import {
 import type { Span } from "./span.js";
 import { makeSpan, offsetToLineCol } from "./span.js";
 import { boundaryAbiValue } from "./abi.js";
+import { statedRequires } from "./capabilities.js";
 import {
   SPEC_FLAG_CENTER,
   SPEC_FLAG_GROUP,
@@ -1051,6 +1052,12 @@ class Lowerer {
       body: this.emitList,
       declSpan: decl.nameSpan,
     };
+    // The declaration's stated `#[requires(...)]` contract rides the IR so
+    // the emitter records it in the `rho_abi` section's feature list over
+    // the kept functions (a stated tier must hold at instantiate even when
+    // the body's bytes stay baseline).
+    const stated = statedRequires(decl.attributes);
+    if (stated.length > 0) fn.requires = stated;
     this.resultMain = undefined;
     // `pub fn` on a root-module top-level function: the emitter exports it
     // and roots the dead-code walk at it. The checker validated the shape.
@@ -12021,6 +12028,7 @@ function externStub(sig: FnSignature): IrFunc {
     isParam: true,
     isTemp: false,
   }));
+  const stated = sig.requires ?? [];
   return {
     name: sig.name,
     params,
@@ -12029,6 +12037,7 @@ function externStub(sig: FnSignature): IrFunc {
     wasmRet: wasmOf(sig.returnType),
     body: [],
     declSpan: sig.nameSpan,
+    ...(stated.length > 0 ? { requires: stated } : {}),
     extern: { module: sig.extern!.module, name: sig.extern!.name },
   };
 }

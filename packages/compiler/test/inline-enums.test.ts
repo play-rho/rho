@@ -211,9 +211,10 @@ describe("inline enums: the two-layout law", () => {
     assert.ok(heapAllocations(result.ir, "find") >= 1, "a heap-payload option still allocates its box");
     // The boxed-layout byte law: this program compiles to exactly the bytes
     // the pre-inline compiler emits — the recorded length is the current
-    // master's own pre-inline output for the same source, and any real
+    // master's own pre-inline output for the same source (4021), +1 for
+    // ABI v6's empty capability list (this program is pure), and any real
     // change to it must land as a deliberate re-pin.
-    assert.equal(result.wasm!.length, 4021);
+    assert.equal(result.wasm!.length, 4022);
     await runMain(src, 4);
   });
 

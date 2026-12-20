@@ -20,6 +20,7 @@ import {
   statSync,
   writeFileSync,
   writeSync,
+  type Dirent,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { availableParallelism, tmpdir } from "node:os";
@@ -82,7 +83,7 @@ import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
 import { wasiByteImports } from "./wasi.js";
 import { unifiedDiff } from "./diff.js";
-import { generateApiDoc, generateBuiltinsDoc, renderApiMarkdown, renderBuiltinsMarkdown, stemOf } from "./doc.js";
+import { generateApiDoc, generateBuiltinsDoc, inferUnitsCapabilities, renderApiMarkdown, renderBuiltinsMarkdown, renderCapabilitiesMarkdown, stemOf, type CapabilitiesUnit } from "./doc.js";
 import { generateGlue, GlueConfigError, type ModuleImport } from "./glue.js";
 import {
   buildArtifactPath,
@@ -116,7 +117,7 @@ const USAGE_LINES: string[] = [
   "  rho test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--wasmtime]  Run *.test.rho files",
   "  rho fmt [paths...] [--check] [--diff]      Format *.rho files in place",
   "  rho lint [paths...] [--fix] [--list]       Lint *.rho files — the W02xx lints, with mechanical fixes",
-  "  rho doc [<file.rho>|<dir>] [--builtins] [--out <file>]  Emit the API reference as markdown",
+  "  rho doc [<file.rho>|<dir>] [--builtins] [--capabilities] [--out <file>]  Emit the API reference or the capability list as markdown",
   "  rho init [<dir>] [--force]                 Scaffold a hello-world project",
   "  rho new [<dir>] [--force]                  Alias for rho init",
   "  rho package [<dir>]                        Zip the project for distribution",
@@ -163,7 +164,7 @@ const HELP_WATCH =
   "rho watch: the dev loop — one compile and its report when watch starts (a diagnostic line, or `ok` with the build's time and its warning count), then the participating files are watched and every save recompiles: one line per build, `10:32:05 ok — 3.1 ms` on a clean one, the first diagnostic's own file:line:col line on a broken one (run 'rho check' for the full caret report). The watched set is the import closure the compiler actually loaded — the entry, the project's sources, the [dependencies] graph files the closure reached, and every rho.toml governing them — never a directory glob; a file the build does not load builds nothing and is ignored, and the toolchain's builtin std stays out of it the way it stays out of 'rho package'. --run re-executes the program after every good build, as its own process (stdout and stderr stream live; a nonzero exit is one line): the next save kills the previous run's whole process group before the replacement starts, so a long-running program never piles up. Build options come from the project's [build] section alone — the flag overrides are 'rho build' and 'rho run' flags. Events inside the debounce window coalesce into one rebuild, and an event whose file did not actually change since the last build rebuilds nothing, so an editor's save-all storm is one build; the window is 50 ms and RHO_WATCH_DEBOUNCE_MS overrides it (a nonnegative integer). Ctrl-C closes with a summary — `watched 12 files, 34 builds, 2 errors` — and exit status 0. A compile failure is a line, not an exit: watch stays up and the next save rebuilds; the nonzero exits are a target that does not resolve at start (a missing file, a directory with no rho.toml at or above it, a compiled module named for watching — run it with 'rho run') and a watch that cannot observe.";
 /** The `rho doc` paragraph. */
 const HELP_DOC =
-  "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, pub constants with their types, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented. The run closes with one coverage metric on stderr — how many of the module's pub fns carry a fenced rho example in their own doc run, `doc: 12/30 pub fns with an example (40%)` — a report, never a diagnostic ('rho lint' is where the diagnostics live).";
+  "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, pub constants with their types, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — --capabilities lists what each unit needs instead — one markdown row per unit (a file argument names one; a directory or project names every stem under it): the stated #[requires] tiers, the simd tier when the body uses V128 or a SIMD builtin, and the built-in rho_* host groups its externs read, `pure` for the empty set; the gate is a clean parse, exactly the API mode's. --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented. The run closes with one coverage metric on stderr — how many of the module's pub fns carry a fenced rho example in their own doc run, `doc: 12/30 pub fns with an example (40%)` — a report, never a diagnostic ('rho lint' is where the diagnostics live).";
 /** The build-options paragraph. */
 const HELP_BUILD_OPTIONS =
   "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --stack-budget N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, alloc-log, coverage; the bare simd key is a deprecated alias for features), which shapes the module\'s linear memory, how out of memory reports, and the stack-budget check in bytes (default 524288; 0 disables it). debug = true implies alloc-log; debug = \"full\" is the instrumented build — the debugger\'s step hook (a rho_debug.step call at every statement boundary, the locals spilled to a frame shadow block, the rho_debug section) on top of every debug = true instrument — which the DAP adapter (rho-dap) drives; it also implies alloc-log, and --wasmtime refuses it (the hook needs the in-process engine). coverage = true builds the per-statement counters in (rho test --coverage turns it on per run without a manifest). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
@@ -304,7 +305,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "doc",
-    usage: "doc [<file.rho>|<dir>] [--builtins] [--out <file>]",
+    usage: "doc [<file.rho>|<dir>] [--builtins] [--capabilities] [--out <file>]",
     summary: "Emit the API reference as markdown",
     details: [HELP_DOC, HELP_PROJECTS, HELP_EXIT],
   },
@@ -3286,14 +3287,18 @@ async function runCommand(): Promise<void> {
     const { input, flags, values } = parseArgs(
       "doc",
       args.slice(1),
-      ["--builtins", "--out"],
-      "accepted flags: --builtins, --out <file>",
+      ["--builtins", "--capabilities", "--out"],
+      "accepted flags: --builtins, --capabilities, --out <file>",
       ["--out"],
       false,
       true,
     );
     const out = values.get("--out");
     let markdown: string;
+    if (flags.has("--builtins") && flags.has("--capabilities")) {
+      console.error("error: 'rho doc --builtins' and 'rho doc --capabilities' name different documents — spell one");
+      process.exit(1);
+    }
     if (flags.has("--builtins")) {
       // The builtin surface comes from the compiler's tables; a file argument
       // has nothing to say to it.
@@ -3302,6 +3307,66 @@ async function runCommand(): Promise<void> {
         process.exit(1);
       }
       markdown = renderBuiltinsMarkdown(generateBuiltinsDoc());
+    } else if (flags.has("--capabilities")) {
+      // The capability list: one row per unit. A file argument names one
+      // unit; a directory names every `.rho` stem directly under it; a
+      // project (the enclosing one, or one a directory or rho.toml argument
+      // names) names every stem under its `src/`. The gate is a clean
+      // parse, exactly the API doc mode's law — the inference reads the
+      // AST, never the checker.
+      const units: CapabilitiesUnit[] = [];
+      let listDir: string | undefined;
+      // Input order: a directory (project or plain unit tree) lists its
+      // stems; anything else is one file. A manifest project lists its
+      // `src/`; a plain directory of units (the std tree, a library folder)
+      // lists itself — the manifest walk is skipped for exactly that shape,
+      // so `rho doc std --capabilities` needs no rho.toml anywhere above.
+      const inputIsDir =
+        input !== "" &&
+        (() => {
+          try {
+            return statSync(input).isDirectory();
+          } catch {
+            return false;
+          }
+        })();
+      if (inputIsDir && (basename(input) === "rho.toml" || existsSync(join(input, "rho.toml")))) {
+        const manifest = manifestFromInput(cmd, input);
+        listDir = join(manifest.dir, dirname(manifest.entry));
+      } else if (inputIsDir) {
+        listDir = input;
+      }
+      if (listDir !== undefined) {
+        let entries: Dirent[];
+        try {
+          entries = readdirSync(listDir, { withFileTypes: true });
+        } catch {
+          console.error(`error: cannot read directory '${displayPath(listDir)}'`);
+          process.exit(1);
+        }
+        const stems = entries
+          .filter((e) => e.isFile() && e.name.endsWith(".rho"))
+          .map((e) => e.name.slice(0, -".rho".length))
+          .sort();
+        if (stems.length === 0) {
+          console.error(`error: no .rho units directly under '${displayPath(listDir)}'`);
+          process.exit(1);
+        }
+        for (const stem of stems) {
+          const path = join(listDir, `${stem}.rho`);
+          units.push({ name: stem, source: readSource(path) });
+        }
+      } else {
+        if (input !== "" && !isProjectInput(input) && isWasmPath(input)) refuseWasmInput(cmd, input);
+        const docPath = input;
+        units.push({ name: stemOf(input), source: readSource(input) });
+      }
+      const { rows, diagnostics } = inferUnitsCapabilities(units);
+      if (diagnostics.length > 0) {
+        printDiagnostics(units.map((u) => u.source).join("\n"), diagnostics, input);
+        process.exit(1);
+      }
+      markdown = renderCapabilitiesMarkdown(rows);
     } else {
       // The documented module: the file as given, or the project's entry
       // module — the enclosing project, or the project a directory (or

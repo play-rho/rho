@@ -9,6 +9,7 @@ import {
   AssignOp,
   AssignStmt,
   AssignTarget,
+  Attribute,
   BinaryExpr,
   BinaryOp,
   BlockExpr,
@@ -117,6 +118,7 @@ import {
   valueStructMembers,
 } from "./types.js";
 import { boundaryAbiValue, isArrayValue, isObjectValue } from "./abi.js";
+import { DEFAULT_FEATURES, statedRequires } from "./capabilities.js";
 import { formatConstDefault } from "./format.js";
 import { KEYWORDS } from "./lexer.js";
 
@@ -2037,6 +2039,20 @@ const SIMD_METHOD_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The SIMD builtin surface's COMPLETE method-name set — everything above
+ * plus the Bytes window loads/stores (`SIMD_BYTES_METHODS`, which the
+ * method-value gate has no reason to name: a Bytes receiver cannot hold a
+ * method value). Exported for the source-level capability inference
+ * (`inferSourceCapabilities`), which reads a module's bodies without the
+ * checker: a call naming one of these infers the `simd` tier exactly as the
+ * emitted v128 bytes later will.
+ */
+export const SIMD_SURFACE_METHOD_NAMES: ReadonlySet<string> = new Set([
+  ...SIMD_METHOD_NAMES,
+  ...SIMD_BYTES_METHODS.keys(),
+]);
+
+/**
  * The lane index of an extract/replace call must be a compile-time integer
  * literal in 0..3: the wasm instruction carries it as an immediate operand,
  * so a runtime index cannot lower to one instruction. Returns undefined when
@@ -2340,6 +2356,13 @@ export interface ConstDef {
   type: RhoType;
   init: Expr;
   isPub: boolean;
+  /**
+   * The wasm tiers the declaration's `#[requires(...)]` contract states
+   * (capabilities.ts carries the vocabulary). The checker's E0213 enforces
+   * the contract at every use site — a constant is its inlined value, so
+   * using one under a build whose features lack the tier refuses there.
+   */
+  requires?: string[];
 }
 
 /**
@@ -3179,6 +3202,28 @@ class Checker {
   readonly simdDisabled: boolean;
 
   /**
+   * The build's enabled feature set (the `[build].features` list, the
+   * deprecated `simd` alias folded; absent = the default surface). The
+   * E0213 capability gate reads it: a stated `#[requires(...)]` contract
+   * whose tier the set lacks refuses at every use. Only the wasm tiers are
+   * features — the host groups are imports the host binds, never build
+   * gates.
+   */
+  readonly features: readonly string[] | undefined;
+
+  /**
+   * The `#[cfg]`-dropped names the project driver (or the single-file path)
+   * removed before checking, keyed by the merged name a use would spell
+   * (`fast`, `simd.f32x4Splat` through a dropped import, `Type.method` for a
+   * dropped method) -> the variant spelling that names the drop
+   * (`cfg(simd)`, `cfg(not(threads))`, `#![requires(threads)]` for a
+   * module-level contract the build refused). A use of one of these names is
+   * the ordinary undefined-name error with the variant named — the definition
+   * exists in the source, this build just does not select it.
+   */
+  readonly cfgDropped: ReadonlyMap<string, string> | undefined;
+
+  /**
    * The forgotten-import hint table (see `unitImportHints` in project.ts): a
    * qualified reference's first segment -> the import spelling that binds it.
    * `notAnEnumName` consults it when a `Name.member` path resolves to
@@ -3269,10 +3314,14 @@ class Checker {
     simdDisabled?: boolean;
     moduleHints?: ReadonlyMap<string, string>;
     stdRanges?: readonly { start: number; end: number }[];
+    features?: readonly string[];
+    cfgDropped?: ReadonlyMap<string, string>;
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
     this.stdRanges = opts?.stdRanges;
+    this.features = opts?.features;
+    this.cfgDropped = opts?.cfgDropped;
   }
 
   /**
@@ -3329,6 +3378,86 @@ class Checker {
     );
     for (const a of expr.args) this.checkExpr(a, undefined);
     return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Capabilities — the stated #[requires] contracts and the cfg'd-out names
+  // ---------------------------------------------------------------------------
+
+  /** The build's enabled feature set (E0213's gate; absent = the default surface). */
+  private enabledFeatureSet(): readonly string[] {
+    return this.features ?? DEFAULT_FEATURES;
+  }
+
+  /**
+   * The stated `#[requires(...)]` tiers of the function `name` resolves to:
+   * the signature's own rows (externs carry no AST node) unioned with the
+   * declaration's attribute run (every body-carrying function's node rides
+   * `fnDecls`, generic instances' clones included).
+   */
+  private statedRequiresOf(name: string, sig?: FnSignature): string[] {
+    const out = new Set<string>(sig?.requires ?? []);
+    for (const tier of statedRequires(this.fnDecls.get(name)?.attributes)) out.add(tier);
+    return [...out];
+  }
+
+  /**
+   * E0213 at a use of `written` whose function states a `#[requires(...)]`
+   * contract this build does not meet. The message names the capability and
+   * the flag — the `[build].features` list is what provides one. The item
+   * stays defined under every build (a library states contracts); a build
+   * whose features lack the capability refuses the use.
+   */
+  private requireCapabilities(
+    resolvedName: string,
+    written: string,
+    span: Span,
+    sig?: FnSignature,
+    useWord = "call",
+  ): void {
+    this.requireStatedTiers(this.statedRequiresOf(resolvedName, sig), written, span, useWord);
+  }
+
+  /**
+   * E0213 over an explicit stated-tier list: the tiers the build's features
+   * lack refuse the use, naming each capability and the flag.
+   */
+  private requireStatedTiers(required: readonly string[], written: string, span: Span, useWord = "call"): void {
+    const unmet = required.filter((tier) => !this.enabledFeatureSet().includes(tier));
+    if (unmet.length === 0) return;
+    const list = unmet.map((tier) => `'${tier}'`).join(", ");
+    const attr = unmet.length === 1 ? `#[requires(${unmet[0]})]` : `#[requires(${unmet.join(" ")})]`;
+    const flags = unmet.map((tier) => `"${tier}"`).join(", ");
+    this.error(
+      `${useWord} '${written}' states ${attr} and this build does not provide ${list} — add ${flags} to the build's [build].features list, or drop the ${useWord}`,
+      span,
+      "E0213",
+    );
+  }
+
+  /**
+   * The variant clause a use of a cfg'd-out name earns: the ordinary
+   * undefined-name message keeps its shape and code, and this clause names
+   * the variant the source declares and the flag that would select it. Empty
+   * for a name nothing dropped (the plain wording stands — a typo never
+   * earns a false suggestion).
+   */
+  private cfgClause(name: string): string {
+    const dropped = this.cfgDropped;
+    if (dropped === undefined) return "";
+    let variant = dropped.get(name);
+    if (variant === undefined) {
+      const cut = name.indexOf(".");
+      if (cut > 0) variant = dropped.get(name.slice(0, cut));
+    }
+    if (variant === undefined) return "";
+    let flag: string | undefined;
+    if (variant.startsWith("#![requires(")) flag = variant.slice("#![requires(".length, -2);
+    else if (variant.startsWith("cfg(not(")) flag = variant.slice("cfg(not(".length, -2);
+    else if (variant.startsWith("cfg(")) flag = variant.slice("cfg(".length, -1);
+    const flagNote = flag !== undefined ? ` (the build's [build].features list omits '${flag}')` : "";
+    const attr = variant.startsWith("#!") ? variant : `#[${variant}]`;
+    return ` — the name is declared only under ${attr}, which this build does not select${flagNote}`;
   }
 
   /** Name spans the naming lint already reported (one warning per declaration). */
@@ -3910,6 +4039,45 @@ class Checker {
   // Item collection
   // ------------------------------------------------------------------
 
+  /**
+   * The stated `#[requires(...)]` contracts on the type-carrying items — a
+   * struct, an enum, a trait, an impl block — evaluated at the declaration
+   * against the build's features (E0213, one report per item). A function's
+   * contract has the use-site voice (`requireCapabilities`); a type's every
+   * use is a use of the capability, so the declaration is the one pointed
+   * place.
+   */
+  checkTypeItemContracts(module: Module): void {
+    for (const item of module.items) {
+      let attrs: Attribute[] | undefined;
+      let span: Span;
+      let what: string;
+      if (item.kind === "StructDecl" || item.kind === "EnumDecl" || item.kind === "TraitDecl") {
+        attrs = item.attributes;
+        span = item.nameSpan;
+        what = `${item.kind === "StructDecl" ? "struct" : item.kind === "EnumDecl" ? "enum" : "trait"} '${item.name}'`;
+      } else if (item.kind === "ImplDecl") {
+        attrs = item.attributes;
+        span = item.targetType.span;
+        what = `impl block for '${item.targetType.kind === "NamedType" ? item.targetType.name : "<type>"}'`;
+      } else {
+        continue;
+      }
+      const required = statedRequires(attrs);
+      if (required.length === 0) continue;
+      const unmet = required.filter((tier) => !this.enabledFeatureSet().includes(tier));
+      if (unmet.length === 0) continue;
+      const list = unmet.map((tier) => `'${tier}'`).join(", ");
+      const attr = unmet.length === 1 ? `#[requires(${unmet[0]})]` : `#[requires(${unmet.join(" ")})]`;
+      const flags = unmet.map((tier) => `"${tier}"`).join(", ");
+      this.error(
+        `${what} states ${attr} and this build does not provide ${list} — add ${flags} to the build's [build].features list, or drop the contract`,
+        span,
+        "E0213",
+      );
+    }
+  }
+
   collectTypeNames(module: Module): void {
     // Pass 0a: the predefined operator traits come first, so a user trait of
     // the same name is rejected as a duplicate and `impl Add for X` resolves
@@ -4125,6 +4293,11 @@ class Checker {
    * wording, so a typo never gets a false suggestion.
    */
   private notAnEnumName(name: string, variant?: string): string {
+    // A cfg'd-out name names its variant first (the dropped-import case —
+    // `simd.f32x4Splat` under a build whose features omit simd — lands here
+    // through the 2-segment path's failed enum resolution).
+    const dropped = this.cfgClause(name);
+    if (dropped !== "") return `unknown name '${name}'${dropped}`;
     if (this.lookupLocal(name) !== undefined) {
       return `'${name}' is a variable, not an enum: '.' names an enum's variants, like 'Result.Ok'`;
     }
@@ -4734,6 +4907,10 @@ class Checker {
    * keeps the plain wording — a typo earns no module story.
    */
   private notATypeNameRow(name: string): string {
+    // A cfg'd-out type names its variant before anything else: the
+    // declaration exists in the source, this build does not select it.
+    const dropped = this.cfgClause(name);
+    if (dropped !== "") return `unknown type '${name}'${dropped}`;
     if (this.traits.has(name)) {
       return notATypeName(this.traits, name, "", this.typeNameCandidates());
     }
@@ -4760,6 +4937,9 @@ class Checker {
    * nothing answers for keeps the plain unknown-struct wording.
    */
   private notAStructNameRow(name: string): string {
+    // A cfg'd-out struct names its variant before anything else.
+    const droppedClause = this.cfgClause(name);
+    if (droppedClause !== "") return `unknown struct '${name}'${droppedClause}`;
     if (this.ctx.lookup(name)?.kind === "enum") {
       return `'${name}' is an enum, not a struct`;
     }
@@ -7071,12 +7251,16 @@ class Checker {
       // sites, so the one E0217 reports per root cause and the sites never
       // re-report the declaration as an undefined name (the same
       // poison-or-answer law an error-typed annotation already follows).
+      // The declaration's stated #[requires] contract rides the def (E0213
+      // at the uses; capabilities.ts carries the vocabulary).
+      const stated = statedRequires(decl.attributes);
       this.consts.set(decl.name, {
         name: decl.name,
         nameSpan: decl.nameSpan,
         type,
         init: decl.init,
         isPub: decl.isPub,
+        ...(stated.length > 0 ? { requires: stated } : {}),
       });
     }
   }
@@ -8645,6 +8829,11 @@ class Checker {
     // exact node — the value the literal would have produced.
     const cnst = this.consts.get(expr.name);
     if (cnst !== undefined) {
+      // The stated #[requires] contract on a constant: the use inlines the
+      // value, and a build whose features lack the capability refuses (E0213).
+      if (cnst.requires !== undefined) {
+        this.requireStatedTiers(cnst.requires, expr.name, expr.span, "use of constant");
+      }
       this.constUses.set(expr, cnst);
       return cnst.type;
     }
@@ -8664,6 +8853,9 @@ class Checker {
         );
         return { kind: "error" };
       }
+      // The stated #[requires] contract rides a first-class use too: taking
+      // the function as a value is a use (E0213).
+      this.requireCapabilities(fnSig.name, expr.name, expr.span, fnSig, "use of");
       // First-class function value: `let f = twice;` produces a zero-capture
       // closure object wrapping the function.
       const fnType = this.ctx.internFn(
@@ -8704,7 +8896,11 @@ class Checker {
     }
     // A typo one edit from a name this scope holds earns the did-you-mean
     // clause; a name nothing sits close to keeps the plain message.
-    this.error(`undefined variable '${expr.name}'${this.suggestClause(expr.name)}`, expr.span);
+    // A typo one edit from a name this scope holds earns the did-you-mean
+    // clause; a name nothing sits close to keeps the plain message. A name
+    // the build cfg'd out names its variant instead — the ordinary
+    // undefined-variable shape with the selection named.
+    this.error(`undefined variable '${expr.name}'${this.cfgClause(expr.name)}${this.suggestClause(expr.name)}`, expr.span);
     return { kind: "error" };
   }
 
@@ -12405,6 +12601,24 @@ class Checker {
       }
       // Generic function call: type parameters are inferred from the arguments.
       if (genericFn !== undefined && !this.functions.has(name)) {
+        // The template's stated #[requires] contract gates every
+        // instantiation (E0213 before the instance is even queued). The
+        // template lives in `genericFns`, not `fnDecls`, so its attribute
+        // run is read directly.
+        const required = statedRequires(genericFn.attributes).filter(
+          (tier) => !this.enabledFeatureSet().includes(tier),
+        );
+        if (required.length > 0) {
+          const list = required.map((tier) => `'${tier}'`).join(", ");
+          const attr =
+            required.length === 1 ? `#[requires(${required[0]})]` : `#[requires(${required.join(" ")})]`;
+          const flags = required.map((tier) => `"${tier}"`).join(", ");
+          this.error(
+            `call '${name}' states ${attr} and this build does not provide ${list} — add ${flags} to the build's [build].features list, or drop the call`,
+            expr.callee.span,
+            "E0213",
+          );
+        }
         return this.checkGenericFnCall(expr, genericFn, expected);
       }
     } else if (expr.callee.kind === "PathExpr" && expr.callee.segments.length >= 2) {
@@ -12531,7 +12745,11 @@ class Checker {
             ...this.overloadSets.keys(),
             ...this.consts.keys(),
           ];
-          this.error(`undefined function '${name}'${this.didYouMean(name, candidates)}`, expr.callee.span, "E0205");
+          this.error(
+            `undefined function '${name}'${this.cfgClause(name)}${this.didYouMean(name, candidates)}`,
+            expr.callee.span,
+            "E0205",
+          );
         }
       } else {
         this.error("only calls to named functions, methods, or function values are supported", expr.callee.span, "E0205");
@@ -12540,6 +12758,9 @@ class Checker {
       return { kind: "error" };
     }
 
+    // The stated #[requires] contract: a build whose features lack the
+    // capability refuses the call here (E0213), naming capability and flag.
+    this.requireCapabilities(name, name, expr.callee.span, sig);
     // Trailing defaults: a call may omit the callee's defaulted trailing
     // parameters. The missing slots fill with FRESH CLONES of the
     // declaration's default expressions, checked here as the call's own
@@ -12821,6 +13042,7 @@ class Checker {
   /** Check an overload call whose winning member was decided by arity alone. */
   private checkResolvedOverloadCall(expr: CallExpr, set: OverloadSet, member: OverloadMember): RhoType {
     const sig = member.sig;
+    this.requireCapabilities(member.mangled, set.name, expr.callee.span, sig);
     const count = Math.min(expr.args.length, sig.params.length);
     for (let i = 0; i < count; i++) {
       const param = sig.params[i]!;
@@ -14564,14 +14786,18 @@ class Checker {
           return { kind: "error" };
         }
       }
+      const droppedNote = this.cfgClause(`${tName}.${methodName}`);
       this.error(
-        `type '${tName}' has no method '${methodName}'${this.suggestMethodName(recvType, tName, methodName)}`,
+        `type '${tName}' has no method '${methodName}'${droppedNote}${this.suggestMethodName(recvType, tName, methodName)}`,
         callee.fieldSpan,
         "E0206",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
+    // The stated #[requires] contract on the resolved method (E0213, the
+    // same law a direct call lives by).
+    this.requireCapabilities(sig.name, `${tName}.${methodName}`, callee.fieldSpan, sig);
 
     // Static-dispatch law for type parameters: inside a generic body, a method
     // call on a parameter declared with a bare type parameter (`s: T`) must be
@@ -16836,6 +17062,9 @@ class Checker {
       sig.params.slice(1).map((p) => p.type),
       sig.returnType,
     );
+    // Taking a method as a value is a use of it (the stated #[requires]
+    // contract, E0213 — the same law a call lives by).
+    this.requireCapabilities(sig.name, sig.name, expr.span, sig, "use of method");
     this.methodValues.set(expr, { fnName: sig.name, fnType, recvType });
     return fnType;
   }
@@ -21601,7 +21830,12 @@ function walkDefaultCtorTypeArgs(node: unknown, visit: (te: TypeExpr) => void): 
 export function checkModule(
   module: Module,
   parseDiagnostics: Diagnostic[] = [],
-  opts?: { simdDisabled?: boolean; moduleHints?: ReadonlyMap<string, string> },
+  opts?: {
+    simdDisabled?: boolean;
+    moduleHints?: ReadonlyMap<string, string>;
+    features?: readonly string[];
+    cfgDropped?: ReadonlyMap<string, string>;
+  },
 ): CheckResult {
   const checker = new Checker(opts);
   checker.diagnostics.push(...parseDiagnostics);
@@ -21615,6 +21849,14 @@ export function checkModule(
   // the surface role here and the importing program decides what is
   // reachable.
 
+  // The stated #[requires] contracts on the TYPE items (a struct, an enum,
+  // a trait, an impl block) evaluate at the declaration: a type contract
+  // this build's features do not meet refuses once, at the item, naming the
+  // capability and the flag — every use of the type would be a use of the
+  // capability, and one pointed report beats a cascade. (Functions and
+  // constants keep the use-site law: the declaration compiles under every
+  // build, the build lacking the capability refuses at each call.)
+  checker.checkTypeItemContracts(module);
   checker.collectTypeNames(module);
   checker.collectTypeBodies(module);
   checker.collectFnSignatures(module);

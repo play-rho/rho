@@ -96,6 +96,7 @@ import { lintModule, lintVoiceFor, redundantCastLints, type LintOptions } from "
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
+import { attributesSelect, enabledFeatures, firstFailingCfg } from "./capabilities.js";
 import { Diagnostic, Span, makeError, makeWarning } from "./span.js";
 
 /** How a compile call resolves imports. Absent `resolve` keeps single-file behavior. */
@@ -393,6 +394,20 @@ interface LoaderState {
    * given: every import then resolves against the importing file's directory.
    */
   projectScopes: ProjectScope[];
+  /**
+   * The build's enabled feature set (the `[build].features` list, the
+   * deprecated `simd` alias folded; the default surface when the build
+   * spells neither). The selection law reads it: `#[cfg]` attributes select
+   * against it, `#![requires]` module contracts check against it.
+   */
+  features: readonly string[];
+  /**
+   * The `#[cfg]`-dropped names, keyed by the merged name a use spells (the
+   * module prefix applied) -> the variant spelling that names the drop. The
+   * checker's unknown-name diagnostics consult it so a use of a dropped
+   * name is the ordinary undefined-name error naming the variant.
+   */
+  cfgDropped: Map<string, string>;
 }
 
 /**
@@ -456,6 +471,8 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
         root: normalizeScopeDir(dep.root),
       })),
     })),
+    features: enabledFeatures(options.build),
+    cfgDropped: new Map<string, string>(),
   };
 
   // The root file's stem keeps it reachable in cycle detection (a file
@@ -568,6 +585,16 @@ function loadOne(
   for (const item of ast.items) {
     if (item.kind !== "ImportDecl") continue;
     const decl = item;
+    // The build's selection law: a cfg'd-out import never resolves, never
+    // loads, and never binds — the module is not part of this build. The
+    // binding's name joins the dropped table so a qualified use of one of
+    // the module's names is the ordinary undefined-name error naming the
+    // variant, not a forgotten-import guess.
+    if (!attributesSelect(decl.attributes, state.features)) {
+      const variant = firstFailingCfg(decl.attributes, state.features);
+      if (variant !== undefined) state.cfgDropped.set(decl.alias ?? stemOf(decl.path), variant);
+      continue;
+    }
     // The name this import binds: the alias when spelled, else the stem.
     const localName = decl.alias ?? stemOf(decl.path);
     const importInfo: ProjectImportInfo = {
@@ -1537,8 +1564,50 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
 
   const rootInfo = state.order[0]!;
   const mergedItems: Item[] = [];
+  /**
+   * The types this build DROPPED (cfg'd out, or under a module contract the
+   * build refused), keyed by the merged name — the impl-orphan pass's exact
+   * membership test. Only a dropped user type orphans an impl: a target the
+   * project never declared (a builtin, a primitive) keeps its impl, whose
+   * own header law then refuses it at the checker with its usual voice.
+   */
+  const droppedTypeNames = new Set<string>();
+  /** Per-file selection results, resolved after every file has selected. */
+  const plans: Array<{ scope: ModuleScope; kept: Item[] }> = [];
   for (const info of state.order) {
     const scope = state.scopes.get(info)!;
+    // The module-level contract gate, before anything else: a
+    // `#![requires(name)]` whose capability the build does not provide
+    // refuses the module (E0213 at the attribute) and every name it declares
+    // joins the dropped table — the whole file is one variant this build
+    // does not select.
+    let fileRefused = false;
+    const unmetContractNames: string[] = [];
+    for (const attr of info.ast.attributes ?? []) {
+      if (attr.attr !== "requires") continue;
+      if (!state.features.includes(attr.name)) {
+        errorAt(
+          state.diagnostics,
+          `this module states #![requires(${attr.name})] and this build does not provide it — add "${attr.name}" to the build's [build].features list, or drop the contract`,
+          attr.span,
+          "E0213",
+        );
+        fileRefused = true;
+        if (!unmetContractNames.includes(attr.name)) unmetContractNames.push(attr.name);
+      }
+    }
+    if (fileRefused) {
+      const note = `#![requires(${unmetContractNames.join(" ")})]`;
+      for (const item of info.ast.items) {
+        const name = selectionItemName(item);
+        if (name === undefined) continue;
+        state.cfgDropped.set(scope.prefix + name, note);
+        if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
+          droppedTypeNames.add(scope.prefix + name);
+        }
+      }
+      continue;
+    }
     const kept: Item[] = [];
     for (const item of info.ast.items) {
       // The root file owns the entry point; a module's main is a diagnostic
@@ -1547,9 +1616,79 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
         errorAt(state.diagnostics, "main is only valid in the program's root file", item.nameSpan);
         continue;
       }
+      if (item.kind === "ImplDecl") {
+        const target = selectionTargetTypeName(item);
+        // The impl's own run decides first: a cfg'd-out impl is the dropped
+        // variant of the whole block, and every method it carries joins the
+        // dropped table (keyed `T.m`, the way the checker's method
+        // resolution spells a miss) before the block disappears.
+        const implVariant = firstFailingCfg(item.attributes, state.features);
+        if (implVariant !== undefined) {
+          if (target !== undefined) {
+            for (const method of item.methods) {
+              state.cfgDropped.set(`${scope.prefix}${target}.${method.name}`, implVariant);
+            }
+          }
+          continue;
+        }
+        // A kept impl's methods select individually: a dropped method is the
+        // variant of `Type.method`.
+        const keptMethods: FnDecl[] = [];
+        for (const method of item.methods) {
+          if (!attributesSelect(method.attributes, state.features)) {
+            const variant = firstFailingCfg(method.attributes, state.features);
+            if (variant !== undefined && target !== undefined) {
+              state.cfgDropped.set(`${scope.prefix}${target}.${method.name}`, variant);
+            }
+            continue;
+          }
+          keptMethods.push(method);
+        }
+        item.methods = keptMethods;
+        kept.push(item);
+        continue;
+      }
+      // The build's selection law: a cfg'd-out item is one variant of its
+      // name — dropped before anything type-checks (its body never checks),
+      // with the name joining the dropped table so a use is the ordinary
+      // undefined-name error naming the variant.
+      if (!attributesSelect(item.attributes, state.features)) {
+        const variant = firstFailingCfg(item.attributes, state.features);
+        const name = selectionItemName(item);
+        if (variant !== undefined && name !== undefined) {
+          state.cfgDropped.set(scope.prefix + name, variant);
+          if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
+            droppedTypeNames.add(scope.prefix + name);
+          }
+        }
+        continue;
+      }
       kept.push(item);
     }
-    mergedItems.push(...rewriteModule(kept, scope, state.diagnostics));
+    plans.push({ scope, kept });
+  }
+  // The impl-orphan pass, after every file has selected: an impl whose
+  // TARGET type this build dropped is part of the dropped variant — its
+  // methods join the dropped table and the impl never reaches the checker
+  // (which would refuse the unknown type). Targets resolve through the
+  // importing file's own import map, so a qualified impl header
+  // (`impl geo.Point` in the root) keys exactly the merged name a use
+  // spells.
+  for (const { scope, kept } of plans) {
+    const withoutOrphanImpls: Item[] = [];
+    for (const item of kept) {
+      if (item.kind === "ImplDecl") {
+        const target = selectionTargetMergedName(item, scope);
+        if (target !== undefined && droppedTypeNames.has(target)) {
+          for (const method of item.methods) {
+            state.cfgDropped.set(`${target}.${method.name}`, `cfg-out of '${target}'`);
+          }
+          continue;
+        }
+      }
+      withoutOrphanImpls.push(item);
+    }
+    mergedItems.push(...rewriteModule(withoutOrphanImpls, scope, state.diagnostics));
   }
 
   const rootAst = rootInfo.ast;
@@ -1557,6 +1696,45 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
     module: { kind: "Module", items: mergedItems, span: rootAst.span },
     rootModule: rootAst,
   };
+}
+
+/** The name a selection decision keys: the item's declared name when it has one. */
+function selectionItemName(item: Item): string | undefined {
+  switch (item.kind) {
+    case "FnDecl":
+    case "StructDecl":
+    case "EnumDecl":
+    case "TraitDecl":
+    case "ConstDecl":
+    case "ExternDecl":
+      return item.name;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * An impl block's target type's WRITTEN name — the key the method-level
+ * drops use (`prefix + T.m`, the merged spelling for a bare target and the
+ * qualified one for a header that names the module).
+ */
+function selectionTargetTypeName(item: ImplDecl): string | undefined {
+  const target = item.targetType;
+  return target.kind === "NamedType" ? target.name : undefined;
+}
+
+/**
+ * An impl block's target type's MERGED name — what the merged program and
+ * the checker spell (`geo.Point` for the geo file's Point, qualified or
+ * not). The orphan pass compares against the project's kept type names.
+ */
+function selectionTargetMergedName(item: ImplDecl, scope: ModuleScope): string | undefined {
+  const written = selectionTargetTypeName(item);
+  if (written === undefined) return undefined;
+  if (!written.includes(".")) return scope.prefix + written;
+  const cut = written.indexOf(".");
+  const bound = scope.imports.get(written.slice(0, cut));
+  return bound === undefined ? written : `${bound}.${written.slice(cut + 1)}`;
 }
 
 /** Which loaded module contains a composite offset (for diagnostic files). */
@@ -1680,6 +1858,8 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
   }
   const checked = checkModule(module, state.diagnostics, {
     simdDisabled: !simdSurfaceEnabled(options.build),
+    features: state.features,
+    ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(stdRanges.length > 0 ? { stdRanges } : {}),
   });

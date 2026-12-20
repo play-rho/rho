@@ -713,6 +713,16 @@ export interface IrFunc {
    */
   paramDefaults?: (ParamDefault | undefined)[];
   /**
+   * The wasm tiers the function's own `#[requires(...)]` contract states,
+   * canonical-order deduplicated (capabilities.ts carries the vocabulary).
+   * The emitter unions them over the KEPT functions into the `rho_abi`
+   * section's feature list, so a contract whose body's bytes stay baseline
+   * still records its tier — a stated requirement must hold at instantiate
+   * exactly as a declared one does. Carried only when the declaration
+   * states at least one.
+   */
+  requires?: string[];
+  /**
    * Present for an `extern` declaration: the wasm import the call sites bind.
    * The function has NO body — the emitter places it in the import section
    * when the reachability walk keeps it (an uncalled extern contributes no

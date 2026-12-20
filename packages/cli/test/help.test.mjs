@@ -79,6 +79,7 @@ const FLAGS = [
   "--diff",
   "--fix",
   "--builtins",
+  "--capabilities",
   "--force",
   "--version",
 ];

@@ -182,10 +182,11 @@ export function missingWasmFeatures(features: readonly string[]): string[] {
  * The feature names a compiled module's `rho_abi` section records, or
  * undefined when there is nothing readable: no such section, a malformed
  * walk, or a format version this reader does not implement. The section's
- * v5 layout puts the features right after the compiler version string — a
- * u32 count, then that many names — before the export table. The walk is
- * the version-only fast path's (`readRhoAbiVersion`), hardened the same
- * way: every read is bounds-checked and the walk never throws.
+ * v6 layout puts the features right after the compiler version string — a
+ * u32 count, then that many names — with v6's capability list following
+ * (this walk returns before it, the features are all a probe needs). The
+ * walk is the version-only fast path's (`readRhoAbiVersion`), hardened the
+ * same way: every read is bounds-checked and the walk never throws.
  */
 export function readRhoAbiFeatures(wasm: Uint8Array): string[] | undefined {
   let p = 8; // the fixed magic + version header
@@ -261,13 +262,21 @@ export function simdSurfaceEnabled(build?: { features?: string[]; simd?: boolean
 /**
  * The feature names a module's section records for a build: the features
  * the emitted code USES (v128 bytes mean `simd`, detected by the emitter)
- * unioned with the RESERVED tiers the build declared. Declared-but-unused
+ * unioned with the RESERVED tiers the build declared and the wasm tiers the
+ * module's `#[requires(...)]` / `#![requires(...)]` contracts state
+ * (`stated` — the parser validated the names, and a stated contract must
+ * hold at instantiate even when the body's own bytes stay baseline, so a
+ * host probes for it exactly as for a declared tier). Declared-but-unused
  * `simd` records nothing — the section carries what the module NEEDS, so a
  * baseline engine refuses only modules that truly require more. Unknown
  * names are refused here, loudly, naming the known set — a build never
  * records a name the tier law does not define.
  */
-export function recordedWasmFeatures(usedSimd: boolean, declared: readonly string[] | undefined): string[] {
+export function recordedWasmFeatures(
+  usedSimd: boolean,
+  declared: readonly string[] | undefined,
+  stated: readonly string[] = [],
+): string[] {
   const recorded = new Set<string>();
   if (usedSimd) recorded.add("simd");
   if (declared !== undefined) {
@@ -279,6 +288,14 @@ export function recordedWasmFeatures(usedSimd: boolean, declared: readonly strin
       }
       if (FEATURE_TIERS[feature] === "reserved") recorded.add(feature);
     }
+  }
+  for (const feature of stated) {
+    if (!isWasmFeatureName(feature)) {
+      throw new Error(
+        `emitWasm: unknown stated capability '${feature}' — known features: ${WASM_FEATURES.join(", ")}`,
+      );
+    }
+    recorded.add(feature);
   }
   // The canonical order, whatever order the build spelled.
   return WASM_FEATURES.filter((f) => recorded.has(f));

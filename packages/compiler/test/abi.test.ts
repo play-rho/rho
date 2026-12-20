@@ -23,8 +23,16 @@ import {
 import type { RhoAbiValueType } from "../src/index.js";
 
 /** Compile `source`, failing loudly on anything but clean wasm bytes. */
-function compileOk(source: string, compilerVersion?: string): Uint8Array {
-  const result = compile(source, compilerVersion !== undefined ? { build: { compilerVersion } } : undefined);
+function compileOk(
+  source: string,
+  compilerVersion?: string,
+  build?: { features?: string[] },
+): Uint8Array {
+  const result = compile(source, {
+    ...(compilerVersion !== undefined || build !== undefined
+      ? { build: { ...(compilerVersion !== undefined ? { compilerVersion } : {}), ...(build ?? {}) } }
+      : {}),
+  });
   assert.equal(
     result.ok,
     true,
@@ -125,11 +133,12 @@ function valueBytes(value: RhoAbiValueType): number[] {
   return out;
 }
 
-/** An ABI v5 `rho_abi` payload's bytes, from parts the tests spell out. */
+/** An ABI v6 `rho_abi` payload's bytes, from parts the tests spell out. */
 function abiPayload(parts: {
   version?: number;
   compilerVersion?: string;
   features?: string[];
+  capabilities?: string[];
   exports: { name: string; kind: number; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
   imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
 }): number[] {
@@ -167,6 +176,11 @@ function abiPayload(parts: {
   const feats = parts.features ?? [];
   u32(feats.length);
   for (const f of feats) name(f);
+  // ABI v6: the capability set (the tiers plus the host groups) rides right
+  // after the features; the hand-built sections default to none.
+  const caps = parts.capabilities ?? [];
+  u32(caps.length);
+  for (const c of caps) name(c);
   u32(parts.exports.length);
   for (const exp of parts.exports) {
     name(exp.name);
@@ -245,6 +259,48 @@ describe("abi: readRhoAbi over a real module", () => {
   it("carries the ABI version and the compiler version string", () => {
     assert.equal(abi.version, RHO_ABI_VERSION);
     assert.equal(abi.compilerVersion, "9.9.9-test");
+  });
+
+  it("records an empty capability set for a pure module (ABI v6)", () => {
+    // The scalar-only module imports nothing and carries no v128: pure,
+    // the empty list, the instantiate-from-the-empty-import-object law.
+    assert.deepEqual(abi.capabilities, []);
+    const pure = readRhoAbi(compileOk("pub fn ping(v: i64) -> i64 {\n  v\n}\n\nfn main() -> i32 {\n  0\n}\n"))!;
+    assert.deepEqual(pure.capabilities, []);
+    assert.deepEqual(pure.features, []);
+  });
+
+  it("records the host groups the import table names into the capability set", () => {
+    // The canonical order: the wasm tiers first, then the host groups.
+    const c = readRhoAbi(
+      compileOk(
+        'extern "rho_clock" fn monotonicMs() -> f64;\nextern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;\n\nfn main() -> i32 {\n  let _t = monotonicMs();\n  let _b = secureBytesHost(4);\n  0\n}\n',
+      ),
+    )!;
+    assert.deepEqual(c.capabilities, ["rho_clock", "rho_securerandom"]);
+    assert.deepEqual(c.features, []);
+    // The import table itself still names the pairs (the (module, field)
+    // law the binding generator reads).
+    assert.deepEqual(c.imports.map((i) => i.module), ["rho_clock", "rho_securerandom"]);
+  });
+
+  it("records the simd tier when the code carries v128, tier first", () => {
+    const s = readRhoAbi(
+      compileOk("fn main() -> i32 {\n  let v = 1.0f32.f32x4Splat();\n  if v.f32x4ExtractLane(0) == 1.0 { 0 } else { 1 }\n}\n"),
+    )!;
+    assert.deepEqual(s.features, ["simd"]);
+    assert.deepEqual(s.capabilities, ["simd"]);
+    // A stated contract joins the same list, after the used tiers.
+    const stated = readRhoAbi(
+      compileOk(
+        "#[requires(threads)]\nfn scheduled() -> i32 { 1 }\n\nfn main() -> i32 {\n  let v = 1.0f32.f32x4Splat();\n  scheduled();\n  if v.f32x4ExtractLane(0) == 1.0 { 0 } else { 1 }\n}\n",
+        undefined,
+        { features: ["simd", "threads"] },
+      ),
+    )!;
+    // The used tier first, then the stated one — the canonical tier order.
+    assert.deepEqual(stated.features, ["simd", "threads"]);
+    assert.deepEqual(stated.capabilities, ["simd", "threads"]);
   });
 
   it("records the exports in section order, with the module's own surface first", () => {
@@ -374,6 +430,7 @@ describe("abi: absent and synthetic sections", () => {
       version: RHO_ABI_VERSION,
       compilerVersion: "7.7.7",
       features: [],
+      capabilities: [],
       exports: [
         { name: "memory", kind: "memory", params: [], paramNames: [] },
         { name: "one", kind: "fn", params: [S("i32")], paramNames: ["n"], result: S("i64") },
