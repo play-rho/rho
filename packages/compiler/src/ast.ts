@@ -1066,6 +1066,8 @@ export type Pattern =
   | TuplePat
   | RangePat
   | OrPat
+  | AtPat
+  | SlicePat
   | ErrorPat;
 
 /**
@@ -1168,6 +1170,56 @@ export interface RangePat {
 export interface OrPat {
   kind: "OrPat";
   alts: Pattern[];
+  span: Span;
+}
+
+/**
+ * An at-binding: `v @ subpattern`. The name binds the WHOLE value this
+ * position matches while the sub-pattern checks it — `Some(v @ 1..=9)` both
+ * tests the payload against the range and binds it to `v`. The `@` may
+ * appear wherever patterns appear (match arms, `if let`, `while let`,
+ * nested in variant/struct/tuple payload positions); the binding and the
+ * sub-pattern's own bindings all live in the arm's scope.
+ */
+export interface AtPat {
+  kind: "AtPat";
+  name: string;
+  /** The name token's own span (the identifier, not the whole pattern). */
+  nameSpan: Span;
+  /** The sub-pattern after `@`, which the matched value must also satisfy. */
+  pattern: Pattern;
+  span: Span;
+}
+
+/**
+ * The `..rest` tail of a slice pattern: `..` (absorbs the remainder) or
+ * `.. name` (binds the remainder as a `Slice[T]` view over an `Array[T]` or
+ * `Slice[T]` scrutinee). A fixed-array scrutinee accepts only the bare `..`
+ * — its elements are value members with no heap owner to view.
+ */
+export interface SliceRest {
+  /** The `..` token's span. */
+  span: Span;
+  /** The bound name after `..`, with its own token span, when written. */
+  name?: string;
+  nameSpan?: Span;
+}
+
+/**
+ * A slice pattern: `[a, b, ..rest]`. It matches an `Array[T]`, `Slice[T]` or
+ * fixed-array scrutinee against a fixed prefix of element patterns plus at
+ * most one `..rest` tail (rest last when written). Over the dynamic shapes
+ * the length is a RUN-TIME check — a wrong length falls through to the next
+ * arm exactly like a false guard (with a rest: at least the prefix's length;
+ * without: exactly the prefix's length). Over a fixed array the length is
+ * static, so a wrong length is a compile error.
+ */
+export interface SlicePat {
+  kind: "SlicePat";
+  /** The element patterns before the `..rest` tail, in written order. */
+  prefix: Pattern[];
+  /** The `..rest` tail, when written (at most one; always the last element). */
+  rest?: SliceRest;
   span: Span;
 }
 

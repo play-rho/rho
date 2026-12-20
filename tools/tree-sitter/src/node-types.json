@@ -118,6 +118,10 @@
     "named": true,
     "subtypes": [
       {
+        "type": "at_pattern",
+        "named": true
+      },
+      {
         "type": "identifier",
         "named": true
       },
@@ -131,6 +135,10 @@
       },
       {
         "type": "qualified_path",
+        "named": true
+      },
+      {
+        "type": "slice_pattern",
         "named": true
       },
       {
@@ -337,6 +345,64 @@
         "types": [
           {
             "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "at_pattern",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "pattern": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "at_pattern",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "literal_pattern",
+            "named": true
+          },
+          {
+            "type": "qualified_path",
+            "named": true
+          },
+          {
+            "type": "slice_pattern",
+            "named": true
+          },
+          {
+            "type": "struct_pattern",
+            "named": true
+          },
+          {
+            "type": "tuple_pattern",
+            "named": true
+          },
+          {
+            "type": "variant_pattern",
+            "named": true
+          },
+          {
+            "type": "wildcard_pattern",
             "named": true
           }
         ]
@@ -2107,6 +2173,10 @@
       "required": true,
       "types": [
         {
+          "type": "at_pattern",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -2116,6 +2186,10 @@
         },
         {
           "type": "qualified_path",
+          "named": true
+        },
+        {
+          "type": "slice_pattern",
           "named": true
         },
         {
@@ -2442,6 +2516,48 @@
         "types": [
           {
             "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "slice_pattern",
+    "named": true,
+    "fields": {
+      "element": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "_pattern",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "slice_rest",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "slice_rest",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
             "named": true
           }
         ]
@@ -3359,6 +3475,10 @@
   },
   {
     "type": "?",
+    "named": false
+  },
+  {
+    "type": "@",
     "named": false
   },
   {

@@ -44,6 +44,7 @@ import {
   Pattern,
   RangeEndpoint,
   ReturnStmt,
+  SliceRest,
   Stmt,
   StructDecl,
   StructField,
@@ -3915,6 +3916,23 @@ class Parser {
         return this.parseStructPatternRest(tok);
       }
 
+      // At-binding: `v @ subpattern` — the name binds the whole value while
+      // the sub-pattern checks it (`Some(v @ 1..=9)`). The sub-pattern is
+      // one primary (never an or-alternative): `x @ 1 | 2` is the or-pattern
+      // `(x @ 1) | 2`, the same grouping Rust gives it, and a bare `x @ y`
+      // lets both sides bind — two bindings of the same type at one value.
+      if (this.at("At")) {
+        this.advance();
+        const sub = this.parsePatternPrimary();
+        return {
+          kind: "AtPat",
+          name: tok.text,
+          nameSpan: tok.span,
+          pattern: sub,
+          span: mergeSpans(tok.span, sub.span),
+        };
+      }
+
       return { kind: "IdentPat", name: tok.text, span: tok.span };
     }
 
@@ -3938,6 +3956,62 @@ class Parser {
         return elems.length === 1 ? elems[0]! : ({ kind: "WildcardPat", span } as Pattern);
       }
       return { kind: "TuplePat", elems, span };
+    }
+
+    // Slice pattern: `[a, b, ..rest]`, `[a, b]`, `[a, ..]`, `[..]`. A fixed
+    // prefix of element patterns plus at most one `..rest` tail, which is
+    // always the last element when written — a `..` before a further
+    // element (or a second `..`) names the error and rides recovery.
+    if (tok.kind === "LBracket") {
+      const start = this.advance().span;
+      const prefix: Pattern[] = [];
+      let rest: SliceRest | undefined;
+      while (!this.at("RBracket") && !this.atEof()) {
+        if (this.at("DotDot") || this.at("DotDotEq")) {
+          const restTok = this.advance();
+          if (rest !== undefined) {
+            this.error("'..' may appear at most once in a slice pattern", restTok.span);
+          } else {
+            rest = { span: restTok.span };
+            // `.. name` binds the remainder; anything but a name or the
+            // closing bracket reads as an attempt to write a sub-pattern,
+            // which a rest cannot carry.
+            if (this.at("Ident")) {
+              const nameTok = this.advance();
+              rest.name = nameTok.text;
+              rest.nameSpan = nameTok.span;
+            } else if (!this.at("RBracket") && !this.at("Comma")) {
+              this.error(
+                "a slice pattern's '..' may absorb the rest or bind it as a name; write '..' or '.. name'",
+                restTok.span,
+              );
+            }
+          }
+          // The rest is the tail: only an optional trailing comma may follow.
+          if (!this.at("RBracket")) {
+            if (this.eat("Comma")) {
+              if (!this.at("RBracket")) {
+                this.error(
+                  "a slice pattern's '..' rest is always the last element; move it after the fixed patterns",
+                  restTok.span,
+                );
+              }
+            } else {
+              this.error(
+                "a slice pattern's '..' rest is always the last element; move it after the fixed patterns",
+                restTok.span,
+              );
+            }
+          }
+          if (!this.eat("Comma")) break;
+          continue;
+        }
+        prefix.push(this.parsePattern());
+        if (!this.eat("Comma")) break;
+      }
+      const rbracket = this.expect("RBracket", "']' in slice pattern");
+      const span = mergeSpans(start, rbracket?.span ?? this.prev().span);
+      return { kind: "SlicePat", prefix, ...(rest !== undefined ? { rest } : {}), span };
     }
 
     this.error(`expected pattern, found ${this.tokenDesc(tok)}`, tok.span);

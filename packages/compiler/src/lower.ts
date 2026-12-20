@@ -65,7 +65,7 @@ import {
   resultMainShape,
 } from "./checker.js";
 import type { Span } from "./span.js";
-import { offsetToLineCol } from "./span.js";
+import { makeSpan, offsetToLineCol } from "./span.js";
 import { boundaryAbiValue } from "./abi.js";
 import {
   SPEC_FLAG_CENTER,
@@ -11077,38 +11077,31 @@ class Lowerer {
         return;
 
       case "bind": {
-        const shared = bindingTargets !== undefined ? bindingTargets.get(info.name) : undefined;
-        if (shared !== undefined) {
-          // Or-pattern alternative: store into the shared binding local
-          // declared when the or was entered. The local's scope entry already
-          // exists; only the value moves here.
-          if (shared.wasm !== "none") {
-            const temp = this.readMatchValue(value, `bind.${info.name}`);
-            if (temp !== undefined) {
-              this.emit({
-                k: "storeLocal",
-                dst: shared.index,
-                src: temp.index,
-                wasm: shared.wasm,
-              });
-            }
-          }
-          onMatch();
-          return;
-        }
-        const bindLocal = this.makeLocal(info.type, info.name, false, false);
-        this.declareInScope(info.name, bindLocal);
-        if (bindLocal.wasm !== "none") {
-          const temp = this.readMatchValue(value, `bind.${info.name}`);
-          if (temp !== undefined) {
-            this.emit({ k: "declareLocal", local: bindLocal.index, init: temp.index });
-          } else {
-            this.emit({ k: "declareLocal", local: bindLocal.index });
-          }
-        } else {
-          this.emit({ k: "declareLocal", local: bindLocal.index });
-        }
+        this.emitPatternBind(info.name, info.type, value, bindingTargets);
         onMatch();
+        return;
+      }
+
+      case "at": {
+        // The sub-pattern tests first; only once it matched does the name
+        // bind (the same dup'd owned reference the `bind` case takes) — so
+        // a failed sub-pattern never leaves a bound local behind on the
+        // fail path, and the guard/body see name and sub-bindings together.
+        this.emitPatternTests(
+          info.inner,
+          value,
+          () => {
+            this.emitPatternBind(info.name, info.type, value, bindingTargets);
+            onMatch();
+          },
+          onFail,
+          bindingTargets,
+        );
+        return;
+      }
+
+      case "slice": {
+        this.emitSlicePattern(info, value, onMatch, onFail);
         return;
       }
 
@@ -11284,6 +11277,248 @@ class Lowerer {
         onMatch();
         return;
     }
+  }
+
+  /**
+   * Bind `name` to the whole value a pattern position matched — the `bind`
+   * case's move, factored so the at-binding (`v @ sub`) rides the exact
+   * same shapes: the or-pattern's shared local when one encloses, otherwise
+   * a fresh arm-scope local declared from the matched value.
+   */
+  private emitPatternBind(
+    name: string,
+    type: RhoType,
+    value: MatchValue,
+    bindingTargets: Map<string, IrLocal> | undefined,
+  ): void {
+    const shared = bindingTargets !== undefined ? bindingTargets.get(name) : undefined;
+    if (shared !== undefined) {
+      // Or-pattern alternative: store into the shared binding local
+      // declared when the or was entered. The local's scope entry already
+      // exists; only the value moves here.
+      if (shared.wasm !== "none") {
+        const temp = this.readMatchValue(value, `bind.${name}`);
+        if (temp !== undefined) {
+          this.emit({
+            k: "storeLocal",
+            dst: shared.index,
+            src: temp.index,
+            wasm: shared.wasm,
+          });
+        }
+      }
+      return;
+    }
+    const bindLocal = this.makeLocal(type, name, false, false);
+    this.declareInScope(name, bindLocal);
+    if (bindLocal.wasm !== "none") {
+      const temp = this.readMatchValue(value, `bind.${name}`);
+      if (temp !== undefined) {
+        this.emit({ k: "declareLocal", local: bindLocal.index, init: temp.index });
+      } else {
+        this.emit({ k: "declareLocal", local: bindLocal.index });
+      }
+    } else {
+      this.emit({ k: "declareLocal", local: bindLocal.index });
+    }
+  }
+
+  /**
+   * A slice pattern: the fixed prefix tests element-wise, the `..rest` tail
+   * absorbs (or views) what is left. The length is a RUN-TIME check over the
+   * dynamic shapes — a wrong length falls through to the next arm exactly
+   * like a false guard (never traps); a fixed array's length is static, so
+   * the checker refused the wrong shapes and no check emits at all. Element
+   * reads ride the collection's own access helper: the array's checked get
+   * (its bounds are already proven by the length check, so the helper's own
+   * check never trips), the slice's unchecked expansion through the view's
+   * (owner, start + i) words, and the fixed array's plain member reads.
+   */
+  private emitSlicePattern(
+    info: Extract<PatternInfo, { kind: "slice" }>,
+    value: MatchValue,
+    onMatch: () => void,
+    onFail: () => void,
+  ): void {
+    const scrutType = value.type;
+    const elem = info.elem;
+
+    // One prefix element, read into a fresh temp of the element's own type
+    // and handed to the sub-pattern as an ordinary MatchValue.
+    const readElement = (read: (dst: IrLocal) => void): MatchValue => {
+      const elemT = this.newTemp(elem, "sliceElem");
+      read(elemT);
+      return { local: elemT, type: elem };
+    };
+
+    if (isFixArray(scrutType)) {
+      // Static length (checker-verified): every prefix element is a plain
+      // member read, the rest absorbs silently — no run-time check at all.
+      const chainElement = (i: number): void => {
+        if (i >= info.prefix.length) {
+          onMatch();
+          return;
+        }
+        const elemMatch = readElement((dst) => {
+          const fieldSpan = valueStructFieldSpan(scrutType.def, String(i));
+          if (fieldSpan === undefined || fieldSpan.count === 0) return;
+          const members = valueStructMembers(scrutType.def);
+          for (let k = 0; k < fieldSpan.count; k++) {
+            const m = members[fieldSpan.start + k]!;
+            this.emit({
+              k: "groupGet",
+              dst: dst.index,
+              src: value.local.index,
+              member: fieldSpan.start + k,
+              wasm: m.wasm,
+              ...(fieldSpan.count > 1 ? { dstMember: k } : {}),
+            });
+          }
+        });
+        this.emitPatternTests(info.prefix[i]!, elemMatch, () => chainElement(i + 1), onFail);
+      };
+      chainElement(0);
+      return;
+    }
+
+    const scrut = this.readMatchValue(value, "sliceScrut");
+    if (scrut === undefined) {
+      // The checker already reported the site; the arm matches by recovery.
+      onMatch();
+      return;
+    }
+
+    // The CURRENT length: the array's header count at +12 (the same word
+    // every collection's len reads), or the view's own window (member 2).
+    const lenT = this.newTemp(I32_TYPE, "slicePatLen");
+    if (scrutType.kind === "array") {
+      this.emit({ k: "loadField", dst: lenT.index, local: scrut.index, offset: 12, wasm: "i32", heap: false });
+    } else {
+      this.emit({ k: "groupGet", dst: lenT.index, src: scrut.index, member: 2, wasm: "i32" });
+    }
+
+    // The run-time length check: with a rest, at least the prefix; without,
+    // exactly the prefix. A failure clears the arm's flag — the same
+    // fall-through a false guard takes, never a trap.
+    const count = this.emitConstI32(info.prefix.length, "slicePatCount");
+    const fits = this.newTemp(BOOL_TYPE, "slicePatFits");
+    this.emit({
+      k: "binop",
+      dst: fits.index,
+      op: info.rest !== undefined ? "ge" : "eq",
+      wasm: "i32",
+      lhs: lenT.index,
+      rhs: count.index,
+    });
+    const thenList: IrInstr[] = [];
+    this.intoList(thenList, () => {
+      const chainElement = (i: number): void => {
+        if (i >= info.prefix.length) {
+          this.emitRestBinding(info, scrut, lenT, scrutType);
+          onMatch();
+          return;
+        }
+        const idxT = this.emitConstI32(i, "slicePatIdx");
+        const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+        const elemMatch = readElement((dst) => {
+          if (scrutType.kind === "array") {
+            // The array get consumes its receiver (the checked helper's own
+            // move-in shape), so every element read dups the scrutinee
+            // fresh — the same one-dup-per-access shape `a[i]` lowers to.
+            const arr = this.readMatchValue(value, "slicePatArr");
+            if (arr === undefined) return;
+            this.emit({
+              k: "call",
+              dst: dst.index,
+              func: `rho_array_get${slotSuffix(elem)}`,
+              args: [arr.index, idxT.index, heapFlag.index],
+              resultConv: this.f32ResultConv(elem),
+            });
+            return;
+          }
+          const { owner, addr } = this.emitSliceAccessParts(scrut, idxT, makeSpan(0, 0), false);
+          if (isByteType(elem)) {
+            this.emit({
+              k: "call",
+              dst: dst.index,
+              func: "rho_bytes_get_unchecked",
+              args: [owner.index, addr.index],
+              borrowRecv: true,
+            });
+            return;
+          }
+          this.emit({
+            k: "call",
+            dst: dst.index,
+            func: `rho_array_get${slotSuffix(elem)}_unchecked`,
+            args: [owner.index, addr.index, heapFlag.index],
+            borrowRecv: true,
+            resultConv: this.f32ResultConv(elem),
+          });
+        });
+        this.emitPatternTests(info.prefix[i]!, elemMatch, () => chainElement(i + 1), onFail);
+      };
+      chainElement(0);
+    });
+    const elseList: IrInstr[] = [];
+    this.intoList(elseList, onFail);
+    this.emit({ k: "if", cond: fits.index, then: thenList, else: elseList });
+  }
+
+  /**
+   * The `..rest` tail's binding: a `Slice[T]` view (owner, start, len) over
+   * the matched region's remainder. Over an array the owner word borrows the
+   * scrutinee's own reference (the match temp keeps ownership — the same law
+   * an `xs[a..b]` view over a binding rides); over a slice the words are the
+   * view's own owner and a re-based start, exactly a re-slice's assembly.
+   */
+  private emitRestBinding(
+    info: Extract<PatternInfo, { kind: "slice" }>,
+    scrut: IrLocal,
+    lenT: IrLocal,
+    scrutType: RhoType,
+  ): void {
+    if (info.rest?.name === undefined || info.rest.type === undefined) return;
+    const view = this.makeLocal(info.rest.type, info.rest.name, false, false);
+    this.declareInScope(info.rest.name, view);
+    this.emit({ k: "declareLocal", local: view.index });
+    const ownerT = this.newTemp(I32_TYPE, "restOwner");
+    let startT: IrLocal;
+    if (scrutType.kind === "array") {
+      this.emit({ k: "loadLocal", dst: ownerT.index, src: scrut.index, wasm: "i32", borrow: true });
+      startT = this.emitConstI32(info.prefix.length, "restStart");
+    } else {
+      this.emit({ k: "groupGet", dst: ownerT.index, src: scrut.index, member: 0, wasm: "i32" });
+      const baseT = this.newTemp(I32_TYPE, "restBase");
+      this.emit({ k: "groupGet", dst: baseT.index, src: scrut.index, member: 1, wasm: "i32" });
+      startT = this.newTemp(I32_TYPE, "restStart");
+      this.emit({
+        k: "binop",
+        dst: startT.index,
+        op: "add",
+        wasm: "i32",
+        lhs: baseT.index,
+        rhs: this.emitConstI32(info.prefix.length, "restOff").index,
+      });
+    }
+    const restLenT = this.newTemp(I32_TYPE, "restLen");
+    this.emit({
+      k: "binop",
+      dst: restLenT.index,
+      op: "sub",
+      wasm: "i32",
+      lhs: lenT.index,
+      rhs: this.emitConstI32(info.prefix.length, "restOff").index,
+    });
+    this.emit({
+      k: "groupInit",
+      dst: view.index,
+      fields: [
+        { src: ownerT.index, wasm: "i32" },
+        { src: startT.index, wasm: "i32" },
+        { src: restLenT.index, wasm: "i32" },
+      ],
+    });
   }
 
   /**

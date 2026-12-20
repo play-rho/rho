@@ -852,7 +852,27 @@ module.exports = grammar({
         // The bare qualified spelling: `Tree.Tip` with no payload parens.
         $.qualified_path,
         $.identifier,
+        $.at_pattern,
+        $.slice_pattern,
       ),
+
+    // The at-binding: `v @ 1..=9` — the name binds the whole matched value
+    // while the sub-pattern checks it. The sub-pattern is one atom (never an
+    // or-alternative), matching the parser's grouping of `x @ 1 | 2`.
+    at_pattern: ($) =>
+      seq(field("name", $.identifier), "@", field("pattern", $._pattern_atom)),
+
+    // The slice pattern: a fixed prefix of element patterns plus at most
+    // one `..rest` tail, always last when written (`[a, b, ..rest]`,
+    // `[a, ..]`, `[a, b]`, `[..]`).
+    slice_pattern: ($) =>
+      seq(
+        "[",
+        optionalCommaSepTrailing1(choice(field("element", $._pattern), alias($._slice_rest, $.slice_rest))),
+        "]",
+      ),
+
+    _slice_rest: ($) => seq("..", optional(field("name", $.identifier))),
 
     wildcard_pattern: ($) => "_",
 

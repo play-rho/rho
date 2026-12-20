@@ -57,6 +57,7 @@ export type TokenKind =
   | "PipePipe"
   | "Amp"
   | "Pipe"
+  | "At"
   | "Caret"
   | "Shl"
   | "Shr"
@@ -1072,6 +1073,9 @@ export function tokenize(
         if (next === 124) pushOp("PipePipe", 2);
         else if (next === 61) pushOp("PipeEq", 2);
         else pushOp("Pipe", 1);
+        break;
+      case 64: // '@' — the at-binding of a pattern (`Some(v @ 1..=9)`).
+        pushOp("At", 1);
         break;
       case 94: // '^'
         if (next === 61) pushOp("CaretEq", 2);

@@ -540,6 +540,19 @@ function formatPattern(ctx: FormatContext, pat: Pattern): string {
       return `(${pat.elems.map((p) => formatPattern(ctx, p)).join(", ")})`;
     case "OrPat":
       return pat.alts.map((alt) => formatPattern(ctx, alt)).join(" | ");
+    case "AtPat":
+      // The binding and the sub-pattern print back exactly as written; the
+      // sub-pattern is one primary, so no parentheses are ever needed.
+      return `${pat.name} @ ${formatPattern(ctx, pat.pattern)}`;
+    case "SlicePat": {
+      // The `..rest` tail prints in its written place (always last); an
+      // empty prefix with no rest is the empty slice pattern `[]`.
+      const parts = pat.prefix.map((p) => formatPattern(ctx, p));
+      if (pat.rest !== undefined) {
+        parts.push(pat.rest.name !== undefined ? `..${pat.rest.name}` : "..");
+      }
+      return `[${parts.join(", ")}]`;
+    }
     case "ErrorPat":
       return "_";
   }
