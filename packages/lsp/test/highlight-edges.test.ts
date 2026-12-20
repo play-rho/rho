@@ -205,10 +205,7 @@ describe("LSP documentHighlight across rich expressions", () => {
       "  Result.Ok(w as i32)",
       "}",
       "fn main() -> i32 {",
-      "  match load() {",
-      "    Result.Ok(v) => v,",
-      "    Result.Err(_) => 0,",
-      "  }",
+      "  load().unwrapOr(0)",
       "}",
     ].join("\n");
     const diags = open(h, source);

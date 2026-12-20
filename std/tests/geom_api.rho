@@ -16,10 +16,8 @@ fn at(m: geom.Mat2d, x: f64, y: f64) -> string {
 // A point list's checksum: every coordinate summed (the fill pins).
 fn xySum(xy: Array[f64]) -> f64 {
   let mut s = 0.0;
-  let mut i = 0;
-  while i < xy.len() {
+  for i in 0..xy.len() {
     s += xy[i];
-    i += 1;
   }
   s
 }
@@ -29,7 +27,7 @@ fn imgSum(img: image.Image) -> i64 {
   let mut s: i64 = 0;
   let mut i = 0;
   while i < img.pixels.len() {
-    s += img.pixels[i] as i64;
+    s += img.pixels[i];
     i += 1;
   }
   s
@@ -55,7 +53,7 @@ fn covSum(m: image.Mask) -> i64 {
   let mut s: i64 = 0;
   let mut i = 0;
   while i < m.cov.len() {
-    s += m.cov[i] as i64;
+    s += m.cov[i];
     i += 1;
   }
   s
@@ -65,15 +63,11 @@ fn covSum(m: image.Mask) -> i64 {
 // Poly runs with it).
 fn joinPts(a: Array[f64], b: Array[f64]) -> Array[f64] {
   let mut out: Array[f64] = Array.new(a.len() + b.len());
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     out.push(a[i]);
-    i += 1;
   }
-  let mut j = 0;
-  while j < b.len() {
+  for j in 0..b.len() {
     out.push(b[j]);
-    j += 1;
   }
   out
 }

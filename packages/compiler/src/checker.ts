@@ -256,6 +256,7 @@ export function checkModule(
     defaultArgs: checker.defaultArgs,
     widenings: checker.widenings,
     redundantCasts: checker.redundantCasts,
+    unwrapOrMatches: checker.unwrapOrMatches,
     collectionEqs: checker.collectionEqs,
     collectionCmps: checker.collectionCmps,
     flow: checker.flow,

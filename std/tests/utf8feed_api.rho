@@ -64,13 +64,11 @@ fn decodeChunks(chunks: Array[Bytes]) -> string {
     }
     c += 1;
   }
-  let mut j = 0;
-  while j < acc.len() {
+  for j in 0..acc.len() {
     if j > 0 {
       out += ".";
     }
     out += "${acc[j]}";
-    j += 1;
   }
   if err != "" {
     return "acc=[${out}] push=${err}";
@@ -118,10 +116,8 @@ fn splitInto(b: Bytes, pattern: Array[i32]) -> Array[Bytes] {
 
 fn of(args: Array[i32]) -> Bytes {
   let mut b = Bytes.new();
-  let mut i = 0;
-  while i < args.len() {
+  for i in 0..args.len() {
     b.push(args[i]);
-    i += 1;
   }
   b
 }

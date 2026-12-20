@@ -20,6 +20,7 @@ import {
   IntLitExpr,
   LetStmt,
   LoopExpr,
+  MatchExpr,
   Module,
   PathExpr,
   Pattern,
@@ -615,6 +616,31 @@ export interface CheckResult {
    * the member), so its removal is not semantics-preserving.
    */
   redundantCasts: RedundantCast[];
+  /** Matches the checker proved spell the builtin unwrapOr by hand (W0213). */
+  unwrapOrMatches: UnwrapOrMatch[];
+}
+
+/**
+ * One `match` the checker resolved over the builtin `Option`/`Result` in the
+ * exact `unwrapOr` shape (the W0213 lint): exactly two unguarded arms, the
+ * carrying variant (`Some`/`Ok`) binding its payload and answering it bare,
+ * the absent variant (`None`, or `Err(_)` with a wildcard payload) answering
+ * the fallback expression. The checker records only what it PROVED — the
+ * scrutinee's type is the builtin enum, the arm shapes are the resolved
+ * `PatternInfo`s — so the lint voice renders diagnostics and fixes without
+ * re-guessing types or spellings.
+ */
+export interface UnwrapOrMatch {
+  /** The match expression (the whole region a fix would rewrite). */
+  match: MatchExpr;
+  /** The scrutinee expression: the receiver the rewrite spells. */
+  scrutinee: Expr;
+  /** The carrying arm's payload binding name (the name the arm body reads). */
+  binding: string;
+  /** The absent arm's body: the fallback the rewrite spells as the argument. */
+  fallback: Expr;
+  /** The builtin family the arms resolved over: `Option` or `Result`. */
+  base: "Option" | "Result";
 }
 
 /** One scalar cast the implicit widening made redundant (the W0212 lint). */

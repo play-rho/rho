@@ -26,13 +26,11 @@ fn lessStr(a: string, b: string) -> bool {
 fn showKeys(m: omap.Omap[i32, string]) -> string {
   let ks = omap.omapKeys(m);
   let mut out = "";
-  let mut i = 0;
-  while i < ks.len() {
+  for i in 0..ks.len() {
     if i > 0 {
       out += ",";
     }
     out += "${ks[i]}";
-    i += 1;
   }
   out
 }
@@ -40,13 +38,11 @@ fn showKeys(m: omap.Omap[i32, string]) -> string {
 fn showValues(m: omap.Omap[i32, string]) -> string {
   let vs = omap.omapValues(m);
   let mut out = "";
-  let mut i = 0;
-  while i < vs.len() {
+  for i in 0..vs.len() {
     if i > 0 {
       out += ",";
     }
     out += vs[i];
-    i += 1;
   }
   out
 }

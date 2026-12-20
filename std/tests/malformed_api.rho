@@ -13,8 +13,7 @@ import "../wav.rho";
 // byte).
 fn show(b: Bytes) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     let c = b[i];
     if c >= 0x20 && c < 0x7F {
       out = out + "${c as byte as char}";
@@ -31,7 +30,6 @@ fn show(b: Bytes) -> string {
         }
       }
     }
-    i += 1;
   }
   out
 }
@@ -163,14 +161,12 @@ fn wrep(b: Bytes) -> string {
 // Copy of `b` with byte `i` replaced by `v` (one corruption at a time).
 fn patch(b: Bytes, i: i32, v: i32) -> Bytes {
   let mut out = Bytes.new();
-  let mut k = 0;
-  while k < b.len() {
+  for k in 0..b.len() {
     if k == i {
       out.push(v);
     } else {
       out.push(b[k]);
     }
-    k += 1;
   }
   out
 }

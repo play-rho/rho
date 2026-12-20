@@ -261,8 +261,7 @@ fn complementRanges(ranges: Array[CharRange]) -> Array[CharRange] {
   let sorted = normalizeRanges(ranges);
   let mut out: Array[CharRange] = Array.new();
   let mut cur = 0;
-  let mut i = 0;
-  while i < sorted.len() {
+  for i in 0..sorted.len() {
     let r = sorted[i];
     if r.lo > cur {
       out.push(CharRange { lo: cur, hi: r.lo - 1 });
@@ -270,7 +269,6 @@ fn complementRanges(ranges: Array[CharRange]) -> Array[CharRange] {
     if r.hi + 1 > cur {
       cur = r.hi + 1;
     }
-    i += 1;
   }
   if cur <= 0x10FFFF {
     out.push(CharRange { lo: cur, hi: 0x10FFFF });
@@ -282,8 +280,7 @@ fn complementRanges(ranges: Array[CharRange]) -> Array[CharRange] {
 // overlapping or adjacent ranges.
 fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
   let mut sorted: Array[CharRange] = Array.new();
-  let mut i = 0;
-  while i < ranges.len() {
+  for i in 0..ranges.len() {
     let r = ranges[i];
     let mut at = sorted.len();
     while at > 0 && sorted[at - 1].lo > r.lo {
@@ -296,11 +293,9 @@ fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
       j -= 1;
     }
     sorted[at] = r;
-    i += 1;
   }
   let mut out: Array[CharRange] = Array.new();
-  let mut k = 0;
-  while k < sorted.len() {
+  for k in 0..sorted.len() {
     let r = sorted[k];
     if out.len() > 0 && r.lo <= out[out.len() - 1].hi + 1 {
       let top = out[out.len() - 1];
@@ -313,7 +308,6 @@ fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
     } else {
       out.push(r);
     }
-    k += 1;
   }
   out
 }
@@ -855,10 +849,8 @@ fn parseClass(
             ranges.push(CharRange { lo: cp, hi: cp });
           },
           EscOut.Ranges(list) => {
-            let mut k = 0;
-            while k < list.len() {
+            for k in 0..list.len() {
               ranges.push(list[k]);
-              k += 1;
             }
           },
         }
@@ -919,10 +911,8 @@ fn patchAt(mut prog: Array[Cell], site: i32, target: i32) {
 }
 
 fn patchAll(prog: Array[Cell], sites: Array[i32], target: i32) {
-  let mut i = 0;
-  while i < sites.len() {
+  for i in 0..sites.len() {
     patchAt(prog, sites[i], target);
-    i += 1;
   }
 }
 
@@ -1083,10 +1073,8 @@ fn emitAlt(mut prog: Array[Cell], list: Array[Ast], patLen: i32) -> Result[Frag,
       let fresh: Array[i32] = [j * 2];
       outs = fresh;
     }
-    let mut q = 0;
-    while q < outs.len() {
+    for q in 0..outs.len() {
       allOuts.push(outs[q]);
-      q += 1;
     }
     i += 1;
   }
@@ -1706,12 +1694,10 @@ pub fn split(re: Regex, s: string) -> Array[string] {
   let matches = findAll(re, s);
   let mut out: Array[string] = Array.new();
   let mut last = 0;
-  let mut i = 0;
-  while i < matches.len() {
+  for i in 0..matches.len() {
     let m = matches[i];
     out.push(sliceOf(cs, last, m.start));
     last = m.end;
-    i += 1;
   }
   out.push(sliceOf(cs, last, cs.len()));
   out
@@ -1745,14 +1731,12 @@ pub fn replaceAll(re: Regex, s: string, replacement: string) -> Result[string, R
   let matches = findAll(re, s);
   let mut out = "";
   let mut last = 0;
-  let mut i = 0;
-  while i < matches.len() {
+  for i in 0..matches.len() {
     let m = matches[i];
     out += sliceOf(cs, last, m.start);
     let exp = expand(re, m, replacement, cs)?;
     out += exp;
     last = m.end;
-    i += 1;
   }
   out += sliceOf(cs, last, n);
   Result.Ok(out)

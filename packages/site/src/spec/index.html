@@ -2616,6 +2616,12 @@ fn main() -&gt; i32 {
                   <td>redundant widening casts</td>
                   <td>a scalar cast the implicit widening absorbs — the value already widens to (or already carries) the cast's target where it flows (a slot, a binary operand, a comparison); the lint rides <code>rho lint</code> and the language server, and the fix deletes the <code>as T</code> text</td>
                 </tr>
+                <tr>
+                  <th scope="row"><code>W0213</code></th>
+                  <td>style lint</td>
+                  <td>manual unwrap-or matches</td>
+                  <td>a two-arm <code>match o { Some(x) =&gt; x, None =&gt; d }</code> (and the Result twin <code>Ok(v) =&gt; v, Err(_) =&gt; d</code>) spelling the builtin <code>unwrapOr</code> method by hand; the checker records only matches it resolved over the builtin Option/Result, <code>rho lint --fix</code> rewrites the plain-value fallbacks, and a computed fallback (whose eager evaluation the method would change) never reports</td>
+                </tr>
               </tbody>
             </table>
           </div>

@@ -513,10 +513,7 @@ describe("? on Option and the forgotten std import: the LSP surfaces", () => {
         "fn main() -> i32 {",
         "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(3);",
-        "  match firstPos(xs) {",
-        "    Option.Some(v) => v,",
-        "    Option.None => 0,",
-        "  }",
+        "  firstPos(xs).unwrapOr(0)",
         "}",
         "",
       ].join("\n");
