@@ -2552,6 +2552,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the same total), both lookup sides, and the rendered report line for
   line. All four join the site gallery with bilingual titles; the project
   rides the playground's examples tree.
+- **the release policy — how a release is called, and what 0.1.0
+  stabilizes** — spec/versions.md gains the publication and stability
+  halves of the versioning law. Prereleases publish to npm under the
+  `alpha` dist-tag as `0.1.0-alpha.N`, with `latest` reserved for 0.1.0
+  (the Release workflow now derives the dist-tag from the version it
+  publishes: a version carrying a prerelease identifier goes out with
+  `--tag alpha`, a plain version keeps the default `latest`). The freeze
+  criterion is stated and computed — no breaking entry under the
+  changelog's new `### Breaking` heading for 14 consecutive days (read
+  from the section's own git history; a breaking entry sitting in
+  `[Unreleased]` is red on sight), the syntax index green, and
+  `node tools/release-gate.mjs` green — with the first two legs run by
+  the new `freeze` gate (`tools/freeze-check.mjs`), added to
+  docs/release-gates.md's gate table and the runner in lockstep. The 0.1.0
+  stability statement fixes what the first published line binds: the
+  reference's syntax frozen under the 0.x rules (`0.x.0` may break,
+  `0.x.y` may not), the std units riding their own `// version:` lines.
+  After 0.1.0 a breaking change is a minor bump with a migration note,
+  and language editions are the long-term mechanism once a second break
+  is needed. spec/zh/versions.md carries the Chinese twin of the full
+  document.
 
 ### Changed
 

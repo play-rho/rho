@@ -130,6 +130,13 @@ const GATES = [
     record: false,
   },
   {
+    id: "freeze",
+    title: "the freeze criterion (spec/versions.md): [Unreleased] free of breaking entries for 14 consecutive days, the syntax index green; the third leg is this run",
+    cmd: "node tools/freeze-check.mjs",
+    slow: false,
+    record: false,
+  },
+  {
     id: "perf-record",
     title: "the committed lab record against the 1.5x-of-Rust law",
     cmd: "(computed from lab/results/baseline.json)",
