@@ -330,9 +330,9 @@ describe("built website", () => {
       // (TypeScript, Rust, AssemblyScript) carry no Run button and no link.
       // Raise when the migration guides port another program.
       "docs/migration/index.html": 4,
-      // One linked card per recipe card: seven inline programs, two example
+      // One linked card per recipe card: eight inline programs, two example
       // files. Raise when the cookbook teaches a new recipe.
-      "docs/cookbook/index.html": 9,
+      "docs/cookbook/index.html": 10,
       // One linked card per trap. Raise when the FAQ answers a new trap.
       "docs/faq/index.html": 8,
       // The spec page's formatter card (rho fmt — before and after) links

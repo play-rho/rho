@@ -11,7 +11,7 @@ export const COOKBOOK_COPY: Copy = {
   en: {
     "cookbook.title": "rho — the cookbook",
     "cookbook.meta":
-      "The rho cookbook: task-shaped recipes with runnable cards — JSON into trees and structs, CSV to JSON, a PNG pipeline, a canvas pixel filter, checksum verification, a varint frame decoder and a word-frequency count — every card compiles and runs in your browser.",
+      "The rho cookbook: task-shaped recipes with runnable cards — JSON into trees and structs, CSV to JSON, a PNG pipeline, a canvas pixel filter, an AudioWorklet filter's block math, checksum verification, a varint frame decoder and a word-frequency count — every card compiles and runs in your browser.",
     "cookbook.eyebrow": "The cookbook",
     "cookbook.head": "Recipes for <em>jobs that come up</em>",
     "cookbook.lede":
@@ -37,6 +37,10 @@ export const COOKBOOK_COPY: Copy = {
     "cookbook.canvas.body":
       "The filter a canvas host runs a thousand times a frame: the host hands the module the RGBA8 bytes (an <code>ImageData</code> buffer, one byte four lanes), the filter is pure rho. BT.601 luma grayscales every pixel; alpha rides through untouched. The card's array stands in for the host's buffer — the same loop is what a <code>std/host</code> binding calls. The byte law is on display: every lane reads through <code>as i32</code> for the luma math and writes back masked into a <code>byte</code>.",
 
+    "cookbook.audio.title": "Write an AudioWorklet filter's math, and pin it",
+    "cookbook.audio.body":
+      "The effect an AudioWorklet runs on the browser's audio thread is a per-sample loop over one render quantum — the 128 frames a processor's <code>process()</code> answers — and that loop is plain arithmetic, so it can be written and pinned before it ships. The card spells the math <code>webaudioWorkletProcessorSource()</code> packages into the shipped processor: the four oscillator shapes, the linear parameter ramp, the gain multiplying its mixed input, the destination summing and clamping once. It builds the same graph through <code>std/webaudio</code> — a 440 Hz sine into a gain that ramps 0.8 down to 0.2 across the block — renders it, and holds every sample the loop computes against the engine's: bit for bit once the f64 mix narrows into the f32 samples the destination writes. The context and its nodes close when the frame ends (the Drops), so a finished run leaves nothing live.",
+
     "cookbook.hash.title": "Hash a file's bytes and verify a checksum",
     "cookbook.hash.body":
       "The check a build manifest, a test fixture or a download's checksum line makes: digest the bytes, compare against the recorded value, refuse on any drift. <code>std/hash</code> carries CRC-32 for the quick check and xxHash-64 when the volume is large; both are plain functions over <code>Bytes</code>. The card holds both digests against values recorded before the run, then shows the refusal arm — one byte moved in the text, and the recorded checksum no longer matches.",
@@ -53,7 +57,7 @@ export const COOKBOOK_COPY: Copy = {
   zh: {
     "cookbook.title": "rho — 实战菜谱",
     "cookbook.meta":
-      "rho 实战菜谱：以任务为单位的配方，每道都带着可运行的卡片——JSON 解析成树与结构体、CSV 转 JSON、PNG 处理流水线、画布像素滤镜、校验和验证、varint 帧解码与词频统计——每张卡片都在你的浏览器里编译并运行。",
+      "rho 实战菜谱：以任务为单位的配方，每道都带着可运行的卡片——JSON 解析成树与结构体、CSV 转 JSON、PNG 处理流水线、画布像素滤镜、AudioWorklet 滤镜的逐块运算、校验和验证、varint 帧解码与词频统计——每张卡片都在你的浏览器里编译并运行。",
     "cookbook.eyebrow": "实战菜谱",
     "cookbook.head": "为<em>常遇到的活儿</em>准备的配方",
     "cookbook.lede":
@@ -78,6 +82,10 @@ export const COOKBOOK_COPY: Copy = {
     "cookbook.canvas.title": "给画布帧的像素上滤镜",
     "cookbook.canvas.body":
       "画布宿主一帧跑上千次的那道滤镜：宿主把 RGBA8 字节递给模块（一个 <code>ImageData</code> 缓冲，一字节四条通道），滤镜本身是纯 rho。BT.601 亮度把每个像素灰度化；alpha 原样穿过。卡片里的数组替身就是宿主的缓冲——同一个循环正是 <code>std/host</code> 绑定要调用的东西。字节之律全程在场：每条通道经 <code>as i32</code> 读出参与亮度计算，再掩回 <code>byte</code> 写入。",
+
+    "cookbook.audio.title": "写出 AudioWorklet 滤镜的运算，并把它钉死",
+    "cookbook.audio.body":
+      "AudioWorklet 在浏览器音频线程上跑的效果，就是一个渲染量子内的逐样本循环——<code>process()</code> 每次应答的 128 帧——而这循环是纯粹的算术，可以在出厂之前写好并钉死。这张卡片把 <code>webaudioWorkletProcessorSource()</code> 打包进出货处理器的算术原样拼写出来：四种振荡器形状、线性参数斜坡、增益乘上自己混合进来的输入、目的地求和并一次性钳制。它用 <code>std/webaudio</code> 搭出同一张图——440 Hz 正弦进一个增益，增益在整个块内从 0.8 斜坡降到 0.2——渲染它，再把循环算出的每个样本与引擎的逐位对齐：f64 混音缩窄成目的地写下的 f32 样本之后，位位相同。上下文与它的节点在帧结束时自行关闭（那些 Drop），跑完的程序不留任何活对象。",
 
     "cookbook.hash.title": "哈希文件的字节并校验校验和",
     "cookbook.hash.body":
