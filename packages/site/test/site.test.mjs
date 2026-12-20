@@ -719,9 +719,40 @@ describe("built website", () => {
       const { files, std } = filesOf(href);
       if (std) stdPayloads += 1;
       if (files.size > 1) multiFilePayloads += 1;
+      // The resolver's contract (the module law): the candidate arrives
+      // AS WRITTEN for a probe under the importing file's directory — the
+      // host joins it against that directory and answers located ({source,
+      // display}), exactly what src/assets/playground.ts's engine does, so
+      // a std unit's bare sibling import (`import "dsp";` inside
+      // std/audio.rho) lands on the std/<stem>.rho key the layer carries.
+      const joined = (path, importingFile) => {
+        const dir = importingFile.includes("/") ? importingFile.slice(0, importingFile.lastIndexOf("/")) : "";
+        return dir === "" ? path : `${dir}/${path}`;
+      };
+      // The builtin std scope rides every payload the way the playground's
+      // engine carries it: a bare unit import (`import "json";`, the std
+      // landing's own voice) routes through the dependency's root the same
+      // embedded layer answers.
       const compiled = compiler.compileProject(files.get("main.rho"), {
         path: "main.rho",
-        resolve: (path) => files.get(path) ?? stdLayer.get(path) ?? null,
+        resolve: (path, importingFile) => {
+          const source =
+            files.get(path) ?? stdLayer.get(path) ?? files.get(joined(path, importingFile)) ?? stdLayer.get(joined(path, importingFile)) ?? null;
+          if (source !== null) {
+            const display = files.has(path) || stdLayer.has(path) ? path : joined(path, importingFile);
+            return { source, display };
+          }
+          // A dir-less root's bare unit name rides the std layer's
+          // canonical key (the single-file scope the CLI registers): the
+          // std-spelled copies a host fetched into the project itself
+          // answer first, the builtin layer is the fallback, and the
+          // project's own file keeps precedence.
+          if (!importingFile.includes("/") && !path.includes("/") && path.endsWith(".rho")) {
+            const bare = files.get(`std/${path}`) ?? stdLayer.get(`std/${path}`);
+            return bare === undefined ? null : { source: bare, display: `std/${path}` };
+          }
+          return null;
+        },
         dependencyUnits,
       });
       assert.equal(
@@ -2580,7 +2611,9 @@ describe("built website", () => {
     // site still ships it whole and separate — exports narrowed to the
     // names the pages actually read (the language services' `check`
     // included), so nothing dead loads by URL.
-    assert.ok(gzipKb("compiler") < 266, "compiler.js grew past its budget");
+    // The module law's resolver and refusals (E0212/E0224 and the located
+    // answers) grew the bundle past the 266 recording (measures 266.16).
+    assert.ok(gzipKb("compiler") < 270, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
