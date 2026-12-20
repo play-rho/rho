@@ -163,7 +163,6 @@
   重置计数器，陷阱后的重入依旧干净。
 
 ### 新增
-<<<<<<< ours
 - **诊断码注册表与生成的错误索引——每个代码都有解释，处处可达** ——
   编译器的诊断表现在是机器可读的注册表
   （`@play-rho/compiler/diagnostics`）：每个已分配代码一行，携带稳定短
@@ -231,7 +230,6 @@
   执持法则；能力清单把 canvas 归入其宿主组（docs/status.md 的
   `## canvas`、spec 的导入表面表与其新增的主机画布一节、指南的
   读宿主单元段落）。单元以 1.0.0 发布。
-=======
 - **结构化 `Map`/`Set` 键——用户类型经由编译器合成的遍历为表供键**——
   键类型法则从六个原始叶子与 `Bytes` 扩大到每个成员都是键类型的复合
   类型：元组、结构体（`value struct` 也在内）与枚举（`Option` 与
@@ -262,7 +260,63 @@
   `keys/*` 探针，以及旧"仅原始类型"措辞携带的键法则钉子的更新
   （`spec/overview.md` 的集合一节拼写新法则；`docs/errors.md` 与
   `docs/status.md` 已重新生成）。
->>>>>>> theirs
+- **`std/lru` —— 有界缓存（todo 第 40 项的补齐）** ——
+  `lru.newLru(cap, sample)` 与 `lru.newLfu(cap, sample)` 构建网络程序
+  常用的两种缓存形态，二者共用一个 `Cache[V]` 结构与一个 impl：LRU
+  逐出最近使用戳最小者，LFU 逐出 (命中数, 戳) 序偶最小者、平局由更旧
+  的戳裁决。`get` 记录一次使用并取 `mut self`（接收者须 rooted 在
+  `let mut` 绑定），`peek`/`has` 观察而不扰动策略，`put` 插入或替换、
+  超出容量时每轮逐出一个条目——对内建 Map 的一次 O(n) 扫描，即无环
+  形态，教科书式的链表 LRU 是引用环，rho 的确定性引用计数无法释放
+  它——另有 `remove`/`clear`，而 `pairs` 以逐出顺序（牺牲者在前）
+  回答全部条目，稳定排序落入新数组。cap >= 1 时新条目绝不会栽在
+  自己的 put 上；`cap <= 0` 什么都不存且绝不陷阱。键为 `string`
+  （网络缓存的形态——内建 Map 只哈希原始类型键），值类型借 sample
+  见证者带入，即 deque 法则。该单元今天平铺在 `std/`（第 33 项的
+  分层重组将把它移到 `std/data/lru`）；`std/tests/lru_api.rho` 逐行
+  钉住十二条法则表（JS 侧钉在 `tools/std.test.mjs`），doc 栅栏由
+  `tests/std-docs/services.test.rho` 钉住，claimcheck 注册表新增
+  `lru/` 探针。
+- **`std/log` —— 级别与可插拔 sink（todo 第 40 项的补齐）** ——
+  五个级别按严重度排序（`Level.Trace`..`Level.Error`，经
+  `levelRank`/`levelOf` 映射 0..4 秩，`levelName` 给小写名，
+  `levelParse` 按 ASCII 大小写不敏感解析），`Logger` 是一道门加一个
+  sink：`write` 只在门之上把 (秩, 消息) 交给 sink。默认 logger 携带
+  以 Info 为门的 NO-OP sink——导入并写日志只花一次秩比较，不触碰
+  宿主。`setSink` 可插入任意 rho 闭包（`(i32, string) -> unit`——
+  收集器、过滤器、打印机），`setGate`/`gate` 移动并读取门，
+  `atLevel` 为调用方自己的昂贵格式化设防（门省的是 sink 的 I/O，
+  绝不是实参的代价——rho 没有惰性实参），`calls`/`gated`/
+  `clearCounts` 分别清点门两侧的写入。`newHostLogger` 是宿主后端
+  版：其 sink 调用 `rho_log.logWriteHost(rank, msg)`，且只在该闭包
+  内被点名——所有 logger 都带 rho sink 的程序根本不携带 `rho_log`
+  导入（io.overHost 的可达性法则），sink 的返回是 unit——日志是
+  单向的。该单元今天平铺（第 33 项将把它移到 `std/dev/log`）；
+  `std/tests/log_api.rho` 钉住 rho sink 法则表，`tools/std.test.mjs`
+  以真实的 `rho_log` 组跑宿主 sink 一腿（行按秩先到，被拦截的写入
+  绝不抵达，导入段双向钉住），claimcheck 注册表新增 `log/` 探针，
+  运行器在 securerandom 之旁新增 `rho_log` 行收集器。
+- **`std/xml` —— 宽大的 XML/HTML 词法分析器（todo 第 40 项的
+  补齐）** —— rholex 恢复风格的平面字符扫描：它绝不陷阱、绝不停
+  止，把任何输入变成带位置的 token 流，外加一列带位置的
+  `Recovery {msg, pos}` 记录，点名输入错在哪里。`xml.overStr(s)`
+  构建一个；`next(mut self)` 拉取 token——每次一个，`Tok.Eof` 一次，
+  之后永远 `None`——每个变体的首个载荷都是 token 起点的字符下标
+  （regex 法则）。八种：`Text`（原文——引用不解析，散文中的 `&`
+  与不开启任何结构的 `<` 就是普通文本）、`Open`（名字、按文档顺序
+  的 `Attr` 列表，含带引号/不带引号/无值三形态与自闭合位）、
+  `Close`、`Comment`、`CData`、`Doctype`（认内部子集的方括号）、
+  `Pi`、`Eof`。恢复法则：被输入截断的结构仍产出其 token，携带输入
+  给出的一切，外加起点处的一条恢复——被截断的标签、注释、CDATA
+  段、声明与 PI；未终止的属性值；重复属性（保留第一个，HTML 法
+  则）；`</ name>` 中的空白；闭合标签的属性（解析后丢弃）；起了头
+  却没有收尾的引用，以及 `&;`——而无法开启引用的 `&` 不产生任何
+  恢复。没有递归，一万个嵌套标签与两个毫无分别。该单元今天平铺
+  （第 33 项将把它移到 `std/data/xml`）；`std/tests/xml_api.rho` 钉住
+  正常路径表，`std/tests/xml_hostile.rho` 在一份结构齐备的文档上
+  逐位置扫描截断与破坏——`tools/std.test.mjs` 中独立的 JS oracle
+  重算恢复计数——并逐字钉住全部十一条恢复消息，claimcheck 注册表
+  新增 `xml/` 探针。
 - **`@play-rho/webpack-plugin` —— webpack 构建加入打包器故事** ——
   `packages/webpack-plugin` 下的 loader + plugin 组合：插件注入一条
   `module.rules` 规则（`enforce: "pre"`）并承载项目级选项；loader 在构建

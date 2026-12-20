@@ -505,9 +505,36 @@ for (const [name, src, wantOut, wantRet] of P) {
           };
         }
       }
+      // A module whose externs name the rho_log namespace (only std/log's
+      // host sink) gets the probe host's line collector: each call appends
+      // `L<level> <msg>` to the probe's stdout — exact content, so the
+      // probe pins what the sink received and when the gate stopped a
+      // line. A module that never builds the host logger declares no such
+      // import and gets no group — the same dead-extern law every host
+      // applies.
+      let logImports;
+      {
+        const mod = await WebAssembly.compile(pc.result.wasm.slice());
+        let wants = false;
+        for (const imp of WebAssembly.Module.imports(mod)) {
+          if (imp.kind === "function" && imp.module === "rho_log") wants = true;
+        }
+        if (wants) {
+          logImports = {
+            typedImports: {
+              rho_log: {
+                "log.logWriteHost": (level, msg) => {
+                  pout += `L${level} ${msg}\n`;
+                },
+              },
+            },
+          };
+        }
+      }
       const opts = {
         ...(clockGroup === undefined ? {} : { imports: clockGroup }),
         ...(secureImports === undefined ? {} : secureImports),
+        ...(logImports === undefined ? {} : logImports),
       };
       const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; }, () => null,
         Object.keys(opts).length > 0 ? opts : undefined);

@@ -1,0 +1,85 @@
+// std/log driver: the level, gate and sink law tables over RHO sinks (the
+// host-sink leg lives in tools/std.test.mjs, which binds a real rho_log
+// group), one line per case, pinned line-exactly by tools/std.test.mjs.
+import "../log.rho";
+
+fn main() -> i32 {
+  // law1 — the default gate is Info: a collector sink sees the warn and
+  // the error, the debug and the trace stop at the gate, the counters
+  // keep the two apart.
+  let mut seen = "";
+  let mut lg = log.newLogger();
+  lg.setSink(fn(level: i32, msg: string) -> unit {
+    seen += "${level}:${msg};";
+  });
+  lg.trace("t");
+  lg.debug("d");
+  lg.info("i");
+  lg.warn("w");
+  lg.error("e");
+  println("law1=${seen}");
+  println("law1c=${lg.calls()} ${lg.gated()}");
+  // law2 — the rank and name tables: severity order, the lowercase names.
+  println("law2=${log.levelRank(log.Level.Trace)} ${log.levelRank(log.Level.Debug)} ${log.levelRank(log.Level.Info)} ${log.levelRank(log.Level.Warn)} ${log.levelRank(log.Level.Error)}");
+  println("law2n=${log.levelName(log.Level.Trace)} ${log.levelName(log.Level.Info)} ${log.levelName(log.Level.Error)}");
+  // law3 — levelOf clamps into the five levels: 9 lands on Error, -3 on
+  // Trace, 2 round-trips to Info; == reads equality on the enum.
+  println("law3=${log.levelOf(9) == log.Level.Error} ${log.levelOf(0 - 3) == log.Level.Trace} ${log.levelOf(2) == log.Level.Info} ${log.levelOf(3) == log.Level.Warn}");
+  // law4 — levelParse reads any ASCII casing of the five names; an
+  // unknown word, a rank number and the empty string answer None.
+  match log.levelParse("WARN") {
+    Option.Some(l) => println("law4=${log.levelName(l)}"),
+    Option.None => println("law4=none"),
+  }
+  match log.levelParse("InFo") {
+    Option.Some(l) => println("law4=${log.levelName(l)}"),
+    Option.None => println("law4=none"),
+  }
+  println(
+    "law4x=${log.levelParse("verbose").isNone()} ${log.levelParse("2").isNone()} ${log.levelParse("").isNone()}",
+  );
+  // law5 — setGate raises the gate: the pre-move info counted as a call,
+  // the post-move info gated; gate() reads the level back.
+  let mut lg5 = log.newLogger();
+  lg5.setSink(fn(level: i32, msg: string) -> unit {
+    let _ = level;
+    let _ = msg;
+  });
+  lg5.info("kept");
+  lg5.setGate(log.Level.Error);
+  lg5.info("stopped");
+  println("law5=${lg5.calls()} ${lg5.gated()} ${log.levelName(lg5.gate())}");
+  // law6 — atLevel is the caller's own gate: true for a level that would
+  // reach the sink, false for one below it.
+  println("law6=${lg5.atLevel(log.Level.Error)} ${lg5.atLevel(log.Level.Warn)}");
+  // law7 — a sink swap replaces the destination: the first collector's
+  // lines stop where the swap happens.
+  let mut out = "";
+  let mut lg7 = log.newLogger();
+  lg7.setSink(fn(level: i32, msg: string) -> unit {
+    out += "a${msg};";
+  });
+  lg7.warn("one");
+  lg7.setSink(fn(level: i32, msg: string) -> unit {
+    out += "b${msg};";
+  });
+  lg7.warn("two");
+  println("law7=${out}");
+  // law8 — clearCounts resets the window, gate and sink untouched.
+  lg7.clearCounts();
+  println("law8=${lg7.calls()} ${lg7.gated()}");
+  // law9 — the default sink is the no-op: a logger nobody wired sees the
+  // passing lines nowhere, and `calls` still counts them.
+  let mut lg9 = log.newLogger();
+  lg9.error("gone");
+  println("law9=${lg9.calls()} ${lg9.gated()}");
+  // law10 — a copied logger is another view of the SAME gate and sink:
+  // writes through the copy land in the original's counters.
+  let mut lg10 = log.newLogger();
+  let mut alias = lg10;
+  lg10.setGate(log.Level.Warn);
+  alias.warn("via alias");
+  lg10.info("below gate");
+  println("law10=${lg10.calls()} ${lg10.gated()}");
+  0
+}

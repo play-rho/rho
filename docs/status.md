@@ -1091,3 +1091,22 @@ registry disagree, so the page cannot drift from the probes.
 - `keys/bytes-member-deep-copy`
 - `keys/value-struct-key`
 - `keys/composite-literals`
+
+## lru
+
+- `lru/lru-laws-leakfree`
+- `lru/lfu-victim-law-leakfree`
+- `lru/cap-zero-law-leakfree`
+
+## log
+
+- `log/levels-and-gate-leakfree`
+- `log/host-sink-through-abi`
+- `log/uncalled-host-no-import`
+- `log/called-names-import`
+
+## xml
+
+- `xml/happy-path-leakfree`
+- `xml/hostile-never-traps-leakfree`
+- `xml/deep-nesting-leakfree`

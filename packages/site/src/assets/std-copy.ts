@@ -102,6 +102,12 @@ export const STD_COPY: Copy = {
       "the byte-cursor objects: a `Reader` whose source is a `Bytes`, an `Array[byte]` or a host stream, and a `Writer` over a growable `Bytes`.",
     "std.unit.iter": "eager combinators over Array[T] plus the lazy view (the per-element zero-allocation fused pipeline), written in rho.",
     "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
+    "std.unit.log":
+      "levels and a pluggable sink: the small logging surface every long-running host program needs, written in rho with the sink behind an interface the caller chooses.",
+    "std.unit.lru":
+      "LRU and LFU caches over the builtin Map: the bounded key-to-value tables a web program reaches for when a computation is worth remembering but not worth keeping forever.",
+    "std.unit.xml":
+      "a lenient XML/HTML tokenizer in rholex's recovery style: a flat character scan that never traps and never stops, and a positioned recovery note for everything the input got wrong.",
     "std.unit.math": "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
     "std.unit.nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
     "std.unit.omap": "an ordered map: a key-to-value table kept in key order, written in rho on top of std/sort's binary searches.",
@@ -210,6 +216,12 @@ export const STD_COPY: Copy = {
     "std.unit.io": "字节游标对象：读取目标是 `Bytes`、`Array[byte]` 或宿主流的 `Reader`，以及骑在可增长 `Bytes` 上的 `Writer`。",
     "std.unit.iter": "Array[T] 之上的急切组合子与惰性视图（每元素零分配的熔合管线），用 rho 写成。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
+    "std.unit.log":
+      "级别与可插拔 sink：每个长时运行的宿主程序都需要的小日志表面，以 rho 写成，sink 藏在调用方可选择的接口之后。",
+    "std.unit.lru":
+      "内建 Map 之上的 LRU 与 LFU 缓存：当一次计算值得记住却不值得永远保留时，网络程序会伸手的那个有界键值表。",
+    "std.unit.xml":
+      "rholex 恢复风格的宽大 XML/HTML 词法分析器：绝不陷阱、绝不停下的平面字符扫描，输入错在哪里都有一份带位置的恢复记录。",
     "std.unit.math": "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",
     "std.unit.nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",
     "std.unit.omap": "有序 Map：按键序维护的键值表，架在 std/sort 的二分查找上，用 rho 写成。",

@@ -206,7 +206,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the counter, so re-entry after a trap stays clean.
 
 ### Added
-<<<<<<< ours
 - **the diagnostic-code registry and the generated errors index — every
   code explained, reachable from everywhere** — the compiler's diagnostics
   table is now the machine-readable registry
@@ -299,7 +298,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (docs/status.md's `## canvas`, the spec's import-surface table and its
   new host-canvas section, the guide's host-reading-units paragraph).
   The unit ships at 1.0.0.
-=======
 - **structural `Map`/`Set` keys — user types key tables through the
   compiler's synthesized walks** — the key-type law widens from the six
   primitive leaves and `Bytes` to every composite whose members are key
@@ -338,7 +336,77 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   registry's `keys/*` probes, and the updated key-law pins the old
   primitive-only wording carried (`spec/overview.md`'s collections section
   spells the new law; `docs/errors.md` and `docs/status.md` regenerated).
->>>>>>> theirs
+- **`std/lru` — the bounded caches (todo item 40's fill-ins)** —
+  `lru.newLru(cap, sample)` and `lru.newLfu(cap, sample)` build the two
+  cache shapes a web program reaches for, one `Cache[V]` struct and one
+  impl behind both: LRU evicts the smallest recency stamp, LFU the
+  smallest (hits, stamp) pair with the older stamp breaking ties. `get`
+  records a use and takes `mut self` (the receiver roots in a `let mut`
+  binding), `peek`/`has` observe without disturbing the policy, `put`
+  inserts-or-replaces and evicts one entry per pass past the cap — an
+  O(n) scan of the builtin Map, the cycle-free shape, the textbook
+  linked-list LRU being a reference cycle rho's deterministic RC cannot
+  free — plus `remove`/`clear`, and `pairs` answers the entries in
+  EVICTION ORDER, victim first, a stable sort into a fresh array. A fresh
+  entry never falls to its own put at cap >= 1; `cap <= 0` holds nothing
+  and never traps. Keys are `string` (the web cache shape — the builtin
+  Map hashes primitive keys only) and the value type rides in on the
+  sample witness, the deque law. The unit sits flat in `std/` (item 33's
+  tier reorganization will move it to `std/data/lru`);
+  `std/tests/lru_api.rho` pins the twelve-law table line-exactly with the
+  JS pins in `tools/std.test.mjs`, the doc fences pin through
+  `tests/std-docs/services.test.rho`, and the claimcheck registry gains
+  the `lru/` probes.
+- **`std/log` — levels and a pluggable sink (todo item 40's fill-ins)** —
+  five levels in severity order (`Level.Trace`..`Level.Error`, ranks 0..4
+  through `levelRank`/`levelOf`, the lowercase names through `levelName`,
+  an ASCII case-insensitive `levelParse`), and a `Logger` that is a gate
+  plus a sink: `write` hands the pair (rank, message) to the sink only
+  above the gate. The default logger carries the NO-OP sink gated at
+  Info — importing and writing costs one rank compare and touches no
+  host. `setSink` plugs ANY rho closure (`(i32, string) -> unit` — a
+  collector, a filter, a printer), `setGate`/`gate` move and read the
+  gate, `atLevel` guards the caller's own expensive formatting (the gate
+  saves sink I/O, never the argument's cost — rho has no lazy arguments),
+  and `calls`/`gated`/`clearCounts` count the writes each side of the
+  gate. `newHostLogger` is the host-backed one: its sink calls
+  `rho_log.logWriteHost(rank, msg)`, named ONLY inside that closure, so a
+  program whose loggers all carry rho sinks carries no `rho_log` import
+  at all (the io.overHost reach law), and the sink's return is unit —
+  logging is one-way. The unit sits flat (item 33 moves it to
+  `std/dev/log`); `std/tests/log_api.rho` pins the rho-sink law table,
+  `tools/std.test.mjs` runs the host-sink leg against a real `rho_log`
+  group (lines arrive rank-first, gated writes never do, and the import
+  sections pin both ways), and the claimcheck registry gains the `log/`
+  probes plus the runner's `rho_log` line collector beside the
+  securerandom one.
+- **`std/xml` — the lenient XML/HTML tokenizer (todo item 40's
+  fill-ins)** — a flat character scan in rholex's recovery style: it
+  NEVER traps and NEVER stops, turning any input into a positioned token
+  stream plus a list of positioned `Recovery {msg, pos}` records naming
+  everything the input got wrong. `xml.overStr(s)` builds one; `next(mut
+  self)` pulls tokens — one per call, `Tok.Eof` once, `None` forever —
+  and every variant's FIRST payload is the token's start as a CHARACTER
+  index (the regex law). Eight kinds: `Text` (raw — references
+  unresolved, a prose ampersand and a `<` that begins no markup are
+  ordinary text), `Open` (name, `Attr` list in document order with
+  quoted/unquoted/valueless forms and the self-closing bit), `Close`,
+  `Comment`, `CData`, `Doctype` (internal-subset brackets honored),
+  `Pi`, `Eof`. The recovery law: a construct the input cuts short still
+  yields its token with everything the input carried, plus ONE recovery
+  at its start — truncated tags, comments, CDATA sections, declarations
+  and PIs; unterminated attribute values; duplicate attributes (first
+  kept, the HTML law); the whitespace in `</ name>`; close-tag
+  attributes (parsed and discarded); references that begin and never
+  close, and `&;` — while an ampersand that cannot BEGIN a reference
+  recovers nothing. Nothing recurses, so 10,000 nested tags tokenize
+  exactly like two. The unit sits flat (item 33 moves it to
+  `std/data/xml`); `std/tests/xml_api.rho` pins the happy-path table,
+  `std/tests/xml_hostile.rho` sweeps truncation and corruption at every
+  position of a construct-complete document — an independent JS oracle
+  in `tools/std.test.mjs` recomputes the recovery counts — and pins all
+  eleven recovery messages word-for-word, and the claimcheck registry
+  gains the `xml/` probes.
 - **`@play-rho/webpack-plugin` — the webpack build joins the bundler
   story** — a loader + plugin pair under `packages/webpack-plugin`: the
   plugin wires one `module.rules` entry (`enforce: "pre"`) and carries the

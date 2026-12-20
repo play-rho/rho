@@ -1,0 +1,55 @@
+// std/xml driver: the happy-path token law table, one line per token,
+// pinned line-exactly by tools/std.test.mjs. The hostile half (truncation
+// sweeps, bad references, deep nesting) lives in xml_hostile.rho.
+import "../xml.rho";
+
+// One token as one pinned line: kind, position, payload.
+fn show(t: xml.Tok) -> string {
+  match t {
+    xml.Tok.Text(p, s) => "text@${p} [${s}]",
+    xml.Tok.Open(p, name, attrs, sc) => {
+      let mut line = "open@${p} ${name} ${sc}";
+      let mut i = 0;
+      while i < attrs.len() {
+        let a = attrs[i];
+        line += " {${a.name}=${a.value} q=${a.quoted}}";
+        i += 1;
+      }
+      line
+    },
+    xml.Tok.Close(p, name) => "close@${p} ${name}",
+    xml.Tok.Comment(p, s) => "comment@${p} [${s}]",
+    xml.Tok.CData(p, s) => "cdata@${p} [${s}]",
+    xml.Tok.Doctype(p, s) => "doctype@${p} [${s}]",
+    xml.Tok.Pi(p, target, s) => "pi@${p} ${target} [${s}]",
+    xml.Tok.Eof => "eof",
+  }
+}
+
+fn drain(label: string, src: string) {
+  println("-- ${label}");
+  let mut t = xml.overStr(src);
+  while let Option.Some(tok) = t.next() {
+    println(show(tok));
+  }
+  println("recs=${t.recoveries().len()}");
+}
+
+fn main() -> i32 {
+  // The whole construct set in one well-formed document.
+  drain("all", "<p class=\"intro\">Hi &amp; bye</p><!-- note --><![CDATA[raw <x> & text]]><!DOCTYPE html [ <!ENTITY w \"wide\"> ]><?php echo 1; ?><br/><hr/>");
+  // Attributes: quoted double, quoted single, unquoted, valueless,
+  // self-closing.
+  drain("attrs", "<a h=\"x y\" s='z' u=wq plain/><b checked></b>");
+  // Text seams: a prose ampersand, a '<' that begins no markup, a bare
+  // '>', a completed reference kept raw.
+  drain("text", "1 < 2 & 3 > 2 &amp; 4 &lt; 5");
+  // The reference shapes the law accepts (named, decimal, lowercase-x
+  // hex — XML's case law keeps the uppercase-X form out).
+  drain("refs", "&name; &#12; &#x1F;");
+  // Names: the ASCII name set (letters, digits, '_', ':', '-', '.').
+  drain("names", "<ll:_ns:x9-a.b v='1'></ll:_ns:x9-a.b>");
+  // Empty input: the stream is just Eof, and the next call answers None.
+  drain("empty", "");
+  0
+}

@@ -12154,3 +12154,503 @@ describe("std/tex", () => {
     assert.equal(literal("fn goldenText()"), texCorpus.golden);
   });
 });
+
+// ------------------------------------------------- std/lru + std/log + std/xml --
+
+describe("std/lru", () => {
+  it("covers the LRU and LFU law tables with exact outputs", async () => {
+    const out = await driverLines("lru_api.rho");
+    assert.deepEqual(out.split("\n").slice(0, 12), [
+      // law1: the get re-stamps "a", so the third put evicts "b" (the
+      // oldest USE, not the oldest insert).
+      "law1=true false true",
+      // law2: pairs is eviction order, victim first, and the re-stamp
+      // moves "a" behind the puts that follow it (stamps b@2 c@3 a@4 d@5).
+      "law2=b=2 c=3 a=1 d=4 ",
+      // law3: the LFU victim reads hits first — "y" sits at one use while
+      // "x" was re-used, so the third put evicts "y".
+      "law3=true false true",
+      // law4: equal hit counts break toward the older stamp ("p").
+      "law4=false true true",
+      // law5: a replace keeps the entry — len stays 1, the peek (which
+      // records no use) sees the new value.
+      "law5=1 new",
+      // law6: a replace counts as a use under LFU ("m" reaches hits 3),
+      // so "n" is the next victim.
+      "law6=n",
+      // law7: remove answers whether an entry was dropped; the second is
+      // the documented no-op.
+      "law7=true false 0",
+      // law8: clear empties in place, capacity and policy survive.
+      "law8=0 true 5 false",
+      // law9: the degenerate cap — cap 0 and a negative cap hold nothing
+      // and answer None everywhere (no trap, no spin).
+      "law9=0 true 0 true",
+      // law10: peek and has record no use — "a" keeps the oldest stamp
+      // and evicts first.
+      "law10=false true true",
+      // law11: the empty cache answers its empties.
+      "law11=0 true true 0",
+      // law12: three puts into a cap-2 cache end at two entries, both
+      // policies.
+      "law12=2 2",
+    ]);
+    assert.equal(out.split("\n")[12], "");
+  });
+});
+
+describe("std/log", () => {
+  it("covers the level, gate and sink law tables with exact outputs", async () => {
+    const out = await driverLines("log_api.rho");
+    assert.deepEqual(out.split("\n").slice(0, 14), [
+      // law1: the default gate is Info — the collector saw the info, warn
+      // and error lines (rank:msg), the trace and debug stopped.
+      "law1=2:i;3:w;4:e;",
+      "law1c=3 2",
+      // law2: the rank and name tables.
+      "law2=0 1 2 3 4",
+      "law2n=trace info error",
+      // law3: levelOf clamps into the five levels; == reads the enum.
+      "law3=true true true true",
+      // law4: levelParse reads any ASCII casing; unknown word, rank
+      // number and empty string answer None.
+      "law4=warn",
+      "law4=info",
+      "law4x=true true true",
+      // law5: setGate raises the gate; gate() reads the level back.
+      "law5=1 1 error",
+      // law6: atLevel is the caller's own gate.
+      "law6=true false",
+      // law7: a sink swap replaces the destination.
+      "law7=aone;btwo;",
+      // law8: clearCounts resets the window only.
+      "law8=0 0",
+      // law9: the default sink is the no-op — the error line went nowhere
+      // and `calls` still counted it.
+      "law9=1 0",
+      // law10: a copied logger is another view of the SAME gate and sink.
+      "law10=1 1",
+    ]);
+    assert.equal(out.split("\n")[14], "");
+  });
+
+  it("serves the host sink through the rho_log extern: lines arrive at the host, gated writes never do", async () => {
+    const lines = [];
+    const src = `import "../log.rho";
+
+fn main() -> i32 {
+  let mut lg = log.newHostLogger();
+  lg.debug("quiet");
+  lg.warn("warm");
+  lg.error("boom");
+  lg.setGate(log.Level.Error);
+  lg.warn("stopped");
+  println("calls=\${lg.calls()} gated=\${lg.gated()}");
+  0
+}
+`;
+    const project = compileProject(src, {
+      path: join(testsDir, "log_host_gen.rho"),
+      resolve: (p, importingFile) => {
+        try {
+          return readFileSync(join(dirname(importingFile), p), "utf8");
+        } catch {
+          return null;
+        }
+      },
+    });
+    assert.equal(project.result.ok, true, "compile failed");
+    assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+    // The import section names exactly the pair, under the qualified field
+    // spelling an extern declared in an imported file carries.
+    const mod = await WebAssembly.compile(project.result.wasm);
+    const pairs = WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.kind === "function")
+      .map((imp) => `${imp.module}.${imp.name}`)
+      .filter((name) => !name.startsWith("wasi_snapshot_preview1."));
+    assert.deepEqual(pairs, ["rho_log.log.logWriteHost"]);
+    const out = { text: "" };
+    const instance = await instantiateRho(
+      project.result.wasm.slice(),
+      (chunk, fd) => {
+        if (fd === 1) out.text += chunk;
+      },
+      undefined,
+      {
+        typedImports: {
+          rho_log: {
+            "log.logWriteHost": (level, msg) => {
+              lines.push(`${level}:${msg}`);
+            },
+          },
+        },
+      },
+    );
+    const ret = instance.exports.main();
+    assert.equal(ret, 0, "main() must answer 0");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the host-sink walk must end leak-free");
+    // The debug write gated (default gate Info); warn and error reached
+    // the host with the level's rank; the raised gate stopped the last
+    // warn. The counters say the same from the rho side.
+    assert.deepEqual(lines, ["3:warm", "4:boom"]);
+    assert.equal(out.text, "calls=2 gated=2\n");
+  });
+
+  it("a program whose loggers all carry rho sinks carries no rho_log import at all", async () => {
+    // The dead-extern law (the module header's reach law): the extern is
+    // named only inside newHostLogger's closure, so the driver — every
+    // sink a rho closure — instantiates from the empty import object.
+    const project = compileProject(readFileSync(join(testsDir, "log_api.rho"), "utf8"), {
+      path: join(testsDir, "log_api.rho"),
+      resolve: (p, importingFile) => {
+        try {
+          return readFileSync(join(dirname(importingFile), p), "utf8");
+        } catch {
+          return null;
+        }
+      },
+    });
+    assert.equal(project.result.ok, true);
+    const mod = await WebAssembly.compile(project.result.wasm);
+    const pairs = WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.kind === "function")
+      .map((imp) => `${imp.module}.${imp.name}`)
+      .filter((name) => !name.startsWith("wasi_snapshot_preview1."));
+    assert.deepEqual(pairs, [], "the rho-sink driver must carry no rho_log import");
+  });
+});
+
+describe("std/xml", () => {
+  // The recovery oracle: an independent JS reimplementation of the
+  // tokenizer's RECOVERY rules only — which inputs recover where. The
+  // sweep legs pin the unit's counts against this oracle; the happy path
+  // pins the exact token lines the constructs predict.
+  function xmlRecoveryPositions(src) {
+    const cs = [...src];
+    const n = cs.length;
+    const recs = [];
+    let pos = 0;
+    const isWs = (c) => c === " " || c === "\t" || c === "\r" || c === "\n";
+    const isNameStart = (c) => /[A-Za-z_:]/.test(c);
+    const isNameChar = (c) => /[A-Za-z0-9_.:-]/.test(c);
+    const isHex = (c) => /[0-9a-fA-F]/.test(c);
+    const nameRun = () => {
+      const start = pos;
+      if (pos < n && isNameStart(cs[pos])) {
+        pos++;
+        while (pos < n && isNameChar(cs[pos])) pos++;
+      }
+      return [start, pos];
+    };
+    const skipWs = () => {
+      while (pos < n && isWs(cs[pos])) pos++;
+    };
+    const findSeq = (seq) => {
+      while (pos + seq.length <= n) {
+        let ok = true;
+        for (let j = 0; j < seq.length; j++) {
+          if (cs[pos + j] !== seq[j]) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) return pos;
+        pos++;
+      }
+      return -1;
+    };
+    const refEnd = (amp) => {
+      let j = amp + 1;
+      if (j >= n) return -1;
+      if (cs[j] === "#") {
+        j++;
+        if (j < n && cs[j] === "x") j++;
+        const d0 = j;
+        while (j < n && isHex(cs[j])) j++;
+        if (j === d0) return -2;
+        if (j < n && cs[j] === ";") return j + 1;
+        return -2;
+      }
+      if (cs[j] === ";") return -2;
+      if (!isNameChar(cs[j])) return -1;
+      while (j < n && isNameChar(cs[j])) j++;
+      if (j < n && cs[j] === ";") return j + 1;
+      return -2;
+    };
+    const scanText = () => {
+      while (pos < n) {
+        const c = cs[pos];
+        if (c === "<") {
+          if (pos + 1 < n) {
+            const c2 = cs[pos + 1];
+            if (isNameStart(c2) || c2 === "/" || c2 === "!" || c2 === "?") break;
+          }
+          pos++;
+          continue;
+        }
+        if (c === "&") {
+          const end = refEnd(pos);
+          if (end === -2) {
+            recs.push(pos);
+            pos++;
+            continue;
+          }
+          pos = end === -1 ? pos + 1 : end;
+          continue;
+        }
+        pos++;
+      }
+    };
+    const scanOpen = () => {
+      const start = pos;
+      pos++;
+      nameRun();
+      const names = [];
+      for (;;) {
+        skipWs();
+        if (pos >= n) {
+          recs.push(start);
+          break;
+        }
+        const c = cs[pos];
+        if (c === ">") {
+          pos++;
+          break;
+        }
+        if (c === "/") {
+          pos++;
+          if (pos < n && cs[pos] === ">") {
+            pos++;
+            break;
+          }
+          continue;
+        }
+        const at = pos;
+        const [ns, ne] = nameRun();
+        pos = ne;
+        if (ne === ns) {
+          pos++;
+          continue;
+        }
+        const aname = cs.slice(ns, ne).join("");
+        skipWs();
+        let valueEnd = ne;
+        if (pos < n && cs[pos] === "=") {
+          pos++;
+          skipWs();
+          if (pos < n && (cs[pos] === '"' || cs[pos] === "'")) {
+            const q = cs[pos];
+            pos++;
+            const vs = pos;
+            while (pos < n && cs[pos] !== q) pos++;
+            valueEnd = pos;
+            if (pos >= n) recs.push(vs);
+            else pos++;
+          } else {
+            while (pos < n && !isWs(cs[pos]) && cs[pos] !== ">") pos++;
+            valueEnd = pos;
+          }
+        }
+        if (names.includes(aname)) recs.push(at);
+        else names.push(aname);
+      }
+    };
+    const scanClose = () => {
+      const start = pos;
+      pos += 2;
+      if (pos < n && isWs(cs[pos])) {
+        recs.push(pos);
+        skipWs();
+      }
+      nameRun();
+      let discard = false;
+      for (;;) {
+        skipWs();
+        if (pos >= n) {
+          recs.push(start);
+          break;
+        }
+        if (cs[pos] === ">") {
+          pos++;
+          break;
+        }
+        if (!discard) {
+          recs.push(pos);
+          discard = true;
+        }
+        pos++;
+      }
+    };
+    const scanBang = () => {
+      const start = pos;
+      const at = (s) => {
+        for (let j = 0; j < s.length; j++) {
+          if (cs[start + j] !== s[j]) return false;
+        }
+        return true;
+      };
+      if (at("<!--")) {
+        pos = start + 4;
+        const end = findSeq("-->");
+        if (end < 0) {
+          recs.push(start);
+          pos = n;
+        } else pos = end + 3;
+        return;
+      }
+      if (at("<![CDATA[")) {
+        pos = start + 9;
+        const end = findSeq("]]>");
+        if (end < 0) {
+          recs.push(start);
+          pos = n;
+        } else pos = end + 3;
+        return;
+      }
+      pos = start + 2;
+      let depth = 0;
+      while (pos < n) {
+        const c = cs[pos];
+        if (c === "[") depth++;
+        else if (c === "]") depth--;
+        else if (c === ">" && depth === 0) break;
+        pos++;
+      }
+      if (pos >= n) recs.push(start);
+      else pos++;
+    };
+    const scanPI = () => {
+      const start = pos;
+      pos = start + 2;
+      nameRun();
+      skipWs();
+      const end = findSeq("?>");
+      if (end < 0) {
+        recs.push(start);
+        pos = n;
+      } else pos = end + 2;
+    };
+    while (pos < n) {
+      if (cs[pos] === "<" && pos + 1 < n) {
+        const c2 = cs[pos + 1];
+        if (c2 === "/") {
+          scanClose();
+          continue;
+        }
+        if (c2 === "!") {
+          scanBang();
+          continue;
+        }
+        if (c2 === "?") {
+          scanPI();
+          continue;
+        }
+        if (isNameStart(c2)) {
+          scanOpen();
+          continue;
+        }
+      }
+      scanText();
+    }
+    return recs;
+  }
+
+  it("covers the happy-path token law table with exact outputs", async () => {
+    const out = await driverLines("xml_api.rho");
+    assert.deepEqual(out.split("\n").slice(0, 40), [
+      "-- all",
+      "open@0 p false {class=intro q=true}",
+      "text@17 [Hi &amp; bye]",
+      "close@29 p",
+      "comment@33 [ note ]",
+      "cdata@46 [raw <x> & text]",
+      'doctype@72 [DOCTYPE html [ <!ENTITY w "wide"> ]]',
+      "pi@110 php [echo 1; ]",
+      "open@126 br true",
+      "open@131 hr true",
+      "eof",
+      "recs=0",
+      "-- attrs",
+      // The attribute law: quoted double, quoted single, the unquoted run,
+      // the valueless boolean form; the self-closing bit on <a ... />.
+      "open@0 a true {h=x y q=true} {s=z q=true} {u=wq q=false} {plain= q=false}",
+      "open@29 b false {checked= q=false}",
+      "close@40 b",
+      "eof",
+      "recs=0",
+      "-- text",
+      // The text seam: a prose ampersand, a '<' that begins no markup and
+      // a bare '>' are ordinary text; completed references ride raw.
+      "text@0 [1 < 2 & 3 > 2 &amp; 4 &lt; 5]",
+      "eof",
+      "recs=0",
+      "-- refs",
+      "text@0 [&name; &#12; &#x1F;]",
+      "eof",
+      "recs=0",
+      "-- names",
+      "open@0 ll:_ns:x9-a.b false {v=1 q=true}",
+      "close@21 ll:_ns:x9-a.b",
+      "eof",
+      "recs=0",
+      "-- empty",
+      "eof",
+      "recs=0",
+      "",
+    ]);
+  });
+
+  it("survives truncation and corruption at every position, with the recovery counts the oracle predicts", async () => {
+    const out = await driverLines("xml_hostile.rho");
+    const lines = out.split("\n");
+    // The sample document, exactly the driver's: every construct plus the
+    // hostile seeds (a broken reference, a prose ampersand).
+    const doc = '<r a="1" b=\'2\' c=d>text &amp; more & bad <!-- c --><![CDATA[x]]><!DOCTYPE d [<!ENTITY e "f">]><?pi p?></r>';
+    assert.equal(lines[0], `doc=${doc.length}`);
+    // Truncation sweep: every prefix through the oracle. The pinned line
+    // is the oracle's arithmetic, not the driver's own claim.
+    let recPrefixes = 0;
+    let recs = 0;
+    for (let t = 1; t <= doc.length; t++) {
+      const r = xmlRecoveryPositions(doc.slice(0, t));
+      recs += r.length;
+      if (r.length > 0) recPrefixes++;
+    }
+    assert.equal(lines[1], `trunc=${recPrefixes} of ${doc.length} prefixes, recs=${recs}, positioned=true`);
+    // Corruption sweep: every single character swapped for '&', '<' and
+    // '"', through the same oracle.
+    let corrRecs = 0;
+    for (const h of ["&", "<", '"']) {
+      for (let i = 0; i < doc.length; i++) {
+        corrRecs += xmlRecoveryPositions(doc.slice(0, i) + h + doc.slice(i + 1)).length;
+      }
+    }
+    assert.equal(lines[2], `corr=recs ${corrRecs}, positioned=true`);
+    // The named recoveries, word for word, each at its pinned position.
+    assert.deepEqual(lines.slice(3, 18), [
+      "unterminated attribute value@12",
+      "truncated tag@0",
+      "close tag carries attributes@6",
+      "truncated tag@0",
+      "duplicate attribute@9",
+      "whitespace after '</'@2",
+      "close tag carries attributes@6",
+      "truncated comment@3",
+      "truncated CDATA section@1",
+      "truncated declaration@0",
+      "truncated processing instruction@0",
+      "unterminated reference@1",
+      "unterminated reference@6",
+      "unterminated reference@12",
+      "empty reference@1",
+    ]);
+    // The prose ampersands: && and a & b recover nothing, AT&T's &T is a
+    // started reference and recovers exactly once.
+    assert.equal(lines[18], "prose=1");
+    // Deep nesting rides one flat loop: 10,000 opens and 10,000 closes,
+    // no recoveries; 10,000 lone '<' ride as one text token.
+    assert.equal(lines[19], "deep=10000 10000 recs=0");
+    assert.equal(lines[20], "lts=2 recs=0");
+    assert.equal(lines[21], "");
+  });
+});

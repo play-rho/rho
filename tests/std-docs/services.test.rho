@@ -1,0 +1,269 @@
+// title: std docs: services — log, lru, xml
+//
+// The std doc-comment examples, held for real. The doc fences in std/*.rho
+// describe usage in prose; this suite (and its siblings under tests/std-docs)
+// owns the machine-checkable half: every example's exact printed output is
+// rebuilt in code, pinned with a std/test check, and printed — the
+// expectation lives in code, never in a comment header. Each `ex*` function
+// reconstructs one doc example's stdout byte for byte; a drift in any unit's
+// behavior or in its documented output fails the run by exit status.
+
+import "../../std/log.rho";
+import "../../std/lru.rho";
+import "../../std/test.rho";
+import "../../std/xml.rho";
+
+// Run one doc example: check the exact output it must print, then print it.
+fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {
+  let s = test.eqStr(s, label, want, got);
+  print(got);
+  s
+}
+
+fn exLruHeader() -> string {
+  let mut out = "";
+  let ka = "a";
+  let kb = "b";
+  let mut c = lru.newLru(2, "");
+  c.put(ka, "alpha");
+  c.put(kb, "beta");
+  out += c.get(ka).unwrapOr("gone") + "\n";
+  c.put("c", "gamma");
+  out += "${c.get(ka).isNone()}\n";
+  out += c.get(kb).unwrapOr("gone") + "\n";
+  out += "${c.len()}\n";
+  out
+}
+
+fn exLruNew() -> string {
+  let mut out = "";
+  let mut c = lru.newLru(3, "");
+  c.put("k", "v");
+  out += "${c.capacity()}\n";
+  out += "${c.len()}\n";
+  out += "${c.isLru()}\n";
+  out
+}
+
+fn exLruGet() -> string {
+  let mut out = "";
+  let kold = "old";
+  let knew = "new";
+  let mut c = lru.newLru(2, 0);
+  c.put(kold, 1);
+  c.put(knew, 2);
+  out += "${c.get(kold).unwrapOr(0 - 1)}\n";
+  c.put("third", 3);
+  out += "${c.get(knew).isNone()}\n";
+  out += "${c.get(kold).unwrapOr(0 - 1)}\n";
+  out += "${c.get("gone").isNone()}\n";
+  out
+}
+
+fn exLruPut() -> string {
+  let mut out = "";
+  let mut c = lru.newLru(2, 0);
+  c.put("a", 1);
+  c.put("b", 2);
+  c.put("c", 3);
+  out += "${c.has("a")}\n";
+  out += "${c.has("b")}\n";
+  out += "${c.has("c")}\n";
+  out
+}
+
+fn exLruPairs() -> string {
+  let mut out = "";
+  let mut c = lru.newLru(4, 0);
+  c.put("a", 1);
+  c.put("b", 2);
+  out += "${c.get("b").unwrapOr(0 - 1)}\n";
+  for (k, v) in c.pairs() {
+    out += "${k}=${v}\n";
+  }
+  out
+}
+
+fn exLogHeader() -> string {
+  let mut out = "";
+  let mut lg = log.newLogger();
+  lg.debug("assembling");
+  lg.warn("cache cold");
+  out += "${lg.calls()}\n";
+  out += "${lg.gated()}\n";
+  out
+}
+
+fn exLogRank() -> string {
+  let mut out = "";
+  out += "${log.levelRank(log.Level.Trace)}\n";
+  out += "${log.levelRank(log.Level.Info)}\n";
+  out += "${log.levelRank(log.Level.Error)}\n";
+  out
+}
+
+fn exLogName() -> string {
+  let mut out = "";
+  out += log.levelName(log.Level.Warn) + "\n";
+  out += log.levelName(log.Level.Error) + "\n";
+  out
+}
+
+fn exLogParse() -> string {
+  let mut out = "";
+  match log.levelParse("WARN") {
+    Option.Some(l) => {
+      out += log.levelName(l) + "\n";
+    },
+    Option.None => {
+      out += "none\n";
+    },
+  }
+  out += "${log.levelParse("verbose").isNone()}\n";
+  out += "${log.levelParse("").isNone()}\n";
+  out
+}
+
+fn exLogNew() -> string {
+  let mut out = "";
+  let mut lg = log.newLogger();
+  out += "${lg.gate() == log.Level.Info}\n";
+  lg.error("boom");
+  out += "${lg.calls()}\n";
+  out
+}
+
+fn exLogHost() -> string {
+  // The newHostLogger fence builds nothing: referencing the builder in an
+  // uncalled function names no import (the dead-extern law), so the
+  // example runs clean on any host and prints nothing.
+  ""
+}
+
+fn exLogWrite() -> string {
+  let mut out = "";
+  let mut seen = "";
+  let mut lg = log.newLogger();
+  lg.setSink(fn(level: i32, msg: string) -> unit {
+    seen += "[${level}] ${msg};";
+  });
+  lg.write(log.Level.Debug, "assembling");
+  lg.write(log.Level.Warn, "cache cold");
+  out += seen + "\n";
+  out += "${lg.calls()}\n";
+  out += "${lg.gated()}\n";
+  out
+}
+
+fn exLogInfo() -> string {
+  let mut out = "";
+  let mut seen = "";
+  let mut lg = log.newLogger();
+  lg.setSink(fn(level: i32, msg: string) -> unit {
+    seen += "${msg} (${level})";
+  });
+  lg.info("served 12 files");
+  out += seen + "\n";
+  out
+}
+
+fn exLogSetGate() -> string {
+  let mut out = "";
+  let mut lg = log.newLogger();
+  lg.info("kept");
+  lg.setGate(log.Level.Error);
+  lg.info("stopped");
+  out += "${lg.calls()}\n";
+  out += "${lg.gated()}\n";
+  out
+}
+
+fn exXmlHeader() -> string {
+  let mut out = "";
+  let mut t = xml.overStr("<p>Hi &amp; bye</p><!-- note -->");
+  while let Option.Some(tok) = t.next() {
+    match tok {
+      xml.Tok.Open(p, name, attrs, selfClosed) => {
+        out += "${p} open ${name} ${attrs.len()} ${selfClosed}\n";
+      },
+      xml.Tok.Close(p, name) => {
+        out += "${p} close ${name}\n";
+      },
+      xml.Tok.Text(p, s) => {
+        out += "${p} text ${s}\n";
+      },
+      xml.Tok.Comment(p, s) => {
+        out += "${p} comment ${s}\n";
+      },
+      _ => {
+        out += "other\n";
+      },
+    }
+  }
+  out
+}
+
+fn exXmlOverStr() -> string {
+  let mut out = "";
+  let mut t = xml.overStr("<br/>");
+  let mut count = 0;
+  while let Option.Some(tok) = t.next() {
+    if let xml.Tok.Eof = tok {
+      out += "eof\n";
+    }
+    count += 1;
+  }
+  out += "${count}\n";
+  out += "${t.next().isNone()}\n";
+  out
+}
+
+fn exXmlNext() -> string {
+  let mut out = "";
+  let mut t = xml.overStr("<img src='x.png'/>");
+  if let Option.Some(xml.Tok.Open(p, name, attrs, selfClosed)) = t.next() {
+    out += "${name} ${attrs.len()} ${selfClosed} at ${p}\n";
+    out += attrs[0].value + "\n";
+    out += "${attrs[0].quoted}\n";
+  }
+  out
+}
+
+fn exXmlRecoveries() -> string {
+  let mut out = "";
+  let mut t = xml.overStr("<b>ok</b><!-- cut off");
+  while let Option.Some(_) = t.next() {}
+  for r in t.recoveries() {
+    out += "${r.msg}@${r.pos}\n";
+  }
+  out
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+  let s = check(s, "lru module header", "alpha\nfalse\ngone\n2\n", exLruHeader());
+  let s = check(s, "lru.newLru", "3\n1\ntrue\n", exLruNew());
+  let s = check(s, "Cache.get", "1\ntrue\n1\ntrue\n", exLruGet());
+  let s = check(s, "Cache.put", "false\ntrue\ntrue\n", exLruPut());
+  let s = check(s, "Cache.pairs", "2\na=1\nb=2\n", exLruPairs());
+  let s = check(s, "log module header", "1\n1\n", exLogHeader());
+  let s = check(s, "log.levelRank", "0\n2\n4\n", exLogRank());
+  let s = check(s, "log.levelName", "warn\nerror\n", exLogName());
+  let s = check(s, "log.levelParse", "warn\ntrue\ntrue\n", exLogParse());
+  let s = check(s, "log.newLogger", "true\n1\n", exLogNew());
+  let s = check(s, "log.newHostLogger", "", exLogHost());
+  let s = check(s, "Logger.write", "[3] cache cold;\n1\n1\n", exLogWrite());
+  let s = check(s, "Logger.info", "served 12 files (2)\n", exLogInfo());
+  let s = check(s, "Logger.setGate", "1\n1\n", exLogSetGate());
+  let s = check(
+    s,
+    "xml module header",
+    "0 open p 0 false\n3 text Hi &amp; bye\n15 close p\n19 comment  note \nother\n",
+    exXmlHeader(),
+  );
+  let s = check(s, "xml.overStr", "eof\n2\ntrue\n", exXmlOverStr());
+  let s = check(s, "Tokenizer.next", "img 1 true at 0\nx.png\ntrue\n", exXmlNext());
+  let s = check(s, "Tokenizer.recoveries", "truncated comment@9\n", exXmlRecoveries());
+  println(test.report(s));
+  test.exitCode(s)
+}

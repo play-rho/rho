@@ -1,0 +1,181 @@
+// std/xml hostile-input driver: truncation at EVERY character position and
+// single-character corruption at EVERY position of a sample document that
+// carries every construct, run through the full tokenizer — every case
+// answers a complete token stream, never a trap; every recovery is
+// positioned inside the input it names. The named recovery messages are
+// pinned word-for-word from crafted inputs, and the deep-nesting law
+// (10,000 nested tags, 10,000 stray '<') rides the same flat loop.
+// tools/std.test.mjs asserts the exact count lines.
+import "../text.rho";
+import "../xml.rho";
+
+fn drainCount(src: string) -> (i32, i32, bool) {
+  let mut t = xml.overStr(src);
+  let mut toks = 0;
+  while let Option.Some(_) = t.next() {
+    toks += 1;
+  }
+  let mut recs = 0;
+  let mut positioned = true;
+  for r in t.recoveries() {
+    recs += 1;
+    if r.pos < 0 || r.pos > src.len() {
+      positioned = false;
+    }
+  }
+  (toks, recs, positioned)
+}
+
+fn main() -> i32 {
+  // The sample: every construct the tokenizer knows, plus the hostile
+  // seeds a real page carries (a prose ampersand, a broken reference).
+  let doc = "<r a=\"1\" b='2' c=d>text &amp; more & bad <!-- c --><![CDATA[x]]><!DOCTYPE d [<!ENTITY e \"f\">]><?pi p?></r>";
+  println("doc=${doc.len()}");
+  // Truncation sweep: every prefix through the full tokenizer. The law:
+  // every prefix yields a stream and an Eof, no trap; every recovery
+  // position is inside the prefix; and the count of recovery-bearing
+  // prefixes is exactly what the construct set predicts (the truncated
+  // open tag, the broken reference, the four delimited constructs, the
+  // declaration).
+  let mut recPrefices = 0;
+  let mut recs = 0;
+  let mut allPositioned = true;
+  let mut t = 1;
+  while t <= doc.len() {
+    let prefix = text.substring(doc, 0, t);
+    let (toks, r, ok) = drainCount(prefix);
+    recs += r;
+    if r > 0 {
+      recPrefices += 1;
+    }
+    if !ok || toks < 1 {
+      allPositioned = false;
+    }
+    t += 1;
+  }
+  println(
+    "trunc=${recPrefices} of ${doc.len()} prefixes, recs=${recs}, positioned=${allPositioned}",
+  );
+  // Corruption sweep: every single character swapped for '&', then '<',
+  // then '"'. The law: never a trap, every recovery positioned, and the
+  // recovery count is the pinned number the construct set predicts.
+  let mut corrRecs = 0;
+  let mut corrPositioned = true;
+  let mut hostile: Array[char] = Array.new();
+  hostile.push('&');
+  hostile.push('<');
+  hostile.push('"');
+  let mut h = 0;
+  while h < hostile.len() {
+    let mut i = 0;
+    while i < doc.len() {
+      let cs = doc.chars();
+      let mut bad = "";
+      let mut k = 0;
+      while k < doc.len() {
+        if k == i {
+          bad += "${hostile[h]}";
+        } else {
+          bad += "${cs[k]}";
+        }
+        k += 1;
+      }
+      let (_, r, ok) = drainCount(bad);
+      corrRecs += r;
+      if !ok {
+        corrPositioned = false;
+      }
+      i += 1;
+    }
+    h += 1;
+  }
+  println("corr=recs ${corrRecs}, positioned=${corrPositioned}");
+  // The named recoveries, word for word, each at its pinned position.
+  let mut t2 = xml.overStr("<div class=\"x");
+  while let Option.Some(_) = t2.next() {}
+  for r in t2.recoveries() {
+    println("${r.msg}@${r.pos}");
+  }
+  let mut t3 = xml.overStr("</div cl");
+  while let Option.Some(_) = t3.next() {}
+  for r in t3.recoveries() {
+    println("${r.msg}@${r.pos}");
+  }
+  let mut t4 = xml.overStr("<a x=\"1\" x=\"2\">");
+  while let Option.Some(_) = t4.next() {}
+  for r in t4.recoveries() {
+    println("${r.msg}@${r.pos}");
+  }
+  let mut t5 = xml.overStr("</ div>");
+  while let Option.Some(_) = t5.next() {}
+  for r in t5.recoveries() {
+    println("${r.msg}@${r.pos}");
+  }
+  let mut t6 = xml.overStr("</div id=\"x\">");
+  while let Option.Some(_) = t6.next() {}
+  for r in t6.recoveries() {
+    println("${r.msg}@${r.pos}");
+  }
+  let mut t7 = xml.overStr("abc<!-- never ends");
+  while let Option.Some(_) = t7.next() {}
+  for r in t7.recoveries() {
+    println("${r.msg}@${r.pos}");
+  }
+  let mut t8 = xml.overStr("a<![CDATA[raw < text");
+  while let Option.Some(_) = t8.next() {}
+  for r in t8.recoveries() {
+    println("${r.msg}@${r.pos}");
+  }
+  let mut t9 = xml.overStr("<!DOCTYPE d [ <!ENTITY e \"f\"> ");
+  while let Option.Some(_) = t9.next() {}
+  for r in t9.recoveries() {
+    println("${r.msg}@${r.pos}");
+  }
+  let mut t10 = xml.overStr("<?php echo 1;");
+  while let Option.Some(_) = t10.next() {}
+  for r in t10.recoveries() {
+    println("${r.msg}@${r.pos}");
+  }
+  let mut t11 = xml.overStr("a&lt b&#12 c&#xZZ");
+  while let Option.Some(_) = t11.next() {}
+  for r in t11.recoveries() {
+    println("${r.msg}@${r.pos}");
+  }
+  let mut t12 = xml.overStr("x&;y");
+  while let Option.Some(_) = t12.next() {}
+  for r in t12.recoveries() {
+    println("${r.msg}@${r.pos}");
+  }
+  // The prose law: an ampersand that cannot begin a reference recovers
+  // nothing (&& here, the & b here), while AT&T's &T DOES begin one (T is
+  // a name character) and recovers exactly once — the shape law, honestly
+  // applied to prose.
+  let mut t13 = xml.overStr("AT&T && a & b");
+  while let Option.Some(_) = t13.next() {}
+  println("prose=${t13.recoveries().len()}");
+  // Deep nesting: 10,000 nested open tags and their closes ride one flat
+  // loop — the stream is complete, the counts exact, nothing recurses.
+  let deep = text.repeat("<a>", 10000) + text.repeat("</a>", 10000);
+  let mut t14 = xml.overStr(deep);
+  let mut opens = 0;
+  let mut closes = 0;
+  while let Option.Some(tok) = t14.next() {
+    if let xml.Tok.Open(_, _, _, _) = tok {
+      opens += 1;
+    }
+    if let xml.Tok.Close(_, _) = tok {
+      closes += 1;
+    }
+  }
+  println("deep=${opens} ${closes} recs=${t14.recoveries().len()}");
+  // Stray markup characters in bulk: 10,000 lone '<' ride as text in one
+  // token, no recoveries, no trap.
+  let lts = text.repeat("<", 10000);
+  let mut t15 = xml.overStr(lts);
+  let mut toks15 = 0;
+  while let Option.Some(_) = t15.next() {
+    toks15 += 1;
+  }
+  println("lts=${toks15} recs=${t15.recoveries().len()}");
+  0
+}

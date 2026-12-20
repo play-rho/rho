@@ -9132,5 +9132,284 @@ fn main() -> i32 {
 
   // Map and set literals spell composite keys through the same staging.
   ["keys/composite-literals", 'struct P {\n  x: i32,\n  y: i32,\n}\nenum E {\n  A,\n  B(i32),\n}\nfn main() -> i32 {\n  let m: Map[P, i32] = { P { x: 1, y: 2 }: 10, P { x: 3, y: 4 }: 20 };\n  let s: Set[E] = { E.A, E.B(1), E.B(1) };\n  let v = m.getOr(P { x: 3, y: 4 }, 0);\n  if v == 20 && s.len() == 2 && m.len() == 2 {\n    0\n  } else {\n    1\n  }\n}\n', "", 0],
+  // ---- std/lru: the caches ----
+  // The LRU laws through the real pipeline: a get re-stamps (so the third
+  // put evicts the oldest USE, not the oldest insert), pairs is eviction
+  // order victim first, peek/has record no use. Leak-free.
+  ["lru/lru-laws-leakfree", "STDDEP " + `import "std/lru";
+
+fn main() -> i32 {
+  let mut c = lru.newLru(2, 0);
+  c.put("a", 1);
+  c.put("b", 2);
+  if c.get("a").unwrapOr(0 - 1) != 1 { return 1; }
+  c.put("cc", 3);
+  if c.has("b") { return 2; }
+  if !c.has("a") { return 3; }
+  let ps = c.pairs();
+  if ps.len() != 2 { return 4; }
+  if ps[0].0 != "a" || ps[0].1 != 1 { return 5; }
+  if ps[1].0 != "cc" || ps[1].1 != 3 { return 6; }
+  // peek and has recorded no use: "a" still carries the oldest stamp.
+  let mut c2 = lru.newLru(2, 0);
+  c2.put("a", 1);
+  c2.put("b", 2);
+  let _ = c2.peek("a");
+  let _ = c2.has("a");
+  c2.put("cc", 3);
+  if c2.has("a") { return 7; }
+  if !c2.has("b") { return 8; }
+  0
+}
+`, "", 0],
+  // The LFU victim law: hits first, older stamp breaking ties; a replace
+  // counts as a use; a fresh entry never falls to its own put.
+  ["lru/lfu-victim-law-leakfree", "STDDEP " + `import "std/lru";
+
+fn main() -> i32 {
+  let mut c = lru.newLfu(2, 0);
+  c.put("x", 1);
+  c.put("y", 2);
+  let _ = c.get("x");
+  c.put("z", 3);
+  // x sat at two uses, y at one: y evicts even though x is older.
+  if c.has("y") { return 1; }
+  if !c.has("x") || !c.has("z") { return 2; }
+  // The tie-break: two entries at one use each, the older stamp evicts.
+  let mut c2 = lru.newLfu(2, 0);
+  c2.put("p", 1);
+  c2.put("q", 2);
+  c2.put("r", 3);
+  if c2.has("p") || !c2.has("q") { return 3; }
+  // A replace counts as a use: m was got once and then replaced (hits 3),
+  // n sits at one — n is the next victim, pairs' first slot.
+  let mut c3 = lru.newLfu(2, 0);
+  c3.put("m", 1);
+  c3.put("n", 2);
+  let _ = c3.get("m");
+  c3.put("m", 9);
+  let ps = c3.pairs();
+  if ps[0].0 != "n" { return 4; }
+  if c3.peek("m").unwrapOr(0 - 1) != 9 { return 5; }
+  0
+}
+`, "", 0],
+  // The degenerate cap law: cap 0 and a negative cap hold nothing, answer
+  // None everywhere, and never spin the eviction loop.
+  ["lru/cap-zero-law-leakfree", "STDDEP " + `import "std/lru";
+
+fn main() -> i32 {
+  let mut c = lru.newLru(0, 0);
+  c.put("v", 1);
+  if c.len() != 0 { return 1; }
+  if !c.get("v").isNone() { return 2; }
+  if c.pairs().len() != 0 { return 3; }
+  let mut f = lru.newLfu(0 - 3, 0);
+  f.put("v", 1);
+  f.put("w", 2);
+  if f.len() != 0 { return 4; }
+  if !f.get("w").isNone() { return 5; }
+  println("deg ok");
+  0
+}
+`, "deg ok\n", 0],
+
+  // ---- std/log: levels and the pluggable sink ----
+  // The level and gate law table over a rho sink: the rank and name
+  // tables, the case-insensitive parse, the default gate at Info, a gate
+  // move, and the counters keeping passed and gated writes apart.
+  ["log/levels-and-gate-leakfree", "STDDEP " + `import "std/log";
+
+fn main() -> i32 {
+  if log.levelRank(log.Level.Trace) != 0 { return 1; }
+  if log.levelRank(log.Level.Error) != 4 { return 2; }
+  if log.levelName(log.Level.Warn) != "warn" { return 3; }
+  match log.levelParse("WARN") {
+    Option.Some(l) => {
+      if l != log.Level.Warn { return 4; }
+    },
+    Option.None => { return 5; },
+  }
+  if !log.levelParse("verbose").isNone() { return 6; }
+  if log.levelOf(9) != log.Level.Error { return 7; }
+  if log.levelOf(0 - 3) != log.Level.Trace { return 8; }
+  let mut seen = "";
+  let mut lg = log.newLogger();
+  lg.setSink(fn(level: i32, msg: string) -> unit {
+    seen += "[\${level}] \${msg};";
+  });
+  lg.debug("d");
+  lg.info("i");
+  lg.warn("w");
+  if seen != "[2] i;[3] w;" { return 9; }
+  if lg.calls() != 2 || lg.gated() != 1 { return 10; }
+  lg.setGate(log.Level.Error);
+  lg.info("stopped");
+  if lg.calls() != 2 || lg.gated() != 2 { return 11; }
+  if !lg.atLevel(log.Level.Error) { return 12; }
+  if lg.atLevel(log.Level.Warn) { return 13; }
+  lg.clearCounts();
+  if lg.calls() != 0 || lg.gated() != 0 { return 14; }
+  println(log.levelName(lg.gate()));
+  0
+}
+`, "error\n", 0],
+  // The host sink through the ABI: the probe host's line collector (the
+  // runner's rho_log group) receives exactly the lines that pass the
+  // gate, rank first — and the gated writes never reach it.
+  ["log/host-sink-through-abi", "STDDEP " + `import "std/log";
+
+fn main() -> i32 {
+  let mut lg = log.newHostLogger();
+  lg.debug("quiet");
+  lg.warn("warm");
+  lg.error("boom");
+  lg.setGate(log.Level.Error);
+  lg.warn("stopped");
+  if lg.calls() != 2 || lg.gated() != 2 { return 1; }
+  0
+}
+`, "L3 warm\nL4 boom\n", 0],
+  // std/log's tree-shaking law, the shape one namespace over from
+  // std/securerandom: a module whose extern names rho_log but never calls
+  // it instantiates with an EMPTY import object.
+  ["log/uncalled-host-no-import", 'extern "rho_log" fn logWriteHost(level: i32, msg: string);\nfn main() {\n  7;\n}\n',
+    "EXTERN-RUN", { ns: "rho_log", env: {}, expectImports: [], want: undefined }],
+  // Calling the extern names the import: the section carries exactly the
+  // (namespace, qualified field) pair the unit's declaration produces.
+  ["log/called-names-import", 'extern "rho_log" fn logWriteHost(level: i32, msg: string);\nfn main() -> i32 {\n  logWriteHost(3, "warm");\n  logWriteHost(4, "boom");\n  0\n}\n',
+    "EXTERN-RUN", { ns: "rho_log", env: { logWriteHost: () => {} }, want: 0, expectImports: ["rho_log.logWriteHost", "wasi_snapshot_preview1.proc_exit"] }],
+
+  // ---- std/xml: the lenient tokenizer ----
+  // The happy path: the whole construct set in one pass, positions as
+  // character indices, references riding raw, zero recoveries.
+  ["xml/happy-path-leakfree", "STDDEP " + `import "std/xml";
+
+fn main() -> i32 {
+  let mut t = xml.overStr("<p>Hi &amp; bye</p><!-- note --><![CDATA[x]]><!DOCTYPE d><br/><?pi go?>");
+  let mut opens = 0;
+  let mut closes = 0;
+  let mut texts = 0;
+  let mut others = 0;
+  let mut firstText = "";
+  while let Option.Some(tok) = t.next() {
+    match tok {
+      xml.Tok.Open(p, name, attrs, sc) => {
+        opens += 1;
+        if opens == 1 && (p != 0 || name != "p" || attrs.len() != 0 || sc) { return 1; }
+      },
+      xml.Tok.Close(p, name) => {
+        closes += 1;
+        if p != 15 || name != "p" { return 2; }
+      },
+      xml.Tok.Text(p, s) => {
+        texts += 1;
+        if p == 3 { firstText = s; }
+      },
+      _ => { others += 1; },
+    }
+  }
+  if t.recoveries().len() != 0 { return 3; }
+  if opens != 2 { return 4; }
+  if closes != 1 { return 5; }
+  if texts != 1 { return 6; }
+  if others != 5 { return 7; }
+  if firstText != "Hi &amp; bye" { return 8; }
+  println(firstText);
+  0
+}
+`, "Hi &amp; bye\n", 0],
+  // The hostile law: truncation at EVERY position of a construct-complete
+  // document and a single-hostile-character corruption at EVERY position
+  // never trap; every recovery is positioned inside the input that named
+  // it; a clean document recovers nothing.
+  ["xml/hostile-never-traps-leakfree", "STDDEP " + `import "std/text";
+import "std/xml";
+
+fn sweep(src: string) -> i32 {
+  let mut t = xml.overStr(src);
+  let mut ok = 0;
+  while let Option.Some(_) = t.next() {
+    ok += 1;
+  }
+  if ok < 1 { return -1; }
+  for r in t.recoveries() {
+    if r.pos < 0 || r.pos > src.len() { return -2; }
+  }
+  t.recoveries().len()
+}
+
+fn main() -> i32 {
+  let doc = "<r a=\\"1\\" b='2'>t &amp; u &amp;<!-- c --><![CDATA[x]]><!DOCTYPE d><?pi p?></r>";
+  let mut recPrefices = 0;
+  let mut t = 1;
+  while t <= doc.len() {
+    let r = sweep(text.substring(doc, 0, t));
+    if r < 0 { return 1; }
+    if r > 0 { recPrefices += 1; }
+    t += 1;
+  }
+  if recPrefices == 0 { return 2; }
+  let mut hostile: Array[char] = Array.new();
+  hostile.push('&');
+  hostile.push('<');
+  hostile.push('"');
+  let mut h = 0;
+  while h < hostile.len() {
+    let mut i = 0;
+    while i < doc.len() {
+      let cs = doc.chars();
+      let mut bad = "";
+      let mut k = 0;
+      while k < doc.len() {
+        if k == i {
+          bad += "\${hostile[h]}";
+        } else {
+          bad += "\${cs[k]}";
+        }
+        k += 1;
+      }
+      let r = sweep(bad);
+      if r < 0 { return 3; }
+      i += 1;
+    }
+    h += 1;
+  }
+  0
+}
+`, "", 0],
+  // The deep-nesting law: 10,000 nested tags ride one flat loop — the
+  // stream completes with exact counts, nothing recurses, nothing traps.
+  ["xml/deep-nesting-leakfree", "STDDEP " + `import "std/text";
+import "std/xml";
+
+fn main() -> i32 {
+  let deep = text.repeat("<a>", 10000) + text.repeat("</a>", 10000);
+  let mut t = xml.overStr(deep);
+  let mut opens = 0;
+  let mut closes = 0;
+  while let Option.Some(tok) = t.next() {
+    if let xml.Tok.Open(_, _, _, _) = tok {
+      opens += 1;
+    }
+    if let xml.Tok.Close(_, _) = tok {
+      closes += 1;
+    }
+  }
+  if opens != 10000 { return 1; }
+  if closes != 10000 { return 2; }
+  if t.recoveries().len() != 0 { return 3; }
+  let lts = text.repeat("<", 10000);
+  let mut t2 = xml.overStr(lts);
+  let mut toks = 0;
+  while let Option.Some(_) = t2.next() {
+    toks += 1;
+  }
+  if toks != 2 { return 4; }
+  if t2.recoveries().len() != 0 { return 5; }
+  println("deep ok");
+  0
+}
+`, "deep ok\n", 0],
 
 ];
