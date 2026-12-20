@@ -40,11 +40,9 @@ spec, style and interop under one roof · [Language overview](spec/overview.md) 
 
 ## The target
 
-WebAssembly is the target, not the first of several. rho compiles to standard
-WebAssembly (linear memory, WASI preview1 for I/O: `fd_write` for output,
-`fd_read` for input). The IR and the memory model stay portable, but no native
-backend is planned — that is a separate decision for after the WebAssembly
-story meets the release gates ([the charter](spec/charter.md)).
+WebAssembly first. rho compiles to standard WebAssembly (linear memory, WASI
+preview1 for I/O: `fd_write` for output, `fd_read` for input). The IR and the
+memory model stay portable ([the charter](spec/charter.md)).
 
 ## A taste of the language
 

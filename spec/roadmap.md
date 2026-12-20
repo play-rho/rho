@@ -531,9 +531,6 @@ something that is not general yet, the scenario waits.
   and samples.
 - Text shaping and layout; the host does that.
 - Replacing GPU compute shaders; rho works alongside them.
-- Native backends. None is planned — WebAssembly is the target, not the first of
-  several (`spec/charter.md`); if one is ever weighed, that is a separate decision
-  for after the WebAssembly story meets the release gates.
 
 ## 7. Open product decisions
 

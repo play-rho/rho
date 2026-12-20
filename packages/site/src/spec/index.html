@@ -99,11 +99,9 @@
           <h2>1 · Design principles</h2>
           <ol class="spec-list">
             <li>
-              <strong>WebAssembly is the target, not the first of several.</strong> The compiler
-              emits clean, standard WebAssembly modules with linear memory. Output goes through
-              WASI preview1 <code>fd_write</code>; input through <code>fd_read</code>. The IR and
-              the memory model stay portable, but no native backend is planned — that is a
-              separate decision for after the WebAssembly story meets the release gates (the
+              <strong>WebAssembly first.</strong> The compiler emits clean, standard WebAssembly
+              modules with linear memory. Output goes through WASI preview1 <code>fd_write</code>;
+              input through <code>fd_read</code>. The IR and the memory model stay portable (the
               charter, <code>spec/charter.md</code>).
             </li>
             <li>

@@ -76,16 +76,12 @@ rho owns the computation and the bytes underneath it.
   PNG, WAVE — are byte-format work, not media codecs.)
 - **Replacing GPU compute.** rho works alongside shaders — CPU-side
   simulation, upload paths, the bytes a renderer consumes.
-- **Native backends.** None is planned; see the next section.
 
 ## The target
 
-WebAssembly is the target, not the first of several. rho compiles to standard
-WebAssembly (linear memory, WASI preview1 for the program path's I/O). The IR
-and the memory model stay portable, but no native backend is planned — that
-is a separate decision for after the WebAssembly story meets the release
-gates. "Portability to a future native backend" is a property the design
-keeps for free, not a promise the roadmap makes.
+WebAssembly first. rho compiles to standard WebAssembly (linear memory, WASI
+preview1 for the program path's I/O). The IR and the memory model stay
+portable.
 
 ## Self-hosting
 

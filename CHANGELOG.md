@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the first principle reads "WebAssembly first."** — the "WebAssembly is the
+  target, not the first of several … no native backend is planned" wording
+  leaves the overview, the README, the spec page and the charter, and
+  "Native backends" leaves the charter's and the roadmap's non-goals: the IR
+  and the memory model stay portable, and the principle says nothing about
+  what comes next. `spec/1.0-target.md` drops its native-backend aside.
 - **integers: the lossless widening, and the literal-law audit fixes** —
   a `byte` value widens to `i32` or `i64`, an `i32` value to `i64`, an
   `f32` value to `f64`, wherever it flows into the wider slot: either

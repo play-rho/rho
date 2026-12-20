@@ -9,11 +9,9 @@
 
 ## 1. Design Principles
 
-1. **WebAssembly is the target, not the first of several.** The compiler emits clean, standard
-   WebAssembly modules with linear memory. Output goes through WASI preview1 `fd_write`; input
-   through `fd_read`. The IR and the memory model stay portable, but no native backend is
-   planned — that is a separate decision for after the WebAssembly story meets the release
-   gates (the charter, `spec/charter.md`).
+1. **WebAssembly first.** The compiler emits clean, standard WebAssembly modules with linear
+   memory. Output goes through WASI preview1 `fd_write`; input through `fd_read`. The IR and the
+   memory model stay portable (the charter, `spec/charter.md`).
 2. **Deterministic memory management.** Reference counting (Perceus/ARC style), inserted
    and verified in a dedicated IR pass. Heap objects carry an 8-byte header
    (`strong_rc: u32`, `weak_rc: u32`), so `Weak[T]` needs no layout of its own.
