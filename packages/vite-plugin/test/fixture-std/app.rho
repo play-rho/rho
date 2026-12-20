@@ -1,4 +1,4 @@
-import "lib.rho";
+import "lib";
 import "std/json";
 
 // The program body runs under main(): it parses a JSON document through the

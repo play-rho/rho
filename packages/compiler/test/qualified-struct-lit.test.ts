@@ -49,7 +49,7 @@ describe("module-qualified struct literals", () => {
   it("a plain qualified literal constructs and reads through the module", async () => {
     const project = compileProject(
       [
-        'import "vector.rho";',
+        'import "vector";',
         "",
         "fn main() -> i32 {",
         "  let p = vector.Point { x: 3, y: 4 };",
@@ -68,7 +68,7 @@ describe("module-qualified struct literals", () => {
   it("a qualified generic literal takes explicit type arguments through the path", async () => {
     const project = compileProject(
       [
-        'import "vector.rho";',
+        'import "vector";',
         "",
         "fn main() -> i32 {",
         "  let p = vector.Pair[i32] { a: 7, b: 9 };",
@@ -89,7 +89,7 @@ describe("module-qualified struct literals", () => {
   it("qualified overload call sites keep resolving beside the literal spellings", async () => {
     const project = compileProject(
       [
-        'import "vector.rho";',
+        'import "vector";',
         "",
         "fn main() -> i32 {",
         "  let p = vector.Point { x: 1, y: 2 };",
@@ -109,7 +109,7 @@ describe("module-qualified struct literals", () => {
   it("a bracket that is not a struct literal lands on the overload-set refusal", () => {
     const project = compileProject(
       [
-        'import "vector.rho";',
+        'import "vector";',
         "",
         "fn main() -> i32 {",
         "  vector.g[i32](1)",
@@ -130,7 +130,7 @@ describe("module-qualified struct literals", () => {
   it("an undeclared qualified generic literal names the type through the path", () => {
     const project = compileProject(
       [
-        'import "vector.rho";',
+        'import "vector";',
         "",
         "fn main() -> i32 {",
         "  let p = vector.Ghost[i32] { a: 1 };",
@@ -149,7 +149,7 @@ describe("module-qualified struct literals", () => {
 
   it("the formatter prints the qualified literal back in compiled form", () => {
     const src = [
-      'import "vector.rho";',
+      'import "vector";',
       "",
       "fn main() -> i32 {",
       "  let p = vector.Pair[i32] { a: 7, b: 9 };",

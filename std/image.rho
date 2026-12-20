@@ -193,10 +193,10 @@
 // append lever: neither adds the widening, shuffle or gather ops
 // the interleaved forms need — the verdicts stand.)
 
-import "bytesio.rho";
-import "hash.rho";
-import "inflate.rho";
-import "math.rho";
+import "bytesio";
+import "hash";
+import "inflate";
+import "math";
 
 // The unit's one capability, selected: under a build whose features list
 // omits `simd` the import never loads (the unit compiles pure — see
@@ -204,7 +204,7 @@ import "math.rho";
 // for the accelerated arm. Identical results under both arms are pinned in
 // tools/capabilities.test.mjs, which decodes one PNG under both builds.
 #[cfg(simd)]
-import "simd.rho";
+import "simd";
 
 // ------------------------------------------------------------- errors --
 

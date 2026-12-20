@@ -5,7 +5,7 @@
 // so the local directory cannot answer). An import both could answer
 // is a compile error: an import must resolve to exactly one file.
 
-import "geom/vec.rho";
+import "geom/vec";
 
 // Twice the polygon's signed area by the shoelace formula. The cross
 // products keep the computation exact in i32; the sign states the

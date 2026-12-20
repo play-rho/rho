@@ -182,11 +182,11 @@
 ///
 /// Prints `1 page`, then the content stream's nine lines — from `0.000 0.000 0.502 rg` through `0.000 0.000 612.000 792.000 re`, `f`, `BT`, `/F1 18.000 Tf`, `72.000 720.000 Td`, `(Hello, PDF!) Tj` and `ET`.
 
-import "color.rho";
-import "fmt.rho";
-import "font.rho";
-import "geom.rho";
-import "text.rho";
+import "color";
+import "fmt";
+import "font";
+import "geom";
+import "text";
 
 // ------------------------------------------------------------- errors --
 

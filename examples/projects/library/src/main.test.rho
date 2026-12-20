@@ -5,7 +5,7 @@
 // cannot be imported, it owns `main`) and holds them to the exact values
 // the program answers and prints.
 
-import "geomlib/shape.rho";
+import "geomlib/shape";
 import "std/test";
 
 fn main() -> i32 {

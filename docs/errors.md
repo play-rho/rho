@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0011` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0223 and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0224` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0224 and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0225` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -785,12 +785,12 @@ main is only valid in the program's root file
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-import "/abs/vec.rho";
+import "/abs/vec";
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0210]: import '/abs/vec.rho' must be a relative path (imports resolve against the importing file's directory)
+main.rho:1:1: error[E0210]: import '/abs/vec' must be a relative path (imports resolve against the importing file's directory)
 ```
 
 <a id="E0211"></a>
@@ -799,27 +799,27 @@ main.rho:1:1: error[E0210]: import '/abs/vec.rho' must be a relative path (impor
 
 `E0211` · project driver · unresolved imports
 
-an import cannot be resolved to a file: the candidate law (exact path, then path + .rho, against the importing file's directory, then the named dependency's root) answered nothing
+an import cannot be resolved to a module — the candidate law (the file module x.rho, then the directory module x/mod.rho, against the importing file's directory, then the enclosing package's root, then the named dependency's root) answered nothing — or it names a file inside a module, which no import can reach
 
-**Cause.** no location the candidate law searches holds the imported file — not beside the importing file under either spelling, and not under the named dependency's root
+**Cause.** no location the candidate law searches holds the imported module — not beside the importing file under either shape, and not under the named dependency's root — or the path spells a file inside a directory module (`json/parser` under a `json/` that holds mod.rho): a module's files are not modules, the module is
 
-**Fix.** create the file at one of the tried paths the message lists, or correct the import's spelling
+**Fix.** create the module at one of the tried paths the message lists, or correct the import's spelling; a path inside a module imports the module instead — write 'json', not 'json/parser'
 
 **Example message.**
 
 ```text
-cannot resolve import 'std/jso'; tried 'std/jso', 'std/jso.rho': imports resolve against the importing file's directory, then under dependency 'std' at '/toolchain/std'
+cannot resolve import 'std/jso'; tried 'std/jso.rho', 'std/jso/mod.rho': imports resolve against the importing file's directory, then under dependency 'std' at '/toolchain/std'
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-import "nope.rho";
+import "nope";
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0211]: cannot resolve import 'nope.rho'; tried 'nope.rho': imports resolve against the importing file's directory
+main.rho:1:1: error[E0211]: cannot resolve import 'nope'; tried 'nope.rho', 'nope/mod.rho': imports resolve against the importing file's directory
 ```
 
 <a id="E0212"></a>
@@ -828,27 +828,27 @@ main.rho:1:1: error[E0211]: cannot resolve import 'nope.rho'; tried 'nope.rho': 
 
 `E0212` · project driver · ambiguous imports
 
-an import resolves to more than one candidate file: several of the candidate law's locations or spellings answered
+an import resolves to more than one candidate module: several of the candidate law's locations or shapes answered
 
-**Cause.** the import resolves to more than one file — one candidate beside the importing file and another under a dependency root (or several spellings in one place) — and an import must resolve to exactly one file
+**Cause.** the import resolves to more than one module — the file module `x.rho` and the directory module `x/mod.rho` both answer at one location, or candidates at two locations answer (beside the importing file and under a dependency root) — and an import must resolve to exactly one module
 
-**Fix.** disambiguate the import path so exactly one candidate answers — rename one of the files, or import with the path that picks the intended one
+**Fix.** disambiguate the import path so exactly one candidate answers — rename the file module or the directory, or import with the path that picks the intended one
 
 **Example message.**
 
 ```text
-import 'util' is ambiguous: it resolves to 'util.rho', 'deps/math/util.rho'; an import must resolve to exactly one file
+import 'util' is ambiguous: it resolves to both 'util.rho' and 'util/mod.rho'; an import must resolve to exactly one module
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-import "geom/vec.rho";
+import "geom/vec";
 fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0212]: import 'geom/vec.rho' is ambiguous: it resolves to both '/proj/src/geom/vec.rho' and '/proj/vendor/geom/vec.rho'; an import must resolve to exactly one file
+main.rho:1:1: error[E0212]: import 'geom/vec' is ambiguous: it resolves to both '/proj/src/geom/vec.rho' and '/proj/src/geom/vec/mod.rho'; an import must resolve to exactly one module
 ```
 
 <a id="E0213"></a>
@@ -1193,6 +1193,35 @@ fn main() -> i32 {
 main.rho:2:11: error[E0223]: collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap and collection slots are reference-sized words — store a plain struct that holds the value instead ('Array[BoxedOpt]' over 'struct BoxedOpt { v: Option[i32] }')
 ```
 
+<a id="E0224"></a>
+
+### E0224 — import-file-spelling
+
+`E0224` · project driver · import file spellings
+
+an import path spelled with the `.rho` extension — an import names a module, never a file, so the file spelling is refused outright (nothing is published, so there is no compatibility window)
+
+**Cause.** the import spells `x.rho` where only module names are written: an import names a module — the file module `x.rho` or the directory module `x/` — and the `.rho` extension is the file spelling the module law retired
+
+**Fix.** strip the extension and write the module's name: `import 'json';`, not `import 'json.rho';`
+
+**Example message.**
+
+```text
+an import names a module, not a file: write 'json'
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+import "lib.rho";
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:1:1: error[E0224]: an import names a module, not a file: write 'lib'
+```
+
 <a id="E0900"></a>
 
 ### E0900 — rc-balance-tripwire
@@ -1516,18 +1545,18 @@ a local binding named like an imported module — the fixed resolution order ans
 
 **Cause.** a binding declares a name one of the file's imports binds (`let json = json.parse(s)` under `import "json.rho"`), and a later `json.` chain in the same file silently reads the binding, not the module — `.` resolves a local binding before any type or module, so the shadow changes the meaning of every later qualified use
 
-**Fix.** import the module under an alias and spell its uses through the alias ('import "json.rho" as jsonMod'), or rename the binding
+**Fix.** import the module under an alias and spell its uses through the alias ('import "json" as jsonMod'), or rename the binding
 
 **Example message.**
 
 ```text
-'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "json.rho" as jsonMod') and spell its uses through the alias
+'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "json" as jsonMod') and spell its uses through the alias
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-import "lib.rho";
+import "lib";
 fn main() -> i32 {
   let lib = lib.make();
   let _ = lib.used();
@@ -1536,7 +1565,7 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:3:7: warning[W0211]: 'lib' shadows the imported module 'lib' — one later use of 'lib.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "lib.rho" as libMod') and spell its uses through the alias
+main.rho:3:7: warning[W0211]: 'lib' shadows the imported module 'lib' — one later use of 'lib.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "lib" as libMod') and spell its uses through the alias
 ```
 
 <a id="W0212"></a>

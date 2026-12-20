@@ -869,7 +869,7 @@ describe("explicit type arguments at call sites", () => {
   it("a module path's generic constructor takes the list", async () => {
     const project = compileProject(
       [
-        'import "lib.rho";',
+        'import "lib";',
         "",
         "fn main() -> i32 {",
         "  let a = lib.make[i32](2);",

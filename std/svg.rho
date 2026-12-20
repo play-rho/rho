@@ -128,9 +128,9 @@
 /// }
 /// ```
 
-import "geom.rho";
-import "image.rho";
-import "math.rho";
+import "geom";
+import "image";
+import "math";
 
 // ------------------------------------------------------------- errors --
 

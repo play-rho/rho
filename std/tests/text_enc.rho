@@ -2,8 +2,8 @@
 // with BMP and astral content, the strict lone-surrogate rejections, the
 // code-point round-trip law, and the Latin-1 encode/decode laws including
 // the above-U+00FF rejections.
-import "../hex.rho";
-import "../text.rho";
+import "../hex";
+import "../text";
 
 fn show16(r: Result[Array[i32], text.Utf16Err]) -> string {
   match r {

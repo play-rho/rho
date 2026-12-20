@@ -89,7 +89,7 @@ describe("method sugar over imported units", () => {
   it("resolves to the imported unit's fn and runs end to end", async () => {
     const { value, live } = await runProject(
       `
-      import "util.rho";
+      import "util";
       fn main() -> i32 {
         let n = 10;
         return n.twice();
@@ -111,7 +111,7 @@ describe("method sugar over imported units", () => {
         return 0;
       }
       `,
-      { "std/text": STD_TEXT },
+      { "std/text.rho": STD_TEXT },
     );
     assert.equal(value, 7);
     assert.equal(live, 0);
@@ -128,7 +128,7 @@ describe("method sugar over imported units", () => {
         return total * 10 + ys.len();
       }
       `,
-      { "std/iter": STD_ITER },
+      { "std/iter.rho": STD_ITER },
     );
     // (2+4+6) * 10 + 3
     assert.equal(value, 123);
@@ -138,9 +138,9 @@ describe("method sugar over imported units", () => {
   it("scalar receivers sugar: a string literal, an int and a float", async () => {
     const { value, live } = await runProject(
       `
-      import "num.rho";
-      import "flt.rho";
-      import "txt.rho";
+      import "num";
+      import "flt";
+      import "txt";
       fn main() -> i32 {
         let a = 5.squared();
         let b = 2.5.doubled();
@@ -172,7 +172,7 @@ describe("method sugar over imported units", () => {
   it("field and index chains, call results and collection literals all sugar", async () => {
     const { value, live } = await runProject(
       `
-      import "num.rho";
+      import "num";
       struct P { n: i32 }
       fn make() -> P { return P { n: 6 }; }
       fn main() -> i32 {
@@ -191,7 +191,7 @@ describe("method sugar over imported units", () => {
   it("a local method wins over the imported unit's fn of the same name", async () => {
     const { value, live } = await runProject(
       `
-      import "util.rho";
+      import "util";
       struct Box { v: i32 }
       impl Box {
         fn twice(self) -> i32 { return self.v * 100; }
@@ -212,7 +212,7 @@ describe("method sugar over imported units", () => {
   it("the built-in method surface wins: Array.push stays the builtin", async () => {
     const { value, live } = await runProject(
       `
-      import "arr.rho";
+      import "arr";
       fn main() -> i32 {
         let mut xs = [1];
         xs.push(2);
@@ -228,7 +228,7 @@ describe("method sugar over imported units", () => {
   it("an overload set sugars and the machinery picks the member per call site", async () => {
     const { value, live } = await runProject(
       `
-      import "scale.rho";
+      import "scale";
       fn main() -> i64 {
         let n = 10;
         let a = n.scale(3);
@@ -251,7 +251,7 @@ describe("method sugar over imported units", () => {
   it("a bound slice view sugars (the receiver replays exactly)", async () => {
     const { value, live } = await runProject(
       `
-      import "view.rho";
+      import "view";
       fn main() -> i32 {
         let xs = [1, 2, 3];
         let view = xs[0..2];
@@ -273,8 +273,8 @@ describe("method sugar over imported units", () => {
   it("two units offering the same name are an ambiguity naming both candidates", () => {
     expectProjectError(
       `
-      import "a.rho";
-      import "b.rho";
+      import "a";
+      import "b";
       fn main() -> i32 {
         let n = 10;
         return n.twice();
@@ -288,7 +288,7 @@ describe("method sugar over imported units", () => {
   it("the no-candidate error names the qualified call of the unit that provides it", () => {
     expectProjectError(
       `
-      import "util.rho";
+      import "util";
       fn main() -> i32 {
         let n = 10;
         return n.substring(1);
@@ -309,7 +309,7 @@ describe("method sugar over imported units", () => {
   it("a receiver shape the sugar cannot take keeps the error and the hint", () => {
     expectProjectError(
       `
-      import "view.rho";
+      import "view";
       fn main() -> i32 {
         let xs = [1, 2, 3];
         return xs[0..2].headSum();
@@ -329,7 +329,7 @@ describe("method sugar over imported units", () => {
   it("a name no imported unit offers keeps the plain no-method error", () => {
     expectProjectError(
       `
-      import "util.rho";
+      import "util";
       fn main() -> i32 {
         let n = 10;
         return n.nosuch();
@@ -357,7 +357,7 @@ describe("method sugar over imported units", () => {
   it("an Option receiver past the builtin vocabulary sugars over a unit fn", async () => {
     const { value, live } = await runProject(
       `
-      import "opt.rho";
+      import "opt";
       fn main() -> i32 {
         let o = Some(21);
         return o.orZero();
@@ -377,7 +377,7 @@ describe("method sugar over imported units", () => {
   it("the builtin enum vocabulary still wins on an Option receiver", async () => {
     const { value, live } = await runProject(
       `
-      import "opt.rho";
+      import "opt";
       fn main() -> i32 {
         let o = Some(5);
         if o.isSome() { return o.unwrapOr(0) + 1; }
@@ -394,7 +394,7 @@ describe("method sugar over imported units", () => {
   it("sugar arguments check under the unit fn's parameters (type errors name the qualified fn)", () => {
     expectProjectError(
       `
-      import "util.rho";
+      import "util";
       fn main() -> i32 {
         let n = 10;
         return n.thrice("x");
@@ -430,7 +430,7 @@ describe("method sugar on a generic call's result", () => {
         return 0;
       }
       `,
-      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+      { "std/iter.rho": STD_ITER, "std/text.rho": STD_TEXT },
     );
     assert.equal(value, 5);
     assert.equal(live, 0);
@@ -448,7 +448,7 @@ describe("method sugar on a generic call's result", () => {
         return 0;
       }
       `,
-      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+      { "std/iter.rho": STD_ITER, "std/text.rho": STD_TEXT },
     );
     assert.equal(value, 5);
     assert.equal(live, 0);
@@ -466,7 +466,7 @@ describe("method sugar on a generic call's result", () => {
         return 0;
       }
       `,
-      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+      { "std/iter.rho": STD_ITER, "std/text.rho": STD_TEXT },
     );
     assert.equal(value, 5);
     assert.equal(live, 0);
@@ -475,7 +475,7 @@ describe("method sugar on a generic call's result", () => {
   it("sugars over a non-generic call with a closure argument too (the law is the replay, not genericity)", async () => {
     const { value, live } = await runProject(
       `
-      import "num.rho";
+      import "num";
       fn apply(f: () -> i32) -> i32 { return f(); }
       fn main() -> i32 {
         return apply(fn() => 5).twice();
@@ -500,7 +500,7 @@ describe("method sugar on a generic call's result", () => {
         return 0;
       }
       `,
-      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+      { "std/iter.rho": STD_ITER, "std/text.rho": STD_TEXT },
     );
     assert.equal(value, 9);
     assert.equal(live, 0);
@@ -524,7 +524,7 @@ describe("method sugar on a generic call's result", () => {
         return 0;
       }
       `,
-      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+      { "std/iter.rho": STD_ITER, "std/text.rho": STD_TEXT },
     );
     assert.equal(value, 51);
     assert.equal(live, 0);
@@ -545,7 +545,7 @@ describe("method sugar on a generic call's result", () => {
         0
       }
       `,
-      { resolve: files({ "std/iter": STD_ITER, "std/text": STD_TEXT }) },
+      { resolve: files({ "std/iter.rho": STD_ITER, "std/text.rho": STD_TEXT }) },
     );
     assert.equal(project.result.ok, false, "the later use of the moved binding must refuse");
     const moved = project.result.diagnostics.filter(
@@ -577,7 +577,7 @@ describe("method sugar on a generic call's result", () => {
         return c.build();
       }
       `,
-      { resolve: files({ "std/iter": STD_ITER, "std/text": STD_TEXT }) },
+      { resolve: files({ "std/iter.rho": STD_ITER, "std/text.rho": STD_TEXT }) },
     );
     assert.equal(project.result.ok, false, "the self capture must refuse");
     const selfCapture = project.result.diagnostics.filter(
@@ -595,15 +595,15 @@ describe("method sugar on a generic call's result", () => {
       `
       import "std/iter";
       import "std/text";
-      import "dup.rho";
+      import "dup";
       fn main() -> i32 {
         let xs: Array[string] = ["a", "b"];
         return iter.map(xs, fn(s) => s).join(" ").len();
       }
       `,
       {
-        "std/iter": STD_ITER,
-        "std/text": STD_TEXT,
+        "std/iter.rho": STD_ITER,
+        "std/text.rho": STD_TEXT,
         "dup.rho": `pub fn join(parts: Array[string], sep: string) -> string {
           return parts.get(0);
         }`,
@@ -621,7 +621,7 @@ describe("method sugar on a generic call's result", () => {
         return iter.map(xs, fn(s) => s).nosuch().len();
       }
       `,
-      { "std/iter": STD_ITER },
+      { "std/iter.rho": STD_ITER },
       ["type 'Array[string]' has no method 'nosuch'"],
     );
   });
@@ -630,14 +630,14 @@ describe("method sugar on a generic call's result", () => {
     expectProjectError(
       `
       import "std/iter";
-      import "weird.rho";
+      import "weird";
       fn main() -> i32 {
         let xs: Array[string] = ["a"];
         return iter.map(xs, fn(s) => s).join(",").len();
       }
       `,
       {
-        "std/iter": STD_ITER,
+        "std/iter.rho": STD_ITER,
         "weird.rho": `pub fn join(sep: string, parts: Array[string]) -> string {
           return parts.get(0);
         }`,
@@ -674,7 +674,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
         return iter.map(xs, fn(snake_x) => snake_x * 2).sum();
       }
       `,
-      { "std/iter": STD_ITER },
+      { "std/iter.rho": STD_ITER },
     );
     assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
     const warnings = result.diagnostics.filter((d) => d.code === "W0201");
@@ -690,7 +690,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
         return total;
       }
       `,
-      { "std/iter": STD_ITER },
+      { "std/iter.rho": STD_ITER },
     );
     assert.equal(value, 12);
     assert.equal(live, 0);
@@ -708,7 +708,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
       }
       `,
       {
-        resolve: files({ "std/iter": STD_ITER }),
+        resolve: files({ "std/iter.rho": STD_ITER }),
         path: "/toolchain/std/unit.rho",
         scopes: [
           {
@@ -727,7 +727,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
   it("the same law on a NON-generic call result (the gate never read genericity)", async () => {
     const { value, live } = await runProject(
       `
-      import "num.rho";
+      import "num";
       fn apply(f: (i32) -> i32, v: i32) -> i32 { return f(v); }
       fn main() -> i32 {
         return apply(fn(snake_x) => snake_x + 1, 3).twice();
@@ -756,7 +756,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
         return 0;
       }
       `,
-      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+      { "std/iter.rho": STD_ITER, "std/text.rho": STD_TEXT },
     );
     assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
     const unreachable = result.diagnostics.filter(
@@ -784,7 +784,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
         return s.len();
       }
       `,
-      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+      { "std/iter.rho": STD_ITER, "std/text.rho": STD_TEXT },
       ["type 'Array[i32]' has no method 'join'", "'text.join' is a free function of an imported unit", "call it qualified"],
     );
   });
@@ -802,7 +802,7 @@ describe("method sugar when the receiver call's closure carries only a warning",
         return line.len();
       }
       `,
-      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+      { "std/iter.rho": STD_ITER, "std/text.rho": STD_TEXT },
     );
     assert.equal(result.ok, false, "the mismatched closure body must refuse");
     const mismatches = result.diagnostics.filter(

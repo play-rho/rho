@@ -30,7 +30,7 @@
           <h2 data-i18n="std.try.title">Four units, running here</h2>
           <p data-i18n-html="std.try.lede">
             The cards compile against the real unit sources — the files behind the reference
-            pages — the way <code>rho</code> resolves <code>import "json.rho";</code> on disk.
+            pages — the way <code>rho</code> resolves <code>import "json";</code> on disk.
           </p>
         </div>
 
@@ -47,12 +47,12 @@
             <figure class="code-card" data-inline data-expect="242" data-name="json.rho demo" data-needs="std/json std/bytesio std/text">
               <figcaption class="code-card-bar">
                 <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span class="name">import "json.rho";</span>
+                <span class="name">import "json";</span>
                 <span class="card-expect" data-badge></span>
                 <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
               </figcaption>
               <pre class="code"><code><!-- @rho
-import "json.rho";
+import "json";
 
 fn theAnswer(doc: json.Json) -> i32 {
   match json.findMember(doc, "answer".intoBytes()) {
@@ -88,12 +88,12 @@ fn main() -> i32 {
             <figure class="code-card" data-inline data-expect="204" data-name="sort.rho demo" data-needs="std/sort">
               <figcaption class="code-card-bar">
                 <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span class="name">import "sort.rho";</span>
+                <span class="name">import "sort";</span>
                 <span class="card-expect" data-badge></span>
                 <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
               </figcaption>
               <pre class="code"><code><!-- @rho
-import "sort.rho";
+import "sort";
 
 fn byLen(a: string, b: string) -> bool {
   a.len() < b.len()
@@ -126,12 +126,12 @@ fn main() -> i32 {
             <figure class="code-card" data-inline data-expect="34" data-name="text.rho demo" data-needs="std/text">
               <figcaption class="code-card-bar">
                 <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span class="name">import "text.rho";</span>
+                <span class="name">import "text";</span>
                 <span class="card-expect" data-badge></span>
                 <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
               </figcaption>
               <pre class="code"><code><!-- @rho
-import "text.rho";
+import "text";
 
 fn main() -> i32 {
   let messy = "  Hello, rho. Hello, wasm.  ";
@@ -163,12 +163,12 @@ fn main() -> i32 {
             <figure class="code-card" data-inline data-expect="1111" data-name="math.rho demo" data-needs="std/math">
               <figcaption class="code-card-bar">
                 <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span class="name">import "math.rho";</span>
+                <span class="name">import "math";</span>
                 <span class="card-expect" data-badge></span>
                 <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
               </figcaption>
               <pre class="code"><code><!-- @rho
-import "math.rho";
+import "math";
 
 fn near(a: f64, b: f64) -> bool {
   let d = a - b;

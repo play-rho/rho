@@ -105,7 +105,7 @@
 /// }
 /// ```
 
-import "bytesio.rho";
+import "bytesio";
 
 /// A y4m failure: a short message naming it and the byte offset where the
 /// problem sits. The reader's errors carry the offset of the offending

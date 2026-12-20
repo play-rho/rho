@@ -196,7 +196,7 @@ describe("naming lint W0201: the warning fires", () => {
 
   it("a merged project warns once per declaration and cites the bare name", () => {
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 { return lib.lib_total(1); }',
+      'import "lib";\nfn main() -> i32 { return lib.lib_total(1); }',
       {
         resolve: (path) =>
           path === "lib.rho"

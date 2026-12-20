@@ -1,7 +1,7 @@
 // std/deque test driver: every public method plus the wraparound law at
 // the power-of-two capacity boundaries. JS asserts the exact lines and
 // mirrors the operation grid.
-import "../deque.rho";
+import "../deque";
 
 fn optI(v: Option[i32]) -> string {
   match v {

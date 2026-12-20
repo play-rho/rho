@@ -5,6 +5,7 @@ import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECOR
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolverTarget } from "./import-resolver.mjs";
 import { P, stdImportSrc } from "./claim-registry.mjs";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
 
@@ -354,8 +355,9 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     const pc = compileProject(readFileSync(driver, "utf8"), {
       path: driver,
+      scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
       resolve: (p, importingFile) => {
-        try { return readFileSync(join(dirname(importingFile), p), "utf8"); } catch { return null; }
+        try { return readFileSync(resolverTarget(p, importingFile), "utf8"); } catch { return null; }
       },
     });
     if (!pc.result.ok) {
@@ -621,7 +623,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     const lib = "pub const SCALE: i32 = 3;\n\npub fn scale(n: i32) -> i32 {\n  n * SCALE\n}\n";
     const pc = compileProject(main, {
       path: join(claimDir, "modconst-main.rho"),
-      resolve: (p) => (p === "lib" ? lib : null),
+      resolve: (p) => (p === "lib.rho" ? lib : null),
     });
     if (!pc.result.ok) {
       red++; reds.push(name);
@@ -682,7 +684,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     ].join("\n");
     const pc = compileProject(main, {
       path: join(claimDir, "modsurf-main.rho"),
-      resolve: (p) => (p === "lib" ? lib : null),
+      resolve: (p) => (p === "lib.rho" ? lib : null),
     });
     if (!pc.result.ok) {
       red++; reds.push(name);
@@ -2499,7 +2501,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 {
   const name = "math/pi-e-constants";
   const src = [
-    'import "../std/math.rho";',
+    'import "std/math";',
     "",
     "fn main() -> i32 {",
     "  let samePi = if math.pi() == math.acos(-1.0) { 1 } else { 0 };",
@@ -2510,9 +2512,9 @@ for (const [name, src, wantOut, wantRet] of P) {
   ].join("\n");
   const pc = compileProject(src, {
     path: join(claimDir, "probe-math.rho"),
-    resolve: (imp) => {
-      const target = imp.startsWith("/") ? imp : join(dirname(join(claimDir, "probe-math.rho")), imp);
-      try { return readFileSync(target, "utf8"); } catch { return null; }
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
+    resolve: (imp, importingFile) => {
+      try { return readFileSync(resolverTarget(imp, importingFile), "utf8"); } catch { return null; }
     },
   });
   const why = [];
@@ -3350,8 +3352,8 @@ for (const [name, src, wantOut, wantRet] of P) {
 {
   const name = "mutself/std-wrapper-push-pop";
   const src = [
-    'import "../std/pqueue.rho";',
-    'import "../std/deque.rho";',
+    'import "std/pqueue";',
+    'import "std/deque";',
     "",
     "fn lessInt(a: i32, b: i32) -> bool {",
     "  a < b",
@@ -3398,10 +3400,10 @@ for (const [name, src, wantOut, wantRet] of P) {
   ];
   const pc = compileProject(src.join("\n"), {
     path: join(claimDir, "stdmut-probe.rho"),
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
     resolve: (p, importingFile) => {
-      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
       try {
-        return readFileSync(target, "utf8");
+        return readFileSync(resolverTarget(p, importingFile), "utf8");
       } catch {
         return null;
       }

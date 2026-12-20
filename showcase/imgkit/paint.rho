@@ -48,9 +48,9 @@
 // failure is a Result; nothing traps; every run is leak-free.
 // version: 1.0.0
 
-import "color.rho";
-import "scene.rho";
-import "shapes.rho";
+import "color";
+import "scene";
+import "shapes";
 import "std/geom";
 import "std/image";
 import "std/math";

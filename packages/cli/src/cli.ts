@@ -114,6 +114,7 @@ import { formatHostLine, resolveHostBuild } from "./hostmode.js";
 import type { HostLogLine } from "./hostmode.js";
 import { createZip } from "./zip.js";
 import { runWatch } from "./watch.js";
+import { rhoDiskResolver } from "./embed.js";
 import { commandManual, commandNames, renderCommandList, renderCommandManual, HELP_EXPLAIN } from "./help.js";
 
 /** The edit distance between two short tokens (command and flag names). */
@@ -295,19 +296,14 @@ function diagnosticsMode(cmd: string, values: Map<string, string>): "json" | und
 }
 
 /**
- * The disk resolver the CLI compiles with: an import path as written,
- * resolved against the importing file's directory; returns the file's source
- * or null when it cannot be read.
+ * The disk resolver the CLI compiles with: an import candidate — always a
+ * file path — resolved against the importing file's directory; the file's
+ * source, a directory module's files (ResolvedModule) for an entry probe,
+ * or null when nothing answers. The loaders' shared resolver spells the
+ * whole law (see embed.ts).
  */
 function diskResolver(): NonNullable<ProjectOptions["resolve"]> {
-  return (path, importingFile) => {
-    const baseDir = dirname(resolve(importingFile === "<root>" ? process.cwd() : importingFile));
-    try {
-      return readFileSync(resolve(baseDir, path), "utf8");
-    } catch {
-      return null;
-    }
-  };
+  return rhoDiskResolver();
 }
 
 function readSource(input: string): string {
@@ -565,9 +561,16 @@ function isTestSource(path: string): boolean {
  * cannot): undefined says the file is not importable, and the root-law shape
  * is the only one it can ever be checked under.
  */
+/**
+ * The import spelling that names this file as a module: the base name
+ * without the `.rho` extension — an import names a module, never a file,
+ * so the extension spelling is refused (E0224). `undefined` when the stem
+ * cannot spell an import path segment.
+ */
 function importableImport(path: string): string | undefined {
   const base = basename(path);
-  return base.includes('"') || base.includes("\\") ? undefined : base;
+  const stem = base.endsWith(".rho") ? base.slice(0, -".rho".length) : base;
+  return stem.includes('"') || stem.includes("\\") ? undefined : stem;
 }
 
 /**
@@ -4759,11 +4762,19 @@ async function runCommand(): Promise<void> {
         continue;
       }
 
-      // Only the linted file's own diagnostics count: the synthetic root
-      // and the sibling modules the import closure pulled in have their
-      // own files and their own passes.
+      // Only the linted file's own diagnostics count: the sibling modules
+      // the import closure pulled in have their own files and their own
+      // passes. The synthetic root joins the target for errors only — it
+      // has no file of its own, and an error there (the import spelling
+      // refused, nothing answering) means the target never loaded as a
+      // module, which is this file's failure to report, never a pass; the
+      // root's warnings are the artifact's own (it sits under the std root,
+      // so the doc voice sees it too) and name no shipped unit.
       const own = project.diagnostics.map((d) => ({ d, ...locateDiagnostic(d, project.modules) }))
-        .filter(({ module }) => module.path === absDisplay);
+        .filter(
+          ({ d, module }) =>
+            module.path === absDisplay || (module.path === root.path && d.severity === "error"),
+        );
       const errors = own.filter(({ d }) => d.severity === "error");
       const lintFindings = own.filter(
         ({ d }) => d.severity === "warning" && d.code !== undefined && d.code.startsWith("W02"),
@@ -4868,7 +4879,7 @@ async function runCommand(): Promise<void> {
           });
           const recheckOwn = recheck.diagnostics
             .map((d) => ({ d, ...locateDiagnostic(d, recheck.modules) }))
-            .filter(({ module }) => module.path === absDisplay);
+            .filter(({ module }) => module.path === absDisplay || module.path === root.path);
           const recheckErrors = recheckOwn.filter(({ d }) => d.severity === "error");
           if (recheckErrors.length > 0) {
             writeFileSync(file, source, "utf8");

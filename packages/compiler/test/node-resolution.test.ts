@@ -134,7 +134,7 @@ describe("node_modules resolution: the installed std", () => {
       put(dir, "vendor/std/tiny.rho", "pub fn five() -> i32 { 7 }\n");
       const entry = put(dir, "main.rho", 'import "std/tiny";\nfn main() -> i32 { tiny.five() }\n');
       // The scope table the host builds when rho.toml declares
-      // [dependencies] std = "vendor/std": the explicit entry only — the
+      // [dependencies] std = "vendor/std.rho": the explicit entry only — the
       // builtin (installed or bundled) steps aside.
       const scopes: ProjectScope[] = [
         { dir, dependencies: [{ name: "std", root: `${dir}/vendor/std` }] },
@@ -304,14 +304,14 @@ describe("node_modules resolution: a third-party rho npm package", () => {
 
   it("an undeclared name/module import names the declaration law", () => {
     return inScratch((dir) => {
-      const entry = put(dir, "main.rho", 'import "ghost/mod.rho";\nfn main() -> i32 { 0 }\n');
+      const entry = put(dir, "main.rho", 'import "ghost/mod";\nfn main() -> i32 { 0 }\n');
       const project = compileProject(readFileSync(entry, "utf8"), {
         path: entry,
         resolve: diskResolve,
         scopes: [{ dir, dependencies: [] }],
       });
       assert.equal(project.result.ok, false);
-      const diag = project.result.diagnostics.find((d) => d.message.startsWith("cannot resolve import 'ghost/mod.rho'"));
+      const diag = project.result.diagnostics.find((d) => d.message.startsWith("cannot resolve import 'ghost/mod'"));
       assert.ok(diag, `expected the cannot-resolve error: ${JSON.stringify(project.result.diagnostics.map((d) => d.message))}`);
       assert.ok(
         diag!.message.includes("'ghost' with a path inside the project, or { npm = \"...\" } for an npm-installed package"),

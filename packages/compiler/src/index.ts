@@ -17,6 +17,7 @@ import { rewriteBulkCopies } from "./bulkcopy.js";
 import { presizeComputedFills } from "./presize.js";
 import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { unrollCountingLoops } from "./unroll.js";
+import { unswitchInvariantLoops } from "./unswitch.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
@@ -61,6 +62,9 @@ import {
   ProjectModuleInfo,
   ProjectOptions,
   ProjectScope,
+  LocatedSource,
+  ResolvedModule,
+  ResolvedModuleFile,
   unitImportHints,
 } from "./project.js";
 
@@ -100,6 +104,9 @@ export type {
   ProjectImportInfo,
   ProjectDependency,
   ProjectScope,
+  LocatedSource,
+  ResolvedModule,
+  ResolvedModuleFile,
 };
 export { locateDiagnostic, unitImportHints };
 export { moduleAtOffset } from "./project.js";
@@ -108,7 +115,7 @@ export { moduleAtOffset } from "./project.js";
  * Type-check rho source code without emitting WebAssembly.
  *
  * With `opts.resolve` the source is compiled as a multi-file project:
- * `import "vector.rho";` declarations resolve through the callback and the
+ * `import "vector";` declarations resolve through the callback and the
  * modules are checked together (see `compileProject`). Without it the source
  * is checked as a single file, exactly as before — imports are rejected.
  */
@@ -375,6 +382,11 @@ function compileChecked(
   // borrowed-call fold treats the rewritten stores like any elided set.
   presizeComputedFills(ir);
   unrollLcgRecurrences(ir);
+  // Loop unswitching sits before rc-insert (like the loop rewrites it
+  // neighbors): the two specialized copies it emits are ordinary code to
+  // rc-insert, and the hoist, strength-reduction and coalescing passes
+  // annotate and fold each copy independently afterwards.
+  unswitchInvariantLoops(ir);
   // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
   // the two body copies are ordinary code to rc-insert, and the hoist,
   // strength-reduction and coalescing passes annotate and fold each copy
@@ -447,7 +459,7 @@ export interface ProjectCompileResult {
 }
 
 /**
- * Compile a multi-file project: `import "vector.rho";` declarations resolve
+ * Compile a multi-file project: `import "vector";` declarations resolve
  * through `opts.resolve` (return the imported file's source, or null when it
  * cannot be read), depth-first relative to the importing file. Modules are
  * flattened into one program: their items are used qualified (`vector.Item`,

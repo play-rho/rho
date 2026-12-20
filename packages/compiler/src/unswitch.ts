@@ -1,0 +1,743 @@
+/**
+ * Loop unswitching — hoist a loop-invariant branch out of its loop by
+ * emitting two specialized copies of the loop, one per arm:
+ *
+ *   while k < n { ...; if c { A } else { B }; ...; k += 1 }
+ *     ==>  <c's computation, hoisted before the loop>
+ *          if c { while k < n { ...; A; ...; k += 1 } }
+ *          else { while k < n { ...; B; ...; k += 1 } }
+ *
+ * A body that tests `c` every iteration pays the test N times for an answer
+ * that was available before the loop; the rewrite evaluates it once. The
+ * transform is the branch-level cousin of `hoistInvariantAccess` (which
+ * hoists loop-invariant operand loads) and sits in the same window of the
+ * pipeline — before rc-insert, next to the counting-loop unrolls — so the
+ * duplicated bodies are ordinary code to rc-insert, and the hoist,
+ * strength-reduction and coalescing passes annotate and fold each copy
+ * independently afterwards.
+ *
+ * THE INVARIANCE LAW. The candidate is one top-level `if` of the loop body
+ * whose condition local is loop-invariant: no instruction anywhere in the
+ * loop (condition instrs included — they re-run before every iteration) at
+ * any nesting depth writes it. There are no phis in this IR; a value is a
+ * local slot, so "the condition cannot change across iterations" is exactly
+ * "the slot has no writer in the loop". Two shapes cover the lowering's
+ * output:
+ *
+ *  - LEAF: the `if` reads the invariant local directly (a bare `if mode`
+ *    lowers to `if cond=mode` with no copy — evalToTemp returns the slot).
+ *    The hoisted branch tests the same local; nothing moves.
+ *  - CHAIN: the condition temp is produced inside the body, flat, before
+ *    the `if`, by a pure scalar chain — consts, plain and borrowed loads of
+ *    invariant leaves, trap-free binops and unops, casts and bit
+ *    reinterpretations. The chain is cloned once before the loop (into the
+ *    original chain temps, which the deletion below leaves write-once) and
+ *    deleted from both copies; the hoisted `if` reads the chain's final
+ *    temp. Every leaf is non-heap and written nowhere in the loop, so the
+ *    cloned chain computes the loop-entry value — the value every
+ *    iteration's original chain computed. A leaf that IS written in the
+ *    loop, a heap leaf (a call in the chain — no purity machinery is
+ *    borrowed here: a call is not pure), a field/payload/tag read (its
+ *    memory could be re-stored per iteration through any alias) and any
+ *    multi-write temp refuse the candidate.
+ *
+ * The chain's trap law is its own gate: a hoisted instruction runs even for
+ * a trip-0 loop, where the original never ran it, so the chain admits only
+ * never-trapping operations. Integer division and remainder refuse outright
+ * (zero divisor, MIN / -1); float division never traps and is admitted;
+ * add/sub/mul admit unless they carry the debug build's overflow-check
+ * stamp (`isOverflowCheckedBinop` — hoisting it would run the check outside
+ * the loop and move a trap the debug build owed to the loop's own
+ * execution). Cloned chain instructions run at most once more than the
+ * original chain did, and they are side-effect-free, so the run stays
+ * observation-free.
+ *
+ * THE READER LAW (chain mode only). A deleted chain temp must have no
+ * reader left behind: every read of each chain temp — the condition temp
+ * included — across the whole loop subtree must belong to a chain
+ * instruction or to the candidate `if` itself. Anything else reading the
+ * temp (a sibling arm, a nested loop, the step) refuses the candidate.
+ * Leaf mode deletes nothing but the `if`, so it needs no reader law.
+ *
+ * THE TRIP LAW. Unswitching costs one loop-header test more per loop ENTRY
+ * and wins one branch test less per ITERATION, so a loop that runs at most
+ * one iteration in the dominant case pays for the copy and keeps nothing.
+ * The only static trip evidence this IR offers is the counting shape the
+ * unroll passes already gate on, and it is demanded in full: condition
+ * exactly `k < n` over plain loads (either spelling — local bound or inline
+ * literal), the counter's init an exact constant written before the loop,
+ * the step exactly +1 in the body's last position, the bound a
+ * compile-time constant whose single write precedes the loop (the same
+ * write-once chase `unroll.ts`'s full unroll runs, ancestor chain
+ * included), and `bound - start >= 2`. A runtime bound cannot prove its
+ * dominant trip and refuses — the pass would grow every such loop on
+ * speculation. No upper trip cap: the rewrite doubles the body once, not
+ * per trip.
+ *
+ * THE SIZE BUDGET. The body doubles; a huge body doubles its icache
+ * footprint to save a predicted-taken branch. The budget counts the whole
+ * body subtree (every instruction at every depth — the arms, the step and
+ * any nested containers all duplicate) and refuses below MIN_BODY (the
+ * unroll floor: a trivial body has nothing to amortize) and above
+ * MAX_BODY. At most MAX_UNSWITCHES_PER_FUNC loops unswitch per function,
+ * the unroll passes' module-bytes guard.
+ *
+ * CORRECTNESS OF THE DUPLICATION. Each copy executes exactly the taken
+ * arm's operations in the original order — the arm is deep-cloned into the
+ * body at the `if`'s position, and the other arm exists only inside the
+ * copy whose hoisted guard never lets it enter. Bit-identical results and
+ * trap parity are then structural: the taken arm's traps (bounds records,
+ * division faults, debug overflow checks) run at the same points on the
+ * same values; the untaken arm's traps never executed before and have no
+ * execution to run in after. `break`/`continue` inside an arm target the
+ * nearest enclosing loop, which in each copy is that copy's own `while` —
+ * the same loop the original targeted. Exit state is exact: the condition
+ * and the step are unchanged, so `k` leaves at the same value whatever the
+ * guard. Bounds proofs renamed before this pass ride along (every `k` each
+ * copy observes lies in the original interval — the same interval, in
+ * fact), and the balance verifier re-checks the whole module after the
+ * duplication, like after every pass.
+ *
+ * COPIES ARE DISJOINT. Every instruction of both copies is a deep clone
+ * (array fields and nested control fresh per copy) — a shared `args` array
+ * or a shared arm list would make a later pass's rewrite of one copy
+ * rewrite the other, the aliasing `unroll.ts`'s clone comment warns about,
+ * generalized to nested bodies. The condition temps and the step's temp
+ * chain stay SHARED slots (write-before-read scratch, one writer per copy
+ * per iteration — the same law that lets the unroll's verbatim tail reuse
+ * the original's slots). Stamped debug/coverage sites clone with their
+ * instructions; the copies are mutually exclusive, so each source statement
+ * still executes — and still counts — exactly as often as before.
+ *
+ * Deterministic like every pass: same IR in, same IR out.
+ */
+
+import { IrFunc, IrInstr, IrModule, isOverflowCheckedBinop } from "./ir.js";
+import { collectWrites, readCount, writerOf, walkInstrs } from "./irwalk.js";
+
+/** Numeric headroom for every constant that enters the trip arithmetic. */
+const NUM_LIMIT = 1 << 30;
+
+/** Smallest whole-body subtree (in instructions) worth doubling. */
+const MIN_BODY = 4;
+
+/** Largest whole-body subtree the rewrite duplicates (the size budget). */
+const MAX_BODY = 96;
+
+/** Most loops one function may unswitch (module-bytes guard). */
+const MAX_UNSWITCHES_PER_FUNC = 8;
+
+/**
+ * Binops that can never trap and carry no build-dependent check: the
+ * comparisons, the bitwise/shift family and the float min/max/sign ops.
+ * Everything else is decided per-op in `chainableBinop`.
+ */
+const TRAP_FREE_BINOPS: ReadonlySet<string> = new Set([
+  "eq",
+  "ne",
+  "lt",
+  "le",
+  "gt",
+  "ge",
+  "lt_u",
+  "le_u",
+  "gt_u",
+  "ge_u",
+  "and",
+  "or",
+  "xor",
+  "shl",
+  "shr_s",
+  "shr_u",
+  "fmin",
+  "fmax",
+  "copysign",
+]);
+
+/**
+ * The hoistable chain operations: pure scalar computation whose every
+ * member is side-effect-free and never traps, in release and debug builds
+ * alike (the add/sub/mul case defers to the overflow-check stamp). A call
+ * is not here on purpose — no purity machinery is borrowed; the candidate
+ * refuses instead.
+ */
+function chainableInstr(instr: IrInstr): boolean {
+  switch (instr.k) {
+    case "const":
+    case "loadLocal":
+    case "unop":
+    case "convert":
+    case "convertInt":
+    case "reinterpret":
+      return true;
+    case "binop":
+      return chainableBinop(instr);
+    default:
+      return false;
+  }
+}
+
+function chainableBinop(instr: Extract<IrInstr, { k: "binop" }>): boolean {
+  if (TRAP_FREE_BINOPS.has(instr.op)) return true;
+  if (instr.op === "add" || instr.op === "sub" || instr.op === "mul") {
+    // A debug build stamps source-level + - * with their site so the
+    // emitter can wrap them in overflow checks; hoisting the stamped site
+    // would move when (and whether) the check runs.
+    return !isOverflowCheckedBinop(instr);
+  }
+  if (instr.op === "div") {
+    // Float division never traps; integer division does (zero divisor,
+    // MIN / -1) and the trap record must stay at its per-iteration site.
+    return instr.wasm === "f32" || instr.wasm === "f64";
+  }
+  // rem / udiv / urem trap on integer widths; the SIMD ops compute v128
+  // values no branch condition ever reads.
+  return false;
+}
+
+/** The operand locals a chain instruction reads (in read order). */
+function chainOperands(instr: IrInstr): number[] {
+  switch (instr.k) {
+    case "binop":
+      return [instr.lhs, instr.rhs];
+    case "loadLocal":
+    case "unop":
+    case "convert":
+    case "convertInt":
+    case "reinterpret":
+      return [instr.src];
+    default:
+      return [];
+  }
+}
+
+/** How many of a chain instruction's operand slots read `local`. */
+function chainReadsOf(instr: IrInstr, local: number): number {
+  let n = 0;
+  for (const op of chainOperands(instr)) if (op === local) n++;
+  return n;
+}
+
+/**
+ * A clone of one IR instruction with every ARRAY field freshly copied and
+ * every nested control body recursively cloned — the disjoint-copies law.
+ * A shallow clone shares `args` / arm lists / nested loop bodies between
+ * the two specialized copies, and the first pass that rewrites a field of
+ * one copy's instruction would then rewrite the other's.
+ */
+function deepCloneInstr(instr: IrInstr): IrInstr {
+  const out = { ...instr } as IrInstr;
+  if (out.k === "call") {
+    out.args = [...out.args];
+    if (out.argConv !== undefined) out.argConv = [...out.argConv];
+    if (out.resultBorrowsArg !== undefined) out.resultBorrowsArg = [...out.resultBorrowsArg];
+  } else if (out.k === "callIndirect") {
+    out.args = [...out.args];
+  } else if (out.k === "concatN") {
+    out.pieces = [...out.pieces];
+  } else if (out.k === "allocStruct") {
+    out.fields = out.fields.map((f) => ({ ...f }));
+  } else if (out.k === "allocEnum") {
+    out.payloads = out.payloads.map((p) => ({ ...p }));
+  } else if (out.k === "enumInit") {
+    out.payloads = out.payloads.map((p) => ({ ...p }));
+  } else if (out.k === "allocClosure") {
+    out.captures = out.captures.map((c) => ({ ...c }));
+  } else if (out.k === "groupInit") {
+    out.fields = out.fields.map((f) => ({ ...f }));
+  } else if (out.k === "if") {
+    out.then = out.then.map(deepCloneInstr);
+    out.else = out.else.map(deepCloneInstr);
+  } else if (out.k === "while") {
+    out.condInstrs = out.condInstrs.map(deepCloneInstr);
+    out.body = out.body.map(deepCloneInstr);
+  } else if (out.k === "blockScope") {
+    out.body = out.body.map(deepCloneInstr);
+  }
+  return out;
+}
+
+/** Every instruction in the given list and every nested body: the budget's unit. */
+function subtreeSize(instrs: IrInstr[]): number {
+  let n = 0;
+  walkInstrs(instrs, () => {
+    n++;
+  });
+  return n;
+}
+
+/** Writes of one local across the given instructions, nested flow included. */
+function writeCountIn(instrs: IrInstr[], target: number): number {
+  let n = 0;
+  walkInstrs(instrs, (instr) => {
+    if (writerOf(instr) === target) n++;
+  });
+  return n;
+}
+
+export function unswitchInvariantLoops(module: IrModule): void {
+  for (const fn of module.funcs) {
+    rewriteFunc(fn);
+  }
+}
+
+/** One qualifying candidate: the `if` node, its condition local, and the hoisted chain. */
+interface Candidate {
+  /** The candidate `if` node itself (located by identity at build time —
+   * an inner rewrite applied first can shift body positions, never identities). */
+  ifNode: Extract<IrInstr, { k: "if" }>;
+  cond: number;
+  /** Chain instructions in body order (empty in leaf mode). */
+  chain: IrInstr[];
+}
+
+function rewriteFunc(fn: IrFunc): void {
+  const counts: number[] = [];
+  walkInstrs(fn.body, (instr) => {
+    const dst = writerOf(instr);
+    if (dst !== undefined) counts[dst] = (counts[dst] ?? 0) + 1;
+  });
+  const producerOf = new Map<number, { instr: IrInstr; list: IrInstr[] }>();
+  walkInstrs(fn.body, (instr, list) => {
+    const dst = writerOf(instr);
+    if (dst !== undefined && counts[dst] === 1) producerOf.set(dst, { instr, list });
+  });
+
+  /** Chase write-once copies to a local: does `local` hold `target`'s value? */
+  const tracesTo = (local: number, target: number): boolean => {
+    let node = local;
+    for (let s = 0; s <= counts.length; s++) {
+      if (node === target) return true;
+      const hit = counts[node] === 1 ? producerOf.get(node) : undefined;
+      if (hit === undefined) return false;
+      const ins = hit.instr;
+      if (ins.k === "loadLocal") node = ins.src;
+      else if (ins.k === "declareLocal" && ins.init !== undefined) node = ins.init;
+      else if (ins.k === "storeLocal") node = ins.src;
+      else return false;
+    }
+    return false;
+  };
+
+  /** Chase write-once copies to an i32 constant. */
+  const constOf = (local: number): number | undefined => {
+    let node = local;
+    for (let s = 0; s <= counts.length; s++) {
+      const hit = counts[node] === 1 ? producerOf.get(node)?.instr : undefined;
+      if (hit?.k === "const" && hit.wasm === "i32") {
+        const v = Number(hit.value);
+        return Number.isInteger(v) ? v : undefined;
+      }
+      if (hit?.k === "loadLocal") node = hit.src;
+      else if (hit?.k === "declareLocal" && hit.init !== undefined) node = hit.init;
+      else if (hit?.k === "storeLocal") node = hit.src;
+      else return undefined;
+    }
+    return undefined;
+  };
+
+  /**
+   * Does `producer`'s write of its local execute before `loop` (which sits
+   * at `loopPos` in `list`)? The ancestor-chain walk `unroll.ts` runs for
+   * the same proof: a write in the loop's own list precedes it iff its
+   * index is smaller; a write in an ancestor list precedes it iff its index
+   * is smaller than the container position the chain descends through;
+   * anywhere else — never. With the write-once law (`counts === 1`) this
+   * makes the constant dominant at loop entry: no other write exists at any
+   * depth, and the single write is on every path to the loop.
+   */
+  const writePrecedesLoop = (
+    producer: { instr: IrInstr; list: IrInstr[] },
+    list: IrInstr[],
+    loopPos: number,
+    path: { list: IrInstr[]; containerIndex: number }[],
+  ): boolean => {
+    let levelList: IrInstr[] = list;
+    let levelPos = loopPos;
+    for (let t = path.length - 1; ; t--) {
+      if (producer.list === levelList) {
+        const w = levelList.indexOf(producer.instr);
+        return w >= 0 && w < levelPos;
+      }
+      if (t < 0) return false;
+      const entry = path[t]!;
+      levelList = entry.list;
+      levelPos = entry.containerIndex;
+    }
+  };
+
+  type Job = { depth: number; pos: number; list: IrInstr[]; build: () => IrInstr[] };
+  const jobs: Job[] = [];
+  let unswitched = 0;
+
+  const visitLoop = (
+    loop: Extract<IrInstr, { k: "while" }>,
+    list: IrInstr[],
+    loopPos: number,
+    depth: number,
+  ) => {
+    if (unswitched >= MAX_UNSWITCHES_PER_FUNC) return;
+
+    // -- condition shape: exactly `k < bound` over plain loads. Three
+    //    spellings occur at this pipeline position (the coalescing pass
+    //    folds the copies later, not before): the lowerer's two raw forms —
+    //    [loadLocal k, loadLocal bound, lt] and [loadLocal k, const bound,
+    //    lt] — and the folded one-operand form [const bound, lt k] the
+    //    unroll gates spell for the post-coalesce world.
+    const condInstrs = loop.condInstrs;
+    let k: number | undefined;
+    let boundLocal: number | undefined;
+    let boundConst: number | undefined;
+    if (
+      condInstrs.length === 3 &&
+      condInstrs[0]!.k === "loadLocal" &&
+      condInstrs[1]!.k === "loadLocal" &&
+      condInstrs[2]!.k === "binop" &&
+      condInstrs[2]!.op === "lt" &&
+      condInstrs[2]!.wasm === "i32" &&
+      condInstrs[2]!.lhs === condInstrs[0]!.dst &&
+      condInstrs[2]!.rhs === condInstrs[1]!.dst
+    ) {
+      k = condInstrs[0]!.src;
+      boundLocal = condInstrs[1]!.src;
+    } else if (
+      condInstrs.length === 3 &&
+      condInstrs[0]!.k === "loadLocal" &&
+      condInstrs[1]!.k === "const" &&
+      condInstrs[1]!.wasm === "i32" &&
+      condInstrs[2]!.k === "binop" &&
+      condInstrs[2]!.op === "lt" &&
+      condInstrs[2]!.wasm === "i32" &&
+      condInstrs[2]!.lhs === condInstrs[0]!.dst &&
+      condInstrs[2]!.rhs === condInstrs[1]!.dst
+    ) {
+      const v = Number(condInstrs[1]!.value);
+      const candidate = condInstrs[0]!.src;
+      if (
+        Number.isInteger(v) &&
+        fn.locals[candidate] !== undefined &&
+        !fn.locals[candidate]!.heap &&
+        fn.locals[candidate]!.wasm === "i32"
+      ) {
+        k = candidate;
+        boundConst = v;
+      }
+    } else if (
+      condInstrs.length === 2 &&
+      condInstrs[0]!.k === "const" &&
+      condInstrs[0]!.wasm === "i32" &&
+      condInstrs[1]!.k === "binop" &&
+      condInstrs[1]!.op === "lt" &&
+      condInstrs[1]!.wasm === "i32"
+    ) {
+      const candidate = condInstrs[1]!.lhs;
+      const v = Number(condInstrs[0]!.value);
+      if (
+        fn.locals[candidate] !== undefined &&
+        !fn.locals[candidate]!.heap &&
+        fn.locals[candidate]!.wasm === "i32" &&
+        Number.isInteger(v)
+      ) {
+        k = candidate;
+        boundConst = v;
+      }
+    }
+    if (k === undefined) return;
+    if (boundLocal !== undefined) {
+      if (boundLocal === k) return;
+      if (fn.locals[boundLocal] === undefined || fn.locals[boundLocal]!.heap || fn.locals[boundLocal]!.wasm !== "i32") return;
+    }
+    const body = loop.body;
+
+    // -- the counter: init an exact numeric constant, written before the ----
+    //    loop. The backward scan and the container refusal are the unroll
+    //    passes' hazard law: a nested `k = ...` between the init and the
+    //    loop disproves the assumed start, so any container that can touch
+    //    `k` rejects the shape outright.
+    let start: number | undefined;
+    for (let p = loopPos - 1; p >= 0; p--) {
+      const ins = list[p]!;
+      if (ins.k === "if" || ins.k === "while" || ins.k === "blockScope") {
+        const nested = new Set<number>();
+        collectWrites([ins], nested);
+        if (nested.has(k)) return;
+        continue;
+      }
+      if (writerOf(ins) !== k) continue;
+      if (ins.k === "const" && ins.wasm === "i32") {
+        const v = Number(ins.value);
+        if (Number.isInteger(v)) start = v;
+      } else {
+        const val = ins.k === "declareLocal" ? ins.init : ins.k === "storeLocal" ? ins.src : undefined;
+        if (val !== undefined) start = constOf(val);
+      }
+      break;
+    }
+    if (start === undefined || Math.abs(start) >= NUM_LIMIT) return;
+
+    // -- the step: exactly +1, in the body's last flat position. This is ----
+    //    what makes `bound - start` a floor on the iteration count — the
+    //    trip law's evidence (a `continue` skipping the step only adds
+    //    iterations; the gate stays conservative).
+    let kWrites = 0;
+    let stepPos = -1;
+    for (let p = 0; p < body.length; p++) {
+      const ins = body[p]!;
+      if (ins.k === "storeLocal" && ins.dst === k) {
+        kWrites++;
+        stepPos = p;
+      } else if (writerOf(ins) === k) {
+        return; // a declare of the counter inside the body: not the shape
+      }
+    }
+    if (kWrites !== 1 || stepPos !== body.length - 1) return;
+    const stepWrite = body[stepPos] as Extract<IrInstr, { k: "storeLocal" }>;
+    const stepBin = counts[stepWrite.src] === 1 ? producerOf.get(stepWrite.src)?.instr : undefined;
+    if (stepBin?.k !== "binop" || stepBin.op !== "add" || stepBin.wasm !== "i32") return;
+    const cl = constOf(stepBin.lhs);
+    const cr = constOf(stepBin.rhs);
+    const one = (v: number | undefined): boolean => v !== undefined && (v | 0) === 1;
+    if (!(one(cr) && tracesTo(stepBin.lhs, k)) && !(one(cl) && tracesTo(stepBin.rhs, k))) {
+      return;
+    }
+
+    // -- the trip: the bound's compile-time constant, chased through its ----
+    //    single write when the condition spelled a local. A runtime bound
+    //    cannot prove its dominant trip and refuses (the trip law).
+    let boundValue: number | undefined = boundConst;
+    if (boundValue === undefined && boundLocal !== undefined) {
+      const prod = counts[boundLocal] === 1 ? producerOf.get(boundLocal) : undefined;
+      if (prod && writePrecedesLoop(prod, list, loopPos, path)) {
+        boundValue = constOf(boundLocal);
+      }
+    }
+    if (boundValue === undefined || Math.abs(boundValue) >= NUM_LIMIT) return;
+    if (boundValue - start < 2) return; // <=1 dominant iteration: the branch is cheaper than the copy
+
+    // -- the size budget: the whole body subtree doubles.
+    const total = subtreeSize(body);
+    if (total < MIN_BODY || total > MAX_BODY) return;
+
+    // -- the candidate: one top-level `if` with a provably invariant,
+    //    hoistable condition.
+    const candidate = findCandidate(fn, loop);
+    if (candidate === undefined) return;
+
+    unswitched++;
+    jobs.push({
+      depth,
+      pos: loopPos,
+      list,
+      build: () => buildReplacement(loop, candidate),
+    });
+  };
+
+  // The ancestor path the bound's position proof climbs, carried by the
+  // collection walk (unroll.ts's frame pattern: one restore sentinel per
+  // container, pushed under the child frames).
+  const path: { list: IrInstr[]; containerIndex: number }[] = [];
+  type WalkFrame = { instrs: IrInstr[]; i: number; depth: number } | { restore: number };
+  const walkStack: WalkFrame[] = [{ instrs: fn.body, i: 0, depth: 0 }];
+  while (walkStack.length > 0) {
+    const fr = walkStack[walkStack.length - 1]!;
+    if ("restore" in fr) {
+      path.length = fr.restore;
+      walkStack.pop();
+      continue;
+    }
+    if (fr.i >= fr.instrs.length) {
+      walkStack.pop();
+      continue;
+    }
+    const pos = fr.i;
+    fr.i++;
+    const instr = fr.instrs[pos]!;
+    if (instr.k === "while") {
+      visitLoop(instr, fr.instrs, pos, fr.depth);
+      path.push({ list: fr.instrs, containerIndex: pos });
+      // The restore sentinel goes UNDER the child frames, so while a visit
+      // runs the path holds exactly its ancestor chain (the same law
+      // unroll.ts's walk states).
+      walkStack.push({ restore: path.length - 1 }, { instrs: instr.body, i: 0, depth: fr.depth + 1 });
+    } else if (instr.k === "if") {
+      path.push({ list: fr.instrs, containerIndex: pos });
+      walkStack.push(
+        { restore: path.length - 1 },
+        { instrs: instr.else, i: 0, depth: fr.depth + 1 },
+        { instrs: instr.then, i: 0, depth: fr.depth + 1 },
+      );
+    } else if (instr.k === "blockScope") {
+      path.push({ list: fr.instrs, containerIndex: pos });
+      walkStack.push({ restore: path.length - 1 }, { instrs: instr.body, i: 0, depth: fr.depth + 1 });
+    }
+  }
+
+  // Innermost first (an outer rewrite deep-clones its body as it stands,
+  // carrying the inner rewrites into both copies), back-to-front within a
+  // list (the recorded positions stay valid).
+  jobs.sort((a, b) => b.depth - a.depth || b.pos - a.pos);
+  for (const job of jobs) {
+    job.list.splice(job.pos, 1, ...job.build());
+  }
+}
+
+/**
+ * Scan the loop body's top level for one `if` whose condition is provably
+ * invariant and hoistable — the invariance, purity, write and reader laws
+ * of the module comment, candidate by candidate. The FIRST qualifying `if`
+ * wins (deterministic body order); everything else leaves the loop alone.
+ */
+function findCandidate(fn: IrFunc, loop: Extract<IrInstr, { k: "while" }>): Candidate | undefined {
+  const body = loop.body;
+  // The loop-subtree write set: condition instrs included (they re-run
+  // before every iteration), every nesting depth.
+  const loopWrites = new Set<number>();
+  collectWrites(loop.condInstrs, loopWrites);
+  collectWrites(body, loopWrites);
+
+  for (let ifPos = 0; ifPos < body.length; ifPos++) {
+    const ifNode = body[ifPos]!;
+    if (ifNode.k !== "if") continue;
+    const cond = ifNode.cond;
+    const desc = fn.locals[cond];
+    if (desc === undefined || desc.heap || desc.wasm !== "i32") continue;
+
+    if (!loopWrites.has(cond)) {
+      // LEAF mode: the `if` reads the invariant local directly (the bare
+      // `if mode` lowering). Nothing to hoist, nothing to delete — the
+      // hoisted branch tests the same slot.
+      return { ifNode, cond, chain: [] };
+    }
+
+    // CHAIN mode: the condition temp is produced inside the body, flat,
+    // before the `if`, exactly once, and the producer chain back through
+    // pure scalar computation reaches only invariant leaves.
+    const prefix = new Map<number, { n: number; instr: IrInstr }>();
+    for (let q = 0; q < ifPos; q++) {
+      const w = writerOf(body[q]!);
+      if (w === undefined) continue;
+      const hit = prefix.get(w);
+      if (hit !== undefined) hit.n++;
+      else prefix.set(w, { n: 1, instr: body[q]! });
+    }
+    const root = prefix.get(cond);
+    if (root === undefined || root.n !== 1) continue;
+    // The prefix write is the temp's ONLY write — the condition instrs and
+    // every nested body included (a re-write anywhere else makes the value
+    // position-dependent).
+    if (writeCountIn(loop.condInstrs, cond) + writeCountIn(body, cond) !== 1) continue;
+
+    const members: { instr: IrInstr; at: number }[] = [];
+    const memberDst = new Set<number>();
+    const visited = new Set<number>([cond]);
+    const work: number[] = [cond];
+    let ok = true;
+    while (work.length > 0 && ok) {
+      const local = work.pop()!;
+      const prod = prefix.get(local);
+      if (prod === undefined) {
+        // A leaf: read from a local the loop never writes, never heap (a
+        // heap leaf needs a call to be useful, and no call is pure here).
+        if (loopWrites.has(local)) {
+          ok = false;
+          break;
+        }
+        const leaf = fn.locals[local];
+        if (leaf === undefined || leaf.heap) {
+          ok = false;
+          break;
+        }
+        continue;
+      }
+      if (prod.n !== 1 || writeCountIn(loop.condInstrs, local) + writeCountIn(body, local) !== 1) {
+        ok = false;
+        break;
+      }
+      if (!chainableInstr(prod.instr)) {
+        ok = false;
+        break;
+      }
+      members.push({ instr: prod.instr, at: body.indexOf(prod.instr) });
+      const dst = writerOf(prod.instr);
+      if (dst !== undefined) memberDst.add(dst);
+      for (const op of chainOperands(prod.instr)) {
+        if (!visited.has(op)) {
+          visited.add(op);
+          work.push(op);
+        }
+      }
+    }
+    if (!ok) continue;
+
+    // The reader law: every read of the condition temp and of each chain
+    // temp across the loop subtree must belong to the chain or to the
+    // candidate `if` — the instructions the rewrite deletes. Anything else
+    // reading them (a sibling arm, a nested loop, the step) refuses.
+    members.sort((a, b) => a.at - b.at);
+    let lawOk = true;
+    for (const local of [cond, ...memberDst]) {
+      const total = readCount(loop.condInstrs, local) + readCount(body, local);
+      let viaChain = 0;
+      for (const { instr } of members) viaChain += chainReadsOf(instr, local);
+      const viaIf = local === cond ? 1 : 0;
+      if (total !== viaChain + viaIf) {
+        lawOk = false;
+        break;
+      }
+    }
+    if (!lawOk) continue;
+
+    return { ifNode, cond, chain: members.map((m) => m.instr) };
+  }
+  return undefined;
+}
+
+/**
+ * Build the replacement: the hoisted chain (into the original chain temps,
+ * which the deletion leaves write-once), then the guard `if` over the two
+ * specialized loops. Each copy is a deep clone of the condition instrs and
+ * the body — arms and nested control fresh per copy — with the chain
+ * instructions deleted and the candidate `if` replaced by its taken arm's
+ * clone. Every pair of copy instructions is disjoint, so a later pass's
+ * rewrite of one copy never touches the other.
+ */
+function buildReplacement(
+  loop: Extract<IrInstr, { k: "while" }>,
+  candidate: Candidate,
+): IrInstr[] {
+  const { ifNode, cond, chain } = candidate;
+  const chainSet = new Set<IrInstr>(chain);
+  // By identity, not index: an inner rewrite applied first (the job order)
+  // may have spliced this very list and shifted positions.
+  const ifPos = loop.body.indexOf(ifNode);
+  if (ifPos < 0) return [loop]; // unreachable: the candidate came from this body
+
+  const specializedBody = (arm: IrInstr[]): IrInstr[] => {
+    const out: IrInstr[] = [];
+    for (let p = 0; p < loop.body.length; p++) {
+      const ins = loop.body[p]!;
+      if (chainSet.has(ins)) continue;
+      if (p === ifPos) {
+        for (const armInstr of arm) out.push(deepCloneInstr(armInstr));
+        continue;
+      }
+      out.push(deepCloneInstr(ins));
+    }
+    return out;
+  };
+
+  const thenLoop: IrInstr = {
+    k: "while",
+    condInstrs: loop.condInstrs.map(deepCloneInstr),
+    cond: loop.cond,
+    body: specializedBody(ifNode.then),
+  };
+  const elseLoop: IrInstr = {
+    k: "while",
+    condInstrs: loop.condInstrs.map(deepCloneInstr),
+    cond: loop.cond,
+    body: specializedBody(ifNode.else),
+  };
+  const guard: IrInstr = { k: "if", cond, then: [thenLoop], else: [elseLoop] };
+  return [...chain.map(deepCloneInstr), guard];
+}

@@ -360,7 +360,7 @@ describe("rho check error tally", () => {
       // the tally — run root first, import second.
       writeFileSync(
         join(dir, "main.rho"),
-        'import "helper.rho";\n\nfn main() -> i32 {\n  let bad: bool = 5;\n  helper.f(1)\n}\n',
+        'import "helper";\n\nfn main() -> i32 {\n  let bad: bool = 5;\n  helper.f(1)\n}\n',
       );
       writeFileSync(join(dir, "helper.rho"), 'pub fn f(x: i32) -> i32 {\n  let s: string = 3;\n  x + "no"\n}\n');
       const result = rho("check", join(dir, "main.rho"));
@@ -381,7 +381,7 @@ describe("rho check error tally", () => {
       // it sits.
       writeFileSync(
         join(dir, "main.rho"),
-        'import "events.rho";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => evs,\n    events.Empty => 0,\n  }\n}\n',
+        'import "events";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => evs,\n    events.Empty => 0,\n  }\n}\n',
       );
       writeFileSync(
         join(dir, "events.rho"),

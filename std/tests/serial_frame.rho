@@ -9,9 +9,9 @@
 // positioned refusal, never a trap and never a half-frame. JS asserts
 // the exact lines and rebuilds the recording independently (its own
 // varint, COBS and CRC-32 oracles) to prove the recorded bytes honest.
-import "../codec.rho";
-import "../hex.rho";
-import "../io.rho";
+import "../codec";
+import "../hex";
+import "../io";
 
 // The recording: one frame as it came off the wire — the COBS codeword
 // of (payload ++ CRC-32(payload) little-endian), then the 0x00

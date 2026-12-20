@@ -151,9 +151,9 @@
 /// error; no input traps, and every run is leak-free (the test drivers
 /// end at zero live objects).
 
-import "hex.rho";
-import "image.rho";
-import "math.rho";
+import "hex";
+import "image";
+import "math";
 
 // ------------------------------------------------------------- errors --
 

@@ -28,7 +28,7 @@ function caretAfter(source: string, needle: string): { line: number; col: number
 describe("renameProject of a local (hole: local path in a multi-tab project; class a)", () => {
   const files = new Map<string, string>([
     ["lib.rho", "pub fn helper(x: i32) -> i32 {\n  let local = x + 1;\n  return local;\n}\n"],
-    ["main.rho", 'import "lib.rho";\nfn main() -> i32 {\n  lib.helper(1);\n}\n'],
+    ["main.rho", 'import "lib";\nfn main() -> i32 {\n  lib.helper(1);\n}\n'],
   ]);
 
   it("renames the local in its own file alone and crosses no tab", () => {
@@ -81,7 +81,7 @@ describe("sibling auto-import candidates (hole: struct/enum/trait branches; clas
     assert.ok(point !== undefined, `Point offered: ${JSON.stringify(candidates("Poi"))}`);
     assert.equal(point.kind, "struct");
     assert.equal(point.apply, "geom.Point");
-    assert.match(point.detail!, /geom\.rho — pub struct Point/);
+    assert.match(point.detail!, /geom — pub struct Point/);
   });
 
   it("a pub enum is offered with its variants in the detail", () => {
@@ -106,7 +106,7 @@ describe("sibling auto-import candidates (hole: struct/enum/trait branches; clas
     assert.ok(area !== undefined, `area offered: ${JSON.stringify(candidates("are"))}`);
     assert.equal(area.kind, "function");
     assert.equal(area.apply, "geom.area");
-    assert.equal(area.detail, "geom.rho — pub fn area(s: Shape) -> i32");
+    assert.equal(area.detail, "geom — pub fn area(s: Shape) -> i32");
   });
 
   it("an unparseable sibling is skipped without breaking completions (hole: parse guard; class b)", () => {

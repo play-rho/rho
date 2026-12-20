@@ -9,8 +9,8 @@
 // and pins the example's exact laws (a non-negative min no greater than the
 // median, the requested work — never a wall number).
 
-import "../../std/props.rho";
-import "../../std/test.rho";
+import "std/props";
+import "std/test";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {

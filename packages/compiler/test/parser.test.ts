@@ -611,7 +611,7 @@ describe("parser: diagnostic messages are pinned", () => {
   it("an import needs a path string, not an identifier", () => {
     expectMessage(
       "import vector;",
-      'expected a module path string after \'import\' (for example import "vector.rho"), found \'vector\'',
+      'expected a module path string after \'import\' (for example import "vector"), found \'vector\'',
     );
   });
 

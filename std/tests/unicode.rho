@@ -10,8 +10,8 @@
 // the laws by name (idempotence, the round trip, canonical equivalence,
 // concatenation) and a seeded mixed-script scale corpus whose checksums
 // the oracle recomputes draw for draw.
-import "../text.rho";
-import "../unicode.rho";
+import "../text";
+import "../unicode";
 
 // The code-point list of `s`: the count, then every code point as decimal,
 // comma separated — the exact text the JS oracle's cpsOf mirrors.

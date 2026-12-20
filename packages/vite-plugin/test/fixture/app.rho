@@ -1,4 +1,4 @@
-import "lib.rho";
+import "lib";
 
 // The boundary back into JavaScript: two host functions the app's JS side
 // supplies through rhoPlugin({ externs }). A reachable extern becomes one

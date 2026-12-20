@@ -629,7 +629,7 @@ describe("bit intrinsics: checker rejections", () => {
 const REPO_STD = fileURLToPath(new URL("../../../../std", import.meta.url));
 
 async function runBitsDriver(body: string): Promise<string> {
-  const driver = `import "bits.rho";\nfn main() -> i32 {\n${body}  return 0;\n}\n`;
+  const driver = `import "bits";\nfn main() -> i32 {\n${body}  return 0;\n}\n`;
   const project = compileProject(driver, {
     resolve: (p) => {
       try {

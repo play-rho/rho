@@ -121,8 +121,8 @@
 /// }
 /// ```
 
-import "bytesio.rho";
-import "hash.rho";
+import "bytesio";
+import "hash";
 
 // ---------------------------------------------------------------- errors --
 

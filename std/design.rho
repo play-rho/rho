@@ -180,11 +180,11 @@
 /// }
 /// ```
 
-import "color.rho";
-import "font.rho";
-import "geom.rho";
-import "image.rho";
-import "math.rho";
+import "color";
+import "font";
+import "geom";
+import "image";
+import "math";
 
 // ------------------------------------------------------------- errors --
 

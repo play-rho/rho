@@ -6,8 +6,8 @@
 // 0xEF46DB3751D8E999. Every digest goes through both entry points (string
 // and Bytes) with the multibyte string built byte by byte, proving the
 // two paths agree.
-import "../hash.rho";
-import "../hex.rho";
+import "../hash";
+import "../hex";
 
 // The UTF-8 bytes of `s`, one code point at a time (the same encoding the
 // string entry points run internally).

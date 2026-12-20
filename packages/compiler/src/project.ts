@@ -1,13 +1,26 @@
 /**
- * Multi-file project driver for rho (`import "vector.rho";`).
+ * Multi-file project driver for rho (`import "vector";`).
  *
  * The law, as implemented here:
- * - An import is `import "vector.rho";` at the top level of a file. The path
- *   resolves relative to the importing file's directory; the module's NAME is
- *   the file's stem, or the alias the import spells (`import "std/json" as
- *   j;` names it `j` in this file). A name must be a usable identifier (not
- *   a keyword, not `Option`/`Result`, which would hijack built-in `.`
- *   paths), and an alias must not collide with a top-level item of its file.
+ * - An import is `import "vector";` at the top level of a file, and it names
+ *   a MODULE, never a file: the `.rho` spelling is refused outright (nothing
+ *   is published, so there is no compatibility window). A module is a file
+ *   `x.rho` or a directory `x/` holding the entry file `mod.rho` beside its
+ *   sibling units. The path resolves relative to the importing file's
+ *   directory first, then the enclosing package's root, then the dependency
+ *   the first path segment names; the module's NAME is the path's last
+ *   segment, or the alias the import spells (`import "std/json" as j;` names
+ *   it `j` in this file). A name must be a usable identifier (not a keyword,
+ *   not `Option`/`Result`, which would hijack built-in `.` paths), and an
+ *   alias must not collide with a top-level item of its file.
+ * - A directory is a module only when it holds `mod.rho`; without one it is
+ *   a plain folder of file modules (`src/geom/vec.rho` stays
+ *   `import "geom/vec"`). The files of a directory module share ONE
+ *   namespace — a split is cut and paste, no import edits, call sites
+ *   unchanged — and a duplicate top-level name across two of its files is
+ *   an error naming both files. Diagnostics keep per-file positions.
+ *   Importing a file inside a module (`import "json/parser"`) is refused:
+ *   the files of a module are not modules, the module is.
  * - Module names live PER FILE: the same name can bind differently in
  *   different files, two files with the same stem import side by side (under
  *   aliases when one file wants both), and two imports of ONE file that land
@@ -34,14 +47,15 @@
  * handed in as `options.scopes`):
  * - A dependency maps a NAME to a root directory: `geom = "vendor/geom"`. An
  *   import whose first path segment names a dependency routes into it:
- *   `import "geom/vec.rho";` resolves the rest of the path under that root.
- *   The name is explicit in the import; a bare `import "vec.rho";` never
+ *   `import "geom/vec";` resolves the rest of the path under that root.
+ *   The name is explicit in the import; a bare `import "vec";` never
  *   reaches into a dependency.
  * - Candidates are tried in law order: the importing file's directory first,
- *   then the named dependency's root, and at each location the exact path
- *   first, then the path with `.rho` appended (for an import that does not
- *   already end in `.rho`). An import must resolve to EXACTLY ONE file —
- *   when several candidates answer, that is a compile error naming them all.
+ *   then the enclosing package's root (the importing file's scope
+ *   directory), then the named dependency's root; at each location the file
+ *   module `x.rho` answers first, then the directory module `x/mod.rho`. An
+ *   import must resolve to EXACTLY ONE module — when several candidates
+ *   answer, that is a compile error naming them all.
  * - The toolchain's standard library is an ordinary dependency named `std`:
  *   every host (CLI, LSP, playground host, site) registers a builtin
  *   dependency `std` whose root is the toolchain's std directory, so
@@ -117,16 +131,27 @@ export interface ProjectOptions {
    */
   modulePath?: string;
   /**
-   * Resolve one import candidate to the file's source text, or null when the
-   * file cannot be read. `path` is the candidate path: the import as written
-   * (`"vector.rho"`, `"std/json"`) for a candidate under the importing file's
-   * directory — the host resolves it against that directory — or the lexically
-   * joined dependency candidate path (a rooted display path, resolvable
-   * without the importing file's directory) for a candidate under a
-   * dependency root; `importingFile` is the display path of the file
-   * containing the import.
+   * Resolve one import candidate to a module, or null when nothing answers.
+   * `path` is the candidate FILE path the candidate law built — always a
+   * file path: `x.rho` (the file module) or `x/mod.rho` (a directory
+   * module's entry) — spelled as written for a candidate under the importing
+   * file's directory (the host joins it against that directory), or the
+   * lexically joined candidate path (a rooted display path, resolvable
+   * without the importing file's directory — spelled with a leading `./`
+   * when the root rendered itself relative, so the two shapes never
+   * collide) for a candidate under a package or dependency root;
+   * `importingFile` is the display path of the file containing the import.
+   * The answer is the FILE'S SOURCE TEXT for a single-file answer — or a
+   * `{ source, display }` located answer, where `display` is the display
+   * path the host actually read, so two candidate spellings that reach one
+   * file (an as-written climb and a scope root's join) count as the one
+   * module they are — or a ResolvedModule — the entry plus the sibling
+   * units — when the candidate is a directory module's entry and the host
+   * can enumerate its files. A plain string answer for an `x/mod.rho` probe
+   * means the directory module carries its entry alone (the host cannot
+   * enumerate siblings); disk hosts enumerate.
    */
-  resolve?: (path: string, importingFile: string) => string | null;
+  resolve?: (path: string, importingFile: string) => string | LocatedSource | ResolvedModule | null;
   /** Observe each import encountered: the importing file and the path as written. */
   onPath?: (importingFile: string, path: string) => void;
   /**
@@ -197,21 +222,29 @@ export interface ProjectImportInfo {
 /** One loaded file of the project, root first in load order. */
 export interface ProjectModuleInfo {
   /**
-   * The module's internal name: the file's stem, kept unique project-wide
-   * with a `$N` suffix when distinct files share a stem. It prefixes the
-   * merged program's mangled item names (`vector.Item`) — the root file's
-   * own items stay unqualified. The name an importing FILE writes is its
-   * own binding (the import's alias or the stem); see ProjectImportInfo.
+   * The MODULE's internal name: the module's stem (the import path's last
+   * segment), kept unique project-wide with a `$N` suffix when distinct
+   * modules share a stem. It prefixes the merged program's mangled item
+   * names (`vector.Item`) — the root file's own items stay unqualified. The
+   * name an importing FILE writes is its own binding (the import's alias or
+   * the stem); see ProjectImportInfo.
    */
   name: string;
-  /** The file's stem — the default module name an import of this file binds. */
+  /** The FILE's stem — the display path's last segment without `.rho`. */
   stem: string;
-  /** Display path: the root path as given, or the lexically joined import path. */
+  /** Display path: the root path as given, or the lexically joined candidate path. */
   path: string;
   /** Offset of this file's first character inside the composite source. */
   base: number;
   source: string;
   imports: ProjectImportInfo[];
+  /**
+   * True when this file is its module's ENTRY: a file module's single file,
+   * or a directory module's `mod.rho` — the file whose leading `///` run is
+   * the module doc (see the module-doc law). The root file is always an
+   * entry.
+   */
+  isModuleEntry?: boolean;
   /**
    * Span (root-file coordinates) of the root-level import that pulled in this
    * module, directly or transitively; the root itself has none. Editors use
@@ -220,6 +253,43 @@ export interface ProjectModuleInfo {
   rootImportSpan?: Span;
   /** The parsed (span-shifted) AST of this file, as it enters the merge. */
   ast: Module;
+}
+
+/**
+ * One file of a resolved module, as the host's resolver answers it: the
+ * display path the loader records (diagnostics name it) and the source text.
+ */
+export interface ResolvedModuleFile {
+  path: string;
+  source: string;
+}
+
+/**
+ * A resolved directory module: the entry file's display path plus every file
+ * of the module — the entry first, then its sibling units. A file module
+ * needs no wrapper: the resolver answers the file's source text directly.
+ */
+export interface ResolvedModule {
+  /** The entry file's display path — the module's identity. */
+  entry: string;
+  /** The entry first, then each sibling unit of the directory module. */
+  files: ReadonlyArray<ResolvedModuleFile>;
+}
+
+/**
+ * A file-module answer that names where the file lives: `display` is the
+ * display path the host actually read. One physical file can answer two
+ * candidate spellings — the import as written beside the importing file,
+ * and the same file under a scope root's join — and the driver counts the
+ * answers as the one module they are by this display. A host that cannot
+ * canonicalize answers the bare source string and the candidate spellings
+ * stand on their own.
+ */
+export interface LocatedSource {
+  /** The file's source text. */
+  source: string;
+  /** The display path the host read — the module's identity. */
+  display: string;
 }
 
 /**
@@ -378,20 +448,35 @@ function warnAt(diags: Diagnostic[], message: string, span: Span, code?: string)
 
 interface LoaderState {
   options: ProjectOptions;
+  /** Loaded FILES by display path, root first in load order. */
   order: ProjectModuleInfo[];
-  /** Loaded files by resolved display path — the module identity law. */
-  byPath: Map<string, ProjectModuleInfo>;
+  /**
+   * Loaded MODULES by their entry file's display path — the module identity
+   * law: the same module loaded twice (through any spellings or aliases) is
+   * one module.
+   */
+  modules: Map<string, ModuleRecord>;
+  /** Modules in load order; index 0 is the root file's module. */
+  moduleOrder: ModuleRecord[];
   /** Internal names already handed out, for the `$N` disambiguation. */
   usedNames: Set<string>;
-  /** Per-module name sets for the rewriter, parallel to `order`. */
-  scopes: Map<ProjectModuleInfo, ModuleScope>;
+  /** Per-file name sets for the rewriter, parallel to `order`. */
+  fileScopes: Map<ProjectModuleInfo, FileScope>;
+  /** The module each loaded file belongs to, parallel to `order`. */
+  moduleOf: Map<ProjectModuleInfo, ModuleRecord>;
+  /**
+   * The names a file declared that an EARLIER file of the same module
+   * already declared (the cross-file duplicate law's drops): the E0200 is
+   * the loader's, and the later declaration never reaches the merge.
+   */
+  duplicateNames: Map<ProjectModuleInfo, Set<string>>;
   /** Modules whose load is still in progress (the DFS stack), for cycles. */
   stack: string[];
   diagnostics: Diagnostic[];
   /**
    * The dependency scopes with display paths normalized (forward slashes, no
    * trailing slash); index 0 is the root project. Empty when no scopes were
-   * given: every import then resolves against the importing file's directory.
+   * given: every import resolves against the importing file's directory.
    */
   projectScopes: ProjectScope[];
   /**
@@ -408,6 +493,31 @@ interface LoaderState {
    * name is the ordinary undefined-name error naming the variant.
    */
   cfgDropped: Map<string, string>;
+}
+
+/**
+ * One loaded module: a file module (one file, the entry) or a directory
+ * module (the `mod.rho` entry beside its sibling units). The module's files
+ * share ONE namespace — the scope below is the merged law — and the module's
+ * name (the import path's last segment) is what an import binds.
+ */
+interface ModuleRecord {
+  /** The module's internal name: the stem, `$N`-disambiguated when shared. */
+  name: string;
+  /** The module's name: the import path's last segment. */
+  stem: string;
+  /** The entry file's display path — the module's identity. */
+  entryPath: string;
+  /** The merged namespace the module's files share (see ModuleScope). */
+  scope: ModuleScope;
+  /** The module's files, entry first, in load order. */
+  files: ProjectModuleInfo[];
+  /**
+   * The first declaration of each top-level name across the module's files,
+   * for the cross-file duplicate law: a second file declaring the name is
+   * E0200 naming both files, and its declaration drops.
+   */
+  firstDecl: Map<string, { file: ProjectModuleInfo; kind: string; nameSpan: Span }>;
 }
 
 /**
@@ -443,7 +553,7 @@ function scopeOfDisplay(scopes: ProjectScope[], displayPath: string): ProjectSco
  * The dependency an import's first path segment names in its scope's table
  * (manifest order decides when names could repeat — they cannot: TOML keys
  * are unique). Only a path with a directory part routes: a bare
- * `import "vec.rho";` never reaches into a dependency.
+ * `import "vec";` never reaches into a dependency.
  */
 function dependencyForImport(
   scope: ProjectScope | undefined,
@@ -459,9 +569,12 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
   const state: LoaderState = {
     options,
     order: [],
-    byPath: new Map(),
+    modules: new Map(),
+    moduleOrder: [],
     usedNames: new Set(),
-    scopes: new Map(),
+    fileScopes: new Map(),
+    moduleOf: new Map(),
+    duplicateNames: new Map(),
     stack: [],
     diagnostics: [],
     projectScopes: (options.scopes ?? []).map((scope) => ({
@@ -479,13 +592,20 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
   // importing the root's path re-enters it), but the root's items are
   // always unqualified: `prefix` below stays "" for the root.
   const rootStem = options.path !== undefined ? stemOf(options.path) : "";
-  loadOne(state, rootStem, options.path ?? "<root>", source, undefined, 0, undefined, true);
+  loadModule(
+    state,
+    rootStem,
+    options.path ?? "<root>",
+    [{ path: options.path ?? "<root>", source }],
+    undefined,
+    undefined,
+  );
   return state;
 }
 
 /**
- * The unique internal name for a loaded file: its stem, or the stem with a
- * `$N` suffix when a DIFFERENT file already took the plain stem. `$` cannot
+ * The unique internal name for a loaded module: its stem, or the stem with a
+ * `$N` suffix when a DIFFERENT module already took the plain stem. `$` cannot
  * appear in a rho identifier (stems and aliases are identifier text), so the
  * suffixed name can never collide with a user-written module binding.
  */
@@ -496,33 +616,98 @@ function internalNameFor(state: LoaderState, stem: string): string {
   return `${stem}$${n}`;
 }
 
-function loadOne(
+/**
+ * Load one module: the entry file plus, for a directory module, its sibling
+ * units. The module's identity is its entry file's display path — the same
+ * module loaded twice (through any spellings or aliases of the imports that
+ * reached it) is one module; re-entering it through the current DFS chain is
+ * a circular import. Every file parses into its own ProjectModuleInfo (its
+ * own composite base, its own per-file diagnostics), and the files share one
+ * namespace: the top-level names all land in the module's scope, and a name
+ * a LATER file declares again is E0200 naming both files, its declaration
+ * dropped.
+ *
+ * Returns the module's record — the existing one for a repeat load — or
+ * undefined only when the entry display path is already registered AND the
+ * load refused; callers bind the import to `record.name` either way.
+ */
+function loadModule(
   state: LoaderState,
   stem: string,
-  displayPath: string,
-  source: string,
-  /** The import declaration that pulled this file in (composite coordinates). */
+  entryPath: string,
+  files: ReadonlyArray<ResolvedModuleFile>,
   viaImport: ImportDecl | undefined,
-  base: number,
   rootImportSpan: Span | undefined,
-  isRoot = false,
-): void {
-  // Module identity is the resolved file: the same display path loaded twice
-  // is one module, whatever the spellings or aliases of the imports that
-  // reached it.
-  const existing = state.byPath.get(displayPath);
+): ModuleRecord | undefined {
+  // Module identity is the resolved entry file: the same display path loaded
+  // twice is one module, whatever the spellings or aliases of the imports
+  // that reached it.
+  const existing = state.modules.get(entryPath);
   if (existing !== undefined) {
-    const span = viaImport?.span ?? { start: base, end: base + source.length };
+    const span = viaImport?.span ?? { start: 0, end: 0 };
     const chainIndex = state.stack.indexOf(existing.name);
     if (chainIndex !== -1) {
-      // An ancestor of the same file: a cycle through the current chain.
+      // An ancestor of the same module: a cycle through the current chain.
       const chain = [...state.stack.slice(chainIndex), existing.name].join(" -> ");
       errorAt(state.diagnostics, `circular import: ${chain}`, span);
     }
-    // Off the stack: a repeat import of the same file — one module, bound
+    // Off the stack: a repeat import of the same module — one module, bound
     // again under whatever name this import spells. Nothing to load.
-    return;
+    return existing;
   }
+
+  const name = internalNameFor(state, stem);
+  state.usedNames.add(name);
+  const scope: ModuleScope = {
+    name,
+    prefix: state.moduleOrder.length === 0 ? "" : `${name}.`,
+    types: new Set(),
+    fns: new Set(),
+    consts: new Set(),
+    traits: new Set(),
+    allModuleNames: new Set(), // filled once the whole project is loaded
+  };
+  const record: ModuleRecord = {
+    name,
+    stem,
+    entryPath,
+    scope,
+    files: [],
+    firstDecl: new Map(),
+  };
+  state.modules.set(entryPath, record);
+  state.moduleOrder.push(record);
+  state.stack.push(name);
+
+  // Each file: its own base, its own parse, its own import loop; the shared
+  // namespace accumulates across the files in load order.
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]!;
+    loadModuleFile(state, record, file, {
+      isEntry: i === 0,
+      viaImport: i === 0 ? viaImport : undefined,
+      rootImportSpan: i === 0 ? rootImportSpan : undefined,
+    });
+  }
+
+  state.stack.pop();
+  return record;
+}
+
+/** One file of a module under load: parse, namespace, imports. */
+function loadModuleFile(
+  state: LoaderState,
+  record: ModuleRecord,
+  file: ResolvedModuleFile,
+  role: {
+    isEntry: boolean;
+    viaImport: ImportDecl | undefined;
+    rootImportSpan: Span | undefined;
+  },
+): void {
+  const displayPath = file.path;
+  const source = file.source;
+  const base = nextBase(state);
 
   const parsed = parse(source);
   for (const diag of parsed.diagnostics) {
@@ -534,43 +719,64 @@ function loadOne(
   // checker's per-node maps address the same objects for the root file.
   const ast: Module = base === 0 ? parsed.module : shiftSpans(parsed.module, base);
 
-  const name = internalNameFor(state, stem);
-  state.usedNames.add(name);
   const info: ProjectModuleInfo = {
-    name,
-    stem,
+    name: record.name,
+    stem: stemOf(displayPath),
     path: displayPath,
     base,
     source,
     imports: [],
     ast,
+    ...(role.isEntry ? { isModuleEntry: true } : {}),
   };
-  if (rootImportSpan !== undefined) info.rootImportSpan = rootImportSpan;
-  state.byPath.set(displayPath, info);
+  if (role.rootImportSpan !== undefined) info.rootImportSpan = role.rootImportSpan;
   state.order.push(info);
-  state.stack.push(name);
+  record.files.push(info);
+  state.moduleOf.set(info, record);
 
-  const scope: ModuleScope = {
-    name,
-    prefix: isRoot || name === "" ? "" : `${name}.`,
+  const scope = record.scope;
+  const fileScope: FileScope = {
     imports: new Map(),
-    types: new Set(),
-    fns: new Set(),
-    consts: new Set(),
-    traits: new Set(),
-    allModuleNames: new Set(), // filled once the whole project is loaded
     failedImports: new Set(),
   };
-  state.scopes.set(info, scope);
+  state.fileScopes.set(info, fileScope);
 
-  // This file's own top-level names, for the reference rewriter — and the
-  // set an import alias must not collide with.
+  // This file's top-level names join the MODULE's shared namespace, for the
+  // reference rewriter — a sibling file's bare call site resolves the same
+  // name without an import (a split is cut and paste). A name a LATER file
+  // declares again is the cross-file duplicate law: E0200 naming both files
+  // with their per-file positions, the later declaration dropped so the
+  // checker sees one definition.
   for (const item of ast.items) {
-    if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(item.name);
-    else if (item.kind === "FnDecl") scope.fns.add(item.name);
-    else if (item.kind === "ExternDecl") scope.fns.add(item.name);
-    else if (item.kind === "ConstDecl") scope.consts.add(item.name);
-    else if (item.kind === "TraitDecl") scope.traits.add(item.name);
+    const name = selectionItemName(item);
+    const nameSpan = topLevelNameSpan(item);
+    if (name === undefined || nameSpan === undefined) continue;
+    const earlier = record.firstDecl.get(name);
+    if (earlier !== undefined && earlier.file !== info) {
+      const here = lineColOf(source, base, nameSpan);
+      const there = lineColOf(earlier.file.source, earlier.file.base, earlier.nameSpan);
+      errorAt(
+        state.diagnostics,
+        `duplicate name '${name}' in module '${record.stem}': '${displayPath}:${here}' and '${earlier.file.path}:${there}' both declare it — the files of a directory module share one namespace; rename one or move the item`,
+        nameSpan,
+        "E0200",
+      );
+      let drops = state.duplicateNames.get(info);
+      if (drops === undefined) {
+        drops = new Set();
+        state.duplicateNames.set(info, drops);
+      }
+      drops.add(name);
+      continue;
+    }
+    if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(name);
+    else if (item.kind === "FnDecl") scope.fns.add(name);
+    else if (item.kind === "ExternDecl") scope.fns.add(name);
+    else if (item.kind === "ConstDecl") scope.consts.add(name);
+    else if (item.kind === "TraitDecl") scope.traits.add(name);
+    if (earlier === undefined) {
+      record.firstDecl.set(name, { file: info, kind: topLevelKindOf(item)!, nameSpan });
+    }
   }
 
   // A binding lands here once its import resolved: name -> module. The
@@ -595,7 +801,8 @@ function loadOne(
       if (variant !== undefined) state.cfgDropped.set(decl.alias ?? stemOf(decl.path), variant);
       continue;
     }
-    // The name this import binds: the alias when spelled, else the stem.
+    // The name this import binds: the alias when spelled, else the path's
+    // last segment (the module's name).
     const localName = decl.alias ?? stemOf(decl.path);
     const importInfo: ProjectImportInfo = {
       path: decl.path,
@@ -613,11 +820,26 @@ function loadOne(
       continue;
     }
 
-    // The name laws. Without an alias the stem is the module name and faces
-    // the whole stem law (usable identifier, not reserved); with one, the
-    // alias is the module name — the parser already refused keyword
+    // The module law's first refusal: an import names a module, never a
+    // file — the `.rho` spelling names a file, so it is refused outright
+    // with the pointed fix (nothing is published, so there is no
+    // compatibility window).
+    if (decl.path.endsWith(MODULE_EXT)) {
+      errorAt(
+        state.diagnostics,
+        `an import names a module, not a file: write '${decl.path.slice(0, -MODULE_EXT.length)}'`,
+        decl.span,
+        "E0224",
+      );
+      fileScope.failedImports.add(localName);
+      continue;
+    }
+
+    // The name laws. Without an alias the module's name is the binding and
+    // faces the whole stem law (usable identifier, not reserved); with one,
+    // the alias is the binding — the parser already refused keyword
     // spellings, the reservation set still applies, and the alias must not
-    // collide with a top-level item of this file.
+    // collide with a top-level item of the module's shared namespace.
     if (decl.alias !== undefined) {
       if (RESERVED_MODULE_NAMES.has(decl.alias)) {
         errorAt(
@@ -625,7 +847,7 @@ function loadOne(
           `import '${decl.path}': module alias '${decl.alias}' is reserved; choose another name`,
           decl.aliasSpan ?? decl.span,
         );
-        scope.failedImports.add(localName);
+        fileScope.failedImports.add(localName);
         continue;
       }
       const itemKind = scope.types.has(decl.alias)
@@ -643,7 +865,7 @@ function loadOne(
           `import '${decl.path}': alias '${decl.alias}' collides with a top-level ${itemKind} of this file; choose another name`,
           decl.aliasSpan ?? decl.span,
         );
-        scope.failedImports.add(localName);
+        fileScope.failedImports.add(localName);
         continue;
       }
     } else {
@@ -651,68 +873,166 @@ function loadOne(
       if (!isValidModuleName(moduleName)) {
         errorAt(
           state.diagnostics,
-          `import '${decl.path}': module names come from the file's stem, and '${moduleName}' is not a valid identifier; name the module with 'as' — for example import "${decl.path}" as vector`,
+          `import '${decl.path}': module names come from the path's last segment, and '${moduleName}' is not a valid identifier; name the module with 'as' — for example import "${decl.path}" as vector`,
           decl.span,
         );
-        scope.failedImports.add(localName);
+        fileScope.failedImports.add(localName);
         continue;
       }
       if (RESERVED_MODULE_NAMES.has(moduleName)) {
         errorAt(
           state.diagnostics,
-          `import '${decl.path}': module name '${moduleName}' is reserved; rename the file`,
+          `import '${decl.path}': module name '${moduleName}' is reserved; rename the module`,
           decl.span,
         );
-        scope.failedImports.add(localName);
+        fileScope.failedImports.add(localName);
         continue;
       }
-      // One name, one meaning per file: with `.` the only separator, a name
-      // bound as both a module and a type makes `X.item` ambiguous (a field
-      // walk on the type vs the module's item). The import is where the
-      // collision is reported; the alias is the fix.
+      // One name, one meaning per namespace: with `.` the only separator, a
+      // name bound as both a module and a type makes `X.item` ambiguous (a
+      // field walk on the type vs the module's item). The import is where
+      // the collision is reported; the alias is the fix.
       if (scope.types.has(moduleName) || scope.traits.has(moduleName)) {
         errorAt(
           state.diagnostics,
           `import '${decl.path}': module name '${moduleName}' collides with a top-level ${scope.types.has(moduleName) ? "type" : "trait"} of this file — a name cannot be both a module and a type; import it under an alias — for example import "${decl.path}" as ${moduleName}Mod`,
           decl.span,
         );
-        scope.failedImports.add(localName);
+        fileScope.failedImports.add(localName);
         continue;
       }
     }
 
-    // Candidate resolution. The candidates are, in law order: the importing
-    // file's directory first (the unchanged law), then a dependency route
-    // named by the first path segment, with the rest of the path under the
-    // dependency's root; at each location the exact path answers first, then
-    // the path with `.rho` appended (for an import that does not already end
-    // in `.rho` — `import "std/json";` and `import "std/json.rho";` name the
-    // same file). An import must resolve to exactly one file: when several
-    // candidates answer, that is an ambiguity error naming them all.
+    // Candidate resolution. An import names a MODULE: at each searched
+    // location the candidates are the file module `x.rho` and the directory
+    // module `x/mod.rho` — a directory is a module only when it holds the
+    // entry file, without one it is a plain folder of file modules. The
+    // locations are, in law order: the importing file's directory, then the
+    // enclosing package's root (the importing file's scope directory), then
+    // the dependency the first path segment names. An import must resolve to
+    // exactly one module: when several candidates answer, that is an
+    // ambiguity error naming them all; a path that names a file INSIDE a
+    // module is refused — the files of a module are not modules.
     const resolve = state.options.resolve;
-    const dep = dependencyForImport(scopeOfDisplay(state.projectScopes, displayPath), decl.path);
-    /** One candidate: the display path it names and the source that answered. */
-    const answers: Array<{ display: string; source: string }> = [];
-    for (const candidate of importCandidates(decl.path)) {
-      const localDisplay = joinDisplay(dirOf(displayPath), candidate);
-      if (resolve !== undefined) {
-        const source = resolve(candidate, displayPath);
-        if (source !== null && source !== undefined) {
-          answers.push({ display: localDisplay, source });
+    const owningScope = scopeOfDisplay(state.projectScopes, displayPath);
+    const dep = dependencyForImport(owningScope, decl.path);
+    /** One candidate: the display path it names and the module that answered. */
+    const answers: Array<{ display: string; module: ResolvedModule | undefined; source: string | undefined }> = [];
+    /** Candidate display paths already probed (identical routes ask once). */
+    const probed = new Set<string>();
+    const localDir = dirOf(displayPath);
+    const shapeCandidates = importCandidates(decl.path);
+
+    // The files-inside-a-module refusal: when the path has a parent and the
+    // parent names a directory module at any searched location, the path
+    // spells a file of that module — refused with the module as the fix.
+    // A relative climb's parent (`..` of `../text`) is a directory, not a
+    // nameable module, so the refusal names modules only.
+    const parentCut = decl.path.lastIndexOf("/");
+    const parent = parentCut > 0 ? decl.path.slice(0, parentCut) : "";
+    const parentIsNameable =
+      parent !== "" && !parent.split("/").includes("..") && !parent.split("/").includes(".");
+    if (parentIsNameable) {
+      const parentEntry = `${parent}/mod.rho`;
+      const parentBase = parent.slice(dep?.name.length === undefined ? 0 : dep.name.length + 1);
+      const parentLocations: Array<{ dir: string; base: string; asWritten: boolean }> = [
+        { dir: localDir, base: parent, asWritten: true },
+      ];
+      if (
+        owningScope !== undefined &&
+        owningScope.dir !== localDir &&
+        owningScope.dir !== ""
+      ) {
+        parentLocations.push({ dir: owningScope.dir, base: parent, asWritten: false });
+      }
+      if (dep !== undefined) {
+        parentLocations.push({ dir: dep.root, base: parentBase, asWritten: false });
+      }
+      for (const location of parentLocations) {
+        const display = joinDisplay(location.dir, `${location.base}/mod.rho`);
+        const candidate = location.asWritten
+          ? `${location.base}/mod.rho`
+          : rootedCandidate(display);
+        if (probed.has(display)) continue;
+        probed.add(display);
+        if (resolve === undefined) continue;
+        const answer = resolve(candidate, displayPath);
+        if (answer !== null && answer !== undefined) {
+          errorAt(
+            state.diagnostics,
+            `the files of '${parent}' are not modules; import '${parent}'`,
+            decl.span,
+            "E0211",
+          );
+          fileScope.failedImports.add(localName);
+          break;
         }
       }
-      if (dep === undefined) continue;
-      const depDisplay = joinDisplay(dep.root, candidate.slice(dep.name.length + 1));
-      // The dependency route and the local route name the same file when the
-      // dependency's root IS the importing file's directory: ask once.
-      if (resolve === undefined || depDisplay === localDisplay) continue;
-      const depSource = resolve(depDisplay, displayPath);
-      if (depSource !== null && depSource !== undefined) {
-        answers.push({ display: depDisplay, source: depSource });
+      if (fileScope.failedImports.has(localName)) continue;
+    }
+
+    // The locations, in law order, deduplicated: the importing file's
+    // directory (probes carry the spelling as written, the host joins it),
+    // the enclosing package's root when scopes exist and it differs, and
+    // the dependency's root with the REST of the path under it (the dep
+    // name itself never appears under its own root). Each location spells
+    // the two module shapes off its own base; identical displays ask once.
+    // A rooted location answers the path UNDER its root: a base that climbs
+    // (`..`) would escape the root it names — the package and dependency
+    // roots are not where a climbing path looks, the importing file's own
+    // directory is — so a climbing path probes only at location 1.
+    const climbs = decl.path.split("/").includes("..");
+    const locations: Array<{ dir: string; base: string; asWritten: boolean }> = [
+      { dir: localDir, base: decl.path, asWritten: true },
+    ];
+    if (
+      !climbs &&
+      owningScope !== undefined &&
+      owningScope.dir !== localDir &&
+      owningScope.dir !== ""
+    ) {
+      locations.push({ dir: owningScope.dir, base: decl.path, asWritten: false });
+    }
+    if (dep !== undefined && !climbs) {
+      locations.push({ dir: dep.root, base: decl.path.slice(dep.name.length + 1), asWritten: false });
+    }
+    for (const location of locations) {
+      const shapes = [
+        `${location.base}${MODULE_EXT}`,
+        joinDisplay(location.base, "mod.rho"),
+      ];
+      for (const shape of shapes) {
+        const display = joinDisplay(location.dir, shape);
+        if (probed.has(display)) continue;
+        probed.add(display);
+        if (resolve === undefined) continue;
+        const candidate = location.asWritten ? shape : rootedCandidate(display);
+        const answer = resolve(candidate, displayPath);
+        if (answer === null || answer === undefined) continue;
+        if (typeof answer === "string") {
+          answers.push({ display, module: undefined, source: answer });
+        } else if ("files" in answer) {
+          answers.push({ display, module: answer, source: undefined });
+        } else {
+          // A located answer: the host echoes the display it actually read,
+          // so the answer lands on the file's own identity — the same file
+          // answering under a second spelling collapses into this one below.
+          answers.push({ display: answer.display, module: undefined, source: answer.source });
+        }
       }
     }
 
-    if (answers.length > 1) {
+    // One physical module under two candidate spellings is one module: the
+    // answers dedupe by display, where a host's located answer carries the
+    // file's own identity. The first spelling in law order stands for the
+    // group — its display is what messages name.
+    const distinct: Array<{ display: string; module: ResolvedModule | undefined; source: string | undefined }> = [];
+    for (const answer of answers) {
+      if (distinct.some((seen) => seen.display === answer.display)) continue;
+      distinct.push(answer);
+    }
+
+    if (distinct.length > 1) {
       // Two answers read as the classic pair; more name every candidate that
       // answered, in law order.
       const named =
@@ -721,27 +1041,35 @@ function loadOne(
           : answers.map((a) => `'${a.display}'`).join(", ");
       errorAt(
         state.diagnostics,
-        `import '${decl.path}' is ambiguous: it resolves to ${named}; an import must resolve to exactly one file`,
+        `import '${decl.path}' is ambiguous: it resolves to ${named}; an import must resolve to exactly one module`,
         decl.span,
         "E0212",
       );
-      scope.failedImports.add(localName);
+      fileScope.failedImports.add(localName);
       continue;
     }
-    let childDisplay: string;
-    let resolved: string;
-    if (answers.length === 1) {
-      childDisplay = answers[0]!.display;
-      resolved = answers[0]!.source;
+    let childEntryPath: string;
+    let childFiles: ReadonlyArray<ResolvedModuleFile>;
+    if (distinct.length === 1) {
+      const answer = distinct[0]!;
+      if (answer.module !== undefined) {
+        // A directory module: the host enumerated the entry and its sibling
+        // units; the entry's display path is the module's identity.
+        childEntryPath = answer.module.entry;
+        childFiles = answer.module.files;
+      } else {
+        childEntryPath = answer.display;
+        childFiles = [{ path: answer.display, source: answer.source! }];
+      }
     } else {
       // Nothing answered: name the lookup law so the next step is obvious —
-      // which spellings were tried, and where. A dependency named by the
-      // path's first segment is worth mentioning by name — a missing file
-      // under a declared dependency root is a common manifest-shaped mistake.
-      // When no dependency answers to the leading segment at all, the hint
-      // names the declaration law: `name/module` imports route only through
-      // [dependencies], a path inside the project or an installed npm
-      // package — the compiler never fetches one on its own.
+      // which module shapes were tried, and where. A dependency named by the
+      // path's first segment is worth mentioning by name — a missing module
+      // under a declared dependency root is a common manifest-shaped
+      // mistake. When no dependency answers to the leading segment at all,
+      // the hint names the declaration law: `name/module` imports route only
+      // through [dependencies], a path inside the project or an installed
+      // npm package — the compiler never fetches one on its own.
       const where =
         dep !== undefined
           ? `imports resolve against the importing file's directory, then under dependency '${dep.name}' at '${dep.root}'`
@@ -750,28 +1078,25 @@ function loadOne(
             : "imports resolve against the importing file's directory";
       errorAt(
         state.diagnostics,
-        `cannot resolve import '${decl.path}'; tried '${importCandidates(
-          decl.path,
-        ).join("', '")}': ${where}`,
+        `cannot resolve import '${decl.path}'; tried '${shapeCandidates.join(
+          "', '",
+        )}': ${where}`,
         decl.span,
         "E0211",
       );
-      scope.failedImports.add(localName);
+      fileScope.failedImports.add(localName);
       continue;
     }
 
-    loadOne(
+    const child = loadModule(
       state,
-      stemOf(childDisplay),
-      childDisplay,
-      resolved,
+      stemOf(decl.path),
+      childEntryPath,
+      childFiles,
       decl,
-      nextBase(state),
-      rootImportSpan ?? decl.span,
+      role.rootImportSpan ?? decl.span,
     );
-    const child = state.byPath.get(childDisplay);
-    // loadOne may have rejected the child (a cycle); record the import as
-    // resolved only when the file actually loaded.
+    // A cycle named its chain; the import still binds the module it reached.
     if (child === undefined) continue;
 
     // The collision law: two imports of this file binding the same name to
@@ -788,15 +1113,56 @@ function loadOne(
         )} and line ${lineOf(decl.span)}); module names are per file — rename one with 'as', for example import "${decl.path}" as ${localName}2;`,
         decl.span,
       );
-      scope.failedImports.add(localName);
+      fileScope.failedImports.add(localName);
       continue;
     }
-    scope.imports.set(localName, child.name);
+    fileScope.imports.set(localName, child.name);
     importInfo.module = child.name;
     if (earlier === undefined) bound.set(localName, { module: child.name, decl });
   }
+}
 
-  state.stack.pop();
+/** The item's declared name's span, for the named top-level kinds. */
+function topLevelNameSpan(item: Item): Span | undefined {
+  switch (item.kind) {
+    case "FnDecl":
+    case "StructDecl":
+    case "EnumDecl":
+    case "TraitDecl":
+    case "ConstDecl":
+    case "ExternDecl":
+      return item.nameSpan;
+    default:
+      return undefined;
+  }
+}
+
+/** The kind words for a top-level item, or undefined when it declares no name. */
+function topLevelKindOf(item: Item): "type" | "fn" | "const" | "trait" | undefined {
+  switch (item.kind) {
+    case "StructDecl":
+    case "EnumDecl":
+      return "type";
+    case "FnDecl":
+    case "ExternDecl":
+      return "fn";
+    case "ConstDecl":
+      return "const";
+    case "TraitDecl":
+      return "trait";
+    default:
+      return undefined;
+  }
+}
+
+/** The `file:line:col` of a composite span, in its file's own coordinates. */
+function lineColOf(source: string, base: number, span: Span): string {
+  const local = Math.max(0, Math.min(source.length, span.start - base));
+  const before = source.slice(0, local);
+  const line = before.split("\n").length;
+  const lineStart = before.lastIndexOf("\n") + 1;
+  const col = local - lineStart + 1;
+  return `${line}:${col}`;
 }
 
 /** The composite offset where the next loaded file's source will start. */
@@ -806,37 +1172,72 @@ function nextBase(state: LoaderState): number {
 }
 
 /**
- * The candidate paths one import spelling names, in law order: the exact
- * path first, then the path with `.rho` appended for an import that does not
- * already end in the extension. An import without the extension (`"std/json"`,
- * `"vector"`) therefore names the `.rho` file, and an import that spells the
- * extension (`"std/json.rho"`) keeps the single exact candidate it always had.
+ * The candidate paths one import spelling names, in law order: the file
+ * module `x.rho` first, then the directory module's entry `x/mod.rho`. The
+ * old exact-path spelling is gone — an import names a module, never a file,
+ * and the `.rho` spelling is refused outright.
  */
+
+/**
+ * A candidate the host reads AS-IS (a scope or dependency root's joined
+ * display path) is spelled so the host can tell it from an as-written one:
+ * an absolute display reads as itself, and a relative one carries the `./`
+ * the joined form starts with — `joinDisplay(".", "text.rho")` is
+ * `"text.rho"`, indistinguishable from the spelling a unit's own sibling
+ * import probes, so the rooted shape is marked explicitly. The host joins
+ * everything else against the importing file's directory.
+ */
+function rootedCandidate(display: string): string {
+  return display.startsWith("/") || display.startsWith("./") ? display : `./${display}`;
+}
 function importCandidates(path: string): string[] {
-  return path.endsWith(MODULE_EXT) ? [path] : [path, path + MODULE_EXT];
+  return [`${path}${MODULE_EXT}`, joinDisplay(path, "mod.rho")];
 }
 
 /**
  * Import-path validation shared by the driver: non-empty and relative. The
- * extension is not validated here — an import without `.rho` names the
- * `.rho` file through the candidate law above, and resolution (or the
- * cannot-resolve diagnosis) decides what a spelling answers.
+ * extension is not validated here — the `.rho` spelling has its own pointed
+ * refusal (an import names a module, not a file), and resolution decides
+ * what an extension-less spelling answers.
  * Returns the diagnostic message, or undefined when the path is acceptable.
  */
 function validateImportPath(path: string): string | undefined {
   if (path.length === 0) return "import path is empty";
+  if (path === "." || path.startsWith("./")) {
+    // The self segment never spells: the file's own directory is where
+    // unqualified module names resolve, so `./json` is `json` written with
+    // a prefix the module law has no meaning for (and `.` alone names
+    // nothing). Pointed fix, the E0010 kind.
+    const rest = path === "." ? "" : path.slice(2);
+    const fix = rest === "" ? "name the module ('json')" : `write '${rest}'`;
+    return `import '${path}' spells the self segment '.': ${fix}, not '${path}'`;
+  }
   if (path.startsWith("/")) {
     return `import '${path}' must be a relative path (imports resolve against the importing file's directory)`;
   }
   return undefined;
 }
 
-/** Per-file names the rewriter needs: what this module defines and imports. */
+/** The MODULE's merged namespace: what its files define, under one prefix. */
 interface ModuleScope {
-  /** The module's internal name; "" for the root file. */
+  /** The module's internal name; "" never (the root module keeps its stem). */
   name: string;
-  /** The rename prefix: "" for the root, otherwise `${name}.`. */
+  /** The rename prefix: "" for the root module, otherwise `${name}.`. */
   prefix: string;
+  /** Top-level struct/enum names declared across the module's files (generic included). */
+  types: Set<string>;
+  /** Top-level function names declared across the module's files (generic included; externs too — they are module-scope functions). */
+  fns: Set<string>;
+  /** Top-level constant names declared across the module's files (`const NAME: T = ...;`). */
+  consts: Set<string>;
+  /** Top-level trait names declared across the module's files. */
+  traits: Set<string>;
+  /** Every module stem loaded anywhere in the project (the not-imported hint). */
+  allModuleNames: Set<string>;
+}
+
+/** Per-file names the rewriter needs: what this file's imports bind. */
+interface FileScope {
   /**
    * This file's module bindings: the name its imports WRITE (alias or stem)
    * -> the loaded module's internal name. Per file by law — the same written
@@ -844,28 +1245,22 @@ interface ModuleScope {
    * every qualified head through THIS map.
    */
   imports: Map<string, string>;
-  /** Top-level struct/enum names declared in this file (generic included). */
-  types: Set<string>;
-  /** Top-level function names declared in this file (generic included; externs too — they are module-scope functions). */
-  fns: Set<string>;
-  /** Top-level constant names declared in this file (`const NAME: T = ...;`). */
-  consts: Set<string>;
-  /** Top-level trait names declared in this file. */
-  traits: Set<string>;
-  /** Every module stem loaded anywhere in the project (the not-imported hint). */
-  allModuleNames: Set<string>;
   /**
    * Module names this file's imports WOULD have bound but whose import
-   * failed to load (unresolvable, E0211, ambiguous, E0212, a name-law or
-   * collision error): the failure's own diagnostic already names the import,
-   * so every qualified use through such a name stays silent instead of
-   * re-reporting as an unknown name — one root cause, one report.
+   * failed to load (unresolvable, the files-are-not-modules refusal,
+   * ambiguous, a name-law or collision error): the failure's own diagnostic
+   * already names the import, so every qualified use through such a name
+   * stays silent instead of re-reporting as an unknown name — one root
+   * cause, one report.
    */
   failedImports: Set<string>;
 }
 
 interface RewriteContext {
-  scope: ModuleScope;
+  /** The module's merged namespace: the rename prefix and the name sets. */
+  mod: ModuleScope;
+  /** The file's import bindings (the names its qualified heads write). */
+  file: FileScope;
   /** Driver diagnostics collected while rewriting (composite coordinates). */
   diagnostics: Diagnostic[];
   /**
@@ -896,9 +1291,15 @@ interface RewriteContext {
  * - unqualified references to another module's items are left alone, where
  *   the flat table correctly reports them undefined — nothing is re-exported.
  */
-function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnostic[]): Item[] {
+function rewriteModule(
+  items: Item[],
+  mod: ModuleScope,
+  file: FileScope,
+  diagnostics: Diagnostic[],
+): Item[] {
   const ctx: RewriteContext = {
-    scope,
+    mod,
+    file,
     diagnostics,
     shadowBindings: new Map(),
     shadowedModuleUses: new Map(),
@@ -916,7 +1317,7 @@ function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnosti
       // wasm import's field name becomes the qualified name — two modules
       // declaring `extern "env" fn add` then bind two distinct imports
       // instead of colliding on one.
-      if (scope.prefix !== "") item.name = scope.prefix + item.name;
+      if (ctx.mod.prefix !== "") item.name = ctx.mod.prefix + item.name;
       for (const param of item.params) rewriteTypeExpr(param.type, ctx);
       if (item.returnType !== undefined) rewriteTypeExpr(item.returnType, ctx);
       out.push(item);
@@ -925,12 +1326,12 @@ function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnosti
       // mangled name (`module.NAME`), its type rewrites like any type
       // position, and its initializer rewrites like any expression body —
       // including references to this module's own fns and constants.
-      if (scope.prefix !== "") item.name = scope.prefix + item.name;
+      if (ctx.mod.prefix !== "") item.name = ctx.mod.prefix + item.name;
       rewriteTypeExpr(item.type, ctx);
       rewriteExpr(item.init, ctx, new Set());
       out.push(item);
     } else if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
-      if (scope.prefix !== "") item.name = scope.prefix + item.name;
+      if (ctx.mod.prefix !== "") item.name = ctx.mod.prefix + item.name;
       if (item.kind === "StructDecl") {
         for (const field of item.fields) rewriteTypeExpr(field.type, ctx);
       } else {
@@ -940,7 +1341,7 @@ function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnosti
       }
       out.push(item);
     } else if (item.kind === "TraitDecl") {
-      if (scope.prefix !== "") item.name = scope.prefix + item.name;
+      if (ctx.mod.prefix !== "") item.name = ctx.mod.prefix + item.name;
       rewriteTraitDecl(item, ctx);
       out.push(item);
     } else if (item.kind === "ImplDecl") {
@@ -958,7 +1359,7 @@ function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnosti
  * so a binding named like an imported module quietly captures every later
  * `mod.` chain in its scope. One warning per name, pointed at the binding:
  * the fix is an import alias, which keeps both meanings spelled apart
- * (`import "json.rho" as j`). The uses are collected while the reference
+ * (`import "json" as j`). The uses are collected while the reference
  * rewrite walks — a shadowed module-head path is the exact shape the lint
  * exists for.
  */
@@ -970,7 +1371,7 @@ function emitShadowLints(ctx: RewriteContext): void {
       uses.length === 1 ? "one later use" : `${uses.length} later uses`;
     warnAt(
       ctx.diagnostics,
-      `'${name}' shadows the imported module '${name}' — ${usesWord} of '${name}.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "${name}${MODULE_EXT}" as ${name}Mod') and spell its uses through the alias`,
+      `'${name}' shadows the imported module '${name}' — ${usesWord} of '${name}.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "${name}" as ${name}Mod') and spell its uses through the alias`,
       bindingSpan,
       "W0211",
     );
@@ -987,7 +1388,7 @@ function emitShadowLints(ctx: RewriteContext): void {
 function rewriteQualifiedHead(name: string, ctx: RewriteContext): string {
   const cut = name.indexOf(".");
   if (cut <= 0) return name;
-  const bound = ctx.scope.imports.get(name.slice(0, cut));
+  const bound = ctx.file.imports.get(name.slice(0, cut));
   return bound === undefined ? name : `${bound}${name.slice(cut)}`;
 }
 
@@ -1001,8 +1402,8 @@ function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
 function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
   rewriteTypeExpr(decl.targetType, ctx);
   if (decl.traitName !== undefined) {
-    if (!decl.traitName.includes(".") && ctx.scope.traits.has(decl.traitName)) {
-      decl.traitName = ctx.scope.prefix + decl.traitName;
+    if (!decl.traitName.includes(".") && ctx.mod.traits.has(decl.traitName)) {
+      decl.traitName = ctx.mod.prefix + decl.traitName;
     } else {
       decl.traitName = rewriteQualifiedHead(decl.traitName, ctx);
     }
@@ -1012,19 +1413,19 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
 
 /** Rewrite a function's signature and body. Methods keep their names. */
 function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): void {
-  if (!isMethod && ctx.scope.prefix !== "") {
-    decl.name = ctx.scope.prefix + decl.name;
+  if (!isMethod && ctx.mod.prefix !== "") {
+    decl.name = ctx.mod.prefix + decl.name;
   }
   // A bound names this module's traits the same way an impl header does: the
   // trait itself gains the module prefix during the merge, so an unqualified
   // bound must be prefixed too or it dangles after the merge. A qualified
   // bound (`j.Shape`) resolves through the import map like any qualified
   // name.
-  if (ctx.scope.prefix !== "" && decl.typeParamBounds !== undefined) {
+  if (ctx.mod.prefix !== "" && decl.typeParamBounds !== undefined) {
     for (const bound of decl.typeParamBounds) {
       for (const trait of bound.traits) {
-        if (!trait.name.includes(".") && ctx.scope.traits.has(trait.name)) {
-          trait.name = ctx.scope.prefix + trait.name;
+        if (!trait.name.includes(".") && ctx.mod.traits.has(trait.name)) {
+          trait.name = ctx.mod.prefix + trait.name;
         } else {
           trait.name = rewriteQualifiedHead(trait.name, ctx);
         }
@@ -1047,7 +1448,7 @@ function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): vo
  */
 function noteShadowBindings(ctx: RewriteContext, pairs: Array<[string, Span]>): void {
   for (const [name, span] of pairs) {
-    if (ctx.scope.imports.has(name) && !ctx.shadowBindings.has(name)) {
+    if (ctx.file.imports.has(name) && !ctx.shadowBindings.has(name)) {
       ctx.shadowBindings.set(name, span);
     }
   }
@@ -1086,8 +1487,8 @@ function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
     // an unqualified name is this module's own item when declared here.
     if (te.name.includes(".")) {
       te.name = rewriteQualifiedHead(te.name, ctx);
-    } else if (ctx.scope.types.has(te.name) && ctx.scope.prefix !== "") {
-      te.name = ctx.scope.prefix + te.name;
+    } else if (ctx.mod.types.has(te.name) && ctx.mod.prefix !== "") {
+      te.name = ctx.mod.prefix + te.name;
     }
     for (const arg of te.typeArgs) rewriteTypeExpr(arg, ctx);
     return;
@@ -1096,8 +1497,8 @@ function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
   // unqualified name of this module's trait gains the module prefix; a
   // qualified one (`j.Shape`) resolves through the import map.
   if (te.kind === "DynTypeExpr") {
-    if (!te.name.includes(".") && ctx.scope.traits.has(te.name) && ctx.scope.prefix !== "") {
-      te.name = ctx.scope.prefix + te.name;
+    if (!te.name.includes(".") && ctx.mod.traits.has(te.name) && ctx.mod.prefix !== "") {
+      te.name = ctx.mod.prefix + te.name;
     } else {
       te.name = rewriteQualifiedHead(te.name, ctx);
     }
@@ -1242,11 +1643,11 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // binding shadows it. A top-level constant resolves the same way: the
       // bare name gains the module prefix so the merged checker's constant
       // table answers under the mangled key.
-      if (ctx.scope.prefix !== "" && !shadowed.has(expr.name)) {
-        if (ctx.scope.fns.has(expr.name)) {
-          expr.name = ctx.scope.prefix + expr.name;
-        } else if (ctx.scope.consts.has(expr.name)) {
-          expr.name = ctx.scope.prefix + expr.name;
+      if (ctx.mod.prefix !== "" && !shadowed.has(expr.name)) {
+        if (ctx.mod.fns.has(expr.name)) {
+          expr.name = ctx.mod.prefix + expr.name;
+        } else if (ctx.mod.consts.has(expr.name)) {
+          expr.name = ctx.mod.prefix + expr.name;
         }
       }
       return;
@@ -1382,8 +1783,8 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
 }
 
 function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext, shadowed: Set<string>): void {
-  if (!expr.name.includes(".") && ctx.scope.types.has(expr.name) && ctx.scope.prefix !== "") {
-    expr.name = ctx.scope.prefix + expr.name;
+  if (!expr.name.includes(".") && ctx.mod.types.has(expr.name) && ctx.mod.prefix !== "") {
+    expr.name = ctx.mod.prefix + expr.name;
   } else {
     // A qualified literal head (`j.Vec3 { ... }`) resolves through this
     // file's import map like any qualified name.
@@ -1405,28 +1806,28 @@ function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
   if (pattern.enumName !== undefined) {
     if (pattern.enumName.includes(".")) {
       const head = pattern.enumName.split(".")[0]!;
-      const bound = ctx.scope.imports.get(head);
+      const bound = ctx.file.imports.get(head);
       if (bound !== undefined) {
         // `j.Color.Red` under the alias: the enum head joins the bound
         // module's internal name so the merged table answers.
         pattern.enumName = `${bound}${pattern.enumName.slice(head.length)}`;
-      } else if (ctx.scope.allModuleNames.has(head)) {
+      } else if (ctx.mod.allModuleNames.has(head)) {
         errorAt(
           ctx.diagnostics,
-          `module '${head}' is not imported here; imports are not re-exported, add import "${head}${MODULE_EXT}" to this file`,
+          `module '${head}' is not imported here; imports are not re-exported, add import "${head}" to this file`,
           pattern.span,
         );
         // Blank the pattern so the checker does not repeat the diagnosis.
         Object.assign(pattern, { kind: "ErrorPat" });
         return;
-      } else if (ctx.scope.failedImports.has(head)) {
+      } else if (ctx.file.failedImports.has(head)) {
         // The import failed at its declaration (E0211/E0212 named it); the
         // pattern through its name is derivative — blank it for the checker.
         Object.assign(pattern, { kind: "ErrorPat" });
         return;
       }
-    } else if (ctx.scope.types.has(pattern.enumName) && ctx.scope.prefix !== "") {
-      pattern.enumName = ctx.scope.prefix + pattern.enumName;
+    } else if (ctx.mod.types.has(pattern.enumName) && ctx.mod.prefix !== "") {
+      pattern.enumName = ctx.mod.prefix + pattern.enumName;
     }
   }
   for (const field of pattern.fields) rewritePattern(field, ctx);
@@ -1461,7 +1862,7 @@ function rewritePathExpr(
   // local-head desugar reads it); if the name is ALSO a module this file
   // imports, the shadow is lint material.
   if (shadowed.has(head)) {
-    if (ctx.scope.imports.has(head)) {
+    if (ctx.file.imports.has(head)) {
       const uses = ctx.shadowedModuleUses.get(head);
       if (uses !== undefined) uses.push(expr.span);
       else ctx.shadowedModuleUses.set(head, [expr.span]);
@@ -1469,7 +1870,7 @@ function rewritePathExpr(
     return;
   }
 
-  const bound = ctx.scope.imports.get(head);
+  const bound = ctx.file.imports.get(head);
   if (bound !== undefined) {
     if (segments.length === 2) {
       // `vector.helper` used as a value: an IdentExpr with the mangled name
@@ -1501,14 +1902,14 @@ function rewritePathExpr(
   // A top-level constant of this file as a chain's head (`LABEL.len()`):
   // the head joins the module's mangled name exactly like a type head, so
   // the merged constant table answers the desugared field chain.
-  if (ctx.scope.consts.has(head)) {
-    if (ctx.scope.prefix !== "") segments[0] = ctx.scope.prefix + head;
+  if (ctx.mod.consts.has(head)) {
+    if (ctx.mod.prefix !== "") segments[0] = ctx.mod.prefix + head;
     return;
   }
 
-  if (ctx.scope.types.has(head)) {
+  if (ctx.mod.types.has(head)) {
     if (segments.length === 2) {
-      if (ctx.scope.prefix !== "") segments[0] = ctx.scope.prefix + head;
+      if (ctx.mod.prefix !== "") segments[0] = ctx.mod.prefix + head;
       return;
     }
     if (segments.length === 3) {
@@ -1517,7 +1918,7 @@ function rewritePathExpr(
       // The driver holds no variant table, so the shape passes through and
       // the checker adjudicates: a variant head splits; anything else keeps
       // the too-many-segments voice there.
-      if (ctx.scope.prefix !== "") segments[0] = ctx.scope.prefix + head;
+      if (ctx.mod.prefix !== "") segments[0] = ctx.mod.prefix + head;
       return;
     }
     errorAt(
@@ -1528,10 +1929,10 @@ function rewritePathExpr(
     return;
   }
 
-  if (ctx.scope.allModuleNames.has(head)) {
+  if (ctx.mod.allModuleNames.has(head)) {
     errorAt(
       ctx.diagnostics,
-      `module '${head}' is not imported here; imports are not re-exported, add import "${head}${MODULE_EXT}" to this file`,
+      `module '${head}' is not imported here; imports are not re-exported, add import "${head}" to this file`,
       expr.span,
     );
     // The checker has nothing to add here; blank the reference so the
@@ -1543,7 +1944,7 @@ function rewritePathExpr(
     return;
   }
 
-  if (ctx.scope.failedImports.has(head)) {
+  if (ctx.file.failedImports.has(head)) {
     // The import itself failed (E0211/E0212 named it at the declaration), so
     // the qualified use through its name is derivative of that one failure:
     // blank the reference the same way the not-imported case does, and the
@@ -1564,11 +1965,11 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
   // references are written against when they reach for a module by its
   // default name. Internal `$N`-disambiguated names are never written.
   const allModuleNames = new Set<string>();
-  for (const info of state.order) {
-    if (info.stem !== "") allModuleNames.add(info.stem);
+  for (const record of state.moduleOrder) {
+    if (record.stem !== "") allModuleNames.add(record.stem);
   }
-  for (const scope of state.scopes.values()) {
-    scope.allModuleNames = allModuleNames;
+  for (const record of state.moduleOrder) {
+    record.scope.allModuleNames = allModuleNames;
   }
 
   const rootInfo = state.order[0]!;
@@ -1582,9 +1983,11 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
    */
   const droppedTypeNames = new Set<string>();
   /** Per-file selection results, resolved after every file has selected. */
-  const plans: Array<{ scope: ModuleScope; kept: Item[] }> = [];
+  const plans: Array<{ info: ProjectModuleInfo; mod: ModuleScope; file: FileScope; kept: Item[] }> = [];
   for (const info of state.order) {
-    const scope = state.scopes.get(info)!;
+    const record = state.moduleOf.get(info)!;
+    const mod = record.scope;
+    const file = state.fileScopes.get(info)!;
     // The module-level contract gate, before anything else: a
     // `#![requires(name)]` whose capability the build does not provide
     // refuses the module (E0213 at the attribute) and every name it declares
@@ -1610,15 +2013,22 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
       for (const item of info.ast.items) {
         const name = selectionItemName(item);
         if (name === undefined) continue;
-        state.cfgDropped.set(scope.prefix + name, note);
+        state.cfgDropped.set(mod.prefix + name, note);
         if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
-          droppedTypeNames.add(scope.prefix + name);
+          droppedTypeNames.add(mod.prefix + name);
         }
       }
       continue;
     }
     const kept: Item[] = [];
+    const drops = state.duplicateNames.get(info);
     for (const item of info.ast.items) {
+      // A cross-file duplicate (E0200 named both files at load time) never
+      // reaches the merge: the earlier file's declaration is the namespace's.
+      if (drops !== undefined) {
+        const name = selectionItemName(item);
+        if (name !== undefined && drops.has(name)) continue;
+      }
       // The root file owns the entry point; a module's main is a diagnostic
       // and is dropped so the root's main stays the program's main.
       if (info !== rootInfo && item.kind === "FnDecl" && item.name === "main") {
@@ -1635,7 +2045,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
         if (implVariant !== undefined) {
           if (target !== undefined) {
             for (const method of item.methods) {
-              state.cfgDropped.set(`${scope.prefix}${target}.${method.name}`, implVariant);
+              state.cfgDropped.set(`${mod.prefix}${target}.${method.name}`, implVariant);
             }
           }
           continue;
@@ -1647,7 +2057,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
           if (!attributesSelect(method.attributes, state.features)) {
             const variant = firstFailingCfg(method.attributes, state.features);
             if (variant !== undefined && target !== undefined) {
-              state.cfgDropped.set(`${scope.prefix}${target}.${method.name}`, variant);
+              state.cfgDropped.set(`${mod.prefix}${target}.${method.name}`, variant);
             }
             continue;
           }
@@ -1665,16 +2075,16 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
         const variant = firstFailingCfg(item.attributes, state.features);
         const name = selectionItemName(item);
         if (variant !== undefined && name !== undefined) {
-          state.cfgDropped.set(scope.prefix + name, variant);
+          state.cfgDropped.set(mod.prefix + name, variant);
           if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
-            droppedTypeNames.add(scope.prefix + name);
+            droppedTypeNames.add(mod.prefix + name);
           }
         }
         continue;
       }
       kept.push(item);
     }
-    plans.push({ scope, kept });
+    plans.push({ info, mod, file, kept });
   }
   // The impl-orphan pass, after every file has selected: an impl whose
   // TARGET type this build dropped is part of the dropped variant — its
@@ -1683,11 +2093,11 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
   // importing file's own import map, so a qualified impl header
   // (`impl geo.Point` in the root) keys exactly the merged name a use
   // spells.
-  for (const { scope, kept } of plans) {
+  for (const { info, mod, file, kept } of plans) {
     const withoutOrphanImpls: Item[] = [];
     for (const item of kept) {
       if (item.kind === "ImplDecl") {
-        const target = selectionTargetMergedName(item, scope);
+        const target = selectionTargetMergedName(item, mod, file);
         if (target !== undefined && droppedTypeNames.has(target)) {
           for (const method of item.methods) {
             state.cfgDropped.set(`${target}.${method.name}`, `cfg-out of '${target}'`);
@@ -1697,7 +2107,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
       }
       withoutOrphanImpls.push(item);
     }
-    mergedItems.push(...rewriteModule(withoutOrphanImpls, scope, state.diagnostics));
+    mergedItems.push(...rewriteModule(withoutOrphanImpls, mod, file, state.diagnostics));
   }
 
   const rootAst = rootInfo.ast;
@@ -1737,12 +2147,16 @@ function selectionTargetTypeName(item: ImplDecl): string | undefined {
  * the checker spell (`geo.Point` for the geo file's Point, qualified or
  * not). The orphan pass compares against the project's kept type names.
  */
-function selectionTargetMergedName(item: ImplDecl, scope: ModuleScope): string | undefined {
+function selectionTargetMergedName(
+  item: ImplDecl,
+  mod: ModuleScope,
+  file: FileScope,
+): string | undefined {
   const written = selectionTargetTypeName(item);
   if (written === undefined) return undefined;
-  if (!written.includes(".")) return scope.prefix + written;
+  if (!written.includes(".")) return mod.prefix + written;
   const cut = written.indexOf(".");
-  const bound = scope.imports.get(written.slice(0, cut));
+  const bound = file.imports.get(written.slice(0, cut));
   return bound === undefined ? written : `${bound}.${written.slice(cut + 1)}`;
 }
 

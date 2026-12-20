@@ -70,9 +70,9 @@
 /// }
 /// ```
 
-import "dsp.rho";
-import "math.rho";
-import "wav.rho";
+import "dsp";
+import "math";
+import "wav";
 
 /// One clip of audio: interleaved f32 samples in [-1, 1] (frame k's
 /// channel c at index k * channels + c), the sample rate in Hz, and the

@@ -348,7 +348,7 @@ describe("LSP hover: the merged project tables", () => {
     try {
       writeFileSync(join(dir, "vec.rho"), VEC);
       const MAIN = [
-        "import \"vec.rho\";",
+        "import \"vec\";",
         "",
         "fn main() -> i32 {",
         "  let v: vec.Vec3 = vec.Vec3 { a: 1, b: 2 };",
@@ -409,7 +409,7 @@ describe("LSP hover: the merged project tables", () => {
     try {
       writeFileSync(join(dir, "vec.rho"), VEC);
       const MAIN = [
-        "import \"vec.rho\";",
+        "import \"vec\";",
         "",
         "fn main() -> i32 {",
         "  let n = vec.make(1, 2);",
@@ -421,10 +421,10 @@ describe("LSP hover: the merged project tables", () => {
       h.open(uri, MAIN);
 
       // A second document whose project context knows `vec` but names an
-      // item `vec.rho` never declared: the qualified lookup misses, and the
+      // item `vec` never declared: the qualified lookup misses, and the
       // hover answers null instead of guessing.
       const BROKEN = [
-        "import \"vec.rho\";",
+        "import \"vec\";",
         "",
         "fn main() -> i32 {",
         "  let n = vec.absent(1);",

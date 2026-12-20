@@ -19,6 +19,7 @@ import {
   run,
   webaudioWorkletProcessorSource,
 } from "../packages/compiler/dist/src/index.js";
+import { resolverTarget } from "./import-resolver.mjs";
 import { root, testsDir, runDriver, driverLines, f32str } from "./std-test-shared.mjs";
 
 // --------------------------------------------------------------- canvas --
@@ -60,7 +61,7 @@ function compileDriver(name) {
     path: join(testsDir, name),
     resolve: (p, importingFile) => {
       try {
-        return readFileSync(join(dirname(importingFile), p), "utf8");
+        return readFileSync(resolverTarget(p, importingFile), "utf8");
       } catch {
         return null;
       }
@@ -139,8 +140,19 @@ describe("std/canvas", () => {
 
   it("rhoCanvasGroupFor answers undefined for a module that declares no rho_canvas import", async () => {
     const compiled = compileProject(
-      'import "std/canvas.rho";\n\nfn main() -> i32 {\n  canvas.pixelsLen(2, 2)\n}\n',
-      { path: join(root, "main.rho"), resolve: (p, from) => readFileSync(join(dirname(from), p), "utf8") },
+      'import "std/canvas";\n\nfn main() -> i32 {\n  canvas.pixelsLen(2, 2)\n}\n',
+      {
+        path: join(root, "main.rho"),
+        // The candidate law probes both module shapes; a missing shape is a
+        // null answer, not an error.
+        resolve: (p, from) => {
+          try {
+            return readFileSync(resolverTarget(p, from), "utf8");
+          } catch {
+            return null;
+          }
+        },
+      },
     );
     assert.equal(compiled.result.ok, true);
     // The pure helper never reaches the externs: the module carries no
@@ -296,8 +308,19 @@ describe("std/webaudio", () => {
 
   it("rhoWebAudioGroupFor answers undefined for a module that declares no rho_webaudio import", async () => {
     const compiled = compileProject(
-      'import "std/webaudio.rho";\n\nfn main() -> i32 {\n  webaudio.samplesLen(4)\n}\n',
-      { path: join(root, "main.rho"), resolve: (p, from) => readFileSync(join(dirname(from), p), "utf8") },
+      'import "std/webaudio";\n\nfn main() -> i32 {\n  webaudio.samplesLen(4)\n}\n',
+      {
+        path: join(root, "main.rho"),
+        // The candidate law probes both module shapes; a missing shape is a
+        // null answer, not an error.
+        resolve: (p, from) => {
+          try {
+            return readFileSync(resolverTarget(p, from), "utf8");
+          } catch {
+            return null;
+          }
+        },
+      },
     );
     assert.equal(compiled.result.ok, true);
     // The pure helper never reaches the externs: the module carries no
@@ -829,9 +852,9 @@ describe("std/video", () => {
 // instantiations (hash pulls text transitively). Every bare variant
 // constructor must resolve by the expected type its own unit carries — no
 // unit's instantiation may answer another unit's bare name.
-import "../video.rho";
-import "../text.rho";
-import "../hash.rho";
+import "../video";
+import "../text";
+import "../hash";
 
 fn monoStream() -> Bytes {
   let mut b = Bytes.new();
@@ -1278,7 +1301,7 @@ describe("std/clock + std/bench", () => {
     // reaches wallEpochMs and nothing else, and carries no WASI imports at
     // all.
     const src = [
-      'import "../clock.rho";',
+      'import "../clock";',
       "",
       "pub fn wallSecondsNow() -> i64 {",
       "  clock.epochSeconds()",
@@ -1289,7 +1312,7 @@ describe("std/clock + std/bench", () => {
       path: join(testsDir, "clock_imports.rho"),
       resolve: (p, importingFile) => {
         try {
-          return readFileSync(join(dirname(importingFile), p), "utf8");
+          return readFileSync(resolverTarget(p, importingFile), "utf8");
         } catch {
           return null;
         }

@@ -91,7 +91,7 @@ export interface ServiceCompletion {
   rank?: number;
   /**
    * Edits applied alongside the picked completion: the auto-import items
-   * carry the `import "x.rho";` line insertion here, in source offsets.
+   * carry the `import "x";` line insertion here, in source offsets.
    */
   additionalEdits?: ServiceTextEdit[];
 }
@@ -733,7 +733,8 @@ function siblingAutoImports(
   );
   const candidates: AutoImportCandidate[] = [];
   for (const sibling of siblings) {
-    if (alreadyImported.has(sibling.path)) continue;
+    const siblingPath = importPathOf(sibling.path);
+    if (alreadyImported.has(siblingPath)) continue;
     let module;
     try {
       module = api.parse(sibling.source).module;
@@ -763,7 +764,7 @@ function siblingAutoImports(
               : formatTraitDecl(item);
       candidates.push({
         name: item.name,
-        importPath: sibling.path,
+        importPath: siblingPath,
         module: stem,
         kind:
           item.kind === "FnDecl"
@@ -804,6 +805,15 @@ function stemOf(name: string): string {
   // sits last (a bare tab name has none, and slices from the top).
   const base = name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1);
   return base.endsWith(".rho") ? base.slice(0, -".rho".length) : base;
+}
+
+/**
+ * A tab name's import path: the name with the extension stripped, any
+ * directory kept — an import names a module, never a file, so the offered
+ * line spells the tab `vec.rho` as `import "vec";`.
+ */
+function importPathOf(name: string): string {
+  return name.endsWith(".rho") ? name.slice(0, -".rho".length) : name;
 }
 
 /** Whether `source` has an import declaration whose module stem is `stem`. */

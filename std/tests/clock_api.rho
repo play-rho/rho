@@ -36,9 +36,9 @@
 //   a machine's wall clock can take under load.
 // Nothing here compares a wall delta to a monotonic delta — the wall view
 // is never measured across, by design.
-import "../bench.rho";
-import "../clock.rho";
-import "../time.rho";
+import "../bench";
+import "../clock";
+import "../time";
 
 fn busy(n: i32) -> i64 {
   let mut acc: i64 = 0;

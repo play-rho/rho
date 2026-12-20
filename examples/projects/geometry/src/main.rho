@@ -5,8 +5,8 @@
 // manifest of its own (`rho run` inside this directory builds all of
 // it through rho.toml's [dependencies] table).
 
-import "geom/vec.rho";
-import "path.rho";
+import "geom/vec";
+import "path";
 
 fn main() -> i32 {
   let square: Array[vec.Vec2] = [

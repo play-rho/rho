@@ -62,8 +62,8 @@
 /// }
 /// ```
 
-import "random.rho";
-import "text.rho";
+import "random";
+import "text";
 
 /// A generator for T: draw = (state, size) -> (state, value); shrink
 /// proposes simpler candidates toward the origin (never mutates its

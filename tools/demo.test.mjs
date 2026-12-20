@@ -37,6 +37,7 @@ import {
   formatResult,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
+import { diskResolver, stdScopes } from "./import-resolver.mjs";
 
 const demoDir = fileURLToPath(new URL("../demo/", import.meta.url));
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
@@ -128,21 +129,11 @@ const SHOWCASE_ROOTS = [
   },
 ];
 
-/** A compileProject resolver reading imports from disk, like the CLI. */
-function diskResolver() {
-  return (path, importingFile) => {
-    try {
-      return readFileSync(join(dirname(importingFile), path), "utf8");
-    } catch {
-      return null;
-    }
-  };
-}
-
 async function runProject(entryPath) {
   const project = compileProject(readFileSync(entryPath, "utf8"), {
     path: entryPath,
     resolve: diskResolver(),
+      scopes: stdScopes(),
   });
   const result = project.result;
   assert.equal(
@@ -403,10 +394,11 @@ describe("json number fuzz vs Node", () => {
     // The generated driver is the root program and imports std/json.rho;
     // the library's `pub` stays inert there (public-surface notation), the
     // way every consumer of the unit compiles it.
-    const driver = 'import "./json.rho";\n\n' + pushCaseLines(cases) + "\n";
+    const driver = 'import "json";\n\n' + pushCaseLines(cases) + "\n";
     const project = compileProject(driver, {
       path: join(stdDir, "fuzz_driver.rho"),
       resolve: diskResolver(),
+      scopes: stdScopes(),
     });
     assert.equal(
       project.result.ok,
@@ -470,7 +462,7 @@ describe("json demo measurements (reported, not asserted hard)", () => {
     // The unit's full public surface, compiled as a program importing it:
     // the touch-all driver keeps every public function reachable, so the
     // size is the whole-API number with nothing tree-shaken away.
-    const apiDriver = `import "./json.rho";
+    const apiDriver = `import "json";
 
 fn docOf(s: string) -> Bytes {
   let mut b = Bytes.new();
@@ -534,6 +526,7 @@ fn main() -> i32 {
     const api = compileProject(apiDriver, {
       path: join(stdDir, "api_driver.rho"),
       resolve: diskResolver(),
+      scopes: stdScopes(),
     });
     const compileMs = performance.now() - t0;
     assert.equal(
@@ -556,6 +549,7 @@ fn main() -> i32 {
       {
         path: join(demoDir, "tools", "json", "bench-json.rho"),
         resolve: diskResolver(),
+      scopes: stdScopes(),
       },
     );
     const benchCompileMs = performance.now() - tB0;
@@ -591,6 +585,7 @@ fn main() -> i32 {
       {
         path: join(demoDir, "tools", "json", "bench-build.rho"),
         resolve: diskResolver(),
+      scopes: stdScopes(),
       },
     );
     assert.equal(buildProj.result.ok, true);

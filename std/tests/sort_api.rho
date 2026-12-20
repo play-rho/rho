@@ -1,6 +1,6 @@
 // std/sort test driver: every public function, exact orderings asserted
 // from JS, including the stability proof (equal keys keep input order).
-import "../sort.rho";
+import "../sort";
 
 struct Rec {
   key: i32,

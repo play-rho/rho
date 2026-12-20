@@ -5,9 +5,9 @@
 // it with eqStr, and the line prints after the check — the expectation
 // lives in code, never in a comment header.
 
-import "../../std/clock.rho";
-import "../../std/test.rho";
-import "../../std/time.rho";
+import "std/clock";
+import "std/test";
+import "std/time";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {

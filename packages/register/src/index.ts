@@ -10,7 +10,7 @@
  *
  * Every `.rho` import resolves through Node's synchronous module hooks
  * (`module.registerHooks`): the file compiles with @play-rho/compiler at
- * import time (multi-file projects included — `import "lib.rho";` resolves
+ * import time (multi-file projects included — `import "lib";` resolves
  * through the filesystem exactly as the CLI resolves it), the wasm
  * instantiates once at import time through the `rho build --web` glue, and
  * the import answers one function per `pub fn` plus `main`, `liveObjects`

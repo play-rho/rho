@@ -148,7 +148,7 @@ build asks.
 - The generated module is browser-safe: the bytes ride the bundle as
   base64, which costs size — a deploy that cares should prefer the vite
   plugin's build-asset emission.
-- Files the rho import statement pulls in (`import "lib.rho";`) join
+- Files the rho import statement pulls in (`import "lib";`) join
   webpack's watch graph, so watch mode rebuilds on them.
 
 ## License

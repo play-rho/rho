@@ -5,9 +5,9 @@
 // the negative-length refusals, and the Writer's append order. JS
 // asserts the exact lines and cross-checks the byte spellings against
 // its own DataView encodings.
-import "../bytesio.rho";
-import "../hex.rho";
-import "../io.rho";
+import "../bytesio";
+import "../hex";
+import "../io";
 
 // A read's text for the law table: the value, or ERR(reason) — the
 // failure never hides.

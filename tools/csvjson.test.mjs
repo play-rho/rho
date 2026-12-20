@@ -36,6 +36,7 @@
  */
 
 import { describe, it } from "node:test";
+import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -53,20 +54,11 @@ const demoDir = join(rootDir, "demo");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 const mainPath = join(demoDir, "tools", "csvjson", "main.rho");
 
-function diskResolver() {
-  return (path, importingFile) => {
-    try {
-      return readFileSync(join(dirname(importingFile), path), "utf8");
-    } catch {
-      return null;
-    }
-  };
-}
 
 async function compileTool() {
   const project = compileProject(readFileSync(mainPath, "utf8"), {
     path: mainPath,
-    resolve: diskResolver(),
+    resolve: diskResolver(), scopes: stdScopes(),
   });
   const result = project.result;
   assert.equal(
@@ -280,7 +272,7 @@ describe("csvjson programs", () => {
     const source = readFileSync(join(demoDir, "tools", "csvjson", "csvjson.test.rho"), "utf8");
     const project = compileProject(source, {
       path: join(demoDir, "tools", "csvjson", "csvjson.test.rho"),
-      resolve: diskResolver(),
+      resolve: diskResolver(), scopes: stdScopes(),
     });
     assert.equal(project.result.ok, true);
     const run = await runTool(project.result.wasm, Buffer.alloc(0));
@@ -480,7 +472,7 @@ describe("the UTF-8 decoder decodes a BOM and high three-byte scalars as one cha
     const encoder = new TextEncoder();
     const project = compileProject(
       readFileSync(join(demoDir, "tools", "csvjson", "main.rho"), "utf8"),
-      { path: mainPath, resolve: diskResolver() },
+      { path: mainPath, resolve: diskResolver(), scopes: stdScopes() },
     );
     let fed = false;
     let out = "";

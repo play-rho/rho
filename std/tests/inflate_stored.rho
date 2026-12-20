@@ -2,9 +2,9 @@
 // stream (full-flush boundaries), the mixed-text payloads, and the stored
 // compressor exercised on a 70,001-byte deterministic payload through all
 // three wrappers (the stream sizes are pinned, the bytes bit-exact).
-import "../base64.rho";
-import "../hash.rho";
-import "../inflate.rho";
+import "../base64";
+import "../hash";
+import "../inflate";
 
 fn show(r: Result[Bytes, inflate.InflateErr]) -> string {
   match r {

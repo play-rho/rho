@@ -366,7 +366,7 @@ describe("rho-lsp stdio handshake", () => {
           uri: "file:///workspace/smoke/hostile.rho",
           languageId: "rho",
           version: 1,
-          text: 'import "does-not-exist.rho";\nfn main() -> i32 { 0 }\n',
+          text: 'import "does-not-exist";\nfn main() -> i32 { 0 }\n',
         },
       });
       const first = await server.notification("textDocument/publishDiagnostics");

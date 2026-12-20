@@ -719,7 +719,7 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-crossneg-"));
     try {
       writeFileSync(join(dir, "vec.rho"), "pub fn make() -> i32 { 1 }\n");
-      const main = 'import "vec.rho";\nfn main() -> i32 {\n  vec.mak() + vec.make()\n}\n';
+      const main = 'import "vec";\nfn main() -> i32 {\n  vec.mak() + vec.make()\n}\n';
       const uri = pathToFileURL(join(dir, "main.rho")).href;
       writeFileSync(join(dir, "main.rho"), main);
       const h = harness();
@@ -772,7 +772,7 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
         join(dir, "rho.toml"),
         '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\ngeom = "vendor/geom"\n',
       );
-      const main = 'import "geom/vec.rho";\nfn main() -> i32 { 0 }\n';
+      const main = 'import "geom/vec";\nfn main() -> i32 { 0 }\n';
       const uri = pathToFileURL(join(dir, "src", "main.rho")).href;
       writeFileSync(join(dir, "src", "main.rho"), main);
       const h = harness();
@@ -785,10 +785,10 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
       // The range sits exactly on the import's string literal, line 0.
       assert.equal(hit!.range.start.line, 0);
       assert.equal(hit!.range.start.character, 0);
-      assert.equal(hit!.range.end.character, 'import "geom/vec.rho";'.length);
-      assert.match(hit!.message, /import 'geom\/vec\.rho' is ambiguous/);
+      assert.equal(hit!.range.end.character, 'import "geom/vec";'.length);
+      assert.match(hit!.message, /import 'geom\/vec' is ambiguous/);
       assert.match(hit!.message, /resolves to both/);
-      assert.match(hit!.message, /an import must resolve to exactly one file/);
+      assert.match(hit!.message, /an import must resolve to exactly one module/);
       assert.equal(hit!.severity, DiagnosticSeverity.Error);
     } finally {
       rmSync(dir, { recursive: true, force: true });

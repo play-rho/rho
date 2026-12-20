@@ -8,7 +8,7 @@
 // holds it. The driver computes both streams in rho and counts mismatches;
 // tools/std-tests-crypto.test.mjs asserts the tally lines, and a nonzero exit rides any
 // mismatch the printed tally would already name.
-import "../random.rho";
+import "../random";
 
 fn main() -> i32 {
   // nextInt: the object against the pure path over a grid of seeds and

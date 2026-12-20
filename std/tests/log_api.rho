@@ -1,7 +1,7 @@
 // std/log driver: the level, gate and sink law tables over RHO sinks (the
 // host-sink leg lives in tools/std-tests-core.test.mjs, which binds a real rho_log
 // group), one line per case, pinned line-exactly by tools/std-tests-core.test.mjs.
-import "../log.rho";
+import "../log";
 
 fn main() -> i32 {
   // law1 — the default gate is Info: a collector sink sees the warn and

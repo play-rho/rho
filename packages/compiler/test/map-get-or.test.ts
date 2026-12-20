@@ -329,7 +329,7 @@ describe("Map.getOr: the method-sugar law", () => {
     // never reached through the dot-call on a Map receiver.
     const project = compileProject(
       `
-      import "fb.rho";
+      import "fb";
       fn main() -> i32 {
         let mut m: Map[string, i32] = Map.new();
         m.set("a", 1);

@@ -6,9 +6,9 @@
 // base64 line, and the test suite pins this whole stdout, so the page
 // can never show a design that does not compile, run and render here.
 // Ends at zero live objects (the probe and the suite both pin it).
-import "../paint.rho";
-import "../scene.rho";
-import "../scenes.rho";
+import "../paint";
+import "../scene";
+import "../scenes";
 import "std/base64";
 import "std/geom";
 import "std/image";

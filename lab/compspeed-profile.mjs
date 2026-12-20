@@ -122,7 +122,7 @@ function corpus() {
   for (const unit of ["json", "geom", "inflate", "regex", "math", "image", "text", "tex", "nn"]) {
     addSource(
       `std/${unit}`,
-      `import "${unit}.rho";\nfn main() -> i32 { return 0; }\n`,
+      `import "${unit}";\nfn main() -> i32 { return 0; }\n`,
       { resolve: diskResolver(), scopes: stdScope(STD_DIR), path: join(STD_DIR, "unit_driver.rho") },
     );
   }

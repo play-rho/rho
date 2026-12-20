@@ -382,7 +382,7 @@ describe("std/text", () => {
     // The corners the random draws rarely land on: empty sides both ways,
     // equal strings, and a pair whose shorter side rides the columns.
     pairs.push(["", "abcde"], ["abcde", ""], ["", ""], ["abcde", "abcde"]);
-    let src = 'import "../text.rho";\n\nfn main() -> i32 {\n';
+    let src = 'import "../text";\n\nfn main() -> i32 {\n';
     for (const [a, b] of pairs) src += `  println(text.editDistance("${a}", "${b}"));\n`;
     src += "  0\n}";
     const out = await runDriver(src, join(testsDir, "text_edit_grid_gen.rho"));
@@ -963,7 +963,7 @@ describe("std/text Utf8Feed", () => {
         assert.notEqual(m.err, null, `mirror accepts an invalid buffer: ${bytes}`);
       }
     }
-    let src = 'import "../text.rho";\n\n' + UTF8FEED_CASE_LINE + "\n\nfn main() -> i32 {\n";
+    let src = 'import "../text";\n\n' + UTF8FEED_CASE_LINE + "\n\nfn main() -> i32 {\n";
     const expected = [];
     let n = 0;
     for (const [bytes, pat] of cases) {

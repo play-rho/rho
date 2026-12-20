@@ -153,9 +153,9 @@
 /// variant's name and its payload, one line (`error: Font(Truncated("..."))
 /// at example.rho:41:9`).
 
-import "fmt.rho";
-import "font.rho";
-import "hyphen.rho";
+import "fmt";
+import "font";
+import "hyphen";
 
 // ------------------------------------------------------------- errors --
 

@@ -25,7 +25,7 @@
 // (`--extern pluralize=... --extern leven=...`) — the raw escape hatch,
 // where each shim implements the pointer law itself.
 
-import "words.rho";
+import "words";
 
 // The report is the CALLABLE surface: the root module's pub fns are the
 // wasm exports the generated glue exposes (one validated JS method per
