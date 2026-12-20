@@ -9,7 +9,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -198,6 +198,26 @@ describe("CLI refusal paths", () => {
       const wasmDir = join(dir, "mod.wasm");
       mkdirSync(wasmDir);
       assert.equal(rho("run", wasmDir).stderr, `error: '${wasmDir}' is a directory, not a WebAssembly module\n`);
+    }));
+
+  it("build -o an existing directory refuses with the write error, exit 1", () =>
+    inScratch((dir) => {
+      // The output-side twin of the read refusals above: the compile
+      // succeeds and the WRITE fails — '-o' names an existing directory, the
+      // kernel's EISDIR verdict comes out worded for the write the same way
+      // the read refusals word EISDIR for reads, exit 1, and no module lands
+      // inside the directory.
+      const file = join(dir, "ok.rho");
+      writeFileSync(file, OK_MAIN);
+      const outDir = join(dir, "out");
+      mkdirSync(outDir);
+      const result = rho("build", file, "-o", outDir);
+      assert.equal(result.status, 1);
+      assert.equal(
+        result.stderr,
+        `error: failed to write '${outDir}': EISDIR: illegal operation on a directory, open '${outDir}'\n`,
+      );
+      assert.equal(readdirSync(outDir).length, 0, "nothing was written into the directory");
     }));
 
   it("'--' ends the flags, so a path starting with '-' can be named", () =>

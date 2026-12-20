@@ -474,6 +474,43 @@ describe("Map.new(n)/Set.new(n): the capacity hint", () => {
     );
   });
 
+  it("the exact-zero hint Map.new(0) is the plain form under insert, read and keys-iterate", async () => {
+    // The sibling clamp test above shows Set.new(0) builds the plain table;
+    // Map.new(0) — the exact boundary between "hint" and "clamp" — must be
+    // the plain form too, and not merely build it: the insert/read walk and
+    // the keys() iteration answer identically with and without the hint,
+    // ending leak-free. The exact-zero spelling is the one the hint law's
+    // `<= 0` clamp and the capacity law's `0 slots` edge share, so both
+    // readings must agree here.
+    await runMain(
+      `fn fold(hint: bool) -> i64 {
+        let mut m: Map[string, i32] = if hint { Map.new(0) } else { Map.new() };
+        let mut i = 0;
+        while i < 10 { m.set("k\${i}", i * 3); i += 1; }
+        let mut s: i64 = 0;
+        for k in m.keys() {
+          match m.get(k) {
+            Some(v) => { s = s * 100 + v as i64; }
+            None => { s = s * 100 + 99; }
+          }
+        }
+        if m.len() != 10 { return 0 - 1; }
+        match m.get("k7") {
+          Some(v) => { if v != 21 { return 0 - 2; } }
+          None => { return 0 - 3; }
+        }
+        return s;
+      }
+      fn main() -> i32 {
+        let plain = fold(false);
+        let hinted = fold(true);
+        if plain < 0 || plain != hinted { return 1; }
+        return 0;
+      }`,
+      0,
+    );
+  });
+
   it("stays leak-free over a hinted-table churn loop", async () => {
     await runMain(
       `fn main() -> i32 {

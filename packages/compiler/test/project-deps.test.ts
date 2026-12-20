@@ -114,17 +114,22 @@ function expectProjectError(
   scopes: ProjectScope[],
   needle: string,
   rootPath = "/proj/src/main.rho",
+  code?: string,
 ): void {
   const project = compileProject(main, { path: rootPath, resolve: files(map), scopes });
   assert.equal(project.result.ok, false, "expected a compile error, got ok");
+  const hit = project.result.diagnostics.find(
+    (d) => d.severity === "error" && d.message.includes(needle),
+  );
   assert.ok(
-    project.result.diagnostics.some(
-      (d) => d.severity === "error" && d.message.includes(needle),
-    ),
+    hit !== undefined,
     `expected an error containing '${needle}', got: ${JSON.stringify(
       project.result.diagnostics.map((d) => `${d.file}: ${d.message}`),
     )}`,
   );
+  if (code !== undefined) {
+    assert.equal(hit.code, code, `the refusal carries its diagnostic code: ${JSON.stringify(hit)}`);
+  }
 }
 
 describe("project dependencies: the forgotten-import hint", () => {
@@ -279,6 +284,8 @@ describe("project dependencies: resolution", () => {
       },
       scopes,
       "circular import: y -> y",
+      "/proj/src/main.rho",
+      "E0210",
     );
   });
 
