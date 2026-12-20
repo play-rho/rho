@@ -1,0 +1,251 @@
+// Lab kernel: iterative radix-2 Cooley-Tukey FFT over f64 re/im arrays.
+//
+// One forward transform (decimation in time) of 2*n LCG-generated samples in
+// [-1, 1), n = 65536: bit-reversal permutation, then the butterfly stages
+// over a precomputed twiddle table, then the checksum. The transform runs
+// in place over two Array[f64] arrays.
+//
+// TWIDDLES WITHOUT TRIG. Wasm has no transcendentals and a software sin/cos
+// is not bit-identical across hosts, so the table is built from exact
+// constants and correctly-rounded operations only: e^(-2*pi*i/n) comes from
+// sqrt half-angle bisection starting at the exact quarter turn
+// (cos(pi/2) = 0, sin(pi/2) = 1), and the table entries follow the
+// angle-doubling identities (w[2k] = w[k]^2, w[k] = w[k-1]*omega for odd k).
+// Every operation involved (sqrt, mul, add, sub) is a single IEEE-754
+// instruction with one correctly-rounded result, so rho's wasm and a plain
+// JavaScript twin produce bit-identical tables — the same argument that
+// makes the f64 mandel kernel exact. Table drift against the true values
+// stays at a few ulps (the error halves toward small angles and each
+// doubling step adds ~2 ulp).
+//
+// SELF-CHECK INSIDE THE TIMED UNIT. Before the big transform, the same fft
+// code runs at n = 8 against a direct O(n^2) DFT of the same input; the sum
+// of squared deviations must stay below 1e-18 (ulp-level noise sums to
+// ~1e-29) or assert traps. A NaN latches in the sum where a running max
+// would lose it, so even a partly-degenerate transform cannot slip through.
+// The check costs microseconds and both implementations carry it, so a
+// wrong kernel can never print a checksum here.
+//
+// Checksum: the raw f64 bit patterns of all outputs, read through the
+// `f64.toBits()` intrinsic (a wasm i64.reinterpret_f64) and summed with i64
+// wrap (the signed and unsigned readings are the same modular arithmetic).
+// Exact, so any divergence between the implementations is a real semantic
+// difference and fails the run.
+//
+// `lab/compute-run.mjs` times the DEFAULT size below; `tools/lab.test.mjs`
+// rewrites it to the small size and checks the golden checksum — keep the
+// exact three-line shape of the size function.
+
+fn points() -> i32 {
+  65536
+}
+
+// The forward transform in place: n a power of two, re/im length n, wRe/wIm
+// the n/2-entry twiddle table (w[k] = e^(-2*pi*i*k/n)). Identical statement
+// order to the JavaScript twin, butterfly by butterfly.
+fn fft(mut re: Array[f64], mut im: Array[f64], mut wRe: Array[f64], mut wIm: Array[f64]) {
+  let n = re.len();
+  // Bit-reversal permutation (the classic incremental form).
+  let mut j = 0;
+  let mut i = 1;
+  while i < n {
+    let mut bit = n >> 1;
+    while (j & bit) != 0 {
+      j = j ^ bit;
+      bit = bit >> 1;
+    }
+    j = j ^ bit;
+    if i < j {
+      let tr = re.get(i);
+      re.set(i, re.get(j));
+      re.set(j, tr);
+      let ti = im.get(i);
+      im.set(i, im.get(j));
+      im.set(j, ti);
+    }
+    i += 1;
+  }
+  // Butterfly stages: len doubles each pass; wRe/wIm are read at stride
+  // n/len so every stage indexes the same n/2-entry table.
+  let mut len = 2;
+  while len <= n {
+    let half = len >> 1;
+    let step = n / len;
+    let mut i2 = 0;
+    while i2 < n {
+      let mut j2 = 0;
+      while j2 < half {
+        let k = j2 * step;
+        let wr = wRe.get(k);
+        let wi = wIm.get(k);
+        let ip = i2 + j2 + half;
+        let xr = re.get(ip);
+        let xi = im.get(ip);
+        let tr = xr * wr - xi * wi;
+        let ti = xr * wi + xi * wr;
+        let ar = re.get(i2 + j2);
+        let ai = im.get(i2 + j2);
+        re.set(ip, ar - tr);
+        im.set(ip, ai - ti);
+        re.set(i2 + j2, ar + tr);
+        im.set(i2 + j2, ai + ti);
+        j2 += 1;
+      }
+      i2 += len;
+    }
+    len = len << 1;
+  }
+}
+
+// The n/2-entry twiddle table w[k] = e^(-2*pi*i*k/n), n a power of two
+// >= 4, pushed into wRe/wIm. See the header: no trig, exact constants and
+// correctly-rounded operations only.
+fn fillTwiddles(n: i32, mut wRe: Array[f64], mut wIm: Array[f64]) {
+  // omega = e^(-2*pi*i/n) by bisection: the angle 2*pi/n = pi/2^(t-1) for
+  // n = 2^t, reached from pi/2 in t-2 halvings. cos(a/2) = sqrt((1+cos a)/2),
+  // sin(a/2) = sqrt((1-cos a)/2); the roots are taken positive (the angle
+  // stays in (0, pi/2]) and the sine's sign flipped once for the negative
+  // (clockwise) convention.
+  let mut t = 0;
+  let mut m = n;
+  while m > 1 {
+    m = m >> 1;
+    t += 1;
+  }
+  let mut c: f64 = 0.0;
+  let mut s: f64 = 1.0;
+  let mut h = 0;
+  while h < t - 2 {
+    // Both halves read the current cos; the pair updates together.
+    let c2 = ((1.0 + c) * 0.5).sqrt();
+    let s2 = ((1.0 - c) * 0.5).sqrt();
+    c = c2;
+    s = s2;
+    h += 1;
+  }
+  let wr = c;
+  let wi = 0.0 - s;
+  wRe.push(1.0);
+  wIm.push(0.0);
+  let mut k = 1;
+  while k < n / 2 {
+    if (k & 1) == 0 {
+      // w[k] = w[k/2]^2 (angle doubling: cos^2 - sin^2, 2*cos*sin).
+      let a = wRe.get(k / 2);
+      let b = wIm.get(k / 2);
+      wRe.push(a * a - b * b);
+      wIm.push(2.0 * a * b);
+    } else {
+      // w[k] = w[k-1] * omega, one complex multiply.
+      let pr = wRe.get(k - 1);
+      let pi = wIm.get(k - 1);
+      wRe.push(pr * wr - pi * wi);
+      wIm.push(pr * wi + pi * wr);
+    }
+    k += 1;
+  }
+}
+
+// The kernel: LCG input, the n = 8 self-check, the transform, the checksum.
+fn fft_checksum(n_points: i32) -> i64 {
+  let one: f64 = 1.0;
+  let sample_scale: f64 = one / 8388608.0;
+  let mut re: Array[f64] = Array.new();
+  let mut im: Array[f64] = Array.new();
+  let mut state: i32 = 20260117;
+  let mut i = 0;
+  while i < n_points {
+    state = state * 1664525 + 1013904223;
+    re.push((state >> 8 & 16777215) as f64 * sample_scale - one);
+    state = state * 1664525 + 1013904223;
+    im.push((state >> 8 & 16777215) as f64 * sample_scale - one);
+    i += 1;
+  }
+  fft_self_check();
+  let half = n_points / 2;
+  let mut wRe: Array[f64] = Array.new(half);
+  let mut wIm: Array[f64] = Array.new(half);
+  fillTwiddles(n_points, wRe, wIm);
+  fft(re, im, wRe, wIm);
+  let mut sum: i64 = 0;
+  let mut k = 0;
+  while k < n_points {
+    sum += re.get(k).toBits();
+    sum += im.get(k).toBits();
+    k += 1;
+  }
+  sum
+}
+
+// The machinery check: the kernel's own fft at n = 8 against a direct
+// O(n^2) DFT of the same LCG input, computed with the same twiddle table.
+// Traps (assert) when the transform is wrong.
+fn fft_self_check() {
+  let n = 8;
+  let one: f64 = 1.0;
+  let sample_scale: f64 = one / 8388608.0;
+  let mut re: Array[f64] = Array.new();
+  let mut im: Array[f64] = Array.new();
+  let mut state: i32 = 42;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    re.push((state >> 8 & 16777215) as f64 * sample_scale - one);
+    state = state * 1664525 + 1013904223;
+    im.push((state >> 8 & 16777215) as f64 * sample_scale - one);
+    i += 1;
+  }
+  // The DFT of the input, computed directly and kept as the expectation.
+  let mut wRe: Array[f64] = Array.new(n / 2);
+  let mut wIm: Array[f64] = Array.new(n / 2);
+  fillTwiddles(n, wRe, wIm);
+  let mut dRe: Array[f64] = Array.new(n);
+  let mut dIm: Array[f64] = Array.new(n);
+  let halfN = n / 2;
+  let negOne: f64 = 0.0 - one;
+  let mut k = 0;
+  while k < n {
+    let mut sr: f64 = 0.0;
+    let mut si: f64 = 0.0;
+    let mut j = 0;
+    while j < n {
+      // The table holds n/2 entries; e^(-2*pi*i*(m + n/2)/n) = -w[m] folds
+      // the upper half onto a sign flip.
+      let idx = (j * k) & 7;
+      let sgn: f64 = if idx < halfN {
+        one
+      } else {
+        negOne
+      };
+      let wr = wRe.get(idx - (idx & halfN)) * sgn;
+      let wi = wIm.get(idx - (idx & halfN)) * sgn;
+      let xr = re.get(j);
+      let xi = im.get(j);
+      sr = sr + (xr * wr - xi * wi);
+      si = si + (xr * wi + xi * wr);
+      j += 1;
+    }
+    dRe.push(sr);
+    dIm.push(si);
+    k += 1;
+  }
+  // The transform under test, in place over the same input.
+  fft(re, im, wRe, wIm);
+  // Sum of squared deviations: a single NaN latches (a max would not),
+  // and any real disagreement swamps the ulp-level noise.
+  let mut diffSum: f64 = 0.0;
+  let mut k2 = 0;
+  while k2 < n {
+    let dr = dRe.get(k2) - re.get(k2);
+    let di = dIm.get(k2) - im.get(k2);
+    diffSum = diffSum + dr * dr;
+    diffSum = diffSum + di * di;
+    k2 += 1;
+  }
+  assert(diffSum < 1e-18, "fft kernel: the n=8 transform disagrees with the direct DFT");
+}
+
+fn main() -> i32 {
+  println("checksum ${fft_checksum(points())}");
+  0
+}

@@ -3,15 +3,18 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { compile, instantiateRho } from "../packages/compiler/dist/src/index.js";
+import { compile, compileProject, instantiateRho } from "../packages/compiler/dist/src/index.js";
 import {
+  COMPUTE_KERNELS,
   KERNELS,
   applySmallSizes,
   checksumString,
+  computeKernelByName,
   kernelByName,
   loadBaseline,
   parseChecksum,
   readRhoKernel,
+  stdCompileOptions,
 } from "../lab/common.mjs";
 
 const baseline = loadBaseline();
@@ -134,3 +137,114 @@ describe("performance lab (lab/)", () => {
     }
   });
 });
+
+// The compute-kernel lane (todo 20's Measurement row): fft, resize, json —
+// two implementations per kernel, the committed record in
+// `lab/results/compute-baseline.json`. Correctness only, like the block
+// above: the checksum goldens and the module size budgets; no wall time is
+// ever asserted (the walls live in the record, measured by
+// `lab/compute-run.mjs` on a quiet machine).
+const computeRecord = JSON.parse(
+  readFileSync(fileURLToPath(new URL("../lab/results/compute-baseline.json", import.meta.url)), "utf8"),
+);
+
+async function runRhoComputeSmall(kernel) {
+  const source = applySmallSizes(readRhoKernel(kernel.name), kernel);
+  let compiled;
+  let captured = { text: "" };
+  if (kernel.name === "json") {
+    const project = compileProject(source, stdCompileOptions());
+    compiled = project.result;
+    assert.equal(
+      compiled.ok,
+      true,
+      `${kernel.name}.rho (small sizes) failed to compile:\n${compiled.diagnostics
+        .map((d) => `${d.severity}: ${d.message}`)
+        .join("\n")}`,
+    );
+    const instance = await instantiateRho(compiled.wasm.slice(), (chunk, fd) => {
+      if (fd === 1) captured.text += chunk;
+    });
+    instance.exports.main();
+    return {
+      line: parseChecksum(captured.text),
+      live: instance.exports.__rho_live_objects(),
+    };
+  }
+  compiled = compile(source);
+  assert.equal(
+    compiled.ok,
+    true,
+    `${kernel.name}.rho (small sizes) failed to compile:\n${compiled.diagnostics
+      .map((d) => `${d.severity}: ${d.message}`)
+      .join("\n")}`,
+  );
+  const instance = await instantiateRho(compiled.wasm.slice(), (chunk, fd) => {
+    if (fd === 1) captured.text += chunk;
+  });
+  instance.exports.main();
+  return {
+    line: parseChecksum(captured.text),
+    live: instance.exports.__rho_live_objects(),
+  };
+}
+
+describe("performance lab compute kernels (lab/, todo 20 measurement)", () => {
+  it("records every compute kernel in the committed record", () => {
+    for (const kernel of COMPUTE_KERNELS) {
+      assert.ok(computeRecord.kernels[kernel.name], `compute-baseline.json has no entry for ${kernel.name}`);
+    }
+  });
+
+  for (const kernel of COMPUTE_KERNELS) {
+    const entry = computeRecord.kernels[kernel.name];
+    const golden = entry?.checksums?.small;
+
+    it(`${kernel.name}: rho (small sizes) prints the golden checksum and leaks nothing`, async () => {
+      const { line, live } = await runRhoComputeSmall(kernel);
+      assert.equal(line, golden);
+      assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
+    });
+
+    it(`${kernel.name}: javascript (small sizes) matches the golden checksum`, () => {
+      const s = kernel.small;
+      const value = {
+        fft: () => jsComputeChecksum.fft(s.points),
+        resize: () => jsComputeChecksum.resize(s.width, s.height),
+        json: () => jsComputeChecksum.json(s.bytes_target),
+      }[kernel.name]();
+      assert.equal(checksumString(value), golden);
+    });
+
+    it(`${kernel.name}: rho module stays within its size budget`, () => {
+      const budget = Math.ceil((entry.bytes * 5) / 4);
+      const compiled =
+        kernel.name === "json"
+          ? compileProject(readRhoKernel(kernel.name), stdCompileOptions()).result
+          : compile(readRhoKernel(kernel.name));
+      assert.equal(compiled.ok, true, `${kernel.name}.rho failed to compile`);
+      assert.ok(
+        compiled.wasm.length <= budget,
+        `${kernel.name}: module is ${compiled.wasm.length} bytes, budget is ${budget} (record ${entry.bytes} x 1.25)`,
+      );
+    });
+  }
+
+  it("every compute kernel is registered in lab/common.mjs", () => {
+    for (const name of ["fft", "resize", "json"]) {
+      assert.equal(computeKernelByName(name).name, name);
+    }
+  });
+});
+
+// The JavaScript compute twins, keyed like the rho side.
+const jsCompute = {
+  fft: await import("../lab/kernels/fft.mjs"),
+  resize: await import("../lab/kernels/resize.mjs"),
+  json: await import("../lab/kernels/json.mjs"),
+};
+const jsComputeChecksum = {
+  fft: (n) => BigInt.asIntN(64, jsCompute.fft.checksum(n)),
+  resize: (w, h) => BigInt(jsCompute.resize.checksum(w, h)),
+  json: (bytes) => BigInt.asIntN(64, jsCompute.json.checksum(bytes)),
+};

@@ -1,0 +1,351 @@
+// Lab kernel: parse a synthetic ~1 MiB JSON document through std/json and
+// walk the parsed tree to a checksum.
+//
+// The document is generated inside the timed unit from the shared 32-bit
+// LCG: a root array whose elements are nested objects (1..6 members, keys
+// "m0".."m5"), arrays (1..6 elements) and scalars — integers, floats,
+// ASCII strings (0..16 chars, no '"' or '\' in them), booleans and null,
+// with RFC-8259 whitespace sprinkled after separators. Generation stops
+// once the document passes the target size; every draw sequence here is
+// mirrored draw for draw by the JavaScript twin, so both sides parse
+// byte-identical documents.
+//
+// THE FLOAT LAW. Every float spelling denotes an exactly representable
+// dyadic value: k in 1..8191 with a shift d in 1..3 gives value k/2^d,
+// spelled one of three ways — "q.fff" (the fractional digits computed in
+// integer math, (r * 10^d) >> d), the exponent form "MMMe-d" (the same
+// digits shifted), or a plain integer as "k.0". The expected f64 is
+// computed by an exact power-of-two multiply (never rounded), so rho and
+// JavaScript agree on it bit for bit without either side trusting the
+// other's decimal converter; the parse itself must land on that same
+// correctly-rounded double, on both sides, or the checksums diverge and
+// the run fails.
+//
+// SELF-CHECK INSIDE THE TIMED UNIT. The generator tallies every value it
+// emits (int sum, float bit patterns, string and key byte lengths, node
+// count, true-count); after std/json parses the document, an explicit-stack
+// walk over the tree recomputes the same six tallies and assert demands
+// equality. A parser that dropped, duplicated, re-spelled or re-rounded
+// anything cannot pass; the walk is the same shape std/json's own depth()
+// uses (bounded by memory, not the wasm stack).
+//
+// Checksum: the walk's total, an exact integer (the components combine
+// with i64 wrap — the same modular sum the JavaScript twin assembles from
+// exact pieces).
+//
+// `lab/compute-run.mjs` compiles this kernel with the builtin `std`
+// dependency registered (the CLI's own route) and times the DEFAULT size
+// below; `tools/lab.test.mjs` rewrites it to the small size and checks the
+// golden checksum — keep the exact three-line shape of the size function.
+
+import "std/json";
+import "std/bytesio";
+
+fn bytes_target() -> i32 {
+  1048576
+}
+
+// The generator's tallies: what the walk over the parsed tree must find.
+struct Expected {
+  intSum: i64,
+  floatBits: i64,
+  strLenSum: i64,
+  keyLenSum: i64,
+  count: i64,
+  boolSum: i64,
+}
+
+// The generator: LCG state, the document bytes, the tallies, the size bar.
+struct Gen {
+  state: i32,
+  doc: Bytes,
+  exp: Expected,
+  target: i32,
+}
+
+// One LCG step, the same 24-bit draw the other kernels' inputs use.
+fn nextU(mut g: Gen) -> i32 {
+  g.state = g.state * 1664525 + 1013904223;
+  g.state >> 8 & 16777215
+}
+
+// Whitespace after a separator, a quarter of the time: space or newline.
+fn emitWs(mut g: Gen) {
+  let w = nextU(g);
+  if w % 4 == 0 {
+    if w % 8 == 0 {
+      g.doc.push(32);
+    } else {
+      g.doc.push(10);
+    }
+  }
+}
+
+fn emitInt(mut g: Gen) {
+  let n = nextU(g) % 16777216 - 8388608;
+  bytesio.extendFrom(g.doc, "${n}".intoBytes());
+  g.exp.intSum += n as i64;
+  g.exp.count += 1;
+}
+
+// One float: draws k (1..8191), d (1..3), the spelling style and the sign.
+// The value k/2^d is a dyadic rational; the digits come from integer math
+// and the expected bits from an exact power-of-two multiply.
+fn emitFloat(mut g: Gen) {
+  let k = nextU(g) % 8191 + 1;
+  let d = nextU(g) % 3 + 1;
+  let q = k >> d;
+  let r = k & ((1 << d) - 1);
+  let p10 = if d == 1 {
+    10
+  } else {
+    if d == 2 {
+      100
+    } else {
+      1000
+    }
+  };
+  let fs = (r * p10) >> d;
+  let style = nextU(g) % 3;
+  let neg = nextU(g) % 2 == 0;
+  if neg {
+    g.doc.push(45);
+  }
+  if style == 0 {
+    bytesio.extendFrom(g.doc, "${q}.${fs}".intoBytes());
+  } else {
+    if style == 1 {
+      bytesio.extendFrom(g.doc, "${q * p10 + fs}e-${d}".intoBytes());
+    } else {
+      bytesio.extendFrom(g.doc, "${k}.0".intoBytes());
+    }
+  }
+  let scale: f64 = if d == 1 {
+    0.5
+  } else {
+    if d == 2 {
+      0.25
+    } else {
+      0.125
+    }
+  };
+  let mut v: f64 = if style == 2 {
+    k as f64
+  } else {
+    k as f64 * scale
+  };
+  if neg {
+    v = 0.0 - v;
+  }
+  g.exp.floatBits += v.toBits();
+  g.exp.count += 1;
+}
+
+fn emitString(mut g: Gen) {
+  let len = nextU(g) % 17;
+  g.doc.push(34);
+  let mut i = 0;
+  while i < len {
+    let code = 35 + nextU(g) % 91;
+    g.doc.push(if code >= 92 {
+      code + 1
+    } else {
+      code
+    });
+    i += 1;
+  }
+  g.doc.push(34);
+  g.exp.strLenSum += len as i64;
+  g.exp.count += 1;
+}
+
+// The member's key spells its position: "m0".."m5". The keys must be
+// DISTINCT — std/json collapses a duplicate key to one member (the last
+// value at the first position), which would make the parsed tree smaller
+// than the generator's tally — and a position-derived key is distinct by
+// construction (a random key could collide within an object).
+fn emitKey(mut g: Gen, idx: i32) {
+  bytesio.extendFrom(g.doc, "\"m${idx}\"".intoBytes());
+  g.exp.keyLenSum += 2;
+}
+
+fn emitScalar(mut g: Gen) {
+  let roll = nextU(g) % 16;
+  if roll <= 6 {
+    emitInt(g);
+  } else {
+    if roll <= 9 {
+      emitFloat(g);
+    } else {
+      if roll <= 12 {
+        emitString(g);
+      } else {
+        if roll == 13 {
+          let b = nextU(g) % 2 == 0;
+          if b {
+            bytesio.extendFrom(g.doc, "true".intoBytes());
+            g.exp.boolSum += 1;
+          } else {
+            bytesio.extendFrom(g.doc, "false".intoBytes());
+          }
+          g.exp.count += 1;
+        } else {
+          if roll == 14 {
+            bytesio.extendFrom(g.doc, "null".intoBytes());
+            g.exp.count += 1;
+          } else {
+            emitInt(g);
+          }
+        }
+      }
+    }
+  }
+}
+
+// One value: objects and arrays while the nesting allows (max depth 12),
+// otherwise a scalar. Every emit advances the LCG, the document and the
+// tallies through g.
+fn emitValue(mut g: Gen, depth: i32) {
+  let roll = nextU(g) % 10;
+  if depth < 12 && roll <= 2 {
+    emitObject(g, depth + 1);
+  } else {
+    if depth < 12 && roll <= 5 {
+      emitArray(g, depth + 1);
+    } else {
+      emitScalar(g);
+    }
+  }
+}
+
+fn emitArray(mut g: Gen, depth: i32) {
+  g.doc.push(91);
+  let n = nextU(g) % 6 + 1;
+  let mut i = 0;
+  while i < n {
+    if i > 0 {
+      g.doc.push(44);
+      emitWs(g);
+    }
+    emitValue(g, depth);
+    i += 1;
+  }
+  g.doc.push(93);
+  g.exp.count += 1;
+}
+
+fn emitObject(mut g: Gen, depth: i32) {
+  g.doc.push(123);
+  let n = nextU(g) % 6 + 1;
+  let mut i = 0;
+  while i < n {
+    if i > 0 {
+      g.doc.push(44);
+      emitWs(g);
+    }
+    emitKey(g, i);
+    g.doc.push(58);
+    emitWs(g);
+    emitValue(g, depth);
+    i += 1;
+  }
+  g.doc.push(125);
+  g.exp.count += 1;
+}
+
+// The walk: an explicit stack (the shape std/json's own depth() uses),
+// summing the same five tallies the generator kept.
+fn walkSum(v: json.Json) -> i64 {
+  let mut work: Array[json.Json] = Array.new();
+  work.push(v);
+  let mut total: i64 = 0;
+  while work.len() > 0 {
+    let t = work.pop();
+    match t {
+      json.Json.Arr(items) => {
+        total += 1;
+        let mut i = 0;
+        while i < items.len() {
+          work.push(items[i]);
+          i += 1;
+        }
+      },
+      json.Json.Obj(members) => {
+        total += 1;
+        let mut i = 0;
+        while i < members.len() {
+          total += members[i].key.len() as i64;
+          work.push(members[i].val);
+          i += 1;
+        }
+      },
+      json.Json.Int(n) => {
+        total += 1;
+        total += n;
+      },
+      json.Json.Float(x) => {
+        total += 1;
+        total += x.toBits();
+      },
+      json.Json.Str(bytes) => {
+        total += 1;
+        total += bytes.len() as i64;
+      },
+      json.Json.Bool(b) => {
+        total += 1;
+        if b {
+          total += 1;
+        }
+      },
+      json.Json.Null => {
+        total += 1;
+      },
+    }
+  }
+  total
+}
+
+// The kernel: generate to the size bar, parse through std/json, walk, and
+// hold the walk to the generator's own tally before printing it.
+fn json_checksum(bytes_target: i32) -> i64 {
+  let mut g = Gen {
+    state: 424242421,
+    doc: Bytes.new(bytes_target + 4096),
+    exp: Expected {
+      intSum: 0,
+      floatBits: 0,
+      strLenSum: 0,
+      keyLenSum: 0,
+      count: 0,
+      boolSum: 0,
+    },
+    target: bytes_target,
+  };
+  g.doc.push(91);
+  let mut first = true;
+  while g.doc.len() < g.target {
+    if !first {
+      g.doc.push(44);
+      emitWs(g);
+    }
+    first = false;
+    emitValue(g, 1);
+  }
+  g.doc.push(93);
+  // The root array is a value too — the walk counts it.
+  g.exp.count += 1;
+  let parsed = json.parse(g.doc);
+  let root: json.Json = match parsed {
+    Ok(v) => v,
+    Err(e) => unreachable("json kernel: the generated document must parse (err: ${e.msg} at ${e.pos})"),
+  };
+  let walkTotal = walkSum(root);
+  let expectedSum = g.exp.intSum + g.exp.floatBits + g.exp.strLenSum + g.exp.keyLenSum + g.exp.count + g.exp.boolSum;
+  assert(walkTotal == expectedSum, "json kernel: the walked checksum disagrees with the generator's tally");
+  walkTotal
+}
+
+fn main() -> i32 {
+  println("checksum ${json_checksum(bytes_target())}");
+  0
+}

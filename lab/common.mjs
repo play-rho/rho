@@ -75,6 +75,108 @@ export function kernelByName(name) {
   return kernel;
 }
 
+/**
+ * The compute-kernel lane (todo 20's Measurement row): the browser-compute
+ * shapes the four numeric kernels above don't cover — FFT, image resize and
+ * JSON parsing. Each exists twice over the same algorithm and the same
+ * deterministic input generation (`lab/kernels/<name>.rho` and `.mjs`; no
+ * Rust column, and the record lives in `results/compute-baseline.json`
+ * beside — not inside — the four-kernel baseline the site renders). All
+ * three self-check their results in code inside the timed unit (an N=8
+ * direct-DFT comparison, a hand-checkable 4x4 downscale, a parsed-tree walk
+ * against the generator's own tally), so a wrong kernel cannot print a
+ * checksum. The same LCG drives every input; the checksums are exact
+ * (integer, or bit patterns summed with 64-bit wrap), so any divergence
+ * between the implementations is a real semantic difference and fails the
+ * run.
+ */
+export const COMPUTE_KERNELS = [
+  {
+    name: "fft",
+    description: "iterative radix-2 Cooley-Tukey FFT, f64 re/im",
+    params: "65536 points, forward transform in place",
+    smallParams: "1024 points, forward transform in place",
+    defaults: { points: 65536 },
+    small: { points: 1024 },
+    sizeKeys: ["points"],
+    checksumKind: "sum of the raw f64 bit patterns of the outputs (exact integer, 64-bit wrap)",
+  },
+  {
+    name: "resize",
+    description: "separable box-then-bilinear downscale of an RGBA8 buffer",
+    params: "1024x1024 -> 256x256 (box by 2, then bilinear)",
+    smallParams: "256x256 -> 64x64 (box by 2, then bilinear)",
+    defaults: { width: 1024, height: 1024 },
+    small: { width: 256, height: 256 },
+    sizeKeys: ["width", "height"],
+    checksumKind: "sum of the final RGBA bytes (exact integer)",
+  },
+  {
+    name: "json",
+    description: "JSON parsing through std/json plus a tree walk",
+    params: "~1 MiB generated document (objects, arrays, strings, numbers, nesting)",
+    smallParams: "~64 KiB generated document (objects, arrays, strings, numbers, nesting)",
+    defaults: { bytes_target: 1048576 },
+    small: { bytes_target: 65536 },
+    sizeKeys: ["bytes_target"],
+    checksumKind: "the walk total: int values, float bit patterns, string and key byte lengths, node count, true-count (exact integer, 64-bit wrap)",
+  },
+];
+
+export function computeKernelByName(name) {
+  const kernel = COMPUTE_KERNELS.find((k) => k.name === name);
+  if (!kernel) throw new Error(`unknown compute kernel: ${name}`);
+  return kernel;
+}
+
+/** The toolchain's std directory, the builtin dependency's root. */
+export const STD_ROOT = fileURLToPath(new URL("../std/", import.meta.url));
+
+/**
+ * The compileProject options that route imports through the builtin `std`
+ * dependency — the route every host registers (the CLI's own): `std/json`
+ * resolves into the toolchain's std directory, the routed unit's own
+ * relative imports ride its directory. `compiler.compileProject(source,
+ * stdCompileOptions()).result` is the CompileResult.
+ */
+export function stdCompileOptions() {
+  const kernelsDir = fileURLToPath(new URL("./kernels/", import.meta.url));
+  return {
+    path: `${kernelsDir}compute-kernel.rho`,
+    resolve: (p, importingFile) => {
+      const target = p.startsWith("/")
+        ? p
+        : `${importingFile.slice(0, importingFile.lastIndexOf("/") + 1)}${p}`;
+      try {
+        return readFileSync(target, "utf8");
+      } catch {
+        return null;
+      }
+    },
+    scopes: [{ dir: kernelsDir, dependencies: [{ name: "std", root: STD_ROOT }] }],
+  };
+}
+
+/**
+ * Compile and instantiate a rho program whose imports route through the
+ * builtin `std` dependency. `compiler` must expose `compileProject` and
+ * `instantiateRho` (the built @play-rho/compiler). stdout is collected into
+ * `captured.text`; the caller invokes `instance.exports.main()` itself so
+ * it can time the call.
+ */
+export async function instantiateRhoProgramWithStd(compiler, source) {
+  const compiled = compiler.compileProject(source, stdCompileOptions()).result;
+  if (!compiled.ok || !compiled.wasm) {
+    const details = compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; ");
+    throw new Error(`rho kernel failed to compile: ${details}`);
+  }
+  const captured = { text: "" };
+  const instance = await compiler.instantiateRho(compiled.wasm.slice(), (chunk, fd) => {
+    if (fd === 1) captured.text += chunk;
+  });
+  return { compiled, instance, captured };
+}
+
 const LAB_DIR = fileURLToPath(new URL("./", import.meta.url));
 
 export function readRhoKernel(name) {
