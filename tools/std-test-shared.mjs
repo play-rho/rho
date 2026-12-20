@@ -1,0 +1,179 @@
+// The shared drivers and oracles for the std library tests, split out of
+// tools/std.test.mjs (todo 54): every std-tests-*.test.mjs file compiles
+// and runs its drivers through the real pipeline (multi-file projects
+// importing the std sources), runs them in wasm, and checks the results
+// from the Node side. The group files import these helpers by name; the
+// float-spelling and alpha-compositing oracles at the bottom serve
+// several groups (rhoFloat backs f32str and the font/parse/scale pins,
+// the alpha twins back both image and design).
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  compileProject,
+  instantiateRho,
+  rhoClockGroupFor,
+} from "../packages/compiler/dist/src/index.js";
+
+export const root = fileURLToPath(new URL("../", import.meta.url));
+export const stdDir = join(root, "std");
+export const testsDir = join(stdDir, "tests");
+
+/**
+ * Compile + run one driver (or generated source) through the real pipeline.
+ * `withClock` binds the built-in host clock (`rhoClockGroupFor` — the exact
+ * `rho_clock` group the wasm declares) for the drivers whose units read it;
+ * every other driver instantiates from the plain shim, exactly as before.
+ * `extraOpts` merges additional instantiateRho options (the securerandom
+ * driver's `rho_securerandom` group rides this).
+ */
+export async function runDriver(source, entryPath, withClock = false, extraOpts = undefined) {
+  const project = compileProject(source, {
+    path: entryPath,
+    resolve: (p, importingFile) => {
+      try {
+        return readFileSync(join(dirname(importingFile), p), "utf8");
+      } catch {
+        return null;
+      }
+    },
+  });
+  assert.equal(
+    project.result.ok,
+    true,
+    `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+  );
+  assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+  const opts = { ...(withClock ? { imports: rhoClockGroupFor(project.result.wasm) } : {}), ...extraOpts };
+  const stdout = { text: "" };
+  const instance = await instantiateRho(
+    project.result.wasm.slice(),
+    (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    },
+    undefined,
+    Object.keys(opts).length > 0 ? opts : undefined,
+  );
+  instance.exports.main();
+  const live = instance.exports.__rho_live_objects();
+  assert.equal(live, 0, "__rho_live_objects() must be 0 after main()");
+  return stdout.text;
+}
+
+export function driverLines(name, withClock = false, extraOpts = undefined) {
+  return runDriver(readFileSync(join(testsDir, name), "utf8"), join(testsDir, name), withClock, extraOpts);
+}
+
+/** rho's float printing is the shortest round-trip form; parse it back. */
+export function toNum(line) {
+  if (line === "inf") return Infinity;
+  if (line === "-inf") return -Infinity;
+  if (line === "nan") return NaN;
+  return Number(line);
+}
+
+const f64 = new Float64Array(2);
+const u32 = new Uint32Array(f64.buffer);
+export function toBits(v) {
+  f64[0] = v;
+  return (BigInt(u32[1] >>> 0) << 32n) | BigInt(u32[0] >>> 0);
+}
+/** ulp distance between two doubles (0 when identical incl. signed zeros). */
+export function ulpDiff(a, b) {
+  if (Object.is(a, b)) return 0;
+  if (a !== a && b !== b) return 0;
+  if (a === 0 && b === 0) return 0;
+  let ba = toBits(a);
+  let bb = toBits(b);
+  if (ba < 0n) ba = -ba;
+  if (bb < 0n) bb = -bb;
+  return Number(ba > bb ? ba - bb : bb - ba);
+}
+
+// Deterministic LCG so the seeded grids never flake.
+export function makeRandom(seed) {
+  let s = seed;
+  return () => {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    return s / 0x80000000;
+  };
+}
+
+
+// The alpha laws' JS twins (the exact integer model the compositor runs):
+// round-half-up quantize, the (a*b + 127) / 255 compose, and the one
+// source-over channel step.
+export const jsAlphaOf = (op) => Math.trunc(op * 255 + 0.5);
+export const jsCombineAlpha = (a, b) => Math.floor((a * b + 127) / 255);
+export const jsBlendChannel = (s, d, ea) => Math.floor((s * ea + d * (255 - ea) + 127) / 255);
+
+// rho's f32 printer answers the shortest decimal that reads back as the
+// same f32; this reproduces that spelling from the f64 view of the value
+// (String() of the f64 alone would carry f32-invisible digits).
+export function f32str(v) {
+  const f = Math.fround(v);
+  for (let p = 1; p <= 9; p++) {
+    const s = f.toPrecision(p);
+    if (Math.fround(Number(s)) === f) {
+      return rhoFloat(Number(s));
+    }
+  }
+  return rhoFloat(f);
+}
+
+// rho's float text — the compiler's fmt_float law: shortest round-trip
+// digits; an integral value spells with a trailing ".0"; the scientific
+// layout d[.ddd]e[-]exp (no '+', no zero padding) takes over when the
+// decimal exponent of the leading digit sits below -4 or at 16 and
+// beyond. The JS shortest form agrees digit for digit except in
+// exponent territory, which the expansion below unwinds into plain
+// digits before the layout law re-applies.
+export function rhoFloat(v) {
+  if (Object.is(v, -0)) return "-0.0";
+  if (v === 0) return "0.0";
+  let s = String(v);
+  if (s.includes("e")) {
+    const m = s.match(/^(-?)(\d+\.?\d*)e([+-])(\d+)$/);
+    const digits = m[2].replace(".", "");
+    const dotAt = m[2].indexOf(".");
+    const frac = dotAt < 0 ? 0 : m[2].length - dotAt - 1;
+    const exp = Number(m[4]) * (m[3] === "+" ? 1 : -1) - frac;
+    const body = exp >= 0 ? digits + "0".repeat(exp) : "0." + "0".repeat(-exp - 1) + digits;
+    s = m[1] + body;
+  }
+  const neg = s.startsWith("-");
+  const body = neg ? s.slice(1) : s;
+  const dot = body.indexOf(".");
+  let digits;
+  let exp;
+  if (dot < 0) {
+    digits = body;
+    exp = body.length - 1;
+  } else if (body.startsWith("0.")) {
+    const stripped = body.slice(2).replace(/^0+/, "");
+    exp = -1 - (body.length - 2 - stripped.length);
+    digits = stripped;
+  } else {
+    digits = body.replace(".", "");
+    exp = body.slice(0, dot).length - 1;
+  }
+  if (exp >= 16 || exp < -4) {
+    let mant = digits.replace(/0+$/, "");
+    if (mant.length === 0) mant = "0";
+    const head = mant.length === 1 ? mant : `${mant[0]}.${mant.slice(1)}`;
+    return `${neg ? "-" : ""}${head}e${exp}`;
+  }
+  // Fixed layout from digits + decimal exponent: the point sits after
+  // exp+1 digits; the value is integral when every digit is left of it.
+  let text;
+  if (exp < 0) {
+    text = `0.${"0".repeat(-exp - 1)}${digits}`;
+  } else if (digits.length > exp + 1) {
+    text = `${digits.slice(0, exp + 1)}.${digits.slice(exp + 1)}`;
+  } else {
+    text = digits + "0".repeat(exp + 1 - digits.length);
+  }
+  return (neg ? "-" : "") + text + (text.includes(".") ? "" : ".0");
+}

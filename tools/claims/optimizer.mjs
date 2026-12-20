@@ -1,0 +1,824 @@
+// The optimizer recognition pins: the perf claims stay structurally
+// true — the emitted wasm's shapes are counted and pinned so a silent
+// regression goes red.
+//
+// Part of the claimcheck registry: tools/claim-registry.mjs assembles the
+// one P array from these area files, in registry order.
+
+// Each probe: name, source, expected stdout (string, may be ""), expected
+// main() return. Markers in the expected-output slot ("RCCOUNT",
+// "TRAP-KIND", "EXTERN-RUN", "PROJECT <unit>", "STDDEP …", "REPORT")  select the
+// specialized passes the runner in tools/claimcheck.mjs carries.
+
+export const optimizer = [
+  // ---- optimizer recognition: the perf claims stay structurally true ----
+  // The OPT sentinel compiles a program whose shape an optimizer must
+  // rewrite and a semantically identical twin whose shape it must refuse,
+  // then pins the structural difference: the body-count delta and the code
+  // section's byte gap. No timing — a red here means the recognizer stopped
+  // firing (silent perf rot) or fired wrongly (a miscompile).
+  //
+  // The bulk-fill rewrite: a fresh array + a counting push loop storing one
+  // constant becomes one fill_new call. The loop's bound must come from
+  // BEFORE the allocation (a parameter here — the recognition refuses any
+  // span write outside the counter's own init chain, so a `let n = 200`
+  // between the alloc and the loop refuses). The twin's pushed value is
+  // COMPUTED, which the recognition refuses — a memory.fill paints one
+  // byte, so only a uniform constant is expressible. The perf12 computed-fill
+  // pre-sizing pass DOES take that twin (it is exactly the computed-fill
+  // family), so the twin no longer carries the push helper bodies and the
+  // body sets now tie; the remaining byte gap isolates the one-instruction
+  // memory.fill against the twin's store loop (measured 2026-12-17, contended
+  // box; pages and bytes are deterministic so the number is exact).
+  ["opt/bulkfill-fires",
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+      maxBodyDelta: 0, wantTwinBytesMore: 20 }],
+  // The computed-fill pre-sizing rewrite (presize.ts): a fresh array + a
+  // counting push loop storing one COMPUTED scalar per iteration becomes one
+  // exact-capacity constructor call (`*_new_cap`) plus bounds-proven element
+  // stores, with the length written once after the loop. This is the shape
+  // bulkfill refuses (a computed value cannot paint through memory.fill) —
+  // the lab fir/fnv fills — and its twin refuses the rewrite the same way
+  // bulkfill's own recognition does: the bound is written between the
+  // allocation and the loop, so the constructor's capacity argument would not
+  // be the value the condition sees. The firing side retires the push helper
+  // bodies the twin keeps; the store loop it gains is emitter-inlined per
+  // site, so the code-section gap is measured, not assumed (the LCG
+  // recurrence unroll also composes on the firing side only when the value
+  // rides an LCG recurrence — the value below is deliberately recurrence-free
+  // so this probe pins presize alone; the unroll's own composition law rides
+  // the presize test suite's value-identity twin).
+  ["opt/presize-fires",
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 2 - 1);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let bound = len;\n  let mut i = 0;\n  while i < bound {\n    a.push(i * 2 - 1);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+      maxBodyDelta: -1 }],
+  // Induction-address strength reduction: the affine site (`a.get(i)`, hoist
+  // claimed, index m*i+R) reads one address register; the twin's index is
+  // data-dependent (`(i * 7) % 200` — the modulo leaves affine form), so its
+  // address chain stays and it carries the extra index computation besides.
+  // The array is all zeros either way, so the sums agree exactly.
+  ["opt/strength-fires",
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get((i * 7) % 200);\n  }\n  return sum;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 16 }],
+  // The frozen-copy law (strength.ts): a write-once copy of the induction
+  // created BEFORE the loop (`let j = i`) snapped the induction's ENTRY
+  // value, so the site's index never steps — the register walk must refuse
+  // it and the per-access address must stay. resolve() used to descend
+  // through the copy, alias the live induction, and walk the frozen site at
+  // the induction's rate: this program then read a[1],a[2],a[3] (60) instead
+  // of a[1] three times (30).
+  ["opt/strength-frozen-copy-refused",
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(6);\n  let mut i = 1;\n  let j = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(j);\n    i += 1;\n  }\n  s\n}\n',
+    "", 30],
+  // The frozen base in a COMBINATION index (`a.get(base + i)`): the base
+  // atom stays a loop-invariant prologue term while only `i` steps, so the
+  // register walks at 1x from base. resolve() used to fold the frozen copy
+  // into the live induction and walk at 2x from the entry, reading past the
+  // true indices: this program must read a[2],a[3],a[4] = 90.
+  ["opt/strength-frozen-base-value",
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(6);\n  let mut i = 1;\n  let base = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(base + i);\n    i += 1;\n  }\n  s\n}\n',
+    "", 90],
+  // The perf half of the frozen-base case, pinned structurally: the frozen
+  // atom must keep the site ELIGIBLE — the combination's register fires and
+  // the rewritten site carries an addrLocal. A regression that simply
+  // refuses frozen atoms (behaviorally safe — the value probe above stays
+  // green) would silently drop the walk; this shape check catches it.
+  ["opt/strength-frozen-base-irshape",
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(6);\n  let mut i = 1;\n  let base = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(base + i);\n    i += 1;\n  }\n  s\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        expect(main !== undefined, true, "main present");
+        let annotated = 0;
+        let total = 0;
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "call" && instr.func.includes("array_get")) {
+              total += 1;
+              if (instr.addrLocal !== undefined) annotated += 1;
+            }
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        walk(main.body);
+        expect(total, 1, "one array_get site in main");
+        expect(annotated, 1, "the frozen-base combination site keeps its register (addrLocal)");
+      } }],
+  // The for spellings are recognized: `for v in a` const-initializes its
+  // cursor temp and `for i in a..b` copies the start temp in — spellings the
+  // counting proof always chased but the interval law and the strength pass
+  // used to refuse. The firing side elides AND strength-reduces the implicit
+  // element read; the twin's computed index refuses both, keeping the check
+  // and the index arithmetic. The twin's bound is a LOCAL so both sides
+  // unroll (unroll.ts refuses a const bound) and the byte gap isolates the
+  // elision+strength work instead of mixing in the unroll's duplication
+  // (measured gap 214 bytes with both unrolled; pinned at 150).
+  ["opt/forin-recognized",
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for v in a {\n    sum += v;\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  let n = 200;\n  let mut k = 0;\n  while k < n {\n    sum += a.get((k * 7) % 200);\n    k += 1;\n  }\n  return sum;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 150 }],
+
+  // The const-bound range loop: `for i in 0..200` elides through the build
+  // law + interval recognition of the copy-init cursor. No byte pin here on
+  // purpose: the elided check and the strength register's prologue nearly
+  // cancel (measured gap 3 bytes either way), so the claim this probe pins
+  // is structural — same body count, the twin's `| 0` spelling refusing —
+  // with the rename itself pinned by the bounds suite.
+  ["opt/for-range-recognized",
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i | 0);\n  }\n  return sum;\n}\n',
+      wantBodiesDelta: 0 }],
+  // The zip conjunction: `k < a.len() && k < b.len()` lowers to a
+  // short-circuit `if` in the condition block, and the min law it implies —
+  // every body entry observed both comparisons true, either receiver's own
+  // length bounds its sites — renames the pre-step bare-counter sites on
+  // both receivers. The twin's `| 0` index refuses, keeping both checks
+  // (measured gap 60 bytes; pinned at 40). The POST-step refusal twin is the
+  // trap probe in the bounds suite, which must still trap.
+  ["opt/zip-fires",
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k) + b.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k | 0) + b.get(k | 0);\n    k += 1;\n  }\n  return sum;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 40 }],
+  // The length-read collapse (hoist.ts): a condition-spelled
+  // `while k < a.len()` qualifies the header-neutrality hoist, and the
+  // per-iteration len call in the condition is REPLACED by a copy of the
+  // hoisted length local — after coalescing the comparison names the
+  // hoisted local directly and no call survives inside the condition (the
+  // shape the hand-hoisted `let n = a.len(); while i < n` spelling emits).
+  // The IR-shape check reads the compile result's IR; a red means the
+  // collapse stopped firing (the per-iteration call is back: silent perf
+  // rot) or the comparison drifted off the hoisted word (a miscompile).
+  ["opt/condlen-collapse-irshape",
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() {\n    sum += a.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        const loop = main.body.find((ins) => ins.k === "while");
+        expect(loop !== undefined, true, "the read loop is present");
+        const scan = (instrs, out) => {
+          for (const ins of instrs) {
+            if (ins.k === "call") out.push(ins);
+            if (ins.k === "if") scan(ins.then, out), scan(ins.else, out);
+            if (ins.k === "while") scan(ins.condInstrs, out), scan(ins.body, out);
+            if (ins.k === "blockScope") scan(ins.body, out);
+          }
+        };
+        const condCalls = [];
+        scan(loop.condInstrs, condCalls);
+        expect(condCalls.length, 0, "no call survives in the collapsed condition");
+        const hoisted = main.body.find((ins) => ins.k === "loadField" && ins.offset === 12);
+        expect(hoisted !== undefined, true, "the prologue hoists the length word");
+        const cmp = loop.condInstrs.find((ins) => ins.k === "binop" && ins.op === "lt");
+        expect(cmp !== undefined, true, "the condition keeps its comparison");
+        expect(cmp.lhs === hoisted.dst || cmp.rhs === hoisted.dst, true,
+          "the comparison reads the hoisted length local directly");
+        const bodyCalls = [];
+        scan(loop.body, bodyCalls);
+        const get = bodyCalls.find((c) => c.func.includes("array_get"));
+        expect(get !== undefined, true, "the element access stays (the emitter expands it)");
+        expect(get.func.includes("_unchecked"), true, "the access is bounds-elided");
+        expect(get.hoistedLen, hoisted.dst, "the access reads the same hoisted word");
+      } }],
+  // The refusal twin: one guarded push in the body (the guard keeps the
+  // program terminating) means the loop can change a header, so the hoist
+  // refuses it wholesale and the condition's len call keeps re-reading the
+  // live length every iteration. A red means the refusal stopped working —
+  // the collapse firing here would freeze a length the loop grows.
+  ["opt/condlen-push-keeps-call",
+    'fn fill(len: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let mut a = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() {\n    sum += a.get(k);\n    if sum > 1000000 {\n      a.push(1);\n    }\n    k += 1;\n  }\n  return sum;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        const loop = main.body.find((ins) => ins.k === "while");
+        const scan = (instrs, out) => {
+          for (const ins of instrs) {
+            if (ins.k === "call") out.push(ins);
+            if (ins.k === "if") scan(ins.then, out), scan(ins.else, out);
+            if (ins.k === "while") scan(ins.condInstrs, out), scan(ins.body, out);
+            if (ins.k === "blockScope") scan(ins.body, out);
+          }
+        };
+        const condCalls = [];
+        scan(loop.condInstrs, condCalls);
+        expect(condCalls.length, 1, "the condition keeps its per-iteration len call");
+        expect(condCalls[0].func, "rho_array_len_b", "the len call survives");
+        expect(condCalls[0].borrowRecv, true, "borrowed, as rc-insert picked it");
+        const allCalls = [];
+        scan(main.body, allCalls);
+        expect(allCalls.some((c) => c.hoistedLen !== undefined || c.hoistedPtr !== undefined), false,
+          "no hoist annotation anywhere in the refused loop");
+      } }],
+  // The string flavor: `rho_str_len` is the one collection len the emitter
+  // does not expand in place, so a condition-spelled string loop used to pay
+  // a real runtime call every iteration. The collapse turns it into one
+  // prologue load — this probe pins the VALUE and the zero-leak law (the
+  // deleted call was borrowed, so no drop moved): 100 characters, hits =
+  // sum(0..99).
+  ["opt/condlen-strlen-run",
+    'fn count(s: string) -> i32 {\n  let mut hits = 0;\n  let mut i = 0;\n  while i < s.len() {\n    hits += i;\n    i += 1;\n  }\n  hits\n}\nfn main() -> i32 {\n  let mut s = "";\n  let mut k = 0;\n  while k < 10 {\n    s = s + "abcdefghij";\n    k += 1;\n  }\n  count(s)\n}\n',
+    "", 4950],
+  // Const-at-use inlining: write-once const temps ride the reader's operand
+  // position (shift amounts, element-set values, call arguments) instead of
+  // round-tripping through a local. The value law, not the byte count, is
+  // the guard here: a planned-away const whose slot some site still reads
+  // would store or compute a zero — 15844108 decays to noise immediately.
+  // The channel shape is the fill loops' (state >> 16) & 255 with the 16
+  // produced into a temp the pair fold cannot serve (non-commutative rhs).
+  ["opt/const-use-fires",
+    'fn channel(state: i32) -> i32 { (state >> 16) & 255 }\nfn fill(len: i32, seed: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut state = seed;\n  let mut i = 0;\n  while i < len {\n    state = state * 1664525 + 1013904223;\n    buf.push((state >> 16 & 255) as byte);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len { s += buf.get(j) as i64; j += 1; }\n  s\n}\nfn main() -> i32 {\n  let mut b: Bytes = Bytes.new();\n  b.push(1);\n  b.set(0, 300);\n  let mut xs: Array[i32] = Array.new();\n  xs.push(5); xs.push(6);\n  xs.set(1, 80);\n  return channel(-1214321559) * 100000 + (b.get(0) as i32) * 1000 + xs.get(1) + fill(10, 42) as i32 % 97;\n}\n',
+    "", 15844108],
+  // Set/setBytes value reposition (the perfcoal3 lane): the store's value
+  // operand is the tip of a straight-line single-use chain (the mask
+  // `state >> 16 & 255` -> byte-cast chain), and the whole chain re-emits
+  // inside the store expansion at the value operand position, after the
+  // address push — the per-channel set/get round-trip disappears. This
+  // probe pins the firing side against its refusal twin: the twin spells
+  // the same value through a user local (`let v = ...; buf.set(i2, v)`),
+  // which is not a temp, so nothing repositions there and both sides must
+  // produce the identical checksum with zero leaks. The firing side is the
+  // SMALLER module: the twin keeps the chain tip's set/get round-trip per
+  // store (measured gap 20 bytes; pinned at 12). A red means the
+  // reposition stopped firing (silent perf rot) or changed a value
+  // (miscompile).
+  ["opt/setride-fires",
+    'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    let v = (state >> 16 & 255) as byte;\n    buf.set(i2, v);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 12 }],
+  // The chain ride's widened walk (the perf11 lane): the fill group's
+  // recurrence chains (`state * 1664525 + 1013904223` per channel) ride
+  // WHOLE into each store's expansion — the walk crosses the sibling
+  // channels' pure segments and the earlier unchecked stores, so channels
+  // one to three lose their `local.set`/`local.get` round-trip entirely
+  // (the last channel keeps it: the loop tail's `state` write-back reads
+  // its temp, which the member law refuses). This probe pins the firing
+  // side against the same user-local twin as opt/setride-fires, at a
+  // length whose second group iteration must cross a store: the twin must
+  // be at least 24 bytes larger (measured gap 32; without the crossing the
+  // gap collapses to ~8, so a red here means the widened walk stopped
+  // crossing stores — silent perf rot).
+  ["opt/chainride-fires",
+    'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(16);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    let v = (state >> 16 & 255) as byte;\n    buf.set(i2, v);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(16);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 24 }],
+  // The LCG recurrence rewrite: `state = state * 1664525 + 1013904223` plus
+  // one byte-element store in a counting loop becomes a 4x group advanced by
+  // the exact a^k/c^k i32-ring constants plus a verbatim tail — the
+  // attribution lab's first-ranked lever (luma -34% measured at source
+  // level). This probe pins the CORRECTNESS half: both sides must produce
+  // the identical checksum with zero leaks. No byte pin on purpose — the
+  // rewrite is a RUNTIME shape and deliberately duplicates the store segment
+  // (the firing side is ~500 bytes larger here); the structural fingerprint
+  // (4 group stores + 1 tail store) is pinned by lcgunroll.test.ts, and the
+  // twin — the multiplier read through a call — is the shape the constants
+  // derivation refuses.
+  ["opt/lcg-fires",
+    'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * mult() + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn mult() -> i32 {\n  return 1664525;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+      wantBodiesDelta: 0 }],
+  // The counting-loop 2x unroll: a fir-shaped reduction loop (`s += x * y`
+  // over element gets in a counting loop) becomes a group loop with both body
+  // copies under one condition and one `k += 2`, plus the verbatim tail —
+  // the perf-attribution lab's second-ranked lever. This probe pins the
+  // SHAPE half: the firing side must actually duplicate the body (its code
+  // section is larger than the refused twin's — the unroll trades bytes for
+  // loop control), with no new function bodies (the growth is the loop body,
+  // not helpers), and both sides must produce the identical checksum with
+  // zero leaks (the copies preserve the exact op order, so f32 sums are
+  // bit-exact). The twin's never-taken `break` makes the body non-flat, which
+  // the shape law refuses; the coalescing and strength passes still fire on
+  // BOTH sides (they are orthogonal levers), so the gap here isolates the
+  // unroll. Measured gap 147 bytes; pinned at 100.
+  ["opt/tap-unroll-fires",
+    'fn sum(n: i32) -> i64 {\n  let mut a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn sum(n: i32) -> i64 {\n  let mut a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    if k == 2147483647 {\n      break;\n    }\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+      // wantSelfBytesMore re-taken 2026-12-19 (const-at-use inlining): the
+      // fold removes a const+set+get round-trip per constant site, and the
+      // unrolled side carries far more of them (32 tap copies) than the
+      // guarded twin, so the duplication delta moved 100 -> 97. The unroll
+      // still duplicates (bodies delta 0 pinned below); 90 keeps the same
+      // tripwire with the fold's savings banked.
+      wantBodiesDelta: 0, wantSelfBytesMore: 90 }],
+  // The cloned group's coalesced shape (the temp-local coalescing lever the
+  // fill clones used to block): the group clones now privately own every
+  // non-heap temp they write, so the write-once law holds and coalescing
+  // folds every copy — the group body carries NO loadLocal and exactly ONE
+  // state write (the s4 store-back; the first cut cloned the recurrence's
+  // step chain into every element segment: four dead `state = ...` writes
+  // per group reading an UNINITIALIZED temp, ~56 dead wasm ops per 4 bytes
+  // in luma and fir's fills). A red means the clone shape regressed to
+  // aliased temps (silent perf rot) or the dead step chain returned.
+  // The slice bounds elision's firing shape (bounds.ts's slice law): the
+  // gap-spelled `let n = s.len(); while i < n` loop over a view DELETES the
+  // inline check group — the module's ONLY __rho_trap call left is the
+  // view creation's bounds check, no trap sits inside any while body, and
+  // the unchecked element read survives. A red means either the recognizer
+  // stopped firing (the check groups came back: silent perf rot) or it
+  // deletes beyond its proof (the creation check vanished: a miscompile).
+  // The kept-check twin's live trap is bounds/slice-poststep-traps above.
+  ["opt/slicebounds-irshape",
+    'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(3); a.push(1); a.push(4); a.push(1);\n  let s = a[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n  }\n  acc * 10 + s.len()\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        expect(main !== undefined, true, "main present");
+        let loopTraps = 0;
+        let totalTraps = 0;
+        let uncheckedGets = 0;
+        const walk = (instrs, inLoop) => {
+          for (const ins of instrs) {
+            if (ins.k === "call") {
+              if (ins.func === "__rho_trap") { totalTraps++; if (inLoop) loopTraps++; }
+              if (String(ins.func).startsWith("rho_array_get_unchecked")) uncheckedGets++;
+            } else if (ins.k === "if") { walk(ins.then, inLoop); walk(ins.else, inLoop); }
+            else if (ins.k === "while") { walk(ins.condInstrs, true); walk(ins.body, true); }
+            else if (ins.k === "blockScope") walk(ins.body, inLoop);
+          }
+        };
+        walk(main.body, false);
+        expect(loopTraps, 0, "no check group inside any while body");
+        expect(uncheckedGets >= 1, true, "the unchecked element read remains");
+        expect(totalTraps, 1, "exactly the view creation's bounds check remains");
+      } }],
+  // The field-path twin of opt/slicebounds-irshape: the view comes off a
+  // struct field, and the elision must fire on it the same way — one trap
+  // total (the creation check), none inside any while body, the unchecked
+  // read surviving. A red means field-path views lost the elision (silent
+  // perf rot) or the creation check vanished (a miscompile). The kept-check
+  // twin's live trap is bounds/slice-fieldpath-poststep-traps above.
+  ["opt/slicebounds-fieldpath-irshape",
+    'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let s = img.data[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n  }\n  return acc * 10 + s.len();\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        expect(main !== undefined, true, "main present");
+        let loopTraps = 0;
+        let totalTraps = 0;
+        let uncheckedGets = 0;
+        const walk = (instrs, inLoop) => {
+          for (const ins of instrs) {
+            if (ins.k === "call") {
+              if (ins.func === "__rho_trap") { totalTraps++; if (inLoop) loopTraps++; }
+              if (String(ins.func).startsWith("rho_array_get_unchecked")) uncheckedGets++;
+            } else if (ins.k === "if") { walk(ins.then, inLoop); walk(ins.else, inLoop); }
+            else if (ins.k === "while") { walk(ins.condInstrs, true); walk(ins.body, true); }
+            else if (ins.k === "blockScope") walk(ins.body, inLoop);
+          }
+        };
+        walk(main.body, false);
+        expect(loopTraps, 0, "no check group inside any while body");
+        expect(uncheckedGets >= 1, true, "the unchecked element read remains");
+        expect(totalTraps, 1, "exactly the field-path creation's bounds check remains");
+      } }],
+  ["opt/lcg-coalesced-irshape",
+    'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const fn = ir.funcs.find((f) => f.name === "fill");
+        expect(fn !== undefined, true, "fill present");
+        const stateLocal = fn.locals.findIndex((l) => l.name === "state");
+        expect(stateLocal >= 0, true, "the state local present");
+        let group = null;
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k !== "while") continue;
+            let sets = 0;
+            const scan = (list) => {
+              for (const i of list) {
+                if (i.k === "call" && String(i.func).includes("array_set")) sets++;
+                if (i.k === "while") { scan(i.condInstrs); scan(i.body); }
+                if (i.k === "if") { scan(i.then); scan(i.else); }
+              }
+            };
+            scan(instr.body);
+            if (sets === 4) group = instr;
+            walk(instr.condInstrs);
+            walk(instr.body);
+          }
+        };
+        walk(fn.body);
+        expect(group !== null, true, "the 4-store group loop present");
+        expect(group.body.filter((i) => i.k === "storeLocal" && i.dst === stateLocal).length, 1,
+          "exactly one state write in the group (the s4 store-back)");
+        expect(group.body.filter((i) => i.k === "loadLocal").length, 0,
+          "every copy in the group folded: no loadLocal survives coalescing");
+      } }],
+  // The sign-fix fold: `b = x as i64; if x < 0 { b += 2^32 }`
+  // IS i64.extend_i32_u — the comparison, its zero constant and the whole
+  // if are not emitted, so the branch (a coin flip on random data) leaves
+  // the loop. The twin spells the identical value with `bits <= -1`, which
+  // the fold's law (lt against the constant zero) refuses, so the twin
+  // keeps the branch and must be the LARGER module. A red means the fold
+  // stopped firing (silent perf rot) or changed a value (miscompile).
+  ["opt/signfix-fires",
+    'fn sum(n: i32) -> i64 {\n  let mut total: i64 = 0;\n  let mut i = 0;\n  while i < n {\n    let f: f32 = i as f32 * 1.5 - 100.0;\n    let bits = f.toBits();\n    let mut b: i64 = bits as i64;\n    if bits < 0 {\n      b += 4294967296;\n    }\n    total += b;\n    i += 1;\n  }\n  total\n}\nfn main() -> i32 {\n  let x = sum(50);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn sum(n: i32) -> i64 {\n  let mut total: i64 = 0;\n  let mut i = 0;\n  while i < n {\n    let f: f32 = i as f32 * 1.5 - 100.0;\n    let bits = f.toBits();\n    let mut b: i64 = bits as i64;\n    if bits <= -1 {\n      b += 4294967296;\n    }\n    total += b;\n    i += 1;\n  }\n  total\n}\nfn main() -> i32 {\n  let x = sum(50);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+      wantTwinBytesMore: 20 }],
+  // The walker-sharing law: two element-access sites whose
+  // address forms differ only by a constant share one strength-reduced
+  // register, the delta folded into the memarg offset (ir.ts addrOffset),
+  // anchored at the group's smallest constant so every offset is
+  // non-negative (a wrapped-negative memarg offset reads ~4 GiB ahead and
+  // traps). The unrolled 2-tap loop offers exactly the shape: two register
+  // walkers, and precisely the +4 offsets of the second tap of each pair.
+  // The IR-shape check reads the compile result's annotations; a red means
+  // the grouping stopped firing or an offset went negative (the trap law).
+  // The loop bound is the RUNTIME parameter on purpose: the
+  // full constant-trip unroll dissolves a `while k < 16` tap loop into
+  // straight-line copies whose constant-index sites the strength pass's
+  // static fold serves instead (no register exists — there is no loop), so
+  // the sharing law is pinned on the 2x-unrolled runtime-bound shape where
+  // the registers live.
+  // The constant-folding pass: without it, `x += k()` where
+  // `k() = 360.0 * pi() / 180.0` compiles ~35% larger than the literal
+  // spelling because nothing folds the inlined constants.
+  // The firing side is exactly that shape; the twin keeps BOTH f64 binops by
+  // making the multiplicand a loop-written opaque (the fold's own law refuses
+  // it), so the pair differs exactly where the fold fired. Both sides must
+  // return the same checksum with zero leaks (the folded constant is
+  // bit-for-bit what the runtime mul/div answers — 360*pi/180 === 2*pi in
+  // IEEE doubles), and the folded loop must be measurably SMALLER code than
+  // the mul/div twin (measured gap 50 bytes; pinned at 35). A red means the
+  // fold stopped firing (silent perf rot) or folded to a different value
+  // (miscompile).
+  // The accumulator-chain fusion (emit plan skipStore + producer-less
+  // skipGet pairs): a run of `acc = acc + p` sums keeps the running value on
+  // the operand stack — one `local.get acc` at the run's head, one
+  // `local.set acc` at its tail, the intermediate set/get round-trips gone.
+  // The twin interleaves a second (zero-valued, opaque) accumulator: the
+  // span between a skipped store and its consumer would then park the other
+  // chain's deferred sums, which fold into nothing of the next member —
+  // the INTERLEAVED-ACCUMULATORS law (the operand stack is LIFO across
+  // chains; the second chain's producer-less pop would grab the wrong
+  // chain's ride) refuses every step, so the twin keeps every round-trip.
+  // Both sides answer the same checksum with zero leaks; the fused side must
+  // be measurably smaller code (measured gap 225 bytes; pinned at 100).
+  ["opt/accfuse-fires",
+    'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(3); xs.push(5); xs.push(7);\n  let mut acc: i32 = 0;\n  acc += xs.get(0);\n  acc += xs.get(1);\n  acc += xs.get(2);\n  return acc;\n}\n',
+    "OPT",
+    { twin:
+        'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(3); xs.push(5); xs.push(7); xs.push(0); xs.push(0);\n  let mut acc: i32 = 0;\n  let mut n: i32 = 0;\n  acc += xs.get(0);\n  n += xs.get(3);\n  acc += xs.get(1);\n  n += xs.get(4);\n  acc += xs.get(2);\n  return acc + n;\n}\n',
+      maxBodyDelta: 0, wantTwinBytesMore: 100 }],
+  // The INTER-ACCUMULATOR transfer law: `a = a + x; s = s + a` matches the
+  // next-member shape through the commutative rhs, but the run's last kept
+  // store writes the OTHER accumulator — the head accumulator would never be
+  // written back and every later read of it would go stale. The plan scan
+  // refuses it (the tail store must write the same accumulator the head
+  // store writes). This exact shape is why the law exists: the pre-revert
+  // compiler fused it and answered 14 (a stale `a`) where the spelling
+  // demands 56*10+6 = 126 — recorded here so the refusal is a claim, not a
+  // memory.
+  ["opt/acc-transfer-refused",
+    'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(2); xs.push(2); xs.push(2);\n  let mut a: i32 = 0;\n  let mut s: i32 = 0;\n  a += xs.get(0);\n  s += a;\n  a += xs.get(1);\n  s += a;\n  a += xs.get(2);\n  s += a;\n  return s * 10 + a;\n}\n',
+    "", 126],
+  // The interleaved-accumulators refusal, as a value: three chains stepping
+  // in alternation keep every set/get round-trip (the span law refuses each
+  // chain), so the answers are the un-fused arithmetic — n=3, s=9.
+  ["opt/acc-interleave-refused",
+    'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(3); xs.push(1); xs.push(3); xs.push(1); xs.push(3);\n  let mut n: i32 = 0;\n  let mut s: i32 = 0;\n  n += xs.get(0);\n  s += xs.get(1);\n  n += xs.get(2);\n  s += xs.get(3);\n  n += xs.get(4);\n  s += xs.get(5);\n  return n * 10 + s;\n}\n',
+    "", 39],
+  // The while-condition inversion (emit plan invertCmp): the if-less while's
+  // condition producer emits inverted so the branch test drops its
+  // `i32.eqz` — one op per loop iteration in every kernel. The twin spells
+  // the same loop over f32: float `lt` and `ge` disagree on NaN operands
+  // (both false), so a float lt keeps its comparison and its eqz — the
+  // NaN law the inversion must respect. Both sides answer the same trip
+  // count; the inverted side must be measurably smaller code (measured gap
+  // 23 bytes; pinned at 12). A red means the inversion stopped firing or a
+  // float comparison started inverting (the NaN law broke).
+  ["opt/condinvert-fires",
+    'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(10);\n  let mut i: i32 = 0;\n  let mut t: i32 = 0;\n  while i < xs.get(0) {\n    t += 1;\n    i += 1;\n  }\n  return t;\n}\n',
+    "OPT",
+    { twin:
+        'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  xs.push(10.0);\n  let mut i: f32 = 0.0;\n  let mut t: i32 = 0;\n  while i < xs.get(0) {\n    t += 1;\n    i += 1.0;\n  }\n  return t;\n}\n',
+      maxBodyDelta: 0, wantTwinBytesMore: 12 }],
+  // The NaN half of the inversion law, as a value: a while whose float-lt
+  // condition is NaN at entry answers zero trips (NaN < 3.0 is false, the
+  // same answer the un-inverted eqz spelling gives). A build that inverted
+  // the float lt would spin until the program's own guard trips and answer
+  // 5 — red.
+  ["opt/condinvert-nan-refused",
+    'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  xs.push(0.0);\n  let nan: f32 = 0.0 / xs.get(0);\n  let mut t: i32 = 0;\n  while nan < 3.0 {\n    t += 1;\n    if t > 5 { break; }\n  }\n  return t;\n}\n',
+    "", 0],
+  ["opt/constprop-folds",
+    'fn pi() -> f64 { 3.141592653589793 }\nfn deg2rad() -> f64 { 360.0 * pi() / 180.0 }\nfn main() -> i32 {\n  let mut x = 0.0;\n  let mut i = 0;\n  while i < 1000 { x += deg2rad(); i += 1; }\n  x as i32\n}\n',
+    "OPT",
+    { twin:
+        'fn pi() -> f64 { 3.141592653589793 }\nfn deg2rad(d: f64) -> f64 { d * pi() / 180.0 }\nfn main() -> i32 {\n  let mut x = 0.0;\n  let mut d = 360.0;\n  let mut i = 0;\n  while i < 1000 { x += deg2rad(d); d += 0.0; i += 1; }\n  x as i32\n}\n',
+      wantTwinBytesMore: 35 }],
+  // The folded IR shape of the same tax case, pinned exactly: main carries
+  // NO f64 mul/div anywhere (both folded), the one f64 constant the fold
+  // answers is 2*pi bit-exact (the correctly rounded double, not an
+  // intermediate), and no f64 const is writer-only — the pass's bounded
+  // cleanup must have removed the fold's own orphans (pi's literal and its
+  // carrier chain), leaving every remaining constant a reader. A red means
+  // the fold regressed to keeping the arithmetic or the orphan cleanup
+  // stopped cascading.
+  ["opt/constprop-irshape",
+    'fn pi() -> f64 { 3.141592653589793 }\nfn deg2rad() -> f64 { 360.0 * pi() / 180.0 }\nfn main() -> i32 {\n  let mut x = 0.0;\n  let mut i = 0;\n  while i < 5 { x += deg2rad(); i += 1; }\n  x as i32\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        expect(main !== undefined, true, "main present");
+        const instrs = [];
+        const walk = (list) => {
+          for (const instr of list) {
+            instrs.push(instr);
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        walk(main.body);
+        expect(instrs.some((i) => i.k === "binop" && i.wasm === "f64" && (i.op === "mul" || i.op === "div")), false,
+          "no f64 mul/div survives in main");
+        const f64consts = instrs.filter((i) => i.k === "const" && i.wasm === "f64").map((i) => i.value);
+        expect(f64consts.some((v) => Object.is(v, 6.283185307179586)), true,
+          "the folded 2*pi constant present, consts " + JSON.stringify(f64consts));
+        const reads = new Set();
+        for (const instr of instrs) {
+          for (const l of [instr.src, instr.lhs, instr.rhs, instr.init, instr.cond]) {
+            if (typeof l === "number") reads.add(l);
+          }
+          for (const a of instr.args ?? []) reads.add(a);
+        }
+        const writersOnly = instrs
+          .filter((i) => i.k === "const" && i.wasm === "f64" && !reads.has(i.dst))
+          .map((i) => i.value);
+        expect(writersOnly, [], "no writer-only f64 consts (the orphan cleanup ran), got " + JSON.stringify(writersOnly));
+      } }],
+  ["opt/walker-share-irshape",
+    'fn sum(n: i32) -> i64 {\n  let mut a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        // The perf12 computed-fill pre-sizing pass rewrites the fill loop's
+        // push into element stores, so the FILL loop now carries its own
+        // strength-annotated site (its own walker). This probe's law is the
+        // TAP loop's sharing — the two `a.get` sites on `a` walk two
+        // registers, not four — so the scan walks the tap loop's body only.
+        const sites = [];
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "call" && instr.addrLocal !== undefined) sites.push(instr);
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        const loops = [];
+        const findLoops = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "while") loops.push(instr);
+            if (instr.k === "if") findLoops(instr.then), findLoops(instr.else);
+            if (instr.k === "blockScope") findLoops(instr.body);
+          }
+        };
+        for (const fn of ir.funcs) findLoops(fn.body);
+        const taps = loops.find((l) => l.body.some((ins) => ins.k === "call" && ins.func.includes("array_get")));
+        expect(taps !== undefined, true, "the tap loop is present");
+        sites.length = 0;
+        walk(taps.condInstrs, sites);
+        walk(taps.body, sites);
+        expect(sites.length, 4, "four strength-annotated sites in the tap loop (2 taps x 2 arrays)");
+        expect(new Set(sites.map((x) => x.addrLocal)).size, 2, "two walkers, not four");
+        const offs = sites.map((x) => x.addrOffset ?? 0).sort((a, b) => a - b);
+        expect(JSON.stringify(offs), JSON.stringify([0, 0, 4, 4]), "offsets [0,0,4,4] — shared, non-negative");
+      } }],
+  // The push fast path: a scalar push loop's capacity check + store + length
+  // bump expand in place (the perf-attribution lab's third-ranked lever,
+  // ~-10% on fir); only a FULL array pays the runtime call, and the grow
+  // path stays in the callee. This probe pins the CORRECTNESS half: the
+  // firing side and the twin produce identical results with zero leaks, and
+  // neither side grows the module's body set (the expansion is in-place, no
+  // helper bodies move). No byte pin on purpose: the refused twin must push
+  // HEAP values (the expander's own gate — only scalar pushes expand), and a
+  // heap-valued twin drags in different runtime machinery, so any code-section
+  // gap mixes the type difference with the rewrite. (The expansion's own
+  // byte cost is small: fir's two push sites measure +96 bytes.)
+  ["opt/push-inline-fires",
+    'fn fill(n: i32) -> i64 {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i * 3);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j) as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(n: i32) -> i64 {\n  let mut a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push("x" + "y");\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j).len() as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+      maxBodyDelta: 0 }],
+  // The SIMD operand-copy fold (coalescing x std/simd): every v128/scalar
+  // operand temp is a write-once loadLocal copy the coalescing pass renames
+  // onto its producer's dst, so a splat/extract/replace-bearing body keeps
+  // ZERO loadLocal instructions and all three SIMD kinds read their
+  // operands directly. The enumeration MUST stay mirrored between the
+  // pass's two switches (splat/extract read src, replace reads src AND
+  // value): a count-without-rename or rename-without-count asymmetry could
+  // delete a copy while a read survives — a read of a never-written local —
+  // so the probe also pins the soundness invariant over EVERY function of
+  // the module (no local is read but never written; params exempt). A red
+  // means the fold stopped firing (the copies are back: silent perf rot) or
+  // the invariant broke (a deleted copy left a dangling read: miscompile).
+  ["opt/simd-coalesce-irshape",
+    'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 8 {\n    xs.push((i + 1) as f32);\n    i = i + 1;\n  }\n  let s = xs.loadF32x4(0);\n  let m = s.f32x4Mul(s);\n  let one = 2.0f32.f32x4Splat();\n  let a = m.f32x4Add(one);\n  let k = (7).i32x4Splat().i32x4ReplaceLane(1, 9);\n  (a.f32x4ExtractLane(0) + a.f32x4ExtractLane(3)) as i32 + k.i32x4ExtractLane(1)\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const countKinds = (fn) => {
+          const counts = {};
+          const walk = (instrs) => {
+            for (const instr of instrs) {
+              counts[instr.k] = (counts[instr.k] ?? 0) + 1;
+              if (instr.k === "if") walk(instr.then), walk(instr.else);
+              if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+              if (instr.k === "blockScope") walk(instr.body);
+            }
+          };
+          walk(fn.body);
+          return counts;
+        };
+        const main = ir.funcs.find((f) => f.name === "main");
+        const counts = countKinds(main);
+        expect(counts.loadLocal, undefined, "no operand copy survives in main");
+        expect(counts.simdSplat, 2, "f32 splat + i32 splat present");
+        expect(counts.simdReplaceLane, 1, "replace present");
+        expect(counts.simdExtractLane, 3, "three extracts present");
+        // The soundness invariant, every function: each read local is a
+        // param or written somewhere in the same function.
+        for (const fn of ir.funcs) {
+          const written = new Set(fn.params.map((p) => p.index));
+          const reads = [];
+          const walk = (instrs) => {
+            for (const instr of instrs) {
+              const w = instr.dst;
+              if (w !== undefined && ["const", "loadStaticString", "loadLocal", "storeLocal", "dup", "binop", "unop", "simdSplat", "simdExtractLane", "simdReplaceLane", "convert", "reinterpret", "convertInt", "enumTag", "loadField", "loadPayload", "concatN", "allocStruct", "allocEnum", "allocClosure", "allocDyn"].includes(instr.k)) written.add(w);
+              if (instr.k === "declareLocal") written.add(instr.local);
+              if (instr.k === "call" || instr.k === "callIndirect") { if (instr.dst !== undefined) written.add(instr.dst); }
+              const note = (l) => { if (l !== undefined) reads.push(l); };
+              switch (instr.k) {
+                case "loadLocal": case "storeLocal": case "unop": case "convert": case "reinterpret": case "convertInt": case "simdSplat": case "simdExtractLane": note(instr.src); break;
+                case "simdReplaceLane": note(instr.src); note(instr.value); break;
+                case "declareLocal": note(instr.init); break;
+                case "binop": note(instr.lhs); note(instr.rhs); break;
+                case "enumTag": case "loadField": case "loadPayload": case "drop": case "dropField": note(instr.local); break;
+                case "storeField": note(instr.local); note(instr.src); break;
+                case "dupReg": note(instr.reg); break;
+                case "dup": note(instr.src); break;
+                case "call": for (const a of instr.args) note(a); break;
+                case "callIndirect": note(instr.callee); note(instr.slot); for (const a of instr.args) note(a); break;
+                case "if": case "while": note(instr.cond); break;
+                case "return": note(instr.src); break;
+                case "concatN": for (const p of instr.pieces) note(p); break;
+                case "allocStruct": for (const f of instr.fields) note(f.src); break;
+                case "allocEnum": for (const p of instr.payloads) note(p.src); break;
+                case "allocClosure": for (const c of instr.captures) note(c.src); break;
+                case "allocDyn": note(instr.payload); break;
+                default: break;
+              }
+              if (instr.k === "if") walk(instr.then), walk(instr.else);
+              if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+              if (instr.k === "blockScope") walk(instr.body);
+            }
+          };
+          walk(fn.body);
+          const dangling = [...new Set(reads)].filter((r) => !written.has(r));
+          expect(dangling, [], `${fn.name}: no read of a never-written local`);
+        }
+      } }],
+  // The bulk copy rewrite (perf9 lane): the std/image row-copy idiom
+  // `cur[x] = inflated[rowStart + 1 + x]` in a bounds-proven loop becomes one
+  // `__rho_bytes_copy` call (memory.copy, with the helper keeping the scalar's
+  // own order for the one overlap direction memmove would get wrong). This
+  // probe pins the byte comparison: the firing side and a semantically
+  // identical twin whose copy loop sits behind a parameter bound (its sites
+  // keep their checks, so the rewrite refuses and no helper body is included)
+  // must run to the same value with zero leaks, the twin keeping the scalar
+  // loop makes it the LARGER module (measured gap ~90 bytes; pinned at 40),
+  // and the firing side may add exactly one body — the helper itself. A red
+  // means the recognizer stopped firing (silent perf rot) or fired on the
+  // wrong shape (a miscompile the checksum catches).
+  ["opt/bytecopy-fires",
+    'fn main() -> i32 {\n  let mut inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let mut cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  let rowBytes = 50;\n  let rowStart = 0;\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < 50 {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  return bad;\n}\n',
+    "OPT",
+    { twin:
+        'fn copy(inflated: Bytes, mut cur: Bytes, rowBytes: i32, rowStart: i32) -> i32 {\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < rowBytes {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  bad\n}\nfn main() -> i32 {\n  let mut inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let mut cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  return copy(inflated, cur, 50, 0);\n}\n',
+      maxBodyDelta: 1, wantTwinBytesMore: 40 }],
+  // The overlap-safety behavior probe: the one direction where memmove and
+  // the ascending scalar loop DIFFER — destination window above the source
+  // window, overlapping — is exactly the case `__rho_bytes_copy` branches on,
+  // reproducing the scalar's byte order (the smear). The firing side here
+  // runs the helper's smear branch; the twin is the same self-copy behind a
+  // parameter bound (scalar loop with checks, rewrite refused). Both sides
+  // must run to the SAME accumulator with zero leaks — a red means the
+  // helper's branch law drifted from the scalar twin (a miscompile memmove
+  // would hide, since the memmove direction agrees either way).
+  ["opt/bytecopy-overlap",
+    'fn main() -> i32 {\n  let mut buf = Bytes.new();\n  let mut k = 0;\n  while k < 64 {\n    buf.push(k as byte);\n    k += 1;\n  }\n  let mut i = 0;\n  while i < 32 {\n    buf[i + 4] = buf[i];\n    i += 1;\n  }\n  let mut acc = 0;\n  let mut j = 0;\n  while j < 64 {\n    acc += buf[j] as i32;\n    j += 1;\n  }\n  return acc;\n}\n',
+    "OPT",
+    { twin:
+        'fn smear(mut buf: Bytes, n: i32) -> i32 {\n  let mut i = 0;\n  while i < n {\n    buf[i + 4] = buf[i];\n    i += 1;\n  }\n  let mut acc = 0;\n  let mut j = 0;\n  while j < 64 {\n    acc += buf[j] as i32;\n    j += 1;\n  }\n  acc\n}\nfn main() -> i32 {\n  let mut buf = Bytes.new();\n  let mut k = 0;\n  while k < 64 {\n    buf.push(k as byte);\n    k += 1;\n  }\n  return smear(buf, 32);\n}\n',
+      maxBodyDelta: 1, wantTwinBytesMore: 40 }],
+  // The bulk-copy fire's IR shape: the rewrite replaces the loop with ONE
+  // borrowed runtime call — borrowArgs (receivers and the fill value read
+  // without consuming, so rc-insert sees an ordinary borrowed read), five
+  // args (dst, src, dst offset, src offset, byte count) — and the function
+  // keeps NO scalar byte access in the rewritten loop. A red means the
+  // emitted call shape drifted (the borrow law is what the balance verifier
+  // and the emitter's dup logic lean on).
+  ["opt/bytecopy-irshape",
+    'fn main() -> i32 {\n  let mut inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let mut cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  let rowBytes = 50;\n  let rowStart = 0;\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < 50 {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  return bad;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const copies = [];
+        const scalar = [];
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "call") {
+              if (instr.func === "__rho_bytes_copy") copies.push(instr);
+              if (instr.func === "rho_bytes_get_unchecked" || instr.func === "rho_bytes_set_unchecked" || instr.func === "rho_bytes_get" || instr.func === "rho_bytes_set") scalar.push(instr.func);
+            }
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        for (const fn of ir.funcs) walk(fn.body);
+        expect(copies.length, 1, "one __rho_bytes_copy call");
+        expect(copies[0].borrowArgs, true, "the call borrows its receivers");
+        expect(copies[0].args.length, 5, "dst, src, dst offset, src offset, byte count");
+        expect(JSON.stringify(scalar), JSON.stringify([]), "no scalar byte access left in the rewritten function");
+      } }],
+
+  // The scalar-append fire: `s += "${c}"` (one char piece) lowers to ONE
+  // rho_str_concat_char call — no rho_fmt_char, no rho_str_concat in the
+  // function — where the generic `s = s + "${c}"` spelling keeps the
+  // format-then-concat chain and the fresh one-value string it allocates.
+  // Both sides must hash the same 60-char accumulator with zero leaks, and
+  // the firing side must not carry MORE runtime bodies (one helper replaces
+  // the formatter pair). The work removed is pinned by the irshape probe
+  // below (the formatter's absence), not by code bytes: the char helper's
+  // UTF-8 ladder is bigger than the formatter body it replaces, so the
+  // firing module is bytes-larger while doing strictly less work per append
+  // (measured: firing side +99 code bytes, one allocation+drop fewer per
+  // appended character).
+  ["opt/scalarappend-fires",
+    'fn main() -> i32 {\n  let mut s = "";\n  let mut i = 0;\n  while i < 60 {\n    let c: char = (97 + i % 26) as byte as char;\n    s += "${c}";\n    i += 1;\n  }\n  let mut h = 0;\n  for ch in s {\n    h = h * 131 + ch as i32;\n  }\n  return h;\n}\n',
+    "OPT",
+    { twin:
+        'fn main() -> i32 {\n  let mut s = "";\n  let mut i = 0;\n  while i < 60 {\n    let c: char = (97 + i % 26) as byte as char;\n    s = s + "${c}";\n    i += 1;\n  }\n  let mut h = 0;\n  for ch in s {\n    h = h * 131 + ch as i32;\n  }\n  return h;\n}\n',
+      maxBodyDelta: 0 }],
+  // The append lever's IR shape: the whole function carries ONE
+  // rho_str_concat_char call consuming the accumulator, and no formatter
+  // call anywhere — the intermediate one-value string is the thing the lever
+  // deletes, so a surviving rho_fmt_char means the intercept stopped firing
+  // (silent regression back to the old shape).
+  ["opt/scalarappend-irshape",
+    'fn main() -> i32 {\n  let mut s = "";\n  let mut i = 0;\n  while i < 60 {\n    let c: char = (97 + i % 26) as byte as char;\n    s += "${c}";\n    i += 1;\n  }\n  let mut h = 0;\n  for ch in s {\n    h = h * 131 + ch as i32;\n  }\n  return h;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const appends = [];
+        const fmts = [];
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "call") {
+              if (instr.func === "rho_str_concat_char") appends.push(instr);
+              if (instr.func.startsWith("rho_fmt_")) fmts.push(instr.func);
+            }
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        for (const fn of ir.funcs) walk(fn.body);
+        expect(appends.length, 1, "one rho_str_concat_char call");
+        expect(JSON.stringify(fmts), JSON.stringify([]), "no formatter call — no intermediate string");
+      } }],
+  // The digit twin: an i32 append fires rho_str_concat_i32 (digits formatted
+  // straight into the accumulator) against the generic `+` twin, same value.
+  ["opt/scalarappend-digit-fires",
+    'fn main() -> i32 {\n  let mut s = "";\n  let mut i = 0;\n  while i < 40 {\n    s += "${i % 10}";\n    i += 1;\n  }\n  return s.len();\n}\n',
+    "OPT",
+    { twin:
+        'fn main() -> i32 {\n  let mut s = "";\n  let mut i = 0;\n  while i < 40 {\n    s = s + "${i % 10}";\n    i += 1;\n  }\n  return s.len();\n}\n',
+      maxBodyDelta: 0, wantTwinBytesMore: 40 }],
+
+];
+

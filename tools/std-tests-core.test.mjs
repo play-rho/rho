@@ -1,0 +1,1702 @@
+// std's base units and the runner surface: the std sources census
+// (formatter-clean, version headers, error census), sort, arrays, iter
+// with the lazy producers, deque, pqueue, bitset, the std/test harness,
+// omap, the props runner, the DCE size laws over std imports, and lru,
+// log and xml. Split out of tools/std.test.mjs (todo 54); the shared
+// drivers and oracles live in tools/std-test-shared.mjs.
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import crypto from "node:crypto";
+import { dirname, join } from "node:path";
+import {
+  compileProject,
+  format,
+  instantiateRho,
+} from "../packages/compiler/dist/src/index.js";
+import { root, stdDir, testsDir, runDriver, driverLines, toBits, makeRandom } from "./std-test-shared.mjs";
+
+// ----------------------------------------------------------- std sources --
+
+describe("std sources are formatter-clean", () => {
+  it("every .rho file under std/ (drivers included) is in canonical format", () => {
+    const files = [];
+    for (const f of readdirSync(stdDir)) {
+      if (f.endsWith(".rho")) files.push(join(stdDir, f));
+    }
+    for (const f of readdirSync(testsDir)) {
+      if (f.endsWith(".rho")) files.push(join(testsDir, f));
+    }
+    assert.ok(files.length >= 5, "expected the five std modules plus drivers");
+    for (const f of files) {
+      const src = readFileSync(f, "utf8");
+      assert.equal(format(src), src, `${f} is not formatter-clean`);
+    }
+  });
+});
+
+describe("std unit version headers", () => {
+  it("every std unit carries its version line inside the leading comment block", () => {
+    const files = [];
+    for (const f of readdirSync(stdDir)) {
+      if (f.endsWith(".rho")) files.push(join(stdDir, f));
+    }
+    assert.ok(files.length >= 18, "expected the full std unit set");
+    const versionLine = /^\/\/ version: \d+\.\d+\.\d+$/;
+    for (const f of files) {
+      const lines = readFileSync(f, "utf8").split("\n");
+      const at = lines.findIndex((l) => versionLine.test(l));
+      assert.ok(at >= 0, `${f} carries no version line`);
+      // The version line sits inside the LEADING comment block (nothing
+      // but comments before it). Two shapes are current: the classic
+      // header prose ending with the version line, and the docverb shape —
+      // the version line FIRST, stamping the file, with the module's `///`
+      // doc run below it (the run is the module description the reference
+      // pages render; the version is file chrome, not description).
+      for (let i = 0; i < at; i++) {
+        assert.ok(lines[i].startsWith("//"), `${f} has code before the version line`);
+      }
+    }
+  });
+});
+
+// The style guide's Errors law (spec/style.md), pinned mechanically over
+// the std unit sources. Two facts of the law hold here: the string-error
+// ban — a string cannot be matched, loses its position, and turns every
+// `?` crossing into ad hoc text surgery — and the nameability law — an
+// error a caller cannot name is an error it cannot handle, so every
+// error type a unit declares is `pub`. `Result[_, string]` stays for
+// `main` and the examples; a unit may still teach mains in its `///` doc
+// fences (those spell `Result[i32, string]` on purpose), so doc-comment
+// lines are excluded.
+describe("std error census (spec/style.md's Errors law)", () => {
+  const unitFiles = () => readdirSync(stdDir).filter((f) => f.endsWith(".rho"));
+
+  it("no std unit returns a string-error Result outside a doc comment", () => {
+    const files = unitFiles();
+    assert.ok(files.length >= 45, "expected the full std unit set");
+    // Doc-comment lines come out first (a fence's `main` may answer
+    // Result[i32, string]); the scan then reads the joined remainder, so a
+    // Result type wrapped across lines by the formatter cannot hide.
+    const offenders = [];
+    for (const f of files) {
+      const body = readFileSync(join(stdDir, f), "utf8")
+        .split("\n")
+        .filter((l) => !l.trimStart().startsWith("///"))
+        .join("\n");
+      const re = /Result\[(?:[^\[\]]|\[[^\[\]]*\])*,\s*string\s*\]/g;
+      let m;
+      while ((m = re.exec(body)) !== null) {
+        const line = body.slice(0, m.index).split("\n").length;
+        offenders.push(`${f}:${line}: ${m[0]}`);
+      }
+    }
+    assert.deepEqual(offenders, []);
+  });
+
+  it("every error type a std unit declares is pub", () => {
+    const files = unitFiles();
+    const offenders = [];
+    for (const f of files) {
+      const lines = readFileSync(join(stdDir, f), "utf8").split("\n");
+      lines.forEach((l, i) => {
+        if (l.trimStart().startsWith("///")) return;
+        const m = /^(?:struct|enum)\s+\w*Err\b/.exec(l.trim());
+        if (m) offenders.push(`${f}:${i + 1}: ${l.trim()}`);
+      });
+    }
+    assert.deepEqual(offenders, [], "an error type a caller cannot name is one it cannot handle");
+  });
+});
+
+// ----------------------------------------------------------------- sort --
+
+describe("std/sort", () => {
+  it("sorts exactly, proves stability, and covers every helper's edges", async () => {
+    const out = await driverLines("sort_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "stable=1302", // equal keys keep input tag order: 1,3 then 0,2
+      "empty=",
+      "single=9",
+      "sorted-len=4",
+      "desc=321",
+      "desc-empty=0",
+      "desc-single=7",
+      "lb20=1 ub20=3", // 10 20 20 30: range [1, 3)
+      "lb25=3 ub20miss=3", // missing value: both bounds at 3
+      "lb5=0 ub35=4", // below all / above all
+      "lb-empty=0 ub-empty=0",
+      "bs20=1", // binarySearch lands on the first of the equal pair
+      "bs25=none",
+      "bs5=none",
+      "bs35=none",
+      "bs-empty=none",
+      "ones=0..3", // all equal: full range
+      "bs-ones=0", // all equal: the search lands on the first element
+      "dedup=123 len=3",
+      "dedup-empty=0",
+      "dedup-single=7",
+      "dedup-all=5 len=1",
+      "rev=213", // sortBy never mutates its input (3,1,2 -> 2,1,3)
+      "rev-single=7",
+      "rev-empty=0",
+      "fill-all=3 v=999",
+      "fill-part=1 v=959",
+      "fill-clamp=3 v=777",
+      "fill-inverted=0 v=777",
+      "retain=5 v=17737 len=5", // 1 7 7 3 7 kept in input order, in place
+      "retain-alias=2 alias-len=2", // the copied value shares the compaction
+      "retain-empty=0",
+      "retain-none=0 len=0", // nothing survives; the array truncates to empty
+      "retain-all=4 len=4", // everything survives; the array is unchanged
+      "retain-stable=2 tags=02", // surviving records keep their input order
+      "bycmp-asc=123 desc=321", // the sign closure: flip the subtraction, walk both ways
+      "bycmp-empty=0",
+      "bycmp-stable=1302", // the sign form keeps the stability law
+      "", // concat/slice/copyOf run in the arrays_api driver (one home per fn)
+    ]);
+  });
+
+  it("sortBy is exact on a seeded random grid vs Array.prototype.sort", async () => {
+    const rnd = makeRandom(4711);
+    const cases = [];
+    let src = 'import "../sort.rho";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n';
+    for (let c = 0; c < 8; c++) {
+      const n = 1 + Math.floor(rnd() * 40);
+      const vals = [];
+      let lit = `  let mut a${c}: Array[i32] = Array.new();\n`;
+      for (let i = 0; i < n; i++) {
+        const v = Math.floor(rnd() * 20) - 10; // heavy duplication on purpose
+        vals.push(v);
+        lit += `  a${c}.push(${v});\n`;
+      }
+      src += lit + `  let s${c} = sort.sortBy(a${c}, less);\n`;
+      for (let i = 0; i < n; i++) src += `  println(s${c}.get(${i}));\n`;
+      cases.push([...vals].sort((a, b) => a - b));
+    }
+    src += "  0\n}";
+    const out = await runDriver(src, join(testsDir, "sort_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    let k = 0;
+    for (const sorted of cases) {
+      for (const v of sorted) {
+        assert.equal(Number(lines[k]), v, `grid row ${k}`);
+        k++;
+      }
+    }
+    assert.equal(k, lines.length, "one line per element");
+  });
+});
+
+// -------------------------------------------------------------- arrays --
+
+describe("std/arrays", () => {
+  it("covers every construction and combination helper, clamp and step laws included", async () => {
+    const out = await driverLines("arrays_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "cat=1 2 3 4 5",
+      "cat-empty=0",
+      "cat-left=1",
+      "cat-right=3",
+      "cat-input=15", // filling the concat COPY left both inputs alone (a[0]=1, b[2]=5)
+      "cat-len=5",
+      "slice=20 30",
+      "slice-clamp=4", // [-5, 99) clamps to the whole array
+      "slice-past=0", // start at len: empty
+      "slice-inverted=0", // empty range
+      "slice-point=0", // start == end: empty
+      "slice-empty=0",
+      "copy=78 copy=2", // the copy is independent; filling it left f alone
+      "rep=3 3 3 3",
+      "rep-zero=0",
+      "rep-neg=0", // the negative clamp: empty
+      "rep-str=abab",
+      "range=0 1 2 3 4",
+      "range-stride=0 3 6 9",
+      "range-down=5 4 3 2 1",
+      "range-neg=0 -4 -8", // a negative step walks down, stopping before end
+      "range-zero-step=0", // THE STEP LAW: a zero step answers empty, never spins
+      "range-up-eq=0", // start == end with an upward step: empty
+      "range-wrong-dir=0", // upward step, start >= end: empty
+      "range-wrong-neg=0", // downward step, start <= end: empty
+      "range-skip-end=0 2 4", // end is exclusive
+      "range-big=3", // -3, -1, 1 — 3 is past end
+      "join=a.b.c",
+      "join-none=hey", // the empty separator spells chars() back to its string
+      "join-empty=0",
+      "text-join=x-yy", // the Array[string] spelling lives in std/text
+      // zip: position-wise pairs to the SHORTER side; flatten: one level
+      // of nesting removed; neither ever touches its input
+      "zip=1:a 2:b",
+      "zip-short=3",
+      "zip-empty=0",
+      "zip-input=3 a",
+      "flat=1 2 3", // the empty inner array contributes nothing
+      "flat-empty=0",
+      "flat-input=3 2",
+      "",
+    ]);
+  });
+});
+
+// ----------------------------------------------------------------- iter --
+
+// ------------------------------------------- std/iter: lazy producers --
+//
+// The JS slice/pair oracle for the 1.5 lazy producers: the same inputs the
+// driver spells, recomputed here with plain JS slice/group logic, so the
+// driver's pins cannot drift from the documented laws — chunks/windows are
+// runs and windows over the SURVIVORS, zip/enumerate pair by survivor
+// position, chain bounds the tail not the take, flatten bounds the pieces.
+function iterProducerLines() {
+  const lxs = [3, 1, 4, 1, 5, 2, 8];
+  const isEven = (v) => v % 2 === 0;
+  const evens = lxs.filter(isEven);
+  const rows = [[1, 2], [3], [], [4]];
+  const names = ["a", "b", "c", "d"];
+  const tail = [9, 7];
+  const show = (a) => a.join(" ");
+  const showRows = (rs) => rs.map(show).join("|");
+  const showPairs = (ps) => ps.map(([i, v]) => `${i}:${v}`).join(" ");
+  const showZip = (ps) => ps.map(([v, name]) => `${v}:${name}`).join(" ");
+  const chunks = (xs, n) => {
+    const out = [];
+    for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+    return out;
+  };
+  const windows = (xs, n) => {
+    const out = [];
+    for (let i = 0; i + n <= xs.length; i++) out.push(xs.slice(i, i + n));
+    return out;
+  };
+  const enumed = (xs) => xs.map((v, i) => [i, v]);
+  const zip = (xs, ys) => {
+    const out = [];
+    for (let i = 0; i < xs.length && i < ys.length; i++) out.push([xs[i], ys[i]]);
+    return out;
+  };
+  return [
+    `lazyenum=${showPairs(enumed(evens))}`, // survivor indices, not raw slots
+    `lazyenum-eager=${showPairs(enumed(evens))}`,
+    `lazyenum-take=${showPairs(enumed(evens.slice(0, 2)))}`, // the bound rides the indices
+    "lazyenum-empty=0",
+    `chunk2=${showRows(chunks(lxs, 2))}`, // runs of survivors, tail short
+    `chunk3=${showRows(chunks(lxs, 3))}`,
+    "chunk-empty=0",
+    "chunk-zero=0",
+    "chunk-neg=0",
+    `chunk-filter=${showRows(chunks(evens, 2))}`, // the SURVIVORS group, never raw slots
+    `chunk-take=${showRows(chunks(evens.slice(0, 2), 2))}`, // take ends the stream mid-run
+    `chunk-eager=${showRows(chunks(lxs, 2))}`,
+    `win2=${showRows(windows(lxs, 2))}`, // survivors - n + 1 windows
+    `win3=${showRows(windows(lxs, 3))}`,
+    "win-n=0", // fewer survivors than n: no window, not a short one
+    "win-zero=0",
+    "win-neg=0",
+    `win-filter=${showRows(windows(evens, 2))}`,
+    `win-eager=${showRows(windows(lxs, 2))}`,
+    "win-reuse=true 6", // stateless per run: the same view answers twice
+    `lazychain=${show([...evens, ...tail])}`,
+    `lazychain-eager=${show([...evens, ...tail])}`,
+    `lazychain-take=${show([...evens.slice(0, 2), ...tail])}`, // the tail rides whole
+    `lazychain-empty=${show(tail)}`,
+    `lazyzip=${showZip(zip(evens, names))}`, // the k-th SURVIVOR takes ys[k]
+    `lazyzip-eager=${showZip(zip(evens, names))}`,
+    `lazyzip-short=${showZip(zip(evens, ["x"]))}`, // the shorter side ends the walk
+    "lazyzip-empty=0",
+    `lazyzip-take=${showZip(zip(evens.slice(0, 2), names))}`,
+    `lazyflat=${show(rows.flat())}`, // empty piece contributes nothing
+    `lazyflat-eager=${show(rows.flat())}`,
+    `lazyflat-take=${show(rows.slice(0, 2).flat())}`, // take bounds the PIECES
+    "lazyflat-empty=0",
+    `lazyflat-filter=${show(rows.filter((p) => p.length > 1).flat())}`,
+    `producer-input=${show(lxs)}`, // the root untouched by every producer
+  ];
+}
+
+describe("std/iter", () => {
+  it("pins every combinator's answer, order law and vacuous case, and a chained pipeline", async () => {
+    const out = await driverLines("iter_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "map=6 2 8 2 10", // in input order
+      "map-empty=0",
+      "filter=4", // the evens of 3 1 4 1 5
+      "filter-count=1",
+      "take=3 1 4",
+      "take-zero=0",
+      "take-neg=0", // the clamp: empty
+      "take-past=5", // past the end: a copy of everything
+      "drop=4 1 5",
+      "drop-zero=3 1 4 1 5", // a copy of everything
+      "drop-neg=3 1 4 1 5",
+      "drop-past=0",
+      "input=3 1 4 1 5", // no combinator mutated the input (reverse pins run in the sort_api driver)
+      "fold=14", // ((0+3)+1)+4+1+5
+      "fold-empty=7", // init answered, combine never called
+      "sum=14",
+      "sum-empty=0",
+      "sum64=3000000003", // exact wide walk
+      "sumf=2.75",
+      "max=5",
+      "min=1",
+      "max-tie=k2t0", // the FIRST of equal maxima keeps the seat
+      "min-empty=none",
+      // the concrete extremes: one spelling per numeric type, the sums'
+      // precedent; empty in, None out; the NaN law both ways
+      "maxc=5",
+      "minc=1",
+      "maxc-empty=none",
+      "minc-empty=none",
+      "maxc64=3000000000", // the wide spelling answers the wide max
+      "minc64=1",
+      "maxc64-empty=none",
+      "maxf=2.25",
+      "minf=-1.0",
+      "maxf-nan-late=3.5", // a later NaN never takes the seat
+      "minf-nan-late=1.5",
+      "maxf-nan-first=nan", // a NaN at index 0 poisons the answer (the builtin comparison law)
+      "count=1",
+      "count-empty=0",
+      "any=true",
+      "any-none=false", // any of empty is false
+      "all=true",
+      "all-vacuous=true", // all of empty is true
+      "pos=2", // the FIRST even element's index
+      "pos-empty=none",
+      // find: the element-shaped twin of position — the first match whole,
+      // the miss and the empty array None, the walk agreeing with position
+      "find=to", // the first 2-character word stops the walk
+      "find-miss=none",
+      "find-empty=none",
+      "find-num=4",
+      "find-pos-agree=true", // find's element sits at position's index
+      // flatMap: map-to-arrays concatenated in input order, one walk
+      "flatmap=1 2 3 1 1 2", // each n expands to its own run, runs in order
+      "flatmap-empty-run=5", // an empty run contributes nothing
+      "flatmap-empty-in=0",
+      "flatmap-input=3 5", // the inputs keep their lengths (never mutated)
+      "fcontains-nan=false", // the builtin membership law over floats: the machine's f64 equality
+      "findexof-nan=-1", // NaN is found by nothing
+      "feq-zero=true", // -0.0 IS 0.0 element-wise
+      "findexof-negzero=0", // either spelling answers the same slot
+      "fcontains-negzero=true",
+      "fe=3 1 4 1 5", // forEach ran once per element, in order
+      "pipe=8", // take 2 of map double of filter evens: the one intermediate array
+      // the lazy view (1.4): the same laws, one fused loop per terminal,
+      // every answer riding with its eager twin so the spellings cannot drift
+      "lazysum=28", // evens 4 2 8 doubled, summed — the bench pipeline's shape
+      "lazysum-eager=28", // the eager twin answers the same number
+      "lazycompose=40 60", // filter∘filter then map∘map: written order = application order
+      "lazyfilter-raw=8 4 16", // THE VIEW'S OWN LAW: filter tests the RAW element even after a map
+      "lazyfilter-raw-eager=6 2 8 2 10 4 16", // the eager twin spells the OTHER reading (all doubled values are even)
+      "lazytake=4 2", // take bounds the first two SURVIVORS, not the first two raw slots
+      "lazytake-zero=0", // the clamp law
+      "lazytake-neg=0",
+      "lazytake-past=3", // past the end: everything that passes
+      "lazytake-clamp=2 2", // two takes clamp to the smaller bound, in either order
+      "lazyfirst=4 after 3 visits", // the short circuit: the walk stopped at the first survivor
+      "lazyfirst-hit=4",
+      "lazyfirst-miss=none", // filter-all answers None
+      "lazyfirst-empty=none", // the empty root answers None
+      "lazyempty-sum=0", // the vacuous cases, per terminal: empty root
+      "lazyempty-count=0",
+      "lazyempty-join=", // empty in, "" out
+      "lazyempty-collect=0",
+      "lazyall-sum=0", // filter-all: nothing survives any terminal
+      "lazyall-count=0",
+      "lazyall-join=",
+      "lazyforeach=2 4", // forEach ran on the survivors, in order; the empty root contributed nothing
+      "lazyjoin=rho!|to!|wasm!", // the separator rides between answers
+      "lazyjoin-nums=2, 4, 6", // numbers print through the interpolation law
+      "lazysum64=3000000003", // the wide spelling, same-shaped as the eager one
+      "lazysumf=2.75", // the float spelling
+      "lazymap=12", // lazyMap: rows to scores, the filter still testing the raw row
+      "lazyinput=7 true", // the view held the root alive and never mutated it
+      "lazyagree=true 1600", // 64 LCG elements: the two spellings agree element for element
+      "lazyfilter-naive=2", // the expressibility law: `.filter` after `.map` tests the RAW slots (only 5 and 8 exceed 4), not the mapped answers (which would keep all four)
+      "lazyfilter-expressed=6 8 10 16", // the expressible spelling: the transform inside the predicate, then the map
+      "lazycapture=3 3 4 5 100", // stage closures capture their own locals through composition; the closure PARAMETER shadows the outer x (still 100)
+      "lazycapture-map=23", // a captured offset rides the map stage: (1+10)+(2+10)
+      "lazymap-two=7|5", // lazyMap through TWO stages: row -> key -> text, the filter still on the raw row
+      "lazymap-onto=2:6", // a lazyMap composed onto a fluent `.map`'d view: double then stringify
+      // the lazy producers (1.5): every line below is recomputed by the
+      // JS slice/pair oracle above, so the pins cannot drift from the
+      // documented laws — survivor-positional pairing, survivor grouping,
+      // the take bound riding every walk, the eager twins agreeing.
+      ...iterProducerLines(),
+      "",
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------- deque --
+
+describe("std/deque", () => {
+  it("covers the empty laws, wraparound at cap 4/8, growth and aliasing", async () => {
+    const out = await driverLines("deque_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "empty len=0 cap=4 isEmpty=true",
+      "popEmpty front=None len=0",
+      "popEmptyBack=None",
+      "frontEmpty=None backEmpty=None",
+      "single len=1 isEmpty=false front=Some(1) back=Some(1)",
+      "singleF front=Some(2) back=Some(2)",
+      "popSingle=0 isEmpty=true",
+      "popBackSingle isEmpty=true",
+      "cap4 len=4 cap=4 front=Some(1) back=Some(4)",
+      "after2 len=2 front=Some(3)",
+      "wrapBack len=4 front=Some(3) back=Some(6) cap=4",
+      "seq=3456",
+      "wrapFront len=4 front=Some(8) back=Some(4)",
+      "seq2=8734",
+      "grown cap=8 len=5 front=Some(10) back=Some(50)",
+      "grown seq=10,20,30,40,50",
+      "from front=Some(7) len=2",
+      "from drained isEmpty=true len=0",
+      "drained pop=None",
+      // The mut-method aliasing law: one deque object, every alias sees the
+      // advance (the old pin held the free-fn snapshot shape: viewLen=1).
+      "alias viewLen=2 dLen=2 viewBack=Some(2)",
+      "",
+    ]);
+  });
+
+  it("mirrors a seeded operation grid against JS shift/unshift/push/pop", async () => {
+    const rnd = makeRandom(20261214);
+    const mirror = [];
+    const expected = [];
+    let src = 'import "../deque.rho";\n\nfn showOpt(v: Option[i32]) -> string {\n  match v {\n    Option.Some(n) => {\n      let out = "Some(${n})";\n      out\n    },\n    Option.None => {\n      let out = "None";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut d = deque.new(0);\n';
+    for (let op = 0; op < 340; op++) {
+      const roll = rnd();
+      if (roll < 0.3) {
+        const v = Math.floor(rnd() * 101) - 50;
+        src += `  d.pushFront(${v});\n`;
+        mirror.unshift(v);
+      } else if (roll < 0.6) {
+        const v = Math.floor(rnd() * 101) - 50;
+        src += `  d.pushBack(${v});\n`;
+        mirror.push(v);
+      } else if (roll < 0.8) {
+        src += '  match d.popFront() {\n    Option.Some(v) => {\n      println(v);\n    },\n    Option.None => {\n      println("N");\n    },\n  }\n';
+        expected.push(mirror.length > 0 ? String(mirror.shift()) : "N");
+      } else {
+        src += '  match d.popBack() {\n    Option.Some(v) => {\n      println(v);\n    },\n    Option.None => {\n      println("N");\n    },\n  }\n';
+        expected.push(mirror.length > 0 ? String(mirror.pop()) : "N");
+      }
+      src += "  println(d.len());\n";
+      expected.push(String(mirror.length));
+      // Front/back snapshots land in the grid every 16 ops; the values are
+      // computed on the JS side, so rho must agree exactly.
+      if (op % 16 === 15) {
+        const f = mirror.length > 0 ? `Some(${mirror[0]})` : "None";
+        const b = mirror.length > 0 ? `Some(${mirror[mirror.length - 1]})` : "None";
+        src += '  println("fb=${showOpt(d.front())}/${showOpt(d.back())}");\n';
+        expected.push(`fb=${f}/${b}`);
+      }
+    }
+    src += '  let arr = d.toFrontArray();\n  let mut acc = "";\n  for x in arr {\n    acc += "${x}";\n  }\n  println(acc);\n  0\n}\n';
+    expected.push(mirror.join(""));
+    const out = await runDriver(src, join(testsDir, "deque_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "one line per mirrored line");
+    for (let i = 0; i < expected.length; i++) {
+      assert.equal(lines[i], expected[i], `op ${i}`);
+    }
+  });
+});
+
+// --------------------------------------------------------------- pqueue --
+
+describe("std/pqueue", () => {
+  it("covers the empty laws, both comparator directions and duplicate keys", async () => {
+    const out = await driverLines("pqueue_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "empty len=0 isEmpty=true peek=None",
+      "popEmpty v=None len=0",
+      "single len=1 peek=Some(42)",
+      "popSingle v=Some(42) isEmpty=true",
+      "filled len=6 peek=Some(1)",
+      "asc=Some(1),Some(3),Some(3),Some(5),Some(8),Some(9)",
+      "drained isEmpty=true len=0 peek=None",
+      "desc=Some(8),Some(5),Some(3),Some(1)",
+      "inter len=4 peek=Some(0)",
+      "inter pops=0267 guard=4",
+      "recKeys=1122",
+      "recPoppedAll=true",
+      "",
+    ]);
+  });
+
+  it("pops a seeded duplicate-heavy grid in sorted multiset order", async () => {
+    const rnd = makeRandom(20261215);
+    const pushed = [];
+    const lens = [];
+    let src = 'import "../pqueue.rho";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n  let mut h = pqueue.new(less);\n';
+    for (let i = 0; i < 220; i++) {
+      const v = Math.floor(rnd() * 30) - 10; // heavy duplication on purpose
+      src += `  h.push(${v});\n`;
+      pushed.push(v);
+      if (i % 11 === 10) {
+        lens.push(String(pushed.length));
+        src += "  println(h.len());\n";
+      }
+    }
+    lens.push(String(pushed.length));
+    src += "  println(h.len());\n";
+    src += '  let mut guard = 0;\n  let mut acc = "";\n  while !h.isEmpty() && guard < 1000 {\n    guard += 1;\n    match h.pop() {\n      Option.Some(v) => {\n        acc += "${v} ";\n      },\n      Option.None => {},\n    }\n  }\n  println(acc);\n  println(guard);\n  0\n}\n';
+    const out = await runDriver(src, join(testsDir, "pqueue_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, lens.length + 2, "len snapshots + pops + guard");
+    for (let i = 0; i < lens.length; i++) {
+      assert.equal(lines[i], lens[i], `len snapshot ${i}`);
+    }
+    const pops = lines[lens.length].trim().split(/\s+/).filter((s) => s !== "").map(Number);
+    const want = [...pushed].sort((a, b) => a - b);
+    assert.equal(pops.length, want.length, "all elements popped");
+    pops.sort((a, b) => a - b);
+    assert.deepEqual(pops, want, "pop multiset equals the pushed multiset (equal keys in any order: the documented law)");
+    assert.equal(lines[lens.length + 1], "220", "guard counts the pops");
+  });
+});
+
+// --------------------------------------------------------------- bitset --
+
+describe("std/bitset", () => {
+  it("covers the boundary, negative, sparse, range, complement and Eq laws", async () => {
+    const out = await driverLines("bitset_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "empty count=0 isEmpty=true words=0 t0=false",
+      "boundary words=2 count=4",
+      "t0=true t61=false t62=true t63=true t64=true t65=false",
+      "flip63=false flip64=false count=2",
+      "cleared isEmpty=true words=0",
+      "negSetEq=true negTest=false negClearEq=true negFlipEq=true",
+      "sparse words=46876 count=3 t2000000=true t2000001=false",
+      "range words=2 count=10 t59=false t60=true t69=true",
+      "clearRange count=5 t60=false t65=true",
+      "clearBig isEmpty=true words=0",
+      "invCount=0",
+      "negRange count=3 t0=true t2=true t3=false",
+      "union count=3",
+      "inter count=1 t63=true t0=false",
+      "diff count=2 t63=false t0=true",
+      "diffBSame=true",
+      "comp words=1 count=63 t0=true t62=true t63=false",
+      "compEmptyEq=true",
+      "eq=true ne=false ne3=true eqEmpty=true",
+      "iterLen=3 first=1000000 last=3000001",
+      "iterA=0,63,64 len=3",
+      "iterEmpty=0",
+      "full64 words=1 count=64 t63=true t64=false",
+      "full128 words=2 count=128 t127=true",
+      "fullTrim count=64 words=1",
+      "",
+    ]);
+  });
+
+  it("mirrors a seeded set/clear/flip/test grid and the set ops against JS", async () => {
+    const rnd = makeRandom(20261216);
+    const mirror = new Set();
+    const expected = [];
+    let src = 'import "../bitset.rho";\n\nfn main() -> i32 {\n  let s = bitset.new();\n';
+    const pick = () => {
+      const roll = rnd();
+      if (roll < 0.75) return Math.floor(rnd() * 512);
+      return 100000 + Math.floor(rnd() * 60) * 7919;
+    };
+    for (let op = 0; op < 300; op++) {
+      const roll = rnd();
+      const i = pick();
+      if (roll < 0.4) {
+        src += `  let s = bitset.set(s, ${i});\n`;
+        mirror.add(i);
+      } else if (roll < 0.6) {
+        src += `  let s = bitset.clear(s, ${i});\n`;
+        mirror.delete(i);
+      } else if (roll < 0.8) {
+        src += `  let s = bitset.flip(s, ${i});\n`;
+        if (mirror.has(i)) mirror.delete(i);
+        else mirror.add(i);
+      } else {
+        src += `  println(bitset.test(s, ${i}));\n`;
+        expected.push(mirror.has(i) ? "true" : "false");
+      }
+      if (op % 10 === 9) {
+        src += "  println(bitset.count(s));\n";
+        expected.push(String(mirror.size));
+      }
+    }
+    // A second set for the binary ops, built from a different stream.
+    const mirrorT = new Set();
+    for (let op = 0; op < 50; op++) {
+      mirrorT.add(Math.floor(rnd() * 512));
+    }
+    src += "  let t = bitset.new();\n";
+    for (const v of mirrorT) {
+      src += `  let t = bitset.set(t, ${v});\n`;
+    }
+    const u = new Set([...mirror, ...mirrorT]);
+    const inter = [...mirror].filter((v) => mirrorT.has(v));
+    const diff = [...mirror].filter((v) => !mirrorT.has(v));
+    const sorted = [...mirror].sort((a, b) => a - b);
+    src += "  println(bitset.count(bitset.union(s, t)));\n";
+    src += "  println(bitset.count(bitset.intersection(s, t)));\n";
+    src += "  println(bitset.count(bitset.difference(s, t)));\n";
+    src += "  println(bitset.union(s, t) == bitset.union(t, s));\n";
+    src += "  let arr = bitset.bits(s);\n  println(arr.len());\n";
+    expected.push(String(u.size), String(inter.length), String(diff.length), "true", String(mirror.size));
+    // Keep every get provably in range: only ask for the last bit when the
+    // mirror says the set is non-empty.
+    if (mirror.size > 0) {
+      src += "  println(arr.get(arr.len() - 1));\n";
+      expected.push(String(sorted[sorted.length - 1]));
+    }
+    src += "  0\n}\n";
+    const out = await runDriver(src, join(testsDir, "bitset_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "one line per mirrored line");
+    for (let i = 0; i < expected.length; i++) {
+      assert.equal(lines[i], expected[i], `line ${i}`);
+    }
+  });
+});
+
+// ----------------------------------------------------------- std/test --
+
+// The IEEE bits of a double as a signed BigInt (the DataView spelling of
+// the language's toBits()).
+const F64VIEW = new DataView(new ArrayBuffer(8));
+function jsBits(x) {
+  F64VIEW.setFloat64(0, x, true);
+  return F64VIEW.getBigInt64(0, true);
+}
+
+// The JS mirror of test.ulpDiff64's sign-magnitude law: |magA - magB|
+// for equal signs, magA + magB across the boundary, NaN -> null, the
+// cross-sign sum saturating at the i64 maximum.
+function jsUlpDiff(a, b) {
+  if (a !== a || b !== b) return null;
+  const ba = jsBits(a);
+  const bb = jsBits(b);
+  const magA = ba & 0x7fffffffffffffffn;
+  const magB = bb & 0x7fffffffffffffffn;
+  if ((ba < 0n) !== (bb < 0n)) {
+    const sum = magA + magB;
+    return sum > 9223372036854775807n ? 9223372036854775807n : sum;
+  }
+  return magA > magB ? magA - magB : magB - magA;
+}
+
+// The JS mirror of test.approxF64's law. `maxUlps` stays a BigInt so the
+// threshold comparison is exact at the i64 extremes.
+function jsApprox(a, b, maxUlps, absTol) {
+  if (a !== a || b !== b) return false;
+  if (a === b) return true;
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  if (Math.abs(a - b) <= absTol) return true;
+  const d = jsUlpDiff(a, b);
+  return d !== null && d <= maxUlps;
+}
+
+describe("std/test", () => {
+  it("records the exact failure messages, the ulp laws and the verdicts", async () => {
+    const out = await driverLines("test_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "fresh failed=false checked=0 exit=0 report=[]",
+      "ok-so-far failed=false checked=6",
+      // eqShow: composite operands render through Show on both sides.
+      "show ok-so-far failed=false checked=7",
+      // The failure messages, character for character.
+      "show bad: want Point { x: 1, y: 2 }, got Point { x: 3, y: 4 }",
+      "i32 bad: want 5, got 4",
+      "i64 bad: want -9223372036854775808, got 1",
+      "cond bad: want true, got false",
+      "bool bad: want true, got false",
+      'str bad: want "ab", got "cd"',
+      "bytes bad: want 2 bytes, got 3 bytes",
+      "f64 bad: want 2.5, got 2.75",
+      "inf split: want inf, got -inf",
+      "bad exit=1 checked=9",
+      // ulpDiff64: adjacent, decade, zeros, cross-sign subnormal, +-1,
+      // +-max (saturated), cross-sign 1 vs min-subnormal, NaN, equal max.
+      "some=1",
+      "some=4503599627370496",
+      "some=0",
+      "some=2",
+      "some=9214364837600034816",
+      "some=9223372036854775807",
+      "some=4607182418800017409",
+      "none",
+      "some=0",
+      // approxF64: window, maxUlps=0, decade miss, absTol escape, no
+      // escape, NaN absTol disables only the escape, inf pairs, NaN
+      // refusal, the zeros.
+      "true",
+      "false",
+      "false",
+      "true",
+      "false",
+      "true",
+      "false",
+      "false",
+      "false",
+      "true",
+      // approx's message law: ulp suffix when computable, none with NaN.
+      "norm: want 1.0, got 1.0000001 (off by 450359963 ulp)",
+      "nan msg: want 1.0, got nan",
+      // eq[T], the generic == check: the builtin structural equality over
+      // the primitives, tuples and arrays, a user Eq impl over the struct
+      // and the enum. The checked count pins the receiver spelling's
+      // in-place record (the method-form mutation law over the one suite
+      // object); the failure lines carry both sides in their Show
+      // renderings, and the f64 pair pins the plain IEEE == (the NaN pair
+      // fails here, where eqF64 passes it).
+      "generic ok failed=false checked=11",
+      "gen i32 bad: want 3, got 4",
+      'gen tuple bad: want (1, "x"), got (1, "y")',
+      "gen array bad: want [7], got [9]",
+      "gen struct bad: want Point { x: 1, y: 2 }, got Point { x: 3, y: 4 }",
+      "gen enum bad: want Circle(1.5), got Circle(2.5)",
+      "gen enum unit bad: want Nil, got Circle(0.0)",
+      "gen nan bad: want nan, got nan",
+      "generic bad exit=1 checked=7",
+      "final failed=true checked=11 exit=1",
+      "",
+    ]);
+  });
+
+  it("mirrors ulpDiff64 and approxF64 on a seeded grid of IEEE corners", async () => {
+    const rnd = makeRandom(20261220);
+    const vals = [0.0, -0.0, 5e-324, -5e-324, 1.0, -1.0, 2.0, 0.5,
+      1.0000000000000002, 1.7976931348623157e308, -1.7976931348623157e308,
+      2.2250738585072014e-308, -2.2250738585072014e-308, 1e300, -1e-300,
+      Number.NaN, 1.0 / 0.0, -1.0 / 0.0];
+    for (let i = 0; i < 130; i++) {
+      // Random doubles from bit patterns (every IEEE corner reachable).
+      const bits = (BigInt(Math.floor(rnd() * 2 ** 31) - 2 ** 30) << 32n)
+        | BigInt(Math.floor(rnd() * 2 ** 32) >>> 0);
+      F64VIEW.setBigUint64(0, BigInt.asUintN(64, bits), true);
+      vals.push(F64VIEW.getFloat64(0, true));
+      vals.push(-F64VIEW.getFloat64(0, true));
+    }
+    const pairs = [];
+    for (let i = 0; i < 170; i++) {
+      const a = vals[Math.floor(rnd() * vals.length)];
+      const b = vals[Math.floor(rnd() * vals.length)];
+      const maxUlps = [0n, 1n, 4n, 100n, 4503599627370496n, 9223372036854775807n][Math.floor(rnd() * 6)];
+      const absTol = [0.0, 5e-324, 1e-12, 1.0, Number.NaN][Math.floor(rnd() * 5)];
+      pairs.push([a, b, maxUlps, absTol]);
+    }
+    let src = 'import "../test.rho";\n\nfn ulpLine(a: f64, b: f64) -> string {\n  match test.ulpDiff64(a, b) {\n    Option.Some(d) => "d=${d}",\n    Option.None => "d=none",\n  }\n}\n\nfn boolLine(v: bool) -> string {\n  if v {\n    "true"\n  } else {\n    "false"\n  }\n}\n\nfn main() -> i32 {\n';
+    const expected = [];
+    // A rho float literal for any double the grid can hold, spelling the
+    // IEEE specials the way rho spells them.
+    const al = (x) => {
+      if (x !== x) return "0.0 / 0.0";
+      if (x === 1.0 / 0.0) return "1.0 / 0.0";
+      if (x === -1.0 / 0.0) return "-1.0 / 0.0";
+      if (Object.is(x, -0)) return "-0.0";
+      return `${x}`;
+    };
+    for (const [a, b, maxUlps, absTol] of pairs) {
+      const tolLit = Number.isNaN(absTol) ? "0.0 / 0.0" : al(absTol);
+      src += `  println(ulpLine(${al(a)}, ${al(b)}));\n`;
+      src += `  println(boolLine(test.approxF64(${al(a)}, ${al(b)}, ${maxUlps}i64, ${tolLit})));\n`;
+      const d = jsUlpDiff(a, b);
+      expected.push(d === null ? "d=none" : `d=${d}`);
+      expected.push(jsApprox(a, b, maxUlps, absTol) ? "true" : "false");
+    }
+    src += "  0\n}\n";
+    const out = await runDriver(src, join(testsDir, "test_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "two lines per pair");
+    let bad = 0;
+    for (let i = 0; i < expected.length; i++) {
+      if (lines[i] !== expected[i]) {
+        if (bad < 6) console.log(`  test grid: pair ${Math.floor(i / 2)} line ${i % 2} rho=${lines[i]} js=${expected[i]}`);
+        bad++;
+      }
+    }
+    assert.equal(bad, 0, `${bad} of ${lines.length} grid lines disagree with the JS mirrors`);
+  });
+});
+
+// ------------------------------------------------------------ omap --
+//
+// std/omap: the fixed driver pins the documented laws; the generated grid
+// replays a seeded 2000-operation insert/remove/get sequence against a JS
+// Map with sorted keys, BigInt-exact over i64, with full sorted-key
+// snapshots every 250 operations and a complete pairs dump at the end.
+
+describe("std/omap", () => {
+  it("covers the empty laws, both insert directions, the duplicate and storage laws, bounds and removals", async () => {
+    const out = await driverLines("omap_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "empty len=0 get=None min=None max=None lb=0 ub=0 keys= values=",
+      "asc keys=1,2,3 values=one,two,three min=Some(1=one) max=Some(3=three)",
+      "desc keys=1,2,3 values=one,two,three", // every insert landed at the front
+      "dup keys=1,2,3 values=one,TWO,three len=3 get=Some(TWO)", // replace keeps the position
+      "snap old keys=1,2,3 old get=Some(TWO)", // the storage law: an in-place replace is visible through the old map value
+      "get1=Some(one) get3=Some(three) get2=Some(TWO) get0=None get25=None get9=None",
+      "bounds lb1=0 ub1=1 lb2=1 ub2=2 lb0=0 ub0=0 lb25=3 ub25=3 lb9=3 ub9=3",
+      "rm keys=2,3/1,3/1,2", // head / middle / tail removals keep the rest sorted
+      "rmAbs len=3/3 keys=1,2,3", // removing an absent key is the documented no-op
+      "rmEmpty len=0",
+      "single min=Some(42=a) max=Some(42=a)",
+      "afterRm min=Some(1=one) max=Some(3=three)",
+      "str Apple:0 apple:1 banana:2 pear:3", // string keys in code-point order (std/text compare)
+      "i64 -9223372036854775808=20,-1=10,0=40,9223372036854775807=30 min=Some(-9223372036854775808=20)",
+      // omapGetOr: the fallback read — hits answer the stored value (the
+      // counting loop lands 7 three times, 2 and 5 once each), a miss and
+      // an empty map answer the caller's fallback.
+      "or7=3 or2=1 or5=1",
+      "orMiss=-1 orEmpty=-1",
+      "",
+    ]);
+  });
+
+  it("mirrors a seeded 2000-operation insert/remove/get grid against a JS Map with sorted keys", async () => {
+    const rnd = makeRandom(20261225);
+    const mirror = new Map();
+    const expected = [];
+    let src =
+      'import "../omap.rho";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option.Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option.None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = omap.omapKeys(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = omap.omapPairs(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let m = omap.omapNew(0i64, less);\n';
+    const sortedKeys = () => [...mirror.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    let vcounter = 0;
+    for (let op = 0; op < 2000; op++) {
+      const key = BigInt(Math.floor(rnd() * 3000) - 1500);
+      const roll = rnd();
+      if (roll < 0.45) {
+        // insert (upsert): the value is new on a fresh key, replaced on an
+        // equivalent one — either way a get right after must see it.
+        vcounter += 1;
+        const value = BigInt(vcounter * 7 + 1);
+        mirror.set(key, value);
+        src += `  let m = omap.omapInsert(m, ${key}i64, ${value}i64);\n  println("s=\${showOpt(omap.omapGet(m, ${key}i64))}");\n`;
+        expected.push(`s=${mirror.get(key)}`);
+      } else if (roll < 0.7) {
+        // remove: a hit shortens the map by one; an absent key leaves the
+        // length untouched (the no-op law — a get-after-remove would print
+        // "-" for both cases, so the observable is the length).
+        mirror.delete(key);
+        src += `  let m = omap.omapRemove(m, ${key}i64);\n  println("r=\${omap.omapLen(m)}");\n`;
+        expected.push(`r=${mirror.size}`);
+      } else {
+        const had = mirror.get(key);
+        src += `  println("g=\${showOpt(omap.omapGet(m, ${key}i64))}");\n`;
+        expected.push(`g=${had === undefined ? "-" : had}`);
+      }
+      if (op % 250 === 249) {
+        src += `  println("c=\${showKeys(m)}");\n`;
+        expected.push(`c=${sortedKeys().join(",")}`);
+      }
+    }
+    src += '  println("p=${showPairs(m)}");\n  0\n}\n';
+    expected.push(`p=${sortedKeys().map((k) => `${k}=${mirror.get(k)}`).join(",")}`);
+    const out = await runDriver(src, join(testsDir, "omap_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "one line per op plus the checkpoints and pairs");
+    let bad = 0;
+    for (let i = 0; i < expected.length; i++) {
+      if (lines[i] !== expected[i]) {
+        if (bad < 5) console.log(`  omap grid: line ${i} rho=${lines[i].slice(0, 60)} js=${expected[i].slice(0, 60)}`);
+        bad += 1;
+      }
+    }
+    assert.equal(bad, 0, `${bad} of ${expected.length} omap grid lines disagree with the JS mirror`);
+  });
+});
+
+
+// ---------------------------------------------------------- props runner --
+//
+// std/props: the inflate stored-compressor round trip and the time RFC
+// 3339 round trip, run through the real checker over seeded draws, plus
+// the shrink-to-minimal failure laws.
+
+describe("std/props", () => {
+  it("proves the inflate round trip, shrinks failures to the minimum, and checks every generator", async () => {
+    const out = await driverLines("props_inflate.rho");
+    assert.deepEqual(out.split("\n"), [
+      "raw pass=true n=200", // decompress(compress_stored(x)) == x, seeded
+      "zlib pass=true n=200",
+      "gzip pass=true n=200",
+      "shrink pass=false min=4 first=252", // "len < 4" shrinks to a 4-byte buffer
+      "intShrink pass=false min=-1", // "v >= 0" shrinks a negative to -1
+      "bool pass=true n=100",
+      "f64 pass=true n=200", // bounded, finite, no NaN
+      "str pass=true n=200", // the UTF-16 round trip over seeded strings
+      "arr pass=true n=150", // the array size-cap law
+      "pair pass=true n=100",
+      "",
+    ]);
+  });
+
+  it("round trips RFC 3339 over seeded (seconds, millis) pairs and the civil conversions", async () => {
+    const out = await driverLines("props_time.rho");
+    assert.deepEqual(out.split("\n"), [
+      "utc pass=true n=300",
+      "offset pass=true n=300", // the +05:30 form round trips through its offset
+      "civil pass=true n=300", // civil <-> days over the seeded range
+      "dur pass=true n=300", // (a + b) - b == a under checked arithmetic
+      "",
+    ]);
+  });
+});
+
+// ----------------------------------------------------------------- DCE --
+//
+// The first suite's law, extended to every new unit: importing a module
+// without calling anything must not move its code into the wasm (only the
+// import machinery itself may cost a few bytes), and actually calling one
+// function must pull the unit in.
+
+describe("std second batch: unused imports stay out of the binary", () => {
+  // One row per unit: a type-correct i32 call that forces the unit into
+  // the binary, the measured bound for importing without calling (the
+  // residual cost is the import machinery plus any string literals the
+  // emitter retains from dropped functions — the same baseline the
+  // std/hash observation documents), and the minimum growth a real call
+  // must produce.
+  const CASES = [
+    ["bytesio", "bytesio.remaining(Bytes.new(), 0)", 400, 1000],
+    ["bits", "let w = bits.putBits64MSB(bits.writerMSB(), 7, 3);\n  if bits.bitTell(w) == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
+    ["deque", "deque.new(0).capacity()", 400, 1000],
+    ["pqueue", "if pqueue.new(fn(a: i32, b: i32) -> bool {\n  a < b\n}).isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
+    ["bitset", "if bitset.isEmpty(bitset.new()) {\n  1\n} else {\n  0\n}", 400, 1000],
+    // The bound moved 400 -> 700 when fmt grew its text import edge (the
+    // string spec cuts through text.substring now): an unused fmt import
+    // drags text's retained message literals through the edge too
+    // (measured 292 -> 608; 632 since decimalToF64 was published for
+    // std/decimal — the machinery's doc run rides the export). No text
+    // CODE is retained — calling pulls the unit in, and the unused text
+    // row below stays at its own bound.
+    ["fmt", "fmt.i32(7, fmt.spec()).len()", 700, 1000],
+    ["base64", "base64.encodeStr(\"\").len()", 800, 1000],
+    ["hex", "hex.encodeStr(\"\", false).len()", 600, 1000],
+    ["random", "let p = random.nextIntIn(random.xoshiro256new(7), 0, 100);\n  if p.1 >= 0 {\n    1\n  } else {\n    0\n  }", 400, 1000],
+    ["bigint", "bigint.fromI64(5).len()", 400, 1000],
+    ["omap", "omap.omapLen(omap.omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
+    ["text", "text.compare(\"a\", \"b\")", 400, 1000],
+    // The bound moved 2000 -> 2400 when inflate grew its bytesio import
+    // edge (extendFrom): an unused inflate import now drags bytesio's
+    // retained BioErr message literals through the edge too (measured
+    // 1852 -> 1996). No bytesio CODE is retained — calling pulls the unit
+    // in, and the unused bytesio row below stays at its own bound.
+    ["inflate", "match inflate.inflateRaw(Bytes.new()) {\n    Result.Ok(b) => b.len(),\n    Result.Err(_) => 0,\n  }", 2400, 3000],
+    // The case unit is opt-in by design: its mapping targets ride in
+    // string literals the emitter retains module-wide (measured 1988),
+    // so an unused case import pays for the tables while text — which
+    // would otherwise drag them for every importer — stays at its own
+    // bound above.
+    ["case", "case.upper(\"a\").charsCount()", 2200, 3000],
+    // crypto's tables are all COMPUTED (the crc-table trade), so an
+    // unused import pays only the import machinery (measured 344); the
+    // K tables, both compressors and the UTF-8 encoder ride the call.
+    ["crypto", "if crypto.ctEqual(Bytes.new(), Bytes.new()) {\n    1\n  } else {\n    0\n  }", 400, 1000],
+    // securerandom is the tree-shaking showcase: an unused import adds
+    // literally nothing (measured 0 — the extern, its wrapper and the
+    // clamp all drop), and even the calling row's draw is the clamp arm
+    // (n = 0), which never names the import in a live program path.
+    ["securerandom", "securerandom.secureBytes(0).len()", 100, 1000],
+    // decimal's unused edge carries fmt's retained literals (decimal
+    // imports fmt for toF64, and fmt itself imports text) plus the unit's
+    // own parse-refusal messages — measured 924. A calling program pulls
+    // the digit-array engine and the decimal spellings (measured 11939
+    // for this row's one toDecimalString call).
+    ["decimal", "decimal.toDecimalString(decimal.fromI64(1)).len()", 1200, 10000],
+  ];
+  const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
+    path: join(root, "main.rho"),
+    resolve: () => null,
+  });
+  assert.equal(helloOnly.result.ok, true);
+  const base = helloOnly.result.wasm.length;
+  // Resolve every import relative to the importing file (the loader's own
+  // law): the root's "std/<name>.rho" and a unit's sibling imports both
+  // land on the real files.
+  const readStd = (p, from) => readFileSync(join(dirname(from), p), "utf8");
+
+  for (const [name, call, maxUnused, minUsed] of CASES) {
+    it(`${name}: import-without-call adds nothing, calling pulls it in`, () => {
+      const unused = compileProject(`import "std/${name}.rho";\n\nfn main() -> i32 {\n  0\n}\n`, {
+        path: join(root, "main.rho"),
+        resolve: readStd,
+      });
+      assert.equal(unused.result.ok, true, "unused-import program compiles");
+      const unusedDelta = unused.result.wasm.length - base;
+      assert.ok(
+        unusedDelta < maxUnused,
+        `${name}: unused import grew wasm by ${unusedDelta} (documented bound ${maxUnused})`,
+      );
+      const used = compileProject(`import "std/${name}.rho";\n\nfn main() -> i32 {\n  ${call}\n}\n`, {
+        path: join(root, "main.rho"),
+        resolve: readStd,
+      });
+      assert.equal(used.result.ok, true, "calling program compiles");
+      const usedDelta = used.result.wasm.length - base;
+      assert.ok(
+        usedDelta > minUsed,
+        `${name}: calling grew wasm by only ${usedDelta} (expected > ${minUsed})`,
+      );
+      console.log(`  dce ${name}: unused +${unusedDelta}B (bound ${maxUnused}), calling +${usedDelta}B`);
+    });
+  }
+});
+
+  it("driver: the json unit's own API law — exact numbers, positioned errors, depth unbounded by the call stack", async () => {
+    const out = await driverLines("json_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "v1=[null,true,false,1,-2,0.5,\"s\"]",
+      "v2={\"a\":[true,null],\"b\":1,\"c\":{\"m\":2,\"z\":1}}",
+      "v3={\"a\":3,\"b\":2}",
+      "v4={\"a\":[1,2],\"b\":{\"c\":null}}",
+      "v5=[]",
+      "v6={}",
+      "v7=\"q\\\"b\\\\c\\n\\t\\r\\b\\fA\\xc3\\xa9\\xf0\\x9f\\x98\\x80\"",
+      "v8=ERR unescaped control character in string@2",
+      "v9=ERR high surrogate not followed by low surrogate@1",
+      "v10=ERR high surrogate not followed by low surrogate@7",
+      "v11=ERR lone low surrogate escape@1",
+      "v12=ERR invalid escape sequence@1",
+      "v13=ERR unterminated string@5",
+      // The bad-\u-escape branch (2026 coverage audit): a \u opener whose
+      // four hex digits are cut short by a non-hex byte or by the end of
+      // the input, positioned at the first digit slot.
+      "v14=ERR bad \\u escape@3",
+      "v15=ERR bad \\u escape@3",
+      "v16=ERR bad \\u escape@3",
+      "n1=0",
+      "n2=-0",
+      "n3=0.5",
+      "n4=0.1",
+      "n5=0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+      "n6=0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005",
+      "n7=100000000000000001097906362944045541740492309677311846336810682903157585404911491537163328978494688899061249669721172515611590283743140088328307009198146046031271664502933027185697489699588559043338384466165001178426897626212945177628091195786707458122783970171784415105291802893207873272974885715430223118336",
+      "n8=1e999",
+      "n9=-1e999",
+      "n10=9007199254740992",
+      "n11=9007199254740993",
+      "n12=9223372036854775807",
+      "n13=-9223372036854775808",
+      "n14=9223372036854775808",
+      "n15=-9223372036854775808",
+      "n16=123456789012345677877719597056",
+      "n17=ERR leading zero in number@1",
+      "n18=ERR expected a digit after '.'@2",
+      "n19=ERR expected a digit in exponent@2",
+      "n20=ERR expected a digit in number@1",
+      "n21=ERR unexpected character@0",
+      "n22=ERR expected a digit in exponent@3",
+      "e1=ERR unterminated array@4",
+      "e2=ERR trailing characters after value@5",
+      "e3=ERR invalid literal@0",
+      "e4=ERR invalid literal@0",
+      "e5=ERR invalid literal@0",
+      "e6=ERR expected ':' after object key@5",
+      "e7=ERR expected ',' or ']' in array@3",
+      "e8=ERR unterminated array@2",
+      "e9=ERR unterminated object@6",
+      "e10=ERR unexpected character@1",
+      "e11=ERR expected object key string@1",
+      "e12=ERR unexpected end of input@0",
+      "e13=ERR unexpected end of input@2",
+      "q1=true",
+      "q2=false",
+      "q3=false",
+      "q4=true",
+      "q5=true",
+      "d1=5",
+      "d2=6",
+      "d3=1",
+      "a1=6",
+      "a2=3",
+      "a3=20",
+      "a4=none",
+      "a5=none",
+      "a6=a",
+      "a7=none",
+      "a8=2.5",
+      "a9=t isNull=false",
+      "a10=none at-1=none",
+      "a11=none",
+      "a12=0 depth=3",
+      // string-key spellings: get / asText / member — the .intoBytes()
+      // tax carried at the boundary, the UTF-8 decode folded into one
+      // Option, the builder twin; hand-built members stay in key order
+      // because serialize does not sort.
+      "g1=pièce",
+      "g2=none",
+      "g3=some",
+      "g4=none",
+      "g5=none",
+      "g6={\"a\":\"w\",\"z\":1}",
+      "g7=1",
+      "s1=null",
+      "s2=false",
+      "s3=-9223372036854775808",
+      "s4=-0",
+      "s5=-1",
+      "s6=0",
+      "deep1=10001",
+      "deep2=true",
+      "deep3=true",
+      // getOr / atOr: the fallback reads — hits answer like get/at, misses
+      // answer the caller's value (the Null stand-in keeps the shape
+      // questions total; a usable-Str fallback reads through asText; the
+      // wrong-shape reads stay total over non-objects and non-arrays).
+      "go1=3",
+      "go2=-1",
+      "go3=dflt",
+      "go4=attic",
+      "go5=-1",
+      "ao1=22",
+      "ao2=-1",
+      "ao3=-1",
+      "ao4=21.5",
+      "ao5=-1",
+      "",
+    ]);
+  });
+
+  it("driver: the csv unit's own API law — every strict error shape, round trips, wired writer", async () => {
+    const out = await driverLines("csv_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "p1=ok",
+      "p2=ok",
+      "p3=ok",
+      "p4=ok",
+      "p5=ok",
+      "p6=ok",
+      "p7=ok",
+      "p8=ok",
+      "p9=ok",
+      "p10=err 1:3: unexpected '\"' in unquoted field",
+      "p11=ok",
+      "p12=ok",
+      "x1=err 2:1: row 2 has 1 fields, header has 2",
+      "x2=err 2:1: row 2 has 3 fields, header has 2",
+      "x3=err 2:1: unterminated quoted field",
+      "x4=err 2:4: unexpected text after closing quote",
+      "x5=err 2:2: unexpected '\"' in unquoted field",
+      "x6=err 2:3: unexpected text after closing quote",
+      "c1=3",
+      "c2=3 f1=3 f2=3",
+      "c3=id",
+      "c4=has, comma",
+      "c5=q\"x\\ny",
+      "c6=",
+      "c7= f9=0",
+      "j1={\"header\":[],\"rows\":[]}\\n",
+      "j2={\"header\":[\"a\",\"b\"],\"rows\":[[\"1\",\"2\"]]}\\n",
+      "j3={\"header\":[\"a\",\"x\\ny\",\"q\\\"z\"],\"rows\":[[\"\",\"\",\"s t\"]]}\\n",
+      "j4={\"header\":[\"\\xc3\\xa9\"],\"rows\":[[\"\\xc3\\xa9,x\"]]}\\n",
+      "w1=",
+      "w2=plain,has space,\"q\"\"x\",\"c,m\"\\nmulti,\"a\\nb\",z,1\\n",
+      "w3=true",
+      "w4=true",
+      "",
+    ]);
+  });
+
+// ------------------------------------------------- std/lru + std/log + std/xml --
+
+describe("std/lru", () => {
+  it("covers the LRU and LFU law tables with exact outputs", async () => {
+    const out = await driverLines("lru_api.rho");
+    assert.deepEqual(out.split("\n").slice(0, 12), [
+      // law1: the get re-stamps "a", so the third put evicts "b" (the
+      // oldest USE, not the oldest insert).
+      "law1=true false true",
+      // law2: pairs is eviction order, victim first, and the re-stamp
+      // moves "a" behind the puts that follow it (stamps b@2 c@3 a@4 d@5).
+      "law2=b=2 c=3 a=1 d=4 ",
+      // law3: the LFU victim reads hits first — "y" sits at one use while
+      // "x" was re-used, so the third put evicts "y".
+      "law3=true false true",
+      // law4: equal hit counts break toward the older stamp ("p").
+      "law4=false true true",
+      // law5: a replace keeps the entry — len stays 1, the peek (which
+      // records no use) sees the new value.
+      "law5=1 new",
+      // law6: a replace counts as a use under LFU ("m" reaches hits 3),
+      // so "n" is the next victim.
+      "law6=n",
+      // law7: remove answers whether an entry was dropped; the second is
+      // the documented no-op.
+      "law7=true false 0",
+      // law8: clear empties in place, capacity and policy survive.
+      "law8=0 true 5 false",
+      // law9: the degenerate cap — cap 0 and a negative cap hold nothing
+      // and answer None everywhere (no trap, no spin).
+      "law9=0 true 0 true",
+      // law10: peek and has record no use — "a" keeps the oldest stamp
+      // and evicts first.
+      "law10=false true true",
+      // law11: the empty cache answers its empties.
+      "law11=0 true true 0",
+      // law12: three puts into a cap-2 cache end at two entries, both
+      // policies.
+      "law12=2 2",
+    ]);
+    assert.equal(out.split("\n")[12], "");
+  });
+});
+
+describe("std/log", () => {
+  it("covers the level, gate and sink law tables with exact outputs", async () => {
+    const out = await driverLines("log_api.rho");
+    assert.deepEqual(out.split("\n").slice(0, 14), [
+      // law1: the default gate is Info — the collector saw the info, warn
+      // and error lines (rank:msg), the trace and debug stopped.
+      "law1=2:i;3:w;4:e;",
+      "law1c=3 2",
+      // law2: the rank and name tables.
+      "law2=0 1 2 3 4",
+      "law2n=trace info error",
+      // law3: levelOf clamps into the five levels; == reads the enum.
+      "law3=true true true true",
+      // law4: levelParse reads any ASCII casing; unknown word, rank
+      // number and empty string answer None.
+      "law4=warn",
+      "law4=info",
+      "law4x=true true true",
+      // law5: setGate raises the gate; gate() reads the level back.
+      "law5=1 1 error",
+      // law6: atLevel is the caller's own gate.
+      "law6=true false",
+      // law7: a sink swap replaces the destination.
+      "law7=aone;btwo;",
+      // law8: clearCounts resets the window only.
+      "law8=0 0",
+      // law9: the default sink is the no-op — the error line went nowhere
+      // and `calls` still counted it.
+      "law9=1 0",
+      // law10: a copied logger is another view of the SAME gate and sink.
+      "law10=1 1",
+    ]);
+    assert.equal(out.split("\n")[14], "");
+  });
+
+  it("serves the host sink through the rho_log extern: lines arrive at the host, gated writes never do", async () => {
+    const lines = [];
+    const src = `import "../log.rho";
+
+fn main() -> i32 {
+  let mut lg = log.newHostLogger();
+  lg.debug("quiet");
+  lg.warn("warm");
+  lg.error("boom");
+  lg.setGate(log.Level.Error);
+  lg.warn("stopped");
+  println("calls=\${lg.calls()} gated=\${lg.gated()}");
+  0
+}
+`;
+    const project = compileProject(src, {
+      path: join(testsDir, "log_host_gen.rho"),
+      resolve: (p, importingFile) => {
+        try {
+          return readFileSync(join(dirname(importingFile), p), "utf8");
+        } catch {
+          return null;
+        }
+      },
+    });
+    assert.equal(project.result.ok, true, "compile failed");
+    assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+    // The import section names exactly the pair, under the qualified field
+    // spelling an extern declared in an imported file carries.
+    const mod = await WebAssembly.compile(project.result.wasm);
+    const pairs = WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.kind === "function")
+      .map((imp) => `${imp.module}.${imp.name}`)
+      .filter((name) => !name.startsWith("wasi_snapshot_preview1."));
+    assert.deepEqual(pairs, ["rho_log.log.logWriteHost"]);
+    const out = { text: "" };
+    const instance = await instantiateRho(
+      project.result.wasm.slice(),
+      (chunk, fd) => {
+        if (fd === 1) out.text += chunk;
+      },
+      undefined,
+      {
+        typedImports: {
+          rho_log: {
+            "log.logWriteHost": (level, msg) => {
+              lines.push(`${level}:${msg}`);
+            },
+          },
+        },
+      },
+    );
+    const ret = instance.exports.main();
+    assert.equal(ret, 0, "main() must answer 0");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the host-sink walk must end leak-free");
+    // The debug write gated (default gate Info); warn and error reached
+    // the host with the level's rank; the raised gate stopped the last
+    // warn. The counters say the same from the rho side.
+    assert.deepEqual(lines, ["3:warm", "4:boom"]);
+    assert.equal(out.text, "calls=2 gated=2\n");
+  });
+
+  it("a program whose loggers all carry rho sinks carries no rho_log import at all", async () => {
+    // The dead-extern law (the module header's reach law): the extern is
+    // named only inside newHostLogger's closure, so the driver — every
+    // sink a rho closure — instantiates from the empty import object.
+    const project = compileProject(readFileSync(join(testsDir, "log_api.rho"), "utf8"), {
+      path: join(testsDir, "log_api.rho"),
+      resolve: (p, importingFile) => {
+        try {
+          return readFileSync(join(dirname(importingFile), p), "utf8");
+        } catch {
+          return null;
+        }
+      },
+    });
+    assert.equal(project.result.ok, true);
+    const mod = await WebAssembly.compile(project.result.wasm);
+    const pairs = WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.kind === "function")
+      .map((imp) => `${imp.module}.${imp.name}`)
+      .filter((name) => !name.startsWith("wasi_snapshot_preview1."));
+    assert.deepEqual(pairs, [], "the rho-sink driver must carry no rho_log import");
+  });
+});
+
+describe("std/xml", () => {
+  // The recovery oracle: an independent JS reimplementation of the
+  // tokenizer's RECOVERY rules only — which inputs recover where. The
+  // sweep legs pin the unit's counts against this oracle; the happy path
+  // pins the exact token lines the constructs predict.
+  function xmlRecoveryPositions(src) {
+    const cs = [...src];
+    const n = cs.length;
+    const recs = [];
+    let pos = 0;
+    const isWs = (c) => c === " " || c === "\t" || c === "\r" || c === "\n";
+    const isNameStart = (c) => /[A-Za-z_:]/.test(c);
+    const isNameChar = (c) => /[A-Za-z0-9_.:-]/.test(c);
+    const isHex = (c) => /[0-9a-fA-F]/.test(c);
+    const nameRun = () => {
+      const start = pos;
+      if (pos < n && isNameStart(cs[pos])) {
+        pos++;
+        while (pos < n && isNameChar(cs[pos])) pos++;
+      }
+      return [start, pos];
+    };
+    const skipWs = () => {
+      while (pos < n && isWs(cs[pos])) pos++;
+    };
+    const findSeq = (seq) => {
+      while (pos + seq.length <= n) {
+        let ok = true;
+        for (let j = 0; j < seq.length; j++) {
+          if (cs[pos + j] !== seq[j]) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) return pos;
+        pos++;
+      }
+      return -1;
+    };
+    const refEnd = (amp) => {
+      let j = amp + 1;
+      if (j >= n) return -1;
+      if (cs[j] === "#") {
+        j++;
+        if (j < n && cs[j] === "x") j++;
+        const d0 = j;
+        while (j < n && isHex(cs[j])) j++;
+        if (j === d0) return -2;
+        if (j < n && cs[j] === ";") return j + 1;
+        return -2;
+      }
+      if (cs[j] === ";") return -2;
+      if (!isNameChar(cs[j])) return -1;
+      while (j < n && isNameChar(cs[j])) j++;
+      if (j < n && cs[j] === ";") return j + 1;
+      return -2;
+    };
+    const scanText = () => {
+      while (pos < n) {
+        const c = cs[pos];
+        if (c === "<") {
+          if (pos + 1 < n) {
+            const c2 = cs[pos + 1];
+            if (isNameStart(c2) || c2 === "/" || c2 === "!" || c2 === "?") break;
+          }
+          pos++;
+          continue;
+        }
+        if (c === "&") {
+          const end = refEnd(pos);
+          if (end === -2) {
+            recs.push(pos);
+            pos++;
+            continue;
+          }
+          pos = end === -1 ? pos + 1 : end;
+          continue;
+        }
+        pos++;
+      }
+    };
+    const scanOpen = () => {
+      const start = pos;
+      pos++;
+      nameRun();
+      const names = [];
+      for (;;) {
+        skipWs();
+        if (pos >= n) {
+          recs.push(start);
+          break;
+        }
+        const c = cs[pos];
+        if (c === ">") {
+          pos++;
+          break;
+        }
+        if (c === "/") {
+          pos++;
+          if (pos < n && cs[pos] === ">") {
+            pos++;
+            break;
+          }
+          continue;
+        }
+        const at = pos;
+        const [ns, ne] = nameRun();
+        pos = ne;
+        if (ne === ns) {
+          pos++;
+          continue;
+        }
+        const aname = cs.slice(ns, ne).join("");
+        skipWs();
+        let valueEnd = ne;
+        if (pos < n && cs[pos] === "=") {
+          pos++;
+          skipWs();
+          if (pos < n && (cs[pos] === '"' || cs[pos] === "'")) {
+            const q = cs[pos];
+            pos++;
+            const vs = pos;
+            while (pos < n && cs[pos] !== q) pos++;
+            valueEnd = pos;
+            if (pos >= n) recs.push(vs);
+            else pos++;
+          } else {
+            while (pos < n && !isWs(cs[pos]) && cs[pos] !== ">") pos++;
+            valueEnd = pos;
+          }
+        }
+        if (names.includes(aname)) recs.push(at);
+        else names.push(aname);
+      }
+    };
+    const scanClose = () => {
+      const start = pos;
+      pos += 2;
+      if (pos < n && isWs(cs[pos])) {
+        recs.push(pos);
+        skipWs();
+      }
+      nameRun();
+      let discard = false;
+      for (;;) {
+        skipWs();
+        if (pos >= n) {
+          recs.push(start);
+          break;
+        }
+        if (cs[pos] === ">") {
+          pos++;
+          break;
+        }
+        if (!discard) {
+          recs.push(pos);
+          discard = true;
+        }
+        pos++;
+      }
+    };
+    const scanBang = () => {
+      const start = pos;
+      const at = (s) => {
+        for (let j = 0; j < s.length; j++) {
+          if (cs[start + j] !== s[j]) return false;
+        }
+        return true;
+      };
+      if (at("<!--")) {
+        pos = start + 4;
+        const end = findSeq("-->");
+        if (end < 0) {
+          recs.push(start);
+          pos = n;
+        } else pos = end + 3;
+        return;
+      }
+      if (at("<![CDATA[")) {
+        pos = start + 9;
+        const end = findSeq("]]>");
+        if (end < 0) {
+          recs.push(start);
+          pos = n;
+        } else pos = end + 3;
+        return;
+      }
+      pos = start + 2;
+      let depth = 0;
+      while (pos < n) {
+        const c = cs[pos];
+        if (c === "[") depth++;
+        else if (c === "]") depth--;
+        else if (c === ">" && depth === 0) break;
+        pos++;
+      }
+      if (pos >= n) recs.push(start);
+      else pos++;
+    };
+    const scanPI = () => {
+      const start = pos;
+      pos = start + 2;
+      nameRun();
+      skipWs();
+      const end = findSeq("?>");
+      if (end < 0) {
+        recs.push(start);
+        pos = n;
+      } else pos = end + 2;
+    };
+    while (pos < n) {
+      if (cs[pos] === "<" && pos + 1 < n) {
+        const c2 = cs[pos + 1];
+        if (c2 === "/") {
+          scanClose();
+          continue;
+        }
+        if (c2 === "!") {
+          scanBang();
+          continue;
+        }
+        if (c2 === "?") {
+          scanPI();
+          continue;
+        }
+        if (isNameStart(c2)) {
+          scanOpen();
+          continue;
+        }
+      }
+      scanText();
+    }
+    return recs;
+  }
+
+  it("covers the happy-path token law table with exact outputs", async () => {
+    const out = await driverLines("xml_api.rho");
+    assert.deepEqual(out.split("\n").slice(0, 40), [
+      "-- all",
+      "open@0 p false {class=intro q=true}",
+      "text@17 [Hi &amp; bye]",
+      "close@29 p",
+      "comment@33 [ note ]",
+      "cdata@46 [raw <x> & text]",
+      'doctype@72 [DOCTYPE html [ <!ENTITY w "wide"> ]]',
+      "pi@110 php [echo 1; ]",
+      "open@126 br true",
+      "open@131 hr true",
+      "eof",
+      "recs=0",
+      "-- attrs",
+      // The attribute law: quoted double, quoted single, the unquoted run,
+      // the valueless boolean form; the self-closing bit on <a ... />.
+      "open@0 a true {h=x y q=true} {s=z q=true} {u=wq q=false} {plain= q=false}",
+      "open@29 b false {checked= q=false}",
+      "close@40 b",
+      "eof",
+      "recs=0",
+      "-- text",
+      // The text seam: a prose ampersand, a '<' that begins no markup and
+      // a bare '>' are ordinary text; completed references ride raw.
+      "text@0 [1 < 2 & 3 > 2 &amp; 4 &lt; 5]",
+      "eof",
+      "recs=0",
+      "-- refs",
+      "text@0 [&name; &#12; &#x1F;]",
+      "eof",
+      "recs=0",
+      "-- names",
+      "open@0 ll:_ns:x9-a.b false {v=1 q=true}",
+      "close@21 ll:_ns:x9-a.b",
+      "eof",
+      "recs=0",
+      "-- empty",
+      "eof",
+      "recs=0",
+      "",
+    ]);
+  });
+
+  it("survives truncation and corruption at every position, with the recovery counts the oracle predicts", async () => {
+    const out = await driverLines("xml_hostile.rho");
+    const lines = out.split("\n");
+    // The sample document, exactly the driver's: every construct plus the
+    // hostile seeds (a broken reference, a prose ampersand).
+    const doc = '<r a="1" b=\'2\' c=d>text &amp; more & bad <!-- c --><![CDATA[x]]><!DOCTYPE d [<!ENTITY e "f">]><?pi p?></r>';
+    assert.equal(lines[0], `doc=${doc.length}`);
+    // Truncation sweep: every prefix through the oracle. The pinned line
+    // is the oracle's arithmetic, not the driver's own claim.
+    let recPrefixes = 0;
+    let recs = 0;
+    for (let t = 1; t <= doc.length; t++) {
+      const r = xmlRecoveryPositions(doc.slice(0, t));
+      recs += r.length;
+      if (r.length > 0) recPrefixes++;
+    }
+    assert.equal(lines[1], `trunc=${recPrefixes} of ${doc.length} prefixes, recs=${recs}, positioned=true`);
+    // Corruption sweep: every single character swapped for '&', '<' and
+    // '"', through the same oracle.
+    let corrRecs = 0;
+    for (const h of ["&", "<", '"']) {
+      for (let i = 0; i < doc.length; i++) {
+        corrRecs += xmlRecoveryPositions(doc.slice(0, i) + h + doc.slice(i + 1)).length;
+      }
+    }
+    assert.equal(lines[2], `corr=recs ${corrRecs}, positioned=true`);
+    // The named recoveries, word for word, each at its pinned position.
+    assert.deepEqual(lines.slice(3, 18), [
+      "unterminated attribute value@12",
+      "truncated tag@0",
+      "close tag carries attributes@6",
+      "truncated tag@0",
+      "duplicate attribute@9",
+      "whitespace after '</'@2",
+      "close tag carries attributes@6",
+      "truncated comment@3",
+      "truncated CDATA section@1",
+      "truncated declaration@0",
+      "truncated processing instruction@0",
+      "unterminated reference@1",
+      "unterminated reference@6",
+      "unterminated reference@12",
+      "empty reference@1",
+    ]);
+    // The prose ampersands: && and a & b recover nothing, AT&T's &T is a
+    // started reference and recovers exactly once.
+    assert.equal(lines[18], "prose=1");
+    // Deep nesting rides one flat loop: 10,000 opens and 10,000 closes,
+    // no recoveries; 10,000 lone '<' ride as one text token.
+    assert.equal(lines[19], "deep=10000 10000 recs=0");
+    assert.equal(lines[20], "lts=2 recs=0");
+    assert.equal(lines[21], "");
+  });
+});
+
