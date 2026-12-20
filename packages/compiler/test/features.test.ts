@@ -116,6 +116,12 @@ describe("feature tiers: the section records what the module needs", () => {
     const abi = readRhoAbi(result.wasm!);
     assert.ok(abi);
     assert.deepEqual(abi.features, ["threads"]);
+    // A name spelled twice is one declared tier (the recorded set dedupes;
+    // the manifest refuses the duplicate spelling, the compiler options
+    // accept it): a twice-spelled unused simd still records nothing.
+    const twice = compile(`fn main() -> i32 { 6 * 7 }`, { build: { features: ["simd", "simd"] } });
+    assert.equal(twice.ok, true);
+    assert.deepEqual(readRhoAbi(twice.wasm!)!.features, []);
   });
 
   it("reserved tiers record in the canonical tier order, whatever the build spelled", () => {

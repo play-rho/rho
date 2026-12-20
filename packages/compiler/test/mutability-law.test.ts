@@ -29,6 +29,15 @@ function expectE0218(source: string, text: string): void {
   );
 }
 
+/** Assert the ONLY error is one of `code` whose message is exactly `text`. */
+function expectSingleError(source: string, code: string, text: string): void {
+  const errs = errorsOf(source);
+  assert.ok(
+    errs.length === 1 && errs[0]!.code === code && errs[0]!.message === text,
+    `expected exactly one ${code} '${text}', got: ${JSON.stringify(errs)}`,
+  );
+}
+
 /** Compile (type-check) cleanly or fail with every diagnostic printed. */
 function expectCompiles(source: string): void {
   const res = check(source);
@@ -355,6 +364,45 @@ describe("one mutability law: rebinding and scoping", () => {
         "}",
       "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'",
     );
+  });
+});
+
+describe("one mutability law: field writes keep the assignment voice", () => {
+  // The spec's own story: field writes through a `let` root were the
+  // assignment law's refusal BEFORE the builtin mutators and index writes
+  // joined it, so they keep the assignment diagnostic's voice (E0200) and
+  // its exact wording — the same root-binding law under the older voice.
+  it("a direct field write on a let struct is E0200 with the declaration fix", () => {
+    expectSingleError(
+      "struct P { x: i32 }\nfn main() -> i32 { let p = P { x: 1 }; p.x = 2; 0 }",
+      "E0200",
+      "cannot assign to field of immutable variable 'p'; change its declaration to 'let mut p'",
+    );
+  });
+
+  it("a nested field chain and a compound write name the ROOT binding", () => {
+    expectSingleError(
+      "struct Q { n: i32 }\nstruct P { q: Q }\nfn main() -> i32 { let p = P { q: Q { n: 1 } }; p.q.n = 2; 0 }",
+      "E0200",
+      "cannot assign to field of immutable variable 'p'; change its declaration to 'let mut p'",
+    );
+    expectSingleError(
+      "struct P { x: i32 }\nfn main() -> i32 { let p = P { x: 1 }; p.x += 1; 0 }",
+      "E0200",
+      "cannot assign to field of immutable variable 'p'; change its declaration to 'let mut p'",
+    );
+  });
+
+  it("a field write through a let parameter carries the parameter fix", () => {
+    expectSingleError(
+      "struct P { x: i32 }\nfn f(p: P) -> i32 { p.x = 2; return p.x; }\nfn main() -> i32 { f(P { x: 1 }) }",
+      "E0200",
+      "cannot assign to field of immutable variable 'p'; parameters and 'for' variables are immutable — introduce a 'let mut' binding",
+    );
+  });
+
+  it("the same write on let mut compiles", () => {
+    expectCompiles("struct P { x: i32 }\nfn main() -> i32 { let mut p = P { x: 1 }; p.x = 2; p.x }");
   });
 });
 

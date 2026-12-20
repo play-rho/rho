@@ -159,4 +159,87 @@ describe("rho run --leak-report", () => {
     assert.ok(help.stdout.includes("--leak-report"), help.stdout);
     assert.ok(help.stdout.includes("leak histogram"), help.stdout);
   });
+
+  it("one allocation site leaking N objects prints one line with the full count; frequency orders the lines", async () => {
+    await inScratch(async (dir) => {
+      // Two leak shapes in one program: a 41-link chain whose every element
+      // comes from the SAME struct literal (the (tag, site) buckets collapse
+      // to one line carrying the whole count) and a two-object cycle through
+      // a table-holding struct (the table object itself is allocated inside
+      // the shared runtime helper, which has no source site). The histogram
+      // prints one line per type, bigger totals first, ties in name order —
+      // the exact stderr pins the whole shape.
+      const file = join(dir, "main.rho");
+      writeFileSync(
+        file,
+        `struct H { next: Option[H], m: Map[string, i32] }
+struct P { q: Option[P] }
+fn main() -> i32 {
+  let mut a = H { next: None, m: Map.new() };
+  let mut b = H { next: None, m: Map.new() };
+  a.next = Some(b);
+  b.next = Some(a);
+  let mut i = 0;
+  while i < 40 {
+    let mut p = P { q: None };
+    p.q = Some(p);
+    i += 1;
+  }
+  0
+}
+`,
+      );
+      const run = rhoIn(dir, "run", "main.rho", "--leak-report");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(
+        run.stderr,
+        [
+          "leak report: 86 live objects at exit",
+          "  40 × Option[P] (allocated at main.rho:11)",
+          "  40 × P (allocated at main.rho:10)",
+          "  2 × H (allocated at main.rho:4, main.rho:5)",
+          "  2 × Map (allocated at runtime helpers)",
+          "  2 × Option[H] (allocated at main.rho:6, main.rho:7)",
+          "",
+        ].join("\n"),
+        run.stderr,
+      );
+    });
+  });
+
+  it("a prebuilt module built with the log names bare type tags and source offsets", async () => {
+    await inScratch(async (dir) => {
+      // The run holds no compile result for a prebuilt module, so the
+      // entries cannot resolve to names and lines: the histogram falls back
+      // to the IR's bare type tags and raw source offsets — still the exact
+      // live count, still bucketed per (tag, site).
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(
+        join(dir, "src", "main.rho"),
+        `struct P { q: Option[P] }
+fn main() -> i32 {
+  let mut i = 0;
+  while i < 5 {
+    let mut p = P { q: None };
+    p.q = Some(p);
+    i += 1;
+  }
+  0
+}
+`,
+      );
+      writeFileSync(join(dir, "rho.toml"), '[package]\nname = "pre"\n\n[build]\nalloc-log = true\n');
+      const build = rhoIn(dir, "build", "-o", "out.wasm");
+      assert.equal(build.status, 0, build.stderr);
+      const run = rhoIn(dir, "run", "out.wasm", "--leak-report");
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(run.stderr.includes("leak report: 10 live objects at exit"), run.stderr);
+      const tagLines = run.stderr.split("\n").filter((l) => l.includes("× type tag"));
+      assert.equal(tagLines.length, 2, `one line per leaked type tag, got: ${run.stderr}`);
+      for (const line of tagLines) {
+        assert.match(line, /5 × type tag \d+ \(allocated at source offset \d+\)/, run.stderr);
+      }
+      assert.ok(!run.stderr.includes("main.rho"), run.stderr);
+    });
+  });
 });

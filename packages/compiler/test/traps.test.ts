@@ -4,6 +4,7 @@ import {
   MAP_MUTATED_TRAP_MESSAGE,
   OPTION_NONE_TRAP_MESSAGE,
   TRACE_STACK_COUNT,
+  TRACE_STACK_MAX_FRAMES,
   TRAP_KIND_ASSERT,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_INT_OVERFLOW,
@@ -13,6 +14,7 @@ import {
   TRAP_KIND_STACK,
   TRAP_RECORD_ADDR,
   compile,
+  formatTraceLine,
   instantiateRho,
   offsetToLineCol,
   readTraceStack,
@@ -584,6 +586,95 @@ fn main() -> i32 {
   s
 }`;
     assert.equal(await runMain(source, { build: { stackBudget: 32768 } }), 50017);
+  });
+
+  it("the boundary is exact: a frame charge landing on the budget fits, one byte under refuses", async () => {
+    // The prologue traps only when the charge would PASS the budget (`>`
+    // never `>=`), so a fixed descent's minimal budget is exactly its total
+    // charged bytes: at it the deepest frame lands the counter ON the budget
+    // and returns; one byte under, the same descent refuses with kind 4. The
+    // search re-derives the number from the compiler (frameBytes is
+    // deterministic), so the pin stays law-shaped instead of hard-coding an
+    // emitter constant.
+    const source = `fn spin(n: i32) -> i32 {
+  if n <= 0 { 0 } else { 1 + spin(n - 1) }
+}
+pub fn drive(n: i32) -> i32 {
+  spin(n)
+}
+fn main() -> i32 {
+  spin(3)
+}`;
+    const fits = async (budget: number): Promise<boolean> => {
+      const result = compile(source, { build: { stackBudget: budget } });
+      assert.equal(result.ok, true);
+      const instance = await instantiateRho(result.wasm!.slice(), () => {});
+      try {
+        (instance.exports["drive"] as (n: number) => unknown)(6);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    assert.equal(await fits(1), false, "a 1-byte budget refuses the entry frame itself");
+    assert.equal(await fits(100000), true, "the fixed descent fits a generous budget");
+    let lo = 1;
+    let hi = 100000;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (await fits(mid)) hi = mid;
+      else lo = mid;
+    }
+    const minimal = hi;
+    assert.equal(await fits(minimal), true, "the minimal budget admits the descent exactly");
+    // One byte under: the same descent refuses, and the record names the
+    // refusing budget with the charged bytes sitting under it (the failing
+    // frame's own bytes are the difference).
+    const result = compile(source, { build: { stackBudget: minimal - 1 } });
+    assert.equal(result.ok, true);
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    let trapped = false;
+    try {
+      (instance.exports["drive"] as (n: number) => unknown)(6);
+    } catch {
+      trapped = true;
+    }
+    assert.equal(trapped, true, "one byte under the exact total must refuse");
+    const rec = readRecord(instance);
+    assert.equal(rec.kind, TRAP_KIND_STACK);
+    assert.equal(rec.index, minimal - 1, "the record names the refusing budget");
+    assert.ok(
+      rec.length > 0 && rec.length < minimal - 1,
+      `the charged bytes (${rec.length}) sit under the refusing budget ${minimal - 1}`,
+    );
+    // The refusal strands nothing: the exact budget admits the same descent
+    // again on a fresh entry.
+    assert.equal(await fits(minimal), true, "the minimal budget admits the descent after the refusal");
+  });
+
+  it("stackBudget: 1 — the smallest valid budget — traps the entry frame with zero bytes charged", async () => {
+    // 1 is a valid budget (0 is the disable spelling, negatives refuse): no
+    // frame fits it, so main's own prologue refuses before charging — the
+    // record's charged-bytes word reads 0, the only shape that word's "before
+    // this frame" law can show.
+    const source = `fn main() -> i32 { 7 }`;
+    const result = compile(source, { build: { stackBudget: 1 } });
+    assert.equal(result.ok, true);
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    let trapped = false;
+    try {
+      (instance.exports["main"] as () => unknown)();
+    } catch {
+      trapped = true;
+    }
+    assert.equal(trapped, true, "no frame fits a one-byte budget");
+    const rec = readRecord(instance);
+    assert.equal(rec.kind, TRAP_KIND_STACK);
+    assert.equal(rec.index, 1, "the record carries the budget");
+    assert.equal(rec.length, 0, "nothing was charged before the entry frame's own refusal");
+    const loc = offsetToLineCol(source, rec.offset);
+    assert.equal(loc.line, 1);
+    assert.ok(source.slice(rec.offset, rec.offset + 4).startsWith("main"), "the offset names main's declaration");
   });
 
   it("a `?` early return discharges too: Err-carrying calls stay balanced", async () => {
@@ -1569,6 +1660,32 @@ fn main() -> i32 {
     const release = await depthOf(false);
     const debug = await depthOf(true);
     assert.ok(debug < release, `the debug frame's shadow bytes must cost depth: debug ${debug} vs release ${release}`);
+  });
+
+  it("the trace line's render branches: a locationless frame prints its name, an unreadable name prints ?", () => {
+    // The host-facing renderer's edge shapes, pinned on the exported pure
+    // function the CLI's `at ... ← ...` line is built from: a frame whose
+    // location callback answers undefined (a prebuilt module, a zeroed
+    // offset) prints its name bare, a frame whose pool name is unreadable
+    // prints `?`, an empty trace prints nothing at all, and past-20 traces
+    // carry the `... N more` tail the deep-recursion pin asserts end to end.
+    assert.equal(
+      formatTraceLine(
+        [
+          { name: "middle", offset: 88 },
+          { name: "main", offset: 91 },
+        ],
+        (frame) => (frame.offset === 88 ? "chain.rho:88:7" : undefined),
+      ),
+      "at middle (chain.rho:88:7) ← main",
+      "the unresolvable frame renders by name alone",
+    );
+    assert.equal(formatTraceLine([{ name: "", offset: 0 }], () => undefined), "at ?");
+    assert.equal(formatTraceLine([], () => "s:1:1"), undefined, "no frames, no line");
+    const deep = Array.from({ length: 25 }, (_, i) => ({ name: `f${i}`, offset: i }));
+    const line = formatTraceLine(deep, (frame) => `s:${frame.offset}`);
+    assert.equal(line!.split(" ← ").length, TRACE_STACK_MAX_FRAMES + 1, "20 frames shown, then the tail");
+    assert.ok(line!.endsWith("... 5 more"), `the tail names the elided rest, got: ${line}`);
   });
 
   it("a release build pushes nothing and stays byte-identical to the flag-off shape", async () => {
