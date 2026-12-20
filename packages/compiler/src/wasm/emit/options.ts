@@ -1,0 +1,401 @@
+// The emitter's build options and report shapes — EmitOptions, ReportFunction and EmitReport, moved verbatim from wasm/emit.ts.
+
+/**
+ * Build-time emit options, set by the host (or the CLI from rho.toml and
+ * flags) to shape the module's memory, out-of-memory reporting and feature
+ * gates.
+ */
+export interface EmitOptions {
+  /**
+   * The wasm feature tiers the build declares, spelled exactly (default
+   * undefined: today's default surface applies — the SIMD tier available,
+   * everything else baseline). A spelled list is the law for this build:
+   * a tier it omits is refused at its use sites (`"simd"` omitted rejects
+   * every SIMD method, splat and window load/store with a pointed E0213
+   * diagnostic — the gate cannot be defeated by program code), and every
+   * RESERVED tier it spells is recorded into the module's `rho_abi` section,
+   * declaring the run target: hosts probe each recorded feature with
+   * `WebAssembly.validate` before instantiating and refuse naming the
+   * missing ones (see features.ts — the reserved tiers have no codegen yet,
+   * so spelling one is a declaration, not a code change). Unknown names are
+   * a compile error naming the known set.
+   *
+   * The baseline tier (core + bulk memory, multi-value, sign extension,
+   * non-trapping float-to-int, reference types) needs no entry: everything
+   * rho lowers to it by default, and a module whose code carries no v128
+   * records no feature at all — it instantiates on any baseline engine.
+   */
+  features?: string[];
+  /**
+   * DEPRECATED — the SIMD tier's old spelling, kept one release; spell
+   * `features` instead (`simd: false` is `features: []`, `simd: true` is
+   * `features: ["simd"]`). It feeds the same CHECK-time gate the features
+   * list drives: the type checker rejects every SIMD method — the V128
+   * arithmetic methods, the f32x4/i32x4 splats and the four-lane window
+   * loads/stores over Array/Bytes — with a pointed E0213 diagnostic, so a
+   * build that turns the surface off cannot be defeated by program code.
+   * The gate exists for deployment targets whose engines predate wasm SIMD
+   * (the fixed-width SIMD proposal reached Chrome/Edge 91, Opera 77,
+   * Firefox 89, Safari and iOS 16.4, Samsung Internet 16, and the V8 9.1
+   * runtimes Node 16.4 and Deno 1.9): a module carrying v128 instructions
+   * does not even compile in an older engine, so code that must run there
+   * builds with the SIMD tier off and fails early, at the call sites,
+   * instead of late, at instantiation. When both spellings appear, the
+   * `features` list decides (`simd` is ignored, as any deprecated alias is).
+   */
+  simd?: boolean;
+  /**
+   * How a failed memory grow reports. `"trap"` (the default) fills the trap
+   * record with kind 2 and traps: no import exists, so the module runs on any
+   * engine, and a host reads the record from the exported memory after the
+   * trap. `"hook"` emits the compiler's own `rho.oom` import and calls it;
+   * the host shim throws `RhoOOM`, a catchable error instead of a trap. A
+   * module that cannot allocate imports nothing in either mode.
+   */
+  oom?: "trap" | "hook";
+  /**
+   * Initial linear memory in 64 KiB pages. Default: auto-fit — the larger of
+   * 1 page and the smallest page count that holds the module's static data
+   * (the runtime's low-memory areas, the string literal pool, and the source
+   * name region; the pool's end is `heapStart`, where the bump allocator
+   * starts). A static data segment must fit the initial memory for the engine
+   * to instantiate the module at all, so a pool-heavy default build grows the
+   * reservation instead of emitting a module no engine accepts. An explicit
+   * value is a contract instead: a module whose static data needs more pages
+   * is rejected at compile time with the required page count in the message,
+   * never silently auto-fit past a number the build asked for. The bump
+   * allocator always starts at `heapStart` and grows on demand either way —
+   * the initial reservation only has to hold the static data, not the heap.
+   */
+  initialPages?: number;
+  /**
+   * Maximum linear memory in 64 KiB pages; the memory section carries the
+   * cap, so `memory.grow` refuses past it and the OOM path fires. Must be at
+   * least the effective initial size (after auto-fit when `initialPages` is
+   * omitted).
+   */
+  maxPages?: number;
+  /**
+   * Fixed-size mode: the memory section pins the maximum at the initial
+   * size and every growth attempt takes the OOM path directly —
+   * `memory.grow` never runs. An allocating program built this way OOMs as
+   * soon as its heap outgrows the fixed reservation.
+   */
+  fixedMemory?: boolean;
+  /**
+   * The module's name, written into the standard `name` custom section's
+   * module-name subsection (profilers show it). Absent: no module-name
+   * subsection.
+   */
+  moduleName?: string;
+  /**
+   * The compiler's version, written into the `rho_abi` custom section next
+   * to the ABI version and the export signatures.
+   */
+  compilerVersion?: string;
+  /**
+   * The stack-byte budget the emitted check enforces, or `false` to emit no
+   * check at all. Default 524288 (512 KiB) — the smallest native wasm stack
+   * across the engines this toolchain targets (wasmtime's 512 KiB fiber
+   * stack is the floor; V8's and JavaScriptCore's sit near 1 MiB), with the
+   * check's fixed per-frame overhead (`FRAME_FIXED_OVERHEAD_BYTES`) standing
+   * in the remaining margin.
+   *
+   * With a budget, the module carries one extra mutable global (g_stack,
+   * starting 0). At emit time every function's frame size is measured —
+   * `frameBytes = FRAME_FIXED_OVERHEAD_BYTES + 8 × (frame slots + peak
+   * operand-stack depth)`, both read from the emitted body, the peak by
+   * `scanBodyMaxStack`. Every prologue first asks whether the charge would
+   * pass the budget and traps with trap kind 4 (stack budget exceeded; the
+   * record names the budget, the bytes charged so far, and the entering
+   * function's declaration offset) before charging; every return path
+   * discharges the same frameBytes. `main` and every root-module `pub fn`
+   * export reset the count to 0 in their prologues — globals persist across
+   * calls on the instance contract, so a prior trap (which unwinds without
+   * running the discharges) must not poison re-entry. The reset is
+   * unconditional because a prologue cannot tell a host entry from an
+   * internal call, which means a call chain that passes through an exported
+   * function restarts the count — the check bounds the bytes of a chain that
+   * stays inside ordinary functions.
+   *
+   * The fixed overhead stands in for the engine's own per-frame native cost
+   * (return address, saved registers, frame setup): it is calibrated so the
+   * budget fires while the engine still has stack to give — Node's wasm
+   * stack fits roughly 1,900 ten-local frames (about 531 bytes each), a size
+   * this check counts at 552 bytes, so a 512 KiB budget holds ~950 of them.
+   * `stackBudget: false` restores the check-free behavior exactly — no
+   * global, no prologue work, and runaway recursion is the engine's stack
+   * overflow alone.
+   */
+  stackBudget?: number | false;
+  /**
+   * Emit the debug-build instrumentation (default false): the `debug_assert`
+   * checks — the lowering drops the call entirely when this is off — and the
+   * integer overflow checks. With the checks on, every source-level `+`, `-`
+   * and `*` on i32/i64 (the lowering stamps those sites with the operator's
+   * span; `isOverflowCheckedBinop`) runs a per-op overflow test on the
+   * wrapped result and traps through `__rho_trap` with kind 9, the operands'
+   * low 32 bits and the operator's site — `integer overflow at
+   * file:line:col`, the division fault's shape. Release keeps the wasm
+   * wrapping contract: no test, no record, byte-identical to the unchecked
+   * shape. Arithmetic the lowering introduced itself (loop cursor steps,
+   * strength-reduced address registers) never carries the stamp and is never
+   * checked in either build. With debug off a `debug_assert` call compiles
+   * to nothing: its condition was type-checked but is not evaluated, so a
+   * debug_assert condition must be side-effect-free to stay meaningful in
+   * release builds. Plain `assert` and `unreachable` are unaffected.
+   *
+   * The flag's third instrument is the shadow call stack: every IR-level
+   * call pushes (caller's pool-interned name, call-site offset) onto a
+   * linear-memory shadow stack and every return path pops it, so after a
+   * trap the frames in flight are still there for the host to render as an
+   * `at fn (file:line:col) ← ...` call stack (see the header's shadow-stack
+   * bullet and TRACE_STACK_BASE in ir.ts). The lowering interns the function
+   * names the entries carry; the stack-budget's frameBytes charges
+   * TRACE_ENTRY_BYTES extra per frame so the depth check accounts for the
+   * shadow words. Like every debug instrument, release builds carry none of
+   * it.
+   *
+   * `"full"` is the INSTRUMENTED build: everything `true` carries (the
+   * debug_assert checks, the overflow checks, the shadow call stack) plus
+   * the step hook — the lowering (which reads the same flag) inserts a
+   * `rho_debug.step` extern call at every statement boundary and records
+   * the sites in `IrModule.debugInfo`, and the emitter spills each site's
+   * visible locals into the frame shadow block around the import call and
+   * spells the layout in a `rho_debug` custom section (the DAP adapter's
+   * map). A build that asks for `"full"` but whose program carries no
+   * statement boundary records no sites, no section and no import — it
+   * stays byte-identical to the plain `true` build, the invariant the
+   * debug tests pin.
+   */
+  debug?: boolean | "full";
+  /**
+   * Record every heap allocation in a side table keyed by address, for the
+   * host's leak report (default false). Every `rho_alloc` stores the block's
+   * (type tag, allocation-site offset) at its address — the site is the
+   * allocating expression's source offset where the lowering carries one,
+   * 0 for allocations inside shared runtime helpers — and every disposal
+   * removes the entry, so the table holds exactly the objects the exit-time
+   * leak counter counts. `rho run --leak-report` walks it after `main`
+   * returns and prints the histogram (`3 × Node (allocated at main.rho:42)`),
+   * resolving each offset against the source it compiled. The state cells the
+   * host reads live at the fixed address ALLOC_LOG_STATE_ADDR (ir.ts); the
+   * table itself is a bump-reserved open-addressing hash set that grows by
+   * doubling. A build without the flag emits none of it — no third alloc
+   * argument, no table code, byte-identical to the unchecked shape, the same
+   * law `debug` keeps for its overflow checks.
+   */
+  allocLog?: boolean;
+  /**
+   * Library build: the module's API is its `pub fn` exports alone. `main`
+   * is NOT a reachability root and is not exported even when the source
+   * defines it — no `main` export, no `_start` WASI-command wrapper, and no
+   * `proc_exit` import (a library is not a program: nothing runs by itself,
+   * and a host drives the exports directly). Everything unreachable from
+   * the exports tree-shakes away exactly as in a program build; a module
+   * whose only callable surface is `main` comes out as the boundary helpers
+   * and the leak counter alone. Default false (a program build).
+   */
+  library?: boolean;
+  /**
+   * Report sink: when set, `emitWasm` calls it once with the build report
+   * (see `EmitReport`) after the module's bytes are complete — per-function
+   * code-section sizes, the keep-reason chain behind every kept function,
+   * the string pool's weight, and what the tree-shaking dropped. The report
+   * is measurement only: setting it changes no emitted byte, so a reported
+   * module and an unreported one are byte-identical. The CLI's
+   * `rho build --report` renders the object as text; a host may as well
+   * consume it directly.
+   */
+  onReport?: (report: EmitReport) => void;
+  /**
+   * Emit the run-report instrumentation (default false): a counter region
+   * in linear memory — three i32 words (allocations, dups, drops) per kept
+   * user function, reserved just below the bump heap — and one balanced
+   * increment after every site the function's own code allocates through
+   * (object constructions, calls to allocating runtime helpers) or moves a
+   * reference through (`rho_dup`/`rho_drop` and their weak twins, the
+   * inlined element-access sites included). The host reads the table after
+   * a run through the exported memory — `rho run --report` prints it — so
+   * "why is my loop slow" answers with the RC traffic and allocation sites
+   * the loop actually executes. The instrumentation changes the module's
+   * bytes and adds per-site work; a release build never sets it.
+   */
+  counters?: boolean;
+  /**
+   * Emit the per-statement coverage counters (default false): a counter
+   * region in linear memory — one i32 word per statement boundary, placed
+   * just below the bump heap — and one balanced increment at the top of
+   * every statement's range, keyed by the statement's slot (its ordinal in
+   * `IrModule.coverage`). The lowering stamps the sites (the same boundary
+   * shape the step hook stamps); the emitter expands each stamp into the
+   * plain i32 load-add-store — no import, no host callback, no shadow
+   * blocks — so the per-statement cost is exactly the counter increment,
+   * the standard instrumentation cost. The statement map rides the
+   * `rho_debug` custom section's `cov` payload (base address plus every
+   * slot's source span) and `EmitReport.coverage` for in-process hosts, so
+   * a run's counters map back to lines per file. The instrumentation
+   * changes the module's bytes; every other build carries none of it, and a
+   * coverage build whose program has no statement boundaries emits no
+   * region and no section — byte-identical to the plain release shape.
+   */
+  coverage?: boolean;
+  /**
+   * Link every heap object into a cycle registry and export
+   * `rho_gc_collect() -> i32` (default false). The registry is intrusive:
+   * `rho_alloc` grows every object by eight bytes — a next pointer and a
+   * mark/state word riding a trailer after the payload (REG trailer, see
+   * `emitRhoAllocBody`) — and links the block at allocation; the disposal
+   * walk marks the word DEAD at death, and `rho_gc_collect` unlinks the stale
+   * entries lazily. Alongside the trailer the build emits a shape table per
+   * runtime type tag (the strong pointer-holding field offsets; enums per
+   * variant; the builtin collection tags' element and hash-slot walks are
+   * inline in the collector), which is what the collector walks instead of a
+   * per-type branch ladder.
+   *
+   * `rho_gc_collect` runs Bacon–Rajan trial deletion over the whole heap,
+   * synchronously, in five passes: stale-entry unlink and count snapshot
+   * (`buffered = strong_rc` per object), the subtract-internal-references
+   * pass (every strong edge from a registered object decrements its
+   * target's buffered count, leaving the EXTERNAL reference count — for RC
+   * the internal count IS the strong count, so this pass computes each
+   * object's rootness), the root-restoration flood (everything reachable
+   * from an externally-referenced object is marked live), the garbage flood
+   * (the remaining white objects flood-mark gray and count the subgraph's
+   * nodes, internal edges and connected islands — the freed answer is the
+   * subgraph's circuit rank `edges - nodes + islands`, the number of
+   * independent cycles), and the disposal pass (each gray object dies once,
+   * guarded by its color: its Drop hook runs, its children's counts decay,
+   * its buffers and block recycle, and the live counter drops with it).
+   * Returns the number of cycles freed — deterministic for a deterministic
+   * program, because the registry order is allocation order.
+   *
+   * The pass is full-heap and O(live) (the scratch stacks are bump-reserved,
+   * doubling, reused across calls). It is legal at any point where the
+   * program is not mid-call: a value the HOST holds across calls (a view, a
+   * rich result awaiting `rho_abi_free`, a pointer kept in a JS variable)
+   * carries a strong count that no heap object owns, so the trial deletion
+   * reads it as an external reference and roots the flood at it — live views
+   * need no ceremony. A `Drop` hook that runs during the disposal pass may
+   * allocate (its objects start marked live and sit out the current pass)
+   * and may drop other objects (the death walk's DEAD marking and the color
+   * guards keep every object to one disposal); it must not RESURRECT a
+   * garbage object by storing it somewhere live — the standard finalizer law.
+   *
+   * Everything is opt-in: a build without the flag emits no trailer, no
+   * registry write, no table and no export, and stays byte-identical to the
+   * plain shape (the same law `debug` and `allocLog` keep).
+   */
+  cycleCollector?: boolean;
+  /**
+   * Export `rho_abi_reset() -> i32` (default false): drop every object in
+   * the cycle registry (each Drop hook running exactly once per object, in
+   * registry order — allocation order), then reset the allocator wholesale —
+   * the bump pointer back to `heapStart`, all 32 free-list heads emptied,
+   * the live counter and the registry head zeroed, and (when the build also
+   * carries them) the collector's scratch-stack cells and the alloc-log
+   * table cells zeroed so the next allocation re-reserves them fresh.
+   * Returns the number of objects dropped. The per-request tool for
+   * request-shaped workloads: a server handles each request in a fresh
+   * module state without re-instantiating.
+   *
+   * THE VIEW LAW: a reset drops objects the program cannot see anymore —
+   * including one the HOST holds a view over. A reset is legal only while
+   * the host holds no view and no unreleased rich result: the generated web
+   * glue refuses `reset()` by name while any view it handed out is live
+   * (the glue's own registry sees them); a raw `WebAssembly.Instance` host
+   * upholds the law itself. Like `cycleCollector`, the flag is pay-for-what-
+   * you-use: a build without it exports nothing and stays byte-identical to
+   * the plain shape.
+   */
+  heapReset?: boolean;
+}
+
+/** One code-section function's line of the build report (see `EmitReport`). */
+export interface ReportFunction {
+  /** The name the module's `name` section carries (runtime helpers included). */
+  name: string;
+  /**
+   * The function's weight in the code section: the body's LEB size prefix
+   * plus the encoded body bytes — exactly the bytes the section spends on
+   * this one entry, so the entries' sizes and the one count prefix sum to
+   * the section's payload.
+   */
+  bodyBytes: number;
+  /** User function, demand-included runtime helper, or the `_start` wrapper. */
+  kind: "user" | "runtime" | "start";
+  /**
+   * The chain of reasons the tree-shaking kept a user function, root first:
+   * the root step is `main (program entry)` or `<name> (export)`, every
+   * further step `<parent> (call)` / `(closure)` / `(vtable)` — the edge
+   * that first discovered the function, parent being the function whose
+   * body holds that discovering site. Absent for runtime helpers and the
+   * `_start` wrapper.
+   */
+  keptChain?: string[];
+  /**
+   * Source offset of the declaration's name in the source the compiler was
+   * given, when the function lowered from a checked declaration (closure
+   * bodies have none). A host maps the offset onto its units — the CLI's
+   * per-unit aggregation resolves it against the loaded modules.
+   */
+  declOffset?: number;
+}
+
+/**
+ * The build report `EmitOptions.onReport` receives: measurement over the
+ * finished module, byte-exact against the emitted section sizes.
+ */
+export interface EmitReport {
+  /**
+   * Every defined function, in code-section order: the demand-included
+   * runtime helpers first, then the kept user functions in IR declaration
+   * order, then the `_start` wrapper when the module has a `main`.
+   */
+  functions: ReportFunction[];
+  /** The code section's full encoded weight: id byte, size prefix, payload. */
+  codeSectionBytes: number;
+  /** The data section's full encoded weight (0 when the module has none). */
+  dataSectionBytes: number;
+  /** The whole module's byte length. */
+  moduleBytes: number;
+  /** Distinct string literals and their total weight in the static data. */
+  stringPoolEntries: number;
+  stringPoolBytes: number;
+  /** The module's imports, in section order, as `module.name`. */
+  imports: string[];
+  /** Reachable extern declarations that became imports (IR names, in order). */
+  externsKept: string[];
+  /** Extern declarations the tree-shaking dropped (IR names, sorted). */
+  externsDropped: string[];
+  /** User functions the tree-shaking dropped (sorted). */
+  dropped: string[];
+  /**
+   * The run-report counter table when `EmitOptions.counters` is on: its
+   * base address in linear memory and the per-function order — function at
+   * ordinal i owns the three words `base + 12*i .. base + 12*i + 8`
+   * (allocations, dups, drops, each one i32 little-endian).
+   */
+  counters?: { base: number; funcs: string[] };
+  /**
+   * The coverage counter region when `EmitOptions.coverage` is on: its base
+   * address in linear memory and the statement map — statement slot i owns
+   * the word `base + 4*i` (one i32 little-endian execution count) and
+   * carries the source span `stmts[i]`, composite coordinates exactly as
+   * the `rho_debug` section's `cov` payload spells them. A host maps the
+   * spans onto per-file lines (the same offset law the diagnostics use) and
+   * reports covered/total statements and an LCOV trace.
+   */
+  coverage?: { base: number; stmts: { start: number; end: number }[] };
+  /**
+   * The `rho_debug` custom section when the build carries one (the
+   * instrumented build's step-hook map, the coverage build's statement map,
+   * or both): the section's full encoded weight (id byte, size prefix,
+   * payload) and the table sizes the payload spells — the frames of the
+   * functions the build KEPT (a tree-shaken body's frame is dropped), the
+   * locals those frames record once each, and the statement sites. The
+   * measurement `rho build --report` prints against the code section; a
+   * plain build carries no section and reports none.
+   */
+  debugSection?: { bytes: number; frames: number; locals: number; steps: number };
+}

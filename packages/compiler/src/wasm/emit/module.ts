@@ -1,0 +1,1967 @@
+// The emitter's assembly: emitWasm moved verbatim from wasm/emit.ts (its five definition tables and the fixed body list lifted to runtimedefs.ts as builders, its state writes going through state.ts's setters), composing the FuncEmitter mixin chain.
+
+import { ABI_VALUE_KIND_CODES, RhoAbiValueType, boundaryAbiValue } from "../../abi.js";
+import { ByteWriter, ExportKind, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";
+import { DEFAULT_STACK_BUDGET, FRAME_FIXED_OVERHEAD_BYTES, FREE_LIST_CLASSES, STR_CAP, STR_DATA } from "./layout.js";
+import { EmitOptions, EmitReport, ReportFunction } from "./options.js";
+import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DROP_PUSH, FN_RHO_GC_DISPOSE_ONE, FN_RHO_GC_PUSH, FN_RHO_RAW_ALLOC, FN_RHO_TRACE_PUSH, FN_RHO_TRAP, FN_RHO_WEAK_DROP } from "./ordinals.js";
+import { FnPlan, planFunc } from "./plan.js";
+import { FuncEmitter } from "./funcemitter.js";
+import { InterpPieceKind, IrFunc, IrInstr, IrModule, STRING_POOL_BASE, TRACE_ENTRY_BYTES, TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY, isOverflowCheckedBinop } from "../../ir.js";
+import { OP_END, OP_I32_CONST, REFTYPE_FUNCREF } from "./ops.js";
+import { ParamDefault, WasmVal, flattenWasmParams, flattenWasmResults, isWeak } from "../../types.js";
+import { RHO_ABI_VERSION } from "../../host.js";
+import { RUNTIME_DEPS, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
+import { TypeTable } from "./typetable.js";
+import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
+import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
+import { WithAccess } from "./fe-access.js";
+import { WithInstr } from "./fe-instr.js";
+import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setStackEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
+import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
+import { buildGroupArrayHelper } from "./groups.js";
+import { collectCalled, collectConcatNShapes, collectIndirectSigs } from "./reach.js";
+import { emitRhoStrConcatNBody } from "./strings.js";
+import { emitStartBody } from "./io.js";
+import { isPlainIntegerDivision } from "./traps.js";
+import { parseGroupArrayHelper } from "../../grouparray.js";
+import { recordedCapabilities } from "../../capabilities.js";
+
+const FuncEmitterFull = WithAccess(WithInstr(FuncEmitter));
+
+/**
+ * Emit a complete standard WebAssembly binary for `module`.
+ *
+ * A module needs no host beyond linear memory unless the program writes output
+ * or reads input, in which case it imports `wasi_snapshot_preview1.fd_write`
+ * and/or `fd_read`. In `"hook"` oom mode the allocator reports a failed memory
+ * grow through the imported `rho.oom` as a clean host error instead of a trap
+ * (the default trap mode needs no import), and a module with a `main` also
+ * imports `proc_exit` and exports a `_start` WASI-command wrapper that calls
+ * `main` and relays its result to the process exit status, so engines run it
+ * like a command.
+ */
+export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptions): Uint8Array {
+  // Resolve the build options once, validating caller input here so a bad
+  // option fails loudly at compile time instead of producing a module the
+  // engine refuses.
+  const oom = opts?.oom ?? "trap";
+  if (oom !== "trap" && oom !== "hook") {
+    throw new Error(`emitWasm: oom must be "trap" or "hook", found ${String(opts?.oom)}`);
+  }
+  // The build's feature declaration: unknown names fail here, before any
+  // bytes are built, with the known set named — a build never records a
+  // tier the feature law does not define (features.ts).
+  if (opts?.features !== undefined) {
+    for (const feature of opts.features) {
+      if (!isWasmFeatureName(feature)) {
+        throw new Error(`emitWasm: unknown build feature '${feature}' — known features: ${WASM_FEATURES.join(", ")}`);
+      }
+    }
+  }
+  // A library build has no program surface: `main` is neither a root nor an
+  // export, so no `_start` wrapper or `proc_exit` import may exist either.
+  const libraryBuild = opts?.library === true;
+  const requestedPages = opts?.initialPages;
+  if (
+    requestedPages !== undefined &&
+    (!Number.isInteger(requestedPages) || requestedPages < 1 || requestedPages > 65536)
+  ) {
+    throw new Error(`emitWasm: initialPages must be an integer in 1..65536, found ${String(opts?.initialPages)}`);
+  }
+  // The static data (runtime low-memory areas below the string pool, the pool
+  // itself, and — below those — the source name region) ends at `heapStart`,
+  // where the bump allocator starts; a data segment reaching past the initial
+  // memory makes instantiation fail before any code runs. Auto-fit default
+  // builds up to the data's page count; an explicit initialPages that cannot
+  // hold the data is a compile-time error naming the required page count.
+  //
+  // The run-report counter region (`EmitOptions.counters`) sits between the
+  // two: three i32 words per defined function (allocations, dups, drops),
+  // 8-aligned over the static data's end. Reserving for module.funcs — an
+  // upper bound, since only the kept functions take ordinals — pins the
+  // layout before the reachability walk runs; the unused tail stays zero.
+  // Everything below reads `heapStart` (the effective bump-heap base), never
+  // `module.heapStart` again.
+  const countersOn = opts?.counters === true;
+  const counterBase = countersOn ? (module.heapStart + 7) & ~7 : module.heapStart;
+  // The instrumented build's frame shadow blocks (`debugInfo`, present only
+  // when the lowering recorded step sites) ride after the counter region:
+  // 8-byte slots back to back per frame under one shared (frame, stmt)
+  // header. The block is zero-initialized memory — no data segment — so
+  // reserving it here, before the auto-fit computes the page count, is the
+  // whole placement; the spills write at `debugStepBase + frame.base +
+  // slot` and the `rho_debug` section records the absolute base.
+  const debugInfo = module.debugInfo;
+  const debugStepBase = debugInfo !== undefined ? (countersOn ? counterBase + 12 * module.funcs.length : module.heapStart) : -1;
+  // The coverage build's counter region (`EmitOptions.coverage`) rides
+  // after the shadow blocks: one i32 word per statement slot, zero-initialized
+  // memory like the shadows (no data segment — reserving it here is the
+  // whole placement). The stamps bump `covBase + 4*slot`; the `rho_debug`
+  // section's `cov` payload and `EmitReport.coverage` record the absolute
+  // base and the statement spans. A build without the instrumentation (or
+  // without statement boundaries — the lowering records no map for one)
+  // leaves `covBase` negative and every byte below the heap exactly as it
+  // was.
+  const covStmts = module.coverage?.stmts;
+  const covBase =
+    opts?.coverage === true && covStmts !== undefined && covStmts.length > 0
+      ? debugInfo !== undefined
+        ? debugStepBase + debugInfo.shadowBytes
+        : countersOn
+          ? counterBase + 12 * module.funcs.length
+          : module.heapStart
+      : -1;
+  // The gc builds' shape table (`EmitOptions.cycleCollector` / `heapReset`)
+  // rides the static data above everything else: its word count is a pure
+  // function of the module's types, so the reservation sized here — before
+  // the auto-fit computes the page count — and the segment written at the
+  // end of assembly come from the same builder. The hook words patch after
+  // the kept functions are numbered; the size does not depend on them.
+  const gcOn = opts?.cycleCollector === true || opts?.heapReset === true;
+  const gcShapeInfo = gcOn ? buildGcShapeTable(module) : undefined;
+  const beforeShapes =
+    covBase >= 0
+      ? covBase + 4 * covStmts!.length
+      : debugInfo !== undefined
+        ? debugStepBase + debugInfo.shadowBytes
+        : countersOn
+          ? counterBase + 12 * module.funcs.length
+          : module.heapStart;
+  let heapStart =
+    gcShapeInfo !== undefined
+      ? ((beforeShapes + 7) & -8) + gcShapeInfo.words.length * 4
+      : beforeShapes;
+  // A gc build's static raw free-list head table (`FREE_LIST_CLASSES` words,
+  // see FREE_HEADS): 8-aligned between the other static regions and the
+  // shape table, zero-initialized memory so the heads start empty. Only gc
+  // builds carry it; every other build's layout is untouched.
+  if (gcOn) {
+    setGcRawHeads(heapStart);
+    heapStart += FREE_LIST_CLASSES * 4;
+  }
+  const dataPages = Math.ceil(heapStart / 65536);
+  let initialPages: number;
+  if (requestedPages === undefined) {
+    initialPages = Math.max(1, dataPages);
+    if (initialPages > 65536) {
+      throw new Error(
+        `emitWasm: the module's static data ends at byte ${heapStart}, needing ${dataPages} pages — past the 65536-page wasm limit`,
+      );
+    }
+  } else if (requestedPages < dataPages) {
+    throw new Error(
+      `emitWasm: initialPages ${requestedPages} cannot hold this module's static data, which ends at byte ${heapStart} and needs ${dataPages} pages (64 KiB each); pass at least ${dataPages}, or drop initialPages to auto-fit`,
+    );
+  } else {
+    initialPages = requestedPages;
+  }
+  let maxPages = opts?.maxPages;
+  if (opts?.fixedMemory === true) {
+    // Fixed mode pins the maximum at the (effective) initial size; a
+    // different explicit maximum contradicts the mode and is rejected.
+    if (maxPages !== undefined && maxPages !== initialPages) {
+      throw new Error("emitWasm: fixedMemory pins the memory maximum to initialPages; pass maxPages = initialPages or drop it");
+    }
+    maxPages = initialPages;
+  } else if (
+    maxPages !== undefined &&
+    (!Number.isInteger(maxPages) || maxPages < initialPages || maxPages > 65536)
+  ) {
+    throw new Error(`emitWasm: maxPages must be an integer of at least initialPages (${initialPages}), found ${String(opts?.maxPages)}`);
+  }
+  setOomEmit(oom);
+  setFixedMemoryEmit(opts?.fixedMemory === true);
+  // The debug build's overflow checks (`EmitOptions.debug`): the sites the
+  // lowering stamped carry their per-op test and the kind-9 record; a
+  // release build stamps nothing, so the predicate can never fire and the
+  // module stays byte-identical to the unchecked shape. The instrumented
+  // `"full"` build carries every plain-debug instrument too.
+  const debugOn = opts?.debug === true || opts?.debug === "full";
+  setOverflowChecksEmit(debugOn);
+  // The same flag's shadow call stack: calls push (caller name, call site)
+  // onto the linear-memory trace stack, returns pop. The name map comes from
+  // the lowering (debug builds intern every function's name into the pool).
+  setTraceEmit(debugOn);
+  setTraceNamesEmit(traceEmit ? module.traceNames : undefined);
+  // The step hook's spill context: the shadow region's absolute base and the
+  // frames by function name. Present only on an instrumented build whose
+  // lowering recorded step sites — a build without them (and every other
+  // build) leaves the emitter's call path untouched.
+  setDebugStepEmit(
+    debugInfo !== undefined
+      ? {
+          base: debugStepBase,
+          frames: new Map(debugInfo.frames.map((f) => [f.name, f])),
+        }
+      : undefined
+  );
+  setCovEmitBase(covBase);
+  // The leak report's allocation log (`EmitOptions.allocLog`): a release
+  // build emits none of it — the table helpers stay out, and the module
+  // stays byte-identical to the unchecked shape.
+  setAllocLogEmit(opts?.allocLog === true);
+  // The cycle registry (`EmitOptions.cycleCollector` / `heapReset`): either
+  // flag links every allocation; the collector's helpers join only with the
+  // collector flag. Off in every other build — byte-identical to the plain
+  // shape. The shape table's base lands above every other static region,
+  // 8-aligned; the gc globals follow the core four (assigned after the
+  // stack-budget check decided whether g_stack exists).
+  setGcEmit(gcOn);
+  setGcCollectEmit(opts?.cycleCollector === true);
+  setGcShapesBase(gcShapeInfo !== undefined ? (beforeShapes + 7) & -8 : 0);
+  // The stack-budget check defaults on; `false` (or the CLI's
+  // `stack-budget = 0`) removes it entirely — no g_stack global, no prologue
+  // work, no frame-size measurement.
+  const stackBudget = opts?.stackBudget === undefined ? DEFAULT_STACK_BUDGET : opts.stackBudget;
+  if (stackBudget !== false && (!Number.isInteger(stackBudget) || stackBudget < 1 || stackBudget > 0x7fffffff)) {
+    throw new Error(`emitWasm: stackBudget must be a positive integer or false, found ${String(opts?.stackBudget)}`);
+  }
+  setStackEmit(stackBudget === false ? { on: false, budget: DEFAULT_STACK_BUDGET } : { on: true, budget: stackBudget });
+  // The gc globals follow the core four (g_heap_ptr, g_live_objects,
+  // g_trap_offset, and g_stack when the check is on): the registry head in
+  // every gc build, then — a collector build only — the scratch stack's
+  // base/top/cap. The body emitters embed the indices.
+  setGlobalGcHead(gcEmit ? (stackEmit.on ? 4 : 3) : -1);
+  setGlobalGcWorkBase(gcCollectEmit ? globalGcHead + 1 : -1);
+  setGlobalGcWorkTop(gcCollectEmit ? globalGcHead + 2 : -1);
+  setGlobalGcWorkCap(gcCollectEmit ? globalGcHead + 3 : -1);
+
+  const types = new TypeTable();
+  const funcTypeIndices: number[] = [];
+  const bodies: Uint8Array[] = [];
+  const funcIndices = new Map<string, number>();
+  const runtimeWithResult = new Set<string>();
+  const runtimeInlineEnumResults = new Map<string, number>();
+  const runtimeGroupResults = new Map<string, number>();
+
+  const I = ValType.I32;
+  const J = ValType.I64;
+  /** Shorthand for the f64 wide-slot variants below (`8f` suffix). */
+  const F = ValType.F64;
+  const runtimeDefs = buildRuntimeDefs();
+  const textHelpers = buildTextHelpers();
+  const wideDefs = buildWideDefs();
+  const borrowDefs = buildBorrowDefs();
+  const inlineEnumDefs = buildInlineEnumDefs();
+  const allFuncs = new Map<string, IrFunc>();
+  for (const fn of module.funcs) {
+    allFuncs.set(fn.name, fn);
+  }
+  const rawTable: string[] = module.table ?? [];
+  const reachable = new Set<string>();
+  const reachWorklist: IrFunc[] = [];
+  // The keep-reason graph the build report renders: for each discovered
+  // function, the edge that FIRST discovered it — the root reason (the
+  // program entry or a pub export) or the discovering parent plus the edge
+  // kind. The chain follows parents to a root. First-discovery makes the
+  // chain deterministic (the walk's worklist order is deterministic), even
+  // where several callers could vouch for one function.
+  const keptVia = new Map<string, { parent: string | undefined; how: "program entry" | "export" | "call" | "closure" | "vtable" | "drop hook" }>();
+  const mainRoot = libraryBuild ? undefined : allFuncs.get("main");
+  if (mainRoot !== undefined) {
+    reachable.add("main");
+    keptVia.set("main", { parent: undefined, how: "program entry" });
+    reachWorklist.push(mainRoot);
+  }
+  for (const fn of module.funcs) {
+    if (fn.exported === true && !reachable.has(fn.name)) {
+      reachable.add(fn.name);
+      keptVia.set(fn.name, { parent: undefined, how: "export" });
+      reachWorklist.push(fn);
+    }
+  }
+  const scanReachability = (instrs: IrInstr[], from: string): void => {
+    const stack: IrInstr[][] = [instrs];
+    while (stack.length > 0) {
+      for (const instr of stack.pop()!) {
+        if (instr.k === "call") {
+          const callee = allFuncs.get(instr.func);
+          if (callee !== undefined && !reachable.has(instr.func)) {
+            reachable.add(instr.func);
+            keptVia.set(instr.func, { parent: from, how: "call" });
+            reachWorklist.push(callee);
+          }
+        } else if (instr.k === "allocClosure") {
+          const name = rawTable[instr.fnSlot];
+          const callee = name !== undefined ? allFuncs.get(name) : undefined;
+          if (name !== undefined && callee !== undefined && !reachable.has(name)) {
+            reachable.add(name);
+            keptVia.set(name, { parent: from, how: "closure" });
+            reachWorklist.push(callee);
+          }
+        } else if (instr.k === "allocDyn") {
+          // A trait object's vtable spans consecutive slots.
+          for (let s = instr.vtableSlot; s < instr.vtableSlot + instr.vtableCount; s++) {
+            const name = rawTable[s];
+            const callee = name !== undefined ? allFuncs.get(name) : undefined;
+            if (name !== undefined && callee !== undefined && !reachable.has(name)) {
+              reachable.add(name);
+              keptVia.set(name, { parent: from, how: "vtable" });
+              reachWorklist.push(callee);
+            }
+          }
+        } else if (instr.k === "if") {
+          stack.push(instr.else, instr.then);
+        } else if (instr.k === "while") {
+          stack.push(instr.body, instr.condInstrs);
+        } else if (instr.k === "blockScope") {
+          stack.push(instr.body);
+        }
+      }
+    }
+  };
+  while (reachWorklist.length > 0) {
+    const next = reachWorklist.pop()!;
+    scanReachability(next.body, next.name);
+  }
+  // Drop hooks: a struct carrying an `impl Drop` has its `drop` method
+  // dispatched by the runtime disposal walk — `rho_drop` calls it the moment
+  // the struct's strong count reaches zero — never by an IR `call`, so the
+  // ordinary edges above cannot vouch for it. Any reachable function that can
+  // construct the struct (an `allocStruct` of its type tag) can bring an
+  // object to that death, so the construction sites root the hook exactly
+  // like a call edge, and the walk resumes: the hook body's own calls join
+  // the reachable set, and its runtime-helper calls join `called` below with
+  // every other kept function's. A struct built only in dead code keeps its
+  // hook out of the module, like any other dead function.
+  const dropHookByTag = new Map<number, IrFunc>();
+  for (const s of module.structs) {
+    if (s.dropFunc === undefined) continue;
+    const hook = allFuncs.get(s.dropFunc);
+    if (hook !== undefined) dropHookByTag.set(s.typeId, hook);
+  }
+  if (dropHookByTag.size > 0) {
+    const constructed = new Set<number>();
+    const scanConstructs = (instrs: IrInstr[]): void => {
+      const stack: IrInstr[][] = [instrs];
+      while (stack.length > 0) {
+        for (const instr of stack.pop()!) {
+          if (instr.k === "allocStruct") {
+            constructed.add(instr.typeId);
+          } else if (instr.k === "if") {
+            stack.push(instr.else, instr.then);
+          } else if (instr.k === "while") {
+            stack.push(instr.body, instr.condInstrs);
+          } else if (instr.k === "blockScope") {
+            stack.push(instr.body);
+          }
+        }
+      }
+    };
+    for (const fn of module.funcs) {
+      if (fn.extern === undefined && reachable.has(fn.name)) scanConstructs(fn.body);
+    }
+    for (const [tag, hook] of dropHookByTag) {
+      if (constructed.has(tag) && !reachable.has(hook.name)) {
+        reachable.add(hook.name);
+        keptVia.set(hook.name, { parent: undefined, how: "drop hook" });
+        reachWorklist.push(hook);
+      }
+    }
+    while (reachWorklist.length > 0) {
+      const next = reachWorklist.pop()!;
+      scanReachability(next.body, next.name);
+    }
+  }
+  /**
+   * The keep chain of one kept function, root first, ending at the
+   * function's own direct reason. Each step names the function it vouches
+   * for and how it entered: the root carries its own reason (`main
+   * (program entry)`, `foo (export)`), every further step names the
+   * discovering edge — `helper (called by main)`, `body (closure in
+   * helper)`, `impl (vtable in caller)` — so the last step restates the
+   * reported function's direct keep reason and every line reads whole on
+   * its own.
+   */
+  const keepChainOf = (name: string): string[] => {
+    const steps: { name: string; via: { parent: string | undefined; how: string } }[] = [];
+    const seen = new Set<string>();
+    let cur: string | undefined = name;
+    while (cur !== undefined && !seen.has(cur)) {
+      seen.add(cur);
+      const via = keptVia.get(cur);
+      if (via === undefined) break;
+      steps.push({ name: cur, via });
+      cur = via.parent;
+    }
+    return steps.reverse().map(({ name: n, via }) => {
+      if (via.parent === undefined) return `${n} (${via.how})`;
+      const how = via.how === "call" ? "called by" : via.how === "closure" ? "closure in" : "vtable in";
+      return `${n} (${how} ${via.parent})`;
+    });
+  };
+  // Extern declarations are import entries, not defined functions: a
+  // reachable one joins the import section (in declaration order), an
+  // uncalled one contributes nothing — tree-shaking keeps the import section
+  // to what the code actually calls, so a module whose only extern is dead
+  // still loads with an empty import object.
+  const keptExterns = module.funcs.filter((fn) => fn.extern !== undefined && reachable.has(fn.name));
+  const keptFuncs = module.funcs.filter((fn) => fn.extern === undefined && reachable.has(fn.name));
+
+  // Per-function emission plans: which element-access call sites expand in
+  // place (the rest keep the runtime call, included by name below), and which
+  // temporary round trips fold away. One decision drives both the inclusion
+  // set and the emitter.
+  const plans = new Map<IrFunc, FnPlan>();
+  for (const fn of keptFuncs) {
+    plans.set(fn, planFunc(fn));
+  }
+
+  // Funcref-table slots the kept bodies still reference. Slots whose only
+  // creator died with the dead code leave too, and the rest renumber densely;
+  // `allocClosure` constants rewrite through `slotRemap` (an identity map when
+  // nothing moved, left undefined so bodies emit unchanged).
+  const referencedSlots = new Set<number>();
+  for (const fn of keptFuncs) {
+    const stack: IrInstr[][] = [fn.body];
+    while (stack.length > 0) {
+      for (const instr of stack.pop()!) {
+        if (instr.k === "allocClosure") {
+          referencedSlots.add(instr.fnSlot);
+        } else if (instr.k === "allocDyn") {
+          for (let s = instr.vtableSlot; s < instr.vtableSlot + instr.vtableCount; s++) {
+            referencedSlots.add(s);
+          }
+        } else if (instr.k === "if") {
+          stack.push(instr.else, instr.then);
+        } else if (instr.k === "while") {
+          stack.push(instr.body, instr.condInstrs);
+        } else if (instr.k === "blockScope") {
+          stack.push(instr.body);
+        }
+      }
+    }
+  }
+  let keptTable: string[] | undefined;
+  let slotRemap: Map<number, number> | undefined;
+  if (rawTable.length > 0 && referencedSlots.size !== rawTable.length) {
+    keptTable = [];
+    slotRemap = new Map<number, number>();
+    for (let slot = 0; slot < rawTable.length; slot++) {
+      if (!referencedSlots.has(slot)) continue;
+      slotRemap.set(slot, keptTable.length);
+      keptTable.push(rawTable[slot]!);
+    }
+    // Every slot a kept body creates must name a function the reachability
+    // walk kept (the walk visits the same bodies), so the compacted table can
+    // never name a dropped function.
+    for (const name of keptTable) {
+      if (!reachable.has(name)) {
+        throw new Error(`internal: funcref table kept an entry for unreachable function '${name}'`);
+      }
+    }
+  }
+
+  // Validation net: a kept body naming a dropped function would emit a call
+  // into the runtime's index space — broken code — so it fails loudly here
+  // instead. (Runtime-helper calls resolve through `called` below and never
+  // hit this check; only user-function names are user-visible here.)
+  const keptDirectCalls = new Set<string>();
+  for (const fn of keptFuncs) {
+    collectCalled(fn.body, keptDirectCalls, plans.get(fn)?.elementInline);
+  }
+  for (const name of keptDirectCalls) {
+    if (allFuncs.has(name) && !reachable.has(name)) {
+      throw new Error(`internal: reachable function calls dropped function '${name}'`);
+    }
+  }
+  // A kept `call_indirect` implies closure envs can exist at runtime, which
+  // implies a kept `allocClosure` — so the compacted table can never be empty
+  // while an indirect call survives.
+  if (keptTable !== undefined) {
+    let keptIndirect = 0;
+    for (const fn of keptFuncs) {
+      const stack: IrInstr[][] = [fn.body];
+      while (stack.length > 0) {
+        for (const instr of stack.pop()!) {
+          if (instr.k === "callIndirect") keptIndirect += 1;
+          else if (instr.k === "if") stack.push(instr.else, instr.then);
+          else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+          else if (instr.k === "blockScope") stack.push(instr.body);
+        }
+      }
+    }
+    if (keptIndirect > 0 && keptTable.length === 0) {
+      throw new Error("internal: indirect calls survived but every funcref table slot was dropped");
+    }
+  }
+
+  const called = new Set<string>();
+  for (const fn of keptFuncs) {
+    collectCalled(fn.body, called, plans.get(fn)?.elementInline);
+  }
+  // Several instruction kinds call runtime helpers directly from the
+  // instruction emitter instead of going through named `call` instructions, so
+  // the walk above cannot see them. Note the helpers each one needs: the
+  // allocation cells (`allocStruct` / `allocEnum` / `allocClosure`) call
+  // `rho_alloc`; the reference-count instructions (`dup`, `dupReg`, `drop`,
+  // `dropField`) call the strong or the weak twin depending on the local's
+  // static type.
+  const noteDirectHelperCalls = (fn: IrFunc): void => {
+    const stack: IrInstr[][] = [fn.body];
+    while (stack.length > 0) {
+      for (const instr of stack.pop()!) {
+        switch (instr.k) {
+          case "allocStruct":
+          case "allocEnum":
+          case "allocClosure":
+          case "allocDyn":
+            called.add("rho_alloc");
+            break;
+          case "dup":
+            called.add(isWeak(fn.locals[instr.src!]!.type) ? "rho_weak_dup" : "rho_dup");
+            break;
+          case "dupReg":
+            called.add(isWeak(fn.locals[instr.reg!]!.type) ? "rho_weak_dup" : "rho_dup");
+            break;
+          case "dropField":
+            called.add(instr.weak ? "rho_weak_drop" : "rho_drop");
+            break;
+          case "drop":
+            called.add(isWeak(fn.locals[instr.local!]!.type) ? "rho_weak_drop" : "rho_drop");
+            break;
+          case "if":
+            stack.push(instr.else, instr.then);
+            break;
+          case "while":
+            stack.push(instr.body, instr.condInstrs);
+            break;
+          case "blockScope":
+            stack.push(instr.body);
+            break;
+        }
+      }
+    }
+  };
+  for (const fn of keptFuncs) {
+    noteDirectHelperCalls(fn);
+  }
+  // `__rho_live_objects` is exported from every module (the host's exit-time
+  // leak checks read it), so its helper is always in.
+  called.add("__rho_live_objects");
+  // The gc exports: `rho_gc_collect` only in a cycle-collector build,
+  // `rho_abi_reset` only in a heap-reset one. Either flag's registry
+  // machinery (the alloc/link/dead writes) rides the allocator bodies, whose
+  // emit-time flags are already set — no inclusion edge for those.
+  if (gcCollectEmit) {
+    called.add("rho_gc_collect");
+  }
+  if (opts?.heapReset === true) {
+    called.add("rho_abi_reset");
+  }
+  // The debug build's shadow call stack: every call site whose callee has a
+  // rho frame pushes one entry through `__rho_trace_push` (the emitter
+  // writes the pushes, not the IR — the IR `call`s keep their own names).
+  // The helper comes in when the debug instrumentation is on AND at least
+  // one kept body actually calls such a callee — a call-free debug module
+  // (or one calling only runtime helpers and externs) carries neither the
+  // pushes nor the body.
+  if (traceEmit) {
+    let anyKeptCall = false;
+    const scanTraceCalls = (owner: IrFunc, instrs: IrInstr[]): boolean => {
+      const stack: IrInstr[][] = [instrs];
+      while (stack.length > 0) {
+        for (const instr of stack.pop()!) {
+          if (instr.k === "callIndirect") {
+            // An indirect dispatch always targets a hoisted rho body.
+            return true;
+          }
+          if (instr.k === "call") {
+            // An inlined element-access site is not a call at run time, and
+            // a runtime-helper or extern callee has no rho frame to pop the
+            // entry — neither pushes.
+            if (plans.get(owner)?.elementInline?.has(instr)) continue;
+            const callee = allFuncs.get(instr.func);
+            if (callee !== undefined && callee.extern === undefined) return true;
+            continue;
+          }
+          if (instr.k === "if") stack.push(instr.else, instr.then);
+          else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+          else if (instr.k === "blockScope") stack.push(instr.body);
+        }
+      }
+      return false;
+    };
+    for (const fn of keptFuncs) {
+      if (scanTraceCalls(fn, fn.body)) {
+        anyKeptCall = true;
+        break;
+      }
+    }
+    if (anyKeptCall) {
+      called.add("__rho_trace_push");
+    }
+  }
+  // With the stack-budget check on, every function prologue's overflow path
+  // calls `__rho_trap` directly (the emitter writes those calls, not the IR).
+  if (stackEmit.on) {
+    called.add("__rho_trap");
+  } else {
+    // Without the depth check the module may still hand-report: every plain
+    // division's fault check, and — with the debug instrumentation on — every
+    // overflow-checked `+`/`-`/`*`, calls `__rho_trap` from hand-emitted code
+    // (no IR call exists for either), so their presence seeds the helper the
+    // same way. A debug module keeps this scan meaningful too: overflowChecks
+    // is on exactly when the stamp predicate can fire.
+    const stack: IrInstr[][] = [];
+    for (const fn of keptFuncs) {
+      stack.push(fn.body);
+    }
+    let reports = false;
+    while (stack.length > 0 && !reports) {
+      for (const instr of stack.pop()!) {
+        if (isPlainIntegerDivision(instr) || (overflowChecksEmit && isOverflowCheckedBinop(instr))) {
+          reports = true;
+          break;
+        }
+        if (instr.k === "if") stack.push(instr.else, instr.then);
+        else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+        else if (instr.k === "blockScope") stack.push(instr.body);
+      }
+    }
+    if (reports) {
+      called.add("__rho_trap");
+    }
+  }
+  // The n-ary concat helpers allocate their result and consume their pieces,
+  // both through fixed runtime calls.
+  const concatArityWanted = new Map<string, InterpPieceKind[]>();
+  for (const fn of keptFuncs) {
+    collectConcatNShapes(fn.body, concatArityWanted);
+  }
+  if (concatArityWanted.size > 0) {
+    called.add("rho_alloc");
+    called.add("rho_drop");
+  }
+  // The rich boundary (strings and byte buffers crossing as heap pointers
+  // with the length in the object header at +12 — see wasm/abiwrappers.ts):
+  // an export or a REACHABLE extern whose signature carries a rich value
+  // needs the host-side `rho_abi_alloc(len, kind)` allocator exported (and
+  // `rho_drop` under its boundary name `rho_abi_free` for the release side).
+  // For the exports every rich value is one wasm i32 — the object pointer —
+  // so the export always IS the function itself: no adapters stand between
+  // the host and the module. For the externs the same pointer law holds: a
+  // rich parameter is a borrow of an object the module owns, and a rich
+  // RESULT is a pointer the HOST allocated through `rho_abi_alloc` — which
+  // is exactly why a rich extern forces the helpers out: the host has
+  // nothing to allocate through without them. The helpers call the runtime
+  // directly — hand-emitted bodies, not IR, so the walks above cannot see
+  // them. Seeds pull `rho_alloc`/`rho_raw_alloc` in through RUNTIME_DEPS.
+  let hasRichBoundary = false;
+  let hasRichExternResult = false;
+  let hasObjBoundary = false;
+  const isComposite = (value: RhoAbiValueType): boolean =>
+    value.kind === "struct" || value.kind === "enum" || value.kind === "option" || value.kind === "result";
+  const richResultOf = (fn: IrFunc): boolean => {
+    const value =
+      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+    return value !== undefined && value.kind !== "scalar";
+  };
+  for (const fn of keptFuncs) {
+    if (fn.exported !== true || fn.name === "main") continue;
+    if (
+      fn.params.some((p) => {
+        const value = boundaryAbiValue(p.type);
+        return value !== undefined && value.kind !== "scalar";
+      }) ||
+      richResultOf(fn)
+    ) {
+      hasRichBoundary = true;
+      break;
+    }
+  }
+  // A composite value (struct/enum/Option/Result — rho_abi v1) crosses as an object
+  // the host builds or reads, so its exports also carry the shell allocator
+  // `rho_abi_alloc_obj` (the buffer kinds need only the plain `rho_abi_alloc`).
+  // Scanned over every export, independent of the rich scan above: the first
+  // rich export may be a plain string one while a later one is composite.
+  for (const fn of keptFuncs) {
+    if (fn.exported !== true || fn.name === "main") continue;
+    const value =
+      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+    if (
+      fn.params.some((p) => {
+        const pv = boundaryAbiValue(p.type);
+        return pv !== undefined && isComposite(pv);
+      }) ||
+      (value !== undefined && isComposite(value))
+    ) {
+      hasObjBoundary = true;
+      break;
+    }
+  }
+  for (const fn of keptExterns) {
+    if (
+      fn.params.some((p) => {
+        const value = boundaryAbiValue(p.type);
+        return value !== undefined && value.kind !== "scalar";
+      })
+    ) {
+      hasRichBoundary = true;
+    }
+    if (richResultOf(fn)) {
+      hasRichBoundary = true;
+      hasRichExternResult = true;
+    }
+  }
+  if (hasRichBoundary) {
+    called.add("rho_abi_alloc");
+    // The free side is the runtime's own disposal walk, exported under its
+    // boundary name — no second body to include.
+    called.add("rho_drop");
+  }
+  if (hasObjBoundary) {
+    // The composite kinds' shell allocator (see wasm/abiwrappers.ts); it
+    // pulls `rho_alloc` in through RUNTIME_DEPS.
+    called.add("rho_abi_alloc_obj");
+  }
+  if (hasRichExternResult) {
+    // Every call site of a rich-result extern checks the returned pointer
+    // for 0 (allocation failure — TRAP_KIND_EXTERN) and traps through
+    // `__rho_trap`; the hand-emitted checks are not IR, so the helper is
+    // seeded here. An uncalled rich extern keeps neither the helper nor the
+    // import (keptExterns is the reachable set).
+    called.add("__rho_trap");
+  }
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const helper of [...wideDefs, ...borrowDefs, ...textHelpers, ...inlineEnumDefs]) {
+      if (!called.has(helper.name)) continue;
+      for (const name of helper.calls) {
+        if (!called.has(name)) {
+          called.add(name);
+          grew = true;
+        }
+      }
+    }
+  }
+  const usedWide = wideDefs.filter((helper) => called.has(helper.name));
+  const usedBorrow = borrowDefs.filter((helper) => called.has(helper.name));
+  const usedInlineEnum = inlineEnumDefs.filter((helper) => called.has(helper.name));
+  const usedHelpers = textHelpers.filter((helper) => called.has(helper.name));
+  // The group-array family (inline value-struct elements): the names the
+  // lowering emitted, read off `called` after the family fixpoint. Their
+  // dependencies are fixed runtime names only, pulled in here ahead of the
+  // fixed inclusion so the family and its allocators travel together.
+  const groupDefs = [...called]
+    .filter((name) => parseGroupArrayHelper(name) !== undefined)
+    .sort()
+    .map((name) => buildGroupArrayHelper(name));
+  for (const helper of groupDefs) {
+    for (const dep of helper.calls) called.add(dep);
+  }
+
+  // The fixed runtime's candidate bodies, keyed by the `FN_*` ordinal order of
+  // `runtimeDefs`. Emitted twice for the included subset: once under the
+  // provisional map below to discover the graph, once with the final indices.
+  const fixedBodyEmitters = buildFixedBodyEmitters(module, funcIndices, types);
+  if (fixedBodyEmitters.length !== runtimeDefs.length) {
+    throw new Error("internal: fixed runtime body list and signature list disagree");
+  }
+  if (RUNTIME_DEPS.length !== runtimeDefs.length) {
+    throw new Error("internal: fixed runtime dependency list and signature list disagree");
+  }
+
+  // Close `called` over the fixed runtime's call graph. The weak-disposal
+  // edge out of `rho_drop` is the one module-dependent entry: the walk inside
+  // the drop body references `rho_weak_drop` only when some type in the module
+  // actually has a weak slot to dispose. In trap OOM mode the two allocators'
+  // grow paths report through `__rho_trap`, which is then part of their
+  // bodies' edge sets.
+  const fixedDeps = RUNTIME_DEPS.map((deps, ord) => {
+    const out = ord === FN_RHO_DROP && moduleHasWeakSlots(module) ? [...deps, FN_RHO_WEAK_DROP] : [...deps];
+    // A gc build's death walk computes the class-end trailer through the
+    // class ladder (the registry section's class-end law); the class index
+    // for the free-list push is a standing edge, the class size joins only
+    // here.
+    if (gcEmit && ord === FN_RHO_DROP) out.push(FN_RHO_CLASS_SIZE);
+    // The alloc-log build's table edges: `rho_alloc`'s tail files every
+    // allocation, the disposal walk removes every death. (A release build
+    // emits neither call and pulls neither helper.)
+    if (allocLogEmit && ord === FN_RHO_ALLOC) out.push(FN_RHO_ALLOCLOG_PUT);
+    if (allocLogEmit && ord === FN_RHO_DROP) out.push(FN_RHO_ALLOCLOG_REMOVE);
+    // A build with both the log and the collector: the collector's own
+    // disposal tombstones the leak-report entry too, so the table keeps
+    // counting exactly what `__rho_live_objects` counts.
+    if (allocLogEmit && ord === FN_RHO_GC_DISPOSE_ONE) out.push(FN_RHO_ALLOCLOG_REMOVE);
+    // In trap OOM mode every body with a bump path (the two allocators, the
+    // drop-stack reservation, the trace-stack reservation and the alloc-log
+    // table's growth) reports through `__rho_trap`.
+    if (
+      oomEmit === "trap" &&
+      (ord === FN_RHO_ALLOC || ord === FN_RHO_RAW_ALLOC || ord === FN_RHO_DROP_PUSH ||
+        ord === FN_RHO_TRACE_PUSH || ord === FN_RHO_ALLOCLOG_PUT || ord === FN_RHO_GC_PUSH)
+    ) {
+      out.push(FN_RHO_TRAP);
+    }
+    return out;
+  });
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (let ord = 0; ord < runtimeDefs.length; ord++) {
+      if (!called.has(runtimeDefs[ord]![0])) continue;
+      for (const dep of fixedDeps[ord]!) {
+        const name = runtimeDefs[dep]![0];
+        if (!called.has(name)) {
+          called.add(name);
+          grew = true;
+        }
+      }
+    }
+  }
+
+  // The imports a module can have, decided only now that `called` has closed
+  // over every inclusion edge: WASI `fd_write` for a program that writes
+  // output, `fd_read` for one that reads input, `proc_exit` for the `_start`
+  // wrapper a module with a `main` carries, and — hook OOM mode only — the
+  // compiler's own `rho.oom` when allocation is reachable (trap mode, the
+  // default, reports through the trap record and needs no import; a module
+  // that cannot allocate imports nothing in either mode). After them, one
+  // entry per REACHABLE extern declaration, in declaration order. Duplicates
+  // never arise: the wasm field name is the extern's (module-qualified) name
+  // and names are unique per program, so there is nothing to dedupe — two
+  // externs of one host module are two imports under distinct field names.
+  // All imports come first in the function index space, in this order.
+  setHeapBase(heapStart);
+  // fd_write comes with the print helpers, direct twins included: a module
+  // that only prints integers never carries the string-printing twin but still
+  // needs the import.
+  const wantsWrite =
+    called.has("rho_print") ||
+    called.has("rho_print_i32") ||
+    called.has("rho_print_byte") ||
+    called.has("rho_print_u32") ||
+    called.has("rho_print_i64") ||
+    called.has("rho_print_u64") ||
+    called.has("rho_print_char");
+  const wantsRead = called.has("rho_read_line");
+  // A library build has no `_start` wrapper, so a `main` defined in the
+  // source is inert: no proc_exit import may ride on it.
+  const mainFunc = libraryBuild ? undefined : module.funcs.find((fn) => fn.name === "main");
+  // proc_exit is only called by the `_start` wrapper of a status-returning
+  // main (i32 or i64); a unit main's wrapper returns to the engine, so a
+  // quiet unit-main program imports nothing at all.
+  const wantsProcExit =
+    mainFunc !== undefined && (mainFunc.wasmRet === "i32" || mainFunc.wasmRet === "i64");
+  // The shadow-stack push counts as allocation-reachable too: its region
+  // grow is a bump path, and in hook mode it reports through the same
+  // `rho.oom` import the allocators use — a debug module whose only bump
+  // path is the trace region still needs the import (or the helper would
+  // reference a function index the module never imported).
+  const wantsOom =
+    oomEmit === "hook" &&
+    (called.has("rho_alloc") || called.has("rho_raw_alloc") || called.has("__rho_trace_push"));
+  const imports: { module: string; name: string; typeIndex: number }[] = [];
+  if (wantsOom) {
+    setFnRhoOom(imports.length);
+    imports.push({ module: "rho", name: "oom", typeIndex: types.intern([], []) });
+  } else {
+    setFnRhoOom(-1);
+  }
+  if (wantsWrite) {
+    setFnFdWrite(imports.length);
+    imports.push({ module: "wasi_snapshot_preview1", name: "fd_write", typeIndex: types.intern([I, I, I, I], [I]) });
+  } else {
+    setFnFdWrite(-1);
+  }
+  if (wantsRead) {
+    setFnFdRead(imports.length);
+    imports.push({ module: "wasi_snapshot_preview1", name: "fd_read", typeIndex: types.intern([I, I, I, I], [I]) });
+  } else {
+    setFnFdRead(-1);
+  }
+  if (wantsProcExit) {
+    setFnProcExit(imports.length);
+    imports.push({ module: "wasi_snapshot_preview1", name: "proc_exit", typeIndex: types.intern([I], []) });
+  } else {
+    setFnProcExit(-1);
+  }
+  // Extern imports: signature from the stub (boundary scalars — the same
+  // encoding the defined functions use), field name as declared. Their
+  // absolute indices land between the fixed imports and the runtime helpers,
+  // so call sites resolve them through the same `funcIndices` table.
+  for (const fn of keptExterns) {
+    const ext = fn.extern!;
+    imports.push({
+      module: ext.module,
+      name: ext.name,
+      typeIndex: types.intern(
+        fn.params.filter((p) => p.wasm !== "none").map((p) => valTypeByte(p.wasm as WasmVal)),
+        fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)],
+      ),
+    });
+    funcIndices.set(fn.name, imports.length - 1);
+  }
+  setImportedFuncs(imports.length);
+
+  // Fixed runtime helpers: the included ones, densely ranked so the module
+  // carries no dead entries. `rtMap` now holds the final indices; every final
+  // body resolves `rt(...)` through it.
+  const usedFixed: number[] = [];
+  runtimeDefs.forEach(([name], ord) => {
+    if (called.has(name)) usedFixed.push(ord);
+  });
+  rtMap.fill(-1);
+  usedFixed.forEach((ord, rank) => {
+    rtMap[ord] = fidx(rank);
+    const [name, params, results, hasRes] = runtimeDefs[ord]!;
+    funcTypeIndices.push(types.intern(params, results));
+    funcIndices.set(name, fidx(rank));
+    if (hasRes) runtimeWithResult.add(name);
+  });
+
+  // Wide-slot variants the program needs: signatures first, so the snapshot
+  // bodies below can resolve their sibling indices by name.
+  usedWide.forEach((helper, n) => {
+    funcTypeIndices.push(types.intern(helper.params, helper.results));
+    funcIndices.set(helper.name, fidx(usedFixed.length + n));
+    if (helper.results.length > 0) runtimeWithResult.add(helper.name);
+  });
+
+  // Borrowed-receiver variants the program needs, registered right after the
+  // wide ones (their bodies resolve only fixed-runtime and wide indices).
+  usedBorrow.forEach((helper, n) => {
+    funcTypeIndices.push(types.intern(helper.params, helper.results));
+    funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + n));
+    if (helper.results.length > 0) runtimeWithResult.add(helper.name);
+  });
+
+  // The runtime bodies are GENERATED after the user function indices below
+  // are assigned: the disposal walk inside `rho_drop` calls user drop hooks
+  // (a struct's `impl Drop` method) by absolute index, and those indices
+  // only exist once `keptFuncs` is numbered. Deferring the generation keeps
+  // both orders the bytes depend on — the type section interns in its
+  // original sequence (fixed, wide, borrowed, inline-enum lookup, text,
+  // concat, then user), and the code section receives the runtime bodies
+  // before the user bodies exactly as before — so a module without drop
+  // hooks assembles to the same bytes the direct generation produced.
+  const runtimeBodyEmitters: (() => Uint8Array)[] = [];
+
+  // Inline-enum lookup variants, registered right after the borrowed ones.
+  // NOT in `runtimeWithResult`: they answer two (or three) wasm values, the
+  // count the discarded-result drop path takes from the entry's results list
+  // through `calleeResultSlots`.
+  usedInlineEnum.forEach((helper, n) => {
+    funcTypeIndices.push(types.intern(helper.params, helper.results));
+    funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + usedBorrow.length + n));
+    runtimeInlineEnumResults.set(helper.name, helper.results.length);
+  });
+
+  // Fixed runtime helper bodies, in the included order, now that `rtMap`
+  // carries the final dense indices.
+  for (const ord of usedFixed) {
+    runtimeBodyEmitters.push(fixedBodyEmitters[ord]!);
+  }
+
+  // Wide-slot variants, in registration order.
+  usedWide.forEach((helper) => {
+    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
+  });
+
+  // Borrowed-receiver variants, in registration order.
+  usedBorrow.forEach((helper) => {
+    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
+  });
+
+  // Inline-enum lookup bodies, in registration order — deferred with the
+  // rest (the disposal walk's drop-hook indices must exist first), slotting
+  // in exactly where the type section interned their signatures.
+  usedInlineEnum.forEach((helper) => {
+    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
+  });
+
+  // Text helpers the program uses
+  usedHelpers.forEach((helper, n) => {
+    funcTypeIndices.push(types.intern(helper.params, helper.results));
+    funcIndices.set(helper.name, fidx(usedFixed.length + usedWide.length + usedBorrow.length + usedInlineEnum.length + n));
+    if (helper.results.length > 0) runtimeWithResult.add(helper.name);
+    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
+  });
+
+  // N-ary concat: one body per piece count the module actually uses, each
+  // taking the pieces on the operand stack (see emitRhoStrConcatNBody). They
+  // come after the wide variants and the text helpers, in that order. The
+  // arities were collected before the inclusion fixpoint (their helpers pull
+  // fixed runtime calls into `called`).
+  const concatNArities = new Map<string, number>();
+  const sortedShapes = Array.from(concatArityWanted.keys()).sort();
+  const concatNBase = usedFixed.length + usedWide.length + usedBorrow.length + usedInlineEnum.length + usedHelpers.length;
+  sortedShapes.forEach((key, n) => {
+    const kinds = concatArityWanted.get(key)!;
+    funcTypeIndices.push(
+      types.intern(kinds.map((kind) => (kind === "i64" || kind === "u64" ? J : I)), [I]),
+    );
+    funcIndices.set(`rho_str_concat_n/${key}`, fidx(concatNBase + n));
+    runtimeWithResult.add(`rho_str_concat_n/${key}`);
+    concatNArities.set(key, fidx(concatNBase + n));
+    runtimeBodyEmitters.push(() => emitRhoStrConcatNBody(kinds));
+  });
+
+  // Group-array (inline value-struct) variants, registered after the concat
+  // bodies. NOT in `runtimeWithResult`: the multi-result helpers answer one
+  // wasm value per member, the count the discarded-result drop path takes
+  // from the entry through `calleeResultSlots` (same law as the inline-enum
+  // lookup flavors).
+  const groupBase = concatNBase + sortedShapes.length;
+  groupDefs.forEach((helper, n) => {
+    funcTypeIndices.push(types.intern(helper.params, helper.results));
+    funcIndices.set(helper.name, fidx(groupBase + n));
+    runtimeGroupResults.set(helper.name, helper.results.length);
+    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
+  });
+
+  const runtimeCount = runtimeBodyEmitters.length;
+
+  // User function indices and signatures. Defined functions come after every
+  // lazily included runtime group: the included fixed helpers, the wide-slot
+  // variants, the borrowed-receiver variants, the text helpers, then the
+  // per-arity concat bodies. Only the reachable functions take indices; the
+  // dropped ones leave the index space to the functions that remain. The
+  // assignment runs BEFORE the runtime bodies generate (see above): the
+  // drop hooks' absolute indices are what `rho_drop`'s walk names.
+  const userFnBase = runtimeCount;
+  keptFuncs.forEach((fn, idx) => {
+    funcIndices.set(fn.name, fidx(userFnBase + idx));
+    // The parameter ABI: value-struct parameters FLATTEN into their member
+    // list (flattenWasmParams — field-declaration order, depth-first), the
+    // same order FuncEmitter assigns the group's consecutive wasm locals and
+    // call sites push the group's operands. Scalars map as before. The
+    // result half is the same mirror (flattenWasmResults): a value-struct
+    // result flattens to one wasm result per member — the multi-value ABI —
+    // while every other type answers its single width (or none), so a heap
+    // struct's signature stays single-result.
+    const params = flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w));
+    const results = flattenWasmResults(fn.retType).map((w) => valTypeByte(w));
+    funcTypeIndices.push(types.intern(params, results));
+  });
+
+  // The drop hooks the runtime may call: `rho_drop`'s disposal walk names one
+  // kept user function per Drop struct (guarded per struct — a hook whose
+  // struct is only ever built in dead code was not kept and is not called).
+  // These are the ONLY user-function targets a runtime body may name; the
+  // validation below refuses every other.
+  const dropHookTargets = new Set<number>();
+  setDropHookIndices(new Map<number, number>());
+  for (const s of module.structs) {
+    if (s.dropFunc === undefined) continue;
+    const idx = funcIndices.get(s.dropFunc);
+    if (idx !== undefined) {
+      dropHookTargets.add(idx);
+      dropHookIndices.set(s.typeId, idx);
+    }
+  }
+
+  // Generate the runtime bodies, in registration order (fixed, wide,
+  // borrowed, text, concat), now that every index they can name exists.
+  for (const emit of runtimeBodyEmitters) {
+    bodies.push(emit());
+  }
+
+  // Validation: every call in every included runtime body (fixed helpers,
+  // wide/borrowed/text variants, concat bodies — exactly the bodies pushed so
+  // far) must land inside the runtime's index span, on an import, or — from
+  // the disposal walk — on a drop hook. Any other target past the span names
+  // a user function the runtime has no business calling, so it means an
+  // inclusion edge was missed and the module would be broken.
+  const runtimeNames: string[] = [
+    ...usedFixed.map((ord) => runtimeDefs[ord]![0]),
+    ...usedWide.map((h) => h.name),
+    ...usedBorrow.map((h) => h.name),
+    ...usedInlineEnum.map((h) => h.name),
+    ...usedHelpers.map((h) => h.name),
+    ...sortedShapes.map((key) => `rho_str_concat_n/${key}`),
+    ...groupDefs.map((h) => h.name),
+  ];
+  for (let i = 0; i < runtimeCount; i++) {
+    for (const target of scanBodyCalls(bodies[i]!)) {
+      const ord = target - importedFuncs;
+      if (ord >= runtimeCount && !dropHookTargets.has(target)) {
+        throw new Error(
+          `internal: runtime helper '${runtimeNames[i]}' calls '${ord >= 0 && ord < runtimeDefs.length ? runtimeDefs[ord]![0] : `#${target}`}', which is not included`,
+        );
+      }
+    }
+  }
+
+  // The run-report's allocation attribution (`EmitOptions.counters`): the
+  // absolute function indices of the runtime helpers whose bodies can reach
+  // an allocation primitive (rho_alloc / rho_raw_alloc). Computed from the
+  // included bodies themselves — the same mechanical scan the validation
+  // above runs — so the set cannot drift from the bytes: a helper that
+  // gains an allocating call joins the set on the next emission. A user
+  // function's `call` to one of these bumps its alloc counter at the call
+  // site; an object construction (allocStruct & co.) bumps its own.
+  const allocatingHelpers = new Set<number>();
+  if (countersOn) {
+    const posAllocates = new Array<boolean>(runtimeCount).fill(false);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let i = 0; i < runtimeCount; i++) {
+        if (posAllocates[i]) continue;
+        const abs = importedFuncs + i;
+        // rt() would throw on an excluded helper — a module that cannot
+        // allocate includes neither primitive — so the map is read raw (an
+        // excluded ordinal reads -1 and matches no absolute index).
+        if (abs === rtMap[FN_RHO_ALLOC] || abs === rtMap[FN_RHO_RAW_ALLOC]) {
+          posAllocates[i] = true;
+          changed = true;
+          continue;
+        }
+        for (const target of scanBodyCalls(bodies[i]!)) {
+          const p = target - importedFuncs;
+          if (p >= 0 && p < runtimeCount && posAllocates[p]) {
+            posAllocates[i] = true;
+            changed = true;
+            break;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < runtimeCount; i++) {
+      if (posAllocates[i]) allocatingHelpers.add(importedFuncs + i);
+    }
+  }
+
+  // User function indices and signatures were assigned above, before the
+  // runtime bodies generated (the disposal walk's drop-hook calls name them);
+  // `userFnBase` and the keptFuncs numbering live there.
+  // The `_start` WASI-command wrapper, the last defined function when the
+  // module has a main (the checker guarantees no parameters and an i32, i64
+  // or unit return). It is never called from IR, so registering it in
+  // `funcIndices` only names it in the `name` section (and keeps a profile
+  // stack from showing `wasm-function[N]` for that frame).
+  const startOrd = userFnBase + keptFuncs.length;
+  if (mainFunc !== undefined) {
+    funcTypeIndices.push(types.intern([], []));
+    funcIndices.set("_start", fidx(startOrd));
+  }
+
+  // Intern every call_indirect signature BEFORE the type section payload is
+  // serialized (interning is memoized, so the later lookups during body
+  // emission return the same indices).
+  for (const fn of keptFuncs) {
+    collectIndirectSigs(fn.body, types);
+  }
+
+  // Type section
+  const typePayload = new ByteWriter();
+  typePayload.u32(types.sigs.length);
+  for (const sig of types.sigs) {
+    typePayload.byte(0x60);
+    typePayload.u32(sig.params.length).raw(sig.params);
+    typePayload.u32(sig.results.length).raw(sig.results);
+  }
+
+  // Import section: module name, function name, kind 0 (function), type index
+  const importPayload = new ByteWriter();
+  importPayload.u32(imports.length);
+  for (const imp of imports) {
+    importPayload.name(imp.module).name(imp.name).byte(0x00).u32(imp.typeIndex);
+  }
+
+  // Function section: one type index per defined function (imports excluded)
+  const funcPayload = new ByteWriter();
+  funcPayload.u32(funcTypeIndices.length);
+  for (const ti of funcTypeIndices) {
+    funcPayload.u32(ti);
+  }
+
+  // Table section: the funcref table backing function values (one entry per
+  // hoisted closure body / fn-reference thunk), present only when needed.
+  // Compacted: slots whose creating code was dropped left with it. A gc
+  // build appends the kept Drop hooks: the shape records' hook words hold
+  // TABLE SLOTS (the record-driven `call_indirect` needs the function in the
+  // table), patched into the shape words before the data segment assembles.
+  const table: string[] = keptTable ?? rawTable;
+  if (gcEmit && gcShapeInfo !== undefined) {
+    // Slot 0 is reserved: a record's hook word of 0 spells "no hook", so no
+    // hook may live there. The filler (any kept function — the dispatch
+    // never calls it) occupies the slot whenever the rest of the module
+    // created no table of its own, and every hook lands at slot 1 up.
+    if (table.length === 0) {
+      table.push("__rho_live_objects");
+    }
+    for (const patch of gcShapeInfo.hookPatches) {
+      const hookFn = module.structs.find((s) => s.typeId === patch.typeId)?.dropFunc;
+      if (hookFn === undefined) continue;
+      const idx = funcIndices.get(hookFn);
+      if (idx === undefined) continue; // the hook's struct is only built in dead code
+      table.push(hookFn);
+      gcShapeInfo.words[patch.wordIndex] = table.length - 1;
+    }
+  }
+  let tablePayload: ByteWriter | undefined;
+  let elemPayload: ByteWriter | undefined;
+  if (table.length > 0) {
+    tablePayload = new ByteWriter();
+    tablePayload.u32(1); // one table
+    tablePayload.byte(REFTYPE_FUNCREF);
+    tablePayload.byte(0x00); // limits: minimum only
+    tablePayload.u32(table.length);
+
+    // Active element segment filling table 0 starting at slot 0. The MVP
+    // segment with flag 0x00 addresses table 0 with funcref items.
+    elemPayload = new ByteWriter();
+    elemPayload.u32(1); // one segment
+    elemPayload.byte(0x00); // active, table 0, funcref items
+    elemPayload.byte(OP_I32_CONST).s32(0).byte(OP_END);
+    elemPayload.u32(table.length);
+    for (const name of table) {
+      const idx = funcIndices.get(name);
+      if (idx === undefined) {
+        throw new Error(`internal: unresolved funcref table entry '${name}'`);
+      }
+      elemPayload.u32(idx);
+    }
+  }
+
+  // Memory section: 1 linear memory, initial pages from the build options —
+  // the requested count, or the auto-fitted count when the option was omitted
+  // (see the resolution at the top of emitWasm). A maximum — given
+  // explicitly, or pinned by fixed-size mode — rides the limits flags, so
+  // `memory.grow` refuses past it and the allocator's OOM path fires.
+  const memPayload = new ByteWriter();
+  memPayload.u32(1);
+  if (maxPages !== undefined) {
+    memPayload.byte(0x01).u32(initialPages).u32(maxPages);
+  } else {
+    memPayload.byte(0x00).u32(initialPages);
+  }
+
+  // Global section: g_heap_ptr (mut i32 = heapStart), g_live_objects (mut i32 = 0),
+  // g_trap_offset (mut i32 = 0, the staged source offset a checked access
+  // helper's trap path reads), and — with the stack-budget check on — g_stack
+  // (mut i32 = 0, the byte counter the prologues charge and the return paths discharge).
+  // A gc build appends g_gc_head (the cycle registry's head) and — a
+  // collector build — the scratch stack's base/top/cap.
+  const gcGlobalCount = gcEmit ? (gcCollectEmit ? 4 : 1) : 0;
+  const globalPayload = new ByteWriter();
+  globalPayload.u32((stackEmit.on ? 4 : 3) + gcGlobalCount);
+  // Global 0: g_heap_ptr
+  globalPayload
+    .byte(ValType.I32)
+    .byte(0x01) // mutable
+    .byte(OP_I32_CONST)
+    .s32(heapStart)
+    .byte(OP_END);
+  // Global 1: g_live_objects
+  globalPayload
+    .byte(ValType.I32)
+    .byte(0x01) // mutable
+    .byte(OP_I32_CONST)
+    .s32(0)
+    .byte(OP_END);
+  // Global 2: g_trap_offset
+  globalPayload
+    .byte(ValType.I32)
+    .byte(0x01) // mutable
+    .byte(OP_I32_CONST)
+    .s32(0)
+    .byte(OP_END);
+  // Global 3: g_stack (stack-budget check on only; see EmitOptions.stackBudget)
+  if (stackEmit.on) {
+    globalPayload
+      .byte(ValType.I32)
+      .byte(0x01) // mutable
+      .byte(OP_I32_CONST)
+      .s32(0)
+      .byte(OP_END);
+  }
+  // The gc globals: g_gc_head (0 = empty registry), then the scratch
+  // stack's base (0 = never reserved), top and capacity.
+  for (let i = 0; i < gcGlobalCount; i++) {
+    globalPayload
+      .byte(ValType.I32)
+      .byte(0x01) // mutable
+      .byte(OP_I32_CONST)
+      .s32(0)
+      .byte(OP_END);
+  }
+
+  // Export section: memory, __rho_live_objects (always included, see the
+  // seeding of `called`), main plus its `_start` command wrapper (when main
+  // is defined), and every `pub fn` export under its own name. Each entry
+  // carries the boundary signature the `rho_abi` section records; a library
+  // build — no main — exports only its `pub fns` here, with no `_start` and
+  // no WASI imports anywhere in the module. A rich export points at its
+  // adapter function, not at the wrapped body.
+  const liveObjectsIdx = funcIndices.get("__rho_live_objects")!;
+  /**
+   * An export's boundary signature, recorded in the `rho_abi` section. The
+   * parameter names ride along (ABI v2): the rho source's identifiers for a
+   * `pub fn` export, empty strings for the compiler's own plumbing entries —
+   * those are never declared, so no name needs recovering.
+   */
+  type ExportSig = {
+    params: RhoAbiValueType[];
+    paramNames: string[];
+    /** The trailing defaults (v4), parallel to `params`; rows undefined where required. */
+    paramDefaults?: (ParamDefault | undefined)[];
+    result?: RhoAbiValueType;
+  };
+  const exports: { name: string; kind: ExportKind; index: number; sig?: ExportSig }[] = [
+    {
+      name: "memory",
+      kind: ExportKind.Memory,
+      index: 0,
+    },
+    {
+      name: "__rho_live_objects",
+      kind: ExportKind.Func,
+      index: liveObjectsIdx,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
+    },
+  ];
+  // The rich boundary's host-side pair, exported only when some export needs
+  // them: `rho_abi_alloc` hands the host a parameter buffer, `rho_abi_free`
+  // — the runtime's own `rho_drop`, exported under its boundary name —
+  // releases a host-owned result (the ownership contract lives in
+  // wasm/abiwrappers.ts). The section records them like any export, so the
+  // generated glue and declarations know they exist (and never declare
+  // them). `rho_abi_alloc` pulls `rho_alloc` in through RUNTIME_DEPS;
+  // `hasRichBoundary` seeded `rho_drop` for the free side.
+  if (hasRichBoundary) {
+    exports.push({
+      name: "rho_abi_alloc",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_abi_alloc")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        paramNames: ["", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+    exports.push({
+      name: "rho_abi_free",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_drop")!,
+      sig: { params: [{ kind: "scalar", name: "i32" }], paramNames: [""] },
+    });
+  }
+  if (hasObjBoundary) {
+    exports.push({
+      name: "rho_abi_alloc_obj",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_abi_alloc_obj")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        paramNames: ["", ""],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+  }
+  // The gc builds' two exports: `rho_gc_collect` (Bacon–Rajan over the
+  // registry, answering the cycles freed) and `rho_abi_reset` (drop
+  // everything, rewind the allocator, answer the objects dropped). The
+  // section records them like any export, so the generated glue and
+  // declarations know they exist (and never declare them as API).
+  if (gcCollectEmit) {
+    exports.push({
+      name: "rho_gc_collect",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_gc_collect")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
+    });
+  }
+  if (opts?.heapReset === true) {
+    exports.push({
+      name: "rho_abi_reset",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_abi_reset")!,
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
+    });
+  }
+  // main and its `_start` wrapper export only in a program build. A library
+  // build never reaches here with main reachable unless a pub export's body
+  // calls `main()` itself — the guard keeps even that corner a library.
+  const mainIdx = libraryBuild ? undefined : funcIndices.get("main");
+  if (mainIdx !== undefined) {
+    const mainIr = allFuncs.get("main")!;
+    // main is checker-restricted to i32, i64 and unit results, so its
+    // boundary value is always a scalar (and unit leaves the result off).
+    const mainResult =
+      mainIr.retType.kind === "prim" && mainIr.retType.name !== "unit"
+        ? boundaryAbiValue(mainIr.retType)
+        : undefined;
+    exports.push({
+      name: "main",
+      kind: ExportKind.Func,
+      index: mainIdx,
+      sig: { params: [], paramNames: [], ...(mainResult !== undefined ? { result: mainResult } : {}) },
+    });
+    exports.push({ name: "_start", kind: ExportKind.Func, index: fidx(startOrd), sig: { params: [], paramNames: [] } });
+  }
+  for (const fn of keptFuncs) {
+    if (fn.exported !== true || fn.name === "main") continue;
+    const idx = funcIndices.get(fn.name);
+    if (idx === undefined) {
+      throw new Error(`internal: exported function '${fn.name}' was dropped by the reachability walk`);
+    }
+    // The ABI records the boundary values as written (a `byte` or `bool`
+    // value rides a wasm i32 but reads back by its own name; a string or a
+    // byte buffer reads back by its kind — every export passed the checker's
+    // boundary set, so the classifier never misses here). The source
+    // parameter names ride along verbatim (ABI v2): an exported `pub fn`'s
+    // parameters are user declarations, so each carries its identifier. A
+    // trailing default rides its folded constant value (ABI v4): the
+    // generated glue fills an omitted JS argument with it.
+    const sig: ExportSig = {
+      params: fn.params.map((p) => boundaryAbiValue(p.type)!),
+      paramNames: fn.params.map((p) => p.name ?? ""),
+      ...(fn.paramDefaults !== undefined ? { paramDefaults: fn.paramDefaults } : {}),
+    };
+    if (fn.wasmRet !== "none") sig.result = boundaryAbiValue(fn.retType)!;
+    exports.push({ name: fn.name, kind: ExportKind.Func, index: idx, sig });
+  }
+  const exportPayload = new ByteWriter();
+  exportPayload.u32(exports.length);
+  for (const exp of exports) {
+    exportPayload.name(exp.name).byte(exp.kind).u32(exp.index);
+  }
+
+  // Code section: runtime helpers + user functions (+ the `_start` wrapper).
+  // main's prologue clears the trap record, so every entry into the program —
+  // direct `main` export or the `_start` wrapper — starts with nothing pending.
+  // With the stack-budget check on, each user body is measured after emission:
+  // the globals every body may read are all i32 (g_heap_ptr, g_live_objects,
+  // g_trap_offset — and g_stack when the check is on), so the scan's push
+  // weights need the count, not a lookup table.
+  const stackEmitGlobalTypes = stackEmit.on
+    ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32]
+    : [ValType.I32, ValType.I32, ValType.I32];
+  // The module's v128 usage, from the two places it can appear: a type
+  // signature (a v128 parameter or result) and the kept function bodies
+  // (v128 local slots and 0xFD-prefixed opcodes — FuncEmitter records both).
+  // The runtime helpers are scalar, so the kept user functions and the
+  // signatures are the whole truth; a dead SIMD function the tree-shaking
+  // dropped records nothing.
+  let usedV128 = types.sigs.some((s) => s.params.includes(ValType.V128) || s.results.includes(ValType.V128));
+  // scanBodyMaxStack walks the bytes for the peak operand-stack depth, the
+  // frame size folds that with the frame slots and the fixed overhead, and the
+  // prologue/epilogue placeholders are patched in place. The runtime helpers
+  // carry no check of their own (they are leaf calls — the budget counts the
+  // user frames, exactly what the old call counter counted).
+  keptFuncs.forEach((fn, ordinal) => {
+    const emitter = new FuncEmitterFull(
+      fn,
+      funcIndices,
+      types,
+      plans.get(fn)!,
+      fn.name === "main",
+      countersOn ? { base: counterBase, ordinal, allocating: allocatingHelpers } : undefined,
+    );
+    emitter.allFuncs = allFuncs;
+    emitter.runtimeWithResult = runtimeWithResult;
+    emitter.concatNArities = concatNArities;
+    emitter.slotRemap = slotRemap;
+    const body = emitter.emit();
+    if (emitter.usesV128) usedV128 = true;
+    if (stackEmit.on) {
+      const params = flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w));
+      const results = fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)];
+      const sigOfFuncIndex = (target: number): WasmFuncSig => {
+        const typeIndex = target < importedFuncs ? imports[target]!.typeIndex : funcTypeIndices[target - importedFuncs]!;
+        return types.sigs[typeIndex]!;
+      };
+      const peakUnits = (() => {
+        try {
+          return scanBodyMaxStack(
+            body,
+            params,
+            emitter.localTypes,
+            stackEmitGlobalTypes,
+            results,
+            sigOfFuncIndex,
+            (typeIndex: number) => types.sigs[typeIndex]!,
+          );
+        } catch (err) {
+          throw new Error(`internal: stack-depth scan failed for function '${fn.name}': ${String(err instanceof Error ? err.message : err)}`);
+        }
+      })();
+      // The debug build's shadow entry rides the charge: TRACE_ENTRY_BYTES
+      // per frame, so a depth the budget admits has exactly the memory its
+      // shadow stack needs for it — the two features compose (and the
+      // measured frames-that-fit law keeps holding, a debug frame being a
+      // fixed number of bytes deeper than the release frame of the same
+      // function).
+      const frameBytes =
+        FRAME_FIXED_OVERHEAD_BYTES + 8 * (emitter.frameSlotUnits + peakUnits) + (traceEmit ? TRACE_ENTRY_BYTES : 0);
+      if (!Number.isSafeInteger(frameBytes) || frameBytes > 0x7fffffff) {
+        throw new Error(`internal: function '${fn.name}' measured a frame of ${frameBytes} bytes, past the s32 range`);
+      }
+      emitter.patchFrameBytes(frameBytes);
+    }
+    bodies.push(body);
+  });
+  if (mainFunc !== undefined) {
+    bodies.push(emitStartBody(funcIndices.get("main")!, mainFunc.wasmRet));
+  }
+  const codePayload = new ByteWriter();
+  codePayload.u32(bodies.length);
+  for (const body of bodies) {
+    codePayload.u32(body.length).raw(body);
+  }
+
+  // The build report (`EmitOptions.onReport`): one entry per code-section
+  // body, in section order, with the user functions' keep chains. The
+  // per-function weight is the encoded entry — LEB size prefix plus body —
+  // so the entries plus the one count prefix sum to the payload exactly.
+  // Measurement only: nothing here feeds back into the bytes.
+  const codeSectionBytes = 1 + u32LebLength(codePayload.bytes.length) + codePayload.bytes.length;
+  const reportFunctions: ReportFunction[] = [];
+  for (let i = 0; i < runtimeCount; i++) {
+    reportFunctions.push({
+      kind: "runtime",
+      name: runtimeNames[i]!,
+      bodyBytes: u32LebLength(bodies[i]!.length) + bodies[i]!.length,
+    });
+  }
+  keptFuncs.forEach((fn, i) => {
+    const body = bodies[runtimeCount + i]!;
+    reportFunctions.push({
+      kind: "user",
+      name: fn.name,
+      bodyBytes: u32LebLength(body.length) + body.length,
+      keptChain: keepChainOf(fn.name),
+      ...(fn.declSpan !== undefined ? { declOffset: fn.declSpan.start } : {}),
+    });
+  });
+  if (mainFunc !== undefined) {
+    const start = bodies[bodies.length - 1]!;
+    reportFunctions.push({
+      kind: "start",
+      name: "_start",
+      bodyBytes: u32LebLength(start.length) + start.length,
+    });
+  }
+
+  // Assemble module. Sections sit in the order the specification requires.
+  const out = new ByteWriter();
+  out.raw(WASM_MAGIC).raw(WASM_VERSION);
+  out.section(SectionId.Type, typePayload.bytes);
+  if (imports.length > 0) {
+    out.section(SectionId.Import, importPayload.bytes);
+  }
+  out.section(SectionId.Function, funcPayload.bytes);
+  if (tablePayload !== undefined && elemPayload !== undefined) {
+    out.section(SectionId.Table, tablePayload.bytes);
+  }
+  out.section(SectionId.Memory, memPayload.bytes);
+  out.section(SectionId.Global, globalPayload.bytes);
+  out.section(SectionId.Export, exportPayload.bytes);
+  if (elemPayload !== undefined) {
+    out.section(SectionId.Elem, elemPayload.bytes);
+  }
+  out.section(SectionId.Code, codePayload.bytes);
+
+  // Data section: the string literal pool at STRING_POOL_BASE (only if
+  // non-empty), then the entry source path at TRAP_SOURCE_NAME (see ir.ts) —
+  // a u32 byte count, then the UTF-8 bytes, so a host reading the trap record
+  // can label the location even without the source. A path longer than the
+  // region's capacity, or no path at all, emits no segment: the memory
+  // zero-initializes, which reads as count 0 (unknown).
+  const dataSegments: { addr: number; bytes: number[] }[] = [];
+  let dataSectionBytes = 0;
+  if (module.stringPool.bytes.length > 0) {
+    // The ASCII flag is a compile-time fact for every literal: scan each
+    // pool object's bytes and set bit 31 of its capacity word (byte 3 of the
+    // little-endian word) exactly when all of them are below 0x80. The
+    // rewrite is idempotent, so a second emission of the same module
+    // produces the same bytes. Heap copies of literals re-scan in
+    // `rho_alloc_string`; the immortals themselves are what interpolation
+    // pieces and direct references see.
+    for (const entry of module.stringPool.entries.values()) {
+      let ascii = true;
+      const data = entry.offset + STR_DATA;
+      for (let i = 0; i < entry.len; i++) {
+        if (module.stringPool.bytes[data + i]! >= 0x80) {
+          ascii = false;
+          break;
+        }
+      }
+      if (ascii) {
+        module.stringPool.bytes[entry.offset + STR_CAP + 3]! |= 0x80;
+      }
+    }
+    dataSegments.push({ addr: STRING_POOL_BASE, bytes: module.stringPool.bytes });
+  }
+  if (sourcePath !== undefined) {
+    const encoded = new TextEncoder().encode(sourcePath);
+    if (encoded.length <= TRAP_SOURCE_NAME_CAPACITY) {
+      // Fixed-width little-endian byte count first (a host reads one
+      // getUint32), then the UTF-8 bytes, no trailing NUL.
+      const nameBytes = [
+        encoded.length & 0xff,
+        (encoded.length >>> 8) & 0xff,
+        (encoded.length >>> 16) & 0xff,
+        (encoded.length >>> 24) & 0xff,
+        ...encoded,
+      ];
+      dataSegments.push({ addr: TRAP_SOURCE_NAME, bytes: nameBytes });
+    }
+  }
+  // The gc build's shape table (see the registry section): the directory
+  // first, then the records — hook words already patched with their
+  // funcref-table slots. The base is the 8-aligned reservation the memory
+  // layout sized above.
+  if (gcShapeInfo !== undefined) {
+    const bytes: number[] = [];
+    for (const word of gcShapeInfo.words) {
+      bytes.push(word & 0xff, (word >>> 8) & 0xff, (word >>> 16) & 0xff, (word >>> 24) & 0xff);
+    }
+    dataSegments.push({ addr: gcShapesBase, bytes });
+  }
+  if (dataSegments.length > 0) {
+    const dataPayload = new ByteWriter();
+    dataPayload.u32(dataSegments.length); // active segments
+    for (const seg of dataSegments) {
+      dataPayload.byte(0x00); // memory index 0, active
+      dataPayload.byte(OP_I32_CONST).s32(seg.addr).byte(OP_END);
+      dataPayload.u32(seg.bytes.length).raw(seg.bytes);
+    }
+    out.section(SectionId.Data, dataPayload.bytes);
+    dataSectionBytes = 1 + u32LebLength(dataPayload.bytes.length) + dataPayload.bytes.length;
+  }
+
+  // Custom section `name` — the standard name section's profiler subset:
+  // the module name (when the caller gave one) and every function's name,
+  // imports included, so a profile stack reads `rho_fmt_i32` instead of
+  // `wasm-function[42]`. Subsections: id byte, u32 size, contents.
+  const namePayload = new ByteWriter();
+  {
+    if (opts?.moduleName !== undefined) {
+      const sub = new ByteWriter();
+      sub.name(opts.moduleName);
+      namePayload.byte(0x00).u32(sub.bytes.length).raw(sub.bytes);
+    }
+    // Imports first (indices 0..importedFuncs-1, named as imported — the
+    // compiler's WASI/oom shims and the reachable externs' field names), then
+    // every defined function sorted by index. The map's entries below
+    // importedFuncs are the externs themselves; their names came from the
+    // import list already.
+    const names: { index: number; name: string }[] = imports.map((imp, i) => ({
+      index: i,
+      name: imp.name,
+    }));
+    for (const [name, index] of funcIndices) {
+      if (index < importedFuncs) continue;
+      names.push({ index, name });
+    }
+    names.sort((a, b) => a.index - b.index);
+    const sub = new ByteWriter();
+    sub.u32(names.length);
+    for (const entry of names) {
+      sub.u32(entry.index).name(entry.name);
+    }
+    namePayload.byte(0x01).u32(sub.bytes.length).raw(sub.bytes);
+  }
+  const nameSection = new ByteWriter();
+  nameSection.name("name").raw(namePayload.bytes);
+  out.section(SectionId.Custom, nameSection.bytes);
+
+  // Custom section `rho_debug` — the instrumented build's step-hook map
+  // (`EmitOptions.debug === "full"`, present only when the lowering
+  // recorded step sites) and the coverage build's statement map, in one
+  // BINARY payload (version 2 — the encoding law the DAP adapter, the
+  // playground debugger and `rho test --coverage` read; it replaced the
+  // v1 JSON that repeated every step's full locals list, 137 frames for 23
+  // kept bodies on the text-and-json probe of 2026-12-20):
+  //
+  //   u32  version = 2
+  //   u32  stringCount; per string: u32 byteLen, UTF-8 bytes — the ONE
+  //        string table; names and type spellings ride as indices
+  //   s32  regionBase — the shadow region's absolute base (a coverage-only
+  //        build spells -1: it has counters but no frames and no region)
+  //   byte hasCov; when 1: u32 covBase, u32 stmtCount, per stmt u32 start,
+  //        u32 end — slot i owns the counter word `covBase + 4*i`, so a
+  //        host that holds only the module bytes maps counters back to
+  //        lines per file (in-process hosts read the same map off
+  //        `EmitReport.coverage`)
+  //   u32  frameCount — frames ONLY for the functions the build KEPT: a
+  //        tree-shaken body's frame is dropped, its code is gone and no
+  //        stop can ever name it (the ids stay the lowering's, so a stop's
+  //        (frame, stmt) pair reads the same either way)
+  //   per frame:
+  //     u32 id, u32 nameIdx, u32 blockBase — the frame's shadow block as a
+  //       byte offset from regionBase
+  //     u32 localCount; per local, RECORDED ONCE per frame:
+  //       u32 nameIdx, u32 slot (byte offset inside the frame's block),
+  //       byte wasm (0 i32 | 1 i64 | 2 f32 | 3 f64), u32 typeIdx,
+  //       byte hasCell; when 1: u32 cellOffset
+  //       u32 rangeCount; per range u32 firstStep, u32 stepCount — the
+  //       run(s) of the frame's step list whose spill names the local;
+  //       the steps carry no locals list of their own
+  //     u32 stepCount; per step: u32 stmt, u32 start, u32 end (source span)
+  //
+  // Every integer is unsigned LEB128 except regionBase (signed LEB128).
+  // The DAP adapter reads the section to turn a stopped (frame, stmt) pair
+  // into locations and variable values; a section-absent module simply
+  // carries no hook.
+  const covPayload =
+    opts?.coverage === true && module.coverage !== undefined && covBase >= 0
+      ? { base: covBase, stmts: module.coverage.stmts.map((s) => [s.start, s.end]) }
+      : undefined;
+  let debugSectionReport: EmitReport["debugSection"] = undefined;
+  if (debugInfo !== undefined || covPayload !== undefined) {
+    // The frames the build kept: a tree-shaken body's frame is dropped —
+    // its code never reached the module, so no stop can name its id.
+    const keptFrames = (debugInfo?.frames ?? []).filter((f) => reachable.has(f.name));
+    // The one string table: function names, local names and the rho type
+    // spellings intern once, in first-use order, and ride as indices.
+    const strings: string[] = [];
+    const stringIds = new Map<string, number>();
+    const intern = (s: string): number => {
+      const found = stringIds.get(s);
+      if (found !== undefined) return found;
+      const id = strings.length;
+      strings.push(s);
+      stringIds.set(s, id);
+      return id;
+    };
+    for (const f of keptFrames) {
+      intern(f.name);
+      for (const l of f.locals) {
+        intern(l.name);
+        intern(l.type);
+      }
+    }
+    const payload = new ByteWriter();
+    payload.u32(2); // version
+    payload.u32(strings.length);
+    for (const s of strings) payload.name(s);
+    payload.s32(debugStepBase);
+    if (covPayload !== undefined) {
+      payload.byte(1).u32(covPayload.base).u32(covPayload.stmts.length);
+      for (const span of covPayload.stmts) payload.u32(span[0]!).u32(span[1]!);
+    } else {
+      payload.byte(0);
+    }
+    payload.u32(keptFrames.length);
+    for (const f of keptFrames) {
+      // Each local's live ranges: runs over the frame's step list — the
+      // steps whose spill names the local (the lowering records every
+      // site's list as a subset of the frame's locals, keyed by the IR
+      // local index `stepSlotFor` deduped on).
+      const localIndex = new Map<number, number>(f.locals.map((l, i) => [l.local, i]));
+      const runs: { first: number; count: number }[][] = f.locals.map(() => []);
+      const lastStep: number[] = f.locals.map(() => -1);
+      f.steps.forEach((s, si) => {
+        for (const l of s.locals) {
+          const li = localIndex.get(l.local);
+          if (li === undefined) {
+            throw new Error(`internal: the step map names a local its frame never recorded (${f.name})`);
+          }
+          const seen = runs[li]!;
+          if (seen.length > 0 && lastStep[li] === si - 1) {
+            seen[seen.length - 1]!.count += 1;
+          } else {
+            seen.push({ first: si, count: 1 });
+          }
+          lastStep[li] = si;
+        }
+      });
+      payload.u32(f.id).u32(intern(f.name)).u32(f.base);
+      payload.u32(f.locals.length);
+      for (let li = 0; li < f.locals.length; li++) {
+        const l = f.locals[li]!;
+        const code = l.wasm === "i32" ? 0 : l.wasm === "i64" ? 1 : l.wasm === "f32" ? 2 : l.wasm === "f64" ? 3 : -1;
+        if (code < 0) {
+          throw new Error(`internal: the step map records a local of unspillable width '${l.wasm}' (${f.name})`);
+        }
+        payload.u32(intern(l.name)).u32(l.slot).byte(code).u32(intern(l.type));
+        if (l.cellOffset !== undefined) payload.byte(1).u32(l.cellOffset);
+        else payload.byte(0);
+        const rs = runs[li]!;
+        payload.u32(rs.length);
+        for (const r of rs) payload.u32(r.first).u32(r.count);
+      }
+      payload.u32(f.steps.length);
+      for (const s of f.steps) payload.u32(s.stmt).u32(s.start).u32(s.end);
+    }
+    const section = new ByteWriter();
+    section.name("rho_debug").raw(payload.bytes);
+    out.section(SectionId.Custom, section.bytes);
+    // The measurement `rho build --report` prints against the code
+    // section: the section's full encoded weight plus the table sizes.
+    debugSectionReport = {
+      bytes: 1 + u32LebLength(section.bytes.length) + section.bytes.length,
+      frames: keptFrames.length,
+      locals: keptFrames.reduce((n, f) => n + f.locals.length, 0),
+      steps: keptFrames.reduce((n, f) => n + f.steps.length, 0),
+    };
+  }
+
+  // Custom section `rho_abi` — rho's own metadata block, the glue's first
+  // read after instantiation: format version (RHO_ABI_VERSION), compiler
+  // version, the module's wasm feature set (v5 — the tiers the code needs,
+  // probed by every host before instantiating), then every export with its
+  // boundary signature, then every
+  // reachable `extern` declaration with its boundary signature keyed
+  // by the (module, field) pair the import section carries — a binding
+  // generator types the host functions from the module alone. A mismatched
+  // glue and module fail loudly here instead of corrupting memory. ABI v2
+  // spells each fn parameter's SOURCE NAME (a string right after its VALUE,
+  // exports and imports alike — the rho identifiers a declaration generator
+  // spells instead of a positional argN; the plumbing entries carry empty
+  // strings); earlier versions grew the composite kinds, whose values carry
+  // their own shape records
+  // (fields/variants with absolute offsets, the object's size and runtime
+  // type tag for `rho_abi_alloc_obj`) — recursive, so the writer caps the
+  // depth as a self-check: a layout is finite by construction (fields embed
+  // by value), and a deeper shape is an internal error, not silent garbage.
+  const abiPayload = new ByteWriter();
+  const abiValue = (value: RhoAbiValueType, depth = 0): void => {
+    if (depth > 64) throw new Error("internal: boundary value shape nests past the section writer's depth cap");
+    abiPayload.byte(ABI_VALUE_KIND_CODES[value.kind]);
+    if (value.kind === "scalar") {
+      abiPayload.name(value.name ?? "");
+    } else if (value.kind === "struct") {
+      abiPayload.name(value.name).u32(value.size).u32(value.tag).u32(value.fields.length);
+      for (const field of value.fields) {
+        abiPayload.name(field.name).u32(field.offset);
+        abiValue(field.value, depth + 1);
+      }
+    } else if (value.kind === "enum") {
+      abiPayload.name(value.name).u32(value.size).u32(value.tag).u32(value.variants.length);
+      for (const variant of value.variants) {
+        abiPayload.name(variant.name).u32(variant.payloads.length);
+        for (const payload of variant.payloads) {
+          abiPayload.u32(payload.offset);
+          abiValue(payload.value, depth + 1);
+        }
+      }
+    } else if (value.kind === "option") {
+      abiPayload.u32(value.size).u32(value.tag).u32(value.offset);
+      abiValue(value.inner, depth + 1);
+    } else if (value.kind === "result") {
+      abiPayload.u32(value.size).u32(value.tag).u32(value.okOffset).u32(value.errOffset);
+      abiValue(value.ok, depth + 1);
+      abiValue(value.err, depth + 1);
+    }
+  };
+  abiPayload.u32(RHO_ABI_VERSION);
+  abiPayload.name(opts?.compilerVersion ?? "");
+  // ABI v5's feature set, before the export table: the wasm feature tiers
+  // the module NEEDS — `simd` when the emitted code carries v128 (any
+  // spelling of the build's surface gate: the declared-but-unused tier
+  // records nothing), plus every reserved tier the build declared, plus
+  // every tier the kept functions' `#[requires(...)]` contracts state (a
+  // stated requirement must hold at instantiate even when the body's own
+  // bytes stay baseline). A baseline module records none, and every host
+  // probes the recorded names (tiny per-feature modules under
+  // WebAssembly.validate) before instantiating, refusing by name.
+  const stated = new Set<string>();
+  for (const fn of keptFuncs) {
+    for (const feature of fn.requires ?? []) stated.add(feature);
+  }
+  const recordedFeatures = recordedWasmFeatures(usedV128, opts?.features, [...stated]);
+  abiPayload.u32(recordedFeatures.length);
+  for (const feature of recordedFeatures) {
+    abiPayload.name(feature);
+  }
+  // ABI v6's capability set: the feature list's tiers plus the built-in
+  // host groups among the import table's namespaces, in canonical order —
+  // the self-describing "what does this module need" list the capability
+  // page and `rho doc --capabilities` read (capabilities.ts).
+  const capabilities = recordedCapabilities(
+    recordedFeatures,
+    keptExterns.map((fn) => fn.extern!.module),
+  );
+  abiPayload.u32(capabilities.length);
+  for (const capability of capabilities) {
+    abiPayload.name(capability);
+  }
+  abiPayload.u32(exports.length);
+  const abiDefaultValue = (dflt: ParamDefault): void => {
+    if (dflt.kind === "string") {
+      abiPayload.byte(1).name(dflt.value);
+      return;
+    }
+    abiPayload.byte(0).name(dflt.name);
+    if (typeof dflt.value === "boolean") abiPayload.byte(dflt.value ? 1 : 0);
+    else if (typeof dflt.value === "bigint") abiPayload.s64(dflt.value);
+    else if (dflt.name === "f32") abiPayload.f32(dflt.value);
+    else if (dflt.name === "f64") abiPayload.f64(dflt.value);
+    else if (dflt.name === "u32") abiPayload.s32(Number(dflt.value) | 0); // the bit pattern; the reader reads it unsigned
+    else abiPayload.s32(dflt.value);
+  };
+  for (const exp of exports) {
+    abiPayload.name(exp.name).byte(exp.kind);
+    abiPayload.u32(exp.sig?.params.length ?? 0);
+    const names = exp.sig?.paramNames ?? [];
+    const defaults = exp.sig?.paramDefaults;
+    exp.sig?.params.forEach((p, i) => {
+      abiValue(p);
+      // ABI v2's per-parameter source name: "" where the producer has none
+      // (the plumbing entries), the rho identifier for a pub fn export.
+      abiPayload.name(names[i] ?? "");
+      // ABI v4's trailing default: a has-default byte, then the folded
+      // constant value when set — what the generated glue fills an omitted
+      // JS argument with.
+      const dflt = defaults?.[i];
+      abiPayload.byte(dflt !== undefined ? 1 : 0);
+      if (dflt !== undefined) abiDefaultValue(dflt);
+    });
+    abiPayload.byte(exp.sig?.result !== undefined ? 1 : 0);
+    if (exp.sig?.result !== undefined) abiValue(exp.sig.result);
+  }
+  // The import table: the reachable externs in declaration order — exactly
+  // the entries the import section carries (the compiler's WASI/oom shims
+  // are the runtime's plumbing, never recorded). Every extern passed the
+  // checker's boundary set, so the classifier never misses here; a rich
+  // value reads back by its kind, spelling the same borrow/alloc contract
+  // the exports' rich rows do (wasm/abiwrappers.ts). Each parameter's
+  // source name rides along (ABI v2), the `extern` declaration's own
+  // identifier.
+  abiPayload.u32(keptExterns.length);
+  for (const fn of keptExterns) {
+    const ext = fn.extern!;
+    abiPayload.name(ext.module).name(ext.name);
+    abiPayload.u32(fn.params.length);
+    for (const p of fn.params) {
+      abiValue(boundaryAbiValue(p.type)!);
+      abiPayload.name(p.name ?? "");
+    }
+    const result = fn.wasmRet === "none" ? undefined : boundaryAbiValue(fn.retType)!;
+    abiPayload.byte(result !== undefined ? 1 : 0);
+    if (result !== undefined) abiValue(result);
+  }
+  const abiSection = new ByteWriter();
+  abiSection.name("rho_abi").raw(abiPayload.bytes);
+  out.section(SectionId.Custom, abiSection.bytes);
+
+  // The report leaves last, over finished bytes: every number in it was
+  // read off the section payloads above.
+  if (opts?.onReport !== undefined) {
+    const moduleBytes = out.bytes.length;
+    opts.onReport({
+      functions: reportFunctions,
+      codeSectionBytes,
+      dataSectionBytes,
+      moduleBytes,
+      stringPoolEntries: module.stringPool.entries.size,
+      stringPoolBytes: module.stringPool.bytes.length,
+      imports: imports.map((imp) => `${imp.module}.${imp.name}`),
+      externsKept: keptExterns.map((fn) => fn.name),
+      externsDropped: module.funcs
+        .filter((fn) => fn.extern !== undefined && !reachable.has(fn.name))
+        .map((fn) => fn.name)
+        .sort(),
+      dropped: module.funcs
+        .filter((fn) => fn.extern === undefined && !reachable.has(fn.name))
+        .map((fn) => fn.name)
+        .sort(),
+      ...(countersOn ? { counters: { base: counterBase, funcs: keptFuncs.map((fn) => fn.name) } } : {}),
+      ...(covBase >= 0 && module.coverage !== undefined
+        ? { coverage: { base: covBase, stmts: module.coverage.stmts.map((s) => ({ start: s.start, end: s.end })) } }
+        : {}),
+      ...(debugSectionReport !== undefined ? { debugSection: debugSectionReport } : {}),
+    });
+  }
+
+  // Compact copy: releases the writer's over-allocated backing buffer and
+  // hands the caller exactly the module's bytes.
+  return out.bytes.slice();
+}

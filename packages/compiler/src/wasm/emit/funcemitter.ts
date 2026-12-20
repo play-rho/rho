@@ -1,0 +1,678 @@
+// FuncEmitter's state core — fields, constructor and the shared emit helpers — moved verbatim from wasm/emit.ts. The fragment contract is a type-only interface merged into the class, so any fragment calls any other through `this`.
+
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_F32_CONST, OP_F32_REINTERPRET_I32, OP_F64_CONST, OP_F64_REINTERPRET_I64, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_CONST, OP_I32_EQZ, OP_I32_GT_U, OP_I32_LOAD, OP_I32_NE, OP_I32_REINTERPRET_F32, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_REINTERPRET_F64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, loadOp, storeOp } from "./ops.js";
+import { ByteWriter, valTypeByte } from "../encoder.js";
+import { DebugStepLocal, IrFunc, IrInstr, TRACE_STACK_COUNT, TRAP_KIND_NONE, TRAP_KIND_STACK, TRAP_RECORD_ADDR } from "../../ir.js";
+import { EmitStep } from "./reach.js";
+import { FN_RHO_TRACE_PUSH, FN_RHO_TRAP } from "./ordinals.js";
+import { FnPlan, InlineAccess } from "./plan.js";
+import { GLOBAL_STACK_BYTES } from "./layout.js";
+import { TypeTable, encodeLocals } from "./typetable.js";
+import { WasmVal, groupTypeMembers } from "../../types.js";
+import { covEmitBase, debugStepEmit, rt, stackEmit, traceEmit, traceNamesEmit } from "./state.js";
+
+export class FuncEmitter {
+  readonly fn: IrFunc;
+  readonly funcIndices: Map<string, number>;
+  /** Shared type table, for call_indirect signature indices. */
+  readonly types: TypeTable;
+  readonly wasmLocalOf = new Map<number, number>();
+  /** The declared local slots' valtype bytes (the scan reads them). */
+  readonly localTypes: number[] = [];
+  /**
+   * True once the body wrote a v128 local slot or any `0xFD`-prefixed
+   * (SIMD) opcode — the emitter's record that the module needs the `simd`
+   * wasm feature, read after the code section is built to decide whether
+   * the `rho_abi` section records it (see `recordedWasmFeatures`).
+   */
+  usesV128 = false;
+  readonly w = new ByteWriter();
+  /** Current control-block depth relative to the function body. */
+  depth = 0;
+  /** Stack of enclosing while-loops recording block depths for break/continue. */
+  readonly loops: { breakDepth: number; continueDepth: number }[] = [];
+  /** Enclosing `blockScope` regions, as block depths, for `leaveBlock`. */
+  readonly scopes: number[] = [];
+  /** The function's inline-access decisions and cleanup pairs. */
+  readonly plan: FnPlan;
+  /** True for `main`: its prologue clears any pending trap record. */
+  readonly resetTrapRecord: boolean;
+  /**
+   * True when the stack-budget check is on and this function's prologue
+   * RESETS g_stack to 0 before charging its own frame: `main` and every
+   * root-module `pub fn` export (instance entries — globals persist across
+   * calls, so a prior trapped call's never-discharged frames must not
+   * poison re-entry). The reset is unconditional because a prologue cannot
+   * tell a host entry from an internal call; see `EmitOptions.stackBudget`.
+   */
+  readonly resetStackBytes: boolean;
+  /**
+   * True in a debug build (the shadow call stack on) when this function's
+   * prologue RESETS the trace entry count to 0 before its body runs: `main`
+   * and every root-module `pub fn` export — the same instance entries that
+   * reset g_stack, for the same reason (globals persist across calls, so a
+   * prior trapped call's never-popped entries must not poison re-entry).
+   * A reset function's own return paths never pop (its invocation entered
+   * through no pushed entry); every other function's return paths pop the
+   * innermost entry, guarded so a count already reset to 0 by an exported
+   * callee cannot drive the count negative — the same restart law the
+   * budget's reset documents, minus its underflow.
+   */
+  readonly resetTraceCount: boolean;
+  /**
+   * The pool address and byte length of this function's own name in a debug
+   * build — the words every call site in this function pushes as the entry's
+   * caller-name pair (the frame an entry describes was executing THIS
+   * function). Undefined when the build carries no trace (release) or the
+   * lowering left no name (none does today: every FuncEmitter-emitted
+   * function is lowered, and the lowering interns every lowered name).
+   */
+  readonly traceName: { ptr: number; len: number } | undefined;
+  /**
+   * The function's frame slots in 8-byte units — every parameter slot (value
+   * structs flatten) plus every declared local slot, a v128 slot weighing two
+   * units (16 bytes) and everything else one. Combined with the emitted
+   * body's peak operand-stack depth (measured from the bytes after emission)
+   * this is the `8 × (locals + peak depth)` half of the frame size the
+   * budget check charges; `FRAME_FIXED_OVERHEAD_BYTES` adds the engine's
+   * share. Set in the constructor; read by the code-section loop.
+   */
+  readonly frameSlotUnits: number;
+  /** Byte offsets of the frameBytes placeholders this emitter wrote. */
+  readonly frameBytePatchOffsets: number[] = [];
+  /**
+   * The run-report counter context (`EmitOptions.counters`): the table's
+   * base address, this function's ordinal in it, and the absolute indices
+   * of the allocating runtime helpers. Undefined in a build without the
+   * instrumentation, which is every build but an instrumented run.
+   */
+  readonly counters: { base: number; ordinal: number; allocating: ReadonlySet<number> } | undefined;
+
+  constructor(
+    fn: IrFunc,
+    funcIndices: Map<string, number>,
+    types: TypeTable,
+    plan: FnPlan,
+    resetTrapRecord = false,
+    counters?: { base: number; ordinal: number; allocating: ReadonlySet<number> },
+  ) {
+    this.fn = fn;
+    this.funcIndices = funcIndices;
+    this.types = types;
+    this.plan = plan;
+    this.resetTrapRecord = resetTrapRecord;
+    this.counters = counters;
+    this.resetStackBytes = stackEmit.on && (fn.name === "main" || fn.exported === true);
+    this.resetTraceCount = traceEmit && (fn.name === "main" || fn.exported === true);
+    this.traceName = traceEmit ? traceNamesEmit?.get(fn.name) : undefined;
+
+    // Assign Wasm local indices: params first (skipping unit params), then
+    // non-param locals. A VALUE STRUCT local (an inline group) takes ONE
+    // wasm slot per scalar member, consecutive in `valueStructMembers`
+    // order — the order every group instruction, call operand and
+    // parameter-ABI entry uses; `wasmLocalOf` records the member 0 slot and
+    // the group instructions address member k at base + k. An empty value
+    // struct (wasm "none") takes zero slots, like unit.
+    let nextIdx = 0;
+    let frameUnits = 0;
+    for (const p of fn.params) {
+      if (p.wasm === "none") continue;
+      // A GROUP-typed param (a value struct, or an inline enum) rides the
+      // signature flattened (the function-section builder spells one entry
+      // per member) — the members occupy consecutive slots but are NOT
+      // re-declared in the locals section.
+      const pMembers = groupTypeMembers(p.type);
+      if (pMembers !== undefined) {
+        this.wasmLocalOf.set(p.index, nextIdx);
+        for (const m of pMembers) {
+          frameUnits += m.wasm === "v128" ? 2 : 1;
+          nextIdx++;
+        }
+        continue;
+      }
+      this.wasmLocalOf.set(p.index, nextIdx++);
+      frameUnits += p.wasm === "v128" ? 2 : 1;
+    }
+    for (const l of fn.locals) {
+      if (l.isParam) continue;
+      if (l.wasm === "none") continue;
+      const members = groupTypeMembers(l.type);
+      if (members !== undefined) {
+        this.wasmLocalOf.set(l.index, nextIdx);
+        for (const m of members) {
+          this.localTypes.push(valTypeByte(m.wasm));
+          if (m.wasm === "v128") this.usesV128 = true;
+          frameUnits += m.wasm === "v128" ? 2 : 1;
+          nextIdx++;
+        }
+        continue;
+      }
+      this.wasmLocalOf.set(l.index, nextIdx++);
+      this.localTypes.push(valTypeByte(l.wasm));
+      if (l.wasm === "v128") this.usesV128 = true;
+      frameUnits += l.wasm === "v128" ? 2 : 1;
+    }
+    this.frameSlotUnits = frameUnits;
+  }
+
+  wIdx(irLocalIndex: number): number | undefined {
+    return this.wasmLocalOf.get(irLocalIndex);
+  }
+
+  /**
+   * One width-mismatch word cast, from the slot word just pushed to the
+   * consumer's own declared type: float pairs bit-reinterpret, integer
+   * pairs wrap (an i32 word out of an i64-declared slot) or zero-extend
+   * (an i32 word into an i64-declared slot) — both bit-preserving for the
+   * word itself, the extra lane only pads. Same-width words emit nothing.
+   */
+  emitWidthCast(srcW: WasmVal | undefined, dstW: WasmVal): void {
+    if (srcW === undefined || srcW === dstW) return;
+    if (dstW === "i32" && srcW === "f32") this.w.byte(OP_I32_REINTERPRET_F32);
+    else if (dstW === "f32" && srcW === "i32") this.w.byte(OP_F32_REINTERPRET_I32);
+    else if (dstW === "i64" && srcW === "f64") this.w.byte(OP_I64_REINTERPRET_F64);
+    else if (dstW === "f64" && srcW === "i64") this.w.byte(OP_F64_REINTERPRET_I64);
+    else if (dstW === "i32" && srcW === "i64") this.w.byte(OP_I32_WRAP_I64);
+    else if (dstW === "i64" && srcW === "i32") this.w.byte(OP_I64_EXTEND_I32_U);
+  }
+
+  isHeap(irLocalIndex: number): boolean {
+    return this.fn.locals[irLocalIndex]?.heap === true;
+  }
+
+  /**
+   * One run-report counter increment (`EmitOptions.counters`): a balanced
+   * load-add-store over this function's word for `kind` — 0 allocations,
+   * 1 dups, 2 drops — leaving the operand stack exactly as it found it, so
+   * a bump can sit directly after any call site (a result the call left on
+   * the stack stays put underneath). No-op in a build without the
+   * instrumentation; the sites are the function's own RC traffic and
+   * allocations — the IR-level dup/drop instructions, the object
+   * constructions, the inlined element-access sites, and the calls to
+   * allocating runtime helpers (`allocatingHelpers`).
+   */
+  bumpCounters(kind: 0 | 1 | 2): void {
+    if (this.counters === undefined) return;
+    const w = this.w;
+    const addr = this.counters.base + this.counters.ordinal * 12 + kind * 4;
+    // Address twice: the load consumes one copy, the store pops the other
+    // under the incremented value — net zero on the operand stack.
+    w.byte(OP_I32_CONST).s32(addr);
+    w.byte(OP_I32_CONST).s32(addr);
+    w.byte(OP_I32_LOAD).u32(2).u32(0);
+    w.byte(OP_I32_CONST).s32(1);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
+
+  /**
+   * One coverage counter increment (`EmitOptions.coverage`, the `covSlot`
+   * stamp the lowering left at a statement boundary): the same balanced
+   * load-add-store `bumpCounters` uses, against the statement slot's word
+   * in the counter region — leaving the operand stack exactly as it found
+   * it, so the bump sits directly at the boundary whatever the statement's
+   * own code does around it. No import and no host callback ride the bump:
+   * the whole per-statement cost is these three instructions. No-op in a
+   * build without the instrumentation.
+   */
+  bumpCoverage(slot: number): void {
+    if (covEmitBase < 0) return;
+    const w = this.w;
+    const addr = covEmitBase + slot * 4;
+    w.byte(OP_I32_CONST).s32(addr);
+    w.byte(OP_I32_CONST).s32(addr);
+    w.byte(OP_I32_LOAD).u32(2).u32(0);
+    w.byte(OP_I32_CONST).s32(1);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
+
+  /**
+   * The scalar members of a value-struct IR local (its group): wasm width
+   * plus the group-relative byte offset each member occupies when the group
+   * is embedded in a heap object. Undefined for anything that is not a
+   * group. This is the ONLY source of member widths in this emitter — the
+   * placeholder `wasmOf(group) === "i32"` is never trusted. NOTE the two
+   * indexings: as LOCAL SLOTS a group's member k lives at `base + k` (the
+   * constructor assigns consecutive slots); as MEMORY a member k lives at
+   * `offset + m.offset` (alignment may skip bytes, e.g. an i64 member).
+   */
+  groupMembers(irLocalIndex: number): { wasm: WasmVal; offset: number }[] | undefined {
+    const l = this.fn.locals[irLocalIndex];
+    if (l === undefined) return undefined;
+    // A group is a value struct (its member list), or an inline enum (its
+    // tag word followed by the payload words) — one member order for both.
+    return groupTypeMembers(l.type);
+  }
+
+  /**
+   * The instruction's result store, skipped when the cleanup plan defers it:
+   * the value stays on the operand stack for the paired consumer instead of
+   * round-tripping through the local.
+   */
+  endDst(instr: IrInstr, dst: number | undefined): void {
+    if (dst !== undefined && !this.plan.deferSet.has(instr)) {
+      this.w.byte(OP_LOCAL_SET).u32(dst);
+    }
+  }
+
+  /**
+   * The wasm locals whose pushes this instruction skips: a folded operand's
+   * value already sits on the operand stack (its producer skipped the
+   * `local.set`). The planner only pairs operands whose slots exist and whose
+   * cases always emit, so a skipped push is always exactly compensated by the
+   * producer's un-set.
+   */
+  folds(instr: IrInstr): { first: number; second: number } {
+    const out = { first: -1, second: -1 };
+    const entries = this.plan.skipGet.get(instr);
+    if (entries !== undefined) {
+      for (const entry of entries) {
+        const idx = this.wIdx(entry.local) ?? -1;
+        if (entry.second) out.second = idx;
+        else out.first = idx;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The const-at-use entry for one operand local of `instr`, if the plan
+   * inlined a constant there (its bytes emit at the operand site instead of
+   * the `local.get`).
+   */
+  constAt(instr: IrInstr, irLocal: number): { second: boolean; constInstr: Extract<IrInstr, { k: "const" }> } | undefined {
+    const entries = this.plan.constUse.get(instr);
+    if (entries === undefined) return undefined;
+    return entries.find((entry) => entry.local === irLocal);
+  }
+
+  /** Emit a constant instruction's value bytes (no `local.set` tail). */
+  emitConstBytes(instr: Extract<IrInstr, { k: "const" }>): void {
+    switch (instr.wasm) {
+      case "i32":
+        this.w.byte(OP_I32_CONST).s32(Number(instr.value));
+        break;
+      case "i64":
+        this.w.byte(OP_I64_CONST).s64(typeof instr.value === "bigint" ? instr.value : BigInt(instr.value));
+        break;
+      case "f32":
+        this.w.byte(OP_F32_CONST).f32(Number(instr.value));
+        break;
+      case "f64":
+        this.w.byte(OP_F64_CONST).f64(Number(instr.value));
+        break;
+    }
+  }
+
+  /**
+   * One scalar operand push, in the plan's order of precedence: an inlined
+   * const-at-use entry emits the constant's bytes; a folded pair's operand is
+   * already on the operand stack (nothing pushes); anything else is the
+   * plain `local.get`. The slot map routes the IR local to its wasm slot, so
+   * a value struct's members read through their own slots as always.
+   */
+  pushOperand(instr: IrInstr, irLocal: number, second: boolean): void {
+    const slot = this.wIdx(irLocal);
+    if (slot === undefined) return;
+    const use = this.constAt(instr, irLocal);
+    if (use !== undefined) {
+      this.emitConstBytes(use.constInstr);
+      return;
+    }
+    if (this.folds(instr)[second ? "second" : "first"] !== slot) this.g(slot);
+  }
+
+  zeroIfHeap(irLocalIndex: number): void {
+    if (!this.isHeap(irLocalIndex)) return;
+    const idx = this.wIdx(irLocalIndex);
+    if (idx === undefined) return;
+    this.w.byte(OP_I32_CONST).s32(0);
+    this.w.byte(OP_LOCAL_SET).u32(idx);
+  }
+
+  emit(): Uint8Array {
+    this.w.raw(encodeLocals(this.localTypes));
+    if (this.resetTrapRecord) {
+      // Entry into the program clears any trap record a previous call left
+      // pending: the record is write-on-trap, so a host that re-runs main
+      // (or runs it after an earlier trapped call) never reports a stale one.
+      this.w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_I32_CONST).s32(TRAP_KIND_NONE).byte(OP_I32_STORE).u32(2).u32(0);
+    }
+    if (this.resetTraceCount) {
+      // The instance-entry reset (see resetTraceCount): a prior trapped
+      // call's entries were never popped — the trap unwound without running
+      // any return path — so the count starts this entry from 0. The
+      // reservation (base and capacity cells) is kept; only the count
+      // restarts.
+      this.w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+    }
+    if (stackEmit.on) {
+      if (this.resetStackBytes) {
+        // The instance-entry reset (see resetStackBytes): a trap unwinds the
+        // whole wasm stack without running any return path, so the counter
+        // would stay wherever the trap found it.
+        this.w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
+      }
+      // Prologue: charge this frame, then trap (kind 4) when the charge would
+      // pass the budget. The record names the budget, the bytes charged so
+      // far (the running total BEFORE this frame — the example shape "used
+      // 520192 of 524288" leaves the failing frame's size implicit), and this
+      // function's declaration — the entry whose prologue discovered the
+      // overflow, which for runaway recursion is the recursive function.
+      // frameBytes is only known after the body exists (its peak operand-
+      // stack depth is measured from the emitted bytes), so both sites carry
+      // a placeholder the code-section loop patches; the fixed-width form
+      // keeps every byte after it in place.
+      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES);
+      this.frameBytesConst();
+      this.w.byte(OP_I32_ADD);
+      this.w.byte(OP_I32_CONST).s32(stackEmit.budget);
+      this.w.byte(OP_I32_GT_U);
+      this.w.byte(OP_IF).byte(BLOCK_VOID);
+      this.w.byte(OP_I32_CONST).s32(TRAP_KIND_STACK);
+      this.w.byte(OP_I32_CONST).s32(stackEmit.budget);
+      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES);
+      this.w.byte(OP_I32_CONST).s32(this.fn.declSpan?.start ?? 0);
+      this.w.byte(OP_I32_CONST).s32(0);
+      this.w.byte(OP_I32_CONST).s32(0);
+      this.w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+      this.w.byte(OP_END);
+      // The charge itself: g_stack += frameBytes (the frame that fits).
+      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES);
+      this.frameBytesConst();
+      this.w.byte(OP_I32_ADD);
+      this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
+    }
+    this.emitList(this.fn.body);
+    if (stackEmit.on) {
+      // The implicit return path (a unit body with no tail falls off the
+      // end): discharge this frame. Explicit `return`s discharge in their own
+      // lowering.
+      this.popStackBytes();
+    }
+    if (traceEmit) {
+      // The implicit return path's shadow entry: the call this function
+      // answered pushed one entry, which its return pops (guardedly — see
+      // popTraceEntry). A reset function (main, an export) pushed nothing
+      // and pops nothing.
+      this.popTraceEntry();
+    }
+    this.w.byte(OP_END);
+    return this.w.bytes;
+  }
+
+  /**
+   * `i32.const <frameBytes>` — the immediate as a fixed-width placeholder,
+   * its byte offset recorded for `patchFrameBytes` (the value is only known
+   * after the body exists). The +1 skips the opcode byte.
+   */
+  frameBytesConst(): void {
+    this.frameBytePatchOffsets.push(this.w.length + 1);
+    this.w.byte(OP_I32_CONST).constPlaceholder();
+  }
+
+  /** Discharge one frame off the stack counter (every return path emits this). */
+  popStackBytes(): void {
+    this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES);
+    this.frameBytesConst();
+    this.w.byte(OP_I32_SUB);
+    this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
+  }
+
+  /**
+   * Push this frame's shadow entry (debug builds only): the enclosing
+   * function's pool-interned name plus the call site's source offset, handed
+   * to `__rho_trace_push` BEFORE the arguments are evaluated, so a trap
+   * anywhere in the call's own evaluation — an argument's bounds check, the
+   * callee's depth-checked prologue, the callee's body — leaves the entry
+   * describing the call in flight. Emitted ahead of the argument pushes, so
+   * it never interleaves with them (any folded operand already on the
+   * operand stack stays untouched: the helper consumes its own three words).
+   */
+  pushTraceEntry(siteOffset: number): void {
+    const name = this.traceName;
+    this.w.byte(OP_I32_CONST).s32(name?.ptr ?? 0);
+    this.w.byte(OP_I32_CONST).s32(name?.len ?? 0);
+    this.w.byte(OP_I32_CONST).s32(siteOffset);
+    this.w.byte(OP_CALL).u32(rt(FN_RHO_TRACE_PUSH));
+  }
+
+  /**
+   * Pop the innermost shadow entry (debug builds only, every return path of
+   * a non-reset function): the branchless law `count -= (count != 0)` — the
+   * guard keeps a prologue reset an exported callee performed mid-chain from
+   * driving the count negative (its law mirrors the budget's: a chain that
+   * passes through an exported function restarts the count, and the frames
+   * above that boundary are gone by design). Two loads against one branch:
+   * the plain paths stay straight-line code.
+   */
+  popTraceEntry(): void {
+    if (this.resetTraceCount) return;
+    this.w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT);
+    this.w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT).byte(OP_I32_LOAD).u32(2).u32(0);
+    this.w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT).byte(OP_I32_LOAD).u32(2).u32(0);
+    this.w.byte(OP_I32_CONST).s32(0).byte(OP_I32_NE);
+    this.w.byte(OP_I32_SUB);
+    this.w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
+
+  /**
+   * The instrumented build's step hook (debugStepEmit set): the
+   * `debugStep`-stamped call the lowering left at a statement boundary.
+   * Emits, in order:
+   *   1. one spill store per local the site names — the local's current
+   *      value (a boxed cell's value loads out of the cell pointer first)
+   *      into its 8-byte slot in the frame's shadow block;
+   *   2. the two id operands the import signature carries — this frame's
+   *      id, then the statement's id;
+   *   3. the import call itself, a plain `call` of the `rho_debug.step`
+   *      extern the reachability walk kept.
+   * The host import names the stop from the two ids alone and reads the
+   * slots (typed by the `rho_debug` section) to render the locals. A local
+   * whose wasm slot the emitter never assigned (its value provably dead)
+   * skips its store; the section still describes it, the slot reading as
+   * whatever an earlier site last wrote.
+   */
+  emitDebugStep(instr: Extract<IrInstr, { k: "call" }>, calleeIdx: number): void {
+    const stmtId = instr.debugStep;
+    if (stmtId === undefined) return; // unreachable: the call path checks the stamp first
+    const ctx = debugStepEmit!;
+    const frame = ctx.frames.get(this.fn.name);
+    const site = frame?.steps.find((s) => s.stmt === stmtId);
+    if (frame !== undefined && site !== undefined) {
+      for (const local of site.locals) {
+        this.emitStepSpill(local, ctx.base + frame.base + local.slot);
+      }
+    }
+    // The ids the import signature carries, in order. A stamped call's
+    // function always has a frame (the sites mint it), so the fallback id
+    // below is defensive only.
+    this.w.byte(OP_I32_CONST).s32(frame?.id ?? 0);
+    this.w.byte(OP_I32_CONST).s32(stmtId);
+    this.w.byte(OP_CALL).u32(calleeIdx);
+  }
+
+  /** One shadow-slot spill: the value (directly from the local's slot, or
+   * loaded out of a boxed cell's field) stored to the absolute shadow
+   * address. The slot is 8 bytes wide; a 4-byte value fills its low half
+   * and the section's `wasm` width tells the host how many bytes to read.
+   * A boxed cell's value loads at the VALUE's own width — the pointer local
+   * feeds a `local.wasm` load at the cell's field offset, so an i64 or f64
+   * box spills whole, never truncated to the pointer's i32. */
+  emitStepSpill(local: DebugStepLocal, addr: number): void {
+    const idx = this.wIdx(local.local);
+    if (idx === undefined) return;
+    this.w.byte(OP_I32_CONST).s32(addr);
+    this.w.byte(OP_LOCAL_GET).u32(idx);
+    if (local.cellOffset !== undefined) {
+      const ld = loadOp(local.wasm);
+      this.w.byte(ld.op).u32(ld.align).u32(local.cellOffset);
+    }
+    const st = storeOp(local.wasm);
+    this.w.byte(st.op).u32(st.align).u32(0);
+  }
+
+  /**
+   * Patch every frameBytes placeholder this emitter wrote to `frameBytes` —
+   * the code-section loop calls it after measuring the body's peak
+   * operand-stack depth from the emitted bytes. The fixed-width placeholders
+   * keep the layout stable, and the count is asserted consumed so a prologue
+   * site that forgot to record its offset cannot ship with a stale 0.
+   */
+  patchFrameBytes(frameBytes: number): void {
+    if (this.frameBytePatchOffsets.length === 0) {
+      throw new Error(`internal: function '${this.fn.name}' has no frameBytes placeholders to patch`);
+    }
+    for (const offset of this.frameBytePatchOffsets) {
+      this.w.patchS32(offset, frameBytes);
+    }
+    this.frameBytePatchOffsets.length = 0;
+  }
+
+  /**
+   * Emit `instrs` as wasm bytes. Driven by an explicit work stack: lowered
+   * match arms nest one `if` per arm, so a recursive walk would overflow the
+   * compiler stack on very large matches. `if`/`while` instructions push
+   * their branch lists plus the marker steps that emit the surrounding
+   * `else`/`end` bytes, producing exactly the byte sequence the recursive
+   * form produced — `depth` and `loops` are read at marker time, so relative
+   * branch offsets stay identical.
+   */
+  emitList(instrs: IrInstr[]): void {
+    const stack: EmitStep[] = [{ kind: "list", instrs, i: 0 }];
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1]!;
+      if (top.kind === "list") {
+        if (top.i >= top.instrs.length) {
+          stack.pop();
+          continue;
+        }
+        const instr = top.instrs[top.i++]!;
+        switch (instr.k) {
+          case "if": {
+            // A sign-fix-folded `if` is not emitted at all (its whole branch
+            // structure goes with it — see the zeroExt plan entries).
+            if (this.plan.skipInstr.has(instr)) break;
+            const cond = this.wIdx(instr.cond);
+            if (cond === undefined) break;
+            this.w.byte(OP_LOCAL_GET).u32(cond);
+            this.w.byte(OP_IF).byte(BLOCK_VOID);
+            this.depth++;
+            // Top of stack runs first: then-list, else marker, else list, end.
+            stack.push({ kind: "endIf" });
+            if (instr.else.length > 0) {
+              stack.push({ kind: "list", instrs: instr.else, i: 0 });
+              stack.push({ kind: "elseMark" });
+            }
+            stack.push({ kind: "list", instrs: instr.then, i: 0 });
+            break;
+          }
+          case "while": {
+            const cond = this.wIdx(instr.cond);
+            if (cond === undefined) break;
+            this.w.byte(OP_BLOCK).byte(BLOCK_VOID);
+            this.depth++;
+            const breakDepth = this.depth;
+            this.w.byte(OP_LOOP).byte(BLOCK_VOID);
+            this.depth++;
+            const continueDepth = this.depth;
+            this.loops.push({ breakDepth, continueDepth });
+            // Execution order: condition list, condition test, body list,
+            // back-edge, loop/block ends.
+            stack.push({ kind: "endWhile" });
+            stack.push({ kind: "brCont" });
+            stack.push({ kind: "list", instrs: instr.body, i: 0 });
+            // The condition producer's fold: its value is already on the
+            // operand stack (its trailing local.set was planned away), so the
+            // test emits only the eqz — or nothing at all when the producer
+            // comparison was planned inverted (invertCmp: br_if consumes the
+            // negated compare directly).
+            const condProd = instr.condInstrs[instr.condInstrs.length - 1];
+            stack.push({
+              kind: "condTest",
+              cond: this.plan.condFold.has(instr) ? -1 : cond,
+              eqz: !(condProd !== undefined && this.plan.invertCmp.has(condProd)),
+            });
+            stack.push({ kind: "list", instrs: instr.condInstrs, i: 0 });
+            break;
+          }
+          case "blockScope": {
+            // The inliner's early-return region: a plain void block that the
+            // rewritten `leaveBlock`s branch out of (see ir.ts). The call's
+            // value rides a local, so the block type is void.
+            this.w.byte(OP_BLOCK).byte(BLOCK_VOID);
+            this.depth++;
+            this.scopes.push(this.depth);
+            stack.push({ kind: "endScope" });
+            stack.push({ kind: "list", instrs: instr.body, i: 0 });
+            break;
+          }
+          default:
+            if (!this.plan.skipInstr.has(instr)) {
+              this.emitInstr(instr);
+            }
+        }
+        continue;
+      }
+      stack.pop();
+      switch (top.kind) {
+        case "elseMark":
+          this.w.byte(OP_ELSE);
+          break;
+        case "endIf":
+          this.depth--;
+          this.w.byte(OP_END);
+          break;
+        case "condTest":
+          // cond -1: the condition producer folded — its value is on the
+          // operand stack already (see the while case). eqz false: the
+          // producer comparison was emitted inverted, so br_if consumes it
+          // directly.
+          if (top.cond >= 0) this.w.byte(OP_LOCAL_GET).u32(top.cond);
+          if (top.eqz) this.w.byte(OP_I32_EQZ);
+          this.w.byte(OP_BR_IF).u32(1); // break out of outer block
+          break;
+        case "brCont":
+          this.w.byte(OP_BR).u32(0); // continue loop
+          break;
+        case "endWhile":
+          this.loops.pop();
+          this.depth--;
+          this.w.byte(OP_END); // end loop
+          this.depth--;
+          this.w.byte(OP_END); // end block
+          break;
+        case "endScope":
+          this.scopes.pop();
+          this.depth--;
+          this.w.byte(OP_END); // end block
+          break;
+      }
+    }
+  }
+
+}
+
+// The fragment contract: every member implemented in a successor fragment
+// is declared on the class through interface merging (type-level only), so
+// any fragment may call any other fragment's methods through `this`.
+export interface FuncEmitter {
+  allFuncs: Map<string, IrFunc> | undefined;
+  runtimeWithResult: ReadonlySet<string> | undefined;
+  /** The inline-enum lookup helpers' flattened result counts, by name. */
+  runtimeInlineEnumResults: ReadonlyMap<string, number> | undefined;
+  /** The group-array helpers' flattened result counts (one per member), by name. */
+  runtimeGroupResults: ReadonlyMap<string, number> | undefined;
+  /** Shape key -> function index of the emitted rho_str_concat_n variants. */
+  concatNArities: Map<string, number> | undefined;
+  slotRemap: Map<number, number> | undefined;
+  emitInstr(instr: IrInstr): void;
+  g(i: number): void;
+  emitElementAccess(instr: Extract<IrInstr, { k: "call" }>, inline: InlineAccess): void;
+  calleeResultSlots(name: string): number;
+  isRichExternResult(name: string): boolean;
+  concatNArity(instr: Extract<IrInstr, { k: "concatN" }>): number;
+}
+
+export type FuncEmitterCtor = new (...args: any[]) => FuncEmitter;
