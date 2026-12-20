@@ -8,6 +8,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The host's mode decides debug — and the plugin's options shrink
+  (todo 53)** — one precedence in every host: an explicit option
+  (`rhoPlugin({ debug })`, `--debug`, `--profile`) beats the profile the
+  mode maps to (`[profiles.<mode>]` layered over `[build]`), which beats
+  `[build]`, which beats the compiler default. `rho run` and `rho test`
+  default to the dev profile when the manifest defines one, `rho build` and
+  `rho package` to release; `--debug` is a one-off flag on run, test and
+  build (refused on a prebuilt module, like every compile-shaping flag);
+  and a `.rho` file named directly honors the manifest found walking up
+  from it (or compiles standalone, silently, when there is none). Mode
+  detection is per host — vite keys on `NODE_ENV`, then `config.command`
+  (a `config.mode` naming a `[profiles.<mode>]` table selects it), webpack
+  on `compiler.options.mode`, esbuild and `@play-rho/register` on
+  `NODE_ENV` — and every automatic decision logs one INFO line naming its
+  mode, its signal and its profile. The warning law: a release build with
+  `debug = true`/`"full"` (or with alloc-log or coverage on) is a WARNING
+  naming the cost and the fix; `strict: true` or `RHO_STRICT=1` makes it an
+  error; a dev build with `debug = false` is an INFO line; and
+  `debug = "full"` warns without a debugger's request — features never
+  vary by mode. The plugins' options become `config`/`mode`/`debug`/
+  `features`/`externs`/`dts`/`std`/`link`/`strict` (the same set, precedence
+  and log lines in the vite, esbuild and webpack plugins and the register
+  loader): `std: false` refuses `import "std/…"` with an error naming the
+  setting, `stdRoot` is gone (std is the `@play-rho/std` dependency,
+  overridden by a path dependency in `rho.toml`), and the plugins now read
+  the manifest's `[build]`, `[profiles.*]` and `[web]` — `[web.views]`
+  finally applies under vite. What debug carries in the browser: the glue
+  renders the trap record and the shadow call stack under a runtime error
+  (`integer overflow at src/app.rho:5:9` under the `at fn (…) ← …` trace,
+  the playground's own path), a dev build prints the leak report to the
+  console on page unload, and `debug = "full"` stays a debugger's request
+  (the DAP adapter), never a mode's.
+
 - **std's accelerated/baseline pairs land for the linear-algebra and image
   hot paths (todo 34)** — every accelerated kernel in `std/nn` (the
   `matmul` and `matmulBlocked` products, the `add`/`sub`/`hadamard`/`scale`

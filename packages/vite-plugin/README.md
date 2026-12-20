@@ -52,15 +52,46 @@ Options (all optional):
   this configuration is a build error naming the pair.
 - `dts` — write the generated `.d.ts` beside each source (default `true`).
   Files are written only when their text changes.
-- `stdRoot` — the directory the builtin `std` dependency routes
-  `import "std/json";` into. The default (no option) is the std directory
-  `@play-rho/cli` ships beside its dist output, resolved through
-  `@play-rho/cli/std` — this plugin already depends on `@play-rho/cli` (the
-  glue generator lives there), so first-class std imports need no extra
-  dependency and no wiring. A path points the builtin at your own std root
-  (vendored or generated: `std/json` resolves to `<path>/json.rho` by the
-  same first-segment law the CLI applies), and `null` turns the builtin off,
-  leaving a std import to resolve — or fail — like any other relative import.
+- `std` — the std dependency: `true` (the default) registers the builtin, so
+  `import "std/json";` works exactly as it does under `rho run` — the
+  npm-installed `@play-rho/std` above the project wins over the std
+  `@play-rho/cli` bundles, and an explicit `[dependencies] std = …` entry in
+  the manifest wins over both. `false` removes the builtin AND refuses
+  `import "std/…"` with an error naming the setting: std is a dependency,
+  not a root (there is no `stdRoot` to point at — the option was removed;
+  a vendored std is a path dependency in `rho.toml`).
+- `config` — the `rho.toml` every `.rho` compile in this build runs with: a
+  path pins one manifest, `null` removes the manifest walk (every file
+  compiles standalone), and the default is the walk up from each source —
+  exactly as the CLI's walk runs at the file. The manifest supplies
+  `[build]`, `[profiles.*]`, `[dependencies]` and `[web]` (the per-export
+  view/char configuration the glue applies).
+- `mode` — the mode the build compiles under, overriding the detection:
+  `"dev"` or `"release"` (`"auto"`, the default, detects). vite keys on
+  `NODE_ENV` first ("production" → release, "development" → dev), then
+  `config.command` ("build" → release, serve → dev); a `config.mode` naming
+  a `[profiles.<mode>]` table (staging) selects that profile instead of the
+  dev/release mapping. The mode maps the manifest's `[profiles.dev]` /
+  `[profiles.release]` table over `[build]`; every automatic decision logs
+  one INFO line naming its mode, its signal and its profile.
+- `debug` — the debug build for every `.rho` compile (`true`: the overflow
+  traps and the shadow call stack; `"full"`: the instrumented debugger
+  build, which a debugger requests — never a mode — and which warns here;
+  `false`: explicit off). When spelled it beats the manifest and every
+  profile layer. Undefined, the manifest's resolved shape stands. A release
+  build with debug (or alloc-log, or coverage) on prints a WARNING naming
+  the cost and the fix — `strict: true` (or `RHO_STRICT=1`) fails the build
+  instead. What debug carries in the browser: a debug build's glue renders
+  the trap record and the shadow call stack under a runtime error
+  (`integer overflow at src/app.rho:5:9` under the `at fn (…) ← …` trace), a
+  dev build prints the leak report to the console on page unload, and
+  `debug = "full"` stays a debugger's request (the DAP adapter), never a
+  mode's.
+- `link` — overrides the manifest's `[link]` table (the separate-wasm
+  linking the manifest table grows).
+- `strict` — escalates the warning law to errors for CI.
+- `features` — the wasm feature tiers the build declares (the spelling
+  `features`, the generalization of the deprecated `simd`).
 - `simd` — compile with the compiler's SIMD builtin surface available. An
   explicit `true`/`false` always wins. The default is AUTO: with no option,
   the plugin reads the project's browserslist (a `.browserslistrc` file or
@@ -95,7 +126,7 @@ Multi-file projects work like the CLI's: `import "lib.rho";` resolves against
 the importing file's directory, the modules are flattened and checked together,
 and every imported file joins the watch graph. First-class std imports work
 too — `import "std/json";` compiles exactly as it does under `rho run`, into
-the builtin `std` dependency (see `stdRoot` above) — and each imported module
+the builtin `std` dependency (see `std` above) — and each imported module
 also gets its own `.d.ts`, compiled standalone with the same builtin (the
 project's wasm exports only the root's `pub fn`s).
 

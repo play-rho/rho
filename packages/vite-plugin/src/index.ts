@@ -36,11 +36,33 @@
  * Gitignore `*.rho.d.ts` in the app.
  *
  * First-class std imports work exactly as under the CLI: `import
- * "std/json";` routes into the toolchain's std directory, which rides with
- * @play-rho/cli (this plugin's own dependency — the glue generator lives
- * there too), as the builtin `std` dependency every host registers. The
- * `stdRoot` option points the builtin elsewhere (a vendored std) or turns it
- * off (`null`) — see its doc comment.
+ * "std/json";` routes into the std dependency — an npm-installed
+ * `@play-rho/std` above the project wins over the std the CLI package
+ * bundles, and an explicit `[dependencies] std = …` manifest entry wins over
+ * both (std is a dependency, not a root — there is no `stdRoot` option; the
+ * `std: false` option removes the builtin and refuses `import "std/…"`
+ * naming the setting).
+ *
+ * The host's mode decides debug (item 53): NODE_ENV first ("production" →
+ * release, "development" → dev), then config.command ("build" → release,
+ * serve → dev); a config.mode naming a `[profiles.<mode>]` table (staging)
+ * selects that profile instead of the dev/release mapping. The mode maps the
+ * manifest's `[profiles.dev]`/`[profiles.release]` table over `[build]`; an
+ * explicit `rhoPlugin({ debug })` beats every layer. A release build with
+ * debug (or alloc-log, or coverage) on warns — naming the cost and the fix —
+ * and `strict: true` (or `RHO_STRICT=1`) makes the warning an error; a dev
+ * build with debug = false logs an INFO line. Every automatic decision logs
+ * its mode, its signal and its profile. The manifest (found walking up from
+ * the vite root, or pinned with `config`, or none under `config: null`)
+ * supplies `[build]`, `[profiles.*]` and `[web]` per file, exactly as the
+ * CLI's walk does at the file.
+ *
+ * What debug carries in the browser: a debug build's glue renders the trap
+ * record and the shadow call stack under a runtime error (`integer overflow
+ * at src/main.rho:5:9` under the `at fn (…) ← …` trace), located against the
+ * compile's own sources; a dev build prints the leak report to the console
+ * on page unload; `debug = "full"` is requested only by a debugger (the DAP
+ * adapter), never by a mode — a manifest or option that spells it warns.
  *
  * Host functions for `extern` declarations come from one module configured
  * once: `rhoPlugin({ externs: "./src/rho-env" })` — its default export is
@@ -72,7 +94,7 @@
  * bytes loader branches on `process.versions.node`).
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -85,14 +107,20 @@ import {
   VERSION,
 } from "@play-rho/compiler";
 import type { Diagnostic, ProjectModuleInfo } from "@play-rho/compiler";
-import { generateModuleDeclarations as generateModuleDeclarationsShared } from "@play-rho/cli/embed";
+import {
+  generateModuleDeclarations as generateModuleDeclarationsShared,
+  lineStartsOf,
+  rhoHostContextForFile,
+  refusingStdResolver,
+  writeModuleDeclarations,
+} from "@play-rho/cli/embed";
+import { resolveHostBuild, viteMode } from "@play-rho/cli/hostmode";
 import { generateGlue } from "@play-rho/cli/glue";
-import type { ModuleImport } from "@play-rho/cli/glue";
-import { builtinStdRoot, withBuiltinStd } from "@play-rho/cli/std";
-import { installedStdRoot } from "@play-rho/compiler/node";
+import type { GlueCharSpec, GlueDebugCarry, GlueViewSpec, ModuleImport } from "@play-rho/cli/glue";
+import { findManifest, loadManifest, ManifestError } from "@play-rho/cli/manifest";
+import { ProfileError } from "@play-rho/cli/profiles";
 import { browserslistFeatureDecision, browserslistForRoot, browserslistSimdDecision } from "@play-rho/cli/browserslist";
 import { isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
-import type { ProjectScope } from "@play-rho/compiler";
 import type { Plugin, ResolvedConfig } from "vite";
 
 /** One import of a compiled module as the wasm import section names it. */
@@ -139,24 +167,40 @@ export interface RhoPluginOptions {
    */
   dts?: boolean;
   /**
-   * The directory the builtin `std` dependency resolves `import "std/…";`
-   * into, in three spellings:
-   *
-   * - undefined (the default): the std directory @play-rho/cli ships beside
-   *   its dist output (`@play-rho/cli/std`'s own resolution). This plugin
-   *   already depends on @play-rho/cli — the `rho build --web` glue
-   *   generator lives there — so first-class std imports cost no extra
-   *   dependency; when that package carries no std directory, no builtin is
-   *   registered, exactly like a CLI install without one.
-   * - a path: your own std root — a vendored or generated std. `std/json`
-   *   resolves to `<path>/json.rho` (extension-less too), the same
-   *   first-segment routing law the CLI applies.
-   * - `null`: no builtin. `import "std/…";` then only resolves when the
-   *   project wires its own dependency — and through this plugin a project
-   *   has no rho.toml table, so a std import is an unresolved-import
-   *   compile error.
+   * The `rho.toml` every `.rho` compile in this build runs with: a path
+   * pins one manifest (relative to the vite root, absolute passes through);
+   * `null` removes the manifest walk — every file compiles standalone.
+   * Default: the walk up from each source, exactly as the CLI's walk runs
+   * at the file. The pinned manifest supplies `[build]`, `[profiles.*]`,
+   * `[dependencies]` and `[web]`; a manifest spelled here must exist.
    */
-  stdRoot?: string | null;
+  config?: string | null;
+  /**
+   * The mode the build compiles under, overriding the detection: "dev" or
+   * "release" ("auto", the default, detects). The mode maps the manifest's
+   * `[profiles.dev]` / `[profiles.release]` table over `[build]` and turns
+   * the warning law's release/dev lines; see the module doc comment.
+   */
+  mode?: "dev" | "release" | "auto";
+  /**
+   * The debug build for every `.rho` compile (true: the overflow traps and
+   * the shadow call stack; "full": the instrumented debugger build, which a
+   * debugger requests — never a mode — and which warns here; false:
+   * explicit off). When spelled it beats the manifest and every
+   * `[profiles.<mode>]` layer — item 53's precedence, explicit option
+   * first. Undefined: the manifest's resolved shape stands.
+   */
+  debug?: boolean | "full";
+  /**
+   * The std dependency: `true` (the default) registers the builtin — the
+   * npm-installed `@play-rho/std` above the project wins over the std the
+   * CLI package bundles, and an explicit `[dependencies] std = …` manifest
+   * entry wins over both. `false` removes the builtin AND refuses `import
+   * "std/…"` with an error naming the setting — std is a dependency, not a
+   * root (there is no `stdRoot`; the option was removed with item 53's
+   * option shrink).
+   */
+  std?: boolean;
   /**
    * The wasm feature tiers the build declares, spelled exactly — the
    * generalization of the old `simd` option. The list is handed to the
@@ -184,9 +228,11 @@ export interface RhoPluginOptions {
    *   A reserved tier is never auto-enabled — no pinned availability data
    *   backs it, so only explicit configuration declares one. A query the
    *   plugin cannot parse is a build error naming it, never a silent guess.
-   * - no browserslist config anywhere up the tree: the compiler's default
-   *   (the SIMD tier on) applies, silently — a project without a
-   *   browserslist has made no claim about its targets.
+   * - no browserslist config anywhere up the tree: the manifest's
+   *   `[build] features` stands (features never vary by mode); without a
+   *   manifest, the compiler's default (the SIMD tier on) applies, silently
+   *   — a project without a browserslist has made no claim about its
+   *   targets.
    */
   features?: string[];
   /**
@@ -197,7 +243,33 @@ export interface RhoPluginOptions {
    * both options appear, `features` wins (the alias is ignored).
    */
   simd?: boolean;
+  /**
+   * Overrides the manifest's `[link]` table (item 52's separate-wasm
+   * linking). Validated here, carried for the linking the manifest table
+   * grows; a `[link]` section today has nothing to override.
+   */
+  link?: { separate?: string[] };
+  /**
+   * Escalates the warning law to errors for CI: a release build with debug
+   * (or alloc-log, or coverage) on fails the build instead of warning.
+   * `RHO_STRICT=1` spells the same demand in the environment.
+   */
+  strict?: boolean;
 }
+
+/** The option keys `rhoPlugin` accepts, spelled once for the refusal below. */
+const KNOWN_KEYS = [
+  "externs",
+  "dts",
+  "config",
+  "mode",
+  "debug",
+  "std",
+  "features",
+  "simd",
+  "link",
+  "strict",
+];
 
 /** A `.rho` module failed to compile; `message` carries file + line:col. */
 export class RhoCompileError extends Error {
@@ -209,7 +281,17 @@ export class RhoCompileError extends Error {
 
 /** Relative display path of a file under the vite root, for messages. */
 function displayPath(file: string, root: string): string {
-  const rel = path.relative(root, file);
+  // The realpath spelling when both sides resolve (a symlinked prefix —
+  // macOS's /tmp for /private/tmp — must not turn a project-relative path
+  // into a climb out and back), the lexical one otherwise.
+  const real = (p: string): string => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  const rel = path.relative(real(root), real(file));
   return rel === "" ? file : (rel.split(path.sep).join("/") || file);
 }
 
@@ -313,8 +395,14 @@ function embedGlue(
   declaredImports: DeclaredImport[],
   moduleName: string,
   hasMain: boolean,
+  glueOpts?: { views?: GlueViewSpec; chars?: GlueCharSpec; debug?: GlueDebugCarry },
 ): { js: string; loadName: string } {
-  const glue = generateGlue(wasm, declaredImports, { moduleName });
+  const glue = generateGlue(wasm, declaredImports, {
+    moduleName,
+    ...(glueOpts?.views !== undefined ? { views: glueOpts.views } : {}),
+    ...(glueOpts?.chars !== undefined ? { chars: glueOpts.chars } : {}),
+    ...(glueOpts?.debug !== undefined ? { debug: glueOpts.debug } : {}),
+  });
   if (glue === undefined) {
     throw new RhoCompileError(
       `the compiled module '${moduleName}' carries no rho_abi section — the glue has no surface to expose`,
@@ -365,76 +453,84 @@ function epilogueJs(sourceExpr: string, optionsExpr: string, methods: string[], 
  * See the module doc comment for the whole story.
  */
 export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
+  if (typeof options !== "object" || options === null) {
+    throw new Error(`rhoPlugin options must be an object, found ${typeof options}`);
+  }
+  // Unknown keys are refused by name — a misspelled option must not
+  // silently fall back to defaults, the same law every rho tool applies.
+  // The removed spellings are refused with their cure named: `stdRoot`
+  // died with item 53's option shrink (std is the @play-rho/std dependency,
+  // or a path dependency in rho.toml), and `manifest` never existed here.
+  for (const key of Object.keys(options)) {
+    if (key === "stdRoot") {
+      throw new Error(
+        "unknown rhoPlugin option 'stdRoot' — removed: std is the @play-rho/std dependency (overridden by a path " +
+          "dependency in rho.toml); pass rhoPlugin({ std: false }) to compile without std, or declare the dependency",
+      );
+    }
+    if (!KNOWN_KEYS.includes(key)) {
+      throw new Error(`unknown rhoPlugin option '${key}' — known keys: ${KNOWN_KEYS.join(", ")}`);
+    }
+  }
+  if (options.mode !== undefined && options.mode !== "auto" && options.mode !== "dev" && options.mode !== "release") {
+    throw new Error(`rhoPlugin option 'mode' must be "dev", "release" or "auto", found ${JSON.stringify(options.mode)}`);
+  }
+  if (
+    options.debug !== undefined &&
+    options.debug !== true &&
+    options.debug !== false &&
+    options.debug !== "full"
+  ) {
+    throw new Error(`rhoPlugin option 'debug' must be true, false or "full", found ${JSON.stringify(options.debug)}`);
+  }
+  if (options.std !== undefined && typeof options.std !== "boolean") {
+    throw new Error(`rhoPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
+  }
+
   let root = process.cwd();
   let isBuild = false;
+  // The mode decision and the raw mode string, resolved once in
+  // `configResolved` (vite's own config is only available there); every
+  // per-file compile re-runs the shared context builder with it.
+  let modeDecision = viteMode({ env: process.env.NODE_ENV, command: "serve" });
+  let rawModeName: string | undefined;
   // The feature list the .rho compiles run with, decided once from the
   // options and the project's browserslist in `configResolved` (see the
   // `features` option's doc comment for the three states). Undefined until
-  // then.
+  // then — and undefined after it, when neither an option nor a browserslist
+  // has an opinion, so the manifest's [build] features (or the compiler's
+  // default) stands.
   let featureDecision: string[] | undefined;
-  // The std root the builtin dependency routes into, from the option (see
-  // its doc comment for the three spellings). Unset, each compile follows
-  // the std resolution order at the source file: an npm-installed
-  // `@play-rho/std` above the file wins over the std the CLI package
-  // bundles (the fallback `stdRootFrom` lands on when no install exists).
-  const stdRoot =
-    options.stdRoot === undefined
-      ? null
-      : options.stdRoot === null
-        ? null
-        : displayDir(options.stdRoot);
-  const bundledStdRoot = builtinStdRoot();
 
   /**
-   * The dependency scopes one compile runs with: a root scope over the
-   * entry file's directory — the plugin has no rho.toml in play — plus the
-   * builtin `std` dependency every host registers (`withBuiltinStd` keeps
-   * the CLI's law: an existing `std` entry would win, and a host without a
-   * std root registers nothing).
+   * The project context one compile runs with — the shared per-file
+   * builder's answer: the mode-resolved `[build]` (the mode-mapped profile
+   * layered over it, the explicit `debug` option applied), the
+   * `[dependencies]` scopes with the builtin std (or the `std: false`
+   * refusal), and the manifest's `[web]` glue configuration.
    */
-  function projectScopes(file: string): ProjectScope[] {
-    const fileDir = displayDir(path.dirname(file));
-    // The option's three spellings: null turns the builtin off entirely; a
-    // path pins the std root; undefined follows the std resolution order at
-    // the source file — an installed @play-rho/std wins over the bundled one.
-    const root =
-      options.stdRoot === null
-        ? null
-        : stdRoot !== null
-          ? stdRoot
-          : (installedStdRoot(fileDir) ?? bundledStdRoot);
-    return withBuiltinStd([{ dir: fileDir, dependencies: [] }], root);
+  function hostContext(file: string) {
+    return rhoHostContextForFile(file, {
+      host: "vite",
+      modeDecision,
+      ...(rawModeName !== undefined ? { rawModeName } : {}),
+      ...(options.config !== undefined ? { config: options.config } : {}),
+      ...(options.debug !== undefined ? { debug: options.debug } : {}),
+      ...(options.std !== undefined ? { std: options.std } : {}),
+      stdSetting: "rhoPlugin({ std: false })",
+      ...(featureDecision !== undefined ? { features: featureDecision } : {}),
+      ...(options.simd !== undefined ? { simd: options.simd } : {}),
+    });
+  }
+
+  /** The manifest found walking up from the vite root, or null. */
+  function findManifestForRoot(root: string): string | null {
+    return findManifest(root);
   }
 
   /** Write (or refresh) the `.d.ts` beside one .rho source. */
-  function writeDts(file: string, moduleName: string, wasm: Uint8Array): void {
-    // A std unit gets no declarations beside it. The app's TypeScript never
-    // imports a std unit directly — std imports live inside rho code and the
-    // compiler resolves them — while the std trees are shared surfaces: the
-    // CLI package's bundled copy here, the installed package's source in an
-    // app. A stray generated file would ride that tree everywhere (the CLI
-    // publish pack ships its bundled copy verbatim).
-    const dir = path.dirname(file);
-    const installed = installedStdRoot(dir);
-    for (const stdRoot of [bundledStdRoot, installed]) {
-      if (stdRoot === null || stdRoot === undefined) continue;
-      const rel = path.relative(stdRoot, file);
-      if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) return;
-    }
-    const dts = generateModuleDeclarationsShared(wasm, { moduleName, generator: "@play-rho/vite-plugin" });
-    if (dts === undefined) return;
-    const dtsPath = `${file}.d.ts`;
-    const existing = (() => {
-      try {
-        return readFileSync(dtsPath, "utf8");
-      } catch {
-        return undefined;
-      }
-    })();
-    if (existing !== dts) {
-      mkdirSync(path.dirname(dtsPath), { recursive: true });
-      writeFileSync(dtsPath, dts);
-    }
+  function writeDts(file: string, wasm: Uint8Array): void {
+    writeModuleDeclarations(file, wasm, "@play-rho/vite-plugin");
   }
 
   /**
@@ -489,13 +585,14 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     methods: string[],
     header: string,
     externsSpecifier: string | undefined,
+    glueOpts?: { views?: GlueViewSpec; chars?: GlueCharSpec; debug?: GlueDebugCarry },
   ): string {
     const externsImport =
       externsSpecifier === undefined ? "" : `import __rho_externs from ${JSON.stringify(externsSpecifier)};\n\n`;
     const optionsExpr = externsSpecifier === undefined
       ? `{ write: (text, fd) => __write(text, fd) }`
       : `{ write: (text, fd) => __write(text, fd), imports: __rho_externs }`;
-    const embedded = embedGlue(wasm, declaredImports, moduleName, hasMain);
+    const embedded = embedGlue(wasm, declaredImports, moduleName, hasMain, glueOpts);
     if (isBuild) {
       // The binary is a build asset; the glue fetches it by the chunk's
       // own URL (browser) or reads it from disk (Node).
@@ -553,6 +650,8 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     const optionsExpr = externsSpecifier === undefined
       ? `options`
       : `{ ...options, imports: options?.imports ?? __rho_externs }`;
+    // A prebuilt package module carries no compile of ours: no debug carry,
+    // no [web] config beyond what the package itself shipped.
     const embedded = embedGlue(wasm, declaredImports, moduleName, false);
     let bytesExpr: string;
     if (isBuild) {
@@ -597,12 +696,61 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     configResolved(config: ResolvedConfig): void {
       root = config.root;
       isBuild = config.command === "build";
+      // The MODE, decided once per build (item 53's detection law): an
+      // explicit option first, then NODE_ENV, then config.command — with
+      // vite's own config.mode string carried for the [profiles.<mode>]
+      // lookup (staging). The decision logs its mode, its signal and its
+      // profile; the warning law's lines ride the same resolution.
+      const detected = viteMode({ env: process.env.NODE_ENV, command: config.command });
+      modeDecision = options.mode !== undefined && options.mode !== "auto"
+        ? { mode: options.mode, signal: `rhoPlugin({ mode: "${options.mode}" })` }
+        : detected;
+      rawModeName = config.mode;
+      // The root manifest (the `config` option's pin, or the walk up from
+      // the vite root) answers the decision line and the warning law once,
+      // in the build's own logger; the per-file compiles re-resolve against
+      // their own manifest (a monorepo's files may sit under different
+      // projects) through the same shared machinery.
+      let rootManifest;
+      try {
+        rootManifest =
+          options.config === undefined
+            ? (() => {
+                const found = findManifestForRoot(root);
+                return found === null ? undefined : loadManifest(found);
+              })()
+            : options.config === null
+              ? undefined
+              : loadManifest(
+                  path.isAbsolute(options.config) ? options.config : path.resolve(root, options.config),
+                );
+      } catch (err) {
+        if (err instanceof ManifestError) throw new RhoCompileError(err.message);
+        throw err;
+      }
+      const decision = resolveHostBuild({
+        host: "vite",
+        manifest: rootManifest,
+        mode: modeDecision.mode,
+        signal: modeDecision.signal,
+        ...(rawModeName !== undefined ? { rawModeName } : {}),
+        ...(options.debug !== undefined ? { debug: options.debug } : {}),
+        ...(options.strict !== undefined ? { strict: options.strict } : {}),
+        alwaysLogDecision: true,
+      });
+      for (const line of decision.lines) {
+        if (line.level === "error") throw new Error(`rho: ${line.text}`);
+        if (line.level === "warning") config.logger.warn(`rho: warning: ${line.text}`);
+        else config.logger.info(`rho: ${line.text}`);
+      }
+
       // The feature gates, decided once per build (the law the `features`
       // option's doc comment spells): explicit configuration wins — with an
       // INFO log when it overrides a browserslist that would disable a
       // tier — otherwise the project's browserslist maps onto the gates,
-      // and with no config anywhere up the tree the compiler's default
-      // (the SIMD tier on) applies silently.
+      // and with no opinion anywhere (no option, no browserslist) the
+      // manifest's [build] features — or the compiler's default — stands.
+      // Features never vary by mode.
       const source = browserslistForRoot(root);
       if (options.features !== undefined || options.simd !== undefined) {
         let decided: string[];
@@ -637,7 +785,11 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         return;
       }
       if (source === null) {
-        featureDecision = ["simd"];
+        // No browserslist: the manifest's own [build] features applies when
+        // a manifest is in play (the per-file context maps it); without a
+        // manifest the compiler's default (the SIMD tier on) applies, and
+        // the gate rides explicitly to keep today's spelling.
+        featureDecision = rootManifest === undefined ? ["simd"] : undefined;
         return;
       }
       const decisions = browserslistFeatureDecision(source.queries, ["simd"]);
@@ -723,31 +875,49 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       const source = readFileSync(file, "utf8");
       const moduleName = path.basename(file, ".rho");
 
-      // The project driver: `import "lib.rho";` resolves against the
-      // importing file's directory, exactly as the CLI resolves it, and
-      // `import "std/json";` routes into the builtin std dependency's root.
-      // Every imported file joins the watch graph; the flattening (qualify,
-      // merge, check together) is the compiler's own. The feature gates
-      // ride the build options — an omitted tier is rejected at its use
-      // sites ('simd' omitted rejects every SIMD call with E0213).
+      // The project context: the mode-resolved [build] (the mode-mapped
+      // profile layered over it, the explicit debug option applied), the
+      // [dependencies] scopes with the builtin std (or the std: false
+      // refusal), and the manifest's [web] glue configuration. `import
+      // "lib.rho";` resolves against the importing file's directory, exactly
+      // as the CLI resolves it, and `import "std/json";` routes into the std
+      // dependency. Every imported file joins the watch graph; the
+      // flattening (qualify, merge, check together) is the compiler's own.
+      // The feature gates ride the build options — an omitted tier is
+      // rejected at its use sites ('simd' omitted rejects every SIMD call
+      // with E0213).
+      let context;
+      try {
+        context = hostContext(file);
+      } catch (err) {
+        // A manifest problem above the file, or a profile that conflicts
+        // with [build] across layers: a clean build failure carrying the
+        // message, never a raw crash.
+        if (err instanceof ManifestError || err instanceof ProfileError) {
+          throw new RhoCompileError(err.message);
+        }
+        throw err;
+      }
       const watched: string[] = [];
+      const resolveImport = (imported: string, importingFile: string): string | null => {
+        const target = path.resolve(path.dirname(importingFile), imported);
+        try {
+          const text = readFileSync(target, "utf8");
+          watched.push(target);
+          return text;
+        } catch {
+          return null;
+        }
+      };
       const project = compileProject(source, {
         path: file,
-        resolve(imported, importingFile) {
-          const target = path.resolve(path.dirname(importingFile), imported);
-          try {
-            const text = readFileSync(target, "utf8");
-            watched.push(target);
-            return text;
-          } catch {
-            return null;
-          }
-        },
+        // std: false refuses a std import naming the setting, before the
+        // compiler can report a bare unresolved import.
+        resolve: options.std === false ? refusingStdResolver("rhoPlugin({ std: false })", resolveImport) : resolveImport,
         onPath(importingFile, imported) {
           watched.push(path.resolve(path.dirname(importingFile), imported));
         },
-        scopes: projectScopes(file),
-        ...(featureDecision !== undefined ? { build: { features: featureDecision } } : {}),
+        ...context.projectOptions,
       });
       if (!project.result.ok || project.result.wasm === undefined) {
         throw new RhoCompileError(
@@ -790,29 +960,38 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       // is compiled standalone for its own declarations, because the
       // project's wasm exports only the root's surface.
       if (options.dts !== false) {
-        writeDts(file, moduleName, wasm);
+        writeDts(file, wasm);
         for (const module of project.modules) {
           if (module.base === 0) continue; // the root, already written
           const importedFile = path.resolve(module.path);
           try {
+            const importedContext = hostContext(importedFile);
             const standalone = compileProject(readFileSync(importedFile, "utf8"), {
               path: importedFile,
-              resolve(imported, importingFile) {
-                const target = path.resolve(path.dirname(importingFile), imported);
-                try {
-                  return readFileSync(target, "utf8");
-                } catch {
-                  return null;
-                }
-              },
               // An imported unit importing std itself gets the same
               // builtin for its own standalone declarations — and the same
-              // feature gates, so a disabled tier is disabled everywhere.
-              scopes: projectScopes(importedFile),
-              ...(featureDecision !== undefined ? { build: { features: featureDecision } } : {}),
+              // feature gates and std refusal, so a disabled tier is
+              // disabled everywhere.
+              resolve:
+                options.std === false
+                  ? refusingStdResolver("rhoPlugin({ std: false })", (imported, importingFile) => {
+                      try {
+                        return readFileSync(path.resolve(path.dirname(importingFile), imported), "utf8");
+                      } catch {
+                        return null;
+                      }
+                    })
+                  : (imported, importingFile) => {
+                      try {
+                        return readFileSync(path.resolve(path.dirname(importingFile), imported), "utf8");
+                      } catch {
+                        return null;
+                      }
+                    },
+              ...importedContext.projectOptions,
             });
             if (standalone.result.ok && standalone.result.wasm !== undefined) {
-              writeDts(importedFile, path.basename(importedFile, ".rho"), standalone.result.wasm);
+              writeDts(importedFile, standalone.result.wasm);
             }
           } catch {
             // A file that only compiles inside the project gets no
@@ -833,6 +1012,29 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
           ? `/${path.relative(root, path.resolve(root, options.externs)).split(path.sep).join("/")}`
           : options.externs;
 
+      // What debug carries in the browser (item 53): a build with the debug
+      // instruments on embeds the compile's source table, so a runtime
+      // error renders the trap record and the shadow call stack; a dev
+      // build additionally prints the leak report to the console on page
+      // unload. "full" is never a mode's choice — the option that spells it
+      // warned at config time.
+      const glueOpts: { views?: GlueViewSpec; chars?: GlueCharSpec; debug?: GlueDebugCarry } = {
+        ...(context.web.views !== undefined ? { views: context.web.views } : {}),
+        ...(context.web.chars !== undefined ? { chars: context.web.chars } : {}),
+        ...(context.debugCarry
+          ? {
+              debug: {
+                modules: project.modules.map((module) => ({
+                  name: displayPath(module.path, root),
+                  base: module.base,
+                  lines: lineStartsOf(module.source),
+                })),
+                ...(modeDecision.mode === "dev" ? { leakReport: true } : {}),
+              },
+            }
+          : {}),
+      };
+
       // Build and dev share one code path from here: the helper branches on
       // isBuild (build asset + URL loader vs inline base64).
       return wasmModuleSource(
@@ -844,6 +1046,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         methods,
         header,
         externsSpecifier,
+        glueOpts,
       );
     },
   };

@@ -8,11 +8,13 @@
  * synchronous loader.
  *
  * Project handling follows the CLI's law at the resource: a `rho.toml`
- * found above it (or pinned through the plugin's `manifest` option)
- * supplies the `[build]` emit options, the `[dependencies]` scope graph and
- * the `[web]` glue configuration; without one the file compiles as a
- * single-file program with the builtin `std` dependency. Files the rho
- * import statement pulls in join webpack's watch graph through
+ * found above it (or pinned through the plugin's `config` option) supplies
+ * the mode-resolved `[build]` emit options — the mode the plugin decided
+ * mapping `[profiles.<mode>]` over `[build]`, the explicit `debug` option
+ * applied — plus the `[dependencies]` scope graph and the `[web]` glue
+ * configuration; without one the file compiles as a single-file program
+ * with the builtin `std` dependency (or the `std: false` refusal). Files
+ * the rho import statement pulls in join webpack's watch graph through
  * `this.addDependency` — a change to an imported unit rebuilds the module.
  *
  * A `.d.ts` is written beside each `.rho` source (the plugin's `dts`
@@ -31,28 +33,30 @@
  * is browser-safe.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { compileProject } from "@play-rho/compiler";
 import type { ProjectModuleInfo } from "@play-rho/compiler";
 import {
-  RhoEmbedError,
   displayPathOf,
   embedGlueModule,
-  generateModuleDeclarations,
+  lineStartsOf,
+  refusingStdResolver,
   rhoDiskResolver,
   rhoDiagnosticsMessage,
+  rhoHostContextForFile,
   rhoModuleSurface,
-  rhoProjectOptionsForFile,
+  RhoEmbedError,
+  writeModuleDeclarations,
 } from "@play-rho/cli/embed";
+import type { ModeDecision } from "@play-rho/cli/hostmode";
 import { ManifestError } from "@play-rho/cli/manifest";
-import { builtinStdRoot } from "@play-rho/cli/std";
-import { installedStdRoot } from "@play-rho/compiler/node";
+import { ProfileError } from "@play-rho/cli/profiles";
 import type { LoaderContext } from "webpack";
 
 /** The option keys the loader accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "stdRoot", "features", "simd", "dts", "manifest"];
+const KNOWN_KEYS = ["externs", "config", "modeDecision", "rawModeName", "debug", "std", "features", "dts", "strict"];
 
 /**
  * A `.rho` failed to compile, or the build configuration refused it;
@@ -71,45 +75,22 @@ export class RhoCompileError extends Error {
 export interface RhoLoaderOptions {
   /** Module specifier of the externs host module (see the plugin's doc). */
   externs?: string;
-  /** The builtin `std` dependency's root, in the three spellings. */
-  stdRoot?: string | null;
+  /** The pinned `rho.toml` the compile runs with, instead of the walk-up. */
+  config?: string | null;
+  /** The mode the plugin decided (the webpack context's resolution). */
+  modeDecision: ModeDecision;
+  /** The webpack build's own raw mode string, for the [profiles.<mode>] lookup. */
+  rawModeName?: string;
+  /** The explicit debug option (the plugin's spelling), when spelled. */
+  debug?: boolean | "full";
+  /** The std option (default true; false refuses std imports naming the setting). */
+  std?: boolean;
   /** The wasm feature tiers the build declares (the integration's own gate). */
   features?: string[];
-  /** DEPRECATED — the SIMD tier's old spelling; `features` decides when both appear. */
-  simd?: boolean;
   /** Write the generated `.d.ts` beside each `.rho` source (default true). */
   dts?: boolean;
-  /** The pinned `rho.toml` the compile runs with, instead of the walk-up. */
-  manifest?: string;
-}
-
-/** Write (or refresh) the `.d.ts` beside one .rho source. */
-function writeDts(file: string, moduleName: string, wasm: Uint8Array): void {
-  // A std unit gets no declarations beside it — the std trees are shared
-  // surfaces, and a stray generated file would ride that tree everywhere
-  // (the CLI publish pack ships its bundled copy verbatim).
-  const dir = path.dirname(file);
-  const bundled = builtinStdRoot();
-  const installed = installedStdRoot(dir);
-  for (const stdRoot of [bundled, installed]) {
-    if (stdRoot === null || stdRoot === undefined) continue;
-    const rel = path.relative(stdRoot, file);
-    if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) return;
-  }
-  const dts = generateModuleDeclarations(wasm, { moduleName, generator: "@play-rho/webpack-plugin" });
-  if (dts === undefined) return;
-  const dtsPath = `${file}.d.ts`;
-  const existing = (() => {
-    try {
-      return readFileSync(dtsPath, "utf8");
-    } catch {
-      return undefined;
-    }
-  })();
-  if (existing !== dts) {
-    mkdirSync(path.dirname(dtsPath), { recursive: true });
-    writeFileSync(dtsPath, dts);
-  }
+  /** Escalates the warning law to errors (the plugin already refused those). */
+  strict?: boolean;
 }
 
 /**
@@ -120,22 +101,34 @@ function writeDts(file: string, moduleName: string, wasm: Uint8Array): void {
  */
 function writeImportedDts(
   module: ProjectModuleInfo,
-  options: RhoLoaderOptions,
+  loaderOptions: RhoLoaderOptions,
 ): void {
   const importedFile = path.resolve(module.path);
   try {
+    const context = rhoHostContextForFile(importedFile, {
+      host: "webpack",
+      modeDecision: loaderOptions.modeDecision,
+      ...(loaderOptions.rawModeName !== undefined ? { rawModeName: loaderOptions.rawModeName } : {}),
+      ...(loaderOptions.config !== undefined ? { config: loaderOptions.config } : {}),
+      ...(loaderOptions.debug !== undefined ? { debug: loaderOptions.debug } : {}),
+      ...(loaderOptions.std !== undefined ? { std: loaderOptions.std } : {}),
+      stdSetting: "rhoWebpackPlugin({ std: false })",
+      ...(loaderOptions.features !== undefined ? { features: loaderOptions.features } : {}),
+      ...(loaderOptions.strict === true ? { strict: true } : {}),
+    });
+    // strict: a per-file warning law error leaves the declarations unwritten,
+    // the same refusal the root compile took.
+    if (context.lines.some((line) => line.level === "error")) return;
     const standalone = compileProject(readFileSync(importedFile, "utf8"), {
       path: importedFile,
-      resolve: rhoDiskResolver(),
-      ...rhoProjectOptionsForFile(importedFile, {
-        ...(options.stdRoot !== undefined ? { stdRoot: options.stdRoot } : {}),
-        ...(options.features !== undefined ? { features: options.features } : {}),
-        ...(options.simd !== undefined ? { simd: options.simd } : {}),
-        ...(options.manifest !== undefined ? { manifest: options.manifest } : {}),
-      }).projectOptions,
+      resolve:
+        loaderOptions.std === false
+          ? refusingStdResolver("rhoWebpackPlugin({ std: false })", rhoDiskResolver())
+          : rhoDiskResolver(),
+      ...context.projectOptions,
     });
     if (standalone.result.ok && standalone.result.wasm !== undefined) {
-      writeDts(importedFile, path.basename(importedFile, ".rho"), standalone.result.wasm);
+      writeModuleDeclarations(importedFile, standalone.result.wasm, "@play-rho/webpack-plugin");
     }
   } catch {
     // Only-project-compilable units get no declarations.
@@ -149,7 +142,7 @@ function writeImportedDts(
  * the compiler's words, never a raw crash.
  */
 export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, _source: string): string {
-  const options = this.getOptions() as RhoLoaderOptions;
+  const options = this.getOptions() as unknown as RhoLoaderOptions;
   // Unknown keys are refused by name — a misspelled option must not
   // silently fall back to defaults, the same law every rho tool applies.
   for (const key of Object.keys(options)) {
@@ -161,17 +154,36 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
 
   let projectOptions;
   let web;
+  let debugCarry: boolean;
   try {
-    ({ projectOptions, web } = rhoProjectOptionsForFile(file, {
-      ...(options.stdRoot !== undefined ? { stdRoot: options.stdRoot } : {}),
+    const context = rhoHostContextForFile(file, {
+      host: "webpack",
+      modeDecision: options.modeDecision,
+      ...(options.rawModeName !== undefined ? { rawModeName: options.rawModeName } : {}),
+      ...(options.config !== undefined ? { config: options.config } : {}),
+      ...(options.debug !== undefined ? { debug: options.debug } : {}),
+      ...(options.std !== undefined ? { std: options.std } : {}),
+      stdSetting: "rhoWebpackPlugin({ std: false })",
       ...(options.features !== undefined ? { features: options.features } : {}),
-      ...(options.simd !== undefined ? { simd: options.simd } : {}),
-      ...(options.manifest !== undefined ? { manifest: options.manifest } : {}),
-    }));
+      ...(options.strict === true ? { strict: true } : {}),
+    });
+    // A per-file resolution can trip a line the root's did not (a monorepo
+    // file under its own manifest): a strict error fails this module, the
+    // informational lines the plugin's own decision spoke for stay quiet.
+    for (const line of context.lines) {
+      if (line.level === "error") {
+        this.callback(new RhoCompileError(line.text));
+        return "";
+      }
+    }
+    projectOptions = context.projectOptions;
+    web = context.web;
+    debugCarry = context.debugCarry;
   } catch (err) {
-    // A bad rho.toml above the file (or a pinned one that cannot load) is a
-    // build failure too — the manifest's message is already user-facing.
-    if (err instanceof ManifestError) {
+    // A bad rho.toml above the file (or a pinned one that cannot load), or
+    // a profile that conflicts with [build] across layers: a build failure
+    // with the message's own words, already user-facing.
+    if (err instanceof ManifestError || err instanceof ProfileError) {
       this.callback(new RhoCompileError(err.message));
       return "";
     }
@@ -179,9 +191,15 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
   }
 
   const watched: string[] = [];
+  const disk = rhoDiskResolver();
   const project = compileProject(_source, {
     path: file,
-    resolve: rhoDiskResolver(),
+    // std: false refuses a std import naming the setting, before the
+    // compiler can report a bare unresolved import.
+    resolve:
+      options.std === false
+        ? refusingStdResolver("rhoWebpackPlugin({ std: false })", disk)
+        : disk,
     onPath(importingFile, imported) {
       const target = path.resolve(path.dirname(importingFile), imported);
       // A builtin-std import names a path that does not sit beside the
@@ -209,6 +227,19 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
     const { declaredImports, hasMain, methods } = rhoModuleSurface(wasm, displayPathOf(file), options.externs !== undefined, {
       remedy: "rhoWebpackPlugin({ externs: ... })",
     });
+    // What debug carries (item 53): a debug build's glue renders the trap
+    // record and the shadow call stack under a runtime error. A webpack
+    // build has no page-unload story of its own — the leak report rides
+    // the vite dev path.
+    const debug = debugCarry
+      ? {
+          modules: project.modules.map((module) => ({
+            name: displayPathOf(module.path),
+            base: module.base,
+            lines: lineStartsOf(module.source),
+          })),
+        }
+      : undefined;
     js = embedGlueModule(wasm, declaredImports, {
       moduleName,
       hasMain,
@@ -216,6 +247,7 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
       ...(web.views !== undefined ? { views: web.views } : {}),
       ...(web.chars !== undefined ? { chars: web.chars } : {}),
       ...(options.externs !== undefined ? { externsSpecifier: options.externs } : {}),
+      ...(debug !== undefined ? { debug } : {}),
       header:
         `// Generated by @play-rho/webpack-plugin from ${displayPathOf(file)} — do not edit.\n` +
         `// Importing this module instantiates the compiled module once\n` +
@@ -235,7 +267,7 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
   if (options.dts !== false) {
     // The root's declarations come from the compiled module; an imported
     // file is compiled standalone for its own (see writeImportedDts).
-    writeDts(file, moduleName, wasm);
+    writeModuleDeclarations(file, wasm, "@play-rho/webpack-plugin");
     for (const module of project.modules) {
       if (module.base === 0) continue; // the root, already written
       writeImportedDts(module, options);

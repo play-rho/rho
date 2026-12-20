@@ -1,0 +1,358 @@
+/**
+ * Tests of the host's MODE law (todo item 53) at the vite plugin:
+ *
+ * - a vite project with `[profiles.dev] debug = true` and no plugin options
+ *   compiles its .rho files with overflow traps under the dev server (an
+ *   overflow raises `integer overflow at <file>:<line>:<col>` — the glue's
+ *   debug carry rendering the trap record and the shadow stack), and
+ *   byte-identical release output under `vite build`;
+ * - `NODE_ENV=development vite build` turns debug on with an INFO line
+ *   naming the source;
+ * - `NODE_ENV=production` over a manifest with `[build] debug = true` prints
+ *   the WARNING naming the cost and the fix, and `strict: true` fails the
+ *   build;
+ * - `rhoPlugin({ std: false })` refuses a std import with the error naming
+ *   the setting, and the removed `stdRoot` spelling is refused with its cure;
+ * - an explicit `mode`/`debug` option beats every manifest layer;
+ * - the manifest's `[web.views]` now applies under vite (it had no effect
+ *   before item 53's manifest read).
+ *
+ * The Chrome leg (browser.test.mjs) pins the in-page console shape of the
+ * dev trap and the page-unload leak report; everything here runs in Node.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build, createServer } from "vite";
+import { rhoPlugin } from "../dist/index.js";
+
+const FIXTURE = new URL("./fixture", import.meta.url).pathname;
+
+/**
+ * An app project written into a fresh dir: rho.toml's extra sections, the
+ * .rho sources (an exporting surface plus a padded overflow chain), and a
+ * JS entry calling the overflow. `overflowing` names the export the entry
+ * calls (it traps under a debug build and wraps under release).
+ */
+function makeApp(dir, { manifest = "", debugOption, modeOption, stdOption, strict } = {}) {
+  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "rho.toml"), `[package]\nname = "app"\n${manifest}`);
+  writeFileSync(
+    join(dir, "src", "app.rho"),
+    [
+      "fn inner(x: i32) -> i32 {",
+      "  let mut s = x;",
+      ...Array.from({ length: 40 }, (_, k) => `  s += ${k + 1};`),
+      "  let big = 2147483647;",
+      "  s + big",
+      "}",
+      "",
+      "pub fn overflow(x: i32) -> i32 {",
+      "  inner(x)",
+      "}",
+      "",
+      "pub fn twice(x: i32) -> i32 {",
+      "  x * 2",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  0",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const options = [
+    ...(debugOption !== undefined ? [`debug: ${JSON.stringify(debugOption)}`] : []),
+    ...(modeOption !== undefined ? [`mode: ${JSON.stringify(modeOption)}`] : []),
+    ...(stdOption !== undefined ? [`std: ${JSON.stringify(stdOption)}`] : []),
+    ...(strict ? ["strict: true"] : []),
+  ].join(", ");
+  writeFileSync(
+    join(dir, "index.mjs"),
+    [
+      `import { overflow, twice } from "./src/app.rho";`,
+      ``,
+      `export const doubled = twice(21);`,
+      ``,
+      `export function boom() {`,
+      `  return overflow(1);`,
+      `}`,
+      ``,
+      `export const pluginOptions = { ${options} };`,
+      ``,
+    ].join("\n"),
+  );
+  return join(dir, "index.mjs");
+}
+
+/**
+ * Run `body` with NODE_ENV controlled: vite's own calls mutate the shared
+ * process env (a dev server permanently sets NODE_ENV=development), and the
+ * mode law keys on it — every scenario here states its env explicitly.
+ */
+async function withEnv(env, body) {
+  const saved = process.env.NODE_ENV;
+  if (env === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = env;
+  try {
+    return await body();
+  } finally {
+    if (saved === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = saved;
+  }
+}
+
+/** A vite build with one logger capturing every line, resolving the wasm bytes. */
+async function buildApp(root, input, pluginOptions, env = undefined) {
+  const lines = [];
+  const logger = {
+    info: (m) => lines.push("info: " + m),
+    warn: (m) => lines.push("warn: " + m),
+    error: (m) => lines.push("error: " + m),
+    warnOnce: (m) => lines.push("warn: " + m),
+    errorOnce: (m) => lines.push("error: " + m),
+    clearScreen: () => {},
+    hasWarned: () => false,
+    hasErrorLogged: () => false,
+  };
+  const outDir = mkdtempSync(join(tmpdir(), "rho-vite-mode-"));
+  try {
+    await withEnv(env, async () => {
+      await build({
+        root,
+        logLevel: "silent",
+        customLogger: logger,
+        plugins: [rhoPlugin(pluginOptions)],
+        build: {
+          outDir,
+          emptyOutDir: true,
+          target: "es2022",
+          rollupOptions: { input, output: { entryFileNames: "[name].js" }, preserveEntrySignatures: "strict" },
+        },
+      });
+    });
+  } catch (err) {
+    return { failed: err, lines, outDir };
+  }
+  const assets = readdirSync(join(outDir, "assets"));
+  const wasmName = assets.find((a) => a.endsWith(".wasm"));
+  return {
+    failed: undefined,
+    lines,
+    outDir,
+    wasmBytes: wasmName === undefined ? undefined : readFileSync(join(outDir, "assets", wasmName)),
+  };
+}
+
+/** The dev server's answer: what the served module's boom() throws. */
+async function serveBoom(root, pluginOptions) {
+  const server = await createServer({
+    root,
+    logLevel: "silent",
+    plugins: [rhoPlugin(pluginOptions)],
+    server: { middlewareMode: true, hmr: false },
+  });
+  try {
+    const mod = await server.ssrLoadModule("/index.mjs");
+    try {
+      mod.boom();
+      return { trapped: false, message: "" };
+    } catch (err) {
+      return { trapped: true, message: err instanceof Error ? err.message : String(err) };
+    }
+  } finally {
+    await server.close();
+  }
+}
+
+describe("@play-rho/vite-plugin: the host's mode decides debug (item 53)", () => {
+  it("a [profiles.dev] debug = true project traps under vite serve with no plugin options — the glue renders the trap and the shadow stack", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-vite-devprof-"));
+    try {
+      makeApp(dir, { manifest: "[profiles.dev]\ndebug = true\n" });
+      const served = await serveBoom(dir, {});
+      assert.ok(served.trapped, "the debug build's overflow check traps under the dev server");
+      assert.match(served.message, /integer overflow at src\/app\.rho:44:3/, `the trap renders located:\n${served.message}`);
+      assert.match(served.message, /at overflow \(src\/app\.rho:48:3\)/, "the shadow stack renders under the trap line");
+      // The plain surface still answers: the dev compile is otherwise the
+      // same module.
+      const server = await createServer({
+        root: dir,
+        logLevel: "silent",
+        plugins: [rhoPlugin()],
+        server: { middlewareMode: true, hmr: false },
+      });
+      try {
+        const mod = await server.ssrLoadModule("/index.mjs");
+        assert.equal(mod.doubled, 42);
+      } finally {
+        await server.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("release output is byte-identical: [profiles.dev] debug = true must not leak into vite build", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-vite-rel-"));
+    try {
+      // One project, built twice in place (the compile embeds the source
+      // path for the trap record's labels, so a byte-identity pin stays
+      // within one directory): first without the dev profile, then with it.
+      // The release bytes must not move.
+      makeApp(dir, {});
+      const plain = await buildApp(dir, join(dir, "index.mjs"), {});
+      assert.equal(plain.failed, undefined, `${plain.failed?.message ?? ""}${plain.lines.join("\n")}`);
+      makeApp(dir, { manifest: "[profiles.dev]\ndebug = true\n" });
+      const withProfile = await buildApp(dir, join(dir, "index.mjs"), {});
+      assert.equal(withProfile.failed, undefined, `${withProfile.failed?.message ?? ""}${withProfile.lines.join("\n")}`);
+      assert.ok(plain.wasmBytes && withProfile.wasmBytes, "the wasm asset emitted");
+      assert.deepEqual(withProfile.wasmBytes, plain.wasmBytes, "release output identical with and without the dev profile");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("NODE_ENV=development vite build turns debug on with an INFO line naming the source", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-vite-devbuild-"));
+    const plain = mkdtempSync(join(tmpdir(), "rho-vite-devbuild-b-"));
+    try {
+      makeApp(dir, { manifest: "[profiles.dev]\ndebug = true\n" });
+      makeApp(plain, {});
+      const dev = await buildApp(dir, join(dir, "index.mjs"), {}, "development");
+      const rel = await buildApp(plain, join(plain, "index.mjs"), {}, undefined);
+      assert.equal(dev.failed, undefined, `${dev.failed?.message ?? ""}`);
+      assert.match(
+        dev.lines.join("\n"),
+        /rho: vite: mode dev \(NODE_ENV=development\); profile 'dev' \(\[profiles\.dev\] over \[build\]\)/,
+        `the INFO line names the mode, the signal and the profile:\n${dev.lines.join("\n")}`,
+      );
+      assert.ok(dev.wasmBytes, "the wasm asset emitted");
+      assert.notDeepEqual(dev.wasmBytes, rel.wasmBytes, "the dev build differs from the release build");
+      // The built bundle's own overflow traps with the debug carry's
+      // rendering: run the chunk in Node and call boom().
+      const outfile = join(dev.outDir, "index.js");
+      const mod = await import(`${outfile}?dev-build`);
+      assert.ok(mod.boom, "the built module exports the entry's surface");
+      assert.throws(() => mod.boom(), (err) => /integer overflow at src\/app\.rho:44:3/.test(err.message), "the built bundle traps with the debug carry");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      rmSync(plain, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("NODE_ENV=production over [build] debug = true prints the WARNING; strict: true fails the build", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-vite-prod-"));
+    try {
+      makeApp(dir, { manifest: "[build]\ndebug = true\n" });
+      const warned = await buildApp(dir, join(dir, "index.mjs"), {}, "production");
+      assert.equal(warned.failed, undefined, `${warned.failed?.message ?? ""}`);
+      assert.match(
+        warned.lines.join("\n"),
+        /rho: warning: release build with debug = true — .*set debug = false in \[profiles\.release\] or drop the override/,
+        `the WARNING names the cost and the fix:\n${warned.lines.join("\n")}`,
+      );
+      const strict = await buildApp(dir, join(dir, "index.mjs"), { strict: true }, "production");
+      assert.ok(strict.failed, "strict: true fails the build");
+      assert.match(strict.failed.message, /release build with debug = true/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("rhoPlugin({ std: false }) refuses a std import with the error naming the setting", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-vite-nostd-"));
+    try {
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(dir, "rho.toml"), '[package]\nname = "app"\n');
+      writeFileSync(
+        join(dir, "src", "app.rho"),
+        ['import "std/math";', "", "pub fn tagged(x: i32) -> i32 {", "  math.abs(x)", "}", ""].join("\n"),
+      );
+      writeFileSync(join(dir, "index.mjs"), 'import { tagged } from "./src/app.rho";\nexport const t = tagged;\n');
+      const out = await buildApp(dir, join(dir, "index.mjs"), { std: false });
+      assert.ok(out.failed, "the build refuses the std import");
+      assert.match(out.failed.message, /imports 'std\/math'/);
+      assert.match(out.failed.message, /rhoPlugin\(\{ std: false \}\)/, "the error names the setting");
+      // The default (std: true, no option) compiles the same project.
+      const withStd = await buildApp(dir, join(dir, "index.mjs"), {});
+      assert.equal(withStd.failed, undefined, `${withStd.failed?.message ?? ""}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the removed stdRoot spelling is refused with its cure named; unknown keys refuse", () => {
+    assert.throws(
+      () => rhoPlugin({ stdRoot: "/tmp/vendor-std" }),
+      /stdRoot.*removed.*std is the @play-rho\/std dependency.*rhoPlugin\(\{ std: false \}\)/,
+    );
+    assert.throws(() => rhoPlugin({ nope: true }), /unknown rhoPlugin option 'nope' — known keys:/);
+  });
+
+  it("an explicit debug option beats every manifest layer; mode: release over [profiles.dev] stays clean", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-vite-explicit-"));
+    try {
+      makeApp(dir, { manifest: "[profiles.dev]\ndebug = true\n" });
+      // debug: false in the dev server: the release shape, no traps, and
+      // the decision line names the explicit override.
+      const served = await serveBoom(dir, { debug: false });
+      assert.ok(!served.trapped, "debug: false overrides [profiles.dev] debug = true (the release shape wraps)");
+      // mode: release in the dev server: the mode-mapped profile is
+      // [profiles.release] (absent), [build] stands, and the dev profile
+      // stays out.
+      const servedRelease = await serveBoom(dir, { mode: "release" });
+      assert.ok(!servedRelease.trapped, "mode: release does not select [profiles.dev]");
+      // mode: dev under NODE_ENV=production: the dev profile selects and
+      // the traps arm.
+      const servedForced = await serveBoom(dir, { mode: "dev" });
+      assert.ok(servedForced.trapped, "mode: dev selects [profiles.dev]");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the manifest's [web.views] applies under vite — a viewable result crosses as a typed array over module memory", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-vite-views-"));
+    try {
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(
+        join(dir, "rho.toml"),
+        [
+          "[package]",
+          'name = "app"',
+          "",
+          "[web.views]",
+          "kernel = true",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "src", "app.rho"),
+        ["pub fn kernel(data: Bytes) -> Bytes {", "  data", "}", "", "fn main() -> i32 {", "  0", "}", ""].join("\n"),
+      );
+      writeFileSync(join(dir, "index.mjs"), 'import { kernel } from "./src/app.rho";\nexport const k = kernel;\n');
+      const server = await createServer({
+        root: dir,
+        logLevel: "silent",
+        plugins: [rhoPlugin()],
+        server: { middlewareMode: true, hmr: false },
+      });
+      try {
+        const mod = await server.ssrLoadModule("/index.mjs");
+        const bytes = new Uint8Array([1, 2, 3, 4]);
+        const out = mod.k(bytes);
+        assert.ok(out instanceof Uint8Array, `the viewable result crosses as a view (got ${out?.constructor?.name})`);
+        assert.equal(out.length, 4);
+        assert.deepEqual([...out], [1, 2, 3, 4]);
+      } finally {
+        await server.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});
