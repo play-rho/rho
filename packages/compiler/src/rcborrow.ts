@@ -53,6 +53,17 @@
  *   drop would be a verifier error anyway — this pass never creates one,
  *   it deletes a balanced pair).
  *
+ * Composition with the borrowed-env calling convention (a fn-value call's
+ * `callIndirect borrowRecv` callee): rc-insert skips the consumption and the
+ * verifier requires a live reference, so the consumption enumeration here
+ * mirrors that law — a window source riding an indirect callee is a read and
+ * no longer refuses the window. The window TEMP side refuses `callIndirect`
+ * outright (see `allMentionsAreBorrow`): the lowering never dups a callee
+ * temp, so the shape cannot occur, and the refusal keeps the rewrite case
+ * set exact. The `cfnref$` owned-env thunk family keeps the consumed law —
+ * its dup'd closure arguments are real transfers and refuse the window, as
+ * every consuming argument always has.
+ *
  * Nested sandwiches (a `storeField` base temp spanning inner read
  * sandwiches) rewrite outer-first: after the outer pair is deleted the
  * inner pairs surface to the continued scan, and every rewrite only
@@ -132,6 +143,16 @@ function allMentionsAreBorrow(instr: IrInstr, local: number): boolean {
       // to the source slot. The shape never occurs for a `dup` temp (the
       // bump only follows heap field/payload loads), and refusing it costs
       // nothing.
+      //
+      // `callIndirect` deliberately absent too, borrowRecv included: the
+      // borrowed-env convention passes its callee as a READ, but the
+      // lowering never dups a callee temp (a plain local rides one
+      // `loadLocal.borrow`, a parked call result is read through one more
+      // borrow load — no sandwich exists there), and refusing keeps the
+      // rewrite case set exact: an admitted kind without a rewrite case
+      // would leave the dead temp named after its dup was deleted. A dup
+      // feeding a callIndirect callee would refuse here and the balance
+      // verifier's own callee law would hold the module honest anyway.
       return false;
   }
 }
@@ -187,6 +208,12 @@ function consumesLocal(instr: IrInstr, local: number): boolean {
       }
       return false;
     case "callIndirect":
+      // The borrowed-env convention (a fn-value call) reads its callee like
+      // a mut call's borrowed receiver: rc-insert skips the consumption and
+      // the verifier requires a live reference instead, so the callee slot
+      // keeps its reference — a read, not a consumption. Trait-object
+      // dispatch keeps the consumed-box law.
+      if (instr.borrowRecv === true) return instr.args.includes(local);
       return instr.callee === local || instr.args.includes(local);
     case "return":
       return instr.src === local;

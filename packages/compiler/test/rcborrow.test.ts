@@ -286,3 +286,115 @@ describe("borrow-sandwich elision: the run law", () => {
     assert.equal(liveObjects, 0);
   });
 });
+
+describe("borrow-sandwich elision composed with the borrowed-env convention", () => {
+  it("a fn-value call loop keeps its borrow-load callee temps and elides only the field-read windows", () => {
+    const result = compile(`
+      struct Named { name: string, y: i32 }
+      fn main() -> i32 {
+        let p = Named { name: "abc", y: 4 };
+        let f = fn(s: string) -> i32 { return s.len(); };
+        let mut t = 0;
+        let mut i = 0;
+        while i < 5 {
+          t += f(p.name) + p.y;
+          i += 1;
+        }
+        t
+      }
+    `);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    const counts = kindCounts(result.ir!, "main");
+    // The fn-value call passes its callee as a READ (borrowed-env): the
+    // callee temp is a `loadLocal.borrow`, never a dup, and the pass neither
+    // adds nor removes any dup for it — every indirect callee temp in main
+    // is produced by a borrow read. The `p.y` read is a borrow-only window
+    // and elides (no dup of the struct remains). The `p.name` argument is a
+    // HEAP field: its copy (the dupReg bump) is a real transfer the callee
+    // consumes and stays.
+    assert.equal(counts.dup ?? 0, 0);
+    assert.ok((counts.dupReg ?? 0) >= 1, "the heap argument copy must keep its bump");
+    // The callee read is a borrow load whether the call stays indirect
+    // (`callIndirect borrowRecv`) or rides the devirtualized direct spelling
+    // (the borrowed callee temp becomes env argument 0). No dup feeds
+    // either spelling.
+    let borrowReads = 0;
+    const scan = (instrs: IrInstr[]): void => {
+      for (const instr of instrs) {
+        if (instr.k === "loadLocal" && instr.borrow === true) borrowReads += 1;
+        if (instr.k === "if") { scan(instr.then); scan(instr.else); }
+        else if (instr.k === "while") { scan(instr.condInstrs); scan(instr.body); }
+        else if (instr.k === "blockScope") scan(instr.body);
+      }
+    };
+    scan(result.ir!.funcs.find((f) => f.name === "main")!.body);
+    assert.ok(borrowReads >= 1, "the fn-value callee must ride a borrow read");
+  });
+
+  it("a fn value called in a loop answers the same values, leak-free", async () => {
+    const { ret, liveObjects } = await runMain(`
+      fn main() -> i32 {
+        let f = fn(a: i32) -> i32 { return a * 3; };
+        let g = fn(a: i32) -> i32 { return a + 7; };
+        let mut t = 0;
+        let mut i = 0;
+        while i < 10 {
+          t += f(i) + g(i);
+          i += 1;
+        }
+        t
+      }
+    `);
+    // sum(i*3 + i + 7) for i in 0..10 = 4*45 + 70
+    assert.equal(ret, 250);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a fn value parked in a struct field and called through it stays alias-correct and leak-free", async () => {
+    // The parked-then-borrowed callee shape: the call result temp is stored
+    // into the field (owned transfer), and the call reads it back through a
+    // borrow load. The sandwich pass must leave both halves' bookkeeping
+    // intact.
+    const { ret, liveObjects } = await runMain(`
+      struct Holder { f: (i32) -> i32 }
+      fn main() -> i32 {
+        let mut h = Holder { f: fn(a: i32) -> i32 { return a * 10; } };
+        let mut t = 0;
+        let mut i = 0;
+        while i < 4 {
+          t += h.f(i + 1);
+          i += 1;
+        }
+        t
+      }
+    `);
+    assert.equal(ret, 100);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a string-keyed map (composite-key callbacks) and closure calls in one loop stay leak-free", async () => {
+    // The cfnref$ owned-env thunk family keeps the consumed law: the hash
+    // tables' composite-key callbacks take their eq closures as owned
+    // transfers, and those dups refuse every window. The run must stay
+    // leak-free with the pass wired.
+    const { ret, liveObjects } = await runMain(`
+      fn main() -> i32 {
+        let mut m: Map[string, i32] = Map.new();
+        let f = fn(a: i32) -> i32 { return a * 2; };
+        let mut i = 0;
+        while i < 20 {
+          m.set("k\${i}", f(i));
+          i += 1;
+        }
+        let mut t = 0;
+        for k in m.keys() {
+          t += m.get(k).unwrapOr(0);
+        }
+        t
+      }
+    `);
+    assert.equal(ret, 2 * (0 + 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 + 14 + 15 + 16 + 17 + 18 + 19));
+    assert.equal(liveObjects, 0);
+  });
+});
