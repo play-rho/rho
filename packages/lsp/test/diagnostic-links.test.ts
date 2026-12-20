@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { diagnosticToLsp, type LspDiagnostic } from "../src/analysis.js";
+import { diagnosticToLsp, type LspDiagnostic } from "../src/analysis/index.js";
 import { LspServer, type PublishDiagnosticsParams } from "../src/handlers.js";
 import { ERRORS_PAGE_URL, errorsUrl, registryEntry } from "@play-rho/compiler";
 

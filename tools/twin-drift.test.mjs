@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "../packages/compiler/dist/src/parser.js";
 import { offsetToLineCol } from "../packages/compiler/dist/src/span.js";
 import { fnSignature } from "../packages/cli/dist/doc.js";
-import { formatFnSignature, lineColAt } from "../packages/lsp/dist/src/analysis.js";
+import { formatFnSignature, lineColAt } from "../packages/lsp/dist/src/analysis/index.js";
 
 const STD = fileURLToPath(new URL("../std/", import.meta.url));
 

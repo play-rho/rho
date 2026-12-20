@@ -682,9 +682,9 @@ describe("@play-rho/lsp README", () => {
   });
 
   it("'imported from @play-rho/lsp/analysis': the export exists and loads Node-free", async () => {
-    assert.equal(manifest.exports["./analysis"].import, "./dist/src/analysis.js");
-    assert.ok(existsSync(join(ROOT, "packages/lsp/dist/src/analysis.js")));
-    const analysis = await import(pathToFileURL(join(ROOT, "packages/lsp/dist/src/analysis.js")).href);
+    assert.equal(manifest.exports["./analysis"].import, "./dist/src/analysis/index.js");
+    assert.ok(existsSync(join(ROOT, "packages/lsp/dist/src/analysis/index.js")));
+    const analysis = await import(pathToFileURL(join(ROOT, "packages/lsp/dist/src/analysis/index.js")).href);
     assert.ok(Object.keys(analysis).length > 0, "the analysis module exports its surface");
   });
 

@@ -25,7 +25,7 @@ import {
   positionToOffset,
   type AnalysisDoc,
   type LspPosition,
-} from "./analysis.js";
+} from "./analysis/index.js";
 
 export function completionRequestInProse(
   doc: AnalysisDoc,

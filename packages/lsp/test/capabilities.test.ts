@@ -17,7 +17,7 @@ import {
   type SemanticTokens,
   type WorkspaceSymbolInfo,
 } from "../src/handlers.js";
-import { symbolQueryMatches } from "../src/analysis.js";
+import { symbolQueryMatches } from "../src/analysis/index.js";
 import { check } from "@play-rho/compiler";
 
 /**
