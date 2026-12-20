@@ -1,11 +1,13 @@
-// The capability design's std-level pins (todo 34): the pilot migration's
-// identical-results law (std/image's copyRow16 — the accelerated arm under
-// #[cfg(simd)] through std/simd's window loads/stores, the baseline under
-// #[cfg(not(simd))] — decodes the same PNG byte-for-byte identically under
-// both builds), the empty-import-object instantiation law (every unit the
-// capability page marks pure compiles under `features = []` and
-// instantiates from `{}` — the acceptance item 34 carries over from the
-// tier design), and the generated page's freshness.
+// The capability design's std-level pins (todo 34): the identical-results
+// law for every accelerated/baseline pair std ships (the accelerated arm
+// under #[cfg(simd)] through std/simd's window ops, the baseline under
+// #[cfg(not(simd))] — the same program compiles under both builds and the
+// runs agree byte for byte with a JS oracle), the empty-import-object
+// instantiation law (every unit the capability page marks pure compiles
+// under `features = []` and instantiates from `{}` — the acceptance item 34
+// carries over from the tier design), and the generated page's freshness
+// (the engine cross included: the committed engine grid is the probes' own
+// answers).
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -19,7 +21,17 @@ import {
   readRhoAbiFeatures,
   run,
 } from "../packages/compiler/dist/src/index.js";
-import { renderCapabilitiesPage } from "./capabilities-page.mjs";
+import {
+  engineCross,
+  renderCapabilitiesPage,
+  stdUnits,
+  unitCapabilities,
+} from "./capabilities-page.mjs";
+import {
+  nodeProbeGrid,
+  wasmtimeOnPath,
+  wasmtimeProbeGrid,
+} from "./enginematrix.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(root, "std");
@@ -67,7 +79,7 @@ function chunk(type, data) {
   return out;
 }
 
-function grayPng(width, height, pixelOf) {
+function grayPng(width, height, pixelOf, filterType = 1) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
@@ -76,12 +88,19 @@ function grayPng(width, height, pixelOf) {
   const raw = Buffer.alloc(height * (width + 1));
   let at = 0;
   for (let y = 0; y < height; y++) {
-    raw[at++] = 1; // filter Sub: the defilter reads prev bytes of `cur`
-    let decodedLeft = 0;
-    for (let x = 0; x < width; x++) {
-      const pixel = pixelOf(x, y);
-      raw[at++] = (pixel - decodedLeft) & 255; // Sub's delta: subtraction mod 256
-      decodedLeft = pixel;
+    raw[at++] = filterType; // 1 = Sub (the defilter reads prev bytes of `cur`), 2 = Up
+    if (filterType === 1) {
+      let decodedLeft = 0;
+      for (let x = 0; x < width; x++) {
+        const pixel = pixelOf(x, y);
+        raw[at++] = (pixel - decodedLeft) & 255; // Sub's delta: subtraction mod 256
+        decodedLeft = pixel;
+      }
+    } else {
+      for (let x = 0; x < width; x++) {
+        const above = y === 0 ? 0 : pixelOf(x, y - 1);
+        raw[at++] = (pixelOf(x, y) - above) & 255; // Up's delta: the byte above, mod 256
+      }
     }
   }
   return Buffer.concat([
@@ -183,6 +202,149 @@ describe("capabilities: the pilot's identical-results law (std/image copyRow16)"
   });
 });
 
+// ---------------------------------------------------------------------------
+// The Up-filter fixture: 65 541 columns, two rows, filter type 2 (Up). The
+// second row's addPrevRow16 walk sees every byte pair: pixel (x, row 0) is
+// x % 256 and pixel (x, row 1) is x / 256, so the defilter's cur-byte runs
+// over 0..255 against every prev-byte 0..255 — all 65 536 pairs land in the
+// row of 65 541 bytes (the five extra cover the wrap past 255), the 16-byte
+// window loop and its scalar tail both move bytes, and the JS oracle holds
+// the checksum to the recurrence, not just to arm agreement.
+// ---------------------------------------------------------------------------
+
+const UP_WIDTH = 65541;
+const UP_HEIGHT = 2;
+function upPixel(x, y) {
+  return y === 0 ? x % 256 : Math.floor(x / 256) % 256;
+}
+const UP_PNG = grayPng(UP_WIDTH, UP_HEIGHT, upPixel, 2);
+const UP_DRIVER = `import "std/image";
+import "std/hex";
+
+fn main() -> i32 {
+  match hex.decode("${UP_PNG.toString("hex")}") {
+    Result.Ok(bytes) => {
+      match image.decodePng(bytes) {
+        Result.Ok(img) => {
+          let mut sum: i64 = 0;
+          let n = img.width * img.height * 3;
+          let mut i = 0;
+          while i < n {
+            sum += img.pixels[i] as i64;
+            i += 1;
+          }
+          println("decoded \${img.width}x\${img.height} sum=\${sum}");
+          0
+        }
+        Result.Err(e) => {
+          println("err \${image.errMsg(e)} @\${image.errPos(e)}");
+          1
+        }
+      }
+    }
+    Result.Err(e) => {
+      println("hexerr");
+      1
+    }
+  }
+}
+`;
+
+describe("capabilities: the pairs' identical-results law (std/image addPrevRow16)", () => {
+  it("the Up-filter walk over all 65536 byte pairs decodes identically under both builds, against the oracle", async () => {
+    const accelerated = await run(UP_DRIVER, { path: join(root, "caps-probe.rho"), resolve: resolveStd, scopes: STD_SCOPES });
+    assert.equal(accelerated.ok, true, `accelerated run failed: ${accelerated.error}`);
+    assert.equal(accelerated.exit, 0, `accelerated main exited ${accelerated.exit}`);
+    const baseline = await run(UP_DRIVER, {
+      path: join(root, "caps-probe.rho"),
+      resolve: resolveStd,
+      scopes: STD_SCOPES,
+      build: { features: [] },
+    });
+    assert.equal(baseline.ok, true, `baseline run failed: ${baseline.error}`);
+    assert.equal(baseline.exit, 0, `baseline main exited ${baseline.exit}`);
+    // The JS oracle defilters the fixture by its own recurrence (row 0's
+    // prev is zeros, row 1 adds the byte above mod 256) and expands the
+    // grayscale to RGB the way decodePng does.
+    let expectedSum = 0;
+    for (let y = 0; y < UP_HEIGHT; y++) {
+      for (let x = 0; x < UP_WIDTH; x++) {
+        expectedSum += upPixel(x, y);
+      }
+    }
+    expectedSum *= 3;
+    assert.equal(accelerated.stdout.trim(), `decoded ${UP_WIDTH}x${UP_HEIGHT} sum=${expectedSum}`);
+    assert.equal(
+      accelerated.stdout,
+      baseline.stdout,
+      "both arms must decode the same PNG byte-for-byte",
+    );
+    // The default build carries the pair's v128 arm; the no-features build
+    // records nothing.
+    const accelProject = stdProject(UP_DRIVER);
+    assert.deepEqual(readRhoAbiFeatures(accelProject.result.wasm), ["simd"]);
+    const baseProject = stdProject(UP_DRIVER, { features: [] });
+    assert.deepEqual(readRhoAbiFeatures(baseProject.result.wasm), []);
+    assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, []);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The std/nn pair: every accelerated kernel carries its baseline arm, so the
+// unit's own api drivers (the same sources tools/std-tests-nn.test.mjs pins
+// against Math.fround oracles on the default side) run under both builds and
+// must print byte-for-byte identical lines. The default build carries simd in
+// the abi; the no-features build is pure and instantiates from the empty
+// import object.
+// ---------------------------------------------------------------------------
+
+const NN_DRIVERS = ["nn_api.rho", "nn_scale_api.rho", "nn_train.rho"];
+
+describe("capabilities: the pairs' identical-results law (std/nn)", () => {
+  for (const name of NN_DRIVERS) {
+    it(`${name} runs identically under the default build and features: []`, async () => {
+      const source = readFileSync(join(stdDir, "tests", name), "utf8");
+      const compile = (build) =>
+        compileProject(source, {
+          path: join(stdDir, "tests", name),
+          resolve: resolveStd,
+          scopes: STD_SCOPES,
+          ...(build !== undefined ? { build } : {}),
+        });
+      const outputs = [];
+      for (const build of [undefined, { features: [] }]) {
+        const project = compile(build);
+        assert.equal(
+          project.result.ok,
+          true,
+          `${name} must compile under ${build === undefined ? "the default build" : "features = []"}: ${project.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`,
+        );
+        let stdout = "";
+        const instance = await instantiateRho(project.result.wasm.slice(), (t) => {
+          stdout += t;
+        });
+        const main = instance.exports.main;
+        assert.ok(typeof main === "function");
+        assert.equal(Number(main()), 0, `${name}'s driver main returned non-zero`);
+        assert.equal(instance.exports.__rho_live_objects(), 0, `${name}'s driver leaked`);
+        outputs.push(stdout);
+      }
+      assert.equal(outputs[0], outputs[1], `${name} must print the same lines under both builds`);
+      // The default build records the accelerated tier; the no-features
+      // build is pure (nn_api is the representative probe).
+      const accelProject = compile(undefined);
+      assert.deepEqual(readRhoAbiFeatures(accelProject.result.wasm), ["simd"]);
+      const baseProject = compile({ features: [] });
+      assert.deepEqual(readRhoAbiFeatures(baseProject.result.wasm), []);
+      assert.deepEqual(readRhoAbi(baseProject.result.wasm).capabilities, []);
+      if (name === "nn_api.rho") {
+        const instance = await instantiateRho(baseProject.result.wasm.slice(), () => {});
+        assert.ok(instance.exports.memory, "instantiated from the empty import object");
+      }
+    });
+  }
+});
+
 describe("capabilities: the empty-import-object instantiation law", () => {
   // A representative set of the units the capability page marks pure, each
   // exercised through one real call so DCE keeps the unit's code (and its
@@ -254,5 +416,75 @@ describe("capabilities: the generated page's freshness", () => {
       renderCapabilitiesPage(),
       "docs/capabilities.md is stale — regenerate: node tools/capabilities-page.mjs",
     );
+  });
+});
+
+describe("capabilities: the page's engine cross is the probes' own answers", () => {
+  // The committed grid (the rows docs/engine-matrix.md publishes) must not
+  // drift from the probe bytes the glue refuses on: the Node row is
+  // re-answered in-process on every run, the wasmtime row whenever a
+  // wasmtime is on PATH (the engine legs' skip law), and the cross's
+  // per-engine verdicts are recomputed from the unit rows.
+  const page = renderCapabilitiesPage();
+  const rows = stdUnits().map(unitCapabilities);
+  const cross = engineCross(rows);
+
+  it("the committed Node row answers exactly what the in-process probes answer", () => {
+    const live = nodeProbeGrid();
+    // The committed row spells the engine with its capital N; the probe row
+    // answers under its own spelling, so the match is by prefix.
+    const row = cross.find((r) => r.engine.toLowerCase().startsWith("node"));
+    assert.ok(row !== undefined, "the Node engine row is missing from the committed grid");
+    for (const [tier, answer] of Object.entries(live.probes)) {
+      assert.equal(
+        row.probes[tier],
+        answer,
+        `the committed ${live.engine} cell for ${tier} (${row.probes[tier]}) disagrees with the live probe (${answer})`,
+      );
+    }
+  });
+
+  it("the committed wasmtime row answers exactly what the probes answer, when one is on PATH", { skip: !wasmtimeOnPath() ? "no wasmtime on PATH" : false }, () => {
+    const live = wasmtimeProbeGrid();
+    // The committed row spells the engine's role, not the binary path; the
+    // name starts with the engine.
+    const row = cross.find((r) => r.engine.startsWith("wasmtime"));
+    assert.ok(row !== undefined, "the wasmtime engine row is missing from the committed grid");
+    for (const [tier, answer] of Object.entries(live.probes)) {
+      assert.equal(row.probes[tier], answer, `the committed wasmtime cell for ${tier} (${row.probes[tier]}) disagrees with the live probe (${answer})`);
+    }
+  });
+
+  it("every pure unit runs on every committed engine row, and no committed row refuses a unit the probes answer", () => {
+    for (const row of cross) {
+      for (const { unit, missing } of row.refused) {
+        const unitRow = rows.find((r) => r.unit === unit);
+        assert.ok(unitRow !== undefined, `the cross refuses ${unit}, which is not a unit row`);
+        // Every missing tier must be real: the unit names it and the grid
+        // genuinely answers no. (Today no unit is refused — the grid answers
+        // yes to everything probeable — so this walk proves the law's shape.)
+        for (const tier of missing) {
+          assert.ok(unitRow.features.includes(tier), `the cross refuses ${unit} for ${tier}, which the unit does not name`);
+          assert.equal(row.probes[tier], false, `the cross refuses ${unit} for ${tier}, which the committed grid answers yes`);
+        }
+      }
+      const pureUnits = rows.filter((r) => r.features.length === 0 && r.hostGroups.length === 0);
+      const refusedNames = new Set(row.refused.map((r) => r.unit));
+      for (const pure of pureUnits) {
+        assert.ok(!refusedNames.has(pure.unit), `the cross refuses ${pure.unit}, which is pure`);
+      }
+    }
+  });
+
+  it("the page spells a per-engine verdict line for every committed row", () => {
+    for (const row of cross) {
+      const line = row.refused.length === 0
+        ? `- **${row.engine}** — every unit in the matrix runs:`
+        : `- **${row.engine}** — refuses by tier:`;
+      assert.ok(
+        page.includes(line),
+        `the page's engine section lacks the verdict line for ${row.engine}`,
+      );
+    }
   });
 });

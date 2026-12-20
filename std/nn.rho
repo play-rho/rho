@@ -123,6 +123,14 @@
 
 import "math.rho";
 import "random.rho";
+
+// The unit's capability, selected: under a build whose features list omits
+// `simd` the import never loads (the unit compiles pure — every accelerated
+// kernel below carries its baseline arm), and under the default it binds
+// std/simd for the accelerated arms. Identical results under both arms are
+// pinned in tools/capabilities.test.mjs, which runs the unit's api driver
+// under both builds and holds the output byte for byte.
+#[cfg(simd)]
 import "simd.rho";
 
 // ------------------------------------------------------------- errors --
@@ -318,7 +326,22 @@ pub fn col(m: Matrix, c: i32) -> Result[Array[f32], NnErr] {
 /// # Example
 ///
 /// Prints `17 39`, then `inner dimensions do not match`.
+///
+/// The body is one call into the private `matmulImpl` pair (todo 34's
+/// capability law): the build's features list picks the arm — the std/simd
+/// window walk beside this function's own scalar walk for every column —
+/// and the two answer the same bits (tools/capabilities.test.mjs runs the
+/// unit's api drivers under both builds).
 pub fn matmul(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  matmulImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `matmul` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if a.cols != b.rows {
     return shapeM("inner dimensions do not match");
   }
@@ -355,6 +378,38 @@ pub fn matmul(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   Result.Ok(out)
 }
 
+// The baseline arm of the `matmul` pair: under a build whose features list
+// omits `simd` this is the `matmul` the unit offers — the same i-k-j walk,
+// scalar all the way, every cell the same k-ascending multiply-add chain
+// the accelerated arm's lanes take. Bit-identical to the accelerated arm;
+// the equality pin lives in tools/capabilities.test.mjs.
+#[cfg(not(simd))]
+fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let mut out = built(m, n);
+  let mut i = 0;
+  while i < m {
+    let aBase = i * kk;
+    let oBase = i * n;
+    let mut j = 0;
+    while j < n {
+      let mut k = 0;
+      while k < kk {
+        out.data[oBase + j] += a.data[aBase + k] * b.data[k * n + j];
+        k += 1;
+      }
+      j += 1;
+    }
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
 /// The same product under 32-wide blocking of the i/k/j loops. The
 /// accumulation order per output element is unchanged (k runs ascending
 /// inside ascending blocks), so the answer is bit-identical to matmul's;
@@ -365,8 +420,19 @@ pub fn matmul(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
 /// product, the four cells are stored back — per lane exactly the scalar
 /// `+=` on the same cell in the same k order, so the tiles stay
 /// bit-identical to the plain product. The last jEnd - jj % 4 columns of a
-/// tile stay scalar.
+/// tile stay scalar. The body is one call into the private
+/// `matmulBlockedImpl` pair — the build's features list picks the arm, and
+/// the baseline is the same tile walk scalar all the way.
 pub fn matmulBlocked(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  matmulBlockedImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `matmulBlocked` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn matmulBlockedImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if a.cols != b.rows {
     return shapeM("inner dimensions do not match");
   }
@@ -404,6 +470,57 @@ pub fn matmulBlocked(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
               out.data.storeF32x4Unchecked(oBase + j, acc);
               j += 4;
             }
+            while j < jEnd {
+              out.data[oBase + j] += aik * b.data[bBase + j];
+              j += 1;
+            }
+            k += 1;
+          }
+          i += 1;
+        }
+        jj += bs;
+      }
+      k0 += bs;
+    }
+    ii += bs;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `matmulBlocked` pair: under a build whose
+// features list omits `simd` this is the `matmulBlocked` the unit offers —
+// the same 32-wide tile walk with the innermost loop scalar, every cell
+// the same k-ascending multiply-add chain the accelerated arm's lanes
+// take. Bit-identical to the accelerated arm; the equality pin lives in
+// tools/capabilities.test.mjs.
+#[cfg(not(simd))]
+fn matmulBlockedImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let mut out = built(m, n);
+  let bs = 32;
+  let mut ii = 0;
+  while ii < m {
+    let iEnd = minI(ii + bs, m);
+    let mut k0 = 0;
+    while k0 < kk {
+      let kEnd = minI(k0 + bs, kk);
+      let mut jj = 0;
+      while jj < n {
+        let jEnd = minI(jj + bs, n);
+        let mut i = ii;
+        while i < iEnd {
+          let oBase = i * n;
+          let aBase = i * kk;
+          let mut k = k0;
+          while k < kEnd {
+            let aik = a.data[aBase + k];
+            let bBase = k * n;
+            let mut j = jj;
             while j < jEnd {
               out.data[oBase + j] += aik * b.data[bBase + j];
               j += 1;
@@ -462,8 +579,19 @@ fn sameShape(a: Matrix, b: Matrix) -> bool {
 /// every cell — NaN, signed zero and all — lands the scalar bits. The
 /// last n % 4 cells stay scalar. The Unchecked window spellings carry the
 /// walk: i + 4 <= n keeps every window inside all three buffers, so the
-/// width checks the stride-4 loop keeps are dead.
+/// width checks the stride-4 loop keeps are dead. The accelerated arm of
+/// the capability pair: the body is one call into the private `addImpl`
+/// pair, whose baseline arm is the plain scalar loop.
 pub fn add(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  addImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `add` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn addImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
   }
@@ -484,13 +612,42 @@ pub fn add(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   Result.Ok(out)
 }
 
+// The baseline arm of the `add` pair: under a build whose features list
+// omits `simd` this is the `add` the unit offers — the plain scalar loop,
+// one IEEE addition per cell, the bits the accelerated arm's lanes land.
+#[cfg(not(simd))]
+fn addImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = a.data[i] + b.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
 /// Elementwise a - b into a fresh matrix. Shapes must agree exactly.
 ///
 /// The loop walks FOUR elements at a time through std/simd: f32x4Sub is
 /// the same one IEEE subtraction per lane that the scalar loop performs,
 /// so every cell lands the scalar bits. The last n % 4 cells stay scalar
-/// (the add doc carries the window law the walk shares).
+/// (the add doc carries the window law the walk shares). The accelerated
+/// arm of the capability pair: the body is one call into the private
+/// `subImpl` pair, whose baseline arm is the plain scalar loop.
 pub fn sub(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  subImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `sub` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn subImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
   }
@@ -511,14 +668,45 @@ pub fn sub(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   Result.Ok(out)
 }
 
+// The baseline arm of the `sub` pair: under a build whose features list
+// omits `simd` this is the `sub` the unit offers — the plain scalar loop,
+// one IEEE subtraction per cell, the bits the accelerated arm's lanes
+// land.
+#[cfg(not(simd))]
+fn subImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = a.data[i] - b.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
 /// Elementwise a * b (the Hadamard product) into a fresh matrix. Shapes
 /// must agree exactly.
 ///
 /// The loop walks FOUR elements at a time through std/simd: f32x4Mul is
 /// the same one IEEE multiplication per lane that the scalar loop
 /// performs, so every cell lands the scalar bits. The last n % 4 cells
-/// stay scalar (the add doc carries the window law the walk shares).
+/// stay scalar (the add doc carries the window law the walk shares). The
+/// accelerated arm of the capability pair: the body is one call into the
+/// private `hadamardImpl` pair, whose baseline arm is the plain scalar
+/// loop.
 pub fn hadamard(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  hadamardImpl(a, b)
+}
+
+// The accelerated/baseline pair behind `hadamard` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
   }
@@ -539,14 +727,44 @@ pub fn hadamard(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   Result.Ok(out)
 }
 
+// The baseline arm of the `hadamard` pair: under a build whose features
+// list omits `simd` this is the `hadamard` the unit offers — the plain
+// scalar loop, one IEEE multiplication per cell, the bits the accelerated
+// arm's lanes land.
+#[cfg(not(simd))]
+fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = a.data[i] * b.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
 /// Every weight times `k`, in f32, into a fresh matrix. Cannot fail.
 ///
 /// The loop walks FOUR elements at a time through std/simd: the scale
 /// splat once, then f32x4Mul — the same one IEEE multiplication per lane
 /// that the scalar loop performs, so every cell lands the scalar bits.
 /// The last n % 4 cells stay scalar (the add doc carries the window law
-/// the walk shares).
+/// the walk shares). The accelerated arm of the capability pair: the body
+/// is one call into the private `scaleImpl` pair, whose baseline arm is
+/// the plain scalar loop.
 pub fn scale(m: Matrix, k: f32) -> Matrix {
+  scaleImpl(m, k)
+}
+
+// The accelerated/baseline pair behind `scale` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn scaleImpl(m: Matrix, k: f32) -> Matrix {
   let mut out = built(m.rows, m.cols);
   let n = m.rows * m.cols;
   let kv = simd.f32x4Splat(k);
@@ -555,6 +773,22 @@ pub fn scale(m: Matrix, k: f32) -> Matrix {
     out.data.storeF32x4Unchecked(i, simd.f32x4Mul(m.data.loadF32x4Unchecked(i), kv));
     i += 4;
   }
+  while i < n {
+    out.data[i] = m.data[i] * k;
+    i += 1;
+  }
+  out
+}
+
+// The baseline arm of the `scale` pair: under a build whose features list
+// omits `simd` this is the `scale` the unit offers — the plain scalar
+// loop, one IEEE multiplication per cell, the bits the accelerated arm's
+// lanes land.
+#[cfg(not(simd))]
+fn scaleImpl(m: Matrix, k: f32) -> Matrix {
+  let mut out = built(m.rows, m.cols);
+  let n = m.rows * m.cols;
+  let mut i = 0;
   while i < n {
     out.data[i] = m.data[i] * k;
     i += 1;
@@ -914,7 +1148,19 @@ fn checkKernel(input: Matrix, kernel: Matrix) -> Result[i32, NnErr] {
 /// spellings carry the walk: x + 4 <= w keeps every tap's window inside
 /// its input row (x + kx + 3 <= cols - 1) and every accumulator window
 /// inside out.data, so the width checks the stride-4 loop keeps are dead.
+/// The body is one call into the private `conv2dValidImpl` pair: the
+/// build's features list picks the arm, the baseline the plain scalar
+/// double loop for every cell.
 pub fn conv2dValid(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  conv2dValidImpl(input, kernel)
+}
+
+// The accelerated/baseline pair behind `conv2dValid` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
   let k = checkKernel(input, kernel)?;
   let h = input.rows - k + 1;
   let w = input.cols - k + 1;
@@ -961,6 +1207,41 @@ pub fn conv2dValid(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
   Result.Ok(out)
 }
 
+// The baseline arm of the `conv2dValid` pair: under a build whose features
+// list omits `simd` this is the `conv2dValid` the unit offers — the plain
+// scalar double loop for every cell, the same ky-then-kx ascending
+// multiply-add chain the accelerated arm's lanes take.
+#[cfg(not(simd))]
+fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  let h = input.rows - k + 1;
+  let w = input.cols - k + 1;
+  let mut out = built(h, w);
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * input.cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel.data[kBase + kx] * input.data[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out.data[oBase + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
 /// The k x k convolution with SAME padding: the input reads (k-1)/2 zeros
 /// on every side the window overhangs, and the output keeps the input's
 /// H x W shape. The kernel must be square, odd (so a center exists) and
@@ -975,8 +1256,19 @@ pub fn conv2dValid(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
 /// the rim's cells. The walk uses the Unchecked window spellings: x + 4
 /// <= w - k + 1 keeps every lane's column below w and every accumulator
 /// window inside out.data, so the width checks the stride-4 loop keeps
-/// are dead.
+/// are dead. The body is one call into the private `conv2dSameImpl` pair
+/// — the build's features list picks the arm, the baseline `sameCell` for
+/// every cell.
 pub fn conv2dSame(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  conv2dSameImpl(input, kernel)
+}
+
+// The accelerated/baseline pair behind `conv2dSame` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
   let k = checkKernel(input, kernel)?;
   if k % 2 != 1 {
     return kernelM("kernel must be odd for same padding");
@@ -1027,6 +1319,34 @@ pub fn conv2dSame(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
         x += 4;
       }
     }
+    while x < w {
+      out.data[oBase + x] = sameCell(input, kernel, k, pad, y, x);
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// The baseline arm of the `conv2dSame` pair: under a build whose features
+// list omits `simd` this is the `conv2dSame` the unit offers — `sameCell`
+// for every cell, the same ky-then-kx ascending multiply-add chain (the
+// zero-padding skips included) the accelerated arm's lanes take on the
+// interior cells.
+#[cfg(not(simd))]
+fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  if k % 2 != 1 {
+    return kernelM("kernel must be odd for same padding");
+  }
+  let pad = (k - 1) / 2;
+  let h = input.rows;
+  let w = input.cols;
+  let mut out = built(h, w);
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
     while x < w {
       out.data[oBase + x] = sameCell(input, kernel, k, pad, y, x);
       x += 1;
@@ -1124,8 +1444,25 @@ pub fn maxpool2d(input: Matrix) -> Result[Matrix, NnErr] {
 /// accumulates its own column over the same ascending rows, so every lane
 /// lands the scalar left-to-right order bit for bit. The last cols % 4
 /// columns stay scalar; the Unchecked window spelling is dead-checked by
-/// j + 4 <= cols (every row window sits inside gradOut.data).
+/// j + 4 <= cols (every row window sits inside gradOut.data). The
+/// accelerated arm of the capability pair: the body is one call into the
+/// private `denseBackwardImpl` pair — the baseline the same walk with the
+/// db loop scalar only (the dW and dX legs call the paired `matmul`
+/// either way).
 pub fn denseBackward(
+  input: Matrix,
+  weights: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  denseBackwardImpl(input, weights, gradOut)
+}
+
+// The accelerated/baseline pair behind `denseBackward` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn denseBackwardImpl(
   input: Matrix,
   weights: Matrix,
   gradOut: Matrix,
@@ -1163,6 +1500,42 @@ pub fn denseBackward(
     db.push(acc.f32x4ExtractLane(3));
     j += 4;
   }
+  while j < cols {
+    let mut acc: f32 = 0.0;
+    let mut r = 0;
+    while r < rows {
+      acc += gradOut.data[r * cols + j];
+      r += 1;
+    }
+    db.push(acc);
+    j += 1;
+  }
+  let dX = matmul(gradOut, transpose(weights))?;
+  Result.Ok((dW, db, dX))
+}
+
+// The baseline arm of the `denseBackward` pair: under a build whose
+// features list omits `simd` this is the `denseBackward` the unit offers —
+// the same shapes-and-errors law, the dW and dX legs through the paired
+// `matmul`, and the db walk scalar per column over the same ascending
+// rows.
+#[cfg(not(simd))]
+fn denseBackwardImpl(
+  input: Matrix,
+  weights: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  if weights.rows != input.cols {
+    return shapeDW("inner dimensions do not match");
+  }
+  if gradOut.rows != input.rows || gradOut.cols != weights.cols {
+    return shapeDW("upstream gradient does not match the output shape");
+  }
+  let dW = matmul(transpose(input), gradOut)?;
+  let mut db: Array[f32] = Array.new();
+  let cols = gradOut.cols;
+  let rows = gradOut.rows;
+  let mut j = 0;
   while j < cols {
     let mut acc: f32 = 0.0;
     let mut r = 0;
@@ -1349,8 +1722,19 @@ fn betaPow(beta: f32, t: i32) -> f64 {
 /// splat once, then f32x4Mul and f32x4Sub — the same two IEEE operations
 /// per lane in the scalar order, so every cell lands the scalar bits. The
 /// last n % 4 cells stay scalar (the add doc carries the window law the
-/// walk shares).
+/// walk shares). The accelerated arm of the capability pair: the body is
+/// one call into the private `sgdStepImpl` pair, whose baseline arm is the
+/// plain scalar loop.
 pub fn sgdStep(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
+  sgdStepImpl(param, grad, lr)
+}
+
+// The accelerated/baseline pair behind `sgdStep` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
   if !sameShape(param, grad) {
     return shapeM("shapes differ");
   }
@@ -1375,6 +1759,24 @@ pub fn sgdStep(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
   Result.Ok(out)
 }
 
+// The baseline arm of the `sgdStep` pair: under a build whose features
+// list omits `simd` this is the `sgdStep` the unit offers — the plain
+// scalar loop, the same scale-then-subtract per cell.
+#[cfg(not(simd))]
+fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
+  if !sameShape(param, grad) {
+    return shapeM("shapes differ");
+  }
+  let mut out = built(param.rows, param.cols);
+  let n = param.rows * param.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = param.data[i] - lr * grad.data[i];
+    i += 1;
+  }
+  Result.Ok(out)
+}
+
 /// One momentum SGD step, the state passed in and out (the TRAINING LAW):
 /// velocity' = mu * velocity + grad, then param' = param - lr * velocity'
 /// — the UPDATED velocity drives the step (PyTorch's convention). Both
@@ -1387,8 +1789,26 @@ pub fn sgdStep(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
 /// f32x4Mul/f32x4Sub for the step — the same IEEE operations per lane in
 /// the scalar order (the updated velocity lane feeds the step lane), so
 /// both answers land the scalar bits. The last n % 4 cells stay scalar
-/// (the add doc carries the window law the walk shares).
+/// (the add doc carries the window law the walk shares). The accelerated
+/// arm of the capability pair: the body is one call into the private
+/// `sgdMomentumStepImpl` pair, whose baseline arm is the plain scalar
+/// loop.
 pub fn sgdMomentumStep(
+  param: Matrix,
+  grad: Matrix,
+  velocity: Matrix,
+  lr: f32,
+  mu: f32,
+) -> Result[(Matrix, Matrix), NnErr] {
+  sgdMomentumStepImpl(param, grad, velocity, lr, mu)
+}
+
+// The accelerated/baseline pair behind `sgdMomentumStep` (the capability pair law):
+// one name per private kernel, the build's features list picks the arm,
+// and the results are identical — tools/capabilities.test.mjs runs the
+// unit's drivers under both builds.
+#[cfg(simd)]
+fn sgdMomentumStepImpl(
   param: Matrix,
   grad: Matrix,
   velocity: Matrix,
@@ -1416,6 +1836,34 @@ pub fn sgdMomentumStep(
     );
     i += 4;
   }
+  while i < n {
+    let v = mu * velocity.data[i] + grad.data[i];
+    nextV.data[i] = v;
+    nextP.data[i] = param.data[i] - lr * v;
+    i += 1;
+  }
+  Result.Ok((nextP, nextV))
+}
+
+// The baseline arm of the `sgdMomentumStep` pair: under a build whose
+// features list omits `simd` this is the `sgdMomentumStep` the unit
+// offers — the plain scalar loop, the same velocity-then-step chain per
+// cell (the updated velocity drives the step).
+#[cfg(not(simd))]
+fn sgdMomentumStepImpl(
+  param: Matrix,
+  grad: Matrix,
+  velocity: Matrix,
+  lr: f32,
+  mu: f32,
+) -> Result[(Matrix, Matrix), NnErr] {
+  if !sameShape(param, grad) || !sameShape(param, velocity) {
+    return shapeDD("shapes differ");
+  }
+  let mut nextV = built(param.rows, param.cols);
+  let mut nextP = built(param.rows, param.cols);
+  let n = param.rows * param.cols;
+  let mut i = 0;
   while i < n {
     let v = mu * velocity.data[i] + grad.data[i];
     nextV.data[i] = v;

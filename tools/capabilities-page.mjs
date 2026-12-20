@@ -14,9 +14,16 @@
  *
  *   node tools/capabilities-page.mjs
  *
- * to re-render. The engine cross-reference is cheap on purpose: the wasm
- * tiers are probeable per engine (docs/engine-matrix.md owns that grid), so
- * the page links it instead of copying it — one tier, one grid, one law.
+ * to re-render.
+ *
+ * THE ENGINE CROSS. The unit matrix is crossed with the engine matrix
+ * (todo 19): ENGINE_GRID commits the three engines this repo tests — the
+ * rows docs/engine-matrix.md publishes, answered by the glue's own probe
+ * bytes (tools/enginematrix.mjs re-answers the grid live on any machine) —
+ * and `engineCross` derives, per engine, the units whose maximal tier set
+ * the engine refuses. The committed grid cannot drift from the probes:
+ * tools/capabilities.test.mjs re-answers the Node row in-process (and the
+ * wasmtime row when one is on PATH) and holds these cells to the answers.
  */
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -32,6 +39,75 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 
 const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
+
+/**
+ * The engine rows the repo tests, exactly the grid docs/engine-matrix.md
+ * publishes: per engine, per probeable tier, the probe answer; the tiers
+ * with no probe (the import-shaped reserved ones) spell "n/a" and the
+ * engine answers at instantiate. A NO cell is what the tier law's named
+ * refusal acts on — the grid is the law's data, not a defect list.
+ */
+export const ENGINE_GRID = [
+  {
+    name: "Node (in-process WebAssembly)",
+    probes: {
+      simd: true,
+      "relaxed-simd": true,
+      threads: true,
+      "tail-call": true,
+      memory64: true,
+    },
+  },
+  {
+    name: "wasmtime (the parity sweep's reference runtime)",
+    probes: {
+      simd: true,
+      "relaxed-simd": true,
+      threads: true,
+      "tail-call": true,
+      memory64: true,
+    },
+  },
+  {
+    name: "Chrome / Chromium (headless, the browser legs)",
+    probes: {
+      simd: true,
+      "relaxed-simd": true,
+      threads: true,
+      "tail-call": true,
+      memory64: true,
+    },
+  },
+];
+
+/** The tiers the probe table carries, in canonical order. */
+const PROBEABLE = [
+  "simd",
+  "relaxed-simd",
+  "threads",
+  "tail-call",
+  "memory64",
+  "js-promise-integration",
+];
+
+/**
+ * The engine cross over the unit rows: per engine, the units whose maximal
+ * tier set the engine's probe row does not answer, each with the missing
+ * tiers. A host group never appears here — a group is the host's binding
+ * business, not the engine's, and the page says so next to this list.
+ */
+export function engineCross(rows) {
+  return ENGINE_GRID.map((engine) => {
+    const refused = [];
+    for (const row of rows) {
+      const missing = PROBEABLE.filter(
+        (tier) => row.features.includes(tier) && engine.probes[tier] !== true,
+      );
+      if (missing.length > 0) refused.push({ unit: row.unit, missing });
+    }
+    return { engine: engine.name, probes: engine.probes, refused };
+  });
+}
 
 /** The std units, in sorted stem order — the page's row order. */
 export function stdUnits() {
@@ -59,6 +135,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
 
   const tierColumns = [...WASM_FEATURES];
   const groupColumns = [...HOST_GROUP_NAMES];
+  const cross = engineCross(rows);
   const lines = [];
   lines.push("# The capability matrix");
   lines.push("");
@@ -71,9 +148,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("the empty import object on any baseline engine. The matrix is the");
   lines.push("source-level maximal reading; a build's `[build].features` list picks");
   lines.push("which cfg'd bodies compile, and the compiled module's `rho_abi` section");
-  lines.push("records the build-shaped union (ABI v6), probeable per engine — the");
-  lines.push("tier grid lives in [the engine matrix](engine-matrix.md), which this");
-  lines.push("page links instead of copying: one tier, one grid, one law.");
+  lines.push("records the build-shaped union (ABI v6).");
   lines.push("");
   lines.push("Regenerate with `node tools/capabilities-page.mjs` after changing a std");
   lines.push("unit — `tools/capabilities.test.mjs` fails when this file and the");
@@ -108,8 +183,49 @@ export function renderCapabilitiesPage(units = stdUnits()) {
     "- The host groups (`clock`, `canvas`, `audio`, `crypto`, `console`, `stream`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The `std/host`-bound units say which; every other unit reads none.",
   );
   lines.push(
-    "- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked example is std/image's `copyRow16` — the accelerated arm under `#[cfg(simd)]`, the byte-identical baseline under `#[cfg(not(simd))]`, both pinned.",
+    "- Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are std/image's row copies (`copyRow16`, `addPrevRow16`) and std/nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.",
   );
+  lines.push("");
+  lines.push("## The engines");
+  lines.push("");
+  lines.push("The matrix above is crossed with [the engine matrix](engine-matrix.md)");
+  lines.push("(which owns the tier grid and its probe law): an engine runs a unit");
+  lines.push("when its probe row answers yes to every tier the unit's maximal set");
+  lines.push("names — a tier it refuses is a named refusal at validate or");
+  lines.push("instantiate, never a bare compile error. The host groups are not the");
+  lines.push("engine's half of the answer: an engine never binds a group, the host");
+  lines.push("around it does (`rho run` and the site's run paths bind the built-in");
+  lines.push("groups, crypto where the platform carries it; `instantiateRho` binds");
+  lines.push("what the caller passes). The grid below is the probes' own answers");
+  lines.push("for the engines this repo tests — `tools/capabilities.test.mjs` holds");
+  lines.push("these cells to the live Node probes (and the wasmtime row when one is");
+  lines.push("on PATH), and `node tools/enginematrix.mjs` re-answers the grid on any");
+  lines.push("machine.");
+  lines.push("");
+  lines.push(
+    `| Engine | ${PROBEABLE.join(" | ")} |`,
+  );
+  lines.push(
+    `| --- | ${PROBEABLE.map(() => ":---:").join(" | ")} |`,
+  );
+  for (const row of cross) {
+    const cells = PROBEABLE.map((tier) =>
+      row.probes[tier] === true ? "yes" : row.probes[tier] === false ? "NO" : "n/a — no probe",
+    );
+    lines.push(`| ${row.engine} | ${cells.join(" | ")} |`);
+  }
+  lines.push("");
+  for (const row of cross) {
+    if (row.refused.length === 0) {
+      lines.push(
+        `- **${row.engine}** — every unit in the matrix runs: the row answers yes to every tier the units name (the pure rows instantiate from the empty import object).`,
+      );
+    } else {
+      lines.push(
+        `- **${row.engine}** — refuses by tier: ${row.refused.map((r) => `\`${r.unit}\` (needs ${r.missing.join(", ")})`).join(", ")}; every other unit in the matrix runs.`,
+      );
+    }
+  }
   lines.push("");
   return lines.join("\n");
 }

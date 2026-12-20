@@ -176,10 +176,11 @@
 /// ```
 
 // THE ROW COPIES. One pixel run moves whole AND lands in an already-sized
-// buffer: the PNG defilter's row fetch (copyRow16 — the unit's one
-// baseline-plus-accelerated pair, the accelerated arm under #[cfg(simd)]
+// buffer: the PNG defilter's row fetch (copyRow16 — one of the unit's two
+// baseline-plus-accelerated pairs, the accelerated arm under #[cfg(simd)]
 // through 16-byte std/simd windows into `cur`, the baseline under
-// #[cfg(not(simd))] byte for byte identical). The push-built copies — the PPM raster,
+// #[cfg(not(simd))] byte for byte identical; the other pair is the Up-row
+// add addPrevRow16 beside it). The push-built copies — the PPM raster,
 // `crop`'s and `flipV`'s rows — measured SLOWER as zero-fill-then-window
 // stores (filling the output so the window stores have their length costs
 // about as much as the copy itself, ~0.7x end to end), so they keep the
@@ -1048,10 +1049,60 @@ fn copyRow16(mut dst: Bytes, src: Bytes, srcOff: i32, len: i32) {
   }
 }
 
+// The defilter's Up-row add (filter type 2: every byte of `cur` gains the
+// byte above it, mod 256) — the unit's second accelerated kernel, in BOTH
+// shapes, the same pair law as copyRow16. The accelerated arm moves 16
+// bytes per step through std/simd's i32x4 windows and adds per BYTE inside
+// each lane with the SWAR form
+//   z = ((a & 0x7f7f7f7f) + (b & 0x7f7f7f7f)) ^ ((a ^ b) & 0x80808080):
+// clearing each byte's high bit before the add keeps every 7-bit pair-sum
+// at or below 0xfe, so no carry ever crosses a byte boundary inside a lane,
+// and the xor restores the result byte's top bit — that bit of the true
+// mod-256 sum is bit7(a) ^ bit7(b) ^ carry(al + bl), and the masked sum's
+// own top bit IS that carry — so every byte lands exactly the sum the
+// scalar loop computes, byte for byte. The equality pin drives a 65 541-
+// wide Up-filtered PNG whose second row walks all 65 536 byte pairs
+// through the add, under both builds, against the fixture's own
+// recurrence. The Unchecked windows stay in bounds the copyRow16 way:
+// x + 16 <= len, and `cur` and `prev` are the same row length. The
+// baseline arm is the scalar loop itself, so a no-simd build compiles the
+// unit pure — no std/simd import, no v128 byte anywhere — and
+// instantiates from the empty import object.
+#[cfg(simd)]
+fn addPrevRow16(mut cur: Bytes, prev: Bytes, len: i32) {
+  let low = simd.i32x4Splat(0x7f7f7f7f);
+  let high = simd.i32x4Splat(0x80808080u32 as i32);
+  let mut x = 0;
+  while x + 16 <= len {
+    let a = cur.loadI32x4Unchecked(x);
+    let b = prev.loadI32x4Unchecked(x);
+    let z = simd.i32x4Xor(
+      simd.i32x4Add(simd.i32x4And(a, low), simd.i32x4And(b, low)),
+      simd.i32x4And(simd.i32x4Xor(a, b), high),
+    );
+    cur.storeI32x4Unchecked(x, z);
+    x += 16;
+  }
+  while x < len {
+    cur[x] = cur[x] + prev[x];
+    x += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn addPrevRow16(mut cur: Bytes, prev: Bytes, len: i32) {
+  let mut x = 0;
+  while x < len {
+    cur[x] = cur[x] + prev[x];
+    x += 1;
+  }
+}
+
 // One scanline of the inflated stream copied into `cur` (copyRow16, the
 // pair above — the build's features list picks the arm) and de-filtered in
-// place against `prev`. Answers the filter type, or -1 for an illegal one
-// (the caller reports it at the row's own stream offset).
+// place against `prev` (the Up filter rides the addPrevRow16 pair). Answers
+// the filter type, or -1 for an illegal one (the caller reports it at the
+// row's own stream offset).
 fn defilterRow(
   mut cur: Bytes,
   prev: Bytes,
@@ -1074,11 +1125,7 @@ fn defilterRow(
     }
   } else {
     if ft == 2 {
-      x = 0;
-      while x < rowBytesI {
-        cur[x] = cur[x] + prev[x];
-        x += 1;
-      }
+      addPrevRow16(cur, prev, rowBytesI);
     } else {
       if ft == 3 {
         x = 0;
