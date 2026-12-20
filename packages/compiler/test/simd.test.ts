@@ -251,7 +251,11 @@ describe("SIMD arithmetic executes per lane", () => {
     // cannot distinguish them. Byte composition is little-endian.
     const { stdout, ok } = await runMain(`
       fn bits(b: Bytes, byteIndex: i32) -> i32 {
-        return b.get(byteIndex) + b.get(byteIndex + 1) * 256 + b.get(byteIndex + 2) * 65536 + b.get(byteIndex + 3) * 16777216;
+        let v0 = b.get(byteIndex) as i32;
+        let v1 = b.get(byteIndex + 1) as i32;
+        let v2 = b.get(byteIndex + 2) as i32;
+        let v3 = b.get(byteIndex + 3) as i32;
+        return v0 + v1 * 256 + v2 * 65536 + v3 * 16777216;
       }
       fn main() -> i32 {
         let zeros = (0.0f32).f32x4Splat();
@@ -622,7 +626,11 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
     // lane grid and still round-trip bit-exactly through the byte law.
     const { stdout, ok } = await runMain(`
       fn word(b: Bytes, i: i32) -> i32 {
-        return b.get(i) + b.get(i + 1) * 256 + b.get(i + 2) * 65536 + b.get(i + 3) * 16777216;
+        let v0 = b.get(i) as i32;
+        let v1 = b.get(i + 1) as i32;
+        let v2 = b.get(i + 2) as i32;
+        let v3 = b.get(i + 3) as i32;
+        return v0 + v1 * 256 + v2 * 65536 + v3 * 16777216;
       }
       fn main() -> i32 {
         let mut bs = Bytes.new();
@@ -669,7 +677,11 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
     // the fitting tail of a not-multiple-of-4 length is no exception.
     const { stdout, ok } = await runMain(`
       fn word(b: Bytes, i: i32) -> i32 {
-        return b.get(i) + b.get(i + 1) * 256 + b.get(i + 2) * 65536 + b.get(i + 3) * 16777216;
+        let v0 = b.get(i) as i32;
+        let v1 = b.get(i + 1) as i32;
+        let v2 = b.get(i + 2) as i32;
+        let v3 = b.get(i + 3) as i32;
+        return v0 + v1 * 256 + v2 * 65536 + v3 * 16777216;
       }
       fn main() -> i32 {
         // Array[f32]: checked and unchecked read the same window; the store

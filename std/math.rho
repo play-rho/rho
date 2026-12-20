@@ -180,7 +180,7 @@ fn fromBits(hi: i32, lo: i32) -> f64 {
 
 fn fromBitsAbs(hi: i32, lo: i32) -> f64 {
   let eField = hi >> 20 & 0x7FF;
-  let frac = (hi & 0xFFFFF) as i64 << 32 | (lo & 0xFFFFFFFF) as i64 & 0xFFFFFFFF;
+  let frac = (hi & 0xFFFFF) as i64 << 32 | lo as i64 & 0xFFFFFFFF;
   if eField == 0 {
     if frac == 0 {
       return 0.0;
@@ -1444,7 +1444,7 @@ pub fn fmod(x: f64, y: f64) -> f64 {
   } else {
     let hx = hiBits(x);
     let lx = loBits(x);
-    mx = (hx & 0xFFFFF) as i64 << 32 | (lx & 0xFFFFFFFF) as i64 & 0xFFFFFFFF | 4503599627370496;
+    mx = (hx & 0xFFFFF) as i64 << 32 | lx as i64 & 0xFFFFFFFF | 4503599627370496;
     ex = (hx >> 20 & 0x7FF) - 1075;
   }
   if ayAbs < smallestNormal {
@@ -1453,7 +1453,7 @@ pub fn fmod(x: f64, y: f64) -> f64 {
   } else {
     let hy = hiBits(y);
     let ly = loBits(y);
-    my = (hy & 0xFFFFF) as i64 << 32 | (ly & 0xFFFFFFFF) as i64 & 0xFFFFFFFF | 4503599627370496;
+    my = (hy & 0xFFFFF) as i64 << 32 | ly as i64 & 0xFFFFFFFF | 4503599627370496;
     ey = (hy >> 20 & 0x7FF) - 1075;
   }
 

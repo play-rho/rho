@@ -240,7 +240,7 @@ fn sha256Digest(m: Bytes) -> Bytes {
     i = 0;
     while i < 16 {
       let at = base + i * 4;
-      w[i] = m[at] << 24 | m[at + 1] << 16 | m[at + 2] << 8 | m[at + 3];
+      w[i] = m[at] << 24 | m[at + 1] << 16 | m[at + 2] << 8 | m[at + 3] as i32;
       i += 1;
     }
     i = 16;
@@ -624,7 +624,7 @@ pub fn hmacSha256(key: Bytes, msg: Bytes) -> Bytes {
   let mut inner: Bytes = Bytes.new(block + msg.len());
   let mut i = 0;
   while i < block {
-    inner.push(kb[i] ^ 0x36);
+    inner.push(kb[i] as i32 ^ 0x36);
     i += 1;
   }
   i = 0;
@@ -636,7 +636,7 @@ pub fn hmacSha256(key: Bytes, msg: Bytes) -> Bytes {
   let mut outer: Bytes = Bytes.new(block + 32);
   i = 0;
   while i < block {
-    outer.push(kb[i] ^ 0x5C);
+    outer.push(kb[i] as i32 ^ 0x5C);
     i += 1;
   }
   i = 0;
@@ -661,7 +661,7 @@ pub fn hmacSha512(key: Bytes, msg: Bytes) -> Bytes {
   let mut inner: Bytes = Bytes.new(block + msg.len());
   let mut i = 0;
   while i < block {
-    inner.push(kb[i] ^ 0x36);
+    inner.push(kb[i] as i32 ^ 0x36);
     i += 1;
   }
   i = 0;
@@ -673,7 +673,7 @@ pub fn hmacSha512(key: Bytes, msg: Bytes) -> Bytes {
   let mut outer: Bytes = Bytes.new(block + 64);
   i = 0;
   while i < block {
-    outer.push(kb[i] ^ 0x5C);
+    outer.push(kb[i] as i32 ^ 0x5C);
     i += 1;
   }
   i = 0;
@@ -710,7 +710,7 @@ pub fn ctEqual(a: Bytes, b: Bytes) -> bool {
   let n = a.len();
   let mut i = 0;
   while i < n {
-    diff = diff | a[i] ^ b[i];
+    diff = diff | (a[i] ^ b[i]) as i32;
     i += 1;
   }
   diff == 0

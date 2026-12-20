@@ -234,12 +234,17 @@ describe("constprop: integer exactness (wrap, masks, shifts)", () => {
   });
 
   it("shift counts mask like the wasm instructions; byte results fold masked", async () => {
-    // 1 << 33 is 1 << 1 = 2; byte arithmetic folds to its masked value.
+    // 1 << 33 is 1 << 1 = 2; byte + byte runs in byte and folds to its
+    // masked value (255 + 2 wraps to 1) — an unsuffixed literal adapts to
+    // the byte left operand, while a byte widened by an i32 VARIABLE
+    // computes in i32 (257, no mask).
     const value = await runMain(`fn main() -> i32 {
   let shifted = 1 << 33;
   let b: byte = 255;
   let masked = b + 2;
-  if shifted == 2 && masked == 1 { 9 } else { 0 }
+  let other: i32 = 2;
+  let widened = b + other;
+  if shifted == 2 && masked == 1 && widened == 257 { 9 } else { 0 }
 }`);
     assert.equal(value, 9);
   });
@@ -357,7 +362,7 @@ describe("constprop: trap shapes are never folded", () => {
 
   it("MIN / -1 keeps the binop and traps with the overflow record", async () => {
     const source = `fn main() -> i32 {
-  let n = 0 - 2147483648;
+  let n = -2147483648;
   let d = 0 - 1;
   let x = n / d;
   x
@@ -373,13 +378,13 @@ describe("constprop: trap shapes are never folded", () => {
 
   it("MIN % -1 is not a trap: wasm defines it to 0, and it folds", async () => {
     const value = await runMain(`fn main() -> i32 {
-  let n = 0 - 2147483648;
+  let n = -2147483648;
   let d = 0 - 1;
   n % d
 }`);
     assert.equal(value, 0);
     const result = compile(`fn main() -> i32 {
-  let n = 0 - 2147483648;
+  let n = -2147483648;
   let d = 0 - 1;
   n % d
 }`);

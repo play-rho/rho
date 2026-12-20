@@ -644,6 +644,31 @@ export function isFloatLike(type: RhoType): boolean {
   return type.kind === "prim" && (type.name === "f32" || type.name === "f64");
 }
 
+/**
+ * The implicit widening lattice, one edge per lossless crossing:
+ * `byte -> i32 -> i64`, `byte -> i64`, and `f32 -> f64`. An integer never
+ * widens into a float and `char` never joins the lattice — those crossings
+ * lose or reinterpret information, so they stay explicit under `as`.
+ * Returns the target primitive when the edge exists, so callers can widen
+ * through it; every other pair answers undefined.
+ */
+export function wideningTarget(from: RhoType, to: RhoType): PrimType | undefined {
+  if (from.kind !== "prim" || to.kind !== "prim") return undefined;
+  switch (from.name) {
+    case "byte":
+      if (to.name === "i32" || to.name === "i64") return to;
+      return undefined;
+    case "i32":
+      if (to.name === "i64") return to;
+      return undefined;
+    case "f32":
+      if (to.name === "f64") return to;
+      return undefined;
+    default:
+      return undefined;
+  }
+}
+
 /** Whether a value of this type can be embedded in a string with `${...}` (every primitive but unit and V128). */
 export function isFormattable(type: RhoType): boolean {
   if (type.kind === "prim" && type.name === "v128") return false; // print/interp refused loudly

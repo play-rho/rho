@@ -134,16 +134,16 @@
           <ul class="spec-list">
             <li>
               整数：<code>i32</code>、<code>i64</code>。整数字面量接受 <code>_</code> 分隔符和类型
-              后缀（<code>42i64</code>、<code>200byte</code>），并按后缀做范围检查——
-              <code>256byte</code> 与 <code>9_223_372_036_854_775_808i64</code> 都是错误。
+              后缀（<code>42i64</code>、<code>200byte</code>），并按有符号范围检查——
+              <code>i32</code> 容纳 <code>-2147483648..2147483647</code>，<code>i64</code> 容纳
+              <code>-9223372036854775808..9223372036854775807</code>，<code>byte</code> 容纳
+              <code>0..255</code>——超出其类型范围的字面量是一个点名该范围的错误。
               <ul>
                 <li>
-                  <code>i32</code> 的检查承认一个回绕窗口：字面量可以书写
-                  <code>-2^31 .. 2^32-1</code> 中的任何值，超过 <code>2^31-1</code> 的值按二补数
-                  回绕（<code>2147483648</code> 是 <code>-2147483648</code>，
-                  <code>4294967295</code> 是 <code>-1</code>）。<code>i64</code> 没有这个窗口——
-                  它的范围就是有符号范围，所以它的最小值要写成
-                  <code>-9223372036854775807i64 - 1</code>。
+                  没有回绕窗口：<code>2147483648</code> 不是 <code>-2147483648</code>，
+                  它是错误。一元负号在范围检查之前折入它前缀的整数字面量，所以每个最小值
+                  都能直接书写：<code>-2147483648</code> 与 <code>-9223372036854775808i64</code>
+                  编译成它们的类型原本无法企及的值。
                 </li>
                 <li>
                   后缀也可以贴在十六进制字面量上：完整单词形的后缀（<code>0xFFbyte</code>、
@@ -156,6 +156,8 @@
               <code>byte</code>：无符号 8 位。byte 操作数的每个算术结果都被掩码到低 8 位——
               <code>200 + 100</code> 是 <code>44</code>，<code>0 - 1</code> 是 <code>255</code>，
               <code>200 &lt;&lt; 1</code> 是 <code>144</code>——而 <code>&gt;&gt;</code> 从左侧移入零。
+              只有当两个操作数都是 byte 时掩码才是 byte 法则：下面的扩宽会把 byte 操作数
+              抬进 <code>i32</code>/<code>i64</code> 表达式，那里的算术按更宽的宽度无掩码运行。
             </li>
             <li>浮点：<code>f32</code>、<code>f64</code>。</li>
             <li>
@@ -165,9 +167,18 @@
             </li>
           </ul>
           <p>
-            任何类型都不隐式转换：<code>i32</code> 与 <code>i64</code> 不能在同一个表达式里混用，
-            整数字面量的类型来自它的后缀或它周围的上下文。数值转换用 <code>as</code> 显式完成
-            （见第 3 节的转换表）。
+            有一种转换不需要写出：无损扩宽。<code>byte</code> 值扩宽到 <code>i32</code> 或
+            <code>i64</code>，<code>i32</code> 值扩宽到 <code>i64</code>，<code>f32</code> 值
+            扩宽到 <code>f64</code>——只要它流入更宽的槽位：<code>+ - * / %</code> 或比较
+            （<code>&lt; &lt;= &gt; &gt;= == !=</code>)的任一操作数、移位的左侧、实参、
+            <code>let</code> 或赋值的值、返回值、字段初始化器。插入的扩宽不会改变值，
+            只改变宽度；收窄方向相反，仍用 <code>as</code> 显式完成（见第 3 节的转换表）。
+            边界：整数与浮点从不隐式混用，<code>char</code> 与整数同样不混用；按位三个运算符
+            （<code>&amp;</code>、<code>|</code>、<code>^</code>）保持两侧同型；泛型
+            <code>T</code> 永不扩宽；集合要求元素类型精确一致；复合赋值只把值扩宽进槽位；
+            只靠扩宽才可达的重载成员输给任何精确匹配的成员——两个都只靠扩宽才可达的成员
+            是歧义错误。当显式 <code>as T</code> 重复了扩宽在该处已经完成的事，
+            <code>rho lint</code> 报告 W0212，其修复删除该转换。
           </p>
 
           <h3 id="types-simd">SIMD 向量：<code>V128</code></h3>
@@ -443,7 +454,7 @@ fn main() -> i32 {
           </p>
           <p>
             读作用于 <code>Array[T]</code>（给出元素）和 <code>Bytes</code>（给出
-            <code>0..255</code> 的 <code>i32</code>）；写对两者都适用——<code>Bytes</code> 写
+            <code>byte</code>——与 <code>.get(i)</code> 回答的值相同）；写对两者都适用——<code>Bytes</code> 写
             只存值的低八位，因此复合形式在字节边界处的回绕与 <code>push</code> 完全一致。
             与 <code>set</code> 一样，索引写不要求持有集合的绑定带 <code>mut</code>：发生
             变异的是数组或缓冲对象本身。
@@ -795,7 +806,9 @@ fn main() -> i32 {
           </p>
           <ul class="spec-list">
             <li>
-              <code>==</code> 与 <code>!=</code> 比较两个同类型的可比较值：数值类型、
+              <code>==</code> 与 <code>!=</code> 比较两个同类型的可比较值：数值类型（扩宽后
+              单一宽度——<code>byte</code> 计数与 <code>i32</code> 下标按 <code>i32</code>
+              比较）、
               <code>byte</code>、<code>char</code>、<code>bool</code> 与 <code>string</code>；
               带 <code>impl Eq</code> 的用户结构体或枚举（见下）；每个元素类型都支持的
               元组——逐元素进行，穿过嵌套元组递归，字符串元素按内容比较；以及同一元素法则
@@ -808,7 +821,8 @@ fn main() -> i32 {
               没有 <code>Eq</code> impl 的结构体/枚举）不能比较。
             </li>
             <li>
-              <code>&lt;</code> 及其伙伴需要两个同数值类型的值、两个 <code>char</code>、两个
+              <code>&lt;</code> 及其伙伴需要两个扩宽后同一宽度的数值（扩宽使
+              <code>byte &lt; i32</code> 与 <code>i32 &lt; i64</code> 良构）、两个 <code>char</code>、两个
               <code>Bytes</code> 缓冲，或两个带 <code>impl Cmp</code>（见下）的用户结构体/枚举的值——用户类型的运算符把
               impl 方法的 i32 结果与零比较。<code>Bytes</code> 上的比较是内建的字典序字节序：第一个不同的字节按无符号值分出先后，前缀并列时更短的缓冲排在前——标准的字节串序，与
               <code>==</code> 按字节比较的同一内容法则。<code>Array[T]</code>
@@ -822,8 +836,11 @@ fn main() -> i32 {
               <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>&lt;&lt;</code>,
               <code>&gt;&gt;</code> 作用于 <code>i32</code>、<code>i64</code> 与
               <code>byte</code>。<code>&gt;&gt;</code> 在 <code>i32</code>/<code>i64</code> 上
-              是算术移位（符号扩展），在 <code>byte</code> 上是逻辑移位（补零）。移位计数可以
-              是任何整数类型，且不会被强转到左操作数的类型；整数字面量计数即使在
+              是算术移位（符号扩展），在 <code>byte</code> 上是逻辑移位（补零）。按位三个
+              运算符两侧同型——扩宽不适用于它们，失配错误会提示转换。当计数比左侧更宽时，
+              移位会扩宽它的左操作数（<code>byte &lt;&lt; i32</code> 是 <code>i32</code> 移位，
+              <code>i32 &lt;&lt; i64</code> 是 <code>i64</code> 移位）；计数本身永不强转，
+              可以是任何整数类型；整数字面量计数即使在
               <code>i64</code> 左操作数旁边也保持自己的 <code>i32</code>。
             </li>
           </ul>
@@ -1164,7 +1181,9 @@ fn main() -> i32 {
           <p>
             同一模块内共享名字的多个 <code>fn</code> 声明构成一个重载集（impl 方法绝不加入
             ——它的名字在每个类型上保持唯一）。调用在编译期解析：先按调用的实参数量筛选
-            候选，再按精确的参数类型——rho 没有隐式转换，所以转换是实参选择另一成员的方式。
+            候选，再按每个成员的参数接纳实参的方式排名——精确的参数类型（字面量的重新推断
+            也算精确）记 0，槽位只靠无损扩宽才接纳实参记 1——最优排名获胜：精确成员胜过
+            扩宽成员，而两个都只靠扩宽才可达的成员是歧义错误。
             运行期没有任何分发：每个成员降级为自己的内部函数，每个调用点发射它所解析到的
             成员的直接调用。
           </p>

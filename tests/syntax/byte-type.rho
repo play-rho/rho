@@ -9,7 +9,8 @@ fn main() -> i32 {
   let b: byte = 100;
   let s = test.eqI32(s, "every arithmetic result masks to the low 8 bits", 44, (a + b) as i32);
   let s = test.eqI32(s, "a byte subtraction wraps below zero", 255, (0byte - 1byte) as i32);
-  let s = test.eqI32(s, "a shifted byte masks the same way", 144, (a << 1) as i32);
+  let s = test.eqI32(s, "a byte-count shift masks the same way", 144, (a << 1byte) as i32);
+  let s = test.eqI32(s, "an i32-count shift widens the byte: no mask", 400, a << 1);
   let s = test.eqI32(s, ">> shifts zeros in from the left", 100, (200byte >> 1) as i32);
   let s = test.eqI32(s, "byte literals carry the byte suffix", 255, 0xFFbyte as i32);
   let s = test.eqBool(s, "bytes compare by value", true, a == 200byte);

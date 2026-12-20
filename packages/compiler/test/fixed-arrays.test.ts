@@ -555,15 +555,16 @@ describe("fixed arrays: the E0215 index law", () => {
 
   it("computed spellings take the non-constant branch of the same law", () => {
     // The literal law keys on the literal TOKEN: `0 - 1` is a computed
-    // expression and `-1` a unary spelling, so both take the non-constant
-    // branch — the same E0215, naming the same range and alternatives.
+    // expression, so it takes the non-constant branch — the same E0215,
+    // naming the same alternatives. `-1` folds into a negative literal at
+    // parse time, so it takes the out-of-range literal branch instead.
     expectE0215(
       "fn main() -> i32 { let a: [i32; 2] = [1, 2]; a[0 - 1] }",
       "compile-time integer literal",
     );
     expectE0215(
       "fn main() -> i32 { let a: [i32; 2] = [1, 2]; a[-1] }",
-      "compile-time integer literal",
+      "fixed-array index -1 is out of range",
     );
   });
 });

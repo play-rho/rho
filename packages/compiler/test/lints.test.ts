@@ -7,6 +7,7 @@ import {
   MISSING_DOC_LINT_CODE,
   MISSING_MODULE_EXAMPLE_LINT_CODE,
   MANUAL_INDEX_LOOP_LINT_CODE,
+  REDUNDANT_CAST_LINT_CODE,
   missingDocSkeleton,
 } from "../src/index.js";
 import type { Diagnostic } from "../src/span.js";
@@ -375,5 +376,73 @@ describe("the lint voice rides the documented file wherever it compiles", () => 
       scopes: [{ dir: "/work", dependencies: [{ name: "std", root: "/stdtree" }] }],
     });
     assert.equal(codeHits(result.diagnostics, MISSING_DOC_LINT_CODE).length, 1, JSON.stringify(result.diagnostics));
+  });
+});
+
+describe("W0212 redundant-widening-cast", () => {
+  const redundantCastSource = () =>
+    [
+      "fn take(v: i64) -> i64 {",
+      "  v",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let x = 7;",
+      "  let _ = take(x as i64);",
+      "  0",
+      "}",
+    ].join("\n");
+
+  it("the argument cast the widening absorbs warns once, with the deleting fix", () => {
+    const source = redundantCastSource();
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, REDUNDANT_CAST_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    assert.ok(hits[0]!.message.includes("cast to 'i64' is redundant"), hits[0]!.message);
+    // The span is exactly the removable ` as i64` (from the cast's operand
+    // end to the cast's end), so the fix is one deletion.
+    const edits = hits[0]!.fix!.edits;
+    assert.equal(edits.length, 1, JSON.stringify(edits));
+    assert.equal(source.slice(edits[0]!.start, edits[0]!.end), " as i64");
+    const fixed = applyFix(source, hits[0]!);
+    assert.ok(fixed.includes("take(x)"), fixed);
+    // The fixed source compiles and answers the same value.
+    const rerun = compile(fixed);
+    assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
+    return instantiateRho(rerun.wasm!.slice()).then((instance) => {
+      const main = instance.exports.main as () => number;
+      assert.equal(main(), 0);
+    });
+  });
+
+  it("a plain compile stays silent; only the lint voice reports the cast", () => {
+    const result = check(redundantCastSource());
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(codeHits(result.diagnostics, REDUNDANT_CAST_LINT_CODE).length, 0);
+  });
+
+  it("a narrowing cast is not the shape and stays silent", () => {
+    const source = "fn main() -> i32 {\n  let n: i64 = 5;\n  let v: i32 = n as i32;\n  v\n}\n";
+    const result = check(source, { lints: LINTS });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(codeHits(result.diagnostics, REDUNDANT_CAST_LINT_CODE).length, 0);
+  });
+
+  it("a comment between operand and target keeps the warning and drops the fix", () => {
+    const source = [
+      "fn take(v: i64) -> i64 {",
+      "  v",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let x = 7;",
+      "  let _ = take(x /* the seed */ as i64);",
+      "  0",
+      "}",
+    ].join("\n");
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, REDUNDANT_CAST_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    assert.equal(hits[0]!.fix, undefined, "a comment is never deleted text");
   });
 });

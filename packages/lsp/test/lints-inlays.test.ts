@@ -11,6 +11,7 @@ import {
   DISCARDED_RESULT_LINT_CODE,
   FLOAT_EQUALITY_LINT_CODE,
   LspServer,
+  type CodeAction,
   type InlayHint,
   type LspDiagnostic,
   type PublishDiagnosticsParams,
@@ -544,6 +545,72 @@ describe("the reference-cycle lint (W0206)", () => {
 });
 
 // ---------------------------------------------------------------------------
+// W0212 — redundant widening casts (the compiler's lint voice, published here)
+// ---------------------------------------------------------------------------
+
+describe("the redundant-widening-cast lint (W0212)", () => {
+  const URI = "file:///workspace/redundant-cast.rho";
+
+  it("publishes the compiler's W0212 and the fix deletes the cast", () => {
+    const h = createHarness();
+    const source = [
+      "fn take(v: i64) -> i64 {",
+      "  v",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let x = 7;",
+      "  let _ = take(x as i64);",
+      "  0",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    const hits = codeDiagnostics(h, URI, "W0212");
+    assert.equal(hits.length, 1, JSON.stringify(hits));
+    assert.equal(hits[0]!.startLine, 6, "the warning points at the widened argument");
+    assert.match(hits[0]!.message, /redundant/);
+    const actions = h.request("textDocument/codeAction", {
+      textDocument: { uri: URI },
+      range: { start: { line: 6, character: 0 }, end: { line: 6, character: 400 } },
+      context: {
+        diagnostics: h.lastDiagnostics(URI)!.diagnostics.filter((d) => d.range.start.line === 6),
+      },
+    }) as CodeAction[];
+    const fix = actions.find((a) => a.title === "Remove the redundant cast");
+    assert.ok(fix !== undefined, `the removal is offered: ${actions.map((a) => a.title).join("; ")}`);
+    const edit = fix.edit!.changes![URI]![0]!;
+    assert.equal(edit.newText, "", "the fix deletes exactly the ` as i64` range");
+    const lines = source.split("\n");
+    const patched = lines
+      .map((l, i) =>
+        i === edit.range.start.line
+          ? l.slice(0, edit.range.start.character) + edit.newText + l.slice(edit.range.end.character)
+          : l,
+      )
+      .join("\n");
+    assert.match(patched, /take\(x\)/, "the call loses its cast");
+    // Re-opened, the patched source warns nothing: the widening is implicit.
+    h.open(URI, patched);
+    const after = codeDiagnostics(h, URI, "W0212");
+    assert.equal(after.length, 0, JSON.stringify(after));
+  });
+
+  it("a narrowing cast is not redundant and stays silent", () => {
+    const h = createHarness();
+    const source = [
+      "fn main() -> i32 {",
+      "  let n: i64 = 5;",
+      "  let v: i32 = n as i32;",
+      "  v",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    const hits = codeDiagnostics(h, URI, "W0212");
+    assert.equal(hits.length, 0, JSON.stringify(hits));
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The lint voice's allocation law
 // ---------------------------------------------------------------------------
 
@@ -556,15 +623,16 @@ describe("the lint codes' allocation law", () => {
     // `language server`) continue at W0203-W0206, the checker's
     // struct-reference-cycle lint took the next free code, W0207, and the
     // lint command's voice took W0208-W0210 (the two documentation-coverage
-    // lints and the manual-index-loop lint), and the project driver's
-    // module-shadowing warning took W0211.
+    // lints and the manual-index-loop lint), the project driver's
+    // module-shadowing warning took W0211, and the redundant-widening-cast
+    // lint took the next free code, W0212.
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     ).map((row) => Number(row.code.slice(1)));
     assert.deepEqual(
       compilerWarnings,
-      [200, 201, 202, 207, 208, 209, 210, 211],
-      "the checker's warning rows are W0200-W0202, the struct-reference-cycle lint continues at W0207, rho lint's rows take W0208-W0210, and the driver's module-shadowing warning takes W0211",
+      [200, 201, 202, 207, 208, 209, 210, 211, 212],
+      "the checker's warning rows are W0200-W0202, the struct-reference-cycle lint continues at W0207, rho lint's rows take W0208-W0210, the driver's module-shadowing warning takes W0211, and the redundant-widening-cast lint takes W0212",
     );
     const serverLints = DIAGNOSTIC_CODES.filter((row) => row.phase === "language server").map((row) =>
       Number(row.code.slice(1)),

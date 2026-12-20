@@ -120,7 +120,7 @@ pub fn encode(b: Bytes) -> string {
   let n = b.len();
   let mut i = 0;
   while i + 3 <= n {
-    let v = b[i] << 16 | b[i + 1] << 8 | b[i + 2];
+    let v = b[i] as i32 << 16 | b[i + 1] as i32 << 8 | b[i + 2] as i32;
     out += "${alphabet(v >> 18 & 0x3F)}";
     out += "${alphabet(v >> 12 & 0x3F)}";
     out += "${alphabet(v >> 6 & 0x3F)}";

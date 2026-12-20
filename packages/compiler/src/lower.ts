@@ -622,6 +622,12 @@ class Lowerer {
    * intercept again.
    */
   private dynUpcastDepth = 0;
+  /**
+   * Guard around the recursive evaluation of a widened node (see the
+   * evalExpr hook): while the raw value is being lowered, the node's own
+   * widening record must not intercept again.
+   */
+  private widenDepth = 0;
 
   constructor(
     check: CheckResult,
@@ -4630,6 +4636,26 @@ class Lowerer {
    * initialized it when every arm body returns early.
    */
   private evalExpr(expr: Expr, dst: IrLocal | undefined, completedReturns = false): void {
+    // An implicit widening recorded by the checker (the lossless lattice:
+    // byte→i32→i64, byte→i64, f32→f64, inserted at binary operands, call
+    // arguments, stores, returns and field inits): evaluate the raw value
+    // into its own temp, then convert into the wider destination — one hook,
+    // so every lowering path that evaluates the node carries the conversion
+    // (a discarded position skips it; the value dies where it lands). The
+    // depth guard mirrors the dyn upcast's: the recursive evaluation of the
+    // same node takes the raw path.
+    const widening =
+      dst !== undefined && dst.wasm !== "none" && this.widenDepth === 0
+        ? this.check.widenings.get(expr)
+        : undefined;
+    if (widening !== undefined) {
+      const srcTemp = this.newTemp(widening.from, "widenSrc");
+      this.widenDepth++;
+      this.evalExpr(expr, srcTemp, completedReturns);
+      this.widenDepth--;
+      this.emit({ k: "convert", dst: dst!.index, src: srcTemp.index, from: widening.from, to: widening.to });
+      return;
+    }
     // A trait-object upcast recorded by the checker (`expr as dyn Trait` and
     // every implicit flow into a dyn position): evaluate the concrete value
     // into its own temp, then box it — one heap object carrying the vtable

@@ -97,7 +97,7 @@ describe("never-fired refusal diagnostics", () => {
 
   it("rejects a match pattern literal past i32's range (edge: i32 boundary)", () => {
     expectDiag("fn main() -> i32 { let x = 1; match x { 4294967296 => 1, _ => 0 } }", {
-      message: "integer literal 4294967296 is out of range for i32",
+      message: "integer literal 4294967296 is out of range for i32 (-2147483648..2147483647)",
       code: "E0204",
       start: 40,
       end: 50,

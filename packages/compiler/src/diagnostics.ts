@@ -46,7 +46,11 @@
   *   manual-index-loop style lint (W0210). `W0211` stays in the driver's
   *   voice for the module-shadowing lint (the file's imports and bindings
   *   are what the driver sees whole). Lint families take the next
-  *   unallocated number in the warning block under the same rules.
+  *   unallocated number in the warning block under the same rules. `W0212`
+ *   returns to the checker's voice for the redundant-widening-cast lint —
+ *   the checker is what proves a written cast redundant (the consumption
+ *   where its removal is absorbed is the checker's own decision), and the
+ *   lint rides `rho lint` and the language server, never a plain compile.
  *
  * Rule for extension: a new rule takes a new family code (the next free
  * number of its phase's block); a code is never reused; a message joins an
@@ -883,6 +887,25 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       path: "main.rho",
     },
   },
+  {
+    code: "W0212",
+    name: "redundant-widening-cast",
+    phase: "type checker",
+    family: "redundant widening casts",
+    summary:
+      "a scalar cast the implicit widening absorbs: the value already widens to (or already carries) the cast's target where it flows, so the written `as` spells a conversion the language inserts for free",
+    cause:
+      "the program writes `expr as T` at a consumption the checker proved absorbs the removal — a slot the value flows into (a let, an assignment, an argument, a return, a struct field, an index) whose type takes the operand's type through the lossless widening lattice (byte→i32→i64, byte→i64, f32→f64), the operand of a binary operator or comparison whose common width the lattice already supplies, or an identity cast on a type the slot matches exactly. An overload call's argument never reports: there the written cast is resolution-bearing (it picks the member), so its removal changes the call",
+    fix:
+      "remove the cast — write the value alone; `rho lint --fix` and the LSP's quick fix delete the `as T` text (a fix whose region carries a comment is reported without one)",
+    example:
+      "cast to 'i64' is redundant: 'i32' widens to 'i64' implicitly (remove ' as i64'; the language inserts the widening where the value flows)",
+    repro: {
+      source:
+        "fn take(v: i64) -> i64 { v }\nfn main() -> i32 {\n  let x = 7;\n  let _ = take(x as i64);\n  0\n}",
+      lint: true,
+    },
+  },
 ];
 
 /**
@@ -958,8 +981,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "W02",
     phase: "type checker, language server, lint command",
     purpose:
-      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0208-W0210 are `rho lint`'s documentation-coverage and manual-index-loop lints, and W0211 the driver's module-shadowing lint; append-only, so the next lint family takes the table's next code",
-    next: "W0212",
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0208-W0210 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0211 the driver's module-shadowing lint, and W0212 the checker's redundant-widening-cast lint; append-only, so the next lint family takes the table's next code",
+    next: "W0213",
   },
 ];
 

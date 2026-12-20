@@ -48,7 +48,7 @@ fn byteLawEx12() -> i32 {
   if b - a == 156 {
     score += 1;
   }
-  if a << 1 == 144 {
+  if a << 1byte == 144 {
     score += 1;
   }
   if a >> 3 == 25 {

@@ -1,4 +1,4 @@
-// title: integer literals — separators, suffixes, hex and the wrap window
+// title: integer literals — separators, suffixes, hex and the signed ranges
 
 import "std/test";
 
@@ -14,13 +14,13 @@ fn main() -> i32 {
   let s = test.eqF64(s, "a float suffix on hex ends the run the same way", 255.0, 0xFFf64);
   let s = test.eqI32(s, "a run that merely begins like a suffix stays hex", 0xFFBEFF, 0xFFBEFF);
 
-  let s = test.eqI32(s, "the i32 wrap window wraps the top half", -2147483648, 2147483648);
-  let s = test.eqI32(s, "the window's top edge wraps to -1", -1, 4294967295);
+  let s = test.eqI32(s, "the i32 minimum spells directly", -2147483648, -2147483648);
+  let s = test.eqI32(s, "the i32 maximum spells directly", 2147483647, 2147483647);
   let s = test.eqI64(
     s,
-    "i64 has no window; its minimum is written by subtraction",
-    -9223372036854775807i64 - 1,
-    -9223372036854775807i64 - 1,
+    "the i64 minimum folds into the literal behind the unary minus",
+    -9223372036854775808i64,
+    -9223372036854775808i64,
   );
 
   println(test.report(s));

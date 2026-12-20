@@ -584,8 +584,11 @@ describe("float intrinsics: checker rejections", () => {
       `fn main() -> i32 { let x = 2.0; let b: i32 = x.toBits(); return b; }`,
       "mismatch|expected|found",
     );
+    // f32.toBits answers i32; the bits widen losslessly AS A VALUE into an
+    // i64 slot now, but a float slot never takes them (int with float never
+    // mixes).
     rejects(
-      `fn main() -> i64 { let x = 1.5f32; let b: i64 = x.toBits(); return b; }`,
+      `fn main() -> f64 { let x = 1.5f32; let b: f64 = x.toBits(); return b; }`,
       "mismatch|expected|found",
     );
   });

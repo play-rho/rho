@@ -194,7 +194,7 @@ export const SYNTAX_INVENTORY = [
     file: "int-literals.rho",
     group: "types",
     spellings: ["0xFF", "8_000_000", "-9223372036854775808i64"],
-    spec: ["wrap window", "0xFFbyte", "-9223372036854775807i64 - 1"],
+    spec: ["signed ranges", "0xFFbyte", "-9223372036854775808i64"],
     readme: [],
     sections: ["Primitive types"],
   },

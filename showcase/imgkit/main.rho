@@ -122,7 +122,12 @@ fn renderReport(name: string, text: string) -> Result[i32, string] {
 // One thumbnail cell's character: the pixel's brightness band.
 fn thumbChar(img: image.Image, x: i32, y: i32) -> char {
   let at = (y * img.width + x) * 3;
-  let lum = (img.pixels[at] * 299 + img.pixels[at + 1] * 587 + img.pixels[at + 2] * 114) / 1000;
+  // The byte reads widen only to the SAME kind; the luma weights exceed
+  // byte's range, so each read narrows its world explicitly with `as i32`
+  // before the weighted sum runs at i32 width.
+  let lum = (img.pixels[at] as i32 * 299 + img.pixels[at + 1] as i32 * 587 +
+    img.pixels[at + 2] as i32 * 114) /
+    1000;
   let ramp = " .:-=+*#%@";
   let rs = ramp.chars();
   let band = lum * 9 / 255;

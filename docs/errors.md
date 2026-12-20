@@ -33,7 +33,7 @@ commit that adds the raise site.
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
-| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0208-W0210 are `rho lint`'s documentation-coverage and manual-index-loop lints, and W0211 the driver's module-shadowing lint; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0212` |
+| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0208-W0210 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0211 the driver's module-shadowing lint, and W0212 the checker's redundant-widening-cast lint; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0213` |
 
 ## The codes
 
@@ -1533,4 +1533,37 @@ fn main() -> i32 {
 
 ```text
 main.rho:3:7: warning[W0211]: 'lib' shadows the imported module 'lib' — one later use of 'lib.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "lib.rho" as libMod') and spell its uses through the alias
+```
+
+<a id="W0212"></a>
+
+### W0212 — redundant-widening-cast
+
+`W0212` · type checker · redundant widening casts
+
+a scalar cast the implicit widening absorbs: the value already widens to (or already carries) the cast's target where it flows, so the written `as` spells a conversion the language inserts for free
+
+**Cause.** the program writes `expr as T` at a consumption the checker proved absorbs the removal — a slot the value flows into (a let, an assignment, an argument, a return, a struct field, an index) whose type takes the operand's type through the lossless widening lattice (byte→i32→i64, byte→i64, f32→f64), the operand of a binary operator or comparison whose common width the lattice already supplies, or an identity cast on a type the slot matches exactly. An overload call's argument never reports: there the written cast is resolution-bearing (it picks the member), so its removal changes the call
+
+**Fix.** remove the cast — write the value alone; `rho lint --fix` and the LSP's quick fix delete the `as T` text (a fix whose region carries a comment is reported without one)
+
+**Example message.**
+
+```text
+cast to 'i64' is redundant: 'i32' widens to 'i64' implicitly (remove ' as i64'; the language inserts the widening where the value flows)
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn take(v: i64) -> i64 { v }
+fn main() -> i32 {
+  let x = 7;
+  let _ = take(x as i64);
+  0
+}
+```
+
+```text
+main.rho:4:17: warning[W0212]: cast to 'i64' is redundant: 'i32' widens to 'i64' implicitly (remove ' as i64'; the language inserts the widening where the value flows)
 ```

@@ -118,8 +118,8 @@ pub fn encode(b: Bytes, upper: bool) -> string {
   let mut i = 0;
   while i < b.len() {
     let byte = b[i];
-    out += "${digitChar(byte >> 4 & 0xF, upper) as byte as char}";
-    out += "${digitChar(byte & 0xF, upper) as byte as char}";
+    out += "${digitChar(byte as i32 >> 4 & 0xF, upper) as byte as char}";
+    out += "${digitChar(byte as i32 & 0xF, upper) as byte as char}";
     i += 1;
   }
   out

@@ -169,7 +169,7 @@ fn failIdx(msg: string) -> Result[Array[byte], Y4mErr] {
 // The ASCII byte value at i, or -1 past the end.
 fn byteAt(b: Bytes, i: i32) -> i32 {
   if i >= 0 && i < b.len() {
-    b[i]
+    b[i] as i32
   } else {
     -1
   }
@@ -496,7 +496,9 @@ pub fn motionScore(v: Y4m) -> f64 {
     let mut acc: i64 = 0;
     let mut i = 0;
     while i < px {
-      let d = v.frames[a + i] - v.frames[b + i];
+      // The difference runs in i32: a byte - byte product would mask to
+      // its low 8 bits and read 0 - 255 as 1.
+      let d = v.frames[a + i] as i32 - v.frames[b + i] as i32;
       if d < 0 {
         acc -= d as i64;
       } else {

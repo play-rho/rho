@@ -30,7 +30,8 @@
  * browser-safe like the rest of the compiler.
  */
 
-import type { BlockExpr, DestructurePattern, Expr, Item, Module, Pattern, Stmt } from "./ast.js";
+import type { BlockExpr, CastExpr, DestructurePattern, Expr, Item, Module, Pattern, Stmt } from "./ast.js";
+import type { RedundantCast } from "./checker.js";
 import { scanComments, type CommentToken } from "./lexer.js";
 import { docExampleBlocks, isRhoDocBlock, parseDocSections } from "./doc-text.js";
 import { makeWarning, type Diagnostic } from "./span.js";
@@ -43,6 +44,9 @@ export const MISSING_MODULE_EXAMPLE_LINT_CODE = "W0209";
 
 /** The manual-index-loop lint: the `let mut i = 0; while i < xs.len()` shape. */
 export const MANUAL_INDEX_LOOP_LINT_CODE = "W0210";
+
+/** The redundant-widening-cast lint: a scalar cast the implicit widening absorbs. */
+export const REDUNDANT_CAST_LINT_CODE = "W0212";
 
 /** The lint options a compile carries: which modules the lint voice runs over. */
 export interface LintOptions {
@@ -133,6 +137,52 @@ export function lintModule(input: LintModuleInput): Diagnostic[] {
   const out: Diagnostic[] = [];
   if (input.voice.doc) out.push(...missingDocLints(input));
   if (input.voice.indexLoop) out.push(...manualIndexLoopLints(input));
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// The redundant-widening-cast lint (W0212)
+// ---------------------------------------------------------------------------
+
+/**
+ * The W0212 diagnostics for one module: the checker recorded the scalar
+ * casts whose removal the implicit widening absorbs (see
+ * `CheckResult.redundantCasts`); this pass attaches the file's coordinates,
+ * the message, and the mechanical fix — delete the ` as T` text. A fix whose
+ * deleted region would take a comment with it is refused (the diagnostic
+ * still reports, without a fix), the same never-lose-a-comment law the other
+ * mechanical edits obey. Casts outside this module's span are not its
+ * business.
+ */
+export function redundantCastLints(
+  casts: ReadonlyArray<RedundantCast>,
+  info: { source: string; base: number },
+): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  if (casts.length === 0) return out;
+  const comments = scanComments(info.source);
+  const moduleEnd = info.base + info.source.length;
+  for (const { cast, from, to } of casts) {
+    // The removable region: from the operand's end (where ` as` begins) to
+    // the cast's end, in composite offsets; the diagnostic reports there.
+    const start = cast.expr.span.end;
+    const end = cast.span.end;
+    if (start < info.base || start >= moduleEnd) continue;
+    const verb = from === to ? "already carries that type" : `widens to '${to}' implicitly`;
+    const message =
+      `cast to '${to}' is redundant: '${from}' ${verb}` +
+      ` (remove ' as ${to}'; the language inserts the widening where the value flows)`;
+    const diagnostic = makeWarning(message, { start, end }, REDUNDANT_CAST_LINT_CODE);
+    // The fix deletes the region only when no comment sits inside it —
+    // a comment there would be lost text.
+    const localStart = start - info.base;
+    const localEnd = end - info.base;
+    const commentInside = comments.some((c) => c.start < localEnd && c.end > localStart);
+    if (!commentInside) {
+      diagnostic.fix = { edits: [{ start, end, text: "" }] };
+    }
+    out.push(diagnostic);
+  }
   return out;
 }
 

@@ -2192,6 +2192,23 @@ class Parser {
         const opTok = this.advance();
         const op = opTok.kind === "Minus" ? "-" : "!";
         const operand = this.parsePrefixExpr(allowStructLit, allowBraceLit, stmtHead);
+        // A `-` directly before an integer literal folds into the literal
+        // (the same law the pattern endpoints already spell): the literal's
+        // range check sees the negative value, which is what lets
+        // `-2147483648` and `-9223372036854775808i64` spell their types'
+        // minima — the i64 minimum has no other literal spelling. A bare
+        // IntLitExpr only: a postfix chain (`-2.abs()`) keeps today's
+        // reading, and an already-negative literal (`- -1`) never folds a
+        // second time (the raw text would stop matching the value).
+        if (op === "-" && operand.kind === "IntLitExpr" && operand.value >= 0n) {
+          return {
+            kind: "IntLitExpr",
+            raw: `-${operand.raw}`,
+            value: -operand.value,
+            ...(operand.suffix !== undefined ? { suffix: operand.suffix } : {}),
+            span: mergeSpans(opTok.span, operand.span),
+          };
+        }
         return {
           kind: "UnaryExpr",
           op,

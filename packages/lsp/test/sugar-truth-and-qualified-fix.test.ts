@@ -588,9 +588,12 @@ describe("the qualified-call quick fix", () => {
   it("the plural hint (several units ship the name) gets no rewrite", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-sugar-"));
     try {
+      // Neither member reaches an i32 receiver — i32 widens only toward
+      // i64, and neither string nor f64 sits on that path — so the name
+      // stays an ambiguity between the two units: the plural hint's shape.
       writeFileSync(
         join(dir, "l1.rho"),
-        "pub fn zorp(v: i64, k: i64) -> i64 {\n  return v + k;\n}\n",
+        "pub fn zorp(s: string, k: string) -> string {\n  return s + k;\n}\n",
       );
       writeFileSync(
         join(dir, "l2.rho"),

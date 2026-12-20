@@ -44,17 +44,23 @@
 ### Primitive types
 
 - Integers: `i32`, `i64`. Integer literals take `_` separators and a type suffix
-  (`42i64`, `200byte`), and are range-checked against it — `256byte` and
-  `9_223_372_036_854_775_808i64` are errors. The `i32` check admits a wrap window: a
-  literal may spell anything in `-2^31 .. 2^32-1`, and the values above `2^31-1` wrap
-  two's-complement (`2147483648` is `-2147483648`, `4294967295` is `-1`). `i64` has no
-  such window — its range is the signed one, so its minimum is written
-  `-9223372036854775807i64 - 1`. A suffix also attaches to a hex literal: a whole-word
+  (`42i64`, `200byte`), and are checked against the signed ranges — `i32` holds
+  `-2147483648..2147483647`, `i64` holds
+  `-9223372036854775808..9223372036854775807`, `byte` holds `0..255` — and a literal
+  outside its type's range is an error naming that range. There is no wrap window:
+  `2147483648` is not `-2147483648`, it is an error. Unary minus folds into the
+  integer literal it prefixes before the range check, so each minimum spells
+  directly: `-2147483648` and `-9223372036854775808i64` compile to the values their
+  types could not otherwise reach. A suffix also attaches to a hex literal: a whole-word
   suffix (`0xFFbyte`, `0xFFf64`) ends the hex digit run, while a run that merely begins
   like one (`0xffbeef`) stays hex.
 - `byte`: unsigned 8-bit. Every arithmetic result on byte operands is masked to the low
-  8 bits — `200 + 100` is `44`, `0 - 1` is `255`, `200 << 1` is `144` — and `>>` shifts
-  zeros in from the left.
+  8 bits — `200 + 100` is `44`, `0 - 1` is `255` — and `>>` shifts
+  zeros in from the left. A shift is the one escape: its left side lifts to the count's
+  width (a bare literal count keeps its own `i32`), so `200byte << 1` is the unmasked
+  `400`. The masking is the byte law only while BOTH operands are
+  byte: the widening below lifts a byte operand into an `i32`/`i64` expression, whose
+  arithmetic runs at the wider width unmasked.
 - Floats: `f32`, `f64`. Each float value carries the method surface the wasm
   instructions spell — one WebAssembly instruction per call: `sqrt()` (correctly
   rounded; a negative input gives NaN), `abs()`, `floor()`, `ceil()`, `trunc()`,
@@ -69,9 +75,24 @@
 - Other primitives: `bool`, `char` (a Unicode scalar), `string` (immutable UTF-8), `unit`,
   and `V128` (below).
 
-Nothing converts implicitly: `i32` and `i64` cannot be mixed in one expression, and an
-integer literal takes its type from its suffix or from the context around it. Numeric
-conversions are explicit with `as` (see the cast table in section 3).
+One conversion happens without a spell: the lossless widening. A `byte` value widens
+to `i32` or `i64`, an `i32` value to `i64`, an `f32` value to `f64`, wherever it
+flows into the wider slot — either operand of `+ - * / %` or of a comparison
+(`< <= > >= == !=`), a shift's left side, an argument, a `let` or assignment value, a
+return, a field initializer. The inserted widening cannot change the value, only its
+width; narrowing goes the other way and stays explicit with `as` (see the cast table
+in section 3). The boundaries: integers and floats never mix implicitly, and neither
+do `char` and int; `&`, `|`, `^` stay exact (one type on both sides — the mismatch
+error says to cast); a generic `T` never widens (an argument IS the inference, so it
+fixes `T` exactly); collections demand exact element types (`byte` does not push into
+`Array[i32]`); a compound assignment widens only its value into the place (`b += i`
+with `b: byte` stays a byte add, masked); and an overload resolved only through
+widening loses to any exact-match member — two members both reachable only by
+widening are an ambiguity, not a pick. Where an explicit `as T` repeats what the
+widening already does at that spot, `rho lint` reports W0212 with a fix that deletes
+the cast. An unsuffixed integer literal keeps its context law: it takes its type
+from its suffix or from the type around it (`let x: i64 = 7` is an i64 seven), and
+where no type surrounds it, it stays `i32`.
 
 ### SIMD vectors: `V128`
 
@@ -414,8 +435,8 @@ site. The explicit opt-out from that check is the `getUnchecked(i)` /
 `setUnchecked(i, v)` pair on `Array[T]` and `Bytes`: the same shapes with no check
 emitted, so an out-of-range access there is undefined within the sandbox — it may
 read garbage, corrupt the heap, or trap.
-Reads work on `Array[T]` (yielding the element) and on `Bytes` (yielding an `i32`
-in 0..255); writes on both — a `Bytes` write stores the value's low eight bits, so a
+Reads work on `Array[T]` (yielding the element) and on `Bytes` (yielding a `byte` —
+the same value `.get(i)` and `.getUnchecked(i)` answer); writes on both — a `Bytes` write stores the value's low eight bits, so a
 compound form wraps at the byte edge exactly as `push` does. Like `set`, an index write
 needs no `mut` on the binding holding the collection: the array or buffer object itself
 is what mutates. Maps, sets and strings take no index: the diagnostics name their
@@ -1248,7 +1269,8 @@ tighter than every operator, including unary minus: `-1e21 as i32` is
 remainder truncate toward zero (`-7 / 2` is `-3`, `-7 % 2` is `-1`); a division or modulo
 by zero traps at run time.
 
-- `==` and `!=` compare two values of the same comparable type: the numeric types,
+- `==` and `!=` compare two values of the same comparable type: the numeric types
+  (one width after the widening — a `byte` count meets an `i32` index as `i32`),
   `byte`, `char`, `bool` and `string`; a user struct or enum with an
   `impl Eq` (below); tuples whose every element type supports it — element-wise,
   recursing through nested tuples, with string elements compared by content; and
@@ -1264,7 +1286,8 @@ by zero traps at run time.
   or enum, even one with an `impl Eq` — refuses at compile time with the tuple
   wording's own message: element comparisons inside a synthesized comparison are
   not wired for user impls, the tuple law's boundary, mirrored for the collections.
-- `<` and friends need two values of the same numeric type, two `char`s, two `Bytes`
+- `<` and friends need two numeric values of one width (the widening above makes
+  `byte < i32` and `i32 < i64` well-formed), two `char`s, two `Bytes`
   buffers, or two values of a user struct/enum with an `impl Cmp` (below) — the user-type
   operator compares the impl method's i32 result against zero. On `Bytes` the comparison
   is the builtin lexicographic byte order: the first differing byte decides by its
@@ -1275,9 +1298,13 @@ by zero traps at run time.
 - `+` concatenates two strings as well as adding numbers; `"a" + 1` is an error that
   points at interpolation instead.
 - `&`, `|`, `^`, `<<`, `>>` work on `i32`, `i64` and `byte`. `>>` is arithmetic on
-  `i32`/`i64` (sign-extending) and logical on `byte` (zero-filling). The shift count may
-  be any integer type and is not coerced to the left operand's type; an integer literal
-  count keeps its own `i32` even next to an `i64` left operand.
+  `i32`/`i64` (sign-extending) and logical on `byte` (zero-filling). The bitwise three
+  (`&`, `|`, `^`) take one type on both sides — the widening does not apply to them,
+  and the mismatch error says to cast. A shift widens its LEFT operand when the count
+  is wider than it (`byte << i32` is an `i32` shift, `i32 << i64` an `i64` shift);
+  the count itself never widens, so it may be any integer type regardless of the left
+  operand, and an integer literal count keeps its own `i32` even next to an `i64`
+  left operand.
 
 ### Operator overloading
 
@@ -1546,9 +1573,14 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 
 - Several `fn` declarations sharing a name inside one module form an overload set
   (an impl method never joins — its name stays unique per type). A call resolves
-  at compile time: the candidates with the call's argument count first, then
-  exact parameter types — rho has no implicit conversions, so a cast is how an
-  argument picks a different member. Nothing dispatches at run time: each member
+  at compile time: the candidates with the call's argument count first, then each
+  candidate ranks by how its parameters take the arguments — 0 for an exact
+  parameter type (a literal's re-inference counts as exact), 1 when a slot takes
+  the argument only through the lossless widening — and the best rank wins: an
+  exact member beats a widening one (`f(x)` with `x: i32` and members `f(i32)` /
+  `f(i64)` calls `f(i32)` with no cast), while two members both reachable only by
+  widening share the best rank and the call is an ambiguity error, not a silent
+  pick. Nothing dispatches at run time: each member
   lowers to its own internal function and every call site emits a direct call of
   the member it resolved to.
 - The first declared member keeps the plain name (`f`); every later member takes
@@ -2619,6 +2651,7 @@ The allocation policy:
 | `W0209` | documentation | module example coverage | a std unit whose header `///` run carries no fenced `rho` example — the tested-examples law compiles and runs the block; the std suite gates on it |
 | `W0210` | style lint | manual index loops | a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling; `rho lint --fix` rewrites the provably safe shapes |
 | `W0211` | project driver | module shadowing | a local binding named like an imported module — the fixed resolution order answers the binding first, so the file's later `mod.` chains read the binding; the diagnostic names the import-alias fix |
+| `W0212` | type checker | redundant widening casts | a scalar cast the implicit widening absorbs — the value already widens to (or already carries) the cast's target where it flows (a slot, a binary operand, a comparison); the lint rides `rho lint` and the language server, and the fix deletes the `as T` text |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded

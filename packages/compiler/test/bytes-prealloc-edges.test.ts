@@ -87,9 +87,9 @@ describe("Bytes.new(n): the count boundaries", () => {
           b.push(65);
           i += 1;
         }
-        let at31 = b.get(31);
+        let at31 = b.get(31) as i32;
         b.push(66);
-        return at31 * 10 + b.len() * 100 + b.get(32);
+        return at31 * 10 + b.len() * 100 + b.get(32) as i32;
       }`,
       65 * 10 + 33 * 100 + 66,
     );
@@ -164,7 +164,7 @@ describe("Bytes: the unchecked write hatch", () => {
           b.set(0, 10);
           b.set(1, 20);
         }
-        return b[0] * 100 + b[1];
+        return b[0] as i32 * 100 + b[1] as i32;
       }
       fn main() -> i32 {
         let viaSet = fill(false);
@@ -181,12 +181,12 @@ describe("Bytes: the unchecked write hatch", () => {
         let mut b: Bytes = Bytes.new(4);
         b.push(0);
         b.setUnchecked(0, 300);
-        let low8 = b[0];
+        let low8 = b[0] as i32;
         b.setUnchecked(0, 0 - 1);
-        let neg = b[0];
+        let neg = b[0] as i32;
         let v: byte = 200;
         b.setUnchecked(0, v);
-        return low8 * 10000 + neg * 100 + b[0];
+        return low8 * 10000 + neg * 100 + b[0] as i32;
       }`,
       44 * 10000 + 255 * 100 + 200,
     );

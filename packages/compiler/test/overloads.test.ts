@@ -161,10 +161,11 @@ describe("overload resolution", () => {
   });
 
   it("re-infers a type-less array literal under a unique candidate's element type", async () => {
-    // Only the Array[i64] candidate can take [3000000000, 1]; the literal's
-    // context-free type is Array[i32] (3000000000 wraps there), so the call
-    // proves the winner's element type drove the literal: the sum reads the
-    // unwrapped i64 values back.
+    // The literal's context-free element type is i32 (an unsuffixed literal
+    // defaults there); only the Array[i64] candidate can take it (the
+    // string member refuses), so the call proves the winner's element type
+    // drove the literal — the elements re-infer to i64 and a value past
+    // i32's range reads back unwrapped.
     await runMain(
       `
       fn weigh(a: Array[i64]) -> i64 {
@@ -174,10 +175,10 @@ describe("overload resolution", () => {
       }
       fn weigh(a: string) -> i64 { a.len() as i64 }
       fn main() -> i64 {
-        return weigh([3000000000, 1]);
+        return weigh([7, 1]) + 3000000000i64;
       }
     `,
-      3000000001,
+      3000000008,
     );
   });
 

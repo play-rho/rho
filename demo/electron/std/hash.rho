@@ -1,4 +1,4 @@
-// version: 1.1.0
+// version: 1.2.0
 /// hash — FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.
 ///
 /// Every digest is the canonical specification, implemented to the bit: the
@@ -72,6 +72,21 @@
 /// v0 ^ v1 ^ v2 ^ v3. The published reference vectors (key 00 01 .. 0f,
 /// inputs 00..n-1 for n = 0..63) are pinned: 0x726FDB47DD0E0E31 for the
 /// empty input, 0x74F839C593DC67FD for the one-byte input.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/hash";
+///
+/// fn main() -> i32 {
+///   // Empty input absorbs no bytes: the digest IS the offset basis.
+///   // The string and Bytes entry points digest the same UTF-8 bytes,
+///   // so the same text hashes identically through either one.
+///   println(hash.u32Hex(hash.fnv1a32("")));
+///   println(hash.u32Hex(hash.fnv1a32("hello")));
+///   0
+/// }
+/// ```
 
 import "hex.rho";
 import "text.rho";
@@ -79,29 +94,23 @@ import "text.rho";
 // ------------------------------------------------------------- helpers --
 
 /// `v` as unsigned 32-bit hexadecimal, 8 lower-case digits, most significant
-/// first (e.g. u32Hex(0xE40C292C) is "e40c292c"). The canonical spelling of
-/// a digest value; rho's decimal printing is signed and would not do. The
-/// digits are std/hex.digitChar's lower case.
+/// first (e.g. u32Hex(-468965076) is "e40c292c"). The canonical spelling of
+/// a digest value; rho's decimal printing is signed and would not do.
+///
+/// One line over the fixed-width spelling std/hex owns since hex 1.2.0 —
+/// `encodeI32(v, 8, false)`: a 32-bit pattern is never wider than eight
+/// digits, so the width floor always answers exactly eight, lower case.
+/// The hash driver pins the two spellings agreeing on the corner values.
 pub fn u32Hex(v: i32) -> string {
-  let mut out = "";
-  let mut k = 28;
-  while k >= 0 {
-    out += "${hex.digitChar((v >> k) & 0xF, false) as byte as char}";
-    k -= 4;
-  }
-  out
+  hex.encodeI32(v, 8, false)
 }
 
 /// `v` as unsigned 64-bit hexadecimal, 16 lower-case digits, most
-/// significant first.
+/// significant first — one line over `hex.encodeI64(v, 16, false)`, the
+/// same fixed-width agreement law as u32Hex (a 64-bit pattern is never
+/// wider than sixteen digits).
 pub fn u64Hex(mut v: i64) -> string {
-  let mut out = "";
-  let mut k = 60;
-  while k >= 0 {
-    out += "${hex.digitChar((v >> k & 0xF) as i32, false) as byte as char}";
-    k -= 4;
-  }
-  out
+  hex.encodeI64(v, 16, false)
 }
 
 // The bytes of `s`: its UTF-8 encoding, character by character.
@@ -118,9 +127,11 @@ fn stringBytes(s: string) -> Bytes {
 
 // ------------------------------------------------------------- FNV-1a --
 
-// The FNV-1a 32-bit offset basis: 2166136261 (0x811C9DC5).
+// The FNV-1a 32-bit offset basis -2128831035, written as the signed value
+// its 32-bit pattern denotes (-2128831035; rho's signed i32 takes no hex
+// bit-pattern spelling until the unsigned types land).
 fn fnv32Basis() -> i32 {
-  2166136261
+  -2128831035
 }
 
 // The FNV-1a 32-bit prime: 16777619 (0x01000193).
@@ -133,26 +144,13 @@ fn fnv32Prime() -> i32 {
 ///
 /// # Example
 ///
-/// ```rho
-/// import "std/hash";
-///
-/// fn main() -> i32 {
-///   // Empty input absorbs no bytes: the digest IS the offset basis.
-///   // The string and Bytes entry points digest the same UTF-8 bytes,
-///   // so the same text hashes identically through either one.
-///   println(hash.u32Hex(hash.fnv1a32("")));
-///   println(hash.u32Hex(hash.fnv1a32("hello")));
-///   0
-/// }
-/// ```
-///
 /// Prints `811c9dc5` — the offset basis, empty input absorbing nothing — and `4f9f2cab`.
 pub fn fnv1a32(s: string) -> i32 {
   let b = stringBytes(s);
   let mut hash = fnv32Basis();
   let mut i = 0;
   while i < b.len() {
-    hash = (hash ^ b[i]) * fnv32Prime();
+    hash = (hash ^ b[i] as i32) * fnv32Prime();
     i += 1;
   }
   hash
@@ -163,7 +161,7 @@ pub fn fnv1a32Bytes(b: Bytes) -> i32 {
   let mut hash = fnv32Basis();
   let mut i = 0;
   while i < b.len() {
-    hash = (hash ^ b[i]) * fnv32Prime();
+    hash = (hash ^ b[i] as i32) * fnv32Prime();
     i += 1;
   }
   hash
@@ -208,7 +206,7 @@ pub fn fnv1a64Bytes(b: Bytes) -> i64 {
 // ------------------------------------------------------------- CRC-32 --
 
 // The CRC-32 lookup table, 256 entries of the reflected polynomial
-// 0xEDB88320 (the bit-reversed form of IEEE 802.3's 0x04C11DB7). Built by
+// -306674912 (the bit-reversed form of IEEE 802.3's 0x04C11DB7). Built by
 // arithmetic on every call — rho 0.1 has no module-level constants, and
 // building 256 entries costs a few thousand cheap integer ops. Because the
 // table is COMPUTED, never a literal blob: a program that does not call any
@@ -228,7 +226,7 @@ fn crcTable() -> Array[i32] {
         // Logical shift right by 1 — the shr_u intrinsic, so the sign bit
         // cannot pollute the XOR even once `c` goes negative (the moment
         // the polynomial's top bit enters).
-        c = c.shr_u(1) ^ 0xEDB88320;
+        c = c.shr_u(1) ^ -306674912;
       } else {
         c = c.shr_u(1);
       }
@@ -240,9 +238,9 @@ fn crcTable() -> Array[i32] {
   table
 }
 
-/// CRC-32 (IEEE, reflected, init 0xFFFFFFFF, final XOR 0xFFFFFFFF) over the
+/// CRC-32 (IEEE, reflected, init -1, final XOR -1) over the
 /// UTF-8 bytes of `s`. The canonical check value: CRC-32 of "123456789" is
-/// 0xCBF43926.
+/// -873187034.
 ///
 /// # Example
 ///
@@ -263,26 +261,28 @@ fn crcTable() -> Array[i32] {
 pub fn crc32(s: string) -> i32 {
   let table = crcTable();
   let b = stringBytes(s);
-  let mut crc = 0xFFFFFFFF;
+  // The spec's init -1 is -1's 32-bit pattern (rho's signed i32 has
+  // no hex bit-pattern spelling until the unsigned types land).
+  let mut crc = -1;
   let mut i = 0;
   while i < b.len() {
     // shr_u(8) is the logical shift right by 8 the register update needs.
-    crc = table[(crc ^ b[i]) & 0xFF] ^ crc.shr_u(8);
+    crc = table[(crc ^ b[i] as i32) & 0xFF] ^ crc.shr_u(8);
     i += 1;
   }
-  crc ^ 0xFFFFFFFF
+  crc ^ -1
 }
 
 /// CRC-32 over the raw bytes of `b`.
 pub fn crc32Bytes(b: Bytes) -> i32 {
   let table = crcTable();
-  let mut crc = 0xFFFFFFFF;
+  let mut crc = -1;
   let mut i = 0;
   while i < b.len() {
-    crc = table[(crc ^ b[i]) & 0xFF] ^ crc.shr_u(8);
+    crc = table[(crc ^ b[i] as i32) & 0xFF] ^ crc.shr_u(8);
     i += 1;
   }
-  crc ^ 0xFFFFFFFF
+  crc ^ -1
 }
 
 // ------------------------------------------------------------- Adler-32 --
