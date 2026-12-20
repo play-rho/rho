@@ -64,6 +64,32 @@
 /// Deterministic behavior: every function is a pure function of its
 /// input; the same bytes always yield the same Result or output; no
 /// input traps, and every run is leak-free.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/ini";
+///
+/// fn show(b: Bytes) -> string {
+///   string::from_bytes(b).unwrapOr("?")
+/// }
+///
+/// fn main() -> i32 {
+///   // A quoted value unescapes \n, \t, \r, \" and \\ — any OTHER
+///   // backslash sequence is literal data, so a Windows path survives.
+///   // Comments and blank lines are skipped; a reopened section merges
+///   // into its first position.
+///   let doc = "; config\n[a]\npath = \"C:\\\\temp\"\n\n[b]\nx = 1\n".intoBytes();
+///   match ini::parse(doc) {
+///     Result::Ok(p) => {
+///       println("${p.secItems.len()} sections");
+///       println(show(ini::valueBytes(doc, p, 0, 0)));
+///     },
+///     Result::Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
 
 import "bytesio.rho";
 import "hex.rho";
@@ -186,30 +212,6 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 /// - anything but spaces after a value's closing quote
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/ini";
-///
-/// fn show(b: Bytes) -> string {
-///   string::from_bytes(b).unwrapOr("?")
-/// }
-///
-/// fn main() -> i32 {
-///   // A quoted value unescapes \n, \t, \r, \" and \\ — any OTHER
-///   // backslash sequence is literal data, so a Windows path survives.
-///   // Comments and blank lines are skipped; a reopened section merges
-///   // into its first position.
-///   let doc = "; config\n[a]\npath = \"C:\\\\temp\"\n\n[b]\nx = 1\n".intoBytes();
-///   match ini::parse(doc) {
-///     Result::Ok(p) => {
-///       println("${p.secItems.len()} sections");
-///       println(show(ini::valueBytes(doc, p, 0, 0)));
-///     },
-///     Result::Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
-///   }
-///   0
-/// }
-/// ```
 ///
 /// Prints `2 sections`, then `C:\temp` — the Windows path survives, the only unescapes being \n, \t, \r, \" and \\.
 pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {

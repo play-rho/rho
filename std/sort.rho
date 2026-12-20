@@ -36,16 +36,6 @@
 /// std/iter: reversing is an ordering change, the one permutation the
 /// sort's vocabulary needs, and std/iter keeps the combinators that carry
 /// a caller's closure per element.
-
-// Sort `a` into a NEW array, ordered by `less`, with the classic stable
-// bottom-up merge sort. Stability law: on ties (`!less(right, left)`) the
-// left half's element goes first, so elements that compare equal keep their
-// relative input order. Runs of length 1 are sorted by definition; each pass
-// merges adjacent runs of the current width, doubling the width until one run
-// covers the array.
-/// Sort `a` into a NEW array, ordered by `less`, with the stable bottom-up
-/// merge sort. Stability law: on ties the left half's element goes first,
-/// so equal elements keep their relative input order.
 ///
 /// # Example
 ///
@@ -66,6 +56,18 @@
 ///   0
 /// }
 /// ```
+
+// Sort `a` into a NEW array, ordered by `less`, with the classic stable
+// bottom-up merge sort. Stability law: on ties (`!less(right, left)`) the
+// left half's element goes first, so elements that compare equal keep their
+// relative input order. Runs of length 1 are sorted by definition; each pass
+// merges adjacent runs of the current width, doubling the width until one run
+// covers the array.
+/// Sort `a` into a NEW array, ordered by `less`, with the stable bottom-up
+/// merge sort. Stability law: on ties the left half's element goes first,
+/// so equal elements keep their relative input order.
+///
+/// # Example
 ///
 /// Prints `1 b`, `2 a`, `2 c` — the keyed-2 records keep their input order.
 pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {

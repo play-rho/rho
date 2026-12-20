@@ -118,6 +118,22 @@
 ///
 /// Deterministic behavior: every function is a pure function of (value,
 /// spec); no function traps; the same input always yields the same string.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/fmt";
+///
+/// fn main() -> i32 {
+///   // Zero padding applies to the SIGNED string as a whole: the zeros
+///   // go after the sign. Radix 16 spells lower case by default; `upper`
+///   // spells the A-F.
+///   println(fmt::i32(-7, fmt::Spec { width: 6, zero: true, ..fmt::spec() }));
+///   println(fmt::i32(255, fmt::Spec { radix: 16, upper: true, ..fmt::spec() }));
+///   println(fmt::i32(-255, fmt::Spec { radix: 16, ..fmt::spec() }));
+///   0
+/// }
+/// ```
 
 // The exact 30-bit-limb bignum engine lives in std/bigint (a general
 // unit: other callers can use it without paying for the formatter).
@@ -155,20 +171,6 @@ pub fn spec() -> Spec {
 /// 16} behaves as 10.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/fmt";
-///
-/// fn main() -> i32 {
-///   // Zero padding applies to the SIGNED string as a whole: the zeros
-///   // go after the sign. Radix 16 spells lower case by default; `upper`
-///   // spells the A-F.
-///   println(fmt::i32(-7, fmt::Spec { width: 6, zero: true, ..fmt::spec() }));
-///   println(fmt::i32(255, fmt::Spec { radix: 16, upper: true, ..fmt::spec() }));
-///   println(fmt::i32(-255, fmt::Spec { radix: 16, ..fmt::spec() }));
-///   0
-/// }
-/// ```
 ///
 /// Prints `-00007`, `FF`, then `-ff`.
 pub fn i32(v: i32, s: Spec) -> string {

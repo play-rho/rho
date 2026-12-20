@@ -50,11 +50,6 @@
 /// no function traps except where the bounds law says a window does not fit;
 /// every run is leak-free (a V128 is not a heap object, so leak checks see
 /// nothing new).
-
-// ------------------------------------------------------------- splat ---
-
-/// Broadcast one f32 into all four lanes of a fresh V128: the only way to
-/// build a float vector from scalars (there are no vector literals).
 ///
 /// # Example
 ///
@@ -73,6 +68,13 @@
 ///   0
 /// }
 /// ```
+
+// ------------------------------------------------------------- splat ---
+
+/// Broadcast one f32 into all four lanes of a fresh V128: the only way to
+/// build a float vector from scalars (there are no vector literals).
+///
+/// # Example
 ///
 /// Prints `2 2 2 2`, then `1 4 9 16`.
 pub fn f32x4Splat(x: f32) -> V128 {

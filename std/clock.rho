@@ -42,6 +42,22 @@
 /// Deterministic behavior: every function is a thin, total read over the
 /// host pair (no allocation, no traps); the same readings always yield the
 /// same values and text.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/clock";
+///
+/// fn main() -> i32 {
+///   // Instants compare only through the helpers, and the difference is
+///   // exact both ways: readings in hand come from atMs, no clock call.
+///   let a = clock::atMs(1000.0);
+///   let b = clock::atMs(2500.0);
+///   println(clock::betweenMs(a, b));
+///   println(clock::betweenMs(b, a));
+///   0
+/// }
+/// ```
 
 import "time.rho";
 
@@ -72,20 +88,6 @@ pub fn atMs(ms: f64) -> Instant {
 /// exactly (the f64 difference), so `betweenMs(a, b) + betweenMs(b, a)` is 0.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/clock";
-///
-/// fn main() -> i32 {
-///   // Instants compare only through the helpers, and the difference is
-///   // exact both ways: readings in hand come from atMs, no clock call.
-///   let a = clock::atMs(1000.0);
-///   let b = clock::atMs(2500.0);
-///   println(clock::betweenMs(a, b));
-///   println(clock::betweenMs(b, a));
-///   0
-/// }
-/// ```
 ///
 /// Prints `1500`, then `-1500` — the difference is exact both ways.
 pub fn betweenMs(start: Instant, end: Instant) -> f64 {

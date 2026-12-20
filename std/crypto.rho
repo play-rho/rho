@@ -50,6 +50,22 @@
 /// Deterministic behavior: hashes, HMACs and the compare are pure
 /// functions of their inputs — no host calls, no clocks, no state — and
 /// every entry point is total (no traps for any input shape).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/crypto";
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   // The published vector for "abc" (FIPS 180-4's own example message),
+///   // and the empty input's constant. The string entry point digests the
+///   // UTF-8 bytes; the Bytes entry point digests the raw bytes.
+///   println(hex::encode(crypto::sha256Str("abc"), false));
+///   println(hex::encode(crypto::sha256(Bytes.new()), false));
+///   0
+/// }
+/// ```
 
 import "text.rho";
 
@@ -287,20 +303,6 @@ fn sha256Digest(m: Bytes) -> Bytes {
 /// canonical FIPS 180-4 function to the bit.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/crypto";
-/// import "std/hex";
-///
-/// fn main() -> i32 {
-///   // The published vector for "abc" (FIPS 180-4's own example message),
-///   // and the empty input's constant. The string entry point digests the
-///   // UTF-8 bytes; the Bytes entry point digests the raw bytes.
-///   println(hex::encode(crypto::sha256Str("abc"), false));
-///   println(hex::encode(crypto::sha256(Bytes.new()), false));
-///   0
-/// }
-/// ```
 ///
 /// Prints `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad` — the FIPS 180-4 "abc" vector — and `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` — the empty-input constant.
 pub fn sha256(b: Bytes) -> Bytes {

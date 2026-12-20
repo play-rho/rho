@@ -40,18 +40,6 @@
 /// else. Deterministic behavior: the two rho-side laws (the clamp, the
 /// length pass-through) are pure; everything else is the host's entropy
 /// and deliberately NOT reproducible.
-
-// The host's CSPRNG draw: `n` cryptographically secure bytes. Declared by
-// this unit, bound by the host — never implemented in rho.
-extern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;
-
-/// `n` cryptographically secure bytes from the host's CSPRNG — the browser
-/// path is `crypto.getRandomValues`, the Node path `crypto.randomBytes`,
-/// and any other host binds its own `rho_securerandom` group (the module
-/// header spells the law). `n <= 0` answers the empty Bytes without a host
-/// call (the clamp law); `n >= 1` reaches the host once and answers
-/// exactly `n` bytes. A host without the group refuses the whole module at
-/// instantiation, naming the import.
 ///
 /// # Example
 ///
@@ -73,6 +61,20 @@ extern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;
 ///   0
 /// }
 /// ```
+
+// The host's CSPRNG draw: `n` cryptographically secure bytes. Declared by
+// this unit, bound by the host — never implemented in rho.
+extern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;
+
+/// `n` cryptographically secure bytes from the host's CSPRNG — the browser
+/// path is `crypto.getRandomValues`, the Node path `crypto.randomBytes`,
+/// and any other host binds its own `rho_securerandom` group (the module
+/// header spells the law). `n <= 0` answers the empty Bytes without a host
+/// call (the clamp law); `n >= 1` reaches the host once and answers
+/// exactly `n` bytes. A host without the group refuses the whole module at
+/// instantiation, naming the import.
+///
+/// # Example
 ///
 /// Runs clean on any host — a build that never draws names no import, and a build that draws refuses loudly on a host without the group.
 pub fn secureBytes(n: i32) -> Bytes {

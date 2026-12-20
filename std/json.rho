@@ -78,6 +78,27 @@
 /// the same bytes always yield the same value, error, or output; no input
 /// traps, and every run is leak-free (the test drivers end at zero live
 /// objects).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+/// import "std/text";
+///
+/// fn text(b: Bytes) -> string {
+///   string::from_bytes(b).unwrapOr("?")
+/// }
+///
+/// fn main() -> Result[i32, string] {
+///   // The members went in b, a, n; they come out sorted by key bytes,
+///   // so serialization is canonical — and n's 2.0 prints as 2, an
+///   // integral float needs no decimal point to round-trip.
+///   let doc: json::Json = json::parse("{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes())
+///     .mapErr(fn(e) => e.msg)?;
+///   println(text(json::serialize(doc)));
+///   Result::Ok(0)
+/// }
+/// ```
 
 import "bytesio.rho";
 import "text.rho";
@@ -246,25 +267,6 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
 /// Parse a complete JSON document: one value plus optional whitespace.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/json";
-/// import "std/text";
-///
-/// fn text(b: Bytes) -> string {
-///   string::from_bytes(b).unwrapOr("?")
-/// }
-///
-/// fn main() -> Result[i32, string] {
-///   // The members went in b, a, n; they come out sorted by key bytes,
-///   // so serialization is canonical — and n's 2.0 prints as 2, an
-///   // integral float needs no decimal point to round-trip.
-///   let doc: json::Json = json::parse("{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes())
-///     .mapErr(fn(e) => e.msg)?;
-///   println(text(json::serialize(doc)));
-///   Result::Ok(0)
-/// }
-/// ```
 ///
 /// Prints `{"a":1,"b":2,"n":2}` — sorted by key bytes, `2.0` riding as `2`.
 pub fn parse(text: Bytes) -> Result[Json, JErr] {

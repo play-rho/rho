@@ -1017,6 +1017,10 @@ export class LspServer {
           ...(scopes !== null && scopes.length > 0
             ? { dependencyUnits: dependencyUnitsFor(scopes) }
             : {}),
+          // The open buffer is the lint target here too, matching the
+          // single-file analysis below: the documentation and style lints
+          // publish with the checker's own diagnostics.
+          lints: { targets: [filePath] },
         });
         published = projectCheck.diagnostics.filter(
           (d) => d.file === undefined || d.file === filePath,
@@ -1100,6 +1104,10 @@ export class LspServer {
         ...(scopes !== null && scopes.length > 0
           ? { dependencyUnits: dependencyUnitsFor(scopes) }
           : {}),
+        // The open buffer is the lint target: the documentation-coverage
+        // and style lints ride its analysis exactly as `rho lint` reports
+        // them, and the quick fixes below repair what is mechanical.
+        lints: filePath !== null ? { targets: [filePath] } : { all: true },
       }),
     };
     if (project !== undefined) state.project = project;

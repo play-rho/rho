@@ -73,6 +73,26 @@
 /// (the checks' purity excludes the documented append to the suite's shared
 /// failures array); no function traps; the same checks always produce the same
 /// report, verdict and exit code.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/test";
+///
+/// fn main() -> i32 {
+///   // A check records and CONTINUES — one program run counts every
+///   // failure, not just the first — and main returns the suite's exit
+///   // status as its own.
+///   let s = test::suiteNew();
+///   let s = test::eqI32(s, "add", 3, 4);
+///   let s = test::eqI32(s, "add ok", 2, 2);
+///   println(test::report(s));
+///   println(test::checked(s));
+///   println(test::failed(s));
+///   println(test::exitCode(s));
+///   0
+/// }
+/// ```
 
 /// The accumulating suite: one line per failure so far and the number of
 /// checks run. Build one with suiteNew; advance it only through the checks.
@@ -156,24 +176,6 @@ pub fn eqBool(s: Suite, label: string, want: bool, got: bool) -> Suite {
 /// `got` equals `want` exactly. Failure line: "label: want 3, got 4".
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/test";
-///
-/// fn main() -> i32 {
-///   // A check records and CONTINUES — one program run counts every
-///   // failure, not just the first — and main returns the suite's exit
-///   // status as its own.
-///   let s = test::suiteNew();
-///   let s = test::eqI32(s, "add", 3, 4);
-///   let s = test::eqI32(s, "add ok", 2, 2);
-///   println(test::report(s));
-///   println(test::checked(s));
-///   println(test::failed(s));
-///   println(test::exitCode(s));
-///   0
-/// }
-/// ```
 ///
 /// Prints the failure line `add: want 3, got 4`, then `2` checks, `true`, and the exit status `1`.
 pub fn eqI32(s: Suite, label: string, want: i32, got: i32) -> Suite {

@@ -56,6 +56,24 @@
 /// must not contain direct calls to module-level functions — the import
 /// flattener does not rewrite tuple elements — so such values are bound to
 /// locals first.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/bits";
+///
+/// fn main() -> i32 {
+///   // LSB-first packs bit 0 first — the DEFLATE order: 3 in three bits,
+///   // then 31 in five, fills exactly one byte (3 | 31 << 3 = 251).
+///   // bitTell counts pending bits too; flushBits pads the rest out to
+///   // the byte edge.
+///   let w = bits::putBitsLSB(bits::putBitsLSB(bits::writerLSB(), 3, 3), 31, 5);
+///   println(bits::bitTell(w));
+///   let b = bits::flushBits(w);
+///   println(b[0]);
+///   0
+/// }
+/// ```
 
 import "bytesio.rho";
 
@@ -104,22 +122,6 @@ pub fn spillBits(w: BitW) -> i32 {
 /// would misalign every later put, so the writer is dropped afterwards.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/bits";
-///
-/// fn main() -> i32 {
-///   // LSB-first packs bit 0 first — the DEFLATE order: 3 in three bits,
-///   // then 31 in five, fills exactly one byte (3 | 31 << 3 = 251).
-///   // bitTell counts pending bits too; flushBits pads the rest out to
-///   // the byte edge.
-///   let w = bits::putBitsLSB(bits::putBitsLSB(bits::writerLSB(), 3, 3), 31, 5);
-///   println(bits::bitTell(w));
-///   let b = bits::flushBits(w);
-///   println(b[0]);
-///   0
-/// }
-/// ```
 ///
 /// Prints `8` pending bits, then `251` — `3 | 31 << 3`, exactly one byte.
 pub fn flushBits(w: BitW) -> Bytes {

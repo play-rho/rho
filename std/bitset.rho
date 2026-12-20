@@ -44,6 +44,22 @@
 /// story, and it is exactly what a `for x in bitset::bits(s)` loop wants.
 ///
 /// Deterministic behavior: every function is exact; no function traps.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/bitset";
+///
+/// fn main() -> i32 {
+///   // Out-of-span and negative indexes answer false, never a trap: the
+///   // test only reads what the words array actually holds.
+///   let s = bitset::set(bitset::set(bitset::new(), 3), 70);
+///   println(bitset::test(s, 3));
+///   println(bitset::test(s, 4));
+///   println(bitset::test(s, -1));
+///   0
+/// }
+/// ```
 
 /// The set: trimmed i64 words, little word first (see the module header).
 pub struct Bitset {
@@ -139,20 +155,6 @@ pub fn isEmpty(s: Bitset) -> bool {
 ///   span, or an unset bit
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/bitset";
-///
-/// fn main() -> i32 {
-///   // Out-of-span and negative indexes answer false, never a trap: the
-///   // test only reads what the words array actually holds.
-///   let s = bitset::set(bitset::set(bitset::new(), 3), 70);
-///   println(bitset::test(s, 3));
-///   println(bitset::test(s, 4));
-///   println(bitset::test(s, -1));
-///   0
-/// }
-/// ```
 ///
 /// Prints `true`, `false`, `false` — out-of-span and negative indexes answer false, never a trap.
 pub fn test(s: Bitset, i: i32) -> bool {

@@ -72,6 +72,7 @@ import {
   registryEntry,
   EmitReport,
 } from "@play-rho/compiler";
+import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
 import { wasiByteImports } from "./wasi.js";
 import { unifiedDiff } from "./diff.js";
@@ -108,6 +109,7 @@ const USAGE_LINES: string[] = [
   "  rho watch [<file.rho>|<dir>] [--run]        Recompile on every save; with --run, run again on each",
   "  rho test [paths...] [--list] [--filter S] [--timeout S] [-q] [--wasmtime]  Run *.test.rho files",
   "  rho fmt [paths...] [--check] [--diff]      Format *.rho files in place",
+  "  rho lint [paths...] [--fix] [--list]       Lint *.rho files — the W02xx lints, with mechanical fixes",
   "  rho doc [<file.rho>|<dir>] [--builtins] [--out <file>]  Emit the API reference as markdown",
   "  rho init [<dir>] [--force]                 Scaffold a hello-world project",
   "  rho new [<dir>] [--force]                  Alias for rho init",
@@ -141,12 +143,15 @@ const HELP_CHECK =
 /** The `rho fmt` paragraph. */
 const HELP_FMT =
   "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one. A file whose comments the formatter cannot place is left unchanged, and --check and --diff fail on it — a comment is never dropped. In place such a file fails the run too: the exit status is 1, and the summary names the files the formatter could not format (the count and the first file's name).";
+/** The `rho lint` paragraph. */
+const HELP_LINT =
+  "rho lint: runs the lint voice over *.rho files — with no paths, every *.rho under the current directory; a directory argument is searched the way rho test searches one. The W02xx set reports as warnings, each diagnostic carrying its code and the errors-page anchor that explains it (the same registry text the manual's explain entry prints): the documentation-coverage lints (W0208 a pub item's missing /// paragraph, W0209 a std unit's missing module example), the checker's style lints (W0201 naming, W0202 deprecation, W0207 the struct reference cycle) and the manual-index-loop lint (W0210). The exit status is 1 while any finding stands, so a CI gates on it; a file the compiler refuses is reported in full and counts as failed. --fix applies every mechanical fix in place — a file carrying any finding without one (W0209 among them: an example must compile, so no skeleton inserts) is left untouched, never half-edited, and the run still exits 1 naming what is left; a fixed file is re-checked and reverted byte-for-byte if the rewrite did not compile. --list prints the lint registry and exits 0. Every file lints as the module it ships as (a synthetic root imports it), except the two program shapes — a *.test file and a file declaring fn main — which lint as the roots they are. A file is a std unit — and carries W0209's module-example law — when it sits under the compile's own std dependency, or under a linted directory named 'std' (the toolchain's tree or a vendored copy), so 'rho lint std' is the std tree's own gate; every other compile — rho check, rho build — reports exactly the warnings it always did.";
 /** The `rho watch` paragraph. */
 const HELP_WATCH =
   "rho watch: the dev loop — one compile and its report when watch starts (a diagnostic line, or `ok` with the build's time and its warning count), then the participating files are watched and every save recompiles: one line per build, `10:32:05 ok — 3.1 ms` on a clean one, the first diagnostic's own file:line:col line on a broken one (run 'rho check' for the full caret report). The watched set is the import closure the compiler actually loaded — the entry, the project's sources, the [dependencies] graph files the closure reached, and every rho.toml governing them — never a directory glob; a file the build does not load builds nothing and is ignored, and the toolchain's builtin std stays out of it the way it stays out of 'rho package'. --run re-executes the program after every good build, as its own process (stdout and stderr stream live; a nonzero exit is one line): the next save kills the previous run's whole process group before the replacement starts, so a long-running program never piles up. Build options come from the project's [build] section alone — the flag overrides are 'rho build' and 'rho run' flags. Events inside the debounce window coalesce into one rebuild, and an event whose file did not actually change since the last build rebuilds nothing, so an editor's save-all storm is one build; the window is 50 ms and RHO_WATCH_DEBOUNCE_MS overrides it (a nonnegative integer). Ctrl-C closes with a summary — `watched 12 files, 34 builds, 2 errors` — and exit status 0. A compile failure is a line, not an exit: watch stays up and the next save rebuilds; the nonzero exits are a target that does not resolve at start (a missing file, a directory with no rho.toml at or above it, a compiled module named for watching — run it with 'rho run') and a watch that cannot observe.";
 /** The `rho doc` paragraph. */
 const HELP_DOC =
-  "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, pub constants with their types, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented.";
+  "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, pub constants with their types, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented. The run closes with one coverage metric on stderr — how many of the module's pub fns carry a fenced rho example in their own doc run, `doc: 12/30 pub fns with an example (40%)` — a report, never a diagnostic ('rho lint' is where the diagnostics live).";
 /** The build-options paragraph. */
 const HELP_BUILD_OPTIONS =
   "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --stack-budget N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug, alloc-log), which shapes the module\'s linear memory, how out of memory reports, and the stack-budget check in bytes (default 524288; 0 disables it). debug = true implies alloc-log. An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
@@ -186,7 +191,7 @@ const HELP_IMPORTS =
   'Imports resolve relative to the importing file on disk: import "vector.rho" and the extension-less import "vector" name the same file, and every imported item is used qualified (vector::Item).';
 /** The exit-status contract every command keeps. */
 const HELP_EXIT =
-  "Exit status: 0 on success, 1 on every refusal — an unknown command or flag, a file that cannot be read, a compiled module named to a source-only command ('rho build', 'rho check', 'rho doc', 'rho fmt'), a compile or check failure, failing tests, a scaffold refused for a non-empty target, rho fmt --check or --diff over a file that would change, and rho fmt over a file whose comments the formatter cannot place. rho run exits with the status main() returned, truncated to the low byte (0 for a unit main); --wasmtime exits with wasmtime's own status for the module.";
+  "Exit status: 0 on success, 1 on every refusal — an unknown command or flag, a file that cannot be read, a compiled module named to a source-only command ('rho build', 'rho check', 'rho doc', 'rho fmt'), a compile or check failure, failing tests, a scaffold refused for a non-empty target, rho fmt --check or --diff over a file that would change, rho fmt over a file whose comments the formatter cannot place, and rho lint while any finding stands (fixed-everything --fix runs exit 0; a finding without a mechanical fix leaves its file untouched and keeps the 1). rho run exits with the status main() returned, truncated to the low byte (0 for a unit main); --wasmtime exits with wasmtime's own status for the module.";
 /** The `rho init`/`rho new` paragraph (the scaffold's shape). */
 const HELP_INIT =
   "rho init/new: scaffolds a hello-world project into <dir> (default .) — rho.toml (the package name taken from the directory name, with every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore. A non-empty directory refuses without --force; with it, an existing file is never rewritten and only the missing scaffold files are added. 'rho run' inside the directory builds and runs the program.";
@@ -276,6 +281,12 @@ const COMMAND_MANUALS: CommandManual[] = [
     usage: "fmt [paths...] [--check] [--diff]",
     summary: "Format *.rho files in place",
     details: [HELP_FMT, HELP_EXIT],
+  },
+  {
+    name: "lint",
+    usage: "lint [paths...] [--fix] [--list]",
+    summary: "Lint *.rho files — the W02xx lints, with mechanical fixes",
+    details: [HELP_LINT, HELP_EXIT],
   },
   {
     name: "doc",
@@ -380,6 +391,7 @@ function printHelp(): void {
   console.log(HELP_CHECK);
   console.log(HELP_TEST);
   console.log(HELP_FMT);
+  console.log(HELP_LINT);
   console.log(HELP_WATCH);
   console.log(HELP_DOC);
   console.log(HELP_INIT);
@@ -2971,6 +2983,16 @@ async function runCommand(): Promise<void> {
         printDiagnostics(source, module.diagnostics, docPath);
         process.exit(1);
       }
+      // The coverage metric: how many of the module's pub fns carry a
+      // fenced rho example in their own doc run. A report on stderr — the
+      // markdown on stdout stays byte-exact — and never a diagnostic: the
+      // diagnostics live in `rho lint`.
+      const total = module.functions.length;
+      const withExample = module.functions.filter(
+        (fn) => fn.doc !== undefined && docExampleBlocks(fn.doc).some((block) => isRhoDocBlock(block)),
+      ).length;
+      const pct = total === 0 ? 100 : Math.round((withExample / total) * 100);
+      console.error(`doc: ${withExample}/${total} pub fns with an example (${pct}%)`);
       markdown = renderApiMarkdown(module);
     }
     if (out !== undefined) {
@@ -3969,6 +3991,279 @@ async function runCommand(): Promise<void> {
     // reformatting and the run left them alone, so a chained command must
     // see 1 — the same signal --check and --diff have always given.
     process.exit(failed > 0 || unformatted > 0 || warnings > 0 ? 1 : 0);
+  }
+
+  if (cmd === "lint") {
+    const { inputs, flags } = parseArgs(
+      "lint",
+      args.slice(1),
+      ["--fix", "--list"],
+      "accepted flags: --fix, --list",
+      [],
+      true,
+      true,
+    );
+
+    // --list is the registry: the W02xx rows in the shape the errors page
+    // and `rho --explain` print, read straight from the compiler's table so
+    // the lint command's own self-description can never drift from it.
+    if (flags.has("--list")) {
+      console.log("rho lint runs the W02xx lints — the warning block the diagnostic registry allocates:");
+      for (const row of DIAGNOSTIC_CODES.filter((row) => row.code.startsWith("W02"))) {
+        console.log("");
+        console.log(`${row.code} ${row.name} — ${row.phase} · ${row.family}`);
+        console.log(`  ${row.summary}`);
+        console.log(`  fix: ${row.fix}`);
+      }
+      process.exit(0);
+    }
+
+    // The files to lint: each path given is one file, or a directory
+    // searched for *.rho the way `rho test` and `rho fmt` search; with no
+    // paths the working directory is searched. Roots go through realpath
+    // the same way, so a path spelled through a symlink dedupes identically.
+    let hadDirectory = false;
+    const files = new Set<string>();
+    for (const root of inputs.length > 0 ? inputs : [process.cwd()]) {
+      let stats;
+      try {
+        stats = statSync(root);
+      } catch {
+        console.error(`error: '${root}' does not exist`);
+        process.exit(1);
+      }
+      let base: string;
+      try {
+        base = realpathSync(root);
+      } catch {
+        base = resolve(root);
+      }
+      if (stats.isDirectory()) {
+        hadDirectory = true;
+        for (const file of discoverRhoFiles(base, ".rho")) files.add(resolve(file));
+      } else {
+        if (isWasmPath(root)) refuseWasmInput(cmd, root);
+        files.add(resolve(base));
+      }
+    }
+    const ordered = [...files].sort();
+    if (ordered.length === 0) {
+      console.error(
+        inputs.length > 0
+          ? `error: no '*.rho' files found under ${inputs.join(", ")}`
+          : "error: no '*.rho' files found under the current directory",
+      );
+      process.exit(1);
+    }
+    const fixMode = flags.has("--fix");
+
+    // The std trees the user is developing, as display-path roots: a lint
+    // input that is a directory named `std` (the toolchain's own tree, a
+    // vendored copy — the layout the std route already reserves), or a
+    // file whose parent directory is one. Files under such a root carry
+    // the std unit's doc lints (W0209 among them) wherever they compile;
+    // every other compile keeps the std tree out of its lint voice.
+    const stdRoots: string[] = [];
+    for (const root of inputs.length > 0 ? inputs : []) {
+      let resolved: string;
+      let isDir = false;
+      try {
+        resolved = realpathSync(root);
+        isDir = statSync(resolved).isDirectory();
+      } catch {
+        continue;
+      }
+      const slashed = resolved.split(sep).join("/");
+      if (isDir) {
+        if (slashed.split("/").pop() === "std" && !stdRoots.includes(slashed)) stdRoots.push(slashed);
+      } else {
+        const parent = slashed.slice(0, slashed.lastIndexOf("/"));
+        if (parent.split("/").pop() === "std" && !stdRoots.includes(parent)) stdRoots.push(parent);
+      }
+    }
+
+    let findings = 0;
+    let findingFiles = 0;
+    let fixedFiles = 0;
+    let leftFiles = 0;
+    let firstLeft: string | undefined;
+    let failedFiles = 0;
+    const notedCodes = new Set<string>();
+    for (const file of ordered) {
+      const label = relative(process.cwd(), file);
+      let source: string;
+      try {
+        source = readFileSync(file, "utf8");
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to read '${label}': ${msg}`);
+        failedFiles += 1;
+        continue;
+      }
+      // The compile shape: every file lints as the MODULE it ships as — a
+      // synthetic root imports it, so the module law applies and the export
+      // boundary does not (a std unit lints the way it ships, its `pub fn`
+      // rich results unjudged; `rho check` remains the ABI gate). Two files
+      // stay roots, both because they are programs: a *.test file (its stem
+      // cannot bind as a module name) and a file declaring `fn main` (a
+      // module's main is the driver's own law-refused shape). A manifest at
+      // or above the file routes the project's dependency graph; without
+      // one the builtin `std` dependency answers, exactly like a single-file
+      // check. Paths stay absolute so the lint target's display path names
+      // the file the driver loaded.
+      const abs = resolve(file);
+      const absDisplay = abs.split(sep).join("/");
+      const found = findManifest(dirname(abs));
+      let scopes: ProjectScope[];
+      let root: { path: string; source: string };
+      const isProgram = isTestSource(file) || /(^|\n)\s*(pub\s+)?fn\s+main\s*\(/.test(source);
+      const base = isProgram ? undefined : importableImport(file);
+      if (found !== null) {
+        const manifest = withManifestErrors(() => loadManifest(found));
+        scopes = compilerScopes(manifest);
+      } else {
+        scopes = singleFileScopes(absDisplay);
+      }
+      if (base !== undefined) {
+        root = {
+          path: join(dirname(abs), ".rho-lint.rho").split(sep).join("/"),
+          source: `import "${base}";`,
+        };
+      } else {
+        root = { path: absDisplay, source };
+      }
+      let project;
+      try {
+        project = checkProject(root.source, {
+          path: root.path,
+          resolve: diskResolver(),
+          scopes,
+          dependencyUnits: dependencyUnitsFor(scopes),
+          lints: {
+            targets: [absDisplay],
+            ...(stdRoots.length > 0 ? { stdRoots } : {}),
+          },
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to check '${label}': ${msg}`);
+        failedFiles += 1;
+        continue;
+      }
+
+      // Only the linted file's own diagnostics count: the synthetic root
+      // and the sibling modules the import closure pulled in have their
+      // own files and their own passes.
+      const own = project.diagnostics.map((d) => ({ d, ...locateDiagnostic(d, project.modules) }))
+        .filter(({ module }) => module.path === absDisplay);
+      const errors = own.filter(({ d }) => d.severity === "error");
+      const lintFindings = own.filter(
+        ({ d }) => d.severity === "warning" && d.code !== undefined && d.code.startsWith("W02"),
+      );
+      const printDiagnostic = ({ module, local }: { module: ProjectModuleInfo; local: Diagnostic }): void => {
+        console.error(formatDiagnostic(module.source, local, label));
+        if (local.code !== undefined && !notedCodes.has(local.code) && registryEntry(local.code) !== undefined) {
+          notedCodes.add(local.code);
+          console.error(`note: ${local.code} ${registryEntry(local.code)!.name} — ${errorsAnchor(local.code)} (rho --explain ${local.code})`);
+        }
+      };
+      if (errors.length > 0) {
+        for (const entry of own) printDiagnostic(entry);
+        failedFiles += 1;
+        continue;
+      }
+      if (lintFindings.length === 0) continue;
+      findings += lintFindings.length;
+      findingFiles += 1;
+      const allFixable = lintFindings.every(({ d }) => d.fix !== undefined);
+      if (fixMode && allFixable) {
+        // Apply right-to-left over the target file's own source, then
+        // re-check the rewritten file the same way: a rewrite that does not
+        // compile reverts byte-for-byte, and the file counts as failed.
+        const target = project.modules.find((m) => m.path === absDisplay)!;
+        const edits = lintFindings
+          .flatMap(({ d }) => d.fix!.edits)
+          .map((edit) => ({ ...edit, start: edit.start - target.base, end: edit.end - target.base }))
+          .sort((a, b) => b.start - a.start);
+        let overlap = false;
+        for (let i = 1; i < edits.length; i++) {
+          if (edits[i]!.end > edits[i - 1]!.start) overlap = true;
+        }
+        if (overlap) {
+          // The lint pass refuses overlapping fixes; this guard is honesty,
+          // not reachability.
+          for (const entry of lintFindings) printDiagnostic(entry);
+          console.error(`${label}: left unchanged, the fixes overlap`);
+          leftFiles += 1;
+          if (firstLeft === undefined) firstLeft = label;
+          continue;
+        }
+        let fixedText = source;
+        for (const edit of edits) {
+          fixedText = fixedText.slice(0, edit.start) + edit.text + fixedText.slice(edit.end);
+        }
+        try {
+          writeFileSync(file, fixedText, "utf8");
+          const recheck = checkProject(root.source, {
+            path: root.path,
+            resolve: diskResolver(),
+            scopes,
+            dependencyUnits: dependencyUnitsFor(scopes),
+            lints: {
+              targets: [absDisplay],
+              ...(stdRoots.length > 0 ? { stdRoots } : {}),
+            },
+          });
+          const recheckOwn = recheck.diagnostics
+            .map((d) => ({ d, ...locateDiagnostic(d, recheck.modules) }))
+            .filter(({ module }) => module.path === absDisplay);
+          const recheckErrors = recheckOwn.filter(({ d }) => d.severity === "error");
+          if (recheckErrors.length > 0) {
+            writeFileSync(file, source, "utf8");
+            for (const entry of recheckErrors) printDiagnostic(entry);
+            console.error(`${label}: the mechanical fix did not compile — the file is reverted`);
+            failedFiles += 1;
+            continue;
+          }
+        } catch (err) {
+          writeFileSync(file, source, "utf8");
+          const msg = err instanceof Error ? err.message : String(err);
+          console.error(`${label}: the fix re-check failed (${msg}) — the file is reverted`);
+          failedFiles += 1;
+          continue;
+        }
+        console.log(`fixed ${label} (${lintFindings.length} finding${lintFindings.length === 1 ? "" : "s"})`);
+        fixedFiles += 1;
+      } else {
+        for (const entry of lintFindings) printDiagnostic(entry);
+        if (fixMode) {
+          console.error(
+            `${label}: left unchanged, ${lintFindings.length} finding${lintFindings.length === 1 ? "" : "s"} with no mechanical fix`,
+          );
+          leftFiles += 1;
+          if (firstLeft === undefined) firstLeft = label;
+        }
+      }
+    }
+
+    const failed = failedFiles > 0;
+    const dirty = fixMode ? leftFiles > 0 : findings > 0;
+    // One explicitly named file keeps the quiet single-file shape (fmt's
+    // law): the findings are the output, the exit status the verdict.
+    if (inputs.length === 1 && !hadDirectory) {
+      process.exit(dirty || failed ? 1 : 0);
+    }
+    const parts: string[] = [];
+    if (fixMode) {
+      if (fixedFiles > 0) parts.push(`fixed ${fixedFiles} file${fixedFiles === 1 ? "" : "s"}`);
+      if (leftFiles > 0) parts.push(`${leftFiles} file${leftFiles === 1 ? "" : "s"} left${firstLeft !== undefined ? ` (first: ${firstLeft})` : ""}`);
+    } else if (findings > 0) {
+      parts.push(`${findings} finding${findings === 1 ? "" : "s"} in ${findingFiles} file${findingFiles === 1 ? "" : "s"}`);
+    }
+    if (failedFiles > 0) parts.push(`${failedFiles} failed`);
+    if (parts.length === 0) parts.push(`clean (${ordered.length} file${ordered.length === 1 ? "" : "s"})`);
+    console.log(parts.join(", "));
+    process.exit(dirty || failed ? 1 : 0);
   }
 
   if (cmd === "init" || cmd === "new") {

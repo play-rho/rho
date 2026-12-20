@@ -73,6 +73,21 @@
 /// has none). NaN results follow IEEE 754: ln(-x) is NaN, sqrt(-x) is NaN,
 /// asin/acos of |x| > 1 are NaN, log(0) is -inf, 0^negative is +inf
 /// (with the signed-zero laws of the IEEE pow special-cases table).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // Newton's iteration to a fixed point plus one Markstein correction
+///   // with an EXACT residual: correctly rounded — the host's own bit
+///   // pattern, the grid pins it across subnormals through
+///   // 1.7976931348623157e308.
+///   println(math::sqrt(2.0));
+///   0
+/// }
+/// ```
 
 // ------------------------------------------------------- bit plumbing --
 
@@ -253,19 +268,6 @@ fn twoProduct(a: f64, b: f64) -> (f64, f64) {
 /// (from twoProduct) divided by 2r yields the correctly rounded result.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/math";
-///
-/// fn main() -> i32 {
-///   // Newton's iteration to a fixed point plus one Markstein correction
-///   // with an EXACT residual: correctly rounded — the host's own bit
-///   // pattern, the grid pins it across subnormals through
-///   // 1.7976931348623157e308.
-///   println(math::sqrt(2.0));
-///   0
-/// }
-/// ```
 ///
 /// Prints `1.4142135623730951` — correctly rounded.
 pub fn sqrt(x: f64) -> f64 {

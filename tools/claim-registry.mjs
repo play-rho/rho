@@ -8458,4 +8458,16 @@ fn decodePrefix(wire: Bytes) -> Option[i32] {
     'value struct V { x: i32 }\npub fn go() -> V { V { x: 1 } }\nfn main() -> i32 { 0 }\n',
     "DIAG",
     { message: "exported functions cannot take or return 'V': a value struct is an inline group of wasm locals and the host ABI carries single values and heap pointers" }],
+  // The lint command's voice, through the same pipeline: a WARN-RUN probe
+  // compiles with the lint voice on and pins exactly one warning of the
+  // named code, whose message carries the fragment, while the program still
+  // compiles, runs to its answer and leaks nothing.
+  ["lint/missing-doc-warns",
+    'pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }\n',
+    "WARN-RUN",
+    { code: "W0208", message: "carries no doc paragraph", want: 0 }],
+  ["lint/manual-index-loop-warns",
+    'fn main() -> i32 {\n  let xs: Array[i32] = [3, 1, 4];\n  let mut total = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    total += xs[i];\n    i += 1;\n  }\n  total\n}\n',
+    "WARN-RUN",
+    { code: "W0210", message: "paces the loop by hand", want: 8 }],
 ];

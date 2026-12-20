@@ -42,6 +42,33 @@
 /// functions of the absolute sample index, so a segment cut from one
 /// continues the phase of the next); no input traps, and every run is
 /// leak-free.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/audio";
+///
+/// fn main() -> i32 {
+///   // THE DOMAIN: samples live in [-1, 1] and every write clamps —
+///   // mixing 0.8 with 0.7 answers 1 (the clip law, never a wrap), and
+///   // gain at half clips nothing.
+///   let sa: Array[f32] = [0.8];
+///   let sb: Array[f32] = [0.7];
+///   let a = audio::Clip { samples: sa, rate: 8000, channels: 1 };
+///   let b = audio::Clip { samples: sb, rate: 8000, channels: 1 };
+///   match audio::mix(a, b) {
+///     Result::Ok(m) => {
+///       println(m.samples[0]);
+///       match audio::applyGain(m, 0.5) {
+///         Result::Ok(g) => println(g.samples[0]),
+///         Result::Err(_) => println("refused"),
+///       }
+///     },
+///     Result::Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
 
 import "dsp.rho";
 import "math.rho";
@@ -142,31 +169,6 @@ fn fadeFrames(seconds: f32, rate: i32, n: i32) -> Result[i32, AudioErr] {
 /// lengths; the answer is a fresh clip at `a`'s rate and channels.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/audio";
-///
-/// fn main() -> i32 {
-///   // THE DOMAIN: samples live in [-1, 1] and every write clamps —
-///   // mixing 0.8 with 0.7 answers 1 (the clip law, never a wrap), and
-///   // gain at half clips nothing.
-///   let sa: Array[f32] = [0.8];
-///   let sb: Array[f32] = [0.7];
-///   let a = audio::Clip { samples: sa, rate: 8000, channels: 1 };
-///   let b = audio::Clip { samples: sb, rate: 8000, channels: 1 };
-///   match audio::mix(a, b) {
-///     Result::Ok(m) => {
-///       println(m.samples[0]);
-///       match audio::applyGain(m, 0.5) {
-///         Result::Ok(g) => println(g.samples[0]),
-///         Result::Err(_) => println("refused"),
-///       }
-///     },
-///     Result::Err(_) => println("refused"),
-///   }
-///   0
-/// }
-/// ```
 ///
 /// Prints `1` — the clip law, never a wrap — then `0.5` at half gain.
 pub fn mix(a: Clip, b: Clip) -> Result[Clip, AudioErr] {

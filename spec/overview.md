@@ -2348,7 +2348,7 @@ The allocation policy:
   the naming-style lint and `W0202` the deprecation lint for the legacy bare
   constructor builtins, and a message is pinned by at least one test. Lints keep
   landing in `W02xx` under the same rules — the next lint family takes the next
-  free warning number.
+  free warning number. `rho lint` runs the `W02xx` set as a first-class command — `rho lint [paths] [--fix] [--list]` — applying every mechanical fix in place under the formatter's never-lose-a-comment law.
 
 | code | phase | family | covers |
 |---|---|---|---|
@@ -2392,6 +2392,9 @@ The allocation policy:
 | `W0205` | language server | float equality | exact `==`/`!=` between two computed float operands, where rounding makes equality almost never hold |
 | `W0206` | language server | reference cycles | a store that ties a reference-counted object to itself — the one self-reference the write site can check; reference counting cannot free a cycle |
 | `W0207` | type checker | struct reference cycles | the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field — instances linked through mutual strong fields can form a cycle reference counting cannot free; the diagnostic names the back edge to make `Weak[B]` |
+| `W0208` | documentation | missing doc paragraphs | a `pub` item — fn, struct, enum, trait or const — with no `///` paragraph directly above it; the lints ride `rho lint` and the language server, never a plain compile, and the fix inserts a skeleton |
+| `W0209` | documentation | module example coverage | a std unit whose header `///` run carries no fenced `rho` example — the tested-examples law compiles and runs the block; the std suite gates on it |
+| `W0210` | style lint | manual index loops | a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling; `rho lint --fix` rewrites the provably safe shapes |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded

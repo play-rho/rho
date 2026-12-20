@@ -41,8 +41,14 @@ const ROOT_LABEL = "main.rho";
  */
 function compileRepro(repro) {
   const build = repro.simd !== undefined ? { simd: repro.simd } : undefined;
+  const lints = repro.lint === true ? { all: true } : undefined;
   if (repro.files === undefined) {
-    const result = check(repro.source, build !== undefined ? { build } : undefined);
+    const result = check(repro.source, {
+      ...(repro.path !== undefined ? { path: repro.path } : {}),
+      ...(repro.scopes !== undefined ? { scopes: repro.scopes } : {}),
+      ...(build !== undefined ? { build } : {}),
+      ...(lints !== undefined ? { lints } : {}),
+    });
     return { diagnostics: result.diagnostics, modules: undefined };
   }
   const files = repro.files;
@@ -50,6 +56,7 @@ function compileRepro(repro) {
     ...(repro.path !== undefined ? { path: repro.path } : {}),
     ...(repro.scopes !== undefined ? { scopes: repro.scopes } : {}),
     ...(build !== undefined ? { build } : {}),
+    ...(lints !== undefined ? { lints } : {}),
     resolve: (candidate) => files[candidate] ?? null,
   });
   return { diagnostics: project.diagnostics, modules: project.modules };

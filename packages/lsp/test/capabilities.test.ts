@@ -18,6 +18,7 @@ import {
   type WorkspaceSymbolInfo,
 } from "../src/handlers.js";
 import { symbolQueryMatches } from "../src/analysis.js";
+import { check } from "@play-rho/compiler";
 
 /**
  * The editing capabilities: semantic tokens, code actions, selection ranges,
@@ -388,6 +389,44 @@ describe("semantic tokens", () => {
 // ---------------------------------------------------------------------------
 
 describe("code actions", () => {
+  const MISSING_DOC_URI = "file:///workspace/undocumented.rho";
+  const MISSING_DOC_SOURCE = [
+    "pub fn area(w: i32, h: i32) -> i32 {",
+    "  w * h",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  0",
+    "}",
+    "",
+  ].join("\n");
+
+  it("the missing-doc lint publishes W0208 for the open buffer and its quick fix yields compiling code", () => {
+    const h = createHarness();
+    h.open(MISSING_DOC_URI, MISSING_DOC_SOURCE);
+    const published = h.lastDiagnostics(MISSING_DOC_URI)?.diagnostics ?? [];
+    const hit = published.find((d) => d.code === "W0208");
+    assert.ok(hit !== undefined, JSON.stringify(published.map((d) => d.code)));
+    assert.match(hit.message, /'area' carries no doc paragraph/);
+
+    const actions = actionsIn(h, MISSING_DOC_URI, hit);
+    const fix = actions.find((action) => action.title === "Add the /// doc paragraph for 'area'");
+    assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+    assert.equal(fix.kind, "quickfix");
+    const edits = fix.edit.changes[MISSING_DOC_URI]!;
+    assert.equal(edits.length, 1);
+    const fixed = applyEdits(MISSING_DOC_SOURCE, edits);
+    assert.ok(fixed.includes("/// TODO: describe fn `area`."), fixed);
+    // The inserted skeleton is a comment: the fixed buffer still compiles,
+    // and the lint goes quiet on it.
+    const rechecked = check(fixed, { lints: { all: true } });
+    assert.equal(
+      rechecked.diagnostics.some((d) => d.code === "W0208"),
+      false,
+      JSON.stringify(rechecked.diagnostics.map((d) => [d.code, d.message])),
+    );
+  });
+
   const TURBOFISH_URI = "file:///workspace/turbofish.rho";
   const TURBOFISH_SOURCE = [
     "fn fib(n: i32) -> i32 {",
@@ -399,6 +438,16 @@ describe("code actions", () => {
     "}",
     "",
   ].join("\n");
+
+  /** The code actions the client would ask for over one diagnostic. */
+  function actionsIn(h: Harness, uri: string, diagnostic: LspDiagnostic): CodeAction[] {
+    const line = diagnostic.range.start.line;
+    return h.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range: { start: { line, character: 0 }, end: { line, character: 400 } },
+      context: { diagnostics: [diagnostic] },
+    }) as CodeAction[];
+  }
 
   /** The code actions the client would ask for over `needle`'s line. */
   function actionsOver(h: Harness, uri: string, source: string, needle: string): CodeAction[] {

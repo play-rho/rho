@@ -44,23 +44,25 @@ function tableCodes(): string[] {
  * Compile a row's reproducer the way the census compiles any program:
  * single-file when the repro carries no import candidates, project-shaped
  * when it does — `files` becomes the in-memory resolver, `scopes` the
- * dependency roots, `simd` the `[build]` gate.
+ * dependency roots, `simd` the `[build]` gate and `lint` the lint voice.
  */
 function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreDiagnostic[] } {
   const build = repro.simd !== undefined ? { simd: repro.simd } : undefined;
+  const lints = repro.lint === true ? { all: true } : undefined;
   if (repro.files === undefined) {
-    return check(
-      repro.source,
-      build !== undefined
-        ? { build }
-        : undefined,
-    );
+    return check(repro.source, {
+      ...(repro.path !== undefined ? { path: repro.path } : {}),
+      ...(repro.scopes !== undefined ? { scopes: repro.scopes as ProjectScope[] } : {}),
+      ...(build !== undefined ? { build } : {}),
+      ...(lints !== undefined ? { lints } : {}),
+    });
   }
   const files = repro.files;
   return checkProject(repro.source, {
     ...(repro.path !== undefined ? { path: repro.path } : {}),
     ...(repro.scopes !== undefined ? { scopes: repro.scopes as ProjectScope[] } : {}),
     ...(build !== undefined ? { build } : {}),
+    ...(lints !== undefined ? { lints } : {}),
     resolve: (candidate: string) => files[candidate] ?? null,
   });
 }
@@ -186,14 +188,14 @@ describe("diagnostics code census", () => {
     assert.equal(failures.length, 0, `reproducers that raised nothing:\n${failures.join("\n")}`);
   });
 
-  it("the server's lint rows continue the warning block: W0200-W0202 compiler, W0203-W0206 server", () => {
+  it("the server's lint rows continue the warning block: W0200-W0202 checker, W0203-W0206 server, W0207-W0210 checker and rho lint", () => {
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     );
     const serverLints = DIAGNOSTIC_CODES.filter(
       (row) => row.phase === "language server",
     );
-    for (const row of compilerWarnings) assert.ok(row.code.startsWith("W020"), row.code);
+    for (const row of compilerWarnings) assert.ok(row.code.startsWith("W02"), row.code);
     assert.deepEqual(
       serverLints.map((row) => row.code),
       ["W0203", "W0204", "W0205", "W0206"],

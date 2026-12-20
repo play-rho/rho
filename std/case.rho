@@ -32,6 +32,21 @@
 /// Deterministic behavior: pure functions of the input; the same string
 /// always yields the same result; no input traps, and every run is
 /// leak-free (the test driver ends at zero live objects).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/case";
+///
+/// fn main() -> i32 {
+///   // The tables answer Greek and Cyrillic: ω to Ω, ж to Ж — the pairs
+///   // no byte-cast can name. ß has no SIMPLE upper mapping (its full
+///   // mapping is "SS", two characters), so it passes through untouched.
+///   println(case::upper("Ω ω Я ж"));
+///   println(case::upper("straße"));
+///   0
+/// }
+/// ```
 
 import "text.rho";
 
@@ -887,19 +902,6 @@ fn find(keys: Array[i32], cp: i32) -> i32 {
 /// input traps, no error cases.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/case";
-///
-/// fn main() -> i32 {
-///   // The tables answer Greek and Cyrillic: ω to Ω, ж to Ж — the pairs
-///   // no byte-cast can name. ß has no SIMPLE upper mapping (its full
-///   // mapping is "SS", two characters), so it passes through untouched.
-///   println(case::upper("Ω ω Я ж"));
-///   println(case::upper("straße"));
-///   0
-/// }
-/// ```
 ///
 /// Prints `Ω Ω Я Ж`, then `STRAßE` — ß passes through untouched.
 pub fn upper(s: string) -> string {

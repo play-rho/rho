@@ -1,0 +1,259 @@
+/**
+ * Black-box tests of `rho lint`: the W02xx set as a first-class command.
+ * Each run starts the built CLI as a new process, exactly the way a user
+ * does, in a scratch directory. The laws under test (todo 43's acceptance
+ * among them):
+ *
+ * - `rho lint --fix` on a manual index loop rewrites it to a `for` loop
+ *   whose result passes — the fixed file compiles and `rho run` answers
+ *   the same sum the while loop computed;
+ * - `rho lint` reports findings, exits 1, and names each code's anchor;
+ * - a file carrying any finding without a mechanical fix (W0209 among
+ *   them: an example must compile, so no skeleton inserts) is left
+ *   untouched byte-for-byte and the run still exits 1;
+ * - the fixed file's bytes never lose a comment;
+ * - `--list` prints the lint registry from the compiler's table;
+ * - a clean tree exits 0, a compile-refused file counts as failed;
+ * - a plain `rho check` over the same tree stays exactly as it was — the
+ *   lint voice never leaks into the checker's.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+/** Run the CLI from `cwd`, resolved when the process exits. */
+function rhoIn(dir, ...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: "utf8" });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+}
+
+/** Run `body` with a scratch directory, removed afterwards. */
+async function inScratch(body) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-lint-"));
+  try {
+    return await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The manual-index-loop program the acceptance test rewrites. */
+const LOOP_SOURCE = [
+  "fn main() -> i32 {",
+  "  let xs: Array[i32] = [3, 1, 4, 1, 5];",
+  "  let mut total = 0;",
+  "  let mut i = 0;",
+  "  while i < xs.len() {",
+  "    total += xs[i];",
+  "    i += 1;",
+  "  }",
+  "  total",
+  "}",
+].join("\n");
+
+describe("rho lint --fix rewrites the manual index loop", () => {
+  it("the rewritten loop compiles, runs, and answers the same sum", async () => {
+    await inScratch((dir) => {
+      const file = join(dir, "loops.rho");
+      writeFileSync(file, LOOP_SOURCE, "utf8");
+      const before = rhoIn(dir, "lint", "loops.rho");
+      assert.equal(before.status, 1, `lint must report findings:\n${before.stderr}`);
+      assert.match(before.stderr, /W0210/);
+
+      const fixed = rhoIn(dir, "lint", "--fix", "loops.rho");
+      assert.equal(fixed.status, 0, `--fix must clear the file:\n${fixed.stderr}`);
+      assert.match(fixed.stdout, /fixed loops\.rho/);
+
+      const text = readFileSync(file, "utf8");
+      assert.ok(text.includes("for i in 0..xs.len() {"), text);
+      assert.ok(!text.includes("let mut i = 0;"), text);
+      assert.ok(!text.includes("i += 1;"), text);
+
+      // The acceptance's second half: the rewritten loop is a program that
+      // runs and answers what the while loop answered (3+1+4+1+5). The
+      // run's exit status is main()'s return — 14, the sum.
+      const run = rhoIn(dir, "run", "loops.rho");
+      assert.equal(run.status, 14, `the fixed program must run:\n${run.stderr}`);
+      assert.equal(run.stdout, "14\n");
+    });
+  });
+
+  it("a relint of the fixed file is clean, and a re-fix writes nothing", async () => {
+    await inScratch((dir) => {
+      const file = join(dir, "loops.rho");
+      writeFileSync(file, LOOP_SOURCE, "utf8");
+      assert.equal(rhoIn(dir, "lint", "--fix", "loops.rho").status, 0);
+      const after = readFileSync(file, "utf8");
+      const again = rhoIn(dir, "lint", "--fix", "loops.rho");
+      assert.equal(again.status, 0);
+      assert.equal(readFileSync(file, "utf8"), after, "a clean file is never rewritten");
+      assert.equal(again.stdout.trim(), "");
+    });
+  });
+
+  it("the fix keeps the loop body's comment: nothing the rewrite touches is lost", async () => {
+    await inScratch((dir) => {
+      const file = join(dir, "commented.rho");
+      writeFileSync(
+        file,
+        LOOP_SOURCE.replace("    total += xs[i];", "    // add the element\n    total += xs[i];"),
+        "utf8",
+      );
+      const fixed = rhoIn(dir, "lint", "--fix", "commented.rho");
+      assert.equal(fixed.status, 0, fixed.stderr);
+      const text = readFileSync(file, "utf8");
+      assert.ok(text.includes("// add the element"), text);
+    });
+  });
+});
+
+describe("rho lint leaves the unfixable untouched", () => {
+  it("a std-tree file missing its module example stays byte-identical and exits 1", async () => {
+    await inScratch((dir) => {
+      const unitDir = join(dir, "std");
+      mkdirSync(unitDir, { recursive: true });
+      const file = join(unitDir, "probe.rho");
+      writeFileSync(
+        file,
+        "/// A unit with no example block.\npub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }\n",
+        "utf8",
+      );
+      const fixed = rhoIn(dir, "lint", "--fix", "std");
+      assert.equal(fixed.status, 1, `W0209 has no mechanical fix:\n${fixed.stdout}`);
+      assert.match(fixed.stderr, /W0209/);
+      assert.match(fixed.stderr, /left unchanged/);
+      assert.equal(
+        readFileSync(file, "utf8"),
+        "/// A unit with no example block.\npub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }\n",
+        "an unfixable warning leaves the file untouched",
+      );
+    });
+  });
+
+  it("a mixed file (fixable W0208 beside unfixable W0209) is never half-edited", async () => {
+    await inScratch((dir) => {
+      const unitDir = join(dir, "std");
+      mkdirSync(unitDir, { recursive: true });
+      const file = join(unitDir, "mixed.rho");
+      writeFileSync(
+        file,
+        "pub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }\n",
+        "utf8",
+      );
+      const fixed = rhoIn(dir, "lint", "--fix", "std");
+      assert.equal(fixed.status, 1);
+      assert.match(fixed.stderr, /left unchanged/);
+      assert.equal(
+        readFileSync(file, "utf8"),
+        "pub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }\n",
+        "the fixer never half-edits a file",
+      );
+    });
+  });
+});
+
+describe("rho lint reports and exits", () => {
+  it("a clean tree exits 0 with the batch summary", async () => {
+    await inScratch((dir) => {
+      writeFileSync(join(dir, "fine.rho"), "/// Adds one.\npub fn inc(x: i32) -> i32 { x + 1 }\nfn main() -> i32 { 0 }\n", "utf8");
+      const run = rhoIn(dir, "lint");
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /clean \(1 file\)/);
+    });
+  });
+
+  it("findings print with their code notes and the exit status is 1", async () => {
+    await inScratch((dir) => {
+      writeFileSync(join(dir, "bare.rho"), "pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }\n", "utf8");
+      const run = rhoIn(dir, "lint");
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /warning\[W0208\]/);
+      assert.match(run.stderr, /docs\/errors\.md#W0208/);
+      assert.match(run.stdout, /1 finding in 1 file/);
+    });
+  });
+
+  it("a file the compiler refuses counts as failed and still exits 1", async () => {
+    await inScratch((dir) => {
+      writeFileSync(join(dir, "broken.rho"), "fn main() -> i32 { noSuchFn() }", "utf8");
+      const run = rhoIn(dir, "lint");
+      assert.equal(run.status, 1);
+      assert.match(run.stdout, /1 failed/);
+      assert.match(run.stderr, /error\[/);
+    });
+  });
+
+  it("--list prints the lint registry and exits 0", () => {
+    const run = rhoIn(process.cwd(), "lint", "--list");
+    assert.equal(run.status, 0);
+    for (const code of ["W0200", "W0201", "W0202", "W0203", "W0204", "W0205", "W0206", "W0207", "W0208", "W0209", "W0210"]) {
+      assert.ok(run.stdout.includes(code), `the registry lists ${code}`);
+    }
+    assert.ok(run.stdout.includes("missing-doc"));
+    assert.ok(run.stdout.includes("manual-index-loop"));
+  });
+
+  it("rho doc prints the per-unit example coverage metric on stderr", async () => {
+    await inScratch((dir) => {
+      const unitDir = join(dir, "std");
+      mkdirSync(unitDir, { recursive: true });
+      // One documented fn with an example, one without, and one pub fn
+      // documented without a block: 1/2 of the example-carrying surface.
+      writeFileSync(
+        join(unitDir, "metric.rho"),
+        [
+          "/// A metric unit.",
+          "///",
+          "/// # Example",
+          "///",
+          "/// ```rho",
+          '/// import "std/metric";',
+          "/// fn main() -> i32 { 0 }",
+          "/// ```",
+          "",
+          "/// Returns x.",
+          "///",
+          "/// # Example",
+          "///",
+          "/// ```rho",
+          "/// fn main() -> i32 {",
+          '///   let _ = metric::id(1);',
+          "///   0",
+          "/// }",
+          "/// ```",
+          "pub fn id(x: i32) -> i32 { x }",
+          "",
+          "/// Doubles x, undocumented by example.",
+          "pub fn twice(x: i32) -> i32 { x * 2 }",
+          "",
+          "fn main() -> i32 { 0 }",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const run = rhoIn(dir, "doc", "std/metric.rho");
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stderr, /doc: 1\/2 pub fns with an example \(50%\)/);
+      // The markdown on stdout carries no metric line: the report never
+      // leaks into the payload.
+      assert.ok(!run.stdout.includes("pub fns with an example"), run.stdout);
+    });
+  });
+
+  it("the plain checker stays exactly as it was over a lint-finding file", async () => {
+    await inScratch((dir) => {
+      writeFileSync(join(dir, "bare.rho"), "pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }\n", "utf8");
+      const checkRun = rhoIn(dir, "check", "bare.rho");
+      assert.equal(checkRun.status, 0, `rho check must pass:\n${checkRun.stderr}`);
+      assert.equal(checkRun.stderr, "", "the lint voice never leaks into rho check");
+    });
+  });
+});

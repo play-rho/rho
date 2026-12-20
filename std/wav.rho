@@ -44,6 +44,26 @@
 /// the same bytes always yield the same samples or the same error; no
 /// input traps, and every run is leak-free (the test drivers end at zero
 /// live objects).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/wav";
+///
+/// fn main() -> Result[i32, string] {
+///   // The writer emits one canonical file, and read is its exact
+///   // inverse. Samples travel LEFT-ALIGNED in i32 (every width's full
+///   // scale spans the full range): 8192 at 16 bits is 8192 << 16, the
+///   // round trip is bit-exact, and shifting back down at the call site
+///   // reads the 16-bit view.
+///   let data = wav::write(8000, 1, 16, [8192 << 16, 0 - (8192 << 16)]);
+///   let w = wav::read(data).mapErr(fn(e) => e.msg)?;
+///   println(w.channels);
+///   println("${w.samples[0]} ${w.samples[1]}");
+///   println("${w.samples[0] >> 16} ${w.samples[1] >> 16}");
+///   Result::Ok(0)
+/// }
+/// ```
 
 /// A parsed file: the format facts plus the interleaved i32-normalized
 /// samples (frame k's channel c at index k * channels + c).
@@ -149,24 +169,6 @@ fn decodeSamples(b: Bytes, pos: i32, size: i32, bits: i32) -> Array[i32] {
 /// i32-normalized interleaved values.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/wav";
-///
-/// fn main() -> Result[i32, string] {
-///   // The writer emits one canonical file, and read is its exact
-///   // inverse. Samples travel LEFT-ALIGNED in i32 (every width's full
-///   // scale spans the full range): 8192 at 16 bits is 8192 << 16, the
-///   // round trip is bit-exact, and shifting back down at the call site
-///   // reads the 16-bit view.
-///   let data = wav::write(8000, 1, 16, [8192 << 16, 0 - (8192 << 16)]);
-///   let w = wav::read(data).mapErr(fn(e) => e.msg)?;
-///   println(w.channels);
-///   println("${w.samples[0]} ${w.samples[1]}");
-///   println("${w.samples[0] >> 16} ${w.samples[1] >> 16}");
-///   Result::Ok(0)
-/// }
-/// ```
 ///
 /// Prints `1`, `536870912 -536870912`, then `8192 -8192` — the left-aligned samples shift back down to the 16-bit view.
 pub fn read(data: Bytes) -> Result[WavData, WavErr] {

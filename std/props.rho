@@ -36,6 +36,31 @@
 /// Deterministic behavior: every function is a pure function of its
 /// inputs; the same seed and arguments always produce the same values,
 /// verdicts and shrunk cases; no function traps.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/props";
+///
+/// fn main() -> i32 {
+///   // A negative draw fails `v >= 0`, and the shrink walks it to the
+///   // origin: halving toward zero until only -1 still fails. Same seed,
+///   // same failing and shrunk cases, every run.
+///   let r = props::check(fn(v) => v >= 0, props::genI32(), 200, 42);
+///   if r.pass {
+///     println("pass");
+///   } else {
+///     println("fail");
+///     if let Option::Some(v) = r.failure {
+///       println(v);
+///     }
+///     if let Option::Some(v) = r.shrunk {
+///       println(v);
+///     }
+///   }
+///   0
+/// }
+/// ```
 
 import "random.rho";
 import "text.rho";
@@ -353,29 +378,6 @@ fn shrinkTo[T](prop: (T) -> bool, g: Gen[T], v: T) -> T {
 /// reproducible.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/props";
-///
-/// fn main() -> i32 {
-///   // A negative draw fails `v >= 0`, and the shrink walks it to the
-///   // origin: halving toward zero until only -1 still fails. Same seed,
-///   // same failing and shrunk cases, every run.
-///   let r = props::check(fn(v) => v >= 0, props::genI32(), 200, 42);
-///   if r.pass {
-///     println("pass");
-///   } else {
-///     println("fail");
-///     if let Option::Some(v) = r.failure {
-///       println(v);
-///     }
-///     if let Option::Some(v) = r.shrunk {
-///       println(v);
-///     }
-///   }
-///   0
-/// }
-/// ```
 ///
 /// Prints `fail`, the failing draw `-487825820`, and its shrink `-1` — same seed, same case, every run.
 pub fn check[T](prop: (T) -> bool, g: Gen[T], iterations: i32, seed: i64) -> Report[T] {
