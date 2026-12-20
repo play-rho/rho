@@ -1,0 +1,425 @@
+// version: 1.0.0
+/// webaudio — the host's offline audio graph: open a context, wire
+/// oscillators, noise and gains into it, and render the destination mix
+/// out as plain f32 samples in `Bytes`.
+///
+/// THE EXTERN SURFACE. Thirteen functions under the `rho_webaudio`
+/// namespace, all supplied by the host — `rho run` and `rho test` carry
+/// the built-in group by default (the deterministic offline engine: f64
+/// internals, the mix-and-clamp destination, the render quantum's own
+/// step), the site's run paths bind the same engine, and
+/// `--extern rho_webaudio=<module.mjs>` replaces the group wholesale:
+/// - `audioContextCreateHost(rate, frames)` / `audioContextCloseHost(h)`
+///   — the context's lifetime on the host side; a create past the size
+///   law (rate 8000..96000 Hz, capacity 1..2^24 frames) is refused and
+///   answers the dead context.
+/// - `audioContextClockHost(h)` — the frame clock (frames rendered).
+/// - `audioOscillatorCreateHost` / `audioNoiseCreateHost` /
+///   `audioGainCreateHost` — the nodes.
+/// - `audioNodeCloseHost(h)` — detach one node (its consumers lose it).
+/// - `audioConnectHost(from, to)` — wire `from` into `to` (0 = the
+///   destination); a cycle or a connect into a source refuses.
+/// - `audioParamSetHost` / `audioParamRampHost` — the node's primary
+///   parameter: a step, or a linear ramp landing at the target frame.
+/// - `audioSourceStartHost` / `audioSourceStopHost` — the source window.
+/// - `audioRenderBlockHost(h, dst, frames)` — the render.
+///
+/// THE LIFETIME RULE — the law this unit exists to state. An
+/// `AudioContext` and each `AudioNode` wrap the i32 handle the host
+/// issued; rho values are references, so copies share the ONE context or
+/// node, and `impl Drop` closes the host side when the value's strong
+/// count reaches zero — closing a context also closes every node it
+/// issued, and closing is idempotent (a copy's own drop answers 0, the
+/// already-closed law). Every call on a closed handle — or on a node a
+/// refused create produced — is the DEAD-NODE LAW: the clock reads 0,
+/// creates refuse, connects and params and starts answer false, and a
+/// render answers 0. Nothing on this module ever traps; a refusal is an
+/// answer.
+///
+/// THE CAPTURE WINDOW. Rendered samples cross as the module's own
+/// `Bytes`, four bytes per mono sample, little-endian f32 in [-1, 1]
+/// (Web Audio's own storage format), and the host touches that memory
+/// ONLY during the call: `render(dst, frames)` renders up to `frames`
+/// frames of the destination mix INTO the front of `dst` — the module's
+/// pre-sized buffer, filled during the call, no host-side allocation.
+/// What the engine rendered is in rho's buffer the moment the call
+/// answers. The call answers the frames written; 0 is a refusal (dead
+/// context, non-positive or non-integer count, a buffer shorter than the
+/// region) OR an exhausted context — `clock` distinguishes. A refused
+/// call leaves the clock and the graph untouched: the render that did not
+/// happen never happened.
+///
+/// THE RENDER LAWS. The context is an OFFLINE render: no device, no
+/// callback, no wall clock — the frame clock advances only by rendered
+/// frames, and the per-sample math is a pure function of the graph and
+/// the frame index, INDEPENDENT of the block sizes a caller renders in
+/// (the engine's internal step is the Web Audio render quantum, 128
+/// frames; the same graph rendered in one call and in quantum steps
+/// lands on bit-identical samples). Sources: an oscillator of one of four
+/// shapes — sine `sin(2*pi*phase)`, square `phase < 0.5 ? 1 : -1`, saw
+/// `2*phase - 1`, triangle the Web Audio piecewise — with the phase
+/// carried in cycles [0, 1) and advanced one `frequency / rate` step per
+/// SOUNDING sample, or a seeded noise source (the linear-congruential
+/// `u*1664525 + 1013904223 mod 2^32`, `u / 2^31 - 1` per sounding
+/// sample). A source sounds from its `start` frame (default 0) to its
+/// `stop` frame (default never). One primary parameter per node — an
+/// oscillator's frequency, a gain's value: a set is a step at the call's
+/// clock, a ramp is linear from the value the parameter holds at that
+/// clock to the target, landing at the target frame, and each call
+/// REPLACES the node's schedule from that clock on. An oscillator's
+/// frequency clamps into [0, Nyquist] per sample on the host side (a ramp
+/// cannot overshoot the band); gain values pass unclamped. The
+/// destination sums the nodes connected into it and clamps the sum ONCE
+/// into [-1, 1]; everything inside the graph is f64 until that clamp,
+/// then narrows to f32.
+///
+/// HOSTS WITHOUT THE GROUP. A host that supplies no `rho_webaudio` group
+/// fails a rendering module at instantiate with the engine's
+/// missing-import error naming the pair — the loud refusal every extern
+/// gives. A module that imports this unit but never renders carries no
+/// audio import at all (dead externs are eliminated like dead code).
+///
+/// Deterministic behavior: on the offline engine every function is a pure
+/// function of the calls made (the mix and the clamps included), no
+/// function allocates on the host's behalf, and a finished run leaves
+/// zero live objects — the drop hooks closed every context and node the
+/// program opened.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/webaudio";
+///
+/// fn main() -> i32 {
+///   // A 16000 Hz context, one sine at 440 Hz over a 0.5 gain, the
+///   // first four frames of the mix read back into rho's own buffer.
+///   let ctx = webaudio.open(16000.0, 256);
+///   let osc = ctx.oscillator(webaudio.Shape.Sine, 440.0);
+///   let g = ctx.gain(0.5);
+///   let _ = ctx.connect(osc, g);
+///   let _ = ctx.connectOut(g);
+///   let mut out = webaudio.samplesBuffer(4);
+///   let got = ctx.render(out, 4);
+///   println("frames: ${got}, clock: ${ctx.clock()}");
+///   println("sample 0: ${webaudio.sampleAt(out, 0)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `frames: 4, clock: 4`, then `sample 0: 0` — the sine starts at
+/// phase 0, so the first mix sample is 0.5 * sin(0), exactly 0.
+///
+/// HOSTS: `rho run` and `rho test` provide the group by default (the
+/// offline engine), the site's run paths bind the same engine, and a host
+/// without the group refuses the module at instantiation, naming the
+/// import.
+
+// The context's create and close: the size law rides the host's own
+// refusal (a request past it answers the dead context, handle 0), and
+// close answers 1 when the handle named a live context (closing its
+// nodes with it), 0 when it was already dead. Declared by this unit,
+// bound by the host — never implemented in rho.
+extern "rho_webaudio" fn audioContextCreateHost(sampleRate: f64, frames: i32) -> i32;
+
+extern "rho_webaudio" fn audioContextCloseHost(h: i32) -> i32;
+
+// The frame clock: frames rendered so far. A dead context answers 0.
+extern "rho_webaudio" fn audioContextClockHost(h: i32) -> i32;
+
+// The nodes: an oscillator of one of the four shapes (the `Shape` enum's
+// order) at `freq` Hz, a seeded noise source, a gain of `value`. A dead
+// context, an out-of-law shape or a non-finite parameter refuses with
+// handle 0.
+extern "rho_webaudio" fn audioOscillatorCreateHost(h: i32, shape: i32, freq: f64) -> i32;
+
+extern "rho_webaudio" fn audioNoiseCreateHost(h: i32, seed: i32) -> i32;
+
+extern "rho_webaudio" fn audioGainCreateHost(h: i32, value: f64) -> i32;
+
+// One node's death: its consumers and the destination lose it. Answers 1
+// when the handle named a live node, 0 when it was already dead.
+extern "rho_webaudio" fn audioNodeCloseHost(h: i32) -> i32;
+
+// Wire `from`'s output into `to`'s input; `to` 0 is the destination.
+// A cycle, a connect into a source, or a dead handle answers 0.
+extern "rho_webaudio" fn audioConnectHost(from: i32, to: i32) -> i32;
+
+// The node's primary parameter: a step at the call's clock, or a linear
+// ramp from the value the parameter holds there, landing at `endFrame`.
+// A dead handle answers 0.
+extern "rho_webaudio" fn audioParamSetHost(h: i32, value: f64) -> i32;
+
+extern "rho_webaudio" fn audioParamRampHost(h: i32, target: f64, endFrame: f64) -> i32;
+
+// The source window: sound from `when` (negative: now), silent from
+// `when` on. A dead handle answers 0.
+extern "rho_webaudio" fn audioSourceStartHost(h: i32, when: f64) -> i32;
+
+extern "rho_webaudio" fn audioSourceStopHost(h: i32, when: f64) -> i32;
+
+// The render: up to `frames` frames of the destination mix written into
+// the FRONT `frames*4` bytes of `dst` (little-endian f32, mono), the
+// clock advanced by the frames written. The answer is that count; 0 on
+// the refusal law (dead context, non-positive or non-integer count,
+// buffer shorter than the region) or an exhausted context — `clock`
+// distinguishes. A refused call leaves the clock and the graph untouched.
+extern "rho_webaudio" fn audioRenderBlockHost(h: i32, dst: Bytes, frames: i32) -> i32;
+
+/// An offline audio context: the value form of the handle the host
+/// issued. Build one with `open`; copies share the ONE context (rho
+/// values are references), and the host context — every node it issued
+/// with it — closes when the value's strong count reaches zero. The
+/// fields carry what rho passed at create, so the reads answer without a
+/// host call; the field is private by convention — the `impl
+/// AudioContext` methods are the whole surface.
+pub struct AudioContext {
+  h: i32,
+  rate: f64,
+  cap: i32,
+}
+
+/// A node of the context's graph: an oscillator, a noise source or a
+/// gain. Build one with the context's `oscillator`, `noise` or `gain`;
+/// copies share the ONE node, and the node detaches when the value's
+/// strong count reaches zero (a closed context closes its nodes first).
+pub struct AudioNode {
+  h: i32,
+}
+
+/// The oscillator shapes, in the order the host's `audioOscillatorCreateHost`
+/// numbers them.
+pub enum Shape {
+  Sine,
+  Square,
+  Saw,
+  Triangle,
+}
+
+/// The destructor hook: the host context — and every node handle it
+/// issued — closes when the value's strong count reaches zero.
+impl Drop for AudioContext {
+  fn drop(mut self) {
+    let _ = audioContextCloseHost(self.h);
+  }
+}
+
+/// The destructor hook: the node detaches from its graph when the value's
+/// strong count reaches zero (idempotent by the close law — a copy's own
+/// drop answers 0 and does nothing, and a context closed before it
+/// already took the node).
+impl Drop for AudioNode {
+  fn drop(mut self) {
+    let _ = audioNodeCloseHost(self.h);
+  }
+}
+
+/// Open an offline context, `sampleRate` Hz, `frames` frames of
+/// capacity. A request past the size law — the rate outside 8000..96000,
+/// the capacity outside 1..2^24 — or a host refusal answers the DEAD
+/// CONTEXT: `isOpen` false, clock 0, every create and render refused.
+/// Nothing traps either way.
+///
+/// # Params
+///
+/// - sampleRate: the context's sample rate in Hz (8000..96000)
+/// - frames: the context's capacity in frames (1..2^24)
+///
+/// # Returns
+///
+/// - the context handle, possibly the dead context on a refusal
+pub fn open(sampleRate: f64, frames: i32) -> AudioContext {
+  AudioContext { h: audioContextCreateHost(sampleRate, frames), rate: sampleRate, cap: frames }
+}
+
+/// The byte size a capture of `frames` mono samples rides: `frames*4`.
+/// Zero outside the size law (a non-positive or oversized frame count) —
+/// the same requests the render refuses, so a buffer sized by this
+/// answer is always one the capture window accepts.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/webaudio";
+///
+/// fn main() -> i32 {
+///   // Four mono frames are 16 bytes; a refused count sizes zero.
+///   println("${webaudio.samplesLen(4)} ${webaudio.samplesLen(0)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `16 0` — four bytes per f32 sample, and the refused shape
+/// answers 0.
+pub fn samplesLen(frames: i32) -> i32 {
+  if frames <= 0 || frames > 16777216 {
+    0
+  } else {
+    frames * 4
+  }
+}
+
+/// A zeroed buffer sized for a `frames`-frame capture — the destination
+/// `render` writes into. A shape outside the size law answers the empty
+/// `Bytes` (its `samplesLen` is 0), the same refusal `open` keeps.
+pub fn samplesBuffer(frames: i32) -> Bytes {
+  let n = samplesLen(frames);
+  let mut out = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(0);
+    i += 1;
+  }
+  out
+}
+
+/// The `index`-th sample of a capture buffer, decoded from its
+/// little-endian f32 bytes (the window `render` wrote) and widened to
+/// f64. An index past the buffer's whole samples — or a buffer shorter
+/// than four bytes — answers 0.0, the refused-read law.
+pub fn sampleAt(buf: Bytes, index: i32) -> f64 {
+  let at = index * 4;
+  if at < 0 || at + 4 > buf.len() {
+    0.0
+  } else {
+    let bits = buf.get(at) as i32 | buf.get(at + 1) << 8 | buf.get(at + 2) << 16 |
+      buf.get(at + 3) << 24;
+    f32.fromBits(bits) as f64
+  }
+}
+
+/// The frame count a capture buffer holds: `len / 4` whole samples.
+pub fn framesOf(buf: Bytes) -> i32 {
+  buf.len() / 4
+}
+
+/// Write one sample into a capture buffer's `index`-th slot, narrowed to
+/// little-endian f32 — the inverse of `sampleAt`, the tool a filter's
+/// result rides back to a host in (the boundary's Bytes result is rho's
+/// own buffer). An index past the buffer does nothing.
+pub fn setSample(mut buf: Bytes, index: i32, v: f64) {
+  let at = index * 4;
+  if at >= 0 && at + 4 <= buf.len() {
+    let bits = v as f32.toBits();
+    buf.set(at, bits & 255);
+    buf.set(at + 1, bits >> 8 & 255);
+    buf.set(at + 2, bits >> 16 & 255);
+    buf.set(at + 3, bits >> 24 & 255);
+  }
+}
+
+/// The `AudioContext` methods are the whole surface: the liveness and
+/// clock reads, the node creates, the wiring and the render. A method on
+/// a dead context is always an answer — 0, a refused create, or a false —
+/// never a trap.
+impl AudioContext {
+  /// True exactly when the handle names a live host context — false on a
+  /// refused `open` and false after the context closed (the strong count
+  /// reached zero and the drop hook ran).
+  pub fn isOpen(self) -> bool {
+    self.h > 0
+  }
+
+  /// The context's sample rate in Hz, as `open` took it.
+  pub fn rate(self) -> f64 {
+    self.rate
+  }
+
+  /// The context's capacity in frames, as `open` took it.
+  pub fn frames(self) -> i32 {
+    self.cap
+  }
+
+  /// The frame clock: frames rendered so far; a dead context answers 0.
+  pub fn clock(self) -> i32 {
+    audioContextClockHost(self.h)
+  }
+
+  /// Create an oscillator of `shape` at `freq` Hz. A dead context or an
+  /// out-of-law request answers the DEAD NODE (every call on it refuses);
+  /// the host clamps the frequency into [0, Nyquist] per sample, so an
+  /// overspec one stays inside the band.
+  pub fn oscillator(self, shape: Shape, freq: f64) -> AudioNode {
+    let code = match shape {
+      Shape.Sine => 0,
+      Shape.Square => 1,
+      Shape.Saw => 2,
+      Shape.Triangle => 3,
+    };
+    AudioNode { h: audioOscillatorCreateHost(self.h, code, freq) }
+  }
+
+  /// Create a seeded noise source (the linear-congruential stream the
+  /// unit header states; the same seed renders the same noise). A dead
+  /// context answers the dead node.
+  pub fn noise(self, seed: i32) -> AudioNode {
+    AudioNode { h: audioNoiseCreateHost(self.h, seed) }
+  }
+
+  /// Create a gain node of `value` (unclamped — the destination clamps
+  /// the mix, and an overdriving gain is a legitimate one). A dead
+  /// context or a non-finite value answers the dead node.
+  pub fn gain(self, value: f64) -> AudioNode {
+    AudioNode { h: audioGainCreateHost(self.h, value) }
+  }
+
+  /// Wire `from`'s output into `to`'s input: true when wired, false on
+  /// the refusal law (a dead handle, a cycle, a connect into a source,
+  /// or a node of another context).
+  pub fn connect(self, from: AudioNode, to: AudioNode) -> bool {
+    audioConnectHost(from.h, to.h) != 0
+  }
+
+  /// Wire `from`'s output into the destination: true when wired, false
+  /// on the refusal law.
+  pub fn connectOut(self, from: AudioNode) -> bool {
+    audioConnectHost(from.h, 0) != 0
+  }
+
+  /// Render up to `frames` frames of the destination mix into the front
+  /// of `dst` — the module's own buffer, filled during the call, no
+  /// host-side allocation. Answers the frames written; 0 is a refusal
+  /// (dead context, non-positive or non-integer `frames`, buffer shorter
+  /// than the region) or an exhausted context — `clock` distinguishes.
+  /// A refused call leaves the clock and the graph untouched.
+  pub fn render(self, dst: Bytes, frames: i32) -> i32 {
+    audioRenderBlockHost(self.h, dst, frames)
+  }
+}
+
+/// The `AudioNode` methods: the primary parameter and the source window.
+/// A method on a dead node answers false, never a trap.
+impl AudioNode {
+  /// True exactly when the handle names a live node — false on a refused
+  /// create, a node whose context closed, or a node whose own strong
+  /// count reached zero.
+  pub fn isOpen(self) -> bool {
+    self.h > 0
+  }
+
+  /// Set the node's primary parameter — an oscillator's frequency, a
+  /// gain's value — as a step at the current clock, replacing any
+  /// schedule the node carried. True when applied; false on a dead node.
+  pub fn setParam(self, value: f64) -> bool {
+    audioParamSetHost(self.h, value) != 0
+  }
+
+  /// Ramp the node's primary parameter linearly from the value it holds
+  /// at the current clock to `target`, landing at `endFrame` (a frame
+  /// at or before the clock is the immediate jump). Replaces any schedule
+  /// the node carried. True when applied; false on a dead node.
+  pub fn rampTo(self, target: f64, endFrame: f64) -> bool {
+    audioParamRampHost(self.h, target, endFrame) != 0
+  }
+
+  /// Schedule a source to sound from frame `when` (negative: now). True
+  /// when scheduled; false on a dead node.
+  pub fn start(self, when: f64) -> bool {
+    audioSourceStartHost(self.h, when) != 0
+  }
+
+  /// Schedule a source to fall silent from frame `when` on. True when
+  /// scheduled; false on a dead node.
+  pub fn stop(self, when: f64) -> bool {
+    audioSourceStopHost(self.h, when) != 0
+  }
+}
