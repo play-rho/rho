@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, run, RHO_DEBUG_NAMESPACE } from "../packages/compiler/dist/src/index.js";
+import { compile, compileProject, run, RHO_DEBUG_NAMESPACE } from "../packages/compiler/dist/src/index.js";
+import { readDebugSection } from "../packages/lsp/dist/src/debug/section.js";
 
 /**
  * The instrumented build's step-hook law (`debug = "full"`, todo 42's
@@ -10,9 +11,12 @@ import { compile, run, RHO_DEBUG_NAMESPACE } from "../packages/compiler/dist/src
  *   carrying the (frame, stmt) ids, and the site's visible locals are
  *   spilled to the frame's shadow block — the host reads real values out
  *   of the module's memory at a stop;
- * - the `rho_debug` custom section spells the layout: frames, their
- *   spillable locals (name, slot, width, rho type), and the statement
- *   sites with their source spans;
+ * - the `rho_debug` custom section spells the layout in BINARY (LEB128
+ *   integers, one string table): the kept functions' frames only, each
+ *   local recorded once per frame with the live range(s) naming it, and
+ *   the statement sites with their source spans — the size law the
+ *   text-and-json acceptance pins (under a tenth of the 541 KB the JSON
+ *   encoding measured on 2026-12-20);
  * - the invariant the phase pins: the hook binds on every instrumented
  *   run (a no-op without an observer), and an instrumented module runs
  *   like the plain debug build — same result, same stdout, same export
@@ -28,6 +32,22 @@ import { compile, run, RHO_DEBUG_NAMESPACE } from "../packages/compiler/dist/src
  * is the compiler's own output or the run's own result.
  */
 
+import { readFileSync } from "node:fs";
+import { dirname as posixDirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url)).replace(/[/\\]+$/, "");
+/** The probe's label path: the tools directory, which carries no std/ child
+ * of its own, so the std imports resolve to the dependency alone. */
+const PROBE_PATH = fileURLToPath(new URL("./text-json-probe.rho", import.meta.url));
+const resolveStd = (path, importingFile) => {
+  try {
+    return readFileSync(resolve(posixDirname(importingFile), path), "utf8");
+  } catch {
+    return null;
+  }
+};
+
 const LOOP_SRC = `fn main() -> i32 {
   let mut total = 0;
   let mut i = 0;
@@ -38,44 +58,40 @@ const LOOP_SRC = `fn main() -> i32 {
   total
 }`;
 
-/** Scan a module's custom sections for one name; the payload bytes. */
-function customSection(bytes, wanted) {
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const readU32 = () => {
-    let r = 0;
-    let s = 0;
-    for (;;) {
-      const b = dv.getUint8(i++);
-      r |= (b & 0x7f) << s;
-      s += 7;
-      if (!(b & 0x80)) return r;
-    }
-  };
-  let i = 8;
-  while (i < bytes.length) {
-    const id = dv.getUint8(i++);
-    const size = readU32();
-    const end = i + size;
-    if (id === 0) {
-      let n = 0;
-      let s = 0;
-      for (;;) {
-        const b = dv.getUint8(i++);
-        n |= (b & 0x7f) << s;
-        s += 7;
-        if (!(b & 0x80)) break;
-      }
-      const name = new TextDecoder().decode(bytes.subarray(i, i + n));
-      if (name === wanted) return bytes.subarray(i + n, end);
-    }
-    i = end;
-  }
-  return undefined;
+/** The text-and-json program the encoding law's acceptance measures: the
+ * shape the 541 KB JSON measurement took on 2026-12-20 — a program over
+ * std/text and std/json whose tree-shaking keeps a handful of bodies while
+ * the lowering recorded a frame for every function in the loaded std
+ * units. */
+const TEXT_JSON_SRC = `import "std/text";
+import "std/json";
+
+fn main() -> i32 {
+  let up = text.toUpper("rho");
+  let doc = json.Json.Int(7);
+  println("\${up} \${json.depth(doc)}");
+  0
+}`;
+
+/** The std-resolving full build of `source`, with the report sink. */
+function compileTextJsonFull(source) {
+  const sink = {};
+  const compiled = compileProject(source, {
+    path: PROBE_PATH,
+    resolve: resolveStd,
+    scopes: [{ dir: posixDirname(PROBE_PATH), dependencies: [{ name: "std", root: STD_DIR }] }],
+    build: { debug: "full", onReport: (r) => (sink.report = r) },
+  });
+  assert.equal(compiled.result.ok, true, `compiles: ${compiled.result.diagnostics[0]?.message ?? ""}`);
+  assert.ok(sink.report, "the compile reports");
+  return { wasm: compiled.result.wasm, report: sink.report };
 }
 
+/** The decoded `rho_debug` section — the shared reader the DAP adapter and
+ * the playground debugger use (the section is binary; see the emitter's
+ * format comment). */
 function debugSection(wasm) {
-  const payload = customSection(wasm, "rho_debug");
-  return payload === undefined ? undefined : JSON.parse(new TextDecoder().decode(payload));
+  return readDebugSection(wasm);
 }
 
 /** The module's import (module, name) pairs. */
@@ -365,5 +381,53 @@ fn main() -> i32 {
       },
     });
     assert.equal(checked, 1);
+  });
+
+  it("the encoding law: the text-and-json build spells only kept frames, each local once with its live ranges, under a tenth of the JSON era's 541 KB", () => {
+    const { wasm, report } = compileTextJsonFull(TEXT_JSON_SRC);
+    const section = debugSection(wasm);
+    assert.ok(section !== undefined, "the full build carries the rho_debug section");
+    const reportSection = report.debugSection;
+    assert.ok(reportSection !== undefined, "the report measures the section");
+    // The size law: under a tenth of the 541 KB the JSON encoding measured
+    // on 2026-12-20 (the std tree has grown since the measurement; the
+    // bound stands).
+    assert.ok(reportSection.bytes < 54100, `the section is ${reportSection.bytes} bytes`);
+    // Frames only for the functions the build kept: every frame names a
+    // body in the code section, and the reader's decode agrees with the
+    // report's counts.
+    const kept = new Set(report.functions.map((f) => f.name));
+    assert.ok(section.frames.length > 0, "the kept program carries frames");
+    for (const frame of section.frames) {
+      assert.ok(kept.has(frame.name), `frame '${frame.name}' names a kept function`);
+    }
+    assert.equal(section.frames.length, reportSection.frames);
+    assert.equal(
+      section.frames.reduce((n, f) => n + f.locals.length, 0),
+      reportSection.locals,
+    );
+    assert.equal(
+      section.frames.reduce((n, f) => n + f.steps.length, 0),
+      reportSection.steps,
+    );
+    // A local is recorded once per frame: the steps' visible locals are
+    // drawn from the frame's own table — no repeats, no step naming a
+    // local the frame never recorded — and every recorded local is live at
+    // some step (the ranges cover the frame's whole table).
+    for (const frame of section.frames) {
+      const bySlot = new Map(frame.locals.map((l) => [l.slot, l]));
+      for (const step of frame.steps) {
+        const seen = new Set();
+        for (const l of step.locals) {
+          assert.equal(bySlot.get(l.slot), l, "a step's local is the frame's recorded entry");
+          assert.ok(!seen.has(l.slot), "a step never names a local twice");
+          seen.add(l.slot);
+        }
+      }
+      const visible = new Set(frame.steps.flatMap((s) => s.locals.map((l) => l.slot)));
+      for (const l of frame.locals) {
+        assert.ok(visible.has(l.slot), `local '${l.name}' is live somewhere in its frame`);
+      }
+    }
   });
 });

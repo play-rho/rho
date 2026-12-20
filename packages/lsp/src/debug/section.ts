@@ -3,14 +3,17 @@
  * stopped frame's shadow block carries.
  *
  * The instrumented build (`debug = "full"`) spells its step-hook layout in
- * a custom section named `rho_debug` — UTF-8 JSON describing the frame
- * shadow region (its absolute base), every frame (id, function name, block
- * base, spillable locals with their 8-byte slots, wasm widths and rho type
- * spellings) and every statement site (id, source span, the locals visible
- * there). This module is the reader side, browser-safe: it scans the wasm
- * byte array directly and decodes spilled slot values out of a memory
- * snapshot, so the DAP adapter and the playground debugger share one
- * decoder.
+ * a custom section named `rho_debug` — a BINARY payload (version 2; the
+ * emitter's format comment in packages/compiler/src/wasm/emit.ts is the
+ * law) describing the frame shadow region (its absolute base), the frames
+ * of the functions the build KEPT (id, function name, block offset), each
+ * frame's spillable locals RECORDED ONCE with the live ranges that name
+ * them (8-byte slots, wasm widths, rho type spellings — all strings riding
+ * one shared table), and every statement site (id, source span). This
+ * module is the reader side, browser-safe: it scans the wasm byte array
+ * directly, expands the live ranges back into the per-step locals lists the
+ * spill wrote, and decodes spilled slot values out of a memory snapshot,
+ * so the DAP adapter and the playground debugger share one decoder.
  */
 
 /** One spillable local as the section spells it. */
@@ -32,6 +35,8 @@ export interface DebugSectionStep {
   stmt: number;
   start: number;
   end: number;
+  /** The locals whose live ranges cover this site — expanded from the
+   * section's per-local ranges, the set the spill wrote. */
   locals: DebugSectionLocal[];
 }
 
@@ -41,22 +46,28 @@ export interface DebugSectionFrame {
   name: string;
   /** Absolute linear-memory address of the frame's shadow block. */
   base: number;
+  /** The frame's spillable locals, each recorded once. */
   locals: DebugSectionLocal[];
   steps: DebugSectionStep[];
 }
 
-/** The whole section's shape (the emitter writes `v: 1`). */
+/** The whole section's shape (the emitter writes `v: 2`). */
 export interface DebugSection {
   v: number;
   /** Absolute linear-memory address of the shadow region. */
   base: number;
   frames: DebugSectionFrame[];
+  /** The coverage build's statement map when the build instrumented for
+   * coverage: the counter region's absolute base and slot i's source span
+   * as `[start, end]` — the same values `EmitReport.coverage` carries. */
+  cov?: { base: number; stmts: [number, number][] };
 }
 
 /**
  * Read the `rho_debug` custom section out of compiled module bytes.
  * Undefined for every build without the step hook — the plain debug
- * build, every release build.
+ * build, every release build — and for a payload this decoder cannot
+ * read (an unknown version, a truncated or inconsistent table).
  */
 export function readDebugSection(wasm: Uint8Array): DebugSection | undefined {
   const dv = new DataView(wasm.buffer, wasm.byteOffset, wasm.byteLength);
@@ -80,17 +91,123 @@ export function readDebugSection(wasm: Uint8Array): DebugSection | undefined {
       const nameLen = readU32();
       const name = new TextDecoder().decode(wasm.subarray(i, i + nameLen));
       if (name === "rho_debug") {
-        const payload = wasm.subarray(i + nameLen, end);
-        try {
-          return JSON.parse(new TextDecoder().decode(payload)) as DebugSection;
-        } catch {
-          return undefined;
-        }
+        return decodePayload(wasm.subarray(i + nameLen, end));
       }
     }
     i = end;
   }
   return undefined;
+}
+
+/** The wasm widths the spill stores, by the section's byte code. */
+const WASM_WIDTHS = ["i32", "i64", "f32", "f64"] as const;
+
+/**
+ * The binary payload's decoder: a cursor over LEB128 integers with bounds
+ * checks at every read — any inconsistency (an unknown version, an index
+ * past the table or the step list, bytes past the payload) answers
+ * undefined, the shape the DAP adapter and the session already treat as
+ * "no debug tables".
+ */
+function decodePayload(payload: Uint8Array): DebugSection | undefined {
+  try {
+    let p = 0;
+    const u32 = (): number => {
+      let result = 0;
+      let shift = 0;
+      for (;;) {
+        if (p >= payload.length) throw new RangeError("truncated");
+        const byte = payload[p++]!;
+        result |= (byte & 0x7f) << shift;
+        shift += 7;
+        if (!(byte & 0x80)) return result >>> 0;
+      }
+    };
+    const s32 = (): number => {
+      let result = 0;
+      let shift = 0;
+      for (;;) {
+        if (p >= payload.length) throw new RangeError("truncated");
+        const byte = payload[p++]!;
+        result |= (byte & 0x7f) << shift;
+        shift += 7;
+        if (!(byte & 0x80)) {
+          if (shift < 32 && (byte & 0x40) !== 0) result |= -1 << shift;
+          return result;
+        }
+      }
+    };
+    const byte = (): number => {
+      if (p >= payload.length) throw new RangeError("truncated");
+      return payload[p++]!;
+    };
+    if (u32() !== 2) throw new RangeError("unknown version");
+    const text = new TextDecoder();
+    const strings: string[] = [];
+    const stringCount = u32();
+    for (let k = 0; k < stringCount; k++) {
+      const len = u32();
+      if (p + len > payload.length) throw new RangeError("string past the payload");
+      strings.push(text.decode(payload.subarray(p, p + len)));
+      p += len;
+    }
+    const at = (idx: number): string => {
+      if (idx < 0 || idx >= strings.length) throw new RangeError("string index past the table");
+      return strings[idx]!;
+    };
+    const regionBase = s32();
+    let cov: DebugSection["cov"] = undefined;
+    if (byte() === 1) {
+      const base = u32();
+      const stmts: [number, number][] = [];
+      const stmtCount = u32();
+      for (let k = 0; k < stmtCount; k++) stmts.push([u32(), u32()]);
+      cov = { base, stmts };
+    }
+    const frames: DebugSectionFrame[] = [];
+    const frameCount = u32();
+    for (let fi = 0; fi < frameCount; fi++) {
+      const id = u32();
+      const nameIdx = u32();
+      const blockBase = u32();
+      const locals: DebugSectionLocal[] = [];
+      const ranges: { first: number; count: number }[][] = [];
+      const localCount = u32();
+      for (let li = 0; li < localCount; li++) {
+        const name = at(u32());
+        const slot = u32();
+        const width = byte();
+        if (width >= WASM_WIDTHS.length) throw new RangeError("unknown wasm width");
+        const type = at(u32());
+        const cell = byte() === 1 ? u32() : undefined;
+        const rs: { first: number; count: number }[] = [];
+        const rangeCount = u32();
+        for (let ri = 0; ri < rangeCount; ri++) rs.push({ first: u32(), count: u32() });
+        locals.push({ name, slot, wasm: WASM_WIDTHS[width]!, type, ...(cell !== undefined ? { cell } : {}) });
+        ranges.push(rs);
+      }
+      const steps: DebugSectionStep[] = [];
+      const stepCount = u32();
+      for (let si = 0; si < stepCount; si++) {
+        steps.push({ stmt: u32(), start: u32(), end: u32(), locals: [] });
+      }
+      // The live ranges expand back into the per-step locals lists — the
+      // set each stop's spill wrote, in the frame's local order.
+      for (let li = 0; li < locals.length; li++) {
+        for (const r of ranges[li]!) {
+          for (let si = r.first; si < r.first + r.count; si++) {
+            if (si < 0 || si >= steps.length) throw new RangeError("live range past the step list");
+            steps[si]!.locals.push(locals[li]!);
+          }
+        }
+      }
+      frames.push({ id, name: at(nameIdx), base: regionBase + blockBase, locals, steps });
+    }
+    if (p !== payload.length) throw new RangeError("trailing bytes");
+    return { v: 2, base: regionBase, frames, ...(cov !== undefined ? { cov } : {}) };
+  } catch {
+    return undefined;
+  }
 }
 
 /**

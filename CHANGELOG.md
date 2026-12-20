@@ -8,6 +8,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the `rho_debug` section is binary, and it spells only what the build
+  kept** — the instrumented build's step-hook map and the coverage build's
+  statement map (todo 42's encoding law) leave UTF-8 JSON behind. Three
+  laws: a tree-shaken body's frame is dropped — its code never reached the
+  module, so no stop can ever name its id (the text-and-json probe of the
+  todo's measurement carried 137 frames for 23 kept bodies; the section now
+  spells the kept 3, and the frame ids stay the lowering's, so a stop's
+  (frame, stmt) pair reads the same); a spillable local is recorded ONCE
+  per frame with the live range(s) naming it — the run(s) of the frame's
+  step list whose spill lists the local — instead of every step repeating
+  the full locals list; and the payload is LEB128 integers over ONE shared
+  string table (function names, local names and the rho type spellings
+  intern once and ride as indices), version 2, with the region base as the
+  one signed word and the `cov` payload (base + every slot's source span)
+  spelled in the same integers. The readers move together: the DAP adapter
+  and the playground debugger decode through the shared `readDebugSection`,
+  whose decoded shape (and each stop's visible-locals set) is exactly what
+  the JSON spelled, so `rho-dap`'s and the playground's suites pass
+  unchanged, and `rho test --coverage`'s report is byte-for-byte the same
+  values (it reads the counters through `EmitReport.coverage`, untouched).
+  `rho build --report` prints the section's size against the code section —
+  `rho_debug section N bytes (F frames, L locals, S steps) against code
+  section X bytes` — as a measurement, not a gate: the text-and-json
+  fixture's section fell from 623,929 bytes (the JSON era's shape at
+  today's std tree; 541 KB on 2026-12-20) to 534, and the kept-heavy
+  examples fell ~50x (69-json 642,254 -> 12,346; 39-csv-to-json
+  1,051,189 -> 18,680).
 - **`rho lint --fix` is sound, and it leaves canonical text** — the std sweep
   of 2026-12-20 found the fixer buggy three ways and worked around each by
   hand; all three are fixed in the tool. A parenthesized operand's fix

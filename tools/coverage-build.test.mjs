@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, run } from "../packages/compiler/dist/src/index.js";
+import { readDebugSection } from "../packages/lsp/dist/src/debug/section.js";
 
 /**
  * The coverage build's law (`EmitOptions.coverage`, todo 45's half of
@@ -79,45 +80,11 @@ const BARE_SRC = `fn main() -> i32 {
   0
 }`;
 
-/** Scan a module's custom sections for one name; the payload as text. */
-function customSection(bytes, wanted) {
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const readU32 = () => {
-    let r = 0;
-    let s = 0;
-    for (;;) {
-      const b = dv.getUint8(i++);
-      r |= (b & 0x7f) << s;
-      s += 7;
-      if (!(b & 0x80)) return r;
-    }
-  };
-  let i = 8;
-  while (i < bytes.length) {
-    const id = dv.getUint8(i++);
-    const size = readU32();
-    const end = i + size;
-    if (id === 0) {
-      const len = readU32();
-      let name = "";
-      for (let k = 0; k < len; k++) name += String.fromCharCode(dv.getUint8(i++));
-      if (name === wanted) {
-        // The payload is the section body minus the name's own encoding
-        // (its length prefix and its bytes).
-        return new TextDecoder().decode(
-          new Uint8Array(bytes.buffer, bytes.byteOffset + i, end - i),
-        );
-      }
-    }
-    i = end;
-  }
-  return undefined;
-}
-
-/** The decoded `rho_debug` section, or undefined when absent. */
+/** The decoded `rho_debug` section, or undefined when absent — the shared
+ * reader the DAP adapter and the playground debugger use (the section is
+ * binary; see the emitter's format comment). */
 function debugSection(bytes) {
-  const raw = customSection(bytes, "rho_debug");
-  return raw === undefined ? undefined : JSON.parse(raw);
+  return readDebugSection(bytes);
 }
 
 /** Compile with an `onReport` sink and return { wasm, report }. */

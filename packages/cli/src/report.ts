@@ -66,6 +66,19 @@ export function renderBuildReport(
       ? `tree-shaken ${report.dropped.length}: ${report.dropped.join(", ")}`
       : "tree-shaken 0",
   );
+  // The `rho_debug` section's weight against the code section, when the
+  // build carries one (the instrumented build's step-hook map, the
+  // coverage build's statement map, or both). A measurement, not a gate:
+  // the encoding law keeps the payload to the kept functions' frames with
+  // each local recorded once, so the number names what debugging this
+  // build costs on top of its code.
+  if (report.debugSection !== undefined) {
+    const d = report.debugSection;
+    lines.push(
+      `rho_debug section ${d.bytes} bytes (${d.frames} frames, ${d.locals} locals, ${d.steps} steps) ` +
+        `against code section ${report.codeSectionBytes} bytes`,
+    );
+  }
   lines.push("");
 
   const user = kindBytes(report, "user");
