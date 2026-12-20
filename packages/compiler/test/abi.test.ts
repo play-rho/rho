@@ -464,7 +464,7 @@ describe("abi: absent and synthetic sections", () => {
     // extern's own parameter names ride along.
     const project = compileProject(
       [
-        'import "m.rho";',
+        'import "m";',
         'extern "env" fn grab(b: Bytes) -> string;',
         "fn main() -> i32 {",
         "  m.noop();",

@@ -1151,7 +1151,7 @@ describe("VS Code extension against the real language server", () => {
       const vecPath = join(dir, "vec.rho");
       writeFileSync(vecPath, "pub fn broken() -> i32 {\n  return ghost;\n}\n");
       const mainPath = join(dir, "main.rho");
-      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec.broken()\n}\n';
+      const mainSource = 'import "vec";\n\nfn main() -> i32 {\n  vec.broken()\n}\n';
       writeFileSync(mainPath, mainSource);
       const uri = pathToFileURL(mainPath).href;
       const vecUri = pathToFileURL(vecPath).href;
@@ -1561,19 +1561,20 @@ describe("VS Code extension against the real language server", () => {
       // One exporter left: the insertion appears, after any existing imports
       // once one exists.
       rmSync(otherPath);
-      const withImport = 'import "side.rho";\n\nfn main() -> i32 {\n  make(1, 2)\n}\n';
+      const withImport = 'import "side";\n\nfn main() -> i32 {\n  make(1, 2)\n}\n';
       writeFileSync(join(dir, "side.rho"), "fn side() -> i32 { 0 }\n");
       fake.events.change.emit({ document: document(uri, withImport, "rho", 2) });
       await waitFor(() => (fake.diagnostics.get(uri) ?? []).length > 0, "the diagnostics after the change");
       const actions = await actionsFor(uri, withImport, "make");
-      const fix = actions.find((action) => action.title === 'Import "vec.rho"');
+      // The offer names the module, not the file: an import names a module.
+      const fix = actions.find((action) => action.title === 'Import "vec"');
       assert.ok(fix !== undefined, `expected the import fix, got ${actions.map((a) => a.title)}`);
       const edits = [];
       for (const list of collectChanges(fix.edit).values()) edits.push(...list);
       const fixed = applyEdits(withImport, edits);
       assert.match(
         fixed,
-        /^import "side\.rho";\nimport "vec\.rho";/,
+        /^import "side\";\nimport "vec\";/,
         "the new import lands after the existing ones",
       );
     } finally {
@@ -1673,7 +1674,7 @@ describe("VS Code extension against the real language server", () => {
       writeFileSync(vecPath, "pub fn make(x: i32, y: i32) -> i32 {\n  x + y\n}\n");
       const mainPath = join(dir, "main.rho");
       const mainSource = [
-        'import "vec.rho";',
+        'import "vec";',
         "",
         "struct Order {",
         "  id: i32,",
@@ -1732,7 +1733,7 @@ describe("VS Code extension against the real language server", () => {
       const healthyVec = "pub fn make(x: i32, y: i32) -> i32 {\n  x + y\n}\n";
       writeFileSync(vecPath, healthyVec);
       const mainPath = join(dir, "main.rho");
-      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec.make(1, 2)\n}\n';
+      const mainSource = 'import "vec";\n\nfn main() -> i32 {\n  vec.make(1, 2)\n}\n';
       writeFileSync(mainPath, mainSource);
       const uri = pathToFileURL(mainPath).href;
 
@@ -1827,7 +1828,7 @@ describe("VS Code extension against the real language server", () => {
       const vecPath = join(dir, "vec.rho");
       writeFileSync(vecPath, "pub fn make(x: i32) -> i32 {\n  x\n}\n");
       const mainPath = join(dir, "main.rho");
-      const mainSource = 'import "vec.rho";\nimport "ghost.rho";\n\nfn main() -> i32 {\n  vec.make(1)\n}\n';
+      const mainSource = 'import "vec";\nimport "ghost";\n\nfn main() -> i32 {\n  vec.make(1)\n}\n';
       writeFileSync(mainPath, mainSource);
       const uri = pathToFileURL(mainPath).href;
       fake.events.open.emit(document(uri, mainSource));
@@ -1846,7 +1847,7 @@ describe("VS Code extension against the real language server", () => {
           links[0].range.start.character,
           links[0].range.end.character,
         ],
-        [0, 7, 16],
+        [0, 7, 12],
         "the link covers the path string",
       );
     } finally {

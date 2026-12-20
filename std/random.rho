@@ -121,7 +121,7 @@
 /// }
 /// ```
 
-import "math.rho";
+import "math";
 
 /// The generator state: four 64-bit words, the complete xoshiro256** state.
 /// Build one with `xoshiro256new`; treat the fields as private otherwise.

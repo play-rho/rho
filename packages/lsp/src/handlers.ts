@@ -25,12 +25,13 @@ import {
   type FnDecl,
   type ProjectCheck,
   type ProjectModuleInfo,
+  type ProjectOptions,
   type Span,
   type TraitDecl,
   type TraitMethodSig,
 } from "@play-rho/compiler";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve as resolvePath } from "node:path";
+import { basename, dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { builtinStdRoot, dependencyUnitsFor } from "@play-rho/cli/std";
 import { projectScopesFor } from "./manifest.js";
 import { signatureHelpAtWithMethods } from "./signature.js";
@@ -538,7 +539,7 @@ function uriToFilePath(uri: string): string | null {
 }
 
 /** The shape of the compiler's import resolver callback. */
-type ImportResolver = (path: string, importingFile: string) => string | null;
+type ImportResolver = NonNullable<ProjectOptions["resolve"]>;
 
 /**
  * The text of one project file, cached by its mtime: the project driver
@@ -583,10 +584,16 @@ function readProjectFile(
 const projectFileTextCache = new Map<string, { mtimeMs: number; text: string }>();
 
 /**
- * Best-effort disk resolver for one open document: imports resolve relative
- * to the importing file's directory; an unreadable file resolves to null and
- * surfaces as a diagnostic on the import line. Reads go through the
- * mtime-keyed project file cache, so unchanged imports are not re-read.
+ * Best-effort disk resolver for one open document: import candidates —
+ * always file paths (`x.rho`, or a directory module's entry `x/mod.rho`) —
+ * resolve relative to the importing file's directory; an unreadable
+ * candidate resolves to null and surfaces as a diagnostic on the import
+ * line. Reads go through the mtime-keyed project file cache, so unchanged
+ * imports are not re-read. A directory-entry probe answers the whole
+ * directory module (the entry plus its sorted sibling units, each read
+ * through the same cache so every file joins the caller's snapshot); the
+ * `*.test.rho` test drivers stay outside the module's namespace, exactly
+ * like the loaders' shared resolver spells it.
  */
 function diskResolverFor(
   onServe?: (path: string, mtimeMs: number, fromCache: boolean) => void,
@@ -605,7 +612,40 @@ function diskResolverFor(
       onServe?.(candidate, ABSENT_MTIME, true);
       return null;
     }
-    return read.text;
+    // The entry probe is the candidate whose FILE NAME is the entry —
+    // `mod.rho`, exact; a suffix test would read a unit whose stem ends in
+    // "mod" (`lonemod.rho`) as an entry and enumerate its whole directory.
+    // The located answer carries the display path actually read, so one file
+    // answering under two candidate spellings counts as the one module.
+    if (basename(candidate) !== "mod.rho") {
+      return { source: read.text, display: candidate.split(sep).join("/") };
+    }
+    const dir = dirname(candidate);
+    let siblings: string[];
+    try {
+      siblings = readdirSync(dir, { withFileTypes: true })
+        .filter(
+          (entry) =>
+            entry.isFile() &&
+            entry.name.endsWith(".rho") &&
+            entry.name !== "mod.rho" &&
+            !entry.name.endsWith(".test.rho"),
+        )
+        .map((entry) => entry.name)
+        .sort();
+    } catch {
+      siblings = [];
+    }
+    const files: Array<{ path: string; source: string }> = [
+      { path: candidate.split(sep).join("/"), source: read.text },
+    ];
+    for (const name of siblings) {
+      const sibling = readProjectFile(resolvePath(dir, name), onServe);
+      if (sibling !== undefined) {
+        files.push({ path: resolvePath(dir, name).split(sep).join("/"), source: sibling.text });
+      }
+    }
+    return { entry: candidate.split(sep).join("/"), files };
   };
 }
 
@@ -613,6 +653,15 @@ function diskResolverFor(
 function importStem(path: string): string {
   const base = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
   return base.endsWith(".rho") ? base.slice(0, -".rho".length) : base;
+}
+
+/**
+ * The import path a disk file offers: the file's path with the extension
+ * stripped, any directory kept — an import names a module, never a file, so
+ * the server spells `vec.rho` as `vec` and `geom/vec.rho` as `geom/vec`.
+ */
+function importPathOf(fileName: string): string {
+  return fileName.endsWith(".rho") ? fileName.slice(0, -".rho".length) : fileName;
 }
 
 /**
@@ -1422,17 +1471,24 @@ export class LspServer {
     return links;
   }
 
-  /** The `file:` URI an import path resolves to, or undefined when it does not. */
+  /** The `file:` URI an import path resolves to, or undefined when it does not.
+   * The path spells a module (`vec`, `geom/vec`), so both module shapes — the
+   * file `x.rho` and the entry `x/mod.rho` — answer. */
   private importTargetUri(filePath: string, importPath: string): string | undefined {
-    const local = resolvePath(dirname(filePath), importPath);
-    if (existsSync(local)) return filePathToUri(local);
+    for (const shape of [`${importPath}.rho`, `${importPath}/mod.rho`]) {
+      const local = resolvePath(dirname(filePath), shape);
+      if (existsSync(local)) return filePathToUri(local);
+    }
     const scopes = projectScopesFor(filePath);
     if (scopes !== null) {
       for (const dep of scopes[0]?.dependencies ?? []) {
         const prefix = `${dep.name}/`;
         if (!importPath.startsWith(prefix)) continue;
-        const routed = resolvePath(dep.root, importPath.slice(prefix.length));
-        if (existsSync(routed)) return filePathToUri(routed);
+        const rest = importPath.slice(prefix.length);
+        for (const shape of [`${rest}.rho`, `${rest}/mod.rho`]) {
+          const routed = resolvePath(dep.root, shape);
+          if (existsSync(routed)) return filePathToUri(routed);
+        }
       }
     }
     return undefined;
@@ -1475,7 +1531,7 @@ export class LspServer {
       token.kind === "Ident" ? undefined : interpIdentSpanAt(doc.module, doc.text, offset);
     const word = interp !== undefined ? doc.text.slice(interp.start, interp.end) : token.text;
 
-    // On an `import "vec.rho";` declaration (the keyword, the path string,
+    // On an `import "vec";` declaration (the keyword, the path string,
     // or the `as` alias): the imported file itself. An import that did not
     // resolve from disk has no target — null, like its diagnostic stays on
     // the line. The imports read off the token stream: a resolved analysis's
@@ -1989,14 +2045,14 @@ export class LspServer {
       add("std/", "the toolchain's standard library units", CompletionItemKind.Module);
     }
 
-    // The sibling tier: the .rho files beside the document (a real file
-    // only; an untitled buffer has no directory). The document itself is no
-    // candidate — importing itself is a cycle the build refuses.
+    // The sibling tier: the modules the .rho files beside the document name
+    // (a real file only; an untitled buffer has no directory). The document
+    // itself is no candidate — importing itself is a cycle the build refuses.
     if (filePath !== null) {
       const self = basename(filePath);
       for (const entry of listRhoFiles(dirname(filePath))) {
         if (entry === self) continue;
-        add(entry, undefined, CompletionItemKind.Module);
+        add(entry.slice(0, -".rho".length), undefined, CompletionItemKind.Module);
       }
     }
     return items;
@@ -2103,11 +2159,12 @@ export class LspServer {
       const dir = dirname(filePath);
       const self = basename(filePath);
       for (const entry of listRhoFiles(dir)) {
-        if (entry === self || alreadyImported.has(entry)) continue;
+        const path = importPathOf(entry);
+        if (entry === self || alreadyImported.has(path)) continue;
         const absolute = join(dir, entry);
         const cached = cachedFileExports(absolute);
         if (cached === undefined) continue;
-        consider(absolute, entry, cached);
+        consider(absolute, path, cached);
       }
 
       const scopes = projectScopesFor(filePath);
@@ -2115,13 +2172,15 @@ export class LspServer {
         const selfPath = resolvePath(filePath);
         for (const dep of scopes[0]!.dependencies) {
           walkRhoFiles(dep.root, (absolute) => {
-            const routed = `${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`;
+            const routed = importPathOf(
+              `${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`,
+            );
             if (alreadyImported.has(routed)) return;
             if (resolvePath(absolute) === selfPath) return;
             // A routed path that would also resolve as a local file is the
             // build's ambiguous case; the quick fix refuses it and so does
             // the completion.
-            if (existsSync(join(dir, routed))) return;
+            if (existsSync(join(dir, `${routed}.rho`))) return;
             const cached = cachedFileExports(absolute);
             if (cached !== undefined) consider(absolute, routed, cached);
           });
@@ -2180,15 +2239,16 @@ export class LspServer {
   /**
    * The import path that binds the module `name`: exactly one sibling .rho
    * file of that stem, else the builtin std unit of that stem, else exactly
-   * one dependency-routed file of that stem (the build's routed spelling,
-   * `geom/vec.rho`). Null on ambiguity or no match — a guess is not a fix.
+   * one dependency-routed file of that stem (the module path, spelled
+   * extension-less: `geom/vec`). Null on ambiguity or no match — a guess is
+   * not a fix.
    */
   private moduleImportPathFor(name: string, filePath: string, dir: string): string | null {
     let siblings: string[] = [];
     for (const entry of listRhoFiles(dir)) {
       if (entry === basename(filePath)) continue;
       if (importStem(entry) === name) {
-        siblings.push(entry);
+        siblings.push(importPathOf(entry));
         if (siblings.length > 1) break;
       }
     }
@@ -2207,11 +2267,13 @@ export class LspServer {
       walkRhoFiles(dep.root, (absolute) => {
         if (stop) return;
         if (resolvePath(absolute) === selfPath) return;
-        const routed = `${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`;
+        const routed = importPathOf(
+          `${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`,
+        );
         // A routed path that would also resolve as a local file is the
         // build's ambiguous case; the completions skip it and so does the
         // addition.
-        if (existsSync(join(dir, routed))) return;
+        if (existsSync(join(dir, `${routed}.rho`))) return;
         if (importStem(routed) === name) {
           found.push(routed);
           if (found.length > 1) stop = true;
@@ -3603,7 +3665,7 @@ export class LspServer {
     const unresolved = /^cannot resolve import '([^']+)';/.exec(diagnostic.message);
     if (unresolved !== null) {
       const path = unresolved[1]!;
-      if (path.startsWith("std/") || path.startsWith("../std/") || path === "std") return null;
+      if (path.startsWith("std/") || path === "std") return null;
       const stem = importStem(basename(path));
       if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(stem) || !this.stdUnitFileExists(stem)) {
         return null;
@@ -3666,12 +3728,12 @@ export class LspServer {
         }
       }
       if (matches.length === 1) {
-        const file = matches[0]!;
+        const path = importPathOf(matches[0]!);
         return {
-          title: `Import "${file}"`,
+          title: `Import "${path}"`,
           kind: "quickfix",
           diagnostic,
-          edit: importInsertionEdit(doc, file),
+          edit: importInsertionEdit(doc, path),
         };
       }
       if (matches.length > 1) return null;
@@ -3948,14 +4010,15 @@ function siblingExporters(
 ): string[] {
   const exporters: string[] = [];
   for (const entry of readdirSync(dir)) {
-    if (!entry.endsWith(".rho") || entry === self || alreadyImported.has(entry)) continue;
+    if (!entry.endsWith(".rho") || entry === self) continue;
+    if (alreadyImported.has(importPathOf(entry))) continue;
     let source: string;
     try {
       source = readFileSync(join(dir, entry), "utf8");
     } catch {
       continue;
     }
-    if (fileExportsName(source, name)) exporters.push(entry);
+    if (fileExportsName(source, name)) exporters.push(importPathOf(entry));
     if (exporters.length > 1) break;
   }
   return exporters;
@@ -3963,7 +4026,8 @@ function siblingExporters(
 
 /**
  * The dependency tier of the missing-import search: the dependency-routed
- * import paths (`geom/vec.rho`) whose file pub-exports `name`, across the
+ * module paths (`geom/vec`, extension-less — an import names a module)
+ * whose file pub-exports `name`, across the
  * dependency roots of the project `filePath` belongs to, in manifest order.
  * The scopes come from the same walk the diagnostics use
  * (`projectScopesFor` — the server's twin of the CLI's dependency walk, so
@@ -3999,12 +4063,14 @@ function dependencyExporters(
     let stop = false;
     walkRhoFiles(dep.root, (absolute) => {
       if (stop) return;
-      const routed = `${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`;
+      const routed = importPathOf(
+        `${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`,
+      );
       if (alreadyImported.has(routed)) return;
       if (resolvePath(absolute) === selfPath) return;
       // A file answering under the same relative path in the document's own
       // directory would make the suggested import ambiguous for the build.
-      if (existsSync(join(docDir, routed))) return;
+      if (existsSync(join(docDir, `${routed}.rho`))) return;
       let source: string;
       try {
         source = readFileSync(absolute, "utf8");
@@ -4173,8 +4239,8 @@ const parsedFileCache = new Map<string, { mtimeMs: number; parsed: ParsedFile }>
  * pre-filtered to files whose import lines could name the file's stem (a
  * real importer must carry the import line — a transitive import never
  * makes the module's items qualified-accessible — and the stem decides the
- * module name wherever the file sits): `import "text.rho"`, `import
- * "std/text"`, `import "sub/text.rho"` all match, `mytext.rho` never does.
+ * module name wherever the file sits): `import "text"`, `import
+ * "std/text"`, `import "sub/text"` all match, `mytext.rho` never does.
  * The definitive test (does the candidate's project actually load this
  * file?) is the caller's project check; the filter only keeps a doc-comment
  * mention from paying for one.

@@ -5,7 +5,7 @@
 // tools/demo.test.mjs compiles and runs this file and pins the printed
 // lines in code; the verdict is the exit status (0).
 
-import "../../../std/deque.rho";
+import "std/deque";
 
 fn show(o: Option[i32]) -> string {
   match o {

@@ -33,11 +33,11 @@
 // Deterministic behavior: a pure function of the Stats; the same Stats
 // always yield the same text.
 
-import "../../../std/fmt.rho";
-import "../../../std/text.rho";
-import "../../../std/time.rho";
-import "analyze.rho";
-import "model.rho";
+import "analyze";
+import "model";
+import "std/fmt";
+import "std/text";
+import "std/time";
 
 // The histogram bar's maximum width in columns.
 pub fn barWidth() -> i32 {

@@ -20,8 +20,8 @@
 // Each stage reports failures in its own vocabulary; `?` converts them
 // once, at the boundary, and the pipeline reads like the data flow it is.
 
-import "net.rho";
-import "parse.rho";
+import "net";
+import "parse";
 
 /// Score one fetch: `Ok` values count as themselves, transport failures
 /// count by host length, parse failures count as stage*100 plus the

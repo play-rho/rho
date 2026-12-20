@@ -4,8 +4,8 @@
 // seeded signal, the direct convolution against a naive double loop, the
 // RBJ biquads' impulse and frequency-response sanity, and every
 // documented error path. One line per case.
-import "../dsp.rho";
-import "../math.rho";
+import "../dsp";
+import "../math";
 
 // One seeded pseudo-random f64 in [-1, 1) (the LCG the binary drivers use).
 fn nextRand(seed: i32) -> (f64, i32) {

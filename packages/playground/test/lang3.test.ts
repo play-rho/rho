@@ -93,15 +93,15 @@ describe("createLanguageService completions with sibling tabs", () => {
     assert.ok(auto !== undefined, JSON.stringify(items.map((i) => i.label)));
     assert.equal(auto.apply, "vec.make");
     assert.equal(auto.filterText, "make");
-    assert.match(auto.detail ?? "", /vec\.rho/);
+    assert.match(auto.detail ?? "", /vec — /);
     assert.match(auto.detail ?? "", /fn make\(x: i32, y: i32\) -> i32/);
     assert.deepEqual(auto.additionalEdits, [
-      { start: 0, end: 0, text: 'import "vec.rho";\n' },
+      { start: 0, end: 0, text: 'import "vec";\n' },
     ]);
     // The additional edit applied to the source puts the import at the top.
     const edit = auto.additionalEdits![0]!;
     const patched = source.slice(0, edit.start) + edit.text + source.slice(edit.end);
-    assert.match(patched, /^import "vec\.rho";\n/);
+    assert.match(patched, /^import "vec\";\n/);
   });
 
   it("keeps the rank law: std matches above the auto-import, keywords below", () => {
@@ -127,7 +127,7 @@ describe("createLanguageService completions with sibling tabs", () => {
   });
 
   it("never offers an already-imported sibling", () => {
-    const importing = ['import "vec.rho";', "", "fn main() -> i32 {", "  let made = ma", "}", ""].join("\n");
+    const importing = ['import "vec";', "", "fn main() -> i32 {", "  let made = ma", "}", ""].join("\n");
     const items = service.completions(importing, 4, importing.split("\n")[3]!.length + 1, [
       { path: "vec.rho", source: SIBLING },
     ]);
@@ -158,7 +158,7 @@ describe("createLanguageService renameProject", () => {
     [
       "main.rho",
       [
-        'import "lib.rho";',
+        'import "lib";',
         "",
         "fn main() -> i32 {",
         "  lib.helper(1) + lib.helper(2)",

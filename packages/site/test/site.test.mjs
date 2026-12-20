@@ -74,12 +74,13 @@ const escapedForRegex = (text) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")
 // The embedded std sources (app/data/generated/std-sources.ts): the bytes
 // std-embed.ts serves and the Node-side sweeps (the deep-link compile sweep,
 // the reference runs the landing and playground tests compare the browser
-// against) resolve std imports through.
+// against) resolve std imports through. One canonical key per unit — the
+// candidate the law probes for `import "std/<stem>";`; a unit's own sibling
+// probes join against the importing unit's directory onto the same key.
 const STD_LAYER = new Map();
 for (const [stem, source] of Object.entries(STD_SOURCES)) {
-  for (const key of [`std/${stem}.rho`, `../std/${stem}.rho`, `${stem}.rho`]) {
-    if (!STD_LAYER.has(key)) STD_LAYER.set(key, source);
-  }
+  const key = `std/${stem}.rho`;
+  if (!STD_LAYER.has(key)) STD_LAYER.set(key, source);
 }
 const DEPENDENCY_UNITS = new Map([
   ["std", Object.keys(STD_SOURCES).filter((stem) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(stem))],
@@ -688,7 +689,7 @@ describe("built website", () => {
       const unit = query.get("std");
       if (unit !== null) {
         assert.ok(STD_SOURCES[unit] !== undefined, `a ?std= link names no shipped unit: '${unit}'`);
-        files.set("main.rho", `import "std/${unit}.rho";\n\nfn main() -> i32 {\n  0\n}\n`);
+        files.set("main.rho", `import "std/${unit}";\n\nfn main() -> i32 {\n  0\n}\n`);
         files.set(`std/${unit}.rho`, STD_SOURCES[unit]);
         return { files, std: true };
       }
@@ -1332,7 +1333,7 @@ describe("built website", () => {
     // show what the tool actually produced.
     const interop = readFileSync(join(DIST, "docs/interop/index.html"), "utf8");
     const interopPlain = plainCode(interop);
-    for (const source of ["pub fn scaled(n: i32) -> i32", 'import "geometry.rho";', "pub fn triangle(base: i32, height: i32) -> i32"]) {
+    for (const source of ["pub fn scaled(n: i32) -> i32", 'import "geometry";', "pub fn triangle(base: i32, height: i32) -> i32"]) {
       assert.ok(interopPlain.includes(source), `the plugin section misses the project's own source line: ${source}`);
     }
     // The generated declarations file, verbatim from the plugin.
@@ -5592,7 +5593,7 @@ describe("website in a real browser", () => {
       await page.waitFor("document.querySelector('#output .value') !== null");
       await page.waitFor("document.querySelector('#status').textContent.includes('compiler ready')");
       const vecSource = "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n";
-      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec.triple(14)\n}\n';
+      const mainSource = 'import "vec";\n\nfn main() -> i32 {\n  vec.triple(14)\n}\n';
       const state = await page.evaluate(
         `(() => {
           const project = window.rhoPlayground.project;
@@ -5868,7 +5869,7 @@ describe("website in a real browser", () => {
       // failure line under it.
       await page.evaluate(
         `window.rhoPlayground.project.write('main.test.rho', ${JSON.stringify(
-          'import "comb.rho";\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqStr(s, "the odds", "wrong", comb.text(49, 6));\n  println(test.report(s));\n  test.exitCode(s)\n}\n',
+          'import "comb";\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqStr(s, "the odds", "wrong", comb.text(49, 6));\n  println(test.report(s));\n  test.exitCode(s)\n}\n',
         )})`,
       );
       await page.evaluate("window.rhoPlayground.tests.run('main.test.rho')");
@@ -5886,7 +5887,7 @@ describe("website in a real browser", () => {
       // compiler's line.
       await page.evaluate(
         `window.rhoPlayground.project.write('main.test.rho', ${JSON.stringify(
-          'import "comb.rho";\n\nfn main() -> i32 {\n  let bad: string = 3;\n  0\n}\n',
+          'import "comb";\n\nfn main() -> i32 {\n  let bad: string = 3;\n  0\n}\n',
         )})`,
       );
       await page.evaluate("window.rhoPlayground.tests.run('main.test.rho')");
@@ -6284,7 +6285,7 @@ describe("website in a real browser", () => {
       await page.click("#diagnostics .rho-fix-apply");
       assert.match(
         await page.evaluate("window.rhoPlayground.editor.getText()"),
-        /import "vec\.rho";\n[\s\S]*vec.triple\(3\)/,
+        /import "vec\";\n[\s\S]*vec.triple\(3\)/,
         "the import line and the use spelled through its module",
       );
       await page.click("#run");

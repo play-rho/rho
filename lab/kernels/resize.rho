@@ -50,7 +50,7 @@ fn boxDown2(mut src: Array[byte], sw: i32, sh: i32) -> Array[byte] {
       let base = (row + x2 * 2) * 4;
       let mut c = 0;
       while c < 4 {
-        let v = (src.get(base + c) as i32 + src.get(base + 4 + c) as i32 + 1) >> 1;
+        let v = src.get(base + c) as i32 + src.get(base + 4 + c) as i32 + 1 >> 1;
         mid.push(v as byte);
         c += 1;
       }
@@ -70,7 +70,7 @@ fn boxDown2(mut src: Array[byte], sw: i32, sh: i32) -> Array[byte] {
       let baseB = (rowB + x) * 4;
       let mut c = 0;
       while c < 4 {
-        let v = (mid.get(baseA + c) as i32 + mid.get(baseB + c) as i32 + 1) >> 1;
+        let v = mid.get(baseA + c) as i32 + mid.get(baseB + c) as i32 + 1 >> 1;
         out.push(v as byte);
         c += 1;
       }
@@ -149,8 +149,7 @@ fn bilinearResize(mut src: Array[byte], sw: i32, sh: i32, w2: i32, h2: i32) -> A
       let p11 = row1 + col1;
       let mut c = 0;
       while c < 4 {
-        let v = w00 * src.get(p00 + c) as f64 +
-          w01 * src.get(p01 + c) as f64 +
+        let v = w00 * src.get(p00 + c) as f64 + w01 * src.get(p01 + c) as f64 +
           w10 * src.get(p10 + c) as f64 +
           w11 * src.get(p11 + c) as f64;
         out.push((v + 0.5) as byte);
@@ -212,22 +211,25 @@ fn resize_self_check() {
   let out = bilinearResize(half, 2, 2, 1, 1);
   let mut c = 0;
   while c < 4 {
-    let a0 = ((c * 40 + 11) + (8 + c * 40 + 11) + 1) >> 1;
-    let a1 = ((16 + c * 40 + 11) + (24 + c * 40 + 11) + 1) >> 1;
-    let a2 = ((32 + c * 40 + 11) + (40 + c * 40 + 11) + 1) >> 1;
-    let a3 = ((48 + c * 40 + 11) + (56 + c * 40 + 11) + 1) >> 1;
-    let b0 = ((64 + c * 40 + 11) + (72 + c * 40 + 11) + 1) >> 1;
-    let b1 = ((80 + c * 40 + 11) + (88 + c * 40 + 11) + 1) >> 1;
-    let b2 = ((96 + c * 40 + 11) + (104 + c * 40 + 11) + 1) >> 1;
-    let b3 = ((112 + c * 40 + 11) + (120 + c * 40 + 11) + 1) >> 1;
-    let expBox00 = (a0 + a2 + 1) >> 1;
-    let expBox01 = (a1 + a3 + 1) >> 1;
-    let expBox10 = (b0 + b2 + 1) >> 1;
-    let expBox11 = (b1 + b3 + 1) >> 1;
+    let a0 = c * 40 + 11 + (8 + c * 40 + 11) + 1 >> 1;
+    let a1 = 16 + c * 40 + 11 + (24 + c * 40 + 11) + 1 >> 1;
+    let a2 = 32 + c * 40 + 11 + (40 + c * 40 + 11) + 1 >> 1;
+    let a3 = 48 + c * 40 + 11 + (56 + c * 40 + 11) + 1 >> 1;
+    let b0 = 64 + c * 40 + 11 + (72 + c * 40 + 11) + 1 >> 1;
+    let b1 = 80 + c * 40 + 11 + (88 + c * 40 + 11) + 1 >> 1;
+    let b2 = 96 + c * 40 + 11 + (104 + c * 40 + 11) + 1 >> 1;
+    let b3 = 112 + c * 40 + 11 + (120 + c * 40 + 11) + 1 >> 1;
+    let expBox00 = a0 + a2 + 1 >> 1;
+    let expBox01 = a1 + a3 + 1 >> 1;
+    let expBox10 = b0 + b2 + 1 >> 1;
+    let expBox11 = b1 + b3 + 1 >> 1;
     let sum4 = expBox00 + expBox01 + expBox10 + expBox11;
-    let expected = ((sum4 as f64 * 0.25 + 0.5) as byte) as i32;
+    let expected = (sum4 as f64 * 0.25 + 0.5) as byte as i32;
     let got = out.get(c) as i32;
-    assert(got == expected, "resize kernel: the 4x4 -> 1x1 self-check disagrees with the hand computation");
+    assert(
+      got == expected,
+      "resize kernel: the 4x4 -> 1x1 self-check disagrees with the hand computation",
+    );
     c += 1;
   }
 }

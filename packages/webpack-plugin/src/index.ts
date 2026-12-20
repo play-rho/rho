@@ -3,7 +3,7 @@
  *
  * The plugin wires one `module.rules` entry (a `.rho` loader) into the
  * compiler, and every `.rho` import is compiled with @play-rho/compiler
- * during the build (multi-file projects included: `import "lib.rho";`
+ * during the build (multi-file projects included: `import "lib";`
  * resolves through the filesystem exactly as the CLI resolves it) and the
  * import resolves to generated ES-module glue that instantiates the module
  * once at import time (top-level await) and exports one function per

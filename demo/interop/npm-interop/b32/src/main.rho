@@ -26,8 +26,8 @@
 // traps; the empty input round-trips to the empty output both ways.
 // version: 1.0.0
 
-import "crockford.rho";
-import "rfc4648.rho";
+import "crockford";
+import "rfc4648";
 
 // ---- RFC 4648 base32 (standard alphabet, with padding) ---------------
 

@@ -3,7 +3,7 @@
  *
  * The toolchain's standard library is an ordinary path dependency named
  * `std`: an import whose first path segment is `std` (`import "std/json";`,
- * or `import "std/json.rho";`) routes into the std root the same way
+ * or `import "std/json";`) routes into the std root the same way
  * `geom/vec.rho` routes into a `[dependencies] geom` entry — the compiler
  * has no std-specific code. What makes the route first-class is the host:
  * the CLI ships the std sources beside its own dist output, and every host

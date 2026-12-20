@@ -26,7 +26,7 @@
 // the empty input round-trips to the empty output both ways.
 // version: 1.0.0
 
-import "rfc4648.rho";
+import "rfc4648";
 import "std/text";
 
 // The Crockford alphabet, one char per value 0..31 (digits first, then

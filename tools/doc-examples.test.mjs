@@ -37,6 +37,7 @@ import {
   rhoWebAudioGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
+import { stdScopes } from "./import-resolver.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_DIR = join(ROOT, "std");
@@ -230,7 +231,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
       const path = join(STD_DOCS_DIR, name);
       const source = readFileSync(path, "utf8");
       assert.equal(format(source), source, `${name} is not formatter-clean`);
-      const project = compileProject(source, { path, resolve: resolveImport });
+      const project = compileProject(source, { path, resolve: resolveImport, scopes: stdScopes() });
       assert.equal(
         project.result.ok,
         true,

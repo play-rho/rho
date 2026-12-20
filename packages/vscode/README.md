@@ -35,10 +35,10 @@ extension starts and talks to over stdio)
   resolve — an unresolved name stays uncolored rather than miscolored.
 - Quick fixes for the diagnostics that have a mechanical repair: the
   `f[T](x)` turbofish removal, a rename to a single close candidate, an
-  `import "file.rho";` insertion when exactly one sibling file exports the
+  `import "file";` insertion when exactly one sibling file exports the
   name — or, when the directory offers no exporter, one file under the
   project dependency roots, spelled the way the build routes it
-  (`import "geom/vec.rho";`) — and an unresolved `import "json";` re-spelled
+  (`import "geom/vec";`) — and an unresolved `import "json";` re-spelled
   to the toolchain's unit (`import "std/json";`). When a method call's
   receiver has no method but exactly one imported unit ships the name as a
   free function, the E0206 refusal carries a one-click rewrite of the dot

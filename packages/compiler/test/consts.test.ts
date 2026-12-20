@@ -207,7 +207,7 @@ describe("consts: modules and the ABI", () => {
   const rootDir = join(import.meta.dirname, "../../../..");
 
   it("an imported module's pub const resolves qualified and inlines", () => {
-    const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib.scale(lib.SCALE)\n}\n';
+    const main = 'import "lib";\n\nfn main() -> i32 {\n  lib.scale(lib.SCALE)\n}\n';
     const lib =
       "/// The scaling factor.\npub const SCALE: i32 = 3;\n\npub fn scale(n: i32) -> i32 {\n  n * SCALE\n}\n";
     const pc = compileProject(main, {
@@ -220,8 +220,8 @@ describe("consts: modules and the ABI", () => {
   it("the no-re-export law holds for constants", () => {
     // lib is loaded (mid imports it) but main does not import it itself:
     // lib.SCALE stays undefined in main, the same law fn names follow.
-    const main = 'import "mid.rho";\n\nfn main() -> i32 {\n  lib.SCALE\n}\n';
-    const mid = 'import "lib.rho";\n\npub fn mid(v: i32) -> i32 {\n  v * lib.SCALE\n}\n';
+    const main = 'import "mid";\n\nfn main() -> i32 {\n  lib.SCALE\n}\n';
+    const mid = 'import "lib";\n\npub fn mid(v: i32) -> i32 {\n  v * lib.SCALE\n}\n';
     const lib = "pub const SCALE: i32 = 3;\n";
     const pc = compileProject(main, {
       path: "main.rho",

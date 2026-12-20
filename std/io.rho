@@ -90,7 +90,7 @@
 /// their source and cursor; a host read is as deterministic as the host's
 /// stream; no input traps.
 
-import "bytesio.rho";
+import "bytesio";
 
 // The host stream's next chunk: up to `max` bytes of the stream named by
 // the opaque handle `id`, the empty buffer at end-of-stream. Supplied by

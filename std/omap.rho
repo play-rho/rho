@@ -85,7 +85,7 @@
 /// }
 /// ```
 
-import "sort.rho";
+import "sort";
 
 /// The ordered map: sorted key array, aligned value array, and the caller's
 /// ordering predicate. Build one with omapNew; treat the fields as private

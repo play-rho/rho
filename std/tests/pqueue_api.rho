@@ -2,7 +2,7 @@
 // boundaries (empty, single, all-equal), an ascending and a descending
 // comparator, and records with tie-heavy keys. JS asserts the exact lines;
 // the seeded grid in the harness checks the pop multiset.
-import "../pqueue.rho";
+import "../pqueue";
 
 struct Rec {
   key: i32,

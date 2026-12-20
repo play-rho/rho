@@ -7,8 +7,8 @@
 // Then the pass-through laws by name (the multi-char expansions), a seeded
 // mixed-script string's exact results, and a one-million-character scale
 // run whose checksum the JS twin recomputes. One line per row.
-import "../case.rho";
-import "../text.rho";
+import "../case";
+import "../text";
 
 // The code point of character `k` of `s`, printed as a decimal number (-1
 // when the index is past the end).

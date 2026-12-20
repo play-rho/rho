@@ -241,7 +241,7 @@ describe("method navigation across files", () => {
     "",
   ].join("\n");
   const MAIN = [
-    'import "lib.rho";',
+    'import "lib";',
     "",
     "fn main() -> i32 {",
     "  let p = lib.Point { x: 3, y: 4 };",
@@ -342,7 +342,7 @@ describe("method navigation across files", () => {
       "",
     ].join("\n");
     const otherMain = [
-      'import "other.rho";',
+      'import "other";',
       "",
       "fn main() -> i32 {",
       "  let r = other.Rope { n: 1 };",
@@ -468,7 +468,7 @@ describe("trait-method navigation across the project", () => {
     "",
   ].join("\n");
   const CIRCLE = [
-    'import "shapes.rho";',
+    'import "shapes";',
     "",
     "struct Circle {",
     "  r: f64,",
@@ -493,7 +493,7 @@ describe("trait-method navigation across the project", () => {
   // value arrives through circle.rho's own return type — so only the walk's
   // closure test (not a text filter on imports) can find its dispatch site.
   const MORE = [
-    'import "circle.rho";',
+    'import "circle";',
     "",
     "fn indirectArea(r: f64) -> f64 {",
     "  let a = circle.makeArea(r);",
@@ -525,8 +525,8 @@ describe("trait-method navigation across the project", () => {
     "",
   ].join("\n");
   const MAIN = [
-    'import "circle.rho";',
-    'import "shapes.rho";',
+    'import "circle";',
+    'import "shapes";',
     "",
     "fn pick(shape: dyn shapes.Area) -> f64 {",
     "  return shape.area();",
@@ -642,7 +642,7 @@ describe("trait-method rename across the project", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-traitren-"));
     const SHAPES = ["trait Area {", "  fn area(self) -> f64;", "}", ""].join("\n");
     const CIRCLE = [
-      'import "shapes.rho";',
+      'import "shapes";',
       "",
       "struct Circle {",
       "  r: f64,",
@@ -664,7 +664,7 @@ describe("trait-method rename across the project", () => {
       "",
     ].join("\n");
     const MORE = [
-      'import "circle.rho";',
+      'import "circle";',
       "",
       "fn indirectArea(r: f64) -> f64 {",
       "  let a = circle.makeArea(r);",
@@ -693,8 +693,8 @@ describe("trait-method rename across the project", () => {
       "",
     ].join("\n");
     const MAIN = [
-      'import "circle.rho";',
-      'import "shapes.rho";',
+      'import "circle";',
+      'import "shapes";',
       "",
       "fn pick(shape: dyn shapes.Area) -> f64 {",
       "  return shape.area();",
@@ -829,7 +829,7 @@ describe("trait-method rename's honest limits", () => {
       mkdirSync(join(outer, "other"));
       const shapes = ["trait Area {", "  fn area(self) -> f64;", "}", ""].join("\n");
       const user = [
-        'import "../proj/shapes.rho";',
+        'import "../proj/shapes";',
         "",
         "fn useArea(a: dyn Area) -> f64 {",
         "  return a.area();",

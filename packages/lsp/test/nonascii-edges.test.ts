@@ -442,7 +442,7 @@ describe("rename beside a same-named struct field in another module", () => {
       "",
     ].join("\n");
     const main = [
-      'import "lib.rho";',
+      'import "lib";',
       "",
       "fn main() -> i32 {",
       '  let name = "count";',
@@ -528,7 +528,7 @@ describe("rename beside a same-named struct field in another module", () => {
 /** main.rho without the same-named local, for the field-rename probes. */
 function main2(): string {
   return [
-    'import "lib.rho";',
+    'import "lib";',
     "",
     "fn main() -> i32 {",
     '  let u = User { name: "ned" };',

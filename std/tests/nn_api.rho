@@ -9,9 +9,9 @@
 // so any reassociation changes bits), the 2x2 max pool, the seeded init
 // pair (replay, bounds, advanced state), and every documented error path
 // with the inputs left untouched. One line per case.
-import "../math.rho";
-import "../nn.rho";
-import "../random.rho";
+import "../math";
+import "../nn";
+import "../random";
 
 // The comma-joined f32 of a matrix's storage or a vector.
 fn joinF32(v: Array[f32]) -> string {

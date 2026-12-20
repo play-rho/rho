@@ -60,7 +60,7 @@ describe("the playground completion prose guard", () => {
 
 describe("module-surface completions from sibling tabs", () => {
   it("a `vec.` position offers a project tab's pub exports with signatures", () => {
-    const source = ['import "vec.rho";', "", "fn main() -> i32 {", "  vec.", "}", ""].join("\n");
+    const source = ['import "vec";', "", "fn main() -> i32 {", "  vec.", "}", ""].join("\n");
     // The two-space prefix keeps the caret out of the import string's
     // "vec.rho", which also contains the needle's first three characters.
     const at = after(source, "  vec.");
@@ -103,7 +103,7 @@ describe("module-surface completions from sibling tabs", () => {
 
   it("a qualified sibling enum completes its variants (`vec.Color.`)", () => {
     const source = [
-      'import "vec.rho";',
+      'import "vec";',
       "",
       "fn main() -> i32 {",
       "  let c = vec.Color.",
@@ -166,7 +166,7 @@ describe("the playground std-tier import fixes", () => {
       [{ path: "json.rho", source: "pub fn local() -> i32 {\n  1\n}\n" }],
       STD_UNITS,
     );
-    const fix = fixes.find((candidate) => candidate.title === 'Import "json.rho"');
+    const fix = fixes.find((candidate) => candidate.title === 'Import "json"');
     assert.ok(fix !== undefined, JSON.stringify(fixes.map((f) => f.title)));
     assert.deepEqual(
       fixes.filter((candidate) => candidate.title.startsWith('Import "std/')),
@@ -180,7 +180,7 @@ describe("the playground std-tier import fixes", () => {
     // The page's shown diagnostics carry the project check's E0211; the
     // single-file analysis never sees it. It joins through `shown`.
     const shown = [
-      { start: 0, end: source.indexOf(";") + 1, message: "cannot resolve import 'json'; tried 'json', 'json.rho': imports resolve against the importing file's directory" },
+      { start: 0, end: source.indexOf(";") + 1, message: "cannot resolve import 'json'; tried 'json.rho', 'json/mod.rho': imports resolve against the importing file's directory" },
     ];
     const fixes = service.quickFixes(source, 0, 10, [], STD_UNITS, shown);
     const fix = fixes.find((candidate) => candidate.title === 'Import "std/json"');

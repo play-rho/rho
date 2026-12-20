@@ -634,7 +634,7 @@ try {
       'import "std/clock";',
       'import "std/bench";',
       'import "std/json";',
-      'import "geom.rho";',
+      'import "geom";',
       "",
       "fn main() -> i32 {",
       "  // Pure clock facts: the same bytes answer the same lines on every host.",

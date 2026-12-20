@@ -10,10 +10,10 @@
 // treats as a leading mark's other spelling — what the pre-fix decoder
 // produced from a raw BOM over readLine (see csv.rho's bomSkip).
 
-import "../../../std/csv.rho";
-import "../../../std/json.rho";
-import "../../../std/test.rho";
-import "../shared/srcin.rho";
+import "../shared/srcin";
+import "std/csv";
+import "std/json";
+import "std/test";
 
 // Run one CSV source, check the exact line it must produce, and print it.
 fn runCase(s: test.Suite, label: string, want: string, src: Bytes) -> test.Suite {

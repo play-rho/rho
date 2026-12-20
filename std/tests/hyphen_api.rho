@@ -6,7 +6,7 @@
 // letter run hyphenates on its own and its positions ride the run's
 // offset into the word. tools/std-tests-tex.test.mjs recomputes every line through
 // the generator's own oracle (tools/tex-patterns.mjs).
-import "../hyphen.rho";
+import "../hyphen";
 
 fn hshow(a: Array[i32]) -> string {
   let mut out = "[";

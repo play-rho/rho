@@ -6,8 +6,8 @@
 // code-point compare, and negative i64 keys. tools/std-tests-core.test.mjs asserts
 // these lines and additionally replays a generated 2000-operation grid
 // against a JS Map with sorted keys.
-import "../omap.rho";
-import "../text.rho";
+import "../omap";
+import "../text";
 
 fn lessI32(a: i32, b: i32) -> bool {
   a < b

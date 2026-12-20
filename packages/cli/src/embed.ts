@@ -45,7 +45,7 @@
  * answers is browser-safe.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type {
@@ -310,9 +310,18 @@ export function refusingStdResolver(
   base: NonNullable<ProjectOptions["resolve"]>,
 ): NonNullable<ProjectOptions["resolve"]> {
   return (imported, importingFile) => {
-    if (imported === "std" || imported.startsWith("std/")) {
+    // The guard fires on the shapes that name a std FILE module (`std.rho`,
+    // `std/math.rho` — the import the user wrote, with the shape stripped).
+    // A directory-ENTRY candidate (`std/mod.rho`) is also the compiler's
+    // files-inside-module existence probe for `std/math`'s parent — firing
+    // there would refuse `import "std/math"` with the parent's name before
+    // the real shape ever probed — so entry-shaped candidates consult the
+    // disk like any other: a project-local `std/` directory module answers,
+    // the absent builtin does not.
+    if (imported === "std" || (imported.startsWith("std/") && !imported.endsWith("/mod.rho"))) {
+      const named = imported === "std" || !imported.endsWith(".rho") ? imported : imported.slice(0, -".rho".length);
       throw new RhoEmbedError(
-        `${displayPathOf(importingFile)} imports '${imported}' — the host removed the builtin std dependency ` +
+        `${displayPathOf(importingFile)} imports '${named}' — the host removed the builtin std dependency ` +
           `(${setting}): restore it (drop the option — std: true is the default) or declare the dependency ` +
           `the import names in rho.toml`,
       );
@@ -344,19 +353,79 @@ export function rhoDiagnosticsMessage(file: string, diagnostics: Diagnostic[], m
 }
 
 /**
- * The disk resolver the loaders compile with: an import path as written,
- * resolved against the importing file's directory; the file's source, or
- * null when it cannot be read.
+ * The disk resolver the loaders compile with: an import candidate — always a
+ * file path (`x.rho`, or a directory module's entry `x/mod.rho`) — resolved
+ * against the importing file's directory; the file's located answer (source
+ * plus the display path actually read), or null when it cannot be read. A
+ * directory-entry probe answers the whole directory module (ResolvedModule):
+ * the entry plus its sibling units, sorted, each `*.rho` directly under the
+ * entry's directory — the test convention's `*.test.rho` drivers stay
+ * outside the module's namespace (they are roots `rho test` runs, never
+ * units an import merges). A plain string answer for such a probe would
+ * hide the siblings from the namespace merge, so a disk host always
+ * enumerates; the located display is what lets one file answering under two
+ * candidate spellings count as the one module it is.
  */
 export function rhoDiskResolver(): NonNullable<ProjectOptions["resolve"]> {
   return (imported, importingFile) => {
+    // Two candidate shapes arrive, and the compiler marks them apart: an
+    // as-written spelling resolves against the importing file's directory,
+    // while a scope or dependency root's joined display reads as-is —
+    // absolute, or `./`-prefixed when the root spelled itself relative. A
+    // relative spelling without the mark is the as-written shape; joining it
+    // against the process cwd would answer a scope-root look-alike under the
+    // importing file's own directory and turn one module into two.
     const baseDir = path.dirname(importingFile === "<root>" ? process.cwd() : importingFile);
-    try {
-      return readFileSync(path.resolve(baseDir, imported), "utf8");
-    } catch {
-      return null;
+    const rooted = path.isAbsolute(imported) || imported.startsWith("./");
+    const candidate = rooted ? imported : path.resolve(baseDir, imported);
+    const slashed = (p: string): string => p.split(path.sep).join("/");
+    // The directory-entry probe is the candidate whose FILE NAME is the
+    // entry — `mod.rho`, exact. A suffix test would read every unit whose
+    // stem ends in "mod" (`lonemod.rho`) as an entry and enumerate its whole
+    // directory into the module's namespace.
+    if (path.basename(candidate) !== "mod.rho") {
+      try {
+        return { source: readFileSync(candidate, "utf8"), display: slashed(candidate) };
+      } catch {
+        return null;
+      }
     }
+    const entry = readFileOrNull(candidate);
+    if (entry === null) return null;
+    const dir = path.dirname(candidate);
+    const files: Array<{ path: string; source: string }> = [
+      { path: slashed(candidate), source: entry },
+    ];
+    let siblings: string[];
+    try {
+      siblings = readdirSync(dir, { withFileTypes: true })
+        .filter(
+          (entry2) =>
+            entry2.isFile() &&
+            entry2.name.endsWith(".rho") &&
+            entry2.name !== "mod.rho" &&
+            !entry2.name.endsWith(".test.rho"),
+        )
+        .map((entry2) => entry2.name)
+        .sort();
+    } catch {
+      siblings = [];
+    }
+    for (const name of siblings) {
+      const source = readFileOrNull(path.join(dir, name));
+      if (source !== null) files.push({ path: slashed(path.join(dir, name)), source });
+    }
+    return { entry: slashed(candidate), files };
   };
+}
+
+/** The file's text, or null when it cannot be read. */
+function readFileOrNull(candidate: string): string | null {
+  try {
+    return readFileSync(candidate, "utf8");
+  } catch {
+    return null;
+  }
 }
 
 /**

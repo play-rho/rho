@@ -147,7 +147,7 @@ describe("module-surface completions for project modules", () => {
     try {
       writeFileSync(join(dir, "vec.rho"), VEC_MODULE);
       const mainPath = join(dir, "main.rho");
-      const source = ['import "vec.rho";', "", "fn main() -> i32 {", "  vec.", "}", ""].join("\n");
+      const source = ['import "vec";', "", "fn main() -> i32 {", "  vec.", "}", ""].join("\n");
       writeFileSync(mainPath, source);
       const uri = pathToFileURL(mainPath).href;
 
@@ -193,7 +193,7 @@ describe("module-surface completions for project modules", () => {
       writeFileSync(join(dir, "vec.rho"), VEC_MODULE);
       const mainPath = join(dir, "main.rho");
       const source = [
-        'import "vec.rho";',
+        'import "vec";',
         "",
         "fn main() -> i32 {",
         "  let c = vec.Color.",
@@ -379,10 +379,10 @@ describe("the std-tier import fixes", () => {
       const h = createHarness();
       h.open(uri, source);
       const actions = actionsOver(h, uri, source, "json.local");
-      const fix = actions.find((action) => action.title === 'Import "json.rho"');
+      const fix = actions.find((action) => action.title === 'Import "json"');
       assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
       const fixed = applyEdits(source, fix!.edit.changes[uri]!);
-      assert.match(fixed, /^import "json\.rho";\n/, "the project-relative import wins");
+      assert.match(fixed, /^import "json\";\n/, "the project-relative import wins");
       h.notify("textDocument/didChange", {
         textDocument: { uri, version: 2 },
         contentChanges: [{ text: fixed }],
@@ -661,7 +661,7 @@ describe("qualified hovers carry the declaring file's doc comment", () => {
       );
       const mainPath = join(dir, "main.rho");
       const source = [
-        'import "lib.rho";',
+        'import "lib";',
         "",
         "fn main() -> i32 {",
         "  let a = lib.add(1, 2);",
@@ -916,7 +916,7 @@ describe("dot completion offers the imported units' callable fns", () => {
       );
       const mainPath = join(dir, "main.rho");
       const source = [
-        'import "lib.rho";',
+        'import "lib";',
         "",
         "fn main() -> i32 {",
         "  let v = lib.Vec3 { x: 1, y: 2, z: 3 };",

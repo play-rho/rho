@@ -469,7 +469,7 @@ describe("rho CLI", () => {
     inScratch((dir) => {
       writeFileSync(join(dir, "lib.rho"), "pub fn boom() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(1);\n  a.get(9)\n}\n");
       const main = join(dir, "main.rho");
-      writeFileSync(main, 'import "lib.rho";\n\nfn main() -> i32 {\n  lib.boom()\n}\n');
+      writeFileSync(main, 'import "lib";\n\nfn main() -> i32 {\n  lib.boom()\n}\n');
       const result = rho("run", main);
       assert.equal(result.status, 1);
       // The imported file's label is its resolved path, the same way compile
@@ -1226,7 +1226,7 @@ describe("rho CLI", () => {
       writeFileSync(
         main,
         [
-          'import "vector.rho";',
+          'import "vector";',
           "",
           "fn main() -> i32 {",
           "  let p = vector.make(20, 22);",
@@ -1258,15 +1258,15 @@ describe("rho CLI", () => {
       writeFileSync(join(dir, "c.rho"), "fn deepest() -> i32 { return 100; }\n");
       writeFileSync(
         join(dir, "b.rho"),
-        'import "c.rho";\nfn deeper() -> i32 { return c.deepest() + 10; }\n',
+        'import "c";\nfn deeper() -> i32 { return c.deepest() + 10; }\n',
       );
       writeFileSync(
         join(dir, "a.rho"),
-        'import "b.rho";\nfn deep() -> i32 { return b.deeper() + 1; }\n',
+        'import "b";\nfn deep() -> i32 { return b.deeper() + 1; }\n',
       );
       writeFileSync(
         join(dir, "main.rho"),
-        'import "a.rho";\nfn main() -> i32 { return a.deep(); }\n',
+        'import "a";\nfn main() -> i32 { return a.deep(); }\n',
       );
       const result = rho("check", join(dir, "main.rho"));
       assert.equal(result.status, 0, result.stderr);
@@ -1278,7 +1278,7 @@ describe("rho CLI", () => {
       writeFileSync(join(dir, "bad.rho"), "fn f() -> i32 { return x; }\n");
       writeFileSync(
         join(dir, "main.rho"),
-        'import "bad.rho";\nfn main() -> i32 { return bad.f(); }\n',
+        'import "bad";\nfn main() -> i32 { return bad.f(); }\n',
       );
       const result = rho("check", join(dir, "main.rho"));
       assert.equal(result.status, 1);
@@ -1289,20 +1289,22 @@ describe("rho CLI", () => {
   it("a missing import file is a clean error naming the path", () =>
     inScratch((dir) => {
       const main = join(dir, "main.rho");
-      writeFileSync(main, 'import "nope.rho";\nfn main() -> i32 { return 0; }\n');
+      writeFileSync(main, 'import "nope";\nfn main() -> i32 { return 0; }\n');
       const result = rho("check", main);
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /cannot resolve import 'nope\.rho'/);
+      // The miss names the module and the module shapes it tried — an
+      // import names a module, never a file.
+      assert.match(result.stderr, /cannot resolve import 'nope'; tried 'nope\.rho', 'nope\/mod\.rho'/);
       assert.match(result.stderr, /1:1: error/);
     }));
 
   it("a circular import names the chain and a module's main is rejected", () =>
     inScratch((dir) => {
-      writeFileSync(join(dir, "a.rho"), 'import "b.rho";\nfn af() -> i32 { return 1; }\n');
-      writeFileSync(join(dir, "b.rho"), 'import "a.rho";\nfn bf() -> i32 { return 2; }\n');
+      writeFileSync(join(dir, "a.rho"), 'import "b";\nfn af() -> i32 { return 1; }\n');
+      writeFileSync(join(dir, "b.rho"), 'import "a";\nfn bf() -> i32 { return 2; }\n');
       writeFileSync(
         join(dir, "main.rho"),
-        'import "a.rho";\nfn main() -> i32 { return 0; }\n',
+        'import "a";\nfn main() -> i32 { return 0; }\n',
       );
       const cycle = rho("check", join(dir, "main.rho"));
       assert.equal(cycle.status, 1);
@@ -1314,7 +1316,7 @@ describe("rho CLI", () => {
       );
       writeFileSync(
         join(dir, "main.rho"),
-        'import "lib.rho";\nfn main() -> i32 { return lib.f(); }\n',
+        'import "lib";\nfn main() -> i32 { return lib.f(); }\n',
       );
       const modMain = rho("check", join(dir, "main.rho"));
       assert.equal(modMain.status, 1);
@@ -1586,7 +1588,7 @@ describe("rho CLI", () => {
       // the exact six-field shape the stable schema pins above.
       writeFileSync(
         join(dir, "main.rho"),
-        'import "events.rho";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => evs,\n    events.Empty => 0,\n  }\n}\n',
+        'import "events";\n\nfn main() -> i32 {\n  match events.load() {\n    events.Loaded(evs) => evs,\n    events.Empty => 0,\n  }\n}\n',
       );
       writeFileSync(
         join(dir, "events.rho"),

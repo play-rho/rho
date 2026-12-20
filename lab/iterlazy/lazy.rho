@@ -6,7 +6,7 @@
 // (lab/notes/std-iter-lazy.md) carries the method and the caveat. All three
 // spellings answer the same checksum (2503024) — the agreement run.mjs
 // gates on before anything is recorded.
-import "../../std/iter.rho";
+import "std/iter";
 
 fn fill(mut xs: Array[i32], n: i32) -> Array[i32] {
   let mut state = 12345;

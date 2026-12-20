@@ -133,10 +133,10 @@ pub fn baseline() -> i32 {
   });
 
   it("keeps an attributed import out of the sorted import run", () => {
-    const src = `import "b.rho";
+    const src = `import "b";
 
 #[cfg(simd)]
-import "a.rho";
+import "a";
 `;
     const out = formatResult(src);
     assert.equal(out.unplacedComments, 0);

@@ -7,10 +7,10 @@
 // arguments, and a seeded XOR MLP carried from heInit through trainLoop
 // to convergence — the trajectory's first and last losses and the final
 // predictions pinned exactly. One line per case.
-import "../fmt.rho";
-import "../math.rho";
-import "../nn.rho";
-import "../random.rho";
+import "../fmt";
+import "../math";
+import "../nn";
+import "../random";
 
 // ---------------------------------------------- the shape/unwrap twins --
 

@@ -2,8 +2,8 @@
 // documented strict-decode rejection for both codecs, mixed-case hex,
 // the string flavors, and the ASCII-only law of decodeToStr. JS asserts
 // the exact lines.
-import "../base64.rho";
-import "../hex.rho";
+import "../base64";
+import "../hex";
 
 fn showB(r: Result[Bytes, base64.Base64Err]) -> string {
   match r {

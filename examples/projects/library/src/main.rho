@@ -8,7 +8,7 @@
 // the story in the README's interop section). This entry is the
 // consumer: the same sources, compiled as a program.
 
-import "geomlib/shape.rho";
+import "geomlib/shape";
 
 fn main() -> i32 {
   println(shape.describe(5, 6));

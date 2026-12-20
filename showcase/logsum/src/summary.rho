@@ -22,12 +22,12 @@
 // Deterministic behavior: a pure function of the Stats; the same Stats
 // always serialize to the same bytes.
 
-import "../../../std/fmt.rho";
-import "../../../std/json.rho";
-import "../../../std/parse.rho";
-import "../../../std/time.rho";
-import "analyze.rho";
-import "model.rho";
+import "analyze";
+import "model";
+import "std/fmt";
+import "std/json";
+import "std/parse";
+import "std/time";
 
 // The whole summary as one JSON value.
 pub fn toJson(st: analyze.Stats) -> json.Json {

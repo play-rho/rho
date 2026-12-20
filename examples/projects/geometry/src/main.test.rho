@@ -5,8 +5,8 @@
 // path module — the entry file itself cannot be imported, it owns `main`)
 // and hold them to the exact values the program answers and prints.
 
-import "geom/vec.rho";
-import "path.rho";
+import "geom/vec";
+import "path";
 import "std/test";
 
 // The entry's exact printed lines, built the same way its main builds them.

@@ -169,10 +169,10 @@ function at(position: { line: number; character: number }): LspRange {
 
 const ORGANIZE_BEFORE = [
   "// Locale helpers, organized by the action.",
-  'import "util.rho";',
-  'import "vec.rho";',
-  'import "util.rho" as u2;',
-  'import "vec.rho";',
+  'import "util";',
+  'import "vec";',
+  'import "util" as u2;',
+  'import "vec";',
   "",
   "fn main() {",
   "  let v = vec.make(1);",
@@ -214,18 +214,18 @@ describe("organize imports", () => {
         main,
         edit.range,
         [
-          'import "util.rho";',
-          'import "vec.rho";',
-          'import "util.rho" as u2;',
-          'import "vec.rho";',
+          'import "util";',
+          'import "vec";',
+          'import "util" as u2;',
+          'import "vec";',
         ].join("\n"),
         "the edited range is the import block",
       );
 
       const organized = applyEdits(main, [edit]);
-      assert.match(organized, /\/\/ Locale helpers, organized by the action\.\nimport "util\.rho";\nimport "util\.rho" as u2;\nimport "vec\.rho";\n/);
+      assert.match(organized, /\/\/ Locale helpers, organized by the action\.\nimport "util\";\nimport "util\" as u2;\nimport "vec\";\n/);
       // The duplicate vec.rho line is gone.
-      assert.equal((organized.match(/import "vec\.rho";/g) ?? []).length, 1);
+      assert.equal((organized.match(/import "vec\";/g) ?? []).length, 1);
 
       // The organized file is a legal project.
       assertProjectCompiles(organized, "main.rho", files, "the organized file compiles");
@@ -240,8 +240,8 @@ describe("organize imports", () => {
     try {
       const organized = [
         "// Locale helpers, organized by the action.",
-        'import "util.rho" as u2;',
-        'import "vec.rho";',
+        'import "util" as u2;',
+        'import "vec";',
         "",
         "fn main() {",
         "  let v = vec.make(1);",
@@ -263,9 +263,9 @@ describe("organize imports", () => {
     const { dir, uri, files } = organizeProject();
     try {
       const withUnused = [
-        'import "util.rho";',
-        'import "vec.rho";',
-        'import "unused.rho";',
+        'import "util";',
+        'import "vec";',
+        'import "unused";',
         "",
         "fn main() {",
         "  let v = vec.make(1);",
@@ -280,8 +280,8 @@ describe("organize imports", () => {
       assert.ok(action !== undefined, "an unused import still acts");
       const edit = action.edit.changes[uri]![0]!;
       const organized = applyEdits(withUnused, [edit]);
-      assert.equal(organized.includes('import "unused.rho";'), false, "the unused import is gone");
-      assert.equal(organized.includes('import "vec.rho";'), true, "the used imports stay");
+      assert.equal(organized.includes('import "unused";'), false, "the unused import is gone");
+      assert.equal(organized.includes('import "vec";'), true, "the used imports stay");
       assertProjectCompiles(organized, "main.rho", files, "the file without the dropped import compiles");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -308,7 +308,7 @@ describe("organize imports", () => {
       const organized = applyEdits(mainFile, action.edit.changes[uri]!);
       assert.equal(
         organized.split("\n")[0],
-        'import "vec.rho";',
+        'import "vec";',
         "the addition lands above the first line of code",
       );
       assertProjectCompiles(organized, "main.rho", { "vec.rho": VEC_FILE }, "the imported program compiles");
@@ -331,7 +331,7 @@ describe("organize imports", () => {
       writeFileSync(join(dir, "util.rho"), UTIL_FILE);
       writeFileSync(join(dir, "vec.rho"), VEC_FILE);
       const mainFile = [
-        'import "util.rho";',
+        'import "util";',
         "",
         "fn main() {",
         "  let v = vec.make(1);",
@@ -346,7 +346,7 @@ describe("organize imports", () => {
       const organized = applyEdits(mainFile, action.edit.changes[uri]!);
       assert.match(
         organized,
-        /import "util\.rho";\nimport "vec\.rho";\n\nfn main/,
+        /import "util\";\nimport "vec\";\n\nfn main/,
         "the addition lands in path order inside the block",
       );
       assertProjectCompiles(
@@ -435,8 +435,8 @@ describe("organize imports", () => {
     const { dir, uri } = organizeProject();
     try {
       const commented = [
-        'import "vec.rho";',
-        'import "util.rho"; // a note that must not drift',
+        'import "vec";',
+        'import "util"; // a note that must not drift',
         "",
         "fn main() {",
         "  let v = vec.make(1);",
@@ -458,7 +458,7 @@ describe("organize imports", () => {
 // ---------------------------------------------------------------------------
 
 const HIER_MAIN = [
-  'import "vec.rho";',
+  'import "vec";',
   "",
   "fn helper(x: i32) -> i32 {",
   "  double(x)",
@@ -734,7 +734,7 @@ describe("implementations", () => {
     try {
       const traitFile = "pub trait Greeter {\n  fn greet(self) -> string;\n}\n";
       const mainFile = [
-        'import "greeter.rho";',
+        'import "greeter";',
         "",
         "pub struct Bot { name: string }",
         "",

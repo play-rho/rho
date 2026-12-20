@@ -75,7 +75,7 @@ fn main() -> i32 { pick() }
   });
 
   it("an undefined variable through a dropped import names the import's variant", () => {
-    const { result } = compileProject('import "s.rho";\nfn main() -> i32 { let v = s.make(); 0 }', {
+    const { result } = compileProject('import "s";\nfn main() -> i32 { let v = s.make(); 0 }', {
       resolve: (p) => (p === "s.rho" ? "#[cfg(simd)]\npub fn make() -> i32 { 1 }" : null),
       build: { features: [] },
     });
@@ -84,7 +84,7 @@ fn main() -> i32 { pick() }
     assert.ok(diag);
     assert.match(diag.message, /declared only under #\[cfg\(simd\)\]/);
     // The same project under a simd build compiles and runs clean.
-    const on = compileProject('import "s.rho";\nfn main() -> i32 { let v = s.make(); 0 }', {
+    const on = compileProject('import "s";\nfn main() -> i32 { let v = s.make(); 0 }', {
       resolve: (p) => (p === "s.rho" ? "#[cfg(simd)]\npub fn make() -> i32 { 1 }" : null),
       build: { features: ["simd"] },
     });
@@ -216,7 +216,7 @@ describe("capabilities: the stated-contract law (E0213)", () => {
   });
 
   it("an imported module's contract refuses the project at the module's attribute", () => {
-    const { result } = compileProject('import "s.rho";\nfn main() -> i32 { 0 }', {
+    const { result } = compileProject('import "s";\nfn main() -> i32 { 0 }', {
       resolve: (p) => (p === "s.rho" ? "#![requires(threads)]\npub fn make() -> i32 { 1 }" : null),
       build: { features: [] },
     });
@@ -225,7 +225,7 @@ describe("capabilities: the stated-contract law (E0213)", () => {
     assert.ok(diag);
     assert.match(diag.message, /this module states #!\[requires\(threads\)\]/);
     // Met under a threads build (and the tier rides the abi section).
-    const met = compileProject('import "s.rho";\nfn main() -> i32 { println("${s.make()}"); 0 }', {
+    const met = compileProject('import "s";\nfn main() -> i32 { println("${s.make()}"); 0 }', {
       resolve: (p) => (p === "s.rho" ? "#![requires(threads)]\npub fn make() -> i32 { 1 }" : null),
       build: { features: ["threads"] },
     });
@@ -235,7 +235,7 @@ describe("capabilities: the stated-contract law (E0213)", () => {
 
   it("the E0213 use-site law holds through an import: the call names the imported fn", () => {
     const { result } = compileProject(
-      'import "s.rho";\nfn main() -> i32 { println("${s.fast()}"); 0 }',
+      'import "s";\nfn main() -> i32 { println("${s.fast()}"); 0 }',
       {
         resolve: (p) => (p === "s.rho" ? "#[requires(simd)]\npub fn fast() -> i32 { 1 }" : null),
         build: { features: [] },

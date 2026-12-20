@@ -626,14 +626,14 @@ describe("formatter: CRLF input", () => {
     // to LF in the same pass. A comment the reordering cannot attribute is
     // one the printer cannot place, so the file comes back exactly as
     // written, CRLF included.
-    const sorted = formatResult('import "b.rho";\r\nimport "a.rho";\r\n\r\nfn main() -> i32 {\r\n  0\r\n}\r\n');
+    const sorted = formatResult('import "b";\r\nimport "a";\r\n\r\nfn main() -> i32 {\r\n  0\r\n}\r\n');
     assert.deepEqual(sorted.diagnostics, []);
     assert.equal(sorted.unplacedComments, 0);
     assert.equal(
       sorted.text,
-      'import "a.rho";\nimport "b.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "a";\nimport "b";\n\nfn main() -> i32 {\n  0\n}\n',
     );
-    const untouchedSrc = 'import "b.rho";\r\n// floats below\r\n\r\nimport "a.rho";\r\nfn main() -> i32 {\r\n  0\r\n}\r\n';
+    const untouchedSrc = 'import "b";\r\n// floats below\r\n\r\nimport "a";\r\nfn main() -> i32 {\r\n  0\r\n}\r\n';
     const untouched = formatResult(untouchedSrc);
     assert.deepEqual(untouched.diagnostics, []);
     assert.ok(untouched.unplacedComments > 0);
@@ -881,40 +881,40 @@ describe("formatter: import runs", () => {
 
   it("sorts a mixed std and relative run by the path as written", () => {
     assertRunFormatted(
-      'import "std/fmt";\n\nimport "geom.rho";\n\nimport "format.rho";\n',
-      'import "format.rho";\nimport "geom.rho";\nimport "std/fmt";\n',
+      'import "std/fmt";\n\nimport "geom";\n\nimport "format";\n',
+      'import "format";\nimport "geom";\nimport "std/fmt";\n',
     );
   });
 
   it("leaves an already canonical run and a single import untouched", () => {
     assertRunFormatted(
-      'import "a.rho";\nimport "b.rho";\n\nfn main() -> i32 {\n  0\n}\n',
-      'import "a.rho";\nimport "b.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "a";\nimport "b";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "a";\nimport "b";\n\nfn main() -> i32 {\n  0\n}\n',
     );
     assertRunFormatted(
-      'import "a.rho";\n\nfn main() -> i32 {\n  0\n}\n',
-      'import "a.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "a";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "a";\n\nfn main() -> i32 {\n  0\n}\n',
     );
   });
 
   it("keeps equal paths in their written order", () => {
     assertRunFormatted(
-      'import "a.rho";\nimport "a.rho";\nfn main() -> i32 {\n  0\n}\n',
-      'import "a.rho";\nimport "a.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "a";\nimport "a";\nfn main() -> i32 {\n  0\n}\n',
+      'import "a";\nimport "a";\n\nfn main() -> i32 {\n  0\n}\n',
     );
   });
 
   it("prints an alias back unchanged and sorts an aliased run by path", () => {
     assertRunFormatted(
-      'import "b/util.rho" as ub;\n\nimport "a/util.rho" as ua;\nfn main() -> i32 {\n  0\n}\n',
-      'import "a/util.rho" as ua;\nimport "b/util.rho" as ub;\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "b/util" as ub;\n\nimport "a/util" as ua;\nfn main() -> i32 {\n  0\n}\n',
+      'import "a/util" as ua;\nimport "b/util" as ub;\n\nfn main() -> i32 {\n  0\n}\n',
     );
   });
 
   it("keeps equal paths with different aliases in their written order", () => {
     assertRunFormatted(
-      'import "a/util.rho" as second;\nimport "a/util.rho" as first;\nfn main() -> i32 {\n  0\n}\n',
-      'import "a/util.rho" as second;\nimport "a/util.rho" as first;\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "a/util" as second;\nimport "a/util" as first;\nfn main() -> i32 {\n  0\n}\n',
+      'import "a/util" as second;\nimport "a/util" as first;\n\nfn main() -> i32 {\n  0\n}\n',
     );
   });
 
@@ -969,7 +969,7 @@ describe("formatter: import runs", () => {
   });
 
   it("leaves the file untouched when a comment sits inside an import statement", () => {
-    assertLeftUntouched('import /* x */ "a.rho";\nimport "b.rho";\n');
+    assertLeftUntouched('import /* x */ "a.rho";\nimport "b";\n');
   });
 
   it("sorts two runs independently and keeps each where it stands", () => {
@@ -994,10 +994,10 @@ describe("formatter: import runs", () => {
   });
 
   it("keeps a long import line it cannot break while sorting the rest", () => {
-    const long = 'import "a/very/long/path/to/some/module_________________________________________________________________________________________.rho";';
+    const long = 'import "a/very/long/path/to/some/module_________________________________________________________________________________________";';
     assertRunFormatted(
-      `${long}\nimport "a.rho";\n\nfn main() -> i32 {\n  0\n}\n`,
-      `import "a.rho";\n${long}\n\nfn main() -> i32 {\n  0\n}\n`,
+      `${long}\nimport "a";\n\nfn main() -> i32 {\n  0\n}\n`,
+      `import "a";\n${long}\n\nfn main() -> i32 {\n  0\n}\n`,
     );
   });
 });
@@ -1005,8 +1005,8 @@ describe("formatter: import runs", () => {
 describe("format: declarations and expression shapes not exercised elsewhere", () => {
   it("formats an import declaration as its own item", () => {
     assertWellFormatted(
-      'import "a.rho";\nfn main() -> i32 {\n  0\n}\n',
-      'import "a.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "a";\nfn main() -> i32 {\n  0\n}\n',
+      'import "a";\n\nfn main() -> i32 {\n  0\n}\n',
     );
   });
 
@@ -1311,13 +1311,13 @@ describe("formatter: print width", () => {
 
   it("keeps a long import line it cannot break", () => {
     assertWellFormatted(
-      `import "a/very/long/path/to/some/module_________________________________________________________________________________________.rho";
+      `import "a/very/long/path/to/some/module_________________________________________________________________________________________";
 
 fn main() -> i32 {
   0
 }
 `,
-      `import "a/very/long/path/to/some/module_________________________________________________________________________________________.rho";
+      `import "a/very/long/path/to/some/module_________________________________________________________________________________________";
 
 fn main() -> i32 {
   0

@@ -7,6 +7,7 @@
 // several groups (rhoFloat backs f32str and the font/parse/scale pins,
 // the alpha twins back both image and design).
 
+import { resolverTarget } from "./import-resolver.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -34,7 +35,7 @@ export async function runDriver(source, entryPath, withClock = false, extraOpts 
     path: entryPath,
     resolve: (p, importingFile) => {
       try {
-        return readFileSync(join(dirname(importingFile), p), "utf8");
+        return readFileSync(resolverTarget(p, importingFile), "utf8");
       } catch {
         return null;
       }

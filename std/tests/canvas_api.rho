@@ -11,7 +11,7 @@
 // the put; later edits to the source never show), and the drop law —
 // every canvas the program opened is closed on the host side by the time
 // main returns, which the JS leg counts through its own surfaces.
-import "../canvas.rho";
+import "../canvas";
 
 // Two canvases opened in a frame that then ends: the drop hook closes both
 // host surfaces mid-run (the JS leg counts the closes against the opens).

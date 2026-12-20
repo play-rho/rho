@@ -6,7 +6,7 @@
 // frame with wraparound, so the clip carries clipped-bar frames whose
 // means and pair differences the JS side recomputes exactly. One line per
 // case.
-import "../video.rho";
+import "../video";
 
 // ASCII bytes of a string literal.
 fn ascii(s: string) -> Bytes {

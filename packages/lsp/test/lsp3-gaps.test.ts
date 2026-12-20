@@ -261,7 +261,7 @@ describe("signature help", () => {
       writeFileSync(join(dir, "vec.rho"), "pub fn make(x: i32, y: i32) -> i32 {\n  x + y\n}\n");
       const mainPath = join(dir, "main.rho");
       const main = [
-        'import "vec.rho";',
+        'import "vec";',
         "",
         "fn main() -> i32 {",
         "  vec.make(1, 2)",
@@ -354,8 +354,8 @@ describe("document links", () => {
       writeFileSync(join(dir, "vec.rho"), "pub fn make(x: i32) -> i32 {\n  x\n}\n");
       const mainPath = join(dir, "main.rho");
       const main = [
-        'import "vec.rho";',
-        'import "ghost.rho";',
+        'import "vec";',
+        'import "ghost";',
         "",
         "fn main() -> i32 {",
         "  vec.make(1)",
@@ -372,11 +372,11 @@ describe("document links", () => {
       }) as DocumentLink[];
       assert.equal(links.length, 1, "the unresolved import gets no link");
       assert.equal(links[0]!.target, pathToFileURL(join(dir, "vec.rho")).href);
-      assert.equal(links[0]!.tooltip, "vec.rho");
+      assert.equal(links[0]!.tooltip, "vec");
       // The link covers the path string, not the whole line.
       const range = links[0]!.range;
       const lineText = main.split("\n")[range.start.line]!;
-      assert.deepEqual(lineText.slice(range.start.character, range.end.character), '"vec.rho"');
+      assert.deepEqual(lineText.slice(range.start.character, range.end.character), '"vec"');
 
       assert.deepEqual(
         h.request("textDocument/documentLink", { textDocument: { uri: "file:///none.rho" } }),
@@ -395,7 +395,7 @@ describe("document links", () => {
       writeFileSync(join(dir, "vendor", "geom", "vec.rho"), "pub struct V3 { x: i32 }\n");
       const mainPath = join(dir, "main.rho");
       const main = [
-        'import "geom/vec.rho";',
+        'import "geom/vec";',
         "",
         "fn main() -> i32 {",
         "  0",
@@ -544,7 +544,7 @@ describe("auto-import completions", () => {
       const auto = items.find((item) => item.label === "make");
       assert.ok(auto !== undefined, JSON.stringify(items.map((i) => i.label)));
       assert.equal(auto.insertText, "vec.make", "the qualified spelling is the insert");
-      assert.match(auto.detail ?? "", /vec\.rho/, "the detail names the module");
+      assert.match(auto.detail ?? "", /vec — /, "the detail names the module");
       assert.match(auto.detail ?? "", /fn make\(x: i32, y: i32\) -> i32/, "and the signature");
       assert.equal(auto.filterText, "make");
       assert.ok(
@@ -579,7 +579,7 @@ describe("auto-import completions", () => {
       const extra = auto.additionalTextEdits ?? [];
       assert.equal(extra.length, 1);
       const patched = applyEdits(main, extra);
-      assert.match(patched, /^import "vec\.rho";\n/, "the import lands at the top");
+      assert.match(patched, /^import "vec\";\n/, "the import lands at the top");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -587,7 +587,7 @@ describe("auto-import completions", () => {
 
   it("never offers a file the document already imports", () => {
     const main = [
-      'import "vec.rho";',
+      'import "vec";',
       "",
       "fn main() -> i32 {",
       "  let made = mak",
@@ -662,7 +662,7 @@ describe("rename and references across reverse imports", () => {
       "",
     ].join("\n");
     const main = [
-      'import "lib.rho";',
+      'import "lib";',
       "",
       "fn main() -> i32 {",
       "  lib.helper(1) + lib.helper(2)",
@@ -769,7 +769,7 @@ describe("workspace symbols over the disk index", () => {
       writeFileSync(join(dir, "side.rho"), "pub fn lonely() -> i32 {\n  1\n}\n");
       const mainPath = join(dir, "main.rho");
       const main = [
-        'import "vec.rho";',
+        'import "vec";',
         "",
         "fn main() -> i32 {",
         "  vec.make(1)",

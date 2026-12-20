@@ -125,7 +125,7 @@ A `[dependencies]` table in `rho.toml` maps a name to a directory inside the
 project (`geom = "vendor/geom"`) or to an npm-installed package
 (`words = { npm = "^4.0.0" }` — resolved against the nearest
 `node_modules/words`, which `npm install` put there). An import whose first
-path segment names a dependency routes into it: `import "geom/vec.rho";`.
+path segment names a dependency routes into it: `import "geom/vec";`.
 There is no registry of rho's own, no git resolution and no lockfile: a path
 dependency is vendored into the project, an npm dependency is fetched by
 npm, and the toolchain itself never fetches.

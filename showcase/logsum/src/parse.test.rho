@@ -6,11 +6,11 @@
 // readers — a wrong diagnostic, event or shape fails the run — and
 // main returns the suite's exit code.
 
-import "../../../std/test.rho";
-import "csvlog.rho";
-import "jsonl.rho";
-import "model.rho";
-import "readin.rho";
+import "csvlog";
+import "jsonl";
+import "model";
+import "readin";
+import "std/test";
 
 // The one-case runner each refusal check rides on: a document of one
 // (or a whole) reader verdict as text, "ok" when it parsed.

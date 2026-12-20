@@ -136,7 +136,7 @@ function refsProject(): RefsProject {
     "",
   ].join("\n");
   const main = [
-    'import "lib.rho";',
+    'import "lib";',
     "",
     "fn main() -> i32 {",
     "  lib.helper(1) + lib.helper(3)",
@@ -144,7 +144,7 @@ function refsProject(): RefsProject {
     "",
   ].join("\n");
   const other = [
-    'import "lib.rho";',
+    'import "lib";',
     "",
     "fn other() -> i32 {",
     "  lib.helper(2)",

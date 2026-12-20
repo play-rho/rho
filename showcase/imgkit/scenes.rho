@@ -26,8 +26,8 @@
 // carry curves (the ellipses' cubics).
 // version: 1.0.0
 
-import "scene.rho";
-import "shapes.rho";
+import "scene";
+import "shapes";
 
 // Join one design's DSL lines into the text the parser takes (the one
 // helper every gallery entry shares).

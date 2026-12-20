@@ -2,7 +2,7 @@
  * @play-rho/vite-plugin — import .rho files directly in a vite app.
  *
  * Every `.rho` import is compiled with @play-rho/compiler during the build
- * (multi-file projects included: `import "lib.rho";` resolves through the
+ * (multi-file projects included: `import "lib";` resolves through the
  * filesystem exactly as the CLI resolves it), the wasm binary is emitted as
  * a build asset, and the import resolves to generated ES-module glue that
  * instantiates the module once at import time (top-level await) and exports
@@ -879,9 +879,10 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       // profile layered over it, the explicit debug option applied), the
       // [dependencies] scopes with the builtin std (or the std: false
       // refusal), and the manifest's [web] glue configuration. `import
-      // "lib.rho";` resolves against the importing file's directory, exactly
-      // as the CLI resolves it, and `import "std/json";` routes into the std
-      // dependency. Every imported file joins the watch graph; the
+      // "lib";` names a module and resolves as the CLI resolves it — the
+      // importing file's directory, then the enclosing package's root, then
+      // the named dependency's root — and `import "std/json";` routes into
+      // the std dependency. Every imported file joins the watch graph; the
       // flattening (qualify, merge, check together) is the compiler's own.
       // The feature gates ride the build options — an omitted tier is
       // rejected at its use sites ('simd' omitted rejects every SIMD call
@@ -900,7 +901,13 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       }
       const watched: string[] = [];
       const resolveImport = (imported: string, importingFile: string): string | null => {
-        const target = path.resolve(path.dirname(importingFile), imported);
+        // Two candidate shapes arrive, and the compiler marks them apart: a
+        // scope or dependency root's joined display reads AS-IS (absolute,
+        // or `./`-prefixed when the root spelled itself relative), while an
+        // as-written spelling resolves against the importing file's
+        // directory.
+        const rooted = path.isAbsolute(imported) || imported.startsWith("./");
+        const target = rooted ? imported : path.resolve(path.dirname(importingFile), imported);
         try {
           const text = readFileSync(target, "utf8");
           watched.push(target);

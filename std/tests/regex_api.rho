@@ -5,8 +5,8 @@
 // documented compile refusal asserting its positioned RegexErr. JS
 // asserts the exact lines and recomputes the vector table against the
 // host RegExp with the same leftmost-first advance law.
-import "../regex.rho";
-import "../text.rho";
+import "../regex";
+import "../text";
 
 // Compile or report: the fallback Regex matches nothing, so a refused
 // pattern in the positive tables turns into a visible empty row.

@@ -5,8 +5,8 @@
 // path answers its positioned Y4mErr, and the writer's canonical bytes
 // round-trip through the reader. One line per case. The checksum is
 // std/hash's fnv1a32Bytes masked to 31 bits.
-import "../hash.rho";
-import "../video.rho";
+import "../hash";
+import "../video";
 
 // ASCII bytes of a string literal.
 fn ascii(s: string) -> Bytes {

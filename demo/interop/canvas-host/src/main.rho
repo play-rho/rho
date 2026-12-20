@@ -16,7 +16,7 @@
 // answers bit-for-bit, so the recorded scene in ../recorded/ pins the
 // output on the software canvas and a real browser surface alike.
 
-import "filter.rho" as blur;
+import "filter" as blur;
 import "std/canvas";
 
 fn main() -> i32 {

@@ -11,8 +11,8 @@
 // (std/test checks), never in comment headers — and main returns the
 // suite's exit code, so a broken group fails the run.
 
-import "../../../std/json.rho";
-import "../../../std/test.rho";
+import "std/json";
+import "std/test";
 
 // ---- tiny byte writers (fixtures build exact bytes: invalid UTF-8,
 // raw BOM prefixes and mid-string control bytes have no string spelling) ----

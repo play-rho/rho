@@ -236,12 +236,12 @@ function siblingImportFix(
       .map((item) => (item as { path: string }).path),
   );
   const exporters = siblings.filter(
-    (sibling) => !alreadyImported.has(sibling.path) && exportsName(api, sibling.source, name),
+    (sibling) =>
+      !alreadyImported.has(modulePathOf(sibling.path)) && exportsName(api, sibling.source, name),
   );
   if (exporters.length !== 1) return null;
-  const path = exporters[0]!.path;
-  const stem = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
-  const module = stem.endsWith(".rho") ? stem.slice(0, -".rho".length) : stem;
+  const path = modulePathOf(exporters[0]!.path);
+  const module = stemOfPath(path);
   return {
     title: `Import "${path}"`,
     edits: [
@@ -300,7 +300,7 @@ function moduleImportFix(
   const unresolved = /^cannot resolve import '([^']+)';/.exec(diagnostic.message);
   if (unresolved !== null) {
     const path = unresolved[1]!;
-    if (path.startsWith("std/") || path.startsWith("../std/") || path === "std") return null;
+    if (path.startsWith("std/") || path === "std") return null;
     const stem = stemOfPath(path);
     if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(stem)) return null;
     if (!stdUnits.includes(stem)) return null;
@@ -347,12 +347,14 @@ function moduleImportFix(
 
   // A sibling tab whose stem is the name wins over the toolchain's units.
   const sibling = siblings.find(
-    (candidate) => !alreadyImportsPath(doc, candidate.path) && stemOfPath(candidate.path) === name,
+    (candidate) =>
+      !alreadyImportsPath(doc, modulePathOf(candidate.path)) && stemOfPath(candidate.path) === name,
   );
   if (sibling !== undefined) {
+    const path = modulePathOf(sibling.path);
     return {
-      title: `Import "${sibling.path}"`,
-      edits: [offsetsOf(doc, importInsertionEdit(doc, sibling.path))],
+      title: `Import "${path}"`,
+      edits: [offsetsOf(doc, importInsertionEdit(doc, path))],
       diagnostic: offsetsOfDiagnostic(doc, diagnostic),
     };
   }
@@ -368,6 +370,15 @@ function moduleImportFix(
 function stemOfPath(path: string): string {
   const base = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
   return base.endsWith(".rho") ? base.slice(0, -".rho".length) : base;
+}
+
+/**
+ * A tab name's import path: the name with the extension stripped — an
+ * import names a module, never a file, so the fix spells the module path
+ * (`vec.rho` imports as `vec`) and nothing else.
+ */
+function modulePathOf(path: string): string {
+  return path.endsWith(".rho") ? path.slice(0, -".rho".length) : path;
 }
 
 /** Whether the document already imports `path` exactly as written. */

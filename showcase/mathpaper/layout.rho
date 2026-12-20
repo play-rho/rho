@@ -43,8 +43,8 @@
 // every run is leak-free.
 // version: 1.0.0
 
-import "glyphs.rho";
-import "parse.rho";
+import "glyphs";
+import "parse";
 
 // ------------------------------------------------------------- knobs --
 

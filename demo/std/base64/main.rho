@@ -6,7 +6,7 @@
 // this file and pins the printed lines in code; the verdict is the exit
 // status (0).
 
-import "../../../std/base64.rho";
+import "std/base64";
 
 fn show(r: Result[string, base64.Base64Err]) -> string {
   match r {

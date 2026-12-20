@@ -22,6 +22,7 @@ const CLAIMCHECK = fileURLToPath(new URL("./claimcheck.mjs", import.meta.url));
 /** Run claimcheck with a filter; return the exit status, the tally and the body. */
 function claimcheck(filter) {
   const proc = spawnSync(process.execPath, [CLAIMCHECK, filter], { encoding: "utf8" });
+  console.error("[probe6]", filter, "status:", proc.status);
   if (proc.error) throw proc.error;
   const tally = proc.stdout.split("\n").find((l) => l.startsWith("GREEN=")) ?? "";
   return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr, tally };

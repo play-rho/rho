@@ -107,9 +107,9 @@
 /// inputs; every decoder answer is a pure function of its bytes; no input
 /// traps.
 
-import "bytesio.rho";
-import "hash.rho";
-import "io.rho";
+import "bytesio";
+import "hash";
+import "io";
 
 /// The wire type of a varint payload (the key's low three bits).
 pub const WIRE_VARINT: i32 = 0;
