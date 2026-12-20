@@ -205,7 +205,19 @@ describe("demo programs", () => {
     walk(demoDir);
     assert.ok(files.length > 40, `expected the whole demo tree, got ${files.length} files`);
     for (const file of files) {
-      const source = readFileSync(file, "utf8");
+      // The negative-control legs of sibling suites running in parallel
+      // (tools/initool.test.mjs writes and removes a corrupted fixture
+      // copy inside demo/tools/initool/) can make a name the walk saw
+      // vanish before this read. A vanished transient is not formatter
+      // drift — skip exactly that race (ENOENT), and let every other
+      // read failure and every content mismatch fail as before.
+      let source;
+      try {
+        source = readFileSync(file, "utf8");
+      } catch (e) {
+        if (e.code !== "ENOENT") throw e;
+        continue;
+      }
       const result = formatResult(source);
       assert.equal(
         result.unplacedComments,

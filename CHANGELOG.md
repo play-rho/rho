@@ -128,6 +128,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the counter, so re-entry after a trap stays clean.
 
 ### Added
+- **the diagnostic-code registry and the generated errors index — every
+  code explained, reachable from everywhere** — the compiler's diagnostics
+  table is now the machine-readable registry
+  (`@play-rho/compiler/diagnostics`): one row per allocated code with the
+  stable short name, the phase, the family (one code per family inside a
+  phase block), what the family covers, the rule behind the code (its
+  cause), the repair (its fix), a representative message and a minimal rho
+  reproducer. The census test pins every field, compiles every reproducer
+  and holds it to exactly its code, walks every compiled raise site in the
+  compiler and the language server (a raise site without a registry entry
+  fails the build, in both directions), and holds each phase block
+  gap-free with its next free code derived from the table. The allocation
+  policy is data beside the codes — `E0001`-`E0009` lexing, `E0100`
+  parsing, `E02xx` the checker and the project driver, `E03xx` capabilities
+  and features (reserved until a design allocates into it), `E04xx`
+  reserved, `E0900` emission, `W02xx` checker warnings and style lints —
+  the existing codes unchanged, and the extension rule documented where
+  the codes live: a new rule takes a new family code (the next free number
+  of its block), a code is never reused, a message joins an existing code
+  only when the fix is identical, and the registry entry lands in the
+  commit that adds the raise site. The index: `docs/errors.md` is
+  generated from the registry (`node tools/gen-errors-page.mjs`), one
+  anchor per code carrying the registry text and the reproducer's own
+  compiled output verbatim, held byte-for-byte by a freshness test. Reach
+  it from everywhere: `rho --explain E0200` prints the row in the terminal
+  (case-insensitive on input; an unknown code refuses, naming the closest
+  match and the reserved blocks), `rho check` names the page's anchor
+  under every code it reports (`docs/errors.md#E0200`, on stderr, so
+  stdout stays the diagnostics' channel), and the language server attaches
+  the same anchor to each diagnostic as its "more information" link. The
+  spec's Diagnostics section (en and zh) and the site's spec page document
+  exactly the allocated set — the census holds them to the table.
 - **`@play-rho/webpack-plugin` — the webpack build joins the bundler
   story** — a loader + plugin pair under `packages/webpack-plugin`: the
   plugin wires one `module.rules` entry (`enforce: "pre"`) and carries the
