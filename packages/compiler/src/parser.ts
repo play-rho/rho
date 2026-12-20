@@ -29,7 +29,7 @@ import {
   IntLitExpr,
   InterpFormatSpec,
   InterpPart,
-  LoopStmt,
+  LoopExpr,
   MapLitEntry,
   MapLitExpr,
   FloatLitExpr,
@@ -157,6 +157,7 @@ function isBlockLikeExpr(expr: Expr): boolean {
     expr.kind === "BlockExpr" ||
     expr.kind === "IfExpr" ||
     expr.kind === "MatchExpr" ||
+    expr.kind === "LoopExpr" ||
     expr.kind === "ClosureExpr"
   );
 }
@@ -263,6 +264,19 @@ class Parser {
   private reportedDepthOverflow = false;
   /** Set once a diagnostic was dropped because the list hit MAX_DIAGNOSTICS. */
   private truncated = false;
+
+  /**
+   * The loop labels currently in scope, in lexical nesting order (the nearest
+   * enclosing loop is last). A `break IDENT;` — a lone identifier between
+   * `break` and the semicolon — resolves as a loop label when a name on this
+   * stack carries it, and otherwise parses as the value handed out; the
+   * checker re-validates every label against its own rules, so this stack
+   * only decides which of the two spellings the identifier is. Closures and
+   * function bodies start a fresh stack (labels never cross that boundary —
+   * the same law the checker's label resolution applies), so the parse-time
+   * resolution and the checker's agree.
+   */
+  private loopLabels: string[] = [];
 
   /**
    * Set when the lexer truncated the token stream (an unterminated block
@@ -1131,7 +1145,16 @@ class Parser {
       returnType = this.parseTypeExpr();
     }
 
-    const body = this.parseBlockExpr();
+    // A function body starts a fresh label scope (labels never cross the
+    // function boundary — the same law the checker's resolution applies).
+    const savedLabels = this.loopLabels;
+    this.loopLabels = [];
+    let body: BlockExpr;
+    try {
+      body = this.parseBlockExpr();
+    } finally {
+      this.loopLabels = savedLabels;
+    }
     const span = mergeSpans(startSpan, body.span);
     const fn: FnDecl = { kind: "FnDecl", isPub, name, nameSpan, params, body, span };
     if (attributes.length > 0) fn.attributes = attributes;
@@ -1510,20 +1533,28 @@ class Parser {
       // A loop label in front of the keyword: `outer: while ...`,
       // `outer: loop ...` or `outer: for ...`. The label is a plain identifier
       // plus `:` — rho has no lifetime quotes, so no sigil is needed and
-      // `break outer;` names it.
+      // `break outer;` names it. The label scopes over exactly the labeled
+      // statement: a bare `break IDENT;` inside its body resolves as this
+      // label (see loopLabels), and anything else parses as a break value.
       if (this.at("Ident") && this.peek(1).kind === "Colon") {
         const afterColon = this.peek(2).kind;
         if (afterColon === "While" || afterColon === "Loop" || afterColon === "For") {
           const labelTok = this.advance();
           this.advance(); // ':'
           const label = { name: labelTok.text, nameSpan: labelTok.span };
-          stmts.push(
-            afterColon === "While"
-              ? this.parseWhileStmt(label)
-              : afterColon === "Loop"
-                ? this.parseLoopStmt(label)
-                : this.parseForStmt(label),
-          );
+          this.loopLabels.push(label.name);
+          if (afterColon === "While") {
+            stmts.push(this.parseWhileStmt(label));
+          } else if (afterColon === "For") {
+            stmts.push(this.parseForStmt(label));
+          } else {
+            // The labeled `loop` is the loop EXPRESSION in statement position:
+            // an expression statement like an unlabeled one, the label printed
+            // back before the keyword.
+            const expr = this.parseLoopExpr(label);
+            stmts.push({ kind: "ExprStmt", expr, hasSemi: false, span: expr.span });
+          }
+          this.loopLabels.pop();
           continue;
         }
         // `x:` followed by anything else is not a label; report the label rule
@@ -1543,7 +1574,7 @@ class Parser {
       }
       // `loop` followed by `:` is a label written on the wrong side, or a
       // label NAMED loop — labels are identifiers and `loop` is a keyword.
-      // One honest message; a following `while`/`for` takes over unlabeled.
+      // One honest message; a following loop keyword takes over unlabeled.
       if (this.at("Loop") && this.peek(1).kind === "Colon") {
         this.error(
           "a label goes before the loop keyword ('name: loop { ... }'), and a label cannot be named 'loop' — labels are identifiers and 'loop' is a keyword",
@@ -1559,10 +1590,11 @@ class Parser {
           stmts.push(this.parseForStmt());
           continue;
         }
-        continue;
-      }
-      if (this.at("Loop")) {
-        stmts.push(this.parseLoopStmt());
+        if (this.at("Loop")) {
+          const expr = this.parseLoopExpr();
+          stmts.push({ kind: "ExprStmt", expr, hasSemi: false, span: expr.span });
+          continue;
+        }
         continue;
       }
       if (this.at("For")) {
@@ -1683,6 +1715,20 @@ class Parser {
    * expression body take their types from the expected fn type at the site.
    */
   private parseClosureExpr(fnTok: Token): Expr {
+    // Labels never reach across a closure boundary: the body starts a fresh
+    // label scope (the same law the checker's resolution applies), so a
+    // `break outer;` inside the closure parses as the closure's own spelling
+    // — a value, unless the closure itself declares the label.
+    const savedLabels = this.loopLabels;
+    this.loopLabels = [];
+    try {
+      return this.parseClosureExprBody(fnTok);
+    } finally {
+      this.loopLabels = savedLabels;
+    }
+  }
+
+  private parseClosureExprBody(fnTok: Token): Expr {
     const parsed = this.parseClosureParamList();
     const params = parsed.params;
 
@@ -2111,23 +2157,24 @@ class Parser {
   }
 
   /**
-   * `loop { BODY }` — the divergence loop: no condition, exits only through
-   * `break` or `return`. The label form `outer: loop { ... }` targets it from
-   * nested loops exactly like a labeled `while`.
+   * `loop { BODY }` — the divergence loop as an expression: no condition, and
+   * the exits are `break` (optionally carrying the value the loop hands out)
+   * or `return`. The label form `outer: loop { ... }` targets it from nested
+   * loops exactly like a labeled `while`.
    */
-  private parseLoopStmt(label?: { name: string; nameSpan: Span }): LoopStmt {
+  private parseLoopExpr(label?: { name: string; nameSpan: Span }): LoopExpr {
     const start = this.advance().span; // 'loop'
     const body = this.parseBlockExpr();
-    const stmt: LoopStmt = {
-      kind: "LoopStmt",
+    const expr: LoopExpr = {
+      kind: "LoopExpr",
       body,
       span: mergeSpans(start, body.span),
     };
     if (label !== undefined) {
-      stmt.label = label.name;
-      stmt.labelSpan = label.nameSpan;
+      expr.label = label.name;
+      expr.labelSpan = label.nameSpan;
     }
-    return stmt;
+    return expr;
   }
 
   /**
@@ -2137,7 +2184,10 @@ class Parser {
    * range (`a..b` exclusive or `a..=b` inclusive, allowed only here in the
    * header) or an expression evaluating to an Array[T], Set[T], Map[K, V],
    * string or Bytes. Ranges are not general expressions, so they never appear
-   * in the AST below a ForStmt header.
+   * in the AST below a ForStmt header. A comma after the iterable spells the
+   * two-sequence zip form (`for a, b in xs, ys`): the header's two names
+   * re-read as the two element bindings, one per sequence, position-wise to
+   * the shorter side.
    */
   private parseForStmt(label?: { name: string; nameSpan: Span }): ForStmt {
     const start = this.advance().span; // 'for'
@@ -2174,8 +2224,10 @@ class Parser {
     } else {
       nameTok = this.expect("Ident", "loop variable name");
     }
-    const name = nameTok?.text ?? "_";
-    const nameSpan = nameTok?.span ?? this.peek().span;
+    // `let`, not `const`: a zip header re-reads the two names as the two
+    // element bindings (the first name re-frames from index to element).
+    let name = nameTok?.text ?? "_";
+    let nameSpan = nameTok?.span ?? this.peek().span;
 
     const inTok = this.peek();
     if (inTok.kind === "Ident" && inTok.text === "in") {
@@ -2203,6 +2255,71 @@ class Parser {
       }
     }
 
+    // The two-sequence zip form: `for a, b in xs, ys` binds the two names as
+    // ELEMENTS, one per sequence, position-wise to the shorter side. The
+    // comma after the first iterable is what separates the zip from the index
+    // form (`for i, v in xs` — one sequence, the first name the index): with
+    // two sequences the header's two names re-read as the two element
+    // bindings, and every other name shape refuses naming the zip spelling.
+    let second: { name: string; nameSpan: Span; iterable: ForIterable } | undefined;
+    if (this.at("Comma")) {
+      const commaTok = this.advance();
+      if (destructure !== undefined) {
+        this.error(
+          "the zip form binds one plain name per sequence: 'for a, b in xs, ys' — destructuring binds one sequence's pair",
+          commaTok.span,
+        );
+      } else if (indexName === undefined) {
+        this.error(
+          "the zip form binds one name per sequence: 'for a, b in xs, ys' — a single name iterates one sequence",
+          commaTok.span,
+        );
+      } else if (this.at("LBrace") || this.atEof()) {
+        this.error(
+          "expected a second sequence after the zip comma: 'for a, b in xs, ys'",
+          commaTok.span,
+        );
+      } else {
+        const secondParsed = this.parseExpr(false);
+        if (this.at("DotDot") || this.at("DotDotEq")) {
+          const opTok = this.advance();
+          const end = this.parseExpr(false);
+          second = {
+            name: name,
+            nameSpan: nameSpan,
+            iterable: { kind: "range", start: secondParsed, end, inclusive: opTok.kind === "DotDotEq" },
+          };
+        } else {
+          second = { name: name, nameSpan: nameSpan, iterable: { kind: "expr", expr: secondParsed } };
+        }
+        if (this.at("Comma")) {
+          const third = this.advance();
+          if (this.at("LBrace")) {
+            this.error(
+              "only two sequences zip: 'for a, b in xs, ys' — walk a third sequence in a nested loop or through std/iter",
+              third.span,
+            );
+          } else {
+            this.parseExpr(false);
+            this.error(
+              "only two sequences zip: 'for a, b in xs, ys' — walk a third sequence in a nested loop or through std/iter",
+              third.span,
+            );
+          }
+        }
+        // The zip's two bindings are the two header names in order: the
+        // first name (parsed as the index-form's index) becomes the first
+        // element binding, the second name stays the second element's.
+        nameTok = undefined;
+        const firstName = indexName!;
+        const firstNameSpan = indexNameSpan!;
+        indexName = undefined;
+        indexNameSpan = undefined;
+        name = firstName;
+        nameSpan = firstNameSpan;
+      }
+    }
+
     const body = this.parseBlockExpr();
     const stmt: ForStmt = {
       kind: "ForStmt",
@@ -2217,6 +2334,7 @@ class Parser {
       stmt.indexName = indexName;
       stmt.indexNameSpan = indexNameSpan;
     }
+    if (second !== undefined) stmt.second = second;
     if (mutTok !== undefined) stmt.mutVars = true;
     if (label !== undefined) {
       stmt.label = label.name;
@@ -2245,24 +2363,64 @@ class Parser {
 
   private parseBreakStmt(): BreakStmt {
     const start = this.advance().span;
-    // `break` alone exits the innermost loop; `break outer;` exits the loop
-    // labeled `outer` (an identifier, not an expression — rho has no
-    // `break value` form).
+    // `break` alone exits the innermost loop; a lone identifier before the
+    // semicolon resolves as a loop label when an enclosing loop carries it
+    // (`break outer;` — the parse-time stack holds the labels in scope, so
+    // the resolution matches the checker's lexical rule), and otherwise it is
+    // the value the break hands out (`break found;` inside a value loop).
+    // Any other expression shape is the value: `break x + 1;`,
+    // `break (x);`, `break x.field;`.
     let label: string | undefined;
     let labelSpan: Span | undefined;
-    if (this.at("Ident")) {
-      const labelTok = this.advance();
-      label = labelTok.text;
-      labelSpan = labelTok.span;
+    let value: Expr | undefined;
+    const identTok = this.at("Ident") ? this.peek() : undefined;
+    const labelHere =
+      identTok !== undefined &&
+      this.peek(1).kind === "Semi" &&
+      this.loopLabels.includes(identTok.text);
+    // The `break label value` mistake: an active label followed by a token
+    // that starts a fresh expression (a name or a literal — anything that
+    // cannot continue the label as a postfix like `.` or `(` reads as the
+    // value the writer meant to hand out). One pointed refusal names both
+    // spellings; `break label.field;` stays a value expression.
+    const afterLabel = identTok !== undefined && this.loopLabels.includes(identTok.text)
+      ? this.peek(1).kind
+      : undefined;
+    const startsValue =
+      afterLabel === "Ident" ||
+      afterLabel === "IntLit" ||
+      afterLabel === "FloatLit" ||
+      afterLabel === "CharLit" ||
+      afterLabel === "StringLit" ||
+      afterLabel === "BytesLit";
+    if (identTok !== undefined && startsValue) {
+      // `break label value;` — a labeled break never carries a value (there
+      // is no `break outer value` form): the pointed refusal names both
+      // spellings instead of reading `outer value` as a broken expression.
+      this.error(
+        `a labeled break exits with no value — rho has no 'break ${identTok.text} value' form; hand the value out of the innermost loop with 'break EXPR;', or record it in a binding the outer loop's own 'break EXPR;' reads`,
+        this.peek(1).span,
+      );
+      this.advance(); // the label
+      this.advance(); // the would-be value's first token
+      if (!this.at("Semi") && !this.at("RBrace") && !this.atEof()) {
+        this.parseExpr(true); // recovery: consume the rest of the value
+      }
+    } else if (labelHere && identTok !== undefined) {
+      this.advance();
+      label = identTok.text;
+      labelSpan = identTok.span;
+    } else if (!this.at("Semi") && !this.at("RBrace") && !this.atEof()) {
+      value = this.parseExpr(true);
     }
-    const semi = this.expect(
-      "Semi",
-      "';' after 'break' — a 'break' exits without a value; 'return EXPR' hands one out",
-    );
+    const semi = this.expect("Semi", "';' after 'break'");
     const stmt: BreakStmt = { kind: "BreakStmt", span: mergeSpans(start, semi?.span ?? start) };
     if (label !== undefined && labelSpan !== undefined) {
       stmt.label = label;
       stmt.labelSpan = labelSpan;
+    }
+    if (value !== undefined) {
+      stmt.value = value;
     }
     return stmt;
   }
@@ -2987,16 +3145,11 @@ class Parser {
         return this.parseMatchExpr();
 
       case "Loop":
-        // `loop` is a statement, not an expression: it produces no value
-        // (this slice has no `break value` form), so it cannot sit in an
-        // expression position. The message names the loop-exit spellings.
-        this.error(
-          "'loop' is a statement, not an expression — a loop produces no value; run it in statement position and leave it with 'break' or 'return'",
-          tok.span,
-        );
-        this.advance();
-        if (this.at("LBrace")) this.parseBlockExpr();
-        return { kind: "ErrorExpr", span: tok.span };
+        // The divergence loop is an expression like `if` and `match` — its
+        // value is the join of its break values (a `break` with no value
+        // contributes unit), so it reads in initializer, argument and tail
+        // positions; statement position is the ordinary expression statement.
+        return this.parseLoopExpr();
 
       case "Fn":
         // In expression position `fn` only starts a closure: `fn(x: i32) -> i32 { ... }`.

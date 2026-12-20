@@ -1,9 +1,9 @@
-// title: loop — the loop with no condition, and divergence typing
+// title: loop { break v } — the loop expression's break value, and divergence typing
 
 import "std/test";
 
-// No `break` anywhere in the body, so the checker proves the loop diverges
-// and this function owes no tail expression after it.
+/// No `break` targets this loop (the `return` leaves the function), so the
+/// checker proves it diverges and the body owes no tail expression.
 fn countUp(n: i32) -> i32 {
   let mut k = n;
   loop {
@@ -14,21 +14,59 @@ fn countUp(n: i32) -> i32 {
   }
 }
 
+/// Every `break` belongs to the inner loop, so the outer loop is proven
+/// diverging the same way — it owes no tail return.
+fn diverging() -> i32 {
+  loop {
+    inner: loop {
+      break inner;
+    }
+  }
+}
+
 fn main() -> i32 {
   let s = test.suiteNew();
 
-  let mut hits = 0;
+  // The loop is an expression: the value it hands out is the join of its
+  // break exits (here both hand an i32 out).
   let mut i = 0;
+  let found = loop {
+    i += 3;
+    if i > 10 {
+      break i;
+    }
+  };
+  let s = test.eqI32(s, "a loop in an initializer hands its break value out", 12, found);
+
+  // A loop beside other statements is the discarded form; the value the
+  // breaks hand out goes nowhere.
+  let mut spins = 0;
   loop {
-    i += 1;
-    if i > 5 {
+    spins += 1;
+    if spins == 3 {
+      break spins;
+    }
+  }
+  let s = test.eqI32(s, "a statement-position loop still runs to its break", 3, spins);
+
+  // A loop whose only exit is a bare break hands out unit: the join is
+  // unit, and the value fits a unit position.
+  let mut passes = 0;
+  let unit = loop {
+    passes += 1;
+    if passes == 2 {
       break;
     }
-    hits += i;
-  }
-  let s = test.eqI32(s, "loop with break counts the passes it took", 15, hits);
+  };
+  let _ = unit;
+  let s = test.eqI32(s, "a bare break contributes unit to the loop's value", 2, passes);
 
   let s = test.eqI32(s, "a diverging loop replaces the function's tail", 102, countUp(95));
+
+  // The proven-diverging twin compiles and answers the function's type
+  // (running it would never return, so it is compiled, not called).
+  let _ = diverging;
+  let s = test.isTrue(s, "a loop no break targets owes no tail return", true);
 
   println(test.report(s));
   test.exitCode(s)

@@ -5449,3 +5449,81 @@ describe("LSP collection literal diagnostics", () => {
     assert.equal(text, '"x"');
   });
 });
+
+describe("LSP loop-value and the zip form", () => {
+  const ZIP_URI = "file:///workspace/ziploop.rho";
+  const ZIP_SOURCE = [
+    "fn find(xs: Array[i32], ys: Array[i32]) -> i32 {",
+    "  let mut found = -1;",
+    "  loop {",
+    "    for a, b in xs, ys {",
+    "      if a * b > 15 {",
+    "        found = a * b;",
+    "      }",
+    "    }",
+    "    break found;",
+    "  }",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  find([1, 2, 3], [10, 20, 30])",
+    "}",
+  ].join("\n");
+
+  function openZip(h: ReturnType<typeof createHarness>): void {
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: ZIP_URI, languageId: "rho", version: 1, text: ZIP_SOURCE },
+    });
+  }
+
+  it("publishes no error diagnostics for the loop-value + zip program", () => {
+    const h = createHarness();
+    openZip(h);
+    const diags = h.lastDiagnostics(ZIP_URI);
+    assert.ok(diags !== undefined);
+    assert.deepEqual(
+      diags.diagnostics.filter((d) => d.severity === DiagnosticSeverity.Error),
+      [],
+      JSON.stringify(diags.diagnostics),
+    );
+  });
+
+  it("hovers the zip's second element binding with its element type", () => {
+    const h = createHarness();
+    openZip(h);
+    // Hover on the second binding's use `b` in the guard's `a * b`.
+    const bHover = h.request("textDocument/hover", {
+      textDocument: { uri: ZIP_URI },
+      position: positionOf(ZIP_SOURCE, "b > 15"),
+    }).result as Hover | null;
+    assert.ok(bHover !== null, "expected a hover on the zip's second binding");
+    assert.match(bHover.contents.value, /i32/);
+  });
+
+  it("completes both zip element bindings inside the body", () => {
+    const h = createHarness();
+    openZip(h);
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: ZIP_URI },
+      position: positionOf(ZIP_SOURCE, "found = a"),
+    }).result as CompletionItem[];
+    const a = items.find((item) => item.label === "a");
+    assert.ok(a !== undefined, "the zip's first element should complete");
+    assert.match(a.detail ?? "", /i32/);
+    const b = items.find((item) => item.label === "b");
+    assert.ok(b !== undefined, "the zip's second element should complete");
+    assert.match(b.detail ?? "", /i32/);
+  });
+
+  it("hovers the loop's break-value binding through the join type", () => {
+    const h = createHarness();
+    openZip(h);
+    // Hover the binding's use on the `break found;` line.
+    const foundHover = h.request("textDocument/hover", {
+      textDocument: { uri: ZIP_URI },
+      position: positionOf(ZIP_SOURCE, "found;"),
+    }).result as Hover | null;
+    assert.ok(foundHover !== null, "expected a hover on the break's value binding");
+    assert.match(foundHover.contents.value, /i32/);
+  });
+});

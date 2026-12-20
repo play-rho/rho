@@ -371,7 +371,6 @@ export type Stmt =
   | LetStmt
   | AssignStmt
   | WhileStmt
-  | LoopStmt
   | ForStmt
   | ReturnStmt
   | BreakStmt
@@ -476,17 +475,23 @@ export interface AssignStmt {
 }
 
 /**
- * A divergence loop: `loop { BODY }` — no condition, no exit except `break`
- * (optionally labeled) or `return`. A loop whose body carries no `break` is
- * PROVEN diverging: the checker treats it like `return` for everything
- * downstream (unreachable code after it, and the function-body rule that
- * would otherwise demand a tail return), with no `never` type materialized —
- * the block behind it types as the expected type exactly like the other
- * diverging forms. Lowered as the ordinary `while` shape with a constant
- * true condition, so no new IR, runtime or RC shape exists for it.
+ * The divergence loop as an EXPRESSION: `loop { BODY }` — no condition, no
+ * exit except `break` (optionally labeled), `return`, or a trap. Like `if`
+ * and `match` it is an expression in every position; statement position is
+ * the ordinary expression statement (the value is discarded). Its value is
+ * the join of its break exits: every `break EXPR;` targeting it contributes
+ * EXPR's type and every bare `break;` contributes unit, and all exits must
+ * agree. When no break targets the loop, its value is never observed — the
+ * checker answers the expected type (unit when there is none), the same
+ * never-observed law the other diverging forms use; a body with no `break`
+ * anywhere (closures excluded) is PROVEN diverging and treats the loop like
+ * `return` for everything downstream. Lowered as the ordinary `while` shape
+ * with a constant-true condition, the break value riding a loop-result local
+ * (the break site stores, the loop's join loads) — no new IR, runtime or RC
+ * shape exists for it.
  */
-export interface LoopStmt {
-  kind: "LoopStmt";
+export interface LoopExpr {
+  kind: "LoopExpr";
   /**
    * A loop label written before the keyword: `outer: loop { ... }`, exactly
    * as on `while` and `for` — `break outer;` / `continue outer;` inside the
@@ -560,6 +565,19 @@ export interface ForStmt {
    */
   mutVars?: boolean;
   iterable: ForIterable;
+  /**
+   * The second half of the two-sequence zip form: `for a, b in xs, ys` binds
+   * `a` over `iterable` and `b` over `second.iterable`, position-wise to the
+   * shorter side. When present the header carried exactly two plain names
+   * before `in` and two collection sequences after it; `name`/`nameSpan` are
+   * the first element binding and `second.name`/`second.nameSpan` the second
+   * (neither is an index). Both sequences evaluate once, in order, at loop
+   * entry, and each side keeps its own single-sequence iteration law (arrays
+   * read live through the entry window, tables fail-fast on their
+   * modification counter, strings decode in place, Bytes read the entry
+   * length).
+   */
+  second?: { name: string; nameSpan: Span; iterable: ForIterable };
   body: BlockExpr;
   span: Span;
 }
@@ -576,9 +594,21 @@ export interface BreakStmt {
    * The loop label this break exits, written as `break outer;`. When absent
    * the break applies to the innermost enclosing loop. The label must name an
    * enclosing loop of the same function (closures start a fresh label scope).
+   * A labeled break never carries a value: `break outer;` exits contributing
+   * unit.
    */
   label?: string;
   labelSpan?: Span;
+  /**
+   * The value the break hands out: `break EXPR;` targets a `loop` expression,
+   * and the loop's value is the join of its break values (a bare `break`
+   * contributes unit). Only a `loop` accepts it — a `break` with a value
+   * inside a `while` or a `for` is refused, naming `loop` as the spelling
+   * that hands a value out. A lone identifier before the semicolon resolves
+   * as a loop label when an enclosing loop carries it; otherwise it parses as
+   * this value expression (`break found;` hands `found` out).
+   */
+  value?: Expr;
   span: Span;
 }
 
@@ -651,6 +681,7 @@ export type Expr =
   | BlockExpr
   | IfExpr
   | MatchExpr
+  | LoopExpr
   | ClosureExpr
   | ErrorExpr;
 

@@ -669,12 +669,18 @@ function formatStmtFlat(ctx: FormatContext, stmt: Stmt): string | undefined {
         stmt.destructure !== undefined
           ? formatDestructurePattern(stmt.destructure)
           : stmt.name;
+      const second = stmt.second;
+      const nameText = second !== undefined ? `${varText}, ${second.name}` : varText;
       const indexText = stmt.indexName !== undefined ? `${stmt.indexName}, ` : "";
       const mutText = stmt.mutVars === true ? "mut " : "";
+      const secondText =
+        second !== undefined && second.iterable.kind === "expr"
+          ? `, ${formatExpr(ctx, second.iterable.expr, 0)}`
+          : "";
       const header =
         iterable.kind === "range"
-          ? `for ${mutText}${varText} in ${formatExpr(ctx, iterable.start, 0)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, 0)}`
-          : `for ${mutText}${indexText}${varText} in ${formatExpr(ctx, iterable.expr, 0)}`;
+          ? `for ${mutText}${nameText} in ${formatExpr(ctx, iterable.start, 0)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, 0)}`
+          : `for ${mutText}${indexText}${nameText} in ${formatExpr(ctx, iterable.expr, 0)}${secondText}`;
       const body = formatBlockFlat(ctx, stmt.body);
       if (body === undefined) return undefined;
       return flat(`${stmt.label !== undefined ? `${stmt.label}: ` : ""}${header} ${body}`);
@@ -683,7 +689,9 @@ function formatStmtFlat(ctx: FormatContext, stmt: Stmt): string | undefined {
       if (stmt.value === undefined) return "return;";
       return flat(`return ${formatExpr(ctx, stmt.value, 0)};`);
     case "BreakStmt":
-      return stmt.label !== undefined ? `break ${stmt.label};` : "break;";
+      if (stmt.label !== undefined) return `break ${stmt.label};`;
+      if (stmt.value !== undefined) return flat(`break ${formatExpr(ctx, stmt.value, 0)};`);
+      return "break;";
     case "ContinueStmt":
       return stmt.label !== undefined ? `continue ${stmt.label};` : "continue;";
     case "ExprStmt": {
@@ -691,6 +699,7 @@ function formatStmtFlat(ctx: FormatContext, stmt: Stmt): string | undefined {
         stmt.expr.kind === "IfExpr" ||
         stmt.expr.kind === "MatchExpr" ||
         stmt.expr.kind === "BlockExpr" ||
+        stmt.expr.kind === "LoopExpr" ||
         stmt.expr.kind === "ClosureExpr";
       const e = formatExpr(ctx, stmt.expr, 0);
       if (e.includes("\n")) return undefined;
@@ -950,6 +959,10 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       return formatIf(ctx, expr, level);
     case "MatchExpr":
       return formatMatch(ctx, expr, level);
+    case "LoopExpr":
+      // The loop expression prints like the statement did: the label before
+      // the keyword, the body block on its own lines.
+      return `${expr.label !== undefined ? `${expr.label}: ` : ""}loop ${formatBlock(ctx, expr.body, level)}`;
     case "ClosureExpr":
       if (expr.light !== undefined) {
         // The light form prints canonically: bare parameter names over the
@@ -1130,6 +1143,7 @@ function formatDestructurePattern(pat: DestructurePattern): string {
 function semiAfter(expr: Expr): number {
   return expr.kind === "IfExpr" || expr.kind === "MatchExpr" ||
       expr.kind === "BlockExpr" ||
+      expr.kind === "LoopExpr" ||
       (expr.kind === "ClosureExpr" && expr.light === undefined)
     ? 0
     : 1;
@@ -1167,24 +1181,25 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
         stmt.letPattern !== undefined ? `let ${formatPattern(ctx, stmt.letPattern)} = ` : "";
       return `${head}${letPart}${fmtW(ctx, stmt.cond, level, base + head.length + letPart.length, 0, 2)} ${formatBlock(ctx, stmt.body, level)}`;
     }
-    case "LoopStmt": {
-      const head = `${stmt.label !== undefined ? `${stmt.label}: ` : ""}loop `;
-      return `${head}${formatBlock(ctx, stmt.body, level)}`;
-    }
     case "ForStmt": {
       const iterable = stmt.iterable;
       const varText =
         stmt.destructure !== undefined
           ? formatDestructurePattern(stmt.destructure)
           : stmt.name;
+      // The zip form's second half: the two names before `in`, the two
+      // sequences after it (a range never zips — the checker refuses it, so
+      // a zip's first iterable always prints as a plain expression).
+      const second = stmt.second;
+      const nameText = second !== undefined ? `${varText}, ${second.name}` : varText;
       const indexText = stmt.indexName !== undefined ? `${stmt.indexName}, ` : "";
       const mutText = stmt.mutVars === true ? "mut " : "";
       // A range header has no break point (`a..b` is unbreakable); only an
       // iterable expression gets the width treatment.
       const header =
         iterable.kind === "range"
-          ? `for ${mutText}${varText} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
-          : `for ${mutText}${indexText}${varText} in ${fmtW(ctx, iterable.expr, level, base + 8 + mutText.length + indexText.length + varText.length, 0, 2)}`;
+          ? `for ${mutText}${nameText} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
+          : `for ${mutText}${indexText}${nameText} in ${fmtW(ctx, iterable.expr, level, base + 8 + mutText.length + indexText.length + nameText.length, 0, 2)}${second !== undefined && second.iterable.kind === "expr" ? `, ${fmtW(ctx, second.iterable.expr, level, base + 8 + mutText.length + indexText.length + nameText.length, 0, 2)}` : ""}`;
       return `${stmt.label !== undefined ? `${stmt.label}: ` : ""}${header} ${formatBlock(ctx, stmt.body, level)}`;
     }
     case "ReturnStmt":
@@ -1192,7 +1207,11 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
         ? `return ${fmtW(ctx, stmt.value, level, base + 7, 0, semiAfter(stmt.value))};`
         : "return;";
     case "BreakStmt":
-      return stmt.label !== undefined ? `break ${stmt.label};` : "break;";
+      if (stmt.label !== undefined) return `break ${stmt.label};`;
+      if (stmt.value !== undefined) {
+        return `break ${fmtW(ctx, stmt.value, level, base + 6, 0, semiAfter(stmt.value))};`;
+      }
+      return "break;";
     case "ContinueStmt":
       return stmt.label !== undefined ? `continue ${stmt.label};` : "continue;";
     case "ExprStmt": {
@@ -1200,6 +1219,7 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
         stmt.expr.kind === "IfExpr" ||
         stmt.expr.kind === "MatchExpr" ||
         stmt.expr.kind === "BlockExpr" ||
+        stmt.expr.kind === "LoopExpr" ||
         stmt.expr.kind === "ClosureExpr";
       const e = fmtW(ctx, stmt.expr, level, base, 0, isBlockLike ? 0 : 1);
       return isBlockLike && !stmt.hasSemi ? e : `${e};`;

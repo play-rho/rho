@@ -1177,12 +1177,6 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       rewriteExpr(stmt.cond, ctx, shadowed);
       rewriteBlock(stmt.body, ctx, new Set(shadowed));
       return;
-    case "LoopStmt":
-      // No header expression: only the body's references rewrite, into a
-      // scope where the loop (if labeled) shadows nothing extra — labels are
-      // not value names.
-      rewriteBlock(stmt.body, ctx, new Set(shadowed));
-      return;
     case "ForStmt": {
       if (stmt.iterable.kind === "range") {
         rewriteExpr(stmt.iterable.start, ctx, shadowed);
@@ -1212,8 +1206,17 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
     case "ExprStmt":
       rewriteExpr(stmt.expr, ctx, shadowed);
       return;
+    case "BreakStmt":
+      // The break's VALUE is an expression like a return's: its references
+      // rewrite (a `break helper(x);` inside a module file qualifies the
+      // call the way any other call site does). A labeled break binds and
+      // reads nothing.
+      if (stmt.value !== undefined) rewriteExpr(stmt.value, ctx, shadowed);
+      return;
+    case "ContinueStmt":
+      return; // binds nothing
     default:
-      return; // BreakStmt / ContinueStmt bind nothing
+      return;
   }
 }
 
@@ -1292,6 +1295,12 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       return;
     case "BlockExpr":
       rewriteBlock(expr, ctx, new Set(shadowed));
+      return;
+    case "LoopExpr":
+      // No header expression: only the body's references rewrite, into a
+      // scope where the loop (if labeled) shadows nothing extra — labels are
+      // not value names.
+      rewriteBlock(expr.body, ctx, new Set(shadowed));
       return;
     case "IfExpr":
       // An `if let` header rewrites like a match arm: the pattern's names

@@ -395,6 +395,60 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the counter, so re-entry after a trap stays clean.
 
 ### Added
+- **`loop { break EXPR; }` — the divergence loop is an expression that hands
+  a result out, and `for a, b in xs, ys` — the two-sequence zip form** (the
+  two language gaps todo item 13 named). `loop` joins `if` and `match` as an
+  expression: it reads in initializer, argument and tail positions, statement
+  position is the ordinary expression statement, and its value is the join of
+  its break exits — every `break EXPR;` targeting the loop contributes
+  `EXPR`'s type, every bare `break;` contributes unit, and all exits unify
+  against the first contribution (two different exit types are one E0200 at
+  the offending break; a `break` with a value inside a `while` or a `for` is
+  refused, naming `loop` as the spelling that hands a value out). A lone
+  identifier between `break` and the semicolon resolves as a loop label when
+  an enclosing loop carries it and otherwise as the value (`break found;`), so
+  the old label misspelling now speaks in the label voice either way; a
+  labeled break never carries a value, and `break label value;` is one
+  pointed refusal naming both spellings. The never-observed law covers the
+  loop no break targets — it answers the expected type (unit where there is
+  none) — and makes divergence typing exact: the must-return proof now reads
+  the resolved break targets, so a loop whose every `break` belongs to an
+  inner loop is proven diverging and owes no tail return, where the old
+  conservative scan demanded one. The lowering is the ordinary constant-true
+  `while` shape with the break value riding a loop-result local (the break
+  site stores, the loop's join reads), so no new IR, runtime or RC shape
+  exists; the RC verifier's `brk` mark keeps a loop body whose every path
+  broke from being read as a terminated scope. The zip form binds the header's
+  two names as the two element bindings, one per sequence, position-wise to
+  the shorter side: both sequences evaluate once, in order, at loop entry, and
+  each side keeps its single-sequence law (arrays and `Bytes` read the entry
+  length, a table side walks its own slots with the fail-fast modification
+  check and skips a dead slot alone, a string side decodes in place, a slice
+  side rides its own window) — the shared yielded ordinal is the only state
+  two sides negotiate through, and one `mut` relaxes both bindings. A range
+  or fixed-array side refuses (E0200 naming the reason), a third sequence is
+  refused at the comma, and the index form (`for i, v in xs`) is unchanged.
+  The formatter prints both forms back idempotently, comments intact; the
+  project pass rewrites a `break`'s value expression like a return's (the
+  module qualification a `break helper(x);` inside an imported unit needs),
+  the LSP answers hover/completion/occurrences on the zip's second binding
+  through the checker's zip types and walks `loop` bodies everywhere the
+  statement form did (the scope, interp-ident and context walkers gained the
+  expression case), and the tree-sitter grammar parses all three shapes
+  (`loop` joins `if` and `match` as a block-like expression, the labeled
+  form stays a statement, `break` takes the value, `for` takes the second
+  iterable) with lockstep guards pinning them. std migrates its one
+  rejection-loop shape (`random.nextIntIn` hands the accepted draw out of
+  the loop expression), and the Loops example shows both forms beside the
+  while (its twin pin and the site's two result badges follow). Pinning:
+  `packages/compiler/test/loop-value.test.ts` and
+  `zip.test.ts` (compile-run-RC-verify laws and the exact-wording refusals),
+  the rewritten `loop.test.ts` and `labels.test.ts` pins,
+  `tests/language/loop-value.test.rho` and `zip-form.test.rho` (real std/test
+  suites over the run-time shapes), the syntax index gains `for-zip.rho` and
+  its inventory row while `loop.rho` now runs the break-value shapes, and
+  `spec/overview.md`'s statements section states both laws (the old "There is
+  no `break value` form." sentence is gone).
 - **capabilities — the compiler computes what a module needs, the build
   selects what compiles, and the page says what runs where** — the
   compiler infers each module's capability set from its body (the built-in

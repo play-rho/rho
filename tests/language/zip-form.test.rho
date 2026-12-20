@@ -1,0 +1,193 @@
+// title: language — the two-sequence zip form's laws through the real pipeline
+//
+// In-code pins for `for a, b in xs, ys`, in the std/test form whose exit
+// status is the verdict: the header's two names are element bindings, one per
+// sequence, position-wise to the shorter side; both sequences evaluate once,
+// in order; each side keeps its own single-sequence iteration law (arrays
+// read live through the entry window, tables fail-fast on their modification
+// counter, strings decode in place, Bytes read the entry length); the zip
+// composes with labels, `continue` and `for mut`.
+
+import "std/test";
+
+fn zipDot(xs: Array[i32], ys: Array[i32]) -> i32 {
+  let mut acc = 0;
+  for a, b in xs, ys {
+    acc += a * b;
+  }
+  return acc;
+}
+
+fn zipCount(xs: Array[i32], ys: Array[i32]) -> i32 {
+  let mut n = 0;
+  for a, b in xs, ys {
+    n += 1;
+  }
+  return n;
+}
+
+/// Order of the one-time evaluations, recorded as the sequences evaluate.
+fn zipEvalOrder() -> string {
+  let mut log = "";
+  let mk = fn(tag: string) -> Array[i32] {
+    log = log + tag;
+    return [1];
+  };
+  for a, b in mk("1"), mk("2") {
+    log = log + ".";
+  }
+  return log;
+}
+
+fn zipTableSide() -> i32 {
+  let mut m = Map.new();
+  m.set(1, 10);
+  m.set(2, 20);
+  let ys = [7, 7, 7, 7];
+  let mut acc = 0;
+  for kv, y in m, ys {
+    acc += kv.1 + y;
+  }
+  return acc;
+}
+
+fn zipStringSide() -> i32 {
+  let xs = [1, 2, 3, 4, 5];
+  let mut total = 0;
+  for c, x in "hé", xs {
+    total += x;
+  }
+  return total;
+}
+
+fn zipBytesSide() -> i32 {
+  let xs = [100, 200, 300];
+  let mut total = 0;
+  for b, x in b"\x01\x02", xs {
+    total += x;
+  }
+  return total;
+}
+
+fn zipSetSide() -> i32 {
+  let mut s = Set.new();
+  s.add(2);
+  s.add(4);
+  s.add(6);
+  let ys = [1, 1, 1, 1, 1, 1];
+  let mut acc = 0;
+  for x, y in s, ys {
+    acc += x;
+  }
+  return acc;
+}
+
+/// The zip is the shorter side's length, decided per side's own window: the
+/// arrays' entry lengths (mutations inside do not extend the walk).
+fn zipWindowIsEntryLength() -> i32 {
+  let mut xs = [1, 2];
+  let mut n = 0;
+  for a, b in xs, xs {
+    n += 1;
+  }
+  return n;
+}
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  let s = test.eqI32(
+    s,
+    "the zip runs position-wise over both sequences",
+    20,
+    zipDot([1, 2, 3], [2, 3, 4]),
+  );
+
+  let s = test.eqI32(s, "the zip runs to the SHORTER side", 50, zipDot([10, 20, 30], [1, 2]));
+
+  let s = test.eqI32(
+    s,
+    "the shorter side's count is the iteration count",
+    2,
+    zipCount([1, 2, 3, 4], [1, 2]),
+  );
+
+  let s = test.eqI32(s, "an empty side zips zero times", 0, zipCount([1, 2, 3], []));
+
+  let s = test.eqStr(s, "both sequences evaluate once, in order", "12.", zipEvalOrder());
+
+  let s = test.eqI32(
+    s,
+    "a Map side rides the live table walk beside the array side",
+    44,
+    zipTableSide(),
+  );
+
+  let s = test.eqI32(s, "a string side decodes in place to the shorter side", 3, zipStringSide());
+
+  let s = test.eqI32(s, "a Bytes side reads its entry length", 300, zipBytesSide());
+
+  let s = test.eqI32(s, "a Set side walks its live slots to the shorter side", 12, zipSetSide());
+
+  let s = test.eqI32(
+    s,
+    "the window is each array's entry length (two-entry arrays zip twice)",
+    2,
+    zipWindowIsEntryLength(),
+  );
+
+  let s = test.eqI32(s, "the zip composes with a label and a labeled continue", 43, {
+    let xs = [1, 2, 3];
+    let ys = [10, 20, 30];
+    let mut acc = 0;
+    let mut passes = 0;
+    outer: for a, b in xs, ys {
+      passes += 1;
+      if a == 2 {
+        continue outer;
+      }
+      acc += b;
+    }
+    acc + passes
+  });
+
+  let s = test.eqI32(s, "the zip composes with a labeled break from a nested block", 20, {
+    let xs = [1, 2, 3];
+    let ys = [10, 20, 30];
+    let mut firstBig = 0;
+    outer: for a, b in xs, ys {
+      if b >= 20 {
+        firstBig = b;
+        break outer;
+      }
+    }
+    firstBig
+  });
+
+  let s = test.eqI32(
+    s,
+    "the header's one mut relaxes both element bindings (writes through them)",
+    22,
+    {
+      let rows = [[1], [2]];
+      let ys = [10, 20];
+      for mut a, b in rows, ys {
+        a.push(b);
+      }
+      rows[0].len() * 10 + rows[1].len()
+    },
+  );
+
+  let s = test.eqI32(s, "the zip's `_` bindings read nothing they do not name", 3, {
+    let xs = [1, 2];
+    let ys = [5, 6];
+    let mut n = 0;
+    for a, _ in xs, ys {
+      n += a;
+    }
+    n
+  });
+
+  println(test.report(s));
+  test.exitCode(s)
+}

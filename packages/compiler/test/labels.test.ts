@@ -420,13 +420,24 @@ describe("labels: rejected shapes", () => {
     mustFail("fn main() { while false { continue missing; } }", "'continue' label 'missing' names no enclosing loop");
   });
 
-  it("a label never names a variable: the jump namespaces are separate", () => {
-    // `outer` is a local in scope, but labels live in their own namespace:
-    // the jump sees no loop of that name, and the variable is untouched.
+  it("a lone identifier that names a variable is the break's VALUE, not a label", () => {
+    // The one place the namespaces meet: `break outer;` with no loop labeled
+    // `outer` hands the variable's value out. Inside a `while` there is no
+    // value to hand out, so the refusal names the `loop` spelling.
     mustFail(
       "fn main() -> i32 { let outer = 1; while false { break outer; } 0 }",
-      "'break' label 'outer' names no enclosing loop",
+      "a 'break' with a value needs a 'loop'",
     );
+  });
+
+  it("a lone identifier beside a real label resolves as the label", () => {
+    // `outer` is BOTH a local and an enclosing loop's label: the label wins
+    // (the nearest enclosing loop of that name), the same resolution the
+    // checker's label scope applies.
+    const result = check(
+      "fn main() -> i32 { let outer = 1; outer: while false { break outer; } 0 }",
+    );
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
   });
 
   it("a label may share its name with a local, a function, or a spent sibling label", () => {
