@@ -69,26 +69,6 @@ default — each trades a pillar for speed.
 `lab/` showing the delta on the committed record, results bit-identical
 where the law says so.
 
-## 34. Capabilities — the marking's Chrome-leg pin
-
-**Stands.** Everything else of the item, landing whole at 98103584: the
-attribute grammar and the E0213 refusal; the inferred capability sets in
-the `rho_abi` section and `rho doc --capabilities`; the generated
-`docs/capabilities.md` matrix crossed with the engine matrix; std's
-`#[cfg(simd)]`/`#[cfg(not(simd))]` pairs bit-identical; and the
-playground marking — the generated per-unit index (io→[stream],
-log→[console], securerandom→[crypto], every other unit runnable from the
-empty import object) riding the site's prepare step, the badges rendered
-in the std list at mount and on language switch, the bilingual copy, and
-the fast-leg pins (content law, freshness, run behavior, copy parity).
-
-**Change.** One pin: the site's Chrome leg asserts the rendered marking —
-the std list's badge DOM (a needs-carrying unit shows its groups; a pure
-unit shows none), not just the data and copy the fast leg holds.
-
-**Acceptance.** The Chrome page test pins the badge markup against the
-generated index.
-
 ## 35. Host bindings — what remains
 
 **Stands.** Canvas 2D (`std/canvas`) and Web Audio (`std/webaudio`), each
@@ -504,7 +484,7 @@ In flight
   51 packages/modules/units + #[export] (mods51a)
 
 Next, before more lanes pile in
-  56 the collector's state after a collect      34 the marking's Chrome-leg pin
+  56 the collector's state after a collect
 
 Then
   55 the packages (after 51) ──► 52 ABI (phases 1–3 after 51, 4–6 after 55)
