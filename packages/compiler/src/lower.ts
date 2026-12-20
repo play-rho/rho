@@ -41,7 +41,7 @@ import {
   TryExpr,
   TupleExpr,
   IntLitExpr,
-  LoopStmt,
+  LoopExpr,
   WhileStmt,
   BreakStmt,
   ContinueStmt,
@@ -466,15 +466,45 @@ function cellDefOf(type: RhoType): StructDef | undefined {
  * `for` loops must advance their counter or index even when the body jumps
  * back with `continue`.
  */
+/**
+ * One zip side's per-iteration rituals (see zipSideOf): the entry evaluation,
+ * the has-next check against the side's own entry window, the per-iteration
+ * law (the fail-fast mod check and dead-slot skip a table side keeps), the
+ * element binding read, and the private-cursor advance. The shared ordinal is
+ * the only state two sides negotiate through.
+ */
+interface ZipSide {
+  enter(): void;
+  emitHasNext(dst: IrLocal, ordinal: IrLocal): void;
+  perIteration(): void;
+  bind(ordinal: IrLocal): void;
+  step(): void;
+}
+
 interface LoopCtx {
-  kind: "while" | "forRange" | "forArray" | "forFixArray" | "forTable" | "forString";
+  kind: "while" | "forRange" | "forArray" | "forFixArray" | "forTable" | "forString" | "forZip";
   /** forRange: the counter local; forArray: the index local. */
   cursor?: IrLocal | undefined;
   /** forRange inclusive: the end bound, for the "last iteration" guard. */
   end?: IrLocal | undefined;
   inclusive?: boolean | undefined;
-  /** The loop's AST statement (`while`/`loop`/`for`). */
-  node?: WhileStmt | LoopStmt | ForStmt | undefined;
+  /** The loop's AST node (`while`/`loop`/`for`). */
+  node?: WhileStmt | LoopExpr | ForStmt | undefined;
+  /**
+   * The `loop` expression's result local: every `break EXPR;` targeting this
+   * loop stores its value here before branching out, and the code after the
+   * loop reads it — the value rides the loop-result local (declared BEFORE
+   * the loop, so its RC home sits outside the loop frame and a break's frame
+   * drops keep it). Allocated only when the checker's join record says the
+   * loop carries break values.
+   */
+  resultLocal?: IrLocal | undefined;
+  /**
+   * forZip only: the two sides' per-iteration state — the shared yielded
+   * ordinal rides `cursor`, each side's private cursor and entry words ride
+   * the side records.
+   */
+  zip?: ZipSide[] | undefined;
   /**
    * forFixArray only. `brkFlag` is this loop's own escape flag (set by every
    * `break` inside, guarding the copies after the breaking one);
@@ -509,7 +539,7 @@ interface LoopCtx {
 interface LabeledJumpSite {
   stmt: BreakStmt | ContinueStmt;
   isContinue: boolean;
-  target: WhileStmt | LoopStmt | ForStmt;
+  target: WhileStmt | LoopExpr | ForStmt;
   plain: boolean;
 }
 
@@ -1938,7 +1968,7 @@ class Lowerer {
    * inner loop's own body end and do not concern this region; plain jumps
    * (target is the site's innermost loop) branch exactly and set no flag.
    */
-  private escapeFlagsOf(stmt: Stmt, ownerLoop: WhileStmt | LoopStmt | ForStmt | undefined): IrLocal[] {
+  private escapeFlagsOf(stmt: Stmt, ownerLoop: WhileStmt | LoopExpr | ForStmt | undefined): IrLocal[] {
     const scan = this.scanLabeledJumps([stmt], undefined, ownerLoop);
     const flags = new Set<IrLocal>();
     for (const site of scan.sites) {
@@ -1965,16 +1995,25 @@ class Lowerer {
   private scanLabeledJumps(
     stmts: Stmt[],
     tail: Expr | undefined,
-    ownerLoop: WhileStmt | LoopStmt | ForStmt | undefined,
-  ): { sites: LabeledJumpSite[]; loopsSeen: Set<WhileStmt | LoopStmt | ForStmt> } {
+    ownerLoop: WhileStmt | LoopExpr | ForStmt | undefined,
+  ): { sites: LabeledJumpSite[]; loopsSeen: Set<WhileStmt | LoopExpr | ForStmt> } {
     const sites: LabeledJumpSite[] = [];
-    const loopsSeen = new Set<WhileStmt | LoopStmt | ForStmt>();
-    const chain: (WhileStmt | LoopStmt | ForStmt)[] = [];
+    const loopsSeen = new Set<WhileStmt | LoopExpr | ForStmt>();
+    const chain: (WhileStmt | LoopExpr | ForStmt)[] = [];
 
     const visitExpr = (expr: Expr): void => {
       switch (expr.kind) {
         case "BlockExpr":
           this.scanBlockInto(expr, visitStmt, visitExpr);
+          break;
+        case "LoopExpr":
+          // The loop EXPRESSION is a loop the walk descends into: its body
+          // may hold labeled jumps targeting it (its own consumption) or an
+          // enclosing loop (the flags escape this subtree).
+          loopsSeen.add(expr);
+          chain.push(expr);
+          this.scanBlockInto(expr.body, visitStmt, visitExpr);
+          chain.pop();
           break;
         case "IfExpr":
           visitExpr(expr.cond);
@@ -2055,7 +2094,6 @@ class Lowerer {
     const visitStmt = (stmt: Stmt): void => {
       switch (stmt.kind) {
         case "WhileStmt":
-        case "LoopStmt":
         case "ForStmt": {
           loopsSeen.add(stmt);
           chain.push(stmt);
@@ -2113,7 +2151,7 @@ class Lowerer {
    * the body's lowering and removed afterwards. Called with the loop-level
    * scan of its body, so only kinds actually used get a local.
    */
-  private registerLabelFlags(stmt: WhileStmt | LoopStmt | ForStmt, sites: LabeledJumpSite[]): void {
+  private registerLabelFlags(stmt: WhileStmt | LoopExpr | ForStmt, sites: LabeledJumpSite[]): void {
     if (stmt.label === undefined) return;
     let entry = this.labelFlags.get(stmt.label);
     for (const site of sites) {
@@ -2130,7 +2168,7 @@ class Lowerer {
     }
   }
 
-  private unregisterLabelFlags(stmt: WhileStmt | LoopStmt | ForStmt): void {
+  private unregisterLabelFlags(stmt: WhileStmt | LoopExpr | ForStmt): void {
     if (stmt.label !== undefined) this.labelFlags.delete(stmt.label);
   }
 
@@ -2202,7 +2240,7 @@ class Lowerer {
    * counter or index first, exactly like a plain `continue`).
    */
   private emitLoopJumpExits(
-    stmt: WhileStmt | LoopStmt | ForStmt,
+    stmt: WhileStmt | LoopExpr | ForStmt,
     ctx: LoopCtx,
     sites: LabeledJumpSite[],
   ): void {
@@ -2255,9 +2293,6 @@ class Lowerer {
       case "WhileStmt":
         this.lowerWhile(stmt);
         break;
-      case "LoopStmt":
-        this.lowerLoop(stmt);
-        break;
       case "ForStmt":
         this.lowerFor(stmt);
         break;
@@ -2287,6 +2322,22 @@ class Lowerer {
    */
   private lowerBreak(stmt: BreakStmt): void {
     const ctx = this.loopStack[this.loopStack.length - 1];
+    // `break EXPR;` — the value moves into the target loop's result local
+    // BEFORE the branch: the loop's join reads it after the `while`. A valued
+    // break is never labeled (the parser's label resolution owns the lone
+    // identifier), so the target is the innermost loop — the checker refused
+    // every while/for target before lowering ever ran.
+    if (stmt.value !== undefined) {
+      const target = this.check.labelTargets.get(stmt) ?? ctx?.node;
+      const targetCtx =
+        target !== undefined && ctx?.node === target ? ctx : this.loopStack.find((c) => c.node === target);
+      if (targetCtx?.resultLocal !== undefined) {
+        this.evalExpr(stmt.value, targetCtx.resultLocal);
+      } else {
+        // Error recovery (the checker refused this break); evaluate anyway.
+        this.evalExpr(stmt.value, undefined);
+      }
+    }
     // The unrolled fixed-array loop has no wasm loop to branch to: every
     // break is flag-based (the loop's own flag for plain breaks and breaks
     // naming this loop; the target's flag for jumps crossing to an outer
@@ -3267,29 +3318,69 @@ class Lowerer {
    * `break` anywhere in the body) lowers identically — the unreachable code
    * after it is the block walker's business, not this one's.
    */
-  private lowerLoop(stmt: LoopStmt): void {
+  /**
+   * `loop { BODY }` as an expression — the divergence loop with its value
+   * law. The shape is exactly the plain `while` one with a constant-true
+   * condition (the `while let` desugar's condition emission), so no new IR,
+   * runtime or RC shape exists: labels, `break`/`continue`, the escape-flag
+   * machinery and the RC loop frames all resolve through the ordinary paths.
+   * The VALUE rides the loop-result local: declared BEFORE the loop (its RC
+   * home sits outside the loop frame, so a break's frame drops keep it — the
+   * same discipline the inliner's carrier local follows), zeroed to the
+   * slot's own type (the value is never observed on the paths that reach the
+   * zero), written by every `break EXPR;` targeting this loop, read by the
+   * enclosing position after the loop. A loop with no break value skips the
+   * local entirely.
+   */
+  private lowerLoopExpr(expr: LoopExpr, dst: IrLocal | undefined): void {
+    const record = this.check.loopValueTypes.get(expr);
+    const valueType = record?.valued === true ? record.joinType : undefined;
+    let resultLocal: IrLocal | undefined;
+    if (dst !== undefined) {
+      resultLocal = dst;
+    } else if (valueType !== undefined && wasmOf(valueType) !== "none") {
+      // Discarded position (a statement `loop` with break values): the
+      // throwaway local owns each break's value so the RC pass releases it —
+      // the value moves, nothing leaks.
+      resultLocal = this.newTemp(valueType, "loopVal");
+    }
+    if (resultLocal !== undefined) {
+      this.emit({ k: "declareLocal", local: resultLocal.index });
+      // Zero of the destination slot's own type before the loop: the slot is
+      // initialized for the never-observed paths (a diverging loop's dead
+      // reads, the RC state after the while), and a break's store overwrites
+      // it (the zero's drop rides the store, the same law an if-branch's
+      // zeroed else arm follows).
+      this.emit({
+        k: "const",
+        dst: resultLocal.index,
+        wasm: resultLocal.wasm === "none" ? "i32" : resultLocal.wasm,
+        value: 0,
+      });
+    }
+
     const condTemp = this.newTemp(BOOL_TYPE, "cond");
     const condInstrs: IrInstr[] = [];
     this.intoList(condInstrs, () => {
       this.emit({ k: "const", dst: condTemp.index, wasm: "i32", value: 1 });
     });
 
-    const ctx: LoopCtx = { kind: "while", node: stmt };
+    const ctx: LoopCtx = { kind: "while", node: expr, resultLocal };
     // One scan drives the whole labeled-jump machinery: the flags this loop's
     // own label needs, the escapes its body leaves set, and its body-end
     // propagation checks.
-    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
-    this.registerLabelFlags(stmt, jumpSites);
+    const jumpSites = this.scanLabeledJumps(expr.body.stmts, expr.body.tail, expr).sites;
+    this.registerLabelFlags(expr, jumpSites);
 
     const bodyInstrs: IrInstr[] = [];
     this.intoList(bodyInstrs, () => {
       this.loopStack.push(ctx);
-      this.lowerStmtBlock(stmt.body);
+      this.lowerStmtBlock(expr.body);
       this.loopStack.pop();
-      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      this.emitLoopJumpExits(expr, ctx, jumpSites);
     });
 
-    this.unregisterLabelFlags(stmt);
+    this.unregisterLabelFlags(expr);
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -3413,9 +3504,6 @@ class Lowerer {
           visitExpr(stmt.cond);
           visitBlock(stmt.body);
           break;
-        case "LoopStmt":
-          visitBlock(stmt.body);
-          break;
         case "ForStmt":
           if (stmt.iterable.kind === "range") {
             visitExpr(stmt.iterable.start);
@@ -3441,6 +3529,9 @@ class Lowerer {
       switch (expr.kind) {
         case "BlockExpr":
           visitBlock(expr);
+          break;
+        case "LoopExpr":
+          visitBlock(expr.body);
           break;
         case "IfExpr":
           visitExpr(expr.cond);
@@ -3639,6 +3730,13 @@ class Lowerer {
   private lowerFor(stmt: ForStmt): void {
     const varType = this.check.forVarTypes.get(stmt) ?? { kind: "error" as const };
     const iterable = stmt.iterable;
+
+    // `for a, b in xs, ys`: the two-sequence zip form rides its own lowering
+    // — one shared ordinal, two sides keeping their single-sequence laws.
+    if (stmt.second !== undefined) {
+      this.lowerForZip(stmt);
+      return;
+    }
 
     // `for v in fixedArray`: the unrolled element sequence — the iterable
     // evaluates once into a group temp, then N straight-line copies of the
@@ -4463,7 +4561,7 @@ class Lowerer {
         found.hit = true;
         return;
       }
-      if (s.kind === "WhileStmt" || s.kind === "LoopStmt" || s.kind === "ForStmt") return;
+      if (s.kind === "WhileStmt" || s.kind === "ForStmt") return;
       if (s.kind === "LetStmt") {
         this.scanExprForPlainBreak(s.init, visitStmt, found);
       } else if (s.kind === "AssignStmt") {
@@ -4490,6 +4588,10 @@ class Lowerer {
     switch (expr.kind) {
       case "BlockExpr":
         this.scanBlockInto(expr, visitStmt, (e) => this.scanExprForPlainBreak(e, visitStmt, found));
+        return;
+      case "LoopExpr":
+        // A nested loop owns every break inside it (the same law the nested
+        // loop statements skip): none of them is this unrolled loop's.
         return;
       case "UnaryExpr":
         this.scanExprForPlainBreak(expr.operand, visitStmt, found);
@@ -4566,6 +4668,475 @@ class Lowerer {
   }
 
   /**
+   * The two-sequence zip form: `for a, b in xs, ys` — position-wise iteration
+   * over two collections, to the shorter side. The shape is the existing
+   * index loop with BOTH sides' windows checked: one shared ordinal counts
+   * the yielded iterations, each side keeps its own single-sequence law
+   * (arrays read live through the entry length, tables fail-fast on their
+   * modification counter and skip dead slots, strings decode in place,
+   * Bytes read the entry length), and both sequences evaluate once, in
+   * order, at loop entry. A side that cannot yield this iteration (a
+   * table's dead slot) continues ALONE — its private cursor steps, the
+   * shared ordinal and the other side do not — so the pair the body sees is
+   * always both sides' next yielded element.
+   */
+  private lowerForZip(stmt: ForStmt): void {
+    const second = stmt.second!;
+    const types = this.check.forZipTypes.get(stmt);
+    const elem1 = types?.[0] ?? ({ kind: "error" } as RhoType);
+    const elem2 = types?.[1] ?? ({ kind: "error" } as RhoType);
+    const firstExpr = (stmt.iterable as { kind: "expr"; expr: Expr }).expr;
+    const secondExpr = (second.iterable as { kind: "expr"; expr: Expr }).expr;
+
+    const side1 = this.zipSideOf(firstExpr, elem1, stmt.name);
+    const side2 = this.zipSideOf(secondExpr, elem2, second.name);
+    if (side1 === undefined || side2 === undefined) {
+      // Ill-typed iterable (compile already failed): lower best-effort so the
+      // wasm stays valid.
+      this.evalToTemp(firstExpr, "forSeq");
+      this.evalToTemp(secondExpr, "forSeq");
+      return;
+    }
+
+    // Both sequences evaluate once, in order: side 1's entry rituals run
+    // before side 2's.
+    side1.enter();
+    side2.enter();
+
+    // The shared ordinal: the count of iterations both sides yielded.
+    const ordinal = this.newTemp(I32_TYPE, "forOrd");
+    this.emit({ k: "const", dst: ordinal.index, wasm: "i32", value: 0 });
+
+    const condTemp = this.newTemp(BOOL_TYPE, "forCond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      // has-next on both sides: the loop runs while BOTH can yield — the
+      // to-the-shorter law, each side against its own entry window.
+      const has1 = this.newTemp(BOOL_TYPE, "forHas1");
+      side1.emitHasNext(has1, ordinal);
+      const has2 = this.newTemp(BOOL_TYPE, "forHas2");
+      side2.emitHasNext(has2, ordinal);
+      this.emit({ k: "binop", dst: condTemp.index, op: "and", wasm: "i32", lhs: has1.index, rhs: has2.index });
+    });
+
+    const bodyInstrs: IrInstr[] = [];
+    // The body re-runs every iteration: assignments inside it are
+    // loop-carried, so devirtualization facts die before the body lowers.
+    this.killFactsAssignedIn(stmt.body);
+    const ctx: LoopCtx = { kind: "forZip", cursor: ordinal, node: stmt, zip: [side1, side2] };
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+    this.intoList(bodyInstrs, () => {
+      // Each side's per-iteration law first: the fail-fast mod check and the
+      // dead-slot skip (the skip continues stepping that side's cursor only).
+      side1.perIteration();
+      side2.perIteration();
+
+      this.pushScope();
+      // `for mut` is the checker's law (it relaxed both bindings when they
+      // were declared); the lowered form is identical either way.
+      side1.bind(ordinal);
+      side2.bind(ordinal);
+      this.loopStack.push(ctx);
+      this.lowerStmtBlock(stmt.body);
+      this.loopStack.pop();
+      this.popScope();
+
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      this.emitForStep(ctx);
+    });
+
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * One zip side's per-iteration rituals, built from the CHECKED iterable
+   * type (the same classification the checker's element-type law ran). The
+   * rituals are closures over the entry temps so the shared ordinal is the
+   * only state two sides negotiate through.
+   */
+  private zipSideOf(
+    expr: Expr,
+    elemType: RhoType,
+    bindName: string,
+  ): {
+    enter(): void;
+    emitHasNext(dst: IrLocal, ordinal: IrLocal): void;
+    perIteration(): void;
+    bind(ordinal: IrLocal): void;
+    step(): void;
+  } | undefined {
+    const srcType = this.typeOf(expr);
+    const elemAccessSpan = expr.span;
+
+    // ---- Array[T] / Bytes: the entry-length index walk over the shared ordinal ----
+    if (srcType.kind === "array" || srcType.kind === "bytes") {
+      const isBytes = srcType.kind === "bytes";
+      const elem = isBytes ? BYTE_TYPE : srcType.elem;
+      const lenFunc = isBytes ? "rho_bytes_len" : "rho_array_len";
+      const getFunc = isBytes ? "rho_bytes_get" : `rho_array_get${arrayElemSuffix(elem)}`;
+      const getNeedsHeapFlag = !isBytes;
+      let seqTemp: IrLocal | undefined;
+      let lenTemp: IrLocal | undefined;
+      return {
+        enter: () => {
+          seqTemp = this.evalToTemp(expr, "forSeq");
+          // Length read once at loop entry (the dup keeps the sequence owned
+          // by the enclosing scope for the element reads inside the body).
+          if (seqTemp !== undefined) {
+            const lenArg = this.newTemp(srcType, "forLenArg");
+            this.emit({ k: "loadLocal", dst: lenArg.index, src: seqTemp.index, wasm: "i32" });
+            lenTemp = this.newTemp(I32_TYPE, "forLen");
+            this.emit({ k: "call", dst: lenTemp.index, func: lenFunc, args: [lenArg.index] });
+          }
+        },
+        emitHasNext: (dst, ordinal) => {
+          const lhs = this.newTemp(I32_TYPE, "forCmpL");
+          this.emit({ k: "loadLocal", dst: lhs.index, src: ordinal.index, wasm: "i32" });
+          const rhs = this.newTemp(I32_TYPE, "forCmpR");
+          if (lenTemp !== undefined) {
+            this.emit({ k: "loadLocal", dst: rhs.index, src: lenTemp.index, wasm: "i32" });
+          }
+          this.emit({ k: "binop", dst: dst.index, op: "lt", wasm: "i32", lhs: lhs.index, rhs: rhs.index });
+        },
+        // No per-iteration law: every index yields.
+        perIteration: () => {},
+        bind: (ordinal) => {
+          const loopVar = this.makeLocal(elem, bindName, false, false);
+          if (seqTemp !== undefined && wasmOf(elem) !== "none") {
+            // seq[ordinal]: the receiver is dup'd so the sequence stays owned
+            // by the loop (the runtime drops its argument), and the returned
+            // element is owned by the loop variable until the iteration ends.
+            const recv = this.newTemp(srcType, "forSeqElem");
+            this.emit({ k: "loadLocal", dst: recv.index, src: seqTemp.index, wasm: "i32" });
+            const idxArg = this.newTemp(I32_TYPE, "forIdxArg");
+            this.emit({ k: "loadLocal", dst: idxArg.index, src: ordinal.index, wasm: "i32" });
+            const elemTmp = this.newTemp(elem, "forElem");
+            if (getNeedsHeapFlag) {
+              const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "forElemHeap");
+              this.emit({
+                k: "call",
+                dst: elemTmp.index,
+                func: getFunc,
+                args: [recv.index, idxArg.index, heapFlag.index],
+                resultConv: this.f32ResultConv(elem),
+                span: elemAccessSpan,
+              });
+            } else {
+              this.emit({
+                k: "call",
+                dst: elemTmp.index,
+                func: getFunc,
+                args: [recv.index, idxArg.index],
+                resultConv: this.f32ResultConv(elem),
+                span: elemAccessSpan,
+              });
+            }
+            this.emit({ k: "declareLocal", local: loopVar.index, init: elemTmp.index });
+          } else {
+            this.emit({ k: "declareLocal", local: loopVar.index });
+          }
+          this.declareInScope(bindName, loopVar);
+        },
+        // The shared ordinal IS this side's cursor.
+        step: () => {},
+      };
+    }
+
+    // ---- Slice[T]: the view's own window and bounds check over the shared ordinal ----
+    if (isSlice(srcType)) {
+      const elem = srcType.def.slice.elem;
+      const bytesView = isByteType(elem);
+      let seqTemp: IrLocal | undefined;
+      let lenTemp: IrLocal | undefined;
+      return {
+        enter: () => {
+          seqTemp = this.evalToTemp(expr, "forSeq");
+          // The window's length: the view's own word, read once at entry.
+          if (seqTemp !== undefined) {
+            lenTemp = this.newTemp(I32_TYPE, "forLen");
+            this.emit({ k: "groupGet", dst: lenTemp.index, src: seqTemp.index, member: 2, wasm: "i32" });
+          }
+        },
+        emitHasNext: (dst, ordinal) => {
+          const lhs = this.newTemp(I32_TYPE, "forCmpL");
+          this.emit({ k: "loadLocal", dst: lhs.index, src: ordinal.index, wasm: "i32" });
+          const rhs = this.newTemp(I32_TYPE, "forCmpR");
+          if (lenTemp !== undefined) {
+            this.emit({ k: "loadLocal", dst: rhs.index, src: lenTemp.index, wasm: "i32" });
+          }
+          this.emit({ k: "binop", dst: dst.index, op: "lt", wasm: "i32", lhs: lhs.index, rhs: rhs.index });
+        },
+        perIteration: () => {},
+        bind: (ordinal) => {
+          const loopVar = this.makeLocal(elem, bindName, false, false);
+          if (seqTemp !== undefined && wasmOf(elem) !== "none") {
+            // s[ordinal]: the view's own check, then the unchecked read —
+            // the returned element is owned by the loop variable until the
+            // iteration ends (a heap element rides the helper's dup).
+            const { owner, addr } = this.emitSliceAccessParts(seqTemp, ordinal, elemAccessSpan, true);
+            const elemTmp = this.newTemp(elem, "forElem");
+            if (bytesView) {
+              this.emit({
+                k: "call",
+                dst: elemTmp.index,
+                func: "rho_bytes_get_unchecked",
+                args: [owner.index, addr.index],
+                borrowRecv: true,
+                span: elemAccessSpan,
+              });
+            } else {
+              const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "forElemHeap");
+              this.emit({
+                k: "call",
+                dst: elemTmp.index,
+                func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`,
+                args: [owner.index, addr.index, heapFlag.index],
+                ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }),
+                resultConv: this.f32ResultConv(elem),
+                span: elemAccessSpan,
+              });
+            }
+            this.emit({ k: "declareLocal", local: loopVar.index, init: elemTmp.index });
+          } else {
+            this.emit({ k: "declareLocal", local: loopVar.index });
+          }
+          this.declareInScope(bindName, loopVar);
+        },
+        step: () => {},
+      };
+    }
+
+    // ---- string: decode in place, one private byte cursor ----
+    if (srcType.kind === "prim" && srcType.name === "string") {
+      let seqTemp: IrLocal | undefined;
+      let lenTemp: IrLocal | undefined;
+      let byteCursor: IrLocal | undefined;
+      let stepLocal: IrLocal | undefined;
+      return {
+        enter: () => {
+          seqTemp = this.evalToTemp(expr, "forSeq");
+          if (seqTemp !== undefined) {
+            // The byte length: the string's own word, read once at entry. A
+            // string is immutable, so the window is exact for the whole walk.
+            lenTemp = this.newTemp(I32_TYPE, "forLen");
+            this.emit({ k: "loadField", dst: lenTemp.index, local: seqTemp.index, offset: STR_OBJ_LEN, wasm: "i32", heap: false });
+            byteCursor = this.newTemp(I32_TYPE, "forByteIdx");
+            this.emit({ k: "const", dst: byteCursor.index, wasm: "i32", value: 0 });
+            stepLocal = this.newTemp(I32_TYPE, "forStep");
+          }
+        },
+        emitHasNext: (dst) => {
+          const lhs = this.newTemp(I32_TYPE, "forCmpL");
+          if (byteCursor !== undefined) {
+            this.emit({ k: "loadLocal", dst: lhs.index, src: byteCursor.index, wasm: "i32" });
+          }
+          const rhs = this.newTemp(I32_TYPE, "forCmpR");
+          if (lenTemp !== undefined) {
+            this.emit({ k: "loadLocal", dst: rhs.index, src: lenTemp.index, wasm: "i32" });
+          }
+          this.emit({ k: "binop", dst: dst.index, op: "lt", wasm: "i32", lhs: lhs.index, rhs: rhs.index });
+        },
+        // Every byte position decodes (invalid UTF-8 yields U+FFFD): no skip.
+        perIteration: () => {},
+        bind: (ordinal) => {
+          const loopVar = this.makeLocal(CHAR_TYPE, bindName, false, false);
+          if (seqTemp !== undefined && byteCursor !== undefined && stepLocal !== undefined) {
+            // Decode one scalar in place: one zero-allocation call, then the
+            // packed answer comes apart — bits 0..20 the scalar, bits 21..23
+            // the byte step (the chars() decode law, one U+FFFD per byte
+            // that cannot join a well-formed sequence).
+            const recv = this.newTemp(srcType, "forSeqElem");
+            this.emit({ k: "loadLocal", dst: recv.index, src: seqTemp.index, wasm: "i32" });
+            const idxArg = this.newTemp(I32_TYPE, "forIdxArg");
+            this.emit({ k: "loadLocal", dst: idxArg.index, src: byteCursor.index, wasm: "i32" });
+            const packed = this.newTemp(I32_TYPE, "forDecoded");
+            this.emit({ k: "call", dst: packed.index, func: "rho_str_decode_at", args: [recv.index, idxArg.index] });
+            const cp = this.newTemp(I32_TYPE, "forCp");
+            const cpMask = this.emitConstI32(0x1fffff, "forCpMask");
+            this.emit({ k: "binop", dst: cp.index, op: "and", wasm: "i32", lhs: packed.index, rhs: cpMask.index });
+            const step = this.newTemp(I32_TYPE, "forStepVal");
+            const stepShift = this.emitConstI32(21, "forStepShift");
+            this.emit({ k: "binop", dst: step.index, op: "shr_u", wasm: "i32", lhs: packed.index, rhs: stepShift.index });
+            this.emit({ k: "storeLocal", dst: stepLocal.index, src: step.index, wasm: "i32" });
+            // The binding owns the scalar for the iteration (char is a
+            // scalar: a plain copy, no RC traffic).
+            this.emit({ k: "declareLocal", local: loopVar.index, init: cp.index });
+          } else {
+            this.emit({ k: "declareLocal", local: loopVar.index });
+          }
+          this.declareInScope(bindName, loopVar);
+        },
+        step: () => {
+          // Advance the byte cursor by the step the decoder answered this
+          // iteration (1..4).
+          if (byteCursor === undefined || stepLocal === undefined) return;
+          const step = this.newTemp(I32_TYPE, "forStepVal");
+          this.emit({ k: "loadLocal", dst: step.index, src: stepLocal.index, wasm: "i32" });
+          const next = this.newTemp(I32_TYPE, "forNext");
+          this.emit({ k: "binop", dst: next.index, op: "add", wasm: "i32", lhs: byteCursor.index, rhs: step.index });
+          this.emit({ k: "storeLocal", dst: byteCursor.index, src: next.index, wasm: "i32" });
+        },
+      };
+    }
+
+    // ---- Set[T] / Map[K, V]: the live table walk, fail-fast ----
+    if (srcType.kind === "set" || srcType.kind === "map") {
+      const isMap = srcType.kind === "map";
+      const keyType = isMap ? srcType.key : srcType.elem;
+      const valType = isMap ? srcType.val : undefined;
+      const seqType = srcType;
+      let seqTemp: IrLocal | undefined;
+      let capTemp: IrLocal | undefined;
+      let genTemp: IrLocal | undefined;
+      let slotCursor: IrLocal | undefined;
+      return {
+        enter: () => {
+          seqTemp = this.evalToTemp(expr, "forSeq");
+          if (seqTemp !== undefined) {
+            // The window words, read once at loop entry: the slot count the
+            // has-next check walks and the modification generation the
+            // fail-fast check compares.
+            capTemp = this.newTemp(I32_TYPE, "forLen");
+            this.emit({ k: "loadField", dst: capTemp.index, local: seqTemp.index, offset: HT_OBJ_CAP, wasm: "i32", heap: false });
+            genTemp = this.newTemp(I32_TYPE, "forGen");
+            this.emit({ k: "loadField", dst: genTemp.index, local: seqTemp.index, offset: HT_OBJ_MOD, wasm: "i32", heap: false });
+            slotCursor = this.newTemp(I32_TYPE, "forSlotIdx");
+            this.emit({ k: "const", dst: slotCursor.index, wasm: "i32", value: 0 });
+          }
+        },
+        emitHasNext: (dst) => {
+          const lhs = this.newTemp(I32_TYPE, "forCmpL");
+          if (slotCursor !== undefined) {
+            this.emit({ k: "loadLocal", dst: lhs.index, src: slotCursor.index, wasm: "i32" });
+          }
+          const rhs = this.newTemp(I32_TYPE, "forCmpR");
+          if (capTemp !== undefined) {
+            this.emit({ k: "loadLocal", dst: rhs.index, src: capTemp.index, wasm: "i32" });
+          }
+          this.emit({ k: "binop", dst: dst.index, op: "lt", wasm: "i32", lhs: lhs.index, rhs: rhs.index });
+        },
+        perIteration: () => {
+          if (seqTemp === undefined || genTemp === undefined) return;
+          // ---- the fail-fast modification check ----
+          // Before ANY slot read: compare the counter against the recorded
+          // generation. A mismatch traps (kind 11, the fail-fast Java rule)
+          // naming the loop — the same law the single-sequence table loop
+          // keeps.
+          const modT = this.newTemp(I32_TYPE, "forMod");
+          this.emit({ k: "loadField", dst: modT.index, local: seqTemp.index, offset: HT_OBJ_MOD, wasm: "i32", heap: false });
+          const mutated = this.newTemp(BOOL_TYPE, "forMutated");
+          this.emit({ k: "binop", dst: mutated.index, op: "ne", wasm: "i32", lhs: modT.index, rhs: genTemp.index });
+          const trapList: IrInstr[] = [];
+          this.intoList(trapList, () => {
+            const kind = this.emitConstI32(TRAP_KIND_MAP_MUTATED, "forTrapKind");
+            const siteT = this.emitConstI32(elemAccessSpan.start, "forTrapSite");
+            const msgEntry = this.addString(MAP_MUTATED_TRAP_MESSAGE);
+            const msgPtr = this.emitConstI32(
+              STRING_POOL_BASE + msgEntry.offset + STATIC_STRING_DATA_OFFSET,
+              "forTrapMsgPtr",
+            );
+            const msgLen = this.emitConstI32(msgEntry.len, "forTrapMsgLen");
+            this.emit({
+              k: "call",
+              func: "__rho_trap",
+              args: [kind.index, genTemp!.index, modT.index, siteT.index, msgPtr.index, msgLen.index],
+            });
+          });
+          this.emit({ k: "if", cond: mutated.index, then: trapList, else: [] });
+
+          // ---- skip dead slots (empty or tombstoned) ----
+          if (slotCursor === undefined) return;
+          const live = this.newTemp(I32_TYPE, "forLive");
+          this.emitTableWalkCall("rho_ht_live", seqTemp, seqType, slotCursor, undefined, live, undefined);
+          const dead = this.newTemp(BOOL_TYPE, "forDead");
+          const deadZero = this.emitConstI32(0, "forDeadZero");
+          this.emit({ k: "binop", dst: dead.index, op: "eq", wasm: "i32", lhs: live.index, rhs: deadZero.index });
+          const skipList: IrInstr[] = [];
+          this.intoList(skipList, () => {
+            // This side's cursor steps alone: the shared ordinal counts
+            // YIELDED iterations, and a dead slot yields none.
+            if (slotCursor !== undefined) this.emitIntStepBy(slotCursor, 1);
+            this.emit({ k: "continue" });
+          });
+          this.emit({ k: "if", cond: dead.index, then: skipList, else: [] });
+        },
+        bind: (ordinal) => {
+          if (seqTemp === undefined || slotCursor === undefined) return;
+          if (!isMap) {
+            // Set: the element rides the key field, owned for the iteration.
+            const keyKh = this.compositeKeyHelpers(keyType);
+            const keyIsBox = keyKh !== undefined && groupTypeMembers(keyType) !== undefined;
+            const loopVar = this.makeLocal(keyType, bindName, false, false);
+            const elemTmp = this.newTemp(keyIsBox ? keyKh!.boxType : keyType, "forElem");
+            this.emitTableWalkCall(this.tableEntryFunc("key", keyType), seqTemp, seqType, slotCursor, this.tableHeapFlag("key", keyType), elemTmp, this.f32ResultConv(keyType));
+            if (keyIsBox) {
+              this.emit({ k: "declareLocal", local: loopVar.index });
+              this.unboxCompositeKey(elemTmp, keyType, keyKh!, loopVar, "forSet");
+            } else {
+              this.emit({ k: "declareLocal", local: loopVar.index, init: elemTmp.index });
+            }
+            this.declareInScope(bindName, loopVar);
+            return;
+          }
+          // Map: the pair is the binding's value and a tuple is a heap
+          // struct, so each iteration allocates the one pair the binding
+          // owns (the iteration-end drop releases it).
+          const loopVar = this.makeLocal(elemType, bindName, false, false);
+          const pair = this.newTemp(elemType, "forPair");
+          const pairKeyKh = this.compositeKeyHelpers(keyType);
+          // A `value struct` key rides the box POINTER, not the group.
+          const kTemp = this.newTemp(
+            pairKeyKh !== undefined && groupTypeMembers(keyType) !== undefined ? pairKeyKh.boxType : keyType,
+            "forKey",
+          );
+          this.emitTableWalkCall(this.tableEntryFunc("key", keyType), seqTemp, seqType, slotCursor, this.tableHeapFlag("key", keyType), kTemp, this.f32ResultConv(keyType));
+          const vTemp = this.newTemp(valType!, "forVal");
+          this.emitTableWalkCall(this.tableEntryFunc("val", valType!), seqTemp, seqType, slotCursor, this.tableHeapFlag("val", valType!), vTemp, this.f32ResultConv(valType!));
+          const pairDef = elemType.kind === "struct" ? elemType.def : undefined;
+          const fields: IrFieldInit[] = [];
+          if (pairDef !== undefined && wasmOf(keyType) !== "none") {
+            const pairKeyMembers = groupTypeMembers(keyType);
+            if (pairKeyKh !== undefined && pairKeyMembers !== undefined) {
+              // The key embeds member-wise: the box pointer the walker
+              // handed back unboxes into the pair's own inline members.
+              const boxDef = (pairKeyKh.boxType as StructType).def;
+              const pairBase = pairDef.fields[0]?.offset ?? 12;
+              pairKeyMembers.forEach((slot: ValueStructMember, i: number) => {
+                const m = this.newTemp(slot.type, "forPair.key");
+                this.emit({ k: "loadField", dst: m.index, local: kTemp.index, offset: boxDef.fields[i]!.offset, wasm: wasmOf(slot.type) as WasmVal, heap: false });
+                fields.push({ offset: pairBase + slot.offset, src: m.index, wasm: wasmOf(slot.type) as WasmVal });
+              });
+            } else {
+              fields.push({ offset: pairDef.fields[0]?.offset ?? 12, src: kTemp.index, wasm: wasmOf(keyType) as WasmVal });
+            }
+          }
+          if (pairDef !== undefined && wasmOf(valType!) !== "none") {
+            fields.push({ offset: pairDef.fields[1]?.offset ?? 16, src: vTemp.index, wasm: wasmOf(valType!) as WasmVal });
+          }
+          this.emit({
+            k: "allocStruct",
+            dst: pair.index,
+            typeId: pairDef?.typeId ?? 0,
+            size: pairDef?.size ?? 0,
+            fields,
+          });
+          this.emit({ k: "declareLocal", local: loopVar.index, init: pair.index });
+          this.declareInScope(bindName, loopVar);
+        },
+        step: () => {
+          if (slotCursor !== undefined) this.emitIntStepBy(slotCursor, 1);
+        },
+      };
+    }
+
+    // Ranges and fixed arrays never reach here (the checker refuses both in
+    // a zip header); anything else was refused with the iterate law.
+    return undefined;
+  }
+
+  /**
    * Emit the end-of-iteration step: advance the counter / index, so that it
    * runs on every path back to the loop head (normal fall-through and
    * `continue` alike).
@@ -4579,6 +5150,14 @@ class Lowerer {
   private emitForStep(ctx: LoopCtx): void {
     if (ctx.kind === "while") return;
     if (ctx.kind === "forFixArray") return; // unrolled: nothing to step
+    if (ctx.kind === "forZip") {
+      // The shared ordinal counts YIELDED iterations (a dead-slot skip
+      // continues without it), and each side advances its own private cursor:
+      // the table side's slot walk, the string side's byte decode step.
+      if (ctx.cursor !== undefined) this.emitIntStepBy(ctx.cursor, 1);
+      for (const side of ctx.zip ?? []) side.step();
+      return;
+    }
     if (ctx.kind === "forTable") {
       // Advance the slot cursor; the element ordinal counts YIELDED elements,
       // so it steps only here (the dead-slot skip steps the cursor alone).
@@ -5256,6 +5835,10 @@ class Lowerer {
 
       case "MatchExpr":
         this.lowerMatch(expr, dst, completedReturns);
+        return;
+
+      case "LoopExpr":
+        this.lowerLoopExpr(expr, dst);
         return;
 
       case "ClosureExpr":

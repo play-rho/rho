@@ -463,9 +463,6 @@ function walkStmtBlocks(stmt: Stmt, visit: (block: BlockExpr) => void): void {
       walkExprBlocks(stmt.cond, visit);
       walkBlockBlocks(stmt.body, visit);
       return;
-    case "LoopStmt":
-      walkBlockBlocks(stmt.body, visit);
-      return;
     case "ForStmt":
       if (stmt.iterable.kind === "range") {
         walkExprBlocks(stmt.iterable.start, visit);
@@ -524,6 +521,11 @@ function walkExprBlocks(expr: Expr, visit: (block: BlockExpr) => void): void {
       return;
     case "BlockExpr":
       walkBlockBlocks(expr, visit);
+      return;
+    case "LoopExpr":
+      // The loop expression's body is a block like any other (the statement
+      // loop's case moved here when `loop` became an expression).
+      walkBlockBlocks(expr.body, visit);
       return;
     case "IfExpr":
       walkExprBlocks(expr.cond, visit);
@@ -677,9 +679,6 @@ function walkFactsStmt(
       walkBlockFacts(stmt.body, counter, seq, facts, true);
       return;
     }
-    case "LoopStmt":
-      walkBlockFacts(stmt.body, counter, seq, facts, true);
-      return;
     case "ForStmt": {
       if (stmt.iterable.kind === "range") {
         walkFactsExpr(stmt.iterable.start, counter, seq, facts, nested);
@@ -786,6 +785,9 @@ function walkFactsExpr(
     case "BlockExpr":
       walkBlockFacts(expr, counter, seq, facts, nested);
       return;
+    case "LoopExpr":
+      walkBlockFacts(expr.body, counter, seq, facts, nested);
+      return;
     case "IfExpr": {
       walkFactsExpr(expr.cond, counter, seq, facts, nested);
       if (expr.letPattern !== undefined) {
@@ -881,8 +883,6 @@ function stmtUsesCounter(stmt: Stmt, counter: string): boolean {
       if (binds.has(counter)) return false; // rebound: the body's name is the shadow's
       return blockUsesCounter(stmt.body, counter);
     }
-    case "LoopStmt":
-      return blockUsesCounter(stmt.body, counter);
     case "ForStmt": {
       const pieces =
         stmt.iterable.kind === "range"
@@ -939,6 +939,8 @@ function exprUsesCounter(expr: Expr, counter: string): boolean {
       );
     case "BlockExpr":
       return blockUsesCounter(expr, counter);
+    case "LoopExpr":
+      return blockUsesCounter(expr.body, counter);
     case "IfExpr":
       return (
         exprUsesCounter(expr.cond, counter) ||

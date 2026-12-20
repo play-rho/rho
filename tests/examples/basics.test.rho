@@ -16,7 +16,7 @@ fn fibEx01(n: i32) -> i32 {
   }
 }
 
-// --- 06-loops.rho: while, continue, break ---
+// --- 06-loops.rho: while, continue, break, the loop expression, the zip ---
 
 fn loopsEx06() -> i32 {
   let mut sum = 0;
@@ -31,7 +31,19 @@ fn loopsEx06() -> i32 {
     }
     sum += n;
   }
-  sum * 100 + n
+  let doubled = loop {
+    if sum >= 30 {
+      break sum * 2;
+    }
+    break 0;
+  };
+  let xs = [1, 2, 3];
+  let ys = [10, 20, 30];
+  let mut dots = 0;
+  for a, b in xs, ys {
+    dots += a * b;
+  }
+  doubled * 1000 + dots * 10 + n
 }
 
 // --- 07-numbers.rho: f64, char, i64, string len ---
@@ -279,7 +291,7 @@ fn main() -> i32 {
 
   s.eqI32("01-fibonacci: fib(10)", 55, fibEx01(10));
 
-  s.eqI32("06-loops: main() (evens to 10, n stops at 12)", 3012, loopsEx06());
+  s.eqI32("06-loops: main() (evens to 10, the loop's value, the zip)", 61412, loopsEx06());
 
   s.eqI32("07-numbers: main() (geometry + grading + people + len)", 1015, numbersEx07());
 

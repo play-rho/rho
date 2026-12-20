@@ -314,22 +314,21 @@ pub fn nextIntIn(state: Xo, lo: i64, hi: i64) -> (Xo, i64) {
   let r = hi - lo + 1i64;
   let t = xoThreshold(r);
   let mut cur = state;
-  let mut picked = lo;
-  loop {
+  // The rejection loop hands the accepted draw out: `break EXPR;` is the
+  // loop expression's value, so no mutable result binding rides along.
+  let picked = loop {
     let p = nextXo(cur);
     cur = p.0;
     let low = p.1 * r;
     // `low < 0` means the unsigned low word has bit 63 set — far above
     // the threshold (which stays below 2^63), so accept without comparing.
     if low < 0 {
-      picked = lo + xoMulHi(p.1, r);
-      break;
+      break lo + xoMulHi(p.1, r);
     }
     if low >= t {
-      picked = lo + xoMulHi(p.1, r);
-      break;
+      break lo + xoMulHi(p.1, r);
     }
-  }
+  };
   (cur, picked)
 }
 

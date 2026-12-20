@@ -145,10 +145,17 @@ export const SYNTAX_INVENTORY = [
     sections: [],
   },
   {
+    file: "for-zip.rho",
+    group: "flow",
+    spellings: ["for a, b in xs, ys"],
+    spec: ["zip form", "for a, b in xs, ys", "position-wise"],
+    sections: [],
+  },
+  {
     file: "loop.rho",
     group: "flow",
     spellings: ["loop { break v }"],
-    spec: ["divergence typing", "break value"],
+    spec: ["break value", "divergence typing"],
     sections: ["`loop`"],
   },
   {

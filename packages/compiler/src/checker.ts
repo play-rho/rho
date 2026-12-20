@@ -18,7 +18,7 @@ import {
   CastExpr,
   CharLitExpr,
   ClosureExpr,
-  LoopStmt,
+  LoopExpr,
   ContinueStmt,
   DynTypeExpr,
   DestructureElem,
@@ -535,6 +535,14 @@ export interface CheckResult {
   localTypes: Map<LetStmt, RhoType>;
   /** Declared type of every for-loop variable. */
   forVarTypes: Map<ForStmt, RhoType>;
+  /** A zip form's two element types, keyed by the ForStmt (see forZipTypes). */
+  forZipTypes: Map<ForStmt, [RhoType, RhoType]>;
+  /**
+   * A `loop` expression's break-value join record (see LoopBreakRecord): the
+   * lowerer reads `valued`/`joinType` to decide whether the loop-result
+   * local exists and what type it rides.
+   */
+  loopValueTypes: Map<LoopExpr, LoopBreakRecord>;
   /** Enum constructor resolution for CallExpr / PathExpr nodes. */
   enumCtors: Map<Expr, EnumCtorInfo>;
   /** Pattern resolution for match arms. */
@@ -548,7 +556,7 @@ export interface CheckResult {
   /** Indexed reads `a[i]` resolved to their element-read shape, keyed by node. */
   indexSites: Map<IndexExpr, BuiltinCallInfo>;
   /** Labeled `break`/`continue` resolved to their target loop statement. */
-  labelTargets: Map<BreakStmt | ContinueStmt, WhileStmt | LoopStmt | ForStmt>;
+  labelTargets: Map<BreakStmt | ContinueStmt, WhileStmt | LoopExpr | ForStmt>;
   /** The declared index binding of a `for i, v in items` header, when written. */
   forIndexNames: Map<ForStmt, string>;
   /** Resolved `?` try expression info. */
@@ -907,11 +915,18 @@ interface FnContext {
   loopDepth: number;
   /**
    * The labeled loops enclosing the current point, outermost first, each with
-   * its label name and statement node. A `break`/`continue` with a label
-   * resolves to the nearest entry with that name; closures start a fresh
-   * (empty) stack, so a label never reaches across a closure boundary.
+   * its label name and node. A `break`/`continue` with a label resolves to the
+   * nearest entry with that name; closures start a fresh (empty) stack, so a
+   * label never reaches across a closure boundary.
    */
-  labels: { name: string; node: WhileStmt | LoopStmt | ForStmt }[];
+  labels: { name: string; node: WhileStmt | LoopExpr | ForStmt }[];
+  /**
+   * The loops enclosing the current point, innermost last — the stack a bare
+   * `break`/`continue` resolves against, and the one that decides whether a
+   * `break` with a value has a `loop` to hand it to. Closures start a fresh
+   * (empty) stack.
+   */
+  loopStack: (WhileStmt | LoopExpr | ForStmt)[];
   /**
    * Present only while a slice-returning FUNCTION's body is being checked
    * (the phase-2 slice-return law; closures never set it — a slice-typed
@@ -924,6 +939,25 @@ interface FnContext {
    * later read through `FnSignature.sliceReturnOwnerParams`.
    */
   sliceReturn?: { paramIndexById: Map<number, number>; ownerParams: Set<number> };
+}
+
+/**
+ * The break-value join record of one `loop` expression, filled while its body
+ * checks: every `break` that targets the loop lands here (the target
+ * resolution is the loop stack's, so a break inside a nested loop contributes
+ * to that loop's record, never this one). `joinType` is the first
+ * contribution's type — a bare `break` contributes unit — and every later
+ * contribution unifies against it at its own span, so two different break
+ * types refuse naming the law. `valued` says whether any `break EXPR;`
+ * contributed (the lowerer's signal for the loop-result local); with no
+ * contribution at all the loop's value is never observed and it answers the
+ * expected type.
+ */
+export interface LoopBreakRecord {
+  joinType?: RhoType;
+  valued: boolean;
+  /** The loop expression's own expected type, guiding break-value inference. */
+  expected: RhoType | undefined;
 }
 
 /**
@@ -2899,7 +2933,19 @@ class Checker {
    * they target, so the lowerer can place its flags and consumption checks
    * without re-resolving names.
    */
-  readonly labelTargets = new Map<BreakStmt | ContinueStmt, WhileStmt | LoopStmt | ForStmt>();
+  readonly labelTargets = new Map<BreakStmt | ContinueStmt, WhileStmt | LoopExpr | ForStmt>();
+  /**
+   * A `loop` expression's break-value join record, keyed by the node (see
+   * LoopBreakRecord). The lowerer reads `valued`/`joinType` to decide whether
+   * the loop-result local exists and what type it rides.
+   */
+  readonly loopValueTypes = new Map<LoopExpr, LoopBreakRecord>();
+  /**
+   * A zip form's two element types, keyed by the ForStmt: the first is the
+   * first sequence's element type (also recorded in `forVarTypes`), the
+   * second the second sequence's.
+   */
+  readonly forZipTypes = new Map<ForStmt, [RhoType, RhoType]>();
   /** Declared i32 index binding of a `for i, v in items` header. */
   readonly forIndexNames = new Map<ForStmt, string>();
   readonly tryInfos = new Map<TryExpr, TryInfo>();
@@ -8596,6 +8642,9 @@ class Checker {
 
       case "MatchExpr":
         return this.checkMatchExpr(expr, expected);
+
+      case "LoopExpr":
+        return this.checkLoopExpr(expr, expected);
 
       case "ClosureExpr":
         return this.checkClosureExpr(expr, expected);
@@ -17583,7 +17632,7 @@ class Checker {
     };
 
     const prevFnCtx = this.fnCtx;
-    this.fnCtx = { sig: closureSig, loopDepth: 0, labels: [] };
+    this.fnCtx = { sig: closureSig, loopDepth: 0, labels: [], loopStack: [] };
     const prevClosureBody = this.closureBodyChecking;
     this.closureBodyChecking = expr;
     const errorsAtEntry = this.errorCount;
@@ -17673,11 +17722,10 @@ class Checker {
     ) {
       return true;
     }
-    // `loop` without a `break` is PROVEN divergence: control can never fall
-    // out of the loop, so everything after it in the block is unreachable.
-    if (stmt.kind === "LoopStmt") {
-      return !containsBreak(stmt.body);
-    }
+    // A statement-position `loop` with no `break` anywhere in its body is
+    // PROVEN divergence: control can never fall out of the loop, so everything
+    // after it in the block is unreachable (the conservative exprDiverges
+    // scan — the loop's TYPE answers through the resolved break targets).
     return stmt.kind === "ExprStmt" && exprDiverges(stmt.expr);
   }
 
@@ -19096,8 +19144,6 @@ class Checker {
         return this.checkAssignStmt(stmt);
       case "WhileStmt":
         return this.checkWhileStmt(stmt);
-      case "LoopStmt":
-        return this.checkLoopStmt(stmt);
       case "ForStmt":
         return this.checkForStmt(stmt);
       case "ReturnStmt":
@@ -19929,23 +19975,34 @@ class Checker {
   }
 
   /**
-   * `loop { BODY }` — the divergence loop. The body checks like a loop body
-   * (unit, re-entered every iteration), labels resolve like `while`'s and
-   * `for`'s, and the STATEMENT's own law is the divergence one: a body with
-   * no `break` anywhere (closures excluded — a closure's break targets its
-   * own loops, never this one) makes control provably never fall out of the
-   * loop, so the statement diverges like a `return`. `stmtDiverges` reads
-   * that predicate; no `never` type is materialized — the block behind the
-   * loop types as the expected type through the ordinary `blockDiverges`
-   * path, exactly as it does behind a return.
+   * `loop { BODY }` as an EXPRESSION — the divergence loop's value law. The
+   * body checks like a loop body (unit, re-entered every iteration), labels
+   * resolve like `while`'s and `for`'s, and the loop's VALUE is the join of
+   * its break exits: every `break EXPR;` targeting this loop contributes
+   * EXPR's type and every bare `break;` (plain or labeled) contributes unit,
+   * all exits unified against the first contribution (two different types
+   * refuse, naming the law). When no break targets this loop its value is
+   * never observed — a body with no `break` anywhere (closures excluded, the
+   * conservative `containsBreak` scan `exprDiverges` reads) is PROVEN
+   * divergence and the loop answers the expected type exactly like the other
+   * diverging forms, with no `never` type materialized. The resolved
+   * contributions land in `loopValueTypes` for the lowerer: it decides there
+   * whether the loop-result local exists and what type it rides.
    */
-  private checkLoopStmt(stmt: LoopStmt): RhoType {
+  private checkLoopExpr(expr: LoopExpr, expected: RhoType | undefined): RhoType {
     // The scope pushed next and the body block are re-entered every iteration,
     // so bindings declared at this depth or deeper are re-initialized before
     // any closure site in the body runs (see `loopScopes`).
     this.loopScopes.push(this.scope.length);
     this.pushScope();
-    this.pushLoopLabel(stmt);
+    this.pushLoopLabel(expr);
+    // The break-value join record: the break sites contributing to this
+    // loop's value register here while the body checks (the target
+    // resolution is the loop stack's, so only breaks that exit THIS loop
+    // land in the record — a break inside a nested loop contributes to that
+    // loop's record, never this one).
+    const record: LoopBreakRecord = { valued: false, expected };
+    this.loopValueTypes.set(expr, record);
     // Definite assignment: the body runs one or more times, but the loop has
     // no exit but break/return — when it CAN exit, it exits on an arbitrary
     // iteration, so the pre-loop flow state is what survives at the exits
@@ -19953,16 +20010,26 @@ class Checker {
     const flowBefore = new Set(this.assignedFlow);
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
-      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+      this.fnCtx.loopStack.push(expr);
+      this.checkBlock(expr.body, this.ctx.unit, "loop body");
+      this.fnCtx.loopStack.pop();
       this.fnCtx.loopDepth--;
     } else {
-      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+      this.checkBlock(expr.body, this.ctx.unit, "loop body");
     }
     this.assignedFlow = flowBefore;
-    this.popLoopLabel(stmt);
+    this.popLoopLabel(expr);
     this.loopScopes.pop();
     this.popScope();
-    return this.ctx.unit;
+    if (record.joinType !== undefined) {
+      // The break sites already unified every contribution against the first
+      // one; the answer the enclosing position sees is the record's join (a
+      // loop whose only exits are bare breaks hands out unit).
+      return record.joinType;
+    }
+    // No break targeted this loop: the value is never observed. The
+    // never-observed law answers the expected type (unit when there is none).
+    return expected ?? this.ctx.unit;
   }
 
   private checkWhileStmt(stmt: WhileStmt): RhoType {
@@ -19983,7 +20050,9 @@ class Checker {
     const flowBefore = new Set(this.assignedFlow);
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
+      this.fnCtx.loopStack.push(stmt);
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+      this.fnCtx.loopStack.pop();
       this.fnCtx.loopDepth--;
     } else {
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
@@ -20046,7 +20115,9 @@ class Checker {
     const flowBefore = new Set(this.assignedFlow);
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
+      this.fnCtx.loopStack.push(stmt);
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+      this.fnCtx.loopStack.pop();
       this.fnCtx.loopDepth--;
     } else {
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
@@ -20065,7 +20136,7 @@ class Checker {
    * enclosing: reusing an enclosing loop's name would make `break name`
    * ambiguous to readers, so it is rejected instead of silently shadowed.
    */
-  private pushLoopLabel(stmt: WhileStmt | LoopStmt | ForStmt): void {
+  private pushLoopLabel(stmt: WhileStmt | LoopExpr | ForStmt): void {
     if (this.fnCtx === undefined || stmt.label === undefined) return;
     if (this.fnCtx.labels.some((l) => l.name === stmt.label)) {
       this.error(
@@ -20076,7 +20147,7 @@ class Checker {
     this.fnCtx.labels.push({ name: stmt.label, node: stmt });
   }
 
-  private popLoopLabel(stmt: WhileStmt | LoopStmt | ForStmt): void {
+  private popLoopLabel(stmt: WhileStmt | LoopExpr | ForStmt): void {
     if (this.fnCtx === undefined || stmt.label === undefined) return;
     this.fnCtx.labels.pop();
   }
@@ -20084,7 +20155,7 @@ class Checker {
   /** Nearest enclosing loop with the given label, or undefined. */
   private resolveLoopLabel(
     name: string,
-  ): { name: string; node: WhileStmt | LoopStmt | ForStmt } | undefined {
+  ): { name: string; node: WhileStmt | LoopExpr | ForStmt } | undefined {
     if (this.fnCtx === undefined) return undefined;
     for (let i = this.fnCtx.labels.length - 1; i >= 0; i--) {
       if (this.fnCtx.labels[i]!.name === name) return this.fnCtx.labels[i];
@@ -20100,78 +20171,130 @@ class Checker {
    * but the bounds and the collection expression are evaluated once, at loop
    * entry (a property of the lowering, not of this check).
    */
+  /**
+   * The element type one collection iterable yields — the classification the
+   * plain `for` and both zip sides share (so the two shapes the zip refuses
+   * name the zip law where they differ, and everything else states its law
+   * once). `zipSide` is 0 for the plain form, 1/2 for the zip side.
+   */
+  private collectionElemType(expr: Expr, zipSide: 0 | 1 | 2): RhoType {
+    const iterType = this.checkExpr(expr, undefined);
+    if (iterType.kind === "error") {
+      return { kind: "error" };
+    }
+    if (isFixArray(iterType)) {
+      if (zipSide !== 0) {
+        // The zip rides the index loop with two bounds checked; a fixed
+        // array's own for-loop unrolls element-wise, a different shape.
+        this.error(
+          "the zip form rides the index loop: a fixed array's 'for' unrolls element-wise — iterate it alone ('for v in arr') or through a slice",
+          expr.span,
+          "E0200",
+        );
+        return { kind: "error" };
+      }
+      // `for v in arr` over a fixed array: the loop lowers as an unrolled
+      // element sequence (N straight-line bindings, one per element, in
+      // element order), so the loop variable's type is the element type.
+      return iterType.def.fixArray!.elem;
+    }
+    if (iterType.kind === "array") {
+      return iterType.elem;
+    }
+    if (iterType.kind === "set") {
+      // The loop walks the live table's slots (the fail-fast modification
+      // rule); the element type is the set's.
+      return iterType.elem;
+    }
+    if (iterType.kind === "map") {
+      // `for (k, v) in m` / `for kv in m`: the loop variable is a (K, V)
+      // pair. Lowering walks the live table, binding the entry's fields
+      // directly (the flat form allocates nothing).
+      return this.ctx.tupleType([iterType.key, iterType.val]);
+    }
+    if (isSlice(iterType)) {
+      // `for v in s` rides the ordinary index-loop lowering: the cursor
+      // walks 0..s.len (the view's own window), each element reads through
+      // (owner, start + cursor) with the view's own bounds check. The
+      // element type is the view's — `Slice[byte]` yields bytes. A view
+      // handed in from a call (`for v in grid.rows(i)`) rides the
+      // caller-scope law: the owner argument was a binding, frozen against
+      // mutation at the call, and its scope contains the loop.
+      return iterType.def.slice.elem;
+    }
+    if (iterType.kind === "bytes") {
+      return this.ctx.byte;
+    }
+    if (iterType.kind === "prim" && iterType.name === "string") {
+      // The loop decodes in place: one cursor rides the byte offsets, each
+      // iteration decodes one scalar under the chars() law.
+      return this.ctx.char;
+    }
+    this.error(
+      `cannot iterate a value of type '${typeName(iterType)}'; only Array[T] values, Set[T] values, Map[K, V] values, Bytes values, string values and integer ranges can be iterated`,
+      expr.span,
+    );
+    return { kind: "error" };
+  }
+
   private checkForStmt(stmt: ForStmt): RhoType {
+    const zipping = stmt.second !== undefined;
     let varType: RhoType;
     if (stmt.iterable.kind === "range") {
-      // The end bound adapts an unsuffixed integer literal to the start's type.
-      const startType = this.checkExpr(stmt.iterable.start, undefined);
-      const endType = this.checkExpr(stmt.iterable.end, startType);
-      if (startType.kind === "error" || endType.kind === "error") {
-        varType = { kind: "error" };
-      } else if (!isIntLike(startType) || !isIntLike(endType)) {
-        const badIsStart = !isIntLike(startType);
-        const badType = badIsStart ? startType : endType;
-        const badSpan = badIsStart ? stmt.iterable.start.span : stmt.iterable.end.span;
+      if (zipping) {
         this.error(
-          `for range bounds must be integer types (i32, i64 or byte), found '${typeName(badType)}'`,
-          badSpan,
-        );
-        varType = { kind: "error" };
-      } else if (!typesEqual(startType, endType)) {
-        this.error(
-          `for range bounds must have the same type: '${typeName(startType)}' and '${typeName(endType)}'`,
-          stmt.iterable.end.span,
+          "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
+          stmt.iterable.start.span,
+          "E0200",
         );
         varType = { kind: "error" };
       } else {
-        varType = startType;
+        // The end bound adapts an unsuffixed integer literal to the start's type.
+        const startType = this.checkExpr(stmt.iterable.start, undefined);
+        const endType = this.checkExpr(stmt.iterable.end, startType);
+        if (startType.kind === "error" || endType.kind === "error") {
+          varType = { kind: "error" };
+        } else if (!isIntLike(startType) || !isIntLike(endType)) {
+          const badIsStart = !isIntLike(startType);
+          const badType = badIsStart ? startType : endType;
+          const badSpan = badIsStart ? stmt.iterable.start.span : stmt.iterable.end.span;
+          this.error(
+            `for range bounds must be integer types (i32, i64 or byte), found '${typeName(badType)}'`,
+            badSpan,
+          );
+          varType = { kind: "error" };
+        } else if (!typesEqual(startType, endType)) {
+          this.error(
+            `for range bounds must have the same type: '${typeName(startType)}' and '${typeName(endType)}'`,
+            stmt.iterable.end.span,
+          );
+          varType = { kind: "error" };
+        } else {
+          varType = startType;
+        }
       }
     } else {
-      const iterType = this.checkExpr(stmt.iterable.expr, undefined);
-      if (iterType.kind === "error") {
-        varType = { kind: "error" };
-      } else if (isFixArray(iterType)) {
-        // `for v in arr` over a fixed array: the loop lowers as an unrolled
-        // element sequence (N straight-line bindings, one per element, in
-        // element order), so the loop variable's type is the element type.
-        varType = iterType.def.fixArray!.elem;
-      } else if (iterType.kind === "array") {
-        varType = iterType.elem;
-      } else if (iterType.kind === "set") {
-        // Lowering materializes a snapshot Array[T] of the live elements at
-        // loop entry, so the loop sees a stable view of the set.
-        varType = iterType.elem;
-      } else if (iterType.kind === "map") {
-        // `for (k, v) in m` / `for kv in m`: the loop variable is a (K, V)
-        // pair. Lowering materializes one snapshot array of fresh pair objects
-        // at loop entry (hash-table slot order, same unspecified order
-        // keys()/values() have), so mutating the map in the body is safe.
-        varType = this.ctx.tupleType([iterType.key, iterType.val]);
-      } else if (isSlice(iterType)) {
-        // `for v in s` rides the ordinary index-loop lowering: the cursor
-        // walks 0..s.len (the view's own window), each element reads through
-        // (owner, start + cursor) with the view's own bounds check. The
-        // element type is the view's — `Slice[byte]` yields bytes. A view
-        // handed in from a call (`for v in grid.rows(i)`) rides the
-        // caller-scope law: the owner argument was a binding, frozen against
-        // mutation at the call, and its scope contains the loop.
-        varType = iterType.def.slice.elem;
-      } else if (iterType.kind === "bytes") {
-        varType = this.ctx.byte;
-      } else if (iterType.kind === "prim" && iterType.name === "string") {
-        // Lowering materializes a snapshot Array[char] of the string's Unicode
-        // scalar values at loop entry; invalid UTF-8 bytes decode to U+FFFD.
-        varType = this.ctx.char;
-      } else {
+      varType = this.collectionElemType(stmt.iterable.expr, zipping ? 1 : 0);
+    }
+
+    let secondType: RhoType | undefined;
+    if (stmt.second !== undefined) {
+      if (stmt.second.iterable.kind === "range") {
         this.error(
-          `cannot iterate a value of type '${typeName(iterType)}'; only Array[T] values, Set[T] values, Map[K, V] values, Bytes values, string values and integer ranges can be iterated`,
-          stmt.iterable.expr.span,
+          "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
+          stmt.second.iterable.start.span,
+          "E0200",
         );
-        varType = { kind: "error" };
+        secondType = { kind: "error" };
+      } else {
+        secondType = this.collectionElemType(stmt.second.iterable.expr, 2);
       }
     }
 
     this.forVarTypes.set(stmt, varType);
+    if (stmt.second !== undefined && secondType !== undefined) {
+      this.forZipTypes.set(stmt, [varType, secondType]);
+    }
     // The loop variable is re-bound every iteration, so it (and anything
     // declared deeper) is freshly initialized before each closure site; a
     // move-capture of a binding declared outside this depth is rejected.
@@ -20184,7 +20307,9 @@ class Checker {
     const flowBefore = new Set(this.assignedFlow);
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
+      this.fnCtx.loopStack.push(stmt);
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+      this.fnCtx.loopStack.pop();
       this.fnCtx.loopDepth--;
     } else {
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
@@ -20202,6 +20327,15 @@ class Checker {
    * items`), which is an immutable i32 over collection iterables only.
    */
   private declareForBindings(stmt: ForStmt, varType: RhoType): void {
+    if (stmt.second !== undefined) {
+      // The zip form binds exactly two plain element names, one per sequence
+      // (the parser refuses every other header shape). Both ride `for mut`
+      // the same way the single binding does.
+      const secondType = this.forZipTypes.get(stmt)?.[1] ?? { kind: "error" as const };
+      this.declareLocal(stmt.name, varType, stmt.mutVars === true, stmt.nameSpan);
+      this.declareLocal(stmt.second.name, secondType, stmt.mutVars === true, stmt.second.nameSpan);
+      return;
+    }
     if (stmt.indexName !== undefined) {
       if (stmt.iterable.kind === "range") {
         this.error(
@@ -20265,6 +20399,9 @@ class Checker {
 
   private checkBreakStmt(stmt: BreakStmt): RhoType {
     if (stmt.label !== undefined) {
+      // A labeled break never carries a value (the parser never builds one);
+      // it exits contributing unit, so it joins the target loop's record as
+      // the unit contribution.
       const target = this.resolveLoopLabel(stmt.label);
       if (target === undefined) {
         this.error(
@@ -20273,13 +20410,119 @@ class Checker {
         );
       } else {
         this.labelTargets.set(stmt, target.node);
+        if (stmt.value !== undefined) {
+          // Unreachable through the parser; a defensive shape keeps the join
+          // law total should a recovery path synthesize one.
+          this.recordBreakContribution(target.node, stmt, true);
+        } else {
+          this.recordBreakContribution(target.node, stmt, false);
+        }
       }
       return this.ctx.unit;
     }
-    if (this.fnCtx === undefined || this.fnCtx.loopDepth === 0) {
+    // A bare break targets the innermost enclosing loop.
+    const innermost = this.fnCtx !== undefined
+      ? this.fnCtx.loopStack[this.fnCtx.loopStack.length - 1]
+      : undefined;
+    if (innermost === undefined) {
+      // A bare identifier that resolves to nothing speaks in the label voice
+      // (the parse resolved it as the value because no enclosing loop carries
+      // the name — a typo'd label, or a label across a closure boundary).
+      if (
+        stmt.value !== undefined &&
+        stmt.value.kind === "IdentExpr" &&
+        this.lookupLocal(stmt.value.name) === undefined
+      ) {
+        this.error(
+          `'break' label '${stmt.value.name}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out`,
+          stmt.value.span,
+          "E0200",
+        );
+        return this.ctx.unit;
+      }
       this.error("'break' outside of a loop", stmt.span);
+      return this.ctx.unit;
     }
+    if (stmt.value !== undefined) {
+      if (innermost.kind !== "LoopExpr") {
+        // A bare identifier that resolves to nothing speaks in the label
+        // voice (the parse resolved it as the value because no enclosing
+        // loop carries the name — a typo'd label, not a value). Anything
+        // else is the value law: while/for exit with no value.
+        if (stmt.value.kind === "IdentExpr" && this.lookupLocal(stmt.value.name) === undefined) {
+          this.error(
+            `'break' label '${stmt.value.name}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out`,
+            stmt.value.span,
+            "E0200",
+          );
+          return this.ctx.unit;
+        }
+        this.error(
+          `a 'break' with a value needs a 'loop': 'while' and 'for' exit with no value — hand the result out of 'loop { ... break EXPR; ... }'`,
+          stmt.value.span,
+          "E0200",
+        );
+        // Still check the value (error recovery keeps one refusal per site).
+        this.checkExpr(stmt.value, undefined);
+        return this.ctx.unit;
+      }
+      this.recordBreakContribution(innermost, stmt, true);
+      return this.ctx.unit;
+    }
+    this.recordBreakContribution(innermost, stmt, false);
     return this.ctx.unit;
+  }
+
+  /**
+   * Land one break's contribution in its target loop's join record. A valued
+   * break checks its value against the loop's expected type (the same
+   * guidance an annotated initializer gives a literal) and joins it against
+   * the first contribution's type; a bare break (plain or labeled)
+   * contributes unit. Two different exit types refuse at the offending
+   * break's span, naming the law.
+   */
+  private recordBreakContribution(target: WhileStmt | LoopExpr | ForStmt, stmt: BreakStmt, hasValue: boolean): void {
+    if (target.kind !== "LoopExpr") return; // while/for exits carry no value
+    const record = this.loopValueTypes.get(target);
+    if (record === undefined) return; // error recovery: the loop check never ran
+    if (!hasValue || stmt.value === undefined) {
+      const unit = this.ctx.unit;
+      if (record.joinType === undefined) {
+        record.joinType = unit;
+      } else if (record.joinType.kind !== "error" && !typesEqual(unit, record.joinType)) {
+        this.error(
+          `this 'break' exits with no value (unit), but an earlier 'break' handed out '${typeName(record.joinType)}' — every exit of a 'loop' must agree on the value it hands out`,
+          stmt.span,
+          "E0200",
+        );
+      }
+      return;
+    }
+    const valueDiagsBefore = this.diagnostics.length;
+    const valueType = this.checkExpr(stmt.value, record.expected);
+    // A lone identifier that resolves to nothing speaks in the label voice:
+    // the parse resolved it as the value (no enclosing loop carries the
+    // name), so a typo'd label surfaces as an undefined variable — re-voice
+    // that one diagnostic, naming both the label rule and the value law.
+    if (
+      stmt.value.kind === "IdentExpr" &&
+      this.diagnostics.length > valueDiagsBefore &&
+      this.diagnostics[this.diagnostics.length - 1]!.message ===
+        `undefined variable '${stmt.value.name}'`
+    ) {
+      this.diagnostics[this.diagnostics.length - 1]!.message =
+        `'break' label '${stmt.value.name}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out`;
+    }
+    const valueErrored = this.diagnostics.length > valueDiagsBefore;
+    if (record.joinType === undefined) {
+      // A break value that already reported its own refusal poisons the
+      // join: the loop answers `error`, so the enclosing position's own
+      // unification stays silent (one refusal per mistake).
+      record.joinType = valueErrored ? { kind: "error" } : valueType;
+      record.valued = !valueErrored;
+    } else if (!valueErrored && valueType.kind !== "error" && record.joinType.kind !== "error") {
+      this.unify(valueType, record.joinType, stmt.value.span, "'break' value");
+    }
   }
 
   private checkContinueStmt(stmt: ContinueStmt): RhoType {
@@ -20301,6 +20544,57 @@ class Checker {
     return this.ctx.unit;
   }
 
+  /**
+   * The exact divergence walk behind the must-return law: like
+   * `blockDiverges`, but a statement-position `loop` counts as diverging when
+   * its resolved join record carries NO contribution — no `break` targeted
+   * the loop, so control can never fall out of it (every `break` in its body
+   * belongs to an inner loop). The conservative scan misses that shape (it
+   * counts any `break`); this one reads the records the body check filled.
+   * Closures are skipped: their bodies are separate functions with their own
+   * label scopes.
+   */
+  private blockProvenDivergingExact(block: BlockExpr): boolean {
+    for (const stmt of block.stmts) {
+      if (
+        stmt.kind === "ReturnStmt" ||
+        stmt.kind === "BreakStmt" ||
+        stmt.kind === "ContinueStmt"
+      ) {
+        return true;
+      }
+      if (stmt.kind === "ExprStmt") {
+        if (this.exprProvenDivergingExact(stmt.expr)) return true;
+      }
+    }
+    return block.tail !== undefined && this.exprProvenDivergingExact(block.tail);
+  }
+
+  private exprProvenDivergingExact(expr: Expr): boolean {
+    switch (expr.kind) {
+      case "BlockExpr":
+        return this.blockProvenDivergingExact(expr);
+      case "LoopExpr":
+        return this.loopValueTypes.get(expr)?.joinType === undefined;
+      case "IfExpr":
+        if (expr.elseBranch === undefined) return false;
+        if (!this.blockProvenDivergingExact(expr.thenBranch)) return false;
+        return expr.elseBranch.kind === "IfExpr"
+          ? this.exprProvenDivergingExact(expr.elseBranch)
+          : this.blockProvenDivergingExact(expr.elseBranch);
+      case "MatchExpr":
+        return expr.arms.every(
+          (arm) =>
+            arm.guard === undefined &&
+            (arm.body.kind === "BlockExpr" || arm.body.kind === "IfExpr" || arm.body.kind === "MatchExpr" || arm.body.kind === "LoopExpr"
+              ? this.exprProvenDivergingExact(arm.body)
+              : false),
+        );
+      default:
+        return false;
+    }
+  }
+
   // ------------------------------------------------------------------
   // Function bodies
   // ------------------------------------------------------------------
@@ -20308,7 +20602,7 @@ class Checker {
   checkFnBody(decl: FnDecl, sig: FnSignature): void {
     const prevModule = this.currentModule;
     this.currentModule = moduleOfName(sig.name);
-    this.fnCtx = { sig, loopDepth: 0, labels: [] };
+    this.fnCtx = { sig, loopDepth: 0, labels: [], loopStack: [] };
     // The phase-2 slice-return law's seat: a slice-returning signature
     // opens the body law — every `return` of a slice value and the body's
     // tail must root their view chains at one of THESE parameters, and the
@@ -20363,13 +20657,18 @@ class Checker {
     // via at least one return statement, or via PROVEN divergence: a body that
     // can never fall off its end (a `loop` without a `break`, or a body ending
     // in a diverging expression) needs no tail return — the fall-through value
-    // is unreachable, which is what this rule guards against.
+    // is unreachable, which is what this rule guards against. The proof
+    // refines the conservative `blockDiverges` scan with the resolved break
+    // targets: a `loop` NO break targeted (its record carries no
+    // contribution) never falls out — every `break` in its body belongs to an
+    // inner loop — so it diverges exactly, the same answer its own type gave.
     if (
       decl.body.tail === undefined &&
       bodyType.kind !== "error" &&
       !typesEqual(this.ctx.unit, sig.returnType) &&
       !containsReturn(decl.body) &&
-      !blockDiverges(decl.body)
+      !blockDiverges(decl.body) &&
+      !this.blockProvenDivergingExact(decl.body)
     ) {
       this.error(
         `function '${sig.name}' must return a value of type '${typeName(sig.returnType)}'`,
@@ -21363,12 +21662,6 @@ export function blockDiverges(block: BlockExpr): boolean {
     ) {
       return true;
     }
-    // A `loop` whose body carries no `break` is proven divergence, exactly
-    // like the transfer statements above (closures excluded — see
-    // containsBreak).
-    if (stmt.kind === "LoopStmt" && !containsBreak(stmt.body)) {
-      return true;
-    }
     if (stmt.kind === "ExprStmt" && exprDiverges(stmt.expr)) {
       return true;
     }
@@ -21388,7 +21681,6 @@ function containsBreak(block: BlockExpr): boolean {
   for (const stmt of block.stmts) {
     if (stmt.kind === "BreakStmt") return true;
     if (stmt.kind === "WhileStmt" && containsBreak(stmt.body)) return true;
-    if (stmt.kind === "LoopStmt" && containsBreak(stmt.body)) return true;
     if (stmt.kind === "ForStmt" && containsBreak(stmt.body)) return true;
     if (stmt.kind === "ExprStmt" && exprContainsBreak(stmt.expr)) return true;
   }
@@ -21399,6 +21691,8 @@ function exprContainsBreak(expr: Expr): boolean {
   switch (expr.kind) {
     case "BlockExpr":
       return containsBreak(expr);
+    case "LoopExpr":
+      return containsBreak(expr.body);
     case "ClosureExpr":
       // The closure's breaks belong to the closure's own loop scope.
       return false;
@@ -21425,6 +21719,14 @@ function exprContainsBreak(expr: Expr): boolean {
 
 function exprDiverges(expr: Expr): boolean {
   if (expr.kind === "BlockExpr") return blockDiverges(expr);
+  if (expr.kind === "LoopExpr") {
+    // A `loop` whose body carries no `break` anywhere is proven divergence,
+    // exactly like the transfer statements (closures excluded — see
+    // containsBreak). The conservative scan drives the dead-code and
+    // must-return predicates; the loop's own TYPE answers through the
+    // resolved break targets in checkLoopExpr.
+    return !containsBreak(expr.body);
+  }
   if (expr.kind === "IfExpr" && expr.elseBranch !== undefined) {
     const thenDiv = blockDiverges(expr.thenBranch);
     const elseDiv =
@@ -21691,6 +21993,8 @@ export function checkModule(
     indexSites: checker.indexSites,
     labelTargets: checker.labelTargets,
     forIndexNames: checker.forIndexNames,
+    forZipTypes: checker.forZipTypes,
+    loopValueTypes: checker.loopValueTypes,
     tryInfos: checker.tryInfos,
     genericCalls: checker.genericCalls,
     closureSites: checker.closureSites,

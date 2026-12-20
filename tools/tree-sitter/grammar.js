@@ -447,6 +447,22 @@ module.exports = grammar({
         $.expression_statement,
       ),
 
+    // A `break EXPR;` — the value the loop expression hands out. A lone
+    // identifier between `break` and the semicolon is a label when an
+    // enclosing loop carries it and otherwise the value; the grammar cannot
+    // see which, so the label reading takes the precedence (the resolution
+    // order the compiler's parse applies) and a value spelling still parses
+    // — as a break whose tail is the identifier — with no error node.
+    break_statement: ($) =>
+      prec(
+        1,
+        seq(
+          "break",
+          optional(choice(field("label", $.identifier), field("value", $._expression))),
+          ";",
+        ),
+      ),
+
     // `target = value;` and every compound spelling. The target is a
     // variable, a field path or an index — the same shapes rho's
     // exprToAssignTarget accepts.
@@ -473,15 +489,15 @@ module.exports = grammar({
         ";",
       ),
 
-    // A block-like expression (`if`, `match`, `{...}`) in statement position.
-    // The optional semicolon mirrors rho's ExprStmt; the lower static
-    // precedence (vs. a tail expression's default) resolves the two
+    // A block-like expression (`if`, `match`, `loop`, `{...}`) in statement
+    // position. The optional semicolon mirrors rho's ExprStmt; the lower
+    // static precedence (vs. a tail expression's default) resolves the two
     // readings where both live — at a block's end the tail wins.
     _block_like_statement: ($) =>
       prec(
         -1,
         seq(
-          choice($.if_expression, $.match_expression, $.block),
+          choice($.if_expression, $.match_expression, $.loop_expression, $.block),
           optional(";"),
         ),
       ),
@@ -500,6 +516,10 @@ module.exports = grammar({
 
     // The optional loop label: `name: while/loop/for ...` — an identifier
     // and a colon, inlined in each loop statement so the field is queryable.
+    // The zip form's comma after the first iterable separates it from the
+    // index form: with two sequences the header's two names are the two
+    // element bindings (the compiler refuses a range side; the grammar only
+    // has to delimit the token run).
     for_statement: ($) =>
       seq(
         optional(seq(field("label", $.identifier), ":")),
@@ -509,6 +529,7 @@ module.exports = grammar({
         field("binding", choice($.identifier, $.tuple_pattern, $.for_binding_pair)),
         "in",
         field("iterable", choice($._expression, $.range_expression)),
+        optional(seq(",", field("second_iterable", choice($._expression, $.range_expression)))),
         field("body", $.block),
       ),
 
@@ -539,18 +560,25 @@ module.exports = grammar({
         field("body", $.block),
       ),
 
+    // The labeled statement form only (`outer: loop { ... }`): the bare
+    // keyword is the loop EXPRESSION, which reaches statement position
+    // through `_block_like_statement` the way `if` and `match` do.
     loop_statement: ($) =>
       seq(
-        optional(seq(field("label", $.identifier), ":")),
+        field("label", $.identifier),
+        ":",
         "loop",
         field("body", $.block),
       ),
 
+    // The loop expression: no condition, and its value is the join of its
+    // break exits (`break EXPR;`). It reads in initializer, argument and
+    // tail positions like `if` and `match` do.
+    loop_expression: ($) =>
+      seq("loop", field("body", $.block)),
+
     return_statement: ($) =>
       seq("return", optional(field("value", $._expression)), ";"),
-
-    break_statement: ($) =>
-      seq("break", optional(field("label", $.identifier)), ";"),
 
     continue_statement: ($) =>
       seq("continue", optional(field("label", $.identifier)), ";"),
@@ -564,7 +592,7 @@ module.exports = grammar({
       choice($._block_like_expression, $._simple_expression, $.unary_expression, $.binary_expression),
 
     _block_like_expression: ($) =>
-      choice($.if_expression, $.match_expression, $.block),
+      choice($.if_expression, $.match_expression, $.loop_expression, $.block),
 
     // Every expression that can chain through the postfix tower. Block-like
     // expressions join through `parenthesized_expression` (rho refuses a

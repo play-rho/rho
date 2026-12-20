@@ -1430,6 +1430,10 @@ function collectLocalsInExpr(
     case "BlockExpr":
       collectLocalsInBlock(expr, offset, analysis, locals);
       return;
+    case "LoopExpr":
+      // The loop expression's body is the block its locals live in.
+      collectLocalsInBlock(expr.body, offset, analysis, locals);
+      return;
     case "IfExpr":
       if (spanContainsInclusive(expr.cond.span, offset)) {
         collectLocalsInExpr(expr.cond, offset, analysis, locals);
@@ -1636,9 +1640,6 @@ function collectLocalsInStmt(
   locals: Map<string, LocalBinding>,
 ): void {
   switch (stmt.kind) {
-    case "LoopStmt":
-      collectLocalsInBlock(stmt.body, offset, analysis, locals);
-      return;
     case "WhileStmt":
       if (spanContainsInclusive(stmt.cond.span, offset)) {
         collectLocalsInExpr(stmt.cond, offset, analysis, locals);
@@ -1665,6 +1666,9 @@ function collectLocalsInStmt(
         stmt.iterable.kind === "range"
           ? [stmt.iterable.start, stmt.iterable.end]
           : [stmt.iterable.expr];
+      if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+        iterable.push(stmt.second.iterable.expr);
+      }
       for (const part of iterable) {
         if (spanContainsInclusive(part.span, offset)) {
           collectLocalsInExpr(part, offset, analysis, locals);
@@ -1687,6 +1691,12 @@ function collectLocalsInStmt(
         locals.set(stmt.name, forVarBinding(stmt, analysis).binding);
         if (spanContainsInclusive(stmt.nameSpan, offset)) {
           return;
+        }
+        if (stmt.second !== undefined) {
+          locals.set(stmt.second.name, forZipSecondBinding(stmt, analysis).binding);
+          if (spanContainsInclusive(stmt.second.nameSpan, offset)) {
+            return;
+          }
         }
       }
       collectLocalsInBlock(stmt.body, offset, analysis, locals);
@@ -1749,6 +1759,8 @@ function deferredAssignmentSeen(fn: FnDecl, name: string, before: number): boole
               seen(arm.body) || (arm.guard !== undefined && seen(arm.guard)),
           )
         );
+      case "LoopExpr":
+        return seenInBlock(expr.body);
       case "UnaryExpr":
         return seen(expr.operand);
       case "BinaryExpr":
@@ -1785,8 +1797,6 @@ function deferredAssignmentSeen(fn: FnDecl, name: string, before: number): boole
           stmt.target.kind === "VarTarget" &&
           stmt.target.name === name
         );
-      case "LoopStmt":
-        return seenInBlock(stmt.body);
       case "WhileStmt":
         return seen(stmt.cond) || seenInBlock(stmt.body);
       case "ForStmt": {
@@ -1794,6 +1804,9 @@ function deferredAssignmentSeen(fn: FnDecl, name: string, before: number): boole
           stmt.iterable.kind === "range"
             ? [stmt.iterable.start, stmt.iterable.end]
             : [stmt.iterable.expr];
+        if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+          iterable.push(stmt.second.iterable.expr);
+        }
         return iterable.some((part) => seen(part)) || seenInBlock(stmt.body);
       }
       case "ReturnStmt":
@@ -1909,6 +1922,29 @@ function forVarBinding(stmt: ForStmt, analysis: CheckResult | undefined): LocalB
     binding.resolvedType = checkedType;
   }
   return { name: stmt.name, binding };
+}
+
+/**
+ * The zip form's SECOND element binding (`for a, b in xs, ys`): typed by the
+ * checker's forZipTypes, the same way the first binding reads forVarTypes.
+ */
+function forZipSecondBinding(stmt: ForStmt, analysis: CheckResult | undefined): LocalBindingPair {
+  const second = stmt.second!;
+  const checkedType = analysis?.forZipTypes.get(stmt)?.[1];
+  const binding: LocalBinding = {
+    kind: "for",
+    name: second.name,
+    nameSpan: second.nameSpan,
+    isMut: false,
+    typeText:
+      checkedType !== undefined && checkedType.kind !== "error"
+        ? formatRhoType(checkedType)
+        : "unknown",
+  };
+  if (checkedType !== undefined && checkedType.kind !== "error") {
+    binding.resolvedType = checkedType;
+  }
+  return { name: second.name, binding };
 }
 
 /** A destructuring `for (k, v) in m`'s bindings, one per tuple field. */
@@ -2161,6 +2197,8 @@ function findContextInExpr(expr: Expr, offset: number): AstContext | undefined {
       }
       return undefined;
     }
+    case "LoopExpr":
+      return findContextInBlock(expr.body, offset);
     default:
       return undefined;
   }
@@ -2189,8 +2227,6 @@ function findContextInStmt(stmt: Stmt, offset: number): AstContext | undefined {
         if (inObj !== undefined) return inObj;
       }
       return findContextInExpr(stmt.value, offset);
-    case "LoopStmt":
-      return findContextInBlock(stmt.body, offset);
     case "WhileStmt":
       // A `while let` pattern is a context of its own, before the matched
       // expression.
@@ -2567,9 +2603,6 @@ function scopeIndexForFn(
         walkExpr(stmt.init);
         return;
       }
-      case "LoopStmt":
-        walkBlock(stmt.body);
-        return;
       case "WhileStmt":
         // A `while let` header's bindings re-bind every iteration and live in
         // the pattern and the body; the condition never sees them.
@@ -2588,6 +2621,9 @@ function scopeIndexForFn(
           stmt.iterable.kind === "range"
             ? [stmt.iterable.start, stmt.iterable.end]
             : [stmt.iterable.expr];
+        if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+          iterable.push(stmt.second.iterable.expr);
+        }
         for (const part of iterable) walkExpr(part);
         if (stmt.destructure !== undefined) {
           record(
@@ -2596,6 +2632,22 @@ function scopeIndexForFn(
               ...iterable.map((part) => part.span),
             ]),
             forDestructureBindings(stmt, analysis),
+          );
+        } else if (stmt.second !== undefined) {
+          // The zip's two element bindings: each name binds from its own
+          // span on (the other name's span and the iterables are holes), so
+          // hover/completion on `b` answers with the second sequence's
+          // element type.
+          record(
+            regionMinusHoles(stmt.nameSpan.start, stmt.span.end, [
+              stmt.second.nameSpan,
+              ...iterable.map((part) => part.span),
+            ]),
+            [forVarBinding(stmt, analysis)],
+          );
+          record(
+            regionMinusHoles(stmt.second.nameSpan.start, stmt.span.end, iterable.map((part) => part.span)),
+            [forZipSecondBinding(stmt, analysis)],
           );
         } else {
           record(
@@ -2625,6 +2677,12 @@ function scopeIndexForFn(
     switch (expr.kind) {
       case "BlockExpr":
         walkBlock(expr);
+        return;
+      case "LoopExpr":
+        // The loop expression's body is the block its bindings live in: a
+        // `for` (the zip included) or a `let` inside a `loop` initializer
+        // records its scope pieces the way a statement-position one does.
+        walkBlock(expr.body);
         return;
       case "IfExpr":
         // An `if let` header's bindings live in the pattern and the
@@ -2991,6 +3049,9 @@ function buildModuleIndex(module: Module): ModuleIndex {
           claimTerminal(arm.span);
         }
         return;
+      case "LoopExpr":
+        walkBlock(expr.body);
+        return;
       default:
         // Closures, tuples and the rest are opaque to the context walk.
         return;
@@ -3016,9 +3077,6 @@ function buildModuleIndex(module: Module): ModuleIndex {
           walkExpr(stmt.target.object);
         }
         walkExpr(stmt.value);
-        return;
-      case "LoopStmt":
-        walkBlock(stmt.body);
         return;
       case "WhileStmt":
         // A `while let` pattern is a context of its own, before the matched
@@ -8114,6 +8172,9 @@ function collectIdentSpansInExpr(expr: Expr, text: string, out: Span[]): void {
     case "BlockExpr":
       collectIdentSpansInBlock(expr, text, out);
       return;
+    case "LoopExpr":
+      collectIdentSpansInBlock(expr.body, text, out);
+      return;
     case "IfExpr":
       if (expr.letPattern !== undefined) collectIdentSpansInPattern(expr.letPattern, out);
       collectIdentSpansInExpr(expr.cond, text, out);
@@ -8185,9 +8246,6 @@ function collectIdentSpansInStmt(stmt: Stmt, text: string, out: Span[]): void {
       }
       collectIdentSpansInExpr(stmt.value, text, out);
       return;
-    case "LoopStmt":
-      collectIdentSpansInBlock(stmt.body, text, out);
-      return;
     case "WhileStmt":
       if (stmt.letPattern !== undefined) collectIdentSpansInPattern(stmt.letPattern, out);
       collectIdentSpansInExpr(stmt.cond, text, out);
@@ -8198,6 +8256,9 @@ function collectIdentSpansInStmt(stmt: Stmt, text: string, out: Span[]): void {
         stmt.iterable.kind === "range"
           ? [stmt.iterable.start, stmt.iterable.end]
           : [stmt.iterable.expr];
+      if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+        collectIdentSpansInExpr(stmt.second.iterable.expr, text, out);
+      }
       for (const part of iterable) collectIdentSpansInExpr(part, text, out);
       collectIdentSpansInBlock(stmt.body, text, out);
       return;
@@ -8245,9 +8306,6 @@ function collectInterpIdentSpans(module: Module, text: string): Span[] {
         if (stmt.target.kind === "FieldTarget") walkExpr(stmt.target.object);
         walkExpr(stmt.value);
         return;
-      case "LoopStmt":
-        walkBlock(stmt.body);
-        return;
       case "WhileStmt":
         walkExpr(stmt.cond);
         walkBlock(stmt.body);
@@ -8257,6 +8315,9 @@ function collectInterpIdentSpans(module: Module, text: string): Span[] {
           stmt.iterable.kind === "range"
             ? [stmt.iterable.start, stmt.iterable.end]
             : [stmt.iterable.expr];
+        if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+          iterable.push(stmt.second.iterable.expr);
+        }
         for (const part of iterable) walkExpr(part);
         walkBlock(stmt.body);
         return;
@@ -8342,6 +8403,11 @@ function collectIdentSpansInExprShallow(
         else walkBlock(expr.elseBranch);
       }
       return;
+    case "LoopExpr":
+      // The loop expression's body is a block like an if's: its statements
+      // can hold the interpolated string the scan hunts for.
+      walkBlock(expr.body);
+      return;
     case "MatchExpr":
       walkExpr(expr.scrutinee);
       for (const arm of expr.arms) {
@@ -8421,6 +8487,8 @@ export function interpIdentSpanAt(module: Module, text: string, offset: number):
           if (inStmt !== undefined) return inStmt;
         }
         return expr.tail !== undefined ? identAt(expr.tail) : undefined;
+      case "LoopExpr":
+        return identInBlock(expr.body);
       case "IfExpr": {
         const inCond = identAt(expr.cond);
         if (inCond !== undefined) return inCond;
@@ -8469,8 +8537,6 @@ export function interpIdentSpanAt(module: Module, text: string, offset: number):
           if (inObj !== undefined) return inObj;
         }
         return identAt(stmt.value);
-      case "LoopStmt":
-        return identInBlock(stmt.body);
       case "WhileStmt":
         return identAt(stmt.cond) ?? identInBlock(stmt.body);
       case "ForStmt": {
@@ -8478,6 +8544,9 @@ export function interpIdentSpanAt(module: Module, text: string, offset: number):
           stmt.iterable.kind === "range"
             ? [stmt.iterable.start, stmt.iterable.end]
             : [stmt.iterable.expr];
+        if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+          iterable.push(stmt.second.iterable.expr);
+        }
         for (const part of iterable) {
           const inPart = identAt(part);
           if (inPart !== undefined) return inPart;
@@ -9164,6 +9233,9 @@ function collectKindsInExpr(expr: Expr, kinds: OccurrenceKinds): void {
     case "BlockExpr":
       collectKindsInBlock(expr, kinds);
       return;
+    case "LoopExpr":
+      collectKindsInBlock(expr.body, kinds);
+      return;
     case "IfExpr":
       if (expr.letPattern !== undefined) collectKindsInPattern(expr.letPattern, kinds);
       collectKindsInExpr(expr.cond, kinds);
@@ -9208,9 +9280,6 @@ function collectKindsInStmt(stmt: Stmt, kinds: OccurrenceKinds): void {
       else collectKindsInExpr(stmt.target.object, kinds);
       collectKindsInExpr(stmt.value, kinds);
       return;
-    case "LoopStmt":
-      collectKindsInBlock(stmt.body, kinds);
-      return;
     case "WhileStmt":
       if (stmt.letPattern !== undefined) collectKindsInPattern(stmt.letPattern, kinds);
       collectKindsInExpr(stmt.cond, kinds);
@@ -9218,11 +9287,15 @@ function collectKindsInStmt(stmt: Stmt, kinds: OccurrenceKinds): void {
       return;
     case "ForStmt":
       kinds.plainBindings.add(stmt.nameSpan.start);
+      if (stmt.second !== undefined) kinds.plainBindings.add(stmt.second.nameSpan.start);
       if (stmt.iterable.kind === "range") {
         collectKindsInExpr(stmt.iterable.start, kinds);
         collectKindsInExpr(stmt.iterable.end, kinds);
       } else {
         collectKindsInExpr(stmt.iterable.expr, kinds);
+      }
+      if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+        collectKindsInExpr(stmt.second.iterable.expr, kinds);
       }
       collectKindsInBlock(stmt.body, kinds);
       return;
@@ -10247,9 +10320,6 @@ function lintBindingsInStmt(stmt: Stmt, out: LintBinding[]): void {
       else if (stmt.target.kind === "IndexTarget") lintBindingsInExpr(stmt.target.index, out);
       lintBindingsInExpr(stmt.value, out);
       return;
-    case "LoopStmt":
-      lintBindingsInBlock(stmt.body, out);
-      return;
     case "WhileStmt":
       if (stmt.letPattern !== undefined) lintBindingsInPattern(stmt.letPattern, out);
       lintBindingsInExpr(stmt.cond, out);
@@ -10264,11 +10334,17 @@ function lintBindingsInStmt(stmt: Stmt, out: LintBinding[]): void {
       if (stmt.indexName !== undefined && stmt.indexNameSpan !== undefined) {
         out.push({ name: stmt.indexName, nameSpan: stmt.indexNameSpan, kind: "local" });
       }
+      if (stmt.second !== undefined) {
+        out.push({ name: stmt.second.name, nameSpan: stmt.second.nameSpan, kind: "local" });
+      }
       if (stmt.iterable.kind === "range") {
         lintBindingsInExpr(stmt.iterable.start, out);
         lintBindingsInExpr(stmt.iterable.end, out);
       } else {
         lintBindingsInExpr(stmt.iterable.expr, out);
+      }
+      if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+        lintBindingsInExpr(stmt.second.iterable.expr, out);
       }
       lintBindingsInBlock(stmt.body, out);
       return;
@@ -10285,6 +10361,9 @@ function lintBindingsInStmt(stmt: Stmt, out: LintBinding[]): void {
 
 function lintBindingsInExpr(expr: Expr, out: LintBinding[]): void {
   switch (expr.kind) {
+    case "LoopExpr":
+      lintBindingsInBlock(expr.body, out);
+      return;
     case "UnaryExpr":
       lintBindingsInExpr(expr.operand, out);
       return;
@@ -10548,9 +10627,6 @@ function lintStmt(stmt: Stmt, doc: AnalysisDoc, out: Diagnostic[]): void {
       lintExpr(stmt.value, doc, out);
       lintCycleAssignment(stmt, doc, out);
       return;
-    case "LoopStmt":
-      lintBlock(stmt.body, doc, out);
-      return;
     case "WhileStmt":
       lintExpr(stmt.cond, doc, out);
       lintBlock(stmt.body, doc, out);
@@ -10561,6 +10637,9 @@ function lintStmt(stmt: Stmt, doc: AnalysisDoc, out: Diagnostic[]): void {
         lintExpr(stmt.iterable.end, doc, out);
       } else {
         lintExpr(stmt.iterable.expr, doc, out);
+      }
+      if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+        lintExpr(stmt.second.iterable.expr, doc, out);
       }
       lintBlock(stmt.body, doc, out);
       return;
@@ -10627,6 +10706,9 @@ function lintExpr(expr: Expr, doc: AnalysisDoc, out: Diagnostic[]): void {
         if (arm.guard !== undefined) lintExpr(arm.guard, doc, out);
         lintExpr(arm.body, doc, out);
       }
+      return;
+    case "LoopExpr":
+      lintBlock(expr.body, doc, out);
       return;
     case "ClosureExpr":
       lintBlock(expr.body, doc, out);
@@ -11011,6 +11093,9 @@ function hintBlockLets(block: BlockExpr, doc: AnalysisDoc, out: InlayHint[]): vo
         hintExprAll(stmt.iterable.end, doc, out);
       } else {
         hintExprAll(stmt.iterable.expr, doc, out);
+      }
+      if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+        hintExprAll(stmt.second.iterable.expr, doc, out);
       }
       hintBlockLets(stmt.body, doc, out);
     } else if (stmt.kind === "ReturnStmt" && stmt.value !== undefined) {
@@ -11925,7 +12010,6 @@ const STMT_KINDS = new Set([
   "LetStmt",
   "AssignStmt",
   "WhileStmt",
-  "LoopStmt",
   "ForStmt",
   "ReturnStmt",
   "BreakStmt",
@@ -12532,6 +12616,9 @@ function collectCallsInExpr(expr: Expr, out: CallExpr[]): void {
     case "BlockExpr":
       collectCallsInBlock(expr, out);
       return;
+    case "LoopExpr":
+      collectCallsInBlock(expr.body, out);
+      return;
     case "IfExpr":
       collectCallsInExpr(expr.cond, out);
       collectCallsInBlock(expr.thenBranch, out);
@@ -12577,15 +12664,15 @@ function collectCallsInStmt(stmt: Stmt, out: CallExpr[]): void {
       collectCallsInExpr(stmt.cond, out);
       collectCallsInBlock(stmt.body, out);
       return;
-    case "LoopStmt":
-      collectCallsInBlock(stmt.body, out);
-      return;
     case "ForStmt":
       if (stmt.iterable.kind === "range") {
         collectCallsInExpr(stmt.iterable.start, out);
         collectCallsInExpr(stmt.iterable.end, out);
       } else {
         collectCallsInExpr(stmt.iterable.expr, out);
+      }
+      if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+        collectCallsInExpr(stmt.second.iterable.expr, out);
       }
       collectCallsInBlock(stmt.body, out);
       return;
@@ -13203,16 +13290,23 @@ function collectFreeReads(doc: AnalysisDoc, fn: FnDecl, region: ExtractedRegion,
       case "ExprStmt":
       case "ReturnStmt": {
         const expr = stmt.kind === "ExprStmt" ? stmt.expr : stmt.value;
-        if (expr !== undefined) collectIdentSpansInExpr(expr, doc.text, useSpans);
+        if (expr !== undefined) {
+          // A statement-position `loop` is an expression now: its body's
+          // statements recurse through walkStmt (their declarations and uses
+          // answer the way a while body's do), its tail stays the ordinary
+          // ident walk.
+          if (expr.kind === "LoopExpr") {
+            for (const inner of expr.body.stmts) walkStmt(inner);
+            if (expr.body.tail !== undefined) collectIdentSpansInExpr(expr.body.tail, doc.text, useSpans);
+            return;
+          }
+          collectIdentSpansInExpr(expr, doc.text, useSpans);
+        }
         return;
       }
       case "WhileStmt":
         if (stmt.letPattern !== undefined) walkPattern(stmt.letPattern);
         collectIdentSpansInExpr(stmt.cond, doc.text, useSpans);
-        for (const inner of stmt.body.stmts) walkStmt(inner);
-        if (stmt.body.tail !== undefined) collectIdentSpansInExpr(stmt.body.tail, doc.text, useSpans);
-        return;
-      case "LoopStmt":
         for (const inner of stmt.body.stmts) walkStmt(inner);
         if (stmt.body.tail !== undefined) collectIdentSpansInExpr(stmt.body.tail, doc.text, useSpans);
         return;
@@ -13224,6 +13318,9 @@ function collectFreeReads(doc: AnalysisDoc, fn: FnDecl, region: ExtractedRegion,
           collectIdentSpansInExpr(stmt.iterable.end, doc.text, useSpans);
         } else {
           collectIdentSpansInExpr(stmt.iterable.expr, doc.text, useSpans);
+        }
+        if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
+          collectIdentSpansInExpr(stmt.second.iterable.expr, doc.text, useSpans);
         }
         for (const inner of stmt.body.stmts) walkStmt(inner);
         if (stmt.body.tail !== undefined) collectIdentSpansInExpr(stmt.body.tail, doc.text, useSpans);
@@ -13491,13 +13588,15 @@ function stmtContainsReturn(stmt: Stmt): boolean {
       return exprContainsReturn(stmt.expr);
     case "WhileStmt":
       return exprContainsReturn(stmt.cond) || blockContainsReturn(stmt.body);
-    case "LoopStmt":
-      return blockContainsReturn(stmt.body);
     case "ForStmt":
       return (
         (stmt.iterable.kind === "range"
           ? exprContainsReturn(stmt.iterable.start) || exprContainsReturn(stmt.iterable.end)
-          : exprContainsReturn(stmt.iterable.expr)) || blockContainsReturn(stmt.body)
+          : exprContainsReturn(stmt.iterable.expr)) ||
+        (stmt.second !== undefined &&
+          stmt.second.iterable.kind === "expr" &&
+          exprContainsReturn(stmt.second.iterable.expr)) ||
+        blockContainsReturn(stmt.body)
       );
     default:
       return false;
@@ -13508,6 +13607,8 @@ function exprContainsReturn(expr: Expr): boolean {
   switch (expr.kind) {
     case "BlockExpr":
       return blockContainsReturn(expr);
+    case "LoopExpr":
+      return blockContainsReturn(expr.body);
     case "IfExpr":
       return (
         exprContainsReturn(expr.cond) ||
@@ -13575,6 +13676,12 @@ function loopExitRefusal(stmts: Stmt[], tail: Expr | undefined): string | undefi
       }
       return undefined;
     }
+    if (expr.kind === "LoopExpr") {
+      // The loop expression is a loop of the selection: its label joins the
+      // scope its body's jumps resolve against.
+      const inner = expr.label !== undefined ? [...loops, expr.label] : loops;
+      return walkBlock(expr.body, inner);
+    }
     for (const child of childExprs(expr)) {
       const refused = walkExpr(child, loops);
       if (refused !== undefined) return refused;
@@ -13596,7 +13703,6 @@ function loopExitRefusal(stmts: Stmt[], tail: Expr | undefined): string | undefi
       case "ContinueStmt":
         return jumpRefusal(stmt.label, loops);
       case "WhileStmt":
-      case "LoopStmt":
       case "ForStmt": {
         const inner = stmt.label !== undefined ? [...loops, stmt.label] : loops;
         const cond =

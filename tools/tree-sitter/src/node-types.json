@@ -64,6 +64,10 @@
         "named": true
       },
       {
+        "type": "loop_expression",
+        "named": true
+      },
+      {
         "type": "map_literal",
         "named": true
       },
@@ -642,6 +646,10 @@
           "named": true
         },
         {
+          "type": "loop_expression",
+          "named": true
+        },
+        {
           "type": "match_expression",
           "named": true
         }
@@ -663,6 +671,16 @@
         "types": [
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_expression",
             "named": true
           }
         ]
@@ -866,6 +884,10 @@
           },
           {
             "type": "integer_literal",
+            "named": true
+          },
+          {
+            "type": "loop_expression",
             "named": true
           },
           {
@@ -1577,6 +1599,20 @@
             "named": true
           }
         ]
+      },
+      "second_iterable": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          },
+          {
+            "type": "range_expression",
+            "named": true
+          }
+        ]
       }
     }
   },
@@ -1998,6 +2034,22 @@
     }
   },
   {
+    "type": "loop_expression",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "loop_statement",
     "named": true,
     "fields": {
@@ -2013,7 +2065,7 @@
       },
       "label": {
         "multiple": false,
-        "required": false,
+        "required": true,
         "types": [
           {
             "type": "identifier",

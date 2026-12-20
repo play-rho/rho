@@ -275,6 +275,14 @@ interface VerifyFrame {
   i: number;
   /** Whether control cannot continue past this list. */
   terminated: boolean;
+  /**
+   * Whether a `brk` ran on the path that terminated this list — the mark a
+   * loop's body leaves when EVERY path exited through `break`. A brk lands
+   * AFTER the loop (control passes it), unlike a `return` (the function) or
+   * a `continue` (the loop head), so the loop's successor stays reachable
+   * and the enclosing frame must not count as terminated.
+   */
+  sawBrk: boolean;
   /** The frame that spawned this one; undefined for the root frame. */
   parent: VerifyFrame | undefined;
   /** How the parent consumes this frame's result. */
@@ -1746,7 +1754,8 @@ class RcVerifier {
    */
   private walk(rootInstrs: IrInstr[]): { terminated: boolean } {
     const stack: VerifyFrame[] = [
-      { instrs: rootInstrs, i: 0, terminated: false, parent: undefined, onDone: undefined },
+      { instrs: rootInstrs, i: 0, terminated: false,
+        sawBrk: false, parent: undefined, onDone: undefined },
     ];
     let result: { terminated: boolean } | undefined;
 
@@ -1760,7 +1769,7 @@ class RcVerifier {
 
       // Frame exhausted: fold its result into the parent, or return it.
       if (fr.i >= fr.instrs.length) {
-        const res = { terminated: fr.terminated };
+        const res = { terminated: fr.terminated, sawBrk: fr.sawBrk };
         stack.pop();
         if (fr.parent === undefined) {
           result = res;
@@ -2051,6 +2060,7 @@ class RcVerifier {
             instrs: instr.then,
             i: 0,
             terminated: false,
+            sawBrk: false,
             parent: fr,
             onDone: { kind: "ifThen", instr, savedState: entryState },
           });
@@ -2062,6 +2072,7 @@ class RcVerifier {
             instrs: instr.condInstrs,
             i: 0,
             terminated: false,
+            sawBrk: false,
             parent: fr,
             onDone: { kind: "whileCond", instr },
           });
@@ -2077,6 +2088,7 @@ class RcVerifier {
             instrs: instr.body,
             i: 0,
             terminated: false,
+            sawBrk: false,
             parent: fr,
             onDone: { kind: "scopeBody" },
           });
@@ -2091,6 +2103,11 @@ class RcVerifier {
           break;
 
         case "brk":
+          fr.terminated = true;
+          // The break lands AFTER its loop: the loop's successor stays
+          // reachable (see VerifyFrame.sawBrk).
+          fr.sawBrk = true;
+          break;
         case "continue":
         case "leaveBlock":
           fr.terminated = true;
@@ -2126,7 +2143,11 @@ class RcVerifier {
    * spawn the next phase (the `if`'s else branch, the `while`'s body) or
    * merge the branch states per the recursive formulation.
    */
-  private resumeChild(child: VerifyFrame, res: { terminated: boolean }, stack: VerifyFrame[]): void {
+  private resumeChild(
+    child: VerifyFrame,
+    res: { terminated: boolean; sawBrk: boolean },
+    stack: VerifyFrame[],
+  ): void {
     const parent = child.parent!;
     const job = child.onDone!;
     switch (job.kind) {
@@ -2140,6 +2161,7 @@ class RcVerifier {
           instrs: job.instr.else,
           i: 0,
           terminated: false,
+          sawBrk: false,
           parent,
           onDone: {
             kind: "ifElse",
@@ -2183,6 +2205,7 @@ class RcVerifier {
           instrs: job.instr.body,
           i: 0,
           terminated: false,
+          sawBrk: false,
           parent,
           onDone: { kind: "whileBody", instr: job.instr, entryState },
         });
@@ -2202,9 +2225,15 @@ class RcVerifier {
           }
           this.state.clear();
           for (const [k, v] of merged) this.state.set(k, v);
+        } else if (res.sawBrk) {
+          // Every path left through `break`: a break lands AFTER the loop,
+          // so the loop's successor stays reachable — the loop-carried merge
+          // above is the honest answer (the entry state keeps the bookkeeping
+          // defined for the zero-iteration path, the body's exit state for
+          // the path a break carried out).
         } else {
-          // The body always terminates (every path returns, breaks, or
-          // continues): control never passes the loop, so the enclosing
+          // The body always terminates (every path returns or continues,
+          // none breaks): control never passes the loop, so the enclosing
           // scope terminates too. The tail-recursion pass wraps whole
           // function bodies in such loops; restoring the entry state keeps
           // the bookkeeping defined for the (unreachable) code after it.

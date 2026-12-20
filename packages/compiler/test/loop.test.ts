@@ -9,14 +9,18 @@ import {
   parse,
 } from "../src/index.js";
 
-// `loop { BODY }` — the divergence loop:
-// - `loop` is a keyword; a body with no `break` (closures excluded) is PROVEN
-//   diverging: code after it in the block is unreachable, and a function or
-//   closure ending in such a loop owes no tail return.
+// `loop { BODY }` — the divergence loop, an expression:
+// - `loop` is an expression like `if` and `match`; its value is the join of
+//   its break exits (`break EXPR;` hands EXPR out, a bare `break` contributes
+//   unit, all exits agree), and a loop no break targets answers the expected
+//   type — the never-observed law. A body with no `break` anywhere (closures
+//   excluded) is PROVEN diverging: code after it in the block is unreachable,
+//   and a function or closure ending in such a loop owes no tail return.
 // - Labels (`outer: loop { ... }`) and labeled `break`/`continue` resolve
-//   through the same machinery `while` and `for` use.
-// - `loop` is a statement, not an expression: expression position is refused
-//   with a message naming the loop-exit spellings.
+//   through the same machinery `while` and `for` use; a labeled break never
+//   carries a value. A lone identifier between `break` and the semicolon
+//   resolves as a label when an enclosing loop carries it, and otherwise it
+//   is the value the break hands out.
 //
 // Every program compiles through the real pipeline, runs in-process, returns
 // an exact value and ends with zero live objects.
@@ -121,24 +125,35 @@ describe("loop: labels and nested exits", () => {
 });
 
 describe("loop: divergence law edges", () => {
-  it("a loop WITH a break keeps the tail-return law", () => {
+  it("a loop whose only exit is a bare break hands out unit", () => {
+    // The join of the loop's exits is unit (the bare break), so the tail
+    // refuses to answer i32.
     const result = check("fn f() -> i32 {\n  loop {\n    break;\n  }\n}\nfn main() -> i32 { 0 }\n");
     assert.ok(
       result.diagnostics.some((d) =>
-        d.message === "function 'f' must return a value of type 'i32'"),
+        d.message === "function body: expected 'i32', found 'unit'"),
       JSON.stringify(result.diagnostics),
     );
   });
 
-  it("a break in a nested INNER loop does not prove the outer diverges", () => {
+  it("a break in a nested INNER loop leaves the outer loop proven diverging", () => {
+    // The inner break exits the inner loop; no break targets the outer one,
+    // so the outer never falls out and owes no tail return — the resolved
+    // break targets answer exactly, the same law the loop's own type uses.
     const result = check(
       "fn f() -> i32 {\n  loop {\n    loop {\n      break;\n    }\n  }\n}\nfn main() -> i32 { 0 }\n",
     );
-    assert.ok(
-      result.diagnostics.some((d) =>
-        d.message === "function 'f' must return a value of type 'i32'"),
-      "the inner break exits the inner loop, so the outer can still fall out",
-    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  });
+
+  it("a loop beside other statements is a discarded statement; the body owes its return", () => {
+    // A loop FOLLOWED by a statement is the discarded-expression form (the
+    // conservative divergence scan governs the must-return law); a loop at
+    // block end is the tail, so it answers the function's return type.
+    const result = check("fn f() -> i32 {\n  loop {\n    break 3;\n  }\n  0\n}\nfn main() -> i32 { f() }\n");
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const result2 = check("fn f() -> i32 {\n  let x = 1;\n  loop {\n    break 3;\n  }\n}\nfn main() -> i32 { 0 }\n");
+    assert.equal(result2.ok, true, JSON.stringify(result2.diagnostics));
   });
 
   it("a break inside a closure does not count against the enclosing loop", () => {
@@ -179,33 +194,45 @@ describe("loop: divergence law edges", () => {
 });
 
 describe("loop: refusals, exactly worded", () => {
-  it("expression position names the statement-only law", () => {
-    expectDiag(
-      "fn main() -> i32 {\n  let v = loop { break; };\n  v\n}\n",
-      "'loop' is a statement, not an expression — a loop produces no value; run it in statement position and leave it with 'break' or 'return'",
-      "E0100",
-      29,
-    );
-  });
-
   it("`loop` as an identifier is the keyword rule now", () => {
     expectDiag("fn main() -> i32 {\n  let loop = 1;\n  0\n}\n", "expected variable name, found 'loop'", "E0100");
   });
 
-  it("a labeled break names no loop without the label", () => {
+  it("a lone identifier that names no label speaks in the label voice", () => {
     expectDiag(
       "fn main() -> i32 {\n  loop {\n    break missing;\n  }\n}\n",
-      "'break' label 'missing' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it",
+      "'break' label 'missing' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out",
       "E0200",
     );
   });
 
-  it("`break 5` names the no-value law", () => {
+  it("a `break` with a value inside a `while` names the loop spelling", () => {
     expectDiag(
-      "fn main() -> i32 {\n  loop {\n    break 5;\n  }\n}\n",
-      "expected ';' after 'break' — a 'break' exits without a value; 'return EXPR' hands one out, found '5'",
-      "E0100",
+      "fn main() -> i32 {\n  while true {\n    break 5;\n  }\n}\n",
+      "a 'break' with a value needs a 'loop': 'while' and 'for' exit with no value — hand the result out of 'loop { ... break EXPR; ... }'",
+      "E0200",
     );
+  });
+
+  it("two breaks of different types refuse naming the join law", () => {
+    expectDiag(
+      "fn main() -> i32 {\n  let v = loop {\n    if true { break 1; }\n    break \"s\";\n  };\n  v\n}\n",
+      "'break' value: expected 'i32', found 'string'",
+      "E0200",
+    );
+  });
+
+  it("a bare break beside a valued break refuses: every exit agrees", () => {
+    expectDiag(
+      "fn main() -> i32 {\n  let v = loop {\n    if true { break 1; }\n    break;\n  };\n  v\n}\n",
+      "this 'break' exits with no value (unit), but an earlier 'break' handed out 'i32' — every exit of a 'loop' must agree on the value it hands out",
+      "E0200",
+    );
+  });
+
+  it("`break 5;` is the value form now, inside a loop", () => {
+    const result = check("fn main() -> i32 {\n  let v = loop { break 5; };\n  v\n}\n");
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   });
 
   it("a duplicate label is refused like on while/for", () => {

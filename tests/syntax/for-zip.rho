@@ -1,0 +1,61 @@
+// title: for a, b in xs, ys — the zip form, two sequences position-wise
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test.suiteNew();
+
+  // Two array sides: the header's two names are the element bindings, one
+  // per sequence, walked position-wise to the shorter side.
+  let xs = [1, 2, 3];
+  let ys = [10, 20];
+  let mut acc = 0;
+  for a, b in xs, ys {
+    acc += a * b;
+  }
+  let s = test.eqI32(s, "the zip walks both sequences to the shorter side", 50, acc);
+
+  // Each side keeps its single-sequence law: the string side decodes in
+  // place, the array side reads its entry length.
+  let mut scalars = 0;
+  let mut total = 0;
+  for c, n in "ab", [5, 5, 5, 5, 5] {
+    scalars += 1;
+    total += n;
+  }
+  let s = test.eqI32(s, "the string side decodes in place beside the array", 10, total);
+  let s = test.eqI32(s, "two scalars, the string side's own count", 2, scalars);
+
+  // Both sides evaluate once, in order, at loop entry: the log records the
+  // two constructions before the one iteration's mark.
+  let mut log = "";
+  let mk = fn(tag: string) -> Array[i32] {
+    log += tag;
+    return [1];
+  };
+  for a, b in mk("1"), mk("2") {
+    log += ".";
+  }
+  let s = test.eqStr(s, "both sequences evaluate once, in order", "12.", log);
+
+  // Labels, continue and _ compose as on the single-sequence forms.
+  let mut picked = 0;
+  let mut passes = 0;
+  outer: for a, b in [1, 2, 3], [10, 20, 30] {
+    passes += 1;
+    if a == 2 {
+      continue outer;
+    }
+    picked += b;
+  }
+  let s = test.eqI32(s, "labels and continue compose with the zip", 43, picked + passes);
+
+  let mut wild = 0;
+  for a, _ in [4, 5], [0, 0] {
+    wild += a;
+  }
+  let s = test.eqI32(s, "either binding may be _", 9, wild);
+
+  println(test.report(s));
+  test.exitCode(s)
+}

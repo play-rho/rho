@@ -1139,7 +1139,7 @@ the declaration line.
   the standard conservative definite-assignment rules: an assignment in one `if` branch
   leaves the binding unassigned at the join unless BOTH branches assign it (a branch
   that always returns, breaks or continues contributes nothing to the join), an
-  assignment inside a `while` or `for` body is never
+  assignment inside a `while`, `loop` or `for` body is never
   definite at the loop's exit, and a compound assignment (`x += 1`) is a read, not an
   initialization. Capturing the binding in a closure before its assignment is the same
   use error. A null slot therefore never flows into a reference-counted path; the
@@ -1198,6 +1198,19 @@ the declaration line.
     an error, because the range's counter already is the loop variable. The index and
     the element may be `_`, and the index composes with pair destructuring:
     `for i, (k, v) in m`, or `for _, (k, v) in m` when only the pair is wanted.
+  - `for a, b in xs, ys` is the zip form: two sequences iterated position-wise, to
+    the shorter side. The comma after the first sequence is what separates it from
+    the index form above — with two sequences the header's two names are the two
+    element bindings, one per sequence (no index is bound). Both collection
+    expressions evaluate once, in order, at loop entry, and each side keeps its own
+    single-sequence law: an `Array` or `Bytes` side reads its entry length, a `Map`
+    or `Set` side walks the live table with the fail-fast modification rule above
+    (a dead slot skips that side alone, so the pair the body sees is always both
+    sides' next yielded element), a string side decodes in place. Ranges and fixed
+    arrays do not zip — a range's counter is its own loop variable and a fixed
+    array's `for` unrolls element-wise — and a third sequence is refused: walk it
+    in a nested loop or through std/iter. The one `mut`
+    (`for mut a, b in xs, ys`) relaxes both element bindings.
   - The loop variable is a fresh immutable binding per iteration. The
     header may relax it: `for mut x in xs` (and `for mut (k, v) in m`)
     declares the element bindings mutable, so the body may write through
@@ -1214,7 +1227,10 @@ the declaration line.
   the `label: while ...` spelling); and a label must be unique among the loops
   enclosing it — two sibling loops may share a name, a same-named loop nested inside
   another is rejected. Labels never reach across a closure boundary: a closure body
-  starts with an empty label stack. There is no `break value` form.
+  starts with an empty label stack. A lone identifier between `break` and the
+  semicolon is a label when an enclosing loop carries it (`break outer;`), and
+  otherwise the value the break hands out (`break found;`) — a labeled break never
+  carries a value.
 - Destructuring: `let (a, b) = t;` binds the elements of a tuple value positionally.
   Patterns nest (`let (a, (b, c)) = t;`), every element is a name or `_`, all bindings
   are immutable (`let mut (a, b) = ...` is rejected), the arity must match the tuple's
@@ -1225,28 +1241,38 @@ the declaration line.
 
 ### `loop`
 
-`loop { BODY }` is the loop with no condition: it runs `BODY` from one pass to the
-next, and the only ways out are `break`, `return`, a trap — or nothing, which is the
-point. It takes a label exactly like `while` and `for` (`outer: loop { ... }`), and
-`break`/`continue` resolve through the same label machinery.
+`loop { BODY }` is the loop with no condition, and — unlike `while` — an expression
+like `if` and `match`: it reads in initializer, argument and tail positions, and
+statement position is the ordinary expression statement (the value is discarded). It
+runs `BODY` from one pass to the next, and the only ways out are `break`, `return`, a
+trap — or nothing, which is the point. It takes a label exactly like `while` and
+`for` (`outer: loop { ... }`), and `break`/`continue` resolve through the same label
+machinery. A labeled break never carries a value: `break outer;` exits contributing
+unit, so a value hands out of the innermost `loop` only.
 
-The law that makes it more than `while true` is **divergence typing**: a `loop` whose
-body contains no `break` can never fall out, so the checker PROVES the loop diverges
-and treats it like a `return` for everything downstream — the statements after it in
-the same block are unreachable, and a function or closure whose body ends in such a
-loop owes no tail return, exactly as if it ended in a `return`. No `never` type is
-materialized: the value after a proven-diverging loop is never observed, and the
-enclosing block types as its expected type through the same rule the other diverging
-forms use. The proof is conservative: a `break` anywhere in the body — nested in an
-inner loop, an `if`, a `match` arm or a guard — keeps an exit possible and no
-divergence is proven; closures are excluded from the scan, because a closure's `break`
-targets the closure's own loops, never an enclosing one.
+The **break value** is the loop expression's own law: every `break EXPR;` targeting
+the loop hands `EXPR` out, every bare `break;` contributes unit, and all exits must
+agree — the loop's value is the join of its break exits, unified against the first
+contribution (two different exit types are one error naming the law).
+`let found = loop { ... break x; ... };` is the shape. A break with a value inside a
+`while` or a `for` is refused — only a `loop` hands a value out.
 
-`loop` is a statement, not an expression: it produces no value (there is no `break
-value` form — hand a result out with `return EXPR`, or accumulate it in a mutable
-binding the loop updates). The lowering is the ordinary `while` shape with a
-constant-true condition — no new IR, runtime function or RC shape — and the formatter
-prints `loop` and its label back.
+When no break targets the loop, its value is never observed: the expression answers
+the expected type (unit where there is none), the same never-observed law the other
+diverging forms use. This is also what makes **divergence typing** exact: the
+checker PROVES a loop diverges when no `break` targets it — every `break` in the
+body belongs to an inner loop — and treats it like a `return` for everything
+downstream: the statements after it in the same block are unreachable, and a
+function or closure whose body ends in such a loop owes no tail return, exactly as
+if it ended in a `return`. No `never` type is materialized; the enclosing block
+types as its expected type through the same rule the other diverging forms use.
+Closures are excluded from the scan, because a closure's `break` targets the
+closure's own loops, never an enclosing one.
+
+The lowering is the ordinary `while` shape with a constant-true condition — the
+break value rides a loop-result local (the break site stores, the loop's join reads
+after the `while`), so no new IR, runtime function or RC shape exists — and the
+formatter prints `loop`, its label and its break values back.
 
 ### Operators and precedence
 
