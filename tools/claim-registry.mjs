@@ -4509,6 +4509,12 @@ fn main() -> i32 {
   ["fn/defaults-generic-method-enum",
     'enum Shade {\n  Pale,\n  Deep(i32),\n}\n\nfn id[T](x: T, pad: i32 = 0) -> T {\n  x\n}\n\nstruct Counter {\n  n: i32,\n}\n\nimpl Counter {\n  fn bump(self, step: i32 = 2) -> Counter {\n    Counter { n: self.n + step }\n  }\n}\n\nfn score(c: Shade = Shade.Deep(5)) -> i32 {\n  match c {\n    Shade.Pale => 1,\n    Shade.Deep(n) => n,\n  }\n}\n\nfn main() -> i32 {\n  if id(41) != 41 { return 1; }\n  if id[i64](41i64, 1) != 41 { return 2; }\n  let a = Counter { n: 5 }.bump();\n  let b = Counter { n: 5 }.bump(4);\n  if a.n != 7 { return 3; }\n  if b.n != 9 { return 4; }\n  if score() != 5 { return 5; }\n  if score(Shade.Deep(9)) != 9 { return 6; }\n  return 0;\n}\n',
     "", 0],
+  // The constant law's refusal: a default that calls a runtime function has
+  // no compile-time value to inline into the omitting call sites, so the
+  // checker refuses the declaration (E0200, the constant-expression voice).
+  ["fn/defaults-non-constant-reject",
+    'fn side() -> i32 {\n  1\n}\n\nfn f(x: i32 = side()) -> i32 {\n  x\n}\n\nfn main() -> i32 {\n  f()\n}\n',
+    "COMPILE-REJECT constant expression", 0],
   // ---- function overloads ----
   // Two candidates, two call sites: each call lands on the member whose exact
   // parameter types match (the i32 member and the string member return

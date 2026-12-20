@@ -852,6 +852,7 @@ registry disagree, so the page cannot drift from the probes.
 
 - `fn/defaults-omit-and-pass`
 - `fn/defaults-generic-method-enum`
+- `fn/defaults-non-constant-reject`
 
 ## ovl
 
