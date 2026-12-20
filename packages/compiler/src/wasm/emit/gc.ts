@@ -1,11 +1,12 @@
 // The cycle collector's bodies (push, pop, trailer, child, walk, dispose, collect, reset), moved verbatim from wasm/emit.ts.
 
-import { ALLOC_LOG_BASE, ALLOC_LOG_CAP, ALLOC_LOG_TOMB, ALLOC_LOG_USED, FREE_HEADS, FREE_LIST_CLASSES, GC_COLOR_BLACK, GC_COLOR_GRAY, GC_KIND_ENUM, GC_KIND_PLAIN, GC_REG_BYTES, GC_STATE_DEAD, GC_STATE_UNLINKED, GC_WORK_INIT_CAP, GLOBAL_HEAP_PTR, GLOBAL_LIVE_OBJECTS, HT_CAP, HT_CTRL_LIVE, HT_DATA, HT_SLOT_CTRL, HT_SLOT_KEY, HT_SLOT_SIZE_FIELD, HT_SLOT_VAL, STR_CAP, STR_CAP_MASK, STR_DATA } from "./layout.js";
+import { ALLOC_LOG_BASE, ALLOC_LOG_CAP, ALLOC_LOG_TOMB, ALLOC_LOG_USED, DROP_STACK_BASE, DROP_STACK_CAP, DROP_STACK_TOP, FREE_HEADS, FREE_LIST_CLASSES, GC_COLOR_BLACK, GC_COLOR_GRAY, GC_KIND_ENUM, GC_KIND_PLAIN, GC_REG_BYTES, GC_STATE_DEAD, GC_STATE_UNLINKED, GC_WORK_INIT_CAP, GLOBAL_HEAP_PTR, GLOBAL_LIVE_OBJECTS, HT_CAP, HT_CTRL_LIVE, HT_DATA, HT_SLOT_CTRL, HT_SLOT_KEY, HT_SLOT_SIZE_FIELD, HT_SLOT_VAL, STR_CAP, STR_CAP_MASK, STR_DATA } from "./layout.js";
+import { TRACE_STACK_BASE, TRACE_STACK_CAPACITY, TRACE_STACK_COUNT } from "../../ir.js";
 import { ARRAY_BYTE_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_PREFIX_0FC, OP_RETURN, SUB_MEMORY_COPY, SUB_MEMORY_FILL } from "./ops.js";
 import { ByteWriter, ValType } from "../encoder.js";
 import { FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_GC_CHILD, FN_RHO_GC_DISPOSE_ONE, FN_RHO_GC_POP, FN_RHO_GC_PUSH, FN_RHO_GC_TRAILER, FN_RHO_GC_WALK } from "./ordinals.js";
-import { allocLogEmit, gcCollectEmit, gcEmit, gcRawHeads, gcShapesBase, globalGcHead, globalGcWorkBase, globalGcWorkCap, globalGcWorkTop, heapBase, rt } from "./state.js";
+import { allocLogEmit, gcCollectEmit, gcEmit, gcRawHeads, gcShapesBase, globalGcHead, globalGcWorkBase, globalGcWorkCap, globalGcWorkTop, heapBase, rt, traceEmit } from "./state.js";
 import { emitAllocLogRemoveCall, emitBumpPath, emitDropBufferPush, emitFreeListPush } from "./alloc.js";
 import { encodeLocals } from "./typetable.js";
 
@@ -975,7 +976,14 @@ export /**
  * back to `heapStart`, both free-list head tables emptied (the reserved
  * object table, and the gc build's static raw table), and (when the build
  * carries them) the collector's scratch-stack cells and the alloc-log table
- * cells zeroed so the next use re-reserves — and the rewound heap span
+ * cells zeroed so the next use re-reserves — and the disposal walk's stack
+ * cells too (the debug build's shadow-stack cells with them), because their
+ * region sits in the heap the rewind hands back out: a stale base with a
+ * stale capacity sends the push's fast path (`top < cap`) writing entries
+ * straight into whatever the fresh bump allocates there — round two's own
+ * blocks — corrupting their headers, counts and trailers while block writes
+ * shred the entries themselves (the repeat-after-reset law's leak: two of
+ * thirty-two objects survived the next collect). And the rewound heap span
  * itself zeroed, because every lazily-initialized bump region reads the
  * bump law's zero-above-the-pointer on its next reservation and a rewind
  * that left the previous round's words in place would hang the first
@@ -1087,6 +1095,25 @@ function emitGcResetBody(hookType: () => number): Uint8Array {
     w.byte(OP_LOCAL_GET).u32(L_HOOK).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(L_HOOK);
     w.byte(OP_BR).u32(0);
     w.byte(OP_END).byte(OP_END);
+  }
+  // The disposal walk's stack: its cells sit in the low-memory runtime
+  // region, OUTSIDE the zeroed span, and its entries live in the heap the
+  // rewind hands back out — a stale base with a stale capacity kept the
+  // push's fast path (`top < cap`) writing entries straight into whatever
+  // the fresh bump allocated over the old region (the repeat-after-reset
+  // law's leak). Zeroing all three sends the next push down the
+  // reservation branch: the region re-reserves above the then-current
+  // bump, exactly like the first round's.
+  w.byte(OP_I32_CONST).s32(DROP_STACK_BASE).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_TOP).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(DROP_STACK_CAP).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  if (traceEmit) {
+    // The debug shadow stack: the same law (entries in the heap, cells in
+    // the runtime region — a stale base poisons both the backtraces and
+    // the blocks the fresh bump hands out over them).
+    w.byte(OP_I32_CONST).s32(TRACE_STACK_BASE).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+    w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+    w.byte(OP_I32_CONST).s32(TRACE_STACK_CAPACITY).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
   }
   if (gcCollectEmit) {
     // the collector's scratch stack cells: the rewind strands the region,

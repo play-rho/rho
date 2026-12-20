@@ -20,6 +20,10 @@ import { compile, instantiateRho } from "../src/index.js";
  * - `rho_abi_reset()` drops every leaked object (hooks once each), answers
  *   the exact dropped count, zeroes the live counter, and leaves the
  *   allocator usable (the next allocation runs and counts);
+ * - a collect after a reset plus fresh re-leaks repeats the first collect's
+ *   law exactly — the reset round law: every round answers the exact cycle
+ *   count, ends at zero live, runs each Drop hook once per node, and leaves
+ *   nothing for the next reset;
  * - both exports are absent from a build with neither flag, and that build
  *   compiles byte-identical to the default and to the explicit-false shape
  *   (the off-build law; the master twin was compared byte-for-byte when the
@@ -418,6 +422,130 @@ fn main() -> i32 { 0 }`;
     assert.equal(live(), 0);
     assert.equal(collect(), 0);
     assert.equal(live(), 0);
+  });
+});
+
+describe("cycle collector: the law after rho_abi_reset", () => {
+  // The named follow-up's own probe: a collect that runs after a reset plus
+  // fresh re-leaks, in the ring-with-trees shape the repeat law pins. The
+  // reset rewinds the bump and zeroes the span it gives back — and every
+  // lazily-reserved bump region whose cells sit in the low-memory runtime
+  // region must re-reserve from the fresh bump, or its stale base lands in
+  // the middle of the new round's blocks (the disposal walk's stack wrote
+  // entries straight into round two's objects, corrupting headers, counts
+  // and trailers until the next collect left two of thirty-two objects
+  // undisposed and the plain ring's rank read short). Three rounds, hooks
+  // once per node in each.
+
+  const RESET_TREE_RING = `struct Leaf { v: i32 }
+struct Node { peer: Option[Node], leaf: Option[Leaf] }
+impl Drop for Node {
+  fn drop(mut self) {
+    print("n");
+  }
+}
+pub fn leak_rings(count: i32) -> i32 {
+  let mut i = 0;
+  while i < count {
+    let mut a = Node { peer: None, leaf: None };
+    let mut b = Node { peer: None, leaf: None };
+    a.leaf = Some(Leaf { v: i });
+    b.leaf = Some(Leaf { v: i + 1 });
+    a.peer = Some(b);
+    b.peer = Some(a);
+    i += 1;
+  }
+  i
+}
+fn main() -> i32 { 0 }`;
+
+  const PLAIN_RESET_RING = `struct Node { peer: Option[Node] }
+pub fn leak_rings(count: i32) -> i32 {
+  let mut i = 0;
+  while i < count {
+    let mut a = Node { peer: None };
+    let mut b = Node { peer: None };
+    a.peer = Some(b);
+    b.peer = Some(a);
+    i += 1;
+  }
+  i
+}
+fn main() -> i32 { 0 }`;
+
+  it("collect, reset, re-leak, collect: every round answers exactly and ends at zero", async () => {
+    const run1 = await run(RESET_TREE_RING, { cycleCollector: true, heapReset: true, maxPages: 256 });
+    const leak = run1.instance.exports["leak_rings"] as (n: number) => number;
+    const live = run1.instance.exports["__rho_live_objects"] as () => number;
+    const collect = run1.instance.exports["rho_gc_collect"] as () => number;
+    const reset = run1.instance.exports["rho_abi_reset"] as () => number;
+    assert.equal(leak(4), 4); // 32 registered objects per round
+    assert.equal(live(), 32);
+    assert.equal(collect(), 4); // one independent cycle per ring
+    assert.equal(live(), 0);
+    assert.equal(run1.output.length, 8); // one hook run per node
+    // The reset round law: nothing is left for the reset after a collect,
+    // and a fresh round of leaks collects exactly like the first.
+    assert.equal(reset(), 0);
+    assert.equal(live(), 0);
+    run1.output.length = 0;
+    assert.equal(leak(4), 4);
+    assert.equal(live(), 32);
+    assert.equal(collect(), 4);
+    assert.equal(live(), 0);
+    assert.equal(run1.output.length, 8); // hooks once per node across BOTH rounds
+    // A third round also clean.
+    assert.equal(reset(), 0);
+    run1.output.length = 0;
+    assert.equal(leak(4), 4);
+    assert.equal(collect(), 4);
+    assert.equal(live(), 0);
+    assert.equal(run1.output.length, 8);
+  });
+
+  it("the plain ring answers its full rank after a reset too", async () => {
+    // The same corruption read the plain shape differently — the rank came
+    // up one ring short and its objects survived. The exact answer is the
+    // law in every round here as well.
+    const run1 = await run(PLAIN_RESET_RING, { cycleCollector: true, heapReset: true, maxPages: 256 });
+    const leak = run1.instance.exports["leak_rings"] as (n: number) => number;
+    const live = run1.instance.exports["__rho_live_objects"] as () => number;
+    const collect = run1.instance.exports["rho_gc_collect"] as () => number;
+    const reset = run1.instance.exports["rho_abi_reset"] as () => number;
+    assert.equal(leak(4), 4); // 16 registered objects per round
+    assert.equal(live(), 16);
+    assert.equal(collect(), 4);
+    assert.equal(live(), 0);
+    assert.equal(reset(), 0);
+    assert.equal(leak(4), 4);
+    assert.equal(collect(), 4);
+    assert.equal(live(), 0);
+    assert.equal(reset(), 0);
+    assert.equal(leak(4), 4);
+    assert.equal(collect(), 4);
+    assert.equal(live(), 0);
+  });
+
+  it("the reset-only build repeats its wholesale drop across reset rounds", async () => {
+    // The stale-region law rides the reset body, not the collector: a build
+    // with heapReset alone (no rho_gc_collect) must keep dropping exactly
+    // what each round leaked, hooks once each.
+    const run1 = await run(RESET_TREE_RING, { heapReset: true, maxPages: 256 });
+    assert.equal(run1.collect, undefined);
+    const leak = run1.instance.exports["leak_rings"] as (n: number) => number;
+    const live = run1.instance.exports["__rho_live_objects"] as () => number;
+    const reset = run1.instance.exports["rho_abi_reset"] as () => number;
+    assert.equal(leak(4), 4);
+    assert.equal(live(), 32);
+    assert.equal(reset(), 32);
+    assert.equal(live(), 0);
+    assert.equal(run1.output.length, 8); // the reset ran each node's hook once
+    run1.output.length = 0;
+    assert.equal(leak(4), 4);
+    assert.equal(live(), 32);
+    assert.equal(reset(), 32);
+    assert.equal(live(), 0);
+    assert.equal(run1.output.length, 8); // once per node in the second round too
   });
 });
 
