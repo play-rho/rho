@@ -74,6 +74,8 @@ export const STD_COPY: Copy = {
     "std.unit.color":
       "RGB8 colors: the named constructor and the CSS named set, hex parse and format with exact refusals, integer HSL, fixed-point mixing, the WCAG contrast ratio and the terminal palettes, written in rho.",
     "std.unit.csv": "an RFC 4180-shaped CSV parser and writers, written in rho.",
+    "std.unit.decimal":
+      "a fixed-point decimal for money: an unscaled i128 magnitude carried at a scale of 0..=18 decimal places, written in rho.",
     "std.unit.crypto": "SHA-256 and SHA-512, their HMACs, and the constant-time byte compare, written in rho.",
     "std.unit.deque": "double-ended queue as a ring buffer over an Array, written in rho.",
     "std.unit.design": "the image-design toolkit: the layer stack with the separable blend modes, the affine image transform, the multi-stop gradients, the anti-aliased strokes and fills, and text set from a TrueType face,",
@@ -181,6 +183,8 @@ export const STD_COPY: Copy = {
     "std.unit.color":
       "RGB8 颜色：具名构造器与 CSS 命名色集、带精确定点拒绝声部的十六进制解析与写出、整数 HSL、定点混色、WCAG 对比度与终端色板，用 rho 写成。",
     "std.unit.csv": "RFC 4180 形状的 CSV 解析器与写出器，用 rho 写成。",
+    "std.unit.decimal":
+      "面向金额的定点小数：以 0..=18 位小数标度承载无标度 i128 量级，用 rho 写成。",
     "std.unit.crypto": "SHA-256 与 SHA-512、它们的 HMAC，以及常数时间字节比较，用 rho 写成。",
     "std.unit.deque": "以 Array 上的环形缓冲实现的双端队列，用 rho 写成。",
     "std.unit.design": "图像设计工具箱：带可分离混合模式的图层栈、仿射图像变换、多站点渐变、抗锯齿描边与填充，以及来自 TrueType 字面的文字，",

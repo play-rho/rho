@@ -2638,6 +2638,397 @@ describe("std/bigint", () => {
   });
 });
 
+// ------------------------------------------------------------- decimal --
+//
+// std/decimal is the money fixed-point: an unscaled i128 magnitude (five
+// 30-bit limbs, the 2^127 - 1 bound) at a scale of 0..=18. The mirror is
+// JS BigInt over the same unscaled/scale pairs — the overflow law's
+// truncation, fraction-digit spending and saturation included, both
+// rounding modes, and the seeded grid the driver prints, recomputed line
+// by line.
+
+const DEC_MAX = (1n << 127n) - 1n;
+
+function decPow10(n) {
+  let p = 1n;
+  for (let i = 0; i < n; i++) p *= 10n;
+  return p;
+}
+
+// The strict-grammar parse (the twin only feeds legal spellings).
+function decParse(s) {
+  const m = /^([+-]?)([0-9]+)(?:\.([0-9]+))?$/.exec(s);
+  if (m === null) throw new Error(`twin fed an illegal spelling: ${s}`);
+  const frac = m[3] ?? "";
+  return { u: BigInt(m[2] + frac), scale: frac.length, neg: m[1] === "-" };
+}
+
+// The overflow law's tail (fitDec): cap the scale at 18, spend fraction
+// digits toward zero while the magnitude is past the bound (the value
+// keeps its leading digits), saturate at the sign's edge when even scale
+// 0 cannot hold it, answer unsigned zero.
+function decFit(u, neg, scale) {
+  if (scale > 18) {
+    u /= decPow10(scale - 18);
+    scale = 18;
+  }
+  while (scale > 0 && u > DEC_MAX) {
+    u /= 10n;
+    scale -= 1;
+  }
+  if (u > DEC_MAX) {
+    u = DEC_MAX;
+    scale = 0;
+  }
+  if (u === 0n) neg = false;
+  return { u, scale, neg };
+}
+
+// The plain spelling: sign, integer digits, point, exactly `scale`
+// fraction digits, no exponent.
+function decShow(d) {
+  let digits = d.u.toString();
+  let text = d.neg && d.u !== 0n ? "-" : "";
+  if (d.scale === 0) {
+    text += digits;
+  } else {
+    while (digits.length < d.scale + 1) digits = "0" + digits;
+    text += digits.slice(0, digits.length - d.scale) + "." + digits.slice(digits.length - d.scale);
+  }
+  return text;
+}
+
+function decFromI64(v) {
+  return decFit(v < 0n ? -v : v, v < 0n, 0);
+}
+
+function decFromI64Scaled(v, scale) {
+  const s = Math.min(Math.max(scale, 0), 18);
+  return decFit(v < 0n ? -v : v, v < 0n, s);
+}
+
+function decAddSub(x, y, flip) {
+  const smax = Math.max(x.scale, y.scale);
+  const pa = x.u * decPow10(smax - x.scale);
+  const pb = y.u * decPow10(smax - y.scale);
+  const negA = x.neg && x.u !== 0n;
+  let negB = y.neg && y.u !== 0n;
+  if (flip) negB = !negB;
+  if (negA === negB) return decFit(pa + pb, negA, smax);
+  if (pa === pb) return decFit(0n, false, smax);
+  if (pa > pb) return decFit(pa - pb, negA, smax);
+  return decFit(pb - pa, negB, smax);
+}
+
+function decMul(x, y) {
+  const neg = (x.neg && x.u !== 0n) !== (y.neg && y.u !== 0n);
+  return decFit(x.u * y.u, neg, x.scale + y.scale);
+}
+
+function decDiv(x, y, k, banker) {
+  if (y.u === 0n) {
+    if (x.u === 0n) return decShow(decFit(0n, false, Math.min(Math.max(k, 0), 18)));
+    return decShow(decFit(DEC_MAX, x.neg, 0));
+  }
+  const kk = Math.min(Math.max(k, 0), 18);
+  const sh = kk - x.scale + y.scale;
+  const N = x.u * (sh >= 0 ? decPow10(sh) : 1n);
+  const D = y.u * (sh < 0 ? decPow10(-sh) : 1n);
+  let q = N / D;
+  const r = N % D;
+  let bump;
+  if (!banker) bump = r * 2n >= D;
+  else if (r * 2n > D) bump = true;
+  else if (r * 2n < D) bump = false;
+  else bump = q % 2n === 1n;
+  if (bump) q += 1n;
+  return decShow(decFit(q, (x.neg && x.u !== 0n) !== (y.neg && y.u !== 0n), kk));
+}
+
+function decQuantize(x, k, banker) {
+  const kk = Math.min(Math.max(k, 0), 18);
+  if (kk >= x.scale) {
+    return decShow(decFit(x.u * decPow10(kk - x.scale), x.neg && x.u !== 0n, kk));
+  }
+  const cut = x.scale - kk;
+  const p = decPow10(cut);
+  const kept = x.u / p;
+  const rem = x.u % p;
+  const half = decPow10(cut - 1) * 5n;
+  let bump;
+  if (!banker) bump = rem >= half;
+  else if (rem > half) bump = true;
+  else if (rem < half) bump = false;
+  else bump = kept % 2n === 1n;
+  return decShow(decFit(kept + (bump ? 1n : 0n), x.neg && x.u !== 0n, kk));
+}
+
+function decTrunc(x) {
+  if (x.scale === 0) return decShow(decFit(x.u, x.neg && x.u !== 0n, 0));
+  return decShow(decFit(x.u / decPow10(x.scale), x.neg && x.u !== 0n, 0));
+}
+
+function decCompare(x, y) {
+  const zeroA = x.u === 0n;
+  const zeroB = y.u === 0n;
+  if (zeroA && zeroB) return 0;
+  const negA = x.neg && !zeroA;
+  const negB = y.neg && !zeroB;
+  if (negA !== negB) return negA ? -1 : 1;
+  const smax = Math.max(x.scale, y.scale);
+  const pa = x.u * decPow10(smax - x.scale);
+  const pb = y.u * decPow10(smax - y.scale);
+  const c = pa < pb ? -1 : pa > pb ? 1 : 0;
+  return negA ? -c : c;
+}
+
+describe("std/decimal", () => {
+  it("pins the money laws, the constructors and the mixed-scale ops", async () => {
+    const out = await driverLines("decimal.rho");
+    const lines = out.split("\n");
+    const P = (s) => decParse(s);
+    const expected = [];
+    // The money laws: 0.1 + 0.2 IS 0.3, and the round trip is a fixed point.
+    const tenth = P("0.1");
+    const two = P("0.2");
+    const three = P("0.3");
+    expected.push(`law01=${decShow(decAddSub(tenth, two, false))}`);
+    expected.push(`law02=${decCompare(decAddSub(tenth, two, false), three) === 0}`);
+    const spellings = [
+      "0.10", "-0.010", "12.5", "7", "0.000000000000000001",
+      "-17014118346046923173168730371588410.5727", "0.00", "12345678901234567890.123456789",
+    ];
+    let rtAll = true;
+    for (const s of spellings) {
+      const d = P(s);
+      const back = P(decShow(d));
+      if (decCompare(back, d) !== 0 || decShow(back) !== s) rtAll = false;
+    }
+    expected.push(`law03=${rtAll}`);
+    expected.push(`law04=${decShow(P("0.10"))}`);
+    // The constructors at i64's corners.
+    expected.push("ctor01=0");
+    expected.push(`ctor02=${decShow(decFromI64(-9223372036854775808n))}`);
+    expected.push(`ctor03=${decShow(decFromI64(9223372036854775807n))}`);
+    expected.push(`ctor04=${decShow(decFromI64Scaled(12345n, 2))}`);
+    expected.push(`ctor05=${decShow(decFromI64Scaled(-1n, 18))}`);
+    expected.push(`ctor06=${decShow(decFromI64Scaled(5n, 25))}`); // the scale clamps to 18
+    expected.push(`ctor07=${decShow(decFromI64Scaled(9223372036854775807n, 18))}`);
+    // Mixed-scale arithmetic.
+    expected.push(`op01=${decShow(decAddSub(P("1.10"), P("0.3"), false))}`);
+    expected.push(`op02=${decShow(decAddSub(P("1.10"), P("0.3"), true))}`);
+    expected.push(`op03=${decShow(decAddSub(P("0.3"), P("1.10"), true))}`);
+    expected.push(`op04=${decShow(decAddSub(P("1.5"), P("-1.5"), false))}`);
+    expected.push(`op05=${decShow(decMul(P("19.99"), P("1.0825")))}`);
+    expected.push(`op06=${decShow(decMul(P("-2.50"), P("4")))}`);
+    expected.push(`op07=${decShow(decMul(P("-2.50"), P("-4")))}`);
+    expected.push(`op08=${decShow(decMul(decFromI64Scaled(105n, 2), decFromI64(3n)))}`);
+    expected.push(`op09=${decShow(decAddSub(P("0.000000000000000001"), P("99999999999999999999999999999999999999"), false))}`);
+    expected.push(`op10=${decShow(decAddSub(P("170141183460469231731687303715884105727"), P("0.5"), true))}`);
+    assert.deepEqual(lines.slice(0, expected.length), expected, "the fixed law/ctor/op lines");
+  });
+
+  it("pins both rounding modes at the exact ties, quantize, trunc and round", async () => {
+    const out = await driverLines("decimal.rho");
+    const lines = out.split("\n");
+    const P = (s) => decParse(s);
+    const expected = [];
+    const D = (x, y, k, banker) => decDiv(P(x), P(y), k, banker);
+    expected.push(`tie01=${D("10", "4", 0, false)}`);
+    expected.push(`tie02=${D("10", "4", 0, true)}`);
+    expected.push(`tie03=${D("1", "8", 2, false)}`);
+    expected.push(`tie04=${D("1", "8", 2, true)}`);
+    expected.push(`tie05=${D("1", "4", 1, false)}`);
+    expected.push(`tie06=${D("1", "4", 1, true)}`);
+    expected.push(`tie07=${D("-1.5", "1", 0, false)}`);
+    expected.push(`tie08=${D("-1.5", "1", 0, true)}`);
+    expected.push(`tie09=${D("1.005", "1000", 6, false)}`);
+    expected.push(`tie10=${decQuantize(P("2.5"), 0, true)}`);
+    expected.push(`tie11=${decQuantize(P("3.5"), 0, true)}`);
+    expected.push(`tie12=${decQuantize(P("-2.5"), 0, true)}`);
+    expected.push(`tie13=${decQuantize(P("0.0005"), 3, true)}`);
+    expected.push(`tie14=${decQuantize(P("0.0015"), 3, true)}`);
+    expected.push(`qt01=${decQuantize(decFromI64(3n), 2, false)}`);
+    expected.push(`qt02=${decQuantize(P("1.23456"), 2, false)}`);
+    expected.push(`qt03=${decQuantize(P("1.235"), 2, true)}`);
+    expected.push(`qt04=${decQuantize(P("-1.23456"), 2, false)}`);
+    expected.push(`qt05=${decQuantize(P("12.345678901234567890"), 18, false)}`);
+    expected.push(`tr01=${decTrunc(P("-1.9"))}`);
+    expected.push(`tr02=${decTrunc(P("1.9"))}`);
+    expected.push(`tr03=${decTrunc(P("0.99"))}`);
+    expected.push(`tr04=${decTrunc(P("-0.99"))}`);
+    expected.push(`tr05=${decTrunc(P("12"))}`);
+    expected.push(`rd01=${decQuantize(P("0.5"), 0, false)}`);
+    expected.push(`rd02=${decQuantize(P("0.5"), 0, true)}`);
+    expected.push(`rd03=${decQuantize(P("1.5"), 0, true)}`);
+    expected.push(`rd04=${decQuantize(P("-0.5"), 0, false)}`);
+    expected.push(`rd05=${decQuantize(P("-0.5"), 0, true)}`);
+    // The compare law and the Eq spelling.
+    const C = (x, y) => decCompare(P(x), P(y));
+    expected.push(`cmp01=${C("0.10", "0.1")}`);
+    expected.push(`cmp02=${C("0.1", "0.2")}`);
+    expected.push(`cmp03=${C("-0.2", "0.1")}`);
+    expected.push(`cmp04=${C("-2", "-1")}`);
+    expected.push(`cmp05=${C("1", "0.999999999999999999999999999999999999999")}`);
+    expected.push(`cmp06=${C("0", "-0.00")}`);
+    expected.push(`cmp07=${C("2", "1.999999999999999999999999999999999999999")}`);
+    expected.push(`cmp08=${decCompare(P("1.0"), P("1.00")) === 0}`);
+    assert.deepEqual(lines.slice(21, 21 + expected.length), expected, "the tie/quantize/trunc/round/compare lines");
+  });
+
+  it("pins fmtParts, toF64's exact conversion and every parse refusal", async () => {
+    const out = await driverLines("decimal.rho");
+    const lines = out.split("\n");
+    const P = (s) => decParse(s);
+    const expected = [];
+    // fmtParts: (sign, grouped integer, fraction).
+    const parts = (s, group) => {
+      const d = P(s);
+      let digits = d.u.toString();
+      while (digits.length < d.scale + 1) digits = "0" + digits;
+      const sign = d.neg && d.u !== 0n ? "-" : "";
+      let int = "";
+      for (let i = 0; i < digits.length - d.scale; i++) {
+        int += digits[i];
+        const fromLow = digits.length - d.scale - 1 - i;
+        if (group && fromLow % 3 === 0 && fromLow > 0) int += ",";
+      }
+      const frac = d.scale > 0 ? digits.slice(digits.length - d.scale) : "";
+      return `${sign}|${int}|${frac}`;
+    };
+    expected.push(`fp01=${parts("-1234567.50", true)}`);
+    expected.push(`fp02=${parts("42.00", true)}`);
+    expected.push(`fp03=${parts("1234567.5", false)}`);
+    expected.push(`fp04=${parts("0.00", true)}`);
+    expected.push(`fp05=${parts("-5", true)}`);
+    // toF64: the correctly rounded conversion (the same nearest Number()
+    // answers), spelled in rho's float layout.
+    expected.push(`f6401=${rhoFloat(Number("0.1"))}`);
+    expected.push(`f6402=${rhoFloat(Number("0.2"))}`);
+    expected.push(`f6403=${rhoFloat(Number("-12.75"))}`);
+    expected.push(`f6404=${rhoFloat(Number("1000000000000000000000000000000"))}`);
+    expected.push(`f6405=${rhoFloat(Number("0.000000000000000001"))}`);
+    expected.push(`f6406=${rhoFloat(Number("170141183460469231731687303715884105727"))}`);
+    expected.push(`f6407=${Number("1.5") === 1.5}`);
+    expected.push(`f6408=${Number("0.3") === Number("0.1") + Number("0.2")}`);
+    // The refusals: exact wording, exact byte.
+    expected.push("err01=expected a digit@0");
+    expected.push("err02=expected a digit@1");
+    expected.push("err03=unexpected character@2");
+    expected.push("err04=expected a digit after '.'@2");
+    expected.push("err05=expected a digit@0");
+    expected.push("err06=expected a digit@0");
+    expected.push("err07=unexpected character@3");
+    expected.push("err08=expected a digit@1");
+    expected.push("err09=too many fraction digits@20"); // the 19th digit's byte
+    expected.push("err10=value out of range@38"); // the 39th digit's byte
+    expected.push("err11=value out of range@38");
+    expected.push("err12=too many fraction digits@20");
+    // Accepts the strict grammar spelled every legal way.
+    expected.push("ok01=7.25");
+    expected.push("ok02=7");
+    expected.push("ok03=-0.030");
+    expected.push("ok04=0.000000000000000000");
+    expected.push(`ok05=${decShow(P("100000000000000000000000000000000000009"))}`);
+    // The overflow corners: saturation, the zero-divisor law, the strip
+    // path, and mul's sub-resolution truncation.
+    const mx = P("170141183460469231731687303715884105727");
+    const one = decFromI64(1n);
+    expected.push(`sat01=${decShow(decAddSub(mx, one, false))}`);
+    expected.push(`sat02=${decShow(decAddSub(one, mx, true))}`);
+    expected.push(`sat03=${decShow(decAddSub(decAddSub(decFromI64(0n), mx, true), one, false))}`);
+    expected.push(`sat04=${decDiv(mx, { u: 0n, scale: 0, neg: false }, 2, false)}`);
+    expected.push(`sat05=${decDiv({ u: 0n, scale: 0, neg: false }, { u: 0n, scale: 0, neg: false }, 2, false)}`);
+    expected.push(`sat06=${decDiv({ u: mx.u, scale: 0, neg: true }, { u: 0n, scale: 0, neg: false }, 0, false)}`);
+    expected.push(`sat07=${decShow(decAddSub(P("860000000000000000000000000000000000.00"), P("860000000000000000000000000000000000.00"), false))}`);
+    expected.push(`sat08=${decShow(decMul(P("1.000000000000000001"), P("3.000000000000000002")))}`);
+    expected.push(`sat09=${decShow(decMul(P("99999999999999999999.999999999999999999"), P("99999999999999999999.999999999999999999")))}`);
+    expected.push(`sat10=${decShow(decMul(P("0.999999999999999999"), P("0.999999999999999999")))}`);
+    const start = 58; // law 4 + ctor 7 + op 10 + ties/qt/tr/rd/cmp 37
+    assert.deepEqual(lines.slice(start, start + expected.length), expected, "the fmtParts/toF64/refusal/saturation lines");
+  });
+
+  it("recomputes the 40-case seeded grid with the BigInt twin", async () => {
+    const out = await driverLines("decimal.rho");
+    const lines = out.split("\n");
+    // The driver's LCG and pick, mirrored exactly.
+    const next = (seed) => (Math.imul(seed, 1103515245) + 12345) | 0;
+    const pick = (draw, n) => ((draw >> 16) & 32767) % n;
+    const state = { s: 20261220 };
+    const randDec = () => {
+      let s = state.s;
+      const d1 = next(s);
+      s = d1;
+      const near = pick(d1, 4) === 0;
+      let digits;
+      let total;
+      if (near) {
+        digits = "170141183460469231731687303715884105727";
+        total = 39;
+      } else {
+        const d2 = next(s);
+        s = d2;
+        total = 1 + pick(d2, 38);
+        const d3 = next(s);
+        s = d3;
+        digits = String(1 + pick(d3, 9));
+        for (let k = 1; k < total; k++) {
+          const d4 = next(s);
+          s = d4;
+          digits += String(pick(d4, 10));
+        }
+      }
+      const d5 = next(s);
+      s = d5;
+      const scale = pick(d5, 19);
+      let text;
+      if (scale === 0) text = digits;
+      else if (scale >= digits.length) text = `0.${"0".repeat(scale - digits.length)}${digits}`;
+      else text = `${digits.slice(0, digits.length - scale)}.${digits.slice(digits.length - scale)}`;
+      state.s = s;
+      return decParse(text);
+    };
+    const expected = [];
+    for (let at = 0; at < 40; at++) {
+      const av = randDec();
+      const bv = randDec();
+      expected.push(`g${at}a=${decShow(decAddSub(av, bv, false))}`);
+      expected.push(`g${at}s=${decShow(decAddSub(av, bv, true))}`);
+      expected.push(`g${at}m=${decShow(decMul(av, bv))}`);
+      expected.push(`g${at}c=${decCompare(av, bv)}`);
+      const d1 = next(state.s);
+      state.s = d1;
+      const dk = pick(d1, 7);
+      expected.push(`g${at}dh=${decDiv(av, bv, dk, false)}`);
+      expected.push(`g${at}db=${decDiv(av, bv, dk, true)}`);
+      const d2 = next(state.s);
+      state.s = d2;
+      const qk = pick(d2, 19);
+      expected.push(`g${at}qh=${decQuantize(av, qk, false)}`);
+      expected.push(`g${at}qb=${decQuantize(av, qk, true)}`);
+      expected.push(`g${at}t=${decTrunc(av)}`);
+      const d3 = next(state.s);
+      state.s = d3;
+      const banker = pick(d3, 2) % 2 === 1;
+      expected.push(`g${at}r=${decQuantize(bv, 0, banker)}`);
+      const back = decParse(decShow(av));
+      expected.push(`g${at}rt=${decCompare(back, av) === 0 && decShow(back) === decShow(av)}`);
+    }
+    expected.push("done");
+    const startG = 98; // the fixed lines: 58 + fmtParts 5 + f64 8 + err 12 + ok 5 + sat 10
+    const got = lines.slice(startG, startG + expected.length);
+    assert.equal(got.length, expected.length, "the grid's line count");
+    let bad = 0;
+    for (let i = 0; i < expected.length; i++) {
+      if (got[i] !== expected[i]) {
+        if (bad < 5) console.log(`  decimal grid: line ${i} rho=${got[i]} js=${expected[i]}`);
+        bad++;
+      }
+    }
+    assert.equal(bad, 0, `${bad} of ${expected.length} grid lines disagree with the JS BigInt twin`);
+  });
+});
+
 // ---------------------------------------------------------- parse: ints --
 
 describe("std/parse integers", () => {
@@ -6649,8 +7040,10 @@ describe("std second batch: unused imports stay out of the binary", () => {
     // The bound moved 400 -> 700 when fmt grew its text import edge (the
     // string spec cuts through text::substring now): an unused fmt import
     // drags text's retained message literals through the edge too
-    // (measured 292 -> 608). No text CODE is retained — calling pulls the
-    // unit in, and the unused text row below stays at its own bound.
+    // (measured 292 -> 608; 632 since decimalToF64 was published for
+    // std/decimal — the machinery's doc run rides the export). No text
+    // CODE is retained — calling pulls the unit in, and the unused text
+    // row below stays at its own bound.
     ["fmt", "fmt::i32(7, fmt::spec()).len()", 700, 1000],
     ["base64", "base64::encodeStr(\"\").len()", 800, 1000],
     ["hex", "hex::encodeStr(\"\", false).len()", 600, 1000],
@@ -6679,6 +7072,12 @@ describe("std second batch: unused imports stay out of the binary", () => {
     // clamp all drop), and even the calling row's draw is the clamp arm
     // (n = 0), which never names the import in a live program path.
     ["securerandom", "securerandom::secureBytes(0).len()", 100, 1000],
+    // decimal's unused edge carries fmt's retained literals (decimal
+    // imports fmt for toF64, and fmt itself imports text) plus the unit's
+    // own parse-refusal messages — measured 924. A calling program pulls
+    // the digit-array engine and the decimal spellings (measured 11939
+    // for this row's one toDecimalString call).
+    ["decimal", "decimal::toDecimalString(decimal::fromI64(1)).len()", 1200, 10000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
     path: join(root, "main.rho"),

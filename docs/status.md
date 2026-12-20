@@ -1007,6 +1007,13 @@ registry disagree, so the page cannot drift from the probes.
 - `vsret/fixarr-return`
 - `vsret/host-boundary-refused`
 
+## decimal
+
+- `decimal/money-laws-leakfree`
+- `decimal/overflow-law-leakfree`
+- `decimal/rounding-modes-leakfree`
+- `decimal/parse-refusals-leakfree`
+
 ## mut
 
 - `mut/push-let-refused`

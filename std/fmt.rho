@@ -1,4 +1,4 @@
-// version: 1.4.0
+// version: 1.5.0
 /// fmt — the formatting facility: width, precision, alignment, sign
 /// control, radix and zero padding, written in rho.
 ///
@@ -759,6 +759,36 @@ pub fn roundHalfAway(v: f64, digits: i32) -> f64 {
     m = bumpDecimal(head);
   }
   exactDecimalToDouble(m, scale + c, neg)
+}
+
+/// The exact decimal → double conversion the fixed and exponent forms run
+/// on, published under a name (the machinery's home stays here — this is
+/// the same `exactDecimalToDouble` the two paths above call). `dec` is the
+/// unscaled magnitude as bare ASCII digits (no sign, no point — the caller
+/// carries both), `e10` the power of ten the digits sit at, `neg` the
+/// sign. The answer is the f64 NEAREST to `dec * 10^e10` — correctly
+/// rounded at every magnitude (Clinger's bound on the fast path, the
+/// 53-bit-grid rounding over std/bigint on the slow one), `-0.0` when a
+/// signed zero lands, never a trap. std/decimal's toF64 delegates here.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/fmt";
+///
+/// fn main() -> i32 {
+///   // 1.1 as digits 11 at the -1 power reads back the binary double
+///   // nearest the decimal — the exact conversion, not a multiply chain.
+///   println(fmt::decimalToF64("11", -1, false) == 1.1);
+///   println(fmt::decimalToF64("1", -30, true));
+///   0
+/// }
+/// ```
+///
+/// Prints `true`, then `-1e-30` (the nearest double to -10^-30, spelled by
+/// the module's shortest-form layout).
+pub fn decimalToF64(dec: string, e10: i32, neg: bool) -> f64 {
+  exactDecimalToDouble(dec, e10, neg)
 }
 
 // head + 1 on a digit string ("" reads as 0): '9's carry, a full carry

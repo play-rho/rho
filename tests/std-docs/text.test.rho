@@ -90,6 +90,13 @@ fn exFmtRoundHalfAway() -> string {
   out
 }
 
+fn exFmtDecimalToF64() -> string {
+  let mut out = "";
+  out += "${fmt::decimalToF64("11", -1, false) == 1.1}\n";
+  out += "${fmt::decimalToF64("1", -30, true)}\n";
+  out
+}
+
 fn exFmtText() -> string {
   let mut out = "";
   out += "[${fmt::str("glyphs!", fmt::spec())}]\n";
@@ -471,6 +478,7 @@ fn main() -> i32 {
   let s = check(s, "fmt::f64Exp", "1.063e+4\n1e+1\n", exFmtF64Exp());
   let s = check(s, "fmt::roundHalfAway", "2.67\n2.68\n-1.0\n101.0\n", exFmtRoundHalfAway());
   let s = check(s, "fmt::text", "[glyphs]\n[glyphs!  ]\n", exFmtText());
+  let s = check(s, "fmt::decimalToF64", "true\n-1e-30\n", exFmtDecimalToF64());
   let s = check(s, "hex::encode", "00ff\n00FF\n72686f\n", exHexEncode());
   let s = check(s, "hex::encodeI32", "DE00\n02\n1f600\nffffffff\n", exHexEncodeI32());
   let s = check(s, "hex::encodeI64", "ffffffffffffffff\n1234\n", exHexEncodeI64());
