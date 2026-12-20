@@ -566,6 +566,100 @@ export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
 }
 
 /**
+ * The shared linear memory a threads build imports (`[build].features`
+ * including `"threads"`), read straight from the module's import section:
+ * `{ initial, maximum }` in pages, or undefined when the module imports no
+ * SHARED memory (the shared flag — limits byte 0x03 — is the marker; a
+ * plain memory import is some other producer's contract and answers
+ * undefined). These are the two numbers the importing host creates the one
+ * `WebAssembly.Memory({ initial, maximum, shared: true })` with — the
+ * memory object every instance (the program's own, and every worker the
+ * host's glue spawns) must receive under `rho.memory`, because a defined
+ * memory would give each instantiation its OWN buffer. The walk is the
+ * ABI readers' discipline: bounds-checked, never throwing — a malformed
+ * section answers undefined and the engine's own instantiate error speaks.
+ */
+export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; maximum: number } | undefined {
+  let p = 8; // the fixed magic + version header
+  const u32 = (): number | undefined => {
+    let result = 0;
+    let shift = 0;
+    for (;;) {
+      if (p >= wasm.length) return undefined;
+      const byte = wasm[p++]!;
+      result += (byte & 0x7f) * 2 ** shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) return result;
+    }
+  };
+  const name = (len: number): string | undefined => {
+    if (p + len > wasm.length) return undefined;
+    let text = "";
+    for (let i = 0; i < len; i++) text += String.fromCharCode(wasm[p++]!);
+    return text;
+  };
+  while (p < wasm.length) {
+    const id = wasm[p++]!;
+    const size = u32();
+    if (size === undefined) return undefined;
+    const bodyEnd = p + size;
+    if (bodyEnd < p || bodyEnd > wasm.length) return undefined;
+    if (id === 2) {
+      // The import section: one entry per import — two names, a kind byte,
+      // then the kind's payload. Memory entries (kind 0x02) carry limits.
+      const count = u32();
+      if (count === undefined) return undefined;
+      for (let i = 0; i < count; i++) {
+        const moduleLen = u32();
+        if (moduleLen === undefined || name(moduleLen) === undefined) return undefined;
+        const fieldLen = u32();
+        if (fieldLen === undefined || name(fieldLen) === undefined) return undefined;
+        if (p >= wasm.length) return undefined;
+        const kind = wasm[p++]!;
+        if (kind === 0x02) {
+          if (p >= wasm.length) return undefined;
+          const flags = wasm[p++]!;
+          const initial = u32();
+          if (initial === undefined) return undefined;
+          // Only a SHARED import (flag bit 1 set — which in today's wasm
+          // implies the has-maximum bit too, limits byte 0x03) is the
+          // threads build's memory; anything else is not ours to create.
+          if ((flags & 0x02) === 0) return undefined;
+          const maximum = u32();
+          if (maximum === undefined) return undefined;
+          return { initial, maximum };
+        }
+        if (kind === 0x00) {
+          // A function import: one type-index u32.
+          if (u32() === undefined) return undefined;
+        } else if (kind === 0x01) {
+          // A table import: limits then element-type byte.
+          if (p >= wasm.length) return undefined;
+          const flags = wasm[p++]!;
+          if (u32() === undefined) return undefined;
+          if ((flags & 0x01) !== 0 && u32() === undefined) return undefined;
+          if (p >= wasm.length) return undefined;
+          p += 1; // the element type byte
+        } else if (kind === 0x03) {
+          // A global import: valtype byte then mutability byte.
+          if (p + 2 > wasm.length) return undefined;
+          p += 2;
+        } else {
+          // A tag import (exception handling) or anything newer: one
+          // attribute byte plus a type index — refuse the whole walk
+          // rather than guess; the engine's instantiate error is the
+          // honest voice for a module this host cannot read.
+          return undefined;
+        }
+      }
+      return undefined;
+    }
+    p = bodyEnd;
+  }
+  return undefined;
+}
+
+/**
  * Instantiate a compiled rho module. Whatever it writes goes to `write`; the
  * bytes it reads with `readLine()` come from `read`, whose default is an
  * end-of-input source, so a program that reads stdin sees it as empty unless
@@ -651,7 +745,21 @@ export async function instantiateRho(
     read,
     externs === undefined ? opts : { ...opts, imports: externs },
   );
-  const { instance } = await WebAssembly.instantiate(bytes, host.imports);
+  // The threads build's shared memory: the module imports it (`rho.memory`,
+  // shared limits — readSharedMemoryImport), so THIS host creates the one
+  // `WebAssembly.Memory({ initial, maximum, shared: true })` and binds it
+  // before instantiating. The memory object itself is the sharing: a host
+  // that wants workers hands the SAME object to their instances (the
+  // buffer reads back as a SharedArrayBuffer, and worker-thread hosts may
+  // post the Memory object directly). The `rho` namespace merge keeps the
+  // oom hook when the module asks for both.
+  const sharedLimits = readSharedMemoryImport(bytes);
+  let importsForInstantiate = host.imports;
+  if (sharedLimits !== undefined) {
+    const shared = new WebAssembly.Memory({ initial: sharedLimits.initial, maximum: sharedLimits.maximum, shared: true });
+    importsForInstantiate = { ...host.imports, rho: { ...host.imports.rho, memory: shared } };
+  }
+  const { instance } = await WebAssembly.instantiate(bytes, importsForInstantiate);
   host.attach(instance);
   typedAttach?.(instance);
   return instance;

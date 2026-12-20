@@ -2,7 +2,7 @@
 
 import { ABI_VALUE_KIND_CODES, RhoAbiValueType, boundaryAbiValue } from "../../abi.js";
 import { ByteWriter, ExportKind, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";
-import { DEFAULT_STACK_BUDGET, FRAME_FIXED_OVERHEAD_BYTES, FREE_LIST_CLASSES, STR_CAP, STR_DATA } from "./layout.js";
+import { DEFAULT_STACK_BUDGET, FRAME_FIXED_OVERHEAD_BYTES, FREE_LIST_CLASSES, SHARED_REGION_BYTES, STR_CAP, STR_DATA } from "./layout.js";
 import { EmitOptions, EmitReport, ReportFunction } from "./options.js";
 import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DROP_PUSH, FN_RHO_GC_DISPOSE_ONE, FN_RHO_GC_PUSH, FN_RHO_RAW_ALLOC, FN_RHO_TRACE_PUSH, FN_RHO_TRAP, FN_RHO_WEAK_DROP } from "./ordinals.js";
 import { FnPlan, planFunc } from "./plan.js";
@@ -14,10 +14,11 @@ import { RHO_ABI_VERSION } from "../../host.js";
 import { RUNTIME_DEPS, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
 import { TypeTable } from "./typetable.js";
 import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
+import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, writeWasmImport } from "./threads.js";
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
-import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setStackEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
+import { allocLogEmit, dropHookIndices, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setSharedRegionEmit, setStackEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, stackEmit, traceEmit, u32LebLength } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildGroupArrayHelper } from "./groups.js";
 import { collectCalled, collectConcatNShapes, collectIndirectSigs } from "./reach.js";
@@ -140,6 +141,18 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     setGcRawHeads(heapStart);
     heapStart += FREE_LIST_CLASSES * 4;
   }
+  // The threads build's shared region (the law in threads.ts): reserved
+  // below the heap start; every other build's layout stays byte-identical.
+  const threadsOn = opts?.features?.includes("threads") === true;
+  const sharedBase = reserveSharedRegion(heapStart);
+  if (threadsOn) {
+    setThreadsEmit(true);
+    setSharedRegionEmit(sharedBase);
+    heapStart = sharedBase + SHARED_REGION_BYTES;
+  } else {
+    setThreadsEmit(false);
+    setSharedRegionEmit(-1);
+  }
   const dataPages = Math.ceil(heapStart / 65536);
   let initialPages: number;
   if (requestedPages === undefined) {
@@ -170,6 +183,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   ) {
     throw new Error(`emitWasm: maxPages must be an integer of at least initialPages (${initialPages}), found ${String(opts?.maxPages)}`);
   }
+  if (threadsOn) maxPages = threadsMaxPages(maxPages, initialPages);
   setOomEmit(oom);
   setFixedMemoryEmit(opts?.fixedMemory === true);
   // The debug build's overflow checks (`EmitOptions.debug`): the sites the
@@ -852,7 +866,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const wantsOom =
     oomEmit === "hook" &&
     (called.has("rho_alloc") || called.has("rho_raw_alloc") || called.has("__rho_trace_push"));
-  const imports: { module: string; name: string; typeIndex: number }[] = [];
+  // The import section's entries (the shapes live in threads.ts): the
+  // fixed function imports, the externs, a threads build's shared memory last.
+  const imports: WasmImport[] = [];
   if (wantsOom) {
     setFnRhoOom(imports.length);
     imports.push({ module: "rho", name: "oom", typeIndex: types.intern([], []) });
@@ -893,7 +909,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     });
     funcIndices.set(fn.name, imports.length - 1);
   }
+  // The imported-FUNCTION count fidx builds on: the threads build's
+  // shared-memory import joins the section below but is no function, so
+  // the count reads the array before it is added (threads.ts).
   setImportedFuncs(imports.length);
+  if (threadsOn) {
+    imports.push(threadsMemoryImport(initialPages, maxPages!));
+  }
 
   // Fixed runtime helpers: the included ones, densely ranked so the module
   // carries no dead entries. `rtMap` now holds the final indices; every final
@@ -1154,11 +1176,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     typePayload.u32(sig.results.length).raw(sig.results);
   }
 
-  // Import section: module name, function name, kind 0 (function), type index
+  // Import section: module name, field name, kind byte, kind payload.
   const importPayload = new ByteWriter();
   importPayload.u32(imports.length);
   for (const imp of imports) {
-    importPayload.name(imp.module).name(imp.name).byte(0x00).u32(imp.typeIndex);
+    writeWasmImport(importPayload, imp);
   }
 
   // Function section: one type index per defined function (imports excluded)
@@ -1222,12 +1244,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // (see the resolution at the top of emitWasm). A maximum — given
   // explicitly, or pinned by fixed-size mode — rides the limits flags, so
   // `memory.grow` refuses past it and the allocator's OOM path fires.
+  // A threads build defines NO memory: the shared memory arrives as an
+  // import (see the import assembly above), so the section is omitted and
+  // the exported "memory" is the imported one.
   const memPayload = new ByteWriter();
-  memPayload.u32(1);
-  if (maxPages !== undefined) {
-    memPayload.byte(0x01).u32(initialPages).u32(maxPages);
-  } else {
-    memPayload.byte(0x00).u32(initialPages);
+  if (!threadsOn) {
+    memPayload.u32(1);
+    if (maxPages !== undefined) {
+      memPayload.byte(0x01).u32(initialPages).u32(maxPages);
+    } else {
+      memPayload.byte(0x00).u32(initialPages);
+    }
   }
 
   // Global section: g_heap_ptr (mut i32 = heapStart), g_live_objects (mut i32 = 0),
@@ -1462,7 +1489,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       const params = flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w));
       const results = fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)];
       const sigOfFuncIndex = (target: number): WasmFuncSig => {
-        const typeIndex = target < importedFuncs ? imports[target]!.typeIndex : funcTypeIndices[target - importedFuncs]!;
+        // Imported functions sit at the list's front (the memory import
+        // joins last, threads.ts), so `target < importedFuncs` names one.
+        const typeIndex =
+          target < importedFuncs ? (imports[target] as { typeIndex: number }).typeIndex : funcTypeIndices[target - importedFuncs]!;
         return types.sigs[typeIndex]!;
       };
       const peakUnits = (() => {
@@ -1548,7 +1578,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   if (tablePayload !== undefined && elemPayload !== undefined) {
     out.section(SectionId.Table, tablePayload.bytes);
   }
-  out.section(SectionId.Memory, memPayload.bytes);
+  if (!threadsOn) {
+    out.section(SectionId.Memory, memPayload.bytes);
+  }
   out.section(SectionId.Global, globalPayload.bytes);
   out.section(SectionId.Export, exportPayload.bytes);
   if (elemPayload !== undefined) {

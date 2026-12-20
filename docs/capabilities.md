@@ -18,6 +18,7 @@ tree disagree, so the page cannot drift from the sources.
 | Unit | pure | simd | relaxed-simd | threads | tail-call | memory64 | js-promise-integration | clock | canvas | audio | crypto | console | stream | debug |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `arrays` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `atomic` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `audio` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `base64` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · |
 | `bench` | **pure** | · | · | · | · | · | · | · | · | · | · | · | · | · |
@@ -78,7 +79,7 @@ tree disagree, so the page cannot drift from the sources.
 ## The columns
 
 - **pure** — no capability recorded: the unit instantiates from the empty import object. The capability test pins it: every unit marked pure here compiles under `features = []` and instantiates from `{}`.
-- The wasm tiers (`simd` and the reserved `relaxed-simd`, `threads`, `tail-call`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes.
+- The wasm tiers (`simd`, the opt-in `threads` tier, and the reserved `relaxed-simd`, `tail-call`, `memory64`, `js-promise-integration`) are the build's `[build].features` vocabulary — `features.ts` carries the tier law and the per-engine probes. A pure-marked unit whose body is one cfg'd arm throughout (std/atomic) still loads pure — the threads requirement is the build's selection law, named at every dropped use.
 - The host groups (`clock`, `canvas`, `audio`, `crypto`, `console`, `stream`, `debug`) are the built-in `rho_*` import namespaces: a host that cannot bind one refuses the module at instantiate, naming the group. The `std/host`-bound units say which; every other unit reads none.
 - Conditional compilation is the vocabulary's selection law: `#[cfg(tier)]` / `#[cfg(not(tier))]` mark an item as one variant of its name (the build compiles exactly the selected variants; a use of a dropped name is the ordinary undefined-name error naming the variant), `#[requires(tier)]` states a function's own contract (E0213, `feature-disabled`, at the use under a build without the tier), and `#![requires(tier)]` states a module's. The worked examples are std/image's row copies (`copyRow16`, `addPrevRow16`) and std/nn's kernels — the accelerated arm under `#[cfg(simd)]`, the bit-identical baseline under `#[cfg(not(simd))]`, every pair pinned under both builds.
 

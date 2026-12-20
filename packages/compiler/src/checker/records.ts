@@ -185,6 +185,20 @@ export interface BuiltinCallInfo {
   | "simd"
   | "simd_load"
   | "simd_store"
+  // The threads tier's atomic primitives (std/atomic's vocabulary; the
+  // lowering turns each into the `rho_atomic_*` call the emit plan expands
+  // into its one wasm atomic instruction).
+  | "atomic_region_base"
+  | "atomic_load_i32"
+  | "atomic_load_i64"
+  | "atomic_store_i32"
+  | "atomic_store_i64"
+  | "atomic_add_i32"
+  | "atomic_add_i64"
+  | "atomic_cas_i32"
+  | "atomic_cas_i64"
+  | "atomic_poll_i32"
+  | "atomic_notify_i32"
     | "print"
   | "read_line"
   | "assert"

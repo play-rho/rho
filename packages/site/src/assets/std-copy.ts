@@ -70,6 +70,8 @@ export const STD_COPY: Copy = {
     "std.unit.codec":
       "the wire-format kit: LEB128 varints signed and unsigned, tagged fields, COBS byte stuffing and CRC-32 checksum framing, decoding through std/io's `Reader`.",
     "std.unit.arrays": "array construction and combination helpers, written in rho.",
+    "std.unit.atomic":
+      "the threads tier's coordination surface: typed operations over raw words in the shared memory region, one wasm atomic instruction each.",
     "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of std/wav and std/dsp.",
     "std.unit.clock":
       "the host clock, read through externs: monotonic instants for measuring spans, the wall epoch for stamping moments, and the RFC 3339 stamp of now, plugged in above std/time exactly as its header promised.",
@@ -187,6 +189,8 @@ export const STD_COPY: Copy = {
     "std.unit.checked":
       "为 i32 与 i64 提供 Option 返回与回绕的整数算术——语言计划中的“显式溢出形式”。",
     "std.unit.arrays": "数组构造与组合辅助函数，用 rho 写成。",
+    "std.unit.atomic":
+      "threads 层的协调面：共享内存区中原始字的类型化操作，每个操作就是一条 wasm 原子指令。",
     "std.unit.audio": "架在 std/wav 与 std/dsp 之上的 f32 音频片段混音、增益、电平、重采样、结构、音色生成与效果器，用 rho 写成。",
     "std.unit.bench":
       "架在宿主时钟之上的迷你基准测试台：按批次运行闭包，用 std/clock 的单调时钟给每批计时，给出各批次统计（最小、下位中位数、总计）与 ns/op 形式。",

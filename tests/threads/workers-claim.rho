@@ -1,0 +1,58 @@
+// The threads tier's work-distribution proof: workers claim ranges of a
+// shared index through an atomic compare-and-swap on one cursor, each
+// writes its per-worker sum into its own cell, and the main thread sums
+// the cells. The claim loop (`cas` until the cursor moves for YOU) is
+// exactly-once by construction — every range is claimed by precisely one
+// worker no matter who claims when — so the total is the deterministic
+// arithmetic sum of the whole range, always.
+//
+// Shared layout (16-byte stride per worker, so no cell ever overlaps a
+// neighbor): the claim cursor at +0, worker id's i64 sum at +8 + id*16,
+// worker id's done flag at +16 + id*16.
+import "std/atomic";
+
+const RANGE: i32 = 100;
+
+const RANGES: i32 = 10;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  let mut sum = 0i64;
+  // Claim the next range until there are none left: the swap lands only
+  // when the cursor still holds the value we saw, so two workers reading
+  // the same cursor produce exactly one claimant.
+  let mut claiming = true;
+  while claiming {
+    let cursor = atomic.loadI32(base + 0);
+    if cursor >= RANGES * RANGE {
+      claiming = false;
+    } else {
+      let old = atomic.casI32(base + 0, cursor, cursor + RANGE);
+      if old == cursor {
+        // The claim landed: this worker owns [cursor, cursor + RANGE).
+        let mut v = cursor;
+        while v < cursor + RANGE {
+          sum += v as i64;
+          v += 1;
+        }
+      }
+    }
+  }
+  atomic.storeI64(base + 8 + workerId * 16, sum);
+  atomic.storeI32(base + 16 + workerId * 16, 1);
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  while atomic.loadI32(base + 16) == 0 {}
+  while atomic.loadI32(base + 32) == 0 {}
+  let total = atomic.loadI64(base + 8) + atomic.loadI64(base + 24);
+  // 10 ranges covering 0..999: the closed range's sum, 999*1000/2.
+  print("total=${total}");
+  if total != 499500i64 {
+    return 1;
+  }
+  0
+}

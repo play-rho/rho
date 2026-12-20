@@ -14,13 +14,23 @@
  *   rejects every SIMD call at its site (the checker's E0213), which is
  *   what makes a no-features module stay on the baseline even when the
  *   program imports std/simd and never calls a method.
- * - *Reserved* — `"relaxed-simd"`, `"threads"`, `"tail-call"`,
- *   `"memory64"`, `"js-promise-integration"`: the manifest and the
- *   `rho_abi` section accept and record the names today, no codegen lowers
- *   to them yet, and each lands with its own codegen path later. A build
- *   that spells a reserved tier declares its run target: the module's
- *   section records the name, so every glue that meets the module probes
- *   for it and refuses by name.
+ * - *Threads* (`"threads"`) — the threads proposal (shared linear memory +
+ *   atomics). An opt-in tier with codegen: a build that declares it gets an
+ *   IMPORTED shared memory (the host creates the one
+ *   `WebAssembly.Memory({ initial, maximum, shared: true })` every instance
+ *   shares), reserves the shared region below the heap, and expands
+ *   std/atomic's primitives into single wasm atomic instructions; the unit
+ *   is `#[cfg(threads)]`-gated like std/simd, so the off build is
+ *   byte-identical to the plain shape. Declaring the tier IS the codegen
+ *   switch: the memory's shape is module-wide, so a declared tier records
+ *   even when no atomic byte made it into this module.
+ * - *Reserved* — `"relaxed-simd"`, `"tail-call"`, `"memory64"`,
+ *   `"js-promise-integration"`: the manifest and the `rho_abi` section
+ *   accept and record the names today, no codegen lowers to them yet, and
+ *   each lands with its own codegen path later. A build that spells a
+ *   reserved tier declares its run target: the module's section records the
+ *   name, so every glue that meets the module probes for it and refuses by
+ *   name.
  *
  * The probes: per feature, one tiny module whose bytes only validate on an
  * engine that implements the proposal. A host reads the module's recorded
@@ -55,13 +65,13 @@ export function isWasmFeatureName(name: string): name is WasmFeatureName {
   return (WASM_FEATURES as readonly string[]).includes(name);
 }
 
-/** The tier a feature sits in: today's switchable default surface, or a reserved future one. */
-export type WasmFeatureTier = "simd" | "reserved";
+/** The tier a feature sits in: a codegen tier (the SIMD default surface, or the opt-in threads tier), or a reserved future one. */
+export type WasmFeatureTier = "simd" | "threads" | "reserved";
 
 const FEATURE_TIERS: Readonly<Record<WasmFeatureName, WasmFeatureTier>> = {
   simd: "simd",
   "relaxed-simd": "reserved",
-  threads: "reserved",
+  threads: "threads",
   "tail-call": "reserved",
   memory64: "reserved",
   "js-promise-integration": "reserved",
@@ -286,7 +296,12 @@ export function recordedWasmFeatures(
           `emitWasm: unknown build feature '${feature}' — known features: ${WASM_FEATURES.join(", ")}`,
         );
       }
-      if (FEATURE_TIERS[feature] === "reserved") recorded.add(feature);
+      // Declared codegen tiers with module-wide shapes record even when this
+      // module's bodies stayed baseline: threads swaps the memory for a
+      // shared import the host must provide, exactly like a reserved tier's
+      // recorded promise. SIMD — whose presence is purely per-byte — records
+      // only when the emitted code carries v128.
+      if (FEATURE_TIERS[feature] !== "simd") recorded.add(feature);
     }
   }
   for (const feature of stated) {

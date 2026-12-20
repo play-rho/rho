@@ -12,13 +12,18 @@ export interface EmitOptions {
    * everything else baseline). A spelled list is the law for this build:
    * a tier it omits is refused at its use sites (`"simd"` omitted rejects
    * every SIMD method, splat and window load/store with a pointed E0213
-   * diagnostic — the gate cannot be defeated by program code), and every
+   * diagnostic — the gate cannot be defeated by program code), every
    * RESERVED tier it spells is recorded into the module's `rho_abi` section,
    * declaring the run target: hosts probe each recorded feature with
    * `WebAssembly.validate` before instantiating and refuse naming the
    * missing ones (see features.ts — the reserved tiers have no codegen yet,
-   * so spelling one is a declaration, not a code change). Unknown names are
-   * a compile error naming the known set.
+   * so spelling one is a declaration, not a code change), and `"threads"`
+   * — the one opt-in tier with codegen — swaps the module's memory for an
+   * IMPORTED shared memory (the host creates the one
+   * `WebAssembly.Memory({ initial, maximum, shared: true })` every instance
+   * shares), reserves the shared region below the heap, and opens the
+   * std/atomic surface; the off build is byte-identical to the plain shape.
+   * Unknown names are a compile error naming the known set.
    *
    * The baseline tier (core + bulk memory, multi-value, sign extension,
    * non-trapping float-to-int, reference types) needs no entry: everything

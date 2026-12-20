@@ -91,6 +91,19 @@ export const STD_ONLY_PRIMITIVES: ReadonlyMap<string, string> = new Map([
   ["weak_upgrade", "w.upgrade()"],
   ["f64_from_bits", "f64.fromBits(b)"],
   ["f32_from_bits", "f32.fromBits(b)"],
+  // The threads tier's atomic primitives (std/atomic is their only home):
+  // raw addresses into the shared region, one wasm atomic instruction each.
+  ["atomic_region_base", "atomic.regionBase()"],
+  ["atomic_load_i32", "atomic.loadI32(a)"],
+  ["atomic_store_i32", "atomic.storeI32(a, v)"],
+  ["atomic_add_i32", "atomic.addI32(a, v)"],
+  ["atomic_cas_i32", "atomic.casI32(a, e, s)"],
+  ["atomic_poll_i32", "atomic.pollI32(a, e)"],
+  ["atomic_notify_i32", "atomic.notifyI32(a, n)"],
+  ["atomic_load_i64", "atomic.loadI64(a)"],
+  ["atomic_store_i64", "atomic.storeI64(a, v)"],
+  ["atomic_add_i64", "atomic.addI64(a, v)"],
+  ["atomic_cas_i64", "atomic.casI64(a, e, s)"],
 ]);
 
 /**

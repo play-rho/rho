@@ -154,6 +154,10 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--leak-report",
         text: "the leak histogram when main() leaves heap objects live (needs the alloc log: [build] alloc-log, or a module built with it)",
       },
+      {
+        flag: "--workers <N>",
+        text: "spawn N worker threads (1..64) on the threads tier: each instantiates the same module against the same shared memory and runs the program's exported workerMain(workerId: i32) while main() coordinates — needs a module built with [build].features = [\"threads\"], refuses --wasmtime",
+      },
       ...BUILD_OVERRIDES,
     ],
     notes: [
@@ -168,6 +172,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho run examples/app", comment: "run a project from anywhere" },
       { line: "rho run app.wasm", comment: "run a prebuilt module" },
       { line: "rho run --extern env=shim.mjs main.rho", comment: "bind host functions" },
+      { line: "rho run --workers 2 app.rho", comment: "run the threads tier's two-worker pool" },
     ],
     exit: "Exit status: main()'s return truncated to the low byte (0 for a unit main); 1 on refusal; --wasmtime hands wasmtime's status through.",
   },
