@@ -1,0 +1,147 @@
+{
+  "record": "typed function references (call_ref) A/B: wasmtime legs",
+  "date": "2026-12-20",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "Darwin arm64 25.2.0",
+    "load_1m_start": 12.36,
+    "load_label": "measured while parallel agent lanes run on this machine — the A/B columns alternate inside every timed round, so only the within-record ratios are claims",
+    "load_1m_end": 11.53
+  },
+  "probe": {
+    "version": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "default_accepted": false,
+    "default_status": 1,
+    "default_stderr_first_line": "Error: failed to parse WebAssembly module",
+    "flag_accepted": true,
+    "flag_status": 0,
+    "flag_stderr_first_line": "warning: using `--invoke` with a function that returns values is experimental and may break in the future",
+    "struct_default_accepted": false,
+    "struct_func_flag_accepted": false,
+    "struct_func_flag_stderr_first_line": "Error: failed to parse WebAssembly module",
+    "struct_func_plus_gc_accepted": true,
+    "struct_func_plus_gc_answer": "41"
+  },
+  "method": {
+    "invocation": "whole-process wall of `wasmtime run <module.wasm>` (baseline) and `wasmtime -W function-references=y run <module.wasm>` (flavor), min-of-15 interleaved rounds after 3 warm-ups — the ABI's native recipe pins the plain invocation with no flags, so the baseline column is the contract flavor and the flag column is what a function-references wouldmtime would run",
+    "validity": [
+      "stdout bytes, exit status and stderr equal across flavors per kernel per round (asserted; a checksum whose low byte sits outside wasmtime's accepted proc_exit window lands in the documented crash-class — both flavors identically)",
+      "the flavor module under the PLAIN invocation is refused (the probe above names the error) — the reason this lane lands the measurement + design, not the emitter change"
+    ]
+  },
+  "walls": {
+    "sortNocap.base": {
+      "min_ms": 81.875,
+      "re_min_ms": 84.86,
+      "churn_ok": true,
+      "all": [
+        88.166,
+        83.561,
+        86.462,
+        84.115,
+        84.604,
+        88.814,
+        81.875,
+        87.46,
+        86.007,
+        87.508,
+        88.15,
+        84.881,
+        86.241,
+        87.015,
+        85.78,
+        87.143,
+        85.599,
+        84.86
+      ]
+    },
+    "sortNocap.ref": {
+      "min_ms": 76.881,
+      "re_min_ms": 75.503,
+      "churn_ok": true,
+      "all": [
+        79.415,
+        84.707,
+        83.372,
+        78.275,
+        80.923,
+        79.361,
+        76.942,
+        80.728,
+        80.545,
+        76.881,
+        83.296,
+        86.043,
+        84.585,
+        77.798,
+        84.614,
+        75.503,
+        77.797,
+        79.873
+      ]
+    },
+    "argNocap.base": {
+      "min_ms": 128.561,
+      "re_min_ms": 128.653,
+      "churn_ok": true,
+      "all": [
+        129.654,
+        129.573,
+        130.92,
+        129.156,
+        130.975,
+        130.389,
+        130.347,
+        129.678,
+        128.86,
+        128.561,
+        129.53,
+        129.72,
+        129.33,
+        131.246,
+        129.705,
+        130.177,
+        129.336,
+        128.653
+      ]
+    },
+    "argNocap.ref": {
+      "min_ms": 122.279,
+      "re_min_ms": 123.385,
+      "churn_ok": true,
+      "all": [
+        122.657,
+        122.912,
+        122.803,
+        123.547,
+        124.047,
+        124.564,
+        124.394,
+        123.735,
+        124.62,
+        123.277,
+        124.589,
+        125.221,
+        123.098,
+        124.654,
+        122.279,
+        123.523,
+        123.385,
+        123.568
+      ]
+    }
+  },
+  "deltas": {
+    "sortNocap": {
+      "base_ms": 81.875,
+      "ref_ms": 76.881,
+      "ratio": 0.939
+    },
+    "argNocap": {
+      "base_ms": 128.561,
+      "ref_ms": 122.279,
+      "ratio": 0.9511
+    }
+  }
+}
