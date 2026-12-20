@@ -1296,7 +1296,22 @@ function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
   const target = formatTypeExpr(im.targetType);
   const methods: Printable[] = im.methods.map((m) => ({
     span: m.span,
-    print: (level: number) => fnText(ctx, m, level),
+    // A method's `#[...]` attributes print above it exactly like a top-level
+    // item's (`formatItem`): dropping them would silently rewrite the
+    // program's feature gates and requires contracts. They ride the method's
+    // own unit text, below any lead comments. A unit's first line is bare —
+    // `printUnits` indents it — so the first attribute carries no indent of
+    // its own and every line after it indents at the method's own level.
+    print: (level: number) => {
+      const attrs = m.attributes ?? [];
+      if (attrs.length === 0) return fnText(ctx, m, level);
+      const attrLines = attrs.map((a) => formatAttributes([a]).trimEnd());
+      return [
+        attrLines[0]!,
+        ...attrLines.slice(1).map((line) => `${ind(level)}${line}`),
+        `${ind(level)}${fnText(ctx, m, level)}`,
+      ].join("\n");
+    },
   }));
   // The trait header prints its type arguments when written (`From[ParseErr]`
   // — the `?` conversion impl); other traits carry none.
