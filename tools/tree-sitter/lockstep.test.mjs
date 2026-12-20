@@ -78,7 +78,17 @@ function loadParser() {
       );
     }
   }
-  if (!existsSync(ADDON_PATH)) {
+  const stale =
+    existsSync(ADDON_PATH) &&
+    (statSync(join(PKG_DIR, "src", "parser.c")).mtimeMs > statSync(ADDON_PATH).mtimeMs ||
+      (existsSync(join(PKG_DIR, "src", "scanner.c")) &&
+        statSync(join(PKG_DIR, "src", "scanner.c")).mtimeMs > statSync(ADDON_PATH).mtimeMs));
+  if (stale) {
+    console.log(
+      "tree-sitter-rho lockstep: src/parser.c is newer than the built addon (a rebase or merge regenerated the grammar) — rebuilding",
+    );
+  }
+  if (!existsSync(ADDON_PATH) || stale) {
     console.log("tree-sitter-rho lockstep: building the grammar addon (node-gyp rebuild)");
     try {
       execFileSync("npm", ["run", "build"], { cwd: PKG_DIR, stdio: "inherit" });
