@@ -1,0 +1,662 @@
+// The type checker, capabilities, name/deprecation lints, scopes, locals and capture bookkeeping — Checker members moved verbatim from checker.ts.
+
+import { LetStmt, Module, StructDecl } from "../ast.js";
+import { builtinMethodsOf } from "../builtins-doc.js";
+import { DEFAULT_FEATURES, statedRequires } from "../capabilities.js";
+import { Span, closestName } from "../span.js";
+import { FnSignature, RhoType, isSlice, isV128 } from "../types.js";
+import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
+import type { CheckerCtor } from "./core.js";
+import { suggestionClause } from "./names.js";
+import {
+  BARE_BUILTIN_NAMES,
+  CYCLE_LINT_CODE,
+  DEPRECATED_BARE_BUILTINS,
+  DEPRECATION_LINT_CODE,
+  NAMING_LINT_CODE,
+  camelCaseSuggestion,
+  isStylePascalCase,
+  pascalCaseSuggestion,
+  usableSuggestion,
+} from "./naming-lints.js";
+import { ClosureCapture } from "./records.js";
+
+export function WithEnv<TBase extends CheckerCtor>(Base: TBase) {
+return class extends Base {
+  // ---------------------------------------------------------------------------
+  // Capabilities — the stated #[requires] contracts and the cfg'd-out names
+  // ---------------------------------------------------------------------------
+
+  /** The build's enabled feature set (E0213's gate; absent = the default surface). */
+  enabledFeatureSet(): readonly string[] {
+    return this.features ?? DEFAULT_FEATURES;
+  }
+
+  /**
+   * The stated `#[requires(...)]` tiers of the function `name` resolves to:
+   * the signature's own rows (externs carry no AST node) unioned with the
+   * declaration's attribute run (every body-carrying function's node rides
+   * `fnDecls`, generic instances' clones included).
+   */
+  statedRequiresOf(name: string, sig?: FnSignature): string[] {
+    const out = new Set<string>(sig?.requires ?? []);
+    for (const tier of statedRequires(this.fnDecls.get(name)?.attributes)) out.add(tier);
+    return [...out];
+  }
+
+  /**
+   * E0213 at a use of `written` whose function states a `#[requires(...)]`
+   * contract this build does not meet. The message names the capability and
+   * the flag — the `[build].features` list is what provides one. The item
+   * stays defined under every build (a library states contracts); a build
+   * whose features lack the capability refuses the use.
+   */
+  requireCapabilities(
+    resolvedName: string,
+    written: string,
+    span: Span,
+    sig?: FnSignature,
+    useWord = "call",
+  ): void {
+    this.requireStatedTiers(this.statedRequiresOf(resolvedName, sig), written, span, useWord);
+  }
+
+  /**
+   * E0213 over an explicit stated-tier list: the tiers the build's features
+   * lack refuse the use, naming each capability and the flag.
+   */
+  requireStatedTiers(required: readonly string[], written: string, span: Span, useWord = "call"): void {
+    const unmet = required.filter((tier) => !this.enabledFeatureSet().includes(tier));
+    if (unmet.length === 0) return;
+    const list = unmet.map((tier) => `'${tier}'`).join(", ");
+    const attr = unmet.length === 1 ? `#[requires(${unmet[0]})]` : `#[requires(${unmet.join(" ")})]`;
+    const flags = unmet.map((tier) => `"${tier}"`).join(", ");
+    this.error(
+      `${useWord} '${written}' states ${attr} and this build does not provide ${list} — add ${flags} to the build's [build].features list, or drop the ${useWord}`,
+      span,
+      "E0213",
+    );
+  }
+
+  /**
+   * The variant clause a use of a cfg'd-out name earns: the ordinary
+   * undefined-name message keeps its shape and code, and this clause names
+   * the variant the source declares and the flag that would select it. Empty
+   * for a name nothing dropped (the plain wording stands — a typo never
+   * earns a false suggestion).
+   */
+  cfgClause(name: string): string {
+    const dropped = this.cfgDropped;
+    if (dropped === undefined) return "";
+    let variant = dropped.get(name);
+    if (variant === undefined) {
+      const cut = name.indexOf(".");
+      if (cut > 0) variant = dropped.get(name.slice(0, cut));
+    }
+    if (variant === undefined) return "";
+    let flag: string | undefined;
+    if (variant.startsWith("#![requires(")) flag = variant.slice("#![requires(".length, -2);
+    else if (variant.startsWith("cfg(not(")) flag = variant.slice("cfg(not(".length, -2);
+    else if (variant.startsWith("cfg(")) flag = variant.slice("cfg(".length, -1);
+    const flagNote = flag !== undefined ? ` (the build's [build].features list omits '${flag}')` : "";
+    const attr = variant.startsWith("#!") ? variant : `#[${variant}]`;
+    return ` — the name is declared only under ${attr}, which this build does not select${flagNote}`;
+  }
+
+  /**
+   * The deprecation lint (W0202, see DEPRECATION_LINT_CODE above): one
+   * warning per call site that spells a builtin constructor the legacy bare
+   * way. Keyed by the callee's span start, so a generic function's body —
+   * checked once per monomorphized instance — still warns each site a
+   * single time.
+   */
+  lintDeprecatedBare(name: string, nameSpan: Span): void {
+    const modern = DEPRECATED_BARE_BUILTINS.get(name);
+    if (modern === undefined) return;
+    if (this.deprecatedWarned.has(nameSpan.start)) return;
+    this.deprecatedWarned.add(nameSpan.start);
+    this.warning(
+      `'${name}' is deprecated — write '${modern}' (spec/style.md prefers the Type.new() constructor spellings)`,
+      nameSpan,
+      DEPRECATION_LINT_CODE,
+    );
+  }
+
+  /**
+   * The naming lint (W0201, see NAMING_LINT_CODE above): one warning per
+   * declaration that breaks spec/style.md's naming laws. `kind` picks the
+   * law — "function"/"local" outlaw underscores in the name, "type"/"member"
+   * demand shout-free PascalCase. Every warning carries the style-guide
+   * spelling as a trailing `(write '...')` clause — the camelCase mirror of
+   * pascalCaseSuggestion when the law broken is the camelCase one — so tooling
+   * (the LSP's rename quickfix) can read the suggested spelling straight out
+   * of the message. The clause is omitted when the suggestion could not name a
+   * declaration at all (a keyword, `self`, a digit-leading shape, or a name of
+   * nothing but underscores). Merged projects prefix declaration names with
+   * their module (`vector.Color`), so the module qualifier is stripped before
+   * the law applies: the lint judges the name as written.
+   */
+  lintName(
+    name: string,
+    nameSpan: Span,
+    kind: "function" | "local" | "type" | "member",
+  ): void {
+    const bare = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : name;
+    const key = `${nameSpan.start}:${name}`;
+    if (this.namingWarned.has(key)) return;
+    let violation: string | undefined;
+    if (kind === "type" || kind === "member") {
+      if (!isStylePascalCase(bare)) {
+        const what = kind === "type" ? "types, enums and traits" : "enum members";
+        violation = `'${bare}' is not PascalCase — ${what} capitalize per word, acronyms included, per spec/style.md's naming laws (write '${pascalCaseSuggestion(bare)}')`;
+      }
+    } else if (bare.includes("_") && bare !== "self" && bare !== "_" && !BARE_BUILTIN_NAMES.has(bare)) {
+      const what = kind === "function" ? "functions and methods" : "locals";
+      const suggestion = camelCaseSuggestion(bare);
+      const write = usableSuggestion(suggestion) ? ` (write '${suggestion}')` : "";
+      violation = `'${bare}' carries an underscore — ${what} are camelCase per spec/style.md's naming laws${write}`;
+    }
+    if (violation !== undefined) {
+      this.namingWarned.add(key);
+      this.warning(violation, nameSpan, NAMING_LINT_CODE);
+    }
+  }
+
+  /**
+   * The struct-reference-cycle lint (W0207, see CYCLE_LINT_CODE above): the
+   * struct field-type graph's SCC check. The graph's nodes are the program's
+   * concrete struct declarations (a merged project contributes every file's,
+   * module-qualified names included); S has a strong edge to T when one of
+   * S's resolved fields is a strong reference to the heap struct T — the
+   * resolved layout already carries `heap`/`weak` per field, so the edge law
+   * is `heap && !weak && target is a declared struct`. Enum payload slots are
+   * deliberately out of the graph (they are the data shape — the standard
+   * `List` enum references itself through its cons payload), and every other
+   * exemption falls out of the same field law: weak fields are the fix,
+   * tuples/fixed arrays/value structs are not user struct declarations, and a
+   * generic instantiation's fields have no declaration to walk. Components of
+   * size > 1 whose every edge is strong warn once, naming the back edge (the
+   * first-declared member's first field into the component) with the
+   * `Weak[T]` spelling that breaks the cycle; a struct whose field is its own
+   * type is a size-1 component and stays silent (see CYCLE_LINT_CODE).
+   * Runs after every body check (the resolved layouts are final) and costs
+   * one pass over the declarations plus Tarjan's SCC — nothing a program
+   * scales against.
+   */
+  lintStructReferenceCycles(module: Module): void {
+    // One node per concrete declared struct, in declaration order; a name
+    // whose registration failed (a duplicate refused earlier) has no type to
+    // read and contributes nothing.
+    const decls: StructDecl[] = [];
+    for (const item of module.items) {
+      if (item.kind === "StructDecl" && !this.isGenericDecl(item.typeParams) && item.isValue !== true) {
+        const t = this.ctx.lookup(item.name);
+        if (t !== undefined && t.kind === "struct") decls.push(item);
+      }
+    }
+    if (decls.length === 0) return;
+    const nodeOf = new Map<string, number>();
+    decls.forEach((decl, i) => nodeOf.set(decl.name, i));
+    const resolved = decls.map((decl) => {
+      const t = this.ctx.lookup(decl.name)!;
+      return t.kind === "struct" ? t.def : undefined;
+    });
+    // Edges: only strong fields naming another (or the same) declared struct.
+    const edges: number[][] = decls.map(() => []);
+    // Per node, its strong fields into declared structs, in declaration
+    // order — the back-edge picker reads them so the message names the field
+    // the source actually wrote.
+    const strongFields: { field: string; target: number }[][] = decls.map(() => []);
+    for (let i = 0; i < decls.length; i++) {
+      const def = resolved[i]!;
+      for (const f of def.fields) {
+        if (!f.heap || f.weak === true) continue;
+        if (f.type.kind !== "struct") continue;
+        const target = f.type.def;
+        if (target.isTuple || target.fixArray !== undefined || target.value === true) continue;
+        const j = nodeOf.get(target.name);
+        if (j === undefined) continue;
+        edges[i]!.push(j);
+        strongFields[i]!.push({ field: f.name, target: j });
+      }
+    }
+
+    // Tarjan's SCC over the (tiny) declaration graph.
+    const index = new Array<number>(decls.length).fill(-1);
+    const low = new Array<number>(decls.length).fill(0);
+    const onStack = new Array<boolean>(decls.length).fill(false);
+    const stack: number[] = [];
+    let next = 0;
+    const components: number[][] = [];
+    const strongconnect = (v: number): void => {
+      const work: { v: number; ei: number }[] = [{ v, ei: 0 }];
+      index[v] = low[v] = next++;
+      stack.push(v);
+      onStack[v] = true;
+      while (work.length > 0) {
+        const frame = work[work.length - 1]!;
+        if (frame.ei < edges[frame.v]!.length) {
+          const w = edges[frame.v]![frame.ei]!;
+          frame.ei++;
+          if (index[w] === -1) {
+            index[w] = low[w] = next++;
+            stack.push(w);
+            onStack[w] = true;
+            work.push({ v: w, ei: 0 });
+          } else if (onStack[w]) {
+            low[frame.v] = Math.min(low[frame.v]!, index[w]!);
+          }
+        } else {
+          work.pop();
+          if (work.length > 0) {
+            const parent = work[work.length - 1]!;
+            low[parent.v] = Math.min(low[parent.v]!, low[frame.v]!);
+          }
+          if (low[frame.v] === index[frame.v]) {
+            const comp: number[] = [];
+            for (;;) {
+              const w = stack.pop()!;
+              onStack[w] = false;
+              comp.push(w);
+              if (w === frame.v) break;
+            }
+            components.push(comp);
+          }
+        }
+      }
+    };
+    for (let v = 0; v < decls.length; v++) {
+      if (index[v] === -1) strongconnect(v);
+    }
+
+    // One warning per size->1 all-strong component, naming the back edge.
+    for (const comp of components) {
+      if (comp.length < 2) continue;
+      const inComp = new Set(comp);
+      const ordered = [...comp].sort((a, b) => a - b);
+      const source = ordered[0]!;
+      const edge = strongFields[source]!.find((f) => inComp.has(f.target));
+      if (edge === undefined) continue;
+      const names = ordered.map((n) => decls[n]!.name);
+      const joined =
+        names.length === 2
+          ? `'${names[0]}' and '${names[1]}'`
+          : `${names.slice(0, -1).map((n) => `'${n}'`).join(", ")} and '${names[names.length - 1]}'`;
+      const targetName = decls[edge.target]!.name;
+      // The field's own declaration span, from the AST the layout came from.
+      const fieldDecl = decls[source]!.fields.find((f) => f.name === edge.field);
+      this.warning(
+        `structs ${joined} reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare '${edge.field}' as 'Weak[${targetName}]' in struct '${decls[source]!.name}' (store it with 'Weak.new', read it back with '.upgrade()')`,
+        fieldDecl?.span ?? decls[source]!.nameSpan,
+        CYCLE_LINT_CODE,
+      );
+    }
+  }
+
+  pushScope(): void {
+    this.scope.push(new Map());
+    this.frozenUndo.push([]);
+  }
+
+  popScope(): void {
+    this.scope.pop();
+    const undo = this.frozenUndo.pop();
+    if (undo !== undefined) {
+      for (let i = undo.length - 1; i >= 0; i--) undo[i]!();
+    }
+  }
+
+  declareLocal(
+    name: string,
+    type: RhoType,
+    mutable: boolean,
+    span: Span,
+    letStmt?: LetStmt,
+    deferred = false,
+    isParameter = false,
+  ): void {
+    this.lintName(name, span, "local");
+    this.scope[this.scope.length - 1]!.set(name, {
+      type,
+      mutable,
+      span,
+      scopeIndex: this.scope.length - 1,
+      id: this.nextBindingId++,
+      moved: false,
+      boxed: false,
+      deferred,
+      ...(isParameter ? { isParameter: true } : {}),
+      letStmt,
+      // A slice binding starts with the whole function as its owner scope:
+      // parameters read "the caller's owner outlives the call by
+      // construction" (scope 0 is the outermost answer the law can compare
+      // against), and every view-creating `let` overwrites this with the
+      // initializer's inherited owner scope right after the declaration.
+      ...(isSlice(type) ? { sliceOwnerScope: 0 } : {}),
+    });
+    // A slice PARAMETER is its own root owner — the phase-2 return law
+    // reads the chain's root through this seat (a re-slice of a slice
+    // parameter is returnable; a re-slice of a local slice is not).
+    if (isParameter && isSlice(type)) {
+      const created = this.scope[this.scope.length - 1]!.get(name);
+      if (created !== undefined) created.sliceRootOwner = created;
+    }
+    // A deferred declaration starts unassigned — the one state its
+    // declaration position can ever answer with.
+    if (deferred) this.flow.record(span.start, false);
+  }
+
+  lookupLocal(name: string): LocalVar | undefined {
+    for (let i = this.scope.length - 1; i >= 0; i--) {
+      const found = this.scope[i]!.get(name);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+
+  /**
+   * The identifiers a mistyped name in this scope most plausibly meant: every
+   * local binding in scope, the top-level constants, and the function names
+   * (a bare function name is a first-class value here, so a typo'd call reads
+   * as an undefined variable when it is used as a value). Error-path only —
+   * the walk touches every scope frame and both name tables, so nothing on
+   * the check's hot path consults it. The `did-you-mean` clause a caller
+   * appends from this is the same voice every suggestion in the compiler
+   * speaks: `— did you mean 'count'?`.
+   */
+  suggestIdentifiers(name: string): string | undefined {
+    const candidates: string[] = [];
+    for (const frame of this.scope) candidates.push(...frame.keys());
+    candidates.push(...this.consts.keys());
+    candidates.push(...this.functions.keys());
+    candidates.push(...this.genericFns.keys());
+    return closestName(name, candidates);
+  }
+
+  /** The `— did you mean 'x'?` clause, or the empty string when nothing fires. */
+  didYouMean(name: string, candidates: Iterable<string>): string {
+    return suggestionClause(name, candidates);
+  }
+
+  /** The clause over the whole identifier pool (`suggestIdentifiers`). */
+  suggestClause(name: string): string {
+    const suggestion = this.suggestIdentifiers(name);
+    return suggestion !== undefined ? ` — did you mean '${suggestion}'?` : "";
+  }
+
+  /**
+   * The method names a receiver's type carries: the user impl surface keyed
+   * under its spelled name, plus the built-in table's surface for the
+   * receiver's kind (the same tables `rho doc --builtins` renders). The pool
+   * behind a has-no-method did-you-mean — a typo'd method name sits one
+   * transposition from a real one (`sortWithh` -> `sortWith`) more often
+   * than from anything else. Error-path only.
+   */
+  suggestMethodName(recvType: RhoType, tName: string, methodName: string): string {
+    const candidates: string[] = [];
+    const user = this.methods.get(tName);
+    if (user !== undefined) candidates.push(...user.keys());
+    const builtinKey = this.builtinMethodSurfaceKey(recvType);
+    if (builtinKey !== undefined) {
+      const surface = builtinMethodsOf(builtinKey);
+      if (surface !== undefined) candidates.push(...surface.methods.map((m) => m.name));
+    }
+    return this.didYouMean(methodName, candidates);
+  }
+
+  /**
+   * The `enum 'E' has no variant 'V'` message with the did-you-mean clause
+   * over the enum's variants — every spelling site of that refusal speaks it,
+   * so a typo'd variant gets the same hint whichever path resolved the enum.
+   */
+  noVariantMessage(
+    enumName: string,
+    variantName: string,
+    variants: readonly { name: string }[],
+  ): string {
+    return `enum '${enumName}' has no variant '${variantName}'${this.didYouMean(variantName, variants.map((v) => v.name))}`;
+  }
+
+  /** The built-in method table's key for a receiver kind, or undefined when it has no surface. */
+  builtinMethodSurfaceKey(recvType: RhoType): string | undefined {
+    switch (recvType.kind) {
+      case "prim":
+        return recvType.name === "string" ||
+          recvType.name === "i32" ||
+          recvType.name === "i64" ||
+          recvType.name === "f32" ||
+          recvType.name === "f64"
+          ? recvType.name
+          : undefined;
+      case "bytes":
+        return "Bytes";
+      case "array":
+        return "Array[T]";
+      case "map":
+        return "Map[K, V]";
+      case "set":
+        return "Set[T]";
+      case "struct":
+        if (recvType.def.fixArray !== undefined) return "[T; N]";
+        if ((recvType.def as { slice?: unknown }).slice !== undefined) return "Slice[T]";
+        return undefined;
+      case "enum": {
+        if (recvType.def.genericBase === "Option") return "Option[T]";
+        if (recvType.def.genericBase === "Result") return "Result[T, E]";
+        return undefined;
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  isAggregateType(type: RhoType): boolean {
+    return type.kind === "struct" || type.kind === "enum";
+  }
+
+  /**
+   * Account for a reference to a local binding: record captures into every
+   * enclosing closure the reference crosses, and enforce the capture rules.
+   *
+   * Capture discipline (documented for 0.1):
+   * - Value-typed captures (i32, i64, f32, f64, byte, bool, char) are copied
+   *   into the closure object at creation.
+   * - Reference-sharing heap types (string, array, map, set, bytes, weak,
+   *   closures) are captured with a reference-count bump: the original stays
+   *   usable afterwards.
+   * - Struct and enum captures MOVE the value into the closure object. The
+   *   original variable is invalidated; any later use is a "moved into a
+   *   closure" error. A struct/enum declared outside a loop body cannot be
+   *   moved into a closure created inside that loop (the next iteration would
+   *   read a moved-out variable); per-iteration bindings are fine.
+   * - Capturing a `let mut` variable BOXES it: the variable's value moves into
+   *   a heap cell at the declaration, the enclosing function reads and writes
+   *   through the cell, and every capturing closure holds a strong reference
+   *   to the same cell. Writes through the capture are allowed, and all parties
+   *   observe each other's writes. The cell dies with the last reference
+   *   (function frame or escaping closure environment).
+   * - When an enclosing closure already captured the binding, an inner
+   *   closure's capture sources from that environment (a fresh reference), so
+   *   it never consumes the original and never errors on reuse.
+   */
+  noteLocalUse(binding: LocalVar, name: string, span: Span): void {
+    // Definite assignment: a deferred binding read before its initializing
+    // assignment is an error on EVERY path shape the flow state knows about
+    // (straight-line, branch joins, loops — see checkBlock and the branch
+    // checkers). The message names the rule, not the machinery: reads of an
+    // unassigned binding are what this is for.
+    if (binding.deferred) {
+      const assigned = this.assignedFlow.has(binding.id);
+      // The read's exact state is answerable for later (hover).
+      this.flow.record(span.start, assigned);
+      if (!assigned) {
+        this.error(
+          `cannot use '${name}': it is not assigned yet — a 'let ${name}: ...' binding starts unassigned and reads only after its first assignment`,
+          span,
+          "E0203",
+        );
+        return;
+      }
+    }
+    const active = this.captureRecorders.filter((r) => r.baseDepth > binding.scopeIndex);
+    if (active.length === 0) {
+      if (binding.moved) {
+        if (binding.movedKind === "slice") {
+          // An observing read under the guard (`s.len()`, `s[i]`, `s.get(i)`):
+          // the binding keeps its owned reference until scope end, so a read
+          // of the header or one element observes the region the view
+          // borrows without extending the view or touching the reference —
+          // allowed. Every non-read use (push, set, reassignment, a second
+          // root view, a move into a call) still refuses below.
+          if (this.sliceOwnerReadDepth === 0) {
+            this.error(
+              `cannot use '${name}': it was moved into a slice view and no longer accepts mutating or moving uses here — one binding yields one root view, and only reads ('${name}.len()', '${name}[i]') observe it; re-slice the view ('s[a..b]') instead`,
+              span,
+              "E0200",
+            );
+          }
+        } else {
+          this.error(
+            `cannot use '${name}': it was moved into a closure and is no longer usable here`,
+            span,
+            "E0208",
+          );
+        }
+      }
+      return;
+    }
+
+    // A mut method's `self` is the borrowed receiver: struct captures MOVE
+    // their value into the closure object, and the borrowed slot is never
+    // consumed — handing it to a closure would strand the caller's object.
+    // Copy what the closure needs before creating it (`let snap = self.n;`).
+    if (binding.isMutSelfRecv === true) {
+      this.error(
+        `cannot capture 'self' in a closure inside a mut method: 'self' is the borrowed receiver and a struct capture moves its value into the closure — copy the fields the closure needs first (e.g. 'let snapshot = self.n;') and capture that`,
+        span,
+        "E0218",
+      );
+      return;
+    }
+
+    // A `let mut` variable referenced by any closure becomes a shared mutable
+    // cell. The capture's env slot holds the cell pointer; recording it is
+    // idempotent per binding, so later references (reads, writes, or captures
+    // by further closures) all see the same boxed law.
+    // A V128 never boxes and never rides the env object (heap placement), so
+    // a capture of one is refused loudly instead. A value struct is refused
+    // for the same reason under its own family (E0214): the env object is a
+    // heap box, and an inline group of locals has nowhere inside it.
+    if (isV128(binding.type)) {
+      this.error(
+        `cannot capture '${name}' in a closure: its type V128 is a pure value that never lives on the heap — pass it as a closure parameter instead`,
+        span,
+        "E0207",
+      );
+      return;
+    }
+    if (!this.refuseValueStructPlacement(binding.type, span, "closure capture")) {
+      // The dispatch answered for slices too (E0216, refused — never moved:
+      // a slice is a pure three-word value, and the env object may outlive
+      // the owner's frame entirely).
+      return;
+    }
+    this.boxBinding(binding);
+
+    const capture = this.captureOf(binding, name);
+
+    const chainHas = active.some((r) => r.has.has(binding.id));
+    if (chainHas) {
+      // An enclosing closure already holds the value; inner captures take a
+      // fresh reference from that environment.
+      this.recordInto(active, binding, capture);
+      return;
+    }
+
+    if (binding.moved && !(binding.movedBy !== undefined && binding.movedBy === this.closureBodyChecking)) {
+      if (binding.movedKind === "slice") {
+        this.error(
+          `cannot use '${name}': it was moved into a slice view and is no longer usable here — one binding yields one root view; re-slice the view ('s[a..b]') instead`,
+          span,
+          "E0200",
+        );
+      } else {
+        this.error(
+          `cannot use '${name}': it was moved into a closure and is no longer usable here`,
+          span,
+          "E0208",
+        );
+      }
+      return;
+    }
+
+    this.recordInto(active, binding, capture);
+
+    if (binding.boxed) {
+      // Boxed captures never move and are never loop-restricted: the cell (not
+      // the value) is what crosses into the closure, and per-iteration cells
+      // are freshly allocated at the declaration.
+      return;
+    }
+
+    if (this.isAggregateType(binding.type)) {
+      binding.moved = true;
+      if (this.closureBodyChecking !== undefined) binding.movedBy = this.closureBodyChecking;
+      if (this.loopScopes.length > 0 && binding.scopeIndex < Math.max(...this.loopScopes)) {
+        this.error(
+          `cannot move '${name}' into a closure inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
+          span,
+          "E0208",
+        );
+      }
+    }
+  }
+
+  /** Add `capture` to every recorder in `active` that does not have the binding yet. */
+  recordInto(active: CaptureRecorder[], binding: LocalVar, capture: ClosureCapture): void {
+    for (const r of active) {
+      if (!r.has.has(binding.id)) {
+        r.has.add(binding.id);
+        r.captures.push(capture);
+      }
+    }
+  }
+
+  /** The env-slot record a capture of `binding` takes (value or cell). */
+  captureOf(binding: LocalVar, name: string): ClosureCapture {
+    if (binding.boxed) {
+      const cell = this.ctx.cellDef(binding.type);
+      return {
+        name,
+        type: { kind: "struct", def: cell },
+        boxed: true,
+        valueType: binding.type,
+      };
+    }
+    return { name, type: binding.type };
+  }
+
+  /**
+   * Whether a binding lives outside every closure body being checked, i.e.
+   * assigning to it from the current position would write through a capture.
+   * Based on scope position, not on whether the capture was recorded yet, so
+   * an assignment that is the FIRST reference inside the body is diagnosed as
+   * a captured write too.
+   */
+  capturedByActiveChain(binding: LocalVar): boolean {
+    return this.captureRecorders.some((r) => r.baseDepth > binding.scopeIndex);
+  }
+
+  /**
+   * Box a `let mut` binding into a shared heap cell (the mutable-capture
+   * representation). Immutable bindings and parameters are never boxed.
+   * Idempotent; records the cell layout for the lowerer.
+   */
+  boxBinding(binding: LocalVar): void {
+    if (!binding.mutable || binding.boxed || binding.letStmt === undefined) return;
+    binding.boxed = true;
+    this.boxedLocals.set(binding.letStmt, this.ctx.cellDef(binding.type));
+  }
+
+};
+}

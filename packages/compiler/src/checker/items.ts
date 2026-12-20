@@ -1,0 +1,1853 @@
+// The type checker, the Item collection pass: type-item contracts, type names, declaration diagnostics, type-expr validation, bounds, type resolution, placement refusals and type bodies — Checker members moved verbatim from checker.ts.
+
+import {
+  Attribute,
+  CallExpr,
+  DynTypeExpr,
+  EnumDecl,
+  Expr,
+  FieldExpr,
+  IdentExpr,
+  IfExpr,
+  ImplDecl,
+  Module,
+  PathExpr,
+  SliceExpr,
+  StructDecl,
+  TraitDecl,
+  TypeExpr,
+  TypeParamBound,
+} from "../ast.js";
+import { statedRequires } from "../capabilities.js";
+import { Span } from "../span.js";
+import {
+  EnumDef,
+  FnSignature,
+  RhoType,
+  StructType,
+  isFixArray,
+  isHeap,
+  isInlineEnum,
+  isSlice,
+  isV128,
+  isValueStruct,
+  layoutEnumVariants,
+  layoutStructFields,
+  typeName,
+} from "../types.js";
+import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
+import type { CheckerCtor } from "./core.js";
+import { typeExprMentionsAny } from "./mono-helpers.js";
+import { moduleSuggestionClause, notATypeName } from "./names.js";
+import { inlineGroupNoun } from "./overload-types.js";
+import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
+import {
+  OPERATOR_TRAIT_NAMES,
+  OPERATOR_TRAIT_SPECS,
+  canBeTraitObject,
+  makeDropTraitDecl,
+  makeOperatorTraitDecl,
+  makeShowTraitDecl,
+} from "./trait-decls.js";
+
+export function WithItems<TBase extends CheckerCtor>(Base: TBase) {
+return class extends Base {
+  // ------------------------------------------------------------------
+  // Item collection
+  // ------------------------------------------------------------------
+
+  /**
+   * The stated `#[requires(...)]` contracts on the type-carrying items — a
+   * struct, an enum, a trait, an impl block — evaluated at the declaration
+   * against the build's features (E0213, one report per item). A function's
+   * contract has the use-site voice (`requireCapabilities`); a type's every
+   * use is a use of the capability, so the declaration is the one pointed
+   * place.
+   */
+  checkTypeItemContracts(module: Module): void {
+    for (const item of module.items) {
+      let attrs: Attribute[] | undefined;
+      let span: Span;
+      let what: string;
+      if (item.kind === "StructDecl" || item.kind === "EnumDecl" || item.kind === "TraitDecl") {
+        attrs = item.attributes;
+        span = item.nameSpan;
+        what = `${item.kind === "StructDecl" ? "struct" : item.kind === "EnumDecl" ? "enum" : "trait"} '${item.name}'`;
+      } else if (item.kind === "ImplDecl") {
+        attrs = item.attributes;
+        span = item.targetType.span;
+        what = `impl block for '${item.targetType.kind === "NamedType" ? item.targetType.name : "<type>"}'`;
+      } else {
+        continue;
+      }
+      const required = statedRequires(attrs);
+      if (required.length === 0) continue;
+      const unmet = required.filter((tier) => !this.enabledFeatureSet().includes(tier));
+      if (unmet.length === 0) continue;
+      const list = unmet.map((tier) => `'${tier}'`).join(", ");
+      const attr = unmet.length === 1 ? `#[requires(${unmet[0]})]` : `#[requires(${unmet.join(" ")})]`;
+      const flags = unmet.map((tier) => `"${tier}"`).join(", ");
+      this.error(
+        `${what} states ${attr} and this build does not provide ${list} — add ${flags} to the build's [build].features list, or drop the contract`,
+        span,
+        "E0213",
+      );
+    }
+  }
+
+  collectTypeNames(module: Module): void {
+    // Pass 0a: the predefined operator traits come first, so a user trait of
+    // the same name is rejected as a duplicate and `impl Add for X` resolves
+    // without any user declaration. Show joins them: the one printing
+    // contract `println` and `${...}` dispatch through (see
+    // makeShowTraitDecl for the one-trait law).
+    for (const spec of OPERATOR_TRAIT_SPECS) {
+      this.traits.set(spec.trait, makeOperatorTraitDecl(spec));
+    }
+    this.traits.set("Show", makeShowTraitDecl());
+    this.traits.set("Drop", makeDropTraitDecl());
+
+    // Pass 0: register every trait name, so a type parameter bound may
+    // reference a trait declared later in the file.
+    for (const item of module.items) {
+      if (item.kind !== "TraitDecl") continue;
+      this.lintName(item.name, item.nameSpan, "type");
+      // `From` is the compiler's conversion trait: `?` consults `impl
+      // From[E] for F` headers, and the name must keep meaning exactly that.
+      if (item.name === "From") {
+        this.error(
+          `trait 'From' is the compiler's conversion trait — the '?' operator consults 'impl From[E] for F' headers; it cannot be re-declared`,
+          item.nameSpan,
+          "E0206",
+        );
+        continue;
+      }
+      // `Drop` is the compiler's destructor trait: the disposal walk calls
+      // `impl Drop for S` hooks when a value's strong count reaches zero,
+      // and the name must keep meaning exactly that.
+      if (item.name === "Drop") {
+        this.error(
+          `trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared`,
+          item.nameSpan,
+          "E0206",
+        );
+        continue;
+      }
+      if (this.traits.has(item.name)) {
+        this.error(`trait '${item.name}' is already defined`, item.nameSpan, "E0206");
+        continue;
+      }
+      for (const method of item.methods) {
+        this.lintName(method.name, method.nameSpan, "function");
+        // The FromJson conversion form is the one trait surface whose method
+        // may take no `self`: it is `fromJson(v: Json) -> Result[X, JErr]`,
+        // a conversion function like `From`'s `from`, with the target type
+        // named by the impl header (item 37). The relaxation is shape-gated:
+        // a FromJson-named trait whose single method is named `fromJson`
+        // with a non-self first parameter is the conversion form; anything
+        // else keeps the ordinary trait law below.
+        const isFromJsonConversion =
+          tailNameIs(item.name, "FromJson") &&
+          item.methods.length === 1 &&
+          method.name === "fromJson" &&
+          method.params[0]?.isSelf !== true;
+        if (method.params[0]?.isSelf !== true && !isFromJsonConversion) {
+          this.error(
+            `trait method '${method.name}' must take 'self' as its first parameter`,
+            method.nameSpan,
+            "E0206",
+          );
+        } else if (method.params[0]?.mutSelf === true) {
+          // The mut-self design's first refusal: a trait REQUIREMENT cannot
+          // spell receiver mutability in the first slice. The dyn path's
+          // vtable thunk forwards the payload by value — there is no borrowed
+          // slot for it to honor — and static dispatch through a bound would
+          // promise a mutation the requirement cannot even name. Write the
+          // requirement with the bare `self`; a mutating method belongs to an
+          // inherent impl until trait requirements learn receiver mutability.
+          this.error(
+            `trait method '${method.name}' cannot declare 'mut self': trait requirements cannot spell receiver mutability — declare 'fn ${method.name}(self)' in the trait; a mutating method belongs to an inherent impl`,
+            method.nameSpan,
+            "E0218",
+          );
+        }
+      }
+      this.traits.set(item.name, item);
+    }
+
+    // Pass 1: register every type name — concrete structs/enums in the
+    // TypeContext, generic templates in the checker — so member validation and
+    // instantiation work regardless of declaration order, and a self-
+    // referential use (`struct Node[T] { next: Node[T] }`) finds its template.
+    for (const item of module.items) {
+      if (item.kind === "StructDecl") {
+        this.lintName(item.name, item.nameSpan, "type");
+        if (this.isGenericDecl(item.typeParams)) {
+          if (!this.checkGenericDecl(item.name, item.nameSpan, item.typeParams!)) continue;
+          this.genericStructs.set(item.name, item);
+          continue;
+        }
+        if (this.typeNameTaken(item.name)) {
+          this.error(`type '${item.name}' is already defined`, item.nameSpan);
+          continue;
+        }
+        const registered = this.ctx.defineStruct(item.name, item.nameSpan, []);
+        if (item.isValue === true) registered.def.value = true;
+      } else if (item.kind === "EnumDecl") {
+        this.lintName(item.name, item.nameSpan, "type");
+        if (this.isGenericDecl(item.typeParams)) {
+          if (!this.checkGenericDecl(item.name, item.nameSpan, item.typeParams!)) continue;
+          this.genericEnums.set(item.name, item);
+          continue;
+        }
+        if (this.typeNameTaken(item.name)) {
+          this.error(`type '${item.name}' is already defined`, item.nameSpan);
+          continue;
+        }
+        this.ctx.defineEnum(item.name, item.nameSpan, []);
+      }
+    }
+
+    // Pass 2: validate generic members now that every name is registered.
+    for (const item of module.items) {
+      if (item.kind === "StructDecl" && this.isGenericDecl(item.typeParams)) {
+        this.validateTypeParamBounds(item.typeParamBounds, item.name);
+        if (item.fields.length === 0) {
+          this.warning(`struct '${item.name}' has no fields`, item.nameSpan);
+        }
+        for (const field of item.fields) {
+          this.validateTypeExprInScope(field.type, item.typeParams!, `field '${field.name}' of struct '${item.name}'`);
+        }
+        this.requireParamsUsed(item.name, item.nameSpan, item.typeParams!, item.fields.map((f) => f.type), "field");
+      } else if (item.kind === "EnumDecl" && this.isGenericDecl(item.typeParams)) {
+        this.validateTypeParamBounds(item.typeParamBounds, item.name);
+        if (item.variants.length === 0) {
+          this.error(`enum '${item.name}' has no variants`, item.nameSpan);
+        }
+        const payloadTypes: TypeExpr[] = [];
+        for (const variant of item.variants) {
+          this.lintName(variant.name, variant.nameSpan, "member");
+          for (const payload of variant.payload ?? []) {
+            payloadTypes.push(payload);
+            this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`);
+          }
+        }
+        this.requireParamsUsed(item.name, item.nameSpan, item.typeParams!, payloadTypes, "variant payload");
+      }
+    }
+
+    // Single-file mode (`compile(source)` without a resolver). An import is
+    // parsed, but accepting it silently would let a program depend on a
+    // module that does not exist. Multi-file programs never reach this: the
+    // project driver consumes the imports before checking. The message names
+    // the project path because imports ARE supported — by the project
+    // driver, which this entry point does not run.
+    for (const item of module.items) {
+      if (item.kind === "ImportDecl") {
+        this.error(
+          "imports resolve in a multi-file project (a rho.toml naming the files) — a single-file program cannot resolve them; move the sources into a project or drop the import",
+          item.span,
+          "E0209",
+        );
+      }
+    }
+  }
+
+  /** Whether a declaration carries type parameters (`[T, U]` after the name). */
+  isGenericDecl(typeParams?: string[]): boolean {
+    return typeParams !== undefined && typeParams.length > 0;
+  }
+
+  /** Whether `name` is taken by a registered type or a generic template. */
+  typeNameTaken(name: string): boolean {
+    return (
+      this.ctx.lookup(name) !== undefined ||
+      this.genericStructs.has(name) ||
+      this.genericEnums.has(name)
+    );
+  }
+
+  /**
+   * The diagnostic for `Name[...]` where `Name` takes no type arguments. A
+   * known non-generic struct/enum keeps the expression-position wording
+   * ("struct 'S' is not generic and takes no type arguments"); a trait routes
+   * through `notATypeName` (its 'dyn' guidance is the fix); anything else is
+   * the plain unknown-type message, so a typo is never blamed on generics.
+   */
+  notGenericOrUnknown(name: string, place: string): string {
+    const known = this.ctx.lookup(name);
+    if (known?.kind === "struct") {
+      return `struct '${name}' is not generic and takes no type arguments`;
+    }
+    if (known?.kind === "enum") {
+      return `enum '${name}' is not generic and takes no type arguments`;
+    }
+    return notATypeName(this.traits, name, place, this.typeNameCandidates());
+  }
+
+  /**
+   * The declared type names a type-position did-you-mean may pick from:
+   * every registered type plus the generic templates (a generic's bare name
+   * is spelled exactly as it is declared). Error-path only.
+   */
+  typeNameCandidates(): string[] {
+    return [...this.ctx.typeNames(), ...this.genericStructs.keys(), ...this.genericEnums.keys()];
+  }
+
+  /**
+   * The diagnostic for `Name.Variant` where `Name` is no enum. When the name
+   * IS something the user declared, say what it is: "unknown enum 'id'" on a
+   * function reads like a resolver bug instead of a wrong `.` use — and the
+   * same holds for a struct or a trait, which the plain wording would call an
+   * unknown enum. When the name is a `.` path whose head is a module of the
+   * build (`vec.Wrong`), the module exists and the missing thing is the
+   * segment after it, so the diagnostic names the module and what it lacks.
+   * When the name matches a unit the host enumerated (the toolchain's std, a
+   * project dependency) the diagnostic BECOMES the fix: the import spelling
+   * is the primary message, the forgotten-import shape the survey measured as
+   * the highest-frequency low-cost repair. An empty hint (two units answering
+   * one name) is no hint; a name nothing offers keeps the plain unknown
+   * wording, so a typo never gets a false suggestion.
+   */
+  notAnEnumName(name: string, variant?: string): string {
+    // A cfg'd-out name names its variant first (the dropped-import case —
+    // `simd.f32x4Splat` under a build whose features omit simd — lands here
+    // through the 2-segment path's failed enum resolution).
+    const dropped = this.cfgClause(name);
+    if (dropped !== "") return `unknown name '${name}'${dropped}`;
+    if (this.lookupLocal(name) !== undefined) {
+      return `'${name}' is a variable, not an enum: '.' names an enum's variants, like 'Result.Ok'`;
+    }
+    if (this.functions.has(name)) {
+      return `'${name}' is a function, not an enum: '.' names an enum's variants, like 'Result.Ok'`;
+    }
+    if (this.traits.has(name)) {
+      return `'${name}' is a trait, not an enum: '.' names an enum's variants, like 'Result.Ok'`;
+    }
+    if (this.ctx.lookup(name)?.kind === "struct") {
+      return `'${name}' is a struct, not an enum: '.' names an enum's variants, like 'Result.Ok'`;
+    }
+    const moduleRow = this.moduleNotAnEnumRow(name, variant);
+    if (moduleRow !== undefined) return moduleRow;
+    const hint = this.moduleHints?.get(name);
+    if (hint !== undefined && hint !== "") {
+      return `unknown name '${name}' — ${hint} exists but is not imported; add 'import "${hint}";'`;
+    }
+    // A typo one edit from a declared enum earns the did-you-mean clause over
+    // the enum names (declared and generic); nothing else matches, so a name
+    // of some other kind keeps the plain wording.
+    return `unknown enum '${name}'${this.didYouMean(name, [...this.ctx.enumNames(), ...this.genericEnums.keys()])}`;
+  }
+
+  /**
+   * Whether any registered name answers under `${head}.`: the merged table
+   * holds a module's items only when some file imported it, so a hit says the
+   * head is a real module, not a typo. Error-path only — the scan walks the
+   * name tables, nothing on the check's hot path consults it.
+   */
+  isModuleHead(head: string): boolean {
+    const prefix = `${head}.`;
+    for (const name of this.ctx.typeNames()) if (name.startsWith(prefix)) return true;
+    for (const name of this.functions.keys()) if (name.startsWith(prefix)) return true;
+    for (const name of this.consts.keys()) if (name.startsWith(prefix)) return true;
+    for (const name of this.traits.keys()) if (name.startsWith(prefix)) return true;
+    for (const name of this.genericFns.keys()) if (name.startsWith(prefix)) return true;
+    return false;
+  }
+
+  /** The registered names of one pool that answer under `${head}.`. */
+  namesUnder(head: string, pool: Iterable<string>): string[] {
+    const prefix = `${head}.`;
+    return [...pool].filter((name) => name.startsWith(prefix));
+  }
+
+  /**
+   * The one enum under `${head}.` whose variants include `variant`, or
+   * undefined when none (or more than one) does — the evidence must pick a
+   * single carrier before the diagnostic names it.
+   */
+  enumUnderCarryingVariant(head: string, variant: string): string | undefined {
+    let hit: string | undefined;
+    for (const name of this.namesUnder(head, this.ctx.enumNames())) {
+      const t = this.ctx.lookup(name);
+      if (t?.kind === "enum" && t.def.variants.some((v) => v.name === variant)) {
+        if (hit !== undefined) return undefined;
+        hit = name;
+      }
+    }
+    return hit;
+  }
+
+  /**
+   * The row for a `.` path whose head is a module of the build — the case
+   * where the module is real and the missing thing is elsewhere. A qualified
+   * enum path (`vec.Wrong` from `vec.Wrong.Red`) lacks the enum after the
+   * module; a bare module name in an enum position (the pattern `vec.Red`,
+   * which skipped the type level) is a module used as an enum. Undefined when
+   * the head names no module, so a plain typo keeps the plain wording and the
+   * forgotten-import hint keeps its turn.
+   */
+  moduleNotAnEnumRow(name: string, variant?: string): string | undefined {
+    const sep = name.indexOf(".");
+    const head = sep === -1 ? name : name.slice(0, sep);
+    if (!this.isModuleHead(head)) return undefined;
+    if (sep !== -1) {
+      const tail = name.slice(sep + 1);
+      const enums = this.namesUnder(head, this.ctx.enumNames());
+      return `module '${head}' has no enum '${tail}'${moduleSuggestionClause(head, tail, enums)}`;
+    }
+    // The path skipped the type level: name the enum that carries the
+    // variant when exactly one does, else the shape to write.
+    const carrier = variant !== undefined ? this.enumUnderCarryingVariant(head, variant) : undefined;
+    if (carrier !== undefined) {
+      return `'${head}' is a module, not an enum: the variant lives at '${carrier}.${variant}'`;
+    }
+    return `'${head}' is a module, not an enum: the path names the enum too — '${head}.Enum.Variant'`;
+  }
+
+  /**
+   * Validate the name and type parameters of a generic declaration:
+   * the name must not collide with another type (a generic whose name shadows
+   * a built-in generic such as `Option` would hijack its syntax), and every
+   * parameter must be a fresh name that is not itself a known type
+   * (`struct P[i32]` is rejected).
+   */
+  checkGenericDecl(name: string, nameSpan: Span, typeParams: string[]): boolean {
+    if (this.typeNameTaken(name) || Checker.RESERVED_TYPE_NAMES.has(name)) {
+      this.error(`type '${name}' is already defined`, nameSpan);
+      return false;
+    }
+    const seen = new Set<string>();
+    for (const param of typeParams) {
+      if (seen.has(param)) {
+        this.error(`duplicate type parameter '${param}'`, nameSpan, "E0207");
+        return false;
+      }
+      if (Checker.RESERVED_TYPE_NAMES.has(param)) {
+        this.error(
+          `type parameter '${param}' shadows a known type name; choose another name`,
+          nameSpan,
+          "E0207",
+        );
+        return false;
+      }
+      seen.add(param);
+    }
+    return true;
+  }
+
+  /**
+   * Declaration-time type check of a type expression inside a generic
+   * declaration: every named type must be a known type, a built-in generic
+   * with well-formed arguments, or one of the declaration's type parameters
+   * (which never takes arguments of its own).
+   */
+  validateTypeExprInScope(te: TypeExpr, params: string[], where: string): void {
+    if (te.kind === "DynTypeExpr") {
+      if (!this.traits.has(te.name)) {
+        this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span, "E0206");
+      }
+      return;
+    }
+    if (te.kind === "TupleTypeExpr") {
+      for (const elem of te.elems) this.validateTypeExprInScope(elem, params, where);
+      return;
+    }
+    if (te.kind !== "NamedType") return;
+    if (te.name === "Self" && this.currentSelfType !== undefined) return;
+    if (params.includes(te.name)) {
+      if (te.typeArgs.length > 0) {
+        this.error(`type parameter '${te.name}' cannot take type arguments`, te.span, "E0207");
+      }
+      return;
+    }
+    const builtinArity: Record<string, number> = {
+      Option: 1, Result: 2, Weak: 1, Array: 1, Slice: 1, Map: 2, Set: 1,
+    };
+    if (te.typeArgs.length > 0) {
+      // hasOwn guard: `te.name` is user source text, and a bare member
+      // lookup would answer an inherited Object.prototype function for
+      // names like `toString`, turning the "unknown type" path below into
+      // a garbled arity diagnostic.
+      const arity = Object.hasOwn(builtinArity, te.name) ? builtinArity[te.name] : undefined;
+      const generic = this.genericStructs.has(te.name) || this.genericEnums.has(te.name);
+      if (generic) {
+        const decl = this.genericStructs.get(te.name) ?? this.genericEnums.get(te.name)!;
+        if (te.typeArgs.length !== decl.typeParams!.length) {
+          this.error(
+            `type '${te.name}' expects ${decl.typeParams!.length} type argument(s), found ${te.typeArgs.length}`,
+            te.span,
+            "E0207",
+          );
+        }
+      } else if (arity === undefined) {
+        this.error(this.notGenericOrUnknown(te.name, ` in ${where}`), te.span);
+      } else if (te.typeArgs.length !== arity) {
+        this.error(
+          `type '${te.name}' expects ${arity} type argument(s), found ${te.typeArgs.length}`,
+          te.span,
+          "E0207",
+        );
+      }
+      for (const arg of te.typeArgs) {
+        this.validateTypeExprInScope(arg, params, where);
+      }
+      return;
+    }
+    if (this.typeNameTaken(te.name) || this.ctx.primNames().has(te.name)) return;
+    this.error(notATypeName(this.traits, te.name, ` in ${where}`, this.typeNameCandidates()), te.span);
+  }
+
+  /**
+   * Every type parameter of a generic struct/enum must appear in at least one
+   * field or variant payload type: otherwise no use site could ever determine
+   * it (there is no way to write it explicitly in this release).
+   */
+  requireParamsUsed(
+    name: string,
+    nameSpan: Span,
+    params: string[],
+    memberTypes: TypeExpr[],
+    what: string,
+  ): void {
+    for (const param of params) {
+      if (!memberTypes.some((te) => typeExprMentionsAny(te, [param]))) {
+        this.error(
+          `type parameter '${param}' does not appear in any ${what} type of '${name}', so it cannot be inferred; it must appear in at least one ${what} type`,
+          nameSpan,
+          "E0207",
+        );
+      }
+    }
+  }
+
+  /**
+   * Declaration-time check of a type parameter bound list: every named trait
+   * must exist, and one parameter's list may not name the same trait twice.
+   */
+  validateTypeParamBounds(bounds: TypeParamBound[] | undefined, declName: string): void {
+    if (bounds === undefined) return;
+    for (const bound of bounds) {
+      const seen = new Set<string>();
+      for (const trait of bound.traits) {
+        if (!this.traits.has(trait.name)) {
+          this.error(`unknown trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`, trait.nameSpan, "E0206");
+          continue;
+        }
+        if (seen.has(trait.name)) {
+          this.error(
+            `duplicate trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`,
+            trait.nameSpan,
+            "E0206",
+          );
+          continue;
+        }
+        seen.add(trait.name);
+      }
+    }
+  }
+
+  /**
+   * Whether a `trait` impl exists for `type`: the registry of concrete trait
+   * impls, or a generic trait impl template of the type's base (`impl Shape
+   * for Box[T]` satisfies `Shape` for every `Box[X]`).
+   */
+  hasTraitImpl(trait: string, type: RhoType): boolean {
+    // A trait object satisfies its own trait's bound: a `dyn Shape` value can
+    // flow into any generic position bounded by `T: Shape` (dispatch stays
+    // dynamic inside the instance body).
+    if (type.kind === "dyn") return type.traitName === trait;
+    if (this.traitImpls.get(trait)?.has(typeName(type))) return true;
+    if (type.kind === "struct" || type.kind === "enum") {
+      const base = type.def.genericBase;
+      if (base !== undefined) {
+        return this.genericTraitImpls.get(base)?.has(trait) ?? false;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Per-instantiation bound check: every concrete type argument bound to a
+   * bounded type parameter must have an impl of each bounding trait. Called
+   * with the fully inferred bindings of a generic call site and with the
+   * arguments of a generic struct/enum instantiation.
+   */
+  checkBoundsSatisfied(
+    bounds: TypeParamBound[] | undefined,
+    bindings: Map<string, RhoType>,
+    span: Span,
+    declName: string,
+  ): void {
+    if (bounds === undefined) return;
+    for (const bound of bounds) {
+      const concrete = bindings.get(bound.param);
+      if (concrete === undefined || concrete.kind === "error") continue;
+      for (const trait of bound.traits) {
+        if (!this.traits.has(trait.name)) continue; // reported at declaration
+        // A Show bound materializes the compiler-provided printer for a
+        // printable concrete type on demand — the bound itself is a
+        // reachability site (the same law a print site follows). The json
+        // traits carry the same law: a `T: ToJson` / `T: FromJson` bound
+        // materializes the compiler-provided impl for the concrete type,
+        // after any user impl had its chance to register.
+        if (trait.name === "Show") {
+          this.ensureShowDefault(concrete, span);
+        } else {
+          const toJson = this.toJsonTraitInfo();
+          if (toJson !== undefined && trait.name === toJson.name) {
+            this.ensureToJsonDefault(concrete, span);
+          } else {
+            const fromJson = this.fromJsonTraitInfo();
+            if (fromJson !== undefined && trait.name === fromJson.name) {
+              this.ensureFromJsonDefault(concrete, span);
+            }
+          }
+        }
+        if (!this.hasTraitImpl(trait.name, concrete)) {
+          this.error(
+            `'${typeName(concrete)}' does not implement '${trait.name}' (bound of parameter '${bound.param}' in '${declName}')`,
+            span,
+            "E0206",
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * Which of a declaration's parameters are declared with a bare type
+   * parameter (`s: T`): parameter name -> the type parameter and its traits
+   * (empty when the parameter carries no bound). A method call on such a
+   * parameter must be provided by one of the parameter's bounds, so unbounded
+   * ones are tracked too — with no traits, nothing can satisfy a method call.
+   * Parameters of composite types (`p: Pair[T]`) are resolved per
+   * instantiation instead and are not listed.
+   */
+  bareParamBounds(
+    params: { name: string; type: TypeExpr }[],
+    typeParams: string[],
+    bounds: TypeParamBound[] | undefined,
+  ): Map<string, { typeParam: string; traits: string[] }> | undefined {
+    const byParam = new Map<string, TypeParamBound>();
+    for (const b of bounds ?? []) byParam.set(b.param, b);
+    let out: Map<string, { typeParam: string; traits: string[] }> | undefined;
+    for (const param of params) {
+      if (param.type.kind !== "NamedType" || param.type.typeArgs.length > 0) continue;
+      if (!typeParams.includes(param.type.name)) continue;
+      out = out ?? new Map();
+      const bound = byParam.get(param.type.name);
+      if (bound === undefined) {
+        out.set(param.name, { typeParam: param.type.name, traits: [] });
+        continue;
+      }
+      out.set(param.name, {
+        typeParam: bound.param,
+        traits: bound.traits.filter((t) => this.traits.has(t.name)).map((t) => t.name),
+      });
+    }
+    return out;
+  }
+
+  resolveTypeExpr(typeExpr: TypeExpr): RhoType {
+    if (typeExpr.kind === "UnitType") {
+      return this.ctx.unit;
+    }
+    if (typeExpr.kind === "TupleTypeExpr") {
+      const elems = typeExpr.elems.map((e) => this.resolveTypeExpr(e));
+      if (elems.some((e) => e.kind === "error")) {
+        return { kind: "error" };
+      }
+      // A tuple is a heap struct in every pass that follows, so its element
+      // law is the struct-field law: V128 (never on the heap) is refused,
+      // and a slice view cannot ride a field that outlives one scope (E0216).
+      for (let i = 0; i < elems.length; i++) {
+        if (!this.refuseHeapValue(elems[i]!, typeExpr.span, `tuple element ${i} (${typeName(elems[i]!)})`)) {
+          return { kind: "error" };
+        }
+        if (!this.refuseSlicePlacement(elems[i]!, typeExpr.span, "struct field")) {
+          return { kind: "error" };
+        }
+      }
+      return this.ctx.tupleType(elems);
+    }
+    if (typeExpr.kind === "FnTypeExpr") {
+      const params = typeExpr.params.map((p) => this.resolveTypeExpr(p));
+      const ret = this.resolveTypeExpr(typeExpr.ret);
+      if (params.some((p) => p.kind === "error") || ret.kind === "error") {
+        return { kind: "error" };
+      }
+      // A fn value returning a slice would dangle (E0216): a returned view
+      // outlives the owner the callee frame protected. A value struct (or a
+      // fixed array) return is legal — the call_indirect ABI flattens the
+      // group into one wasm result per member, like any rho function's.
+      this.refuseSliceReturnType(ret, typeExpr.ret.span);
+      return this.ctx.internFn(params, ret);
+    }
+    if (typeExpr.kind === "DynTypeExpr") {
+      return this.resolveDynType(typeExpr);
+    }
+    if (typeExpr.kind === "ErrorType") {
+      return { kind: "error" };
+    }
+    if (typeExpr.kind === "ArrayTypeExpr") {
+      // The fixed-array type `[T; N]`: an inline, unboxed sequence of exactly
+      // N elements. The parser guarantees a plain positive integer literal
+      // for N; `[T; 0]` is refused here (an inline group of zero elements
+      // has no layout to name). The element law is the value-struct
+      // eligibility law extended: non-heap T only, checked at EVERY
+      // resolution site — declarations, annotations, parameters, and every
+      // generic instantiation re-resolves its field types through here.
+      if (typeExpr.length === 0) {
+        this.error(
+          `'[T; 0]' is refused: a fixed array holds at least one element — a zero-length inline group has no layout and no element to copy; use 'Array[T]' (which starts empty) or declare at least one element`,
+          typeExpr.span,
+          "E0214",
+        );
+        return { kind: "error" };
+      }
+      const elem = this.resolveTypeExpr(typeExpr.elem);
+      if (elem.kind === "error") return { kind: "error" };
+      if (isHeap(elem)) {
+        this.error(
+          `'[${typeName(elem)}; ${typeExpr.length}]' is refused: a fixed array's element type must be non-heap — i32, i64, f32, f64, bool, byte, char, a value struct, or another fixed array — because the whole array is stored inline without a heap object; use 'Array[${typeName(elem)}]' for heap-typed elements`,
+          typeExpr.span,
+          "E0214",
+        );
+        return { kind: "error" };
+      }
+      if (isV128(elem)) {
+        this.refuseHeapValue(elem, typeExpr.span, `'[${typeName(elem)}; ${typeExpr.length}]' elements`);
+        return { kind: "error" };
+      }
+      return this.ctx.fixArrayType(elem, typeExpr.length);
+    }
+    if (typeExpr.name === "Self" && this.currentSelfType !== undefined) {
+      return this.currentSelfType;
+    }
+    // A bare type parameter of the generic body currently being instantiated.
+    if (typeExpr.typeArgs.length === 0 && this.typeBindings !== undefined) {
+      const bound = this.typeBindings.get(typeExpr.name);
+      if (bound !== undefined) return bound;
+    }
+    if (typeExpr.typeArgs.length > 0) {
+      if (typeExpr.name === "Option") {
+        if (typeExpr.typeArgs.length !== 1) {
+          this.error(`type 'Option' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          return { kind: "error" };
+        }
+        const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        if (inner.kind === "error") return inner;
+        // A non-heap group payload (a value struct, or an inline enum) is
+        // welcome: an Option that qualifies for the inline layout carries it
+        // as group words beside the tag, and a boxed one embeds the group's
+        // members in the payload slot's span — the slot model is group-aware.
+        // A SLICE still refuses (E0216): a view cannot ride a payload slot.
+        if (!this.refuseSlicePlacement(inner, typeExpr.span, "enum payload")) {
+          return { kind: "error" };
+        }
+        return this.ctx.getOrCreateOption(inner);
+      }
+      if (typeExpr.name === "Result") {
+        if (typeExpr.typeArgs.length !== 2) {
+          this.error(`type 'Result' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          return { kind: "error" };
+        }
+        const okT = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        const errT = this.resolveTypeExpr(typeExpr.typeArgs[1]!);
+        if (okT.kind === "error" || errT.kind === "error") return { kind: "error" };
+        // The same group-aware slot law: a qualifying Result flattens its
+        // non-heap payloads beside the tag; a boxed one embeds them in the
+        // slots' spans. Slices refuse (E0216) as everywhere above.
+        if (
+          !this.refuseSlicePlacement(okT, typeExpr.typeArgs[0]!.span, "enum payload") ||
+          !this.refuseSlicePlacement(errT, typeExpr.typeArgs[1]!.span, "enum payload")
+        ) {
+          return { kind: "error" };
+        }
+        return this.ctx.getOrCreateResult(okT, errT);
+      }
+      if (typeExpr.name === "Weak") {
+        if (typeExpr.typeArgs.length !== 1) {
+          this.error(`type 'Weak' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          return { kind: "error" };
+        }
+        const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        if (inner.kind === "error") return inner;
+        // A value struct is refused with its own wording (E0214) — a weak
+        // reference points at a heap object and an inline group is not one.
+        if (!this.refuseValueStructPlacement(inner, typeExpr.span, "weak")) {
+          return { kind: "error" };
+        }
+        if (!isHeap(inner)) {
+          this.error(`Weak[T] requires a heap-allocated type, found '${typeName(inner)}'`, typeExpr.span, "E0207");
+          return { kind: "error" };
+        }
+        return { kind: "weak", inner };
+      }
+      // The lowercase `weak[T]` spelling is retired: the weak-reference type
+      // is the one builtin type that read lower-case, and the naming law
+      // (spec/style.md) spells every type PascalCase. The error names the
+      // one spelling that exists so a stale source fixes itself in one step.
+      if (typeExpr.name === "weak") {
+        const inner = typeExpr.typeArgs[0];
+        const innerName = inner !== undefined && inner.kind === "NamedType" ? inner.name : "T";
+        this.error(
+          `unknown type 'weak' — the weak-reference type is spelled 'Weak[T]'; write 'Weak[${innerName}]'`,
+          typeExpr.span,
+          "E0207",
+        );
+        return { kind: "error" };
+      }
+      if (typeExpr.name === "Array") {
+        if (typeExpr.typeArgs.length !== 1) {
+          this.error(`type 'Array' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          return { kind: "error" };
+        }
+        const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        if (elem.kind === "error") return elem;
+        if (!this.refuseHeapValue(elem, typeExpr.span, `Array[${typeName(elem)}] elements`)) return { kind: "error" };
+        // A value struct (or fixed array — the anonymous value struct) element
+        // RIDES an Array slot since the arrays went group-aware: the elements
+        // store inline in the array's own buffer, one packed group per
+        // element, no heap object and no RC word per element. The other
+        // group kinds keep their refusals: a slice cannot ride a slot it
+        // would outlive, an inline enum keeps its collection-element refusal.
+        if (!this.refuseGroupArrayElem(elem, typeExpr.span, `Array[${typeName(elem)}] elements`)) return { kind: "error" };
+        return { kind: "array", elem };
+      }
+      if (typeExpr.name === "Map") {
+        if (typeExpr.typeArgs.length !== 2) {
+          this.error(`type 'Map' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          return { kind: "error" };
+        }
+        const key = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        const val = this.resolveTypeExpr(typeExpr.typeArgs[1]!);
+        if (key.kind === "error" || val.kind === "error") return { kind: "error" };
+        // The key side defers to the key-type law: a composite key boxes (a
+        // value struct or an inline enum boxes into the equivalent tuple the
+        // slot stores), so an accepted key skips the heap law — what the law
+        // refuses (a float member, a user impl Eq) still refuses, at the
+        // keyRefusal check below, with its own reason. The VALUE side keeps
+        // the unconditional heap law.
+        const keyTypeOk = this.keyRefusal(key, new Set<string>(), typeExpr.span) === undefined;
+        if (!keyTypeOk && !this.refuseHeapValue(key, typeExpr.span, `Map[${typeName(key)}, ${typeName(val)}] keys`)) return { kind: "error" };
+        if (!this.refuseHeapValue(val, typeExpr.span, `Map[${typeName(key)}, ${typeName(val)}] values`)) return { kind: "error" };
+        // A value struct MAY key a table (every operation boxes the group into
+        // the equivalent tuple the slot stores), but it still cannot ride an
+        // Array slot — the law the VALUE side keeps here.
+        if (!this.refuseValueStructPlacement(val, typeExpr.span, "collection element")) return { kind: "error" };
+        if (!this.checkHashable(key, "Map keys", typeExpr.span)) return { kind: "error" };
+        return { kind: "map", key, val };
+      }
+      if (typeExpr.name === "Set") {
+        if (typeExpr.typeArgs.length !== 1) {
+          this.error(`type 'Set' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          return { kind: "error" };
+        }
+        const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        if (elem.kind === "error") return elem;
+        // The element IS the key: the same deferral — an accepted composite
+        // element boxes, the heap law only answers what the key-type law
+        // rejects.
+        const elemKeyOk = this.keyRefusal(elem, new Set<string>(), typeExpr.span) === undefined;
+        if (!elemKeyOk && !this.refuseHeapValue(elem, typeExpr.span, `Set[${typeName(elem)}] elements`)) return { kind: "error" };
+        if (!this.checkHashable(elem, "Set elements", typeExpr.span)) return { kind: "error" };
+        return { kind: "set", elem };
+      }
+      if (typeExpr.name === "Slice") {
+        if (typeExpr.typeArgs.length !== 1) {
+          this.error(`type 'Slice' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          return { kind: "error" };
+        }
+        const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        if (elem.kind === "error") return elem;
+        // The view's element law mirrors Array[T]'s exactly — the slice
+        // exists only over an `Array[elem]` (or `Bytes` at `Slice[byte]`), so
+        // every element an Array[T] cannot hold is refused here too, with
+        // the array's own wording. One extra row: a slice of slices has no
+        // creator (an Array[Slice[T]] is refused above), so E0216 names it.
+        if (!this.refuseHeapValue(elem, typeExpr.span, `Slice[${typeName(elem)}] elements`)) return { kind: "error" };
+        // The slice-element row fires first: Slice[Slice[...]] names its own
+        // law (no creator) before the shared collection-element dispatch.
+        if (!this.refuseSlicePlacement(elem, typeExpr.span, "slice element")) return { kind: "error" };
+        // The view's element law mirrors Array[T]'s: value structs ride the
+        // view too (the reads copy member-wise out of the owner's buffer),
+        // slices and inline enums keep their refusals.
+        if (!this.refuseGroupArrayElem(elem, typeExpr.span, `Slice[${typeName(elem)}] elements`)) return { kind: "error" };
+        return this.ctx.sliceType(elem);
+      }
+      // A use site of a user-generic type: instantiate it (cached).
+      const genericDecl = this.genericStructs.get(typeExpr.name) ?? this.genericEnums.get(typeExpr.name);
+      if (genericDecl !== undefined) {
+        if (typeExpr.typeArgs.length !== genericDecl.typeParams!.length) {
+          this.error(
+            `type '${genericDecl.name}' expects ${genericDecl.typeParams!.length} type argument(s), found ${typeExpr.typeArgs.length}`,
+            typeExpr.span,
+            "E0207",
+          );
+          return { kind: "error" };
+        }
+        const args = typeExpr.typeArgs.map((te) => this.resolveTypeExpr(te));
+        if (args.some((a) => a.kind === "error")) return { kind: "error" };
+        return this.instantiateUserType(genericDecl, args, typeExpr.span);
+      }
+      this.error(this.notGenericOrUnknown(typeExpr.name, ""), typeExpr.span);
+      return { kind: "error" };
+    }
+    // A bare use of a user-generic type: usable only with explicit arguments.
+    const genericDecl = this.genericStructs.get(typeExpr.name) ?? this.genericEnums.get(typeExpr.name);
+    if (genericDecl !== undefined) {
+      this.error(
+        `generic type '${genericDecl.name}' requires type arguments; write '${genericDecl.name}[${genericDecl.typeParams!.join(", ")}]' with concrete types`,
+        typeExpr.span,
+        "E0207",
+      );
+      return { kind: "error" };
+    }
+    const found = this.ctx.lookup(typeExpr.name);
+    if (found === undefined) {
+      this.error(this.notATypeNameRow(typeExpr.name), typeExpr.span);
+      return { kind: "error" };
+    }
+    return found;
+  }
+
+  /**
+   * The diagnostic for a written type that names no type. A `.` path whose
+   * head is a module of the build (`vec.Point`) keeps the module out of the
+   * blame — the module is real, and the missing thing is the segment after it
+   * (`module 'vec' has no type 'Point'`, with the did-you-mean over that
+   * module's own types) or the tail is a function or constant where a type
+   * was written. A bare module name in a type position says what the name is.
+   * A trait keeps its exact-name answer, and a head that names no module
+   * keeps the plain wording — a typo earns no module story.
+   */
+  notATypeNameRow(name: string): string {
+    // A cfg'd-out type names its variant before anything else: the
+    // declaration exists in the source, this build does not select it.
+    const dropped = this.cfgClause(name);
+    if (dropped !== "") return `unknown type '${name}'${dropped}`;
+    if (this.traits.has(name)) {
+      return notATypeName(this.traits, name, "", this.typeNameCandidates());
+    }
+    const sep = name.indexOf(".");
+    const head = sep === -1 ? name : name.slice(0, sep);
+    if (this.isModuleHead(head)) {
+      if (sep === -1) return `'${name}' is a module, not a type`;
+      if (this.functions.has(name)) return `'${name}' is a function, not a type`;
+      if (this.consts.has(name)) return `'${name}' is a constant, not a type`;
+      const tail = name.slice(sep + 1);
+      const types = this.namesUnder(head, this.ctx.typeNames());
+      return `module '${head}' has no type '${tail}'${moduleSuggestionClause(head, tail, types)}`;
+    }
+    return notATypeName(this.traits, name, "", this.typeNameCandidates());
+  }
+
+  /**
+   * The diagnostic for a struct literal or struct pattern that names no
+   * struct. The same law the enum and type rows speak: a name that IS
+   * something declared says what it is (an enum built like a struct, a module
+   * used where a struct was written), and a `.` path through a module of the
+   * build blames the segment after the module — `module 'vec' has no struct
+   * 'Wrong'` — with the did-you-mean over that module's own structs. A name
+   * nothing answers for keeps the plain unknown-struct wording.
+   */
+  notAStructNameRow(name: string): string {
+    // A cfg'd-out struct names its variant before anything else.
+    const droppedClause = this.cfgClause(name);
+    if (droppedClause !== "") return `unknown struct '${name}'${droppedClause}`;
+    if (this.ctx.lookup(name)?.kind === "enum") {
+      return `'${name}' is an enum, not a struct`;
+    }
+    const sep = name.indexOf(".");
+    const head = sep === -1 ? name : name.slice(0, sep);
+    if (this.isModuleHead(head)) {
+      if (sep === -1) return `'${name}' is a module, not a struct`;
+      const tail = name.slice(sep + 1);
+      const structs = this.namesUnder(head, this.ctx.structNames());
+      return `module '${head}' has no struct '${tail}'${moduleSuggestionClause(head, tail, structs)}`;
+    }
+    return `unknown struct '${name}'${this.didYouMean(name, [...this.ctx.structNames(), ...this.genericStructs.keys()])}`;
+  }
+
+  /**
+   * Resolve a written `dyn Trait` type. The name must be a declared trait
+   * (module qualification was already rewritten into the registered name),
+   * and the trait must have a trait-object form: signatures naming `Self`
+   * (`canBeTraitObject`) cannot fill a flat vtable, and without this guard
+   * the Self in such a signature later resolves outside any impl — the
+   * misleading `unknown type 'Self'` at the declaration. Returns the
+   * interned `DynType`.
+   */
+  resolveDynType(typeExpr: DynTypeExpr): RhoType {
+    const traitDecl = this.traits.get(typeExpr.name);
+    if (traitDecl === undefined) {
+      this.error(`unknown trait '${typeExpr.name}' in 'dyn ${typeExpr.name}'`, typeExpr.span, "E0206");
+      return { kind: "error" };
+    }
+    if (!canBeTraitObject(traitDecl)) {
+      const why = OPERATOR_TRAIT_NAMES.has(typeExpr.name)
+        ? `the operator traits declare their methods over 'Self', which only the implementing type resolves`
+        : `a method signature names 'Self', which only the implementing type resolves`;
+      this.error(
+        `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,
+        typeExpr.span,
+        "E0206",
+      );
+      return { kind: "error" };
+    }
+    // A trait with a `mut self` requirement has no trait-object form either:
+    // the dyn vtable forwards the payload by value, so there is no borrowed
+    // slot for a mutating dispatch to honor — the same carrier law the impl
+    // surface refuses (E0218). Drop is the one such trait today, and its
+    // hook needs no dispatch anyway: it runs when the payload's reference
+    // count reaches zero, boxed or not.
+    const mutReq = traitDecl.methods.find((m) => m.params[0]?.mutSelf === true);
+    if (mutReq !== undefined) {
+      this.error(
+        `'dyn ${typeExpr.name}' has no trait-object form: the '${mutReq.name}' requirement spells 'mut self', and the dyn vtable forwards the payload by value — no borrowed slot exists for the dispatch to honor${
+          typeExpr.name === "Drop"
+            ? "; the drop hook needs no dispatch anyway: it runs when a value's reference count reaches zero, boxed or not"
+            : ""
+        }`,
+        typeExpr.span,
+        "E0206",
+      );
+      return { kind: "error" };
+    }
+    return this.ctx.internDyn(typeExpr.name);
+  }
+
+  /**
+   * Map keys and Set elements must be KEY types: the primitive leaves
+   * (string, i32, i64, byte, char, bool), `Bytes` (content-hashed like
+   * strings), or a composite — a tuple, a struct (`value struct` included) or
+   * an enum whose every member is itself a key type (`Option` and `Result`
+   * included). The table stores a deep copy of a composite key and the
+   * compiler synthesizes the hash, the equality and the copy walks for it
+   * (see `ensureKeyHelpers`), so anything without such a walk is refused up
+   * front, each with its reason: a float member (a float's bit pattern is not
+   * its value), a user `impl Eq` (the impl's equality and the field-walk hash
+   * could disagree), a self-referential shape (no bounded walk), `dyn`,
+   * closures, `Array`/`Map`/`Set`, `Weak`, `Slice`, `V128` and `unit`.
+   */
+  checkHashable(t: RhoType, what: "Map keys" | "Set elements", span: Span): boolean {
+    const why = this.keyRefusal(t, new Set<string>(), span);
+    if (why === undefined) {
+      this.ensureKeyHelpers(t);
+      return true;
+    }
+    this.error(`${what}: ${why}`, span, "E0207");
+    return false;
+  }
+
+  /**
+   * Why `t` cannot key a hash table, or undefined when it can. The `visiting`
+   * set holds the composite names already being decided on this walk: a shape
+   * that reaches one of them again has no bounded hash walk (a `struct Node {
+   * next: Option<Node> }` key could cycle forever), so it is refused with its
+   * own reason rather than left to hang at runtime.
+   */
+  keyRefusal(t: RhoType, visiting: Set<string>, span: Span): string | undefined {
+    if (t.kind === "error") return undefined; // poison: suppress cascading diagnostics
+    if (t.kind === "bytes") {
+      // Bytes hash and compare by content, exactly like string keys.
+      return undefined;
+    }
+    if (t.kind === "prim") {
+      if (
+        t.name === "string" ||
+        t.name === "i32" ||
+        t.name === "i64" ||
+        t.name === "byte" ||
+        t.name === "u32" ||
+        t.name === "u64" ||
+        t.name === "u16" ||
+        t.name === "i8" ||
+        t.name === "i16" ||
+        t.name === "char" ||
+        t.name === "bool"
+      ) {
+        return undefined;
+      }
+      if (t.name === "f32" || t.name === "f64") {
+        return `'${t.name}' cannot be hashed — a float's bit pattern is not its value (0.0 and -0.0 compare equal, NaN is not even equal to itself)`;
+      }
+      return `'${typeName(t)}' cannot be hashed`;
+    }
+    if (t.kind === "array" || t.kind === "map" || t.kind === "set") {
+      return `'${typeName(t)}' cannot be hashed — a collection is not a fixed-size key (its elements change under the table)`;
+    }
+    if (t.kind === "weak") {
+      return `'${typeName(t)}' cannot be hashed — a weak reference can die while the entry lives`;
+    }
+    if (t.kind === "fn") {
+      return `'${typeName(t)}' cannot be hashed — a closure has no value identity`;
+    }
+    if (t.kind === "dyn") {
+      return `'${typeName(t)}' cannot be hashed — a trait object's equality lives behind its vtable, where the field walk cannot reach`;
+    }
+    if (t.kind === "struct" && isSlice(t)) {
+      return `'${typeName(t)}' cannot be hashed — a slice borrows its owner instead of owning its bytes`;
+    }
+    if (t.kind === "struct" || t.kind === "enum") {
+      const tName = typeName(t);
+      // The user-Eq wall: a type with `impl Eq` compares by the impl, while
+      // the table would hash it by the field walk — the two could disagree
+      // (hash-equal fields, impl-unequal values), so the type is not a key.
+      if (this.resolveOperatorImpl(t, "==", span) !== undefined) {
+        return `'${tName}' cannot be hashed — it carries a user 'impl Eq', so the table's field-walk hash and the impl's equality could disagree`;
+      }
+      if (visiting.has(tName)) {
+        return `'${tName}' cannot be hashed — the type reaches itself through its members, so the hash walk has no bound`;
+      }
+      visiting.add(tName);
+      let ok = true;
+      let reason: string | undefined;
+      const walk = (member: RhoType): void => {
+        if (!ok) return;
+        const why = this.keyRefusal(member, visiting, span);
+        if (why !== undefined) {
+          ok = false;
+          reason = why;
+        }
+      };
+      if (t.kind === "struct") {
+        for (const f of t.def.fields) walk(f.type);
+      } else {
+        for (const v of t.def.variants) for (const p of v.payloads) walk(p);
+      }
+      visiting.delete(tName);
+      if (ok) return undefined;
+      // The walk stops at the first offending member, so the message names
+      // the exact spot the fix goes to.
+      return `'${tName}' cannot be hashed — not every member is a key type${reason !== undefined ? ` (${reason})` : ""}`;
+    }
+    return `'${typeName(t)}' cannot be hashed`;
+  }
+
+  /**
+   * The V128 placement refusal: SIMD vectors are pure values (like f64) that
+   * never live on the heap and never ride a pointer, so every construct that
+   * would box, embed, or point at one is a loud type error rather than a
+   * miscompile. `what` names the refused placement for the message. The
+   * allowed carriers are exactly: locals, rho function parameters and
+   * returns (including closure bodies' parameters), and the wasm operand
+   * stack between them.
+   */
+  refuseHeapValue(t: RhoType, span: Span, what: string): boolean {
+    if (isV128(t)) {
+      this.error(
+        `${what} cannot hold V128: the SIMD vector is a pure value type that never lives on the heap or behind a pointer — keep it in a local, a parameter, or a return`,
+        span,
+        "E0207",
+      );
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * The E0214 refusal set: the placements a `value struct` cannot travel to.
+   * A value struct is an inline group of wasm locals — one per scalar member
+   * — so every carrier that would box it or embed it in an RC-managed slot is
+   * refused here, each diagnostic naming its carrier and the workaround.
+   * Function returns are not carriers: the multi-value wasm ABI flattens a
+   * group result into one wasm value per member (see `flattenWasmResults`),
+   * so functions, methods and closures answer value structs at zero RC cost;
+   * only the export/extern boundaries still refuse (a group cannot cross the
+   * host ABI). The slice's allowed placements (locals, `let mut` field
+   * writes, inline fields of containing objects, rho function parameters,
+   * method receivers) never call this — and the slice's REFUSED placements
+   * still include the function return (E0216, the phase-2 lifetime law),
+   * which routes through `refuseSliceReturnType` at the paired call sites.
+   * Public because the export/extern boundary diagnostics are module-level
+   * functions that receive the checker.
+   */
+  refuseValueStructPlacement(t: RhoType, span: Span, carrier: ValueStructCarrier): boolean {
+    // A slice is a value struct only in REPRESENTATION (the anonymous
+    // three-word group); in LAW it is the view family, so its refusal speaks
+    // E0216's own wording through the same call sites — the carriers' laws
+    // are the same (nothing that boxes or embeds a group can hold a view
+    // either), only the code, the message and the allowed placements differ.
+    if (isSlice(t)) return this.refuseSlicePlacement(t, span, carrier);
+    // An inline enum is a group too; its refusal set is the same shape (the
+    // carriers that would box it or embed it in an RC-managed slot), with its
+    // own code and wording — checked here so both group kinds refuse through
+    // every shared call site in one hop.
+    if (isInlineEnum(t)) return this.refuseInlineEnumPlacement(t, span, carrier);
+    if (!isValueStruct(t)) return true;
+    // A value struct RIDES an enum payload slot since the slot model went
+    // group-aware: a qualifying enum flattens the struct's members beside
+    // the tag, a boxed one embeds them in the slot's span (the old
+    // single-word-slot refusal is gone). The other carriers keep their
+    // refusals below.
+    if (carrier === "enum payload") return true;
+    const name = typeName(t);
+    const noun = inlineGroupNoun(t);
+    const inline = `${noun} is an inline group of wasm locals`;
+    const forArray = isFixArray(t);
+    const messages: Record<ValueStructCarrier, string> = {
+      "closure capture":
+        `cannot capture a '${name}' value in a closure: ${inline} that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead`,
+      "dyn box":
+        `cannot box '${name}' into a trait object: ${inline} and a dyn box stores one reference — box a plain struct instead`,
+      "collection element": forArray
+        ? `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store the array's 'toArray()' copy instead, or a plain struct`
+        : `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — use a plain struct, or store the fields separately`,
+      "enum payload":
+        `enum variants cannot carry '${name}': ${inline} and payload slots live inside a heap object's tagged layout — give the variant a plain-struct payload instead`,
+      weak: `Weak[${name}] is refused: a weak reference points at a heap object and ${inline} — there is nothing to point at; Weak[T] takes heap-typed T`,
+      "export boundary":
+        `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct, or flatten the ${forArray ? "elements" : "fields"} into scalar parameters`,
+      "extern boundary":
+        `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — flatten the ${forArray ? "elements" : "fields"} into scalar parameters instead`,
+    };
+    this.error(messages[carrier], span, "E0214");
+    return false;
+  }
+
+  /**
+   * The collection element law for the GROUP-AWARE arrays: a value struct or
+   * fixed array element rides an `Array[T]` (and the `Slice[T]` view over it)
+   * INLINE — one packed group per element in the array's own buffer, no heap
+   * object and no RC word per element. The other group kinds keep the
+   * collection-element refusal: a slice cannot ride a slot it would outlive
+   * (its owner word names an array that may die first), and an inline enum
+   * keeps its own refusal. Heap-typed elements and tuples take the pointer
+   * families as before. Returns true when the element may ride the slot.
+   */
+  refuseGroupArrayElem(t: RhoType, span: Span, what: string): boolean {
+    if (isSlice(t)) return this.refuseSlicePlacement(t, span, "collection element");
+    if (isInlineEnum(t)) return this.refuseInlineEnumPlacement(t, span, "collection element");
+    return true;
+  }
+
+  /**
+   * The E0223 refusal set: the placements an INLINE enum cannot travel to.
+   * An inline enum is a group of scalar wasm locals — a tag word plus payload
+   * words — so every carrier that would box it or embed it in an RC-managed
+   * slot is refused here, each diagnostic naming the carrier and the boxing
+   * alternative. The allowed placements — locals, parameters, returns (the
+   * multi-value ABI flattens the group), heap-struct fields (embedded words),
+   * enum payloads (a boxed enum's slots embed the group member-wise), tuples,
+   * fixed arrays and value structs — never call this. Function returns are
+   * not carriers, exactly like the value-struct law above. The boundary
+   * checks reach this through `refuseValueStructPlacement`'s shared dispatch.
+   */
+  refuseInlineEnumPlacement(t: RhoType, span: Span, carrier: ValueStructCarrier): boolean {
+    if (!isInlineEnum(t)) return true;
+    const name = typeName(t);
+    const inline = `an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap`;
+    switch (carrier) {
+      case "closure capture":
+        this.error(
+          `cannot capture a '${name}' value in a closure: ${inline}, and the closure environment stores reference-sized slots — pass the value as a closure parameter instead, or hold it in a plain struct and capture that`,
+          span,
+          "E0223",
+        );
+        return false;
+      case "dyn box":
+        this.error(
+          `cannot box '${name}' into a trait object: ${inline} and a dyn box stores one reference — box a plain struct instead`,
+          span,
+          "E0223",
+        );
+        return false;
+      case "collection element":
+        this.error(
+          `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store a plain struct that holds the value instead ('Array[BoxedOpt]' over 'struct BoxedOpt { v: ${name} }')`,
+          span,
+          "E0223",
+        );
+        return false;
+      case "enum payload":
+        // Allowed: a boxed enum's payload slots embed a non-heap group
+        // member-wise (the layout lays the words into the slot's span), and
+        // an enum whose payloads are all inline usually qualifies inline
+        // itself. Nothing to refuse.
+        return true;
+      case "weak":
+        // Reached only through the shared dispatch; the weak[T] type check's
+        // own `isHeap` refusal (E0207) is the message that fits.
+        return true;
+      case "export boundary":
+        this.error(
+          `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct holding the value, or flatten the variants into scalar parameters`,
+          span,
+          "E0223",
+        );
+        return false;
+      case "extern boundary":
+        this.error(
+          `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — pass the pieces as scalar parameters instead`,
+          span,
+          "E0223",
+        );
+        return false;
+    }
+  }
+
+  /**
+   * The E0216 refusal set: the laws a slice view cannot satisfy. A slice is
+   * a borrowing three-i32 view — (owner, start, len) — that never lives on
+   * the heap and holds no reference of its own, so every carrier that would
+   * box it, embed it in an RC-managed slot, hand it across a single-value
+   * ABI, or let it outlive the owner whose scope protects it is refused
+   * here, each diagnostic naming the law and the workaround. The allowed
+   * placements — locals (including deferred and `let mut` bindings), rho
+   * function parameters (the caller's owner outlives the call by
+   * construction), re-slices, element access and `for v in s` — never call
+   * this. The function RETURN is legal under the phase-2 law (a view
+   * returned over one of the returning function's parameters, enforced at
+   * the body's `return` statements and tail by `enforceSliceReturnLaw`),
+   * so the signature positions that still refuse here are the ones with no
+   * parameter discipline: closures (the env object outlives scopes), fn
+   * values, trait requirements and their impls, the contract methods
+   * (From/FromJson), and the export/extern boundaries.
+   */
+  refuseSlicePlacement(t: RhoType, span: Span, carrier: SliceCarrier): boolean {
+    if (!isSlice(t)) return true;
+    const name = typeName(t);
+    const view = `a slice is a borrowing three-i32 view that never lives on the heap`;
+    const law = `a returned view is legal only when its root owner is a PARAMETER of the returning function — the caller's argument owns the region, and this spelling has no such owner law`;
+    const messages: Record<SliceCarrier, string> = {
+      "function return":
+        `cannot return '${name}': ${view} and a function result outlives the callee's frame — ${law}; return the array and slice at the call site, or take the region as a parameter and return a view of it`,
+      "trait method":
+        `cannot return '${name}' from a trait method: ${view} and a view returned across a trait boundary dispatches through the dyn vtable, whose indirect call carries no borrow marks — the dispatch could not tell the caller which argument's region the view borrows, so the caller's move/drop law could not be derived (a value-struct or owning return crosses the vtable fine; a borrowing view cannot); dispatch statically through a generic bound ('fn f[T: Trait](...) -> ${name}', whose monomorphized call sites the slice-return law checks), or return the owning array and slice at the call site`,
+      "closure capture":
+        `cannot capture a '${name}' value in a closure: ${view} and the closure object may outlive the owner's scope, so the captured view would dangle; slice inside the closure, or pass the view as a closure parameter`,
+      "dyn box":
+        `cannot box '${name}' into a trait object: ${view} and a dyn box stores one reference that outlives any single scope — box a plain struct instead`,
+      "collection element":
+        `collections cannot hold '${name}': ${view} and collection slots are reference-sized words that outlive one scope — store the owner array and slice it where it is used`,
+      "enum payload":
+        `enum variants cannot carry '${name}': ${view} and payload slots live inside a heap object's tagged layout that outlives one scope — give the variant a plain-struct payload instead`,
+      weak: `Weak[${name}] is refused: a weak reference points at a heap object and ${view} — there is nothing to point at; Weak[T] takes heap-typed T`,
+      "struct field":
+        `struct fields cannot hold '${name}': ${view} and a field lives as long as its containing object, which no one scope protects — store the owner array in the field and slice it where it is used`,
+      "slice element":
+        `Slice[${name}] is refused: a slice's elements are the owner array's elements, and an Array of slices cannot exist (E0216, the collection-element law) — so this slice type has no creator; slice to the element's own depth instead`,
+      "export boundary":
+        `exported functions cannot take or return '${name}': ${view} and the host ABI carries single values and heap pointers — export the array, or flatten the bounds into scalar parameters`,
+      "extern boundary":
+        `externs cannot take or return '${name}': ${view} and an imported host function receives single values — pass the bounds as scalar parameters instead`,
+      construction: `a slice has no literal or constructor: ${view} built by slicing — write 'xs[start..end]' over an Array[T]/Bytes binding`,
+    };
+    this.error(messages[carrier], span, "E0216");
+    return false;
+  }
+
+  /**
+   * The signature positions that keep the slice-return refusal (E0216): the
+   * spellings with no parameter discipline — fn values, closures, trait
+   * requirements and their impl methods, the From/FromJson contract
+   * methods. The phase-2 law opened the ordinary fn and inherent-method
+   * signatures (their bodies enforce the parameter law at every `return`
+   * and the body tail); these positions never run that law, so they refuse
+   * at the signature. A `traitName` names the trait-method surface, whose
+   * voice states the dispatch law: the dyn vtable's indirect call carries no
+   * borrow marks, so a returned view's caller-side move/drop law could not
+   * be derived — the honest refusal until an ABI ever carries the marks
+   * through the table (the owning and flat value returns cross it fine).
+   */
+  refuseSliceReturnType(t: RhoType, span: Span, traitName?: string): void {
+    if (isSlice(t)) this.refuseSlicePlacement(t, span, traitName !== undefined ? "trait method" : "function return");
+  }
+
+  /**
+   * The owner information of a slice-valued expression — the resolver the
+   * whole phase-2 law shares. A slice expr reads its recorded root (direct
+   * and field-path views set it; re-slices inherit), a slice-typed binding
+   * reads its own inherited pair, a slice-valued call result reads the
+   * call's recorded scope, and an `if` value resolves BOTH arms (the roots
+   * unite; the scope is the more restrictive). Undefined means the chain's
+   * owner is unknown — the shape the return law refuses ("cannot prove the
+   * view's root owner").
+   */
+  sliceViewInfo(expr: Expr): { scope: number; roots: LocalVar[] } | undefined {
+    if (expr.kind === "SliceExpr") {
+      const scope = this.sliceOwnerScopes.get(expr);
+      if (scope === undefined) return undefined;
+      const root = this.sliceRootOwners.get(expr);
+      return { scope, roots: root !== undefined ? [root] : [] };
+    }
+    if (expr.kind === "IdentExpr") {
+      const local = this.lookupLocal(expr.name);
+      if (local === undefined || !isSlice(local.type)) return undefined;
+      return {
+        scope: local.sliceOwnerScope ?? local.scopeIndex,
+        roots: local.sliceRootOwner !== undefined ? [local.sliceRootOwner] : [],
+      };
+    }
+    if (expr.kind === "CallExpr") {
+      const info = this.sliceCallInfos.get(expr);
+      if (info === undefined) return undefined;
+      return { scope: info.scope, roots: info.roots };
+    }
+    if (expr.kind === "IfExpr" && expr.letPattern === undefined) {
+      const thenTail = expr.thenBranch.tail;
+      if (thenTail === undefined) return undefined;
+      const a = this.sliceViewInfo(thenTail);
+      if (a === undefined) return undefined;
+      // The else arm is a block OR a chained `else if` — recurse into the
+      // chain the same way.
+      const b =
+        expr.elseBranch === undefined
+          ? undefined
+          : expr.elseBranch.kind === "IfExpr"
+            ? this.sliceViewInfo(expr.elseBranch)
+            : expr.elseBranch.tail !== undefined
+              ? this.sliceViewInfo(expr.elseBranch.tail)
+              : undefined;
+      if (b === undefined) return undefined;
+      const roots = [...a.roots];
+      for (const r of b.roots) if (!roots.includes(r)) roots.push(r);
+      return { scope: Math.max(a.scope, b.scope), roots };
+    }
+    return undefined;
+  }
+
+  /**
+   * The phase-2 slice-return law, at one return site (`return e;` or the
+   * function body's tail): the slice value leaving the function must root
+   * at one of the returning function's PARAMETERS. The view chain's root
+   * owner (resolved through `sliceViewInfo` — direct views, field-path
+   * views rooted at a parameter, re-slice chains, slice-typed bindings and
+   * slice-valued calls all carry their root) must be a parameter of THIS
+   * function: the caller's argument owns the region, so the view lives as
+   * long as that argument's scope back at the call site. A view over a
+   * LOCAL refuses — the local's frame ends at return and the view would
+   * dangle (E0216, the message stating the parameter law). An unresolvable
+   * chain refuses too: the checker names what it could not prove.
+   *
+   * Every legal site registers its root-owner parameter indices into
+   * `fnCtx.sliceReturn.ownerParams`, which lands on the signature
+   * (`sliceReturnOwnerParams`) when the body check ends — the call sites'
+   * owner-scope and freeze law reads it there.
+   */
+  enforceSliceReturnLaw(value: Expr, span: Span): void {
+    const ctx = this.fnCtx?.sliceReturn;
+    if (ctx === undefined) return;
+    const name = typeName(this.fnCtx!.sig.returnType);
+    const info = this.sliceViewInfo(value);
+    if (info === undefined || info.roots.length === 0) {
+      this.error(
+        `cannot return '${name}' from here: the checker cannot prove the view's root owner — a returned view is legal only over one of this function's PARAMETERS (the caller's argument owns the region); take the region as a parameter and return a view of it`,
+        span,
+        "E0216",
+      );
+      return;
+    }
+    const locals = info.roots.filter((r) => !r.isParameter);
+    if (locals.length > 0) {
+      const who = locals.map((r) => `'${this.nameOfLocal(r)}'`).join(", ");
+      this.error(
+        `cannot return '${name}' over the local ${who}: the binding lives in this function's own frame, and its scope ends at return — the view would dangle. The parameter law: a function may return a view only when the view's root owner is one of its PARAMETERS, whose caller argument owns the region; take the region as a parameter and slice it here`,
+        span,
+        "E0216",
+      );
+      return;
+    }
+    for (const root of info.roots) {
+      const idx = ctx.paramIndexById.get(root.id);
+      if (idx !== undefined) ctx.ownerParams.add(idx);
+    }
+  }
+
+  /**
+   * The caller's half of the phase-2 slice-return law, at one call whose
+   * result is a slice value. The returned view roots at the callee's
+   * owner parameters (`sig.sliceReturnOwnerParams`; a body still unchecked
+   * — an impl body calling a free function the body pass has not reached, or
+   * an instance calling one drained later; impl-method bodies check before
+   * free-function bodies precisely so the common method call from a free
+   * body reads the exact set — falls back to every owner-CAPABLE parameter:
+   * heap- or slice-typed, the only shapes a view can root at. The fallback
+   * is the sound over-approximation — it freezes strictly more bindings
+   * than the exact set, so it only refuses more). For each owner argument
+   * the law:
+   *
+   * - reads its owner scope — a named `Array`/`Bytes`/struct binding gives
+   *   its binding scope, a slice-typed binding or view expression gives its
+   *   inherited root scope — and FREEZES the owner binding the way a direct
+   *   view's move law does: the binding is silenced against every mutating
+   *   or moving use while the view lives (`push`, `set`, reassignment, a
+   *   second root view, handing the value to a call — the same refusal a
+   *   `xs[a..b]` view's move produces), because growth or replacement could
+   *   reallocate the region under the view. Observing reads stay legal,
+   *   exactly like the direct view's root. One owner binding yields one
+   *   root view: a second call rooting at the same binding refuses there —
+   *   re-slice the view instead. A slice-typed argument freezes nothing:
+   *   its root was frozen when the root view was created, and slice values
+   *   are three scalar words, freely copied.
+   * - a TEMPORARY argument (a call result, a literal, an index read)
+   *   refuses outright (E0216): the region a temporary owns is dropped when
+   *   the call returns — the RC pass releases a temp at its last mention,
+   *   which is this call — so the returned view would dangle before the
+   *   statement even ends. The cure is the owning snapshot: `let xs =
+   *   mk();` and then `row(xs, 0)`, whose view lives as long as `xs`'s
+   *   scope.
+   *
+   * The combined owner scope — the MOST restrictive of the owner arguments'
+   * scopes — lands on the call expression, so the outlives law's one
+   * comparison governs every later binding of the result exactly as it
+   * governs a direct view. The owner arguments' own roots ride along on the
+   * call expression, so a return site handing the call result onward
+   * (`return row(xs, w, i)`) resolves the same parameter law one frame up.
+   * `displayName` lets a generic call site spell the written name instead
+   * of the mangled instance the diagnostic would otherwise quote.
+   */
+  recordSliceCallResult(expr: CallExpr, sig: FnSignature, allArgs: Expr[], displayName?: string): void {
+    if (!isSlice(sig.returnType)) return;
+    const ownerIdxs = sig.sliceReturnOwnerParams;
+    const fallback = ownerIdxs === undefined;
+    let scope = 0;
+    let sawOwner = false;
+    const roots: LocalVar[] = [];
+    for (let i = 0; i < sig.params.length && i < allArgs.length; i++) {
+      if (!fallback && !ownerIdxs!.has(i)) continue;
+      const paramType = sig.params[i]!.type;
+      // An owner-capable parameter is heap- or slice-typed; a scalar owner
+      // index cannot root a view and contributes nothing.
+      if (!isHeap(paramType) && !isSlice(paramType)) continue;
+      const arg = allArgs[i]!;
+      let argRoots: LocalVar[] = [];
+      const info = this.sliceViewInfo(arg);
+      if (info !== undefined) {
+        // A slice-typed argument (a view handed onward): its root scope is
+        // inherited, no freeze (the root was frozen at the root view). The
+        // chain's known roots ride along; when the argument names a binding
+        // whose own root is unknown (a slice parameter — its caller
+        // guarantees life through the call), the binding itself is the
+        // root the return law one frame up reads.
+        scope = Math.max(scope, info.scope);
+        if (info.roots.length > 0) {
+          argRoots = info.roots;
+        } else {
+          const carrier = this.ownerRootBinding(arg);
+          if (carrier !== undefined) argRoots = [carrier];
+        }
+        sawOwner = true;
+      } else {
+        const root = this.ownerRootBinding(arg);
+        if (root === undefined) {
+          // A temporary argument: the region dies at this call (the RC pass
+          // releases a temp at its last mention), so the returned view would
+          // dangle at once. Refuse with the owning-snapshot cure.
+          this.error(
+            `cannot pass a temporary as parameter ${i + 1} of '${displayName ?? sig.name}': the returned view borrows this argument's region, and a temporary's region is dropped when the call returns — the view would dangle at once. Bind the region to a name first ('let xs = ...;') and pass the binding`,
+            arg.span,
+            "E0216",
+          );
+          sawOwner = true;
+        } else if (isSlice(root.type)) {
+          scope = Math.max(scope, root.sliceOwnerScope ?? root.scopeIndex);
+          argRoots = [root.sliceRootOwner ?? root];
+          sawOwner = true;
+        } else {
+          scope = Math.max(scope, root.scopeIndex);
+          argRoots = [root];
+          sawOwner = true;
+          // The freeze: the whole binding is silenced while the view lives —
+          // the moved-binding law a direct view's root lives under, so the
+          // returned view cannot watch its region be reallocated or replaced.
+          if (!root.moved) {
+            root.moved = true;
+            root.movedKind = "slice";
+            root.movedBy = expr;
+          }
+        }
+      }
+      for (const r of argRoots) {
+        if (!roots.some((seen) => seen.id === r.id)) roots.push(r);
+      }
+    }
+    if (!sawOwner) return;
+    this.sliceCallInfos.set(expr, { scope, roots });
+  }
+
+  /**
+   * The named binding at the root of an argument expression, for the
+   * caller-side freeze: a plain identifier, or a field path rooted at one
+   * (the path's ROOT binding owns the object the view borrows). Anything
+   * else — a call result, an index read, a literal — has no binding root
+   * and answers undefined (the statement-bound law).
+   */
+  ownerRootBinding(expr: Expr): LocalVar | undefined {
+    if (expr.kind === "IdentExpr") {
+      const local = this.lookupLocal(expr.name);
+      if (local === undefined) return undefined;
+      return local;
+    }
+    if (expr.kind === "FieldExpr" || expr.kind === "PathExpr") {
+      const path = this.fieldPathInfo(expr);
+      if (path === undefined) return undefined;
+      return path.root;
+    }
+    return undefined;
+  }
+
+  /** A local's written name, for diagnostics that name a root owner. */
+  nameOfLocal(local: LocalVar): string {
+    // The scope maps key by name; a linear probe is fine for a diagnostic.
+    for (const scope of this.scope) {
+      for (const [name, local2] of scope) {
+        if (local2 === local) return name;
+      }
+    }
+    return "?";
+  }
+
+  /**
+   * The eligibility law for one field of a `value struct`: the field's type
+   * must itself be non-heap — a scalar, or another value struct. Refused,
+   * each naming the field (E0214):
+   * - a self-referential field (directly, or through other value structs) —
+   *   an inline group needs a finite layout, checked BEFORE layout runs;
+   * - a heap-typed field (string, arrays, plain structs, ...) — the whole
+   *   struct is stored inline, so there is no place for an RC-managed value;
+   * - a V128 field, through the V128 refusal's own code (the design keeps
+   *   V128 out of struct fields until field layout admits 16-byte fields).
+   * The law runs at the declaration and again at every generic
+   * instantiation (a `value struct Wrap[T]` at a heap `T` is refused at that
+   * instantiation, naming the field).
+   */
+  checkValueStructFieldType(field: { name: string; type: TypeExpr }, ft: RhoType, ownerName: string): boolean {
+    if (ft.kind === "error") return false;
+    // Self-containment first: an inline group contains its members by value,
+    // so a cycle has no finite layout. The guard walks value-struct fields
+    // only — heap types break the chain by being pointers.
+    if (this.valueStructReaches(ft, ownerName, new Set())) {
+      this.error(
+        `field '${field.name}' of value struct '${ownerName}' cannot hold '${typeName(ft)}': a value struct cannot contain itself (directly or through another value struct) — an inline group needs a finite layout; hold the cycle through a plain struct or a collection instead`,
+        field.type.span,
+        "E0214",
+      );
+      return false;
+    }
+    if (isHeap(ft)) {
+      this.error(
+        `field '${field.name}' of value struct '${ownerName}' cannot hold '${typeName(ft)}': every field of a value struct must be non-heap — i32, i64, f32, f64, bool, byte, char, or another value struct — because the whole struct is stored inline without a heap object; use a plain struct for heap-typed fields`,
+        field.type.span,
+        "E0214",
+      );
+      return false;
+    }
+    // A slice field is refused even though the group could carry the three
+    // words (E0216): the view holds no reference of its own, and a field
+    // lives as long as its containing object — no one scope protects it.
+    if (!this.refuseSlicePlacement(ft, field.type.span, "struct field")) {
+      return false;
+    }
+    if (isV128(ft)) {
+      this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of value struct '${ownerName}'`);
+      return false;
+    }
+    return true;
+  }
+
+  /** Whether `type` is, or contains (through value-struct fields only), a value struct named `name`. */
+  valueStructReaches(type: RhoType, name: string, seen: Set<string>): boolean {
+    if (type.kind !== "struct" || type.def.value !== true) return false;
+    if (typeName(type) === name) return true;
+    if (seen.has(typeName(type))) return false;
+    seen.add(typeName(type));
+    return type.def.fields.some((f) => this.valueStructReaches(f.type, name, seen));
+  }
+
+  collectTypeBodies(module: Module): void {
+    for (const item of module.items) {
+      if (item.kind === "StructDecl") {
+        if (this.isGenericDecl(item.typeParams)) continue; // instantiated per use
+        const registered = this.ctx.lookup(item.name);
+        if (registered === undefined || registered.kind !== "struct") continue;
+        const structType = registered as StructType;
+        const isValue = item.isValue === true;
+
+        const seen = new Set<string>();
+        const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [];
+        let duplicate = false;
+        for (const field of item.fields) {
+          if (seen.has(field.name)) {
+            this.error(`duplicate field '${field.name}' in struct '${item.name}'`, field.nameSpan);
+            duplicate = true;
+            continue;
+          }
+          seen.add(field.name);
+          const ft = this.resolveTypeExpr(field.type);
+          // A value struct runs the eligibility law on every field: non-heap
+          // only, no self-containment, V128 keeps its refusal. A plain
+          // struct keeps its V128-only field check. Both refuse a slice
+          // field (E0216): a field lives as long as its containing object,
+          // and a borrowing view cannot ride a life no one scope protects.
+          if (isValue) {
+            this.checkValueStructFieldType(field, ft, item.name);
+          } else {
+            this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of struct '${item.name}'`);
+          }
+          this.refuseSlicePlacement(ft, field.type.span, "struct field");
+          fieldTypes.push({
+            name: field.name,
+            type: ft,
+            nameSpan: field.nameSpan,
+          });
+        }
+        if (item.fields.length === 0) {
+          this.warning(
+            `struct '${item.name}' has no fields`,
+            item.nameSpan,
+          );
+        }
+        const updated = layoutStructFields(fieldTypes, structType.def.typeId);
+        structType.def.fields = updated.fields;
+        structType.def.size = updated.size;
+        if (duplicate) {
+          // Layout is still produced from the deduplicated field list.
+        }
+      } else if (item.kind === "EnumDecl") {
+        if (this.isGenericDecl(item.typeParams)) continue; // instantiated per use
+        const registered = this.ctx.lookup(item.name);
+        if (registered === undefined || registered.kind !== "enum") continue;
+
+        const seen = new Set<string>();
+        const variantTypes: { name: string; payloads?: RhoType[]; nameSpan: Span }[] = [];
+        for (const variant of item.variants) {
+          this.lintName(variant.name, variant.nameSpan, "member");
+          if (seen.has(variant.name)) {
+            this.error(`duplicate variant '${variant.name}' in enum '${item.name}'`, variant.nameSpan);
+            continue;
+          }
+          seen.add(variant.name);
+          if (variant.payload === undefined || variant.payload.length === 0) {
+            variantTypes.push({ name: variant.name, nameSpan: variant.nameSpan });
+          } else {
+            const pts = variant.payload.map((t) => this.resolveTypeExpr(t));
+            pts.forEach((pt, i) => {
+              this.refuseHeapValue(pt, variant.payload![i]!.span, `payload ${i} of variant '${variant.name}' in enum '${item.name}'`);
+              // A slice payload refuses (E0216): the view cannot ride a
+              // slot that outlives one scope. Non-heap groups are welcome
+              // (the slot model is group-aware); heap types stay legal.
+              this.refuseSlicePlacement(pt, variant.payload![i]!.span, "enum payload");
+            });
+            variantTypes.push({
+              name: variant.name,
+              payloads: pts,
+              nameSpan: variant.nameSpan,
+            });
+          }
+        }
+        if (item.variants.length === 0) {
+          this.error(`enum '${item.name}' has no variants`, item.nameSpan);
+        }
+        const updated = layoutEnumVariants(variantTypes, registered.def.typeId);
+        registered.def.variants = updated.variants;
+        registered.def.size = updated.size;
+        // The inline stamp follows the re-layout (an enum whose payloads
+        // changed must re-qualify; the flag may also have to go).
+        if (updated.inline === true) registered.def.inline = true;
+        else delete registered.def.inline;
+      }
+    }
+
+    // The FINAL layout sweep. A body collected before another unit's enum
+    // laid out its real variants recorded STALE per-field facts: a field's
+    // `heap` flag (and the whole inline stamp) answered for the other def's
+    // zero-variant pre-registration stub — every stub reads boxed — so a
+    // field of an enum that then went inline carried a phantom RC flag into
+    // the lowering. Every declared def re-lays out here, now that every
+    // type is final (FieldLayout and VariantLayout carry the resolved types,
+    // whose own defs are complete by this point), and the lowering reads
+    // only these post-sweep layouts. Generic instantiations and the
+    // anonymous groups (tuples, fixed arrays, slices, cells) re-laid out at
+    // their creation — always after collection — need no correction.
+    for (const def of this.ctx.structDefs()) {
+      const restructured = layoutStructFields(
+        def.fields.map((f) => ({ name: f.name, type: f.type, nameSpan: { start: 0, end: 0 } })),
+        def.typeId,
+      );
+      def.fields = restructured.fields;
+      def.size = restructured.size;
+    }
+    for (const def of this.ctx.enumDefs()) {
+      const relaid = layoutEnumVariants(
+        def.variants.map((v) => ({ name: v.name, payloads: v.payloads, nameSpan: { start: 0, end: 0 } })),
+        def.typeId,
+      );
+      def.variants = relaid.variants;
+      def.size = relaid.size;
+      if (relaid.inline === true) def.inline = true;
+      else delete def.inline;
+    }
+
+    // Build the unqualified variant lookup index: one flat table keyed by
+    // bare variant name over every enum registered so far — including any
+    // Option[..]/Result[..] instantiations the collected type bodies
+    // created. This runs ONCE, here: fn signatures and bodies are checked
+    // afterwards, so the instantiations they create through
+    // `getOrCreateOption`/`getOrCreateResult` never enter the table (only
+    // user-generic instantiations do, at the moment `instantiateUserType`
+    // makes them). Anything reading the table as "whose variant is this?"
+    // is therefore reading a stale, order-dependent set — resolution by
+    // bare name must instead come from the call site's expected type (see
+    // `hasUserVariantNamed` and the builtin ctor gate in checkCallExpr).
+    for (const def of this.ctx.enumDefs()) {
+      this.indexEnumVariants(def);
+    }
+  }
+
+  /**
+   * Add one enum def's variants to the unqualified variant lookup index.
+   * The key is the bare variant name only — no owning unit, no payload —
+   * so an entry answers "some unit mentions this name", never "whose
+   * variant is this"; see the builtin ctor gate in checkCallExpr.
+   */
+  indexEnumVariants(def: EnumDef): void {
+    def.variants.forEach((variant, index) => {
+      const existing = this.variantIndex.get(variant.name) ?? [];
+      existing.push({ def, variantIndex: index });
+      this.variantIndex.set(variant.name, existing);
+    });
+  }
+  /**
+   * Whether a variant with the given unqualified name shadows the built-in
+   * Option/Result constructors for the module currently being checked. Only
+   * two things may do that: a user fn of the same name (checked separately by
+   * the callers) and a USER enum's variant — the built-ins' own instantiations
+   * (whose synthesized names like `Option[i32]` carry brackets a user enum
+   * name cannot, so the prefix check excludes them) are the built-in fallback
+   * itself and never count. The user enum's variant also must be visible in
+   * the module currently being checked (`variantVisibleInModule`): the index
+   * is one flat table keyed by bare name with no owning unit, and every
+   * module's enums are indexed into it at collection time, so without the
+   * visibility filter one unit's `Maybe.None` would reach into every other
+   * unit's shadow decision — it must neither hijack nor hide another unit's
+   * bare `None`/`Some(x)`, which resolve by expected type.
+   */
+  hasUserVariantNamed(name: string): boolean {
+    const entries = this.variantIndex.get(name);
+    return (
+      entries !== undefined &&
+      entries.some(
+        (e) =>
+          !e.def.name.startsWith("Option[") &&
+          !e.def.name.startsWith("Result[") &&
+          this.variantVisibleInModule(e.def),
+      )
+    );
+  }
+
+  /**
+   * Whether an enum's variants may be referenced unqualified from the module
+   * currently being checked: built-ins (Option/Result) may from anywhere; a
+   * user enum only from its own module (merged multi-file projects mangle
+   * module enum names, so `vector.Color` variants are module-scoped).
+   */
+  variantVisibleInModule(def: EnumDef): boolean {
+    return def.genericBase !== undefined || moduleOfName(def.name) === this.currentModule;
+  }
+
+};
+}
