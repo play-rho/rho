@@ -1172,7 +1172,9 @@ fn main() -> i32 {
               Patterns: wildcard <code>_</code>, bindings, literals (integer, float, char, string,
               bool), enum variants (payloads may nest any pattern), struct patterns
               <code>Point { x, y: py }</code>, tuple patterns <code>(a, b)</code>, range patterns
-              <code>a..b</code> and <code>a..=b</code>, and or-patterns <code>p1 | p2</code>:
+              <code>a..b</code> and <code>a..=b</code>, at-bindings <code>pat @ sub</code> and
+              slice patterns <code>[a, b, ..rest]</code> (both below), and or-patterns
+              <code>p1 | p2</code>:
               <ul>
                 <li>
                   A struct pattern's fields bind by name, in any order. A pattern may carry one
@@ -1189,6 +1191,45 @@ fn main() -> i32 {
                 </li>
                 <li>Range patterns run only over <code>i32</code>, <code>i64</code>,
                 <code>byte</code> and <code>char</code>.</li>
+                <li>
+                  An at-binding <code>pat @ sub</code> binds the whole matched value to
+                  <code>pat</code> while <code>sub</code> tests it —
+                  <code>Opt.Some(v @ 1..=9)</code> binds <code>v</code> only when the payload
+                  sits inside <code>1..=9</code> (outside it the arm falls through), and
+                  <code>w @ [a, ..rest]</code> binds the whole collection beside the pieces its
+                  slice sub-pattern names. The sub-pattern is any pattern — a literal
+                  (<code>s @ "hi"</code>), a range, a nested variant, a slice pattern — and its
+                  own bindings join the arm beside the at-binding's name; at the top level
+                  <code>whole @ Opt.Some(v)</code> binds the scrutinee itself. Coverage is the
+                  sub-pattern's alone — a binding never constrains — so an irrefutable
+                  at-binding (<code>x @ (a, b)</code>) is rejected in <code>if let</code>/
+                  <code>while let</code> with the same "bind with 'let' instead" rule.
+                  Or-patterns share the at-binding's name across alternatives like any binding:
+                  <code>Opt.Some(x @ 1) | Opt.Some(x @ 3)</code> binds <code>x</code> once and
+                  runs the body once against the alternative that matched.
+                </li>
+                <li>
+                  A slice pattern <code>[a, b]</code>, <code>[a, b, ..rest]</code> or the bare
+                  <code>[..]</code> matches <code>Array[T]</code>, <code>Slice[T]</code> and
+                  fixed arrays, each element position a pattern of the element type
+                  (at-bindings included, so <code>[x @ 1, y]</code> checks the head while
+                  binding both). The <code>..rest</code> absorbs the remaining elements and
+                  binds them as a <code>Slice[T]</code> view — re-based over the scrutinee's
+                  own window for a <code>Slice[T]</code> scrutinee — and the bare <code>..</code>
+                  absorbs without binding. Over the dynamic shapes the length is a run-time
+                  question: exactly the prefix's length without a rest, at least it with one —
+                  an arm whose length question fails falls through to the next arm, so a
+                  wrong-length slice pattern never traps, and <code>[]</code>,
+                  <code>[a]</code>, <code>[a, b]</code> answer one length each. Coverage stays
+                  conservative: no slice pattern proves coverage over
+                  <code>Array[T]</code>/<code>Slice[T]</code>, so a set of exact-length arms
+                  still needs a catch-all. Over a fixed array the length is static: an
+                  exact-length pattern reads member-wise with no run-time check and covers
+                  like a struct pattern's field column — exhaustive on its own, and
+                  irrefutable, so <code>if let</code>/<code>while let</code> reject it — a
+                  wrong element count is a compile error, and a bound rest is refused
+                  (<code>..</code> over a fixed array can only absorb, never view).
+                </li>
                 <li>
                   Or-patterns try their alternatives left to right; every alternative must bind
                   the same name set with the same types, and the body runs once against the

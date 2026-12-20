@@ -35,7 +35,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.patterns.title": "Pattern matching",
     "guide.patterns.body":
-      "<code>match</code> takes a value apart: enum variants, struct shapes, tuple positions, ranges, literals and or-patterns, each arm possibly guarded by <code>if</code>. Matching is exhaustive — a missing case is a compile error — and every arm produces the same type. Bindings fall out of the patterns: a struct pattern names the fields it wants and <code>..</code> absorbs the rest. The same shapes drive <code>if let</code> and <code>while let</code> — see control flow above.",
+      "<code>match</code> takes a value apart: enum variants, struct shapes, tuple positions, ranges, literals and or-patterns, each arm possibly guarded by <code>if</code>. An at-binding <code>v @ subpattern</code> binds the whole value while the sub-pattern checks it — <code>Some(v @ 1..=9)</code> arms the range in place — and a slice pattern <code>[a, b, ..rest]</code> matches an array's prefix and binds the rest as a view, the length checked at run time so a wrong length falls through to the next arm, never trapping. Matching is exhaustive — a missing case is a compile error — and every arm produces the same type. Bindings fall out of the patterns: a struct pattern names the fields it wants and <code>..</code> absorbs the rest. The same shapes drive <code>if let</code> and <code>while let</code> — see control flow above.",
 
     "guide.enums.title": "Enums",
     "guide.enums.body":
@@ -229,7 +229,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.patterns.title": "模式匹配",
     "guide.patterns.body":
-      "<code>match</code> 把值一层层拆开：enum 变体、struct 形状、元组位置、范围、字面量、或模式，每个分支还能带 <code>if</code> 守卫。匹配是穷尽的——漏掉一种情况就是编译错误——而且每个分支都产出同一类型。绑定从模式里自然流出：struct 模式写明它要的字段，<code>..</code> 收走剩下的。同样的形状也驱动 <code>if let</code> 与 <code>while let</code>——见上方的控制流。",
+      "<code>match</code> 把值一层层拆开：enum 变体、struct 形状、元组位置、范围、字面量、或模式，每个分支还能带 <code>if</code> 守卫。@ 绑定 <code>v @ 子模式</code> 在子模式检查值的同时把整个值绑定下来——<code>Some(v @ 1..=9)</code> 把范围直接装进分支——切片模式 <code>[a, b, ..rest]</code> 匹配数组的前缀并把剩余部分绑成一个视图，长度在运行时检查，对不上就落进下一个分支，绝不会陷入陷阱。匹配是穷尽的——漏掉一种情况就是编译错误——而且每个分支都产出同一类型。绑定从模式里自然流出：struct 模式写明它要的字段，<code>..</code> 收走剩下的。同样的形状也驱动 <code>if let</code> 与 <code>while let</code>——见上方的控制流。",
 
     "guide.enums.title": "枚举（enum）",
     "guide.enums.body":
