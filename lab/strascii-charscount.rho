@@ -1,0 +1,30 @@
+// Lab kernel (strascii lane): the charsCount leg over an all-ASCII document,
+// isolated — the pair A/B's sharpest flag-payoff leg. Each scan asks for the
+// document's character count once: on the pre-flag compiler that is a full
+// UTF-8 decode walk over all 4,092 bytes; on the flagged one the flag turns
+// the answer into the byte count — one load of the length, one test of the
+// flag bit. The method spells `chars_count` (snake_case) because the pair's
+// compilers are bfecaa51^ and bfecaa51, where the camelCase rename had not
+// landed; today's compiler refuses that spelling (the rename was a clean
+// break), so this file measures the pair, not the tip. The document and scan
+// shape match `lab/strascii-chars-ascii.rho`'s; `lab/strascii-ab.mjs` asserts
+// the printed lines equal across the pair before timing.
+
+fn main() -> i32 {
+  let mut doc = "";
+  let mut k = 0;
+  while k < 93 {
+    doc += "the quick brown fox jumps over the lazy dog\n";
+    k += 1;
+  }
+  let mut acc: i64 = 0;
+  let mut r = 0;
+  while r < 50000 {
+    let copy = doc;
+    acc += copy.chars_count() as i64;
+    r += 1;
+  }
+  println("charscount ${acc}");
+  println("len ${doc.len()}");
+  0
+}

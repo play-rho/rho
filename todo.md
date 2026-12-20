@@ -3,8 +3,8 @@
 Status: pre-0.1.0. Nothing is published, so every item here may break syntax
 and semantics until the 0.1.0 freeze (spec/versions.md). This file lists gaps
 only: an item leaves it the day its acceptance is met. Of the first 51 items,
-50 have landed and 33 was folded into 55; their text is in this file's history
-(`git log -p -- todo.md`). Numbers are never reused.
+46 have landed (item 56 landed too) and 33 was folded into 55; their text is
+in this file's history (`git log -p -- todo.md`). Numbers are never reused.
 
 Working rules for every item:
 
@@ -419,35 +419,6 @@ under any package carries a `// version:` line; `import "text";` resolves
 from every module directory of the std package; `graphics/linalg/vec`
 imports as its own module; the site loads `std-sources` per package.
 
-## 56. The cycle collector is a one-shot — state after a collect corrupts
-
-**Why.** The collector landed with its acceptance pinned (the cycle-building
-soak ends at zero live objects after one `rho_gc_collect()`), but every pin
-stops at that first collect, and a real idle-time host collects repeatedly.
-Probes against the built wasm on 2026-12-21 (a `[build]
-cycle-collector = true` project built with `rho build`, driven from Node)
-break after the first collect, deterministically and under
-`max-pages = 256`, so it is not the growth refusal: an allocation after a
-collect (a 3-ring cycle) traps out of bounds in `rho_alloc`, and a second
-`rho_gc_collect()` traps inside the walk — the pinned `Drop`-ring shape,
-reproducibly. Worse, a `Drop` hook that reads an island-internal field
-string over-disposes: the leaked rings' collect ran 620 hooks for 600
-nodes, left `__rho_live_objects()` at −20, and every later call trapped.
-`rho_abi_reset()` is unaffected: leak → reset answers the dropped count and
-zeroes the heap, the allocator keeps working, hooks run once each.
-
-**Change.** Make the post-disposal state sound: an allocation right after a
-collect links fresh and works, a second `rho_gc_collect()` walks and
-answers correctly, and a `Drop` hook during disposal reads fields and
-allocates without double-disposal — the live counter never goes negative
-and each hook runs exactly once per node. Pin the repeat law with tests
-that keep exercising the module after the first collect (the probe shapes
-above).
-
-**Acceptance.** A probe that leaks cycles, collects, allocates more cycles,
-and collects again ends at zero live objects twice, with every `Drop` hook
-printed exactly once per node; the suite pins it.
-
 ## Backlog — after 0.1.0
 
 - A migration tool (`rho codemod`) for the breaking changes that come
@@ -482,9 +453,6 @@ printed exactly once per node; the suite pins it.
 ```
 In flight
   51 packages/modules/units + #[export] (mods51a)
-
-Next, before more lanes pile in
-  56 the collector's state after a collect
 
 Then
   55 the packages (after 51) ──► 52 ABI (phases 1–3 after 51, 4–6 after 55)

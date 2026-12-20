@@ -779,8 +779,11 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     emitGcPopBody,
     emitGcTrailerBody,
     emitGcWalkBody,
-    () => emitGcDisposeOneBody(() => types.intern([I], [])),
-    emitGcCollectBody,
+    emitGcDisposeOneBody,
+    // The collect carries the hook type now: pass 5a runs every gray
+    // member's Drop hook straight off the registry walk, before disposal
+    // frees the first block (see the pass comment in the body).
+    () => emitGcCollectBody(() => types.intern([I], [])),
     () => emitGcResetBody(() => types.intern([I], [])),
     emitGcChildBody,
   ];

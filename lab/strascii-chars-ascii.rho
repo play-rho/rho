@@ -1,0 +1,45 @@
+// Lab kernel (strascii lane): the chars() snapshot leg over an all-ASCII
+// document, isolated — the pair A/B's flag-payoff leg. The document is 93
+// repetitions of one 44-byte ASCII line; each scan builds one Array[char]
+// snapshot (`s.chars()`) and counts a target character through it. On the
+// pre-flag compiler the snapshot build runs the UTF-8 decode step (the full
+// continuation-byte machinery) per byte; on the flagged one the ASCII fast
+// path loads one byte per step and pushes. The walk after the snapshot is
+// identical on both sides, so the wall ratio is the snapshot build's alone.
+// `lab/strascii-ab.mjs` asserts the printed lines equal across the pair
+// before timing. Element access spells `.get(i)` — the spelling the flag-era
+// compilers accept.
+
+fn scanChars(s: string) -> i64 {
+  let cs = s.chars();
+  let n = cs.len();
+  let mut i = 0;
+  let mut hits: i64 = 0;
+  while i < n {
+    let c = cs.get(i);
+    if c == 'o' {
+      hits += 1;
+    }
+    i += 1;
+  }
+  hits + n as i64
+}
+
+fn main() -> i32 {
+  let mut doc = "";
+  let mut k = 0;
+  while k < 93 {
+    doc += "the quick brown fox jumps over the lazy dog\n";
+    k += 1;
+  }
+  let mut acc: i64 = 0;
+  let mut r = 0;
+  while r < 4000 {
+    let copy = doc;
+    acc += scanChars(copy);
+    r += 1;
+  }
+  println("chars-ascii ${acc}");
+  println("len ${doc.len()}");
+  0
+}

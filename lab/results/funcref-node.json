@@ -1,0 +1,379 @@
+{
+  "record": "typed function references (call_ref) A/B: the indirect-dispatch residual, Node/V8 leg",
+  "date": "2026-12-20",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "Darwin arm64 25.2.0",
+    "load_1m_start": 12.36,
+    "load_label": "measured while parallel agent lanes run on this machine — the A/B columns alternate inside every timed round, so only the within-record ratios are claims",
+    "load_1m_end": 11.53
+  },
+  "engine_probes": {
+    "v8": {
+      "typed_table_call_ref": {
+        "accepted": true,
+        "run_answer": "0"
+      },
+      "bare_ref_func_call_ref": {
+        "accepted": true,
+        "run_answer": "0"
+      },
+      "struct_field_funcref": {
+        "accepted": true,
+        "run_answer": "41"
+      }
+    },
+    "note": "Node 26 / V8 accepts the typed-table flavor and the bare ref.func + call_ref shape natively, no flag — typed function references are part of V8's shipped wasm core"
+  },
+  "method": {
+    "flavor": "the emitted module rewritten at the byte level into what the emitter would emit under a function-references target: one (ref null $sig) table per distinct call_indirect signature (same slot layout as table 0, foreign-signature slots null) and every call_indirect $sig 0 -> table.get $tN + call_ref $sig; no compiler change",
+    "timing": "min-of-25 interleaved rounds after 3 warm-ups; rounds 26-33 churn guard (min within 1.5x of batch min); the two flavors alternate inside every round so the ratio is same-load comparable",
+    "validity": [
+      "IR census callIndirect count == byte-walk site count == rewritten count (asserted)",
+      "rewritten module WebAssembly.validates (asserted)",
+      "checksum result equal across flavors per kernel (asserted per run)",
+      "live objects == 0 after every run (asserted)"
+    ],
+    "kernels": "SORT N=200000 i64 elements (3521928 comparator calls), ARG 1e+7 calls through the non-inlinable barrier — the survey's two kernels, whose residual this lever targets (LOOP's dispatch is already a direct call and carries no call_indirect)"
+  },
+  "kernels": {
+    "sortNocap": {
+      "checksum": "100570885539",
+      "base_bytes": 5941,
+      "ref_bytes": 5957,
+      "typed_tables": [
+        {
+          "sigType": 8,
+          "table": 1
+        }
+      ],
+      "census": {
+        "callIndirect": 1
+      }
+    },
+    "argNocap": {
+      "checksum": "51777",
+      "base_bytes": 3531,
+      "ref_bytes": 3547,
+      "typed_tables": [
+        {
+          "sigType": 5,
+          "table": 1
+        }
+      ],
+      "census": {
+        "callIndirect": 1
+      }
+    }
+  },
+  "walls": {
+    "sortNocap.base": {
+      "min_ms": 34.057,
+      "re_min_ms": 34.411,
+      "churn_ok": true,
+      "all": [
+        35.156,
+        34.925,
+        36.663,
+        35.175,
+        37.683,
+        36.686,
+        36.701,
+        37.007,
+        37.668,
+        34.56,
+        35.317,
+        36.325,
+        36.107,
+        35.58,
+        35.663,
+        35.361,
+        35.874,
+        35.415,
+        36.249,
+        34.057,
+        37.584,
+        34.996,
+        35.934,
+        36.97,
+        35.222,
+        35.123,
+        36.075,
+        36.043,
+        34.486,
+        37.632,
+        36.599,
+        34.411,
+        35.515
+      ]
+    },
+    "sortNocap.ref": {
+      "min_ms": 24.821,
+      "re_min_ms": 25.119,
+      "churn_ok": true,
+      "all": [
+        25.193,
+        25.901,
+        24.821,
+        25.582,
+        25.196,
+        26.313,
+        25.272,
+        26.107,
+        25.53,
+        25.377,
+        25.528,
+        25.439,
+        25.388,
+        25.149,
+        25.067,
+        25.71,
+        25.897,
+        25.19,
+        25.421,
+        25.46,
+        25.452,
+        25.197,
+        25.415,
+        26.045,
+        25.991,
+        25.589,
+        25.119,
+        26.129,
+        25.271,
+        25.533,
+        25.487,
+        25.541,
+        25.367
+      ]
+    },
+    "argNocap.base": {
+      "min_ms": 9.17,
+      "re_min_ms": 9.242,
+      "churn_ok": true,
+      "all": [
+        9.334,
+        9.482,
+        9.448,
+        9.443,
+        9.235,
+        9.806,
+        9.412,
+        9.419,
+        9.293,
+        9.319,
+        9.636,
+        9.271,
+        9.449,
+        9.431,
+        9.388,
+        9.675,
+        9.291,
+        9.355,
+        9.299,
+        9.446,
+        9.724,
+        9.427,
+        9.4,
+        9.17,
+        11.101,
+        9.676,
+        9.323,
+        9.271,
+        9.445,
+        9.319,
+        9.242,
+        9.308,
+        9.253
+      ]
+    },
+    "argNocap.ref": {
+      "min_ms": 10.259,
+      "re_min_ms": 10.24,
+      "churn_ok": true,
+      "all": [
+        10.653,
+        10.405,
+        10.41,
+        10.422,
+        10.476,
+        10.631,
+        10.274,
+        10.36,
+        10.282,
+        10.291,
+        10.259,
+        10.401,
+        10.43,
+        10.41,
+        10.451,
+        10.265,
+        10.304,
+        10.291,
+        10.41,
+        10.284,
+        10.305,
+        10.301,
+        10.509,
+        10.479,
+        10.349,
+        10.485,
+        10.421,
+        10.428,
+        10.4,
+        10.385,
+        10.24,
+        10.42,
+        10.257
+      ]
+    }
+  },
+  "deltas": {
+    "sortNocap": {
+      "base_ms": 34.057,
+      "ref_ms": 24.821,
+      "ratio": 0.7288,
+      "saved_ms": 9.236,
+      "per_call_ns": 2.622
+    },
+    "argNocap": {
+      "base_ms": 9.17,
+      "ref_ms": 10.259,
+      "ratio": 1.1188,
+      "saved_ms": -1.089,
+      "per_call_ns": -0.109
+    }
+  },
+  "microbench": {
+    "shape": "100M dispatches through four identical (i32)->i64 callees; the slot word rides a mutable global re-stored (i & 3) and re-read every iteration — the obj+12 analogue the engine cannot fold — so A and B measure real dispatch; C hands call_ref a static ref.func (no slot), the shape the bare-funcref design would reach, showing whether the engine folds the static dispatch to a direct call",
+    "checksum": "0",
+    "walls": {
+      "A_call_indirect": {
+        "min_ms": 76.072,
+        "re_min_ms": 75.934,
+        "churn_ok": true,
+        "all": [
+          77.204,
+          79.736,
+          78.225,
+          76.072,
+          77.262,
+          80.786,
+          76.761,
+          76.146,
+          77.828,
+          79.671,
+          77.551,
+          83.157,
+          78.884,
+          79.032,
+          80.393,
+          77.444,
+          76.907,
+          77.803,
+          77.47,
+          76.821,
+          76.334,
+          76.325,
+          77.914,
+          82.879,
+          76.598,
+          77.647,
+          76.732,
+          78.522,
+          79.123,
+          77.685,
+          86.044,
+          75.934,
+          77.883
+        ]
+      },
+      "B_table_get_call_ref": {
+        "min_ms": 78.569,
+        "re_min_ms": 78.594,
+        "churn_ok": true,
+        "all": [
+          80.063,
+          80.461,
+          78.792,
+          79.671,
+          79.723,
+          80.497,
+          79.636,
+          79.246,
+          79.329,
+          79.5,
+          78.569,
+          87.135,
+          80.511,
+          80.218,
+          81.467,
+          79.528,
+          79.872,
+          81.1,
+          79.638,
+          79.574,
+          79.73,
+          79.284,
+          82.541,
+          81.411,
+          79.219,
+          79.731,
+          78.947,
+          79.577,
+          82.814,
+          80.042,
+          80.829,
+          80.036,
+          78.594
+        ]
+      },
+      "C_ref_func_call_ref": {
+        "min_ms": 35.8,
+        "re_min_ms": 36.026,
+        "churn_ok": true,
+        "all": [
+          36.753,
+          36.351,
+          36.534,
+          36.756,
+          37.333,
+          37.825,
+          36.923,
+          36.491,
+          36.754,
+          36.81,
+          36.532,
+          36.769,
+          35.8,
+          37.113,
+          38.165,
+          36.28,
+          36.744,
+          36.315,
+          35.873,
+          36.376,
+          36.284,
+          36.502,
+          37.21,
+          36.092,
+          36.615,
+          36.026,
+          36.352,
+          37.036,
+          37.266,
+          36.824,
+          36.524,
+          36.32,
+          36.695
+        ]
+      }
+    },
+    "ns_per_dispatch": {
+      "A_call_indirect": 0.761,
+      "B_table_get_call_ref": 0.786,
+      "C_ref_func_call_ref": 0.358
+    }
+  }
+}
