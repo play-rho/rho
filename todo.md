@@ -3,8 +3,8 @@
 Status: pre-0.1.0. Nothing is published, so every item here may break syntax
 and semantics until the 0.1.0 freeze (spec/versions.md). This file lists gaps
 only: an item leaves it the day its acceptance is met. Of the first 51 items,
-51 have landed and 33 was folded into 55; their text is in this file's history
-(`git log -p -- todo.md`). Numbers are never reused.
+46 have landed (item 56 landed too) and 33 was folded into 55; their text is
+in this file's history (`git log -p -- todo.md`). Numbers are never reused.
 
 Working rules for every item:
 
