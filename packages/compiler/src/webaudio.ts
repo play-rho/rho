@@ -162,6 +162,12 @@ export interface AudioEngine {
    * remaining. All-zero output before any source sounds.
    */
   renderBlock(count: number): Float32Array;
+  /**
+   * Release the engine's graph state; the group calls it when the
+   * context's handle closes. Idempotent, and the engine is never driven
+   * again afterwards.
+   */
+  close(): void;
 }
 
 /** The oscillator shapes' per-sample wave functions, phase in [0, 1). */
@@ -425,6 +431,12 @@ export class OfflineAudio implements AudioEngine {
     this.pos += n;
     return out;
   }
+
+  close(): void {
+    this.nodes.clear();
+    this.order.length = 0;
+    destInputsOf(this).length = 0;
+  }
 }
 
 /**
@@ -568,6 +580,7 @@ export function rhoWebAudioGroupFor(
         if (owner.ctx === h) nodeContext.delete(node);
       }
       contexts.delete(h);
+      engine.close();
       return 1;
     },
     audioContextClockHost(handle: unknown): number {

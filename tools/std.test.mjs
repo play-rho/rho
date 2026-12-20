@@ -22,10 +22,13 @@ import {
   compileProject,
   format,
   instantiateRho,
+  OfflineAudio,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
+  rhoWebAudioGroupFor,
   SoftwareCanvas,
   run,
+  webaudioWorkletProcessorSource,
 } from "../packages/compiler/dist/src/index.js";
 import { buildFont, fontSpec, toBase64 } from "../std/font/tools/mkfont.mjs";
 import { texFontB64, fontSpec as texSpec, corpus as texCorpus } from "./texfixture.mjs";
@@ -2151,6 +2154,213 @@ describe("std/canvas", () => {
     assert.equal(ran.ok, false);
     assert.match(ran.error, /rho_canvas\.canvasCreateHost/);
     assert.match(ran.error, /imports option/);
+  });
+});
+
+// ------------------------------------------------------------- webaudio --
+//
+// std/webaudio: the host-bound laws under the built-in offline engine —
+// the sine vector at 440 Hz (cross-checked in the driver against
+// math.sin narrowed to f32), the four shapes, the mix-and-clamp
+// destination, the block-size independence law, noise determinism per
+// seed, the gain ramp, the source window, the capture window (the host
+// writes dst during the call only), the exhaustion and refusal laws, and
+// the lifetime law from the host side: every context the program opened,
+// the drop hooks closed — counted through a wrapping maker — with the
+// refused open creating nothing at all. The AudioWorklet processor the
+// seam ships renders the SAME math: one graph driven through both halves
+// lands on bit-identical captures.
+
+// The counting engine maker: the built-in group over offline engines
+// that report how many contexts the run created and how many the drop
+// hooks closed (engines and per-node closes counted separately).
+function countingAudioGroup(wasm) {
+  let created = 0;
+  let closed = 0;
+  let nodeCloses = 0;
+  const binding = rhoWebAudioGroupFor(wasm, (rate, frames) => {
+    created += 1;
+    const engine = new OfflineAudio(rate, frames);
+    const bareClose = engine.close.bind(engine);
+    const bareNodeClose = engine.closeNode.bind(engine);
+    engine.close = () => {
+      closed += 1;
+      bareClose();
+    };
+    engine.closeNode = (ref) => {
+      nodeCloses += 1;
+      bareNodeClose(ref);
+    };
+    return engine;
+  });
+  return { binding, counts: () => ({ created, closed, nodeCloses }) };
+}
+
+describe("std/webaudio", () => {
+  it("runs the driver laws under the built-in offline engine, leak-free, with every opened context closed", async () => {
+    const wasm = compileDriver("webaudio_api.rho");
+    const { binding, counts } = countingAudioGroup(wasm);
+    assert.ok(binding !== undefined, "the rendering driver declares the rho_webaudio imports");
+    const stdout = { text: "" };
+    const instance = await instantiateRho(
+      wasm.slice(),
+      (chunk, fd) => {
+        if (fd === 1) stdout.text += chunk;
+      },
+      undefined,
+      { imports: binding.imports },
+    );
+    binding.attach(instance);
+    instance.exports.main();
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the driver must end leak-free");
+    assert.deepEqual(stdout.text.split("\n"), [
+      "len: 16 0 0",
+      "dead: false 0 0",
+      "ctx: true 16000.0 256 0",
+      "wired: true true",
+      "sine: 4 4 0.0 0.08596455305814743 true",
+      "shapes: 1.0 -1.0 0.0",
+      "clamp: 1.0",
+      "independent: true",
+      "noise: true true -0.5224383473396301",
+      "ramp: 1.0 0.75 0.5 0.25",
+      "window: 0.0 1.0 0.0",
+      "put window: 4 0.16936896741390228",
+      "refused: 0 4",
+      "exhaust: 6 2 0 8",
+      "roundtrip: 0.5 1",
+      "open two: 0",
+      "temp node: true",
+      "",
+    ]);
+    // The lifetime law from the host side: fifteen engines created (the
+    // driver's fourteen named contexts plus openTwo's), fifteen closed —
+    // and the refused open (7000 Hz) created nothing at all, so its
+    // drop's close answered 0 without touching the count. Every node
+    // handle dropped before its context (rho drops locals in reverse
+    // declaration order), so all twenty-three node closes went through
+    // closeNode — the noise section's bound nodes included.
+    assert.deepEqual(counts(), { created: 15, closed: 15, nodeCloses: 23 });
+  });
+
+  it("a rendering module declares the thirteen externs under the qualified field spellings", async () => {
+    const wasm = compileDriver("webaudio_api.rho");
+    const mod = await WebAssembly.compile(wasm);
+    const audioPairs = WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.kind === "function" && imp.module === "rho_webaudio")
+      .map((imp) => imp.name)
+      .sort();
+    assert.deepEqual(audioPairs, [
+      "webaudio.audioConnectHost",
+      "webaudio.audioContextClockHost",
+      "webaudio.audioContextCloseHost",
+      "webaudio.audioContextCreateHost",
+      "webaudio.audioGainCreateHost",
+      "webaudio.audioNodeCloseHost",
+      "webaudio.audioNoiseCreateHost",
+      "webaudio.audioOscillatorCreateHost",
+      "webaudio.audioParamRampHost",
+      "webaudio.audioParamSetHost",
+      "webaudio.audioRenderBlockHost",
+      "webaudio.audioSourceStartHost",
+      "webaudio.audioSourceStopHost",
+    ]);
+  });
+
+  it("rhoWebAudioGroupFor answers undefined for a module that declares no rho_webaudio import", async () => {
+    const compiled = compileProject(
+      'import "std/webaudio.rho";\n\nfn main() -> i32 {\n  webaudio.samplesLen(4)\n}\n',
+      { path: join(root, "main.rho"), resolve: (p, from) => readFileSync(join(dirname(from), p), "utf8") },
+    );
+    assert.equal(compiled.result.ok, true);
+    // The pure helper never reaches the externs: the module carries no
+    // rho_webaudio import, and the host merges no group for it.
+    const mod = await WebAssembly.compile(compiled.result.wasm);
+    const pairs = WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.kind === "function")
+      .map((imp) => `${imp.module}.${imp.name}`);
+    assert.ok(!pairs.some((name) => name.startsWith("rho_webaudio.")), `got ${pairs.join(", ")}`);
+    assert.equal(rhoWebAudioGroupFor(compiled.result.wasm), undefined);
+    // And it instantiates bare, answers, and leaks nothing.
+    const stdout = { text: "" };
+    const instance = await instantiateRho(compiled.result.wasm.slice(), (t) => {
+      stdout.text += t;
+    });
+    assert.equal(instance.exports.main(), 16);
+    assert.equal(instance.exports.__rho_live_objects(), 0);
+    assert.equal(stdout.text, "");
+  });
+
+  it("a host without the group refuses a rendering module at instantiate, naming the namespace", async () => {
+    const wasm = compileDriver("webaudio_api.rho");
+    let refused = false;
+    let message = "";
+    try {
+      await instantiateRho(wasm.slice(), () => {});
+    } catch (err) {
+      refused = true;
+      message = err instanceof Error ? err.message : String(err);
+    }
+    assert.equal(refused, true, "a rendering module must refuse to instantiate without the group");
+    assert.ok(message.includes("rho_webaudio"), `the refusal must name the namespace, got: ${message}`);
+    // The toolchain's own refusal (the message `rho run` prints) names the
+    // pairs and the cure.
+    const ran = await run(
+      'extern "rho_webaudio" fn audioContextCreateHost(r: f64, f: i32) -> i32;\nfn main() -> i32 { audioContextCreateHost(16000.0, 64) }',
+    );
+    assert.equal(ran.ok, false);
+    assert.match(ran.error, /rho_webaudio\.audioContextCreateHost/);
+    assert.match(ran.error, /imports option/);
+  });
+
+  it("the shipped AudioWorklet processor renders the same math as the offline engine", async () => {
+    // The processor is a self-contained worklet module: evaluated here
+    // against a fake AudioWorkletProcessor shell, driven through the
+    // same messages a browser host posts, and pinned against the
+    // OfflineAudio engine quantum for quantum.
+    const prelude = [
+      "globalThis.__rhoMessages = [];",
+      "class AudioWorkletProcessor {",
+      "  constructor() {",
+      "    this.port = { onmessage: null, postMessage: (m) => globalThis.__rhoMessages.push(m) };",
+      "  }",
+      "}",
+      "const sampleRate = 16000;",
+      "const registerProcessor = (name, cls) => { globalThis.__rhoRegistered = { name, cls }; };",
+      ""].join("\n");
+    const url = `data:text/javascript;base64,${Buffer.from(prelude + webaudioWorkletProcessorSource()).toString("base64")}`;
+    await import(url);
+    const registered = globalThis.__rhoRegistered;
+    const messages = globalThis.__rhoMessages;
+    assert.equal(registered.name, "rho-audio");
+    const processor = new registered.cls();
+    const post = (msg) => processor.port.onmessage({ data: msg });
+    const created = (msg) => {
+      post(msg);
+      const event = messages.filter((m) => m.type === "created").pop();
+      return event.ref;
+    };
+    // The same graph the driver's independence law renders: a 440 Hz
+    // sine into a 0.5 gain, into the destination.
+    const osc = created({ type: "oscillator", shape: 0, freq: 440.0 });
+    const gain = created({ type: "gain", value: 0.5 });
+    post({ type: "connect", from: osc, to: gain });
+    post({ type: "connect", from: gain, to: 0 });
+    const engine = new OfflineAudio(16000, 1024);
+    const eo = engine.oscillator(0, 440);
+    const eg = engine.gain(0.5);
+    engine.connect(eo, eg);
+    engine.connect(eg, 0);
+    for (let quantum = 0; quantum < 4; quantum++) {
+      const outputs = [[new Float32Array(128)]];
+      processor.process([], outputs);
+      const rendered = messages.filter((m) => m.type === "rendered").pop();
+      const expected = engine.renderBlock(128);
+      assert.equal(rendered.from, quantum * 128, "the render reports its frame origin");
+      for (let i = 0; i < 128; i++) {
+        assert.ok(Object.is(rendered.samples[i], expected[i]), `sample ${quantum * 128 + i} matches the offline engine`);
+      }
+    }
   });
 });
 

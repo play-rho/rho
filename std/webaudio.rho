@@ -281,7 +281,8 @@ pub fn sampleAt(buf: Bytes, index: i32) -> f64 {
   if at < 0 || at + 4 > buf.len() {
     0.0
   } else {
-    let bits = buf.get(at) as i32 | buf.get(at + 1) << 8 | buf.get(at + 2) << 16 | buf.get(at + 3) << 24;
+    let bits = buf.get(at) as i32 | buf.get(at + 1) << 8 | buf.get(at + 2) << 16 |
+      buf.get(at + 3) << 24;
     f32.fromBits(bits) as f64
   }
 }
@@ -298,7 +299,7 @@ pub fn framesOf(buf: Bytes) -> i32 {
 pub fn setSample(mut buf: Bytes, index: i32, v: f64) {
   let at = index * 4;
   if at >= 0 && at + 4 <= buf.len() {
-    let bits = (v as f32).toBits();
+    let bits = v as f32.toBits();
     buf.set(at, bits & 255);
     buf.set(at + 1, bits >> 8 & 255);
     buf.set(at + 2, bits >> 16 & 255);

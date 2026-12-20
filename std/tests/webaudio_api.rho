@@ -1,0 +1,234 @@
+// std/webaudio test driver: the laws any run can hold under the built-in
+// offline engine (the deterministic reference the recorded pins speak
+// for). Pinned here: the size law on samplesLen, the dead-context law (a
+// refused open answers isOpen false, clock zero and a refused render,
+// never a trap), the sine vector at 440 Hz cross-checked against
+// math.sin (the engine's phase math and the language's own trigonometry
+// agree bit for bit), the four shapes' first samples, the mix-and-clamp
+// destination law (a gain-2 square lands at exactly 1.0), the
+// block-size independence law (the same graph rendered in one call and
+// in 3+5 lands on the same samples), noise determinism per seed, the
+// gain ramp's linear landing, the source window (silent before start and
+// from stop on), the capture window (the host writes dst during the call
+// only — rho's edits after a render never re-enter it, and the next
+// render overwrites them at the continuing clock), the exhaustion law
+// (the clamped final render, then 0 with the clock distinguishing), the
+// refused-render law (a short buffer changes nothing), and the drop law
+// — every context the program opened is closed on the host side by the
+// time main returns, which the JS leg counts through its own engines.
+import "../math.rho";
+import "../webaudio.rho";
+
+// A context and two nodes created in a frame that then ends: the drops
+// close the host side mid-run (the JS leg counts the closes against the
+// opens).
+fn openTwo() -> i32 {
+  let ctx = webaudio.open(16000.0, 64);
+  let osc = ctx.oscillator(webaudio.Shape.Square, 100.0);
+  let g = ctx.gain(1.0);
+  let _ = ctx.connect(osc, g);
+  let _ = ctx.connectOut(g);
+  ctx.clock()
+}
+
+// A node whose context provably outlives it: the frame ends with the
+// caller's context alive, so the node's own close is the one that lands.
+fn tempNode(ctx: webaudio.AudioContext) -> bool {
+  let n = ctx.gain(1.0);
+  n.setParam(0.5)
+}
+
+fn main() -> i32 {
+  // The size law: one 4-frame capture is 16 bytes; refused shapes size
+  // zero.
+  println("len: ${webaudio.samplesLen(4)} ${webaudio.samplesLen(0)} ${webaudio.samplesLen(-1)}");
+
+  // A refused open is the dead context, never a trap.
+  let dead = webaudio.open(7000.0, 64);
+  println("dead: ${dead.isOpen()} ${dead.clock()} ${dead.render(webaudio.samplesBuffer(4), 4)}");
+
+  // The sine vector: 440 Hz at 16000 Hz over a 0.5 gain, four frames,
+  // sample 1 cross-checked against the language's own math.sin narrowed
+  // the same way the destination narrows (to f32) — the engine's phase
+  // step is 440/16000 cycles per sample, and the two implementations
+  // agree bit for bit once narrowed.
+  let ctx = webaudio.open(16000.0, 256);
+  println("ctx: ${ctx.isOpen()} ${ctx.rate()} ${ctx.frames()} ${ctx.clock()}");
+  let osc = ctx.oscillator(webaudio.Shape.Sine, 440.0);
+  let g = ctx.gain(0.5);
+  println("wired: ${ctx.connect(osc, g)} ${ctx.connectOut(g)}");
+  let mut buf = webaudio.samplesBuffer(4);
+  let got = ctx.render(buf, 4);
+  // (The explicit parens matter: `(0.5 * math.sin(...) as f32) as f64`
+  // trips a cast-of-call lowering bug on the widening landing's base —
+  // compiles, emits an invalid module. Kept out of this driver on
+  // purpose; the repro is reported.)
+  let expect = (0.5 * math.sin(2.0 * math.pi() * 440.0 / 16000.0)) as f32 as f64;
+  println("sine: ${got} ${ctx.clock()} ${webaudio.sampleAt(buf, 0)} ${webaudio.sampleAt(buf, 1)} ${expect == webaudio.sampleAt(buf, 1)}");
+
+  // The shapes' first samples (phase 0): square +1, saw -1, triangle 0 —
+  // one context each, so the reads are the shapes alone.
+  let sh1 = webaudio.open(16000.0, 64);
+  let sq = sh1.oscillator(webaudio.Shape.Square, 100.0);
+  let _ = sh1.connectOut(sq);
+  let sb1 = webaudio.samplesBuffer(1);
+  let _ = sh1.render(sb1, 1);
+  let sh2 = webaudio.open(16000.0, 64);
+  let sw = sh2.oscillator(webaudio.Shape.Saw, 100.0);
+  let _ = sh2.connectOut(sw);
+  let sb2 = webaudio.samplesBuffer(1);
+  let _ = sh2.render(sb2, 1);
+  let sh3 = webaudio.open(16000.0, 64);
+  let tr = sh3.oscillator(webaudio.Shape.Triangle, 100.0);
+  let _ = sh3.connectOut(tr);
+  let sb3 = webaudio.samplesBuffer(1);
+  let _ = sh3.render(sb3, 1);
+  println(
+    "shapes: ${webaudio.sampleAt(sb1, 0)} ${webaudio.sampleAt(sb2, 0)} ${webaudio.sampleAt(sb3, 0)}",
+  );
+
+  // The mix-and-clamp law: the square's +1 through a gain of 2.0 lands
+  // at exactly 1.0 (the destination clamps the summed mix once).
+  let mc = webaudio.open(16000.0, 64);
+  let mso = mc.oscillator(webaudio.Shape.Square, 100.0);
+  let mg = mc.gain(2.0);
+  let _ = mc.connect(mso, mg);
+  let _ = mc.connectOut(mg);
+  let mut mb = webaudio.samplesBuffer(1);
+  let _ = mc.render(mb, 1);
+  println("clamp: ${webaudio.sampleAt(mb, 0)}");
+
+  // The block-size independence law: the same graph rendered in one
+  // call and in 3+5 lands on the same samples (each split call writes
+  // the frames it renders at the buffer's front, so the compares ride
+  // along).
+  let ia = webaudio.open(16000.0, 64);
+  let io = ia.oscillator(webaudio.Shape.Sine, 440.0);
+  let ig = ia.gain(0.5);
+  let _ = ia.connect(io, ig);
+  let _ = ia.connectOut(ig);
+  let ib = webaudio.open(16000.0, 64);
+  let jo = ib.oscillator(webaudio.Shape.Sine, 440.0);
+  let jg = ib.gain(0.5);
+  let _ = ib.connect(jo, jg);
+  let _ = ib.connectOut(jg);
+  let mut ba = webaudio.samplesBuffer(8);
+  let mut bb = webaudio.samplesBuffer(5);
+  let _ = ia.render(ba, 8);
+  let mut same = true;
+  let mut i = 0;
+  let _ = ib.render(bb, 3);
+  while i < 3 {
+    if webaudio.sampleAt(ba, i) != webaudio.sampleAt(bb, i) {
+      same = false;
+    }
+    i += 1;
+  }
+  let _ = ib.render(bb, 5);
+  i = 0;
+  while i < 5 {
+    if webaudio.sampleAt(ba, i + 3) != webaudio.sampleAt(bb, i) {
+      same = false;
+    }
+    i += 1;
+  }
+  println("independent: ${same}");
+
+  // The noise law: the same seed renders the same stream; a different
+  // seed moves it.
+  let n7a = webaudio.open(16000.0, 64);
+  let na7 = n7a.noise(7);
+  let _ = n7a.connectOut(na7);
+  let n7b = webaudio.open(16000.0, 64);
+  let nb7 = n7b.noise(7);
+  let _ = n7b.connectOut(nb7);
+  let n8 = webaudio.open(16000.0, 64);
+  let nc8 = n8.noise(8);
+  let _ = n8.connectOut(nc8);
+  let mut na = webaudio.samplesBuffer(4);
+  let mut nb = webaudio.samplesBuffer(4);
+  let mut nc = webaudio.samplesBuffer(4);
+  let _ = n7a.render(na, 4);
+  let _ = n7b.render(nb, 4);
+  let _ = n8.render(nc, 4);
+  let mut noiseSame = true;
+  let mut noiseDiff = false;
+  i = 0;
+  while i < 4 {
+    if webaudio.sampleAt(na, i) != webaudio.sampleAt(nb, i) {
+      noiseSame = false;
+    }
+    if webaudio.sampleAt(na, i) != webaudio.sampleAt(nc, i) {
+      noiseDiff = true;
+    }
+    i += 1;
+  }
+  println("noise: ${noiseSame} ${noiseDiff} ${webaudio.sampleAt(na, 0)}");
+
+  // The gain ramp: linear from 1.0 (the value at the call's clock) to
+  // 0.0 landing at frame 4, over the square's +1: 1.0, 0.75, 0.5, 0.25.
+  let rp = webaudio.open(16000.0, 64);
+  let rso = rp.oscillator(webaudio.Shape.Square, 100.0);
+  let rg = rp.gain(1.0);
+  let _ = rp.connect(rso, rg);
+  let _ = rp.connectOut(rg);
+  let _ = rg.rampTo(0.0, 4.0);
+  let mut rb = webaudio.samplesBuffer(4);
+  let _ = rp.render(rb, 4);
+  println("ramp: ${webaudio.sampleAt(rb, 0)} ${webaudio.sampleAt(rb, 1)} ${webaudio.sampleAt(rb, 2)} ${webaudio.sampleAt(rb, 3)}");
+
+  // The source window: silent before start and from stop on.
+  let ss = webaudio.open(16000.0, 64);
+  let sso = ss.oscillator(webaudio.Shape.Square, 100.0);
+  let _ = ss.connectOut(sso);
+  let _ = sso.start(2.0);
+  let _ = sso.stop(5.0);
+  let mut ssb = webaudio.samplesBuffer(6);
+  let _ = ss.render(ssb, 6);
+  println(
+    "window: ${webaudio.sampleAt(ssb, 0)} ${webaudio.sampleAt(ssb, 2)} ${webaudio.sampleAt(ssb, 5)}",
+  );
+
+  // The capture window: the host writes dst during the call only —
+  // rho's edits after a render never re-enter the engine, and the next
+  // render overwrites them at the continuing clock.
+  let wc = webaudio.open(16000.0, 64);
+  let wo = wc.oscillator(webaudio.Shape.Sine, 440.0);
+  let wg = wc.gain(0.5);
+  let _ = wc.connect(wo, wg);
+  let _ = wc.connectOut(wg);
+  let mut wb = webaudio.samplesBuffer(4);
+  let _ = wc.render(wb, 2);
+  webaudio.setSample(wb, 0, 99.0);
+  webaudio.setSample(wb, 1, 99.0);
+  let _ = wc.render(wb, 2);
+  println("put window: ${wc.clock()} ${webaudio.sampleAt(wb, 0)}");
+
+  // The refusal law: a short buffer refuses and changes nothing (the
+  // clock the refusal left is the clock it found).
+  let short = webaudio.samplesBuffer(2);
+  println("refused: ${ctx.render(short, 4)} ${ctx.clock()}");
+
+  // The exhaustion law: the clamped final render, then 0 with the clock
+  // distinguishing it from a refusal.
+  let ex = webaudio.open(16000.0, 8);
+  let eo = ex.oscillator(webaudio.Shape.Sine, 440.0);
+  let _ = ex.connectOut(eo);
+  let mut eb = webaudio.samplesBuffer(8);
+  let first = ex.render(eb, 6);
+  let second = ex.render(eb, 6);
+  let third = ex.render(eb, 6);
+  println("exhaust: ${first} ${second} ${third} ${ex.clock()}");
+
+  // The helpers: setSample is sampleAt's inverse (through the f32
+  // window's own narrowing).
+  let rt = webaudio.samplesBuffer(1);
+  webaudio.setSample(rt, 0, 0.5);
+  println("roundtrip: ${webaudio.sampleAt(rt, 0)} ${webaudio.framesOf(rt)}");
+
+  // Two more surfaces, closed by the frame's end before main continues;
+  // a node whose context outlives it closes alone.
+  println("open two: ${openTwo()}");
+  println("temp node: ${tempNode(ctx)}");
+  0
+}

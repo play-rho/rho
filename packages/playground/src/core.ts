@@ -6,6 +6,7 @@ import {
   readTraceStack,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
+  rhoWebAudioGroupFor,
   softwareCanvasMaker,
   TRAP_RECORD_ADDR,
   TRAP_KIND_NONE,
@@ -232,17 +233,22 @@ function describeTrap(
 }
 
 /**
- * The instantiate options a page-side run carries: the built-in host clock
- * and the built-in host canvas, each bound exactly when the module declares
- * that namespace's functions (`rhoClockGroupFor`/`rhoCanvasGroupFor` — the
- * same groups and the same field law `rho run` supplies by default). A
- * program that reads the clock or draws runs here just as it does in the
- * CLI; a module that declares neither merges no group at all, so the
+ * The instantiate options a page-side run carries: the built-in host clock,
+ * the built-in host canvas and the built-in host audio graph, each bound
+ * exactly when the module declares that namespace's functions
+ * (`rhoClockGroupFor`/`rhoCanvasGroupFor`/`rhoWebAudioGroupFor` — the same
+ * groups and the same field law `rho run` supplies by default). A program
+ * that reads the clock, draws or renders runs here just as it does in the
+ * CLI; a module that declares none of them merges no group at all, so the
  * empty-import default keeps. The canvas surfaces come from the browser
  * maker — an OffscreenCanvas in a worker, a page canvas on the main
  * thread — falling back to the deterministic software canvas where the
- * environment has neither, and the returned `attach` hands the canvas
- * binding its instance the way every host that builds the group does.
+ * environment has neither; the audio graph binds the deterministic offline
+ * engine everywhere (the engine the recorded pins speak for — a real
+ * device would render through an AudioWorklet-backed engine, the seam
+ * `webaudioWorkletProcessorSource` packages), and the returned `attach`
+ * hands the bindings their instance the way every host that builds these
+ * groups does.
  */
 function hostRunOptions(wasm: Uint8Array): {
   imports: WebAssembly.Imports;
@@ -252,10 +258,18 @@ function hostRunOptions(wasm: Uint8Array): {
   const canvas = rhoCanvasGroupFor(wasm, (w, h) =>
     browserCanvasSurfaceMaker(w, h) ?? softwareCanvasMaker(w, h),
   );
-  if (clock === undefined && canvas === undefined) return undefined;
+  const audio = rhoWebAudioGroupFor(wasm);
+  if (clock === undefined && canvas === undefined && audio === undefined) return undefined;
   return {
-    imports: { ...(clock ?? {}), ...(canvas?.imports ?? {}) },
-    ...(canvas !== undefined ? { attach: canvas.attach } : {}),
+    imports: { ...(clock ?? {}), ...(canvas?.imports ?? {}), ...(audio?.imports ?? {}) },
+    ...(canvas !== undefined || audio !== undefined
+      ? {
+          attach: (instance: WebAssembly.Instance) => {
+            canvas?.attach(instance);
+            audio?.attach(instance);
+          },
+        }
+      : {}),
   };
 }
 
@@ -289,8 +303,9 @@ export async function executeProgram(
     instance = await instantiateRho(new Uint8Array(wasm), (text) => {
       printed += text;
     }, read, host);
-    // The canvas group's functions touch module memory during each pixel
-    // call — hand them the instance before any module code runs.
+    // The canvas and audio groups' functions touch module memory during
+    // each pixel or capture call — hand them the instance before any
+    // module code runs.
     host?.attach?.(instance);
     const main = instance.exports["main"];
     if (typeof main !== "function") {

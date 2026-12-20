@@ -34,6 +34,7 @@ import {
   instantiateRho,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
+  rhoWebAudioGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
 
@@ -79,13 +80,16 @@ async function runDocBlock(file, block) {
   );
   assert.equal(compiled.rcVerify?.ok, true, "RC balance verification failed for a doc block");
   // The built-in host groups a doc block may reach (the clock, the
-  // canvas), merged under one imports object; the canvas binding keeps
-  // its attach hook — the group functions read module memory during each
-  // pixel call, so they need the instance before main runs.
+  // canvas, the audio graph), merged under one imports object; the canvas
+  // and audio bindings keep their attach hooks — the group functions
+  // read or write module memory during each pixel or capture call, so
+  // they need the instance before main runs.
   const canvasBinding = rhoCanvasGroupFor(compiled.wasm);
+  const audioBinding = rhoWebAudioGroupFor(compiled.wasm);
   const groups = {
     ...(rhoClockGroupFor(compiled.wasm) ?? {}),
     ...(canvasBinding?.imports ?? {}),
+    ...(audioBinding?.imports ?? {}),
   };
   const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
   const instance = await instantiateRho(
@@ -95,6 +99,7 @@ async function runDocBlock(file, block) {
     imports,
   );
   canvasBinding?.attach(instance);
+  audioBinding?.attach(instance);
   let trapped = null;
   try {
     instance.exports.main();
@@ -324,12 +329,15 @@ describe("the one doc example a rho test run cannot host pins its laws here", ()
     const compiled = compile(plan.source, { path: plan.path, resolve: resolveImport, scopes: plan.scopes });
     assert.equal(compiled.ok, true, compiled.ok ? "" : compiled.diagnostics.map((d) => d.message).join("\n"));
     const stdout = { text: "" };
-    // The canvas group needs its attach hook before main runs (its pixel
-    // functions read module memory during each call).
+    // The canvas and audio groups need their attach hooks before main
+    // runs (their functions read or write module memory during each
+    // call).
     const canvasBinding = rhoCanvasGroupFor(compiled.wasm);
+    const audioBinding = rhoWebAudioGroupFor(compiled.wasm);
     const groups = {
       ...(rhoClockGroupFor(compiled.wasm) ?? {}),
       ...(canvasBinding?.imports ?? {}),
+      ...(audioBinding?.imports ?? {}),
     };
     const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
     const instance = await instantiateRho(
@@ -341,6 +349,7 @@ describe("the one doc example a rho test run cannot host pins its laws here", ()
       imports,
     );
     canvasBinding?.attach(instance);
+    audioBinding?.attach(instance);
     assert.equal(instance.exports.main(), 0, "the example's own exit status");
     assert.equal(instance.exports.__rho_live_objects(), 0, "the run must end leak-free");
     assert.equal(
