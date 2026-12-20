@@ -8,6 +8,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the playground's std picker marks the units it can run** — the
+  capability matrix's inference now answers the browser playground's unit
+  list. The site's build step renders the std tree through the capability
+  page's own walk (`tools/capabilities-page.mjs`'s rows — the compiler's
+  `inferSourceCapabilities`, the same inference `rho doc --capabilities`
+  and the generated page read) into a per-unit index
+  (`app/data/generated/std-capabilities.ts`), crossed with the engine
+  grid's Chrome row and the playground run path's host-group binding set —
+  named for the first time as `BOUND_HOST_GROUPS` beside the run path that
+  binds them (`rho_clock`, `rho_canvas`, `rho_webaudio` in
+  `@play-rho/playground/core`). The std view renders the index: every
+  unit's row is marked per its capability row — bare when the unit runs
+  here (the pure rows, the simd rows under the browser's yes, the bound
+  clock, canvas and audio rows), and with a badge naming the missing
+  capability when it does not: std/io (the `stream` group),
+  std/log (`console`) and std/securerandom (`crypto`) today, and any
+  wasm tier a refusing engine row names. The badge and the row's tooltip
+  read the page's copy layer, so the language switch re-renders them;
+  the list now renders at mount (it used to wait for a filter keystroke),
+  and a gated row stays clickable — opening the unit is the honest way to
+  meet the named refusal at instantiate. The index is generated, never
+  hand-maintained: `tools/capabilities.test.mjs` pins its content law
+  (per-unit answers recomputed from the rows) and the file's freshness,
+  the playground package's core test pins the binding set's run behavior
+  over the real std units (a bound group's unit runs through the page's
+  own execute path, an unbound group's unit refuses naming the group),
+  and the site's fast leg pins the marking copy both languages render the
+  badges with.
 - **the `unwrapOr` match has its own lint (W0213 manual-unwrap-or), and
   `rho lint std` gates at exit 0 over a named keep list** — the checker
   records every two-arm `match o { Some(x) => x, None => d }` it resolved
