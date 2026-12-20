@@ -65,7 +65,22 @@ export function projectResolver(
 ): NonNullable<ProjectOptions["resolve"]> {
   return (path: string, importingFile: string) => {
     const joined = path.includes("/") ? path : joinDirOf(importingFile, path);
-    return files.get(joined) ?? std?.get(joined) ?? null;
+    const local = files.get(joined) ?? std?.get(joined);
+    if (local !== undefined) return local;
+    // A dir-less root's bare unit name (`import "json";` in `main.rho`)
+    // joins to `json.rho` at the root — and when neither the tabs nor the
+    // joined answer carry it, the unit answers under the std layer's
+    // canonical key, exactly the single-file scope the CLI registers. The
+    // std-spelled copies a host fetched into the project itself (the docs
+    // cards' `data-needs` prepare holds every unit under `std/<stem>.rho`
+    // with no std layer at all) answer first; the builtin layer is the
+    // fallback. A unit's own bare sibling never reaches this — its
+    // importing file carries a directory, so the join above answers.
+    if (!importingFile.includes("/") && !path.includes("/") && path.endsWith(".rho")) {
+      const bare = files.get(`std/${path}`) ?? std?.get(`std/${path}`);
+      if (bare !== undefined) return bare;
+    }
+    return null;
   };
 }
 

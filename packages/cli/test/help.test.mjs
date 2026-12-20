@@ -94,6 +94,7 @@ const FLAGS = [
   "--debug",
   "--wasmtime",
   "--extern",
+  "--serial-transcripts",
   "--leak-report",
   "--run",
   "--list",
