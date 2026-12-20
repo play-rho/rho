@@ -135,8 +135,7 @@ fn main() -> i32 {
     65537,
     131072,
   ];
-  let mut si = 0;
-  while si < sizes.len() {
+  for si in 0..sizes.len() {
     let n = sizes[si];
     // The text corpus: compressible, so the Huffman paths carry it.
     let t = textBytes(n, 7);
@@ -160,7 +159,6 @@ fn main() -> i32 {
       unwrapEq(inflate.inflateRaw(d2), r) &&
       unwrapEq(inflate.inflateRaw(b2), r);
     println("n=${n} c=rand z=${z2.len()} f=${f2.len()} d=${d2.len()} b=${b2.len()} rt=${rt2}");
-    si += 1;
   }
   // -- cross-check streams (Node's zlib is the oracle) --------------------
   println("x1000=" + b64(inflate.zlibCompress(textBytes(1000, 7))));

@@ -213,14 +213,12 @@ fn main() -> i32 {
   // A flipped payload byte fails the checksum, positioned at the
   // trailer.
   let mut bad = Bytes.new();
-  let mut k = 0;
-  while k < frame.len() {
+  for k in 0..frame.len() {
     if k == 2 {
       bad.push(frame[k] ^ 0x01);
     } else {
       bad.push(frame[k]);
     }
-    k += 1;
   }
   println("flip=${showFrame(codec.unframeCrc32(bad))}");
   0

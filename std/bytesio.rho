@@ -537,7 +537,7 @@ pub fn bomSkip(src: Bytes) -> i32 {
 /// EOF spelled -1, no Result to unpack. Never traps, for any i32.
 pub fn peek(b: Bytes, i: i32) -> i32 {
   if i >= 0 && i < b.len() {
-    b[i] as i32
+    b[i]
   } else {
     -1
   }

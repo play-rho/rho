@@ -8,13 +8,11 @@ import "../text.rho";
 
 fn showArr(a: Array[string]) -> string {
   let mut out = "[";
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if i > 0 {
       out += ",";
     }
     out += a[i];
-    i += 1;
   }
   out + "]"
 }
@@ -22,13 +20,11 @@ fn showArr(a: Array[string]) -> string {
 // The opportunity positions as one comma-joined line; empty for none.
 fn showPts(a: Array[i32]) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if i > 0 {
       out += ",";
     }
     out += "${a[i]}";
-    i += 1;
   }
   out
 }
@@ -53,15 +49,13 @@ fn widthChars(s: string) -> i32 {
 fn widthSpacesHeavy(s: string) -> i32 {
   let cs = s.chars();
   let mut n = 0;
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     let v = cs[i] as i32;
     if v == 0x20 {
       n += 2;
     } else {
       n += 1;
     }
-    i += 1;
   }
   n
 }

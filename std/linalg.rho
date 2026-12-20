@@ -61,10 +61,12 @@
 /// compiles to straight-line arithmetic with no heap object and no
 /// reference counting — a 100 000-vertex transform loop over a flat
 /// `Array[f32]` allocates nothing per frame (pinned by the tools' IR scan
-/// and the leak check). The container law is the language's: a growable
-/// `Array[Vec3]` is refused (E0214) until arrays store value structs
-/// inline, so vertex buffers here are the flat interleaved `Array[f32]` /
-/// `Array[f64]` the GPU upload paths take anyway.
+/// and the leak check). Containers now store value structs inline, so the
+/// binding-side spellings `Array[Vec3[T]]` and `Array[Mat4[T]]` compile and
+/// run like any other growable array; this unit keeps the flat interleaved
+/// `Array[f32]` / `Array[f64]` as its storage choice regardless, because
+/// the GPU upload paths consume interleaved scalar runs — the layout the
+/// bytes already sit in.
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// no input traps, and every run is leak-free.

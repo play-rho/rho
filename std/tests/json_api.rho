@@ -11,8 +11,7 @@ import "../json.rho";
 // case ever hides behind an unprintable byte).
 fn show(b: Bytes) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     let c = b[i];
     if c >= 0x20 && c < 0x7F {
       out = out + "${c as byte as char}";
@@ -29,7 +28,6 @@ fn show(b: Bytes) -> string {
         }
       }
     }
-    i += 1;
   }
   out
 }

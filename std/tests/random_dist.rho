@@ -72,7 +72,7 @@ fn main() -> i32 {
   k = 0;
   while k < 256 {
     weight += sh.items[k] as i64 * (k + 1) as i64;
-    orderHash = orderHash * 31 + sh.items[k] as i64;
+    orderHash = orderHash * 31 + sh.items[k];
     k += 1;
   }
   println("perm w=${weight} h=${orderHash}");
@@ -156,7 +156,7 @@ fn main() -> i32 {
   let mut bigChecksum: i64 = 0;
   i = 0;
   while i < 1000000 {
-    bigChecksum += big.items[i] as i64;
+    bigChecksum += big.items[i];
     i += 1;
   }
   println("scale gaussSum=${bigSum} shuffledSum=${bigChecksum} len=${big.items.len()}");

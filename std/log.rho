@@ -254,8 +254,7 @@ pub fn levelParse(s: string) -> Option[Level] {
 fn foldAscii(s: string) -> string {
   let cs = s.chars();
   let mut out = "";
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     let c = cs[i];
     if c >= 'A' && c <= 'Z' {
       let lower: char = (c as i32 + 32) as byte as char;
@@ -263,7 +262,6 @@ fn foldAscii(s: string) -> string {
     } else {
       out += "${c}";
     }
-    i += 1;
   }
   out
 }

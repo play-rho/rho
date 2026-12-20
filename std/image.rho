@@ -368,7 +368,7 @@ pub fn maskGet(m: Mask, x: i32, y: i32) -> i32 {
   if x < 0 || y < 0 || x >= m.w || y >= m.h {
     return 0;
   }
-  m.cov[y * m.w + x] as i32
+  m.cov[y * m.w + x]
 }
 
 /// Write one coverage byte at (x, y), clamped into 0..255 (no wrap
@@ -708,7 +708,7 @@ fn pushDec(mut out: Bytes, v: i32) {
 // toward zero and clamps, so adding one half before the cast rounds (and
 // every negative lands on 0). The one byte-rounding rule all the ops share.
 fn clampByte(v: f64) -> i32 {
-  (v + 0.5) as byte as i32
+  (v + 0.5) as byte
 }
 
 // The Paeth predictor, RFC 2083 6.6: nearest of a/b/c to p = a + b - c,
@@ -989,12 +989,12 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
   // The inflated size is pinned before any pixel is produced. i64 math, so
   // an IHDR claiming a row wider than i32 cannot wrap its way past the check.
   let channels = channelsOf(colorType);
-  let rowBytes = width as i64 * channels as i64;
+  let rowBytes = width * channels as i64;
   if rowBytes > 2147483647i64 {
     return Result.Err(ImageErr.Corrupt("image row too large", idatPos));
   }
-  let expected = (rowBytes + 1i64) * height as i64;
-  if inflated.len() as i64 != expected {
+  let expected = (rowBytes + 1i64) * height;
+  if inflated.len() != expected {
     return Result.Err(ImageErr.Corrupt("image data length mismatch", idatPos));
   }
   Result.Ok(
@@ -1071,7 +1071,7 @@ fn defilterRow(
               0
             };
             cur[x] = cur[x] + paethPredictor(left, prev[x], if x >= bpp {
-              prev[x - bpp] as i32
+              prev[x - bpp]
             } else {
               0
             });
@@ -1081,7 +1081,7 @@ fn defilterRow(
       }
     }
   }
-  ft as i32
+  ft
 }
 
 // The defilter + RGB8 conversion walk decodePng answers through: two
@@ -1209,7 +1209,7 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
             out.pixels.push(p.palette[idx + 1]);
             out.pixels.push(p.palette[idx + 2]);
             out.pixels.push(if cur[x] < p.trns.len() {
-              p.trns[cur[x]] as i32
+              p.trns[cur[x]]
             } else {
               255
             });
@@ -1482,7 +1482,7 @@ pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
   // to 999999999 per side, so the plain i32 product can wrap and the
   // length checks below would compare garbage. A raster the i32 index
   // math cannot express is refused here — never a giant allocation.
-  let need64 = w.0 as i64 * h.0 as i64 * 3i64;
+  let need64 = w.0 * h.0 as i64 * 3i64;
   if need64 > 2147483647i64 {
     return Result.Err(ImageErr.Corrupt("ppm raster too large", start));
   }
@@ -1723,7 +1723,7 @@ pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
           }
           ky += 1;
         }
-        out.pixels.push(clampByte(acc as f64));
+        out.pixels.push(clampByte(acc));
         c += 1;
       }
       x += 1;
@@ -1826,7 +1826,7 @@ pub fn blurBox(img: Image, radius: i32) -> Result[Image, ImageErr] {
   let w = img.width;
   let h = img.height;
   let k = 2 * radius + 1;
-  let count: i64 = k as i64 * k as i64;
+  let count: i64 = k * k as i64;
   // The horizontal pass: row-window sums, exact i32 (a row window holds
   // at most 255 * k). The x = 0 window seeds from the clamped range, then
   // every slide adds the entering sample at x + radius (clamped) and
@@ -1851,9 +1851,9 @@ pub fn blurBox(img: Image, radius: i32) -> Result[Image, ImageErr] {
           d
         }
       } * 3;
-      s0 += img.pixels[row + sx] as i32;
-      s1 += img.pixels[row + sx + 1] as i32;
-      s2 += img.pixels[row + sx + 2] as i32;
+      s0 += img.pixels[row + sx];
+      s1 += img.pixels[row + sx + 1];
+      s2 += img.pixels[row + sx + 2];
       d += 1;
     }
     sums.push(s0);
@@ -1906,9 +1906,9 @@ pub fn blurBox(img: Image, radius: i32) -> Result[Image, ImageErr] {
           d
         }
       } * w * 3;
-      v0 += sums[sy + x * 3] as i64;
-      v1 += sums[sy + x * 3 + 1] as i64;
-      v2 += sums[sy + x * 3 + 2] as i64;
+      v0 += sums[sy + x * 3];
+      v1 += sums[sy + x * 3 + 1];
+      v2 += sums[sy + x * 3 + 2];
       d += 1;
     }
     out.pixels[x * 3] = boxRound(v0, count);
@@ -1928,9 +1928,9 @@ pub fn blurBox(img: Image, radius: i32) -> Result[Image, ImageErr] {
       } else {
         yy - radius - 1
       } * w * 3;
-      v0 += (sums[enter + x * 3] - sums[leave + x * 3]) as i64;
-      v1 += (sums[enter + x * 3 + 1] - sums[leave + x * 3 + 1]) as i64;
-      v2 += (sums[enter + x * 3 + 2] - sums[leave + x * 3 + 2]) as i64;
+      v0 += sums[enter + x * 3] - sums[leave + x * 3];
+      v1 += sums[enter + x * 3 + 1] - sums[leave + x * 3 + 1];
+      v2 += sums[enter + x * 3 + 2] - sums[leave + x * 3 + 2];
       out.pixels[yy * w * 3 + x * 3] = boxRound(v0, count);
       out.pixels[yy * w * 3 + x * 3 + 1] = boxRound(v1, count);
       out.pixels[yy * w * 3 + x * 3 + 2] = boxRound(v2, count);

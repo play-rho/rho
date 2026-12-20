@@ -9,13 +9,11 @@ fn show16(r: Result[Array[i32], text.Utf16Err]) -> string {
   match r {
     Result.Ok(cps) => {
       let mut out = "ok ";
-      let mut i = 0;
-      while i < cps.len() {
+      for i in 0..cps.len() {
         if i > 0 {
           out += ",";
         }
         out += "${cps[i]}";
-        i += 1;
       }
       out
     },
@@ -43,10 +41,8 @@ fn showL1(r: Result[Bytes, text.Latin1Err]) -> string {
 fn cpsOf(s: string) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
   let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     out.push(cs[i] as i32);
-    i += 1;
   }
   out
 }
@@ -54,13 +50,11 @@ fn cpsOf(s: string) -> Array[i32] {
 fn unitsJoined(s: string) -> string {
   let us = text.utf16Units(s);
   let mut out = "";
-  let mut i = 0;
-  while i < us.len() {
+  for i in 0..us.len() {
     if i > 0 {
       out += ",";
     }
     out += "${us[i]}";
-    i += 1;
   }
   out
 }

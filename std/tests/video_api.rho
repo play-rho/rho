@@ -12,25 +12,19 @@ import "../video.rho";
 fn ascii(s: string) -> Bytes {
   let mut out = Bytes.new();
   let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     out.push(cs[i] as i32);
-    i += 1;
   }
   out
 }
 
 fn concat(a: Bytes, b: Bytes) -> Bytes {
   let mut out = Bytes.new();
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     out.push(a[i]);
-    i += 1;
   }
-  let mut j = 0;
-  while j < b.len() {
+  for j in 0..b.len() {
     out.push(b[j]);
-    j += 1;
   }
   out
 }
@@ -58,10 +52,8 @@ fn frame(y: Array[byte], u: Array[byte], v: Array[byte], chroma: bool, params: s
 // The bytes of a byte array.
 fn bytesOf(p: Array[byte]) -> Bytes {
   let mut out = Bytes.new();
-  let mut i = 0;
-  while i < p.len() {
+  for i in 0..p.len() {
     out.push(p[i] as i32);
-    i += 1;
   }
   out
 }

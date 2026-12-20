@@ -48,7 +48,7 @@ fn hexRoundTrip(seed: i32, n: i32) -> (i32, i64) {
         if back.r != c.0.r || back.g != c.0.g || back.b != c.0.b {
           mismatches += 1;
         }
-        sum += (back.r + back.g + back.b) as i64;
+        sum += back.r + back.g + back.b;
       },
     }
     i += 1;
@@ -98,7 +98,7 @@ fn hslRoundTrip(seed: i32, n: i32) -> (i32, i64) {
     if d > drift {
       drift = d;
     }
-    sum += (back.r + back.g + back.b) as i64;
+    sum += back.r + back.g + back.b;
     i += 1;
   }
   (drift, sum)
@@ -113,7 +113,7 @@ fn contrastCorpus(seed: i32, n: i32) -> i64 {
   while i < n {
     let p = nextPair(s);
     s = p.2;
-    sum += color.contrast(p.0, p.1) as i64;
+    sum += color.contrast(p.0, p.1);
     i += 1;
   }
   sum
@@ -128,8 +128,8 @@ fn ansiCorpus(seed: i32, n: i32) -> (i64, i64) {
   while i < n {
     let c = nextColor(s);
     s = c.1;
-    sum256 += color.ansi256(c.0) as i64;
-    sum16 += color.ansi16(c.0) as i64;
+    sum256 += color.ansi256(c.0);
+    sum16 += color.ansi16(c.0);
     i += 1;
   }
   (sum256, sum16)

@@ -68,10 +68,8 @@ fn main() -> i32 {
     k += 1;
   }
   cases.push(big);
-  let mut i = 0;
-  while i < cases.len() {
+  for i in 0..cases.len() {
     println("f${i}=${hexLine(color.fromHexRgba(cases[i]))}");
-    i += 1;
   }
 
   // The strict constructor at the i32 extremes: refused by the range

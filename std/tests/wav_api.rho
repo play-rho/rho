@@ -31,14 +31,12 @@ fn dec64(s: string) -> Bytes {
 // Copy of `data` with byte `at` replaced (for the corrupt-header cases).
 fn withByte(data: Bytes, at: i32, v: i32) -> Bytes {
   let mut out = Bytes.new();
-  let mut i = 0;
-  while i < data.len() {
+  for i in 0..data.len() {
     if i == at {
       out.push(v & 0xFF);
     } else {
       out.push(data[i]);
     }
-    i += 1;
   }
   out
 }
@@ -57,10 +55,8 @@ fn skipN(data: Bytes, n: i32) -> Bytes {
 fn ascii(s: string) -> Bytes {
   let mut out = Bytes.new();
   let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     out.push(cs[i] as i32);
-    i += 1;
   }
   out
 }
@@ -74,15 +70,11 @@ fn pushLe32(mut out: Bytes, v: i32) {
 
 fn concat(a: Bytes, b: Bytes) -> Bytes {
   let mut out = Bytes.new();
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     out.push(a[i]);
-    i += 1;
   }
-  let mut j = 0;
-  while j < b.len() {
+  for j in 0..b.len() {
     out.push(b[j]);
-    j += 1;
   }
   out
 }
@@ -141,7 +133,7 @@ fn main() -> i32 {
       let mut sum: i64 = 0;
       let mut j = 0;
       while j < d.samples.len() {
-        sum += d.samples[j] as i64;
+        sum += d.samples[j];
         j += 1;
       }
       println("sum=${sum}");

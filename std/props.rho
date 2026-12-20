@@ -169,7 +169,7 @@ pub fn genString() -> Gen[string] {
     } else {
       size
     };
-    let p = random.nextIntIn(state, 0i64, cap as i64);
+    let p = random.nextIntIn(state, 0i64, cap);
     let mut st = p.0;
     let n = p.1 as i32;
     let mut out = "";
@@ -260,7 +260,7 @@ pub fn genBytes() -> Gen[Bytes] {
     } else {
       size
     };
-    let p = random.nextIntIn(state, 0i64, cap as i64);
+    let p = random.nextIntIn(state, 0i64, cap);
     let mut st = p.0;
     let n = p.1 as i32;
     let mut out = Bytes.new();

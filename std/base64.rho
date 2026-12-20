@@ -120,7 +120,7 @@ pub fn encode(b: Bytes) -> string {
   let n = b.len();
   let mut i = 0;
   while i + 3 <= n {
-    let v = b[i] as i32 << 16 | b[i + 1] as i32 << 8 | b[i + 2] as i32;
+    let v = b[i] << 16 | b[i + 1] << 8 | b[i + 2] as i32;
     out += "${alphabet(v >> 18 & 0x3F)}";
     out += "${alphabet(v >> 12 & 0x3F)}";
     out += "${alphabet(v >> 6 & 0x3F)}";
@@ -149,10 +149,8 @@ pub fn encode(b: Bytes) -> string {
 pub fn encodeStr(s: string) -> string {
   let b: Bytes = Bytes.new(s.chars().len());
   let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     text.utf8Push(b, cs[i] as i32);
-    i += 1;
   }
   encode(b)
 }
@@ -284,14 +282,12 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
 pub fn decodeToStr(s: string) -> Result[string, Base64Err] {
   let b = decode(s)?;
   let mut out = "";
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     let byte = b[i];
     if byte >= 0x80 {
       return Result.Err(Base64Err { msg: "non-ascii content", pos: i });
     }
     out += "${byte as byte as char}";
-    i += 1;
   }
   Result.Ok(out)
 }

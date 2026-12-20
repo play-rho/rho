@@ -184,14 +184,12 @@ fn main() -> i32 {
   // Corruption: one flipped byte in the checksummed span refuses with
   // the mismatch named at the trailer.
   let mut bad = Bytes.new();
-  let mut k = 0;
-  while k < wire.len() {
+  for k in 0..wire.len() {
     if k == 4 {
       bad.push(wire[k] ^ 0x01);
     } else {
       bad.push(wire[k]);
     }
-    k += 1;
   }
   match decodeAll(bad) {
     Option.None => {

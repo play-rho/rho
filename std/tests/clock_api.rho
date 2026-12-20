@@ -44,7 +44,7 @@ fn busy(n: i32) -> i64 {
   let mut acc: i64 = 0;
   let mut i = 0;
   while i < n {
-    acc += i as i64;
+    acc += i;
     i += 1;
   }
   acc

@@ -5,13 +5,11 @@ import "../text.rho";
 
 fn showArr(a: Array[string]) -> string {
   let mut out = "[";
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if i > 0 {
       out += ",";
     }
     out += a[i];
-    i += 1;
   }
   out + "]"
 }
@@ -65,13 +63,11 @@ fn utf8Flag(b: Bytes) -> string {
 // bytes, mirrored explicitly in tools/std.test.mjs.
 fn showBytes(b: Bytes) -> string {
   let mut out = "[";
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     if i > 0 {
       out += " ";
     }
     out += "${b[i]}";
-    i += 1;
   }
   out + "]"
 }

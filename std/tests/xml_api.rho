@@ -9,11 +9,9 @@ fn show(t: xml.Tok) -> string {
     xml.Tok.Text(p, s) => "text@${p} [${s}]",
     xml.Tok.Open(p, name, attrs, sc) => {
       let mut line = "open@${p} ${name} ${sc}";
-      let mut i = 0;
-      while i < attrs.len() {
+      for i in 0..attrs.len() {
         let a = attrs[i];
         line += " {${a.name}=${a.value} q=${a.quoted}}";
-        i += 1;
       }
       line
     },

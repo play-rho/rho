@@ -11,13 +11,11 @@ import "../math.rho";
 
 fn joinF32(v: Array[f32]) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < v.len() {
+  for i in 0..v.len() {
     if i > 0 {
       out += ",";
     }
     out += "${v[i]}";
-    i += 1;
   }
   out
 }
@@ -26,10 +24,8 @@ fn joinF32(v: Array[f32]) -> string {
 // same left-to-right order; each f32 addend widens exactly).
 fn sumF(v: Array[f32]) -> f64 {
   let mut out = 0.0;
-  let mut i = 0;
-  while i < v.len() {
-    out += v[i] as f64;
-    i += 1;
+  for i in 0..v.len() {
+    out += v[i];
   }
   out
 }
@@ -135,13 +131,11 @@ fn main() -> i32 {
         Result.Ok(m) => {
           let mut best = 0;
           let mut bestV = 0.0;
-          let mut k2 = 0;
-          while k2 < m.len() {
+          for k2 in 0..m.len() {
             if m[k2] > bestV {
               bestV = m[k2];
               best = k2;
             }
-            k2 += 1;
           }
           let mirror = m.len() - best;
           println("spec bins=${m.len()} peak=${best} mirror=${mirror} mag=${bestV}");

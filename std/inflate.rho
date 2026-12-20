@@ -1405,8 +1405,7 @@ fn huffLengths(freqs: Array[i32], n: i32, limit: i32) -> Array[i32] {
         while remaining > 1 {
           let mut a = -1;
           let mut b = -1;
-          let mut j = 0;
-          while j < w.len() {
+          for j in 0..w.len() {
             if !used[j] {
               if a < 0 || w[j] < w[a] {
                 b = a;
@@ -1417,7 +1416,6 @@ fn huffLengths(freqs: Array[i32], n: i32, limit: i32) -> Array[i32] {
                 }
               }
             }
-            j += 1;
           }
           let p = w.len();
           w.push(w[a] + w[b]);

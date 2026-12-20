@@ -221,7 +221,7 @@ impl From[geom.GeomErr] for DesignErr {
 // Round half up and clamp into 0..255 (the byte-cast idiom: the cast
 // truncates toward zero and saturates, so the +0.5 before it rounds).
 fn roundByte(v: f64) -> i32 {
-  (v + 0.5) as byte as i32
+  (v + 0.5) as byte
 }
 
 // True when `v` is finite — NaN and both infinities answer false (the
@@ -392,7 +392,7 @@ pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image.Rgba, Des
       k += 1;
       continue;
     }
-    let la = image.alphaOf(layer.opacity as f64);
+    let la = image.alphaOf(layer.opacity);
     if la == 0 {
       k += 1;
       continue;

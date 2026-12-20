@@ -118,10 +118,8 @@ pub fn u64Hex(mut v: i64) -> string {
 fn stringBytes(s: string) -> Bytes {
   let out: Bytes = Bytes.new(s.chars().len());
   let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     text.utf8Push(out, cs[i] as i32);
-    i += 1;
   }
   out
 }
@@ -149,10 +147,8 @@ fn fnv32Prime() -> i32 {
 pub fn fnv1a32(s: string) -> i32 {
   let b = stringBytes(s);
   let mut hash = fnv32Basis();
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     hash = (hash ^ b[i] as i32) * fnv32Prime();
-    i += 1;
   }
   hash
 }
@@ -160,10 +156,8 @@ pub fn fnv1a32(s: string) -> i32 {
 /// FNV-1a 32 over the raw bytes of `b`.
 pub fn fnv1a32Bytes(b: Bytes) -> i32 {
   let mut hash = fnv32Basis();
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     hash = (hash ^ b[i] as i32) * fnv32Prime();
-    i += 1;
   }
   hash
 }
@@ -185,10 +179,8 @@ fn fnv64Prime() -> i64 {
 pub fn fnv1a64(s: string) -> i64 {
   let b = stringBytes(s);
   let mut hash = fnv64Basis();
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     hash = (hash ^ b[i] as i64) * fnv64Prime();
-    i += 1;
   }
   hash
 }
@@ -196,10 +188,8 @@ pub fn fnv1a64(s: string) -> i64 {
 /// FNV-1a 64 over the raw bytes of `b`.
 pub fn fnv1a64Bytes(b: Bytes) -> i64 {
   let mut hash = fnv64Basis();
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     hash = (hash ^ b[i] as i64) * fnv64Prime();
-    i += 1;
   }
   hash
 }
@@ -265,11 +255,9 @@ pub fn crc32(s: string) -> i32 {
   // The spec's init -1 is -1's 32-bit pattern (rho's signed i32 has
   // no hex bit-pattern spelling until the unsigned types land).
   let mut crc: u32 = 0xFFFFFFFFu32;
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     // The u32 register's `>>` IS the logical shift by 8 the update needs.
     crc = table[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
-    i += 1;
   }
   (crc ^ 0xFFFFFFFFu32) as i32
 }
@@ -278,10 +266,8 @@ pub fn crc32(s: string) -> i32 {
 pub fn crc32Bytes(b: Bytes) -> i32 {
   let table = crcTable();
   let mut crc: u32 = 0xFFFFFFFFu32;
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     crc = table[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
-    i += 1;
   }
   (crc ^ 0xFFFFFFFFu32) as i32
 }
@@ -311,7 +297,7 @@ pub fn adler32(b: Bytes) -> i32 {
     }
     let end = i + batch;
     while i < end {
-      a = a + b[i] as i64;
+      a = a + b[i];
       bSum = bSum + a;
       i += 1;
     }
@@ -417,7 +403,7 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
   //   8-byte: h' = rotl(h ^ round(0, lane), 27) * P1 + P4
   //   4-byte: h' = rotl(h ^ lane32 * P1, 23) * P2 + P3
   //   byte:   h' = rotl(h ^ byte * P5, 11) * P1
-  h = h + len as i64;
+  h = h + len;
   while i + 8 <= len {
     h = h ^ xxhRound(0i64, xxhLane64(b, i));
     h = h.rotl(27) * xxhP1() + xxhP4();
@@ -429,7 +415,7 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
     i += 4;
   }
   while i < len {
-    h = h ^ b[i] as i64 * xxhP5();
+    h = h ^ b[i] * xxhP5();
     h = h.rotl(11) * xxhP1();
     i += 1;
   }
@@ -515,11 +501,9 @@ fn crc64Table() -> Array[i64] {
 pub fn crc64(b: Bytes) -> i64 {
   let table = crc64Table();
   let mut crc = -1i64;
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     let idx = (crc as u64 >> 56) as i64 ^ b[i] as i64;
     crc = table[idx as i32] ^ crc << 8;
-    i += 1;
   }
   crc ^ -1
 }
