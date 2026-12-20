@@ -254,126 +254,126 @@ too many diagnostics; stopped reporting after 100
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
-#
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
+@
 
 ```
 
@@ -389,24 +389,24 @@ main.rho:1:1: warning[E0008]: too many diagnostics; stopped reporting after 100
 
 a character that starts no token
 
-**Cause.** the file contains a character no rho token can start with (outside a string or comment) — a stray `#`, `@`, control character or similar
+**Cause.** the file contains a character no rho token can start with (outside a string or comment) — a stray `@`, control character or similar
 
 **Fix.** remove the character or quote it into a string literal if it is meant as text
 
 **Example message.**
 
 ```text
-unexpected character '#'
+unexpected character '@'
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { # } 0
+fn main() -> i32 { @ } 0
 ```
 
 ```text
-main.rho:1:20: error[E0009]: unexpected character '#'
+main.rho:1:20: error[E0009]: unexpected character '@'
 ```
 
 <a id="E0010"></a>
