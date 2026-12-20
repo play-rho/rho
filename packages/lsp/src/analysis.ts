@@ -11062,8 +11062,27 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
     if (naming !== null) fixes.push(naming);
     const missingDoc = missingDocFix(doc, diagnostic);
     if (missingDoc !== null) fixes.push(missingDoc);
+    const redundantCast = redundantCastFix(doc, diagnostic);
+    if (redundantCast !== null) fixes.push(redundantCast);
   }
   return fixes;
+}
+
+/**
+ * The W0212 quick fix: the diagnostic spans exactly the removable text (the
+ * ` as T` suffix of the cast), so the fix is a plain deletion of that range.
+ * The edit always yields compiling code — the checker fired only where the
+ * implicit widening absorbs the removal — and it carries no text rewrite a
+ * comment could hide in.
+ */
+function redundantCastFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  if (diagnostic.code !== "W0212") return null;
+  return {
+    title: "Remove the redundant cast",
+    kind: "quickfix",
+    diagnostic,
+    edit: { range: diagnostic.range, newText: "" },
+  };
 }
 
 /**

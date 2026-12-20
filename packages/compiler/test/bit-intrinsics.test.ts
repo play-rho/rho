@@ -108,20 +108,20 @@ const popcount = (x: bigint): number => {
 
 describe("bit intrinsics: the mission pins, exactly", () => {
   it("rotl_i32(0x80000001, 1) is 3", async () => {
-    assert.equal(await runI32(`fn main() -> i32 { return 0x80000001i32.rotl(1); }`), 3);
+    assert.equal(await runI32(`fn main() -> i32 { return (-2147483647i32).rotl(1); }`), 3);
   });
   it("popcount_i32(0xFFFFFFFF) is 32", async () => {
-    assert.equal(await runI32(`fn main() -> i32 { return 0xFFFFFFFFi32.popcount(); }`), 32);
+    assert.equal(await runI32(`fn main() -> i32 { return (-1i32).popcount(); }`), 32);
   });
   it("clz_i32(1) is 31", async () => {
     assert.equal(await runI32(`fn main() -> i32 { return 1i32.clz(); }`), 31);
   });
   it("byteswap_i32(0x12345678) is 0x78563412", async () => {
-    assert.equal(await runI32(`fn main() -> i32 { return 0x12345678i32.byteswap(); }`), 0x78563412 | 0);
+    assert.equal(await runI32(`fn main() -> i32 { return 305419896i32.byteswap(); }`), 0x78563412 | 0);
   });
   it("byteswap_i64(0x0001020304050607) is 0x0706050403020100", async () => {
     assert.equal(
-      await runI64(`fn main() -> i64 { return 0x0001020304050607i64.byteswap(); }`),
+      await runI64(`fn main() -> i64 { return 283686952306183i64.byteswap(); }`),
       BigInt.asIntN(64, 0x0706050403020100n),
     );
   });
@@ -175,15 +175,15 @@ describe("bit intrinsics: i32 laws over boundary patterns", () => {
     assert.equal(await runI32(`fn main() -> i32 { return (0 - 1).urem(10); }`), 5);
     // MIN as unsigned is 2^31: /-1 (0xFFFFFFFF) -> 0, %10 -> 8. The signed
     // MIN / -1 trap corner does not exist unsigned — this RUNS.
-    assert.equal(await runI32(`fn main() -> i32 { return 0x80000000i32.udiv(0 - 1); }`), 0);
-    assert.equal(await runI32(`fn main() -> i32 { return 0x80000000i32.urem(10); }`), 8);
+    assert.equal(await runI32(`fn main() -> i32 { return (-2147483648i32).udiv(0 - 1); }`), 0);
+    assert.equal(await runI32(`fn main() -> i32 { return (-2147483648i32).urem(10); }`), 8);
     // MAX / MAX and MAX % MAX are 1 / 0.
     assert.equal(await runI32(`fn main() -> i32 { return (0 - 1).udiv(0 - 1); }`), 1);
     assert.equal(await runI32(`fn main() -> i32 { return (0 - 1).urem(0 - 1); }`), 0);
   });
 
   it("shr_u shifts zeros in; the sign bit never propagates", async () => {
-    assert.equal(await runI32(`fn main() -> i32 { return 0x80000000i32.shr_u(31); }`), 1);
+    assert.equal(await runI32(`fn main() -> i32 { return (-2147483648i32).shr_u(31); }`), 1);
     assert.equal(await runI32(`fn main() -> i32 { return (0 - 1).shr_u(28); }`), 15);
     assert.equal(await runI32(`fn main() -> i32 { return (0 - 1).shr_u(4); }`), 0x0fffffff);
     // The signed `>>` on the same operand propagates the sign — the two
@@ -217,12 +217,12 @@ describe("unsigned ordering: the ordering pins, exactly", () => {
   });
 
   it("i32: MIN as a pattern is 2^31, ABOVE 1 — the signed operators get this backwards", async () => {
-    assert.equal(await runI32(bit(`0x80000000i32.ugt(1)`)), 1);
-    assert.equal(await runI32(bit(`0x80000000i32.ult(1)`)), 0);
-    assert.equal(await runI32(`fn main() -> i32 { return 0x80000000i32.ucmp(1); }`), 1);
+    assert.equal(await runI32(bit(`(-2147483648i32).ugt(1)`)), 1);
+    assert.equal(await runI32(bit(`(-2147483648i32).ult(1)`)), 0);
+    assert.equal(await runI32(`fn main() -> i32 { return (-2147483648i32).ucmp(1); }`), 1);
     // The signed views on the same pair, pinned for the divergence: MIN < 1
     // signed is TRUE. The two orderings differ exactly here.
-    assert.equal(await runI32(bit(`0x80000000i32 < 1`)), 1);
+    assert.equal(await runI32(bit(`(-2147483648i32) < 1`)), 1);
   });
 
   it("i32: ties and the strict/non-strict split", async () => {
@@ -256,10 +256,10 @@ describe("bit intrinsics: count masking (the wasm law, documented in the docs)",
   it("counts of the width are identities; width+1 is the width-1 shift", async () => {
     // The masking law covers shifts and rotates alike: the count is taken
     // modulo the width, so x.shr_u(32) IS x (never 0).
-    assert.equal(await runI32(`fn main() -> i32 { return 0x12345678i32.rotl(32); }`), 0x12345678 | 0);
-    assert.equal(await runI32(`fn main() -> i32 { return 0x12345678i32.rotr(32); }`), 0x12345678 | 0);
-    assert.equal(await runI32(`fn main() -> i32 { return 0x12345678i32.shr_u(32); }`), 0x12345678 | 0);
-    assert.equal(await runI32(`fn main() -> i32 { return 0x12345678i32.rotl(33); }`), await runI32(`fn main() -> i32 { return 0x12345678i32.rotl(1); }`));
+    assert.equal(await runI32(`fn main() -> i32 { return 305419896i32.rotl(32); }`), 0x12345678 | 0);
+    assert.equal(await runI32(`fn main() -> i32 { return 305419896i32.rotr(32); }`), 0x12345678 | 0);
+    assert.equal(await runI32(`fn main() -> i32 { return 305419896i32.shr_u(32); }`), 0x12345678 | 0);
+    assert.equal(await runI32(`fn main() -> i32 { return 305419896i32.rotl(33); }`), await runI32(`fn main() -> i32 { return 305419896i32.rotl(1); }`));
     assert.equal(await runI64(`fn main() -> i64 { return ${u64(0x123456789abcdefn)}.rotl(64); }`), BigInt.asIntN(64, 0x123456789abcdefn));
     assert.equal(
       await runI64(`fn main() -> i64 { return ${u64(0x123456789abcdefn)}.rotl(65); }`),
@@ -273,12 +273,12 @@ describe("bit intrinsics: count masking (the wasm law, documented in the docs)",
 
   it("negative counts act as their two's-complement residue", async () => {
     assert.equal(
-      await runI32(`fn main() -> i32 { return 0x12345678i32.rotl(0 - 1); }`),
-      await runI32(`fn main() -> i32 { return 0x12345678i32.rotl(31); }`),
+      await runI32(`fn main() -> i32 { return 305419896i32.rotl(0 - 1); }`),
+      await runI32(`fn main() -> i32 { return 305419896i32.rotl(31); }`),
     );
     assert.equal(
-      await runI32(`fn main() -> i32 { return 0x12345678i32.shr_u(0 - 1); }`),
-      await runI32(`fn main() -> i32 { return 0x12345678i32.shr_u(31); }`),
+      await runI32(`fn main() -> i32 { return 305419896i32.shr_u(0 - 1); }`),
+      await runI32(`fn main() -> i32 { return 305419896i32.shr_u(31); }`),
     );
     assert.equal(
       await runI64(`fn main() -> i64 { return ${u64(0x123456789abcdefn)}.rotl(0 - 1i64); }`),
@@ -657,7 +657,7 @@ describe("std/bits: the unsigned printing spellings", () => {
     const out = await runBitsDriver(
       [
         "bits.u32Decimal(0 - 1)",
-        "bits.u32Decimal(0x80000000i32)",
+        "bits.u32Decimal((-2147483648i32))",
         "bits.u32Decimal(42)",
         "bits.u32Decimal(1000000000)",
         "bits.u32Decimal(1999999999)",

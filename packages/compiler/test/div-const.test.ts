@@ -430,13 +430,13 @@ describe("div by constant: spellings and scoping", () => {
     assert.equal(got, w32(q * 1000n + r));
   });
 
-  it("the divisor expression's wrap window is honored (2147483648 -> MIN)", async () => {
-    // `a / 2147483648` wraps the literal to -2^31: the reduction must divide
-    // by the wrapped value, exactly what the plain const lowering produces.
+  it("a literal MIN divisor reduces exactly (the folded negative literal)", async () => {
+    // `a / -2147483648` — the minimum, spelled by the folded literal —
+    // takes the same reduction path, dividing by the exact signed value.
     const got = await compileRun32(
-      `fn main() -> i32 { let a = -4000000; return (a / 2147483648) * 10 + (a % 2147483648); }`,
+      `fn main() -> i32 { let a = -4000000; return (a / -2147483648) * 10 + (a % -2147483648); }`,
     );
-    const d = BigInt.asIntN(32, 2147483648n);
+    const d = -2147483648n;
     const q = tdiv(-4000000n, d);
     const r = trem(-4000000n, d);
     assert.equal(got, w32(q * 10n + r));

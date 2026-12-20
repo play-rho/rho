@@ -88,11 +88,11 @@ pub struct WavErr {
 
 // Little-endian scalar reads; the caller bounds-checks first.
 fn u16At(b: Bytes, i: i32) -> i32 {
-  b[i] | b[i + 1] << 8
+  b[i] as i32 | b[i + 1] << 8
 }
 
 fn u32At(b: Bytes, i: i32) -> i32 {
-  b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24
+  b[i] as i32 | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24
 }
 
 fn fourCc(b: Bytes, i: i32, s: string) -> bool {
@@ -147,7 +147,7 @@ fn decodeSamples(b: Bytes, pos: i32, size: i32, bits: i32) -> Array[i32] {
         out.push(u16At(b, at) << 16);
       } else {
         if bits == 24 {
-          let v = b[at] | b[at + 1] << 8 | b[at + 2] << 16;
+          let v = b[at] as i32 | b[at + 1] << 8 | b[at + 2] << 16;
           // sign-extend the 24-bit value, then left-align
           let signed = if v & 0x800000 != 0 {
             v | -16777216

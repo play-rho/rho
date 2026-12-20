@@ -23,7 +23,7 @@ describe("type checker", () => {
     const src = `
       fn main() -> i32 {
         let x: i32 = true;
-        let y: i64 = 10i32;
+        let y: i64 = true;
         x
       }
     `;
@@ -114,16 +114,39 @@ describe("type checker", () => {
 
   it("accepts bitwise operators on i32, i64, byte, and mixed shift counts", () => {
     const src = `
-      fn main() -> i32 {
+      fn main() -> i64 {
         let a = 12 & 10 | 6 ^ 3;
         let b = a << 2;
         let c: i64 = 0xF0i64 & 0xFFi64 | 0x0Fi64 ^ 0x33i64;
-        let d: byte = 0xF0 & 0x0F | 0x11 ^ 0x22;
+        let d: byte = 0xF0byte & 0x0Fbyte | 0x11byte ^ 0x22byte;
         let n: i64 = 3;
         let e = c << n;
+        // The count's wider type widens the LEFT operand up the lattice,
+        // so the shift's result reads the wider width: f is i64 here.
         let f = b >> n;
-        let g: i32 = 1 << 2i64;
-        a + f + g
+        let g = 1 << 2i64;
+        f + g
+      }
+    `;
+    const res = check(src);
+    assert.equal(
+      res.ok,
+      true,
+      JSON.stringify(res.diagnostics.filter((x) => x.severity === "error")),
+    );
+  });
+
+  it("widens a byte into integer arithmetic and comparisons without a cast", () => {
+    const src = `
+      fn main() -> i32 {
+        let b: byte = 200;
+        let i = 30;
+        let sum = b + i;
+        let big: i32 = 70000;
+        let wide = b + big;
+        let cmp = b < i && b == 200;
+        let wide64: i64 = b;
+        sum + wide + (if cmp { wide64 as i32 } else { 0 })
       }
     `;
     const res = check(src);
@@ -325,20 +348,25 @@ describe("checker: modules", () => {
   });
 });
 
-describe("checker: integer literal wrap window", () => {
-  it("accepts the i32 wrap window [-2^31, 2^32-1] on suffixed and unsuffixed literals", () => {
-    // The window exists so the minimum can be spelled as a unary minus: the
-    // parser sees the positive literal 2147483648 and the checker must admit it.
-    for (const literal of [
-      "2147483647",
-      "2147483648",
-      "4294967295",
-      "-2147483648",
-      "2147483648i32",
-      "4294967295i32",
-    ]) {
+describe("checker: integer literal ranges", () => {
+  it("accepts the i32 signed range on suffixed and unsuffixed literals, minus folded", () => {
+    // The signed range is the whole law: a leading `-` folds into the
+    // literal, so the minimum spells directly and the old wrap window
+    // (2147483648 reading as i32 min) is refused.
+    for (const literal of ["2147483647", "-2147483648", "-2147483647", "2147483647i32", "-2147483648i32"]) {
       const res = check(`fn main() -> i32 {\n  return ${literal};\n}\n`);
-      assert.equal(res.ok, true, `expected '${literal}' to fit the i32 window: ${JSON.stringify(res.diagnostics)}`);
+      assert.equal(res.ok, true, `expected '${literal}' to fit the i32 range: ${JSON.stringify(res.diagnostics)}`);
+    }
+  });
+
+  it("refuses the i32 wrap window: 2147483648 is out of range, not i32 min", () => {
+    for (const literal of ["2147483648", "4294967295", "2147483648i32", "4294967295i32"]) {
+      const res = check(`fn main() -> i32 {\n  return ${literal};\n}\n`);
+      assert.equal(res.ok, false, `expected '${literal}' to be refused`);
+      assert.ok(
+        res.diagnostics.some((d) => d.message.includes("out of range") && d.message.includes("i32") && d.message.includes("-2147483648..2147483647")),
+        JSON.stringify(res.diagnostics),
+      );
     }
   });
 
@@ -362,18 +390,24 @@ describe("checker: integer literal wrap window", () => {
     assert.equal(unsignedTop.ok, false);
     assert.ok(unsignedTop.diagnostics.some((d) => d.message.includes("out of range")));
 
-    // 2^63 itself is out of range, which is why the minimum needs the
-    // `-9223372036854775807i64 - 1` workaround below.
-    const overflow = check("fn main() -> i64 {\n  return -9223372036854775808i64;\n}\n");
+    // 2^64 - 1 is out of range; a bare 2^63 is out of the unannotated i32
+    // window and must be spelled with the i64 suffix.
+    const overflow = check("fn main() -> i64 {\n  return 18446744073709551615i64;\n}\n");
     assert.equal(overflow.ok, false);
     assert.ok(overflow.diagnostics.some((d) => d.message.includes("out of range")));
   });
 
-  it("writes i64's minimum as the literal minus one: -9223372036854775807i64 - 1", () => {
+  it("writes i64's minimum directly: -9223372036854775808i64 folds into the literal", () => {
     const res = check(
-      "fn main() -> i64 {\n  let m = -9223372036854775807i64 - 1;\n  return m;\n}\n",
+      "fn main() -> i64 {\n  let m = -9223372036854775808i64;\n  return m;\n}\n",
     );
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+
+    // The subtraction idiom keeps working beside it.
+    const idiom = check(
+      "fn main() -> i64 {\n  let m = -9223372036854775807i64 - 1;\n  return m;\n}\n",
+    );
+    assert.equal(idiom.ok, true, JSON.stringify(idiom.diagnostics));
   });
 
   it("accepts a negative shift count and self-assignment of value and heap types", () => {
@@ -390,6 +424,70 @@ describe("checker: integer literal wrap window", () => {
 
     const heapSelf = check('fn main() -> i32 {\n  let mut s = "abc";\n  s = s;\n  return s.len();\n}\n');
     assert.equal(heapSelf.ok, true, JSON.stringify(heapSelf.diagnostics));
+  });
+});
+
+describe("checker: the widening boundaries", () => {
+  it("narrowing stays explicit: an i64 value refuses an i32 slot", () => {
+    const res = check("fn main() -> i32 {\n  let n: i64 = 5;\n  let x: i32 = n;\n  return x;\n}\n");
+    assert.equal(res.ok, false, "narrowing i64 -> i32 needs 'as'");
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("expected 'i32', found 'i64'")),
+      JSON.stringify(res.diagnostics),
+    );
+  });
+
+  it("integers and floats never mix implicitly, and neither do char and int", () => {
+    const mix = check("fn main() -> i32 {\n  let n: i32 = 1;\n  let x = n + 1.5;\n  return n;\n}\n");
+    assert.equal(mix.ok, false);
+    assert.ok(
+      mix.diagnostics.some((d) =>
+        d.message.includes("integers and floats never mix implicitly; cast one side with 'as' first"),
+      ),
+      JSON.stringify(mix.diagnostics),
+    );
+
+    const charMix = check("fn main() -> i32 {\n  let c = 'x';\n  let n: i32 = 1;\n  let x = c + n;\n  return n;\n}\n");
+    assert.equal(charMix.ok, false);
+    assert.ok(
+      charMix.diagnostics.some((d) => d.message.includes("found 'char' and 'i32'")),
+      JSON.stringify(charMix.diagnostics),
+    );
+  });
+
+  it("collections demand exact element types: byte does not push into Array[i32]", () => {
+    const res = check(
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = [1];\n  let b: byte = 200;\n  xs.push(b);\n  0\n}\n",
+    );
+    assert.equal(res.ok, false, "collection elements match exactly, no widening");
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("Array.push value: expected 'i32', found 'byte'")),
+      JSON.stringify(res.diagnostics),
+    );
+  });
+
+  it("no widening through T: a byte argument pins T exactly and refuses Array[i32]", () => {
+    const res = check(
+      "fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() }\nfn main() -> i32 {\n  let b: byte = 1;\n  pair(b, [1, 2])\n}\n",
+    );
+    assert.equal(res.ok, false, "T is pinned by the first argument, exactly");
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("type parameter 'T' cannot be both 'byte' and 'i32'")),
+      JSON.stringify(res.diagnostics),
+    );
+  });
+
+  it("two overload members both reachable only by widening are an ambiguity", () => {
+    const res = check(
+      "fn f(v: i32) -> i32 { 1 }\nfn f(v: i64) -> i32 { 2 }\nfn main() -> i32 {\n  let b: byte = 200;\n  f(b)\n}\n",
+    );
+    assert.equal(res.ok, false, "resolution never widens its way to a silent winner");
+    const amb = res.diagnostics.find((d) => d.code === "E0205");
+    assert.ok(amb !== undefined, JSON.stringify(res.diagnostics));
+    assert.ok(
+      amb.message.includes("ambiguous between 'f(i32) -> i32' and 'f(i64) -> i32'"),
+      amb.message,
+    );
   });
 });
 
@@ -1323,7 +1421,7 @@ describe("checker: expression diagnostics are pinned", () => {
   it("an i32-annotated integer literal out of range is reported", () => {
     expectCheckerError(
       "fn main() {\nlet x: i32 = 99999999999;\n}",
-      "integer literal 99999999999 is out of range for i32",
+      "integer literal 99999999999 is out of range for i32 (-2147483648..2147483647)",
     );
   });
 
@@ -1372,7 +1470,7 @@ describe("checker: expression diagnostics are pinned", () => {
   it("a default-typed integer literal too big for i32 names the fix", () => {
     expectCheckerError(
       "fn main() { let x = 99999999999; }",
-      "integer literal 99999999999 does not fit in i32; add an 'i64' suffix or annotate the type",
+      "integer literal 99999999999 does not fit in i32 (-2147483648..2147483647); add an 'i64' suffix or annotate the type",
     );
   });
 
@@ -1586,14 +1684,14 @@ describe("checker: literal spellings rejected at the checker are pinned", () => 
     // tells the user how to widen it.
     expectLiteralError(
       "fn main() -> i32 { let x = 4294967296; return 0; }",
-      "integer literal 4294967296 does not fit in i32; add an 'i64' suffix or annotate the type",
+      "integer literal 4294967296 does not fit in i32 (-2147483648..2147483647); add an 'i64' suffix or annotate the type",
       "E0200",
     );
     // With an i64 context the literal adapts; only past the i64 window is it
     // rejected, with the range message.
     expectLiteralError(
       "fn main() -> i64 { return 18446744073709551616; }",
-      "integer literal 18446744073709551616 is out of range for i64",
+      "integer literal 18446744073709551616 is out of range for i64 (-9223372036854775808..9223372036854775807)",
       "E0200",
     );
   });

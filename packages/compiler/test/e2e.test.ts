@@ -785,14 +785,17 @@ describe("bitwise operators, shifts, compound assignments, and the byte law", ()
   });
 
   it("accepts shift counts of any int type for any int left operand", async () => {
+    // The count keeps its flexible law (any int type), and the pair law
+    // widens the LEFT operand to the count's width when the count is wider:
+    // `16 >> n` and `200 << n` are i64 shifts answering i64.
     const { value } = await runMain(`
       fn main() -> i32 {
         let n: i64 = 2;
-        let a = 16 >> n;        // i32 left, i64 count: 4
+        let a = 16 >> n;        // i32 left, i64 count: 4, as i64
         let m = 3;
         let b: i64 = 5i64 << m; // i64 left, i32 count: 40
-        let c: byte = 200 << n; // byte left, i64 count: 800 & 0xFF = 32
-        if a == 4 && b == 40 && c == 32 { 1 } else { 0 }
+        let c = 200 << n;       // byte left, i64 count: 800, as i64
+        if a == 4 && b == 40 && c == 800 { 1 } else { 0 }
       }
     `);
     assert.equal(value, 1);
@@ -847,15 +850,16 @@ describe("bitwise operators, shifts, compound assignments, and the byte law", ()
     assert.equal(value, 9n);
   });
 
-  it("masks every byte arithmetic result to its low 8 bits", async () => {
+  it("masks byte+byte results to the low 8 bits; widened operands compute in i32", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
         let b: byte = 200;
-        let sum = b + 100;   // 300 & 0xFF = 44
+        let sum = b + 100;   // the literal adapts to byte: 300 & 0xFF = 44
         let zero: byte = 255 + 1;  // 0
-        let wrapped = b << 1; // 400 & 0xFF = 144
+        let narrowed = b + (100 as byte); // byte + byte: 300 & 0xFF = 44
+        let widened = b << 1; // the shift's left side widens: 400 as i32
         let back = 0 - 1;    // i32 stays -1; the byte law is byte-only
-        if sum == 44 && zero == 0 && wrapped == 144 && back == -1 { 1 } else { 0 }
+        if sum == 44 && zero == 0 && narrowed == 44 && widened == 400 && back == -1 { 1 } else { 0 }
       }
     `);
     assert.equal(value, 1);
@@ -2647,15 +2651,21 @@ describe("runtime audit: cycles, ranges, wrapping, growth, exit status", () => {
     assert.equal(value, 255_000);
   });
 
-  it("applies the i32 literal wrap window at run time: 2^31 is i32 min, 2^32-1 is -1", async () => {
+  it("the i32 minima spell directly; the wrap window is gone", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
-        let x: i32 = 2147483648;
-        let y: i32 = 4294967295;
-        if x == -2147483648 && y == -1 { 1 } else { 0 }
+        let x = -2147483648;
+        let y = 2147483647;
+        if x == 0 - 2147483647 - 1 && y == 2147483647 { 1 } else { 0 }
       }
     `);
     assert.equal(value, 1);
+    const refused = compile("fn main() -> i32 { let x: i32 = 2147483648; return x; }");
+    assert.equal(refused.ok, false, "the old wrap window is refused");
+    assert.ok(
+      refused.diagnostics.some((d) => d.message.includes("out of range for i32")),
+      JSON.stringify(refused.diagnostics),
+    );
   });
 
   it("grows `string +=` across every size class with exact lengths", async () => {
@@ -2832,48 +2842,63 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
     );
   });
 
-  it("a byte spelled -1 wraps to 255, while the literal 256 is out of range", async () => {
-    // `-1` is unary minus on the in-range literal 1, so byte arithmetic's wrap
-    // law applies; the literal itself may not exceed 255.
+  it("byte's range is 0..255 spelled -0..255, and the wrap is arithmetic", async () => {
+    // The fold makes `-0` a byte literal, but the domain holds no negative
+    // value: `-1` is out of range, and the wrap the old spelling showed is
+    // the ARITHMETIC law (byte + byte masks), which keeps the same value
+    // reachable.
+    const rejected = compile("fn main() -> i32 { let b: byte = -1; return 0; }");
+    assert.equal(rejected.ok, false);
+    assert.ok(
+      rejected.diagnostics.some((d) => d.message.includes("out of range for byte")),
+      JSON.stringify(rejected.diagnostics),
+    );
     const out = await runPrinting(`
       fn main() -> i32 {
-        let b: byte = -1;
-        println(b as i32);
-        return b as i32;
+        let b: byte = 0;
+        let wrapped = b - 1byte;
+        println(wrapped as i32);
+        return wrapped as i32;
       }
     `);
     assert.equal(out, "255\n");
-    const rejected = compile("fn main() -> i32 { let b: byte = 256; return 0; }");
-    assert.equal(rejected.ok, false);
+    const rejected256 = compile("fn main() -> i32 { let b: byte = 256; return 0; }");
+    assert.equal(rejected256.ok, false);
     assert.ok(
-      rejected.diagnostics.some((d) => d.message === "integer literal 256 is out of range for byte (0..255)"),
-      JSON.stringify(rejected.diagnostics),
+      rejected256.diagnostics.some((d) => d.message === "integer literal 256 is out of range for byte (0..255)"),
+      JSON.stringify(rejected256.diagnostics),
     );
     const negativeLiteral = compile("fn main() -> i32 { let b: byte = -256; return 0; }");
     assert.equal(negativeLiteral.ok, false, "the literal 256 under the unary minus must not adapt to byte");
   });
 
-  it("the i32 literal window wraps on the negative side too", async () => {
-    // The window is [-2^31, 2^32-1]: values above 2^31-1 wrap, and so does a
-    // negative spelling below -2^31 (`-2147483649` is unary minus on 2147483649).
+  it("a spelling below the i32 floor is out of range", async () => {
+    // `-2147483649` folds into one negative literal, and the signed range
+    // refuses it: the window that read it as i32 max is gone.
     const result = compile("fn main() -> i32 { let x: i32 = -2147483649; return x; }");
-    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    const { instance } = await WebAssembly.instantiate(result.wasm!.slice(), IMPORTS);
-    const value = (instance.exports["main"] as () => number)();
-    assert.equal(value, 2147483647);
+    assert.equal(result.ok, false);
+    assert.ok(
+      result.diagnostics.some((d) =>
+        d.message.includes("-2147483649 is out of range for i32 (-2147483648..2147483647)"),
+      ),
+      JSON.stringify(result.diagnostics),
+    );
   });
 
-  it("the i64 floor is spelled by subtraction; the direct spelling is rejected", async () => {
-    const result = compile("fn main() -> i64 { let x: i64 = -9223372036854775807i64 - 1i64; return x; }");
+  it("the i64 floor spells directly; only past the domain is rejected", async () => {
+    const result = compile("fn main() -> i64 { let x: i64 = -9223372036854775808i64; return x; }");
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const { instance } = await WebAssembly.instantiate(result.wasm!.slice(), IMPORTS);
     const value = (instance.exports["main"] as () => bigint)();
     assert.equal(value, -9223372036854775808n);
-    for (const spelling of ["-9223372036854775808i64", "18446744073709551615i64"]) {
+    // The subtraction idiom keeps working beside it.
+    const idiom = compile("fn main() -> i64 { let x: i64 = -9223372036854775807i64 - 1i64; return x; }");
+    assert.equal(idiom.ok, true, JSON.stringify(idiom.diagnostics));
+    for (const spelling of ["18446744073709551615i64", "9223372036854775808i64"]) {
       const rejected = compile(`fn main() -> i64 { let x: i64 = ${spelling}; return x; }`);
       assert.equal(rejected.ok, false, `${spelling} must not compile`);
       assert.ok(
-        rejected.diagnostics.some((d) => d.message.endsWith("is out of range for i64")),
+        rejected.diagnostics.some((d) => d.message.includes("is out of range for i64")),
         JSON.stringify(rejected.diagnostics),
       );
     }
@@ -3162,6 +3187,9 @@ describe("misc lowering paths", () => {
   });
 
   it("i64 shifts take a widened i32 count; heap and scalar array gets both run", async () => {
+    // `b << 1` widens the byte left operand to the count's i32: the shift
+    // computes in i32 (400), while byte + byte keeps the masked wrap (200 as
+    // a byte + 100 as a byte is 44).
     const { value } = await runMain(`
       fn main() -> i32 {
         let x: i64 = 1;
@@ -3171,10 +3199,10 @@ describe("misc lowering paths", () => {
         let mut words: Array[string] = Array.new();
         words.push("w");
         let b: byte = 200;
-        return big as i32 + nums.get(0) + words.get(0).len() + (b << 1) as i32;
+        return big as i32 + nums.get(0) + words.get(0).len() + (b << 1) + (b + 100 as byte) as i32;
       }
     `);
-    assert.equal(value, 4 + 40 + 1 + 144);
+    assert.equal(value, 4 + 40 + 1 + 400 + 44);
   });
 });
 

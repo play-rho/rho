@@ -7,6 +7,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+
+- **integers: the lossless widening, and the literal-law audit fixes** —
+  a `byte` value widens to `i32` or `i64`, an `i32` value to `i64`, an
+  `f32` value to `f64`, wherever it flows into the wider slot: either
+  operand of `+ - * / %` or of a comparison (`< <= > >= == !=`), a shift's
+  left side (the count itself never widens — a bare literal count keeps
+  its own `i32`, so `b << 1` with `b: byte` is an unmasked i32 shift), an
+  argument, a `let` or assignment value, a return, a field initializer,
+  a block tail (an `if` unifies its arms to the wider width). The inserted
+  widening cannot change the value, only its width. The boundaries hold:
+  integers and floats never mix implicitly (the mismatch error names the
+  cast), `char` and int never mix, the bitwise three `&`/`|`/`^` take one
+  type on both sides (the mismatch error says to cast), a generic `T`
+  pins exactly (no widening through `T`), collections demand exact
+  element types, a compound assignment widens only its value into the
+  place, narrowing stays explicit with `as`, and an overload resolved
+  only through widening loses to any exact-match member — two members
+  both reachable only by widening are an ambiguity (E0205), never a
+  silent pick. Alongside, **`Bytes.get(i)` answers `byte`** (as do
+  `getUnchecked(i)` and the `b[i]` read, the value `for b in bytes`
+  always yielded): a read feeds an `i32` slot or expression with no cast,
+  and the sites that want i32 width — the bitwise operands, the index
+  arithmetic — spell `as i32` now (std migrated throughout; the
+  luma-weight and CRC shapes carry the explicit widths with a comment
+  saying why). The literal law loses the i32 wrap window: a literal
+  outside its annotated type's signed range is E0200 naming the range
+  (`2147483648` is an error, not `-2147483648`; the hex bit patterns wait
+  for `u32`), and unary minus folds into the integer literal before the
+  range check, so the minima spell directly — `-2147483648` and
+  `-9223372036854775808i64` compile (the `-9223372036854775807i64 - 1`
+  idiom keeps working beside them). A cast the widening makes redundant
+  is **W0212** (`redundant-widening-cast`): `rho lint` and the language
+  server report it where the value already widens to (or already carries)
+  the cast's target, with a fix that deletes the ` as T` text and never
+  touches a comment in the deleted range; a plain compile stays
+  warning-free. Pinning: `tests/language/widening.test.rho` runs the
+  acceptance lines through the real pipeline (the `.len()`/i64 mix, the
+  `Bytes.get` i32 slot, the minima's values, the overload ranking, the
+  generic exactness), the compiler suite gains the widening-boundary
+  census and the rewritten literal-range block, the LSP suite pins the
+  W0212 publish and its code-action removal, the claimcheck registry
+  trades `lit/i32-wrap-window` for `lit/i32-wrap-window-reject`, the two
+  minima probes, seven `widen/*` probes and
+  `lint/redundant-widening-cast`, and `docs/errors.md` is regenerated
+  (49 codes). The spec's type-system section and its Chinese twins state
+  the new laws.
 - **std/test grows the `mut self` method form and a generic `eq[T]`** —
   the suite once threaded a value through every call (`let s =
   test.suiteNew(); let s = test.eqI32(s, "add", 3, 4);`), the spelling

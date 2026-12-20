@@ -40,7 +40,7 @@
 /// THE ARITHMETIC. f32x4 add/sub/mul/div/min/max/abs/neg/sqrt are the scalar
 /// IEEE methods applied per lane; min/max keep the wasm zero/NaN law the
 /// scalar methods pin. i32x4 add/sub/mul wrap per lane like scalar i32; the
-/// bit ops are the lane-blind v128.and/or/xor. The one determinism note:
+/// bit ops are the lane-blind and/or/xor on v128. The one determinism note:
 /// reassociating a sum ACROSS lanes or over a loop rounds differently from
 /// the scalar left-to-right order — a reassociated SIMD sum is not
 /// bit-identical to its scalar twin, and code that needs the exact scalar
@@ -50,11 +50,6 @@
 /// no function traps except where the bounds law says a window does not fit;
 /// every run is leak-free (a V128 is not a heap object, so leak checks see
 /// nothing new).
-
-// ------------------------------------------------------------- splat ---
-
-/// Broadcast one f32 into all four lanes of a fresh V128: the only way to
-/// build a float vector from scalars (there are no vector literals).
 ///
 /// # Example
 ///
@@ -73,6 +68,13 @@
 ///   0
 /// }
 /// ```
+
+// ------------------------------------------------------------- splat ---
+
+/// Broadcast one f32 into all four lanes of a fresh V128: the only way to
+/// build a float vector from scalars (there are no vector literals).
+///
+/// # Example
 ///
 /// Prints `2 2 2 2`, then `1 4 9 16`.
 pub fn f32x4Splat(x: f32) -> V128 {
@@ -149,7 +151,7 @@ pub fn i32x4Mul(a: V128, b: V128) -> V128 {
   a.i32x4Mul(b)
 }
 
-/// Lane-wise bitwise AND (the lane-blind 128-bit `v128.and`).
+/// Lane-wise bitwise AND (the lane-blind 128-bit bitwise and).
 pub fn i32x4And(a: V128, b: V128) -> V128 {
   a.i32x4And(b)
 }

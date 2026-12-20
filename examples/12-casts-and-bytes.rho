@@ -12,8 +12,8 @@ fn byteLaw() -> i32 {
   if b - a == 156 {
     score += 1; // -100 wraps to 156
   }
-  if a << 1 == 144 {
-    score += 1; // 400 wraps to 144
+  if a << 1byte == 144 {
+    score += 1; // 400 wraps to 144 (a byte count keeps the shift byte-width)
   }
   if a >> 3 == 25 {
     score += 1; // zeros come in from the left

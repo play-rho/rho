@@ -169,12 +169,12 @@ pub fn loadBE(b: Bytes, pos: i32, n: i32) -> i64 {
 
 // ------------------------------------------------------------- readers --
 
-/// One byte at `pos`, 0..255, as i32.
+/// One byte at `pos`, 0..255, widened to i32.
 pub fn readU8(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 1) {
     return Result.Err(fail("exhausted", pos));
   }
-  Result.Ok((b[pos], pos + 1))
+  Result.Ok((b[pos] as i32, pos + 1))
 }
 
 /// One byte sign-extended to i32: 0x80 reads as -128.
@@ -537,7 +537,7 @@ pub fn bomSkip(src: Bytes) -> i32 {
 /// EOF spelled -1, no Result to unpack. Never traps, for any i32.
 pub fn peek(b: Bytes, i: i32) -> i32 {
   if i >= 0 && i < b.len() {
-    b[i]
+    b[i] as i32
   } else {
     -1
   }

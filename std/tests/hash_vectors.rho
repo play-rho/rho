@@ -1,5 +1,5 @@
 // std/hash test driver: the canonical specification vectors, bit-exact.
-// CRC-32 of "123456789" is 0xCBF43926; FNV-1a-64 of "a" is
+// CRC-32 of "123456789" is -873187034; FNV-1a-64 of "a" is
 // 0xaf63dc4c8601ec8c; the full published FNV strings are pinned too.
 // Adler-32 of "123456789" is 0x091E01DE (the zlib check value, computed
 // from the A/B law in the JS reference); XXH64 of "" is
@@ -156,7 +156,7 @@ fn main() -> i32 {
   // over hex.encodeI32(v, 8, false)/encodeI64(v, 16, false), so both
   // spellings print the same digits on every corner (zero, one, the all
   // -1s patterns, the sign bit, and the digest-shaped values).
-  let i32Corners = [0, 1, 0 - 1, 0x7F, 0xE40C292C, 0x7FFFFFFF, 0 - 2147483647 - 1];
+  let i32Corners = [0, 1, 0 - 1, 0x7F, -468965076, 0x7FFFFFFF, 0 - 2147483647 - 1];
   let mut ci = 0;
   while ci < i32Corners.len() {
     let hv = hash.u32Hex(i32Corners[ci]);

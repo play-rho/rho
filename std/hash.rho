@@ -94,7 +94,7 @@ import "text.rho";
 // ------------------------------------------------------------- helpers --
 
 /// `v` as unsigned 32-bit hexadecimal, 8 lower-case digits, most significant
-/// first (e.g. u32Hex(0xE40C292C) is "e40c292c"). The canonical spelling of
+/// first (e.g. u32Hex(-468965076) is "e40c292c"). The canonical spelling of
 /// a digest value; rho's decimal printing is signed and would not do.
 ///
 /// One line over the fixed-width spelling std/hex owns since hex 1.2.0 —
@@ -127,9 +127,11 @@ fn stringBytes(s: string) -> Bytes {
 
 // ------------------------------------------------------------- FNV-1a --
 
-// The FNV-1a 32-bit offset basis: 2166136261 (0x811C9DC5).
+// The FNV-1a 32-bit offset basis -2128831035, written as the signed value
+// its 32-bit pattern denotes (-2128831035; rho's signed i32 takes no hex
+// bit-pattern spelling until the unsigned types land).
 fn fnv32Basis() -> i32 {
-  2166136261
+  -2128831035
 }
 
 // The FNV-1a 32-bit prime: 16777619 (0x01000193).
@@ -148,7 +150,7 @@ pub fn fnv1a32(s: string) -> i32 {
   let mut hash = fnv32Basis();
   let mut i = 0;
   while i < b.len() {
-    hash = (hash ^ b[i]) * fnv32Prime();
+    hash = (hash ^ b[i] as i32) * fnv32Prime();
     i += 1;
   }
   hash
@@ -159,7 +161,7 @@ pub fn fnv1a32Bytes(b: Bytes) -> i32 {
   let mut hash = fnv32Basis();
   let mut i = 0;
   while i < b.len() {
-    hash = (hash ^ b[i]) * fnv32Prime();
+    hash = (hash ^ b[i] as i32) * fnv32Prime();
     i += 1;
   }
   hash
@@ -204,7 +206,7 @@ pub fn fnv1a64Bytes(b: Bytes) -> i64 {
 // ------------------------------------------------------------- CRC-32 --
 
 // The CRC-32 lookup table, 256 entries of the reflected polynomial
-// 0xEDB88320 (the bit-reversed form of IEEE 802.3's 0x04C11DB7). Built by
+// -306674912 (the bit-reversed form of IEEE 802.3's 0x04C11DB7). Built by
 // arithmetic on every call — rho 0.1 has no module-level constants, and
 // building 256 entries costs a few thousand cheap integer ops. Because the
 // table is COMPUTED, never a literal blob: a program that does not call any
@@ -224,7 +226,7 @@ fn crcTable() -> Array[i32] {
         // Logical shift right by 1 — the shr_u intrinsic, so the sign bit
         // cannot pollute the XOR even once `c` goes negative (the moment
         // the polynomial's top bit enters).
-        c = c.shr_u(1) ^ 0xEDB88320;
+        c = c.shr_u(1) ^ -306674912;
       } else {
         c = c.shr_u(1);
       }
@@ -236,9 +238,9 @@ fn crcTable() -> Array[i32] {
   table
 }
 
-/// CRC-32 (IEEE, reflected, init 0xFFFFFFFF, final XOR 0xFFFFFFFF) over the
+/// CRC-32 (IEEE, reflected, init -1, final XOR -1) over the
 /// UTF-8 bytes of `s`. The canonical check value: CRC-32 of "123456789" is
-/// 0xCBF43926.
+/// -873187034.
 ///
 /// # Example
 ///
@@ -259,26 +261,28 @@ fn crcTable() -> Array[i32] {
 pub fn crc32(s: string) -> i32 {
   let table = crcTable();
   let b = stringBytes(s);
-  let mut crc = 0xFFFFFFFF;
+  // The spec's init -1 is -1's 32-bit pattern (rho's signed i32 has
+  // no hex bit-pattern spelling until the unsigned types land).
+  let mut crc = -1;
   let mut i = 0;
   while i < b.len() {
     // shr_u(8) is the logical shift right by 8 the register update needs.
-    crc = table[(crc ^ b[i]) & 0xFF] ^ crc.shr_u(8);
+    crc = table[(crc ^ b[i] as i32) & 0xFF] ^ crc.shr_u(8);
     i += 1;
   }
-  crc ^ 0xFFFFFFFF
+  crc ^ -1
 }
 
 /// CRC-32 over the raw bytes of `b`.
 pub fn crc32Bytes(b: Bytes) -> i32 {
   let table = crcTable();
-  let mut crc = 0xFFFFFFFF;
+  let mut crc = -1;
   let mut i = 0;
   while i < b.len() {
-    crc = table[(crc ^ b[i]) & 0xFF] ^ crc.shr_u(8);
+    crc = table[(crc ^ b[i] as i32) & 0xFF] ^ crc.shr_u(8);
     i += 1;
   }
-  crc ^ 0xFFFFFFFF
+  crc ^ -1
 }
 
 // ------------------------------------------------------------- Adler-32 --

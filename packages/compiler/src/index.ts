@@ -46,7 +46,7 @@ import {
   TRACE_STACK_MAX_FRAMES,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
-import { lintModule, lintVoiceFor } from "./lints.js";
+import { lintModule, redundantCastLints, lintVoiceFor } from "./lints.js";
 import { typedExternImports } from "./typedexterns.js";
 import {
   buildProject,
@@ -169,6 +169,9 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           voice,
         }),
       );
+      if (voice.indexLoop) {
+        checked.diagnostics.push(...redundantCastLints(checked.redundantCasts, { source, base: 0 }));
+      }
     }
     return checked;
   }
@@ -970,6 +973,7 @@ export {
   MISSING_DOC_LINT_CODE,
   MISSING_MODULE_EXAMPLE_LINT_CODE,
   MANUAL_INDEX_LOOP_LINT_CODE,
+  REDUNDANT_CAST_LINT_CODE,
   lintModule,
   lintVoiceFor,
   missingDocSkeleton,

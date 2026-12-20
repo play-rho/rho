@@ -327,7 +327,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
               let mut v = trimStart(src, eq + 1, lineEnd);
               let valOffStart = plan.segs.len();
               let vc = if v < lineEnd {
-                src[v]
+                src[v] as i32
               } else {
                 -1
               };

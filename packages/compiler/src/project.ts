@@ -92,7 +92,7 @@ import {
   TypeExpr,
 } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
-import { lintModule, lintVoiceFor, type LintOptions } from "./lints.js";
+import { lintModule, lintVoiceFor, redundantCastLints, type LintOptions } from "./lints.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
@@ -1700,7 +1700,6 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
         { path: info.path, isRoot: i === 0, isDependency },
         isStdUnit,
       );
-      if (!voice.doc && !voice.indexLoop) continue;
       checked.diagnostics.push(
         ...lintModule({
           source: info.source,
@@ -1712,6 +1711,11 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
           voice,
         }),
       );
+      if (voice.indexLoop) {
+        checked.diagnostics.push(
+          ...redundantCastLints(checked.redundantCasts, info),
+        );
+      }
     }
   }
   const diagnostics = checked.diagnostics;

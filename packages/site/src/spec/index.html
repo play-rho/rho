@@ -164,16 +164,18 @@
             <li>
               Integers: <code>i32</code>, <code>i64</code>. Integer literals take <code>_</code>
               separators and a type suffix (<code>42i64</code>, <code>200byte</code>), and are
-              range-checked against it — <code>256byte</code> and
-              <code>9_223_372_036_854_775_808i64</code> are errors.
+              checked against the signed ranges — <code>i32</code> holds
+              <code>-2147483648..2147483647</code>, <code>i64</code> holds
+              <code>-9223372036854775808..9223372036854775807</code>, <code>byte</code> holds
+              <code>0..255</code> — and a literal outside its type's range is an error naming
+              that range.
               <ul>
                 <li>
-                  The <code>i32</code> check admits a wrap window: a literal may spell anything in
-                  <code>-2^31 .. 2^32-1</code>, and the values above <code>2^31-1</code> wrap
-                  two's-complement (<code>2147483648</code> is <code>-2147483648</code>,
-                  <code>4294967295</code> is <code>-1</code>). <code>i64</code> has no such
-                  window — its range is the signed one, so its minimum is written
-                  <code>-9223372036854775807i64 - 1</code>.
+                  There is no wrap window: <code>2147483648</code> is not
+                  <code>-2147483648</code>, it is an error. Unary minus folds into the integer
+                  literal it prefixes before the range check, so each minimum spells directly:
+                  <code>-2147483648</code> and <code>-9223372036854775808i64</code> compile to
+                  the values their types could not otherwise reach.
                 </li>
                 <li>
                   A suffix also attaches to a hex literal: a whole-word suffix
@@ -186,7 +188,10 @@
               <code>byte</code>: unsigned 8-bit. Every arithmetic result on byte operands is masked
               to the low 8 bits — <code>200 + 100</code> is <code>44</code>, <code>0 - 1</code> is
               <code>255</code>, <code>200 &lt;&lt; 1</code> is <code>144</code> — and
-              <code>&gt;&gt;</code> shifts zeros in from the left.
+              <code>&gt;&gt;</code> shifts zeros in from the left. The mask is the byte law only
+              while BOTH operands are byte: the widening below lifts a byte operand into an
+              <code>i32</code>/<code>i64</code> expression, whose arithmetic runs unmasked at the
+              wider width.
             </li>
             <li>Floats: <code>f32</code>, <code>f64</code>.</li>
             <li>
@@ -196,10 +201,22 @@
             </li>
           </ul>
           <p>
-            Nothing converts implicitly: <code>i32</code> and <code>i64</code> cannot be mixed in
-            one expression, and an integer literal takes its type from its suffix or from the
-            context around it. Numeric conversions are explicit with <code>as</code> (see the cast
-            table in section 3).
+            One conversion happens without a spell: the lossless widening. A <code>byte</code>
+            value widens to <code>i32</code> or <code>i64</code>, an <code>i32</code> value to
+            <code>i64</code>, an <code>f32</code> value to <code>f64</code>, wherever it flows
+            into the wider slot — either operand of <code>+ - * / %</code> or of a comparison
+            (<code>&lt; &lt;= &gt; &gt;= == !=</code>), a shift's left side, an argument, a
+            <code>let</code> or assignment value, a return, a field initializer. The inserted
+            widening cannot change the value, only its width; narrowing goes the other way and
+            stays explicit with <code>as</code> (see the cast table in section 3). The
+            boundaries: integers and floats never mix implicitly, and neither do <code>char</code>
+            and int; the bitwise three (<code>&amp;</code>, <code>|</code>, <code>^</code>) stay
+            exact; a generic <code>T</code> never widens; collections demand exact element types;
+            a compound assignment widens only its value into the place; and an overload resolved
+            only through widening loses to any exact-match member — two members both reachable
+            only by widening are an ambiguity. Where an explicit <code>as T</code> repeats what
+            the widening already does at that spot, <code>rho lint</code> reports W0212 with a
+            fix that deletes the cast.
           </p>
 
           <h3 id="types-simd">SIMD vectors: <code>V128</code></h3>
@@ -511,7 +528,7 @@ fn main() -> i32 {
           </p>
           <p>
             Reads work on <code>Array[T]</code> (yielding the element) and on <code>Bytes</code>
-            (yielding an <code>i32</code> in 0..255); writes on both — a <code>Bytes</code> write
+            (yielding a <code>byte</code> — the same value <code>.get(i)</code> answers); writes on both — a <code>Bytes</code> write
             stores the value's low eight bits, so a compound form wraps at the byte edge exactly
             as <code>push</code> does. Like <code>set</code>, an index write needs no
             <code>mut</code> on the binding holding the collection: the array or buffer object
@@ -922,7 +939,8 @@ fn main() -> i32 {
           <ul class="spec-list">
             <li>
               <code>==</code> and <code>!=</code> compare two values of the same comparable type:
-              the numeric types, <code>byte</code>, <code>char</code>, <code>bool</code> and
+              the numeric types (one width after the widening — a <code>byte</code> count meets
+              an <code>i32</code> index as <code>i32</code>), <code>byte</code>, <code>char</code>, <code>bool</code> and
               <code>string</code>; a user struct or enum with an <code>impl Eq</code> (below);
               tuples whose every element type supports it — element-wise, recursing through nested
               tuples, with string elements compared by content; and the builtin structural
@@ -940,7 +958,8 @@ fn main() -> i32 {
               impl) cannot be compared.
             </li>
             <li>
-              <code>&lt;</code> and friends need two values of the same numeric type, two
+              <code>&lt;</code> and friends need two numeric values of one width (the widening
+              makes <code>byte &lt; i32</code> and <code>i32 &lt; i64</code> well-formed), two
               <code>char</code>s, two <code>Bytes</code> buffers, or two values of a user
               struct/enum with an <code>impl Cmp</code> (below) — the user-type operator compares
               the impl method's i32 result against zero. On <code>Bytes</code> the comparison is
@@ -960,8 +979,12 @@ fn main() -> i32 {
               <code>&gt;&gt;</code> work on <code>i32</code>, <code>i64</code> and
               <code>byte</code>. <code>&gt;&gt;</code> is arithmetic on
               <code>i32</code>/<code>i64</code> (sign-extending) and logical on <code>byte</code>
-              (zero-filling). The shift count may be any integer type and is not coerced to the
-              left operand's type; an integer literal count keeps its own <code>i32</code> even
+              (zero-filling). The bitwise three take one type on both sides — the widening does
+              not apply to them, and the mismatch error says to cast. A shift widens its LEFT
+              operand when the count is wider than it (<code>byte &lt;&lt; i32</code> is an
+              <code>i32</code> shift, <code>i32 &lt;&lt; i64</code> an <code>i64</code> shift);
+              the count itself never widens, so it may be any integer type regardless of the
+              left operand, and an integer literal count keeps its own <code>i32</code> even
               next to an <code>i64</code> left operand.
             </li>
           </ul>
@@ -1340,9 +1363,12 @@ fn main() -> i32 {
           <p>
             Several <code>fn</code> declarations sharing a name inside one module form an overload
             set (an impl method never joins — its name stays unique per type). A call resolves at
-            compile time: the candidates with the call's argument count first, then exact
-            parameter types — rho has no implicit conversions, so a cast is how an argument picks
-            a different member. Nothing dispatches at run time: each member lowers to its own
+            compile time: the candidates with the call's argument count first, then each
+            candidate ranks by how its parameters take the arguments — 0 for an exact parameter
+            type (a literal's re-inference counts as exact), 1 when a slot takes the argument
+            only through the lossless widening — and the best rank wins: an exact member beats a
+            widening one, while two members both reachable only by widening are an ambiguity
+            error. Nothing dispatches at run time: each member lowers to its own
             internal function and every call site emits a direct call of the member it resolved
             to.
           </p>
@@ -2548,6 +2574,12 @@ fn main() -&gt; i32 {
                   <td>project driver</td>
                   <td>module shadowing</td>
                   <td>a local binding named like an imported module — the fixed resolution order answers the binding first, so the file's later <code>mod.</code> chains read the binding; the diagnostic names the import-alias fix</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0212</code></th>
+                  <td>type checker</td>
+                  <td>redundant widening casts</td>
+                  <td>a scalar cast the implicit widening absorbs — the value already widens to (or already carries) the cast's target where it flows (a slot, a binary operand, a comparison); the lint rides <code>rho lint</code> and the language server, and the fix deletes the <code>as T</code> text</td>
                 </tr>
               </tbody>
             </table>

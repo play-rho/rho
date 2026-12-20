@@ -243,15 +243,15 @@ describe("indexing: writes", () => {
 
   expectMain(`
     fn main() -> i32 {
-      // Compound writes read the byte's i32 value, apply the operator and
-      // store the low eight bits back: 250 + 5 stores 255, then 255 + 5
-      // stores 260's low byte, 4 — the same answer masking gives.
+      // Compound writes read the element (byte), apply the operator in byte
+      // and mask: 250 + 5 stores 255, then 255 + 5 stores 4 — the masked
+      // wrap law the byte element carries.
       let mut b = Bytes.new();
       b.push(250);
       b[0] += 5;
-      let at0 = b[0];
+      let at0 = b[0] as i32;
       b[0] += 5;
-      at0 * 100 + b[0]
+      at0 * 100 + b[0] as i32
     }
   `, 25504);
 
@@ -293,7 +293,7 @@ describe("indexing: writes", () => {
         b[k] += 3;
         k += 1;
       }
-      b[0] + b[1]
+      b[0] as i32 + b[1] as i32
     }
   `, 306);
 });

@@ -110,6 +110,7 @@ import {
   typeName as displayTypeNameOf,
   typesEqual,
   groupTypeMembers,
+  wideningTarget,
 } from "./types.js";
 import { boundaryAbiValue, isArrayValue, isObjectValue } from "./abi.js";
 import { formatConstDefault } from "./format.js";
@@ -644,6 +645,41 @@ export interface CheckResult {
    * arguments, in parameter order.
    */
   defaultArgs: Map<CallExpr, Expr[]>;
+  /**
+   * Implicit lossless-widening sites: the expression -> the {from, to}
+   * primitive pair the checker inserted. The recorded nodes' own types are
+   * the `to` side already; the lowerer evaluates the node into a temp of the
+   * `from` width and emits one `convert` into the wider destination, which
+   * covers every consumption shape (binary operand, argument, store, return,
+   * field init) with a single hook. `byte -> i32` needs no opcode (a byte
+   * value is an i32 in 0..255) and the emitter knows it.
+   */
+  widenings: Map<Expr, WideningInfo>;
+  /**
+   * Scalar casts the widening law made redundant, for the W0212 lint voice:
+   * a cast whose operand already widens to (or already carries) the cast's
+   * target, recorded at a consumption the checker proved absorbs the removal
+   * (a slot unify, a binary operand, a comparison). Overload call arguments
+   * never record — there the written cast is resolution-bearing (it picks
+   * the member), so its removal is not semantics-preserving.
+   */
+  redundantCasts: RedundantCast[];
+}
+
+/** One scalar cast the implicit widening made redundant (the W0212 lint). */
+export interface RedundantCast {
+  /** The cast expression (its span's tail is the removable `as T` text). */
+  cast: CastExpr;
+  /** The operand's type, as spelled in the message. */
+  from: string;
+  /** The cast's target type, as spelled in the message. */
+  to: string;
+}
+
+/** One inserted lossless widening: the raw type and the wider target. */
+export interface WideningInfo {
+  from: PrimType;
+  to: PrimType;
 }
 
 export interface EnumCtorInfo {
@@ -2908,6 +2944,18 @@ class Checker {
    * defaults, so only the plain / generic / method call shapes consult this.
    */
   readonly defaultArgs = new Map<CallExpr, Expr[]>();
+  /**
+   * Implicit lossless-widening sites (see CheckResult.widenings): the
+   * expression node whose materialized value must convert from its raw type
+   * to the wider slot or operand type the checker verified. The node's own
+   * recorded type is ALREADY the target (the checker flips it when it
+   * records), so every lowering path that reads `typeOf` sees the wider
+   * width; the map itself only tells the lowerer to emit the one conversion
+   * after the raw value evaluates.
+   */
+  readonly widenings = new Map<Expr, WideningInfo>();
+  /** Scalar casts the widening law made redundant (see CheckResult). */
+  readonly redundantCasts: RedundantCast[] = [];
   /**
    * Top-level constants (`const NAME: T = LITERAL;`), keyed by the merged
    * name — the root file's plain name, an imported module's `module.NAME`.
@@ -7774,22 +7822,22 @@ class Checker {
     const f64 = this.ctx.f64;
 
     if (lit.suffix === "i32") {
-      if (lit.value < -2147483648n || lit.value > 4294967295n) {
-        this.error(`integer literal ${lit.raw} is out of range for i32`, lit.span);
+      if (!intFits(lit.value, "i32")) {
+        this.error(intRangeMessage(lit.raw, "i32"), lit.span);
         return { kind: "error" };
       }
       return i32;
     }
     if (lit.suffix === "i64") {
-      if (lit.value < -9223372036854775808n || lit.value > 9223372036854775807n) {
-        this.error(`integer literal ${lit.raw} is out of range for i64`, lit.span);
+      if (!intFits(lit.value, "i64")) {
+        this.error(intRangeMessage(lit.raw, "i64"), lit.span);
         return { kind: "error" };
       }
       return i64;
     }
     if (lit.suffix === "byte") {
-      if (lit.value < 0n || lit.value > 255n) {
-        this.error(`integer literal ${lit.raw} is out of range for byte (0..255)`, lit.span);
+      if (!intFits(lit.value, "byte")) {
+        this.error(intRangeMessage(lit.raw, "byte"), lit.span);
         return { kind: "error" };
       }
       return byte;
@@ -7802,31 +7850,22 @@ class Checker {
     if (expected !== undefined) {
       if (expected.kind === "prim") {
         if (expected.name === "i32") {
-          if (lit.value < -2147483648n || lit.value > 4294967295n) {
-            this.error(
-              `integer literal ${lit.raw} is out of range for i32`,
-              lit.span,
-            );
+          if (!intFits(lit.value, "i32")) {
+            this.error(intRangeMessage(lit.raw, "i32"), lit.span);
             return { kind: "error" };
           }
           return i32;
         }
         if (expected.name === "i64") {
-          if (lit.value < -9223372036854775808n || lit.value > 9223372036854775807n) {
-            this.error(
-              `integer literal ${lit.raw} is out of range for i64`,
-              lit.span,
-            );
+          if (!intFits(lit.value, "i64")) {
+            this.error(intRangeMessage(lit.raw, "i64"), lit.span);
             return { kind: "error" };
           }
           return i64;
         }
         if (expected.name === "byte") {
-          if (lit.value < 0n || lit.value > 255n) {
-            this.error(
-              `integer literal ${lit.raw} is out of range for byte (0..255)`,
-              lit.span,
-            );
+          if (!intFits(lit.value, "byte")) {
+            this.error(intRangeMessage(lit.raw, "byte"), lit.span);
             return { kind: "error" };
           }
           return byte;
@@ -7837,10 +7876,13 @@ class Checker {
       }
     }
 
-    // Default: i32 with range check
-    if (lit.value < -2147483648n || lit.value > 4294967295n) {
+    // Default: i32 with range check. The signed range is the law — an
+    // unannotated literal outside -2147483648..2147483647 is refused (the
+    // old wrap window that turned 2147483648 into -2147483648 is gone); a
+    // leading '-' folds into the literal, so the minima spell directly.
+    if (!intFits(lit.value, "i32")) {
       this.error(
-        `integer literal ${lit.raw} does not fit in i32; add an 'i64' suffix or annotate the type`,
+        `integer literal ${lit.raw} does not fit in i32 (${I32_RANGE_TEXT}); add an 'i64' suffix or annotate the type`,
         lit.span,
       );
       return { kind: "error" };
@@ -7848,18 +7890,81 @@ class Checker {
     return i32;
   }
 
-  private unify(found: RhoType, expected: RhoType, span: Span, context: string): RhoType {
+  private unify(found: RhoType, expected: RhoType, span: Span, context: string): RhoType;
+  private unify(found: RhoType, expected: RhoType, span: Span, context: string, expr: Expr | undefined): RhoType;
+  private unify(found: RhoType, expected: RhoType, span: Span, context: string, expr?: Expr): RhoType {
     if (found.kind === "error" || expected.kind === "error") {
       return found;
     }
     if (typesEqual(found, expected)) {
+      if (expr !== undefined) this.noteRedundantWideningCast(expr, expected);
       return found;
+    }
+    // Implicit lossless widening: a numeric expression flows into a wider
+    // slot by an inserted widening. Only the concrete primitive pairs of the
+    // lattice widen — a type parameter never widens (generics infer exactly,
+    // so a `T` slot keeps its argument's own type), and a narrowing slot
+    // keeps today's error.
+    if (expr !== undefined) {
+      const to = wideningTarget(found, expected);
+      if (to !== undefined) {
+        this.noteRedundantWideningCast(expr, expected);
+        this.recordWidening(expr, found, to);
+        return expected;
+      }
     }
     this.error(
       `${context}: expected '${typeName(expected)}', found '${typeName(found)}'`,
       span,
     );
     return { kind: "error" };
+  }
+
+  /**
+   * Record one inserted widening at `expr` (from `found` to the wider `to`)
+   * and flip the node's recorded type to the target, the same post-hoc flip
+   * the dyn upcast applies. Every lowering path that reads `typeOf` — temps,
+   * stores, call arguments, binop widths — then sees the wider width, and
+   * the lowerer's single evalExpr hook emits the one conversion the map
+   * names.
+   */
+  private recordWidening(expr: Expr, found: RhoType, to: PrimType): void {
+    if (found.kind !== "prim") return;
+    // A literal needs no conversion record: its value is exact in the wider
+    // width (every i32 is an i64 value, every f32 an f64), so flipping the
+    // node's recorded type alone makes the const emission spell the target
+    // width directly — one instruction fewer than const-then-convert.
+    if (expr.kind === "IntLitExpr" || expr.kind === "FloatLitExpr") {
+      this.typeOf.set(expr, to);
+      return;
+    }
+    this.widenings.set(expr, { from: found, to });
+    this.typeOf.set(expr, to);
+  }
+
+  /**
+   * The W0212 note, fired where the checker PROVES a written cast redundant:
+   * `expr` sits in a slot (or under an operator) of type `slot`, and the
+   * cast's operand already widens to — or already carries — that type, so
+   * removing the cast leaves a program the implicit law types identically.
+   * Only the consumption sites the checker decides call this; an overload
+   * call's argument never does (the written cast picks the member there), so
+   * every note is a true positive by construction.
+   */
+  private noteRedundantWideningCast(expr: Expr, slot: RhoType): void {
+    if (expr.kind !== "CastExpr" || slot.kind !== "prim") return;
+    const inner = this.typeOf.get(expr.expr);
+    if (inner === undefined || inner.kind !== "prim") return;
+    const target = expr.targetType;
+    if (!typesEqual(inner, slot) && wideningTarget(inner, slot) === undefined) return;
+    const targetName = typeName(
+      this.resolveTypeExpr(target).kind !== "error" ? this.resolveTypeExpr(target) : slot,
+    );
+    this.redundantCasts.push({
+      cast: expr,
+      from: typeName(inner),
+      to: targetName,
+    });
   }
 
   checkExpr(expr: Expr, expected: RhoType | undefined): RhoType {
@@ -9714,14 +9819,19 @@ class Checker {
   // Equal keys fold the same member sequence, so they answer the same hash;
   // distinct keys may fold together, and the probe's eq call settles them.
 
-  /** The `h` accumulator of a hash body: `let mut h = 2166136261;`. */
+  /**
+   * The `h` accumulator of a hash body: `let mut h = -2128831035;` — FNV-1a's
+   * 32-bit offset basis (0x811C9DC5) spelled as the signed i32 value the
+   * literal law holds every literal to (the basis is past i32's top, so the
+   * wrap window's 2166136261 spelling is gone; the folded value is the same).
+   */
   private keyHashAcc(): Stmt {
     return {
       kind: "LetStmt",
       isMut: true,
       name: "h",
       nameSpan: showZeroSpan(),
-      init: { kind: "IntLitExpr", raw: "2166136261", value: 2166136261n, span: showZeroSpan() },
+      init: { kind: "IntLitExpr", raw: "-2128831035", value: -2128831035n, span: showZeroSpan() },
       span: showZeroSpan(),
     };
   }
@@ -11175,12 +11285,27 @@ class Checker {
   /**
    * Shared operand rule of a binary operator and its compound `op=` form:
    * validates the operand types and returns the result type. `& | ^` require
-   * two int-like operands of the same type; `<< >>` require an int-like left
-   * operand and an int-like count of any int type; the remaining arithmetic
-   * operators follow the numeric rules (`%` is integer-only). The result type
-   * is the left operand's type throughout.
+   * two int-like operands of the same type (bitwise needs one representation,
+   * so widening never applies); `<< >>` widen their LEFT operand up the
+   * lossless lattice when the count's type is wider (a count itself never
+   * widens — any int type converts to the operand's width); the remaining
+   * arithmetic operators follow the numeric rules (`%` is integer-only) with
+   * the implicit lossless widening deciding mixed widths (byte+i32 -> i32,
+   * i32+i64 -> i64, byte+i64 -> i64, f32+f64 -> f64; int with float never
+   * mixes). The plain form's result is the widened common type; the compound
+   * form (`compound`) never widens its place — only the value may widen up
+   * INTO the place's type, so `b += i32v` stays a refusal and `i64v += i32v`
+   * widens the value.
    */
-  private checkArithOperands(op: BinaryOp, leftType: RhoType, rightType: RhoType, span: Span): RhoType {
+  private checkArithOperands(
+    op: BinaryOp,
+    leftType: RhoType,
+    rightType: RhoType,
+    span: Span,
+    leftExpr?: Expr,
+    rightExpr?: Expr,
+    compound = false,
+  ): RhoType {
     if (leftType.kind === "error") return leftType;
     if (rightType.kind === "error") return rightType;
 
@@ -11194,7 +11319,7 @@ class Checker {
       }
       if (!typesEqual(leftType, rightType)) {
         this.error(
-          `mismatched operand types for '${op}': '${typeName(leftType)}' and '${typeName(rightType)}'`,
+          `mismatched operand types for '${op}': '${typeName(leftType)}' and '${typeName(rightType)}' — bitwise operators need one representation; widen explicitly with 'as' first`,
           span,
         );
         return { kind: "error" };
@@ -11217,6 +11342,20 @@ class Checker {
         );
         return { kind: "error" };
       }
+      // The plain form widens the LEFT operand when the count's type is
+      // wider (`byte << i32` is an i32 shift, `i32 << i64` an i64 shift);
+      // the count itself never widens. The compound form shifts in the
+      // place's own width — the count converts, the place stays.
+      if (!compound && leftExpr !== undefined) {
+        const up = wideningTarget(leftType, rightType);
+        if (up !== undefined) {
+          this.noteRedundantWideningCast(leftExpr, up);
+          this.recordWidening(leftExpr, leftType, up);
+          return up;
+        }
+      }
+      if (leftExpr !== undefined) this.noteRedundantWideningCast(leftExpr, leftType);
+      if (rightExpr !== undefined) this.noteRedundantWideningCast(rightExpr, leftType);
       return leftType;
     }
 
@@ -11255,12 +11394,44 @@ class Checker {
     }
 
     if (!typesEqual(leftType, rightType)) {
+      // The lossless widening decides mixed widths: the narrower operand
+      // converts (byte→i32→i64, byte→i64, f32→f64), the result is the wider
+      // type. Int with float never mixes — no lattice edge exists, so the
+      // refusal keeps the explicit-`as` law. The compound form never widens
+      // its place: only the value may widen up into it.
+      if (compound) {
+        const up = rightExpr !== undefined ? wideningTarget(rightType, leftType) : undefined;
+        if (up !== undefined) {
+          this.noteRedundantWideningCast(rightExpr!, leftType);
+          this.recordWidening(rightExpr!, rightType, up);
+          return leftType;
+        }
+      } else {
+        const upLeft = wideningTarget(leftType, rightType);
+        if (upLeft !== undefined) {
+          if (leftExpr !== undefined) {
+            this.noteRedundantWideningCast(leftExpr, upLeft);
+            this.recordWidening(leftExpr, leftType, upLeft);
+          }
+          return upLeft;
+        }
+        const upRight = wideningTarget(rightType, leftType);
+        if (upRight !== undefined) {
+          if (rightExpr !== undefined) {
+            this.noteRedundantWideningCast(rightExpr, upRight);
+            this.recordWidening(rightExpr, rightType, upRight);
+          }
+          return upRight;
+        }
+      }
       this.error(
-        `mismatched operand types for '${op}': '${typeName(leftType)}' and '${typeName(rightType)}'`,
+        `mismatched operand types for '${op}': '${typeName(leftType)}' and '${typeName(rightType)}'${intFloatMixHint(leftType, rightType)}`,
         span,
       );
       return { kind: "error" };
     }
+    if (leftExpr !== undefined) this.noteRedundantWideningCast(leftExpr, leftType);
+    if (rightExpr !== undefined) this.noteRedundantWideningCast(rightExpr, leftType);
     return leftType;
   }
 
@@ -11317,7 +11488,10 @@ class Checker {
     }
     const binaryOp = COMPOUND_BINARY_OP[op];
     if (binaryOp === undefined) return;
-    this.checkArithOperands(binaryOp, placeType, valueType, span);
+    // The compound form never widens its place: only the value may widen up
+    // into the place's own type (`i64v += i32v` widens the value; `b += i32v`
+    // stays a refusal — the store back into the byte place would narrow).
+    this.checkArithOperands(binaryOp, placeType, valueType, span, undefined, stmt.value, true);
   }
 
   /**
@@ -11495,10 +11669,32 @@ class Checker {
       if (leftType.kind === "struct" || leftType.kind === "enum") {
         return this.checkOperatorBinary(expr, leftType, op, expected);
       }
-      if (
-        !typesEqual(leftType, rightType) ||
-        !(isNumeric(leftType) || leftType.kind === "prim")
-      ) {
+      if (!typesEqual(leftType, rightType)) {
+        // Mixed numeric widths compare through the lossless widening: the
+        // narrower side converts (byte+i32 -> i32, i32+i64 -> i64,
+        // byte+i64 -> i64, f32+f64 -> f64). No other mismatch compares —
+        // int with float never mixes implicitly.
+        const upLeft = isNumeric(leftType) && isNumeric(rightType) ? wideningTarget(leftType, rightType) : undefined;
+        if (upLeft !== undefined) {
+          this.noteRedundantWideningCast(expr.left, upLeft);
+          this.recordWidening(expr.left, leftType, upLeft);
+          return this.ctx.bool;
+        }
+        const upRight = isNumeric(leftType) && isNumeric(rightType) ? wideningTarget(rightType, leftType) : undefined;
+        if (upRight !== undefined) {
+          this.noteRedundantWideningCast(expr.right, upRight);
+          this.recordWidening(expr.right, rightType, upRight);
+          return this.ctx.bool;
+        }
+        this.error(
+          `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
+          resultSpan,
+        );
+        return { kind: "error" };
+      }
+      this.noteRedundantWideningCast(expr.left, leftType);
+      this.noteRedundantWideningCast(expr.right, rightType);
+      if (!(isNumeric(leftType) || leftType.kind === "prim")) {
         this.error(
           `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
           resultSpan,
@@ -11554,6 +11750,27 @@ class Checker {
           leftType.name === "char" &&
           rightType.name === "char");
       if (!comparable || !typesEqual(leftType, rightType)) {
+        // Mixed numeric widths order through the lossless widening: the
+        // narrower side converts, the comparison runs at the wider width.
+        // No other mismatch orders — int with float never mixes implicitly.
+        const upLeft =
+          comparable && !typesEqual(leftType, rightType)
+            ? wideningTarget(leftType, rightType)
+            : undefined;
+        if (upLeft !== undefined) {
+          this.noteRedundantWideningCast(expr.left, upLeft);
+          this.recordWidening(expr.left, leftType, upLeft);
+          return this.ctx.bool;
+        }
+        const upRight =
+          comparable && !typesEqual(leftType, rightType)
+            ? wideningTarget(rightType, leftType)
+            : undefined;
+        if (upRight !== undefined) {
+          this.noteRedundantWideningCast(expr.right, upRight);
+          this.recordWidening(expr.right, rightType, upRight);
+          return this.ctx.bool;
+        }
         // The Rust reflex `name < name` is refused (Rust's law too), so the
         // string-string refusal names the std answer instead of leaving the
         // newcomer at `text.compare`'s door unhinted — the survey's W-7
@@ -11571,6 +11788,8 @@ class Checker {
         );
         return { kind: "error" };
       }
+      this.noteRedundantWideningCast(expr.left, leftType);
+      this.noteRedundantWideningCast(expr.right, rightType);
       return this.ctx.bool;
     }
 
@@ -11605,7 +11824,7 @@ class Checker {
       return leftType.kind === "error" ? leftType : rightType;
     }
 
-    return this.checkArithOperands(op, leftType, rightType, resultSpan);
+    return this.checkArithOperands(op, leftType, rightType, resultSpan, expr.left, expr.right);
   }
 
   private checkCallExpr(expr: CallExpr, expected: RhoType | undefined): RhoType {
@@ -11868,7 +12087,7 @@ class Checker {
     for (let i = 0; i < count; i++) {
       const param = sig.params[i]!;
       const argType = this.checkExpr(allArgs[i]!, param.type);
-      this.unify(argType, param.type, allArgs[i]!.span, `argument ${i + 1} of '${name}'`);
+      this.unify(argType, param.type, allArgs[i]!.span, `argument ${i + 1} of '${name}'`, allArgs[i]!);
     }
     for (let i = count; i < allArgs.length; i++) {
       this.checkExpr(allArgs[i]!, undefined);
@@ -11916,7 +12135,7 @@ class Checker {
     }
     const sig = this.functions.get(mangled)!;
     const argType = this.checkExpr(expr.args[0]!, sig.params[0]!.type);
-    this.unify(argType, sig.params[0]!.type, expr.args[0]!.span, `argument 1 of '${head}::fromJson'`);
+    this.unify(argType, sig.params[0]!.type, expr.args[0]!.span, `argument 1 of '${head}::fromJson'`, expr.args[0]!);
     this.genericCalls.set(expr, mangled);
     return sig.returnType;
   }
@@ -12012,18 +12231,41 @@ class Checker {
       }
       return { kind: "error" };
     }
-    const accepted = arityMatches.filter((m) =>
-      m.sig.params.every((p, i) => {
+    // Every arity match ranks by how its parameters take the arguments:
+    // 0 for an exact type or a literal's re-inference, 1 when a slot takes
+    // the argument only through the lossless widening. Widening ranks BELOW
+    // an exact match, so an exact member beats a widening one; two members
+    // both reachable only by widening share the best rank and the ambiguity
+    // valve below refuses the call — resolution never widens its way to a
+    // silent winner.
+    const ranked: Array<{ member: OverloadMember; rank: number }> = [];
+    for (const m of arityMatches) {
+      let rank = 0;
+      let fits = true;
+      for (let i = 0; i < m.sig.params.length; i++) {
         const arg = expr.args[i]!;
+        const p = m.sig.params[i]!;
         if (arg.kind === "ClosureExpr" && arg.light !== undefined) {
           // A shape-only acceptance: the member's fn parameter must take the
           // closure's arity (the body's types decide nothing here — they
           // check under the winner, or the ambiguity valve names the fix).
-          return p.type.kind === "fn" && p.type.params.length === arg.params.length;
+          if (!(p.type.kind === "fn" && p.type.params.length === arg.params.length)) {
+            fits = false;
+            break;
+          }
+          continue;
         }
-        return this.overloadArgAccepts(arg, argTypes[i]!, p.type);
-      }),
-    );
+        const r = this.overloadArgRank(arg, argTypes[i]!, p.type);
+        if (r === undefined) {
+          fits = false;
+          break;
+        }
+        if (r > rank) rank = r;
+      }
+      if (fits) ranked.push({ member: m, rank });
+    }
+    const bestRank = ranked.length > 0 ? Math.min(...ranked.map((e) => e.rank)) : 0;
+    const accepted = ranked.filter((e) => e.rank === bestRank).map((e) => e.member);
     if (accepted.length === 0) {
       this.error(
         `no overload of '${set.name}' matches the argument types (${argTypes
@@ -12059,6 +12301,14 @@ class Checker {
         continue;
       }
       this.adaptOverloadArg(arg, winner.sig.params[i]!.type);
+      // A widening-accepted argument (the member won on rank 1) records its
+      // inserted widening after the literal re-inference had its chance.
+      const recorded = this.typeOf.get(arg);
+      const paramType = winner.sig.params[i]!.type;
+      if (recorded !== undefined && !typesEqual(recorded, paramType)) {
+        const up = wideningTarget(recorded, paramType);
+        if (up !== undefined) this.recordWidening(arg, recorded, up);
+      }
     }
     this.overloadCalls.set(expr, winner.mangled);
     return winner.sig.returnType;
@@ -12087,7 +12337,7 @@ class Checker {
     for (let i = 0; i < count; i++) {
       const param = sig.params[i]!;
       const argType = this.checkExpr(expr.args[i]!, param.type);
-      this.unify(argType, param.type, expr.args[i]!.span, `argument ${i + 1} of '${set.name}'`);
+      this.unify(argType, param.type, expr.args[i]!.span, `argument ${i + 1} of '${set.name}'`, expr.args[i]!);
     }
     for (let i = count; i < expr.args.length; i++) {
       this.checkExpr(expr.args[i]!, undefined);
@@ -12112,7 +12362,27 @@ class Checker {
    * position, and `None` takes any `Option[_]`.
    */
   private overloadArgAccepts(arg: Expr, recorded: RhoType, param: RhoType): boolean {
-    if (typesEqual(recorded, param)) return true;
+    return this.overloadArgRank(arg, recorded, param) !== undefined;
+  }
+
+  /**
+   * How a parameter slot ranks one argument under overload resolution:
+   * 0 for an exact type or a literal's re-inference (the boolean shape law
+   * below), 1 when the slot takes the recorded type only through the
+   * lossless widening, undefined when it refuses. The literal shapes keep
+   * their old acceptance reading verbatim — an unsuffixed literal adapts to
+   * any representable target, collection literals re-infer element-wise —
+   * so the rank only ADDS the widening answer for the values that already
+   * carry their final type.
+   */
+  private overloadArgRank(arg: Expr, recorded: RhoType, param: RhoType): number | undefined {
+    if (typesEqual(recorded, param)) return 0;
+    if (this.overloadArgShapeAccepts(arg, recorded, param)) return 0;
+    return wideningTarget(recorded, param) !== undefined ? 1 : undefined;
+  }
+
+  /** The literal-adaptation law an overload argument obeys (see overloadArgRank). */
+  private overloadArgShapeAccepts(arg: Expr, recorded: RhoType, param: RhoType): boolean {
     switch (arg.kind) {
       case "IntLitExpr":
         if (arg.suffix !== undefined) return false;
@@ -12190,19 +12460,7 @@ class Checker {
 
   /** The range law an unsuffixed integer literal obeys under target `name`. */
   private intLiteralFits(value: bigint, name: string): boolean {
-    switch (name) {
-      case "i32":
-        return value >= -2147483648n && value <= 4294967295n;
-      case "i64":
-        return value >= -9223372036854775808n && value <= 9223372036854775807n;
-      case "byte":
-        return value >= 0n && value <= 255n;
-      case "f32":
-      case "f64":
-        return true; // the expectation-driven check accepts any integer spelling
-      default:
-        return false;
-    }
+    return intFits(value, name);
   }
 
   /**
@@ -12290,7 +12548,7 @@ class Checker {
     for (let i = 0; i < count; i++) {
       const paramType = fnType.params[i]!;
       const argType = this.checkExpr(expr.args[i]!, paramType);
-      this.unify(argType, paramType, expr.args[i]!.span, `argument ${i + 1} of function call`);
+      this.unify(argType, paramType, expr.args[i]!.span, `argument ${i + 1} of function call`, expr.args[i]!);
     }
     for (let i = count; i < expr.args.length; i++) {
       this.checkExpr(expr.args[i]!, undefined);
@@ -12313,7 +12571,7 @@ class Checker {
     if (argType.kind === "error") return argType;
     const inner = expectedInner ?? argType;
     if (expectedInner !== undefined) {
-      this.unify(argType, expectedInner, expr.args[0]!.span, "Option.Some payload");
+      this.unify(argType, expectedInner, expr.args[0]!.span, "Option.Some payload", expr.args[0]!);
     }
     // The bare `Some(x)` construction infers the payload, so it never walks
     // the spelled-type site's check (`Option[...]` above). The group-aware
@@ -12359,7 +12617,7 @@ class Checker {
     if (resExpected !== undefined && resExpected.def.typeArgs?.length === 2) {
       okType = resExpected.def.typeArgs[0]!;
       errType = resExpected.def.typeArgs[1]!;
-      this.unify(argType, variant === "Ok" ? okType : errType, expr.args[0]!.span, `Result.${variant} payload`);
+      this.unify(argType, variant === "Ok" ? okType : errType, expr.args[0]!.span, `Result.${variant} payload`, expr.args[0]!);
     } else if (variant === "Ok") {
       okType = argType;
       errType = this.ctx.i32;
@@ -12458,15 +12716,17 @@ class Checker {
     }
     if (objectType.kind === "array") {
       const it = this.checkExpr(expr.index, this.ctx.i32);
-      this.unify(it, this.ctx.i32, expr.index.span, "Array index");
+      this.unify(it, this.ctx.i32, expr.index.span, "Array index", expr.index);
       this.indexSites.set(expr, { kind: "array_get", isMethod: true, typeArgs: [objectType.elem] });
       return objectType.elem;
     }
     if (objectType.kind === "bytes") {
       const it = this.checkExpr(expr.index, this.ctx.i32);
-      this.unify(it, this.ctx.i32, expr.index.span, "Bytes index");
+      this.unify(it, this.ctx.i32, expr.index.span, "Bytes index", expr.index);
       this.indexSites.set(expr, { kind: "bytes_get", isMethod: true });
-      return this.ctx.i32;
+      // The index read answers `byte` like `get` and `for b in bytes` (the
+      // element law — one element type across every read surface).
+      return this.ctx.byte;
     }
     if (isSlice(objectType)) {
       // The view's own element check (0 <= i < s.len, the kind-1 record) is
@@ -12475,7 +12735,7 @@ class Checker {
       // buffer does; a slice over Array[T] yields T (heap elements read as
       // fresh owning references through the owner, exactly like `a[i]`).
       const it = this.checkExpr(expr.index, this.ctx.i32);
-      this.unify(it, this.ctx.i32, expr.index.span, "Slice index");
+      this.unify(it, this.ctx.i32, expr.index.span, "Slice index", expr.index);
       this.indexSites.set(expr, { kind: "slice_get", isMethod: true, typeArgs: [objectType.def.slice.elem] });
       return objectType.def.slice.elem;
     }
@@ -12573,11 +12833,11 @@ class Checker {
     // only for uses after the view is built.
     const startType = this.checkExpr(expr.start, this.ctx.i32);
     if (startType.kind !== "error") {
-      this.unify(startType, this.ctx.i32, expr.start.span, "Slice start bound");
+      this.unify(startType, this.ctx.i32, expr.start.span, "Slice start bound", expr.start);
     }
     const endType = this.checkExpr(expr.end, this.ctx.i32);
     if (endType.kind !== "error") {
-      this.unify(endType, this.ctx.i32, expr.end.span, "Slice end bound");
+      this.unify(endType, this.ctx.i32, expr.end.span, "Slice end bound", expr.end);
     }
 
     // The source: an ordinary read (deferred-assignment and moved-use errors
@@ -13054,7 +13314,7 @@ class Checker {
       }
       if (methodName === "get" && expr.args.length === 1) {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.get index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.get index", expr.args[0]!);
         this.builtinCalls.set(expr, { kind: "array_get", isMethod: true, typeArgs: [recvType.elem] });
         return recvType.elem;
       }
@@ -13063,13 +13323,13 @@ class Checker {
         // but out-of-range access is undefined within the sandbox (the
         // documentation holds the contract; the checker only pins the shape).
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.getUnchecked index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.getUnchecked index", expr.args[0]!);
         this.builtinCalls.set(expr, { kind: "array_get_unchecked", isMethod: true, typeArgs: [recvType.elem] });
         return recvType.elem;
       }
       if (methodName === "set" && expr.args.length === 2) {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.set index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.set index", expr.args[0]!);
         const vt = this.checkExpr(expr.args[1]!, recvType.elem);
         this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.set value");
         this.builtinCalls.set(expr, { kind: "array_set", isMethod: true, typeArgs: [recvType.elem] });
@@ -13077,7 +13337,7 @@ class Checker {
       }
       if (methodName === "setUnchecked" && expr.args.length === 2) {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.setUnchecked index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.setUnchecked index", expr.args[0]!);
         const vt = this.checkExpr(expr.args[1]!, recvType.elem);
         this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.setUnchecked value");
         this.builtinCalls.set(expr, { kind: "array_set_unchecked", isMethod: true, typeArgs: [recvType.elem] });
@@ -13094,7 +13354,7 @@ class Checker {
       // lowerer stages).
       if (methodName === "insert" && expr.args.length === 2) {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.insert index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.insert index", expr.args[0]!);
         const vt = this.checkExpr(expr.args[1]!, recvType.elem);
         this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.insert value");
         this.builtinCalls.set(expr, { kind: "array_insert", isMethod: true, typeArgs: [recvType.elem] });
@@ -13106,7 +13366,7 @@ class Checker {
       // own empty law, generalized to the index spelled.
       if (methodName === "removeAt" && expr.args.length === 1) {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.removeAt index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.removeAt index", expr.args[0]!);
         this.builtinCalls.set(expr, { kind: "array_remove_at", isMethod: true, typeArgs: [recvType.elem] });
         return recvType.elem;
       }
@@ -13156,7 +13416,7 @@ class Checker {
       // traps and never grows.
       if (methodName === "truncate" && expr.args.length === 1) {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.truncate length");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.truncate length", expr.args[0]!);
         this.builtinCalls.set(expr, { kind: "array_truncate", isMethod: true, typeArgs: [recvType.elem] });
         return this.ctx.unit;
       }
@@ -13193,7 +13453,7 @@ class Checker {
           return { kind: "error" };
         }
         const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Array.${methodName} index`);
+        this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Array.${methodName} index`, expr.args[0]!);
         if (shape.store) {
           const vt = this.checkExpr(expr.args[1]!, this.ctx.v128);
           this.unify(vt, this.ctx.v128, expr.args[1]!.span, `Array.${methodName} value`);
@@ -13208,35 +13468,39 @@ class Checker {
       if (methodName === "push" && expr.args.length === 1) {
         const vt = this.checkExpr(expr.args[0]!, this.ctx.i32);
         if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
-          this.unify(vt, this.ctx.i32, expr.args[0]!.span, "Bytes.push value");
+          this.unify(vt, this.ctx.i32, expr.args[0]!.span, "Bytes.push value", expr.args[0]!);
         }
         this.builtinCalls.set(expr, { kind: "bytes_push", isMethod: true });
         return this.ctx.unit;
       }
       if (methodName === "get" && expr.args.length === 1) {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.get index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.get index", expr.args[0]!);
         this.builtinCalls.set(expr, { kind: "bytes_get", isMethod: true });
-        return this.ctx.i32;
+        // The read answers the buffer's ELEMENT type, `byte` — the same
+        // value `for b in bytes` binds — not a bare i32. Widening carries
+        // the value into any wider integer slot untouched.
+        return this.ctx.byte;
       }
       if (methodName === "getUnchecked" && expr.args.length === 1) {
         // The explicit escape hatch from bounds checking: same shape as get,
         // but out-of-range access is undefined within the sandbox (the
         // documentation holds the contract; the checker only pins the shape).
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.getUnchecked index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.getUnchecked index", expr.args[0]!);
         this.builtinCalls.set(expr, { kind: "bytes_get_unchecked", isMethod: true });
-        return this.ctx.i32;
+        // The unchecked read answers `byte` like `get` (the element law).
+        return this.ctx.byte;
       }
       if (methodName === "set" && expr.args.length === 2) {
         // The write law is push's own: an i32 stores its low eight bits, a
         // `byte` rides as the already-masked word, anything else is reported
         // against i32.
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.set index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.set index", expr.args[0]!);
         const vt = this.checkExpr(expr.args[1]!, this.ctx.i32);
         if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
-          this.unify(vt, this.ctx.i32, expr.args[1]!.span, "Bytes.set value");
+          this.unify(vt, this.ctx.i32, expr.args[1]!.span, "Bytes.set value", expr.args[1]!);
         }
         this.builtinCalls.set(expr, { kind: "bytes_set", isMethod: true });
         return this.ctx.unit;
@@ -13248,10 +13512,10 @@ class Checker {
         // The value law is set's own: an i32 stores its low eight bits, a
         // `byte` rides as the already-masked word.
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.setUnchecked index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.setUnchecked index", expr.args[0]!);
         const vt = this.checkExpr(expr.args[1]!, this.ctx.i32);
         if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
-          this.unify(vt, this.ctx.i32, expr.args[1]!.span, "Bytes.setUnchecked value");
+          this.unify(vt, this.ctx.i32, expr.args[1]!.span, "Bytes.setUnchecked value", expr.args[1]!);
         }
         this.builtinCalls.set(expr, { kind: "bytes_set_unchecked", isMethod: true });
         return this.ctx.unit;
@@ -13280,7 +13544,7 @@ class Checker {
           return { kind: "error" };
         }
         const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Bytes.${methodName} byte index`);
+        this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Bytes.${methodName} byte index`, expr.args[0]!);
         if (shape.store) {
           const vt = this.checkExpr(expr.args[1]!, this.ctx.v128);
           this.unify(vt, this.ctx.v128, expr.args[1]!.span, `Bytes.${methodName} value`);
@@ -13309,19 +13573,19 @@ class Checker {
         // header stays the truth about the region's life (documented
         // contract; the checker pins only the shape).
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Slice.getUnchecked index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Slice.getUnchecked index", expr.args[0]!);
         this.builtinCalls.set(expr, { kind: "slice_get_unchecked", isMethod: true, typeArgs: [elem] });
         return elem;
       }
       if (methodName === "setUnchecked" && expr.args.length === 2) {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Slice.setUnchecked index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Slice.setUnchecked index", expr.args[0]!);
         if (elem.kind === "prim" && elem.name === "byte") {
           // The write law is Bytes.set's own: an i32 stores its low eight
           // bits, a `byte` rides as the already-masked word.
           const vt = this.checkExpr(expr.args[1]!, this.ctx.i32);
           if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
-            this.unify(vt, this.ctx.i32, expr.args[1]!.span, "Slice.setUnchecked value");
+            this.unify(vt, this.ctx.i32, expr.args[1]!.span, "Slice.setUnchecked value", expr.args[1]!);
           }
         } else {
           const vt = this.checkExpr(expr.args[1]!, elem);
@@ -13464,7 +13728,7 @@ class Checker {
       // None, never a trap.
       if (methodName === "charAt" && expr.args.length === 1) {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "String.charAt index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "String.charAt index", expr.args[0]!);
         const optType = this.ctx.getOrCreateOption(this.ctx.char);
         this.builtinCalls.set(expr, { kind: "str_char_at", isMethod: true, optionType: optType });
         return optType;
@@ -13894,7 +14158,7 @@ class Checker {
     for (let i = 0; i < count; i++) {
       const param = sig.params[i + 1]!;
       const argType = this.checkExpr(allArgs[i]!, param.type);
-      this.unify(argType, param.type, allArgs[i]!.span, `argument ${i + 1} of '${methodName}'`);
+      this.unify(argType, param.type, allArgs[i]!.span, `argument ${i + 1} of '${methodName}'`, allArgs[i]!);
     }
     for (let i = count; i < allArgs.length; i++) {
       this.checkExpr(allArgs[i]!, undefined);
@@ -14324,7 +14588,7 @@ class Checker {
       const paramType = this.resolveTypeExpr(req.params[i + 1]!.type);
       paramTypes.push(paramType);
       const argType = this.checkExpr(expr.args[i]!, paramType);
-      this.unify(argType, paramType, expr.args[i]!.span, `argument ${i + 1} of '${req.name}'`);
+      this.unify(argType, paramType, expr.args[i]!.span, `argument ${i + 1} of '${req.name}'`, expr.args[i]!);
     }
     for (let i = count; i < expr.args.length; i++) {
       this.checkExpr(expr.args[i]!, undefined);
@@ -14410,7 +14674,7 @@ class Checker {
         return argError();
       }
       const ft = this.checkExpr(expr.args[0]!, payloadType);
-      this.unify(ft, payloadType, expr.args[0]!.span, `unwrapOr fallback (${base} payload)`);
+      this.unify(ft, payloadType, expr.args[0]!.span, `unwrapOr fallback (${base} payload)`, expr.args[0]!);
       this.builtinCalls.set(expr, { kind: "enum_method", isMethod: true, enumMethod: "unwrapOr" });
       return payloadType;
     }
@@ -14621,7 +14885,7 @@ class Checker {
     elemExpected: RhoType | undefined,
   ): { elem: RhoType; tabulate: boolean } | undefined {
     const countType = this.checkExpr(countArg, this.ctx.i32);
-    this.unify(countType, this.ctx.i32, countArg.span, "Array.new count");
+    this.unify(countType, this.ctx.i32, countArg.span, "Array.new count", countArg);
     // A closure argument is the tabulate spelling by shape; a fn-typed value
     // (a local holding a closure or a first-class fn) tabulates the same way,
     // so both overloads share the "call it per index" reading and no fill of
@@ -14804,7 +15068,7 @@ class Checker {
         if (expr.args.length === 1) {
           const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
           const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
-          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Array.new capacity");
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Array.new capacity", expr.args[0]!);
           this.builtinCalls.set(expr, { kind: "array_new_cap", isMethod: false, typeArgs: [elem] });
           return { kind: "array", elem };
         }
@@ -14838,7 +15102,7 @@ class Checker {
           const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
           const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
           const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
-          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Map.new capacity");
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Map.new capacity", expr.args[0]!);
           this.builtinCalls.set(expr, { kind: "map_new_cap", isMethod: false, typeArgs: [key, val] });
           return { kind: "map", key, val };
         }
@@ -14858,7 +15122,7 @@ class Checker {
         if (expr.args.length === 1) {
           const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
           const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
-          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Set.new capacity");
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Set.new capacity", expr.args[0]!);
           this.builtinCalls.set(expr, { kind: "set_new_cap", isMethod: false, typeArgs: [elem] });
           return { kind: "set", elem };
         }
@@ -14906,13 +15170,13 @@ class Checker {
         }
         if (expr.args.length === 1) {
           const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
-          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Bytes.new capacity");
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Bytes.new capacity", expr.args[0]!);
           this.builtinCalls.set(expr, { kind: "bytes_new_cap", isMethod: false });
           return this.ctx.bytes;
         }
         if (expr.args.length === 2) {
           const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
-          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Bytes.new count");
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Bytes.new count", expr.args[0]!);
           const ft = this.checkExpr(expr.args[1]!, this.ctx.byte);
           this.unify(ft, this.ctx.byte, expr.args[1]!.span, "Bytes.new fill");
           this.builtinCalls.set(expr, { kind: "bytes_new_fill", isMethod: false });
@@ -15114,7 +15378,7 @@ class Checker {
           return { kind: "error" };
         }
         const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[1]!.span, "array_get index");
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "array_get index", expr.args[1]!);
         this.builtinCalls.set(expr, { kind: "array_get", isMethod: false, typeArgs: [at.elem] });
         return at.elem;
       }
@@ -15129,7 +15393,7 @@ class Checker {
           return { kind: "error" };
         }
         const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[1]!.span, "array_set index");
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "array_set index", expr.args[1]!);
         const vt = this.checkExpr(expr.args[2]!, at.elem);
         this.unify(vt, at.elem, expr.args[2]!.span, "array_set value");
         this.builtinCalls.set(expr, { kind: "array_set", isMethod: false, typeArgs: [at.elem] });
@@ -15166,7 +15430,7 @@ class Checker {
         this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_push receiver");
         const vt = this.checkExpr(expr.args[1]!, this.ctx.i32);
         if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
-          this.unify(vt, this.ctx.i32, expr.args[1]!.span, "bytes_push value");
+          this.unify(vt, this.ctx.i32, expr.args[1]!.span, "bytes_push value", expr.args[1]!);
         }
         this.builtinCalls.set(expr, { kind: "bytes_push", isMethod: false });
         return this.ctx.unit;
@@ -15179,9 +15443,10 @@ class Checker {
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
         this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_get receiver");
         const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[1]!.span, "bytes_get index");
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "bytes_get index", expr.args[1]!);
         this.builtinCalls.set(expr, { kind: "bytes_get", isMethod: false });
-        return this.ctx.i32;
+        // The primitive answers `byte` like the method surface (element law).
+        return this.ctx.byte;
       }
       case "bytes_set": {
         if (expr.args.length !== 3) {
@@ -15191,11 +15456,11 @@ class Checker {
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
         this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_set receiver");
         const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[1]!.span, "bytes_set index");
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "bytes_set index", expr.args[1]!);
         // push's value law: i32 stores its low eight bits, byte rides masked.
         const vt = this.checkExpr(expr.args[2]!, this.ctx.i32);
         if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
-          this.unify(vt, this.ctx.i32, expr.args[2]!.span, "bytes_set value");
+          this.unify(vt, this.ctx.i32, expr.args[2]!.span, "bytes_set value", expr.args[2]!);
         }
         this.builtinCalls.set(expr, { kind: "bytes_set", isMethod: false });
         return this.ctx.unit;
@@ -15438,7 +15703,7 @@ class Checker {
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
         this.unify(st, this.ctx.string, expr.args[0]!.span, "str_char_at argument");
         const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[1]!.span, "str_char_at index");
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "str_char_at index", expr.args[1]!);
         const optType = this.ctx.getOrCreateOption(this.ctx.char);
         this.builtinCalls.set(expr, { kind: "str_char_at", isMethod: false, optionType: optType });
         return optType;
@@ -15907,7 +16172,7 @@ class Checker {
       const count = Math.min(expr.args.length, payloads.length);
       for (let i = 0; i < count; i++) {
         const argType = this.checkExpr(expr.args[i]!, payloads[i]);
-        this.unify(argType, payloads[i]!, expr.args[i]!.span, `payload ${i + 1} of '${info.def.name}.${variant.name}'`);
+        this.unify(argType, payloads[i]!, expr.args[i]!.span, `payload ${i + 1} of '${info.def.name}.${variant.name}'`, expr.args[i]!);
       }
       for (let i = count; i < expr.args.length; i++) {
         this.checkExpr(expr.args[i]!, undefined);
@@ -16596,7 +16861,7 @@ class Checker {
           preChecked !== undefined && preChecked.has(field.value)
             ? this.typeOf.get(field.value) ?? { kind: "error" as const }
             : this.checkExpr(field.value, defField.type);
-        this.unify(valueType, defField.type, field.value.span, `field '${field.name}'`);
+        this.unify(valueType, defField.type, field.value.span, `field '${field.name}'`, field.value);
       }
     }
 
@@ -16941,6 +17206,12 @@ class Checker {
     }
 
     if (block.tail !== undefined) {
+      // The tail IS the block's value (a function's implicit return among
+      // the rest), so the slot law applies: a tail whose type widens into
+      // `expected` records the widening, and the block ANSWERS the expected
+      // type — every enclosing check then sees the wider width and the
+      // widening never stacks (an if arm's tail widened to the branch's
+      // expected type leaves the if itself exactly typed).
       if (dead) {
         if (deadFlow === undefined) deadFlow = new Set(this.assignedFlow);
         const live = this.assignedFlow;
@@ -16951,7 +17222,11 @@ class Checker {
         resultType = this.checkExpr(block.tail, expected);
       }
       if (expected !== undefined && resultType.kind !== "error") {
-        this.unify(resultType, expected, block.tail.span, context);
+        const unified = this.unify(resultType, expected, block.tail.span, context, block.tail);
+        // A widening (or exact) answer re-types the block; a refusal keeps
+        // the raw type so the caller's own diagnostics (the discarded-if
+        // warning among them) still see the written value's type.
+        if (unified.kind !== "error") resultType = unified;
       }
     } else if (blockDiverges(block)) {
       resultType = expected ?? this.ctx.unit;
@@ -17914,20 +18189,11 @@ class Checker {
         `a range over ${expected.name} requires integer literal endpoints`,
       );
     }
-    const outOfRange = (lit: IntLitExpr): boolean => {
-      if (expected.name === "i32") return lit.value < -2147483648n || lit.value > 4294967295n;
-      if (expected.name === "byte") return lit.value < 0n || lit.value > 255n;
-      return false;
-    };
+    const outOfRange = (lit: IntLitExpr): boolean =>
+      expected.name !== "i64" && !intFits(lit.value, expected.name);
     for (const lit of [start, end]) {
       if (outOfRange(lit)) {
-        this.error(
-          expected.name === "byte"
-            ? `integer literal ${lit.raw} is out of range for byte (0..255)`
-            : `integer literal ${lit.raw} is out of range for i32`,
-          lit.span,
-          "E0204",
-        );
+        this.error(intRangeMessage(lit.raw, expected.name), lit.span, "E0204");
       }
     }
     const lo = expected.name === "i64" ? start.value : Number(start.value);
@@ -17960,11 +18226,11 @@ class Checker {
     switch (lit.kind) {
       case "IntLitExpr": {
         if (expected.name === "i32" || expected.name === "i64" || expected.name === "byte") {
-          if (expected.name === "i32" && (lit.value < -2147483648n || lit.value > 4294967295n)) {
-            this.error(`integer literal ${lit.raw} is out of range for i32`, lit.span, "E0204");
+          if (expected.name === "i32" && !intFits(lit.value, "i32")) {
+            this.error(intRangeMessage(lit.raw, "i32"), lit.span, "E0204");
           }
-          if (expected.name === "byte" && (lit.value < 0n || lit.value > 255n)) {
-            this.error(`integer literal ${lit.raw} is out of range for byte (0..255)`, lit.span, "E0204");
+          if (expected.name === "byte" && !intFits(lit.value, "byte")) {
+            this.error(intRangeMessage(lit.raw, "byte"), lit.span, "E0204");
           }
           return { kind: "lit", type: expected, lit, key: `${expected.name}:${lit.value}` };
         }
@@ -18220,7 +18486,7 @@ class Checker {
     const initType = this.checkExpr(stmt.init, annotated);
     const bindingType = annotated ?? initType;
     if (annotated !== undefined) {
-      this.unify(initType, annotated, stmt.init.span, `initializing '${stmt.name}'`);
+      this.unify(initType, annotated, stmt.init.span, `initializing '${stmt.name}'`, stmt.init);
     }
     this.localTypes.set(stmt, bindingType);
     this.declareLocal(stmt.name, bindingType, stmt.isMut, stmt.nameSpan, stmt);
@@ -18740,7 +19006,7 @@ class Checker {
           return this.ctx.unit;
         }
         const valueType = this.checkExpr(stmt.value, local.type);
-        this.unify(valueType, local.type, stmt.value.span, `assigning to '${stmt.target.name}'`);
+        this.unify(valueType, local.type, stmt.value.span, `assigning to '${stmt.target.name}'`, stmt.value);
         // The outlives law, at the one binding shape that can break it: a
         // slice value bound into a binding whose scope is SHALLOWER than the
         // value's owner scope. The view would outlive the owner's scope and
@@ -18816,7 +19082,7 @@ class Checker {
         if (stmt.op === "=") {
           const vt = this.checkExpr(stmt.value, this.ctx.i32);
           if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
-            this.unify(vt, this.ctx.i32, stmt.value.span, "assigning to a Bytes element");
+            this.unify(vt, this.ctx.i32, stmt.value.span, "assigning to a Bytes element", stmt.value);
           }
           return this.ctx.unit;
         }
@@ -18893,7 +19159,7 @@ class Checker {
           if (elem.kind === "prim" && elem.name === "byte") {
             const vt = this.checkExpr(stmt.value, this.ctx.i32);
             if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
-              this.unify(vt, this.ctx.i32, stmt.value.span, "assigning to a Bytes-view element");
+              this.unify(vt, this.ctx.i32, stmt.value.span, "assigning to a Bytes-view element", stmt.value);
             }
           } else {
             const vt = this.checkExpr(stmt.value, elem);
@@ -18996,7 +19262,7 @@ class Checker {
     }
     if (stmt.op === "=") {
       const valueType = this.checkExpr(stmt.value, field.type);
-      this.unify(valueType, field.type, stmt.value.span, `assigning to field '${fieldTarget.field}'`);
+      this.unify(valueType, field.type, stmt.value.span, `assigning to field '${fieldTarget.field}'`, stmt.value);
       return this.ctx.unit;
     }
     // Compound assignment: same operand rule as the binary operator.
@@ -19329,7 +19595,7 @@ class Checker {
       return this.ctx.unit;
     }
     const valueType = this.checkExpr(stmt.value, retType);
-    this.unify(valueType, retType, stmt.value.span, "return value");
+    this.unify(valueType, retType, stmt.value.span, "return value", stmt.value);
     return this.ctx.unit;
   }
 
@@ -19471,6 +19737,58 @@ function firstUnsupportedTupleElem(def: StructDef): RhoType | undefined {
  * (element comparisons inside a synthesized comparison are not wired for
  * user impls — the tuple law's own boundary, mirrored here).
  */
+/**
+ * The integer literal range law: the signed ranges, with no wrap window. A
+ * literal — a leading '-' folded in by the parser — must fit its type's
+ * signed domain: i32 -2147483648..2147483647, i64's full domain, byte
+ * 0..255. The old i32 window that accepted 0..4294967295 and wrapped
+ * `2147483648` into `-2147483648` silently is gone; hex bit patterns wait
+ * for the unsigned types.
+ */
+const I32_MIN = -2147483648n;
+const I32_MAX = 2147483647n;
+const I64_MIN = -9223372036854775808n;
+const I64_MAX = 9223372036854775807n;
+const BYTE_MAX = 255n;
+const I32_RANGE_TEXT = "-2147483648..2147483647";
+const I64_RANGE_TEXT = "-9223372036854775808..9223372036854775807";
+
+/** True when `value` (a unary minus folded in, so possibly negative) fits `name`'s range. */
+function intFits(value: bigint, name: string): boolean {
+  switch (name) {
+    case "i32":
+      return value >= I32_MIN && value <= I32_MAX;
+    case "i64":
+      return value >= I64_MIN && value <= I64_MAX;
+    case "byte":
+      return value >= 0n && value <= BYTE_MAX;
+    case "f32":
+    case "f64":
+      return true; // the expectation-driven check accepts any integer spelling
+    default:
+      return false;
+  }
+}
+
+/** The out-of-range message for `name`: it names the range the code refuses. */
+function intRangeMessage(raw: string, name: string): string {
+  const range = name === "i32" ? I32_RANGE_TEXT : name === "i64" ? I64_RANGE_TEXT : "0..255";
+  return `integer literal ${raw} is out of range for ${name} (${range})`;
+}
+
+/**
+ * The clause the mismatched-operand error appends when the pair is an
+ * integer with a float: no widening edge crosses the int/float line, so the
+ * refusal names the explicit spellings instead of leaving the newcomer at
+ * the cast's door unhinted.
+ */
+function intFloatMixHint(left: RhoType, right: RhoType): string {
+  const mixed = (isIntLike(left) && isFloatLike(right)) || (isFloatLike(left) && isIntLike(right));
+  return mixed
+    ? " — integers and floats never mix implicitly; cast one side with 'as' first"
+    : "";
+}
+
 function firstUnsupportedEqElem(t: RhoType): RhoType | undefined {
   switch (t.kind) {
     case "prim":
@@ -20389,6 +20707,8 @@ export function checkModule(
     compoundAssignCalls: checker.compoundAssignCalls,
     overloadCalls: checker.overloadCalls,
     defaultArgs: checker.defaultArgs,
+    widenings: checker.widenings,
+    redundantCasts: checker.redundantCasts,
     collectionEqs: checker.collectionEqs,
     collectionCmps: checker.collectionCmps,
     flow: checker.flow,

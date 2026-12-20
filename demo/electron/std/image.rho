@@ -142,6 +142,21 @@
 /// the same bytes always yield the same image, bytes or error; no input
 /// traps, and every run is leak-free (the test drivers end at zero live
 /// objects).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/image";
+///
+/// fn main() -> i32 {
+///   // Half opacity quantizes up; stacking a full cover over a partial
+///   // one composes exactly — the source's 255 wins the product's
+///   // rounding and the answer is the partial coverage itself.
+///   println(image.alphaOf(0.5));
+///   println(image.combineAlpha(255, 190));
+///   0
+/// }
+/// ```
 
 // THE ROW COPIES. One pixel run moves whole AND lands in an already-sized
 // buffer: the PNG defilter's row fetch (16-byte std/simd windows into `cur`,
@@ -161,6 +176,7 @@
 import "bytesio.rho";
 import "hash.rho";
 import "inflate.rho";
+import "math.rho";
 import "simd.rho";
 
 // ------------------------------------------------------------- errors --
@@ -195,6 +211,17 @@ pub fn errPos(e: ImageErr) -> i32 {
     ImageErr.Unsupported(_, p) => p,
     ImageErr.Corrupt(_, p) => p,
     ImageErr.BadArgs(_, p) => p,
+  }
+}
+
+/// The zlib boundary, spelled once: `?` carries a std/inflate refusal
+/// into this unit's own error type through the compiler's From
+/// conversion (spec/style.md's error convention) — the decompressor's
+/// message and its offset ride the `Corrupt` variant, so a truncated
+/// zlib stream reports like any other corrupt raster.
+impl From[inflate.InflateErr] for ImageErr {
+  fn from(e: inflate.InflateErr) -> ImageErr {
+    return ImageErr.Corrupt(e.msg, e.pos);
   }
 }
 
@@ -258,19 +285,6 @@ pub fn pixelsEqual(a: Image, b: Image) -> bool {
 /// quantize rule every alpha path in this unit shares.
 ///
 /// # Example
-///
-/// ```rho
-/// import "std/image";
-///
-/// fn main() -> i32 {
-///   // Half opacity quantizes up; stacking a full cover over a partial
-///   // one composes exactly — the source's 255 wins the product's
-///   // rounding and the answer is the partial coverage itself.
-///   println(image.alphaOf(0.5));
-///   println(image.combineAlpha(255, 190));
-///   0
-/// }
-/// ```
 ///
 /// Prints `128` — half opacity quantizes up — and `190`.
 pub fn alphaOf(op: f64) -> i32 {
@@ -337,7 +351,7 @@ pub fn maskGet(m: Mask, x: i32, y: i32) -> i32 {
   if x < 0 || y < 0 || x >= m.w || y >= m.h {
     return 0;
   }
-  m.cov[y * m.w + x]
+  m.cov[y * m.w + x] as i32
 }
 
 /// Write one coverage byte at (x, y), clamped into 0..255 (no wrap
@@ -347,7 +361,7 @@ pub fn maskSet(mut m: Mask, x: i32, y: i32, v: i32) {
   if x < 0 || y < 0 || x >= m.w || y >= m.h {
     return;
   }
-  m.cov[y * m.w + x] = clampCh(v);
+  m.cov[y * m.w + x] = math.clamp(v, 0, 255);
 }
 
 /// The union compose of two same-sized masks: pixel k's coverage is
@@ -362,8 +376,8 @@ pub fn maskOver(a: Mask, b: Mask) -> Result[Mask, ImageErr] {
   let n = a.w * a.h;
   let mut i = 0;
   while i < n {
-    let va = a.cov[i];
-    let vb = b.cov[i];
+    let va = a.cov[i] as i32;
+    let vb = b.cov[i] as i32;
     out.cov[i] = if va > vb {
       va
     } else {
@@ -422,19 +436,6 @@ pub fn rgbaNew(w: i32, h: i32) -> Rgba {
 // up front the pushes never reallocate (the known-size-builder law).
 fn blankRgba(w: i32, h: i32) -> Rgba {
   Rgba { w, h, pixels: Bytes.new(w * h * 4) }
-}
-
-// One channel clamped into 0..255 (no wrap surprise — the paint laws).
-fn clampCh(v: i32) -> i32 {
-  if v < 0 {
-    0
-  } else {
-    if v > 255 {
-      255
-    } else {
-      v
-    }
-  }
 }
 
 // One contribution capped at 255 (the additive op's saturation law).
@@ -547,11 +548,17 @@ pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
   let n = src.w * src.h;
   let mut i = 0;
   while i < n {
-    let sa = src.pixels[i * 4 + 3];
-    out.pixels.push(sat255(dst.pixels[i * 4] + (src.pixels[i * 4] * sa + 127) / 255));
-    out.pixels.push(sat255(dst.pixels[i * 4 + 1] + (src.pixels[i * 4 + 1] * sa + 127) / 255));
-    out.pixels.push(sat255(dst.pixels[i * 4 + 2] + (src.pixels[i * 4 + 2] * sa + 127) / 255));
-    out.pixels.push(sat255(dst.pixels[i * 4 + 3] + sa));
+    // The blend math runs in i32: the bytes widen explicitly, because a
+    // byte * byte product would mask to its low 8 bits mid-formula.
+    let sa = src.pixels[i * 4 + 3] as i32;
+    out.pixels.push(sat255(dst.pixels[i * 4] as i32 + (src.pixels[i * 4] as i32 * sa + 127) / 255));
+    out.pixels.push(
+      sat255(dst.pixels[i * 4 + 1] as i32 + (src.pixels[i * 4 + 1] as i32 * sa + 127) / 255),
+    );
+    out.pixels.push(
+      sat255(dst.pixels[i * 4 + 2] as i32 + (src.pixels[i * 4 + 2] as i32 * sa + 127) / 255),
+    );
+    out.pixels.push(sat255(dst.pixels[i * 4 + 3] as i32 + sa));
     i += 1;
   }
   Result.Ok(out)
@@ -564,7 +571,7 @@ pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
 /// the identity, 255 clears every alpha to 0. Fresh surface; the
 /// argument's pixels are untouched.
 pub fn erase(img: Rgba, amount: i32) -> Rgba {
-  let amt = clampCh(amount);
+  let amt = math.clamp(amount, 0, 255);
   let mut out = blankRgba(img.w, img.h);
   let n = img.w * img.h;
   let mut i = 0;
@@ -590,10 +597,10 @@ pub fn erase(img: Rgba, amount: i32) -> Rgba {
 /// the paint path's law, std/geom's fills' own — and the answer counts
 /// the pixels written.
 pub fn maskOnto(mut dst: Rgba, m: Mask, x0: i32, y0: i32, r: i32, g: i32, b: i32, a: i32) -> i32 {
-  let rr = clampCh(r);
-  let gg = clampCh(g);
-  let bb = clampCh(b);
-  let aa = clampCh(a);
+  let rr = math.clamp(r, 0, 255);
+  let gg = math.clamp(g, 0, 255);
+  let bb = math.clamp(b, 0, 255);
+  let aa = math.clamp(a, 0, 255);
   // The mask's window on the surface, clipped once (no per-pixel bounds
   // work): rows first, then columns.
   let mut my = 0;
@@ -643,7 +650,7 @@ pub fn maskOnto(mut dst: Rgba, m: Mask, x0: i32, y0: i32, r: i32, g: i32, b: i32
 
 // Big-endian scalar readers/writers; the caller bounds-checks first.
 fn be32At(b: Bytes, i: i32) -> i32 {
-  b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]
+  b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3] as i32
 }
 
 fn pushBe32(mut out: Bytes, v: i32) {
@@ -685,18 +692,6 @@ fn pushDec(mut out: Bytes, v: i32) {
 // every negative lands on 0). The one byte-rounding rule all the ops share.
 fn clampByte(v: f64) -> i32 {
   (v + 0.5) as byte as i32
-}
-
-fn clampi(v: i32, lo: i32, hi: i32) -> i32 {
-  if v < lo {
-    lo
-  } else {
-    if v > hi {
-      hi
-    } else {
-      v
-    }
-  }
 }
 
 // The Paeth predictor, RFC 2083 6.6: nearest of a/b/c to p = a + b - c,
@@ -741,16 +736,6 @@ fn channelsOf(colorType: i32) -> i32 {
     3 => 1,
     4 => 2,
     _ => 4,
-  }
-}
-
-// Inflate the concatenated IDAT payload, mapping an InflateErr onto the
-// decoder's own error type so `?` can carry it (a plain `?` cannot cross
-// the two error types).
-fn inflateIdat(z: Bytes) -> Result[Bytes, ImageErr] {
-  match inflate.inflateZlib(z) {
-    Result.Ok(b) => Result.Ok(b),
-    Result.Err(e) => Result.Err(ImageErr.Corrupt(e.msg, e.pos)),
   }
 }
 
@@ -980,9 +965,10 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
     return Result.Err(ImageErr.BadChunk("missing plte", pos));
   }
   // The zlib stream: one, whole, Adler-32-verified (std/inflate's law).
-  // The error rides the decoder's own type: an InflateErr's message and
-  // IDAT-relative offset become Corrupt's payload (module header's law).
-  let inflated = inflateIdat(idat)?;
+  // The error rides the decoder's own type: the From[InflateErr] bridge
+  // turns an InflateErr's message and IDAT-relative offset into Corrupt's
+  // payload (module header's law).
+  let inflated = inflate.inflateZlib(idat)?;
   // The inflated size is pinned before any pixel is produced. i64 math, so
   // an IHDR claiming a row wider than i32 cannot wrap its way past the check.
   let channels = channelsOf(colorType);
@@ -1051,7 +1037,7 @@ fn defilterRow(
         x = 0;
         while x < rowBytesI {
           let left = if x >= bpp {
-            cur[x - bpp]
+            cur[x - bpp] as i32
           } else {
             0
           };
@@ -1063,12 +1049,12 @@ fn defilterRow(
           x = 0;
           while x < rowBytesI {
             let left = if x >= bpp {
-              cur[x - bpp]
+              cur[x - bpp] as i32
             } else {
               0
             };
             cur[x] = cur[x] + paethPredictor(left, prev[x], if x >= bpp {
-              prev[x - bpp]
+              prev[x - bpp] as i32
             } else {
               0
             });
@@ -1078,7 +1064,7 @@ fn defilterRow(
       }
     }
   }
-  ft
+  ft as i32
 }
 
 // The defilter + RGB8 conversion walk decodePng answers through: two
@@ -1206,7 +1192,7 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
             out.pixels.push(p.palette[idx + 1]);
             out.pixels.push(p.palette[idx + 2]);
             out.pixels.push(if cur[x] < p.trns.len() {
-              p.trns[cur[x]]
+              p.trns[cur[x]] as i32
             } else {
               255
             });
@@ -1279,7 +1265,7 @@ fn pushChunk(out: Bytes, tag: string, body: Bytes) {
 ///   // The encoder's bytes are a pure function of the pixels, and the
 ///   // strict decoder reads them back to the exact same buffer — the
 ///   // round trip, bit for bit.
-///   let img = image.newImage(2, 1);
+///   let mut img = image.newImage(2, 1);
 ///   img.pixels[0] = 255;
 ///   img.pixels[1] = 128;
 ///   img.pixels[2] = 0;
@@ -1530,7 +1516,7 @@ pub fn writePpm(img: Image) -> Bytes {
 /// fn main() -> i32 {
 ///   // (100*299 + 20*587 + 10*114) / 1000 = 42, truncating, stored in
 ///   // all three channels of a FRESH image (the input is untouched).
-///   let img = image.newImage(1, 1);
+///   let mut img = image.newImage(1, 1);
 ///   img.pixels[0] = 100;
 ///   img.pixels[1] = 20;
 ///   img.pixels[2] = 10;
@@ -1546,9 +1532,9 @@ pub fn toGray(img: Image) -> Image {
   let n = img.width * img.height;
   let mut i = 0;
   while i < n {
-    let r = img.pixels[i * 3];
-    let g = img.pixels[i * 3 + 1];
-    let b = img.pixels[i * 3 + 2];
+    let r = img.pixels[i * 3] as i32;
+    let g = img.pixels[i * 3 + 1] as i32;
+    let b = img.pixels[i * 3 + 2] as i32;
     let y = (r * 299 + g * 587 + b * 114) / 1000;
     out.pixels.push(y);
     out.pixels.push(y);
@@ -1590,7 +1576,7 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
     };
     let x0 = sc as i32;
     xs0.push(x0);
-    xs1.push(clampi(x0 + 1, 0, img.width - 1));
+    xs1.push(math.clamp(x0 + 1, 0, img.width - 1));
     fx.push(sc - x0 as f64);
     x += 1;
   }
@@ -1607,7 +1593,7 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
       }
     };
     let y0 = sc as i32;
-    let y1 = clampi(y0 + 1, 0, img.height - 1);
+    let y1 = math.clamp(y0 + 1, 0, img.height - 1);
     let fy = sc - y0 as f64;
     let row0 = y0 * img.width * 3;
     let row1 = y1 * img.width * 3;
@@ -1711,10 +1697,10 @@ pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
         let mut acc: f32 = 0.0;
         let mut ky = 0;
         while ky < 3 {
-          let ny = clampi(y + ky - 1, 0, img.height - 1);
+          let ny = math.clamp(y + ky - 1, 0, img.height - 1);
           let mut kx = 0;
           while kx < 3 {
-            let nx = clampi(x + kx - 1, 0, img.width - 1);
+            let nx = math.clamp(x + kx - 1, 0, img.width - 1);
             acc += kernel[ky * 3 + kx] * img.pixels[(ny * img.width + nx) * 3 + c] as f32;
             kx += 1;
           }

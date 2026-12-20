@@ -1903,7 +1903,7 @@ fn writeString(s: Bytes, out: Bytes) {
                     pushChar(out, '0');
                     pushChar(out, '0');
                     pushChar(out, hexChar(c >> 4 & 0xF));
-                    pushChar(out, hexChar(c & 0xF));
+                    pushChar(out, hexChar(c as i32 & 0xF));
                   } else {
                     // Bytes >= 0x20 (including UTF-8 multibyte) pass through.
                     pushChar(out, c as byte as char);

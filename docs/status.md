@@ -343,7 +343,9 @@ registry disagree, so the page cannot drift from the probes.
 
 ## lit
 
-- `lit/i32-wrap-window`
+- `lit/i32-wrap-window-reject`
+- `lit/i32-min-spells-directly`
+- `lit/i64-min-spells-directly`
 - `lit/map-literal-eq-builtin`
 - `lit/array-literal-push-law`
 - `lit/nested-and-inferred`
@@ -351,6 +353,28 @@ registry disagree, so the page cannot drift from the probes.
 - `lit/set-dedup-and-mutation`
 - `lit/statement-brace-stays-block`
 - `lit/map-loop-leak-clean`
+
+## widen
+
+- `widen/len-i64-mix`
+- `widen/byte-i32-unmasked`
+- `widen/i32-i64-compare`
+- `widen/bytes-get-i32-slot`
+- `widen/bytes-get-byte-kind`
+- `widen/shift-left-lifts`
+- `widen/narrowing-still-reject`
+- `widen/generic-exact-pins-T`
+- `widen/collection-element-exact-reject`
+- `widen/overload-exact-beats-widening`
+- `widen/overload-widening-only`
+- `widen/overload-two-widening-reject`
+
+## lint
+
+- `lint/redundant-widening-cast`
+- `lint/enum-spine-silent`
+- `lint/missing-doc-warns`
+- `lint/manual-index-loop-warns`
 
 ## byte
 
@@ -363,12 +387,6 @@ registry disagree, so the page cannot drift from the probes.
 - `weak/read-then-reassign-none`
 - `weak/enum-payload-move`
 - `weak/closure-env-none`
-
-## lint
-
-- `lint/enum-spine-silent`
-- `lint/missing-doc-warns`
-- `lint/manual-index-loop-warns`
 
 ## alloclog
 

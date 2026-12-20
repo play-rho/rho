@@ -848,7 +848,7 @@ export const P = [
   ["bit/i64-xor", 'fn main() -> i64 {\n  let a: i64 = 12;\n  return a ^ 10;\n}\n', "", 6],
   ["compound/all", 'fn main() -> i32 {\n  let mut x = 2;\n  x *= 3;\n  x += 4;\n  x <<= 2;\n  x /= 5;\n  x += 1;\n  x %= 7;\n  return x;\n}\n', "", 2],
   ["compound/byte-law", 'fn main() -> i32 {\n  let mut b: byte = 200;\n  b += 100;\n  return b as i32;\n}\n', "", 44],
-  ["compound/byte-shl", 'fn main() -> i32 {\n  let b: byte = 200;\n  return (b << 1) as i32;\n}\n', "", 144],
+  ["compound/byte-shl", 'fn main() -> i32 {\n  let b: byte = 200;\n  return b << 1;\n}\n', "", 400],
   ["hex/suffix-byte", 'fn main() -> i32 {\n  let b = 0xFFbyte;\n  return b as i32;\n}\n', "", 255],
   ["hex/suffix-f64", 'fn main() -> i32 {\n  println(0xFFf64);\n  return 0;\n}\n', "255.0\n", 0],
 
@@ -1599,7 +1599,31 @@ fn main() -> i32 {
   // everywhere — a top-level fn, a local, a struct field, a trait method.
   ["proto/fn-decl-call", 'fn toString() -> i32 { 10 }\nfn valueOf() -> i32 { 20 }\nfn constructor() -> i32 { 30 }\nfn hasOwnProperty() -> i32 { 40 }\nfn __proto__() -> i32 { 50 }\nfn main() -> i32 {\n  let mut sum = toString();\n  sum += valueOf();\n  sum += constructor();\n  sum += hasOwnProperty();\n  sum += __proto__();\n  sum\n}\n', "", 150],
   ["proto/var-name-proto-key", 'struct ProtoBox {\n  toString: i32,\n  valueOf: i32,\n  constructor: i32,\n  hasOwnProperty: i32,\n  protoField: i32,\n}\ntrait ProtoShape {\n  fn toString(self) -> i32;\n  fn valueOf(self) -> i32;\n}\nimpl ProtoShape for ProtoBox {\n  fn toString(self) -> i32 { self.toString + self.valueOf }\n  fn valueOf(self) -> i32 { self.constructor + self.hasOwnProperty + self.protoField }\n}\nfn main() -> i32 {\n  let mut __proto__ = 1;\n  __proto__ += 4;\n  let b = ProtoBox { toString: 10, valueOf: 20, constructor: 30, hasOwnProperty: 40, protoField: 50 };\n  __proto__ + b.toString() + b.valueOf()\n}\n', "", 155],
-  ["lit/i32-wrap-window", 'fn main() -> i32 {\n  let x: i32 = 2147483648;\n  let y: i32 = 4294967295;\n  if x == -2147483648 && y == -1 { return 1; }\n  return 0;\n}\n', "", 1],
+  // The audit's literal-law fixes: the wrap window is gone (the literal is
+  // an out-of-range error naming the signed range), and each type's minimum
+  // spells directly because unary minus folds into the literal.
+  ["lit/i32-wrap-window-reject", 'fn main() -> i32 {\n  let x: i32 = 2147483648;\n  return x;\n}\n', "DIAG", { message: "integer literal 2147483648 is out of range for i32 (-2147483648..2147483647)" }],
+  ["lit/i32-min-spells-directly", 'fn main() -> i32 {\n  let m = -2147483648;\n  return m;\n}\n', "", -2147483648],
+  ["lit/i64-min-spells-directly", 'fn main() -> i64 {\n  return -9223372036854775808i64;\n}\n', "", -9223372036854775808n],
+  // The lossless widening: the mixes std's `as` casts used to spell compile
+  // bare, at the wider width; narrowing still refuses without `as`.
+  ["widen/len-i64-mix", 'fn main() -> i64 {\n  let s = "widening";\n  return s.len() + 5000000000i64;\n}\n', "", 5000000008n],
+  ["widen/byte-i32-unmasked", 'fn main() -> i32 {\n  let b: byte = 200;\n  let w: i32 = 1100;\n  return b + w;\n}\n', "", 1300],
+  ["widen/i32-i64-compare", 'fn main() -> i32 {\n  let n: i32 = 5;\n  if n < 3000000000i64 { return 1; }\n  return 0;\n}\n', "", 1],
+  ["widen/bytes-get-i32-slot", 'fn main() -> i32 {\n  let mut buf = Bytes.new();\n  buf.push(200);\n  let v: i32 = buf.get(0);\n  return v;\n}\n', "", 200],
+  ["widen/bytes-get-byte-kind", 'fn main() -> i32 {\n  let mut buf = Bytes.new();\n  buf.push(200);\n  let b = buf.get(0);\n  return b as i32;\n}\n', "", 200],
+  ["widen/shift-left-lifts", 'fn main() -> i32 {\n  let b: byte = 200;\n  return b << 1;\n}\n', "", 400],
+  ["widen/narrowing-still-reject", 'fn main() -> i32 {\n  let n: i64 = 5;\n  let v: i32 = n;\n  return v;\n}\n', "DIAG", { message: "expected 'i32', found 'i64'" }],
+  // Generics and collections stay exact; overload resolution ranks
+  // widening below an exact match, and two widening-only members refuse.
+  ["widen/generic-exact-pins-T", 'fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() }\nfn main() -> i32 {\n  let b: byte = 1;\n  return pair(b, [1, 2]);\n}\n', "DIAG", { message: "type parameter 'T' cannot be both 'byte' and 'i32'" }],
+  ["widen/collection-element-exact-reject", 'fn main() -> i32 {\n  let mut xs: Array[i32] = [1];\n  let b: byte = 200;\n  xs.push(b);\n  return 0;\n}\n', "DIAG", { message: "Array.push value: expected 'i32', found 'byte'" }],
+  ["widen/overload-exact-beats-widening", 'fn f(v: i32) -> i32 { 10 }\nfn f(v: i64) -> i32 { 20 }\nfn main() -> i32 {\n  let n: i32 = 5;\n  return f(n);\n}\n', "", 10],
+  ["widen/overload-widening-only", 'fn only(v: i64) -> i64 { v + 1i64 }\nfn main() -> i64 {\n  let n: i32 = 5;\n  return only(n);\n}\n', "", 6n],
+  ["widen/overload-two-widening-reject", 'fn f(v: i32) -> i32 { 1 }\nfn f(v: i64) -> i32 { 2 }\nfn main() -> i32 {\n  let b: byte = 200;\n  return f(b);\n}\n', "DIAG", { message: "ambiguous between 'f(i32) -> i32' and 'f(i64) -> i32'" }],
+  // The audit's lint: an explicit `as T` the widening already does is the
+  // W0212 warning, and the program still runs clean.
+  ["lint/redundant-widening-cast", 'fn take(v: i64) -> i64 {\n  v\n}\nfn main() -> i32 {\n  let x = 7;\n  let _ = take(x as i64);\n  return 0;\n}\n', "WARN-RUN", { code: "W0212", message: "cast to 'i64' is redundant", want: 0 }],
   ["byte/edge-wrap", 'fn main() -> i32 {\n  let mut b: byte = 255;\n  b += 1;\n  let up = b as i32;\n  b = 0;\n  b -= 1;\n  let down = b as i32;\n  return up * 1000 + down;\n}\n', "", 255],
 
   // ---- adversarial audit: weak cycles & drop timing ----
@@ -2307,15 +2331,15 @@ fn main() -> i32 {
   // shift counts masked by the width, clz/ctz answering the width for zero,
   // the unsigned div/rem reading both operands as bit patterns — carry the
   // dedicated law probes at the end of the group.
-  ["bits/i32-rotl", 'fn main() -> i32 { return 0x80000001i32.rotl(1); }\n', "", 3],
-  ["bits/i32-rotr", 'fn main() -> i32 { return 0x80000001i32.rotr(1); }\n', "", -1073741824],
+  ["bits/i32-rotl", 'fn main() -> i32 { return (-2147483647i32).rotl(1); }\n', "", 3],
+  ["bits/i32-rotr", 'fn main() -> i32 { return (-2147483647i32).rotr(1); }\n', "", -1073741824],
   ["bits/i32-clz", 'fn main() -> i32 { return 1i32.clz(); }\n', "", 31],
-  ["bits/i32-ctz", 'fn main() -> i32 { return 0x80000000i32.ctz(); }\n', "", 31],
-  ["bits/i32-popcount", 'fn main() -> i32 { return 0xFFFFFFFFi32.popcount(); }\n', "", 32],
+  ["bits/i32-ctz", 'fn main() -> i32 { return (-2147483648i32).ctz(); }\n', "", 31],
+  ["bits/i32-popcount", 'fn main() -> i32 { return (-1i32).popcount(); }\n', "", 32],
   ["bits/i32-byteswap", 'fn main() -> i32 { return 0x12345678i32.byteswap(); }\n', "", 2018915346],
   ["bits/i32-udiv", 'fn main() -> i32 { return (0 - 1).udiv(2); }\n', "", 2147483647],
   ["bits/i32-urem", 'fn main() -> i32 { return (0 - 1).urem(10); }\n', "", 5],
-  ["bits/i32-shr_u", 'fn main() -> i32 { return 0x80000000i32.shr_u(31); }\n', "", 1],
+  ["bits/i32-shr_u", 'fn main() -> i32 { return (-2147483648i32).shr_u(31); }\n', "", 1],
   ["bits/i64-rotl", 'fn main() -> i64 { return (-9223372036854775807i64 - 1).rotl(1); }\n', "", 1],
   ["bits/i64-rotr", 'fn main() -> i64 { return (-9223372036854775807i64 - 1).rotr(1); }\n', "", 4611686018427387904],
   ["bits/i64-clz", 'fn main() -> i64 { return 1i64.clz(); }\n', "", 63],
@@ -2337,7 +2361,7 @@ fn main() -> i32 {
   // operands read as bit patterns, so -1 is ABOVE zero and MIN is above MAX
   // — the two answers the signed operators get backwards, both widths, and
   // the ucmp sign convention (the Cmp spelling a.ucmp(b) < 0 rides).
-  ["bits/unsigned-order", 'fn main() -> i32 {\n  let m = 0 - 1;\n  if m.ult(0) { return 1; }\n  if !m.ugt(0) { return 2; }\n  if !m.ule(m) { return 3; }\n  if !m.uge(m) { return 4; }\n  if m.ucmp(0) != 1 { return 5; }\n  if 0.ucmp(m) != 0 - 1 { return 6; }\n  if m.ucmp(m) != 0 { return 7; }\n  if (0x80000000i32).ugt(1) == false { return 8; }\n  let m64 = -1i64;\n  if m64.ult(0i64) { return 9; }\n  if !m64.ugt(0i64) { return 10; }\n  if m64.ucmp(0i64) != 1 { return 11; }\n  if (-9223372036854775807i64 - 1).ucmp(9223372036854775807i64) != 1 { return 12; }\n  if !(-9223372036854775807i64 - 1).ule(m64) { return 13; }\n  return 0;\n}\n', "", 0],
+  ["bits/unsigned-order", 'fn main() -> i32 {\n  let m = 0 - 1;\n  if m.ult(0) { return 1; }\n  if !m.ugt(0) { return 2; }\n  if !m.ule(m) { return 3; }\n  if !m.uge(m) { return 4; }\n  if m.ucmp(0) != 1 { return 5; }\n  if 0.ucmp(m) != 0 - 1 { return 6; }\n  if m.ucmp(m) != 0 { return 7; }\n  if (-2147483648i32).ugt(1) == false { return 8; }\n  let m64 = -1i64;\n  if m64.ult(0i64) { return 9; }\n  if !m64.ugt(0i64) { return 10; }\n  if m64.ucmp(0i64) != 1 { return 11; }\n  if (-9223372036854775807i64 - 1).ucmp(9223372036854775807i64) != 1 { return 12; }\n  if !(-9223372036854775807i64 - 1).ule(m64) { return 13; }\n  return 0;\n}\n', "", 0],
   // std/image (the unit compiled as a real multi-file project): every
   // probe drives std/tests/image_api.rho — the differential PNG fixtures
   // (real zlib streams, one row per filter, every color type, multi-IDAT),
@@ -4526,13 +4550,16 @@ fn main() -> i32 {
   ["ovl/literal-per-candidate",
     'fn h(a: Array[i32]) -> i32 { 10 }\nfn h(a: string) -> i32 { 20 }\nfn main() -> i32 {\n  return h([4, 5]) + h("x");\n}\n',
     "", 30],
-  // The winner's element type drives the literal: [3000000000, 1] spells
-  // outside the i32 exact range, and only the Array[i64] member can take it,
-  // so the pushed values are the unwrapped i64 spellings (a broken adaptation
-  // would wrap the first element and change the sum).
+  // The winner's element type drives the literal: [7, 1] spells Array[i32]
+  // context-free (an unsuffixed literal defaults there — the literal law has
+  // no i32 wrap window, so a past-i32 spelling must carry its own suffix),
+  // and only the Array[i64] member can take the argument, so the elements
+  // re-infer to i64 under the winner. The sum adds the past-i32 value as an
+  // explicit i64 so a broken adaptation (widening the Array[i32] reading
+  // instead of re-inferring) still changes the answer.
   ["ovl/literal-adapts-element-type",
-    'fn w(a: Array[i64]) -> i64 {\n  let mut s: i64 = 0;\n  for v in a { s += v; }\n  return s;\n}\nfn w(a: string) -> i64 { 0 }\nfn main() -> i64 {\n  return w([3000000000, 1]);\n}\n',
-    "", 3000000001n],
+    'fn w(a: Array[i64]) -> i64 {\n  let mut s: i64 = 0;\n  for v in a { s += v; }\n  return s;\n}\nfn w(a: string) -> i64 { 0 }\nfn main() -> i64 {\n  return w([7, 1]) + 3000000000i64;\n}\n',
+    "", 3000000008n],
   // A deferred-init binding as an overload argument: the annotation decides
   // the member before the first assignment exists.
   ["ovl/deferred-init-arg",
@@ -4925,7 +4952,7 @@ fn main() -> i32 {
   // eight bits — 256 -> 0, 300 -> 44, -1 -> 255, compound += wraps
   // 255 + 1 -> 0 and 0 - 1 -> 255, and set(0, 257) stores 1.
   ["cov/bytes/set-wrap-law",
-    'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(0);\n  b[0] = 256;\n  let a = b[0];\n  b[0] = 300;\n  let c = b[0];\n  b[0] = 0 - 1;\n  let d = b[0];\n  b[0] = 255;\n  b[0] += 1;\n  let e = b[0];\n  b[0] = 0;\n  b[0] -= 1;\n  let g = b[0];\n  b.set(0, 257);\n  let h = b[0];\n  return a * 100000 + c * 10000 + d * 1000 + e * 100 + g * 10 + h;\n}\n',
+    'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(0);\n  b[0] = 256;\n  let a = b[0] as i32;\n  b[0] = 300;\n  let c = b[0] as i32;\n  b[0] = 0 - 1;\n  let d = b[0] as i32;\n  b[0] = 255;\n  b[0] += 1;\n  let e = b[0] as i32;\n  b[0] = 0;\n  b[0] -= 1;\n  let g = b[0] as i32;\n  b.set(0, 257);\n  let h = b[0] as i32;\n  return a * 100000 + c * 10000 + d * 1000 + e * 100 + g * 10 + h;\n}\n',
     "", 697551],
   // The write sugar evaluates its index and value expressions exactly once:
   // the pop() index lands the write on the popped element and the array
@@ -4937,7 +4964,7 @@ fn main() -> i32 {
   // range (same final state), and its value law is the same low-8-bits
   // store.
   ["cov/bytes/set-unchecked-law",
-    'fn fill(hatch: bool) -> i32 {\n  let mut b: Bytes = Bytes.new(16);\n  b.push(1);\n  b.push(2);\n  if hatch {\n    b.setUnchecked(0, 10);\n    b.setUnchecked(1, 20);\n  } else {\n    b.set(0, 10);\n    b.set(1, 20);\n  }\n  return b[0] * 100 + b[1];\n}\nfn main() -> i32 {\n  let viaSet = fill(false);\n  let viaHatch = fill(true);\n  if viaSet != viaHatch {\n    return 1;\n  }\n  return viaSet * 10;\n}\n',
+    'fn fill(hatch: bool) -> i32 {\n  let mut b: Bytes = Bytes.new(16);\n  b.push(1);\n  b.push(2);\n  if hatch {\n    b.setUnchecked(0, 10);\n    b.setUnchecked(1, 20);\n  } else {\n    b.set(0, 10);\n    b.set(1, 20);\n  }\n  return b[0] as i32 * 100 + b[1] as i32;\n}\nfn main() -> i32 {\n  let viaSet = fill(false);\n  let viaHatch = fill(true);\n  if viaSet != viaHatch {\n    return 1;\n  }\n  return viaSet * 10;\n}\n',
     "", 10200],
 
   // ---- optimizer recognition: the perf claims stay structurally true ----
@@ -5922,7 +5949,7 @@ fn main() -> i32 {
   // spellings included. 1.5f32 = 0x3FC00000 (little-endian word 1069547520,
   // /1024 = 1044480); 16909060 = 0x01020304. The compose is
   // 1044480 + 16909060 + 1*2 + 16909060 = 34862602.
-  ["simd/bytes-unaligned-window", 'fn main() -> i32 {\n  let mut bs = Bytes.new();\n  let mut i = 0;\n  while i < 32 {\n    bs.push(0);\n    i = i + 1;\n  }\n  bs.storeF32x4(5, (1.5f32).f32x4Splat());\n  bs.storeI32x4(9, (16909060).i32x4Splat());\n  let w5 = bs.get(5) + bs.get(6) * 256 + bs.get(7) * 65536 + bs.get(8) * 16777216;\n  let w9 = bs.get(9) + bs.get(10) * 256 + bs.get(11) * 65536 + bs.get(12) * 16777216;\n  let back = bs.loadF32x4(5).f32x4ExtractLane(0);\n  let iback = bs.loadI32x4Unchecked(9).i32x4ExtractLane(3);\n  w5 / 1024 + w9 + back as i32 * 2 + iback\n}\n', "", 34862602],
+  ["simd/bytes-unaligned-window", 'fn main() -> i32 {\n  let mut bs = Bytes.new();\n  let mut i = 0;\n  while i < 32 {\n    bs.push(0);\n    i = i + 1;\n  }\n  bs.storeF32x4(5, (1.5f32).f32x4Splat());\n  bs.storeI32x4(9, (16909060).i32x4Splat());\n  let w5 = bs.get(5) + bs.get(6) as i32 * 256 + bs.get(7) as i32 * 65536 + bs.get(8) as i32 * 16777216;\n  let w9 = bs.get(9) + bs.get(10) as i32 * 256 + bs.get(11) as i32 * 65536 + bs.get(12) as i32 * 16777216;\n  let back = bs.loadF32x4(5).f32x4ExtractLane(0);\n  let iback = bs.loadI32x4Unchecked(9).i32x4ExtractLane(3);\n  w5 / 1024 + w9 + back as i32 * 2 + iback\n}\n', "", 34862602],
   // A length NOT a multiple of 4: the fitting tail window (index 2 on len 6)
   // answers identically through both spellings, and both stores land — the
   // Unchecked spelling is the same access minus the check, not a different
@@ -5957,7 +5984,7 @@ fn main() -> i32 {
   ["nn/elementwise-vector-bits", "STDDEP " + `import "std/nn";
 
 fn lcgValue(seed: i32, i: i32) -> f32 {
-  let mut state = seed ^ (i * 2654435761 + 12345);
+  let mut state = seed ^ (i * -1640531535 + 12345);
   state = state * 1103515245 + 12345;
   state = state * 1103515245 + 12345;
   let u = state >> 8 & 16777215;
@@ -6063,7 +6090,7 @@ fn main() -> i32 {
   ["nn/sgd-step-vector-bits", "STDDEP " + `import "std/nn";
 
 fn lcgValue(seed: i32, i: i32) -> f32 {
-  let mut state = seed ^ (i * 2654435761 + 12345);
+  let mut state = seed ^ (i * -1640531535 + 12345);
   state = state * 1103515245 + 12345;
   state = state * 1103515245 + 12345;
   let u = state >> 8 & 16777215;
@@ -6176,7 +6203,7 @@ fn main() -> i32 {
   ["nn/densebackward-db-vector-bits", "STDDEP " + `import "std/nn";
 
 fn lcgValue(seed: i32, i: i32) -> f32 {
-  let mut state = seed ^ (i * 2654435761 + 12345);
+  let mut state = seed ^ (i * -1640531535 + 12345);
   state = state * 1103515245 + 12345;
   state = state * 1103515245 + 12345;
   let u = state >> 8 & 16777215;

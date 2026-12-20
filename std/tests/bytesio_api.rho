@@ -161,9 +161,9 @@ fn main() -> i32 {
 
   // U32 / I32: the extremes both spellings.
   let mut four = Bytes.new();
-  bytesio.writeU32LE(four, 0 - 2147483648);
+  bytesio.writeU32LE(four, -2147483648);
   bytesio.writeU32BE(four, 2147483647);
-  bytesio.writeU32LE(four, 0xDEADBEEF);
+  bytesio.writeU32LE(four, -559038737);
   println("u32le=${showI(bytesio.readU32LE(four, 0))} u32be=${showI(bytesio.readU32BE(four, 4))}");
   println("u32le8=${showI(bytesio.readU32LE(four, 8))}");
   println("u32short=${showI(bytesio.readU32BE(four, 9))}");

@@ -81,11 +81,11 @@ describe("bytes write: the wrap law at the byte edge", () => {
         let mut b = Bytes.new();
         b.push(0);
         b[0] = 256;
-        let at256 = b[0];
+        let at256 = b[0] as i32;
         b[0] = 300;
-        let at300 = b[0];
+        let at300 = b[0] as i32;
         b[0] = 0 - 1;
-        return at256 * 10000 + at300 * 100 + b[0];
+        return at256 * 10000 + at300 * 100 + b[0] as i32;
       }`,
       0 * 10000 + 44 * 100 + 255,
     );
@@ -97,10 +97,10 @@ describe("bytes write: the wrap law at the byte edge", () => {
         let mut b = Bytes.new();
         b.push(255);
         b[0] += 1;
-        let at = b[0];
+        let at = b[0] as i32;
         b[0] = 200;
         b[0] += 100;
-        return at * 1000 + b[0];
+        return at * 1000 + b[0] as i32;
       }`,
       0 * 1000 + 44,
     );
@@ -112,7 +112,7 @@ describe("bytes write: the wrap law at the byte edge", () => {
         let mut b = Bytes.new();
         b.push(0);
         b[0] -= 1;
-        return b[0];
+        return b[0] as i32;
       }`,
       255,
     );
@@ -127,24 +127,26 @@ describe("bytes write: the wrap law at the byte edge", () => {
         b.push(7);   b[1] /= 2;
         b.push(200); b[2] <<= 1;
         b.push(200); b[3] >>= 1;
-        return b[0] + b[1] * 100 + b[2] * 10000 + b[3] * 1000000;
+        return b[0] as i32 + b[1] as i32 * 100 + b[2] as i32 * 10000 + b[3] as i32 * 1000000;
       }`,
       30 + 300 + 1440000 + 100000000,
     );
   });
 
-  it("the bitwise compound forms truncate after the whole-word operation", async () => {
-    // and: 255 & 0x1FF = 255; or: 1 | 0x100 = 0x101 -> low byte 1;
-    // xor: 15 ^ 3 = 12.
+  it("the bitwise compound forms run in byte and truncate on store", async () => {
+    // Bitwise needs one representation, so the compound byte forms take
+    // byte operands: and: 255 & 0x7F = 127; or: 1 | 0x10 = 17;
+    // xor: 15 ^ 3 = 12. A wider mask needs the explicit cast that names the
+    // truncation (`&= (0x1FF as i32)` is the narrowing the law requires).
     await runMain(
       `fn main() -> i32 {
         let mut b = Bytes.new();
-        b.push(255); b[0] &= 0x1FF;
-        b.push(1);   b[1] |= 0x100;
+        b.push(255); b[0] &= 0x7F;
+        b.push(1);   b[1] |= 0x10;
         b.push(15);  b[2] ^= 3;
-        return b[0] * 10000 + b[1] * 100 + b[2];
+        return b[0] as i32 * 10000 + b[1] as i32 * 100 + b[2] as i32;
       }`,
-      2550000 + 100 + 12,
+      1270000 + 1700 + 12,
     );
   });
 
@@ -154,32 +156,58 @@ describe("bytes write: the wrap law at the byte edge", () => {
         let mut b = Bytes.new();
         b.push(0);
         b.set(0, 257);
-        let viaMethod = b[0];
+        let viaMethod = b[0] as i32;
         b.set( 0, 256);
-        return viaMethod * 100 + b[0];
+        return viaMethod * 100 + b[0] as i32;
       }`,
       1 * 100 + 0,
     );
   });
 
-  it("a byte operand to the compound form is a type error: the read is an i32", () => {
-    // The compound form's operator works on the element's i32 read value;
-    // rho has no byte arithmetic, so a byte operand is rejected the same way
-    // `let x: byte = 100; 200 + x` is. (The plain write accepts a byte —
-    // pinned by indexing.test.ts — only the compound operator is stricter.)
+  it("a byte compound form reads byte and masks byte + byte", () => {
+    // The element read answers `byte` (the Bytes element law), so a byte
+    // operand compounds exactly: the add runs in byte and masks to the low
+    // 8 bits — 200 + 100 wraps to 44. A wider value still stores its low
+    // eight bits (the masked-i32 write law), so the i32 compound is the
+    // same instruction stream either way.
     const result = check(
       `fn main() -> i32 {
         let mut b = Bytes.new();
         b.push(200);
         let v: byte = 100;
         b[0] += v;
-        return b[0];
+        return b[0] as i32;
       }`,
     );
-    assert.equal(result.ok, false);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  });
+
+  it("a wider compound value narrows only through an explicit cast", () => {
+    // The place keeps its width: an i64 value cannot compound into the
+    // byte element without the explicit narrowing the language requires.
+    const result = check(
+      `fn main() -> i32 {
+        let mut b = Bytes.new();
+        b.push(200);
+        let v: i64 = 100;
+        b[0] += v as i32;
+        return b[0] as i32;
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const refused = check(
+      `fn main() -> i32 {
+        let mut b = Bytes.new();
+        b.push(200);
+        let v: i64 = 100;
+        b[0] += v;
+        return b[0] as i32;
+      }`,
+    );
+    assert.equal(refused.ok, false);
     assert.ok(
-      result.diagnostics.some((d) => d.message.includes("mismatched operand types for '+': 'i32' and 'byte'")),
-      JSON.stringify(result.diagnostics),
+      refused.diagnostics.some((d) => d.message.includes("mismatched operand types for '+'")),
+      JSON.stringify(refused.diagnostics),
     );
   });
 });
@@ -191,7 +219,7 @@ describe("bytes write: compound traps and sites", () => {
         let mut b = Bytes.new();
         b.push(1);
         b[1] += 2;
-        return b[0];
+        return b[0] as i32;
       }`,
     );
     assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
@@ -221,7 +249,7 @@ describe("bytes write: compound traps and sites", () => {
         b.push(255);
         let i = 0 - 1;
         b[i] += 1;
-        return b[0];
+        return b[0] as i32;
       }`,
     );
     assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
@@ -243,7 +271,7 @@ describe("bytes write: index and value expressions evaluate once", () => {
         b.push(0);
         b.push(0);
         b[a.pop()] = 7;
-        return b[1] * 10 + a.len() + b[0];
+        return b[1] as i32 * 10 + a.len() + b[0] as i32;
       }`,
       71,
     );
@@ -261,7 +289,7 @@ describe("bytes write: index and value expressions evaluate once", () => {
         b.push(10);
         b.push(10);
         b[a.pop()] += 1;
-        return b[1] * 10 + b[0] * 5 + a.len();
+        return b[1] as i32 * 10 + b[0] as i32 * 5 + a.len();
       }`,
       161,
     );
@@ -308,7 +336,7 @@ describe("bytes write: index and value expressions evaluate once", () => {
         b.push(10);
         b.push(10);
         b[a.pop()] += a.pop();
-        return b[1] * 100 + b[0] * 10 + a.len();
+        return b[1] as i32 * 100 + b[0] as i32 * 10 + a.len();
       }`,
       1200 + 100 + 0,
     );

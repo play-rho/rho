@@ -349,12 +349,12 @@ impl Reader {
   fn take(mut self) -> i32 {
     match self.src {
       IoSrc.Content(b) => {
-        let v = b[self.pos];
+        let v = b[self.pos] as i32;
         self.pos += 1;
         v
       },
       IoSrc.Stream => {
-        let v = self.buf[self.head];
+        let v = self.buf[self.head] as i32;
         self.head += 1;
         if self.head == self.buf.len() {
           self.head = 0;
@@ -370,8 +370,8 @@ impl Reader {
   // called in range (the scan and copy loops check).
   fn byteAt(self, i: i32) -> i32 {
     match self.src {
-      IoSrc.Content(b) => b[i],
-      IoSrc.Stream => self.buf[i - self.pos + self.head],
+      IoSrc.Content(b) => b[i] as i32,
+      IoSrc.Stream => self.buf[i - self.pos + self.head] as i32,
     }
   }
 
