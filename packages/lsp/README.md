@@ -51,9 +51,26 @@ project dependency roots, spelled the way the build routes it:
 `import "geom/vec.rho";`) —
 selection ranges along the AST spine, range formatting of the enclosing
 declaration (spliced only when proven byte-identical to a whole-document
-format), workspace symbols over the open projects, and
-`workspace/didChangeWatchedFiles`: editing an imported-but-closed file
-republishes every open importer's diagnostics.
+format), workspace symbols over the open projects,
+`workspace/didChangeWatchedFiles` (editing an imported-but-closed file
+republishes every open importer's diagnostics), and the refactorings: organize
+imports (sort by module path, drop the exact duplicates and the unused — a
+binding name no identifier use reads, token stream and interpolation parts
+included — and add the missing through the auto-import search, an unresolved
+module-shaped use answered by exactly one sibling of its stem, the builtin
+std unit, or exactly one dependency-routed file; the doc comment above the
+block stays), inline variable (single-use bindings, a stated purity law,
+refusals that read as rules), extract variable (one expression — a selection
+or a caret's innermost cover — into a `let` above its statement, numbered
+past anything the fn or module binds, refusing when no statement list hosts
+the binding or a read is not visible there), extract function (statements of
+one block into a fn above, free reads as parameters, write-through reads
+spelled `mut`, an escaped binding or the tail expression returned) — each
+one's result tested through the real compiler — call hierarchy
+(`prepareCallHierarchy` with `incomingCalls` across the import closure and
+the reverse importers, and `outgoingCalls` through the checker's call
+records), and `textDocument/implementation`: the impl blocks a trait name, a
+`dyn Trait` type position or a trait-typed binding answers with.
 
 ## Library use
 

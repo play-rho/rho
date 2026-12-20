@@ -44,15 +44,24 @@ import {
   diagnosticToLsp,
   documentHighlightsAt,
   documentSymbolsOf,
+  extractFunctionAction,
+  extractVariableAction,
   findAstContext,
   findConstDecl,
   findEnclosingFn,
+  findEnclosingFnWalk,
   findEnumDecl,
   findFnDecl,
   findStructDecl,
   findTokenAtOffset,
   findTraitDecl,
   foldingRangesOf,
+  implementationsOf,
+  incomingCallGroups,
+  inlineVariableAction,
+  organizeImportsOf,
+  outgoingCallGroups,
+  prepareCallHierarchyAt,
   visibleLocalAt,
   constDeclSignature,
   formatEnumDecl,
@@ -88,12 +97,18 @@ import {
   type AstContext,
   type AnalysisDoc,
   type AutoImportCandidate,
+  type CallHierarchyIncomingCall,
+  type CallHierarchyItem,
+  type CallHierarchyOutgoingCall,
+  type CallHierarchySymbol,
   type CompletionItem,
   type DotRepairHook,
   type DocumentHighlight,
   type DocumentSymbol,
+  type ExtractVariableEdit,
   type FoldingRange,
   type Hover,
+  type ImportAddition,
   type InlayHint,
   type InlayHintParams,
   type LspDiagnostic,
@@ -157,12 +172,20 @@ export type {
   AutoImportCandidate,
   BuiltinFunctionInfo,
   BuiltinTypeInfo,
+  CallHierarchyIncomingCall,
+  CallHierarchyItem,
+  CallHierarchyOutgoingCall,
+  CallHierarchySymbol,
   CompletionItem,
   DocumentHighlight,
   DocumentSymbol,
   DotRepairHook,
+  ExtractFunctionEdit,
+  ExtractVariableEdit,
   FoldingRange,
   Hover,
+  ImportAddition,
+  InlineVariableEdit,
   InlayHint,
   InlayHintParams,
   LspDiagnostic,
@@ -180,6 +203,7 @@ export type {
   SemanticTokenSpan,
   SignatureHelp,
   SignatureInformation,
+  TraitImplSite,
   WorkspaceSymbolEntry,
 } from "./analysis.js";
 export {
@@ -224,6 +248,8 @@ export interface InitializeResult {
       prepareProvider: true;
     };
     referencesProvider: true;
+    implementationProvider: true;
+    callHierarchyProvider: true;
     documentFormattingProvider: true;
     documentRangeFormattingProvider: true;
     codeActionProvider: {
@@ -310,6 +336,11 @@ interface ReferenceParams extends TextDocumentPositionParams {
   };
 }
 
+/** `textDocument/callHierarchy/incomingCalls` and `.../outgoingCalls`. */
+interface CallHierarchyCallsParams {
+  item: CallHierarchyItem;
+}
+
 interface DocumentFormattingParams {
   textDocument: TextDocumentIdentifier;
 }
@@ -338,10 +369,17 @@ interface CodeActionParams {
   context?: CodeActionContext;
 }
 
-/** A quick fix the client can apply: a title, an edit, the diagnostic it fixes. */
+/**
+ * The code action kinds the server answers: the diagnostics-driven quick
+ * fixes, the selection refactorings (inline a variable, extract a function)
+ * and the whole-file source action (organize imports).
+ */
+export type CodeActionKind = "quickfix" | "refactor.inline" | "refactor.extract" | "source.organizeImports";
+
+/** A code action the client can apply: a title, a kind, an edit. */
 export interface CodeAction {
   title: string;
-  kind: "quickfix";
+  kind: CodeActionKind;
   /** The diagnostics the action repairs, when it repairs diagnostics at all. */
   diagnostics?: LspDiagnostic[];
   /**
@@ -620,6 +658,16 @@ export class LspServer {
   private readonly importedPublishers = new Map<string, string[]>();
   /** Per-candidate-importer project check memo; see `reverseProjectReferences`. */
   private readonly candidateChecks = new Map<string, CandidateCheck>();
+  /**
+   * The resolved call-hierarchy anchors the server handed out, keyed by the
+   * item's identity (URI + declaration ranges): `incomingCalls` and
+   * `outgoingCalls` resolve their item back to the symbol `prepareCallHierarchy`
+   * answered. An item the client built itself resolves from its own
+   * selection range when the declaring file is open; an anchor for a file
+   * that is not open has no resolution (the honest empty answer), exactly as
+   * every project query needs an open document to anchor on.
+   */
+  private readonly callHierarchyAnchors = new Map<string, CallHierarchySymbol>();
   private readonly sendNotification: (method: string, params?: unknown) => void;
   private readonly onExit: ((exitCode: number) => void) | undefined;
   private readonly onProjectFileRead: ((path: string) => void) | undefined;
@@ -732,6 +780,38 @@ export class LspServer {
             jsonrpc: "2.0",
             id: request.id,
             result: this.onReferences(request.params as ReferenceParams),
+          };
+        case "textDocument/implementation":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onImplementation(
+              request.params as TextDocumentPositionParams,
+            ),
+          };
+        case "textDocument/prepareCallHierarchy":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onPrepareCallHierarchy(
+              request.params as TextDocumentPositionParams,
+            ),
+          };
+        case "textDocument/callHierarchy/incomingCalls":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onIncomingCalls(
+              request.params as CallHierarchyCallsParams,
+            ),
+          };
+        case "textDocument/callHierarchy/outgoingCalls":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onOutgoingCalls(
+              request.params as CallHierarchyCallsParams,
+            ),
           };
         case "textDocument/formatting":
           return {
@@ -900,10 +980,12 @@ export class LspServer {
           prepareProvider: true,
         },
         referencesProvider: true,
+        implementationProvider: true,
+        callHierarchyProvider: true,
         documentFormattingProvider: true,
         documentRangeFormattingProvider: true,
         codeActionProvider: {
-          codeActionKinds: ["quickfix"],
+          codeActionKinds: ["quickfix", "refactor.inline", "refactor.extract", "source.organizeImports"],
         },
         semanticTokensProvider: {
           legend: {
@@ -2051,6 +2133,95 @@ export class LspServer {
     }
   }
 
+  /**
+   * The imports the organize-imports action can add: the module-shaped uses
+   * (`head.member`) the document spells but does not bind, each matched
+   * against the auto-import tiers — exactly one sibling file of that stem,
+   * the builtin std unit of that stem, exactly one dependency-routed file of
+   * that stem. An ambiguous or unmatchable head suggests nothing, the same
+   * exactly-one law the module-shaped quick fix applies (with the
+   * completions' dependency tier added, since organize imports without the
+   * qualify-use edit the quick fix carries).
+   */
+  private moduleImportAdditions(doc: DocumentState, filePath: string): ImportAddition[] {
+    const bound = new Set(
+      importDeclsOf(doc).map((decl) => decl.alias ?? importStem(decl.path)),
+    );
+    const heads = new Set<string>();
+    for (let i = 0; i < doc.tokens.length - 1; i++) {
+      const token = doc.tokens[i]!;
+      const after = doc.tokens[i + 1]!;
+      if (token.kind !== "Ident" || after.kind !== "Dot") continue;
+      if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(token.text)) continue;
+      if (bound.has(token.text)) continue;
+      // A head that resolves to anything — a local, a declared enum, a
+      // module — is not a missing import; only the unresolvable qualifier
+      // shape can be repaired by an import alone.
+      if (resolveRenameTargetAt(doc, spanToRange(doc.text, token.span).start) !== null) continue;
+      heads.add(token.text);
+    }
+    if (heads.size === 0) return [];
+    const additions: ImportAddition[] = [];
+    const seenPaths = new Set<string>();
+    try {
+      const dir = dirname(filePath);
+      for (const name of heads) {
+        const path = this.moduleImportPathFor(name, filePath, dir);
+        if (path === null || seenPaths.has(path)) continue;
+        seenPaths.add(path);
+        additions.push({ path });
+      }
+    } catch {
+      return additions;
+    }
+    return additions;
+  }
+
+  /**
+   * The import path that binds the module `name`: exactly one sibling .rho
+   * file of that stem, else the builtin std unit of that stem, else exactly
+   * one dependency-routed file of that stem (the build's routed spelling,
+   * `geom/vec.rho`). Null on ambiguity or no match — a guess is not a fix.
+   */
+  private moduleImportPathFor(name: string, filePath: string, dir: string): string | null {
+    let siblings: string[] = [];
+    for (const entry of listRhoFiles(dir)) {
+      if (entry === basename(filePath)) continue;
+      if (importStem(entry) === name) {
+        siblings.push(entry);
+        if (siblings.length > 1) break;
+      }
+    }
+    if (siblings.length === 1) return siblings[0]!;
+    if (siblings.length > 1) return null;
+
+    if (this.stdUnitFileExists(name)) return `std/${name}`;
+
+    const scopes = projectScopesFor(filePath);
+    if (scopes === null || scopes.length === 0) return null;
+    const selfPath = resolvePath(filePath);
+    const found: string[] = [];
+    let stop = false;
+    for (const dep of scopes[0]!.dependencies) {
+      if (dep.builtin === true) continue;
+      walkRhoFiles(dep.root, (absolute) => {
+        if (stop) return;
+        if (resolvePath(absolute) === selfPath) return;
+        const routed = `${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`;
+        // A routed path that would also resolve as a local file is the
+        // build's ambiguous case; the completions skip it and so does the
+        // addition.
+        if (existsSync(join(dir, routed))) return;
+        if (importStem(routed) === name) {
+          found.push(routed);
+          if (found.length > 1) stop = true;
+        }
+      });
+      if (stop) break;
+    }
+    return found.length === 1 ? found[0]! : null;
+  }
+
   // -------------------------------------------------------------------------
   // Document Symbols
   // -------------------------------------------------------------------------
@@ -2319,6 +2490,303 @@ export class LspServer {
       consider(ref.uri, ref.range);
     }
     return locations;
+  }
+
+  /**
+   * The impl blocks implementing the trait the position names — the trait's
+   * own declaration, a type-position use (`dyn Trait`, a bound, an impl
+   * header), or a trait-typed binding's use. The impls come from the merged
+   * module, so the answer spans the analyzed document's whole import
+   * closure, each in its own file's coordinates.
+   */
+  private onImplementation(params: TextDocumentPositionParams | undefined): LspLocation[] | null {
+    if (params?.textDocument === undefined || params.position === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    const sites = implementationsOf(doc, params.position);
+    // Null means the position is definitively not trait-shaped; an empty
+    // list means the trait is real but nobody implements it. LSP allows
+    // both, and the distinction is the editor's to show.
+    if (sites === null) return null;
+    return sites.map((site) => {
+      const module = site.moduleIndex === 0 ? undefined : doc.project?.modules[site.moduleIndex];
+      return {
+        uri: module !== undefined ? filePathToUri(module.path) : doc.uri,
+        range: spanToRange(module !== undefined ? module.source : doc.text, site.span),
+      };
+    });
+  }
+
+  /**
+   * The callable the position names, as a call-hierarchy item: the item is
+   * always the declaration, whether the caret sat on it or on a use site —
+   * the same identity rename resolves. Null when the position resolves to
+   * nothing callable.
+   */
+  private onPrepareCallHierarchy(params: TextDocumentPositionParams | undefined): CallHierarchyItem[] | null {
+    if (params?.textDocument === undefined || params.position === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    const symbol = prepareCallHierarchyAt(doc, params.position);
+    return symbol === null ? null : [this.callHierarchyItem(doc, symbol)];
+  }
+
+  /**
+   * The callers of the prepared item's symbol: the forward closure through
+   * the same reference walk rename uses, plus the reverse importers of the
+   * declaring unit (whose call sites never appear in the forward closure).
+   * Each caller folds into one entry with its call-site ranges.
+   */
+  private onIncomingCalls(params: CallHierarchyCallsParams | undefined): CallHierarchyIncomingCall[] {
+    const anchor = params?.item !== undefined ? this.anchorForItem(params.item) : null;
+    if (anchor === null) return [];
+    const { doc, symbol } = anchor;
+
+    const groups = new Map<string, { uri: string; source: string; symbol: CallHierarchySymbol; ranges: LspRange[] }>();
+    const add = (uri: string, source: string, symbol: CallHierarchySymbol, sites: Span[]): void => {
+      const key = `${uri}:${symbol.declSpan.start}:${symbol.declSpan.end}`;
+      const entry = groups.get(key);
+      const ranges = sites.map((span) => spanToRange(source, span));
+      if (entry === undefined) {
+        groups.set(key, { uri, source, symbol, ranges });
+      } else {
+        entry.ranges.push(...ranges);
+      }
+    };
+    for (const group of incomingCallGroups(tokenize, doc, symbol)) {
+      const module = group.symbol.moduleIndex === 0 ? undefined : doc.project?.modules[group.symbol.moduleIndex];
+      add(
+        module !== undefined ? filePathToUri(module.path) : doc.uri,
+        module !== undefined ? module.source : doc.text,
+        group.symbol,
+        group.sites,
+      );
+    }
+    for (const caller of this.reverseCallers(doc, symbol)) {
+      add(caller.uri, caller.source, caller.symbol, caller.sites);
+    }
+
+    return [...groups.values()]
+      .sort((a, b) => a.uri.localeCompare(b.uri) || a.symbol.declSpan.start - b.symbol.declSpan.start)
+      .map((group) => ({
+        from: this.itemFor(group.uri, group.source, group.symbol),
+        fromRanges: group.ranges.sort(compareRanges),
+      }));
+  }
+
+  /**
+   * The calls the prepared item's body makes, each with its call-site ranges
+   * in the item's own file. Callees resolve through the checker's tables —
+   * the same records go-to-definition answers through; builtins and dynamic
+   * dispatch have no declaration to name and drop.
+   */
+  private onOutgoingCalls(params: CallHierarchyCallsParams | undefined): CallHierarchyOutgoingCall[] {
+    const anchor = params?.item !== undefined ? this.anchorForItem(params.item) : null;
+    if (anchor === null) return [];
+    const { doc, symbol } = anchor;
+    return outgoingCallGroups(doc, symbol).map((group) => {
+      const module = group.symbol.moduleIndex === 0 ? undefined : doc.project?.modules[group.symbol.moduleIndex];
+      return {
+        to: this.itemFor(
+          module !== undefined ? filePathToUri(module.path) : doc.uri,
+          module !== undefined ? module.source : doc.text,
+          group.symbol,
+        ),
+        toRanges: group.sites.map((span) => spanToRange(module !== undefined ? module.source : doc.text, span)),
+      };
+    });
+  }
+
+  /** The stash key of one call-hierarchy item (URI + declaration ranges). */
+  private anchorKey(uri: string, symbol: CallHierarchySymbol): string {
+    return `${uri}|${symbol.declSpan.start}|${symbol.declSpan.end}|${symbol.nameSpan.start}|${symbol.nameSpan.end}`;
+  }
+
+  /** A call-hierarchy item for a symbol of `doc`'s project, stashed for the calls queries. */
+  private callHierarchyItem(doc: DocumentState, symbol: CallHierarchySymbol): CallHierarchyItem {
+    const module = symbol.moduleIndex === 0 ? undefined : doc.project?.modules[symbol.moduleIndex];
+    return this.itemFor(
+      module !== undefined ? filePathToUri(module.path) : doc.uri,
+      module !== undefined ? module.source : doc.text,
+      symbol,
+    );
+  }
+
+  /** The item for a symbol of one file, stashing the anchor for the calls queries. */
+  private itemFor(uri: string, source: string, symbol: CallHierarchySymbol): CallHierarchyItem {
+    this.callHierarchyAnchors.set(this.anchorKey(uri, symbol), symbol);
+    if (this.callHierarchyAnchors.size > 256) {
+      // Bound the stash: drop the oldest entries (Map insertion order).
+      const oldest = this.callHierarchyAnchors.keys().next();
+      if (!oldest.done) this.callHierarchyAnchors.delete(oldest.value);
+    }
+    return {
+      name: symbol.name,
+      kind: symbol.kind,
+      uri,
+      range: spanToRange(source, symbol.declSpan),
+      selectionRange: spanToRange(source, symbol.nameSpan),
+      ...(symbol.target.kind === "method" && symbol.target.qualifiedName !== undefined
+        ? { detail: symbol.target.qualifiedName }
+        : {}),
+    };
+  }
+
+  /** The stashed anchor for an item, re-resolving a client-built item when its file is open. */
+  private anchorForItem(item: CallHierarchyItem): { doc: DocumentState; symbol: CallHierarchySymbol } | null {
+    const doc = this.documents.get(item.uri) ?? this.diskDocumentFor(uriToFilePath(item.uri));
+    if (doc === undefined) return null;
+    for (const [key, symbol] of this.callHierarchyAnchors) {
+      if (key.startsWith(`${item.uri}|`)) {
+        const stored = this.callHierarchyAnchors.get(key)!;
+        const module = stored.moduleIndex === 0 ? undefined : doc.project?.modules[stored.moduleIndex];
+        const source = module !== undefined ? module.source : doc.text;
+        if (
+          sameRange(spanToRange(source, stored.declSpan), item.range) &&
+          sameRange(spanToRange(source, stored.nameSpan), item.selectionRange)
+        ) {
+          return { doc, symbol: stored };
+        }
+      }
+    }
+    // A client-built item: the selection range names the declaration in an
+    // open file — resolve it the way prepare would from that position.
+    const symbol = prepareCallHierarchyAt(doc, item.selectionRange.start);
+    return symbol !== null ? { doc, symbol } : null;
+  }
+
+  /**
+   * A query-only analysis of a disk file the session has not opened: the
+   * declaring file a call-hierarchy item points at is usually not in the
+   * editor — the item was prepared from a use site in the importing file —
+   * and the calls queries still need a full analysis of that file to walk
+   * its import closure. The document is never published (no diagnostics ride
+   * it) and its project check is memoized exactly like a reverse walk's
+   * candidate check, so an unchanged disk answers from the memo.
+   */
+  private diskDocumentFor(filePath: string | null): DocumentState | undefined {
+    if (filePath === null) return undefined;
+    const resolved = resolvePath(filePath);
+    const read = readProjectFile(resolved);
+    if (read === undefined) return undefined;
+    const scopes = projectScopesFor(resolved);
+    const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
+    const cached = this.candidateChecks.get(resolved);
+    let checked: ProjectCheck;
+    if (
+      cached !== undefined &&
+      cached.text === read.text &&
+      cached.scopesKey === scopesKey &&
+      snapshotMatches(cached.snapshot)
+    ) {
+      checked = cached.checked;
+    } else {
+      const snapshot = new Map<string, number>();
+      const onServe = (path: string, mtimeMs: number, fromCache: boolean): void => {
+        snapshot.set(path, mtimeMs);
+        if (!fromCache && this.onProjectFileRead !== undefined) {
+          this.onProjectFileRead(path);
+        }
+      };
+      try {
+        checked = checkProject(read.text, {
+          path: resolved,
+          resolve: diskResolverFor(onServe),
+          ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+        });
+      } catch {
+        return undefined;
+      }
+      this.candidateChecks.set(resolved, { text: read.text, scopesKey, snapshot, checked });
+      if (this.candidateChecks.size > 256) {
+        const oldest = this.candidateChecks.keys().next();
+        if (!oldest.done) this.candidateChecks.delete(oldest.value);
+      }
+    }
+    const analyzed = createAnalysisDoc({ tokenize, check, parse, scanComments }, read.text, {
+      path: resolved,
+      resolve: diskResolverFor(),
+      ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+    });
+    const state: DocumentState = {
+      ...analyzed,
+      uri: filePathToUri(resolved),
+      version: 0,
+    };
+    state.project = {
+      modules: checked.modules,
+      functions: checked.check.functions,
+      overloads: checked.check.overloads,
+      consts: checked.check.consts,
+      ctx: checked.check.ctx,
+    };
+    return state;
+  }
+
+  /**
+   * The reverse leg of incoming calls: the callers in the files that IMPORT
+   * the declaring unit — call sites the forward closure never sees. Each
+   * caller file is read and parsed once, and every use-site range folds into
+   * the fn that encloses it. A caller whose file cannot be read (it was
+   * deleted since the last check) drops; a site outside any fn (a top-level
+   * initializer — rho has none) drops with it.
+   */
+  private reverseCallers(
+    doc: DocumentState,
+    symbol: CallHierarchySymbol,
+  ): Array<{ uri: string; source: string; symbol: CallHierarchySymbol; sites: Span[] }> {
+    if (symbol.target.kind !== "fn") return [];
+    const refs = this.reverseProjectReferences(doc, symbol.target, false);
+    const byUri = new Map<string, LspRange[]>();
+    for (const ref of refs) {
+      const list = byUri.get(ref.uri);
+      if (list === undefined) byUri.set(ref.uri, [ref.range]);
+      else list.push(ref.range);
+    }
+    const out: Array<{ uri: string; source: string; symbol: CallHierarchySymbol; sites: Span[] }> = [];
+    for (const [uri, ranges] of byUri) {
+      const filePath = uriToFilePath(uri);
+      if (filePath === null) continue;
+      const read = readProjectFile(filePath);
+      if (read === undefined) continue;
+      let module;
+      try {
+        module = parse(read.text).module;
+      } catch {
+        continue;
+      }
+      const groups = new Map<FnDecl, Span[]>();
+      for (const range of ranges) {
+        const fn = findEnclosingFnWalk(module, positionToOffset(read.text, range.start));
+        if (fn === undefined) continue;
+        const sites = groups.get(fn) ?? [];
+        sites.push({
+          start: positionToOffset(read.text, range.start),
+          end: positionToOffset(read.text, range.end),
+        });
+        groups.set(fn, sites);
+      }
+      for (const [fn, sites] of groups) {
+        const target: RenameTarget = { kind: "fn", name: fn.name, nameSpan: fn.nameSpan };
+        out.push({
+          uri,
+          source: read.text,
+          // The caller lives outside the anchored document's module list; its
+          // item is built from its own file here, and a later calls query on
+          // it re-anchors through the file's own open document.
+          symbol: {
+            name: fn.name,
+            kind: SymbolKind.Function,
+            moduleIndex: -1,
+            declSpan: fn.span,
+            nameSpan: fn.nameSpan,
+            target,
+          },
+          sites,
+        });
+      }
+    }
+    return out;
   }
 
   /**
@@ -2996,6 +3464,50 @@ export class LspServer {
         }
       }
     }
+
+    // The refactorings and the source action. Each one answers only when its
+    // edit exists; a refusal (a multi-use binding, a selection that spans a
+    // block boundary) leaves the menu unchanged rather than offering an
+    // action that could not apply.
+    const inline = inlineVariableAction(doc, params.range.start);
+    if (inline !== null && typeof inline !== "string") {
+      actions.push({
+        title: `Inline variable '${inline.name}'`,
+        kind: "refactor.inline",
+        isPreferred: actions.length === 0,
+        edit: { changes: { [params.textDocument.uri]: inline.edits } },
+      });
+    }
+    const extract = extractFunctionAction(doc, params.range);
+    if (extract !== null && typeof extract !== "string") {
+      actions.push({
+        title: `Extract into function '${extract.fnName}'`,
+        kind: "refactor.extract",
+        isPreferred: actions.length === 0,
+        edit: { changes: { [params.textDocument.uri]: extract.edits } },
+      });
+    }
+    const extractVar = extractVariableAction(doc, params.range);
+    if (extractVar !== null && typeof extractVar !== "string") {
+      actions.push({
+        title: `Extract into variable '${extractVar.name}'`,
+        kind: "refactor.extract",
+        isPreferred: actions.length === 0,
+        edit: { changes: { [params.textDocument.uri]: extractVar.edits } },
+      });
+    }
+    const organized = organizeImportsOf(
+      doc,
+      filePath !== null ? this.moduleImportAdditions(doc, filePath) : [],
+    );
+    if (organized !== null) {
+      actions.push({
+        title: "Organize imports",
+        kind: "source.organizeImports",
+        isPreferred: actions.length === 0,
+        edit: { changes: { [params.textDocument.uri]: [organized] } },
+      });
+    }
     return actions;
   }
 
@@ -3387,6 +3899,18 @@ function rangeIntersects(a: LspRange, b: LspRange): boolean {
   return (
     comparePositions(a.start, b.end) <= 0 && comparePositions(b.start, a.end) <= 0
   );
+}
+
+/** Document order for two ranges: by start position, then end. */
+function compareRanges(a: LspRange, b: LspRange): number {
+  const start = comparePositions(a.start, b.start);
+  if (start !== 0) return start;
+  return comparePositions(a.end, b.end);
+}
+
+/** Whether two ranges name the same span of the same file. */
+function sameRange(a: LspRange, b: LspRange): boolean {
+  return comparePositions(a.start, b.start) === 0 && comparePositions(a.end, b.end) === 0;
 }
 
 /** Document order for text edits: by start position, then end. */

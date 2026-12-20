@@ -162,6 +162,60 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `rhoProjectOptionsForFile` grows the `features` and `manifest` overrides
   (the gate riding last, like a CLI flag), and the externs refusal of
   `rhoModuleSurface` names the integration the loader belongs to.
+- **the language server's refactorings: extract function and extract
+  variable, inline variable, organize imports (sort, drop the unused, add
+  the missing through auto-import), call hierarchy, and
+  `textDocument/implementation`** — the resolution machinery rename and
+  references built now answers the everyday edits it enables, every action's
+  result held to the real compiler by `packages/lsp/test/refactorings.test.ts`.
+  Extract function takes whole statements of one block into a fn inserted
+  above the enclosing one (its doc comment stays), its parameters the free
+  reads in first-use order — each spelled `mut x: T` when the selection
+  writes through it, a builtin mutator (`xs.push(v)`) or a call to a fn
+  whose matching parameter is `mut` included — one escaped binding returned
+  as the new fn's tail (`let mut` spelled at the call site when the binding
+  is), a covered tail expression flowing through the call site without a
+  semicolon, and the refusals read as rules: a selection across match arms
+  or a block boundary, a carried `return`, a `break`/`continue` whose loop
+  is outside the selection, `self`, several escapees, a free variable whose
+  type cannot be named. Extract variable takes one expression — a whole
+  selection, or a caret's innermost cover (the operator's expression when
+  the caret sits on the operator) — into `let extracted` inserted above the
+  expression's statement at the statement's indentation, the name numbered
+  past anything the fn or module already binds, refusing where no statement
+  list hosts the new binding (a bare match arm's body) and when a name the
+  initializer reads is not visible at the insertion point. Inline variable
+  replaces a single-use binding's one use with its initializer (parenthesized
+  when the initializer is not an atom) and deletes the declaration line,
+  under the stated purity law (a printing builtin, a mutator, an extern, a
+  `dyn` dispatch, a call through a fn value, a body the tables expose no
+  source for — each refuses; a user fn's body is checked transitively,
+  depth-bounded, recursion-tolerant) and the shadowing law (every name the
+  initializer reads must resolve to the same binding at the use site).
+  Organize imports sorts the block by module path, drops the exact
+  duplicates and the unused — an import whose binding name no identifier
+  reads, the token stream and the AST's interpolation parts included, while
+  a parse that produced nothing refuses to drop — and adds the missing
+  imports the auto-import search answers for: an unresolved module-shaped
+  use (`head.member` where the head binds nothing) matched against exactly
+  one sibling file of that stem, the builtin std unit of that stem, or
+  exactly one dependency-routed file, each line spelled the way the build
+  routes it; a comment wedged between imports still refuses the sort. Call
+  hierarchy rides `prepareCallHierarchy`/`incomingCalls`/`outgoingCalls`:
+  the item is always the declaration (a use site prepares it like rename
+  resolves), incoming calls fold the forward closure rename walks with the
+  reverse importers whose call sites it never sees (a use-site preparation
+  reaches a declaring file the session never opened, its disk analysis
+  memoized exactly like a reverse walk's candidate check), outgoing calls
+  name the callees through the checker's own records and drop the ones with
+  no declaration of their own (variant constructors, builtins, dynamic
+  dispatch through a fn value). `textDocument/implementation` answers the
+  impl blocks a trait declaration, a `dyn Trait` type position or a
+  trait-typed binding names, each in its own file's coordinates across the
+  analyzed document's whole import closure. The capabilities advertise
+  `implementationProvider`, `callHierarchyProvider` and the
+  `refactor.inline`/`refactor.extract`/`source.organizeImports` action kinds
+  beside `quickfix`.
 - **`std/linalg`** — a new unit with the 3D math vocabulary of every
   WebGL/WebGPU scene, written in rho over ONE generic set of value structs:
   the precision is spelled at the instantiation (`Vec3[f32]` for a render

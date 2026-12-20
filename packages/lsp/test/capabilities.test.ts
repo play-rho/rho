@@ -190,7 +190,11 @@ describe("semantic tokens", () => {
     assert.deepEqual(result.capabilities.selectionRangeProvider, true);
     assert.deepEqual(result.capabilities.documentRangeFormattingProvider, true);
     assert.deepEqual(result.capabilities.workspaceSymbolProvider, true);
-    assert.deepEqual(result.capabilities.codeActionProvider, { codeActionKinds: ["quickfix"] });
+    assert.deepEqual(result.capabilities.codeActionProvider, {
+      codeActionKinds: ["quickfix", "refactor.inline", "refactor.extract", "source.organizeImports"],
+    });
+    assert.deepEqual(result.capabilities.implementationProvider, true);
+    assert.deepEqual(result.capabilities.callHierarchyProvider, true);
     assert.deepEqual(result.capabilities.signatureHelpProvider, {
       triggerCharacters: ["(", ","],
     });
@@ -817,7 +821,7 @@ describe("code actions", () => {
     }
   });
 
-  it("a diagnostic the requested range does not cover and unknown documents produce nothing", () => {
+  it("a diagnostic the requested range does not cover and unknown documents produce no quick fixes", () => {
     const h = createHarness();
     const uri = "file:///workspace/typo2.rho";
     const source = ["fn main() -> i32 {", "  let valu = 1;", "  value", "  0", "}", ""].join("\n");
@@ -827,7 +831,14 @@ describe("code actions", () => {
       range: { start: { line: 3, character: 0 }, end: { line: 3, character: 4 } },
       context: {},
     }) as CodeAction[];
-    assert.deepEqual(actions, [], "the unknown name is on another line");
+    // The diagnostics-driven fixes answer nothing here (the unknown name is
+    // on another line). The selection refactorings are not diagnostic-driven
+    // and may still offer themselves; nothing diagnostic-based may appear.
+    assert.deepEqual(
+      actions.filter((a) => a.kind === "quickfix"),
+      [],
+      "the unknown name is on another line",
+    );
     assert.deepEqual(
       h.request("textDocument/codeAction", { textDocument: { uri: "file:///none.rho" }, range: {
         start: { line: 0, character: 0 },
