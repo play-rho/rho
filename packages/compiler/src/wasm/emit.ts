@@ -466,6 +466,17 @@ export interface EmitReport {
    * reports covered/total statements and an LCOV trace.
    */
   coverage?: { base: number; stmts: { start: number; end: number }[] };
+  /**
+   * The `rho_debug` custom section when the build carries one (the
+   * instrumented build's step-hook map, the coverage build's statement map,
+   * or both): the section's full encoded weight (id byte, size prefix,
+   * payload) and the table sizes the payload spells — the frames of the
+   * functions the build KEPT (a tree-shaken body's frame is dropped), the
+   * locals those frames record once each, and the statement sites. The
+   * measurement `rho build --report` prints against the code section; a
+   * plain build carries no section and reports none.
+   */
+  debugSection?: { bytes: number; frames: number; locals: number; steps: number };
 }
 
 // RHO_ABI_VERSION lives in host.ts: it is the host-side contract
@@ -17557,51 +17568,134 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   // Custom section `rho_debug` — the instrumented build's step-hook map
   // (`EmitOptions.debug === "full"`, present only when the lowering
-  // recorded step sites): UTF-8 JSON describing the frame shadow blocks —
-  // the region's absolute base, then every frame with its id, function
-  // name, block offset from the base, the spillable locals (name, slot,
-  // wasm width, rho type spelling) and the statement sites (id, source
-  // span, the locals visible there). The DAP adapter reads the section to
-  // turn a stopped (frame, stmt) pair into locations and variable values;
-  // a section-absent module simply carries no hook.
-  // The coverage build's `cov` payload: the counter region's absolute base
-  // and every statement slot's source span (slot i owns the word
-  // `base + 4*i`), so a host that holds only the module bytes can map the
-  // counters back to lines per file. In-process hosts read the same map off
-  // `EmitReport.coverage`.
+  // recorded step sites) and the coverage build's statement map, in one
+  // BINARY payload (version 2 — the encoding law the DAP adapter, the
+  // playground debugger and `rho test --coverage` read; it replaced the
+  // v1 JSON that repeated every step's full locals list, 137 frames for 23
+  // kept bodies on the text-and-json probe of 2026-12-20):
+  //
+  //   u32  version = 2
+  //   u32  stringCount; per string: u32 byteLen, UTF-8 bytes — the ONE
+  //        string table; names and type spellings ride as indices
+  //   s32  regionBase — the shadow region's absolute base (a coverage-only
+  //        build spells -1: it has counters but no frames and no region)
+  //   byte hasCov; when 1: u32 covBase, u32 stmtCount, per stmt u32 start,
+  //        u32 end — slot i owns the counter word `covBase + 4*i`, so a
+  //        host that holds only the module bytes maps counters back to
+  //        lines per file (in-process hosts read the same map off
+  //        `EmitReport.coverage`)
+  //   u32  frameCount — frames ONLY for the functions the build KEPT: a
+  //        tree-shaken body's frame is dropped, its code is gone and no
+  //        stop can ever name it (the ids stay the lowering's, so a stop's
+  //        (frame, stmt) pair reads the same either way)
+  //   per frame:
+  //     u32 id, u32 nameIdx, u32 blockBase — the frame's shadow block as a
+  //       byte offset from regionBase
+  //     u32 localCount; per local, RECORDED ONCE per frame:
+  //       u32 nameIdx, u32 slot (byte offset inside the frame's block),
+  //       byte wasm (0 i32 | 1 i64 | 2 f32 | 3 f64), u32 typeIdx,
+  //       byte hasCell; when 1: u32 cellOffset
+  //       u32 rangeCount; per range u32 firstStep, u32 stepCount — the
+  //       run(s) of the frame's step list whose spill names the local;
+  //       the steps carry no locals list of their own
+  //     u32 stepCount; per step: u32 stmt, u32 start, u32 end (source span)
+  //
+  // Every integer is unsigned LEB128 except regionBase (signed LEB128).
+  // The DAP adapter reads the section to turn a stopped (frame, stmt) pair
+  // into locations and variable values; a section-absent module simply
+  // carries no hook.
   const covPayload =
     opts?.coverage === true && module.coverage !== undefined && covBase >= 0
       ? { base: covBase, stmts: module.coverage.stmts.map((s) => [s.start, s.end]) }
       : undefined;
+  let debugSectionReport: EmitReport["debugSection"] = undefined;
   if (debugInfo !== undefined || covPayload !== undefined) {
-    const localsJson = (locals: DebugStepLocal[]): unknown =>
-      locals.map((l) => ({
-        name: l.name,
-        slot: l.slot,
-        wasm: l.wasm,
-        type: l.type,
-        ...(l.cellOffset !== undefined ? { cell: l.cellOffset } : {}),
-      }));
-    const payload = JSON.stringify({
-      v: 1,
-      base: debugStepBase,
-      frames: (debugInfo?.frames ?? []).map((f) => ({
-        id: f.id,
-        name: f.name,
-        base: debugStepBase + f.base,
-        locals: localsJson(f.locals),
-        steps: f.steps.map((s) => ({
-          stmt: s.stmt,
-          start: s.start,
-          end: s.end,
-          locals: localsJson(s.locals),
-        })),
-      })),
-      ...(covPayload !== undefined ? { cov: covPayload } : {}),
-    });
+    // The frames the build kept: a tree-shaken body's frame is dropped —
+    // its code never reached the module, so no stop can name its id.
+    const keptFrames = (debugInfo?.frames ?? []).filter((f) => reachable.has(f.name));
+    // The one string table: function names, local names and the rho type
+    // spellings intern once, in first-use order, and ride as indices.
+    const strings: string[] = [];
+    const stringIds = new Map<string, number>();
+    const intern = (s: string): number => {
+      const found = stringIds.get(s);
+      if (found !== undefined) return found;
+      const id = strings.length;
+      strings.push(s);
+      stringIds.set(s, id);
+      return id;
+    };
+    for (const f of keptFrames) {
+      intern(f.name);
+      for (const l of f.locals) {
+        intern(l.name);
+        intern(l.type);
+      }
+    }
+    const payload = new ByteWriter();
+    payload.u32(2); // version
+    payload.u32(strings.length);
+    for (const s of strings) payload.name(s);
+    payload.s32(debugStepBase);
+    if (covPayload !== undefined) {
+      payload.byte(1).u32(covPayload.base).u32(covPayload.stmts.length);
+      for (const span of covPayload.stmts) payload.u32(span[0]!).u32(span[1]!);
+    } else {
+      payload.byte(0);
+    }
+    payload.u32(keptFrames.length);
+    for (const f of keptFrames) {
+      // Each local's live ranges: runs over the frame's step list — the
+      // steps whose spill names the local (the lowering records every
+      // site's list as a subset of the frame's locals, keyed by the IR
+      // local index `stepSlotFor` deduped on).
+      const localIndex = new Map<number, number>(f.locals.map((l, i) => [l.local, i]));
+      const runs: { first: number; count: number }[][] = f.locals.map(() => []);
+      const lastStep: number[] = f.locals.map(() => -1);
+      f.steps.forEach((s, si) => {
+        for (const l of s.locals) {
+          const li = localIndex.get(l.local);
+          if (li === undefined) {
+            throw new Error(`internal: the step map names a local its frame never recorded (${f.name})`);
+          }
+          const seen = runs[li]!;
+          if (seen.length > 0 && lastStep[li] === si - 1) {
+            seen[seen.length - 1]!.count += 1;
+          } else {
+            seen.push({ first: si, count: 1 });
+          }
+          lastStep[li] = si;
+        }
+      });
+      payload.u32(f.id).u32(intern(f.name)).u32(f.base);
+      payload.u32(f.locals.length);
+      for (let li = 0; li < f.locals.length; li++) {
+        const l = f.locals[li]!;
+        const code = l.wasm === "i32" ? 0 : l.wasm === "i64" ? 1 : l.wasm === "f32" ? 2 : l.wasm === "f64" ? 3 : -1;
+        if (code < 0) {
+          throw new Error(`internal: the step map records a local of unspillable width '${l.wasm}' (${f.name})`);
+        }
+        payload.u32(intern(l.name)).u32(l.slot).byte(code).u32(intern(l.type));
+        if (l.cellOffset !== undefined) payload.byte(1).u32(l.cellOffset);
+        else payload.byte(0);
+        const rs = runs[li]!;
+        payload.u32(rs.length);
+        for (const r of rs) payload.u32(r.first).u32(r.count);
+      }
+      payload.u32(f.steps.length);
+      for (const s of f.steps) payload.u32(s.stmt).u32(s.start).u32(s.end);
+    }
     const section = new ByteWriter();
-    section.name("rho_debug").raw(new TextEncoder().encode(payload));
+    section.name("rho_debug").raw(payload.bytes);
     out.section(SectionId.Custom, section.bytes);
+    // The measurement `rho build --report` prints against the code
+    // section: the section's full encoded weight plus the table sizes.
+    debugSectionReport = {
+      bytes: 1 + u32LebLength(section.bytes.length) + section.bytes.length,
+      frames: keptFrames.length,
+      locals: keptFrames.reduce((n, f) => n + f.locals.length, 0),
+      steps: keptFrames.reduce((n, f) => n + f.steps.length, 0),
+    };
   }
 
   // Custom section `rho_abi` — rho's own metadata block, the glue's first
@@ -17768,6 +17862,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       ...(covBase >= 0 && module.coverage !== undefined
         ? { coverage: { base: covBase, stmts: module.coverage.stmts.map((s) => ({ start: s.start, end: s.end })) } }
         : {}),
+      ...(debugSectionReport !== undefined ? { debugSection: debugSectionReport } : {}),
     });
   }
 
