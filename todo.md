@@ -3,7 +3,7 @@
 Status: pre-0.1.0. Nothing is published, so every item here may break syntax
 and semantics until the 0.1.0 freeze (spec/versions.md). This file lists gaps
 only: an item leaves it the day its acceptance is met. Of the first 51 items,
-48 have landed and 33 was folded into 55; their text is in this file's history
+49 have landed and 33 was folded into 55; their text is in this file's history
 (`git log -p -- todo.md`). Numbers are never reused.
 
 Working rules for every item:
@@ -360,69 +360,6 @@ only `$`-prefixed link exports; two builds of one source are
 byte-identical. A library's `.d.ts` contains no `rho_*` identifier and
 constructs every exported type through `Type.new`.
 
-## 53. The host's mode decides debug — and the plugin's options shrink
-
-**Why.** `debug = true` — the overflow traps, the shadow call stack and
-the allocation log of items 12, 15 and 42 — is reachable only through
-`rho.toml` and `--profile`; no command turns it on. The vite plugin never
-sets it and never reads `rho.toml` (its own words: "the plugin has no
-rho.toml in play"), the esbuild plugin has no notion of it, webpack and
-the Node loader read the manifest but not the mode, and `rho run file.rho`
-silently ignores the manifest beside the file. A vite dev server — the
-main web path — therefore compiles modules with no traps, no stack and no
-leak report, while a `NODE_ENV=production` build carries whatever a
-manifest says with no warning. The plugin's `stdRoot` option also
-contradicts the package model: std is a dependency or it is off; there is
-no root to point at.
-
-**Change.**
-1. *One precedence in every host*: an explicit option (`rhoPlugin({ debug
-   })`, `--debug`, `--profile`) > the profile the mode maps to
-   (`[profiles.<mode>]` layered over `[build]`) > `[build]` > the compiler
-   default (`debug = false`, byte-identical release).
-2. *Mode detection.* vite: `NODE_ENV === "production"` → release,
-   `"development"` → dev, otherwise `config.command === "build" ? release
-   : dev`; a `config.mode` that names a `[profiles.<mode>]` table
-   (staging) selects that table instead. webpack: `compiler.options.mode`.
-   esbuild and `@play-rho/register`: `NODE_ENV`. CLI: `rho run` and
-   `rho test` default to the dev profile when the manifest defines one,
-   `rho build` and `rho bench` to release; `--debug` is a one-off flag on
-   run, test and build; file mode honors the manifest found walking up
-   from the file, or says it is ignoring it.
-3. *The warning law.* Release with `debug = true` or `"full"` is a WARNING
-   with the cost and the fix ("set debug = false in [profiles.release] or
-   drop the override"); `strict = true` or `RHO_STRICT=1` makes it an
-   error for CI. Release with `allocLog` or `coverage` warns the same way;
-   dev with `debug = false` is an INFO line; `"full"` without a debugger's
-   request warns. Features never vary by mode — the browserslist decision
-   applies to both, with its existing source-naming log.
-4. *The plugin's options* become `config` (a manifest path, or `null`),
-   `mode`, `debug`, `features`, `externs`, `dts`, `std` (`true` or `false`
-   — `false` refuses `import "std/…"` with an error naming the setting;
-   there is no `stdRoot`: std is the `@play-rho/std` dependency, overridden
-   by a path dependency in `rho.toml` when std itself is being developed),
-   `link` (overrides `[link]`) and `strict`. The plugin reads the
-   manifest's `[build]`, `[profiles.*]`, `[host]` and `[web]` (today
-   `[web.views]` has no effect under vite). The same options, precedence
-   and log lines exist in the esbuild and webpack plugins and in the
-   loader.
-5. *What debug carries in the browser*: the glue renders the shadow stack
-   under a runtime error (the playground already does); a dev build prints
-   the leak report to the console on page unload; `debug = "full"` is
-   requested only by the DAP adapter (item 42), never by mode.
-
-**Acceptance.** A vite project with `[profiles.dev] debug = true` and no
-plugin options compiles its `.rho` files with overflow traps under `vite
-serve` (an overflow prints `integer overflow at …` in the console) and
-byte-identical release output under `vite build`; `NODE_ENV=development
-vite build` turns debug on with an INFO line naming the source;
-`NODE_ENV=production` over a manifest with `[build] debug = true` prints
-the WARNING, and `strict: true` fails the build; `rhoPlugin({ std: false })`
-refuses a std import with the named error; `rho run x.rho` inside a
-project prints the shadow stack for a trap; `rho test` runs under the dev
-profile when one exists; every automatic decision logs its mode, its
-signal and its profile.
-
 ## 55. The std's packages — what is installed, and why
 
 **Why.** 57 units sit flat in `std/`, 1.73 MB of source, with one install
@@ -564,7 +501,7 @@ printed exactly once per node; the suite pins it.
 
 ```
 In flight
-  51 packages/modules/units + #[export] (mods51a)      53 mode decides debug (mode53)
+  51 packages/modules/units + #[export] (mods51a)
 
 Next, before more lanes pile in
   56 the collector's state after a collect      34 the marking's Chrome-leg pin
