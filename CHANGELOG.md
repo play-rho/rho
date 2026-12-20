@@ -8,6 +8,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The cycle collector repeats (todo 56)** — `rho_gc_collect` was a
+  one-shot: after the first collect answered, a fresh cycle allocation
+  trapped out of bounds in `rho_alloc`, a second collect trapped inside
+  the walk, and a `Drop` hook reading an island-internal field string
+  over-disposed (more hook runs than nodes, `__rho_live_objects` at −20).
+  Three soundness fixes in the collector's passes: the disposal's child
+  walk releases only rooted children's counts (a GRAY child dies through
+  the pop loop's once-guard and a DEAD child's first word is already a
+  free-list link — the old unconditional decrement bent the allocator's
+  lists, and its re-push only queued duplicates); every gray member's
+  `Drop` hook now runs in its own pass straight off the registry walk,
+  before disposal frees the first block, so a hook reading an
+  island-internal field retains and releases a live header instead of
+  re-killing a freed one (the release's count round trip on a freed block
+  whose link read zero read as a fresh death and pushed the block twice);
+  and the freed answer is now the drain's back-edge sum — an edge whose
+  target is already gray within the same piece — instead of
+  `edges - nodes + islands`, which read differently depending on whether
+  a tree hanging off a cycle sat earlier in the registry than the cycle
+  (a ring with two leaf subtrees answered three cycles or six for two
+  rings, by history). `rho_abi_reset` additionally zeroes the heap span
+  it rewinds: every lazily-initialized bump region (the alloc-log table's
+  empty-or-tombstone probe, the collector's scratch stack) reads the bump
+  law's zero-above-the-pointer when it re-reserves, and the stranded
+  previous round's words hung the first such probe. The repeat law is
+  pinned in `packages/compiler/test/cycle-collector.test.ts`: collect,
+  allocate fresh cycles, collect again — zero live twice, one hook run
+  per node across rounds, a collect on the clean heap answering zero;
+  the field-string hook shape at 200 rings answering 200 with the live
+  counter never negative and exactly one hook per node; and the
+  tree-beside-the-cycle shape answering one cycle per ring in any drain
+  order. All three builds cap at 256 pages, the audit probe's bound.
 - **The host's mode decides debug — and the plugin's options shrink
   (todo 53)** — one precedence in every host: an explicit option
   (`rhoPlugin({ debug })`, `--debug`, `--profile`) beats the profile the
