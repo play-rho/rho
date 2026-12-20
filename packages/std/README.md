@@ -41,7 +41,7 @@ The units are plain sources — `files` is the whole story:
 pnpm pack        # or: npm pack
 ```
 
-produces a tarball whose only payload is `std/*.rho` (57 units) beside the
+produces a tarball whose only payload is `std/*.rho` (58 units) beside the
 manifest, README and license. Pinned recipe, proven by running from a
 release checkout:
 

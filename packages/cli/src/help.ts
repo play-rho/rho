@@ -198,7 +198,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "test",
-    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--wasmtime] [--debug]",
+    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--serial-transcripts dir] [--wasmtime] [--debug]",
     summary: "Run *.test.rho files — a test passes when its run exits 0",
     options: [
       {
@@ -214,7 +214,11 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "--coverage", text: "per-statement counters; each file's covered ranges print after its result" },
       { flag: "--lcov <file>", text: "write the same numbers as an LCOV tracefile ('-' means stdout)" },
       { flag: "-q, --quiet", text: "drop the passing lines; failures and the summary always print" },
-      { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage and --lcov)" },
+      {
+        flag: "--serial-transcripts",
+        text: "the directory of recorded JSON transcripts the rho_serial group replays in every file's run; without it the recorded farm is empty (every open refuses with no-such-device)",
+      },
+      { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage, --lcov and --serial-transcripts)" },
       { flag: "--debug", text: "the debug build for this one run (the overflow traps and the shadow call stack), over the manifest and every profile" },
       ...BUILD_OVERRIDES,
     ],
