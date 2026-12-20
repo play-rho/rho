@@ -17,7 +17,7 @@ when this file and a unit disagree, the unit's pins decide.
 - Units import siblings by relative path (`import "math.rho";`) at the
   top, after the doc run. An unused import is a real cost: the compiler
   retains the imported unit's message literals even when nothing calls
-  it, and `tools/std.test.mjs` pins the per-unit wasm bounds that
+  it, and the `tools/std-tests-*.test.mjs` suites pin the per-unit wasm bounds that
   document this.
 - One home per function: a helper two units keep re-spelling belongs in
   the unit that owns the law (`math` for the integer clamp/abs/min/max
@@ -91,7 +91,7 @@ pins every error path's exact wording.
 ## Tests
 
 - `std/tests/*.rho` are the drivers: plain rho programs whose stdout
-  `tools/std.test.mjs` pins line by line, each ending leak-free
+  the `tools/std-tests-*.test.mjs` suites pin line by line, each ending leak-free
   (`__rho_live_objects()` must read 0).
 - What a doc-comment example computes is pinned in
   `tests/std-docs/*.test.rho` (`rho test tests/std-docs`); every fenced

@@ -87,9 +87,11 @@ const COMMAND_MANUALS: CommandManual[] = [
         text: "print the per-function size report ('-' or no value: stdout); --compare <prev> diffs it against a previous report",
       },
       { flag: "--diagnostics json", text: "on failure print the diagnostics as a JSON array on stdout" },
+      { flag: "--debug", text: "the debug build for this one command (the overflow traps and the shadow call stack), over the manifest and every profile" },
       ...BUILD_OVERRIDES,
     ],
     notes: [
+      "build defaults to the release profile when the manifest defines [profiles.release]; the command's mode and the selection log one INFO line, and a release build with debug (or alloc-log, or coverage) on warns — RHO_STRICT=1 fails it instead.",
       "[build] owns the keys — oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, debug, alloc-log, coverage, cycle-collector, heap-reset (a bare simd key is a deprecated alias for features); the flags above override it, a selected profile layers over it, flags win last.",
       'debug: false (the default), true (implies alloc-log), "full" (adds the debugger\'s step hook — rho-dap drives it — and refuses --wasmtime); coverage = true builds the per-statement counters in; oom = "hook" runs only in-process.',
       `features lists the wasm features the build uses: "simd" is the default, and a program calling a SIMD builtin without it fails E0213; a reserved tier (${RESERVED_TIERS}) records a run target every host probes for.`,
@@ -131,7 +133,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "run",
-    usage: "run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs] [--report]",
+    usage: "run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs] [--report] [--debug]",
     summary: "Compile and run main() — a source, a project, or a prebuilt module",
     options: [
       {
@@ -147,6 +149,7 @@ const COMMAND_MANUALS: CommandManual[] = [
         text: "run under the external wasmtime instead of the in-process engine; no --extern, --report or --leak-report",
       },
       { flag: "--report", text: "per-function alloc/dup/drop counters on stderr after the run" },
+      { flag: "--debug", text: "the debug build for this one run (the overflow traps and the shadow call stack), over the manifest and every profile; a prebuilt module refuses it" },
       {
         flag: "--leak-report",
         text: "the leak histogram when main() leaves heap objects live (needs the alloc log: [build] alloc-log, or a module built with it)",
@@ -158,6 +161,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       "Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap — an --extern of the same name replaces one wholesale.",
       "An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
       "'rho help build' owns the [build] keys the override flags spell; a .wasm argument refuses them — build first, then run.",
+      "run defaults to the dev profile when the manifest defines [profiles.dev] (the mode and the selection log one INFO line); a file argument honors the manifest found walking up from the file, or compiles standalone when there is none.",
     ],
     examples: [
       { line: "rho run", comment: "build and run the enclosing project" },
@@ -190,7 +194,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "test",
-    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--wasmtime]",
+    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--wasmtime] [--debug]",
     summary: "Run *.test.rho files — a test passes when its run exits 0",
     options: [
       {
@@ -207,12 +211,14 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "--lcov <file>", text: "write the same numbers as an LCOV tracefile ('-' means stdout)" },
       { flag: "-q, --quiet", text: "drop the passing lines; failures and the summary always print" },
       { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage and --lcov)" },
+      { flag: "--debug", text: "the debug build for this one run (the overflow traps and the shadow call stack), over the manifest and every profile" },
       ...BUILD_OVERRIDES,
     ],
     notes: [
       "Files run in parallel, one worker per file, verdict lines in discovery order; a failed test's own stdout — the failure report — prints under its verdict.",
       "Expectations live in code (std/test's Suite; main returns test.exitCode(s)), never in comment headers.",
-      "A directory argument compiles with the project the directory sits in — 'rho test examples/app' tests a project from anywhere; a file named directly stays single-file.",
+      "A directory argument compiles with the project the directory sits in — 'rho test examples/app' tests a project from anywhere; a file named directly honors the manifest found walking up from it (or runs standalone when there is none).",
+      "test defaults to the dev profile when the manifest defines [profiles.dev] (the mode and the selection log one INFO line).",
       "'rho help build' owns the [build] keys the override flags spell.",
     ],
     examples: [
@@ -365,6 +371,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       "There is no registry, no git resolution and no lockfile: a [dependencies] entry maps a name to a vendored directory (or an npm tarball), and an import names the dependency.",
       "Ship the declarations too when [build] dts = true.",
       "'rho help build' owns the [build] keys the override flags spell.",
+      "package defaults to the release profile when the manifest defines [profiles.release] (the mode and the selection log one INFO line).",
       "Unpack it anywhere and 'rho run' the project it becomes — or run the shipped module as it stands.",
     ],
     examples: [

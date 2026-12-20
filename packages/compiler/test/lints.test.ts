@@ -880,6 +880,55 @@ describe("W0213 manual-unwrap-or", () => {
     ].join("\n"),
   );
 
+  silent(
+    "a guard on the absent arm, Err-first order (the shape needs both arms unguarded)",
+    [
+      "fn g() -> Result[i32, i32] { Result.Ok(1) }",
+      "",
+      "fn main() -> i32 {",
+      "  let v = match g() { Err(e) if e > 0 => 0 - e, Ok(x) => x };",
+      "  v",
+      "}",
+    ].join("\n"),
+  );
+
+  silent(
+    "a nested match in the carrying arm (the arm does not answer the binding bare)",
+    optionSource([
+      "  let v = match take(1) { Some(x) => match x { 0 => 5, _ => x }, None => 0 };",
+      "  v",
+    ].join("\n")),
+  );
+
+  it("a tuple payload and a tuple fallback fire, and the fix compiles, runs and leaks nothing", () => {
+    // A tuple of plain values is a plain value the rewrite may spell: the
+    // fallback's eager evaluation costs nothing observable, and the fix
+    // carries the tuple's parens verbatim.
+    const source = [
+      "fn pair() -> Option[(i32, i32)] {",
+      "  Option.Some((1, 2))",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let p = match pair() { Some(t) => t, None => (0, 0) };",
+      "  p.0 * 10 + p.1",
+      "}",
+    ].join("\n");
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, UNWRAP_OR_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    const fixed = applyFix(source, hits[0]!);
+    assert.ok(fixed.includes("pair().unwrapOr((0, 0));"), fixed);
+    const rerun = compile(fixed);
+    assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
+    return instantiateRho(rerun.wasm!.slice()).then((instance) => {
+      const main = instance.exports.main as () => number;
+      const live = instance.exports.__rho_live_objects as () => number;
+      assert.equal(main(), 12, "the tuple fallback rides the rewrite");
+      assert.equal(live(), 0);
+    });
+  });
+
   it("a comment outside the two kept regions keeps the warning and drops the fix", () => {
     const source = optionSource([
       "  let v = match take(3) {",

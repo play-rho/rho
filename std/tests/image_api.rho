@@ -1005,7 +1005,7 @@ fn main() -> i32 {
 
   // -- the media fill-ins (1.2.0): blur, morphology, histograms, YUV,
   //    bicubic — every seeded line recomputed by the JS oracles in
-  //    tools/std.test.mjs ----------------------------------------------
+  //    tools/std-tests-image.test.mjs ----------------------------------------------
   // THE BOX BLUR. The seeded 8x6 recurrence rides radii 0 (the fresh-copy
   // identity), 1 and 2 (the sums and head the direct-convolution oracle
   // predicts), the separability law IN the driver (the naive direct box

@@ -39,13 +39,26 @@
  * formatted with file, line:col and a source snippet — never a raw crash.
  *
  * A `rho.toml` above the source shapes the build exactly as it shapes
- * `rho build`: the `[build]` emit options, the `[web]` per-export glue
+ * `rho build`: the mode-resolved `[build]` emit options (the mode-mapped
+ * `[profiles.<mode>]` table layered over it), the `[web]` per-export glue
  * configuration, and the `[dependencies]` graph (`import "std/json";` works
  * with no manifest at all — the builtin `std` dependency every host
- * registers). The `manifest` option pins one `rho.toml` for every `.rho`
- * in the build instead of the per-file walk — a webpack build whose sources
+ * registers). The `config` option pins one `rho.toml` for every `.rho` in
+ * the build instead of the per-file walk — a webpack build whose sources
  * sit outside the project directory (a storybook, a test rig) spells it
- * once here.
+ * once here (the old `manifest` spelling is refused, renamed).
+ *
+ * The host's mode decides debug (item 53): webpack keys on
+ * `compiler.options.mode` ("production" → release, "development" → dev,
+ * "none" or unset — webpack's own production default — release); an
+ * explicit `rhoWebpackPlugin({ debug })` beats every manifest layer, and a
+ * raw mode string naming a `[profiles.<mode>]` table selects it. A release
+ * build with debug (or alloc-log, or coverage) on warns — naming the cost
+ * and the fix — and `strict: true` (or `RHO_STRICT=1`) makes the warning an
+ * error; a dev build with debug = false logs an INFO line. Every automatic
+ * decision logs its mode, its signal and its profile, once per build, on
+ * the compilation's logger. What debug carries: a debug build's glue
+ * renders the trap record and the shadow call stack under a runtime error.
  *
  * Host functions for `extern` declarations come from one module configured
  * once: `rhoWebpackPlugin({ externs: "./rho-env.mjs" })` — its default
@@ -64,7 +77,8 @@
  * SIMD, with an INFO log naming the deciding query. `features` (or the
  * deprecated `simd` spelling) overrides the browserslist and the
  * manifest's `[build]` table alike; with neither spelled, the manifest's
- * own list — or the compiler's default — stands.
+ * own list — or the compiler's default — stands. Features never vary by
+ * mode.
  *
  * This module is Node-only by design: it runs inside the build. The module
  * it generates is browser-safe.
@@ -76,8 +90,13 @@ import {
   browserslistForRoot,
   browserslistSimdDecision,
 } from "@play-rho/cli/browserslist";
+import { findManifest, loadManifest, ManifestError } from "@play-rho/cli/manifest";
+import { ProfileError } from "@play-rho/cli/profiles";
 import { fileURLToPath } from "node:url";
+import path from "node:path";
 import type { Compiler } from "webpack";
+
+import { resolveHostBuild, webpackMode } from "@play-rho/cli/hostmode";
 
 import type { RhoLoaderOptions } from "./loader.js";
 
@@ -111,25 +130,42 @@ export interface RhoWebpackPluginOptions {
    */
   dts?: boolean;
   /**
-   * The directory the builtin `std` dependency resolves `import "std/…";`
-   * into, in three spellings: undefined (the default) follows the std
-   * resolution order at the source file — an npm-installed `@play-rho/std`
-   * wins over the std the CLI package bundles (this plugin's dependency —
-   * the glue generator lives there too); a path pins your own std root;
-   * and `null` turns the builtin off, so a std import only resolves when
-   * the project's manifest wires its own dependency.
+   * The `rho.toml` every `.rho` compile in this build runs with, instead of
+   * the CLI's walk-up from each source: a relative path resolves against
+   * the working directory, absolute paths pass through. The pinned manifest
+   * supplies the mode-resolved `[build]` emit options, the `[dependencies]`
+   * scope graph and the `[web]` glue configuration; a manifest spelled here
+   * must exist. `null` removes the manifest walk — every file compiles
+   * standalone. Absent, the walk-up law applies per file. (The old
+   * `manifest` spelling is refused, renamed with item 53's option set.)
    */
-  stdRoot?: string | null;
+  config?: string | null;
   /**
-   * The path of the `rho.toml` every `.rho` compile in this build runs
-   * with, instead of the CLI's walk-up from each source: a relative path
-   * resolves against the working directory, absolute paths pass through.
-   * The pinned manifest supplies the `[build]` emit options, the
-   * `[dependencies]` scope graph and the `[web]` glue configuration; a
-   * manifest spelled here must exist. Absent, the walk-up law applies
-   * per file.
+   * The mode the build compiles under, overriding the detection: "dev" or
+   * "release" ("auto", the default, detects). The mode maps the manifest's
+   * `[profiles.dev]` / `[profiles.release]` table over `[build]` and turns
+   * the warning law's release/dev lines; see the module doc comment.
    */
-  manifest?: string;
+  mode?: "dev" | "release" | "auto";
+  /**
+   * The debug build for every `.rho` compile (true: the overflow traps and
+   * the shadow call stack; "full": the instrumented debugger build, which a
+   * debugger requests — never a mode — and which warns here; false:
+   * explicit off). When spelled it beats the manifest and every
+   * `[profiles.<mode>]` layer — item 53's precedence, explicit option
+   * first. Undefined: the manifest's resolved shape stands.
+   */
+  debug?: boolean | "full";
+  /**
+   * The std dependency: `true` (the default) registers the builtin — the
+   * npm-installed `@play-rho/std` above the project wins over the std the
+   * CLI package bundles, and an explicit `[dependencies] std = …` manifest
+   * entry wins over both. `false` removes the builtin AND refuses `import
+   * "std/…"` with an error naming the setting — std is a dependency, not a
+   * root (there is no `stdRoot`; the option was removed with item 53's
+   * option shrink).
+   */
+  std?: boolean;
   /**
    * The wasm feature tiers the build declares, spelled exactly — the
    * generalization of the old `simd` option, and the override that beats
@@ -169,15 +205,28 @@ export interface RhoWebpackPluginOptions {
    * both options appear, `features` wins (the alias is ignored).
    */
   simd?: boolean;
+  /**
+   * Overrides the manifest's `[link]` table (item 52's separate-wasm
+   * linking). Validated here, carried for the linking the manifest table
+   * grows; a `[link]` section today has nothing to override.
+   */
+  link?: { separate?: string[] };
+  /**
+   * Escalates the warning law to errors for CI: a release build with debug
+   * (or alloc-log, or coverage) on fails the build instead of warning.
+   * `RHO_STRICT=1` spells the same demand in the environment.
+   */
+  strict?: boolean;
 }
 
 /** The option keys the plugin accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "dts", "stdRoot", "manifest", "features", "simd"];
+const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "simd", "link", "strict"];
 
 /**
  * The webpack plugin: wire the `.rho` loader rule into the compiler with
- * this build's options, and decide the feature gates once. See the module
- * doc comment for the whole story.
+ * this build's options, decide the mode (item 53: the compiler's mode
+ * decides debug) and the feature gates once. See the module doc comment for
+ * the whole story.
  */
 export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
   name: string;
@@ -188,10 +237,40 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
   }
   // Unknown keys are refused by name — a misspelled option must not
   // silently fall back to defaults, the same law every rho tool applies.
+  // The removed spellings are refused with their cure named: `stdRoot`
+  // died with item 53's option shrink (std is the @play-rho/std dependency,
+  // or a path dependency in rho.toml); `manifest` renamed to `config`.
   for (const key of Object.keys(options)) {
+    if (key === "stdRoot") {
+      throw new Error(
+        "unknown rhoWebpackPlugin option 'stdRoot' — removed: std is the @play-rho/std dependency (overridden by " +
+          "a path dependency in rho.toml); pass rhoWebpackPlugin({ std: false }) to compile without std",
+      );
+    }
+    if (key === "manifest") {
+      throw new Error("unknown rhoWebpackPlugin option 'manifest' — renamed to 'config' (the pinned rho.toml path)");
+    }
     if (!KNOWN_KEYS.includes(key)) {
       throw new Error(`unknown rhoWebpackPlugin option '${key}' — known keys: ${KNOWN_KEYS.join(", ")}`);
     }
+  }
+  if (options.mode !== undefined && options.mode !== "auto" && options.mode !== "dev" && options.mode !== "release") {
+    throw new Error(
+      `rhoWebpackPlugin option 'mode' must be "dev", "release" or "auto", found ${JSON.stringify(options.mode)}`,
+    );
+  }
+  if (
+    options.debug !== undefined &&
+    options.debug !== true &&
+    options.debug !== false &&
+    options.debug !== "full"
+  ) {
+    throw new Error(
+      `rhoWebpackPlugin option 'debug' must be true, false or "full", found ${JSON.stringify(options.debug)}`,
+    );
+  }
+  if (options.std !== undefined && typeof options.std !== "boolean") {
+    throw new Error(`rhoWebpackPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
   }
   // The feature gate, validated here: an unknown tier is a configuration
   // error naming the known set, before any compile runs.
@@ -209,6 +288,53 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
   return {
     name: "@play-rho/webpack-plugin",
     apply(compiler: Compiler): void {
+      // The MODE, decided once per build (item 53's detection law): an
+      // explicit option first, then compiler.options.mode — "none" or unset
+      // lands on release, webpack's own production default, with the signal
+      // naming that.
+      const detected = webpackMode(compiler.options.mode);
+      const modeDecision =
+        options.mode !== undefined && options.mode !== "auto"
+          ? { mode: options.mode, signal: `rhoWebpackPlugin({ mode: "${options.mode}" })` }
+          : detected;
+      const rawModeName = compiler.options.mode;
+
+      // The root manifest (the `config` option's pin, or the walk up from
+      // the webpack context) answers the decision line and the warning law
+      // once; the per-file compiles re-resolve against their own manifest
+      // through the same shared machinery.
+      let rootManifest;
+      try {
+        rootManifest =
+          options.config === undefined
+            ? (() => {
+                const found = findManifest(compiler.context);
+                return found === null ? undefined : loadManifest(found);
+              })()
+            : options.config === null
+              ? undefined
+              : loadManifest(
+                  path.isAbsolute(options.config) ? options.config : path.resolve(compiler.context, options.config),
+                );
+      } catch (err) {
+        if (err instanceof ManifestError) throw new Error(err.message);
+        throw err;
+      }
+      const decision = resolveHostBuild({
+        host: "webpack",
+        manifest: rootManifest,
+        mode: modeDecision.mode,
+        signal: modeDecision.signal,
+        ...(rawModeName !== undefined ? { rawModeName } : {}),
+        ...(options.debug !== undefined ? { debug: options.debug } : {}),
+        ...(options.strict !== undefined ? { strict: options.strict } : {}),
+        alwaysLogDecision: true,
+      });
+      // A strict error fails the build here, before any compile runs.
+      for (const line of decision.lines) {
+        if (line.level === "error") throw new Error(`rho: ${line.text}`);
+      }
+
       // The gate decision, made once per build at the webpack context (the
       // root the browserslist walk starts from): explicit configuration
       // wins — with an INFO log when it overrides a browserslist that
@@ -217,7 +343,9 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
       // handed down (the manifest's own list, or the compiler's default,
       // stands — see the `features` option's doc comment).
       const source = browserslistForRoot(compiler.context);
-      const logs: string[] = [];
+      const logs: string[] = decision.lines
+        .filter((line) => line.level !== "error")
+        .map((line) => (line.level === "warning" ? `rho: warning: ${line.text}` : `rho: ${line.text}`));
       let features: string[] | undefined;
       if (explicit !== undefined) {
         features = explicit;
@@ -259,9 +387,13 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
       const loaderOptions: RhoLoaderOptions = {
         ...(options.externs !== undefined ? { externs: options.externs } : {}),
         ...(options.dts !== undefined ? { dts: options.dts } : {}),
-        ...(options.stdRoot !== undefined ? { stdRoot: options.stdRoot } : {}),
-        ...(options.manifest !== undefined ? { manifest: options.manifest } : {}),
+        ...(options.config !== undefined ? { config: options.config } : {}),
+        modeDecision,
+        ...(rawModeName !== undefined ? { rawModeName } : {}),
+        ...(options.debug !== undefined ? { debug: options.debug } : {}),
+        ...(options.std !== undefined ? { std: options.std } : {}),
         ...(features !== undefined ? { features } : {}),
+        ...(options.strict !== undefined ? { strict: options.strict } : {}),
       };
 
       // The `.rho` rule, ahead of anything the app configured (enforce:

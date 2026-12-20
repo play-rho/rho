@@ -311,3 +311,72 @@ describe("@play-rho/vite-plugin in a browser", () => {
     }
   });
 });
+
+describe("@play-rho/vite-plugin in a browser: what debug carries (item 53) — the Chrome-leg acceptance", () => {
+  const executable = findBrowser();
+  const skip = executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+  let browser;
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
+  });
+
+  after(async () => {
+    await browser?.close();
+  });
+
+  const DEV_FIXTURE = fileURLToPath(new URL("./fixture-dev", import.meta.url));
+
+  it("a dev build traps in the page with the rendered trap text and the shadow stack, and the leak report prints on page unload", { skip }, async () => {
+    // NODE_ENV=development builds the dev flavor: [profiles.dev] debug =
+    // true arms the overflow traps, and the leak report rides the glue.
+    const saved = process.env.NODE_ENV;
+    process.env.NODE_ENV = "development";
+    let outDir;
+    try {
+      outDir = await buildApp(DEV_FIXTURE, join(DEV_FIXTURE, "index.mjs"), {});
+    } finally {
+      if (saved === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = saved;
+    }
+    try {
+      const loaded = await loadBuild(browser, outDir);
+      try {
+        const { page } = loaded;
+        const report = await page.evaluate(`(() => {
+          const mod = window.__mod;
+          let trap = "";
+          try { mod.boom(); } catch (err) { trap = String(err.message); }
+          const stranded = mod.strand();
+          // The dev build's page-unload leak report listens on pagehide;
+          // dispatching it here runs the same handler the browser fires.
+          window.dispatchEvent(new Event("pagehide"));
+          return { trap, stranded };
+        })()`);
+        assert.equal(report.stranded, 3, "the leak export ran");
+        assert.match(
+          report.trap,
+          /integer overflow at src\/app\.rho:\d+:\d+/,
+          `the overflow prints 'integer overflow at …' in the page:\n${report.trap}`,
+        );
+        assert.match(report.trap, /at overflow \(src\/app\.rho:\d+:\d+\)/, "the shadow stack renders under the trap line");
+        // The leak report's console lines, captured by the harness's
+        // console-error listener (a clean heap prints nothing).
+        const leakLines = page.problems.filter((line) => line.includes("rho leak report"));
+        assert.ok(
+          leakLines.some((line) => /rho leak report: 4 live objects at page unload/.test(line)),
+          `the leak report prints to the console on page unload:\n${leakLines.join("\n")}`,
+        );
+        assert.ok(
+          leakLines.some((line) => /\d+ × type \d+ \(allocated at src\/app\.rho:\d+/.test(line)),
+          `the rows locate the allocations against the source:\n${leakLines.join("\n")}`,
+        );
+      } finally {
+        await closeBuild(loaded);
+      }
+    } finally {
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});

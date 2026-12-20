@@ -107,3 +107,9 @@ machine.
 - **Node (in-process WebAssembly)** — every unit in the matrix runs: the row answers yes to every tier the units name (the pure rows instantiate from the empty import object).
 - **wasmtime (the parity sweep's reference runtime)** — every unit in the matrix runs: the row answers yes to every tier the units name (the pure rows instantiate from the empty import object).
 - **Chrome / Chromium (headless, the browser legs)** — every unit in the matrix runs: the row answers yes to every tier the units name (the pure rows instantiate from the empty import object).
+
+The playground page reads the same rows: its build step renders this
+inference over the tree into a per-unit index (the browser row above
+crossed with the playground's own host-group binding set), and the std
+picker badges every unit the browser playground cannot run with the
+capability it names here.

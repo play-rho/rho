@@ -522,8 +522,12 @@ describe("rho CLI: the debug build's shadow-call-stack backtrace", () => {
       assert.equal(debug.status, 1);
       assert.equal(
         debug.stderr,
-        "error: integer overflow at src/main.rho:5:5\nat sum (src/main.rho:5:5) ← main (src/main.rho:10:3)\n",
-        "the trap line, then the call stack under it, innermost first",
+        // The explicit selection logs its decision (mode, signal, profile),
+        // then the trap line, then the call stack under it, innermost first.
+        "rho: rho run: mode dev (--profile debug); profile 'debug' ([profiles.debug] over [build])\n" +
+          "error: integer overflow at src/main.rho:5:5\n" +
+          "at sum (src/main.rho:5:5) ← main (src/main.rho:10:3)\n",
+        "the decision line, the trap line, then the call stack under it, innermost first",
       );
       const release = rhoIn(project, "run");
       assert.equal(release.stderr, "", "a release run prints no trace");

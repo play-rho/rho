@@ -244,6 +244,20 @@ function describeTrap(
 }
 
 /**
+ * The host groups this package's run path binds: `hostRunOptions` below
+ * answers the clock, canvas and audio groups — and no others — so a module
+ * declaring any further built-in group (`rho_securerandom`, `rho_stream`,
+ * `rho_log`) instantiates only where the host around the playground binds
+ * it. The std picker's capability marking answers every unit against this
+ * set (the site's generated index crosses it with the engine grid's browser
+ * row), so the list's badge names exactly the group a run here would refuse.
+ * Keep the constant and `hostRunOptions` in step: this file is the set's
+ * home, and the playground package's core test pins the run behavior both
+ * ways (a bound group's unit runs, an unbound group's unit refuses).
+ */
+export const BOUND_HOST_GROUPS: readonly string[] = ["rho_clock", "rho_canvas", "rho_webaudio"];
+
+/**
  * The instantiate options a page-side run carries: the built-in host clock,
  * the built-in host canvas and the built-in host audio graph, each bound
  * exactly when the module declares that namespace's functions

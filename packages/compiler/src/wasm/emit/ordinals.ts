@@ -1,0 +1,185 @@
+// The fixed runtime function ordinals (FN_*), moved verbatim from wasm/emit.ts.
+
+// Fixed runtime function indices
+export const FN_RHO_ALLOC = 0;
+export const FN_RHO_DUP = 1;
+export const FN_RHO_DROP = 2;
+export const FN_RHO_ALLOC_STRING = 3;
+export const FN_RHO_LIVE_OBJECTS = 4;
+export const FN_RHO_RAW_ALLOC = 5;
+export const FN_RHO_WEAK_DUP = 6;
+export const FN_RHO_WEAK_DROP = 7;
+export const FN_RHO_WEAK_NEW = 8;
+export const FN_RHO_WEAK_UPGRADE = 9;
+export const FN_RHO_STR_EQ = 10;
+export const FN_RHO_STR_EQ_BORROW = 11;
+export const FN_RHO_STR_LEN = 12;
+export const FN_RHO_ARRAY_NEW = 13;
+export const FN_RHO_ARRAY_PUSH = 14;
+export const FN_RHO_ARRAY_POP = 15;
+export const FN_RHO_BYTES_NEW = 16;
+export const FN_RHO_BYTES_PUSH = 17;
+export const FN_RHO_BYTES_GET = 18;
+export const FN_RHO_BYTES_LEN = 19;
+export const FN_RHO_MAP_NEW = 20;
+export const FN_RHO_MAP_SET = 21;
+export const FN_RHO_MAP_GET = 22;
+export const FN_RHO_MAP_HAS = 23;
+export const FN_RHO_MAP_LEN = 24;
+export const FN_RHO_SET_NEW = 25;
+export const FN_RHO_SET_ADD = 26;
+export const FN_RHO_SET_HAS = 27;
+export const FN_RHO_SET_LEN = 28;
+export const FN_RHO_HASH = 29;
+export const FN_RHO_MAP_REMOVE = 30;
+export const FN_RHO_SET_REMOVE = 31;
+export const FN_RHO_SET_ELEMS = 32;
+export const FN_RHO_MAP_KEYS = 33;
+export const FN_RHO_MAP_VALUES = 34;
+/** Disposal-walk helpers (see `emitRhoDropBody`): stack push and slot drop. */
+export const FN_RHO_DROP_PUSH = 35;
+export const FN_RHO_DROP_CHILD = 36;
+/**
+ * Bytes-key content equality for the hash tables: reads the buffer pointer
+ * each Bytes object carries at +20 (a Bytes data buffer is indirect, unlike a
+ * string's inline payload — see `emitRhoBytesEqBorrowBody`).
+ */
+export const FN_RHO_BYTES_EQ_BORROW = 37;
+/** `__rho_trap(kind, index, length, offset, msgPtr, msgLen)`: fill the trap record, then trap. */
+export const FN_RHO_TRAP = 38;
+export const FN_RHO_BYTES_GET_UNCHECKED = 39;
+/**
+ * The rich boundary's host-side allocator (see abiwrappers.ts): it hands the
+ * host a string-shaped buffer for a parameter. Included only when an export
+ * actually carries a rich value — a scalar-only module carries neither it
+ * nor a `rho_abi_free` export (which is the runtime's own `rho_drop` under
+ * its boundary name — no separate body).
+ */
+export const FN_RHO_ABI_ALLOC = 40;
+/**
+ * Bulk-fill twins of the array/bytes allocations (bulkfill.ts): allocate the
+ * object like `rho_array_new`/`rho_bytes_new`, then paint data[0..len*stride)
+ * with ONE memory.fill of the value's low byte. Included only when a
+ * recognized const-value fill loop was rewritten to one.
+ */
+export const FN_RHO_ARRAY_FILL_NEW = 41;
+export const FN_RHO_ARRAY_FILL_NEW8 = 42;
+export const FN_RHO_ARRAY_FILL_NEW1 = 43;
+export const FN_RHO_BYTES_FILL_NEW = 44;
+/**
+ * Bytes element write (`set` builtin and the `b[i] = v` sugar, plus the
+ * range-analysis-elided sites): bounds-checked `i32.store8` of the value's
+ * low byte at data + index, then the receiver's release. Like the checked
+ * get, most sites expand in place (the ELEMENT_ACCESS table) and the runtime
+ * body catches the shapes the expander refuses.
+ */
+export const FN_RHO_BYTES_SET = 45;
+export const FN_RHO_BYTES_SET_UNCHECKED = 46;
+/** `Bytes.new(n)` — the preallocating constructor (checker kind bytes_new_cap). */
+export const FN_RHO_BYTES_NEW_CAP = 47;
+/**
+ * The shared size-class math, factored out of the free-list push sites (see
+ * the allocator comments below): `__rho_class_index(size) -> idx` turns a
+ * stated byte size into its class index (the cold push path's only need),
+ * and `__rho_class_size(idx) -> bytes` is the inverse the bump paths need to
+ * reserve the full class size. The hot pop probes (rho_alloc / rho_raw_alloc)
+ * compute the index inline instead — allocation volume makes the call
+ * overhead there worth more than the duplicated ladder. Cold-path callers:
+ * the disposal walk, rho_weak_drop and the realloc sites push through
+ * `__rho_class_index`; the two allocators bump through `__rho_class_size`.
+ */
+export const FN_RHO_CLASS_SIZE = 48;
+export const FN_RHO_CLASS_INDEX = 49;
+/**
+ * The composite boundary's host-side shell allocator (see abiwrappers.ts):
+ * `(size, tag) -> ptr`, the ordinary `rho_alloc` handed through, included
+ * and exported only when an export's signature carries one of the composite
+ * kinds (`struct`, `enum`, `option`, `result` — rho_abi v1).
+ */
+export const FN_RHO_ABI_ALLOC_OBJ = 50;
+// bulkcopy.ts's bulk-region twins (appended so the existing ordinals never
+// move; 51/52 because the shell allocator claimed 50 first).
+export const FN_RHO_BYTES_COPY = 51;
+export const FN_RHO_BYTES_FILL = 52;
+// The preallocating collection constructors (the `Type.new(n)` sugar): the
+// `rho_bytes_new_cap` object law at the array's 4-slot starter / the hash
+// tables' 8-slot starter. Appended so the existing ordinals never move.
+export const FN_RHO_ARRAY_NEW_CAP = 53;
+export const FN_RHO_MAP_NEW_CAP = 54;
+export const FN_RHO_SET_NEW_CAP = 55;
+/**
+ * Bytes ordering (`<`, `<=`, `>`, `>=` — the lowerer's `collectionCmps`
+ * sites): the three-way lexicographic compare the operator sites read
+ * against zero. Appended so the existing ordinals never move.
+ */
+export const FN_RHO_BYTES_CMP_BORROW = 56;
+// The `Array.new(count, fill)` constructor and its heap-element twin.
+export const FN_RHO_ARRAY_FILL_VAL = 57;
+export const FN_RHO_ARRAY_FILL_VAL_H = 58;
+/**
+ * The debug build's shadow-stack push (`__rho_trace_push(namePtr, nameLen,
+ * site)`): appends one entry — the CALLER function's pool-interned name and
+ * the call site's source offset — to the linear-memory shadow stack (state
+ * cells at TRACE_STACK_BASE, entries bump-reserved with doubling growth;
+ * see ir.ts). Included only in a debug build, and only when some kept body
+ * actually calls.
+ */
+export const FN_RHO_TRACE_PUSH = 59;
+/**
+ * The alloc-log side table's helpers (see `emitRhoAllocLogPutBody` and
+ * `emitRhoAllocLogRemoveBody`): appended after the trace push so the
+ * existing ordinals never move. Included only in a build with the
+ * allocation log on — `EmitOptions.allocLog`; a release build leaves both
+ * out.
+ */
+export const FN_RHO_ALLOCLOG_PUT = 60;
+export const FN_RHO_ALLOCLOG_REMOVE = 61;
+/**
+ * The composite-key hash-table operations (`*_c` below, appended so the
+ * existing ordinals never move): the structural-key law's variants, one per
+ * scalar-key twin. The key rides as ONE i32 — the heap object pointer the
+ * slot stores — with its cached hash and its eq closure as two more params
+ * (see emitCompositeKeyOpsDocs); the value keeps its width family, so the
+ * map set/get twins carry the narrow, i64 and f64 forms and has/remove carry
+ * the narrow and wide-slot-stride forms. Sets have only word slots.
+ */
+export const FN_RHO_MAP_SET_C = 62;
+export const FN_RHO_MAP_SET8_C = 63;
+export const FN_RHO_MAP_SET8F_C = 64;
+export const FN_RHO_MAP_GET_C = 65;
+export const FN_RHO_MAP_GET8_C = 66;
+export const FN_RHO_MAP_GET8F_C = 67;
+export const FN_RHO_MAP_HAS_C = 68;
+export const FN_RHO_MAP_HAS8_C = 69;
+export const FN_RHO_MAP_REMOVE_C = 70;
+export const FN_RHO_MAP_REMOVE8_C = 71;
+export const FN_RHO_SET_ADD_C = 72;
+export const FN_RHO_SET_HAS_C = 73;
+export const FN_RHO_SET_REMOVE_C = 74;
+/**
+ * The cycle registry's machinery (`EmitOptions.cycleCollector` / `heapReset`;
+ * ordinals appended so the existing ones never move). `__rho_gc_push`/`pop`
+ * serve the collector's scratch stack (a bump-reserved doubling region whose
+ * cells are globals); `__rho_gc_trailer` finds an object's registry trailer
+ * through the shape directory; `__rho_gc_walk` runs one shape walk in one of
+ * four modes (subtract, mark, flood+count, dispose); `__rho_gc_child` applies
+ * one mode to one child pointer; `__rho_gc_dispose_one` kills one gray
+ * object; `rho_gc_collect` and `rho_abi_reset` are the two exports.
+ */
+export const FN_RHO_GC_PUSH = 78;
+export const FN_RHO_GC_POP = 79;
+export const FN_RHO_GC_TRAILER = 80;
+export const FN_RHO_GC_WALK = 81;
+export const FN_RHO_GC_DISPOSE_ONE = 82;
+export const FN_RHO_GC_COLLECT = 83;
+export const FN_RHO_GC_RESET = 84;
+export const FN_RHO_GC_CHILD = 85;
+
+/**
+ * Imported functions come first in the function index space: up to the four
+ * compiler-provided shims (`rho.oom` in hook mode, WASI preview1 `fd_write`
+ * when it writes output, `fd_read` when it reads input, `proc_exit` when it
+ * has a `main` to wrap in `_start`), then one entry per reachable `extern`
+ * declaration. `emitWasm` sets this before emitting anything; it runs to
+ * completion before another emit starts.
+ */

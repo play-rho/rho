@@ -585,7 +585,11 @@ return class extends Base {
     this.emit({ k: "loadLocal", dst: arg.index, src: key.index, wasm: "i32" });
     this.emit({ k: "call", dst: h.index, func: kh.hash, args: [arg.index] });
     const eq = this.newTemp(kh.eqFnType, `${label}.eq`);
-    this.emitFnRefAlloc({ fnName: kh.eq, fnType: kh.eqFnType }, eq);
+    // The CONSUMED-ENV twin: the runtime's composite-key probes dup the eq
+    // closure per call and rely on the callee's frame-end release, so this
+    // object names a `cfnref$` thunk (owned env) — the borrowed-env law the
+    // rho-side dispatches use never applies to it.
+    this.emitFnRefAllocConsumed({ fnName: kh.eq, fnType: kh.eqFnType }, eq);
     return { h, eq };
   }
 

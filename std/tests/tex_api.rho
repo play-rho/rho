@@ -1,6 +1,6 @@
 // std/tex test driver: the fixture-built Theano Didot subset
 // (tools/texfont.mjs — the base64 constant below is its exact output,
-// kept in sync by the fixture pin in tools/std.test.mjs) walked through
+// kept in sync by the fixture pin in tools/std-tests-tex.test.mjs) walked through
 // the whole kernel: the badness law, Liang hyphenation (TeX's own
 // answers, the exception list included), the interword glue and space
 // factor, the Knuth-Plass break of the golden paragraph, the greedy
@@ -8,7 +8,7 @@
 // the narrow measure where hyphenation beats an overfull gap, the exact
 // glyph positions, document flow, and the SVG ink (deterministic and
 // re-parsed through std/svg). One line per case; every number
-// recomputed on the JS side (tools/std.test.mjs). Zero live objects on
+// recomputed on the JS side (tools/std-tests-tex.test.mjs). Zero live objects on
 // exit.
 import "../base64.rho";
 import "../fmt.rho";

@@ -90,5 +90,5 @@ docs say exactly that, and the demo stays off those edges.
 
 The std unit's own laws (the driver vectors, the drop hook closing every
 opened surface, the import-section shape, the no-group refusal) are
-pinned in the repository's std suite (`tools/std.test.mjs`, the
+pinned in the repository's std suite (`tools/std-tests-media.test.mjs`, the
 `std/canvas` block) and the CLI's (`packages/cli/test/canvas.test.mjs`).

@@ -57,15 +57,28 @@ Options (all optional):
   import section's module names. A relative specifier resolves against the
   importing `.rho` file. A module that declares externs without this
   configuration is a build error naming the pair.
-- `stdRoot` — the directory the builtin `std` dependency routes
-  `import "std/json";` into. The default (no option) follows the std
-  resolution order at the source file — an npm-installed `@play-rho/std`
-  wins over the std `@play-rho/cli` bundles (this plugin already depends on
-  `@play-rho/cli` — the glue generator lives there). A path points the
-  builtin at your own std root (`std/json` resolves to `<path>/json.rho` by
-  the same first-segment law the CLI applies), and `null` turns the builtin
-  off, so a std import only resolves when the project's manifest wires its
-  own dependency.
+- `std` — the std dependency. `true` (the default) registers the builtin:
+  `import "std/json";` resolves the same way it does under `rho run` — an
+  npm-installed `@play-rho/std` wins over the std `@play-rho/cli` bundles
+  (the glue generator lives there), and an explicit `[dependencies] std = …`
+  manifest entry wins over both. `false` removes the builtin AND refuses
+  `import "std/…"` with an error naming the setting — std is a dependency,
+  not a root (there is no `stdRoot` to point at; a vendored std is a path
+  dependency in `rho.toml`).
+- `config` — the pinned `rho.toml` (a path, or `null` to remove the
+  manifest walk); the default walks up from each source.
+- `mode` — `"dev"` / `"release"` / `"auto"`: the mode the build compiles
+  under. esbuild keys on `NODE_ENV` ("production" → release, "development"
+  → dev; unset — a build tool — release, and the decision line says so);
+  the mode maps the manifest's `[profiles.<mode>]` over `[build]`, every
+  automatic decision logs one INFO line, and a release build with debug on
+  warns (`strict: true` or `RHO_STRICT=1` refuses instead).
+- `debug` — the debug build over every manifest layer (`true` / `"full"` /
+  `false`); a debug build's glue renders the trap record and the shadow
+  call stack under a runtime error, and a dev build prints the leak report
+  to the console on page unload.
+- `dts` — write the generated `.d.ts` beside each source (default `true`).
+- `link` — overrides the manifest's `[link]` table.
 - `simd` — compile with the compiler's SIMD builtin surface available (the
   default). `false` rejects every SIMD call at its site with `E0213` — the
   build for engines without wasm SIMD wants it off. Unlike

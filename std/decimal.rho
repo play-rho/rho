@@ -83,7 +83,7 @@
 // The exact decimal → double conversion (toF64) is std/fmt's law; this
 // unit delegates rather than re-spelling the correctly rounded path. The
 // import is priced: fmt's retained message literals ride this edge even
-// for a program that never calls toF64 (tools/std.test.mjs documents the
+// for a program that never calls toF64 (tools/std-tests-fmt-parse.test.mjs documents the
 // measured bound on decimal's unused-import row).
 import "fmt.rho";
 

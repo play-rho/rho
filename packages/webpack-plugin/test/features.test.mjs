@@ -151,7 +151,11 @@ describe("@play-rho/webpack-plugin, the feature gates", () => {
       const json = await webpackBuild(entry, out);
       assert.ok(json.errors.length > 0, "the manifest's gate refused the SIMD calls");
       assert.match(json.errors.map((e) => e.message).join("\n"), /E0213/);
-      assert.deepEqual(rhoLogLines(json), [], "no INFO lines: the build has no opinion to log");
+      // No FEATURE opinion to log — but the automatic mode decision always
+      // speaks (item 53): its mode, its signal, its profile.
+      assert.deepEqual(rhoLogLines(json), [
+        'rho: webpack: mode release (compiler.options.mode "none"); profile none ([build])',
+      ]);
 
       // The same layout with an explicit list: the override beats the
       // manifest's, like a CLI flag does.

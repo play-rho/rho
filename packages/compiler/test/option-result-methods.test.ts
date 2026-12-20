@@ -57,6 +57,19 @@ describe("Option/Result methods: the checker's resolution law", () => {
     assert.match(errorsOf("fn main() { let _ = Some(1).mapErr(fn(e: i32) -> i32 { e }); }")[0]!, /has no method 'mapErr'/);
   });
 
+  it("unwrapOrElse and expect are not the surface: both refuse naming the receiver", () => {
+    // The names other languages spell for the lazy fallback and the
+    // labelled trap have no rho method behind them — the manual-unwrap-or
+    // rewrite targets unwrapOr alone, so a coming-from-Rust spelling gets
+    // the pointed method-family refusal, never a silent fallback.
+    assert.match(
+      errorsOf("fn main() { let _ = Some(1).unwrapOrElse(fn() -> i32 { 0 }); }")[0]!,
+      /has no method 'unwrapOrElse'/,
+    );
+    assert.match(errorsOf("fn main() { let _ = Some(1).expect(\"boom\"); }")[0]!, /has no method 'expect'/);
+    assert.match(errorsOf("fn main() { let r = Result.Ok(1); let _ = r.unwrapOrElse(fn() -> i32 { 0 }); }")[0]!, /has no method 'unwrapOrElse'/);
+  });
+
   it("pins unwrapOr's fallback to the payload type", () => {
     assert.match(errorsOf("fn main() { let _ = Some(1).unwrapOr(\"x\"); }")[0]!, /unwrapOr fallback/);
   });
@@ -140,6 +153,68 @@ describe("Option/Result methods: the runtime laws", () => {
     `;
     const { ret, liveObjects } = await run(src);
     assert.equal(ret, 5);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("the fallback evaluates eagerly: its effect lands even when the value carries", async () => {
+    // The law the W0213 rewrite stands on: the method materializes its
+    // argument on EVERY call, the match only on the absent arm — so a
+    // side-effecting fallback is observed even on the carrying path, and
+    // the rewrite must never suggest itself there.
+    const src = `
+      fn main() -> i32 {
+        let mut m: Map[string, i32] = Map.new();
+        m.set("a", 1);
+        let hit = m.get("a").unwrapOr(note(m));
+        let ran = m.get("ran").unwrapOr(0);
+        let miss = m.get("z").unwrapOr(note(m));
+        hit * 100 + ran * 10 + miss
+      }
+      fn note(mut m: Map[string, i32]) -> i32 {
+        m.set("ran", 1);
+        9
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    // hit = 1 (the payload — the effect ran anyway: m["ran"] = 1), the miss
+    // path answers the fallback's own 9.
+    assert.equal(ret, 119);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("Result's unwrapOr answers the Ok payload or the Err fallback, leak-free", async () => {
+    const src = `
+      fn ok() -> Result[i32, string] { Result.Ok(7) }
+      fn bad() -> Result[i32, string] { Result.Err("boom") }
+      fn main() -> i32 {
+        let a = ok().unwrapOr(0);
+        let b = bad().unwrapOr(0 - 1);
+        if !bad().isErr() { return -2; }
+        a * 10 + b
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 69);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a three-deep unwrapOr chain over nested Options stays leak-free", async () => {
+    // Each hop's eager fallback is itself an Option the chain unwraps: the
+    // fallbacks materialize on every hop and the nested groups move and
+    // drop to zero live objects.
+    const src = `
+      fn main() -> i32 {
+        let deep: Option[Option[Option[i32]]] = Some(Some(Some(5)));
+        let half: Option[Option[Option[i32]]] = Some(Some(None));
+        let gone: Option[Option[Option[i32]]] = None;
+        let a = deep.unwrapOr(None).unwrapOr(None).unwrapOr(0);
+        let b = half.unwrapOr(None).unwrapOr(None).unwrapOr(0);
+        let c = gone.unwrapOr(None).unwrapOr(None).unwrapOr(0);
+        a * 100 + b * 10 + c
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 500);
     assert.equal(liveObjects, 0);
   });
 

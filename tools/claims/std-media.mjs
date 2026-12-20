@@ -1,6 +1,6 @@
 // The raster and vector format units' driver laws: image, design, geom,
 // deflate, png and svg. Each PROJECT probe pins the exact stdout its
-// std/tests driver prints (the JS oracle lives in tools/std.test.mjs).
+// std/tests driver prints (the JS oracles live in the std test suites, tools/std-tests-*.test.mjs).
 //
 // Part of the claimcheck registry: tools/claim-registry.mjs assembles the
 // one P array from these area files, in registry order.
@@ -11,7 +11,7 @@
 // specialized passes the runner in tools/claimcheck.mjs carries.
 
 // std/image's driver law table: the exact stdout the image probes pin
-// (the JS oracle recomputing every fixture lives in tools/std.test.mjs).
+// (the JS oracle recomputing every fixture lives in tools/std-tests-image.test.mjs).
 
 const IMAGE_OUT = [
   "rgb ok 5x5 sum=10272 head=220,4,245,121,248,40,26,11,135,236,165,59",
@@ -73,7 +73,7 @@ const IMAGE_OUT = [
   // alpha kept; the RGB twin stays alpha-blind on the tRNS file), the
   // RGBA encode/decode fixed point, and the RGBA encoder's
   // deterministic constants with its IDAT payload (cross-checked through
-  // Node's zlib in tools/std.test.mjs).
+  // Node's zlib in tools/std-tests-image.test.mjs).
   "a-quant 0,255,128,26,102",
   "a-combine 97,97,64,78",
   "a-blend 100,50,105,64,191",
@@ -102,7 +102,7 @@ const IMAGE_OUT = [
   "rgbapng len=131 crc=9dc98b60",
   "rgbaidat=eAEBPwDA/wDAgEBAa9ZB7Z8+3VmZMssvvHg0JABv3k0JPny6stq0jvbGjFJqs2YZ5QBJktv/iBCYuPfu5cHUqHzMS5bhDd1MIU8=",
   // -- the media fill-ins (1.2.0): every line recomputed by the JS
-  //    oracles in tools/std.test.mjs; blursep is the separability law's
+  //    oracles in tools/std-tests-image.test.mjs; blursep is the separability law's
   //    own in-driver byte equality against boxDirect, the driver's naive
   //    direct 2D box walk --
   "blurid=true", // radius 0: the fresh-copy identity
@@ -133,7 +133,7 @@ const IMAGE_OUT = [
 ].join("\n") + "\n";
 
 // std/design's driver law table: the exact stdout the design probes pin
-// (the JS oracle lives in tools/std.test.mjs — the same 43 lines, one
+// (the JS oracle lives in tools/std-tests-gfx.test.mjs — the same 43 lines, one
 // per case).
 
 const DESIGN_OUT = [

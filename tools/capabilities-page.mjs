@@ -24,6 +24,12 @@
  * the engine refuses. The committed grid cannot drift from the probes:
  * tools/capabilities.test.mjs re-answers the Node row in-process (and the
  * wasmtime row when one is on PATH) and holds these cells to the answers.
+ *
+ * THE PLAYGROUND MARKING. `playgroundMarking` renders the same rows into
+ * the per-unit index the playground's std picker badges — the site's
+ * prepare step writes it as a generated module the playground bundle
+ * imports, so the page, the command and the picker answer from one
+ * inference.
  */
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -227,6 +233,12 @@ export function renderCapabilitiesPage(units = stdUnits()) {
     }
   }
   lines.push("");
+  lines.push("The playground page reads the same rows: its build step renders this");
+  lines.push("inference over the tree into a per-unit index (the browser row above");
+  lines.push("crossed with the playground's own host-group binding set), and the std");
+  lines.push("picker badges every unit the browser playground cannot run with the");
+  lines.push("capability it names here.");
+  lines.push("");
   return lines.join("\n");
 }
 
@@ -236,6 +248,38 @@ export function writeCapabilitiesPage() {
   const target = fileURLToPath(new URL("../docs/capabilities.md", import.meta.url));
   writeFileSync(target, page, "utf8");
   return { target, bytes: Buffer.byteLength(page, "utf8") };
+}
+
+/**
+ * THE PLAYGROUND MARKING. The per-unit answer the playground's std picker
+ * renders: for each unit row, the capabilities a run in the browser
+ * playground lacks — the wasm tiers the engine grid's browser row refuses
+ * (the same walk `engineCross` applies, read off `browserProbes`) plus the
+ * built-in host groups outside `boundGroups`, the set the playground's run
+ * path binds (`@play-rho/playground/core`'s BOUND_HOST_GROUPS). The labels
+ * are the page's own column vocabulary — the tier names, and the host
+ * groups through `hostGroupLabel` — so a unit's badge names the same word
+ * this page's column carries. An empty list is the runnable-here answer:
+ * every tier the unit names probes yes and every group it reads is bound.
+ *
+ * The site's prepare step renders this over the std tree into
+ * `app/data/generated/std-capabilities.ts`, the module the playground
+ * bundle imports; `tools/capabilities.test.mjs` pins the content law and
+ * the generated file's freshness.
+ */
+export function playgroundMarking(rows, browserProbes, boundGroups) {
+  const bound = new Set(boundGroups);
+  const marking = {};
+  for (const row of rows) {
+    const tiers = PROBEABLE.filter(
+      (tier) => row.features.includes(tier) && browserProbes[tier] !== true,
+    );
+    const groups = row.hostGroups
+      .filter((group) => !bound.has(group))
+      .map((group) => hostGroupLabel(group));
+    marking[row.unit] = [...tiers, ...groups];
+  }
+  return marking;
 }
 
 // CLI entry: node tools/capabilities-page.mjs

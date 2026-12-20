@@ -84,7 +84,8 @@ import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } fr
 import { wasiByteImports } from "./wasi.js";
 import { unifiedDiff } from "./diff.js";
 import { generateApiDoc, generateBuiltinsDoc, inferUnitsCapabilities, renderApiMarkdown, renderBuiltinsMarkdown, renderCapabilitiesMarkdown, stemOf, type CapabilitiesUnit } from "./doc.js";
-import { generateGlue, GlueConfigError, type ModuleImport } from "./glue.js";
+import { generateGlue, GlueConfigError, type GlueDebugCarry, type ModuleImport } from "./glue.js";
+import { lineStartsOf } from "./embed.js";
 import {
   buildArtifactPath,
   DependencyScope,
@@ -104,6 +105,8 @@ import { builtinStdRoot, resolvedStdDependency, withBuiltinStd, dependencyUnitsF
 import { installedStdRoot } from "@play-rho/compiler/node";
 import { parseToml } from "./toml.js";
 import { ProfileError, resolveActiveBuild } from "./profiles.js";
+import { formatHostLine, resolveHostBuild } from "./hostmode.js";
+import type { HostLogLine } from "./hostmode.js";
 import { createZip } from "./zip.js";
 import { runWatch } from "./watch.js";
 import { commandManual, commandNames, renderCommandList, renderCommandManual, HELP_EXPLAIN } from "./help.js";
@@ -856,27 +859,90 @@ function buildFlagOverrides(flags: Set<string>, values: Map<string, string>): Bu
 }
 
 /**
- * The build-configuration base a command compiles with: the manifest's
- * `[build]` section — or, when `--profile <name>` names one, the selected
- * `[profiles.<name>]` table layered over it (see profiles.ts) — or the bare
- * defaults for a single-file command. Profile errors (an unknown name, a
- * layer conflict, `--profile` without a manifest) are clean exit-1 errors,
+ * The host's mode decides debug (item 53): one precedence in every host.
+ * The CLI's commands carry their own default mode — run and test default
+ * to the dev profile when the manifest defines one, build and package to
+ * release — spelled here, one entry per command.
+ */
+const COMMAND_MODES: Record<string, "dev" | "release"> = {
+  run: "dev",
+  test: "dev",
+  build: "release",
+  package: "release",
+};
+
+/** Print the shared host lines the CLI's way: stderr, and an error level exits 1. */
+function printModeLines(lines: HostLogLine[]): void {
+  for (const line of lines) {
+    console.error(formatHostLine(line));
+    if (line.level === "error") process.exit(1);
+  }
+}
+
+/**
+ * The build-configuration base a command compiles with, through item 53's
+ * one precedence chain: an explicit `--profile <name>` (or the `--debug`
+ * one-off flag) beats everything; otherwise the profile the command's mode
+ * maps to (`[profiles.dev]` for run/test, `[profiles.release]` for
+ * build/package) layers over `[build]` when the manifest defines it; `[build]`
+ * alone otherwise; the compiler's defaults for a command outside any
+ * manifest. Every automatic decision logs its mode, its signal and its
+ * profile (one INFO line, stderr) — and logs nothing when nothing resolved,
+ * so a manifest-less run and a manifest without the mode's profile table
+ * print exactly what they always printed. The warning law rides the
+ * resolution: a release build with debug (or alloc-log, or coverage) on
+ * warns; `RHO_STRICT=1` makes the warning an error.
+ *
+ * `cmd` names the command (`rho run`) and its default mode; `fileMode` adds
+ * the note that the manifest above a named FILE shaped this compile — the
+ * honoring the line names. Profile errors (an unknown name, a layer
+ * conflict, `--profile` without a manifest) are clean exit-1 errors,
  * exactly the shape the flag validators keep.
  */
-function activeBuildBase(manifest: Manifest | undefined, values: Map<string, string>): BuildConfig {
+function activeBuildBase(
+  manifest: Manifest | undefined,
+  values: Map<string, string>,
+  flags: Set<string>,
+  cmd: { name: string; fileMode?: string },
+): BuildConfig {
+  const mode = COMMAND_MODES[cmd.name] ?? "dev";
   const profileName = values.get("--profile");
-  if (profileName === undefined) {
-    return manifest?.build ?? DEFAULT_BUILD;
-  }
-  try {
-    return resolveActiveBuild(manifest, profileName).base;
-  } catch (err) {
-    if (err instanceof ProfileError) {
-      console.error(`error: ${err.message}`);
-      process.exit(1);
+  if (profileName !== undefined) {
+    // Explicit selection: the profiles module validates the name and the
+    // cross-layer conflicts, exiting cleanly on either.
+    let base: BuildConfig;
+    try {
+      base = resolveActiveBuild(manifest, profileName).base;
+    } catch (err) {
+      if (err instanceof ProfileError) {
+        console.error(`error: ${err.message}`);
+        process.exit(1);
+      }
+      throw err;
     }
-    throw err;
+    const decision = resolveHostBuild({
+      host: `rho ${cmd.name}`,
+      manifest,
+      mode,
+      signal: `--profile ${profileName}`,
+      profile: profileName,
+      ...(flags.has("--debug") ? { debug: true } : {}),
+    });
+    printModeLines(decision.lines);
+    return decision.base;
   }
+  const decision = resolveHostBuild({
+    host: `rho ${cmd.name}`,
+    manifest,
+    mode,
+    signal: "command default",
+    ...(flags.has("--debug") ? { debug: true } : {}),
+    ...(cmd.fileMode !== undefined && manifest !== undefined
+      ? { decisionNote: `manifest ${displayPath(manifest.filePath)} above ${displayPath(cmd.fileMode)}` }
+      : {}),
+  });
+  printModeLines(decision.lines);
+  return decision.base;
 }
 
 /**
@@ -980,7 +1046,13 @@ function tsModuleName(explicit: string | undefined, output: string): string {
  * module's own signatures — a key naming something the module does not carry
  * is a hard error, never a silent fall-back to copy.
  */
-function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string, web?: WebConfig): void {
+function writeWebGlue(
+  wasm: Uint8Array,
+  output: string,
+  moduleName?: string,
+  web?: WebConfig,
+  debug?: GlueDebugCarry,
+): void {
   let declaredImports: ModuleImport[];
   try {
     // A copy, so the bytes back a plain ArrayBuffer (the DOM BufferSource
@@ -1001,6 +1073,7 @@ function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string, web
       wasmName: basename(output),
       ...(web?.views !== undefined ? { views: web.views } : {}),
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
+      ...(debug !== undefined ? { debug } : {}),
     });
   } catch (err) {
     if (err instanceof GlueConfigError) {
@@ -3331,6 +3404,7 @@ async function runCommand(): Promise<void> {
       "--report",
       "--compare",
       "--profile",
+      "--debug",
       ...(libMode ? ["--lib", "--out"] : []),
       ...BUILD_FLAG_FLAGS,
       ...BUILD_VALUE_FLAGS,
@@ -3339,7 +3413,7 @@ async function runCommand(): Promise<void> {
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       ["-o", "--diagnostics", ...(libMode ? ["--out"] : []), "--report", "--compare", "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
@@ -3402,9 +3476,10 @@ async function runCommand(): Promise<void> {
     let libOut = "";
     let libModuleName: string | undefined;
     if (manifest !== undefined) {
-      // The active build configuration: [build], with the selected profile's
-      // keys over it (--profile). Flags still override either layer below.
-      const base = activeBuildBase(manifest, values);
+      // The active build configuration: [build], with the mode-mapped
+      // profile's keys over it (build defaults to release) or the selected
+      // profile's (--profile). Flags still override either layer below.
+      const base = activeBuildBase(manifest, values, flags, { name: "build" });
       buildOpts = resolveBuildOptions(base, overrides);
       if (reportValue !== undefined) {
         buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
@@ -3430,9 +3505,24 @@ async function runCommand(): Promise<void> {
     } else {
       output = values.get("-o") ?? "out.wasm";
       const source = readSource(input);
-      // A single-file build has no manifest: --profile is a manifest concept
-      // and says so, exactly like the other manifest-only settings.
-      buildOpts = resolveBuildOptions(activeBuildBase(undefined, values), overrides);
+      // A single-file build honors the manifest found walking up from the
+      // file (item 53's file-mode law): its [build], with the mode-mapped
+      // profile over it, shapes the compile, and the decision line says so.
+      // Without one the file builds alone, silently — exactly as before —
+      // and --profile stays a manifest-concept error.
+      const fileManifestPath = findManifest(dirname(resolve(process.cwd(), input)));
+      let buildScopes: ProjectScope[];
+      if (fileManifestPath !== null) {
+        const fileManifest = withManifestErrors(() => loadManifest(fileManifestPath));
+        const base = activeBuildBase(fileManifest, values, flags, { name: "build", fileMode: resolve(process.cwd(), input) });
+        buildOpts = resolveBuildOptions(base, overrides);
+        buildScopes = compilerScopes(fileManifest);
+      } else {
+        // A single-file build with no manifest: --profile is a manifest
+        // concept and says so, exactly like the other manifest-only settings.
+        buildOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "build" }), overrides);
+        buildScopes = singleFileScopes(input);
+      }
       if (reportValue !== undefined) {
         buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
       }
@@ -3442,12 +3532,12 @@ async function runCommand(): Promise<void> {
         libModuleName = buildOpts.moduleName;
         libOut = values.get("--out") ?? "dist";
       }
-      const buildScopes = singleFileScopes(input);
       compiled = compileProject(source, {
         path: input,
         resolve: diskResolver(),
         build: buildOpts,
-        // Single-file builds get the builtin `std` dependency like any host.
+        // The scopes: the file's project when a manifest sits above it, the
+        // builtin-std single-file shape otherwise.
         scopes: buildScopes,
         // The std/dependency unit names, for the forgotten-import diagnostic.
         dependencyUnits: dependencyUnitsFor(buildScopes),
@@ -3479,10 +3569,24 @@ async function runCommand(): Promise<void> {
     }
     console.log(`wrote ${displayPath(output)} (${wasm.length} bytes)`);
     if (flags.has("--web")) {
+      // What debug carries in the browser (item 53): a build with the debug
+      // instruments on embeds the compile's source table, so the glue
+      // renders the trap record and the shadow call stack under a runtime
+      // error. A built artifact is not a dev server — no page-unload leak
+      // report rides it.
+      const webDebug = buildOpts.debug !== undefined && buildOpts.debug !== false
+        ? {
+            modules: (compiled?.modules ?? []).map((module) => ({
+              name: displayPath(module.path),
+              base: module.base,
+              lines: lineStartsOf(module.source),
+            })),
+          }
+        : undefined;
       // The web glue's declarations describe the glue's own load() surface;
       // the raw module declarations would not match the .js file beside it,
       // so --web supersedes --dts for the .d.ts path.
-      writeWebGlue(wasm, output, buildOpts.moduleName, webConfig);
+      writeWebGlue(wasm, output, buildOpts.moduleName, webConfig, webDebug);
     } else if (wantDts) {
       writeBuildDeclarations(wasm, output, buildOpts.moduleName);
     }
@@ -3537,8 +3641,8 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--profile", "--report", "--leak-report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --report, --profile <name>, --leak-report, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--wasmtime", "--extern", "--profile", "--debug", "--report", "--leak-report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --report, --profile <name>, --debug, --leak-report, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
       ["--extern", "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
@@ -3596,7 +3700,10 @@ async function runCommand(): Promise<void> {
     // section for a prebuilt one. --wasmtime cannot provide the hook at all.
     let oomHook: boolean;
     if (manifest !== undefined) {
-      const baseOpts = resolveBuildOptions(activeBuildBase(manifest, values), overrides);
+      // Project mode: run defaults to the dev profile when the manifest
+      // defines one (item 53), --profile selects explicitly, --debug is the
+      // one-off flag over either.
+      const baseOpts = resolveBuildOptions(activeBuildBase(manifest, values, flags, { name: "run" }), overrides);
       // --report instruments the counters; --leak-report turns the
       // allocation log on for the run's own build — the run owns its shape,
       // whatever the manifest said.
@@ -3624,9 +3731,10 @@ async function runCommand(): Promise<void> {
     } else if (isWasmPath(input)) {
       // A compiled module runs as it stands: the bytes are the module, so
       // nothing is compiled and nothing is configured — the oom hook rides
-      // the module's own imports, and a build flag (or --profile, a manifest
-      // concept) could only be a silent no-op, so those refuse by name.
-      for (const flag of ["--profile", "--report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS]) {
+      // the module's own imports, and a build flag (or --profile/--debug, a
+      // manifest concept) could only be a silent no-op, so those refuse by
+      // name.
+      for (const flag of ["--profile", "--debug", "--report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS]) {
         if (flags.has(flag) || values.has(flag)) {
           console.error(
             `error: ${flag} shapes compilation — '${displayPath(input)}' is already compiled; build with the flag first ('rho build'), then pass the module`,
@@ -3641,7 +3749,24 @@ async function runCommand(): Promise<void> {
       oomHook = importsRhoOom(bytes);
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
     } else {
-      const baseOpts = resolveBuildOptions(activeBuildBase(undefined, values), overrides);
+      // File mode honors the manifest found walking up from the file (item
+      // 53's file-mode law): its [build] — with the dev-mode profile over
+      // it, run being a dev-defaulting command — and its [dependencies]
+      // scopes shape the compile, and the decision line names the manifest.
+      // Without one the file compiles as it always did: standalone, with
+      // the builtin std, silently.
+      const fileManifestPath = findManifest(dirname(resolve(process.cwd(), input)));
+      let baseOpts: EmitOptions;
+      let runScopes: ProjectScope[];
+      if (fileManifestPath !== null) {
+        const fileManifest = withManifestErrors(() => loadManifest(fileManifestPath));
+        const base = activeBuildBase(fileManifest, values, flags, { name: "run", fileMode: resolve(process.cwd(), input) });
+        baseOpts = resolveBuildOptions(base, overrides);
+        runScopes = compilerScopes(fileManifest);
+      } else {
+        baseOpts = resolveBuildOptions(activeBuildBase(undefined, values, flags, { name: "run" }), overrides);
+        runScopes = singleFileScopes(input);
+      }
       const buildOpts = leakReport ? { ...baseOpts, allocLog: true } : baseOpts;
       const runBuildOpts =
         wantRunReport
@@ -3651,12 +3776,12 @@ async function runCommand(): Promise<void> {
       oomHook = runBuildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       const source = readSource(input);
-      const runScopes = singleFileScopes(input);
       project = compileProject(source, {
         path: input,
         resolve: diskResolver(),
         build: runBuildOpts,
-        // Single-file runs get the builtin `std` dependency like any host.
+        // The scopes: the file's project when a manifest sits above it, the
+        // builtin-std single-file shape otherwise.
         scopes: runScopes,
         // The std/dependency unit names, for the forgotten-import diagnostic.
         dependencyUnits: dependencyUnitsFor(runScopes),
@@ -3877,8 +4002,8 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--profile", "--debug", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
       ["--filter", "--timeout", "--lcov", "--profile", ...BUILD_VALUE_FLAGS],
       true,
       false,
@@ -3938,10 +4063,13 @@ async function runCommand(): Promise<void> {
     // working directory otherwise; each path given is one file to run as it
     // stands, or a directory searched with the same rules. Each root forms a
     // group governed by the project its directory sits in — the manifest's
-    // `[build]` options (or the selected profile's, `--profile`) and the
-    // `[dependencies]` graph shape those tests' compiles — so a project can
-    // be tested by naming its directory from anywhere. A file named directly
-    // stays single-file, flags only.
+    // `[build]` options (the dev-mode profile layered over them — test is a
+    // dev-defaulting command, item 53 — or the selected profile's,
+    // `--profile`) and the `[dependencies]` graph shape those tests'
+    // compiles — so a project can be tested by naming its directory from
+    // anywhere. A file named directly honors the manifest found walking up
+    // from IT (the same file-mode law `rho run` keeps), or runs standalone
+    // when there is none.
     let defaultRoot = process.cwd();
     if (inputs.length === 0) {
       const found = findManifest(process.cwd());
@@ -3970,17 +4098,27 @@ async function runCommand(): Promise<void> {
       }
       // The group's project: the manifest found at or above a directory
       // root — the default root's enclosing project, or the project a named
-      // directory sits in. A file named directly has none. The group's build
-      // configuration resolves (and refuses) before the search, the same
-      // precedence the single-project shape kept: a bad --profile or a hook
-      // module under --wasmtime is the error whether or not the search finds
-      // any files.
+      // directory sits in — or, for a file root, the manifest found above
+      // the file. The group's build configuration resolves (and refuses)
+      // before the search, the same precedence the single-project shape
+      // kept: a bad --profile or a hook module under --wasmtime is the
+      // error whether or not the search finds any files.
       let manifest: Manifest | undefined;
+      let fileModeNote: string | undefined;
       if (stats.isDirectory()) {
         const found = findManifest(base);
         if (found !== null) manifest = withManifestErrors(() => loadManifest(found));
+      } else {
+        const found = findManifest(dirname(base));
+        if (found !== null) {
+          manifest = withManifestErrors(() => loadManifest(found));
+          fileModeNote = base;
+        }
       }
-      const buildOpts = resolveBuildOptions(activeBuildBase(manifest, values), overrides);
+      const buildOpts = resolveBuildOptions(
+        activeBuildBase(manifest, values, flags, fileModeNote !== undefined ? { name: "test", fileMode: fileModeNote } : { name: "test" }),
+        overrides,
+      );
       if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
       const files = new Set<string>();
       if (stats.isDirectory()) {
@@ -4772,7 +4910,7 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
-    const base = activeBuildBase(manifest, values);
+    const base = activeBuildBase(manifest, values, flags, { name: "package" });
     const buildOpts = resolveBuildOptions(base, buildFlagOverrides(flags, values));
     const project = compileManifestEntry(manifest, buildOpts);
     const wasm = project.result.wasm!;

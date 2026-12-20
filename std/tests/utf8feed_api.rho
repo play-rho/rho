@@ -5,7 +5,7 @@
 // tag with its stream position, first-error-wins, the stop-at-violation
 // law (bytes after the offending byte of the same push are not fed, the
 // offending byte itself is), and the Latin-1 string view a caller builds
-// from decoded code points. tools/std.test.mjs asserts these lines and
+// from decoded code points. tools/std-tests-text.test.mjs asserts these lines and
 // additionally replays a generated grid of every split of every sequence
 // width against an independent JS state machine and the WHATWG fatal
 // decoder.

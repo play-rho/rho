@@ -32,6 +32,14 @@
       "types": "./dist/manifest.d.ts",
       "import": "./dist/manifest.js"
     },
+    "./profiles": {
+      "types": "./dist/profiles.d.ts",
+      "import": "./dist/profiles.js"
+    },
+    "./hostmode": {
+      "types": "./dist/hostmode.d.ts",
+      "import": "./dist/hostmode.js"
+    },
     "./doc": {
       "types": "./dist/doc.d.ts",
       "import": "./dist/doc.js"

@@ -1,9 +1,9 @@
 # rho — what remains
 
 Status: pre-0.1.0. Nothing is published, so every item here may break syntax
-and semantics until the 0.1.0 freeze (item 17). This file lists gaps only:
-an item leaves it the day its acceptance is met. Of the first 51 items, 42
-have landed and 33 was folded into 55; their text is in this file's history
+and semantics until the 0.1.0 freeze (spec/versions.md). This file lists gaps
+only: an item leaves it the day its acceptance is met. Of the first 51 items,
+49 have landed and 33 was folded into 55; their text is in this file's history
 (`git log -p -- todo.md`). Numbers are never reused.
 
 Working rules for every item:
@@ -22,8 +22,8 @@ Working rules for every item:
 | Import syntax | aliases only: `import "std/json" as j;`; an import names a module and never carries `.rho` — refused outright, nothing is published (item 51) | selective imports (`import { parse } from …`) — method-call sugar already drops most prefixes, and cross-module name ambiguity is not worth the complexity |
 | `pub` semantics | `pub` marks a module's surface everywhere; in a root file it exports to the host too — until `#[export]` gives the host boundary its own marker (item 51) | a separate `export` keyword — tree-shaking is reachability from `pub fn` roots and does not depend on the keyword; manifest-declared exports — more ceremony for the same law |
 | Derive | compiler-synthesized impls, as `Show` is: structural `Eq`/`Hash`, `ToJson`/`FromJson`; `#[derive]` only ever as a way to pin a synthesized impl (the attribute grammar exists since item 34; `derive` stays reserved, item 51) | an expansion system — parser, expansion and LSP interplay for one use case |
-| Reference cycles | tooling first: the leak report and the cycle lints stand; a collector only as an opt-in build flag (item 12) | a mandatory collector — violates pay-for-what-you-use |
-| Debugging | rho-native: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground (item 42) | DWARF and source maps first — Chrome and Node only |
+| Reference cycles | tooling first: the leak report and the cycle lints stand; a collector only as an opt-in build flag (item 12, landed) | a mandatory collector — violates pay-for-what-you-use |
+| Debugging | rho-native: shadow-stack backtraces, instrumented builds, a DAP adapter that works in every engine including the playground (item 42, landed) | DWARF and source maps first — Chrome and Node only |
 | A document's language | every document is English (the README too); Chinese lives only in the site's copy layer — the chrome, the guide and cookbook cards, example titles, std taglines: one dictionary, key-parity tested at build and in the suite. The Chinese changelog and spec twins were removed on 2026-12-20 | maintaining `CHANGELOG.zh.md` and `spec/zh/` — a second copy of every document, which drifts and re-measures with each landing |
 | Module model | package ⊃ module ⊃ unit: a module is a file or a directory with a `mod.rho` entry, its files share one namespace, `pub` is the module's boundary, the module doc is the entry's leading `///` run, ended by the first blank line (item 51) | one file per module — the twelve largest std units are 1,300–2,900 lines with no way to split; Rust-style `mod`/`use` — needs re-exports and path types to keep `json.parse` unchanged |
 | The JS boundary | `#[export]` on items, the export closure automatic, explicit mode per module (item 51) | a manifest `[exports]` table — the name belongs to the thing it names; `pub` as the only marker — one keyword for three audiences |
@@ -35,68 +35,7 @@ Working rules for every item:
 | Mode and debug | one precedence in every host; vite keys on `NODE_ENV`, then `command`; release + debug warns, `strict` errors (item 53) | manifest-only debug — the web development path never gets traps or a stack |
 | std in plugins | `std: true \| false`; std is a dependency and there is no `stdRoot` (item 53) | a root to point at — contradicts the package model |
 
-## 12. The cycle collector and the whole-heap reset — in flight (lane-collect12)
-
-**Stands.** The leak report (`rho run --leak-report` over the allocation
-log), the cycle lints W0206 (reference cycles) and W0207 (struct reference
-cycles) and the guide's Memory chapter.
-
-**Change.** Two opt-in builds remain:
-
-1. Collector. `[build] cycle-collector = true` links every object into a
-   registry (+8 bytes) and emits a shape table per type tag (the
-   pointer-holding field offsets; enums per variant); `rho_gc_collect()`
-   runs Bacon–Rajan trial deletion over the heap (candidate counts, internal
-   reference decrements, root restoration, free the remaining zeroes) and
-   answers the number of cycles freed. Full-heap, O(live), for idle time.
-2. Whole-heap reset. `[build] heap-reset = true` exports `rho_abi_reset()`,
-   which drops every object and resets the allocator — the per-request tool
-   for request-shaped workloads, legal only while the host holds no view.
-
-**Acceptance.** With the collector on, a cycle-building soak ends at zero
-live objects after `rho_gc_collect()` and the off build is byte-identical to
-today's; `rho_abi_reset()` returns the leak count to zero; a cycle of `Drop`
-structs shows in the leak report.
-
-## 16. Documentation — what remains
-
-**Stands.** The README (353 lines, English), the site's guide, cookbook,
-cheat sheet, FAQ and migration pages, every fenced `rho` block compiled by
-the docs tests, the generated Status page, the removed Chinese twins.
-
-**Change.**
-
-- `rho help`: per command, a usage line, a short summary and examples.
-  Today every command's manual is one wall paragraph — `rho run`'s is
-  seven — and the lists in them go stale (the lint paragraph names six of
-  the fourteen lints).
-- The reference split. `spec/overview.md` is 3,118 lines and still carries
-  the Compiler Pipeline and Roadmap chapters (`spec/roadmap.md` exists).
-  The reference becomes rule + example + diagnostic codes per section —
-  syntax (rendered from the item-0 index), types, statements and patterns,
-  generics and traits, modules, builtins (rendered from
-  `rho doc --builtins`), formatting — and the law prose moves to
-  `spec/internals/` (memory model, RC pass, ABI, the emitter analyses),
-  which today holds one file.
-
-**Acceptance.** `rho help <command>` fits one screen and carries at least
-one example per command; no manual names a count or a list that another
-page owns; `spec/` carries the reference sections and `spec/internals/`
-the law prose; the syntax index and the Status page stay green.
-
-## 17. Release policy — what remains
-
-**Stands.** `spec/versions.md` (the `alpha` dist-tag and the freeze rules),
-`docs/release-gates.md`, `engines.node >= 24`.
-
-**Change.** The CI matrix's Node 26 leg: `.github/workflows/ci.yml` and
-`release.yml` run the suite on 24 only. Run it on 24 and 26 so a forward
-incompatibility surfaces before 24 leaves maintenance; raising the floor
-is a later decision.
-
-**Acceptance.** Both workflows run the suite on Node 24 and Node 26.
-
-## 20. Performance program — the levers not yet in the repo — in flight (lane-jsonperf)
+## 20. Performance program — the levers not yet in the repo
 
 **Stands.** No-snapshot iteration, inline arrays of value structs, the
 tail-recursion loop rewrite, `rho build --report` and `rho run --report`,
@@ -130,35 +69,25 @@ default — each trades a pillar for speed.
 `lab/` showing the delta on the committed record, results bit-identical
 where the law says so.
 
-## 34. Capabilities — what remains — in flight (lane-caps34m2)
+## 34. Capabilities — the marking's Chrome-leg pin
 
-**Stands.** `[build].features` with the reserved tiers (item 19). The
-attribute grammar: `#[cfg(name)]`, `#[cfg(not(name))]`, `#[requires(name)]`
-on items and `#![requires(name)]` at the top of a module, with the parser's
-pointed refusals. A use under a build without the feature is E0213
-(`feature-disabled`) naming the feature and the flag — the `E03xx` block
-item 47 reserved was not used.
+**Stands.** Everything else of the item, landing whole at 98103584: the
+attribute grammar and the E0213 refusal; the inferred capability sets in
+the `rho_abi` section and `rho doc --capabilities`; the generated
+`docs/capabilities.md` matrix crossed with the engine matrix; std's
+`#[cfg(simd)]`/`#[cfg(not(simd))]` pairs bit-identical; and the
+playground marking — the generated per-unit index (io→[stream],
+log→[console], securerandom→[crypto], every other unit runnable from the
+empty import object) riding the site's prepare step, the badges rendered
+in the std list at mount and on language switch, the bilingual copy, and
+the fast-leg pins (content law, freshness, run behavior, copy parity).
 
-**In flight (M2).** Inferred requirements — the compiler computes each
-module's capability set from its body (extern namespaces → host groups,
-V128 ops → simd, atomics → threads, string builtins, memory64), records it
-in the `rho_abi` section, and `rho doc --capabilities` lists it
-(`docs/capabilities.md`).
+**Change.** One pin: the site's Chrome leg asserts the rendered marking —
+the std list's badge DOM (a needs-carrying unit shows its groups; a pure
+unit shows none), not just the data and copy the fast leg holds.
 
-**Change.**
-
-- std offers no accelerated/baseline pair yet: it carries no attribute at
-  all. `linalg`'s and `image`'s hot paths get their `#[cfg(simd)]` variants
-  beside a baseline with bit-identical results.
-- The page: a generated capability matrix — rows units, columns pure / SIMD
-  / relaxed SIMD / threads / clock / console / crypto host, crossed with
-  the engine matrix (item 19) to say per host engine what runs; the
-  playground imports the same index to mark the units it can run.
-
-**Acceptance.** A build with no features instantiates every pure unit of
-std from the empty import object; `graphics/image`'s accelerated path is
-chosen under `simd` and the baseline under `not(simd)` with identical
-results; the page is generated; the E0213 refusal names the flag.
+**Acceptance.** The Chrome page test pins the badge markup against the
+generated index.
 
 ## 35. Host bindings — what remains
 
@@ -175,51 +104,6 @@ recorded data.
 
 **Acceptance.** Each binding has a round-trip test and a lifetime-law
 test; the capability page lists each under its host group.
-
-## 42. Debugging — the `rho_debug` encoding law
-
-**Stands.** All four phases: shadow-stack backtraces, `debug = "full"`
-instrumented builds, `rho-dap`, the playground debugger; coverage rides
-the same section's `cov` payload.
-
-**Change.** The `rho_debug` custom section (`packages/compiler/src/wasm/emit.ts`)
-is UTF-8 JSON and repeats the full locals list on every step. The law:
-frames only for the functions the build kept (137 frames for 23 bodies,
-measured 2026-12-20); a local recorded once per frame with the range it is
-live in; a binary encoding — LEB128 integers, one string table — instead of
-JSON text. `rho build --report` prints the section's size against the code
-section as a measurement, not a gate. The DAP adapter, the playground and
-`rho test --coverage` read the new encoding.
-
-**Acceptance.** The `full` build of the text-and-json program carries a
-`rho_debug` section under a tenth of the 541 KB measured on 2026-12-20;
-`rho-dap` stops, steps and shows locals; the coverage report is unchanged.
-
-## 43. `rho lint --fix` — the fixer's three bugs — in flight (lane-lintfix3)
-
-**Stands.** `rho lint [paths] [--fix] [--list]`, the revert-if-not-compiling
-law, the never-lose-a-comment law.
-
-**Why.** The std sweep of 2026-12-20 found `--fix` buggy three ways and
-worked around each by hand:
-
-1. W0212's fix region starts at the cast operand's span end, which for a
-   parenthesized operand sits before the `)` — the deletion eats the paren
-   (E0100 in 13 files).
-2. The CLI's recheck after a fix drops the file's own diagnostics for five
-   `std/tests` files, so they were left broken on disk while reported fixed
-   — and flakily.
-3. The checker's redundant-cast recording is unsound for jointly
-   load-bearing casts: each of a pair is redundant alone, removing both
-   re-types the operator narrower. `checked.rho` lost overflow detection
-   and `font.rho`'s bounds check became a wrap-around bypass; the std pins
-   caught both.
-
-**Acceptance.** A parenthesized operand's fix leaves the paren; a rewrite
-that leaves the file with errors is always reverted and never reported
-fixed; a pair of jointly load-bearing casts is not flagged, pinned on the
-`checked` and `font` shapes; `rho lint --fix std` leaves the tree compiling
-with zero comments lost.
 
 ## 51. Packages, modules and units — and `#[export]`
 
@@ -476,107 +360,6 @@ only `$`-prefixed link exports; two builds of one source are
 byte-identical. A library's `.d.ts` contains no `rho_*` identifier and
 constructs every exported type through `Type.new`.
 
-## 53. The host's mode decides debug — and the plugin's options shrink
-
-**Why.** `debug = true` — the overflow traps, the shadow call stack and
-the allocation log of items 12, 15 and 42 — is reachable only through
-`rho.toml` and `--profile`; no command turns it on. The vite plugin never
-sets it and never reads `rho.toml` (its own words: "the plugin has no
-rho.toml in play"), the esbuild plugin has no notion of it, webpack and
-the Node loader read the manifest but not the mode, and `rho run file.rho`
-silently ignores the manifest beside the file. A vite dev server — the
-main web path — therefore compiles modules with no traps, no stack and no
-leak report, while a `NODE_ENV=production` build carries whatever a
-manifest says with no warning. The plugin's `stdRoot` option also
-contradicts the package model: std is a dependency or it is off; there is
-no root to point at.
-
-**Change.**
-1. *One precedence in every host*: an explicit option (`rhoPlugin({ debug
-   })`, `--debug`, `--profile`) > the profile the mode maps to
-   (`[profiles.<mode>]` layered over `[build]`) > `[build]` > the compiler
-   default (`debug = false`, byte-identical release).
-2. *Mode detection.* vite: `NODE_ENV === "production"` → release,
-   `"development"` → dev, otherwise `config.command === "build" ? release
-   : dev`; a `config.mode` that names a `[profiles.<mode>]` table
-   (staging) selects that table instead. webpack: `compiler.options.mode`.
-   esbuild and `@play-rho/register`: `NODE_ENV`. CLI: `rho run` and
-   `rho test` default to the dev profile when the manifest defines one,
-   `rho build` and `rho bench` to release; `--debug` is a one-off flag on
-   run, test and build; file mode honors the manifest found walking up
-   from the file, or says it is ignoring it.
-3. *The warning law.* Release with `debug = true` or `"full"` is a WARNING
-   with the cost and the fix ("set debug = false in [profiles.release] or
-   drop the override"); `strict = true` or `RHO_STRICT=1` makes it an
-   error for CI. Release with `allocLog` or `coverage` warns the same way;
-   dev with `debug = false` is an INFO line; `"full"` without a debugger's
-   request warns. Features never vary by mode — the browserslist decision
-   applies to both, with its existing source-naming log.
-4. *The plugin's options* become `config` (a manifest path, or `null`),
-   `mode`, `debug`, `features`, `externs`, `dts`, `std` (`true` or `false`
-   — `false` refuses `import "std/…"` with an error naming the setting;
-   there is no `stdRoot`: std is the `@play-rho/std` dependency, overridden
-   by a path dependency in `rho.toml` when std itself is being developed),
-   `link` (overrides `[link]`) and `strict`. The plugin reads the
-   manifest's `[build]`, `[profiles.*]`, `[host]` and `[web]` (today
-   `[web.views]` has no effect under vite). The same options, precedence
-   and log lines exist in the esbuild and webpack plugins and in the
-   loader.
-5. *What debug carries in the browser*: the glue renders the shadow stack
-   under a runtime error (the playground already does); a dev build prints
-   the leak report to the console on page unload; `debug = "full"` is
-   requested only by the DAP adapter (item 42), never by mode.
-
-**Acceptance.** A vite project with `[profiles.dev] debug = true` and no
-plugin options compiles its `.rho` files with overflow traps under `vite
-serve` (an overflow prints `integer overflow at …` in the console) and
-byte-identical release output under `vite build`; `NODE_ENV=development
-vite build` turns debug on with an INFO line naming the source;
-`NODE_ENV=production` over a manifest with `[build] debug = true` prints
-the WARNING, and `strict: true` fails the build; `rhoPlugin({ std: false })`
-refuses a std import with the named error; `rho run x.rho` inside a
-project prints the shadow stack for a trap; `rho test` runs under the dev
-profile when one exists; every automatic decision logs its mode, its
-signal and its profile.
-
-## 54. Split the monoliths — pure moves
-
-**Why.** Six files carry the project: `checker.ts` 21,718 lines, `emit.ts`
-15,864, the LSP's `analysis.ts` 13,630, `lower.ts` 12,204,
-`tools/claim-registry.mjs` 9,991 lines and `tools/std.test.mjs` 13,198. Every
-lane edits the same files; in the 36 hours to 2026-12-20 six merge
-messages carried "re-landed", "interrupted staging", "swept in",
-"pre-existing master reds" or "doubly glued". Review of a 21,000-line
-file happens by search, not by reading, and a lane's change is invisible
-to the next lane until both land.
-
-**Change.** Mechanical splits, one target per commit, each a pure move —
-no behavior change, no renaming, `git log --follow` and blame (`-C -C
--C`) intact:
-- `checker.ts` → `checker/` by phase: `names` (resolution, scopes),
-  `types` (unification, widening), `infer` (closures, generics), `traits`
-  (impls and synthesized impls), `calls` (overloads, builtin methods),
-  `placement` (value structs, slices), `lints`, `voices` (the diagnostic
-  texts).
-- `wasm/emit.ts` → `wasm/{runtime,functions,objects,strings,control,
-  sections}` — the seam item 52 phase 2 needs anyway when the runtime
-  becomes core.
-- `lower.ts` → `lower/{flatten,rc,coalesce,frames}` by pass.
-- The LSP's `analysis.ts` → `analysis/{symbols,references,completion,
-  hover,imports,calls}`.
-- `tools/claim-registry.mjs` → `tools/claims/<area>.mjs`;
-  `tools/std.test.mjs` → `tools/std-tests/<unit-group>.test.mjs`.
-
-Laws: no successor file over about 2,000 lines; no `export *` barrels
-(they hide cycles); the compiler's import graph stays acyclic — a test
-walks the module graph and fails on a cycle; the public entry points
-(`@play-rho/compiler`, `./node`, `./diagnostics`) do not change.
-
-**Acceptance.** Every successor is under 2,000 lines; the cycle test
-passes; `pnpm build && pnpm test` is green after each commit of the
-series; blame of any successor line reaches its original commit;
-`tools/claimcheck.mjs` still loads the registry as one table.
-
 ## 55. The std's packages — what is installed, and why
 
 **Why.** 57 units sit flat in `std/`, 1.73 MB of source, with one install
@@ -656,6 +439,35 @@ under any package carries a `// version:` line; `import "text";` resolves
 from every module directory of the std package; `graphics/linalg/vec`
 imports as its own module; the site loads `std-sources` per package.
 
+## 56. The cycle collector is a one-shot — state after a collect corrupts
+
+**Why.** The collector landed with its acceptance pinned (the cycle-building
+soak ends at zero live objects after one `rho_gc_collect()`), but every pin
+stops at that first collect, and a real idle-time host collects repeatedly.
+Probes against the built wasm on 2026-12-21 (a `[build]
+cycle-collector = true` project built with `rho build`, driven from Node)
+break after the first collect, deterministically and under
+`max-pages = 256`, so it is not the growth refusal: an allocation after a
+collect (a 3-ring cycle) traps out of bounds in `rho_alloc`, and a second
+`rho_gc_collect()` traps inside the walk — the pinned `Drop`-ring shape,
+reproducibly. Worse, a `Drop` hook that reads an island-internal field
+string over-disposes: the leaked rings' collect ran 620 hooks for 600
+nodes, left `__rho_live_objects()` at −20, and every later call trapped.
+`rho_abi_reset()` is unaffected: leak → reset answers the dropped count and
+zeroes the heap, the allocator keeps working, hooks run once each.
+
+**Change.** Make the post-disposal state sound: an allocation right after a
+collect links fresh and works, a second `rho_gc_collect()` walks and
+answers correctly, and a `Drop` hook during disposal reads fields and
+allocates without double-disposal — the live counter never goes negative
+and each hook runs exactly once per node. Pin the repeat law with tests
+that keep exercising the module after the first collect (the probe shapes
+above).
+
+**Acceptance.** A probe that leaks cycles, collects, allocates more cycles,
+and collects again ends at zero live objects twice, with every `Drop` hook
+printed exactly once per node; the suite pins it.
+
 ## Backlog — after 0.1.0
 
 - A migration tool (`rho codemod`) for the breaking changes that come
@@ -689,17 +501,12 @@ imports as its own module; the site loads `std-sources` per package.
 
 ```
 In flight
-  34 M2 inferred requirements + rho doc --capabilities (caps34m2)
-  12 collector + reset (collect12)
-  43 the fixer's three bugs (lintfix3)      20 string hash (strhash20), JSON perf (jsonperf)
+  51 packages/modules/units + #[export] (mods51a)
 
 Next, before more lanes pile in
-  54 split the monoliths (pure moves)      16 rho help + the reference split
-  42 rho_debug encoding      17 Node 26 leg
-  34 std's cfg(simd) paths and the site page
+  56 the collector's state after a collect      34 the marking's Chrome-leg pin
 
 Then
-  51 packages/modules/units + #[export] ──► 55 the packages ──► 52 ABI (phases 1–3 after 51, 4–6 after 55)
-  ──► 53 mode decides debug      35 webgl, webcodecs, serial      20 the rest of the levers
-  17 release policy (last)
+  55 the packages (after 51) ──► 52 ABI (phases 1–3 after 51, 4–6 after 55)
+  35 webgl, webcodecs, serial      20 the rest of the levers
 ```

@@ -1,7 +1,7 @@
-// version: 1.1.0
-/// image — PNG (decode + encode, opaque and alpha-preserving) and PPM (P6)
-/// reading, the RGB8 pixel operations, and the RGBA + coverage-mask
-/// compositing surface, written in rho.
+// version: 1.2.0
+/// image — PNG (decode + encode, opaque and alpha-preserving), PPM (P6)
+/// reading, the RGB8 pixel operations, the RGBA + coverage-mask compositing
+/// surface, and the media fill-ins (blur, morphology, histograms, YUV, bicubic).
 ///
 /// THE PIXELS. Every image surfaces as `Image { width, height, pixels }` with
 /// RGB8 interleaved bytes: pixel (x, y)'s red sits at
@@ -138,6 +138,23 @@
 /// accumulation, kernel as Array[f32] of exactly 9 weights, row-major —
 /// rho 0.1 has no fixed-size arrays). Each returns a fresh Image.
 ///
+/// THE MEDIA FILL-INS. `blurBox` is the separable two-pass box blur: the
+/// row sums and the column sums stay exact integers and the ONE division
+/// happens at the end, so the two-pass answer IS the direct 2D box
+/// average, bit for bit (the separability law its probes pin).
+/// `erode3x3`/`dilate3x3` are the per-channel min/max over the same
+/// edge-clamped 3x3 window `convolve3x3` reads, and `open3x3`/`close3x3`
+/// are their composites — a constant image passes through all four
+/// unchanged, the boundary laws the driver pins by hand. `histogramGray`
+/// and `histogramRgb` are the fixed 256-bin counts (the luma bins ride
+/// toGray's weights; the RGB bins are three consecutive channel runs),
+/// each histogram's total the pixel count by construction. `yuvFromRgb`
+/// and `rgbFromYuv` are BT.601 FULL-RANGE (the JPEG swing) in 16-bit
+/// fixed point — gray exact, and the round trip lands within ONE per
+/// channel across every 2^24 color. `resizeBicubic` is the Catmull-Rom
+/// twin of `resizeBilinear`: the same sample mapping, the 4x4 clamped
+/// neighborhood, and the grid points passed through exactly.
+///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same bytes always yield the same image, bytes or error; no input
 /// traps, and every run is leak-free (the test drivers end at zero live
@@ -159,8 +176,11 @@
 /// ```
 
 // THE ROW COPIES. One pixel run moves whole AND lands in an already-sized
-// buffer: the PNG defilter's row fetch (16-byte std/simd windows into `cur`,
-// the last row % 16 bytes scalar). The push-built copies — the PPM raster,
+// buffer: the PNG defilter's row fetch (copyRow16 — one of the unit's two
+// baseline-plus-accelerated pairs, the accelerated arm under #[cfg(simd)]
+// through 16-byte std/simd windows into `cur`, the baseline under
+// #[cfg(not(simd))] byte for byte identical; the other pair is the Up-row
+// add addPrevRow16 beside it). The push-built copies — the PPM raster,
 // `crop`'s and `flipV`'s rows — measured SLOWER as zero-fill-then-window
 // stores (filling the output so the window stores have their length costs
 // about as much as the copy itself, ~0.7x end to end), so they keep the
@@ -177,6 +197,13 @@ import "bytesio.rho";
 import "hash.rho";
 import "inflate.rho";
 import "math.rho";
+
+// The unit's one capability, selected: under a build whose features list
+// omits `simd` the import never loads (the unit compiles pure — see
+// copyRow16's baseline arm below), and under the default it binds std/simd
+// for the accelerated arm. Identical results under both arms are pinned in
+// tools/capabilities.test.mjs, which decodes one PNG under both builds.
+#[cfg(simd)]
 import "simd.rho";
 
 // ------------------------------------------------------------- errors --
@@ -351,7 +378,7 @@ pub fn maskGet(m: Mask, x: i32, y: i32) -> i32 {
   if x < 0 || y < 0 || x >= m.w || y >= m.h {
     return 0;
   }
-  m.cov[y * m.w + x] as i32
+  m.cov[y * m.w + x]
 }
 
 /// Write one coverage byte at (x, y), clamped into 0..255 (no wrap
@@ -551,14 +578,10 @@ pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
     // The blend math runs in i32: the bytes widen explicitly, because a
     // byte * byte product would mask to its low 8 bits mid-formula.
     let sa = src.pixels[i * 4 + 3] as i32;
-    out.pixels.push(sat255(dst.pixels[i * 4] as i32 + (src.pixels[i * 4] as i32 * sa + 127) / 255));
-    out.pixels.push(
-      sat255(dst.pixels[i * 4 + 1] as i32 + (src.pixels[i * 4 + 1] as i32 * sa + 127) / 255),
-    );
-    out.pixels.push(
-      sat255(dst.pixels[i * 4 + 2] as i32 + (src.pixels[i * 4 + 2] as i32 * sa + 127) / 255),
-    );
-    out.pixels.push(sat255(dst.pixels[i * 4 + 3] as i32 + sa));
+    out.pixels.push(sat255(dst.pixels[i * 4] + (src.pixels[i * 4] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 1] + (src.pixels[i * 4 + 1] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 2] + (src.pixels[i * 4 + 2] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 3] + sa));
     i += 1;
   }
   Result.Ok(out)
@@ -654,9 +677,9 @@ fn be32At(b: Bytes, i: i32) -> i32 {
 }
 
 fn pushBe32(mut out: Bytes, v: i32) {
-  out.push(v.shr_u(24));
-  out.push(v.shr_u(16));
-  out.push(v.shr_u(8));
+  out.push((v as u32 >> 24) as i32);
+  out.push((v as u32 >> 16) as i32);
+  out.push((v as u32 >> 8) as i32);
   out.push(v & 0xFF);
 }
 
@@ -691,7 +714,7 @@ fn pushDec(mut out: Bytes, v: i32) {
 // toward zero and clamps, so adding one half before the cast rounds (and
 // every negative lands on 0). The one byte-rounding rule all the ops share.
 fn clampByte(v: f64) -> i32 {
-  (v + 0.5) as byte as i32
+  (v + 0.5) as byte
 }
 
 // The Paeth predictor, RFC 2083 6.6: nearest of a/b/c to p = a + b - c,
@@ -972,12 +995,12 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
   // The inflated size is pinned before any pixel is produced. i64 math, so
   // an IHDR claiming a row wider than i32 cannot wrap its way past the check.
   let channels = channelsOf(colorType);
-  let rowBytes = width as i64 * channels as i64;
+  let rowBytes = width * channels as i64;
   if rowBytes > 2147483647i64 {
     return Result.Err(ImageErr.Corrupt("image row too large", idatPos));
   }
-  let expected = (rowBytes + 1i64) * height as i64;
-  if inflated.len() as i64 != expected {
+  let expected = (rowBytes + 1i64) * height;
+  if inflated.len() != expected {
     return Result.Err(ImageErr.Corrupt("image data length mismatch", idatPos));
   }
   Result.Ok(
@@ -992,12 +1015,94 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
   )
 }
 
-// One scanline of the inflated stream copied into `cur` (16-byte windows
-// through std/simd — Unchecked spellings: x + 16 <= rowBytesI keeps the
-// source window inside the inflated row and the destination window inside
-// cur; the last rowBytesI % 16 bytes scalar) and de-filtered in place
-// against `prev`. Answers the filter type, or -1 for an illegal one (the
-// caller reports it at the row's own stream offset).
+// The scanline copy, the unit's one accelerated kernel, in BOTH shapes —
+// the pilot migration of the capability design (todo 34): one name per
+// function, the build's features list picks the arm, and the results are
+// identical (a byte run moves; tools/capabilities.test.mjs decodes one
+// PNG under both builds and holds the output byte-for-byte).
+//
+// The accelerated arm moves 16 bytes per step through std/simd's Unchecked
+// windows (x + 16 <= len keeps the source window inside the inflated row
+// and the destination window inside cur); the baseline arm is the plain
+// byte loop the accelerated tail already spelled, so a no-simd build
+// compiles the unit pure — no std/simd import, no v128 byte anywhere —
+// and instantiates from the empty import object.
+#[cfg(simd)]
+fn copyRow16(mut dst: Bytes, src: Bytes, srcOff: i32, len: i32) {
+  let mut x = 0;
+  while x + 16 <= len {
+    dst.storeI32x4Unchecked(x, src.loadI32x4Unchecked(srcOff + x));
+    x += 16;
+  }
+  while x < len {
+    dst[x] = src[srcOff + x];
+    x += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn copyRow16(mut dst: Bytes, src: Bytes, srcOff: i32, len: i32) {
+  let mut x = 0;
+  while x < len {
+    dst[x] = src[srcOff + x];
+    x += 1;
+  }
+}
+
+// The defilter's Up-row add (filter type 2: every byte of `cur` gains the
+// byte above it, mod 256) — the unit's second accelerated kernel, in BOTH
+// shapes, the same pair law as copyRow16. The accelerated arm moves 16
+// bytes per step through std/simd's i32x4 windows and adds per BYTE inside
+// each lane with the SWAR form
+//   z = ((a & 0x7f7f7f7f) + (b & 0x7f7f7f7f)) ^ ((a ^ b) & 0x80808080):
+// clearing each byte's high bit before the add keeps every 7-bit pair-sum
+// at or below 0xfe, so no carry ever crosses a byte boundary inside a lane,
+// and the xor restores the result byte's top bit — that bit of the true
+// mod-256 sum is bit7(a) ^ bit7(b) ^ carry(al + bl), and the masked sum's
+// own top bit IS that carry — so every byte lands exactly the sum the
+// scalar loop computes, byte for byte. The equality pin drives a 65 541-
+// wide Up-filtered PNG whose second row walks all 65 536 byte pairs
+// through the add, under both builds, against the fixture's own
+// recurrence. The Unchecked windows stay in bounds the copyRow16 way:
+// x + 16 <= len, and `cur` and `prev` are the same row length. The
+// baseline arm is the scalar loop itself, so a no-simd build compiles the
+// unit pure — no std/simd import, no v128 byte anywhere — and
+// instantiates from the empty import object.
+#[cfg(simd)]
+fn addPrevRow16(mut cur: Bytes, prev: Bytes, len: i32) {
+  let low = simd.i32x4Splat(0x7f7f7f7f);
+  let high = simd.i32x4Splat(0x80808080u32 as i32);
+  let mut x = 0;
+  while x + 16 <= len {
+    let a = cur.loadI32x4Unchecked(x);
+    let b = prev.loadI32x4Unchecked(x);
+    let z = simd.i32x4Xor(
+      simd.i32x4Add(simd.i32x4And(a, low), simd.i32x4And(b, low)),
+      simd.i32x4And(simd.i32x4Xor(a, b), high),
+    );
+    cur.storeI32x4Unchecked(x, z);
+    x += 16;
+  }
+  while x < len {
+    cur[x] = cur[x] + prev[x];
+    x += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn addPrevRow16(mut cur: Bytes, prev: Bytes, len: i32) {
+  let mut x = 0;
+  while x < len {
+    cur[x] = cur[x] + prev[x];
+    x += 1;
+  }
+}
+
+// One scanline of the inflated stream copied into `cur` (copyRow16, the
+// pair above — the build's features list picks the arm) and de-filtered in
+// place against `prev` (the Up filter rides the addPrevRow16 pair). Answers
+// the filter type, or -1 for an illegal one (the caller reports it at the
+// row's own stream offset).
 fn defilterRow(
   mut cur: Bytes,
   prev: Bytes,
@@ -1010,15 +1115,8 @@ fn defilterRow(
   if ft > 4 {
     return -1;
   }
+  copyRow16(cur, inflated, rowStart + 1, rowBytesI);
   let mut x = 0;
-  while x + 16 <= rowBytesI {
-    cur.storeI32x4Unchecked(x, inflated.loadI32x4Unchecked(rowStart + 1 + x));
-    x += 16;
-  }
-  while x < rowBytesI {
-    cur[x] = inflated[rowStart + 1 + x];
-    x += 1;
-  }
   if ft == 1 {
     x = bpp;
     while x < rowBytesI {
@@ -1027,11 +1125,7 @@ fn defilterRow(
     }
   } else {
     if ft == 2 {
-      x = 0;
-      while x < rowBytesI {
-        cur[x] = cur[x] + prev[x];
-        x += 1;
-      }
+      addPrevRow16(cur, prev, rowBytesI);
     } else {
       if ft == 3 {
         x = 0;
@@ -1054,7 +1148,7 @@ fn defilterRow(
               0
             };
             cur[x] = cur[x] + paethPredictor(left, prev[x], if x >= bpp {
-              prev[x - bpp] as i32
+              prev[x - bpp]
             } else {
               0
             });
@@ -1064,7 +1158,7 @@ fn defilterRow(
       }
     }
   }
-  ft as i32
+  ft
 }
 
 // The defilter + RGB8 conversion walk decodePng answers through: two
@@ -1192,7 +1286,7 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
             out.pixels.push(p.palette[idx + 1]);
             out.pixels.push(p.palette[idx + 2]);
             out.pixels.push(if cur[x] < p.trns.len() {
-              p.trns[cur[x]] as i32
+              p.trns[cur[x]]
             } else {
               255
             });
@@ -1465,7 +1559,7 @@ pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
   // to 999999999 per side, so the plain i32 product can wrap and the
   // length checks below would compare garbage. A raster the i32 index
   // math cannot express is refused here — never a giant allocation.
-  let need64 = w.0 as i64 * h.0 as i64 * 3i64;
+  let need64 = w.0 * h.0 as i64 * 3i64;
   if need64 > 2147483647i64 {
     return Result.Err(ImageErr.Corrupt("ppm raster too large", start));
   }
@@ -1706,7 +1800,693 @@ pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
           }
           ky += 1;
         }
-        out.pixels.push(clampByte(acc as f64));
+        out.pixels.push(clampByte(acc));
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  Result.Ok(out)
+}
+
+// ----------------------------------------------------- media fill-ins --
+//
+// The 1.2.0 kernels: the box blur, the 3x3 morphology and its composites,
+// the fixed-bin histograms, the BT.601 full-range color conversion and the
+// bicubic resampler. The unit's shape laws carry over: every window reads
+// edge-clamped, every answer is a fresh buffer, nothing allocates per
+// pixel, and the byte-rounding rule is the unit's own round-half-up —
+// clampByte in floats, `(2 * sum + count) / (2 * count)` in integers.
+
+// The Catmull-Rom kernel weight at signed distance `t` (the a = -0.5
+// graphics standard): inside the unit interval 1.5|t|^3 - 2.5|t|^2 + 1,
+// across the far lobe -0.5|t|^3 + 2.5|t|^2 - 4|t| + 2. A tap four-window's
+// weights sum to 1 (the partition of unity the tone law rides) and the
+// kernel is exactly 0 at |t| = 1 and |t| = 2 — the zeros the grid law
+// passes through. The expression order is the float law: the JS oracles
+// spell it identically, so the bytes match bit for bit.
+fn cubicWeight(t: f64) -> f64 {
+  let a = if t < 0.0 {
+    0.0 - t
+  } else {
+    t
+  };
+  if a <= 1.0 {
+    1.5 * a * a * a - 2.5 * a * a + 1.0
+  } else {
+    -0.5 * a * a * a + 2.5 * a * a - 4.0 * a + 2.0
+  }
+}
+
+// The one division at the very end of the blur's two passes: round-half-up
+// of the exact box sum over the kernel count, in integers — the same +1/2
+// the clampByte cast applies, spelled before the divide. `count` is an odd
+// square (k * k with k = 2 * radius + 1), so the half-integer boundary can
+// never land on the divisor.
+fn boxRound(sum: i64, count: i64) -> i32 {
+  ((sum * 2 + count) / (count * 2)) as i32
+}
+
+/// Box blur, the separable two pass: a `(2 * radius + 1)`-square average
+/// over edge-clamped samples. The horizontal pass slides the row window
+/// (exact i32 sums — at most 255 * k per channel), the vertical pass
+/// slides the column window over those (exact i64 sums) and divides ONCE,
+/// at the end, by the kernel count — `boxRound`'s round-half-up. The
+/// deferred division is the separability law: the two-pass answer is the
+/// DIRECT 2D box sum divided once, bit for bit, because no intermediate
+/// rounding exists to lose a step. Edge samples clamp (`convolve3x3`'s
+/// own window law), so the count is the same odd square everywhere,
+/// corners included. `radius` must sit in 0..23169 — 0 answers the
+/// fresh-copy identity, anything outside is a BadArgs refusal (pos 0; the
+/// cap is where the kernel count would leave i32). Fresh image; the
+/// argument's pixels are untouched; the slides make the work O(1) per
+/// pixel per pass with nothing allocated per pixel.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/image";
+///
+/// fn main() -> i32 {
+///   // A 1x1 image under radius 1: all nine window samples clamp to the
+///   // pixel itself, so the exact sum is 9 * 200 and the average is the
+///   // pixel back — the degenerate window never moves a value.
+///   let mut img = image.newImage(1, 1);
+///   img.pixels[0] = 200;
+///   img.pixels[1] = 200;
+///   img.pixels[2] = 200;
+///   match image.blurBox(img, 1) {
+///     Result.Ok(b) => println("${b.pixels[0]} ${b.pixels[1]} ${b.pixels[2]}"),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `200 200 200` — the clamped window is the pixel alone, nine
+/// times.
+pub fn blurBox(img: Image, radius: i32) -> Result[Image, ImageErr] {
+  if radius < 0 || radius > 23169 {
+    return Result.Err(ImageErr.BadArgs("blur radius must sit in 0..23169", 0));
+  }
+  if radius == 0 {
+    let mut out = blankImage(img.width, img.height);
+    let n = img.width * img.height * 3;
+    let mut i = 0;
+    while i < n {
+      out.pixels.push(img.pixels[i]);
+      i += 1;
+    }
+    return Result.Ok(out);
+  }
+  let w = img.width;
+  let h = img.height;
+  let k = 2 * radius + 1;
+  let count: i64 = k * k as i64;
+  // The horizontal pass: row-window sums, exact i32 (a row window holds
+  // at most 255 * k). The x = 0 window seeds from the clamped range, then
+  // every slide adds the entering sample at x + radius (clamped) and
+  // drops the leaving one at x - radius (clamped) — the multiset of
+  // clamped samples moves exactly one step, so the sums stay the direct
+  // window's own.
+  let mut sums: Array[i32] = Array.new(w * h * 3);
+  let mut y = 0;
+  while y < h {
+    let row = y * w * 3;
+    let mut s0 = 0;
+    let mut s1 = 0;
+    let mut s2 = 0;
+    let mut d = 0 - radius;
+    while d <= radius {
+      let sx = if d < 0 {
+        0
+      } else {
+        if d >= w {
+          w - 1
+        } else {
+          d
+        }
+      } * 3;
+      s0 += img.pixels[row + sx];
+      s1 += img.pixels[row + sx + 1];
+      s2 += img.pixels[row + sx + 2];
+      d += 1;
+    }
+    sums.push(s0);
+    sums.push(s1);
+    sums.push(s2);
+    let mut x = 1;
+    while x < w {
+      // The window at x rebuilds from the window at x - 1: one sample
+      // ENTERS at x + radius (clamped), one LEAVES at x - 1 - radius
+      // (clamped) — the previous window's own leading edge.
+      let enter = if x + radius >= w {
+        w - 1
+      } else {
+        x + radius
+      } * 3;
+      let leave = if x - radius - 1 < 0 {
+        0
+      } else {
+        x - radius - 1
+      } * 3;
+      // The byte reads widen BEFORE the subtraction: a byte-byte
+      // difference would wrap through byte's own range.
+      s0 += img.pixels[row + enter] as i32 - img.pixels[row + leave] as i32;
+      s1 += img.pixels[row + enter + 1] as i32 - img.pixels[row + leave + 1] as i32;
+      s2 += img.pixels[row + enter + 2] as i32 - img.pixels[row + leave + 2] as i32;
+      sums.push(s0);
+      sums.push(s1);
+      sums.push(s2);
+      x += 1;
+    }
+    y += 1;
+  }
+  // The vertical pass: per column, the same slide down the row sums,
+  // divided once at the end. `out` is the zero-filled twin because the
+  // answers write by index (the column walk is not the push order).
+  let mut out = newImage(w, h);
+  let mut x = 0;
+  while x < w {
+    let mut v0: i64 = 0;
+    let mut v1: i64 = 0;
+    let mut v2: i64 = 0;
+    let mut d = 0 - radius;
+    while d <= radius {
+      let sy = if d < 0 {
+        0
+      } else {
+        if d >= h {
+          h - 1
+        } else {
+          d
+        }
+      } * w * 3;
+      v0 += sums[sy + x * 3];
+      v1 += sums[sy + x * 3 + 1];
+      v2 += sums[sy + x * 3 + 2];
+      d += 1;
+    }
+    out.pixels[x * 3] = boxRound(v0, count);
+    out.pixels[x * 3 + 1] = boxRound(v1, count);
+    out.pixels[x * 3 + 2] = boxRound(v2, count);
+    let mut yy = 1;
+    while yy < h {
+      // The vertical slide, the horizontal's own law: enter at
+      // yy + radius (clamped), leave at yy - 1 - radius (clamped).
+      let enter = if yy + radius >= h {
+        h - 1
+      } else {
+        yy + radius
+      } * w * 3;
+      let leave = if yy - radius - 1 < 0 {
+        0
+      } else {
+        yy - radius - 1
+      } * w * 3;
+      v0 += sums[enter + x * 3] - sums[leave + x * 3];
+      v1 += sums[enter + x * 3 + 1] - sums[leave + x * 3 + 1];
+      v2 += sums[enter + x * 3 + 2] - sums[leave + x * 3 + 2];
+      out.pixels[yy * w * 3 + x * 3] = boxRound(v0, count);
+      out.pixels[yy * w * 3 + x * 3 + 1] = boxRound(v1, count);
+      out.pixels[yy * w * 3 + x * 3 + 2] = boxRound(v2, count);
+      yy += 1;
+    }
+    x += 1;
+  }
+  Result.Ok(out)
+}
+
+// The 3x3 min/max walk `erode3x3`/`dilate3x3` share: every channel byte
+// of the output is the extreme of the nine edge-clamped samples around
+// its pixel (the seed 0/255 the walk minimizes or maximizes against).
+fn morph3x3(img: Image, dilate: bool) -> Image {
+  let mut out = blankImage(img.width, img.height);
+  let mut y = 0;
+  while y < img.height {
+    let mut x = 0;
+    while x < img.width {
+      let mut c = 0;
+      while c < 3 {
+        // The walk runs in i32 — the byte read widens once, the extreme
+        // seeds at the walk's own bound, and the winner pushes as i32
+        // (the byte slot's assignment law).
+        let mut best = if dilate {
+          0
+        } else {
+          255
+        };
+        let mut ky = 0;
+        while ky < 3 {
+          let ny = math.clamp(y + ky - 1, 0, img.height - 1) * img.width;
+          let mut kx = 0;
+          while kx < 3 {
+            let v = img.pixels[(ny + math.clamp(x + kx - 1, 0, img.width - 1)) * 3 + c] as i32;
+            if dilate {
+              if v > best {
+                best = v;
+              }
+            } else {
+              if v < best {
+                best = v;
+              }
+            }
+            kx += 1;
+          }
+          ky += 1;
+        }
+        out.pixels.push(best);
+        c += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+/// The 3x3 MINIMUM filter, per channel: each output byte is the smallest
+/// of the nine in-window samples, the window edge-clamped
+/// (`convolve3x3`'s own law). Dark regions grow through their boundary by
+/// exactly one pixel and bright specks vanish; a constant image passes
+/// through unchanged. Fresh image; the argument's pixels are untouched.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/image";
+///
+/// fn main() -> i32 {
+///   // The 3x3 zero field with one bright center pixel: the minimum
+///   // around EVERY pixel (the center's own window included) reads a 0,
+///   // so the speck dies.
+///   let mut img = image.newImage(3, 3);
+///   img.pixels[12] = 255;
+///   img.pixels[13] = 255;
+///   img.pixels[14] = 255;
+///   let er = image.erode3x3(img);
+///   println("${er.pixels[4]} ${er.pixels[13]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0 0` — no pixel survives with a single dark neighbor.
+pub fn erode3x3(img: Image) -> Image {
+  morph3x3(img, false)
+}
+
+/// The 3x3 MAXIMUM filter, per channel — `erode3x3`'s mirror: each output
+/// byte is the largest of the nine edge-clamped samples. Bright regions
+/// grow through their boundary by exactly one pixel and dark specks fill;
+/// a constant image passes through unchanged. Fresh image.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/image";
+///
+/// fn main() -> i32 {
+///   // The speck the erode killed: the maximum around the corner pixel's
+///   // clamped window reaches the center, so the speck spreads to every
+///   // pixel of the 3x3 field.
+///   let mut img = image.newImage(3, 3);
+///   img.pixels[12] = 255;
+///   img.pixels[13] = 255;
+///   img.pixels[14] = 255;
+///   let di = image.dilate3x3(img);
+///   println("${di.pixels[0]} ${di.pixels[13]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `255 255` — every pixel now touches the bright center.
+pub fn dilate3x3(img: Image) -> Image {
+  morph3x3(img, true)
+}
+
+/// Opening — `dilate3x3(erode3x3(img))`, erosion first: bright regions
+/// smaller than the kernel vanish (the isolated speck dies), regions that
+/// survive grow back to their footprint. A constant image passes through
+/// unchanged. Fresh image.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/image";
+///
+/// fn main() -> i32 {
+///   // The 3x3 speck: the erode half kills it, the dilate half finds
+///   // nothing to grow — opening removes it entirely.
+///   let mut img = image.newImage(3, 3);
+///   img.pixels[12] = 255;
+///   img.pixels[13] = 255;
+///   img.pixels[14] = 255;
+///   let op = image.open3x3(img);
+///   println("${op.pixels[4]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0` — the speck is gone for good.
+pub fn open3x3(img: Image) -> Image {
+  dilate3x3(erode3x3(img))
+}
+
+/// Closing — `erode3x3(dilate3x3(img))`, dilation first: dark holes
+/// smaller than the kernel fill (the isolated dark speck drowns), then
+/// the erosion carves the outside back. A constant image passes through
+/// unchanged. Fresh image.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/image";
+///
+/// fn main() -> i32 {
+///   // The dark speck in a bright field: the dilate half floods it, the
+///   // erode half cannot carve the flooded center back out.
+///   let mut img = image.newImage(3, 3);
+///   let mut i = 0;
+///   while i < 27 {
+///     img.pixels[i] = 255;
+///     i += 1;
+///   }
+///   img.pixels[12] = 0;
+///   img.pixels[13] = 0;
+///   img.pixels[14] = 0;
+///   let cl = image.close3x3(img);
+///   println("${cl.pixels[4]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `255` — the hole is filled.
+pub fn close3x3(img: Image) -> Image {
+  erode3x3(dilate3x3(img))
+}
+
+/// The luma histogram, fixed 256 bins: bin `v` counts the pixels whose
+/// toGray luma — `(r * 299 + g * 587 + b * 114) / 1000`, truncating — is
+/// exactly `v`. The array always carries exactly 256 entries (zero-filled
+/// first), and the bins' total is the pixel count by construction. Fresh
+/// array; the argument's pixels are untouched.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/image";
+///
+/// fn main() -> i32 {
+///   // One red pixel (luma 76) and one white (luma 255): two occupied
+///   // bins, total 2.
+///   let mut img = image.newImage(2, 1);
+///   img.pixels[0] = 255;
+///   img.pixels[3] = 255;
+///   img.pixels[4] = 255;
+///   img.pixels[5] = 255;
+///   let h = image.histogramGray(img);
+///   println("h[76]=${h[76]} h[255]=${h[255]} total=${h[76] + h[255]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `h[76]=1 h[255]=1 total=2` — the luma bins sit where toGray
+/// puts them.
+pub fn histogramGray(img: Image) -> Array[i32] {
+  let mut out: Array[i32] = Array.new(256);
+  let mut i = 0;
+  while i < 256 {
+    out.push(0);
+    i += 1;
+  }
+  let n = img.width * img.height;
+  let mut p = 0;
+  while p < n {
+    // The luma weights exceed byte's range, so the reads widen explicitly
+    // with `as i32` before the weighted sum runs at i32 width (toGray's
+    // own spelling).
+    let y = (img.pixels[p * 3] as i32 * 299 + img.pixels[p * 3 + 1] as i32 * 587 +
+      img.pixels[p * 3 + 2] as i32 * 114) /
+      1000;
+    out[y] += 1;
+    p += 1;
+  }
+  out
+}
+
+/// The per-channel histogram, fixed 768 bins: the red run at bin `v`,
+/// the green run at `256 + v`, the blue run at `512 + v`. The array
+/// always carries exactly 768 entries (zero-filled first), and each
+/// 256-bin run's total is the pixel count by construction. Fresh array;
+/// the argument's pixels are untouched.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/image";
+///
+/// fn main() -> i32 {
+///   // The red pixel's green byte is 0 and its blue byte is 0: the
+///   // green and blue runs count it in their zero bins.
+///   let mut img = image.newImage(1, 1);
+///   img.pixels[0] = 255;
+///   let h = image.histogramRgb(img);
+///   println("r255=${h[255]} g0=${h[256]} b0=${h[512]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `r255=1 g0=1 b0=1` — one pixel, three runs, three counts.
+pub fn histogramRgb(img: Image) -> Array[i32] {
+  let mut out: Array[i32] = Array.new(768);
+  let mut i = 0;
+  while i < 768 {
+    out.push(0);
+    i += 1;
+  }
+  let n = img.width * img.height;
+  let mut p = 0;
+  while p < n {
+    out[img.pixels[p * 3] as i32] += 1;
+    out[256 + img.pixels[p * 3 + 1]] += 1;
+    out[512 + img.pixels[p * 3 + 2]] += 1;
+    p += 1;
+  }
+  out
+}
+
+/// RGB to YUV, BT.601 FULL-RANGE — the JPEG/JFIF swing, every component
+/// 0..255 — as 16-bit fixed point with one shared rounding step: the
+/// inputs clamp into 0..255 first, then
+/// Y  = (19595*R + 38470*G + 7471*B + 32768) >> 16,
+/// Cb = (-11058*R - 21710*G + 32768*B + 32768) >> 16,
+/// Cr = (32768*R - 27440*G - 5329*B + 32768) >> 16 — the `>>` of a
+/// possibly negative intermediate is the arithmetic shift (floor), and
+/// the +32768 before it is round-half-up on the exact scale. The answers
+/// ride the byte swing (U = Cb + 128, V = Cr + 128) and clamp into
+/// 0..255: the exact chroma of the two pure primaries sits one step past
+/// the byte, and the clamp is the law. Gray maps to itself exactly (the
+/// weights sum to 65536): every `(v, v, v)` answers `(v, 128, 128)`.
+/// THE ROUND TRIP: `rgbFromYuv(yuvFromRgb(r, g, b))` lands within ONE of
+/// each input byte, over every 2^24 color — never further (the two
+/// half-ulp fixed-point roundings bound the drift).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/image";
+///
+/// fn main() -> i32 {
+///   // The red primary rides at luma 76 with full chroma; the gray
+///   // midpoint is its own luma with the neutral chroma.
+///   let yuv = image.yuvFromRgb(255, 0, 0);
+///   println("red ${yuv.0},${yuv.1},${yuv.2}");
+///   let gray = image.yuvFromRgb(128, 128, 128);
+///   println("gray ${gray.0},${gray.1},${gray.2}");
+///   0
+/// }
+/// ```
+///
+/// Prints `red 76,85,255` and `gray 128,128,128` — the primaries at the
+/// swing's edges, gray exact.
+pub fn yuvFromRgb(r: i32, g: i32, b: i32) -> (i32, i32, i32) {
+  let rr = math.clamp(r, 0, 255);
+  let gg = math.clamp(g, 0, 255);
+  let bb = math.clamp(b, 0, 255);
+  let y = 19595 * rr + 38470 * gg + 7471 * bb + 32768 >> 16;
+  let cb = -11058 * rr - 21710 * gg + 32768 * bb + 32768 >> 16;
+  let cr = 32768 * rr - 27440 * gg - 5329 * bb + 32768 >> 16;
+  (math.clamp(y, 0, 255), math.clamp(cb + 128, 0, 255), math.clamp(cr + 128, 0, 255))
+}
+
+/// YUV to RGB, `yuvFromRgb`'s inverse under the same fixed point: the
+/// inputs clamp into 0..255, the chroma re-centers (`u - 128`, `v - 128`)
+/// and the 16-bit constants undo the forward weights —
+/// R = (65536*Y + 91881*Cr + 32768) >> 16,
+/// G = (65536*Y - 22554*Cb - 46802*Cr + 32768) >> 16,
+/// B = (65536*Y + 116130*Cb + 32768) >> 16 — each clamped into 0..255.
+/// Round-tripping a `yuvFromRgb` answer moves every byte at most ONE
+/// (the law on the forward fn, measured across all 2^24 colors); gray
+/// chroma `(v, 128, 128)` answers `(v, v, v)` exactly.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/image";
+///
+/// fn main() -> i32 {
+///   // The red primary's own YUV comes back one step off at most — here
+///   // exactly one on the red byte, zero on the others.
+///   let rgb = image.rgbFromYuv(76, 85, 255);
+///   println("${rgb.0},${rgb.1},${rgb.2}");
+///   let gray = image.rgbFromYuv(128, 128, 128);
+///   println("${gray.0},${gray.1},${gray.2}");
+///   0
+/// }
+/// ```
+///
+/// Prints `254,0,0` and `128,128,128` — the round trip's worst step, and
+/// gray exact.
+pub fn rgbFromYuv(y: i32, u: i32, v: i32) -> (i32, i32, i32) {
+  let yy = math.clamp(y, 0, 255);
+  let cb = math.clamp(u, 0, 255) - 128;
+  let cr = math.clamp(v, 0, 255) - 128;
+  let r = yy * 65536 + 91881 * cr + 32768 >> 16;
+  let g = yy * 65536 - 22554 * cb - 46802 * cr + 32768 >> 16;
+  let b = yy * 65536 + 116130 * cb + 32768 >> 16;
+  (math.clamp(r, 0, 255), math.clamp(g, 0, 255), math.clamp(b, 0, 255))
+}
+
+/// Catmull-Rom bicubic resize to `w2` x `h2` (both at least 1): the SAME
+/// sample mapping as `resizeBilinear` — src = (dst + 0.5) * srcSize /
+/// dstSize - 0.5, clamped into the image — with the classic a = -0.5
+/// cubic kernel over the 4x4 neighborhood the coordinate names: the taps
+/// at floor(s) - 1 .. floor(s) + 2, each read edge-clamped, each weighted
+/// by `cubicWeight` of its signed distance, accumulated in f64 in the
+/// fixed row-major order and rounded half up into a byte (clampByte's
+/// law). The four weights per destination column precompute with the
+/// column, the four row weights per row — nothing is allocated per
+/// pixel; fresh image; a non-positive size is the BadArgs refusal
+/// `resizeBilinear` answers too. THE GRID LAW: a destination coordinate
+/// whose sample lands exactly on a source pixel reads weights (0, 1, 0,
+/// 0), so the answer there IS the source byte — `resizeBicubic(img,
+/// img.width, img.height)` reproduces the input bit for bit, and the
+/// corners of an upscale that clamps its sample to 0 or the last
+/// coordinate ride the same exactness.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/image";
+///
+/// fn main() -> i32 {
+///   // The identity: every destination coordinate lands on its own
+///   // source pixel, the weights read (0, 1, 0, 0), the answer is the
+///   // input bit for bit.
+///   let mut img = image.newImage(3, 2);
+///   img.pixels[0] = 200;
+///   let same = image.resizeBicubic(img, 3, 2);
+///   match same {
+///     Result.Ok(b) => println("id=${image.pixelsEqual(img, b)} at=${b.pixels[0]}"),
+///     Result.Err(e) => println(image.errMsg(e)),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `id=true at=200` — the grid points pass through exactly.
+pub fn resizeBicubic(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
+  if w2 < 1 || h2 < 1 {
+    return Result.Err(ImageErr.BadArgs("resize needs a positive size", 0));
+  }
+  let mut out = blankImage(w2, h2);
+  let lastX = (img.width - 1) as f64;
+  let lastY = (img.height - 1) as f64;
+  // Per destination column: the base source column and the four taps'
+  // weights (the window floor(s) - 1 .. floor(s) + 2, clamped at the
+  // read). The weights fill 4 * w2 entries of one array — the reservation
+  // serves the fill loops with no intermediate growth.
+  let mut xb: Array[i32] = Array.new(w2);
+  let mut wx: Array[f64] = Array.new(w2 * 4);
+  let mut x = 0;
+  while x < w2 {
+    let s = (x as f64 + 0.5) * img.width as f64 / w2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastX {
+        lastX
+      } else {
+        s
+      }
+    };
+    let x0 = sc as i32;
+    let dx = sc - x0 as f64;
+    xb.push(x0);
+    wx.push(cubicWeight(0.0 - 1.0 - dx));
+    wx.push(cubicWeight(0.0 - dx));
+    wx.push(cubicWeight(1.0 - dx));
+    wx.push(cubicWeight(2.0 - dx));
+    x += 1;
+  }
+  let mut y = 0;
+  while y < h2 {
+    let s = (y as f64 + 0.5) * img.height as f64 / h2 as f64 - 0.5;
+    let sc = if s < 0.0 {
+      0.0
+    } else {
+      if s > lastY {
+        lastY
+      } else {
+        s
+      }
+    };
+    let y0 = sc as i32;
+    let dy = sc - y0 as f64;
+    let wy0 = cubicWeight(0.0 - 1.0 - dy);
+    let wy1 = cubicWeight(0.0 - dy);
+    let wy2 = cubicWeight(1.0 - dy);
+    let wy3 = cubicWeight(2.0 - dy);
+    // The four rows, clamped once.
+    let r0 = math.clamp(y0 - 1, 0, img.height - 1) * img.width * 3;
+    let r1 = math.clamp(y0, 0, img.height - 1) * img.width * 3;
+    let r2 = math.clamp(y0 + 1, 0, img.height - 1) * img.width * 3;
+    let r3 = math.clamp(y0 + 2, 0, img.height - 1) * img.width * 3;
+    x = 0;
+    while x < w2 {
+      let x0 = xb[x];
+      let c0 = math.clamp(x0 - 1, 0, img.width - 1) * 3;
+      let c1 = math.clamp(x0, 0, img.width - 1) * 3;
+      let c2 = math.clamp(x0 + 1, 0, img.width - 1) * 3;
+      let c3 = math.clamp(x0 + 2, 0, img.width - 1) * 3;
+      let wx0 = wx[x * 4];
+      let wx1 = wx[x * 4 + 1];
+      let wx2 = wx[x * 4 + 2];
+      let wx3 = wx[x * 4 + 3];
+      // The 16 taps, row-major, the fixed f64 order the JS oracles
+      // mirror term for term (the float law — a reordered sum rounds
+      // differently and would drift off the pinned bytes).
+      let mut c = 0;
+      while c < 3 {
+        let mut acc: f64 = 0.0;
+        acc += wy0 * wx0 * img.pixels[r0 + c0 + c] as f64;
+        acc += wy0 * wx1 * img.pixels[r0 + c1 + c] as f64;
+        acc += wy0 * wx2 * img.pixels[r0 + c2 + c] as f64;
+        acc += wy0 * wx3 * img.pixels[r0 + c3 + c] as f64;
+        acc += wy1 * wx0 * img.pixels[r1 + c0 + c] as f64;
+        acc += wy1 * wx1 * img.pixels[r1 + c1 + c] as f64;
+        acc += wy1 * wx2 * img.pixels[r1 + c2 + c] as f64;
+        acc += wy1 * wx3 * img.pixels[r1 + c3 + c] as f64;
+        acc += wy2 * wx0 * img.pixels[r2 + c0 + c] as f64;
+        acc += wy2 * wx1 * img.pixels[r2 + c1 + c] as f64;
+        acc += wy2 * wx2 * img.pixels[r2 + c2 + c] as f64;
+        acc += wy2 * wx3 * img.pixels[r2 + c3 + c] as f64;
+        acc += wy3 * wx0 * img.pixels[r3 + c0 + c] as f64;
+        acc += wy3 * wx1 * img.pixels[r3 + c1 + c] as f64;
+        acc += wy3 * wx2 * img.pixels[r3 + c2 + c] as f64;
+        acc += wy3 * wx3 * img.pixels[r3 + c3 + c] as f64;
+        out.pixels.push(clampByte(acc));
         c += 1;
       }
       x += 1;

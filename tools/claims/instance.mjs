@@ -57,7 +57,7 @@ const NN_TRAIN_OUT = [
 ].join("\n") + "\n";
 
 // std/arrays' driver law table: the exact stdout the arrays probe pins
-// (the JS oracle lives in tools/std.test.mjs).
+// (the JS oracle lives in tools/std-tests-core.test.mjs).
 
 const ARRAYS_OUT = [
   "cat=1 2 3 4 5",
@@ -200,7 +200,7 @@ const ITER_OUT = [
   "lazymap-onto=2:6", // a lazyMap composed onto a fluent `.map`'d view: double then stringify
   // the lazy producers (1.5): the same fused walk with the answer shaped
   // at the exit, every one beside an eager twin (the JS slice/pair oracle
-  // in tools/std.test.mjs recomputes the chunk/window/zip/enum/flat lines)
+  // in tools/std-tests-core.test.mjs recomputes the chunk/window/zip/enum/flat lines)
   "lazyenum=0:4 1:2 2:8", // the SURVIVOR indices, never the raw slots (2, 5, 6)
   "lazyenum-eager=0:4 1:2 2:8",
   "lazyenum-take=0:4 1:2", // the take bound rides the indices

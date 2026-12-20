@@ -526,6 +526,10 @@ class Walker {
         k: "call",
         func: site.name,
         args: [old.callee, ...old.args],
+        // The rewritten site keeps the borrowed-env convention the lowering
+        // gave the callIndirect (or the consumed law it had): the callee
+        // object rides as argument 0 exactly as the indirect site passed it.
+        ...(old.borrowRecv === true ? { borrowRecv: true as const } : {}),
         ...(old.dst !== undefined ? { dst: old.dst } : {}),
       };
       site.list[site.index] = direct;

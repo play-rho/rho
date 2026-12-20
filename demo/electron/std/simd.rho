@@ -37,6 +37,15 @@
 /// block loop keeps its checks by the analysis's wrap-safety law, which is
 /// where the Unchecked spellings earn their keep).
 ///
+/// THE GATE. Every wrapper carries #[cfg(simd)]: the unit is the SIMD
+/// tier's home, and a build whose `[build].features` list omits `simd`
+/// compiles it to an empty module — importing it stays clean, and a use of
+/// one of its names is the ordinary undefined-name error naming the
+/// `#[cfg(simd)]` variant (never a wall of E0213s inside the unit). Code
+/// offering both shapes marks the accelerated arm `#[cfg(simd)]` and the
+/// baseline arm `#[cfg(not(simd))]` — std/image's row copy is the worked
+/// example.
+///
 /// THE ARITHMETIC. f32x4 add/sub/mul/div/min/max/abs/neg/sqrt are the scalar
 /// IEEE methods applied per lane; min/max keep the wasm zero/NaN law the
 /// scalar methods pin. i32x4 add/sub/mul wrap per lane like scalar i32; the
@@ -77,11 +86,13 @@
 /// # Example
 ///
 /// Prints `2 2 2 2`, then `1 4 9 16`.
+#[cfg(simd)]
 pub fn f32x4Splat(x: f32) -> V128 {
   x.f32x4Splat()
 }
 
 /// Broadcast one i32 into all four lanes of a fresh V128.
+#[cfg(simd)]
 pub fn i32x4Splat(x: i32) -> V128 {
   x.i32x4Splat()
 }
@@ -89,47 +100,56 @@ pub fn i32x4Splat(x: i32) -> V128 {
 // ------------------------------------------------- f32x4 arithmetic ---
 
 /// Per-lane IEEE f32 addition: four independent `+`.
+#[cfg(simd)]
 pub fn f32x4Add(a: V128, b: V128) -> V128 {
   a.f32x4Add(b)
 }
 
 /// Per-lane IEEE f32 subtraction.
+#[cfg(simd)]
 pub fn f32x4Sub(a: V128, b: V128) -> V128 {
   a.f32x4Sub(b)
 }
 
 /// Per-lane IEEE f32 multiplication.
+#[cfg(simd)]
 pub fn f32x4Mul(a: V128, b: V128) -> V128 {
   a.f32x4Mul(b)
 }
 
 /// Per-lane IEEE f32 division.
+#[cfg(simd)]
 pub fn f32x4Div(a: V128, b: V128) -> V128 {
   a.f32x4Div(b)
 }
 
 /// Per-lane minimum with the wasm zero/NaN law: NaN propagates from either
 /// side, `min(+0, -0)` is `-0` — the scalar `min` law, per lane.
+#[cfg(simd)]
 pub fn f32x4Min(a: V128, b: V128) -> V128 {
   a.f32x4Min(b)
 }
 
 /// Per-lane maximum with the wasm zero/NaN law: `max(+0, -0)` is `+0`.
+#[cfg(simd)]
 pub fn f32x4Max(a: V128, b: V128) -> V128 {
   a.f32x4Max(b)
 }
 
 /// Per-lane sign-bit clear: `abs(-0.0)` is `+0.0` in every lane.
+#[cfg(simd)]
 pub fn f32x4Abs(a: V128) -> V128 {
   a.f32x4Abs()
 }
 
 /// Per-lane negation.
+#[cfg(simd)]
 pub fn f32x4Neg(a: V128) -> V128 {
   a.f32x4Neg()
 }
 
 /// Per-lane correctly rounded IEEE square root.
+#[cfg(simd)]
 pub fn f32x4Sqrt(a: V128) -> V128 {
   a.f32x4Sqrt()
 }
@@ -137,31 +157,37 @@ pub fn f32x4Sqrt(a: V128) -> V128 {
 // ------------------------------------------------- i32x4 arithmetic ---
 
 /// Per-lane wrapping i32 addition — the scalar i32 `+` law, four lanes at once.
+#[cfg(simd)]
 pub fn i32x4Add(a: V128, b: V128) -> V128 {
   a.i32x4Add(b)
 }
 
 /// Per-lane wrapping i32 subtraction.
+#[cfg(simd)]
 pub fn i32x4Sub(a: V128, b: V128) -> V128 {
   a.i32x4Sub(b)
 }
 
 /// Per-lane wrapping i32 multiplication.
+#[cfg(simd)]
 pub fn i32x4Mul(a: V128, b: V128) -> V128 {
   a.i32x4Mul(b)
 }
 
 /// Lane-wise bitwise AND (the lane-blind 128-bit bitwise and).
+#[cfg(simd)]
 pub fn i32x4And(a: V128, b: V128) -> V128 {
   a.i32x4And(b)
 }
 
 /// Lane-wise bitwise OR.
+#[cfg(simd)]
 pub fn i32x4Or(a: V128, b: V128) -> V128 {
   a.i32x4Or(b)
 }
 
 /// Lane-wise bitwise XOR.
+#[cfg(simd)]
 pub fn i32x4Xor(a: V128, b: V128) -> V128 {
   a.i32x4Xor(b)
 }
@@ -192,23 +218,27 @@ pub fn i32x4Xor(a: V128, b: V128) -> V128 {
 /// ```
 ///
 /// Prints `11 22 33 44` — two windows added lane-wise in one instruction.
+#[cfg(simd)]
 pub fn loadF32x4(a: Array[f32], index: i32) -> V128 {
   a.loadF32x4(index)
 }
 
 /// Store a v128 across the 4-element window `index..index+3` of an
 /// Array[f32]; same width law as loadF32x4.
+#[cfg(simd)]
 pub fn storeF32x4(mut a: Array[f32], index: i32, v: V128) -> unit {
   a.storeF32x4(index, v)
 }
 
 /// Load the 4-element window of an Array[i32]; same law as loadF32x4.
+#[cfg(simd)]
 pub fn loadI32x4(a: Array[i32], index: i32) -> V128 {
   a.loadI32x4(index)
 }
 
 /// Store a v128 across an Array[i32]'s 4-element window; same law as
 /// storeF32x4.
+#[cfg(simd)]
 pub fn storeI32x4(mut a: Array[i32], index: i32, v: V128) -> unit {
   a.storeI32x4(index, v)
 }
@@ -216,22 +246,26 @@ pub fn storeI32x4(mut a: Array[i32], index: i32, v: V128) -> unit {
 /// Load a 16-byte window `byteIndex..byteIndex+15` of a Bytes object
 /// reinterpreted as four f32 lanes. The index is a BYTE index; the bounds
 /// law is `byteIndex + 16 <= len`, trapping exactly like byte access.
+#[cfg(simd)]
 pub fn loadBytesF32x4(b: Bytes, byteIndex: i32) -> V128 {
   b.loadF32x4(byteIndex)
 }
 
 /// Store a v128 into a Bytes object's 16-byte window; same law as
 /// loadBytesF32x4.
+#[cfg(simd)]
 pub fn storeBytesF32x4(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
   b.storeF32x4(byteIndex, v)
 }
 
 /// Load a 16-byte window of a Bytes object as four i32 lanes.
+#[cfg(simd)]
 pub fn loadBytesI32x4(b: Bytes, byteIndex: i32) -> V128 {
   b.loadI32x4(byteIndex)
 }
 
 /// Store a v128 into a Bytes object as four i32 lanes.
+#[cfg(simd)]
 pub fn storeBytesI32x4(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
   b.storeI32x4(byteIndex, v)
 }
