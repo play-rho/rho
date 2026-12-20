@@ -39,7 +39,7 @@ interface GcInstance {
 }
 
 /** Compile, run `main`, and read back the gc build's exports and counters. */
-async function run(source: string, build: { cycleCollector?: boolean; heapReset?: boolean }): Promise<GcInstance> {
+async function run(source: string, build: { cycleCollector?: boolean; heapReset?: boolean; maxPages?: number }): Promise<GcInstance> {
   const result = compile(source, { build });
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
@@ -287,6 +287,137 @@ describe("cycle collector: rho_gc_collect", () => {
     assert.equal(resetOnly.live, 4);
     assert.equal(resetOnly.reset!(), 4);
     assert.equal(resetOnly.output.join(""), "xx");
+  });
+});
+
+describe("cycle collector: the repeat law", () => {
+  // The repeat law's own shapes: every test keeps exercising the module
+  // after the first collect — the state a host's idle-time collects meet.
+  // All builds pin the memory at 256 pages, the audit probe's cap, so any
+  // allocator corruption traps instead of hiding behind a grow.
+
+  const REPEAT_RING = `struct Node { peer: Option[Node] }
+impl Drop for Node {
+  fn drop(mut self) {
+    print("d" + "?");
+  }
+}
+pub fn leak_rings(count: i32) -> i32 {
+  let mut i = 0;
+  while i < count {
+    let mut a = Node { peer: None };
+    let mut b = Node { peer: None };
+    a.peer = Some(b);
+    b.peer = Some(a);
+    i += 1;
+  }
+  i
+}
+fn main() -> i32 { 0 }`;
+
+  const FIELD_RING = `struct Node { peer: Option[Node], name: string }
+impl Drop for Node {
+  fn drop(mut self) {
+    print(self.name);
+  }
+}
+pub fn leak_rings(count: i32) -> i32 {
+  let mut i = 0;
+  while i < count {
+    let mut a = Node { peer: None, name: "a" + "!" };
+    let mut b = Node { peer: None, name: "b" + "!" };
+    a.peer = Some(b);
+    b.peer = Some(a);
+    i += 1;
+  }
+  i
+}
+fn main() -> i32 { 0 }`;
+
+  // A ring whose members carry a whole tree beside the cycle: the rank the
+  // collector answers must stay one per ring however the registry ordered
+  // the island's pieces.
+  const TREE_RING = `struct Leaf { v: i32 }
+struct Node { peer: Option[Node], leaf: Option[Leaf] }
+pub fn leak_rings(count: i32) -> i32 {
+  let mut i = 0;
+  while i < count {
+    let mut a = Node { peer: None, leaf: None };
+    let mut b = Node { peer: None, leaf: None };
+    a.leaf = Some(Leaf { v: i });
+    b.leaf = Some(Leaf { v: i + 1 });
+    a.peer = Some(b);
+    b.peer = Some(a);
+    i += 1;
+  }
+  i
+}
+fn main() -> i32 { 0 }`;
+
+  it("collect, allocate more cycles, collect again: zero live twice, hooks once per node", async () => {
+    const run1 = await run(REPEAT_RING, { cycleCollector: true, maxPages: 256 });
+    const leak = run1.instance.exports["leak_rings"] as (n: number) => number;
+    const live = run1.instance.exports["__rho_live_objects"] as () => number;
+    const collect = run1.instance.exports["rho_gc_collect"] as () => number;
+    assert.equal(leak(10), 10);
+    assert.equal(live(), 40);
+    assert.equal(collect(), 10);
+    assert.equal(live(), 0);
+    assert.equal(run1.output.length, 20); // one hook run per node
+    // The repeat law: fresh cycles allocate and collect exactly like the
+    // first round, and a collect on the clean heap answers zero.
+    assert.equal(leak(3), 3);
+    assert.equal(live(), 12);
+    run1.output.length = 0;
+    assert.equal(collect(), 3);
+    assert.equal(live(), 0);
+    assert.equal(run1.output.length, 6); // three rings, two nodes each
+    // a collect on the clean heap answers zero and runs no hooks
+    run1.output.length = 0;
+    assert.equal(collect(), 0);
+    assert.equal(live(), 0);
+    assert.equal(run1.output.length, 0);
+  });
+
+  it("a Drop hook reading an island-internal field string disposes exactly once per node", async () => {
+    // The audit's over-dispose: a hook that reads its own field string ran
+    // more hooks than nodes and drove the live counter negative. The read
+    // must land on a block whose disposal has not started, every hook runs
+    // once per node, and the counter never dips below zero.
+    const run1 = await run(FIELD_RING, { cycleCollector: true, maxPages: 256 });
+    const leak = run1.instance.exports["leak_rings"] as (n: number) => number;
+    const live = run1.instance.exports["__rho_live_objects"] as () => number;
+    const collect = run1.instance.exports["rho_gc_collect"] as () => number;
+    assert.equal(leak(200), 200); // 400 nodes + 400 wrappers + 400 field strings
+    assert.equal(live(), 1200);
+    run1.output.length = 0;
+    assert.equal(collect(), 200); // one cycle per ring
+    assert.equal(live(), 0); // never negative
+    assert.equal(run1.output.length, 400); // exactly one hook run per node
+    assert.equal(run1.output.filter((s) => s === "a!").length, 200);
+    assert.equal(run1.output.filter((s) => s === "b!").length, 200);
+    // and the second round repeats the law on freshly allocated cycles
+    assert.equal(leak(20), 20);
+    run1.output.length = 0;
+    assert.equal(collect(), 20);
+    assert.equal(live(), 0);
+    assert.equal(run1.output.length, 40);
+  });
+
+  it("the rank counts the cycle, not the trees beside it, in any drain order", async () => {
+    const run1 = await run(TREE_RING, { cycleCollector: true, maxPages: 256 });
+    const leak = run1.instance.exports["leak_rings"] as (n: number) => number;
+    const live = run1.instance.exports["__rho_live_objects"] as () => number;
+    const collect = run1.instance.exports["rho_gc_collect"] as () => number;
+    assert.equal(leak(30), 30); // 8 registered objects per ring
+    assert.equal(live(), 240);
+    assert.equal(collect(), 30); // one independent cycle per ring
+    assert.equal(live(), 0);
+    assert.equal(leak(5), 5);
+    assert.equal(collect(), 5);
+    assert.equal(live(), 0);
+    assert.equal(collect(), 0);
+    assert.equal(live(), 0);
   });
 });
 
