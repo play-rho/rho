@@ -170,7 +170,9 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   calls are resolved at compile time (and a call the receiver's surface cannot answer
   resolves over the imported units' free functions — the sugar law in §Imports);
   impls are written for concrete types or over the bare
-  parameters of a generic type (`impl Draw for Wrap[T]`). Every call site devirtualizes:
+  parameters of a generic type (`impl Draw for Wrap[T]`), and an impl carries exactly
+  the trait's requirements — a method the trait does not declare is refused at the
+  impl (E0222) and belongs in an inherent one. Every call site devirtualizes:
   each instantiation calls its concrete impl directly. For erased dispatch a concrete
   value can be boxed behind a `dyn Trait` trait object — see "Dynamic dispatch" below.
   The predefined operator traits (below) ride the same machinery: `impl Add for Vec2
@@ -2451,10 +2453,11 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0221` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0222` (E0217 the top-level-constant family, E0218 the
   one-mutability-law family (writes through a binding: `mut self`, the
   builtin mutators, index writes), E0219 the From conversion impls family, E0220 the
-  explicit-type-arguments family, E0221 the drop hook's impl law), and the next
+  explicit-type-arguments family, E0221 the drop hook's impl law, E0222 the
+  trait impl membership family), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -2510,6 +2513,7 @@ The allocation policy:
 | `E0219` | type checker | From conversion impls | an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (`From[E]`), the target after `for` must be a concrete user struct or enum, the block must carry exactly one method `fn from(e: E) -> F` with no `self`, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user `trait From` declaration is refused — the name is the compiler's |
 | `E0220` | type checker | explicit type arguments | a call site's explicit type-argument list (`f[T](x)`, `mod.f[T](x)`, `Map.new[K, V]()`, `Result.Err[T, E](e)`) misfits its callee: the list is longer than the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling) |
 | `E0221` | type checker | the drop hook (`impl Drop`) | an `impl Drop for S` — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — breaking its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled `fn drop(mut self)` with no other parameters and no return value (the plain-`self` spelling would hand the hook an owned reference and release the object the walk still owns); the generic-parameter impl form is refused (each instantiation names its own impl), and `dyn Drop` has no trait-object form (E0206 — the vtable forwards the payload by value) |
+| `E0222` | type checker | trait impl membership | a trait impl declares a method the trait does not require — the trait is the whole contract, an impl carries exactly the trait's requirements and nothing else (the operator traits' one method, From's `from`, Show's `show`, the json tree's `toJson`/`fromJson`), so the extra method is refused at the impl (concrete and generic alike), is not registered on the type, and a call site spelling it reads the ordinary no-method diagnostic (E0206) |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

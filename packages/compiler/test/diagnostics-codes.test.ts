@@ -241,9 +241,11 @@ describe("diagnostics code census", () => {
     // the top-level-constant family (the scalar-literal initializer law),
     // E0218 the mutating-methods family (the mut-self refusal set), E0219
     // the From conversion impls family (the '?' operator's cross-error-type
-    // conversion surface) and E0220 the explicit-type-arguments family (the
-    // call-site `f[T](...)` valve's refusals); the next new family takes
-    // E0221.
+    // conversion surface), E0220 the explicit-type-arguments family (the
+    // call-site `f[T](...)` valve's refusals), E0221 the drop hook's impl
+    // law family and E0222 the trait impl membership family (an impl
+    // carries exactly its trait's requirements); the next new family takes
+    // E0223.
     for (let n = 200; n <= 220; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0206: W0200 is the fallback

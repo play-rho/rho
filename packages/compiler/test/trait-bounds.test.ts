@@ -494,6 +494,166 @@ describe("trait bounds: trait impls for generic types", () => {
   });
 });
 
+describe("trait bounds: an impl carries exactly the trait's requirements (E0222)", () => {
+  /** Pin the extra-method refusal's exact code and message. */
+  function expectExtraMethodRefused(source: string, message: string): void {
+    const res = check(source);
+    assert.equal(res.ok, false, `expected a compile error, got ok`);
+    const hit = res.diagnostics.find((d) => d.code === "E0222");
+    assert.ok(hit !== undefined, `expected an E0222, got: ${JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
+    assert.equal(hit.message, message);
+  }
+
+  it("refuses an extra method on a generic trait impl at the declaration, and the call reads the ordinary no-method error", () => {
+    // The former crash shape: `instantiateGenericTraitMethod` found the
+    // extra method in the impl template but no requirement signature in
+    // the trait, and dereferenced the miss. The refusal now fires at the
+    // declaration and the call site answers E0206 like any unknown method.
+    expectExtraMethodRefused(
+      `
+      struct W[T] { v: T }
+      trait Tw { fn tw(self, other: W[i32]) -> bool; }
+      impl Tw for W[T] {
+        fn tw(self, other: W[i32]) -> bool { return true; }
+        fn extra(self) -> i32 { return 7; }
+      }
+      fn main() -> i32 {
+        let w: W[i32] = W { v: 1 };
+        println(w.extra());
+        return 0;
+      }
+      `,
+      "method 'extra' is not a requirement of trait 'Tw'; a trait impl carries exactly its trait's requirements ('tw') — move 'extra' into an inherent 'impl W[T]'",
+    );
+    const res = check(`
+      struct W[T] { v: T }
+      trait Tw { fn tw(self, other: W[i32]) -> bool; }
+      impl Tw for W[T] {
+        fn tw(self, other: W[i32]) -> bool { return true; }
+        fn extra(self) -> i32 { return 7; }
+      }
+      fn main() -> i32 {
+        let w: W[i32] = W { v: 1 };
+        return w.extra();
+      }
+    `);
+    assert.ok(
+      res.diagnostics.some((d) => d.code === "E0206" && d.message === "type 'W[i32]' has no method 'extra'"),
+      JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`)),
+    );
+  });
+
+  it("refuses an extra method on a concrete trait impl the same way (no crash, no method surface)", () => {
+    expectExtraMethodRefused(
+      `
+      struct P { x: i32 }
+      trait Eq2 { fn eq2(self, other: P) -> bool; }
+      impl Eq2 for P {
+        fn eq2(self, other: P) -> bool { return self.x == other.x; }
+        fn extra(self) -> i32 { return self.x * 2; }
+      }
+      fn main() -> i32 {
+        let p: P = P { x: 21 };
+        println(p.extra());
+        return 0;
+      }
+      `,
+      "method 'extra' is not a requirement of trait 'Eq2'; a trait impl carries exactly its trait's requirements ('eq2') — move 'extra' into an inherent 'impl P'",
+    );
+    const res = check(`
+      struct P { x: i32 }
+      trait Eq2 { fn eq2(self, other: P) -> bool; }
+      impl Eq2 for P {
+        fn eq2(self, other: P) -> bool { return self.x == other.x; }
+        fn extra(self) -> i32 { return self.x * 2; }
+      }
+      fn main() -> i32 {
+        let p: P = P { x: 21 };
+        return p.extra();
+      }
+    `);
+    assert.ok(
+      res.diagnostics.some((d) => d.code === "E0206" && d.message === "type 'P' has no method 'extra'"),
+      JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`)),
+    );
+  });
+
+  it("refuses an extra method in an operator trait impl (the trait's one method is the law)", () => {
+    expectExtraMethodRefused(
+      `
+      struct V { x: i32 }
+      impl Add for V {
+        fn add(self, other: V) -> V { return V { x: self.x + other.x }; }
+        fn scale(self, k: i32) -> V { return V { x: self.x * k }; }
+      }
+      fn main() -> i32 { return 0; }
+      `,
+      "method 'scale' is not a requirement of trait 'Add'; a trait impl carries exactly its trait's requirements ('add') — move 'scale' into an inherent 'impl V'",
+    );
+  });
+
+  it("a trait's completeness check still fires beside the extra-method refusal", () => {
+    const res = check(`
+      trait Two { fn one(self) -> i32; fn two(self) -> i32; }
+      struct S { n: i32 }
+      impl Two for S {
+        fn spare(self) -> i32 { return 0; }
+      }
+      fn main() -> i32 { return 0; }
+    `);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.diagnostics.some((d) => d.code === "E0222" && d.message.includes("method 'spare' is not a requirement of trait 'Two'")),
+      JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`)),
+    );
+    assert.ok(
+      res.diagnostics.some((d) => d.code === "E0206" && d.message.includes("missing method 'one'")),
+      JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`)),
+    );
+    assert.ok(
+      res.diagnostics.some((d) => d.code === "E0206" && d.message.includes("missing method 'two'")),
+      JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`)),
+    );
+  });
+
+  it("the refusal's own fix compiles: the method moves into an inherent impl (concrete and generic)", async () => {
+    const concrete = await runMain(`
+      struct P { x: i32 }
+      trait Eq2 { fn eq2(self, other: P) -> bool; }
+      impl Eq2 for P {
+        fn eq2(self, other: P) -> bool { return self.x == other.x; }
+      }
+      impl P {
+        fn extra(self) -> i32 { return self.x * 2; }
+      }
+      fn main() -> i32 {
+        let p: P = P { x: 21 };
+        println(p.extra());
+        return 0;
+      }
+    `);
+    assert.equal(concrete.value, 0);
+    assert.equal(concrete.stdout, "42\n");
+    assert.equal(concrete.live, 0);
+    const generic = await runMain(`
+      struct W[T] { v: T }
+      trait Tw { fn tw(self, other: W[i32]) -> bool; }
+      impl Tw for W[T] {
+        fn tw(self, other: W[i32]) -> bool { return true; }
+      }
+      impl W[T] {
+        fn extra(self) -> i32 { return 7; }
+      }
+      fn main() -> i32 {
+        let w: W[i32] = W { v: 1 };
+        return w.extra();
+      }
+    `);
+    assert.equal(generic.value, 7);
+    assert.equal(generic.live, 0);
+  });
+});
+
 describe("trait bounds: formatter", () => {
   it("keeps bounds when formatting (rho fmt must not drop them)", () => {
     const src = [

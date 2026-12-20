@@ -79,7 +79,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0212 for warnings, E0222 for the checker", () => {    // The first free slot of a block IS its documented next code; the pin
+  it("each open block's documented next code is its first free slot: W0212 for warnings, E0223 for the checker", () => {    // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
     // The compiler's warning rows ran through W0202 (the deprecation lint),
@@ -90,9 +90,9 @@ describe("diagnostics numbering law", () => {
     // coverage lints and the manual-index-loop lint), and the project
     // driver's module-shadowing warning took W0211, so the warning block's
     // next family takes W0212; the checker block ran through
-    // E0221 (the drop hook's impl law), so its next family takes E0222 —
-    // and the reserved E03xx/E04xx blocks take none until a design opens
-    // them.
+    // E0221 (the drop hook's impl law) and E0222 (the trait impl membership
+    // law), so its next family takes E0223 — and the reserved E03xx/E04xx
+    // blocks take none until a design opens them.
     const documented = new Map(
       DIAGNOSTIC_BLOCKS.filter((b) => b.next !== undefined).map((b) => [b.prefix, b.next!]),
     );
@@ -114,7 +114,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0212");
-    assert.equal(documented.get("E02"), "E0222");
+    assert.equal(documented.get("E02"), "E0223");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

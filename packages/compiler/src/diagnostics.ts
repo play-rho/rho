@@ -638,6 +638,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0222",
+    name: "trait-impl-extra-method",
+    phase: "type checker",
+    family: "trait impl membership",
+    summary:
+      "a trait impl declares a method the trait does not require. The trait is the whole contract — an impl carries exactly the trait's requirements and nothing else (the operator traits' one method, From's `from`, Show's `show`, the json tree's `toJson`/`fromJson`) — so the extra method is refused at the impl (concrete and generic alike), is not registered on the type, and a call site spelling it reads the ordinary no-method diagnostic",
+    cause:
+      "an `impl Trait for Type` block (or a generic trait impl template `impl Trait for Type[T]`) carries a method outside the trait's requirement set — it would register a callable nothing contracts for, and on a generic impl it would materialize per instantiation with no requirement signature to conform to",
+    fix:
+      "move the method into an inherent `impl Type` block (or `impl Type[T]` for a generic type), where it is an ordinary method of the type; the trait impl keeps exactly the trait's requirements",
+    example:
+      "method 'extra' is not a requirement of trait 'Eq2'; a trait impl carries exactly its trait's requirements ('eq2') — move 'extra' into an inherent 'impl P'",
+    repro: {
+      source:
+        "struct P { x: i32 }\ntrait Eq2 { fn eq2(self, other: P) -> bool; }\nimpl Eq2 for P {\n  fn eq2(self, other: P) -> bool { self.x == other.x }\n  fn extra(self) -> i32 { self.x * 2 }\n}\nfn main() -> i32 { 0 }",
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -881,8 +899,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0221 and the next checker family takes the table's next code",
-    next: "E0222",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0222 and the next checker family takes the table's next code",
+    next: "E0223",
   },
   {
     prefix: "E03",
