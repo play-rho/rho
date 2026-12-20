@@ -85,6 +85,7 @@ export const STD_COPY: Copy = {
     "std.unit.tex":
       "the typesetting kernel: TeX's node model, kerning-aware horizontal assembly, the Knuth-Plass line breaker (the real 1981 dynamic program), and SVG ink that draws real glyph outlines.",
     "std.unit.geom": "2D vector geometry over f64: affine transforms, bezier curves and boxes, adaptive flattening, a scanline polygon fill and polyline stroking onto a std/image Image, written in rho.",
+    "std.unit.linalg": "3D math over one generic set of value structs: the vectors, column-major matrices, quaternions, transforms and bounding volumes every WebGL/WebGPU scene speaks, written in rho.",
     "std.unit.svg": "SVG path data's fill and stroke halves: the `d` attribute subset walked into std/geom rings and outlines, rasterized onto a std/image Image, written in rho.",
     "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
     "std.unit.hex": "hexadecimal encoding and decoding for `Bytes`, written in rho.",
@@ -190,6 +191,7 @@ export const STD_COPY: Copy = {
     "std.unit.hyphen": "Liang 英文断字模式集：TeX 自己的 en-US 全集以一个分桶字符串承载，配上 tex.web 的精确匹配器——std/tex 构建软连字符断点所依据的正是这份答案。",
     "std.unit.tex": "排版内核：TeX 的节点模型、感知字距的水平组装、Knuth-Plass 断行器（真实的 1981 年动态规划），以及绘制真实字形轮廓的 SVG 墨水，用 rho 写成。",
     "std.unit.geom": "f64 之上的二维矢量几何：仿射变换、贝塞尔曲线与包围盒、自适应展平、扫描线多边形填充以及折线描边到 std/image 图像上，用 rho 写成。",
+    "std.unit.linalg": "架在一组泛型值结构体之上的三维数学：向量、列主序矩阵、四元数、变换与包围体，每个 WebGL/WebGPU 场景都说的那门语言，用 rho 写成。",
     "std.unit.svg": "SVG 路径数据的填充与描边两半：`d` 属性子集走进 std/geom 的环与轮廓，再光栅化到 std/image 图像上，用 rho 写成。",
     "std.unit.hash": "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
     "std.unit.hex": "面向 `Bytes` 的十六进制编码与解码，用 rho 写成。",

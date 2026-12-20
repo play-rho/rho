@@ -1,0 +1,2843 @@
+// version: 1.0.0
+/// linalg — 3D math over one generic set of value structs: the vectors,
+/// column-major matrices, quaternions, transforms and bounding volumes every
+/// WebGL/WebGPU scene speaks, written in rho.
+///
+/// THE PRECISION. Every type here is generic over its float: `Vec3[f32]` for
+/// a render loop's vertices, `Vec3[f64]` for the world-space math around
+/// them. There are no suffixed twins and no conversions — the precision is
+/// spelled once at the instantiation (`Vec3[f32]`, `Mat4[f64]`) and
+/// monomorphized from there. Nothing converts implicitly: an f32 literal
+/// cannot fill an `f64` field or vice versa. The one place the two worlds
+/// meet is deliberate: the transcendentals (sin, cos, tan, acos) exist only
+/// as std/math's f64 functions, so an f32 rotation widens its angle to f64,
+/// computes there, and rounds the result back to f32 once — one widening,
+/// one narrowing, deterministic run for run. Sqrt is different: it is a
+/// wasm instruction on both widths, so length/normalize compute in the
+/// value's own precision.
+///
+/// THE STORAGE LAW. A matrix's fields are named `mRC` — row R, column C,
+/// both 0-based — and DECLARED in column-major order: each column's entries
+/// are contiguous fields (`m00, m10, m20, m30` is column 0, the x basis;
+/// `m03, m13, m23` is column 3, the translation), the exact order
+/// `uniformMatrix4fv(target, false, ...)` and WebGPU's f32x4 matrix views
+/// read, so a matrix's fields upload to a GPU buffer with no repacking.
+/// Vectors multiply from the RIGHT of the matrix (the column-vector
+/// convention): `(m.mulVec4(v)).y` is `m10*x + m11*y + m12*z + m13*w` — row
+/// 1 of the matrix against v. Composition is the `*` operator — `a * b`
+/// applies b first, then a: `(a * b).mulVec4(v) ==`
+/// `a.mulVec4(b.mulVec4(v))` for every v (pinned in the driver).
+///
+/// THE OPERATOR LAW. The operator traits pin `Self x Self -> Self` (a
+/// language law), so `+` and `-` are componentwise, `*` COMPOSES (`m1 * m2`
+/// chains transforms, `q1 * q2` is the Hamilton product — apply q2 first),
+/// and `v * s` is the scalar scale, the one mixed-shape `*` (the impl's
+/// operand slot carries the scalar itself). The products that change shape
+/// are named methods, not operators: `m.mulVec4(v)`, `m.mulPoint3(p)`,
+/// `m.mulDir3(d)`, `q.rotate(p)`. A scalar standing left of a vector
+/// (`s * v`) is refused — primitives keep their builtin operators, and an
+/// impl cannot target one.
+///
+/// THE NUMBERS. Every operation is plain IEEE arithmetic on the fields: an
+/// operation whose inputs are exact is itself exact (addition, scaling,
+/// transpose, the quaternion sandwich, the matrix constructors), and those
+/// results are pinned bit-for-bit via `toBits` in the driver. Operations
+/// through a transcendental or a division are exact only where the value is
+/// exactly representable (a quarter turn about z sends (1, 0, 0) to
+/// (cos 90, sin 90, 0) — the trig is not exact, the zeros are), and the
+/// driver pins those against the JS twin's same-formula values within ulp
+/// bounds. The unit never manufactures a NaN from finite input: normalizing
+/// a zero-length vector answers it unchanged, a degenerate lookAt (eye ==
+/// center, or up parallel to the view) answers the identity, and an
+/// axis-angle with a zero axis answers the identity. The fallbacks are the
+/// caller's, spelled at the call site — the `Or` convention: `inverseOr`
+/// takes the matrix to answer when the determinant is exactly zero, the
+/// same no-epsilon law std/geom's `matInvert` states (a near-singular
+/// matrix inverts into large values and stays the caller's business).
+/// Ray hits answer `Option[T]` (scalars may ride the enum).
+///
+/// THE STORAGE IS THE POINT. Every one of these types is a `value struct`:
+/// a Vec3 is three wasm locals, a Mat4 sixteen, and every operation
+/// compiles to straight-line arithmetic with no heap object and no
+/// reference counting — a 100 000-vertex transform loop over a flat
+/// `Array[f32]` allocates nothing per frame (pinned by the tools' IR scan
+/// and the leak check). The container law is the language's: a growable
+/// `Array[Vec3]` is refused (E0214) until arrays store value structs
+/// inline, so vertex buffers here are the flat interleaved `Array[f32]` /
+/// `Array[f64]` the GPU upload paths take anyway.
+///
+/// Deterministic behavior: every function is a pure function of its input;
+/// no input traps, and every run is leak-free.
+
+import "math.rho";
+
+// ============================================================== vectors --
+
+/// A 2-component vector over any float: `(x, y)` — a screen-space position,
+/// a UV coordinate, a 2D direction. Build with a literal
+/// (`Vec2[f32] { x: 1.0, y: 2.0 }`); arithmetic through the operators and
+/// the methods below. A Vec2 is two words of value storage — one per
+/// component: copying is field-wise, and no Vec2 ever sits on the heap.
+pub value struct Vec2[T] {
+  x: T,
+  y: T,
+}
+
+/// Componentwise `+`: the value-struct copy law makes the operands immune —
+/// `a + b` never moves `a` or `b`.
+impl Add for Vec2[T] {
+  fn add(self, other: Vec2[T]) -> Vec2[T] {
+    Vec2[T] { x: self.x + other.x, y: self.y + other.y }
+  }
+}
+
+/// Componentwise `-`.
+impl Sub for Vec2[T] {
+  fn sub(self, other: Vec2[T]) -> Vec2[T] {
+    Vec2[T] { x: self.x - other.x, y: self.y - other.y }
+  }
+}
+
+/// The scalar scale: `v * s` multiplies both components by the same float.
+/// The operand slot carries `T`, not `Vec2[T]` — the one mixed-shape `*`
+/// the operator law allows (THE OPERATOR LAW in the module header).
+impl Mul for Vec2[T] {
+  fn mul(self, s: T) -> Vec2[T] {
+    Vec2[T] { x: self.x * s, y: self.y * s }
+  }
+}
+
+/// The scalar divide: `v / s` divides both components. A zero or
+/// subnormal divisor follows IEEE (inf/NaN components, deterministic) —
+/// the unit adds no threshold of its own here.
+impl Div for Vec2[T] {
+  fn div(self, s: T) -> Vec2[T] {
+    Vec2[T] { x: self.x / s, y: self.y / s }
+  }
+}
+
+/// Componentwise negation: `-v` flips both signs (a negated zero stays a
+/// negated zero — IEEE).
+impl Neg for Vec2[T] {
+  fn neg(self) -> Vec2[T] {
+    Vec2[T] { x: -self.x, y: -self.y }
+  }
+}
+
+/// Field-wise equality: `==` and `!=` compare x and x, y and y under IEEE —
+/// the two zeros compare equal, NaN never equals anything.
+impl Eq for Vec2[T] {
+  fn eq(self, other: Vec2[T]) -> bool {
+    self.x == other.x && self.y == other.y
+  }
+}
+
+// ------------------------------------------------------------ Vec2 math --
+
+/// The vector methods over `Vec2[T]`: the dot product, the length family,
+/// the blend. Every method takes `self` by value (the value-struct copy
+/// law), returns a fresh Vec2, and allocates nothing.
+impl Vec2[T] {
+  /// The dot product `x*x' + y*y'`, in the written order. The squared
+  /// length is `self.dot(self)`; exact whenever the squares and their sum
+  /// are.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec2[f64] { x: 3.0, y: 4.0 };
+  ///   println("${a.dot(a)}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `25` — the squared length of (3, 4), exact.
+  fn dot(self, other: Vec2[T]) -> T {
+    self.x * other.x + self.y * other.y
+  }
+
+  /// The squared length `x*x + y*y`. THE COMPARISONS LAW: compare squared
+  /// lengths, never lengths — exact where the squares are, no sqrt.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec2[f64] { x: 3.0, y: 4.0 };
+  ///   println("${a.lengthSq()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `25`.
+  fn lengthSq(self) -> T {
+    self.dot(self)
+  }
+
+  /// The length `sqrt(x*x + y*y)` — one correctly rounded sqrt over the
+  /// squared length. (3, 4) answers exactly 5.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec2[f64] { x: 3.0, y: 4.0 };
+  ///   println("${a.length()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `5` — the sqrt of 25 is exact.
+  fn length(self) -> T {
+    self.lengthSq().sqrt()
+  }
+
+  /// The unit vector in `self`'s direction: `self / length(self)`. THE ZERO
+  /// LAW: a zero-length vector answers itself — the unit never manufactures
+  /// a NaN from finite input. Exact where the divisions are: (0, 2)
+  /// normalizes to (0, 1) bit-exactly, (3, 4) to the correctly rounded
+  /// 0.6 / 0.8.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let n = linalg::Vec2[f64] { x: 0.0, y: 2.0 }.normalize();
+  ///   println("${n.x} ${n.y}");
+  ///   println("${linalg::Vec2[f64] { x: 0.0, y: 0.0 }.normalize().y}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0 1`, then `0` — the zero vector answers itself.
+  fn normalize(self) -> Vec2[T] {
+    let l = self.length();
+    if l == 0.0 {
+      return self;
+    }
+    Vec2[T] { x: self.x / l, y: self.y / l }
+  }
+
+  /// The linear blend `self * (1 - t) + b * t`. THE ENDPOINT LAW: t = 0
+  /// answers `self` bit-exactly and t = 1 answers b bit-exactly (the
+  /// `(1 - t)` form puts the zeros exactly at the endpoints;
+  /// `self + (b - self) * t` does not — the subtraction can round). A t
+  /// outside [0, 1] extrapolates by the same formula, checked nowhere.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec2[f64] { x: 1.0, y: 2.0 };
+  ///   let b = linalg::Vec2[f64] { x: 5.0, y: 10.0 };
+  ///   let m = a.lerp(b, 0.25);
+  ///   println("${m.x} ${m.y}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `2 4` — the quarter point, exact.
+  fn lerp(self, b: Vec2[T], t: T) -> Vec2[T] {
+    self * (1.0 - t) + b * t
+  }
+
+  /// The distance `length(b - self)` — one subtraction pair, one sqrt.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec2[f64] { x: 1.0, y: 2.0 };
+  ///   let b = linalg::Vec2[f64] { x: 4.0, y: 6.0 };
+  ///   println("${a.distance(b)}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `5` — the (3, 4) separation, exact.
+  fn distance(self, b: Vec2[T]) -> T {
+    (b - self).length()
+  }
+}
+
+// ------------------------------------------------------------ Vec3 math --
+
+/// A 3-component vector over any float: `(x, y, z)` — a world-space
+/// position or direction, a vertex, a normal, a color triple. The same
+/// value-storage law as every type in this unit: three locals, copied
+/// field-wise, never on the heap.
+pub value struct Vec3[T] {
+  x: T,
+  y: T,
+  z: T,
+}
+
+/// Componentwise `+`: the value-struct copy law makes the operands immune
+/// — `a + b` never moves `a` or `b`.
+impl Add for Vec3[T] {
+  fn add(self, other: Vec3[T]) -> Vec3[T] {
+    Vec3[T] { x: self.x + other.x, y: self.y + other.y, z: self.z + other.z }
+  }
+}
+
+/// Componentwise `-`.
+impl Sub for Vec3[T] {
+  fn sub(self, other: Vec3[T]) -> Vec3[T] {
+    Vec3[T] { x: self.x - other.x, y: self.y - other.y, z: self.z - other.z }
+  }
+}
+
+/// The scalar scale: `v * s`.
+impl Mul for Vec3[T] {
+  fn mul(self, s: T) -> Vec3[T] {
+    Vec3[T] { x: self.x * s, y: self.y * s, z: self.z * s }
+  }
+}
+
+/// The scalar divide: `v / s`, IEEE on every component.
+impl Div for Vec3[T] {
+  fn div(self, s: T) -> Vec3[T] {
+    Vec3[T] { x: self.x / s, y: self.y / s, z: self.z / s }
+  }
+}
+
+/// Componentwise negation.
+impl Neg for Vec3[T] {
+  fn neg(self) -> Vec3[T] {
+    Vec3[T] { x: -self.x, y: -self.y, z: -self.z }
+  }
+}
+
+/// Field-wise equality under IEEE, component for component.
+impl Eq for Vec3[T] {
+  fn eq(self, other: Vec3[T]) -> bool {
+    self.x == other.x && self.y == other.y && self.z == other.z
+  }
+}
+
+/// The vector methods over `Vec3[T]`: the dot and cross products, the
+/// length family, the blend and the reflection. Same by-value law as
+/// Vec2's.
+impl Vec3[T] {
+  /// The dot product `x*x' + y*y' + z*z'`, in the written order.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 };
+  ///   let b = linalg::Vec3[f64] { x: 4.0, y: 5.0, z: 6.0 };
+  ///   println("${a.dot(b)}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `32`.
+  fn dot(self, other: Vec3[T]) -> T {
+    self.x * other.x + self.y * other.y + self.z * other.z
+  }
+
+  /// The cross product — the right-handed perpendicular
+  /// `(y*b.z - z*b.y, z*b.x - x*b.z, x*b.y - y*b.x)`. The direction claim's
+  /// law: in the right-handed x-y-z basis `x.cross(y) == z`,
+  /// `y.cross(z) == x`, `z.cross(x) == y`, and two parallel vectors cross
+  /// to exactly zero.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let x = linalg::Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 };
+  ///   let y = linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 };
+  ///   let z = x.cross(y);
+  ///   println("${z.x} ${z.y} ${z.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0 0 1` — x cross y is z, right-handed.
+  fn cross(self, b: Vec3[T]) -> Vec3[T] {
+    Vec3[T] {
+      x: self.y * b.z - self.z * b.y,
+      y: self.z * b.x - self.x * b.z,
+      z: self.x * b.y - self.y * b.x,
+    }
+  }
+
+  /// The squared length `x*x + y*y + z*z`.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 2.0 };
+  ///   println("${a.lengthSq()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `9`.
+  fn lengthSq(self) -> T {
+    self.dot(self)
+  }
+
+  /// The length — one correctly rounded sqrt over the squared length;
+  /// (1, 2, 2) answers exactly 3.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 2.0 };
+  ///   println("${a.length()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `3`.
+  fn length(self) -> T {
+    self.lengthSq().sqrt()
+  }
+
+  /// The unit vector in `self`'s direction; a zero-length vector answers
+  /// itself (THE ZERO LAW).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let n = linalg::Vec3[f64] { x: 3.0, y: 0.0, z: 4.0 }.normalize();
+  ///   println("${n.x} ${n.y} ${n.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0.6 0 0.8` — the correctly rounded divisions.
+  fn normalize(self) -> Vec3[T] {
+    let l = self.length();
+    if l == 0.0 {
+      return self;
+    }
+    Vec3[T] { x: self.x / l, y: self.y / l, z: self.z / l }
+  }
+
+  /// The linear blend `self * (1 - t) + b * t`, endpoint bit-exact at
+  /// t = 0 (`self`) and t = 1 (b).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 };
+  ///   let b = linalg::Vec3[f64] { x: 5.0, y: 6.0, z: 7.0 };
+  ///   let m = a.lerp(b, 0.5);
+  ///   println("${m.x} ${m.y} ${m.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `3 4 5` — the midpoint, exact.
+  fn lerp(self, b: Vec3[T], t: T) -> Vec3[T] {
+    self * (1.0 - t) + b * t
+  }
+
+  /// The distance `length(b - self)`.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec3[f64] { x: 2.0, y: 3.0, z: 6.0 };
+  ///   let b = linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 };
+  ///   println("${a.distance(b)}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `7` — the (2, 3, 6) separation, exact.
+  fn distance(self, b: Vec3[T]) -> T {
+    (b - self).length()
+  }
+
+  /// The reflection of direction `self` about normal `n`:
+  /// `self - (2 * self.dot(n)) * n`. The caller hands n UNIT — nothing
+  /// normalizes here, and a non-unit n reflects about a scaled plane, the
+  /// formula's own reading. Exact whenever the dot and its doubling are:
+  /// a 45-degree incidence on an axis plane reflects to the axis neighbor
+  /// bit-exactly.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let i = linalg::Vec3[f64] { x: 1.0, y: -1.0, z: 0.0 };
+  ///   let n = linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 };
+  ///   let r = i.reflect(n);
+  ///   println("${r.x} ${r.y} ${r.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1 1 0` — the floor bounce, exact.
+  fn reflect(self, n: Vec3[T]) -> Vec3[T] {
+    self - n * (2.0 * self.dot(n))
+  }
+}
+
+// ------------------------------------------------------------ Vec4 math --
+
+/// A 4-component vector over any float: `(x, y, z, w)` — the homogeneous
+/// coordinate a matrix multiplies, or the quaternion-shaped `(x, y, z, w)`
+/// storage (see `Quat`). `w` is the caller's meaning; nothing here reads
+/// it as anything but a component.
+pub value struct Vec4[T] {
+  x: T,
+  y: T,
+  z: T,
+  w: T,
+}
+
+/// Componentwise `+`.
+impl Add for Vec4[T] {
+  fn add(self, other: Vec4[T]) -> Vec4[T] {
+    Vec4[T] { x: self.x + other.x, y: self.y + other.y, z: self.z + other.z, w: self.w + other.w }
+  }
+}
+
+/// Componentwise `-`.
+impl Sub for Vec4[T] {
+  fn sub(self, other: Vec4[T]) -> Vec4[T] {
+    Vec4[T] { x: self.x - other.x, y: self.y - other.y, z: self.z - other.z, w: self.w - other.w }
+  }
+}
+
+/// The scalar scale: `v * s`.
+impl Mul for Vec4[T] {
+  fn mul(self, s: T) -> Vec4[T] {
+    Vec4[T] { x: self.x * s, y: self.y * s, z: self.z * s, w: self.w * s }
+  }
+}
+
+/// The scalar divide: `v / s`, IEEE on every component.
+impl Div for Vec4[T] {
+  fn div(self, s: T) -> Vec4[T] {
+    Vec4[T] { x: self.x / s, y: self.y / s, z: self.z / s, w: self.w / s }
+  }
+}
+
+/// Componentwise negation.
+impl Neg for Vec4[T] {
+  fn neg(self) -> Vec4[T] {
+    Vec4[T] { x: -self.x, y: -self.y, z: -self.z, w: -self.w }
+  }
+}
+
+/// Field-wise equality under IEEE, all four components.
+impl Eq for Vec4[T] {
+  fn eq(self, other: Vec4[T]) -> bool {
+    self.x == other.x && self.y == other.y && self.z == other.z && self.w == other.w
+  }
+}
+
+/// The vector methods over `Vec4[T]` — the homogeneous coordinate a matrix
+/// multiplies. Same by-value law as Vec2's.
+impl Vec4[T] {
+  /// The dot product of all four components, in the written order.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   println("${a.dot(a)}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `30`.
+  fn dot(self, other: Vec4[T]) -> T {
+    self.x * other.x + self.y * other.y + self.z * other.z + self.w * other.w
+  }
+
+  /// The squared length of the four components.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
+  ///   println("${a.lengthSq()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `9`.
+  fn lengthSq(self) -> T {
+    self.dot(self)
+  }
+
+  /// The length — one correctly rounded sqrt over the squared length.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
+  ///   println("${a.length()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `3`.
+  fn length(self) -> T {
+    self.lengthSq().sqrt()
+  }
+
+  /// The unit vector in `self`'s direction; a zero-length vector answers
+  /// itself (THE ZERO LAW).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let n = linalg::Vec4[f64] { x: 0.0, y: 0.0, z: 3.0, w: 4.0 }.normalize();
+  ///   println("${n.z} ${n.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0.6 0.8`.
+  fn normalize(self) -> Vec4[T] {
+    let l = self.length();
+    if l == 0.0 {
+      return self;
+    }
+    Vec4[T] { x: self.x / l, y: self.y / l, z: self.z / l, w: self.w / l }
+  }
+
+  /// The linear blend, endpoint bit-exact at t = 0 and t = 1.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   let b = linalg::Vec4[f64] { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
+  ///   let m = a.lerp(b, 0.5);
+  ///   println("${m.x} ${m.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0.5 2`.
+  fn lerp(self, b: Vec4[T], t: T) -> Vec4[T] {
+    self * (1.0 - t) + b * t
+  }
+}
+
+// ============================================================== matrices --
+
+/// A 3x3 matrix over any float: the linear part of a 3D transform — a
+/// rotation, a scale, a normal matrix. THE STORAGE LAW holds field for
+/// field: `m00, m10, m20` (column 0) are declared first, `m03`-shaped
+/// translation does not exist here. Built by `mat3Identity`,
+/// `mat3Scaling`, `quat.toMat3()` or a literal; applied with `mulVec`
+/// (or the operators: `m1 * m2` composes, `Eq` compares field-wise).
+pub value struct Mat3[T] {
+  m00: T,
+  m10: T,
+  m20: T,
+  m01: T,
+  m11: T,
+  m21: T,
+  m02: T,
+  m12: T,
+  m22: T,
+}
+
+/// Matrix composition: `m1 * m2` is the matrix that applies `m2` first and
+/// `m1` second — `(m1 * m2).mulVec(v) == m1.mulVec(m2.mulVec(v))` for
+/// every v. The plain sum-of-products formula, in the written order.
+impl Mul for Mat3[T] {
+  fn mul(self, b: Mat3[T]) -> Mat3[T] {
+    Mat3[T] {
+      m00: self.m00 * b.m00 + self.m01 * b.m10 + self.m02 * b.m20,
+      m10: self.m10 * b.m00 + self.m11 * b.m10 + self.m12 * b.m20,
+      m20: self.m20 * b.m00 + self.m21 * b.m10 + self.m22 * b.m20,
+      m01: self.m00 * b.m01 + self.m01 * b.m11 + self.m02 * b.m21,
+      m11: self.m10 * b.m01 + self.m11 * b.m11 + self.m12 * b.m21,
+      m21: self.m20 * b.m01 + self.m21 * b.m11 + self.m22 * b.m21,
+      m02: self.m00 * b.m02 + self.m01 * b.m12 + self.m02 * b.m22,
+      m12: self.m10 * b.m02 + self.m11 * b.m12 + self.m12 * b.m22,
+      m22: self.m20 * b.m02 + self.m21 * b.m12 + self.m22 * b.m22,
+    }
+  }
+}
+
+/// Field-wise equality: all nine fields, IEEE per field.
+impl Eq for Mat3[T] {
+  fn eq(self, other: Mat3[T]) -> bool {
+    self.m00 == other.m00 && self.m10 == other.m10 && self.m20 == other.m20 &&
+      self.m01 == other.m01 &&
+      self.m11 == other.m11 &&
+      self.m21 == other.m21 &&
+      self.m02 == other.m02 &&
+      self.m12 == other.m12 &&
+      self.m22 == other.m22
+  }
+}
+
+/// The Mat3 methods: the application, the determinant, the transpose, the
+/// exact algebraic inverse and the quaternion read.
+impl Mat3[T] {
+  /// Applies the matrix to a vector: `(m00*x + m01*y + m02*z, m10*x +
+  /// m11*y + m12*z, m20*x + m21*y + m22*z)` — row i of the matrix against
+  /// v (THE STORAGE LAW). Exact whenever the products and sums are.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::mat3Scaling(2.0, 3.0, 4.0);
+  ///   let v = m.mulVec(linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+  ///   println("${v.x} ${v.y} ${v.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `2 3 4` — the axis scales, exact.
+  fn mulVec(self, v: Vec3[T]) -> Vec3[T] {
+    Vec3[T] {
+      x: self.m00 * v.x + self.m01 * v.y + self.m02 * v.z,
+      y: self.m10 * v.x + self.m11 * v.y + self.m12 * v.z,
+      z: self.m20 * v.x + self.m21 * v.y + self.m22 * v.z,
+    }
+  }
+
+  /// The determinant, expanded along the first row over three 2x2 minors —
+  /// the plain formula, exact for integer-entry matrices of any size a
+  /// float represents exactly. A zero determinant means exactly singular.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::mat3Scaling(2.0, 3.0, 4.0);
+  ///   println("${m.det()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `24` — the volume scale of the axes, exact.
+  fn det(self) -> T {
+    self.m00 * (self.m11 * self.m22 - self.m12 * self.m21) -
+      self.m01 * (self.m10 * self.m22 - self.m12 * self.m20) +
+      self.m02 * (self.m10 * self.m21 - self.m11 * self.m20)
+  }
+
+  /// The transpose: `mRC` and `mCR` trade places, field for field, with no
+  /// arithmetic — exact, always. `(m.transpose()).transpose() == m` for
+  /// every m, bit-exactly.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::Mat3[f64] {
+  ///     m00: 1.0, m10: 2.0, m20: 3.0,
+  ///     m01: 4.0, m11: 5.0, m21: 6.0,
+  ///     m02: 7.0, m12: 8.0, m22: 9.0,
+  ///   };
+  ///   let t = m.transpose();
+  ///   println("${t.m01} ${t.m02} ${t.m12}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `2 3 6` — m01 trades with m10's 2, m02 with m20's 3,
+  /// m12 with m21's 6.
+  fn transpose(self) -> Mat3[T] {
+    Mat3[T] {
+      m00: self.m00,
+      m10: self.m01,
+      m20: self.m02,
+      m01: self.m10,
+      m11: self.m11,
+      m21: self.m12,
+      m02: self.m20,
+      m12: self.m21,
+      m22: self.m22,
+    }
+  }
+
+  /// The inverse, adjugate over determinant: `inv[r][c]` is the signed
+  /// cofactor of the transposed slot divided by `det()` — the exact
+  /// algebraic inverse, so an exact input whose inverse divides evenly
+  /// answers bit-exactly (an axis-aligned scale's inverse is its reciprocal
+  /// scale; a rotation matrix built from exact entries inverts to its
+  /// transpose bit-exactly). THE SINGULAR LAW: `det() == 0` answers
+  /// `fallback` unchanged — no epsilon, no NaN manufacture; a near-singular
+  /// matrix inverts into large values and stays the caller's business.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::mat3Scaling(2.0, 4.0, 8.0);
+  ///   let i = m.inverseOr(linalg::mat3Identity[f64]());
+  ///   let v = i.mulVec(linalg::Vec3[f64] { x: 8.0, y: 8.0, z: 8.0 });
+  ///   println("${v.x} ${v.y} ${v.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `4 2 1` — the reciprocal scales, exact.
+  fn inverseOr(self, fallback: Mat3[T]) -> Mat3[T] {
+    let d = self.det();
+    if d == 0.0 {
+      return fallback;
+    }
+    let invD = 1.0 / d;
+    // inv[r][c] = signed cofactor C[c][r] / det — the adjugate, slot by
+    // slot (each cofactor is one 2x2 minor over the complementary slots).
+    Mat3[T] {
+      m00: (self.m11 * self.m22 - self.m12 * self.m21) * invD,
+      m01: (self.m02 * self.m21 - self.m01 * self.m22) * invD,
+      m02: (self.m01 * self.m12 - self.m02 * self.m11) * invD,
+      m10: (self.m12 * self.m20 - self.m10 * self.m22) * invD,
+      m11: (self.m00 * self.m22 - self.m02 * self.m20) * invD,
+      m12: (self.m02 * self.m10 - self.m00 * self.m12) * invD,
+      m20: (self.m10 * self.m21 - self.m11 * self.m20) * invD,
+      m21: (self.m01 * self.m20 - self.m00 * self.m21) * invD,
+      m22: (self.m00 * self.m11 - self.m01 * self.m10) * invD,
+    }
+  }
+
+  /// The rotation the matrix carries, as a unit quaternion — the "back"
+  /// side of `quat.toMat3()` (Shepperd's branch-on-largest-diagonal form:
+  /// the trace branch when `m00 + m11 + m22 > 0`, otherwise the largest
+  /// diagonal picks the pivot). The answer is a unit quaternion (length
+  /// within a few ulp of 1) whose `rotate` agrees with `mulVec` to the
+  /// rounding; the round trip is exact only where the square roots are.
+  /// A matrix that is not a rotation answers its own reading — the caller
+  /// who needs a pure rotation hands a pure rotation.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::Mat3[f64] {
+  ///     m00: 0.0, m10: 1.0, m20: 0.0,
+  ///     m01: -1.0, m11: 0.0, m21: 0.0,
+  ///     m02: 0.0, m12: 0.0, m22: 1.0,
+  ///   };
+  ///   let q = m.toQuat();
+  ///   println("${q.x} ${q.y} ${q.z} ${q.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0 0 0.7071067811865475 0.7071067811865476` — the quarter-turn
+  /// about z, its sine and cosine the correctly rounded sqrt(2)/2 (the z
+  /// slot divides, the w slot multiplies by a quarter — the two round
+  /// differently, and both are the nearest double to the exact value).
+  fn toQuat(self) -> Quat[T] {
+    let tr = self.m00 + self.m11 + self.m22;
+    if tr > 0.0 {
+      let s = (tr + 1.0).sqrt() * 2.0;
+      return Quat[T] {
+        x: (self.m21 - self.m12) / s,
+        y: (self.m02 - self.m20) / s,
+        z: (self.m10 - self.m01) / s,
+        w: 0.25 * s,
+      };
+    }
+    if self.m00 > self.m11 && self.m00 > self.m22 {
+      let s = (1.0 + self.m00 - self.m11 - self.m22).sqrt() * 2.0;
+      return Quat[T] {
+        x: 0.25 * s,
+        y: (self.m01 + self.m10) / s,
+        z: (self.m02 + self.m20) / s,
+        w: (self.m21 - self.m12) / s,
+      };
+    }
+    if self.m11 > self.m22 {
+      let s = (1.0 + self.m11 - self.m00 - self.m22).sqrt() * 2.0;
+      return Quat[T] {
+        x: (self.m01 + self.m10) / s,
+        y: 0.25 * s,
+        z: (self.m12 + self.m21) / s,
+        w: (self.m02 - self.m20) / s,
+      };
+    }
+    let s = (1.0 + self.m22 - self.m00 - self.m11).sqrt() * 2.0;
+    Quat[T] {
+      x: (self.m02 + self.m20) / s,
+      y: (self.m12 + self.m21) / s,
+      z: 0.25 * s,
+      w: (self.m10 - self.m01) / s,
+    }
+  }
+}
+
+/// A 4x4 matrix over any float: the full project-model-view vocabulary.
+/// THE STORAGE LAW names the layout: fields `mRC`, declared column-major —
+/// column 0 (`m00, m10, m20, m30`) is the x basis, column 3
+/// (`m03, m13, m23, m33`) the translation, the order the GPU upload paths
+/// read with no repacking. Vectors multiply from the right (the
+/// column-vector convention).
+pub value struct Mat4[T] {
+  m00: T,
+  m10: T,
+  m20: T,
+  m30: T,
+  m01: T,
+  m11: T,
+  m21: T,
+  m31: T,
+  m02: T,
+  m12: T,
+  m22: T,
+  m32: T,
+  m03: T,
+  m13: T,
+  m23: T,
+  m33: T,
+}
+
+/// Matrix composition: `m1 * m2` applies `m2` first and `m1` second —
+/// `(m1 * m2).mulVec4(v) == m1.mulVec4(m2.mulVec4(v))` for every v (pinned
+/// bit-for-bit in the driver). Sixteen sums of four products, in the
+/// written order.
+impl Mul for Mat4[T] {
+  fn mul(self, b: Mat4[T]) -> Mat4[T] {
+    Mat4[T] {
+      m00: self.m00 * b.m00 + self.m01 * b.m10 + self.m02 * b.m20 + self.m03 * b.m30,
+      m10: self.m10 * b.m00 + self.m11 * b.m10 + self.m12 * b.m20 + self.m13 * b.m30,
+      m20: self.m20 * b.m00 + self.m21 * b.m10 + self.m22 * b.m20 + self.m23 * b.m30,
+      m30: self.m30 * b.m00 + self.m31 * b.m10 + self.m32 * b.m20 + self.m33 * b.m30,
+      m01: self.m00 * b.m01 + self.m01 * b.m11 + self.m02 * b.m21 + self.m03 * b.m31,
+      m11: self.m10 * b.m01 + self.m11 * b.m11 + self.m12 * b.m21 + self.m13 * b.m31,
+      m21: self.m20 * b.m01 + self.m21 * b.m11 + self.m22 * b.m21 + self.m23 * b.m31,
+      m31: self.m30 * b.m01 + self.m31 * b.m11 + self.m32 * b.m21 + self.m33 * b.m31,
+      m02: self.m00 * b.m02 + self.m01 * b.m12 + self.m02 * b.m22 + self.m03 * b.m32,
+      m12: self.m10 * b.m02 + self.m11 * b.m12 + self.m12 * b.m22 + self.m13 * b.m32,
+      m22: self.m20 * b.m02 + self.m21 * b.m12 + self.m22 * b.m22 + self.m23 * b.m32,
+      m32: self.m30 * b.m02 + self.m31 * b.m12 + self.m32 * b.m22 + self.m33 * b.m32,
+      m03: self.m00 * b.m03 + self.m01 * b.m13 + self.m02 * b.m23 + self.m03 * b.m33,
+      m13: self.m10 * b.m03 + self.m11 * b.m13 + self.m12 * b.m23 + self.m13 * b.m33,
+      m23: self.m20 * b.m03 + self.m21 * b.m13 + self.m22 * b.m23 + self.m23 * b.m33,
+      m33: self.m30 * b.m03 + self.m31 * b.m13 + self.m32 * b.m23 + self.m33 * b.m33,
+    }
+  }
+}
+
+/// Field-wise equality: all sixteen fields, IEEE per field.
+impl Eq for Mat4[T] {
+  fn eq(self, other: Mat4[T]) -> bool {
+    self.m00 == other.m00 && self.m10 == other.m10 && self.m20 == other.m20 &&
+      self.m30 == other.m30 &&
+      self.m01 == other.m01 &&
+      self.m11 == other.m11 &&
+      self.m21 == other.m21 &&
+      self.m31 == other.m31 &&
+      self.m02 == other.m02 &&
+      self.m12 == other.m12 &&
+      self.m22 == other.m22 &&
+      self.m32 == other.m32 &&
+      self.m03 == other.m03 &&
+      self.m13 == other.m13 &&
+      self.m23 == other.m23 &&
+      self.m33 == other.m33
+  }
+}
+
+/// The Mat4 methods: the three application shapes (full, point, direction),
+/// the determinant, the transpose, the exact algebraic inverse and the
+/// linear part's read.
+impl Mat4[T] {
+  /// The full product: `v'` is row i of the matrix against `(v.x, v.y,
+  /// v.z, v.w)` — the homogeneous transform, translation and perspective
+  /// divide included as the entries spell them. Exact where the arithmetic
+  /// is: `(mat4Translate(1, 2, 3)).mulVec4(Vec4(0, 0, 0, 1))` is
+  /// `(1, 2, 3, 1)` bit-exactly.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::mat4Translate(1.0, 2.0, 3.0);
+  ///   let v = m.mulVec4(linalg::Vec4[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
+  ///   println("${v.x} ${v.y} ${v.z} ${v.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1 2 3 1` — the origin through the translation, exact.
+  fn mulVec4(self, v: Vec4[T]) -> Vec4[T] {
+    Vec4[T] {
+      x: self.m00 * v.x + self.m01 * v.y + self.m02 * v.z + self.m03 * v.w,
+      y: self.m10 * v.x + self.m11 * v.y + self.m12 * v.z + self.m13 * v.w,
+      z: self.m20 * v.x + self.m21 * v.y + self.m22 * v.z + self.m23 * v.w,
+      w: self.m30 * v.x + self.m31 * v.y + self.m32 * v.z + self.m33 * v.w,
+    }
+  }
+
+  /// A POINT through the transform: `mulVec4` with w = 1, then divided by
+  /// the product's w — the perspective-correct reading a clip pipeline
+  /// needs (an affine m has w == 1 exactly, so the divide is the identity
+  /// there). THE W-ZERO LAW: a product whose w is exactly 0 answers the
+  /// raw xyz, undivided — no inf manufacture.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::mat4Translate(10.0, 0.0, 0.0);
+  ///   let p = m.mulPoint3(linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+  ///   println("${p.x} ${p.y} ${p.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `11 1 1` — the point offset, exact.
+  fn mulPoint3(self, p: Vec3[T]) -> Vec3[T] {
+    let w = self.m30 * p.x + self.m31 * p.y + self.m32 * p.z + self.m33;
+    let x = self.m00 * p.x + self.m01 * p.y + self.m02 * p.z + self.m03;
+    let y = self.m10 * p.x + self.m11 * p.y + self.m12 * p.z + self.m13;
+    let z = self.m20 * p.x + self.m21 * p.y + self.m22 * p.z + self.m23;
+    if w == 0.0 {
+      return Vec3[T] { x: x, y: y, z: z };
+    }
+    Vec3[T] { x: x / w, y: y / w, z: z / w }
+  }
+
+  /// A DIRECTION through the transform: the upper 3x3 only — no
+  /// translation, no divide (a direction's position and length in w are
+  /// meaningless; a non-invertible m makes the direction's length the
+  /// caller's business, exactly what normals-from-models pay for).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::mat4Translate(10.0, 0.0, 0.0);
+  ///   let d = m.mulDir3(linalg::Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
+  ///   println("${d.x} ${d.y} ${d.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `2 0 0` — the translation never touches a direction, exact.
+  fn mulDir3(self, d: Vec3[T]) -> Vec3[T] {
+    Vec3[T] {
+      x: self.m00 * d.x + self.m01 * d.y + self.m02 * d.z,
+      y: self.m10 * d.x + self.m11 * d.y + self.m12 * d.z,
+      z: self.m20 * d.x + self.m21 * d.y + self.m22 * d.z,
+    }
+  }
+
+  /// The determinant, expanded along the first row over four 3x3 minors —
+  /// exact for the integer-entry matrices a float represents exactly, and
+  /// the zero test `det() == 0` is the singular law `inverseOr` uses.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::mat4Scaling(2.0, 3.0, 4.0);
+  ///   println("${m.det()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `24` — the volume scale, exact.
+  fn det(self) -> T {
+    self.m00 *
+      self.det3(
+        self.m11,
+        self.m12,
+        self.m13,
+        self.m21,
+        self.m22,
+        self.m23,
+        self.m31,
+        self.m32,
+        self.m33,
+      ) -
+      self.m01 *
+        self.det3(
+          self.m10,
+          self.m12,
+          self.m13,
+          self.m20,
+          self.m22,
+          self.m23,
+          self.m30,
+          self.m32,
+          self.m33,
+        ) +
+      self.m02 *
+        self.det3(
+          self.m10,
+          self.m11,
+          self.m13,
+          self.m20,
+          self.m21,
+          self.m23,
+          self.m30,
+          self.m31,
+          self.m33,
+        ) -
+      self.m03 *
+        self.det3(
+          self.m10,
+          self.m11,
+          self.m12,
+          self.m20,
+          self.m21,
+          self.m22,
+          self.m30,
+          self.m31,
+          self.m32,
+        )
+  }
+
+  // The 3x3 determinant the cofactor expansion shares; private — the pub
+  // surface is the matrices' own det.
+  fn det3(self, a: T, b: T, c: T, d: T, e: T, f: T, g: T, h: T, i: T) -> T {
+    a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+  }
+
+  /// The transpose: fields trade places pairwise, no arithmetic — exact,
+  /// always, and involutive bit-exactly.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::mat4Translate(1.0, 2.0, 3.0);
+  ///   let t = m.transpose();
+  ///   println("${t.m30} ${t.m31} ${t.m32} ${t.m03}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1 2 3 0` — the translation row now rides column 3's old
+  /// slots; m03 trades with m30 (0).
+  fn transpose(self) -> Mat4[T] {
+    Mat4[T] {
+      m00: self.m00,
+      m10: self.m01,
+      m20: self.m02,
+      m30: self.m03,
+      m01: self.m10,
+      m11: self.m11,
+      m21: self.m12,
+      m31: self.m13,
+      m02: self.m20,
+      m12: self.m21,
+      m22: self.m22,
+      m32: self.m23,
+      m03: self.m30,
+      m13: self.m31,
+      m23: self.m32,
+      m33: self.m33,
+    }
+  }
+
+  /// The inverse, adjugate over determinant: each `inv[r][c]` is the
+  /// signed cofactor of the transposed slot (a 3x3 minor) divided by
+  /// `det()` — the exact algebraic inverse, so an exact input whose
+  /// inverse divides evenly answers bit-exactly, and the driver pins
+  /// `(m.inverseOr(z)) * m == identity` bit-for-bit over exact matrices
+  /// through the real pipeline. THE SINGULAR LAW: `det() == 0` answers
+  /// `fallback` unchanged — no epsilon, no NaN manufacture.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::mat4Translate(10.0, 20.0, 30.0);
+  ///   let i = m.inverseOr(linalg::mat4Identity[f64]());
+  ///   let p = i.mulPoint3(linalg::Vec3[f64] { x: 10.0, y: 20.0, z: 30.0 });
+  ///   println("${p.x} ${p.y} ${p.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0 0 0` — the translation undone, exact.
+  fn inverseOr(self, fallback: Mat4[T]) -> Mat4[T] {
+    let d = self.det();
+    if d == 0.0 {
+      return fallback;
+    }
+    let invD = 1.0 / d;
+    // inv[r][c] = signed cofactor C[c][r] / det — the adjugate, slot by
+    // slot; each cofactor is one 3x3 minor over the complementary rows
+    // (all but c) and columns (all but r), through the shared det3.
+    Mat4[T] {
+      m00: invD *
+        self.det3(
+          self.m11,
+          self.m12,
+          self.m13,
+          self.m21,
+          self.m22,
+          self.m23,
+          self.m31,
+          self.m32,
+          self.m33,
+        ),
+      m01: -invD *
+        self.det3(
+          self.m01,
+          self.m02,
+          self.m03,
+          self.m21,
+          self.m22,
+          self.m23,
+          self.m31,
+          self.m32,
+          self.m33,
+        ),
+      m02: invD *
+        self.det3(
+          self.m01,
+          self.m02,
+          self.m03,
+          self.m11,
+          self.m12,
+          self.m13,
+          self.m31,
+          self.m32,
+          self.m33,
+        ),
+      m03: -invD *
+        self.det3(
+          self.m01,
+          self.m02,
+          self.m03,
+          self.m11,
+          self.m12,
+          self.m13,
+          self.m21,
+          self.m22,
+          self.m23,
+        ),
+      m10: -invD *
+        self.det3(
+          self.m10,
+          self.m12,
+          self.m13,
+          self.m20,
+          self.m22,
+          self.m23,
+          self.m30,
+          self.m32,
+          self.m33,
+        ),
+      m11: invD *
+        self.det3(
+          self.m00,
+          self.m02,
+          self.m03,
+          self.m20,
+          self.m22,
+          self.m23,
+          self.m30,
+          self.m32,
+          self.m33,
+        ),
+      m12: -invD *
+        self.det3(
+          self.m00,
+          self.m02,
+          self.m03,
+          self.m10,
+          self.m12,
+          self.m13,
+          self.m30,
+          self.m32,
+          self.m33,
+        ),
+      m13: invD *
+        self.det3(
+          self.m00,
+          self.m02,
+          self.m03,
+          self.m10,
+          self.m12,
+          self.m13,
+          self.m20,
+          self.m22,
+          self.m23,
+        ),
+      m20: invD *
+        self.det3(
+          self.m10,
+          self.m11,
+          self.m13,
+          self.m20,
+          self.m21,
+          self.m23,
+          self.m30,
+          self.m31,
+          self.m33,
+        ),
+      m21: -invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m03,
+          self.m20,
+          self.m21,
+          self.m23,
+          self.m30,
+          self.m31,
+          self.m33,
+        ),
+      m22: invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m03,
+          self.m10,
+          self.m11,
+          self.m13,
+          self.m30,
+          self.m31,
+          self.m33,
+        ),
+      m23: -invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m03,
+          self.m10,
+          self.m11,
+          self.m13,
+          self.m20,
+          self.m21,
+          self.m23,
+        ),
+      m30: -invD *
+        self.det3(
+          self.m10,
+          self.m11,
+          self.m12,
+          self.m20,
+          self.m21,
+          self.m22,
+          self.m30,
+          self.m31,
+          self.m32,
+        ),
+      m31: invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m02,
+          self.m20,
+          self.m21,
+          self.m22,
+          self.m30,
+          self.m31,
+          self.m32,
+        ),
+      m32: -invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m02,
+          self.m10,
+          self.m11,
+          self.m12,
+          self.m30,
+          self.m31,
+          self.m32,
+        ),
+      m33: invD *
+        self.det3(
+          self.m00,
+          self.m01,
+          self.m02,
+          self.m10,
+          self.m11,
+          self.m12,
+          self.m20,
+          self.m21,
+          self.m22,
+        ),
+    }
+  }
+
+  /// The upper-left 3x3 — the linear part, the three basis columns read
+  /// out with no arithmetic, exact. (For a model matrix this is the
+  /// rotation-and-scale the normal matrix math starts from; the caller who
+  /// needs a pure rotation's Mat3 hands a pure rotation's Mat4.)
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::mat4Scaling(2.0, 3.0, 4.0);
+  ///   let r = m.toMat3();
+  ///   println("${r.m00} ${r.m11} ${r.m22}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `2 3 4` — the linear part, exact.
+  fn toMat3(self) -> Mat3[T] {
+    Mat3[T] {
+      m00: self.m00,
+      m10: self.m10,
+      m20: self.m20,
+      m01: self.m01,
+      m11: self.m11,
+      m21: self.m21,
+      m02: self.m02,
+      m12: self.m12,
+      m22: self.m22,
+    }
+  }
+}
+
+// ========================================================== quaternions --
+
+/// A quaternion over any float: `(x, y, z, w)` — the rotation carrier that
+/// never gimbal-locks. THE UNIT LAW: every function here that ANSWERS a
+/// rotation (`quatFromAxisAngle`, `slerp`, `normalize`, `toQuat`) answers a
+/// unit quaternion; the caller stores the unit and composes it (`*`, the
+/// Hamilton product). A quaternion built by hand carries whatever the hand
+/// wrote — `length()` reads it back. Identity is `(0, 0, 0, 1)`.
+pub value struct Quat[T] {
+  x: T,
+  y: T,
+  z: T,
+  w: T,
+}
+
+/// The Hamilton product: `q1 * q2` is the rotation that applies `q2` first
+/// and `q1` second —
+/// `(w1*x2 + x1*w2 + y1*z2 - z1*y2, w1*y2 - x1*z2 + y1*w2 + z1*x2,
+/// w1*z2 + x1*y2 - y1*x2 + z1*w2, w1*w2 - x1*x2 - y1*y2 - z1*z2)`.
+/// Two unit quaternions multiply to a unit quaternion (up to the
+/// rounding); identity is the two-sided exact unit: `q * identity == q ==
+/// identity * q` bit-for-bit for every q.
+impl Mul for Quat[T] {
+  fn mul(self, b: Quat[T]) -> Quat[T] {
+    Quat[T] {
+      x: self.w * b.x + self.x * b.w + self.y * b.z - self.z * b.y,
+      y: self.w * b.y - self.x * b.z + self.y * b.w + self.z * b.x,
+      z: self.w * b.z + self.x * b.y - self.y * b.x + self.z * b.w,
+      w: self.w * b.w - self.x * b.x - self.y * b.y - self.z * b.z,
+    }
+  }
+}
+
+/// Componentwise negation — the double-cover twin: `(-q).rotate(p) ==
+/// q.rotate(p)` for every p (the SAME rotation, the other unit), so `==`
+/// distinguishes them and `rotate` does not.
+impl Neg for Quat[T] {
+  fn neg(self) -> Quat[T] {
+    Quat[T] { x: -self.x, y: -self.y, z: -self.z, w: -self.w }
+  }
+}
+
+/// Field-wise equality under IEEE, all four components. (The double-cover
+/// law means `q == -q` is false while the rotations agree — compare
+/// rotations through `rotate` or `toMat3`, not `==`.)
+impl Eq for Quat[T] {
+  fn eq(self, other: Quat[T]) -> bool {
+    self.x == other.x && self.y == other.y && self.z == other.z && self.w == other.w
+  }
+}
+
+/// The quaternion methods: the sandwich product that rotates, the length
+/// family, the inverse and the spherical blend.
+impl Quat[T] {
+  /// The conjugate `(x', y', z', w') = (-x, -y, -z, w)` — the inverse's
+  /// unit case, exact, and its own inverse: `q.conjugate().conjugate() ==
+  /// q` bit-for-bit.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   let c = q.conjugate();
+  ///   println("${c.x} ${c.y} ${c.z} ${c.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `-1 -2 -3 4`.
+  fn conjugate(self) -> Quat[T] {
+    Quat[T] { x: -self.x, y: -self.y, z: -self.z, w: self.w }
+  }
+
+  /// The squared length `x*x + y*y + z*z + w*w` — the unit test's exact
+  /// form (`q.lengthSq() == 1` for a unit quaternion whose squares and sum
+  /// are exact).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   println("${q.lengthSq()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `30`.
+  fn lengthSq(self) -> T {
+    self.x * self.x + self.y * self.y + self.z * self.z + self.w * self.w
+  }
+
+  /// The length — one correctly rounded sqrt over the squared length.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
+  ///   println("${q.length()}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `3`.
+  fn length(self) -> T {
+    self.lengthSq().sqrt()
+  }
+
+  /// The unit quaternion in `self`'s direction; a zero-length quaternion
+  /// answers itself (THE ZERO LAW).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 3.0, w: 4.0 }.normalize();
+  ///   println("${q.z} ${q.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0.6 0.8`.
+  fn normalize(self) -> Quat[T] {
+    let l = self.length();
+    if l == 0.0 {
+      return self;
+    }
+    Quat[T] { x: self.x / l, y: self.y / l, z: self.z / l, w: self.w / l }
+  }
+
+  /// The inverse `conjugate / lengthSq`: for a unit quaternion the
+  /// lengthSq is 1 and the divide is exact — the conjugate bit-for-bit.
+  /// THE ZERO LAW: `lengthSq() == 0` answers `fallback` unchanged.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  ///   let i = q.inverseOr(linalg::quatIdentity[f64]());
+  ///   println("${i.x} ${i.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `-0.1 0.4` — the conjugate over 30, exact.
+  fn inverseOr(self, fallback: Quat[T]) -> Quat[T] {
+    let ls = self.lengthSq();
+    if ls == 0.0 {
+      return fallback;
+    }
+    let invLs = 1.0 / ls;
+    Quat[T] { x: -self.x * invLs, y: -self.y * invLs, z: -self.z * invLs, w: self.w * invLs }
+  }
+
+  /// Rotates the vector `p` by `self` — the sandwich `q * p * q*` spelled
+  /// as the doubled crossing the textbooks expand it to:
+  /// `t = 2 * cross(q.xyz, p); p' = p + q.w * t + cross(q.xyz, t)`. THE
+  /// UNIT LAW's reading side: a unit q rotates; a non-unit q applies its
+  /// own scale as the sandwich spells it. Identity rotates every p to
+  /// itself bit-exactly (`(0, 0, 0, 1)` — the t cross is exactly zero).
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+  ///   let p = q.rotate(linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 });
+  ///   println("${p.x} ${p.y} ${p.z}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1 2 3` — identity rotates nothing, exact.
+  fn rotate(self, p: Vec3[T]) -> Vec3[T] {
+    let t = Vec3[T] {
+      x: 2.0 * (self.y * p.z - self.z * p.y),
+      y: 2.0 * (self.z * p.x - self.x * p.z),
+      z: 2.0 * (self.x * p.y - self.y * p.x),
+    };
+    Vec3[T] {
+      x: p.x + self.w * t.x + (self.y * t.z - self.z * t.y),
+      y: p.y + self.w * t.y + (self.z * t.x - self.x * t.z),
+      z: p.z + self.w * t.z + (self.x * t.y - self.y * t.x),
+    }
+  }
+
+  /// The spherical blend — the rotation between two unit quaternions,
+  /// `(sin((1-t)*omega) * self + sin(t*omega) * b) / sin(omega)` with
+  /// `omega = acos(dot)` computed in f64 (THE PRECISION's widen-and-round
+  /// law) and the sine ratio rounded to T once. THE SHORTEST-PATH LAW: a
+  /// negative dot flips b first (the pair q, -q is one rotation — the path
+  /// takes the short half), so t = 1 answers b, or -b when the dot was
+  /// negative. THE ENDPOINT LAW holds through the flip: t = 0 answers
+  /// `self` bit-exactly, t = 1 answers b (or the flipped b) bit-exactly —
+  /// the sine ratios are exactly 1 and 0 there. THE PARALLEL LAW: a dot
+  /// within 0.0005 of 1 (the angle the float cannot separate from zero) is
+  /// the normalized lerp — the same limit the blend's own rounding makes
+  /// unobservable. Non-unit inputs blend by the same formula; the unit
+  /// answer is the caller's storage discipline.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let q = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+  ///   let r = linalg::quatFromAxisAngle(
+  ///     linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
+  ///     3.141592653589793,
+  ///   );
+  ///   let s = q.slerp(r, 0.5);
+  ///   println("${s.x} ${s.y} ${s.z} ${s.w}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0 0 0.7071067811865476 0.7071067811865476` — the half-way
+  /// quaternion of a 180-degree z turn, the correctly rounded sin of a
+  /// quarter pi.
+  fn slerp(self, b: Quat[T], t: T) -> Quat[T] {
+    let d = self.x * b.x + self.y * b.y + self.z * b.z + self.w * b.w;
+    // The shortest path: a negative dot means the far half; flip b and
+    // read the angle off the flipped pair.
+    let flip = d < 0.0;
+    let cosOmega = if flip {
+      0.0 - d
+    } else {
+      d
+    };
+    if cosOmega > 0.9995 {
+      // The parallel law: the angle is below the blend's own resolution —
+      // the normalized lerp IS the slerp there. (Field-wise: the `*`
+      // operator on a quaternion is the Hamilton product, never a scale.)
+      let l = Quat[T] {
+        x: self.x * (1.0 - t) + b.x * t,
+        y: self.y * (1.0 - t) + b.y * t,
+        z: self.z * (1.0 - t) + b.z * t,
+        w: self.w * (1.0 - t) + b.w * t,
+      };
+      return l.normalize();
+    }
+    let omega = math::acos(cosOmega as f64);
+    let so = math::sin(omega);
+    let w0 = (math::sin((1.0 - t) as f64 * omega) / so) as T;
+    let w1 = (math::sin(t as f64 * omega) / so) as T;
+    let bb = if flip {
+      -b
+    } else {
+      b
+    };
+    Quat[T] {
+      x: self.x * w0 + bb.x * w1,
+      y: self.y * w0 + bb.y * w1,
+      z: self.z * w0 + bb.z * w1,
+      w: self.w * w0 + bb.w * w1,
+    }
+  }
+
+  /// The rotation as a 3x3 matrix — the expanded sandwich, exact where
+  /// the squares are:
+  /// row 0 `(1 - 2*(y*y + z*z), 2*(x*y - z*w), 2*(x*z + y*w))`, row 1
+  /// `(2*(x*y + z*w), 1 - 2*(x*x + z*z), 2*(y*z - x*w))`, row 2
+  /// `(2*(x*z - y*w), 2*(y*z + x*w), 1 - 2*(x*x + y*y))`. Identity answers
+  /// the identity matrix bit-exactly.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/linalg";
+  ///
+  /// fn main() -> i32 {
+  ///   let m = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }.toMat3();
+  ///   println("${m.m00} ${m.m11} ${m.m22}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1 1 1` — the identity rotation's matrix, exact.
+  fn toMat3(self) -> Mat3[T] {
+    let xx = self.x * self.x;
+    let yy = self.y * self.y;
+    let zz = self.z * self.z;
+    let xy = self.x * self.y;
+    let xz = self.x * self.z;
+    let yz = self.y * self.z;
+    let zw = self.z * self.w;
+    let xw = self.x * self.w;
+    let yw = self.y * self.w;
+    Mat3[T] {
+      m00: 1.0 - 2.0 * (yy + zz),
+      m01: 2.0 * (xy - zw),
+      m02: 2.0 * (xz + yw),
+      m10: 2.0 * (xy + zw),
+      m11: 1.0 - 2.0 * (xx + zz),
+      m12: 2.0 * (yz - xw),
+      m20: 2.0 * (xz - yw),
+      m21: 2.0 * (yz + xw),
+      m22: 1.0 - 2.0 * (xx + yy),
+    }
+  }
+}
+
+// ---------------------------------------------------- matrix constructors --
+
+/// The identity Mat3 — every field at its Kronecker delta, exact.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat3Identity[f64]();
+///   println("${m.m00} ${m.m11} ${m.m22}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1 1`.
+pub fn mat3Identity[T]() -> Mat3[T] {
+  Mat3[T] {
+    m00: 1.0,
+    m10: 0.0,
+    m20: 0.0,
+    m01: 0.0,
+    m11: 1.0,
+    m21: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: 1.0,
+  }
+}
+
+/// The axis scale as a Mat3 — the diagonal, exact for the caller's
+/// values.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat3Scaling(2.0, 3.0, 4.0);
+///   println("${m.m00} ${m.m11} ${m.m22}");
+///   0
+/// }
+/// ```
+///
+/// Prints `2 3 4`.
+pub fn mat3Scaling[T](sx: T, sy: T, sz: T) -> Mat3[T] {
+  Mat3[T] { m00: sx, m10: 0.0, m20: 0.0, m01: 0.0, m11: sy, m21: 0.0, m02: 0.0, m12: 0.0, m22: sz }
+}
+
+/// The identity Mat4 — the Kronecker deltas in the layout law's positions.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4Identity[f64]();
+///   println("${m.m00} ${m.m11} ${m.m22} ${m.m33}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1 1 1`.
+pub fn mat4Identity[T]() -> Mat4[T] {
+  Mat4[T] {
+    m00: 1.0,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: 1.0,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: 1.0,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The translation: identity with column 3 set to `(tx, ty, tz, 1)` — the
+/// STORAGE LAW's translation column, exact for the caller's values.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4Translate(5.0, 6.0, 7.0);
+///   println("${m.m03} ${m.m13} ${m.m23}");
+///   0
+/// }
+/// ```
+///
+/// Prints `5 6 7`.
+pub fn mat4Translate[T](tx: T, ty: T, tz: T) -> Mat4[T] {
+  Mat4[T] {
+    m00: 1.0,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: 1.0,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: 1.0,
+    m32: 0.0,
+    m03: tx,
+    m13: ty,
+    m23: tz,
+    m33: 1.0,
+  }
+}
+
+/// The axis scale as a Mat4 — the diagonal; exact for the caller's values.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4Scaling(2.0, 3.0, 4.0);
+///   let v = m.mulPoint3(linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+///   println("${v.x} ${v.y} ${v.z}");
+///   0
+/// }
+/// ```
+///
+/// Prints `2 3 4` — the origin's neighborhood scaled, exact.
+pub fn mat4Scaling[T](sx: T, sy: T, sz: T) -> Mat4[T] {
+  Mat4[T] {
+    m00: sx,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: sy,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: sz,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The right-handed rotation about the x axis by `rad` radians
+/// (counterclockwise looking from +x toward the origin): identity with
+/// `m11 = c, m12 = -s, m21 = s, m22 = c`, s and c the widened sin/cos of
+/// THE PRECISION's law. Zero radians answers the identity exactly (sin 0
+/// and cos 0 are exact); a quarter turn answers the exact ±1 / ±0 entries
+/// the rounded s and c give.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4RotateX(0.0);
+///   println("${m.m11} ${m.m22}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1` — the zero turn is the identity, exact.
+pub fn mat4RotateX[T](rad: T) -> Mat4[T] {
+  let s = math::sin(rad as f64) as T;
+  let c = math::cos(rad as f64) as T;
+  Mat4[T] {
+    m00: 1.0,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: c,
+    m21: s,
+    m31: 0.0,
+    m02: 0.0,
+    m12: -s,
+    m22: c,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The right-handed rotation about the y axis by `rad` radians
+/// (counterclockwise looking from +y toward the origin): identity with
+/// `m00 = c, m02 = -s, m20 = s, m22 = c`.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4RotateY(0.0);
+///   println("${m.m00} ${m.m22}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1`.
+pub fn mat4RotateY[T](rad: T) -> Mat4[T] {
+  let s = math::sin(rad as f64) as T;
+  let c = math::cos(rad as f64) as T;
+  Mat4[T] {
+    m00: c,
+    m10: 0.0,
+    m20: -s,
+    m30: 0.0,
+    m01: 0.0,
+    m11: 1.0,
+    m21: 0.0,
+    m31: 0.0,
+    m02: s,
+    m12: 0.0,
+    m22: c,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The right-handed rotation about the z axis by `rad` radians
+/// (counterclockwise looking from +z toward the origin — the screen-space
+/// reading): identity with `m00 = c, m01 = -s, m10 = s, m11 = c`.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4RotateZ(0.0);
+///   println("${m.m00} ${m.m11}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1`.
+pub fn mat4RotateZ[T](rad: T) -> Mat4[T] {
+  let s = math::sin(rad as f64) as T;
+  let c = math::cos(rad as f64) as T;
+  Mat4[T] {
+    m00: c,
+    m10: s,
+    m20: 0.0,
+    m30: 0.0,
+    m01: -s,
+    m11: c,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: 1.0,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The right-handed rotation about `axis` by `rad` radians (Rodrigues,
+/// counterclockwise looking from the axis tip toward the origin). THE AXIS
+/// LAW: the axis is normalized here (a unit axis rounds the same way), and
+/// a zero axis answers the identity — no direction, no rotation, no NaN.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4RotateAxis(linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, 1.0);
+///   println("${m.m00}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1` — no axis, no rotation: the identity, exact.
+pub fn mat4RotateAxis[T](axis: Vec3[T], rad: T) -> Mat4[T] {
+  if axis.x == 0.0 && axis.y == 0.0 && axis.z == 0.0 {
+    return mat4Identity[T]();
+  }
+  let n = axis.normalize();
+  let s = math::sin(rad as f64) as T;
+  let c = math::cos(rad as f64) as T;
+  let t = 1.0 - c;
+  let tx = t * n.x;
+  let ty = t * n.y;
+  let tz = t * n.z;
+  let sx = s * n.x;
+  let sy = s * n.y;
+  let sz = s * n.z;
+  Mat4[T] {
+    m00: tx * n.x + c,
+    m10: tx * n.y + sz,
+    m20: tx * n.z - sy,
+    m30: 0.0,
+    m01: ty * n.x - sz,
+    m11: ty * n.y + c,
+    m21: ty * n.z + sx,
+    m31: 0.0,
+    m02: tz * n.x + sy,
+    m12: tz * n.y - sx,
+    m22: tz * n.z + c,
+    m32: 0.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 0.0,
+    m33: 1.0,
+  }
+}
+
+/// The euler rotation: the three angles applied about x first, then y,
+/// then z (extrinsic XYZ — the composed matrix is
+/// `Rz(rz) * Ry(ry) * Rx(rx)`), each right-handed about its own axis.
+/// Composed from the three single-axis constructors with `*`, so it
+/// matches that composition bit-for-bit — the driver pins the equality.
+/// (One reading of "euler" of three common ones; a yaw-pitch-roll caller
+/// reorders its angles into this law's names.)
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4FromEulerXYZ(0.0, 0.0, 0.0);
+///   println("${m.m00} ${m.m33}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1` — no angles, the identity, exact.
+pub fn mat4FromEulerXYZ[T](rx: T, ry: T, rz: T) -> Mat4[T] {
+  mat4RotateZ(rz) * mat4RotateY(ry) * mat4RotateX(rx)
+}
+
+/// The right-handed view matrix that looks from `eye` at `center` with
+/// `up` the world's up hint — the gluLookAt construction: forward
+/// `f = normalize(center - eye)`, right `s = normalize(cross(f, up))`,
+/// true up `u = cross(s, f)`; the rows are `s, u, -f` and the translation
+/// column carries `-s*eye, -u*eye, f*eye`. A point at `eye` maps to the
+/// origin exactly when the arithmetic divides evenly; a point straight
+/// ahead maps to negative z (OpenGL's -z-forward reading). THE DEGENERATE
+/// LAW: `eye == center` (zero forward) or `up` parallel to the forward
+/// (zero right) answers the identity — the unit never manufactures a NaN
+/// from finite input.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4LookAt(
+///     linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+///     linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+///     linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 },
+///   );
+///   let at = m.mulPoint3(linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 });
+///   println("${at.x} ${at.y} ${at.z}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0 0 0` — the eye itself maps to the origin, exact.
+pub fn mat4LookAt[T](eye: Vec3[T], center: Vec3[T], up: Vec3[T]) -> Mat4[T] {
+  let dir = center - eye;
+  if dir.x == 0.0 && dir.y == 0.0 && dir.z == 0.0 {
+    return mat4Identity[T]();
+  }
+  let f = dir.normalize();
+  let s = f.cross(up).normalize();
+  if s.x == 0.0 && s.y == 0.0 && s.z == 0.0 {
+    return mat4Identity[T]();
+  }
+  let u = s.cross(f);
+  Mat4[T] {
+    m00: s.x,
+    m10: u.x,
+    m20: -f.x,
+    m30: 0.0,
+    m01: s.y,
+    m11: u.y,
+    m21: -f.y,
+    m31: 0.0,
+    m02: s.z,
+    m12: u.z,
+    m22: -f.z,
+    m32: 0.0,
+    m03: -(s.x * eye.x + s.y * eye.y + s.z * eye.z),
+    m13: -(u.x * eye.x + u.y * eye.y + u.z * eye.z),
+    m23: f.x * eye.x + f.y * eye.y + f.z * eye.z,
+    m33: 1.0,
+  }
+}
+
+/// The perspective projection — the OpenGL/WebGL convention: the y field
+/// of view `fovYRad` (a full angle, not a half), the `aspect` of width
+/// over height, the `near` and `far` clip distances, right-handed looking
+/// down -z, clip depth over [-1, 1] (`m22 = (far+near)/(near-far)`,
+/// `m32 = -1`, `m23 = (2*far*near)/(near-far)`). The GPU's depth range is
+/// the caller's step (WebGL's depth is the [-1, 1] clip mapped once more;
+/// a WebGPU caller post-composes the 0..1 remap). The formula is
+/// unvalidated by design: a nonsense near/far shows its nonsense in the
+/// entries, and the trig runs under THE PRECISION's widen-and-round law.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4Perspective(1.5707963267948966, 1.0, 1.0, 3.0);
+///   println("${m.m00} ${m.m22} ${m.m23} ${m.m32}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 -2 -3 -1` — a 90-degree fov on a square aspect puts 1 in the
+/// x slot, and the near/far pair puts -2, -3, -1 in the depth slots, all
+/// exact for near 1 far 3.
+pub fn mat4Perspective[T](fovYRad: T, aspect: T, near: T, far: T) -> Mat4[T] {
+  let f = 1.0 / math::tan(fovYRad as f64 / 2.0) as T;
+  Mat4[T] {
+    m00: f / aspect,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: f,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: (far + near) / (near - far),
+    m32: -1.0,
+    m03: 0.0,
+    m13: 0.0,
+    m23: 2.0 * far * near / (near - far),
+    m33: 0.0,
+  }
+}
+
+/// The orthographic projection — the box `[left, right] x [bottom, top] x
+/// [-near, -far]` mapped to the clip cube, right-handed looking down -z
+/// (the gl-matrix `ortho` entry order: NEAR and FAR are positive DISTANCES
+/// along -z). Exact whenever the box edges divide evenly: the symmetric
+/// unit cube answers the identity exactly.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4Ortho(-1.0, 1.0, -1.0, 1.0, -1.0, 1.0);
+///   println("${m.m00} ${m.m11} ${m.m22} ${m.m33}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 1 1 1` — the unit cube maps onto itself, exact.
+pub fn mat4Ortho[T](left: T, right: T, bottom: T, top: T, near: T, far: T) -> Mat4[T] {
+  let lr = 1.0 / (left - right);
+  let bt = 1.0 / (bottom - top);
+  let nf = 1.0 / (near - far);
+  Mat4[T] {
+    m00: -2.0 * lr,
+    m10: 0.0,
+    m20: 0.0,
+    m30: 0.0,
+    m01: 0.0,
+    m11: -2.0 * bt,
+    m21: 0.0,
+    m31: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: 2.0 * nf,
+    m32: 0.0,
+    m03: (right + left) * lr,
+    m13: (top + bottom) * bt,
+    m23: (far + near) * nf,
+    m33: 1.0,
+  }
+}
+
+/// The rotation matrix from a unit quaternion with column 3 carrying
+/// `(tx, ty, tz, 1)` — a model matrix in one construction. The 3x3 block
+/// is `q.toMat3()`'s; the translation is exact for the caller's values.
+/// A non-unit q carries its own scale into the block — the sandwich's
+/// own reading.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4FromQuat(linalg::quatIdentity[f64](), 4.0, 5.0, 6.0);
+///   println("${m.m00} ${m.m03} ${m.m13} ${m.m23}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 4 5 6` — the identity rotation with the translation, exact.
+pub fn mat4FromQuat[T](q: Quat[T], tx: T, ty: T, tz: T) -> Mat4[T] {
+  let r = q.toMat3();
+  Mat4[T] {
+    m00: r.m00,
+    m10: r.m10,
+    m20: r.m20,
+    m30: 0.0,
+    m01: r.m01,
+    m11: r.m11,
+    m21: r.m21,
+    m31: 0.0,
+    m02: r.m02,
+    m12: r.m12,
+    m22: r.m22,
+    m32: 0.0,
+    m03: tx,
+    m13: ty,
+    m23: tz,
+    m33: 1.0,
+  }
+}
+
+/// The Mat4 from a Mat3's linear part with column 3 carrying
+/// `(tx, ty, tz, 1)` — the model-matrix step up from a normal matrix, the
+/// bottom row exactly `(0, 0, 0, 1)`.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let m = linalg::mat4FromMat3(linalg::mat3Scaling(2.0, 2.0, 2.0), 1.0, 0.0, 0.0);
+///   println("${m.m00} ${m.m03} ${m.m33}");
+///   0
+/// }
+/// ```
+///
+/// Prints `2 1 1` — the linear part, the translation, the bottom row.
+pub fn mat4FromMat3[T](r: Mat3[T], tx: T, ty: T, tz: T) -> Mat4[T] {
+  Mat4[T] {
+    m00: r.m00,
+    m10: r.m10,
+    m20: r.m20,
+    m30: 0.0,
+    m01: r.m01,
+    m11: r.m11,
+    m21: r.m21,
+    m31: 0.0,
+    m02: r.m02,
+    m12: r.m12,
+    m22: r.m22,
+    m32: 0.0,
+    m03: tx,
+    m13: ty,
+    m23: tz,
+    m33: 1.0,
+  }
+}
+
+// -------------------------------------------------- quaternion constructors --
+
+/// The identity quaternion `(0, 0, 0, 1)` — rotates everything to itself,
+/// exact, and the two-sided exact unit of `*`.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let q = linalg::quatIdentity[f64]();
+///   println("${q.x} ${q.y} ${q.z} ${q.w}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0 0 0 1`.
+pub fn quatIdentity[T]() -> Quat[T] {
+  Quat[T] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+}
+
+/// The rotation about `axis` by `rad` radians as a unit quaternion:
+/// `(axis * sin(rad/2), cos(rad/2))`, the axis normalized here, the half
+/// angle widened to f64 for the trig under THE PRECISION's law. THE AXIS
+/// LAW: a zero axis answers the identity — no direction, no rotation, no
+/// NaN.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let q = linalg::quatFromAxisAngle(
+///     linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
+///     0.0,
+///   );
+///   println("${q.x} ${q.w}");
+///   0
+/// }
+/// ```
+///
+/// Prints `0 1` — the zero-angle turn is the identity, exact.
+pub fn quatFromAxisAngle[T](axis: Vec3[T], rad: T) -> Quat[T] {
+  let n = axis.normalize();
+  if n.x == 0.0 && n.y == 0.0 && n.z == 0.0 {
+    return quatIdentity[T]();
+  }
+  let half = rad / 2.0;
+  let s = math::sin(half as f64) as T;
+  let c = math::cos(half as f64) as T;
+  Quat[T] { x: n.x * s, y: n.y * s, z: n.z * s, w: c }
+}
+
+// ---------------------------------------------------- bounds and rays --
+
+/// An axis-aligned bounding box over any float: `min` the low corner,
+/// `max` the high corner — `min.x <= max.x` per axis when non-empty.
+/// Built by a literal or `aabbUnion`; tested by `aabbContains` and
+/// `aabbRayHit`. No empty-box infinity convention here: the caller who
+/// needs one folds its own starts (`aabbUnion` of the first two points).
+pub value struct Aabb[T] {
+  min: Vec3[T],
+  max: Vec3[T],
+}
+
+/// A ray over any float: `origin` the start point, `dir` the direction —
+/// points of the ray are `origin + t * dir`, t in `dir` units (t = 1 at
+/// `origin + dir`), nothing normalized (the hit functions' t scale is the
+/// caller's own direction's).
+pub value struct Ray[T] {
+  origin: Vec3[T],
+  dir: Vec3[T],
+}
+
+/// The covering box of two boxes — componentwise min of the mins, max of
+/// the maxes, exact for the caller's values.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let a = linalg::Aabb[f64] {
+///     min: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+///     max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+///   };
+///   let b = linalg::Aabb[f64] {
+///     min: linalg::Vec3[f64] { x: -2.0, y: 0.5, z: 0.0 },
+///     max: linalg::Vec3[f64] { x: 0.5, y: 3.0, z: 1.0 },
+///   };
+///   let u = linalg::aabbUnion(a, b);
+///   println("${u.min.x} ${u.max.x} ${u.max.y}");
+///   0
+/// }
+/// ```
+///
+/// Prints `-2 1 3` — the union's corners, exact.
+pub fn aabbUnion[T](a: Aabb[T], b: Aabb[T]) -> Aabb[T] {
+  Aabb[T] {
+    min: Vec3[T] { x: a.min.x.min(b.min.x), y: a.min.y.min(b.min.y), z: a.min.z.min(b.min.z) },
+    max: Vec3[T] { x: a.max.x.max(b.max.x), y: a.max.y.max(b.max.y), z: a.max.z.max(b.max.z) },
+  }
+}
+
+/// Whether the box contains the point, edges inclusive on every axis
+/// (the closed box: `min <= p <= max` per axis, NaN never contains).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let b = linalg::Aabb[f64] {
+///     min: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+///     max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+///   };
+///   let inside = linalg::aabbContains(b, linalg::Vec3[f64] { x: 1.0, y: 0.5, z: 0.5 });
+///   let outside = linalg::aabbContains(b, linalg::Vec3[f64] { x: 1.5, y: 0.5, z: 0.5 });
+///   println("${inside} ${outside}");
+///   0
+/// }
+/// ```
+///
+/// Prints `true false` — the edge at x = 1 contains, the outside misses.
+pub fn aabbContains[T](b: Aabb[T], p: Vec3[T]) -> bool {
+  p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y && p.z >= b.min.z &&
+    p.z <= b.max.z
+}
+
+/// The ray-box hit — the slab test: per axis, the interval of t the ray
+/// spends between the box's planes, tightened across the three axes; a
+/// miss is an empty interval. THE ANSWER LAW: `Some(t)` is the NEAR
+/// parameter — the first box point at or ahead of the origin: `tNear < 0
+/// <= tFar` (the origin inside) answers 0, `None` when the ray leaves the
+/// box before it enters or the whole box is behind. t measures in `dir`
+/// units — `t = 1` lands at `origin + dir` — and nothing normalizes here.
+/// IEEE does the slab work: a zero direction with the origin outside its
+/// slab is the one decisive miss, and a NaN direction refuses through the
+/// interval test (a NaN comparison is false, so the ordered-interval gate
+/// answers `None`).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let b = linalg::Aabb[f64] {
+///     min: linalg::Vec3[f64] { x: -1.0, y: -1.0, z: -1.0 },
+///     max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+///   };
+///   let r = linalg::Ray[f64] {
+///     origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+///     dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+///   };
+///   let hit = linalg::aabbRayHit(r, b);
+///   let miss = linalg::aabbRayHit(
+///     linalg::Ray[f64] {
+///       origin: linalg::Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
+///       dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+///     },
+///     b,
+///   );
+///   println("${hit.isSome()} ${miss.isSome()}");
+///   0
+/// }
+/// ```
+///
+/// Prints `true false` — the centered ray hits, the side ray misses.
+pub fn aabbRayHit[T](r: Ray[T], b: Aabb[T]) -> Option[T] {
+  let mut tNear = -1.0 / 0.0;
+  let mut tFar = 1.0 / 0.0;
+  // Per axis: the slab interval, tightened. A zero direction with the
+  // origin outside the slab is the one decisive miss; a NaN interval
+  // (the origin exactly on a plane with zero direction) refuses by the
+  // comparisons falling through.
+  let mut hit = true;
+  let ox = r.origin.x;
+  let dx = r.dir.x;
+  if dx == 0.0 {
+    if ox < b.min.x || ox > b.max.x {
+      hit = false;
+    }
+  } else {
+    let t1 = (b.min.x - ox) / dx;
+    let t2 = (b.max.x - ox) / dx;
+    let lo = t1.min(t2);
+    let hi = t1.max(t2);
+    if lo > tNear {
+      tNear = lo;
+    }
+    if hi < tFar {
+      tFar = hi;
+    }
+  }
+  let oy = r.origin.y;
+  let dy = r.dir.y;
+  if hit && dy == 0.0 {
+    if oy < b.min.y || oy > b.max.y {
+      hit = false;
+    }
+  } else if hit {
+    let t1 = (b.min.y - oy) / dy;
+    let t2 = (b.max.y - oy) / dy;
+    let lo = t1.min(t2);
+    let hi = t1.max(t2);
+    if lo > tNear {
+      tNear = lo;
+    }
+    if hi < tFar {
+      tFar = hi;
+    }
+  }
+  let oz = r.origin.z;
+  let dz = r.dir.z;
+  if hit && dz == 0.0 {
+    if oz < b.min.z || oz > b.max.z {
+      hit = false;
+    }
+  } else if hit {
+    let t1 = (b.min.z - oz) / dz;
+    let t2 = (b.max.z - oz) / dz;
+    let lo = t1.min(t2);
+    let hi = t1.max(t2);
+    if lo > tNear {
+      tNear = lo;
+    }
+    if hi < tFar {
+      tFar = hi;
+    }
+  }
+  if !hit || !(tNear <= tFar) || tFar < 0.0 {
+    return Option::None;
+  }
+  let t = if tNear < 0.0 {
+    0.0
+  } else {
+    tNear
+  };
+  Option::Some(t)
+}
+
+/// A bounding sphere over any float: `center` and `radius` — the radius is
+/// the caller's claim, tested by `sphereContains` and `sphereRayHit`.
+pub value struct Sphere[T] {
+  center: Vec3[T],
+  radius: T,
+}
+
+/// Whether the sphere contains the point — the surface inclusive
+/// (`distance <= radius`, squared: no sqrt on the test).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let s = linalg::Sphere[f64] {
+///     center: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+///     radius: 2.0,
+///   };
+///   let on = linalg::sphereContains(s, linalg::Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
+///   let off = linalg::sphereContains(s, linalg::Vec3[f64] { x: 3.0, y: 0.0, z: 0.0 });
+///   println("${on} ${off}");
+///   0
+/// }
+/// ```
+///
+/// Prints `true false` — the surface contains, the outside misses.
+pub fn sphereContains[T](s: Sphere[T], p: Vec3[T]) -> bool {
+  let d = p - s.center;
+  d.dot(d) <= s.radius * s.radius
+}
+
+/// The ray-sphere hit — the quadratic: `t = -b -/+ sqrt(disc)` over
+/// `b = oc.dot(dir)`, `disc = b*b - c`, `c = oc.dot(oc) - radius*radius`
+/// (the a = dir.dot(dir) factor folded through the halved form). THE
+/// ANSWER LAW: the NEAR root at or ahead of the origin (`t >= 0`); the far
+/// root only when the near one is behind (the origin inside — a tunneling
+/// ray's exit is not a hit); `None` when both are behind or the disc is
+/// negative (NaN disc — a NaN origin or radius — answers `None` too: the
+/// comparisons refuse). t measures in `dir` units; nothing normalizes.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let s = linalg::Sphere[f64] {
+///     center: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+///     radius: 2.0,
+///   };
+///   let r = linalg::Ray[f64] {
+///     origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+///     dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+///   };
+///   let t = linalg::sphereRayHit(r, s);
+///   println("${t.isSome()}");
+///   0
+/// }
+/// ```
+///
+/// Prints `true` — the ray reaches the sphere at t = 3, exact.
+pub fn sphereRayHit[T](r: Ray[T], s: Sphere[T]) -> Option[T] {
+  let oc = r.origin - s.center;
+  let b = oc.dot(r.dir);
+  let c = oc.dot(oc) - s.radius * s.radius;
+  let disc = b * b - c;
+  if disc < 0.0 {
+    return Option::None;
+  }
+  let sq = disc.sqrt();
+  let t0 = -b - sq;
+  if t0 >= 0.0 {
+    return Option::Some(t0);
+  }
+  let t1 = -b + sq;
+  if t1 >= 0.0 {
+    return Option::Some(t1);
+  }
+  Option::None
+}
+
+// -------------------------------------------------------- half floats --
+
+/// One f32 as an IEEE binary16 bit pattern: the low 16 bits of the answer
+/// carry the half (sign, 5 exponent bits, 10 mantissa bits), round-to-
+/// nearest-even. The exact law where the value is exact: 0, +-1, +-2, the
+/// dyadic halves, the subnormals down to 2^-24 all round-trip
+/// `f16BitsToF32(f32ToF16Bits(v)) == v` bit-for-bit. The rounding law
+/// where it is not: RNE at the 10-bit grid (65520 rounds to infinity —
+/// the tie the even rule settles toward the overflow); values of 2^16 and
+/// above become the half infinity (`0x7C00` with the sign), f32 subnormals
+/// (below 2^-126) round to the half zero (their magnitude sits under half
+/// the half's subnormal unit), and every NaN collapses to the canonical
+/// quiet half NaN (`0x7E00` with the sign — payloads do not survive).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let one = linalg::f32ToF16Bits(1.0);
+///   let inf = linalg::f32ToF16Bits(100000.0);
+///   println("${one} ${inf}");
+///   0
+/// }
+/// ```
+///
+/// Prints `15360 31744` — 0x3C00 (the half for 1.0) and 0x7C00 (the half
+/// infinity), read as plain i32.
+pub fn f32ToF16Bits(v: f32) -> i32 {
+  let bits = v.toBits();
+  let sign = bits >> 16 & 0x8000;
+  let expBits = bits >> 23 & 0xFF;
+  let man = bits & 0x7FFFFF;
+  if expBits == 0xFF {
+    // Infinity or NaN: NaN payloads collapse to the canonical quiet half.
+    if man != 0 {
+      return sign | 0x7E00;
+    }
+    return sign | 0x7C00;
+  }
+  if expBits >= 143 {
+    // 2^16 and above: past the half's largest finite (65504), with the
+    // RNE boundary cases already inside the normal path below.
+    return sign | 0x7C00;
+  }
+  if expBits == 0 {
+    // An f32 subnormal (or zero): its magnitude is under half the half's
+    // subnormal unit, so the answer is the signed zero.
+    return sign;
+  }
+  if expBits < 113 {
+    // Below the half's minimum normal (2^-14): a half SUBNORMAL answer —
+    // the 24-bit significand re-anchored at the 2^-24 grid, RNE.
+    let m = man | 0x800000;
+    let s = 126 - expBits;
+    if s > 24 {
+      // Every remaining bit sits under the rounding line; no tie can
+      // reach it (m < 2^24 <= 2^(s-1)).
+      return sign;
+    }
+    let mut q = m >> s;
+    let rem = m & (1 << s) - 1;
+    let half = 1 << s - 1;
+    if rem > half || rem == half && q & 1 == 1 {
+      q += 1;
+    }
+    if q == 1024 {
+      // Rounded up into the minimum normal (2^-14): the same value
+      // either encoding.
+      return sign | 1 << 10;
+    }
+    return sign | q;
+  }
+  // The normal path: e16 in 1..30, mantissa rounded RNE at 10 bits.
+  let mut e16 = expBits - 112;
+  let mut q = man >> 13;
+  let rem = man & 0x1FFF;
+  if rem > 0x1000 || rem == 0x1000 && q & 1 == 1 {
+    q += 1;
+    if q == 1024 {
+      q = 0;
+      e16 += 1;
+    }
+  }
+  if e16 >= 31 {
+    return sign | 0x7C00;
+  }
+  sign | e16 << 10 | q
+}
+
+/// One IEEE binary16 bit pattern (the low 16 bits of `h`) as an f32 — the
+/// exact expansion: every half value is a float value, so this round-trips
+/// `f32ToF16Bits` bit-for-bit over the half's whole range. Subnormals
+/// expand by normalization; infinities and NaN keep their class (NaN
+/// through the canonical quiet half keeps the quiet bit).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/linalg";
+///
+/// fn main() -> i32 {
+///   let v = linalg::f16BitsToF32(0x3C00);
+///   let sub = linalg::f16BitsToF32(0x0001);
+///   println("${v} ${sub}");
+///   0
+/// }
+/// ```
+///
+/// Prints `1 5.9604644775390625e-8` — the half for 1.0, and the half's
+/// smallest subnormal, 2^-24, exact.
+pub fn f16BitsToF32(h: i32) -> f32 {
+  let sign = (h & 0x8000) << 16;
+  let exp = h >> 10 & 0x1F;
+  let man = h & 0x3FF;
+  if exp == 0 {
+    if man == 0 {
+      // +-0
+      return f32_from_bits(sign);
+    }
+    // Subnormal: value = man * 2^-24; normalize onto the f32 grid.
+    let mut m = man;
+    let mut e = 113;
+    while m & 0x400 == 0 {
+      m <<= 1;
+      e -= 1;
+    }
+    m &= 0x3FF;
+    return f32_from_bits(sign | e << 23 | m << 13);
+  }
+  if exp == 31 {
+    // Infinity, or NaN through the canonical quiet half.
+    return f32_from_bits(sign | 0x7F800000 | man << 13);
+  }
+  f32_from_bits(sign | exp + 112 << 23 | man << 13)
+}

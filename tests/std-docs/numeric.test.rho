@@ -1,4 +1,4 @@
-// title: std docs: numeric — bigint, bits, checked, math, nn, random, simd
+// title: std docs: numeric — bigint, bits, checked, linalg, math, nn, random, simd
 //
 // The std doc-comment examples' real checks for the numeric units. Each
 // `ex*` function rebuilds one doc example's exact stdout in code, the suite
@@ -8,6 +8,7 @@
 import "../../std/bigint.rho";
 import "../../std/bits.rho";
 import "../../std/checked.rho";
+import "../../std/linalg.rho";
 import "../../std/math.rho";
 import "../../std/nn.rho";
 import "../../std/random.rho";
@@ -389,6 +390,608 @@ fn exSimdWindows() -> string {
   out
 }
 
+fn exLinalgVec2Dot() -> string {
+  let mut out = "";
+  let a = linalg::Vec2[f64] { x: 3.0, y: 4.0 };
+  out += "${a.dot(a)}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec2LengthSq() -> string {
+  let mut out = "";
+  let a = linalg::Vec2[f64] { x: 3.0, y: 4.0 };
+  out += "${a.lengthSq()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec2Length() -> string {
+  let mut out = "";
+  let a = linalg::Vec2[f64] { x: 3.0, y: 4.0 };
+  out += "${a.length()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec2Normalize() -> string {
+  let mut out = "";
+  let n = linalg::Vec2[f64] { x: 0.0, y: 2.0 }.normalize();
+  out += "${n.x} ${n.y}";
+  out += "\n";
+  out += "${linalg::Vec2[f64] { x: 0.0, y: 0.0 }.normalize().y}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec2Lerp() -> string {
+  let mut out = "";
+  let a = linalg::Vec2[f64] { x: 1.0, y: 2.0 };
+  let b = linalg::Vec2[f64] { x: 5.0, y: 10.0 };
+  let m = a.lerp(b, 0.25);
+  out += "${m.x} ${m.y}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec2Distance() -> string {
+  let mut out = "";
+  let a = linalg::Vec2[f64] { x: 1.0, y: 2.0 };
+  let b = linalg::Vec2[f64] { x: 4.0, y: 6.0 };
+  out += "${a.distance(b)}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec3Dot() -> string {
+  let mut out = "";
+  let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 };
+  let b = linalg::Vec3[f64] { x: 4.0, y: 5.0, z: 6.0 };
+  out += "${a.dot(b)}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec3Cross() -> string {
+  let mut out = "";
+  let x = linalg::Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 };
+  let y = linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 };
+  let z = x.cross(y);
+  out += "${z.x} ${z.y} ${z.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec3LengthSq() -> string {
+  let mut out = "";
+  let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 2.0 };
+  out += "${a.lengthSq()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec3Length() -> string {
+  let mut out = "";
+  let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 2.0 };
+  out += "${a.length()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec3Normalize() -> string {
+  let mut out = "";
+  let n = linalg::Vec3[f64] { x: 3.0, y: 0.0, z: 4.0 }.normalize();
+  out += "${n.x} ${n.y} ${n.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec3Lerp() -> string {
+  let mut out = "";
+  let a = linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 };
+  let b = linalg::Vec3[f64] { x: 5.0, y: 6.0, z: 7.0 };
+  let m = a.lerp(b, 0.5);
+  out += "${m.x} ${m.y} ${m.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec3Distance() -> string {
+  let mut out = "";
+  let a = linalg::Vec3[f64] { x: 2.0, y: 3.0, z: 6.0 };
+  let b = linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 };
+  out += "${a.distance(b)}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec3Reflect() -> string {
+  let mut out = "";
+  let i = linalg::Vec3[f64] { x: 1.0, y: -1.0, z: 0.0 };
+  let n = linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 };
+  let r = i.reflect(n);
+  out += "${r.x} ${r.y} ${r.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec4Dot() -> string {
+  let mut out = "";
+  let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  out += "${a.dot(a)}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec4LengthSq() -> string {
+  let mut out = "";
+  let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
+  out += "${a.lengthSq()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec4Length() -> string {
+  let mut out = "";
+  let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
+  out += "${a.length()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec4Normalize() -> string {
+  let mut out = "";
+  let n = linalg::Vec4[f64] { x: 0.0, y: 0.0, z: 3.0, w: 4.0 }.normalize();
+  out += "${n.z} ${n.w}";
+  out += "\n";
+  out
+}
+
+fn exLinalgVec4Lerp() -> string {
+  let mut out = "";
+  let a = linalg::Vec4[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  let b = linalg::Vec4[f64] { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
+  let m = a.lerp(b, 0.5);
+  out += "${m.x} ${m.w}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat3MulVec() -> string {
+  let mut out = "";
+  let m = linalg::mat3Scaling(2.0, 3.0, 4.0);
+  let v = m.mulVec(linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+  out += "${v.x} ${v.y} ${v.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat3Det() -> string {
+  let mut out = "";
+  let m = linalg::mat3Scaling(2.0, 3.0, 4.0);
+  out += "${m.det()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat3Transpose() -> string {
+  let mut out = "";
+  let m = linalg::Mat3[f64] {
+    m00: 1.0,
+    m10: 2.0,
+    m20: 3.0,
+    m01: 4.0,
+    m11: 5.0,
+    m21: 6.0,
+    m02: 7.0,
+    m12: 8.0,
+    m22: 9.0,
+  };
+  let t = m.transpose();
+  out += "${t.m01} ${t.m02} ${t.m12}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat3InverseOr() -> string {
+  let mut out = "";
+  let m = linalg::mat3Scaling(2.0, 4.0, 8.0);
+  let i = m.inverseOr(linalg::mat3Identity[f64]());
+  let v = i.mulVec(linalg::Vec3[f64] { x: 8.0, y: 8.0, z: 8.0 });
+  out += "${v.x} ${v.y} ${v.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat3ToQuat() -> string {
+  let mut out = "";
+  let m = linalg::Mat3[f64] {
+    m00: 0.0,
+    m10: 1.0,
+    m20: 0.0,
+    m01: -1.0,
+    m11: 0.0,
+    m21: 0.0,
+    m02: 0.0,
+    m12: 0.0,
+    m22: 1.0,
+  };
+  let q = m.toQuat();
+  out += "${q.x} ${q.y} ${q.z} ${q.w}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4MulVec4() -> string {
+  let mut out = "";
+  let m = linalg::mat4Translate(1.0, 2.0, 3.0);
+  let v = m.mulVec4(linalg::Vec4[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
+  out += "${v.x} ${v.y} ${v.z} ${v.w}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4MulPoint3() -> string {
+  let mut out = "";
+  let m = linalg::mat4Translate(10.0, 0.0, 0.0);
+  let p = m.mulPoint3(linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+  out += "${p.x} ${p.y} ${p.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4MulDir3() -> string {
+  let mut out = "";
+  let m = linalg::mat4Translate(10.0, 0.0, 0.0);
+  let d = m.mulDir3(linalg::Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
+  out += "${d.x} ${d.y} ${d.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4Det() -> string {
+  let mut out = "";
+  let m = linalg::mat4Scaling(2.0, 3.0, 4.0);
+  out += "${m.det()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4Transpose() -> string {
+  let mut out = "";
+  let m = linalg::mat4Translate(1.0, 2.0, 3.0);
+  let t = m.transpose();
+  out += "${t.m30} ${t.m31} ${t.m32} ${t.m03}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4InverseOr() -> string {
+  let mut out = "";
+  let m = linalg::mat4Translate(10.0, 20.0, 30.0);
+  let i = m.inverseOr(linalg::mat4Identity[f64]());
+  let p = i.mulPoint3(linalg::Vec3[f64] { x: 10.0, y: 20.0, z: 30.0 });
+  out += "${p.x} ${p.y} ${p.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4ToMat3() -> string {
+  let mut out = "";
+  let m = linalg::mat4Scaling(2.0, 3.0, 4.0);
+  let r = m.toMat3();
+  out += "${r.m00} ${r.m11} ${r.m22}";
+  out += "\n";
+  out
+}
+
+fn exLinalgQuatConjugate() -> string {
+  let mut out = "";
+  let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  let c = q.conjugate();
+  out += "${c.x} ${c.y} ${c.z} ${c.w}";
+  out += "\n";
+  out
+}
+
+fn exLinalgQuatLengthSq() -> string {
+  let mut out = "";
+  let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  out += "${q.lengthSq()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgQuatLength() -> string {
+  let mut out = "";
+  let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 2.0, w: 0.0 };
+  out += "${q.length()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgQuatNormalize() -> string {
+  let mut out = "";
+  let q = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 3.0, w: 4.0 }.normalize();
+  out += "${q.z} ${q.w}";
+  out += "\n";
+  out
+}
+
+fn exLinalgQuatInverseOr() -> string {
+  let mut out = "";
+  let q = linalg::Quat[f64] { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
+  let i = q.inverseOr(linalg::quatIdentity[f64]());
+  out += "${i.x} ${i.w}";
+  out += "\n";
+  out
+}
+
+fn exLinalgQuatRotate() -> string {
+  let mut out = "";
+  let q = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+  let p = q.rotate(linalg::Vec3[f64] { x: 1.0, y: 2.0, z: 3.0 });
+  out += "${p.x} ${p.y} ${p.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgQuatSlerp() -> string {
+  let mut out = "";
+  let q = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+  let r = linalg::quatFromAxisAngle(
+    linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 },
+    3.141592653589793,
+  );
+  let s = q.slerp(r, 0.5);
+  out += "${s.x} ${s.y} ${s.z} ${s.w}";
+  out += "\n";
+  out
+}
+
+fn exLinalgQuatToMat3() -> string {
+  let mut out = "";
+  let m = linalg::Quat[f64] { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }.toMat3();
+  out += "${m.m00} ${m.m11} ${m.m22}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat3Identity() -> string {
+  let mut out = "";
+  let m = linalg::mat3Identity[f64]();
+  out += "${m.m00} ${m.m11} ${m.m22}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat3Scaling() -> string {
+  let mut out = "";
+  let m = linalg::mat3Scaling(2.0, 3.0, 4.0);
+  out += "${m.m00} ${m.m11} ${m.m22}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4Identity() -> string {
+  let mut out = "";
+  let m = linalg::mat4Identity[f64]();
+  out += "${m.m00} ${m.m11} ${m.m22} ${m.m33}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4Translate() -> string {
+  let mut out = "";
+  let m = linalg::mat4Translate(5.0, 6.0, 7.0);
+  out += "${m.m03} ${m.m13} ${m.m23}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4Scaling() -> string {
+  let mut out = "";
+  let m = linalg::mat4Scaling(2.0, 3.0, 4.0);
+  let v = m.mulPoint3(linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 });
+  out += "${v.x} ${v.y} ${v.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4RotateX() -> string {
+  let mut out = "";
+  let m = linalg::mat4RotateX(0.0);
+  out += "${m.m11} ${m.m22}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4RotateY() -> string {
+  let mut out = "";
+  let m = linalg::mat4RotateY(0.0);
+  out += "${m.m00} ${m.m22}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4RotateZ() -> string {
+  let mut out = "";
+  let m = linalg::mat4RotateZ(0.0);
+  out += "${m.m00} ${m.m11}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4RotateAxis() -> string {
+  let mut out = "";
+  let m = linalg::mat4RotateAxis(linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, 1.0);
+  out += "${m.m00}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4FromEulerXYZ() -> string {
+  let mut out = "";
+  let m = linalg::mat4FromEulerXYZ(0.0, 0.0, 0.0);
+  out += "${m.m00} ${m.m33}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4LookAt() -> string {
+  let mut out = "";
+  let m = linalg::mat4LookAt(
+    linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+    linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+    linalg::Vec3[f64] { x: 0.0, y: 1.0, z: 0.0 },
+  );
+  let at = m.mulPoint3(linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 });
+  out += "${at.x} ${at.y} ${at.z}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4Perspective() -> string {
+  let mut out = "";
+  let m = linalg::mat4Perspective(1.5707963267948966, 1.0, 1.0, 3.0);
+  out += "${m.m00} ${m.m22} ${m.m23} ${m.m32}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4Ortho() -> string {
+  let mut out = "";
+  let m = linalg::mat4Ortho(-1.0, 1.0, -1.0, 1.0, -1.0, 1.0);
+  out += "${m.m00} ${m.m11} ${m.m22} ${m.m33}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4FromQuat() -> string {
+  let mut out = "";
+  let m = linalg::mat4FromQuat(linalg::quatIdentity[f64](), 4.0, 5.0, 6.0);
+  out += "${m.m00} ${m.m03} ${m.m13} ${m.m23}";
+  out += "\n";
+  out
+}
+
+fn exLinalgMat4FromMat3() -> string {
+  let mut out = "";
+  let m = linalg::mat4FromMat3(linalg::mat3Scaling(2.0, 2.0, 2.0), 1.0, 0.0, 0.0);
+  out += "${m.m00} ${m.m03} ${m.m33}";
+  out += "\n";
+  out
+}
+
+fn exLinalgQuatIdentity() -> string {
+  let mut out = "";
+  let q = linalg::quatIdentity[f64]();
+  out += "${q.x} ${q.y} ${q.z} ${q.w}";
+  out += "\n";
+  out
+}
+
+fn exLinalgQuatFromAxisAngle() -> string {
+  let mut out = "";
+  let q = linalg::quatFromAxisAngle(linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 1.0 }, 0.0);
+  out += "${q.x} ${q.w}";
+  out += "\n";
+  out
+}
+
+fn exLinalgAabbUnion() -> string {
+  let mut out = "";
+  let a = linalg::Aabb[f64] {
+    min: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+    max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+  };
+  let b = linalg::Aabb[f64] {
+    min: linalg::Vec3[f64] { x: -2.0, y: 0.5, z: 0.0 },
+    max: linalg::Vec3[f64] { x: 0.5, y: 3.0, z: 1.0 },
+  };
+  let u = linalg::aabbUnion(a, b);
+  out += "${u.min.x} ${u.max.x} ${u.max.y}";
+  out += "\n";
+  out
+}
+
+fn exLinalgAabbContains() -> string {
+  let mut out = "";
+  let b = linalg::Aabb[f64] {
+    min: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+    max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+  };
+  let inside = linalg::aabbContains(b, linalg::Vec3[f64] { x: 1.0, y: 0.5, z: 0.5 });
+  let outside = linalg::aabbContains(b, linalg::Vec3[f64] { x: 1.5, y: 0.5, z: 0.5 });
+  out += "${inside} ${outside}";
+  out += "\n";
+  out
+}
+
+fn exLinalgAabbRayHit() -> string {
+  let mut out = "";
+  let b = linalg::Aabb[f64] {
+    min: linalg::Vec3[f64] { x: -1.0, y: -1.0, z: -1.0 },
+    max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+  };
+  let r = linalg::Ray[f64] {
+    origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+    dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+  };
+  let hit = linalg::aabbRayHit(r, b);
+  let miss = linalg::aabbRayHit(
+    linalg::Ray[f64] {
+      origin: linalg::Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
+      dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+    },
+    b,
+  );
+  out += "${hit.isSome()} ${miss.isSome()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgSphereContains() -> string {
+  let mut out = "";
+  let s = linalg::Sphere[f64] { center: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, radius: 2.0 };
+  let on = linalg::sphereContains(s, linalg::Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 });
+  let off = linalg::sphereContains(s, linalg::Vec3[f64] { x: 3.0, y: 0.0, z: 0.0 });
+  out += "${on} ${off}";
+  out += "\n";
+  out
+}
+
+fn exLinalgSphereRayHit() -> string {
+  let mut out = "";
+  let s = linalg::Sphere[f64] { center: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, radius: 2.0 };
+  let r = linalg::Ray[f64] {
+    origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+    dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+  };
+  let t = linalg::sphereRayHit(r, s);
+  out += "${t.isSome()}";
+  out += "\n";
+  out
+}
+
+fn exLinalgF32ToF16Bits() -> string {
+  let mut out = "";
+  let one = linalg::f32ToF16Bits(1.0);
+  let inf = linalg::f32ToF16Bits(100000.0);
+  out += "${one} ${inf}";
+  out += "\n";
+  out
+}
+
+fn exLinalgF16BitsToF32() -> string {
+  let mut out = "";
+  let v = linalg::f16BitsToF32(0x3C00);
+  let sub = linalg::f16BitsToF32(0x0001);
+  out += "${v} ${sub}";
+  out += "\n";
+  out
+}
+
 fn main() -> i32 {
   let s = test::suiteNew();
   let s = check(
@@ -434,6 +1037,89 @@ fn main() -> i32 {
   let s = check(s, "random::restore", "574\n283\n283\n", exRandomRngRestore());
   let s = check(s, "simd::f32x4Splat", "2.0 2.0 2.0 2.0\n1.0 4.0 9.0 16.0\n", exSimdSplat());
   let s = check(s, "simd::storeF32x4", "11.0 22.0 33.0 44.0\n", exSimdWindows());
+  let s = check(s, "linalg::Vec2Dot", "25.0\n", exLinalgVec2Dot());
+  let s = check(s, "linalg::Vec2LengthSq", "25.0\n", exLinalgVec2LengthSq());
+  let s = check(s, "linalg::Vec2Length", "5.0\n", exLinalgVec2Length());
+  let s = check(s, "linalg::Vec2Normalize", "0.0 1.0\n0.0\n", exLinalgVec2Normalize());
+  let s = check(s, "linalg::Vec2Lerp", "2.0 4.0\n", exLinalgVec2Lerp());
+  let s = check(s, "linalg::Vec2Distance", "5.0\n", exLinalgVec2Distance());
+  let s = check(s, "linalg::Vec3Dot", "32.0\n", exLinalgVec3Dot());
+  let s = check(s, "linalg::Vec3Cross", "0.0 0.0 1.0\n", exLinalgVec3Cross());
+  let s = check(s, "linalg::Vec3LengthSq", "9.0\n", exLinalgVec3LengthSq());
+  let s = check(s, "linalg::Vec3Length", "3.0\n", exLinalgVec3Length());
+  let s = check(s, "linalg::Vec3Normalize", "0.6 0.0 0.8\n", exLinalgVec3Normalize());
+  let s = check(s, "linalg::Vec3Lerp", "3.0 4.0 5.0\n", exLinalgVec3Lerp());
+  let s = check(s, "linalg::Vec3Distance", "7.0\n", exLinalgVec3Distance());
+  let s = check(s, "linalg::Vec3Reflect", "1.0 1.0 0.0\n", exLinalgVec3Reflect());
+  let s = check(s, "linalg::Vec4Dot", "30.0\n", exLinalgVec4Dot());
+  let s = check(s, "linalg::Vec4LengthSq", "9.0\n", exLinalgVec4LengthSq());
+  let s = check(s, "linalg::Vec4Length", "3.0\n", exLinalgVec4Length());
+  let s = check(s, "linalg::Vec4Normalize", "0.6 0.8\n", exLinalgVec4Normalize());
+  let s = check(s, "linalg::Vec4Lerp", "0.5 2.0\n", exLinalgVec4Lerp());
+  let s = check(s, "linalg::Mat3MulVec", "2.0 3.0 4.0\n", exLinalgMat3MulVec());
+  let s = check(s, "linalg::Mat3Det", "24.0\n", exLinalgMat3Det());
+  let s = check(s, "linalg::Mat3Transpose", "2.0 3.0 6.0\n", exLinalgMat3Transpose());
+  let s = check(s, "linalg::Mat3InverseOr", "4.0 2.0 1.0\n", exLinalgMat3InverseOr());
+  let s = check(
+    s,
+    "linalg::Mat3ToQuat",
+    "0.0 0.0 0.7071067811865475 0.7071067811865476\n",
+    exLinalgMat3ToQuat(),
+  );
+  let s = check(s, "linalg::Mat4MulVec4", "1.0 2.0 3.0 1.0\n", exLinalgMat4MulVec4());
+  let s = check(s, "linalg::Mat4MulPoint3", "11.0 1.0 1.0\n", exLinalgMat4MulPoint3());
+  let s = check(s, "linalg::Mat4MulDir3", "2.0 0.0 0.0\n", exLinalgMat4MulDir3());
+  let s = check(s, "linalg::Mat4Det", "24.0\n", exLinalgMat4Det());
+  let s = check(s, "linalg::Mat4Transpose", "1.0 2.0 3.0 0.0\n", exLinalgMat4Transpose());
+  let s = check(s, "linalg::Mat4InverseOr", "0.0 0.0 0.0\n", exLinalgMat4InverseOr());
+  let s = check(s, "linalg::Mat4ToMat3", "2.0 3.0 4.0\n", exLinalgMat4ToMat3());
+  let s = check(s, "linalg::QuatConjugate", "-1.0 -2.0 -3.0 4.0\n", exLinalgQuatConjugate());
+  let s = check(s, "linalg::QuatLengthSq", "30.0\n", exLinalgQuatLengthSq());
+  let s = check(s, "linalg::QuatLength", "3.0\n", exLinalgQuatLength());
+  let s = check(s, "linalg::QuatNormalize", "0.6 0.8\n", exLinalgQuatNormalize());
+  let s = check(
+    s,
+    "linalg::QuatInverseOr",
+    "-0.03333333333333333 0.13333333333333333\n",
+    exLinalgQuatInverseOr(),
+  );
+  let s = check(s, "linalg::QuatRotate", "1.0 2.0 3.0\n", exLinalgQuatRotate());
+  let s = check(
+    s,
+    "linalg::QuatSlerp",
+    "0.0 0.0 0.7071067811865475 0.7071067811865475\n",
+    exLinalgQuatSlerp(),
+  );
+  let s = check(s, "linalg::QuatToMat3", "1.0 1.0 1.0\n", exLinalgQuatToMat3());
+  let s = check(s, "linalg::Mat3Identity", "1.0 1.0 1.0\n", exLinalgMat3Identity());
+  let s = check(s, "linalg::Mat3Scaling", "2.0 3.0 4.0\n", exLinalgMat3Scaling());
+  let s = check(s, "linalg::Mat4Identity", "1.0 1.0 1.0 1.0\n", exLinalgMat4Identity());
+  let s = check(s, "linalg::Mat4Translate", "5.0 6.0 7.0\n", exLinalgMat4Translate());
+  let s = check(s, "linalg::Mat4Scaling", "2.0 3.0 4.0\n", exLinalgMat4Scaling());
+  let s = check(s, "linalg::Mat4RotateX", "1.0 1.0\n", exLinalgMat4RotateX());
+  let s = check(s, "linalg::Mat4RotateY", "1.0 1.0\n", exLinalgMat4RotateY());
+  let s = check(s, "linalg::Mat4RotateZ", "1.0 1.0\n", exLinalgMat4RotateZ());
+  let s = check(s, "linalg::Mat4RotateAxis", "1.0\n", exLinalgMat4RotateAxis());
+  let s = check(s, "linalg::Mat4FromEulerXYZ", "1.0 1.0\n", exLinalgMat4FromEulerXYZ());
+  let s = check(s, "linalg::Mat4LookAt", "0.0 0.0 0.0\n", exLinalgMat4LookAt());
+  let s = check(
+    s,
+    "linalg::Mat4Perspective",
+    "1.0000000000000002 -2.0 -3.0 -1.0\n",
+    exLinalgMat4Perspective(),
+  );
+  let s = check(s, "linalg::Mat4Ortho", "1.0 1.0 -1.0 1.0\n", exLinalgMat4Ortho());
+  let s = check(s, "linalg::Mat4FromQuat", "1.0 4.0 5.0 6.0\n", exLinalgMat4FromQuat());
+  let s = check(s, "linalg::Mat4FromMat3", "2.0 1.0 1.0\n", exLinalgMat4FromMat3());
+  let s = check(s, "linalg::QuatIdentity", "0.0 0.0 0.0 1.0\n", exLinalgQuatIdentity());
+  let s = check(s, "linalg::QuatFromAxisAngle", "0.0 1.0\n", exLinalgQuatFromAxisAngle());
+  let s = check(s, "linalg::AabbUnion", "-2.0 1.0 3.0\n", exLinalgAabbUnion());
+  let s = check(s, "linalg::AabbContains", "true false\n", exLinalgAabbContains());
+  let s = check(s, "linalg::AabbRayHit", "true false\n", exLinalgAabbRayHit());
+  let s = check(s, "linalg::SphereContains", "true false\n", exLinalgSphereContains());
+  let s = check(s, "linalg::SphereRayHit", "true\n", exLinalgSphereRayHit());
+  let s = check(s, "linalg::F32ToF16Bits", "15360 31744\n", exLinalgF32ToF16Bits());
+  let s = check(s, "linalg::F16BitsToF32", "1.0 5.9604645e-8\n", exLinalgF16BitsToF32());
   if test::failed(s) {
     println(test::report(s));
   }

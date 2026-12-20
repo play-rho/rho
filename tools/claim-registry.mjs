@@ -8556,4 +8556,174 @@ fn decodePrefix(wire: Bytes) -> Option[i32] {
   ["mut/mut-param-caller-let-ok", 'fn fill(mut xs: Array[i32], v: i32) -> i32 {\n  xs[0] = v;\n  return xs.get(0);\n}\nfn main() -> i32 {\n  let xs = [0];\n  return fill(xs, 7) + xs.get(0);\n}\n', "", 14],
   ["mut/for-mut-and-readers-let-ok", 'fn build() -> Map[string, i32] {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  return m;\n}\nfn main() -> i32 {\n  let rows = [[0], [0]];\n  let m = build();\n  let mut read = 0;\n  for (k, v) in m {\n    read += v + k.len();\n  }\n  for mut r in rows {\n    r.set(0, 9);\n  }\n  return read * 10 + rows.get(0).get(0) + m.get("a").unwrapOr(0);\n}\n', "", 30],
 
+  // ---- std/linalg ----
+  // The unit compiled as a real multi-file program through the std scope:
+  // the acceptance loop's zero-allocation claim (the checksum pins the
+  // walk bit-for-bit; the leak check pins the flatness), the exact
+  // algebraic inverse's identity law, the quaternion sandwich's exact
+  // laws, and the ray-hit table.
+  ["linalg/transform-loop-zeroalloc", "STDDEP " + `import "std/linalg";
+import "std/math";
+
+fn main() -> i32 {
+  let rotZ = linalg::mat4FromEulerXYZ(0.0, 0.0, math::pi() / 2.0);
+  let m64 = rotZ * linalg::mat4Translate(1.0, 2.0, 3.0);
+  let m = linalg::Mat4[f32] {
+    m00: m64.m00 as f32, m10: m64.m10 as f32, m20: m64.m20 as f32, m30: m64.m30 as f32,
+    m01: m64.m01 as f32, m11: m64.m11 as f32, m21: m64.m21 as f32, m31: m64.m31 as f32,
+    m02: m64.m02 as f32, m12: m64.m12 as f32, m22: m64.m22 as f32, m32: m64.m32 as f32,
+    m03: m64.m03 as f32, m13: m64.m13 as f32, m23: m64.m23 as f32, m33: m64.m33 as f32,
+  };
+  let n = 100000;
+  let mut pts: Array[f32] = Array.new(n * 3, fn(i: i32) -> f32 {
+    ((i % 7) - 3) as f32 * 0.5
+  });
+  let mut i = 0;
+  let mut sum = 0.0;
+  while i + 3 <= n * 3 {
+    let v = linalg::Vec3[f32] { x: pts[i], y: pts[i + 1], z: pts[i + 2] };
+    let t = m.mulPoint3(v);
+    pts[i] = t.x;
+    pts[i + 1] = t.y;
+    pts[i + 2] = t.z;
+    sum += t.x as f64;
+    sum += t.y as f64;
+    sum += t.z as f64;
+    i += 3;
+  }
+  println("loop=\${sum} first=\${pts[0]} \${pts[1]} \${pts[2]} last=\${pts[n * 3 - 3]} \${pts[n * 3 - 2]} \${pts[n * 3 - 1]}");
+  0
+}
+`, "loop=199999.5 first=-1.0 -0.5 2.5 last=-3.5 2.0 1.5\n", 0],
+  ["linalg/inverse-identity-bits", "STDDEP " + `import "std/linalg";
+
+fn main() -> i32 {
+  let m3 = linalg::mat3Scaling(2.0, 4.0, 8.0);
+  let i3 = m3.inverseOr(linalg::mat3Identity[f64]());
+  if ((i3 * m3) == linalg::mat3Identity[f64]()) != true { return 1; }
+  if ((m3 * i3) == linalg::mat3Identity[f64]()) != true { return 2; }
+  let row = linalg::Mat3[f64] {
+    m00: 1.0, m10: 2.0, m20: 3.0,
+    m01: 2.0, m11: 4.0, m21: 6.0,
+    m02: 0.5, m12: 1.0, m22: 1.5,
+  };
+  if row.det() != 0.0 { return 3; }
+  if row.inverseOr(m3).m00 != 2.0 { return 4; }
+  let t4 = linalg::mat4Translate(2.0, 4.0, 6.0);
+  let i4 = t4.inverseOr(linalg::mat4Identity[f64]());
+  if ((i4 * t4) == linalg::mat4Identity[f64]()) != true { return 5; }
+  if i4.m03 != -2.0 { return 6; }
+  let sing = linalg::Mat4[f64] {
+    m00: 1.0, m10: 0.0, m20: 0.0, m30: 0.0,
+    m01: 0.0, m11: 1.0, m21: 0.0, m31: 0.0,
+    m02: 1.0, m12: 2.0, m22: 3.0, m32: 0.0,
+    m03: 2.0, m13: 4.0, m23: 6.0, m33: 0.0,
+  };
+  if sing.det() != 0.0 { return 7; }
+  if sing.inverseOr(t4).m03 != 2.0 { return 8; }
+  0
+}
+`, "", 0],
+  ["linalg/quat-sandwich-exact", "STDDEP " + `import "std/linalg";
+
+fn main() -> i32 {
+  let id = linalg::quatIdentity[f64]();
+  let p = linalg::Vec3[f64] { x: 1.0, y: -2.0, z: 3.5 };
+  let same = id.rotate(p);
+  if same.x != 1.0 || same.y != -2.0 || same.z != 3.5 { return 1; }
+  // The double cover: -q rotates like q.
+  let q = linalg::Quat[f64] { x: 0.5, y: -0.5, z: 0.5, w: 0.5 };
+  let a = q.rotate(p);
+  let b = (-q).rotate(p);
+  if a.x != b.x || a.y != b.y || a.z != b.z { return 2; }
+  // The conjugate applied twice is the identity, and q * q^-1 is exactly
+  // the identity quaternion for the unit q.
+  let cc = q.conjugate().conjugate();
+  if cc.x != q.x || cc.w != q.w { return 3; }
+  let inv = q.inverseOr(id);
+  let unit = q * inv;
+  if unit.x != 0.0 || unit.y != 0.0 || unit.z != 0.0 { return 4; }
+  if unit.w != 1.0 { return 5; }
+  // Hamilton composition applies the right operand first: (q1 * q2).rotate(p)
+  // equals q1.rotate(q2.rotate(p)) for these exact halves.
+  let q1 = linalg::Quat[f64] { x: 0.5, y: 0.5, z: 0.5, w: 0.5 };
+  let q2 = linalg::Quat[f64] { x: -0.5, y: 0.5, z: -0.5, w: 0.5 };
+  let lhs = (q1 * q2).rotate(p);
+  let rhs = q1.rotate(q2.rotate(p));
+  if lhs.x != rhs.x || lhs.y != rhs.y || lhs.z != rhs.z { return 6; }
+  // slerp endpoints are bit-exact through the flip law.
+  let s0 = id.slerp(q2, 0.0);
+  if s0.x != id.x || s0.w != id.w { return 7; }
+  let s1 = id.slerp(-q2, 1.0);
+  if s1.x != q2.x || s1.w != q2.w { return 8; }
+  0
+}
+`, "", 0],
+  ["linalg/ray-hit-table", "STDDEP " + `import "std/linalg";
+
+fn main() -> i32 {
+  let box3 = linalg::Aabb[f64] {
+    min: linalg::Vec3[f64] { x: -1.0, y: -1.0, z: -1.0 },
+    max: linalg::Vec3[f64] { x: 1.0, y: 1.0, z: 1.0 },
+  };
+  let ray = linalg::Ray[f64] {
+    origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 5.0 },
+    dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+  };
+  match linalg::aabbRayHit(ray, box3) {
+    Option::Some(t) => {
+      if t != 4.0 { return 1; }
+    },
+    Option::None => { return 2; },
+  }
+  let side = linalg::Ray[f64] {
+    origin: linalg::Vec3[f64] { x: 5.0, y: 0.0, z: 5.0 },
+    dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+  };
+  match linalg::aabbRayHit(side, box3) {
+    Option::None => {},
+    Option::Some(_) => { return 3; },
+  }
+  let inside = linalg::Ray[f64] {
+    origin: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 },
+    dir: linalg::Vec3[f64] { x: 1.0, y: 0.0, z: 0.0 },
+  };
+  match linalg::aabbRayHit(inside, box3) {
+    Option::Some(t) => {
+      if t != 0.0 { return 4; }
+    },
+    Option::None => { return 5; },
+  }
+  let sph = linalg::Sphere[f64] { center: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 }, radius: 2.0 };
+  match linalg::sphereRayHit(ray, sph) {
+    Option::Some(t) => {
+      if t != 3.0 { return 6; }
+    },
+    Option::None => { return 7; },
+  }
+  match linalg::sphereRayHit(inside, sph) {
+    Option::Some(t) => {
+      if t != 2.0 { return 8; }
+    },
+    Option::None => { return 9; },
+  }
+  let miss = linalg::Ray[f64] {
+    origin: linalg::Vec3[f64] { x: 0.0, y: 5.0, z: 5.0 },
+    dir: linalg::Vec3[f64] { x: 0.0, y: 0.0, z: -1.0 },
+  };
+  match linalg::sphereRayHit(miss, sph) {
+    Option::None => {},
+    Option::Some(_) => { return 10; },
+  }
+  if linalg::sphereContains(sph, linalg::Vec3[f64] { x: 2.0, y: 0.0, z: 0.0 }) != true { return 11; }
+  if linalg::sphereContains(sph, linalg::Vec3[f64] { x: 2.5, y: 0.0, z: 0.0 }) != false { return 12; }
+  let un = linalg::aabbUnion(box3, linalg::Aabb[f64] {
+    min: linalg::Vec3[f64] { x: 0.0, y: -3.0, z: 0.0 },
+    max: linalg::Vec3[f64] { x: 3.0, y: 2.0, z: 4.0 },
+  });
+  if un.min.x != -1.0 || un.min.y != -3.0 || un.max.z != 4.0 { return 13; }
+  0
+}
+`, "", 0],
+
 ];
