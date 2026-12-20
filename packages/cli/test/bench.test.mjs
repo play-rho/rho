@@ -525,7 +525,7 @@ describe("rho bench — the pure decisions (dist/benchcmd.js)", () => {
       minMs: 1.25,
       medianMs: 1.5,
     });
-    assert.equal(benchcmd.parseBenchLine("k: batches=1 iters=1 min=-2.5e-3ms median=0ms").minMs, -0.0025);
+    assert.equal(benchcmd.parseBenchLine("k: batches=1 iters=1 min=2.5e-3ms median=0ms").minMs, 0.0025);
     assert.equal(benchcmd.parseBenchLine("k: batches=1 iters=1 min=NaNms median=1ms"), "malformed");
     assert.equal(benchcmd.parseBenchLine("k: batches=1 iters=1 min=Infinityms median=1ms"), "malformed");
     assert.equal(benchcmd.parseBenchLine("k: batches=1 iters=1 min=-1.0ms median=1ms"), "malformed", "a negative span is a broken clock, not a measurement");
