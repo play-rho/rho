@@ -5,7 +5,7 @@
 // the transcendental paths against the JS twin's same-formula values
 // (quarter turns, slerp, perspective), the ray-hit tables, and the half
 // float corners — every value recomputed on the JS side
-// (tools/std.test.mjs), one line per case. The 100 000-vertex transform
+// (tools/std-tests-nn.test.mjs), one line per case. The 100 000-vertex transform
 // loop closes the driver: its IR allocates nothing (the JS side scans the
 // compiled IR) and the run ends with zero live objects.
 import "../linalg";

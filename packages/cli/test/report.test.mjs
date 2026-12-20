@@ -86,6 +86,40 @@ function lebLength(n) {
   return len;
 }
 
+/**
+ * The encoded weight of the custom section named `wanted`: id byte, size
+ * prefix, and the payload (the name field included). The other custom
+ * sections share id 0, so the walk matches by name; undefined when the
+ * module carries none.
+ */
+function customSectionEncoded(wasm, wanted) {
+  const readU32 = (p) => {
+    let result = 0;
+    let shift = 0;
+    let at = p;
+    for (;;) {
+      const byte = wasm[at++];
+      result |= (byte & 0x7f) << shift;
+      if ((byte & 0x80) === 0) break;
+      shift += 7;
+    }
+    return [result >>> 0, at];
+  };
+  let p = 8;
+  while (p < wasm.length) {
+    const id = wasm[p++];
+    const [size, after] = readU32(p);
+    const prefix = after - p;
+    if (id === 0) {
+      const [nameLen, nameAfter] = readU32(after);
+      const name = wasm.subarray(nameAfter, nameAfter + nameLen).toString("utf8");
+      if (name === wanted) return 1 + prefix + size;
+    }
+    p = after + size;
+  }
+  return undefined;
+}
+
 /** The `fn <name> <bytes> bytes; kept: <chain>` lines of a report text. */
 function fnLines(text) {
   return [...text.matchAll(/^fn (\S+) (\d+) bytes; kept: (.+)$/gm)].map((m) => ({
@@ -262,6 +296,53 @@ describe("rho build --report: the report's bytes sum to the module the command w
       const missing = rho("build", join(dir, "app.rho"), "-o", join(dir, "d.wasm"), "--report=nowhere.txt", "--compare", join(dir, "nope.txt"));
       assert.equal(missing.status, 1);
       assert.match(missing.stderr, /--compare cannot read/);
+    });
+  });
+});
+
+describe("rho build --report: the rho_debug section's measurement", () => {
+  it("an instrumented build prints the section's size against the code section", async () => {
+    await inScratch(async (dir) => {
+      writeFileSync(
+        join(dir, "rho.toml"),
+        '[package]\nname = "rep"\n\n[build]\ndebug = "full"\n',
+      );
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(
+        join(dir, "src", "main.rho"),
+        `fn main() -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < 3 {
+    total += i * 10;
+    i += 1;
+  }
+  total
+}
+`,
+      );
+      const out = join(dir, "app.wasm");
+      const run = rho("build", dir, "-o", out, "--report");
+      assert.equal(run.status, 0, run.stderr);
+      const text = run.stdout;
+      const line = /^rho_debug section (\d+) bytes \((\d+) frames, (\d+) locals, (\d+) steps\) against code section (\d+) bytes$/m.exec(text);
+      assert.ok(line, `the report prints the section line: ${text}`);
+      const wasm = readFileSync(out);
+      assert.equal(Number(line[1]), customSectionEncoded(wasm, "rho_debug"), "the printed bytes are the section's encoded weight");
+      assert.equal(Number(line[5]), decodeSections(wasm)[10].encoded, "the against figure is the code section's encoded size");
+      // The frames the section spells are the kept functions' only: never
+      // more than the bodies in the code section.
+      const bodies = Number(/code section \d+ bytes in (\d+) bodies/.exec(text)[1]);
+      assert.ok(Number(line[2]) > 0 && Number(line[2]) <= bodies, `frames ${line[2]} sit within the ${bodies} kept bodies`);
+    });
+  });
+
+  it("a plain build prints no section line", async () => {
+    await inScratch(async (dir) => {
+      writeFileSync(join(dir, "app.rho"), "fn main() -> i32 {\n  0\n}\n");
+      const run = rho("build", join(dir, "app.rho"), "-o", join(dir, "app.wasm"), "--report");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(/^rho_debug section /m.test(run.stdout), false, "no section, no line");
     });
   });
 });

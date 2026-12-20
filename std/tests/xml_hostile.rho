@@ -5,7 +5,7 @@
 // positioned inside the input it names. The named recovery messages are
 // pinned word-for-word from crafted inputs, and the deep-nesting law
 // (10,000 nested tags, 10,000 stray '<') rides the same flat loop.
-// tools/std.test.mjs asserts the exact count lines.
+// tools/std-tests-core.test.mjs asserts the exact count lines.
 import "../text";
 import "../xml";
 

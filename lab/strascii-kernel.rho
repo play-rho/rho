@@ -1,0 +1,87 @@
+// Lab kernel (strascii lane): text scanning over an ASCII and a UTF-8
+// document — the workload shape the string header's ASCII flag serves.
+//
+// Two documents are built once per main() call by repeating one line each:
+// an all-ASCII line, and a line seeded with two-, three- and four-byte
+// characters. Two scanning laws run over each document:
+//
+// - scanChars: one `chars()` snapshot per scan, then a full walk of the
+//   snapshot counting a target character — the idiom std/text's functions
+//   use. The snapshot build is where the flag bites: the decode walk runs
+//   the full continuation-byte machinery per byte, the flagged byte loop
+//   loads one byte per step and pushes.
+// - scanFor: `for c in s`. At the pair this A/B measures (bfecaa51^ vs
+//   bfecaa51) the loop materializes the same chars() snapshot at entry and
+//   iterates the array, so it rides the flag's snapshot fast path exactly
+//   like scanChars does; the decode_at-per-byte loop that never touches the
+//   flag is today's tip shape, measured by the charAt twins in the harness
+//   instead. This leg is the mixed-workload view, not a control — the
+//   pair's no-regression control is the UTF-8-heavy document, whose flag is
+//   clear on both compilers.
+//
+// Element access spells `.get(i)` and the arithmetic binds each character to
+// a local before casting — the spellings every compiler from the flag's
+// landing (bfecaa51) and one commit before it accepts, so the A/B harness can
+// compile this one file on both sides. The checksums fold each leg's counts
+// and the documents' byte lengths — exact integers, order-free.
+// `lab/strascii-ab.mjs` times the base and post compilers on this file and
+// asserts the printed lines equal before timing.
+
+fn scanChars(s: string) -> i64 {
+  let cs = s.chars();
+  let n = cs.len();
+  let mut i = 0;
+  let mut hits: i64 = 0;
+  while i < n {
+    let c = cs.get(i);
+    if c == 'o' {
+      hits += 1;
+    }
+    i += 1;
+  }
+  hits + n as i64
+}
+
+fn scanFor(s: string) -> i64 {
+  let mut acc: i64 = 0;
+  let mut k: i64 = 0;
+  for c in s {
+    let v = c as i32;
+    acc += v as i64;
+    k += 1;
+  }
+  acc + k * 7
+}
+
+fn buildDoc(line: string, lines: i32) -> string {
+  let mut doc = "";
+  let mut k = 0;
+  while k < lines {
+    doc += line;
+    k += 1;
+  }
+  doc
+}
+
+fn main() -> i32 {
+  let ascii = buildDoc("the quick brown fox jumps over the lazy dog\n", 93);
+  let mixed = buildDoc("héllo wörld ☃ smiles 😀 more\n", 93);
+  let mut a1: i64 = 0;
+  let mut a2: i64 = 0;
+  let mut f1: i64 = 0;
+  let mut f2: i64 = 0;
+  let mut r = 0;
+  while r < 3000 {
+    let c1 = ascii;
+    let c2 = mixed;
+    a1 += scanChars(c1);
+    a2 += scanChars(c2);
+    f1 += scanFor(ascii);
+    f2 += scanFor(mixed);
+    r += 1;
+  }
+  println("chars ${a1} ${a2}");
+  println("for ${f1} ${f2}");
+  println("lens ${ascii.len()} ${mixed.len()}");
+  0
+}

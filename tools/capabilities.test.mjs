@@ -11,19 +11,25 @@
 import { resolverTarget } from "./import-resolver.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   compileProject,
+  hostGroupLabel,
+  HOST_GROUP_NAMES,
   instantiateRho,
   readRhoAbi,
   readRhoAbiFeatures,
   run,
+  WASM_FEATURES,
 } from "../packages/compiler/dist/src/index.js";
+import { BOUND_HOST_GROUPS } from "../packages/playground/dist/src/core.js";
 import {
+  ENGINE_GRID,
   engineCross,
+  playgroundMarking,
   renderCapabilitiesPage,
   stdUnits,
   unitCapabilities,
@@ -37,7 +43,7 @@ import {
 const root = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(root, "std");
 
-/** The std-resolving compile the CLI and tools/std.test.mjs both spell. */
+/** The std-resolving compile the CLI and the std tests both spell. */
 const resolveStd = (path, importingFile) => {
   try {
     return readFileSync(resolverTarget(path, importingFile), "utf8");
@@ -487,5 +493,87 @@ describe("capabilities: the page's engine cross is the probes' own answers", () 
         `the page's engine section lacks the verdict line for ${row.engine}`,
       );
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The playground marking (todo 34's last bullet): the per-unit index the
+// std picker badges, generated from the same rows this file already holds —
+// the engine grid's browser row for the tiers, the playground run path's
+// own binding set for the host groups. The generator lives beside the
+// page's (tools/capabilities-page.mjs); the site's prepare step renders it
+// into app/data/generated/std-capabilities.ts and the playground bundle
+// imports that module.
+// ---------------------------------------------------------------------------
+
+const BROWSER_ROW = ENGINE_GRID.find((engine) => engine.name.startsWith("Chrome"));
+if (BROWSER_ROW === undefined) throw new Error("the engine grid carries no Chrome row");
+const MARKING_ROWS = stdUnits().map(unitCapabilities);
+const MARKING = playgroundMarking(MARKING_ROWS, BROWSER_ROW.probes, BOUND_HOST_GROUPS);
+
+/** The page's label vocabulary: the tier names plus the groups' short names. */
+const MARKING_LABELS = new Set([...WASM_FEATURES, ...HOST_GROUP_NAMES.map(hostGroupLabel)]);
+
+describe("capabilities: the playground marking's content law", () => {
+  it("answers, per unit, the browser-refused tiers plus the unbound host groups", () => {
+    const bound = new Set(BOUND_HOST_GROUPS);
+    for (const row of MARKING_ROWS) {
+      const expected = [
+        ...row.features.filter((tier) => BROWSER_ROW.probes[tier] !== true),
+        ...row.hostGroups.filter((group) => !bound.has(group)).map(hostGroupLabel),
+      ];
+      assert.deepEqual(
+        MARKING[row.unit],
+        expected,
+        `the marking for \`${row.unit}\` drifted from the cross of the browser row and the binding set`,
+      );
+    }
+  });
+
+  it("the three units the playground cannot bind name their host group; the simd units run", () => {
+    // The binding set carries the clock, canvas and audio groups, so the
+    // stream, console and crypto units are exactly the ones the browser
+    // playground refuses at instantiate — and the badge names the group the
+    // refusal names. The simd rows run: the committed browser row answers
+    // yes to the tier, so no unit is refused by tier today.
+    assert.deepEqual(MARKING.io, ["stream"]);
+    assert.deepEqual(MARKING.log, ["console"]);
+    assert.deepEqual(MARKING.securerandom, ["crypto"]);
+    for (const unit of ["image", "nn", "simd", "canvas", "clock", "webaudio", "arrays", "json"]) {
+      assert.deepEqual(MARKING[unit], [], `${unit} must read runnable-here`);
+    }
+  });
+
+  it("labels stay in the page's own vocabulary, and every unit row is answered", () => {
+    const units = stdUnits();
+    assert.deepEqual(Object.keys(MARKING), units, "one answer per unit row, in the page's order");
+    for (const [unit, missing] of Object.entries(MARKING)) {
+      for (const label of missing) {
+        assert.ok(
+          MARKING_LABELS.has(label),
+          `the marking for ${unit} names '${label}', which is no capability column`,
+        );
+      }
+    }
+  });
+
+  it("the binding set is exactly the groups a page-side run binds", () => {
+    // The marking's truth rides this constant matching hostRunOptions'
+    // three groups; the playground package's core test pins the run
+    // behavior both ways, this pin the set's exact shape.
+    assert.deepEqual([...BOUND_HOST_GROUPS].sort(), ["rho_canvas", "rho_clock", "rho_webaudio"]);
+  });
+});
+
+describe("capabilities: the generated playground index's freshness", () => {
+  // The generated module exists once the site has been prepared (any root
+  // build); standalone runs without one skip, the way the shipped-units pin
+  // does. The law is the capability page's own: the file cannot drift from
+  // the tree.
+  const generated = new URL("../packages/site/app/data/generated/std-capabilities.ts", import.meta.url);
+  it("app/data/generated/std-capabilities.ts matches the render exactly", { skip: !existsSync(generated) ? "no site build yet" : false }, async () => {
+    const module = await import(generated.href);
+    assert.deepEqual(module.STD_CAPABILITIES, MARKING);
+    assert.equal(Object.keys(module.STD_CAPABILITIES).length, stdUnits().length);
   });
 });

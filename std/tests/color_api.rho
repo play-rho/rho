@@ -3,7 +3,7 @@
 // drop), the HSL pair's vectors and its seeded round-trip drift, mix's
 // fixed-point law, the contrast table and ratio, the terminal nearest
 // match, and the alpha pair's Rgba faces — every number
-// recomputed on the JS side (tools/std.test.mjs), one line per case.
+// recomputed on the JS side (tools/std-tests-gfx.test.mjs), one line per case.
 // Zero live objects on exit.
 import "../color";
 

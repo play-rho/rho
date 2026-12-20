@@ -1,5 +1,5 @@
 // std/xml driver: the happy-path token law table, one line per token,
-// pinned line-exactly by tools/std.test.mjs. The hostile half (truncation
+// pinned line-exactly by tools/std-tests-core.test.mjs. The hostile half (truncation
 // sweeps, bad references, deep nesting) lives in xml_hostile.rho.
 import "../xml";
 

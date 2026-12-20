@@ -7,10 +7,10 @@
  * never produce code `rho fmt` would rewrite. Snippets that reference
  * declarations (`impl Trait for Type`) get a minimal prelude; the suite
  * snippet is checked the way a user's project resolves it: its import
- * spells the toolchain's builtin dependency `std/test`, and the resolver
- * serves exactly that path from the repository's real `std/test.rho` —
- * a relative spelling like `../std/test.rho` resolves only inside this
- * repository's checkout and must never come out of a snippet.
+ * spells the toolchain's builtin dependency `std/test`, and the compile
+ * routes it through that dependency over the repository's real
+ * `std/test.rho` — a relative spelling like `../std/test.rho` resolves only
+ * inside this repository's checkout and must never come out of a snippet.
  *
  * The harness itself is pinned by negative cases: an empty body must fail
  * the type check and mangled spacing must fail the formatted-form check,
@@ -67,12 +67,25 @@ const CONTEXTS = {
 
 /**
  * The suite snippet's import does not resolve in a single-file check; it is
- * checked as a project whose resolver serves the repository's std/test.rho
- * — at the one path a user's project resolves the unit by: the builtin
- * dependency spelling `std/test`.
+ * checked as a project whose builtin `std` dependency routes `std/test` to
+ * the repository's real std/test.rho — the dependency route every user's
+ * project resolves the unit by. The resolver answers the rooted candidates
+ * the dependency law probes (the root joined with the path under `std`),
+ * read as-is.
  */
 const PROJECT_CHECKED = new Set(["test suite"]);
-const resolveStdTest = (path) => (path === "std/test" ? stdTestSource : null);
+const STD_ROOT = "/toolchain/std";
+const stdUnits = { "test.rho": stdTestSource };
+const resolveStdTest = (path) => {
+  if (!path.startsWith(`${STD_ROOT}/`)) return null;
+  return stdUnits[path.slice(STD_ROOT.length + 1)] ?? null;
+};
+const suiteProject = {
+  path: "/workspace/scratch/suite.test.rho",
+  resolve: resolveStdTest,
+  scopes: [{ dir: "/workspace/scratch", dependencies: [{ name: "std", root: STD_ROOT, builtin: true }] }],
+  dependencyUnits: new Map([["std", ["test"]]]),
+};
 
 describe("editor snippets against the real compiler", () => {
   it("are wired into the manifest and the published package", () => {
@@ -103,10 +116,7 @@ describe("editor snippets against the real compiler", () => {
       const program = `${context.prelude ?? ""}${context.wrap ? context.wrap(expanded) : expanded}`;
 
       if (PROJECT_CHECKED.has(name)) {
-        const project = checkProject(program, {
-          path: "/workspace/scratch/suite.test.rho",
-          resolve: resolveStdTest,
-        });
+        const project = checkProject(program, suiteProject);
         assert.deepEqual(
           project.diagnostics.map((d) => d.message),
           [],
@@ -149,13 +159,10 @@ describe("editor snippets against the real compiler", () => {
     assert.match(testMain, /^\/\/ title: .+\n/, "the test-main snippet carries the // title: header");
     // Both expansions are checked end to end above (type-check and
     // formatter-canonical form); this one re-checks the suite's compile
-    // through the exact user-side resolver, so a stale spelling cannot
-    // sneak back in while still type-checking against the checkout's own
-    // relative path.
-    const project = checkProject(suite, {
-      path: "/workspace/scratch/suite.test.rho",
-      resolve: resolveStdTest,
-    });
+    // through the exact user-side route, so a stale spelling cannot sneak
+    // back in while still type-checking against the checkout's own relative
+    // path.
+    const project = checkProject(suite, suiteProject);
     assert.deepEqual(
       project.diagnostics.map((d) => d.message),
       [],

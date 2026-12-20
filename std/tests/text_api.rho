@@ -30,7 +30,7 @@ fn showOptS(v: Option[string]) -> string {
 }
 
 // "1"/"0" spelling of a bool, so the ASCII predicate tables print one
-// compact digit per case; tools/std.test.mjs pins the digits.
+// compact digit per case; tools/std-tests-text.test.mjs pins the digits.
 fn flag01(v: bool) -> string {
   if v {
     "1"
@@ -50,7 +50,7 @@ fn showPair(v: Option[(string, string)]) -> string {
 
 // "1"/"0" spelling of isValidUtf8, so the whole validation table prints one
 // compact line per crafted buffer. One helper per sequence width keeps every
-// case's bytes explicit; tools/std.test.mjs holds the mirrored byte list.
+// case's bytes explicit; tools/std-tests-text.test.mjs holds the mirrored byte list.
 fn utf8Flag(b: Bytes) -> string {
   if text.isValidUtf8(b) {
     "1"
@@ -60,7 +60,7 @@ fn utf8Flag(b: Bytes) -> string {
 }
 
 // The bytes of `b` as decimals separated by spaces — utf8Push's appended
-// bytes, mirrored explicitly in tools/std.test.mjs.
+// bytes, mirrored explicitly in tools/std-tests-text.test.mjs.
 fn showBytes(b: Bytes) -> string {
   let mut out = "[";
   for i in 0..b.len() {
@@ -371,7 +371,7 @@ fn main() -> i32 {
   // editDistance: the Levenshtein unit costs — kitten/sitting's classic 3,
   // an empty side answering the other's char count, symmetry, the
   // transposition NOT one operation (ab->ba costs 2), equal strings 0,
-  // multibyte characters one unit each. tools/std.test.mjs recomputes
+  // multibyte characters one unit each. tools/std-tests-text.test.mjs recomputes
   // every line against its JS reference implementation.
   println("ed=${text.editDistance("kitten", "sitting")}");
   println("ed=${text.editDistance("", "abc")}");
@@ -399,7 +399,7 @@ fn main() -> i32 {
   // isValidUtf8: the RFC 3629 boundary table — every valid boundary
   // encoding, every overlong form, both surrogate spellings, above
   // U+10FFFF, invalid leads, truncated tails, bare continuations, and
-  // multibyte content in the interior. tools/std.test.mjs cross-checks
+  // multibyte content in the interior. tools/std-tests-text.test.mjs cross-checks
   // every line against the WHATWG fatal UTF-8 decoder. (This block stays
   // the driver's LAST output: the harness reads its flags as the final
   // 30 lines before the trailing empty line.)

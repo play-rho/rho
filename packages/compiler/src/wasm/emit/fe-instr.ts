@@ -1,0 +1,1439 @@
+// FuncEmitter's instruction dispatcher (emitInstr) as a mixin fragment over funcemitter.ts's core, moved verbatim from wasm/emit.ts; the SIMD narrowing helpers ride it as module-level functions.
+
+import { BLOCK_VOID, CLOSURE_FN_SLOT_OFFSET, OP_BR, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_END, OP_F32_ABS, OP_F32_CEIL, OP_F32_CONST, OP_F32_CONVERT_I32_S, OP_F32_CONVERT_I32_U, OP_F32_CONVERT_I64_S, OP_F32_CONVERT_I64_U, OP_F32_DEMOTE_F64, OP_F32_FLOOR, OP_F32_NEAREST, OP_F32_NEG, OP_F32_REINTERPRET_I32, OP_F32_SQRT, OP_F32_TRUNC, OP_F64_ABS, OP_F64_CEIL, OP_F64_CONST, OP_F64_CONVERT_I32_S, OP_F64_CONVERT_I32_U, OP_F64_CONVERT_I64_S, OP_F64_CONVERT_I64_U, OP_F64_FLOOR, OP_F64_NEAREST, OP_F64_NEG, OP_F64_PROMOTE_F32, OP_F64_REINTERPRET_I64, OP_F64_SQRT, OP_F64_TRUNC, OP_GLOBAL_SET, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_CTZ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_S, OP_I32_POPCNT, OP_I32_REINTERPRET_F32, OP_I32_SHL, OP_I32_SHR_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CLZ, OP_I64_CONST, OP_I64_CTZ, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U, OP_I64_POPCNT, OP_I64_REINTERPRET_F64, OP_I64_SHR_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_RETURN, OP_SELECT, OP_UNREACHABLE, SUB_F32X4_ABS, SUB_F32X4_EXTRACT_LANE, SUB_F32X4_NEG, SUB_F32X4_REPLACE_LANE, SUB_F32X4_SPLAT, SUB_F32X4_SQRT, SUB_I32X4_EXTRACT_LANE, SUB_I32X4_REPLACE_LANE, SUB_I32X4_SPLAT, SUB_I32_TRUNC_SAT_F32_S, SUB_I32_TRUNC_SAT_F32_U, SUB_I32_TRUNC_SAT_F64_S, SUB_I32_TRUNC_SAT_F64_U, SUB_I64_TRUNC_SAT_F32_S, SUB_I64_TRUNC_SAT_F32_U, SUB_I64_TRUNC_SAT_F64_S, SUB_I64_TRUNC_SAT_F64_U, binOpOpcode, loadOp, simdBinOpEnc, storeOp } from "./ops.js";
+import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
+import { EnumType, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, groupTypeMembers, inlineEnumSlotSpan, isInlineEnum, isWeak } from "../../types.js";
+import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRAP, FN_RHO_WEAK_DROP, FN_RHO_WEAK_DUP } from "./ordinals.js";
+import { FuncEmitterCtor } from "./funcemitter.js";
+import { GLOBAL_TRAP_OFFSET } from "./layout.js";
+import { INVERT_CMP, TRAP_STAGE_FUNCS } from "./plan.js";
+import { IrInstr, NarrowLaw, STRING_POOL_BASE, TRAP_KIND_EXTERN, isOverflowCheckedBinop } from "../../ir.js";
+import { covEmitBase, debugStepEmit, overflowChecksEmit, rt, stackEmit, traceEmit } from "./state.js";
+import { emitAllocSiteArg } from "./alloc.js";
+import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
+import { parseGroupArrayHelper } from "../../grouparray.js";
+
+/**
+ * Clamp the i32 sitting on the operand stack into 0..255, using `dst` as
+ * scratch storage. Used by the float-to-byte cast after a saturating
+ * truncation to i32.
+ */
+/**
+ * The narrow-result reduction (the byte masking law generalized): an
+ * unsigned narrow masks its low bits (byte 0xFF, u16 0xFFFF); a signed
+ * narrow sign-extends from its width (the shl/shr_s pair). Runs on whatever
+ * the operand stack holds, leaving the reduced value there.
+ */
+export function emitNarrowReduction(w: ByteWriter, law: NarrowLaw): void {
+  if (!law.signed) {
+    w.byte(OP_I32_CONST).s32(law.bits === 8 ? 255 : 65535);
+    w.byte(OP_I32_AND);
+    return;
+  }
+  const shift = 32 - law.bits;
+  w.byte(OP_I32_CONST).s32(shift);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_CONST).s32(shift);
+  w.byte(OP_I32_SHR_S);
+}
+
+/** The 0..255 row of the general i32 clamp (the byte cast's saturation). */
+export function clamp0To255(w: ByteWriter, dst: number): void {
+  clampI32To(w, dst, 0, 255);
+}
+
+/** Clamp the i32 local `dst` into [lo, hi] with two select pairs (the shape
+ * the float->integer saturations share — see the convert switch's narrow
+ * rows). The value rides in and out of the local. */
+export function clampI32To(w: ByteWriter, dst: number, lo: number, hi: number): void {
+  w.byte(OP_LOCAL_SET).u32(dst);
+  // Low clamp: dst = dst < lo ? lo : dst  (select: cond != 0 picks the first value)
+  w.byte(OP_I32_CONST).s32(lo);
+  w.byte(OP_LOCAL_GET).u32(dst);
+  w.byte(OP_LOCAL_GET).u32(dst);
+  w.byte(OP_I32_CONST).s32(lo);
+  w.byte(OP_I32_LT_S);
+  w.byte(OP_SELECT);
+  w.byte(OP_LOCAL_SET).u32(dst);
+  // High clamp: dst = dst > hi ? hi : dst
+  w.byte(OP_I32_CONST).s32(hi);
+  w.byte(OP_LOCAL_GET).u32(dst);
+  w.byte(OP_LOCAL_GET).u32(dst);
+  w.byte(OP_I32_CONST).s32(hi);
+  w.byte(OP_I32_GT_S);
+  w.byte(OP_SELECT);
+  w.byte(OP_LOCAL_SET).u32(dst);
+}
+
+/** The narrow reduction helpers the convert switch shares with the binop law. */
+export function reduce8Signed(w: ByteWriter): void {
+  w.byte(OP_I32_CONST).s32(24);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_CONST).s32(24);
+  w.byte(OP_I32_SHR_S);
+}
+
+export function reduce16Signed(w: ByteWriter): void {
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_SHR_S);
+}
+
+export function mask8(w: ByteWriter): void {
+  w.byte(OP_I32_CONST).s32(255);
+  w.byte(OP_I32_AND);
+}
+
+export function mask16(w: ByteWriter): void {
+  w.byte(OP_I32_CONST).s32(65535);
+  w.byte(OP_I32_AND);
+}
+
+export function WithInstr<TBase extends FuncEmitterCtor>(Base: TBase) {
+return class extends Base {
+  emitInstr(instr: IrInstr): void {
+    const w = this.w;
+    switch (instr.k) {
+      case "const": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        switch (instr.wasm) {
+          case "i32":
+            w.byte(OP_I32_CONST).s32(Number(instr.value));
+            break;
+          case "i64":
+            w.byte(OP_I64_CONST).s64(
+              typeof instr.value === "bigint" ? instr.value : BigInt(instr.value),
+            );
+            break;
+          case "f32":
+            w.byte(OP_F32_CONST).f32(Number(instr.value));
+            break;
+          case "f64":
+            w.byte(OP_F64_CONST).f64(Number(instr.value));
+            break;
+        }
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "loadStaticString": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        // A plain pointer to the immortal pool object: no call, no allocation.
+        w.byte(OP_I32_CONST).s32(STRING_POOL_BASE + instr.dataOffset);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "concatN": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        for (const piece of instr.pieces) {
+          // Through the slot map like every other operand read: IR local
+          // indices and wasm slots diverge once a value struct's group
+          // takes more than one slot.
+          const slot = this.wIdx(piece);
+          if (slot === undefined) continue;
+          w.byte(OP_LOCAL_GET).u32(slot);
+        }
+        w.byte(OP_CALL).u32(this.concatNArity(instr));
+        // The concat helper allocates its result string — an allocation this
+        // function's code caused (its counter word records it).
+        this.bumpCounters(0);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "allocStruct": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        w.byte(OP_I32_CONST).s32(instr.size);
+        w.byte(OP_I32_CONST).s32(instr.typeId);
+        emitAllocSiteArg(w, instr.site ?? 0);
+        w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        this.bumpCounters(0);
+        w.byte(OP_LOCAL_SET).u32(dst);
+
+        for (const field of instr.fields) {
+          // A value-struct FIELD of a heap struct stores member-wise at the
+          // field's own offsets (the layout laid the members inline there).
+          const srcMembers = this.groupMembers(field.src);
+          if (srcMembers !== undefined) {
+            for (let k = 0; k < srcMembers.length; k++) {
+              const src = this.wIdx(field.src);
+              if (src === undefined) continue;
+              const st = storeOp(srcMembers[k]!.wasm);
+              w.byte(OP_LOCAL_GET).u32(dst);
+              w.byte(OP_LOCAL_GET).u32(src + k);
+              w.byte(st.op).u32(st.align).u32(field.offset + srcMembers[k]!.offset);
+            }
+            continue;
+          }
+          const src = this.wIdx(field.src);
+          if (src === undefined) continue;
+          const st = storeOp(field.wasm);
+          w.byte(OP_LOCAL_GET).u32(dst);
+          w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(st.op).u32(st.align).u32(field.offset);
+          this.zeroIfHeap(field.src);
+        }
+        return;
+      }
+
+      case "allocEnum": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        // The variant rides the type-tag word's high half (`typeId | (variant
+        // << 16)`, see ENUM_VARIANT_SHIFT in types.ts) — one store lays the
+        // whole discriminant down and payload slots start at +12, so an
+        // enum object is `align8(12 + payload)` (16 B for any scalar or
+        // pointer payload) instead of 12 + tag + payload.
+        w.byte(OP_I32_CONST).s32(instr.size);
+        w.byte(OP_I32_CONST).s32((instr.typeId & TYPE_TAG_LOW_MASK) | (instr.variantTag << 16));
+        emitAllocSiteArg(w, instr.site ?? 0);
+        w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        this.bumpCounters(0);
+        w.byte(OP_LOCAL_SET).u32(dst);
+
+        for (const payload of instr.payloads) {
+          const src = this.wIdx(payload.src);
+          if (src === undefined) continue;
+          // A GROUP payload (a value struct, or an inline enum riding a
+          // boxed enum's slot) stores member-wise at the slot's own offsets —
+          // the layout embedded the group's members there, the same rule a
+          // heap struct's value-struct field follows.
+          const srcMembers = this.groupMembers(payload.src);
+          if (srcMembers !== undefined) {
+            for (let k = 0; k < srcMembers.length; k++) {
+              const st = storeOp(srcMembers[k]!.wasm);
+              w.byte(OP_LOCAL_GET).u32(dst);
+              w.byte(OP_LOCAL_GET).u32(src + k);
+              w.byte(st.op).u32(st.align).u32(payload.offset + srcMembers[k]!.offset);
+            }
+            continue;
+          }
+          const st = storeOp(payload.wasm);
+          w.byte(OP_LOCAL_GET).u32(dst);
+          w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(st.op).u32(st.align).u32(payload.offset);
+          this.zeroIfHeap(payload.src);
+        }
+        return;
+      }
+
+      case "loadLocal": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        // A value-struct copy is the group's plain member copies: one
+        // local.get/local.set pair per scalar member, in member order.
+        const members = this.groupMembers(instr.dst);
+        if (members !== undefined) {
+          for (let k = 0; k < members.length; k++) {
+            w.byte(OP_LOCAL_GET).u32(src + k);
+            w.byte(OP_LOCAL_SET).u32(dst + k);
+          }
+          return;
+        }
+        this.pushOperand(instr, instr.src, false);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "dup": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        const weak = isWeak(this.fn.locals[instr.src]!.type);
+        w.byte(OP_LOCAL_GET).u32(src);
+        w.byte(OP_LOCAL_TEE).u32(dst);
+        w.byte(OP_CALL).u32(rt(weak ? FN_RHO_WEAK_DUP : FN_RHO_DUP));
+        this.bumpCounters(1);
+        return;
+      }
+
+      case "dupReg": {
+        const reg = this.wIdx(instr.reg);
+        if (reg === undefined) return;
+        const weak = isWeak(this.fn.locals[instr.reg]!.type);
+        w.byte(OP_LOCAL_GET).u32(reg);
+        w.byte(OP_CALL).u32(rt(weak ? FN_RHO_WEAK_DUP : FN_RHO_DUP));
+        this.bumpCounters(1);
+        return;
+      }
+
+      case "storeLocal": {
+        // An accumulator-chain store is not emitted: the running value stays
+        // on the operand stack (see the skipStore plan entries).
+        if (this.plan.skipStore.has(instr)) return;
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        // A value-struct assignment is the group's plain member copies (the
+        // group value never moves as a unit — there is no unit to move).
+        const members = this.groupMembers(instr.dst);
+        if (members !== undefined) {
+          for (let k = 0; k < members.length; k++) {
+            w.byte(OP_LOCAL_GET).u32(src + k);
+            w.byte(OP_LOCAL_SET).u32(dst + k);
+          }
+          return;
+        }
+        this.pushOperand(instr, instr.src, false);
+        w.byte(OP_LOCAL_SET).u32(dst);
+        if (instr.dst !== instr.src) {
+          this.zeroIfHeap(instr.src);
+        }
+        return;
+      }
+
+      // ------------------------------------------------------------------
+      // Value structs: the group shapes. All three touch non-heap locals
+      // only, and lower to plain local.get/local.set pairs — the zero-heap,
+      // zero-RC performance law of the value lane.
+      // ------------------------------------------------------------------
+
+      case "groupInit": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        for (let k = 0; k < instr.fields.length; k++) {
+          const field = instr.fields[k]!;
+          const src = this.wIdx(field.src);
+          if (src === undefined) continue;
+          w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(OP_LOCAL_SET).u32(dst + k);
+          this.zeroIfHeap(field.src);
+        }
+        return;
+      }
+
+      case "enumInit": {
+        // The inline enum's group assembly: the tag word lands in member 0,
+        // then each payload slot's words copy into the member span the
+        // def's member layout names (a scalar slot is one word; a group
+        // payload copies member-wise from its own consecutive slots).
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        w.byte(OP_I32_CONST).s32(instr.tag);
+        w.byte(OP_LOCAL_SET).u32(dst);
+        const dstType = this.fn.locals[instr.dst]?.type;
+        if (dstType === undefined || dstType.kind !== "enum") return;
+        instr.payloads.forEach((payload, slot) => {
+          const src = this.wIdx(payload.src);
+          if (src === undefined) return;
+          const span = inlineEnumSlotSpan(dstType.def, slot);
+          const srcMembers = this.groupMembers(payload.src);
+          const words = srcMembers !== undefined ? srcMembers.length : 1;
+          for (let k = 0; k < words; k++) {
+            w.byte(OP_LOCAL_GET).u32(src + k);
+            // The destination member slot is declared at the widest
+            // variant's member width; a narrower variant's word reinterprets
+            // to that declared type (the Err payload's tag word sits where
+            // the Ok payload's f32 was laid out).
+            const dstW = groupTypeMembers(dstType)?.[span.start + k]?.wasm;
+            const srcW = srcMembers !== undefined ? srcMembers[k]?.wasm : payload.wasm;
+            if (dstW !== undefined && srcW !== undefined) this.emitWidthCast(srcW, dstW);
+            w.byte(OP_LOCAL_SET).u32(dst + span.start + k);
+          }
+          if (srcMembers === undefined) this.zeroIfHeap(payload.src);
+        });
+        return;
+      }
+
+      case "groupGet": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        // When the destination is itself a group (a whole nested group
+        // field read), `dstMember` names its own slot; otherwise the scalar
+        // destination takes the value whole.
+        const dstMember = instr.dstMember ?? undefined;
+        const dstSlot = dstMember !== undefined ? dst + dstMember : dst;
+        w.byte(OP_LOCAL_GET).u32(src + instr.member);
+        w.byte(OP_LOCAL_SET).u32(dstSlot);
+        return;
+      }
+
+      case "groupSet": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        w.byte(OP_LOCAL_GET).u32(src);
+        w.byte(OP_LOCAL_SET).u32(dst + instr.member);
+        this.zeroIfHeap(instr.src);
+        return;
+      }
+
+      case "declareLocal": {
+        const local = this.wIdx(instr.local);
+        if (local === undefined) return;
+        if (instr.init !== undefined) {
+          // A value-struct binding takes its initializer member-wise (the
+          // init temp is a group of the same shape).
+          const members = this.groupMembers(instr.local);
+          if (members !== undefined) {
+            const init = this.wIdx(instr.init);
+            if (init !== undefined) {
+              for (let k = 0; k < members.length; k++) {
+                w.byte(OP_LOCAL_GET).u32(init + k);
+                w.byte(OP_LOCAL_SET).u32(local + k);
+              }
+            }
+            return;
+          }
+          const init = this.wIdx(instr.init);
+          if (init !== undefined && instr.init !== undefined) {
+            this.pushOperand(instr, instr.init, false);
+            w.byte(OP_LOCAL_SET).u32(local);
+            if (instr.local !== instr.init) {
+              this.zeroIfHeap(instr.init);
+            }
+          }
+        } else if (this.isHeap(instr.local)) {
+          w.byte(OP_I32_CONST).s32(0);
+          w.byte(OP_LOCAL_SET).u32(local);
+        }
+        return;
+      }
+
+      case "binop": {
+        const dst = this.wIdx(instr.dst);
+        const lhs = this.wIdx(instr.lhs);
+        const rhs = this.wIdx(instr.rhs);
+        if (dst === undefined || lhs === undefined || rhs === undefined) return;
+        if (isPlainIntegerDivision(instr)) {
+          // The plain div/rem instruction would trap on a zero divisor (and,
+          // for `/`, on the MIN/-1 overflow — never for a masked byte
+          // division, whose operands are proven 0..255). Check first; the
+          // record names the operands and the division site. The planner
+          // never folds operands into these binops, so both locals are set.
+          emitDivChecks(w, lhs, rhs, instr.wasm === "i64", instr.op === "div" && instr.mask === undefined, instr.span?.start ?? 0);
+        }
+        this.pushOperand(instr, instr.lhs, false);
+        this.pushOperand(instr, instr.rhs, true);
+        if (instr.wasm === "v128") {
+          // SIMD: prefix byte + u32 sub-opcode, one instruction per operator.
+          const enc = simdBinOpEnc(instr.op);
+          if (enc === undefined) throw new Error(`internal: no SIMD opcode for binop '${instr.op}'`);
+          this.usesV128 = true;
+          w.byte(enc.prefix).u32(enc.sub);
+        } else {
+          // A while-condition comparison planned inverted (invertCmp): the
+          // negated op feeds br_if directly and the test's `i32.eqz` is gone.
+          w.byte(
+            this.plan.invertCmp.has(instr)
+              ? binOpOpcode(INVERT_CMP.get(instr.op)!, instr.wasm)
+              : binOpOpcode(instr.op, instr.wasm),
+          );
+        }
+        if (instr.mask) {
+          // The narrow law: keep only the result's own width (byte/u16 mask,
+          // i8/i16 sign-extend — see emitNarrowReduction).
+          emitNarrowReduction(w, instr.mask);
+        }
+        if (overflowChecksEmit && isOverflowCheckedBinop(instr)) {
+          // The debug build's overflow check runs on the wrapped result: tee
+          // it into the destination slot (the raw shape's `endDst` store
+          // below stays, harmlessly restocking the same value — and when the
+          // planner deferred this set, the tee's copy keeps the value on the
+          // operand stack for the paired consumer exactly as it was), run
+          // the per-op test, and leave the stack as the raw shape had it.
+          w.byte(OP_LOCAL_TEE).u32(dst);
+          emitOverflowCheck(w, dst, lhs, rhs, instr.wasm === "i64", instr.op as "add" | "sub" | "mul", instr.span!.start);
+        }
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "unop": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        const skipSrc = this.folds(instr).first === src;
+        // One operand push shared by every unop arm: the plan's const-at-use
+        // entry emits the constant's bytes; a folded pair's operand is already
+        // on the stack; anything else is the plain local.get.
+        const use = this.constAt(instr, instr.src);
+        const pushSrc = (): void => {
+          if (use !== undefined) {
+            this.emitConstBytes(use.constInstr);
+            return;
+          }
+          if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+        };
+        if (instr.op === "not") {
+          pushSrc();
+          w.byte(OP_I32_EQZ);
+          this.endDst(instr, dst);
+        } else if (instr.op === "neg") {
+          // numeric negation
+          switch (instr.wasm) {
+            case "i32":
+              w.byte(OP_I32_CONST).s32(0);
+              pushSrc();
+              w.byte(OP_I32_SUB);
+              break;
+            case "i64":
+              w.byte(OP_I64_CONST).s64(0n);
+              pushSrc();
+              w.byte(OP_I64_SUB);
+              break;
+            case "f32":
+              pushSrc();
+              w.byte(OP_F32_NEG);
+              break;
+            case "f64":
+              pushSrc();
+              w.byte(OP_F64_NEG);
+              break;
+            case "v128":
+              // f32x4.neg: per-lane sign flip, one SIMD instruction.
+              pushSrc();
+              this.usesV128 = true;
+              w.byte(OP_PREFIX_0FD).u32(SUB_F32X4_NEG);
+              break;
+          }
+          if (instr.mask) {
+            // The narrow law: keep only the result's own width.
+            emitNarrowReduction(w, instr.mask);
+          }
+          this.endDst(instr, dst);
+        } else if (instr.wasm === "v128") {
+          // The v128 unops: f32x4.abs (per-lane sign-bit clear) and f32x4.sqrt
+          // (per-lane correctly rounded square root) — the float intrinsics'
+          // lane twins, each exactly one SIMD instruction.
+          const op: Record<string, number> = { sqrt: SUB_F32X4_SQRT, abs: SUB_F32X4_ABS };
+          pushSrc();
+          this.usesV128 = true;
+          w.byte(OP_PREFIX_0FD).u32(op[instr.op] ?? 0);
+          this.endDst(instr, dst);
+        } else if (instr.wasm === "i32" || instr.wasm === "i64") {
+          // The integer bit-count intrinsics (clz/ctz/popcnt): exactly one
+          // wasm instruction over the receiver's own width — i32.clz 0x67 /
+          // i32.ctz 0x68 / i32.popcnt 0x69 and their i64 twins 0x79/0x7a/0x7b.
+          // An all-zero operand answers the width (32 / 64); the result is the
+          // receiver's own type, never a trap. (`not` and `neg` above are the
+          // other two integer unops; sqrt/abs/... below are float-only.)
+          const op: Record<string, number> =
+            instr.wasm === "i32"
+              ? { clz: OP_I32_CLZ, ctz: OP_I32_CTZ, popcnt: OP_I32_POPCNT }
+              : { clz: OP_I64_CLZ, ctz: OP_I64_CTZ, popcnt: OP_I64_POPCNT };
+          pushSrc();
+          w.byte(op[instr.op] ?? OP_UNREACHABLE);
+          this.endDst(instr, dst);
+        } else {
+          // Float intrinsic (sqrt/abs/floor/ceil/trunc/nearest): exactly one
+          // wasm instruction, pinned to the wasm spec's semantics — f64.sqrt
+          // is correctly rounded; abs flips only the sign bit (abs(-0) = +0);
+          // floor/ceil/trunc keep signed zeros; nearest is round-half-to-even
+          // (2.5 -> 2, -0.5 -> -0), never JavaScript's Math.round.
+          const op: Record<string, number> =
+            instr.wasm === "f32"
+              ? { sqrt: OP_F32_SQRT, abs: OP_F32_ABS, floor: OP_F32_FLOOR, ceil: OP_F32_CEIL, trunc: OP_F32_TRUNC, nearest: OP_F32_NEAREST }
+              : { sqrt: OP_F64_SQRT, abs: OP_F64_ABS, floor: OP_F64_FLOOR, ceil: OP_F64_CEIL, trunc: OP_F64_TRUNC, nearest: OP_F64_NEAREST };
+          pushSrc();
+          w.byte(op[instr.op] ?? OP_UNREACHABLE);
+          this.endDst(instr, dst);
+        }
+        return;
+      }
+
+      case "convertInt": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        this.pushOperand(instr, instr.src, false);
+        // i32 count widened for an i64 shift, or i64 count wrapped for an
+        // i32/byte shift; both keep the low bits the shift count uses.
+        w.byte(instr.to === "i64" ? OP_I64_EXTEND_I32_U : OP_I32_WRAP_I64);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "simdSplat": {
+        // One scalar broadcast into all four lanes (0xFD 17/19).
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        this.pushOperand(instr, instr.src, false);
+        this.usesV128 = true;
+        w.byte(OP_PREFIX_0FD).u32(instr.lanes === "f32x4" ? SUB_F32X4_SPLAT : SUB_I32X4_SPLAT);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "simdExtractLane": {
+        // One lane read as a scalar; the lane index rides the instruction
+        // (0xFD 27/31 + lane byte). The checker pinned it to 0..3.
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        this.pushOperand(instr, instr.src, false);
+        this.usesV128 = true;
+        w
+          .byte(OP_PREFIX_0FD)
+          .u32(instr.lanes === "f32x4" ? SUB_F32X4_EXTRACT_LANE : SUB_I32X4_EXTRACT_LANE)
+          .u32(instr.lane);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "simdReplaceLane": {
+        // dst = src with one lane overwritten by a scalar (0xFD 28/32 + lane).
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        const value = this.wIdx(instr.value);
+        if (dst === undefined || src === undefined || value === undefined) return;
+        this.pushOperand(instr, instr.src, false);
+        this.pushOperand(instr, instr.value, true);
+        this.usesV128 = true;
+        w
+          .byte(OP_PREFIX_0FD)
+          .u32(instr.lanes === "f32x4" ? SUB_F32X4_REPLACE_LANE : SUB_I32X4_REPLACE_LANE)
+          .u32(instr.lane);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "convert": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        const from = instr.from.kind === "prim" ? instr.from.name : undefined;
+        const to = instr.to.kind === "prim" ? instr.to.name : undefined;
+        this.pushOperand(instr, instr.src, false);
+        // `saturated` paths write `dst` themselves (the float->byte clamp needs
+        // it as scratch); every other path falls through to the final store.
+        let saturated = false;
+        switch (from) {
+          case "i32":
+            if (to === "i64") {
+              // The sign-fix fold (zeroExt): sext + conditional 2^32 add IS
+              // the zero extension — the branchless spelling.
+              w.byte(this.plan.zeroExt.has(instr) ? OP_I64_EXTEND_I32_U : OP_I64_EXTEND_I32_S);
+            } else if (to === "f32") {
+              w.byte(OP_F32_CONVERT_I32_S); // f32.convert_i32_s
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I32_S); // f64.convert_i32_s
+            } else if (to === "byte") {
+              // The low 8 bits are already exact when the operand is a plain
+              // `x & 255` (plan.maskFold): the second mask is the identity.
+              if (!this.plan.maskFold.has(instr)) {
+                mask8(w);
+              }
+            } else if (to === "i8") {
+              // Wrap into the signed 8-bit reading: the low byte's bit
+              // pattern, sign-extended.
+              reduce8Signed(w);
+            } else if (to === "i16") {
+              reduce16Signed(w);
+            } else if (to === "u16") {
+              mask16(w);
+            } else if (to === "u64") {
+              // The 32-bit sign-extended into the 64-bit word: i32 -1 as u64
+              // is all ones (the value's two's-complement pattern IS the u64
+              // value); the explicit crossing the widening lattice refuses
+              // implicitly.
+              w.byte(OP_I64_EXTEND_I32_S);
+            }
+            // i32 -> u32 needs no opcode: the cast is the bit-pattern wrap the
+            // word already carries, and the type row says to read it unsigned.
+            break;
+          case "i64":
+            if (to === "i32") {
+              w.byte(OP_I32_WRAP_I64); // i32.wrap_i64
+            } else if (to === "f32") {
+              w.byte(OP_F32_CONVERT_I64_S); // f32.convert_i64_s
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I64_S); // f64.convert_i64_s
+            } else if (to === "byte") {
+              // Wrap to i32 first, then mask: the value is an integer, so the
+              // low 8 bits of the wrapped value are exactly the byte value.
+              w.byte(OP_I32_WRAP_I64);
+              mask8(w);
+            } else if (to === "i8") {
+              w.byte(OP_I32_WRAP_I64);
+              reduce8Signed(w);
+            } else if (to === "i16") {
+              w.byte(OP_I32_WRAP_I64);
+              reduce16Signed(w);
+            } else if (to === "u16") {
+              w.byte(OP_I32_WRAP_I64);
+              mask16(w);
+            } else if (to === "u32") {
+              // Same wrap: the low 32 bits ARE the u32 value.
+              w.byte(OP_I32_WRAP_I64);
+            }
+            // i64 -> u64 needs no opcode: the same bits, read unsigned — the
+            // explicit crossing the widening lattice refuses implicitly.
+            break;
+          case "f32":
+            if (to === "f64") {
+              w.byte(OP_F64_PROMOTE_F32); // f64.promote_f32
+            } else if (to === "i32") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_S);
+            } else if (to === "i64") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I64_TRUNC_SAT_F32_S);
+            } else if (to === "u32") {
+              // The UNSIGNED saturating truncation: 0..4294967295, NaN -> 0.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_U);
+            } else if (to === "u64") {
+              // The UNSIGNED saturating truncation into the 64-bit word:
+              // 0..2^64-1, NaN -> 0.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I64_TRUNC_SAT_F32_U);
+            } else if (to === "i8") {
+              // Saturate FIRST into -128..127 (the byte clamp law, one row
+              // per narrow domain); wrap-then-extend would alias the wrapped
+              // bits: 300.9 would become 44, not 127.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_S);
+              clampI32To(w, dst, -128, 127);
+              saturated = true;
+            } else if (to === "i16") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_S);
+              clampI32To(w, dst, -32768, 32767);
+              saturated = true;
+            } else if (to === "u16") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_S);
+              clampI32To(w, dst, 0, 65535);
+              saturated = true;
+            } else if (to === "byte") {
+              // Saturate FIRST into 0..255: trunc_sat to i32 (NaN -> 0, values
+              // clamped at the i32 bounds), then clamp to 0..255. Masking after
+              // a plain wrap instead would alias the wrapped bits: 300.9 would
+              // become 44, not 255. The clamp must see the untruncated value.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_S);
+              clamp0To255(w, dst);
+              saturated = true;
+            }
+            break;
+          case "f64":
+            if (to === "f32") {
+              w.byte(OP_F32_DEMOTE_F64); // f32.demote_f64
+            } else if (to === "i32") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_S);
+            } else if (to === "i64") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I64_TRUNC_SAT_F64_S);
+            } else if (to === "u32") {
+              // The UNSIGNED saturating truncation: 0..4294967295, NaN -> 0.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_U);
+            } else if (to === "u64") {
+              // The UNSIGNED saturating truncation into the 64-bit word:
+              // 0..2^64-1, NaN -> 0.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I64_TRUNC_SAT_F64_U);
+            } else if (to === "i8") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_S);
+              clampI32To(w, dst, -128, 127);
+              saturated = true;
+            } else if (to === "i16") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_S);
+              clampI32To(w, dst, -32768, 32767);
+              saturated = true;
+            } else if (to === "u16") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_S);
+              clampI32To(w, dst, 0, 65535);
+              saturated = true;
+            } else if (to === "byte") {
+              // Same saturation-first rule as f32 -> byte: wrap-then-mask would
+              // turn 300.9 into 44 instead of 255.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_S);
+              clamp0To255(w, dst);
+              saturated = true;
+            }
+            break;
+          case "byte":
+            if (to === "i64" || to === "u64") {
+              // byte is unsigned 0..255, so zero-extend (into i64, or into
+              // the u64 word typed for the unsigned reading).
+              w.byte(OP_I64_EXTEND_I32_U); // i64.extend_i32_u
+            } else if (to === "f32") {
+              // The UNSIGNED conversion: byte 255 is 255.0, never -1.0.
+              w.byte(OP_F32_CONVERT_I32_U); // f32.convert_i32_u
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I32_U); // f64.convert_i32_u
+            }
+            // byte -> i32 and byte -> char need no opcode: the i32 already
+            // holds the zero-extended value / the Latin-1 code point.
+            // byte -> u32/u16/i16 are the same identities: the word already
+            // holds the zero-extended value, now typed for the target's law.
+            else if (to === "i8") {
+              // byte 255 as i8 wraps to -1: the low byte read signed.
+              reduce8Signed(w);
+            }
+            break;
+          case "u32":
+            if (to === "i64" || to === "u64") {
+              // u32 is unsigned 0..2^32-1, so ZERO-extend into i64 (or into
+              // the u64 word): the value 4294967295 widens to 4294967295,
+              // never the signed -1. (The same extend_u instruction
+              // byte -> i64 rides.)
+              w.byte(OP_I64_EXTEND_I32_U); // i64.extend_i32_u
+            } else if (to === "f32") {
+              // The UNSIGNED conversion: an all-ones word is 4294967295.0.
+              w.byte(OP_F32_CONVERT_I32_U); // f32.convert_i32_u
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I32_U); // f64.convert_i32_u
+            }
+            // u32 -> i32 needs no opcode: the same bits, read signed — the
+            // explicit crossing the widening lattice refuses implicitly.
+            // u32 -> u16/i8/i16 reduce the word to the narrow's width.
+            else if (to === "byte") {
+              mask8(w);
+            } else if (to === "u16") {
+              mask16(w);
+            } else if (to === "i8") {
+              reduce8Signed(w);
+            } else if (to === "i16") {
+              reduce16Signed(w);
+            }
+            break;
+          case "u16":
+            if (to === "i64" || to === "u64") {
+              // u16 is unsigned 0..65535: zero-extend into i64 (or the u64
+              // word).
+              w.byte(OP_I64_EXTEND_I32_U);
+            } else if (to === "f32") {
+              w.byte(OP_F32_CONVERT_I32_U); // the unsigned read
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I32_U);
+            } else if (to === "byte") {
+              mask8(w);
+            } else if (to === "i8") {
+              reduce8Signed(w);
+            } else if (to === "i16") {
+              // u16 40000 as i16 wraps to -25536: the low 16 bits read signed.
+              reduce16Signed(w);
+            }
+            // u16 -> i32/u32 are identities: the word already holds the value.
+            break;
+          case "i8":
+          case "i16": {
+            const narrowBits = from === "i8" ? 8 : 16;
+            if (to === "i64" || to === "u64") {
+              // The signed narrow SIGN-extends into i64 (i8 -1 is i64 -1) —
+              // and into the u64 word, whose unsigned reading of the same
+              // bits is the two's-complement value (i8 -1 as u64 is 2^64-1).
+              w.byte(OP_I64_EXTEND_I32_S);
+            } else if (to === "f32") {
+              // The SIGNED read: i8 -1 is -1.0, never 255.0.
+              w.byte(OP_F32_CONVERT_I32_S);
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I32_S);
+            } else if (to === "byte" || to === "u16" || to === "u32") {
+              // The unsigned target reads the low bits' pattern: i8 -1 as
+              // byte is 255, as u16 is 65535, as u32 the identity (the word
+              // already carries the two's-complement pattern).
+              if (to === "byte") mask8(w);
+              else if (to === "u16" && narrowBits === 8) mask16(w);
+              // i8 -> u32 and i16 -> u32 are identities (the bit pattern IS
+              // the u32 value); i16 -> u16 masks to 16 bits.
+              else if (to === "u16" && narrowBits === 16) mask16(w);
+            } else if (to === "i8" && narrowBits === 16) {
+              reduce8Signed(w);
+            } else if (to === "i16" && narrowBits === 8) {
+              reduce16Signed(w);
+            }
+            // i8 -> i16/i32 and i16 -> i32 are identities: the canonical
+            // sign-extended word already holds the value.
+            break;
+          }
+          case "u64":
+            if (to === "i32" || to === "u32") {
+              // The wrap: the low 32 bits ARE the i32/u32 value.
+              w.byte(OP_I32_WRAP_I64);
+            } else if (to === "f32") {
+              // The UNSIGNED read: an all-ones u64 is 18446744073709551615.0,
+              // never -1.0.
+              w.byte(OP_F32_CONVERT_I64_U); // f32.convert_i64_u
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I64_U); // f64.convert_i64_u
+            } else if (to === "byte") {
+              w.byte(OP_I32_WRAP_I64);
+              mask8(w);
+            } else if (to === "u16") {
+              w.byte(OP_I32_WRAP_I64);
+              mask16(w);
+            } else if (to === "i8") {
+              w.byte(OP_I32_WRAP_I64);
+              reduce8Signed(w);
+            } else if (to === "i16") {
+              w.byte(OP_I32_WRAP_I64);
+              reduce16Signed(w);
+            }
+            // u64 -> i64 needs no opcode: the same bits, read signed — the
+            // explicit crossing the widening lattice refuses implicitly.
+            break;
+          case "char":
+            if (to === "byte") {
+              mask8(w); // low 8 bits of the scalar value
+            }
+            // char -> i32 is the identity: the i32 holds the scalar value.
+            break;
+        }
+        // Identity casts (i32 as i32, byte as i32, char as i32, ...) move the
+        // value unchanged; rejected pairs never reach the emitter.
+        if (!saturated) {
+          this.endDst(instr, dst);
+        }
+        return;
+      }
+
+      case "reinterpret": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        this.pushOperand(instr, instr.src, false);
+        // `instr.wasm` is the SOURCE type; the result is its reinterpretation
+        // twin: f64 <-> i64 and f32 <-> i32, no bits touched.
+        switch (instr.wasm) {
+          case "f64":
+            w.byte(OP_I64_REINTERPRET_F64); // i64.reinterpret_f64
+            break;
+          case "i64":
+            w.byte(OP_F64_REINTERPRET_I64); // f64.reinterpret_i64
+            break;
+          case "f32":
+            w.byte(OP_I32_REINTERPRET_F32); // i32.reinterpret_f32
+            break;
+          case "i32":
+            w.byte(OP_F32_REINTERPRET_I32); // f32.reinterpret_i32
+            break;
+        }
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "enumTag": {
+        const dst = this.wIdx(instr.dst);
+        const loc = this.wIdx(instr.local);
+        if (dst === undefined || loc === undefined) return;
+        // An INLINE enum local keeps its variant in member 0 (the group's
+        // tag word): the read is one local.get — no memory, no shift.
+        if (isInlineEnum(this.fn.locals[instr.local]?.type ?? { kind: "error" })) {
+          w.byte(OP_LOCAL_GET).u32(loc);
+          this.endDst(instr, dst);
+          return;
+        }
+        // The boxed layout: the variant rides the type-tag word's high half
+        // (packed by allocEnum) — an unsigned shift peels it back off the +8
+        // word.
+        w.byte(OP_LOCAL_GET).u32(loc);
+        w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+        w.byte(OP_I32_CONST).s32(16);
+        w.byte(OP_I32_SHR_U);
+        this.endDst(instr, dst);
+        return;
+      }
+      case "loadField":
+      case "loadPayload": {
+        const dst = this.wIdx(instr.dst);
+        const loc = this.wIdx(instr.local);
+        if (dst === undefined || loc === undefined) return;
+        // A loadPayload whose SOURCE local is an INLINE enum copies the
+        // payload words out of the group's own member slots (no memory): the
+        // slot's member span comes from the def's member layout, and a group
+        // destination (a value-struct or nested-enum payload) receives the
+        // words member-wise.
+        const srcMembers = this.groupMembers(instr.local);
+        if (srcMembers !== undefined && instr.k === "loadPayload") {
+          const srcType = this.fn.locals[instr.local]!.type;
+          const span = inlineEnumSlotSpan((srcType as EnumType).def, instr.slot);
+          const dstMembers = this.groupMembers(instr.dst);
+          if (dstMembers !== undefined) {
+            // A whole-group payload copies member-wise; the plan never
+            // defers a group destination, so the sets always run. A member
+            // whose source slot was declared at the widest variant's width
+            // reinterprets to its own type, the same law the scalar read
+            // keeps below.
+            for (let k = 0; k < dstMembers.length; k++) {
+              w.byte(OP_LOCAL_GET).u32(loc + span.start + k);
+              this.emitWidthCast(srcMembers[span.start + k]?.wasm ?? dstMembers[k]!.wasm, dstMembers[k]!.wasm);
+              w.byte(OP_LOCAL_SET).u32(dst + k);
+            }
+            return;
+          }
+          // A scalar payload: the word pushes (or rides the plan's deferred
+          // set into the consumer, the same shape the boxed load keeps).
+          // The slot's declared width is the WIDEST variant's member; a
+          // narrower variant's read of a differently-typed word reinterprets
+          // (the Err payload's tag word sits where the Ok payload's f32 was
+          // laid out — same bytes, this read's own type).
+          const srcWasm = srcMembers[span.start]?.wasm ?? instr.wasm;
+          w.byte(OP_LOCAL_GET).u32(loc + span.start);
+          this.emitWidthCast(srcWasm, instr.wasm);
+          this.endDst(instr, dst);
+          return;
+        }
+        // A value-struct FIELD of a heap object loads member-wise: member k
+        // reads memory at (offset + m.offset) into the destination group's
+        // own slot k. No RC traffic — the members are scalars. An inline
+        // ENUM field of a heap object rides the same branch (its group
+        // destination spans the tag word plus the payload words).
+        const dstMembers = this.groupMembers(instr.dst);
+        if (dstMembers !== undefined) {
+          for (let k = 0; k < dstMembers.length; k++) {
+            const ld = loadOp(dstMembers[k]!.wasm);
+            w.byte(OP_LOCAL_GET).u32(loc);
+            w.byte(ld.op).u32(ld.align).u32(instr.offset + dstMembers[k]!.offset);
+            w.byte(OP_LOCAL_SET).u32(dst + k);
+          }
+          return;
+        }
+        const ld = loadOp(instr.wasm);
+        w.byte(OP_LOCAL_GET).u32(loc);
+        w.byte(ld.op).u32(ld.align).u32(instr.offset);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "storeField": {
+        const loc = this.wIdx(instr.local);
+        const src = this.wIdx(instr.src);
+        if (loc === undefined || src === undefined) return;
+        // A value-struct FIELD stores member-wise: the source group's slot k
+        // writes memory at (offset + m.offset) — the same offsets the
+        // layout laid the members inline at.
+        const srcMembers = this.groupMembers(instr.src);
+        if (srcMembers !== undefined) {
+          for (let k = 0; k < srcMembers.length; k++) {
+            const st = storeOp(srcMembers[k]!.wasm);
+            w.byte(OP_LOCAL_GET).u32(loc);
+            w.byte(OP_LOCAL_GET).u32(src + k);
+            w.byte(st.op).u32(st.align).u32(instr.offset + srcMembers[k]!.offset);
+          }
+          return;
+        }
+        const st = storeOp(instr.wasm);
+        w.byte(OP_LOCAL_GET).u32(loc);
+        w.byte(OP_LOCAL_GET).u32(src);
+        w.byte(st.op).u32(st.align).u32(instr.offset);
+        this.zeroIfHeap(instr.src);
+        return;
+      }
+
+      case "dropField": {
+        const loc = this.wIdx(instr.local);
+        if (loc === undefined) return;
+        w.byte(OP_LOCAL_GET).u32(loc);
+        w.byte(OP_I32_LOAD).u32(2).u32(instr.offset);
+        w.byte(OP_CALL).u32(rt(instr.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP));
+        this.bumpCounters(2);
+        return;
+      }
+
+      case "drop": {
+        const loc = this.wIdx(instr.local);
+        if (loc === undefined) return;
+        const weak = isWeak(this.fn.locals[instr.local]!.type);
+        w.byte(OP_LOCAL_GET).u32(loc);
+        w.byte(OP_CALL).u32(rt(weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP));
+        this.bumpCounters(2);
+        w.byte(OP_I32_CONST).s32(0);
+        w.byte(OP_LOCAL_SET).u32(loc);
+        return;
+      }
+
+      case "call": {
+        const inline = this.plan.elementInline.get(instr);
+        if (inline !== undefined) {
+          this.emitElementAccess(instr, inline);
+          return;
+        }
+        // The coverage build's statement boundary (`covSlot` stamp): the
+        // slot's counter increment, emitted BEFORE any callee resolution —
+        // a coverage-only build declares no `rho_debug.step` extern at all,
+        // so the stamped call's name has no index to find and the stamp is
+        // the whole instruction. When the step hook rides the same build
+        // (`debugStep` stamp too), the increment lands first and the
+        // spill-and-call expansion below follows it.
+        if (instr.covSlot !== undefined && covEmitBase >= 0) {
+          this.bumpCoverage(instr.covSlot);
+          if (instr.debugStep === undefined || debugStepEmit === undefined) return;
+        }
+        const calleeIdx = this.funcIndices.get(instr.func);
+        if (calleeIdx === undefined) {
+          // Every user function the reachability walk kept and every runtime
+          // helper `collectCalled` saw has an index; a call that names neither
+          // is an internal bug (a misnamed helper would emit nothing here and
+          // corrupt the operand stack silently).
+          throw new Error(`internal: call to '${instr.func}' has no function index`);
+        }
+        // The instrumented build's step hook (debugStepEmit set, the call
+        // stamped with its site id): spill the site's visible locals into
+        // the frame's shadow block, push the (frame, stmt) ids and make the
+        // import call. The step extern carries no rho frame, so it never
+        // rides the shadow-stack push below.
+        if (instr.debugStep !== undefined && debugStepEmit !== undefined) {
+          this.emitDebugStep(instr, calleeIdx);
+          return;
+        }
+        // The debug build's shadow entry goes on BEFORE the arguments, and
+        // only when the callee has a rho frame to pop it: a user function or
+        // hoisted closure body pops on its own return paths. A runtime
+        // helper reached as an IR call (a constructor, a push's grow path) or
+        // an extern import has no rho return path, so it neither pushes nor
+        // pops — the shadow stack holds exactly the rho frames.
+        const callee = this.allFuncs?.get(instr.func);
+        const calleeHasRhoFrame = callee !== undefined && callee.extern === undefined;
+        if (traceEmit && calleeHasRhoFrame) {
+          this.pushTraceEntry(instr.span?.start ?? 0);
+        }
+        // A checked access helper stages its call site's source offset for the
+        // cold trap path inside the helper (which cannot know the site). Zero
+        // when the lowerer carried no span, so a location is never stale.
+        // The group-array helpers trap from inside their bodies exactly like
+        // the checked scalar runtime family: a checked get/set/pop stages its
+        // call site's source offset (an unchecked twin stages nothing).
+        const groupHelper = parseGroupArrayHelper(instr.func);
+        const groupTrapStaged =
+          groupHelper !== undefined &&
+          !groupHelper.unchecked &&
+          (groupHelper.kind === "get" || groupHelper.kind === "set" || groupHelper.kind === "pop");
+        if (TRAP_STAGE_FUNCS.has(instr.func) || groupTrapStaged) {
+          w.byte(OP_I32_CONST).s32(instr.span?.start ?? 0);
+          w.byte(OP_GLOBAL_SET).u32(GLOBAL_TRAP_OFFSET);
+        }
+        const foldArg = this.folds(instr).first;
+        for (let i = 0; i < instr.args.length; i++) {
+          const idx = this.wIdx(instr.args[i]!);
+          if (idx === undefined || idx === foldArg) continue;
+          // A const-at-use argument emits its constant's bytes (the planner
+          // only pairs arguments whose case emits them verbatim — no
+          // argConv conversion rides).
+          const argUse = this.constAt(instr, instr.args[i]!);
+          if (argUse !== undefined) {
+            this.emitConstBytes(argUse.constInstr);
+            continue;
+          }
+          // A value-struct argument expands to one operand per member, in
+          // the member order the callee's flattened signature reads.
+          const groupMembers = this.groupMembers(instr.args[i]!);
+          if (groupMembers !== undefined) {
+            for (let k = 0; k < groupMembers.length; k++) {
+              w.byte(OP_LOCAL_GET).u32(idx + k);
+            }
+            continue;
+          }
+          w.byte(OP_LOCAL_GET).u32(idx);
+          // Split or widen an i64 key local to match the callee parameter.
+          switch (instr.argConv?.[i]) {
+            case "lo32":
+              w.byte(OP_I32_WRAP_I64);
+              break;
+            case "hi32":
+              w.byte(OP_I64_CONST).s64(32n);
+              w.byte(OP_I64_SHR_U);
+              w.byte(OP_I32_WRAP_I64);
+              break;
+            case "ext64":
+              w.byte(OP_I64_EXTEND_I32_U);
+              break;
+            case "f32bits":
+              // An f32 value riding a word-typed runtime helper: same 4
+              // bytes, reinterpreted as i32 for the call.
+              w.byte(OP_I32_REINTERPRET_F32);
+              break;
+          }
+        }
+        // Ownership of heap args transfers to callee: clear caller temp slots.
+        // A borrowed receiver stays with the caller — clearing it would sever
+        // the local's own reference, so it is skipped. A fully borrowed call
+        // (`borrowArgs`) reads every operand without taking any, so none of
+        // its slots clears either.
+        if (instr.borrowArgs !== true) {
+          for (let i = instr.borrowRecv === true ? 1 : 0; i < instr.args.length; i++) {
+            this.zeroIfHeap(instr.args[i]!);
+          }
+        }
+        w.byte(OP_CALL).u32(calleeIdx);
+        // A call to an allocating runtime helper (rho_array_push's growth,
+        // a map insert's slot, a constructor) is an allocation this
+        // function's code caused: the counter records it at the call site.
+        // A user callee's internal allocations count in the callee's own
+        // row, never twice.
+        if (this.counters !== undefined && this.counters.allocating.has(calleeIdx)) {
+          this.bumpCounters(0);
+        }
+        // A value-struct result collects member-wise: the call answers N wasm
+        // values laid on the operand stack FIRST member at the BOTTOM (the
+        // flattened order the callee's signature spelled), so the sets pop
+        // from the top — the LAST member's slot first, member 0's last. The
+        // zero-RC collect, the mirror of the return path that pushed member
+        // 0 first. The plan never defers a group destination, so the sets
+        // always run.
+        const dstMembers = instr.dst !== undefined ? this.groupMembers(instr.dst) : undefined;
+        if (dstMembers !== undefined) {
+          const dst = this.wIdx(instr.dst!);
+          if (dst !== undefined) {
+            for (let k = dstMembers.length - 1; k >= 0; k--) {
+              // The call's resultConv reinterprets the LAST result before it
+              // lands (an f32 value riding a word-typed runtime answer — the
+              // inline Option flavors' bitsf32 collect).
+              if (instr.resultConv === "bitsf32" && k === dstMembers.length - 1) {
+                w.byte(OP_F32_REINTERPRET_I32);
+              }
+              w.byte(OP_LOCAL_SET).u32(dst + k);
+            }
+          } else if (dstMembers.length > 0) {
+            for (let k = 0; k < dstMembers.length; k++) {
+              w.byte(OP_DROP);
+            }
+          }
+          return;
+        }
+        if (instr.dst !== undefined) {
+          const dst = this.wIdx(instr.dst);
+          if (dst !== undefined) {
+            if (instr.resultConv === "bitsf32") {
+              // A word-typed runtime helper handing back f32 bits: the value
+              // reinterprets to f32 before it lands in the f32-typed temp.
+              w.byte(OP_F32_REINTERPRET_I32);
+            }
+            if (this.isRichExternResult(instr.func)) {
+              // A rich extern result enters the module OWNED (the host
+              // allocated it through rho_abi_alloc at strong RC 1 — see
+              // wasm/abiwrappers.ts), and 0 is the one value no object can
+              // occupy: the host's allocation-failure report. Store the
+              // pointer (a tee when the planner folded this set into a
+              // consuming push — the stack keeps the value either way),
+              // re-read it, and branch to the cold path on zero; the cold
+              // path fills the trap record with kind 6 and the call site's
+              // own offset (the lowerer carried the span). A scalar result
+              // of 0 is an ordinary value and never checked.
+              if (this.plan.deferSet.has(instr)) {
+                w.byte(OP_LOCAL_TEE).u32(dst);
+              } else {
+                w.byte(OP_LOCAL_SET).u32(dst);
+              }
+              w.byte(OP_LOCAL_GET).u32(dst);
+              w.byte(OP_I32_EQZ);
+              w.byte(OP_IF).byte(BLOCK_VOID);
+              w.byte(OP_I32_CONST).s32(TRAP_KIND_EXTERN);
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_I32_CONST).s32(instr.span?.start ?? 0);
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+              w.byte(OP_END);
+            } else {
+              this.endDst(instr, dst);
+            }
+          }
+        } else {
+          // If callee returned values that caller ignored, drop them from
+          // the stack — one per flattened result (1 or 0 for every runtime
+          // helper, extern and scalar callee; N only for a discarded
+          // value-struct result).
+          const slots = this.calleeResultSlots(instr.func);
+          for (let k = 0; k < slots; k++) {
+            w.byte(OP_DROP);
+          }
+        }
+        return;
+      }
+
+      case "allocClosure": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        w.byte(OP_I32_CONST).s32(instr.size);
+        w.byte(OP_I32_CONST).s32(instr.typeId);
+        emitAllocSiteArg(w, instr.site ?? 0);
+        w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        this.bumpCounters(0);
+        w.byte(OP_LOCAL_SET).u32(dst);
+        // Funcref-table slot of the hoisted body at +12 (renumbered when the
+        // reachability pass compacted the table).
+        w.byte(OP_LOCAL_GET).u32(dst);
+        w.byte(OP_I32_CONST).s32(this.slotRemap?.get(instr.fnSlot) ?? instr.fnSlot);
+        w.byte(OP_I32_STORE).u32(2).u32(CLOSURE_FN_SLOT_OFFSET);
+        for (const capture of instr.captures) {
+          const src = this.wIdx(capture.src);
+          if (src === undefined) continue;
+          const st = storeOp(capture.wasm);
+          w.byte(OP_LOCAL_GET).u32(dst);
+          w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(st.op).u32(st.align).u32(capture.offset);
+          this.zeroIfHeap(capture.src);
+        }
+        return;
+      }
+
+      case "allocDyn": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        // rho_alloc(size, typeId): the same closure-object shape; the type tag
+        // routes rho_drop at the payload (a single capture slot at +16).
+        w.byte(OP_I32_CONST).s32(instr.size);
+        w.byte(OP_I32_CONST).s32(instr.typeId);
+        emitAllocSiteArg(w, instr.site ?? 0);
+        w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        this.bumpCounters(0);
+        w.byte(OP_LOCAL_SET).u32(dst);
+        // Vtable base at +12 (renumbered when the reachability pass compacted
+        // the table): the first of vtableCount consecutive trait-method slots.
+        w.byte(OP_LOCAL_GET).u32(dst);
+        w.byte(OP_I32_CONST).s32(this.slotRemap?.get(instr.vtableSlot) ?? instr.vtableSlot);
+        w.byte(OP_I32_STORE).u32(2).u32(CLOSURE_FN_SLOT_OFFSET);
+        // Payload pointer at +16: a strong reference, consumed here.
+        const src = this.wIdx(instr.payload);
+        if (src !== undefined) {
+          const st = storeOp(instr.payloadWasm);
+          w.byte(OP_LOCAL_GET).u32(dst);
+          w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(st.op).u32(st.align).u32(instr.payloadOffset);
+          this.zeroIfHeap(instr.payload);
+        }
+        return;
+      }
+
+      case "callIndirect": {
+        const callee = this.wIdx(instr.callee);
+        const slot = this.wIdx(instr.slot);
+        if (callee === undefined || slot === undefined) return;
+        // The debug build's shadow entry rides an indirect call too: the
+        // dispatch target is only known at run time, but the frame the entry
+        // describes (this function, at this call site) is not. The callee —
+        // always a rho function (a hoisted closure body or a fn-reference
+        // thunk) — pops the entry on its own return paths.
+        if (traceEmit) {
+          this.pushTraceEntry(instr.span?.start ?? 0);
+        }
+        // The static signature (env first) selects the type index; it was
+        // interned during the pre-pass before the type section was written.
+        // A value-struct result's flattened member widths ride `retWasmList`
+        // (the lowerer recorded them); every scalar result keeps the
+        // single-width shape.
+        const params = [ValType.I32, ...instr.paramWasm.map((t) => valTypeByte(t))];
+        const results = instr.retWasmList !== undefined
+          ? instr.retWasmList.map((t) => valTypeByte(t))
+          : instr.retWasm === "none"
+            ? []
+            : [valTypeByte(instr.retWasm)];
+        const typeIdx = this.types.intern(params, results);
+        // Stack shape: [env, args..., tableSlot]. call_indirect pops the
+        // element index on top, then the arguments, then the env parameter.
+        w.byte(OP_LOCAL_GET).u32(callee);
+        this.zeroIfHeap(instr.callee);
+        for (const arg of instr.args) {
+          const idx = this.wIdx(arg);
+          if (idx === undefined) continue;
+          // Value-struct arguments expand member-wise, matching the
+          // flattened `paramWasm` the lowerer recorded for the signature.
+          const members = this.groupMembers(arg);
+          if (members !== undefined) {
+            for (let k = 0; k < members.length; k++) {
+              w.byte(OP_LOCAL_GET).u32(idx + k);
+            }
+            continue;
+          }
+          w.byte(OP_LOCAL_GET).u32(idx);
+        }
+        for (const arg of instr.args) {
+          this.zeroIfHeap(arg);
+        }
+        w.byte(OP_LOCAL_GET).u32(slot);
+        w.byte(OP_CALL_INDIRECT).u32(typeIdx).byte(0x00); // table 0
+        // The answers collect member-wise into a value-struct destination —
+        // popping from the operand-stack top, so the LAST member's slot
+        // writes first (the mirror of the return path that pushed member 0
+        // first, which put it at the stack bottom). A scalar destination
+        // takes its one value; a discarded result drops exactly as many
+        // operands as the signature answered.
+        if (instr.dst !== undefined) {
+          const dstMembers = this.groupMembers(instr.dst);
+          const dst = this.wIdx(instr.dst);
+          if (dst !== undefined && dstMembers !== undefined) {
+            for (let k = dstMembers.length - 1; k >= 0; k--) {
+              w.byte(OP_LOCAL_SET).u32(dst + k);
+            }
+          } else if (dst !== undefined) {
+            w.byte(OP_LOCAL_SET).u32(dst);
+          } else if (results.length > 0) {
+            for (let k = 0; k < results.length; k++) {
+              w.byte(OP_DROP);
+            }
+          }
+        } else if (results.length > 0) {
+          for (let k = 0; k < results.length; k++) {
+            w.byte(OP_DROP);
+          }
+        }
+        return;
+      }
+
+      // `if` and `while` are emitted by emitList's work stack (see there).
+
+      case "return": {
+        if (this.fn.wasmRet !== "none" && instr.src !== undefined) {
+          const src = this.wIdx(instr.src);
+          if (src !== undefined) {
+            // A value-struct return pushes one operand per group member, in
+            // the flattened order the signature's result list spells — the
+            // multi-value return path, zero RC ops (the group is unboxed
+            // locals; nothing here touches a heap slot). The plan never
+            // folds a group operand, so the plain gets is the whole story.
+            const members = this.groupMembers(instr.src);
+            if (members !== undefined) {
+              for (let k = 0; k < members.length; k++) {
+                w.byte(OP_LOCAL_GET).u32(src + k);
+              }
+            } else {
+              this.pushOperand(instr, instr.src, false);
+              this.zeroIfHeap(instr.src);
+            }
+          }
+        }
+        if (stackEmit.on) {
+          // Every return path discharges the frame its prologue charged. (The
+          // inliner's rewritten early returns — storeLocal + leaveBlock —
+          // never reach here: an inlined body runs inside the caller's one
+          // frame, which is exactly the frame the counter charged for.)
+          this.popStackBytes();
+        }
+        if (traceEmit) {
+          // Every return path pops the shadow entry this invocation's call
+          // pushed — the same pairing law the discharge above follows, and
+          // the same inliner note: an inlined body never returns here, so
+          // its frame's entry belongs to the outer call that inlined past.
+          this.popTraceEntry();
+        }
+        w.byte(OP_RETURN);
+        return;
+      }
+
+      case "brk": {
+        const top = this.loops[this.loops.length - 1];
+        if (top !== undefined) {
+          w.byte(OP_BR).u32(this.depth - top.breakDepth);
+        }
+        return;
+      }
+
+      case "continue": {
+        const top = this.loops[this.loops.length - 1];
+        if (top !== undefined) {
+          w.byte(OP_BR).u32(this.depth - top.continueDepth);
+        }
+        return;
+      }
+
+      case "leaveBlock": {
+        // The inlined callee's early return: branch to the nearest enclosing
+        // `blockScope` region (always present — only the inliner pairs these).
+        const top = this.scopes[this.scopes.length - 1];
+        if (top !== undefined) {
+          w.byte(OP_BR).u32(this.depth - top);
+        }
+        return;
+      }
+
+      case "unreachable": {
+        w.byte(OP_UNREACHABLE);
+        return;
+      }
+    }
+  }
+};
+}

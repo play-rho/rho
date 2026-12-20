@@ -1,8 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { pathToFileURL } from "node:url";
 import {
   CompletionItemKind,
+  DiagnosticSeverity,
   LspServer,
   applyContentChanges,
   defaultStaticCompletions,
@@ -30,7 +35,10 @@ import {
  * range edits (UTF-16 semantics pinned at every boundary), didSave, missing
  * params, the never-hovered declaration kinds, transport error events, and
  * the writer's error framing. Positions are UTF-16 code units, pinned at
- * multi-byte characters.
+ * multi-byte characters. The closing block pins the negative paths over
+ * whole documents: an empty file, a mid-typing syntax error (every request
+ * still answers), an unresolvable qualified member beside its resolving
+ * qualifier, and the ambiguous import's E0212 published on the import line.
  */
 
 function createServer(): LspServer {
@@ -656,5 +664,134 @@ describe("server parse-error plumbing", () => {
     assert.match(text, /"id":null/);
     assert.match(text, new RegExp(`"code":${JSON_RPC_ERROR_CODES.PARSE_ERROR}`));
     transport.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Negative paths over broken, empty and cross-module documents
+// ---------------------------------------------------------------------------
+
+describe("negative paths: empty, broken and unresolved cross-module documents", () => {
+  it("documentSymbol answers [] on an empty file, and hover/completion stay alive", () => {
+    const h = harness();
+    const uri = "file:///workspace/empty.rho";
+    open(h.server, uri, "");
+    const symbols = request(h.server, "textDocument/documentSymbol", { textDocument: { uri } });
+    assert.deepEqual(symbols?.result, [], "an empty file has no symbols, and the request does not error");
+    const hover = request(h.server, "textDocument/hover", {
+      textDocument: { uri },
+      position: { line: 0, character: 0 },
+    });
+    assert.equal(hover?.result ?? null, null, "hover answers null, not an error");
+    const completions = request(h.server, "textDocument/completion", {
+      textDocument: { uri },
+      position: { line: 0, character: 0 },
+    });
+    assert.ok(Array.isArray(completions?.result) && (completions!.result as unknown[]).length > 0,
+      "completion falls back to the static list on an empty file");
+  });
+
+  it("a mid-typing syntax-error document answers every request: diagnostics, completion, hover, symbols", () => {
+    const h = harness();
+    // The shape of a keystroke in flight: an unbalanced brace, a half-typed
+    // receiver. The server must answer each request from the recovered
+    // parse, never throw and never error-response.
+    const source = ["fn main() -> i32 {", "  let x = {", "  x.toStr", "}"].join("\n");
+    const uri = "file:///workspace/midtyping.rho";
+    open(h.server, uri, source);
+    const diags = h.lastDiagnostics(uri)?.diagnostics ?? [];
+    assert.ok(diags.length >= 1, "the broken document publishes its diagnostics");
+    const at = { line: 2, character: 8 };
+    const completions = request(h.server, "textDocument/completion", { textDocument: { uri }, position: at });
+    assert.ok(Array.isArray(completions?.result), "completion answers over the broken parse");
+    assert.equal(completions?.error, undefined);
+    const hover = request(h.server, "textDocument/hover", { textDocument: { uri }, position: at });
+    assert.equal(hover?.error, undefined, "hover answers without an error response");
+    const symbols = request(h.server, "textDocument/documentSymbol", { textDocument: { uri } });
+    assert.deepEqual(
+      (symbols?.result as Array<{ name: string }>).map((s) => s.name),
+      ["main"],
+      "the outline recovers the declaration the parser kept",
+    );
+  });
+
+  it("definition on an unresolvable qualified member answers null; the qualifier still resolves", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-crossneg-"));
+    try {
+      writeFileSync(join(dir, "vec.rho"), "pub fn make() -> i32 { 1 }\n");
+      const main = 'import "vec";\nfn main() -> i32 {\n  vec.mak() + vec.make()\n}\n';
+      const uri = pathToFileURL(join(dir, "main.rho")).href;
+      writeFileSync(join(dir, "main.rho"), main);
+      const h = harness();
+      open(h.server, uri, main);
+
+      const line = main.split("\n")[2]!;
+      const missing = request(h.server, "textDocument/definition", {
+        textDocument: { uri },
+        position: { line: 2, character: line.indexOf("mak") + 1 },
+      });
+      assert.equal(missing?.result ?? null, null, "the missing member resolves to nothing");
+      assert.equal(missing?.error, undefined);
+
+      const qualifier = request(h.server, "textDocument/definition", {
+        textDocument: { uri },
+        position: { line: 2, character: line.indexOf("vec") + 1 },
+      });
+      const loc = qualifier?.result as LspLocation | null;
+      assert.ok(loc, "the qualifier itself still resolves across the module boundary");
+      assert.equal(loc!.uri, pathToFileURL(join(dir, "vec.rho")).href);
+      assert.equal(loc!.range.start.line, 0);
+
+      // The typo publishes its own diagnostic, so the null definition is
+      // never the editor's only signal.
+      const diags = h.lastDiagnostics(uri)?.diagnostics ?? [];
+      assert.ok(
+        diags.some((d) => d.message.includes("undefined function 'vec.mak'")),
+        `the typo is diagnosed: ${JSON.stringify(diags.map((d) => d.message))}`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the ambiguous import publishes E0212 on the import line, naming both candidates", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-amb-"));
+    try {
+      // A sibling geom/vec.rho AND a dependency root that answers the same
+      // path: the ambiguity the compiler refuses, surfaced in the editor.
+      mkdirSync(join(dir, "src", "geom"), { recursive: true });
+      mkdirSync(join(dir, "vendor", "geom"), { recursive: true });
+      writeFileSync(
+        join(dir, "vendor", "geom", "rho.toml"),
+        '[package]\nname = "geom"\nversion = "0.1.0"\nentry = "vec.rho"\n',
+      );
+      const unit = "pub struct Point { x: i32, y: i32 }\npub fn sum(p: Point) -> i32 { 0 }\n";
+      writeFileSync(join(dir, "vendor", "geom", "vec.rho"), unit);
+      writeFileSync(join(dir, "src", "geom", "vec.rho"), unit);
+      writeFileSync(
+        join(dir, "rho.toml"),
+        '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n\n[dependencies]\ngeom = "vendor/geom"\n',
+      );
+      const main = 'import "geom/vec";\nfn main() -> i32 { 0 }\n';
+      const uri = pathToFileURL(join(dir, "src", "main.rho")).href;
+      writeFileSync(join(dir, "src", "main.rho"), main);
+      const h = harness();
+      open(h.server, uri, main);
+
+      const published = h.lastDiagnostics(uri);
+      assert.ok(published !== undefined);
+      const hit = published!.diagnostics.find((d) => d.code === "E0212");
+      assert.ok(hit, `an E0212 is published, got: ${JSON.stringify(published!.diagnostics.map((d) => d.code))}`);
+      // The range sits exactly on the import's string literal, line 0.
+      assert.equal(hit!.range.start.line, 0);
+      assert.equal(hit!.range.start.character, 0);
+      assert.equal(hit!.range.end.character, 'import "geom/vec";'.length);
+      assert.match(hit!.message, /import 'geom\/vec' is ambiguous/);
+      assert.match(hit!.message, /resolves to both/);
+      assert.match(hit!.message, /an import must resolve to exactly one module/);
+      assert.equal(hit!.severity, DiagnosticSeverity.Error);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

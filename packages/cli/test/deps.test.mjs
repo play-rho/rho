@@ -273,10 +273,13 @@ describe("rho path dependencies", () => {
       );
       const run = rhoIn(dir, "run");
       assert.equal(run.status, 1);
+      // Two genuinely different files answer (the local geom/ and the
+      // dependency's), so the ambiguity names both at the paths the disk
+      // host read, and the law's noun: exactly one module.
       assert.match(
         run.stderr,
         new RegExp(
-          `import 'geom/vec\\.rho' is ambiguous: it resolves to both 'src/geom/vec\\.rho' and '${join(realpathSync(dir), "vendor/geom/vec.rho")}'; an import must resolve to exactly one file`,
+          `import 'geom/vec' is ambiguous: it resolves to both '${join(realpathSync(dir), "src/geom/vec.rho")}' and '${join(realpathSync(dir), "vendor/geom/vec.rho")}'; an import must resolve to exactly one module`,
         ),
       );
     }));

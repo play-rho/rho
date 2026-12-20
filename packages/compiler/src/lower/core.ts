@@ -219,6 +219,8 @@ export class Lowerer {
   closureCounter = 0;
   /** Top-level function name -> funcref slot/name of its (shared) thunk. */
   readonly fnRefSlots = new Map<string, { slot: number; name: string }>();
+  /** The consumed-env twins the runtime's composite-key callbacks dispatch through (see fnRefSlotConsumed). */
+  readonly fnRefSlotsConsumed = new Map<string, { slot: number; name: string }>();
   /** Mangled method name -> funcref slot/name of its (shared) method-value body. */
   readonly methodValueSlots = new Map<string, { slot: number; name: string }>();
   /**
@@ -421,6 +423,21 @@ export class Lowerer {
     return temp;
   }
 
+  /**
+   * A BORROWED read of a heap local: the word is copied out with no RC
+   * effect — no dup, no transfer, the source keeps its reference. The
+   * destination records "borrowed" in rc-insert, so no drop is expected of
+   * it. The fn-value call's env read under the borrowed-env convention: the
+   * closure object is handed to the call as a reference the site neither
+   * dups nor releases.
+   */
+  borrowedRead(local: IrLocal, label: string): IrLocal | undefined {
+    if (local.wasm === "none") return undefined;
+    const temp = this.newTemp(local.type, `read${label}`);
+    this.emit({ k: "loadLocal", dst: temp.index, src: local.index, wasm: local.wasm, borrow: true });
+    return temp;
+  }
+
   /** Emit into a separate instruction list. */
   intoList<T>(list: IrInstr[], fn: () => T): T {
     const outer = this.emitList;
@@ -440,6 +457,7 @@ export interface Lowerer {
   lowerFunction(decl: FnDecl, sig: FnSignature): IrFunc;
   claimClosureSlot(expr: ClosureExpr, fnType: FnType, layout: ClosureDef, captures: { name: string; type: RhoType }[]): { slot: number; name: string };
   fnRefSlot(info: FnValueInfo): { slot: number; name: string };
+  fnRefSlotConsumed(info: FnValueInfo): { slot: number; name: string };
   methodValueSlot(info: MethodValueInfo): { slot: number; name: string };
   variantCtorSlot(info: VariantCtorValueInfo): { slot: number; name: string };
   buildVariantCtorThunk(name: string, info: VariantCtorValueInfo): IrFunc;
@@ -453,8 +471,12 @@ export interface Lowerer {
   emitCellRead(dst: IrLocal, slot: CellSlot): void;
   emitBoxedCaptureRead(dst: IrLocal, slot: CaptureSlot): void;
   emitFnRefAlloc(info: FnValueInfo, dst: IrLocal | undefined, site?: number): void;
+  emitFnRefAllocConsumed(info: FnValueInfo, dst: IrLocal | undefined): void;
+  buildConsumedFnRefThunk(name: string, info: FnValueInfo): IrFunc;
   emitVariantCtorAlloc(info: VariantCtorValueInfo, dst: IrLocal | undefined, site?: number): void;
-  emitCallIndirect(callee: IrLocal, args: number[], paramTypes: RhoType[], retType: RhoType, dst: IrLocal | undefined, slotBias?: any, span?: Span): void;
+  emitCallIndirect(callee: IrLocal, args: number[], paramTypes: RhoType[], retType: RhoType, dst: IrLocal | undefined, slotBias?: any, span?: Span, borrowEnv?: boolean): void;
+  borrowedRead(local: IrLocal, label: string): IrLocal | undefined;
+  evalBorrowedFnCallee(expr: Expr): IrLocal | undefined;
   devirtTarget(name: string): { local: IrLocal; hoisted: string } | undefined;
   lowerFnBody(block: BlockExpr): void;
   lowerStmtBlock(block: BlockExpr): void;

@@ -4,6 +4,9 @@
  * `stack-budget` bounds and the retired `depth-limit` key, a source that escapes the project directory on
  * `rho package`, a non-ASCII archive entry name, and `rho test` on a file
  * that does not compile. Each run starts the built CLI as a new process.
+ * The round-four block adds the program-entry refusals (`rho run` on a
+ * source without main, a wrong-signature main), the test runner's
+ * exit-status-only verdict, and the diagnostic flags on a trapping run.
  */
 
 import { describe, it } from "node:test";
@@ -405,6 +408,120 @@ describe("CLI runtime trap reports and remaining read/render edges (round three)
       assert.equal(result.status, 0);
       assert.match(result.stdout, /pub fn shape\(v: dyn Area, xs: \(i32, string\), a: \[i32; 4\]\) -> string/);
       assert.match(result.stdout, /`fn area\(self\) -> i32`/);
+    }));
+});
+
+describe("CLI entry-point refusals and the test verdict's exact law (round four)", () => {
+  // `rho run` on a source file that is not a program surface: the wasm-module
+  // no-main case is pinned by the run-wasm suite; these are the source-path
+  // twins — a module without main, and a main whose signature the entry law
+  // refuses (the compiler's own pins live in the compiler suite; this is the
+  // CLI surfacing: one clean error, exit 1, no trace of a run).
+  it("run: a source without main and a wrong-signature main refuse with the entry law", () =>
+    inScratch((dir) => {
+      const lib = join(dir, "libmod.rho");
+      writeFileSync(lib, "pub fn twice(x: i32) -> i32 {\n  x * 2\n}\n");
+      const run = rho("run", lib);
+      assert.equal(run.status, 1);
+      assert.equal(run.stderr, `error: module '${lib}' does not define a 'main' function\n`);
+
+      const wrong = join(dir, "wrong.rho");
+      writeFileSync(wrong, "fn main(x: i32) -> i32 {\n  x\n}\n");
+      const sig = rho("run", wrong);
+      assert.equal(sig.status, 1);
+      assert.match(
+        sig.stderr,
+        /wrong\.rho:1:4: error\[E0200\]: main must take no parameters and return i32, i64, unit or a Result over one of those, found \(i32\) -> i32/,
+      );
+      assert.match(sig.stderr, /fn main\(x: i32\)/, "the diagnostic quotes the offending line");
+    }));
+
+  // The runner's verdict is the exit status alone — the documented law that
+  // makes `rho test` honest about what it can and cannot judge. A suite
+  // whose checks fail but whose main never consults them (returns 0) passes;
+  // the twin that returns the suite's exit code fails with that number.
+  // Nothing reads the suite's internals: the code is the whole verdict.
+  it("test: the verdict is the exit status alone — a main that ignores its failing checks passes", () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "liar.test.rho"),
+        [
+          'import "std/test";',
+          "fn main() -> i32 {",
+          "  let mut s = test.suite();",
+          '  s.eqI32("fails, but nobody consults the suite", 2, 1 + 2);',
+          "  return 0;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "honest.test.rho"),
+        [
+          'import "std/test";',
+          "fn main() -> i32 {",
+          "  let mut s = test.suite();",
+          '  s.eqI32("fails and says so", 2, 1 + 2);',
+          "  return test.exitCode(s);",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1);
+      // The parallel pool's verdict lines land in completion order; the law
+      // is which verdict each file gets, not the ordering.
+      assert.match(result.stdout, /^✔ liar\.test\.rho$/m);
+      assert.match(result.stdout, /^✘ honest\.test\.rho — main\(\) returned 1$/m);
+      assert.match(result.stdout, /1 passed, 1 failed/);
+    }));
+
+  // The diagnostic flags on a program that traps: the alloc log lives in
+  // linear memory and survives the trap, so --leak-report renders the
+  // histogram UNDER the trap line; --report's per-function counters are a
+  // completed-main artifact (their sink runs after main returns) and print
+  // nothing on a trap; the exit status is the trap's 1, distinct from any
+  // program-relayed status.
+  it("a trapping run: --leak-report renders under the trap line, --report prints nothing", () =>
+    inScratch((dir) => {
+      const file = join(dir, "trapleak.rho");
+      writeFileSync(
+        file,
+        [
+          "struct Node { next: Option[Node] }",
+          "fn main() -> i32 {",
+          "  let mut a = Node { next: None };",
+          "  let mut b = Node { next: None };",
+          "  a.next = Some(b);",
+          "  b.next = Some(a);",
+          "  return 1 / 0;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const leaky = rho("run", "--leak-report", file);
+      assert.equal(leaky.status, 1);
+      const errLines = leaky.stderr.split("\n");
+      assert.equal(errLines[0], `error: integer division fault (divisor 0) at ${file}:7:10`);
+      assert.equal(errLines[1], "leak report: 4 live objects at exit");
+      assert.equal(
+        errLines[2],
+        `  2 × Node (allocated at ${file}:3, ${file}:4)`,
+        "the histogram's first row, sites in source order",
+      );
+      assert.match(leaky.stderr, /2 × Option\[Node\] \(allocated at/);
+
+      const report = rho("run", "--report", file);
+      assert.equal(report.status, 1);
+      assert.equal(
+        report.stderr,
+        `error: integer division fault (divisor 0) at ${file}:7:10\n`,
+        "--report's counters are a completed-main artifact: on a trap the trap line is the whole stderr",
+      );
+
+      const plain = rho("run", file);
+      assert.equal(plain.status, 1);
+      assert.equal(plain.stderr, `error: integer division fault (divisor 0) at ${file}:7:10\n`);
     }));
 });
 

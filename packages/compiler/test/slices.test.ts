@@ -265,6 +265,36 @@ describe("slices: the borrowing view surface", () => {
     assert.equal(liveObjects, 0);
   });
 
+  it("iterating a view stays on the fixed window while the owner grows through an alias", async () => {
+    // The loop's trip count reads the view's window — start and length
+    // captured at the view's creation — so pushes through an alias land
+    // after the window and the iteration never sees them. The owner binding
+    // itself stays frozen (the move law above); the alias is its own
+    // binding, and its growth is the defined mutation the window law fixes.
+    const src = `
+      fn main() -> i32 {
+        let mut xs: Array[i32] = Array.new();
+        xs.push(10);
+        xs.push(20);
+        let mut ys = xs;
+        let s = xs[0..2];
+        let mut seen = 0;
+        let mut sum = 0;
+        for i, v in s {
+          sum += v * (i + 1);
+          ys.push(v);
+          seen += 1;
+        }
+        sum * 100 + seen * 10 + ys.len()
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    // sum = 10*1 + 20*2 = 50 over the FIXED window of 2 (the two pushes
+    // land past it); ys ends at 4 elements.
+    assert.equal(ret, 5024);
+    assert.equal(liveObjects, 0);
+  });
+
   it("getUnchecked/setUnchecked skip the slice's own check and nothing else", async () => {
     const src = `
       fn main() -> i32 {
@@ -687,6 +717,27 @@ describe("slices: bounds trap, never clamp", () => {
     assert.equal(rec2.kind, 1);
     assert.equal(rec2.index, 0);
     assert.equal(rec2.length, 2);
+  });
+
+  it("the owner's length is the boundary: len..len is the legal empty window, len..len+1 traps", async () => {
+    // The one legal spelling at the edge: an empty window whose start equals
+    // the owner's length. The same start with any larger end is past the
+    // region and traps with (start, owner length), never clamps.
+    const legal = `
+      fn main() -> i32 {
+        let mut xs: Array[i32] = Array.new();
+        xs.push(1);
+        xs.push(2);
+        let n = xs.len();
+        let s = xs[n..n];
+        s.len()
+      }
+    `;
+    const { ret, liveObjects } = await run(legal);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+    const rec = await recordOf(ownerSrc("  let n = xs.len();\n  let s = xs[n..n + 1];\n"));
+    assert.deepEqual(rec, { kind: 1, index: 2, length: 2, offset: rec.offset });
   });
 
   it("element access out of the view's window traps with the slice's own length", async () => {

@@ -1,0 +1,188 @@
+{
+  "lever": "string header ASCII flag — the committed measurement (premise audit + pair A/B + charAt twins)",
+  "base": {
+    "dist": "/tmp/strascii-base/packages/compiler/dist",
+    "commit": "bfecaa51^ (6a0ab25b, pre-flag)"
+  },
+  "post": {
+    "dist": "/tmp/strascii-post/packages/compiler/dist",
+    "commit": "bfecaa51 (the flag's landing)"
+  },
+  "tip": "/Users/ning/Developer/play-rho/worktrees/strascii/packages/compiler/dist",
+  "node": "v26.15.0",
+  "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+  "rounds": 9,
+  "load": {
+    "start": [
+      28.47705078125,
+      39.078125,
+      50.47265625
+    ],
+    "end": [
+      24.48583984375,
+      37.87353515625,
+      49.91162109375
+    ],
+    "cpus": 12
+  },
+  "pairScans": {
+    "strascii-kernel.rho": 3000,
+    "strascii-chars-ascii.rho": 4000,
+    "strascii-charscount.rho": 50000,
+    "strascii-chars-mixed.rho": 4000
+  },
+  "pairWalls": [
+    {
+      "kernel": "strascii-kernel.rho",
+      "baseBytes": 7498,
+      "postBytes": 7730,
+      "baseMs": 105.19295799999998,
+      "postMs": 107.11333399999967,
+      "ratio": 1.0182557467392417,
+      "baseMedianMs": 105.63012500000013,
+      "postMedianMs": 110.08262500000001,
+      "stdout": "chars 13392000 8370000 | for 1229553000 39352392000 | lens 4092 3255"
+    },
+    {
+      "kernel": "strascii-chars-ascii.rho",
+      "baseBytes": 6028,
+      "postBytes": 6226,
+      "baseMs": 40.16120899999987,
+      "postMs": 39.905207999999675,
+      "ratio": 0.9936256650042533,
+      "baseMedianMs": 40.27808300000015,
+      "postMedianMs": 40.114624999999705,
+      "stdout": "chars-ascii 17856000 | len 4092"
+    },
+    {
+      "kernel": "strascii-charscount.rho",
+      "baseBytes": 5219,
+      "postBytes": 5371,
+      "baseMs": 103.11562500000036,
+      "postMs": 0.17529199999989942,
+      "ratio": 0.001699955753552372,
+      "baseMedianMs": 103.41145899999992,
+      "postMedianMs": 0.1794579999996131,
+      "stdout": "charscount 204600000 | len 4092"
+    },
+    {
+      "kernel": "strascii-chars-mixed.rho",
+      "baseBytes": 6020,
+      "postBytes": 6218,
+      "baseMs": 28.52991700000075,
+      "postMs": 28.853167000000212,
+      "ratio": 1.0113302117212417,
+      "baseMedianMs": 29.711500000000342,
+      "postMedianMs": 28.95349999999962,
+      "stdout": "chars-mixed 11160000 | len 3255"
+    }
+  ],
+  "pairWasmtime": {
+    "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "floorMs": 4.219791000000441,
+    "reps": 5,
+    "engines": [
+      {
+        "kernel": "strascii-kernel.rho",
+        "baseMs": 275.80662500000017,
+        "postMs": 275.73791699999947,
+        "ratio": 0.9997508834314597,
+        "netBaseMs": 271.5868339999997,
+        "netPostMs": 271.51812599999903,
+        "netRatio": 0.9997470127730835
+      },
+      {
+        "kernel": "strascii-chars-ascii.rho",
+        "baseMs": 116.46179200000006,
+        "postMs": 116.70524999999907,
+        "ratio": 1.0020904538374182,
+        "netBaseMs": 112.24200099999962,
+        "netPostMs": 112.48545899999863,
+        "netRatio": 1.002169045436022
+      },
+      {
+        "kernel": "strascii-charscount.rho",
+        "baseMs": 107.97620900000038,
+        "postMs": 5.021334000000934,
+        "ratio": 0.04650407757880179,
+        "netBaseMs": 103.75641799999994,
+        "netPostMs": 0.8015430000004926,
+        "netRatio": 0.007725237777584931
+      },
+      {
+        "kernel": "strascii-chars-mixed.rho",
+        "baseMs": 76.51716699999997,
+        "postMs": 76.85954099999981,
+        "ratio": 1.0044744730290371,
+        "netBaseMs": 72.29737599999953,
+        "netPostMs": 72.63974999999937,
+        "netRatio": 1.0047356352186259
+      }
+    ]
+  },
+  "charat": {
+    "docs": {
+      "ascii": {
+        "lines": 93,
+        "bytes": 4092,
+        "chars": 4092
+      },
+      "mixed": {
+        "lines": 93,
+        "bytes": 3255,
+        "chars": 2604
+      }
+    },
+    "repsPerScan": {
+      "ascii": 400,
+      "mixed": 16
+    },
+    "v8": {
+      "asciiMs": 5.30658399999993,
+      "mixedMs": 40.058375000000524,
+      "ratio": 7.548806350752396,
+      "asciiMedianMs": 5.387542000000394,
+      "mixedMedianMs": 40.86704099999952,
+      "perCall": {
+        "asciiNsPerCall": 3.2420478983381784,
+        "mixedNsPerCall": 961.462533602163
+      },
+      "asciiStdout": "charat-ascii 152482800 | len 4092",
+      "mixedStdout": "charat-mixed 209587776 | len 3255"
+    },
+    "wasmtime": {
+      "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+      "asciiMs": 17.41241699999955,
+      "mixedMs": 46.5101250000007,
+      "ratio": 2.671089544892125,
+      "perCall": {
+        "asciiNsPerCall": 10.63808467741908,
+        "mixedNsPerCall": 1116.3144441244408
+      }
+    }
+  },
+  "compileTime": {
+    "units": 5,
+    "rounds": [
+      {
+        "round": 0,
+        "totalBaseMs": 7.042916999998852,
+        "totalPostMs": 5.7121670000015,
+        "ratio": 0.8110513016130151
+      },
+      {
+        "round": 1,
+        "totalBaseMs": 4.703708999999435,
+        "totalPostMs": 4.856749000000491,
+        "ratio": 1.0325360263573011
+      },
+      {
+        "round": 2,
+        "totalBaseMs": 5.284667000001718,
+        "totalPostMs": 4.173750000003565,
+        "ratio": 0.7897848625092571
+      }
+    ],
+    "medianRatio": 0.8110513016130151
+  }
+}

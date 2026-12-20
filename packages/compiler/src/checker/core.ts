@@ -105,6 +105,7 @@ import {
   ShowCallSite,
   SliceCarrier,
   TryInfo,
+  UnwrapOrMatch,
   ValueStructCarrier,
   VariantCtorValueInfo,
   WideningInfo,
@@ -494,6 +495,8 @@ export class Checker {
   readonly widenings = new Map<Expr, WideningInfo>();
   /** Scalar casts the widening law made redundant (see CheckResult). */
   readonly redundantCasts: RedundantCast[] = [];
+  /** The builtin-Option/Result matches in the unwrapOr shape (see CheckResult). */
+  readonly unwrapOrMatches: UnwrapOrMatch[] = [];
   /**
    * Top-level constants (`const NAME: T = LITERAL;`), keyed by the merged
    * name — the root file's plain name, an imported module's `module.NAME`.

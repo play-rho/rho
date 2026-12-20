@@ -4,7 +4,7 @@
 // runs are lowercased first, so the exception list still fires); a
 // non-letter SPLITS the word (tex.web's collection law): each maximal
 // letter run hyphenates on its own and its positions ride the run's
-// offset into the word. tools/std.test.mjs recomputes every line through
+// offset into the word. tools/std-tests-tex.test.mjs recomputes every line through
 // the generator's own oracle (tools/tex-patterns.mjs).
 import "../hyphen";
 

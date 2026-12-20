@@ -71,9 +71,12 @@ fn main() -> i32 {
 
   // B. Numeric literal shapes: decimal with separators, hex, binary
   // with a suffix, float with exponent, suffixed floats, hex cut at a
-  // suffix boundary, and an i64 at the top of its range.
+  // suffix boundary, an i64 at the top of its range, and the unsigned
+  // suffix family beside the narrow signed pair.
   let s = section(s, "B numeric literal shapes", "IntLit@1:1[1_000]\nIntLit@1:7[0xABCdef]\nIntLit@1:16[0b10_11byte]\nFloatLit@1:28[1.5e3]\nEof@2:1[]\n", dumpAll(oneLine("1_000 0xABCdef 0b10_11byte 1.5e3")));
   let s = section(s, "B suffixed floats and i64 max", "FloatLit@1:1[2.0f32]\nFloatLit@1:8[0xFFf32]\nIntLit@1:16[9_223_372_036_854_775_807i64]\nEof@2:1[]\n", dumpAll(oneLine("2.0f32 0xFFf32 9_223_372_036_854_775_807i64")));
+  let s = section(s, "B unsigned and narrow signed suffixes", "IntLit@1:1[0xEDB88320u32]\nIntLit@1:15[1u64]\nIntLit@1:20[5u16]\nIntLit@1:25[7i8]\nIntLit@1:29[9i16]\nEof@2:1[]\n", dumpAll(oneLine("0xEDB88320u32 1u64 5u16 7i8 9i16")));
+  let s = section(s, "B attribute marker", "Hash@1:1[#]\nLBracket@1:2[[]\nIdent@1:3[cfg]\nLParen@1:6[(]\nIdent@1:7[simd]\nRParen@1:11[)]\nRBracket@1:12[]]\nEof@2:1[]\n", dumpAll(oneLine("#[cfg(simd)]")));
 
   // C. Strings and characters: an interpolation carrying a nested
   // string with braces, an escape, and a char literal. (`\$` keeps the
@@ -107,8 +110,8 @@ fn main() -> i32 {
   let s = section(
     s,
     "E unknown byte",
-    "Error@1:1[#]\nerr: unexpected character '#'\nEof@2:1[]\n",
-    dumpAll(oneLine("#")),
+    "Error@1:1[@]\nerr: unexpected character '@'\nEof@2:1[]\n",
+    dumpAll(oneLine("@")),
   );
   let s = section(s, "E empty character literal", "Let@1:1[let]\nIdent@1:5[c]\nEq@1:7[=]\nCharLit@1:9['']\nerr: empty character literal\nSemi@1:11[;]\nEof@2:1[]\n", dumpAll(oneLine("let c = '';")));
 

@@ -46,6 +46,175 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   — the auto-import completions, the missing-import quick fixes, organize
   imports, the import-path completions and the document links all spell
   `vec` and `geom/vec`, never a file name.
+- **The host's mode decides debug — and the plugin's options shrink
+  (todo 53)** — one precedence in every host: an explicit option
+  (`rhoPlugin({ debug })`, `--debug`, `--profile`) beats the profile the
+  mode maps to (`[profiles.<mode>]` layered over `[build]`), which beats
+  `[build]`, which beats the compiler default. `rho run` and `rho test`
+  default to the dev profile when the manifest defines one, `rho build` and
+  `rho package` to release; `--debug` is a one-off flag on run, test and
+  build (refused on a prebuilt module, like every compile-shaping flag);
+  and a `.rho` file named directly honors the manifest found walking up
+  from it (or compiles standalone, silently, when there is none). Mode
+  detection is per host — vite keys on `NODE_ENV`, then `config.command`
+  (a `config.mode` naming a `[profiles.<mode>]` table selects it), webpack
+  on `compiler.options.mode`, esbuild and `@play-rho/register` on
+  `NODE_ENV` — and every automatic decision logs one INFO line naming its
+  mode, its signal and its profile. The warning law: a release build with
+  `debug = true`/`"full"` (or with alloc-log or coverage on) is a WARNING
+  naming the cost and the fix; `strict: true` or `RHO_STRICT=1` makes it an
+  error; a dev build with `debug = false` is an INFO line; and
+  `debug = "full"` warns without a debugger's request — features never
+  vary by mode. The plugins' options become `config`/`mode`/`debug`/
+  `features`/`externs`/`dts`/`std`/`link`/`strict` (the same set, precedence
+  and log lines in the vite, esbuild and webpack plugins and the register
+  loader): `std: false` refuses `import "std/…"` with an error naming the
+  setting, `stdRoot` is gone (std is the `@play-rho/std` dependency,
+  overridden by a path dependency in `rho.toml`), and the plugins now read
+  the manifest's `[build]`, `[profiles.*]` and `[web]` — `[web.views]`
+  finally applies under vite. What debug carries in the browser: the glue
+  renders the trap record and the shadow call stack under a runtime error
+  (`integer overflow at src/app.rho:5:9` under the `at fn (…) ← …` trace,
+  the playground's own path), a dev build prints the leak report to the
+  console on page unload, and `debug = "full"` stays a debugger's request
+  (the DAP adapter), never a mode's.
+
+- **field reads borrow their base: the borrow-sandwich pass deletes the
+  paired increment/decrement around borrow-only reads** — rc-insert's read
+  discipline turned every read of a heap local into `dup t, x` plus a release
+  of `t`, even when the window's consumer only reads: a scalar field load, a
+  `storeField` container base, a borrowed call's receiver or argument. The
+  pass (rcborrow.ts, between temp-local coalescing and the balance verifier)
+  deletes the pair and points the reads at the source slot: the temp may ride
+  borrow positions only, the source is never written or consumed inside the
+  window (a consumed slot is emitter-zeroed; a borrowRecv `callIndirect`
+  callee is a read and composes with the borrowed-env convention, while the
+  `cfnref$` owned-env thunks' dup'd closure arguments stay real transfers
+  that refuse), no control instruction sits between, and nested windows
+  rewrite outer-first. The object's count never rises and never reaches 0,
+  so weak-timing modules observe identical answers and the verifier's law is
+  unchanged. Measured: the particle-system get/mutate/set loop runs ~2x
+  faster (32.3 vs 64.4 ms at 2M steps, the six dup/drop pairs per iteration
+  were the loop's dominant cost), json@8MiB lands on the noise floor, and the
+  record carries one honest regression with its mechanism pinned (the
+  allocate-then-read shape's removed calls were hiding its store-to-load
+  exposure — the stack-allocation design in lab/notes/escape-analysis.md is
+  that shape's fix, with the shadow-stack emitter hooks named). Final-IR
+  dup/drop: 40-image-pipeline 1057/1805 -> 486/1234, 48-compress 557/944 ->
+  389/776, json 514/1087 -> 452/1025. See lab/notes/escape-analysis.md and
+  lab/results/escape-proto.json.
+- **the loop-invariant hoist resolves the compound-index form's dup-temp
+  receiver to its invariant source** — `counts[b] += 1` in a loop lowers the
+  receiver to a per-iteration `dup` of the outer table, and the hoist scan
+  refused the temp wholesale, so the compound form kept re-reading its
+  receiver's header words on every iteration. The scan now records each dup
+  (destination -> sources): a receiver whose only in-loop writes are dups of
+  one never-written, never-dropped heap local names that local's object for
+  the whole loop, the prologue reads the source's length and data pointer
+  instead of the temp's, and the borrowed-site demand relaxes for resolved
+  receivers only (the form's owned write-back drops the per-iteration temp
+  while the source keeps the object pinned; an unresolved receiver's drop
+  would still refuse). Values are bit-identical — the hoisted words equal
+  what a per-access load through the temp read, and no bounds check is
+  removed — so the same failing index reports the same length and offset as
+  before. The corpus census (161 units collected, 126 compiled) counts the
+  refused class at 248 (site, loop) pairs across 122 unit/function rows
+  (`text.editDistance`, the image histograms, `audio.echo`,
+  `inflate.buildHuff`/`canonCodes`/`dynamicFrom` among them), all resolved
+  to zero; the four reference kernels compile byte-identical (the survey's
+  banked verdict holds — `lab/notes/receiver-length-tracking.md`), a
+  dedicated compound-form histogram kernel (`lab/rcvlen-kernel.rho`) shows
+  the magnitude on the engine that still pays the loads — wasmtime 40.0.0
+  -13% net of the spawn floor, byte-identical fir control ±6% on the same
+  windows — V8 between parity and -25% across windows (its own wasm load
+  elimination sometimes absorbs the reads), and total corpus compile time is
+  unchanged (ratios 0.958-1.017 under parallel load). The census A/B and
+  method live in `lab/rcvlen-census.mjs` / `lab/rcvlen-ab.mjs` / 
+  `lab/results/rcvlen-dup-temp.json`; the hoist pins carry the resolution
+  (the dup-fed sites annotate onto the source's pair, the loadField names
+  the source, and a rebound-source twin keeps per-iteration loads).
+- **the playground's std picker marks the units it can run** — the
+  capability matrix's inference now answers the browser playground's unit
+  list. The site's build step renders the std tree through the capability
+  page's own walk (`tools/capabilities-page.mjs`'s rows — the compiler's
+  `inferSourceCapabilities`, the same inference `rho doc --capabilities`
+  and the generated page read) into a per-unit index
+  (`app/data/generated/std-capabilities.ts`), crossed with the engine
+  grid's Chrome row and the playground run path's host-group binding set —
+  named for the first time as `BOUND_HOST_GROUPS` beside the run path that
+  binds them (`rho_clock`, `rho_canvas`, `rho_webaudio` in
+  `@play-rho/playground/core`). The std view renders the index: every
+  unit's row is marked per its capability row — bare when the unit runs
+  here (the pure rows, the simd rows under the browser's yes, the bound
+  clock, canvas and audio rows), and with a badge naming the missing
+  capability when it does not: std/io (the `stream` group),
+  std/log (`console`) and std/securerandom (`crypto`) today, and any
+  wasm tier a refusing engine row names. The badge and the row's tooltip
+  read the page's copy layer, so the language switch re-renders them;
+  the list now renders at mount (it used to wait for a filter keystroke),
+  and a gated row stays clickable — opening the unit is the honest way to
+  meet the named refusal at instantiate. The index is generated, never
+  hand-maintained: `tools/capabilities.test.mjs` pins its content law
+  (per-unit answers recomputed from the rows) and the file's freshness,
+  the playground package's core test pins the binding set's run behavior
+  over the real std units (a bound group's unit runs through the page's
+  own execute path, an unbound group's unit refuses naming the group),
+  and the site's fast leg pins the marking copy both languages render the
+  badges with.
+- **the `unwrapOr` match has its own lint (W0213 manual-unwrap-or), and
+  `rho lint std` gates at exit 0 over a named keep list** — the checker
+  records every two-arm `match o { Some(x) => x, None => d }` it resolved
+  over the builtin Option/Result (the Result twin included, either arm
+  order, qualified or bare spellings), and `rho lint` renders the
+  suggestion with a mechanical fix that spells the match as
+  `scrutinee.unwrapOr(fallback)`. The fix fires only where it is
+  behavior-identical: the method evaluates its fallback eagerly (the match
+  evaluates it only on the absent arm), so a computed fallback — a call, an
+  index, arithmetic, a block with a `return` — never reports, a loose
+  scrutinee's fix takes the grouping, and the fix refuses a comment outside
+  the two regions whose text survives (the scrutinee's and the fallback's).
+  The type truth is the checker's own, so a user enum with `Some`-spelled
+  variants never records. The census ran over std and the whole tree:
+  every hit was a true positive, std's sixteen became `.unwrapOr(...)`
+  through `rho lint --fix`, and the tree carries none. The manual-index-loop
+  backlog the fixer refuses is now named, not open: `std/lint-keeps.toml`
+  carries one `[keep.<label>]` table per deliberate keep (code, path, line,
+  reason — the diagnostic's own refusal clause plus what the loop is);
+  `rho lint` honors the nearest `lint-keeps.toml` walking up from each
+  linted file, suppresses exactly those findings, and refuses a stale entry
+  (one whose finding moved or was fixed) and a malformed one, so the gate
+  stays honest — `rho lint std` exits 0 while every keep is named, 27 of
+  them, and the W0212 singles the lintfix3 landing left standing behind the
+  all-or-nothing-per-file law are applied now. The W0210 diagnostic's
+  fixless wording names its refusal facts, so a keep's reason quotes the
+  diagnostic.
+- **the `rho_debug` section is binary, and it spells only what the build
+  kept** — the instrumented build's step-hook map and the coverage build's
+  statement map (todo 42's encoding law) leave UTF-8 JSON behind. Three
+  laws: a tree-shaken body's frame is dropped — its code never reached the
+  module, so no stop can ever name its id (the text-and-json probe of the
+  todo's measurement carried 137 frames for 23 kept bodies; the section now
+  spells the kept 3, and the frame ids stay the lowering's, so a stop's
+  (frame, stmt) pair reads the same); a spillable local is recorded ONCE
+  per frame with the live range(s) naming it — the run(s) of the frame's
+  step list whose spill lists the local — instead of every step repeating
+  the full locals list; and the payload is LEB128 integers over ONE shared
+  string table (function names, local names and the rho type spellings
+  intern once and ride as indices), version 2, with the region base as the
+  one signed word and the `cov` payload (base + every slot's source span)
+  spelled in the same integers. The readers move together: the DAP adapter
+  and the playground debugger decode through the shared `readDebugSection`,
+  whose decoded shape (and each stop's visible-locals set) is exactly what
+  the JSON spelled, so `rho-dap`'s and the playground's suites pass
+  unchanged, and `rho test --coverage`'s report is byte-for-byte the same
+  values (it reads the counters through `EmitReport.coverage`, untouched).
+  `rho build --report` prints the section's size against the code section —
+  `rho_debug section N bytes (F frames, L locals, S steps) against code
+  section X bytes` — as a measurement, not a gate: the text-and-json
+  fixture's section fell from 623,929 bytes (the JSON era's shape at
+  today's std tree; 541 KB on 2026-12-20) to 534, and the kept-heavy
+  examples fell ~50x (69-json 642,254 -> 12,346; 39-csv-to-json
+  1,051,189 -> 18,680).
 - **std's accelerated/baseline pairs land for the linear-algebra and image
   hot paths (todo 34)** — every accelerated kernel in `std/nn` (the
   `matmul` and `matmulBlocked` products, the `add`/`sub`/`hadamard`/`scale`

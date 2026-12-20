@@ -4,7 +4,7 @@
 // and scanned here against the classic killer (thirty a's, then b) and
 // benchmarked with std/bench's batches; a 10000-character findAll over a
 // realistic key=value pattern is benchmarked the same way. The figures
-// are printed, and tools/std.test.mjs bounds them generously: the point
+// are printed, and tools/std-tests-text.test.mjs bounds them generously: the point
 // is the ORDER. An NFA scan does input-size * program-size work per call,
 // so these numbers sit in the microseconds-to-milliseconds range no
 // matter how the quantifiers nest — the cost that grows without bound on

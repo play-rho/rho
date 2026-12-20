@@ -1566,7 +1566,8 @@ describe("VS Code extension against the real language server", () => {
       fake.events.change.emit({ document: document(uri, withImport, "rho", 2) });
       await waitFor(() => (fake.diagnostics.get(uri) ?? []).length > 0, "the diagnostics after the change");
       const actions = await actionsFor(uri, withImport, "make");
-      const fix = actions.find((action) => action.title === 'Import "vec.rho"');
+      // The offer names the module, not the file: an import names a module.
+      const fix = actions.find((action) => action.title === 'Import "vec"');
       assert.ok(fix !== undefined, `expected the import fix, got ${actions.map((a) => a.title)}`);
       const edits = [];
       for (const list of collectChanges(fix.edit).values()) edits.push(...list);
@@ -1846,7 +1847,7 @@ describe("VS Code extension against the real language server", () => {
           links[0].range.start.character,
           links[0].range.end.character,
         ],
-        [0, 7, 16],
+        [0, 7, 12],
         "the link covers the path string",
       );
     } finally {

@@ -712,10 +712,7 @@ fn advanceById(face: Face, gid: i32) -> f64 {
 /// total-behavior law); `advance(face, 0)` reads .notdef through the
 /// cmap like any other codepoint. Never traps.
 pub fn advance(face: Face, codepoint: i32) -> f64 {
-  let gid = match glyphIndex(face, codepoint) {
-    Result.Err(_) => -1,
-    Result.Ok(v) => v,
-  };
+  let gid = glyphIndex(face, codepoint).unwrapOr(-1);
   advanceById(face, gid)
 }
 
@@ -728,14 +725,8 @@ pub fn kern(face: Face, left: i32, right: i32) -> f64 {
   if face.kernOff < 0 || face.kernL.len() == 0 {
     return 0.0;
   }
-  let lg = match glyphIndex(face, left) {
-    Result.Err(_) => -1,
-    Result.Ok(v) => v,
-  };
-  let rg = match glyphIndex(face, right) {
-    Result.Err(_) => -1,
-    Result.Ok(v) => v,
-  };
+  let lg = glyphIndex(face, left).unwrapOr(-1);
+  let rg = glyphIndex(face, right).unwrapOr(-1);
   let n = face.kernL.len();
   let mut i = 0;
   while i < n {

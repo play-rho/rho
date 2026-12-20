@@ -80,6 +80,7 @@ return class extends Base {
     }
 
     const infos: PatternInfo[] = [];
+    const armTypes: RhoType[] = [];
     let resultType: RhoType | undefined;
     let sawError = false;
     // A bare empty-variant literal arm (`None`, `Option.None`) fixes no
@@ -142,6 +143,7 @@ return class extends Base {
       }
       const armDiverges = arm.guard === undefined && exprDiverges(arm.body);
       const armType = this.checkExpr(arm.body, expected);
+      armTypes.push(armType);
       this.popScope();
       this.loosePatternBindings = savedLoose;
 
@@ -214,6 +216,7 @@ return class extends Base {
       resultType = deferredNone.type;
     }
     this.assignedFlow = armJoinFlow ?? matchFlowBefore;
+    this.noteUnwrapOrShape(expr, scrutineeType, infos, armTypes);
 
     // Unreachable arms: any unguarded arm whose values are all taken by the
     // unguarded arms before it. A guarded arm is never reported unreachable
@@ -355,6 +358,71 @@ return class extends Base {
     // value is never observed and it answers the expected type (unit when
     // there is none) — the same never-observed law the arms themselves use.
     return resultType ?? expected ?? this.ctx.unit;
+  }
+
+  /**
+   * Record the match for the W0213 lint voice when it spells the builtin
+   * `unwrapOr` by hand: exactly two unguarded arms over the builtin
+   * Option/Result, the carrying variant binding its payload and answering it
+   * bare, the absent variant answering a fallback. The verdicts this reads
+   * are the checker's own — the scrutinee's resolved type (a user enum with
+   * `Some`-spelled variants never matches) and the arms' resolved
+   * `PatternInfo`s (an `Err(e)` whose body used the payload, a literal
+   * pattern, a third arm, a guard, all refuse the shape). Purely syntactic
+   * near-misses stay out of the recording, so the lint never suggests a
+   * rewrite the type checker would refuse.
+   */
+  noteUnwrapOrShape(
+    expr: MatchExpr,
+    scrutineeType: RhoType,
+    infos: PatternInfo[],
+    armTypes: RhoType[],
+  ): void {
+    const base =
+      scrutineeType.kind === "enum"
+        ? (scrutineeType.def.genericBase as "Option" | "Result" | undefined)
+        : undefined;
+    if (base !== "Option" && base !== "Result") return;
+    if (expr.arms.length !== 2 || armTypes.length !== 2) return;
+    if (expr.arms.some((arm) => arm.guard !== undefined)) return;
+    // Both arms resolved as variants of the scrutinee's own enum, one per
+    // variant: the carrying variant at index 0 (Some payload / Ok payload),
+    // the absent variant at index 1 (Option's payload-less None, or Err).
+    const variants = infos.map((info) =>
+      info.kind === "variant" && info.def === (scrutineeType as EnumType).def
+        ? info.variantIndex
+        : -1,
+    );
+    if (variants[0] === -1 || variants[1] === -1 || variants[0] === variants[1]) return;
+    const carryingAt = variants.indexOf(0);
+    const absentAt = 1 - carryingAt;
+    // The carrying arm: exactly one bound payload, and the arm body reads
+    // that binding bare (`Some(x) => x` — anything else is a different shape).
+    const carryingInfo = infos[carryingAt]!;
+    if (carryingInfo.kind !== "variant" || carryingInfo.fields.length !== 1) return;
+    const payload = carryingInfo.fields[0]!;
+    if (payload.kind !== "bind") return;
+    const carryingBody = expr.arms[carryingAt]!.body;
+    if (carryingBody.kind !== "IdentExpr" || carryingBody.name !== payload.name) return;
+    // The absent arm: Option's None binds nothing; Result's Err payload must
+    // be a wildcard — a bound error payload the fallback could name is not
+    // the shape the rewrite spells.
+    const absentInfo = infos[absentAt]!;
+    if (absentInfo.kind !== "variant") return;
+    if (base === "Option") {
+      if (absentInfo.fields.length !== 0) return;
+    } else if (absentInfo.fields.length !== 1 || absentInfo.fields[0]!.kind !== "wildcard") {
+      return;
+    }
+    // An arm whose body failed to check has no honest fallback to spell.
+    if (armTypes[carryingAt]!.kind === "error" || armTypes[absentAt]!.kind === "error") return;
+    this.unwrapOrMatches.push({
+      match: expr,
+      scrutinee: expr.scrutinee,
+      binding: payload.name,
+      fallback: expr.arms[absentAt]!.body,
+      base,
+    });
   }
 
   /**

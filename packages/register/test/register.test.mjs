@@ -286,9 +286,10 @@ describe("@play-rho/register", () => {
     const dist = await import(pathToFileURL(join(PACKAGE, "dist", "index.js")).href);
     assert.throws(
       () => dist.rhoRegister({ extern: "./x.mjs" }),
-      /unknown rhoRegister option 'extern' — known keys: externs/,
+      /unknown rhoRegister option 'extern' — known keys: externs, config, mode, debug, std, features, strict/,
     );
     assert.throws(() => dist.rhoRegister({ externs: 3 }), /must be a module specifier string/);
+    assert.throws(() => dist.rhoRegister({ stdRoot: "/tmp/v" }), /stdRoot.*removed/);
   });
 
   it("a .rho file outside the hook's law (a missing one) stays Node's own clean error", () => {
@@ -298,6 +299,92 @@ describe("@play-rho/register", () => {
       const run = f.run("app.mjs");
       assert.notEqual(run.status, 0);
       assert.match(run.stderr, /ERR_MODULE_NOT_FOUND|Cannot find module/);
+    } finally {
+      f.clean();
+    }
+  });
+});
+
+describe("@play-rho/register: the host's mode decides debug (item 53)", () => {
+  /** The overflowing fixture: the export the entry calls traps under debug. */
+  const OVERFLOW_RHO = [
+    "fn inner(x: i32) -> i32 {",
+    "  let mut s = x;",
+    ...Array.from({ length: 40 }, (_, k) => `  s += ${k + 1};`),
+    "  let big = 2147483647;",
+    "  s + big",
+    "}",
+    "",
+    "pub fn overflow(x: i32) -> i32 {",
+    "  inner(x)",
+    "}",
+    "",
+  ].join("\n");
+
+  /** Run with NODE_ENV spelled. */
+  function runEnv(f, env, app, preloaded = "@play-rho/register") {
+    return spawnSync(process.execPath, ["--import", preloaded, app], {
+      cwd: f.dir,
+      encoding: "utf8",
+      env: env === undefined ? process.env : { ...process.env, ...env },
+    });
+  }
+
+  it("NODE_ENV=development over [profiles.dev] debug = true compiles the debug build: the trap renders with the trace, and the decision line prints once", () => {
+    const f = fixture("mode-dev");
+    try {
+      f.write("rho.toml", `[package]\nname = "app"\n\n[profiles.dev]\ndebug = true\n`);
+      f.write("src/over.rho", OVERFLOW_RHO);
+      f.write(
+        "app.mjs",
+        ['import { overflow } from "./src/over.rho";', "", "try {", "  overflow(1);", '  console.log("no trap");', "} catch (err) {", "  console.log(err.message);", "}", ""].join("\n"),
+      );
+      const run = runEnv(f, { NODE_ENV: "development" }, "app.mjs");
+      assert.equal(run.status, 0, `the app failed:\n${run.stderr || run.stdout}`);
+      assert.match(run.stdout, /integer overflow at .*src\/over\.rho:44:3/);
+      assert.match(run.stdout, /at overflow \(/, "the shadow stack renders under the trap line");
+      assert.match(
+        run.stderr,
+        /rho: register: mode dev \(NODE_ENV=development\); profile 'dev' \(\[profiles\.dev\] over \[build\]\)/,
+        "the decision line names mode, signal and profile",
+      );
+    } finally {
+      f.clean();
+    }
+  });
+
+  it("NODE_ENV=production over [build] debug = true warns on the first load", () => {
+    const f = fixture("mode-prod");
+    try {
+      f.write("rho.toml", `[package]\nname = "app"\n\n[build]\ndebug = true\n`);
+      f.write("src/quiet.rho", "pub fn id(x: i32) -> i32 { x }\n");
+      f.write("app.mjs", ['import { id } from "./src/quiet.rho";', "", "console.log(id(7));", ""].join("\n"));
+      const run = runEnv(f, { NODE_ENV: "production" }, "app.mjs");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "7\n");
+      assert.match(
+        run.stderr,
+        /rho: warning: release build with debug = true — .*set debug = false in \[profiles\.release\] or drop the override/,
+      );
+    } finally {
+      f.clean();
+    }
+  });
+
+  it("std: false refuses a std import with the error naming the setting; the default resolves it", () => {
+    const f = fixture("mode-std");
+    try {
+      f.write("src/abs.rho", 'import "std/math";\n\npub fn abs2(x: i32) -> i32 { math.abs(x) }\n');
+      f.write("app.mjs", ['import { abs2 } from "./src/abs.rho";', "", "console.log(abs2(-4));", ""].join("\n"));
+      f.write("rho-register.mjs", ['import { rhoRegister } from "@play-rho/register";', "rhoRegister({ std: false });", ""].join("\n"));
+      const refused = f.run("app.mjs", "./rho-register.mjs");
+      assert.notEqual(refused.status, 0);
+      const text = `${refused.stderr}`;
+      assert.match(text, /imports 'std\/math'/);
+      assert.match(text, /rhoRegister\(\{ std: false \}\)/);
+      const ok = f.run("app.mjs");
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.equal(ok.stdout, "4\n");
     } finally {
       f.clean();
     }

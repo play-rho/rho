@@ -9,6 +9,7 @@ import {
   MISSING_MODULE_EXAMPLE_LINT_CODE,
   MANUAL_INDEX_LOOP_LINT_CODE,
   REDUNDANT_CAST_LINT_CODE,
+  UNWRAP_OR_LINT_CODE,
   missingDocSkeleton,
 } from "../src/index.js";
 import type { Diagnostic } from "../src/span.js";
@@ -38,7 +39,14 @@ import type { Diagnostic } from "../src/span.js";
  *   sibling literal's adaptation leaned on all stand unflagged, while the
  *   sound singles beside them still flag;
  * - non-shapes (a bare counting loop, an immutable counter, a `for` loop)
- *   stay silent.
+ *   stay silent;
+ * - W0213 fires on the exact two-arm Option/Result match whose absent arm
+ *   answers a plain-value fallback, the applied fix compiles and runs with
+ *   the same value, and every near-miss (a computed fallback, a block with a
+ *   `return`, a guard, a third arm, an `Err(e)` payload the fallback names,
+ *   a user enum with `Some`-spelled variants) stays silent — the checker
+ *   records only matches it resolved over the builtin enums, so the lint
+ *   never suggests a rewrite the type checker would refuse.
  */
 
 const LINTS = { all: true } as const;
@@ -680,6 +688,292 @@ describe("W0212 redundant-widening-cast", () => {
     assert.equal(hits.length, 1, JSON.stringify(soundResult.diagnostics));
     const fixed = applyFix(sound, hits[0]!);
     assert.ok(fixed.includes("(w) << n"), fixed);
+    const rerun = compile(fixed);
+    assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
+  });
+});
+
+/** A minimal Option-carrying fn, for the W0213 shapes below. */
+const optionSource = (body: string): string =>
+  [
+    "fn take(v: i32) -> Option[i32] {",
+    "  if v > 0 { Option.Some(v) } else { Option.None }",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    body,
+    "}",
+  ].join("\n");
+
+describe("W0213 manual-unwrap-or", () => {
+  it("the exact two-arm shape warns once and the fix compiles, runs and answers the same value", async () => {
+    const source = optionSource([
+      "  let v = match take(3) {",
+      "    Option.Some(x) => x,",
+      "    Option.None => 0,",
+      "  };",
+      "  v",
+    ].join("\n"));
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, UNWRAP_OR_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    assert.ok(hits[0]!.message.includes("spells the builtin 'unwrapOr' by hand"), hits[0]!.message);
+    assert.ok(hits[0]!.message.includes("'rho lint --fix' rewrites it"), hits[0]!.message);
+    const edits = hits[0]!.fix!.edits;
+    assert.equal(edits.length, 1, JSON.stringify(edits));
+    const fixed = applyFix(source, hits[0]!);
+    assert.ok(fixed.includes("take(3).unwrapOr(0);"), fixed);
+    assert.ok(!fixed.includes("match take(3)"), fixed);
+    // The rewritten program compiles, runs, and answers the same sum.
+    const rerun = compile(fixed);
+    assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
+    return instantiateRho(rerun.wasm!.slice()).then((instance) => {
+      const main = instance.exports.main as () => number;
+      const live = instance.exports.__rho_live_objects as () => number;
+      assert.equal(main(), 3, "the Some payload survives the rewrite");
+      assert.equal(live(), 0);
+    });
+  });
+
+  it("the bare spelling and the Result twin both fire, either arm order", () => {
+    const shapes = [
+      // bare variants, carrying arm second
+      optionSource(["  let v = match take(0) { None => 7, Some(x) => x };", "  v"].join("\n")),
+      // the Result twin, qualified, Err first, negative-literal fallback
+      [
+        "fn g() -> Result[i32, string] { Result.Err(\"x\") }",
+        "",
+        "fn main() -> i32 {",
+        "  let a = match g() {",
+        "    Result.Err(_) => -1,",
+        "    Result.Ok(v) => v,",
+        "  };",
+        "  a",
+        "}",
+      ].join("\n"),
+    ];
+    for (const source of shapes) {
+      const result = check(source, { lints: LINTS });
+      const hits = codeHits(result.diagnostics, UNWRAP_OR_LINT_CODE);
+      assert.equal(hits.length, 1, JSON.stringify([source, result.diagnostics]));
+      assert.ok(hits[0]!.fix !== undefined, JSON.stringify(hits[0]));
+    }
+  });
+
+  it("a loose scrutinee takes the grouping fix, and it compiles", () => {
+    const source = optionSource([
+      "  let b = true;",
+      "  let v = match if b { take(1) } else { take(2) } { Some(x) => x, None => 4 };",
+      "  v",
+    ].join("\n"));
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, UNWRAP_OR_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    const fixed = applyFix(source, hits[0]!);
+    assert.ok(fixed.includes("(if b { take(1) } else { take(2) }).unwrapOr(4);"), fixed);
+    const rerun = compile(fixed);
+    assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
+  });
+
+  it("a parenthesized scrutinee's fix keeps the call spelling", () => {
+    const source = optionSource([
+      "  let o = take(5);",
+      "  let v = match (o) { Some(x) => x, None => 0 };",
+      "  v",
+    ].join("\n"));
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, UNWRAP_OR_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    const fixed = applyFix(source, hits[0]!);
+    assert.ok(fixed.includes("o.unwrapOr(0);"), fixed);
+    const rerun = compile(fixed);
+    assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
+  });
+
+  const silent = (label: string, source: string): void => {
+    it(`${label} stays silent (the false-positive fixture)`, () => {
+      const result = check(source, { lints: LINTS });
+      assert.deepEqual(
+        codeHits(result.diagnostics, UNWRAP_OR_LINT_CODE),
+        [],
+        JSON.stringify(result.diagnostics),
+      );
+    });
+  };
+
+  silent(
+    "a call fallback (the method evaluates it eagerly — the match did not)",
+    optionSource(["  let v = match take(1) { Some(x) => x, None => expensive() };", "  v"].join("\n"))
+      .replace("fn main() -> i32 {", "fn expensive() -> i32 { 9 }\n\nfn main() -> i32 {"),
+  );
+
+  silent(
+    "a block fallback with a return (the early-exit shape)",
+    [
+      "fn g() -> Result[i32, i32] { Result.Ok(1) }",
+      "",
+      "fn main() -> i32 {",
+      "  let v = match g() { Ok(x) => x, Err(_) => { return 2; } };",
+      "  v",
+      "}",
+    ].join("\n"),
+  );
+
+  silent(
+    "arithmetic fallback (the debug build's overflow trap would move)",
+    optionSource(["  let n = 3;", "  let v = match take(1) { Some(x) => x, None => n * 2 };", "  v"].join("\n")),
+  );
+
+  silent(
+    "an index fallback (bounds-checked, can trap)",
+    optionSource([
+      "  let xs: Array[i32] = [1, 2];",
+      "  let v = match take(1) { Some(x) => x, None => xs[0] };",
+      "  v",
+    ].join("\n")),
+  );
+
+  silent(
+    "a guard on the carrying arm",
+    [
+      "fn take(v: i32) -> Option[i32] {",
+      "  if v > 0 { Option.Some(v) } else { Option.None }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let v = match take(2) {",
+      "    Option.Some(x) if x > 1 => x,",
+      "    Option.Some(x) => 0 - x,",
+      "    Option.None => 0,",
+      "  };",
+      "  v",
+      "}",
+    ].join("\n"),
+  );
+
+  silent(
+    "a third arm",
+    optionSource(["  let v = match take(1) { Some(x) => x, None => 0, _ => 5 };", "  v"].join("\n")),
+  );
+
+  silent(
+    "an Err(e) payload the fallback names",
+    [
+      "fn g() -> Result[i32, i32] { Result.Ok(1) }",
+      "",
+      "fn main() -> i32 {",
+      "  let v = match g() { Ok(x) => x, Err(e) => e };",
+      "  v",
+      "}",
+    ].join("\n"),
+  );
+
+  silent(
+    "a user enum with Some/None-spelled variants (unwrapOr does not exist there)",
+    [
+      "enum Fetch { Some(i32), None }",
+      "fn f() -> Fetch { Fetch.Some(1) }",
+      "fn main() -> i32 {",
+      "  let v = match f() { Fetch.Some(x) => x, Fetch.None => 0 };",
+      "  v",
+      "}",
+    ].join("\n"),
+  );
+
+  silent(
+    "a guard on the absent arm, Err-first order (the shape needs both arms unguarded)",
+    [
+      "fn g() -> Result[i32, i32] { Result.Ok(1) }",
+      "",
+      "fn main() -> i32 {",
+      "  let v = match g() { Err(e) if e > 0 => 0 - e, Ok(x) => x };",
+      "  v",
+      "}",
+    ].join("\n"),
+  );
+
+  silent(
+    "a nested match in the carrying arm (the arm does not answer the binding bare)",
+    optionSource([
+      "  let v = match take(1) { Some(x) => match x { 0 => 5, _ => x }, None => 0 };",
+      "  v",
+    ].join("\n")),
+  );
+
+  it("a tuple payload and a tuple fallback fire, and the fix compiles, runs and leaks nothing", () => {
+    // A tuple of plain values is a plain value the rewrite may spell: the
+    // fallback's eager evaluation costs nothing observable, and the fix
+    // carries the tuple's parens verbatim.
+    const source = [
+      "fn pair() -> Option[(i32, i32)] {",
+      "  Option.Some((1, 2))",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let p = match pair() { Some(t) => t, None => (0, 0) };",
+      "  p.0 * 10 + p.1",
+      "}",
+    ].join("\n");
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, UNWRAP_OR_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    const fixed = applyFix(source, hits[0]!);
+    assert.ok(fixed.includes("pair().unwrapOr((0, 0));"), fixed);
+    const rerun = compile(fixed);
+    assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
+    return instantiateRho(rerun.wasm!.slice()).then((instance) => {
+      const main = instance.exports.main as () => number;
+      const live = instance.exports.__rho_live_objects as () => number;
+      assert.equal(main(), 12, "the tuple fallback rides the rewrite");
+      assert.equal(live(), 0);
+    });
+  });
+
+  it("a comment outside the two kept regions keeps the warning and drops the fix", () => {
+    const source = optionSource([
+      "  let v = match take(3) {",
+      "    Some(x) => x, /* which arm wins */",
+      "    None => 0,",
+      "  };",
+      "  v",
+    ].join("\n"));
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, UNWRAP_OR_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    assert.equal(hits[0]!.fix, undefined, "a comment is never deleted text");
+    assert.ok(hits[0]!.message.includes("keeps the mechanical rewrite off"), hits[0]!.message);
+  });
+
+  it("a comment trailing the fallback literal is deleted text and drops the fix too", () => {
+    // The fallback's span covers `0` alone: the comment sits between the
+    // span and the comma, inside the region the rewrite deletes — the same
+    // never-lose-a-comment law, one token further right.
+    const source = optionSource([
+      "  let v = match take(3) {",
+      "    Some(x) => x,",
+      "    None => 0 /* the floor */,",
+      "  };",
+      "  v",
+    ].join("\n"));
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, UNWRAP_OR_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    assert.equal(hits[0]!.fix, undefined, JSON.stringify(hits[0]));
+  });
+
+  it("a comment inside the scrutinee's own text is kept text and the fix stands", () => {
+    const source = optionSource([
+      "  let v = match take(/* the seed */ 3) {",
+      "    Some(x) => x,",
+      "    None => 0,",
+      "  };",
+      "  v",
+    ].join("\n"));
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, UNWRAP_OR_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    const fixed = applyFix(source, hits[0]!);
+    assert.ok(fixed.includes("take(/* the seed */ 3).unwrapOr(0);"), fixed);
     const rerun = compile(fixed);
     assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
   });

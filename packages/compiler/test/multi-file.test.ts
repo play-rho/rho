@@ -49,7 +49,9 @@ function files(map: Record<string, string>): NonNullable<ProjectOptions["resolve
   return (path) => {
     const name = path.replace(/^\.\//, "");
     const cut = name.lastIndexOf("/");
-    if (cut === -1 || !name.endsWith("mod.rho")) return map[name] ?? null;
+    // The entry probe is the candidate whose FILE NAME is `mod.rho`, exact —
+    // a suffix test would read a unit whose stem ends in "mod" as an entry.
+    if (cut === -1 || name.slice(cut + 1) !== "mod.rho") return map[name] ?? null;
     // A directory-entry probe answers the whole module when the map carries
     // siblings — the string answer would hide them from the namespace merge.
     const dir = name.slice(0, cut + 1);

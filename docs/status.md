@@ -605,6 +605,17 @@ registry disagree, so the page cannot drift from the probes.
 - `slice/fieldpath-secondview-reject`
 - `slice/fieldpath-write-reject`
 - `slice/eq-noneq-elem-reject`
+- `slice/open-start-reject`
+- `slice/open-end-reject`
+- `slice/bounds-float-reject`
+- `slice/bounds-string-reject`
+- `slice/string-source-reject`
+- `slice/call-result-source-reject`
+- `slice/literal-source-reject`
+- `slice/return-local-reject`
+- `slice/temporary-owner-reject`
+- `slice/loop-outer-view-reject`
+- `slice/outlives-reject`
 
 ## std2
 

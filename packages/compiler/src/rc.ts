@@ -1436,8 +1436,14 @@ class RcInserter {
 
         case "callIndirect": {
           // Same consumption discipline as a direct call: the env reference
-          // and the arguments transfer to the callee.
-          this.consumeSlot(instr.callee, state);
+          // and the arguments transfer to the callee — except under the
+          // borrowed-env convention (a fn-value call): the callee object is
+          // only read, so its slot keeps its reference and the hoisted
+          // body's `$env` parameter (borrowedRecv) never releases it. The
+          // object's lifetime is the fn value's own references'.
+          if (instr.borrowRecv !== true) {
+            this.consumeSlot(instr.callee, state);
+          }
           for (const arg of instr.args) {
             this.consumeSlot(arg, state);
           }
@@ -2038,7 +2044,16 @@ class RcVerifier {
         }
 
         case "callIndirect": {
-          this.consumeSlot(instr.callee);
+          // The borrowed-env convention reads the callee like a mut call's
+          // borrowed receiver: it must hold a live reference, the read does
+          // not consume the slot.
+          if (instr.borrowRecv === true) {
+            if (this.isHeapSlot(instr.callee)) {
+              this.requireOwned(instr.callee, "borrowed");
+            }
+          } else {
+            this.consumeSlot(instr.callee);
+          }
           for (const arg of instr.args) {
             this.consumeSlot(arg);
           }

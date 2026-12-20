@@ -59,12 +59,90 @@ function countHoistedInLoop(body: IrInstr[], index: number): number {
   return n;
 }
 
-/** Compile a program and hand back main's body (ok and RC-verified). */
-function mainBody(source: string): IrInstr[] {
+/** Compile a program and hand back one function's body (ok and RC-verified). */
+function mainBody(source: string, name = "main"): IrInstr[] {
   const result = compile(source);
   assert.equal(result.ok, true, result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; "));
   assert.ok(result.rcVerify?.ok, "RC balance must verify");
-  return result.ir!.funcs.find((f) => f.name === "main")!.body;
+  return result.ir!.funcs.find((f) => f.name === name)!.body;
+}
+
+/** The local whose header a hoisted word was loaded from (the loadField's `local`). */
+function fieldSourceFor(body: IrInstr[], dstLocal: number): number | undefined {
+  let found: number | undefined;
+  const walk = (instrs: IrInstr[]): void => {
+    for (const instr of instrs) {
+      if (instr.k === "loadField" && instr.dst === dstLocal) found = instr.local;
+      else if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "blockScope") walk(instr.body);
+    }
+  };
+  walk(body);
+  return found;
+}
+
+/** Every `dup` destination anywhere in the body (the lowering's per-form temps). */
+function dupWrittenLocals(body: IrInstr[]): Set<number> {
+  const dsts = new Set<number>();
+  const walk = (instrs: IrInstr[]): void => {
+    for (const instr of instrs) {
+      if (instr.k === "dup") dsts.add(instr.dst);
+      else if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "blockScope") walk(instr.body);
+    }
+  };
+  walk(body);
+  return dsts;
+}
+
+/** Every access call whose receiver is a dup temp (the compound form's sites). */
+function dupFedSites(body: IrInstr[]): Extract<IrInstr, { k: "call" }>[] {
+  const dsts = dupWrittenLocals(body);
+  const sites: Extract<IrInstr, { k: "call" }>[] = [];
+  const walk = (instrs: IrInstr[]): void => {
+    for (const instr of instrs) {
+      if (instr.k === "call" && instr.args.length > 0 && dsts.has(instr.args[0]!)) sites.push(instr);
+      else if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "blockScope") walk(instr.body);
+    }
+  };
+  walk(body);
+  return sites;
+}
+
+/** Every hoist-annotated call anywhere in the body. */
+function annotatedCallsIn(body: IrInstr[]): Extract<IrInstr, { k: "call" }>[] {
+  const sites: Extract<IrInstr, { k: "call" }>[] = [];
+  const walk = (instrs: IrInstr[]): void => {
+    for (const instr of instrs) {
+      if (instr.k === "call") {
+        if (instr.hoistedLen !== undefined || instr.hoistedPtr !== undefined) sites.push(instr);
+      } else if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "blockScope") walk(instr.body);
+    }
+  };
+  walk(body);
+  return sites;
 }
 
 describe("loop-invariant access hoisting", () => {
@@ -188,15 +266,17 @@ fn main() -> i32 {
     assert.equal(countHoistedInLoop(body, 1), 0, "the call refuses the consuming loop's hoist");
   });
 
-  it("a compound index assignment in a loop compiles and refuses the hoist on its loop-variant receiver temp", () => {
-    // `a[i] += 1` lowers the receiver to a dup into a fresh temp INSIDE the
-    // loop; hoisting that temp's header words before the loop reads a local
-    // the balance verifier sees as uninitialized. The scan must count the
-    // dup (every dst write) as a write, so the compound form's loop keeps
-    // per-access header loads — while the same read loop over an outer
-    // local (the next loop) still hoists.
-    const body = mainBody(`fn main() -> i32 {
-  let n = 100;
+  it("a compound index assignment resolves its dup-temp receiver to the invariant source and hoists", () => {
+    // `a[k] += 1` lowers the receiver to a dup into a fresh temp INSIDE the
+    // loop (`dup a -> t`, then get/set on `t`; the set consumes the temp).
+    // The temp names a's object for the whole loop — `a` is never written or
+    // dropped in it — so the scan resolves the dup one hop and the prologue
+    // reads a's header words, not the temp's (the temp is uninitialized at
+    // loop entry; the source is the local that stays pinned). Both sites
+    // annotate onto the one pair, and the plain-read loop over the same
+    // outer local keeps its own. The count rides a parameter so no
+    // constant-trip rewrite can dissolve the loops.
+    const fnBody = mainBody(`fn pinned(n: i32) -> i32 {
   let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
@@ -216,8 +296,79 @@ fn main() -> i32 {
   }
   s
 }
-`);
-    assert.ok(countHoisted(body) >= 1, "the plain-read loop over the outer local still hoists");
+fn main() -> i32 {
+  pinned(100)
+}
+`, "pinned");
+    // The compound form's get and set carry annotations (the unroll may
+    // duplicate the pairs; every copy counts).
+    const fed = dupFedSites(fnBody);
+    assert.ok(fed.length >= 2, "the compound form's sites are present");
+    const fedAnnotated = fed.filter((s) => s.hoistedLen !== undefined || s.hoistedPtr !== undefined);
+    assert.ok(fedAnnotated.length >= 2, "the compound form's get and set annotate onto the source's pair");
+    // The resolution's fingerprint: every dup-fed site's hoisted words load
+    // from ONE header local — the outer `a`, never the per-iteration temps —
+    // and that same local serves a direct-receiver site (the plain-read
+    // loop's get) unchanged.
+    const word = (s: (typeof fed)[number]): number => s.hoistedPtr ?? s.hoistedLen!;
+    const source = fieldSourceFor(fnBody, word(fedAnnotated[0]!));
+    assert.ok(source !== undefined, "the resolved pair's pointer word has a loadField");
+    for (const site of fedAnnotated) {
+      assert.equal(fieldSourceFor(fnBody, word(site)), source, "every resolved site reads the one source local");
+      assert.notEqual(source, site.args[0], "no hoisted word is read from the per-iteration temp itself");
+    }
+    assert.ok(
+      annotatedCallsIn(fnBody).some((s) => s.args[0] === source),
+      "the source local also serves a direct-receiver site unchanged",
+    );
+  });
+
+  it("a compound index assignment over a rebound source keeps the per-iteration loads", () => {
+    // The resolution's gate on the SOURCE: reassigning `a` inside the loop
+    // (a storeLocal write plus the old value's drop) makes the dup's source
+    // loop-variant — the hoisted words would name the previous object after
+    // the rebind — so the compound form's sites keep per-access header loads,
+    // under the guarded rebind idiom the rebound-receiver pin below uses.
+    const fnBody = mainBody(`fn pinned(n: i32) -> i32 {
+  let mut a: Array[i32] = Array.new();
+  let mut b: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push(i);
+    b.push(i);
+    i += 1;
+  }
+  let mut k = 0;
+  while k < n {
+    if k > 1000000 {
+      a = b;
+    }
+    a[k] += 1;
+    k += 1;
+  }
+  let mut s = 0;
+  let mut j = 0;
+  while j < n {
+    s += a[j];
+    j += 1;
+  }
+  s
+}
+fn main() -> i32 {
+  pinned(100)
+}
+`, "pinned");
+    const fed = dupFedSites(fnBody);
+    assert.ok(fed.length >= 2, "the compound form's sites are present");
+    assert.equal(
+      fed.filter((s) => s.hoistedLen !== undefined || s.hoistedPtr !== undefined).length,
+      0,
+      "the variant source refuses every compound site's hoist",
+    );
+    assert.ok(
+      annotatedCallsIn(fnBody).length >= 1,
+      "the plain-read loop after it still hoists",
+    );
   });
 
   it("a compound index assignment is exact at every width and element kind", async () => {

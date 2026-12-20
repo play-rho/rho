@@ -281,6 +281,137 @@ describe("build report: pool, imports and multi-file units", () => {
   });
 });
 
+describe("build report: the rho_debug section's measurement", () => {
+  const STEP_SOURCE = `fn main() -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < 3 {
+    total += i * 10;
+    i += 1;
+  }
+  total
+}`;
+
+  /**
+   * The encoded weight of the custom section named `wanted`: id byte, size
+   * prefix, and the payload (the name field included) — the same law the
+   * code- and data-section totals follow. The section table's other custom
+   * sections (`name`, `rho_abi`) share id 0, so the walk matches by name.
+   */
+  function customSectionEncoded(wasm: Uint8Array, wanted: string): number | undefined {
+    const readU32 = (p: number): [number, number] => {
+      let result = 0;
+      let shift = 0;
+      let at = p;
+      for (;;) {
+        const byte = wasm[at++]!;
+        result |= (byte & 0x7f) << shift;
+        if ((byte & 0x80) === 0) break;
+        shift += 7;
+      }
+      return [result >>> 0, at];
+    };
+    let p = 8;
+    while (p < wasm.length) {
+      const id = wasm[p++]!;
+      const [size, after] = readU32(p);
+      const prefix = after - p;
+      if (id === 0) {
+        const [nameLen, nameAfter] = readU32(after);
+        const name = Buffer.from(wasm.subarray(nameAfter, nameAfter + nameLen)).toString("utf8");
+        if (name === wanted) return 1 + prefix + size;
+      }
+      p = after + size;
+    }
+  }
+
+  it("a plain build reports no rho_debug section", () => {
+    const { report } = compileReported(STEP_SOURCE);
+    assert.equal(report.debugSection, undefined);
+    assert.equal(customSectionEncoded(compileReported(STEP_SOURCE).wasm, "rho_debug"), undefined);
+  });
+
+  /**
+   * The `rho_debug` payload's leading frame count, read off the module
+   * bytes independently: version, the string table (skipped), the region
+   * base, the cov flag (with its spans skipped when set), then the count.
+   */
+  function payloadFrameCount(wasm: Uint8Array): number | undefined {
+    const readU32 = (bytes: Uint8Array, p: number): [number, number] => {
+      let v = 0;
+      let shift = 0;
+      let at = p;
+      for (;;) {
+        const byte = bytes[at++]!;
+        v |= (byte & 0x7f) << shift;
+        if ((byte & 0x80) === 0) break;
+        shift += 7;
+      }
+      return [v >>> 0, at];
+    };
+    let p = 8;
+    while (p < wasm.length) {
+      const id = wasm[p++]!;
+      const [size, after] = readU32(wasm, p);
+      if (id === 0) {
+        const [nameLen, nameAfter] = readU32(wasm, after);
+        const name = Buffer.from(wasm.subarray(nameAfter, nameAfter + nameLen)).toString("utf8");
+        if (name === "rho_debug") {
+          const payload = wasm.subarray(nameAfter + nameLen, after + size);
+          let q = 0;
+          const u32 = (): number => {
+            const [v, next] = readU32(payload, q);
+            q = next;
+            return v;
+          };
+          const s32 = (): number => {
+            let v = 0;
+            let shift = 0;
+            for (;;) {
+              const byte = payload[q++]!;
+              v |= (byte & 0x7f) << shift;
+              shift += 7;
+              if ((byte & 0x80) === 0) break;
+            }
+            return v;
+          };
+          u32(); // version
+          const stringCount = u32();
+          for (let k = 0; k < stringCount; k++) {
+            const len = u32();
+            q += len;
+          }
+          s32(); // region base
+          if (payload[q++]! === 1) {
+            u32(); // cov base
+            const stmtCount = u32();
+            for (let k = 0; k < stmtCount; k++) {
+              u32(); // start
+              u32(); // end
+            }
+          }
+          return u32(); // frameCount
+        }
+      }
+      p = after + size;
+    }
+    return undefined;
+  }
+
+  it("the full build's report measures the section byte-exact, frames limited to the kept functions", () => {
+    const sink: { report?: EmitReport } = {};
+    const result = compile(STEP_SOURCE, { path: "report-pin.rho", build: { debug: "full", onReport: (r) => (sink.report = r) } });
+    assert.ok(result.ok && sink.report);
+    const { report } = sink;
+    const section = report.debugSection!;
+    assert.ok(section !== undefined, "the instrumented build reports the section");
+    assert.equal(section.bytes, customSectionEncoded(result.wasm!, "rho_debug")!, "the reported bytes are the section's encoded weight");
+    assert.equal(payloadFrameCount(result.wasm!), section.frames, "the reported frame count is the payload's own");
+    assert.ok(section.frames <= report.functions.length, "frames never exceed the kept bodies");
+    assert.ok(section.locals > 0 && section.steps > 0, "the tables carry locals and sites");
+  });
+});
+
 describe("run report counters: the instrumented build counts a run's allocations and RC traffic", () => {
   const ALLOC_SOURCE = `fn fill(n: i32) -> i32 {
   let mut a: Array[string] = Array.new();

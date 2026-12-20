@@ -4691,7 +4691,10 @@ function checkFormatter(src, label, seed, mode) {
   // that is layout, not semantics, so both sides fold runs to sorted paths.
   const canon = (node) => JSON.stringify(node, (k, v) => {
     if (typeof v === "bigint") return "BIGINT:" + v.toString();
-    if (k === "span" || k.endsWith("Span")) return undefined;
+    // `segmentSpans` (a qualified path's per-segment spans) is span data like
+    // the rest — the plural spelling must drop too, or any layout change that
+    // shifts a qualified callee reads as a semantic change.
+    if (k === "span" || k.endsWith("Span") || k.endsWith("Spans")) return undefined;
     return v;
   });
   const canonModule = (mod) => {

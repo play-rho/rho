@@ -6,7 +6,7 @@
 // shuffle-through-the-object spelling (save, free shuffle, restore) permutes
 // identically to the pure carrier and lands the state where the pure path
 // holds it. The driver computes both streams in rho and counts mismatches;
-// tools/std.test.mjs asserts the tally lines, and a nonzero exit rides any
+// tools/std-tests-crypto.test.mjs asserts the tally lines, and a nonzero exit rides any
 // mismatch the printed tally would already name.
 import "../random";
 

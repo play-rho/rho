@@ -44,7 +44,10 @@ export function diskResolver() {
   return (candidate, importingFile) => {
     const target = resolverTarget(candidate, importingFile);
     try {
-      return readFileSync(target, "utf8");
+      // A located answer: the display path actually read rides the source,
+      // so one file answering under two candidate spellings counts as the
+      // one module it is.
+      return { source: readFileSync(target, "utf8"), display: target.split("\\").join("/") };
     } catch {
       return null;
     }

@@ -69,7 +69,7 @@ export const BENCH_COPY: Copy = {
       "The full lab — the kernels in all three languages, the lane results, the measurement notes and the wall-measurement recipe — lives in the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ directory ↗</a>. The landing page carries the same kernel table in short form.",
     "lab.engines.title": "Engines and the wasm feature surface",
     "lab.engines.lede":
-      "What rho's compiled output requires of an engine, and what this record exercised. The full per-engine support matrix (roadmap §7) stays honest: a leg it has not measured is reported unmeasured, never assumed.",
+      "What rho's compiled output requires of an engine, and what this record exercised. The full per-engine support matrix (docs/engine-matrix.md) stays honest: a leg it has not measured is reported unmeasured, never assumed.",
     "lab.engines.exercised": "The engines this record exercised (versions as recorded in the results file):",
     "lab.engines.th.feature": "WebAssembly feature",
     "lab.engines.th.surface": "rho's output",
@@ -77,7 +77,7 @@ export const BENCH_COPY: Copy = {
     "lab.engines.out.optional": "optional — default on",
     "lab.engines.out.unused": "not used",
     "lab.engines.legend":
-      "<strong>required</strong> — the module does not instantiate without it; <strong>optional</strong> — a build-time gate (a <code>simd: false</code> profile refuses the SIMD surface at check time, so the module runs on engines below the floor); <strong>not used</strong> — the compiler never emits it today. The SIMD floor is the compiler's own documented one (fixed-width SIMD reached Chrome/Edge 91, Firefox 89, Safari and iOS 16.4, and the V8 9.1 runtimes Node 16.4 and Deno 1.9 — <code>packages/compiler/src/wasm/emit.ts</code>). The Firefox, Safari and JSC legs are unmeasured (roadmap §7).",
+      "<strong>required</strong> — the module does not instantiate without it; <strong>optional</strong> — a build-time gate (a <code>simd: false</code> profile refuses the SIMD surface at check time, so the module runs on engines below the floor); <strong>not used</strong> — the compiler never emits it today. The SIMD floor is the compiler's own documented one (fixed-width SIMD reached Chrome/Edge 91, Firefox 89, Safari and iOS 16.4, and the V8 9.1 runtimes Node 16.4 and Deno 1.9 — <code>packages/compiler/src/wasm/emit.ts</code>). The Firefox, Safari and JSC legs are unmeasured (docs/engine-matrix.md).",
 
     // The live section: rho vs JavaScript in the visitor's browser. The
     // methodology is documented on the page itself (the disclosure and the
@@ -203,7 +203,7 @@ export const BENCH_COPY: Copy = {
       "完整的实验室——三种语言的内核、各优化线的结果、测量笔记与挂钟测量守则——都在仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。首页以简短形式载有同一张内核表。",
     "lab.engines.title": "引擎与 wasm 特性面",
     "lab.engines.lede":
-      "rho 编译产物对引擎的要求，以及本次记录实际测量过的引擎。完整的逐引擎支持矩阵（路线图 §7）保持诚实：没有测量过的项如实报告为未测量，绝不假定为支持。",
+      "rho 编译产物对引擎的要求，以及本次记录实际测量过的引擎。完整的逐引擎支持矩阵（docs/engine-matrix.md）保持诚实：没有测量过的项如实报告为未测量，绝不假定为支持。",
     "lab.engines.exercised": "本次记录测量过的引擎（版本与结果文件的记录一致）：",
     "lab.engines.th.feature": "WebAssembly 特性",
     "lab.engines.th.surface": "rho 的产物",
@@ -211,7 +211,7 @@ export const BENCH_COPY: Copy = {
     "lab.engines.out.optional": "可选——默认开启",
     "lab.engines.out.unused": "未使用",
     "lab.engines.legend":
-      "<strong>必需</strong>——没有它模块无法实例化；<strong>可选</strong>——构建期开关（<code>simd: false</code> 档在检查期就拒绝 SIMD 表面，让模块跑在低于下限的引擎上）；<strong>未使用</strong>——编译器今天从不发出它。SIMD 下限是编译器自己记载的下限（定宽 SIMD 到达 Chrome/Edge 91、Firefox 89、Safari 与 iOS 16.4，以及 V8 9.1 系的 Node 16.4 与 Deno 1.9——见 <code>packages/compiler/src/wasm/emit.ts</code>）。Firefox、Safari 与 JSC 各项尚未测量（路线图 §7）。",
+      "<strong>必需</strong>——没有它模块无法实例化；<strong>可选</strong>——构建期开关（<code>simd: false</code> 档在检查期就拒绝 SIMD 表面，让模块跑在低于下限的引擎上）；<strong>未使用</strong>——编译器今天从不发出它。SIMD 下限是编译器自己记载的下限（定宽 SIMD 到达 Chrome/Edge 91、Firefox 89、Safari 与 iOS 16.4，以及 V8 9.1 系的 Node 16.4 与 Deno 1.9——见 <code>packages/compiler/src/wasm/emit.ts</code>）。Firefox、Safari 与 JSC 各项尚未测量（docs/engine-matrix.md）。",
 
     // 实时对比一节：访问者浏览器里的 rho 与 JavaScript。测量方法就写在
     // 页面上（下面的折叠摘要与整段散文就是设计本身），所有动态文字——

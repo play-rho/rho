@@ -354,6 +354,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     const pc = compileProject(readFileSync(driver, "utf8"), {
       path: driver,
+      scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
       resolve: (p, importingFile) => {
         try { return readFileSync(resolverTarget(p, importingFile), "utf8"); } catch { return null; }
       },
@@ -600,7 +601,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     const lib = "pub const SCALE: i32 = 3;\n\npub fn scale(n: i32) -> i32 {\n  n * SCALE\n}\n";
     const pc = compileProject(main, {
       path: join(claimDir, "modconst-main.rho"),
-      resolve: (p) => (p === "lib" ? lib : null),
+      resolve: (p) => (p === "lib.rho" ? lib : null),
     });
     if (!pc.result.ok) {
       red++; reds.push(name);
@@ -661,7 +662,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     ].join("\n");
     const pc = compileProject(main, {
       path: join(claimDir, "modsurf-main.rho"),
-      resolve: (p) => (p === "lib" ? lib : null),
+      resolve: (p) => (p === "lib.rho" ? lib : null),
     });
     if (!pc.result.ok) {
       red++; reds.push(name);
@@ -2489,9 +2490,9 @@ for (const [name, src, wantOut, wantRet] of P) {
   ].join("\n");
   const pc = compileProject(src, {
     path: join(claimDir, "probe-math.rho"),
-    resolve: (imp) => {
-      const target = imp.startsWith("/") ? imp : join(dirname(join(claimDir, "probe-math.rho")), imp);
-      try { return readFileSync(target, "utf8"); } catch { return null; }
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
+    resolve: (imp, importingFile) => {
+      try { return readFileSync(resolverTarget(imp, importingFile), "utf8"); } catch { return null; }
     },
   });
   const why = [];
@@ -3377,10 +3378,10 @@ for (const [name, src, wantOut, wantRet] of P) {
   ];
   const pc = compileProject(src.join("\n"), {
     path: join(claimDir, "stdmut-probe.rho"),
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
     resolve: (p, importingFile) => {
-      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
       try {
-        return readFileSync(target, "utf8");
+        return readFileSync(resolverTarget(p, importingFile), "utf8");
       } catch {
         return null;
       }

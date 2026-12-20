@@ -1,0 +1,41 @@
+// Lab kernel (rcvlen lane): a histogram over the compound-index form.
+//
+// Sixteen million LCG steps (state * 1664525 + 1013904223, wrapping — the
+// shared kernel stream) land in a 256-bucket table through
+// `counts[b] += 1`, the compound index assignment whose receiver lowers to
+// a per-iteration dup temp of the outer table — the shape the
+// receiver-length dup resolution (hoist.ts) serves. The base compiler
+// re-reads the temp's header words on every iteration; the resolved one
+// hoists the outer table's length and data pointer before the loop.
+//
+// Checksum: sum(counts[b] * (b + 1)) as i64 plus the stream's final state —
+// exact integers, order-free. `lab/rcvlen-ab.mjs` times both compilers on
+// this file and asserts the printed line equal before timing.
+
+fn buckets(n: i32) -> i64 {
+  let mut counts: Array[i32] = Array.new(256);
+  let mut i = 0;
+  while i < 256 {
+    counts.push(0);
+    i += 1;
+  }
+  let mut state: i32 = 123456790;
+  let mut k = 0;
+  while k < n {
+    state = state * 1664525 + 1013904223;
+    counts[state >> 16 & 255] += 1;
+    k += 1;
+  }
+  let mut s: i64 = 0;
+  let mut b = 0;
+  while b < 256 {
+    s = s + counts[b] as i64 * (b as i64 + 1);
+    b += 1;
+  }
+  s + state as i64
+}
+
+fn main() -> i32 {
+  println("checksum ${buckets(16777216)}");
+  0
+}

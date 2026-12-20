@@ -36,7 +36,7 @@ const DSP_OUT = [
 // plane copies and the moving-bar analysis numbers pinned exactly, the
 // positioned error of every malformed stream, and the writer's canonical
 // bytes round-tripping through the reader (the header law documented
-// from ffmpeg-generated reference files, pinned in tools/std.test.mjs).
+// from ffmpeg-generated reference files, pinned in tools/std-tests-media.test.mjs).
 
 const VIDEO_OUT = [
   "ok 10x8 25:1 mono=false prog=true frames=3",
@@ -111,7 +111,7 @@ const VIDEO_OUT = [
 // table over the documented subset, the greedy/lazy upgrade pins, the
 // capture laws, the split/replace laws with the $-reference rules, and
 // every documented compile refusal with its positioned RegexErr. The
-// tools/std.test.mjs twin additionally recomputes the vector table
+// tools/std-tests-text.test.mjs twin additionally recomputes the vector table
 // against the host RegExp with the same leftmost-first advance law.
 
 const REGEX_OUT = [
@@ -278,7 +278,7 @@ const AUDIO_OUT = [
 
 // std/image's scale-driver law table: the generated 512x512 LCG raster
 // through the real encode/decode pipeline — the largest allocation shape
-// any std driver exercises. tools/std.test.mjs's JS twin recomputes every
+// any std driver exercises. tools/std-tests-image.test.mjs's JS twin recomputes every
 // number here independently (the raster from the recurrence, the encoded
 // bytes from its own PNG-twin encoder), and the probe requires the run to
 // end at zero live objects, so the 787 KB raster's churn is leak-checked.
@@ -1103,7 +1103,7 @@ fn main() -> i32 {
   // law under repeated frame writes, still at zero live objects.
   // std/regex (the unit compiled as a real multi-file project): the
   // driver pins the whole documented subset — the vector table JS
-  // RegExp re-derives in tools/std.test.mjs, the greedy/lazy upgrade
+  // RegExp re-derives in tools/std-tests-text.test.mjs, the greedy/lazy upgrade
   // law, captures, split/replace with the $ rules, and every refusal —
   // each probe re-running the driver and ending at zero live objects.
   ["regex/pikevm-match-law", "PROJECT regex", REGEX_OUT, 0],

@@ -612,7 +612,14 @@ function diskResolverFor(
       onServe?.(candidate, ABSENT_MTIME, true);
       return null;
     }
-    if (!candidate.endsWith("mod.rho")) return read.text;
+    // The entry probe is the candidate whose FILE NAME is the entry —
+    // `mod.rho`, exact; a suffix test would read a unit whose stem ends in
+    // "mod" (`lonemod.rho`) as an entry and enumerate its whole directory.
+    // The located answer carries the display path actually read, so one file
+    // answering under two candidate spellings counts as the one module.
+    if (basename(candidate) !== "mod.rho") {
+      return { source: read.text, display: candidate.split(sep).join("/") };
+    }
     const dir = dirname(candidate);
     let siblings: string[];
     try {

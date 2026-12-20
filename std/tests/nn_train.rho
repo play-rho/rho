@@ -539,17 +539,9 @@ fn naivePoolBwd(input: nn.Matrix, gradOut: nn.Matrix) -> nn.Matrix {
       cells.push((r, c + 1));
       cells.push((r + 1, c));
       cells.push((r + 1, c + 1));
-      let best = match nn.argmax(
-        [
-          input.data[r * w + c],
-          input.data[r * w + c + 1],
-          input.data[(r + 1) * w + c],
-          input.data[(r + 1) * w + c + 1],
-        ],
-      ) {
-        Result.Ok(ix) => ix,
-        Result.Err(_) => 9,
-      };
+      let best = nn.argmax([input.data[r * w + c], input.data[r * w + c + 1], input.data[(r + 1) * w + c], input.data[(r + 1) * w + c + 1]]).unwrapOr(
+        9,
+      );
       let spot = cells.get(best);
       let br = spot.0;
       let bc = spot.1;
@@ -832,10 +824,7 @@ fn fdLine() -> string {
   let mut p3: Array[f32] = [0.5, -1.25, 2.0];
   let mut t3: Array[f32] = [1.5, 0.25, -0.5];
   let lossMse = fn(v: Array[f32]) -> f32 {
-    match nn.mse(v, t3) {
-      Result.Ok(l) => l,
-      Result.Err(_) => bad,
-    }
+    nn.mse(v, t3).unwrapOr(bad)
   };
   let mseDev = match nn.mseGrad(matOf(1, 3, p3), matOf(1, 3, t3)) {
     Result.Ok(lg) => {
@@ -849,10 +838,7 @@ fn fdLine() -> string {
   let mut targets = oneHot(3, 4);
   let mut flat = logits.data;
   let lossSce = fn(v: Array[f32]) -> f32 {
-    match nn.softmaxCrossEntropy(matOf(3, 4, v), targets) {
-      Result.Ok(l) => l,
-      Result.Err(_) => bad,
-    }
+    nn.softmaxCrossEntropy(matOf(3, 4, v), targets).unwrapOr(bad)
   };
   let sceDev = match nn.softmaxCrossEntropyGrad(logits, targets) {
     Result.Ok(g) => maxAbsDiff(g.data, fdOf(lossSce, flat, eps)),
@@ -1057,10 +1043,7 @@ fn trainXor() -> ((f32, f32), Array[f32]) {
   let losses = nn.trainLoop(2000, fn() -> f32 {
     let h = nn.sigmoid(dn(x, w1, b1.data));
     let logits = dn(h, w2, b2.data);
-    let loss = match nn.softmaxCrossEntropy(logits, tt) {
-      Result.Ok(l) => l,
-      Result.Err(_) => 9.0f32,
-    };
+    let loss = nn.softmaxCrossEntropy(logits, tt).unwrapOr(9.0f32);
     // dL/dz2 straight from the sCE gradient, then through the hidden
     // sigmoid's h * (1 - h).
     let dz2 = match nn.softmaxCrossEntropyGrad(logits, tt) {

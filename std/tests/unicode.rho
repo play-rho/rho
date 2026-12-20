@@ -1,6 +1,6 @@
 // std/unicode driver: the forms (NFC/NFD), the grapheme clusters and the
 // East Asian width column, one line per case, against the JS oracle in
-// tools/std.test.mjs. The form rows print each answer as its code-point
+// tools/std-tests-text.test.mjs. The form rows print each answer as its code-point
 // list (length first) — the oracle regenerates every row from the host's
 // String.normalize. The grapheme rows print the cluster-start offsets —
 // the oracle regenerates them from Intl.Segmenter. The width rows print

@@ -391,7 +391,7 @@ describe("rho watch — the dev loop", () => {
         // not an exit.
         rmSync(join(proj, "src", "util.rho"));
         await session.waitFor(/^\d\d:\d\d:\d\d error — /m);
-        await session.waitFor(/E0211\] cannot resolve import 'util\.rho'/);
+        await session.waitFor(/E0211\] cannot resolve import 'util'; tried 'util\.rho', 'util\/mod\.rho'/);
 
         // The recreation: the file the failed build shed nothing of — the
         // errored build keeps the old set joined to what it loaded — so the

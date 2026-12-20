@@ -1,0 +1,48 @@
+// Lab kernel (strascii lane): the charAt leg over a UTF-8-heavy document —
+// the decode-walk twin of `lab/strascii-charat-ascii.rho`. The document is
+// 93 repetitions of one line seeded with two-byte (é, ö), three-byte (☃) and
+// four-byte (😀) characters; its ASCII flag is clear, so every `charAt(i)`
+// decodes forward from byte 0 and the full scan is quadratic in the
+// document's size. On the same compiler the ASCII twin's calls are one
+// bounds compare plus one byte load — the wall ratio of the two twins is the
+// per-scan cost of the decode walk the flag removes. The scan shape is
+// identical to the twin's; `lab/strascii-ab.mjs` times the twins interleaved
+// and records the document sizes and call counts beside the ratio.
+
+fn scan(s: string) -> i64 {
+  let n = s.charsCount();
+  let mut i = 0;
+  let mut acc: i64 = 0;
+  while i < n {
+    match s.charAt(i) {
+      Some(c) => {
+        let v = c as i32;
+        acc += v as i64;
+      },
+      None => {
+        acc += 1114111;
+      },
+    }
+    i += 1;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  let mut doc = "";
+  let mut k = 0;
+  while k < 93 {
+    doc += "héllo wörld ☃ smiles 😀 more\n";
+    k += 1;
+  }
+  let mut acc: i64 = 0;
+  let mut r = 0;
+  while r < 16 {
+    let copy = doc;
+    acc += scan(copy);
+    r += 1;
+  }
+  println("charat-mixed ${acc}");
+  println("len ${doc.len()}");
+  0
+}

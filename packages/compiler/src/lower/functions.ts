@@ -150,8 +150,14 @@ return class extends Base {
   //   signature) thunk `fnref$...(env, params) { return twice(params) }`,
   //   since top-level functions take no env parameter themselves.
   // - Calling a function-typed value loads the table slot from +12 and
-  //   dispatches with `call_indirect` (type = [env, params...] -> ret); the
-  //   call consumes an env reference, so the caller dups the value first.
+  //   dispatches with `call_indirect` (type = [env, params...] -> ret) under
+  //   the BORROWED-ENV convention: every hoisted body's `$env` parameter is
+  //   borrowed (`borrowedRecv`, never released by the callee) and the call
+  //   passes the callee object as a read (`borrowRecv`), so the site performs
+  //   zero RC operations — the object's lifetime is governed purely by the fn
+  //   value's own references, like every other heap value. Trait-object
+  //   dispatch keeps the consumed-box law (the dyn thunk's payload forwarding
+  //   is tied to the box's release).
   //
   // Capture sourcing at a site, mirroring the checker's discipline:
   // - From a plain local, struct/enum captures MOVE (storeLocal consumes the
@@ -186,6 +192,26 @@ return class extends Base {
     this.hoistedFuncs.push(this.buildFnRefThunk(thunkName, info));
     const entry = { slot, name: thunkName };
     this.fnRefSlots.set(info.fnName, entry);
+    return entry;
+  }
+
+  /**
+   * Funcref slot of the CONSUMED-ENV twin of a top-level function's thunk —
+   * the convention the RUNTIME's callbacks assume (the composite-key probes
+   * dup the eq closure and every key copy per call and rely on the callee's
+   * frame-end releases). These objects are handed straight to the runtime
+   * map helpers and can never reach a rho-side call site, so their consumed
+   * law never meets the borrowed-env convention the rho-side dispatches use.
+   */
+  fnRefSlotConsumed(info: FnValueInfo): { slot: number; name: string } {
+    const existing = this.fnRefSlotsConsumed.get(info.fnName);
+    if (existing !== undefined) return existing;
+    const slot = this.table.length;
+    const thunkName = `cfnref$${info.fnName}$${slot}`;
+    this.table.push(thunkName);
+    this.hoistedFuncs.push(this.buildConsumedFnRefThunk(thunkName, info));
+    const entry = { slot, name: thunkName };
+    this.fnRefSlotsConsumed.set(info.fnName, entry);
     return entry;
   }
 
@@ -257,6 +283,8 @@ return class extends Base {
     this.currentEnvLocal = undefined;
 
     const envLocal = this.makeLocal(info.fnType, "$env", true, false);
+    // Borrowed-env convention: the thunk never reads or releases the env.
+    envLocal.borrowedRecv = true;
     const payload = this.makeLocal(info.payloadTypes[0]!, "$arg", true, false);
     const params: IrLocal[] = [envLocal, payload];
     const ret = this.newTemp(retType, "ctorVal");
@@ -286,13 +314,85 @@ return class extends Base {
 
   /**
    * `fnref$...(env, p1..pn) { return target(p1..pn); }`: adapts a top-level
-   * function (no env parameter) to the closure calling convention. The env
-   * parameter is owned and dropped by the RC pass at frame end; the target
-   * consumes the forwarded arguments directly. Thunks can be built while
+   * function (no env parameter) to the closure calling convention, under the
+   * BORROWED-ENV law (the env parameter is never released; the rho-side
+   * dispatches pass the callee object as a read). Thunks can be built while
    * another function is being lowered (a fn value inside an expression), so
    * the per-function lowering state is saved and restored around the build.
    */
   buildFnRefThunk(name: string, info: FnValueInfo): IrFunc {
+    const saved = {
+      locals: this.locals,
+      emitList: this.emitList,
+      scopes: this.scopes,
+      tempCount: this.tempCount,
+      loopStack: this.loopStack,
+      sig: this.currentSig,
+      env: this.currentEnvLocal,
+    };
+    const sig = this.check.functions.get(info.fnName);
+    const retType = sig?.returnType ?? this.check.ctx.unit;
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = {
+      name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: retType,
+      declSpan: { start: 0, end: 0 },
+    };
+    this.currentEnvLocal = undefined;
+
+    const envLocal = this.makeLocal(info.fnType, "$env", true, false);
+    // Borrowed-env convention: the thunk never reads or releases the env.
+    envLocal.borrowedRecv = true;
+    const params: IrLocal[] = [envLocal];
+    for (const p of sig?.params ?? []) {
+      const local = this.makeLocal(p.type, p.name, true, false);
+      params.push(local);
+      this.declareInScope(p.name, local);
+    }
+    const args = params.slice(1).map((l) => l.index);
+    if (wasmOf(retType) !== "none") {
+      const retTemp = this.newTemp(retType, "thunkRet");
+      this.emit({ k: "call", dst: retTemp.index, func: info.fnName, args });
+      this.emit({ k: "return", src: retTemp.index });
+    } else {
+      this.emit({ k: "call", func: info.fnName, args });
+      this.emit({ k: "return" });
+    }
+    const thunk: IrFunc = {
+      name,
+      params,
+      locals: this.locals,
+      retType,
+      wasmRet: wasmOf(retType),
+      body: this.emitList,
+    };
+    this.locals = saved.locals;
+    this.emitList = saved.emitList;
+    this.scopes = saved.scopes;
+    this.tempCount = saved.tempCount;
+    this.loopStack = saved.loopStack;
+    this.currentSig = saved.sig;
+    this.currentEnvLocal = saved.env;
+    return thunk;
+  }
+
+  /**
+   * `cfnref$...(env, p1..pn) { return target(p1..pn); }`: the CONSUMED-ENV
+   * twin of `buildFnRefThunk` — the calling convention the RUNTIME's
+   * callbacks assume. The runtime's composite-key probes dup the eq closure
+   * and every key copy per call and rely on the callee's frame-end releases,
+   * so this thunk's env parameter is an owned reference the RC pass drops at
+   * frame end, exactly the pre-borrowed-env shape. The objects naming these
+   * thunks are handed straight to the runtime map helpers and can never
+   * reach a rho-side call site, so the two conventions never mix.
+   */
+  buildConsumedFnRefThunk(name: string, info: FnValueInfo): IrFunc {
     const saved = {
       locals: this.locals,
       emitList: this.emitList,
@@ -352,6 +452,42 @@ return class extends Base {
     return thunk;
   }
 
+  /** Allocate the zero-capture closure object wrapping a top-level function. */
+  emitFnRefAlloc(info: FnValueInfo, dst: IrLocal | undefined, site?: number): void {
+    const target = dst ?? this.newTemp(info.fnType, "fnref");
+    const { slot, name } = this.fnRefSlot(info);
+    const layout = this.check.ctx.closureLayout([]);
+    this.emit({
+      k: "allocClosure",
+      dst: target.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      fnSlot: slot,
+      captures: [],
+      ...(site !== undefined ? { site } : {}),
+    });
+    this.closureProvenance.set(target.index, name);
+  }
+
+  /**
+   * The consumed-env twin of `emitFnRefAlloc`: the eq closure one composite
+   * table operation hands to the runtime (see `fnRefSlotConsumed`).
+   */
+  emitFnRefAllocConsumed(info: FnValueInfo, dst: IrLocal | undefined): void {
+    const target = dst ?? this.newTemp(info.fnType, "fnref");
+    const { slot, name } = this.fnRefSlotConsumed(info);
+    const layout = this.check.ctx.closureLayout([]);
+    this.emit({
+      k: "allocClosure",
+      dst: target.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      fnSlot: slot,
+      captures: [],
+    });
+    this.closureProvenance.set(target.index, name);
+  }
+
   /**
    * `mval$...(env, p1..pn) { return Type__op(recv, p1..pn); }`: the hoisted
    * body behind every method value of one impl method. The receiver is the
@@ -389,6 +525,9 @@ return class extends Base {
     this.currentEnvLocal = undefined;
 
     const envLocal = this.makeLocal(info.fnType, "$env", true, false);
+    // Borrowed-env convention: the body reads the receiver out of the env
+    // with a fresh reference but never releases the env itself.
+    envLocal.borrowedRecv = true;
     const params: IrLocal[] = [envLocal];
     for (const p of info.fnType.params) {
       const local = this.makeLocal(p, "$arg", true, false);
@@ -584,9 +723,14 @@ return class extends Base {
     this.labelFlags.clear();
     this.closureProvenance.clear();
 
-    // The env parameter is an owned heap reference: the RC pass releases it
-    // when the body returns, matching the reference the call site handed over.
+    // The env parameter rides the BORROWED-ENV convention: the body reads it
+    // (captures load from it) but never releases it — the call sites pass the
+    // callee object as a read (`borrowRecv` on the callIndirect / direct
+    // call), so the object's one release stays exactly where it was, at the
+    // owner's scope end. A non-capturing body therefore costs zero RC
+    // operations per call.
     const envLocal = this.makeLocal(pending.fnType, "$env", true, false);
+    envLocal.borrowedRecv = true;
     this.currentEnvLocal = envLocal;
     const params: IrLocal[] = [envLocal];
 
@@ -682,23 +826,6 @@ return class extends Base {
     });
   }
 
-  /** Allocate the zero-capture closure object wrapping a top-level function. */
-  emitFnRefAlloc(info: FnValueInfo, dst: IrLocal | undefined, site?: number): void {
-    const target = dst ?? this.newTemp(info.fnType, "fnref");
-    const { slot, name } = this.fnRefSlot(info);
-    const layout = this.check.ctx.closureLayout([]);
-    this.emit({
-      k: "allocClosure",
-      dst: target.index,
-      typeId: layout.typeId,
-      size: layout.size,
-      fnSlot: slot,
-      captures: [],
-      ...(site !== undefined ? { site } : {}),
-    });
-    this.closureProvenance.set(target.index, name);
-  }
-
   /** The fn-value allocation behind a variant constructor (`E.V` as a value). */
   emitVariantCtorAlloc(info: VariantCtorValueInfo, dst: IrLocal | undefined, site?: number): void {
     const target = dst ?? this.newTemp(info.fnType, "ctorval");
@@ -722,7 +849,10 @@ return class extends Base {
    * from env+12 sits on top of the stack as the dynamic table-index operand.
    * `slotBias` positions a vtable entry: a trait object stores the first slot
    * of its (concrete type, trait) table at +12, and a call adds the method's
-   * declaration index.
+   * declaration index. `borrowEnv` selects the BORROWED-ENV convention of a
+   * fn-value call (the callee object is passed as a read — zero RC
+   * operations at the site, the hoisted body never releases `$env`);
+   * trait-object dispatch keeps the consumed-box law and leaves it false.
    */
   emitCallIndirect(
     callee: IrLocal,
@@ -733,6 +863,7 @@ return class extends Base {
     slotBias = 0,
     /** The call expression's source span, when the caller is a user-written call — the debug build's shadow entry stamps it. Compiler-introduced dispatch (a `show` call, a fill closure) carries none. */
     span?: Span,
+    borrowEnv = false,
   ): void {
     // The table slot lives at env+12; an i32 read needs no RC involvement.
     let slot = this.newTemp(I32_TYPE, "fnslot");
@@ -778,6 +909,7 @@ return class extends Base {
       args,
       paramWasm,
       retWasm,
+      ...(borrowEnv ? { borrowRecv: true as const } : {}),
       ...(retWasmList !== undefined ? { retWasmList } : {}),
       ...(span !== undefined ? { span: { start: span.start } } : {}),
     };

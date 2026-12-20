@@ -66,22 +66,42 @@ Options (all optional; unknown keys are refused by name):
   default). The file only appears when its text changes, so watch-mode
   rebuilds stay quiet; gitignore `*.rho.d.ts` in the app. The imported
   units get their own declarations too, each compiled standalone.
-- `stdRoot` — the directory the builtin `std` dependency routes
-  `import "std/json";` into. The default (no option) follows the std
-  resolution order at the source file — an npm-installed `@play-rho/std`
-  wins over the std `@play-rho/cli` bundles (this plugin already depends on
-  `@play-rho/cli` — the glue generator lives there). A path points the
-  builtin at your own std root (`std/json` resolves to `<path>/json.rho` by
-  the same first-segment law the CLI applies), and `null` turns the builtin
-  off, so a std import only resolves when the project's manifest wires its
-  own dependency.
-- `manifest` — the path of the `rho.toml` every `.rho` compile in this
+- `std` — the std dependency. `true` (the default) registers the builtin:
+  `import "std/json";` resolves the same way it does under `rho run` — an
+  npm-installed `@play-rho/std` wins over the std `@play-rho/cli` bundles
+  (the glue generator lives there), and an explicit `[dependencies] std = …`
+  manifest entry wins over both. `false` removes the builtin AND refuses
+  `import "std/…"` with an error naming the setting — std is a dependency,
+  not a root (there is no `stdRoot` to point at; a vendored std is a path
+  dependency in `rho.toml`).
+- `config` — the path of the `rho.toml` every `.rho` compile in this
   build runs with, instead of the CLI's walk-up from each source (a
-  relative path resolves against the working directory). The pinned
-  manifest supplies the `[build]` emit options, the `[dependencies]` scope
-  graph and the `[web]` glue configuration. A webpack build whose sources
-  sit outside the project directory (a storybook, a test rig) spells it
-  once here.
+  relative path resolves against the working directory; `null` removes the
+  walk entirely). The pinned manifest supplies the mode-resolved `[build]`
+  emit options, the `[dependencies]` scope graph and the `[web]` glue
+  configuration. A webpack build whose sources sit outside the project
+  directory (a storybook, a test rig) spells it once here. (The old
+  `manifest` spelling is refused, renamed.)
+- `mode` — `"dev"` / `"release"` / `"auto"` (the default): the mode the
+  build compiles under, overriding the detection. Detected:
+  `compiler.options.mode` decides — `"production"` → release,
+  `"development"` → dev, `"none"` or unset → release (webpack's own
+  production default); a raw mode string naming a `[profiles.<mode>]`
+  table selects that profile. The mode maps the manifest's
+  `[profiles.dev]` / `[profiles.release]` over `[build]`, every automatic
+  decision logs one INFO line naming its mode, its signal and its profile,
+  and features never vary by mode.
+- `debug` — the debug build for every `.rho` compile (`true`: the overflow
+  traps and the shadow call stack; `"full"`: the instrumented debugger
+  build, which a debugger requests — never a mode — and which warns here;
+  `false`: explicit off). When spelled it beats the manifest and every
+  `[profiles.<mode>]` layer. What debug carries: a debug build's glue
+  renders the trap record and the shadow call stack under a runtime error.
+- `link` — overrides the manifest's `[link]` table; a `[link]` section
+  today has nothing to override.
+- `strict` — a release build with debug (or alloc-log, or coverage) on
+  fails the build instead of printing the WARNING; `RHO_STRICT=1` spells
+  the same demand in the environment.
 - `features` — the wasm feature tiers the build declares. Omitting
   `"simd"` rejects every SIMD call at its site with `E0213` — the build for
   engines without wasm SIMD wants it off. When spelled, the list overrides
@@ -93,12 +113,14 @@ Options (all optional; unknown keys are refused by name):
 ## Projects
 
 A `rho.toml` above the imported source shapes the build exactly as it
-shapes `rho build`: the `[build]` emit options, the `[web]` per-export glue
-configuration, and the `[dependencies]` graph. Without a manifest the file
-compiles as a single-file program with the builtin `std` dependency, so
-`import "std/json";` works exactly as it does under `rho run`. A `.rho`
-compile error is a webpack module build failure carrying the compiler's own
-diagnostics — file, line:col, source snippet — never a raw crash.
+shapes `rho build`: the mode-resolved `[build]` emit options (the
+mode-mapped `[profiles.<mode>]` table layered over it), the `[web]`
+per-export glue configuration, and the `[dependencies]` graph. Without a
+manifest the file compiles as a single-file program with the builtin `std`
+dependency, so `import "std/json";` works exactly as it does under
+`rho run`. A `.rho` compile error is a webpack module build failure
+carrying the compiler's own diagnostics — file, line:col, source snippet —
+never a raw crash.
 
 ## Browser targets
 

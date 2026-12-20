@@ -14,6 +14,11 @@
  * - the fixed file's bytes never lose a comment;
  * - `--list` prints the lint registry from the compiler's table;
  * - a clean tree exits 0, a compile-refused file counts as failed;
+ * - a deliberate keep — a `lint-keeps.toml` beside the linted tree naming
+ *   one finding with its reason — suppresses exactly that finding and the
+ *   run exits 0; an entry whose finding moved is stale and the run fails
+ *   naming it; a malformed keep file is a positioned error; and --fix with
+ *   a kept fixless finding still applies the fixable sibling;
  * - a plain `rho check` over the same tree stays exactly as it was — the
  *   lint voice never leaks into the checker's.
  */
@@ -397,6 +402,129 @@ describe("rho lint reports and exits", () => {
       const checkRun = rhoIn(dir, "check", "bare.rho");
       assert.equal(checkRun.status, 0, `rho check must pass:\n${checkRun.stderr}`);
       assert.equal(checkRun.stderr, "", "the lint voice never leaks into rho check");
+    });
+  });
+});
+
+/** The manual-unwrap-or program the keep tests suppress. */
+const UNWRAP_SOURCE = [
+  "fn take(v: i32) -> Option[i32] {",
+  "  if v > 0 { Option.Some(v) } else { Option.None }",
+  "}",
+  "",
+  "fn main() -> i32 {",
+  "  let v = match take(3) {",
+  "    Some(x) => x,",
+    "    None => 0,",
+  "  };",
+  "  v",
+  "}",
+].join("\n");
+
+describe("rho lint honors a tree's deliberate keeps (lint-keeps.toml)", () => {
+  it("a keep suppresses exactly its finding and the run exits 0", async () => {
+    await inScratch((dir) => {
+      writeFileSync(join(dir, "use.rho"), UNWRAP_SOURCE, "utf8");
+      writeFileSync(
+        join(dir, "lint-keeps.toml"),
+        [
+          "# The teaching example keeps the match form.",
+          "[keep.teaching-match]",
+          'code = "W0213"',
+          'path = "use.rho"',
+          "line = 6",
+          'reason = "the doc example shows the match form beside the method form"',
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const run = rhoIn(dir, "lint");
+      assert.equal(run.status, 0, `the keep must silence the finding:\n${run.stdout}\n${run.stderr}`);
+      assert.ok(!run.stderr.includes("warning[W0213]"), `the finding must not print:\n${run.stderr}`);
+      assert.match(run.stdout, /1 keep honored .*lint-keeps\.toml/, run.stdout);
+    });
+  });
+
+  it("an entry whose finding moved is stale: the finding prints and the run exits 1 naming it", async () => {
+    await inScratch((dir) => {
+      writeFileSync(join(dir, "use.rho"), UNWRAP_SOURCE, "utf8");
+      writeFileSync(
+        join(dir, "lint-keeps.toml"),
+        ["[keep.teaching-match]", 'code = "W0213"', 'path = "use.rho"', "line = 99", 'reason = "drifted"', ""].join("\n"),
+        "utf8",
+      );
+      const run = rhoIn(dir, "lint");
+      assert.equal(run.status, 1, `a stale keep must fail the run:\n${run.stdout}\n${run.stderr}`);
+      assert.match(run.stderr, /warning\[W0213\]/, "the unkept finding still prints");
+      assert.match(run.stderr, /stale keep .*W0213 use\.rho:99/, run.stderr);
+    });
+  });
+
+  it("a malformed keep file is a positioned error and the run exits 1", async () => {
+    await inScratch((dir) => {
+      writeFileSync(join(dir, "use.rho"), UNWRAP_SOURCE, "utf8");
+      writeFileSync(
+        join(dir, "lint-keeps.toml"),
+        ["[keep.broken]", 'code = "W0213"', 'path = "use.rho"', ""].join("\n"),
+        "utf8",
+      );
+      const run = rhoIn(dir, "lint");
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.match(run.stderr, /lint-keeps\.toml: .*'line' must be a positive integer/, run.stderr);
+    });
+  });
+
+  it("a keep whose path climbs out of the keep file's directory is refused", async () => {
+    await inScratch((dir) => {
+      writeFileSync(join(dir, "use.rho"), UNWRAP_SOURCE, "utf8");
+      writeFileSync(
+        join(dir, "lint-keeps.toml"),
+        ["[keep.escape]", 'code = "W0213"', 'path = "../use.rho"', "line = 6", ""].join("\n"),
+        "utf8",
+      );
+      const run = rhoIn(dir, "lint");
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.match(run.stderr, /must name a file inside the keep file's directory/, run.stderr);
+    });
+  });
+
+  it("--fix with a kept fixless finding still applies the fixable sibling", async () => {
+    await inScratch((dir) => {
+      // One match the keep holds (a comment sits inside the rewritten
+      // region, so no mechanical fix exists), one plain match --fix takes.
+      writeFileSync(
+        join(dir, "use.rho"),
+        [
+          "fn take(v: i32) -> Option[i32] {",
+          "  if v > 0 { Option.Some(v) } else { Option.None }",
+          "}",
+          "",
+          "fn main() -> i32 {",
+          "  let v = match take(3) {",
+          "    Some(x) => x, /* the teaching form */",
+          "    None => 0,",
+          "  };",
+          "  let w = match take(1) {",
+          "    Some(x) => x,",
+          "    None => 2,",
+          "  };",
+          "  v + w",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(dir, "lint-keeps.toml"),
+        ["[keep.teaching]", 'code = "W0213"', 'path = "use.rho"', "line = 6", 'reason = "doc example"', ""].join("\n"),
+        "utf8",
+      );
+      const run = rhoIn(dir, "lint", "--fix");
+      assert.equal(run.status, 0, `the fixable sibling must be applied:\n${run.stdout}\n${run.stderr}`);
+      const fixed = readFileSync(join(dir, "use.rho"), "utf8");
+      assert.ok(fixed.includes("take(1).unwrapOr(2);"), "the plain match was rewritten");
+      assert.ok(fixed.includes("/* the teaching form */"), "the kept match is untouched byte-for-byte");
+      assert.ok(fixed.includes("match take(3) {"), "the kept match keeps its shape");
+      assert.match(run.stdout, /1 keep honored/, run.stdout);
     });
   });
 });

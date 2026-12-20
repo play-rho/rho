@@ -75,6 +75,7 @@ import {
   type StdFetchFailure,
 } from "./std-units.js";
 import { loadStdSources } from "./std-embed.js";
+import { STD_CAPABILITIES } from "../../app/data/generated/std-capabilities";
 import { runExportInWorker } from "./export-runner.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
 import { detectMedia, renderMedia, resetMediaView, trailingText } from "./pg-media.js";
@@ -1108,6 +1109,16 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
    * The std library view: the toolchain's embedded units, one row per unit
    * stem, narrowed by the filter input. A row click opens the unit the way
    * the `?std=` door does (a main that imports it, the unit's tab showing).
+   *
+   * Every row is marked per its capability row: the generated index
+   * (app/data/generated/std-capabilities.ts — the capability page's own
+   * inference, crossed with the engine grid's browser row and the run
+   * path's binding set) answers, per unit, what a run here lacks. An empty
+   * answer is the runnable-here default and the row stays bare; otherwise
+   * the row carries a badge naming the missing capability — a wasm tier the
+   * engine refuses, or a host group the playground cannot bind — and its
+   * tooltip says so. The row stays clickable either way: opening the unit
+   * is the honest way to meet the named refusal.
    */
   function renderStdList(): void {
     const needle = stdFilter.value.trim().toLowerCase();
@@ -1118,8 +1129,17 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       row.type = "button";
       row.dataset["unit"] = unit;
       row.setAttribute("role", "option");
-      row.title = tf("pg.std.open.title", { unit });
-      row.append(el("span", "pg-std-stem", unit));
+      const needs = STD_CAPABILITIES[unit] ?? [];
+      if (needs.length > 0) {
+        const caps = needs.join(", ");
+        row.title = tf("pg.std.needs.title", { unit, caps });
+        const badge = el("span", "pg-std-needs", tf("pg.std.needs", { caps }));
+        badge.dataset["caps"] = caps;
+        row.append(el("span", "pg-std-stem", unit), badge);
+      } else {
+        row.title = tf("pg.std.open.title", { unit });
+        row.append(el("span", "pg-std-stem", unit));
+      }
       rows.push(row);
     }
     stdList.replaceChildren(...rows);
@@ -2331,6 +2351,11 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
   registerCopy(PG_COPY);
   registerPageTitle("pg.title");
   status.textContent = t("pg.status.loading");
+  // The std view renders at mount (the examples list renders through the
+  // boot's default example below): a visitor opening the section meets the
+  // whole library with its capability marking, unfiltered, before any
+  // keystroke — the filter and the language switch re-render from here.
+  renderStdList();
   void compiler().then(
     (loaded) => {
       api = loaded;

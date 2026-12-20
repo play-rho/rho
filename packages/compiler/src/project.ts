@@ -106,7 +106,7 @@ import {
   TypeExpr,
 } from "./ast.js";
 import { checkModule, CheckResult } from "./checker.js";
-import { lintModule, lintVoiceFor, redundantCastLints, type LintOptions } from "./lints.js";
+import { lintModule, lintVoiceFor, redundantCastLints, unwrapOrLints, type LintOptions } from "./lints.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
@@ -140,14 +140,18 @@ export interface ProjectOptions {
    * without the importing file's directory — spelled with a leading `./`
    * when the root rendered itself relative, so the two shapes never
    * collide) for a candidate under a package or dependency root;
-   * `importingFile` is the display path of the file containing the import. The answer is the FILE'S SOURCE TEXT for a
-   * single-file answer, or a ResolvedModule — the entry plus the sibling
+   * `importingFile` is the display path of the file containing the import.
+   * The answer is the FILE'S SOURCE TEXT for a single-file answer — or a
+   * `{ source, display }` located answer, where `display` is the display
+   * path the host actually read, so two candidate spellings that reach one
+   * file (an as-written climb and a scope root's join) count as the one
+   * module they are — or a ResolvedModule — the entry plus the sibling
    * units — when the candidate is a directory module's entry and the host
    * can enumerate its files. A plain string answer for an `x/mod.rho` probe
    * means the directory module carries its entry alone (the host cannot
    * enumerate siblings); disk hosts enumerate.
    */
-  resolve?: (path: string, importingFile: string) => string | ResolvedModule | null;
+  resolve?: (path: string, importingFile: string) => string | LocatedSource | ResolvedModule | null;
   /** Observe each import encountered: the importing file and the path as written. */
   onPath?: (importingFile: string, path: string) => void;
   /**
@@ -270,6 +274,22 @@ export interface ResolvedModule {
   entry: string;
   /** The entry first, then each sibling unit of the directory module. */
   files: ReadonlyArray<ResolvedModuleFile>;
+}
+
+/**
+ * A file-module answer that names where the file lives: `display` is the
+ * display path the host actually read. One physical file can answer two
+ * candidate spellings — the import as written beside the importing file,
+ * and the same file under a scope root's join — and the driver counts the
+ * answers as the one module they are by this display. A host that cannot
+ * canonicalize answers the bare source string and the candidate spellings
+ * stand on their own.
+ */
+export interface LocatedSource {
+  /** The file's source text. */
+  source: string;
+  /** The display path the host read — the module's identity. */
+  display: string;
 }
 
 /**
@@ -957,13 +977,23 @@ function loadModuleFile(
     // the dependency's root with the REST of the path under it (the dep
     // name itself never appears under its own root). Each location spells
     // the two module shapes off its own base; identical displays ask once.
+    // A rooted location answers the path UNDER its root: a base that climbs
+    // (`..`) would escape the root it names — the package and dependency
+    // roots are not where a climbing path looks, the importing file's own
+    // directory is — so a climbing path probes only at location 1.
+    const climbs = decl.path.split("/").includes("..");
     const locations: Array<{ dir: string; base: string; asWritten: boolean }> = [
       { dir: localDir, base: decl.path, asWritten: true },
     ];
-    if (owningScope !== undefined && owningScope.dir !== localDir && owningScope.dir !== "") {
+    if (
+      !climbs &&
+      owningScope !== undefined &&
+      owningScope.dir !== localDir &&
+      owningScope.dir !== ""
+    ) {
       locations.push({ dir: owningScope.dir, base: decl.path, asWritten: false });
     }
-    if (dep !== undefined) {
+    if (dep !== undefined && !climbs) {
       locations.push({ dir: dep.root, base: decl.path.slice(dep.name.length + 1), asWritten: false });
     }
     for (const location of locations) {
@@ -981,13 +1011,28 @@ function loadModuleFile(
         if (answer === null || answer === undefined) continue;
         if (typeof answer === "string") {
           answers.push({ display, module: undefined, source: answer });
-        } else {
+        } else if ("files" in answer) {
           answers.push({ display, module: answer, source: undefined });
+        } else {
+          // A located answer: the host echoes the display it actually read,
+          // so the answer lands on the file's own identity — the same file
+          // answering under a second spelling collapses into this one below.
+          answers.push({ display: answer.display, module: undefined, source: answer.source });
         }
       }
     }
 
-    if (answers.length > 1) {
+    // One physical module under two candidate spellings is one module: the
+    // answers dedupe by display, where a host's located answer carries the
+    // file's own identity. The first spelling in law order stands for the
+    // group — its display is what messages name.
+    const distinct: Array<{ display: string; module: ResolvedModule | undefined; source: string | undefined }> = [];
+    for (const answer of answers) {
+      if (distinct.some((seen) => seen.display === answer.display)) continue;
+      distinct.push(answer);
+    }
+
+    if (distinct.length > 1) {
       // Two answers read as the classic pair; more name every candidate that
       // answered, in law order.
       const named =
@@ -1005,8 +1050,8 @@ function loadModuleFile(
     }
     let childEntryPath: string;
     let childFiles: ReadonlyArray<ResolvedModuleFile>;
-    if (answers.length === 1) {
-      const answer = answers[0]!;
+    if (distinct.length === 1) {
+      const answer = distinct[0]!;
       if (answer.module !== undefined) {
         // A directory module: the host enumerated the entry and its sibling
         // units; the entry's display path is the module's identity.
@@ -2272,6 +2317,11 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
       if (voice.indexLoop) {
         checked.diagnostics.push(
           ...redundantCastLints(checked.redundantCasts, info),
+        );
+      }
+      if (voice.unwrapOr) {
+        checked.diagnostics.push(
+          ...unwrapOrLints(checked.unwrapOrMatches, info),
         );
       }
     }

@@ -1,0 +1,451 @@
+// The inline value-struct array family (the group bodies) and the collection length body, moved verbatim from wasm/emit.ts.
+
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
+import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
+import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
+import { F32_SLOT, F64_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore } from "./collections.js";
+import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
+import { GroupArrayLayout, layoutFromWidths, parseGroupArrayHelper } from "../../grouparray.js";
+import { emitAllocSiteArg, emitFreeListPush } from "./alloc.js";
+import { emitBoundsCheck } from "./traps.js";
+import { encodeLocals } from "./typetable.js";
+import { rt } from "./state.js";
+
+// ---------------------------------------------------------------------------
+// Inline value-struct arrays — the group family (`...g` + width letters).
+//
+// An `Array[T]` whose T is a value struct (or a fixed array) stores elements
+// INLINE in the array's own data buffer, one packed group per element, at
+// the layout `grouparray.ts` computes (stride = aligned sizeof(T), never
+// below one word). The family mirrors the scalar slots' runtime law: new and
+// new_cap share the scalar object law (24-byte object, cap-4 starter,
+// cap*stride buffer — the bodies take the stride through a plain SlotWidth),
+// push carries the growth law (double, copy, recycle the old buffer at
+// cap*stride), pop reads the last element member-wise, and get/set are real
+// runtime calls with multi-value results — the scalar twins expand in place,
+// but a group's multi-word copy-out has no single-slot expansion shape, so
+// the family owns bodies. Members carry no RC words: nothing per element
+// exists beyond the bytes, the disposal walk sees exactly the array's own
+// object (the shared scalar-array tag), and the buffer recycles understated
+// at cap*4 — safe because the stride is never below 4 (the free-list law
+// only forbids overstating).
+// ---------------------------------------------------------------------------
+
+/** The load/store width one group member's wasm type speaks (f32 keeps its real width in the group family). */
+export function groupMemberSlot(wasm: WasmVal): SlotWidth {
+  switch (wasm) {
+    case "i64":
+      return WIDE_SLOT;
+    case "f32":
+      return F32_SLOT;
+    case "f64":
+      return F64_SLOT;
+    default:
+      return WORD_SLOT;
+  }
+}
+
+/** Emit `rho_array_newg<sig>(tag: i32) -> i32` — the scalar object law at the group stride. */
+export function emitGroupArrayNewBody(layout: GroupArrayLayout): Uint8Array {
+  return emitRhoArrayNewBody({ size: layout.stride, wasm: "i32" } as SlotWidth);
+}
+
+/** Emit `rho_array_new_capg<sig>(tag: i32, n: i32) -> i32` — the scalar cap law at the group stride. */
+export function emitGroupArrayNewCapBody(layout: GroupArrayLayout): Uint8Array {
+  return emitRhoArrayNewCapBody({ size: layout.stride, wasm: "i32" } as SlotWidth);
+}
+
+/** Emit `rho_array_pushg<sig>(a: i32, <members>)` — the growth law, then a member-wise store. */
+export function emitGroupArrayPushBody(layout: GroupArrayLayout): Uint8Array {
+  const n = layout.members.length;
+  // params: 0 = a, 1..n = members; locals: len, cap, data, newCap, newData, i, base
+  const LEN = n + 1;
+  const CAP = n + 2;
+  const DATA = n + 3;
+  const NEWCAP = n + 4;
+  const NEWDATA = n + 5;
+  const I = n + 6;
+  const BASE = n + 7;
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(LEN);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(CAP);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(DATA);
+
+  // if len >= cap: grow — newCap = cap*2, newData = raw_alloc(newCap * stride),
+  // the live prefix copies bulk or member-wise, the old buffer (cap * stride
+  // bytes, always >= the 16-byte minimum class) goes back to its free list.
+  w.byte(OP_LOCAL_GET).u32(LEN).byte(OP_LOCAL_GET).u32(CAP).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(CAP).byte(OP_I32_CONST).s32(2).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(NEWCAP);
+  w.byte(OP_LOCAL_GET).u32(NEWCAP).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(NEWDATA);
+  w.byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(RT_BULK_COPY_MIN / layout.stride).byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(NEWDATA);
+  w.byte(OP_LOCAL_GET).u32(DATA);
+  w.byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL);
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(I);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(I).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  for (const m of layout.members) {
+    w.byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+    w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+    emitSlotLoad(w, groupMemberSlot(m.wasm), m.offset);
+    emitSlotStore(w, groupMemberSlot(m.wasm), m.offset);
+  }
+  w.byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(I);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(CAP).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(BASE);
+  emitFreeListPush(w, DATA, BASE, CAP, BASE, true); // the old raw data buffer
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(NEWCAP).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_LOCAL_SET).u32(DATA);
+  w.byte(OP_END);
+
+  // data[len] = the members, each at its own offset and width; len += 1.
+  w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
+  for (let k = 0; k < n; k++) {
+    const m = layout.members[k]!;
+    const slot = groupMemberSlot(m.wasm);
+    w.byte(OP_LOCAL_GET).u32(BASE);
+    w.byte(OP_LOCAL_GET).u32(k + 1);
+    emitSlotStore(w, slot, m.offset);
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_array_popg<sig>(a: i32) -> <members>` — the last element, member-wise. */
+export function emitGroupArrayPopBody(layout: GroupArrayLayout, checked = true): Uint8Array {
+  const n = layout.members.length;
+  // param: 0 = a; locals: 1 = newLen, 2 = base
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(1);
+  if (checked) {
+    // The old length is still in memory (the store below has not run), so the
+    // trap's length operand reads the pre-pop count — the scalar pop's law.
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(2);
+  // Member 0 first: the multi-value collect pops the LAST member first, so
+  // member 0 must sit at the bottom of the operand frame (the call law).
+  for (const m of layout.members) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    emitSlotLoad(w, groupMemberSlot(m.wasm), m.offset);
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_array_fill_valg<sig>(tag: i32, <members>, n: i32) -> i32` — the
+ * `Array.new(n, value)` constructor's group form: the bulk-fill object law
+ * (cap = max(len, 4), data = raw_alloc(cap * stride)) with one member-wise
+ * store loop over the n slots. The caller traps a negative count at the call
+ * site, so n arrives non-negative; len = max(0, n) keeps the guard's law
+ * regardless.
+ */
+export function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array {
+  const n = layout.members.length;
+  // params: 0 = tag, 1..n = members, n+1 = len; locals: ptr, len, cap, data, i, base
+  const LEN = n + 1;
+  const PTR = n + 2;
+  const LENL = n + 3;
+  const CAP = n + 4;
+  const DATA = n + 5;
+  const I = n + 6;
+  const BASE = n + 7;
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  // len = n > 0 ? n : 0 (mirrors the scalar fill's clamp)
+  w.byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(LENL);
+  // cap = len < 4 ? 4 : len
+  w.byte(OP_I32_CONST).s32(4).byte(OP_LOCAL_GET).u32(LENL).byte(OP_LOCAL_GET).u32(LENL).byte(OP_I32_CONST).s32(4).byte(OP_I32_LT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(CAP);
+  // ptr = rho_alloc(24, tag) — the plain scalar-array tag (group arrays share it)
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(PTR);
+  // data = rho_raw_alloc(cap * stride)
+  w.byte(OP_LOCAL_GET).u32(CAP).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(DATA);
+  // every slot paints member-wise; a zero length paints nothing
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(I);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(I).byte(OP_LOCAL_GET).u32(LENL).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
+  for (let k = 0; k < n; k++) {
+    const m = layout.members[k]!;
+    w.byte(OP_LOCAL_GET).u32(BASE);
+    w.byte(OP_LOCAL_GET).u32(k + 1);
+    emitSlotStore(w, groupMemberSlot(m.wasm), m.offset);
+  }
+  w.byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(I);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  // len / cap / data, then the object.
+  w.byte(OP_LOCAL_GET).u32(PTR).byte(OP_LOCAL_GET).u32(LENL).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(PTR).byte(OP_LOCAL_GET).u32(CAP).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(PTR).byte(OP_LOCAL_GET).u32(DATA).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(PTR);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_array_getg<sig>(a: i32, i: i32) -> <members>` — one element, member-wise. */
+export function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  // param: 0 = a, 1 = idx; local: 2 = base
+  if (checked) {
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(2);
+  for (const m of layout.members) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    emitSlotLoad(w, groupMemberSlot(m.wasm), m.offset);
+  }
+  // The owned-call law: the caller transferred a dup'd receiver reference and
+  // the body releases it (the scalar twins do this at the expansion site).
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_array_setg<sig>(a: i32, i: i32, <members>)` — one element write, member-wise. */
+export function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean): Uint8Array {
+  const n = layout.members.length;
+  // params: 0 = a, 1 = idx, 2..2+n = members; local: 2+n = base
+  const BASE = n + 2;
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  if (checked) {
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
+  for (let k = 0; k < n; k++) {
+    const m = layout.members[k]!;
+    w.byte(OP_LOCAL_GET).u32(BASE);
+    w.byte(OP_LOCAL_GET).u32(k + 2);
+    emitSlotStore(w, groupMemberSlot(m.wasm), m.offset);
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Valtype bytes the group-family signatures speak (module level: the builder runs per module). */
+export const GROUP_I32 = ValType.I32;
+export const GROUP_I64 = ValType.I64;
+export const GROUP_F32 = ValType.F32;
+export const GROUP_F64 = ValType.F64;
+
+/**
+ * One group-family helper descriptor, built from its name: the parsed suffix
+ * IS the layout (the flattened member widths, offsets re-derived by the
+ * shared law), so the name the lowering emitted fully determines the
+ * signature and the body. The `calls` edges are fixed runtime names only.
+ */
+export function buildGroupArrayHelper(name: string): {
+  name: string;
+  params: number[];
+  results: number[];
+  calls: string[];
+  body: (indexOf: (name: string) => number) => Uint8Array;
+} {
+  const parsed = parseGroupArrayHelper(name)!;
+  const layout = layoutFromWidths(parsed.widths);
+  const memberParams = parsed.widths.map((wasm) => valTypeByte(wasm));
+  switch (parsed.kind) {
+    case "new":
+      return { name, params: [GROUP_I32], results: [GROUP_I32], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitGroupArrayNewBody(layout) };
+    case "new_cap":
+      return { name, params: [GROUP_I32, GROUP_I32], results: [GROUP_I32], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitGroupArrayNewCapBody(layout) };
+    case "fill":
+      return {
+        name,
+        params: [GROUP_I32, ...memberParams, GROUP_I32],
+        results: [GROUP_I32],
+        calls: ["rho_alloc", "rho_raw_alloc"],
+        body: () => emitGroupArrayFillValBody(layout),
+      };
+    case "push":
+      return { name, params: [GROUP_I32, ...memberParams], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitGroupArrayPushBody(layout) };
+    case "pop":
+      return { name, params: [GROUP_I32], results: memberParams, calls: ["rho_drop", "__rho_trap"], body: () => emitGroupArrayPopBody(layout) };
+    case "get":
+      // The trailing heap-flag word stays in the signature: the lowerer
+      // passes it at every site (a constant 0 for groups — nothing to dup),
+      // and the body ignores it, so the scalar and group call shapes share
+      // one spelling.
+      return {
+        name,
+        params: [GROUP_I32, GROUP_I32, GROUP_I32],
+        results: memberParams,
+        calls: parsed.unchecked ? [] : ["__rho_trap"],
+        body: () => emitGroupArrayGetBody(layout, !parsed.unchecked),
+      };
+    case "set":
+      return {
+        name,
+        params: [GROUP_I32, GROUP_I32, ...memberParams, GROUP_I32],
+        results: [],
+        calls: parsed.unchecked ? ["rho_drop"] : ["rho_drop", "__rho_trap"],
+        body: () => emitGroupArraySetBody(layout, !parsed.unchecked),
+      };
+  }
+}
+
+/** Emit the shared collection-length body (`rho_bytes_len` / `rho_map_len` / `rho_set_len`). */
+export function emitRhoCollectionLenBody(dropReceiver = true): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(1);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_bytes_new() -> i32`: 24-byte object, cap=8, len=0, data=raw_alloc(8). */
+export function emitRhoBytesNewBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  w.byte(OP_I32_CONST).s32(24).byte(OP_I32_CONST).s32(BYTES_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(8).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(8).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_bytes_new_cap(n: i32) -> i32`: the `Bytes.new(n)` constructor —
+ * the plain form's 24-byte object with len 0, but the data buffer sized for
+ * the requested capacity. The clamp keeps every downstream invariant the
+ * plain form owns: n below the 8-byte starter (including negative counts —
+ * the checker only pins i32, not sign) lands on the same cap-8 object the
+ * plain form allocates, so the doubled growth and the free-list law
+ * ("buffers under 16 bytes are abandoned on growth") hold unchanged, and
+ * `push` needs no new guard. Capacity is never observable from rho code —
+ * only through the amortized `+=`/push growth, which respects it by
+ * construction (the next growth doubles the requested cap).
+ */
+export function emitRhoBytesNewCapBody(): Uint8Array {
+  // param: 0 = n; locals: 1 = obj, 2 = cap
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  w.byte(OP_I32_CONST).s32(24).byte(OP_I32_CONST).s32(BYTES_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(1);
+  // cap = n < 8 ? 8 : n — an i32-result if (block type 0x7f) leaves the
+  // picked value on the stack for the store that follows.
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_CONST).s32(8);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_IF).byte(0x7f);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(8);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_bytes_push(b: i32, v: i32)`. */
+export function emitRhoBytesPushBody(dropReceiver = true): Uint8Array {
+  // params: 0 = b, 1 = v; locals: 2 = len, 3 = cap, 4 = data, 5 = newCap, 6 = newData, 7 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(4);
+
+
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(2).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(RT_BULK_COPY_MIN).byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(6); // dst = newData
+  w.byte(OP_LOCAL_GET).u32(4); // src = data
+  w.byte(OP_LOCAL_GET).u32(2); // len bytes = len
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00); // memory 0 -> memory 0
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_I32_STORE8).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  w.byte(OP_END);
+  // The old buffer (cap bytes) goes back to its free list once it reaches the
+  // 16-byte minimum class; the 8-byte initial buffer is abandoned.
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_SET).u32(7);
+  emitFreeListPush(w, 4, 7, 3, 7, true); // the old raw data buffer
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_END);
+
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE8).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(12);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_bytes_get(b: i32, i: i32) -> i32`. */
+export function emitRhoBytesGetBody(dropReceiver = true, checked = true): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  if (checked) {
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0).byte(OP_LOCAL_SET).u32(2);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_bytes_set(b: i32, i: i32, v: i32)`: the element write behind the
+ * `set` builtin and the `b[i] = v` sugar. The bounds check and the trap law
+ * are the get's own (kind-1 record, the caller stages the site offset), the
+ * store keeps exactly the value's low eight bits — `i32.store8`, the same
+ * law `rho_bytes_push` writes with — and the receiver's release closes the
+ * body (the `_b` twins keep it, like every borrowed helper).
+ */
+export function emitRhoBytesSetBody(dropReceiver = true, checked = true): Uint8Array {
+  const w = new ByteWriter();
+  if (checked) {
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE8).u32(0).u32(0);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}

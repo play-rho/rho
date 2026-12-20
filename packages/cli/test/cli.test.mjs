@@ -1292,7 +1292,9 @@ describe("rho CLI", () => {
       writeFileSync(main, 'import "nope";\nfn main() -> i32 { return 0; }\n');
       const result = rho("check", main);
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /cannot resolve import 'nope\.rho'/);
+      // The miss names the module and the module shapes it tried — an
+      // import names a module, never a file.
+      assert.match(result.stderr, /cannot resolve import 'nope'; tried 'nope\.rho', 'nope\/mod\.rho'/);
       assert.match(result.stderr, /1:1: error/);
     }));
 

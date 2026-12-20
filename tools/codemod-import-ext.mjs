@@ -84,6 +84,7 @@ const SKIP_PATHS = [
   join("packages", "site", "src", "spec", "index.html"),
   join("packages", "compiler", "src", "diagnostics.ts"),
   join("packages", "compiler", "test", "multi-file.test.ts"),
+  join("packages", "lsp", "test", "lsp-negative.test.ts"),
 ];
 const TEXT = new Set([".rho", ".md", ".ts", ".tsx", ".mjs", ".js", ".cjs", ".html"]);
 

@@ -14,7 +14,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -140,9 +140,18 @@ describe("source-first: project directories are the interface", () => {
       assert.match(result.stdout, /1 passed, 0 failed/);
       // From inside a subdirectory, the same holds.
       assert.equal(rhoIn(join(project, "src"), "test").status, 0);
-      // A test file named directly stays single-file — so this pass was the
-      // project's manifest doing the routing, not a scopeless default.
-      const single = rho("test", join(project, "src", "main.test.rho"));
+      // A test file named directly honors the manifest found walking up from
+      // IT (item 53's file-mode law): inside the project the same manifest
+      // routes the import, so it passes exactly as the directory run did.
+      const inProject = rho("test", join(project, "src", "main.test.rho"));
+      assert.equal(inProject.status, 0, inProject.stdout + inProject.stderr);
+      assert.match(inProject.stdout, /dep-routed add works/);
+      // A copy OUTSIDE any project stays single-file — no manifest above it,
+      // no scope table, and the dep-routed import fails to compile.
+      const outside = join(dir, "elsewhere");
+      mkdirSync(outside);
+      copyFileSync(join(project, "src", "main.test.rho"), join(outside, "main.test.rho"));
+      const single = rho("test", join(outside, "main.test.rho"));
       assert.equal(single.status, 1);
       assert.match(single.stdout, /failed to compile/);
     }));

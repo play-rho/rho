@@ -20,6 +20,7 @@ import { unrollCountingLoops } from "./unroll.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
+import { elideBorrowSandwiches } from "./rcborrow.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
@@ -48,7 +49,7 @@ import {
   TRACE_STACK_MAX_FRAMES,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
-import { lintModule, redundantCastLints, lintVoiceFor } from "./lints.js";
+import { lintModule, redundantCastLints, lintVoiceFor, unwrapOrLints } from "./lints.js";
 import { typedExternImports } from "./typedexterns.js";
 import {
   buildProject,
@@ -60,6 +61,7 @@ import {
   ProjectModuleInfo,
   ProjectOptions,
   ProjectScope,
+  LocatedSource,
   ResolvedModule,
   ResolvedModuleFile,
   unitImportHints,
@@ -101,6 +103,7 @@ export type {
   ProjectImportInfo,
   ProjectDependency,
   ProjectScope,
+  LocatedSource,
   ResolvedModule,
   ResolvedModuleFile,
 };
@@ -275,6 +278,9 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
       if (voice.indexLoop) {
         checked.diagnostics.push(...redundantCastLints(checked.redundantCasts, { source, base: 0 }));
       }
+      if (voice.unwrapOr) {
+        checked.diagnostics.push(...unwrapOrLints(checked.unwrapOrMatches, { source, base: 0 }));
+      }
     }
     return checked;
   }
@@ -392,6 +398,11 @@ function compileChecked(
   // IR level (non-heap operands only, so no RC interaction); the balance
   // verifier re-checks the module after it, like after every IR pass.
   coalesceTempLocals(ir);
+  // Borrow-sandwich elision deletes the paired dup/drop around borrow-only
+  // reads of heap locals (field/tag reads, storeField bases, borrowed call
+  // arguments) — pure RC traffic the read never needed. The balance
+  // verifier re-checks the module after it, like after every IR pass.
+    elideBorrowSandwiches(ir);
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
   if (!rcVerify.ok) {
@@ -1087,7 +1098,7 @@ export type { ParseResult };
 export { format, formatResult, formatConstDefault } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
-export type { CheckResult, ConstDef, EnumCtorInfo, PatternInfo } from "./checker.js";
+export type { CheckResult, ConstDef, EnumCtorInfo, PatternInfo, RedundantCast, UnwrapOrMatch } from "./checker.js";
 export { lowerModule } from "./lower.js";
 export { eliminateTailRecursion } from "./tailrec.js";
 export type { TailRecResult } from "./tailrec.js";
@@ -1136,6 +1147,7 @@ export {
   MISSING_MODULE_EXAMPLE_LINT_CODE,
   MANUAL_INDEX_LOOP_LINT_CODE,
   REDUNDANT_CAST_LINT_CODE,
+  UNWRAP_OR_LINT_CODE,
   lintModule,
   lintVoiceFor,
   missingDocSkeleton,
