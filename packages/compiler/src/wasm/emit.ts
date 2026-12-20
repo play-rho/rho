@@ -7173,6 +7173,9 @@ function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean): Uint
     w.byte(OP_LOCAL_GET).u32(2);
     emitSlotLoad(w, groupMemberSlot(m.wasm), m.offset);
   }
+  // The owned-call law: the caller transferred a dup'd receiver reference and
+  // the body releases it (the scalar twins do this at the expansion site).
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_END);
   return w.bytes;
 }
