@@ -4382,9 +4382,28 @@ async function runCommand(): Promise<void> {
         for (const edit of edits) {
           fixedText = fixedText.slice(0, edit.start) + edit.text + fixedText.slice(edit.end);
         }
+        // The fix leaves the file in the formatter's canonical form: a
+        // mechanical deletion can shorten a line into a join the canonical
+        // layout spells differently, and the trees the repo pins
+        // formatter-clean (std, the examples) must not come out of --fix
+        // needing `rho fmt` to re-flow them. The formatter's own
+        // never-lose-a-comment law is the comment law here: an unplaceable
+        // comment or a parse diagnostic leaves the raw fixed text on disk —
+        // never a file that lost a comment.
+        const formatted = formatResult(fixedText);
+        if (formatted.unplacedComments === 0 && formatted.diagnostics.length === 0) {
+          fixedText = formatted.text;
+        }
         try {
           writeFileSync(file, fixedText, "utf8");
-          const recheck = checkProject(root.source, {
+          // The recheck compiles the file AS WRITTEN. The program shapes (a
+          // *.test file, a file declaring fn main) are their own root, so the
+          // root source must be the rewritten text: recompiling the in-memory
+          // original would re-check the pre-fix program, see no error in a
+          // rewrite that broke the file, and leave the broken bytes on disk
+          // reported fixed. The module shape keeps its synthetic import root,
+          // whose import reads the rewritten file back from disk.
+          const recheck = checkProject(base !== undefined ? root.source : fixedText, {
             path: root.path,
             resolve: diskResolver(),
             scopes,
