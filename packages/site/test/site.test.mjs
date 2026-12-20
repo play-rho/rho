@@ -2570,13 +2570,13 @@ describe("built website", () => {
     // field-path law, the format-specs knob table, the Show-trait and
     // Result-main laws, the builtin slice `==` and the escapes list, the
     // diagnostics-registry blocks, the mutability and drop-hook sections,
-    // the lint rows) on both faces (spec-alias measures 50.78,
-    // spec-zh-alias 51.91 — the spec fragment grew ~220 lines since the
-    // previous 46.49/47.83 recording, across the diagnostics-registry,
-    // bytes-not-text, stack-budget, value-structs, leak-report,
-    // string-templates, drop-hook and lint landings).
-    assert.ok(gzipKb("spec-alias") < 54, "spec-alias grew past its budget");
-    assert.ok(gzipKb("spec-zh-alias") < 56, "spec-zh-alias grew past its budget");
+    // the lint rows, the widening-law section the widening landing added
+    // to the type-system reference) on both faces (spec-alias measures
+    // 54.24, spec-zh-alias 55.72 — the spec fragment grew from the
+    // previous 50.78/51.91 recording across the widening landing's
+    // type-system sections and their zh twins).
+    assert.ok(gzipKb("spec-alias") < 56, "spec-alias grew past its budget");
+    assert.ok(gzipKb("spec-zh-alias") < 58, "spec-zh-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
