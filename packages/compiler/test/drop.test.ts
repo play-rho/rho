@@ -492,8 +492,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 5463,
-      sha256: "949e72c07a146484ce49d05d8caf0e69edb6efd9e35ea98eeea76fd57117a0cd",
+      bytes: 5464,
+      sha256: "160dd0c118c02e9e18c561f5082bdfe81553fe808df40b6eee26496e3dbb974f",
     },
     {
       name: "weak",
@@ -507,8 +507,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 3733,
-      sha256: "4fa5ec4e432e0679156cd6bf475844aa39a99cbea95df091603cbbc0bff79526",
+      bytes: 3734,
+      sha256: "5089cb95efda2dd38ee9f34555b45dd58d41f7a1e95c3c770f6bfbcdb5945f62",
     },
     {
       name: "strings",
@@ -534,8 +534,8 @@ fn main() -> i32 {
   0
 }
 `,
-      bytes: 7291,
-      sha256: "857129983a08ee7253640fac999eb1922aa59c0caf80c49364715874af406f8c",
+      bytes: 7292,
+      sha256: "f86da582974f87d2c893340ac989285ac11b81e3fe19234ad61e203d10a55988",
     },
   ];
 
