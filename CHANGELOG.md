@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the runtime's slot hash mixes eight bytes a step, and `Map`/`Set`
+  probing walks a control-byte array** — the slot hash is an xxhash64-style
+  mix (one 64-bit round per eight-byte little-endian load, two overlapping
+  in-bounds u32 tail rounds, the avalanche folded to i32, the result forced
+  past the two slot sentinels as before), and each slot carries a state
+  byte in a compact array beside the slots (0x00 empty — free on the
+  zero-filled allocation, 0x01 tombstone, occupied = `0x80 | hash >>> 25`).
+  The probe keeps the old walk's fast paths — the start slot's cached-hash
+  word answers a hit at the run head, its empty byte answers a miss or
+  hands an insert its write slot — and the displaced walk reads the byte
+  array, so empty and tombstone tests never touch the slot array. Map and
+  Set iteration order is unspecified across toolchain versions and
+  deterministic within one (the standing law); this change moves that
+  order. Disposal recycles the control array beside the slot array.
+  A/B-recorded in `lab/` (todo 20's Layout row): rho 0.97x on the composite
+  `strmap` unit against the previous emitter, fill 0.96x, 40-char keys
+  0.91x, warm gets 1.00x (`lab/results/strhash.json`,
+  `lab/notes/strhash-map.md`).
 - **the CLI help surface is rebuilt** — `rho help <command>` (and
   `rho <command> --help`) prints a one-screen page per command: a usage
   line, a one-line summary, the flags as an options list, at least one

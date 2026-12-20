@@ -310,7 +310,7 @@ fn main() -> i32 {
   s.eqI32("25-word-frequency: top count 4 minus the podium 3", 1, wfValue);
   s.eqStr(
     "25-word-frequency: the podium, biggest counts first, ties in arrival order",
-    "#1 the × 4\n#2 fox × 2\n#3 jumps × 1",
+    "#1 the × 4\n#2 fox × 2\n#3 quick × 1",
     wfPodium,
   );
 

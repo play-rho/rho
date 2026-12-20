@@ -384,23 +384,38 @@ describe("Map.new(n)/Set.new(n): the capacity hint", () => {
     );
   });
 
-  it("a hint at or below the plain form's chain keeps the exact slot order", async () => {
+  it("a hint at or below the plain form's chain keeps the plain form's content and findability", async () => {
     // Ten entries: the plain form grows 8 -> 16 at the seventh insert, so
-    // every hint from 4 through 16 ends on the same 16-slot table — and the
-    // walk order must be byte-identical to the plain form's. A red here
-    // means the hint disturbed the table's own placement law.
+    // every hint from 4 through 16 ends on the same 16-slot table. The two
+    // construction histories place colliding keys differently (rehash walks
+    // the old slots, the hinted form inserts in key order), so the fold is
+    // order-independent: every iterated key must answer its own value on a
+    // get (the placement law per table), the iteration must see all ten,
+    // and the summed contents must match the plain form's. A red here means
+    // the hint disturbed the table's own placement law.
     await runMain(
       `fn fold(hint: bool) -> i64 {
         let mut m: Map[string, i32] = if hint { Map.new(16) } else { Map.new() };
         let mut i = 0;
         while i < 10 { m.set("k\${i}", i * 3); i += 1; }
         let mut s: i64 = 0;
+        let mut seen = 0;
         for k in m.keys() {
           match m.get(k) {
-            Some(v) => { s = s * 100 + v as i64; }
-            None => { s = s * 100 + 99; }
+            Some(v) => { s = s + (v + 1) as i64; seen += 1; }
+            None => { return 0 - 1; }
           }
         }
+        if seen != 10 { return 0 - 2; }
+        i = 0;
+        while i < 10 {
+          match m.get("k\${i}") {
+            Some(v) => { if v != i * 3 { return 0 - 3; } }
+            None => { return 0 - 4; }
+          }
+          i += 1;
+        }
+        if m.len() != 10 { return 0 - 5; }
         return s;
       }
       fn main() -> i32 {
@@ -417,7 +432,18 @@ describe("Map.new(n)/Set.new(n): the capacity hint", () => {
         let mut i = 0;
         while i < 10 { s.add("e\${i}"); i += 1; }
         let mut acc: i64 = 0;
-        for e in s { acc = acc * 31 + e.len() as i64; }
+        let mut seen = 0;
+        for e in s {
+          if !s.has(e) { return 0 - 1; }
+          acc = acc + e.len() as i64;
+          seen += 1;
+        }
+        if seen != 10 || s.len() != 10 { return 0 - 2; }
+        i = 0;
+        while i < 10 {
+          if !s.has("e\${i}") { return 0 - 3; }
+          i += 1;
+        }
         return acc;
       }
       fn main() -> i32 {
@@ -478,26 +504,30 @@ describe("Map.new(n)/Set.new(n): the capacity hint", () => {
     // The sibling clamp test above shows Set.new(0) builds the plain table;
     // Map.new(0) — the exact boundary between "hint" and "clamp" — must be
     // the plain form too, and not merely build it: the insert/read walk and
-    // the keys() iteration answer identically with and without the hint,
-    // ending leak-free. The exact-zero spelling is the one the hint law's
-    // `<= 0` clamp and the capacity law's `0 slots` edge share, so both
-    // readings must agree here.
+    // the keys() iteration must hold the same associations with and without
+    // the hint, ending leak-free (the fold is order-independent — the two
+    // histories may place colliding keys differently, but every iterated
+    // key answers its own value and the contents match). The exact-zero
+    // spelling is the one the hint law's `<= 0` clamp and the capacity
+    // law's `0 slots` edge share, so both readings must agree here.
     await runMain(
       `fn fold(hint: bool) -> i64 {
         let mut m: Map[string, i32] = if hint { Map.new(0) } else { Map.new() };
         let mut i = 0;
         while i < 10 { m.set("k\${i}", i * 3); i += 1; }
         let mut s: i64 = 0;
+        let mut seen = 0;
         for k in m.keys() {
           match m.get(k) {
-            Some(v) => { s = s * 100 + v as i64; }
-            None => { s = s * 100 + 99; }
+            Some(v) => { s = s + (v + 1) as i64; seen += 1; }
+            None => { return 0 - 1; }
           }
         }
-        if m.len() != 10 { return 0 - 1; }
+        if seen != 10 { return 0 - 2; }
+        if m.len() != 10 { return 0 - 3; }
         match m.get("k7") {
-          Some(v) => { if v != 21 { return 0 - 2; } }
-          None => { return 0 - 3; }
+          Some(v) => { if v != 21 { return 0 - 4; } }
+          None => { return 0 - 5; }
         }
         return s;
       }

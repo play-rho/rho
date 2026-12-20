@@ -1,0 +1,33 @@
+// title: strmap — Map[string, i32] fill, hit lookups and miss lookups
+
+/// The string-hash lane's micro kernel (todo 20's Layout row): fill a
+/// Map[string, i32] built from the starter capacity with generated string
+/// keys, look every key up, then probe n absent keys. The checksum sums the
+/// hit values in key order and counts the misses — both independent of the
+/// table's slot order, so two toolchain builds under A/B must answer alike
+/// even though the hash (and with it the slot order) changed between them.
+fn main() -> i32 {
+  let n = 60000;
+  let mut m = Map.new[string, i32](8);
+  let mut i = 0;
+  while i < n {
+    m.set("k:${i}", i * 3);
+    i += 1;
+  }
+  let mut sum: i64 = 0;
+  i = 0;
+  while i < n {
+    sum = sum + m.get("k:${i}").unwrap() as i64;
+    i += 1;
+  }
+  let mut misses = 0;
+  i = 0;
+  while i < n {
+    if m.get("absent-${i}").isNone() {
+      misses = misses + 1;
+    }
+    i += 1;
+  }
+  println("checksum ${sum + misses}");
+  0
+}

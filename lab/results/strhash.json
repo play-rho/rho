@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-20",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpu": "Apple M4 Pro",
+    "load_1m": "22.15",
+    "loadCaveat": "interleaved passes (each pass runs both sides once) with best-of per side; byte/page/live columns are exact and load-independent; the machine may carry parallel lanes"
+  },
+  "method": "the base compiler is master f27ab864 built outside the repo (--before); each side compiles the kernel once, then 3 untimed warm-ups and 8 interleaved timed passes; the timed unit is instantiate + main() (bench-run.mjs's shape); wall = best pass; checksums asserted equal across the sides before recording (the checksum is order-independent, so the hash change must not move it); live == 0 asserted",
+  "kernel": "lab/strhash/strmap.rho: fill Map[string, i32] (starter capacity) with 60000 generated string keys, then 60000 hit lookups summed in key order and 60000 miss lookups counted",
+  "programs": {
+    "before": {
+      "commit": "f27ab864",
+      "hash": "word-at-a-time FNV-1a, per-slot probe",
+      "bestMs": 8.414,
+      "moduleBytes": 6393,
+      "initialPages": 1,
+      "peakPages": 121,
+      "live": 0,
+      "checksum": "5399970000"
+    },
+    "after": {
+      "commit": "lane-strhash20",
+      "hash": "eight-bytes-a-step xxhash64-style, control-byte group scan",
+      "bestMs": 8.166,
+      "moduleBytes": 7350,
+      "initialPages": 1,
+      "peakPages": 121,
+      "live": 0,
+      "checksum": "5399970000"
+    },
+    "ratio": {
+      "afterOverBefore": 0.971,
+      "note": "only the ratio is the verdict; the machine may carry parallel lanes"
+    }
+  }
+}

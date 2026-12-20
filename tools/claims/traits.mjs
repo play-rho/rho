@@ -515,7 +515,7 @@ fn main() -> i32 {
   // Map and Set print in LOOP ORDER (the keys() snapshot order), stated,
   // not sorted: the pins below are the deterministic slot order for these
   // exact tables, not a sorted rendering.
-  ["show/map-loop-order", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("rho", 4);\n  m.set("b", 2);\n  println(m);\n  return 0;\n}\n', '{"b": 2, "rho": 4}\n', 0],
+  ["show/map-loop-order", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("rho", 4);\n  m.set("b", 2);\n  println(m);\n  return 0;\n}\n', '{"rho": 4, "b": 2}\n', 0],
   ["show/set-loop-order", 'fn main() -> i32 {\n  let mut s: Set[string] = Set.new();\n  s.add("x");\n  s.add("a");\n  println(s);\n  return 0;\n}\n', '{"x", "a"}\n', 0],
   // Bytes as 0x-prefixed lowercase hex; the empty buffer prints 0x.
   ["show/bytes-hex", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(0xde);\n  b.push(0xad);\n  b.push(0xbe);\n  b.push(0xef);\n  println(b);\n  println(Bytes.new());\n  return 0;\n}\n', "0xdeadbeef\n0x\n", 0],

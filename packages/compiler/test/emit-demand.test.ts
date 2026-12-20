@@ -82,9 +82,11 @@ describe("emit: demand-driven runtime", () => {
         ` return v; }`,
     );
     // The unconditional-40-helper layout ran this shape to 44+ bodies; the
-    // demand-driven one needs a dozen.
+    // demand-driven one needs a dozen. The byte budget moved when the slot
+    // hash grew its eight-byte rounds and the disposal walk gained the
+    // control-array push (5755 measured; 4906 before that).
     assert.ok(bodyCount(wasm) < 20, `map module has ${bodyCount(wasm)} bodies`);
-    assert.ok(wasm.length < 5000, `map module is ${wasm.length} bytes`);
+    assert.ok(wasm.length < 6000, `map module is ${wasm.length} bytes`);
   });
 
   it("float printing pulls the bignum helpers but not collections", () => {

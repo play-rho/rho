@@ -4,7 +4,7 @@
 // impl so `<` orders it, a `Map[string, i32]` counted through `Option`
 // matching, `for (word, count) in m` iterating a snapshot of pairs, and an
 // insertion sort that orders by frequency, most counts first. The run
-// prints the podium — `#1 the × 4`, `#2 fox × 2`, `#3 jumps × 1` — and
+// prints the podium — `#1 the × 4`, `#2 fox × 2`, `#3 quick × 1` — and
 // main() answers 1, the top count minus the podium size (4 - 3): 0 would
 // mean the ranking lost its most frequent word.
 struct Word {

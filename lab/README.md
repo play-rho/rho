@@ -263,3 +263,51 @@ whose wall is the serial `acc = acc + c·x` f32 dependency chain (bit-exact
 op order, not breakable) plus scheduling quality — instruction-count
 reductions there did not move it (`notes/fir-tap-loop-gap.md`); luma's 1.14×
 is its own LCG fill chain and reduce body.
+
+## The string-hash lane (todo 20's Layout row)
+
+`lab/strhash/strmap.rho` is the Map[string, i32] micro kernel: fill a table
+built from the starter capacity with 60,000 generated string keys, look
+every key up, probe 60,000 absent keys. `lab/strhash/run.mjs` compiles it
+twice — by the committed base compiler (master as of the record's
+`before.commit`, built outside the repo from a detached worktree) and by
+the current compiler — and times the sides interleaved (3 warm-ups, best of
+8 passes, the timed unit is instantiate + main). The kernel's checksum sums
+the hit values in key order and counts the misses, so it reads nothing the
+hash change is allowed to move (Map slot order is unspecified across
+toolchain versions); both sides must answer alike before anything is
+recorded, and both must finish with zero live objects — the disposal walk
+recycles the new control-byte array too.
+
+The runtime's slot hash is an xxhash64-style mix (one 64-bit round per
+eight bytes, two overlapping in-bounds u32 tail rounds, the avalanche
+folded to i32) and the probe is a control-byte walk: each slot's state byte
+lives in a compact array beside the slots (0x00 empty — free initialization
+on the zero-filled allocation, 0x01 tombstone, occupied =
+`0x80 | hash >>> 25`), with the old probe's two fast paths kept — the start
+slot's cached-hash word answers a hit at the run head, the start slot's
+empty byte answers a miss or an insert's write slot without walking.
+
+Re-running the lane: `pnpm build && node lab/strhash/run.mjs` (`--before`
+points at another base build; `--out` records beside the committed file).
+
+## String-hash record (2026-12-21, Apple M4 Pro)
+
+Best of 8 interleaved passes after 3 warm-ups, checksums asserted equal,
+live == 0 asserted (see `results/strhash.json`'s method). Load caveat: this
+box carried parallel lanes all session; no window reached the recipe's
+quiet bar (1-minute load 22-30), so the absolute walls inflate and only the
+ratio is the verdict — it held at 0.73-0.97 across four recorded windows
+(the wide spread is the machine's bursts, not the code), and the committed
+window is the one whose base side sat closest to its stable floor.
+
+| Side | Best (ms) | Wasm (B) | Pages | Live | Checksum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| before (master f27ab864) | 8.41 | 6,393 | 1 -> 121 | 0 | 5399970000 |
+| after (this lane) | 8.17 | 7,350 | 1 -> 121 | 0 | 5399970000 |
+
+rho ÷ base 0.97 on the composite unit; the scratch phase splits ran fill
+0.96, fill+hits 0.98, fill+misses 0.96, long-key (40-char) keys 0.91, and
+warm gets 1.00 — the fill's gain is the control-byte walk, the long-key
+gain is the eight-byte rounds, and the hash's extra constant per short key
+spends most of the probe's savings back.
