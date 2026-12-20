@@ -1,9 +1,7 @@
 /**
  * The style-guide page's own copy (English + Simplified Chinese): the page
  * title, meta, head and lede around the ported guide body. The body is
- * bilingual — prepare.mjs renders spec/style.md for English and the
- * parallel spec/zh/style.md for Chinese into the page's language-swap
- * region — so the chrome needs no English-only note.
+ * English, rendered from spec/style.md.
  */
 
 import type { Copy } from "./i18n.js";

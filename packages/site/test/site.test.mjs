@@ -1,6 +1,5 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
@@ -115,9 +114,9 @@ function plainCode(html) {
 /**
  * The newest release section's first bullet of a CHANGELOG markdown file,
  * marker characters stripped and regex-escaped, as a prefix pattern. The
- * changelog bullets track the EN/zh order positionally, so the page's
- * leading entry changes with every changelog edit: the tests pin the
- * CURRENT lead through this derivation instead of a hand-copied sentinel
+ * page's leading entry changes with every changelog edit, so the tests
+ * pin the CURRENT lead through this derivation instead of a hand-copied
+ * sentinel
  * (which went stale on master when the stdpdf lead displaced the
  * docs-verb one). The renderer folds the markdown subset into elements
  * (`x` -> <code>, **x** -> <strong>), so the marker characters are
@@ -439,24 +438,6 @@ describe("built website", () => {
       "the trio's helper sources are the interop-demo files",
     );
     for (const href of trioLinks) assert.equal(href, trioLinks[0], "all three trio cards link the same project");
-
-    // Bilingual parity reaches the affordances: the spec page's zh region
-    // (its lazily imported chunk) carries the same links with the zh label
-    // shipped, the way the fragment's Run buttons do. (The canonical chunk
-    // only: the /spec alias ships its own rewritten zh chunk alongside, so
-    // the prefix match must name it out.)
-    const assets = join(DIST, "assets");
-    const zhChunkFile = readdirSync(assets)
-      .filter((name) => name.startsWith("spec-zh") && name.endsWith(".js") && !name.includes("alias"))
-      .at(0);
-    assert.ok(zhChunkFile !== undefined, "no spec-zh chunk");
-    const specZh = readFileSync(join(assets, zhChunkFile), "utf8");
-    const zhLinks = [...specZh.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
-    const specHtml = pagesWithCards.find((page) => page.path === "docs/spec/index.html").html;
-    const enLinks = [...specHtml.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
-    assert.equal(zhLinks.length, counts["docs/spec/index.html"], "the zh region lost a card link");
-    assert.ok(specZh.includes(">在演练场运行</a>"), "the zh region's links do not ship the zh label");
-    assert.deepEqual(zhLinks, enLinks, "the zh region's link hrefs drifted from the English page's");
   });
 
   it("every rho snippet surface on every page links the playground — the fences, the source panels, the bench kernels", () => {
@@ -1041,128 +1022,6 @@ describe("built website", () => {
     assert.ok(interop.includes('href="../spec/#safety"'), "the interop contract points at the in-site safety section");
   });
 
-  it("the markdown sources and their Chinese translations stay in step", () => {
-    // spec/zh/overview.md, spec/zh/roadmap.md, spec/zh/style.md and
-    // CHANGELOG.zh.md are the parallel translations of the repository's
-    // normative sources. The pins keep drift visible: heading counts and a
-    // pinned heading hash for the overview and the roadmap, slug lists for
-    // the style guide, and release / section / bullet counts for the
-    // changelog. A red test here means the English source moved without its
-    // translation gaining the matching change — sync the translation, then
-    // re-pin the hash if the English headings moved.
-
-    // spec/overview.md <-> spec/zh/overview.md.
-    const headingsOf = (md) => md.split("\n").filter((line) => /^#{2,3} /.test(line));
-    const enOverview = readFileSync(join(SITE, "../../spec/overview.md"), "utf8");
-    const zhOverview = readFileSync(join(SITE, "../../spec/zh/overview.md"), "utf8");
-    const enHeadings = headingsOf(enOverview);
-    const zhHeadings = headingsOf(zhOverview);
-    assert.equal(
-      zhHeadings.length,
-      enHeadings.length,
-      `spec/zh/overview.md carries ${zhHeadings.length} section headings against the English ` +
-        `document's ${enHeadings.length} — a section was added or removed without its translation`,
-    );
-    const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
-    assert.equal(
-      headingHash,
-      // 8fe730f3280343c1 is the 54-heading pin. The inline-enums landing
-      // adds "Inline enums: the two-layout law" and the zh twin mirrors it
-      // 1:1 (parity 54=54). The pin keeps catching up here: the previous
-      // 53-heading value (1e0df2a16eb37c7c, itself the mutability-law
-      // landing catch-up) had gone stale because this leg rides the
-      // Chrome suite, so the fast loop never saw it. When the English
-      // headings change, this fails with the full list below — update
-      // spec/zh/overview.md to match, then re-pin the hash.
-      "8fe730f3280343c1",
-      `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
-    );
-
-    // spec/roadmap.md <-> spec/zh/roadmap.md: the same mechanism as the
-    // overview above. The zh twin mirrors the chapter section for section
-    // (8 numbered sections, 11 stage subsections) with translated heading
-    // text, so only the count crosses (19 = 19) and the hash pins the
-    // English heading list.
-    const enRoadmap = readFileSync(join(SITE, "../../spec/roadmap.md"), "utf8");
-    const zhRoadmap = readFileSync(join(SITE, "../../spec/zh/roadmap.md"), "utf8");
-    const enRoadmapHeadings = headingsOf(enRoadmap);
-    const zhRoadmapHeadings = headingsOf(zhRoadmap);
-    assert.equal(
-      zhRoadmapHeadings.length,
-      enRoadmapHeadings.length,
-      `spec/zh/roadmap.md carries ${zhRoadmapHeadings.length} section headings against the English ` +
-        `document's ${enRoadmapHeadings.length} — a section or stage was added or removed without its translation`,
-    );
-    const roadmapHash = createHash("sha256").update(enRoadmapHeadings.join("\n")).digest("hex").slice(0, 16);
-    assert.equal(
-      roadmapHash,
-      // 5df5db439e3a145a is the 19-heading pin at the translation's
-      // landing (8 numbered sections + 11 stage subsections). When the
-      // English headings change, this fails with the full list — mirror
-      // the change into spec/zh/roadmap.md, then re-pin the hash.
-      "5df5db439e3a145a",
-      `spec/roadmap.md's headings changed — sync spec/zh/roadmap.md against:\n${enRoadmapHeadings.join("\n")}`,
-    );
-
-    // spec/style.md <-> spec/zh/style.md: the Chinese file's explicit
-    // {#slug} anchors must equal the English slugs, in order, and every
-    // Chinese heading carries one (a bare Chinese heading would slug to
-    // nothing and collide).
-    const slugOf = (text) =>
-      text.toLowerCase().replaceAll(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-");
-    const enStyle = readFileSync(join(SITE, "../../spec/style.md"), "utf8");
-    const zhStyle = readFileSync(join(SITE, "../../spec/zh/style.md"), "utf8");
-    const enSlugs = [...enStyle.matchAll(/^## (.+)$/gm)].map(([, name]) => slugOf(name));
-    const zhSections = [...zhStyle.matchAll(/^## (.+?)(?:\s*\{#([a-z0-9-]+)\})?\s*$/gm)];
-    for (const [, name, anchor] of zhSections) {
-      assert.ok(anchor !== undefined, `spec/zh/style.md's heading lacks an explicit {#slug}: ${name}`);
-    }
-    assert.deepEqual(
-      zhSections.map(([, , anchor]) => anchor),
-      enSlugs,
-      "spec/zh/style.md's {#slug} anchors drifted from spec/style.md's section slugs",
-    );
-
-    // CHANGELOG.md <-> CHANGELOG.zh.md: same releases in the same order,
-    // and the same top-level bullet count per release section — the build
-    // renders the Chinese file over the English structure, so a count
-    // mismatch would silently misalign every following bullet.
-    const structureOf = (md) => {
-      const out = [];
-      let release = "(head)";
-      for (const line of md.split("\n")) {
-        const r = /^## \[(.+?)\]/.exec(line);
-        if (r !== null) {
-          release = r[1];
-          continue;
-        }
-        if (/^### /.test(line)) {
-          out.push([release, 0]);
-          continue;
-        }
-        if (/^- /.test(line) && out.length > 0) out[out.length - 1][1] += 1;
-      }
-      return out;
-    };
-    const enStructure = structureOf(readFileSync(join(SITE, "../../CHANGELOG.md"), "utf8"));
-    const zhStructure = structureOf(readFileSync(join(SITE, "../../CHANGELOG.zh.md"), "utf8"));
-    assert.equal(
-      zhStructure.length,
-      enStructure.length,
-      "CHANGELOG.zh.md's section count drifted from CHANGELOG.md's",
-    );
-    for (const [index, [enRelease, enCount]] of enStructure.entries()) {
-      const [zhRelease, zhCount] = zhStructure[index];
-      assert.equal(zhRelease, enRelease, `CHANGELOG.zh.md's release order drifted at section ${index}`);
-      assert.equal(
-        zhCount,
-        enCount,
-        `CHANGELOG.zh.md's ${enRelease} section ${index} carries ${zhCount} top-level bullets ` +
-          `against the English ${enCount} — sync the translation before it misaligns the merge`,
-      );
-    }
-  });
-
   it("the localized example titles and the std taglines stay in step with their sources", () => {
     // SITEI18N drift pins — the markdown-translation pattern applied to the
     // two copy surfaces that localize generated content:
@@ -1242,53 +1101,6 @@ describe("built website", () => {
           "sync the copy layer (and its Chinese) before the page flashes the old wording",
       );
     }
-  });
-
-  it("the bilingual body pages ship their language regions and zh chunks", () => {
-    // The three body-swap pages: the prerendered English page carries the
-    // [data-lang-region] wrapper (and no English-only note any more), and
-    // each zh body rides its own chunk with a sentinel line of real
-    // content — the swap engine in docs-cards can only show what shipped.
-    const spec = readFileSync(join(DIST, "docs/spec/index.html"), "utf8");
-    assert.ok(spec.includes('data-lang-region="spec"'), "the spec page's language region is missing");
-    assert.ok(
-      !spec.includes('data-i18n="spec.note"'),
-      "the spec page still carries the English-only note",
-    );
-    const style = readFileSync(join(DIST, "docs/spec/style/index.html"), "utf8");
-    assert.ok(style.includes('data-lang-region="style"'), "the style page's language region is missing");
-    assert.ok(
-      !style.includes('data-i18n="style.note"'),
-      "the style page still carries the English-only note",
-    );
-    const changelog = readFileSync(join(DIST, "changelog/index.html"), "utf8");
-    assert.ok(
-      changelog.includes('data-lang-region="changelog"'),
-      "the changelog page's language region is missing",
-    );
-
-    const assets = join(DIST, "assets");
-    const chunkText = (prefix) => {
-      // The /spec alias ships its own rewritten chunks beside the
-      // canonical ones (spec-alias-*, spec-zh-alias-*); a prefix match
-      // must name the canonical file out.
-      const file = readdirSync(assets)
-        .filter((name) => name.startsWith(prefix) && name.endsWith(".js") && !name.includes("alias"))
-        .at(0);
-      assert.ok(file !== undefined, `no zh chunk for '${prefix}'`);
-      return readFileSync(join(assets, file), "utf8");
-    };
-    const specZh = chunkText("spec-zh");
-    assert.ok(specZh.includes("设计原则"), "the spec zh body lost its sections");
-    assert.ok(specZh.includes('data-expect="7"'), "the spec zh body lost its runnable cards");
-    const styleZh = chunkText("spec-style-zh");
-    assert.ok(styleZh.includes("缩写词不吼叫"), "the style zh body lost its sections");
-    const changelogZh = chunkText("changelog-zh");
-    assert.ok(changelogZh.includes("新增"), "the changelog zh body lost its section headers");
-    assert.ok(
-      changelogZh.includes("语言的第一个向量能力"),
-      "the changelog zh body lost its translated bullets",
-    );
   });
 
   it("the chrome's own labels are bilingual: every key in EN and zh, none empty", () => {
@@ -2492,7 +2304,7 @@ describe("built website", () => {
     const gzipKb = (prefix) => {
       // The shortest suffix wins: chunk names are `<route>-<hash>.js`, so
       // the route's own chunk has the least after the prefix and the
-      // neighbors that share its head (spec-copy, spec-zh-alias,
+      // neighbors that share its head (spec-copy,
       // playground-examples, api-doc-code, …) sort themselves out. Ask for
       // an alias chunk by its fuller prefix ("spec-alias").
       const candidates = readdirSync(assets).filter((name) => name.startsWith(prefix) && name.endsWith(".js"));
@@ -2584,12 +2396,10 @@ describe("built website", () => {
     // Result-main laws, the builtin slice `==` and the escapes list, the
     // diagnostics-registry blocks, the mutability and drop-hook sections,
     // the lint rows, the widening-law section the widening landing added
-    // to the type-system reference) on both faces (spec-alias measures
-    // 54.24, spec-zh-alias 55.72 — the spec fragment grew from the
-    // previous 50.78/51.91 recording across the widening landing's
-    // type-system sections and their zh twins).
+    // to the type-system reference) (spec-alias measures 54.24 — the spec
+    // fragment grew from the previous 50.78 recording across the widening
+    // landing's type-system sections).
     assert.ok(gzipKb("spec-alias") < 56, "spec-alias grew past its budget");
-    assert.ok(gzipKb("spec-zh-alias") < 58, "spec-zh-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
@@ -2703,21 +2513,6 @@ describe("built website", () => {
     // cards (the vite-project trio's whole three-file build opens through
     // them) riding the page body in the route chunk.
     assert.ok(gzipKb("interop") < 36, "interop grew past its budget");
-    // The bilingual bodies (the spec, spec/style and changelog language
-    // swap): each zh body rides its own lazily imported chunk — fetched on
-    // the first switch, never bundled into the English page chunks above —
-    // and the dynamic import pulls in vite's tiny preload helper. Each zh
-    // chunk tracks its English counterpart the same way the changelog zh
-    // chunk tracks the release notes.
-    assert.ok(gzipKb("preload-helper") < 2, "preload-helper grew past its budget");
-    // The zh spec overview: the mirror of the English sections plus the
-    // same build-time playground links (bilingual parity covers the
-    // affordances).
-    assert.ok(gzipKb("spec-zh") < 76, "spec-zh grew past its budget");
-    // The style page's zh body (the zh mirror of spec/zh/style.md).
-    assert.ok(gzipKb("spec-style-zh") < 10, "spec-style-zh grew past its budget");
-    // The zh release notes: the positional mirror of CHANGELOG.zh.md.
-    assert.ok(gzipKb("changelog-zh") < 188, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel, the module readout, the
@@ -3498,26 +3293,23 @@ describe("website in a real browser", () => {
         0,
         "every code card carries a copy button",
       );
-      // The language switch translates the chrome and swaps the body
-      // region to its Chinese variant — same anchors, translated headings,
-      // its own runnable cards. Switching back restores the English body.
+      // The language switch translates the chrome; the body region stays
+      // English (the repository's documents exist in one language), its
+      // headings and its outline alike.
       await page.click(".lang-btn[data-lang-choice='zh']");
       await page.waitFor("document.documentElement.lang === 'zh-CN'");
       assert.match(
         await page.evaluate("document.querySelector('.page-head .lede').textContent"),
         /完整总览/,
       );
-      // The zh body rides its lazily imported chunk — under a loaded machine
-      // the click's own swap may land a tick late; wait for the region the
-      // same way the changelog test does before reading its headings.
-      await page.waitFor("document.querySelector('#principles h2')?.textContent === '1 · 设计原则'", 30000);
       assert.equal(
         await page.evaluate("document.querySelector('#principles h2').textContent"),
-        "1 · 设计原则",
+        "1 · Design principles",
+        "the body headings stay English under the Chinese chrome",
       );
       assert.equal(
         await page.evaluate("document.querySelector('.spec-outline a').textContent"),
-        "1 · 设计原则",
+        "1 · Design principles",
       );
       await page.click(".lang-btn[data-lang-choice='en']");
       await page.waitFor("document.documentElement.lang === 'en'");
@@ -3589,7 +3381,8 @@ describe("website in a real browser", () => {
       // ones), so the list opens on Changed before Added, and the
       // std/test free-function deprecation opened a second Unreleased
       // Deprecated section (test 1.1.0's wrappers, per spec/versions.md's
-      // deprecation law) after the first Fixed.
+      // deprecation law) after the first Fixed, and the zh twins' removal
+      // opened an Unreleased Removed section after it.
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
       );
@@ -3600,6 +3393,7 @@ describe("website in a real browser", () => {
         "Deprecated",
         "Fixed",
         "Deprecated",
+        "Removed",
         "Added",
         "Changed",
         "Fixed",
@@ -3612,91 +3406,48 @@ describe("website in a real browser", () => {
         await page.evaluate("document.querySelectorAll('.release ul ul li').length > 0"),
         "nested markdown bullets render nested",
       );
-      // The language switch translates the chrome and swaps the release
-      // body to its Chinese variant: translated section headers and
-      // bullets over the same release anchors, and back. The SIMD entry
-      // is the sampled bullet (the Unreleased head's bullets move as
-      // entries join, so the pin reads ANY entry, not the first one).
+      // The language switch translates the chrome; the release body stays
+      // English (the repository's documents exist in one language), so the
+      // release kinds and the lead entry read the same under either chrome.
       await page.click(".lang-btn[data-lang-choice='zh']");
       await page.waitFor("document.documentElement.lang === 'zh-CN'");
       assert.match(
         await page.evaluate("document.querySelector('.page-head .lede').textContent"),
         /CHANGELOG\.md 渲染/,
-      );
-      // The chrome's labels swap synchronously; the release body rides its
-      // lazily imported zh chunk — wait for the swap to land before reading it.
-      await page.waitFor(
-        "document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind')?.textContent === '新增'",
-        30000,
-      );
-      assert.equal(
-        await page.evaluate("document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind').textContent"),
-        "新增",
-      );
-      // The zh bullets track the EN order positionally (mergeChangelogZh
-      // maps sections by index), so the page's leading entries change with
-      // every changelog edit — pin the CURRENT lead (derived from the source
-      // markdown, see changelogLeadHead), not a fixed entry, and check the
-      // entries that matter anywhere in the region's text.
-      assert.match(
-        await page.evaluate("document.querySelector('.release li').textContent"),
-        new RegExp(changelogLeadHead("CHANGELOG.zh.md")),
-        "the Unreleased lead entry renders in Chinese (derived from CHANGELOG.zh.md)",
-      );
-      const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
-      assert.match(zhRegion, /每个 std 单元都会说文档系统了/, "the doc-system entry renders in Chinese");
-      assert.match(zhRegion, /数据布局三件套完成设计/, "the data-layout trio design entry renders in Chinese");
-      assert.match(zhRegion, /W0206：直接引用环/, "the cycle-lint entry renders in Chinese");
-      // The mut-self pin reads the RENDERED region text: markdown backticks
-      // become <code>, so textContent carries `mut self` without the ticks.
-      assert.match(zhRegion, /可变方法（mut self）完成设计/, "the mut-self design entry renders in Chinese");
-      assert.match(zhRegion, /发布门系统落地/, "the release-gates entry renders in Chinese");
-      assert.match(zhRegion, /列设置之舞消失/, "the fmt-spec idiom entry renders in Chinese");
-      assert.match(zhRegion, /边界上的 i64 是 bigint/, "the i64-boundary entry renders in Chinese");
-      assert.match(zhRegion, /向量几何与诚实的 SVG 路径填充/, "the geom+svg entry renders in Chinese");
-      assert.match(zhRegion, /if let PATTERN = EXPR/, "the sugar rows render in Chinese");
-      assert.match(zhRegion, /std\/video 写出 y4m/, "the y4m-writer entry renders in Chinese");
-      assert.match(zhRegion, /std\/case/, "the std/case entry renders in Chinese");
-      assert.match(zhRegion, /演练场的媒体视图/, "the media-view entry renders in Chinese");
-      assert.match(zhRegion, /语言的第一个向量能力/, "the SIMD entry renders in Chinese");
-      await page.click(".lang-btn[data-lang-choice='en']");
-      await page.waitFor("document.documentElement.lang === 'en'");
-      // The way back re-swaps the region synchronously from the prerendered
-      // English body — but under a loaded machine the click's own region
-      // update may land a tick late; the same wait covers it.
-      await page.waitFor(
-        "document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind')?.textContent === 'Added'",
-        30000,
+        "the changelog lede does not read Chinese",
       );
       assert.equal(
         await page.evaluate("document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind').textContent"),
         "Added",
+        "the release body does not stay English under the Chinese chrome",
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
         new RegExp(changelogLeadHead("CHANGELOG.md")),
-        "the English body is restored (lead derived from CHANGELOG.md)",
+        "the lead entry stays the English one (derived from CHANGELOG.md)",
       );
+      await page.click(".lang-btn[data-lang-choice='en']");
+      await page.waitFor("document.documentElement.lang === 'en'");
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       // The entries the lead pins displaced keep their coverage as region checks.
       assert.match(enRegion, /every std unit speaks the doc system/, "the doc-system entry is present");
       assert.match(enRegion, /Mutual tail-recursion elimination/, "the tailrec2 entry is present");
-      assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is restored");
+      assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is present");
       assert.match(enRegion, /mutating methods/, "the mut-self landing entry is present");
-      assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is restored");
-      assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is restored");
+      assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is present");
+      assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is present");
       // Same rendered-text spelling as the zh pin above: the ticks render
       // into <code> and do not reach textContent.
-      assert.match(enRegion, /mutating methods \(mut self\) are designed/, "the mut-self design entry is restored");
-      assert.match(enRegion, /The release-gates system lands/, "the release-gates entry is restored");
-      assert.match(enRegion, /column dance is gone/, "the fmt-spec idiom entry is restored");
-      assert.match(enRegion, /decided by\s+measurement and pinned/, "the i64-boundary entry is restored");
-      assert.match(enRegion, /if let PATTERN = EXPR/, "the sugar rows are restored");
-      assert.match(enRegion, /std\/video writes y4m/, "the y4m-writer entry is restored");
-      assert.match(enRegion, /std\/case/, "the std/case entry is restored");
-      assert.match(enRegion, /The playground's media view/, "the media-view entry is restored");
-      assert.match(enRegion, /vector capability/, "the SIMD entry is restored");
-      assert.match(enRegion, /54-bits\.rho/, "the nine-coverage entry is restored");
+      assert.match(enRegion, /mutating methods \(mut self\) are designed/, "the mut-self design entry is present");
+      assert.match(enRegion, /The release-gates system lands/, "the release-gates entry is present");
+      assert.match(enRegion, /column dance is gone/, "the fmt-spec idiom entry is present");
+      assert.match(enRegion, /decided by\s+measurement and pinned/, "the i64-boundary entry is present");
+      assert.match(enRegion, /if let PATTERN = EXPR/, "the sugar rows are present");
+      assert.match(enRegion, /std\/video writes y4m/, "the y4m-writer entry is present");
+      assert.match(enRegion, /std\/case/, "the std/case entry is present");
+      assert.match(enRegion, /The playground's media view/, "the media-view entry is present");
+      assert.match(enRegion, /vector capability/, "the SIMD entry is present");
+      assert.match(enRegion, /54-bits\.rho/, "the nine-coverage entry is present");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
