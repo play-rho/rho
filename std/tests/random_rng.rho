@@ -18,11 +18,9 @@ fn main() -> i32 {
   let his: Array[i64] = [9, 6, 50, 1000000, 3];
   let mut badInt = 0;
   let mut intDraws = 0;
-  let mut si = 0;
-  while si < seeds.len() {
+  for si in 0..seeds.len() {
     let seed = seeds[si];
-    let mut ri = 0;
-    while ri < los.len() {
+    for ri in 0..los.len() {
       let lo = los[ri];
       let hi = his[ri];
       let mut r = random.new(seed);
@@ -38,9 +36,7 @@ fn main() -> i32 {
         }
         k += 1;
       }
-      ri += 1;
     }
-    si += 1;
   }
   println("nextInt ${intDraws} draws mismatches ${badInt}");
 

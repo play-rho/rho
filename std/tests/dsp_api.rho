@@ -17,13 +17,11 @@ fn nextRand(seed: i32) -> (f64, i32) {
 
 fn joinF64(v: Array[f64]) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < v.len() {
+  for i in 0..v.len() {
     if i > 0 {
       out += ",";
     }
     out += "${v[i]}";
-    i += 1;
   }
   out
 }
@@ -345,10 +343,8 @@ fn hannLine() -> string {
   let w = dsp.hann(8);
   let big = dsp.hann(1024);
   let mut mean = 0.0;
-  let mut i = 0;
-  while i < big.len() {
+  for i in 0..big.len() {
     mean += big[i];
-    i += 1;
   }
   mean = mean / big.len() as f64;
   let want = 1023.0 / 2048.0;

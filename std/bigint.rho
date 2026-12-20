@@ -97,7 +97,7 @@ pub fn fromDecimalString(s: string) -> Option[Array[i64]] {
       return None;
     }
     // value = value * 10 + digit, one exact small multiply-add per digit.
-    mulSmallAddInPlace(a, 10, (c - 0x30) as i64);
+    mulSmallAddInPlace(a, 10, c - 0x30);
     i += 1;
   }
   // Option is spelled explicitly (the law text.rho's codePointAt documents):
@@ -175,8 +175,7 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
   };
   let mut out: Array[i64] = Array.new();
   let mut carry: i64 = 0;
-  let mut i = 0;
-  while i < long.len() {
+  for i in 0..long.len() {
     let mut other: i64 = 0;
     if i < short.len() {
       other = short[i];
@@ -184,7 +183,6 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
     let cur = long[i] + other + carry;
     out.push(cur & 0x3FFFFFFF);
     carry = cur >> 30;
-    i += 1;
   }
   if carry > 0 {
     out.push(carry);
@@ -217,8 +215,7 @@ pub fn sub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   }
   let mut out: Array[i64] = Array.new();
   let mut borrow: i64 = 0;
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let mut other: i64 = 0;
     if i < b.len() {
       other = b[i];
@@ -231,7 +228,6 @@ pub fn sub(a: Array[i64], b: Array[i64]) -> Array[i64] {
       out.push(diff);
       borrow = 0;
     }
-    i += 1;
   }
   trim(out);
   out
@@ -251,15 +247,12 @@ pub fn mul(a: Array[i64], b: Array[i64]) -> Array[i64] {
     out.push(0);
     z += 1;
   }
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let mut carry: i64 = 0;
-    let mut k = 0;
-    while k < b.len() {
+    for k in 0..b.len() {
       let cur = out[i + k] + a[i] * b[k] + carry;
       out[i + k] = cur & 0x3FFFFFFF;
       carry = cur >> 30;
-      k += 1;
     }
     // The row's leftover carry starts one slot past the row it belongs
     // to; it can ripple (each slot takes a single bit of carry at most,
@@ -274,7 +267,6 @@ pub fn mul(a: Array[i64], b: Array[i64]) -> Array[i64] {
       out[idx] = sum & 0x3FFFFFFF;
       carry = sum >> 30;
     }
-    i += 1;
   }
   trim(out);
   out
@@ -327,12 +319,10 @@ pub fn shl(a: Array[i64], k: i32) -> Array[i64] {
     i += 1;
   }
   let mut carry: i64 = 0;
-  let mut j = 0;
-  while j < a.len() {
+  for j in 0..a.len() {
     let cur = a[j] << bitShift | carry;
     out.push(cur & 0x3FFFFFFF);
     carry = cur >> 30;
-    j += 1;
   }
   if carry > 0 {
     out.push(carry);
@@ -455,12 +445,10 @@ pub fn mulPow5(mut a: Array[i64], p: i32) {
 // and mulPow5 (m = 5, d = 0).
 fn mulSmallAddInPlace(mut a: Array[i64], m: i64, d: i64) {
   let mut carry = d;
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let cur = a[i] * m + carry;
     a[i] = cur & 0x3FFFFFFF;
     carry = cur >> 30;
-    i += 1;
   }
   while carry > 0 {
     a.push(carry & 0x3FFFFFFF);

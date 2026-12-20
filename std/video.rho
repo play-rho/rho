@@ -181,12 +181,10 @@ fn matches(b: Bytes, at: i32, s: string) -> bool {
   if at < 0 || at + cs.len() > b.len() {
     return false;
   }
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     if b[at + i] != cs[i] as i32 {
       return false;
     }
-    i += 1;
   }
   true
 }
@@ -197,12 +195,10 @@ fn valueIs(b: Bytes, start: i32, end: i32, s: string) -> bool {
   if end - start != cs.len() {
     return false;
   }
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     if b[start + i] != cs[i] as i32 {
       return false;
     }
-    i += 1;
   }
   true
 }
@@ -220,7 +216,7 @@ fn parseUint(b: Bytes, start: i32, end: i32) -> i64 {
     if d < 0 || d > 9 {
       return -1;
     }
-    v = v * 10 + d as i64;
+    v = v * 10 + d;
     if v > 2147483647 {
       return -1;
     }
@@ -500,9 +496,9 @@ pub fn motionScore(v: Y4m) -> f64 {
       // its low 8 bits and read 0 - 255 as 1.
       let d = v.frames[a + i] as i32 - v.frames[b + i] as i32;
       if d < 0 {
-        acc -= d as i64;
+        acc -= d;
       } else {
-        acc += d as i64;
+        acc += d;
       }
       i += 1;
     }
@@ -566,26 +562,24 @@ pub fn write(spec: Y4mSpec, frames: Array[Y4mFrame]) -> Result[Bytes, Y4mErr] {
   if step > 2147483647i64 {
     return failWrite("frame too large");
   }
-  let mut i = 0;
-  while i < frames.len() {
+  for i in 0..frames.len() {
     let f = frames[i];
-    if f.y.len() as i64 != yLen {
+    if f.y.len() != yLen {
       return failWrite("bad luma plane at frame ${i}");
     }
     if !spec.mono {
-      if f.u.len() as i64 != uvLen {
+      if f.u.len() != uvLen {
         return failWrite("bad u plane at frame ${i}");
       }
-      if f.v.len() as i64 != uvLen {
+      if f.v.len() != uvLen {
         return failWrite("bad v plane at frame ${i}");
       }
     }
-    i += 1;
   }
   // The known-size-builder law (std/bytesio): the final size is known
   // here, so the accumulator never reallocates.
   let header = headerLine(spec);
-  let total = header.len() as i64 + frames.len() as i64 * (6i64 + step);
+  let total = header.len() + frames.len() * (6i64 + step);
   // The i32-length ceiling of the container itself. Unreachable through
   // any stream whose frames the caller could have materialized (the
   // planes already carry the bytes the stream would need), kept as the
@@ -596,8 +590,7 @@ pub fn write(spec: Y4mSpec, frames: Array[Y4mFrame]) -> Result[Bytes, Y4mErr] {
   let marker = "FRAME\n".intoBytes();
   let out: Bytes = Bytes.new(total as i32);
   bytesio.extendFrom(out, header);
-  let mut k = 0;
-  while k < frames.len() {
+  for k in 0..frames.len() {
     let f = frames[k];
     bytesio.extendFrom(out, marker);
     bytesio.extendFrom(out, f.y);
@@ -605,7 +598,6 @@ pub fn write(spec: Y4mSpec, frames: Array[Y4mFrame]) -> Result[Bytes, Y4mErr] {
       bytesio.extendFrom(out, f.u);
       bytesio.extendFrom(out, f.v);
     }
-    k += 1;
   }
   Result.Ok(out)
 }

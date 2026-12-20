@@ -52,8 +52,7 @@ fn docUtf8(s: string) -> Bytes {
 // continuation bytes, so non-ASCII cases stay exact on one line).
 fn show(b: Bytes) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     let c = b[i];
     if c >= 0x20 && c < 0x7F {
       out = out + "${c as byte as char}";
@@ -72,7 +71,6 @@ fn show(b: Bytes) -> string {
         }
       }
     }
-    i += 1;
   }
   out
 }
@@ -149,10 +147,8 @@ fn main() -> i32 {
   rawBom.push(0xBB);
   rawBom.push(0xBF);
   let ab = doc("a,b\n1,2\n");
-  let mut i = 0;
-  while i < ab.len() {
+  for i in 0..ab.len() {
     rawBom.push(ab[i]);
-    i += 1;
   }
   println("p11=${verdict(rawBom)}");
   let mut mBom = Bytes.new();
@@ -164,10 +160,8 @@ fn main() -> i32 {
     k += 1;
   }
   let ab2 = doc("a,b\n1,2\n");
-  let mut j = 0;
-  while j < ab2.len() {
+  for j in 0..ab2.len() {
     mBom.push(ab2[j]);
-    j += 1;
   }
   println("p12=${verdict(mBom)}");
 

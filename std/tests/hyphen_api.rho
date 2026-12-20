@@ -10,13 +10,11 @@ import "../hyphen.rho";
 
 fn hshow(a: Array[i32]) -> string {
   let mut out = "[";
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if i > 0 {
       out += ", ";
     }
     out += "${a[i]}";
-    i += 1;
   }
   out + "]"
 }
@@ -29,12 +27,10 @@ fn offsetEq(word: string, base: string, shift: i32) -> bool {
   if w.len() != b.len() {
     return false;
   }
-  let mut i = 0;
-  while i < w.len() {
+  for i in 0..w.len() {
     if w[i] != b[i] + shift {
       return false;
     }
-    i += 1;
   }
   true
 }

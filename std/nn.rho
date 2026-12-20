@@ -234,7 +234,7 @@ fn built(rows: i32, cols: i32) -> Matrix {
 /// argument is an `NnErr` and the array is untouched.
 pub fn ofShape(rows: i32, cols: i32, data: Array[f32]) -> Result[Matrix, NnErr] {
   checkDims(rows, cols)?;
-  if data.len() as i64 != rows as i64 * cols as i64 {
+  if data.len() as i64 != rows * cols as i64 {
     return shapeM("data length does not fill the shape");
   }
   Result.Ok(Matrix { rows: rows, cols: cols, data: data })
@@ -607,7 +607,7 @@ pub fn sigmoid(m: Matrix) -> Matrix {
   let n = m.rows * m.cols;
   let mut i = 0;
   while i < n {
-    let e = math.exp(0.0 - m.data[i] as f64);
+    let e = math.exp(0.0 - m.data[i]);
     out.data[i] = (1.0 / (1.0 + e)) as f32;
     i += 1;
   }
@@ -621,7 +621,7 @@ pub fn tanh(m: Matrix) -> Matrix {
   let n = m.rows * m.cols;
   let mut i = 0;
   while i < n {
-    out.data[i] = math.tanh(m.data[i] as f64) as f32;
+    out.data[i] = math.tanh(m.data[i]) as f32;
     i += 1;
   }
   out
@@ -657,7 +657,7 @@ pub fn softmax(m: Matrix) -> Matrix {
     let mut sum = 0.0;
     c = 0;
     while c < m.cols {
-      let e = math.exp((m.data[base + c] - max) as f64);
+      let e = math.exp(m.data[base + c] - max);
       expRow[c] = e;
       sum += e;
       c += 1;
@@ -719,10 +719,8 @@ pub fn argmax(v: Array[f32]) -> Result[i32, NnErr] {
 /// claim, no Result).
 pub fn sum(v: Array[f32]) -> f32 {
   let mut acc: f32 = 0.0;
-  let mut i = 0;
-  while i < v.len() {
+  for i in 0..v.len() {
     acc += v[i];
-    i += 1;
   }
   acc
 }
@@ -747,11 +745,9 @@ pub fn mse(a: Array[f32], b: Array[f32]) -> Result[f32, NnErr] {
     return emptyF("empty input");
   }
   let mut acc: f32 = 0.0;
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let d = a[i] - b[i];
     acc += d * d;
-    i += 1;
   }
   Result.Ok(acc / a.len() as f32)
 }
@@ -823,11 +819,11 @@ pub fn softmaxCrossEntropy(logits: Matrix, target: Matrix) -> Result[f32, NnErr]
     let mut dot = 0.0;
     c = 0;
     while c < logits.cols {
-      z += math.exp((logits.data[base + c] - max) as f64);
+      z += math.exp(logits.data[base + c] - max);
       dot += target.data[base + c] as f64 * logits.data[base + c] as f64;
       c += 1;
     }
-    total += (math.ln(z) + max as f64 - dot) as f32;
+    total += (math.ln(z) + max - dot) as f32;
     r += 1;
   }
   Result.Ok(total / logits.rows as f32)
@@ -1482,7 +1478,7 @@ pub fn adamStep(
     let vNew = beta2 * v.data[i] + oneMinusB2 * g2;
     let mHat = mNew / corrM;
     let vHat = vNew / corrV;
-    let denom = (math.sqrt(vHat as f64) + eps as f64) as f32;
+    let denom = (math.sqrt(vHat) + eps) as f32;
     nextM.data[i] = mNew;
     nextV2.data[i] = vNew;
     nextP.data[i] = param.data[i] - lr * (mHat / denom);

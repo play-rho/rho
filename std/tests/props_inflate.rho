@@ -88,12 +88,10 @@ fn main() -> i32 {
           false
         } else {
           let mut same = true;
-          let mut i = 0;
-          while i < cps.len() {
+          for i in 0..cps.len() {
             if cps[i] != cs[i] as i32 {
               same = false;
             }
-            i += 1;
           }
           same
         }
@@ -107,10 +105,8 @@ fn main() -> i32 {
   let gi = props.genI32();
   let r9 = props.check(fn(v: Array[i32]) -> bool {
     let mut acc: i64 = 0;
-    let mut i = 0;
-    while i < v.len() {
-      acc += v[i] as i64;
-      i += 1;
+    for i in 0..v.len() {
+      acc += v[i];
     }
     v.len() <= 100 && acc <= 214748364700i64
   }, props.genArray(gi.draw), 150, 23);

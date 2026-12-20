@@ -46,12 +46,10 @@ fn indexOfFrom(s: string, needle: string, from: i32) -> i32 {
   let mut i = from;
   while i + nd.len() <= cs.len() {
     let mut ok = true;
-    let mut k = 0;
-    while k < nd.len() {
+    for k in 0..nd.len() {
       if cs[i + k] != nd[k] {
         ok = false;
       }
-      k += 1;
     }
     if ok {
       return i;
@@ -199,7 +197,7 @@ fn lineFacts(
       0
     }
   };
-  let mut d = t.linePen + b as i64;
+  let mut d = t.linePen + b;
   if abs64(d) >= 10000 {
     d = 100000000;
   } else {

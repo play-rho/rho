@@ -799,12 +799,10 @@ fn fitDec(mut digs: Array[i32], mut neg: bool, mut scale: i32) -> Dec {
   while i > 0 {
     i -= 1;
     let mut carry = digs[i] as i64;
-    let mut j = 0;
-    while j < limbs.len() {
+    for j in 0..limbs.len() {
       let cur = limbs[j] * 10 + carry;
       limbs[j] = cur & 0x3FFFFFFF;
       carry = cur >> 30;
-      j += 1;
     }
     while carry > 0 {
       limbs.push(carry & 0x3FFFFFFF);
@@ -1027,8 +1025,7 @@ fn addDigits(a: Array[i32], b: Array[i32]) -> Array[i32] {
   };
   let mut out: Array[i32] = Array.new();
   let mut carry = 0;
-  let mut i = 0;
-  while i < long.len() {
+  for i in 0..long.len() {
     let mut other = 0;
     if i < short.len() {
       other = short[i];
@@ -1036,7 +1033,6 @@ fn addDigits(a: Array[i32], b: Array[i32]) -> Array[i32] {
     let cur = long[i] + other + carry;
     out.push(cur % 10);
     carry = cur / 10;
-    i += 1;
   }
   while carry > 0 {
     out.push(carry % 10);
@@ -1049,8 +1045,7 @@ fn addDigits(a: Array[i32], b: Array[i32]) -> Array[i32] {
 fn subDigits(a: Array[i32], b: Array[i32]) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
   let mut borrow = 0;
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let mut other = 0;
     if i < b.len() {
       other = b[i];
@@ -1063,7 +1058,6 @@ fn subDigits(a: Array[i32], b: Array[i32]) -> Array[i32] {
       borrow = 0;
     }
     out.push(cur);
-    i += 1;
   }
   while out.len() > 0 && out[out.len() - 1] == 0 {
     out.pop();
@@ -1084,14 +1078,10 @@ fn mulDigits(a: Array[i32], b: Array[i32]) -> Array[i32] {
     slots.push(0);
     z += 1;
   }
-  let mut i = 0;
-  while i < a.len() {
-    let mut j = 0;
-    while j < b.len() {
-      slots[i + j] += a[i] as i64 * b[j] as i64;
-      j += 1;
+  for i in 0..a.len() {
+    for j in 0..b.len() {
+      slots[i + j] += a[i] * b[j];
     }
-    i += 1;
   }
   // One carry pass folds every slot back into 0..9 (the top slot exists
   // exactly to catch the final carry).
@@ -1127,10 +1117,8 @@ fn longDivide(num: Array[i32], den: Array[i32]) -> (Array[i32], Array[i32]) {
     // rem = rem * 10 + the next digit (the new digit is the new low end).
     let mut shifted: Array[i32] = Array.new();
     shifted.push(num[i]);
-    let mut j = 0;
-    while j < rem.len() {
+    for j in 0..rem.len() {
       shifted.push(rem[j]);
-      j += 1;
     }
     rem = shifted;
     while rem.len() > 0 && rem[rem.len() - 1] == 0 {
@@ -1167,12 +1155,10 @@ fn longDivide(num: Array[i32], den: Array[i32]) -> (Array[i32], Array[i32]) {
 fn mulSmall(digs: Array[i32], m: i32) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
   let mut carry = 0;
-  let mut i = 0;
-  while i < digs.len() {
+  for i in 0..digs.len() {
     let cur = digs[i] * m + carry;
     out.push(cur % 10);
     carry = cur / 10;
-    i += 1;
   }
   while carry > 0 {
     out.push(carry % 10);

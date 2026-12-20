@@ -407,7 +407,7 @@ impl Encoder {
   /// - unit, or `BadTag` for an id outside the window
   pub fn bytes(mut self, field: i32, payload: Bytes) -> Result[unit, CdcErr] {
     self.writeTag(field, WIRE_LEN)?;
-    self.rawUvarint(payload.len() as i64);
+    self.rawUvarint(payload.len());
     self.w.writeBytes(payload);
     Result.Ok(())
   }
@@ -527,7 +527,7 @@ impl Decoder {
   fn uvarintFrom(mut self) -> Result[i64, CdcErr] {
     let b = self.readByte()?;
     if b & 0x80 == 0 {
-      return Result.Ok(b as i64);
+      return Result.Ok(b);
     }
     self.uvarintRest(b)
   }
@@ -536,7 +536,7 @@ impl Decoder {
   // continuation bit; `start` is its position for the Overlong record.
   fn uvarintRest(mut self, first: i32) -> Result[i64, CdcErr] {
     let start = self.r.position() - 1;
-    let mut result: i64 = (first & 0x7F) as i64;
+    let mut result: i64 = first & 0x7F;
     let mut shift = 7;
     let mut i = 1;
     while i < 10 {
@@ -597,7 +597,7 @@ impl Decoder {
   // The signed varint read, for the Truncated remap above.
   fn svarintFrom(mut self) -> Result[i64, CdcErr] {
     let b = self.readByte()?;
-    let mut result: i64 = (b & 0x7F) as i64;
+    let mut result: i64 = b & 0x7F;
     if b & 0x80 == 0 {
       if b & 0x40 != 0 {
         result = result | -1i64 << 7;
@@ -611,7 +611,7 @@ impl Decoder {
   // continuation bit.
   fn svarintRest(mut self, first: i32) -> Result[i64, CdcErr] {
     let start = self.r.position() - 1;
-    let mut result: i64 = (first & 0x7F) as i64;
+    let mut result: i64 = first & 0x7F;
     let mut shift = 7;
     let mut i = 1;
     while i < 10 {
@@ -664,7 +664,7 @@ impl Decoder {
   // The length-delimited read, for the Truncated remap above.
   fn bytesFrom(mut self) -> Result[Bytes, CdcErr] {
     let n = self.uvarint()?;
-    if n > self.r.remaining() as i64 {
+    if n > self.r.remaining() {
       return Result.Err(CdcErr.Truncated(self.r.position()));
     }
     match self.r.read(n as i32)? {
@@ -723,7 +723,7 @@ impl Decoder {
         };
         let wire = (key & 7) as i32;
         let id = key >> 3;
-        if id < 1 || id > FIELD_MAX as i64 {
+        if id < 1 || id > FIELD_MAX {
           return Result.Err(CdcErr.BadTag("field id", start));
         }
         if wire == 3 || wire == 4 || wire == 6 || wire == 7 {
@@ -761,7 +761,7 @@ impl Decoder {
         Result.Err(CdcErr.Truncated(_)) => return Result.Err(CdcErr.Truncated(start)),
         Result.Err(e) => return Result.Err(e),
       };
-      if n > self.r.remaining() as i64 {
+      if n > self.r.remaining() {
         return Result.Err(CdcErr.Truncated(start));
       }
       return match self.skipBytes(n as i32) {
@@ -956,8 +956,7 @@ pub fn uvarintLen(v: i64) -> i32 {
 pub fn cobsEncode(payload: Bytes) -> Bytes {
   let mut out = Bytes.new(payload.len() + payload.len() / 254 + 2);
   let mut block = Bytes.new();
-  let mut i = 0;
-  while i < payload.len() {
+  for i in 0..payload.len() {
     let b = payload[i];
     if b != 0 {
       block.push(b);
@@ -971,7 +970,6 @@ pub fn cobsEncode(payload: Bytes) -> Bytes {
       bytesio.extendFrom(out, block);
       block = Bytes.new();
     }
-    i += 1;
   }
   out.push(block.len() + 1);
   bytesio.extendFrom(out, block);

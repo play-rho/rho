@@ -147,13 +147,11 @@ fn mom2(r: Result[(nn.Matrix, nn.Matrix), nn.NnErr]) -> (nn.Matrix, nn.Matrix) {
 
 fn joinF32(v: Array[f32]) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < v.len() {
+  for i in 0..v.len() {
     if i > 0 {
       out += ",";
     }
     out += "${v[i]}";
-    i += 1;
   }
   out
 }
@@ -173,20 +171,17 @@ fn diffCount(x: nn.Matrix, y: nn.Matrix) -> i32 {
 
 fn diffVec(x: Array[f32], y: Array[f32]) -> i32 {
   let mut bad = 0;
-  let mut i = 0;
-  while i < x.len() {
+  for i in 0..x.len() {
     if x[i] != y[i] {
       bad += 1;
     }
-    i += 1;
   }
   bad
 }
 
 fn maxAbsDiff(a: Array[f32], b: Array[f32]) -> f32 {
   let mut m: f32 = 0.0;
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let d = if a[i] > b[i] {
       a[i] - b[i]
     } else {
@@ -195,7 +190,6 @@ fn maxAbsDiff(a: Array[f32], b: Array[f32]) -> f32 {
     if d > m {
       m = d;
     }
-    i += 1;
   }
   m
 }
@@ -203,23 +197,21 @@ fn maxAbsDiff(a: Array[f32], b: Array[f32]) -> f32 {
 fn fixed4(v: f32) -> string {
   let mut col = fmt.spec();
   col.prec = 4;
-  fmt.f64(v as f64, col)
+  fmt.f64(v, col)
 }
 
 fn fixed7(v: f32) -> string {
   let mut col = fmt.spec();
   col.prec = 7;
-  fmt.f64(v as f64, col)
+  fmt.f64(v, col)
 }
 
 // A fresh copy of v (the finite-difference probes perturb copies, never
 // the caller's arrays).
 fn copyV(v: Array[f32]) -> Array[f32] {
   let mut out: Array[f32] = Array.new();
-  let mut i = 0;
-  while i < v.len() {
+  for i in 0..v.len() {
     out.push(v[i]);
-    i += 1;
   }
   out
 }
@@ -229,14 +221,12 @@ fn copyV(v: Array[f32]) -> Array[f32] {
 fn fdOf(f: (Array[f32]) -> f32, x: Array[f32], eps: f32) -> Array[f32] {
   let twoEps: f32 = 2.0 * eps;
   let mut g: Array[f32] = Array.new();
-  let mut i = 0;
-  while i < x.len() {
+  for i in 0..x.len() {
     let mut xp = copyV(x);
     let mut xm = copyV(x);
     xp[i] = x[i] + eps;
     xm[i] = x[i] - eps;
     g.push((f(xp) - f(xm)) / twoEps);
-    i += 1;
   }
   g
 }
@@ -266,11 +256,9 @@ fn oneHot(rows: i32, cols: i32) -> nn.Matrix {
 // The mse formula restated (the pinned loss the gradient twins against).
 fn naiveMse(a: Array[f32], b: Array[f32]) -> f32 {
   let mut acc: f32 = 0.0;
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let d = a[i] - b[i];
     acc += d * d;
-    i += 1;
   }
   acc / a.len() as f32
 }
@@ -311,11 +299,11 @@ fn naiveSce(logits: nn.Matrix, target: nn.Matrix) -> f32 {
     let mut dot = 0.0;
     c = 0;
     while c < logits.cols {
-      z += math.exp((logits.data[base + c] - max) as f64);
+      z += math.exp(logits.data[base + c] - max);
       dot += target.data[base + c] as f64 * logits.data[base + c] as f64;
       c += 1;
     }
-    total += (math.ln(z) + max as f64 - dot) as f32;
+    total += (math.ln(z) + max - dot) as f32;
     r += 1;
   }
   total / logits.rows as f32
@@ -346,12 +334,12 @@ fn naiveSoftmax(m: nn.Matrix) -> nn.Matrix {
     let mut sum = 0.0;
     c = 0;
     while c < m.cols {
-      sum += math.exp((m.data[base + c] - max) as f64);
+      sum += math.exp(m.data[base + c] - max);
       c += 1;
     }
     c = 0;
     while c < m.cols {
-      out.data[base + c] = (math.exp((m.data[base + c] - max) as f64) / sum) as f32;
+      out.data[base + c] = (math.exp(m.data[base + c] - max) / sum) as f32;
       c += 1;
     }
     r += 1;
@@ -642,7 +630,7 @@ fn naiveAdam(
     let vNew = beta2 * v.data[i] + oneMinusB2 * g2;
     let mHat = mNew / corrM;
     let vHat = vNew / corrV;
-    let denom: f32 = (math.sqrt(vHat as f64) + eps as f64) as f32;
+    let denom: f32 = (math.sqrt(vHat) + eps) as f32;
     pm.push(mNew);
     pv.push(vNew);
     pp.push(p.data[i] - lr * (mHat / denom));

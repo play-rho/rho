@@ -45,12 +45,10 @@ fn fillSignal(
 
 // True when every entry is still exactly 0.0 (the untouched im twin).
 fn allZero(a: Array[f64]) -> bool {
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if a[i] != 0.0 {
       return false;
     }
-    i += 1;
   }
   true
 }
@@ -59,12 +57,10 @@ fn eqF64(a: Array[f64], b: Array[f64]) -> bool {
   if a.len() != b.len() {
     return false;
   }
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     if a[i] != b[i] {
       return false;
     }
-    i += 1;
   }
   true
 }

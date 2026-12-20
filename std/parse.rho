@@ -179,7 +179,7 @@ fn parseIntIn(s: string, radix: i32, maxNeg: i64, minNeg: i64) -> Result[i64, Pa
 // moment the digit lands, and `result * radix` above never wraps because
 // the first check keeps it in range.
 fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i64, ParseErr] {
-  let multmin = limit / radix as i64;
+  let multmin = limit / radix;
   let mut result: i64 = 0;
   let mut i = from;
   let mut digits = 0;
@@ -191,11 +191,11 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i6
     if result < multmin {
       return failI("integer out of range", i);
     }
-    result = result * radix as i64;
-    if result < limit + d as i64 {
+    result = result * radix;
+    if result < limit + d {
       return failI("integer out of range", i);
     }
-    result = result - d as i64;
+    result = result - d;
     digits += 1;
     i += 1;
   }
@@ -355,12 +355,10 @@ fn bigCmp(mut a: Array[i64], b: Array[i64]) -> i32 {
 // a = a * mul + add, in place. mul < 2^31, add < 2^62.
 fn bigMulSmallAdd(mut a: Array[i64], mul: i64, add: i64) {
   let mut carry = add;
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let cur = a[i] * mul + carry;
     a[i] = cur & limbMask();
     carry = cur >> 30;
-    i += 1;
   }
   while carry > 0 {
     a.push(carry & limbMask());
@@ -406,12 +404,10 @@ fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
     i += 1;
   }
   let mut carry: i64 = 0;
-  let mut j = 0;
-  while j < a.len() {
+  for j in 0..a.len() {
     let cur = a[j] << bitShift | carry;
     out.push(cur & limbMask());
     carry = cur >> 30;
-    j += 1;
   }
   if carry > 0 {
     out.push(carry);
@@ -425,10 +421,8 @@ fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
 fn bigShrSticky(mut a: Array[i64], k: i32) -> (Array[i64], bool) {
   if k == 0 {
     let mut copy: Array[i64] = Array.new();
-    let mut i = 0;
-    while i < a.len() {
+    for i in 0..a.len() {
       copy.push(a[i]);
-      i += 1;
     }
     return (copy, false);
   }
@@ -471,8 +465,7 @@ fn bigShrSticky(mut a: Array[i64], k: i32) -> (Array[i64], bool) {
 // a = a - b in place; requires a >= b (callers guarantee it).
 fn bigSubInPlace(mut a: Array[i64], b: Array[i64]) {
   let mut borrow: i64 = 0;
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let sub: i64 = if i < b.len() {
       b[i]
     } else {
@@ -486,7 +479,6 @@ fn bigSubInPlace(mut a: Array[i64], b: Array[i64]) {
       borrow = 0;
     }
     a[i] = cur & limbMask();
-    i += 1;
   }
   bigTrim(a);
 }
@@ -527,12 +519,10 @@ fn bigBitAt(mut a: Array[i64], k: i32) -> i64 {
 // rem = (rem << 1) | bit, in place-ish (returns the grown remainder).
 fn bigShl1With(mut a: Array[i64], bit: i64) -> Array[i64] {
   let mut carry = bit;
-  let mut i = 0;
-  while i < a.len() {
+  for i in 0..a.len() {
     let cur = a[i] << 1 | carry;
     a[i] = cur & limbMask();
     carry = cur >> 30;
-    i += 1;
   }
   if carry > 0 {
     a.push(carry);
@@ -553,10 +543,8 @@ fn bigSetBit(mut a: Array[i64], k: i32) {
 // values 0..9.
 fn bigFromDigits(ds: Array[i64]) -> Array[i64] {
   let a: Array[i64] = Array.new();
-  let mut i = 0;
-  while i < ds.len() {
+  for i in 0..ds.len() {
     bigMulSmallAdd(a, 10, ds[i]);
-    i += 1;
   }
   a
 }
@@ -629,7 +617,7 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
         huge = true;
       }
       if !huge {
-        exp10 = exp10 * 10 + digitVal(cs[k], 10) as i64;
+        exp10 = exp10 * 10 + digitVal(cs[k], 10);
       }
       k += 1;
     }
@@ -656,7 +644,7 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
     digits.push(digitVal(cs[k2], 10) as i64);
     k2 += 1;
   }
-  Result.Ok(Scanned { neg: neg, digits: digits, exp10: exp10 - fracLen as i64 })
+  Result.Ok(Scanned { neg: neg, digits: digits, exp10: exp10 - fracLen })
 }
 
 // 2^k as an exact f64, -1074 <= k <= 1023: every intermediate is a power of
@@ -761,7 +749,7 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
   // Decimal exponent of the leading digit decides overflow/underflow
   // without any bignum work: the value lies in [10^decExp, 10^(decExp+1)).
   let l = keep;
-  let decExp = exp10 + (l - 1) as i64;
+  let decExp = exp10 + (l - 1);
   if decExp >= 309 {
     // Every value of this decade exceeds the largest finite double.
     if neg {

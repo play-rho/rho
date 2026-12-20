@@ -13,11 +13,9 @@ import "../wav.rho";
 // The direct sum-of-squares reference the rms line is checked against.
 fn refRms(xs: Array[f32]) -> f64 {
   let mut acc = 0.0;
-  let mut i = 0;
-  while i < xs.len() {
+  for i in 0..xs.len() {
     let x = xs[i] as f64;
     acc += x * x;
-    i += 1;
   }
   math.sqrt(acc / xs.len() as f64)
 }
@@ -41,13 +39,11 @@ fn showErr(e: audio.AudioErr) -> string {
 
 fn joinF32(v: Array[f32]) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < v.len() {
+  for i in 0..v.len() {
     if i > 0 {
       out += ",";
     }
     out += "${v[i]}";
-    i += 1;
   }
   out
 }
@@ -294,7 +290,7 @@ fn meterLine() -> string {
   }
   match r2 {
     Result.Ok(v) => {
-      let dev = devF64(v as f64, refRms(xs));
+      let dev = devF64(v, refRms(xs));
       let c = "dev=${dev}";
       r2Txt = c;
     },
@@ -305,7 +301,7 @@ fn meterLine() -> string {
   match d1 {
     Result.Ok(v) => {
       let want = 20.0 * math.log10(0.5);
-      let dev = devF64(v as f64, want);
+      let dev = devF64(v, want);
       let c = "${v} dev=${dev}";
       d1Txt = c;
     },
@@ -484,8 +480,8 @@ fn toneLine() -> string {
           // Period 16: the phase repeats, so the values agree to the
           // trigonometry's own rounding (the absolute-index law: nothing
           // accumulated anywhere in between).
-          let drift0 = devF64(l.samples[16] as f64, l.samples[0] as f64);
-          let drift1 = devF64(l.samples[31] as f64, l.samples[15] as f64);
+          let drift0 = devF64(l.samples[16], l.samples[0]);
+          let drift1 = devF64(l.samples[31], l.samples[15]);
           let peakT = audio.peak(l);
           let mut pk: f32 = 0.0;
           match peakT {
@@ -696,7 +692,7 @@ fn bridgeLine() -> string {
               let mut worst = 0.0;
               let mut j = 0;
               while j < back.samples.len() {
-                let dv = devF64(back.samples[j] as f64, c.samples[j] as f64);
+                let dv = devF64(back.samples[j], c.samples[j]);
                 if dv > worst {
                   worst = dv;
                 }
@@ -719,13 +715,11 @@ fn bridgeLine() -> string {
         Result.Ok(m) => {
           let mut best = 0;
           let mut bestV = 0.0;
-          let mut k = 0;
-          while k < m.len() {
+          for k in 0..m.len() {
             if m[k] > bestV {
               bestV = m[k];
               best = k;
             }
-            k += 1;
           }
           let e = "bins=${m.len()} peak=${best} mag=${bestV}";
           specTxt = e;

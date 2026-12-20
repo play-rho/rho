@@ -65,8 +65,7 @@ fn main() -> i32 {
   hostile.push('&');
   hostile.push('<');
   hostile.push('"');
-  let mut h = 0;
-  while h < hostile.len() {
+  for h in 0..hostile.len() {
     let mut i = 0;
     while i < doc.len() {
       let cs = doc.chars();
@@ -87,7 +86,6 @@ fn main() -> i32 {
       }
       i += 1;
     }
-    h += 1;
   }
   println("corr=recs ${corrRecs}, positioned=${corrPositioned}");
   // The named recoveries, word for word, each at its pinned position.

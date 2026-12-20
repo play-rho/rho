@@ -25,10 +25,8 @@ fn s3(v: linalg.Vec3[f64]) -> string {
 // One f32 accumulator checksum over a flat vertex buffer.
 fn sumFlat(pts: Array[f32]) -> f64 {
   let mut s = 0.0;
-  let mut i = 0;
-  while i < pts.len() {
-    s += pts[i] as f64;
-    i += 1;
+  for i in 0..pts.len() {
+    s += pts[i];
   }
   s
 }
@@ -363,13 +361,11 @@ fn main() -> i32 {
     linalg.f16BitsToF32(0x0001) * 3.0f32,
     65504.0,
   ];
-  let mut k = 0;
-  while k < rtCases.len() {
+  for k in 0..rtCases.len() {
     let h = linalg.f32ToF16Bits(rtCases[k]);
     if linalg.f16BitsToF32(h) != rtCases[k] {
       f16rt = false;
     }
-    k += 1;
   }
   println("f16rt=${f16rt}");
 

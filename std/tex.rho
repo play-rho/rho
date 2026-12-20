@@ -571,8 +571,8 @@ pub fn paraOf(t: Typeset, text: string) -> Array[i64] {
         if sf >= 2000 {
           w += t.font.extraSpace;
         }
-        let stretch = t.font.spaceStretch * sf as i64 / 1000;
-        let shrink = t.font.spaceShrink * 1000 / sf as i64;
+        let stretch = t.font.spaceStretch * sf / 1000;
+        let shrink = t.font.spaceShrink * 1000 / sf;
         pushNode(nodes, ndGlue(), w, stretch, orPt(), shrink, orPt(), gkSpace());
         haveWord = false;
       }
@@ -647,12 +647,12 @@ fn pushWord(t: Typeset, nodes: Array[i64], word: string) {
         // THE MODEL's disc record: the hyphen codepoint, its pre width,
         // and empty replacement/post (the pre glyph's height and depth
         // are re-derived from the face at layout time).
-        pushNode(nodes, ndDisc(), f.hyphenCp as i64, charBox(f, f.hyphenCp).0, 0, 0, 0, 0);
+        pushNode(nodes, ndDisc(), f.hyphenCp, charBox(f, f.hyphenCp).0, 0, 0, 0, 0);
       }
       bi += 1;
     }
     let (w, h, d) = charBox(f, c);
-    pushNode(nodes, ndChar(), c as i64, w, h, d, 0, 0);
+    pushNode(nodes, ndChar(), c, w, h, d, 0, 0);
     if c == 45 && w > 0 {
       pushNode(nodes, ndPen(), t.exHyphenPen, 1, 0, 0, 0, 0);
     }
@@ -886,9 +886,9 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
               actives[a] = dead;
               live -= 1;
             } else {
-              if b as i64 <= t.tolerance {
+              if b <= t.tolerance {
                 // The demerits, tex.web's exact formula.
-                let mut d = t.linePen + b as i64;
+                let mut d = t.linePen + b;
                 if i64abs(d) >= 10000 {
                   d = 100000000;
                 } else {
@@ -983,8 +983,7 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
       if kind == ndPen() && fld(nodes, i, 1) == -10000 {
         let mut best = -1;
         let mut bestDem: i64 = 0;
-        let mut a2 = 0;
-        while a2 < actives.len() {
+        for a2 in 0..actives.len() {
           let r = actives[a2];
           if !r.dead && r.idx == i {
             if best < 0 || r.dem < bestDem {
@@ -992,7 +991,6 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
               bestDem = r.dem;
             }
           }
-          a2 += 1;
         }
         if best >= 0 {
           let mut cur = best;
@@ -1114,7 +1112,7 @@ pub fn breakPara(t: Typeset, nodes: Array[i64]) -> Result[Breaks, TexErr] {
         0
       }
     };
-    let mut d = t.linePen + b as i64;
+    let mut d = t.linePen + b;
     if i64abs(d) >= 10000 {
       d = 100000000;
     } else {
@@ -1455,8 +1453,7 @@ pub fn layoutDoc(t: Typeset, text: string) -> Result[Laid, TexErr] {
   let mut page = 0;
   let mut prevDepth: i64 = 0;
   let mut firstOfPage = true;
-  let mut p = 0;
-  while p < paras.len() {
+  for p in 0..paras.len() {
     let nodes = paraOf(t, paras[p]);
     let b = breakPara(t, nodes)?;
 
@@ -1526,7 +1523,6 @@ pub fn layoutDoc(t: Typeset, text: string) -> Result[Laid, TexErr] {
       start = step;
       k += 1;
     }
-    p += 1;
   }
   // The content height: the fullest page's last baseline + depth.
   let mut maxBottom = 0.0;
@@ -1573,13 +1569,11 @@ fn splitParas(text: string) -> Array[string] {
 
 fn isBlank(l: string) -> bool {
   let cs = l.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     let c = cs[i] as i32;
     if c != 32 && c != 9 && c != 13 {
       return false;
     }
-    i += 1;
   }
   true
 }
@@ -1588,15 +1582,13 @@ fn splitLines(text: string) -> Array[string] {
   let mut out: Array[string] = Array.new();
   let cs = text.chars();
   let mut cur = "";
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     if cs[i] as i32 == 10 {
       out.push(cur);
       cur = "";
     } else {
       cur += "${cs[i]}";
     }
-    i += 1;
   }
   if cur.len() > 0 || out.len() > 0 {
     out.push(cur);

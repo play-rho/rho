@@ -24,14 +24,12 @@ fn rx(p: string) -> regex.Regex {
 fn showMatches(re: regex.Regex, s: string) -> string {
   let ms = regex.findAll(re, s);
   let mut out = "[";
-  let mut i = 0;
-  while i < ms.len() {
+  for i in 0..ms.len() {
     if i > 0 {
       out += "|";
     }
     let m = ms[i];
     out += "${m.start}..${m.end}:${regex.group(m, 0).unwrapOr("?")}";
-    i += 1;
   }
   out += "]";
   out
@@ -51,13 +49,11 @@ fn refusal(p: string) -> string {
 
 fn joinParts(parts: Array[string]) -> string {
   let mut out = "${parts.len()}=[";
-  let mut i = 0;
-  while i < parts.len() {
+  for i in 0..parts.len() {
     if i > 0 {
       out += ",";
     }
     out += parts[i];
-    i += 1;
   }
   out += "]";
   out
@@ -169,11 +165,9 @@ fn main() -> i32 {
     "hi there",
     "xyxz yy",
   ];
-  let mut v = 0;
-  while v < pats.len() {
+  for v in 0..pats.len() {
     let line = "v${v + 1}=${showMatches(rx(pats[v]), ins[v])}";
     println(line);
-    v += 1;
   }
   // ------------------------------------------------- greedy vs lazy --
   println("greedy=${showMatches(rx("a*b"), "aab")}");

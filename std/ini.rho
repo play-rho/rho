@@ -177,13 +177,11 @@ fn findSection(p: IniPlan, src: Bytes, a: i32, b: i32) -> i32 {
 // Find the item in section `sec` whose key equals the range, or -1.
 fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
   let items = p.secItems[sec];
-  let mut k = 0;
-  while k < items.len() {
+  for k in 0..items.len() {
     let i = items[k];
     if rangeEq(src, p.keyStart[i], p.keyEnd[i], a, b) {
       return i;
     }
-    k += 1;
   }
   -1
 }
@@ -474,14 +472,12 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
                 let cur = curSection;
                 let items = plan.secItems[cur];
                 let mut target = -1;
-                let mut k = 0;
-                while k < items.len() {
+                for k in 0..items.len() {
                   let i = items[k];
                   if rangeEq(src, plan.keyStart[i], plan.keyEnd[i], ka, kb) {
                     target = i;
                     break;
                   }
-                  k += 1;
                 }
                 if target >= 0 {
                   // Last value wins; the old segments stay in segs,
@@ -773,8 +769,7 @@ pub fn writeJson(src: Bytes, p: IniPlan) -> Bytes {
     pushEscapedRange(src, p.secNameStart[s], p.secNameEnd[s], out);
     pushStr(out, "\":{");
     let items = p.secItems[s];
-    let mut k = 0;
-    while k < items.len() {
+    for k in 0..items.len() {
       if k > 0 {
         out.push(0x2C);
       }
@@ -784,7 +779,6 @@ pub fn writeJson(src: Bytes, p: IniPlan) -> Bytes {
       pushStr(out, "\":\"");
       pushValueJson(src, p, i, out);
       out.push(0x22);
-      k += 1;
     }
     out.push(0x7D);
     s += 1;
@@ -966,14 +960,12 @@ pub fn writeIni(src: Bytes, p: IniPlan) -> Bytes {
       pushStr(out, "]\n");
     }
     let items = p.secItems[s];
-    let mut k = 0;
-    while k < items.len() {
+    for k in 0..items.len() {
       let i = items[k];
       pushRange(src, p.keyStart[i], p.keyEnd[i], out);
       pushStr(out, " = ");
       pushValueIni(src, p, i, out);
       out.push(0x0A);
-      k += 1;
     }
     s += 1;
   }

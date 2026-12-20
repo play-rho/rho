@@ -58,14 +58,12 @@ fn main() -> i32 {
   let mut c = 0;
   while c < frame.len() {
     let mut bad = Bytes.new();
-    let mut k = 0;
-    while k < frame.len() {
+    for k in 0..frame.len() {
       if k == c {
         bad.push(frame[k] ^ 0xFF);
       } else {
         bad.push(frame[k]);
       }
-      k += 1;
     }
     match decode(bad) {
       Option.Some(_) => {

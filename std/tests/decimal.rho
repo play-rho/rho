@@ -100,8 +100,7 @@ fn main() -> i32 {
   spellings.push("-17014118346046923173168730371588410.5727");
   spellings.push("0.00");
   spellings.push("12345678901234567890.123456789");
-  let mut si = 0;
-  while si < spellings.len() {
+  for si in 0..spellings.len() {
     let d = decimal.fromString(spellings[si]).0;
     let back = decimal.fromString(decimal.toDecimalString(d)).0;
     if !(back == d) {
@@ -110,7 +109,6 @@ fn main() -> i32 {
     if decimal.toDecimalString(back) != spellings[si] {
       rtAll = false;
     }
-    si += 1;
   }
   println("law03=" + "${rtAll}");
   println("law04=" + decimal.toDecimalString(decimal.fromString("0.10").0));

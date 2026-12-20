@@ -11,13 +11,11 @@ import "../nn.rho";
 // The comma-joined f32 of a matrix's storage or a vector.
 fn joinF32(v: Array[f32]) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < v.len() {
+  for i in 0..v.len() {
     if i > 0 {
       out += ",";
     }
     out += "${v[i]}";
-    i += 1;
   }
   out
 }
@@ -100,7 +98,7 @@ fn sumF(m: nn.Matrix) -> f64 {
   let mut out = 0.0;
   let mut i = 0;
   while i < m.data.len() {
-    out += m.data[i] as f64;
+    out += m.data[i];
     i += 1;
   }
   out

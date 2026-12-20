@@ -77,10 +77,8 @@ import "text.rho";
 fn stringBytes(s: string) -> Bytes {
   let out: Bytes = Bytes.new(s.chars().len());
   let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
+  for i in 0..cs.len() {
     text.utf8Push(out, cs[i] as i32);
-    i += 1;
   }
   out
 }
@@ -161,10 +159,8 @@ fn k256() -> Array[i32] {
     -1090935817,
     -965641998,
   ];
-  let mut i = 0;
-  while i < vals.len() {
+  for i in 0..vals.len() {
     ks.push(vals[i]);
-    i += 1;
   }
   ks
 }
@@ -184,10 +180,8 @@ fn h256Init() -> Array[i32] {
     528734635,
     1541459225,
   ];
-  let mut i = 0;
-  while i < vals.len() {
+  for i in 0..vals.len() {
     h.push(vals[i]);
-    i += 1;
   }
   h
 }
@@ -407,10 +401,8 @@ fn k512() -> Array[i64] {
     6902733635092675308i64,
     7801388544844847127i64,
   ];
-  let mut i = 0;
-  while i < vals.len() {
+  for i in 0..vals.len() {
     ks.push(vals[i]);
-    i += 1;
   }
   ks
 }
@@ -430,10 +422,8 @@ fn h512Init() -> Array[i64] {
     2270897969802886507i64,
     6620516959819538809i64,
   ];
-  let mut i = 0;
-  while i < vals.len() {
+  for i in 0..vals.len() {
     h.push(vals[i]);
-    i += 1;
   }
   h
 }

@@ -27,7 +27,7 @@ fn imgSum(img: image.Image) -> i64 {
   let mut s: i64 = 0;
   let mut i = 0;
   while i < img.pixels.len() {
-    s += img.pixels[i] as i64;
+    s += img.pixels[i];
     i += 1;
   }
   s
@@ -36,10 +36,8 @@ fn imgSum(img: image.Image) -> i64 {
 // FNV-1a over `b` in i64 math masked to 32 bits — the PNG bytes' pin.
 fn fnv(b: Bytes) -> i64 {
   let mut h: i64 = 2166136261;
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     h = (h ^ b[i] as i64 & 255i64) * 16777619i64 & 4294967295i64;
-    i += 1;
   }
   h
 }

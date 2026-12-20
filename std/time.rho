@@ -181,7 +181,7 @@ pub fn daysFromCivil(y0: i32, m: i32, d: i32) -> i64 {
   } else {
     m + 9
   } as i64;
-  let doy = (153i64 * mp + 2i64) / 5i64 + d as i64 - 1i64;
+  let doy = (153i64 * mp + 2i64) / 5i64 + d - 1i64;
   let doe = yoe * 365i64 + yoe / 4i64 - yoe / 100i64 + doy;
   era * 146097i64 + doe - 719468i64
 }
@@ -215,9 +215,7 @@ pub fn civilUtc(seconds: i64) -> Civil {
 /// and day ranges are the caller's business; `parseRfc3339` is the checked
 /// path).
 pub fn fromCivil(c: Civil) -> i64 {
-  daysFromCivil(c.year, c.month, c.day) * 86400i64 + c.hour as i64 * 3600i64 +
-    c.minute as i64 * 60i64 +
-    c.second as i64
+  daysFromCivil(c.year, c.month, c.day) * 86400i64 + c.hour * 3600i64 + c.minute * 60i64 + c.second
 }
 
 // ------------------------------------------------------------ duration --
@@ -364,7 +362,7 @@ pub fn mulChecked(d: Duration, k: i64) -> Option[Duration] {
     return Option.None;
   }
   let secK = d.seconds * k;
-  let ns = d.nanos as i64 * k;
+  let ns = d.nanos * k;
   let carry = divFloor(ns, 1000000000);
   let rest = (ns - carry * 1000000000) as i32;
   if carry > 0 && secK > 9223372036854775807i64 - carry {
@@ -483,7 +481,7 @@ pub fn formatRfc3339Offset(seconds: i64, millis: i32, offsetSeconds: i32) -> str
   if offsetSeconds % 60 != 0 || offsetSeconds <= -86400 || offsetSeconds >= 86400 {
     return "";
   }
-  let c = civilUtc(seconds + offsetSeconds as i64);
+  let c = civilUtc(seconds + offsetSeconds);
   let base = stampBody(c);
   let sign = if offsetSeconds < 0 {
     "-"
@@ -536,7 +534,7 @@ fn numAt(s: string, i: i32, n: i32) -> i64 {
     if d < 0 {
       return -1;
     }
-    v = v * 10 + d as i64;
+    v = v * 10 + d;
     k += 1;
   }
   v
@@ -669,7 +667,6 @@ pub fn parseRfc3339(s: string) -> Result[(i64, i32), TimeErr] {
   if i != n {
     return bad("trailing characters", i);
   }
-  let local = daysFromCivil(year, month, day) * 86400 + hour as i64 * 3600 + minute as i64 * 60 +
-    second as i64;
+  let local = daysFromCivil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second;
   Result.Ok((local - offset, millis))
 }

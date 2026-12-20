@@ -34,10 +34,8 @@ fn showB(r: Result[(Bytes, i32), bytesio.BioErr]) -> string {
   match r {
     Result.Ok((b, next)) => {
       let mut out = "ok";
-      let mut i = 0;
-      while i < b.len() {
+      for i in 0..b.len() {
         out += " ${b[i]}";
-        i += 1;
       }
       out += "@${next}";
       out
@@ -67,10 +65,8 @@ fn showPos(r: Result[i32, bytesio.BioErr]) -> string {
 // unambiguously.
 fn list(b: Bytes) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < b.len() {
+  for i in 0..b.len() {
     out += "${b[i]}";
-    i += 1;
   }
   out
 }
@@ -202,10 +198,8 @@ fn main() -> i32 {
   bytesio.writeI64LE(w, 0 - 2);
   bytesio.writeI64BE(w, 0 - 2);
   let mut acc = "";
-  let mut i = 0;
-  while i < w.len() {
+  for i in 0..w.len() {
     acc += "${w[i]} ";
-    i += 1;
   }
   println("wbytes=${acc}");
   println("wback=${showL(bytesio.readI64LE(w, 14))} ${showL(bytesio.readI64BE(w, 22))}");
@@ -265,10 +259,8 @@ fn decodeBlob(blob: Bytes) -> Result[string, bytesio.BioErr] {
   let (part, next) = bytesio.readBytes(blob, pos0, n)?;
   let mut pos = next;
   let mut s = "${n}:";
-  let mut i = 0;
-  while i < part.len() {
+  for i in 0..part.len() {
     s += "${part[i] as byte as char}";
-    i += 1;
   }
   let (tail, _) = bytesio.readU16LE(blob, pos)?;
   s += ":${tail}";
