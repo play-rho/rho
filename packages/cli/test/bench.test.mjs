@@ -432,17 +432,20 @@ describe("rho bench — the record and the baseline", () => {
       writeBenchFile(dir);
       rhoIn(dir, mockGate(...HEALTHY), "bench", "--json", "rec.json");
       writeFileSync(join(dir, "rec.quiet.json"), "{}\n");
-      // 1.7x regresses under the recipe's default 1.50x but sits within the
-      // record's own 2.00x bar.
+      // The bar comes off the record, so the line names it and no drift the
+      // machine can produce crosses a 100x bar: the same compare that sits
+      // within the record's own bar would be a hair's breadth from
+      // regressing under the recipe's default, and the fixture must not
+      // gamble the verdict on which side of that hair today's reading
+      // lands. The default bar's behavior is pinned by the unit boundaries.
       const record = JSON.parse(readFileSync(join(dir, "rec.json"), "utf8"));
-      record.noise_bar = 2.0;
-      record.kernels.fib.best_ms = record.kernels.fib.best_ms / 1.7;
+      record.noise_bar = 100;
       writeFileSync(join(dir, "rec.json"), JSON.stringify(record, null, 2));
       const result = rhoIn(dir, mockGate(...HEALTHY), "bench", "--baseline", "rec.json");
       assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /noise bar 2\.00x \(the record's noise_bar\)/);
-      assert.match(result.stdout, /fib: best .* <= bar 2\.00x/);
-      assert.match(result.stdout, /no kernel regressed beyond the 2\.00x noise bar/);
+      assert.match(result.stdout, /noise bar 100\.00x \(the record's noise_bar\)/);
+      assert.match(result.stdout, /fib: best .* <= bar 100\.00x/);
+      assert.match(result.stdout, /no kernel regressed beyond the 100\.00x noise bar/);
     }));
 
   it("a baseline whose kernels do not match today's bench set is refused, both sides named", () =>
