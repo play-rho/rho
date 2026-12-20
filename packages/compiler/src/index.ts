@@ -17,6 +17,7 @@ import { rewriteBulkCopies } from "./bulkcopy.js";
 import { presizeComputedFills } from "./presize.js";
 import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { unrollCountingLoops } from "./unroll.js";
+import { unswitchInvariantLoops } from "./unswitch.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
@@ -375,6 +376,11 @@ function compileChecked(
   // borrowed-call fold treats the rewritten stores like any elided set.
   presizeComputedFills(ir);
   unrollLcgRecurrences(ir);
+  // Loop unswitching sits before rc-insert (like the loop rewrites it
+  // neighbors): the two specialized copies it emits are ordinary code to
+  // rc-insert, and the hoist, strength-reduction and coalescing passes
+  // annotate and fold each copy independently afterwards.
+  unswitchInvariantLoops(ir);
   // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
   // the two body copies are ordinary code to rc-insert, and the hoist,
   // strength-reduction and coalescing passes annotate and fold each copy
