@@ -190,6 +190,55 @@ describe("std unit version headers", () => {
   });
 });
 
+// The style guide's Errors law (spec/style.md), pinned mechanically over
+// the std unit sources. Two facts of the law hold here: the string-error
+// ban — a string cannot be matched, loses its position, and turns every
+// `?` crossing into ad hoc text surgery — and the nameability law — an
+// error a caller cannot name is an error it cannot handle, so every
+// error type a unit declares is `pub`. `Result[_, string]` stays for
+// `main` and the examples; a unit may still teach mains in its `///` doc
+// fences (those spell `Result[i32, string]` on purpose), so doc-comment
+// lines are excluded.
+describe("std error census (spec/style.md's Errors law)", () => {
+  const unitFiles = () => readdirSync(stdDir).filter((f) => f.endsWith(".rho"));
+
+  it("no std unit returns a string-error Result outside a doc comment", () => {
+    const files = unitFiles();
+    assert.ok(files.length >= 45, "expected the full std unit set");
+    // Doc-comment lines come out first (a fence's `main` may answer
+    // Result[i32, string]); the scan then reads the joined remainder, so a
+    // Result type wrapped across lines by the formatter cannot hide.
+    const offenders = [];
+    for (const f of files) {
+      const body = readFileSync(join(stdDir, f), "utf8")
+        .split("\n")
+        .filter((l) => !l.trimStart().startsWith("///"))
+        .join("\n");
+      const re = /Result\[(?:[^\[\]]|\[[^\[\]]*\])*,\s*string\s*\]/g;
+      let m;
+      while ((m = re.exec(body)) !== null) {
+        const line = body.slice(0, m.index).split("\n").length;
+        offenders.push(`${f}:${line}: ${m[0]}`);
+      }
+    }
+    assert.deepEqual(offenders, []);
+  });
+
+  it("every error type a std unit declares is pub", () => {
+    const files = unitFiles();
+    const offenders = [];
+    for (const f of files) {
+      const lines = readFileSync(join(stdDir, f), "utf8").split("\n");
+      lines.forEach((l, i) => {
+        if (l.trimStart().startsWith("///")) return;
+        const m = /^(?:struct|enum)\s+\w*Err\b/.exec(l.trim());
+        if (m) offenders.push(`${f}:${i + 1}: ${l.trim()}`);
+      });
+    }
+    assert.deepEqual(offenders, [], "an error type a caller cannot name is one it cannot handle");
+  });
+});
+
 // ----------------------------------------------------------------- sort --
 
 describe("std/sort", () => {

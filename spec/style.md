@@ -78,14 +78,18 @@ through `rho build --web`.
   `Result[T, ThingErr]`.** Data-shaped failures — bad input, truncated
   bytes, unsupported features — return `Result`; `panic` is for broken
   invariants, never for input the caller could have validated. The type
-  is a `pub` enum the caller can match: an error a caller cannot name is
-  an error it cannot handle. Variants are positioned — wherever a
-  position exists, a variant carries it next to the reason
+  is `pub` and the caller can match it: an error a caller cannot name is
+  an error it cannot handle. A multi-shape error is a `pub` enum; a unit
+  whose failures share one shape answers a `pub` struct carrying the
+  reason and, where a position exists, where it sits (`JErr`'s `msg` and
+  `pos`), matched by the struct pattern. Variants are positioned —
+  wherever a position exists, a variant carries it next to the reason
   (`SvgErr.Malformed(reason, pos)`), so a report can point at the
-  offending byte without re-deriving it. Variant members name the
-  failure, not the place it was found: `BadSignature`, `Truncated`,
-  `Unsupported` — the position is the payload's second half, and a
-  message string is display text, not an API.
+  offending byte without re-deriving it — and the struct's fields are
+  that law in the single shape. Variant members name the failure, not
+  the place it was found: `BadSignature`, `Truncated`, `Unsupported` —
+  the position is the payload's second half, and a message string is
+  display text, not an API.
 - **A unit that calls another unit bridges the crossing once, with
   `impl From[E] for F`.** The `?` operator consults the project's `From`
   impls, so a call site writes the call and a `?` and the source error
@@ -96,7 +100,13 @@ through `rho build --web`.
   is the crossing that genuinely enriches the failure with context the
   bridge cannot know — std/pdf names the codepoint a glyph failed at —
   and that site keeps its explicit match, building the positioned
-  variant by hand.
+  variant by hand. The other allowance is the crossing that does not
+  enrich: a unit that extends another unit's surface may answer that
+  unit's error type instead of re-wrapping it — std/bits is bytesio's
+  reader at bit granularity and answers `BioErr`, and std/font's
+  `pathPoly` walk refuses exactly when std/geom's flattener does, so it
+  answers `GeomErr` — the error the caller matches is the error the
+  failure is.
 - **`Result[_, string]` is for `main` and the examples.** Inside `std/`,
   no pub fn returns a string error: a string cannot be matched, loses
   its position, and turns every crossing into ad hoc text surgery. A

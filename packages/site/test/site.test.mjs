@@ -994,7 +994,7 @@ describe("built website", () => {
     const style = readFileSync(join(DIST, "docs/spec/style/index.html"), "utf8");
     const styleGuide = readFileSync(join(SITE, "../../spec/style.md"), "utf8");
     assert.ok(styleGuide.includes("## Naming"), "spec/style.md's naming section is the source of truth");
-    for (const sentinel of ["Acronyms do not shout", "Error members name the failure", "one argument per line when a call breaks"]) {
+    for (const sentinel of ["Acronyms do not shout", "Variant members name the failure", "one argument per line when a call breaks"]) {
       assert.ok(style.includes(sentinel), `the style page drifted from spec/style.md: '${sentinel}'`);
     }
     const interop = readFileSync(join(DIST, "docs/interop/index.html"), "utf8");

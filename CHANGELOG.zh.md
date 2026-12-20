@@ -27,6 +27,33 @@
   行并逐字符钉住泛型检查（含就地计数），每个
   `tests/examples/*.test.rho` 套件与示例树（`examples/60-test.rho`、
   示例项目各自的 `src/*.test.rho`）都拼写方法形态。
+- **错误约定（todo 30）收官：风格指南的错误法则补上树中真实的两条
+  许可，std 套件钉住字符串错误普查，展示链示例迁移到本地枚举形状**
+  —— 对照 spec/style.md 四部分法则的审计结果：std 的 29 个错误类型
+  （11 个多形状枚举、18 个单一形状结构体——字段携带理由，位置存在
+  时也携带位置）全部是 `pub`；每个返回 `Result` 的单元，其错误要么是
+  自己的类型，要么是被
+  桥接/转述的类型；五座 `From` 桥（svg/design ← geom、image ←
+  inflate、audio ← dsp、codec ← io）承担着全部跨越点；单元里仅有的
+  `Result[_, string]` 拼写都骑在 `///` 文档围栏的 `main` 上，教的
+  恰是这个形式。三件事收官本条目：spec/style.md 的错误第一条现在
+  写明树中实际发布的形状——失败共享一种形状的单元，以 `pub` 结构体
+  回答，字段携带理由、位置存在时也携带位置，用结构体模式匹配；
+  第二条补上「不充实」许可：扩展另一单元表面的单元
+  可以直接回答那个单元的错误类型（std/bits 骑 bytesio 的 `BioErr`；
+  std/font 的 `pathPoly` 游走恰在 std/geom 的扁平化器拒绝时拒绝，
+  回答 `GeomErr`）——两者都在 spec/zh/style.md 里有中文孪生；std
+  套件新增错误普查（任何单元不得在文档围栏之外返回字符串错误
+  `Result`——扫描先剔除 `///` 行再读拼接后的余文，被格式化器折行的
+  类型无处可藏；且单元声明的每个错误类型都必须是 `pub`）；示例
+  examples/39-csv-to-json——三单元链（csv、parse、json）——拆掉
+  三个 `mapErr` 适配器，换成局部 `AppErr`：每个单元一个变体、各配
+  一座 `From` 桥，不动点的拒绝另有 `RoundTrip` 变体——裸 `?` 的
+  跨越点在任何一桥缺失时直接编译失败，失败行经合成的 Show 报告
+  （`error: Csv(csv.CsvErr { … }) at 39-csv-to-json.rho:24:14`，已
+  用失败形状的一次运行手工钉住）；examples 测试腿钉住链的形状
+  （代码中无 `mapErr`、`main` 回答 `Result[i32, AppErr]`、每个被提升
+  的单元恰一座桥），示例的运行逐字节不变（stdout 未变，退出码 150）。
 - **trait impl 现在恰好只携带 trait 的要求——多余的方法在 impl 处被
   拒绝（E0222），它曾让检查器崩溃的泛型 impl 崩溃也随之消失**——
   `impl Trait for Type`（以及泛型模板 `impl Trait for Type[T]`）声明

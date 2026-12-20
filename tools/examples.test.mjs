@@ -137,6 +137,28 @@ describe("showcased examples (examples/)", () => {
       );
     }
   });
+
+  it("the multi-unit chain example bridges through From with no mapErr (spec/style.md's Errors law)", () => {
+    // An example chaining several units' errors through `?` carries a
+    // small local enum — one variant per unit, a `From` bridge apiece —
+    // so no crossing spells a `mapErr` and a failure reports through the
+    // synthesized Show on main's one error line. 39 is the showcased
+    // chain (csv, parse and json all refuse into main); a new multi-unit
+    // chain takes the same shape and joins this pin.
+    const ex = playground.find((e) => e.file === "39-csv-to-json.rho");
+    assert.ok(ex, "the csv-to-json chain example is on the playground list");
+    // The scan judges the code, not the prose: comment lines come out
+    // first (the header may name mapErr to say the chain avoids it).
+    const code = ex.text
+      .split("\n")
+      .filter((l) => !l.trimStart().startsWith("//"))
+      .join("\n");
+    assert.doesNotMatch(code, /\bmapErr\b/, "the multi-unit chain must not spell mapErr");
+    assert.match(ex.text, /enum AppErr \{/, "the chain carries a local error enum");
+    assert.match(ex.text, /fn main\(\) -> Result\[i32, AppErr\]/, "main answers the local error type");
+    const bridges = [...ex.text.matchAll(/impl From\[(\w+)\.\w+Err\] for AppErr/g)].map((m) => m[1]);
+    assert.deepEqual(bridges.sort(), ["csv", "json", "parse"], "one From bridge per unit the chain lifts");
+  });
 });
 
 /**

@@ -33,6 +33,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   count included), and every `tests/examples/*.test.rho` suite plus the
   examples tree (`examples/60-test.rho`, the example projects' own
   `src/*.test.rho`) spells the method form.
+- **the error convention (todo 30) is closed: the style guide's Errors law
+  gains its two tree-true allowances, the std suite pins the string-error
+  census, and the showcase chain example migrates to the local-enum shape**
+  — the audit against spec/style.md's four-part law: std's 29 error types
+  (11 multi-shape enums, 18 single-shape structs carrying the reason and,
+  where one exists, the position as fields) are all `pub`, every
+  Result-returning unit names its own error type or a
+  bridged/reexported one, the five `From` bridges (svg/design ← geom,
+  image ← inflate, audio ← dsp, codec ← io) carry the crossings, and the
+  only `Result[_, string]` spellings in the units ride `///` doc-fence
+  mains teaching exactly that form. Three landings close the item:
+  spec/style.md's first Errors bullet now states the shapes the tree
+  actually ships — a unit whose failures share one shape answers a `pub`
+  struct carrying the reason and, where one exists, the position, matched
+  by the struct pattern — and the second bullet gains
+  the not-enriching allowance: a unit extending another unit's surface may
+  answer that unit's error type (std/bits rides bytesio's `BioErr`;
+  std/font's `pathPoly` walk refuses exactly when std/geom's flattener
+  does and answers `GeomErr`) — both with zh twins in spec/zh/style.md;
+  the std suite gains the error census (no unit returns a string-error
+  `Result` outside a doc fence — the scan strips `///` lines and reads the
+  joined remainder, so a formatter-wrapped type cannot hide — and every
+  error type a unit declares is `pub`); and examples/39-csv-to-json, the
+  three-unit chain (csv, parse, json), drops its three `mapErr` adapters
+  for a local `AppErr` — one variant per unit, a `From` bridge apiece, a
+  `RoundTrip` variant for the fixed-point refusal — whose bare `?`
+  crossings fail the compile if a bridge goes missing and whose failure
+  line reports through the synthesized Show (`error:
+  Csv(csv.CsvErr { … }) at 39-csv-to-json.rho:24:14`, pinned by hand
+  through a run of the failing shape); the examples leg pins the chain's
+  shape (no `mapErr` in the code, `main` answering `Result[i32, AppErr]`,
+  one bridge per lifted unit) and the example's run is byte-identical
+  (stdout unchanged, exit 150).
 - **a trait impl now carries exactly its trait's requirements — an extra
   method is refused at the impl (E0222), and the generic-impl crash it
   used to crash the checker with is gone** — `impl Trait for Type` (and
