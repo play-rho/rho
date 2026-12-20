@@ -411,6 +411,7 @@ import {
   TRACE_STACK_COUNT,
   TRACE_STACK_INIT_CAP,
   isOverflowCheckedBinop,
+  NarrowLaw,
 } from "../ir.js";
 import {
   ARRAY_HEAP_TYPE_TAG,
@@ -621,11 +622,15 @@ const OP_F32_CONVERT_I32_S = 0xb2;
 /** `f32.convert_i32_u` — 0xB3: the unsigned conversion byte->f32 rides. */
 const OP_F32_CONVERT_I32_U = 0xb3;
 const OP_F32_CONVERT_I64_S = 0xb4;
+/** `f32.convert_i64_u` — 0xB5: the unsigned conversion u64->f32 rides. */
+const OP_F32_CONVERT_I64_U = 0xb5;
 const OP_F32_DEMOTE_F64 = 0xb6;
 const OP_F64_CONVERT_I32_S = 0xb7;
 /** `f64.convert_i32_u` — 0xB8: the unsigned conversion byte->f64 rides. */
 const OP_F64_CONVERT_I32_U = 0xb8;
 const OP_F64_CONVERT_I64_S = 0xb9;
+/** `f64.convert_i64_u` — 0xBA: the unsigned conversion u64->f64 rides. */
+const OP_F64_CONVERT_I64_U = 0xba;
 const OP_F64_PROMOTE_F32 = 0xbb;
 const OP_I64_REINTERPRET_F64 = 0xbd;
 const OP_I32_REINTERPRET_F32 = 0xbc;
@@ -642,9 +647,12 @@ const SUB_I32_TRUNC_SAT_F64_S = 0x02;
 const SUB_I64_TRUNC_SAT_F32_S = 0x04;
 const SUB_I64_TRUNC_SAT_F64_S = 0x06;
 /** The unsigned saturating twins (0x01/0x03): the float->u32 clamp lands on
- * 0..4294967295 — `3e9 as u32` is 3000000000, not the signed saturate 2^31-1. */
+ * 0..4294967295 — `3e9 as u32` is 3000000000, not the signed saturate 2^31-1.
+ * The i64 pair (0x05/0x07) is the float->u64 row: 0..2^64-1, NaN -> 0. */
 const SUB_I32_TRUNC_SAT_F32_U = 0x01;
 const SUB_I32_TRUNC_SAT_F64_U = 0x03;
+const SUB_I64_TRUNC_SAT_F32_U = 0x05;
+const SUB_I64_TRUNC_SAT_F64_U = 0x07;
 const SUB_MEMORY_COPY = 0x0a;
 const SUB_MEMORY_FILL = 0x0b;
 
@@ -3778,6 +3786,8 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
         return { wide: false, signed: false };
       case "i64":
         return { wide: true, signed: true };
+      case "u64":
+        return { wide: true, signed: false };
       default:
         throw new Error("internal: non-digit concat piece kind");
     }
@@ -3825,6 +3835,7 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
       case "i32":
       case "byte":
       case "u32":
+      case "u64":
       case "i64": {
         const { wide, signed } = digitKind(kinds[k]!);
         w.byte(OP_LOCAL_GET).u32(totalL);
@@ -3868,6 +3879,7 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
       case "i32":
       case "byte":
       case "u32":
+      case "u64":
       case "i64": {
         const { wide, signed } = digitKind(kinds[k]!);
         emitConcatDigitWrite(fmt, k, lenL, wide, signed);
@@ -3907,15 +3919,15 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
  * concat pieces' own — the same normalize/digit/char machinery over a context
  * whose locals are this body's.
  */
-function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "u32" | "i64"): Uint8Array {
-  // params: 0 = a, 1 = v (an i32, or an i64 for the "i64" kind)
+function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "u32" | "u64" | "i64"): Uint8Array {
+  // params: 0 = a, 1 = v (an i32, or an i64 for the "i64"/"u64" kinds)
   // i32 locals: 2 = lenA, 3 = pieceLen, 4 = total, 5 = cap (then the fresh
   //   block's capacity), 6 = ptr, 7 = i (copy loop), 8 = ASCII flag,
   //   9 = normalized code point (char), 10 = char length (char),
   //   11 = write cursor, 12 = zero (copy offsets), 13 = scratch cursor,
   //   14 = mag32, 15 = q32
   // i64 locals: 16 = mag64, 17 = q64
-  const wide = kind === "i64";
+  const wide = kind === "i64" || kind === "u64";
   const w = new ByteWriter();
   w.raw(encodeLocals(new Array(14).fill(ValType.I32).concat([ValType.I64, ValType.I64])));
   const get = (local: number): void => {
@@ -3945,7 +3957,7 @@ function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "u32" | "i64
   // The piece written at fmt.ptrL + STR_DATA + cursor (local 11).
   const writePiece = (): void => {
     if (kind === "char") emitConcatCharWrite(fmt, 9);
-    else emitConcatDigitWrite(fmt, 1, 10, wide, kind !== "byte" && kind !== "u32");
+    else emitConcatDigitWrite(fmt, 1, 10, wide, kind !== "byte" && kind !== "u32" && kind !== "u64");
   };
 
   get(0);
@@ -3980,7 +3992,7 @@ function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "u32" | "i64
     w.byte(OP_I32_AND);
     set(8);
   } else {
-    emitConcatDigitCount(fmt, 1, 3, wide, kind !== "byte" && kind !== "u32");
+    emitConcatDigitCount(fmt, 1, 3, wide, kind !== "byte" && kind !== "u32" && kind !== "u64");
   }
 
   // total = lenA + pieceLen
@@ -8778,24 +8790,76 @@ function emitCompositeSetAddBody(eqType: () => number): Uint8Array {
  * scratch storage. Used by the float-to-byte cast after a saturating
  * truncation to i32.
  */
+/**
+ * The narrow-result reduction (the byte masking law generalized): an
+ * unsigned narrow masks its low bits (byte 0xFF, u16 0xFFFF); a signed
+ * narrow sign-extends from its width (the shl/shr_s pair). Runs on whatever
+ * the operand stack holds, leaving the reduced value there.
+ */
+function emitNarrowReduction(w: ByteWriter, law: NarrowLaw): void {
+  if (!law.signed) {
+    w.byte(OP_I32_CONST).s32(law.bits === 8 ? 255 : 65535);
+    w.byte(OP_I32_AND);
+    return;
+  }
+  const shift = 32 - law.bits;
+  w.byte(OP_I32_CONST).s32(shift);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_CONST).s32(shift);
+  w.byte(OP_I32_SHR_S);
+}
+
+/** The 0..255 row of the general i32 clamp (the byte cast's saturation). */
 function clamp0To255(w: ByteWriter, dst: number): void {
+  clampI32To(w, dst, 0, 255);
+}
+
+/** Clamp the i32 local `dst` into [lo, hi] with two select pairs (the shape
+ * the float->integer saturations share — see the convert switch's narrow
+ * rows). The value rides in and out of the local. */
+function clampI32To(w: ByteWriter, dst: number, lo: number, hi: number): void {
   w.byte(OP_LOCAL_SET).u32(dst);
-  // Low clamp: dst = dst < 0 ? 0 : dst  (select: cond != 0 picks the first value)
-  w.byte(OP_I32_CONST).s32(0);
+  // Low clamp: dst = dst < lo ? lo : dst  (select: cond != 0 picks the first value)
+  w.byte(OP_I32_CONST).s32(lo);
   w.byte(OP_LOCAL_GET).u32(dst);
   w.byte(OP_LOCAL_GET).u32(dst);
-  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_CONST).s32(lo);
   w.byte(OP_I32_LT_S);
   w.byte(OP_SELECT);
   w.byte(OP_LOCAL_SET).u32(dst);
-  // High clamp: dst = dst > 255 ? 255 : dst
-  w.byte(OP_I32_CONST).s32(255);
+  // High clamp: dst = dst > hi ? hi : dst
+  w.byte(OP_I32_CONST).s32(hi);
   w.byte(OP_LOCAL_GET).u32(dst);
   w.byte(OP_LOCAL_GET).u32(dst);
-  w.byte(OP_I32_CONST).s32(255);
+  w.byte(OP_I32_CONST).s32(hi);
   w.byte(OP_I32_GT_S);
   w.byte(OP_SELECT);
   w.byte(OP_LOCAL_SET).u32(dst);
+}
+
+/** The narrow reduction helpers the convert switch shares with the binop law. */
+function reduce8Signed(w: ByteWriter): void {
+  w.byte(OP_I32_CONST).s32(24);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_CONST).s32(24);
+  w.byte(OP_I32_SHR_S);
+}
+
+function reduce16Signed(w: ByteWriter): void {
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_I32_SHR_S);
+}
+
+function mask8(w: ByteWriter): void {
+  w.byte(OP_I32_CONST).s32(255);
+  w.byte(OP_I32_AND);
+}
+
+function mask16(w: ByteWriter): void {
+  w.byte(OP_I32_CONST).s32(65535);
+  w.byte(OP_I32_AND);
 }
 
 // ---------------------------------------------------------------------------
@@ -10366,7 +10430,7 @@ function planFunc(fn: IrFunc): FnPlan {
       // isInvertibleComparison).
       if (
         producer.k === "binop" &&
-        producer.mask !== true &&
+        producer.mask === undefined &&
         isInvertibleComparison(producer.op, producer.wasm)
       ) {
         plan.invertCmp.add(producer);
@@ -10420,7 +10484,7 @@ function planFunc(fn: IrFunc): FnPlan {
         lt.op !== "lt" ||
         lt.wasm !== "i32" ||
         lt.lhs !== x ||
-        lt.mask === true ||
+        lt.mask !== undefined ||
         (writes.get(lt.rhs) ?? 0) !== 1 ||
         (reads.get(lt.rhs) ?? 0) !== 1
       ) {
@@ -11669,7 +11733,7 @@ class FuncEmitter {
           // division, whose operands are proven 0..255). Check first; the
           // record names the operands and the division site. The planner
           // never folds operands into these binops, so both locals are set.
-          emitDivChecks(w, lhs, rhs, instr.wasm === "i64", instr.op === "div" && instr.mask !== true, instr.span?.start ?? 0);
+          emitDivChecks(w, lhs, rhs, instr.wasm === "i64", instr.op === "div" && instr.mask === undefined, instr.span?.start ?? 0);
         }
         this.pushOperand(instr, instr.lhs, false);
         this.pushOperand(instr, instr.rhs, true);
@@ -11689,9 +11753,9 @@ class FuncEmitter {
           );
         }
         if (instr.mask) {
-          // Byte masking law: keep only the low 8 bits of a byte result.
-          w.byte(OP_I32_CONST).s32(255);
-          w.byte(OP_I32_AND);
+          // The narrow law: keep only the result's own width (byte/u16 mask,
+          // i8/i16 sign-extend — see emitNarrowReduction).
+          emitNarrowReduction(w, instr.mask);
         }
         if (overflowChecksEmit && isOverflowCheckedBinop(instr)) {
           // The debug build's overflow check runs on the wrapped result: tee
@@ -11756,9 +11820,8 @@ class FuncEmitter {
               break;
           }
           if (instr.mask) {
-            // Byte masking law: keep only the low 8 bits of a byte result.
-            w.byte(OP_I32_CONST).s32(255);
-            w.byte(OP_I32_AND);
+            // The narrow law: keep only the result's own width.
+            emitNarrowReduction(w, instr.mask);
           }
           this.endDst(instr, dst);
         } else if (instr.wasm === "v128") {
@@ -11882,9 +11945,22 @@ class FuncEmitter {
               // The low 8 bits are already exact when the operand is a plain
               // `x & 255` (plan.maskFold): the second mask is the identity.
               if (!this.plan.maskFold.has(instr)) {
-                w.byte(OP_I32_CONST).s32(255);
-                w.byte(OP_I32_AND); // mask to the low 8 bits
+                mask8(w);
               }
+            } else if (to === "i8") {
+              // Wrap into the signed 8-bit reading: the low byte's bit
+              // pattern, sign-extended.
+              reduce8Signed(w);
+            } else if (to === "i16") {
+              reduce16Signed(w);
+            } else if (to === "u16") {
+              mask16(w);
+            } else if (to === "u64") {
+              // The 32-bit sign-extended into the 64-bit word: i32 -1 as u64
+              // is all ones (the value's two's-complement pattern IS the u64
+              // value); the explicit crossing the widening lattice refuses
+              // implicitly.
+              w.byte(OP_I64_EXTEND_I32_S);
             }
             // i32 -> u32 needs no opcode: the cast is the bit-pattern wrap the
             // word already carries, and the type row says to read it unsigned.
@@ -11900,12 +11976,22 @@ class FuncEmitter {
               // Wrap to i32 first, then mask: the value is an integer, so the
               // low 8 bits of the wrapped value are exactly the byte value.
               w.byte(OP_I32_WRAP_I64);
-              w.byte(OP_I32_CONST).s32(255);
-              w.byte(OP_I32_AND);
+              mask8(w);
+            } else if (to === "i8") {
+              w.byte(OP_I32_WRAP_I64);
+              reduce8Signed(w);
+            } else if (to === "i16") {
+              w.byte(OP_I32_WRAP_I64);
+              reduce16Signed(w);
+            } else if (to === "u16") {
+              w.byte(OP_I32_WRAP_I64);
+              mask16(w);
             } else if (to === "u32") {
               // Same wrap: the low 32 bits ARE the u32 value.
               w.byte(OP_I32_WRAP_I64);
             }
+            // i64 -> u64 needs no opcode: the same bits, read unsigned — the
+            // explicit crossing the widening lattice refuses implicitly.
             break;
           case "f32":
             if (to === "f64") {
@@ -11917,6 +12003,25 @@ class FuncEmitter {
             } else if (to === "u32") {
               // The UNSIGNED saturating truncation: 0..4294967295, NaN -> 0.
               w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_U);
+            } else if (to === "u64") {
+              // The UNSIGNED saturating truncation into the 64-bit word:
+              // 0..2^64-1, NaN -> 0.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I64_TRUNC_SAT_F32_U);
+            } else if (to === "i8") {
+              // Saturate FIRST into -128..127 (the byte clamp law, one row
+              // per narrow domain); wrap-then-extend would alias the wrapped
+              // bits: 300.9 would become 44, not 127.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_S);
+              clampI32To(w, dst, -128, 127);
+              saturated = true;
+            } else if (to === "i16") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_S);
+              clampI32To(w, dst, -32768, 32767);
+              saturated = true;
+            } else if (to === "u16") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_S);
+              clampI32To(w, dst, 0, 65535);
+              saturated = true;
             } else if (to === "byte") {
               // Saturate FIRST into 0..255: trunc_sat to i32 (NaN -> 0, values
               // clamped at the i32 bounds), then clamp to 0..255. Masking after
@@ -11937,6 +12042,22 @@ class FuncEmitter {
             } else if (to === "u32") {
               // The UNSIGNED saturating truncation: 0..4294967295, NaN -> 0.
               w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_U);
+            } else if (to === "u64") {
+              // The UNSIGNED saturating truncation into the 64-bit word:
+              // 0..2^64-1, NaN -> 0.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I64_TRUNC_SAT_F64_U);
+            } else if (to === "i8") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_S);
+              clampI32To(w, dst, -128, 127);
+              saturated = true;
+            } else if (to === "i16") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_S);
+              clampI32To(w, dst, -32768, 32767);
+              saturated = true;
+            } else if (to === "u16") {
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_S);
+              clampI32To(w, dst, 0, 65535);
+              saturated = true;
             } else if (to === "byte") {
               // Same saturation-first rule as f32 -> byte: wrap-then-mask would
               // turn 300.9 into 44 instead of 255.
@@ -11946,8 +12067,9 @@ class FuncEmitter {
             }
             break;
           case "byte":
-            if (to === "i64") {
-              // byte is unsigned 0..255, so zero-extend into i64.
+            if (to === "i64" || to === "u64") {
+              // byte is unsigned 0..255, so zero-extend (into i64, or into
+              // the u64 word typed for the unsigned reading).
               w.byte(OP_I64_EXTEND_I32_U); // i64.extend_i32_u
             } else if (to === "f32") {
               // The UNSIGNED conversion: byte 255 is 255.0, never -1.0.
@@ -11957,14 +12079,19 @@ class FuncEmitter {
             }
             // byte -> i32 and byte -> char need no opcode: the i32 already
             // holds the zero-extended value / the Latin-1 code point.
-            // byte -> u32 is the same identity: the word already holds the
-            // zero-extended value, now typed unsigned.
+            // byte -> u32/u16/i16 are the same identities: the word already
+            // holds the zero-extended value, now typed for the target's law.
+            else if (to === "i8") {
+              // byte 255 as i8 wraps to -1: the low byte read signed.
+              reduce8Signed(w);
+            }
             break;
           case "u32":
-            if (to === "i64") {
-              // u32 is unsigned 0..2^32-1, so ZERO-extend into i64: the value
-              // 4294967295 widens to 4294967295, never the signed -1. (The
-              // same extend_u instruction byte -> i64 rides.)
+            if (to === "i64" || to === "u64") {
+              // u32 is unsigned 0..2^32-1, so ZERO-extend into i64 (or into
+              // the u64 word): the value 4294967295 widens to 4294967295,
+              // never the signed -1. (The same extend_u instruction
+              // byte -> i64 rides.)
               w.byte(OP_I64_EXTEND_I32_U); // i64.extend_i32_u
             } else if (to === "f32") {
               // The UNSIGNED conversion: an all-ones word is 4294967295.0.
@@ -11974,11 +12101,96 @@ class FuncEmitter {
             }
             // u32 -> i32 needs no opcode: the same bits, read signed — the
             // explicit crossing the widening lattice refuses implicitly.
+            // u32 -> u16/i8/i16 reduce the word to the narrow's width.
+            else if (to === "byte") {
+              mask8(w);
+            } else if (to === "u16") {
+              mask16(w);
+            } else if (to === "i8") {
+              reduce8Signed(w);
+            } else if (to === "i16") {
+              reduce16Signed(w);
+            }
+            break;
+          case "u16":
+            if (to === "i64" || to === "u64") {
+              // u16 is unsigned 0..65535: zero-extend into i64 (or the u64
+              // word).
+              w.byte(OP_I64_EXTEND_I32_U);
+            } else if (to === "f32") {
+              w.byte(OP_F32_CONVERT_I32_U); // the unsigned read
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I32_U);
+            } else if (to === "byte") {
+              mask8(w);
+            } else if (to === "i8") {
+              reduce8Signed(w);
+            } else if (to === "i16") {
+              // u16 40000 as i16 wraps to -25536: the low 16 bits read signed.
+              reduce16Signed(w);
+            }
+            // u16 -> i32/u32 are identities: the word already holds the value.
+            break;
+          case "i8":
+          case "i16": {
+            const narrowBits = from === "i8" ? 8 : 16;
+            if (to === "i64" || to === "u64") {
+              // The signed narrow SIGN-extends into i64 (i8 -1 is i64 -1) —
+              // and into the u64 word, whose unsigned reading of the same
+              // bits is the two's-complement value (i8 -1 as u64 is 2^64-1).
+              w.byte(OP_I64_EXTEND_I32_S);
+            } else if (to === "f32") {
+              // The SIGNED read: i8 -1 is -1.0, never 255.0.
+              w.byte(OP_F32_CONVERT_I32_S);
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I32_S);
+            } else if (to === "byte" || to === "u16" || to === "u32") {
+              // The unsigned target reads the low bits' pattern: i8 -1 as
+              // byte is 255, as u16 is 65535, as u32 the identity (the word
+              // already carries the two's-complement pattern).
+              if (to === "byte") mask8(w);
+              else if (to === "u16" && narrowBits === 8) mask16(w);
+              // i8 -> u32 and i16 -> u32 are identities (the bit pattern IS
+              // the u32 value); i16 -> u16 masks to 16 bits.
+              else if (to === "u16" && narrowBits === 16) mask16(w);
+            } else if (to === "i8" && narrowBits === 16) {
+              reduce8Signed(w);
+            } else if (to === "i16" && narrowBits === 8) {
+              reduce16Signed(w);
+            }
+            // i8 -> i16/i32 and i16 -> i32 are identities: the canonical
+            // sign-extended word already holds the value.
+            break;
+          }
+          case "u64":
+            if (to === "i32" || to === "u32") {
+              // The wrap: the low 32 bits ARE the i32/u32 value.
+              w.byte(OP_I32_WRAP_I64);
+            } else if (to === "f32") {
+              // The UNSIGNED read: an all-ones u64 is 18446744073709551615.0,
+              // never -1.0.
+              w.byte(OP_F32_CONVERT_I64_U); // f32.convert_i64_u
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I64_U); // f64.convert_i64_u
+            } else if (to === "byte") {
+              w.byte(OP_I32_WRAP_I64);
+              mask8(w);
+            } else if (to === "u16") {
+              w.byte(OP_I32_WRAP_I64);
+              mask16(w);
+            } else if (to === "i8") {
+              w.byte(OP_I32_WRAP_I64);
+              reduce8Signed(w);
+            } else if (to === "i16") {
+              w.byte(OP_I32_WRAP_I64);
+              reduce16Signed(w);
+            }
+            // u64 -> i64 needs no opcode: the same bits, read signed — the
+            // explicit crossing the widening lattice refuses implicitly.
             break;
           case "char":
             if (to === "byte") {
-              w.byte(OP_I32_CONST).s32(255);
-              w.byte(OP_I32_AND); // low 8 bits of the scalar value
+              mask8(w); // low 8 bits of the scalar value
             }
             // char -> i32 is the identity: the i32 holds the scalar value.
             break;
@@ -13506,11 +13718,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_str_concat_i32", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("i32") },
     { name: "rho_str_concat_byte", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("byte") },
     { name: "rho_str_concat_u32", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("u32") },
+    { name: "rho_str_concat_u64", params: [I, J], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("u64") },
     { name: "rho_str_concat_i64", params: [I, J], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("i64") },
     { name: "rho_fmt_i32", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, true) },
     { name: "rho_fmt_byte", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, false) },
     { name: "rho_fmt_u32", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, false) },
     { name: "rho_fmt_i64", params: [J], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(true, true) },
+    { name: "rho_fmt_u64", params: [J], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(true, false) },
     { name: "rho_fmt_char", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitRhoFmtCharBody() },
     ...floatHelpers().map((helper) => ({ ...helper, results: helper.results })),
     // The interpolation spec formatters (`${expr:spec}`): each mirrors one
@@ -13525,6 +13739,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_print_byte", params: [I, I, I], results: [], calls: [], body: () => emitRhoPrintIntBody(false, false) },
     { name: "rho_print_u32", params: [I, I, I], results: [], calls: [], body: () => emitRhoPrintIntBody(false, false) },
     { name: "rho_print_i64", params: [I, J, I], results: [], calls: [], body: () => emitRhoPrintIntBody(true, true) },
+    { name: "rho_print_u64", params: [I, J, I], results: [], calls: [], body: () => emitRhoPrintIntBody(true, false) },
     { name: "rho_print_char", params: [I, I, I], results: [], calls: [], body: () => emitRhoPrintCharBody() },
     {
       name: "rho_read_line",
@@ -14591,6 +14806,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     called.has("rho_print_byte") ||
     called.has("rho_print_u32") ||
     called.has("rho_print_i64") ||
+    called.has("rho_print_u64") ||
     called.has("rho_print_char");
   const wantsRead = called.has("rho_read_line");
   // A library build has no `_start` wrapper, so a `main` defined in the
@@ -14747,7 +14963,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   sortedShapes.forEach((key, n) => {
     const kinds = concatArityWanted.get(key)!;
     funcTypeIndices.push(
-      types.intern(kinds.map((kind) => (kind === "i64" ? J : I)), [I]),
+      types.intern(kinds.map((kind) => (kind === "i64" || kind === "u64" ? J : I)), [I]),
     );
     funcIndices.set(`rho_str_concat_n/${key}`, fidx(concatNBase + n));
     runtimeWithResult.add(`rho_str_concat_n/${key}`);

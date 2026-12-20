@@ -34,7 +34,8 @@
 /// tokens. The 32-bit arithmetic rides rho's i32, whose wraps are modulo
 /// 2^32 — exactly the unsigned machine semantics FIPS 180-4 describes —
 /// and the 64-bit one rides i64 the same way. Logical right shifts are the
-/// compiler's `x.shr_u(k)` intrinsic; the right rotations the sigmas spell
+/// unsigned word's own `>>` (`x as u32 >> k` / `x as u64 >> k`, zeros in);
+/// the right rotations the sigmas spell
 /// are `x.rotr(k)` (the counts the specification publishes, one wasm
 /// instruction); the bitwise NOT is `x ^ -1` (rho has no `~` operator).
 /// Bytes enter the
@@ -245,8 +246,8 @@ fn sha256Digest(m: Bytes) -> Bytes {
     }
     i = 16;
     while i < 64 {
-      let s0 = w[i - 15].rotr(7) ^ w[i - 15].rotr(18) ^ w[i - 15].shr_u(3);
-      let s1 = w[i - 2].rotr(17) ^ w[i - 2].rotr(19) ^ w[i - 2].shr_u(10);
+      let s0 = w[i - 15].rotr(7) ^ w[i - 15].rotr(18) ^ (w[i - 15] as u32 >> 3) as i32;
+      let s1 = w[i - 2].rotr(17) ^ w[i - 2].rotr(19) ^ (w[i - 2] as u32 >> 10) as i32;
       w[i] = w[i - 16] + s0 + w[i - 7] + s1;
       i += 1;
     }
@@ -290,9 +291,9 @@ fn sha256Digest(m: Bytes) -> Bytes {
   i = 0;
   while i < 8 {
     let v = h[i];
-    out.push(v.shr_u(24) & 0xFF);
-    out.push(v.shr_u(16) & 0xFF);
-    out.push(v.shr_u(8) & 0xFF);
+    out.push((v as u32 >> 24) as i32 & 0xFF);
+    out.push((v as u32 >> 16) as i32 & 0xFF);
+    out.push((v as u32 >> 8) as i32 & 0xFF);
     out.push(v & 0xFF);
     i += 1;
   }
@@ -504,8 +505,8 @@ fn sha512Digest(m: Bytes) -> Bytes {
     }
     i = 16;
     while i < 80 {
-      let s0 = w[i - 15].rotr(1) ^ w[i - 15].rotr(8) ^ w[i - 15].shr_u(7);
-      let s1 = w[i - 2].rotr(19) ^ w[i - 2].rotr(61) ^ w[i - 2].shr_u(6);
+      let s0 = w[i - 15].rotr(1) ^ w[i - 15].rotr(8) ^ (w[i - 15] as u64 >> 7) as i64;
+      let s1 = w[i - 2].rotr(19) ^ w[i - 2].rotr(61) ^ (w[i - 2] as u64 >> 6) as i64;
       w[i] = w[i - 16] + s0 + w[i - 7] + s1;
       i += 1;
     }
@@ -549,13 +550,13 @@ fn sha512Digest(m: Bytes) -> Bytes {
   i = 0;
   while i < 8 {
     let v = h[i];
-    out.push((v.shr_u(56) & 0xFF) as i32);
-    out.push((v.shr_u(48) & 0xFF) as i32);
-    out.push((v.shr_u(40) & 0xFF) as i32);
-    out.push((v.shr_u(32) & 0xFF) as i32);
-    out.push((v.shr_u(24) & 0xFF) as i32);
-    out.push((v.shr_u(16) & 0xFF) as i32);
-    out.push((v.shr_u(8) & 0xFF) as i32);
+    out.push((v as u64 >> 56 & 0xFF) as i32);
+    out.push((v as u64 >> 48 & 0xFF) as i32);
+    out.push((v as u64 >> 40 & 0xFF) as i32);
+    out.push((v as u64 >> 32 & 0xFF) as i32);
+    out.push((v as u64 >> 24 & 0xFF) as i32);
+    out.push((v as u64 >> 16 & 0xFF) as i32);
+    out.push((v as u64 >> 8 & 0xFF) as i32);
     out.push((v & 0xFF) as i32);
     i += 1;
   }

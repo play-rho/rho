@@ -346,6 +346,9 @@ registry disagree, so the page cannot drift from the probes.
 - `lit/i32-wrap-window-reject`
 - `lit/i32-min-spells-directly`
 - `lit/i64-min-spells-directly`
+- `lit/u64-max-spells`
+- `lit/hex-i8-range-reject`
+- `lit/hex-i8-fits`
 - `lit/map-literal-eq-builtin`
 - `lit/array-literal-push-law`
 - `lit/nested-and-inferred`
@@ -368,11 +371,15 @@ registry disagree, so the page cannot drift from the probes.
 - `widen/overload-exact-beats-widening`
 - `widen/overload-widening-only`
 - `widen/overload-two-widening-reject`
+- `widen/narrow-edges`
+- `widen/i32-u32-reject`
+- `widen/i32-u64-reject`
 
 ## lint
 
 - `lint/redundant-widening-cast`
 - `lint/enum-spine-silent`
+- `lint/retired-unsigned-ult`
 - `lint/missing-doc-warns`
 - `lint/manual-index-loop-warns`
 
@@ -646,6 +653,21 @@ registry disagree, so the page cannot drift from the probes.
 - `bits/i64-count-mask`
 - `bits/zero-and-involution`
 - `bits/unsigned-order`
+
+## u32
+
+- `u32/wrap-and-fmt`
+
+## u64
+
+- `u64/wrap-and-fmt`
+- `u64/crossings`
+
+## narrow
+
+- `narrow/wrap-law`
+- `narrow/shift-and-sign`
+- `narrow/converts`
 
 ## image
 

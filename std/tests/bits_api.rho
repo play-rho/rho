@@ -144,14 +144,41 @@ fn main() -> i32 {
   let aligned = bits.bitsAlign(3);
   println("al=${v3}@${aligned} byte=${show32(bits.readBitsMSB(ba, aligned, 8))}");
 
-  // Unsigned views: the language's ordering methods answer over the bit
-  // patterns (MIN as a pattern is 2^31, ABOVE 1 — the one the signed
-  // operators get backwards), the unit's decimal spellings print them
-  // (every boundary the split arithmetic has).
+  // Unsigned views: the unsigned word types order their bit patterns with
+  // the plain operators (MIN as a pattern is 2^31, ABOVE 1 — the one the
+  // signed operators get backwards), the unit's decimal spellings print
+  // them (every boundary the split arithmetic has).
   let um = 0 - 1;
-  println("ucmp=${um.ucmp(0)},${0.ucmp(um)},${um.ucmp(um)},${(-1i64).ucmp(0i64)},${0i64.ucmp(-1i64)},${5i64.ucmp(5i64)}");
-  println("ult=${um.ult(0)},${um.ule(um)},${um.ugt(0)},${um.uge(0 - 2)},${((-2147483648i32)).ugt(1)},${(-1i64).ult(0i64)}");
+  let umU = um as u32;
+  println("ucmp=${cmp3u32(um, 0)},${cmp3u32(0, um)},${cmp3u32(um, um)},${cmp3u64(0 - 1i64, 0i64)},${cmp3u64(0i64, 0 - 1i64)},${cmp3u64(5i64, 5i64)}");
+  println("ult=${umU < 0u32},${umU <= umU},${umU > 0u32},${umU >= ((0 - 2) as u32)},${((-2147483648i32) as u32) > 1u32},${((0 - 1i64) as u64) < 0u64}");
   println("u32=${bits.u32Decimal(um)},${bits.u32Decimal((-2147483648i32))},${bits.u32Decimal(42)},${bits.u32Decimal(1999999999)},${bits.u32Decimal(2000000000)}");
   println("u64=${bits.u64Decimal(0 - 1i64)},${bits.u64Decimal(0 - 9223372036854775807i64 - 1)},${bits.u64Decimal(123456789i64)},${bits.u64Decimal(1999999999999999999i64)},${bits.u64Decimal(2000000000000000000i64)}");
   0
+}
+
+// The three-way unsigned compare the retired `ucmp` method spelled: -1/0/1
+// in unsigned order, the Cmp sign convention, over the u32/u64 words.
+fn cmp3u32(a: i32, b: i32) -> i32 {
+  let ua = a as u32;
+  let ub = b as u32;
+  if ua < ub {
+    0 - 1
+  } else if ua > ub {
+    1
+  } else {
+    0
+  }
+}
+
+fn cmp3u64(a: i64, b: i64) -> i32 {
+  let ua = a as u64;
+  let ub = b as u64;
+  if ua < ub {
+    0 - 1
+  } else if ua > ub {
+    1
+  } else {
+    0
+  }
 }

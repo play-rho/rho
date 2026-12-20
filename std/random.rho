@@ -14,7 +14,7 @@
 /// THE STREAM IS FIXED: the same seed yields the same value sequence in
 /// every rho program, on every host, forever (a property floating-point or
 /// host-random implementations cannot offer). Logical right shifts are the
-/// compiler's `x.shr_u(k)` intrinsic (one wasm instruction); left rotations
+/// `x as u64 >> k` (one wasm instruction, zeros in); left rotations
 /// are `x.rotl(k)`. No global state exists (rho has none): the state
 /// travels as a value.
 ///
@@ -155,18 +155,21 @@ fn xoM2() -> i64 {
 // then two xor-multiply passes and a final xor-shift. Stepping the
 // sequence means advancing the counter by the gamma (see the seeding law
 // in the module header); this function is the value at one counter. The
-// right shifts are the logical kind (shr_u), per the module header.
+// right shifts are the logical kind (`as u64 >> k`, zeros in), per the module header.
 /// The splitmix64 OUTPUT for the counter value `state`: one gamma step
-/// plus the xor-multiply passes. Logical right shifts (shr_u), per the
+/// plus the xor-multiply passes. Logical right shifts (`as u64 >> k`), per the
 /// module header's seeding law.
 pub fn splitmix64(state: i64) -> i64 {
   let mut z = state + xoGamma();
-  z ^= z.shr_u(30);
-  z = z * xoM1();
-  z ^= z.shr_u(27);
-  z = z * xoM2();
-  z ^= z.shr_u(31);
-  z
+  let mut w = z as u64;
+  w ^= w >> 30;
+  z = w as i64 * xoM1();
+  w = z as u64;
+  w ^= w >> 27;
+  z = w as i64 * xoM2();
+  w = z as u64;
+  w ^= w >> 31;
+  w as i64
 }
 
 // ------------------------------------------------------- the generator --
@@ -232,7 +235,7 @@ pub fn nextXo(state: Xo) -> (Xo, i64) {
 /// reference computing (bits >> 11) * 2^-53 reproduces it bit-for-bit.
 pub fn nextF64(state: Xo) -> (Xo, f64) {
   let p = nextXo(state);
-  let bits = p.1.shr_u(11);
+  let bits = (p.1 as u64 >> 11) as i64;
   let pair = (p.0, bits as f64 * (1.0 / 9007199254740992.0));
   pair
 }
@@ -242,19 +245,21 @@ pub fn nextF64(state: Xo) -> (Xo, f64) {
 // The high 64 bits of the UNSIGNED 64x64 product a * b, assembled from
 // 32-bit halves (rho has no 128-bit type): every piece below is exact in
 // wrapping i64, and the sum is the exact high word modulo 2^64. The halves
-// above bit 32 are shr_u extractions (the unsigned view).
+// above bit 32 are unsigned extractions (`as u64 >> 32`).
 fn xoMulHi(a: i64, b: i64) -> i64 {
+  let aw = a as u64;
+  let bw = b as u64;
   let a0 = a & 0xFFFFFFFF;
-  let a1 = a.shr_u(32);
+  let a1 = (aw >> 32) as i64;
   let b0 = b & 0xFFFFFFFF;
-  let b1 = b.shr_u(32);
+  let b1 = (bw >> 32) as i64;
   let lh = a0 * b1;
   let hl = a1 * b0;
   let hh = a1 * b1;
   // The parts of the low 64 that carry past bit 63 ride in `mid >> 32`
   // (mid is at most 2 * (2^32 - 1), so the carry is a single bit).
   let mid = (hl & 0xFFFFFFFF) + (lh & 0xFFFFFFFF);
-  hh + hl.shr_u(32) + lh.shr_u(32) + (mid >> 32)
+  hh + (hl as u64 >> 32) as i64 + (lh as u64 >> 32) as i64 + (mid >> 32)
 }
 
 // 2^64 mod r for 1 <= r <= 2^63: i64.MIN % r is -(2^63 mod r) (the

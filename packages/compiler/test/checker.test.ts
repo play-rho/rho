@@ -1470,7 +1470,7 @@ describe("checker: expression diagnostics are pinned", () => {
   it("a default-typed integer literal too big for i32 names the fix", () => {
     expectCheckerError(
       "fn main() { let x = 99999999999; }",
-      "integer literal 99999999999 does not fit in i32 (-2147483648..2147483647); add an 'i64' suffix or annotate the type",
+      "integer literal 99999999999 does not fit in i32 (-2147483648..2147483647); '99999999999u64' spells the value as u64",
     );
   });
 
@@ -1666,7 +1666,7 @@ describe("checker: literal spellings rejected at the checker are pinned", () => 
     // is what the user sees.
     expectLiteralError(
       "fn main() -> i32 { let x = 0o17; return 0; }",
-      "unknown numeric literal suffix 'o17'; numeric suffixes are i32, i64, u32, f32, f64 and byte",
+      "unknown numeric literal suffix 'o17'; numeric suffixes are i32, i64, u32, u64, u16, i8, i16, f32, f64 and byte",
       "E0004",
     );
   });
@@ -1684,7 +1684,7 @@ describe("checker: literal spellings rejected at the checker are pinned", () => 
     // tells the user how to widen it.
     expectLiteralError(
       "fn main() -> i32 { let x = 4294967296; return 0; }",
-      "integer literal 4294967296 does not fit in i32 (-2147483648..2147483647); add an 'i64' suffix or annotate the type",
+      "integer literal 4294967296 does not fit in i32 (-2147483648..2147483647); '4294967296u64' spells the value as u64",
       "E0200",
     );
     // With an i64 context the literal adapts; only past the i64 window is it

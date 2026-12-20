@@ -928,54 +928,6 @@ export const I64_METHODS: readonly BuiltinMethodSpec[] = [
     documentation:
       "Reverse the receiver's eight bytes (bit-exact permutation, never traps): `0x0001020304050607i64.byteswap()` is `0x0706050403020100`. No single wasm instruction exists, so the lowering expands a fixed rotate-and-mask pair.",
   },
-  {
-    name: "udiv",
-    signature: "fn udiv(y: i64) -> i64",
-    documentation:
-      "Divide reading BOTH operands as unsigned bit patterns (a negative i64 behaves as 2^64 + x). Traps ONLY on a zero divisor — with the same file:line:col trap record `/` fills; the signed `MIN / -1` corner does not exist unsigned.",
-  },
-  {
-    name: "urem",
-    signature: "fn urem(y: i64) -> i64",
-    documentation:
-      "Remainder reading BOTH operands as unsigned bit patterns. Traps ONLY on a zero divisor, exactly like udiv.",
-  },
-  {
-    name: "shr_u",
-    signature: "fn shr_u(y: i64) -> i64",
-    documentation:
-      "Shift the bit pattern right, zeros in (one `i64.shr_u` instruction) — the unsigned view `>>` gives only on `byte`. Counts wrap by the width like the rotates (wasm masks the count): `shr_u(x, 64)` is `x` and `shr_u(x, 65)` is `shr_u(x, 1)`; a negative receiver shifts as its unsigned bit pattern.",
-  },
-  {
-    name: "ult",
-    signature: "fn ult(y: i64) -> bool",
-    documentation:
-      "True when the receiver is SMALLER reading BOTH operands as unsigned bit patterns (one `i64.lt_u` instruction) — `(0 - 1i64).ult(0i64)` is false, where the signed `<` says -1 < 0. Length words, hash keys and bit patterns order through this, never through the signed operators.",
-  },
-  {
-    name: "ule",
-    signature: "fn ule(y: i64) -> bool",
-    documentation:
-      "Unsigned `<=` over the bit patterns (one `i64.le_u` instruction), exactly like ult with ties answering true.",
-  },
-  {
-    name: "ugt",
-    signature: "fn ugt(y: i64) -> bool",
-    documentation:
-      "Unsigned `>` over the bit patterns (one `i64.gt_u` instruction) — `(0 - 1i64).ugt(0i64)` is true: 2^64 - 1 is greater than 0.",
-  },
-  {
-    name: "uge",
-    signature: "fn uge(y: i64) -> bool",
-    documentation:
-      "Unsigned `>=` over the bit patterns (one `i64.ge_u` instruction), exactly like ugt with ties answering true.",
-  },
-  {
-    name: "ucmp",
-    signature: "fn ucmp(y: i64) -> i32",
-    documentation:
-      "Three-way compare in unsigned order: -1 when the receiver is smaller as a bit pattern, 0 when equal, 1 when larger — the same sign convention the `Cmp` trait's `cmp` returns, so `a.ucmp(b) < 0` reads like the user-type spelling. The lowering is the branchless `ugt - ult` (three instructions, no branches, no traps).",
-  },
 ];
 
 /**
@@ -1059,54 +1011,6 @@ export const I32_METHODS: readonly BuiltinMethodSpec[] = [
     signature: "fn byteswap() -> i32",
     documentation:
       "Reverse the receiver's four bytes (bit-exact permutation, never traps): `0x12345678i32.byteswap()` is `0x78563412`. No single wasm instruction exists, so the lowering expands a fixed rotate-and-mask pair.",
-  },
-  {
-    name: "udiv",
-    signature: "fn udiv(y: i32) -> i32",
-    documentation:
-      "Divide reading BOTH operands as unsigned bit patterns (a negative i32 behaves as 2^32 + x). Traps ONLY on a zero divisor — with the same file:line:col trap record `/` fills; the signed `MIN / -1` corner does not exist unsigned.",
-  },
-  {
-    name: "urem",
-    signature: "fn urem(y: i32) -> i32",
-    documentation:
-      "Remainder reading BOTH operands as unsigned bit patterns. Traps ONLY on a zero divisor, exactly like udiv.",
-  },
-  {
-    name: "shr_u",
-    signature: "fn shr_u(y: i32) -> i32",
-    documentation:
-      "Shift the bit pattern right, zeros in (one `i32.shr_u` instruction) — the unsigned view `>>` gives only on `byte`. Counts wrap by the width like the rotates (wasm masks the count): `shr_u(x, 32)` is `x` and `shr_u(x, 33)` is `shr_u(x, 1)`; a negative receiver shifts as its unsigned bit pattern.",
-  },
-  {
-    name: "ult",
-    signature: "fn ult(y: i32) -> bool",
-    documentation:
-      "True when the receiver is SMALLER reading BOTH operands as unsigned bit patterns (one `i32.lt_u` instruction) — `(0 - 1).ult(0)` is false, where the signed `<` says -1 < 0. Sort keys, CRCs and hash words order through this, never through the signed operators.",
-  },
-  {
-    name: "ule",
-    signature: "fn ule(y: i32) -> bool",
-    documentation:
-      "Unsigned `<=` over the bit patterns (one `i32.le_u` instruction), exactly like ult with ties answering true.",
-  },
-  {
-    name: "ugt",
-    signature: "fn ugt(y: i32) -> bool",
-    documentation:
-      "Unsigned `>` over the bit patterns (one `i32.gt_u` instruction) — `(0 - 1).ugt(0)` is true: 4294967295 is greater than 0.",
-  },
-  {
-    name: "uge",
-    signature: "fn uge(y: i32) -> bool",
-    documentation:
-      "Unsigned `>=` over the bit patterns (one `i32.ge_u` instruction), exactly like ugt with ties answering true.",
-  },
-  {
-    name: "ucmp",
-    signature: "fn ucmp(y: i32) -> i32",
-    documentation:
-      "Three-way compare in unsigned order: -1 when the receiver is smaller as a bit pattern, 0 when equal, 1 when larger — the same sign convention the `Cmp` trait's `cmp` returns, so `a.ucmp(b) < 0` reads like the user-type spelling. The lowering is the branchless `ugt - ult` (three instructions, no branches, no traps).",
   },
 ];
 

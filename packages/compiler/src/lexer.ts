@@ -180,7 +180,7 @@ function isWhitespace(ch: number): boolean {
 }
 
 /** Every numeric literal suffix of the language; none is a prefix of another. */
-const NUMERIC_SUFFIXES: readonly string[] = ["byte", "f32", "f64", "i32", "i64", "u32"];
+const NUMERIC_SUFFIXES: readonly string[] = ["byte", "f32", "f64", "i32", "i64", "u32", "u64", "u16", "i8", "i16"];
 
 /**
  * The numeric suffix (`byte`, `f32`, `f64`, `i32`, `i64`, `u32`) beginning at
@@ -593,7 +593,11 @@ export function tokenize(
       const suffix = source.slice(suffixStart, pos);
       if (suffix === "f32" || suffix === "f64") {
         isFloat = true;
-      } else if (suffix !== "i32" && suffix !== "i64" && suffix !== "u32" && suffix !== "byte") {
+      } else if (
+        suffix !== "i32" && suffix !== "i64" && suffix !== "u32" &&
+        suffix !== "u64" && suffix !== "u16" && suffix !== "i8" &&
+        suffix !== "i16" && suffix !== "byte"
+      ) {
         // A radix prefix with no digits (`0x;`, `0xg`, `0b;`, either letter
         // case) reaches the suffix scan wearing the prefix letter as a
         // "suffix": the truth is the missing digits, so the radix voice
@@ -616,7 +620,7 @@ export function tokenize(
         } else {
           pushDiag(
             makeError(
-              `unknown numeric literal suffix '${suffix}'; numeric suffixes are i32, i64, u32, f32, f64 and byte`,
+              `unknown numeric literal suffix '${suffix}'; numeric suffixes are i32, i64, u32, u64, u16, i8, i16, f32, f64 and byte`,
               makeSpan(suffixStart, pos),
               "E0004",
             ),

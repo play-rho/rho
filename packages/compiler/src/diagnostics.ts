@@ -181,11 +181,11 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     family: "literal suffixes",
     summary: "unknown numeric literal suffix",
     cause:
-      "a numeric literal carries a suffix the compiler does not allocate — the numeric suffixes are i32, i64, u32, f32, f64 and byte",
+      "a numeric literal carries a suffix the compiler does not allocate — the numeric suffixes are i32, i64, u32, u64, u16, i8, i16, f32, f64 and byte",
     fix: "use one of the allocated suffixes (`5i64`, `1.5f32`, `255byte`, `5u32`) or drop the suffix",
     example:
-      "unknown numeric literal suffix 'u64'; numeric suffixes are i32, i64, u32, f32, f64 and byte",
-    repro: { source: "fn main() -> i32 { let x = 5u64; 0 }" },
+      "unknown numeric literal suffix 'u128'; numeric suffixes are i32, i64, u32, u64, u16, i8, i16, f32, f64 and byte",
+    repro: { source: "fn main() -> i32 { let x = 5u128; 0 }" },
   },
   {
     code: "E0005",

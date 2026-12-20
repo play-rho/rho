@@ -82,7 +82,7 @@ export function exportRows(abi: RhoAbi | undefined): ExportRow[] {
 }
 
 /** How a parameter type asks to be edited, and what the wasm side expects. */
-export type ScalarInputKind = "integer" | "float" | "byte" | "u32" | "char" | "boolean" | "unsupported";
+export type ScalarInputKind = "integer" | "float" | "byte" | "u32" | "u64" | "u16" | "i8" | "i16" | "char" | "boolean" | "unsupported";
 
 /** Classify one boundary type name for input rendering and validation. */
 export function scalarInputKind(type: string): ScalarInputKind {
@@ -97,6 +97,14 @@ export function scalarInputKind(type: string): ScalarInputKind {
       return "byte";
     case "u32":
       return "u32";
+    case "u64":
+      return "u64";
+    case "u16":
+      return "u16";
+    case "i8":
+      return "i8";
+    case "i16":
+      return "i16";
     case "char":
       return "char";
     case "bool":
@@ -162,6 +170,28 @@ export function parseScalarArgument(type: string, text: string): ParsedArgument 
       const value = Number(input);
       if (!Number.isSafeInteger(value) || value < 0 || value > 4294967295) {
         return { ok: false, message: "out of u32 range (0 to 4294967295)" };
+      }
+      return { ok: true, value };
+    }
+    case "u64": {
+      // The UNSIGNED reading as a bigint: 0..2^64-1. Values that fit a safe
+      // integer number cross as one (the boundary's number leg); anything
+      // wider stays a bigint, which BigInt reads exactly.
+      if (!INTEGER_TEXT.test(input)) return { ok: false, message: "not an integer" };
+      const value = BigInt(input);
+      if (value < 0n || value > 18446744073709551615n) {
+        return { ok: false, message: "out of u64 range (0 to 18446744073709551615)" };
+      }
+      return { ok: true, value: value <= Number.MAX_SAFE_INTEGER ? Number(value) : value };
+    }
+    case "u16":
+    case "i8":
+    case "i16": {
+      if (!INTEGER_TEXT.test(input)) return { ok: false, message: "not an integer" };
+      const value = Number(input);
+      const [lo, hi] = type === "u16" ? [0, 65535] : type === "i8" ? [-128, 127] : [-32768, 32767];
+      if (!Number.isSafeInteger(value) || value < lo || value > hi) {
+        return { ok: false, message: `out of ${type} range (${lo} to ${hi})` };
       }
       return { ok: true, value };
     }

@@ -242,11 +242,11 @@ impl Encoder {
   /// Append the unsigned LEB128 of `v`'s bit pattern — always minimal:
   /// zero is one byte, 2^64-1 (the all-ones pattern) is ten.
   pub fn rawUvarint(mut self, v: i64) {
-    let mut x = v;
+    let mut x = v as u64;
     let mut more = true;
     while more {
-      let b = x & 0x7F;
-      x = x.shr_u(7);
+      let b = x & 0x7Fu64;
+      x = x >> 7;
       if x == 0 {
         self.w.writeByte(b as i32);
         more = false;
@@ -907,10 +907,10 @@ impl Decoder {
 /// Prints `1 1 2 10` — the width ladder's ends.
 pub fn uvarintLen(v: i64) -> i32 {
   let mut n = 1;
-  let mut x = v.shr_u(7);
+  let mut x = v as u64 >> 7;
   while x != 0 {
     n += 1;
-    x = x.shr_u(7);
+    x = x >> 7;
   }
   n
 }

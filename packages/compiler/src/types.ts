@@ -635,14 +635,25 @@ export function isNumeric(type: RhoType): boolean {
       type.name === "f32" ||
       type.name === "f64" ||
       type.name === "byte" ||
-      type.name === "u32")
+      type.name === "u32" ||
+      type.name === "u16" ||
+      type.name === "u64" ||
+      type.name === "i8" ||
+      type.name === "i16")
   );
 }
 
 export function isIntLike(type: RhoType): boolean {
   return (
     type.kind === "prim" &&
-    (type.name === "i32" || type.name === "i64" || type.name === "byte" || type.name === "u32")
+    (type.name === "i32" ||
+      type.name === "i64" ||
+      type.name === "byte" ||
+      type.name === "u32" ||
+      type.name === "u16" ||
+      type.name === "u64" ||
+      type.name === "i8" ||
+      type.name === "i16")
   );
 }
 
@@ -1184,6 +1195,10 @@ export class TypeContext {
       ["bool", "i32", false],
       ["byte", "i32", false],
       ["u32", "i32", false],
+      ["u16", "i32", false],
+      ["u64", "i64", false],
+      ["i8", "i32", false],
+      ["i16", "i32", false],
       ["char", "i32", false],
       ["string", "i32", true],
       ["unit", "none", false],
@@ -1232,6 +1247,22 @@ export class TypeContext {
   /** The 32-bit unsigned primitive: an i32 local read as a bit pattern. */
   get u32(): PrimType {
     return this.prim("u32");
+  }
+  /** The 16-bit unsigned primitive: an i32 local, masked to 0..65535. */
+  get u16(): PrimType {
+    return this.prim("u16");
+  }
+  /** The 64-bit unsigned primitive: an i64 local read as a bit pattern. */
+  get u64(): PrimType {
+    return this.prim("u64");
+  }
+  /** The 8-bit signed primitive: an i32 local, sign-extended after every op. */
+  get i8(): PrimType {
+    return this.prim("i8");
+  }
+  /** The 16-bit signed primitive: an i32 local, sign-extended after every op. */
+  get i16(): PrimType {
+    return this.prim("i16");
   }
   get char(): PrimType {
     return this.prim("char");

@@ -478,11 +478,11 @@ describe("while-condition inversion: the inverted shapes", () => {
       fn main() -> i32 {
         let mut xs: Array[i32] = Array.new();
         xs.push(3);
-        let mut i: i32 = 0;
+        let mut i: u32 = 0u32;
         let mut t: i32 = 0;
-        while i.ult(xs.get(0)) {
+        while i < (xs.get(0) as u32) {
           t += 1;
-          i += 1;
+          i += 1u32;
         }
         return t;
       }

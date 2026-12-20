@@ -251,7 +251,10 @@ Landed: the cast table total over the numeric types; `std/math` with stated ulp
 bounds; the bit intrinsics (`rotl`/`rotr`/`clz`/`ctz`/`popcount`/`byteswap`) and
 the unsigned views on `i32`/`i64` (`udiv`/`urem`, `shr_u`, and the unsigned
 ordering methods `ult`/`ule`/`ugt`/`uge` — one wasm comparison instruction each
-— with the three-way `ucmp` under the `Cmp` sign convention),
+— with the three-way `ucmp` under the `Cmp` sign convention; the whole view
+family retired when the unsigned word types landed — the unsigned reading is
+the `/ % >> < <= > >=` operators on `u32`/`u64`, and `x.ult(y)` is a pointed
+error naming them),
 `std/bits` readers/writers and `bytesio`'s endian loads/stores; `checked_*`
 methods answering `Option` and `std/checked`'s wrapping/saturating families;
 exact float remainder, min/max with the NaN law, floor/ceil/trunc/nearest,
@@ -267,13 +270,6 @@ Remaining:
 
 **Numbers**
 
-- Unsigned and narrow integer types (`u16`, `u32`, `u64`, signed 8- and 16-bit)
-  with correct wrap, shift and conversion rules. The unsigned bit views and
-  ordering are methods on `i32`/`i64` today (`udiv`/`urem`, `shr_u`,
-  `ult`/`ule`/`ugt`/`uge`/`ucmp` — a bit pattern orders through the unsigned
-  comparison instructions, and `u32Decimal`/`u64Decimal` in `std/bits` print
-  one): what remains here is the real types, a type-table row,
-  literal suffixes and the `as` matrix over wasm ops that already exist.
 - Debug builds that trap on integer overflow.
 - Bit-field extract/insert intrinsics, if codec work shows the shift-and-mask
   pattern hot.

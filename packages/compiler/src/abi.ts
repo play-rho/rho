@@ -317,12 +317,15 @@ export interface RhoAbi {
 /**
  * The boundary scalar row of the value-mapping table: a rho
  * boundary scalar name → the TypeScript type a generated declaration spells
- * it with. `i32`, `f32`, `f64`, `byte`, `u32` and `char` are numbers — a
- * `char` is its Unicode scalar value by default, with a per-export
- * configuration mapping it to a one-character string where the glue flavor
- * applies it, and a `u32` is its UNSIGNED decimal reading (0..4294967295;
- * the all-ones word comes back 4294967295, never -1) —
- * `i64` is exact as `bigint`, `bool` is `boolean`, and the unit type — which
+ * it with. `i32`, `f32`, `f64`, `byte`, `u32`, `u16`, `i8`, `i16` and
+ * `char` are numbers — a `char` is its Unicode scalar value by default,
+ * with a per-export configuration mapping it to a one-character string
+ * where the glue flavor applies it, a `u32` is its UNSIGNED decimal
+ * reading (0..4294967295; the all-ones word comes back 4294967295, never
+ * -1), and a `u16` its 0..65535 reading —
+ * `i64` and `u64` are exact as `bigint` (a `u64` is its UNSIGNED decimal
+ * reading, 0..2^64-1; the all-ones word comes back 18446744073709551615n,
+ * never -1n), `bool` is `boolean`, and the unit type — which
  * never appears as a recorded result, the section simply omits it — maps to
  * `void` where a declaration needs a return type. The rich kinds (`string`,
  * `bytes`, `array-byte`) have their own row in `RHO_RICH_TS_TYPES`; anything
@@ -335,6 +338,10 @@ export const RHO_SCALAR_TS_TYPES: Readonly<Record<string, string>> = {
   f64: "number",
   byte: "number",
   u32: "number",
+  u16: "number",
+  u64: "bigint",
+  i8: "number",
+  i16: "number",
   char: "number",
   i64: "bigint",
   bool: "boolean",
