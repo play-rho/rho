@@ -786,6 +786,177 @@ function renderStyleMd(markdown) {
   return out.join("\n");
 }
 
+/* The ABI spec renderer: spec/abi.md, a strict markdown subset         */
+/* -------------------------------------------------------------------- */
+
+/**
+ * Render the repository's ABI specification to the /docs/spec/abi page's
+ * body from spec/abi.md. The document is a fixed markdown subset — `##
+ * Chapter {#slug}` headings (the h2 sections the sidebar TOC lists),
+ * bullets and plain paragraphs, pipe tables with a header row, `text`
+ * fenced blocks, and inline code, bold and italics, with backslash escapes
+ * for the characters a table cell or declaration carries literally (`\|`,
+ * `\<`, `\>`) — and the renderer fails the build on anything outside it
+ * rather than guessing, exactly like the style-guide renderer. The `# `
+ * document title is skipped: the page's own head (the bilingual chrome)
+ * names the spec.
+ */
+function renderAbiMd(markdown) {
+  const inlineMd = (text) =>
+    esc(text.replace(/\\([|<>])/g, "$1"))
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+
+  // One table row's cells: split on the pipes the escaping left literal.
+  const cellsOf = (row) =>
+    row
+      .replace(/\\\|/g, "\u0000")
+      .split("|")
+      .slice(1, -1)
+      .map((cell) => cell.replace(/\u0000/g, "|").trim());
+
+  const out = [];
+  let section = false; // the lead paragraph renders before the first chapter
+  let inList = false;
+  let paragraph = null; // { text, lead } | null
+  let table = null; // { header: cells[], rows: cells[][] } | null
+  let fence = null; // { lines: string[] } | null
+  let match;
+
+  const endList = () => {
+    if (inList) out.push(`  </ul>`);
+    inList = false;
+  };
+  const endParagraph = () => {
+    if (paragraph !== null) {
+      out.push(
+        paragraph.lead
+          ? `    <p class="release-intro">${inlineMd(paragraph.text)}</p>`
+          : `    <p>${inlineMd(paragraph.text)}</p>`,
+      );
+      paragraph = null;
+    }
+  };
+  const endTable = () => {
+    if (table !== null) {
+      out.push(`          <div class="table-scroll">`);
+      out.push(`            <table class="spec-table">`);
+      out.push(`              <thead>`);
+      out.push(
+        `                <tr>${table.header.map((cell) => `<th scope="col">${inlineMd(cell)}</th>`).join("")}</tr>`,
+      );
+      out.push(`              </thead>`);
+      out.push(`              <tbody>`);
+      for (const row of table.rows) {
+        out.push(`                <tr>${row.map((cell) => `<td>${inlineMd(cell)}</td>`).join("")}</tr>`);
+      }
+      out.push(`              </tbody>`);
+      out.push(`            </table>`);
+      out.push(`          </div>`);
+      table = null;
+    }
+  };
+  const endFence = () => {
+    if (fence !== null) {
+      out.push(`    <pre class="spec-pre"><code>${esc(fence.lines.join("\n"))}</code></pre>`);
+      fence = null;
+    }
+  };
+  const endAll = () => {
+    endFence();
+    endTable();
+    endParagraph();
+    endList();
+  };
+
+  for (const raw of markdown.split("\n")) {
+    if (fence !== null) {
+      if (raw.trim() === "```") endFence();
+      else fence.lines.push(raw);
+      continue;
+    }
+    const line = raw.trimEnd();
+    if (line.trim() === "") {
+      endAll();
+      continue;
+    }
+    const trimmed = line.trim();
+    if (trimmed.startsWith("```")) {
+      endTable();
+      endParagraph();
+      endList();
+      if (trimmed !== "```text") {
+        throw new Error(`spec/abi.md carries a fence the ABI renderer does not implement: '${trimmed}'`);
+      }
+      fence = { lines: [] };
+      continue;
+    }
+    if (trimmed.startsWith("|")) {
+      endParagraph();
+      endList();
+      const cells = cellsOf(trimmed);
+      if (table === null) {
+        table = { header: cells, rows: [] };
+      } else if (table.rows.length === 0 && cells.every((cell) => /^-{3,}$/.test(cell))) {
+        // The header separator row: consumed, never rendered.
+      } else {
+        if (cells.length !== table.header.length) {
+          throw new Error(
+            `spec/abi.md carries a table row of ${cells.length} cells under a ${table.header.length}-cell header`,
+          );
+        }
+        table.rows.push(cells);
+      }
+      continue;
+    }
+    if ((match = /^## (.+)$/.exec(trimmed)) !== null) {
+      endAll();
+      const explicit = /^(.*?)\s*\{#([a-z0-9-]+)\}$/.exec(match[1]);
+      const name = explicit === null ? match[1] : explicit[1];
+      const id =
+        explicit === null
+          ? `s-${name.toLowerCase().replaceAll(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-")}`
+          : `s-${explicit[2]}`;
+      out.push(`<section class="spec-section" id="${id}">`);
+      out.push(`  <h2>${inlineMd(name)}</h2>`);
+      section = true;
+      continue;
+    }
+    if (trimmed.startsWith("# ") && !trimmed.startsWith("## ")) {
+      continue; // the document title: the page head names it bilingually
+    }
+    if (trimmed.startsWith("#")) {
+      throw new Error(`spec/abi.md carries a heading the ABI renderer does not implement: '${trimmed}'`);
+    }
+    if ((match = /^- (.+)$/.exec(trimmed)) !== null) {
+      endTable();
+      endParagraph();
+      if (!inList) {
+        out.push(`  <ul>`);
+        inList = true;
+      }
+      out.push(`    <li>${inlineMd(match[1])}</li>`);
+      continue;
+    }
+    // A continuation line folds into the bullet it sits under, or into the
+    // open paragraph; otherwise it opens one (the lead paragraph before the
+    // first chapter renders in the changelog intro's dress).
+    endTable();
+    const last = out[out.length - 1];
+    if (inList && last !== undefined && last.startsWith(`    <li>`)) {
+      out[out.length - 1] = last.replace(/<\/li>$/, ` ${inlineMd(trimmed)}</li>`);
+    } else if (paragraph !== null) {
+      paragraph.text += ` ${trimmed}`;
+    } else {
+      paragraph = { text: trimmed, lead: !section };
+    }
+  }
+  endAll();
+  if (!section) throw new Error("spec/abi.md carries no chapter heading");
+  return out.join("\n");
+}
+
 /* ------------------------------------------------------------------ */
 /* The std reference: the index, the per-unit pages and the api page   */
 /* ------------------------------------------------------------------ */
@@ -1599,12 +1770,21 @@ const DOCS_ORDER = [
     // and pager cell climb one level to /docs/spec/, its section
     // neighbors two.
     prev: { key: "nav.spec", href: "../" },
+    next: { key: "nav.abi", href: "../abi/" },
+  },
+  {
+    page: "spec/abi",
+    key: "nav.abi",
+    // The ABI page sits three deep (docs/spec/abi/) like its style-guide
+    // sibling: its spec crumb and pager cell climb one level to
+    // /docs/spec/, its section neighbors two.
+    prev: { key: "nav.style", href: "../" },
     next: { key: "nav.interop", href: "../../interop/" },
   },
   {
     page: "interop",
     key: "nav.interop",
-    prev: { key: "nav.style", href: "../spec/style/" },
+    prev: { key: "nav.abi", href: "../spec/abi/" },
     next: { key: "nav.examples", href: "../examples/" },
   },
   { page: "examples", key: "nav.examples", prev: { key: "nav.interop", href: "../interop/" }, next: undefined },
@@ -2642,6 +2822,50 @@ writeFileSync(
   `${JSON.stringify({ mainClass: "", body: styleBody })}\n`,
 );
 
+/* The ABI page (/docs/spec/abi): spec/abi.md rendered into the page's
+   body, headed by the same page-head shape the style page uses. The
+   head's copy (eyebrow, title, lede) is bilingual — the keys live in
+   ABI_COPY; the body is English. The page wears the style page's docs
+   dress (the docs-layout grid, the docs-toc sidebar, the docs-body
+   column) and the section's chrome as everywhere in the section:
+   breadcrumb ahead of the head, prev/next pager behind the body, a
+   sidebar TOC generated from the rendered chapters. */
+const ABI_LEDE_EN =
+  'The compiled module\'s contract, ported from the repository\'s <code>spec/abi.md</code>: the <code>rho_abi</code> section\'s grammar, the memory and heap layout, the boundary value table and the loading paths — every chapter\'s claims checked against the artifacts, and the section grammar proven by <code>tools/abi-conformance.test.mjs</code>.';
+const abiOrder = DOCS_ORDER.find((entry) => entry.page === "spec/abi");
+const abiRenderedEn = renderAbiMd(readFileSync(join(REPO, "spec", "abi.md"), "utf8"));
+const abiTocEn = tocEntriesFromSections(abiRenderedEn, "spec-section", { keyed: false });
+const abiBody =
+  breadcrumbHtml([
+    { key: "nav.group.docs", href: "../../" },
+    { key: "nav.spec", href: "../" },
+    { key: abiOrder.key },
+  ]) +
+  `\n` +
+  `    <section class="page-head">\n` +
+  `      <div class="wrap">\n` +
+  `        <p class="eyebrow" data-i18n="abi.eyebrow">The ABI</p>\n` +
+  `        <h1 data-i18n-html="abi.head">The compiled module's contract, <em>rho-abi-1</em></h1>\n` +
+  `        <p class="lede" data-i18n-html="abi.lede">${ABI_LEDE_EN}</p>\n` +
+  `        <div class="actions">\n` +
+  `          <a class="btn" href="../" data-i18n="abi.back">The language overview →</a>\n` +
+  `          <a class="btn" href="../../../playground/" data-i18n="nav.playground">Playground</a>\n` +
+  `        </div>\n` +
+  `      </div>\n` +
+  `    </section>\n` +
+  `\n` +
+  styleRegionOf(abiTocEn) +
+  `\n` +
+  abiRenderedEn +
+  `\n      </div>\n    </div>\n` +
+  `\n` +
+  docsPagerHtml(abiOrder.prev, abiOrder.next);
+
+writeFileSync(
+  join(GENERATED, "spec-abi.json"),
+  `${JSON.stringify({ mainClass: "", body: abiBody })}\n`,
+);
+
 /* The spec overview page: the canonical payload (/docs/spec/, the pages
    map's "spec" row, written by the generic loop with the docs chrome at
    the section's canonical depth) and the /spec alias payload the plan's
@@ -2674,6 +2898,7 @@ const SPEC_ALIAS_REWRITES = [
   ['href="../../playground/', 'href="../playground/'],
   ['href="../guide/"', 'href="../docs/guide/"'],
   ['href="./style/"', 'href="../docs/spec/style/"'],
+  ['href="./abi/"', 'href="../docs/spec/abi/"'],
   ['href="../examples/"', 'href="../docs/examples/"'],
 ];
 function rewriteForSpecAlias(html) {

@@ -25,6 +25,7 @@ export default [
   route("docs/cheatsheet", "pages/cheatsheet.tsx"),
   route("docs/spec", "pages/spec.tsx"),
   route("docs/spec/style", "pages/spec-style.tsx"),
+  route("docs/spec/abi", "pages/spec-abi.tsx"),
   route("docs/interop", "pages/interop.tsx"),
   route("docs/examples", "pages/examples.tsx"),
   // The alias, not a redirect: /spec/ serves the language overview from

@@ -5099,6 +5099,26 @@ body:has(.pg-app) .pg-panel-view.pg-stdin:focus-within {
   box-shadow: var(--shadow-sm);
 }
 
+/* The ABI page's grammar blocks (renderAbiMd's fenced text): the code
+   card's dress without its card chrome — the docs-body column, the mono
+   face, the shared surface — so the section grammar reads as the prose's
+   own figure. */
+.docs-body .spec-pre {
+  margin: 16px 0 20px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-x: auto;
+}
+
+.docs-body .spec-pre code {
+  font-family: var(--mono);
+  font-size: 0.86rem;
+  line-height: 1.55;
+  white-space: pre;
+}
+
 /* The spec page's tables ride the shared table-scroll frame; the cast table
    is dense, so cells keep their one-line labels at every width. */
 .spec-table th[scope="row"] {

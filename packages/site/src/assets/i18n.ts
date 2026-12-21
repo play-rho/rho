@@ -61,6 +61,8 @@ export const SHARED_COPY: Copy = {
     "nav.interop": "Interop",
     "nav.examples": "Examples",
     "nav.style": "Style",
+    // ABI52 lane: the ABI spec page joins the docs panel after style.
+    "nav.abi": "ABI",
     "nav.std": "Std",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",
@@ -146,6 +148,8 @@ export const SHARED_COPY: Copy = {
     "nav.interop": "互通",
     "nav.examples": "示例",
     "nav.style": "风格指南",
+    // ABI52 lane: appended as one contiguous block, matching the en key above.
+    "nav.abi": "ABI 规范",
     "nav.std": "标准库",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",

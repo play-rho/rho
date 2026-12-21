@@ -8,6 +8,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **spec/abi.md — the ABI as a specification, `rho-abi-1` (todo 52 phase 1)** —
+  the compiled module's contract written down against today's artifacts, in
+  eight chapters: the `rho_abi` section's grammar byte by byte (format
+  version 6, the feature and capability lists, the export and import tables,
+  the VALUE kinds with their payloads, the v4 default records, the reading
+  law's refusal behavior), the memory and heap (the low-memory map, the
+  object header's strong/weak/tag words, the 32-class free-list allocator,
+  the string/array/Bytes/Map/Set/closure layouts, the trap record's twelve
+  kinds, the shadow stack, the frame budget), types and layouts (the
+  reserved builtin tags, per-module monomorphization with mangled keys and
+  the 65536-id budget, the enum variant packing, tuples, value structs,
+  closures and dyn boxes), the boundary value table (the glue's conversion
+  law pinned cell by cell, the composite pointer protocol and its ownership
+  law), the import-object surface (today's statically whole module: WASI
+  streams subset, `rho.oom`, `rho.memory`, extern namespaces), the export
+  naming law, the host extern protocol (the built-in `rho_*` groups,
+  declare-and-bind, the borrow/alloc contract, zero as the failure report)
+  and the loading paths (plain loading first, `instantiateRho`, `rho run`,
+  the `--web` glue, the vite plugin). Versioning law: the document's major
+  tracks the compiler's major and is incompatible, minor is additive, the
+  section's format version stays its own counter (spec/versions.md), and
+  `@play-rho/core`'s version is the toolchain's (the core split itself is
+  phase 2 — the spec states the law, the artifact still embeds the runtime).
+  Where a chapter's subject is in flight (the `#[export]` entry-export
+  class, `$` link exports, the dynamic `--lib` shape, the `[host] wasi`
+  manifest tier, `abi.json`), the current law is stated and the delta named
+  in a short in-flight note. The conformance section's leg (a) is
+  implemented — `tools/abi-conformance.test.mjs` compiles a fixture program,
+  instantiates it with ONLY hand-written `wasi_snapshot_preview1` shims
+  (`fd_write`, `fd_read`, `proc_exit`, no rho package in the import object),
+  calls `main`/`_start` per the documented entry law, exercises every
+  boundary shape class (scalars, strings, a struct, an enum, Option, Result,
+  `Array[i32]`, `Array[byte]`) through the raw-pointer ownership law, asserts
+  `__rho_live_objects() === 0` after every exchange, parses the section with
+  a reader written from chapter 2's grammar (pinned field by field and
+  deep-equal against the compiler's own `readRhoAbi` — the grammar's proof:
+  a disagreement is a spec finding, fixed to the artifact), and pins the
+  reading law's refusals (a truncated payload reads as no section; a foreign
+  format version is refused by `instantiateRho` naming both numbers). Legs
+  (b) dynamic loading and (c) core-hash refusal ride the spec as pending
+  rows with their laws stated (phases 4–5). The site ports the spec:
+  `/docs/spec/abi` renders `spec/abi.md` through a dedicated strict-subset
+  renderer (chapters, tables, grammar fences — failing the build on anything
+  outside it, like the style guide's), joins the docs section's reading
+  order (nav, hub card, pager chain, prerender, search index) with bilingual
+  chrome copy, and the section's page-count pins move nine → ten.
 - **`rho bench` (the Measurement row's per-commit regression flag)** — the
   project-level entry to the wall-measurement recipe
   (lab/notes/wall-measurement-recipe.md). `rho bench [paths...]` discovers
