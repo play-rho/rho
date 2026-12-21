@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the Electron demo's smoke gate** — `pnpm test:electron` launches the real
+  Electron app hidden and proves the demo end to end: every built-in demo and
+  every new-surface probe compiles in the window and runs in the worker through
+  the Run button's path, held to its verdict (exit 0, the `ALL PINS OK` line,
+  one `ok` per file, 0 leaked objects, probe stdout byte-identical to the CLI's
+  answer, the picture canvas's center pixel present, a non-empty screenshot);
+  launch failures and missing binaries skip with their name and exit 0, a
+  harness-reported failure is always exit 1; a killed child's silenced
+  grandchild can no longer hang the run (the resolver reads `exit`, destroys
+  the streams, and a settle failsafe backs it); the leg rides `test:all`
+  between the browser legs and the soak pins.
+
 - **core.builtins in rho, `std = false` proven (todo 52, phase 3)** — the
   builtin method surface begins its move into rho source:
   `packages/core/builtins/mod.rho` carries the families a rho program can
