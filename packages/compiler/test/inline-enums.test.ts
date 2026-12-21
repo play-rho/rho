@@ -219,9 +219,11 @@ describe("inline enums: the two-layout law", () => {
     // base never enters the free lists — one compare per push body), +15
     // on the OOM-site landing (4631 → 4646: rho_alloc's site argument
     // becomes universal — one more i32.const at every call site, and the
-    // push/get/new/eq bodies this module pulls carry the extra constant) —
+    // push/get/new/eq bodies this module pulls carry the extra constant),
+    // and +1 when ABI v9 appended the build identity (4646 → 4647, an
+    // empty name being one length byte, measured on the v9 composite) —
     // and any real change to it must land as a deliberate re-pin.
-    assert.equal(result.wasm!.length, 4646);
+    assert.equal(result.wasm!.length, 4647);
     await runMain(src, 4);
   });
 

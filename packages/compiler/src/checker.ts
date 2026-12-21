@@ -137,6 +137,8 @@ export function checkModule(
     moduleHints?: ReadonlyMap<string, string>;
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
+    /** The build's constant overrides (`EmitOptions.define`); see checker/builddefine.ts. */
+    define?: Readonly<Record<string, string>>;
   },
 ): CheckResult {
   const checker = new CheckerFull(opts);

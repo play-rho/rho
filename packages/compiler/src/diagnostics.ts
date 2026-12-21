@@ -108,6 +108,12 @@ export interface DiagnosticRepro {
    * Absent: the compile carries no lint voice.
    */
   lint?: boolean;
+  /**
+   * The build's constant overrides for the repro's compile, keyed and valued
+   * exactly as `EmitOptions.define` takes them (`--set NAME=value`'s table).
+   * Absent: no overrides.
+   */
+  define?: Record<string, string>;
 }
 
 /** One allocated diagnostic code and everything the tools say about it. */
@@ -848,6 +854,23 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0233",
+    name: "build-define-mismatch",
+    phase: "type checker",
+    family: "build-time constant overrides",
+    summary:
+      "a build-time constant override whose value does not fit the constant's declared type — `--set NAME=value`, `[build.define]` or a bundler plugin's `define` naming a `const` whose type is not the one the value spells (an int constant takes an integer in its range, a float constant a decimal number, a bool constant true or false, a string constant any text; a char or aggregate constant takes no override)",
+    cause:
+      "the build's override table names a declared constant, but the value parses to a different shape than the declared type — `true` against an i32 constant, `abc` against an f64 constant, any value against a char, array, struct, tuple or enum constant — or the integer parses but does not fit the declared width (`300` against an i8 constant; an override never wraps, the value is external text and the declared type is the contract)",
+    fix: "spell a value the declared type accepts — an integer (decimal, 0x, 0o or 0b, optional sign) for an int constant, a decimal number for a float constant, `true` or `false` for a bool constant, verbatim text for a string constant — or drop the override; the message names both the constant and the offending value",
+    example:
+      "build-time override 'RELEASE' = 'true' does not fit the declared type 'i32' — the value must be an integer literal (decimal, 0x, 0o or 0b, optional sign) (E0233); spell a value the declared type accepts, or drop the override",
+    repro: {
+      source: "const RELEASE: i32 = 0;\nfn main() -> i32 { RELEASE }",
+      define: { RELEASE: "true" },
+    },
+  },
+  {
     code: "E0900",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1095,6 +1118,23 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       lint: true,
     },
   },
+  {
+    code: "W0214",
+    name: "unknown-build-define",
+    phase: "type checker",
+    family: "unknown build-time overrides",
+    summary:
+      "a build-time constant override — `--set NAME=value`, `[build.define]` or a bundler plugin's `define` — naming a constant the program does not declare: the value compiles nowhere, so the build silently misses what it asked for",
+    cause:
+      "the build's override table carries a key no `const` in the compiled program answers — a typo in the name, a constant that moved or was renamed, or a constant of another module spelled without its qualified name (the merged program's key is the constant's name as the program sees it: plain in the root file, `module.Name` for an imported unit's items)",
+    fix: "check the spelling against the constant's declaration — another module's constant is spelled qualified (`vector.SCALE`) — or drop the override; the warning names the key once and the compile succeeds with every declared constant at its own value",
+    example:
+      "build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0214); check the spelling (another module's constant is its qualified name) or drop the override",
+    repro: {
+      source: "const RELEASE: i32 = 0;\nfn main() -> i32 { RELEASE }",
+      define: { GIT_HASH: "abc123" },
+    },
+  },
 ];
 
 /**
@@ -1143,8 +1183,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0232 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information) and the next checker family takes the table's next code",
-    next: "E0233",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0233 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information, E0233 the build-time constant override family) and the next checker family takes the table's next code",
+    next: "E0234",
   },
   {
     prefix: "E03",
@@ -1170,8 +1210,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "W02",
     phase: "type checker, language server, lint command",
     purpose:
-      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0208-W0210 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0211 the driver's module-shadowing lint, and W0212 the checker's redundant-widening-cast lint, W0213 the manual-unwrap-or style lint; append-only, so the next lint family takes the table's next code",
-    next: "W0214",
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), and W0208-W0210 are `rho lint`'s documentation-coverage and manual-index-loop lints, W0211 the driver's module-shadowing lint, and W0212 the checker's redundant-widening-cast lint, W0213 the manual-unwrap-or style lint, W0214 the checker's unknown-build-time-override warning; append-only, so the next lint family takes the table's next code",
+    next: "W0215",
   },
 ];
 

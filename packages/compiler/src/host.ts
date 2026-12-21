@@ -86,9 +86,14 @@ import { missingWasmFeatures, readRhoAbiFeatures, wasmFeatureProbe } from "./fea
  * and the section mirrors the wasm export section, globals included. Both
  * moves kept every existing field in place (additive appends) and both
  * moved the counter, because an old reader's law refuses trailing bytes
- * rather than stepping over them.
+ * rather than stepping over them. 9 appended the BUILD IDENTITY — one
+ * string after the core version pair, the `EmitOptions.buildId` the build
+ * spells (a literal, the content digest, or the module-hash digest; the
+ * empty string when the build names none, the byte-identity default) — the
+ * identity field `rho run --build-info` prints, the generated glue reports
+ * and the capability page shows.
  */
-export const RHO_ABI_VERSION = 8;
+export const RHO_ABI_VERSION = 9;
 
 
 /**

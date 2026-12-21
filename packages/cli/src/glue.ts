@@ -1170,6 +1170,8 @@ export function generateGlueDeclarations(
   }
   lines.push("  /** Live heap objects — the module's exit-time leak counter. */");
   lines.push("  liveObjects(): number;");
+  lines.push("  /** The build identity the module's rho_abi section records ('' when the build named none). */");
+  lines.push("  buildId: string;");
   if (opts?.typeClasses !== undefined) {
     for (const t of opts.typeClasses) {
       lines.push(`  /** The exported type's constructor surface (\`${t.jsName}.new(...)\` — the class law, spec/abi.md chapter 5). */`);
@@ -3012,6 +3014,12 @@ export function generateGlue(
   if (hasReset) {
     emit("    reset,");
   }
+  // The build identity (rho_abi v9): the glue reports it, so an app can
+  // print or check which build it loaded — a literal, a content or
+  // module-hash digest, or "" when the build named none. Before the
+  // liveObjects line, whose spelling the vite plugin's injection anchor
+  // pins.
+  emit(`    buildId: ${JSON.stringify(abi.buildId ?? "")},`);
   emit("    liveObjects: () => M.__rho_live_objects(),");
   emit("  };");
   emit("}");

@@ -109,6 +109,7 @@ export function emitOptionsFromBuild(build: BuildConfig): EmitOptions {
     ...(build.cycleCollector === true ? { cycleCollector: true } : {}),
     ...(build.heapReset === true ? { heapReset: true } : {}),
     ...(build.staticClosures === true ? { staticClosures: true } : {}),
+    ...(build.define !== undefined ? { define: build.define } : {}),
   };
 }
 
@@ -193,6 +194,15 @@ export interface RhoHostContextOptions {
   features?: string[];
   /** DEPRECATED — the SIMD tier's old spelling; `features` decides when both appear. */
   simd?: boolean;
+  /**
+   * The integration's own build-time constant overrides (`rhoPlugin({
+   * define })`, the loaders' spelling): layered OVER the manifest's
+   * `[build.define]` per key — the host's explicit configuration wins,
+   * the way a CLI flag does. Values are the raw texts the compiler parses
+   * against each constant's declared type (E0233 on a mismatch, W0214 for
+   * a name nothing declares).
+   */
+  define?: Record<string, string>;
 }
 
 /**
@@ -265,7 +275,11 @@ export function rhoHostContextForFile(
       projectOptions: {
         scopes,
         dependencyUnits: dependencyUnitsFor(scopes),
-        ...(gated ? { build: gate } : {}),
+        // The integration's own define table (no manifest beneath it, so
+        // there is nothing to layer over — the table alone decides).
+        ...(gated || opts.define !== undefined
+          ? { build: { ...gate, ...(opts.define !== undefined ? { define: opts.define } : {}) } }
+          : {}),
       },
       web: {},
       manifestPath: null,
@@ -303,8 +317,21 @@ export function rhoHostContextForFile(
       scopes,
       dependencyUnits: dependencyUnitsFor(scopes),
       // The mode-resolved [build] (profiles layered, the explicit debug
-      // option applied), with the loader's own feature gate last.
-      build: { ...emitOptionsFromBuild(decision.base), ...(gated ? gate : {}) },
+      // option applied), with the loader's own feature gate and define
+      // table last — each the host's explicit configuration over the
+      // manifest's.
+      build: {
+        ...emitOptionsFromBuild(decision.base),
+        ...(gated ? gate : {}),
+        ...(opts.define !== undefined
+          ? {
+              define: {
+                ...(decision.base.define ?? {}),
+                ...opts.define,
+              },
+            }
+          : {}),
+      },
     },
     web: manifest.web,
     manifestPath,

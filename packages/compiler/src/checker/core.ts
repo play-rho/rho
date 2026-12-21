@@ -703,6 +703,18 @@ export class Checker {
   readonly features: readonly string[] | undefined;
 
   /**
+   * The build's constant overrides (`EmitOptions.define` — the CLI's
+   * `--set`, the manifest's `[build.define]`, a bundler plugin's `define`),
+   * keyed by the constant's merged name, valued by the raw override text.
+   * The const collection consults it: a key naming a declared constant
+   * replaces that constant's initializer with the parsed literal (a
+   * mismatch is E0233, naming both), and a key naming nothing declared is
+   * the W0214 warning after the collection. Absent: every constant keeps
+   * its source initializer.
+   */
+  readonly define: Readonly<Record<string, string>> | undefined;
+
+  /**
    * The `#[cfg]`-dropped names the project driver (or the single-file path)
    * removed before checking, keyed by the merged name a use would spell
    * (`fast`, `simd.f32x4Splat` through a dropped import, `Type.method` for a
@@ -822,6 +834,7 @@ export class Checker {
     coreRanges?: readonly { start: number; end: number }[];
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
+    define?: Readonly<Record<string, string>>;
   }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
@@ -829,6 +842,7 @@ export class Checker {
     this.coreRanges = opts?.coreRanges;
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
+    this.define = opts?.define;
   }
 
   /**

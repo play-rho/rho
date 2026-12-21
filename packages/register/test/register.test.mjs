@@ -337,7 +337,7 @@ describe("@play-rho/register", () => {
     const dist = await import(pathToFileURL(join(PACKAGE, "dist", "index.js")).href);
     assert.throws(
       () => dist.rhoRegister({ extern: "./x.mjs" }),
-      /unknown rhoRegister option 'extern' — known keys: externs, config, mode, debug, std, features, strict/,
+      /unknown rhoRegister option 'extern' — known keys: externs, config, mode, debug, std, features, define, strict/,
     );
     assert.throws(() => dist.rhoRegister({ externs: 3 }), /must be a module specifier string/);
     assert.throws(() => dist.rhoRegister({ stdRoot: "/tmp/v" }), /stdRoot.*removed/);

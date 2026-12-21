@@ -28,10 +28,16 @@ edition, and they are not the same number.
   Option/Result slot offsets, v4 added the export parameters' trailing
   defaults, v5 added the module's wasm feature set, v6 added the module's
   capability set, v7 appended the exported-type table after the import
-  table (the `#[export]` law's shape records, chapter 7), and v8 appended
+  table (the `#[export]` law's shape records, chapter 7), v8 appended
   the core version pair after the type table (the dynamic shape's identity,
   below and in chapter 9) and widened the export-kind byte with 3 (global —
-  a core provider's runtime globals ride its export table). Each of those
+  a core provider's runtime globals ride its export table), and v9 appended
+  the build identity — one string after the core version pair, the build's
+  `EmitOptions.buildId` (a literal, the content digest over source and
+  defines, the module-hash digest over the module's pre-section bytes;
+  empty when the build names none, the byte-identity default — chapter 2's
+  "two builds of one source are byte-identical" reads the identity inputs
+  as including the overrides and the build id). Each of those
   moves was additive — every existing field kept its place and meaning —
   yet each still moved the counter, because the append moves the payload's
   end and the reading law (chapter 2) has an old reader refuse rather than
@@ -97,8 +103,8 @@ LEB128 (sign-extended); an **f32**/**f64** is four/eight IEEE-754 bytes; a
 is one byte; a **bool** is one byte, 0 or 1.
 
 ```text
-section    = version compilerVersion features capabilities exports imports types coreVersion
-version    = u32                        ; the module format version (8)
+section    = version compilerVersion features capabilities exports imports types coreVersion buildId
+version    = u32                        ; the module format version (9)
 compilerVersion = name                  ; "" when the producer recorded none
 features   = u32:n name^n               ; the wasm feature tiers, canonical order
 capabilities = u32:n name^n             ; tiers first, then host groups,
@@ -114,6 +120,7 @@ import     = name name paramCount param^n hasResultByte result?
 types      = u32:n typeValue^n          ; the #[export]-annotated types (v7)
 typeValue  = structVALUE | enumVALUE    ; only the two composite kinds
 coreVersion = u32:major u32:minor       ; the core identity pair (v8)
+buildId    = name                       ; the build identity (v9), "" when none
 ```
 
 The export list mirrors the wasm export section's order; the import list is
@@ -144,11 +151,26 @@ rides the count-driven list, so it moved no format version.
 
 **The core version pair** (v8) closes the payload: two u32s, major then
 minor — the toolchain identity pair of chapter 1 that the dynamic shape's
-loader checks the offered core instance against. The payload ends at the
-minor; trailing bytes mean the section is not the one this grammar
-defines, and a conforming reader refuses it. A global export row (v8's
+loader checks the offered core instance against. A global export row (v8's
 widened kind byte 3) spells like a plumbing fn row — a u32 0 param count
 and a 0 has-result byte — so the export walk reads it unchanged.
+
+**The build identity** (v9) closes the payload: one name — the string the
+build's `EmitOptions.buildId` spelled. Three producers write it: a literal
+the host recorded (`rho build --build-id=<string>`, a git hash, a release
+tag), the content digest (SHA-256 over the compile's composite source plus
+each `define` entry in sorted-key order — `--build-id=content`), and the
+module-hash digest (SHA-256 over every byte the module carries before this
+section — `--build-id=hash`; the digest cannot describe the section that
+records it, so it is defined over the plain module's other sections, which
+also makes "the id changes the section and nothing else" hold by
+construction). A build that names none records the empty name — the
+byte-identity default, and the reason `--build-id`'s grammar spells
+`none` first. The glue reports the field on its module object
+(`buildId`), `abi.json` repeats it under `abi.buildId`, and `rho run
+--build-info` prints it (`none` for the empty string). The payload ends at
+the build identity; trailing bytes mean the section is not the one this
+grammar defines, and a conforming reader refuses it.
 
 **A VALUE** is one kind byte plus the kind's own payload. The kind byte is
 the same number chapter 7's allocator takes as its `kind` argument.
