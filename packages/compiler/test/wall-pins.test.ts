@@ -1,16 +1,22 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
+import os from "node:os";
 import {
   CALIBRATION_LOAD_FACTOR,
   CALIBRATION_REFERENCE_MS,
   KERNEL_CHECKSUM,
   KERNEL_ITERATIONS,
+  SATURATION_LOADAVG_PER_CORE,
+  calibrationRecheckSkipMessage,
   calibrationReading,
   calibrationSkipMessage,
   churnReading,
   classifyCalibration,
   skipOnLoadedMachine,
+  skipOnMidPinChurn,
+  skipOnReloadedMachine,
+  skipOnSaturatedMachine,
   skipWallPin,
   wallPinsForced,
 } from "./wall-pins.js";
@@ -167,6 +173,101 @@ describe("churn skip law (synthetic readings)", () => {
     const { t, skips } = fakeContext();
     assert.equal(skipWallPin(t, { churning: false, median: 10.2, min: 10 }), false);
     assert.equal(skips.length, 0);
+  });
+});
+
+describe("mid-pin re-validation law (synthetic readings)", () => {
+  it("the re-read skip message names the burst, both clocks, the factor and the forced-leg law", () => {
+    const message = calibrationRecheckSkipMessage(classifyCalibration(24.0, 8.0, CALIBRATION_LOAD_FACTOR));
+    assert.match(message, /mid-pin/);
+    assert.match(message, /24\.0ms/);
+    assert.match(message, /8\.0ms/);
+    assert.match(message, /3\.0x/);
+    assert.match(message, new RegExp(`guard factor ${CALIBRATION_LOAD_FACTOR}x`));
+    assert.match(message, /RHO_WALLPINS=1 cannot force/);
+  });
+
+  it("guard 3 skips-and-returns on a loaded re-read — and the forced leg cannot bypass it", () => {
+    const loaded = classifyCalibration(CALIBRATION_REFERENCE_MS * 5, CALIBRATION_REFERENCE_MS, CALIBRATION_LOAD_FACTOR);
+    const { t, skips } = fakeContext();
+    assert.equal(skipOnReloadedMachine(t, loaded), true);
+    assert.equal(skips.length, 1);
+    assert.equal(skips[0], calibrationRecheckSkipMessage(loaded));
+    withEnv("RHO_WALLPINS", "1", () => {
+      const forced = fakeContext();
+      assert.equal(skipOnReloadedMachine(forced.t, loaded), true);
+      assert.equal(forced.skips.length, 1);
+    });
+  });
+
+  it("guard 3 runs on for a healthy re-read", () => {
+    const healthy = classifyCalibration(CALIBRATION_REFERENCE_MS, CALIBRATION_REFERENCE_MS, CALIBRATION_LOAD_FACTOR);
+    const { t, skips } = fakeContext();
+    assert.equal(skipOnReloadedMachine(t, healthy), false);
+    assert.equal(skips.length, 0);
+  });
+
+  it("guard 4 skips-and-returns when any of the pin's own readings spreads", () => {
+    const { t, skips } = fakeContext();
+    assert.equal(skipOnMidPinChurn(t, [80, 81, 82], [1200, 1900, 2400]), true);
+    assert.equal(skips.length, 1);
+    assert.match(skips[0]!, /readings spread mid-measurement/);
+    assert.match(skips[0]!, /median 1900\.0ms vs its own min 1200\.0ms/);
+    assert.match(skips[0]!, /RHO_WALLPINS=1 forces them/);
+  });
+
+  it("guard 4 runs on when every reading set is tight", () => {
+    const { t, skips } = fakeContext();
+    assert.equal(skipOnMidPinChurn(t, [80, 81, 82], [1200, 1210, 1300]), false);
+    assert.equal(skips.length, 0);
+  });
+
+  it("guard 4 ignores sets too small to spread and is bypassed by the forced leg", () => {
+    const { t, skips } = fakeContext();
+    assert.equal(skipOnMidPinChurn(t, [1200], [1200]), false);
+    assert.equal(skips.length, 0);
+    withEnv("RHO_WALLPINS", "1", () => {
+      const forced = fakeContext();
+      assert.equal(skipOnMidPinChurn(forced.t, [1200, 1900, 2400]), false);
+      assert.equal(forced.skips.length, 0);
+    });
+  });
+});
+
+describe("saturation re-read law (synthetic load numbers)", () => {
+  // The bar is per core, so the boundary tests compute this machine's own
+  // bar from the same constants the guard uses.
+  const bar = SATURATION_LOADAVG_PER_CORE * os.availableParallelism();
+
+  it("the bar is the one the spawn-heavy legs' load gate reads, per core", () => {
+    assert.equal(SATURATION_LOADAVG_PER_CORE, 10);
+  });
+
+  it("a load average over the bar skips with the machine's numbers named", () => {
+    const { t, skips } = fakeContext();
+    assert.equal(skipOnSaturatedMachine(t, bar + 48), true);
+    assert.equal(skips.length, 1);
+    assert.match(skips[0]!, /saturated/);
+    assert.match(skips[0]!, new RegExp(`over the saturation bar ${bar}`));
+    assert.match(skips[0]!, new RegExp(`${SATURATION_LOADAVG_PER_CORE}x ${os.availableParallelism()} cores`));
+    assert.match(skips[0]!, /RHO_WALLPINS=1 forces them/);
+  });
+
+  it("exactly at the bar is already saturated; under it runs", () => {
+    const atBar = fakeContext();
+    assert.equal(skipOnSaturatedMachine(atBar.t, bar), true);
+    assert.equal(atBar.skips.length, 1);
+    const under = fakeContext();
+    assert.equal(skipOnSaturatedMachine(under.t, bar - 0.1), false);
+    assert.equal(under.skips.length, 0);
+  });
+
+  it("the forced leg bypasses it — ambient machine state, not clock bias", () => {
+    withEnv("RHO_WALLPINS", "1", () => {
+      const forced = fakeContext();
+      assert.equal(skipOnSaturatedMachine(forced.t, bar + 48), false);
+      assert.equal(forced.skips.length, 0);
+    });
   });
 });
 

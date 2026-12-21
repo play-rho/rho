@@ -1,4 +1,5 @@
 import { performance } from "node:perf_hooks";
+import os from "node:os";
 import type { TestContext } from "node:test";
 import { CALIBRATION_LOAD_FACTOR, calibrationReading } from "../src/calibration.js";
 import type { CalibrationReading } from "../src/calibration.js";
@@ -24,7 +25,7 @@ export {
  * The wall-clock pin law. The repo's normal operating mode is several lanes
  * building and testing at once, and a pin that compares program times reds
  * under that load even when the pass it pins is fine. So every wall pin in
- * the default suites follows one law, enforced by two guards:
+ * the default suites follows one law, enforced by five guards:
  *
  * - Guard 1, the CALIBRATION gate. A fixed-instruction integer kernel (no
  *   rho code, no allocation, no I/O) timed in this process BEFORE anything
@@ -91,6 +92,54 @@ export {
  * spread guard it had. A pin that reaches its assertions knows: the clock
  * is near the reference band (calibration) and no visible spread (churn).
  *
+ * - Guard 3, the MID-PIN re-read. The gate's verdict is seconds stale by
+ *   the time a pin asserts: a cadence pin compiles for ten or more seconds
+ *   between its probe and its bounds, and a build burst that lands inside
+ *   that window inflates every deciding round together (no spread, the
+ *   probe long passed) — that pin red on a healthy pass is the observed
+ *   failure the guard exists for. So before a pin asserts it re-reads the
+ *   calibration kernel (a few tens of milliseconds) and re-runs the gate's
+ *   probe workload, comparing against the probe's gate-time floor. Either
+ *   signal saying "the clock changed since the gate" makes the pin
+ *   skip-and-return with the observed numbers named. When the bounds BREACH
+ *   anyway, the pin does not throw on the first breach: it skips on the
+ *   re-read and, on a re-validated quiet clock, takes one more re-measure
+ *   round (min across rounds — load inflates a reading, never deflates it)
+ *   before asserting. Only a breach that survives a quiet re-measure
+ *   throws, so the ceiling still bites a real regression exactly as it
+ *   did on a quiet machine. The residual corner is named honestly: a burst
+ *   that inflates the whole measurement, ends inside the re-validation's
+ *   ~0.2s window, and inflates the re-measure round too can still red —
+ *   no cheap detector sees a clock that was misbiased only while the pin
+ *   measured and while nothing else timed.
+ *
+ *   The re-read is a calibration-class guard: it fires on the forced leg
+ *   too (RHO_WALLPINS=1 cannot force past a misbiased clock, only past
+ *   churn), while the spread-class mid-pin checks (readings spread, probe
+ *   drift) are bypassed like guard 2.
+ *
+ * - Guard 4, the READINGS SPREAD re-check: the same median-vs-min factor
+ *   as the churn probe, applied to the pin's own collected round times at
+ *   assertion time. A burst that arrived after the gate's probe shows here
+ *   even after it ends — the inflated rounds stay inflated in the data —
+ *   which closes the case where guard 3's re-read finds the clock already
+ *   quiet again. Spread-class: bypassed by the forced leg.
+ *
+ * - Guard 5, the SATURATION re-read. There is a load shape every cheap
+ *   kernel-based detector above is blind to: same-priority saturation so
+ *   heavy the compiler's workload inflates UNIFORMLY — no spread for the
+ *   churn probe, no drift against a gate floor taken under the same load,
+ *   and the calibration kernel holding ~1.0x in the darwin foreground.
+ *   Measured live at a 1-minute load average of 168 (12 cores): a
+ *   24000-instance compile read 12.5s against its 5s ceiling while every
+ *   other guard read quiet. The 1-minute load average is the one cheap
+ *   signal that sees this shape, against a saturation bar of 10x cores —
+ *   the band where runner processes were observed dying (load 130-230),
+ *   deliberately far above the 5-10x a working multi-lane day rides, so
+ *   the pins keep running and biting there. Like the churn probe this is
+ *   an ambient-machine-state guard: the forced leg bypasses it, the
+ *   calibration-class guards never.
+ *
  * `RHO_WALLPINS=1` is the explicit quiet leg. When calibration is healthy
  * it behaves exactly as before: the churn probe is bypassed and the
  * assertions always run. When calibration says loaded it does NOT force
@@ -106,7 +155,7 @@ export {
  */
 
 /** A quiet core answers within a few percent round to round; 1.5x is churn. */
-const CHURN_FACTOR = 1.5;
+export const CHURN_FACTOR = 1.5;
 
 /** Probe reps: few enough to stay cheap, enough for a stable median (odd). */
 const PROBE_REPS = 5;
@@ -169,6 +218,89 @@ export function skipWallPin(t: TestContext, reading: ChurnReading): boolean {
   if (wallPinsForced() || !reading.churning) return false;
   t.skip(
     `the machine is under visible parallel load (probe median ${reading.median.toFixed(1)}ms vs its own min ${reading.min.toFixed(1)}ms) — the wall pins need a quiet run (RHO_WALLPINS=1 forces them)`,
+  );
+  return true;
+}
+
+/** The one consistent skip reason every mid-pin calibration re-read carries. */
+export function calibrationRecheckSkipMessage(reading: CalibrationReading): string {
+  return (
+    `the machine went uniformly slow mid-pin (calibration kernel re-read ${reading.observedMs.toFixed(1)}ms vs its quiet reference ${reading.referenceMs.toFixed(1)}ms — ${reading.ratio.toFixed(1)}x, guard factor ${CALIBRATION_LOAD_FACTOR}x) — load arrived between the pin's gate and its assertion; the wall pins need a quiet run (RHO_WALLPINS=1 cannot force them past this guard)`
+  );
+}
+
+/**
+ * Guard 3, the mid-pin calibration re-read: the same fixed kernel as guard
+ * 1, timed again immediately before the pin asserts (its gate reading is
+ * seconds stale by then). Fires on the forced leg too — the quiet leg's
+ * contract is a clock near the reference band, verified here instead of
+ * assumed. Returns true when the caller must `return` at once.
+ */
+export function skipOnReloadedMachine(t: TestContext, reading?: CalibrationReading): boolean {
+  const r = reading ?? calibrationReading();
+  if (r.verdict !== "loaded") return false;
+  t.skip(calibrationRecheckSkipMessage(r));
+  return true;
+}
+
+/**
+ * Guard 4, the readings spread re-check: median-vs-min over the pin's own
+ * collected round times. A burst that arrived after the gate's probe shows
+ * here even when it has already ended (the inflated rounds stay inflated
+ * in the data). Spread-class like guard 2, so the forced leg bypasses it;
+ * each array needs at least two readings. Returns true when the caller
+ * must `return` at once.
+ */
+export function skipOnMidPinChurn(t: TestContext, ...readings: number[][]): boolean {
+  if (wallPinsForced()) return false;
+  for (const reads of readings) {
+    if (reads.length < 2) continue;
+    const sorted = [...reads].sort((a, b) => a - b);
+    const min = sorted[0]!;
+    const median = sorted[reads.length >> 1]!;
+    if (median > min * CHURN_FACTOR) {
+      t.skip(
+        `the pin's own readings spread mid-measurement (median ${median.toFixed(1)}ms vs its own min ${min.toFixed(1)}ms) — load arrived after the gate's probe passed; the wall pins need a quiet run (RHO_WALLPINS=1 forces them)`,
+      );
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The saturation bar, per core, for the 1-minute load average — the same
+ * bar the spawn-heavy tool legs' load gate reads (tools/load-gate.mjs);
+ * keep the two in step. The runner-death evidence sits at load 130-230 on
+ * the 12-core reference machine (~11-19x); a working multi-lane day rides
+ * 5-10x and must keep running.
+ */
+export const SATURATION_LOADAVG_PER_CORE = 10;
+
+/** The machine's current 1-minute load average in units of the bar. */
+export function saturationRatio(): number {
+  return os.loadavg()[0]! / (SATURATION_LOADAVG_PER_CORE * os.availableParallelism());
+}
+
+/**
+ * Guard 5, the saturation re-read: the 1-minute load average against the
+ * saturation bar, at gate time and again before asserting. This is the
+ * one cheap signal that sees the load shape every kernel-based guard is
+ * blind to — same-priority saturation inflating the compiler's workload
+ * uniformly (no churn spread, no drift against a floor taken under the
+ * same load) while the calibration kernel holds its quiet band. At the
+ * bar is already saturated (the house boundary: strictly under it runs).
+ * Spread-class in force semantics: RHO_WALLPINS=1 bypasses it, the
+ * calibration-class guards never. Returns true when the caller must
+ * `return` at once.
+ */
+export function skipOnSaturatedMachine(t: TestContext, loadavg1m?: number): boolean {
+  if (wallPinsForced()) return false;
+  const load = loadavg1m ?? os.loadavg()[0]!;
+  const bar = SATURATION_LOADAVG_PER_CORE * os.availableParallelism();
+  if (load < bar) return false;
+  t.skip(
+    `the machine is saturated (1-minute load average ${load.toFixed(1)} over the saturation bar ${bar} — ${SATURATION_LOADAVG_PER_CORE}x ${os.availableParallelism()} cores) — same-priority saturation can leave the calibration kernel near its quiet band while the compiler's workload inflates past every bound; the wall pins need a quiet run (RHO_WALLPINS=1 forces them)`,
   );
   return true;
 }

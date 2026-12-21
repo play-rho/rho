@@ -16,11 +16,11 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { resolverTarget } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
-import { root, testsDir, runDriver, driverLines, toNum, ulpDiff, makeRandom } from "./std-test-shared.mjs";
+import { gatedDescribe, root, testsDir, runDriver, driverLines, toNum, ulpDiff, makeRandom } from "./std-test-shared.mjs";
 
 // ----------------------------------------------------------------- hash --
 
-describe("std/hash", () => {
+gatedDescribe("std/hash", () => {
   it("reproduces the canonical CRC-32 and FNV-1a vectors bit-exactly", async () => {
     const out = await driverLines("hash_vectors.rho");
     assert.deepEqual(out.split("\n"), [
@@ -537,7 +537,7 @@ describe("std/hash", () => {
 // host's own crypto module — the independent JS oracle the hashes must
 // match bit for bit, like parse_f64's parseFloat oracle.
 
-describe("std/crypto", () => {
+gatedDescribe("std/crypto", () => {
   it("reproduces the FIPS 180-4 and RFC 4231 vectors bit-exactly, and every block-boundary grid line against node:crypto", async () => {
     const out = await driverLines("crypto_vectors.rho");
     const lines = out.split("\n");
@@ -640,7 +640,7 @@ function secureRandomGroup() {
   return { typedImports: { rho_securerandom: { secureBytesHost: (n) => crypto.randomBytes(n) } } };
 }
 
-describe("std/securerandom", () => {
+gatedDescribe("std/securerandom", () => {
   it("runs the host-bound driver laws under a counting group, leak-free", async () => {
     const calls = [];
     const group = {
@@ -814,7 +814,7 @@ function nextIntInRef(state, lo, hi) {
   }
 }
 
-describe("std/random", () => {
+gatedDescribe("std/random", () => {
   it("pins the fixed-seed laws: splitmix64 vectors, streams, replay, absorb, ranges, exact doubles", async () => {
     const out = await driverLines("random_api.rho");
     const lines = out.split("\n");
@@ -1069,7 +1069,7 @@ function twinGaussPair(s) {
   }
 }
 
-describe("std/random distributions", () => {
+gatedDescribe("std/random distributions", () => {
   it("the shuffle permutation is the twin's Fisher-Yates, bit for bit", async () => {
     const out = await driverLines("random_dist.rho");
     const lines = out.split("\n");

@@ -18,7 +18,7 @@ import {
   replayEncoderMaker,
   RHO_WEBCODECS_NAMESPACE,
 } from "../packages/compiler/dist/src/index.js";
-import { root, testsDir } from "./std-test-shared.mjs";
+import { gatedDescribe, root, testsDir } from "./std-test-shared.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { resolverTarget } from "./import-resolver.mjs";
 
@@ -125,7 +125,7 @@ function countingWebcodecsGroup(wasm, transcripts) {
   return { binding, counts: () => ({ created, released }) };
 }
 
-describe("std/webcodecs", () => {
+gatedDescribe("std/webcodecs", () => {
   it("runs the driver laws under the built-in group, leak-free, with every issued object released", async () => {
     const wasm = compileDriver("webcodecs_api.rho");
     const { binding, counts } = countingWebcodecsGroup(wasm, loadTranscripts());

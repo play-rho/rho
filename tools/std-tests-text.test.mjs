@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { EAW } from "./unicode-data.mjs";
-import { testsDir, runDriver, driverLines, toNum, makeRandom } from "./std-test-shared.mjs";
+import { gatedDescribe, testsDir, runDriver, driverLines, toNum, makeRandom } from "./std-test-shared.mjs";
 
 // ----------------------------------------------------------------- text --
 
@@ -54,7 +54,7 @@ const ED_CASES = [
   ["a", "ab"],
 ];
 
-describe("std/text", () => {
+gatedDescribe("std/text", () => {
   it("covers every function's documented behavior and edge cases", async () => {
     const out = await driverLines("text_api.rho");
     const lines = out.split("\n");
@@ -410,7 +410,7 @@ describe("std/text", () => {
 // (space-run end, CJK adjacency), and the greedy first-fit over the chunks
 // the raw list cuts (raw-candidate measures, trailing-space trims).
 
-describe("std/text line breaking", () => {
+gatedDescribe("std/text line breaking", () => {
   const cjkV = (v) => (v >= 0x4e00 && v <= 0x9fff) || (v >= 0x3041 && v <= 0x309f) || (v >= 0x30a1 && v <= 0x30ff);
   const noBreakAfter = new Set([
     0x28, 0x5b, 0x7b, 0xff08, 0xff3b, 0xff5b, 0xff5f,
@@ -560,7 +560,7 @@ describe("std/text line breaking", () => {
 // committed UCD extract (tools/unicode-data.mjs) for the width column, the
 // same public source tools/unicode-tables.mjs builds the unit's tables from.
 
-describe("std/unicode", () => {
+gatedDescribe("std/unicode", () => {
   const cpsOf = (s) => [...s].map((c) => c.codePointAt(0));
   const cpsStr = (s) => `${cpsOf(s).length}:${cpsOf(s).join(",")}`;
   const nfdStr = (s) => cpsStr(s.normalize("NFD"));
@@ -836,7 +836,7 @@ const UTF8FEED_CASE_LINE = `fn caseLine(chunks: Array[Bytes]) -> string {
   }
 }`;
 
-describe("std/text Utf8Feed", () => {
+gatedDescribe("std/text Utf8Feed", () => {
   it("pins the split, BOM, finish, error-tag, first-error and stop laws", async () => {
     const out = await driverLines("utf8feed_api.rho");
     assert.deepEqual(out.split("\n"), [
@@ -1002,7 +1002,7 @@ describe("std/text Utf8Feed", () => {
 // decode laws (rejection above U+00FF, never silent corruption). The JS
 // reference recomputes the unit vectors from the same strings.
 
-describe("std/text UTF-16 and Latin-1", () => {
+gatedDescribe("std/text UTF-16 and Latin-1", () => {
   it("pins the unit vectors, surrogate laws, and Latin-1 rejections", async () => {
     const out = await driverLines("text_enc.rho");
     assert.deepEqual(out.split("\n"), [
@@ -1074,7 +1074,7 @@ function buildMap(flatPairs) {
   return m;
 }
 
-describe("std/case and std/text case mapping", () => {
+gatedDescribe("std/case and std/text case mapping", () => {
   const UP = buildMap(UP_PAIRS);
   const LOW = buildMap(LOW_PAIRS);
   // The spec-derived law for one code point: ASCII takes the fast path,
@@ -1268,7 +1268,7 @@ describe("std/case and std/text case mapping", () => {
 // side recomputes the whole vector table against the host RegExp with
 // the same leftmost-first non-overlapping advance law.
 
-describe("std/regex", () => {
+gatedDescribe("std/regex", () => {
   const REGEX_OUT = [
   "v1=[1..4:abc]",
   "v2=[]",

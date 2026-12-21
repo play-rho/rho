@@ -3,7 +3,16 @@ import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { compile } from "../src/index.js";
 import { performance } from "node:perf_hooks";
-import { churnReading, skipOnLoadedMachine, skipWallPin } from "./wall-pins.js";
+import {
+  CHURN_FACTOR,
+  churnReading,
+  skipOnLoadedMachine,
+  skipOnMidPinChurn,
+  skipOnReloadedMachine,
+  skipOnSaturatedMachine,
+  skipWallPin,
+  wallPinsForced,
+} from "./wall-pins.js";
 
 /**
  * A cheap compile-time scaling guard, wired from `tools/compile-scaling.mjs`.
@@ -21,7 +30,7 @@ import { churnReading, skipOnLoadedMachine, skipWallPin } from "./wall-pins.js";
  * still folds a spike that lands on the deciding round — this failed once
  * that way on a concurrently loaded machine).
  *
- * The wall-pin law (wall-pins.ts) applies in both of its guards: the min
+ * The wall-pin law (wall-pins.ts) applies in its guards: the min
  * estimator holds against spikes, not against a machine that never has a
  * free core, and the flat ceilings (600ms over ~77ms of quiet work, 5s over
  * ~1.2s) are ratio-free and do drift under sustained parallel builds. So
@@ -30,9 +39,25 @@ import { churnReading, skipOnLoadedMachine, skipWallPin } from "./wall-pins.js";
  * anchor, BEFORE any compile, catching the uniform slowdown a spread probe
  * cannot see — then the churn probe (a cheap reference compile; on a
  * churning machine it skips cleanly and returns before timing anything).
- * `RHO_WALLPINS=1` (the explicit quiet leg) bypasses the churn probe and
- * always asserts on a calibrated-healthy machine; the calibration skip is
- * the one guard it cannot force past (see wall-pins.ts's header).
+ * Those verdicts are seconds stale by the time a pin here asserts (the
+ * cadence pins compile for ten seconds and more between probe and bounds),
+ * and a build burst landing inside that window inflates every deciding
+ * round together — no spread for a probe to see, the gate long passed.
+ * That failure was observed for real: the instance-heavy ceiling red at
+ * 7567ms against its 5000ms bound while the same pin's gate probe read
+ * quiet seconds earlier. So every pin re-validates the clock immediately
+ * before it asserts (wall-pins.ts's guards 3 and 4: a kernel re-read, the
+ * pin's own round times spread-checked, the gate's probe re-run against
+ * its gate-time floor), and a bound that BREACHES does not throw on the
+ * first reading — it skips on load, or takes one more re-measure round on
+ * a re-validated quiet clock (min across rounds: load inflates a reading,
+ * never deflates it) and throws only a breach that survives it. The
+ * ceilings therefore still bite a real regression exactly as they did on
+ * a quiet machine.
+ * `RHO_WALLPINS=1` (the explicit quiet leg) bypasses the spread-class
+ * guards and always asserts on a calibrated-healthy machine; the
+ * calibration skips are the one guard class it cannot force past (see
+ * wall-pins.ts's header).
  */
 
 const ABSOLUTE_CEILING_MS = 5_000;
@@ -173,95 +198,183 @@ ${calls}
 const PROBE_SOURCE = wideStruct(4000);
 
 /**
+ * The gate's outcome: the machine read loaded and the pin skipped (the
+ * caller returns at once — t.skip() does not stop a test body), or the
+ * clock read quiet and `probeMinMs` is the gate probe's fastest rep, the
+ * floor the pin's post-measurement re-validation compares against.
+ */
+type WallGate = { skipped: true } | { skipped: false; probeMinMs: number };
+
+/** One warm probe compile; the churn probe's workload. */
+function compileProbe(): void {
+  const r = compile(PROBE_SOURCE);
+  assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+}
+
+/**
  * The wall gate every wall-asserting test here opens with, in order:
  * calibration (the uniform-slowdown guard, timed on raw JS arithmetic
  * before this process compiles anything, so a compile regression cannot
  * reach it), then one warm-up compile (so the probe reps compare warm
- * costs), then the churn reading (the spread guard). Returns true when the
- * machine is loaded or churning and the pin was skipped — ALWAYS pair with
- * an immediate return: `if (scalingWallGate(t)) return;`
+ * costs), then the churn reading (the spread guard).
  */
-function scalingWallGate(t: TestContext): boolean {
-  if (skipOnLoadedMachine(t)) return true;
-  const probe = () => {
-    const r = compile(PROBE_SOURCE);
-    assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
-  };
-  probe();
-  return skipWallPin(t, churnReading(probe));
+function scalingWallGate(t: TestContext): WallGate {
+  if (skipOnLoadedMachine(t)) return { skipped: true };
+  if (skipOnSaturatedMachine(t)) return { skipped: true };
+  compileProbe();
+  const reading = churnReading(compileProbe);
+  if (skipWallPin(t, reading)) return { skipped: true };
+  return { skipped: false, probeMinMs: reading.min };
 }
 
-/** Median full-compile wall time of `source` over `rounds` runs. */
-function medianCompileMs(source: string, rounds = ROUNDS): number {
-  const times: number[] = [];
-  for (let i = 0; i < rounds; i++) {
-    const start = performance.now();
-    const result = compile(source);
-    times.push(performance.now() - start);
-    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(result.wasm !== undefined);
+/** One timed full compile of `source`; asserts the compile succeeded. */
+function timedCompileMs(source: string): number {
+  const start = performance.now();
+  const result = compile(source);
+  const ms = performance.now() - start;
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.ok(result.wasm !== undefined);
+  return ms;
+}
+
+/**
+ * The post-measurement re-validation, run immediately before a pin
+ * asserts — the gate's verdict is seconds stale by then, and a burst that
+ * lands inside the pin's measurement window is invisible to it. Four
+ * checks, in order: the load average against the saturation bar
+ * (wall-pins.ts's guard 5 — the uniform same-priority inflation no kernel
+ * sees), the calibration kernel re-read (guard 3, a calibration-class
+ * guard — it fires on the forced leg too), the pin's own round times
+ * spread-checked (guard 4), and the gate's probe workload re-run against
+ * its gate-time floor (spread-class). Returns true when the clock reads
+ * loaded and the pin must skip-and-return; false when it reads quiet and
+ * the assertions may run.
+ */
+function revalidateAfterMeasurement(
+  t: TestContext,
+  gate: Extract<WallGate, { skipped: false }>,
+  ...readings: number[][]
+): boolean {
+  if (skipOnSaturatedMachine(t)) return true;
+  if (skipOnReloadedMachine(t)) return true;
+  if (skipOnMidPinChurn(t, ...readings)) return true;
+  if (!wallPinsForced()) {
+    const rerun = churnReading(compileProbe);
+    if (rerun.min > gate.probeMinMs * CHURN_FACTOR) {
+      t.skip(
+        `the gate's probe workload re-run reads ${rerun.min.toFixed(1)}ms against its gate-time floor ${gate.probeMinMs.toFixed(1)}ms — the machine slowed after the gate passed it; the wall pins need a quiet run (RHO_WALLPINS=1 forces them)`,
+      );
+      return true;
+    }
   }
-  return times.sort((a, b) => a - b)[Math.floor(rounds / 2)]!;
+  return false;
 }
 
-function assertScalingCadence(name: string, make: (n: number) => string, base: number): void {
+/**
+ * The single-reading ceiling pin's law: the bound throws only after the
+ * clock re-validates quiet AND one re-measure round stays over it (min
+ * across readings — load inflates a reading, never deflates it). A
+ * first-reading breach is load's signature as often as a regression's;
+ * a breach that survives a quiet re-measure is neither, and throws.
+ */
+function assertSingleCeiling(
+  t: TestContext,
+  gate: Extract<WallGate, { skipped: false }>,
+  ms: number,
+  boundMs: number,
+  remeasure: () => number,
+  message: (finalMs: number) => string,
+): void {
+  if (revalidateAfterMeasurement(t, gate)) return;
+  if (ms < boundMs) return;
+  const again = remeasure();
+  if (skipOnReloadedMachine(t)) return;
+  const finalMs = Math.min(ms, again);
+  assert.ok(finalMs < boundMs, message(finalMs));
+}
+
+function assertScalingCadence(
+  t: TestContext,
+  gate: Extract<WallGate, { skipped: false }>,
+  name: string,
+  make: (n: number) => string,
+  base: number,
+): void {
   const small = make(base);
   const large = make(base * SCALE_FACTOR);
   // Warm up JIT and module caches once per size before timing anything.
-  medianCompileMs(small, 1);
-  medianCompileMs(large, 1);
+  timedCompileMs(small);
+  timedCompileMs(large);
   const smallTimes: number[] = [];
   const largeTimes: number[] = [];
   for (let i = 0; i < ROUNDS; i++) {
     // Alternate so a load spike hits both sizes, not just one.
-    smallTimes.push(medianCompileMs(small, 1));
-    largeTimes.push(medianCompileMs(large, 1));
+    smallTimes.push(timedCompileMs(small));
+    largeTimes.push(timedCompileMs(large));
   }
   // The min of each set: load inflates readings, never deflates them, so
   // the fastest observed run is the closest to the true cost.
-  const smallMs = Math.min(...smallTimes);
-  const largeMs = Math.min(...largeTimes);
+  const mins = () => ({ smallMs: Math.min(...smallTimes), largeMs: Math.min(...largeTimes) });
+  let { smallMs, largeMs } = mins();
+  // The re-validation runs before every assertion, passing or not: the
+  // rounds were measured on whatever the machine did during them, and the
+  // gate's verdict is minutes stale by here.
+  if (revalidateAfterMeasurement(t, gate, smallTimes, largeTimes)) return;
+  const overLimit = () => largeMs >= ABSOLUTE_CEILING_MS || largeMs > RATIO_LIMIT * smallMs + RATIO_SLACK_MS;
+  if (overLimit()) {
+    // One more alternating round on a re-validated quiet clock, then the
+    // bounds throw on the min across rounds.
+    smallTimes.push(timedCompileMs(small));
+    largeTimes.push(timedCompileMs(large));
+    if (skipOnReloadedMachine(t)) return;
+    ({ smallMs, largeMs } = mins());
+  }
   assert.ok(largeMs < ABSOLUTE_CEILING_MS, `${name}: compile took ${largeMs.toFixed(0)}ms, over the ${ABSOLUTE_CEILING_MS}ms ceiling`);
-  const limit = RATIO_LIMIT * smallMs + RATIO_SLACK_MS;
   assert.ok(
-    largeMs <= limit,
+    largeMs <= RATIO_LIMIT * smallMs + RATIO_SLACK_MS,
     `${name}: compiling ${base * SCALE_FACTOR} units took ${largeMs.toFixed(0)}ms vs ${smallMs.toFixed(0)}ms at ${base} — that is ${(largeMs / smallMs).toFixed(1)}x for ${SCALE_FACTOR}x the size; a quadratic pass has slipped in`,
   );
 }
 
 describe("compile scaling cadence", () => {
   it("many-functions scales without a quadratic blowup", (t) => {
-    if (scalingWallGate(t)) return;
-    assertScalingCadence("many-functions", manyFunctions, 400);
+    const gate = scalingWallGate(t);
+    if (gate.skipped) return;
+    assertScalingCadence(t, gate, "many-functions", manyFunctions, 400);
   });
 
   it("big-match scales without a quadratic blowup", (t) => {
-    if (scalingWallGate(t)) return;
-    assertScalingCadence("big-match", bigMatch, 500);
+    const gate = scalingWallGate(t);
+    if (gate.skipped) return;
+    assertScalingCadence(t, gate, "big-match", bigMatch, 500);
   });
 
   it("a duplicated-arm match stays far under the ceiling", (t) => {
     // Every arm after the first fires the unreachable warning, so this fails
     // loudly if the warning pass degrades into per-arm prefix rescans.
-    if (scalingWallGate(t)) return;
-    const start = performance.now();
-    const result = compile(duplicateMatch(2000));
-    const ms = performance.now() - start;
-    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(
-      ms < ABSOLUTE_CEILING_MS,
-      `duplicated-arm match took ${ms.toFixed(0)}ms, over the ${ABSOLUTE_CEILING_MS}ms ceiling`,
+    const gate = scalingWallGate(t);
+    if (gate.skipped) return;
+    const ms = timedCompileMs(duplicateMatch(2000));
+    assertSingleCeiling(
+      t,
+      gate,
+      ms,
+      ABSOLUTE_CEILING_MS,
+      () => timedCompileMs(duplicateMatch(2000)),
+      (finalMs) => `duplicated-arm match took ${finalMs.toFixed(0)}ms, over the ${ABSOLUTE_CEILING_MS}ms ceiling`,
     );
   });
 
   it("generic-heavy scales without a quadratic blowup", (t) => {
-    if (scalingWallGate(t)) return;
-    assertScalingCadence("generic-heavy", genericHeavy, 400);
+    const gate = scalingWallGate(t);
+    if (gate.skipped) return;
+    assertScalingCadence(t, gate, "generic-heavy", genericHeavy, 400);
   });
 
   it("string-heavy scales without a quadratic blowup", (t) => {
-    if (scalingWallGate(t)) return;
-    assertScalingCadence("string-heavy", stringHeavy, 400);
+    const gate = scalingWallGate(t);
+    if (gate.skipped) return;
+    assertScalingCadence(t, gate, "string-heavy", stringHeavy, 400);
   });
 
   it("wide-struct literals scale without a quadratic blowup", (t) => {
@@ -269,8 +382,9 @@ describe("compile scaling cadence", () => {
     // field (O(F^2) per literal); both now use a name->index memo on the
     // struct def. Median at the 16000-field point for calibration: 77ms with
     // the memo, 938ms with the per-field scans (2026-12-13, best-of-5).
-    if (scalingWallGate(t)) return;
-    assertScalingCadence("wide-struct", wideStruct, 1000);
+    const gate = scalingWallGate(t);
+    if (gate.skipped) return;
+    assertScalingCadence(t, gate, "wide-struct", wideStruct, 1000);
   });
 
   it("a 16000-field struct literal compiles well under a sixth of a second", (t) => {
@@ -279,14 +393,16 @@ describe("compile scaling cadence", () => {
     // per-field `fields.find` scans); the memo build measures 77ms, so the
     // bound keeps ~7x headroom over current behavior while failing loudly if
     // the scans ever come back.
-    if (scalingWallGate(t)) return;
-    const start = performance.now();
-    const result = compile(wideStruct(16000));
-    const ms = performance.now() - start;
-    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(
-      ms < 600,
-      `16000-field struct literal took ${ms.toFixed(0)}ms; the pre-memo build measured ~938ms here`,
+    const gate = scalingWallGate(t);
+    if (gate.skipped) return;
+    const ms = timedCompileMs(wideStruct(16000));
+    assertSingleCeiling(
+      t,
+      gate,
+      ms,
+      600,
+      () => timedCompileMs(wideStruct(16000)),
+      (finalMs) => `16000-field struct literal took ${finalMs.toFixed(0)}ms; the pre-memo build measured ~938ms here`,
     );
   });
 
@@ -298,22 +414,26 @@ describe("compile scaling cadence", () => {
     // 8000 use-functions (~24k instances) checks the queue machinery at a
     // size where a re-introduced quadratic would still be visible.
     // The absolute ceiling is a wall claim like any other: under parallel
-    // load even a healthy queue breaches it, so the churn guard runs
-    // first and the pin skips-and-returns on a loaded machine
-    // (RHO_WALLPINS=1 forces it on a quiet leg).
-    if (scalingWallGate(t)) return;
-    const start = performance.now();
-    const result = compile(manyInstances(8000));
-    const ms = performance.now() - start;
-    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(
-      ms < ABSOLUTE_CEILING_MS,
-      `24000-instance compile took ${ms.toFixed(0)}ms, over the ${ABSOLUTE_CEILING_MS}ms ceiling`,
+    // load even a healthy queue breaches it, so the wall gates run first
+    // and the pin skips-and-returns on a loaded machine, re-validating
+    // before any bound throws (RHO_WALLPINS=1 forces the spread guards on
+    // a quiet leg; the calibration skips fire regardless).
+    const gate = scalingWallGate(t);
+    if (gate.skipped) return;
+    const ms = timedCompileMs(manyInstances(8000));
+    assertSingleCeiling(
+      t,
+      gate,
+      ms,
+      ABSOLUTE_CEILING_MS,
+      () => timedCompileMs(manyInstances(8000)),
+      (finalMs) => `24000-instance compile took ${finalMs.toFixed(0)}ms, over the ${ABSOLUTE_CEILING_MS}ms ceiling`,
     );
   });
 
   it("instance-heavy compiles scale without a quadratic blowup", (t) => {
-    if (scalingWallGate(t)) return;
-    assertScalingCadence("instance-heavy", manyInstances, 2000);
+    const gate = scalingWallGate(t);
+    if (gate.skipped) return;
+    assertScalingCadence(t, gate, "instance-heavy", manyInstances, 2000);
   });
 });

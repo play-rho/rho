@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, instantiateRho, TRAP_RECORD_ADDR } from "../src/index.js";
 import { performance } from "node:perf_hooks";
-import { churnReading, skipOnLoadedMachine, skipWallPin, wallPinsForced } from "./wall-pins.js";
+import { churnReading, skipOnLoadedMachine, skipOnMidPinChurn, skipOnSaturatedMachine, skipWallPin } from "./wall-pins.js";
 
 /**
  * Scalar constant folding/propagation + block-local GVN (constprop.ts). The
@@ -621,6 +621,7 @@ describe("constprop: the perf pin (the survey's t3/t4 law)", () => {
     // machine; the calibration skip is the one guard it cannot force past
     // (see wall-pins.ts's header).
     if (skipOnLoadedMachine(t)) return;
+    if (skipOnSaturatedMachine(t)) return;
     const lit = await timedMain(literal);
     // timedMain already ran main() once as a warm-up, so these five probe
     // reps compare warm costs (median-vs-min needs two warm reps to ignore
@@ -647,22 +648,12 @@ fn main() -> i32 {
     const fMin = Math.min(...fAll);
     const lMin = Math.min(...lAll);
     const uMin = Math.min(...uAll);
-    // The mid-run steady-state guard: EVERY program's median against its
-    // own min — per-program minima under full contention are arbitrary
-    // slices of it, so a machine that started churning between the probe
-    // and here must skip-and-return too, exactly like the probe stage.
-    if (!wallPinsForced()) {
-      const churns = ([fAll, lAll, uAll] as const).map((reads) => {
-        const sorted = [...reads].sort((a, b) => a - b);
-        const median = sorted[sorted.length >> 1]!;
-        return { median, min: sorted[0]! };
-      });
-      const churning = churns.find(({ median, min }) => median > min * 1.5);
-      if (churning !== undefined) {
-        t.skip(`the machine started churning mid-run (a program's median ${churning.median.toFixed(1)}ms vs its own min ${churning.min.toFixed(1)}ms) — the wall pins need a quiet run (RHO_WALLPINS=1 forces them)`);
-        return;
-      }
-    }
+    // The mid-run steady-state guard (wall-pins.ts's guard 4): EVERY
+    // program's median against its own min — per-program minima under full
+    // contention are arbitrary slices of it, so a machine that started
+    // churning between the probe and here must skip-and-return too,
+    // exactly like the probe stage.
+    if (skipOnMidPinChurn(t, fAll, lAll, uAll)) return;
     assert.ok(
       fMin <= lMin * 1.15,
       `folded ${fMin.toFixed(1)}ms over the 1.15x law vs literal ${lMin.toFixed(1)}ms`,
