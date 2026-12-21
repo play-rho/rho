@@ -17,7 +17,7 @@ delta in a short *in flight* note.
 edition, and they are not the same number.
 
 - The **module format version** is the leading `u32` of the `rho_abi`
-  section (`RHO_ABI_VERSION` in the compiler, `7` today). It is a separate
+  section (`RHO_ABI_VERSION` in the compiler, `8` today). It is a separate
   counter from the package version, governed by spec/versions.md: it bumps
   when the section's layout or the meaning of anything in it changes
   incompatibly — a VALUE encoding, an export-kind semantic, a field's offset
@@ -28,13 +28,15 @@ edition, and they are not the same number.
   Option/Result slot offsets, v4 added the export parameters' trailing
   defaults, v5 added the module's wasm feature set, v6 added the module's
   capability set, v7 appended the exported-type table after the import
-  table (the `#[export]` law's shape records, chapter 7). Each of those
-  moves was additive — every existing field kept its place and meaning,
-  and a v6 payload is a v7 payload without the final count byte — yet each
-  still moved the counter, because the append moves the payload's end and
-  the reading law (chapter 2) has an old reader refuse rather than step
-  over: a v6 reader meeting a v7 section reads trailing bytes, which its
-  own law calls malformation. The honest move is the renumber, never a
+  table (the `#[export]` law's shape records, chapter 7), and v8 appended
+  the core version pair after the type table (the dynamic shape's identity,
+  below and in chapter 9) and widened the export-kind byte with 3 (global —
+  a core provider's runtime globals ride its export table). Each of those
+  moves was additive — every existing field kept its place and meaning —
+  yet each still moved the counter, because the append moves the payload's
+  end and the reading law (chapter 2) has an old reader refuse rather than
+  step over: a v7 reader meeting a v8 section reads trailing bytes, which
+  its own law calls malformation. The honest move is the renumber, never a
   skip; the counter only stays put when the extension is one an old reader
   genuinely passes over — a new name riding a count-driven list (the
   capability list, the feature set), a new entry the table's own count
@@ -52,18 +54,31 @@ edition, and they are not the same number.
 **The toolchain's version is one number.** Every `@play-rho/*` package
 carries the compiler's `VERSION` (spec/versions.md's one-version law). The
 runtime package this ABI's core layer documents (`@play-rho/core`,
-`packages/core`) exists at the toolchain's version since item 52's phase 2:
-the package's law is the placement law — what the compiler emits calls to
-is core, and the environment provides nothing there — and its generated
-surface record (`packages/core/SURFACE.md`, rendered by
-`tools/gen-core-surface.mjs` from the emitter's registry tables) enumerates
-the runtime the emitter embeds, so the surface cannot drift from what the
-compiler ships. The extraction is organizational: the bodies still ride
-every module (chapter 3), the bytes are unchanged, and a loader does not
-exist. *In flight:* the emitter's source of truth moving to rho (the
-reference implementation stays the emitter's tables until item 52's phase 3
-ships core.builtins in rho source; the dynamic `rho.core` shape is phases
-4–5).
+`packages/core`) exists at the toolchain's version: the package's law is
+the placement law — what the compiler emits calls to is core, and the
+environment provides nothing there — and its generated surface record
+(`packages/core/SURFACE.md`, rendered by `tools/gen-core-surface.mjs` from
+the emitter's registry tables) enumerates the runtime the emitter embeds,
+so the surface cannot drift from what the compiler ships. The extraction
+is organizational: the bodies still ride every module built in the static
+shape (chapter 3), and the bytes are unchanged.
+
+**The core identity is the toolchain's major.minor pair.** Major is
+incompatible and tracks the compiler's major; minor is additive. Every
+compiled module records the pair in its section (the two trailing u32s of
+chapter 2), every build report names it, and `abi.json` repeats it — the
+identity a consumer reads without parsing wasm. The **dynamic shape**
+(chapters 6 and 9) turns the pair into the load check: the core instance a
+dynamic module loads against exports `__rho_core_version() -> i64` — the
+pair packed major in the high half, minor in the low — and the generated
+loader refuses an offered core whose major differs, or whose minor is
+below the module's recorded requirement, with a `TypeError` naming both
+sides. A newer minor is the additive case: the same major serves the
+module. *In flight:* the emitter's source of truth moving to rho (the
+reference implementation stays the emitter's tables until core.builtins
+ships in rho source; the `no_core` bootstrap module is later work), and
+the cross-module link exports that would let one dynamic module import
+from another (chapter 6's in-flight note).
 
 **The section.** Every compiled module carries one wasm custom section
 (section id 0) named `rho_abi` — the metadata block a host reads first.
@@ -82,21 +97,22 @@ LEB128 (sign-extended); an **f32**/**f64** is four/eight IEEE-754 bytes; a
 is one byte; a **bool** is one byte, 0 or 1.
 
 ```text
-section    = version compilerVersion features capabilities exports imports types
-version    = u32                        ; the module format version (7)
+section    = version compilerVersion features capabilities exports imports types coreVersion
+version    = u32                        ; the module format version (8)
 compilerVersion = name                  ; "" when the producer recorded none
 features   = u32:n name^n               ; the wasm feature tiers, canonical order
 capabilities = u32:n name^n             ; tiers first, then host groups
 exports    = u32:n export^n
 export     = name kindByte paramCount param^n hasResultByte result?
-kindByte   = 0 (fn) | 2 (memory)
+kindByte   = 0 (fn) | 2 (memory) | 3 (global)
 param      = VALUE name hasDefaultByte default?   ; default: exports only
 default    = defaultRow                 ; see below
 import     = name name paramCount param^n hasResultByte result?
              ; the two names are the (module, field) pair the wasm
              ; import section carries — no defaults on an import
-types      = u32:n typeValue^n         ; the #[export]-annotated types (v7)
-typeValue  = structVALUE | enumVALUE   ; only the two composite kinds
+types      = u32:n typeValue^n          ; the #[export]-annotated types (v7)
+typeValue  = structVALUE | enumVALUE    ; only the two composite kinds
+coreVersion = u32:major u32:minor       ; the core identity pair (v8)
 ```
 
 The export list mirrors the wasm export section's order; the import list is
@@ -104,19 +120,25 @@ the module's reachable `extern` declarations in declaration order — the
 compiler's own plumbing imports (the WASI shims, `rho.oom`) are never
 recorded: they are the runtime's, not the source program's surface.
 
-**The exported-type table** (v7) closes the payload: one u32 count, then
-that many VALUE records — each kind 4 (struct) or 5 (enum), the same record
-payload a signature's composite value spells, with the same recorded
-offsets. The rows are the module's `#[export]`-annotated types in the
+**The exported-type table** (v7): one u32 count, then that many VALUE
+records — each kind 4 (struct) or 5 (enum), the same record payload a
+signature's composite value spells, with the same recorded offsets. The
+rows are the module's `#[export]`-annotated types in the
 deterministic definition order — the structs in declaration order, then the
 enums in declaration order — so a host constructs an annotated type through
 `rho_abi_alloc_obj` even when no export's signature mentions it (chapter 7's
 law). A type the closure law refused never reaches the table, so only the
 two composite kinds can appear and a reader that meets any other kind there
 refuses the section. A module that annotates no type writes the zero count
-alone — one byte. The payload ends at the last type row; trailing bytes mean
-the section is not the one this grammar defines, and a conforming reader
-refuses it.
+alone — one byte.
+
+**The core version pair** (v8) closes the payload: two u32s, major then
+minor — the toolchain identity pair of chapter 1 that the dynamic shape's
+loader checks the offered core instance against. The payload ends at the
+minor; trailing bytes mean the section is not the one this grammar
+defines, and a conforming reader refuses it. A global export row (v8's
+widened kind byte 3) spells like a plumbing fn row — a u32 0 param count
+and a 0 has-result byte — so the export walk reads it unchanged.
 
 **A VALUE** is one kind byte plus the kind's own payload. The kind byte is
 the same number chapter 7's allocator takes as its `kind` argument.
@@ -166,7 +188,8 @@ layout, heap header shape, export signatures.
 
 **The layer this chapter describes is core's.** Every function, layout and
 region below is `@play-rho/core`'s surface: the compiler emits calls to
-these names and embeds their bodies in every module it builds, and the
+these names and embeds their bodies in every statically-shaped module it
+builds, and the
 package's generated surface record (`packages/core/SURFACE.md`) enumerates
 the registry — the fixed runtime's call graph, the demand-included helper
 families, the boundary membership the exports follow, the fixed
@@ -174,9 +197,11 @@ low-memory constants — rendered from the emitter's own tables so the
 record cannot drift from the artifact. Inclusion is demand-driven: a
 module carries the smallest subset of the registry its own shape closes
 over, never more; what a given program's module actually carries is
-readable from its `name` section. Nothing in this chapter changed with the
-package's extraction (item 52 phase 2) — the extraction moved no byte, and
-the compiler's standing byte pins hold.
+readable from its `name` section. The package's extraction moved no byte,
+and the compiler's standing byte pins hold. A **dynamic** module
+(chapters 6 and 9) embeds none of the importable helpers: it imports them
+from the core instance it loads against, and the low region below its own
+static data is the core instance's.
 
 **Linear memory.** A non-threads module defines one wasm linear memory and
 exports it as `memory`; a threads build defines none and imports the shared
@@ -304,7 +329,8 @@ per-module: generics monomorphize per module — each instantiation of a
 generic gets its own layout and its own id, and the section's composite
 kinds carry the canonical mangled key (`Pair[i32, string]`) so a consumer
 spells the type without re-deriving it. *In flight:* the shared registry a
-dynamic link deduplicates ids through is phase 5; today every module owns
+dynamic link deduplicates ids through (one id space across the modules of
+one link) is the cross-module wave's work; today every module owns
 its id space, and cross-module calls do not exist (chapter 6).
 
 **Tuples** are structs: anonymous, positional fields named `"0"`, `"1"`,
@@ -383,45 +409,65 @@ as null).
 **The raw-pointer protocol is implementer territory.** The `rho_abi_*`
 accessors are the wire protocol between the generated glue and the module —
 and the law a non-JS host or a self-hosted runtime implements. They never
-appear in a `.d.ts` and never in the user guides: users get the classes and
+appear in a `.d.ts` and never in the guide: users get the classes and
 functions the generated declarations spell (every exported type a JS class
-constructible through `Type.new(...)`, fields as accessors — views under
+constructed through `Type.new(...)`, fields as accessors — views under
 `[web.views]` for contiguous fields — composites as the plain objects and
-tagged objects of the table above), and the guide teaches only those.
-*In flight:* the class-per-type surface (every exported type a JS class
-constructed through `Type.new`) is item 52 phase 4's generated-file law.
-Today the generated declarations spell the shapes: a `#[export]`-annotated
-type joins the same declaration walk a signature's composite uses (a struct
-as an interface, an enum as a discriminated union, interned through one
+tagged objects of the table above), and the guide teaches only those. The
+**dynamic library's generated file** is the class law's home: every
+`#[export]`-annotated type the module carries joins the returned module as
+a class — a struct an instance class with field accessors and a `free()`
+(the release for a value the host constructed and never handed to the
+module), an enum a validated builder namespace (`Fill.new(value)`,
+`Fill.Solid(s)`, `Fill.None()`), and an instance passes to any export whose
+signature names the type by pointer. The static shapes keep today's law:
+the generated declarations spell the shapes (a struct as an interface, an
+enum as a discriminated union, interned through one
 table so a type both annotated and signature-reached declares once), and
 the `--web` glue exposes one method per export plus `liveObjects()`,
 `release(view)` and `reset()` where the build carries them.
 
 ## 6 · Cross-module calls {#cross-module}
 
-Today's artifact is **statically whole**: one module carries the program,
-its runtime, and every dependency it imports — a multi-file `rho.toml`
-project compiles its whole source closure into one module — and its wasm
-import section names only host surfaces, never another rho module:
+Today's application artifact is **statically whole**: one module carries
+the program, its runtime, and every dependency it imports — a multi-file
+`rho.toml` project compiles its whole source closure into one module — and
+its wasm import section names only host surfaces, never another rho
+module. A **library** built with `rho build --lib` compiles to the
+**dynamic shape**: its import section names the shared core's key plus the
+host surfaces, and nothing else until the cross-module link exists:
 
 | Import namespace | When | Contents |
 | --- | --- | --- |
-| `wasi_snapshot_preview1` | a program that prints, reads or exits with a status | `fd_write` when it writes, `fd_read` when it reads input, `proc_exit` when it has a status-returning `main` (chapter 8) |
+| `wasi_snapshot_preview1` | a module that prints, reads or exits with a status | `fd_write` when it writes, `fd_read` when it reads input, `proc_exit` when it has a status-returning `main` (chapter 8) |
+| `rho.core` | a dynamic library (`rho build --lib`) | a core instance's exports: the runtime helpers the module's inclusion set reached (the registry names, chapter 3), the four runtime globals (`g_heap_ptr`, `g_live_objects`, `g_trap_offset`, `g_stack`) in their fixed index order, and the shared linear `memory` — one heap, one bump pointer, the only way imported core bodies and the module's own pointers name the same bytes |
 | `rho.oom` | hook-OOM builds with allocation reachable | `oom()` — the allocator's failure hook; trap-mode builds (the default) report through the kind-2 record and import nothing |
 | `rho.memory` | threads builds | the one shared `WebAssembly.Memory` every instance and worker must receive |
 | the extern namespaces | one entry per reachable `extern` declaration | the declared host functions (chapter 8); an uncalled extern contributes no import |
 
-A module without I/O, without the hook and without a called extern loads
-with the **empty import object** — the conformance path of chapter 10
+A static module without I/O, without the hook and without a called extern
+loads with the **empty import object** — the conformance path of chapter 10
 exercises exactly this law with the three shims.
 
-*In flight:* the dynamic shape is item 52 phases 4–5. `rho build --lib`
-emits the library shape — a module whose imports name `rho.core` (a core
-instance's exports) and the `<package>/<module>` keys of the modules it
-uses, plus its loader, declarations and `abi.json` — and a consumer
-instantiates the dependency modules first and hands their exports under
-those keys. Until that lands, no rho artifact imports from another rho
-instance, and this chapter's table is the whole import surface.
+**The dynamic module's memory law.** A dynamic module's own static data
+(the string-literal pool) relocates to one 64 KiB page above the low
+region (65536), so the core instance's own static data at the plain 4096
+never collides with it in the shared linear memory. The loader grows the
+core's memory over the module's relocated data, then aims the shared bump
+heap above both pools by writing the module's heap-start fact (its static
+data's end, 16-aligned — recorded in its `abi.json`'s `memory` block) into
+the core instance's `g_heap_ptr` global before the first call. Both pools
+sit below the heap and both read immortal to the range check (a pointer
+below the heap base is never counted or freed, chapter 3), so the two
+immortal regions coexist under one bump pointer.
+
+*In flight:* the cross-module import keys — `<package>/<module>` entries
+carrying another rho instance's exports, the shared type-id registry, and
+the `$`-prefixed link exports (chapter 7) — plus the application build's
+`[link] separate` shape. A consumer instantiates the dependency modules
+first and hands their exports under those keys; until that lands, no rho
+artifact imports from another rho instance, and `rho.core` plus the host
+surfaces are the whole import surface a dynamic library names.
 
 ## 7 · Export naming {#naming}
 
@@ -429,14 +475,20 @@ The export surface has three classes, and the law separates them:
 
 - **Specification names** — fixed by this document, never shortened:
   `memory` (chapter 3), `__rho_live_objects` (every module), `main` and its
-  WASI-command `_start` wrapper (program builds), and the boundary
+  WASI-command `_start` wrapper (program builds), the boundary
   allocators `rho_abi_alloc(len, kind)`, `rho_abi_free(ptr)`,
   `rho_abi_alloc_obj(size, tag)` — present exactly when the boundary needs
   them: a signature carrying a rich or composite value, or the exported-type
   table below (a table with any row exports `rho_abi_alloc_obj`; an
   annotated type with a rich member — a string, Bytes or buffer field or
-  payload — exports the plain pair too) — and `rho_abi_reset()` (heap-reset
-  builds). A scalar-only module in default mode carries none of them.
+  payload — exports the plain pair too; a dynamic module re-exports the
+  core instance's pair under these names) — `rho_abi_reset()` (heap-reset
+  builds), and the core surface's own names a dynamic library's import
+  key carries: the registry helpers (chapter 3), the four runtime
+  globals, `memory`, and the core instance's identity export
+  `__rho_core_version() -> i64` (chapter 1's pair, packed major-high,
+  minor-low). A scalar-only static module in default mode carries none of
+  them.
 - **Entry exports** — the names the `#[export]` law puts on the boundary.
   `#[export]` on a root-module `pub fn` exports it under its rho name,
   verbatim; `#[export("jsName")]` renames it — the wasm export section, the
@@ -492,11 +544,16 @@ landing on a name another export already carries — its rho name or another
 rename — is refused naming both sides.
 
 The module also carries the standard `name` custom section (module and
-function names, imports included) for profilers. *In flight:* the dynamic
-link exports of phase 5 (`$a`, `$b`, ... rule-generated, the `$` prefix
-cannot collide with any rho identifier) with release builds stripping the
-name section (`--names` keeps it); today the name section is always present
-and no `$`-prefixed export exists.
+function names, imports included) for profilers — with the dynamic
+library's release law: a `rho build --lib` artifact strips it (a shipped
+`<name>.wasm` carries no function names), and `--names` keeps it for
+profilers; every other build keeps the section always.
+*In flight:* the dynamic
+link exports of the cross-module wave (`$a`, `$b`, ... rule-generated, the
+`$` prefix cannot collide with any rho identifier) — until one exists, a
+release library's export surface is the specification names plus the entry
+exports, and the section records the core version pair where the identity
+lives.
 
 ## 8 · The host extern protocol {#externs}
 
@@ -556,17 +613,18 @@ three functions is the whole host a static program needs — chapter 10's
 conformance leg (a) is exactly that host.
 
 *In flight:* the manifest's `[host]` table (`wasi = "none" | "streams" |
-"fs" | "full"`, item 52 C) has not landed; today the streams subset is
+"fs" | "full"`) has not landed; today the streams subset is
 implicit, and the `fs` tier (preview1's path and fd functions, for the
-self-hosted compiler and CLI tools), the `none` tier (which makes `print` a
-compile error naming the setting) and the glue's generated-for-the-declared-
-subset law are the phase's next steps. Extern groups stay declared in
+self-hosted compiler and CLI tools), the `none` tier (which makes `print`
+a compile error naming the setting) and the glue's generated-for-the-declared-
+subset law are that work's next steps. Extern groups stay declared in
 source in every tier.
 
 ## 9 · Loading paths {#loading}
 
-The static path is the documented one; a conforming host needs nothing
-rho-specific to load a static artifact.
+The static path is the primary one; a conforming host needs nothing
+rho-specific to load a static artifact. The dynamic path is the library
+shape's, and its only rho-specific need is the core instance.
 
 **Plain loading (the conformance path).** A static program loads from any
 wasm host with the import object its import section names — for a program
@@ -612,22 +670,50 @@ by module (a module `app` declares `AppRhoModule`, `AppRhoError`,
 `AppRhoImports`, `AppLoadOptions`, `loadApp`) so two modules' glues collide
 on nothing.
 
-**The vite plugin** compiles each `.rho` entry the build imports to its own
-wasm asset and resolves the import to the same generated glue, instantiated
-once at import time (top-level await) — under the plugin every entry is its
-own static artifact with the same contract as chapter 8's shims.
+**The vite plugin** compiles each `.rho` entry the build imports to its
+own wasm asset and resolves the import to the same generated glue,
+instantiated once at import time (top-level await) — under the plugin every
+entry is its own static artifact with the same contract as chapter 8's
+shims. An **installed `--lib` package** rides the same glue: the plugin
+recognizes the package by its `rho` marker (`{ abi, module, core }`),
+reads the shipped wasm and `abi.json`, and generates the dynamic flavor
+below, so the bare-specifier import keeps the package's own `.d.ts`.
 
-*In flight:* the dynamic path (`rho build --lib`'s `<name>.wasm` +
-`<name>.js` loader + `<name>.abi.json`, loaded against a core instance from
-plain JavaScript with no rho package on the page) is phase 4; the
-cross-module import keys it loads against are chapter 6's in-flight note.
+**The dynamic path (`rho build --lib`).** A library build writes the
+four-file artifact set — `<name>.wasm` (the dynamic module: its own units
+only; the runtime arrives through `rho.core`), `<name>.js` (the loader),
+`<name>.d.ts`, `<name>.abi.json` (the per-module instance of chapters 1, 3
+and 5: identity, the memory law, every export's signature and the exported
+types' shape records — data a consumer reads with `JSON.parse`, never a
+loader), plus the `package.json` skeleton whose `rho` marker names the ABI
+version, the module and the required core pair. The loader is one async
+function: it takes the core instance's exports object (`options.core` —
+a **core provider build's** exports; the compiler's provider mode shapes a
+default release build to export the whole importable surface, the four
+globals, the memory and the identity export, and to start its own heap
+above the 64 KiB dynamic window), refuses a non-instance and a version
+mismatch by name before anything instantiates, validates the exact
+`rho.core` field set the module imports, grows the shared memory over the
+module's relocated static data, aims the bump heap above it
+(chapter 6's memory law), instantiates, and returns one method per export
+plus the exported types' class surface (chapter 5's class law). Two loads
+answer two core instances — one shared heap per library; a page hosting
+several libraries instantiates one core per library. The same law runs
+without the loader: a plain host reads the numbers from `abi.json`, grows
+and patches by hand, and instantiates with `{ "rho.core": coreExports,
+wasi_snapshot_preview1 }` — chapter 10's leg (b) is exactly that host,
+no rho package on the page.
+
+*In flight:* the cross-module import keys a consumer's compiler would emit
+imports against (chapter 6's in-flight note) — `<package>/<module>`
+entries carrying another rho instance's exports.
 
 ## 10 · Conformance {#conformance}
 
-A conforming implementation of rho-abi-1 satisfies the rows below. Row (a)
-is implemented and rides the fast suite (`tools/abi-conformance.test.mjs`);
-rows (b) and (c) are the dynamic phases' laws, written here as the tests
-phases 4–5 owe this document.
+A conforming implementation of rho-abi-1 satisfies the rows below. All
+three are implemented and ride the fast suite (`tools/abi-conformance.test.mjs`;
+the dynamic rows' black-box legs also ride `tools/libpack.test.mjs` and the
+CLI suite's `packages/cli/test/lib-build.test.mjs`).
 
 - **(a) The static artifact loads from a hand-written import object.**
   Compile a small program (the spec's own fixture), instantiate it with
@@ -635,8 +721,8 @@ phases 4–5 owe this document.
   `proc_exit`, no rho package in the import object — call the entry per
   chapter 9's law, and assert the output and `__rho_live_objects() === 0`.
   The same leg parses the `rho_abi` custom section per chapter 2's grammar
-  — the v7 exported-type table included, read under the reader's `types`
-  name — and asserts every documented field of the fixture's section
+  — the v7 exported-type table and the v8 core version pair included — and
+  asserts every documented field of the fixture's section
   against the compile, whole-section deep-equal against the compiler's own
   reader — the test is the grammar's proof: if the parser and the emitter
   disagree, the spec is fixed to the artifact and the drift reported. The
@@ -648,27 +734,44 @@ phases 4–5 owe this document.
   application actually ships — with the import section asserted to name
   the WASI subset alone before the shims bind, and two `rho build` runs of
   one source held byte-identical (the build is a pure function of its
-  inputs; item 52 phase 2's extraction is organizational and moves no
+  inputs; the core package's extraction is organizational and moves no
   byte).
 - **(b) The dynamic module loads against a core instance from plain
-  JavaScript** *(pending, phase 4)*: load a `--lib` artifact with
-  `{ "rho.core": coreExports, wasi_snapshot_preview1 }` and no rho package
-  on the page; its documented law is chapter 6's in-flight table and
-  chapter 9's dynamic path.
-- **(c) A core-hash mismatch is refused by name** *(pending, phases 4–5)*:
-  a module whose recorded core hash differs from the core instance it is
-  offered is refused with a `TypeError` naming both. The core hash itself
-  arrives with the core extraction (phase 2) and the section fields that
-  record it (phases 4–5); the refusal law binds from the moment the fields
-  exist.
+  JavaScript.** Build a `--lib` artifact set, read its `abi.json` with
+  `JSON.parse` for the identity and the memory law, provision a core
+  instance (a core provider build instantiated against the three WASI
+  shims), grow the shared memory over the module's relocated static data,
+  aim the bump heap above it, instantiate with `{ "rho.core": coreExports }`
+  and nothing else (the import section names `rho.core` alone for a
+  non-printing library), and assert real computation across the boundary:
+  a scalar call, a composite constructed through `rho_abi_alloc_obj` at the
+  offsets the abi.json type record names, the ownership law (a consumed
+  parameter releases; a kept one lives until exactly one `rho_abi_free`),
+  and `__rho_live_objects() === 0`. No rho package is on the page — the
+  import object is hand-written, the section reads through
+  `WebAssembly.Module.imports`. The same block pins the release-artifact
+  law: the shipped wasm carries no name section, its export surface is the
+  specification names plus the entry exports plus nothing else (the
+  `$`-prefixed link class is empty until the cross-module link exists),
+  and two `rho build --lib` runs of one source are byte-identical across
+  separate trees.
+- **(c) A core-version mismatch is refused by name.** The artifact set's
+  own loader is offered a core whose `__rho_core_version()` reports a
+  major other than the module's recorded one — refused with a `TypeError`
+  naming both majors — and a core whose minor is below the module's
+  requirement — refused with a `TypeError` naming both minors. An object
+  that answers no identity export is refused as not-a-core-instance; a
+  newer minor (the additive case) loads and runs. The refusals fire before
+  anything instantiates, so a refused load leaves the offered core
+  untouched.
 
 *In flight:* core compiles under `wasi = "none"` (the placement law's own
 proof) — the runtime performs no environment I/O except through the WASI
 subset (leg (a)'s import-section assertion is the artifact-level form of
 that law today), but the `wasi = "none"` build tier itself and a
-core-only artifact to compile are later phases' landings ([host] is item
-52 C; the rho-source core is phase 3's core.builtins and phase 6's
-`no_core`). Phase 2 landed what this document's identity chapter states:
-`@play-rho/core` exists at the toolchain's version, the embedded runtime
-is its documented surface (`packages/core/SURFACE.md`, generated from the
-emitter's registry), and the extraction moved no byte.
+core-only artifact to compile are that work's next steps ([host] is its
+own landing; the rho-source core is core.builtins' and the `no_core`
+bootstrap's). The identity chapter states what the core package's
+extraction landed: `@play-rho/core` exists at the toolchain's version,
+and the embedded runtime is its documented surface
+(`packages/core/SURFACE.md`, generated from the emitter's registry).

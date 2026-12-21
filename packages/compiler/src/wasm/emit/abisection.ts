@@ -51,6 +51,13 @@ export interface AbiSectionInput {
   opts?: EmitOptions;
   /** The `#[export]`-annotated structs and enums, in the module's definition order. */
   exportedTypes: (StructDef | EnumDef)[];
+  /**
+   * The core version pair (ABI v8): the toolchain major.minor identity this
+   * build's runtime carries (dynamiccore.ts's `coreVersionPair`). Recorded
+   * after the exported-type table — the payload's last field — so a v7
+   * reader's trailing-bytes refusal fires exactly as its law states.
+   */
+  coreVersion: { major: number; minor: number };
 }
 
 /**
@@ -74,7 +81,7 @@ export interface AbiSectionInput {
  * by value), and a deeper shape is an internal error, not silent garbage.
  */
 export function emitAbiSection(input: AbiSectionInput): void {
-  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes } = input;
+  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes, coreVersion } = input;
   const abiPayload = new ByteWriter();
   // v7's type table rows, written after the import table below: one shape
   // record per `#[export]`-annotated struct or enum — the same composite
@@ -211,6 +218,15 @@ export function emitAbiSection(input: AbiSectionInput): void {
   for (const t of exportedTypes) {
     abiValue(exportedTypeValue(t));
   }
+  // The core version pair (v8), the payload's last field: the toolchain
+  // major.minor identity this build's runtime carries — a dynamic module's
+  // loader refuses a core instance whose major differs or whose minor does
+  // not meet the module's, naming both sides (spec/abi.md chapter 1).
+  // Appended as two u32s, so every earlier field kept its place; the bump
+  // (not an in-place steal) is the section's own law — an old reader refuses
+  // trailing bytes instead of stepping over them.
+  abiPayload.u32(coreVersion.major);
+  abiPayload.u32(coreVersion.minor);
   const abiSection = new ByteWriter();
   abiSection.name("rho_abi").raw(abiPayload.bytes);
   out.section(SectionId.Custom, abiSection.bytes);

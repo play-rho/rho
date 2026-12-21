@@ -134,19 +134,23 @@ project's wasm exports only the root's `pub fn`s).
 
 A library built with `rho build --lib` is consumed by bare specifier, with no
 compile step: the plugin recognizes an installed rho package by the `rho`
-field its `package.json` carries (`{ "abi": 7, "module": "./geomlib.wasm" }`,
+field its `package.json` carries (`{ "abi": 8, "module": "./geomlib.wasm", "core": { "major": 0, "minor": 1 } }`,
 the artifact set's own marker), reads that prebuilt wasm, and serves it
 through the same glue — so the import keeps its package shape and the
 TypeScript types come from the package's shipped `.d.ts` (the `exports.types`
-condition), with or without this plugin:
+condition). A `--lib` package is the DYNAMIC shape: its
+module imports the shared `rho.core` surface, so the loader's options carry
+a core instance — a core provider build's exports object — and the plugin
+generates the dynamic glue (the version refusal and the shared-memory wiring
+inside), reading the numbers from the package's shipped `abi.json`:
 
 ```ts
 import loadGeomlib from "geomlib";
-import loadStrlib from "strlib"; // two packages, no name collisions
+import loadCore from "./core.mjs"; // a core provider build's exports
 
-const geom = await loadGeomlib(); // the default export is the loader —
-const strlib = await loadStrlib(); // a fresh instance per call, exactly
-geom.dot({ x: 3, y: 4 }, { x: 5, y: 12 }); // what plain Node sees
+const geom = await loadGeomlib({ core: await loadCore() }); // one shared heap
+const strlib = await loadStrlib({ core: await loadCore() }); // a second load, a second heap
+geom.dot({ x: 3, y: 4 }, { x: 5, y: 12 }); // plain values cross exactly as in Node
 ```
 
 In a `vite build` each package's `.wasm` rides as its own build asset beside

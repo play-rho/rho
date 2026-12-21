@@ -249,8 +249,8 @@ export function isArrayValue(value: RhoAbiValueType): value is Extract<RhoAbiVal
 export interface RhoAbiExport {
   /** The wasm export's name. */
   name: string;
-  /** `"fn"` for functions, `"memory"` for the module's linear memory. */
-  kind: "fn" | "memory";
+  /** `"fn"` for functions, `"memory"` for the module's linear memory, `"global"` for a runtime global (ABI v8, the core provider's surface). */
+  kind: "fn" | "memory" | "global";
   /** The parameters' boundary values, in order. */
   params: RhoAbiValueType[];
   /**
@@ -344,6 +344,15 @@ export interface RhoAbi {
    * signature mentions it. Empty when the module annotates no type.
    */
   types: RhoAbiValueType[];
+  /**
+   * The core version pair (v8): the toolchain major.minor identity the
+   * module's runtime carries, as the section's two trailing u32s (major
+   * first — dynamiccore.ts's `coreVersionPair`). A dynamic module's loader
+   * refuses a core instance whose major differs or whose minor does not
+   * meet the module's, naming both sides; `abi.json` repeats the pair so a
+   * consumer reads the identity without parsing the section.
+   */
+  coreVersion: { major: number; minor: number };
 }
 
 /**
@@ -641,6 +650,8 @@ function extendActive(active: Set<object>, def: object): Set<object> {
 /** Export kind bytes, as the wasm export section spells them. */
 const KIND_FN = 0x00;
 const KIND_MEMORY = 0x02;
+/** A global export (v8: the core provider's runtime globals ride the export table too). */
+const KIND_GLOBAL = 0x03;
 
 /**
  * The element prim name a typed scalar-array kind carries, one row per
@@ -883,7 +894,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     for (let k = 0; k < count; k++) {
       const name = readName();
       const kindByte = readByte();
-      if (kindByte !== KIND_FN && kindByte !== KIND_MEMORY) throw new AbiOverrun();
+      if (kindByte !== KIND_FN && kindByte !== KIND_MEMORY && kindByte !== KIND_GLOBAL) throw new AbiOverrun();
       const paramCount = readU32();
       const params: RhoAbiValueType[] = [];
       const paramNames: string[] = [];
@@ -906,7 +917,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
       const result = hasResult === 1 ? readValue() : undefined;
       exports.push({
         name,
-        kind: kindByte === KIND_MEMORY ? "memory" : "fn",
+        kind: kindByte === KIND_MEMORY ? "memory" : kindByte === KIND_GLOBAL ? "global" : "fn",
         params,
         paramNames,
         ...(paramDefaults.some((d) => d !== undefined) ? { paramDefaults } : {}),
@@ -950,9 +961,15 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
       if (value.kind !== "struct" && value.kind !== "enum") throw new AbiOverrun();
       types.push(value);
     }
-    // The emitter ends the payload at the last type row; trailing bytes mean
-    // the section is not the one this reader implements.
+    // v8's core version pair, the payload's last field: the toolchain
+    // major.minor identity as two u32s (major first). A global export row
+    // (v8's widened kind byte) spells like a plumbing fn row — a u32 0
+    // param count and a 0 has-result byte — so the export walk above reads
+    // it unchanged.
+    const coreVersion = { major: readU32(), minor: readU32() };
+    // The emitter ends the payload at the core version pair; trailing bytes
+    // mean the section is not the one this reader implements.
     if (p !== end) throw new AbiOverrun();
-    return { version, compilerVersion, features, capabilities, exports, imports, types };
+    return { version, compilerVersion, features, capabilities, exports, imports, types, coreVersion };
   }
 }

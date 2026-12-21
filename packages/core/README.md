@@ -37,11 +37,14 @@ law through the boundary allocators.
 ## What lands next
 
 The extraction is organizational in this phase — the emitted bytes are
-unchanged. The planned steps keep that promise while moving the surface's
-home: core.builtins (the method surface of Array, Map, Set, Bytes, string,
-Option, Result) becomes rho source shipped here and compiled into the
-module (item 52 phase 3), the dynamic `rho.core` shape — a core instance a
-library module imports its runtime from — arrives with `rho build --lib`
-(phases 4–5), and the `no_core` bootstrap variant follows (phase 6). A
-loader does not exist in this package and none is planned here: loading is
-the host's job, specced in spec/abi.md chapter 9.
+unchanged. The dynamic `rho.core` shape has landed since: a library built
+with `rho build --lib` imports its runtime from a core instance — a build
+in the provider mode exports this surface (the registry helpers, the four
+runtime globals, the shared memory, and the `__rho_core_version() -> i64`
+identity), and the generated loader instantiates the library against it
+(spec/abi.md chapters 6, 9 and 10). Still planned, keeping the same
+promise while moving the surface's home: core.builtins (the method surface
+of Array, Map, Set, Bytes, string, Option, Result) becomes rho source
+shipped here and compiled into the module, and the `no_core` bootstrap
+variant follows it. A loader does not live in this package and none is
+planned here: loading is the host's job, specced in spec/abi.md chapter 9.

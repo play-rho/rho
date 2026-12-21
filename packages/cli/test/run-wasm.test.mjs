@@ -221,10 +221,12 @@ describe("rho run on a compiled module", () => {
     });
   });
 
-  it("keeps a module with no main on the named no-main error", async () => {
+  it("refuses a dynamic library module, naming the shape and the loader cure", async () => {
     await inScratch((dir) => {
-      // A library artifact set: --lib's reachability roots are the pub fns
-      // alone, so the module carries no main — a program surface it is not.
+      // A library artifact set: --lib's module is the DYNAMIC shape — its
+      // import section names rho.core, and no engine of this CLI provides a
+      // core instance. The gate refuses it before any main question arises;
+      // the cure is the package loader the artifact set shipped.
       const file = join(dir, "libmod.rho");
       writeFileSync(file, "pub fn twice(x: i32) -> i32 {\n  x * 2\n}\n");
       const out = join(dir, "dist");
@@ -232,7 +234,9 @@ describe("rho run on a compiled module", () => {
       assert.equal(proc.status, 0, proc.stderr || proc.stdout);
       const run = rho("run", join(out, "libmod.wasm"));
       assert.equal(run.status, 1);
-      assert.match(run.stderr, /does not define a 'main' function/);
+      assert.match(run.stderr, /is a dynamic rho library/);
+      assert.match(run.stderr, /rho\.core/);
+      assert.match(run.stderr, /<name>\.js/);
     });
   });
 

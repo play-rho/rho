@@ -33,7 +33,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { instantiateRho } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -394,8 +394,20 @@ describe(
         const b = rho("build", file, "--lib", "--out", optOut, "--wasm-opt");
         assert.equal(b.status, 0, b.stderr);
         assert.match(b.stderr, /wasm-opt: -O2 pass applied/);
-        const plainInst = await instantiateRho(readFileSync(join(plainOut, "lib.wasm")));
-        const optInst = await instantiateRho(readFileSync(join(optOut, "lib.wasm")));
+        // A --lib module is the dynamic shape: both loads answer ONE core
+        // instance (pure scalar calls, no heap traffic), supplied through
+        // instantiateRho's plain imports escape hatch.
+        const { compile } = await import(
+          pathToFileURL(join(CLI, "..", "..", "..", "compiler", "dist", "src", "index.js")).href,
+        );
+        const provider = compile("pub fn anchor() -> i32 {\n  7\n}\n", { build: { coreProvider: true, library: true } });
+        assert.equal(provider.ok, true, "the core provider compile failed");
+        const core = (await WebAssembly.instantiate(provider.wasm, {
+          wasi_snapshot_preview1: { fd_write: () => {}, fd_read: () => new Uint8Array(0), proc_exit: () => {} },
+        })).instance.exports;
+        const coreImports = { imports: { rho: { oom: () => {} }, "rho.core": core } };
+        const plainInst = await instantiateRho(readFileSync(join(plainOut, "lib.wasm")), () => {}, () => null, coreImports);
+        const optInst = await instantiateRho(readFileSync(join(optOut, "lib.wasm")), () => {}, () => null, coreImports);
         assert.equal(optInst.exports.answer(20), plainInst.exports.answer(20));
         assert.equal(optInst.exports.answer(20), 41);
         assert.equal(optInst.exports.__rho_live_objects(), 0);

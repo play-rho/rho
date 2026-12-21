@@ -101,6 +101,8 @@ import {
   errorsAnchor,
   registryEntry,
   EmitReport,
+  generateAbiJson,
+  DYNAMIC_POOL_BASE,
 } from "@play-rho/compiler";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
@@ -452,6 +454,23 @@ function gatePrebuiltModule(input: string, wasm: Uint8Array<ArrayBuffer>): void 
   }
   if (abi !== RHO_ABI_VERSION) {
     console.error(`error: ${new RhoAbiMismatch(abi, RHO_ABI_VERSION).message}`);
+    process.exit(1);
+  }
+  // The dynamic shape (a `--lib` module) is a library, not a program: its
+  // import section names the shared core's key, and no engine of this CLI
+  // provides a core instance. The refusal names the shape and the cure —
+  // the package loader the artifact set shipped, which instantiates the
+  // module against the caller's core (spec/abi.md chapter 9's dynamic path).
+  let mod: WebAssembly.Module;
+  try {
+    mod = new WebAssembly.Module(wasm);
+  } catch {
+    return; // let instantiate report an unreadable module
+  }
+  if (WebAssembly.Module.imports(mod).some((imp) => imp.module === "rho.core")) {
+    console.error(
+      `error: '${displayPath(input)}' is a dynamic rho library (its import section names rho.core, a core instance's exports) — 'rho run' runs static modules; load it against a core instance through the package loader the lib build shipped (the artifact set's <name>.js)`,
+    );
     process.exit(1);
   }
 }
@@ -1303,8 +1322,9 @@ function writeLibPackage(
   wasm: Uint8Array,
   outDir: string,
   name: string,
-  moduleName?: string,
-  web?: WebConfig,
+  moduleName: string | undefined,
+  web: WebConfig | undefined,
+  report: { coreVersion: { major: number; minor: number }; heapStart: number },
 ): void {
   const moduleTsName = moduleName ?? name;
   let declaredImports: ModuleImport[];
@@ -1315,12 +1335,20 @@ function writeLibPackage(
     console.error(`error: failed to inspect the module's imports: ${msg}`);
     process.exit(1);
   }
+  const dynamic = {
+    coreMajor: report.coreVersion.major,
+    coreMinor: report.coreVersion.minor,
+    heapStart: report.heapStart,
+    poolBase: DYNAMIC_POOL_BASE,
+  };
   let generated: ReturnType<typeof generateGlue>;
   try {
     generated = generateGlue(wasm, declaredImports, {
       moduleName: moduleTsName,
       ...(web?.views !== undefined ? { views: web.views } : {}),
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
+      wasmName: `${name}.wasm`,
+      dynamic,
     });
   } catch (err) {
     if (err instanceof GlueConfigError) {
@@ -1340,6 +1368,7 @@ function writeLibPackage(
   const wasmName = `${name}.wasm`;
   const jsName = `${name}.js`;
   const dtsName = `${name}.d.ts`;
+  const abiJsonName = `${name}.abi.json`;
   // The glue plus the loader tail: the named `load<Name>(source, options)`
   // stays for a host that already holds the bytes; the default export wraps
   // it with the sibling-file read.
@@ -1364,6 +1393,20 @@ function writeLibPackage(
     `export default function ${loadFromUrl}(options?: ${names.loadOptions}): Promise<${names.module}>;`,
     ``,
   ].join("\n");
+  // The ABI's fourth artifact: the per-module instance of
+  // spec/abi.md's chapters 1, 3 and 5 — identity (the core version pair
+  // riding the section), the dynamic memory law (where this module's static
+  // data sits in the shared linear memory, where the shared heap begins),
+  // and the boundary (every export's signature and the exported types'
+  // shape records). A consumer reads it without parsing the wasm.
+  const abiJson = generateAbiJson(wasm, {
+    ...(moduleTsName !== undefined ? { moduleName: moduleTsName } : {}),
+    dynamic: { staticDataBase: dynamic.poolBase, heapStart: report.heapStart },
+  });
+  if (abiJson === undefined) {
+    console.error("error: the compiled module carries no rho_abi section — no abi.json to write");
+    process.exit(1);
+  }
   const packageJson = JSON.stringify(
     {
       name,
@@ -1372,10 +1415,14 @@ function writeLibPackage(
       type: "module",
       exports: { ".": { types: `./${dtsName}`, default: `./${jsName}` } },
       types: `./${dtsName}`,
-      files: [wasmName, jsName, dtsName],
+      files: [wasmName, jsName, dtsName, abiJsonName],
       sideEffects: false,
       license: "MIT",
-      rho: { abi: RHO_ABI_VERSION, module: `./${wasmName}` },
+      rho: {
+        abi: RHO_ABI_VERSION,
+        module: `./${wasmName}`,
+        core: { major: report.coreVersion.major, minor: report.coreVersion.minor },
+      },
     },
     null,
     2,
@@ -1383,12 +1430,14 @@ function writeLibPackage(
   const wasmPath = join(outDir, wasmName);
   const jsPath = join(outDir, jsName);
   const dtsPath = join(outDir, dtsName);
+  const abiJsonPath = join(outDir, abiJsonName);
   const manifestPath = join(outDir, "package.json");
   try {
     mkdirSync(outDir, { recursive: true });
     writeFileSync(wasmPath, wasm);
     writeFileSync(jsPath, js, "utf8");
     writeFileSync(dtsPath, dts, "utf8");
+    writeFileSync(abiJsonPath, abiJson, "utf8");
     writeFileSync(manifestPath, packageJson, "utf8");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -1399,6 +1448,7 @@ function writeLibPackage(
   const plural = generated.exports === 1 ? "" : "s";
   console.log(`wrote ${displayPath(jsPath)} (glue + package loader, ${generated.exports} export${plural})`);
   console.log(`wrote ${displayPath(dtsPath)} (glue declarations)`);
+  console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory law and boundary signatures)`);
   console.log(`wrote ${displayPath(manifestPath)} (package skeleton — fill in name and version before publishing)`);
   if (generated.skipped.length > 0) {
     console.log(`note: skipped ${generated.skipped.join(", ")}`);
@@ -4096,7 +4146,7 @@ async function runCommand(): Promise<void> {
       "--profile",
       "--debug",
       "--wasm-opt",
-      ...(libMode ? ["--lib", "--out"] : []),
+      ...(libMode ? ["--lib", "--out", "--names"] : []),
       ...BUILD_FLAG_FLAGS,
       ...BUILD_VALUE_FLAGS,
     ];
@@ -4183,6 +4233,9 @@ async function runCommand(): Promise<void> {
     let libName = "";
     let libOut = "";
     let libModuleName: string | undefined;
+    // The single-file lib build's report facts (the loader's heap constant
+    // and abi.json's core version pair), captured by the build's onReport sink.
+    let singleFileLibReport: { coreVersion?: { major: number; minor: number }; heapStart?: number } | undefined;
     if (manifest !== undefined) {
       // The active build configuration: [build], with the mode-mapped
       // profile's keys over it (build defaults to release) or the selected
@@ -4193,7 +4246,21 @@ async function runCommand(): Promise<void> {
         buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
       }
       if (libMode) {
-        buildOpts = { ...buildOpts, library: true };
+        // The dynamic shape: the library's module imports
+        // the shared core surface, carries its static data at the dynamic
+        // base, and — the release artifact law — strips the name section
+        // unless --names keeps it. The build report is consumed by the
+        // artifact set itself (the loader's heap constant, abi.json's core
+        // version pair), not only by --report.
+        const libReport: { coreVersion?: { major: number; minor: number }; heapStart?: number } = {};
+        buildOpts = {
+          ...buildOpts,
+          library: true,
+          dynamicCore: true,
+          poolBase: DYNAMIC_POOL_BASE,
+          names: flags.has("--names"),
+          onReport: (r) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; },
+        };
         const project = compileManifestEntry(manifest, buildOpts, json);
         wasm = project.result.wasm!;
         wasm = wasmOptPass(wasm, {
@@ -4204,7 +4271,10 @@ async function runCommand(): Promise<void> {
         libName = manifest.name;
         libModuleName = buildOpts.moduleName ?? manifest.name;
         libOut = values.get("--out") ?? "dist";
-        writeLibPackage(wasm, libOut, libName, libModuleName, manifest.web);
+        writeLibPackage(wasm, libOut, libName, libModuleName, manifest.web, {
+          coreVersion: libReport.coreVersion!,
+          heapStart: libReport.heapStart!,
+        });
         process.exit(0);
       }
       compiled = compileManifestEntry(manifest, buildOpts, json);
@@ -4249,10 +4319,19 @@ async function runCommand(): Promise<void> {
         buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
       }
       if (libMode) {
-        buildOpts = { ...buildOpts, library: true };
+        const libReport: { coreVersion?: { major: number; minor: number }; heapStart?: number } = {};
+        buildOpts = {
+          ...buildOpts,
+          library: true,
+          dynamicCore: true,
+          poolBase: DYNAMIC_POOL_BASE,
+          names: flags.has("--names"),
+          onReport: (r) => { libReport.coreVersion = r.coreVersion; libReport.heapStart = r.heapStart; },
+        };
         libName = stemOf(input);
         libModuleName = buildOpts.moduleName;
         libOut = values.get("--out") ?? "dist";
+        singleFileLibReport = libReport;
       }
       compiled = stdRefusalGuard(() =>
         compileProject(source, {
@@ -4287,7 +4366,10 @@ async function runCommand(): Promise<void> {
       });
       wantDts = flags.has("--dts");
       if (libMode) {
-        writeLibPackage(wasm, libOut, libName, libModuleName);
+        writeLibPackage(wasm, libOut, libName, libModuleName, undefined, {
+          coreVersion: singleFileLibReport!.coreVersion!,
+          heapStart: singleFileLibReport!.heapStart!,
+        });
         process.exit(0);
       }
     }

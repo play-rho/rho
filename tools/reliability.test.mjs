@@ -1057,7 +1057,7 @@ function parseRhoAbi(payload) {
     const hasResult = b[cur.p++];
     return { params, paramNames, result: hasResult ? value() : undefined };
   };
-  const abi = { version: u32(), compilerVersion: str(), features: [], capabilities: [], exports: [], imports: [] };
+  const abi = { version: u32(), compilerVersion: str(), features: [], capabilities: [], exports: [], imports: [], coreVersion: { major: 0, minor: 0 } };
   // ABI v5: the module's wasm feature set — a u32 count, then that many
   // names, before the export table. A baseline module (no v128 in the code,
   // no reserved tier declared or stated) records none.
@@ -1082,9 +1082,11 @@ function parseRhoAbi(payload) {
     abi.imports.push({ module: impModule, name: impName, ...importSig() });
   }
   // ABI v7: the exported types' shape records (a u32 count, then that many
-  // composite values) end the payload. This reader walks past them — the
-  // compiler's own abi.ts reader decodes the records — and still pins that
-  // the payload ends exactly there.
+  // composite values). This reader walks past them — the compiler's own
+  // abi.ts reader decodes the records. ABI v8 appends the core version pair
+  // (two u32s: major, then minor — the toolchain identity the dynamic
+  // shape loads on) after the type table, and the payload still ends
+  // exactly there.
   const typeCount = u32();
   for (let t = 0; t < typeCount; t++) {
     const kindByte = b[cur.p++];
@@ -1114,7 +1116,9 @@ function parseRhoAbi(payload) {
     };
     skipValue();
   }
-  assert.equal(cur.p, b.length, "the payload ends at the type table");
+  // ABI v8: the core version pair, the payload's last field.
+  abi.coreVersion = { major: u32(), minor: u32() };
+  assert.equal(cur.p, b.length, "the payload ends at the core version pair");
   return abi;
 }
 

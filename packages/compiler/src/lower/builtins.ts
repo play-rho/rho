@@ -15,7 +15,6 @@ import {
   IrLocal,
   IrUnOp,
   OPTION_NONE_TRAP_MESSAGE,
-  STRING_POOL_BASE,
   TRAP_KIND_ASSERT,
   TRAP_KIND_OPTION_NONE,
 } from "../ir.js";
@@ -250,7 +249,7 @@ return class extends Base {
           const zeroLength = this.emitConstI32(0, "assert.zeroLength");
           const offset = this.emitConstI32(expr.span.start, "assert.offset");
           const msgPtr = this.emitConstI32(
-            STRING_POOL_BASE + entry.offset + STATIC_STRING_DATA_OFFSET,
+            this.poolBase + entry.offset + STATIC_STRING_DATA_OFFSET,
             "assert.msgPtr",
           );
           const msgLen = this.emitConstI32(entry.len, "assert.msgLen");
@@ -964,7 +963,7 @@ return class extends Base {
             const zeroLength = this.emitConstI32(0, "unwrap.zeroLength");
             const offset = this.emitConstI32(expr.span.start, "unwrap.offset");
             const msgPtr = this.emitConstI32(
-              STRING_POOL_BASE + entry.offset + STATIC_STRING_DATA_OFFSET,
+              this.poolBase + entry.offset + STATIC_STRING_DATA_OFFSET,
               "unwrap.msgPtr",
             );
             const msgLen = this.emitConstI32(entry.len, "unwrap.msgLen");
