@@ -44,6 +44,7 @@ export type PageId =
   | "docs-cheatsheet"
   | "docs-spec"
   | "docs-spec-style"
+  | "docs-spec-abi"
   | "docs-interop"
   | "docs-examples"
   | "std"
@@ -101,6 +102,7 @@ const NAV_ITEMS: NavItem[] = [
       { key: "nav.cheatsheet", path: "docs/cheatsheet/" },
       { key: "nav.spec", path: "docs/spec/" },
       { key: "nav.style", path: "docs/spec/style/" },
+      { key: "nav.abi", path: "docs/spec/abi/" },
       { key: "nav.interop", path: "docs/interop/" },
       { key: "nav.examples", path: "docs/examples/" },
     ],
@@ -141,6 +143,7 @@ const CURRENT_KEY: Record<PageId, string | undefined> = {
   "docs-cheatsheet": "nav.cheatsheet",
   "docs-spec": "nav.spec",
   "docs-spec-style": "nav.style",
+  "docs-spec-abi": "nav.abi",
   "docs-interop": "nav.interop",
   "docs-examples": "nav.examples",
   std: "nav.std",

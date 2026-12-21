@@ -5,10 +5,10 @@
   none — the hub is pure links) and hands it to the page route. The
   English text ships with data-i18n attributes so the language switch can
   translate it, exactly as before. The card grid reuses the std index's
-  card classes; the nine cards are the Docs section's pages in the order
+  card classes; the ten cards are the Docs section's pages in the order
   the section's pager reads them (guide, migration, cookbook, faq,
-  cheatsheet, spec, style, interop, examples), so the hub and the pager
-  tell one story.
+  cheatsheet, spec, style, abi, interop, examples), so the hub and the
+  pager tell one story.
 -->
 
 <main>
@@ -17,18 +17,18 @@
         <p class="eyebrow" data-i18n="docs.eyebrow">The docs</p>
         <h1 data-i18n-html="docs.head">The docs, <em>one path through</em></h1>
         <p class="lede" data-i18n-html="docs.lede">
-          Nine pages teach and specify the language: a runnable guide, the migration
+          Ten pages teach and specify the language: a runnable guide, the migration
           guides for the three origins, task-shaped recipes, the traps as a FAQ, the
           one-page cheat sheet, the rule-by-rule overview, the style conventions, the
-          JavaScript boundary and the whole example gallery — every card on every page
-          compiles right here in your browser.
+          compiled module's ABI, the JavaScript boundary and the whole example
+          gallery — every card on every page compiles right here in your browser.
         </p>
       </div>
     </section>
 
     <div class="wrap">
       <section class="std-unit-group">
-        <h3 class="std-group-label" data-i18n="docs.group.label">The nine docs pages</h3>
+        <h3 class="std-group-label" data-i18n="docs.group.label">The ten docs pages</h3>
         <div class="std-units-index docs-index">
         <a class="std-unit-card" href="guide/">
           <span class="std-unit-card-name" data-i18n="nav.guide">Guide</span>
@@ -64,6 +64,11 @@
           <span class="std-unit-card-name" data-i18n="nav.style">Style</span>
           <span class="std-unit-card-path">docs/spec/style</span>
           <span class="std-unit-card-desc" data-i18n="docs.card.style">The project's one-voice conventions — naming, files, errors, docs, tests, formatting.</span>
+        </a>
+        <a class="std-unit-card" href="spec/abi/">
+          <span class="std-unit-card-name" data-i18n="nav.abi">ABI</span>
+          <span class="std-unit-card-path">docs/spec/abi</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.abi">The compiled module's contract — the rho_abi section's grammar, the heap layout, the boundary value table and the loading paths.</span>
         </a>
         <a class="std-unit-card" href="interop/">
           <span class="std-unit-card-name" data-i18n="nav.interop">Interop</span>
