@@ -79,7 +79,7 @@
  * Zero Node-only dependencies for browser compatibility.
  */
 
-// RHO_ABI_VERSION lives in host.ts: it is the host-side contract
+// The ABI version constants live in abi.ts, beside the one reader:
 // (instantiateRho refuses a module whose section names a different version),
 // and host.ts must stay free of the emitter — the landing page's barrel
 // import tree-shakes down to the modules it actually uses, and an emitter

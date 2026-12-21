@@ -19,8 +19,8 @@
  *   tarball install + rho run) runs end to end, `rho` served by a shim
  *   over the repo's own CLI — no registry step involved;
  * - manifest/JSON shapes: the vite-plugin README's installed-package
- *   marker is parsed and its `abi` field must equal RHO_ABI_VERSION read
- *   from the compiler source (never hardcoded); the CLI README's rho.toml
+ *   marker is parsed and its `abi` field must equal the compiler's ABI
+ *   version pair (read from the compiler source, never hardcoded); the CLI README's rho.toml
  *   blocks must form a manifest the real CLI builds; the vite-plugin's
  *   own generateModuleDeclarations pins the documented `.d.ts` export
  *   shape; the vscode README's tasks.jsonc block parses and its settings

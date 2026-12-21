@@ -44,7 +44,7 @@
  *
  * The probes: per feature, one tiny module whose bytes only validate on an
  * engine that implements the proposal. A host reads the module's recorded
- * features (`readRhoAbiFeatures`), validates each probe with
+ * features (`readRhoAbi(..).features`), validates each probe with
  * `WebAssembly.validate`, and refuses the instantiation naming the missing
  * ones — before any real module bytes are compiled. `js-promise-integration`
  * has no probe yet: the proposal is import-shaped (a reserved `wasm:`
