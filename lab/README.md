@@ -7,7 +7,15 @@ checksum definition. Every later optimization pass measures itself against
 the committed numbers in `results/baseline.json`. A second lane, the
 compute kernels (todo 20's Measurement row), adds the browser-compute
 shapes — FFT, image resize, JSON parsing — with their own committed record
-in `results/compute-baseline.json`.
+in `results/compute-baseline.json`. A third lane of the same row lives in
+`tools/`: `tools/engine-startup.mjs` measures the per-engine start-up
+split (boot / module / instance / first call / steady) for every wasm
+engine the machine offers, with its committed record in
+`results/engine-startup.json` and the note in `notes/engines.md`; and
+`tools/regression-flags.mjs` is the manual pre-release gate that re-runs
+the committed kernel records against fresh runs and flags a regression
+only beyond both churn guards on a machine the calibration kernel proves
+healthy.
 
 ## Layout
 

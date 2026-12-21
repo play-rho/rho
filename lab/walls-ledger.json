@@ -995,6 +995,29 @@
     ]
    },
    "note": "todo 20 codegen row: per-engine function-size budgets for tier-up. One hot element-wise kernel at four controlled emitted body sizes (0.4/1.1/9.7/101 KiB wire bytes); the record answers whether function size moves V8 tier-up timing (it moves the TIER-UP COMPILE tail and the Liftoff instantiate cost, not the trigger), whether wasmtime ever reaches optimized code in-run in the paths the repo uses (it does not, flat per-pass costs to 400k passes), and what sizes the real corpus emits (p99 7 KiB, max 83 KiB in test mains). Emitted byte counts are the size axis, never a cost being optimized; per-leg load stamps and churn_ok flags are the validity instruments; the per-pass checksum ties every leg and engine to one value"
+  },
+  {
+   "record": "engine-startup.json",
+   "kind": "absolute",
+   "harness": "tools/engine-startup.mjs",
+   "engines": "node's V8 (the harness engine, always present), the macOS system jsc and bun's embedded JSC when present, SpiderMonkey skip-if-absent with a named SKIP row; per engine the boot/module/instance/first/steady split over the same compiled kernels",
+   "retake": {
+    "command": [
+     "node",
+     "tools/engine-startup.mjs",
+     "--out",
+     "{out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/engine-startup.json",
+    "headlines": [
+     "boot_ms.node",
+     "results.node.mandel.first_ms",
+     "results.node.mandel.steady_ms",
+     "results.node.json.steady_ms"
+    ]
+   },
+   "note": "the engine start-up split (todo 20's Measurement row): committed lab kernels (mandel, fft, resize, json at the tool's own small size table) compiled once, then per engine the boot spawn wall, in-driver module compile, instance creation, first main() and min-of-N steady calls — engines interleaved per round, the starting engine rotating, churn-guarded, loadavg in the record; a measurement tool that asserts values only (checksums, leak-freedom) and never wall-clock; SpiderMonkey's absence is a named SKIP row and the run still exits 0"
   }
  ]
 }

@@ -74,7 +74,7 @@ wasmtime accepts the GC-struct closure shape (the ceiling is recorded:
 | Codegen | an auto-vectorizer for alias-free element-wise loops over `Array[f32]`/`Array[i32]`/`Bytes`; the relaxed-SIMD tier; `return_call` where the engine has tail calls (the emitter emits none today); typed function references instead of integer table indices (probed both engines; staged until plain wasmtime accepts the shape — `lab/notes/funcref.md`); an optional offline `wasm-opt`; per-engine function-size budgets for tier-up; loop unswitching |
 | Layout | packed layout for file and wire formats; strided views (rows, planes, pitch); arena scopes that reset per frame — the string hash and `Map[string]` control-byte probing have landed (the hash is eight bytes a step; the byte walk replaced FNV's word walk) |
 | Strings | an ASCII flag in the string header so `charAt`/`chars` skip decoding on ASCII strings |
-| Measurement | JavaScriptCore start-up split, SpiderMonkey; per-commit regression flags |
+| Measurement | JavaScriptCore start-up split, SpiderMonkey; per-commit regression flags — the start-up split has landed (`tools/engine-startup.mjs`: boot/module/instance/first/steady per engine over the same compiled kernels; the macOS jsc, bun's JSC and Node's V8 measured on the reference machine, SpiderMonkey skip-if-absent; `lab/results/engine-startup.json`, the note in `lab/notes/engines.md`) and the per-commit regression-flag gate has landed (`tools/regression-flags.mjs`: calibration + both churn guards + a 1.5x factor over the committed bars, checksum law, manual/pre-release — the fast suite stays wall-clock-free) |
 
 Not to do: engine-specific tricks in the language, a GC, exceptions,
 auto-vectorizing loops whose aliasing is unknown, and relaxed SIMD as a

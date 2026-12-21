@@ -1,0 +1,1445 @@
+{
+  "date": "2026-12-21",
+  "machine": {
+    "node": "v26.15.0",
+    "v8": "14.6.202.34-node.58",
+    "cpu": "Apple M4 Pro",
+    "os": "darwin arm64 25.2.0",
+    "load_1m_start": "22.01",
+    "load_1m_end": "20.57",
+    "load_15m_end": "58.94"
+  },
+  "method": "engines interleaved inside every round (the starting engine rotates), 6 rounds + 3 churn rounds, min across rounds per metric; boot is the spawnSync wall of an empty script (identical measurement for every engine); module/instance/first/steady are timed inside each engine's driver with the engine's own timer over the same compiled modules; steady is min-of-N main() calls after 3 warm-ups with a churn re-check (re-min within 1.5x of the batch min) under a 4000ms wall budget (clipping recorded, never hidden); values law per run: the exact golden checksum line and zero live heap objects; no wall-clock assertion anywhere",
+  "load_note": "the machine may carry parallel lanes while this runs — loadavg rides the record and the churn guard rides each round; mins across interleaved rounds are the honest floor under load",
+  "engines": {
+    "node": {
+      "family": "v8",
+      "bin": "/opt/homebrew/Cellar/node/26.15.0/bin/node",
+      "version": "v26.15.0",
+      "status": "ok"
+    },
+    "jsc": {
+      "family": "jsc",
+      "bin": "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc",
+      "version": "21623 (21623.1.14.11.9)",
+      "status": "ok"
+    },
+    "bun": {
+      "family": "jsc",
+      "bin": "/Users/ning/.bun/bin/bun",
+      "version": "1.3.13",
+      "status": "ok"
+    },
+    "spidermonkey": {
+      "family": "spidermonkey",
+      "bin": null,
+      "version": null,
+      "status": "skip",
+      "reason": "no runnable SpiderMonkey found (probed `which spidermonkey`, `which js`, the Homebrew cellar under /opt/homebrew/Cellar/spidermonkey and /usr/local/Cellar/spidermonkey; set RHO_SPIDERMONKEY to name one)"
+    }
+  },
+  "kernels": {
+    "mandel": {
+      "source": "lab/kernels/mandel.rho",
+      "route": "plain",
+      "params": "100x62 grid, up to 255 iterations per pixel",
+      "checksum": "390672",
+      "bytes": 4335
+    },
+    "fft": {
+      "source": "lab/kernels/fft.rho",
+      "route": "plain",
+      "params": "4096 points, forward transform in place",
+      "checksum": "8780261957463968641",
+      "bytes": 11127
+    },
+    "resize": {
+      "source": "lab/kernels/resize.rho",
+      "route": "plain",
+      "params": "256x256 -> 64x64 (box by 2, then bilinear)",
+      "checksum": "2101268",
+      "bytes": 9283
+    },
+    "json": {
+      "source": "lab/kernels/json.rho",
+      "route": "std",
+      "params": "~64 KiB generated document (objects, arrays, strings, numbers, nesting)",
+      "checksum": "3323133157674442225",
+      "bytes": 56639
+    }
+  },
+  "boot_ms": {
+    "node": 29.47,
+    "jsc": 5.28,
+    "bun": 10.81
+  },
+  "driver_wall_ms": {
+    "node": 212.09,
+    "jsc": 173.39,
+    "bun": 177.88
+  },
+  "results": {
+    "node": {
+      "mandel": {
+        "module_ms": 0.01,
+        "instance_ms": 0.04,
+        "first_ms": 1.96,
+        "steady_ms": 0.77,
+        "re_min_ms": 0.81,
+        "churn_ok": true,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "390672",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.04,
+            "first_ms": 1.96,
+            "steady_min_ms": 0.81,
+            "re_min_ms": 0.83,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.03,
+            "instance_ms": 0.05,
+            "first_ms": 2.12,
+            "steady_min_ms": 0.81,
+            "re_min_ms": 0.83,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.04,
+            "first_ms": 2.03,
+            "steady_min_ms": 0.79,
+            "re_min_ms": 0.81,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.01,
+            "instance_ms": 0.04,
+            "first_ms": 2.01,
+            "steady_min_ms": 0.77,
+            "re_min_ms": 0.81,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.04,
+            "first_ms": 2.1,
+            "steady_min_ms": 0.82,
+            "re_min_ms": 0.83,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.05,
+            "first_ms": 2.13,
+            "steady_min_ms": 0.79,
+            "re_min_ms": 0.82,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.01,
+            "instance_ms": 0.04,
+            "first_ms": 1.97,
+            "steady_min_ms": 0.79,
+            "re_min_ms": 0.82,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.02,
+            "instance_ms": 0.04,
+            "first_ms": 2.12,
+            "steady_min_ms": 0.82,
+            "re_min_ms": 0.83,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.01,
+            "instance_ms": 0.04,
+            "first_ms": 2.04,
+            "steady_min_ms": 0.82,
+            "re_min_ms": 0.83,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      },
+      "fft": {
+        "module_ms": 0.01,
+        "instance_ms": 0.03,
+        "first_ms": 0.7,
+        "steady_ms": 0.13,
+        "re_min_ms": 0.13,
+        "churn_ok": true,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "8780261957463968641",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.01,
+            "instance_ms": 0.04,
+            "first_ms": 0.74,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.05,
+            "first_ms": 0.83,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.01,
+            "instance_ms": 0.04,
+            "first_ms": 0.75,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.05,
+            "first_ms": 0.73,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.03,
+            "first_ms": 0.72,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.03,
+            "first_ms": 0.7,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.01,
+            "instance_ms": 0.04,
+            "first_ms": 0.73,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.01,
+            "instance_ms": 0.04,
+            "first_ms": 0.78,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.01,
+            "instance_ms": 0.03,
+            "first_ms": 0.75,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      },
+      "resize": {
+        "module_ms": 0.01,
+        "instance_ms": 0.02,
+        "first_ms": 1.39,
+        "steady_ms": 0.36,
+        "re_min_ms": 0.39,
+        "churn_ok": false,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "2101268",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.05,
+            "first_ms": 1.43,
+            "steady_min_ms": 0.38,
+            "re_min_ms": 0.93,
+            "guard_ok": false,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.01,
+            "instance_ms": 0.03,
+            "first_ms": 1.43,
+            "steady_min_ms": 0.43,
+            "re_min_ms": 0.7,
+            "guard_ok": false,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.01,
+            "instance_ms": 0.03,
+            "first_ms": 1.39,
+            "steady_min_ms": 0.36,
+            "re_min_ms": 1.06,
+            "guard_ok": false,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.01,
+            "instance_ms": 0.03,
+            "first_ms": 1.46,
+            "steady_min_ms": 0.38,
+            "re_min_ms": 0.66,
+            "guard_ok": false,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.04,
+            "first_ms": 1.49,
+            "steady_min_ms": 0.59,
+            "re_min_ms": 1.06,
+            "guard_ok": false,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.01,
+            "instance_ms": 0.02,
+            "first_ms": 1.4,
+            "steady_min_ms": 0.83,
+            "re_min_ms": 0.84,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.01,
+            "instance_ms": 0.03,
+            "first_ms": 1.42,
+            "steady_min_ms": 0.43,
+            "re_min_ms": 0.64,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.03,
+            "instance_ms": 0.05,
+            "first_ms": 1.52,
+            "steady_min_ms": 0.85,
+            "re_min_ms": 0.54,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.01,
+            "instance_ms": 0.04,
+            "first_ms": 1.45,
+            "steady_min_ms": 0.82,
+            "re_min_ms": 0.39,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      },
+      "json": {
+        "module_ms": 0.02,
+        "instance_ms": 0.03,
+        "first_ms": 23.55,
+        "steady_ms": 7.69,
+        "re_min_ms": 7.83,
+        "churn_ok": true,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "3323133157674442225",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.04,
+            "first_ms": 23.56,
+            "steady_min_ms": 7.72,
+            "re_min_ms": 7.92,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.04,
+            "instance_ms": 0.06,
+            "first_ms": 23.91,
+            "steady_min_ms": 7.96,
+            "re_min_ms": 7.89,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.04,
+            "first_ms": 23.55,
+            "steady_min_ms": 7.76,
+            "re_min_ms": 8.03,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.03,
+            "instance_ms": 0.05,
+            "first_ms": 23.81,
+            "steady_min_ms": 7.8,
+            "re_min_ms": 7.83,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.04,
+            "first_ms": 23.62,
+            "steady_min_ms": 7.69,
+            "re_min_ms": 7.91,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.02,
+            "instance_ms": 0.03,
+            "first_ms": 23.57,
+            "steady_min_ms": 7.85,
+            "re_min_ms": 7.9,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.03,
+            "instance_ms": 0.05,
+            "first_ms": 23.56,
+            "steady_min_ms": 8,
+            "re_min_ms": 7.97,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.04,
+            "instance_ms": 0.05,
+            "first_ms": 23.97,
+            "steady_min_ms": 7.84,
+            "re_min_ms": 8.06,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.03,
+            "instance_ms": 0.05,
+            "first_ms": 23.62,
+            "steady_min_ms": 7.88,
+            "re_min_ms": 7.83,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      }
+    },
+    "jsc": {
+      "mandel": {
+        "module_ms": 0.12,
+        "instance_ms": 0.06,
+        "first_ms": 1.66,
+        "steady_ms": 0.8,
+        "re_min_ms": 0.78,
+        "churn_ok": true,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "390672",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.14,
+            "instance_ms": 0.1,
+            "first_ms": 1.84,
+            "steady_min_ms": 0.8,
+            "re_min_ms": 0.8,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.14,
+            "instance_ms": 0.12,
+            "first_ms": 1.9,
+            "steady_min_ms": 0.8,
+            "re_min_ms": 0.8,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.14,
+            "instance_ms": 0.1,
+            "first_ms": 1.78,
+            "steady_min_ms": 0.8,
+            "re_min_ms": 0.8,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.14,
+            "instance_ms": 0.08,
+            "first_ms": 1.66,
+            "steady_min_ms": 0.8,
+            "re_min_ms": 0.82,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.16,
+            "instance_ms": 0.1,
+            "first_ms": 1.88,
+            "steady_min_ms": 0.8,
+            "re_min_ms": 0.78,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.14,
+            "instance_ms": 0.06,
+            "first_ms": 1.84,
+            "steady_min_ms": 0.8,
+            "re_min_ms": 0.78,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.12,
+            "instance_ms": 0.08,
+            "first_ms": 1.96,
+            "steady_min_ms": 0.82,
+            "re_min_ms": 0.8,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.14,
+            "instance_ms": 0.08,
+            "first_ms": 1.92,
+            "steady_min_ms": 0.82,
+            "re_min_ms": 0.82,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.14,
+            "instance_ms": 0.1,
+            "first_ms": 1.84,
+            "steady_min_ms": 0.82,
+            "re_min_ms": 0.8,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      },
+      "fft": {
+        "module_ms": 0.14,
+        "instance_ms": 0.04,
+        "first_ms": 0.68,
+        "steady_ms": 0.1,
+        "re_min_ms": 0.1,
+        "churn_ok": true,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "8780261957463968641",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.18,
+            "instance_ms": 0.04,
+            "first_ms": 0.78,
+            "steady_min_ms": 0.1,
+            "re_min_ms": 0.1,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.2,
+            "instance_ms": 0.04,
+            "first_ms": 0.78,
+            "steady_min_ms": 0.1,
+            "re_min_ms": 0.12,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.14,
+            "instance_ms": 0.06,
+            "first_ms": 0.78,
+            "steady_min_ms": 0.1,
+            "re_min_ms": 0.1,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.18,
+            "instance_ms": 0.04,
+            "first_ms": 0.68,
+            "steady_min_ms": 0.1,
+            "re_min_ms": 0.12,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.2,
+            "instance_ms": 0.06,
+            "first_ms": 0.68,
+            "steady_min_ms": 0.1,
+            "re_min_ms": 0.1,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.14,
+            "instance_ms": 0.06,
+            "first_ms": 0.7,
+            "steady_min_ms": 0.12,
+            "re_min_ms": 0.12,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.18,
+            "instance_ms": 0.04,
+            "first_ms": 0.78,
+            "steady_min_ms": 0.1,
+            "re_min_ms": 0.1,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.2,
+            "instance_ms": 0.06,
+            "first_ms": 0.76,
+            "steady_min_ms": 0.1,
+            "re_min_ms": 0.1,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.18,
+            "instance_ms": 0.04,
+            "first_ms": 0.7,
+            "steady_min_ms": 0.1,
+            "re_min_ms": 0.1,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      },
+      "resize": {
+        "module_ms": 0.1,
+        "instance_ms": 0.04,
+        "first_ms": 1.52,
+        "steady_ms": 0.32,
+        "re_min_ms": 0.32,
+        "churn_ok": false,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "2101268",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.1,
+            "instance_ms": 0.06,
+            "first_ms": 1.66,
+            "steady_min_ms": 0.74,
+            "re_min_ms": 0.98,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.1,
+            "instance_ms": 0.06,
+            "first_ms": 1.78,
+            "steady_min_ms": 0.32,
+            "re_min_ms": 0.76,
+            "guard_ok": false,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.12,
+            "instance_ms": 0.06,
+            "first_ms": 1.7,
+            "steady_min_ms": 0.56,
+            "re_min_ms": 0.32,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.12,
+            "instance_ms": 0.04,
+            "first_ms": 1.64,
+            "steady_min_ms": 0.58,
+            "re_min_ms": 0.52,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.12,
+            "instance_ms": 0.04,
+            "first_ms": 1.6,
+            "steady_min_ms": 0.54,
+            "re_min_ms": 0.52,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.12,
+            "instance_ms": 0.04,
+            "first_ms": 1.7,
+            "steady_min_ms": 0.76,
+            "re_min_ms": 0.76,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.12,
+            "instance_ms": 0.04,
+            "first_ms": 1.68,
+            "steady_min_ms": 0.32,
+            "re_min_ms": 0.96,
+            "guard_ok": false,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.12,
+            "instance_ms": 0.06,
+            "first_ms": 1.72,
+            "steady_min_ms": 0.32,
+            "re_min_ms": 0.76,
+            "guard_ok": false,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.1,
+            "instance_ms": 0.04,
+            "first_ms": 1.52,
+            "steady_min_ms": 0.76,
+            "re_min_ms": 0.54,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      },
+      "json": {
+        "module_ms": 0.22,
+        "instance_ms": 0.46,
+        "first_ms": 16.16,
+        "steady_ms": 7.36,
+        "re_min_ms": 7.32,
+        "churn_ok": true,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "3323133157674442225",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.24,
+            "instance_ms": 0.56,
+            "first_ms": 16.26,
+            "steady_min_ms": 7.58,
+            "re_min_ms": 7.48,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.3,
+            "instance_ms": 0.52,
+            "first_ms": 16.7,
+            "steady_min_ms": 7.36,
+            "re_min_ms": 7.54,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.28,
+            "instance_ms": 0.66,
+            "first_ms": 16.62,
+            "steady_min_ms": 7.38,
+            "re_min_ms": 7.44,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.24,
+            "instance_ms": 0.48,
+            "first_ms": 16.22,
+            "steady_min_ms": 7.52,
+            "re_min_ms": 7.38,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.22,
+            "instance_ms": 0.46,
+            "first_ms": 16.16,
+            "steady_min_ms": 7.4,
+            "re_min_ms": 7.32,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.3,
+            "instance_ms": 0.56,
+            "first_ms": 16.16,
+            "steady_min_ms": 7.5,
+            "re_min_ms": 7.52,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.36,
+            "instance_ms": 0.66,
+            "first_ms": 16.6,
+            "steady_min_ms": 7.52,
+            "re_min_ms": 7.56,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.3,
+            "instance_ms": 0.58,
+            "first_ms": 17.12,
+            "steady_min_ms": 7.62,
+            "re_min_ms": 7.6,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.24,
+            "instance_ms": 0.46,
+            "first_ms": 16.24,
+            "steady_min_ms": 7.5,
+            "re_min_ms": 7.56,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      }
+    },
+    "bun": {
+      "mandel": {
+        "module_ms": 0.12,
+        "instance_ms": 0.07,
+        "first_ms": 1.81,
+        "steady_ms": 0.72,
+        "re_min_ms": 0.77,
+        "churn_ok": true,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "390672",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.18,
+            "instance_ms": 0.16,
+            "first_ms": 4.32,
+            "steady_min_ms": 0.78,
+            "re_min_ms": 0.78,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.17,
+            "instance_ms": 0.09,
+            "first_ms": 2.04,
+            "steady_min_ms": 0.78,
+            "re_min_ms": 0.77,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.14,
+            "instance_ms": 0.07,
+            "first_ms": 1.95,
+            "steady_min_ms": 0.76,
+            "re_min_ms": 0.77,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.15,
+            "instance_ms": 0.11,
+            "first_ms": 2,
+            "steady_min_ms": 0.72,
+            "re_min_ms": 0.78,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.13,
+            "instance_ms": 0.09,
+            "first_ms": 1.94,
+            "steady_min_ms": 0.74,
+            "re_min_ms": 0.78,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.12,
+            "instance_ms": 0.07,
+            "first_ms": 1.81,
+            "steady_min_ms": 0.77,
+            "re_min_ms": 0.78,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.16,
+            "instance_ms": 0.08,
+            "first_ms": 2.15,
+            "steady_min_ms": 0.79,
+            "re_min_ms": 0.78,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.15,
+            "instance_ms": 0.09,
+            "first_ms": 1.83,
+            "steady_min_ms": 0.77,
+            "re_min_ms": 0.77,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.17,
+            "instance_ms": 0.08,
+            "first_ms": 2.06,
+            "steady_min_ms": 0.78,
+            "re_min_ms": 0.78,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      },
+      "fft": {
+        "module_ms": 0.15,
+        "instance_ms": 0.04,
+        "first_ms": 0.66,
+        "steady_ms": 0.13,
+        "re_min_ms": 0.12,
+        "churn_ok": true,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "8780261957463968641",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.18,
+            "instance_ms": 0.06,
+            "first_ms": 0.78,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.19,
+            "instance_ms": 0.06,
+            "first_ms": 0.75,
+            "steady_min_ms": 0.14,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.21,
+            "instance_ms": 0.06,
+            "first_ms": 0.67,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.12,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.15,
+            "instance_ms": 0.04,
+            "first_ms": 0.72,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.19,
+            "instance_ms": 0.06,
+            "first_ms": 0.71,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.15,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.19,
+            "instance_ms": 0.06,
+            "first_ms": 0.69,
+            "steady_min_ms": 0.15,
+            "re_min_ms": 0.14,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.23,
+            "instance_ms": 0.1,
+            "first_ms": 0.96,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.27,
+            "instance_ms": 0.06,
+            "first_ms": 0.76,
+            "steady_min_ms": 0.14,
+            "re_min_ms": 0.14,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.2,
+            "instance_ms": 0.05,
+            "first_ms": 0.66,
+            "steady_min_ms": 0.13,
+            "re_min_ms": 0.13,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      },
+      "resize": {
+        "module_ms": 0.11,
+        "instance_ms": 0.03,
+        "first_ms": 1.54,
+        "steady_ms": 0.46,
+        "re_min_ms": 0.48,
+        "churn_ok": false,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "2101268",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.24,
+            "instance_ms": 0.06,
+            "first_ms": 1.77,
+            "steady_min_ms": 0.55,
+            "re_min_ms": 0.63,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.13,
+            "instance_ms": 0.05,
+            "first_ms": 1.64,
+            "steady_min_ms": 0.47,
+            "re_min_ms": 0.48,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.12,
+            "instance_ms": 0.05,
+            "first_ms": 1.78,
+            "steady_min_ms": 0.46,
+            "re_min_ms": 0.65,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.12,
+            "instance_ms": 0.03,
+            "first_ms": 1.61,
+            "steady_min_ms": 0.47,
+            "re_min_ms": 0.75,
+            "guard_ok": false,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.13,
+            "instance_ms": 0.04,
+            "first_ms": 1.54,
+            "steady_min_ms": 0.46,
+            "re_min_ms": 0.68,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.11,
+            "instance_ms": 0.04,
+            "first_ms": 1.67,
+            "steady_min_ms": 0.57,
+            "re_min_ms": 0.65,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.19,
+            "instance_ms": 0.05,
+            "first_ms": 1.74,
+            "steady_min_ms": 0.5,
+            "re_min_ms": 0.7,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.17,
+            "instance_ms": 0.05,
+            "first_ms": 1.63,
+            "steady_min_ms": 0.49,
+            "re_min_ms": 0.48,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.13,
+            "instance_ms": 0.06,
+            "first_ms": 1.62,
+            "steady_min_ms": 0.49,
+            "re_min_ms": 0.49,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      },
+      "json": {
+        "module_ms": 0.22,
+        "instance_ms": 0.07,
+        "first_ms": 15.89,
+        "steady_ms": 7.17,
+        "re_min_ms": 7.26,
+        "churn_ok": true,
+        "clipped": false,
+        "runs_per_round": 9,
+        "rounds": 9,
+        "checksum": "3323133157674442225",
+        "per_round": [
+          {
+            "round": 0,
+            "tag": "round",
+            "module_ms": 0.4,
+            "instance_ms": 0.07,
+            "first_ms": 16.98,
+            "steady_min_ms": 7.32,
+            "re_min_ms": 7.35,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 1,
+            "tag": "round",
+            "module_ms": 0.34,
+            "instance_ms": 0.69,
+            "first_ms": 16.22,
+            "steady_min_ms": 7.22,
+            "re_min_ms": 7.26,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 2,
+            "tag": "round",
+            "module_ms": 0.26,
+            "instance_ms": 0.65,
+            "first_ms": 16.25,
+            "steady_min_ms": 7.32,
+            "re_min_ms": 7.31,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 3,
+            "tag": "round",
+            "module_ms": 0.34,
+            "instance_ms": 0.74,
+            "first_ms": 16.1,
+            "steady_min_ms": 7.21,
+            "re_min_ms": 7.3,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 4,
+            "tag": "round",
+            "module_ms": 0.32,
+            "instance_ms": 0.66,
+            "first_ms": 15.93,
+            "steady_min_ms": 7.3,
+            "re_min_ms": 7.32,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 5,
+            "tag": "round",
+            "module_ms": 0.22,
+            "instance_ms": 0.65,
+            "first_ms": 15.89,
+            "steady_min_ms": 7.27,
+            "re_min_ms": 7.37,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 6,
+            "tag": "churn",
+            "module_ms": 0.29,
+            "instance_ms": 0.84,
+            "first_ms": 17.32,
+            "steady_min_ms": 7.39,
+            "re_min_ms": 7.42,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 7,
+            "tag": "churn",
+            "module_ms": 0.34,
+            "instance_ms": 0.59,
+            "first_ms": 18.32,
+            "steady_min_ms": 7.17,
+            "re_min_ms": 7.33,
+            "guard_ok": true,
+            "clipped": false
+          },
+          {
+            "round": 8,
+            "tag": "churn",
+            "module_ms": 0.29,
+            "instance_ms": 0.81,
+            "first_ms": 16.26,
+            "steady_min_ms": 7.35,
+            "re_min_ms": 7.42,
+            "guard_ok": true,
+            "clipped": false
+          }
+        ]
+      }
+    }
+  }
+}
