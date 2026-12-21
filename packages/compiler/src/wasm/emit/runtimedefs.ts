@@ -5,7 +5,7 @@ import { FN_RHO_ARRAY_NEW, FN_RHO_ARRAY_PUSH } from "./ordinals.js";
 import { IrModule } from "../../ir.js";
 import { TypeTable } from "./typetable.js";
 import { ValType } from "../encoder.js";
-import { allocLogEmit, rt } from "./state.js";
+import { rt } from "./state.js";
 import { compositeEqCallType, emitCompositeMapGetBody, emitCompositeMapGetInlineBody, emitCompositeMapHasBody, emitCompositeMapSetBody, emitCompositeRemoveBody, emitCompositeSetAddBody } from "./composite.js";
 import { emitFmtIntBody, emitRhoAllocStringBody, emitRhoBytesCmpBorrowBody, emitRhoBytesEqBorrowBody, emitRhoFmtCharBody, emitRhoStrCharsBody, emitRhoStrConcatBody, emitRhoStrConcatScalarBody, emitRhoStrEqBody, emitRhoStrEqBorrowBody, emitRhoStrLenBody } from "./strings.js";
 import { emitGcChildBody, emitGcCollectBody, emitGcDisposeOneBody, emitGcPopBody, emitGcPushBody, emitGcResetBody, emitGcTrailerBody, emitGcWalkBody } from "./gc.js";
@@ -31,10 +31,11 @@ export function buildRuntimeDefs() {
   // Fixed runtime function signatures (ordinals 0..39; the lazily included
   // wide-slot and borrowed-receiver collection variants follow, then the text
   // helpers). `rho_alloc` takes the allocation site as its third argument in
-  // an alloc-log build — the emitter appends the argument at every call site
-  // (see emitAllocSiteArg) — and keeps the two-argument shape otherwise.
+  // EVERY build — the emitter appends the argument at every call site (see
+  // emitAllocSiteArg) — because the failed-grow path files it into the trap
+  // record's offset word, not just the alloc-log build's leak-report table.
   const runtimeDefs: [string, number[], number[], boolean][] = [
-    ["rho_alloc", allocLogEmit ? [I, I, I] : [I, I], [I], true],
+    ["rho_alloc", [I, I, I], [I], true],
     ["rho_dup", [I], [], false],
     ["rho_drop", [I], [], false],
     ["rho_alloc_string", [I, I], [I], true],

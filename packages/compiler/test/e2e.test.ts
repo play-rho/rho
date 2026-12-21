@@ -2383,19 +2383,35 @@ describe("out-of-memory handling", () => {
     assert.ok(size <= 65536, `the recorded size is an allocation size, got ${size}`);
   });
 
-  it("surfaces a failed memory grow as RhoOOM('out of memory') from main() in hook mode", async () => {
+  it("surfaces a failed memory grow as RhoOOM carrying the bytes and the site from main() in hook mode", async () => {
     // Opt-in `oom: "hook"` restores the catchable error: the allocator calls
-    // the imported rho.oom and the host shim throws RhoOOM.
+    // the imported rho.oom(bytes, site) and the host shim throws RhoOOM
+    // carrying both — the same two facts the trap-mode record carries. This
+    // program's wall is the array's buffer growth, an allocation a shared
+    // runtime helper makes, so the site reads 0 (the same 0-law the trap
+    // record's offset word keeps); a host that compiled the source resolves
+    // a non-zero site to file:line:col the way it resolves a record's.
     const result = growPastOnePage({ oom: "hook" });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const instance = await instantiateRho(capMemoryAtOnePage(result.wasm!).slice(), () => {}, () => null, {
       oomHook: true,
     });
+    let oom: RhoOOM | undefined;
     assert.throws(
       () => (instance.exports["main"] as () => number)(),
-      (err: unknown) => err instanceof RhoOOM && err.message === "out of memory",
-      "a failed memory grow must surface as RhoOOM('out of memory'), not a bare trap",
+      (err: unknown) => {
+        if (err instanceof RhoOOM) {
+          oom = err;
+          return true;
+        }
+        return false;
+      },
+      "a failed memory grow must surface as RhoOOM, not a bare trap",
     );
+    assert.ok(oom !== undefined, "the thrown error is the RhoOOM shim's");
+    assert.ok(/^out of memory \(\d+ bytes\)$/.test(oom.message), `the message names the bytes: ${oom.message}`);
+    assert.ok((oom.bytes ?? 0) > 0, "the error carries the refused allocation's byte count");
+    assert.equal(oom.site, 0, "a helper-side allocation carries no site");
   });
 
   it("leaves the aborted instance unusable: calling main again aborts again instead of resuming", async () => {

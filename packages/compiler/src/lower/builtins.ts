@@ -336,6 +336,15 @@ return class extends Base {
       case "rho_dup":
       case "rho_drop": {
         const args = evalArgs();
+        // rho_alloc takes the allocation site as its third argument in every
+        // build (see emitAllocSiteArg): the core route's raw vocabulary
+        // spells the two-argument form, and the call itself is the
+        // allocation's site.
+        if (info.kind === "rho_alloc") {
+          const site = this.emitConstI32(expr.span?.start ?? 0, "alloc.site");
+          emitCall(info.kind, [...args.map((a) => a.index), site.index]);
+          return;
+        }
         emitCall(info.kind, args.map((a) => a.index));
         return;
       }

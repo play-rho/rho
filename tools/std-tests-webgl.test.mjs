@@ -17,7 +17,7 @@ import {
   rhoWebglGroupFor,
   replayContextMaker,
 } from "../packages/compiler/dist/src/index.js";
-import { root, testsDir } from "./std-test-shared.mjs";
+import { gatedDescribe, root, testsDir } from "./std-test-shared.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { diskResolver } from "./import-resolver.mjs";
 
@@ -129,7 +129,7 @@ function countingWebglGroup(wasm, transcripts) {
   };
 }
 
-describe("std/webgl", () => {
+gatedDescribe("std/webgl", () => {
   it("runs the driver laws under the built-in replay group, leak-free, with every context and resource released", async () => {
     const wasm = compileDriver("webgl_api.rho");
     const { binding, counts } = countingWebglGroup(wasm, loadTranscripts());

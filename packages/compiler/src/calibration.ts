@@ -1,10 +1,11 @@
 /**
  * The fixed-instruction calibration kernel and its quiet anchor: the one
- * source of truth for the kernel, the anchor and the factor, shared by the
- * compiler's wall pins (test/wall-pins.ts), the lab's quiet gates
- * (lab/walls-retake.mjs) and the CLI's `rho bench` gate. Wall-clock code
- * may compare a machine to this kernel; nothing else may compare a timing
- * to anything.
+ * source of truth for the kernel, the anchor, the factor and the
+ * saturation bar, shared by the compiler's wall pins (test/wall-pins.ts),
+ * the lab's quiet gates (lab/walls-retake.mjs), the spawn-heavy tool legs'
+ * load gate (tools/load-gate.mjs) and the CLI's `rho bench` gate. Wall
+ *-clock code may compare a machine to this kernel; nothing else may
+ * compare a timing to anything.
  *
  * The kernel is plain integer JS in the measuring process — no rho code, no
  * allocation, no I/O — so "loaded" from it can only mean the clock, never
@@ -61,6 +62,34 @@ export const CALIBRATION_REFERENCE_MS = 8.0;
  *   greater than anchor * factor is loaded; exactly at it is healthy.
  */
 export const CALIBRATION_LOAD_FACTOR = 2.5;
+
+/**
+ * The saturation bar for the 1-minute load average, in units of one core:
+ * a machine whose 1-minute load average reaches SATURATION_LOADAVG_PER_CORE
+ * times its core count is saturated, and at the bar is already saturated
+ * (strictly under it runs — the house boundary convention). Both load
+ * guards read this one constant: the wall pins' saturation re-read
+ * (test/wall-pins.ts's guard 5) and the spawn-heavy tool legs' load gate
+ * (tools/load-gate.mjs), so the boundary cannot drift between the suites.
+ *
+ * The number is set by two measured bands on the 12-core reference
+ * machine, observed 2026-12-22:
+ *
+ * - A normal multi-lane working day rides 5-10x cores (60-120 load) and
+ *   must keep running — the fast suite's protective value depends on it.
+ * - Runner death sits at load 130-230 (~11-19x cores): under extreme
+ *   oversubscription whole node test-runner processes died mid-run with
+ *   zero assertion failures among the survivors — no assertion survives
+ *   its own runner. 10x sits just under that band, far above the working
+ *   day: a saturated machine skips its wall pins and spawn storms cleanly
+ *   while a merely busy one keeps every leg running.
+ *
+ * This bar is deliberately not the walls-retake recipe's quiet gate
+ * (< 1.5x): that gate measures a quiet machine worth taking measurements
+ * on, while these guards only need to tell "busy but working" apart from
+ * "saturated enough to bias every reading or kill the runner".
+ */
+export const SATURATION_LOADAVG_PER_CORE = 10;
 
 /** Calibration warm-up reps before the timed reps (JIT tier-up). */
 const CALIBRATION_WARM_REPS = 2;

@@ -1963,14 +1963,14 @@ describe("built website", () => {
     }
     // One section per std unit plus the builtins section, and a toc chip
     // each. The list must equal the shipped @play-rho/std units member for
-    // member — it moves exactly when a std unit joins or leaves (wasm, the
-    // artifact record's reader, is the newest), and the std page's cards,
+    // member — it moves exactly when a std unit joins or leaves (env, the
+    // program environment, is the newest), and the std page's cards,
     // the api switch's counts and the unit chunks read the same generated
     // manifest.
     const units = [
-      "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "fmt", "hash", "hex",
-      "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd", "sort",
-      "test", "text", "time", "unicode", "wasm",
+      "arrays", "atomic", "base64", "bench", "bigint", "bits", "bytesio", "case", "checked", "clock", "env", "fmt", "hash",
+      "hex", "io", "iter", "json", "log", "math", "parallel", "parse", "props", "random", "regex", "securerandom", "simd",
+      "sort", "test", "text", "time", "unicode", "wasm",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -3280,12 +3280,12 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. The packages law's cut ships @play-rho/std's 31 units on
-      // the api page (wasm, the artifact record's reader, is the newest),
-      // so 32 sections render with builtins.
+      // tables. The packages law's cut ships @play-rho/std's 32 units on
+      // the api page (wasm the artifact reader and env the program
+      // environment are the newest), so 33 sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        32,
+        33,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");

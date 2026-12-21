@@ -234,4 +234,48 @@ fn main() -> i32 {
     const plain = compile(source);
     assert.notDeepEqual([...first.wasm!], [...plain.wasm!]);
   });
+
+  it("the spec-string float formatters validate and answer under the alloc-log build", async () => {
+    // The regression this holds: the hand-rolled runtime formatters in
+    // wasm/fmt_spec.ts called `rho_alloc` with two arguments where the
+    // alloc-log signature takes three (size, type tag, site), and every
+    // module that pulled a float spec helper in failed to validate at
+    // instantiate — the shape `rho test tests/examples` compiles (the
+    // leak-fail default's alloc-log build), where the failure surfaced as
+    // `rho_fmt_f64_fixed ... not enough arguments on the stack for call
+    // (need 3, got 2)`. Both families the builders emit — the fixed digits
+    // and the scientific — must compile, validate and answer exactly. The
+    // values ride a loop so no piece folds to a constant: a folded
+    // interpolation would drop the helper from the module and the pin
+    // would silently stop covering.
+    const source = [
+      "fn main() -> i32 {",
+      "  let mut pi = 3.14159;",
+      "  let mut big = 1.0;",
+      "  let mut i = 0;",
+      "  while i < 1 {",
+      "    pi += 0.0000001;",
+      "    big = big * 1e21;",
+      "    i += 1;",
+      "  }",
+      '  let mut out = "|${pi:.2}|${pi:08.2}|${pi:+.2}|";',
+      '  out += "\\n|${big:e}|${big:E}|";',
+      "  print(out);",
+      "  0",
+      "}",
+    ].join("\n");
+    const result = compile(source, { build: { allocLog: true } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    let printed = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (text) => {
+      printed += text;
+    });
+    (instance.exports["main"] as () => unknown)();
+    assert.equal(
+      printed,
+      "|3.14|00003.14|+3.14|\n|1e21|1E21|",
+      "the fixed and scientific spec formatters answer under the alloc-log build",
+    );
+  });
 });

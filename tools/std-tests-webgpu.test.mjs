@@ -18,7 +18,7 @@ import {
   rhoWebgpuGroupFor,
   replayDeviceMakerForWebgpu,
 } from "../packages/compiler/dist/src/index.js";
-import { root, testsDir } from "./std-test-shared.mjs";
+import { gatedDescribe, root, testsDir } from "./std-test-shared.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { diskResolver } from "./import-resolver.mjs";
 import { generateFixtures } from "./generators/webgpu-fixtures.mjs";
@@ -111,7 +111,7 @@ function countingWebgpuGroup(wasm, transcripts) {
   };
 }
 
-describe("std/webgpu", () => {
+gatedDescribe("std/webgpu", () => {
   it("runs the driver laws under the built-in replay group, leak-free, with every device and resource released", async () => {
     const wasm = compileDriver("webgpu_api.rho");
     const { binding, counts } = countingWebgpuGroup(wasm, loadTranscripts());

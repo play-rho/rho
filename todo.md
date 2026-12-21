@@ -172,27 +172,6 @@ the web chunk; the capability page's host-group rows are unchanged.
 
 ## Runtime and system services
 
-### 89. Program arguments and environment
-
-**Why.** A rho program's only input today is `readLine()`: there is no
-`args()`, no `env(name)`, so no command-line tool, no configuration from
-the environment, no twelve-factor process — a real CLI cannot be written.
-
-**Change.** `std/env` over a `rho_env` extern group every supported host
-binds: `args() -> Array[string]` (the program's own name first, the
-convention of every platform), `env(name) -> Option[string]`,
-`has(name) -> bool`, `envAll() -> Array[(string, string)]` (ordered as the
-host supplies it). Hosts: `rho run`, Node's register hook and wasmtime
-(the argv and environ WASI carries), the browser (the embedder's
-`--extern rho_env=<shim>`; the playground answers its own arguments), the
-vite plugin's `externs` option. The group is a system service of std
-(item 52's placement law): declared, never implicit.
-
-**Acceptance.** `examples/` gains a program that greets `args()[1]` and
-reads an environment variable; it runs clean and leak-free under `rho run`
-with arguments, under Node and under wasmtime; the LSP completes the
-names; the capability page carries the `rho_env` row.
-
 ### 90. IO traits and the host seams
 
 **Why.** std has no Reader/Writer to program against: `binary/io`'s pure
@@ -258,28 +237,6 @@ by name at instantiate; `bytesReader` and a `File` both feed
 `Some("")` for an empty line; every `IoError` refusal is pinned with its
 position; `rho test` runs the file tests in a temporary directory it
 removes.
-
-### 92. Out-of-memory carries its source
-
-**Why.** `memory.grow` failing traps as `out of memory (4096 bytes)` — the
-requested size and nothing else: no rho line, no allocation site, no stack
-even under `--debug`, while every other trap kind names its source. The
-default manifest sets one page and no maximum, so the first surprise is a
-bare number. wasm32's ceiling is 4 GiB (65,536 pages); above it nothing but
-the `memory64` tier (item 101).
-
-**Change.** The OOM trap record carries the allocation site (the alloc-log
-already knows it) and, in debug builds, the shadow stack — the same
-`__TRAP()`/`__TRACE()` carry the other kinds ride. `rho run` prints the
-site and the current pages against the maximum; the glue's `RhoOOM` error
-carries the location. The manifest docs and the site's deployment page
-state the law: set `max-pages` deliberately; the default maximum is
-wasm32's.
-
-**Acceptance.** A program allocating past `--max-pages 64` under `rho run
---debug` names the allocating `.rho:line:col` and the frame; the release
-build's glue throws `RhoOOM` with the location; the OOM pin in the trap
-suite carries the site; `docs/status.md` and the errors page say it.
 
 ### 93. Overflow traps in release, opt-in
 
@@ -2098,10 +2055,9 @@ the pointer is here only until item 123 has verified every one of them is
 
 ```
 In flight (lanes)
-  89 args/env (env89) · 72 ergonomics (ergo72) · 92 OOM site
-  (oomsrc92) · 111 the LSP floor (lspfloor111) · 78 the runtime package
-  (runtime78) · 86 --set and --build-id (setbuild86) · the wall-pin load
-  guard (loadguard) · 71 diagnostics quality (diag71b)
+  72 ergonomics (ergo72) · 111 the LSP floor
+  (lspfloor111) · 78 the runtime package (runtime78) · 86 --set and
+  --build-id (setbuild86) · 71 diagnostics quality (diag71b)
 
 Wave 0 — the cleanup pass (after every in-flight lane has merged)
   124 no records, no dead comments, no compatibility code · 77 housekeeping ·
