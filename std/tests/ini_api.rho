@@ -1,0 +1,225 @@
+// ini/ini test driver: the positive surface the malformed driver's
+// failure battery complements — parse over the value forms (raw with
+// trimmed padding, "..." with the five escapes and the literal-backslash
+// law, '...' with no escapes), the "" section's first position, reopened
+// sections, duplicate keys, comments, BOM skip, keyBytes/valueBytes
+// access at their bounds, and both writers with the writeIni round-trip
+// fixed point. JS asserts the exact lines.
+import "../json";
+import "ini/ini";
+
+// Build document bytes from a source string (scalars pushed as values;
+// fixtures are ASCII except where a case needs UTF-8).
+fn doc(s: string) -> Bytes {
+  let mut b = Bytes.new();
+  for c in s {
+    b.push(c as i32);
+  }
+  b
+}
+
+// Build document bytes from a source string, UTF-8 encoding every
+// scalar, so multi-byte fixtures reach the parser the way bytes do.
+fn docUtf8(s: string) -> Bytes {
+  let mut b = Bytes.new();
+  for c in s {
+    let cp = c as i32;
+    if cp < 0x80 {
+      b.push(cp);
+    } else {
+      if cp < 0x800 {
+        b.push(0xC0 | cp >> 6);
+        b.push(0x80 | cp & 0x3F);
+      } else {
+        if cp < 0x10000 {
+          b.push(0xE0 | cp >> 12);
+          b.push(0x80 | cp >> 6 & 0x3F);
+          b.push(0x80 | cp & 0x3F);
+        } else {
+          b.push(0xF0 | cp >> 18);
+          b.push(0x80 | cp >> 12 & 0x3F);
+          b.push(0x80 | cp >> 6 & 0x3F);
+          b.push(0x80 | cp & 0x3F);
+        }
+      }
+    }
+  }
+  b
+}
+
+// Render Bytes on one line: printable ASCII as-is, whitespace bytes as
+// their escapes, everything else as \xXX (including UTF-8 lead and
+// continuation bytes, so non-ASCII cases stay exact on one line).
+fn show(b: Bytes) -> string {
+  let mut out = "";
+  for i in 0..b.len() {
+    let c = b[i];
+    if c >= 0x20 && c < 0x7F {
+      out = out + "${c as byte as char}";
+    } else {
+      if c == 0x0A {
+        out = out + "\\n";
+      } else {
+        if c == 0x09 {
+          out = out + "\\t";
+        } else {
+          if c == 0x0D {
+            out = out + "\\r";
+          } else {
+            out = out + "\\x${hexDigit(c >> 4 & 0xF)}${hexDigit(c & 0xF)}";
+          }
+        }
+      }
+    }
+  }
+  out
+}
+
+fn hexDigit(v: i32) -> string {
+  if v < 10 {
+    "${(0x30 + v) as byte as char}"
+  } else {
+    "${(0x61 + v - 10) as byte as char}"
+  }
+}
+
+// The "ok"/"err LINE:COL: msg" verdict for one parse.
+fn verdict(src: Bytes) -> string {
+  match ini.parse(src) {
+    Result.Ok(_) => {
+      let out = "ok";
+      out
+    },
+    Result.Err(e) => {
+      let out = "err ${e.line}:${e.col}: ${e.msg}";
+      out
+    },
+  }
+}
+
+// writeIni of the parse (or ERR like verdict).
+fn iniOf(src: Bytes) -> string {
+  match ini.parse(src) {
+    Result.Ok(p) => {
+      let out = show(ini.writeIni(src, p));
+      out
+    },
+    Result.Err(e) => {
+      let out = "ERR ${e.msg}";
+      out
+    },
+  }
+}
+
+// writeJson of the parse (or ERR like verdict).
+fn jsonOf(src: Bytes) -> string {
+  match ini.parse(src) {
+    Result.Ok(p) => {
+      let out = show(ini.writeJson(src, p));
+      out
+    },
+    Result.Err(e) => {
+      let out = "ERR ${e.msg}";
+      out
+    },
+  }
+}
+
+fn main() -> i32 {
+  // --- parse: the value forms and the section laws ---
+  println("p1=${verdict(doc("[s]\nk=v\n"))}");
+  println("j1=${jsonOf(doc("[s]\nk=v\n"))}");
+  // Keys before any header land under "": it is always the first section.
+  println("p2=${verdict(doc("k=v\n[s]\nx=1\n"))}");
+  println("j2=${jsonOf(doc("k=v\n[s]\nx=1\n"))}");
+  // The quoted form: the five escapes unescape, any OTHER backslash
+  // sequence is literal data.
+  println("p3=${verdict(doc("k=\"a\\nb\\tc\\rd\\\"e\\\\f\"\n"))}");
+  println("j3=${jsonOf(doc("k=\"a\\nb\\tc\\rd\\\"e\\\\f\"\n"))}");
+  // The known \t unescapes to a tab; the unknown \x keeps its backslash
+  // (the literal-data law the Windows-style path spelling rides).
+  println("p4=${verdict(doc("k=\"C:\\temp\\x\"\n"))}");
+  println("j4=${jsonOf(doc("k=\"C:\\temp\\x\"\n"))}");
+  // The single-quoted form: no escape processing at all.
+  println("p5=${verdict(doc("k='a\\nb'\n"))}");
+  println("j5=${jsonOf(doc("k='a\\nb'\n"))}");
+  // Padding is trimmed on both ends of the key and around the value;
+  // `key=` is the empty value; an empty value writes as "".
+  println("p6=${verdict(doc("  k  =   v   \ne=\n"))}");
+  println("j6=${jsonOf(doc("  k  =   v   \ne=\n"))}");
+  // Reopening a section merges into its FIRST position.
+  println("p7=${verdict(doc("[s]\na=1\n[t]\nx=1\n[s]\nb=2\n"))}");
+  println("j7=${jsonOf(doc("[s]\na=1\n[t]\nx=1\n[s]\nb=2\n"))}");
+  // Duplicate keys: the LAST value wins, the first position is kept.
+  println("p8=${verdict(doc("[s]\nk=1\nk=2\n"))}");
+  println("j8=${jsonOf(doc("[s]\nk=1\nk=2\n"))}");
+  // Whole-line comments and blank lines are skipped; a `;` or `#` inside
+  // a value is data, even at its start.
+  println("p9=${verdict(doc("; c\n\n# d\n[s]\nk=v\n"))}");
+  println("j9=${jsonOf(doc("; c\n\n# d\n[s]\nk=v\n"))}");
+  println("p10=${verdict(doc("k=a;b#c\n"))}");
+  println("j10=${jsonOf(doc("k=a;b#c\n"))}");
+  // A leading UTF-8 BOM is skipped; the last line needs no newline.
+  let mut bom = Bytes.new();
+  bom.push(0xEF);
+  bom.push(0xBB);
+  bom.push(0xBF);
+  let body = doc("[s]\nk=v\n");
+  for i in 0..body.len() {
+    bom.push(body[i]);
+  }
+  println("p11=${verdict(bom)}");
+  println("p12=${verdict(doc("[s]\nk=v"))}");
+
+  // --- access: keyBytes and valueBytes at their bounds ---
+  let srcA = doc("[a]\nx = \"one\\ntwo\"\ny = 'r\\n'\nz=\n");
+  match ini.parse(srcA) {
+    Result.Ok(p) => {
+      println("c1=${show(ini.keyBytes(srcA, p, 0, 0))}=${show(ini.valueBytes(srcA, p, 0, 0))}");
+      println("c2=${show(ini.keyBytes(srcA, p, 0, 1))}=${show(ini.valueBytes(srcA, p, 0, 1))}");
+      println("c3=${show(ini.keyBytes(srcA, p, 0, 2))}=${show(ini.valueBytes(srcA, p, 0, 2))}");
+      // Every out-of-range section or item reads empty — s past the
+      // sections, k past the items, and both negative.
+      println("c4=${show(ini.keyBytes(srcA, p, 9, 0))}/${show(ini.keyBytes(srcA, p, 0, 9))}/${show(ini.keyBytes(srcA, p, 0 - 1, 0))}/${show(ini.keyBytes(srcA, p, 0, 0 - 1))}");
+      println("c5=${show(ini.valueBytes(srcA, p, 9, 0))}/${show(ini.valueBytes(srcA, p, 0, 9))}/${show(ini.valueBytes(srcA, p, 0 - 1, 0))}/${show(ini.valueBytes(srcA, p, 0, 0 - 1))}");
+    },
+    Result.Err(e) => {
+      println("access ERR ${e.msg}");
+    },
+  }
+
+  // --- writeIni: the normalized form, the quoting law, the fixed point ---
+  println("w1=${iniOf(doc(""))}");
+  println("w2=${iniOf(doc("; c\n[a]\nx = 1\n\n[b]\ny=2\n"))}");
+  // A value the reader could misparse (`;`, `#`, `[` at its start would
+  // become a comment or header) writes quoted; the escapes write as
+  // their escapes.
+  println("w3=${iniOf(doc("k=;x\n"))}");
+  println("w4=${iniOf(doc("k=\"a\\nb\"\n"))}");
+  // UTF-8 values pass through raw (printable non-ASCII is safe).
+  println("w5=${iniOf(docUtf8("k=é\n"))}");
+  // The writer is a round-trip fixed point: writeIni's output reparses
+  // to the same document (writeJson identical), and writing that parse
+  // is byte-identical.
+  let srcW = doc("; header\nroot = C:\\temp\n[s]\na = \"x\\ny\"\nb = ;lead\n\n[t]\nz = 'q\"x'\n");
+  match ini.parse(srcW) {
+    Result.Ok(p) => {
+      let once = ini.writeIni(srcW, p);
+      match ini.parse(once) {
+        Result.Ok(p2) => {
+          println("w6=${json.bytesEqual(ini.writeJson(once, p2), ini.writeJson(srcW, p))}");
+          println("w7=${json.bytesEqual(ini.writeIni(once, p2), once)}");
+        },
+        Result.Err(e) => {
+          println("w6=ERR ${e.msg}");
+          println("w7=ERR");
+        },
+      }
+    },
+    Result.Err(e) => {
+      println("w6=ERR ${e.msg}");
+      println("w7=ERR");
+    },
+  }
+  0
+}

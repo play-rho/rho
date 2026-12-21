@@ -855,6 +855,13 @@ describe("std/omap", () => {
       // an empty map answer the caller's fallback.
       "or7=3 or2=1 or5=1",
       "orMiss=-1 orEmpty=-1",
+      // omapHas and omapAt (the stdedge8 round): the presence test
+      // without carrying the value out — hits and misses on the three-key
+      // map and the empty map — and the slot read (slot 0 the least key,
+      // slot len-1 the greatest; len, a negative slot and the empty map
+      // answer None, never a trap).
+      "has1=true has2=true has3=true has0=false has9=false hasEmpty=false",
+      "at0=Some(1=one) at2=Some(3=three) at3=None atNeg=None atEmpty=None",
       "",
     ]);
   });
@@ -1220,6 +1227,62 @@ describe("std second batch: unused imports stay out of the binary", () => {
       "w2=plain,has space,\"q\"\"x\",\"c,m\"\\nmulti,\"a\\nb\",z,1\\n",
       "w3=true",
       "w4=true",
+      "",
+    ]);
+  });
+
+  it("driver: the ini unit's own API law — the value forms, the section laws, the byte accessors at their bounds, both writers", async () => {
+    const out = await driverLines("ini_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      // parse: the plain form, keys before any header under "" (always
+      // first), the quoted form's five escapes, the unknown escape's
+      // literal backslash (the \t unescapes — the pin shows both), the
+      // single-quoted raw form, the trimmed padding with the empty
+      // value, the reopened section at its first position, the last-wins
+      // duplicate key, the whole-line comments, the mid-value `;`/`#`
+      // data, the BOM skip, and the missing trailing newline.
+      "p1=ok",
+      "j1={\"s\":{\"k\":\"v\"}}\\n",
+      "p2=ok",
+      "j2={\"\":{\"k\":\"v\"},\"s\":{\"x\":\"1\"}}\\n",
+      "p3=ok",
+      "j3={\"\":{\"k\":\"a\\nb\\tc\\rd\\\"e\\\\f\"}}\\n",
+      "p4=ok",
+      "j4={\"\":{\"k\":\"C:\\temp\\\\x\"}}\\n",
+      "p5=ok",
+      "j5={\"\":{\"k\":\"a\\\\nb\"}}\\n",
+      "p6=ok",
+      "j6={\"\":{\"k\":\"v\",\"e\":\"\"}}\\n",
+      "p7=ok",
+      "j7={\"s\":{\"a\":\"1\",\"b\":\"2\"},\"t\":{\"x\":\"1\"}}\\n",
+      "p8=ok",
+      "j8={\"s\":{\"k\":\"2\"}}\\n",
+      "p9=ok",
+      "j9={\"s\":{\"k\":\"v\"}}\\n",
+      "p10=ok",
+      "j10={\"\":{\"k\":\"a;b#c\"}}\\n",
+      "p11=ok",
+      "p12=ok",
+      // access: keyBytes raw, valueBytes unescaped, the empty value, and
+      // every out-of-range section or item (past either bound, either
+      // negative) reading empty — never a trap.
+      "c1=x=one\\ntwo",
+      "c2=y=r\\n",
+      "c3=z=",
+      "c4=///",
+      "c5=///",
+      // writeIni: the empty document writes zero bytes, the normalized
+      // blank-free lines, the quoting law (a `;`-leading value quotes),
+      // the escape re-quoting, UTF-8 passing through raw, and the
+      // round-trip fixed point (the reparse's writeJson identical, the
+      // second write byte-identical).
+      "w1=",
+      "w2=[a]\\nx = 1\\n[b]\\ny = 2\\n",
+      "w3=k = \";x\"\\n",
+      "w4=k = \"a\\nb\"\\n",
+      "w5=k = \\xc3\\xa9\\n",
+      "w6=true",
+      "w7=true",
       "",
     ]);
   });

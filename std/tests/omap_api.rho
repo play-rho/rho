@@ -176,6 +176,15 @@ fn main() -> i32 {
   }
   println("or7=${omap.omapGetOr(tally, 7, 0 - 1)} or2=${omap.omapGetOr(tally, 2, 0 - 1)} or5=${omap.omapGetOr(tally, 5, 0 - 1)}");
   println("orMiss=${omap.omapGetOr(tally, 9, 0 - 1)} orEmpty=${omap.omapGetOr(omap.omapNew(0, lessI32), 1, 0 - 1)}");
+
+  // omapHas: the presence test without carrying the value out — hits at
+  // both ends and the middle, misses below and above, and the empty map.
+  println("has1=${omap.omapHas(a3, 1)} has2=${omap.omapHas(a3, 2)} has3=${omap.omapHas(a3, 3)} has0=${omap.omapHas(a3, 0)} has9=${omap.omapHas(a3, 9)} hasEmpty=${omap.omapHas(m0, 1)}");
+
+  // omapAt: the slot read — slot 0 is the least key, slot len-1 the
+  // greatest; len, a negative slot and the empty map answer None (never
+  // a trap).
+  println("at0=${showPair(omap.omapAt(a3, 0))} at2=${showPair(omap.omapAt(a3, 2))} at3=${showPair(omap.omapAt(a3, 3))} atNeg=${showPair(omap.omapAt(a3, 0 - 1))} atEmpty=${showPair(omap.omapAt(m0, 0))}");
   0
 }
 

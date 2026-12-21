@@ -110,6 +110,20 @@ fn showErr(r: Result[video.Y4m, video.Y4mErr]) -> string {
   }
 }
 
+// Frame 0's u-plane byte length, -1 when there is no chroma plane (the
+// chromaSize tie-in's observable).
+fn uLen(d: Result[video.Y4m, video.Y4mErr]) -> i32 {
+  match d {
+    Result.Ok(v) => {
+      match video.uPlane(v, 0) {
+        Some(p) => p.len(),
+        None => 0 - 1,
+      }
+    },
+    Result.Err(_) => 0 - 1,
+  }
+}
+
 fn showY(v: video.Y4m, k: i32) -> string {
   match video.yPlane(v, k) {
     Result.Ok(p) => {
@@ -475,6 +489,14 @@ fn main() -> i32 {
       println("err ${e.msg}@${e.pos}");
     },
   }
+  // THE CHROMA GEOMETRY LAW: ceil(width/2) by ceil(height/2) — the byte
+  // length every write frame's u and v plane must hold, zero at the
+  // degenerate 0x0, and exactly the length the parsed streams' own u
+  // planes carry (10x8 gives 5*4, the odd 7x5 gives 4*3).
+  println("chroma c00=${video.chromaSize(0, 0)} c11=${video.chromaSize(1, 1)} c44=${video.chromaSize(4, 4)} c75=${video.chromaSize(7, 5)} c93=${video.chromaSize(9, 3)}");
+  println(
+    "chromatie s1=${uLen(d1) == video.chromaSize(10, 8)} s4=${uLen(d4) == video.chromaSize(7, 5)}",
+  );
   // The strict error law, one clean positioned error each.
   println(showErr(video.read(ascii("NOTYUV4MPEG2 W1 H1 F1:1\n"))));
   println(showErr(video.read(ascii("YUV4MPEG2 H1 F1:1\n"))));

@@ -170,6 +170,12 @@ describe("std/webgl", () => {
       "after-close handle not live at 29",
       "reopen read 256 red 36",
       "quad up 32 iup 12 tup 16 read 64 green 16",
+      // The byte helpers' edge laws (the stdedge8 round): the word
+      // encoder at the sign boundaries (0, -1, i32.MAX, i32.MIN in
+      // little-endian), the pixel readers' bytes 2 and 3, and their
+      // total answers past the buffer and for a negative index.
+      "i32b=00000000ffffffffffffff7f00000080",
+      "px b=30,70 a=40,80 past=0,0 neg=0,0",
       "",
     ]);
     // The lifetime law from the host side: five contexts built and five

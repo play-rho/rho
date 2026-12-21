@@ -15,6 +15,7 @@
 // every context the run created the drop hooks closed and every resource
 // the pool held released with it.
 import "../bytesio";
+import "../hex";
 import "web/webgl";
 
 // The recorded triangle session's vertex store: the unit's own encoder is
@@ -492,5 +493,20 @@ fn main() -> i32 {
   if buildAndDrawQuad(q) != 0 {
     return 1;
   }
+  // THE BYTE HELPERS: i32Bytes' little-endian words at the sign
+  // boundaries, and the pixel readers' total answers — bytes 2 and 3 of
+  // each RGBA8 pixel, 0 past the buffer (and for a negative index).
+  let words: Array[i32] = [0, 0 - 1, 2147483647, 0 - 2147483647 - 1];
+  println("i32b=" + hex.encode(webgl.i32Bytes(words), false));
+  let mut px = Bytes.new(8, 0);
+  px[0] = 10;
+  px[1] = 20;
+  px[2] = 30;
+  px[3] = 40;
+  px[4] = 50;
+  px[5] = 60;
+  px[6] = 70;
+  px[7] = 80;
+  println("px b=${webgl.pixelB(px, 0)},${webgl.pixelB(px, 1)} a=${webgl.pixelA(px, 0)},${webgl.pixelA(px, 1)} past=${webgl.pixelB(px, 2)},${webgl.pixelA(px, 5)} neg=${webgl.pixelB(px, 0 - 1)},${webgl.pixelA(px, 0 - 1)}");
   0
 }
