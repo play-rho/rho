@@ -8,6 +8,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **lab: per-engine function-size budgets for tier-up measured and
+  answered — no emitter lever warranted (todo 20's Codegen row)** — the
+  measurement-first lane lands its record, not code
+  (`lab/results/tierbudget.json`, harness `lab/tierbudget.mjs`, note
+  `lab/notes/tierbudget.md`, walls-ledger row riding the record): one hot
+  element-wise kernel compiled at four controlled emitted body sizes
+  (379 B - 101 KB of wasm wire body, size added by pad statements behind
+  never-taken runtime branches, with a per-pass checksum tying every pad,
+  flag configuration and both engines to one value) probes V8's
+  Liftoff-to-TurboFan tier-up and wasmtime's in-run behavior. The
+  answers. V8's tier-up TRIGGER is size-independent — the budget sweep
+  moves the knee 0/5/16 batches at `--wasm-tiering-budget` /4, default,
+  x4, exactly the documented executed-bytes model — while what size
+  moves is the TurboFan compile tail (0.3/0.5/9/820 ms at
+  0.4/1/9.7/101 KB, superlinear) plus the Liftoff instantiate cost on
+  the same curve (0.01/0.04/3/272 ms), so a hot kernel at or under
+  ~10 KB of emitted body is on TurboFan within ~10-15 ms of becoming
+  hot while a ~100 KB kernel runs ~1.2 s on Liftoff before the fast
+  tier exists and never reaches it inside a sub-second hot window;
+  after the knee every size converges to the same tiered steady state
+  (2.3-3.9x over the Liftoff ceiling, uniformly ~2.7x under the eager
+  whole-module compile, which inlines the module's small access
+  builtins the per-function tier-up compile leaves as calls — the
+  trace's native code sizes pin that). wasmtime 40 in the repo's
+  embedding (`rho run --wasmtime` spawning `wasmtime run`) never leaves
+  unoptimized code in-run: per-pass costs are flat from 20k to 400k
+  passes at or under the `-O opt-level=0` reference on every size. The
+  corpus survey (8151 functions over examples, lab kernels, the std
+  units and the std test programs; median 307 B, p99 7 KB, max 83 KB
+  with the tail entirely std/tests mains) shows the deferral regime
+  occupied only by cold test mains, so the supported guidance is
+  documentation — keep a hot kernel at or under ~10 KB of emitted body —
+  and nothing the emitter builds today comes near the regime: the
+  auto-vectorizer's own size delta is +74 B on a 1132 B loop body. No
+  emitter change lands; off-build pins untouched; claimcheck GREEN=819
+  RED=0 on the lane's tree.
 - **spec/abi.md amends to the v7 section — the exported-type table and the
   `#[export]` law stated (todo 52 phase 1's seam with todo 51 phase b)** —
   the spec's chapter 1 now states the module format version as 7 and the

@@ -22,6 +22,7 @@ in `results/compute-baseline.json`.
 | `run.mjs` | The four-kernel measurement runner; writes `results/baseline.json` and prints the table |
 | `compute-run.mjs` | The compute-lane runner (rho and JavaScript; wasmtime when on PATH); writes `results/compute-baseline.json` and prints the table |
 | `bench-run.mjs` | The benchmark-suite runner: compiles every `kernels/bench/*.rho` with the built compiler, runs each module in Node and, with `wasmtime` on PATH, there too, checking each result and the leak count |
+| `tierbudget.mjs` | The tier-up probe (todo 20's Codegen row): one hot kernel at four controlled emitted body sizes, the engines' tier-up knees, compile-time scaling and steady states on V8, the never-tiers-in-run walls on wasmtime, and the real corpus's per-function body-size survey; writes `results/tierbudget.json` (see `notes/tierbudget.md`) |
 | `results/baseline.json` | The committed baseline: date, machine line, method, per-kernel timings, startup, module bytes, goldens |
 | `results/compute-baseline.json` | The compute lane's committed record, same shape minus the Rust column |
 | `rust/prebuilt/lab-kernels.wasm` | The built Rust module, refreshed by `run.mjs`; the regression test rebuilds from source when cargo is available and falls back to this copy when it is not |
