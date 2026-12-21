@@ -26,6 +26,24 @@ in `results/compute-baseline.json`.
 | `results/compute-baseline.json` | The compute lane's committed record, same shape minus the Rust column |
 | `rust/prebuilt/lab-kernels.wasm` | The built Rust module, refreshed by `run.mjs`; the regression test rebuilds from source when cargo is available and falls back to this copy when it is not |
 
+The CLI command `rho bench` is the project-level entry to the
+wall-measurement recipe (notes/wall-measurement-recipe.md): it measures
+`*.bench.rho` files — each one's `main` speaks std/bench's summarize line
+per kernel (`name: batches=N iters=M min=Xms median=Yms`), and the runner
+does what a program cannot do honestly — the warm-up, the rounds, the
+aggregation, the quiet gate (the calibration kernel inside its band plus
+load < 1.5, `--force` to override loudly) and the reporting with the
+calibration and load named on every number. `rho bench --json` writes a
+record in this directory's shape (`kernels.<name>.best_ms`); a record
+committed under `results/` needs its `walls-ledger.json` row like any other
+member of the family. `rho bench --baseline <record>` is the per-commit
+regression gate: the compare refuses a record whose kernels do not match
+today's bench set, refuses a record without its `.quiet.json` sidecar
+(numbers from a loaded machine are not a baseline) unless `--allow-loaded`
+says otherwise, and exits 1 when a kernel regresses beyond the noise bar —
+the record's own `noise_bar` where it carries one, else the recipe's 1.5x
+re-run bar.
+
 The four kernels:
 
 | Kernel | Work | Checksum (exact everywhere) |

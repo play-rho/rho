@@ -598,7 +598,7 @@ describe("the per-command manuals (`rho help <cmd>`, `rho <cmd> --help`)", () =>
     const unknown = rho("help", "frobnicate");
     assert.equal(unknown.status, 1);
     assert.equal(unknown.stdout, "");
-    assert.match(unknown.stderr, /error: unknown command 'frobnicate' — 'rho help' knows: build, check, run, watch, test, fmt, lint, doc, init, new, package, help/);
+    assert.match(unknown.stderr, /error: unknown command 'frobnicate' — 'rho help' knows: build, check, run, watch, test, bench, fmt, lint, doc, init, new, package, help/);
   });
 
   it("an unknown command points at help on stderr and keeps stdout clean", () => {

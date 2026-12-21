@@ -151,8 +151,12 @@ any POSIX process. With [wasmtime](https://wasmtime.dev/) on your `PATH`,
 `rho run <file> --wasmtime` runs the same module there as a WASI command, and
 a compiled module runs as it stands — `rho run app.wasm`, including the file
 the playground's Download button hands you. `rho build`, `rho check`, `rho
-fmt`, `rho test`, `rho doc` and `rho package` follow the same shape, all
-project-aware when a `rho.toml` is present.
+fmt`, `rho test`, `rho bench`, `rho doc` and `rho package` follow the same
+shape, all project-aware when a `rho.toml` is present. `rho bench` measures
+`*.bench.rho` files — each one's `main` speaks std/bench's summarize line
+per kernel, the runner guards the machine's quiet before reporting (the
+wall-measurement recipe in `lab/notes/`), and `rho bench --baseline` holds
+today's numbers against a results record as the per-commit regression gate.
 
 Or skip the terminal: the
 [playground](https://play-rho.github.io/rho/playground/) runs the same
