@@ -60,7 +60,7 @@ fn main() -> i32 {
     lsbAt(lsb, 15, 1) == 1 &&
     msb.len() == 2;
   if ok {
-    5 + 300 + 1 + msb.len() as i32 * 10
+    5 + 300 + 1 + msb.len() * 10
   } else {
     -1
   }

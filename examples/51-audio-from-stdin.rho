@@ -16,10 +16,8 @@ import "std/bytesio";
 // One byte per print, cast through `byte` so each lands in the Latin-1
 // range a char may hold — the same wire the media view decodes on the page.
 fn emit(b: Bytes) {
-  let mut i = 0;
-  while i < b.len() {
-    print(b[i] as byte as char);
-    i += 1;
+  for v in b {
+    print(v as char);
   }
 }
 

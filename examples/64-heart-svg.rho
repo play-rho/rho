@@ -113,10 +113,8 @@ fn main() -> i32 {
 // An image's whole-pixel sum.
 fn imgSum(img: image.Image) -> i64 {
   let mut s: i64 = 0;
-  let mut i = 0;
-  while i < img.pixels.len() {
-    s += img.pixels[i] as i64;
-    i += 1;
+  for v in img.pixels {
+    s += v;
   }
   s
 }
@@ -125,10 +123,8 @@ fn imgSum(img: image.Image) -> i64 {
 // the high bit dropped: the pin that says the bytes are what they say.
 fn checksum(png: Bytes) -> i64 {
   let mut h: i64 = 2166136261;
-  let mut i = 0;
-  while i < png.len() {
-    h = (h ^ png[i] as i64 & 255i64) * 16777619i64 & 4294967295i64;
-    i += 1;
+  for b in png {
+    h = (h ^ b as i64 & 255i64) * 16777619i64 & 4294967295i64;
   }
   h & 2147483647
 }

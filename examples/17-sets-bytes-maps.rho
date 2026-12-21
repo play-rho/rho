@@ -19,7 +19,7 @@ fn main() -> i32 {
   header.push(0x6F);
   let mut bytes = 0;
   for b in header {
-    bytes += b as i32;
+    bytes += b;
   }
 
   // `remove` reports whether the key was present; `keys()` is a

@@ -7,6 +7,8 @@
 // from outside (`vec.Vec2`, `vec.dot`); nothing is re-exported
 // through importers.
 
+/// The two-dimensional vector: two exact i32 components, `Add`-able
+/// componentwise.
 pub struct Vec2 {
   x: i32,
   y: i32,
@@ -18,13 +20,13 @@ impl Add for Vec2 {
   }
 }
 
-// The dot product; `dot(p, p)` is the squared length.
+/// The dot product; `dot(p, p)` is the squared length.
 pub fn dot(a: Vec2, b: Vec2) -> i32 {
   a.x * b.x + a.y * b.y
 }
 
-// The z component of the 3-D cross product, the signed area of the
-// parallelogram the two vectors span.
+/// The z component of the 3-D cross product, the signed area of the
+/// parallelogram the two vectors span.
 pub fn cross(a: Vec2, b: Vec2) -> i32 {
   a.x * b.y - a.y * b.x
 }

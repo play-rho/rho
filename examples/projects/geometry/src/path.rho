@@ -7,13 +7,13 @@
 
 import "geom/vec";
 
-// Twice the polygon's signed area by the shoelace formula. The cross
-// products keep the computation exact in i32; the sign states the
-// winding (positive when the points run counterclockwise).
-//
-// `for i, p in points` binds each vertex's position alongside the
-// vertex, and `points[(i + 1) % n]` reads the next vertex around the
-// wrap — the same bounds-checked read `points.get(...)` is.
+/// Twice the polygon's signed area by the shoelace formula. The cross
+/// products keep the computation exact in i32; the sign states the
+/// winding (positive when the points run counterclockwise).
+///
+/// `for i, p in points` binds each vertex's position alongside the
+/// vertex, and `points[(i + 1) % n]` reads the next vertex around the
+/// wrap — the same bounds-checked read `points.get(...)` is.
 pub fn twiceArea(points: Array[vec.Vec2]) -> i32 {
   let n = points.len();
   let mut total = 0;
@@ -23,9 +23,9 @@ pub fn twiceArea(points: Array[vec.Vec2]) -> i32 {
   total
 }
 
-// Translate every point by `v`, in place: `points[i] = ...` is the
-// element write `points.set(i, ...)` is, and it mutates the caller's
-// array because arrays are references.
+/// Translate every point by `v`, in place: `points[i] = ...` is the
+/// element write `points.set(i, ...)` is, and it mutates the caller's
+/// array because arrays are references.
 pub fn translate(mut points: Array[vec.Vec2], v: vec.Vec2) -> unit {
   for i in 0..points.len() {
     points[i] = points[i] + v;

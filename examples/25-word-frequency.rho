@@ -24,10 +24,7 @@ impl Cmp for Word {
 
 // One more sighting of `word`: the count it already has, or 1.
 fn bump(mut counts: Map[string, i32], word: string) {
-  let seen = match counts.get(word) {
-    Some(n) => n,
-    None => 0,
-  };
+  let seen = counts.getOr(word, 0);
   counts.set(word, seen + 1);
 }
 

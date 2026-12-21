@@ -63,7 +63,7 @@ fn main() -> i32 {
     let weight = record.weightAt(rec);
     println("${fmt.i32(id, idCol)} ${fmt.i32(qty, qtyCol)} ${fmt.i32(weight, weightCol)}");
     totalQty += qty;
-    reportWeight += weight as i64;
+    reportWeight += weight;
     if weight > heavyWeight {
       heavyWeight = weight;
       heaviest = id;

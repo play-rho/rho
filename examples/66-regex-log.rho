@@ -62,10 +62,7 @@ fn main() -> i32 {
         }
         let user = m.group(3).unwrapOr("?");
         let path = m.group(4).unwrapOr("?");
-        let duration = match parse.parseI32(m.group(6).unwrapOr("-1")) {
-          Result.Ok(n) => n,
-          Result.Err(_) => -1,
-        };
+        let duration = parse.parseI32(m.group(6).unwrapOr("-1")).unwrapOr(-1);
         if duration > slowest {
           slowest = duration;
           slowPath = path;

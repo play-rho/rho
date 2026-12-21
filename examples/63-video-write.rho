@@ -110,15 +110,10 @@ fn headerOf(stream: Bytes) -> string {
     nl += 1;
   }
   let mut head = Bytes.new(nl);
-  let mut i = 0;
-  while i < nl {
-    head.push(stream[i]);
-    i += 1;
+  for v in stream[0..nl] {
+    head.push(v);
   }
-  match string.fromBytes(head) {
-    Some(s) => s,
-    None => "?",
-  }
+  string.fromBytes(head).unwrapOr("?")
 }
 
 // FNV-1a-32 over the stream, masked to 31 bits at the print: the pin
