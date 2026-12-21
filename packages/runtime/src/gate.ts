@@ -86,7 +86,11 @@ export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
 export function moduleAbiVersion(module: WebAssembly.Module): number | undefined {
   const sections = WebAssembly.Module.customSections(module, "rho_abi");
   if (sections.length === 0) return undefined;
-  const data = new Uint8Array(sections[0]!.data);
+  // The engine's section descriptor shape moved across lib versions (the
+  // payload either IS the ArrayBuffer or rides a `data` field) — accept both.
+  const section: unknown = sections[0];
+  const payload = section instanceof ArrayBuffer ? section : (section as { data: ArrayBuffer }).data;
+  const data = new Uint8Array(payload);
   let result = 0;
   let shift = 0;
   for (let p = 0; p < data.length; ) {

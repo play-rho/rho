@@ -94,6 +94,7 @@
  * bytes loader branches on `process.versions.node`).
  */
 
+import { isBuiltinImport } from "@play-rho/runtime";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
@@ -885,9 +886,15 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         }
         // The declared externs are every import key beyond the WASI subset
         // and the dynamic shape's rho.core (the runtime's keys, not the
-        // source's extern namespaces — chapter 6's table).
+        // source's extern namespaces — chapter 6's table) — and beyond the
+        // system-service groups the runtime binds by default (std/clock,
+        // std/securerandom, std/log): a library using those loads with no
+        // externs configuration at all (item 78).
         const externPairs = declaredImports.filter(
-          (imp) => imp.module !== "wasi_snapshot_preview1" && imp.module !== "rho.core",
+          (imp) =>
+            imp.module !== "wasi_snapshot_preview1" &&
+            imp.module !== "rho.core" &&
+            !isBuiltinImport(imp.module, imp.name),
         );
         if (externPairs.length > 0 && options.externs === undefined) {
           const first = externPairs[0]!;

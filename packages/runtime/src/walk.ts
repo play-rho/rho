@@ -350,7 +350,7 @@ export function makeCompositeWalk(env: CompositeEnv): {
     } else {
       if (v instanceof error) {
         V().view.setUint32(obj + 8, d.t | (1 << 16), true);
-        setSlot(obj, d.ero, d.err, v.payload);
+        setSlot(obj, d.ero, d.err, (v as unknown as { payload: unknown }).payload);
       } else {
         setSlot(obj, d.oko, d.ok, v);
       }

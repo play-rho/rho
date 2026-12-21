@@ -15,10 +15,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { rhoTsPrefix } from "@play-rho/compiler";
+import { SCRATCH_ROOT } from "./scratch-root.mjs";
+
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
 
@@ -31,7 +32,7 @@ function rhoIn(dir, ...args) {
 
 /** Run `body` with a scratch directory, removed afterwards. */
 async function inScratch(body) {
-  const dir = mkdtempSync(join(tmpdir(), "rho-glue-reset-"));
+  const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-glue-reset-"));
   try {
     return await body(dir);
   } finally {

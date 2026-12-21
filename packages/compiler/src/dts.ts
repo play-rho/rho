@@ -77,6 +77,8 @@ export interface RhoTsNames {
   loadOptions: string;
   /** The load function (`load` + the prefix; bare `load` when unnamed). */
   load: string;
+  /** The compile function (`compile` + the prefix; bare `compile` when unnamed) — the once-per-program step whose WebAssembly.Module load accepts. */
+  compile: string;
   /** The core-instance exports interface (the dynamic shape's glue flavor). */
   coreExports: string;
 }
@@ -114,6 +116,7 @@ export function rhoTsNames(moduleName?: string): RhoTsNames {
     imports: `${prefix}RhoImports`,
     loadOptions: `${prefix}LoadOptions`,
     load: `load${prefix}`,
+    compile: `compile${prefix}`,
     coreExports: `${prefix}CoreExports`,
   };
 }

@@ -70,8 +70,7 @@ export async function instantiateModule(
         throw new RhoAbiMismatch("none", expected);
       }
     }
-    const { instance } = await WebAssembly.instantiate(resolved, imports);
-    return instance;
+    return (await WebAssembly.instantiate(resolved as BufferSource, imports)).instance;
   }
   if (resolved instanceof WebAssembly.Module) {
     const found = moduleAbiVersion(resolved);
@@ -80,8 +79,7 @@ export async function instantiateModule(
     } else if (options.requiredAbi !== undefined) {
       throw new RhoAbiMismatch("none", expected);
     }
-    const { instance } = await WebAssembly.instantiate(resolved, imports);
-    return instance;
+    return WebAssembly.instantiate(resolved, imports);
   }
   // The streamed path: compile and instantiate while the bytes download.
   // The gate reads the module the engine answers with, the moment it
@@ -115,6 +113,5 @@ export async function instantiateModule(
   } else if (options.requiredAbi !== undefined) {
     throw new RhoAbiMismatch("none", expected);
   }
-  const { instance } = await WebAssembly.instantiate(module, imports);
-  return instance;
+  return WebAssembly.instantiate(module, imports);
 }

@@ -1,7 +1,7 @@
 {
   "name": "@play-rho/runtime",
   "version": "0.1.0",
-  "description": "The rho toolchain's browser-usable runtime: the wire protocol the generated glue shares — the rho_abi load gates, the view machinery, the composite descriptor walk, the WASI streams shims, the module-level error classes, and default bindings for std's system-service extern groups.",
+  "description": "The rho toolchain's browser-usable runtime: the wire protocol the generated glue shares \u2014 the rho_abi load gates, the view machinery, the composite descriptor walk, the WASI streams shims, the module-level error classes, and default bindings for std's system-service extern groups.",
   "keywords": [
     "rho",
     "runtime",
@@ -38,7 +38,8 @@
   ],
   "devDependencies": {
     "@types/node": "^22.15.0",
-    "typescript": "^5.8.0"
+    "typescript": "^5.8.0",
+    "@play-rho/compiler": "workspace:^"
   },
   "scripts": {
     "build": "tsc -b",

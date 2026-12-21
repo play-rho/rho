@@ -61,9 +61,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
+import { SCRATCH_ROOT } from "../packages/cli/test/scratch-root.mjs";
+
 
 const CLI = fileURLToPath(new URL("../packages/cli/dist/cli.js", import.meta.url));
 
@@ -557,7 +558,7 @@ const BUDGET_MS = 60000; // stop early (and say so) only on a pathological machi
 // Build the fuzz module and load it through its generated glue, exactly the
 // way a consumer does. One build for the whole file, at the top level (a
 // describe callback may not await).
-const buildDir = mkdtempSync(join(tmpdir(), "rho-boundary-fuzz-"));
+const buildDir = mkdtempSync(join(SCRATCH_ROOT, "rho-boundary-fuzz-"));
 let m;
 // The glue's module namespace: the source of the module-named error class
 // (FuzzmodRhoError) the Result parameters are hostile-tested with (exported
@@ -612,7 +613,7 @@ const importOverride = { fetch: null, rows: null, flip: undefined };
 let importGlue = null;
 let importBytes = null;
 
-const importDir = mkdtempSync(join(tmpdir(), "rho-import-fuzz-"));
+const importDir = mkdtempSync(join(SCRATCH_ROOT, "rho-import-fuzz-"));
 let im;
 try {
   const rhoFile = join(importDir, "impmod.rho");

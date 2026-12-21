@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@play-rho/runtime':
+        specifier: workspace:*
+        version: link:packages/runtime
       '@play-rho/std':
         specifier: workspace:*
         version: link:packages/std
@@ -59,6 +62,9 @@ importers:
       '@play-rho/compiler':
         specifier: workspace:^
         version: link:../compiler
+      '@play-rho/runtime':
+        specifier: workspace:^
+        version: link:../runtime
 
   packages/compiler: {}
 
@@ -216,6 +222,18 @@ importers:
         specifier: workspace:^
         version: link:../../std
 
+  packages/runtime:
+    devDependencies:
+      '@play-rho/compiler':
+        specifier: workspace:^
+        version: link:../compiler
+      '@types/node':
+        specifier: ^22.15.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+
   packages/site:
     dependencies:
       '@play-rho/cli':
@@ -266,6 +284,9 @@ importers:
       '@play-rho/compiler':
         specifier: workspace:^
         version: link:../compiler
+      '@play-rho/runtime':
+        specifier: workspace:^
+        version: link:../runtime
     devDependencies:
       '@types/node':
         specifier: ^22.15.0
