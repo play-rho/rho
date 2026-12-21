@@ -26,6 +26,14 @@ export class FuncEmitter {
    * the `rho_abi` section records it (see `recordedWasmFeatures`).
    */
   usesV128 = false;
+  /**
+   * True once the body emitted a `return_call` / `return_call_indirect`
+   * opcode — the emitter's record that the module needs the `tail-call`
+   * wasm feature, read after the code section is built to decide whether
+   * the `rho_abi` section records it (the per-byte tier law, like
+   * `usesV128`'s simd mark; see `recordedWasmFeatures`).
+   */
+  usesReturnCall = false;
   readonly w = new ByteWriter();
   /** Current control-block depth relative to the function body. */
   depth = 0;
@@ -432,8 +440,21 @@ export class FuncEmitter {
    */
   pushTraceEntry(siteOffset: number): void {
     const name = this.traceName;
-    this.w.byte(OP_I32_CONST).s32(name?.ptr ?? 0);
-    this.w.byte(OP_I32_CONST).s32(name?.len ?? 0);
+    this.pushTraceEntryWords(name?.ptr ?? 0, name?.len ?? 0, siteOffset);
+  }
+
+  /**
+   * The shadow entry push with an explicit name pair — the tail-call sites'
+   * spelling: the frame a tail call enters executes the CALLEE, so its
+   * entry names the callee (this function's own name would go stale the
+   * moment the return_call fires), and an indirect tail dispatches to a
+   * name unknown until run time, which pushes the unnamed pair. Pairs with
+   * the site's `popTraceEntry` — the entry this invocation's caller pushed
+   * describes this function, which the tail call is about to stop being.
+   */
+  pushTraceEntryWords(namePtr: number, nameLen: number, siteOffset: number): void {
+    this.w.byte(OP_I32_CONST).s32(namePtr);
+    this.w.byte(OP_I32_CONST).s32(nameLen);
     this.w.byte(OP_I32_CONST).s32(siteOffset);
     this.w.byte(OP_CALL).u32(rt(FN_RHO_TRACE_PUSH));
   }
@@ -610,6 +631,14 @@ export class FuncEmitter {
           }
           default:
             if (!this.plan.skipInstr.has(instr)) {
+              // The tail-call tier's shape: `call`/`callIndirect` feeding the
+              // immediately following `return` of its own result local emits
+              // the proposal's return_call form, consuming the paired return
+              // with it (tryEmitTailCall — the true says list[top.i] is used).
+              if (this.tryEmitTailCall(top.instrs, top.i, instr)) {
+                top.i++;
+                continue;
+              }
               this.emitInstr(instr);
             }
         }
@@ -668,6 +697,7 @@ export interface FuncEmitter {
   concatNArities: Map<string, number> | undefined;
   slotRemap: Map<number, number> | undefined;
   emitInstr(instr: IrInstr): void;
+  tryEmitTailCall(list: IrInstr[], retIndex: number, instr: IrInstr): boolean;
   g(i: number): void;
   emitElementAccess(instr: Extract<IrInstr, { k: "call" }>, inline: InlineAccess): void;
   calleeResultSlots(name: string): number;

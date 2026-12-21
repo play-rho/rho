@@ -227,6 +227,19 @@ export let globalGcWorkCap = -1;
  */
 export let threadsEmit = false;
 /**
+ * Whether the module currently being emitted declares the `tail-call` tier
+ * (`[build].features` includes `"tail-call"`): a lowered `return f(...)` /
+ * trailing-call shape the RC pass left as an adjacent `call` + `return`
+ * emits the proposal's `return_call` (or `return_call_indirect` through a
+ * fn value) instead of call-then-return, so the caller's frame does not
+ * survive the call. Every other build never meets the tail form — the
+ * bytes stay exactly the plain shapes — and a build whose emitted code
+ * carries no return_call records no tier at all (the per-site presence
+ * law, like `simd`'s v128 detection). `emitWasm` sets it before emitting
+ * anything; it runs to completion before another emit starts.
+ */
+export let tailCallEmit = false;
+/**
  * The threads build's shared-region base address (see SHARED_REGION_BYTES):
  * the `i32.const` the `rho_atomic_region_base` inline expands to. Negative
  * on every non-threads build, which never meets the inline.
@@ -238,6 +251,7 @@ export let sharedRegionEmit = -1;
 // so each reassignment goes through one setter in the variable's own module.
 export function setStackEmit(v: { on: boolean; budget: number }): void { stackEmit = v; }
 export function setTraceEmit(v: boolean): void { traceEmit = v; }
+export function setTailCallEmit(v: boolean): void { tailCallEmit = v; }
 export function setTraceNamesEmit(v: Map<string, { ptr: number; len: number }> | undefined): void { traceNamesEmit = v; }
 export function setDebugStepEmit(v: { base: number; frames: Map<string, DebugFrameInfo> } | undefined): void { debugStepEmit = v; }
 export function setCovEmitBase(v: number): void { covEmitBase = v; }

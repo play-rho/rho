@@ -606,7 +606,7 @@ describe("build features: the wasm tier law in the manifest", () => {
       assert.deepEqual(abi.features, ["simd"], "the v128 code records the tier");
     }));
 
-  it("a reserved tier is accepted, recorded in the section, and built without codegen", () =>
+  it("a reserved tier is accepted and recorded in the section; the per-byte tail-call tier records only when a byte went out", () =>
     inScratch(async (dir) => {
       const project = makeProject(
         dir,
@@ -619,8 +619,8 @@ describe("build features: the wasm tier law in the manifest", () => {
       const abi = readRhoAbi(readFileSync(join(project, "out.wasm")));
       assert.deepEqual(
         abi.features,
-        ["relaxed-simd", "threads", "tail-call", "memory64", "js-promise-integration"],
-        "the canonical order, whatever the build spelled",
+        ["relaxed-simd", "threads", "memory64", "js-promise-integration"],
+        "the canonical order, whatever the build spelled — tail-call is a codegen tier now, and a module with no eligible tail site records nothing",
       );
     }));
 

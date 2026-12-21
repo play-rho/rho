@@ -17,6 +17,10 @@ export const OP_RETURN = 0x0f;
 export const OP_CALL = 0x10;
 /** `call_indirect typeidx tableidx`: dispatch through the funcref table. */
 export const OP_CALL_INDIRECT = 0x11;
+/** `return_call funcidx`: the tail-call proposal's direct form — the caller's frame does not survive the call. */
+export const OP_RETURN_CALL = 0x12;
+/** `return_call_indirect typeidx tableidx`: the tail-call proposal's table dispatch. */
+export const OP_RETURN_CALL_INDIRECT = 0x13;
 export const OP_DROP = 0x1a;
 export const OP_SELECT = 0x1b;
 

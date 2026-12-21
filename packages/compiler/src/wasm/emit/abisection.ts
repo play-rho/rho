@@ -46,6 +46,8 @@ export interface AbiSectionInput {
   keptFuncs: IrFunc[];
   /** Whether the emitted code carries v128 (the `simd` tier's body-inferred mark). */
   usedV128: boolean;
+  /** Whether the emitted code carries return_call (the `tail-call` tier's body-inferred mark). */
+  usedTailCall: boolean;
   opts?: EmitOptions;
   /** The `#[export]`-annotated structs and enums, in the module's definition order. */
   exportedTypes: (StructDef | EnumDef)[];
@@ -72,7 +74,7 @@ export interface AbiSectionInput {
  * by value), and a deeper shape is an internal error, not silent garbage.
  */
 export function emitAbiSection(input: AbiSectionInput): void {
-  const { out, exports, keptExterns, keptFuncs, usedV128, opts, exportedTypes } = input;
+  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, opts, exportedTypes } = input;
   const abiPayload = new ByteWriter();
   // v7's type table rows, written after the import table below: one shape
   // record per `#[export]`-annotated struct or enum — the same composite
@@ -129,7 +131,7 @@ export function emitAbiSection(input: AbiSectionInput): void {
   for (const fn of keptFuncs) {
     for (const feature of fn.requires ?? []) stated.add(feature);
   }
-  const recordedFeatures = recordedWasmFeatures(usedV128, opts?.features, [...stated]);
+  const recordedFeatures = recordedWasmFeatures(usedV128, input.usedTailCall, opts?.features, [...stated]);
   abiPayload.u32(recordedFeatures.length);
   for (const feature of recordedFeatures) {
     abiPayload.name(feature);
