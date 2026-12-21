@@ -1,36 +1,36 @@
-// scenes — the imgkit gallery: four deliberately designed pieces written
-// in the scene DSL, one string array per design (the parser's input, one
-// DSL line per element). This file is where the language meets design
-// craft: every coordinate here is a literal in the format scene.rho
-// parses, and the painter + emitter turn into bytes.
+/// scenes — the imgkit gallery: four deliberately designed pieces written
+/// in the scene DSL, one string array per design (the parser's input, one
+/// DSL line per element). This file is where the language meets design
+/// craft: every coordinate here is a literal in the format scene.rho
+/// parses, and the painter + emitter turn into bytes.
 //
-// THE SET (the palette is shared: ink night blues, coral, gold, teal,
-// cream, plums — one system across the four pieces):
-//   nightlaunch  480x680  a launch poster: gradient night sky, a star
-//                         field, a cratered moon, three mountain
-//                         silhouettes, a gold trajectory arcing to a
-//                         little rocket, a caption rule
-//   dunes        640x400  a sunset wallpaper: gradient sky, a haloed sun,
-//                         four faceted dune silhouettes (the low-poly
-//                         idiom — the DSL's poly is straight chords by
-//                         design), three stroke birds
-//   orbit        512x512  an orbital wallpaper: concentric rings, a
-//                         gradient sun, a ringed teal planet, orbit dots,
-//                         a comet sweep
-//   kitcard      480x320  a specimen card: one tile per shape kind, a
-//                         stroke wave, the palette chips
+/// THE SET (the palette is shared: ink night blues, coral, gold, teal,
+/// cream, plums — one system across the four pieces):
+///   nightlaunch  480x680  a launch poster: gradient night sky, a star
+///                         field, a cratered moon, three mountain
+///                         silhouettes, a gold trajectory arcing to a
+///                         little rocket, a caption rule
+///   dunes        640x400  a sunset wallpaper: gradient sky, a haloed sun,
+///                         four faceted dune silhouettes (the low-poly
+///                         idiom — the DSL's poly is straight chords by
+///                         design), three stroke birds
+///   orbit        512x512  an orbital wallpaper: concentric rings, a
+///                         gradient sun, a ringed teal planet, orbit dots,
+///                         a comet sweep
+///   kitcard      480x320  a specimen card: one tile per shape kind, a
+///                         stroke wave, the palette chips
 //
-// The faceting and the straight chords are stated, not apologized for:
-// the DSL has no curve-through-points command, and the designs that want
-// curves either sample densely (the dunes) or use the shapes that do
-// carry curves (the ellipses' cubics).
-// version: 1.0.0
+/// The faceting and the straight chords are stated, not apologized for:
+/// the DSL has no curve-through-points command, and the designs that want
+/// curves either sample densely (the dunes) or use the shapes that do
+/// carry curves (the ellipses' cubics).
+/// version: 1.0.0
 
 import "scene";
 import "shapes";
 
-// Join one design's DSL lines into the text the parser takes (the one
-// helper every gallery entry shares).
+/// Join one design's DSL lines into the text the parser takes (the one
+/// helper every gallery entry shares).
 fn textOf(lines: Array[string]) -> string {
   let mut out = "";
   let mut i = 0;
@@ -65,8 +65,8 @@ pub fn kitcard() -> string {
   textOf(kitcardLines())
 }
 
-// The gallery in order: the names the drivers and the site pin, and the
-// texts they render.
+/// The gallery in order: the names the drivers and the site pin, and the
+/// texts they render.
 pub fn galleryNames() -> Array[string] {
   ["nightlaunch", "dunes", "orbit", "kitcard"]
 }
@@ -76,7 +76,7 @@ pub fn galleryTexts() -> Array[string] {
   [nightlaunch(), dunes(), orbit(), kitcard()]
 }
 
-// ------------------------------------------------------------ designs --
+/// ------------------------------------------------------------ designs --
 
 fn nightlaunchLines() -> Array[string] {
   ["canvas 480 680 #10152e", "# the night sky, lightening toward the horizon", "layer op 1", "rect 0 0 480 680 fill #0b1026->#262b4a@90", "# the star field: three sizes, one cream", "layer op 0.9", "ellipse 478 274 2.2 2.2 fill #f4e9cd", "ellipse 259 246 1.7 1.7 fill #f4e9cd", "ellipse 370 188 1.2 1.2 fill #f4e9cd", "ellipse 31 280 2.2 2.2 fill #f4e9cd", "ellipse 262 102 1.7 1.7 fill #f4e9cd", "ellipse 283 134 1.2 1.2 fill #f4e9cd", "ellipse 154 16 2.2 2.2 fill #f4e9cd", "ellipse 55 168 1.7 1.7 fill #f4e9cd", "ellipse 46 230 1.2 1.2 fill #f4e9cd", "ellipse 307 22 2.2 2.2 fill #f4e9cd", "ellipse 418 264 1.7 1.7 fill #f4e9cd", "ellipse 79 56 1.2 1.2 fill #f4e9cd", "ellipse 310 178 2.2 2.2 fill #f4e9cd", "ellipse 331 210 1.7 1.7 fill #f4e9cd", "ellipse 202 92 1.2 1.2 fill #f4e9cd", "ellipse 103 244 2.2 2.2 fill #f4e9cd", "ellipse 94 306 1.7 1.7 fill #f4e9cd", "ellipse 355 98 1.2 1.2 fill #f4e9cd", "ellipse 466 40 2.2 2.2 fill #f4e9cd", "ellipse 127 132 1.7 1.7 fill #f4e9cd", "ellipse 358 254 1.2 1.2 fill #f4e9cd", "ellipse 379 286 2.2 2.2 fill #f4e9cd", "ellipse 250 168 1.7 1.7 fill #f4e9cd", "ellipse 151 20 1.2 1.2 fill #f4e9cd", "ellipse 142 82 2.2 2.2 fill #f4e9cd", "ellipse 403 174 1.7 1.7 fill #f4e9cd", "# two four-point sparkles, the field's accents", "star 96 96 7 2 4 fill #f4e9cd op 0.95", "star 424 220 5 1.6 4 fill #f4e9cd op 0.85", "# the moon: cream disc, three craters, a hairline ring", "layer op 1", "ellipse 370 120 48 48 fill #f4e9cd", "ellipse 370 120 48 48 stroke 1 #d8c9a3", "ellipse 358 108 7 7 fill #e4d5ae", "ellipse 385 132 5 5 fill #e4d5ae", "ellipse 368 140 4 4 fill #e4d5ae", "# three mountain silhouettes, far to near", "layer op 1", "poly 0,515 34,528 69,544 103,554 137,551 171,536 206,513 240,492 274,480 309,478 343,479 377,477 411,469 446,458 480,451 480,680 0,680 fill #1c2440", "poly 0,592 34,580 69,564 103,549 137,537 171,530 206,530 240,533 274,536 309,538 343,536 377,533 411,530 446,531 480,537 480,680 0,680 fill #141a2e", "poly 0,598 34,605 69,608 103,608 137,613 171,624 206,637 240,644 274,641 309,630 343,620 377,615 411,614 446,611 480,603 480,680 0,680 fill #0d1220", "# the gold trajectory, dot by dot up the arc", "layer op 1", "ellipse 99 542 2.5 2.5 fill #f2b134 op 0.9", "ellipse 126 487 2.5 2.5 fill #f2b134 op 0.9", "ellipse 153 436 2.5 2.5 fill #f2b134 op 0.9", "ellipse 180 389 2.5 2.5 fill #f2b134 op 0.9", "ellipse 205 345 2.5 2.5 fill #f2b134 op 0.9", "ellipse 230 304 2.5 2.5 fill #f2b134 op 0.9", "ellipse 254 268 2.5 2.5 fill #f2b134 op 0.9", "ellipse 277 235 2.5 2.5 fill #f2b134 op 0.9", "# the little rocket at the arc's end", "layer op 1", "ngon 300 186 8 3 fill #e2543e", "rect 294 186 12 20 fill #f4e9cd", "ellipse 300 196 3 3 fill #2a9d8f", "ngon 300 208 7 3 rot 180 fill #f2b134", "# the caption rule and its two chips", "layer op 1", "rect 90 640 300 3 fill #e2543e", "ellipse 72 641.5 4 4 fill #f2b134", "ellipse 408 641.5 4 4 fill #2a9d8f"]

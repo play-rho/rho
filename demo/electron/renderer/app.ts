@@ -65,8 +65,18 @@ const DEMOS: DemoEntry[] = [
   },
 ];
 
-/** The std units shipped beside the app: the import closure of the demos and the probes. */
-const STD_STEMS = ["bytesio", "hash", "hex", "image", "inflate", "math", "simd", "text", "iter"] as const;
+/** The std units shipped beside the app: the import closure of the demos and
+ * the probes, keyed under the routes their imports spell — the toolchain's
+ * std units as `std/<stem>.rho`, the two units the packages law moved to
+ * their @rho-libs packages as the package routes (`graphics/image.rho`,
+ * `binary/inflate.rho`). */
+const STD_STEMS = ["bytesio", "hash", "hex", "iter", "math", "simd", "text"] as const;
+
+/** The moved units' package routes, fetched from the same vendored directory. */
+const PACKAGE_MODULES = [
+  { key: "graphics/image.rho", file: "image.rho" },
+  { key: "binary/inflate.rho", file: "inflate.rho" },
+] as const;
 
 /** How long a run may hold its worker before the renderer stops it (the site's 5 s). */
 const LIMIT_MS = 5000;
@@ -130,8 +140,9 @@ interface Picture {
  */
 const stdLayer = new Map<string, string>();
 
-/** The vendored copies beside the app (the repo's std/, refreshed per the
- * README's law): a fetch detail, not a path spelling an import could name. */
+/** The vendored copies beside the app (the repo's std/ tree and the two
+ * moved units' package sources, refreshed per the README's law): a fetch
+ * detail, not a path spelling an import could name. */
 const VENDORED_STD_DIR = "../std";
 
 async function loadStdLayer(): Promise<void> {
@@ -142,18 +153,31 @@ async function loadStdLayer(): Promise<void> {
       const source = await response.text();
       const key = `std/${stem}.rho`;
       if (!stdLayer.has(key)) stdLayer.set(key, source);
-    }),
+    }).concat(
+      PACKAGE_MODULES.map(async (mod) => {
+        const response = await fetch(`${VENDORED_STD_DIR}/${mod.file}`);
+        if (!response.ok) throw new Error(`${mod.key} failed to load: ${response.status}`);
+        const source = await response.text();
+        if (!stdLayer.has(mod.key)) stdLayer.set(mod.key, source);
+      }),
+    ),
   );
 }
 
-function resolveImport(path: string, importingFile: string): string | null {
+function resolveImport(path: string, importingFile: string): { source: string; display: string } | null {
   // A candidate under the importing file's directory arrives as written and
   // the host joins it; a rooted candidate arrives pre-joined. A dir-less
   // spelling (`text.rho` probed from `std/text.rho`) joins onto the
-  // canonical `std/<stem>.rho` key.
+  // canonical `std/<stem>.rho` key. The answer is LOCATED — `{ source,
+  // display }` — so the compiler reads the module's identity from the key
+  // the host actually answered instead of deriving an importing directory
+  // from its own probe candidate: a bare string answer made the compiler
+  // join `binary/inflate`'s siblings against `graphics/` (the importer's
+  // dir), spelling `graphics/binary/...` and refusing every unit below.
   const cut = importingFile.lastIndexOf("/");
   const joined = path.includes("/") || cut === -1 ? path : `${importingFile.slice(0, cut)}/${path}`;
-  return stdLayer.get(joined) ?? null;
+  const source = stdLayer.get(joined);
+  return source === undefined ? null : { source, display: joined };
 }
 
 /* ------------------------------------------------------------------ */

@@ -1,37 +1,37 @@
-// model — the shared vocabulary of the logsum summarizer: the severity
-// ladder, one normalized log event, and the timestamp law both readers
-// serve.
+/// model — the shared vocabulary of the logsum summarizer: the severity
+/// ladder, one normalized log event, and the timestamp law both readers
+/// serve.
 //
-// THE EVENT. Every reader (jsonl for JSON lines, csvlog for CSV
-// records) reduces its input shape to the same `Event`: a UTC second +
-// millisecond timestamp, a severity on the fixed six-step ladder, a
-// service name ("- " when the input named none), the message text, and
-// an optional duration in milliseconds. Nothing else survives: the
-// analyzer and both renderers see every format through this one type,
-// which is what makes the two input paths comparable line for line.
+/// THE EVENT. Every reader (jsonl for JSON lines, csvlog for CSV
+/// records) reduces its input shape to the same `Event`: a UTC second +
+/// millisecond timestamp, a severity on the fixed six-step ladder, a
+/// service name ("- " when the input named none), the message text, and
+/// an optional duration in milliseconds. Nothing else survives: the
+/// analyzer and both renderers see every format through this one type,
+/// which is what makes the two input paths comparable line for line.
 //
-// THE LADDER. TRACE, DEBUG, INFO, WARN, ERROR, FATAL — rank 0..5, the
-// syslog/Rust `log` order. Levels parse case-insensitively (an HTTP
-// handler logs "info", a CLI logs "INFO", both land on the same rung);
-// any other spelling is a positioned refusal, never a guess and never a
-// silent INFO.
+/// THE LADDER. TRACE, DEBUG, INFO, WARN, ERROR, FATAL — rank 0..5, the
+/// syslog/Rust `log` order. Levels parse case-insensitively (an HTTP
+/// handler logs "info", a CLI logs "INFO", both land on the same rung);
+/// any other spelling is a positioned refusal, never a guess and never a
+/// silent INFO.
 //
-// THE TIMESTAMP LAW. A `ts` is either an RFC 3339 timestamp (std/time's
-// parser, offsets honored) or an integer read as Unix epoch seconds.
-// Floats, bools and strings that are neither form refuse at the line
-// that carries them. Readers keep (seconds, millis) so per-minute
-// bucketing floors cleanly and the report renders the window back
-// through `time.formatRfc3339` byte for byte.
+/// THE TIMESTAMP LAW. A `ts` is either an RFC 3339 timestamp (std/time's
+/// parser, offsets honored) or an integer read as Unix epoch seconds.
+/// Floats, bools and strings that are neither form refuse at the line
+/// that carries them. Readers keep (seconds, millis) so per-minute
+/// bucketing floors cleanly and the report renders the window back
+/// through `time.formatRfc3339` byte for byte.
 //
-// Deterministic behavior: every function is a pure function of its
-// input; no input traps; the same input always yields the same Result.
+/// Deterministic behavior: every function is a pure function of its
+/// input; no input traps; the same input always yields the same Result.
 
 import "std/parse";
 import "std/text";
 import "std/time";
 
-// The severity ladder: the report's column order and the analyzer's
-// bucket indexes both come from this enum's declaration order.
+/// The severity ladder: the report's column order and the analyzer's
+/// bucket indexes both come from this enum's declaration order.
 enum Level {
   Trace,
   Debug,
@@ -41,8 +41,8 @@ enum Level {
   Fatal,
 }
 
-// The ladder's canonical spellings, upper case; levelParse accepts these
-// case-insensitively and levelName answers them back.
+/// The ladder's canonical spellings, upper case; levelParse accepts these
+/// case-insensitively and levelName answers them back.
 pub fn levelName(l: Level) -> string {
   match l {
     Level.Trace => "TRACE",
@@ -54,8 +54,8 @@ pub fn levelName(l: Level) -> string {
   }
 }
 
-// Parse a level spelling case-insensitively onto the ladder; `Err`
-// carries the exact text the caller should quote in its diagnostic.
+/// Parse a level spelling case-insensitively onto the ladder; `Err`
+/// carries the exact text the caller should quote in its diagnostic.
 pub fn levelParse(s: string) -> Result[Level, string] {
   let up = s.toUpper();
   match up {
@@ -69,9 +69,9 @@ pub fn levelParse(s: string) -> Result[Level, string] {
   }
 }
 
-// One normalized log event; see the module header. `svc` is "-" when the
-// input named no service; `dur` is Option.None when it carried no
-// duration.
+/// One normalized log event; see the module header. `svc` is "-" when the
+/// input named no service; `dur` is Option.None when it carried no
+/// duration.
 struct Event {
   secs: i64,
   millis: i32,
@@ -81,17 +81,17 @@ struct Event {
   dur: Option[i64],
 }
 
-// One timestamp refusal: the offending text and a short reason. The
-// readers wrap it with the line/row it sat on, so model stays shape-free.
+/// One timestamp refusal: the offending text and a short reason. The
+/// readers wrap it with the line/row it sat on, so model stays shape-free.
 struct TsErr {
   text: string,
   msg: string,
 }
 
-// The timestamp law: an integer (radix 10) reads as Unix epoch seconds,
-// anything else must parse as RFC 3339 (offsets honored); a string that
-// is neither refuses with the text and a short reason. The integer form
-// is tried first, so "2026" is 2026 seconds after the epoch, not a year.
+/// The timestamp law: an integer (radix 10) reads as Unix epoch seconds,
+/// anything else must parse as RFC 3339 (offsets honored); a string that
+/// is neither refuses with the text and a short reason. The integer form
+/// is tried first, so "2026" is 2026 seconds after the epoch, not a year.
 pub fn tsParse(s: string) -> Result[(i64, i32), TsErr] {
   match parse.parseI64(s) {
     Result.Ok(v) => Result.Ok((v, 0)),

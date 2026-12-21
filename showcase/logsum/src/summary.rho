@@ -1,26 +1,26 @@
-// summary — the machine half of logsum's stdout: one compact JSON line
-// under the report's `%%json%%` sentinel.
+/// summary — the machine half of logsum's stdout: one compact JSON line
+/// under the report's `%%json%%` sentinel.
 //
-// THE SHAPE. `toJson` builds one std/json value — keys sorted by the
-// serializer's canonical order, no whitespace, one line — with a member
-// per table the analyzer computed:
+/// THE SHAPE. `toJson` builds one std/json value — keys sorted by the
+/// serializer's canonical order, no whitespace, one line — with a member
+/// per table the analyzer computed:
 //
-//   {"budget_pct":5.0,"codes":[{"code":"NET-1042","count":2}],
-//    "durations":{"max_ms":42,"mean_ms":24.5,...},"events":3,
-//    "from":"...","health":{"error_rate":66.7,"fatals":0,"ok":false},...}
+///   {"budget_pct":5.0,"codes":[{"code":"NET-1042","count":2}],
+///    "durations":{"max_ms":42,"mean_ms":24.5,...},"events":3,
+///    "from":"...","health":{"error_rate":66.7,"fatals":0,"ok":false},...}
 //
-// (the exact member order is std/json's key sort; the tests pin the
-// serialized bytes, so this comment stays prose, not spec).
+/// (the exact member order is std/json's key sort; the tests pin the
+/// serialized bytes, so this comment stays prose, not spec).
 //
-// THE NUMBERS. Counts and milliseconds are integers exactly as the
-// analyzer carried them; the error rate and the duration mean round to
-// one decimal through fmt.f64's toFixed-exact law and reparse, so the
-// JSON carries a number whose decimal is the report's decimal — the two
-// renderers cannot disagree. An empty run serializes `events: 0`, nulls
-// for the window, and `"ok": true`.
+/// THE NUMBERS. Counts and milliseconds are integers exactly as the
+/// analyzer carried them; the error rate and the duration mean round to
+/// one decimal through fmt.f64's toFixed-exact law and reparse, so the
+/// JSON carries a number whose decimal is the report's decimal — the two
+/// renderers cannot disagree. An empty run serializes `events: 0`, nulls
+/// for the window, and `"ok": true`.
 //
-// Deterministic behavior: a pure function of the Stats; the same Stats
-// always serialize to the same bytes.
+/// Deterministic behavior: a pure function of the Stats; the same Stats
+/// always serialize to the same bytes.
 
 import "analyze";
 import "model";
@@ -29,11 +29,11 @@ import "std/json";
 import "std/parse";
 import "std/time";
 
-// The whole summary as one JSON value.
+/// The whole summary as one JSON value.
 pub fn toJson(st: analyze.Stats) -> json.Json {
   let mut members: Array[json.Member] = Array.new();
   members.push(json.member("tool", jStr("logsum")));
-  members.push(json.member("events", json.Json.Int(st.total as i64)));
+  members.push(json.member("events", json.Json.Int(st.total)));
   if st.total > 0 {
     members.push(json.member("from", jStr(time.formatRfc3339(st.fromSecs, st.fromMillis))));
     members.push(json.member("to", jStr(time.formatRfc3339(st.toSecs, st.toMillis))));
@@ -53,14 +53,14 @@ pub fn toJson(st: analyze.Stats) -> json.Json {
   json.Json.Obj(members)
 }
 
-// The report and this summary share the `%%json%%` sentinel's meaning:
-// the last line of stdout is the JSON, so a consumer reads it with
-// `tail -n 1` without parsing the human block.
+/// The report and this summary share the `%%json%%` sentinel's meaning:
+/// the last line of stdout is the JSON, so a consumer reads it with
+/// `tail -n 1` without parsing the human block.
 pub fn sentinel() -> string {
   "%%json%%"
 }
 
-// ------------------------------------------------------------ helpers --
+/// ------------------------------------------------------------ helpers --
 
 fn jStr(s: string) -> json.Json {
   json.Json.Str(s.intoBytes())
@@ -70,7 +70,7 @@ fn levelsObj(st: analyze.Stats) -> json.Json {
   let mut members: Array[json.Member] = Array.new();
   let mut l = 0;
   while l < st.perLevel.len() {
-    members.push(json.member(model.levelName(ladderAt(l)), json.Json.Int(st.perLevel[l] as i64)));
+    members.push(json.member(model.levelName(ladderAt(l)), json.Json.Int(st.perLevel[l])));
     l += 1;
   }
   json.Json.Obj(members)
@@ -92,8 +92,8 @@ fn servicesArr(st: analyze.Stats) -> json.Json {
   for s in st.services {
     let mut members: Array[json.Member] = Array.new();
     members.push(json.member("name", jStr(s.name)));
-    members.push(json.member("total", json.Json.Int(s.total as i64)));
-    members.push(json.member("errors", json.Json.Int(s.errors as i64)));
+    members.push(json.member("total", json.Json.Int(s.total)));
+    members.push(json.member("errors", json.Json.Int(s.errors)));
     rows.push(json.Json.Obj(members));
   }
   json.Json.Arr(rows)
@@ -101,7 +101,7 @@ fn servicesArr(st: analyze.Stats) -> json.Json {
 
 fn durationsObj(st: analyze.Stats) -> json.Json {
   let mut members: Array[json.Member] = Array.new();
-  members.push(json.member("n", json.Json.Int(st.durs.n as i64)));
+  members.push(json.member("n", json.Json.Int(st.durs.n)));
   if st.durs.any {
     members.push(json.member("min_ms", json.Json.Int(st.durs.min)));
     members.push(json.member("p50_ms", json.Json.Int(st.durs.p50)));
@@ -125,7 +125,7 @@ fn minutesArr(st: analyze.Stats) -> json.Json {
   for m in st.minutes {
     let mut members: Array[json.Member] = Array.new();
     members.push(json.member("minute", jStr(time.formatRfc3339(m.bucket, 0))));
-    members.push(json.member("count", json.Json.Int(m.count as i64)));
+    members.push(json.member("count", json.Json.Int(m.count)));
     rows.push(json.Json.Obj(members));
   }
   json.Json.Arr(rows)
@@ -136,7 +136,7 @@ fn patternsArr(st: analyze.Stats) -> json.Json {
   for p in st.patterns {
     let mut members: Array[json.Member] = Array.new();
     members.push(json.member("id", jStr(p.fp)));
-    members.push(json.member("count", json.Json.Int(p.count as i64)));
+    members.push(json.member("count", json.Json.Int(p.count)));
     members.push(json.member("pattern", jStr(p.norm)));
     members.push(json.member("sample", jStr(p.sample)));
     rows.push(json.Json.Obj(members));
@@ -149,7 +149,7 @@ fn codesArr(st: analyze.Stats) -> json.Json {
   for c in st.codes {
     let mut members: Array[json.Member] = Array.new();
     members.push(json.member("code", jStr(c.code)));
-    members.push(json.member("count", json.Json.Int(c.count as i64)));
+    members.push(json.member("count", json.Json.Int(c.count)));
     rows.push(json.Json.Obj(members));
   }
   json.Json.Arr(rows)
@@ -159,19 +159,16 @@ fn healthObj(st: analyze.Stats) -> json.Json {
   let mut members: Array[json.Member] = Array.new();
   members.push(json.member("error_rate", json.Json.Float(one(st.errRate))));
   members.push(json.member("budget_pct", json.Json.Float(one(analyze.budgetPct()))));
-  members.push(json.member("fatals", json.Json.Int(st.fatalCount as i64)));
+  members.push(json.member("fatals", json.Json.Int(st.fatalCount)));
   members.push(json.member("ok", json.Json.Bool(st.healthy)));
   json.Json.Obj(members)
 }
 
-// One fixed decimal, then reparse: the decimal the report prints is the
-// decimal the JSON carries. The reparse cannot fail on fmt.f64's own
-// digits, so the failure answer (0.0) is unreachable and documented
-// here rather than dressed as a Result.
+/// One fixed decimal, then reparse: the decimal the report prints is the
+/// decimal the JSON carries. The reparse cannot fail on fmt.f64's own
+/// digits, so the failure answer (0.0) is unreachable and documented
+/// here rather than dressed as a Result.
 fn one(x: f64) -> f64 {
   let s = fmt.f64(x, fmt.Spec { prec: 1, ..fmt.spec() });
-  match parse.parseF64(s) {
-    Result.Ok(v) => v,
-    Result.Err(_) => 0.0,
-  }
+  parse.parseF64(s).unwrapOr(0.0)
 }

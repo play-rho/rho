@@ -41,7 +41,7 @@ fn main() -> Result[i32, nn.NnErr] {
     if call == a ^ b {
       correct += 1;
     }
-    println("input ${a} ${b} -> ${fmt.f64(p as f64, col)} (rounds to ${call})");
+    println("input ${a} ${b} -> ${fmt.f64(p, col)} (rounds to ${call})");
     i += 1;
   }
   Result.Ok(correct)

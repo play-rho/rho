@@ -42,7 +42,7 @@ impl Meter {
   fn observe(mut self) -> i64 {
     let mut i = 0;
     while i < 4 {
-      let _ = self.record(i as i64 + 1i64);
+      let _ = self.record(i + 1i64);
       i += 1;
     }
     return self.stats.total;
@@ -59,5 +59,5 @@ fn main() -> i64 {
   // `m` is still fully usable after every call.
   let throughAlias = alias.stats.total;
   let observed = m.observe();
-  return throughAlias + observed + m.stats.samples as i64;
+  return throughAlias + observed + m.stats.samples;
 }

@@ -487,7 +487,7 @@ fn fixedDigits(ax: f64, p: i32) -> string {
 // as one exact power-of-two division; subnormals (e < -1022) decompose
 // against 2^-1074 directly.
 fn decompose(ax: f64) -> (i64, i32) {
-  let e = ilogbAbs(ax);
+  let e = math.ilogbAbs(ax);
   let m: i64;
   let e2: i32;
   if e >= -1022 {
@@ -628,22 +628,6 @@ fn gePow10(m: i64, e2: i32, g: i32) -> bool {
   }
   let rhs = bigint.shl(bigint.fromI64(1), 0 - s);
   bigint.compare(lhs, rhs) >= 0
-}
-
-// The binary exponent e of a POSITIVE finite ax with 2^e <= ax < 2^(e+1),
-// by binary search over [-1074, 1024] against exact powers of two.
-fn ilogbAbs(ax: f64) -> i32 {
-  let mut lo = 0 - 1074;
-  let mut hi = 1024;
-  while hi - lo > 1 {
-    let mid = lo + (hi - lo) / 2;
-    if math.pow2(mid) <= ax {
-      lo = mid;
-    } else {
-      hi = mid;
-    }
-  }
-  lo
 }
 
 // ------------------------------------------------- decimal rounding --

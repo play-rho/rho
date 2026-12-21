@@ -1,68 +1,66 @@
-// jsonl — the JSON-lines reader of the logsum summarizer: one event per
-// line, the shape structured loggers emit.
+/// jsonl — the JSON-lines reader of the logsum summarizer: one event per
+/// line, the shape structured loggers emit.
 //
-// THE RECORD. Each line must parse as one JSON object (std/json; the
-// surrounding-whitespace law is RFC 8259's, so a CRLF line ending rides
-// through as trailing whitespace). Members, by name:
-//   ts      — required; the model's timestamp law (RFC 3339 string, or
-//             integer epoch seconds)
-//   level   — required; the ladder, case-insensitive
-//   msg     — required; the message text
-//   service — optional; defaults to "-"
-//   dur_ms  — optional; integer milliseconds
-// Unknown members are ignored (a forward-compatible reader), duplicate
-// members follow std/json's last-value law, and every member law that
-// refuses does so positioned — the exact line, what was wrong, the
-// offending text. The first bad line fails the whole document:
-// complete-or-nothing, the same culture as csv.parse, so a caller never
-// summarizes half an input.
+/// THE RECORD. Each line must parse as one JSON object (std/json; the
+/// surrounding-whitespace law is RFC 8259's, so a CRLF line ending rides
+/// through as trailing whitespace). Members, by name:
+///   ts      — required; the model's timestamp law (RFC 3339 string, or
+///             integer epoch seconds)
+///   level   — required; the ladder, case-insensitive
+///   msg     — required; the message text
+///   service — optional; defaults to "-"
+///   dur_ms  — optional; integer milliseconds
+/// Unknown members are ignored (a forward-compatible reader), duplicate
+/// members follow std/json's last-value law, and every member law that
+/// refuses does so positioned — the exact line, what was wrong, the
+/// offending text. The first bad line fails the whole document:
+/// complete-or-nothing, the same culture as csv.parse, so a caller never
+/// summarizes half an input.
 //
-// A blank line is not an object and refuses like any other line: a JSONL
-// file with a hole in the middle is malformed, not sparse. (Trailing
-// blank lines never reach this reader — readin's blank-run law drops
-// them.)
+/// A blank line is not an object and refuses like any other line: a JSONL
+/// file with a hole in the middle is malformed, not sparse. (Trailing
+/// blank lines never reach this reader — readin's blank-run law drops
+/// them.)
 //
-// Deterministic behavior: a pure function of the line array; no input
-// traps; the same input always yields the same Result.
+/// Deterministic behavior: a pure function of the line array; no input
+/// traps; the same input always yields the same Result.
 
 import "model";
 import "std/json";
 
-// One JSONL refusal: the 1-based line and a short reason quoting the
-// offending text where there is one.
+/// One JSONL refusal: the 1-based line and a short reason quoting the
+/// offending text where there is one.
 pub struct LineErr {
   line: i32,
   msg: string,
 }
 
-// The line's reason as the entry prints it: `line N: msg`.
+/// The line's reason as the entry prints it: `line N: msg`.
 pub fn lineErrMsg(e: LineErr) -> string {
   "line ${e.line}: ${e.msg}"
 }
 
-// The one refusal shape of this reader, spelled once so every member law
-// below reads as `return bad(no, "...")`.
+/// The one refusal shape of this reader, spelled once so every member law
+/// below reads as `return bad(no, "...")`.
 fn bad(no: i32, m: string) -> Result[model.Event, LineErr] {
   Result.Err(LineErr { line: no, msg: m })
 }
 
-// Parse the whole array of lines; the first refusal answers `Err`.
+/// Parse the whole array of lines; the first refusal answers `Err`.
 pub fn parseJsonl(lines: Array[string]) -> Result[Array[model.Event], LineErr] {
   let mut events: Array[model.Event] = Array.new();
-  let mut i = 0;
-  while i < lines.len() {
+  for i in 0..lines.len() {
     match eventOf(lines[i], i + 1) {
       Result.Ok(ev) => {
         events.push(ev);
       },
       Result.Err(e) => return Result.Err(e),
     }
-    i += 1;
   }
   Result.Ok(events)
 }
 
-// One line to one event; `no` is the line's 1-based number.
+/// One line to one event; `no` is the line's 1-based number.
 fn eventOf(line: string, no: i32) -> Result[model.Event, LineErr] {
   match json.parse(line.intoBytes()) {
     Result.Err(e) => {
@@ -72,7 +70,7 @@ fn eventOf(line: string, no: i32) -> Result[model.Event, LineErr] {
   }
 }
 
-// Walk the object's members into an Event, in the header's member order.
+/// Walk the object's members into an Event, in the header's member order.
 fn fields(v: json.Json, no: i32) -> Result[model.Event, LineErr] {
   // ts: required; a string rides the model's timestamp law, an integer
   // is epoch seconds, anything else refuses.

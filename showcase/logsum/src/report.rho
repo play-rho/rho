@@ -39,13 +39,13 @@ import "std/fmt";
 import "std/text";
 import "std/time";
 
-// The histogram bar's maximum width in columns.
+/// The histogram bar's maximum width in columns.
 pub fn barWidth() -> i32 {
   40
 }
 
-// The whole human block, newline-terminated (one trailing LF after the
-// verdict line), ready for one `print`.
+/// The whole human block, newline-terminated (one trailing LF after the
+/// verdict line), ready for one `print`.
 pub fn render(st: analyze.Stats) -> string {
   let mut lines: Array[string] = Array.new();
 

@@ -90,9 +90,13 @@
 
 // ------------------------------------------------------- bit plumbing --
 
-// An exact power of two, -1074 <= k <= 1023: every intermediate product
-// below is a representable power of two, so every step is exact.
-fn pow2(k: i32) -> f64 {
+/// 2^k as an exact f64 for -1074 <= k <= 1023 — every intermediate product
+/// below is a representable power of two, so every step is exact. k = 1024
+/// overflows to +inf the same way (the binary searches that walk it read
+/// the infinity as "past the top"), and anything beyond answers ±inf by
+/// the same product; the float paths (fmt's fixed-point printer, parse's
+/// scaler, this unit's own exponent walks) share this one exact table.
+pub fn pow2(k: i32) -> f64 {
   let mut out = 1.0;
   let mut left = k;
   while left > 0 {
@@ -106,9 +110,12 @@ fn pow2(k: i32) -> f64 {
   out
 }
 
-// Binary exponent of a POSITIVE finite x (not NaN, not inf, not 0):
-// the unique e with 2^e <= x < 2^(e+1). Exact by construction.
-fn ilogbAbs(ax: f64) -> i32 {
+/// The binary exponent of a POSITIVE finite `ax` (not NaN, not inf, not
+/// 0): the unique `e` with 2^e <= ax < 2^(e+1), exact by construction — a
+/// binary search over `[-1075, 1024]` against `pow2`'s exact table, so no
+/// rounding can shift the boundary. The float machinery's shared seam:
+/// this unit's own f64 paths and fmt's decomposition walk all read it.
+pub fn ilogbAbs(ax: f64) -> i32 {
   let mut lo = -1075;
   let mut hi = 1024;
   while hi - lo > 1 {
@@ -1361,6 +1368,13 @@ pub fn cosh(x: f64) -> f64 {
   0.5 * t * t
 }
 
+/// True when `v` is a finite double: not NaN, not ±inf — the up-front
+/// refusal the geometry kernels share (THE NUMBERS law: a NaN comparison
+/// is false, so a loop fed one never terminates).
+pub fn isFin(v: f64) -> bool {
+  v == v && v != 1.0 / 0.0 && v != -1.0 / 0.0
+}
+
 /// Hyperbolic tangent: ±0 at ±0, ±1 at ±inf and past 22 (1 - tanh(22) is
 /// below half an ulp of 1); otherwise t/(t+2) with t = expm1(2x), the
 /// (e^2x - 1)/(e^2x + 1) quotient written so the small-argument accuracy
@@ -1642,6 +1656,39 @@ pub fn maxI64(a: i64, b: i64) -> i64 {
     a
   } else {
     b
+  }
+}
+
+/// The floor of `a / b`, the i64 spelling: rho's `/` truncates toward
+/// zero, so a mixed-sign division that leaves a remainder rounds one ABOVE
+/// the mathematical floor — `-7 / 2` answers `-3` where the floor is `-4`.
+/// The clock and the calendar arithmetic (day-of-week, month walks, epoch
+/// splits) read the floor, so the division lowers its quotient by one
+/// exactly when a remainder was lost and the signs disagree; an exact
+/// division (no remainder) and a same-sign division answer the truncated
+/// quotient, which is already the floor. `b` may not be zero (the same
+/// law rho's own `/` carries).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // Same-sign truncation is already the floor; the mixed-sign case
+///   // with a remainder is the one the floor lowers.
+///   println("${math.divFloor(7, 2)} ${math.divFloor(-7, 2)} ${math.divFloor(-8, 2)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `3 -4 -4`.
+pub fn divFloor(a: i64, b: i64) -> i64 {
+  let q = a / b;
+  if a - q * b != 0 && a < 0 != b < 0 {
+    q - 1
+  } else {
+    q
   }
 }
 

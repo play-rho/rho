@@ -51,5 +51,5 @@ fn main() -> i32 {
   }
 
   // 0x72 = 'r' as a value, + the byte count to carry the round trip.
-  0x72 + back.len() as i32 * 5 + hex.digitVal(aCode)
+  0x72 + back.len() * 5 + hex.digitVal(aCode)
 }

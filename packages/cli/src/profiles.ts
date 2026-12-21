@@ -1,6 +1,6 @@
 /**
- * Named build profiles and the compatibility matrix that keeps their
- * feature combinations safe.
+ * Named build profiles and the feature-combination laws that keep them
+ * safe.
  *
  * A profile is a named row of rho.toml's `[profiles.<name>]` tables: the
  * same keys the `[build]` section accepts (oom, initial-pages, max-pages,
@@ -16,112 +16,19 @@
  * `[build]` alone, or the compiler defaults — so a manifest without a
  * `[profiles]` table builds exactly as it always did.
  *
- * Because not every feature combination is safe to enable together, the
- * matrix below is the data the CLI consults when a profile goes active.
- * Each row names the feature, what it conflicts with, and where the
- * combination is rejected — at manifest parse time, at profile activation,
- * at compile time (a pointed diagnostic) or at run selection. A new knob
- * adds a row instead of a new special case.
+ * Not every feature combination is safe to enable together, and each
+ * conflict is rejected where it can actually be seen: a same-table
+ * `fixed-memory` × `max-pages` at manifest parse time, the cross-layer
+ * disagreement between a profile and `[build]` at profile activation
+ * (crossLayerConflict below), a SIMD call with the `features` list off
+ * at its compile-time site (the compiler's E0213), an `oom = "hook"`
+ * module at run selection (`--wasmtime` refuses it up front), and the
+ * engine-support row by the browser hosts — @play-rho/vite-plugin maps
+ * the project's browserslist onto it; the CLI cannot know the run target
+ * and leaves the default on.
  */
 
 import { BuildConfig, Manifest, ProfileTable } from "./manifest.js";
-
-/**
- * One row of the compatibility matrix, as data. `value` is the setting the
- * row applies to; `conflicts` names the features it must not combine with
- * and why; `checkedAt` says where the combination is actually rejected.
- */
-export interface FeatureRow {
-  /** The feature key as the manifest spells it, or a pseudo-feature for a host condition. */
-  feature: string;
-  /** The setting the row applies to (the row is vacuous for other settings). */
-  value: string | boolean;
-  /** Features this setting must not combine with, with the reason a build rejects it. */
-  conflicts: { feature: string; reason: string }[];
-  /** Where the conflicting combination is rejected. */
-  checkedAt: "manifest" | "profile activation" | "compile" | "run selection" | "host mapping";
-}
-
-/**
- * The compatibility matrix, as data. The enforced rows:
- *
- * - `fixed-memory = true` pins the memory maximum at the initial size, so it
- *   conflicts with an explicit `max-pages` — rejected at manifest parse time
- *   when both keys sit in one table, and at profile activation when the
- *   profile and `[build]` disagree across layers. A CLI flag stays an
- *   override: `--fixed-memory` deliberately wins over a spelled maximum,
- *   exactly as it did before profiles existed.
- * - `oom = "hook"` builds a module that imports `rho.oom`, which an external
- *   engine cannot link — rejected at run selection (`rho run`/`rho test
- *   --wasmtime` refuses up front, profile or not).
- * - a `features` list that omits `simd` rejects every SIMD builtin call at
- *   its site with E0213 — rejected at compile time, wherever the call is
- *   written (the program's own files or the std units it imports). The old
- *   bare `simd = false` key is a deprecated alias for that same list.
- *
- * The last row is deployment data for the hosts: a build whose `features`
- * list names `simd` (the default) requires engines that support wasm SIMD.
- * The fixed-width SIMD proposal shipped in Chrome/Edge 91 (May 2021),
- * Opera 77, Firefox 89 (June 2021), Safari and iOS 16.4 (March 2023),
- * Samsung Internet 16, and the V8 9.1 runtimes Node 16.4 and Deno 1.9 — a
- * module carrying v128 instructions does not even compile in an older
- * engine, so code destined there builds with `features = []` and fails
- * early, at its call sites, instead of late, at instantiation.
- * @play-rho/vite-plugin maps the project's browserslist onto this row
- * automatically; the CLI cannot know the run target and leaves the
- * default on.
- */
-export const FEATURE_MATRIX: readonly FeatureRow[] = [
-  {
-    feature: "fixed-memory",
-    value: true,
-    conflicts: [
-      {
-        feature: "max-pages",
-        reason:
-          "fixed-memory pins the memory maximum at initial-pages; an explicit max-pages would never be reached",
-      },
-    ],
-    checkedAt: "manifest",
-  },
-  {
-    feature: "oom",
-    value: "hook",
-    conflicts: [
-      {
-        feature: "wasmtime-execution",
-        reason: "the rho.oom hook is a host import; wasmtime links no host functions and cannot provide it",
-      },
-    ],
-    checkedAt: "run selection",
-  },
-  {
-    feature: "features",
-    value: "without simd",
-    conflicts: [
-      {
-        feature: "simd-builtin-calls",
-        reason:
-          "the SIMD surface is off; every V128 method, splat and window load/store is rejected at its call site (E0213)",
-      },
-    ],
-    checkedAt: "compile",
-  },
-  {
-    feature: "features",
-    value: "with simd",
-    conflicts: [
-      {
-        feature: "wasm-simd-engine",
-        reason:
-          "the module carries v128 instructions; engines older than Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4 or Deno 1.9 cannot compile it",
-      },
-    ],
-    // The CLI cannot know the run target: the browser hosts map their own
-    // target knowledge (a browserslist) onto this row instead.
-    checkedAt: "host mapping",
-  },
-];
 
 /**
  * A profile the manifest does not define, or `--profile` without a manifest:

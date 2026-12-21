@@ -27,10 +27,8 @@ fn main() -> i32 {
     y += 1;
   }
   let ppm = image.writePpm(img);
-  let mut i = 0;
-  while i < ppm.len() {
-    print(ppm[i] as byte as char);
-    i += 1;
+  for v in ppm {
+    print(v as char);
   }
   print("\n");
   println("wrote 8x8 as a PPM: ${ppm.len()} bytes for the playground's canvas");

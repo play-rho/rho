@@ -53,8 +53,6 @@
 /// }
 /// ```
 
-import "text";
-
 // ------------------------------------------------------------- errors --
 
 /// One decode failure: `msg` is one of the header's reason tags and `pos`
@@ -146,12 +144,7 @@ pub fn encode(b: Bytes) -> string {
 
 /// The base64 of the UTF-8 bytes of `s` — the string flavor of encode.
 pub fn encodeStr(s: string) -> string {
-  let b: Bytes = Bytes.new(s.chars().len());
-  let cs = s.chars();
-  for i in 0..cs.len() {
-    text.utf8Push(b, cs[i] as i32);
-  }
-  encode(b)
+  encode(s.intoBytes())
 }
 
 // ------------------------------------------------------------- decode --

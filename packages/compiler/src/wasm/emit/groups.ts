@@ -238,11 +238,8 @@ export function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean
   return w.bytes;
 }
 
-/** Valtype bytes the group-family signatures speak (module level: the builder runs per module). */
+/** Valtype byte the group-family signatures speak (module level: the builder runs per module). */
 export const GROUP_I32 = ValType.I32;
-export const GROUP_I64 = ValType.I64;
-export const GROUP_F32 = ValType.F32;
-export const GROUP_F64 = ValType.F64;
 
 /**
  * One group-family helper descriptor, built from its name: the parsed suffix

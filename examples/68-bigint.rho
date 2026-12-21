@@ -16,7 +16,7 @@ fn factorial(n: i32) -> Array[i64] {
   let mut acc = bigint.fromI64(1);
   let mut k = 2;
   while k <= n {
-    acc = acc.mul(bigint.fromI64(k as i64));
+    acc = acc.mul(bigint.fromI64(k));
     k += 1;
   }
   acc

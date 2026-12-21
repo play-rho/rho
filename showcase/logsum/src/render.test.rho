@@ -51,10 +51,9 @@ fn evAt(secs: i64, level: model.Level, svc: string, msg: string, dur: i64) -> mo
 
 // The JSON line of a run, serialized exactly as the entry prints it.
 fn jsonLine(st: analyze.Stats) -> string {
-  match string.fromBytes(json.serialize(summary.toJson(st))) {
-    Option.Some(t) => t,
-    Option.None => "unreachable: the serializer emits valid UTF-8",
-  }
+  string.fromBytes(json.serialize(summary.toJson(st))).unwrapOr(
+    "unreachable: the serializer emits valid UTF-8",
+  )
 }
 
 // The last line of a rendered block, newline stripped — the verdict.

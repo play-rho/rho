@@ -425,4 +425,3 @@ export function htCtrlBytes(cap: number): number {
 }
 /** Grow when (used + 1) * 4 > cap * HT_LOAD_NUM... i.e. used >= 0.75 * cap. */
 export const HT_LOAD_FACTOR_NUM = 3;
-export const HT_LOAD_FACTOR_DEN = 4;

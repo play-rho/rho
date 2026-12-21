@@ -1,35 +1,35 @@
-// csvlog — the CSV reader of the logsum summarizer: one header row that
-// names the columns, one event per record after it.
+/// csvlog — the CSV reader of the logsum summarizer: one header row that
+/// names the columns, one event per record after it.
 //
-// THE HEADER. Record 0 names the columns; matching is by NAME,
-// case-insensitive, exact text otherwise (RFC 4180 whitespace is data,
-// so no trimming): `ts`, `level`, `msg` are required, `service` and
-// `dur_ms` are optional, and columns this reader does not know are
-// ignored — a table that carries a pod label or a trace id still
-// summarizes. A header missing a required column refuses at row 0.
+/// THE HEADER. Record 0 names the columns; matching is by NAME,
+/// case-insensitive, exact text otherwise (RFC 4180 whitespace is data,
+/// so no trimming): `ts`, `level`, `msg` are required, `service` and
+/// `dur_ms` are optional, and columns this reader does not know are
+/// ignored — a table that carries a pod label or a trace id still
+/// summarizes. A header missing a required column refuses at row 0.
 //
-// THE CELLS. Cells ride the same laws the JSONL reader serves — the
-// model's timestamp law for `ts`, the case-insensitive ladder for
-// `level`, integer milliseconds for `dur_ms` — so the two input shapes
-// accept the same log and refuse the same log. Two cell laws are CSV's
-// own: an empty `service` cell means "no service" (the same "-" the
-// JSONL default spells), and an empty `dur_ms` cell means "no duration"
-// (the Option the JSON reader spells with an absent member). An empty
-// `msg` is a legal message: empty text, not a missing column.
+/// THE CELLS. Cells ride the same laws the JSONL reader serves — the
+/// model's timestamp law for `ts`, the case-insensitive ladder for
+/// `level`, integer milliseconds for `dur_ms` — so the two input shapes
+/// accept the same log and refuse the same log. Two cell laws are CSV's
+/// own: an empty `service` cell means "no service" (the same "-" the
+/// JSONL default spells), and an empty `dur_ms` cell means "no duration"
+/// (the Option the JSON reader spells with an absent member). An empty
+/// `msg` is a legal message: empty text, not a missing column.
 //
-// THE POSITIONS. csv/csv's own refusals carry the 1-based line and byte
-// column of the offending byte, and a record deviating from the header's
-// field count is one of them. The cell-level refusals carry the row's
-// START line instead: a quoted field may span lines, so the line the
-// record begins on is what an editor wants; it comes from the row's
-// first real byte range in the plan (an all-empty record has none and
-// falls to the next row's, or to the image end).
+/// THE POSITIONS. csv/csv's own refusals carry the 1-based line and byte
+/// column of the offending byte, and a record deviating from the header's
+/// field count is one of them. The cell-level refusals carry the row's
+/// START line instead: a quoted field may span lines, so the line the
+/// record begins on is what an editor wants; it comes from the row's
+/// first real byte range in the plan (an all-empty record has none and
+/// falls to the next row's, or to the image end).
 //
-// Complete-or-nothing: the first refusal — shape or cell — fails the
-// whole document, the same culture as the JSONL reader.
+/// Complete-or-nothing: the first refusal — shape or cell — fails the
+/// whole document, the same culture as the JSONL reader.
 //
-// Deterministic behavior: a pure function of the line array; no input
-// traps; the same input always yields the same Result.
+/// Deterministic behavior: a pure function of the line array; no input
+/// traps; the same input always yields the same Result.
 
 import "csv/csv";
 import "model";
@@ -38,18 +38,18 @@ import "std/parse";
 import "std/sort";
 import "std/text";
 
-// One CSV-log refusal: either csv/csv's own shape error (msg, 1-based
-// line, byte column) or a cell error (the row's 1-based start line, the
-// 1-based row number the way csv/csv numbers them — header included —
-// the column name, and the reason).
+/// One CSV-log refusal: either csv/csv's own shape error (msg, 1-based
+/// line, byte column) or a cell error (the row's 1-based start line, the
+/// 1-based row number the way csv/csv numbers them — header included —
+/// the column name, and the reason).
 pub enum CsvLogErr {
   Shape(string, i32, i32),
   Cell(i32, i32, string, string),
 }
 
-// The refusal as the entry prints it. Rows number the way csv/csv
-// numbers them: 1-based over every record, the header included, so a
-// row number here and a `row N` from csv.parse are the same row.
+/// The refusal as the entry prints it. Rows number the way csv/csv
+/// numbers them: 1-based over every record, the header included, so a
+/// row number here and a `row N` from csv.parse are the same row.
 pub fn errText(e: CsvLogErr) -> string {
   match e {
     CsvLogErr.Shape(msg, line, col) => "line ${line}:${col}: ${msg}",
@@ -57,8 +57,8 @@ pub fn errText(e: CsvLogErr) -> string {
   }
 }
 
-// The header's column layout: the three required columns' indexes and
-// the two optional ones.
+/// The header's column layout: the three required columns' indexes and
+/// the two optional ones.
 struct ColMap {
   ts: i32,
   level: i32,
@@ -67,8 +67,8 @@ struct ColMap {
   dur: Option[i32],
 }
 
-// Parse the whole line array as a CSV log; the first refusal answers
-// `Err`.
+/// Parse the whole line array as a CSV log; the first refusal answers
+/// `Err`.
 pub fn parseCsvLog(lines: Array[string]) -> Result[Array[model.Event], CsvLogErr] {
   let src = readin.imageOf(lines);
   let plan = match csv.parse(src) {
@@ -102,8 +102,8 @@ pub fn parseCsvLog(lines: Array[string]) -> Result[Array[model.Event], CsvLogErr
   Result.Ok(events)
 }
 
-// Record 0 to the column layout; a required column missing refuses at
-// row 0.
+/// Record 0 to the column layout; a required column missing refuses at
+/// row 0.
 fn headerOf(plan: csv.CsvPlan, src: Bytes) -> Result[ColMap, CsvLogErr] {
   let n = csv.fieldCount(plan, 0);
   let mut ts = -1;
@@ -143,14 +143,14 @@ fn headerOf(plan: csv.CsvPlan, src: Bytes) -> Result[ColMap, CsvLogErr] {
   Result.Ok(ColMap { ts: ts, level: level, msg: msg, svc: svc, dur: dur })
 }
 
-// The text of one cell, or None when the bytes are not UTF-8 (the
-// parser's byte ranges can cut anywhere, so a torn character is a
-// refusal, not a replacement).
+/// The text of one cell, or None when the bytes are not UTF-8 (the
+/// parser's byte ranges can cut anywhere, so a torn character is a
+/// refusal, not a replacement).
 fn cellText(src: Bytes, plan: csv.CsvPlan, r: i32, f: i32) -> Option[string] {
   string.fromBytes(csv.fieldBytes(src, plan, r, f))
 }
 
-// One record to one event; the cell refusals carry the row's start line.
+/// One record to one event; the cell refusals carry the row's start line.
 fn rowEvent(
   src: Bytes,
   plan: csv.CsvPlan,
@@ -230,8 +230,8 @@ fn rowEvent(
   )
 }
 
-// The positioned-refusal shape, spelled once per answer type: the
-// header answers a ColMap, the rows answer Events.
+/// The positioned-refusal shape, spelled once per answer type: the
+/// header answers a ColMap, the rows answer Events.
 fn headerErr(col: string, msg: string) -> Result[ColMap, CsvLogErr] {
   Result.Err(CsvLogErr.Cell(1, 1, col, msg))
 }
@@ -240,8 +240,8 @@ fn cellErr(line: i32, row: i32, col: string, msg: string) -> Result[model.Event,
   Result.Err(CsvLogErr.Cell(line, row, col, msg))
 }
 
-// The byte offset where each image line starts (line i of the array
-// begins at starts[i]); the identity rowLine rides on.
+/// The byte offset where each image line starts (line i of the array
+/// begins at starts[i]); the identity rowLine rides on.
 fn lineStarts(lines: Array[string]) -> Array[i32] {
   let mut starts: Array[i32] = Array.new();
   let mut off = 0;
@@ -252,11 +252,11 @@ fn lineStarts(lines: Array[string]) -> Array[i32] {
   starts
 }
 
-// The 1-based line record `r` starts on: its first real byte range in
-// the plan, found through the line-start table. An all-empty record has
-// no byte range (every field was empty), so the search falls to the next
-// record's first range, and past the last record to the image end — the
-// line an editor would land on walking from the top.
+/// The 1-based line record `r` starts on: its first real byte range in
+/// the plan, found through the line-start table. An all-empty record has
+/// no byte range (every field was empty), so the search falls to the next
+/// record's first range, and past the last record to the image end — the
+/// line an editor would land on walking from the top.
 fn rowLine(plan: csv.CsvPlan, r: i32, starts: Array[i32]) -> i32 {
   let rows = csv.recordCount(plan);
   let mut row = r;
@@ -270,9 +270,9 @@ fn rowLine(plan: csv.CsvPlan, r: i32, starts: Array[i32]) -> i32 {
   starts.len()
 }
 
-// The first real (start >= 0) byte range of record `r`, or -1 when the
-// record has none. segs is flat in (start, end) pairs, fieldOff[i] is
-// where field i's pairs begin, rowField[r] is record r's first field.
+/// The first real (start >= 0) byte range of record `r`, or -1 when the
+/// record has none. segs is flat in (start, end) pairs, fieldOff[i] is
+/// where field i's pairs begin, rowField[r] is record r's first field.
 fn firstSegOf(plan: csv.CsvPlan, r: i32) -> i32 {
   if r < 0 || r + 1 >= plan.rowField.len() {
     return -1;
@@ -298,10 +298,10 @@ fn firstSegOf(plan: csv.CsvPlan, r: i32) -> i32 {
   -1
 }
 
-// The 1-based line byte offset `off` sits on, through the line-start
-// table: lowerBound(off + 1) counts the starts at or below `off`, which
-// is exactly the containing line's 1-based number (line 1 starts the
-// table).
+/// The 1-based line byte offset `off` sits on, through the line-start
+/// table: lowerBound(off + 1) counts the starts at or below `off`, which
+/// is exactly the containing line's 1-based number (line 1 starts the
+/// table).
 fn lineOfByte(starts: Array[i32], off: i32) -> i32 {
   sort.lowerBound(starts, off + 1, fn(a, b) => a < b)
 }
