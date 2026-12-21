@@ -1,0 +1,1295 @@
+/// webgpu — the host's WebGPU devices: open the recorded device session, read the recorded adapter's facts, state buffers and textures with their sizes and usages, write and copy bytes under the stated layout law, run compute passes over a recorded WGSL pipeline's outputs, and read the mapped ranges back.
+///
+/// THE EXTERN SURFACE. Twenty-seven functions under the `rho_webgpu`
+/// namespace, all supplied by the host — `rho run` and `rho test` carry the
+/// built-in group by default (the deterministic replay engine over recorded
+/// transcripts; `--webgpu-transcripts <dir>` names the fixture directory it
+/// replays, and without one every create answers "no such adapter"), a real
+/// WebGPU embedder binds the platform behind the same group, and
+/// `--extern rho_webgpu=<module.mjs>` replaces the group wholesale. The
+/// twenty-seven spell the command-buffer shape's four families:
+/// - `webgpuCreateHost(name)` / `webgpuCloseHost(dev)` / `webgpuErrPosHost(dev)`
+///   / `webgpuIsLiveHost(dev)` / `webgpuAdapterFieldHost` /
+///   `webgpuAdapterLimitHost` / `webgpuAdapterHasFeatureHost` (seven) — the
+///   session's lifetime, the positioned error's call counter, the liveness
+///   read, and the recorded adapter's facts (its identity strings, its
+///   limits, its feature set).
+/// - `webgpuCreateBufferHost` .. `webgpuCreateComputePipelineHost` (six) —
+///   the resources: buffers and textures created with stated sizes and
+///   usages (and destroyed by the ownership law, never the stream), the
+///   WGSL module, the compute pipeline bound to it.
+/// - `webgpuQueueWriteBufferHost` .. `webgpuQueueSubmitHost` (eleven) — the
+///   stream: the queue write, the command encoder and its copies (both
+///   directions, the stated layout law), the compute pass (begin, the
+///   pipeline, the dispatch, the end), the finish and the submit.
+/// - `webgpuMapBufferHost` / `webgpuGetMappedRangeHost` / `webgpuUnmapHost`
+///   (three) — the mapped-range reads, state beside the stream.
+///
+/// THE ADAPTER AND THE DEVICE. WebGPU's own shape is `requestAdapter()`
+/// then `adapter.requestDevice()`; the recorded farm carries the pair as
+/// ONE session — the transcript's adapter block is the recorded adapter's
+/// identity, limits and features, read through the device the session
+/// opens. A real embedder behind the same group answers the split surface
+/// (its adapter value carries the same facts); the deterministic engine
+/// folds the pair, because the session's one stream is the replay law's
+/// subject and the recorded facts are its header.
+///
+/// THE ERROR SURFACE — the web/webgl binding's positioned-refusal law,
+/// WebGPU flavored. Every refusal is a positioned `WgpuErr`: `NoSuchAdapter`
+/// ("no such adapter" — the name is in no transcript the host carries),
+/// `AlreadyLive` ("device exists already" — the fixture name is created
+/// already), `NotLive` ("handle not live" — every call on a closed device,
+/// a destroyed buffer or texture, a retired command buffer or a finished
+/// encoder's stale copy; the double destroy included), `InvalidState`
+/// ("invalid state" — the call sits outside the state it needs: the pass
+/// not open or already open, no pipeline current, the buffer not mapped or
+/// mapped already — where webgl folded its binding-state refusals into
+/// `NotLive`, this unit's pass and map state is its own condition, and
+/// `NotLive` stays the liveness family), `InvalidArgument` ("invalid
+/// argument" — an out-of-law request: a size past the recorded adapter's
+/// limit, a usage no WebGPU call accepts, a write or copy whose block
+/// leaves its buffer, a layout law breach, a mapped range that leaves its
+/// buffer) and `Mismatch` ("replay mismatch" — the call does not match the
+/// recorded stream). `errMsg`/`errPos` read a failure's text and position
+/// without a `match`. THE POSITION is the device's call counter — the
+/// stream commands it had consumed when the call was refused — and a
+/// refused call moves nothing: the cursor, the counter and every registry
+/// stay where the call found them, so the recorded call made next matches.
+/// A create refusal carries position 0 (no command had been replayed); a
+/// refusal on a device closed since is positioned at the counter as of the
+/// close.
+///
+/// THE REPLAY LAW. On the built-in group the devices are recorded
+/// sessions: a fixture directory carries one JSON transcript per name (its
+/// recorded adapter's facts and the command stream a real WebGPU session
+/// carried — the format the host group's header spells), and a device
+/// replays it exactly, timing-independently. The stream is strict order:
+/// the call the program makes must equal the recording's NEXT unconsumed
+/// command — same command, same arguments, same bytes for the
+/// data-carrying calls. A match consumes the command: the counter
+/// advances, the recorded answer comes back, and the state applies — a
+/// create's recorded id joins the live set, a write's bytes land, a
+/// dispatch's recorded outputs overwrite the named storage buffers'
+/// leading bytes (the replay engine answers dispatches from the fixture's
+/// recorded storage buffers, never a computed kernel). A non-match is the
+/// `Mismatch` above. A command the recording never carries at that
+/// position leaves the stream unmatchable from there — the reset is a
+/// fresh `new`, which re-arms the recording from its top. The dispatch's
+/// recorded answers apply only to buffers the session still holds, each
+/// carrying the storage usage — checked BEFORE the commit (the
+/// peek/commit split webgl's lane pinned): a refused dispatch consumes
+/// nothing.
+///
+/// THE OWNERSHIP RULE — where this unit is FramePool-shaped, not
+/// stream-shaped, exactly the webgl binding's split. A `Dev` and its
+/// destroyable resources (`Buffer`, `Texture`) wrap the i32 handles the
+/// host issued; rho values are references, so copies share the ONE device
+/// or resource, and `impl Drop` releases the host side when the value's
+/// strong count reaches zero — a dropped device releases its whole pool
+/// (every buffer, texture, module, pipeline, encoder and command buffer it
+/// still holds), a destroyed buffer or texture releases only itself. A
+/// RELEASE is not a stream command: `destroy` (explicit, or the drop
+/// hook's) is a registry event that answers `Ok` once and never desyncs
+/// the recording — the stream replays the session's commands, and
+/// ownership lives beside it. Every later call naming a released resource
+/// — and a second `destroy`, the value not live any more — refuses with
+/// the positioned `NotLive`. The modules, pipelines, encoders and command
+/// buffers carry no destroy — WebGPU's own shape gives them none — and
+/// release with the device's pool; a finished encoder's id moves to the
+/// command-buffer set (same id, its encoded-command count carried), a
+/// submit retires the id, and every later call naming it refuses. Nothing
+/// on this module ever traps; a refusal is an answer.
+///
+/// THE STATED LAYOUTS. The one format is rgba8unorm — four bytes per
+/// texel, the texture-side store packed `w*4` to the row. The copy pair's
+/// layout is the law, both directions: the bytes-per-row must carry the
+/// row (`bytesPerRow >= w*4`) and be a multiple of 256 when the copy
+/// carries more than one row (the real spec's alignment law;
+/// `bytesPerRowFor` computes the aligned stride), the rows-per-image must
+/// carry the extent (`rowsPerImage >= h`, stated — no defaults), and the
+/// block must hold `(h-1)*bytesPerRow + w*4` bytes from its offset
+/// (`copyBytes` is the law's own arithmetic) — a copy whose staging buffer
+/// does not hold the block is the `InvalidArgument` refusal, before the
+/// stream match. The buffer-to-texture direction pulls the rows at the
+/// stated stride into the packed store; the texture-to-buffer direction
+/// spreads them back out and ZEROES the padding the stride leaves —
+/// deterministic where the real spec leaves it unspecified, and the
+/// mapped read at the stated stride sees exactly the texels the upload
+/// carried (`texelR`/`texelG`/`texelB`/`texelA` are the readers).
+/// `stageRows` is the upload's own encoder: the tight image spread to the
+/// stated stride, the padding zero. The buffer copies ride 4-byte words
+/// (the storage types' own width): offsets and size multiples of 4, no
+/// self-overlap. The queue write lands its bytes at the stated offset —
+/// the block must sit inside the buffer, and the buffer's usage must
+/// carry the copy-destination bit. A dispatch's workgroup counts run
+/// against the recorded adapter's own limit.
+///
+/// THE COMPOSITION. The bytes cross as the module's own words:
+/// `u32Bytes`/`f32Bytes` encode one little-endian word per element (the
+/// exact bytes a fixture records for the same array), `u32At`/`f32At`
+/// decode the mapped read back per element, `stageRows` builds the
+/// upload's padded block, and the texel readers decode the stated-stride
+/// download.
+///
+/// HOSTS WITHOUT THE GROUP. `rho run` and `rho test` bind the group on
+/// every run (empty by default — every create refuses with `NoSuchAdapter`
+/// until `--webgpu-transcripts` names recordings), a real-WebGPU embedder
+/// binds it where the platform carries a GPU, and a host that supplies no
+/// `rho_webgpu` group fails a webgpu module at instantiate with the
+/// engine's missing-import error naming the pair — the loud refusal every
+/// extern gives. A module that imports this unit but never opens a device
+/// carries no webgpu import at all (dead externs are eliminated like dead
+/// code).
+///
+/// Deterministic behavior: on the replay engine every function is a pure
+/// function of the calls made and the transcripts bound (the cursor, the
+/// counter and the registries included), no function allocates on the
+/// host's behalf, and a finished run leaves zero live objects — the drop
+/// hooks released every device and resource the program built.
+///
+/// # Example
+///
+/// ```rho
+/// import "web/webgpu";
+///
+/// fn main() -> i32 {
+///   // The recorded gauss session: the recorded adapter's facts read
+///   // back, the pipeline built, the dispatch answered from the fixture's
+///   // recorded storage bytes, the copy home, and the mapped read —
+///   // byte-exact per element.
+///   let dev = match webgpu.new(webgpu.settings("webgpu.replay-gauss")) {
+///     Result.Err(e) => {
+///       println("create refused: ${webgpu.errMsg(e)}");
+///       return 1;
+///     },
+///     Result.Ok(d) => d,
+///   };
+///   let f16 = match dev.hasFeature(webgpu.Feature.ShaderF16) {
+///     Result.Err(_) => {
+///       println("feature read refused");
+///       return 1;
+///     },
+///     Result.Ok(f) => f,
+///   };
+///   let maxBuf = match dev.limitMaxBufferSize() {
+///     Result.Err(_) => 0i64,
+///     Result.Ok(n) => n,
+///   };
+///   let mut input = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_DST) {
+///     Result.Err(_) => {
+///       println("input refused");
+///       return 1;
+///     },
+///     Result.Ok(b) => b,
+///   };
+///   let _ = dev.queueWriteBuffer(input, 0i64, webgpu.u32Bytes([1, 2, 3, 4, 5, 6, 7, 8]));
+///   let module = match dev.createShaderModule(
+///     "@group(0) @binding(0) var<storage, read> input: array<u32>; @group(0) @binding(1) var<storage, read_write> output: array<u32>; @compute @workgroup_size(8) fn main(@builtin(global_invocation_id) gid: vec3<u32>) { let i = gid.x; output[i] = input[i] * input[i]; }",
+///   ) {
+///     Result.Err(_) => {
+///       println("module refused");
+///       return 1;
+///     },
+///     Result.Ok(m) => m,
+///   };
+///   let pipe = match dev.createComputePipeline(module) {
+///     Result.Err(_) => {
+///       println("pipeline refused");
+///       return 1;
+///     },
+///     Result.Ok(p) => p,
+///   };
+///   let mut output = match dev.createBuffer(32i64, webgpu.STORAGE | webgpu.COPY_SRC) {
+///     Result.Err(_) => {
+///       println("output refused");
+///       return 1;
+///     },
+///     Result.Ok(b) => b,
+///   };
+///   let staging = match dev.createBuffer(32i64, webgpu.MAP_READ | webgpu.COPY_DST) {
+///     Result.Err(_) => {
+///       println("staging refused");
+///       return 1;
+///     },
+///     Result.Ok(b) => b,
+///   };
+///   let enc = match dev.createCommandEncoder() {
+///     Result.Err(_) => {
+///       println("encoder refused");
+///       return 1;
+///     },
+///     Result.Ok(e) => e,
+///   };
+///   let _ = enc.beginComputePass();
+///   let _ = enc.setPipeline(pipe);
+///   let _ = enc.dispatchWorkgroups(1, 1, 1);
+///   let _ = enc.endComputePass();
+///   let _ = enc.copyBufferToBuffer(output, 0i64, staging, 0i64, 32i64);
+///   let cb = match enc.finish() {
+///     Result.Err(_) => {
+///       println("finish refused");
+///       return 1;
+///     },
+///     Result.Ok(done) => done,
+///   };
+///   let count = cb.commandCount();
+///   let _ = dev.queueSubmit(cb);
+///   let _ = staging.map(webgpu.MapMode.Read);
+///   let mut words = Bytes.new(32, 0);
+///   let got = match staging.getMappedRange(0i64, words) {
+///     Result.Err(_) => 0,
+///     Result.Ok(n) => n,
+///   };
+///   let mut squares = "";
+///   let mut i = 0;
+///   while i < 8 {
+///     squares += " ${webgpu.u32At(words, i)}";
+///     i += 1;
+///   }
+///   println("f16 ${f16} max ${maxBuf} count ${count} got ${got} squares${squares}");
+///   0
+/// }
+/// ```
+///
+/// Prints `f16 true max 268435456 count 5 got 32 squares 1 4 9 16 25 36 49
+/// 64` under the built-in group with the fixture directory bound — the
+/// recorded adapter's feature set and buffer limit, the recorded session's
+/// five encoded commands, the whole 32-byte mapped read, and the recorded
+/// dispatch's eight square words back byte-exact per element.
+///
+/// # Example
+///
+/// ```rho
+/// import "web/webgpu";
+///
+/// fn main() -> i32 {
+///   // A name no transcript records: the create refuses with the
+///   // condition named, positioned at 0 — no command had been replayed.
+///   match webgpu.new(webgpu.settings("webgpu.absent")) {
+///     Result.Err(e) => {
+///       println("refused: ${webgpu.errMsg(e)} at ${webgpu.errPos(e)}");
+///     },
+///     Result.Ok(_) => {
+///       println("created");
+///     },
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `refused: no such adapter at 0` under the built-in group's empty
+/// default — and under any host whose recorded farm lacks the name.
+///
+/// HOSTS: `rho run` and `rho test` provide the group by default (the
+/// replay engine; `--webgpu-transcripts <dir>` names its recordings),
+/// `--extern rho_webgpu=<shim>` replaces it wholesale, and a host without
+/// the group refuses the module at instantiation, naming the import.
+
+// The device session's create and close: create answers the handle, or
+// the negative condition the request earned (the group applies the name's
+// readability, the name's state and the recorded farm's existence in that
+// order); close answers 0 once, then the closed-state condition — the
+// lifetime law's closing-twice error. Declared by this unit, bound by the
+// host — never implemented in rho.
+extern "rho_webgpu" fn webgpuCreateHost(name: string) -> i32;
+
+extern "rho_webgpu" fn webgpuCloseHost(dev: i32) -> i32;
+
+// The call counter — the stream commands the device had consumed — the
+// position every error carries. Answers 0 for a handle the host never
+// created.
+extern "rho_webgpu" fn webgpuErrPosHost(dev: i32) -> i32;
+
+// The device's liveness: 1 while the handle names a live device, 0 after
+// its close — explicit or the drop hook's.
+extern "rho_webgpu" fn webgpuIsLiveHost(dev: i32) -> i32;
+
+// The recorded adapter's identity: one string per field code into the
+// FRONT of `dst`, answering the byte count (the ask must hold the
+// recorded string whole — a smaller ask is the invalid-argument refusal,
+// and a refused read consumes nothing).
+extern "rho_webgpu" fn webgpuAdapterFieldHost(dev: i32, field: i32, dst: Bytes) -> i32;
+
+// The recorded adapter's limits: one i64 per limit code.
+extern "rho_webgpu" fn webgpuAdapterLimitHost(dev: i32, which: i32) -> i64;
+
+// The recorded adapter's feature set: 1 when it carries the feature code,
+// 0 when it does not.
+extern "rho_webgpu" fn webgpuAdapterHasFeatureHost(dev: i32, code: i32) -> i32;
+
+// The resources: the creates answer the recorded id (the stream's next
+// command must be the create at the same stated size, canvas and usage);
+// the destroys are the ownership law — registry events answering 0 or the
+// negative condition, never stream commands.
+extern "rho_webgpu" fn webgpuCreateBufferHost(dev: i32, size: i64, usage: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuDestroyBufferHost(dev: i32, id: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuCreateTextureHost(dev: i32, w: i32, h: i32, usage: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuDestroyTextureHost(dev: i32, id: i32) -> i32;
+
+// The WGSL module: the recorded session's next command must be its
+// createShaderModule carrying the same source; the recorded id answers.
+extern "rho_webgpu" fn webgpuCreateShaderModuleHost(dev: i32, src: string) -> i32;
+
+// The compute pipeline: the module must be live; the stream's next
+// command must be its createComputePipeline naming it.
+extern "rho_webgpu" fn webgpuCreateComputePipelineHost(dev: i32, modId: i32) -> i32;
+
+// The stream: the queue write lands its bytes at the stated offset (the
+// call's bytes must be byte-equal to the recording's); the encoder create
+// answers the recorded id; the copies and the compute-pass commands must
+// match the recording's next command in order; the finish answers the
+// encoder's encoded-command count and retires the encoder for the
+// command buffer; the submit must match the recording's submit marker at
+// that count. Each answers 0 (or the recorded count) or the negative
+// condition, and a refused call moves nothing.
+extern "rho_webgpu" fn webgpuQueueWriteBufferHost(dev: i32, buffer: i32, offset: i64, data: Bytes) -> i32;
+
+extern "rho_webgpu" fn webgpuCreateEncoderHost(dev: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuCopyBufferToBufferHost(dev: i32, enc: i32, src: i32, srcOff: i64, dst: i32, dstOff: i64, size: i64) -> i32;
+
+extern "rho_webgpu" fn webgpuCopyBufferToTextureHost(dev: i32, enc: i32, src: i32, srcOff: i64, bytesPerRow: i32, rowsPerImage: i32, dst: i32, w: i32, h: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuCopyTextureToBufferHost(dev: i32, enc: i32, src: i32, dst: i32, dstOff: i64, bytesPerRow: i32, rowsPerImage: i32, w: i32, h: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuBeginComputePassHost(dev: i32, enc: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuSetPipelineHost(dev: i32, enc: i32, pipeline: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuDispatchWorkgroupsHost(dev: i32, enc: i32, x: i32, y: i32, z: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuEndComputePassHost(dev: i32, enc: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuFinishEncoderHost(dev: i32, enc: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuQueueSubmitHost(dev: i32, cb: i32) -> i32;
+
+// The mapping (state beside the stream: never a cursor, never a counter):
+// map answers 0 when the buffer's usage carries the map-read bit and it
+// was not mapped, the range read fills the FRONT `len` bytes of `dst` and
+// answers the count (the ask must sit inside the buffer — no silent
+// clip), unmap answers 0 on the mapped buffer. Each answers the negative
+// condition otherwise.
+extern "rho_webgpu" fn webgpuMapBufferHost(dev: i32, buffer: i32, mode: i32) -> i32;
+
+extern "rho_webgpu" fn webgpuGetMappedRangeHost(dev: i32, buffer: i32, offset: i64, dst: Bytes) -> i32;
+
+extern "rho_webgpu" fn webgpuUnmapHost(dev: i32, buffer: i32) -> i32;
+
+/// The usage bits the create calls state, at the WebGPU spec's own
+/// values. The buffer and texture sets share the copy bits (the spec's
+/// own overlap — one constant each); a create carrying any bit outside
+/// its kind's set is the `InvalidArgument` refusal.
+/// The MAP_READ usage `createBuffer` states: the buffer `map` needs.
+pub const MAP_READ: i32 = 1;
+
+/// The MAP_WRITE usage `createBuffer` states (the write-mapped half is
+/// the real embedder's — this subset's mappings read).
+pub const MAP_WRITE: i32 = 2;
+
+/// The COPY_SRC usage: the source side of the queue writes, the buffer
+/// copies and the texture copies.
+pub const COPY_SRC: i32 = 4;
+
+/// The COPY_DST usage: the destination side of the same three.
+pub const COPY_DST: i32 = 8;
+
+/// The INDEX usage: a buffer holding draw indices (the render half is the
+/// real embedder's).
+pub const INDEX: i32 = 16;
+
+/// The VERTEX usage: a buffer holding draw vertices.
+pub const VERTEX: i32 = 32;
+
+/// The UNIFORM usage: a buffer holding uniform blocks.
+pub const UNIFORM: i32 = 64;
+
+/// The STORAGE usage: a buffer a compute dispatch's recorded answers may
+/// land in — the dispatch's output law.
+pub const STORAGE: i32 = 128;
+
+/// The INDIRECT usage: a buffer carrying indirect draw/dispatch arguments.
+pub const INDIRECT: i32 = 256;
+
+/// The QUERY_RESOLVE usage: a buffer carrying resolved query results.
+pub const QUERY_RESOLVE: i32 = 512;
+
+/// The TEXTURE_BINDING usage: a texture sampled by a shader (the sampling
+/// half is the real embedder's).
+pub const TEXTURE_BINDING: i32 = 16;
+
+/// The STORAGE_BINDING usage: a texture a compute shader reads/writes.
+pub const STORAGE_BINDING: i32 = 32;
+
+/// The RENDER_ATTACHMENT usage: a texture rendered into.
+pub const RENDER_ATTACHMENT: i32 = 64;
+
+/// The four bytes one rgba8unorm texel rides — the subset's one format,
+/// the layout law's own width.
+pub const TEXEL_BYTES: i32 = 4;
+
+/// The maximum workgroup count per dimension the recorded sessions state
+/// when they carry no tighter limit of their own — the WebGPU spec's
+/// default `maxComputeWorkgroupsPerDimension`.
+pub const MAX_WORKGROUPS_PER_DIMENSION: i32 = 65535;
+
+/// The identity read's ask, in bytes: the largest recorded adapter string
+/// the field reads hold (a recorded identity string longer than this is
+/// the `InvalidArgument` refusal, named).
+const ADAPTER_STRING_MAX: i32 = 128;
+
+/// The features a recorded adapter's set can carry, in the order the
+/// host's `webgpuAdapterHasFeatureHost` numbers them — the WebGPU feature
+/// names the transcripts record.
+pub enum Feature {
+  /// The `shader-f16` feature: 16-bit floats in shader modules.
+  ShaderF16,
+  /// The `timestamp-query` feature: timestamp queries on passes.
+  TimestampQuery,
+}
+
+// The feature code an extern call carries.
+fn featureCode(f: Feature) -> i32 {
+  match f {
+    Feature.ShaderF16 => 1,
+    Feature.TimestampQuery => 2,
+  }
+}
+
+/// The map modes a buffer's mapping states, in the order the host's
+/// `webgpuMapBufferHost` numbers them (the WebGPU spec's own values).
+/// This subset's mappings read: `MapMode.Write` is the `InvalidArgument`
+/// refusal, named — the mapped-range reads are the subset's only mapped
+/// traffic, and a real embedder answers the write half behind the same
+/// group.
+pub enum MapMode {
+  Read,
+  Write,
+}
+
+// The map-mode code an extern call carries.
+fn mapModeCode(m: MapMode) -> i32 {
+  match m {
+    MapMode.Read => 1,
+    MapMode.Write => 2,
+  }
+}
+
+/// The settings a create names: the fixture the device session replays
+/// (the exact name string a transcript carries). Build one with
+/// `settings`.
+pub struct Settings {
+  /// The fixture name, exactly as the transcript spells it.
+  name: string,
+}
+
+/// One refused call, positioned: the payload is the device's call counter
+/// at the refusal (0 for a create refusal — no command had been replayed;
+/// the counter as of the close for a call on a device closed since). The
+/// variants name the conditions; `errMsg`/`errPos` read them without a
+/// `match`.
+pub enum WgpuErr {
+  /// The name is in no recorded farm the host carries — the ENOENT
+  /// condition ("no such adapter").
+  NoSuchAdapter(i32),
+  /// The fixture name is created already — the EBUSY condition ("device
+  /// exists already").
+  AlreadyLive(i32),
+  /// The handle names nothing live — the EBADF condition ("handle not
+  /// live"): every call on a closed device, a destroyed buffer or
+  /// texture, a retired command buffer or a finished encoder's stale
+  /// copy; a second destroy included.
+  NotLive(i32),
+  /// The call sits outside the state it needs — the state condition
+  /// ("invalid state"): the pass not open or already open, no pipeline
+  /// current, the buffer not mapped or mapped already, the encoder
+  /// finished with its pass still open.
+  InvalidState(i32),
+  /// The request is out of law — the EINVAL condition ("invalid
+  /// argument"): a size past the recorded adapter's limit, a usage no
+  /// WebGPU call accepts, a write or copy whose block leaves its buffer,
+  /// a layout law breach, a mapped range that leaves its buffer, a
+  /// workgroup count past the recorded limit.
+  InvalidArgument(i32),
+  /// The call does not match the recorded stream — the EIO condition
+  /// ("replay mismatch"). The call committed nothing; the cursor, the
+  /// counter and the registries stay where the call found them.
+  Mismatch(i32),
+}
+
+/// The failure's short text: the condition, lowercased — "no such
+/// adapter", "device exists already", "handle not live", "invalid state",
+/// "invalid argument", "replay mismatch". Display text, not an API; match
+/// the variants.
+pub fn errMsg(e: WgpuErr) -> string {
+  match e {
+    WgpuErr.NoSuchAdapter(_) => "no such adapter",
+    WgpuErr.AlreadyLive(_) => "device exists already",
+    WgpuErr.NotLive(_) => "handle not live",
+    WgpuErr.InvalidState(_) => "invalid state",
+    WgpuErr.InvalidArgument(_) => "invalid argument",
+    WgpuErr.Mismatch(_) => "replay mismatch",
+  }
+}
+
+/// The position the failed call was refused at: the device's call counter
+/// (see the module header's error law).
+pub fn errPos(e: WgpuErr) -> i32 {
+  match e {
+    WgpuErr.NoSuchAdapter(p) => p,
+    WgpuErr.AlreadyLive(p) => p,
+    WgpuErr.NotLive(p) => p,
+    WgpuErr.InvalidState(p) => p,
+    WgpuErr.InvalidArgument(p) => p,
+    WgpuErr.Mismatch(p) => p,
+  }
+}
+
+/// A replayed WebGPU device: the value form of the handle the host
+/// issued. Build one with `new`; copies share the ONE device (rho values
+/// are references), and the host device — its whole resource pool with it
+/// — releases when the value's strong count reaches zero. The field is
+/// private by convention — the `impl Dev` methods are the whole surface.
+pub struct Dev {
+  h: i32,
+}
+
+/// The destructor hook: the host device releases — its whole resource
+/// pool with it — when the value's strong count reaches zero (a dropped
+/// device releases every buffer, texture, module, pipeline, encoder and
+/// command buffer it still held, mid-encode included; the host keeps no
+/// device a rho program has stopped holding).
+impl Drop for Dev {
+  fn drop(mut self) {
+    let _ = webgpuCloseHost(self.h);
+  }
+}
+
+/// The settings of the recorded session named `name` — the `Settings`
+/// value every create names. Build one with `settings`.
+///
+/// # Params
+///
+/// - name: the fixture name, exactly as the transcript spells it
+///
+/// # Returns
+///
+/// - the create settings for the named recorded session
+///
+/// # Example
+///
+/// ```rho
+/// import "web/webgpu";
+///
+/// fn main() -> i32 {
+///   let s = webgpu.settings("webgpu.replay-gauss");
+///   println("${s.name}");
+///   0
+/// }
+/// ```
+///
+/// Prints `webgpu.replay-gauss` — the recorded session's identity, ready
+/// to create with.
+pub fn settings(name: string) -> Settings {
+  Settings { name: name }
+}
+
+/// Create the device for the recorded session `s`. A refusal answers the
+/// positioned error: `AlreadyLive` for a name created already,
+/// `NoSuchAdapter` for a name the host's recorded farm does not carry
+/// (the built-in group's empty default answers this for every name, until
+/// `--webgpu-transcripts` names recordings). Nothing traps either way.
+///
+/// # Params
+///
+/// - s: the create settings — the fixture name
+///
+/// # Returns
+///
+/// - the replayed device, or the positioned refusal
+///
+/// # Example
+///
+/// ```rho
+/// import "web/webgpu";
+///
+/// fn main() -> i32 {
+///   let s = webgpu.settings("webgpu.replay-gauss");
+///   match webgpu.new(s) {
+///     Result.Err(e) => {
+///       println("refused: ${webgpu.errMsg(e)}");
+///     },
+///     Result.Ok(d) => {
+///       println("created ${d.isLive()}");
+///     },
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `created true` under the built-in group with the fixture
+/// directory bound, and `refused: no such adapter` without it, the empty
+/// recorded farm's answer.
+pub fn new(s: Settings) -> Result[Dev, WgpuErr] {
+  let h = webgpuCreateHost(s.name);
+  if h > 0 {
+    Result.Ok(Dev { h: h })
+  } else {
+    Result.Err(failCreate(0 - h))
+  }
+}
+
+/// Encode one u32 word per element as its four little-endian bytes — the
+/// word-store encoder the queue writes and the pinned reads ride, and the
+/// exact bytes a fixture records for the same array (the WGSL storage
+/// type's own width; the element values are rho's i32s, the bytes their
+/// bit patterns).
+pub fn u32Bytes(data: Array[i32]) -> Bytes {
+  let mut out = Bytes.new(data.len() * 4, 0);
+  for i in 0..data.len() {
+    let v = data[i];
+    out.set(i * 4, v & 255);
+    out.set(i * 4 + 1, v >> 8 & 255);
+    out.set(i * 4 + 2, v >> 16 & 255);
+    out.set(i * 4 + 3, v >> 24 & 255);
+  }
+  out
+}
+
+/// Encode one f32 word per element as its four little-endian bit bytes —
+/// the float-store encoder, and the exact bytes a fixture records for the
+/// same array.
+pub fn f32Bytes(data: Array[f32]) -> Bytes {
+  let mut out = Bytes.new(data.len() * 4, 0);
+  for i in 0..data.len() {
+    let bits = data[i].toBits();
+    out.set(i * 4, bits & 255);
+    out.set(i * 4 + 1, bits >> 8 & 255);
+    out.set(i * 4 + 2, bits >> 16 & 255);
+    out.set(i * 4 + 3, bits >> 24 & 255);
+  }
+  out
+}
+
+/// The `index`-th little-endian u32 word of a mapped read: bytes
+/// `index*4..index*4+4` reassembled. A word position past the buffer
+/// answers 0 — the refused-read law.
+pub fn u32At(data: Bytes, index: i32) -> i32 {
+  let at = index * 4;
+  if at < 0 || at + 4 > data.len() {
+    0
+  } else {
+    data.get(at) as i32 | data.get(at + 1) << 8 | data.get(at + 2) << 16 |
+      data.get(at + 3) << 24
+  }
+}
+
+/// The `index`-th little-endian f32 word of a mapped read. A word
+/// position past the buffer answers 0.0 — the refused-read law.
+pub fn f32At(data: Bytes, index: i32) -> f32 {
+  f32.fromBits(u32At(data, index))
+}
+
+/// The bytes a `w` x `h` extent rides under `bytesPerRow` to the row: the
+/// last row unpadded — the stated layout law's own arithmetic, the number
+/// a staging buffer must hold from its offset for the copy to be in law.
+/// Zero outside the law (a non-positive side or stride) — the same
+/// requests the copies refuse.
+pub fn copyBytes(w: i32, h: i32, bytesPerRow: i32) -> i64 {
+  if w <= 0 || h <= 0 || bytesPerRow <= 0 {
+    0i64
+  } else {
+    ((h - 1) * bytesPerRow) as i64 + (w * TEXEL_BYTES) as i64
+  }
+}
+
+/// The smallest 256-aligned stride a `w`-wide row rides: `w*4` rounded up
+/// to the alignment law the multi-row copies state — the `bytesPerRow` a
+/// legal layout carries when `h > 1`.
+pub fn bytesPerRowFor(w: i32) -> i32 {
+  if w <= 0 {
+    0
+  } else {
+    (w * TEXEL_BYTES + 255) / 256 * 256
+  }
+}
+
+/// The staged bytes for one `w` x `h` rgba8unorm image riding
+/// `bytesPerRow` to the row: `tight`'s `h` rows of `w*4` bytes spread to
+/// the stated stride, the padding bytes zero — the upload block
+/// `copyBufferToTexture` reads at the same stride, and
+/// `copyBytes(w, h, bytesPerRow)` sizes. `tight` must carry the packed
+/// `w*h*4` bytes whole (a short source answers the empty block — the
+/// caller's own layout law).
+pub fn stageRows(tight: Bytes, w: i32, h: i32, bytesPerRow: i32) -> Bytes {
+  let need = copyBytes(w, h, bytesPerRow);
+  if w <= 0 || h <= 0 || bytesPerRow <= 0 || need == 0i64 || tight.len() < w * h * TEXEL_BYTES {
+    return Bytes.new(0, 0);
+  }
+  let mut out = Bytes.new(need as i32, 0);
+  for row in 0..h {
+    for col in 0..w * TEXEL_BYTES {
+      out.set(row * bytesPerRow + col, tight.get(row * w * TEXEL_BYTES + col));
+    }
+  }
+  out
+}
+
+/// The red byte of the (`x`, `y`) texel of an rgba8unorm block whose rows
+/// ride `stride` bytes — the stated-stride reader the padded downloads
+/// decode through. A byte position past the buffer answers 0 — the
+/// refused-read law.
+pub fn texelR(frame: Bytes, stride: i32, x: i32, y: i32) -> i32 {
+  texelByte(frame, stride, x, y, 0)
+}
+
+/// The green byte of the (`x`, `y`) texel (byte `y*stride + x*4 + 1`).
+pub fn texelG(frame: Bytes, stride: i32, x: i32, y: i32) -> i32 {
+  texelByte(frame, stride, x, y, 1)
+}
+
+/// The blue byte of the (`x`, `y`) texel (byte `y*stride + x*4 + 2`).
+pub fn texelB(frame: Bytes, stride: i32, x: i32, y: i32) -> i32 {
+  texelByte(frame, stride, x, y, 2)
+}
+
+/// The alpha byte of the (`x`, `y`) texel (byte `y*stride + x*4 + 3`).
+pub fn texelA(frame: Bytes, stride: i32, x: i32, y: i32) -> i32 {
+  texelByte(frame, stride, x, y, 3)
+}
+
+// One texel's byte at the stated stride: `y*stride + x*4 + k`, 0 past
+// the buffer — the refused-read law the texel readers keep.
+fn texelByte(frame: Bytes, stride: i32, x: i32, y: i32, k: i32) -> i32 {
+  let at = y * stride + x * TEXEL_BYTES + k;
+  if at < 0 || at >= frame.len() {
+    0
+  } else {
+    frame.get(at)
+  }
+}
+
+// The error a refused call on a live-or-closed device carries: the
+// condition code mapped onto its variant, positioned at the device's call
+// counter (the tombstoned one after a close — the lifetime law's
+// positioned read-after-close error).
+fn fail(dev: i32, code: i32) -> WgpuErr {
+  let pos = webgpuErrPosHost(dev);
+  match code {
+    3 => WgpuErr.NotLive(pos),
+    4 => WgpuErr.InvalidState(pos),
+    5 => WgpuErr.InvalidArgument(pos),
+    6 => WgpuErr.Mismatch(pos),
+    _ => WgpuErr.NotLive(pos),
+  }
+}
+
+// The error a create refusal carries: no device exists, so the position
+// is 0 — no command had been replayed on the device that never opened.
+fn failCreate(code: i32) -> WgpuErr {
+  match code {
+    1 => WgpuErr.NoSuchAdapter(0),
+    2 => WgpuErr.AlreadyLive(0),
+    _ => WgpuErr.InvalidArgument(0),
+  }
+}
+
+// The Ok/refusal shape every stream call answers: 0 (or the recorded
+// count) is Ok; a negative is the positioned error.
+fn unitResult(dev: i32, n: i32) -> Result[unit, WgpuErr] {
+  if n == 0 {
+    Result.Ok(())
+  } else {
+    Result.Err(fail(dev, 0 - n))
+  }
+}
+
+// One recorded adapter string, read whole: the field read fills the front
+// of the unit's own 128-byte ask and answers the byte count (a recorded
+// identity string the ask cannot hold is the invalid-argument refusal —
+// named in the constant above); the bytes decode as UTF-8, the recorded
+// strings always being well-formed.
+fn adapterString(dev: Dev, field: i32) -> Result[string, WgpuErr] {
+  let mut scratch = Bytes.new(ADAPTER_STRING_MAX, 0);
+  let n = webgpuAdapterFieldHost(dev.h, field, scratch);
+  if n < 0 {
+    return Result.Err(fail(dev.h, 0 - n));
+  }
+  let mut out = Bytes.new(n, 0);
+  let mut i = 0;
+  while i < n {
+    out.set(i, scratch.get(i));
+    i += 1;
+  }
+  match string.fromBytes(out) {
+    Option.None => Result.Err(fail(dev.h, 5)),
+    Option.Some(s) => Result.Ok(s),
+  }
+}
+
+/// The `Dev` methods are the whole surface: the liveness read, the
+/// explicit close, the recorded adapter's facts, the resources, the queue,
+/// and the command encoders. A method on a closed device refuses with the
+/// positioned error — the `NotLive` state — never a trap.
+impl Dev {
+  /// True exactly when the handle names a live host device — false after
+  /// the explicit close and false after the drop hook ran; a refused
+  /// `new` produces no `Dev` at all.
+  pub fn isLive(self) -> bool {
+    webgpuIsLiveHost(self.h) != 0
+  }
+
+  /// Close the device now: the whole resource pool releases with it, the
+  /// fixture name frees for a fresh create, and the call counter
+  /// tombstones so a later error on this handle is still positioned.
+  /// Answers `Ok` once; a second close — the device not live any more —
+  /// answers `NotLive`, the state named. The drop hook closes too, so an
+  /// explicit close is about the timing, not the necessity.
+  pub fn close(mut self) -> Result[unit, WgpuErr] {
+    if webgpuCloseHost(self.h) == 0 {
+      Result.Ok(())
+    } else {
+      Result.Err(fail(self.h, 3))
+    }
+  }
+
+  /// The recorded adapter's vendor string — the facts the session's
+  /// header carries, read whole.
+  pub fn adapterVendor(self) -> Result[string, WgpuErr] {
+    adapterString(self, 0)
+  }
+
+  /// The recorded adapter's architecture string.
+  pub fn adapterArchitecture(self) -> Result[string, WgpuErr] {
+    adapterString(self, 1)
+  }
+
+  /// The recorded adapter's device string.
+  pub fn adapterDevice(self) -> Result[string, WgpuErr] {
+    adapterString(self, 2)
+  }
+
+  /// The recorded adapter's description string.
+  pub fn adapterDescription(self) -> Result[string, WgpuErr] {
+    adapterString(self, 3)
+  }
+
+  /// The recorded adapter's `maxBufferSize` limit — the law the buffer
+  /// creates run against.
+  pub fn limitMaxBufferSize(self) -> Result[i64, WgpuErr] {
+    limitRead(self.h, 1)
+  }
+
+  /// The recorded adapter's `maxStorageBufferBindingSize` limit.
+  pub fn limitMaxStorageBufferBindingSize(self) -> Result[i64, WgpuErr] {
+    limitRead(self.h, 2)
+  }
+
+  /// The recorded adapter's `maxComputeWorkgroupsPerDimension` limit —
+  /// the law the dispatches run against.
+  pub fn limitMaxWorkgroupsPerDimension(self) -> Result[i64, WgpuErr] {
+    limitRead(self.h, 3)
+  }
+
+  /// True when the recorded adapter's feature set carries `f`.
+  pub fn hasFeature(self, f: Feature) -> Result[bool, WgpuErr] {
+    let n = webgpuAdapterHasFeatureHost(self.h, featureCode(f));
+    if n >= 0 {
+      Result.Ok(n != 0)
+    } else {
+      Result.Err(fail(self.h, 0 - n))
+    }
+  }
+
+  /// Create a buffer of the stated `size` (in bytes) and `usage`: the
+  /// recorded session's next command must be its createBuffer at the same
+  /// numbers, and the recorded id answers with a zero-filled store. The
+  /// size must sit inside the recorded adapter's `maxBufferSize` and the
+  /// usage carry no bit outside the buffer set — a refusal is the
+  /// positioned error, before the stream match.
+  pub fn createBuffer(self, size: i64, usage: i32) -> Result[Buffer, WgpuErr] {
+    let id = webgpuCreateBufferHost(self.h, size, usage);
+    if id > 0 {
+      Result.Ok(Buffer { dev: self.h, id: id, size: size })
+    } else {
+      Result.Err(fail(self.h, 0 - id))
+    }
+  }
+
+  /// Create a texture of the stated `w` x `h` canvas and `usage` — the
+  /// subset's one format, rgba8unorm, is the texture's own. The recorded
+  /// session's next command must be its createTexture at the same
+  /// numbers, and the recorded id answers with a zero-filled store.
+  pub fn createTexture(self, w: i32, h: i32, usage: i32) -> Result[Texture, WgpuErr] {
+    let id = webgpuCreateTextureHost(self.h, w, h, usage);
+    if id > 0 {
+      Result.Ok(Texture { dev: self.h, id: id, w: w, h: h })
+    } else {
+      Result.Err(fail(self.h, 0 - id))
+    }
+  }
+
+  /// Create a shader module from the WGSL source `src`: the recorded
+  /// session's next command must be its createShaderModule carrying the
+  /// same source. The engine never compiles — the recorded pipeline's
+  /// outputs are the dispatch answers, and the source is the recording's
+  /// own metadata.
+  pub fn createShaderModule(self, src: string) -> Result[ShaderModule, WgpuErr] {
+    let id = webgpuCreateShaderModuleHost(self.h, src);
+    if id > 0 {
+      Result.Ok(ShaderModule { dev: self.h, id: id })
+    } else {
+      Result.Err(fail(self.h, 0 - id))
+    }
+  }
+
+  /// Create a compute pipeline over the module `m`: the recorded
+  /// session's next command must be its createComputePipeline naming it.
+  pub fn createComputePipeline(self, m: ShaderModule) -> Result[ComputePipeline, WgpuErr] {
+    let id = webgpuCreateComputePipelineHost(self.h, m.id);
+    if id > 0 {
+      Result.Ok(ComputePipeline { dev: self.h, id: id })
+    } else {
+      Result.Err(fail(self.h, 0 - id))
+    }
+  }
+
+  /// Create a command encoder: the recorded session's next command must
+  /// be its createEncoder, and the recorded id answers. The encoder's
+  /// encode commands are the stream's own — each must match the
+  /// recording's next command in order.
+  pub fn createCommandEncoder(self) -> Result[CommandEncoder, WgpuErr] {
+    let id = webgpuCreateEncoderHost(self.h);
+    if id > 0 {
+      Result.Ok(CommandEncoder { dev: self.h, id: id })
+    } else {
+      Result.Err(fail(self.h, 0 - id))
+    }
+  }
+
+  /// Write `data` into `buffer` at the stated byte `offset`: the recorded
+  /// session's next command must be its queueWriteBuffer at the same
+  /// buffer and offset with byte-equal data — a write whose bytes differ
+  /// from the recording is the `Mismatch` refusal, and it commits
+  /// nothing. The buffer's usage must carry the copy-destination bit and
+  /// the block must sit inside the buffer.
+  pub fn queueWriteBuffer(self, buffer: Buffer, offset: i64, data: Bytes) -> Result[unit, WgpuErr] {
+    unitResult(self.h, webgpuQueueWriteBufferHost(self.h, buffer.id, offset, data))
+  }
+
+  /// Submit one encoded stream: the recorded session's next command must
+  /// be its submit naming the count the encoder's finish answered. The
+  /// submit consumes the command buffer — the value not live any more
+  /// after it — so a second submit refuses `NotLive` (the strict
+  /// ownership law; the recorded session carries one submit per
+  /// encoding).
+  pub fn queueSubmit(self, cb: CommandBuffer) -> Result[unit, WgpuErr] {
+    unitResult(self.h, webgpuQueueSubmitHost(self.h, cb.id))
+  }
+}
+
+// One recorded adapter limit, read as the i64 the host answers.
+fn limitRead(dev: i32, which: i32) -> Result[i64, WgpuErr] {
+  let n = webgpuAdapterLimitHost(dev, which);
+  if n >= 0i64 {
+    Result.Ok(n)
+  } else {
+    Result.Err(fail(dev, 0 - n as i32))
+  }
+}
+
+/// One byte store of the stated size and usage: the value form of the id
+/// the host issued. Build one with `createBuffer`; copies share the ONE
+/// buffer, and the host releases it when the value's strong count reaches
+/// zero. The fields are private by convention — the `impl Buffer` methods
+/// are the whole surface.
+pub struct Buffer {
+  dev: i32,
+  id: i32,
+  size: i64,
+}
+
+/// The destructor hook: the host buffer releases when the value's strong
+/// count reaches zero.
+impl Drop for Buffer {
+  fn drop(mut self) {
+    let _ = webgpuDestroyBufferHost(self.dev, self.id);
+  }
+}
+
+/// The buffer methods: the stated size read back, the explicit destroy,
+/// and the mapping (state beside the stream).
+impl Buffer {
+  /// The size the create stated, in bytes.
+  pub fn byteLen(self) -> i64 {
+    self.size
+  }
+
+  /// Destroy the buffer now: the id leaves the live set, and every later
+  /// call naming it — and a second destroy, the value not live any more —
+  /// refuses `NotLive` at the device's call counter. The drop hook
+  /// destroys too, so an explicit destroy is about the timing, not the
+  /// necessity.
+  pub fn destroy(mut self) -> Result[unit, WgpuErr] {
+    if webgpuDestroyBufferHost(self.dev, self.id) == 0 {
+      Result.Ok(())
+    } else {
+      Result.Err(fail(self.dev, 3))
+    }
+  }
+
+  /// Map the buffer for reading: the usage must carry the map-read bit
+  /// (a buffer without it is the `InvalidArgument` refusal) and the
+  /// buffer must not be mapped already (`InvalidState`). A mapped buffer
+  /// answers its ranges through `getMappedRange` until `unmap`.
+  pub fn map(self, mode: MapMode) -> Result[unit, WgpuErr] {
+    unitResult(self.dev, webgpuMapBufferHost(self.dev, self.id, mapModeCode(mode)))
+  }
+
+  /// Read the `dst`-sized range at the byte `offset` out of the mapped
+  /// buffer — the mapped-range read with the stated ask (the caller
+  /// states the stride its decoding rides; the texel readers are the
+  /// law): the front of `dst` fills whole (no silent clip — the range
+  /// must sit inside the buffer), the count answers, and the bytes are
+  /// the buffer's current store — a dispatch's recorded outputs included,
+  /// byte-exact per element. The buffer must be mapped (`InvalidState`
+  /// otherwise), and a refused read consumes nothing.
+  pub fn getMappedRange(self, offset: i64, dst: Bytes) -> Result[i32, WgpuErr] {
+    let n = webgpuGetMappedRangeHost(self.dev, self.id, offset, dst);
+    if n >= 0 {
+      Result.Ok(n)
+    } else {
+      Result.Err(fail(self.dev, 0 - n))
+    }
+  }
+
+  /// Unmap the buffer: the mapped state clears, and the next map answers.
+  /// Unmapping an unmapped buffer is the `InvalidState` refusal.
+  pub fn unmap(self) -> Result[unit, WgpuErr] {
+    unitResult(self.dev, webgpuUnmapHost(self.dev, self.id))
+  }
+}
+
+/// One rgba8unorm texture of the stated canvas and usage: the value form
+/// of the id the host issued. Build one with `createTexture`; copies
+/// share the ONE texture, and the host releases it when the value's
+/// strong count reaches zero.
+pub struct Texture {
+  dev: i32,
+  id: i32,
+  w: i32,
+  h: i32,
+}
+
+/// The destructor hook: the host texture releases when the value's strong
+/// count reaches zero.
+impl Drop for Texture {
+  fn drop(mut self) {
+    let _ = webgpuDestroyTextureHost(self.dev, self.id);
+  }
+}
+
+/// The texture methods: the stated canvas read back and the explicit
+/// destroy.
+impl Texture {
+  /// The width the create stated, in texels.
+  pub fn width(self) -> i32 {
+    self.w
+  }
+
+  /// The height the create stated, in texels.
+  pub fn height(self) -> i32 {
+    self.h
+  }
+
+  /// Destroy the texture now (see `Buffer.destroy` for the law).
+  pub fn destroy(mut self) -> Result[unit, WgpuErr] {
+    if webgpuDestroyTextureHost(self.dev, self.id) == 0 {
+      Result.Ok(())
+    } else {
+      Result.Err(fail(self.dev, 3))
+    }
+  }
+}
+
+/// One WGSL module: the value form of the id the host issued. Build one
+/// with `createShaderModule`; copies share the ONE module, and it
+/// releases with the device's pool (WebGPU's own shape gives it no
+/// destroy).
+pub struct ShaderModule {
+  dev: i32,
+  id: i32,
+}
+
+/// One compute pipeline over a module: the value form of the id the host
+/// issued. Build one with `createComputePipeline`; copies share the ONE
+/// pipeline, and it releases with the device's pool.
+pub struct ComputePipeline {
+  dev: i32,
+  id: i32,
+}
+
+/// One command encoder: the value form of the id the host issued. Build
+/// one with `createCommandEncoder`; copies share the ONE encoder, and it
+/// releases with the device's pool (WebGPU's own shape gives it no
+/// destroy). The encode commands are the stream's own — each must match
+/// the recording's next command in order — and `finish` consumes the
+/// encoder into the command buffer it encodes.
+pub struct CommandEncoder {
+  dev: i32,
+  id: i32,
+}
+
+/// The encoder methods: the copies under the stated layout law, the
+/// compute pass, and the finish.
+impl CommandEncoder {
+  /// Encode a buffer-to-buffer copy of `size` bytes from `src` at
+  /// `srcOff` into `dst` at `dstOff`: the recorded session's next command
+  /// must be its copyBufferToBuffer at the same numbers. The offsets and
+  /// size ride 4-byte words (the storage types' own width), the blocks
+  /// must sit inside their buffers, a same-buffer copy must not overlap
+  /// itself, and the usages must carry the copy bits.
+  pub fn copyBufferToBuffer(
+    self,
+    src: Buffer,
+    srcOff: i64,
+    dst: Buffer,
+    dstOff: i64,
+    size: i64,
+  ) -> Result[unit, WgpuErr] {
+    unitResult(
+      self.dev,
+      webgpuCopyBufferToBufferHost(self.dev, self.id, src.id, srcOff, dst.id, dstOff, size),
+    )
+  }
+
+  /// Encode a buffer-to-texture copy of the `w` x `h` extent at the
+  /// stated layout — `srcOff` bytes in, `bytesPerRow` to the row,
+  /// `rowsPerImage` to the image — from the staging buffer `src` into the
+  /// texture `dst` at the origin: the recorded session's next command
+  /// must be its copyBufferToTexture at the same numbers, and the layout
+  /// law runs before it (see the module header's stated layouts).
+  pub fn copyBufferToTexture(
+    self,
+    src: Buffer,
+    srcOff: i64,
+    bytesPerRow: i32,
+    rowsPerImage: i32,
+    dst: Texture,
+    w: i32,
+    h: i32,
+  ) -> Result[unit, WgpuErr] {
+    unitResult(
+      self.dev,
+      webgpuCopyBufferToTextureHost(
+        self.dev,
+        self.id,
+        src.id,
+        srcOff,
+        bytesPerRow,
+        rowsPerImage,
+        dst.id,
+        w,
+        h,
+      ),
+    )
+  }
+
+  /// Encode a texture-to-buffer copy of the `w` x `h` extent into the
+  /// stated layout — `dstOff` bytes in, `bytesPerRow` to the row,
+  /// `rowsPerImage` to the image — from the texture `src` into the
+  /// staging buffer `dst`: the readback half of the copy pair, the same
+  /// layout law, the padding the stride leaves reading as zeros.
+  pub fn copyTextureToBuffer(
+    self,
+    src: Texture,
+    dst: Buffer,
+    dstOff: i64,
+    bytesPerRow: i32,
+    rowsPerImage: i32,
+    w: i32,
+    h: i32,
+  ) -> Result[unit, WgpuErr] {
+    unitResult(
+      self.dev,
+      webgpuCopyTextureToBufferHost(
+        self.dev,
+        self.id,
+        src.id,
+        dst.id,
+        dstOff,
+        bytesPerRow,
+        rowsPerImage,
+        w,
+        h,
+      ),
+    )
+  }
+
+  /// Open a compute pass on the encoder: the recorded session's next
+  /// command must be its beginComputePass, and no pass may be open
+  /// already (`InvalidState` otherwise).
+  pub fn beginComputePass(self) -> Result[unit, WgpuErr] {
+    unitResult(self.dev, webgpuBeginComputePassHost(self.dev, self.id))
+  }
+
+  /// Set the pass's pipeline: the pass must be open (`InvalidState`
+  /// otherwise) and the pipeline live; the recorded session's next
+  /// command must be its setPipeline naming it.
+  pub fn setPipeline(self, p: ComputePipeline) -> Result[unit, WgpuErr] {
+    unitResult(self.dev, webgpuSetPipelineHost(self.dev, self.id, p.id))
+  }
+
+  /// Dispatch the current pipeline's workgroups: `x` x `y` x `z` groups,
+  /// each count inside the recorded adapter's
+  /// `maxComputeWorkgroupsPerDimension` limit. The pass must be open and
+  /// a pipeline current (`InvalidState` otherwise); the recorded
+  /// session's next command must be its dispatchWorkgroups at the same
+  /// counts, and the recorded storage answers land. A refused dispatch
+  /// consumes nothing.
+  pub fn dispatchWorkgroups(self, x: i32, y: i32, z: i32) -> Result[unit, WgpuErr] {
+    unitResult(self.dev, webgpuDispatchWorkgroupsHost(self.dev, self.id, x, y, z))
+  }
+
+  /// Close the open compute pass: the pass must be open
+  /// (`InvalidState` otherwise); the recorded session's next command must
+  /// be its endComputePass, and the pass's pipeline state clears.
+  pub fn endComputePass(self) -> Result[unit, WgpuErr] {
+    unitResult(self.dev, webgpuEndComputePassHost(self.dev, self.id))
+  }
+
+  /// Finish the encoding: the recorded session's next command must be its
+  /// finish, the answer is the encoder's encoded-command count (the
+  /// stream commands the encoder consumed), and the encoder retires into
+  /// the command buffer it encodes — the value this call consumes. A pass
+  /// still open is the `InvalidState` refusal.
+  pub fn finish(mut self) -> Result[CommandBuffer, WgpuErr] {
+    let n = webgpuFinishEncoderHost(self.dev, self.id);
+    if n >= 0 {
+      Result.Ok(CommandBuffer { dev: self.dev, id: self.id, count: n })
+    } else {
+      Result.Err(fail(self.dev, 0 - n))
+    }
+  }
+}
+
+/// One finished encoding: the value `finish` answers, carrying its
+/// encoded-command count. Submit it once (the strict ownership law — the
+/// submit consumes it); it releases with the device's pool.
+pub struct CommandBuffer {
+  dev: i32,
+  id: i32,
+  count: i32,
+}
+
+/// The command buffer's own read: the encoded-command count the finish
+/// answered.
+impl CommandBuffer {
+  /// The count of stream commands the encoding carried.
+  pub fn commandCount(self) -> i32 {
+    self.count
+  }
+}

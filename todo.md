@@ -95,21 +95,30 @@ formats stated at construction, copyTo's plane law naming needed vs
 given, frame pools with strict ownership (released twice, the wrong pool,
 the close naming the count, the drop hook's wholesale close), and the
 encoder surface over recorded chunk transcripts under its key-frame
-flags) and WebGL (`web/webgl` — the GL pipeline over the same
+flags), WebGL (`web/webgl` — the GL pipeline over the same
 recorded-transcript pattern: JSON command-stream fixtures, the
 round-trip and lifetime-law tests, the capability page's host-group
-row), each with its built-in host group and its pinned deterministic
-engine or pure host state.
+row) and WebGPU (`web/webgpu` — the command-buffer shape over the same
+recorded-replay discipline: the recorded adapter's facts, buffers and
+textures with stated sizes and usages, the copy pair under the stated
+layout law, compute passes over a recorded WGSL pipeline's outputs, the
+submit/queue semantics with strict ownership, the mapped-range reads —
+every refusal a positioned error naming the condition, the replay
+mismatch moving nothing), each with its built-in host group and its
+pinned deterministic engine or pure host state.
 
 **Change.** In dependency order, each a module of `@rho-libs/web` (item
-55) named after its API, plus the JS side it needs: WebGPU — the
-command-buffer shape over the same recorded-replay discipline; the
-remaining USB half of the serial binding (a real-hardware embedder behind
-the same `rho_serial` group); the real-decoder half of the WebCodecs
-binding (a real-hardware embedder behind the same `rho_webcodecs` group);
-the real-GPU half of the webgl binding (a real `WebGLRenderingContext`
+55) named after its API, plus the JS side it needs: the remaining USB half
+of the serial binding (a real-hardware embedder behind the same
+`rho_serial` group); the real-decoder half of the WebCodecs binding (a
+real-hardware embedder behind the same `rho_webcodecs` group); the
+real-GPU half of the webgl binding (a real `WebGLRenderingContext`
 embedder behind the same `rho_webgl` group — the replay engine's answers
-are the byte contract a real context must meet).
+are the byte contract a real context must meet); the real-GPU half of the
+webgpu binding (a real `GPUAdapter`/`GPUDevice` embedder behind the same
+`rho_webgpu` group — the recorded session's answers are the contract its
+outputs must meet; the write-mapped half of the mapping rides there
+too).
 Each ships a TypeScript project that runs in CI against recorded data.
 
 **Acceptance.** Each binding has a round-trip test and a lifetime-law

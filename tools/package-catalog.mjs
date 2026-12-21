@@ -45,7 +45,7 @@ export const LIBRARIES = [
   { pkg: "xml", modules: ["xml"], depends: [] },
   { pkg: "graphics", modules: ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf"], depends: ["binary"] },
   { pkg: "audio", modules: ["audio", "dsp", "wav", "video"], depends: [] },
-  { pkg: "web", modules: ["canvas", "webaudio", "serial", "webgl", "webcodecs"], depends: [] },
+  { pkg: "web", modules: ["canvas", "webaudio", "serial", "webgl", "webcodecs", "webgpu"], depends: [] },
   { pkg: "nn", modules: ["nn"], depends: [] },
 ];
 

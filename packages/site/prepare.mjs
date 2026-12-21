@@ -118,7 +118,7 @@ const LIB_PKG = new Map([
   ["xml", ["xml"]],
   ["graphics", ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf"]],
   ["audio", ["audio", "dsp", "wav", "video"]],
-  ["web", ["canvas", "webaudio", "serial", "webgl", "webcodecs"]],
+  ["web", ["canvas", "webaudio", "serial", "webgl", "webcodecs", "webgpu"]],
   ["nn", ["nn"]],
 ]);
 const LIB_UNITS = new Map();

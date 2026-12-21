@@ -1,6 +1,6 @@
 # @rho-libs/web
 
-The host web surfaces: the 2D canvas drawing surface, the offline WebAudio graph, the serial port, the recorded WebGL contexts and the video frames-and-encoders surface, through the rho_canvas, rho_webaudio, rho_serial, rho_webgl and rho_webcodecs extern groups.
+The host web surfaces: the 2D canvas drawing surface, the offline WebAudio graph, the serial port, the recorded WebGL contexts, the video frames-and-encoders surface and the recorded WebGPU devices, through the rho_canvas, rho_webaudio, rho_serial, rho_webgl, rho_webcodecs and rho_webgpu extern groups.
 
 The package ships rho sources at its root: a project depending on it
 with

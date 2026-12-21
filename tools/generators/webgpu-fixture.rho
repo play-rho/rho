@@ -1,0 +1,76 @@
+// The webgpu fixtures' byte generator: the recorded sessions' bytes built
+// through web/webgpu's own encoders — the queue writes' little-endian
+// words, the dispatch's recorded squares, the upload's padded rows —
+// printed as one hex line each, for tools/generators/webgpu-fixtures.mjs
+// to assemble the committed fixtures under std/tests/fixtures/webgpu
+// from. The discipline the webgl fixtures established: the JS side spells
+// the recorded session (the adapter's facts, the command stream), the
+// bytes come from this program's run — never reimplemented in JS. The
+// driver carries no rho_webgpu import: every call it makes rides the
+// unit's pure-rho encoders (dead externs are eliminated like dead code),
+// so it runs on any host.
+
+import "std/text";
+import "web/webgpu";
+
+// One byte as its two lowercase hex digits.
+fn byteHex(prefix: string, v: i32) -> string {
+  let digits = "0123456789abcdef";
+  prefix + text.substring(digits, v >> 4 & 15, (v >> 4 & 15) + 1) +
+    text.substring(digits, v & 15, (v & 15) + 1)
+}
+
+// A Bytes buffer as its hex spelling (no separators — the transcript
+// format's own shape).
+fn hexOf(b: Bytes) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    out = byteHex(out, b.get(i) as i32);
+    i += 1;
+  }
+  out
+}
+
+// The gauss session's input store: the first eight counting words.
+fn gaussIn() -> Bytes {
+  webgpu.u32Bytes([1, 2, 3, 4, 5, 6, 7, 8])
+}
+
+// The gauss session's recorded dispatch output: the squares the recorded
+// WGSL pipeline wrote — the same computation the pins rebuild and
+// byte-compare against the mapped read, encoded through the unit's own
+// word encoder.
+fn gaussOut() -> Bytes {
+  let mut xs: Array[i32] = Array.new();
+  let mut i = 1;
+  while i <= 8 {
+    xs.push(i * i);
+    i += 1;
+  }
+  webgpu.u32Bytes(xs)
+}
+
+// The copy session's tight image: ten by three texels, each channel its
+// own arithmetic in the texel index so every position is distinguishable
+// through the stated-stride readback, alpha full.
+fn copyTight() -> Bytes {
+  let mut b = Bytes.new(30 * webgpu.TEXEL_BYTES, 0);
+  let mut i = 0;
+  while i < 30 {
+    b.set(i * 4, i * 7 + 3 & 255);
+    b.set(i * 4 + 1, i * 11 + 5 & 255);
+    b.set(i * 4 + 2, i * 13 + 11 & 255);
+    b.set(i * 4 + 3, 255);
+    i += 1;
+  }
+  b
+}
+
+fn main() -> i32 {
+  println("GAUSS-IN " + hexOf(gaussIn()));
+  println("GAUSS-OUT " + hexOf(gaussOut()));
+  println("COPY-TIGHT " + hexOf(copyTight()));
+  println("COPY-UPLOAD " + hexOf(webgpu.stageRows(copyTight(), 10, 3, webgpu.bytesPerRowFor(10))));
+  0
+}

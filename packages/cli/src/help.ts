@@ -172,6 +172,10 @@ const COMMAND_MANUALS: CommandManual[] = [
         text: "the directory of recorded JSON transcripts the rho_webgl group replays; without it the recorded farm is empty (every create refuses with no-such-context)",
       },
       {
+        flag: "--webgpu-transcripts",
+        text: "the directory of recorded JSON transcripts the rho_webgpu group replays; without it the recorded farm is empty (every create refuses with no-such-adapter)",
+      },
+      {
         flag: "--workers <N>",
         text: "spawn N worker threads (1..64) on the threads tier: each instantiates the same module against the same shared memory and runs the program's exported workerMain(workerId: i32) while main() coordinates — needs a module built with [build].features = [\"threads\"], refuses --wasmtime",
       },
@@ -179,7 +183,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "stdin streams to the program as readLine() pulls it; from a terminal, Ctrl-D ends interactive input.",
-      "Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap, and rho_serial, rho_webcodecs and rho_webgl the @rho-libs/web modules web/serial, web/webcodecs and web/webgl wrap — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports web/serial's group replays; --webcodecs-transcripts <dir> names the recorded encoders web/webcodecs's group replays; --webgl-transcripts <dir> names the recorded contexts web/webgl's group replays.",
+      "Built in: rho_clock, rho_canvas and rho_webaudio carry exactly the host groups std/clock, std/canvas and std/webaudio wrap, and rho_serial, rho_webcodecs, rho_webgl and rho_webgpu the @rho-libs/web modules web/serial, web/webcodecs, web/webgl and web/webgpu wrap — an --extern of the same name replaces one wholesale; --serial-transcripts <dir> names the recorded ports web/serial's group replays; --webcodecs-transcripts <dir> names the recorded encoders web/webcodecs's group replays; --webgl-transcripts <dir> names the recorded contexts web/webgl's group replays; --webgpu-transcripts <dir> names the recorded devices web/webgpu's group replays.",
       "An extern function is a raw wasm import: i32/f32/f64 arrive as numbers, i64 as BigInt, and a string/Bytes extern crosses as a heap pointer the shim manages.",
       "'rho help build' owns the [build] keys the override flags spell; a .wasm argument refuses them — build first, then run.",
       "run defaults to the dev profile when the manifest defines [profiles.dev] (the mode and the selection log one INFO line); a file argument honors the manifest found walking up from the file, or compiles standalone when there is none.",
@@ -216,7 +220,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "test",
-    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--wasmtime] [--debug]",
+    usage: "test [paths...] [--list] [--filter S] [--timeout S] [--coverage] [--lcov f] [-q] [--serial-transcripts dir] [--webcodecs-transcripts dir] [--webgl-transcripts dir] [--webgpu-transcripts dir] [--wasmtime] [--debug]",
     summary: "Run *.test.rho files — a test passes when its run exits 0",
     options: [
       {
@@ -244,7 +248,11 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--webgl-transcripts",
         text: "the directory of recorded JSON transcripts the rho_webgl group replays in every file's run; without it the recorded farm is empty (every create refuses with no-such-context)",
       },
-      { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage, --lcov, --serial-transcripts, --webcodecs-transcripts and --webgl-transcripts)" },
+      {
+        flag: "--webgpu-transcripts",
+        text: "the directory of recorded JSON transcripts the rho_webgpu group replays in every file's run; without it the recorded farm is empty (every create refuses with no-such-adapter)",
+      },
+      { flag: "--wasmtime", text: "run under the external wasmtime (refuses --coverage, --lcov, --serial-transcripts, --webcodecs-transcripts, --webgl-transcripts and --webgpu-transcripts)" },
       { flag: "--debug", text: "the debug build for this one run (the overflow traps and the shadow call stack), over the manifest and every profile" },
       ...BUILD_OVERRIDES,
     ],
