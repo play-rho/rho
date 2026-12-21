@@ -1,0 +1,590 @@
+// The std/webcodecs driver: the stated-layout laws under the built-in
+// frames-and-encoders group — the rgba/bgra/i420 constructions (strides,
+// plane geometry, the needed-vs-given numbers), the copyTo plane law
+// (packed rows back, strides applied, the view-sized refusals), the pool's
+// strict ownership (cleared frames, the acquire/release count, released
+// twice, the wrong pool, close with frames outstanding naming the count,
+// the drop hook's wholesale close, a frame used after its pool closed),
+// and the encoder's replay law (the canvas answered only at its recording,
+// the chunk list consumed in transcript order under its key flags — a
+// mismatching encode refuses and moves nothing, the flushed chunks decode
+// through the real codec to the recorded fields, the flush re-arms, the
+// transcript's end refuses at the cursor). JS asserts the exact lines
+// and, host-side, that every frame, pool and encoder the run built the
+// drop hooks released.
+import "../codec";
+import "../hex";
+import "../io";
+import "../webcodecs";
+
+// The chunk the fixtures record for (seq, key) at the baseline canvas:
+// the payload codec frames — the byte-equality oracle for what the
+// encoder answers.
+fn expectedChunk(seq: i64, key: bool, w: i32, h: i32) -> Bytes {
+  let mut e = codec.encoder();
+  let _ = e.varint(1, seq);
+  let _ = e.text(2, if key { "key" } else { "delta" });
+  let _ = e.fixed32(3, w);
+  let _ = e.fixed32(4, h);
+  codec.frameCrc32(e.intoBytes())
+}
+
+// One rgba frame of the baseline canvas, painted with a deterministic
+// pattern: byte k of the packed plane carries k % 251.
+fn paintedFrame() -> webcodecs.VideoFrame {
+  let mut data = Bytes.new(64 * 48 * 4, 0);
+  let mut i = 0;
+  while i < 64 * 48 * 4 {
+    data[i] = i % 251;
+    i += 1;
+  }
+  match webcodecs.makeFrame(data, webcodecs.layoutRgba(64, 48, 64 * 4)) {
+    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0 },
+    Result.Ok(f) => f,
+  }
+}
+
+// The orphan helper: a pool acquired, a frame taken, and BOTH locals die
+// at return — the pool's drop hook runs first (wholesale close), leaving
+// the frame a dangling handle the pool's death took with it.
+fn orphanFrame() -> webcodecs.VideoFrame {
+  let p = match webcodecs.newPool(8, 8, webcodecs.PixelFormat.Rgba) {
+    Result.Err(_) => webcodecs.Pool { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba },
+    Result.Ok(pool) => pool,
+  };
+  match p.acquire() {
+    Result.Err(_) => webcodecs.VideoFrame { h: 0, width: 0, height: 0, format: webcodecs.PixelFormat.Rgba, strideY: 0, strideU: 0, strideV: 0, pool: 0 },
+    Result.Ok(f) => f,
+  }
+}
+
+// The mid-encode drop helper: an encoder created, one frame encoded, and
+// everything dies at return — the encoder's drop hook releases the host
+// encoder mid-stream, the name free for a fresh create.
+fn encodeAndDrop() {
+  let mut enc = match webcodecs.newEncoder("/replay/avc-main", 32, 24) {
+    Result.Err(_) => return,
+    Result.Ok(e) => e,
+  };
+  let data = Bytes.new(32 * 24 * 4, 3);
+  let f = match webcodecs.makeFrame(data, webcodecs.layoutRgba(32, 24, 32 * 4)) {
+    Result.Err(_) => return,
+    Result.Ok(frame) => frame,
+  };
+  let _ = enc.encode(f, webcodecs.encodeOpts(true));
+}
+
+// One chunk decoded through the real codec: its seq, label and the
+// canvas the recording carried, as one text field.
+fn chunkFields(c: webcodecs.Chunk) -> string {
+  match codec.unframeCrc32(c.data) {
+    Result.Err(_) => "bad",
+    Result.Ok(pl) => {
+      let mut r = io.overBytes(pl);
+      let mut d = codec.decoder(r);
+      let seq = match d.uvarintField(1) {
+        Result.Ok(v) => v,
+        Result.Err(_) => 0 - 1i64,
+      };
+      let label = match d.bytesField(2) {
+        Result.Ok(b) => string.fromBytes(b).unwrapOr("?"),
+        Result.Err(_) => "?",
+      };
+      let w = match d.fixed32Field(3) {
+        Result.Ok(v) => v,
+        Result.Err(_) => 0 - 1,
+      };
+      "${seq}/${label}/${w}/${c.key}"
+    },
+  }
+}
+
+fn main() -> i32 {
+  // THE STATED-LAYOUT LAW: rgba with a padding row — the copyTo answer is
+  // the plane's LOGICAL bytes (packed rows), the strides applied reading
+  // the frame's own buffer. The painted pattern's first byte, the second
+  // pixel's byte, and the LAST row's first byte (the padding skipped)
+  // read back where the law says.
+  let stride = 64 * 4 + 1;
+  let mut padded = Bytes.new(stride * 48, 0);
+  let mut py = 0;
+  while py < 48 {
+    let mut px = 0;
+    while px < 64 * 4 {
+      padded[py * stride + px] = ((py * 64 * 4 + px) % 251) as i32;
+      px += 1;
+    }
+    py += 1;
+  }
+  let pf = match webcodecs.makeFrame(padded, webcodecs.layoutRgba(64, 48, stride)) {
+    Result.Err(e) => {
+      println("padded refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(f) => f,
+  };
+  let packed = Bytes.new(64 * 48 * 4, 0);
+  let n = match pf.copyTo(packed, 0) {
+    Result.Err(e) => {
+      println("copy refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(bytes) => bytes,
+  };
+  println("rgba ${pf.width()}x${pf.height()} copied ${n} b0 ${packed[0]} b4 ${packed[4]} lastrow ${packed[47 * 64 * 4]} padgone ${packed[64 * 4]}");
+  // THE STATED-LAYOUT LAW: i420 carries its three plane strides — three
+  // plane copies, each its own logical size.
+  let w2 = 4;
+  let mut i420 = Bytes.new(8 * 8 + 2 * w2 * 4, 0);
+  let mut iy = 0;
+  while iy < 64 {
+    i420[iy] = iy * 2 % 256;
+    iy += 1;
+  }
+  let mut iu = 0;
+  while iu < 16 {
+    i420[64 + iu] = 200 + iu;
+    iu += 1;
+  }
+  let mut iv = 0;
+  while iv < 16 {
+    i420[80 + iv] = 100 + iv;
+    iv += 1;
+  }
+  let yf = match webcodecs.makeFrame(i420, webcodecs.layoutI420(8, 8, 8, w2, w2)) {
+    Result.Err(e) => {
+      println("i420 refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(f) => f,
+  };
+  let y = Bytes.new(64, 0);
+  let u = Bytes.new(16, 0);
+  let v = Bytes.new(16, 0);
+  let n0 = match yf.copyTo(y, 0) {
+    Result.Err(e) => {
+      println("y copy refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(bytes) => bytes,
+  };
+  let n1 = match yf.copyTo(u, 1) {
+    Result.Err(e) => {
+      println("u copy refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(bytes) => bytes,
+  };
+  let n2 = match yf.copyTo(v, 2) {
+    Result.Err(e) => {
+      println("v copy refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(bytes) => bytes,
+  };
+  println("i420 ${yf.width()}x${yf.height()} p0 ${n0} p1 ${n1} p2 ${n2} y6 ${y[6]} u1 ${u[1]} v1 ${v[1]} stride0 ${yf.strideBytes(0)} stride1 ${yf.strideBytes(1)}");
+  // THE NUMBERS. Every stated-law refusal carries the pair: a buffer one
+  // byte under the layout, a stride under its row bytes, a packed format
+  // carrying chroma strides, a copyTo view under the plane, a plane the
+  // format does not carry.
+  let short = Bytes.new(95, 0);
+  match webcodecs.makeFrame(short, webcodecs.layoutI420(8, 8, 8, w2, w2)) {
+    Result.Err(e) => {
+      println(
+        "short ${webcodecs.errMsg(e)} need ${webcodecs.errNeeded(e)} given ${webcodecs.errGiven(e)}",
+      );
+    },
+    Result.Ok(_) => {
+      println("short BAD");
+      return 1;
+    },
+  }
+  let narrow = Bytes.new(12 * 4 * 4, 0);
+  match webcodecs.makeFrame(narrow, webcodecs.layoutRgba(4, 4, 12)) {
+    Result.Err(e) => {
+      println("stride ${webcodecs.errMsg(e)} need ${webcodecs.errNeeded(e)} given ${webcodecs.errGiven(e)}");
+    },
+    Result.Ok(_) => {
+      println("stride BAD");
+      return 1;
+    },
+  }
+  match webcodecs.makeFrame(narrow, webcodecs.layoutRgba(4, 4, 16)) {
+    Result.Err(e) => {
+      println("packeduv BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match webcodecs.makeFrame(
+    narrow,
+    webcodecs.Layout {
+      width: 4,
+      height: 4,
+      format: webcodecs.PixelFormat.Rgba,
+      strideY: 16,
+      strideU: 2,
+      strideV: 0,
+    },
+  ) {
+    Result.Err(e) => {
+      println("packeduv ${webcodecs.errMsg(e)}");
+    },
+    Result.Ok(_) => {
+      println("packeduv BAD");
+      return 1;
+    },
+  }
+  let tiny = Bytes.new(pf.planeBytes(0) - 1, 0);
+  match pf.copyTo(tiny, 0) {
+    Result.Err(e) => {
+      println("viewshort ${webcodecs.errMsg(e)} need ${webcodecs.errNeeded(e)} given ${webcodecs.errGiven(e)}");
+    },
+    Result.Ok(_) => {
+      println("viewshort BAD");
+      return 1;
+    },
+  }
+  match pf.copyTo(packed, 1) {
+    Result.Err(e) => {
+      println("noplane ${webcodecs.errMsg(e)}");
+    },
+    Result.Ok(_) => {
+      println("noplane BAD");
+      return 1;
+    },
+  }
+  // THE POOL LAWS. Cleared frames of the stated packed shape; the
+  // acquire/release count; released twice refuses; the wrong pool
+  // refuses; close with frames outstanding names the count; the drop
+  // hook closes wholesale; a frame used after its pool closed refuses.
+  let mut pool = match webcodecs.newPool(8, 8, webcodecs.PixelFormat.Rgba) {
+    Result.Err(e) => {
+      println("pool refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(p) => p,
+  };
+  let fa = match pool.acquire() {
+    Result.Err(_) => return 1,
+    Result.Ok(f) => f,
+  };
+  let fb = match pool.acquire() {
+    Result.Err(_) => return 1,
+    Result.Ok(f) => f,
+  };
+  let cleared = Bytes.new(8 * 8 * 4, 7);
+  let cn = match fa.copyTo(cleared, 0) {
+    Result.Err(_) => return 1,
+    Result.Ok(bytes) => bytes,
+  };
+  println("pool held 2 stride ${fa.strideBytes(0)} cleared ${cn} byte0 ${cleared[0]} dims ${fa.width()}x${fa.height()}");
+  let r1 = match pool.release(fa) {
+    Result.Err(_) => return 1,
+    Result.Ok(k) => k,
+  };
+  match pool.release(fa) {
+    Result.Err(e) => {
+      println("re-release ${webcodecs.errMsg(e)}");
+    },
+    Result.Ok(_) => {
+      println("re-release BAD");
+      return 1;
+    },
+  }
+  let mut pool2 = match webcodecs.newPool(8, 8, webcodecs.PixelFormat.Rgba) {
+    Result.Err(_) => return 1,
+    Result.Ok(p) => p,
+  };
+  match pool2.release(fb) {
+    Result.Err(e) => {
+      println("wrongpool ${webcodecs.errMsg(e)}");
+    },
+    Result.Ok(_) => {
+      println("wrongpool BAD");
+      return 1;
+    },
+  }
+  match pool2.close() {
+    Result.Err(_) => {
+      println("pool2 close BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  let r2 = match pool.release(fb) {
+    Result.Err(_) => return 1,
+    Result.Ok(k) => k,
+  };
+  match pool.close() {
+    Result.Err(_) => {
+      println("pool close BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match pool.close() {
+    Result.Err(e) => {
+      println("re-close ${webcodecs.errMsg(e)}");
+    },
+    Result.Ok(_) => {
+      println("re-close BAD");
+      return 1;
+    },
+  }
+  println("released ${r1} then ${r2}");
+  // The strict close's named count: a pool holding a frame refuses it.
+  let mut pool3 = match webcodecs.newPool(8, 8, webcodecs.PixelFormat.Rgba) {
+    Result.Err(_) => return 1,
+    Result.Ok(p) => p,
+  };
+  let fc = match pool3.acquire() {
+    Result.Err(_) => return 1,
+    Result.Ok(f) => f,
+  };
+  match pool3.close() {
+    Result.Err(e) => {
+      println("strict ${webcodecs.errMsg(e)} at ${webcodecs.errPos(e)}");
+    },
+    Result.Ok(_) => {
+      println("strict BAD");
+      return 1;
+    },
+  }
+  let _ = pool3.release(fc);
+  match pool3.close() {
+    Result.Err(_) => {
+      println("pool3 close BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  // THE DROP LAW: the orphan helper's pool died holding its frame — the
+  // frame is dead with it (copy and release refuse), and the pool count
+  // is gone.
+  let orphan = orphanFrame();
+  match orphan.copyTo(cleared, 0) {
+    Result.Err(e) => {
+      println("orphan copy ${webcodecs.errMsg(e)}");
+    },
+    Result.Ok(_) => {
+      println("orphan copy BAD");
+      return 1;
+    },
+  }
+  // THE ENCODER LAWS. The recorded farm answers by name and canvas.
+  match webcodecs.newEncoder("/replay/absent", 64, 48) {
+    Result.Err(e) => {
+      println("absent ${webcodecs.errMsg(e)}");
+    },
+    Result.Ok(_) => {
+      println("absent BAD");
+      return 1;
+    },
+  }
+  match webcodecs.newEncoder("/replay/avc-baseline", 32, 24) {
+    Result.Err(e) => match e {
+      webcodecs.CodecErr.CanvasMismatch(w, h) => {
+        println("canvas ${w}x${h}");
+      },
+      _ => {
+        println("canvas BAD");
+        return 1;
+      },
+    },
+    Result.Ok(_) => {
+      println("canvas BAD");
+      return 1;
+    },
+  }
+  match webcodecs.newEncoder("/replay/avc-baseline", 0, 48) {
+    Result.Err(e) => {
+      println("baddims ${webcodecs.errMsg(e)}");
+    },
+    Result.Ok(_) => {
+      println("baddims BAD");
+      return 1;
+    },
+  }
+  let mut enc = match webcodecs.newEncoder("/replay/avc-baseline", 64, 48) {
+    Result.Err(e) => {
+      println("create refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(e) => e,
+  };
+  let ef = paintedFrame();
+  match enc.encode(ef, webcodecs.encodeOpts(true)) {
+    Result.Err(e) => {
+      println("encode0 refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(idx) => {
+      println("encode0 idx ${idx}");
+    },
+  }
+  // THE CANVAS LAW at the encode: a frame of another stated canvas
+  // refuses naming its numbers, before the host is called.
+  let odd = match webcodecs.makeFrame(
+    Bytes.new(32 * 24 * 4, 0),
+    webcodecs.layoutRgba(32, 24, 32 * 4),
+  ) {
+    Result.Err(_) => return 1,
+    Result.Ok(f) => f,
+  };
+  match enc.encode(odd, webcodecs.encodeOpts(false)) {
+    Result.Err(e) => match e {
+      webcodecs.CodecErr.CanvasMismatch(w, h) => {
+        println("framecanvas ${w}x${h}");
+      },
+      _ => {
+        println("framecanvas BAD");
+        return 1;
+      },
+    },
+    Result.Ok(_) => {
+      println("framecanvas BAD");
+      return 1;
+    },
+  }
+  match enc.encode(ef, webcodecs.encodeOpts(true)) {
+    Result.Err(e) => match e {
+      webcodecs.CodecErr.KeyMismatch(at) => {
+        println("keyflip at ${at}");
+      },
+      _ => {
+        println("keyflip BAD");
+        return 1;
+      },
+    },
+    Result.Ok(_) => {
+      println("keyflip BAD");
+      return 1;
+    },
+  }
+  match enc.encode(ef, webcodecs.encodeOpts(false)) {
+    Result.Err(e) => {
+      println("encode1 refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(idx) => {
+      println("encode1 idx ${idx}");
+    },
+  }
+  match enc.encode(ef, webcodecs.encodeOpts(false)) {
+    Result.Err(e) => {
+      println("encode2 refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(idx) => {
+      println("encode2 idx ${idx}");
+    },
+  }
+  match enc.encode(ef, webcodecs.encodeOpts(false)) {
+    Result.Err(e) => match e {
+      webcodecs.CodecErr.TranscriptEnd(at) => {
+        println("end at ${at}");
+      },
+      _ => {
+        println("end BAD");
+        return 1;
+      },
+    },
+    Result.Ok(_) => {
+      println("end BAD");
+      return 1;
+    },
+  }
+  let chunks = match enc.flush() {
+    Result.Err(e) => {
+      println("flush refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(cs) => cs,
+  };
+  if chunks.len() != 3 {
+    println("flush3 BAD");
+    return 1;
+  }
+  let c0ok = chunks[0].data == expectedChunk(0, true, 64, 48);
+  let c1ok = chunks[1].data == expectedChunk(1, false, 64, 48);
+  let c2ok = chunks[2].data == expectedChunk(2, false, 64, 48);
+  println("flush3 eq ${c0ok}${c1ok}${c2ok} c0 ${chunkFields(chunks[0])} c1 ${chunkFields(chunks[1])} c2 ${chunkFields(chunks[2])}");
+  let again = match enc.flush() {
+    Result.Err(_) => return 1,
+    Result.Ok(cs) => cs,
+  };
+  println("flush2 ${again.len()}");
+  // THE COPY-SHARE LAW: copies share the ONE encoder — the encode through
+  // the copy is the encode the original's flush answers.
+  let mut enc2 = match webcodecs.newEncoder("/replay/avc-main", 32, 24) {
+    Result.Err(_) => return 1,
+    Result.Ok(e) => e,
+  };
+  let mut enc2Copy = enc2;
+  let f32 = match webcodecs.makeFrame(
+    Bytes.new(32 * 24 * 4, 5),
+    webcodecs.layoutRgba(32, 24, 32 * 4),
+  ) {
+    Result.Err(_) => return 1,
+    Result.Ok(f) => f,
+  };
+  let shareIdx = match enc2Copy.encode(f32, webcodecs.encodeOpts(true)) {
+    Result.Err(_) => return 1,
+    Result.Ok(idx) => idx,
+  };
+  let shared = match enc2.flush() {
+    Result.Err(_) => return 1,
+    Result.Ok(cs) => cs,
+  };
+  println("share idx ${shareIdx} chunks ${shared.len()} c0 ${chunkFields(shared[0])}");
+  // THE RE-ARM LAW: the mid-encode drop freed the name — a fresh create
+  // re-arms the transcript from its first chunk.
+  encodeAndDrop();
+  let mut rearm = match webcodecs.newEncoder("/replay/avc-main", 32, 24) {
+    Result.Err(e) => {
+      println("rearm refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(e) => e,
+  };
+  let rearmF = match webcodecs.makeFrame(
+    Bytes.new(32 * 24 * 4, 6),
+    webcodecs.layoutRgba(32, 24, 32 * 4),
+  ) {
+    Result.Err(_) => return 1,
+    Result.Ok(f) => f,
+  };
+  let _ = rearm.encode(rearmF, webcodecs.encodeOpts(true));
+  let rearmChunks = match rearm.flush() {
+    Result.Err(_) => return 1,
+    Result.Ok(cs) => cs,
+  };
+  println("rearm ${rearmChunks.len()} c0 ${chunkFields(rearmChunks[0])}");
+  match enc.close() {
+    Result.Err(_) => {
+      println("enc close BAD");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  match enc.flush() {
+    Result.Err(e) => {
+      println("after-close ${webcodecs.errMsg(e)}");
+    },
+    Result.Ok(_) => {
+      println("after-close BAD");
+      return 1;
+    },
+  }
+  match enc.close() {
+    Result.Err(e) => {
+      println("re-close-enc ${webcodecs.errMsg(e)}");
+    },
+    Result.Ok(_) => {
+      println("re-close-enc BAD");
+      return 1;
+    },
+  }
+  0
+}
