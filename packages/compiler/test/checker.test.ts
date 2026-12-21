@@ -922,7 +922,7 @@ describe("operator/type mismatch matrix", () => {
     }
   });
 
-  it("rejects aggregate equality for structs, maps and enums", () => {
+  it("restricts aggregate equality: structs and enums compare, maps refuse", () => {
     const src = (expr: string) => `
       struct S { x: i32 }
       fn main() -> i32 {
@@ -930,25 +930,27 @@ describe("operator/type mismatch matrix", () => {
         return 0;
       }
     `;
+    // Structs and enums carry the structural law — the compiler synthesizes
+    // `Eq` on demand exactly as it synthesizes a Show printer, so a plain
+    // struct pair and an `Option` pair compare with no source impl. The
+    // synthesized walk, the map/set key walks and the operator dispatch are
+    // pinned end to end in the eq-cmp-synthesis suite. Maps keep the plain
+    // refusal — no hash-table equality. Arrays USED to sit in the refusal
+    // row too — `Array[T]` equality landed as a builtin structural law (the
+    // collection-equality suite pins it), so an i32 array pair compares.
     for (const expr of [
       "let s = S { x: 1 }; let t = S { x: 1 }; let _q = s == t",
-      "let m: Map[i32, i32] = Map.new(); let n: Map[i32, i32] = Map.new(); let _q = m == n",
       "let o = Some(1); let _q = o == None",
     ]) {
       const res = check(src(expr));
-      assert.equal(res.ok, false, expr);
-      // Structs and enums get the operator-dispatch message (they CAN have
-      // == through `impl Eq`); maps keep the plain comparison one. Arrays
-      // USED to sit in this row too — `Array[T]` equality landed as a
-      // builtin structural law (the collection-equality suite pins it), so
-      // an i32 array pair now compares.
-      assert.ok(
-        res.diagnostics.some(
-          (d) => d.message.includes("cannot compare") || d.message.includes("is not defined for"),
-        ),
-        `${expr}: ${JSON.stringify(res.diagnostics)}`,
-      );
+      assert.equal(res.ok, true, `${expr}: ${JSON.stringify(res.diagnostics)}`);
     }
+    const res = check(src("let m: Map[i32, i32] = Map.new(); let n: Map[i32, i32] = Map.new(); let _q = m == n"));
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("cannot compare")),
+      JSON.stringify(res.diagnostics),
+    );
   });
 
   it("requires bool operands for `!` and `&&` and a numeric for unary `-`", () => {

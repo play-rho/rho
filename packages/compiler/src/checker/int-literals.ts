@@ -13,11 +13,13 @@ import {
 // ----------------------------------------------------------------------
 
 /**
- * The first element type of `def` that does not support `==`, or undefined
- * when every element does. Equality is defined for non-unit primitives and,
- * recursively, for tuples whose elements all support it; struct/enum elements
- * are rejected even when an `impl Eq` exists (element comparisons inside a
- * synthesized tuple comparison are not wired for user impls).
+ * The first element type of `def` that does not support `==` through the
+ * BUILTIN tuple walk, or undefined when every element does. Equality is
+ * defined for non-unit primitives and, recursively, for tuples whose
+ * elements all support it; a struct/enum element is not answerable here —
+ * the operator law falls to the structural impl walk (each element
+ * dispatching through its own `Eq`, user or synthesized) and refuses with
+ * this element named when that walk cannot carry the tuple either.
  */
 export function firstUnsupportedTupleElem(def: StructDef): RhoType | undefined {
   for (const field of def.fields) {
@@ -38,8 +40,9 @@ export function firstUnsupportedTupleElem(def: StructDef): RhoType | undefined {
  * once for every structural carrier: non-unit primitives (string included),
  * `Bytes`, and recursively tuples, `Array[T]` and `[T; N]` whose elements all
  * support it. Struct/enum elements are refused even when an `impl Eq` exists
- * (element comparisons inside a synthesized comparison are not wired for
- * user impls — the tuple law's own boundary, mirrored here).
+ * — the collection walk compares elements inline with no per-element impl
+ * dispatch (the tuple takes the impl walk instead; arrays and fixed arrays
+ * keep the builtin-only law).
  */
 /**
  * The integer literal range law: the signed ranges, with no wrap window. A

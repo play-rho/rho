@@ -445,6 +445,21 @@ export class Checker {
    * reachability is the truth the set mirrors.
    */
   readonly showDefaults = new Set<string>();
+  /**
+   * The types whose `Eq` impl is a compiler-provided structural walk (see
+   * `ensureEqDefault`), keyed by the type's `typeName` spelling. The key
+   * law reads it: the user-`impl Eq` wall (E0231) must not fire for a
+   * synthesized walk — the table's field-walk hash and the synthesized
+   * equality agree by construction, and the set is how the two synthesis
+   * machines tell each other's impls from a user's.
+   */
+  readonly eqDefaults = new Set<string>();
+  /**
+   * The types whose `Cmp` impl is a compiler-provided structural walk (see
+   * `ensureCmpDefault`), keyed by the type's `typeName` spelling — the
+   * reachability truth editors read, as `showDefaults` is for printers.
+   */
+  readonly cmpDefaults = new Set<string>();
   /** The composite key walks (see `Checker.ensureKeyHelpers`), by boxed type name. */
   readonly keyHelpersMap = new Map<string, KeyHelperSet>();
   /** Fresh-local counter for the synthesized walk bodies (see `keyFresh`). */
@@ -1254,6 +1269,29 @@ export interface Checker {
   buildKeyCloneEnumDecl(box: EnumType, name: string): FnDecl;
   keyCall(callee: string | Expr, args: Expr[]): Expr;
   structLitFor(def: StructDef, value: (f: { name: string; type: RhoType }) => Expr): Expr;
+  canEq(type: RhoType, visiting: Set<string>): boolean;
+  canCmp(type: RhoType, visiting: Set<string>): boolean;
+  firstEqRefusal(
+    type: StructType | EnumType,
+  ): { member: string; memberType: RhoType; variant: boolean } | undefined;
+  firstCmpRefusal(
+    type: StructType | EnumType,
+  ): { member: string; memberType: RhoType; variant: boolean } | undefined;
+  ensureEqDefault(type: RhoType, span: Span): FnSignature | undefined;
+  ensureCmpDefault(type: RhoType, span: Span): FnSignature | undefined;
+  eqWalkParam(type: RhoType, name: string): Param;
+  eqWalkDecl(name: string, type: RhoType, ret: "bool" | "i32", tail: Expr): FnDecl;
+  eqBin(a: Expr, b: Expr): Expr;
+  ltBin(a: Expr, b: Expr): Expr;
+  andBin(a: Expr, b: Expr): Expr;
+  cmpStep(a: Expr, b: Expr, rest: Expr): Expr;
+  cmpChain(members: [Expr, Expr][]): Expr;
+  eqChain(pairs: [Expr, Expr][]): Expr;
+  buildEqDecl(type: StructType | EnumType, mangled: string): FnDecl;
+  buildCmpDecl(type: StructType | EnumType, mangled: string): FnDecl;
+  enumEqTail(type: EnumType, self: Expr, other: Expr): Expr;
+  enumCmpTail(type: EnumType, self: Expr, other: Expr): Expr;
+  eqTypeExprFor(type: RhoType): TypeExpr;
   toJsonTraitInfo(): { name: string; jsonType: RhoType } | undefined;
   fromJsonTraitInfo(): { name: string; jsonType: RhoType; jerrType: RhoType } | undefined;
   jsonShapeEnum(type: RhoType): EnumType | undefined;

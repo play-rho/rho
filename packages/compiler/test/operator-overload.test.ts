@@ -517,19 +517,35 @@ describe("operator overloading: Cmp", () => {
     );
   });
 
-  it("keeps tuples equality-only: ordering on a tuple is rejected", () => {
-    expectError(
+  it("orders tuples lexicographically through the synthesized walk", async () => {
+    await runMain(
       `
       fn main() -> i32 {
         let a = (1, 2);
-        let b = (3, 4);
+        let b = (1, 3);
         if a < b {
           return 1;
         }
         return 0;
       }
     `,
-      "cannot compare values of type '(i32, i32)' and '(i32, i32)' with '<'",
+      1,
+    );
+  });
+
+  it("rejects ordering on a tuple whose element cannot order", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let a = (1, "a");
+        let b = (2, "b");
+        if a < b {
+          return 1;
+        }
+        return 0;
+      }
+    `,
+      "cannot compare values of type '(i32, string)' and '(i32, string)' with '<'",
     );
   });
 
@@ -858,8 +874,11 @@ describe("operator overloading: rejections", () => {
     );
   });
 
-  it("reports ordering on a type without 'impl Cmp'", () => {
-    expectError(
+  it("orders a struct with a user Eq impl through the synthesized Cmp", async () => {
+    // Eq and Cmp synthesize independently: a user `impl Eq` replaces the
+    // equality walk only — the ordering law still materializes when every
+    // field can order.
+    await runMain(
       `
       struct Vec2 { x: i32, y: i32 }
       impl Eq for Vec2 {
@@ -867,14 +886,31 @@ describe("operator overloading: rejections", () => {
       }
       fn main() -> i32 {
         let a = Vec2 { x: 1, y: 1 };
-        let b = Vec2 { x: 2, y: 2 };
+        let b = Vec2 { x: 1, y: 2 };
         if a < b {
           return 1;
         }
         return 0;
       }
     `,
-      "operator '<' is not defined for 'Vec2'; write 'impl Cmp for Vec2'",
+      1,
+    );
+  });
+
+  it("reports ordering on a struct whose field cannot order, naming the field", () => {
+    expectError(
+      `
+      struct Vec2 { x: i32, label: string }
+      fn main() -> i32 {
+        let a = Vec2 { x: 1, label: "a" };
+        let b = Vec2 { x: 2, label: "b" };
+        if a < b {
+          return 1;
+        }
+        return 0;
+      }
+    `,
+      "field 'label' of type 'string' does not support ordering",
     );
   });
 

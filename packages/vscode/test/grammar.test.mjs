@@ -36,7 +36,7 @@ const wordsIn = (text) => [...new Set(text.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [
 const KEYWORD_KINDS = new Set([
   "Fn", "Let", "Mut", "Struct", "Enum", "Match", "If", "Else", "While", "Loop",
   "Return", "Break", "Continue", "Pub", "Import", "Const", "Trait", "Impl",
-  "For", "As", "Dyn",
+  "For", "As", "Dyn", "Derive",
 ]);
 
 describe("VS Code extension manifest and grammar", () => {

@@ -55,6 +55,7 @@ import {
 import { closeAfter, openBrackets, tokenCountBefore } from "./completion.js";
 import {
   baseTypeName,
+  eqCmpDefaultHover,
   hoverForConstructorSugar,
   hoverForFloatMethod,
   receiverOfRhoType,
@@ -1016,6 +1017,11 @@ function methodHoverOf(
         range,
       };
     }
+    // The structural walk the checker materialized for this type (a compare
+    // site, a `T: Eq`/`T: Cmp` bound) is the impl the editor shows for
+    // `eq`/`cmp` — the same truth the completions read.
+    const eqCmp = eqCmpDefaultHover(doc, receiver, methodName, range);
+    if (eqCmp !== null) return eqCmp;
     // No source impl answered: the printer the checker materialized for
     // this type (a print site, a `T: Show` bound, a dyn cast) is the impl
     // the editor shows — the same truth the `show` completion reads.

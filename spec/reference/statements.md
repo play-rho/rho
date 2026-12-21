@@ -189,31 +189,43 @@ by zero traps at run time.
 
 - `==` and `!=` compare two values of the same comparable type: the numeric types
   (one width after the widening — a `byte` count meets an `i32` index as `i32`),
-  `byte`, `char`, `bool` and `string`; a user struct or enum with an
-  `impl Eq`, the generics
+  `byte`, `char`, `bool` and `string`; a user struct or enum — every composite
+  whose members themselves carry the law does, through the structural impl the
+  compiler synthesizes on demand exactly as it synthesizes a Show printer
+  (`Option` and `Result` included, the inline and value layouts with them; a
+  member with no `Eq` — a map, a set, a function value, `Weak`, `V128`, `unit` —
+  refuses the owner's `==` naming the member, and a user `impl Eq` written
+  anywhere in the module replaces the walk outright, the generics
   section's operator traits); tuples whose every element type supports it — element-wise,
-  recursing through nested tuples, with string elements compared by content; and
+  recursing through nested tuples, with string elements compared by content, and
+  an element carrying an `Eq` impl (user or synthesized) dispatching to it; and
   the builtin structural collections under the same element law — `Array[T]`,
-  `[T; N]`, `Bytes` and `Slice[T]` (below). `unit`, function values and the remaining aggregates
-  (`Option`, maps, sets, and structs/enums without an `Eq` impl) cannot be compared.
+  `[T; N]`, `Bytes` and `Slice[T]` (below). `unit`, function values and the remaining
+  aggregates (maps and sets) cannot be compared.
   Array equality is element-wise after a length gate (unequal lengths answer false
   without touching an element), recursing through nested arrays and tuples;
   `[T; N]` compares member-wise (no loop: the length is part of the type); `Bytes`
   compares bytewise; a `Slice[T]` compares the two windows under the types
   section's slice law (a length gate, then the element walk through each view's own
-  bounds check). An element type that itself does not support `==` — a struct
-  or enum, even one with an `impl Eq` — refuses at compile time with the tuple
-  wording's own message: element comparisons inside a synthesized comparison are
-  not wired for user impls, the tuple law's boundary, mirrored for the collections.
+  bounds check). An element type that itself supports no form of `==` refuses at
+  compile time with the tuple wording's own message; a struct/enum element inside
+  an `Array[T]` still refuses even when the element carries an `impl Eq` — the
+  collection walk compares elements inline, and user-impl dispatch is not wired
+  into it (the tuple law's boundary, mirrored for the collections).
 - `<` and friends need two numeric values of one width (the widening above makes
   `byte < i32` and `i32 < i64` well-formed), two `char`s, two `Bytes`
-  buffers, or two values of a user struct/enum with an `impl Cmp`
-  (the generics section) — the user-type
-  operator compares the impl method's i32 result against zero. On `Bytes` the comparison
+  buffers, or two values of a user struct/enum (or a tuple) whose members
+  themselves can order — through an `impl Cmp` or the synthesized structural
+  walk, lexicographic in declaration order, enums by tag then payload; the
+  user-type operator compares the impl method's i32 result against zero, and a
+  member that cannot order (`Array[T]`, a string — strings order with
+  `text.compare`, a `bool`) refuses the owner's `<` naming the member. A type
+  may carry `Eq` without `Cmp` (a struct with an array field compares and does
+  not order); never the reverse. On `Bytes` the comparison
   is the builtin lexicographic byte order: the first differing byte decides by its
   unsigned value, and a prefix tie orders the shorter buffer first — the standard
-  byte-string order, the content law `==` spells bytewise. `Array[T]`, `[T; N]`,
-  `Slice[T]` and tuples cannot be ordered; spell out the element comparison you
+  byte-string order, the content law `==` spells bytewise. `Array[T]`, `[T; N]`
+  and `Slice[T]` cannot be ordered; spell out the element comparison you
   need.
 - `+` concatenates two strings as well as adding numbers; `"a" + 1` is an error that
   points at interpolation instead.

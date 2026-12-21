@@ -1,0 +1,100 @@
+// title: examples — synthesized Eq and Cmp
+//
+// In-code pins for the synthesized-Eq/Cmp example: each suite check
+// replicates the example's computation and holds it to the exact value the
+// example answers (and, where it prints, the exact lines it writes).
+
+import "std/test";
+
+// --- 86-eq-cmp.rho: the structural walks, member-wise and lexicographic ---
+
+struct PointEx86 {
+  x: i32,
+  y: i32,
+}
+
+enum ShapeEx86 {
+  Circle(i32),
+  Square(i32, i32),
+  Dot,
+}
+
+fn eqCmpEx86() -> i32 {
+  let mut hits = 0;
+  let a = PointEx86 { x: 1, y: 2 };
+  let b = PointEx86 { x: 1, y: 2 };
+  let c = PointEx86 { x: 1, y: 3 };
+  if a == b { hits += 1; }
+  if a != c { hits += 1; }
+  if a < c { hits += 1; }
+  let tall = PointEx86 { x: 2, y: 0 };
+  let wide = PointEx86 { x: 1, y: 9 };
+  if tall > wide { hits += 1; }
+  if ShapeEx86.Circle(3) < ShapeEx86.Square(0, 0) { hits += 1; }
+  if ShapeEx86.Circle(1) < ShapeEx86.Circle(2) { hits += 1; }
+  if ShapeEx86.Dot == ShapeEx86.Dot { hits += 1; }
+  return hits;
+}
+
+// --- 86-eq-cmp.rho: the map key law and == agree ---
+
+fn keyAgreementEx86() -> i32 {
+  let mut areas: Map[ShapeEx86, i32] = Map.new();
+  areas.set(ShapeEx86.Circle(5), 75);
+  let probe = ShapeEx86.Circle(5);
+  let twin = ShapeEx86.Circle(5);
+  let mut hits = 0;
+  if probe == twin { hits += 1; }
+  if areas.has(probe) { hits += 1; }
+  return hits + areas.get(probe).unwrapOr(0);
+}
+
+// --- 86-eq-cmp.rho: the exact printed lines ---
+
+fn printedLinesEx86() -> string {
+  let a = PointEx86 { x: 1, y: 2 };
+  let b = PointEx86 { x: 1, y: 2 };
+  let c = PointEx86 { x: 1, y: 3 };
+  let tall = PointEx86 { x: 2, y: 0 };
+  let wide = PointEx86 { x: 1, y: 9 };
+  let cir3 = ShapeEx86.Circle(3);
+  let sq0 = ShapeEx86.Square(0, 0);
+  let cir1 = ShapeEx86.Circle(1);
+  let cir2 = ShapeEx86.Circle(2);
+  let dot = ShapeEx86.Dot;
+  let mut areas: Map[ShapeEx86, i32] = Map.new();
+  areas.set(ShapeEx86.Circle(5), 75);
+  let probe = ShapeEx86.Circle(5);
+  let mut out = "";
+  out += "${a == b}\n";
+  out += "${a != c}\n";
+  out += "${a < c}\n";
+  out += "${tall > wide}\n";
+  out += "${cir3 < sq0}\n";
+  out += "${cir1 < cir2}\n";
+  out += "${dot == dot}\n";
+  out += "${areas.get(probe)}\n";
+  out += "${probe == cir5()}";
+  out
+}
+
+fn cir5() -> ShapeEx86 {
+  ShapeEx86.Circle(5)
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  s.eqI32("86-eq-cmp: seven structural answers", 7, eqCmpEx86());
+
+  s.eqI32("86-eq-cmp: key agreement (equal + hit + 75)", 77, keyAgreementEx86());
+
+  s.eqStr(
+    "86-eq-cmp: printed lines",
+    "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nSome(75)\ntrue",
+    printedLinesEx86(),
+  );
+
+  println(s.report());
+  s.exitCode()
+}
