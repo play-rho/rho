@@ -433,6 +433,10 @@ describe("rho doc: a project", () => {
           "/// The renderer's version contract.",
           "pub const VERSION: i32 = 3;",
           "",
+          "/// The version's doubles, as an aggregate constant and a constant expression.",
+          "pub const LIMITS: Array[i32] = [1, 2, 3];",
+          "pub const DOUBLE: i32 = VERSION * 2;",
+          "",
           "struct Internal {",
           "  hidden: i32,",
           "}",
@@ -458,7 +462,12 @@ describe("rho doc: a project", () => {
       assert.ok(out.includes("## Traits"), out);
       assert.ok(out.includes("```rho\npub trait Render\n```"), out);
       assert.ok(out.includes("## Constants"), out);
-      assert.ok(out.includes("```rho\npub const VERSION: i32\n```"), out);
+      assert.ok(out.includes("```rho\npub const VERSION: i32 = 3\n```"), out);
+      // The aggregate family's contract lines carry the initializer's own
+      // value — the literal spelling, or the constant expression the checker
+      // folds once.
+      assert.ok(out.includes("```rho\npub const LIMITS: Array[i32] = [1, 2, 3]\n```"), out);
+      assert.ok(out.includes("```rho\npub const DOUBLE: i32 = VERSION * 2\n```"), out);
       // Descriptions ride the /// runs; a non-pub item is not the API, and
       // impls stay listed as before.
       assert.ok(out.includes("A point on the plane."), out);

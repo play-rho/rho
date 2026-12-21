@@ -458,6 +458,13 @@ export interface EmitReport {
   /** Distinct string literals and their total weight in the static data. */
   stringPoolEntries: number;
   stringPoolBytes: number;
+  /**
+   * The aggregate-constant pool's total weight when the program mentions at
+   * least one heap-shaped `const` (an `Array`, a heap struct or tuple, a
+   * boxed enum): the one static segment those objects ride, 8-aligned above
+   * the string pool. Absent on every other build.
+   */
+  constPoolBytes?: number;
   /** The module's imports, in section order, as `module.name`. */
   imports: string[];
   /** Reachable extern declarations that became imports (IR names, in order). */

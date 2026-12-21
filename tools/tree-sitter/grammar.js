@@ -200,12 +200,34 @@ module.exports = grammar({
 
     _const_literal: ($) =>
       choice(
-        seq(optional("-"), $.integer_literal),
-        seq(optional("-"), $.float_literal),
+        // The signed scalar spellings take the const-literal parse over the
+        // unary-minus expression path (a leading `-` on a number literal is
+        // the literal; `-N` over a constant name rides the expression rule).
+        prec(1, seq(optional("-"), $.integer_literal)),
+        prec(1, seq(optional("-"), $.float_literal)),
         $.string_literal,
         $.bytes_literal,
         $.char_literal,
         $.boolean_literal,
+        $._const_value_expression,
+      ),
+
+    // The aggregate-constant families: an array, struct, enum-variant or
+    // tuple literal (nested — the members are full expressions), a bare
+    // constant reference, and the constant-expression forms (unary minus,
+    // the arithmetic/bitwise operators, a numeric cast). The checker holds
+    // the initializer to the compile-time law; the grammar only needs to
+    // parse what valid modules write.
+    _const_value_expression: ($) =>
+      choice(
+        $.identifier,
+        $.array_literal,
+        $.struct_literal,
+        $.tuple_expression,
+        $.call_expression,
+        $.unary_expression,
+        $.binary_expression,
+        $.cast_expression,
       ),
 
     extern_declaration: ($) =>

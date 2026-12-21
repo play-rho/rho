@@ -137,20 +137,23 @@ describe("consts: grammar and refusals, exactly worded", () => {
     );
   });
 
-  it("a computed initializer is E0217, naming the inlining law", () => {
+  it("a non-literal, non-constant-expression initializer is E0217, naming the law", () => {
     expectDiag(
       "fn one() -> i32 { 1 }\nconst X: i32 = one();\nfn main() -> i32 { 0 }\n",
-      "constant initializer must be a literal — a number, bool, char or string literal, or a number with a leading '-' (E0217); a constant is inlined at every use site, so a computed value needs a zero-arg function or a local binding",
+      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0217); a computed value needs a zero-arg function or a local binding",
       "E0217",
     );
-    expectDiag(
-      "const X: i32 = 1 + 2;\nfn main() -> i32 { 0 }\n",
-      "constant initializer must be a literal — a number, bool, char or string literal, or a number with a leading '-' (E0217); a constant is inlined at every use site, so a computed value needs a zero-arg function or a local binding",
-      "E0217",
-    );
+    // A unit initializer names no value; `N > 2` names a condition, not the
+    // value answer the constant law accepts (comparisons are not constant
+    // forms — the fold refuses them with this same message).
     expectDiag(
       "const X: i32 = ();\nfn main() -> i32 { 0 }\n",
-      "constant initializer must be a literal — a number, bool, char or string literal, or a number with a leading '-' (E0217); a constant is inlined at every use site, so a computed value needs a zero-arg function or a local binding",
+      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0217); a computed value needs a zero-arg function or a local binding",
+      "E0217",
+    );
+    expectDiag(
+      "const N: i32 = 2;\nconst X: bool = N > 2;\nfn main() -> i32 { 0 }\n",
+      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0217); a computed value needs a zero-arg function or a local binding",
       "E0217",
     );
   });
@@ -268,5 +271,174 @@ describe("consts: formatter", () => {
     assert.equal(format(once), once, "fmt-of-fmt idempotent");
     const result = compile(once);
     assert.equal(result.ok, true);
+  });
+});
+
+describe("consts: aggregate literals become compile-time values", () => {
+  expectMain(
+    [
+      "struct Ranges { lo: Array[i32], hi: Array[i32] }",
+      "enum Tag { Word(i32), Sep }",
+      "const TABLE: Array[i32] = [10, 20, 30];",
+      "const WORDS: Array[string] = [\"alpha\", \"beta\"];",
+      "const SPANS: Ranges = Ranges { lo: [1, 5], hi: [2, 9] };",
+      "const PAIR: (i32, string) = (7, \"tup\");",
+      "const MARK: Tag = Tag.Word(42);",
+      "const NESTED: Array[Array[i32]] = [[1, 2], [3, 4, 5]];",
+      "const FIX: [i32; 3] = [8, 8, 8];",
+      "fn take(xs: Array[i32]) -> i32 {",
+      "  let mut s = 0;",
+      "  for v in xs { s += v; }",
+      "  s",
+      "}",
+      "fn main() -> i32 {",
+      "  let mut sum = 0;",
+      "  for v in TABLE { sum += v; }",
+      "  let mut bad = 0;",
+      "  if sum != 60 { bad += 1; }",
+      "  if take(TABLE) != 60 { bad += 2; }",
+      "  if WORDS[1] != \"beta\" { bad += 4; }",
+      "  if SPANS.lo[1] + SPANS.hi[1] != 14 { bad += 8; }",
+      "  if PAIR.0 != 7 || PAIR.1 != \"tup\" { bad += 16; }",
+      "  let tag = match MARK { Tag.Word(n) => n, Tag.Sep => 0 };",
+      "  if tag != 42 { bad += 32; }",
+      "  let mut flat = 0;",
+      "  for row in NESTED { for v in row { flat += v; } }",
+      "  if flat != 15 { bad += 64; }",
+      "  if FIX[0] + FIX[1] + FIX[2] != 24 { bad += 128; }",
+      "  bad",
+      "}",
+      "",
+    ].join("\n"),
+    0,
+  );
+
+  expectMain(
+    "const N: i32 = 5;\nconst M: i32 = N * 2 + 1;\nconst NEG: i32 = -N;\nconst SHIFT: i32 = 1 << N;\nconst MASK: i32 = 0xFF & (3 | 4);\nconst BIG: i64 = 9000000000i64 * 2;\nconst RATIO: f64 = 1.5 * 2.0;\nconst HALF: f32 = (1.0f32 / 4.0f32) as f32;\nconst WRAP: byte = (200 + 100) as byte;\nconst SAT: i32 = (3.9e10) as i32;\nconst CODE: char = (65 as byte) as char;\nfn main() -> i32 {\n  let mut bad = 0;\n  if M != 11 { bad += 1; }\n  if NEG != -5 { bad += 2; }\n  if SHIFT != 32 { bad += 4; }\n  if MASK != 7 { bad += 8; }\n  if BIG != 18000000000i64 { bad += 16; }\n  if RATIO != 3.0 { bad += 32; }\n  if HALF != 0.25f32 { bad += 64; }\n  if (WRAP as i32) != 44 { bad += 128; }\n  if SAT != 2147483647 { bad += 256; }\n  if CODE != 'A' { bad += 512; }\n  bad\n}\n",
+    0,
+  );
+
+  expectMain(
+    // A closure body mentions the constants: the hoisted body reads the same
+    // static object, no per-closure copy exists.
+    "const BASE: i32 = 100;\nconst STEPS: Array[i32] = [1, 2, 3];\nfn main() -> i32 {\n  let f = fn(x: i32) -> i32 { x + BASE + STEPS[2] };\n  let g = fn() -> i32 { take() };\n  f(0) + g()\n}\nfn take() -> i32 {\n  let h = fn() -> i32 { STEPS[0] };\n  h()\n}\n",
+    104,
+  );
+
+  it("an aggregate const mention allocates nothing", async () => {
+    const { value, liveObjects } = await runMain(
+      "const T: Array[i32] = [7, 8, 9];\nfn read(xs: Array[i32]) -> i32 { xs[0] + xs[1] + xs[2] }\nfn main() -> i32 {\n  let mut s = 0;\n  let mut i = 0;\n  while i < 50 { s += read(T) + T[1]; i += 1; }\n  s\n}\n",
+    );
+    assert.equal(value, 50 * 32);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("an unused aggregate constant costs no segment", async () => {
+    const without = compile("fn main() -> i32 { 0 }\n");
+    const withUnused = compile("const UNUSED: Array[i32] = [1, 2, 3];\nfn main() -> i32 { 0 }\n");
+    assert.equal(without.ok, true);
+    assert.equal(withUnused.ok, true);
+    // The mention-free build carries no const pool: the same bytes the
+    // no-const program builds.
+    assert.equal(withUnused.wasm!.length, without.wasm!.length);
+  });
+
+  it("a grow through an alias leaves the constant's own data untouched", async () => {
+    const { value, liveObjects } = await runMain(
+      "const T: Array[i32] = [1, 2];\nfn main() -> i32 {\n  let mut a = T;\n  a.push(3);\n  a.push(4);\n  let mut fresh: Array[i32] = Array.new();\n  fresh.push(50);\n  fresh.push(60);\n  T[0] * 1000 + T[1] * 100 + a[2] * 10 + (fresh[0] + fresh[1]) / 10\n}\n",
+    );
+    // T reads [1, 2] (1000 + 200), the alias grew its own tail (3 -> 30),
+    // and a fresh same-shape allocation answers with its own buffer (110/10
+    // = 11) — the grow recycled no static byte.
+    assert.equal(value, 1241);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("an element write through an alias lands in the shared object", async () => {
+    // The alias is an ordinary binding over the constant's static object:
+    // the store reaches the one object, so the constant's own reads see it
+    // too — the same law two heap bindings share. A value-shaped constant
+    // (a fixed array) copies instead, and its writes stay in the alias.
+    const { value, liveObjects } = await runMain(
+      "const T: Array[i32] = [1, 2];\nfn main() -> i32 {\n  let mut a = T;\n  a[0] = 9;\n  T[0] * 10 + a[1]\n}\n",
+    );
+    assert.equal(value, 92);
+    assert.equal(liveObjects, 0);
+  });
+});
+
+describe("consts: the constant law's refusals, exactly worded", () => {
+  it("a write through a constant refuses — the name is not a place", () => {
+    expectDiag(
+      "const T: Array[i32] = [1];\nfn main() -> i32 { T[0] = 5; 0 }\n",
+      "receiver of an index write must be a mutable place: 'T' is a constant — constants are not addressable for writing — bind it first ('let mut a = T; a[i] = v;')",
+      "E0218",
+    );
+    expectDiag(
+      "struct P { x: i32 }\nconst O: P = P { x: 1 };\nfn main() -> i32 { O.x = 2; 0 }\n",
+      "cannot assign to a field of 'O': 'O' is a constant — constants are not addressable for writing — bind it first ('let mut p = O; ...')",
+      "E0218",
+    );
+    expectDiag(
+      "const T: Array[i32] = [1];\nfn main() -> i32 { T = [2]; 0 }\n",
+      "cannot assign to 'T': 'T' is a constant — constants are not addressable for writing; bind the value to a 'let mut' first",
+      "E0200",
+    );
+  });
+
+  it("a mutator through a constant refuses — the write would reach the shared object", () => {
+    expectDiag(
+      "const T: Array[i32] = [1];\nfn main() -> i32 { T.push(2); 0 }\n",
+      "receiver of a mut call must be a mutable place: 'T' is a constant — constants are not addressable for writing, and 'push' writes through the caller's object — bind it first ('let mut c = T; c.push();')",
+      "E0218",
+    );
+  });
+
+  it("a constant initializer's division by zero names the compile-time trap", () => {
+    expectDiag(
+      "const Z: i32 = 0;\nconst X: i32 = 5 / Z;\nfn main() -> i32 { 0 }\n",
+      "constant initializer's '/' divides by zero — the value must be computable at compile time, and there is no runtime to trap in (E0217)",
+      "E0217",
+    );
+    expectDiag(
+      "const Z: i64 = 0i64;\nconst X: i64 = 5i64 % Z;\nfn main() -> i32 { 0 }\n",
+      "constant initializer's '%' divides by zero — the value must be computable at compile time, and there is no runtime to trap in (E0217)",
+      "E0217",
+    );
+  });
+
+  it("an aggregate alias and a comparison are not constant forms", () => {
+    expectDiag(
+      "const T: Array[i32] = [1];\nconst U: Array[i32] = T;\nfn main() -> i32 { 0 }\n",
+      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0217); a computed value needs a zero-arg function or a local binding",
+      "E0217",
+    );
+  });
+
+  it("a constant expression's type mismatch names the annotation", () => {
+    expectDiag(
+      "const N: i32 = 5;\nconst M: f64 = N * 2;\nfn main() -> i32 { 0 }\n",
+      "constant 'M': expected 'f64', found 'i32'",
+      "E0200",
+    );
+  });
+});
+
+describe("consts: modules read aggregate constants", () => {
+  const rootDir = join(import.meta.dirname, "../../../..");
+
+  it("an imported module's pub aggregate const reads through the qualified name", async () => {
+    const main =
+      'import "tables";\n\nfn main() -> i32 {\n  let mut s = 0;\n  for v in tables.TABLE { s += v; }\n  let f = fn(x: i32) -> i32 { x + tables.BONUS };\n  if f(s) != 99 { return 1; }\n  0\n}\n';
+    const lib =
+      "pub const TABLE: Array[i32] = [11, 22, 33];\npub const BONUS: i32 = 33;\n";
+    const pc = compileProject(main, {
+      path: "main.rho",
+      resolve: (p: string) => (p === "tables.rho" ? lib : null),
+    });
+    assert.equal(pc.result.ok, true, JSON.stringify(pc.result.diagnostics));
+    const instance = await instantiateRho(pc.result.wasm!.slice(), () => {});
+    assert.equal((instance.exports["main"] as () => number)(), 0);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 });
