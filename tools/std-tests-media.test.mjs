@@ -724,6 +724,11 @@ describe("audio/video", () => {
       "y5 err frame out of range",
       "empty=0 score=0.0",
       "y0 err frame out of range",
+      // The chroma geometry law (the stdedge8 round): ceil(w/2) by
+      // ceil(h/2) — zero at the degenerate 0x0, and exactly the length
+      // the parsed streams' own u planes carry.
+      "chroma c00=0 c11=1 c44=4 c75=12 c93=10",
+      "chromatie s1=true s4=true",
       "err not a y4m file@0",
       "err missing width param@18",
       "err missing height param@18",

@@ -36,6 +36,11 @@ fn offsetEq(word: string, base: string, shift: i32) -> bool {
 }
 
 fn main() -> i32 {
+  // The hyphenmins the break law rides: a legal break leaves at least
+  // leftMin letters before the hyphen and rightMin after — the floor
+  // every `none` line below sits under (a single-letter word, a
+  // four-letter run).
+  println("mins left=${hyphen.leftMin()} right=${hyphen.rightMin()}");
   // Words hyphenation cannot touch: the empty word, one below the
   // leftMin + rightMin floor (a single letter, a four-letter run), and
   // one with no letters at all.

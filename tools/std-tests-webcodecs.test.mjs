@@ -145,6 +145,13 @@ describe("std/webcodecs", () => {
     assert.deepEqual(stdout.text.split("\n"), [
       "rgba 64x48 copied 12288 b0 0 b4 4 lastrow 235 padgone 5",
       "i420 8x8 p0 64 p1 16 p2 16 y6 12 u1 201 v1 101 stride0 8 stride1 4",
+      // The bgra stated-layout law (the stdedge8 round): the rgba law
+      // with the packed byte order the only difference — byte 0 blue,
+      // byte 2 red — and layoutBytes' needed counts (bgra needs what
+      // rgba needs, a slack stride counts every row but the last, the
+      // odd 5x3 i420 rides the rounded-up chroma geometry).
+      "bgra 2x2 b0 11 b1 22 b2 33 b3 44 b4 55",
+      "bytes rgba 12288 bgra 12288 slack 14356 odd420 27",
       "short not enough bytes need 96 given 95",
       "stride not enough bytes need 16 given 12",
       "packeduv invalid request",
@@ -174,14 +181,15 @@ describe("std/webcodecs", () => {
       "re-close-enc dead handle",
       "",
     ]);
-    // The lifetime law from the host side, exact: twenty objects issued
-    // (8 standalone frames, 4 pools, 4 acquired frames, 4 encoders) and
-    // twenty released — the explicit closes, the three releases, the
-    // orphan pool's wholesale close taking its held frame, the
-    // mid-encode drop releasing its encoder, and the run's end taking the
-    // rest. The recorded chunks decode through the real codec (the
-    // byte-equal pins in the driver) — the recording honest end to end.
-    assert.deepEqual(counts(), { created: 20, released: 20 });
+    // The lifetime law from the host side, exact: twenty-one objects
+    // issued (9 standalone frames, 4 pools, 4 acquired frames, 4
+    // encoders) and twenty-one released — the explicit closes, the three
+    // releases, the orphan pool's wholesale close taking its held frame,
+    // the mid-encode drop releasing its encoder, and the run's end
+    // taking the rest. The recorded chunks decode through the real codec
+    // (the byte-equal pins in the driver) — the recording honest end to
+    // end.
+    assert.deepEqual(counts(), { created: 21, released: 21 });
   });
 
   it("a webcodecs module declares the fifteen externs under the qualified field spellings", async () => {

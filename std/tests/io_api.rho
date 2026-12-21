@@ -25,6 +25,27 @@ fn readL(v: Result[i64, io.IoErr]) -> string {
   }
 }
 
+// The bytes [b0, b0+n) — the pull fixtures' spelling.
+fn mkBytes(xs: Array[i32]) -> Bytes {
+  let mut b = Bytes.new();
+  for i in 0..xs.len() {
+    b.push(xs[i]);
+  }
+  b
+}
+
+// A Bytes run as its comma-free decimal list (the pull fixtures' show).
+fn showBytes(b: Bytes) -> string {
+  let mut out = "";
+  for i in 0..b.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${b[i]}";
+  }
+  out
+}
+
 fn main() -> i32 {
   // Every width, written through the Writer in LE and BE spellings,
   // hex-printed, then read back in order through the Reader.
@@ -180,6 +201,75 @@ fn main() -> i32 {
   match r9.readAll() {
     Result.Ok(x) => println("twin=${x.len()}"),
     Result.Err(e) => println("twin=BAD ${io.errMsg(e)}"),
+  }
+  // overFill: the PULL reader — every shortfall asks `fill` for what it
+  // still needs, a short chunk is buffered (never lost), the end is the
+  // pull's own empty answer. The pull here serves 3 bytes then 2 then
+  // empty; the asks line pins the still-needed counts (4, then 1 — the
+  // second pull overshot, so the buffer held the 5th byte for the next
+  // read).
+  let chunksA: Array[Bytes] = [mkBytes([1, 2, 3]), mkBytes([4, 5]), Bytes.new()];
+  let mut ia = 0;
+  let mut asksA = "";
+  let mut rA = io.overFill(fn(m: i32) -> Bytes {
+    asksA += "${m},";
+    let out = chunksA[ia];
+    ia += 1;
+    out
+  });
+  match rA.read(4) {
+    Result.Ok(Option.Some(x)) => println("fill=${showBytes(x)} asks=${asksA} pos=${rA.position()} left=${rA.remaining()}"),
+    Result.Ok(Option.None) => println("fill=END asks=${asksA}"),
+    Result.Err(e) => println("fill=BAD ${io.errMsg(e)}"),
+  }
+  match rA.readByte() {
+    Result.Ok(x) => println("fillb=${x} exhausted=${rA.exhausted()} asks=${asksA}"),
+    Result.Err(e) => println("fillb=BAD ${io.errMsg(e)}"),
+  }
+  match rA.read(1) {
+    Result.Ok(Option.Some(_)) => println("fillend=BAD"),
+    Result.Ok(Option.None) => println("fillend=None"),
+    Result.Err(e) => println("fillend=BAD ${io.errMsg(e)}"),
+  }
+  // A TRUNCATED stream keeps what it pulled: the read that outran the
+  // source refuses at the asking position, the pulled bytes stay
+  // buffered for the next read, and the end latches only through the
+  // pull's empty answer.
+  let chunksB: Array[Bytes] = [mkBytes([1, 2]), Bytes.new()];
+  let mut ib = 0;
+  let mut asksB = "";
+  let mut rB = io.overFill(fn(m: i32) -> Bytes {
+    asksB += "${m},";
+    let out = chunksB[ib];
+    ib += 1;
+    out
+  });
+  match rB.read(4) {
+    Result.Err(e) => println("ftrunc=${io.errMsg(e)}@${io.errPos(e)} asks=${asksB}"),
+    Result.Ok(_) => println("ftrunc=BAD"),
+  }
+  match rB.read(2) {
+    Result.Ok(Option.Some(x)) => println("fkept=${showBytes(x)}"),
+    Result.Ok(Option.None) => println("fkept=END"),
+    Result.Err(e) => println("fkept=BAD ${io.errMsg(e)}"),
+  }
+  match rB.read(1) {
+    Result.Ok(Option.None) => println("fkeptend=None"),
+    Result.Ok(Option.Some(_)) => println("fkeptend=BAD"),
+    Result.Err(e) => println("fkeptend=BAD ${io.errMsg(e)}"),
+  }
+  // A zero-length read never reports the end and never asks the pull.
+  let chunksC: Array[Bytes] = [mkBytes([9])];
+  let mut asksC = "";
+  let mut rC = io.overFill(fn(m: i32) -> Bytes {
+    asksC += "${m},";
+    let out = chunksC[0];
+    out
+  });
+  match rC.read(0) {
+    Result.Ok(Option.Some(x)) => println("fzero=${x.len()} asks=${asksC}"),
+    Result.Ok(Option.None) => println("fzero=END asks=${asksC}"),
+    Result.Err(e) => println("fzero=BAD ${io.errMsg(e)}"),
   }
   // The Writer's append order and masking law.
   let mut w2 = io.writer();

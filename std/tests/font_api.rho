@@ -39,6 +39,28 @@ fn segLine(p: font.Path, name: string) -> string {
   line
 }
 
+// Two polygons equal: the same points and the same ring ends.
+fn polyEq(a: geom.Poly, b: geom.Poly) -> bool {
+  if a.xy.len() != b.xy.len() || a.ringEnds.len() != b.ringEnds.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.xy.len() {
+    if a.xy[i] != b.xy[i] {
+      return false;
+    }
+    i += 1;
+  }
+  let mut r = 0;
+  while r < a.ringEnds.len() {
+    if a.ringEnds[r] != b.ringEnds[r] {
+      return false;
+    }
+    r += 1;
+  }
+  true
+}
+
 fn main() -> i32 {
   match base64.decode(fontB64()) {
     Result.Err(e) => {
@@ -110,6 +132,33 @@ fn main() -> i32 {
             },
             Result.Err(e) => {
               println("C err ${font.errMsg(e)}");
+            },
+          }
+          // THE IDENTITY CHAIN: pathPoly is pathPolyT under the identity
+          // map — the same polygon both ways (the outline -> flatten ->
+          // fill chain with no glue) — and the flattener's tolerance
+          // guard refuses a non-positive tol.
+          match font.glyphPath(face, 67) {
+            Result.Ok(p) => {
+              match font.pathPoly(p, 0.25) {
+                Result.Err(e) => {
+                  println("polyid err ${geom.errMsg(e)}");
+                },
+                Result.Ok(poly) => {
+                  let same = match font.pathPolyT(p, geom.matIdentity(), 0.25) {
+                    Result.Err(_) => false,
+                    Result.Ok(t) => polyEq(poly, t),
+                  };
+                  println("polyid pts=${poly.xy.len() / 2} same=${same}");
+                },
+              }
+              match font.pathPoly(p, 0.0) {
+                Result.Err(e) => println("poly0 err ${geom.errMsg(e)}"),
+                Result.Ok(_) => println("poly0 BAD"),
+              }
+            },
+            Result.Err(e) => {
+              println("polyid setup err ${font.errMsg(e)}");
             },
           }
           match font.glyphPath(face, 90) {

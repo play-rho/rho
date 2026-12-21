@@ -63,6 +63,8 @@ const VIDEO_OUT = [
   "y5 err frame out of range",
   "empty=0 score=0.0",
   "y0 err frame out of range",
+  "chroma c00=0 c11=1 c44=4 c75=12 c93=10",
+  "chromatie s1=true s4=true",
   "err not a y4m file@0",
   "err missing width param@18",
   "err missing height param@18",

@@ -650,7 +650,7 @@ describe("std/io", () => {
     // same oracle.
     assert.equal(lines[0], "w=53 " + jsHex(jsEndianWrites()));
     assert.equal(
-      lines[18],
+      lines[25],
       "w2=" +
         jsHex(
           Uint8Array.from([
@@ -685,8 +685,22 @@ describe("std/io", () => {
       "alias=2 last=6",
       "twin=3",
     ]);
-    assert.equal(lines[19], "held=2 w3=2");
-    assert.equal(lines[20], "");
+    // The overFill law table (the stdedge8 round): the pull reader's
+    // asks pin the still-needed counts (4, then 1 — the second pull's
+    // overshoot stays buffered for the next read; the truncated pull's
+    // 4-then-2 asks land the two bytes it keeps), and a zero-length read
+    // never asks.
+    assert.deepEqual(lines.slice(18, 25), [
+      "fill=1,2,3,4 asks=4,1, pos=4 left=1",
+      "fillb=5 exhausted=true asks=4,1,",
+      "fillend=None",
+      "ftrunc=truncated@0 asks=4,2,",
+      "fkept=1,2",
+      "fkeptend=None",
+      "fzero=0 asks=",
+    ]);
+    assert.equal(lines[26], "held=2 w3=2");
+    assert.equal(lines[27], "");
   });
 
   it("serves a host stream through the rho_stream extern: chunked reads, the clean end, and the retention law", async () => {

@@ -162,6 +162,11 @@ describe("graphics/font", () => {
       // cut (nonzero rule over opposite windings) and the underside
       // painted.
       "fill painted=638 recount=638 body=255,10,10 hole=0,0,0 under=255,10,10",
+      // The identity chain (the stdedge8 round): pathPoly is pathPolyT
+      // under the identity map — the same polygon both ways — and the
+      // flattener's tolerance guard refuses a non-positive tol.
+      "polyid pts=82 same=true",
+      "poly0 err tolerance must be positive and finite",
       "z err U+90 maps to no glyph in the cmap",
       "notdef segs=0",
       "gid99 err glyph 99 lies outside numGlyphs 4",
@@ -1176,6 +1181,10 @@ describe("graphics/hyphen edges", () => {
   it("answers the word-shape laws: nothing below the mins, uppercase folds, non-letters split", async () => {
     const out = await driverLines("hyphen_api.rho");
     assert.deepEqual(out.split("\n"), [
+      // The hyphenmins the break floor rides (the stdedge8 round): a
+      // legal break leaves at least these letters either side of the
+      // hyphen — the floor every `none` line below sits under.
+      "mins left=2 right=3",
       `none empty=${fmtArr(hyph(""))} short=${fmtArr(hyph("a"))} run4=${fmtArr(hyph("algo"))} digits=${fmtArr(hyph("123"))}`,
       `upper=${fmtArr(hyph("OBLIGATORY"))} lower=${fmtArr(hyph("obligatory"))}`,
       `hyphen=${fmtArr(hyph("hyphen"))} ation=${fmtArr(hyph("ation"))}`,

@@ -183,6 +183,39 @@ fn main() -> i32 {
     Result.Ok(bytes) => bytes,
   };
   println("i420 ${yf.width()}x${yf.height()} p0 ${n0} p1 ${n1} p2 ${n2} y6 ${y[6]} u1 ${u[1]} v1 ${v[1]} stride0 ${yf.strideBytes(0)} stride1 ${yf.strideBytes(1)}");
+  // THE BGRA LAYOUT: the rgba stated-layout law, the packed byte order
+  // the only difference — byte 0 is blue, byte 2 red.
+  let mut bgra = Bytes.new(2 * 2 * 4, 0);
+  bgra[0] = 11;
+  bgra[1] = 22;
+  bgra[2] = 33;
+  bgra[3] = 44;
+  bgra[4] = 55;
+  bgra[5] = 66;
+  bgra[6] = 77;
+  bgra[7] = 88;
+  let bf = match webcodecs.makeFrame(bgra, webcodecs.layoutBgra(2, 2, 2 * 4)) {
+    Result.Err(e) => {
+      println("bgra refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(f) => f,
+  };
+  let bpacked = Bytes.new(2 * 2 * 4, 0);
+  match bf.copyTo(bpacked, 0) {
+    Result.Err(e) => {
+      println("bgra copy refused: ${webcodecs.errMsg(e)}");
+      return 1;
+    },
+    Result.Ok(_) => {},
+  }
+  println("bgra ${bf.width()}x${bf.height()} b0 ${bpacked[0]} b1 ${bpacked[1]} b2 ${bpacked[2]} b3 ${bpacked[3]} b4 ${bpacked[4]}");
+  // THE NEEDED LAW: layoutBytes answers the buffer a construction
+  // accepts — every row but the last stride apart, the last row may
+  // pack; bgra needs what rgba needs, slack strides count every row but
+  // the last, and the i420 planes ride the half-canvas-rounded-up chroma
+  // geometry (odd 5x3).
+  println("bytes rgba ${webcodecs.layoutBytes(webcodecs.layoutRgba(64, 48, 64 * 4))} bgra ${webcodecs.layoutBytes(webcodecs.layoutBgra(64, 48, 64 * 4))} slack ${webcodecs.layoutBytes(webcodecs.layoutRgba(64, 48, 300))} odd420 ${webcodecs.layoutBytes(webcodecs.layoutI420(5, 3, 5, 3, 3))}");
   // THE NUMBERS. Every stated-law refusal carries the pair: a buffer one
   // byte under the layout, a stride under its row bytes, a packed format
   // carrying chroma strides, a copyTo view under the plane, a plane the
