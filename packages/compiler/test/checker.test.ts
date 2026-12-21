@@ -456,24 +456,37 @@ describe("checker: the widening boundaries", () => {
   });
 
   it("collections demand exact element types: byte does not push into Array[i32]", () => {
+    // The element position joins through the lossless widening, the same
+    // call-boundary law an argument carries: the byte pushes at i32 width
+    // and the stored value reads back whole.
     const res = check(
-      "fn main() -> i32 {\n  let mut xs: Array[i32] = [1];\n  let b: byte = 200;\n  xs.push(b);\n  0\n}\n",
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = [1];\n  let b: byte = 200;\n  xs.push(b);\n  return xs.get(1);\n}\n",
     );
-    assert.equal(res.ok, false, "collection elements match exactly, no widening");
-    assert.ok(
-      res.diagnostics.some((d) => d.message.includes("Array.push value: expected 'i32', found 'byte'")),
+    assert.equal(res.ok, true, "collection elements widen like any call boundary");
+    assert.deepEqual(
+      res.diagnostics.filter((d) => d.severity === "error"),
+      [],
       JSON.stringify(res.diagnostics),
     );
   });
 
-  it("no widening through T: a byte argument pins T exactly and refuses Array[i32]", () => {
+  it("the generic join pins T to the widest candidate; structural carriers still refuse", () => {
     const res = check(
-      "fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() }\nfn main() -> i32 {\n  let b: byte = 1;\n  pair(b, [1, 2])\n}\n",
+      "fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() * 100 + v }\nfn main() -> i32 {\n  let b: byte = 1;\n  return pair(b, [1, 2]);\n}\n",
     );
-    assert.equal(res.ok, false, "T is pinned by the first argument, exactly");
-    assert.ok(
-      res.diagnostics.some((d) => d.message.includes("type parameter 'T' cannot be both 'byte' and 'i32'")),
+    assert.equal(res.ok, true, "T joins to the wider candidate and the byte widens");
+    assert.deepEqual(
+      res.diagnostics.filter((d) => d.severity === "error"),
+      [],
       JSON.stringify(res.diagnostics),
+    );
+    const refused = check(
+      "fn pair[T](v: T, xs: Array[T]) -> i32 { xs.len() }\nfn main() -> i32 {\n  let arr: Array[byte] = Array.new[byte]();\n  return pair(1, arr);\n}\n",
+    );
+    assert.equal(refused.ok, false, "a structurally carried element never converts after the fact");
+    assert.ok(
+      refused.diagnostics.some((d) => d.message.includes("type parameter 'T' cannot be both 'i32' and 'byte'")),
+      JSON.stringify(refused.diagnostics),
     );
   });
 
@@ -722,7 +735,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
     // lib.rho declares array_new under `lib.array_new`; the root's bare
     // call consults only the root's own names, so the builtin answers.
     const project = compileProject(
-      'import "lib";\nfn main() -> i32 {\n  let mut a = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
+      'import "lib";\nfn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
       { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
@@ -761,7 +774,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
       }
       fn main() -> i32 {
         let u = Unit { n: 7 };
-        let mut a = array_new();
+        let mut a: Array[i32] = array_new();
         array_push(a, 1);
         return u.array_new() + a.len();
       }
@@ -787,7 +800,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
     const res = check(`
       fn probe(array_new: i32) -> i32 { return array_new; }
       fn main() -> i32 {
-        let mut a = array_new();
+        let mut a: Array[i32] = array_new();
         array_push(a, probe(5));
         return a[0] + probe(3);
       }
@@ -1253,10 +1266,10 @@ describe("checker: builtin call signatures are pinned", () => {
     const argWord = arity === 1 ? "argument" : "arguments";
     const found = arity === 0 ? 1 : arity - 1;
     const decl =
-      name.startsWith("array") ? "let mut a = Array.new();"
+      name.startsWith("array") ? "let mut a: Array[i32] = Array.new();"
         : name.startsWith("bytes") ? "let mut b = Bytes.new();"
-          : name.startsWith("map") ? "let mut m = Map.new();"
-            : name.startsWith("set") ? "let mut s = Set.new();"
+          : name.startsWith("map") ? "let mut m: Map[i32, i32] = Map.new();"
+            : name.startsWith("set") ? "let mut s: Set[i32] = Set.new();"
               : "";
     it(`${name} reports its signature when called with the wrong number of arguments`, () => {
       const result = stdCompile(`fn main() {\n${decl}${snippet}\n}`);
@@ -1527,7 +1540,7 @@ describe("checker: expression diagnostics are pinned", () => {
       "method 'S.set' expects 1 argument(s), found 2", "E0206",
     );
     expectCheckerError(
-      "fn main() {\nlet a = Array.new();\nlet f = a.len;\n}",
+      "fn main() {\nlet a: Array[i32] = Array.new();\nlet f = a.len;\n}",
       "method values are not supported for built-in methods: 'len' must be called, not referenced; wrap it in a closure if you need a function value", "E0206",
     );
   });

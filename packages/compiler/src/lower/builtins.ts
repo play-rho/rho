@@ -441,6 +441,7 @@ return class extends Base {
       case "map_set":
       case "map_get":
       case "map_get_or":
+      case "map_get_or_init":
       case "map_has":
       case "map_remove":
       case "map_len":

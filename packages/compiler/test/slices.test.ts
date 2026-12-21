@@ -536,7 +536,7 @@ describe("slices: the source law", () => {
       "cannot slice a value of type 'string'",
     );
     expectE0216(
-      "fn main() -> i32 {\n  let mut m = Map.new();\n  let s = m[0..1];\n  return 0;\n}",
+      "fn main() -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  let s = m[0..1];\n  return 0;\n}",
       "cannot slice a value of type",
     );
     // A literal has no owner either.

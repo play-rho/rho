@@ -15,6 +15,7 @@ import {
   isHeap,
   structFieldIndex,
   typeName,
+  typesEqual,
 } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
@@ -65,8 +66,9 @@ return class extends Base {
    * return position), and otherwise from the FIRST element; every remaining
    * element unifies against it. There is no heterogeneous fallback — mixed
    * element types are reported against the second mismatching element, and
-   * an empty literal with no expectation rides the same default as
-   * `array_new()` (Array[i32]) so the two spellings stay interchangeable.
+   * an empty literal with no expectation refuses with the constructor's own
+   * type-information error (E0229) — the two spellings answer identically,
+   * and nothing defaults silently to i32.
    */
   checkArrayLitExpr(expr: ArrayLitExpr, expected: RhoType | undefined): RhoType {
     // The repeat spelling `[v; N]`: a fixed-array literal whose every slot
@@ -105,7 +107,7 @@ return class extends Base {
         }
         const t = this.checkExpr(value, fa.elem);
         if (t.kind !== "error") {
-          this.unify(t, fa.elem, value.span, "fixed-array literal element");
+          this.unify(t, fa.elem, value.span, "fixed-array literal element", value);
         }
         return expected;
       }
@@ -149,7 +151,7 @@ return class extends Base {
       for (let i = 0; i < expr.elems.length; i++) {
         const t = this.checkExpr(expr.elems[i]!, elemType);
         if (t.kind !== "error") {
-          this.unify(t, elemType, expr.elems[i]!.span, "fixed-array literal element");
+          this.unify(t, elemType, expr.elems[i]!.span, "fixed-array literal element", expr.elems[i]!);
         }
       }
       return expected;
@@ -157,11 +159,25 @@ return class extends Base {
     const expectedElem =
       expected !== undefined && expected.kind === "array" ? expected.elem : undefined;
     if (expr.elems.length === 0) {
+      // No type information, no allocation: the empty literal needs the
+      // annotation (or the constructor spellings' explicit type arguments) —
+      // nothing defaults silently to i32 (E0229).
+      if (expected === undefined) {
+        this.error(
+          "an empty array literal has no element type: collections do not default to i32 — annotate the binding ('let xs: Array[i32] = []'), or write the elements",
+          expr.span,
+          "E0232",
+        );
+        return { kind: "error" };
+      }
       return { kind: "array", elem: expectedElem ?? this.ctx.i32 };
     }
     // First element decides the element type when no expectation is written;
-    // with one, every element checks directly against it.
-    const firstType = this.checkExpr(expr.elems[0]!, expectedElem);
+    // with one, every element checks directly against it. The expectation
+    // joins through the lossless widening too — a `byte` first element under
+    // an `Array[i32]` annotation widens exactly like the same value at a
+    // `push` — and the joined element type types the literal.
+    let firstType = this.checkExpr(expr.elems[0]!, expectedElem);
     if (firstType.kind === "error") {
       for (let i = 1; i < expr.elems.length; i++) this.checkExpr(expr.elems[i]!, undefined);
       return { kind: "error" };
@@ -171,10 +187,15 @@ return class extends Base {
     // fixed array) element rides the array INLINE; slices and inline enums
     // keep the collection-element refusal.
     this.refuseGroupArrayElem(firstType, expr.elems[0]!.span, "array literal of inline-group elements");
+    if (expectedElem !== undefined) {
+      const joined = this.unify(firstType, expectedElem, expr.elems[0]!.span, "array literal element", expr.elems[0]!);
+      if (joined.kind === "error") return { kind: "error" };
+      firstType = joined;
+    }
     for (let i = 1; i < expr.elems.length; i++) {
       const t = this.checkExpr(expr.elems[i]!, firstType);
       if (t.kind !== "error") {
-        this.unify(t, firstType, expr.elems[i]!.span, "array literal element");
+        this.unify(t, firstType, expr.elems[i]!.span, "array literal element", expr.elems[i]!);
       }
     }
     return { kind: "array", elem: firstType };
@@ -184,8 +205,8 @@ return class extends Base {
    * A map literal `{k: v, ...}`. Key and value types follow the same rule as
    * the array literal's element type: the expectation's `Map[K, V]` when one
    * is written, otherwise the FIRST entry's key and value types; every other
-   * entry unifies against those. The empty `{}` with no expectation rides
-   * the same default as `map_new()` (Map[i32, i32]). Entries insert in
+   * entry unifies against those. The empty `{}` with no expectation refuses
+   * with `map_new()`'s own type-information error (E0229). Entries insert in
    * written order, so a repeated key leaves the last write in the map —
    * exactly what the equivalent `set` calls produce.
    */
@@ -195,36 +216,62 @@ return class extends Base {
     const expectedVal =
       expected !== undefined && expected.kind === "map" ? expected.val : undefined;
     if (expr.entries.length === 0) {
-      return { kind: "map", key: expectedKey ?? this.ctx.i32, val: expectedVal ?? this.ctx.i32 };
+      // The empty braces are the empty map — with the annotation typing it.
+      // Without one nothing names the key or value type and nothing is
+      // allocated: no silent i32 default (E0229).
+      if (expected === undefined) {
+        this.error(
+          "an empty map literal has no key or value type: collections do not default to i32 — annotate the binding ('let m: Map[string, i32] = {}'), or write the entries",
+          expr.span,
+          "E0232",
+        );
+        return { kind: "error" };
+      }
+      return {
+        kind: "map",
+        key: expectedKey ?? this.ctx.i32,
+        val: expectedVal ?? this.ctx.i32,
+      };
     }
     let keyType: RhoType | undefined = expectedKey;
     let valType: RhoType | undefined = expectedVal;
     for (const entry of expr.entries) {
-      const kt = this.checkExpr(entry.key, keyType);
-      if (kt.kind === "error") continue;
-      if (keyType === undefined) {
-        // The first key decides. Hashable keys only: the key-type law decides
-        // — an accepted composite key boxes (an inline enum into the
-        // equivalent tuple), so it skips the two placement laws; what the law
-        // refuses answers through refuseHeapValue/refuseValueStructPlacement
-        // or the keyRefusal walk the table instantiation runs.
-        const litKeyOk = this.keyRefusal(kt, new Set<string>(), entry.key.span) === undefined;
-        if (!litKeyOk) {
-          this.refuseHeapValue(kt, entry.key.span, `map literal '${typeName(kt)}' key`);
-          this.refuseValueStructPlacement(kt, entry.key.span, "collection element");
+      const ktRaw = this.checkExpr(entry.key, keyType);
+      const kt =
+        keyType !== undefined && ktRaw.kind !== "error" && !typesEqual(ktRaw, keyType)
+          ? this.unify(ktRaw, keyType, entry.key.span, "map literal key", entry.key)
+          : ktRaw;
+      // A failed key does not silence the entry's value: each half of the
+      // entry reports its own mismatch against the expectation.
+      if (kt.kind !== "error") {
+        if (keyType === undefined) {
+          // The first key decides. Hashable keys only: the key-type law decides
+          // — an accepted composite key boxes (an inline enum into the
+          // equivalent tuple), so it skips the two placement laws; what the law
+          // refuses answers through refuseHeapValue/refuseValueStructPlacement
+          // or the keyRefusal walk the table instantiation runs.
+          const litKeyOk = this.keyRefusal(kt, new Set<string>(), entry.key.span) === undefined;
+          if (!litKeyOk) {
+            this.refuseHeapValue(kt, entry.key.span, `map literal '${typeName(kt)}' key`);
+            this.refuseValueStructPlacement(kt, entry.key.span, "collection element");
+          }
+          keyType = kt;
+        } else {
+          this.unify(kt, keyType, entry.key.span, "map literal key", entry.key);
         }
-        keyType = kt;
-      } else {
-        this.unify(kt, keyType, entry.key.span, "map literal key");
       }
-      const vt = this.checkExpr(entry.value, valType);
+      const vtRaw = this.checkExpr(entry.value, valType);
+      const vt =
+        valType !== undefined && vtRaw.kind !== "error" && !typesEqual(vtRaw, valType)
+          ? this.unify(vtRaw, valType, entry.value.span, "map literal value", entry.value)
+          : vtRaw;
       if (vt.kind === "error") continue;
       if (valType === undefined) {
         this.refuseHeapValue(vt, entry.value.span, `map literal '${typeName(vt)}' value`);
         this.refuseValueStructPlacement(vt, entry.value.span, "collection element");
         valType = vt;
       } else {
-        this.unify(vt, valType, entry.value.span, "map literal value");
+        this.unify(vt, valType, entry.value.span, "map literal value", entry.value);
       }
     }
     return {
@@ -247,7 +294,7 @@ return class extends Base {
     if (expr.elems.length === 0) {
       return { kind: "set", elem: expectedElem ?? this.ctx.i32 };
     }
-    const firstType = this.checkExpr(expr.elems[0]!, expectedElem);
+    let firstType = this.checkExpr(expr.elems[0]!, expectedElem);
     if (firstType.kind === "error") {
       for (let i = 1; i < expr.elems.length; i++) this.checkExpr(expr.elems[i]!, undefined);
       return { kind: "error" };
@@ -260,10 +307,17 @@ return class extends Base {
       this.refuseHeapValue(firstType, expr.elems[0]!.span, `set literal of '${typeName(firstType)}' elements`);
       this.refuseValueStructPlacement(firstType, expr.elems[0]!.span, "collection element");
     }
+    // The expectation joins through the lossless widening, exactly the
+    // array literal's first-element law.
+    if (expectedElem !== undefined) {
+      const joined = this.unify(firstType, expectedElem, expr.elems[0]!.span, "set literal element", expr.elems[0]!);
+      if (joined.kind === "error") return { kind: "error" };
+      firstType = joined;
+    }
     for (let i = 1; i < expr.elems.length; i++) {
       const t = this.checkExpr(expr.elems[i]!, firstType);
       if (t.kind !== "error") {
-        this.unify(t, firstType, expr.elems[i]!.span, "set literal element");
+        this.unify(t, firstType, expr.elems[i]!.span, "set literal element", expr.elems[i]!);
       }
     }
     return { kind: "set", elem: firstType };

@@ -1672,3 +1672,120 @@ describe("the export closure's diagnostics and their quick fixes", () => {
     }
   });
 });
+
+
+describe("the type-less collection quick fix", () => {
+  function actionsIn2(h: Harness, uri: string, diagnostic: LspDiagnostic): CodeAction[] {
+    const line = diagnostic.range.start.line;
+    return h.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range: { start: { line, character: 0 }, end: { line, character: 400 } },
+      context: { diagnostics: [diagnostic] },
+    }) as CodeAction[];
+  }
+
+  function applyEdits2(source: string, edits: LspTextEdit[]): string {
+    const ordered = [...edits].sort((a, b) => {
+      const at2 = (p: LspPosition): number => {
+        let offset = 0;
+        for (let line = 0; line < p.line; line++) offset = source.indexOf("\n", offset) + 1;
+        return offset + p.character;
+      };
+      return at2(b.range.start) - at2(a.range.start);
+    });
+    let result = source;
+    for (const edit of ordered) {
+      const at2 = (p: LspPosition): number => {
+        let offset = 0;
+        for (let line = 0; line < p.line; line++) offset = source.indexOf("\n", offset) + 1;
+        return offset + p.character;
+      };
+      const start = at2(edit.range.start);
+      const end = at2(edit.range.end);
+      result = result.slice(0, start) + edit.newText + result.slice(end);
+    }
+    return result;
+  }
+
+  it("the E0229 refusal's fix annotates the binding, and the edited program compiles", () => {
+    const uri = "file:///workspace/typeless.rho";
+    const source = [
+      "fn main() -> i32 {",
+      "  let xs = Array.new();",
+      "  return xs.len();",
+      "}",
+      "",
+    ].join("\n");
+    const h = createHarness();
+    h.open(uri, source);
+    const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
+    const hit = published.find((d) => d.code === "E0229");
+    assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
+    assert.match(hit.message, /Array\.new\[C\]\(\)/);
+    assert.match(hit.message, /let xs: Array\[i32\] = Array\.new\(\)/);
+
+    const actions = actionsIn2(h, uri, hit);
+    const fix = actions.find((a) => a.title === "Annotate the binding as 'Array[i32]'");
+    assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+    assert.equal(fix.kind, "quickfix");
+    const edits = fix.edit.changes[uri]!;
+    assert.equal(edits.length, 1);
+    const fixed = applyEdits2(source, edits);
+    assert.equal(fixed, source.replace("let xs =", "let xs: Array[i32] ="), fixed);
+    assertCompilesClean(fixed);
+  });
+
+  it("the empty map literal's fix annotates the Map, and the edited program compiles", () => {
+    const uri = "file:///workspace/typeless-map.rho";
+    const source = [
+      "fn main() -> i32 {",
+      "  let ages = {};",
+      "  return 0;",
+      "}",
+      "",
+    ].join("\n");
+    const h = createHarness();
+    h.open(uri, source);
+    const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
+    const hit = published.find((d) => d.code === "E0229");
+    assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
+    const actions = actionsIn2(h, uri, hit);
+    const fix = actions.find((a) => a.title === "Annotate the binding as 'Map[string, i32]'");
+    assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+    const fixed = applyEdits2(source, fix.edit.changes[uri]!);
+    assert.ok(fixed.includes("let ages: Map[string, i32] = {};"), fixed);
+    assertCompilesClean(fixed);
+  });
+
+  it("no fix when the type-less constructor is not a let's initializer", () => {
+    const uri = "file:///workspace/typeless-arg.rho";
+    const source = [
+      "fn take[T](xs: Array[T]) -> i32 { xs.len() }",
+      "fn main() -> i32 {",
+      "  return take(Array.new());",
+      "}",
+      "",
+    ].join("\n");
+    const h = createHarness();
+    h.open(uri, source);
+    const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
+    const hit = published.find((d) => d.code === "E0229");
+    assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
+    const actions = actionsIn2(h, uri, hit);
+    assert.equal(
+      actions.find((a) => a.title.startsWith("Annotate the binding")),
+      undefined,
+      JSON.stringify(actions.map((a) => a.title)),
+    );
+  });
+});
+
+/** The fixed text has no error diagnostics left. */
+function assertCompilesClean(text: string): void {
+  const rechecked = check(text);
+  assert.deepEqual(
+    rechecked.diagnostics.filter((d) => d.severity === "error").map((d) => d.message),
+    [],
+    JSON.stringify(rechecked.diagnostics),
+  );
+}

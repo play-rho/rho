@@ -5,7 +5,7 @@ import "std/test";
 fn main() -> i32 {
   let s = test.suiteNew();
 
-  let mut xs = Array.new();
+  let mut xs: Array[i32] = Array.new();
   xs.push(10);
   xs.push(20);
   xs.push(30);
@@ -26,7 +26,12 @@ fn main() -> i32 {
 
   let s = test.eqI32(s, "first answers the head as an Option", 10, xs.first().unwrapOr(0));
   let s = test.eqI32(s, "last answers the tail as an Option", 30, xs.last().unwrapOr(0));
-  let s = test.eqBool(s, "first of an empty array is None", true, Array.new().first().isNone());
+  let s = test.eqBool(
+    s,
+    "first of an empty array is None",
+    true,
+    Array.new[i32]().first().isNone(),
+  );
 
   xs.truncate(2);
   let s = test.eqI32(s, "truncate keeps the first n", 2, xs.len());

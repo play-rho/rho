@@ -1163,9 +1163,11 @@ export function isOverflowCheckedBinop(instr: IrInstr): boolean {
  * change, the same "where the check ran" law every other record kind follows
  * (the division site, the access site, the entry function's declaration).
  * `msgPtr`/`msgLen` carry the fixed message's pool words. An add of an element
- * the table already holds, a removal of an absent key and every read
- * (`get`/`has`/`keys()`) change nothing and bump nothing, so they iterate (or
- * run) without a trap.
+ * the table already holds, an overwrite of an existing key (the entry keeps
+ * its slot and its key; only the value word moves), a removal of an absent
+ * key and every read (`get`/`has`/`keys()`) change nothing and bump nothing,
+ * so they iterate (or run) without a trap. What the counter guards is the
+ * walk's structure — the slots and their order — not the values behind them.
  */
 export const TRAP_KIND_MAP_MUTATED = 11;
 /** The fixed message a Map/Set iteration trap puts in the record's pool words. */

@@ -9,7 +9,7 @@
  */
 
 import { RHO_BUILTIN_FUNCTIONS, RHO_BUILTIN_TYPES } from "@play-rho/compiler/builtins-doc";
-import type { EnumDecl, ExternDecl, FnDecl, Span, StructDecl, TraitDecl } from "./compiler-types.js";
+import type { BlockExpr, EnumDecl, Expr, ExternDecl, FnDecl, LetStmt, Module, Span, Stmt, StructDecl, TraitDecl } from "./compiler-types.js";
 import {
   positionToOffset,
   spanToRange,
@@ -79,6 +79,8 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
     if (missingDoc !== null) fixes.push(missingDoc);
     const redundantCast = redundantCastFix(doc, diagnostic);
     if (redundantCast !== null) fixes.push(redundantCast);
+    const collectionInfo = collectionTypeInfoFix(doc, diagnostic);
+    if (collectionInfo !== null) fixes.push(collectionInfo);
     fixes.push(...exportClosureFixes(doc, diagnostic));
     const exportPub = exportAttrPubFix(doc, diagnostic);
     if (exportPub !== null) fixes.push(exportPub);
@@ -167,6 +169,126 @@ function exportAttrPubFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix
     kind: "quickfix",
     diagnostic,
     edit: { range: spanToRange(doc.text, { start: at, end: at }), newText: "pub " },
+  };
+}
+
+/** The E0229 refusal's annotation clause: `('let xs: Array[i32] = Array.new()')`. */
+const COLLECTION_TYPE_INFO_ANNOTATION = /'let \w+: ((?:Array|Map|Set)\[[^\]]+\]) =/;
+
+/**
+ * The `let` whose un-annotated initializer covers `offset` — the shape the
+ * E0229 quick fix edits. Blocks recurse through the statement carriers the
+ * language nests them in (while, for, if branches, match arms, block and
+ * closure tails); the diagnostic's own offset anchors the walk.
+ */
+function findUntypedLetCovering(module: Module, offset: number): LetStmt | undefined {
+  let found: LetStmt | undefined;
+  const visitBlock = (block: BlockExpr): void => {
+    for (const stmt of block.stmts) visitStmt(stmt);
+    if (block.tail !== undefined) visitExpr(block.tail);
+  };
+  const visitStmt = (stmt: Stmt): void => {
+    switch (stmt.kind) {
+      case "LetStmt":
+        if (
+          stmt.type === undefined &&
+          stmt.destructure === undefined &&
+          stmt.deferred !== true &&
+          stmt.init.span.start <= offset &&
+          offset <= stmt.init.span.end
+        ) {
+          found = stmt;
+        } else {
+          visitExpr(stmt.init);
+        }
+        break;
+      case "ExprStmt":
+        visitExpr(stmt.expr);
+        break;
+      case "AssignStmt":
+        visitExpr(stmt.value);
+        break;
+      case "ReturnStmt":
+        if (stmt.value !== undefined) visitExpr(stmt.value);
+        break;
+      case "WhileStmt":
+        visitExpr(stmt.cond);
+        visitBlock(stmt.body);
+        break;
+      case "ForStmt":
+        if (stmt.iterable.kind === "range") {
+          visitExpr(stmt.iterable.start);
+          visitExpr(stmt.iterable.end);
+        } else {
+          visitExpr(stmt.iterable.expr);
+        }
+        visitBlock(stmt.body);
+        break;
+      case "BreakStmt":
+        if (stmt.value !== undefined) visitExpr(stmt.value);
+        break;
+    }
+  };
+  const visitExpr = (expr: Expr): void => {
+    switch (expr.kind) {
+      case "BlockExpr":
+        visitBlock(expr);
+        break;
+      case "IfExpr":
+        visitExpr(expr.cond);
+        visitBlock(expr.thenBranch);
+        if (expr.elseBranch !== undefined) visitExpr(expr.elseBranch);
+        break;
+      case "MatchExpr":
+        visitExpr(expr.scrutinee);
+        for (const arm of expr.arms) {
+          if (arm.guard !== undefined) visitExpr(arm.guard);
+          visitExpr(arm.body);
+        }
+        break;
+      case "LoopExpr":
+        visitBlock(expr.body);
+        break;
+      case "ClosureExpr":
+        visitBlock(expr.body);
+        break;
+      default:
+        break;
+    }
+  };
+  for (const item of module.items) {
+    if (item.kind === "FnDecl") visitBlock(item.body);
+    else if (item.kind === "ImplDecl") for (const method of item.methods) visitBlock(method.body);
+  }
+  return found;
+}
+
+/**
+ * The E0229 quick fix: the type-less collection constructor or empty literal
+ * under a `let` takes the annotation the diagnostic's own example spells
+ * (`let xs: Array[i32] = Array.new()`), inserted at the binding name's end.
+ * The edit always compiles — the annotation is exactly the expectation the
+ * checker asked for — and nothing is chosen silently: the inserted type is
+ * visible text the author edits. A diagnostic whose expression no un-annotated
+ * `let` covers (a call argument, a return) gets no fix: the other named
+ * repairs (explicit type arguments, a fill value) are hand spellings.
+ */
+function collectionTypeInfoFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  if (diagnostic.code !== "E0229") return null;
+  const match = COLLECTION_TYPE_INFO_ANNOTATION.exec(diagnostic.message);
+  if (match === null) return null;
+  const annotation = match[1]!;
+  const at = positionToOffset(doc.text, diagnostic.range.start);
+  const stmt = findUntypedLetCovering(doc.module, at);
+  if (stmt === undefined) return null;
+  return {
+    title: `Annotate the binding as '${annotation}'`,
+    kind: "quickfix",
+    diagnostic,
+    edit: {
+      range: spanToRange(doc.text, { start: stmt.nameSpan.end, end: stmt.nameSpan.end }),
+      newText: `: ${annotation}`,
+    },
   };
 }
 

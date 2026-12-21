@@ -602,7 +602,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     example:
       "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'",
     repro: {
-      source: "fn main() -> i32 { let xs = Array.new(); xs.push(1); 0 }",
+      source: "fn main() -> i32 { let xs = Array.new[i32](); xs.push(1); 0 }",
     },
   },
   {
@@ -828,6 +828,22 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: {
       source:
         "fn main() -> i32 {\n  let m: Map[f64, i32] = Map.new();\n  return 0;\n}",
+  {
+        code: "E0232",
+    name: "collection-type-info",
+    phase: "type checker",
+    family: "collection construction without type information",
+    summary:
+      "a collection is built with no type information anywhere at the site: `Array.new()` or `Array.new(n)` with no `Array[T]` expectation, the bare `Map.new[K, V]()`-less `Map.new()` / `Map.new(n)`, `Set.new()` / `Set.new(n)`, an empty array literal `[]`, or an empty map literal `{}` — nothing names the element (or key and value) type, so nothing can be allocated. Nothing defaults silently to i32: the type arguments, a fill value, or an annotation must name the type",
+    cause:
+      "the constructor or empty literal sits where no expectation types it — the binding carries no annotation, the call position names no `Array[T]`/`Map[K, V]`/`Set[T]`, and no fill value or explicit type-argument list spells the element type",
+    fix:
+      "name the type at the site: write the explicit type arguments (`Array.new[i32]()`, `Map.new[string, i32]()`), build the array from a fill value (`Array.new(count, fill)` — the fill's type decides), or annotate the binding (`let xs: Array[i32] = Array.new();`, `let m: Map[string, i32] = {};`)",
+    example:
+      "Array.new has no type information: collections do not default to i32 — write 'Array.new[C]()' with the element type, 'Array.new(count, fill)' to fill it, or annotate the binding ('let xs: Array[i32] = Array.new()')",
+    repro: {
+      source: "fn main() -> i32 { let xs = Array.new(); return 0; }",
+ (the ergonomics batch: collections without any type information refuse naming the fix with an LSP quick fix that compiles (nothing defaults to i32), a tuple bound with let mut has writable elements, byte and the narrow integers widen into generic and collection element positions and push, Map.getOrInit takes a closure evaluated only on a miss, Map.set of an existing key during iteration replaces in place while new-key insertion still traps, the E0218 fix points at the declaration — and the formatter bug the destructuring fixture exposed (both printers dropped the binding's mut, silently changing the AST) is fixed with a regression pin, with the std migration the new laws require carried through and ten now-redundant widening casts removed)
     },
   },
   {
@@ -884,7 +900,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     example:
       "'array_new' is deprecated — write 'Array.new()' (spec/style.md prefers the Type.new() constructor spellings)",
     repro: {
-      source: "fn main() -> i32 { let a = array_new(); 0 }",
+      source: "fn main() -> i32 { let a: Array[i32] = array_new(); 0 }",
       path: "/toolchain/std/unit.rho",
       scopes: [
         {
@@ -1126,8 +1142,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0231 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law) and the next checker family takes the table's next code",
-    next: "E0232",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0232 (E0225-E0228 are the #[export] attribute and the export-closure families; E0229 the generic-declaration family, E0230 closure inference, E0231 the Map/Set key-type law, E0232 collection construction without type information) and the next checker family takes the table's next code",
+    next: "E0233",
   },
   {
     prefix: "E03",

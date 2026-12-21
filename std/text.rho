@@ -1602,7 +1602,7 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
       // A sequence may start here: ASCII completes on the spot, a valid
       // lead byte opens a pending sequence, everything else is the error.
       if x < 0x80 {
-        cps.push(x as i32);
+        cps.push(x);
         pos += 1;
         i += 1;
       } else {
@@ -1624,7 +1624,7 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
           };
         }
         start = pos;
-        pend.push(x as i32);
+        pend.push(x);
         pos += 1;
         i += 1;
       }
@@ -1635,7 +1635,7 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
       let lo = utf8ContLo(lead, at);
       let hi = utf8ContHi(lead, at);
       if x >= lo && x <= hi {
-        pend.push(x as i32);
+        pend.push(x);
         pos += 1;
         i += 1;
         if pend.len() == utf8SeqLen(lead) {

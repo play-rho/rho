@@ -40,7 +40,7 @@ fn zipEvalOrder() -> string {
 }
 
 fn zipTableSide() -> i32 {
-  let mut m = Map.new();
+  let mut m: Map[i32, i32] = Map.new();
   m.set(1, 10);
   m.set(2, 20);
   let ys = [7, 7, 7, 7];
@@ -70,7 +70,7 @@ fn zipBytesSide() -> i32 {
 }
 
 fn zipSetSide() -> i32 {
-  let mut s = Set.new();
+  let mut s: Set[i32] = Set.new();
   s.add(2);
   s.add(4);
   s.add(6);

@@ -68,14 +68,16 @@ const LEGACY_FORMS: readonly [string, string][] = [
 describe("deprecation lint W0202: the warning fires", () => {
   for (const [name, modern] of LEGACY_FORMS) {
     it(`a bare ${name}() call warns, naming the ${modern} spelling`, () => {
+      const annotation =
+        name === "map_new" ? "Map[string, i32]" : name === "set_new" ? "Set[i32]" : "Array[i32]";
       const result = checkInStd(
-        `fn main() -> i32 { let v = ${name}(); return 0; }`,
+        `fn main() -> i32 { let v: ${annotation} = ${name}(); return 0; }`,
       );
       const hits = deprecationWarnings(result.diagnostics);
       assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
       assert.equal(hits[0]!.message, messageOf(name, modern));
       // The span points at the callee identifier, not the whole call.
-      const source = `fn main() -> i32 { let v = ${name}(); return 0; }`;
+      const source = `fn main() -> i32 { let v: ${annotation} = ${name}(); return 0; }`;
       const hit = hits[0] as unknown as { start: number; end: number };
       assert.equal(source.slice(hit.start, hit.end), name, "the span is the callee name");
     });
@@ -83,7 +85,7 @@ describe("deprecation lint W0202: the warning fires", () => {
 
   it("each legacy form warns once per call site: two sites, two warnings", () => {
     const result = checkInStd(
-      "fn main() -> i32 {\n  let a = array_new();\n  let b = array_new();\n  return a.len() + b.len();\n}",
+      "fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  let b: Array[i32] = array_new();\n  return a.len() + b.len();\n}",
     );
     const hits = deprecationWarnings(result.diagnostics);
     assert.equal(hits.length, 2, JSON.stringify(result.diagnostics));
@@ -93,7 +95,7 @@ describe("deprecation lint W0202: the warning fires", () => {
     // The body is checked once per monomorphized instance; the span key
     // collapses the repeated checks into a single warning, like W0201 does.
     const result = checkInStd(
-      "fn twice[T](v: T) -> i32 {\n  let mut a = array_new();\n  array_push(a, 1);\n  return a.len();\n}\nfn main() -> i32 {\n  let x = twice(5);\n  let y = twice(\"s\");\n  return x + y;\n}",
+      "fn twice[T](v: T) -> i32 {\n  let mut a: Array[i32] = array_new();\n  array_push(a, 1);\n  return a.len();\n}\nfn main() -> i32 {\n  let x = twice(5);\n  let y = twice(\"s\");\n  return x + y;\n}",
     );
     const hits = deprecationWarnings(result.diagnostics);
     assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
@@ -116,9 +118,16 @@ describe("deprecation lint W0202: the warning fires", () => {
           if (spec.type === "f64") return "16i64";
           return "16";
         });
+    // The generic collections need their type arguments named now — the
+    // zero-argument forms carry no silent default; the non-generic forms
+    // need none.
+    const annotationOf = (type: string): string | undefined =>
+      type === "Array" ? "Array[i32]" : type === "Map" ? "Map[string, i32]" : type === "Set" ? "Set[i32]" : undefined;
     for (const spec of RHO_BUILTIN_CONSTRUCTORS) {
       const call = `${spec.type}.${fillOf(spec)}`;
-      const result = check(`fn main() -> i32 {\n  let v = ${call};\n  return 0;\n}`);
+      const annotation = annotationOf(spec.type);
+      const binding = annotation !== undefined ? `let v: ${annotation}` : "let v";
+      const result = check(`fn main() -> i32 {\n  ${binding} = ${call};\n  return 0;\n}`);
       assert.deepEqual(
         deprecationWarnings(result.diagnostics),
         [],
@@ -154,7 +163,7 @@ describe("deprecation lint W0202: the warning fires", () => {
 describe("deprecation lint W0202: warning-only", () => {
   it("a program of nothing but legacy forms compiles, runs and answers", async () => {
     const result = compileInStd(
-      "fn main() -> i32 {\n  let mut a = array_new();\n  let mut m: Map[string, i32] = map_new();\n  let mut s = set_new();\n  let mut b = bytes_new();\n  array_push(a, 7);\n  map_set(m, \"k\", 1);\n  set_add(s, 2);\n  bytes_push(b, 3);\n  return a.len() + m.len() + s.len() + b.len();\n}",
+      "fn main() -> i32 {\n  let mut a: Array[i32] = array_new();\n  let mut m: Map[string, i32] = map_new();\n  let mut s: Set[i32] = set_new();\n  let mut b = bytes_new();\n  array_push(a, 7);\n  map_set(m, \"k\", 1);\n  set_add(s, 2);\n  bytes_push(b, 3);\n  return a.len() + m.len() + s.len() + b.len();\n}",
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.equal(deprecationWarnings(result.diagnostics).length, 4);
@@ -166,7 +175,7 @@ describe("deprecation lint W0202: warning-only", () => {
   });
 
   it("a legacy call next to a real error still reports the error, not just the warning", () => {
-    const result = checkInStd("fn main() -> i32 {\n  let a = array_new();\n  let x: i32 = \"s\";\n  return 0;\n}");
+    const result = checkInStd("fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  let x: i32 = \"s\";\n  return 0;\n}");
     assert.equal(result.ok, false);
     assert.ok(
       result.diagnostics.some((d) => d.severity === "error"),
@@ -179,7 +188,7 @@ describe("deprecation lint W0202: warning-only", () => {
     // The root file is itself a std unit (the lint's audience), so the bare
     // spelling resolves and warns; the warning rides the project result.
     const project = compileProject(
-      'import "lib";\nfn main() -> i32 {\n  let a = array_new();\n  return a.len();\n}',
+      'import "lib";\nfn main() -> i32 {\n  let a: Array[i32] = array_new();\n  return a.len();\n}',
       {
         resolve: (path) => (path === "lib.rho" ? "pub fn helper() -> i32 { return 1; }\n" : null),
         path: "/toolchain/std/unit.rho",

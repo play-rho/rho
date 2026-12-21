@@ -197,7 +197,7 @@ describe("light closures at generic call sites (std)", () => {
   it("Option.map infers from the element type the same way (the method voice on Array.first)", async () => {
     const value = await runWithStd(`
       fn main() -> i32 {
-        let mut xs = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(1);
         xs.push(2);
         xs.first().map(fn(v) => v * 10).unwrapOr(0)

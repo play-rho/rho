@@ -42,7 +42,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.array.title": "Why is Array.new(4) empty?",
     "faq.array.body":
-      "<code>Array.new(n)</code> is the <em>capacity</em> form: it reserves room for n elements and answers length 0 — push grows into the room without reallocating. The <em>fill</em> form takes the value: <code>Array.new(n, v)</code> answers length n with every slot holding v. The distinction matters at every read: after <code>Array.new(4)</code>, index 0 is still out of bounds; after <code>Array.new(4, 0)</code> it is a legal 0. (The fill value refuses a mutable reference type — every slot would alias one object — and names the tabulate spelling as the fix.)",
+      "<code>Array.new(n)</code> is the <em>capacity</em> form: it reserves room for n elements and answers length 0 — push grows into the room without reallocating. The <em>fill</em> form takes the value: <code>Array.new(n, v)</code> answers length n with every slot holding v. The distinction matters at every read: after <code>Array.new(4)</code>, index 0 is still out of bounds; after <code>Array.new(4, 0)</code> it is a legal 0. The element type comes from the binding's annotation (<code>let xs: Array[i32] = Array.new(4)</code>) or explicit type arguments (<code>Array.new[i32](4)</code>) — nothing defaults silently. (The fill value refuses a mutable reference type — every slot would alias one object — and names the tabulate spelling as the fix.)",
 
     "faq.mut.title": "When does a binding need mut?",
     "faq.mut.body":
@@ -84,7 +84,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.array.title": "为什么 Array.new(4) 是空的？",
     "faq.array.body":
-      "<code>Array.new(n)</code> 是<em>容量</em>形式：为 n 个元素留好地方，回答长度 0——push 长进留好的空间里，不重新分配。<em>填充</em>形式多带一个值：<code>Array.new(n, v)</code> 回答长度 n，每格都是 v。区别在每次读取处都要紧：<code>Array.new(4)</code> 之后，下标 0 仍越界；<code>Array.new(4, 0)</code> 之后它就是合法的 0。（填充值拒绝可变引用类型——每一格都会别名同一个对象——诊断会点名 tabulate 写法作修法。）",
+      "<code>Array.new(n)</code> 是<em>容量</em>形式：为 n 个元素留好地方，回答长度 0——push 长进留好的空间里，不重新分配。<em>填充</em>形式多带一个值：<code>Array.new(n, v)</code> 回答长度 n，每格都是 v。区别在每次读取处都要紧：<code>Array.new(4)</code> 之后，下标 0 仍越界；<code>Array.new(4, 0)</code> 之后它就是合法的 0。元素类型来自绑定的注解（<code>let xs: Array[i32] = Array.new(4)</code>）或显式类型实参（<code>Array.new[i32](4)</code>）——没有任何东西默默默认。（填充值拒绝可变引用类型——每一格都会别名同一个对象——诊断会点名 tabulate 写法作修法。）",
 
     "faq.mut.title": "绑定什么时候需要 mut？",
     "faq.mut.body":
