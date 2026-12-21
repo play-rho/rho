@@ -158,6 +158,11 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
       for (const d of imported) {
         const { module, local } = locateDiagnostic(d, projectCheck.modules);
         if (module.rootImportSpan !== undefined) {
+          // The remap moves the span to the root's import line, so the
+          // note spans (module-local offsets) cannot travel — the notes
+          // stay on the module file's own grouped diagnostic below. The
+          // span-free voice does travel: the help footer, the structured
+          // did-you-mean and the quick-fix payload.
           const remapped: Diagnostic = {
             severity: d.severity,
             message: `${module.path}: ${d.message}`,
@@ -165,6 +170,9 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
             end: module.rootImportSpan.end,
           };
           if (d.code !== undefined) remapped.code = d.code;
+          if (d.help !== undefined) remapped.help = d.help;
+          if (d.suggestion !== undefined) remapped.suggestion = d.suggestion;
+          if (d.data !== undefined) remapped.data = d.data;
           published.push(remapped);
         }
         if (module === projectCheck.modules[0]) continue;
@@ -243,11 +251,13 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
       ...state.diagnostics.filter((d) => isLintDiagnostic(d.code) && ownText(d)),
     ];
 
+    const finalState: AnalysisDoc =
+      project !== undefined ? { ...state, project } : state;
     return {
       status: "ok",
       published,
       importedGroups,
-      state: { ...state, project },
+      state: finalState,
       projectCheckThrew,
     };
   } catch (err) {

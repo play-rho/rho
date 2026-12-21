@@ -45,7 +45,7 @@ export interface AnalysisJobMessage {
 }
 
 export type WorkerOutbound =
-  | { type: "ok"; seq: number; published: unknown; importedGroups: unknown; state: unknown; served: Array<{ path: string; serve: ServedEntry }> }
+  | { type: "ok"; seq: number; published: unknown; importedGroups: unknown; state: unknown; projectCheckThrew: boolean; served: Array<{ path: string; serve: ServedEntry }> }
   | { type: "failed"; seq: number }
   | { type: "cancelled"; seq: number }
   | { type: "need"; seq: number; files: string[]; dirs: string[] };
@@ -81,18 +81,20 @@ function runJob(msg: AnalysisJobMessage): void {
   };
 
   /** One universe lookup: text, a known absence, or a miss the retry must fill. */
-  const readUniverse = (candidate: string): { found: true; text: string } | { found: true; absent: true } | { found: false } => {
+  const readUniverse = (
+    candidate: string,
+  ): { miss: true } | { miss: false; absent: true } | { miss: false; absent: false; text: string } => {
     const entry = msg.files.get(candidate);
     if (entry === undefined) {
       needFiles.add(candidate);
-      return { found: false };
+      return { miss: true };
     }
     if (entry.kind === "absent") {
       onServe(candidate, { kind: "absent" });
-      return { found: true, absent: true };
+      return { miss: false, absent: true };
     }
     onServe(candidate, entry.kind === "buffer" ? { kind: "buffer" } : { kind: "disk", mtimeMs: entry.mtimeMs });
-    return { found: true, text: entry.text };
+    return { miss: false, absent: false, text: entry.text };
   };
 
   // The import resolution law, spelled exactly as the server's disk
@@ -105,8 +107,7 @@ function runJob(msg: AnalysisJobMessage): void {
     const baseDir = dirname(resolvePath(importingFile));
     const candidate = resolvePath(baseDir, path);
     const read = readUniverse(candidate);
-    if (!read.found) return null;
-    if (read.absent) return null;
+    if (read.miss || read.absent) return null;
     const display = candidate.split(sep).join("/");
     if (basename(candidate) !== "mod.rho") {
       return { source: read.text, display };
@@ -121,7 +122,7 @@ function runJob(msg: AnalysisJobMessage): void {
     for (const name of siblings) {
       const siblingPath = resolvePath(dir, name);
       const sibling = readUniverse(siblingPath);
-      if (sibling.found && !sibling.absent) {
+      if (!sibling.miss && !sibling.absent) {
         files.push({ path: siblingPath.split(sep).join("/"), source: sibling.text });
       }
     }
@@ -191,6 +192,7 @@ function runJob(msg: AnalysisJobMessage): void {
     published: result.published,
     importedGroups: result.importedGroups,
     state: result.state,
+    projectCheckThrew: result.projectCheckThrew,
     served: [...served].map(([path, serve]) => ({ path, serve })),
   } satisfies WorkerOutbound);
 }

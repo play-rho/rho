@@ -292,9 +292,12 @@ describe("LSP lifecycle and stdio wiring", () => {
       }
     });
 
+    // Framing and crash survival are the subject here, and both are pinned
+    // in the inline mode's exact output ordering; the worker mode's
+    // asynchrony has its own end-to-end suite.
     const running = startStdioServer(input, output, (code) => {
       exitCode = code;
-    });
+    }, { workerAnalysis: false });
 
     input.write(
       encodeMessage({
@@ -1695,9 +1698,12 @@ describe("LSP robustness against pathological messages", () => {
       }
     });
 
+    // Framing and crash survival are the subject here, and both are pinned
+    // in the inline mode's exact output ordering; the worker mode's
+    // asynchrony has its own end-to-end suite.
     const running = startStdioServer(input, output, (code) => {
       exitCode = code;
-    });
+    }, { workerAnalysis: false });
 
     input.write(
       encodeMessage({
