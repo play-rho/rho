@@ -352,6 +352,7 @@ class BodyMapper {
   private static readonly FIELD_MAP: Readonly<Record<string, readonly string[]>> = {
     const: ["dst"],
     loadStaticString: ["dst"],
+    constAddr: ["dst"],
     loadLocal: ["dst", "src"],
     dup: ["dst", "src"],
     storeLocal: ["dst", "src"],

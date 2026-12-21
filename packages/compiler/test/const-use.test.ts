@@ -472,6 +472,10 @@ describe("set-value reposition: the measured size pin", () => {
     // since the ABI v5 feature-set byte joined the rho_abi section (an
     // empty set is one count byte), +1 over the 3713 the fusion measured;
     // +1 again for ABI v6's empty capability list (this program is pure).
+    // 4311 since the aggregate-constant landing put the allocator's
+    // static-immortal guard (a pointer below the heap base never enters the
+    // free lists — one compare per push) into the push and drop bodies this
+    // module pulls: 4124 + the guard bytes across its sites.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -518,6 +522,7 @@ describe("const-at-use: the reader index enumerates exactly what the predicate r
     const battery: Record<IrInstr["k"], { instr: IrInstr; reads: number[] }> = {
       const: { instr: { k: "const", dst: 9, wasm: "i32", value: 1 }, reads: [] },
       loadStaticString: { instr: { k: "loadStaticString", dst: 9, dataOffset: 0, len: 3 }, reads: [] },
+      constAddr: { instr: { k: "constAddr", dst: 9, name: "T" }, reads: [] },
       concatN: { instr: { k: "concatN", dst: 9, pieces: [1, 2] }, reads: [1, 2] },
       allocStruct: { instr: { k: "allocStruct", dst: 9, typeId: 1, size: 16, fields: [{ offset: 8, src: 2, wasm: "i32" }] }, reads: [2] },
       allocEnum: { instr: { k: "allocEnum", dst: 9, typeId: 1, size: 16, variantTag: 0, payloads: [{ slot: 0, offset: 8, src: 3, wasm: "i32" }] }, reads: [3] },

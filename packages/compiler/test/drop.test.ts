@@ -485,7 +485,12 @@ describe("drop hooks: the byte-identity law", () => {
   // pre-escape) − 259 (escape's documented delta) = 5146, re-recorded on
   // the composite after the behavior run stayed clean and the other three
   // pins stayed byte-exact — no universal codegen drift, the move is the
-  // section's arithmetic.
+  // section's arithmetic. The aggregate-constant landing then moved every
+  // pin whose module pulls a runtime helper with a free-list push: the
+  // allocator's static-immortal guard (a pointer below the heap base never
+  // enters the free lists — one compare per push) rode every push body,
+  // so the drop walk (+187 B) and every mutator grow grew by their push
+  // sites' worth. trivial stays byte-exact (no helper, no push).
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 458, sha256: "313c7a22d5abe888459e4c6d4617ac14ce59cb0c6a8451490ded74334e1f94db" },
     {
