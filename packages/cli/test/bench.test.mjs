@@ -356,7 +356,16 @@ describe("rho bench — the record and the baseline", () => {
   it("--json - puts the record on stdout, ahead of the compare's lines", () =>
     inScratch((dir) => {
       writeBenchFile(dir);
-      rhoIn(dir, mockGate(...HEALTHY), "bench", "--json", "rec.json");
+      // The baseline is fabricated, not measured: this pin is the stdout
+      // plumbing (the record ahead of the compare's lines), and two live
+      // wall measurements racing the suite's other legs turn the compare
+      // into a load flake — the fast suite never asserts wall-clock
+      // against a loaded machine. A slow baseline under the default bar
+      // cannot regress whatever the fresh run measures.
+      writeFileSync(
+        join(dir, "rec.json"),
+        JSON.stringify({ harness: "rho bench", kernels: { fib: { best_ms: 100000, median_ms: 100000, rounds: 5 } }, noise_bar: 1.5 }),
+      );
       writeFileSync(join(dir, "rec.quiet.json"), "{}\n");
       const result = rhoIn(dir, mockGate(...HEALTHY), "bench", "--json", "-", "--baseline", "rec.json");
       assert.equal(result.status, 0, result.stderr);
