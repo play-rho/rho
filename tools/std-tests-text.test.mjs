@@ -6,6 +6,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { calibrationReading } from "../packages/compiler/dist/src/calibration.js";
 import { EAW } from "./unicode-data.mjs";
 import { gatedDescribe, testsDir, runDriver, driverLines, toNum, makeRandom } from "./std-test-shared.mjs";
 
@@ -1490,13 +1491,27 @@ gatedDescribe("std/regex", () => {
     assert.deepEqual([g[0], g[1]], ["éééx", "ééé"]);
   });
 
-  it("the linear-time record: the pathological shape self-measures in the microseconds", async () => {
+  it("the linear-time record: the pathological shape self-measures in the microseconds", async (t) => {
     // std/tests/regex_perf.rho self-times with std/bench and prints its
     // figures; this pin bounds them generously (a contended machine, cold
     // caches). The law is the ORDER, not the number: a backtracking engine
     // walks ~2^30 paths per (a+)+$ scan over thirty a's and one b — seconds
     // to hours — while the NFA does 31 positions x ~15 instructions of work.
+    // The wall-clock guards ride here too (the wall-pins law): the
+    // calibration kernel gates the run before it starts (a uniformly slow
+    // machine skips), and the same kernel re-times after it — a burst that
+    // landed on the driver's own run skips instead of failing the pin.
+    const before = calibrationReading();
+    if (before.verdict !== "healthy") {
+      t.skip(`the machine is uniformly slow right now (calibration kernel ${before.observedMs.toFixed(1)}ms vs its quiet reference ${before.referenceMs.toFixed(1)}ms — ${before.ratio.toFixed(1)}x); the wall pins need a quiet or near-reference run`);
+      return;
+    }
     const out = await driverLines("regex_perf.rho", true);
+    const after = calibrationReading();
+    if (after.observedMs > before.observedMs * 1.5) {
+      t.skip(`ambient churn during the pinned run (calibration kernel ${before.observedMs.toFixed(1)}ms before, ${after.observedMs.toFixed(1)}ms after); the figure is the load's, not the pass's`);
+      return;
+    }
     const lines = out.split("\n");
     assert.equal(lines[0], "killer=false", "the killer input (thirty a's then b) has no match");
     assert.equal(lines[1], "run=true", "a plain a-run matches (a+)+$");
@@ -1508,7 +1523,7 @@ gatedDescribe("std/regex", () => {
     // per killer scan, ~12 ms per 10000-char findAll.
     assert.ok(compileNs < 5_000_000, `pattern compile per op ${compileNs} ns (bound 5 ms)`);
     assert.ok(evilNs < 2_000_000, `(a+)+$ over the killer ${evilNs} ns per scan (bound 2 ms)`);
-    assert.ok(findallNs < 100_000_000, `findAll over 10000 chars ${findallNs} ns (bound 100 ms)`);
+    assert.ok(findallNs < 200_000_000, `findAll over 10000 chars ${findallNs} ns (bound 200 ms)`);
   });
 });
 

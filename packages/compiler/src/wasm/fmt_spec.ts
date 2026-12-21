@@ -284,6 +284,7 @@ function fixedFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
   /** Allocate and return a short literal such as "nan". */
   const returnLiteral = (text: string): void => {
     b.i32(STR_DATA + text.length).i32(STRING_TYPE_TAG);
+    b.allocSiteArg();
     call("rho_alloc");
     b.set("ptr");
     b.get("ptr").i32(text.length).i32Store(STR_LEN);
@@ -506,6 +507,7 @@ function fixedFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
   );
   b.get("len").i32Add().set("len");
   b.i32(STR_DATA).get("len").i32Add().i32(STRING_TYPE_TAG);
+  b.allocSiteArg();
   call("rho_alloc");
   b.set("ptr");
   b.get("ptr").get("len").i32Store(STR_LEN);
@@ -1068,6 +1070,7 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
   b.i64GtU();
   b.if_(() => {
     b.i32(STR_DATA + 3).i32(STRING_TYPE_TAG);
+    b.allocSiteArg();
     call("rho_alloc");
     b.set("ptr");
     b.get("ptr").i32(3).i32Store(STR_LEN);
@@ -1088,6 +1091,7 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
     b.get("sign").if_(
       () => {
         b.i32(STR_DATA + 4).i32(STRING_TYPE_TAG);
+        b.allocSiteArg();
         call("rho_alloc");
         b.set("ptr");
         b.get("ptr").i32(4).i32Store(STR_LEN);
@@ -1099,6 +1103,7 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
       },
       () => {
         b.i32(STR_DATA + 3).i32(STRING_TYPE_TAG);
+        b.allocSiteArg();
         call("rho_alloc");
         b.set("ptr");
         b.get("ptr").i32(3).i32Store(STR_LEN);
@@ -1119,6 +1124,7 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
     b.i32(3).set("len");
     b.get("p").i32(0).i32GtS().if_(() => b.get("len").get("p").i32Add().set("len"));
     b.i32(STR_DATA).get("len").i32Add().i32(STRING_TYPE_TAG);
+    b.allocSiteArg();
     call("rho_alloc");
     b.set("ptr");
     b.get("ptr").get("len").i32Store(STR_LEN);
@@ -1412,6 +1418,7 @@ function expFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
   b.get("sign").if_(() => b.get("len").i32(1).i32Add().set("len"));
 
   b.i32(STR_DATA).get("len").i32Add().i32(STRING_TYPE_TAG);
+  b.allocSiteArg();
   call("rho_alloc");
   b.set("ptr");
   b.get("ptr").get("len").i32Store(STR_LEN);
