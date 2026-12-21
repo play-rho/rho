@@ -224,7 +224,13 @@ const temp's bytes emit at its single reader's operand position — no
 so the reader may sit any distance away and nothing crosses control flow);
 `debug_assert` gating and the debug builds' integer-overflow traps (a
 source-level `+`, `-`, `*` on i32/i64 traps with a located record; release stays
-byte-identical); the compile-time budget with byte-identical output.
+byte-identical); the compile-time budget with byte-identical output;
+element-wise loop vectorization over the BASELINE simd tier — a counting loop
+whose bound is a receiver's length and whose body is pure same-index
+element-wise computation over length-proven receivers rewrites into a 4-wide
+windowed main loop plus the original scalar body as the tail (the firing law,
+the trap-parity argument and the committed A/B live in `lab/notes/vec.md`; the
+off-tier build is untouched).
 
 Remaining:
 

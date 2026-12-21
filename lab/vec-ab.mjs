@@ -1,0 +1,636 @@
+#!/usr/bin/env node
+/**
+ * Vectorization prize probe (lab/results/vec-prize.json) — item 20's Codegen
+ * row, prototype-first: what does an auto-vectorizer for element-wise loops
+ * stand to win over the scalar spelling today, given the compiler's existing
+ * machinery (bounds elision, address strength reduction, loop unrolling) and
+ * the engines' own codegen? No compiler change rides this probe: the
+ * vectorized side is the hand-spelled std/simd shape a user writes today —
+ * 4-wide window loads, the per-lane arithmetic, the window store, and a
+ * scalar tail for the elements the windows cannot cover. The scalar side is
+ * the ordinary element-wise loop. Both spellings compile through the same
+ * built compiler; the engines are Node's in-process WebAssembly (V8) and
+ * wasmtime.
+ *
+ * The A/B is intra-compiler: scalar spelling versus hand-SIMD spelling of the
+ * same kernel, both compiled once up front, run interleaved so both sides
+ * sample the same machine-load window. Only within-record ratios are claims
+ * (the machine runs many lanes concurrently; every absolute wall is
+ * provisional under its load). Validity law per config: stdout equality
+ * across the two spellings on both engines — f32 add/mul are per-lane IEEE
+ * (each element's op is the same IEEE op in the same order), i32 and byte
+ * ops are exact, so the record's checksums are bit-identical and any
+ * divergence is a bug; live objects == 0 after every V8 run; per-round
+ * stdout/exit/stderr equality against a reference run on wasmtime.
+ *
+ * Timing: V8 — 3 warm-ups, min-of-25 interleaved rounds plus an 8-round
+ * churn re-check (re-min <= 1.5x batch min); wasmtime — min-of-9 interleaved
+ * whole-process spawns, the process startup shared equally by both sides and
+ * amortized by the kernel's in-main repetition count. Small-array configs
+ * repeat the element-wise pass many times inside main so the per-rep loop
+ * overhead and the vector epilogue stay what is measured, on both engines.
+ *
+ * GO bar (the mission's): >= 1.5x on the big element-wise kernels in BOTH
+ * engines, no regression on the small ones beyond noise — and the honest
+ * split stated: if the scalar spelling already reaches the same speed on V8
+ * (or on wasmtime), the prize is engine-shaped and the record must say so.
+ *
+ * Usage: pnpm build && node lab/vec-ab.mjs [--out-dir lab/results]
+ *        (--smoke compiles and checks every config without timing or writing)
+ */
+
+import { spawnSync } from "node:child_process";
+import { writeFileSync, rmSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+import * as osMod from "node:os";
+import { performance } from "node:perf_hooks";
+
+const LAB = fileURLToPath(new URL(".", import.meta.url));
+const REPO = resolve(LAB, "..");
+
+const args = parseArgs({
+  options: {
+    rounds: { type: "string", default: "25" },
+    outDir: { type: "string", default: join(REPO, "lab/results") },
+    smoke: { type: "boolean", default: false },
+    mode: { type: "string", default: "hand" },
+  },
+});
+
+const MODE = args.values.mode === "autovec" ? "autovec" : "hand";
+
+const ROUNDS = Number(args.values.rounds);
+const GUARD_ROUNDS = 8;
+const WARMUPS = 3;
+const WASMTIME_ROUNDS = 9;
+
+const load0 = osMod.loadavg();
+
+const compiler = await import(
+  pathToFileURL(join(REPO, "packages/compiler/dist/src/index.js")).href
+);
+
+// --- Kernels -----------------------------------------------------------------
+//
+// Four element-wise shapes, each spelled twice. Every config's main fills its
+// inputs from the shared LCG, runs the element-wise pass `reps` times, then
+// takes one checksum pass — the fill and checksum dilute the ratio equally on
+// both sides, so the measured ratio understates the loop-only win (stated, not
+// corrected: the record's claim is the diluted ratio).
+//
+// The SIMD spellings are the natural std/simd shape: a `while i + 4 <= n`
+// window loop plus the scalar tail. The bounds checks ride the ordinary
+// machinery — the interval analysis proves the window in range for this
+// shape, so the emitted window move is one 0xFD instruction, no call.
+
+const fillF32 = (a, b, n) => `  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < ${n} {
+    state = state * 1664525 + 1013904223;
+    ${a}.set(i, (((state >> 8) & 65535) as f32) / 32768.0 - 1.0);
+    ${b}.set(i, (((state >> 12) & 65535) as f32) / 65536.0);
+    i += 1;
+  }`;
+
+const fillI32 = (a, b, n) => `  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < ${n} {
+    state = state * 1664525 + 1013904223;
+    ${a}.set(i, state);
+    ${b}.set(i, state >> 6);
+    i += 1;
+  }`;
+
+const fillBytes = (a, b, n) => `  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < ${n} {
+    state = state * 1664525 + 1013904223;
+    ${a}.push((state >> 4) & 255);
+    ${b}.push((state >> 16) & 255);
+    i += 1;
+  }`;
+// Bytes.new(n) is a capacity hint with length 0 (std's own fill spell is the
+// push loop), so the Bytes configs' inputs grow by push and only the OUTPUT
+// c — written element-wise below — needs its length grown first.
+
+// Body spellings, given the output, the two inputs and the index variable.
+const BODIES = {
+  f32add: {
+    ty: "f32",
+    fill: fillF32,
+    scalar: (c, a, b, i) => `${c}.set(${i}, ${a}.get(${i}) + ${b}.get(${i}));`,
+    simd: (c, a, b, i) =>
+      `${c}.storeF32x4(${i}, ${a}.loadF32x4(${i}).f32x4Add(${b}.loadF32x4(${i})));`,
+    bytes: false,
+  },
+  f32wide: {
+    ty: "f32",
+    fill: fillF32,
+    scalar: (c, a, b, i) => `${c}.set(${i}, ${c}.get(${i}) + ${a}.get(${i}) * ${b}.get(${i}));`,
+    simd: (c, a, b, i) =>
+      `${c}.storeF32x4(${i}, ${c}.loadF32x4(${i}).f32x4Add(${a}.loadF32x4(${i}).f32x4Mul(${b}.loadF32x4(${i}))));`,
+    bytes: false,
+  },
+  i32add: {
+    ty: "i32",
+    fill: fillI32,
+    scalar: (c, a, b, i) => `${c}.set(${i}, ${a}.get(${i}) + ${b}.get(${i}));`,
+    simd: (c, a, b, i) =>
+      `${c}.storeI32x4(${i}, ${a}.loadI32x4(${i}).i32x4Add(${b}.loadI32x4(${i})));`,
+    bytes: false,
+  },
+  bytesxor: {
+    ty: "i32",
+    fill: fillBytes,
+    scalar: (c, a, b, i) => `${c}.set(${i}, ${a}.get(${i}) ^ ${b}.get(${i}));`,
+    simd: (c, a, b, i) =>
+      `${c}.storeI32x4(${i}, ${a}.loadI32x4(${i}).i32x4Xor(${b}.loadI32x4(${i})));`,
+    bytes: true,
+  },
+  // autovec mode only: the in-place scale the pass fires on with a single
+  // locally-built array (X-only, same-window).
+  f32scale: {
+    ty: "f32",
+    fill: (a, b, n) => `  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < ${n} {
+    state = state * 1664525 + 1013904223;
+    ${a}.set(i, (((state >> 8) & 65535) as f32) / 32768.0 - 1.0);
+    i += 1;
+  }`,
+    scalar: (c, a, b, i) => `${a}.set(${i}, ${a}.get(${i}) * 1.5);`,
+    bytes: false,
+  },
+};
+
+// The hand-mode spelling: the SIMD side is the hand-written std/simd shape.
+const handKernelSource = (shape, variant, n, reps) => {
+  const spec = BODIES[shape];
+  const ty = spec.ty;
+  const ctor = spec.bytes ? "Bytes.new(n)" : `Array.new(n, 0${ty === "f32" ? ".0" : ""})`;
+  const declTy = spec.bytes ? "Bytes" : `Array[${ty}]`;
+  const perElem = ty === "f32" ? "c.get(k).toBits() as i64" : "c.get(k) as i64";
+  const sums = `  let mut sum: i64 = 0;
+  let mut k = 0;
+  while k < n {
+    sum += ${perElem};
+    k += 1;
+  }`;
+  // The element-wise pass, one rep: the scalar spelling is one loop; the SIMD
+  // spelling is the window loop plus the scalar tail for the elements the
+  // windows cannot cover — the shape a std/simd user writes by hand.
+  const pass = variant === "scalar"
+    ? `    let mut j = 0;
+    while j < n {
+      ${spec.scalar("c", "a", "b", "j")}
+      j += 1;
+    }`
+    : `    let mut j = 0;
+    while j + ${spec.bytes ? 16 : 4} <= n {
+      ${spec.simd("c", "a", "b", "j")}
+      j += ${spec.bytes ? 16 : 4};
+    }
+    while j < n {
+      ${spec.scalar("c", "a", "b", "j")}
+      j += 1;
+    }`;
+  return `// vec probe: ${shape} ${variant}, n=${n}, reps=${reps}
+fn main() -> i32 {
+  let n = ${n};
+  let mut a: ${declTy} = ${ctor};
+  let mut b: ${declTy} = ${ctor};
+  let mut c: ${declTy} = ${ctor};
+${spec.fill("a", "b", n)}${spec.bytes ? `
+  let mut zi = 0;
+  while zi < n {
+    c.push(0);
+    zi += 1;
+  }` : ""}
+  let mut rep = 0;
+  while rep < ${reps} {
+${pass}
+    rep += 1;
+  }
+${sums}
+  println("\${sum}");
+  0
+}`;
+};
+
+// The autovec spelling: BOTH variants are the plain scalar element-wise loop;
+// the vec variant's bound is the receiver's length (the counting shape the
+// pass fires on) and the scalar variant's bound is a plain constant (refused,
+// stays scalar). Same compiler, same fill, same checksum — the A/B is the
+// pass itself.
+const autovecKernelSource = (shape, variant, n, reps) => {
+  const spec = BODIES[shape];
+  const ty = spec.ty;
+  const inPlace = shape === "f32scale";
+  const ctor = `Array.new(n, 0${ty === "f32" ? ".0" : ""})`;
+  const out = inPlace ? "a" : "c";
+  const perElem = ty === "f32" ? `${out}.get(k).toBits() as i64` : `${out}.get(k) as i64`;
+  const sums = `  let mut sum: i64 = 0;
+  let mut k = 0;
+  while k < n {
+    sum += ${perElem};
+    k += 1;
+  }`;
+  const bound = variant === "scalar" ? "n" : "m";
+  return `// vec autovec: ${shape} ${variant}, n=${n}, reps=${reps}
+fn main() -> i32 {
+  let n = ${n};
+  let mut a: Array[${ty}] = ${ctor};
+  let mut b: Array[${ty}] = ${ctor};
+  let mut c: Array[${ty}] = ${ctor};
+${spec.fill("a", "b", n)}
+  let m = a.len();
+  let mut rep = 0;
+  while rep < ${reps} {
+    let mut j = 0;
+    while j < ${bound} {
+      ${spec.scalar(out, "a", "b", "j")}
+      j += 1;
+    }
+    rep += 1;
+  }
+${sums}
+  println("\${sum}");
+  0
+}`;
+};
+
+const kernelSource = MODE === "autovec" ? autovecKernelSource : handKernelSource;
+
+const BIG_N = 4_194_304;
+const CONFIGS = MODE === "autovec"
+  ? [
+      { name: "f32add-4m", shape: "f32add", n: BIG_N, reps: 48 },
+      { name: "f32wide-4m", shape: "f32wide", n: BIG_N, reps: 24 },
+      { name: "i32add-4m", shape: "i32add", n: BIG_N, reps: 48 },
+      { name: "f32scale-4m", shape: "f32scale", n: BIG_N, reps: 24 },
+      { name: "f32add-256", shape: "f32add", n: 256, reps: 200_000 },
+      { name: "f32add-16", shape: "f32add", n: 16, reps: 1_000_000 },
+      { name: "f32add-257", shape: "f32add", n: 257, reps: 200_000 },
+      { name: "f32wide-256", shape: "f32wide", n: 256, reps: 100_000 },
+      { name: "i32add-256", shape: "i32add", n: 256, reps: 200_000 },
+      { name: "f32scale-256", shape: "f32scale", n: 256, reps: 200_000 },
+    ]
+  : [
+      { name: "f32add-4m", shape: "f32add", n: BIG_N, reps: 48 },
+      { name: "f32add-1m", shape: "f32add", n: 1_048_576, reps: 48 },
+      { name: "f32wide-4m", shape: "f32wide", n: BIG_N, reps: 24 },
+      { name: "i32add-4m", shape: "i32add", n: BIG_N, reps: 48 },
+      { name: "bytesxor-4m", shape: "bytesxor", n: BIG_N, reps: 24 },
+      { name: "f32add-256", shape: "f32add", n: 256, reps: 200_000 },
+      { name: "f32add-16", shape: "f32add", n: 16, reps: 1_000_000 },
+      { name: "f32add-257", shape: "f32add", n: 257, reps: 200_000 },
+      { name: "f32wide-256", shape: "f32wide", n: 256, reps: 100_000 },
+      { name: "i32add-256", shape: "i32add", n: 256, reps: 200_000 },
+      { name: "bytesxor-256", shape: "bytesxor", n: 256, reps: 200_000 },
+    ];
+
+// The zero-rep bases: the same kernel with reps = 0 — fill + checksum only,
+// no element-wise pass. Both spellings compile to identical modules for a
+// base (the pass loop is absent), so ONE module is timed as a third side in
+// the same interleaved window; subtracting its wall from each spelling's
+// wall leaves the element-wise pass alone. That subtraction is the record's
+// kernel-only ratio — measured de-dilution, not arithmetic assumption (the
+// whole-spawn ratios stay in the record as the conservative lower bound).
+const BASE_PAIRS = (MODE === "autovec"
+  ? [["f32add", BIG_N], ["f32add", 256], ["f32add", 16], ["f32add", 257],
+    ["f32wide", BIG_N], ["f32wide", 256], ["i32add", BIG_N], ["i32add", 256],
+    ["f32scale", BIG_N], ["f32scale", 256]]
+  : [["f32add", BIG_N], ["f32add", 1_048_576], ["f32add", 256], ["f32add", 16], ["f32add", 257],
+    ["f32wide", BIG_N], ["f32wide", 256], ["i32add", BIG_N], ["i32add", 256],
+    ["bytesxor", BIG_N], ["bytesxor", 256]]
+).map(([shape, n]) => ({ shape, n }));
+const baseNameOf = (cfg) => `${cfg.shape}-base-${cfg.n}`;
+
+// --- Compile-side evidence ---------------------------------------------------
+
+function compileAll() {
+  const out = new Map();
+  const simdNameCount = (ir) => {
+    let n = 0;
+    const walk = (instrs) => {
+      for (const ins of instrs) {
+        if (ins.k === "call" && ins.func.startsWith("rho_simd_")) n += 1;
+        if (ins.k === "while") {
+          walk(ins.condInstrs);
+          walk(ins.body);
+        }
+        if (ins.k === "if") {
+          walk(ins.then);
+          walk(ins.else);
+        }
+      }
+    };
+    for (const f of ir.funcs) walk(f.body);
+    return n;
+  };
+  const vecVariant = MODE === "autovec" ? "vec" : "simd";
+  for (const cfg of CONFIGS) {
+    for (const variant of ["scalar", vecVariant]) {
+      const src = kernelSource(cfg.shape, variant, cfg.n, cfg.reps);
+      const r = compiler.compile(src);
+      if (!r.ok) {
+        throw new Error(
+          `[${cfg.name}/${variant}] failed to compile: ${r.diagnostics.map((d) => d.message).join("; ")}`,
+        );
+      }
+      if (!r.rcVerify?.ok) throw new Error(`[${cfg.name}/${variant}] failed the RC balance check`);
+      // The mode's validity law: the vectorized side's IR must carry the
+      // pass's window calls (autovec: the len-bound spelling fired; hand:
+      // the std/simd spelling is present) and the scalar side's must not.
+      const simd = simdNameCount(r.ir);
+      if (variant === vecVariant && simd === 0) {
+        throw new Error(`[${cfg.name}/${variant}] did not produce any window calls (the ${MODE} shape did not fire)`);
+      }
+      if (variant === "scalar" && simd !== 0) {
+        throw new Error(`[${cfg.name}/${variant}] unexpectedly carries window calls`);
+      }
+      // The legs key the vectorized side "simd" in both modes.
+      out.set(`${cfg.name}/${variant === "scalar" ? "scalar" : "simd"}`, { wasm: r.wasm, bytes: r.wasm.length });
+    }
+  }
+  // The zero-rep bases: one module per (shape, n), the scalar spelling with
+  // reps = 0 — the element-wise loop is present but never executes, so the
+  // wall is fill + checksum + loop entry, the exact overhead both spellings
+  // of the real config carry.
+  for (const base of BASE_PAIRS) {
+    const src = kernelSource(base.shape, "scalar", base.n, 0);
+    const r = compiler.compile(src);
+    if (!r.ok) {
+      throw new Error(
+        `[base ${base.shape}/${base.n}] failed to compile: ${r.diagnostics.map((d) => d.message).join("; ")}`,
+      );
+    }
+    out.set(`${base.shape}-base-${base.n}`, { wasm: r.wasm, bytes: r.wasm.length, base: true });
+  }
+  return out;
+}
+
+// --- V8 leg ------------------------------------------------------------------
+
+function round3(n) {
+  return Math.round(n * 1000) / 1000;
+}
+
+async function v8Leg(ALL) {
+  const record = {};
+  for (const cfg of CONFIGS) {
+    const order = ["scalar", "simd", "base"];
+    const baseKey = baseNameOf(cfg);
+    const sinks = { scalar: [], simd: [], base: [] };
+    const runners = {};
+    for (const side of order) {
+      const wasm = (side === "base" ? ALL.get(baseKey) : ALL.get(`${cfg.name}/${side}`)).wasm;
+      let printed = "";
+      const instance = await compiler.instantiateRho(wasm.slice(), (text, fd) => {
+        if (fd === 1) printed += text;
+      });
+      const main = instance.exports.main;
+      if (typeof main !== "function") throw new Error(`config '${cfg.name}' has no main`);
+      const live = () => instance.exports.__rho_live_objects();
+      runners[side] = () => {
+        printed = "";
+        const t0 = performance.now();
+        main();
+        const ms = performance.now() - t0;
+        const alive = live();
+        if (alive !== 0) throw new Error(`config '${cfg.name}/${side}' leaked ${alive} object(s)`);
+        sinks[side].push(printed);
+        return { ms, result: printed };
+      };
+    }
+    for (const r of order) for (let i = 0; i < WARMUPS; i++) {
+      try {
+        runners[r]();
+      } catch (e) {
+        throw new Error(`warm-up trap in '${cfg.name}/${r}' (round ${i}): ${e.message}`);
+      }
+    }
+    const times = new Map(order.map((n) => [n, []]));
+    for (let round = 0; round < ROUNDS + GUARD_ROUNDS; round++) {
+      for (const name of order) {
+        const out = runners[name]();
+        times.get(name).push(out.ms);
+      }
+    }
+    for (const side of order) {
+      const seen = [...new Set(sinks[side])];
+      if (seen.length !== 1) throw new Error(`'${cfg.name}/${side}' answered different outputs across runs`);
+    }
+    if (sinks.scalar[0] !== sinks.simd[0]) {
+      throw new Error(`'${cfg.name}' stdout differs across the spellings (the bit-identity law broke)`);
+    }
+    const wall = { checksum: sinks.scalar[0].trim() };
+    for (const name of order) {
+      const runs = times.get(name);
+      const batch = runs.slice(0, ROUNDS);
+      const re = runs.slice(ROUNDS);
+      const min = Math.min(...batch);
+      const reMin = Math.min(...re);
+      wall[name] = {
+        min_ms: round3(min),
+        re_min_ms: round3(reMin),
+        churn_ok: reMin <= min * 1.5,
+        all: runs.map(round3),
+      };
+    }
+    wall.ratio = round3(wall.simd.min_ms / wall.scalar.min_ms);
+    // The kernel-only ratio: both spellings' walls minus the shared zero-rep
+    // base (fill + checksum + loop entry), divided element-wise-pass over
+    // element-wise-pass. Negative or unbounded results (a base min above a
+    // spelling min under load) answer null — the whole-spawn ratio stands.
+    const passS = wall.scalar.min_ms - wall.base.min_ms;
+    const passV = wall.simd.min_ms - wall.base.min_ms;
+    wall.kernel_ratio = passS > 0 && passV > 0 ? round3(passV / passS) : null;
+    record[cfg.name] = wall;
+  }
+  return record;
+}
+
+// --- wasmtime leg ------------------------------------------------------------
+
+const WASMTIME_BIN = "/opt/homebrew/bin/wasmtime";
+
+function wasmtimeVersion() {
+  const v = spawnSync(WASMTIME_BIN, ["--version"], { stdio: ["ignore", "pipe", "pipe"] });
+  return v.status === 0 ? v.stdout.toString().trim() : undefined;
+}
+
+function wasmtimeRun(wasmPath) {
+  const proc = spawnSync(WASMTIME_BIN, ["run", wasmPath], {
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return { status: proc.status, stdout: proc.stdout.toString(), stderr: proc.stderr.toString() };
+}
+
+let record_startup;
+function wasmtimeLeg(ALL) {
+  const version = wasmtimeVersion();
+  if (version === undefined) return { skipped: "wasmtime not runnable" };
+  const dir = mkdtempSync(join(tmpdir(), "vec-ab-"));
+  try {
+    const paths = new Map();
+    for (const [key, mod] of ALL) {
+      const p = join(dir, `${key.replace("/", "-")}.wasm`);
+      writeFileSync(p, mod.wasm);
+      paths.set(key, p);
+    }
+    // Startup documentation: one trivial module's spawn wall (min of three).
+    const emptySrc = "fn main() -> i32 {\n  0\n}";
+    const empty = compiler.compile(emptySrc);
+    if (empty.ok) {
+      const p = join(dir, "empty.wasm");
+      writeFileSync(p, empty.wasm);
+      const runs = [];
+      for (let i = 0; i < 3; i++) {
+        const t0 = performance.now();
+        wasmtimeRun(p);
+        runs.push(performance.now() - t0);
+      }
+      record_startup = round3(Math.min(...runs));
+    }
+    const record = { wasmtime: version };
+    for (const cfg of CONFIGS) {
+      const baseKey = baseNameOf(cfg);
+      const reference = {};
+      for (const side of ["scalar", "simd", "base"]) {
+        const key = side === "base" ? baseKey : `${cfg.name}/${side}`;
+        const one = wasmtimeRun(paths.get(key));
+        reference[side] = one;
+        if (one.status !== 0) throw new Error(`'${cfg.name}/${side}' exited ${one.status}: ${one.stderr}`);
+      }
+      if (reference.scalar.stdout !== reference.simd.stdout) {
+        throw new Error(`'${cfg.name}' stdout differs across the spellings under wasmtime`);
+      }
+      const times = { scalar: [], simd: [], base: [] };
+      for (let round = 0; round < WASMTIME_ROUNDS + 1; round++) {
+        for (const side of ["scalar", "simd", "base"]) {
+          const key = side === "base" ? baseKey : `${cfg.name}/${side}`;
+          const t0 = performance.now();
+          const one = wasmtimeRun(paths.get(key));
+          const ms = performance.now() - t0;
+          if (
+            one.status !== reference[side].status ||
+            one.stdout !== reference[side].stdout ||
+            one.stderr !== reference[side].stderr
+          ) {
+            throw new Error(`'${cfg.name}/${side}' round ${round} disagreed with its reference run`);
+          }
+          times[side].push(ms);
+        }
+      }
+      const wall = {};
+      for (const side of ["scalar", "simd", "base"]) {
+        wall[side] = { min_ms: round3(Math.min(...times[side])), all: times[side].map(round3) };
+      }
+      wall.ratio = round3(wall.simd.min_ms / wall.scalar.min_ms);
+      const passS = wall.scalar.min_ms - wall.base.min_ms;
+      const passV = wall.simd.min_ms - wall.base.min_ms;
+      wall.kernel_ratio = passS > 0 && passV > 0 ? round3(passV / passS) : null;
+      record[cfg.name] = wall;
+    }
+    return record;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// --- Driver ------------------------------------------------------------------
+
+const ALL = compileAll();
+if (args.values.smoke) {
+  console.log("smoke: all configs compiled, RC-verified; not timing, not writing");
+  process.exit(0);
+}
+
+console.log(`machine load at start: ${load0.map((x) => x.toFixed(2)).join(" ")} (10 lanes share this machine; only within-record ratios are claims)`);
+
+const v8 = await v8Leg(ALL);
+const wt = wasmtimeLeg(ALL);
+const load1 = osMod.loadavg();
+
+const record = {
+  date: new Date().toISOString().slice(0, 10),
+  machine: "M4 Pro (macOS, arm64), 10 lanes concurrent — walls provisional, ratios within-record only",
+  node: process.version,
+  wasmtime: typeof wt === "object" && wt.wasmtime ? wt.wasmtime : undefined,
+  wasmtime_startup_ms: record_startup,
+  method: MODE === "autovec"
+    ? `lab/vec-ab.mjs --mode=autovec — the landed pass itself: the same scalar element-wise kernel compiled twice by this compiler, the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run; wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines`
+    : `lab/vec-ab.mjs — scalar spelling vs hand-SIMD (std/simd window) spelling of the same element-wise kernel, same compiler; V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run; wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines`,
+  load_note: `loadavg start ${load0.map((x) => x.toFixed(2)).join("/")} end ${load1.map((x) => x.toFixed(2)).join("/")}`,
+  configs: {},
+};
+
+let bigWorstV8 = 0;
+let bigWorstWt = 0;
+let smallWorstV8 = 0;
+let smallWorstWt = 0;
+let bigWorstV8K = 0;
+let bigWorstWtK = 0;
+let smallWorstV8K = 0;
+let smallWorstWtK = 0;
+let churnClean = true;
+for (const cfg of CONFIGS) {
+  const row = { n: cfg.n, reps: cfg.reps, v8: v8[cfg.name] };
+  if (typeof wt === "object" && wt[cfg.name]) row.wasmtime = wt[cfg.name];
+  record.configs[cfg.name] = row;
+  const tag = cfg.name.split("-")[1];
+  const isBig = tag === "4m" || tag === "1m";
+  // "Worst" = the highest simd/scalar ratio in the band = the smallest win.
+  const krV = row.v8.kernel_ratio;
+  const krW = row.wasmtime?.kernel_ratio;
+  if (krV === null || krW === null || !row.v8.scalar.churn_ok || !row.v8.simd.churn_ok) churnClean = false;
+  if (isBig) {
+    bigWorstV8 = Math.max(bigWorstV8, row.v8.ratio);
+    if (row.wasmtime) bigWorstWt = Math.max(bigWorstWt, row.wasmtime.ratio);
+    if (typeof krV === "number") bigWorstV8K = Math.max(bigWorstV8K, krV);
+    if (typeof krW === "number") bigWorstWtK = Math.max(bigWorstWtK, krW);
+  } else {
+    smallWorstV8 = Math.max(smallWorstV8, row.v8.ratio);
+    if (row.wasmtime) smallWorstWt = Math.max(smallWorstWt, row.wasmtime.ratio);
+    if (typeof krV === "number") smallWorstV8K = Math.max(smallWorstV8K, krV);
+    if (typeof krW === "number") smallWorstWtK = Math.max(smallWorstWtK, krW);
+  }
+}
+
+record.summary = {
+  churn_all_clean: churnClean,
+  big_worst_ratio_v8: round3(bigWorstV8),
+  big_worst_ratio_wasmtime: round3(bigWorstWt),
+  small_worst_ratio_v8: round3(smallWorstV8),
+  small_worst_ratio_wasmtime: round3(smallWorstWt),
+  big_worst_kernel_ratio_v8: round3(bigWorstV8K),
+  big_worst_kernel_ratio_wasmtime: round3(bigWorstWtK),
+  small_worst_kernel_ratio_v8: round3(smallWorstV8K),
+  small_worst_kernel_ratio_wasmtime: round3(smallWorstWtK),
+  go_bar: "big simd/scalar <= 0.667 (>=1.5x) on BOTH engines (kernel-only ratios are the reading; whole-spawn ratios the conservative bound); small within noise of 1.0",
+  big_v8_verdict: bigWorstV8K <= 0.667 ? "meets bar" : "below bar",
+  big_wasmtime_verdict: bigWorstWtK <= 0.667 ? "meets bar" : "below bar",
+};
+
+const outPath = join(args.values.outDir, MODE === "autovec" ? "vec-autovec.json" : "vec-prize.json");
+writeFileSync(outPath, `${JSON.stringify(record, null, 1)}\n`);
+
+console.log("\nconfig             n         V8 whole/kernel     wt whole/kernel      churn");
+for (const cfg of CONFIGS) {
+  const row = record.configs[cfg.name];
+  const fmt = (eng) => {
+    const w = row[eng];
+    if (!w) return "-";
+    const k = w.kernel_ratio === null ? "n/a" : w.kernel_ratio;
+    return `${w.ratio}/${k}`;
+  };
+  const churn = row.v8 ? `${row.v8.scalar.churn_ok ? "ok" : "BAD"}/${row.v8.simd.churn_ok ? "ok" : "BAD"}` : "-";
+  console.log(`${cfg.name.padEnd(18)} ${String(cfg.n).padEnd(9)} ${fmt("v8").padEnd(19)} ${fmt("wasmtime").padEnd(20)} ${churn}`);
+}
+console.log(`\nsummary: ${JSON.stringify(record.summary)}`);
+console.log(`record: ${outPath}`);

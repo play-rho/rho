@@ -1,5 +1,5 @@
 {
-  "description": "The walls ledger: every lab/results record that carries measured wall-clock timings, the harness each rides, and how the quiet re-take (lab/walls-retake.mjs) refreshes it. The harness family spans the lab scripts and the CLI's `rho bench` (its `--json` record carries the same block shapes — date, machine, method, gate, kernels.<name>.best_ms — with the run's calibration and load named; `rho bench --baseline <record>` reads that shape and the lab kernel records' kernels.<name>.rho_ms back as its per-commit baseline). A rho bench record committed under lab/results/ needs its row here like any other member of the family. Records without measured timings (instruction-count censuses, footprint tables) carry rows too, so the classifier's agreement is checkable. Refreshed records are written under lab/results/walls-retake/ beside a <name>.quiet.json sidecar (takenAt, calibration, loadavg, engine versions) — the sidecar a rho bench baseline's provenance check looks for beside any record; the original loaded-era records are never overwritten. Era sides marked with a commit are built in detached worktrees (the lab/strascii-ab.mjs recipe: worktree add --detach, node_modules symlinked, pnpm --filter @play-rho/compiler build) and run with the current tree's harness overlaid so every column rides one yardstick.",
+  "description": "The walls ledger: every lab/results record that carries measured wall-clock timings, the harness each rides, and how the quiet re-take (lab/walls-retake.mjs) refreshes it. The harness family spans the lab scripts and the CLI's `rho bench` (its `--json` record carries the same block shapes \u2014 date, machine, method, gate, kernels.<name>.best_ms \u2014 with the run's calibration and load named; `rho bench --baseline <record>` reads that shape and the lab kernel records' kernels.<name>.rho_ms back as its per-commit baseline). A rho bench record committed under lab/results/ needs its row here like any other member of the family. Records without measured timings (instruction-count censuses, footprint tables) carry rows too, so the classifier's agreement is checkable. Refreshed records are written under lab/results/walls-retake/ beside a <name>.quiet.json sidecar (takenAt, calibration, loadavg, engine versions) \u2014 the sidecar a rho bench baseline's provenance check looks for beside any record; the original loaded-era records are never overwritten. Era sides marked with a commit are built in detached worktrees (the lab/strascii-ab.mjs recipe: worktree add --detach, node_modules symlinked, pnpm --filter @play-rho/compiler build) and run with the current tree's harness overlaid so every column rides one yardstick.",
   "rows": [
     {
       "record": "baseline.json",
@@ -791,6 +791,47 @@
         ]
       },
       "note": "the std-algorithms census record (lane-stdalg): the json member-sort A/B (16 objects x M reverse-ordered members, before = the insertion-sort snapshot, after = the hybrid natural merge \u2014 checksums gated equal per size) plus the two kept sites' growth curves (unicode.isWideChar per char vs one columnWidth; ini findSection's O(S^2)); the harness writes the whole record per invocation, both A/B sides re-run on the current tree, no era worktree"
+    },
+    {
+      "record": "vec-prize.json",
+      "kind": "absolute",
+      "harness": "lab/vec-ab.mjs (default --mode=hand)",
+      "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns, per-round stdout/exit/stderr equality); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction",
+      "retake": {
+        "command": [
+          "node",
+          "lab/vec-ab.mjs",
+          "--out-dir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8",
+          "wasmtime"
+        ]
+      },
+      "note": "the engine-prize probe (the hand-spelled std/simd shape against the scalar spelling, both through the same compiler): per-config whole-spawn and kernel-only simd/scalar ratios on both engines; the kernel-only ratios are the reading and the whole-spawn ratios the conservative bound (wasmtime spawn startup and the fill/checksum dilution are shared equally by both sides); the machine runs many lanes \u2014 the churn_ok flags are the validity instrument, load_note carries the load"
+    },
+    {
+      "record": "vec-autovec.json",
+      "kind": "absolute",
+      "harness": "lab/vec-ab.mjs --mode=autovec",
+      "engines": "rho on V8 (min-of-25 interleaved rounds, 8-round churn re-check, live-objects==0 per run) and wasmtime 40.0.0 (min-of-9 interleaved spawns, per-round stdout/exit/stderr equality); a zero-rep base module timed as a third interleaved side gives each config's kernel-only ratio by subtraction",
+      "retake": {
+        "command": [
+          "node",
+          "lab/vec-ab.mjs",
+          "--mode=autovec",
+          "--out-dir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8",
+          "wasmtime"
+        ]
+      },
+      "note": "the landed vectorizer's A/B: the same scalar element-wise kernel compiled twice by this compiler \u2014 the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar) \u2014 so both sides re-run on the current tree era-free; per-config whole-spawn and kernel-only ratios on both engines, the scalar twin keeping its checked sites; the run asserts the vec side's IR carries the pass's window calls and the scalar side's carries none"
     }
   ]
 }

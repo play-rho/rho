@@ -18,6 +18,7 @@ import { presizeComputedFills } from "./presize.js";
 import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { unrollCountingLoops } from "./unroll.js";
 import { unswitchInvariantLoops } from "./unswitch.js";
+import { vectorizeElementwiseLoops } from "./vec.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
@@ -387,6 +388,13 @@ function compileChecked(
   // rc-insert, and the hoist, strength-reduction and coalescing passes
   // annotate and fold each copy independently afterwards.
   unswitchInvariantLoops(ir);
+  // Element-wise loop vectorization rides the SIMD tier's own emitter
+  // machinery (the std/simd window calls and v128 lane ops are ordinary IR
+  // to everything downstream), so it runs only where the tier is on — an
+  // off-tier build is untouched, byte for byte. Its rewrite (a windowed main
+  // loop plus the original scalar body as the tail) is ordinary code to
+  // rc-insert like the rewrites above; see vec.ts for the firing law.
+  vectorizeElementwiseLoops(ir, simdSurfaceEnabled(opts?.build));
   // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
   // the two body copies are ordinary code to rc-insert, and the hoist,
   // strength-reduction and coalescing passes annotate and fold each copy
